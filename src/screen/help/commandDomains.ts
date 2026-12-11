@@ -44,7 +44,7 @@ export const COMMAND_DOMAINS: readonly CommandDomain[] = [
     key: 'model',
     label: 'model & effort',
     names: [
-      'model', 'effort', 'submodels', 'advise',
+      'model', 'effort', 'submodels', 'advise', 'codemode',
       'caching', 'copyedit',
     ],
   },

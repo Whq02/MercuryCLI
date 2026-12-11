@@ -4,13 +4,32 @@ import { assertLeasesAllowProgram, leaseDenialForProgram } from '../../permissio
 import { evalCodePermission, inlineScriptWriteTargets } from '../../permissions/rules/shellProtectedPaths.js'
 import { ownerFromToolUseContext } from '../../engine/run-owner/resolveOwner.js'
 import { evalKernelManager } from '../engines/eval-kernels/kernelManager.js'
+import { EVAL_KEPT_CALLS, type EvalBridgeCall } from '../engines/eval-kernels/contracts.js'
 import { makeEvalBridgeServer, type BridgeScreenshot } from '../engines/eval-kernels/evalBridge.js'
 import type { EvalToolProgress } from '../kit/toolProgress.js'
 import { startInterval, startTimeout, stopInterval, stopTimeout } from '../../platform/async/timers.js'
 import type { EvalToolInput, EvalToolOutput } from './EvalTool.js'
+import type { Message } from '../../engine/message-shapes/message.js'
 
 const PROGRESS_THROTTLE_MS = 300
 const RUNNING_TICK_MS = 1000
+
+function bridgeToolsOf(made: ReadonlyArray<EvalBridgeCall & { started: number; settled: boolean }>): NonNullable<EvalToolOutput['bridgeTools']> {
+  const now = performance.now()
+  const calls = made.map(call => ({ tool: call.tool, target: call.target, outcome: call.outcome, ms: call.settled ? call.ms : Math.round(now - call.started) }))
+  let finished = 0
+  let other = 0
+  const kept = calls.filter(call => (call.outcome === 'ok' ? finished++ : other++) < EVAL_KEPT_CALLS)
+  return { calls: calls.length, elapsedMs: calls.reduce((sum, call) => sum + call.ms, 0), ...(kept.length > 0 ? { made: kept } : {}) }
+}
+
+function ranCellEarlier(messages: readonly Message[], language: EvalToolInput['language']): boolean {
+  return messages.some(message => {
+    if (message.type !== 'user') return false
+    const kept = message.toolUseResult as Partial<EvalToolOutput> | null | undefined
+    return typeof kept === 'object' && kept !== null && kept.language === language && (kept.executionCount ?? 0) > 0
+  })
+}
 
 export const evalCall: ToolCall<EvalToolInput, EvalToolOutput, EvalToolProgress> = async (input, context, canUseTool, _parent, onProgress) => {
   assertLeasesAllowProgram(input.code, inlineScriptWriteTargets(input.code))
@@ -26,23 +45,21 @@ export const evalCall: ToolCall<EvalToolInput, EvalToolOutput, EvalToolProgress>
     onProgress?.({ toolUseID: toolUseId, data })
   }
   let screenshot: BridgeScreenshot | undefined
-  const bridgeCalls = new Map<string, { started: number; elapsed?: number }>()
+  const made: Array<EvalBridgeCall & { started: number; settled: boolean }> = []
   const serveBridge = makeEvalBridgeServer({
     owner: ownerFromToolUseContext(context),
     context,
     canUseTool,
     cellAbort,
-    onNested: message => {
-      const now = performance.now()
-      const blocks = message.message.content
-      if (Array.isArray(blocks)) for (const block of blocks) {
-        if (block.type === 'tool_use' && !bridgeCalls.has(block.id)) bridgeCalls.set(block.id, { started: now })
-        if (block.type === 'tool_result') {
-          const call = bridgeCalls.get(block.tool_use_id)
-          if (call && call.elapsed === undefined) call.elapsed = now - call.started
-        }
+    onNested: message => emit({ type: 'eval_progress', kind: 'nested', message }),
+    onCall: (tool, target) => {
+      const call = { tool, target, outcome: 'cut' as EvalBridgeCall['outcome'], ms: 0, started: performance.now(), settled: false }
+      made.push(call)
+      return outcome => {
+        call.outcome = outcome
+        call.ms = Math.round(performance.now() - call.started)
+        call.settled = true
       }
-      emit({ type: 'eval_progress', kind: 'nested', message })
     },
     onScreenshot: captured => {
       screenshot = captured
@@ -91,6 +108,7 @@ export const evalCall: ToolCall<EvalToolInput, EvalToolOutput, EvalToolProgress>
     const outcome = await evalKernelManager.runCell({
       owner,
       cwd,
+      ranEarlier: ranCellEarlier(context.messages, input.language),
       input: {
         language: input.language,
         code: input.code,
@@ -118,7 +136,7 @@ export const evalCall: ToolCall<EvalToolInput, EvalToolOutput, EvalToolProgress>
     flushTail()
     const data: EvalToolOutput = {
       ...outcome,
-      bridgeTools: { calls: bridgeCalls.size, elapsedMs: Math.round([...bridgeCalls.values()].reduce((sum, call) => sum + (call.elapsed ?? performance.now() - call.started), 0)) },
+      bridgeTools: bridgeToolsOf(made),
       language: input.language,
       ...(input.title !== undefined ? { title: input.title } : {}),
       ...(screenshot !== undefined ? { screenshot } : {}),

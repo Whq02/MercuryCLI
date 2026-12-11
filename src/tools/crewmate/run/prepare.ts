@@ -30,6 +30,9 @@ import type { MercuryCrewmateSeat } from '../../../engine/system-prompt/mercuryC
 import type { AgentDefinition } from '../../../crew/agents/agentDefinition.js'
 import type { StrictToolAsk } from '../../../models/roads/toolRules.js'
 import { REVIEW_BRIEF } from '../reviewerPolicy.js'
+import { CODE_MODE_WORDS } from '../../../engine/system-prompt/codeMode.js'
+import { codeModeOfSession } from '../../../sessions/transcripts/writer.js'
+import { EVAL_TOOL_NAME } from '../../kit/names/eval.js'
 import { crewmatePostureOf, crewmateToolsOf, childContextOf, runStartRecordOf } from './setup.js'
 import { type CrewmateRun, sdkStatusOf } from './watch.js'
 import type { connectCrewmateMcpServers, landCrewmateTranscriptRows, resolveCrewmateEffort, RecoveryAccountant, RunCrewmateParams } from '../runCrewmate.js'
@@ -181,6 +184,7 @@ export async function prepareCrewmateRun({ agentId, name, description, abortCont
   if (structuredOutputSpec !== undefined) systemPrompt.push(contractLine(structuredOutputSpec))
   const swarmWords = swarmBrief(agentId, override?.swarmBrief, promptTierOf(resolvedAgentModel) === 'short')
   if (swarmWords !== null) systemPrompt.push(swarmWords)
+  if (codeModeOfSession() && enabledToolNames.has(EVAL_TOOL_NAME)) systemPrompt.push(CODE_MODE_WORDS)
 
   const { childContext, thinkingOverride } = childContextOf({ toolUseContext, posture, thinkingConfigOverride, agentId, agentDefinition, abortController, agentGetAppState, isAsync, tools, resolvedAgentModel, mcp, isFork, querySource, readFileState, contentReplacementState, childContextRef, worktreePath, agentKind, seatHolder, description, onWait, preserveToolUseResults, strictTool })
   childContext.setSDKStatus = sdkStatusOf(run, { onQueryProgress: onTurnProgress, accountant, touchThrough })

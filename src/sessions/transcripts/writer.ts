@@ -311,6 +311,14 @@ export function swarmSwitchOfSession(): boolean {
   return getProject().currentSessionSwarm !== false
 }
 
+export function codeModeOfSession(): boolean {
+  return getProject().currentSessionCodeMode === true
+}
+
+export function codeModeIsChosen(): boolean {
+  return getProject().currentSessionCodeMode !== undefined
+}
+
 export function adoptResumedSessionFile(): void {
   const currentProject = getProject()
   currentProject.sessionFile = getTranscriptPath()
@@ -344,6 +352,7 @@ class Project {
   currentSessionMode: string | undefined
   currentSessionAdvisor: boolean | undefined
   currentSessionSwarm: boolean | undefined
+  currentSessionCodeMode: boolean | undefined
   currentSessionModel: string | undefined
   currentSessionWorktree: PersistedWorktreeSession | null | undefined
   currentSessionPrNumber: number | undefined

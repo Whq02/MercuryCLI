@@ -306,6 +306,7 @@ export async function runLaunch(args: RunLaunchArgs): Promise<void> {
         agent: typedString(opts.agent),
         workload: typedString(opts.meterTag),
         advise: opts.advise === true,
+        codeMode: opts.codeMode === true,
         bootSessionIdPinned: Boolean(typedString(opts.sessionId)),
         title: typedString(opts.title)?.trim() || undefined,
         initializeMcp,

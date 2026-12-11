@@ -63,6 +63,7 @@ export interface RunOptions<T = unknown> {
   ephemeral?: boolean
   lean?: boolean
   advise?: boolean
+  codeMode?: boolean
   noCommands?: boolean
   providerPreview?: readonly string[]
   logFile?: string
@@ -134,6 +135,7 @@ export function argvOf(options: RunOptions, door: 'run' | 'runner' = 'run'): Run
   flag('--ephemeral', options.ephemeral)
   flag('--lean', options.lean)
   flag('--advise', options.advise)
+  flag('--code-mode', options.codeMode)
   flag('--no-commands', options.noCommands)
   list('--provider-preview', options.providerPreview)
   value('--log-file', options.logFile)

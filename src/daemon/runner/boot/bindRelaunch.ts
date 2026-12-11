@@ -1,5 +1,6 @@
 import type { ToolUseContext } from '../../../tools/kit/tool.js'
 import { buildSideQuestionFallbackParams } from '../../../engine/system-prompt/systemPromptParts.js'
+import { withCodeModeWords } from '../../../engine/system-prompt/codeMode.js'
 import { createFileStateCacheWithSizeLimit, READ_FILE_STATE_CACHE_SIZE } from '../../../platform/files/fileStateCache.js'
 import type { BootMade, BootStep, RunnerPorts } from '../runnerPorts.js'
 
@@ -15,7 +16,7 @@ function run(ports: RunnerPorts): BootMade<'relaunchContext'> {
       getAppState,
       setAppState,
       customSystemPrompt: options.systemPrompt,
-      appendSystemPrompt: options.appendSystemPrompt,
+      appendSystemPrompt: withCodeModeWords(options.appendSystemPrompt),
       agents,
     })
     return {

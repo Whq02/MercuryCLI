@@ -32,6 +32,7 @@ export type TranscriptFoldState = {
   modes: Map<UUID, string>
   advisorSwitches: Map<UUID, boolean>
   swarmSwitches: Map<UUID, boolean>
+  codeModes: Map<UUID, boolean>
   sessionModels: Map<UUID, string>
   sessionModelSignOuts: Map<UUID, number>
   worktreeStates: Map<UUID, PersistedWorktreeSession | null>
@@ -63,6 +64,7 @@ export function emptyFoldState(): TranscriptFoldState {
     modes: new Map(),
     advisorSwitches: new Map(),
     swarmSwitches: new Map(),
+    codeModes: new Map(),
     sessionModels: new Map(),
     sessionModelSignOuts: new Map(),
     worktreeStates: new Map(),
@@ -167,6 +169,9 @@ const foldRow: RowFolder = {
   },
   'swarm-switch': (st, entry) => {
     if (entry.sessionId) st.swarmSwitches.set(entry.sessionId, entry.on === true)
+  },
+  'code-mode': (st, entry) => {
+    if (entry.sessionId) st.codeModes.set(entry.sessionId, entry.on === true)
   },
   model: (st, entry) => {
     if (!entry.sessionId || typeof entry.model !== 'string' || !entry.model) return

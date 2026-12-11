@@ -26,6 +26,12 @@ check('every option carries the help line of the command line, and every field t
   }
   assert(driven > 40 && driven === options.filter(option => option.field !== undefined).length)
 })
+check('codeMode starts a run and a hosted session in code mode: the field reaches --code-mode after the command word of each door', () => {
+  for (const door of ['run', 'runner'] as const) {
+    const args = argvOf({ mercury: 'mercury-not-installed-proof', codeMode: true }, door).args
+    assert(args.indexOf('--code-mode') > args.indexOf(door), `${door}: ${JSON.stringify(args)}`)
+  }
+})
 const py = spawnSync(PYTHON, [join(root, 'scripts/sdk/python-run-options.py')], { cwd: root, env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1', PYTHONPATH: join(root, 'sdk-py/src') }, input: JSON.stringify(options), encoding: 'utf8', timeout: 60000 })
 process.stdout.write(py.stdout)
 process.stderr.write(py.stderr)

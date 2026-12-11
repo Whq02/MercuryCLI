@@ -1,5 +1,5 @@
 import { enginesOwnLocalModel, localWireId } from '../../models/roads/local/localCatalogue.js'
-import { existsSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { recordToEntry } from '../../sessions/fabric/entryCodec.js'
 import type { MercuryRecord } from '../../sessions/fabric/record.js'
@@ -61,6 +61,35 @@ export function resumeModelChoiceOf(sessionId: string, workspaceDir: string, dir
     passedOver(error)
   }
   return retained
+}
+
+export function codeModeChoiceOf(sessionId: string, workspaceDir: string): boolean | undefined {
+  let workspaceId = workspaceDir
+  try {
+    workspaceId = canonicalWorkspaceId(workspaceDir)
+  } catch (error) {
+    passedOver(error)
+  }
+  const transcript = join(getProjectDir(workspaceId), `${sessionId}.jsonl`)
+  if (!existsSync(transcript)) return undefined
+  let chosen: boolean | undefined
+  try {
+    scanTranscriptLinesBackward(transcript, line => {
+      if (!line.includes('"metaKind":"code-mode"')) return
+      try {
+        const entry = recordToEntry(JSON.parse(line) as MercuryRecord) as { type?: unknown; on?: unknown }
+        if (entry.type !== 'code-mode') return
+        chosen = entry.on === true
+        return true
+      } catch (error) {
+        passedOver(error)
+      }
+      return
+    }, { maxBytes: statSync(transcript).size })
+  } catch (error) {
+    passedOver(error)
+  }
+  return chosen
 }
 
 export function dashJoined(clauses: readonly string[]): string {

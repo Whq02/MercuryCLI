@@ -76,5 +76,35 @@ try {
 } finally {
   run.cleanup()
 }
+
+const CELL_FIX = 'renderEvalResultMessage in src/screen/tool-views/eval.tsx lists the calls the result keeps under bridgeTools.made, one line each, only when the row is opened'
+const OPEN_ROW = '\x0f'
+const cell = await runArtifactArena({
+  distPath: dist,
+  cols: 120,
+  rows: 50,
+  seedCwd: { 'one.txt': 'old one\n', 'two.txt': 'old two\n' },
+  seedHome: configDir => writeFileSync(join(configDir, 'settings.json'), JSON.stringify({ guardrails: { allow: ['Eval', 'Edit'] } })),
+  turns: cwd => [
+    { kind: 'tool_use', name: 'Eval', input: { language: 'js', title: 'two edits', code: `{ for (const name of ['one.txt', 'two.txt']) { const file_path = ${JSON.stringify(cwd)} + '/' + name; await read_file(file_path); await tool.Edit({ file_path, old_string: 'old', new_string: 'new' }) } console.log('EDITED-BOTH') }` } },
+    { kind: 'text', text: 'The cell is done.' },
+  ],
+  sends: ['after:Type a prompt:300:run the cell', 'after:run the cell:400:\\r', 'after:The cell is done.:1200:\\x0f', { awaitText: 'detailed transcript', text: '' }],
+  anchor: null,
+  seconds: 22,
+  endOnWalk: true,
+  keep: true,
+})
+try {
+  const opened = cell.sendLog.find(send => Buffer.from(send.b64, 'base64').toString() === OPEN_ROW)
+  const [folded, open] = opened === undefined ? [] : grabScreens(cell, 120, 50, [Math.round(opened.atMs) - 150, -1])
+  const lines = (screen: typeof folded): string[] => (screen?.rows ?? []).map(row => row.replace(/\s+$/, ''))
+  if (CAPTURE_DIR) writeFileSync(join(CAPTURE_DIR, 'cell-row.txt'), `${lines(folded).join('\n')}\n\n${lines(open).join('\n')}\n`)
+  const calls = lines(open).map(line => /(Read|Edit) (one|two)\.txt · \d+m?s/.exec(line)?.[0].replace(/ · .*$/, '')).filter(Boolean)
+  check('a cell that made two edits shows its own print on its row and none of its calls until the row is opened', lines(folded).some(line => line.includes('EDITED-BOTH')) && !lines(folded).some(line => /(Read|Edit) (one|two)\.txt ·/.test(line)), `${lines(folded).slice(0, 30).join('\n')} — ${CELL_FIX}`)
+  check('opened with the key that opens any folded row, it lists the four calls the cell made, one line each, in their order', calls.join(', ') === 'Read one.txt, Edit one.txt, Read two.txt, Edit two.txt', `${lines(open).slice(0, 30).join('\n')} — ${CELL_FIX}`)
+} finally {
+  cell.cleanup()
+}
 console.log(`the ChangeSet row counts its edits: ${failures} failed`)
 process.exit(failures ? 1 : 0)

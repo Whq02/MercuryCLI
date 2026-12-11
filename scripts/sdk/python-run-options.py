@@ -50,6 +50,13 @@ def every_field_reaches_its_flag():
         assert '--' + field.rstrip('_').replace('_', '-') not in flags, f'{field} spells a flag of the table and is not named there'
 
 
+def code_mode_reaches_its_flag():
+    for door in ('run', 'runner'):
+        args = argv_of(RunOptions(mercury='mercury-not-installed-proof', code_mode=True), door)
+        assert '--code-mode' in args and args.index('--code-mode') > args.index(door), f'{door}: {args}'
+
+
 check('RUN_OPTIONS is the same table in both packages, each option with its help line', the_same_table)
 check('every field the table names is a field of RunOptions and reaches the flag the table gives it, and no other field spells a flag', every_field_reaches_its_flag)
+check('code_mode starts a run and a hosted session in code mode: the field reaches --code-mode after the command word of each door', code_mode_reaches_its_flag)
 if failures: sys.exit(1)

@@ -178,12 +178,13 @@ export interface CellBudgetHooks {
 export type BridgeServer = (
   frame: BridgeRequestFrame,
   budget: CellBudgetHooks,
-) => Promise<{ ok: boolean; value?: unknown; error?: string; errorKind?: 'permission' | 'cancelled' | 'error'; code?: number | null }>
+) => Promise<{ ok: boolean; target?: string; value?: unknown; error?: string; errorKind?: 'permission' | 'cancelled' | 'error'; code?: number | null }>
 
 interface RunCellRequest {
   owner: string
   cwd: string
   input: EvalCellInput
+  ranEarlier: boolean
   abortSignal: AbortSignal
   serveBridge: BridgeServer
   onLiveOutput?: (stream: 'stdout' | 'stderr', chunk: string) => void
@@ -321,9 +322,11 @@ class EvalKernelManager {
     cwd: string,
     interpreter: string,
     annotations: string[],
+    ranEarlier: boolean,
   ): Promise<KernelEntry | { spawnError: string }> {
     const key = this.key(owner, language, cwd, interpreter)
     const existing = this.kernels.get(key)
+    const said = annotations.length
     if (existing) {
       if (existing.kernel.alive) return existing
       this.kernels.delete(key)
@@ -338,6 +341,7 @@ class EvalKernelManager {
         `the retained ${language} kernel had been reaped after ${formatIdleNote(reapNote.idleMs)} idle — state was reset (re-run your setup cell)`,
       )
     }
+    if (ranEarlier && annotations.length === said) annotations.push(`a fresh ${language} kernel: earlier cells' variables are gone (re-run your setup cell)`)
     return this.spawnKernel(owner, language, cwd, interpreter)
   }
 
@@ -475,7 +479,7 @@ async function runCellOnceOf(
   retriesLeft: number,
 ): Promise<EvalCellOutcome> {
   const { owner, cwd, input, abortSignal, serveBridge } = request
-  const spawned = await this.getOrSpawn(owner, input.language, cwd, interpreter, annotations)
+  const spawned = await this.getOrSpawn(owner, input.language, cwd, interpreter, annotations, request.ranEarlier && input.reset !== true)
   if ('spawnError' in spawned) return refusalOutcome(spawned.spawnError, annotations)
   const entry = spawned
 
@@ -507,7 +511,7 @@ async function runCellOnceOf(
   let displaysDropped = 0
   let resultRepr: string | undefined
   let cellError: { name: string; value: string; traceback: string; survived?: string[]; declared?: string[] } | undefined
-  const nested: { seq: number; name: string; ok: boolean; error?: string; code?: number }[] = []
+  const nested: NestedCall[] = []
 
   const cellId = `cell-${entry.kernel.executionCount + 1}-${Date.now().toString(36)}`
   const code = input.code
@@ -554,13 +558,15 @@ async function runCellOnceOf(
       budget.bridgeBegin()
       const seq = nested.length + 1
       const called = nestedCallName(frame)
-      if (called !== null) nested.push({ seq, name: called, ok: true })
+      if (called !== null) nested.push({ seq, name: called, ok: true, settled: false })
       void serveBridge(frame, budget)
         .then(result => {
           if (frame.kind === 'sample' && result.ok) samples.push(result.value as SampleItem)
           if (called !== null) {
             const row = nested.find(r => r.seq === seq)
             if (row !== undefined) {
+              row.settled = true
+              row.target = result.target
               row.ok = result.ok
               if (!result.ok) row.error = String(result.error ?? 'failed').slice(0, 160)
               else if (typeof result.code === 'number') row.code = result.code
@@ -665,7 +671,7 @@ async function runCellOnceOf(
     annotations.push(...stateAfterFailure(input.language, cellError?.declared ?? [], cellError))
     annotations.push(...jsEnvironmentNotes(input.language, cellError))
   }
-  if (status === 'error' || nested.some(r => !r.ok)) {
+  if (status !== 'ok' || nested.some(r => !r.ok)) {
     const line = nestedCallsLine(nested)
     if (line !== null) annotations.push(line)
   }
@@ -681,13 +687,17 @@ function nestedCallName(frame: { kind: string; payload?: unknown }): string | nu
   return null
 }
 
-function nestedCallsLine(rows: readonly { seq: number; name: string; ok: boolean; error?: string; code?: number }[]): string | null {
+type NestedCall = { seq: number; name: string; target?: string; ok: boolean; settled: boolean; error?: string; code?: number }
+
+function nestedCallsLine(rows: readonly NestedCall[]): string | null {
   if (rows.length === 0) return null
-  const outcome = (r: { ok: boolean; error?: string; code?: number }): string =>
-    !r.ok ? `failed (${r.error ?? 'failed'})` : typeof r.code === 'number' && r.code !== 0 ? `exit ${r.code}` : 'ok'
-  const shown = rows.slice(0, 20).map(r => `${r.seq} ${r.name} ${outcome(r)}`)
-  const more = rows.length > 20 ? ` · +${rows.length - 20} more` : ''
-  const failed = rows.filter(r => !r.ok).length
+  const outcome = (r: NestedCall): string =>
+    !r.settled ? 'cut while running' : !r.ok ? `failed (${r.error ?? 'failed'})` : typeof r.code === 'number' && r.code !== 0 ? `exit ${r.code}` : 'ok'
+  const finished = (r: NestedCall): boolean => r.settled && r.ok
+  const kept = new Set([...rows.filter(finished).slice(0, 20), ...rows.filter(r => !finished(r)).slice(0, 20)])
+  const shown = rows.filter(r => kept.has(r)).map(r => `${r.seq} ${r.name}${r.target ? ` ${r.target}` : ''} ${outcome(r)}`)
+  const more = rows.length > shown.length ? ` · +${rows.length - shown.length} more` : ''
+  const failed = rows.filter(r => r.settled && !r.ok).length
   return `nested calls (${rows.length}, ${failed} failed): ${shown.join(' · ')}${more}`
 }
 

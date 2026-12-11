@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { spawn } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -16,6 +16,7 @@ let failures = 0
 let checks = 0
 const check = (label: string, ok: boolean, detail = ''): void => { checks++; console.log(`${ok ? 'PASS' : 'FAIL'} ${label}${ok || !detail ? '' : `: ${detail}`}`); if (!ok) failures++ }
 const head = (text: string): string => JSON.stringify(text.slice(0, 160))
+const codeWhere = 'withCodeModeWords in src/engine/system-prompt/codeMode.ts joins the words where the runner hands a turn its brief addition; the session row is code-mode, read by codeModeOfSession in src/sessions/transcripts/writer.ts'
 const agentWhere = 'the --agent and --brief flags are declared in src/boot/main/rootOptions.ts; the agent prompt must reach the system prompt of the first request'
 
 const AGENT_BRIEF = 'AGENT_BRIEF_MARKER: answer as the fixture agent and name the file you would open first.'
@@ -23,15 +24,30 @@ const OTHER_BRIEF = 'OPERATOR_BRIEF_MARKER: answer in one line.'
 const AGENT_OPENING = 'AGENT_OPENING_MARKER: list the project.'
 const definitions = (extra: Record<string, unknown> = {}): string => JSON.stringify({ fixture: { description: 'A fixture agent with a prompt of its own', prompt: AGENT_BRIEF, ...extra } })
 
-type Seen = { code: number | null; err: string; status: string | undefined; system: string; said: string; requests: number }
+const WORDS_HEAD = '# Code mode\n'
+const WORDS_BYTES = 1742
+const WORDS_SHA256 = '103ed8739f12f474067ca6870bb4033f2c1a9ac55e30471f1c56375c4af8d4aa'
+const STANDS = 'Code mode is chosen at the start of a session, before its first request; this session '
+const FLAG_LATE = '--code-mode changes nothing here: code mode is chosen at the start of a session, and this session was started without it'
 
-const home = realpathSync(mkdtempSync(join(tmpdir(), 'agent-prompt-')))
-const cwd = join(home, 'project')
-mkdirSync(cwd, { recursive: true })
-mkdirSync(join(home, 'tmp'), { recursive: true })
-seedFirstRun(home, [cwd])
+type Seen = { code: number | null; err: string; out: string; status: string | undefined; system: string; tools: string; said: string; requests: number }
+type Place = { home: string; cwd: string }
 
-async function run(args: string[]): Promise<Seen> {
+const places: Place[] = []
+function place(): Place {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'agent-prompt-')))
+  const cwd = join(home, 'project')
+  mkdirSync(cwd, { recursive: true })
+  mkdirSync(join(home, 'tmp'), { recursive: true })
+  seedFirstRun(home, [cwd])
+  places.push({ home, cwd })
+  return { home, cwd }
+}
+const first = place()
+const home = first.home
+
+async function run(args: string[], at: Place = first): Promise<Seen> {
+  const { home, cwd } = at
   const turns: ScriptedTurn[] = [{ kind: 'text', text: 'FIXTURE_ANSWER' }, handoffTurn(), handoffTurn(), handoffTurn()]
   const api = await startFixtureApi(turns)
   try {
@@ -49,11 +65,11 @@ async function run(args: string[]): Promise<Seen> {
     const guard = setTimeout(() => child.kill('SIGKILL'), 120_000)
     const code = await new Promise<number | null>(done => child.on('close', exit => { clearTimeout(guard); done(exit) }))
     const asked = api.requests.filter(request => request.path.includes('/v1/messages') && !request.path.includes('count_tokens') && !isHandoffRequest(request))
-    const body = (asked[0]?.body ?? {}) as { system?: unknown; messages?: unknown }
+    const body = (asked[0]?.body ?? {}) as { system?: unknown; tools?: unknown; messages?: unknown }
     const blocks = Array.isArray(body.system) ? body.system as Array<{ text?: string }> : [{ text: typeof body.system === 'string' ? body.system : '' }]
     let status: string | undefined
     try { status = (JSON.parse(out) as { status?: string }).status } catch { status = undefined }
-    return { code, err, status, system: blocks.map(block => block.text ?? '').join('\n\n'), said: JSON.stringify(body.messages ?? []), requests: asked.length }
+    return { code, err, out, status, system: blocks.map(block => block.text ?? '').join('\n\n').replaceAll(home, '<home>').replaceAll(home.replace(/[^A-Za-z0-9]/g, '-'), '<home>'), tools: JSON.stringify(body.tools ?? null), said: JSON.stringify(body.messages ?? []), requests: asked.length }
   } finally {
     await api.close()
   }
@@ -112,8 +128,61 @@ try {
     rmSync(scratch.home, { recursive: true, force: true })
     rmSync(scratch.cwd, { recursive: true, force: true })
   }
+
+  console.log('\n§8 --code-mode: the words ride the first request where a brief addition rides, and a run without it sends what it sent')
+  const born = randomUUID()
+  const codedAt = place()
+  const uncodedAt = place()
+  const coded = await run(['--code-mode', '--session-id', born, 'CODED_PROMPT'], codedAt)
+  const uncoded = await run(['--session-id', born, 'CODED_PROMPT'], uncodedAt)
+  const added = await run(['--brief-add', OTHER_BRIEF, '--session-id', born, 'CODED_PROMPT'], place())
+  const wordsAt = coded.system.indexOf(WORDS_HEAD)
+  const words = wordsAt < 0 ? '' : coded.system.slice(wordsAt, wordsAt + WORDS_BYTES)
+  check('the three runs complete, one model request each', [coded, uncoded, added].every(seen => seen.code === 0 && seen.status === 'completed' && seen.requests === 1), `coded rc ${coded.code} ${coded.status} · ${coded.err.slice(0, 300)} — ${codeWhere}`)
+  check("the first request's system prompt carries the words, byte for byte the text that was frozen", Buffer.byteLength(words) === WORDS_BYTES && createHash('sha256').update(words).digest('hex') === WORDS_SHA256, `${words.length} chars at ${wordsAt} ${head(words)} — ${codeWhere}`)
+  check('they ride where a brief addition rides: the same system prompt with the one text for the other', words !== '' && coded.system.split(words).join(OTHER_BRIEF) === added.system, `coded ${coded.system.length} chars · added ${added.system.length} chars — ${codeWhere}`)
+  check('a run without the flag sends that system prompt without the words and nothing else moved, the tool list included', words !== '' && coded.system === `${uncoded.system}\n\n${words}` && coded.tools === uncoded.tools && !uncoded.said.includes(WORDS_HEAD), `coded ${coded.system.length} chars · uncoded ${uncoded.system.length} chars · tools equal ${coded.tools === uncoded.tools} — ${codeWhere}`)
+
+  console.log('\n§9 a resumed session keeps what it was started with')
+  const again = await run(['--resume', born, 'RESUMED_PROMPT'], codedAt)
+  check('resumed without the flag, the code-mode session sends the system prompt it sent', again.code === 0 && again.status === 'completed' && again.system === coded.system, `rc ${again.code} ${again.status} · first ${coded.system.length} chars · resumed ${again.system.length} chars · ${again.err.slice(0, 200)} — ${codeWhere}`)
+  const late = await run(['--resume', born, '--code-mode', 'LATE_PROMPT'], uncodedAt)
+  check('a session started without it, resumed with the flag, sends the system prompt it sent', late.code === 0 && late.status === 'completed' && late.system === uncoded.system, `rc ${late.code} ${late.status} · first ${uncoded.system.length} chars · resumed ${late.system.length} chars — ${codeWhere}`)
+  check('…and the run says in one line that the flag changed nothing', late.err.split('\n').filter(line => line.includes(FLAG_LATE)).length === 1, `${JSON.stringify(late.err.slice(0, 300))} — settleBriefs in src/daemon/runner/boot/settleBriefs.ts writes the line`)
+
+  console.log("\n§10 the runner door: /codemode before the session's first request chooses, and after it changes nothing")
+  const codeApi = await startFixtureApi([{ kind: 'text', text: 'FIRST_ANSWER' }, { kind: 'text', text: 'SECOND_ANSWER' }, handoffTurn(), handoffTurn()])
+  const codeScratch = scratchHome('agent-prompt-code-')
+  mkdirSync(join(codeScratch.home, 'tmp'), { recursive: true })
+  const codeHost = hostRunner({ dist, node: node ?? 'node', cwd: codeScratch.cwd, home: codeScratch.home, env: { ...codeScratch.env, TMPDIR: join(codeScratch.home, 'tmp'), MERCURY_TMPDIR: join(codeScratch.home, 'tmp'), ANTHROPIC_BASE_URL: codeApi.url, ANTHROPIC_API_KEY: FIXTURE_API_KEY }, argv: ['--model', 'claude-opus-4-8'] })
+  try {
+    await codeHost.initialize({}, 90_000)
+    const typed = async (turn: number, words: string): Promise<string> => {
+      await codeHost.prompt(words)
+      const outcome = await codeHost.waitFor(`turn ${turn} ends`, row => row.type === 'outcome' && row.turn === turn, 90_000) as { answer?: string }
+      return outcome.answer ?? ''
+    }
+    const systems = (): string[] => codeApi.requests.filter(request => request.path.includes('/v1/messages') && !request.path.includes('count_tokens') && !isHandoffRequest(request)).map(request => ((request.body ?? {}) as { system?: Array<{ text?: string }> }).system?.map(block => block.text ?? '').join('\n\n') ?? '')
+    const on = await typed(1, '/codemode')
+    const off = await typed(2, '/codemode')
+    const onAgain = await typed(3, '/codemode')
+    check('typed before the first request it turns code mode on, typed again off, and one line says which; no request is made', on === 'Code mode is on for this session.' && off === 'Code mode is off for this session.' && onAgain === on && systems().length === 0, `${JSON.stringify([on, off, onAgain])} · ${systems().length} requests — runCodeModeCommand in src/commands/codemode/codemode.ts`)
+    await typed(4, 'FIRST_PROMPT')
+    const firstSystem = systems()[0] ?? ''
+    check("the session's first request carries the words", systems().length === 1 && firstSystem.includes(words) && words !== '', `${systems().length} requests · ${head(firstSystem)} — ${codeWhere}`)
+    const later = await typed(5, '/codemode')
+    const laterOff = await typed(6, '/codemode off')
+    check('typed after the first request it says its one line and makes no request', later === `${STANDS}has it.` && laterOff === later && systems().length === 1, `${JSON.stringify([later, laterOff])} · ${systems().length} requests — runCodeModeCommand in src/commands/codemode/codemode.ts`)
+    await typed(7, 'SECOND_PROMPT')
+    check('…and changes nothing: the next request sends the same system prompt', systems().length === 2 && systems()[1] === firstSystem, `${systems().length} requests · first ${firstSystem.length} chars · second ${(systems()[1] ?? '').length} chars — ${codeWhere}`)
+  } finally {
+    await codeHost.stop()
+    await codeApi.close()
+    rmSync(codeScratch.home, { recursive: true, force: true })
+    rmSync(codeScratch.cwd, { recursive: true, force: true })
+  }
 } finally {
-  rmSync(home, { recursive: true, force: true })
+  for (const made of places) rmSync(made.home, { recursive: true, force: true })
 }
 console.log(`\n${failures ? 'FAIL' : 'PASS'} agent-flag-carries-its-prompt: ${checks} checks, ${failures} failed`)
 process.exit(failures ? 1 : 0)

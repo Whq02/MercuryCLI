@@ -3,7 +3,7 @@ import { readFile, stat } from 'node:fs/promises'
 import { expandPath } from '../../../platform/files/path.js'
 import { getCwd } from '../../../platform/files/cwd.js'
 import { z } from 'zod/v4'
-import type { CanUseToolFn, ToolUseContext } from '../../kit/tool.js'
+import type { CanUseToolFn, Tool, ToolUseContext } from '../../kit/tool.js'
 import { toolMatchesName } from '../../kit/tool.js'
 import type { AssistantMessage, Message, NormalizedUserMessage, UserMessage } from '../../../engine/message-shapes/message.js'
 import { shellCallValue, type ShellRunFact } from '../../../platform/errors/errors.js'
@@ -21,6 +21,7 @@ import { compileJsonSchema, formatSchemaIssues } from '../../../platform/json-sc
 import { extractJsonValue } from './jsonExtract.js'
 import type { BridgeServer, CellBudgetHooks } from './kernelManager.js'
 import type { BridgeRequestFrame } from './protocol.js'
+import type { EvalBridgeCall } from './contracts.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { ownerFromToolUseContext } from '../../../engine/run-owner/resolveOwner.js'
 import type { OwnerKey } from '../../../engine/run-owner/ownerKey.js'
@@ -52,6 +53,7 @@ interface EvalBridgeDeps {
   canUseTool: CanUseToolFn
   cellAbort: AbortController
   onNested?: (message: AssistantMessage | NormalizedUserMessage) => void
+  onCall?: (tool: string, target: string) => (outcome: EvalBridgeCall['outcome']) => void
   onScreenshot?: (screenshot: BridgeScreenshot) => void
 }
 
@@ -63,6 +65,7 @@ export interface BridgeScreenshot {
 
 interface BridgeAnswer {
   ok: boolean
+  target?: string
   value?: unknown
   error?: string
   errorKind?: 'permission' | 'cancelled' | 'error'
@@ -154,6 +157,17 @@ function applySchemaToReply(text: string, schema: unknown, strict: boolean): Bri
   return { ok: true, value: parsed.value }
 }
 
+function callTargetOf(tool: Tool | undefined, input: Record<string, unknown>): string {
+  let target: string | null | undefined
+  try {
+    const path = tool?.isReadOnly(input) === false ? tool.getPath?.(input) : undefined
+    target = typeof path === 'string' && path !== '' ? path : tool?.getToolUseSummary?.(input)
+  } catch {
+    target = undefined
+  }
+  return (target || JSON.stringify(input)).replace(/\s+/g, ' ').trim().slice(0, 160)
+}
+
 function refuseUncompilableSchema(schema: unknown, strict: boolean): BridgeAnswer | null {
   if (schema === null || schema === undefined || !strict) return null
   const compiled = compileJsonSchema(schema)
@@ -190,6 +204,8 @@ export function makeEvalBridgeServer(deps: EvalBridgeDeps): BridgeServer {
     const block = { type: 'tool_use' as const, id: toolUseId, name, input }
     const assistant = createAssistantMessage({ content: [block], isVirtual: true })
     deps.onNested?.(assistant)
+    const target = callTargetOf(nestedContext.options.tools.find(tool => toolMatchesName(tool, name)), input)
+    const settle = deps.onCall?.(name, target)
     const carriesScreenshot = deps.onScreenshot !== undefined && toolMatchesName({ name: COMPUTER_TOOL_NAME }, name)
     let result: { text: string; isError: boolean } | null = null
     let screenshot: BridgeScreenshot | null = null
@@ -218,29 +234,33 @@ export function makeEvalBridgeServer(deps: EvalBridgeDeps): BridgeServer {
         } as typeof tool),
       },
     }
-    for await (const update of runToolUse(block, assistant, makeWrappedCanUse(budget, () => { permissionDenied = true }), callContext)) {
-      const message = (update as { message?: Message }).message
-      if (!message || message.type !== 'user') continue
-      const extracted = extractToolResult(message as UserMessage, toolUseId, carriesScreenshot ? SCREENSHOT_NOTE : IMAGE_NOTE)
-      if (extracted) {
-        result = extracted
-        if (carriesScreenshot) screenshot = screenshotOf(message as UserMessage)
-        shellRun = update.shellRun
-        if (shellRun !== undefined && typeof message.toolUseResult === 'object' && message.toolUseResult !== null) shellData = message.toolUseResult as typeof shellData
-        deps.onNested?.(toNormalizedUser(message as UserMessage))
+    try {
+      for await (const update of runToolUse(block, assistant, makeWrappedCanUse(budget, () => { permissionDenied = true }), callContext)) {
+        const message = (update as { message?: Message }).message
+        if (!message || message.type !== 'user') continue
+        const extracted = extractToolResult(message as UserMessage, toolUseId, carriesScreenshot ? SCREENSHOT_NOTE : IMAGE_NOTE)
+        if (extracted) {
+          result = extracted
+          if (carriesScreenshot) screenshot = screenshotOf(message as UserMessage)
+          shellRun = update.shellRun
+          if (shellRun !== undefined && typeof message.toolUseResult === 'object' && message.toolUseResult !== null) shellData = message.toolUseResult as typeof shellData
+          deps.onNested?.(toNormalizedUser(message as UserMessage))
+        }
       }
+    } finally {
+      settle?.(shellRun !== undefined || result?.isError === false ? 'ok' : cellAbort.signal.aborted ? 'cut' : permissionDenied ? 'refused' : 'error')
     }
-    if (!result) return { ok: false, error: `the ${name} call produced no result` }
+    if (!result) return { ok: false, target, error: `the ${name} call produced no result` }
     if (screenshot !== null) {
       const carrier = context.toolUseId
       if (carrier === undefined || carrier === '' || rekeyScreenshot(deps.owner ?? ownerFromToolUseContext(context), toolUseId, carrier)) deps.onScreenshot?.(screenshot)
     }
     if (shellRun !== undefined) {
       const output = shellData?.persistedOutputPath !== undefined ? await readFile(shellData.persistedOutputPath, 'utf8') : shellRun.output
-      return { ok: true, value: shellCallValue({ ...shellRun, ...(output !== undefined ? { output } : {}) }, result.text), code: shellRun.code }
+      return { ok: true, target, value: shellCallValue({ ...shellRun, ...(output !== undefined ? { output } : {}) }, result.text), code: shellRun.code }
     }
-    if (result.isError) return { ok: false, error: unwrapToolUseError(result.text) || `the ${name} call failed`, errorKind: cellAbort.signal.aborted ? 'cancelled' : permissionDenied ? 'permission' : 'error' }
-    return { ok: true, value: rawValue !== undefined && result.text === rawMarker ? rawValue : await withPersistedValue(result.text, toolUseId) }
+    if (result.isError) return { ok: false, target, error: unwrapToolUseError(result.text) || `the ${name} call failed`, errorKind: cellAbort.signal.aborted ? 'cancelled' : permissionDenied ? 'permission' : 'error' }
+    return { ok: true, target, value: rawValue !== undefined && result.text === rawMarker ? rawValue : await withPersistedValue(result.text, toolUseId) }
   }
 
   return async function serve(frame: BridgeRequestFrame, budget: CellBudgetHooks): Promise<BridgeAnswer> {

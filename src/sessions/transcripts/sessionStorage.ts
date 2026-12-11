@@ -49,6 +49,7 @@ export {
   carrySessionBriefs,
   restoreSessionMetadata,
   saveAdvisorSwitch,
+  saveCodeModeSwitch,
   saveAgentName,
   saveAgentSetting,
   saveSessionBrief,

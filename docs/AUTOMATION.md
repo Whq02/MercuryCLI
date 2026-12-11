@@ -50,8 +50,9 @@ mercury run "Summarise this repository." --format rows
   `text`, `reasoning`, `tool_call`, `tool_result` and `step` rows, ending in
   `outcome`. Waits, the start and progress of tool calls, background tasks
   and notices have their own rows. Every row carries `type`, `seq`, `timestamp`
-  and `session_id`; rows within a turn also carry its `turn` number, and rows from a delegated
-  crewmate carry `parent_call_id`. `seq` numbers this run's
+  and `session_id`; rows within a turn also carry its `turn` number. `parent_call_id`
+  names the call a row happened under: a crewmate's launch, or the Eval call
+  whose cell made the call ([EVAL.md](EVAL.md)). `seq` numbers this run's
   stream contiguously from 1; `turn` counts the session's turns, so a run that continues
   a stored conversation (`-c`, `-r`, `--fork`) numbers its turn after the
   turns already in it, and its `session` row names the conversation it
@@ -387,6 +388,7 @@ list. The switches of an interactive start (`--chat`, `--concourse-off`,
 | `--brief-add <prompt>` | Appends to them, recorded the same way. |
 | `--budget <usd>` | Ends the turn `budget_limit` once its spend reaches the amount. |
 | `-c`, `--continue` | Continues this folder's most recent saved conversation. |
+| `--code-mode` | Starts the session in code mode, where work that takes many tool calls is written as one `Eval` cell; a resumed session keeps what it was started with ([EVAL.md](EVAL.md#code-mode)). |
 | `--config <file-or-json>` | Extra settings for this launch, as a path or inline JSON. |
 | `--config-layers <sources>` | Which settings files apply: `user`, `project`, `local`, comma-separated. |
 | `-d` | Writes debug output to `debug/<session id>.txt` under the config home. |

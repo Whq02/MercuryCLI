@@ -1,8 +1,9 @@
 #!/usr/bin/env bun
-import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { withFixtureRunner } from '../lib/builtProduct.ts'
+import { builtWorld, withFixtureRunner } from '../lib/builtProduct.ts'
 import { handoffTurn, type ScriptedTurn } from '../lib/fixtureApi.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { toolVerdicts, type ToolCall, type ToolVerdict } from '../lib/toolVerdicts.ts'
@@ -184,6 +185,59 @@ try {
 
     const mixed = await turnOf([grep, grep, search])
     check('the model sends one Grep twice, then a cell makes it: no loop check, and the cell has the whole result', mixed.status === 'completed' && !mixed.told.includes(THIRD) && /^\d{4,}\n/.test(mixed.answers[2]!), mixed.seen)
+  }
+  {
+    console.log('the calls a cell made are kept')
+    const check = claim('evalCall in src/tools/eval/call.ts keeps each call a cell makes (tool, target, outcome, ms) in the result under bridgeTools.made, and nestedCallsLine in src/tools/engines/eval-kernels/kernelManager.ts lists them, each with its target, only for a cell that did not end well')
+    const world = builtWorld()
+    const [fine, gone, unlike] = ['fine.txt', 'gone.txt', 'unlike.txt'].map(name => join(project, name))
+    const [first, second] = ['first.txt', 'second.txt'].map(name => join(project, name))
+    for (const path of [fine, gone, first, second]) writeFileSync(path, 'old words\n')
+    writeFileSync(unlike, 'other words\n')
+    const editing = (paths: string[]): ToolCall => ({
+      name: 'Eval',
+      input: { language: 'js', code: `{ for (const file_path of ${JSON.stringify(paths)}) { await read_file(file_path); await tool.Edit({ file_path, old_string: 'old', new_string: 'new' }) } console.log('EDITED-ALL') }` },
+    })
+    const [[well], [failed]] = await toolVerdicts([{ calls: [editing([first, second])] }, { calls: [editing([fine, gone, unlike])] }], { cwd: project, argv: ['--sovereign'], world })
+    const text = (path: string): string => {
+      try {
+        return readFileSync(path, 'utf8')
+      } catch {
+        return ''
+      }
+    }
+    check('a cell that makes two edits and ends well adds nothing to its result but its own print and the count', well !== undefined && !well.refused && well.said.startsWith('EDITED-ALL') && !well.said.includes('nested calls') && text(first) === 'new words\n' && text(second) === 'new words\n', well?.said)
+    const listed = failed?.said.split('\n').find(line => line.startsWith('[note] nested calls (')) ?? ''
+    check('a cell that fails after two edits lists the two it finished, each as tool and target, and the one that failed', failed !== undefined && failed.refused && listed.startsWith('[note] nested calls (3, 1 failed): ') && listed.includes(`1 Edit ${fine} ok · 2 Edit ${gone} ok · 3 Edit ${unlike} failed (`), listed || failed?.said.slice(-600))
+    check('…and the two edits it finished are on disk', text(fine) === 'new words\n' && text(gone) === 'new words\n' && text(unlike) === 'other words\n', JSON.stringify([text(fine), text(gone), text(unlike)]))
+    const recorded = readdirSync(world.home, { recursive: true, encoding: 'utf8' }).filter(name => name.endsWith('.jsonl')).flatMap(name => readFileSync(join(world.home, name), 'utf8').split('\n').filter(line => line.includes('"bridgeTools"')))
+    const kept = recorded.map(line => /"made":(\[[^\]]*\])/.exec(line)?.[1]).filter((made): made is string => made !== undefined).map(made => JSON.parse(made) as Array<{ tool: string; target: string; outcome: string; ms: number }>)
+    const ofFailed = kept.find(made => made.some(call => call.target === unlike))
+    check("the session's record keeps every call of both cells with its tool, target, outcome and time, which the model is not sent", kept.length === 2 && ofFailed !== undefined && ofFailed.map(call => `${call.tool} ${call.outcome}`).join(', ') === 'Read ok, Edit ok, Read ok, Edit ok, Read ok, Edit error' && ofFailed.every(call => Number.isInteger(call.ms) && call.ms >= 0) && !(failed?.said ?? '').includes('"ms"'), JSON.stringify(kept))
+  }
+  {
+    console.log('a new kernel says it is new')
+    const check = claim('getOrSpawn in src/tools/engines/eval-kernels/kernelManager.ts says a kernel is fresh when evalCall in src/tools/eval/call.ts finds an earlier cell of that language in the conversation and no other note says why the kernel is new')
+    const world = builtWorld()
+    const session = randomUUID()
+    const FRESH_NOTE = "[note] a fresh js kernel: earlier cells' variables are gone"
+    const keeping: ToolCall = { name: 'Eval', input: { language: 'js', code: "globalThis.kept = 'KEPT'; console.log('SET')" } }
+    const reading: ToolCall = { name: 'Eval', input: { language: 'js', code: "console.log(typeof globalThis.kept === 'string' ? 'STILL-KEPT' : 'NOT-KEPT')" } }
+    const fresh = (verdict: ToolVerdict | undefined): boolean => verdict?.said.includes(FRESH_NOTE) === true
+
+    const [[set], [same]] = await toolVerdicts([{ calls: [keeping] }, { calls: [reading] }], { cwd: project, argv: ['--sovereign', '--session-id', session], world })
+    check("a session's first cell and the next one on the same kernel say nothing of a fresh kernel", set?.said.startsWith('SET') === true && same?.said.startsWith('STILL-KEPT') === true && !fresh(set) && !fresh(same), `${set?.said} | ${same?.said}`)
+
+    const again = await withFixtureRunner(
+      [{ kind: 'tool_use', id: 'cell-after-resume', name: 'Eval', input: reading.input, whenSaid: 'AFTER-RESUME: read it.' }, { kind: 'text', text: 'AFTER-RESUME-DONE', whenBody: 'cell-after-resume' }, handoffTurn()],
+      async runner => {
+        await runner.prompt('AFTER-RESUME: read it.')
+        await runner.waitFor('the resumed turn ends', row => row.type === 'outcome', 60_000)
+        return String(runner.rows.find(row => row.type === 'tool_result' && row.call_id === 'cell-after-resume')?.output ?? '')
+      },
+      { cwd: project, argv: ['--sovereign', '--resume', session], world },
+    )
+    check("resumed, the session's next cell starts a new kernel and its result says that earlier cells' variables are gone", again.startsWith('NOT-KEPT') && again.includes(FRESH_NOTE), again)
   }
 } finally {
   removeScratch(project)

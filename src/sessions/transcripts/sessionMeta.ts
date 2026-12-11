@@ -15,6 +15,7 @@ export type SessionMetaFields = {
   mode?: string
   advisor?: boolean
   swarm?: boolean
+  codeMode?: boolean
   model?: string
   modelSignOuts?: number
   worktreeSession?: PersistedWorktreeSession | null
@@ -33,6 +34,7 @@ const scalarFields = [
   ['mode', 'mode', 'mode'],
   ['advisor-switch', 'on', 'advisor'],
   ['swarm-switch', 'on', 'swarm'],
+  ['code-mode', 'on', 'codeMode'],
   ['model', 'model', 'model'],
   ['worktree-state', 'worktreeSession', 'worktreeSession'],
 ] as const
@@ -72,7 +74,7 @@ export class SessionMeta {
       if (meta[key]) (current as Record<string, unknown>)[key] = meta[key]
     }
     if (meta.model) current.modelSignOuts = meta.modelSignOuts
-    for (const key of ['advisor', 'swarm', 'worktreeSession', 'prNumber', 'brief', 'briefAdd'] as const) {
+    for (const key of ['advisor', 'swarm', 'codeMode', 'worktreeSession', 'prNumber', 'brief', 'briefAdd'] as const) {
       if (meta[key] !== undefined) (current as Record<string, unknown>)[key] = meta[key]
     }
   }
@@ -119,7 +121,7 @@ export class SessionMeta {
     if (path) this.io.append(path, { type: 'model', model, ...(signOuts !== undefined ? { signOuts } : {}), sessionId: this.io.currentId() })
   }
 
-  saveCached(kind: 'advisor-switch' | 'swarm-switch' | 'worktree-state', value: unknown): void {
+  saveCached(kind: 'advisor-switch' | 'swarm-switch' | 'code-mode' | 'worktree-state', value: unknown): void {
     const field = scalarFields.find(([type]) => type === kind)!
     ;(this.fields as Record<string, unknown>)[field[2]] = value
     const path = this.io.currentFile()
@@ -144,7 +146,7 @@ export class SessionMeta {
     if (fresh.has('tag')) this.fields.tag = fresh.get('tag') || undefined
     for (const [type, key, field] of scalarFields) {
       const value = this.fields[field]
-      const present = field === 'advisor' || field === 'swarm' || field === 'worktreeSession' ? value !== undefined : Boolean(value)
+      const present = field === 'advisor' || field === 'swarm' || field === 'codeMode' || field === 'worktreeSession' ? value !== undefined : Boolean(value)
       if (present) this.io.append(path, { type, [key]: value, ...(type === 'model' && this.fields.modelSignOuts !== undefined ? { signOuts: this.fields.modelSignOuts } : {}), sessionId })
     }
     const { prNumber, prUrl, prRepository } = this.fields
@@ -165,6 +167,7 @@ export const SESSION_META_COMPAT_FIELDS = {
   currentSessionMode: 'mode',
   currentSessionAdvisor: 'advisor',
   currentSessionSwarm: 'swarm',
+  currentSessionCodeMode: 'codeMode',
   currentSessionModel: 'model',
   currentSessionWorktree: 'worktreeSession',
   currentSessionPrNumber: 'prNumber',
