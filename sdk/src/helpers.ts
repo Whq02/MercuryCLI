@@ -8,7 +8,7 @@ import type { InputBlock } from './rows.js'
 import type { RunOptions } from './client.js'
 import { schemaProblem } from './structured.js'
 import type { ResultOf } from './wire.js'
-import { validate, type AnyJsonSchema, type Issue } from './validate.js'
+import { clipped, quoted, validate, type AnyJsonSchema, type Issue } from './validate.js'
 import { VERSION } from './version.js'
 
 export type AgentDefinition = { description: string; prompt: string; model?: string; effort?: EffortLevel | number; tools?: string[]; disallowedTools?: string[]; permissionMode?: PermissionMode; instructionProfile?: 'auto' | 'native'; mcpServers?: unknown[]; hooks?: unknown; maxTurns?: number; skills?: string[]; initialPrompt?: string; standingRule?: string; memory?: 'user' | 'project' | 'local'; background?: boolean; isolation?: 'worktree'; outputSchema?: AnyJsonSchema | string; schemaMode?: 'permissive' | 'strict' }
@@ -44,12 +44,12 @@ const spelt = (key: string): string => key.replace(/[_-]/g, '').toLowerCase()
 function agentProblems(given: unknown, at: string): Issue[] {
   let definition: unknown
   try { definition = JSON.parse(JSON.stringify(given) ?? 'null') }
-  catch (error) { return [{ path: at, message: `cannot be written as JSON (${error instanceof Error ? error.message : String(error)})` }] }
+  catch (error) { return [{ path: at, message: `cannot be written as JSON (${clipped(error instanceof Error ? error.message : String(error))})` }] }
   const issues = validate(AGENT_SCHEMA, definition, at)
   if (!isObject(definition)) return issues
   const place = (key: string): string => (at === '' ? key : `${at}.${key}`)
   const keys = Object.keys(definition)
-  for (const key of ['description', 'prompt']) if (definition[key] === undefined) issues.push({ path: place(key), message: `required (the definition has ${keys.length > 0 ? `the keys ${keys.join(', ')}` : 'no keys'})` })
+  for (const key of ['description', 'prompt']) if (definition[key] === undefined) issues.push({ path: place(key), message: `required (the definition has ${keys.length > 0 ? `the keys ${clipped(keys.join(', '))}` : 'no keys'})` })
   for (const key of ['description', 'prompt']) if (definition[key] === '') issues.push({ path: place(key), message: 'expected text, found an empty string' })
   if (typeof definition.model === 'string' && definition.model.trim() === '') issues.push({ path: place('model'), message: 'expected text, found a blank string' })
   for (const key of keys) {
@@ -57,14 +57,14 @@ function agentProblems(given: unknown, at: string): Issue[] {
     if (known !== undefined) issues.push({ path: place(key), message: `the key is ${known}` })
   }
   const effort = definition.effort
-  if (typeof effort === 'string' && !(EFFORT_LEVELS as readonly string[]).includes(effort)) issues.push({ path: place('effort'), message: `expected one of ${EFFORT_LEVELS.map(level => JSON.stringify(level)).join(', ')} or a whole number, found ${JSON.stringify(effort)}` })
+  if (typeof effort === 'string' && !(EFFORT_LEVELS as readonly string[]).includes(effort)) issues.push({ path: place('effort'), message: `expected one of ${EFFORT_LEVELS.map(level => JSON.stringify(level)).join(', ')} or a whole number, found ${quoted(effort)}` })
   const output = definition.outputSchema
   if (typeof output === 'string' || isObject(output)) {
     let schema: unknown = output
     let problem: string | undefined
     if (typeof output === 'string') {
       try { schema = JSON.parse(output) }
-      catch (error) { problem = `expected a JSON Schema object or one written as JSON text, and the text given does not parse (${error instanceof Error ? error.message : String(error)})` }
+      catch (error) { problem = `expected a JSON Schema object or one written as JSON text, and the text given does not parse (${clipped(error instanceof Error ? error.message : String(error))})` }
     }
     problem ??= schemaProblem(schema)
     if (problem !== undefined) issues.push({ path: place('outputSchema'), message: problem })

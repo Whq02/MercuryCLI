@@ -1,6 +1,6 @@
 import { INPUT_ROW_TYPES, type ErrorClass, type OutcomeRow } from './rows.js'
 import type { RowReadFailure } from './parse.js'
-import type { Issue } from './validate.js'
+import { quoted, type Issue } from './validate.js'
 
 export type RunExit = { code: number | null; signal: NodeJS.Signals | null; stderr: string }
 export type Door = 'run' | 'runner'
@@ -81,7 +81,7 @@ export class MercuryExitError extends MercuryError {
   constructor(exit: RunExit, door: Door = 'run', fallback?: string) {
     const why = exit.signal !== null ? `ended by ${exit.signal}` : `exited ${exit.code ?? 'without a code'}`
     const reason = stderrLines(exit).at(-1) ?? fallback
-    const library = /error while loading shared libraries: libatomic\.so\.1\b/.test(exit.stderr) ? ' (Mercury needs the libatomic library: install the package libatomic1 on Debian and Ubuntu with `apt-get install libatomic1`, libatomic on Fedora and RHEL)' : ''
+    const library = /error while loading shared libraries: libatomic\.so\.1\b/.test(reason ?? '') ? ' (Mercury needs the libatomic library: install the package libatomic1 on Debian and Ubuntu with `apt-get install libatomic1`, libatomic on Fedora and RHEL)' : ''
     super(`mercury ${door} ${why} before ${door === 'run' ? 'an outcome row' : 'the session was closed'}${reason !== undefined ? `: ${reason}` : ''}${library}`, exit)
     this.door = door
   }
@@ -128,6 +128,6 @@ export function paramsError(method: string, params: unknown, issues: readonly Is
 
 export function inputRowError(row: unknown, read: { reason: RowReadFailure; type?: string; issues: readonly Issue[] }): MercuryWireError {
   const types = INPUT_ROW_TYPES.join(', ')
-  const words = read.reason === 'invalid' ? `the ${read.type} row is not what Mercury takes` : read.reason === 'unknown_type' ? `${JSON.stringify(read.type)} is not a type of input row (${types})` : `an input row is an object with a type (${types})`
+  const words = read.reason === 'invalid' ? `the ${read.type} row is not what Mercury takes` : read.reason === 'unknown_type' ? `${quoted(read.type)} is not a type of input row (${types})` : `an input row is an object with a type (${types})`
   return new MercuryWireError(textOf(row), read.reason, read.type, read.issues, null, words, true)
 }

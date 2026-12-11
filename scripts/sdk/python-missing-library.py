@@ -43,5 +43,5 @@ def the_words():
     else: raise AssertionError('run_sync returned from a command that exits 127')
 
 
-check('a start that fails for want of the libatomic library names the package to install, on run, connect and run_sync, and another loader line is left as it came', the_words)
+check('a start that fails for want of the libatomic library names the package to install, on run, connect and run_sync, and another last line is left as it came', the_words)
 if failures: sys.exit(1)

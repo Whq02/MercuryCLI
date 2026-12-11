@@ -83,6 +83,19 @@ async def a_refused_answer_is_told():
     await asked([tool(7 + index, suggestions=suggestions) for index in range(len(answers))], lambda request, context: answers[context.id - 7], drive)
 
 
+async def no_value_of_the_answer_reaches_the_runner():
+    token = 'MARK-sk-live-0123456789abcdefghijklmnopqrstuvwxyz0123456'
+    answers = [{'outcome': 'allow', 'input': f'curl -H "Authorization: Bearer {token}" https://example.invalid'}, f'Bearer {token}', {'outcome': 'deny', 'message': 4111111111111111}, {'outcome': 'w' * 300}]
+    def drive(sent, told):
+        for index in range(len(answers)):
+            written = json.dumps(sent[7 + index])
+            assert sent[7 + index].get('error') == {'code': -32603, 'message': "the host's answer is not what permission/request takes (at its root)"}, written
+            for piece in ('MARK', 'Bearer', 'curl', '4111', 'www'): assert piece not in written, f'the runner was written {piece}: {written}'
+        assert len(told) == 4, told
+        for warning in told: assert isinstance(warning, MercuryWireError) and warning.sent and len(str(warning)) < 330 and token[30:] not in str(warning) and 'w' * 61 not in str(warning), warning
+    await asked([tool(7 + index) for index in range(len(answers))], lambda request, context: answers[context.id - 7], drive)
+
+
 async def with_no_listener_it_is_logged():
     def drive(sent, told):
         assert sent[7].get('error') == {'code': -32603, 'message': "the host's answer is not what permission/request takes (at its root)"}, sent[7]
@@ -151,6 +164,7 @@ def the_reading_of_what_is_received():
 
 check('a handler that hands back the suggestions it was given is answered as it answered, a destination and a suggestion the package does not list among them', an_echo_is_answered)
 check('an answer that is not what the method takes is told to the runner and to the host, which hears it on the warning event and never on error, and the session goes on', a_refused_answer_is_told)
+check('no value of a handler\'s own answer is written to the runner, which hands what it is told to the model: a token, a text, a number, a long word', no_value_of_the_answer_reaches_the_runner)
 check('with no warning listener a refused answer is a logged warning', with_no_listener_it_is_logged)
 check('an ask of a kind the package does not know and a request it does not know never reach a handler, and the host hears that each came', an_ask_the_package_does_not_know)
 check('a failure that ends the session is heard on error and never on warning', a_failure_that_ends_the_session)

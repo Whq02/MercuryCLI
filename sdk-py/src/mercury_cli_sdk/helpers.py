@@ -13,7 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Annotated, Any, Awaitable, Callable, Literal, Mapping, NotRequired, Required, TypedDict, Union, get_args, get_origin, get_type_hints, is_typeddict, cast
 from types import UnionType
 from .errors import MercuryError
-from .parse import Issue, validate
+from .parse import Issue, clipped, quoted, validate
 from .generated import EFFORT_LEVELS, PERMISSION_MODES, InputBlockImage, InputBlockText, PermissionMode, EffortLevel, PermissionRequestResultAllow, PermissionRequestResultDeny
 from .structured import schema_problem
 from .version import __version__
@@ -73,29 +73,29 @@ def _spelt(key: str) -> str:
 
 
 def _agent_problems(given: Any, at: str) -> list[Issue]:
-    try: definition = json.loads(json.dumps(given))
-    except (TypeError, ValueError) as error: return [Issue(at, f'cannot be written as JSON ({error})')]
+    try: definition = json.loads(json.dumps(given), parse_float=lambda text: int(float(text)) if float(text).is_integer() else float(text))
+    except (TypeError, ValueError) as error: return [Issue(at, f'cannot be written as JSON ({clipped(str(error))})')]
     issues = validate(_AGENT_SCHEMA, definition, at)
     if not isinstance(definition, dict): return issues
     agent = cast(dict[str, Any], definition)
     known = _AGENT_SCHEMA['properties']
     def place(key: str) -> str: return key if at == '' else f'{at}.{key}'
     for key in ('description', 'prompt'):
-        if key not in agent: issues.append(Issue(place(key), f"required (the definition has {'the keys ' + ', '.join(agent) if agent else 'no keys'})"))
+        if key not in agent: issues.append(Issue(place(key), f"required (the definition has {'the keys ' + clipped(', '.join(agent)) if agent else 'no keys'})"))
         elif agent[key] == '': issues.append(Issue(place(key), 'expected text, found an empty string'))
     if isinstance(agent.get('model'), str) and agent['model'].strip() == '': issues.append(Issue(place('model'), 'expected text, found a blank string'))
     for key in agent:
         right = None if key in known or key[:1] in '_-' or key[-1:] in '_-' else next((name for name in known if _spelt(name) == _spelt(key)), None)
         if right is not None: issues.append(Issue(place(key), f'the key is {right}'))
     effort = agent.get('effort')
-    if isinstance(effort, str) and effort not in EFFORT_LEVELS: issues.append(Issue(place('effort'), f"expected one of {', '.join(json.dumps(level) for level in EFFORT_LEVELS)} or a whole number, found {json.dumps(effort)}"))
+    if isinstance(effort, str) and effort not in EFFORT_LEVELS: issues.append(Issue(place('effort'), f"expected one of {', '.join(json.dumps(level) for level in EFFORT_LEVELS)} or a whole number, found {quoted(effort)}"))
     output = agent.get('outputSchema')
     if isinstance(output, (str, dict)):
         schema: Any = output
         problem: str | None = None
         if isinstance(output, str):
             try: schema = json.loads(output)
-            except ValueError as error: problem = f'expected a JSON Schema object or one written as JSON text, and the text given does not parse ({error})'
+            except ValueError as error: problem = f'expected a JSON Schema object or one written as JSON text, and the text given does not parse ({clipped(str(error))})'
         if problem is None: problem = schema_problem(schema)
         if problem is not None: issues.append(Issue(place('outputSchema'), problem))
     return issues

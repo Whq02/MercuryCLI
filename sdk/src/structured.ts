@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import type { OutcomeRow } from './rows.js'
 import { MercuryError } from './errors.js'
-import { validate, type AnyJsonSchema, type Issue } from './validate.js'
+import { quoted, validate, type AnyJsonSchema, type Issue } from './validate.js'
 
 export class StructuredSchema<T> {
   constructor(readonly jsonSchema: AnyJsonSchema, readonly decode: (value: unknown) => T) {}
@@ -15,7 +15,7 @@ const kindOf = (value: unknown): string => (value === null ? 'null' : Array.isAr
 export function schemaProblem(schema: unknown, at = 'schema'): string | undefined {
   if (!isObject(schema)) return `not a JSON schema — ${at} must be an object (found ${kindOf(schema)})`
   const types = schema.type === undefined ? [] : Array.isArray(schema.type) ? schema.type : [schema.type]
-  for (const type of types) if (typeof type !== 'string' || !SCHEMA_TYPES.includes(type)) return `not a JSON schema — ${at}.type must be ${SCHEMA_TYPES.join(', ')} or an array of them (found ${JSON.stringify(type)})`
+  for (const type of types) if (typeof type !== 'string' || !SCHEMA_TYPES.includes(type)) return `not a JSON schema — ${at}.type must be ${SCHEMA_TYPES.join(', ')} or an array of them (found ${quoted(type)})`
   for (const key of ['enum', 'required', 'oneOf', 'anyOf']) if (schema[key] !== undefined && !Array.isArray(schema[key])) return `not a JSON schema — ${at}.${key} must be an array (found ${kindOf(schema[key])})`
   for (const key of ['type', 'enum', 'oneOf', 'anyOf']) if (Array.isArray(schema[key]) && schema[key].length === 0) return `not a JSON schema — ${at}.${key} must hold at least one ${key === 'type' ? 'type' : key === 'enum' ? 'value' : 'schema'} (found an empty array)`
   for (const key of ['minLength', 'maxLength', 'minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum']) if (schema[key] !== undefined && typeof schema[key] !== 'number') return `not a JSON schema — ${at}.${key} must be a number (found ${kindOf(schema[key])})`

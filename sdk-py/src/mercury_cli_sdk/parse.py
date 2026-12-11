@@ -55,10 +55,16 @@ def _type_word(value: Any) -> str:
     return type(value).__name__
 
 
+def clipped(text: str) -> str:
+    return text[:57] + '…' if len(text) > 60 else text
+
+
+def quoted(value: Any) -> str:
+    return clipped(_json(value))
+
+
 def _found(value: Any) -> str:
-    if not isinstance(value, (bool, int, float, str)): return _type_word(value)
-    text = _json(value)
-    return f'{_type_word(value)} {text[:57] + "…" if len(text) > 60 else text}'
+    return f'{_type_word(value)} {quoted(value)}' if isinstance(value, (bool, int, float, str)) else _type_word(value)
 
 
 def _json(value: Any) -> str:
@@ -74,7 +80,7 @@ _TYPE_TESTS = {
     'object': lambda v: isinstance(v, dict), 'array': lambda v: isinstance(v, list),
     'string': lambda v: isinstance(v, str), 'boolean': lambda v: isinstance(v, bool),
     'number': lambda v: type(v) in (int, float) and math.isfinite(v),
-    'integer': lambda v: type(v) is int or (type(v) is float and v.is_integer()),
+    'integer': lambda v: type(v) is int,
     'null': lambda v: v is None,
 }
 
@@ -125,15 +131,15 @@ def _check(schema: Any, value: Any, path: str, reading: _Reading, told: Sequence
         if isinstance(value, dict) and telling and not any(named) and reading.unlisted(value) and all(any(_type_word(literal) == _type_word(value.get(name)) for option in union for literal in _listed_in(option, name) or []) for name in telling): return []
         discriminator = value.get('type') if isinstance(value, dict) else None
         nearest = '; '.join(f'{issue.path or "value"}: {issue.message}' for issue in min((attempt for index, attempt in enumerate(attempts) if named[index] or not any(named)), key=len))
-        return [Issue(path, f'matches none of {len(union)} shapes{f" (type {_json(discriminator)})" if isinstance(discriminator, str) else ""}: {nearest}')]
+        return [Issue(path, f'matches none of {len(union)} shapes{f" (type {quoted(discriminator)})" if isinstance(discriminator, str) else ""}: {nearest}')]
     if 'type' in schema:
         types = schema['type'] if isinstance(schema['type'], list) else [schema['type']]
         if not any(t in _TYPE_TESTS and _TYPE_TESTS[t](value) for t in types):
             return [Issue(path, f'expected {" | ".join(types)}, found {_found(value)}')]
     if 'const' in schema and not _same(value, schema['const']) and not (reading.list_of_one and isinstance(schema['const'], (bool, str)) and type(value) is type(schema['const'])):
-        return [Issue(path, f'expected the constant {_json(schema["const"])}, found {_json(value)}')]
+        return [Issue(path, f'expected the constant {_json(schema["const"])}, found {quoted(value)}')]
     if 'enum' in schema and not any(_same(value, member) for member in schema['enum']) and not (reading.unlisted(value) and all(_type_word(member) == _type_word(value) for member in schema['enum'])):
-        return [Issue(path, f'expected one of {", ".join(_json(member) for member in schema["enum"])}, found {_json(value)}')]
+        return [Issue(path, f'expected one of {", ".join(_json(member) for member in schema["enum"])}, found {quoted(value)}')]
     issues: list[Issue] = []
     if isinstance(value, str):
         if 'minLength' in schema and len(value) < schema['minLength']: issues.append(Issue(path, 'string too short'))
@@ -141,8 +147,8 @@ def _check(schema: Any, value: Any, path: str, reading: _Reading, told: Sequence
     if type(value) in (int, float):
         if 'exclusiveMinimum' in schema and value <= schema['exclusiveMinimum']: issues.append(Issue(path, 'number too small'))
         if 'exclusiveMaximum' in schema and value >= schema['exclusiveMaximum']: issues.append(Issue(path, 'number too large'))
-        if 'minimum' in schema and value < schema['minimum']: issues.append(Issue(path, f'expected at least {_json(schema["minimum"])}, found {_json(value)}'))
-        if 'maximum' in schema and value > schema['maximum']: issues.append(Issue(path, f'expected at most {_json(schema["maximum"])}, found {_json(value)}'))
+        if 'minimum' in schema and value < schema['minimum']: issues.append(Issue(path, f'expected at least {_json(schema["minimum"])}, found {quoted(value)}'))
+        if 'maximum' in schema and value > schema['maximum']: issues.append(Issue(path, f'expected at most {_json(schema["maximum"])}, found {quoted(value)}'))
     if isinstance(value, list) and ('items' in schema or 'prefixItems' in schema):
         items = schema.get('items')
         prefix = schema.get('prefixItems', items)

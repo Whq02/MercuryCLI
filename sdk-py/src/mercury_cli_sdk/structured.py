@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any, Callable, Generic, Mapping, TypeVar, cast, overload
 from .errors import MercuryError, RunExit
 from .generated import OutcomeRow, TypedOutcome
-from .parse import Issue, StreamRow, validate
+from .parse import Issue, StreamRow, quoted, validate
 
 T = TypeVar('T')
 
@@ -50,7 +50,7 @@ def schema_problem(schema: Any, at: str = 'schema') -> str | None:
     if not isinstance(schema, Mapping): return f'not a JSON schema — {at} must be an object (found {_kind_of(schema)})'
     types = [] if 'type' not in schema else schema['type'] if isinstance(schema['type'], list) else [schema['type']]
     for type_ in types:
-        if not isinstance(type_, str) or type_ not in _SCHEMA_TYPES: return f'not a JSON schema — {at}.type must be {", ".join(_SCHEMA_TYPES)} or an array of them (found {json.dumps(type_)})'
+        if not isinstance(type_, str) or type_ not in _SCHEMA_TYPES: return f'not a JSON schema — {at}.type must be {", ".join(_SCHEMA_TYPES)} or an array of them (found {quoted(type_)})'
     for key in ('enum', 'required', 'oneOf', 'anyOf'):
         if key in schema and not isinstance(schema[key], list): return f'not a JSON schema — {at}.{key} must be an array (found {_kind_of(schema[key])})'
     for key, held in (('type', 'type'), ('enum', 'value'), ('oneOf', 'schema'), ('anyOf', 'schema')):

@@ -7,8 +7,9 @@ import { PYTHON } from './runtime.ts'
 const root = resolve(import.meta.dir, '../..')
 const NODE = '/opt/example/versions/1.1.6/vendor/node/bin/node'
 const INSTALL = ' (Mercury needs the libatomic library: install the package libatomic1 on Debian and Ubuntu with `apt-get install libatomic1`, libatomic on Fedora and RHEL)'
-const lines = [`${NODE}: error while loading shared libraries: libatomic.so.1: cannot open shared object file: No such file or directory`, `${NODE}: error while loading shared libraries: libexample.so.3: cannot open shared object file: No such file or directory`, 'mercury: command not found']
-const CASES = lines.map((line, index) => ({ line, run: `mercury run exited 127 before an outcome row: ${line}${index === 0 ? INSTALL : ''}`, runner: `mercury runner exited 127 before the session was closed: ${line}${index === 0 ? INSTALL : ''}` }))
+const LOADER = `${NODE}: error while loading shared libraries: libatomic.so.1: cannot open shared object file: No such file or directory`
+const lines = [LOADER, `${NODE}: error while loading shared libraries: libexample.so.3: cannot open shared object file: No such file or directory`, 'mercury: command not found', `${LOADER}\nmercury: another failure wrote the last line`]
+const CASES = lines.map((line, index) => ({ line, run: `mercury run exited 127 before an outcome row: ${line.split('\n').at(-1)}${index === 0 ? INSTALL : ''}`, runner: `mercury runner exited 127 before the session was closed: ${line.split('\n').at(-1)}${index === 0 ? INSTALL : ''}` }))
 const fake = (line: string): string[] => ['node', '-e', `process.stderr.write(${JSON.stringify(`${line}\n`)});process.exit(127)`, '--']
 const failures: string[] = []
 try {
@@ -19,7 +20,7 @@ try {
       assert.equal(error.message, entry[door])
     }
   }
-  console.log('PASS a start that fails for want of the libatomic library names the package to install, on run and connect, and another loader line is left as it came')
+  console.log('PASS a start that fails for want of the libatomic library names the package to install, on run and connect, and another last line is left as it came')
 } catch (error) { failures.push('TypeScript'); console.error(`FAIL a start that fails for want of the libatomic library names the package to install\n  ${error instanceof Error ? error.message : String(error)}`) }
 const py = spawnSync(PYTHON, [join(root, 'scripts/sdk/python-missing-library.py')], { cwd: root, env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1', PYTHONPATH: join(root, 'sdk-py/src') }, input: JSON.stringify(CASES), encoding: 'utf8', timeout: 60000 })
 process.stdout.write(py.stdout)

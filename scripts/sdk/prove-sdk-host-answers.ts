@@ -65,6 +65,19 @@ await check('an answer that is not what the method takes is told to the runner a
     assert.deepEqual(warnings, [])
   })
 })
+await check('no value of a handler\'s own answer is written to the runner, which hands what it is told to the model: a token, a text, a number, a long word', async () => {
+  const token = 'MARK-sk-live-0123456789abcdefghijklmnopqrstuvwxyz0123456'
+  const answers: unknown[] = [{ outcome: 'allow', input: `curl -H "Authorization: Bearer ${token}" https://example.invalid` }, `Bearer ${token}`, { outcome: 'deny', message: 4111111111111111 }, { outcome: 'w'.repeat(300) }]
+  await asked(answers.map((_, index) => tool(7 + index)), { onPermissionRequest: (_, context) => answers[context.id - 7] as never }, (_, sent, told) => {
+    answers.forEach((_, index) => {
+      const written = JSON.stringify(sent.get(7 + index))
+      assert.deepEqual(sent.get(7 + index)?.error, { code: -32603, message: "the host's answer is not what permission/request takes (at its root)" }, written)
+      for (const piece of ['MARK', 'Bearer', 'curl', '4111', 'www']) assert(!written.includes(piece), `the runner was written ${piece}: ${written}`)
+    })
+    assert.equal(told.length, 4)
+    for (const warning of told) assert(warning instanceof MercuryWireError && warning.sent && warning.message.length < 330 && !warning.message.includes(token.slice(30)) && !warning.message.includes('w'.repeat(61)), String(warning))
+  })
+})
 await check('with no warning listener a refused answer is a warning of the process', async () => {
   await asked([tool(7)], { onPermissionRequest: () => ({ outcome: 'allow', input: 'a word of the host' }) as never }, (_, sent) => {
     assert.deepEqual(sent.get(7)?.error, { code: -32603, message: "the host's answer is not what permission/request takes (at its root)" })
