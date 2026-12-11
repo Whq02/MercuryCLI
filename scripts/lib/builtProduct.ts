@@ -167,9 +167,14 @@ export function builtHelp(...path: string[]): string {
   return `${answer.stdout}${answer.stderr}`.replace(/\s+/g, ' ')
 }
 
-export async function builtRun(args: readonly string[], opts: Drive & { timeoutMs?: number } = {}): Promise<BuiltCliAnswer> {
+export function builtWorld(tree?: string): Scratch {
+  builtDist(tree)
+  return scratch('world')
+}
+
+export async function builtRun(args: readonly string[], opts: Drive & { timeoutMs?: number; world?: Scratch } = {}): Promise<BuiltCliAnswer> {
   const dist = builtDist(opts.tree)
-  const made = scratch('run')
+  const made = opts.world ?? scratch('run')
   let started: ChildProcess | null = null
   try {
     const child = spawnInOwnGroup(nodeBinPath(), [dist, ...args], { cwd: made.cwd, env: cliEnv(made, opts.env), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
@@ -191,7 +196,7 @@ export async function builtRun(args: readonly string[], opts: Drive & { timeoutM
       endProcessGroup(started)
       settled(started)
     }
-    dropScratch(made)
+    if (opts.world === undefined) dropScratch(made)
   }
 }
 
