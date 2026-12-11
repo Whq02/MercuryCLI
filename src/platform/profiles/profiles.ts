@@ -12,7 +12,7 @@ import { readSettingsFileUncached } from '../settings/settings.js'
 import { publishAtomicSync } from '../substrate/fileStore.js'
 import { flagEnv, flagPair } from '../substrate/flagRegistry.js'
 import { bootEnvPath, readBootEnvChoices, writeBootEnvChoice } from '../substrate/startupMenu.js'
-import { pathEntryEquals, readCurrentVersion, reconcileManagedShims, resolveLayoutRoots, runsCurrentVersion, shimStatus, WIN32_NATIVE_COMMAND, WIN32_POWERSHELL_ENTRY, type LayoutRoots } from '../update-channel/installLayout.js'
+import { pathEntryEquals, reconcileManagedShims, resolveLayoutRoots, runsCurrentVersion, sameDirectory, shimStatus, WIN32_NATIVE_COMMAND, WIN32_POWERSHELL_ENTRY, type LayoutRoots } from '../update-channel/installLayout.js'
 import { resolveInstallProvenance } from '../update-channel/installProvenance.js'
 import { realpathSafe } from '../update-channel/provenanceNotice.js'
 
@@ -248,11 +248,9 @@ export function profileCommands(roots: LayoutRoots, profiles: readonly ProfileRo
     .map(file => file.path)
 }
 
-function refreshManagedProfileCommands(roots: LayoutRoots): void {
+export function refreshProfileCommands(roots: LayoutRoots): void {
   try {
-    const current = readCurrentVersion(roots)
-    if (current === null || shimStatus(roots) !== 'managed') return
-    if (!runsCurrentVersion(roots, current)) return
+    if (shimStatus(roots) !== 'managed') return
     const known = family()
     if ('ok' in known) return
     const ids = [...new Set(known.labels.map(row => row.id))].filter(id => id > 1).sort((a, b) => a - b)
@@ -282,9 +280,9 @@ function refreshManagedProfileCommands(roots: LayoutRoots): void {
   }
 }
 
-export async function reconcileManagedCommands(roots: LayoutRoots = resolveLayoutRoots()): Promise<void> {
-  await reconcileManagedShims(roots)
-  refreshManagedProfileCommands(roots)
+export async function reconcileManagedCommands(roots: LayoutRoots = resolveLayoutRoots(), opts: { silent?: boolean } = {}): Promise<void> {
+  await reconcileManagedShims(roots, { ...opts, beforeRetire: () => refreshProfileCommands(roots) })
+  if (runsCurrentVersion(roots)) refreshProfileCommands(roots)
 }
 
 function inheritSavedMode(first: string, home: string): void {

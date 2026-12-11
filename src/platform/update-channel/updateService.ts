@@ -49,22 +49,22 @@ import {
   releaseUpdateLock,
   restoreCurrent,
   runningPayloadDir,
-  settleNativeCommand,
+  settleShimSet,
   shimStatusStrict,
   smokeVersion,
   sweepUpdaterResidue,
   switchCurrent,
   validatePayloadDir,
   versionDirIntact,
-  writeShim,
   type LayoutRoots,
   type NativeCommandState,
+  type SettledShimSet,
   type ShimOutcome,
 } from './installLayout.js'
 import { flagEnv } from '../substrate/flagRegistry.js'
 import { ensureBinDirOnPath, manualPathLine, planBinDirOnPath, realPathEntryIo, type PathEntryIo, type PathEntryOutcome } from './installPath.js'
 import { foreignInstallerOf, resolveInstallProvenance } from './installProvenance.js'
-import { listProfiles } from '../profiles/profiles.js'
+import { listProfiles, refreshProfileCommands } from '../profiles/profiles.js'
 import { describeRunningRuntime, payloadRuntimeLine, runningBundlePayloadDir, runtimeLine, type RunningRuntime } from './vendoredRuntime.js'
 import { passedOver } from '../errors/passedOver.js'
 import { hostEnv } from '../environment/hostEnv.js'
@@ -170,6 +170,8 @@ export function statusStableCommandLine(status: Pick<ChannelStatus, 'shim' | 'sh
       return `${scripts} · ${status.native.path} is not kept: ${status.native.why}`
     case 'untried':
       return `${scripts} · ${status.native.path} is tried by the next Mercury window`
+    case 'foreign':
+      return `${scripts} · a mercury.exe that is not Mercury's stands in the folder (${status.native.path})`
     case 'none':
       return scripts
   }
@@ -662,8 +664,7 @@ async function acquireAndActivate(
         activeVersion: previous ?? from,
       }
     }
-    await settleNativeCommand(roots)
-    const shim = writeShim(roots)
+    const { shim } = await settleShimSet(roots, { lock: 'held', beforeRetire: () => refreshProfileCommands(roots) })
     const { removed: pruned, left } = await pruneAfterActivation(roots)
     progress('complete', check.version)
     return {
@@ -753,7 +754,7 @@ type InstallVerbOutcome =
       activated: boolean
       pruned: string[]
       left: string[]
-      shim: ReturnType<typeof writeShim>
+      shim: SettledShimSet['shim']
       native: NativeCommandState
       binDirOnPath: boolean
       path: PathEntryOutcome
@@ -842,8 +843,7 @@ async function performInstallTransaction(roots: LayoutRoots, progress: Progress,
       restoreCurrent(roots, switched)
       return { state: 'refused', reason: `post-activation smoke failed: ${post.note}`, remedy: 'the previous pointer was restored' }
     }
-    const native = await settleNativeCommand(roots)
-    const shim = writeShim(roots, { force: opts.force })
+    const { shim, native } = await settleShimSet(roots, { lock: 'held', force: opts.force, beforeRetire: () => refreshProfileCommands(roots) })
     const { removed: pruned, left } = await pruneAfterActivation(roots)
     const binDirOnPath = (hostEnv().PATH ?? '')
       .split(roots.isWindows ? ';' : ':')

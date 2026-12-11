@@ -44,7 +44,8 @@ import { nixInstallRoot } from './nixInstallRoot.js'
 import { provenanceNoticeVersion, realpathSafe } from './provenanceNotice.js'
 import { passedOver } from '../errors/passedOver.js'
 import { hostEnv } from '../environment/hostEnv.js'
-import { sleepSync } from '../async/timers.js'
+import { sleepSync, startTimeout, stopTimeout } from '../async/timers.js'
+import { isRecord } from '../primitives/isRecord.js'
 
 export interface LayoutRoots {
   versionsDir: string
@@ -56,7 +57,6 @@ export interface LayoutRoots {
 
 export const WIN32_POWERSHELL_ENTRY = 'mercury.ps1'
 export const WIN32_NATIVE_COMMAND = 'mercury.exe'
-export const NATIVE_REFUSED_PREFIX = 'mercury-exe-refused-'
 const NATIVE_COMMAND_RECORD = 'native-command.json'
 const NATIVE_TRIAL_TIMEOUT_MS = 15_000
 const WIN32_LAYOUT_FOLDER = 'Mercury'
@@ -64,7 +64,6 @@ const WIN32_LAYOUT_FOLDER = 'Mercury'
 export type WindowsScriptPolicy = {
   shell: string
   effective: string
-  scopes: Array<{ scope: string; policy: string }>
 }
 
 export function readWindowsScriptPolicies(): WindowsScriptPolicy[] {
@@ -72,11 +71,8 @@ export function readWindowsScriptPolicies(): WindowsScriptPolicy[] {
   const readings: WindowsScriptPolicy[] = []
   for (const [command, shell] of [['pwsh.exe', 'PowerShell 7'], ['powershell.exe', 'Windows PowerShell']] as const) {
     try {
-      const text = execFileSync(command, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', "[pscustomobject]@{effective=[string](Get-ExecutionPolicy);scopes=@(Get-ExecutionPolicy -List | ForEach-Object { [pscustomobject]@{scope=[string]$_.Scope;policy=[string]$_.ExecutionPolicy} })} | ConvertTo-Json -Compress -Depth 3"], { encoding: 'utf8', windowsHide: true, timeout: 5_000, stdio: ['ignore', 'pipe', 'ignore'], env: subprocessEnv() })
-      const value = JSON.parse(text.trim().replace(/^\uFEFF/, '')) as { effective?: unknown; scopes?: unknown }
-      if (typeof value.effective !== 'string' || !Array.isArray(value.scopes)) continue
-      const scopes = value.scopes.filter((row): row is { scope: string; policy: string } => typeof row === 'object' && row !== null && typeof row.scope === 'string' && typeof row.policy === 'string')
-      readings.push({ shell, effective: value.effective, scopes })
+      const effective = execFileSync(command, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', '[string](Get-ExecutionPolicy)'], { encoding: 'utf8', windowsHide: true, timeout: 5_000, stdio: ['ignore', 'pipe', 'ignore'], env: subprocessEnv() }).trim()
+      if (effective !== '') readings.push({ shell, effective })
     } catch (error) { passedOver(error) }
   }
   return readings
@@ -85,18 +81,15 @@ export function readWindowsScriptPolicies(): WindowsScriptPolicy[] {
 export function windowsScriptPolicyNotice(readings: readonly WindowsScriptPolicy[]): string[] {
   const blocked = readings.filter(row => row.effective === 'Restricted' || row.effective === 'AllSigned')
   if (blocked.length === 0) return []
-  const overriding = [...new Set(blocked.flatMap(row => row.scopes.filter(scope => ['MachinePolicy', 'UserPolicy', 'Process'].includes(scope.scope) && scope.policy !== 'Undefined').map(scope => scope.scope)))]
-  return [
-    `PowerShell blocks mercury.ps1: ${blocked.map(row => `${row.shell} (${row.effective})`).join('; ')}.`,
-    'To allow local scripts: Set-ExecutionPolicy -Scope CurrentUser RemoteSigned',
-    overriding.length > 0 ? `${overriding.join('/')} takes precedence over that change; mercury.cmd keeps working.` : 'mercury.cmd keeps working meanwhile.',
-  ]
+  return [`PowerShell blocks mercury.ps1: ${blocked.map(row => `${row.shell} (${row.effective})`).join('; ')}.`, 'mercury.cmd keeps working meanwhile.']
 }
 
 type ShimWriteOptions = {
   force?: boolean
   readScriptPolicies?: () => WindowsScriptPolicy[]
   onNotice?: (lines: string[]) => void
+  silent?: boolean
+  beforeRetire?: () => void
 }
 
 export function resolveLayoutRoots(platform: string = process.platform): LayoutRoots {
@@ -881,14 +874,25 @@ export interface ShimSetOutcome {
 
 const heldAside = (path: string): string => `${path}.replaced-${process.pid}-${randomBytes(4).toString('hex')}`
 
-function clearReplacedCommand(path: string): void {
+const trialCopy = (path: string): string => `${path}.trial-${process.pid}-${randomBytes(4).toString('hex')}.exe`
+
+function staleLeftovers(path: string): string[] {
   const dir = dirname(path)
-  const aside = `${basename(path)}.replaced`
-  for (const entry of dirMembers(dir)) {
-    const owner = entry === aside ? null : entry.startsWith(`${aside}-`) ? Number.parseInt(entry.slice(aside.length + 1), 10) : undefined
-    if (owner === undefined || (owner !== null && Number.isInteger(owner) && owner !== process.pid && pidAlive(owner))) continue
+  const head = `${basename(path)}.`
+  return dirMembers(dir).flatMap(entry => {
+    const found = entry.startsWith(head) ? /^(?:replaced|(replaced|trial)-(\d+)-[0-9a-f]+(?:\.exe)?)$/.exec(entry.slice(head.length)) : null
+    if (found === null) return []
+    const owner = Number(found[2])
+    const mine = owner === process.pid
+    const stale = found[1] === undefined || (found[1] === 'trial' ? !mine && !pidAlive(owner) : mine || !pidAlive(owner))
+    return stale ? [join(dir, entry)] : []
+  })
+}
+
+function sweepLeftovers(path: string): void {
+  for (const file of staleLeftovers(path)) {
     try {
-      rmSync(join(dir, entry), { force: true })
+      rmSync(file, { force: true })
     } catch (error) {
       passedOver(error)
     }
@@ -904,11 +908,11 @@ function replaceHeldCommand(tmp: string, path: string): void {
     renameSync(aside, path)
     throw error
   }
-  clearReplacedCommand(path)
+  sweepLeftovers(path)
 }
 
 function writeOneShim(path: string, desired: string, executable: boolean, isWindows: boolean, opts: { force?: boolean }): ShimOutcome {
-  if (isWindows) clearReplacedCommand(path)
+  if (isWindows) sweepLeftovers(path)
   let existing: string | null = null
   try {
     existing = readFileSync(path, 'utf8')
@@ -1000,20 +1004,61 @@ function shimSetPathsOf(roots: LayoutRoots): string[] {
   return roots.isWindows ? [roots.shimPath, join(bin, 'mercury'), join(bin, WIN32_POWERSHELL_ENTRY), join(bin, WIN32_NATIVE_COMMAND)] : [roots.shimPath]
 }
 
+type NativeSight = { path: string; version: string; launcher: string; digest: string }
+
 export type NativeCommandState =
   | { state: 'none' }
-  | { state: 'untried' | 'kept'; path: string; version: string; launcher: string; digest: string }
-  | { state: 'refused'; path: string; version: string; launcher: string; digest: string; why: string; marked: boolean }
+  | ({ state: 'untried' | 'kept' | 'foreign' } & NativeSight)
+  | ({ state: 'refused'; why: string; marked: boolean } & NativeSight)
 
-type NativeCommandRecord = { binDir: string; launcher: string; version: string; kept: boolean; why?: string; named?: string[] }
+type NativeDecision = { version: string; launcher: string; kept: boolean; why?: string }
 
-export type NativeTrialRun = (exe: string, env: NodeJS.ProcessEnv) => Promise<{ code: number; stdout: string }>
+type NativeCommandRecord = { binDir: string; decision?: NativeDecision; named?: string[] }
 
-export function nativeTrialRunner(timeoutMs: number = NATIVE_TRIAL_TIMEOUT_MS): NativeTrialRun {
-  return async (exe, env) => {
-    const { execFileNoThrowWithCwd } = await import('../processes/execFileNoThrow.js')
-    return execFileNoThrowWithCwd(exe, ['--version'], { cwd: dirname(exe), env, stdin: 'ignore', timeout: timeoutMs, preserveOutputOnError: false })
-  }
+type NativeView = { state: NativeCommandState; bytes: Buffer | null; standing: Buffer | null; foreign: boolean; record: NativeCommandRecord | null }
+
+type NativeLook = NativeView | { unread: string }
+
+type NativeTrialRun = (exe: string, env: NodeJS.ProcessEnv) => Promise<{ code: number | null; stdout: string }>
+
+type NativeTrial = { sight: NativeSight; bytes: Buffer } & ({ file: string } | { file: null; why: string })
+
+type ShimSettleOptions = ShimWriteOptions & { run?: NativeTrialRun }
+
+export type SettledShimSet = { shim: ShimOutcome & { set: ShimSetOutcome }; native: NativeCommandState }
+
+function runNativeTrial(exe: string, env: NodeJS.ProcessEnv): Promise<{ code: number | null; stdout: string }> {
+  return new Promise(resolve => {
+    let stdout = ''
+    let ended = false
+    let child: ReturnType<typeof spawn>
+    try {
+      child = spawn(exe, ['--version'], { cwd: dirname(exe), env: { ...subprocessEnv(), ...env }, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true })
+    } catch (error) {
+      passedOver(error)
+      resolve({ code: null, stdout })
+      return
+    }
+    const limit = startTimeout(() => {
+      ended = true
+      void import('../processes/processGroup.js')
+        .then(({ endProcessTree }) => endProcessTree(child, 'SIGKILL'))
+        .catch(passedOver)
+        .finally(() => resolve({ code: null, stdout }))
+    }, NATIVE_TRIAL_TIMEOUT_MS)
+    child.stdout?.setEncoding('utf8').on('data', (chunk: string) => {
+      if (stdout.length < 4096) stdout += chunk
+    })
+    child.once('error', error => {
+      passedOver(error)
+      stopTimeout(limit)
+      resolve({ code: null, stdout })
+    })
+    child.once('close', code => {
+      stopTimeout(limit)
+      resolve({ code: ended ? null : code, stdout })
+    })
+  })
 }
 
 const FOREIGN_NATIVE_NOTE = `an existing ${WIN32_NATIVE_COMMAND} that is not one of Mercury's launchers is at this path; it is left as found`
@@ -1022,10 +1067,11 @@ export function nativeCommandPath(roots: LayoutRoots): string {
   return join(roots.binDir, WIN32_NATIVE_COMMAND)
 }
 
-export function nativeRefusedMarker(versionDir: string, launcherBytes: number, temp: string | undefined = hostEnv().TEMP): string | null {
+function nativeRefusedMarker(versionDir: string, launcherBytes: number): string | null {
+  const temp = hostEnv().TEMP
   if (!temp) return null
   const at = `${versionDir.replace(/[\\/]+$/, '')}\\`.replace(/[\\/:]/g, '_')
-  return join(temp, `${NATIVE_REFUSED_PREFIX}${launcherBytes}-${at}`)
+  return join(temp, `mercury-exe-refused-${launcherBytes}-${at}`)
 }
 
 const digestOf = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex')
@@ -1051,22 +1097,22 @@ function readText(path: string): string | null {
 const nativeRecordPath = (roots: LayoutRoots): string => join(roots.versionsDir, NATIVE_COMMAND_RECORD)
 
 function readNativeRecord(roots: LayoutRoots): NativeCommandRecord | null {
+  const text = readText(nativeRecordPath(roots))
+  if (text === null) return null
   let raw: unknown
   try {
-    raw = JSON.parse(readFileSync(nativeRecordPath(roots), 'utf8'))
+    raw = JSON.parse(text)
   } catch (error) {
     passedOver(error)
     return null
   }
-  if (typeof raw !== 'object' || raw === null) return null
-  const { binDir, launcher, version, kept, why, named } = raw as Record<string, unknown>
-  if (typeof binDir !== 'string' || typeof launcher !== 'string' || typeof version !== 'string' || typeof kept !== 'boolean') return null
+  if (!isRecord(raw) || typeof raw.binDir !== 'string') return null
+  const { decision, named } = raw
   return {
-    binDir,
-    launcher,
-    version,
-    kept,
-    ...(typeof why === 'string' ? { why } : {}),
+    binDir: raw.binDir,
+    ...(isRecord(decision) && typeof decision.version === 'string' && typeof decision.launcher === 'string' && typeof decision.kept === 'boolean'
+      ? { decision: { version: decision.version, launcher: decision.launcher, kept: decision.kept, ...(typeof decision.why === 'string' ? { why: decision.why } : {}) } }
+      : {}),
     ...(Array.isArray(named) ? { named: named.filter((path): path is string => typeof path === 'string') } : {}),
   }
 }
@@ -1075,12 +1121,19 @@ function writeNativeRecord(roots: LayoutRoots, record: NativeCommandRecord): voi
   const path = nativeRecordPath(roots)
   const tmp = `${path}.tmp.${process.pid}`
   writeFileSync(tmp, `${JSON.stringify(record, null, 2)}\n`)
-  renameWithRetry(tmp, path, 'native-record-rename', roots.isWindows)
+  try {
+    renameWithRetry(tmp, path, 'native-record-rename', roots.isWindows)
+  } catch (error) {
+    rmSync(tmp, { force: true })
+    throw error
+  }
 }
 
-function rememberNativeDecision(roots: LayoutRoots, seen: { version: string; digest: string }, kept: boolean, why?: string): void {
-  const named = readNativeRecord(roots)?.named
-  writeNativeRecord(roots, { binDir: roots.binDir, launcher: seen.digest, version: seen.version, kept, ...(why === undefined ? {} : { why }), ...(named === undefined ? {} : { named }) })
+function rememberNative(roots: LayoutRoots, record: NativeCommandRecord | null, change: { decision?: NativeDecision; named?: string }): void {
+  const here = record !== null && sameDirectory(record.binDir, roots.binDir, true) ? record : null
+  const decision = change.decision ?? here?.decision
+  const named = [...(here?.named ?? []), ...(change.named === undefined ? [] : [change.named])]
+  writeNativeRecord(roots, { binDir: roots.binDir, ...(decision === undefined ? {} : { decision }), ...(named.length === 0 ? {} : { named }) })
 }
 
 export function sameDirectory(left: string, right: string, isWindows: boolean): boolean {
@@ -1097,196 +1150,269 @@ export function runsCurrentVersion(roots: LayoutRoots, current: string | null = 
   return current !== null && sameDirectory(runningPayloadDir(), join(roots.versionsDir, current), roots.isWindows)
 }
 
-export function readNativeCommand(roots: LayoutRoots): NativeCommandState {
-  if (!roots.isWindows) return { state: 'none' }
-  const version = readCurrentVersion(roots)
-  if (version === null) return { state: 'none' }
-  const launcher = join(roots.versionsDir, version, WIN32_NATIVE_COMMAND)
-  const bytes = readBytes(launcher)
-  if (bytes === null) return { state: 'none' }
-  const seen = { path: nativeCommandPath(roots), version, launcher, digest: digestOf(bytes) }
-  const marker = nativeRefusedMarker(join(roots.versionsDir, version), bytes.length)
-  if (marker !== null && existsSync(marker)) {
-    return { ...seen, state: 'refused', why: `the release scripts found that Windows does not start ${launcher} here (${marker})`, marked: true }
-  }
-  const record = readNativeRecord(roots)
-  if (record === null || record.launcher !== seen.digest || !sameDirectory(record.binDir, roots.binDir, true)) return { ...seen, state: 'untried' }
-  return record.kept ? { ...seen, state: 'kept' } : { ...seen, state: 'refused', why: record.why ?? `${seen.path} did not start here`, marked: false }
+function decisionFor(roots: LayoutRoots, record: NativeCommandRecord | null, sight: NativeSight): NativeDecision | undefined {
+  const decision = record?.decision
+  return record !== null && decision !== undefined && decision.version === sight.version && decision.launcher === sight.digest && sameDirectory(record.binDir, roots.binDir, true) ? decision : undefined
 }
 
-function isOwnNativeCommand(roots: LayoutRoots, bytes: Buffer): boolean {
-  if (readNativeRecord(roots)?.launcher === digestOf(bytes)) return true
+function isOwnLauncher(roots: LayoutRoots, record: NativeCommandRecord | null, bytes: Buffer): boolean {
+  if (record?.decision?.launcher === digestOf(bytes)) return true
   return listInstalledVersions(roots).some(version => readBytes(join(roots.versionsDir, version, WIN32_NATIVE_COMMAND))?.equals(bytes) === true)
+}
+
+function viewNativeCommand(roots: LayoutRoots): NativeView {
+  if (!roots.isWindows) return { state: { state: 'none' }, bytes: null, standing: null, foreign: false, record: null }
+  const record = readNativeRecord(roots)
+  const path = nativeCommandPath(roots)
+  const standing = readBytes(path)
+  const pointer = readCurrentVersionState(roots)
+  if (pointer.state === 'unreadable') throw new Error(pointer.note)
+  const launcher = pointer.state === 'ok' ? join(roots.versionsDir, pointer.value, WIN32_NATIVE_COMMAND) : null
+  const bytes = launcher === null ? null : readBytes(launcher)
+  const foreign = standing !== null && bytes?.equals(standing) !== true && !isOwnLauncher(roots, record, standing)
+  if (pointer.state !== 'ok' || launcher === null || bytes === null) return { state: { state: 'none' }, bytes: null, standing, foreign, record }
+  const sight = { path, version: pointer.value, launcher, digest: digestOf(bytes) }
+  const seen = (state: NativeCommandState): NativeView => ({ state, bytes, standing, foreign, record })
+  if (foreign) return seen({ ...sight, state: 'foreign' })
+  const marker = nativeRefusedMarker(dirname(launcher), bytes.length)
+  if (marker !== null && existsSync(marker)) {
+    return seen({ ...sight, state: 'refused', why: `the release scripts found that Windows does not start ${launcher} here (${marker})`, marked: true })
+  }
+  const decision = decisionFor(roots, record, sight)
+  if (decision === undefined) return seen({ ...sight, state: 'untried' })
+  if (!decision.kept) return seen({ ...sight, state: 'refused', why: decision.why ?? `${path} did not start here`, marked: false })
+  return seen({ ...sight, state: standing?.equals(bytes) === true ? 'kept' : 'untried' })
+}
+
+function lookNative(roots: LayoutRoots): NativeLook {
+  try {
+    return viewNativeCommand(roots)
+  } catch (error) {
+    return { unread: errorMessage(error) }
+  }
+}
+
+export function readNativeCommand(roots: LayoutRoots): NativeCommandState {
+  return viewNativeCommand(roots).state
 }
 
 export function keptNativeCommand(roots: LayoutRoots): string | null {
   try {
     const seen = readNativeCommand(roots)
-    if (seen.state !== 'kept') return null
-    return readBytes(seen.path)?.equals(readFileSync(seen.launcher)) === true ? seen.path : null
+    return seen.state === 'kept' ? seen.path : null
   } catch (error) {
     passedOver(error)
     return null
   }
 }
 
-function nativeMemberOutcome(roots: LayoutRoots, path: string): ShimOutcome {
+function foreignMembers(roots: LayoutRoots, native: NativeCommandState): Array<[path: string, words: string]> {
+  if (native.state === 'foreign') return [[native.path, `${native.path} is not Mercury's and is left as found; cmd runs it for the word mercury before ${roots.shimPath}`]]
+  if (native.state !== 'kept') return []
+  const path = join(roots.binDir, WIN32_POWERSHELL_ENTRY)
+  const existing = readText(path)
+  if (existing === null || isManagedCommand(existing)) return []
+  return [[path, `${path} is not Mercury's and is left as found; PowerShell runs it for the word mercury before ${native.path}`]]
+}
+
+export function foreignPowershellEntry(roots: LayoutRoots): string | null {
   try {
-    const existing = readBytes(path)
-    if (existing === null) return { state: 'absent', path }
-    return isOwnNativeCommand(roots, existing) ? { state: 'current', path } : { state: 'refused-foreign', path, note: FOREIGN_NATIVE_NOTE }
+    const native = readNativeCommand(roots)
+    return native.state === 'kept' ? (foreignMembers(roots, native)[0]?.[1] ?? null) : null
   } catch (error) {
-    return { state: 'refused-foreign', path, note: errorMessage(error) }
+    passedOver(error)
+    return null
   }
 }
 
-function placeNativeCommand(roots: LayoutRoots, launcher: string): ShimOutcome {
-  const path = nativeCommandPath(roots)
-  const bytes = readFileSync(launcher)
-  const existing = readBytes(path)
-  if (existing?.equals(bytes)) return { state: 'current', path }
-  if (existing !== null && !isOwnNativeCommand(roots, existing)) return { state: 'refused-foreign', path, note: FOREIGN_NATIVE_NOTE }
-  mkdirSync(roots.binDir, { recursive: true })
-  clearReplacedCommand(path)
-  const tmp = `${path}.tmp.${process.pid}`
-  writeFileSync(tmp, bytes)
-  try {
-    renameWithRetry(tmp, path, 'native-rename', roots.isWindows)
-  } catch (error) {
-    if (existing === null || !isHeldFileErrnoCode((error as NodeJS.ErrnoException).code)) {
-      rmSync(tmp, { force: true })
-      throw error
-    }
-    replaceHeldCommand(tmp, path)
-  }
-  return { state: 'written', path, replaced: existing === null ? 'nothing' : 'managed-shim' }
-}
-
-function takeOutNativeCommand(roots: LayoutRoots): ShimOutcome {
-  const path = nativeCommandPath(roots)
-  const existing = readBytes(path)
-  if (existing === null) return { state: 'absent', path }
-  if (!isOwnNativeCommand(roots, existing)) return { state: 'refused-foreign', path, note: FOREIGN_NATIVE_NOTE }
-  clearReplacedCommand(path)
+function takeOutNativeCommand(path: string): void {
   try {
     rmSync(path, { force: true })
   } catch (error) {
     if (!isHeldFileErrnoCode((error as NodeJS.ErrnoException).code)) throw error
     renameSync(path, heldAside(path))
   }
-  return { state: 'removed', path }
 }
 
-export async function settleNativeCommand(roots: LayoutRoots, run: NativeTrialRun = nativeTrialRunner()): Promise<NativeCommandState> {
-  if (!roots.isWindows) return { state: 'none' }
+function dropTrial(file: string, isWindows: boolean): void {
   try {
-    return await decideNativeCommand(roots, run)
+    removeWithRetry(file, 'native-trial-rm', isWindows)
   } catch (error) {
-    logError(new Error(`${nativeCommandPath(roots)} was not settled (${errorMessage(error)}); it stays as it was until a later run settles it`))
-    return { state: 'none' }
+    passedOver(error)
   }
 }
 
-async function decideNativeCommand(roots: LayoutRoots, run: NativeTrialRun): Promise<NativeCommandState> {
-  const seen = readNativeCommand(roots)
-  if (seen.state === 'none') {
-    takeOutNativeCommand(roots)
-    return seen
-  }
-  if (seen.state === 'kept') {
-    placeNativeCommand(roots, seen.launcher)
-    return seen
-  }
-  if (seen.state === 'refused') {
-    if (seen.marked) rememberNativeDecision(roots, seen, false, seen.why)
-    takeOutNativeCommand(roots)
-    return seen
-  }
-  const placed = placeNativeCommand(roots, seen.launcher)
-  if (placed.state === 'refused-foreign') return { ...seen, state: 'refused', why: placed.note, marked: false }
-  const answer = await run(seen.path, { LOCALAPPDATA: dirname(dirname(roots.binDir)), MERCURY_VERSIONS_DIR: roots.versionsDir })
-  const said = answer.stdout.trim()
-  if (answer.code === 0 && said === `Mercury ${seen.version}`) {
-    rememberNativeDecision(roots, seen, true)
-    return { ...seen, state: 'kept' }
-  }
-  const why = answer.code === 0 ? `${seen.path} --version answered ${JSON.stringify(said.slice(0, 80))} where Mercury ${seen.version} was due` : `${seen.path} did not start here (exit ${answer.code})`
-  rememberNativeDecision(roots, seen, false, why)
-  takeOutNativeCommand(roots)
-  return { ...seen, state: 'refused', why, marked: false }
-}
-
-const foreignPowershellEntryWords = (path: string, exe: string): string =>
-  `${path} is not Mercury's and is left as found; PowerShell runs it for the word mercury before ${exe}`
-
-function retirePowershellEntry(roots: LayoutRoots, path: string, exe: string, opts: ShimWriteOptions): ShimOutcome {
-  let existing: string | null
+async function tryNativeCommand(roots: LayoutRoots, run: NativeTrialRun): Promise<NativeTrial | null> {
+  const { state, bytes } = viewNativeCommand(roots)
+  if (state.state !== 'untried' || bytes === null) return null
+  const file = trialCopy(state.path)
   try {
-    existing = readText(path)
+    writeFileSync(file, bytes)
+    const answer = await run(file, { LOCALAPPDATA: dirname(dirname(roots.binDir)), MERCURY_VERSIONS_DIR: roots.versionsDir })
+    const said = answer.stdout.trim()
+    if (answer.code === 0 && said === `Mercury ${state.version}`) return { sight: state, bytes, file }
+    dropTrial(file, roots.isWindows)
+    const tried = `a copy of ${state.launcher} tried in ${roots.binDir}`
+    const why =
+      answer.code === null
+        ? `${tried} did not start, or gave no answer within ${NATIVE_TRIAL_TIMEOUT_MS / 1000} s`
+        : answer.code === 0
+          ? `${tried} answered ${JSON.stringify(said.slice(0, 80))} where Mercury ${state.version} was due`
+          : `${tried} ended with exit code ${answer.code}`
+    return { sight: state, bytes, file: null, why }
+  } catch (error) {
+    dropTrial(file, roots.isWindows)
+    throw error
+  }
+}
+
+function commitNativeCommand(roots: LayoutRoots, trial: NativeTrial | null): ShimOutcome | null {
+  const { state, standing, foreign, record } = viewNativeCommand(roots)
+  const path = nativeCommandPath(roots)
+  if (state.state === 'none') {
+    if (standing !== null && !foreign) takeOutNativeCommand(path)
+    return null
+  }
+  if (state.state === 'kept' || state.state === 'foreign') return null
+  if (state.state === 'refused') {
+    if (standing !== null) takeOutNativeCommand(path)
+    if (state.marked && decisionFor(roots, record, state)?.kept !== false) {
+      rememberNative(roots, record, { decision: { version: state.version, launcher: state.digest, kept: false, why: state.why } })
+    }
+    return null
+  }
+  if (trial === null || trial.sight.version !== state.version || trial.sight.digest !== state.digest) return null
+  if (trial.file === null) {
+    if (standing !== null) takeOutNativeCommand(path)
+    rememberNative(roots, record, { decision: { version: state.version, launcher: state.digest, kept: false, why: trial.why } })
+    return null
+  }
+  const placed = standing?.equals(trial.bytes) === true ? null : placeNativeCommand(trial.file, path, standing, roots.isWindows)
+  rememberNative(roots, record, { decision: { version: state.version, launcher: state.digest, kept: true } })
+  return placed
+}
+
+function placeNativeCommand(file: string, path: string, standing: Buffer | null, isWindows: boolean): ShimOutcome {
+  try {
+    renameWithRetry(file, path, 'native-rename', isWindows)
+  } catch (error) {
+    if (standing === null || !isHeldFileErrnoCode((error as NodeJS.ErrnoException).code)) throw error
+    replaceHeldCommand(file, path)
+  }
+  return { state: 'written', path, replaced: standing === null ? 'nothing' : 'managed-shim' }
+}
+
+function retirePowershellEntry(roots: LayoutRoots, path: string, opts: ShimWriteOptions): ShimOutcome {
+  try {
+    const existing = readText(path)
+    if (existing === null) return { state: 'absent', path }
+    if (!isManagedCommand(existing)) return { state: 'refused-foreign', path, note: `${path} is not Mercury's and is left as found` }
+    opts.beforeRetire?.()
+    removeWithRetry(path, 'shim-retire', roots.isWindows)
+    return { state: 'removed', path }
   } catch (error) {
     return { state: 'refused-foreign', path, note: errorMessage(error) }
   }
-  if (existing === null) return { state: 'absent', path }
-  if (isManagedCommand(existing)) {
-    removeWithRetry(path, 'shim-retire', roots.isWindows)
-    return { state: 'removed', path }
-  }
-  const note = foreignPowershellEntryWords(path, exe)
-  const record = readNativeRecord(roots)
-  if (record !== null && !(record.named ?? []).some(named => samePathCase(named, path))) {
-    (opts.onNotice ?? (lines => console.error(lines.join('\n'))))([note])
-    writeNativeRecord(roots, { ...record, named: [...(record.named ?? []), path] })
-  }
-  return { state: 'refused-foreign', path, note }
 }
 
-export function foreignPowershellEntry(roots: LayoutRoots): string | null {
-  const exe = keptNativeCommand(roots)
-  if (exe === null) return null
-  const path = join(roots.binDir, WIN32_POWERSHELL_ENTRY)
-  const existing = readText(path)
-  return existing === null || isManagedCommand(existing) ? null : foreignPowershellEntryWords(path, exe)
+function writeShimMembers(roots: LayoutRoots, look: NativeLook, opts: ShimWriteOptions): ShimOutcome[] {
+  return shimSetPathsOf(roots).map((path): ShimOutcome => {
+    const kind = shimKindOf(path, roots.isWindows)
+    if (kind === 'native') {
+      if ('unread' in look) return { state: 'refused-foreign', path, note: look.unread }
+      if (look.standing === null) return { state: 'absent', path }
+      return look.foreign ? { state: 'refused-foreign', path, note: FOREIGN_NATIVE_NOTE } : { state: 'current', path }
+    }
+    if (kind === 'powershell') {
+      if ('unread' in look) return { state: 'refused-foreign', path, note: look.unread }
+      if (look.state.state === 'kept') return retirePowershellEntry(roots, path, opts)
+    }
+    const { text, executable } = shimMemberContent(kind)
+    return writeOneShim(path, text, executable, roots.isWindows, opts)
+  })
+}
+
+function sayShimNotices(roots: LayoutRoots, look: NativeLook, members: readonly ShimOutcome[], opts: ShimWriteOptions): void {
+  if (!roots.isWindows || opts.silent === true || 'unread' in look) return
+  const say = opts.onNotice ?? ((lines: string[]) => console.error(lines.join('\n')))
+  if (look.state.state !== 'kept' && members.some(member => member.state === 'written')) {
+    const notice = windowsScriptPolicyNotice((opts.readScriptPolicies ?? readWindowsScriptPolicies)())
+    if (notice.length > 0) say(notice)
+  }
+  try {
+    for (const [path, words] of foreignMembers(roots, look.state)) {
+      const record = readNativeRecord(roots)
+      if ((record?.named ?? []).some(named => samePathCase(named, path))) continue
+      say([words])
+      rememberNative(roots, record, { named: path })
+    }
+  } catch (error) {
+    passedOver(error)
+  }
 }
 
 export function writeShimSet(roots: LayoutRoots, opts: ShimWriteOptions = {}): ShimSetOutcome {
   mkdirSync(roots.binDir, { recursive: true })
-  const kept = roots.isWindows ? keptNativeCommand(roots) : null
-  const members: ShimOutcome[] = []
-  for (const path of shimSetPathsOf(roots)) {
-    const kind = shimKindOf(path, roots.isWindows)
-    if (kind === 'native') {
-      members.push(nativeMemberOutcome(roots, path))
-    } else if (kind === 'powershell' && kept !== null) {
-      members.push(retirePowershellEntry(roots, path, kept, opts))
-    } else {
-      const { text, executable } = shimMemberContent(kind)
-      members.push(writeOneShim(path, text, executable, roots.isWindows, opts))
-    }
-  }
-  if (roots.isWindows && kept === null && members.some(member => member.state === 'written')) {
-    const notice = windowsScriptPolicyNotice((opts.readScriptPolicies ?? readWindowsScriptPolicies)())
-    if (notice.length > 0) (opts.onNotice ?? (lines => console.error(lines.join('\n'))))(notice)
-  }
-  return { members, complete: members.every(m => m.state !== 'refused-foreign') }
+  const look = lookNative(roots)
+  const members = writeShimMembers(roots, look, opts)
+  sayShimNotices(roots, look, members, opts)
+  return { members, complete: members.every(member => member.state !== 'refused-foreign') }
 }
 
-function shimSetHolds(roots: LayoutRoots): boolean {
-  const seen = readNativeCommand(roots)
-  if (seen.state === 'untried') return false
-  if (seen.state === 'refused' && seen.marked) {
-    const record = readNativeRecord(roots)
-    if (record === null || record.launcher !== seen.digest || record.kept) return false
-  }
-  const kept = keptNativeCommand(roots)
-  if (seen.state === 'kept' ? kept === null : nativeMemberOutcome(roots, nativeCommandPath(roots)).state === 'current') return false
-  const named = readNativeRecord(roots)?.named ?? []
+function shimSetHolds(roots: LayoutRoots, view: NativeView, silent: boolean): boolean {
+  const { state, standing, foreign, record } = view
+  if (state.state === 'untried') return false
+  if (state.state === 'refused' && (standing !== null || (state.marked && decisionFor(roots, record, state)?.kept !== false))) return false
+  if (state.state === 'none' && standing !== null && !foreign) return false
+  const said = (path: string): boolean => silent || (record?.named ?? []).some(named => samePathCase(named, path))
+  if (state.state === 'foreign' && !said(state.path)) return false
   return shimSetPathsOf(roots).every(path => {
     const kind = shimKindOf(path, roots.isWindows)
     if (kind === 'native') return true
     const existing = readText(path)
-    if (kind === 'powershell' && kept !== null) return existing === null || (!isManagedCommand(existing) && named.some(seenBefore => samePathCase(seenBefore, path)))
+    if (kind === 'powershell' && state.state === 'kept') return existing === null || (!isManagedCommand(existing) && said(path))
     return existing === shimMemberContent(kind).text || (existing !== null && !isManagedCommand(existing))
   })
+}
+
+export function settleShimSet(roots: LayoutRoots, opts: ShimSettleOptions & { lock: 'held' }): Promise<SettledShimSet>
+export function settleShimSet(roots: LayoutRoots, opts: ShimSettleOptions & { lock: 'take' }): Promise<SettledShimSet | null>
+export async function settleShimSet(roots: LayoutRoots, opts: ShimSettleOptions & { lock: 'held' | 'take' }): Promise<SettledShimSet | null> {
+  mkdirSync(roots.binDir, { recursive: true })
+  if (roots.isWindows) for (const path of shimSetPathsOf(roots)) sweepLeftovers(path)
+  if (opts.lock === 'take' && shimSetHolds(roots, viewNativeCommand(roots), opts.silent === true)) return null
+  const first = opts.lock === 'held' ? writeShimMembers(roots, lookNative(roots), opts) : []
+  let trial: NativeTrial | null = null
+  try {
+    trial = await tryNativeCommand(roots, opts.run ?? runNativeTrial)
+  } catch (error) {
+    logError(new Error(`${nativeCommandPath(roots)} could not be tried (${errorMessage(error)}); the folder stays as it is until a later run tries it`))
+  }
+  try {
+    if (opts.lock === 'take' && acquireUpdateLock(roots).state === 'held') return null
+    try {
+      let placed: ShimOutcome | null = null
+      try {
+        placed = commitNativeCommand(roots, trial)
+      } catch (error) {
+        logError(new Error(`${nativeCommandPath(roots)} was not settled (${errorMessage(error)}); it stays as it was until a later run settles it`))
+      }
+      const look = lookNative(roots)
+      const members = writeShimMembers(roots, look, opts).map((member, at) => {
+        const before = first[at]
+        if (placed !== null && member.path === placed.path) return placed
+        return member.state === 'current' && before?.state === 'written' ? before : member
+      })
+      sayShimNotices(roots, look, members, opts)
+      const primary = members[0] ?? { state: 'refused-foreign' as const, path: roots.shimPath, note: 'empty launcher set' }
+      const set = { members, complete: members.every(member => member.state !== 'refused-foreign') }
+      return { shim: { ...primary, set }, native: 'unread' in look ? { state: 'none' } : look.state }
+    } finally {
+      if (opts.lock === 'take') releaseUpdateLock(roots)
+    }
+  } finally {
+    if (trial !== null && trial.file !== null) dropTrial(trial.file, roots.isWindows)
+  }
 }
 
 function writeGitBashCommand(roots: LayoutRoots): void {
@@ -1295,12 +1421,6 @@ function writeGitBashCommand(roots: LayoutRoots): void {
   mkdirSync(roots.binDir, { recursive: true })
   const { text, executable } = shimMemberContent('git-bash')
   for (const path of paths) writeOneShim(path, text, executable, roots.isWindows, {})
-}
-
-export function writeShim(roots: LayoutRoots, opts: { force?: boolean } = {}): ShimOutcome & { set: ShimSetOutcome } {
-  const set = writeShimSet(roots, opts)
-  const primary = set.members[0] ?? { state: 'refused-foreign' as const, path: roots.shimPath, note: 'empty launcher set' }
-  return { ...primary, set }
 }
 
 export function shimStatus(roots: LayoutRoots): 'absent' | 'managed' | 'foreign' {
@@ -1323,26 +1443,17 @@ export function shimStatusStrict(roots: LayoutRoots): 'absent' | 'managed' | 'fo
   }
 }
 
-export async function reconcileManagedShims(roots: LayoutRoots = resolveLayoutRoots(), run?: NativeTrialRun): Promise<ShimSetOutcome | null> {
+export async function reconcileManagedShims(roots: LayoutRoots = resolveLayoutRoots(), opts: Pick<ShimWriteOptions, 'silent' | 'beforeRetire'> = {}): Promise<void> {
   try {
-    if (nixInstallRoot() !== null) return null
+    if (nixInstallRoot() !== null) return
     const current = readCurrentVersion(roots)
-    if (current === null) return null
-    if (!roots.isWindows) return writeShimSet(roots)
-    if (!runsCurrentVersion(roots, current) || shimSetHolds(roots)) return null
-    if (acquireUpdateLock(roots).state === 'held') return null
-    try {
-      await settleNativeCommand(roots, run)
-      return writeShimSet(roots)
-    } finally {
-      releaseUpdateLock(roots)
-    }
+    if (current === null) return
+    if (!roots.isWindows) writeShimSet(roots)
+    else if (runsCurrentVersion(roots, current)) await settleShimSet(roots, { ...opts, lock: 'take' })
   } catch (error) {
     logError(new Error(`the mercury command in ${roots.binDir} could not be brought up to date with the installed version (${errorMessage(error)}); it stays as it was until a later run writes it`))
-    return null
   }
 }
-
 
 export type SmokeOutcome = { state: 'ok'; printed: string } | { state: 'failed'; note: string }
 
@@ -1386,13 +1497,14 @@ export interface UninstallReport {
   removedSetMembers: string[]
   leftSetMembers: string[]
   afterExit: string[]
+  setAside: Array<{ path: string; aside: string; watched: boolean }>
   preservedForeign: string[]
   preservedConfigHome: string
 }
 
 export interface UninstallDeps {
   runningFrom?: string
-  removeAfterExit?: (paths: string[], onceEmpty: string[]) => boolean
+  removeAfterExit?: (paths: string[], onceEmpty: string[], held: string[]) => boolean
   commands?: readonly string[]
 }
 
@@ -1450,6 +1562,12 @@ const UNINSTALL_AFTER_EXIT_SCRIPT = [
   '  foreach ($p in $paths) { if ($p -and (Test-Path -LiteralPath $p)) { Remove-Item -LiteralPath $p -Recurse -Force -ErrorAction SilentlyContinue; if (Test-Path -LiteralPath $p) { $left++ } } }',
   '  if ($left -eq 0) { break }',
   '}',
+  "$held = @($env:MERCURY_UNINSTALL_HELD -split '\\|' | Where-Object { $_ })",
+  'for ($i = 0; $i -lt 2880 -and $held.Count -gt 0; $i++) {',
+  '  foreach ($p in $held) { Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue }',
+  '  $held = @($held | Where-Object { Test-Path -LiteralPath $_ })',
+  '  if ($held.Count -gt 0) { Start-Sleep -Seconds 30 }',
+  '}',
   "foreach ($d in ($env:MERCURY_UNINSTALL_DIRS -split '\\|')) { if ($d -and (Test-Path -LiteralPath $d) -and -not (Get-ChildItem -LiteralPath $d -Force | Select-Object -First 1)) { Remove-Item -LiteralPath $d -Force -ErrorAction SilentlyContinue } }",
   'if ($env:MERCURY_UNINSTALL_READY) { Remove-Item -LiteralPath $env:MERCURY_UNINSTALL_READY -Force -ErrorAction SilentlyContinue }',
 ].join('\n')
@@ -1468,14 +1586,26 @@ function startDetachedAndAwaitWord(file: string, args: string[], env: NodeJS.Pro
   }
 }
 
-function removeAfterExitOnWindows(paths: string[], onceEmpty: string[]): boolean {
+function removeAfterExitOnWindows(paths: string[], onceEmpty: string[], held: string[]): boolean {
   if (process.platform !== 'win32') return false
   return startDetachedAndAwaitWord(
     'conhost.exe',
     ['--headless', 'powershell.exe', '-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(UNINSTALL_AFTER_EXIT_SCRIPT, 'utf16le').toString('base64')],
-    { ...subprocessEnv(), MERCURY_UNINSTALL_PATHS: paths.join('|'), MERCURY_UNINSTALL_DIRS: onceEmpty.join('|'), MERCURY_UNINSTALL_PID: String(process.pid) },
+    { ...subprocessEnv(), MERCURY_UNINSTALL_PATHS: paths.join('|'), MERCURY_UNINSTALL_DIRS: onceEmpty.join('|'), MERCURY_UNINSTALL_HELD: held.join('|'), MERCURY_UNINSTALL_PID: String(process.pid) },
     join(tmpdir(), `mercury-uninstall-${randomBytes(8).toString('hex')}.ready`),
   )
+}
+
+function removeOrSetAside(path: string): string | null {
+  try {
+    rmSync(path, { force: true })
+    return null
+  } catch (error) {
+    passedOver(error)
+  }
+  const aside = heldAside(path)
+  renameSync(path, aside)
+  return aside
 }
 
 function win32LayoutFolders(roots: LayoutRoots): string[] {
@@ -1485,17 +1615,17 @@ function win32LayoutFolders(roots: LayoutRoots): string[] {
 }
 
 export function uninstallLayout(roots: LayoutRoots, deps: UninstallDeps = {}): UninstallReport {
+  if (roots.isWindows) for (const path of shimSetPathsOf(roots)) sweepLeftovers(path)
   const ownSet: string[] = []
   const preservedForeign: string[] = []
+  let native: string | null = null
   for (const path of shimSetPathsOf(roots)) {
     try {
-      const own = shimKindOf(path, roots.isWindows) === 'native' ? isOwnNativeCommand(roots, readFileSync(path)) : isManagedCommand(readFileSync(path, 'utf8'))
-      if (!own) {
-        preservedForeign.push(path)
-        continue
-      }
-      clearReplacedCommand(path)
-      ownSet.push(path)
+      if (shimKindOf(path, roots.isWindows) === 'native') {
+        if (isOwnLauncher(roots, readNativeRecord(roots), readFileSync(path))) native = path
+        else preservedForeign.push(path)
+      } else if (isManagedCommand(readFileSync(path, 'utf8'))) ownSet.push(path)
+      else preservedForeign.push(path)
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
     }
@@ -1505,13 +1635,26 @@ export function uninstallLayout(roots: LayoutRoots, deps: UninstallDeps = {}): U
   const ownMembers = layout !== null && layout.marked ? layout.members : []
   const preservedConfigHome = getMercuryHome()
   for (const version of ownMembers) if (parsePrivateVersion(version) !== null) removeInstalledBytecode(join(roots.versionsDir, version))
-  const pending = [...ownSet, ...ownMembers.map(member => join(roots.versionsDir, member))]
-  const inUse = roots.isWindows && liesInside(roots.versionsDir, deps.runningFrom ?? runningPayloadDir(), true)
-  if (inUse && pending.length > 0 && (deps.removeAfterExit ?? removeAfterExitOnWindows)(pending, [roots.versionsDir, ...win32LayoutFolders(roots)])) {
-    return { removedVersionsDir: false, removedVersionMembers: [], leftVersionMembers: [], preservedVersionsDir: layout !== null && dirMembers(roots.versionsDir).length > ownMembers.length, removedShim: false, removedSetMembers: [], leftSetMembers: [], afterExit: pending, preservedForeign, preservedConfigHome }
-  }
   const removedSetMembers: string[] = []
   const leftSetMembers: string[] = []
+  const asides: Array<{ path: string; aside: string }> = []
+  if (native !== null) {
+    try {
+      const aside = removeOrSetAside(native)
+      if (aside === null) removedSetMembers.push(native)
+      else asides.push({ path: native, aside })
+    } catch {
+      leftSetMembers.push(native)
+    }
+  }
+  const held = asides.map(row => row.aside)
+  const pending = [...ownSet, ...ownMembers.map(member => join(roots.versionsDir, member))]
+  const removeAfterExit = deps.removeAfterExit ?? removeAfterExitOnWindows
+  const onceEmpty = [roots.versionsDir, ...win32LayoutFolders(roots)]
+  const inUse = roots.isWindows && liesInside(roots.versionsDir, deps.runningFrom ?? runningPayloadDir(), true)
+  if (inUse && pending.length + held.length > 0 && removeAfterExit(pending, onceEmpty, held)) {
+    return { removedVersionsDir: false, removedVersionMembers: [], leftVersionMembers: [], preservedVersionsDir: layout !== null && dirMembers(roots.versionsDir).length > ownMembers.length, removedShim: false, removedSetMembers, leftSetMembers, afterExit: pending, setAside: asides.map(row => ({ ...row, watched: true })), preservedForeign, preservedConfigHome }
+  }
   for (const path of ownSet) {
     try {
       removeWithRetry(path, 'uninstall-rm', roots.isWindows)
@@ -1545,6 +1688,7 @@ export function uninstallLayout(roots: LayoutRoots, deps: UninstallDeps = {}): U
       passedOver(error)
     }
   }
+  const watched = !inUse && held.length > 0 && removeAfterExit([], onceEmpty, held)
   for (const folder of win32LayoutFolders(roots)) {
     try {
       rmdirSync(folder)
@@ -1554,7 +1698,7 @@ export function uninstallLayout(roots: LayoutRoots, deps: UninstallDeps = {}): U
     }
   }
   const removedShim = removedSetMembers.includes(roots.shimPath)
-  return { removedVersionsDir, removedVersionMembers, leftVersionMembers, preservedVersionsDir, removedShim, removedSetMembers, leftSetMembers, afterExit: [], preservedForeign, preservedConfigHome }
+  return { removedVersionsDir, removedVersionMembers, leftVersionMembers, preservedVersionsDir, removedShim, removedSetMembers, leftSetMembers, afterExit: [], setAside: asides.map(row => ({ ...row, watched })), preservedForeign, preservedConfigHome }
 }
 
 function versionsDirLine(roots: LayoutRoots, report: UninstallReport): string {
@@ -1569,7 +1713,10 @@ function versionsDirLine(roots: LayoutRoots, report: UninstallReport): string {
 export function formatUninstallReport(roots: LayoutRoots, report: UninstallReport, commands: readonly string[] = [], homes: readonly string[] = []): string {
   const lines = [versionsDirLine(roots, report)]
   for (const path of [...shimSetPathsOf(roots), ...commands]) {
+    const aside = report.setAside.find(row => row.path === path)
     if (report.removedSetMembers.includes(path)) lines.push(`removed: ${path}`)
+    else if (aside?.watched === true) lines.push(`set aside as ${aside.aside} and removed once this command and any other Mercury window using it have ended (watched for a day): ${path}`)
+    else if (aside !== undefined) lines.push(`set aside as ${aside.aside}, which is still in use — delete that file yourself once no Mercury window is using it: ${path}`)
     else if (report.afterExit.includes(path)) lines.push(`removed once this command has ended: ${path}`)
     else if (report.leftSetMembers.includes(path)) lines.push(`not removed (it could not be deleted) — delete it yourself: ${path}`)
     else if (report.preservedForeign.includes(path)) lines.push(`preserved (not a Mercury-managed command — left as found): ${path}`)
