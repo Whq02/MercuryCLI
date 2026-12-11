@@ -33,7 +33,7 @@ export function Dialog({
   isCancelActive?: boolean
 }): React.ReactNode {
   const elevatedRef = useElevatedSurface()
-  const exitState = useExitChord(undefined, () => isCancelActive)
+  const exitState = useExitChord({ isActive: isCancelActive })
   useKeybinding('confirm:no', () => onCancel(), {
     context: 'Confirmation',
     isActive: isCancelActive,

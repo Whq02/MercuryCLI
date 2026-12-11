@@ -282,7 +282,7 @@ export function PermissionRuleList({
   const focusHeaderRef = useRef<() => void>(() => {})
   const exitedRef = useRef(false)
 
-  const exitState = useExitChord(undefined, undefined, subDialog === null)
+  const exitState = useExitChord({ isActive: subDialog === null })
 
   const setToolPermissionContext = useCallback(
     (next: ToolPermissionContext) => {

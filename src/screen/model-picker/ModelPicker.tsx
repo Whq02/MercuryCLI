@@ -133,11 +133,7 @@ export function ModelPicker({
     Math.min(VISIBLE_OPTIONS, selectOptions.length),
   )
 
-  const exitState = useExitChord(
-    onCancel,
-    undefined,
-    Boolean(isStandaloneCommand),
-  )
+  const exitState = useExitChord({ onExit: onCancel, isActive: Boolean(isStandaloneCommand) })
 
   const handleFocus = useCallback(
     (nextValue: string) => {

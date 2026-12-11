@@ -319,7 +319,7 @@ export function SessionBrowser({
     }
   })
 
-  const exitState = useExitChord(() => onCancel?.())
+  const exitState = useExitChord({ onExit: () => onCancel?.() })
 
   const submitRename = useCallback(
     (title: string) => {

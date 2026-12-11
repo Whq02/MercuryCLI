@@ -40,7 +40,7 @@ export function TrustDialog({ onDone }: Props): React.ReactNode {
     };
   }, [alreadyTrusted, onDone]);
 
-  const exitState = useExitChord(exit);
+  const exitState = useExitChord({ onExit: exit });
 
   useKeybinding('confirm:no', exit, { context: 'Confirmation' });
 

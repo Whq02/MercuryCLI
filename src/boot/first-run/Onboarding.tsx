@@ -379,8 +379,10 @@ export function Onboarding({ onDone }: Props): React.ReactNode {
     return isAnthropicAuthEnabled() && !Object.values(resolveProviderUsability()).some(lane => lane.provider !== 'local' && lane.usable && !namedOnly.has(lane.provider))
   })
   const [theme] = useTheme()
-  const exitState = useExitChord(() => {
-    void gracefulShutdown(0)
+  const exitState = useExitChord({
+    onExit: () => {
+      void gracefulShutdown(0)
+    },
   })
   const notes = bootNotes()
 

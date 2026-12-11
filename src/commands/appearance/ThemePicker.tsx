@@ -99,9 +99,7 @@ export function ThemePicker({
   const setAppState = useSetAppState()
   const { columns } = useTerminalSize()
   const app = useApp()
-  const exitState = useExitChord(
-    skipExitHandling ? noop : undefined,
-  )
+  const exitState = useExitChord({ onExit: skipExitHandling ? noop : undefined })
 
   const cancelPreviewRef = useRef(cancelPreview)
   cancelPreviewRef.current = cancelPreview

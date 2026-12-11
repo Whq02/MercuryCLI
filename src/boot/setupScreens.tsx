@@ -5,8 +5,11 @@ import type { Root } from '../screen/themedRenderer.js'
 import type { FrameEvent } from '../screen/renderer/frame.js'
 import { launcherAltHoldPending, releaseLauncherAltHoldNow } from '../screen/renderer/launcherAltHold.js'
 import { AlternateScreen } from '../screen/renderer/elements/AlternateScreen.js'
+import AppContext from '../screen/renderer/elements/AppContext.js'
 import { isFullscreenEnvEnabled, isMouseTrackingEnabled } from '../screen/fullscreen-layout/fullscreen.js'
 import { GroundFill } from '../screen/widgets/GroundFill.js'
+import { ExitChordNotice } from '../screen/composer/ExitChordNotice.js'
+import { ExitChordHeldAbove, useExitChordHold } from '../screen/keys/useExitChord.js'
 import { syncOutputSupportedNow } from '../screen/renderer/terminal-session/capabilities.js'
 import {
   TerminalProfileCard,
@@ -83,16 +86,31 @@ function keepTerminalCheckContinued(kind: string): void {
   )
 }
 
+const START_CARD_APP = { exit: (): void => gracefulShutdownSync(0) }
 
 export function SetupScreenHost({ children }: { children: React.ReactNode }): React.ReactNode {
   const [useAltScreenHost] = React.useState(
     () => launcherAltHoldPending() || isFullscreenEnvEnabled(),
   )
-  if (!useAltScreenHost) return children
+  const { hold, claimed } = useExitChordHold(START_CARD_APP.exit)
+  const card = (
+    <>
+      {children}
+      {hold.exitState.pending && !claimed ? <ExitChordNotice keyName={hold.exitState.keyName} /> : null}
+    </>
+  )
   return (
-    <AlternateScreen mouseTracking={isMouseTrackingEnabled()}>
-      <GroundFill>{children}</GroundFill>
-    </AlternateScreen>
+    <AppContext.Provider value={START_CARD_APP}>
+      <ExitChordHeldAbove.Provider value={hold}>
+        {useAltScreenHost ? (
+          <AlternateScreen mouseTracking={isMouseTrackingEnabled()}>
+            <GroundFill>{card}</GroundFill>
+          </AlternateScreen>
+        ) : (
+          card
+        )}
+      </ExitChordHeldAbove.Provider>
+    </AppContext.Provider>
   )
 }
 
