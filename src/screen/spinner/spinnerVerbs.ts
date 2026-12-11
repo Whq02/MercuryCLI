@@ -1,20 +1,10 @@
 import { randomInt } from 'node:crypto'
 import memoize from 'lodash-es/memoize.js'
-import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { getInitialSettings } from '../../platform/settings/settings.js'
 import { escapeControlCharacters } from '../../platform/text/hiddenCodePoints.js'
 import type { ToolKind } from '../cockpit/toolVerb.js'
 import type { SpinnerMode } from './spinnerMode.js'
 import spinnerVerbsText from './spinnerVerbs.txt'
-
-type QuicksilverMode = 'off' | 'mixed' | 'only'
-
-export function quicksilverMode(): QuicksilverMode {
-  const raw = flagEnv('MERCURY_HIP')
-  if (raw === '0' || raw === 'false') return 'off'
-  if (raw === '1' || raw === 'true') return 'only'
-  return 'mixed'
-}
 
 export type SpinnerVerbTag = 'thinking' | 'responding' | 'preparing' | `after-${Exclude<ToolKind, 'crew'>}` | 'crew' | 'long'
 type VerbList = 'desert' | 'desert-phrases' | 'quicksilver' | 'quicksilver-code' | 'quicksilver-flow' | 'any' | SpinnerVerbTag
@@ -37,14 +27,12 @@ export function isQuicksilverLine(verb: string): boolean {
 
 function vocabulary(): { general: string[]; added: string[]; tagged: boolean } {
   const { of, quicksilver } = verbData()
-  const mode = quicksilverMode()
-  const desert = [...of('desert'), ...of('desert-phrases')]
-  const builtIn = mode === 'off' ? desert : mode === 'only' ? quicksilver : [...desert, ...quicksilver]
+  const builtIn = [...of('desert'), ...of('desert-phrases'), ...quicksilver]
   const setting = getInitialSettings().activity?.verbs
   const verbs = (setting?.verbs ?? []).map(verb => escapeControlCharacters(verb))
   if (setting?.mode === 'replace' && verbs.length > 0) return { general: verbs, added: [], tagged: false }
   const added = verbs
-  return { general: [...builtIn, ...added], added, tagged: mode === 'mixed' }
+  return { general: [...builtIn, ...added], added, tagged: true }
 }
 
 const LONG_TURN_MS = 5 * 60_000
