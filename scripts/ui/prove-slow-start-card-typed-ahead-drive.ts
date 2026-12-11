@@ -74,7 +74,7 @@ async function start(tag: string, home: string, cwd: string, sends: unknown[], r
     ANTHROPIC_API_KEY: FIXTURE_API_KEY,
     ...(slowPaint ? { MERCURY_FRAME_COST_PAD_MS: String(SLOW_PAINT_MS) } : {}),
   }
-  for (const key of ['MERCURY_HOME', 'MERCURY_DIST', 'MERCURY_CRITTER', 'ANTHROPIC_AUTH_TOKEN', 'NODE_ENV', 'CI']) delete env[key]
+  for (const key of ['MERCURY_HOME', 'MERCURY_DIST', 'MERCURY_CRITTER', 'MERCURY', 'AGENT', 'AI_AGENT', 'MERCURY_HOOK_EVENT', 'ANTHROPIC_AUTH_TOKEN', 'NODE_ENV', 'CI']) delete env[key]
   pinRecorderTerminal(env)
   const child = spawn(driver.python, [captureEngineEntry(driver, ROOT), cfgPath], { env, cwd, stdio: ['ignore', 'pipe', 'pipe'] })
   child.stdout.resume()
