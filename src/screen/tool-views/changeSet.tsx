@@ -16,9 +16,14 @@ function renderToolUseMessage(
   if (!input.op) return null
   const parts: string[] = [input.op]
   if (input.changes && input.changes.length > 0) {
-    const hunks = input.changes.reduce((n, c) => n + (c.hunks?.length ?? 0), 0)
     parts.push(`${input.changes.length} file${input.changes.length === 1 ? '' : 's'}`)
-    parts.push(`${hunks} hunk${hunks === 1 ? '' : 's'}`)
+    const carried: Array<[number, string, string]> = [
+      [input.changes.reduce((n, c) => n + (c.hunks?.length ?? 0), 0), 'hunk', 'hunks'],
+      [input.changes.reduce((n, c) => n + (c.edits?.length ?? 0), 0), 'edit', 'edits'],
+      [input.changes.filter(c => c.op === 'move').length, 'move', 'moves'],
+      [input.changes.filter(c => c.op === 'delete').length, 'deletion', 'deletions'],
+    ]
+    for (const [count, one, many] of carried) if (count > 0) parts.push(`${count} ${count === 1 ? one : many}`)
   } else if (typeof input.patch === 'string' && input.patch.length > 0) {
     const files = new Set([...input.patch.matchAll(/^file\s+(\S+)\s/gm)].map(m => m[1])).size
     const ops = [...input.patch.matchAll(/^(replace|replace-block|insert|insert-after-block|prepend|delete|cut|paste|move-to|delete-file)\b/gm)].length
