@@ -17,6 +17,7 @@ const pythonEnded = new Promise<number | null>((done, failed) => { python.once('
 const outcome = fixtureOutcomeRow({ answer: 'the answer to another prompt' })
 const rows: FixtureMessage[] = [{ jsonrpc: '2.0', method: 'row', params: { ...envelope, type: 'turn', state: 'started', turn_id: outcome.turn_id, message_ids: ['another-prompt'] } }, { jsonrpc: '2.0', method: 'row', params: outcome }]
 const fixture = await startFixtureServer({ validate: false, methods: { initialize: [{ result: init }], 'queue/add': [{ result: { accepted: true }, after: rows }], 'session/facts': [{ result: {} }] } } as Fixture)
+let failure: unknown
 try {
   const session = await connect({ mercury: fixture.mercury })
   try {
@@ -27,7 +28,11 @@ try {
     assert(Date.now() - started < 8000, 'the prompt settled only at its own time limit')
     assert.deepEqual(uncaught.map(String), [], 'the host process met an error nothing caught')
   } finally { await session.close() }
-} finally { await fixture.close() }
-console.log('PASS a prompt the runner no longer holds is settled when session/facts answers with no queue, and nothing reaches the host uncaught')
-assert.equal(await pythonEnded, 0, 'python-facts-without-queue.py failed; its own FAIL line is printed above, and the fold check is _reconcile in sdk-py/src/mercury_cli_sdk/runner.py and #reconcile in sdk/src/runner.ts')
+} catch (error) { failure = error } finally { await fixture.close() }
+const pythonCode = await pythonEnded
 clearTimeout(guard)
+if (failure !== undefined || pythonCode !== 0) {
+  console.error(`FAIL a prompt the runner no longer holds is not settled when session/facts answers with no queue${failure === undefined ? '' : `\n  ${failure instanceof Error ? failure.message : String(failure)}`}${pythonCode === 0 ? '' : '\n  python-facts-without-queue.py failed; its own FAIL line is printed above'}\n  the fold check is #reconcile in sdk/src/runner.ts and _reconcile in sdk-py/src/mercury_cli_sdk/runner.py`)
+  process.exit(1)
+}
+console.log('PASS a prompt the runner no longer holds is settled when session/facts answers with no queue, and nothing reaches the host uncaught')
