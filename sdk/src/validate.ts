@@ -66,25 +66,34 @@ function tellingFields(union: readonly JsonSchema[]): string[] {
   })
 }
 
+function checkUnion(union: readonly JsonSchema[], one: boolean, value: unknown, path: string, issues: Issue[], reading: Reading): void {
+  if (union.length === 0) return
+  const telling = tellingFields(union)
+  const attempts = union.map(option => check(option, value, path, [], reading, new Set(telling)))
+  const matched = attempts.filter(attempt => attempt.length === 0).length
+  if (matched > 0) {
+    if (one && matched > 1 && reading === EXACT) issues.push({ path, message: `matches ${matched} of ${union.length} shapes where exactly one may match` })
+    return
+  }
+  const record = readable(value) ? (value as Record<string, unknown>) : undefined
+  const named = union.map(option => record !== undefined && telling.length > 0 && telling.every(name => listedIn(option, name)!.some(literal => same(literal, record[name]))))
+  if (record !== undefined && telling.length > 0 && !named.includes(true) && reading.unlisted(value) && telling.every(name => union.some(option => listedIn(option, name)!.some(literal => typeof literal === typeof record[name])))) return
+  const discriminator = record?.type
+  const nearest = attempts.filter((_, index) => named[index] || !named.includes(true)).reduce((best, attempt) => (attempt.length < best.length ? attempt : best))
+  issues.push({ path, message: `matches none of ${union.length} shapes${typeof discriminator === 'string' ? ` (type ${quoted(discriminator)})` : ''}: ${nearest.map(issue => `${issue.path || 'value'}: ${issue.message}`).join('; ')}` })
+}
+
 function check(schema: unknown, value: unknown, path: string, issues: Issue[], reading: Reading, told: ReadonlySet<string> = NO_FIELDS): Issue[] {
-  if (!readable(schema)) return issues
-  const union = schema.oneOf ?? schema.anyOf
-  if (union !== undefined) {
-    if (union.length === 0) return issues
-    const telling = tellingFields(union)
-    const attempts = union.map(option => check(option, value, path, [], reading, new Set(telling)))
-    if (attempts.some(attempt => attempt.length === 0)) return issues
-    const record = readable(value) ? (value as Record<string, unknown>) : undefined
-    const named = union.map(option => record !== undefined && telling.length > 0 && telling.every(name => listedIn(option, name)!.some(literal => same(literal, record[name]))))
-    if (record !== undefined && telling.length > 0 && !named.includes(true) && reading.unlisted(value) && telling.every(name => union.some(option => listedIn(option, name)!.some(literal => typeof literal === typeof record[name])))) return issues
-    const discriminator = record?.type
-    const nearest = attempts.filter((_, index) => named[index] || !named.includes(true)).reduce((best, attempt) => (attempt.length < best.length ? attempt : best))
-    issues.push({ path, message: `matches none of ${union.length} shapes${typeof discriminator === 'string' ? ` (type ${quoted(discriminator)})` : ''}: ${nearest.map(issue => `${issue.path || 'value'}: ${issue.message}`).join('; ')}` })
+  if (schema === false) {
+    issues.push({ path, message: 'no value is allowed here' })
     return issues
   }
+  if (!readable(schema)) return issues
+  if (schema.oneOf !== undefined) checkUnion(schema.oneOf, true, value, path, issues, reading)
+  if (schema.anyOf !== undefined) checkUnion(schema.anyOf, false, value, path, issues, reading)
   if (schema.type !== undefined) {
     const types = Array.isArray(schema.type) ? schema.type : [schema.type]
-    if (!types.some(type => matchesType(type, value))) {
+    if (!types.some(type => matchesType(type, value)) && !(value === null && (schema as { nullable?: unknown }).nullable === true)) {
       issues.push({ path, message: `expected ${types.join(' | ')}, found ${found(value)}` })
       return issues
     }

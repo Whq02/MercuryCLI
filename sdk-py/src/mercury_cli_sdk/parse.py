@@ -73,7 +73,10 @@ def _json(value: Any) -> str:
 
 
 def _same(value: Any, other: Any) -> bool:
-    return isinstance(value, bool) == isinstance(other, bool) and value == other
+    if isinstance(value, bool) or isinstance(other, bool): return value is other
+    if isinstance(value, list): return isinstance(other, list) and len(value) == len(other) and all(map(_same, value, other))
+    if isinstance(value, dict): return isinstance(other, dict) and value.keys() == other.keys() and all(_same(item, other[key]) for key, item in value.items())
+    return not isinstance(other, (list, dict)) and value == other
 
 
 _TYPE_TESTS = {
@@ -104,7 +107,7 @@ def _telling_fields(union: list[Mapping[str, Any]]) -> list[str]:
     fields: list[str] = []
     for name in (union[0].get('properties', {}) if isinstance(union[0], Mapping) else {}):
         lists = [_listed_in(option, name) for option in union]
-        if all(listed is not None for listed in lists) and any(listed != lists[0] for listed in lists): fields.append(name)
+        if all(listed is not None for listed in lists) and any(not _same(listed, lists[0]) for listed in lists): fields.append(name)
     return fields
 
 
@@ -119,28 +122,33 @@ _RECEIVED = _Reading(lambda value: True, True)
 _ASKED = _Reading(lambda value: True, False)
 
 
+def _check_union(union: list[Any], one: bool, value: Any, path: str, reading: _Reading) -> list[Issue]:
+    if not union: return []
+    telling = _telling_fields(union)
+    attempts = [_check(option, value, path, reading, telling) for option in union]
+    matched = sum(1 for attempt in attempts if not attempt)
+    if matched: return [Issue(path, f'matches {matched} of {len(union)} shapes where exactly one may match')] if one and matched > 1 and reading is _EXACT else []
+    named = [isinstance(value, dict) and bool(telling) and all(any(_same(literal, value.get(name)) for literal in _listed_in(option, name) or []) for name in telling) for option in union]
+    if isinstance(value, dict) and telling and not any(named) and reading.unlisted(value) and all(any(_type_word(literal) == _type_word(value.get(name)) for option in union for literal in _listed_in(option, name) or []) for name in telling): return []
+    discriminator = value.get('type') if isinstance(value, dict) else None
+    nearest = '; '.join(f'{issue.path or "value"}: {issue.message}' for issue in min((attempt for index, attempt in enumerate(attempts) if named[index] or not any(named)), key=len))
+    return [Issue(path, f'matches none of {len(union)} shapes{f" (type {quoted(discriminator)})" if isinstance(discriminator, str) else ""}: {nearest}')]
+
+
 def _check(schema: Any, value: Any, path: str, reading: _Reading, told: Sequence[str] = ()) -> list[Issue]:
+    if schema is False: return [Issue(path, 'no value is allowed here')]
     if not isinstance(schema, Mapping): return []
-    union = schema.get('oneOf', schema.get('anyOf'))
-    if union is not None:
-        if not union: return []
-        telling = _telling_fields(union)
-        attempts = [_check(option, value, path, reading, telling) for option in union]
-        if any(not attempt for attempt in attempts): return []
-        named = [isinstance(value, dict) and bool(telling) and all(any(_same(literal, value.get(name)) for literal in _listed_in(option, name) or []) for name in telling) for option in union]
-        if isinstance(value, dict) and telling and not any(named) and reading.unlisted(value) and all(any(_type_word(literal) == _type_word(value.get(name)) for option in union for literal in _listed_in(option, name) or []) for name in telling): return []
-        discriminator = value.get('type') if isinstance(value, dict) else None
-        nearest = '; '.join(f'{issue.path or "value"}: {issue.message}' for issue in min((attempt for index, attempt in enumerate(attempts) if named[index] or not any(named)), key=len))
-        return [Issue(path, f'matches none of {len(union)} shapes{f" (type {quoted(discriminator)})" if isinstance(discriminator, str) else ""}: {nearest}')]
+    issues: list[Issue] = []
+    if 'oneOf' in schema: issues.extend(_check_union(schema['oneOf'], True, value, path, reading))
+    if 'anyOf' in schema: issues.extend(_check_union(schema['anyOf'], False, value, path, reading))
     if 'type' in schema:
         types = schema['type'] if isinstance(schema['type'], list) else [schema['type']]
-        if not any(t in _TYPE_TESTS and _TYPE_TESTS[t](value) for t in types):
-            return [Issue(path, f'expected {" | ".join(types)}, found {_found(value)}')]
+        if not any(t in _TYPE_TESTS and _TYPE_TESTS[t](value) for t in types) and not (value is None and schema.get('nullable') is True):
+            return [*issues, Issue(path, f'expected {" | ".join(types)}, found {_found(value)}')]
     if 'const' in schema and not _same(value, schema['const']) and not (reading.list_of_one and isinstance(schema['const'], (bool, str)) and type(value) is type(schema['const'])):
-        return [Issue(path, f'expected the constant {_json(schema["const"])}, found {quoted(value)}')]
+        return [*issues, Issue(path, f'expected the constant {_json(schema["const"])}, found {quoted(value)}')]
     if 'enum' in schema and not any(_same(value, member) for member in schema['enum']) and not (reading.unlisted(value) and all(_type_word(member) == _type_word(value) for member in schema['enum'])):
-        return [Issue(path, f'expected one of {", ".join(_json(member) for member in schema["enum"])}, found {quoted(value)}')]
-    issues: list[Issue] = []
+        return [*issues, Issue(path, f'expected one of {", ".join(_json(member) for member in schema["enum"])}, found {quoted(value)}')]
     if isinstance(value, str):
         if 'minLength' in schema and len(value) < schema['minLength']: issues.append(Issue(path, 'string too short'))
         if 'maxLength' in schema and len(value) > schema['maxLength']: issues.append(Issue(path, 'string too long'))
