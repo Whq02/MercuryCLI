@@ -107,7 +107,7 @@ function withholdEnvFileLines(
     }
     const file = raw.slice(0, nul)
     if (withheld(file)) {
-      counts.set(file, (counts.get(file) ?? 0) + 1)
+      counts.set(file, (counts.get(file) ?? 0) + (mode === 'count' ? Number(raw.slice(nul + 1)) : 1))
       continue
     }
     kept.push(mode === 'files_with_matches' || preserveNull ? raw : restoreSeparator(file, raw.slice(nul + 1), numbered))
@@ -115,7 +115,7 @@ function withholdEnvFileLines(
   if (kept[kept.length - 1] === '--') kept.pop()
   if (counts.size === 0) return { lines: kept, withheld: undefined }
   const named = [...counts].map(([file, count]) =>
-    mode === 'files_with_matches' ? toRelativePath(file) : `${toRelativePath(file)} (${count} ${plural(count, 'line')})`,
+    mode === 'files_with_matches' ? toRelativePath(file) : `${toRelativePath(file)} (${count} ${mode === 'count' ? plural(count, 'match', 'matches') : plural(count, 'line')})`,
   )
   return {
     lines: kept,
@@ -252,7 +252,7 @@ async function buildArgs(input: Input, context: ToolUseContext, searchRoot: stri
   if (input.literal) args.push('-F')
   if (input['-i']) args.push('-i')
   if (mode === 'files_with_matches') args.push('-l')
-  if (mode === 'count') args.push('-c')
+  if (mode === 'count') args.push('--count-matches')
   if (mode === 'content' || (withholdEnvFiles && mode === 'count')) args.push('--null')
   if (mode === 'content') args.push('-n')
   if (mode === 'content') {
