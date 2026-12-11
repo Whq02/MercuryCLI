@@ -87,11 +87,6 @@ function resolveLocalModel(_modelClass: ProviderModelClass): ProviderModelRef | 
   return null
 }
 
-function buildLocalLaunchPatch(_ref: ProviderModelRef): { model: string; effort: string } {
-  throw new Error(
-    'seat: provider local has no SEAT runtime — roster seats stay Anthropic; local specialists dispatch through the AgentTool engine path',
-  )
-}
 
 export const localProviderAdapter: ProviderAdapter = {
   id: 'local',
@@ -100,5 +95,4 @@ export const localProviderAdapter: ProviderAdapter = {
   describe: describeLocalProvider,
   listModels: listLocalModels,
   resolveModel: resolveLocalModel,
-  buildLaunchPatch: buildLocalLaunchPatch,
 }

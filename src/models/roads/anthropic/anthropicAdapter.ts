@@ -61,9 +61,6 @@ function listAnthropicModels(): ProviderModel[] {
   return out
 }
 
-function buildAnthropicLaunchPatch(ref: ProviderModelRef): { model: string; effort: string } {
-  return { model: ref.model, effort: ref.effort }
-}
 
 function describeAnthropicProvider(): ProviderDescription {
   return {
@@ -98,5 +95,4 @@ export const anthropicProviderAdapter: ProviderAdapter = {
   describe: describeAnthropicProvider,
   listModels: listAnthropicModels,
   resolveModel: resolveAnthropicModel,
-  buildLaunchPatch: buildAnthropicLaunchPatch,
 }

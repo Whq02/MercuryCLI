@@ -52,11 +52,6 @@ function resolveGeminiModel(
   return null
 }
 
-function buildGeminiLaunchPatch(_ref: ProviderModelRef): { model: string; effort: string } {
-  throw new Error(
-    'seat: provider gemini has no SEAT runtime — roster seats stay Anthropic; Gemini dispatch lands with the provider-wire fold',
-  )
-}
 
 export const geminiProviderAdapter: ProviderAdapter = {
   id: 'gemini',
@@ -65,5 +60,4 @@ export const geminiProviderAdapter: ProviderAdapter = {
   describe: describeGeminiProvider,
   listModels: listGeminiModels,
   resolveModel: resolveGeminiModel,
-  buildLaunchPatch: buildGeminiLaunchPatch,
 }

@@ -83,11 +83,6 @@ function resolveCompatModel(
   return null
 }
 
-function buildCompatLaunchPatch(_ref: ProviderModelRef): { model: string; effort: string } {
-  throw new Error(
-    'seat: the openai-compat slot has no SEAT runtime — roster seats stay Anthropic; compat specialists dispatch through the AgentTool engine path',
-  )
-}
 
 export const compatProviderAdapter: ProviderAdapter = {
   id: 'openai-compat',
@@ -96,5 +91,4 @@ export const compatProviderAdapter: ProviderAdapter = {
   describe: describeCompatProvider,
   listModels: listCompatModels,
   resolveModel: resolveCompatModel,
-  buildLaunchPatch: buildCompatLaunchPatch,
 }

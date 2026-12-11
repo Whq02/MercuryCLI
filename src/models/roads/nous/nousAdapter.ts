@@ -43,9 +43,6 @@ function resolveNousModel(_modelClass: ProviderModelClass): ProviderModelRef | n
   return null
 }
 
-function buildNousLaunchPatch(_ref: ProviderModelRef): { model: string; effort: string } {
-  throw new Error('seat: provider nous has no SEAT runtime — roster seats stay Anthropic; Nous Portal models dispatch through the AgentTool engine path')
-}
 
 export const nousProviderAdapter: ProviderAdapter = {
   id: 'nous',
@@ -54,5 +51,4 @@ export const nousProviderAdapter: ProviderAdapter = {
   describe: describeNousProvider,
   listModels: listNousModels,
   resolveModel: resolveNousModel,
-  buildLaunchPatch: buildNousLaunchPatch,
 }

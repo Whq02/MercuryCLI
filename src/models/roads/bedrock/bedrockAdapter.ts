@@ -37,11 +37,8 @@ function resolveBedrockModel(_modelClass: ProviderModelClass): ProviderModelRef 
   return null
 }
 
-function buildBedrockLaunchPatch(_ref: ProviderModelRef): { model: string; effort: string } {
-  throw new Error('seat: provider bedrock has no SEAT runtime — Amazon Bedrock specialists dispatch through the AgentTool engine path')
-}
 
 export const bedrockProviderAdapter: ProviderAdapter = {
   id: 'bedrock', transport: 'openai-compat-chat-completions', status: bedrockStatus,
-  describe: describeBedrockProvider, listModels: listBedrockModels, resolveModel: resolveBedrockModel, buildLaunchPatch: buildBedrockLaunchPatch,
+  describe: describeBedrockProvider, listModels: listBedrockModels, resolveModel: resolveBedrockModel,
 }
