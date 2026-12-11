@@ -77,7 +77,8 @@ async function leg(tag: string, env: Record<string, string>, receipt: string): P
     check(`${tag}: the receipt fits the footer toast at ${COLS} columns (${receipt.length} ≤ ${TOAST_BUDGET})`, receipt.length <= TOAST_BUDGET)
     const [final] = grabScreens(run, COLS, ROWS, [-1])
     check(`${tag}: the session is alive afterwards — a prompt still answers (${ANSWER})`, words(final!.rows).includes(ANSWER) && words(final!.rows).includes('say hello'), flat(final!.rows))
-    check(`${tag}: the product never exited on its own during the drive`, run.outcome.exitCode === null || run.outcome.killedByWall || run.outcome.ended !== 'eof', JSON.stringify(run.outcome))
+    const ended = run.outcome.report?.ended
+    check(`${tag}: the product never exited on its own during the drive`, ended === 'deadline' || ended === 'walked', JSON.stringify(run.outcome))
     const handovers = debugLines(run, /suspendStdin: removed/)
     const refused = debugLines(run, /editor refused before any spawn|is not an editor|is not on PATH/)
     if (refusedBeforeSpawn) {
