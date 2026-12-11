@@ -603,7 +603,11 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
           response.writeHead(reply.statusCode ?? 200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'close' })
           const transformer = new SseTransformer()
           reply.setEncoding('utf8')
-          reply.on('data', (text: string) => response.write(transformer.push(text)))
+          reply.on('data', (text: string) => {
+            if (response.write(transformer.push(text))) return
+            reply.pause()
+            response.once('drain', () => reply.resume())
+          })
           reply.on('end', () => {
             response.write(transformer.flush())
             response.end()
