@@ -128,7 +128,7 @@ const members = {
     stderr: 'What the runner has written to standard error so far.',
     lastPromptId: 'The user-message id of the last accepted prompt input; pass it to rewind().',
     constructor: 'Start mercury runner for these options; connect(options) is the usual way in and also completes initialize.',
-    on: 'Listen for rows of one type, for every row (row), for standard error chunks (stderr), for errors of the session (error: its end, an answer of a handler that was not sent, a request of the runner that could not be read) or for notifications the package does not know (notification).',
+    on: 'Listen for rows of one type, for every row (row), for standard error chunks (stderr), for the error that ends the session (error), for what the session tells its host and goes on (warning: an answer of a handler that was not sent, a request of the runner that could not be read) or for notifications the package does not know (notification).',
     off: 'Remove a listener added with on().',
     request: 'Send any host request of the protocol, typed by its method name; signal cancels the wait and deadlineMs overrides the protocol deadline (null waits without limit).',
     notify: 'Send a host notification of the protocol, typed by its method name.',

@@ -143,7 +143,7 @@ Typed `request(method, params, { signal, deadlineMs })` and `notify` cover proto
 
 `onPermissionRequest` and `onElicitation` receive `{ id, signal }`; absent handlers deny and decline respectively. `onReadTextFile` and `onWriteTextFile` route native file tools to host buffers and infer their capabilities. The equivalent `handlers` entries work too. Supplying all five `terminal/*` handlers infers terminal support; partial terminal sets do not. Explicit `capabilities` override inference. What a handler hands back of what it was asked is read as it was received: returning an ask's `suggestions` as `rules` works with a suggestion or destination this package does not list.
 
-An answer of a handler that is not what the method takes is not sent: the runner is told the request failed, and the session emits `error` with a `MercuryWireError` whose `sent` is true (a process warning when nothing listens). A request of the runner that the package cannot read or does not know never reaches a handler, and the host hears it the same way. The session goes on after either: `error` on a session is not only its end. A session that has ended rejects its calls and settles `exit`.
+An answer of a handler that is not what the method takes is not sent: the runner is told the request failed, and the session emits `warning` with a `MercuryWireError` whose `sent` is true. A request of the runner that the package cannot read or does not know never reaches a handler, and the session emits `warning` for it too. The session goes on after a `warning`; with no `warning` listener it is a process warning. `error` on a session is its end: a session that has ended rejects its calls and settles `exit`.
 
 ### A question from the model
 
@@ -272,6 +272,7 @@ console.log(result.status, result.answer)
 - Every definition in `agentDefs` is read before anything starts: one that is not valid ends `run` and `connect` with a `MercuryError` that names the entry and the field (`agentDefs.reader.description: required`). A key the package does not know is passed on, and the rules in `tools` are Mercury's to read. `defineAgent(definition)` makes the same check on one definition.
 - `serveTools(tools, name)` remains available for manually owned servers.
 - Tool callbacks receive `{ signal }` for cooperative cancellation; keep the event loop running.
+- What an inline tool throws is sent to the model as its text. To choose the words the model reads, return `{ content: [{ type: 'text', text: 'The file is locked; try again.' }], isError: true }` (the exported `ToolResult`); a plain string is the text of a result that is not an error.
 
 ## Prompt input
 
@@ -400,7 +401,7 @@ Every error the package raises extends `MercuryError`. A turn that ends without 
 | `MercuryWireError` | A line from the process was not a row or message the package knows, a known row or notification was malformed, or the params of a request do not match its schema. | `reason` and `issues` say what was wrong, `line` holds the text, and `sent` is true when it was a message the host was about to send. For a line from the process, make sure the executable is Mercury; when it is, update the older of the package and Mercury (`mercury update`). |
 | `MercuryError` | The base class. Raised itself for a call the package refuses before sending (a prompt on an unclaimed session, a per-turn schema on a runner below its floor, an agent definition that is not valid, an executable it cannot resolve) and for a request the runner answers with an error that is not a refusal (`code` and `data` are set). | Catch it last. The message says what to change. |
 
-The message of a `MercuryOutcomeError` names the tool and how to grant permission or attach a host, in the CLI's own words: `--allowed-tools` is the `allowedTools` option, `--mode` is `mode`, and a host that answers asks is `connect` with `onPermissionRequest`. The SDK does not grant permission automatically.
+The message of a `MercuryOutcomeError` names the tool and how to grant permission or attach a host in the CLI's own words, then in the package's: `allowedTools` with the tools that were denied, a `mode` that does not stop there, or `connect` with `onPermissionRequest`. For class `auth` it names `mercury auth login`, `mercury auth status` and `mercury models`. `error.outcome` and `error.detail` are the row as it came. The SDK does not grant permission automatically.
 
 ```ts
 import { run, assertCompleted, MercuryOutcomeError } from 'mercury-cli-sdk'
@@ -434,6 +435,7 @@ Requests use the protocol's deadline unless `deadlineMs` overrides it; prompts a
 - **`MercurySpawnError: could not start "mercury"`.** Mercury CLI is not installed, or not where the SDK looks. Run `mercury --version` in the environment your program runs in: a service or an editor can start it with another `PATH`. `MERCURY_BIN` or the `mercury` option names the executable outright. When the message names the `env` option, the environment you passed has no `PATH`: `env: { ...process.env, MY_VAR: '1' }` keeps the host's.
 - **`MercuryExitError` with `libatomic.so.1: cannot open shared object file`.** Linux needs the `libatomic` library: `apt-get install libatomic1` on Debian and Ubuntu; the package is `libatomic` on Fedora and RHEL.
 - **Status `failed` with error class `auth`.** No provider is signed in. `mercury auth login` signs one in; `mercury auth status` shows it.
+- **An agent of `agentDefs` is not in the session.** Mercury reads the rules in a definition's `tools` and the keywords of its `outputSchema` itself: a rule or a keyword it does not take (a `format`, a fractional `minLength`) leaves the session without the agents. The `agents` of the `session` row lists the ones that started.
 - **Status `blocked`.** A tool asked for permission and nothing answered. Approve it at launch with `allowedTools`, or host the session with `connect` and answer in `onPermissionRequest`.
 - **The run waits and prints nothing.** It can be waiting through the CLI's retries of a rate limit. Bound it with `maxTime` and watch the `wait` rows, as in [Bound retries and show progress](#bound-retries-and-show-progress).
 - **The program does not end.** A session is still open. Call `await session.close()` in `finally`, or declare the session with `await using`.
@@ -497,7 +499,6 @@ A built-in refusal that fired is listed in `wards`, a permission denial in `deni
 - If you match `HostNotificationName`, `RunnerRequestName`, `REFUSAL_KINDS` or the `authorRole` of a `session/facts` board event to the last member, name the new ones: `extensions/changed`, `cloud_seat/ask`, `trust` and `project`, and `cloud`.
 - A listener that throws, or an async listener whose promise rejects, fails that run or session with `MercuryError('a listener for <type> raised …')`; in 0.2 a throw was an uncaught exception in the host (`run`) or the caller's own error (`connect`), and a rejection was unhandled. A `stderr`, `end` or `error` listener that fails is a process warning and the run goes on.
 - `agentDefs` is typed `Record<string, AgentDefinition>` and every definition is read before anything starts: a misspelt key in a literal is a compile error, and a definition that is not valid ends `run` and `connect` with `MercuryError: an agent definition is not valid: agentDefs.reader.description: required (…)`; 0.2 started Mercury, which then started with none of the agents. Definitions held as `Record<string, unknown>` need the type; `agentDefs` given as JSON text is refused, pass the object.
-- `error` on a session is not only its end: it also carries a handler's answer the package did not send and a request of the runner it could not read. A session that has ended rejects its calls and settles `exit`.
 - A schema with an empty `anyOf`, `oneOf`, `enum` or `type` list is refused before anything is sent, with `MercurySchemaError`.
 - `isRetryableOutcome` no longer says yes to the catch-all error class `model`: `rate_limit`, `server`, `idle_timeout` and `cut` remain.
 - `StructuredSchema#jsonSchema` and `ToolDefinition#inputSchema` are typed `object` (the exported `AnyJsonSchema`), no longer `JsonSchema`; code that read `.properties` on either needs a cast.
