@@ -118,7 +118,7 @@ export function compareSignInViews(client: DaemonSignInViewV1, daemon: DaemonSig
     return !f.credentialed ? 'no credential' : f.usable ? `signed in, usable (${f.row ?? '?'})` : `signed in, no usable row (${f.why ?? '?'})`
   }
   const same = (a: SignInFamilyViewV1 | undefined, b: SignInFamilyViewV1 | undefined): boolean => {
-    if (a?.refused?.status !== b?.refused?.status || a?.refused?.at !== b?.refused?.at) return false
+    if (a?.refused?.status !== b?.refused?.status) return false
     if (a?.processPresence !== undefined || b?.processPresence !== undefined) {
       if (a?.processPresence !== undefined && b?.processPresence !== undefined) {
         return a.processPresence.keyed === b.processPresence.keyed
@@ -136,7 +136,7 @@ export function compareSignInViews(client: DaemonSignInViewV1, daemon: DaemonSig
     const mine = client.families.find(f => f.family === family)
     const theirs = daemon.families.find(f => f.family === family)
     if (same(mine, theirs)) continue
-    const refusedDiff = mine?.refused?.status !== theirs?.refused?.status || mine?.refused?.at !== theirs?.refused?.at
+    const refusedDiff = mine?.refused?.status !== theirs?.refused?.status
     const keyOnly = !refusedDiff && mine?.processPresence !== undefined && theirs?.processPresence !== undefined
     out.push({ family, client: words(mine, keyOnly), daemon: words(theirs, keyOnly) })
   }
