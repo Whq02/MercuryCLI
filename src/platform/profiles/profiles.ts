@@ -16,7 +16,7 @@ import { pathEntryEquals, readCurrentVersion, reconcileManagedShims, resolveLayo
 import { resolveInstallProvenance } from '../update-channel/installProvenance.js'
 import { realpathSafe } from '../update-channel/provenanceNotice.js'
 
-export type ProfileRow = { id: number; name: string; home: string; command: string | null; offPath?: string; current: boolean }
+export type ProfileRow = { id: number; name: string; home: string; command: string | null; offPath?: string; current: boolean; unlisted?: true }
 type ProfileRefusal = { ok: false; reason: string }
 
 const RECORD = 'profiles.json'
@@ -30,9 +30,11 @@ const recordShape = () => z.object({ profiles: z.array(z.object({ id: z.number()
 const markerShape = () => z.object({ first: z.string().min(1), id: z.number().int().min(2) })
 
 type Labels = z.infer<ReturnType<typeof recordShape>>['profiles']
-type Family = { first: string; currentId: number; labels: Labels }
+type Claim = { first: string; id: number }
+type Standing = (Claim & { kind: 'profile'; marked: boolean }) | { kind: 'estranged'; reason: string }
+type Family = { first: string; currentId: number; labels: Labels; listed: boolean }
 type Install = { bin: string; command: string; program: Record<string, string>; isWindows: boolean; userHome: string }
-type CommandFile = { path: string; text: string }
+type CommandFile = { path: string; text: string; pin: string }
 
 const refused = (reason: string): ProfileRefusal => ({ ok: false, reason })
 const notDone = (did: string, again: string) => (error: unknown): ProfileRefusal => refused(`The profile was not ${did} (${errorMessage(error)}): mend that, then ${again} it again.`)
@@ -40,13 +42,13 @@ export const homeOf = (first: string, id: number): string => (id === 1 ? first :
 const wordOf = (id: number): string => (id === 1 ? 'mercury' : `mercury${id}`)
 const markerLine = (path: string, id: number): string =>
   `${path.toLowerCase().endsWith('.cmd') ? 'rem' : '#'} ${COMMAND_MARKER} ${id}`
-const carries = (path: string, text: string | undefined, id: number): boolean => {
+const carries = (file: CommandFile, text: string | undefined, id: number): boolean => {
   if (text === undefined) return false
-  const want = markerLine(path, id)
-  const body = path.toLowerCase().endsWith('.ps1') && text.startsWith('\uFEFF') ? text.slice(1) : text
-  return body.split(/\r?\n/).some(line => line === want)
+  const want = markerLine(file.path, id)
+  const body = file.path.toLowerCase().endsWith('.ps1') && text.startsWith('\uFEFF') ? text.slice(1) : text
+  return body.includes(file.pin) && body.split(/\r?\n/).some(line => line === want)
 }
-const strange = (file: CommandFile, id: number): boolean => existsSync(file.path) && !carries(file.path, textAt(file.path), id)
+const strange = (file: CommandFile, id: number): boolean => existsSync(file.path) && !carries(file, textAt(file.path), id)
 
 function textAt(path: string): string | undefined {
   try {
@@ -67,29 +69,87 @@ function stored<T>(path: string, shape: () => z.ZodType<T>): T | undefined {
   }
 }
 
-function homeMarker(mode: 'strict' | 'lenient'): { first: string; id: number } {
-  const home = getMercuryHome()
-  try {
-    const marker = stored(join(home, HOME_MARKER), markerShape)
-    return { first: marker?.first ?? home, id: marker?.id ?? 1 }
-  } catch (error) {
-    if (mode === 'strict') throw error
-    passedOver(error)
-    return { first: home, id: 1 }
+function spelledBeside(home: string): Claim[] {
+  const digits = /[0-9]+$/.exec(home)?.[0] ?? ''
+  const claims: Claim[] = []
+  for (let kept = digits.length - 1; kept >= 0; kept--) {
+    const first = home.slice(0, home.length - digits.length + kept)
+    const id = Number(digits.slice(kept))
+    if (digits[kept] === '0' || id < 2 || !Number.isSafeInteger(id) || /(?:^|[\\/])$/.test(first)) continue
+    claims.push({ first, id })
+  }
+  return claims
+}
+
+function standingOf(home: string, mode: 'strict' | 'lenient'): Standing {
+  const read = <T>(path: string, shape: () => z.ZodType<T>): T | undefined => {
+    try {
+      return stored(path, shape)
+    } catch (error) {
+      if (mode === 'strict') throw error
+      passedOver(error)
+      return undefined
+    }
+  }
+  const markerPath = join(home, HOME_MARKER)
+  const marker = read(markerPath, markerShape)
+  const settled = marker !== undefined && (homeOf(marker.first, marker.id) === home || sameDirectory(homeOf(marker.first, marker.id), home, process.platform === 'win32'))
+  if (marker !== undefined && settled && existsSync(marker.first)) return { kind: 'profile', first: marker.first, id: marker.id, marked: true }
+  const beside = spelledBeside(home).flatMap(claim => {
+    const rows = read(join(claim.first, RECORD), recordShape)?.profiles
+    return rows === undefined ? [] : [{ ...claim, listed: rows.some(row => row.id === claim.id) }]
+  })
+  const spelled = beside.find(claim => claim.listed) ?? (marker === undefined ? beside[0] : undefined)
+  if (spelled !== undefined) return { kind: 'profile', first: spelled.first, id: spelled.id, marked: false }
+  if (marker === undefined) return { kind: 'profile', first: home, id: 1, marked: false }
+  return {
+    kind: 'estranged',
+    reason: settled
+      ? `${home} is profile ${marker.id} of the family whose first home is ${marker.first}, and that folder is not there. If the first home was moved, put this folder beside it under the first home's name with ${marker.id} on the end; to keep this folder as a home of its own, remove ${markerPath}.`
+      : `${markerPath} says this folder is profile ${marker.id} of the family at ${marker.first}, whose folder is ${homeOf(marker.first, marker.id)}, and this folder is ${home}: it was copied or moved. Start that profile with its own command, or remove ${markerPath} to keep this folder as a home of its own.`,
   }
 }
 
+function standsAs(): Claim {
+  const home = getMercuryHome()
+  const stands = standingOf(home, 'lenient')
+  return stands.kind === 'profile' ? stands : { first: home, id: 1 }
+}
+
 export function firstProfileHome(): string {
-  return homeMarker('lenient').first
+  return standsAs().first
 }
 
 export function currentProfileId(): number {
-  return homeMarker('lenient').id
+  return standsAs().id
 }
 
-function family(): Family {
-  const { first, id } = homeMarker('strict')
-  return { first, currentId: id, labels: stored(join(first, RECORD), recordShape)?.profiles ?? [] }
+function mark(home: string, claim: Claim): void {
+  publishAtomicSync(join(home, HOME_MARKER), `${JSON.stringify({ first: claim.first, id: claim.id })}\n`, { mode: 0o600 })
+}
+
+function family(): Family | ProfileRefusal {
+  const home = getMercuryHome()
+  const stands = standingOf(home, 'strict')
+  if (stands.kind === 'estranged') return refused(stands.reason)
+  const labels = stored(join(stands.first, RECORD), recordShape)?.profiles ?? []
+  const listed = stands.id === 1 || labels.some(row => row.id === stands.id)
+  if (listed && stands.id !== 1 && !stands.marked) {
+    try {
+      mark(home, stands)
+    } catch (error) {
+      logError(new Error(`the marker of profile ${stands.id} could not be written in ${home} (${errorMessage(error)}); the home is still read as that profile of ${stands.first}`))
+    }
+  }
+  return { first: stands.first, currentId: stands.id, labels, listed }
+}
+
+export function keepProfileMarker(): void {
+  try {
+    family()
+  } catch (error) {
+    passedOver(error)
+  }
 }
 
 function save(first: string, labels: Labels): void {
@@ -114,15 +174,16 @@ function install(first: string): Install | null {
 }
 
 export function commandFiles(found: Install, id: number, home: string): CommandFile[] {
-  const env = Object.entries({ ...flagPair('MERCURY_CONFIG_DIR', home), ...found.program })
+  const pinned = Object.entries(flagPair('MERCURY_CONFIG_DIR', home))
+  const env = [...pinned, ...Object.entries(found.program)]
   const pathMod = found.isWindows && (found.bin.includes('\\') || /^[A-Za-z]:/.test(found.bin))
     ? pathModuleFor('win32')
     : pathModuleFor()
   const word = pathMod.join(found.bin, wordOf(id))
   const mark = `${COMMAND_MARKER} ${id}`
   const sh = (value: string): string => `'${value.replace(/'/g, `'\\''`)}'`
-  const assigned = env.map(([name, value]) => `${name}=${sh(value)}`).join(' ')
-  if (!found.isWindows) return [{ path: word, text: `#!/bin/sh\n# ${mark}\n${assigned} exec ${sh(found.command)} "$@"\n` }]
+  const assign = (pairs: Array<[string, string]>): string => pairs.map(([name, value]) => `${name}=${sh(value)}`).join(' ')
+  if (!found.isWindows) return [{ path: word, pin: assign(pinned), text: `#!/bin/sh\n# ${mark}\n${assign(env)} exec ${sh(found.command)} "$@"\n` }]
   const ps = (value: string): string => `'${value.replace(/'/g, "''")}'`
   const own = `${toNativeSeparators(found.userHome, 'win32').replace(/\\+$/, '')}\\`
   const batch = (value: string): string => {
@@ -130,16 +191,19 @@ export function commandFiles(found: Install, id: number, home: string): CommandF
     return foldPathCase(spelt, 'win32').startsWith(foldPathCase(own, 'win32')) ? `%USERPROFILE%\\${spelt.slice(own.length).replace(/%/g, '%%')}` : value.replace(/%/g, '%%')
   }
   const entry = '& (Join-Path $PSScriptRoot \'mercury.ps1\') @args'
-  const sets = env.map(([name, value]) => `set "${name}=${batch(value)}"`)
+  const set = (pairs: Array<[string, string]>): string[] => pairs.map(([name, value]) => `set "${name}=${batch(value)}"`)
+  const sets = set(env)
+  const points = (pairs: Array<[string, string]>): string[] => pairs.map(([name, value]) => `$env:${name} = ${ps(value)}`)
   return [
-    { path: `${word}.cmd`, text: ['@echo off', `rem ${mark}`, ...(sets.some(line => /[^\x00-\x7f]/.test(line)) ? ['"%SystemRoot%\\System32\\chcp.com" 65001 >nul 2>nul'] : []), 'setlocal DisableDelayedExpansion', ...sets, '"%~dp0mercury.cmd" %*', ''].join('\r\n') },
-    { path: word, text: `#!/bin/sh\n# ${mark}\n${assigned} exec "$(dirname "$0")/mercury" "$@"\n` },
+    { path: `${word}.cmd`, pin: set(pinned).join('\r\n'), text: ['@echo off', `rem ${mark}`, ...(sets.some(line => /[^\x00-\x7f]/.test(line)) ? ['"%SystemRoot%\\System32\\chcp.com" 65001 >nul 2>nul'] : []), 'setlocal DisableDelayedExpansion', ...sets, '"%~dp0mercury.cmd" %*', ''].join('\r\n') },
+    { path: word, pin: assign(pinned), text: `#!/bin/sh\n# ${mark}\n${assign(env)} exec "$(dirname "$0")/mercury" "$@"\n` },
     {
       path: `${word}.ps1`,
+      pin: points(pinned).join('\r\n'),
       text: `\uFEFF${[
         `# ${mark}`,
         ...env.map(([name]) => `$kept_${name} = $env:${name}`),
-        ...env.map(([name, value]) => `$env:${name} = ${ps(value)}`),
+        ...points(env),
         `try { if ($MyInvocation.ExpectingInput) { $input | ${entry} } else { ${entry} } }`,
         `finally { ${env.map(([name]) => `$env:${name} = $kept_${name}`).join('; ')} }`,
         'exit $LASTEXITCODE',
@@ -159,12 +223,14 @@ function rowOf(known: Family, found: Install | null, id: number): ProfileRow {
     command: stands ? wordOf(id) : null,
     ...(off ? { offPath: join(found.bin, wordOf(id)) } : {}),
     current: id === known.currentId,
+    ...(id === known.currentId && !known.listed ? { unlisted: true as const } : {}),
   }
 }
 
 export function listProfiles(): { ok: true; profiles: ProfileRow[] } | ProfileRefusal {
   try {
     const known = family()
+    if ('ok' in known) return known
     const found = install(known.first)
     const ids = new Set([1, known.currentId, ...known.labels.map(row => row.id)])
     return { ok: true, profiles: [...ids].sort((a, b) => a - b).map(id => rowOf(known, found, id)) }
@@ -176,7 +242,7 @@ export function listProfiles(): { ok: true; profiles: ProfileRow[] } | ProfileRe
 export function profileCommands(roots: LayoutRoots, profiles: readonly ProfileRow[]): string[] {
   return profiles
     .filter(row => row.id !== 1)
-    .flatMap(row => commandFiles(released(roots), row.id, row.home).filter(file => carries(file.path, textAt(file.path), row.id)))
+    .flatMap(row => commandFiles(released(roots), row.id, row.home).filter(file => carries(file, textAt(file.path), row.id)))
     .map(file => file.path)
 }
 
@@ -195,6 +261,7 @@ function refreshManagedProfileCommands(roots: LayoutRoots): void {
     if (current === null || shimStatus(roots) !== 'managed') return
     if (!sameDirectory(runningPayloadDir(), join(roots.versionsDir, current), roots.isWindows)) return
     const known = family()
+    if ('ok' in known) return
     const ids = [...new Set(known.labels.map(row => row.id))].filter(id => id > 1).sort((a, b) => a - b)
     if (ids.length === 0) return
     const found = released(roots)
@@ -210,7 +277,7 @@ function refreshManagedProfileCommands(roots: LayoutRoots): void {
           }
           if (!stat.isFile()) continue
           const existing = textAt(file.path)
-          if (existing === undefined || existing === file.text || !carries(file.path, existing, id)) continue
+          if (existing === undefined || existing === file.text || !carries(file, existing, id)) continue
           publishAtomicSync(file.path, file.text, { mode: 0o755, parent: 'must-stand', ...(found.isWindows ? { platform: 'win32' as const } : {}) })
         } catch (error) {
           logError(new Error(`profile ${id} command at ${file.path} could not be refreshed (${errorMessage(error)}); the existing file stays as it was`))
@@ -252,9 +319,10 @@ export function createProfile(): { ok: true; profile: ProfileRow } | ProfileRefu
   const madeHere: string[] = []
   try {
     const known = family()
+    if ('ok' in known) return known
     const found = install(known.first)
     if (found === null) return refused(NOT_INSTALLED)
-    let id = 2
+    let id = known.listed ? 2 : known.currentId
     while (known.labels.some(row => row.id === id)) id++
     const home = homeOf(known.first, id)
     const files = commandFiles(found, id, home)
@@ -266,7 +334,7 @@ export function createProfile(): { ok: true; profile: ProfileRow } | ProfileRefu
       madeHere.push(home)
       inheritSavedMode(known.first, home)
     }
-    publishAtomicSync(join(home, HOME_MARKER), `${JSON.stringify({ first: known.first, id })}\n`, { mode: 0o600 })
+    mark(home, { first: known.first, id })
     for (const file of files) {
       const fresh = !existsSync(file.path)
       publishAtomicSync(file.path, file.text, { mode: 0o755 })
@@ -274,7 +342,7 @@ export function createProfile(): { ok: true; profile: ProfileRow } | ProfileRefu
     }
     const labels = [...known.labels, { id }]
     save(known.first, labels)
-    return { ok: true, profile: rowOf({ ...known, labels }, found, id) }
+    return { ok: true, profile: rowOf({ ...known, labels, listed: true }, found, id) }
   } catch (error) {
     removeMadeHere(madeHere)
     return notDone('created', 'create')(error)
@@ -284,7 +352,8 @@ export function createProfile(): { ok: true; profile: ProfileRow } | ProfileRefu
 export function renameProfile(id: number, name: string): { ok: true } | ProfileRefusal {
   try {
     const known = family()
-    if (id !== 1 && !known.labels.some(row => row.id === id)) return refused(`Profile ${id} has no row in the list: create a profile to bring it back, then rename it.`)
+    if ('ok' in known) return known
+    if (id !== 1 && !known.labels.some(row => row.id === id)) return refused(`Profile ${id} is not in the list: press n to put it back, then rename it.`)
     const label = name.replace(/\s+/g, ' ').trim()
     const plain = label === '' || label === `Profile ${id}`
     const row = plain ? (id === 1 ? [] : [{ id }]) : [{ id, name: label }]
@@ -298,6 +367,7 @@ export function renameProfile(id: number, name: string): { ok: true } | ProfileR
 export function removeProfile(id: number): { ok: true; keptHome: string; keptFiles?: string[] } | ProfileRefusal {
   try {
     const known = family()
+    if ('ok' in known) return known
     if (id === 1) return refused('Profile 1 is the home Mercury starts in by default and is never removed: remove a profile numbered 2 or above.')
     if (id === known.currentId) return refused(`This session runs in profile ${id}: start Mercury with \`mercury\` and remove it from there.`)
     if (!known.labels.some(row => row.id === id)) return refused(`There is no profile ${id}: pick one from the list.`)
@@ -306,7 +376,8 @@ export function removeProfile(id: number): { ok: true; keptHome: string; keptFil
     const home = homeOf(known.first, id)
     const files = commandFiles(found, id, home)
     const keptFiles = files.filter(file => strange(file, id)).map(file => file.path)
-    for (const file of files) if (carries(file.path, textAt(file.path), id)) rmSync(file.path)
+    rmSync(join(home, HOME_MARKER), { force: true })
+    for (const file of files) if (carries(file, textAt(file.path), id)) rmSync(file.path)
     save(known.first, known.labels.filter(row => row.id !== id))
     return { ok: true, keptHome: home, ...(keptFiles.length > 0 ? { keptFiles } : {}) }
   } catch (error) {

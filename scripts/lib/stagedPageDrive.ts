@@ -20,7 +20,7 @@ type StagedScene = {
   readyText: string | string[]
   resizes?: Array<{ afterMark: string; cols: number; rows: number }>
   linked?: boolean
-  env?: Record<string, string>
+  env?: (staged: Staged) => Record<string, string>
   stage?: (staged: Staged) => void
   after?: (staged: Staged) => boolean
 }
@@ -54,7 +54,7 @@ export function stagedPageDrive(opts: { name: string; page: string; framesDir: s
       MERCURY_VSHOT_BUDGET_SCALE: String(vshotBudgetScale()),
       ANTHROPIC_API_KEY: FIXTURE_API_KEY,
       ANTHROPIC_BASE_URL: opts.fixtureUrl,
-      ...scene.env,
+      ...scene.env?.(staged),
     }
     const result = await new Promise<{ code: number | null; text: string }>(resolveRun => {
       const child = spawn(python, [engine, config], { cwd: ROOT, env })
