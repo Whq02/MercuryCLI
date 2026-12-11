@@ -1,11 +1,16 @@
 #!/usr/bin/env bun
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { createHash, randomUUID } from 'node:crypto'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
-import { builtRun, builtWorld, withLiveRunner } from '../lib/builtProduct.ts'
+import { builtDist, builtRun as startRun, builtWorld, fixtureCli as startFixtureCli, FIXTURE_MODEL, withFixtureRunner as hostFixtureRunner, withLiveRunner as hostLiveRunner } from '../lib/builtProduct.ts'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
-import { HANDOFF_ASK_MARK } from '../lib/fixtureApi.ts'
-import { bodyOf, closeStandInProviders, events, json, sse, standInProvider as provider } from '../lib/standInProvider.ts'
+import { HANDOFF_ASK_MARK, type ScriptedTurn } from '../lib/fixtureApi.ts'
+import { nodeBinPath } from '../lib/nodeBin.ts'
+import { removeScratch } from '../lib/removeScratch.ts'
+import { answerOf } from '../lib/rows.ts'
+import { bodyOf, closeStandInProviders, events, json, sse, standInFetch, standInProvider as provider } from '../lib/standInProvider.ts'
 
 type Row = Record<string, unknown>
 type Env = Record<string, string>
@@ -42,8 +47,13 @@ async function started<T>(start: () => Promise<T>): Promise<T> {
   }
 }
 
+const builtRun: typeof startRun = (args, opts) => started(() => startRun(args, opts))
+const fixtureCli: typeof startFixtureCli = (turns, args, opts) => started(() => startFixtureCli(turns, args, opts))
+const withLiveRunner: typeof hostLiveRunner = (use, opts) => started(() => hostLiveRunner(use, opts))
+const withFixtureRunner: typeof hostFixtureRunner = (turns, use, opts) => started(() => hostFixtureRunner(turns, use, opts))
+
 async function run(model: string, args: string[], env: Env, opts: { world?: World; timeoutMs?: number } = {}): Promise<Ran> {
-  const ran = await started(() => builtRun(['run', '--model', model, '--format', 'rows', ...args], { env: { ...QUIET, BROWSER: '/usr/bin/true', ...env }, world: opts.world ?? world(), timeoutMs: opts.timeoutMs }))
+  const ran = await builtRun(['run', '--model', model, '--format', 'rows', ...args], { env: { ...QUIET, BROWSER: '/usr/bin/true', ...env }, world: opts.world ?? world(), timeoutMs: opts.timeoutMs })
   const rows = ran.stdout.split('\n').filter(line => line.startsWith('{')).flatMap(line => {
     try {
       return [JSON.parse(line) as Row]
@@ -377,12 +387,12 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
           return claude(++seq, asked.model, { type: 'text', text: note ? NOTE : 'ok from the stand-in' })
         })
         const made = world()
-        const left = await started(() => withLiveRunner(async host => {
+        const left = await withLiveRunner(async host => {
           await host.prompt('say ok')
           await host.waitFor('the outcome row', row => row.type === 'outcome', 60_000)
           host.end()
           return { exit: await host.exited, outcomes: host.rows.filter(row => row.type === 'outcome').length }
-        }, { world: made, argv: ['--model', 'claude-opus-5-5'], env: { ...QUIET, ANTHROPIC_API_KEY: FIXTURE_API_KEY, ANTHROPIC_BASE_URL: 'http://api.anthropic.com', HTTP_PROXY: proxy, http_proxy: proxy } }))
+        }, { world: made, argv: ['--model', 'claude-opus-5-5'], env: { ...QUIET, ANTHROPIC_API_KEY: FIXTURE_API_KEY, ANTHROPIC_BASE_URL: 'http://api.anthropic.com', HTTP_PROXY: proxy, http_proxy: proxy } })
         const projects = join(made.env.MERCURY_CONFIG_DIR!, 'projects')
         const notes = (existsSync(projects) ? readdirSync(projects) : []).map(key => join(projects, key, 'lineage', 'ledger.jsonl')).filter(ledger => existsSync(ledger)).flatMap(ledger => readFileSync(ledger, 'utf8').split('\n').filter(Boolean).map(line => (JSON.parse(line) as { handoff?: { text?: string } | null }).handoff?.text))
         return { asks, left, kept: notes.includes(NOTE) }
@@ -454,6 +464,595 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
       const whole = await drive(false)
       check('the run ends completed', whole.exit === 0 && ended(whole.rows) === 'completed', `exit ${whole.exit}, outcome ${ended(whole.rows)}; ${whole.stderr.slice(-400)}`)
       check('the whole answer reaches the agent as the advisor\'s reply', whole.told === `${ARRIVED}${REST}` && shown(whole.rows) === whole.told, `the agent was told: ${JSON.stringify(whole.told)}`)
+    },
+  },
+  'gpt-pin-effort-wire': {
+    hint: 'a key-road GPT model whose /v1/models row states no reasoning levels takes its effort words and default from its pin in src/models/facts/pins/gptPins.ts (gpt-5.2: none…xhigh, default none, per developers.openai.com/api/docs/models/gpt-5.2), applied by rowAsWireServes in src/models/roads/openai/openaiCatalogue.ts; rebuild with bun run build.ts after a change',
+    async prove(check) {
+      type Body = { model?: string; reasoning?: { effort?: string } }
+      const bodies: Body[] = []
+      const base = await standInFetch(async (req: Request) => {
+        const path = new URL(req.url).pathname
+        if (req.method !== 'POST') return path === '/v1/models' ? Response.json({ object: 'list', data: [{ id: 'gpt-5.2', object: 'model', created: 1765411200, owned_by: 'system' }] }) : Response.json({}, { status: 404 })
+        const body = await req.json() as Body
+        bodies.push(body)
+        const events = [{ type: 'response.created', response: { id: randomUUID(), model: body.model } }, { type: 'response.output_text.delta', delta: 'ANSWERED' }, { type: 'response.completed', response: { usage: { input_tokens: 20, output_tokens: 3 } } }]
+        return new Response(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join(''), { headers: { 'content-type': 'text/event-stream' } })
+      })
+
+      async function sent(effort?: string): Promise<{ status: number | null; reasoning: unknown }> {
+        const before = bodies.length
+        const answer = await builtRun(['run', '--model', 'gpt-5.2', '--allowed-tools', 'Glob', '--sovereign', '--format', 'rows', ...(effort === undefined ? [] : ['--effort', effort]), 'GPT-PIN-EFFORT-ASK'], {
+          env: { OPENAI_API_KEY: 'proof-key-openai-not-real', MERCURY_OPENAI_API_BASE: `${base}/v1` },
+          timeoutMs: 60_000,
+        })
+        return { status: answer.status, reasoning: bodies.slice(before).at(-1)?.reasoning }
+      }
+      const standing = await sent()
+      check('gpt-5.2 with no effort asked sends its page default, none', standing.status === 0 && (standing.reasoning as Body['reasoning'])?.effort === 'none', JSON.stringify(standing))
+      const high = await sent('high')
+      check('gpt-5.2 asked for high effort sends high', high.status === 0 && (high.reasoning as Body['reasoning'])?.effort === 'high', JSON.stringify(high))
+      const max = await sent('max')
+      check('gpt-5.2 asked for max, which its page does not list, sends its highest, xhigh', max.status === 0 && (max.reasoning as Body['reasoning'])?.effort === 'xhigh', JSON.stringify(max))
+    },
+  },
+  'kimi-for-coding-effort': {
+    hint: 'the levels kimi-for-coding takes are pinned in src/models/facts/pins/kimiPins.ts and put on the wire by buildMoonshotExtras in src/models/roads/openaicompat/compatWire.ts',
+    async prove(check) {
+      type Body = { model?: string; reasoning_effort?: unknown }
+      const seen: Body[] = []
+      const sse = (events: unknown[]): Response => new Response(`${events.map(event => `data: ${JSON.stringify(event)}\n\n`).join('')}data: [DONE]\n\n`, { headers: { 'content-type': 'text/event-stream' } })
+      const base = await standInFetch(async (request: Request) => {
+        if (request.method !== 'POST') return Response.json({ object: 'list', data: [{ id: 'kimi-for-coding', object: 'model', created: 1_790_000_000, owned_by: 'moonshot', context_length: 1_048_576, supports_reasoning: true }] })
+        const body = (await request.json()) as Body
+        seen.push(body)
+        return sse([{ id: 'fixture', model: body.model, choices: [{ index: 0, delta: { role: 'assistant', content: 'done' }, finish_reason: null }] }, { id: 'fixture', choices: [{ index: 0, delta: {}, finish_reason: 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 1 } }])
+      })
+
+      const efforts = ['max', 'medium']
+      const runs = await Promise.all(efforts.map(effort => builtRun(['run', '--model', 'kimi-for-coding', '--effort', effort, '--format', 'rows', `Say done at ${effort}.`], {
+        env: { MOONSHOT_API_KEY: 'proof-key-moonshot-not-real', MERCURY_MOONSHOT_API_BASE: `${base}/v1` },
+        timeoutMs: 60_000,
+      })))
+      for (const [index, run] of runs.entries()) check(`the run on kimi-for-coding at ${efforts[index]} ends`, run.status === 0, run.stderr)
+      const sent = (effort: string): Body | undefined => seen.find(body => JSON.stringify(body).includes(`Say done at ${effort}.`))
+      check('kimi-for-coding is sent max when max is asked', sent('max')?.reasoning_effort === 'max', JSON.stringify(sent('max')?.reasoning_effort))
+      check('kimi-for-coding, which takes low, high and max, is sent high for medium, as Kimi maps it', sent('medium')?.reasoning_effort === 'high', JSON.stringify(sent('medium')?.reasoning_effort))
+    },
+  },
+  'minimax-m4-effort': {
+    hint: 'MiniMax-M4\'s thinking dial and effort levels are pinned in src/models/facts/pins/minimaxPins.ts and put on the wire by buildMinimaxExtras in src/models/roads/minimax/minimaxCallModel.ts',
+    async prove(check) {
+      type Body = { model?: string; reasoning_effort?: unknown; thinking?: unknown }
+      const seen: Body[] = []
+      const sse = (events: unknown[]): Response => new Response(`${events.map(event => `data: ${JSON.stringify(event)}\n\n`).join('')}data: [DONE]\n\n`, { headers: { 'content-type': 'text/event-stream' } })
+      const base = await standInFetch(async (request: Request) => {
+        if (request.method !== 'POST') return Response.json({ object: 'list', data: [{ id: 'MiniMax-M4', object: 'model', created: 1_790_000_000, owned_by: 'minimax' }] })
+        const body = (await request.json()) as Body
+        seen.push(body)
+        return sse([{ id: 'fixture', model: body.model, choices: [{ index: 0, delta: { role: 'assistant', content: 'done' }, finish_reason: null }] }, { id: 'fixture', choices: [{ index: 0, delta: {}, finish_reason: 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 1 } }])
+      })
+
+      const efforts = ['max', 'medium']
+      const runs = await Promise.all(efforts.map(effort => builtRun(['run', '--model', 'MiniMax-M4', '--effort', effort, '--format', 'rows', `Say done at ${effort}.`], {
+        env: { MINIMAX_API_KEY: 'proof-key-minimax-not-real', MERCURY_MINIMAX_API_BASE: `${base}/v1` },
+        timeoutMs: 60_000,
+      })))
+      for (const [index, run] of runs.entries()) check(`the run on MiniMax-M4 at ${efforts[index]} ends`, run.status === 0, run.stderr)
+      const sent = (effort: string): Body | undefined => seen.find(body => JSON.stringify(body).includes(`Say done at ${effort}.`))
+      check('MiniMax-M4 is sent max when max is asked', sent('max')?.reasoning_effort === 'max', JSON.stringify(sent('max')?.reasoning_effort))
+      check('MiniMax-M4, which takes low to max, is sent medium as asked', sent('medium')?.reasoning_effort === 'medium', JSON.stringify(sent('medium')?.reasoning_effort))
+      check('no MiniMax-M4 request asks to turn thinking off, which it refuses', seen.length === efforts.length && seen.every(body => JSON.stringify(body.thinking ?? null) !== JSON.stringify({ type: 'disabled' })), JSON.stringify(seen.map(body => body.thinking)))
+    },
+  },
+  'zai-glm-5-4-wire': {
+    hint: 'GLM-5.4\'s effort levels and its thinking lock are pinned in src/models/facts/pins/glmPins.ts and put on the wire by zaiCallModel in src/models/roads/zai/zaiCallModel.ts',
+    async prove(check) {
+      type Body = { model?: string; reasoning_effort?: unknown; thinking?: { type?: unknown } }
+      const seen: Body[] = []
+      const sse = (events: unknown[]): Response => new Response(`${events.map(event => `data: ${JSON.stringify(event)}\n\n`).join('')}data: [DONE]\n\n`, { headers: { 'content-type': 'text/event-stream' } })
+      const base = await standInFetch(async (request: Request) => {
+        if (request.method !== 'POST') return Response.json({ object: 'list', data: [{ id: 'glm-5.4', object: 'model', owned_by: 'z-ai' }] })
+        const body = (await request.json()) as Body
+        seen.push(body)
+        return sse([{ id: 'fixture', model: body.model, choices: [{ index: 0, delta: { role: 'assistant', content: 'done' }, finish_reason: null }] }, { id: 'fixture', choices: [{ index: 0, delta: {}, finish_reason: 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 1 } }])
+      })
+
+      const efforts = ['max', 'medium']
+      const runs = await Promise.all(efforts.map(effort => builtRun(['run', '--model', 'glm-5.4', '--effort', effort, '--format', 'rows', `Say done at ${effort}.`], {
+        env: { ZAI_API_KEY: 'proof-key-zai-not-real', MERCURY_ZAI_API_BASE: `${base}/api/paas/v4`, MERCURY_ZAI_CODING_API_BASE: `${base}/api/coding/paas/v4` },
+        timeoutMs: 60_000,
+      })))
+      for (const [index, run] of runs.entries()) check(`the run on GLM-5.4 at ${efforts[index]} ends`, run.status === 0, run.stderr)
+      const sent = (effort: string): Body | undefined => seen.find(body => JSON.stringify(body).includes(`Say done at ${effort}.`))
+      check('GLM-5.4 is sent max when max is asked', sent('max')?.reasoning_effort === 'max', JSON.stringify(sent('max')?.reasoning_effort))
+      check('GLM-5.4, which takes low, high and max, is sent low for medium', sent('medium')?.reasoning_effort === 'low', JSON.stringify(sent('medium')?.reasoning_effort))
+      check('every GLM-5.4 request has thinking enabled, the only type it takes', seen.length === efforts.length && seen.every(body => body.thinking?.type === 'enabled'), JSON.stringify(seen.map(body => body.thinking)))
+    },
+  },
+  'mistral-effort-levels': {
+    hint: 'a typed Mistral id is matched only against its own road in matchReachableModelName in src/models/catalogue/modelNameRoad.ts, and the reasoning_effort sent is chosen by buildMistralExtras in src/models/roads/mistral/mistralCallModel.ts from the levels in the model\'s pin in src/models/facts/pins/mistralPins.ts',
+    async prove(check) {
+      type Body = { model?: string; reasoning_effort?: unknown }
+      const seen: Body[] = []
+      const sse = (events: unknown[]): Response => new Response(`${events.map(event => `data: ${JSON.stringify(event)}\n\n`).join('')}data: [DONE]\n\n`, { headers: { 'content-type': 'text/event-stream' } })
+      const base = await standInFetch(async (request: Request) => {
+        if (request.method !== 'POST') return Response.json({ object: 'list', data: ['zai-glm-5-4', 'zai-glm-5-3', 'mistral-large-4', 'mistral-small-2603'].map(id => ({ id, object: 'model', created: 1_780_000_000, max_context_length: 1_000_000, capabilities: { completion_chat: true, function_calling: true, reasoning: true, vision: true } })) })
+        const body = (await request.json()) as Body
+        seen.push(body)
+        const usage = JSON.stringify(body).includes(ask('zai-glm-5-4', 'max'))
+          ? { prompt_tokens: 1_000_000, completion_tokens: 0, prompt_tokens_details: { cached_tokens: 1_000_000 } }
+          : { prompt_tokens: 0, completion_tokens: 0 }
+        return sse([{ id: 'fixture', model: body.model, choices: [{ index: 0, delta: { role: 'assistant', content: 'done' }, finish_reason: null }] }, { id: 'fixture', choices: [{ index: 0, delta: {}, finish_reason: 'stop' }], usage }])
+      })
+
+      const cliAsks: Array<[string, string]> = [['zai-glm-5-4', 'max'], ['zai-glm-5-3', 'max']]
+      const effortAsks: Array<[string, string]> = [['zai-glm-5-4', 'medium'], ['mistral-large-4', 'max'], ['mistral-small-2603', 'medium']]
+      const ask = (model: string, effort: string): string => `Say done on ${model} at ${effort}.`
+      const env = { MISTRAL_API_KEY: 'proof-key-mistral-not-real', MERCURY_MISTRAL_API_BASE: `${base}/v1`, MERCURY_TOOL_SEARCH: 'off' }
+      const cliRuns = []
+      for (const [model, effort] of cliAsks) {
+        const run = await builtRun(['run', '--model', model, '--effort', effort, '--format', 'rows', ask(model, effort)], { env, timeoutMs: 60_000 })
+        cliRuns.push(run)
+        check(`the run on ${model} at ${effort} ends`, run.status === 0, run.stdout.slice(-400) + run.stderr)
+      }
+      const effortOutcomes = await withLiveRunner(
+        async runner => {
+          const results: Array<{ status?: string }> = []
+          for (const [index, [model, effort]] of effortAsks.entries()) {
+            if (index > 0) {
+              await runner.request('session/set_model', { model })
+              await runner.request('session/set_effort', { effort })
+            }
+            await runner.prompt(ask(model, effort))
+            results.push((await runner.waitFor(`turn ${index + 1} on ${model} at ${effort} ends`, row => row.type === 'outcome' && row.turn === index + 1, 60_000)) as { status?: string })
+          }
+          return results
+        },
+        { argv: ['--model', effortAsks[0]![0], '--effort', effortAsks[0]![1]], env },
+      )
+      for (const [index, outcome] of effortOutcomes.entries()) check(`the run on ${effortAsks[index]!.join(' at ')} ends`, outcome.status === 'completed', JSON.stringify(outcome))
+      const body = (model: string, effort: string): Body | undefined => seen.find(sent => JSON.stringify(sent).includes(ask(model, effort)))
+      for (const model of ['zai-glm-5-4', 'zai-glm-5-3']) check(`Mistral's ${model}, typed as its id, reaches Mistral under that id, not Z.ai's GLM`, body(model, 'max')?.model === model, JSON.stringify(body(model, 'max')?.model))
+      check('GLM-5.4 on Mistral is sent max when max is asked, a level it takes', body('zai-glm-5-4', 'max')?.reasoning_effort === 'max', JSON.stringify(body('zai-glm-5-4', 'max')?.reasoning_effort))
+      check('GLM-5.4 on Mistral, which takes low, high and max, is sent low for medium, the nearest level below', body('zai-glm-5-4', 'medium')?.reasoning_effort === 'low', JSON.stringify(body('zai-glm-5-4', 'medium')?.reasoning_effort))
+      check('Mistral Large 4, which takes low, medium and high, is sent high for max', body('mistral-large-4', 'max')?.reasoning_effort === 'high', JSON.stringify(body('mistral-large-4', 'max')?.reasoning_effort))
+      check('Mistral Small 4, which takes none and high, is sent high for medium', body('mistral-small-2603', 'medium')?.reasoning_effort === 'high', JSON.stringify(body('mistral-small-2603', 'medium')?.reasoning_effort))
+      const outcome = (cliRuns[0]?.stdout ?? '').split('\n').filter(line => line.includes('"type":"outcome"')).map(line => JSON.parse(line) as { cost_usd?: number }).at(-1)
+      check('a million cached input tokens on GLM-5.4 cost Mistral\'s $0.14, not Z.ai\'s $0.26', outcome?.cost_usd !== undefined && Math.abs(outcome.cost_usd - 0.14) < 1e-9, JSON.stringify(outcome?.cost_usd))
+    },
+  },
+  'openai-cache-retention': {
+    hint: 'the OpenAI Responses request is built by buildOpenaiResponsesRequest in src/models/roads/openai/responsesBridge.ts, called from src/models/roads/openai/call-model/prepareTurn.ts; Mercury sends neither prompt_cache_retention nor prompt_cache_options, so on GPT-5.5 and earlier the organization\'s own default applies: "Organizations _without_ Zero Data Retention enabled default to `24h`. Organizations _with_ Zero Data Retention enabled default to `in_memory`." (https://developers.openai.com/api/docs/guides/prompt-caching (read 2026-12-09)); on GPT-5.6 and later the lifetime is the 30-minute default, or the ttl openaiSystemText.ts puts on the prefix breakpoint when routing.openai.promptCacheTtl is 12h',
+    async prove(check) {
+      const MODELS = ['gpt-5.5', 'gpt-5.5-pro', 'gpt-5.4', 'gpt-5.2', 'gpt-4.1', 'gpt-5.6-sol', 'gpt-6-sol']
+      type Body = { model?: string; prompt_cache_retention?: unknown; prompt_cache_options?: unknown }
+      const seen: Body[] = []
+      const base = await standInFetch(async (request: Request) => {
+        if (request.method === 'GET') return Response.json({ data: MODELS.map(id => ({ id, supported_reasoning_levels: ['low', 'medium', 'high'], visibility: 'list', supported_in_api: true, context_window: 200_000 })) })
+        const raw = await request.text()
+        const body = JSON.parse(raw) as Body
+        if (raw.includes(HANDOFF_ASK_MARK)) return Response.json({ error: { message: 'no note in this fixture' } }, { status: 400 })
+        seen.push(body)
+        const events = [{ type: 'response.created', response: { id: randomUUID(), model: body.model } }, { type: 'response.output_text.delta', delta: 'complete' }, { type: 'response.completed', response: { usage: { input_tokens: 20, output_tokens: 3, input_tokens_details: { cached_tokens: 10 } } } }]
+        return new Response(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join(''), { headers: { 'content-type': 'text/event-stream' } })
+      })
+      const outcomes = await withLiveRunner(
+        async runner => {
+          const statuses: Array<string | undefined> = []
+          for (const [index, model] of MODELS.entries()) {
+            if (index > 0) await runner.request('session/set_model', { model })
+            await runner.prompt(`Answer complete, turn ${index + 1}.`)
+            statuses.push(((await runner.waitFor(`turn ${index + 1} on ${model} ends`, row => row.type === 'outcome' && row.turn === index + 1, 60_000)) as { status?: string }).status)
+          }
+          return statuses
+        },
+        { argv: ['--model', MODELS[0]!], env: { OPENAI_API_KEY: 'proof-key-openai-not-real', MERCURY_OPENAI_API_BASE: `${base}/v1` } },
+      )
+      check(`a turn on each of ${MODELS.join(', ')} with an API key completes`, outcomes.length === MODELS.length && outcomes.every(status => status === 'completed'), JSON.stringify(outcomes))
+      check('every model was asked', MODELS.every(model => seen.some(body => body.model === model)), JSON.stringify(seen.map(body => body.model)))
+      const carried = seen.filter(body => body.prompt_cache_retention !== undefined || body.prompt_cache_options !== undefined)
+      check('no request carries prompt_cache_retention or prompt_cache_options', carried.length === 0, JSON.stringify(carried.map(body => [body.model, body.prompt_cache_retention ?? null, body.prompt_cache_options ?? null])))
+    },
+  },
+  'openrouter-cache-policy': {
+    hint: 'the cache_control breakpoints per model family are placed by openrouterChatCache and openrouterResponsesCache in src/models/roads/openrouter/openrouterCache.ts; the Responses body is built in src/models/roads/openrouter/openrouterResponsesTransport.ts',
+    async prove(check) {
+      const MODELS = ['anthropic/claude-fable-5-1', 'qwen/qwen3-coder-plus', 'deepseek/deepseek-v3.2', 'qwen/qwen3.5-plus-02-15', 'google/gemini-4-argon-high', 'openai/gpt-6-astra']
+      type Part = { type?: string; text?: string; cache_control?: unknown }
+      type Body = { model: string; messages?: Array<{ role: string; content: string | Part[] }>; tools?: Array<{ type?: string; name?: string; cache_control?: unknown }>; input?: unknown; instructions?: unknown; cache_control?: unknown }
+      const seen: Array<{ path: string; body: Body }> = []
+      const sse = (events: unknown[]): Response => new Response(`${events.map(event => `data: ${JSON.stringify(event)}\n\n`).join('')}data: [DONE]\n\n`, { headers: { 'content-type': 'text/event-stream' } })
+      const base = await standInFetch(async (request: Request) => {
+        const path = new URL(request.url).pathname
+        if (request.method !== 'POST') return Response.json({ data: MODELS.map(id => ({ id, name: id, context_length: 200_000, supported_parameters: ['tools', 'tool_choice', 'reasoning'], architecture: { input_modalities: ['text'] }, pricing: { prompt: '0.000001', completion: '0.000002' }, top_provider: { max_completion_tokens: 32_000 } })) })
+        const body = (await request.json()) as Body
+        seen.push({ path, body })
+        if (path.endsWith('/responses')) return sse([{ type: 'response.created', response: { id: 'fixture', model: body.model } }, { type: 'response.output_text.delta', delta: 'done' }, { type: 'response.completed', response: { usage: { input_tokens: 20, output_tokens: 1 } } }])
+        return sse([{ id: 'fixture', model: body.model, choices: [{ index: 0, delta: { role: 'assistant', content: 'done' }, finish_reason: null }] }, { id: 'fixture', choices: [{ index: 0, delta: {}, finish_reason: 'stop' }], usage: { prompt_tokens: 20, completion_tokens: 1 } }])
+      })
+
+      const askOf = (model: string, road: 'chat' | 'responses'): string => `Say done on the ${road} road for ${model}.`
+      const session = (road: 'chat' | 'responses') =>
+        withLiveRunner(
+          async runner => {
+            const outcomes: Array<{ status?: string }> = []
+            for (const [index, model] of MODELS.entries()) {
+              if (index > 0) await runner.request('session/set_model', { model: `openrouter/${model}` })
+              await runner.prompt(askOf(model, road))
+              outcomes.push((await runner.waitFor(`turn ${index + 1} on the ${road} road ends`, row => row.type === 'outcome' && row.turn === index + 1, 60_000)) as { status?: string })
+            }
+            return outcomes
+          },
+          { argv: ['--model', `openrouter/${MODELS[0]}`], env: { OPENROUTER_API_KEY: 'proof-key-openrouter-not-real', MERCURY_OPENROUTER_API_BASE: `${base}/api/v1`, ...(road === 'chat' ? { MERCURY_TOOL_SEARCH: 'off' } : {}) } },
+        )
+      const marked = (parts: string | Part[]): boolean => Array.isArray(parts) && parts.some(part => part.cache_control !== undefined)
+      const textOf = (parts: string | Part[]): string => (typeof parts === 'string' ? parts : parts.map(part => part.text ?? '').join(''))
+      const [chatTurns, responsesTurns] = await Promise.all([session('chat'), session('responses')])
+      for (const [index, model] of MODELS.entries()) {
+        check(`the chat turn on ${model} completes`, chatTurns[index]?.status === 'completed', JSON.stringify(chatTurns[index]))
+        check(`the Responses turn on ${model} completes`, responsesTurns[index]?.status === 'completed', JSON.stringify(responsesTurns[index]))
+      }
+      for (const model of MODELS) {
+        const chat = seen.find(entry => entry.path.endsWith('/chat/completions') && entry.body.model === model)?.body
+        const messages = chat?.messages ?? []
+        const system = messages[0]
+        const last = messages.at(-1)
+        const middle = messages.slice(1, -1)
+        const markedTools = (chat?.tools ?? []).filter(tool => tool.cache_control !== undefined).length
+        const family = model.startsWith('anthropic/') ? 'anthropic' : model === 'qwen/qwen3-coder-plus' || model === 'deepseek/deepseek-v3.2' ? 'two' : 'none'
+        const detail = JSON.stringify({ system: system && marked(system.content), last: last && marked(last.content), middle: middle.filter(message => marked(message.content)).length, markedTools })
+        if (family === 'none') check(`${model} on the chat road carries no cache_control at all`, chat !== undefined && !JSON.stringify(chat).includes('cache_control'), detail)
+        else check(`${model} on the chat road marks the system prompt and the last message${family === 'anthropic' ? ' and the tool list' : ', and no tool'}, and nothing between`, chat !== undefined && marked(system!.content) && marked(last!.content) && middle.every(message => !marked(message.content)) && (family === 'anthropic' ? markedTools === 1 : markedTools === 0), detail)
+        check(`${model} on the chat road keeps the conversation text as asked`, messages.some(message => message.role === 'user' && textOf(message.content).includes(askOf(model, 'chat'))), JSON.stringify(messages.map(message => textOf(message.content).slice(0, 80))))
+        const responses = seen.find(entry => entry.path.endsWith('/responses') && entry.body.model === model)?.body
+        check(`${model} on the Responses road carries ${model.startsWith('anthropic/') ? 'only the top-level automatic control' : 'no cache control'}`, responses !== undefined && (model.startsWith('anthropic/') ? JSON.stringify(responses.cache_control) === '{"type":"ephemeral"}' : responses.cache_control === undefined), JSON.stringify(responses?.cache_control))
+        check(`${model} on the Responses road puts no cache_control inside the input`, responses !== undefined && !JSON.stringify(responses.input).includes('cache_control'))
+        check(`${model} on the Responses road keeps its instructions and the tool search`, typeof responses?.instructions === 'string' && (responses?.tools ?? []).some(tool => tool.type === 'openrouter:tool_search'), JSON.stringify(responses?.tools?.map(tool => tool.type ?? tool.name)).slice(0, 300))
+      }
+    },
+  },
+  'openai-search-fee': {
+    hint: 'the fee is OPENAI_WEB_SEARCH_TOOL_PER_CALL in src/models/usage/modelCost.ts, from the Tools table of https://developers.openai.com/api/docs/pricing; the count of searches is the web_search_call items settleAttemptUsage reads in src/models/roads/openai/call-model/attemptSettle.ts',
+    async prove(check) {
+      const MODEL = 'gpt-5.5'
+      const PAGE_FEE_USD = 10 / 1000
+      type Body = { tools?: { type?: string; name?: string }[]; input?: { type?: string }[] }
+      const answered: Record<string, number> = {}
+      const searchTools: Record<string, unknown[]> = {}
+      const sse = (events: unknown[]): Response => new Response(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join(''), { headers: { 'content-type': 'text/event-stream' } })
+      const said = (text: string) => ({ type: 'message', id: 'msg_proof', role: 'assistant', content: [{ type: 'output_text', text }] })
+      const base = await standInFetch(async (request: Request) => {
+        const [, session = ''] = new URL(request.url).pathname.split('/')
+        if (request.method === 'GET') return Response.json({ data: [{ id: MODEL, supported_reasoning_levels: ['low', 'medium', 'high', 'max'], visibility: 'list', supported_in_api: true, context_window: 200_000 }] })
+        const raw = await request.text()
+        if (raw.includes(HANDOFF_ASK_MARK)) return Response.json({ error: { message: 'no note in this fixture' } }, { status: 400 })
+        const body = JSON.parse(raw) as Body
+        answered[session] = (answered[session] ?? 0) + 1
+        const hosted = (body.tools ?? []).filter(tool => tool.type !== 'function')
+        const done = { type: 'response.completed', response: { id: 'resp_proof', usage: { input_tokens: 1000, output_tokens: 20, input_tokens_details: { cached_tokens: 0 } } } }
+        if (hosted.some(tool => tool.type === 'web_search')) {
+          searchTools[session] = hosted
+          return sse([{ type: 'response.created', response: { id: 'resp_proof' } }, { type: 'response.output_item.done', item: { type: 'web_search_call', id: 'ws_1', status: 'completed', action: { type: 'search', query: 'proof' } } }, { type: 'response.output_text.delta', delta: 'Found.' }, { type: 'response.output_item.done', item: said('Found.') }, done])
+        }
+        if (raw.includes('PROOF:search') && !(body.input ?? []).some(item => item.type === 'function_call_output')) {
+          return sse([{ type: 'response.created', response: { id: 'resp_proof' } }, { type: 'response.output_item.done', item: { type: 'function_call', id: 'fc_1', call_id: 'call_proof_1', name: 'WebSearch', arguments: JSON.stringify({ query: 'proof' }) } }, done])
+        }
+        return sse([{ type: 'response.created', response: { id: 'resp_proof' } }, { type: 'response.output_text.delta', delta: 'Done.' }, { type: 'response.output_item.done', item: said('Done.') }, done])
+      })
+
+      type Outcome = { status?: string; cost_usd?: number; models?: Record<string, { cost_usd?: number; web_searches?: number }> }
+      function session(name: string, prompt: string, env: Record<string, string>): Promise<Outcome> {
+        return withLiveRunner(
+          async runner => {
+            await runner.prompt(prompt)
+            return (await runner.waitFor(`the ${name} turn ends`, row => row.type === 'outcome', 60_000)) as Outcome
+          },
+          { argv: ['--model', MODEL, '--allowed-tools', 'WebSearch', '--mode', 'sovereign'], env },
+        )
+      }
+
+      const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'openai-search-fee-')))
+      const home = join(scratch, 'home'), config = join(home, '.mercury')
+      mkdirSync(config, { recursive: true })
+      writeFileSync(join(config, '.openai-auth.json'), JSON.stringify({ version: 1, preferredSource: 'chatgpt-subscription', tokens: { idToken: 'proof-id-token-not-real', accessToken: 'proof-access-token-not-real', refreshToken: 'proof-refresh-token-not-real', planType: 'plus', accessTokenExpiresAtMs: Date.now() + 24 * 3600_000 } }), { mode: 0o600 })
+      const onAKey = (name: string): Record<string, string> => ({ OPENAI_API_KEY: 'proof-key-openai-not-real', MERCURY_OPENAI_API_BASE: `${base}/${name}/v1` })
+      try {
+        const [plain, searched, signedIn] = await Promise.all([
+          session('plain', 'Answer Done.', onAKey('plain')),
+          session('searched', 'PROOF:search the web for proof.', onAKey('searched')),
+          session('signed-in', 'PROOF:search the web for proof.', { HOME: home, MERCURY_CONFIG_DIR: config, MERCURY_OPENAI_CHATGPT_BASE: `${base}/signed-in` }),
+        ])
+        const aRequest = (plain.cost_usd ?? NaN) / (answered.plain ?? NaN)
+        const feeOf = (outcome: Outcome, name: string): number => (outcome.cost_usd ?? NaN) - (answered[name] ?? NaN) * aRequest
+        check('a turn on an OpenAI key with no search is priced by its tokens alone', plain.status === 'completed' && aRequest > 0 && plain.models?.[MODEL]?.web_searches === 0, JSON.stringify({ plain, answered }))
+        check(`a turn on an OpenAI key whose WebSearch made one native search is charged the page's $${PAGE_FEE_USD.toFixed(2)} for it above its tokens`, searched.status === 'completed' && JSON.stringify(searchTools.searched) === JSON.stringify([{ type: 'web_search' }]) && searched.models?.[MODEL]?.web_searches === 1 && Math.abs(feeOf(searched, 'searched') - PAGE_FEE_USD) < 1e-9, JSON.stringify({ searched, answered, aRequest, fee: feeOf(searched, 'searched'), tools: searchTools.searched }))
+        check('the same turn on a ChatGPT sign-in shows the same figure: the price is the model’s, tokens and search alike', signedIn.status === 'completed' && signedIn.models?.[MODEL]?.web_searches === 1 && Math.abs(feeOf(signedIn, 'signed-in') - PAGE_FEE_USD) < 1e-9, JSON.stringify({ signedIn, answered, fee: feeOf(signedIn, 'signed-in') }))
+      } finally {
+        removeScratch(scratch)
+      }
+    },
+  },
+  'openai-12h-write-cost': {
+    hint: 'parseUsage in src/models/roads/openai/openaiWire.ts reads input_tokens_details.cache_write_tokens_details, mapOpenaiUsageToAnthropic in src/models/roads/openai/call-model/attemptSettle.ts carries ttl_12h_tokens as the write kept longest, and calculateUSDCost in src/models/usage/modelCost.ts prices it; https://developers.openai.com/api/docs/guides/prompt-caching (read 2026-12-10): "multiply ordinary input tokens by the model\'s input price, `cached_tokens` by its cached-input price, `ttl_30m_tokens` by 1.25× its input price, and `ttl_12h_tokens` by 2.5× its input price"',
+    async prove(check) {
+      const MODEL = 'gpt-6-sol'
+      type Details = { cached_tokens?: number; cache_write_tokens?: number; cache_write_tokens_details?: { ttl_30m_tokens: number; ttl_12h_tokens: number } }
+      const N = 100_000
+      const SCENES: Record<string, { input_tokens: number; input_tokens_details: Details }> = {
+        plain: { input_tokens: N, input_tokens_details: { cached_tokens: 0 } },
+        read: { input_tokens: N, input_tokens_details: { cached_tokens: N } },
+        short: { input_tokens: N, input_tokens_details: { cached_tokens: 0, cache_write_tokens: N, cache_write_tokens_details: { ttl_30m_tokens: N, ttl_12h_tokens: 0 } } },
+        long: { input_tokens: N, input_tokens_details: { cached_tokens: 0, cache_write_tokens: N, cache_write_tokens_details: { ttl_30m_tokens: 0, ttl_12h_tokens: N } } },
+        page: { input_tokens: 12_000, input_tokens_details: { cached_tokens: 4_000, cache_write_tokens: 7_000, cache_write_tokens_details: { ttl_30m_tokens: 3_000, ttl_12h_tokens: 4_000 } } },
+      }
+
+      const answered: Record<string, number> = {}
+      const base = await standInFetch(async (request: Request) => {
+        const [, scene = ''] = new URL(request.url).pathname.split('/')
+        if (request.method === 'GET') {
+          return Response.json({ data: [{ id: MODEL, supported_reasoning_levels: ['low', 'medium', 'high'], visibility: 'list', supported_in_api: true, context_window: 1_050_000 }] })
+        }
+        const raw = await request.text()
+        if (raw.includes(HANDOFF_ASK_MARK)) return Response.json({ error: { message: 'no handoff' } }, { status: 400 })
+        answered[scene] = (answered[scene] ?? 0) + 1
+        const id = `resp_${randomUUID()}`
+        const events = [
+          { type: 'response.created', response: { id, model: MODEL } },
+          { type: 'response.output_text.delta', delta: 'OK' },
+          { type: 'response.output_item.done', item: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'OK' }] } },
+          { type: 'response.completed', response: { id, model: MODEL, usage: { ...SCENES[scene], output_tokens: 0 } } },
+        ]
+        return new Response(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join(''), { headers: { 'content-type': 'text/event-stream' } })
+      })
+
+      const root = realpathSync(mkdtempSync(join(tmpdir(), 'openai-12h-cost-')))
+      const project = join(root, 'project')
+      mkdirSync(project, { recursive: true })
+      writeFileSync(join(project, 'README.md'), '# OpenAI 12h write cost proof\n')
+
+      async function mercury(scene: string, argv: string[]): Promise<{ status: number; stdout: string }> {
+        const home = join(root, scene)
+        mkdirSync(home, { recursive: true })
+        seedFirstRun(home, [project])
+        const node = nodeBinPath()
+        const child = Bun.spawn([node, builtDist(), ...argv], {
+          cwd: project,
+          env: {
+            PATH: `/usr/bin:/bin:${dirname(node)}`,
+            HOME: root,
+            TERM: 'dumb',
+            MERCURY_CONFIG_DIR: home,
+            MERCURY_DAEMON_DIR: join(home, 'daemon'),
+            MERCURY_CREDENTIAL_STORE: 'file',
+            MERCURY_LOCAL_PROBE_TARGETS: 'none',
+            MERCURY_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+            TMPDIR: tmpdir(),
+            OPENAI_API_KEY: 'proof-key-openai-not-real',
+            MERCURY_OPENAI_API_BASE: `${base}/${scene}/v1`,
+          },
+          stdout: 'pipe',
+          stderr: 'pipe',
+        })
+        const [status, stdout] = await Promise.all([child.exited, new Response(child.stdout).text()])
+        return { status, stdout }
+      }
+
+      async function turnCost(scene: string): Promise<number> {
+        const run = await started(() => mercury(scene, ['run', '--model', MODEL, '--format', 'rows', 'Say OK.']))
+        const outcome = run.stdout.split('\n').filter(line => line.includes('"type":"outcome"')).map(line => JSON.parse(line) as { cost_usd?: number }).at(-1)
+        return run.status === 0 && answered[scene] === 1 && typeof outcome?.cost_usd === 'number' ? outcome.cost_usd : NaN
+      }
+
+      const near = (a: number, b: number): boolean => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(b))
+      try {
+        const scenes = Object.keys(SCENES)
+        const costs = await Promise.all(scenes.map(turnCost))
+        const cost: Record<string, number> = Object.fromEntries(scenes.map((scene, index) => [scene, costs[index]!]))
+        const told = JSON.stringify({ cost, answered })
+        check('each turn exits 0 after one request and its outcome row carries a cost', Object.values(cost).every(Number.isFinite) && cost.plain! > 0 && cost.read! > 0 && cost.read! < cost.plain!, told)
+        check('tokens written for 30 minutes cost 1.25× the input price', near(cost.short!, 1.25 * cost.plain!), told)
+        check('tokens written for 12 hours cost 2.5× the input price, twice the 30-minute write', near(cost.long!, 2.5 * cost.plain!) && near(cost.long!, 2 * cost.short!), told)
+        const byThePage = (1_000 * cost.plain! + 4_000 * cost.read! + 3_000 * 1.25 * cost.plain! + 4_000 * 2.5 * cost.plain!) / N
+        check("the page's own usage example (12,000 in: 4,000 read, 3,000 written for 30 minutes, 4,000 for 12 hours) costs what its rule says", near(cost.page!, byThePage), JSON.stringify({ page: cost.page, byThePage }))
+        const history = await started(() => mercury('page', ['usage', '--history', '--json']))
+        const report = JSON.parse(history.stdout || '{}') as { totals?: { turns?: number; costUSD?: number } }
+        check('the saved session is priced the same when usage --history reads it back', history.status === 0 && report.totals?.turns === 1 && near(report.totals.costUSD ?? NaN, cost.page!), JSON.stringify({ status: history.status, totals: report.totals ?? null, page: cost.page }))
+      } finally {
+        removeScratch(root)
+      }
+    },
+  },
+  'openrouter-forced-choice': {
+    hint: 'the OpenRouter Responses body is built by buildOpenrouterResponsesBody in src/models/roads/openrouter/openrouterResponsesTransport.ts; the chat body by streamCompatChat in src/models/roads/openaicompat/compatChatClient.ts; rebuild with bun run build.ts after a change',
+    async prove(check, say) {
+      const TOOL = 'StructuredOutput'
+      const PARENT = 'OR-FORCED-PARENT-ASK'
+      const SCHEMA = { type: 'object', properties: { answer: { type: 'string' } }, required: ['answer'], additionalProperties: false }
+      const ANSWER = { answer: 'the forced hand-back arrived' }
+      const CONFLICT = 'tool_choice conflicts with openrouter:tool_search. Deferred tools are revealed through tool_choice, so it must be omitted or set to {"type": "allowed_tools", ...}.'
+      type Body = { model?: string; tools?: Array<{ type?: string; name?: string; defer_loading?: boolean; function?: { name?: string } }>; tool_choice?: unknown }
+      const seen: Array<{ path: string; body: Body; status: number }> = []
+      const sse = (events: unknown[]): Response => new Response(`${events.map(event => `data: ${JSON.stringify(event)}\n\n`).join('')}data: [DONE]\n\n`, { headers: { 'content-type': 'text/event-stream' } })
+      const named = (choice: unknown): string | undefined => {
+        const c = choice as { type?: string; mode?: string; tools?: Array<{ name?: string }>; function?: { name?: string } } | undefined
+        if (c?.type === 'allowed_tools' && c.mode === 'required') return c.tools?.[0]?.name
+        return c?.type === 'function' ? c.function?.name : undefined
+      }
+
+      const base = await standInFetch(async (req: Request) => {
+        const path = new URL(req.url).pathname
+        if (req.method !== 'POST') return path.endsWith('/models') ? Response.json({ data: [] }) : Response.json({}, { status: 404 })
+        const body = await req.json() as Body
+        const searched = body.tools?.some(tool => tool.type === 'openrouter:tool_search') === true
+        const choice = body.tool_choice as { type?: string } | string | undefined
+        if (searched && choice !== undefined && choice !== 'auto' && (typeof choice !== 'object' || choice.type !== 'allowed_tools')) {
+          seen.push({ path, body, status: 400 })
+          return Response.json({ error: { code: 400, message: CONFLICT } }, { status: 400 })
+        }
+        seen.push({ path, body, status: 200 })
+        const call = named(choice)
+        if (path.endsWith('/responses')) {
+          const id = `resp-${seen.length}`
+          const output = call === undefined
+            ? [{ type: 'response.output_text.delta', delta: 'CHILD-PROSE' }]
+            : [
+                { type: 'response.output_item.added', item: { type: 'function_call', id: `fc-${id}`, call_id: `call-${id}`, name: call } },
+                { type: 'response.output_item.done', item: { type: 'function_call', id: `fc-${id}`, call_id: `call-${id}`, name: call, arguments: JSON.stringify(ANSWER) } },
+              ]
+          return sse([{ type: 'response.created', response: { id, model: body.model } }, ...output, { type: 'response.completed', response: { usage: { input_tokens: 20, output_tokens: 4 } } }])
+        }
+        const delta = call === undefined ? { role: 'assistant', content: 'CHILD-PROSE' } : { role: 'assistant', tool_calls: [{ index: 0, id: `call-${seen.length}`, type: 'function', function: { name: call, arguments: JSON.stringify(ANSWER) } }] }
+        return sse([{ id: 'chat', model: body.model, choices: [{ index: 0, delta, finish_reason: null }] }, { id: 'chat', choices: [{ index: 0, delta: {}, finish_reason: call === undefined ? 'stop' : 'tool_calls' }], usage: { prompt_tokens: 20, completion_tokens: 4 } }])
+      })
+
+      type Road = { label: string; model: string; env: Record<string, string>; path: string; expected: unknown; searched: boolean }
+      const roads: Road[] = [
+        { label: 'a Claude model on the Responses road', model: 'openrouter/anthropic/claude-sonnet-4.6', env: {}, path: '/responses', expected: { type: 'allowed_tools', mode: 'required', tools: [{ type: 'function', name: TOOL }] }, searched: true },
+        { label: 'a non-Claude model with thinking off on the Responses road', model: 'openrouter/openai/gpt-4o-mini', env: { MERCURY_THINKING_BUDGET: '0' }, path: '/responses', expected: { type: 'allowed_tools', mode: 'required', tools: [{ type: 'function', name: TOOL }] }, searched: true },
+        { label: 'the chat road (deferral off)', model: 'openrouter/openai/gpt-4o-mini', env: { MERCURY_THINKING_BUDGET: '0', MERCURY_TOOL_DEFER: '0' }, path: '/chat/completions', expected: { type: 'function', function: { name: TOOL } }, searched: false },
+      ]
+
+      const launch = (road: Road): Promise<{ status: number | null; stderr: string; tail: string }> => {
+        const turns: ScriptedTurn[] = [
+          { kind: 'tool_use', name: 'Crewmate', id: 'or-forced-launch', input: { description: 'forced hand-back', prompt: `OR-FORCED-BRIEF ${road.model}`, output_schema: SCHEMA, model: road.model }, whenSaid: PARENT },
+          { kind: 'text', text: 'PARENT-DONE', whenSaid: PARENT },
+        ]
+        return fixtureCli(turns, ['run', '--allowed-tools', 'Crewmate', '--sovereign', '--format', 'rows', PARENT], {
+          env: { OPENROUTER_API_KEY: 'proof-key-openrouter-not-real', MERCURY_OPENROUTER_API_BASE: `${base}/api/v1`, ...road.env },
+          timeoutMs: 60_000,
+        }).then(answer => ({ status: answer.status, stderr: answer.stderr, tail: answer.api.requests.at(-1)?.raw ?? '' }))
+      }
+      try {
+        const runs = await Promise.all(roads.map(launch))
+        roads.forEach((road, index) => {
+          say(`a crewmate's forced hand-back on ${road.label} (${road.model})`)
+          const run = runs[index]!
+          const asks = seen.filter(row => row.path.endsWith(road.path) && row.body.model === road.model.slice('openrouter/'.length))
+          const forced = asks.filter(row => row.body.tool_choice !== undefined && row.body.tool_choice !== 'auto')
+          check('the run settles', run.status === 0, `exit ${String(run.status)} ${run.stderr.slice(-600)}`)
+          check('the last repair turn is the one forced request, and no other request carries a tool choice', forced.length === 1 && asks.indexOf(forced[0]!) === 2, `tool_choice per request: ${asks.map(row => JSON.stringify(row.body.tool_choice) ?? 'none').join(' ')}`)
+          check(`it names ${TOOL} in the form this road documents: ${JSON.stringify(road.expected)}`, isDeepStrictEqual(forced[0]?.body.tool_choice, road.expected), `sent ${JSON.stringify(forced[0]?.body.tool_choice)}`)
+          const tools = forced[0]?.body.tools ?? []
+          check(road.searched ? 'beside it the body still carries openrouter:tool_search first and the deferred tools' : 'the chat body carries no openrouter:tool_search, which chat refuses', road.searched ? tools[0]?.type === 'openrouter:tool_search' && tools.some(tool => tool.defer_loading === true) : !tools.some(tool => tool.type === 'openrouter:tool_search'), `tools[0] ${JSON.stringify(tools[0])?.slice(0, 120)}; ${tools.filter(tool => tool.defer_loading === true).length} deferred`)
+          check('OpenRouter refuses none of the requests', asks.every(row => row.status === 200), `statuses ${asks.map(row => row.status).join(' ')}`)
+          check(`the crewmate answers through the forced ${TOOL} and its launch comes back repaired`, run.tail.includes('structured status=\\"repaired\\"') && run.tail.includes(ANSWER.answer), `the launch came back ${/structured status=\\"(\w+)\\"/.exec(run.tail)?.[0] ?? 'with no structured status'}`)
+        })
+      } catch (error) {
+        check('the three runs ended', false, String(error))
+      }
+    },
+  },
+  'orcarouter-wire': {
+    hint: 'the OrcaRouter request headers are set by extraHeaders in src/models/roads/orcarouter/orcarouterCallModel.ts and the body key by buildOrcarouterExtras beside it; the forced tool choice is decided by orcarouterNamed in src/models/roads/toolRules.ts; rebuild with bun run build.ts after a change',
+    async prove(check, say) {
+      const DOCUMENTED = JSON.parse(readFileSync(join(import.meta.dir, 'fixtures', 'orcarouter-documented.json'), 'utf8')) as { catalogue: unknown; usage: Record<string, unknown> }
+      const LOWER_SESSION_HEADERS = ['x-conversation-id', 'session-id', 'thread-id', 'x-codex-parent-thread-id', 'x-session-id']
+      const TOOL = 'StructuredOutput'
+      const ANSWER = { answer: 'the forced hand-back arrived' }
+      const SCHEMA = { type: 'object', properties: { answer: { type: 'string' } }, required: ['answer'], additionalProperties: false }
+      const PARENT_GPT = 'ORCA-FORCED-PARENT-GPT'
+      const PARENT_CLAUDE = 'ORCA-FORCED-PARENT-CLAUDE'
+      type Seen = { headers: Record<string, string>; body: { model?: string; prompt_cache_key?: unknown; messages?: Array<{ role?: string }>; tool_choice?: unknown } }
+      const seen: Seen[] = []
+      const sse = (events: unknown[]): Response => new Response(`${events.map(event => `data: ${JSON.stringify(event)}\n\n`).join('')}data: [DONE]\n\n`, { headers: { 'content-type': 'text/event-stream' } })
+
+      const FOLDED = 'google/gemini-2.5-flash'
+      const LANES = 'qwen/qwen3.6-plus'
+      const isLaneChild = (body: Seen['body']): boolean => JSON.stringify(body).includes('ORCA-LANE-BRIEF') && !JSON.stringify(body).includes('ORCA-LANE-ASK')
+      const LONG_ANSWER = `ANSWERED\n${Array.from({ length: 1024 }, (_, line) => createHash('sha256').update(String(line)).digest('hex')).join('\n')}`
+
+      function callOrText(body: Seen['body']): { call: { name: string; arguments: string } } | { text: string } {
+        const forced = (body.tool_choice as { function?: { name?: string } } | undefined)?.function?.name
+        if (forced !== undefined) return { call: { name: forced, arguments: JSON.stringify(ANSWER) } }
+        const raw = JSON.stringify(body)
+        if (body.model === 'anthropic/claude-sonnet-4.6' && seen.filter(row => row.body.model === 'anthropic/claude-sonnet-4.6').length === 1) return { call: { name: 'Glob', arguments: '{"pattern":"*"}' } }
+        if (body.model === LANES && !isLaneChild(body) && !raw.includes('ORCA-LANE-BRIEF')) return { call: { name: 'Crewmate', arguments: JSON.stringify({ description: 'lane helper', prompt: 'ORCA-LANE-BRIEF', model: `orcarouter/${LANES}` }) } }
+        if (body.model !== FOLDED) return { text: `ANSWERED ${body.model}` }
+        const results = body.messages?.filter(message => message.role === 'tool').length ?? 0
+        const toolLast = body.messages?.at(-1)?.role === 'tool'
+        if ((results === 0 && raw.includes('ORCA-BEFORE-THE-FOLD') && !raw.includes('ORCA-AFTER-THE-FOLD')) || (toolLast && results < 3)) return { call: { name: 'Glob', arguments: JSON.stringify({ pattern: ['*', '*.md', '*.ts'][results] }) } }
+        return { text: toolLast ? LONG_ANSWER : 'Where Work Stands: the fixture conversation was summarised.' }
+      }
+
+      const base = await standInFetch(async (req: Request) => {
+        const path = new URL(req.url).pathname
+        if (req.method !== 'POST') return path === '/v1/models' ? Response.json(DOCUMENTED.catalogue) : Response.json({}, { status: 404 })
+        const body = await req.json() as Seen['body']
+        seen.push({ headers: Object.fromEntries(req.headers.entries()), body })
+        const reply = callOrText(body)
+        const delta = 'call' in reply ? { role: 'assistant', tool_calls: [{ index: 0, id: `call-${seen.length}`, type: 'function', function: reply.call }] } : { role: 'assistant', content: reply.text }
+        return sse([{ id: 'chat', model: body.model, choices: [{ index: 0, delta, finish_reason: null }] }, { id: 'chat', choices: [{ index: 0, delta: {}, finish_reason: 'call' in reply ? 'tool_calls' : 'stop' }], usage: DOCUMENTED.usage }])
+      })
+
+      const orcaEnv = () => ({ ORCAROUTER_API_KEY: 'proof-key-orcarouter-not-real', MERCURY_ORCAROUTER_API_BASE: `${base}/v1` })
+      const launchStatus = (raw: string): string => /structured status=\\"(\w+)\\"/.exec(raw)?.[1] ?? 'none'
+
+      const primarySession = () => withLiveRunner(async runner => {
+        for (const [turn, words] of [[1, 'ORCA-BEFORE-THE-FOLD'], [2, '/compact'], [3, 'ORCA-AFTER-THE-FOLD']] as const) {
+          await runner.prompt(words)
+          await runner.waitFor(`turn ${turn} (${words}) ended`, row => row.type === 'outcome' && row.turn === turn, 60_000)
+        }
+        await runner.request('session/set_model', { model: 'orcarouter/anthropic/claude-sonnet-4.6' })
+        await runner.prompt('ORCA-NAMED-ASK')
+        const named = await runner.waitFor('turn 4 (ORCA-NAMED-ASK) ended', row => row.type === 'outcome' && row.turn === 4, 60_000)
+        await runner.request('session/set_model', { model: `orcarouter/${LANES}` })
+        await runner.prompt('ORCA-LANE-ASK')
+        await runner.waitFor('turn 5 (ORCA-LANE-ASK) ended', row => row.type === 'outcome' && row.turn === 5, 60_000)
+        return named
+      }, { argv: ['--model', `orcarouter/${FOLDED}`, '--allowed-tools', 'Glob', 'Crewmate'], env: { ...orcaEnv(), MERCURY_COMPACT_KEEP_TAIL: '0' } })
+
+      const secondSession = () => {
+        const turns: ScriptedTurn[] = [
+          { kind: 'tool_use', name: 'Crewmate', id: 'orca-forced-gpt', input: { description: 'forced hand-back', prompt: 'ORCA-FORCED-BRIEF orcarouter/openai/gpt-4o-mini', output_schema: SCHEMA, model: 'orcarouter/openai/gpt-4o-mini' }, whenSaid: PARENT_GPT },
+          { kind: 'text', text: 'PARENT-DONE', whenSaid: PARENT_GPT },
+          { kind: 'tool_use', name: 'Crewmate', id: 'orca-forced-claude', input: { description: 'forced hand-back', prompt: 'ORCA-FORCED-BRIEF orcarouter/anthropic/claude-opus-4.8', output_schema: SCHEMA, model: 'orcarouter/anthropic/claude-opus-4.8' }, whenSaid: PARENT_CLAUDE },
+          { kind: 'text', text: 'PARENT-DONE', whenSaid: PARENT_CLAUDE },
+        ]
+        return withFixtureRunner(turns, async (runner, api) => {
+          await runner.prompt('ORCA-AUTO-ASK')
+          const auto = await runner.waitFor('turn 1 (ORCA-AUTO-ASK) ended', row => row.type === 'outcome' && row.turn === 1, 60_000)
+          await runner.request('session/set_model', { model: FIXTURE_MODEL })
+          await runner.prompt(PARENT_GPT)
+          await runner.waitFor('turn 2 (gpt hand-back) ended', row => row.type === 'outcome' && row.turn === 2, 60_000)
+          const plain = api.messageRequests().filter(req => !req.path.includes('count_tokens') && req.raw.includes('orca-forced-gpt')).at(-1)?.raw ?? ''
+          await runner.prompt(PARENT_CLAUDE)
+          await runner.waitFor('turn 3 (claude hand-back) ended', row => row.type === 'outcome' && row.turn === 3, 60_000)
+          const claude = api.messageRequests().filter(req => !req.path.includes('count_tokens') && req.raw.includes('orca-forced-claude')).at(-1)?.raw ?? ''
+          return { auto, plain, claude }
+        }, { model: 'orcarouter/orcarouter/auto', argv: ['--allowed-tools', 'Crewmate'], env: { ...orcaEnv(), MERCURY_THINKING_BUDGET: '0' } })
+      }
+      try {
+        const [named, { auto, plain, claude }] = await Promise.all([primarySession(), secondSession()])
+        check('both runs settle with the stand-in\'s answer', answerOf(named).includes('ANSWERED anthropic/claude-sonnet-4.6') && answerOf(auto).includes('ANSWERED orcarouter/auto'), `named=${JSON.stringify(named)} auto=${JSON.stringify(auto)}`)
+        const conversation = seen.filter(row => row.body.model === 'anthropic/claude-sonnet-4.6')
+        const other = seen.filter(row => row.body.model === 'orcarouter/auto')
+        const ids = (rows: Seen[]): string[] => rows.map(row => row.headers['x-orcarouter-session-id'] ?? '(absent)')
+
+        say('X-OrcaRouter-Session-Id: one conversation, one session')
+        check('the two requests of one conversation both carry X-OrcaRouter-Session-Id, the same value', conversation.length === 2 && new Set(ids(conversation)).size === 1 && ids(conversation)[0] !== '(absent)', `headers ${JSON.stringify(ids(conversation))}`)
+        check('another conversation carries its own value', other.length === 1 && ids(other)[0] !== '(absent)' && ids(other)[0] !== ids(conversation)[0], `named ${ids(conversation)[0]}, auto ${ids(other)[0]}`)
+        check('the header is an opaque digest that names no path, user or session id', seen.every(row => /^mercury-conversation:[0-9a-f]{24}$/.test(row.headers['x-orcarouter-session-id'] ?? '')), JSON.stringify(ids(seen)))
+        const folded = seen.filter(row => row.body.model === FOLDED)
+        const cacheKeys = new Set(folded.map(row => row.body.prompt_cache_key))
+        check('it survives a compaction: every request of the session carries the same value, while the body\'s prompt_cache_key moves to the folded conversation', folded.length >= 3 && new Set(ids(folded)).size === 1 && ids(folded)[0] !== '(absent)' && cacheKeys.size > 1, `${folded.length} requests; headers ${JSON.stringify(ids(folded))}; prompt_cache_key ${JSON.stringify([...cacheKeys])}`)
+        const lead = ids(seen.filter(row => row.body.model === LANES && !isLaneChild(row.body)))
+        const crewmate = ids(seen.filter(row => row.body.model === LANES && isLaneChild(row.body)))
+        check('a crewmate in the same session carries its own value, so its conversation is never pinned with the lead\'s', lead.length >= 2 && crewmate.length >= 1 && new Set(lead).size === 1 && new Set(crewmate).size === 1 && lead[0] !== crewmate[0] && !lead.includes('(absent)'), `lead ${JSON.stringify(lead)}; crewmate ${JSON.stringify(crewmate)}`)
+        check('it fits the Sessions run key: at most 64 characters of a-z 0-9 - _ . :', seen.every(row => /^[a-z0-9\-_.:]{1,64}$/.test(row.headers['x-orcarouter-session-id'] ?? '')), JSON.stringify(ids(seen)))
+        check('no lower-priority session header is sent beside it', seen.every(row => LOWER_SESSION_HEADERS.every(name => row.headers[name] === undefined)), JSON.stringify(seen.map(row => LOWER_SESSION_HEADERS.filter(name => row.headers[name] !== undefined))))
+        check('the cost opt-in still rides every request', seen.every(row => row.headers['x-orcarouter-include-cost'] === 'true'), JSON.stringify(seen.map(row => row.headers['x-orcarouter-include-cost'])))
+
+        say('a crewmate\'s forced hand-back: the named tool choice the chat schema documents')
+        const choices = (model: string): string[] => seen.filter(row => row.body.model === model).map(row => JSON.stringify(row.body.tool_choice) ?? 'none')
+        const gpt = choices('openai/gpt-4o-mini')
+        check(`with thinking off, the last repair turn on openai/gpt-4o-mini names ${TOOL} as {"type":"function","function":{"name":"${TOOL}"}}, and the turns before it ask "auto"`, gpt.length >= 3 && gpt[2] === JSON.stringify({ type: 'function', function: { name: TOOL } }) && gpt.slice(0, 2).every(choice => choice === '"auto"'), `tool_choice per request: ${gpt.join(' ')}`)
+        check(`the crewmate answers through the forced ${TOOL} and its launch comes back repaired`, launchStatus(plain) === 'repaired' && plain.includes(ANSWER.answer), `the launch came back ${launchStatus(plain)}`)
+        const opus = choices('anthropic/claude-opus-4.8')
+        check('a Claude model is never forced, because OrcaRouter gives it manual thinking for the effort the crewmate sends', opus.length === 3 && opus.every(choice => choice === '"auto"'), `tool_choice per request: ${opus.join(' ')}; launch ${launchStatus(claude)}`)
+      } catch (error) {
+        check('the runs ended', false, String(error))
+      }
     },
   },
 }

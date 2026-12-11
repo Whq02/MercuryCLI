@@ -40,6 +40,10 @@ export function standInProvider(answer: (request: Asked, raw: string, path: stri
   return listening((method, url, headers, raw) => answer({ method, headers }, raw.toString('utf8'), url.split('?')[0] ?? ''))
 }
 
+export function standInFetch(fetch: (request: Request) => Response | Promise<Response>): Promise<string> {
+  return listening((method, url, headers, raw) => fetch(new Request(`http://${headers.get('host')}${url}`, { method, headers, ...(method === 'GET' || method === 'HEAD' ? {} : { body: raw.toString('utf8') }) })))
+}
+
 export function closeStandInProviders(): void {
   for (const server of providers) {
     server.closeAllConnections()
