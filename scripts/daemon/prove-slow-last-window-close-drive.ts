@@ -29,6 +29,8 @@ const NOT_ANSWERED = 'Cut off: the window closed before this was answered. It di
 const PLAIN_FAREWELL = 'Session saved. Reopen it any time with /sessions.'
 const NOTE = 'The note of the close drive: the cell ran and printed 42.'
 const STARTED_FROM = 'Started from the note the last session left, written '
+const SHIFT_TAB = '\x1b[Z'
+const FLOW_ON = 'flow on'
 const NOTHING_ASKED = 'No note was kept: nothing has been asked in this session yet.'
 const STOPPED_BEFORE = 'No note was kept: stopped before it was written.'
 const AFTER_NOTE = 'AFTER-THE-NOTE-ANSWERED'
@@ -143,7 +145,7 @@ function commandLines(): string[] {
 const running = (mark: string): number => commandLines().filter(line => line.includes(mark)).length
 const until = (what: () => boolean | Promise<boolean>, ms: number): Promise<boolean> => untilAsync(what, vshotBudgetMs(ms), 300)
 
-type WorkerRecord = { sessionId: string; pid?: number; parkedAt?: number; parkedBy?: string; parkReason?: string; endedAt?: number }
+type WorkerRecord = { sessionId: string; pid?: number; parkedAt?: number; parkedBy?: string; parkReason?: string; endedAt?: number; permissionMode?: string }
 function readJson<T>(path: string, absent: T): T {
   try {
     return JSON.parse(readFileSync(path, 'utf8')) as T
@@ -385,6 +387,10 @@ try {
     awaited('Type a prompt', '', 'new'),
     ...typed('cell five'),
     awaited(CELL_DONE, '', 'idle'),
+    { afterPrevTicks: 3, data: SHIFT_TAB },
+    { afterPrevTicks: 3, data: SHIFT_TAB },
+    { afterPrevTicks: 3, data: SHIFT_TAB },
+    { afterPrevTicks: 8, data: '', mark: 'flowed' },
     ...typed('/handoff'),
     awaited(STARTED_FROM, '', 'born'),
     ...typed('/handoff'),
@@ -403,6 +409,7 @@ try {
   check('the cell ran and the turn ended', cell.frame('idle').includes(CELL_DONE), tail(cell.frame('idle') || cell.frame()))
   check('/handoff keeps the note exactly as the model wrote it, with the session that wrote it', ledgerRow(cellSession)?.handoff?.text === NOTE && ledgerRow(cellSession)?.handoff?.workedAfter === undefined, JSON.stringify(ledgerRow(cellSession)?.handoff ?? null))
   check(`and ends that session for a fresh one, whose first line reads "${STARTED_FROM}<the time> (${NOTE.length} characters)."`, new RegExp(`${STARTED_FROM}\\d\\d:\\d\\d \\(${NOTE.length} characters\\)\\.`).test(cell.frame('born')) && bornSession !== null && bornSession !== cellSession && recordOf(cellSession)?.parkedAt !== undefined, `${tail(cell.frame('born') || cell.frame())} · the first session: ${parkOf(cellSession)}`)
+  check(`the fresh session keeps the mode the first was put in by shift+tab three times: both footers read "${FLOW_ON}", and its record's permissionMode is flow`, cell.frame('flowed').includes(FLOW_ON) && cell.frame('born').includes(FLOW_ON) && recordOf(bornSession)?.permissionMode === 'flow', `before /handoff: ${tail(cell.frame('flowed'))} · after: ${tail(cell.frame('born'))} · record: ${String(recordOf(bornSession)?.permissionMode)}`)
   check(`in a session that has asked the model nothing, /handoff keeps nothing and says "${NOTHING_ASKED}"`, cell.frame('unasked').includes(NOTHING_ASKED), tail(cell.frame('unasked')))
   const afterTheNote = requestSaying('after note')
   check('the fresh session\'s first request carries the note with the time it was written, and the two lines of the session that left it, which ended as this one started and is not told of as a session still open', afterTheNote.includes(NOTE) && /## The note the last session left \(session \d+, written \d{4}-\d\d-\d\d \d\d:\d\d /.test(afterTheNote) && /The last session \(\d+\) ended as this one started, done\./.test(afterTheNote) && !afterTheNote.includes('Another session of this work has been live') && !afterTheNote.includes('without closing') && afterTheNote.includes('Its last request was \\"cell five\\".'), lineageOf(afterTheNote))
