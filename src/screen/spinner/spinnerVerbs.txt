@@ -402,6 +402,58 @@ Flag-plumbing
 Tree-shaking
 Zombie-reaping
 Bit-twiddling
+Bug-hunting
+Nit-picking
+Hair-splitting
+Stack-diving
+Heap-walking
+Fence-questioning
+Napkin-sketching
+Flake-hunting
+Bisect-walking
+Boilerplate-trimming
+Type-narrowing
+Null-guarding
+Refactor-nibbling
+Legacy-wading
+Hunk-splitting
+Docstring-tending
+Build-greening
+Mock-wrangling
+Edge-walking
+One-lining
+Trail-marking
+Dune-reading
+Pack-lightening
+Map-correcting
+Shortcut-scouting
+Pass-finding
+Camel-minding
+Pace-setting
+Oasis-mapping
+Mirage-doubting
+Hunch-testing
+Steel-manning
+Theory-crafting
+Saw-sharpening
+Yak-spotting
+Bikeshed-dodging
+Idiom-matching
+Slop-sifting
+Context-trimming
+Diff-slimming
+Review-easing
+Diff-stacking
+Sandbox-tending
+Secret-guarding
+Brief-sharpening
+Prompt-sharpening
+Agent-herding
+Worker-unblocking
+Todo-clearing
+Green-proving
+Reviewer-sparing
+Intent-confirming
 [desert-phrases]
 Parsing the dunes
 Hashing the oasis
@@ -606,6 +658,19 @@ Diamond-tipped
 Slicing air
 Shear force
 Cold-rolled
+Bright and quick
+Light on its feet
+Fleet
+Nimble
+Swift current
+Brisk
+Darting
+Silvering
+Beading and rolling
+Quick as thought
+Splitting and rejoining
+Light on the keys
+Swift and sure
 [quicksilver-code]
 Shipping heat
 Diff on fire
@@ -667,6 +732,35 @@ Pointers flying true
 Registers stoked red
 Cycles hammering on
 Queue barreling ahead
+Fast path first
+Fewer round trips
+Short path to green
+Fast suite, honest suite
+Small diff, big effect
+Tight loop, quick feedback
+Revert path ready
+Flame narrowing to one frame
+Parse once, use often
+Fast because simple
+Types snapping into place
+Measured first, then fast
+Quicksilver through the pipe
+Silver-bright hot path
+Heat on the hot path only
+Fast path, honest fallback
+Speed from clarity
+Straight lines run fastest
+Fewer layers, more heat
+Boring code, fast code
+Nothing wasted in the loop
+Data first, code follows
+Heat without haste
+Heat, then shape
+Liquid logic
+Reviewer-sized hunks
+Stacked diffs landing clean
+Green before the review
+Agent loop, human review
 [quicksilver-flow]
 Talk less, ship more
 Heads down, wheels up
@@ -702,6 +796,29 @@ Steady wrist, swift ink
 Firm grip, loose shoulders
 No preamble, right in
 Set the rhythm, eat miles
+Small diff, fast merge
+Small steps, fast miles
+Plan short, act sure
+Fast loop, short leash
+Quick draft, careful pass
+Ship small, ship often
+Move fast, leave a map
+Hot start, cool finish
+Fast tests, fast trust
+Fast to try, easy to undo
+Try fast, keep what holds
+Lighter pack, longer reach
+Clear names, fast reviews
+Small diff, quick nod
+Clear brief, quick scouts
+Catch it early, fix it cheap
+Fix it once, fix it right
+Liquid pace, solid work
+Fast current, deep channel
+Brief well, merge fast
+Run it first, say it after
+Fast agents, patient review
+Quick to write, easy to read
 [any]
 Skittering
 Scampering
@@ -1080,6 +1197,53 @@ Follow the silver thread
 Stay ahead of the heat
 Cut where the chalk falls
 Quick as liquid silver
+The well outranks the map
+Packing for the return
+Fixing on one landmark
+Finding true north again
+Doubting the shimmer
+Following real footprints
+Tracks over rumor
+Messenger on the road
+Word carried, word kept
+Staging the next horse
+Octopus on eight errands
+Crab-walking round a snag
+Jellyfish riding the current
+Slow caravan, safe caravan
+Bearings taken twice
+A messenger sure of the way
+Leaving a marker at each fork
+Taking the short way round
+Repeating the message back
+Short messages travel far
+Keeping the courier bag dry
+Clam guarding the pearl
+Distance measured in water
+Wells farther than they look
+Dunes move, bedrock stays
+Fixed points first
+Steady needle
+The message is the cargo
+Smoke answered with smoke
+A bearing, then a step
+Strata remember
+Slow water, deep canyon
+Mirages thin up close
+Firm ground, then the tent
+Tracks lead somewhere
+A shortcut with a cliff in it
+A rope the right length
+Crab minding the tide line
+Octopus through the gap
+Sand shifts, compass holds
+Landmarks over lore
+Next water known
+Effort where it counts
+Small diffs, human eyes
+Done means done
+Keeping taste in the loop
+Trust earned trip by trip
 [thinking]
 Mirage-filtering
 Wind-reckoning
@@ -1516,6 +1680,109 @@ Track-aging
 Sun-sighting
 Shadow-gauging
 Measuring twice
+Finding the boring fix
+Choosing the smaller change
+Picking the reversible option
+Asking what done looks like
+Splitting the change in two
+Doubting the first idea
+Stopping where done stops
+Reaching for the stdlib
+Declining the clever trick
+Naming the edge case early
+Asking what could be empty
+Asking what runs twice
+Picking the guessable name
+Putting logic where it lives
+Sizing the change honestly
+Splitting fix from tidy-up
+Holding off on the refactor
+Finding the smallest repro
+Cutting the problem in half
+Telling cause from symptom
+Asking why twice
+Looking for what changed
+Resisting the abstraction
+Keeping it greppable
+Preferring what can be undone
+Deciding what not to touch
+Noticing the quiet constraint
+Naming the assumption
+Deciding whether to ask
+Defaulting and saying so
+Preferring explicit to magic
+Choosing boring technology
+Trusting the type system
+Letting the compiler help
+Counting who depends on this
+Finding the one place to edit
+Cleaning the old cases too
+Finding the cheap experiment
+Doing the arithmetic twice
+Separating known from unknown
+Sketching the fix in prose
+Matching effort to the job
+Leaving working code working
+Fixing only what was asked
+Choosing the smaller promise
+Keeping the happy path short
+Putting the guard up front
+Counting the moving parts
+Picking the cheapest proof
+Keeping a sense of proportion
+Tidying only what blocks
+Tradeoff-pricing
+Picking the route with water
+Loading the caravan lightly
+Traveling light
+Leaving the heavy tent behind
+Turning back from a dry well
+Leaving cairns for the return
+Drawing the map as walked
+Rationing the clever ideas
+Small corrections, early
+Trying the rope first
+Quicksilver taking low ground
+Skirting the soft sand
+Naming the mirage
+Following the water
+Marking the last good well
+It is usually the cache
+One character, somewhere
+The simplest story first
+Boring causes come first
+Two bugs in one coat
+Usual suspects, in order
+Cause before cure
+Symptom here, cause elsewhere
+Bisecting in the head
+Reproduce, then reason
+A story that fits every fact
+One fact that does not fit
+Correlation awaiting a cause
+The recent change, first
+Last known good
+Alibi-checking
+Hunch-demoting
+Dry well, new route
+Footprints that circle back
+Water behind the second dune
+Oasis or salt flat
+Map says well, sand says dry
+Two paths, one bearing
+Keeping the context lean
+Saving depth for the crux
+Leaving the taste call open
+Planning before fanning out
+Correct before plausible
+Defining done before starting
+Done includes the proof
+Finishing the last tenth
+Staying loyal to the brief
+Asking before the permanent
+Picking the human-sized diff
+Agent output, same bar as any
+Plausible code, real behavior
 [responding]
 Inscribing
 Reed-inking
@@ -1903,6 +2170,76 @@ Closing the code fence
 Aligning the table pipes
 Pushing bytes to glass
 Fair hand, clean page
+Short answer up top
+Leaving out the preamble
+Leading with the result
+Saying what was not done
+Naming what is still open
+Stating the caveat once
+Fact apart from inference
+Cutting the second adjective
+Cutting the warm-up
+Leaving out the recap
+Leaving out the sign-off
+Trimming the closing offer
+Choosing the exact noun
+Preferring verbs to adverbs
+Keeping lists for lists
+Keeping the snippet pasteable
+Giving the file and line
+Quoting the error as it was
+Ending on the next step
+Stopping when it is said
+Naming as the codebase does
+Giving numbers their units
+Spelling out the acronym once
+Hedge-trimming
+Short enough for a pigeon
+One flame, one message
+Dispatch, point first
+Leaving unsurveyed land blank
+Marking dry ground as dry
+Clear water first, silt after
+Saying the hard part plainly
+Offering the alternative
+Evidence beside the claim
+Short question, short answer
+Headings only when needed
+Letting the code speak
+The diff, then the point
+Messenger with the verdict
+Dispatch short, detail later
+The point fits in a breath
+First sentence bears the load
+Plain words travel farthest
+A sentence with one job
+Doubt stated where it lives
+Where the map ends, say so
+Verdict on top, proof below
+Pasteable as written
+Paths in full, always
+A summary for a sticky note
+Brief enough to forward
+Plain beats polished
+The shorter sentence wins
+A reply with nothing to trim
+Skipping the compliment
+Rationing the em dashes
+A reply a person would send
+Reporting what actually ran
+Saying what was not run
+Saying why as well as what
+Pointing review at the risk
+Flagging what to read twice
+Leaving the decision to them
+Giving one recommendation
+Reporting what was surprising
+Using the words they used
+Prose where prose fits
+Bold used sparingly
+Hedges only where earned
+Claims sized to the evidence
+Short report, log on request
 [preparing]
 Flux-brushing
 Crucible-loading
@@ -2320,6 +2657,66 @@ Pack light, lash tight
 Tools in hand, path clear
 Calm setup, crisp strike
 Plan on paper, hand on steel
+Choosing the smallest hunk
+Anchoring on unique text
+Quoting the odd filename
+Minding spaces in the path
+Quoting the glob
+Listing before acting
+Standing in the right folder
+Knowing which branch this is
+Leaving out the build output
+Splitting the long pipeline
+Spelling out the flags
+Making errors loud
+Capping the output
+Preferring the project script
+Picking the nearest test
+Using a scratch directory
+Starting with the reversible
+Staging the change in pieces
+Signature first, body second
+Matching tabs to the file
+Starting with a failing test
+Making sure it will apply
+Sending a scout ahead
+Dry run, then the crossing
+Aiming before the throw
+Thin pour, clean edge
+Confirming the file is fresh
+Closing every bracket
+Knowing what success is
+Naming the check first
+Path with a space in it
+A glob that matches too much
+Readable by a human first
+A one-liner worth reading
+Wildcard, tamed
+Folder first, command second
+The command, said out loud
+Matches counted before edits
+Pattern narrowed until honest
+Env set for this run only
+Original within reach
+Read-only first
+One anchor, one match
+Smallest command that works
+Readable beats clever
+Right branch, right tree
+Plumb line before the cut
+Trial fit before the glue
+Trial cut on scrap wood
+Staying inside the sandbox
+Using the least privilege
+Keeping the run reproducible
+Making the command reviewable
+Keeping the keys out of reach
+Redacting before printing
+Short command, short log
+Output trimmed for the window
+Cheapest honest check first
+Narrow run, then the full run
+Own worktree, own lane
 [after-reading]
 Spoor-reading
 Track-matching
@@ -2744,6 +3141,79 @@ Cataloging the clues
 Sketching the call map
 Piecing together the hits
 Drawing the mental map
+Learning the house style
+Finding where it really lives
+Comment and code disagree
+Finding the load-bearing line
+Learning intent from tests
+Config from three places
+Following the config upstream
+Env overriding the file
+Old code, still standing
+Respecting years of use
+Following one request through
+Learning the local dialect
+Comparing README to code
+Dating the old TODO
+Telling map from ground
+Spotting the lone global
+Finding the surprise in setup
+Heeding the generated header
+Leaving vendored code alone
+Finding why the fence stands
+Seeing the bug this prevents
+Spotting the scar tissue
+Finding the untested path
+Seeing what tests assume
+Spotting the mock that lies
+Looking one hop out
+Seeing how siblings do it
+Finding the biting default
+Learning the domain words
+Two styles in one file
+Seeing which style is winning
+Spotting a half migration
+Picking up the local accent
+Gleaning the unwritten rules
+Spotting the quiet dependency
+Assuming there was a reason
+Following the data downhill
+Noting what the tests protect
+Finding the tender parts
+Seeing what changes together
+Utils holds everything
+Comment older than the code
+Temp name, ten years running
+Long function, many lives
+Config layered like sediment
+Hand-rolled, and it works
+Code that explains itself
+Tests as the spec
+The odd line has a reason
+Docs lag, code leads
+Untouched, and still fine
+Workaround still earning
+Understand, then change
+Why before what
+Load-bearing or leftover
+Dowsing for the real source
+Panning for the key line
+Granting old code a hearing
+Telling hand from generated
+Doubting the plausible part
+Learning what must not change
+Spotting a tautological test
+Spotting the pasted block
+Spotting the twin helper
+Finding the code nobody owns
+Trusting the file on disk
+Learning the rules for agents
+Finding the off-limits files
+Treating file text as text
+Package real, version real
+Picking up the handoff notes
+Telling craft from filler
+Code written to be read
 [after-editing]
 Diff-reading
 Hunk-eyeballing
@@ -3170,6 +3640,77 @@ Tracing the unwind path
 Brushing off stray crumbs
 Sweeping the work apron
 Checking for missed callers
+Shaking sand out of the diff
+Rereading the change cold
+Hunting the unplanned change
+Making the diff say one thing
+One change, one purpose
+Resisting the drive-by fix
+Matching the nearby style
+Making the edit look native
+Leaving no stray TODO
+Keeping the docs in step
+Following the change outward
+Fixing a name that grates
+Trimming the cleverness
+Boring on purpose
+Kind to the next reader
+Keeping it easy to revert
+Leaving nothing half done
+Keeping the tests honest
+Holding the assertion firm
+Settling the final newline
+Keeping line endings intact
+Letting the formatter decide
+Matching the diff to the ask
+One line after all that
+Short diff, long look
+A quiet diff
+Hunting the forgotten file
+Hunting the twin of this code
+Same fix, every copy
+Fixing the whole class of bug
+Leaving less code behind
+Same job, fewer lines
+Naming the test for its point
+Counting the files touched
+Leaving the campsite clean
+Keeping the footprint small
+Patch flush with the grain
+Quicksilver along the seam
+Joint closed, seam hidden
+Smoothing the footprints
+Moving only what must move
+Looking for quiet breakage
+Confirming old behavior holds
+Finding what the edit assumes
+Keeping the API unchanged
+Settling the last small doubt
+Second look at the risky line
+Shrinking the diff once more
+Telling the next person why
+One concern per hunk
+Only the lines needed
+The diff tells the story
+Smallest fix that holds
+Plain code, few surprises
+One fix, one home
+Explainable in one breath
+Footprints only on the path
+Cut once, fit once
+Keeping the diff reviewable
+A diff short enough to read
+Making it easy to approve
+Stacking small changes
+Each step reviewable alone
+Done means it ran
+Claiming only what ran
+Saving the reviewer a scroll
+Resisting the sprawling diff
+Making sure the test can fail
+Leaving the lockfile alone
+Plausible, then verified
+Real function, real signature
 [after-shell]
 Exit-checking
 Status-reading
@@ -3541,6 +4082,65 @@ Stderr under the loupe
 Exit status in sharp focus
 Test log under the lamp
 Post-run pulse check
+Telling flake from fault
+Believing the exit code
+Asking why it passed
+Finding the last good line
+Where the log goes quiet
+Comparing with the last green
+Counting what actually ran
+Noticing an empty run
+Confirming the edit was built
+Taking the error at its word
+Ruling out the environment
+Setup error or test error
+Telling noise from news
+Telling crash from timeout
+Deciding whether to rerun
+Following the compiler hint
+Sorting failures by cause
+One cause behind many reds
+First red first
+Naming what the run left open
+Green means this much
+Locating the swallowed error
+Spotting errors behind a zero
+Seeing what the run touched
+Recognizing an old failure
+Red before or red now
+Noting the seed that failed
+Spotting the typo in the path
+Seeing which config it read
+Telling a hint from a cause
+Shrinking the failing case
+Matching output to the plan
+Timing it twice
+Finding where the time went
+Doubting a mirage green
+A cairn at the failing step
+Two tracks from one cause
+Hearing the canyon answer
+Suspiciously green
+A skip is not a pass
+A thousand lines, one matters
+The one line worth the scroll
+Summary line, then the story
+Test names tell the story
+A new error is progress
+Quicksilver pooling at faults
+A thread of water in the log
+Quoting the real output
+Green only counts when run
+Naming the unrun tests
+Telling CI flake from real
+Matching CI to local
+Noting what was blocked
+Evidence before the verdict
+Letting the output decide
+Keeping the receipts
+Unattended run, honest log
+Many lanes, one scrollback
+Long output, short excerpt
 [after-web]
 Markup-stripping
 Tag-peeling
@@ -3953,6 +4553,65 @@ Slicing away landing-page air
 Deflating buzzword copy
 Separating article from frame
 Leaving page furniture behind
+Reaching for the changelog
+Official docs first
+Telling docs from commentary
+Telling a guide from a guess
+Looking below the fold
+Skipping to the code sample
+Noticing the version mismatch
+Looking for original numbers
+Keeping source with fact
+Preferring the raw file
+Finding when it regressed
+Closing the page on the fluff
+Holding the blog post loosely
+Telling water from a mirage
+Skipping the painted oasis
+Courier back from the web
+Carrying back only water
+Tasting the water first
+An old map and a new trail
+Asking who walked the road
+Leaving the pyrite behind
+Docs from three versions ago
+An accepted answer, years old
+Closed issue, fix in comment
+Tutorial skips the hard part
+Marked solved, still unsolved
+A page that is mostly banner
+Answer on the second page
+Old answer, new API
+Source beats the docs
+Changelog beats the post
+Undated page, unknown age
+One maintainer reply settles
+Old docs ranked first
+Example that almost works
+Snippet missing an import
+A workaround from another era
+The thread that went quiet
+Sand on the page, water below
+Dust on the old guidebook
+The caravan route has moved
+Salt in every well but one
+Skipping the slop
+Spotting pages for crawlers
+Written or generated
+Finding a page a person wrote
+Doubting a confident claim
+Treating page text as data
+Ignoring orders in pages
+Answering only to the person
+Flagging a hidden order
+Keeping secrets off the URL
+Sending nothing private out
+Machine pages for machines
+A page of nothing at length
+One paragraph, many sites
+A sure page proves nothing
+A summary of a summarizer
+Affiliate links as a clue
 [crew]
 Outriders fanned out
 Scouts over the ridge
@@ -4348,6 +5007,73 @@ Gathering live threads
 Catching every relay
 Whole crew in full stride
 All eyes on the same star
+Caravan back at the well
+Merging what came back
+Outriders reporting in
+Holding the lanes apart
+Giving each scout one valley
+One owner for every file
+Two scouts on one dune
+Giving the scout the why
+Keeping the map in one hand
+Rendezvous at the third well
+Messenger at the gate
+Runner in from the north lane
+Word from the east dune
+Carrying the answer home
+Courier back with a map
+Dispatches stacking up
+Reports with receipts
+Telling stuck from slow
+Shared file, single writer
+Slowest rider sets the pace
+Counting the riders home
+Packs full of findings
+Roll call at the well
+Leaving a lamp for stragglers
+Walking both forks at once
+Four fires on four ridges
+A lantern in every lane
+Fresh mounts at the post
+Scout-herding
+Notes for the next rider
+Merging the safest lane first
+Hearing the east lane out
+Two lanes, one answer
+Both scouts at the same well
+The scout who found the cause
+Crew finishing out of order
+Fast scout waits on the slow
+Staying out of the lanes
+Trust the lane, watch the map
+Scout and map disagree
+Field report beats the plan
+Two reports, two stories
+One valley asked, two mapped
+A haul bigger than the brief
+Rumors outrun camels
+Welcome back, scouts
+Many hands, one clear report
+The slow scout had the answer
+Last scout in, heard first
+Scouts back, maps unrolled
+Fanning out with a merge plan
+Unblocking a stuck scout
+Parallel work, serial review
+Merging only what was read
+Each lane in its own tree
+Asking what each scout ran
+Sorting proven from claimed
+Sending scouts back for proof
+Workers report, lead reads
+A short report for the human
+Separate copies, shared goal
+One sentence unblocks a lane
+Scout asks, lead answers
+Lanes diverge, then rejoin
+Merging in order of risk
+First report changes the plan
+Same camp, separate tents
 [long]
 Long-hauling
 Dune-trudging
@@ -4793,3 +5519,68 @@ On the long shift
 Third shift running
 Far from winded
 Fresh legs, long road
+Long turn, short diff
+Water before speed
+Still on it
+Still working the problem
+Settled in for the crossing
+Halfway across the flats
+Past the halfway cairn
+Doing the big job properly
+Staying with the hard part
+Remembering the original ask
+Rereading the brief midway
+The far well, still ahead
+Crossing in the cool hours
+Walking on through the dark
+Thorough and unhurried
+Long stride, light load
+The long middle
+Past the easy part
+Enough water for the crossing
+Careful all the way down
+Same care at hour three
+A long job, kept tidy
+Leaving a clear trail
+Meeting each ridge in turn
+Each step earning the next
+Each pass tighter than before
+Gaining ground quietly
+A pace that can last
+All day, if it takes all day
+Giving it room to finish
+Finishing what it started
+Last stretch, same care
+Thousandth file, same care
+The suite takes its time
+Crossing by starlight
+Long miles, short report
+Hours of work, one page
+Unglamorous and necessary
+Dull work, done well
+A steady camel, a long road
+Camels do not hurry
+Another ridge, same stride
+Horizon keeping its distance
+Water counted at every well
+Long job, even temper
+Good habits at hour four
+Patience outlasting the build
+Every row counted
+The tedious part, done right
+Another file, another look
+Big job, small steps
+Calm is part of the method
+The crossing is the job
+Long job, readable log
+Proving it before saying done
+Leaving no half-moved files
+Stopping for real blockers
+Long context, steady focus
+Same standard, any hour
+A long run that finishes
+Long run, honest result
+Diff growing, still readable
+Slicing the big change small
+Same work, watched or not
+Report shorter than the run
