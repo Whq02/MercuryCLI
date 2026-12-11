@@ -88,7 +88,7 @@ class MercurySession(Settles, TypedRequests):
         self._asks: dict[int, tuple[RequestContext, asyncio.Task[None]]] = {}
         self._listeners: dict[str, list[Listener]] = {}
         self._listening: set[asyncio.Future[Any]] = set()
-        self._unread = Unread(options.max_rows)
+        self._unread = Unread(self.options.max_rows)
         self._waiters: dict[asyncio.Future[StreamRow], None] = {}
         self._submissions: set[asyncio.Task[None]] = set()
         self._next = 0
