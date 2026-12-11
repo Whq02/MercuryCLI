@@ -51,8 +51,11 @@ tool's description and schema. The writing tools have no `operation` field;
 their required arguments are part of their own schemas.
 
 Discovery reads local configurations, installed binaries and bundled servers;
-server processes start lazily. `MERCURY_LSP=0` and `--lean` leave all seven tools
-out. A configured server that fails remains visible through `LspRead`.
+server processes start lazily. The TypeScript and JavaScript sidecar stops ten
+minutes after its last request, which gives its memory back, and starts again
+at the next file it claims; `serverStatus` shows it `stopped` in between.
+`MERCURY_LSP=0` and `--lean` leave all seven tools out. A configured server
+that fails remains visible through `LspRead`.
 
 ## Questions and diagnostics
 

@@ -23,6 +23,7 @@ import type { ScopedLspServerConfig } from './types.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
 const MERCURY_TS_SERVER_NAME = 'mercury-ts'
+const TS_IDLE_STOP_MS = 600_000
 
 const TS_EXTENSION_TO_LANGUAGE: Record<string, string> = {
   '.ts': 'typescript',
@@ -144,6 +145,7 @@ function builtinTsServer(): Record<string, ScopedLspServerConfig> {
       workspaceFolder: getCwd(),
       startupTimeout: 30_000,
       maxRestarts: 2,
+      idleTimeoutMs: TS_IDLE_STOP_MS,
       scope: 'dynamic',
       source: 'mercury-builtin',
       pullIsPush: true,

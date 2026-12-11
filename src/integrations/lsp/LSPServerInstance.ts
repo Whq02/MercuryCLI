@@ -186,10 +186,9 @@ export function createLSPServerInstance(name: string, config: ScopedLspServerCon
     }
   }
 
-  function armIdleTimer(): void {
+  function armIdleTimer(waitMs = config.idleTimeoutMs): void {
     clearIdleTimer()
-    const idleMs = config.idleTimeoutMs
-    if (idleMs === undefined || idleMs <= 0) return
+    if (waitMs === undefined || waitMs <= 0) return
     server.idleTimer = startTimeout(() => {
       server.idleTimer = null
       if (server.state !== 'running') return
@@ -197,14 +196,14 @@ export function createLSPServerInstance(name: string, config: ScopedLspServerCon
       if (limit === undefined || limit <= 0) return
       const idleElapsed = Date.now() - server.lastActivityAt
       if (idleElapsed < limit) {
-        armIdleTimer()
+        armIdleTimer(limit - idleElapsed)
         return
       }
       logForDebugging(`LSP ${name}: idle for ${idleElapsed}ms — stopping (lazy restart on next use)`)
       void stop().catch((err: unknown) => {
         logForDebugging(`LSP ${name}: idle stop failed: ${err instanceof Error ? err.message : String(err)}`)
       })
-    }, idleMs)
+    }, waitMs)
     server.idleTimer.unref?.()
   }
 
