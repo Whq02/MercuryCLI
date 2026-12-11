@@ -296,9 +296,10 @@ async function runStep(
       const { resolveStructureTypescript, loadTs, parseSource } = await import('../structure/tsFacility.js')
       const resolution = resolveStructureTypescript(ctx.root)
       if (resolution.state === 'unavailable') return { ok: false, detail: resolution.note }
+      if (step.files.length === 0) return { ok: false, detail: 'no file was named, so nothing was checked' }
       const ts = loadTs(resolution.modulePath)
       const problems: string[] = []
-      for (const rel of step.files.slice(0, 20)) {
+      for (const rel of step.files) {
         const full = path.isAbsolute(rel) ? rel : path.join(ctx.root, rel)
         if (!existsSync(full)) {
           problems.push(`${rel}: absent`)
@@ -308,7 +309,7 @@ async function runStep(
         if (parseErrors.length > 0) problems.push(`${rel}: ${parseErrors[0]}`)
       }
       if (problems.length > 0) {
-        return { ok: false, detail: `parse diagnostics: ${problems.join(' · ')}` }
+        return { ok: false, detail: `parse diagnostics in ${problems.length} of ${step.files.length} file(s): ${problems.slice(0, 20).join(' · ')}${problems.length > 20 ? ` · and ${problems.length - 20} more` : ''}` }
       }
       return { ok: true, detail: `parse diagnostics clean on ${step.files.length} file(s) (semantic diagnostics ride the LSP owner)` }
     }

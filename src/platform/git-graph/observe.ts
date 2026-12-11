@@ -3,8 +3,8 @@ import { execFileSync } from 'node:child_process'
 import { subprocessEnv } from '../processes/subprocessEnv.js'
 import { projectScopePathspec } from '../files/projectBoundary.js'
 import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
+import { readFileSync, statSync } from 'node:fs'
+import { readFile, stat } from 'node:fs/promises'
 import { join as joinPath } from 'node:path'
 import { gitArgs } from '../git/spawnArgs.js'
 import {
@@ -131,8 +131,14 @@ export function commitIdentityLine(root: string): string | undefined {
   return `no commit identity here (${missing} unset): apply would commit as git's guessed identity — the operator sets one with git config if the author matters; do not invent one`
 }
 
-function digestFiles(files: GitStatus['files']): GitStatus['files'] {
-  return [...files].sort((a, b) => a.path.localeCompare(b.path)).slice(0, 500)
+const CONTENT_DIGEST_FILES = 500
+
+function digestOrder(files: GitStatus['files']): GitStatus['files'] {
+  return [...files].sort((a, b) => a.path.localeCompare(b.path))
+}
+
+function statMark(stats: { size: number; mtimeMs: number }): string {
+  return `${stats.size}:${stats.mtimeMs}`
 }
 
 function composeStatus(root: string, head: string, parsed: ParsedStatus, hasher: ReturnType<typeof createHash>): GitStatus {
@@ -152,14 +158,14 @@ export function gitStatus(root: string): GitStatus | GitUnavailable {
   const head = tryGit(root, ['rev-parse', 'HEAD'])?.trim() ?? '(unborn)'
   const parsed = parseStatusV2(raw)
   const hasher = createHash('sha1').update(`${head}\n${raw}`)
-  for (const f of digestFiles(parsed.files)) {
+  digestOrder(parsed.files).forEach((f, at) => {
     try {
       hasher.update(`\n${f.path}\0`)
-      hasher.update(readFileSync(joinPath(root, f.path)))
+      hasher.update(at < CONTENT_DIGEST_FILES ? readFileSync(joinPath(root, f.path)) : statMark(statSync(joinPath(root, f.path))))
     } catch {
       hasher.update(`\n${f.path}\0DELETED`)
     }
-  }
+  })
   return composeStatus(root, head, parsed, hasher)
 }
 
@@ -170,10 +176,10 @@ export async function gitStatusAsync(root: string): Promise<GitStatus | GitUnava
   const raw = status.out
   const parsed = parseStatusV2(raw)
   const hasher = createHash('sha1').update(`${head}\n${raw}`)
-  for (const f of digestFiles(parsed.files)) {
+  for (const [at, f] of digestOrder(parsed.files).entries()) {
     try {
       hasher.update(`\n${f.path}\0`)
-      hasher.update(await readFile(joinPath(root, f.path)))
+      hasher.update(at < CONTENT_DIGEST_FILES ? await readFile(joinPath(root, f.path)) : statMark(await stat(joinPath(root, f.path))))
     } catch {
       hasher.update(`\n${f.path}\0DELETED`)
     }
