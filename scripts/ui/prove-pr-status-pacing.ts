@@ -8,7 +8,7 @@ import { delimiter, join } from 'node:path'
 import { removeScratch } from '../lib/removeScratch.ts'
 
 const FIX =
-  'the rules are prStatusPacing in src/screen/composer/usePrStatus.ts (one ask a minute and "off after one slow answer", held outside the footer so a footer that comes back asks nothing) and branchIsOnARemote in src/platform/git/gitFilesystem.ts (gh is asked only for a branch a remote has)'
+  'the rules are prStatusPacing in src/screen/composer/usePrStatus.ts (one ask a minute and "off after one slow answer", held outside the footer so a footer that comes back asks nothing, and the answer kept with the place it was asked for) and branchIsOnARemote and headPlace in src/platform/git/gitFilesystem.ts (gh is asked only for a branch a remote has; a place is the repository and what HEAD names)'
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'pr-status-pacing-')))
 const home = join(scratch, 'home')
 const project = join(scratch, 'project')
@@ -60,7 +60,7 @@ try {
   process.env.PATH = `${bin}${delimiter}${process.env.PATH ?? ''}`
   process.chdir(project)
   const { fetchPrStatus } = await import('../../src/platform/git/ghPrStatus.ts')
-  const { regroundGitWatch } = await import('../../src/platform/git/gitFilesystem.ts')
+  const { headPlace, regroundGitWatch } = await import('../../src/platform/git/gitFilesystem.ts')
   const { prStatusPacing, PR_STATUS_POLL_MS, PR_STATUS_SLOW_MS, PR_STATUS_IDLE_STOP_MS } = await import('../../src/screen/composer/usePrStatus.ts')
   const asked = (): number => (existsSync(ghLog) ? readFileSync(ghLog, 'utf8').split('\n').filter(line => line !== '').length : 0)
   const at = async (...checkout: string[]): Promise<number | null> => {
@@ -81,32 +81,50 @@ try {
   check('gh is not asked for a branch no remote has', asked() === 3 && neverPushed === null, JSON.stringify({ asked: asked(), neverPushed }))
   const detached = await at('checkout', '-q', '--detach')
   check('gh is not asked on a detached HEAD', asked() === 3 && detached === null, JSON.stringify({ asked: asked(), detached }))
+  const places: string[] = [await headPlace()]
+  for (const branch of ['pushed', 'other-name', 'pushed']) {
+    git(project, 'checkout', '-q', branch)
+    places.push(await headPlace())
+  }
+  const [onNoBranch, onPushed, onOther, onPushedAgain] = places as [string, string, string, string]
+  check(
+    'the place an answer is kept with is the repository and what HEAD names: two branches are two places, the same branch is the same place again, a detached HEAD is neither',
+    onPushed !== onOther && onPushed === onPushedAgain && onNoBranch !== onPushed && onNoBranch !== onOther && new Set(places.map(place => place.split('\n')[0])).size === 1 && asked() === 3,
+    JSON.stringify({ places, asked: asked() }),
+  )
 
   let clock = 1_000_000
   let interaction = clock
   let took = 50
   let asks = 0
-  const answer = { number: 7, url: 'https://example.invalid/pull/7', reviewState: 'pending' as const }
+  let place = 'one\nrefs/heads/alpha'
+  let whileAsked = (): void => {}
+  const pulls: Record<string, number> = { 'one\nrefs/heads/alpha': 7, 'one\nrefs/heads/beta': 8, 'two\nrefs/heads/beta': 9 }
   const world = (): ReturnType<typeof prStatusPacing> =>
     prStatusPacing(
       async () => {
         asks++
         clock += took
-        return answer
+        const number = pulls[place]
+        whileAsked()
+        return number === undefined ? null : { number, url: `https://example.invalid/pull/${number}`, reviewState: 'pending' as const }
       },
       () => clock,
       () => interaction,
+      async () => place,
     )
 
   const pacing = world()
   let heard = 0
   const leave = pacing.follow(() => heard++)
+  await pacing.arrive()
   const firstWait = pacing.wait()
   await pacing.ask()
   check('the first footer asks at once and is told the answer', firstWait === 0 && asks === 1 && heard === 1 && pacing.status().number === 7, JSON.stringify({ firstWait, asks, heard, status: pacing.status() }))
 
   leave()
   clock += 20_000
+  await pacing.arrive()
   const backWait = pacing.wait()
   const backStatus = pacing.status().number
   await pacing.ask()
@@ -138,6 +156,46 @@ try {
   interaction = clock
   const wokenGoesOn = await idle.ask()
   check('after an hour without a key it asks nothing and stops, and the next key lets it ask again', idleGoesOn === false && idleAsks === 0 && wokenGoesOn === true && asks === 1, JSON.stringify({ idleGoesOn, idleAsks, wokenGoesOn, asks }))
+
+  asks = 0
+  const moved = world()
+  let told = 0
+  moved.follow(() => told++)
+  await moved.arrive()
+  await moved.ask()
+  const onAlpha = moved.status().number
+  clock += 5_000
+  place = 'one\nrefs/heads/beta'
+  await moved.arrive()
+  const atBeta = { shown: moved.status().number, wait: moved.wait(), told }
+  await moved.ask()
+  const onBeta = moved.status().number
+  clock += 5_000
+  place = 'two\nrefs/heads/beta'
+  await moved.arrive()
+  const atTwo = { shown: moved.status().number, wait: moved.wait() }
+  await moved.ask()
+  const inTwo = moved.status().number
+  check(
+    'a footer that comes back on another branch, or on the same branch of another repository, is shown nothing and told so, asks at once and is given the answer of that place',
+    onAlpha === 7 && atBeta.shown === null && atBeta.wait === 0 && atBeta.told === 2 && onBeta === 8 && atTwo.shown === null && atTwo.wait === 0 && inTwo === 9 && asks === 3,
+    JSON.stringify({ onAlpha, atBeta, onBeta, atTwo, inTwo, asks }),
+  )
+
+  clock += 5_000
+  place = 'one\nrefs/heads/alpha'
+  whileAsked = () => {
+    place = 'one\nrefs/heads/beta'
+  }
+  await moved.ask()
+  whileAsked = () => {}
+  const late = { shown: moved.status().number, wait: moved.wait() }
+  await moved.ask()
+  check(
+    'an answer that comes back after the branch changed is not shown, and the branch it changed to is asked at once',
+    late.shown === null && late.wait === 0 && moved.status().number === 8 && asks === 5,
+    JSON.stringify({ late, shownAfter: moved.status().number, asks }),
+  )
 } finally {
   process.chdir(tmpdir())
   removeScratch(scratch)

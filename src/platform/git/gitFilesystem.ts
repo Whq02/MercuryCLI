@@ -507,6 +507,14 @@ export async function branchIsOnARemote(): Promise<boolean> {
   })
 }
 
+export async function headPlace(): Promise<string> {
+  const gitDir = await resolveGitDir()
+  if (gitDir === null) return getCwd()
+  const head = await readGitHead(gitDir)
+  const at = head === null ? '' : head.type === 'branch' ? `refs/heads/${head.name}` : head.sha
+  return `${gitDir}\n${at}`
+}
+
 
 export async function readWorktreeHeadSha(worktreePath: string): Promise<string | null> {
   try {
