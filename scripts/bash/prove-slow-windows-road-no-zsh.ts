@@ -14,10 +14,6 @@ console.log(' The Windows road starts no zsh, whatever the seam and whatever $SH
 console.log('============================================================')
 
 const ZSH = ['/bin/zsh', '/usr/bin/zsh', '/opt/homebrew/bin/zsh'].find(path => existsSync(path)) ?? null
-if (process.platform === 'win32') {
-  console.log('  [SKIP] this proof walks the Windows road through its seam on a machine that has a zsh; on Windows itself the detector proof holds the order')
-  process.exit(0)
-}
 if (ZSH === null) console.log('  (this machine has no zsh: the legs still run, with $SHELL naming a zsh that is not there)')
 
 const PROBE = 'printf "%s|%s" "${BASH_VERSION:-none}" "${ZSH_VERSION:-none}"'
@@ -54,28 +50,36 @@ function holds(name: string, result: Leg): void {
   if (result.tools.includes('Bash')) check(`${name}: a command through the road runs in no zsh`, result.ran !== null && result.ran.endsWith('|none'), JSON.stringify(result.ran))
 }
 
+const WINDOWS = process.platform === 'win32'
 const ships = (result: Leg): boolean => result.row?.detail.includes('the bash Mercury ships; the Bash tool runs under it') === true && /^5\.[^|]*\|none$/.test(result.ran ?? '')
+const installedServes = (result: Leg): boolean => /^bash 5\.\S* at .+ — found on this machine; the Bash tool runs under it/.test(result.row?.detail ?? '') && /^5\.[^|]*\|none$/.test(result.ran ?? '')
+const locatedServes = (result: Leg): boolean => ships(result) || (WINDOWS && installedServes(result))
+const LOCATED = WINDOWS ? 'the bash the locator finds on this machine serves, or the one Mercury ships where it finds none' : 'the bash Mercury ships serves'
 
-const [pack, locate, noBash, pinned, enginePin, systemPin] = await Promise.all([
-  leg('pack', { MERCURY_WINDOWS_SHELL_ROAD: 'pack' }),
-  leg('locate', { MERCURY_WINDOWS_SHELL_ROAD: 'locate' }),
-  leg('no-bash', { MERCURY_WINDOWS_SHELL_ROAD: 'no-bash' }),
-  leg('pinned-zsh', { MERCURY_WINDOWS_SHELL_ROAD: 'locate', MERCURY_GIT_BASH_PATH: ZSH ?? import.meta.path }),
-  leg('engine-pin', { MERCURY_WINDOWS_SHELL_ROAD: 'pack', MERCURY_SHELL_ENGINE: 'brush' }),
-  leg('system-pin', { MERCURY_WINDOWS_SHELL_ROAD: 'no-bash', MERCURY_SHELL_ENGINE: 'system' }),
-])
+const LEGS: Array<[string, Record<string, string>]> = [
+  ['pack', { MERCURY_WINDOWS_SHELL_ROAD: 'pack' }],
+  ['locate', { MERCURY_WINDOWS_SHELL_ROAD: 'locate' }],
+  ['no-bash', { MERCURY_WINDOWS_SHELL_ROAD: 'no-bash' }],
+  ['pinned-zsh', { MERCURY_WINDOWS_SHELL_ROAD: 'locate', MERCURY_GIT_BASH_PATH: ZSH ?? import.meta.path }],
+  ['engine-pin', { MERCURY_WINDOWS_SHELL_ROAD: 'pack', MERCURY_SHELL_ENGINE: 'brush' }],
+  ['system-pin', { MERCURY_WINDOWS_SHELL_ROAD: 'no-bash', MERCURY_SHELL_ENGINE: 'system' }],
+]
+const ran: Leg[] = []
+if (WINDOWS) for (const [name, env] of LEGS) ran.push(await leg(name, env))
+else ran.push(...(await Promise.all(LEGS.map(([name, env]) => leg(name, env)))))
+const [pack, locate, noBash, pinned, enginePin, systemPin] = ran as [Leg, Leg, Leg, Leg, Leg, Leg]
 
 section(`(1) every value of the seam, with $SHELL naming ${ZSH ?? '/bin/zsh'}`)
 holds('seam pack', pack)
 check('seam pack: the bash Mercury ships serves, and the command runs in its bash 5', ships(pack), JSON.stringify({ row: pack.row, ran: pack.ran }))
 holds('seam locate', locate)
-check('seam locate: with no bash installed where the locator looks, the bash Mercury ships serves', ships(locate), JSON.stringify({ row: locate.row, ran: locate.ran }))
+check(`seam locate: ${WINDOWS ? LOCATED : `with no bash installed where the locator looks, ${LOCATED}`}`, locatedServes(locate), JSON.stringify({ row: locate.row, ran: locate.ran }))
 holds('seam no-bash', noBash)
 check('seam no-bash: the bundled engine serves, or nothing does', noBash.row !== null && (noBash.row.detail.includes('the bundled shell engine') || !noBash.tools.includes('Bash')), JSON.stringify(noBash.row))
 
 section('(2) a pin that names a zsh is not taken for a bash')
 holds('seam locate, MERCURY_GIT_BASH_PATH naming a zsh', pinned)
-check('…it is passed over and named, and the bash Mercury ships serves', ships(pinned) && pinned.row?.detail.includes('did not answer as a bash') === true, JSON.stringify({ row: pinned.row, ran: pinned.ran }))
+check(`…it is passed over and named, and ${LOCATED}`, locatedServes(pinned) && pinned.row?.detail.includes('did not answer as a bash') === true, JSON.stringify({ row: pinned.row, ran: pinned.ran }))
 
 section('(3) the engine pin and the system pin')
 holds('seam pack, MERCURY_SHELL_ENGINE=brush', enginePin)
