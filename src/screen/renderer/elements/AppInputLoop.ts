@@ -124,7 +124,7 @@ export class AppInputLoop {
   private inputBatchIndex = 0
   private inputDrain: ReturnType<typeof setImmediate> | null = null
   private incompleteEscapeTimer: ReturnType<typeof setTimeout> | null = null
-  private lastRead = 0
+  private heldSince: number | null = null
   private loneEscapeGraceUsed = 0
   private lastMouseEventTime = 0
   private lastStdinTime = Date.now()
@@ -173,11 +173,8 @@ export class AppInputLoop {
   }
 
   private handleInput(chunk: string | Buffer | null): void {
-    if (chunk !== null) {
-      this.loneEscapeGraceUsed = 0
-      this.lastRead = nextInputReadSeq()
-    }
-    const read = this.lastRead
+    if (chunk !== null) this.loneEscapeGraceUsed = 0
+    const read = this.heldSince ?? nextInputReadSeq()
 
     const [atoms, nextState] = parseMultipleKeypresses(this.keyParseState, chunk)
     this.keyParseState = nextState
@@ -205,12 +202,13 @@ export class AppInputLoop {
     if (this.inputDrain === null) this.drainInput()
 
     const state = this.keyParseState
-    if (
+    const holds =
       state.incomplete ||
       (state.pendingBytes && state.pendingBytes.length > 0) ||
       state.mode === 'IN_PASTE' ||
       state.heldCR
-    ) {
+    this.heldSince = holds ? read : null
+    if (holds) {
       if (this.incompleteEscapeTimer) stopTimeout(this.incompleteEscapeTimer)
       this.incompleteEscapeTimer = startTimeout(
         this.handleIncompleteFlush,

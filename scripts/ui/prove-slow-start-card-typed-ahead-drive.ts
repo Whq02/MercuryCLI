@@ -40,6 +40,8 @@ const HINT_LEAVE = 'what to change: dispatchBatch in src/screen/renderer/element
 const CTRL_C = '\x03'
 const CTRL_D = '\x04'
 const STOPPED = 'Setup stopped. Run mercury again to finish.'
+const HINT_HELD = 'what to change: handleInput in src/screen/renderer/elements/AppInputLoop.ts gives a key the decoder was holding the number of the read it began in (heldSince), not of the read that finished it'
+const FOCUS_REPORT = '\x1b[I'
 
 let failures = 0
 function check(label: string, cond: boolean, detail = ''): void {
@@ -56,7 +58,7 @@ const shown = (rows: string[] | undefined): string => (rows ?? ['nothing capture
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'start-card-typed-ahead-')))
 
-async function start(tag: string, home: string, cwd: string, sends: unknown[], readyText: string, total: number, slowPaint: boolean): Promise<Start> {
+async function start(tag: string, home: string, cwd: string, sends: unknown[], readyText: string, total: number, slowPaint: boolean, environmentKey = true): Promise<Start> {
   const out = join(scratch, `${tag}.json`)
   const cfgPath = join(scratch, `${tag}.cfg.json`)
   writeFileSync(cfgPath, JSON.stringify({ argv: [NODE, DIST], cols: COLS, rows: ROWS, total, out, title: tag, sends, readyText, readySettleTicks: 1 }))
@@ -71,10 +73,10 @@ async function start(tag: string, home: string, cwd: string, sends: unknown[], r
     MERCURY_DISABLE_NONESSENTIAL_TRAFFIC: '1',
     MERCURY_UPDATE_NOTICE: '0',
     ANTHROPIC_BASE_URL: 'http://127.0.0.1:9',
-    ANTHROPIC_API_KEY: FIXTURE_API_KEY,
     ...(slowPaint ? { MERCURY_FRAME_COST_PAD_MS: String(SLOW_PAINT_MS) } : {}),
   }
-  for (const key of ['MERCURY_HOME', 'MERCURY_DIST', 'MERCURY_CRITTER', 'MERCURY', 'AGENT', 'AI_AGENT', 'MERCURY_HOOK_EVENT', 'ANTHROPIC_AUTH_TOKEN', 'NODE_ENV', 'CI']) delete env[key]
+  for (const key of ['MERCURY_HOME', 'MERCURY_DIST', 'MERCURY_CRITTER', 'MERCURY', 'AGENT', 'AI_AGENT', 'MERCURY_HOOK_EVENT', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'NODE_ENV', 'CI']) delete env[key]
+  if (environmentKey) env.ANTHROPIC_API_KEY = FIXTURE_API_KEY
   pinRecorderTerminal(env)
   const child = spawn(driver.python, [captureEngineEntry(driver, ROOT), cfgPath], { env, cwd, stdio: ['ignore', 'pipe', 'pipe'] })
   child.stdout.resume()
@@ -194,6 +196,46 @@ try {
     check(`the server's card is then painted and still asks, marked where it opens: ${JSON.stringify(next.opensOn)}`, shows(run.marks.get('painted'), next.title) && shows(run.marks.get('painted'), next.opensOn), `the card never came to the screen with that mark (the capture ended by ${run.ended}); the last screen: ${shown(run.marks.get('painted') ?? run.final).slice(0, 500)} · ${HINT}`)
     check(`a key pressed after it is painted is taken: ${JSON.stringify(next.movedTo)}`, shows(run.marks.get('moved'), next.movedTo), `the last screen: ${shown(run.marks.get('moved') ?? run.final).slice(0, 500)} · ${HINT}`)
     check('no MCP server is approved for the project', !existsSync(written), `.mercury/settings.local.json was written: ${existsSync(written) ? readFileSync(written, 'utf8').slice(0, 300) : ''} · ${HINT}`)
+  }
+
+  section('§6 an Enter the window is still holding when the next card is painted does not answer it')
+  {
+    const at = world('held-server', true)
+    const sealed = await start('sealed-held', at.home, at.cwd, [], 'New Session', 150, false)
+    mkdirSync(join(at.cwd, '.mercury'), { recursive: true })
+    writeFileSync(join(at.cwd, '.mercury', 'mcp.json'), JSON.stringify({ mcpServers: { demo: { command: 'true', args: [] } } }))
+    const title = 'MCP servers may execute code'
+    const run = await start('held-server', at.home, at.cwd, [
+      { requireAwait: true, awaitText: '› Use these settings', repeatEveryTicks: 3, data: UP, mark: 'first-card' },
+      { afterPrevTicks: 1, data: `${ENTER}y${ENTER}`, mark: 'typed' },
+      { requireAwait: true, awaitText: '↵ confirm · esc reject', data: FOCUS_REPORT, mark: 'seen' },
+      { requireAwait: true, awaitText: '❯ 3. Continue without this MCP server', repeatEveryTicks: 3, data: END, mark: 'moved' },
+    ], '❯ 3. Continue without this MCP server', 120, false)
+    const typed = run.marks.get('typed')
+    const written = join(at.cwd, '.mercury', 'settings.local.json')
+    check('the server\'s card: the scene is a first start, then .mercury/mcp.json, then "Project settings changed" marked on "Use these settings"', sealed.status === 0 && shows(typed, 'Project settings changed') && shows(typed, '› Use these settings') && !shows(typed, title), `status ${sealed.status}; the screen at the keys: ${shown(typed).slice(0, 500)}`)
+    check('the server\'s card: Enter, y and Enter are typed at the first card in one go, and when the whole of the server\'s card is on the screen the window is sent a focus report', shows(run.marks.get('seen'), title) && shows(run.marks.get('seen'), '↵ confirm · esc reject'), `the server's card never came to the screen (the capture ended by ${run.ended}); the last screen: ${shown(run.final).slice(0, 500)}`)
+    check('the server\'s card: the second Enter, held back when it was read, approves no MCP server', !existsSync(written), `.mercury/settings.local.json was written: ${existsSync(written) ? readFileSync(written, 'utf8').slice(0, 300) : ''} · ${HINT_HELD}`)
+    check('the server\'s card: it still asks, and a key pressed now is taken: "❯ 3. Continue without this MCP server"', shows(run.marks.get('moved'), '❯ 3. Continue without this MCP server'), `the last screen: ${shown(run.marks.get('moved') ?? run.final).slice(0, 500)} · ${HINT_HELD}`)
+  }
+  {
+    const home = join(scratch, 'held-trust', 'home')
+    const cwd = join(scratch, 'held-trust', 'project')
+    mkdirSync(home, { recursive: true })
+    mkdirSync(cwd, { recursive: true })
+    const run = await start('held-trust', home, cwd, [
+      { requireAwait: true, awaitText: 'Choose your theme', awaitSettleTicks: 3, data: ENTER },
+      { requireAwait: true, awaitText: 'sign in · 2/', awaitSettleTicks: 3, data: 's' },
+      { requireAwait: true, awaitText: 'guardrails · 3/4', awaitSettleTicks: 3, data: `${ENTER}y${ENTER}`, mark: 'typed' },
+      { requireAwait: true, awaitText: '↵ select · esc exit', data: FOCUS_REPORT, mark: 'seen' },
+      { requireAwait: true, awaitText: '❯ 2. No, exit', repeatEveryTicks: 3, data: END, mark: 'moved' },
+    ], '❯ 2. No, exit', 150, false, false)
+    const typed = run.marks.get('typed')
+    const config = existsSync(join(home, '.mercury.json')) ? readFileSync(join(home, '.mercury.json'), 'utf8') : ''
+    check('the trust card: the scene is a first run walked to its last card before trust, "guardrails · 3/4"', shows(typed, 'guardrails · 3/4') && !shows(typed, 'Trust this folder?'), `the screen at the keys: ${shown(typed).slice(0, 500)} · ${shown(run.final).slice(0, 300)}`)
+    check('the trust card: Enter, y and Enter are typed at the guardrails card in one go, and when the whole of "Trust this folder?" is on the screen the window is sent a focus report', shows(run.marks.get('seen'), 'Trust this folder?') && shows(run.marks.get('seen'), '↵ select · esc exit'), `the trust card never came to the screen (the capture ended by ${run.ended}); the last screen: ${shown(run.final).slice(0, 500)}`)
+    check('the trust card: the second Enter, held back when it was read, does not trust the folder', !config.includes('hasTrustDialogAccepted') && !config.includes(cwd), `the home's config: ${config.replace(/\s+/g, ' ').slice(0, 400)} · ${HINT_HELD}`)
+    check('the trust card: it still asks, and a key pressed now is taken: "❯ 2. No, exit"', shows(run.marks.get('moved'), '❯ 2. No, exit'), `the last screen: ${shown(run.marks.get('moved') ?? run.final).slice(0, 500)} · ${HINT_HELD}`)
   }
 } finally {
   removeScratch(scratch)
