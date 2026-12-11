@@ -6,6 +6,7 @@ import { readSessionWorkers, sessionOwnedByLiveWorker } from '../../daemon/conco
 import type { PermissionMode } from '../../../sdk/src/door.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { posixProcessTableSupported } from '../../platform/host-os/processes.js'
+import { sessionJobMaker, sessionJobsHolding } from '../../platform/processes/sessionJob.js'
 
 const name = z.string().trim().min(1).max(200).regex(/^[^\x00-\x1f\x7f]+$/)
 const secret = z.string().regex(/^[A-Za-z0-9._~+\/-]{32,}={0,2}$/)
@@ -47,6 +48,15 @@ export async function launchingSession(cwd: string): Promise<string | undefined>
   const workers = Object.values(readSessionWorkers()).filter(row => row.endedAt === undefined && row.workspaceId === cwd)
   const direct = workers.find(row => row.pid === process.ppid)
   if (direct && sessionOwnedByLiveWorker(direct.sessionId)) return direct.sessionId
+  if (process.platform === 'win32') {
+    const jobs = sessionJobsHolding(process.pid)
+    const makers = 'names' in jobs ? jobs.names.flatMap(job => sessionJobMaker(job) ?? []).sort((a, b) => b.madeAtMs - a.madeAtMs) : []
+    for (const maker of makers) {
+      const owner = workers.find(row => row.pid === maker.pid)
+      if (owner && sessionOwnedByLiveWorker(owner.sessionId)) return owner.sessionId
+    }
+    return undefined
+  }
   if (!posixProcessTableSupported() || workers.length === 0) return undefined
   const { collectPosixProcessTable } = await import('../../daemon/process-sweep/processSweepPosix.js')
   const table = await collectPosixProcessTable({ waitMs: 4000, recordedPids: workers.flatMap(row => row.pid ? [row.pid] : []) })

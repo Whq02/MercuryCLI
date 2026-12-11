@@ -9,7 +9,7 @@ import { processArguments, processHome } from './peerProcess.js'
 import { SHELL_PARENT_GUARD } from '../shell/parentGuard.js'
 import { powerShellPath } from '../shell/powershellDetection.js'
 import { inspectSessionArgs } from '../../boot/sessionArgs.js'
-import { sessionJobMaker, sessionJobsHolding, sessionOfJob } from './sessionJob.js'
+import { sessionJobMaker, sessionJobsHolding, sessionOfJob, type SessionJobMaker } from './sessionJob.js'
 
 const ANCESTOR_DEPTH = 64
 const READ_TIMEOUT_MS = 5000
@@ -123,8 +123,13 @@ async function insideMercury(): Promise<string | null> {
   if (process.platform === 'win32') {
     const jobs = sessionJobsHolding(process.pid)
     if ('reason' in jobs) return `whether it runs under a Mercury session cannot be told (${jobs.reason})`
-    const holder = (await jobsAboveTheAnswerer(jobs.names))[0]
-    return holder === undefined ? null : `it runs under Mercury session ${sessionOfJob(holder)}`
+    const above = await jobsAboveTheAnswerer(jobs.names)
+    const unnamed = above.find(job => sessionJobMaker(job) === null)
+    if (unnamed !== undefined) return `it runs under Mercury session ${sessionOfJob(unnamed)}`
+    const makers = above.flatMap(job => sessionJobMaker(job) ?? [])
+    const holder = makerOnRecord(makers) ?? (await makerHoldingASession(makers))
+    if (typeof holder === 'string') return `whether it runs under a Mercury session cannot be told (${holder})`
+    return holder === null ? null : `it runs under Mercury session ${holder}`
   }
   const table = await processTable()
   if (table === null) return UNREADABLE
@@ -173,7 +178,12 @@ export async function judgePeer(peer: PeerProcess, runnerSession: (pid: number) 
     const held = heldByJob(peer, runnerSession)
     if (held === null) return { inside: null, session: null }
     if ('unread' in held) return { inside: `whether it runs under a Mercury session cannot be told (${held.unread})`, session: null }
-    return 'runner' in held ? { inside: `it runs under runner ${held.runner} of this daemon`, session: held.session } : { inside: underCommandOfThisHome(held.command), session: null }
+    if ('runner' in held) return { inside: `it runs under runner ${held.runner} of this daemon`, session: held.session }
+    const command = await makerHoldingASession(held.makers)
+    if (typeof command === 'string') return { inside: `whether it runs under a Mercury session cannot be told (${command})`, session: null }
+    if (command !== null) return { inside: underCommandOfThisHome(command), session: null }
+    const session = makerOnRecord(held.makers)
+    return { inside: session === undefined ? null : `it runs under Mercury session ${session}`, session: null }
   }
   const table = await processTable()
   if (table === null) return { inside: UNREADABLE, session: null }
@@ -294,6 +304,39 @@ export async function hostRefusal(host: PeerProcess): Promise<string | null> {
 }
 
 const SESSION_COMMANDS: ReadonlySet<string | undefined> = new Set(['run', 'runner', 'daemon'])
+const holdsASession = (words: readonly string[], parentOfAToolShell: boolean): boolean => parentOfAToolShell || SESSION_COMMANDS.has(inspectSessionArgs(words).command)
+
+function makerOnRecord(makers: readonly SessionJobMaker[]): number | undefined {
+  const sessions = recordedSessionStarts()
+  return makers.find(maker => {
+    const recorded = sessions.get(maker.pid)
+    return recorded !== undefined && maker.madeAtMs <= recorded.startedAt + START_CLOCK_SLACK_MS
+  })?.pid
+}
+
+async function makerHoldingASession(makers: readonly SessionJobMaker[]): Promise<number | string | null> {
+  if (makers.length === 0) return null
+  if (process.argv[1] === undefined) return 'this process cannot name its own program'
+  const program = basename(process.argv[1])
+  const read = await cim(`Get-CimInstance Win32_Process -Filter "${makers.map(maker => `ProcessId=${maker.pid} or ParentProcessId=${maker.pid}`).join(' or ')}" | ForEach-Object { '{0} {1} {2} {3}' -f $_.ProcessId, $_.ParentProcessId, ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds(), ($_.CommandLine -replace '[\\r\\n]+', ' ') }`)
+  if (read.code !== 0) return 'the Mercury commands that made the jobs it runs in could not be read'
+  const rows = read.stdout.split(/\r?\n/).flatMap(line => {
+    const [, pid, ppid, startedAt, words = ''] = /^(\d+) (\d+) (\d+) ?(.*)$/.exec(line.trim()) ?? []
+    return pid === undefined ? [] : [{ pid: Number(pid), ppid: Number(ppid), startedAt: Number(startedAt), argv: wordsOf(words) }]
+  })
+  let ended: number | undefined
+  for (const maker of makers) {
+    const own = rows.find(row => row.pid === maker.pid)
+    if (own === undefined || own.startedAt > maker.madeAtMs + START_CLOCK_SLACK_MS) {
+      ended ??= maker.pid
+      continue
+    }
+    const at = own.argv.findIndex(word => basename(word) === program)
+    const parentOfAToolShell = rows.some(row => row.ppid === maker.pid && row.startedAt >= own.startedAt && row.argv.includes(SHELL_PARENT_GUARD))
+    if (at < 0 || holdsASession(own.argv.slice(at + 1), parentOfAToolShell)) return maker.pid
+  }
+  return ended === undefined ? null : `Mercury command ${ended} of this home made a job it runs in and has ended`
+}
 
 async function underThisHome(table: Map<number, ProcessRow>, pid: number): Promise<string | null> {
   const rows = await above(table, pid)
@@ -301,7 +344,7 @@ async function underThisHome(table: Map<number, ProcessRow>, pid: number): Promi
   const home = directoryIdentity(getMercuryHome()).key
   const shellParents = new Set(rows.filter(forebear => forebear.argv.includes(SHELL_PARENT_GUARD)).map(guard => table.get(guard.pid)?.ppid))
   for (const forebear of rows) {
-    if (forebear.words === null || !(shellParents.has(forebear.pid) || SESSION_COMMANDS.has(inspectSessionArgs(forebear.words).command))) continue
+    if (forebear.words === null || !holdsASession(forebear.words, shellParents.has(forebear.pid))) continue
     const its = forebear.pid === process.pid ? getMercuryHome() : processHome(forebear.pid)
     if (its === null) return `the home of Mercury command ${forebear.pid}, which it runs under, could not be read, so it cannot be told apart from a Mercury session`
     if (directoryIdentity(its).key === home) return underCommandOfThisHome(forebear.pid)
