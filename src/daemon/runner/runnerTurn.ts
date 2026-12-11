@@ -26,6 +26,7 @@ import { runWithWorkload } from '../../models/roads/workloadContext.js'
 import type { MCPServerConnection } from '../../integrations/mcp-shapes/mcpServerRecords.js'
 import { processMainOwner } from '../../engine/run-owner/resolveOwner.js'
 import { declareRosterChange } from '../../models/roads/toolEconomy.js'
+import { withCodeModeWords } from '../../engine/system-prompt/codeMode.js'
 import { getSessionId } from '../../boot/process-state/processState.js'
 import { sessionFactsOf, ask } from '../../engine/rows/turn.js'
 import { getCwd } from '../../platform/files/cwd.js'
@@ -284,7 +285,7 @@ export async function runTurn(command: QueuedCommand, batch: QueuedCommand[], on
         getReadFileCache,
         setReadFileCache,
         customSystemPrompt: options.systemPrompt,
-        appendSystemPrompt: options.appendSystemPrompt,
+        appendSystemPrompt: withCodeModeWords(options.appendSystemPrompt),
         getAppState,
         setAppState,
         abortController: turnAbort,
