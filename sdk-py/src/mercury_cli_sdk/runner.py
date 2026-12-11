@@ -325,7 +325,7 @@ class MercurySession(Settles, TypedRequests):
             if not unsettled(): return
             try: facts = await self.request('session/facts')
             except Exception: return
-            if not unsettled() or any(item.get('uuid') == wait.id for item in facts['queue']): return
+            if not unsettled() or any(item.get('uuid') == wait.id for item in facts.get('queue') or []): return
             wait.handles.append(loop.call_later(FOLD_GRACE_SECONDS, give_up))
         wait.handles.append(loop.call_later(0, lambda: wait.tasks.append(asyncio.create_task(probe()))))
 

@@ -278,7 +278,7 @@ export class MercurySession implements AsyncIterable<StreamRow> {
     wait.timers.push(setTimeout(() => {
       if (!unsettled()) return
       this.request('session/facts', {}).then(facts => {
-        if (!unsettled() || facts.queue.some(item => item.uuid === wait.id)) return
+        if (!unsettled() || (facts.queue ?? []).some(item => item.uuid === wait.id)) return
         wait.timers.push(setTimeout(() => { if (unsettled()) wait.fail(new MercuryError(foldedPromptWords(outcome.turn, outcome.status), null)) }, FOLD_GRACE_MS))
       }, () => undefined)
     }, 0))
