@@ -14,6 +14,7 @@ export const RPC_METHOD_NOT_FOUND = -32601 as const
 export const RPC_NOT_INITIALIZED = -32002 as const
 export const RPC_PARSE_ERROR = -32700 as const
 export const RPC_REFUSED = -32010 as const
+export const FEATURE_FLOORS = { perTurnSchema: '1.0.0-beta.41', fileCheckpoints: '1.0.0-beta.41' } as const
 export type SessionFactsResult = {
   model: {
     effective: string

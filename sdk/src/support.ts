@@ -1,7 +1,6 @@
 import { MercuryError } from './errors.js'
-import type { ResultOf } from './wire.js'
+import { FEATURE_FLOORS, type ResultOf } from './wire.js'
 
-export const FEATURE_FLOORS = { perTurnSchema: '1.0.0-beta.41', fileCheckpoints: '1.0.0-beta.41' } as const
 export type RunnerFeature = keyof typeof FEATURE_FLOORS
 export type RunnerSupport = { readonly [F in RunnerFeature]: boolean }
 const FEATURE_WORDS: Record<RunnerFeature, string> = { perTurnSchema: 'per-turn schema', fileCheckpoints: 'file checkpoints' }

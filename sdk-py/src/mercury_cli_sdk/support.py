@@ -2,8 +2,8 @@ from __future__ import annotations
 import re
 from typing import Any, Literal, Mapping, TypedDict
 from .errors import MercuryError
+from .generated import FEATURE_FLOORS
 
-FEATURE_FLOORS: dict[str, str] = {'per_turn_schema': '1.0.0-beta.41', 'file_checkpoints': '1.0.0-beta.41'}
 RunnerFeature = Literal['per_turn_schema', 'file_checkpoints']
 _FEATURE_WORDS: dict[str, str] = {'per_turn_schema': 'per-turn schema', 'file_checkpoints': 'file checkpoints'}
 _VERSION = re.compile(r'^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$')
