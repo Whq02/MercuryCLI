@@ -22,7 +22,7 @@ Built and tested with Mercury 1.1.6.
 - The `mode` of `rewind` is `Literal['code', 'conversation', 'both']` and `RUNNER_PROTOCOL` is `Literal[1]`: a `str` variable passed as `mode` needs narrowing.
 - `is_retryable_outcome` no longer says yes to the catch-all error class `model`: `rate_limit`, `server`, `idle_timeout` and `cut` remain.
 - `row_of` and `parse_row` read a row as the package itself reads it: a member of a known kind that they do not list passes. To hold a recorded row strictly, use `validate(ROW_SCHEMAS[type], row)`.
-- The words of `Issue.message` carry the value found (`expected string, found number`); code that matched the earlier words needs the new ones.
+- The words of `Issue.message` carry the value found (`expected string, found number 5`); code that matched the earlier words needs the new ones.
 - If you match `HostNotificationName`, `RunnerRequestName`, `REFUSAL_KINDS` or the `authorRole` of a `session/facts` board event to the last member, name the new ones: `extensions/changed`, `cloud_seat/ask`, `trust` and `project`, and `cloud`.
 
 ### Added
@@ -36,6 +36,8 @@ Built and tested with Mercury 1.1.6.
 - `AgentDefinition` has `outputSchema` and `schemaMode`; `define_agent` names the field that is missing or wrong, and takes a description or prompt of spaces alone as Mercury does.
 - What a handler hands back of what it was asked is read as it was received: returning an ask's `suggestions` as `rules` works with a member the package does not list. `MercuryWireError` has `sent`, true when the message at fault is one the host was about to send.
 - A caller's schema: `patternProperties` beside `additionalProperties: false` refuses no key, and `prefixItems` is read by position.
+- Params or an input row that are not what the wire takes are refused before anything is sent, with a `MercuryWireError` whose `sent` is true and whose message names the method or the row, the place and the value: `turn/interrupt: the params are not what the method takes: hard: expected boolean, found string "yes"`.
+- On Linux, when Mercury's Node cannot start for want of the `libatomic` library, the error names the package to install.
 - When a command is not found and the `env` option given has no `PATH`, the error says so and shows how to keep the host's environment.
 - `text_block` returns `InputBlockText` and `image_block` returns `InputBlockImage`; `allow_permission` and `deny_permission` return `PermissionRequestResultAllow` and `PermissionRequestResultDeny`. A prompt of blocks may be any sequence: a tuple works.
 - A failed `run_sync` raises the error of the run alone.
