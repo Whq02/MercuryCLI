@@ -31,7 +31,7 @@ native bare spellings (prefixes and class aliases).
 | `openrouter` | `openrouter/<vendor-slug>` (qualified; stripped because OpenRouter ids are vendor/model slugs, so the namespace disambiguates them) | OpenRouter |
 | `orcarouter` | `orcarouter/<vendor>/<model>` or `orcarouter/<alias>`; named routers use `orcarouter/orcarouter/<name>` | OrcaRouter |
 | `huggingface` | `huggingface/<org>/<model>[:provider\|:policy]` (qualified) | Hugging Face |
-| `local` | `local/<model>` (qualified; the model as the discovered local server lists it, or its GGUF file's name without `.gguf` when the server lists a path) | Local models |
+| `local` | `local/<model>` (qualified; the model as the discovered local server lists it, or its GGUF file's name without `.gguf` when the server lists a path; when two servers list the same model the id names the server, `local/ollama/<model>`, and when two servers of one kind do, its address too, `local/llamacpp@127.0.0.1:8081/<model>`) | Local models |
 | `mistral` | `mistral-*`, `ministral-*`, `codestral-*`, `zai-glm-*`, the hosted id `deepseek-v4-1-flash-1017`, alias `mistral` (the embedding, OCR, moderation and audio ids refuse here) | Mistral |
 | `nous` | `nous/<vendor>/<model>` (qualified; stripped because the Portal's ids are vendor/model slugs, so the namespace disambiguates them; the `~vendor/<name>-latest` alias rows ride the same way) | Nous Portal |
 | `zen` | `zen/<model-id>` (qualified; stripped before the request is sent because the gateway's own ids are bare vendor names such as `glm-5.3` or `gpt-5.5`, so the namespace tells a Zen row from the native family's) | OpenCode Zen |
@@ -1132,7 +1132,7 @@ token, the tools weighed as the request carries them, with the non-deferred
 schemas in full and the rest by name; anything closer is sent, and the server
 decides). The window a local
 model is served with is a setting inside Mercury (`/config` → Local model
-window, per model): `auto` (unset) chooses the biggest of 32k · 64k · 128k · 256k or the model's
+window, per model and per server): `auto` (unset) chooses the biggest of 32k · 64k · 128k · 256k or the model's
 exact trained maximum, never above the trained maximum, whose projected load (the weights plus
 the KV cache of the layers that keep one; a hybrid such as Qwen 3.5/3.8
 states `full_attention_interval` in its own metadata so one layer in four

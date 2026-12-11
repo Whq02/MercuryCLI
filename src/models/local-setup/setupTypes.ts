@@ -122,7 +122,7 @@ export interface SetupIo {
   parallelSlots?: number
   cacheType?: string
   readTruth?: () => Promise<LocalServerTruth>
-  writeWindow?: (tag: string, window: number) => void
+  writeWindow?: (root: string, tag: string, window: number) => void
   focusedConnector?: () => SessionModelDoor
   currentModel?: () => string | null | undefined
   setAppState?: SessionModelSetter

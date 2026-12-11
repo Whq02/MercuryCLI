@@ -12,8 +12,19 @@ const LOCAL_WINDOW_STEP = 16_384
 export const LOCAL_WINDOW_CHOICES: readonly LocalWindowSetting[] = ['server', 32_768, 65_536, 131_072, 'max']
 const LOCAL_WINDOW_AUTO_CEILING = 131_072
 
-function localWindowSettingKey(record: Pick<LocalModelRecord, 'id'>): string {
+export type LocalEndpointRecord = Pick<LocalModelRecord, 'id' | 'server' | 'baseUrl'>
+
+function localWindowSettingKey(record: LocalEndpointRecord): string {
+  return `${LOCAL_MODEL_PREFIX}${record.server}@${record.baseUrl.replace(/\/v1$/, '')}/${record.id}`
+}
+
+function localSettingBeforeEndpoints(record: Pick<LocalModelRecord, 'id'>): string {
   return `${LOCAL_MODEL_PREFIX}${record.id}`
+}
+
+function storedLocalSetting(stored: Record<string, unknown> | undefined, record: LocalEndpointRecord): unknown {
+  const key = localWindowSettingKey(record)
+  return stored !== undefined && Object.hasOwn(stored, key) ? stored[key] : stored?.[localSettingBeforeEndpoints(record)]
 }
 
 export function parseLocalWindowSetting(raw: unknown): LocalWindowSetting | undefined {
@@ -29,14 +40,14 @@ export function parseLocalWindowSetting(raw: unknown): LocalWindowSetting | unde
   return undefined
 }
 
-export function localWindowSettingOf(record: Pick<LocalModelRecord, 'id'>, config: { localModelWindows?: Record<string, unknown> } = getGlobalConfig()): LocalWindowSetting | undefined {
-  return parseLocalWindowSetting(config.localModelWindows?.[localWindowSettingKey(record)])
+export function localWindowSettingOf(record: LocalEndpointRecord, config: { localModelWindows?: Record<string, unknown> } = getGlobalConfig()): LocalWindowSetting | undefined {
+  return parseLocalWindowSetting(storedLocalSetting(config.localModelWindows, record))
 }
 
 const LOCAL_BATCH_DEFAULT = 2048
 
-export function localBatchSettingOf(record: Pick<LocalModelRecord, 'id'>, config: { localModelBatch?: Record<string, unknown> } = getGlobalConfig()): number | undefined {
-  const raw = config.localModelBatch?.[localWindowSettingKey(record)]
+export function localBatchSettingOf(record: LocalEndpointRecord, config: { localModelBatch?: Record<string, unknown> } = getGlobalConfig()): number | undefined {
+  const raw = storedLocalSetting(config.localModelBatch, record)
   return typeof raw === 'number' && Number.isFinite(raw) && raw >= 32 ? Math.floor(raw) : undefined
 }
 
@@ -52,7 +63,7 @@ export interface LocalRunnerKnobs {
   numBatch: number
 }
 
-export function heldLocalKnobs(record: Pick<LocalModelRecord, 'id' | 'server'>): LocalRunnerKnobs {
+export function heldLocalKnobs(record: LocalEndpointRecord): LocalRunnerKnobs {
   const window = heldLocalWindow(record)?.window
   return { ...(window !== undefined ? { numCtx: window } : {}), numBatch: chooseLocalBatch(localBatchSettingOf(record), window) }
 }
@@ -61,12 +72,13 @@ export function localWindowFits(window: number | undefined, estTokens: number): 
   return window === undefined || estTokens + LOCAL_OUTPUT_FLOOR <= window
 }
 
-export function writeLocalWindowSetting(record: Pick<LocalModelRecord, 'id'>, setting: LocalWindowSetting | undefined, save: typeof saveGlobalConfig = saveGlobalConfig): void {
+export function writeLocalWindowSetting(record: LocalEndpointRecord, setting: LocalWindowSetting | undefined, save: typeof saveGlobalConfig = saveGlobalConfig): void {
   const key = localWindowSettingKey(record)
   save(config => {
     const next = { ...(config.localModelWindows ?? {}) }
-    if (setting === undefined) delete next[key]
-    else next[key] = setting
+    if (setting !== undefined) next[key] = setting
+    else if (Object.hasOwn(next, localSettingBeforeEndpoints(record))) next[key] = 'auto'
+    else delete next[key]
     return { ...config, localModelWindows: next }
   })
   bumpCatalogueEpoch()
@@ -212,15 +224,15 @@ export interface HeldLocalWindow extends LocalWindowDecision {
 
 const held = new Map<string, HeldLocalWindow>();
 
-function holdKey(record: Pick<LocalModelRecord, 'id' | 'server'>): string {
-  return `${record.server}/${record.id}`
+function holdKey(record: LocalEndpointRecord): string {
+  return `${record.server}@${record.baseUrl}/${record.id}`
 }
 
-export function heldLocalWindow(record: Pick<LocalModelRecord, 'id' | 'server'>): HeldLocalWindow | undefined {
+export function heldLocalWindow(record: LocalEndpointRecord): HeldLocalWindow | undefined {
   return held.get(holdKey(record))
 }
 
-function setHeld(record: Pick<LocalModelRecord, 'id' | 'server'>, hold: HeldLocalWindow | undefined): void {
+function setHeld(record: LocalEndpointRecord, hold: HeldLocalWindow | undefined): void {
   const key = holdKey(record)
   const before = held.get(key)
   if (hold === undefined) held.delete(key)
@@ -234,20 +246,20 @@ export function adoptableLocalWindow(hold: Pick<HeldLocalWindow, 'window' | 'set
   return localWindowFits(resident, estTokens)
 }
 
-export function adoptLocalWindow(record: Pick<LocalModelRecord, 'id' | 'server'>, hold: HeldLocalWindow, resident: number): HeldLocalWindow {
+export function adoptLocalWindow(record: LocalEndpointRecord, hold: HeldLocalWindow, resident: number): HeldLocalWindow {
   const adopted: HeldLocalWindow = { ...hold, window: resident, reason: 'srv', words: `${fmt(resident)} · the window the server already holds this model at — adopted, so the runner is not reloaded`, adopted: true }
   setHeld(record, adopted)
   return adopted
 }
 
-export function releaseOutgrownLocalWindow(record: Pick<LocalModelRecord, 'id' | 'server'>, estTokens: number): boolean {
+export function releaseOutgrownLocalWindow(record: LocalEndpointRecord, estTokens: number): boolean {
   const hold = held.get(holdKey(record))
   if (hold === undefined || hold.adopted !== true || localWindowFits(hold.window, estTokens)) return false
   setHeld(record, undefined)
   return true
 }
 
-export type LocalWindowDecisionRecord = Pick<LocalModelRecord, 'id' | 'server' | 'modelMaxContext' | 'modelfileContext' | 'weightsBytes' | 'geometry' | 'contextWindow' | 'servedBytes' | 'loaded'>
+export type LocalWindowDecisionRecord = Pick<LocalModelRecord, 'id' | 'server' | 'baseUrl' | 'modelMaxContext' | 'modelfileContext' | 'weightsBytes' | 'geometry' | 'contextWindow' | 'servedBytes' | 'loaded'>
 
 export function localWindowHeldUnread(hold: Pick<HeldLocalWindow, 'setting' | 'reason' | 'adopted'>, record: Pick<LocalModelRecord, 'modelfileContext'>): boolean {
   return hold.setting === undefined && hold.reason !== 'set' && hold.adopted !== true && record.modelfileContext !== undefined
@@ -359,7 +371,7 @@ export function localWindowRoomWords(record: LocalWindowFitRecord, setting: Loca
   return fit === undefined || window === undefined ? undefined : localWindowRoomWarning(fit, window)
 }
 
-export type LocalWindowWordsRecord = Pick<LocalModelRecord, 'id' | 'server' | 'modelMaxContext' | 'modelfileContext' | 'contextWindow' | 'servedBytes' | 'weightsBytes' | 'geometry'>
+export type LocalWindowWordsRecord = Pick<LocalModelRecord, 'id' | 'server' | 'baseUrl' | 'modelMaxContext' | 'modelfileContext' | 'contextWindow' | 'servedBytes' | 'weightsBytes' | 'geometry'>
 
 export function localWindowValueWords(record: LocalWindowWordsRecord, setting: LocalWindowSetting | undefined = localWindowSettingOf(record), truth: LocalServerTruth | null = localWindowTruth()): string {
   const application = localWindowApplication(record)
