@@ -771,11 +771,11 @@ section('Leg 5 (Classes 1 & 2): lawful info, fault->lawful stays warn, compactio
   const session = bootLead(world, ['--sovereign', '--model', MODEL], [])
   try {
     session.submit('Turn 1')
-    await session.waitFor('T1', () => session.stdout().includes('T1'), 60_000)
+    await session.waitFor('T1', () => session.stdout().includes('"answer":"T1"'), 60_000)
     session.submit('Turn 2')
-    await session.waitFor('T2', () => session.stdout().includes('T2'), 60_000)
+    await session.waitFor('T2', () => session.stdout().includes('"answer":"T2"'), 60_000)
     session.submit('Turn 3')
-    await session.waitFor('T3', () => session.stdout().includes('T3'), 60_000)
+    await session.waitFor('T3', () => session.stdout().includes('"answer":"T3"'), 60_000)
     check('class12: session ends cleanly', (await session.end()) === 0, session.stderr().slice(-300))
     const ledger = readLedger(config)
     check(

@@ -26,6 +26,16 @@ type World = { name: string; settings: unknown; argv?: string[]; locked?: boolea
 const BADGE = /mode on \(shift\+tab to cycle\)|flow on \(shift\+tab to cycle\)/
 const scratch = mkdtempSync(join(tmpdir(), 'seat-permission-mode-'))
 
+function seatModes(factsDir: string): string[] {
+  try {
+    return readdirSync(factsDir)
+      .filter(name => name.endsWith('.json'))
+      .map(name => String((JSON.parse(readFileSync(join(factsDir, name), 'utf8')) as { permissionMode?: unknown }).permissionMode))
+  } catch {
+    return []
+  }
+}
+
 async function bornIn(world: World): Promise<{ modes: string[]; screen: string; detail: string }> {
   const root = join(scratch, world.name)
   const home = join(root, 'home')
@@ -52,6 +62,8 @@ async function bornIn(world: World): Promise<{ modes: string[]; screen: string; 
       readySettleTicks: 10,
     }),
   )
+  const factsDir = join(home, 'daemon', 'session-facts')
+  let modes: string[] = []
   const log = await new Promise<string>(done => {
     const engine = spawn(driver.python, ['scripts/ui/vshot.py', join(root, 'capture.json')], {
       env: {
@@ -73,17 +85,18 @@ async function bornIn(world: World): Promise<{ modes: string[]; screen: string; 
     engine.stdout.on('data', chunk => (text += String(chunk)))
     engine.stderr.on('data', chunk => (text += String(chunk)))
     const ceiling = setTimeout(() => engine.kill('SIGKILL'), vshotBudgetMs(120_000))
-    engine.on('error', err => {
+    const whileTheWindowIsOpen = setInterval(() => {
+      const seen = seatModes(factsDir)
+      if (seen.length > 0) modes = seen
+    }, 100)
+    const ended = (said: string): void => {
       clearTimeout(ceiling)
-      done(`error: ${String(err)}`)
-    })
-    engine.on('close', code => {
-      clearTimeout(ceiling)
-      done(`exit ${code}: ${text.trim().split('\n').slice(-3).join(' | ')}`)
-    })
+      clearInterval(whileTheWindowIsOpen)
+      done(said)
+    }
+    engine.on('error', err => ended(`error: ${String(err)}`))
+    engine.on('close', code => ended(`exit ${code}: ${text.trim().split('\n').slice(-3).join(' | ')}`))
   })
-  const factsDir = join(home, 'daemon', 'session-facts')
-  const modes = existsSync(factsDir) ? readdirSync(factsDir).map(name => String((JSON.parse(readFileSync(join(factsDir, name), 'utf8')) as { permissionMode?: unknown }).permissionMode)) : []
   const screen = existsSync(out) ? (JSON.parse(readFileSync(out, 'utf8')) as { grid: Array<Array<{ c: string }>> }).grid.map(row => row.map(cell => cell.c).join('').trimEnd()).join('\n') : ''
   reapDaemonFoldersSync([root])
   return { modes, screen, detail: log }
