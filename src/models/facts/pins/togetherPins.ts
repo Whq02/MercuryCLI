@@ -20,7 +20,7 @@ interface TogetherDisplayPin {
 export const TOGETHER_DISPLAY_PINS: readonly TogetherDisplayPin[] = [
   { id: 'moonshotai/Kimi-K3', displayName: 'Kimi K3', contextWindow: 1_048_576, costInPerMtok: 3, cachedInPerMtok: 0.3, costOutPerMtok: 15, thinking: 'toggle', images: true },
   { id: 'moonshotai/Kimi-K3.1-Pro', displayName: 'Kimi K3.1 Pro', observedAt: '2026-12-09', source: 'https://docs.together.ai/docs/serverless/models', contextWindow: 1_048_576, costInPerMtok: 2, cachedInPerMtok: 0.2, costOutPerMtok: 10, thinking: 'none', images: true },
-  { id: 'zai-org/GLM-5.3', displayName: 'GLM 5.3', contextWindow: 1_048_575, costInPerMtok: 1.4, cachedInPerMtok: 0.26, costOutPerMtok: 4.4, thinking: 'toggle' },
+  { id: 'zai-org/GLM-5.3', displayName: 'GLM 5.3', observedAt: '2026-12-11', source: 'https://docs.together.ai/docs/serverless/models', contextWindow: 1_048_575, costInPerMtok: 1.26, cachedInPerMtok: 0.234, costOutPerMtok: 3.96, thinking: 'toggle' },
   { id: 'zai-org/GLM-5.3-Flash', displayName: 'GLM 5.3 Flash', contextWindow: 1_048_575, costInPerMtok: 0.15, cachedInPerMtok: 0.03, costOutPerMtok: 0.5, thinking: 'none', images: true, observedAt: '2026-12-09', source: 'https://www.together.ai/pricing' },
   { id: 'zai-org/GLM-5.2', displayName: 'GLM 5.2', contextWindow: 1_048_575, costInPerMtok: 1.4, cachedInPerMtok: 0.26, costOutPerMtok: 4.4, thinking: 'toggle' },
   { id: 'deepseek-ai/DeepSeek-V4.1-Flash', displayName: 'DeepSeek V4.1 Flash', contextWindow: 1_000_000, costInPerMtok: 0.3, cachedInPerMtok: 0.006, costOutPerMtok: 1.2, thinking: 'none', images: true, observedAt: '2026-12-09', source: 'https://www.together.ai/pricing' },
