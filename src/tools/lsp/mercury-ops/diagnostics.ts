@@ -77,7 +77,9 @@ export async function opDiagnostics(env: OpEnv): Promise<MercuryLspOpOutput> {
     ...(pulled.pulledFrom && pulled.pulledFrom.length > 0 ? [`pulled: ${pulled.pulledFrom.join(', ')}`] : []),
     ...(pulled.pushed && pulled.pushed.length > 0 ? [`published: ${pulled.pushed.join(', ')}`] : []),
     ...(pulled.failed && pulled.failed.length > 0 ? [`not answered: ${unavailableWords(pulled.failed, env.absolutePath, env.cwd).what}`] : []),
+    ...(pulled.unheard && pulled.unheard.length > 0 ? [`no report: ${pulled.unheard.join(', ')}`] : []),
   ].join(' · ')
+  const partly = (pulled.failed?.length ?? 0) > 0 || (pulled.unheard?.length ?? 0) > 0
   const provenance =
     (pulled.kind === 'fresh'
       ? `[fresh report (document version ${pulled.docVersion ?? 'unknown'})`
@@ -85,13 +87,15 @@ export async function opDiagnostics(env: OpEnv): Promise<MercuryLspOpOutput> {
     (sourceNote ? ` — ${sourceNote}]` : ']')
   if (pulled.items.length === 0) {
     return {
-      result: `No diagnostics — ${display} is clean. ${provenance}`,
+      result: partly
+        ? `No diagnostics from the servers that reported on ${display}; not every server that claims it reported, so it is not known to be clean. ${provenance}`
+        : `No diagnostics — ${display} is clean. ${provenance}`,
       resultCount: 0,
       fileCount: 0,
       effect: {
-        outcome: 'succeeded',
+        outcome: partly ? 'indeterminate' : 'succeeded',
         changedPaths: [],
-        evidence: `clean ${provenance}`,
+        evidence: `${partly ? 'no diagnostics, partly checked' : 'clean'} ${provenance}`,
       },
     }
   }

@@ -15,7 +15,6 @@ export async function opWorkspaceDiagnostics(env: OpEnv): Promise<MercuryLspOpOu
   const paths = env.input.paths ?? []
   const seen = new Set<string>()
   const included: string[] = []
-  const skipped: string[] = []
   const unclaimed: string[] = []
   const unreadable: string[] = []
   let truncated = false
@@ -24,7 +23,6 @@ export async function opWorkspaceDiagnostics(env: OpEnv): Promise<MercuryLspOpOu
     const key = foldCaseInsensitivePath(physical)
     if (seen.has(key)) return
     if (!env.manager.getServerForFile(abs)) {
-      skipped.push(abs)
       unclaimed.push(abs)
     } else if (included.length >= WORKSPACE_DIAG_FILE_CAP) {
       truncated = true
@@ -40,7 +38,6 @@ export async function opWorkspaceDiagnostics(env: OpEnv): Promise<MercuryLspOpOu
     try {
       entries = await readdir(dir, { withFileTypes: true })
     } catch {
-      skipped.push(dir)
       unreadable.push(dir)
       return
     }
@@ -75,7 +72,6 @@ export async function opWorkspaceDiagnostics(env: OpEnv): Promise<MercuryLspOpOu
       physical = await realpath(abs)
       stats = await stat(abs)
     } catch {
-      skipped.push(abs)
       unreadable.push(abs)
       continue
     }
@@ -110,7 +106,7 @@ export async function opWorkspaceDiagnostics(env: OpEnv): Promise<MercuryLspOpOu
         outcome: 'failed',
         changedPaths: [],
         evidence: collapseAndClip(reasons[0] ?? 'no claimed files', LSP_ONE_LINE_MAX),
-        details: { skipped: skipped.length },
+        details: { checked: 0, unclaimed: unclaimed.length, unreadable: unreadable.length },
       },
     }
   }
@@ -120,6 +116,7 @@ export async function opWorkspaceDiagnostics(env: OpEnv): Promise<MercuryLspOpOu
   let totalDiagnostics = 0
   let filesWithFindings = 0
   let answered = 0
+  let partly = 0
   let indeterminate = 0
   const failedServers = new Map<string, string>()
   const remedies = new Set<string>()
@@ -164,6 +161,8 @@ export async function opWorkspaceDiagnostics(env: OpEnv): Promise<MercuryLspOpOu
         lines.push(`  partly checked: ${display} — ${words.what}`)
         for (const failure of words.servers) failedServers.set(failure.server, failure.cause)
       }
+      if (pulled.unheard && pulled.unheard.length > 0) lines.push(`  partly checked: ${display} — no report from ${pulled.unheard.join(', ')}`)
+      if ((pulled.failed?.length ?? 0) > 0 || (pulled.unheard?.length ?? 0) > 0) partly++
     } else if (pulled.kind === 'unavailable') {
       notChecked(display, unavailableWords(pulled.failed, abs, env.cwd))
     } else if (pulled.kind === 'unsupported') {
@@ -179,17 +178,20 @@ export async function opWorkspaceDiagnostics(env: OpEnv): Promise<MercuryLspOpOu
   }
 
   const failedFiles = included.length - answered - indeterminate
-  const capNote = truncated
-    ? ` (CAPPED at ${WORKSPACE_DIAG_FILE_CAP} — the set was larger; narrow the paths)`
-    : ''
-  const skippedNote = skipped.length > 0 ? `, ${skipped.length} skipped (unclaimed/unreadable)` : ''
+  const leftOut = [
+    ...(truncated ? [`more than ${WORKSPACE_DIAG_FILE_CAP} claimed files, and the rest were not looked at (narrow the paths)`] : []),
+    ...(unclaimed.length > 0 ? [`${unclaimed.length} not claimed by any language server (${listed(unclaimed)})`] : []),
+    ...(unreadable.length > 0 ? [`${unreadable.length} not found or unreadable (${listed(unreadable)})`] : []),
+  ]
   const indeterminateNote = indeterminate > 0 ? `, ${indeterminate} indeterminate` : ''
   const notCheckedNote = failedFiles > 0 ? `, ${failedFiles} not checked` : ''
-  let summary = `${answered} of ${included.length} file(s) checked${capNote}${skippedNote} — ${errors} error(s), ${warnings} warning(s) in ${filesWithFindings} file(s)${indeterminateNote}${notCheckedNote}`
-  if (lines.length === 0) summary += ' — all clean.'
+  const partlyNote = partly > 0 ? ` (${partly} of them partly)` : ''
+  let summary = `${answered} of ${included.length} file(s) checked${partlyNote} — ${errors} error(s), ${warnings} warning(s) in ${filesWithFindings} file(s)${indeterminateNote}${notCheckedNote}`
+  if (lines.length === 0) summary += leftOut.length === 0 ? ' — all clean.' : ' — no diagnostics in the files checked.'
+  if (leftOut.length > 0) summary += `\nNot checked: ${leftOut.join('; ')}.`
   const helps = remedies.size > 0 ? `\nWhat helps: ${[...remedies].join('; ')}.` : ''
   const noneAnswered = answered === 0 && failedFiles > 0
-  const complete = answered === included.length
+  const complete = answered === included.length && partly === 0 && !truncated && unreadable.length === 0
   return {
     result: (lines.length > 0 ? `${summary}\n${lines.join('\n')}` : summary) + helps,
     resultCount: totalDiagnostics,
@@ -197,8 +199,8 @@ export async function opWorkspaceDiagnostics(env: OpEnv): Promise<MercuryLspOpOu
     effect: {
       outcome: noneAnswered ? 'failed' : complete ? 'succeeded' : 'indeterminate',
       changedPaths: [],
-      evidence: noneAnswered ? (lines[0] ?? 'no file answered').trim() : `${errors} error(s), ${warnings} warning(s) across ${answered} of ${included.length} file(s)`,
-      details: { truncated, skipped: skipped.length, indeterminate, notChecked: failedFiles, ...(failedServers.size > 0 ? { serverFailures: [...failedServers].map(([server, cause]) => ({ server, cause })) } : {}) },
+      evidence: noneAnswered ? (lines[0] ?? 'no file answered').trim() : `${errors} error(s), ${warnings} warning(s) across ${answered} of ${included.length} file(s)${truncated ? `, the first ${WORKSPACE_DIAG_FILE_CAP} of a larger set` : ''}`,
+      details: { truncated, checked: answered, partly, unclaimed: unclaimed.length, unreadable: unreadable.length, indeterminate, notChecked: failedFiles, ...(failedServers.size > 0 ? { serverFailures: [...failedServers].map(([server, cause]) => ({ server, cause })) } : {}) },
     },
   }
 }
