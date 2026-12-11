@@ -4,8 +4,9 @@ import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import { extractTarGz } from './tarExtract.ts'
 import { tarFileMembers } from './tarMembers.ts'
+import { withRunpath } from './elfRunpath.ts'
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { basename, dirname, join, relative, resolve } from 'node:path'
+import { basename, dirname, join, posix, relative, resolve } from 'node:path'
 import { NODE_PACK_PLATFORMS, nodePackPlatform, packMembersFor, runtimeBinaryFor, type NodePackPlatform } from '../../src/platform/update-channel/vendoredRuntime.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
@@ -14,10 +15,17 @@ const CACHE_DIR = join(ROOT, 'vendor', 'node')
 const ARCHIVE_DIR = join(CACHE_DIR, 'archive')
 const EXTRACT_ROOT = join(CACHE_DIR, 'extracted')
 
+interface LockBinary {
+  upstreamSha256: string
+  runpath: string
+  sha256: string
+}
+
 interface LockPlatform {
   archive: string
   url: string
   sha256: string
+  binary?: LockBinary
 }
 
 interface LockLibraryPlatform {
@@ -99,6 +107,20 @@ function readLock(): Lock {
       if (!/^[0-9a-f]{64}$/.test(pinned.packageSha256) || !/^[0-9a-f]{64}$/.test(pinned.sha256)) fail(`lock library ${path} for ${platform} lacks a 64-hex package or library sha256`)
     }
   }
+  for (const platform of NODE_PACK_PLATFORMS) {
+    const binary = lock.platforms[platform]!.binary
+    const carried = carriedLibraries(lock, platform)
+    if (carried.length === 0) {
+      if (binary !== undefined) fail(`lock entry ${platform} records an edited binary though its pack carries no library`)
+      continue
+    }
+    if (binary === undefined || !/^[0-9a-f]{64}$/.test(binary.upstreamSha256) || !/^[0-9a-f]{64}$/.test(binary.sha256)) fail(`lock entry ${platform} carries a library and lacks a 64-hex binary.upstreamSha256 or binary.sha256`)
+    const reached = binary.runpath.split(':')
+    for (const { path } of carried) {
+      const folder = `$ORIGIN/${posix.relative(posix.dirname(runtimeBinaryFor(platform)), posix.dirname(path))}`
+      if (!reached.includes(folder)) fail(`lock entry ${platform} binary.runpath ${binary.runpath} does not reach ${path} (${folder})`)
+    }
+  }
   return lock
 }
 
@@ -178,6 +200,9 @@ function cacheInvalidReason(lock: Lock, platform: NodePackPlatform): string | nu
     if (sha256(readFileSync(at)) !== carried.pinned.sha256) return `carried library ${carried.path} does not match the lock`
   }
   const files = walkFiles(extractDir)
+  if (pinned.binary !== undefined && files.find(file => file.rel === binary)?.sha256 !== pinned.binary.sha256) {
+    return `${binary} is not the program the lock's binary.sha256 names (its loader path is not set, or the file changed)`
+  }
   if (files.length !== manifest.fileCount) {
     return `file count drifted: ${files.length} on disk vs ${manifest.fileCount} in the manifest`
   }
@@ -281,6 +306,25 @@ function installSelected(lock: Lock, platform: NodePackPlatform, archivePath: st
     }
   }
   rmSync(tmpUnpack, { recursive: true, force: true })
+  const pinnedBinary = lock.platforms[platform]!.binary
+  if (pinnedBinary !== undefined) {
+    const at = join(tmp, ...binary.split('/'))
+    const upstream = readFileSync(at)
+    let refusal = sha256(upstream) === pinnedBinary.upstreamSha256 ? null : `${binary} in ${basename(archivePath)} hashes to ${sha256(upstream)}; the lock's binary.upstreamSha256 is ${pinnedBinary.upstreamSha256}`
+    if (refusal === null) {
+      try {
+        const edited = withRunpath(upstream, pinnedBinary.runpath)
+        if (sha256(edited) === pinnedBinary.sha256) writeFileSync(at, edited)
+        else refusal = `${binary} with the runpath ${pinnedBinary.runpath} hashes to ${sha256(edited)}; the lock's binary.sha256 is ${pinnedBinary.sha256}`
+      } catch (error) {
+        refusal = `${binary}: ${error instanceof Error ? error.message : String(error)}`
+      }
+    }
+    if (refusal !== null) {
+      rmSync(tmp, { recursive: true, force: true })
+      fail(`${refusal} — refusing to install`)
+    }
+  }
   for (const { carried, body } of libraries) {
     const to = join(tmp, ...carried.path.split('/'))
     mkdirSync(dirname(to), { recursive: true })
@@ -312,7 +356,7 @@ function installSelected(lock: Lock, platform: NodePackPlatform, archivePath: st
   rmSync(extractDir, { recursive: true, force: true })
   mkdirSync(EXTRACT_ROOT, { recursive: true })
   renameSync(tmp, extractDir)
-  console.log(`fetch-node: installed ${[binary, ...lock.licenseFiles, ...libraries.map(({ carried }) => carried.path)].join(' + ')} → vendor/node/extracted/${platform} (treeDigest ${manifest.treeDigest.slice(0, 12)}…)`)
+  console.log(`fetch-node: installed ${[pinnedBinary === undefined ? binary : `${binary} (runpath ${pinnedBinary.runpath})`, ...lock.licenseFiles, ...libraries.map(({ carried }) => carried.path)].join(' + ')} → vendor/node/extracted/${platform} (treeDigest ${manifest.treeDigest.slice(0, 12)}…)`)
 }
 
 async function secureArchive(lock: Lock, platform: NodePackPlatform): Promise<string> {

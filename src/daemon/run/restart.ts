@@ -8,13 +8,14 @@ import { stampSpawnReceipt } from '../../platform/substrate/envStamps.js'
 import { MERCURY_DAEMON_PROTO } from '../control/protocol.js'
 import { currentVersion } from '../control/controlSocket.js'
 import { deployedRuntime, type HandoverStateV1 } from '../control/handover.js'
-import { OTHER_BUILD_WAY_OUT, REOPEN_WORDS } from '../control/handshake.js'
+import { NIX_DAEMON_WAY_OUT, OTHER_BUILD_WAY_OUT, REOPEN_WORDS } from '../control/handshake.js'
 import { nodeForBuild, resolveScriptPath, selfScriptPath } from '../control/daemonBuild.js'
 import { isProcessAlive } from '../control/ownerWatch.js'
 import { isScreenHealAsk } from '../control/verbs.js'
 import type { DaemonRunState } from './state.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 import { startImmediate } from '../../platform/async/timers.js'
+import { nixInstallRoot } from '../../platform/update-channel/nixInstallRoot.js'
 
 const RESTART_STORM_GUARD_MS = 60_000
 export const ARMED_RESTART_BEAT_MS = 4_000
@@ -131,7 +132,7 @@ function predecessorsStillHostingDetail(state: Pick<HandoverStateV1, 'predecesso
 function unchangedSuccessorDetail(ageSeconds: number): string {
   const deployed = deployedRuntime()
   const still = `came back unchanged ${ageSeconds}s ago (still v${currentVersion()}, protocol ${MERCURY_DAEMON_PROTO})`
-  if (deployed === null) return `${still}: a restart runs this same build — deploy a new build first`
+  if (deployed === null) return nixInstallRoot() === null ? `${still}: a restart runs this same build — deploy a new build first` : `${still}: ${NIX_DAEMON_WAY_OUT}`
   if (deployed.layout === 'release') {
     return `${still}: the install's current version is still v${deployed.version ?? currentVersion()} — a restart runs this same build`
   }

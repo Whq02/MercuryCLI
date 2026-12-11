@@ -22,6 +22,8 @@ The four package systems are `x86_64-linux`, `aarch64-linux`, `x86_64-darwin` an
 
 Update the flake input in the configuration that installs Mercury, then apply that configuration. For a profile installation, `nix profile list` shows the entry's name; use `nix profile upgrade <name>` to update it, or `nix profile remove <name>` to remove it. Rollback belongs to the profile's or configuration's generations.
 
+A Mercury daemon that was running during the upgrade keeps the version it was started from and goes on serving. Run `mercury daemon stop` once after the upgrade; the next Mercury window starts the daemon of the version the profile now provides. Until then `mercury daemon status`, `mercury health` and the window's own line name that command.
+
 From a release containing Nix ownership support, `mercury update` and `mercury update --check` answer `this Mercury was installed by Nix; update the flake input or the profile that provides it`. They run no package-manager command, ask nothing and download nothing. `--status` reports Nix ownership; `--rollback` gives the existing package-manager guidance instead of changing Mercury's managed versions. `mercury install`, including `--uninstall`, leaves the Nix package and any co-resident managed installation alone. Startup does not create a managed launcher ahead of the profile's command.
 
 ## Flake integrations
@@ -49,7 +51,7 @@ Alternatively, add `mercury.overlays.default` to your package set's overlays and
 
 ## Linux execution
 
-On a regular Linux distribution, the wrapper first starts the archive's own Node runtime; if it works, Mercury runs directly without a namespace. Where the host cannot start that runtime, as on an ordinary NixOS installation, it uses a package-owned FHS environment for Node and its bundled children. Neither road patches the signed payload, and neither changes the working directory or replaces the archive's bundled tools with Nix versions. Nix supplies git when the caller's PATH does not already supply it.
+On a regular Linux distribution, the wrapper first starts the archive's own Node runtime; if it works, Mercury runs directly without a namespace. The runtime brings the one library it needs beyond the C and C++ libraries in its own `lib` folder, so a distribution as it comes starts it. Where the host cannot start that runtime, as on an ordinary NixOS installation, it uses a package-owned FHS environment for Node and its bundled children. Neither road patches the signed payload, and neither changes the working directory or replaces the archive's bundled tools with Nix versions. Nix supplies git when the caller's PATH does not already supply it.
 
 The FHS road needs user namespaces and does not support setuid commands such as `sudo` inside Mercury's shell; run those commands in a terminal outside that environment.
 

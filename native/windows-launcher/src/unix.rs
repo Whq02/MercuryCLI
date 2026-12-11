@@ -121,12 +121,15 @@ fn wordmark_depth() -> usize {
     }
 }
 
-fn shell_folder() -> PathBuf {
-    let physical = env::current_dir().unwrap_or_default();
-    let same = |a: &Path, b: &Path| match (a.metadata(), b.metadata()) {
+fn same_file(a: &Path, b: &Path) -> bool {
+    match (a.metadata(), b.metadata()) {
         (Ok(a), Ok(b)) => a.dev() == b.dev() && a.ino() == b.ino(),
         _ => false,
-    };
+    }
+}
+
+fn shell_folder() -> PathBuf {
+    let physical = env::current_dir().unwrap_or_default();
     nonempty_env("PWD")
         .map(PathBuf::from)
         .filter(|logical| {
@@ -137,9 +140,42 @@ fn shell_folder() -> PathBuf {
                         std::path::Component::CurDir | std::path::Component::ParentDir
                     )
                 })
-                && same(logical, &physical)
+                && same_file(logical, &physical)
         })
         .unwrap_or(physical)
+}
+
+fn called_folder(called: &OsStr, search: Option<OsString>, folder: &Path) -> Option<PathBuf> {
+    let named = if called.as_bytes().contains(&b'/') {
+        PathBuf::from(called)
+    } else {
+        env::split_paths(&search?)
+            .map(|dir| dir.join(called))
+            .find(|candidate| runnable(candidate))?
+    };
+    let mut path = PathBuf::new();
+    for part in folder.join(named).parent()?.components() {
+        match part {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                path.pop();
+            }
+            part => path.push(part),
+        }
+    }
+    Some(path)
+}
+
+fn bundle_as_called(resolved: PathBuf) -> PathBuf {
+    env::args_os()
+        .next()
+        .and_then(|called| {
+            let folder = env::current_dir().unwrap_or_default();
+            called_folder(&called, env::var_os("PATH"), &folder)
+        })
+        .map(|folder| folder.join("mercury.mjs"))
+        .filter(|called| called.is_absolute() && same_file(called, &resolved))
+        .unwrap_or(resolved)
 }
 
 fn wordmark() {
@@ -183,6 +219,7 @@ pub fn boot(dir: &Path, rung: &Rung, args: &[OsString], dry_run: bool) -> Result
     if !bundle.is_file() {
         return Err(BUNDLE_MISSING.replace("{dir}", &dir.to_string_lossy()));
     }
+    let bundle = bundle_as_called(bundle);
     if let (Some(_), Some(product)) = (&recorded, &payload.version) {
         if version_ask(args) && nonempty_env("MERCURY_FEATURE_TRACE").is_none() {
             println!("Mercury {product}");
@@ -221,4 +258,30 @@ pub fn boot(dir: &Path, rung: &Rung, args: &[OsString], dry_run: bool) -> Result
         "mercury: could not start Node: {}\n",
         child(node, &[super::UI_HEAP_ARG], &bundle, args).exec()
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_called_folder_is_read_from_the_name_the_launcher_was_started_by() {
+        let base = env::temp_dir().join(format!("mercury launcher called {}", std::process::id()));
+        let bin = base.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let program = bin.join("mercury");
+        std::fs::copy(env::current_exe().unwrap(), &program).unwrap();
+        let folder = Path::new("/work/here");
+        let from = |called: &str, search: Option<&Path>| {
+            called_folder(OsStr::new(called), search.map(|dir| dir.as_os_str().to_os_string()), folder)
+        };
+        assert_eq!(from("/opt/profile/libexec/mercury/mercury", None), Some(PathBuf::from("/opt/profile/libexec/mercury")));
+        assert_eq!(from("./mercury", None), Some(PathBuf::from("/work/here")));
+        assert_eq!(from("bin/../libexec/mercury", None), Some(PathBuf::from("/work/here/libexec")));
+        assert_eq!(from("../../../../mercury", None), Some(PathBuf::from("/")));
+        assert_eq!(from("mercury", Some(&bin)), Some(bin.clone()));
+        assert_eq!(from("mercury", Some(&base)), None);
+        assert_eq!(from("mercury", None), None);
+        std::fs::remove_dir_all(&base).unwrap();
+    }
 }

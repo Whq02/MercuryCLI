@@ -356,6 +356,88 @@ fn native_launcher_forwards_arguments_stdio_and_exit_codes() {
         .contains("mercury.mjs is missing"));
 }
 
+#[cfg(unix)]
+#[test]
+fn the_bundle_is_named_by_the_folder_the_launcher_was_called_through() {
+    use std::os::unix::fs::symlink;
+    let (root, exe, _) = payload("mercury called folder");
+    let version = supported_node_version();
+    fs::write(
+        root.0.join("manifest.json"),
+        format!(r#"{{"version":"9.8.7-proof","runtime":{{"vendored":true,"version":"{version}"}}}}"#),
+    )
+    .unwrap();
+    let resolved = fs::canonicalize(&root.0).unwrap();
+    let profile = resolved.join("profile");
+    fs::create_dir(&profile).unwrap();
+    let linked = profile.join("libexec");
+    symlink(&resolved, &linked).unwrap();
+    let alone = profile.join("bin");
+    fs::create_dir(&alone).unwrap();
+    symlink(&exe, alone.join("mercury")).unwrap();
+    let other = profile.join("other payload");
+    fs::create_dir(&other).unwrap();
+    symlink(&exe, other.join("mercury")).unwrap();
+    fs::write(other.join("mercury.mjs"), "another bundle").unwrap();
+    let log = resolved.join("starts.log");
+    let bundle_of = |program: &Path, folder: &Path, search: &Path| {
+        let _ = fs::remove_file(&log);
+        let ran = Command::new("/bin/sh")
+            .args(["-c", "cd \"$1\" && shift && exec \"$@\"", "sh"])
+            .arg(folder)
+            .arg(program)
+            .args(["run", "it"])
+            .env_remove("MERCURY_NODE")
+            .env_remove("MERCURY_HOME")
+            .env_remove("NODE_COMPILE_CACHE")
+            .env_remove("NODE_DISABLE_COMPILE_CACHE")
+            .env("PATH", search)
+            .env("MERCURY_CONFIG_DIR", resolved.join("home"))
+            .env("STUB_STARTS", &log)
+            .env("STUB_NODE_VERSION", &version)
+            .env("STUB_NODE_EXIT", "0")
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert_eq!(ran.status.code(), Some(0), "{ran:?}");
+        let started = starts(&log);
+        assert_eq!(started.len(), 1, "{started:?}");
+        let words = started[0].split('\t').collect::<Vec<_>>();
+        assert_eq!(words[2..], ["run", "it"], "{started:?}");
+        PathBuf::from(words[1])
+    };
+    let empty = resolved.join("home");
+    assert_eq!(bundle_of(&linked.join("mercury"), &resolved, &empty), linked.join("mercury.mjs"));
+    assert_eq!(bundle_of(Path::new("mercury"), &profile, &linked), linked.join("mercury.mjs"));
+    assert_eq!(bundle_of(Path::new("libexec/./mercury"), &profile, &empty), linked.join("mercury.mjs"));
+    assert_eq!(bundle_of(Path::new("libexec/profile/../mercury"), &profile, &empty), linked.join("mercury.mjs"));
+    assert_eq!(bundle_of(&resolved.join("mercury"), &profile, &empty), resolved.join("mercury.mjs"));
+    assert_eq!(bundle_of(&alone.join("mercury"), &resolved, &empty), resolved.join("mercury.mjs"));
+    assert_eq!(bundle_of(Path::new("mercury"), &resolved, &alone), resolved.join("mercury.mjs"));
+    assert_eq!(bundle_of(&other.join("mercury"), &resolved, &empty), resolved.join("mercury.mjs"));
+    assert_eq!(bundle_of(Path::new("bin/../bin/mercury"), &profile, &empty), resolved.join("mercury.mjs"));
+    let gone = resolved.join("a folder that goes");
+    fs::create_dir(&gone).unwrap();
+    let from_gone = Command::new("/bin/sh")
+        .args(["-c", "cd \"$1\" && /bin/rmdir \"$1\" && exec \"$2\" run it", "sh"])
+        .arg(&gone)
+        .arg(linked.join("mercury"))
+        .env_remove("MERCURY_NODE")
+        .env_remove("MERCURY_HOME")
+        .env_remove("NODE_COMPILE_CACHE")
+        .env_remove("NODE_DISABLE_COMPILE_CACHE")
+        .env("PATH", &empty)
+        .env("MERCURY_CONFIG_DIR", resolved.join("home"))
+        .env("STUB_STARTS", &log)
+        .env("STUB_NODE_VERSION", &version)
+        .env("STUB_NODE_EXIT", "0")
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    let started = starts(&log);
+    assert_eq!(started.last().and_then(|row| row.split('\t').nth(1)), linked.join("mercury.mjs").to_str(), "{started:?} {from_gone:?}");
+}
+
 fn tree_stats(dir: &Path) -> (usize, u64) {
     if !dir.exists() {
         return (0, 0);

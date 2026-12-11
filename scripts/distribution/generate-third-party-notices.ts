@@ -79,7 +79,8 @@ function vendorLock(file: string): { version?: string; license?: string; url?: s
 const debugpy = vendorLock('debugpy.lock.json')
 const pyright = vendorLock('pyright.lock.json')
 const jsDebug = vendorLock('js-debug.lock.json')
-const nodeRuntime = vendorLock('node.lock.json') as { version?: string; license?: string; libraries?: Record<string, { name: string; version: string; license: string; source: string }> }
+const nodeRuntime = vendorLock('node.lock.json') as { version?: string; license?: string; platforms?: Record<string, { binary?: { runpath: string } }>; libraries?: Record<string, { name: string; version: string; license: string; source: string }> }
+const nodeRunpaths = Object.entries(nodeRuntime.platforms ?? {}).flatMap(([platform, pinned]) => (pinned.binary === undefined ? [] : [{ platform, runpath: pinned.binary.runpath }]))
 const pythonRuntime = vendorLock('python.lock.json') as { version?: string; release?: string; license?: string; repository?: string; licenseFiles?: string[] }
 const brush = vendorLock('brush.lock.json')
 const bash = vendorLock('bash.lock.json') as {
@@ -194,7 +195,7 @@ lines.push(
   }
 }
 lines.push(
-  `- **Node.js runtime** ${nodeRuntime.version ?? '(not vendored on this checkout)'} — OpenJS Foundation and Node.js contributors, ${nodeRuntime.license ?? 'MIT'} (https://nodejs.org/dist/v${nodeRuntime.version ?? '<version>'}/). Receipt: vendor/node.lock.json (one official nodejs.org archive + sha256 per platform, every digest from that release's SHASUMS256.txt); the release archive ships the platform's runtime binary and Node's own LICENSE at dist/vendor/node/ — that LICENSE carries the notices of the components Node bundles (V8, libuv, OpenSSL, ICU, zlib, c-ares, nghttp2, simdjson and the rest).`,
+  `- **Node.js runtime** ${nodeRuntime.version ?? '(not vendored on this checkout)'} — OpenJS Foundation and Node.js contributors, ${nodeRuntime.license ?? 'MIT'} (https://nodejs.org/dist/v${nodeRuntime.version ?? '<version>'}/). Receipt: vendor/node.lock.json (one official nodejs.org archive + sha256 per platform, every digest from that release's SHASUMS256.txt); the release archive ships the platform's runtime binary and Node's own LICENSE at dist/vendor/node/ — that LICENSE carries the notices of the components Node bundles (V8, libuv, OpenSSL, ICU, zlib, c-ares, nghttp2, simdjson and the rest).${nodeRunpaths.length === 0 ? '' : ` The ${nodeRunpaths.map(row => row.platform).join(' and ')} binary is the archive's with one dynamic entry added (DT_RUNPATH ${[...new Set(nodeRunpaths.map(row => row.runpath))].join(', ')}), so that it finds the library it carries beside it; the lock records its sha256 as the archive holds it and as shipped.`}`,
 )
 for (const [path, library] of Object.entries(nodeRuntime.libraries ?? {})) {
   lines.push(
