@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { posixPtyDriverOrSkip } from '../lib/captureDriver.ts'
 import { grabScreens, requireDist, runArtifactArena } from '../streaming/artifactArena.ts'
@@ -33,6 +34,81 @@ const COLS = 120
 const ROWS = 50
 
 type Call = { name: string; input: Record<string, unknown> }
+
+const OLDER_CAUSE = 'a daemon from before tool_start rows writes its progress file with no `started`, and the screen must then read every call without a result as begun, as it did before: progressStarts in src/engine/connector/seatProjections.ts, read by LivePart in src/engine/connector/daemon/live.ts and by startedCallsOf in src/screen/concourse/workerTranscriptFold.ts'
+
+async function olderDaemonLeg(): Promise<void> {
+  section('§ A daemon from before this change writes its progress file with no `started`: a call without a result reads as begun, with its clock and its progress line, in the live view and in the concourse mirror')
+  const dir = mkdtempSync(join(tmpdir(), 'older-daemon-'))
+  const previous = process.env.MERCURY_DAEMON_DIR
+  process.env.MERCURY_DAEMON_DIR = dir
+  try {
+    const { LivePart } = await import('../../src/engine/connector/daemon/live.ts')
+    const { readSessionProgress } = await import('../../src/engine/connector/seatProjections.ts')
+    const { getEphemeralProgressFrame } = await import('../../src/screen/app-state/ephemeralProgressStore.ts')
+    const { createAssistantMessage } = await import('../../src/engine/message-shapes/factories.ts')
+    const mirror = await import('../../src/screen/concourse/workerTranscriptFold.ts')
+    const session = 'older-daemon-session'
+    const call = 'toolu_older_daemon_call'
+    const issued = Date.parse('2026-12-11T12:00:00Z')
+    const line = 'a progress line the older daemon wrote'
+    mkdirSync(join(dir, 'session-progress'), { recursive: true })
+    const write = (started?: Record<string, number>): void => {
+      const tools = { [call]: { toolUseID: call, dataType: 'bash_progress', seq: 1, latestLine: line, elapsedTimeSeconds: 3 } }
+      writeFileSync(join(dir, 'session-progress', `${session}.json`), JSON.stringify({ schema: 1, sessionId: session, atMs: Date.now(), tools, ...(started === undefined ? {} : { started }) }))
+    }
+    const viewOf = (): InstanceType<typeof LivePart> => new LivePart({
+      sessionId: () => session,
+      attached: () => false,
+      factsBusy: () => true,
+      work: () => [],
+      factsTurnStartedAt: () => undefined,
+      factsTurnOpenedAt: () => undefined,
+      streamIdleTimeoutMs: () => undefined,
+      model: () => 'claude-fable-5-1',
+      deliveredSendAtMs: () => null,
+      redressQueuedSends: () => {},
+      transcriptLive: () => ({ inFlight: true, phase: 'tool', agentsWaiting: 0, unresolvedToolUseIDs: new Set([call]), turnStartedAtMs: issued }),
+      issuedAtMs: () => new Map([[call, issued]]),
+      tailHeld: () => false,
+      clearTail: () => {},
+      tailInterrupted: () => {},
+      tailInterruptUndone: () => {},
+      foldStillRuns: () => false,
+      setLiveFold: () => {},
+      dropRunningFoldAtIdle: () => {},
+      stepTurnCompletion: () => false,
+      syncFeedCadence: () => {},
+      probeCarrier: () => {},
+    })
+    const ask = createAssistantMessage({ content: [{ type: 'tool_use', id: call, name: 'Bash', input: { command: 'sleep 30' } }] })
+    const mirrorStarts = (): ReadonlySet<string> | null => (typeof mirror.startedCallsOf === 'function' ? mirror.startedCallsOf(session) : new Set(Object.keys(readSessionProgress(session)?.started ?? {})))
+
+    write()
+    const older = viewOf()
+    older.readProgress()
+    older.recomputeLive()
+    const seen = older.live()
+    check('older daemon: the call without a result reads as running, as before', seen.inProgressToolUseIDs.has(call), `${OLDER_CAUSE}. The live view counted ${JSON.stringify([...seen.inProgressToolUseIDs])} as running`)
+    check('older daemon: its clock counts from the message that asked for it, as before', seen.toolStartedAtMs.get(call) === issued, `${OLDER_CAUSE}. The live view's start for it: ${seen.toolStartedAtMs.get(call) ?? 'none'}`)
+    check("older daemon: the call's progress line is read, as before", JSON.stringify(getEphemeralProgressFrame(call) ?? null).includes(line), `${OLDER_CAUSE}. The progress frame: ${JSON.stringify(getEphemeralProgressFrame(call) ?? null).slice(0, 200)}`)
+    check('older daemon: the concourse mirror counts the call as begun, as before', mirror.deriveTranscriptRows([ask], [], mirrorStarts()).inProgress.has(call), `${OLDER_CAUSE}. The mirror read ${JSON.stringify(mirrorStarts())} as the calls that began`)
+
+    write({})
+    const newer = viewOf()
+    newer.readProgress()
+    newer.recomputeLive()
+    check(
+      'a daemon of this build that has begun nothing: the same call reads as not begun, in the live view and in the mirror',
+      !newer.live().inProgressToolUseIDs.has(call) && !mirror.deriveTranscriptRows([ask], [], mirrorStarts()).inProgress.has(call),
+      `the live view counted ${JSON.stringify([...newer.live().inProgressToolUseIDs])}; the mirror read ${JSON.stringify(mirrorStarts())}`,
+    )
+  } finally {
+    if (previous === undefined) delete process.env.MERCURY_DAEMON_DIR
+    else process.env.MERCURY_DAEMON_DIR = previous
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
 
 function arena(calls: Call[], samples: Array<{ ms: number }>, seconds: number): ReturnType<typeof runArtifactArena> {
   return runArtifactArena({
@@ -124,6 +200,7 @@ async function clockLeg(): Promise<void> {
   }
 }
 
+await olderDaemonLeg()
 await waitsLeg()
 await clockLeg()
 

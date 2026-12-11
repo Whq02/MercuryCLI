@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { readSessionProgress, sessionProgressDir, sessionProgressPath } from '../../engine/connector/seatProjections.js'
+import { progressStarts, readSessionProgress, sessionProgressDir, sessionProgressPath } from '../../engine/connector/seatProjections.js'
 import { ProjectionFeed } from '../../engine/connector/projectionFeed.js'
 import { foldWorkerRecord } from '../../sessions/transcripts/mirrorRecord.js'
 import { basename, dirname } from 'node:path'
@@ -180,16 +180,17 @@ export function useWorkerTranscriptFold(
 
 const STARTED_FLOOR_MS = 250
 
-function startedCallsOf(sessionId: string): ReadonlySet<string> {
-  return new Set(Object.keys(readSessionProgress(sessionId)?.started ?? {}))
+export function startedCallsOf(sessionId: string): ReadonlySet<string> | null {
+  const starts = progressStarts(readSessionProgress(sessionId))
+  return starts === null ? null : new Set(starts.keys())
 }
 
-export function useStartedCalls(sessionId: string): ReadonlySet<string> {
-  const [started, setStarted] = useState<ReadonlySet<string>>(() => startedCallsOf(sessionId))
+export function useStartedCalls(sessionId: string): ReadonlySet<string> | null {
+  const [started, setStarted] = useState<ReadonlySet<string> | null>(() => startedCallsOf(sessionId))
   useTimer(() => {
     const read = (): void => {
       const next = startedCallsOf(sessionId)
-      setStarted(prev => (prev.size === next.size && [...next].every(id => prev.has(id)) ? prev : next))
+      setStarted(prev => (prev === next || (prev !== null && next !== null && prev.size === next.size && [...next].every(id => prev.has(id))) ? prev : next))
     }
     const feed = new ProjectionFeed(sessionProgressDir(), sessionProgressPath(sessionId), read, () => STARTED_FLOOR_MS)
     feed.start()
@@ -202,7 +203,7 @@ export function useStartedCalls(sessionId: string): ReadonlySet<string> {
 export function deriveTranscriptRows(
   messages: MessageType[],
   tools: Tools,
-  started: ReadonlySet<string>,
+  started: ReadonlySet<string> | null,
 ): {
   collapsed: ReturnType<typeof foldShellNotices>
   lookups: ReturnType<typeof buildMessageLookups>
@@ -224,7 +225,7 @@ export function deriveTranscriptRows(
   for (const id of lookups.toolUseByToolUseID.keys()) {
     if (lookups.resolvedToolUseIDs.has(id)) continue
     unresolved.add(id)
-    if (started.has(id)) inProgress.add(id)
+    if (started === null || started.has(id)) inProgress.add(id)
   }
   const { messages: grouped } = applyGrouping(prepared, tools, false)
   const collapsed = thinkingRunRows(

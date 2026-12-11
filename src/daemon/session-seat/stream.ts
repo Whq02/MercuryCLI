@@ -209,6 +209,10 @@ export function clearSeatProgress(seat: SeatState, dir?: string): void {
   publishProgressNow(seat, dir)
 }
 
+export function onSeatTurnStarted(seat: SeatState, dir?: string): void {
+  scheduleProgressPublish(seat, dir)
+}
+
 export function onSeatToolStart(seat: SeatState, row: SeatRow, dir?: string): void {
   noteSeatEvent(seat, dir)
   if (typeof row.call_id !== 'string') return

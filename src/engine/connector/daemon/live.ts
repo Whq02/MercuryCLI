@@ -9,7 +9,7 @@ import { decodeRequestWait, streamIdleWarningMsOf, type RequestWaitV1 } from '..
 import { interruptLatchRelease } from '../interruptLatch.js'
 import type { LiveTurnState } from '../../../sessions/resume/conversationRecovery.js'
 import { IDLE_LIVE, type LiveTurnFactsV1, type SeatStatusV1, type SessionLiveV1 } from '../seatLive.js'
-import { readSessionProgress, type SessionProgressEntryV1, type SessionTailV1 } from '../seatProjections.js'
+import { progressStarts, readSessionProgress, type SessionProgressEntryV1, type SessionTailV1 } from '../seatProjections.js'
 import type { WorkRowV1 } from '../types.js'
 import { workChipLine, workCounts } from '../workCounts.js'
 import { connectorTrace, emitAll, type Listeners } from './shared.js'
@@ -29,6 +29,7 @@ interface LiveNeeds {
   deliveredSendAtMs(): number | null
   redressQueuedSends(): void
   transcriptLive(): LiveTurnState
+  issuedAtMs(ids: ReadonlySet<string>): ReadonlyMap<string, number>
   tailHeld(): boolean
   clearTail(atMs: number): void
   tailInterrupted(atMs: number): void
@@ -184,7 +185,7 @@ export class LivePart {
   private livenessTicker: ReturnType<typeof setInterval> | null = null
   private progressAtMs = -1
   private readonly publishedProgressSeqs = new Map<string, number>()
-  private toolStarts: ReadonlyMap<string, number> = new Map()
+  private toolStarts: ReadonlyMap<string, number> | null = null
 
   constructor(private readonly needs: LiveNeeds) {}
 
@@ -207,6 +208,7 @@ export class LivePart {
     clearEphemeralProgress()
     this.publishedProgressSeqs.clear()
     this.progressAtMs = -1
+    this.toolStarts = null
   }
 
   readProgress(): void {
@@ -214,8 +216,9 @@ export class LivePart {
     if (progress === null) return
     if (progress.atMs === this.progressAtMs) return
     this.progressAtMs = progress.atMs
-    const starts = new Map(Object.entries(progress.started))
-    if (starts.size !== this.toolStarts.size || [...starts].some(([id, at]) => this.toolStarts.get(id) !== at)) {
+    const starts = progressStarts(progress)
+    const known = this.toolStarts
+    if (starts === null ? known !== null : known === null || starts.size !== known.size || [...starts].some(([id, at]) => known.get(id) !== at)) {
       this.toolStarts = starts
       this.recomputeLive()
     }
@@ -357,11 +360,13 @@ export class LivePart {
     const inProgressToolUseIDs = new Set<string>()
     const toolStartedAtMs = new Map<string, number>()
     if (inFlight) {
-      for (const id of this.needs.transcriptLive().unresolvedToolUseIDs) {
-        const at = this.toolStarts.get(id)
-        if (at === undefined) continue
+      const unresolved = this.needs.transcriptLive().unresolvedToolUseIDs
+      const starts = this.toolStarts ?? this.needs.issuedAtMs(unresolved)
+      for (const id of unresolved) {
+        const at = starts.get(id)
+        if (this.toolStarts !== null && at === undefined) continue
         inProgressToolUseIDs.add(id)
-        toolStartedAtMs.set(id, at)
+        if (at !== undefined) toolStartedAtMs.set(id, at)
       }
     }
     const turnStartedAtMs = factsBusy ? (this.needs.factsTurnStartedAt() ?? this.needs.transcriptLive().turnStartedAtMs ?? null) : null

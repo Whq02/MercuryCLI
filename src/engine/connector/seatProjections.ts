@@ -208,7 +208,7 @@ export interface SessionProgressV1 {
   sessionId: string
   atMs: number
   tools: Record<string, SessionProgressEntryV1>
-  started: Record<string, number>
+  started?: Record<string, number>
 }
 
 
@@ -306,14 +306,16 @@ function isProgress(raw: unknown): raw is SessionProgressV1 {
     !!r.tools &&
     typeof r.tools === 'object' &&
     !Array.isArray(r.tools) &&
-    !!r.started &&
-    typeof r.started === 'object' &&
-    !Array.isArray(r.started)
+    (r.started === undefined || (!!r.started && typeof r.started === 'object' && !Array.isArray(r.started)))
   )
 }
 
 export function readSessionProgress(sessionId: string, dir?: string): SessionProgressV1 | null {
   return readJson(sessionProgressPath(sessionId, dir), isProgress)
+}
+
+export function progressStarts(progress: SessionProgressV1 | null): ReadonlyMap<string, number> | null {
+  return progress?.started === undefined ? null : new Map(Object.entries(progress.started))
 }
 
 

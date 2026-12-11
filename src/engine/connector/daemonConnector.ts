@@ -781,6 +781,7 @@ export class DaemonSessionConnector extends ConnectorOwnWork implements EngineCo
     deliveredSendAtMs: () => (this.carrierPart.gone() ? null : this.sendsPart.deliveredSinceMs()),
     redressQueuedSends: () => this.sendsPart.redressQueued(),
     transcriptLive: () => this.transcriptPart.live(),
+    issuedAtMs: ids => this.transcriptPart.issuedAtMs(ids),
     tailHeld: () => this.tailPart.store().read() !== null,
     clearTail: atMs => this.tailPart.clearTail(atMs),
     tailInterrupted: atMs => this.tailPart.interrupted(atMs),

@@ -103,6 +103,19 @@ export class TranscriptPart {
     return this.liveState
   }
 
+  issuedAtMs(ids: ReadonlySet<string>): ReadonlyMap<string, number> {
+    const issued = new Map<string, number>()
+    for (const row of this.rawRecords) {
+      if (row.type !== 'assistant' || !Array.isArray(row.message.content)) continue
+      const at = typeof row.timestamp === 'string' ? Date.parse(row.timestamp) : Number.NaN
+      if (Number.isNaN(at)) continue
+      for (const block of row.message.content as Array<{ type?: string; id?: string }>) {
+        if (block.type === 'tool_use' && typeof block.id === 'string' && ids.has(block.id)) issued.set(block.id, at)
+      }
+    }
+    return issued
+  }
+
   kept(): readonly Message[] {
     return this.keptRecords
   }

@@ -2,7 +2,7 @@ import { decodeRequestWait, type RequestWaitV1 } from '../../models/roads/stream
 import { decodeFoldStatus, type FoldStatusV1 } from '../../engine/compaction/foldStatus.js'
 import { markConcourseWorkerActivity } from '../concourse-workers/concourseWorkers.js'
 import { type SeatRow, seatOf, liveRecordByShort, publishActivity, type SeatRosterPort, type SeatState } from './state.js'
-import { onSeatPartialRow, onSeatToolStart, onSeatToolResult, onSeatToolUpdate, noteSeatEvent, stampFirstByte, publishTailNow, onSeatStepRow, onSeatTextRow, setSeatTail, clearSeatProgress } from './stream.js'
+import { onSeatPartialRow, onSeatTurnStarted, onSeatToolStart, onSeatToolResult, onSeatToolUpdate, noteSeatEvent, stampFirstByte, publishTailNow, onSeatStepRow, onSeatTextRow, setSeatTail, clearSeatProgress } from './stream.js'
 import { requestSessionFacts } from './facts.js'
 
 function seatWaitOf(row: SeatRow): RequestWaitV1 | null {
@@ -106,6 +106,7 @@ export function onSeatRow(short: string, row: SeatRow, roster: SeatRosterPort, d
       const seat = seatFor()
       if (row.type === 'turn' && row.state !== 'waiting') {
         noteSeatEvent(seat, dir)
+        if (row.state === 'started') onSeatTurnStarted(seat, dir)
         return
       }
       let fold: FoldStatusV1 | null = seat.fold
