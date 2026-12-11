@@ -476,6 +476,13 @@ A built-in refusal that fired is listed in `wards`, a permission denial in `deni
 | `retracted` | `type`, `seq`, `timestamp`, `session_id`, `message_id` |
 <!-- vocabulary:end -->
 
+<!-- floors:start -->
+| Asked of the runner | Needs Mercury | `session.supports` | On an older Mercury |
+| --- | --- | --- | --- |
+| A schema on one prompt: `prompt(content, { schema })`, `steer`, `followUp` and the `schema` of a prompt row | 1.0.0-beta.41 | `perTurnSchema` | The package refuses the prompt before it is sent and names both versions |
+| File checkpoints asked for on `initialize`: `connect`, unless `checkpoints: false` | 1.0.0-beta.41 | `fileCheckpoints` | The runner captures none and its answer carries no `file_checkpoints` |
+<!-- floors:end -->
+
 ## Moving from 0.2
 
 - `connect` and `prewarm` give up on initialization after the protocol's deadline for `initialize` (90 seconds) with `MercuryTimeoutError`; pass `timeoutMs: null` to wait without limit, as 0.2 did.

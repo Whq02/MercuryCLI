@@ -372,8 +372,14 @@ const methodSchemas = Object.fromEntries(Object.entries(wireSource.METHODS).map(
 }]))
 const resultShapes = await resultSchemas(ROOT)
 for (const [method, schema] of Object.entries(resultShapes)) audit(schema, method)
+const FLOORS = [
+  { feature: 'perTurnSchema', floor: '1.0.0-beta.41', asked: ['A schema on one prompt: `prompt(content, { schema })`, `steer`, `followUp` and the `schema` of a prompt row', 'A schema on one prompt: `prompt(content, schema=...)`, `steer`, `follow_up` and the `schema` of a prompt row'], older: 'The package refuses the prompt before it is sent and names both versions' },
+  { feature: 'fileCheckpoints', floor: '1.0.0-beta.41', asked: ['File checkpoints asked for on `initialize`: `connect`, unless `checkpoints: false`', 'File checkpoints asked for on `initialize`: `connect`, unless `checkpoints=False`'], older: 'The runner captures none and its answer carries no `file_checkpoints`' },
+] as const
+const snake = (name: string): string => name.replace(/[A-Z]/g, letter => `_${letter.toLowerCase()}`)
 const wire = [`export const WIRE_GENERATED = '${MARK}'`, `export const WIRE_GENERATED_FROM = [${[WIRE, SESSION_VERBS, ERRORS, VOCABULARY, ...RESULT_SOURCES].map(literal).join(', ')}] as const`, "import type * as Rows from './rows.js'", "import type { JsonSchema } from './rows.js'", `export const RUNNER_PROTOCOL = ${wireSource.RUNNER_PROTOCOL} as const`]
 for (const [name, value] of Object.entries(wireErrors)) if (/^(RPC_\w+|BAD_LINE_LIMIT|MAX_LINE_BYTES|REFUSAL_KINDS)$/.test(name) && typeof value !== 'function') wire.push(`export const ${name} = ${JSON.stringify(value)} as const`)
+wire.push(`export const FEATURE_FLOORS = { ${FLOORS.map(entry => `${entry.feature}: ${literal(entry.floor)}`).join(', ')} } as const`)
 const rowRefs = new Set([...named.values()].map(e => e.typeName))
 const wireType = (schema: Schema): string => typeOf(schema, '', true).replace(/\b[A-Za-z]\w*\b/g, word => rowRefs.has(word) ? `Rows.${word}` : word)
 for (const method of Object.keys(resultShapes)) wire.push(`export type ${method.split('/').map(s => s[0]!.toUpperCase() + s.slice(1)).join('')}Result = ${wireType(resultShapes[method]!)}`)
@@ -476,12 +482,12 @@ const pyData = { ROWS_SCHEMA: rowsSchema, ...listValues, OUTCOME_EXIT_CODES: exi
   ROW_SCHEMAS: Object.fromEntries([...rowSchemas].map(([type, name]) => [type, named.get(name)!.schema])),
   INPUT_ROW_SCHEMAS: Object.fromEntries([...inputSchemas].map(([type, name]) => [type, named.get(name)!.schema])),
   PERMISSION_MODES: permissions.PERMISSION_MODES, EFFORT_LEVELS: effort.EFFORT_LEVELS, RUN_OPTIONS: runOptions,
-  RUNNER_PROTOCOL: wireSource.RUNNER_PROTOCOL, METHODS: methodSchemas,
+  RUNNER_PROTOCOL: wireSource.RUNNER_PROTOCOL, METHODS: methodSchemas, FEATURE_FLOORS: Object.fromEntries(FLOORS.map(entry => [snake(entry.feature), entry.floor])),
   ...Object.fromEntries(Object.entries(wireErrors).filter(([n, v]) => /^(RPC_\w+|BAD_LINE_LIMIT|MAX_LINE_BYTES|REFUSAL_KINDS)$/.test(n) && typeof v !== 'function')) }
 py.push(`MethodSchema = TypedDict('MethodSchema', {'from': str, 'kind': str, 'scope': str, 'deadlineMs': int | None, 'capability': NotRequired[str], 'params': dict[str, Any], 'result': dict[str, Any]})`, '')
 pyNames.push('MethodSchema')
 for (const [name, value] of Object.entries(pyData)) {
-  const annotation = name === 'METHODS' ? 'dict[str, MethodSchema]' : name === 'RUNNER_PROTOCOL' ? `Literal[${value}]` : typeof value === 'number' ? 'int' : Array.isArray(value) ? (value.every(v => typeof v === 'string') ? 'list[str]' : 'list[dict[str, Any]]') : name === 'OUTCOME_EXIT_CODES' ? 'dict[str, int]' : 'dict[str, Any]'
+  const annotation = name === 'METHODS' ? 'dict[str, MethodSchema]' : name === 'FEATURE_FLOORS' ? 'dict[str, str]' : name === 'RUNNER_PROTOCOL' ? `Literal[${value}]` : typeof value === 'number' ? 'int' : Array.isArray(value) ? (value.every(v => typeof v === 'string') ? 'list[str]' : 'list[dict[str, Any]]') : name === 'OUTCOME_EXIT_CODES' ? 'dict[str, int]' : 'dict[str, Any]'
   py.push(`${name}: ${annotation} = json.loads(${JSON.stringify(JSON.stringify(value))})`)
 }
 for (const [name, values] of Object.entries({ RowType: listValues.ROW_TYPES, PartialRowType: listValues.PARTIAL_ROW_TYPES, InputRowType: listValues.INPUT_ROW_TYPES, OutcomeStatus: listValues.OUTCOME_STATUSES, StopWord: listValues.STOP_WORDS, ErrorClass: listValues.ERROR_CLASSES, PermissionMode: permissions.PERMISSION_MODES, EffortLevel: effort.EFFORT_LEVELS, RunFormat: formatOption.choices! })) {
@@ -518,10 +524,16 @@ const outputs: Array<[string, string]> = [
 ]
 if (!argValue('--out') && !argValue('--python-out')) {
   const table = ['| Row | Required fields |', '| --- | --- |', ...[...rowSchemas].map(([type, name]) => `| \`${type}\` | ${(named.get(name)!.schema.required as string[]).map(key => `\`${key}\``).join(', ')} |`)].join('\n')
-  for (const dir of ['sdk', 'sdk-py']) {
+  for (const [language, dir] of ['sdk', 'sdk-py'].entries()) {
     const path = join(ROOT, dir, 'README.md')
-    const readme = readFileSync(path, 'utf8')
-    outputs.push([path, readme.replace(/<!-- vocabulary:start -->[\s\S]*?<!-- vocabulary:end -->/, `<!-- vocabulary:start -->\n${table}\n<!-- vocabulary:end -->`)])
+    const floors = ['| Asked of the runner | Needs Mercury | `session.supports` | On an older Mercury |', '| --- | --- | --- | --- |', ...FLOORS.map(entry => `| ${entry.asked[language]} | ${entry.floor} | \`${language === 0 ? entry.feature : snake(entry.feature)}\` | ${entry.older} |`)].join('\n')
+    let readme = readFileSync(path, 'utf8')
+    for (const [name, body] of [['vocabulary', table], ['floors', floors]] as const) {
+      const section = new RegExp(`<!-- ${name}:start -->[\\s\\S]*?<!-- ${name}:end -->`)
+      if (!section.test(readme)) fail(`${dir}/README.md has no "<!-- ${name}:start -->" and "<!-- ${name}:end -->" lines for the generated ${name} table to stand between; put the two lines where the table belongs`)
+      readme = readme.replace(section, () => `<!-- ${name}:start -->\n${body}\n<!-- ${name}:end -->`)
+    }
+    outputs.push([path, readme])
   }
 }
 if (argv.includes('--check')) {
