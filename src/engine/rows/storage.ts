@@ -46,6 +46,7 @@ type StoragePayloads = {
   mode: SessionField<'mode', string>
   'advisor-switch': SessionField<'on', boolean>
   'swarm-switch': SessionField<'on', boolean>
+  'code-mode': SessionField<'on', boolean>
   model: SessionField<'model', string> & { signOuts?: number }
   'worktree-state': SessionField<'worktreeSession', WorktreeBinding | null>
   'content-replacement': { sessionId: UUID; agentId?: AgentId; replacements: ContentReplacementRecord[] }
@@ -116,6 +117,7 @@ const STORAGE_ROWS = {
   mode: { write: 'append', fold: 'metadata' },
   'advisor-switch': { write: 'append', fold: 'metadata' },
   'swarm-switch': { write: 'append', fold: 'metadata' },
+  'code-mode': { write: 'append', fold: 'metadata' },
   model: { write: 'append', fold: 'metadata' },
   'worktree-state': { write: 'append', fold: 'metadata' },
   'content-replacement': { write: 'scoped', fold: 'replacement' },

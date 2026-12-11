@@ -17,7 +17,7 @@ import { rangeFromFd, transcriptLineBytes } from '../transcriptBytes.js'
 type Range = { at: number; len: number; torn: boolean; relinkTo?: string }
 type ChainRow = Range & { parent?: string; originalParent?: string; row: boolean; note: boolean; virtual: boolean }
 type Segment = NonNullable<FoldMetadata['preservedSegment']>
-const sticky = new Set(['summary', 'custom-title', 'ai-title', 'last-prompt', 'tag', 'agent-name', 'agent-color', 'agent-setting', 'session-brief', 'session-brief-add', 'mode', 'advisor-switch', 'swarm-switch', 'model', 'worktree-state', 'pr-link'])
+const sticky = new Set(['summary', 'custom-title', 'ai-title', 'last-prompt', 'tag', 'agent-name', 'agent-color', 'agent-setting', 'session-brief', 'session-brief-add', 'mode', 'advisor-switch', 'swarm-switch', 'code-mode', 'model', 'worktree-state', 'pr-link'])
 
 function linkedCopy(fd: number, row: Range, parent: string, file: string): Buffer {
   const bytes = rangeFromFd(fd, row.at, row.at + row.len)

@@ -84,6 +84,7 @@ function deserializeFold(raw: SerializedFold, order: string[]): TranscriptFoldSt
     modes: restoreMap(raw, 'modes', st.modes),
     advisorSwitches: restoreMap(raw, 'advisorSwitches', st.advisorSwitches),
     swarmSwitches: restoreMap(raw, 'swarmSwitches', st.swarmSwitches),
+    codeModes: restoreMap(raw, 'codeModes', st.codeModes),
     sessionModels: restoreMap(raw, 'sessionModels', st.sessionModels),
     sessionModelSignOuts: restoreMap(raw, 'sessionModelSignOuts', st.sessionModelSignOuts),
     worktreeStates: restoreMap(raw, 'worktreeStates', st.worktreeStates),

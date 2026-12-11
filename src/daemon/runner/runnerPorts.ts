@@ -52,6 +52,7 @@ export type HeadlessOptions = {
   agent?: string
   workload?: string
   advise?: boolean
+  codeMode?: boolean
   bootSessionIdPinned?: boolean
   title?: string
   hydrateWorker?: () => Promise<void>
@@ -194,7 +195,7 @@ export type RunnerPorts = {
   applySeatModel: (model: string, words?: string, replacedDefault?: string) => Promise<void>
   applySeatEffort: (effort: string) => void
   landSpawnSwitch: (kind: 'subagents', on: boolean) => void
-  settleSessionBriefs: (kept: { brief?: string; briefAdd?: string }, record: boolean) => void
+  settleSessionBriefs: (kept: { brief?: string; briefAdd?: string; messages?: readonly Message[] }, record: boolean) => void
   armSessionRunnerWiring: (sid: string) => Promise<void>
   hydrateResumedRun: () => Promise<void>
   persistBootModelRefusal: (refusal: string) => Promise<void>

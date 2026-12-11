@@ -8,7 +8,7 @@ import { indexLine, selectBranchIds, type IndexedLine } from './branchSelection.
 import { bufferedRangesFromFd, transcriptLineBytes } from './transcriptBytes.js'
 
 const META_KIND = Buffer.from('"metaKind":"')
-const previousPartMetadata = new Set(['summary', 'custom-title', 'tag', 'agent-name', 'agent-color', 'agent-setting', 'session-brief', 'session-brief-add', 'mode', 'advisor-switch', 'swarm-switch', 'model', 'worktree-state', 'pr-link'])
+const previousPartMetadata = new Set(['summary', 'custom-title', 'tag', 'agent-name', 'agent-color', 'agent-setting', 'session-brief', 'session-brief-add', 'mode', 'advisor-switch', 'swarm-switch', 'code-mode', 'model', 'worktree-state', 'pr-link'])
 
 function hasPreviousPartMetadata(bytes: Buffer): boolean {
   for (let at = bytes.indexOf(META_KIND); at !== -1; at = bytes.indexOf(META_KIND, at + META_KIND.length)) {

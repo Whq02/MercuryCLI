@@ -571,6 +571,7 @@ function listingFactsOf(listing: SessionListing): ResumeFacts {
     mode: listing.mode,
     advisor: listing.advisor,
     swarm: listing.swarm,
+    codeMode: listing.codeMode,
     model: listing.model,
     modelSignOuts: listing.modelSignOuts,
     worktreeSession: listing.worktreeSession,

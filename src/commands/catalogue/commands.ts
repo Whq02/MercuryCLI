@@ -4,6 +4,7 @@ import { getCommandName } from './command.js'
 import { isCommandEnabled } from './enablement.js'
 import verify from '../verify/index.js'
 import advise from '../advise/index.js'
+import codemode from '../codemode/index.js'
 import swarm from '../swarm/index.js'
 import swarmchat from '../swarmchat/index.js'
 import general from '../general/index.js'
@@ -114,6 +115,7 @@ import { tellSessionStorageTheBuiltInCommands } from '../../sessions/transcripts
 const COMMANDS = memoize((): Command[] => [
   verify,
   advise,
+  codemode,
   swarm,
   swarmchat,
   general,

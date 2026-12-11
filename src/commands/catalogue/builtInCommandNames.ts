@@ -2,6 +2,8 @@ const BUILT_IN_COMMAND_NAMES = new Set([
   'verify',
   'advise',
   'advisor',
+  'codemode',
+  'code-mode',
   'swarm',
   'swarmchat',
   'general',

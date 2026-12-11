@@ -18,6 +18,7 @@ const RUNNER_OPTIONS: Readonly<Record<string, 0 | 1 | 'many'>> = {
   '--backup-model': 1,
   '--provider-preview': 'many',
   '--lean': 0,
+  '--code-mode': 0,
   '--extension': 1,
   '--no-commands': 0,
   '--meter-tag': 1,
