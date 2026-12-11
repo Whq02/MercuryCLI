@@ -1,7 +1,7 @@
 import type { z } from 'zod/v4'
 
 import { describeInvalidArgTypeError, isAbortError, ShellError } from '../../platform/errors/errors.js'
-import { INTERRUPT_MESSAGE, turnCutLine, turnCutOf } from '../../engine/message-shapes/rejectionText.js'
+import { INTERRUPT_MESSAGE, isWindowClosedCut, turnCutLine, turnCutOf, turnCutResultText } from '../../engine/message-shapes/rejectionText.js'
 import { cutForModel, ERROR_SPILL_THRESHOLD_CHARS, PERSISTED_PREVIEW_HEAD_SHARE } from '../../platform/text/cutOutput.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
@@ -20,7 +20,9 @@ function getErrorParts(error: Error, cutReason: unknown): string[] {
       !error.interrupted && Number.isFinite(error.code) && error.code !== 0
         ? `${error.message} (exit code ${error.code})`
         : error.message
-    return [headline, error.interrupted ? turnCutLine(turnCutOf(cutReason), false) : '', error.stderr, error.notice, error.stdout]
+    const cut = turnCutOf(cutReason)
+    const cutWords = isWindowClosedCut(cut) ? turnCutResultText(cut) : turnCutLine(cut, false)
+    return [headline, error.interrupted ? cutWords : '', error.stderr, error.notice, error.stdout]
   }
   const parts: string[] = [describeInvalidArgTypeError(error) ?? error.message]
   const stderr = (error as { stderr?: unknown }).stderr

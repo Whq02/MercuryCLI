@@ -183,6 +183,7 @@ export function regionKeysFor(
   opts: {
     newSession: boolean
     selection?: BoardSelectionClass
+    parkedAs?: string
     chatSession?: boolean
     landing?: boolean
     olderBrowse?: boolean
@@ -254,7 +255,7 @@ export function regionKeysFor(
       case 'queued':
         return stageFilter([...keep('n', 'm', '/'), ...chordRow(selection), ...keep('space', 's')])
       case 'parked':
-        return stageFilter([{ keys: 'parked', label: '· ↵ brings it back' }, ...keep('n', 'r', '/'), ...chordRow(selection), ...keep('space', 's')])
+        return stageFilter([{ keys: opts.parkedAs ?? 'parked', label: '· ↵ brings it back' }, ...keep('n', 'r', '/'), ...chordRow(selection), ...keep('space', 's')])
       case 'stopped':
         return stageFilter([...keep('n', '/'), ...chordRow(selection), ...keep('space', 's')])
       case 'door':

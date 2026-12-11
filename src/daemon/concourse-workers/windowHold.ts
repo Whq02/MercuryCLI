@@ -1,0 +1,66 @@
+import { isAbsolute, relative } from 'node:path'
+import { passedOver } from '../../platform/errors/passedOver.js'
+import { sessionJobsHolding } from '../../platform/processes/sessionJob.js'
+import { sessionJobMaker } from '../../platform/processes/sessionJobName.js'
+import { recordedWindows } from '../../sessions/transcripts/concurrentSessions.js'
+import { getProjectDir } from '../../sessions/transcripts/sessionStoragePortable.js'
+import { getProcessStartInstant, isProcessAlive } from '../control/ownerWatch.js'
+import { stampedTerminalPid, terminalStampsOf, turnInFlightOf, type ConcourseWorkerRecordV1 } from './record.js'
+import { readSessionWorkers } from './store.js'
+
+export type OpenWindow = { pid: number; folder: string }
+
+const START_CLOCK_SLACK_MS = 2000
+
+function startedBy(pid: number, recordedAtMs: number): boolean {
+  if (process.platform === 'win32') {
+    const jobs = sessionJobsHolding(pid)
+    if ('reason' in jobs) return true
+    return jobs.names.some(name => {
+      const maker = sessionJobMaker(name)
+      return maker !== null && maker.pid === pid && maker.madeAtMs <= recordedAtMs + START_CLOCK_SLACK_MS
+    })
+  }
+  const instant = getProcessStartInstant(pid)
+  const startedAtMs = instant === null ? Number.NaN : Date.parse(instant)
+  return Number.isNaN(startedAtMs) || startedAtMs <= recordedAtMs + START_CLOCK_SLACK_MS
+}
+
+export function openWindows(gone: number | undefined): OpenWindow[] {
+  return recordedWindows().filter(window => window.pid !== gone && isProcessAlive(window.pid) && startedBy(window.pid, window.recordedAtMs))
+}
+
+export function recordedWindow(pid: number | undefined): OpenWindow | undefined {
+  return recordedWindows().find(window => window.pid === pid)
+}
+
+function onItsProject(window: OpenWindow, workspaceDir: string): boolean {
+  try {
+    if (getProjectDir(window.folder) === getProjectDir(workspaceDir)) return true
+  } catch (error) {
+    passedOver(error)
+  }
+  const inside = relative(window.folder, workspaceDir)
+  return inside !== '' && !inside.startsWith('..') && !isAbsolute(inside)
+}
+
+type Held = Pick<ConcourseWorkerRecordV1, 'workspaceId' | 'attachedBy' | 'focusedBy' | 'focusedAlso'>
+
+export function heldByAWindow(rec: Held, windows: readonly OpenWindow[], gone: number | undefined): boolean {
+  if (windows.some(window => onItsProject(window, rec.workspaceId))) return true
+  return terminalStampsOf(rec).some(stamp => {
+    const pid = stampedTerminalPid(stamp)
+    return pid !== undefined && pid !== gone && isProcessAlive(pid)
+  })
+}
+
+export function heldByThatWindow(rec: Held, window: OpenWindow | undefined): boolean {
+  if (window === undefined) return true
+  return onItsProject(window, rec.workspaceId) || terminalStampsOf(rec).some(stamp => stampedTerminalPid(stamp) === window.pid)
+}
+
+export function workingWhereNoWindowStays(gone: number, dir?: string): number {
+  const leaving = recordedWindow(gone)
+  const windows = openWindows(gone)
+  return Object.values(readSessionWorkers(dir)).filter(rec => rec.endedAt === undefined && rec.parkedAt === undefined && rec.stoppedAt === undefined && turnInFlightOf(rec) && heldByThatWindow(rec, leaving) && !heldByAWindow(rec, windows, gone)).length
+}

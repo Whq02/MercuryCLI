@@ -7,6 +7,7 @@ import { useMercuryTokens } from '../widgets/useMercuryTokens.js'
 import { fitGroupedWindow, paneWindow, scrolledWindow, shedToFit } from '../widgets/geometry.js'
 import { sessionDraftQueues, type ConcourseRowV1, type ConcourseSnapshotV1, type ControlNoteState } from './contracts.js'
 import { boardSelectionClassOf, browseKeysFor, CONCOURSE_HELP_KEY, helpKeyFiresFor, legendPriorityOf, regionKeysFor, withoutManagerPaneKeys, withSplitViewTruth } from './controlManifest.js'
+import { WINDOW_CLOSED_REASON } from '../../daemon/concourse-workers/concourseWorkers.js'
 import { chatPresent, subscribeSurfaceRoute, surfaceRouteVersion } from '../routes/surfaceRoute.js'
 import { landingInFlight } from '../../engine/connector/focusedConnector.js'
 import { listColumns } from './rowLine.js'
@@ -212,7 +213,7 @@ function boardHelpLegend({
         newSession,
         olderBrowse,
         ...(region === 'list'
-          ? { selection: selectionClass, armed: armedSelected, liveDraftHeld: !liveDraftEmpty, chordStaged: closeChordStaged, modelDefault: door }
+          ? { selection: selectionClass, ...(selectedRow?.nowLabel === WINDOW_CLOSED_REASON ? { parkedAs: WINDOW_CLOSED_REASON } : {}), armed: armedSelected, liveDraftHeld: !liveDraftEmpty, chordStaged: closeChordStaged, modelDefault: door }
           : {}),
         ...(region === 'chat' ? { chatSession: chat, landing: landingInFlight() } : {}),
       }),

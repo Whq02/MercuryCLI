@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { daemonHomeStands, publishInDaemonHome } from '../control/daemonHome.js'
 import { join } from 'node:path'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
@@ -10,6 +10,8 @@ import { askBoardQuestion } from '../../permissions/rules/askWords.js'
 import { recordSettledObligation, resolveObligationByRef, upsertObligation } from '../../crew/crewmates/obligations.js'
 import {
   publishSessionAsks,
+  readSessionAsks,
+  sessionAsksDir,
   type SessionAskProjectionV1,
   type SessionCloudSeatAskProjectionV1,
 } from '../../engine/connector/seatProjections.js'
@@ -158,6 +160,7 @@ function holdGitOffer(requestId: string, ask: PendingAsk): void {
 const MAX_RETIRED = 200
 
 export const RUNNER_RESTARTED_ASK_CAUSE = "the session's runner restarted before this ask was answered — nothing was run"
+export const WINDOW_CLOSED_ASK_CAUSE = 'the window closed before this ask was answered — nothing was run'
 
 function rememberRetired(requestId: string, cause: string): void {
   retired.delete(requestId)
@@ -204,6 +207,21 @@ function settleAskObligation(ask: PendingAsk, outcome: { kind: 'withdrawn' | 'an
     .catch(err => logForDebugging(`[daemon] permission-ask obligation settle failed: ${err}`))
 }
 const MAX_PENDING = 200
+
+export function withdrawAsksNoRunnerHolds(dir?: string): void {
+  let names: string[]
+  try {
+    names = readdirSync(sessionAsksDir(dir))
+  } catch (error) {
+    passedOver(error)
+    return
+  }
+  for (const name of names) {
+    const shown = readSessionAsks(name.replace(/\.json$/, ''), dir)
+    if (shown === null || shown.asks.length + (shown.cloudSeatAsks?.length ?? 0) === 0) continue
+    publishAsksFor(shown.sessionId, dir)
+  }
+}
 
 function publishAsksFor(sessionId: string, dir?: string): void {
   if (sessionId.startsWith('folder:')) return

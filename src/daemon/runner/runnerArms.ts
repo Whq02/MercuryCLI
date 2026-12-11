@@ -1,4 +1,5 @@
 import { claimSession } from './claimSession.js'
+import { hostCutWords } from './hostCut.js'
 import { answerSessionFacts } from './sessionFactsArm.js'
 import { mcpAction, mcpTools, reloadSessionExtensions, setSessionKit } from './mcpArms.js'
 import { popById, holdQueuedWordsForTurnEnd } from './messageQueueManager.js'
@@ -39,7 +40,7 @@ const INTERRUPT_DEDUPE_CAP = 200
 const SEAT_VERB_AT = (held: boolean): 'now' | 'turn_end' => (held ? 'turn_end' : 'now')
 
 export function runnerArmsOf(ports: RunnerPorts): RunnerArms {
-  const { acceptInputRow, applySeatEffort, applySeatModel, asks, canUseTool, driver, enqueueRow, getAppState, getReadFileCache, interruptOutcomes, io, isLocalShellTask, killTask, landSpawnSwitch, live, liveScope, messages, options, quiescence, relaunchContext, requestShellBackground, setAppState } = ports
+  const { acceptInputRow, applySeatEffort, applySeatModel, asks, canUseTool, driver, enqueueRow, getAppState, getReadFileCache, interruptOutcomes, io, isConcourseWorker, isLocalShellTask, killTask, landSpawnSwitch, live, liveScope, messages, options, quiescence, relaunchContext, requestShellBackground, setAppState } = ports
   let turnsAtLastLeave = 0
   return {
     [SESSION_VERBS.projectQuery.runner.name]: async params => {
@@ -54,7 +55,7 @@ export function runnerArmsOf(ports: RunnerPorts): RunnerArms {
         interruptOutcomes.set(params.op_id, interrupted)
         if (interruptOutcomes.size > INTERRUPT_DEDUPE_CAP) interruptOutcomes.delete(interruptOutcomes.keys().next().value!)
       }
-      live.inFlightAbort?.abort()
+      live.inFlightAbort?.abort(hostCutWords(isConcourseWorker))
       live.leaveAbort?.abort(new Error('the handoff was skipped by ctrl-c'))
       driver.releaseHold()
       if (params.hard === true) {

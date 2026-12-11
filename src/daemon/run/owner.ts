@@ -1,20 +1,28 @@
-import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { pollUntil } from '../../platform/async/deadline.js'
 import {
+  nameParkRequestReason,
   nextLiveCockpitOwner,
-  PARK_DRAIN_CUT_REASON,
   parkAllConcourseSessions,
   parkConcourseSession,
-  pendingParkRequests,
   readSessionWorkers,
-  withdrawParkRequestsBy,
+  stampedTerminalPid,
+  turnInFlightOf,
+  WINDOW_CLOSED_REASON,
+  writingItsNote,
 } from '../concourse-workers/concourseWorkers.js'
+import type { ConcourseWorkerRecordV1 } from '../concourse-workers/record.js'
+import { heldByAWindow, heldByThatWindow, openWindows, recordedWindow, type OpenWindow } from '../concourse-workers/windowHold.js'
 import { readDaemonState, writeDaemonState } from '../control/controlSocket.js'
-import { sessionParkDrainMs } from '../control/idleRetirement.js'
 import { armOwnerPipe, getProcessStartTokenAsync, isProcessAlive, parseOwnerFd, startOwnerWatch } from '../control/ownerWatch.js'
 import { decideSessionlessExit } from '../control/sessionlessExit.js'
+import { SESSION_VERBS } from '../runner-wire/sessionVerbs.js'
+import { retireWorkerAsks, WINDOW_CLOSED_ASK_CAUSE } from '../session-seat/permissionAsks.js'
+import { HANDOFF_EXIT_BUDGET_MS } from '../../sessions/mneme/exitHandoff.js'
 import type { DaemonRunState } from './state.js'
 import { errorMessage } from '../../platform/errors/errors.js'
+import { passedOver } from '../../platform/errors/passedOver.js'
+
+const TURN_CUT_SETTLE_MS = 8_000
 
 interface OwnerNeeds {
   shutdown: (signal: string) => void
@@ -37,49 +45,82 @@ function passOwnership(state: DaemonRunState, needs: OwnerNeeds, next: number): 
   void armOwnerWatch(state, needs, next, false)
 }
 
-async function parkAllThenShutdown(state: DaemonRunState, needs: OwnerNeeds, signal: string): Promise<void> {
-  if (state.orphanParking || state.shuttingDown) return
-  state.orphanParking = true
-  try {
-    const startedDrain = Date.now()
-    const receipt = parkAllConcourseSessions(`daemon:${signal}`, state.roster ?? undefined)
-    console.error(
-      `[daemon] the screen is gone — parking every active session: parked ${receipt.parked.length}, draining ${receipt.draining.length} (finishing their turns), released ${receipt.released.length} newborn(s), skipped ${receipt.skipped.length}${receipt.refused.length > 0 ? `, refused ${receipt.refused.join(', ')}` : ''}`,
-    )
-    const ceilingMs = sessionParkDrainMs()
-    const screenCameBack = (): boolean => {
-      const next = state.shuttingDown ? undefined : nextLiveCockpitOwner(null, undefined, startedDrain)
-      if (next === undefined) return false
-      const kept = withdrawParkRequestsBy(`daemon:${signal}`, receipt.draining)
-      state.orphanParking = false
-      passOwnership(state, needs, next)
-      console.error(`[daemon] the screen came back inside the drain — ownership passes to the live cockpit pid ${next}; the daemon stays up${kept.length > 0 ? ` and ${kept.join(', ')} ${kept.length === 1 ? 'keeps its turn' : 'keep their turns'} (the park asked at the reap is withdrawn)` : ''}`)
-      return true
-    }
-    let firstLook = true
-    const remainingMs = Math.max(0, ceilingMs - (Date.now() - startedDrain))
-    const calledOff = await pollUntil(
-      () => {
-        if (!firstLook && screenCameBack()) return true
-        firstLook = false
-        if (pendingParkRequests().length === 0) return false
-        return undefined
-      },
-      1000,
-      remainingMs,
-      () => false,
-    )
-    if (calledOff) return
-    for (const short of pendingParkRequests()) {
-      const rec = readSessionWorkers()[short]
-      if (rec === undefined) continue
-      const cut = parkConcourseSession(rec.sessionId, `daemon:${signal}`, state.roster ?? undefined, undefined, { afterTurn: false, reason: PARK_DRAIN_CUT_REASON })
-      console.error(`[daemon] ${short} was still mid-turn at the drain ceiling — ${cut.outcome === 'applied' ? 'its turn is cut and it parks' : cut.outcome}`)
-    }
-  } catch (e) {
-    logForDebugging(`[daemon] park-all at the orphan reap threw (ignored — shutting down): ${e}`)
+function notYetParked(shorts: readonly string[]): ConcourseWorkerRecordV1[] {
+  const workers = readSessionWorkers()
+  return shorts.flatMap(short => workers[short] ?? []).filter(rec => rec.endedAt === undefined && rec.parkedAt === undefined)
+}
+
+async function parkedWithin(shorts: readonly string[], ms: number): Promise<void> {
+  if (shorts.length > 0) await pollUntil(() => (notYetParked(shorts).length === 0 ? true : undefined), 100, ms, () => false)
+}
+
+function endWhatStillStands(shorts: readonly string[], by: string, roster: DaemonRunState['roster'], reason: string | undefined, late: string): void {
+  for (const rec of notYetParked(shorts)) {
+    const ended = parkConcourseSession(rec.sessionId, by, roster ?? undefined, undefined, { afterTurn: false, ...(reason === undefined ? {} : { reason }) })
+    console.error(`[daemon] ${rec.runnerId} ${late} — ${ended.outcome === 'applied' ? 'its runner is ended and it parks' : ended.outcome}`)
   }
+}
+
+async function parkWhenItsNoteIsWritten(writers: ReadonlyArray<{ runnerId: string; sessionId: string }>, by: string, roster: DaemonRunState['roster']): Promise<void> {
+  if (writers.length === 0) return
+  const written = await pollUntil(() => (writers.every(writer => !writingItsNote(writer.sessionId)) ? true : undefined), 100, HANDOFF_EXIT_BUDGET_MS, () => false)
+  endWhatStillStands(writers.map(writer => writer.runnerId), by, roster, undefined, written ? 'left its note for the next session' : 'did not finish its note for the next session in time')
+}
+
+async function stopWhatNoWindowHolds(state: DaemonRunState, by: string, left: OpenWindow | undefined, gone: number | undefined): Promise<void> {
+  const windows = openWindows(gone)
+  const roster = state.roster
+  const cut: string[] = []
+  const writingNotes: Array<{ runnerId: string; sessionId: string }> = []
+  for (const rec of Object.values(readSessionWorkers())) {
+    if (rec.endedAt !== undefined || rec.parkedAt !== undefined || rec.stoppedAt !== undefined || !heldByThatWindow(rec, left) || heldByAWindow(rec, windows, gone)) continue
+    const working = turnInFlightOf(rec)
+    if (parkConcourseSession(rec.sessionId, by, roster ?? undefined).outcome !== 'draining') continue
+    if (!working) {
+      writingNotes.push({ runnerId: rec.runnerId, sessionId: rec.sessionId })
+      continue
+    }
+    if (nameParkRequestReason(rec.runnerId, WINDOW_CLOSED_REASON)) roster?.door(rec.runnerId)?.request(SESSION_VERBS.interrupt.runner.name, { hard: true }).catch(passedOver)
+    cut.push(rec.runnerId)
+  }
+  const notesWritten = parkWhenItsNoteIsWritten(writingNotes, by, roster)
+  await parkedWithin(cut, TURN_CUT_SETTLE_MS)
+  endWhatStillStands(cut, by, roster, WINDOW_CLOSED_REASON, 'did not end its turn when asked')
+  for (const short of cut) retireWorkerAsks(short, WINDOW_CLOSED_ASK_CAUSE)
+  await notesWritten
+}
+
+const goings = new Map<number | undefined, Promise<void>>()
+
+function aWindowWent(state: DaemonRunState, needs: OwnerNeeds, gone: number | undefined, signal: string): Promise<void> {
+  const standing = goings.get(gone)
+  if (standing !== undefined) return standing
+  const going = settleAfterAWindow(state, needs, gone, recordedWindow(gone), signal).finally(() => goings.delete(gone))
+  goings.set(gone, going)
+  return going
+}
+
+async function settleAfterAWindow(state: DaemonRunState, needs: OwnerNeeds, gone: number | undefined, left: OpenWindow | undefined, signal: string): Promise<void> {
+  await stopWhatNoWindowHolds(state, `daemon:${signal}`, left, gone)
+  if (state.shuttingDown) return
+  const owner = state.currentOwnerPid
+  if (owner === null || (owner !== gone && isProcessAlive(owner))) return
+  if (openWindows(gone).length === 0) await stopWhatNoWindowHolds(state, `daemon:${signal}`, undefined, gone)
+  if (state.shuttingDown) return
+  const next = nextLiveCockpitOwner(gone ?? null) ?? openWindows(gone)[0]?.pid
+  if (next !== undefined) {
+    passOwnership(state, needs, next)
+    console.error(`[daemon] the window that owned this daemon (pid ${gone}) is gone (${signal}) — ownership passes to the open window pid ${next}; the daemon stays up`)
+    return
+  }
+  console.error(`[daemon] the last window (pid ${gone}) is gone (${signal}) — every session is parked and the daemon leaves`)
   needs.shutdown(signal)
+}
+
+export function windowLeaves(state: DaemonRunState, needs: OwnerNeeds, by: string): void {
+  void aWindowWent(state, needs, stampedTerminalPid(by), 'window-left').then(() => {
+    if (!state.shuttingDown) parkAllConcourseSessions(by, state.roster ?? undefined, undefined, { exceptFocusedByLiveTerminal: true })
+  })
 }
 
 export async function armOwnerWatch(state: DaemonRunState, needs: OwnerNeeds, pid: number, withPipe: boolean): Promise<void> {
@@ -94,14 +135,7 @@ export async function armOwnerWatch(state: DaemonRunState, needs: OwnerNeeds, pi
     log: line => console.error(line),
     onOrphan: why => {
       state.ownerPipe?.close()
-      const next = nextLiveCockpitOwner(pid)
-      if (next !== undefined) {
-        passOwnership(state, needs, next)
-        console.error(`[daemon] owner pid ${pid} gone (${why}) — ownership passes to the live cockpit pid ${next}; the daemon stays up`)
-        return
-      }
-      console.error(`[daemon] owner pid ${pid} gone (${why}) — no live cockpit remains: parking every active session, then self-reaping (orphaned auto-start)`)
-      void parkAllThenShutdown(state, needs, 'owner-orphaned')
+      void aWindowWent(state, needs, pid, why)
     },
   })
   if (withPipe) {

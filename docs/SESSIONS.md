@@ -248,10 +248,23 @@ runners and named crewmates as `mercury runner` children from its own build.
 It sends their prompts, reads their rows and holds their permission asks,
 and it outlives whichever window started it. Close that window and the daemon passes to
 another that is still open, so the sessions your other windows hold keep
-their runners and lose nothing; it shuts down only when the last window
-closes, and parks every session on its way out so the next boot brings them
-back. A session that is still working when its window closes parks when its
-turn ends, unless you enter it, message it or stop it first. A window opened
+their runners and lose nothing; it shuts down when the last window closes.
+
+A session runs while a Mercury window is open on its project: a window started
+in the project's folder or in a worktree of the same repository, or a window
+that has the session open. When the last such window closes (its close button,
+`/exit`, ctrl+c twice, or its terminal gone), the project's working sessions
+stop at once. The running command and everything it started are ended, and the
+result the model reads on return says the window closed before the command
+finished. A card that was waiting is withdrawn and its call is recorded as not
+run. Every session of the project then parks, and a session that was doing
+nothing parks as it always did. With a session at work, the second ctrl+c is
+asked for with `press ctrl+c again to close Mercury and stop 1 working
+session`, and `/exit` ends on `1 working session stopped. Reopen it any time
+with /sessions.` The Session Manager reads `stopped: window closed` for a
+stopped session; ↵ brings it back, and nothing runs again by itself. While
+another window stays open on the project nothing stops: a session whose own
+window closed finishes its turn and then parks. A window opened
 while that daemon is still on its way out waits the
 beat it takes to leave, then starts its own, and a daemon that leaves in the
 beat after answering a new session's window is checked for and started

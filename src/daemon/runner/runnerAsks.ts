@@ -10,7 +10,7 @@ import { formatLimit, isDeadlineExceeded } from '../../platform/async/deadline.j
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { fireHooks, type HookFireResult } from '../../integrations/event-hooks/fire.js'
 import { getSessionId } from '../../boot/process-state/processState.js'
-import { UNANSWERED_ASK_REJECT_MESSAGE, turnCutOf } from '../../engine/message-shapes/rejectionText.js'
+import { isWindowClosedCut, UNANSWERED_ASK_REJECT_MESSAGE, turnCutOf, WINDOW_CLOSED_UNANSWERED } from '../../engine/message-shapes/rejectionText.js'
 import { encodeDecisionReasonForWire } from '../../permissions/rules/decisionReasonWire.js'
 import { hasPermissionsToUseTool } from '../../permissions/rules/decision/decisionDoor.js'
 import { applyPermissionUpdates, persistPermissionUpdates } from '../../permissions/rules/permissionUpdate.js'
@@ -237,6 +237,9 @@ function createHostCanUseTool(channel: AskChannel): CanUseToolFn {
       })
     } catch (error) {
       if (away) return decisionOfAnswer({ outcome: 'deny', message: unansweredAskRefusal(tool.name, askLimit), unanswered: true }, tool as Tool, input, toolUseContext)
+      if (parentSignal.aborted && isWindowClosedCut(turnCutOf(parentSignal.reason))) {
+        return decisionOfAnswer({ outcome: 'deny', message: WINDOW_CLOSED_UNANSWERED, unanswered: true }, tool as Tool, input, toolUseContext)
+      }
       const unanswered = parentSignal.aborted ? unansweredAskCause(parentSignal.reason) : undefined
       if (unanswered !== undefined) {
         return decisionOfAnswer({ outcome: 'deny', message: UNANSWERED_ASK_REJECT_MESSAGE(tool.name, unanswered), unanswered: true }, tool as Tool, input, toolUseContext)

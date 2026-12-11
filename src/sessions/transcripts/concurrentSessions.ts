@@ -48,13 +48,22 @@ async function patchOwnRecord(patch: Partial<SessionRecord>): Promise<void> {
   }
 }
 
+let ownRecordStaysUntil: (() => Promise<unknown>) | undefined
+
+export function keepOwnRecordUntil(settled: () => Promise<unknown>): void {
+  ownRecordStaysUntil = settled
+}
+
 export async function registerSession(kind: SessionKind): Promise<boolean> {
   if (process.platform === 'win32' && ownSessionJob() === undefined) {
     process.stderr.write("This session holds no process job of its own, so it does not go on: on Windows that job is how mercury trust and the cloud's yes tell its tool shells from your own terminal.\n")
     await gracefulShutdown(1)
     return false
   }
-  registerCleanup(() => unlinkQuietly(recordPathOf(process.pid)))
+  registerCleanup(async () => {
+    await ownRecordStaysUntil?.()
+    await unlinkQuietly(recordPathOf(process.pid))
+  })
   recordToolShellsWith(noteToolShells)
   try {
     const dir = sessionsDir()
@@ -69,8 +78,8 @@ export async function registerSession(kind: SessionKind): Promise<boolean> {
   }
 }
 
-export function recordedSessionStarts(): Map<number, { startedAt: number; sessionId: string }> {
-  const starts = new Map<number, { startedAt: number; sessionId: string }>()
+function recordedStarts(): Array<Pick<SessionRecord, 'pid' | 'startedAt' | 'sessionId'> & { kind?: SessionKind; cwd?: string }> {
+  const starts: ReturnType<typeof recordedStarts> = []
   let names: string[]
   try {
     names = readdirSync(sessionsDir())
@@ -83,12 +92,27 @@ export function recordedSessionStarts(): Map<number, { startedAt: number; sessio
     if (!Number.isInteger(pid)) continue
     try {
       const record = JSON.parse(readFileSync(join(sessionsDir(), name), 'utf8')) as Partial<SessionRecord>
-      if (record.pid === pid && typeof record.startedAt === 'number' && typeof record.sessionId === 'string') starts.set(pid, { startedAt: record.startedAt, sessionId: record.sessionId })
+      if (record.pid === pid && typeof record.startedAt === 'number' && typeof record.sessionId === 'string') starts.push({ pid, startedAt: record.startedAt, sessionId: record.sessionId, kind: record.kind, cwd: record.cwd })
     } catch (error) {
       passedOver(error)
     }
   }
   return starts
+}
+
+export function recordedSessionStarts(): Map<number, { startedAt: number; sessionId: string }> {
+  return new Map(recordedStarts().map(({ pid, startedAt, sessionId }) => [pid, { startedAt, sessionId }]))
+}
+
+export function recordedWindows(): Array<{ pid: number; folder: string; recordedAtMs: number }> {
+  return recordedStarts()
+    .filter(record => record.kind === 'interactive' && typeof record.cwd === 'string' && record.cwd !== '')
+    .sort((a, b) => a.startedAt - b.startedAt)
+    .map(record => ({ pid: record.pid, folder: record.cwd!, recordedAtMs: record.startedAt }))
+}
+
+export async function recordOwnFolder(folder: string): Promise<void> {
+  await patchOwnRecord({ cwd: folder })
 }
 
 const ownShells = new Map<number, number>()

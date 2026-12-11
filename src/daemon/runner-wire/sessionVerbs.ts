@@ -453,6 +453,7 @@ export const SESSION_VERBS = {
   blur: { daemon: { op: 'sessionControl', action: 'blur', caller: 'operator' } },
   park: { daemon: { op: 'sessionControl', action: 'park', caller: 'operator' } },
   parkAll: { daemon: { op: 'sessionControl', action: 'park-all', caller: 'operator' } },
+  windowLeaves: { daemon: { op: 'sessionControl', action: 'window-leaves', caller: 'operator' } },
   setSchedule: { daemon: { op: 'sessionControl', action: 'set-schedule', caller: 'operator' } },
   hello: { daemon: { op: 'hello', bornAt: 2, caller: 'anyone' } },
   restartWhenIdle: { daemon: { op: 'restart-when-idle', bornAt: 2, caller: 'operator' } },

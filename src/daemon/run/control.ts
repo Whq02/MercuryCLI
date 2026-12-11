@@ -98,7 +98,7 @@ export function controlServerDeps(state: DaemonRunState, { roster, handover, han
       }
       return rewindSession(req.sessionId, { mode: req.mode, userMessageId: req.userMessageId, ...(req.dryRun === true ? { dryRun: true } : {}) }, state.roster)
     },
-    concourseControl: makeConcourseControl(state, { concourseDispatchHandler }),
+    concourseControl: makeConcourseControl(state, { concourseDispatchHandler, requestShutdown: signal => requestShutdown(signal) }),
     onShutdown: reapWorkers => stopVerb(state, { requestShutdown: signal => requestShutdown(signal) }, reapWorkers),
     hello: () => ({
       version: currentVersion(),

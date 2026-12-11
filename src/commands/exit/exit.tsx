@@ -14,8 +14,16 @@ import { liveBackgroundCounts, liveWorkWords, settleOwnerlessTasks, type LiveWor
 import { gracefulShutdown } from '../../platform/processes/gracefulShutdown.js'
 import { getCurrentWorktreeSession } from '../../platform/git/worktree/worktree.js'
 import { farewellWithTesterDoor } from '../feedback/testerDoor.js'
+import { workingWhereNoWindowStays } from '../../daemon/concourse-workers/windowHold.js'
+import { plural } from '../../platform/text/strings.js'
 
 const FAREWELL = 'Session saved. Reopen it any time with /sessions.'
+
+function farewellAtThisClose(): string {
+  const stopped = workingWhereNoWindowStays(process.pid)
+  if (stopped === 0) return FAREWELL
+  return `${stopped} working ${plural(stopped, 'session')} stopped. Reopen ${stopped === 1 ? 'it' : 'them'} any time with /sessions.`
+}
 
 const subscribeFocusedWork = subscribeThroughFocused((connector, listener) => connector.subscribeWork(listener))
 
@@ -51,7 +59,8 @@ function ExitWithNote({
   const hostedKey = React.useSyncExternalStore(subscribeFocusedWork, readHostedWorkKey, readHostedWorkKey)
   void hostedKey
   const quit = (receipt?: ExitNoteReceipt): void => {
-    const base = receipt === undefined ? FAREWELL : exitFarewell(FAREWELL, receipt.note, receipt.noteChars)
+    const words = farewellAtThisClose()
+    const base = receipt === undefined ? words : exitFarewell(words, receipt.note, receipt.noteChars)
     const farewell = receipt?.detail !== undefined && receipt.detail !== '' ? `${base}\n${receipt.detail}` : base
     onDone(farewell)
     void gracefulShutdown(0, 'quit', { finalMessage: farewellWithTesterDoor(farewell) })
@@ -87,7 +96,8 @@ export async function call(
 
   if (noteAskedAtExit()) return <ExitWithNote confirm={false} getTasks={getTasks} onDone={onDone} />
 
-  onDone(FAREWELL)
-  await gracefulShutdown(0, 'quit', { finalMessage: farewellWithTesterDoor(FAREWELL) })
+  const farewell = farewellAtThisClose()
+  onDone(farewell)
+  await gracefulShutdown(0, 'quit', { finalMessage: farewellWithTesterDoor(farewell) })
   return null
 }

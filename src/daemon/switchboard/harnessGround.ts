@@ -17,6 +17,8 @@ export async function applyHarnessGround(dir: string | null): Promise<string> {
   state.setOriginalCwd(target)
   state.setProjectRoot(target)
   state.setCwdState(target)
+  const { recordOwnFolder } = await import('../../sessions/transcripts/concurrentSessions.js')
+  await recordOwnFolder(target)
   try {
     const gitFs = await import('../../platform/git/gitFilesystem.js')
     gitFs.regroundGitWatch()

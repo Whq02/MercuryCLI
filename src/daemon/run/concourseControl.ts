@@ -9,6 +9,7 @@ import type { TaskRoster } from '../roster/roster.js'
 import { dropSaturnSelfWakes, type SaturnSelfWakeDropWhy } from '../saturn/saturn.js'
 import { SESSION_VERBS } from '../runner-wire/sessionVerbs.js'
 import { controlSessionCrewmate, applySeatScheduleControl, onSeatSpawned, pushScheduleRosterForSession, refreshSessionFacts, setSessionEffort, setSessionKitDial, actOnSessionMcp, listSessionMcpTools, setSessionModel, setSessionPermissionMode, setSessionSpawnSwitch, withdrawSessionSend, isGenericSeatVerb, forwardGenericSeatVerb, pauseSessionGate, postSessionBoard, leaveSession } from '../session-seat/sessionSeat.js'
+import { windowLeaves } from './owner.js'
 import type { DaemonRunState } from './state.js'
 import { passedOver, passedOverAs } from '../../platform/errors/passedOver.js'
 import { errorMessage } from '../../platform/errors/errors.js'
@@ -16,6 +17,7 @@ import { errorMessage } from '../../platform/errors/errors.js'
 type ConcourseControlDoor = NonNullable<ControlServerDeps['concourseControl']>
 
 interface ConcourseControlNeeds {
+  requestShutdown: (signal: string) => void
   concourseDispatchHandler: ReturnType<typeof makeConcourseDispatchHandler>
 }
 
@@ -33,7 +35,7 @@ function dropSelfWakesAtFlip(sessionId: string, by: string, why: SaturnSelfWakeD
   }
 }
 
-export function makeConcourseControl(state: DaemonRunState, { concourseDispatchHandler }: ConcourseControlNeeds): ConcourseControlDoor {
+export function makeConcourseControl(state: DaemonRunState, { concourseDispatchHandler, requestShutdown }: ConcourseControlNeeds): ConcourseControlDoor {
   return async ({ action, sessionId, by, reason, hard, requestId, allow, answer, model, words, replacedDefault, effort, mode, kitEdit, mcpAction, mcpServer, scheduleEdit, spawnSwitch, terminalApplication, clientOpId, mintedAtMs, title, titleSource, agentId, note, clientMessageId, paused, boardPost }) => {
     const roster = state.roster
     void reason
@@ -120,6 +122,10 @@ export function makeConcourseControl(state: DaemonRunState, { concourseDispatchH
         outcome: 'applied' as const,
         detail: `parked ${all.parked.join(', ') || '-'} · draining ${all.draining.join(', ') || '-'} · released ${all.released.join(', ') || '-'} · skipped ${all.skipped.join(', ') || '-'}`,
       }
+    }
+    if (action === SESSION_VERBS.windowLeaves.daemon.action) {
+      windowLeaves(state, { shutdown: requestShutdown }, by)
+      return { outcome: 'applied' as const }
     }
     const rec = Object.values(readSessionWorkers()).find(
       r => r.sessionId === sessionId && r.endedAt === undefined,

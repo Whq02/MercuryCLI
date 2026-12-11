@@ -270,7 +270,7 @@ stale processes?`; it asks each process to end itself first (the daemon
 re-checks identity and staleness inside itself before its shutdown or kill),
 then a termination signal, a bounded wait (`MERCURY_PROCESS_SWEEP_WAIT_MS`;
 the closure allowance before a window, runner or daemon may read stale is
-the park drain, `MERCURY_SESSION_PARK_DRAIN_MINUTES`),
+`MERCURY_SESSION_PARK_DRAIN_MINUTES`),
 then a kill signal, re-reading identity and staleness before each step (a daemon that does not answer the end request for its own plane refuses it: nothing is sent), and
 reports `Ended <N> stale processes; <N> could not be ended; <N> left running`;
 a survivor of the kill signal reads `cannot end — needs a reboot`. Headless,

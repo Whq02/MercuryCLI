@@ -25,6 +25,7 @@ import {
   onSeatSpawned,
   requestSessionFacts,
 } from '../session-seat/sessionSeat.js'
+import { withdrawAsksNoRunnerHolds } from '../session-seat/permissionAsks.js'
 import { signInStoreOpened } from '../session-seat/signInView.js'
 import { resetSeatProjections } from '../../engine/connector/seatProjections.js'
 import {
@@ -431,6 +432,7 @@ async function daemonRun(args: string[]): Promise<void> {
           }
         }
       }
+      withdrawAsksNoRunnerHolds()
       const countBirth = async <T>(door: () => Promise<T>): Promise<T> => {
         state.birthsInFlight++
         try {

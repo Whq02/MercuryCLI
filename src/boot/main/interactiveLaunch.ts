@@ -197,8 +197,8 @@ export async function interactiveLaunch(args: InteractiveLaunchArgs): Promise<vo
   })
 
   {
-    const { armQuitParksAll } = await import('../../daemon/switchboard/quitParksAll.js')
-    armQuitParksAll()
+    const { armWindowLeaves } = await import('../../daemon/switchboard/windowLeaves.js')
+    armWindowLeaves()
   }
   if (opts.continue || opts.resume || opts.pr || inputPrompt) {
     markExplicitBootJourney()

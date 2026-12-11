@@ -1,10 +1,8 @@
 import { withDeadline } from '../../../platform/async/deadline.js'
 import { gracefulShutdown, TERMINAL_GONE_EXIT_CODE, markRunModeSignalsOwned } from '../../../platform/processes/gracefulShutdown.js'
-import { getSessionId } from '../../../boot/process-state/processState.js'
-import { DRAIN_CUT_WORDS } from '../../../engine/message-shapes/turnCut.js'
+import { hostCutWords } from '../hostCut.js'
 import { saveCurrentSessionCosts } from '../../../models/usage/sessionCost.js'
 import type { BootMade, BootStep, RunnerPorts } from '../runnerPorts.js'
-import { passedOver } from '../../../platform/errors/passedOver.js'
 
 const SIGNAL_SETTLE_MS = 5_000
 
@@ -48,16 +46,6 @@ function run(ports: RunnerPorts): BootMade<never> {
     }
     await live.lastOutcomeWritten
   }
-  const hostCutWords = (): string | undefined => {
-    if (!isConcourseWorker) return undefined
-    try {
-      const workers = require('src/daemon/concourse-workers/concourseWorkers.js') as typeof import('src/daemon/concourse-workers/concourseWorkers.js')
-      return workers.cutAtDrainCeiling(String(getSessionId()), process.pid) ? DRAIN_CUT_WORDS : undefined
-    } catch (error) {
-      passedOver(error)
-      return undefined
-    }
-  }
   process.on('SIGINT', () => {
     void settleOnSignal(130)
   })
@@ -65,7 +53,7 @@ function run(ports: RunnerPorts): BootMade<never> {
     void settleOnSignal(149)
   })
   process.on('SIGTERM', () => {
-    void settleOnSignal(143, hostCutWords())
+    void settleOnSignal(143, hostCutWords(isConcourseWorker))
   })
   process.on('SIGHUP', () => {
     void settleOnSignal(TERMINAL_GONE_EXIT_CODE)

@@ -15,7 +15,13 @@ export type TurnCut = { kind: TurnCutKind; detail?: string }
 const OPERATOR_CUT_REASONS = new Set(['interrupt', 'crew-stop', 'operator-interrupt', 'user-skip', 'user-retry', 'user-kill'])
 const IDLE_TIMEOUT_WORDS = 'a no-progress timeout (the provider went quiet)'
 const PARENT_STOP_WORDS = 'the workflow that ran this crewmate stopped'
-export const DRAIN_CUT_WORDS = 'the window closed and no window came back'
+export const WINDOW_CLOSED_WORDS = 'the window closed'
+const WINDOW_CLOSED_RESULT = `Cut off: ${WINDOW_CLOSED_WORDS} before this command finished. Check before running it again.`
+export const WINDOW_CLOSED_UNANSWERED = `Cut off: ${WINDOW_CLOSED_WORDS} before this was answered. It did not run; ask again if you still want it.`
+
+export function isWindowClosedCut(cut: TurnCut): boolean {
+  return cut.kind === 'cut' && cut.detail === WINDOW_CLOSED_WORDS
+}
 
 export function turnCutOf(reason: unknown): TurnCut {
   if (reason === undefined || reason === null) return { kind: 'operator' }
@@ -65,6 +71,7 @@ export function isInterruptedResultText(text: string): boolean {
 export function turnCutResultText(cut: TurnCut, toolName?: string): string {
   const why = turnCutWhy(cut)
   if (why === null) return interruptedResultText(toolName)
+  if (isWindowClosedCut(cut)) return WINDOW_CLOSED_RESULT
   return cut.kind === 'idle-timeout' ? `Cut off by ${why}` : `Cut off: ${why}`
 }
 

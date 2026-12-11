@@ -442,6 +442,7 @@ const BASE_ADVERTISED_CONTROL_ROWS = [
   SESSION_VERBS.blur,
   SESSION_VERBS.park,
   SESSION_VERBS.parkAll,
+  SESSION_VERBS.windowLeaves,
   SESSION_VERBS.setEffort,
   SESSION_VERBS.setKit,
   SESSION_VERBS.setSchedule,

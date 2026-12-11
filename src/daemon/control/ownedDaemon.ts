@@ -125,35 +125,15 @@ const reapedPids = new Set<number>()
 function reapDaemonOnSessionExit(pid: number): void {
   if (reapedPids.has(pid)) return
   reapedPids.add(pid)
+  let daemonLeftAlone = true
   let gracefulAsked = false
-  if (!supportsGracefulSigterm()) {
-    let asking: Promise<void> | null = null
-    let answered = false
-    const askToShutDown = (): Promise<void> => {
-      if (asking) return asking
-      if (!pidAlive(pid)) return Promise.resolve()
-      if (anotherLiveCockpitHoldsDaemon(process.pid)) return Promise.resolve()
-      gracefulAsked = true
-      asking = shutdownOwnedDaemonGracefully(pid).then(outcome => {
-        logForDebugging(`[daemon] the owned daemon (pid ${pid}) was asked to shut down: ${outcome}`)
-        answered = outcome === 'asked'
-        if (outcome !== 'unsettled') return
-        gracefulAsked = false
-        reap()
-      })
-      return asking
-    }
-    registerCleanup(askToShutDown)
-    process.once('SIGHUP', () => void askToShutDown())
-    process.once('exit', () => {
-      if (!answered) gracefulAsked = false
-    })
-  }
+  let answered = false
+  let leaving: Promise<void> | null = null
   const reap = (): void => {
-    if (noteLeftToDaemon || anotherLiveCockpitHoldsDaemon(process.pid)) return
+    if (daemonLeftAlone || noteLeftToDaemon || anotherLiveCockpitHoldsDaemon(process.pid)) return
     const verdict = decideDaemonReap({
       platform: process.platform,
-      gracefulAsked,
+      gracefulAsked: gracefulAsked && answered,
       stillAlive: pidAlive(pid),
     })
     if (verdict === 'already-down' || verdict === 'asked') return
@@ -163,8 +143,24 @@ function reapDaemonOnSessionExit(pid: number): void {
       passedOver(error)
     }
   }
+  const leave = (): Promise<void> => {
+    leaving ??= (async () => {
+      if (!pidAlive(pid)) return
+      const { tellDaemonTheWindowLeaves } = await import('../switchboard/windowLeaves.js')
+      if ((await tellDaemonTheWindowLeaves()) === 'daemon-decides') return
+      daemonLeftAlone = false
+      if (supportsGracefulSigterm() || anotherLiveCockpitHoldsDaemon(process.pid)) return
+      gracefulAsked = true
+      const outcome = await shutdownOwnedDaemonGracefully(pid)
+      logForDebugging(`[daemon] the owned daemon (pid ${pid}) was asked to shut down: ${outcome}`)
+      answered = outcome === 'asked'
+      if (outcome === 'unsettled') reap()
+    })()
+    return leaving
+  }
+  registerCleanup(leave)
+  process.once('SIGHUP', () => void leave().then(reap))
   process.once('exit', reap)
-  process.once('SIGHUP', reap)
 }
 
 export function adoptOwnedDaemonPid(pid: number): void {

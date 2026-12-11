@@ -13,8 +13,9 @@ import { updateConcourseWorkers, updateConcourseWorkersOrHold, updateConcourseWo
 import { isNewbornRecord, turnInFlightOf, stampParked, type ConcourseWorkerRecordV1, withdrawTerminalParkRequest } from './record.js'
 import { terminalsFocusing } from './focus.js'
 import { settleConcourseWorker } from './settle.js'
+import { WINDOW_CLOSED_WORDS } from '../../engine/message-shapes/turnCut.js'
 
-export const PARK_DRAIN_CUT_REASON = 'parked — turn cut at the drain ceiling'
+export const WINDOW_CLOSED_REASON = 'stopped: window closed'
 
 export type ConcourseParkOutcome =
   | { outcome: 'applied'; runnerId: string; released: boolean }
@@ -97,8 +98,20 @@ export function parkConcourseSession(
   return out
 }
 
-export function cutAtDrainCeiling(sessionId: string, pid: number, dir?: string): boolean {
-  return Object.values(readSessionWorkers(dir)).some(r => r.sessionId === sessionId && r.pid === pid && r.parkReason === PARK_DRAIN_CUT_REASON)
+export function windowClosedWordsOf(sessionId: string, pid: number, dir?: string): string | undefined {
+  const rec = Object.values(readSessionWorkers(dir)).find(r => r.sessionId === sessionId && r.pid === pid)
+  return (rec?.parkReason ?? rec?.parkRequestedReason) === WINDOW_CLOSED_REASON ? WINDOW_CLOSED_WORDS : undefined
+}
+
+export function nameParkRequestReason(runnerId: string, reason: string, dir?: string): boolean {
+  let named = false
+  updateConcourseWorkers(workers => {
+    const rec = workers[runnerId]
+    if (!rec || rec.endedAt !== undefined || rec.parkedAt !== undefined || rec.parkRequestedAt === undefined) return
+    rec.parkRequestedReason = reason
+    named = true
+  }, dir)
+  return named
 }
 
 export const RETIREMENT_EXIT_WAIT_MS = 10_000
@@ -332,24 +345,6 @@ export function operatorTookSessionBack(sessionId: string, dir?: string): boolea
   updateConcourseWorkers(workers => {
     const rec = Object.values(workers).find(r => r.sessionId === sessionId && r.endedAt === undefined)
     if (rec) withdrawn = withdrawTerminalParkRequest(rec)
-  }, dir)
-  return withdrawn
-}
-
-export function withdrawParkRequestsBy(by: string, runnerIds: readonly string[], dir?: string): string[] {
-  const asked = (rec: ConcourseWorkerRecordV1 | undefined): rec is ConcourseWorkerRecordV1 => rec !== undefined && rec.endedAt === undefined && rec.parkRequestedBy === by
-  const standing = readSessionWorkers(dir)
-  if (!runnerIds.some(runnerId => asked(standing[runnerId]))) return []
-  const withdrawn: string[] = []
-  updateConcourseWorkers(workers => {
-    for (const runnerId of runnerIds) {
-      const rec = workers[runnerId]
-      if (!asked(rec)) continue
-      delete rec.parkRequestedAt
-      delete rec.parkRequestedBy
-      delete rec.parkRequestedReason
-      withdrawn.push(runnerId)
-    }
   }, dir)
   return withdrawn
 }

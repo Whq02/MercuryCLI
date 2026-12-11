@@ -44,7 +44,6 @@ export interface DaemonRunState extends Readonly<DaemonRunBootFacts> {
   currentOwnerPid: number | null
   ownerWatch: OwnerWatchHandleV1 | undefined
   ownerPipe: OwnerPipeHandleV1 | undefined
-  orphanParking: boolean
   askedToLeave: string | null
   shuttingDown: boolean
   teardownComplete: boolean
@@ -86,7 +85,6 @@ export function makeDaemonRunState(boot: DaemonRunBootFacts): DaemonRunState {
     currentOwnerPid,
     ownerWatch: undefined,
     ownerPipe: undefined,
-    orphanParking: false,
     askedToLeave: null,
     shuttingDown: false,
     teardownComplete: false,
