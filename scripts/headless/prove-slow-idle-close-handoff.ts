@@ -236,5 +236,5 @@ for (const engine of ['stopped', 'slow'] as const) {
   }
 }
 
-console.log(failures === 0 ? '\nprove-idle-close-handoff: ALL LAWS HOLD' : `\nprove-idle-close-handoff: ${failures} FAILURE(S)`)
+console.log(failures === 0 ? '\nprove-slow-idle-close-handoff: ALL LAWS HOLD' : `\nprove-slow-idle-close-handoff: ${failures} FAILURE(S)`)
 process.exit(failures === 0 ? 0 : 1)
