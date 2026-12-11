@@ -45,6 +45,8 @@ export interface RunnerProfile {
 }
 
 const RUN_TIMEOUT_MS = 300_000
+const COMMAND_LINE_ROOM = 24_000
+const VITEST_REPORTERS = ['--reporter=default', '--reporter=json']
 const OUTPUT_TAIL_LINES = 40
 const MAX_OUTPUT_BYTES = 8 * 1024 * 1024
 const TEST_FILE_SCAN_CAP = 400
@@ -177,7 +179,7 @@ function jsProfiles(root: string): { profiles: RunnerProfile[]; manifestError?: 
       title: 'vitest (declared)',
       source: 'package.json',
       root,
-      command: [resolved ?? bin, 'run', '--reporter=default', '--reporter=json'],
+      command: [resolved ?? bin, 'run', ...VITEST_REPORTERS],
       selection: 'file',
       availability: resolved !== null
         ? { state: 'ok' }
@@ -201,7 +203,7 @@ function jsProfiles(root: string): { profiles: RunnerProfile[]; manifestError?: 
     })
   } else if (
     /\bnode\s+(--experimental-strip-types\s+)?--test\b/.test(testScript) ||
-    hasTestFiles(root, /\.test\.(m?[jt]s|[jt]sx)$/, ['test', 'tests', 'src', '.'])
+    hasTestFiles(root, /\.test\.([cm]?[jt]s|[jt]sx)$/, ['test', 'tests', 'src', '.'])
   ) {
     profiles.push({
       id: profileId([pkgPath, 'node-test', 'test']),
@@ -596,8 +598,23 @@ function parseRunnerCases(runner: RunnerFramework, out: string, root: string): T
 
 
 export type ChangedSelection =
-  | { state: 'ok'; argv: string[]; label: string; changedCount: number }
+  | { state: 'ok'; argv: string[]; label: string }
   | { state: 'unavailable'; reason: string; remedy: string }
+
+function nodeRunsByDefault(file: string): boolean {
+  const extension = /\.[cm]?[jt]s$/.exec(file)
+  if (extension === null || /(^|\/)node_modules\//.test(file)) return false
+  const name = file.slice(file.lastIndexOf('/') + 1, extension.index)
+  return /[._-]test$/.test(name) || name.startsWith('test-') || name === 'test' || /(^|\/)test\//.test(file)
+}
+
+function focusedOn(profile: RunnerProfile, targets: readonly string[], argvFor: (targets: readonly string[]) => string[]): ChangedSelection {
+  const argv = argvFor(targets)
+  if (argv.reduce((length, word) => length + word.length + 1, 0) <= COMMAND_LINE_ROOM) {
+    return { state: 'ok', argv, label: `changed (${targets.length} target(s))` }
+  }
+  return { state: 'ok', argv: [...profile.command], label: `all (${targets.length} changed target(s) are more than one command line holds)` }
+}
 
 export function changedRunnerSelection(profile: RunnerProfile): ChangedSelection {
   let changed: string[]
@@ -621,37 +638,32 @@ export function changedRunnerSelection(profile: RunnerProfile): ChangedSelection
       if (sources.length === 0) {
         return { state: 'unavailable', reason: 'no changed JS/TS files', remedy: 'run the full profile instead' }
       }
-      return { state: 'ok', argv: [bin, 'related', ...sources.slice(0, 40), '--run'], label: 'changed', changedCount: sources.length }
+      return focusedOn(profile, sources, targets => [bin, 'related', ...targets, '--run', ...VITEST_REPORTERS])
     }
     case 'jest': {
       const sources = changed.filter(f => /\.[cm]?[jt]sx?$/.test(f))
       if (sources.length === 0) {
         return { state: 'unavailable', reason: 'no changed JS/TS files', remedy: 'run the full profile instead' }
       }
-      return { state: 'ok', argv: [bin, '--findRelatedTests', ...sources.slice(0, 40)], label: 'changed', changedCount: sources.length }
+      return focusedOn(profile, sources, targets => [...profile.command, '--findRelatedTests', ...targets])
     }
     case 'node-test': {
-      const testFiles = changed.filter(f => /\.test\.(m?[jt]s|[jt]sx)$/.test(f))
+      const testFiles = changed.filter(nodeRunsByDefault)
       if (testFiles.length === 0) {
         return {
           state: 'unavailable',
-          reason: 'no changed *.test.* files (node --test cannot map sources to related tests)',
+          reason: 'no changed file that node --test runs by its own names (node --test cannot map sources to related tests)',
           remedy: 'run the full profile, or pass path/node explicitly',
         }
       }
-      return { state: 'ok', argv: [...profile.command, ...testFiles.slice(0, 40)], label: 'changed', changedCount: testFiles.length }
+      return focusedOn(profile, testFiles, targets => [...profile.command, ...targets])
     }
     case 'go': {
       const pkgs = [...new Set(changed.filter(f => f.endsWith('.go')).map(f => path.dirname(f)))]
       if (pkgs.length === 0) {
         return { state: 'unavailable', reason: 'no changed .go files', remedy: 'run the full profile instead' }
       }
-      return {
-        state: 'ok',
-        argv: ['go', 'test', '-json', ...pkgs.slice(0, 20).map(p => (p === '.' ? '.' : `./${p}`))],
-        label: 'changed',
-        changedCount: pkgs.length,
-      }
+      return focusedOn(profile, pkgs, targets => ['go', 'test', '-json', ...targets.map(p => (p === '.' ? '.' : `./${p}`))])
     }
     case 'cargo':
       return {

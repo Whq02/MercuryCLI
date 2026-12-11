@@ -7,10 +7,10 @@ import { receiptsFor } from '../../tools/engines/change-transaction/receipts.js'
 import { isReceiptShaped } from '../../tools/engines/change-transaction/contracts.js'
 import { subscribeToolTerminal, type ToolTerminalEvent } from '../../engine/run-owner/effectObserver.js'
 import type { OwnerKey } from '../../engine/run-owner/ownerKey.js'
-import { subscribeEvidenceRecorded } from '../../platform/verification/verificationState.js'
+import { computeWorkingTreeDigest, subscribeEvidenceRecorded } from '../../platform/verification/verificationState.js'
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import {
-  appendTransactionStep, ideLoopEnabled, noteStep, openTransaction, openTransactionIdFor,
+  appendTransactionStep, ideLoopEnabled, isCheckKind, noteStep, openTransaction, openTransactionIdFor,
   resolveRoot, type TxRecord, type TxStep, type TxStepKind, type TxStepOutcome,
 } from './ideTransaction.js'
 
@@ -33,10 +33,11 @@ function classifyEffectStep(effect: ToolEffect): TxStepKind | null {
   }
 }
 
-function outcomeOf(effect: ToolEffect, ok: boolean): TxStepOutcome {
-  if (!ok || effect.outcome === 'failed') return 'failed'
+function outcomeOf(kind: TxStepKind, effect: ToolEffect, ok: boolean): TxStepOutcome {
+  if (!ok || effect.outcome === 'failed' || effect.check?.verdict === 'failed') return 'failed'
   if (effect.outcome === 'indeterminate') return 'indeterminate'
   if (effect.outcome === 'no-change') return 'info'
+  if (isCheckKind(kind)) return effect.check?.verdict === 'passed' ? 'ok' : 'info'
   return 'ok'
 }
 
@@ -110,12 +111,13 @@ function onTerminal(event: ToolTerminalEvent): void {
   const effect = event.effect
   const kind = classifyEffectStep(effect)
   if (!kind) return
-  const root = resolveRoot(event.cwd)
+  const ran = isCheckKind(kind) && effect.operation !== 'git.commit' ? effect.check : undefined
+  const root = resolveRoot(ran?.dir ?? event.cwd)
   const receipt = [...receiptsFor(event.owner)].reverse().find(row => row.toolUseId === event.toolUseId)
   const targets = [...(receipt?.intent.targetPaths ?? []), ...effect.changedPaths]
   if (targets.length && !targets.some(file => relativeInRoot(root, event.cwd, file) !== null)) return
   const paths = [...new Set(effect.changedPaths.map(file => relativeInRoot(root, event.cwd, file)).filter((file): file is string => file !== null))]
-  let outcome = outcomeOf(effect, event.ok)
+  let outcome = outcomeOf(kind, effect, event.ok)
   if (effect.operation === 'git.commit') outcome = 'info'
   if (kind === 'apply' && outcome === 'ok' && !paths.length) outcome = 'info'
   if (kind === 'apply' && outcome === 'ok' && !receipt) return
@@ -124,7 +126,10 @@ function onTerminal(event: ToolTerminalEvent): void {
   const summary = kind === 'apply'
     ? `[auto] ${effect.operation}: ${listed} — ${effect.evidence}`
     : `[auto] ${effect.operation}: ${effect.evidence}`
-  const step: TxStep = { kind, outcome, refs, summary: summary.slice(0, 300), at: Date.now(), auto: { toolUseId: event.toolUseId } }
+  const step: TxStep = {
+    kind, outcome, refs, summary: summary.slice(0, 300), at: Date.now(), auto: { toolUseId: event.toolUseId },
+    ...(ran ? { check: { dir: ran.dir, tree: computeWorkingTreeDigest(ran.dir, { fresh: true }) } } : {}),
+  }
   enqueue(root, () => captureStep(root, event.owner, step, paths))
 }
 
@@ -138,10 +143,12 @@ function installTxAutoCapture(): void {
     if (!txAutoCaptureEnabled()) return
     const root = resolveRoot(cwd)
     const kind = record.scope === 'test' || record.scope === 'suite' ? 'test' : record.scope === 'build' ? 'build' : 'verify'
+    const gate = record.gateId !== undefined && record.minRuns !== undefined && record.minRuns > 1 ? { id: record.gateId, minRuns: record.minRuns } : undefined
     const step: TxStep = {
       kind, outcome: record.ok ? 'ok' : 'failed', refs: [], at: record.ranAt,
       summary: `[auto] ${record.scope}: ${record.scope === 'read-back' ? record.coverage : record.command.slice(0, 160)} — ${record.ok ? 'green' : 'RED'}`.slice(0, 300),
       auto: { toolUseId: `evidence:${record.ranAt}:${record.seq}:${++evidenceSequence}` },
+      check: { dir: cwd, tree: record.treeDigest, ...(gate ? { gate } : {}) },
     }
     enqueue(root, () => captureStep(root, owner, step))
   })

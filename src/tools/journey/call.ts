@@ -1,4 +1,4 @@
-import type { ToolCall, ToolEffectOutcome, ToolChecks, ToolUseContext } from '../kit/tool.js'
+import type { ToolCall, ToolCheck, ToolEffectOutcome, ToolChecks, ToolUseContext } from '../kit/tool.js'
 import { assertShownShellLeases } from '../shell/leaseTargets.js'
 import { ownerFromToolUseContext } from '../../engine/run-owner/resolveOwner.js'
 import { getCwd } from '../../platform/files/cwd.js'
@@ -28,6 +28,7 @@ export const journeyCall: ToolCall<Input, Output> = async (input, context) => {
   const owner = ownerFromToolUseContext(context)
   let result: string
   let outcome: ToolEffectOutcome
+  let check: ToolCheck | undefined
   let journeyState: string | undefined
   try {
     switch (input.op) {
@@ -37,9 +38,10 @@ export const journeyCall: ToolCall<Input, Output> = async (input, context) => {
           steps: input.steps!,
           ...(input.cleanup !== undefined && { cleanup: input.cleanup }),
         }
+        const root = getCwd()
         const record = await runJourney(spec, {
           owner,
-          root: getCwd(),
+          root,
           ...(context.abortController !== undefined && { signal: context.abortController.signal }),
         })
         journeyState = record.state
@@ -50,6 +52,7 @@ export const journeyCall: ToolCall<Input, Output> = async (input, context) => {
             : record.state === 'cancelled'
               ? 'no-change'
               : 'failed'
+        if (record.state !== 'cancelled') check = { verdict: record.state === 'succeeded' ? 'passed' : 'failed', dir: root }
         break
       }
       case 'status': {
@@ -87,6 +90,7 @@ export const journeyCall: ToolCall<Input, Output> = async (input, context) => {
     data: output,
     effect: {
       outcome: output.outcome,
+      ...(check !== undefined ? { check } : {}),
       operation: `journey.${input.op}`,
       changedPaths: [],
       evidence: output.result.split('\n')[0]?.slice(0, 160) ?? '',

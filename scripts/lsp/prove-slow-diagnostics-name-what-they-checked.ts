@@ -1,0 +1,94 @@
+#!/usr/bin/env bun
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { removeScratch } from '../lib/removeScratch.ts'
+import { toolVerdicts, type ToolCall } from '../lib/toolVerdicts.ts'
+
+const distAt = process.argv.indexOf('--dist')
+if (distAt !== -1) process.env.MERCURY_PROOF_DIST = resolve(process.argv[distAt + 1] ?? '')
+
+const FIX = 'opWorkspaceDiagnostics in src/tools/lsp/mercury-ops/workspaceDiagnostics.ts says "all clean" only when every path asked for was checked, and names what was left out on a line of its own; opDiagnostics in src/tools/lsp/mercury-ops/diagnostics.ts says "is clean" only when every server that claims the file reported (failed and unheard of pullFileDiagnostics in src/tools/lsp/mercury-ops/pull.ts)'
+const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'diagnostics-scope-')))
+const server = join(scratch, 'stand-in-server.cjs')
+writeFileSync(server, [
+  "const fs = require('fs')",
+  'const manner = process.argv[2]',
+  'const texts = new Map()',
+  'let buf = Buffer.alloc(0)',
+  "const send = msg => { const body = Buffer.from(JSON.stringify(msg)); fs.writeSync(1, 'Content-Length: ' + body.length + '\\r\\n\\r\\n'); fs.writeSync(1, body) }",
+  "const flagged = uri => (texts.get(uri) || '').includes('FLAG') ? [{ range: { start: { line: 0, character: 0 }, end: { line: 0, character: 4 } }, severity: 1, source: 'stand-in', message: 'this line is flagged' }] : []",
+  "process.stdin.on('data', chunk => {",
+  '  buf = Buffer.concat([buf, chunk])',
+  '  for (;;) {',
+  "    const head = buf.indexOf('\\r\\n\\r\\n')",
+  '    if (head < 0) return',
+  '    const len = Number(/Content-Length: (\\d+)/i.exec(buf.slice(0, head).toString())[1])',
+  '    if (buf.length < head + 4 + len) return',
+  '    const msg = JSON.parse(buf.slice(head + 4, head + 4 + len).toString())',
+  '    buf = buf.slice(head + 4 + len)',
+  "    if (msg.method === 'textDocument/didOpen') texts.set(msg.params.textDocument.uri, msg.params.textDocument.text)",
+  "    if (msg.method === 'textDocument/didChange') texts.set(msg.params.textDocument.uri, msg.params.contentChanges[msg.params.contentChanges.length - 1].text)",
+  "    if (msg.method === 'exit') process.exit(0)",
+  '    if (msg.id === undefined) continue',
+  "    if (msg.method === 'initialize') send({ jsonrpc: '2.0', id: msg.id, result: { capabilities: { textDocumentSync: 1, ...(manner === 'publishes-nothing' ? {} : { diagnosticProvider: { interFileDependencies: false, workspaceDiagnostics: false } }) } } })",
+  "    else if (msg.method === 'textDocument/diagnostic' && manner === 'refuses') send({ jsonrpc: '2.0', id: msg.id, error: { code: -32603, message: 'the stand-in cannot answer' } })",
+  "    else if (msg.method === 'textDocument/diagnostic') send({ jsonrpc: '2.0', id: msg.id, result: { kind: 'full', items: flagged(msg.params.textDocument.uri) } })",
+  "    else send({ jsonrpc: '2.0', id: msg.id, result: null })",
+  '  }',
+  '})',
+  '',
+].join('\n'))
+
+const project = join(scratch, 'project')
+const many = join(project, 'many')
+const few = join(project, 'few')
+const dirty = join(project, 'dirty')
+const shared = join(project, 'shared')
+for (const dir of [many, few, dirty, shared]) mkdirSync(dir, { recursive: true })
+writeFileSync(join(shared, 'refused.yy'), 'plain\n')
+writeFileSync(join(shared, 'unheard.xx'), 'plain\n')
+for (let i = 1; i <= 501; i++) writeFileSync(join(many, `n${String(i).padStart(3, '0')}.zz`), 'plain\n')
+for (const name of ['a.zz', 'b.zz', 'c.zz']) writeFileSync(join(few, name), 'plain\n')
+writeFileSync(join(few, 'README.md'), '# not a claimed file\n')
+writeFileSync(join(dirty, 'bad.zz'), 'FLAG here\n')
+
+let failures = 0
+function check(label: string, ok: boolean, detail: string | undefined): void {
+  if (!ok) failures++
+  console.log(`[${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ` — ${(detail ?? 'no answer').slice(0, 900)} — ${FIX}`}`)
+}
+const diagnostics = (...paths: string[]): ToolCall => ({ name: 'LspRead', input: { operation: 'diagnostics', paths } })
+const diagnosticsOf = (filePath: string): ToolCall => ({ name: 'LspRead', input: { operation: 'diagnostics', filePath } })
+const standIn = (extensions: string[], manner?: string): Record<string, unknown> => ({ command: 'node', args: manner === undefined ? [server] : [server, manner], extensionToLanguage: Object.fromEntries(extensions.map(extension => [extension, extension.slice(1)])) })
+const servers = { 'stand-in': standIn(['.zz', '.yy', '.xx']), 'stand-in-refuses': standIn(['.yy'], 'refuses'), 'stand-in-publishes-nothing': standIn(['.xx'], 'publishes-nothing') }
+
+try {
+  const [, [capped], [mixed], [absent], [whole], [found], [refused, unheard, one], [both]] = await toolVerdicts(
+    [
+      { calls: [{ name: 'ToolSearch', input: { query: 'select:LspRead' } }] },
+      { calls: [diagnostics(many)] },
+      { calls: [diagnostics(few)] },
+      { calls: [diagnostics(join(few, 'a.zz'), join(project, 'gone'))] },
+      { calls: [diagnostics(join(few, 'a.zz'), join(few, 'b.zz'), join(few, 'c.zz'))] },
+      { calls: [diagnostics(dirty)] },
+      { calls: [diagnosticsOf(join(shared, 'refused.yy')), diagnosticsOf(join(shared, 'unheard.xx')), diagnosticsOf(join(few, 'a.zz'))] },
+      { calls: [diagnostics(shared)] },
+    ],
+    { cwd: project, argv: ['--sovereign'], env: { MERCURY_LSP_SERVERS: JSON.stringify(servers) } },
+  )
+  check('501 files: 500 are checked and the answer does not call the set clean', capped !== undefined && !capped.refused && capped.said.includes('500 of 500 file(s) checked') && !capped.said.includes('all clean') && capped.said.includes('no diagnostics in the files checked'), capped?.said)
+  check('501 files: the answer says files beyond the 500 were not looked at', capped !== undefined && capped.said.includes('Not checked: more than 500 claimed files'), capped?.said)
+  check('a folder with a file no server claims: the three claimed files are checked, the fourth is named as not checked, and nothing says all clean', mixed !== undefined && mixed.said.includes('3 of 3 file(s) checked') && !mixed.said.includes('all clean') && mixed.said.includes('1 not claimed by any language server') && mixed.said.includes('README.md'), mixed?.said)
+  check('a path that is not there: named as not found, and nothing says all clean', absent !== undefined && absent.said.includes('1 of 1 file(s) checked') && !absent.said.includes('all clean') && absent.said.includes('1 not found or unreadable') && absent.said.includes('gone'), absent?.said)
+  check('every path asked for checked and nothing found: all clean', whole !== undefined && !whole.refused && whole.said.includes('3 of 3 file(s) checked') && whole.said.includes('all clean') && !whole.said.includes('Not checked'), whole?.said)
+  check('a flagged file: its diagnostic is listed and nothing says clean', found !== undefined && found.said.includes('1 error(s)') && found.said.includes('this line is flagged') && !found.said.includes('clean'), found?.said)
+  check('one file, one of its two servers refuses: the answer does not call the file clean and names the server', refused !== undefined && !refused.said.includes('is clean') && refused.said.includes('not known to be clean') && refused.said.includes('stand-in-refuses'), refused?.said)
+  check('one file, one of its two servers publishes nothing: the answer does not call the file clean and names the server', unheard !== undefined && !unheard.said.includes('is clean') && unheard.said.includes('not known to be clean') && unheard.said.includes('no report: env:stand-in-publishes-nothing'), unheard?.said)
+  check('one file, its only server answers with nothing found: the file is clean', one !== undefined && !one.refused && one.said.includes('a.zz is clean'), one?.said)
+  check('a folder of files whose second server did not report: both are partly checked and nothing says all clean', both !== undefined && both.said.includes('2 of 2 file(s) checked (2 of them partly)') && !both.said.includes('all clean') && both.said.includes('partly checked: shared/refused.yy') && both.said.includes('partly checked: shared/unheard.xx — no report from env:stand-in-publishes-nothing'), both?.said)
+} finally {
+  removeScratch(scratch)
+}
+console.log(`diagnostics name what they checked: ${failures} failed`)
+process.exit(failures ? 1 : 0)

@@ -1,7 +1,7 @@
 import type { ToolCall, ToolChecks, ToolUseContext } from '../kit/tool.js'
 import {
-  completionGapsFor, finishTransaction, getTransaction, isCheckStep, lastLandedChangeIndex,
-  latestTransaction, openTransactionIdFor, type TxRecord, type TxStep,
+  completionGapsFor, finishTransaction, getTransaction, isCheckKind, isCheckStep, lastLandedChangeIndex,
+  latestTransaction, newestCheckSinceLastChange, openTransactionIdFor, type TxRecord, type TxStep,
 } from '../../integrations/ide/ideTransaction.js'
 import { clearTxJournal, inTxCaptureLane, saveTxJournal, txJournalFor } from '../../integrations/ide/txAutoCapture.js'
 import type { OwnerKey } from '../../engine/run-owner/ownerKey.js'
@@ -42,16 +42,17 @@ async function describeRecord(record: TxRecord, owner: OwnerKey, context: ToolUs
   if (changes.length > 8) lines.push(`  … ${changes.length - 8} earlier change(s) not shown`)
   const last = lastLandedChangeIndex(record.steps)
   lines.push(last < 0 ? 'Checks:' : 'Checks since the last change:')
-  const after = record.steps.slice(last + 1).filter(step => step.kind === 'test' || step.kind === 'build' || step.kind === 'verify')
+  const after = record.steps.slice(last + 1).filter(step => isCheckKind(step.kind))
   for (const step of after.slice(-8)) lines.push(`  [${step.outcome}] ${stepText(step)}`)
   if (!after.length) lines.push('  (none yet)')
   if (after.length > 8) lines.push(`  … ${after.length - 8} earlier check(s) not shown`)
-  if (record.verdict === 'open') {
-    const gaps = completionGapsFor(record)
-    if (gaps.length) {
-      lines.push('"completed" cannot land yet:', ...gaps.map(gap => `  - ${gap}`))
-    } else {
-      lines.push('"completed" can land now: { op: "finish", verdict: "completed" }.')
+  const gaps = record.verdict === 'open' ? completionGapsFor(record) : []
+  if (gaps.length) {
+    lines.push('"completed" cannot land yet:', ...gaps.map(gap => `  - ${gap}`))
+  } else if (record.verdict === 'open' || record.verdict === 'completed') {
+    if (record.verdict === 'open') lines.push('"completed" can land now: { op: "finish", verdict: "completed" }.')
+    if (newestCheckSinceLastChange(record)?.check?.tree === null) {
+      lines.push('The working tree could not be measured when the newest check ran (no git repository here, or one too large or too slow to scan), so a file changed outside Mercury after that check would go unseen.')
     }
   }
   if (record.unresolved.length) lines.push('Unresolved:', ...record.unresolved.map(item => `  - ${item}`))

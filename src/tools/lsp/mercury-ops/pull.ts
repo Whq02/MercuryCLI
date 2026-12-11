@@ -33,6 +33,7 @@ export type PullDiagnosticsOutcome =
       pulledFrom?: string[]
       pushed?: string[]
       failed?: ClaimantFailure[]
+      unheard?: string[]
     }
   | {
       kind: 'unchanged'
@@ -41,6 +42,7 @@ export type PullDiagnosticsOutcome =
       pulledFrom?: string[]
       pushed?: string[]
       failed?: ClaimantFailure[]
+      unheard?: string[]
     }
   | { kind: 'unsupported'; pushOnly: string[] }
   | { kind: 'unavailable'; failed: ClaimantFailure[] }
@@ -160,6 +162,7 @@ export async function pullFileDiagnostics(
   const pulledItems: LspWireDiagnostic[] = []
   const pulledFrom: string[] = []
   const pushOnlyNames: string[] = []
+  const unheard: string[] = []
   const failed: ClaimantFailure[] = []
   let anyFresh = false
   let violation: string | null = null
@@ -199,7 +202,10 @@ export async function pullFileDiagnostics(
       failed.push({ server, stage: 'pull', cause: requestFailureCause(server, 'textDocument/diagnostic', err) })
       continue
     }
-    if (response === undefined || response === null) continue
+    if (response === undefined || response === null) {
+      unheard.push(server.name)
+      continue
+    }
     if (response.kind === 'unchanged') {
       if (!baselineUsable) {
         violation = `${server.name} answered 'unchanged' without a baseline to be unchanged against (protocol violation)`
@@ -229,6 +235,7 @@ export async function pullFileDiagnostics(
     p.ageMs > 5_000 ? `${p.serverName} (${Math.round(p.ageMs / 1000)}s ago)` : p.serverName,
   )
   for (const p of pushed) pulledItems.push(...p.items)
+  unheard.push(...pushOnlyNames.filter(name => !pushed.some(p => p.serverName === name)))
   if (pulledFrom.length === 0 && pushed.length === 0) {
     if (violation) return { kind: 'protocol-violation', detail: violation }
     if (failed.length > 0) return { kind: 'unavailable', failed }
@@ -241,6 +248,7 @@ export async function pullFileDiagnostics(
     ...(pulledFrom.length > 0 ? { pulledFrom } : {}),
     ...(pushedNames.length > 0 ? { pushed: pushedNames } : {}),
     ...(failed.length > 0 ? { failed } : {}),
+    ...(unheard.length > 0 ? { unheard } : {}),
   }
 }
 
