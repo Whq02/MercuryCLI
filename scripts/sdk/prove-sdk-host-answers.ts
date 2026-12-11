@@ -55,18 +55,19 @@ await check('an answer that is not what the method takes is told to the runner a
   const suggestions = [rule({ destination: 'managedSettings' })]
   const answers = [{ outcome: 'alow' }, { outcome: 'allow', rules: [rule({ destination: 'elsewhere' })] }, { outcome: 'allow', rules: [{ type: 'teleport' }] }]
   await asked(answers.map((_, index) => tool(7 + index, { suggestions })), { onPermissionRequest: (_, context) => answers[context.id - 7] as never }, (_, sent, told) => {
-    answers.forEach((_, index) => {
-      const answer = sent.get(7 + index)
-      assert(answer?.error?.code === -32603 && answer.error.message.startsWith(REFUSED), `ask ${7 + index} was answered ${JSON.stringify(answer)}`)
-    })
+    assert.deepEqual(answers.map((_, index) => sent.get(7 + index)?.error), [
+      { code: -32603, message: "the host's answer is not what permission/request takes (at its root)" },
+      { code: -32603, message: "the host's answer is not what permission/request takes (at its root)" },
+      { code: -32603, message: "the host's answer is not what permission/request takes (at its root)" },
+    ], 'the runner is told that the request failed and where, and none of the values the handler answered')
     assert.equal(told.length, 3, told.map(String).join('\n'))
     for (const error of told) assert(error instanceof MercuryWireError && error.sent && error.rowType === 'permission/request' && error.issues.length > 0 && error.message.startsWith(REFUSED), String(error))
     assert.deepEqual(warnings, [])
   })
 })
 await check('with no warning listener a refused answer is a warning of the process', async () => {
-  await asked([tool(7)], { onPermissionRequest: () => ({ outcome: 'alow' }) as never }, (_, sent) => {
-    assert.equal(sent.get(7)?.error?.code, -32603)
+  await asked([tool(7)], { onPermissionRequest: () => ({ outcome: 'allow', input: 'a word of the host' }) as never }, (_, sent) => {
+    assert.deepEqual(sent.get(7)?.error, { code: -32603, message: "the host's answer is not what permission/request takes (at its root)" })
     assert(warnings.some(warning => warning.startsWith(`MercuryWireError: ${REFUSED}`)), JSON.stringify(warnings))
   }, false)
 })
