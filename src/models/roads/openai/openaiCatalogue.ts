@@ -25,9 +25,8 @@ import {
   type GptDisplayPin,
   type GptModelIdentity,
 } from '../../facts/pins/gptPins.js'
-import { passedOver, passedOverAs } from '../../../platform/errors/passedOver.js'
+import { passedOver } from '../../../platform/errors/passedOver.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
-import { withDeadline } from '../../../platform/async/deadline.js'
 
 export {
   GPT_DISPLAY_PINS,
@@ -45,7 +44,6 @@ export type { GptDisplayPin, GptModelIdentity } from '../../facts/pins/gptPins.j
 
 
 const OPENAI_CATALOGUE_TTL_MS = 5 * 60_000
-const OPENAI_ADMISSION_READ_BOUND_MS = 5_000
 
 export interface OpenaiCatalogueSnapshot {
   sourceKind: OpenaiAccountSourceKind
@@ -142,20 +140,6 @@ export function refreshOpenaiCatalogue(
   })()
   catalogueInFlight.set(identity, work)
   return work
-}
-
-export async function readOpenaiCatalogueIfPending(opts?: { boundMs?: number; force?: boolean }): Promise<boolean> {
-  const account = resolveOpenaiAccount()
-  if (!account || !catalogueTrafficVerdict('openai').allowed) return false
-  const cached = getCachedOpenaiCatalogue(account.kind)
-  if (cached && (cached.models.length > 0 || !cached.lastError)) return false
-  await withDeadline(
-    refreshOpenaiCatalogue(account.kind, { force: opts?.force === true }).catch(passedOverAs(null)),
-    opts?.boundMs ?? OPENAI_ADMISSION_READ_BOUND_MS,
-    () => undefined,
-    { unref: true },
-  )
-  return true
 }
 
 export function primeOpenaiCatalogue(
@@ -533,7 +517,8 @@ export function readOpenaiAccountAgain(env: NodeJS.ProcessEnv = hostEnv()): { fo
     if (noteOpenaiSourceIdentity(kind, openaiSourceIdentity(kind, env))) forgotten.push(kind)
   }
   const dropped = forgetDepartedOpenaiCatalogues(env)
-  void readOpenaiCatalogueIfPending().catch(passedOverAs(false))
+  const account = resolveOpenaiAccount(env)
+  if (account) void refreshOpenaiCatalogue(account.kind, { env }).catch(passedOver)
   return { forgotten, dropped }
 }
 
