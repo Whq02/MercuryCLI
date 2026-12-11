@@ -34,7 +34,7 @@ def refuse_unknown_keywords(method: str, known: type, given: Mapping[str, Any]) 
         raise TypeError(f"{method}() got an unexpected keyword argument '{key}'" + (f". Did you mean '{near[0]}'?" if near else ''))
 
 
-_awaited: set[asyncio.Future[Any]] = set()
+LISTENER_GRACE = 5.0
 
 
 def _listener_error(type: str, error: BaseException) -> MercuryError:
@@ -44,25 +44,36 @@ def _listener_error(type: str, error: BaseException) -> MercuryError:
     return raised
 
 
-def call_listeners(listeners: dict[str, list[Listener]], type: str, value: Any, later: Callable[[MercuryError], None] | None = None) -> None:
-    """Call each listener of ``type``; what one raises, or what an awaitable it returns raises once it has run, ends the run or session unless ``type`` is a side event, which is logged."""
+def call_listeners(listeners: dict[str, list[Listener]], type: str, value: Any, started: set[asyncio.Future[Any]], later: Callable[[MercuryError], None] | None = None) -> None:
+    """Call each listener of ``type``. What one raises, or what a coroutine it returns raises once the package has run it, ends the run or session unless ``type`` is a side event, which is logged; a task or future a listener returns is the caller's own and is left alone."""
     def settled(awaited: asyncio.Future[Any]) -> None:
-        _awaited.discard(awaited)
-        error = None if awaited.cancelled() else awaited.exception()
+        started.discard(awaited)
+        if awaited.cancelled():
+            logger.warning('a listener for %s was cancelled before it finished', type)
+            return
+        error = awaited.exception()
         if error is None: return
         if type in SIDE_EVENTS or later is None: logger.error('a listener for %s raised', type, exc_info=error)
         else: later(_listener_error(type, error))
     for listener in tuple(listeners.get(type, [])):
         try:
             returned = listener(value)
-            if inspect.isawaitable(returned):
+            if inspect.iscoroutine(returned):
                 awaited = asyncio.ensure_future(returned)
-                _awaited.add(awaited)
+                started.add(awaited)
                 awaited.add_done_callback(settled)
         except Exception as error:
             if type in SIDE_EVENTS: logger.exception('a listener for %s raised', type)
             elif isinstance(error, MercuryError): raise
             else: raise _listener_error(type, error)
+
+
+async def settle_listeners(started: set[asyncio.Future[Any]]) -> None:
+    """Wait up to ``LISTENER_GRACE`` seconds for the coroutines listeners returned, then cancel the ones still running."""
+    running = {awaited for awaited in started if not awaited.done() and awaited is not asyncio.current_task()}
+    if not running: return
+    _, late = await asyncio.wait(running, timeout=LISTENER_GRACE)
+    for awaited in late: awaited.cancel()
 
 
 @dataclass
@@ -340,7 +351,7 @@ async def read_stderr(handle: Any) -> None:
         if not delivered: return
         handle.stderr += delivered
         handle._emit('stderr', delivered)
-        if handle.options.on_stderr is not None: call_listeners({'stderr': [handle.options.on_stderr]}, 'stderr', delivered)
+        if handle.options.on_stderr is not None: call_listeners({'stderr': [handle.options.on_stderr]}, 'stderr', delivered, handle._listening)
     while chunk := await handle._stderr.read(65536): deliver(decoder.decode(chunk))
     deliver(decoder.decode(b'', final=True), True)
 
@@ -410,6 +421,7 @@ class MercuryRun(Settles):
         self._arm()
         self._ended = asyncio.Event()
         self._listeners: dict[str, list[Listener]] = {}
+        self._listening: set[asyncio.Future[Any]] = set()
         self._queue: asyncio.Queue[StreamRow | None] = asyncio.Queue()
         self._input_task: asyncio.Task[None] | None = None
         self._interrupt_requested = False
@@ -429,7 +441,7 @@ class MercuryRun(Settles):
         return self
 
     def _emit(self, type: str, value: Any) -> None:
-        call_listeners(self._listeners, type, value, self._listener_failed)
+        call_listeners(self._listeners, type, value, self._listening, self._listener_failed)
 
     def _listener_failed(self, error: MercuryError) -> None:
         if 'exit' in self._settled:
@@ -586,7 +598,7 @@ class MercuryRun(Settles):
         send_signal(self.child, 'SIGKILL')
 
     async def close(self) -> None:
-        """End stdin and wait for the exit; SIGTERM after five seconds, SIGKILL after ten."""
+        """End stdin and wait for the exit; SIGTERM after five seconds, SIGKILL after ten. Async listeners still running then have five seconds to finish before they are cancelled."""
         self.close_input()
         try: await asyncio.wait_for(self._ended.wait(), 5)
         except asyncio.TimeoutError:
@@ -595,6 +607,7 @@ class MercuryRun(Settles):
             except asyncio.TimeoutError:
                 self.kill()
                 await self._ended.wait()
+        await settle_listeners(self._listening)
 
     async def __aenter__(self) -> MercuryRun:
         return self

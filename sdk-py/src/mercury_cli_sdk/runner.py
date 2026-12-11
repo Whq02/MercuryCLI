@@ -7,7 +7,7 @@ import logging
 from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from typing import Any, Awaitable, Callable, AsyncIterator, Literal, Mapping, TypeVar, Unpack, cast, overload
-from .client import ConnectKwargs, Listener, RunOptions, Settles, argv_of, call_listeners, end_child, exit_of, prepare_tools, read_stderr, refuse_unknown_keywords, send_signal, spawn, untrack, warm_options
+from .client import ConnectKwargs, Listener, RunOptions, Settles, argv_of, call_listeners, end_child, exit_of, prepare_tools, read_stderr, refuse_unknown_keywords, send_signal, settle_listeners, spawn, untrack, warm_options
 from .errors import MercuryConnectionError, MercuryError, MercuryExitError, MercuryRefusal, MercuryTimeoutError, MercuryUsageError, MercuryWireError, RunExit
 from .generated import InitializeResultFile_checkpoints, TypedOutcome, FsReadTextFileParams, FsReadTextFileResult, FsWriteTextFileParams, FsWriteTextFileResult, DEFAULT_TIMEOUT, METHODS, RUNNER_PROTOCOL, RPC_REFUSED, DefaultTimeout, TypedRequests, ElicitationRequestParams, ElicitationRequestResult, InitializeParams, InitializeParamsCapabilities, InitializeParamsHost, InputRow, OutcomeRow, InitializeResult, PermissionRequestParams, PermissionRequestResult, QueueAddResult, PromptRowOptions, ShellRowOptions, NoteRowOptions, SessionFactsResult, TurnInterruptParams, TurnInterruptResult, QueueWithdrawResult, SessionSetModelResult, SessionSetEffortResult, SessionSetModeResult, SessionSetKitResult, SessionRewindResult, AgentStopResult, AgentResumeResult, SessionClaimParams, SessionClaimResult, McpToolsResult, McpActionResult, SessionPauseGateResult, SessionQuiesceResult, SessionLeaveResult, SessionSetSpawnSwitchResult, ShellBackgroundResult, SessionSendNowResult
 from .framing import CUT_LINE, read_lines
@@ -87,6 +87,7 @@ class MercurySession(Settles, TypedRequests):
         self._pending: dict[int, tuple[str, asyncio.Future[Any]]] = {}
         self._asks: dict[int, tuple[RequestContext, asyncio.Task[None]]] = {}
         self._listeners: dict[str, list[Listener]] = {}
+        self._listening: set[asyncio.Future[Any]] = set()
         self._queue: asyncio.Queue[StreamRow] = asyncio.Queue()
         self._waiters: dict[asyncio.Future[StreamRow], None] = {}
         self._submissions: set[asyncio.Task[None]] = set()
@@ -110,7 +111,7 @@ class MercurySession(Settles, TypedRequests):
         return self
 
     def _emit(self, type: str, value: Any) -> None:
-        call_listeners(self._listeners, type, value, self._listener_failed)
+        call_listeners(self._listeners, type, value, self._listening, self._listener_failed)
 
     def _listener_failed(self, error: MercuryError) -> None:
         if self._closed or self._closing:
@@ -519,7 +520,7 @@ class MercurySession(Settles, TypedRequests):
         clear_queue(self._queue)
 
     async def close(self) -> None:
-        """End stdin and wait for the runner to exit; SIGTERM after five seconds, SIGKILL after ten. Asks still in flight are cancelled, so nothing is written to the closed input."""
+        """End stdin and wait for the runner to exit; SIGTERM after five seconds, SIGKILL after ten. Asks still in flight are cancelled, so nothing is written to the closed input; async listeners still running then have five seconds to finish before they are cancelled."""
         self._closing = True
         if self._tools: self._tools.cancel()
         for context, task in tuple(self._asks.values()):
@@ -533,6 +534,7 @@ class MercurySession(Settles, TypedRequests):
             except asyncio.TimeoutError:
                 send_signal(self.child, 'SIGKILL')
                 await self._ended.wait()
+        await settle_listeners(self._listening)
 
     async def __aenter__(self) -> MercurySession: return self
     async def __aexit__(self, *exc: Any) -> None: await self.close()
