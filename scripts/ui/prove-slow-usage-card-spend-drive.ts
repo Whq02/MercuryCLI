@@ -48,6 +48,7 @@ const TURN_RUNNING = 'esc interrupt'
 const KEY_ROW = 'Anthropic API key — usage-based billing'
 const USAGE_TITLE = 'Mercury · usage'
 const TALLY = 'This session: [\\d,]+ input'
+const NO_CREDENTIAL_TALLY = 'No credential recorded: [\\d,]+ input'
 const CREDITS_ROW = 'credits console only'
 const CREDITS_LINE = 'credits: Anthropic publishes no balance for an API key — the Claude Console billing page shows it: platform.claude.com/settings/billing'
 const REFUSAL = 'Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.'
@@ -68,8 +69,8 @@ function gate(awaitText: string, data: string, mark?: string): Send {
 function faceGate(data: string): Send {
   return { requireAwait: true, awaitText: '↑↓', awaitPattern: BOOT_FACE_READY, awaitSettleTicks: 3, data }
 }
-function tallyShown(mark: string): Send {
-  return { requireAwait: true, awaitText: USAGE_TITLE, awaitPattern: TALLY, awaitSettleTicks: 6, data: '', mark }
+function tallyShown(mark: string, tally = TALLY): Send {
+  return { requireAwait: true, awaitText: USAGE_TITLE, awaitPattern: tally, awaitSettleTicks: 6, data: '', mark }
 }
 function capture(cfgPath: string, env: NodeJS.ProcessEnv, budgetMs: number): Promise<{ status: number | null; stderr: string }> {
   return new Promise(resolve => {
@@ -232,8 +233,8 @@ try {
   check(`on an Anthropic key the card's credits row reads "${CREDITS_ROW}" and /usage names the Claude Console billing page`, usageCard(mark('first-key-turn')).split('\n').includes(CREDITS_ROW) && usageOf('first-key-turn').includes(CREDITS_LINE), `card: ${excerpt(mark('first-key-turn'))} · /usage: ${usageOf('first-key-turn').slice(0, 400)} · the row is ANTHROPIC_KEY_CREDITS in src/models/roads/providerUsage.ts`)
   check('when Anthropic refuses a request on the key for a low credit balance, the row names the Claude Console billing page and the request is sent once', mark('refused').includes(REFUSED_ROW) && turns.length === 5 && turns[4]!.headers['x-api-key'] === FIRST_KEY, `${mark('refused').split('\n').filter(row => row.includes('credit balance')).map(row => row.trim()).join(' / ').slice(0, 400)} · ${turns.length} request(s) · the row is drawn for CREDIT_BALANCE_TOO_LOW_ERROR_MESSAGE in src/screen/messages/AssistantTextMessage.tsx, the page is ANTHROPIC_BILLING_PAGE in src/models/roads/anthropic/anthropicBilling.ts`)
 
-  const resumedLeg = (id: string, cols: number, then: Send[], readyText: string): ReturnType<typeof ptyLeg> => ptyLeg(id, env, cols, [faceGate(`${ESC}[B`), gate('❯ Continue Last Session', '\r'), { ...gate(SECOND_REPLY, '/usage\r'), awaitSettleTicks: 6 }, { requireAwait: true, awaitText: USAGE_TITLE, awaitPattern: 'This session: ', awaitSettleTicks: 6, data: '', mark: id }, ...then], readyText)
-  const resumed = await resumedLeg('resumed', WIDE, [gate(USAGE_TITLE, ESC), ...slotSwitched(SIGN_IN_CARD, 'resumed-sign-in'), ...slotSwitched(cardKey(FIRST_KEY), 'resumed-key')], '? for shortcuts')
+  const resumedLeg = (id: string, cols: number, tally: string, then: Send[], readyText: string): ReturnType<typeof ptyLeg> => ptyLeg(id, env, cols, [faceGate(`${ESC}[B`), gate('❯ Continue Last Session', '\r'), { ...gate(SECOND_REPLY, '/usage\r'), awaitSettleTicks: 6 }, tallyShown(id, tally), ...then], readyText)
+  const resumed = await resumedLeg('resumed', WIDE, TALLY, [gate(USAGE_TITLE, ESC), ...slotSwitched(SIGN_IN_CARD, 'resumed-sign-in'), ...slotSwitched(cardKey(FIRST_KEY), 'resumed-key')], '? for shortcuts')
   const after = resumed.marks.get('resumed') ?? ''
   const afterOnSignIn = resumed.marks.get('resumed-sign-in') ?? ''
   const afterOnKey = resumed.marks.get('resumed-key') ?? ''
@@ -243,7 +244,7 @@ try {
 
   check('in the resumed session Switch active slot still gives each credential its own card: the subscription with no spend row, then the key with its own figure', usageCard(afterOnSignIn).includes(SIGN_IN_CARD) && cardSpend(afterOnSignIn) === null && usageCard(afterOnKey).includes(cardKey(FIRST_KEY)) && cardSpend(afterOnKey) === `${firstKeyCost} session`, `on the sign-in: ${excerpt(afterOnSignIn)} · on the key: ${excerpt(afterOnKey)}`)
 
-  const narrow = await resumedLeg('narrow', NARROWEST_CARD, [], USAGE_TITLE)
+  const narrow = await resumedLeg('narrow', NARROWEST_CARD, TALLY, [], USAGE_TITLE)
   const narrowCard = narrow.marks.get('narrow') ?? ''
   check(`at ${NARROWEST_CARD} columns, where the card is narrowest, the spend row drops the word session and keeps the whole figure, and the credits row is still one row`, narrow.result.status === 0 && cardSpend(narrowCard) === firstKeyCost && usageCard(narrowCard).split('\n').includes(CREDITS_ROW), `${narrow.result.stderr.slice(-300)} · card: ${excerpt(narrowCard)} · the row's words are chosen to fit in buildVitalsModel of src/screen/cockpit-gauges/helmVitalsModel.ts`)
 
@@ -255,7 +256,7 @@ try {
     delete project.lastCredentialUnpricedTurns
   }
   writeFileSync(join(HOME, '.mercury.json'), JSON.stringify(saved))
-  const before = await resumedLeg('saved-before', NARROWEST_CARD, [], USAGE_TITLE)
+  const before = await resumedLeg('saved-before', NARROWEST_CARD, NO_CREDENTIAL_TALLY, [], USAGE_TITLE)
   const old = before.marks.get('saved-before') ?? ''
   const oldUsage = anthropicSection(old).replace(/\s+/g, ' ')
   check('saved-before: every send delivered', before.result.status === 0 && transcripts.length > 0, `${before.result.stderr.slice(-800)} · ${transcripts.length} transcript(s) · a gate text never painted; rerun with --frames <dir> and read the marks`)
