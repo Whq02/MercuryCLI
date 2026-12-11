@@ -703,6 +703,34 @@ fn the_stable_command_follows_the_pointer_to_the_current_version() {
     assert_eq!(older.status.code(), Some(5));
     assert_eq!(String::from_utf8(older.stdout).unwrap().trim_end(), "scripted run it");
 
+    fs::write(
+        scripted.join("mercury.cmd"),
+        format!("@echo off\r\n\"{}\" --max-semi-space-size=32 \"%~dp0mercury.mjs\" %*\r\nexit /b %errorlevel%\r\n", stable.node.display()),
+    )
+    .unwrap();
+    for given in [
+        &["run", "two words"][..],
+        &["run", "fish&chips", "salt & vinegar"],
+        &["run", "left|right", "up | down"],
+        &["run", "100%", "%PATH%", "%NOSUCHNAME%"],
+        &["run", "caret^here", "a ^ b"],
+        &["run", "say \"two words\"", "a\"b"],
+    ] {
+        let handed = stable.run(&command, given);
+        assert_eq!(handed.status.code(), Some(7), "{given:?}");
+        let text = String::from_utf8(handed.stdout).unwrap();
+        let expected = given
+            .iter()
+            .map(|arg| format!("arg={}", arg.as_bytes().iter().map(|b| format!("{b:02x}")).collect::<String>()))
+            .collect::<Vec<_>>();
+        assert_eq!(text.lines().filter(|line| line.starts_with("arg=")).collect::<Vec<_>>(), expected, "{given:?}");
+    }
+    let broken = stable.run(&command, &["run", "line one\nline two"]);
+    assert_eq!(broken.status.code(), Some(1));
+    assert_eq!(String::from_utf8(broken.stdout).unwrap(), "");
+    assert!(String::from_utf8(broken.stderr).unwrap().starts_with(&format!("mercury: could not start {}: ", scripted.join("mercury.cmd").display())));
+    assert_eq!(starts(&stable.log), Vec::<String>::new());
+
     let root = stable.versions.display().to_string();
     fs::remove_file(stable.versions.join("current.txt")).unwrap();
     assert_eq!(stable.refusal(&command), format!("mercury: no managed install at {root} — run `mercury install` from an extracted release archive\n"));
