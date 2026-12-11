@@ -59,9 +59,10 @@ const run = await runArtifactArena({
     },
     { kind: 'text', text: 'The change set is in.' },
   ],
-  sends: ['after:Type a prompt:300:apply the change set', 'after:apply the change set:400:\\r', 'after:Do you want to:1200:\\r'],
+  sends: ['after:Type a prompt:300:apply the change set', 'after:apply the change set:400:\\r', 'after:Do you want to:1200:\\r', { awaitText: ['The change set is in.', 'ready'], text: '' }],
   anchor: { needle: 'Do you want to', atMs: 9000 },
   seconds: 26,
+  endOnWalk: true,
   keep: true,
 })
 try {

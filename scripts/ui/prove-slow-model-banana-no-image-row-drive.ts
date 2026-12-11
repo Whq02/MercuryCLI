@@ -45,6 +45,7 @@ const server = Bun.serve({
   },
 })
 const ESC = '\x1b'
+const SWITCH_WOULD_SHOW_MS = 3000
 const flat = (rows: string[]): string => rows.map(r => r.replace(/\s+$/, '')).join('\n')
 const rowsWith = (rows: string[], needle: string): string => rows.filter(r => r.includes(needle)).map(r => r.trim().slice(0, 120)).join(' | ') || `(no row carries "${needle}")`
 
@@ -62,11 +63,12 @@ const run = await runArtifactArena({
     { awaitText: 'Type a prompt', awaitAbsent: 'Mercury · model', afterPrevMs: 800, text: '/model banana' },
     { awaitText: '/model banana', text: '\r' },
     { awaitText: 'Mercury · model', afterPrevMs: 2500, text: '\r' },
-    { awaitText: '0 of', text: '' },
+    { awaitText: ['Mercury · model', '0 of'], afterPrevMs: SWITCH_WOULD_SHOW_MS, text: '' },
   ],
   anchor: null,
   extraEnv: { MERCURY_GEMINI_API_BASE: `http://127.0.0.1:${server.port}/v1beta`, GEMINI_API_KEY: 'fixture-gemini-key' },
   seconds: 32,
+  endOnWalk: true,
   keep: true,
 })
 try {
