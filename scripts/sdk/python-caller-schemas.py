@@ -4,6 +4,7 @@ import sys
 from mercury_cli_sdk import MercurySchemaError, RunOptions, argv_of, connect, run, schema_problem, validate, validate_outcome
 from mercury_cli_sdk.testing import fixture_outcome_row, start_fixture_server
 
+CASES = json.load(sys.stdin)
 failures = []
 
 
@@ -81,9 +82,21 @@ def empty_lists():
     assert validate({'properties': {'a': {'oneOf': []}}}, {'a': 5}) == []
 
 
+def the_table():
+    differences = []
+    for case in CASES:
+        for values, taken in ((case['valid'], True), (case['invalid'], False)):
+            for value in values:
+                issues = validate(case['schema'], value)
+                unread = f" for {case['unread']}, which the package does not read" if 'unread' in case else ''
+                if (not issues) != (taken or 'unread' in case): differences.append(f"{case['name']}: the engine {'takes' if taken else 'refuses'} {json.dumps(value)}{unread}, and the package says {[issue.message for issue in issues]}")
+    assert not differences, '\n  '.join(differences)
+
+
 check('a tuple schema, a schema with boolean members and a described schema with references are schemas, are read past, and reach the command line', schemas_are_read)
 check('what is not a schema is still refused before anything is sent, with the place of the fault', not_a_schema)
 check('an object or a list under enum or const is compared by its value', compared_by_value)
 check('patternProperties beside additionalProperties false refuses no key, and prefixItems are read by position with items for the rest', keywords_that_change_another)
 check('an empty union, an empty enum and an empty list of types are refused as schemas before anything is sent, by run and by a prompt, and the reader steps over an empty union', empty_lists)
+check(f"the {sum(len(case['valid']) + len(case['invalid']) for case in CASES)} values of the {len(CASES)} schemas of the table are taken or refused as the engine of the command line takes or refuses them, and a value only a keyword the package does not read refuses is taken", the_table)
 if failures: sys.exit(1)

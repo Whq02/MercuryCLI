@@ -107,7 +107,7 @@ const members = {
     sendShell: 'Send a shell command to a run started with input: rows.',
     sendNote: 'Send a note to an agent of a run started with input: rows.',
     closeInput: 'End the input stream of a run started with input: rows; the run finishes what it was sent and exits.',
-    interrupt: 'Interrupt the run with SIGINT; the running turn settles as an interrupted outcome. ' + signalled,
+    interrupt: 'Interrupt the run with SIGINT; the running turn settles as an interrupted outcome. Asked before the session row, the signal waits for that row, and a process that has written none five seconds later is ended as terminate() ends it. ' + signalled,
     terminate: 'Send SIGTERM to the child; await exit afterwards. ' + signalled,
     kill: 'Send SIGKILL to the child; await exit afterwards. ' + signalled,
     close: 'End stdin and wait for the child to exit, terminating it after five seconds and killing it after ten.',

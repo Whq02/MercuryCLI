@@ -305,7 +305,7 @@ asyncio.run(main())
 
 A prompt accepts text, a sequence of `InputBlock` (a list or a tuple) or an `AsyncIterable[str | InputRow]`. Block and iterable prompts automatically use input rows and close stdin when complete. `text_block(text)` builds text; `image_block(data, media_type)` accepts base64 text, bytes or `pathlib.Path`.
 
-For manual streaming use `input='rows'`, `send(row)` and `close_input()`. On the rows interface the CLI writes nothing, not even `session`, until the first input row arrives, so `session`, `cancel` and `interrupt()` take effect once the first prompt is sent; `close_input()` on a run that sent no row ends it without an outcome. `outcome` is the final run outcome; listen to individual outcome rows for multi-turn input.
+For manual streaming use `input='rows'`, `send(row)` and `close_input()`. On the rows interface the CLI writes nothing, not even `session`, until the first input row arrives, so `session` resolves once the first prompt is sent, and an interrupt asked before that, by `cancel` or `interrupt()`, ends the process five seconds later when no row has been sent; `close_input()` on a run that sent no row ends it without an outcome. `outcome` is the final run outcome; listen to individual outcome rows for multi-turn input.
 
 ## Structured output
 
@@ -325,7 +325,7 @@ Where the runner honours the schema, Mercury holds the model to it and settles t
 
 ### What is checked after a turn
 
-A completed `structured` is decoded by the descriptor and read once more by the package (types, scalar constants/enums, object fields, array items, numeric ranges and string lengths), so a replayed fixture is held to the same shape; a mismatch raises `MercurySchemaError` with exact `issues` and the raw `outcome`. `validate_outcome` also validates recorded outcomes.
+A completed `structured` is decoded by the descriptor and read once more by the package, so a replayed fixture is held to the same shape; a mismatch raises `MercurySchemaError` with exact `issues` and the raw `outcome`. That reading, which is `validate`'s, holds `type` (with `nullable`), `const`, `enum`, `properties`, `required`, `additionalProperties`, `propertyNames`, `items` (one schema, or a list read by position), `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, `minLength`, `maxLength`, `anyOf`, `oneOf` and a schema that is `true` or `false`, and says of a value what Mercury says for each of them; any other keyword (`allOf`, `not`, `pattern`, `minItems`, `$ref` and the rest) is held by Mercury alone, and the package takes a value as far as that keyword goes (a member of a `oneOf` that carries one is not counted among those that match). `type: integer` takes an `int`: a whole number of 1e21 or more, which Mercury writes with an exponent, arrives as a `float` and is not one. `validate_outcome` also validates recorded outcomes.
 
 ## Launch options
 
@@ -402,7 +402,7 @@ Each of these sets one flag of the `mercury` command line, and the words beside 
 
 To add to the host's environment, merge it: `env={**os.environ, 'MY_VAR': '1'}`.
 
-`run_sync` alone takes `timeout`, in seconds: when it passes, the run is terminated and `MercuryTimeoutError` is raised. With `interrupt_on_timeout=True` the run is interrupted instead and its `interrupted` outcome is returned.
+`run_sync` alone takes `timeout`, in seconds: when it passes, the run is terminated and `MercuryTimeoutError` is raised. With `interrupt_on_timeout=True` the run is interrupted instead and its `interrupted` outcome is returned; a run still going five seconds after the limit is terminated, and one that ends with no outcome row raises `MercuryTimeoutError` with the exit error as its `__cause__`.
 
 ### Options of a session
 
@@ -524,7 +524,7 @@ Every error the package raises extends `MercuryError`. A turn that ends without 
 | `MercurySpawnError` | The `mercury` process could not be started: no executable was found, or `cwd` does not exist. | Install Mercury CLI, or name the executable in the `mercury` option or `MERCURY_BIN`. When the message names the `env` option, merge the host's environment into it. `command` is what was tried. |
 | `MercuryUsageError` | The CLI refused the command line (exit 2) before any row or answer. | The message is the CLI's own first line and names the option. `argv_of(options)` shows the command line that was built; `door` and `exit` are kept. |
 | `MercuryExitError` | The process ended before a run wrote its outcome row, or before a session was closed. | `exit` holds the code or signal and everything written to standard error; the message quotes its last line. |
-| `MercuryTimeoutError` | Initialization, a `prompt` wait with `timeout`, or a request passed its deadline. | `method` and `timeout` say which. Check `facts()` before sending the work again, then raise the limit. |
+| `MercuryTimeoutError` | Initialization, `run_sync` or a `prompt` wait with `timeout`, or a request passed its deadline. | `method` and `timeout` say which. Check `facts()` before sending the work again, then raise the limit. |
 | `MercuryConnectionError` | The stream closed while the process stayed alive, or a call was made during or after `close()`. | Connect again before sending more work. |
 | `MercuryRefusal` | Mercury refused the request: an outcome with `status: 'refused'` (`outcome` is the row), or a refused request (`code` and `data` are set, `outcome` is None). | The message is Mercury's reason and `error_class` its kind. Change the request before sending it again. |
 | `MercuryOutcomeError` | `assert_completed(outcome)` met a turn that did not complete, an unanswered permission ask included. | `outcome`, `error_class` and `detail` are kept. A `blocked` turn names the tool that asked: approve it at launch with `allowed_tools=['Write']`, or host the session with `connect` and answer in `on_permission_request`. Class `auth` means no provider is signed in. `is_retryable_outcome(error.outcome)` says whether the same request can succeed later. |
@@ -576,7 +576,7 @@ Requests use the protocol's deadline unless `timeout` overrides it; prompts and 
 
 ### Interrupt, terminate and kill
 
-`cancel=asyncio.Event()` interrupts a run when the event is set. `interrupt`, `terminate` and `kill` are synchronous (not awaited) and signal the child with SIGINT, SIGTERM and SIGKILL; the exit is awaited through `exit`. On Windows, which delivers no signal, they end the process the way Node's child_process does, and `exit.signal` names the one the package sent. An interrupt the package sent always settles the turn as an `interrupted` outcome: the CLI writes that row itself where SIGINT reaches it, and where the child ends by the signal before writing one the package completes the turn with an `interrupted` outcome row folded from the rows it received. A signal the package did not send, and `terminate` or `kill`, surface as `MercuryExitError` when the child ends without an outcome row; a CLI that catches the signal mid-turn (SIGTERM on macOS and Linux) writes its own `interrupted` outcome, and the run resolves with it.
+`cancel=asyncio.Event()` interrupts a run when the event is set. `interrupt`, `terminate` and `kill` are synchronous (not awaited) and signal the child with SIGINT, SIGTERM and SIGKILL; the exit is awaited through `exit`. On Windows, which delivers no signal, they end the process the way Node's child_process does, and `exit.signal` names the one the package sent. An interrupt asked before the `session` row waits for that row, so that a CLI still starting ends its turn as `interrupted`; when none has come five seconds later, the process is ended as `terminate` ends it and `outcome` raises `MercuryExitError`. An interrupt the package sent always settles the turn as an `interrupted` outcome: the CLI writes that row itself where SIGINT reaches it, and where the child ends by the signal before writing one the package completes the turn with an `interrupted` outcome row folded from the rows it received. A signal the package did not send, and `terminate` or `kill`, surface as `MercuryExitError` when the child ends without an outcome row; a CLI that catches the signal mid-turn (SIGTERM on macOS and Linux) writes its own `interrupted` outcome, and the run resolves with it.
 
 ### Closing
 
@@ -584,7 +584,7 @@ Close handles in finally or with `async with`; `close` ends stdin, escalates aft
 
 ## Rows
 
-A kind (a `status`, a `state`, an error `class`) can gain a member in any release, and a newer Mercury can send one this package does not list: match with a default. A constant in what is received is read as a list of one (a `reason`, a flag), except a number (`protocol`, `schema`) and the field that tells the members of a union apart. `parse_row`, `row_of`, `input_row_of` and `validate` use generated schemas. `is_main_thread` separates subagent rows. Unknown types become `unknown_row` with `original_type`, raw payload and envelope; known extra fields are preserved. Schema-version changes and malformed known rows are rejected.
+A kind (a `status`, a `state`, an error `class`) can gain a member in any release, and a newer Mercury can send one this package does not list: match with a default. A constant in what is received is read as a list of one (a `reason`, a flag), except a number (`protocol`, `schema`) and the field that tells the members of a union apart. `parse_row`, `row_of`, `input_row_of` and `validate` use generated schemas. `parent_call_id` names the call a row happened under: a crewmate's launch, or the Eval call whose cell made the call. `is_main_thread` tells those rows from the main thread's. Unknown types become `unknown_row` with `original_type`, raw payload and envelope; known extra fields are preserved. Schema-version changes and malformed known rows are rejected.
 
 A built-in refusal that fired is listed in `wards`, a permission denial in `denials`; a turn can complete with a ward fired and no denial.
 

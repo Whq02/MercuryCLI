@@ -2,6 +2,28 @@
 
 `mercury-cli-sdk` for TypeScript, newest release first. The package is versioned separately from Mercury CLI; each entry names the Mercury it was built and tested with.
 
+## 0.3.1
+
+Built and tested with Mercury 1.1.7.
+
+### What a 0.3.0 caller changes
+
+- A value is held to a caller's schema as Mercury holds it, for every keyword the package reads: a value that more than one member of a `oneOf` takes is refused (`matches 2 of 2 shapes where exactly one may match`; the count is of the members whose every keyword the package reads), a keyword that stands beside `anyOf` or `oneOf` is read, as are the two when both stand, and a schema that is `false` takes no value (`no value is allowed here`). `validate` returns those issues, and a replayed fixture or a recorded outcome the schema does not take is refused with `MercurySchemaError`.
+- An interrupt asked before the `session` row, by `interrupt()` or by the `signal` option, waits five seconds for that row. When none has come, the process is ended as `terminate()` ends it and `outcome` rejects with `MercuryExitError`. With `input: 'rows'` the `session` row follows the first input row, so an interrupt asked before any row is sent ends the process five seconds later.
+- Mercury 1.1.7 writes a `tool_start` row when a call begins to run: a call of the main thread, or a call a cell makes, whose `tool_start` carries `parent_call_id` like the call it announces. It arrives typed (`ToolStartRow`, `on('tool_start', …)`), no longer as `unknown_row`; if you match `ROW_TYPES` or the `type` of a `Row` to the last member, name it.
+
+### Added
+
+- `codeMode` starts a run or a hosted session in code mode (Mercury 1.1.7 and later; an older Mercury refuses the flag).
+- With Mercury 1.1.7 each call a cell makes appears as a `tool_call` row and a `tool_result` row under the Eval call (`parent_call_id` is the Eval call's `call_id`); the result row's `output` is cut to the first and last of its text around a mark when it is long, and `input` is whole.
+- `nullable: true` beside `type` in a caller's schema takes `null`, as Mercury does.
+
+### Documentation
+
+- "What is checked after a turn" names every keyword the package's reading of a value holds; any other keyword is held by Mercury alone.
+- "Interrupt, terminate and kill", "Prompt input" and the line an editor shows for `interrupt()` say what an interrupt asked before the `session` row does.
+- "Rows" says what `parent_call_id` names.
+
 ## 0.3.0
 
 Built and tested with Mercury 1.1.6.

@@ -2,6 +2,31 @@
 
 `mercury-cli-sdk` for Python, newest release first. The package is versioned separately from Mercury CLI; each entry names the Mercury it was built and tested with.
 
+## 0.3.1
+
+Built and tested with Mercury 1.1.7.
+
+### What a 0.3.0 caller changes
+
+- A value is held to a caller's schema as Mercury holds it, for every keyword the package reads: a value that more than one member of a `oneOf` takes is refused (`matches 2 of 2 shapes where exactly one may match`; the count is of the members whose every keyword the package reads), a keyword that stands beside `anyOf` or `oneOf` is read, as are the two when both stand, and a schema that is `false` takes no value (`no value is allowed here`). `validate` returns those issues, and a replayed fixture or a recorded outcome the schema does not take is refused with `MercurySchemaError`.
+- Under `const` and `enum`, a list or an object is compared member by member, and one that holds `True` is not equal to one that holds `1` in its place.
+- An interrupt asked before the `session` row, by `interrupt()` or by the `cancel` event, waits five seconds for that row. When none has come, the process is ended as `terminate()` ends it and `outcome` raises `MercuryExitError`. With `input='rows'` the `session` row follows the first input row, so an interrupt asked before any row is sent ends the process five seconds later.
+- `run_sync` with `timeout` and `interrupt_on_timeout=True` returns the `interrupted` outcome or raises `MercuryTimeoutError`: a run still going five seconds after the limit is terminated, and one that ends with no outcome row raises `MercuryTimeoutError` with the exit error as its `__cause__`, where 0.3.0 raised that exit error.
+- Mercury 1.1.7 writes a `tool_start` row when a call begins to run: a call of the main thread, or a call a cell makes, whose `tool_start` carries `parent_call_id` like the call it announces. It arrives typed (`ToolStartRow`, `on('tool_start', …)`), no longer as `unknown_row`; if you match `ROW_TYPES` or the `type` of a `Row` to the last member, name it.
+
+### Added
+
+- `code_mode` starts a run or a hosted session in code mode (Mercury 1.1.7 and later; an older Mercury refuses the flag).
+- With Mercury 1.1.7 each call a cell makes appears as a `tool_call` row and a `tool_result` row under the Eval call (`parent_call_id` is the Eval call's `call_id`); the result row's `output` is cut to the first and last of its text around a mark when it is long, and `input` is whole.
+- `nullable: true` beside `type` in a caller's schema takes `None`, as Mercury does.
+- With `max_rows`, the rows of a run or a session that nobody has read yet are kept at one step for each row that arrives, however many are held.
+
+### Documentation
+
+- "What is checked after a turn" names every keyword the package's reading of a value holds, and says what `type: integer` takes; any other keyword is held by Mercury alone.
+- "Interrupt, terminate and kill", "Prompt input", "Options of the package" and the docstring of `interrupt()` say what an interrupt asked before the `session` row does, and what `run_sync` does at its time limit.
+- "Rows" says what `parent_call_id` names.
+
 ## 0.3.0
 
 Built and tested with Mercury 1.1.6.

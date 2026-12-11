@@ -146,6 +146,7 @@ type RowListener<T extends StreamRow['type']> = (row: Extract<StreamRow, { type:
 type Listener = (payload: never) => void
 
 const USAGE_KEYS = ['input_tokens', 'cached_input_tokens', 'cache_write_input_tokens', 'output_tokens'] as const
+const INTERRUPT_GRACE_MS = 5000
 
 export function interruptedOutcome(rows: readonly StreamRow[], startedAt: number, now = Date.now()): OutcomeRow {
   const opened = rows.filter((row): row is TurnRow => turnOpened(row) && isMainThread(row))
@@ -181,6 +182,7 @@ export class MercuryRun<T = unknown> implements AsyncIterable<StreamRow> {
   #streaming: boolean
   #listeners = new Map<string, Set<Listener>>()
   #stopTimer: ReturnType<typeof setTimeout> | undefined
+  #unreadyTimer: ReturnType<typeof setTimeout> | undefined
   #abortRequested = false
   #interruptSent = false
   #startedAt = Date.now()
@@ -269,9 +271,9 @@ export class MercuryRun<T = unknown> implements AsyncIterable<StreamRow> {
     if (options.prompt !== undefined && typeof options.prompt !== 'string') void this.#feed(options.prompt)
     if (options.signal !== undefined) {
       unlimitedSignal(options.signal)
-      if (options.signal.aborted) this.#abortRequested = true
+      if (options.signal.aborted) this.interrupt()
       else {
-        const abort = () => { if (this.#sessionRow) this.interrupt(); else this.#abortRequested = true }
+        const abort = () => { this.interrupt() }
         options.signal.addEventListener('abort', abort, { once: true })
         this.#abortCleanup = () => options.signal!.removeEventListener('abort', abort)
       }
@@ -334,7 +336,14 @@ export class MercuryRun<T = unknown> implements AsyncIterable<StreamRow> {
   interrupt(): boolean {
     this.#tools?.cancel()
     if (this.#settled) return false
-    if (!this.child || this.#sessionRow === null) { this.#abortRequested = true; return true }
+    if (!this.child || this.#sessionRow === null) {
+      if (!this.#abortRequested) {
+        this.#abortRequested = true
+        this.#unreadyTimer = setTimeout(() => { if (!this.#settled && this.#sessionRow === null && this.child) this.#stop() }, INTERRUPT_GRACE_MS)
+        this.#unreadyTimer.unref()
+      }
+      return true
+    }
     const sent = this.child.kill('SIGINT')
     if (sent) this.#interruptSent = true
     return sent
@@ -440,6 +449,7 @@ export class MercuryRun<T = unknown> implements AsyncIterable<StreamRow> {
     await this.#tools?.close()
     this.#abortCleanup?.()
     clearTimeout(this.#stopTimer)
+    clearTimeout(this.#unreadyTimer)
     const exit: RunExit = { code, signal, stderr: this.#stderr }
     if (this.#error === null && this.#outcomeRow === null && this.#spawnFailure === undefined && this.#interruptSent && (signal === 'SIGINT' || code === 130)) this.#deliver(interruptedOutcome(this.rows, this.#startedAt))
     if (this.#error === null) {

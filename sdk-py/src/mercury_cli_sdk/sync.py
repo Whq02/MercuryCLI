@@ -9,7 +9,7 @@ from .generated import InitializeParamsHost
 from .runner import ElicitationHandler, HostHandler, PermissionHandler, ReadTextFileHandler, WriteTextFileHandler, connect, MercurySession
 from .generated import InitializeResultFile_checkpoints, TypedSyncRequests, DEFAULT_TIMEOUT, DefaultTimeout, OutcomeRow, TypedOutcome, InputRow, InitializeResult, QueueAddResult, QueueWithdrawResult, PromptRowOptions, ShellRowOptions, NoteRowOptions, TurnInterruptParams, TurnInterruptResult, SessionFactsResult, SessionSetModelResult, SessionSetEffortResult, SessionSetModeResult, SessionSetKitResult, SessionRewindResult, AgentStopResult, AgentResumeResult, SessionClaimResult, McpToolsResult, McpActionResult, SessionPauseGateResult, SessionQuiesceResult, SessionLeaveResult, SessionSetSpawnSwitchResult, ShellBackgroundResult, SessionSendNowResult
 from .parse import PromptContent, PromptInput, StreamRow
-from .errors import MercuryConnectionError, MercuryTimeoutError, RunExit
+from .errors import MercuryConnectionError, MercuryExitError, MercuryTimeoutError, MercuryUsageError, RunExit
 from .structured import RunResult as RunResult, StructuredSchema, TypedRunResult as TypedRunResult
 from .support import RunnerSupport
 
@@ -29,7 +29,9 @@ def run_sync(prompt: PromptInput | None = None, *, schema: StructuredSchema[Any]
                 if not interrupt_on_timeout:
                     handle.terminate()
                     raise MercuryTimeoutError('run', timeout)
-                handle.interrupt()
+                await handle._interrupt_bounded()
+                try: await waited
+                except (MercuryExitError, MercuryUsageError) as error: raise MercuryTimeoutError('run', timeout) from error
             return RunResult(await waited, handle.rows, await handle.exit)
     try: asyncio.get_running_loop()
     except RuntimeError: looping = False

@@ -5,7 +5,9 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { argvOf, connect, MercurySchemaError, run, schemaProblem, validate, validateOutcome } from '../../sdk/src/index.ts'
 import { fixtureOutcomeRow, startFixtureServer } from '../../sdk/src/testing.ts'
+import { compileJsonSchema } from '../../src/platform/json-schema/jsonSchemaEngine.ts'
 import { PYTHON } from './runtime.ts'
+import { SCHEMA_CASES } from './schema-cases.ts'
 
 const root = resolve(import.meta.dir, '../..')
 const scratch = mkdtempSync(join(tmpdir(), 'sdk-caller-schemas-'))
@@ -135,11 +137,6 @@ try {
     assert.deepEqual(validate(tuple, ['a', 1, true, false]), [])
     assert.deepEqual(validate(tuple, ['a', 'b', 3]).map(issue => issue.path), ['[1]', '[2]'])
   })
-  await check('a property named like one every object inherits is read as the value\'s own', () => {
-    assert.deepEqual(validate({ type: 'object', properties: { constructor: { type: 'string' }, toString: { type: 'string' } } }, {}), [])
-    assert.deepEqual(validate({ type: 'object', required: ['valueOf'] }, {}).map(issue => issue.path), ['valueOf'])
-    assert.deepEqual(validate({ type: 'object', properties: {}, additionalProperties: false }, JSON.parse('{"constructor":1}')).map(issue => issue.path), ['constructor'])
-  })
   await check('an empty union, an empty enum and an empty list of types are refused as schemas before anything is sent, by run and by a prompt, and the reader steps over an empty union', async () => {
     const empty = [[{ anyOf: [] }, 'schema.anyOf'], [{ properties: { a: { oneOf: [] } } }, 'schema.properties.a.oneOf'], [{ enum: [] }, 'schema.enum'], [{ type: [] }, 'schema.type']] as const
     for (const [schema, at] of empty) {
@@ -160,10 +157,25 @@ try {
       } finally { await session.close() }
     } finally { await fixture.close() }
   })
-  const py = spawnSync(PYTHON, [join(root, 'scripts/sdk/python-caller-schemas.py')], { cwd: root, env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1', PYTHONPATH: join(root, 'sdk-py/src') }, encoding: 'utf8', timeout: 60000 })
+  await check(`the ${SCHEMA_CASES.reduce((count, row) => count + row.valid.length + row.invalid.length, 0)} values of the ${SCHEMA_CASES.length} schemas of the table are taken or refused as the engine of the command line takes or refuses them, and a value only a keyword the package does not read refuses is taken`, () => {
+    const differences: string[] = []
+    for (const { name, schema, valid, invalid, unread } of SCHEMA_CASES) {
+      const engine = compileJsonSchema(structuredClone(schema))
+      assert(engine.ok, `${name}: the engine does not take the schema: ${engine.ok ? '' : engine.error}`)
+      for (const [values, taken] of [[valid, true], [invalid, false]] as const) {
+        for (const value of values) {
+          assert.equal(engine.check(value).length === 0, taken, `${name}: the table has ${JSON.stringify(value)} as ${taken ? 'taken' : 'refused'} and the engine says the opposite`)
+          const issues = validate(schema as object, value)
+          if ((issues.length === 0) !== (taken || unread !== undefined)) differences.push(`${name}: the engine ${taken ? 'takes' : 'refuses'} ${JSON.stringify(value)}${unread === undefined ? '' : ` for ${unread}, which the package does not read`}, and the package says ${JSON.stringify(issues.map(issue => issue.message))}`)
+        }
+      }
+    }
+    assert.deepEqual(differences, [])
+  })
+  const py = spawnSync(PYTHON, [join(root, 'scripts/sdk/python-caller-schemas.py')], { cwd: root, env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1', PYTHONPATH: join(root, 'sdk-py/src') }, input: JSON.stringify(SCHEMA_CASES), encoding: 'utf8', timeout: 60000 })
   process.stdout.write(py.stdout)
   process.stderr.write(py.stderr)
   if (py.status !== 0) failures.push(`python-caller-schemas.py exited ${py.status ?? py.signal}${py.error ? `: ${py.error.message}` : ''}; its own FAIL lines are printed above`)
 } finally { rmSync(scratch, { recursive: true, force: true }) }
-assert.deepEqual(failures, [], `these checks failed: ${JSON.stringify(failures)}; the type a caller's schema takes is in sdk/src/structured.ts and sdk/src/helpers.ts, and the reading of it in sdk/src/validate.ts, sdk-py/src/mercury_cli_sdk/structured.py and parse.py`)
-console.log('PASS a schema a caller would write (described, with defaults, references, numeric enums, tuples, objects under enum, pattern properties, held in a variable or typed by a library) compiles and is read in both languages; what is not a schema, an empty union among it, is refused before anything is sent')
+assert.deepEqual(failures, [], `these checks failed: ${JSON.stringify(failures)}; the type a caller's schema takes is in sdk/src/structured.ts and sdk/src/helpers.ts, the reading of it in sdk/src/validate.ts, sdk-py/src/mercury_cli_sdk/structured.py and parse.py, and the table both languages read is scripts/sdk/schema-cases.ts`)
+console.log('PASS a schema a caller would write (described, with defaults, references, numeric enums, tuples, objects under enum, pattern properties, held in a variable or typed by a library) compiles and is read in both languages as the engine of the command line reads it; what is not a schema, an empty union among it, is refused before anything is sent')
