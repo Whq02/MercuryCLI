@@ -128,6 +128,7 @@ developer tools:
 <config-home>/versions/current.txt # ONE line: the active version
 <config-home>/versions/previous.txt # ONE line: the last active version
 <config-home>/versions/.update.lock/ # single-update mutex
+<config-home>/store/ # the large files of the payloads, each kept once
 ```
 
 plus one stable `mercury` shim in a conventional user-local bin directory

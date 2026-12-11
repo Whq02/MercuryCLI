@@ -219,8 +219,11 @@ input, $0.15 cached input and $4.25 output per million tokens; the 1.3 and 1.2
 Contributor rows are $0.10, $0.002 and $0.20 respectively, with no long-context
 premium. Muse Ember 1.0 (`muse-ember-1.0`, the same context and up to 524,288
 output tokens) is $0.10, $0.004 and $0.50, and $0.30, $0.012 and $1.50 for a
-request of more than 200,000 input tokens. Unrecorded served ids keep their raw
-names and unknown prices.
+request of more than 200,000 input tokens. Muse Ember 1.1 (`muse-ember-1.1`)
+is $0.07, $0.002 and $0.35 at any context length
+([Meta's prices](https://dev.meta.ai/docs/pricing-rate-limits), read
+2026-12-10). Unrecorded served ids keep their raw names and unknown
+prices.
 
 Mercury uses Meta’s OpenAI-compatible Chat Completions endpoint at
 `https://api.meta.ai/v1/chat/completions`, with streaming, function tools,
@@ -243,13 +246,16 @@ through the key: the recorded rows lead in their order (Mistral Large 4,
 `mistral-large-4`, generally available on Mistral's card of 2026-11-05, with a
 1,048,576-token context; Mistral Medium 3.5, `mistral-medium-3-5`; Mistral Small 4,
 `mistral-small-2603`; Mistral Large 3, `mistral-large-2512`; the three
-Ministral 3 sizes; Codestral, `codestral-2508`; Z.ai GLM 5.3 and GLM 5.3 Flash,
-`zai-glm-5-3` and `zai-glm-5-3-flash`, and DeepSeek V4.1 Flash 1017,
-`deepseek-v4-1-flash-1017`, each with a 1M-token context), and any further chat row
+Ministral 3 sizes; Codestral, `codestral-2508`; Z.ai GLM 5.4, GLM 5.3 and
+GLM 5.3 Flash, `zai-glm-5-4`, `zai-glm-5-3` and `zai-glm-5-3-flash`, and
+DeepSeek V4.1 Flash 1017, `deepseek-v4-1-flash-1017`, each with a 1M-token
+context), and any further chat row
 the list serves follows by creation time. The vendor's aliases
 (`mistral-medium-latest`, `mistral-small-latest`, `mistral-large-latest`,
-which now names Large 4, `codestral-latest`) are listed ids too and
-dispatch as the row they name. Connect through `/logins mistral`
+which now names Large 4, `codestral-latest`, and `zai-glm-5` and
+`zai-glm-latest`, which name GLM 5.3) are listed ids too and
+dispatch as the row they name. A typed `zai-glm-…` id stays on Mistral, with
+Mistral's effort levels and prices. Connect through `/logins mistral`
 or `MISTRAL_API_KEY`; keys are made at
 [console.mistral.ai/api-keys](https://console.mistral.ai/api-keys), and the
 key is proven on the model list and the identity endpoint before it is
@@ -262,8 +268,10 @@ Mercury uses Mistral's Chat Completions endpoint at
 `https://api.mistral.ai/v1/chat/completions`, with streaming, function
 tools, JSON-schema output and the vendor's reasoning dial: Mistral Small 4 and
 Medium 3.5 use `reasoning_effort: high` with thinking on and `none` with it off.
-Mistral Large 4 accepts `low`, `medium` and `high`, and Z.ai GLM 5.3 and GLM 5.3
-Flash `low`, `high` and `max`, each with `low` for thinking-off. Thinking arrives
+Mistral Large 4 accepts `low`, `medium` and `high`, and Z.ai GLM 5.4, GLM 5.3
+and GLM 5.3 Flash `low`, `high` and `max`, each with `low` for thinking-off. A
+level you ask for that the model does not take is sent as the nearest one it
+does. Thinking arrives
 as a chunk inside the reply; a row with no documented dial sends no effort
 word. An explicit output ceiling rides
 `max_tokens`. Thinking is not replayed across turns on this road: Mercury
@@ -366,11 +374,11 @@ itself as another client to reach it.
 Zen rows are persisted as `zen/<model-id>` and come from the gateway's live
 `GET /zen/v1/models` list, joined with Mercury's recorded pins (display name,
 context window, output ceiling, prices, effort vocabulary, observed from
-**2026-10-09** to **2026-11-18** on the vendor's [models page](https://opencode.ai/docs/console/models/) and
+**2026-10-09** to **2026-12-09** on the vendor's [models page](https://opencode.ai/docs/console/models/) and
 its model metadata). The vendor lists each model under one native API, and this
 build sends each row in that shape: its **chat-completions** shape (GLM, Kimi,
-DeepSeek, MiniMax, Mistral Large 4, Qwen3.8 Max, Big Pickle and the free
-models) and its **Responses** shape (GPT, Grok, Muse Spark and Muse Wonder rows); rows
+DeepSeek, MiniMax, Mistral Large 4, Qwen3.8 Max, Amazon Ergo 1.0, Big Pickle
+and the free models) and its **Responses** shape (GPT, Grok, Muse Spark and Muse Wonder rows); rows
 native to the Anthropic Messages or Gemini APIs are not listed
 on this road, and an id outside the list is refused like any other unlisted
 id. A live-listed id without a pin rides the chat-completions shape under its
@@ -414,23 +422,26 @@ from the Open Platform's key page or an M Plan API key from
 `platform.minimax.io/console/plan` (the two are separate keys on the same base).
 The key is checked on the account's `GET /v1/models` list before it is stored,
 and a refused key is never stored. Rows are persisted under the vendor's own
-ids (`MiniMax-M3`, `MiniMax-M3.1-Flash`), typed in any case; the bare word `minimax`
-runs the newest text row the account lists. The list keeps the text line only:
+ids (`MiniMax-M4`, `MiniMax-M3.1-Flash`, `MiniMax-M3`), typed in any case; the
+bare word `minimax` runs the newest text row the account lists, which is
+`MiniMax-M4` where the account lists it. The list keeps the text line only:
 the video (H3), speech, music and image ids never ride this road. Mercury's
-recorded pins (display name, window, prices, thinking dial; observed
-**2026-10-17** from the vendor's chat-completions reference and pricing pages)
-stand in when the live list cannot be read, labelled as pins.
+recorded pins (display name, window, prices, thinking dial; observed from
+**2026-10-17** to **2026-12-09** on the vendor's chat-completions reference
+and pricing pages) stand in when the live list cannot be read, labelled as
+pins: `MiniMax-M4` and `MiniMax-M3.1-Flash` with a 1M-token window and image
+input, and `MiniMax-M3`.
 
 Every MiniMax request sends `reasoning_split: true` so thinking arrives in
 `reasoning_content` instead of `<think>` tags in the text, and asks for usage
 on the final chunk; historical reasoning returns with the assistant turn, as
 the vendor's tool-calling guide asks. The thinking dial follows the model:
-`MiniMax-M3.1-Flash` and its M Plan preview tune depth through
+`MiniMax-M4` and `MiniMax-M3.1-Flash` tune depth through
 `reasoning_effort` (`low` · `medium` · `high` · `xhigh` · `max`, default
 `max`) and cannot stop thinking, so thinking-off sends `low` and `none` is
 never sent (the vendor answers it with HTTP 400); `MiniMax-M3` takes the
-`thinking` toggle (`adaptive` on, `disabled` off); the M2.x rows always think
-and take no dial. An explicit output ceiling rides `max_completion_tokens`.
+`thinking` toggle (`adaptive` on, `disabled` off); a listed row Mercury has no
+pin for is sent no dial. An explicit output ceiling rides `max_completion_tokens`.
 The vendor's own status codes (`1004`/`2049` key, `1008` balance, `1002`/`2056`
 rate and usage limits) are read wherever they arrive, on the HTTP status or in
 the `base_resp` envelope of a 200 body, and typed as the refusal they name.
@@ -453,19 +464,19 @@ checked on the account's `GET /v1/models` list before it is stored. Only the
 list's chat rows are offered (its image, video, audio and moderation rows are
 set aside and refused for chat); a typed `together/<org>/<model>` id is refused
 before chat when a fetched list lacks it, and the recorded pins (display name,
-window, prices; observed **2026-10-17** from the vendor's serverless-models
-page) stand in, labelled as pins, when the list cannot be read. The free
+window, prices; observed **2026-12-09** from the vendor's serverless-models
+and pricing pages) stand in, labelled as pins, when the list cannot be read. The free
 `Prism-ML/Ternary-Bonsai-27B` row is labelled `(free)`.
 
 Mercury uses the gateway's Chat Completions endpoint at
 `https://api.together.ai/v1/chat/completions` with streaming and usage,
-function tools, a `prompt_cache_key` carrying the session id (the vendor's
-routing-stickiness knob for its prefix cache) and the model's documented
-reasoning knobs: the hybrid rows (Kimi K3, GLM 5.2/5.3, DeepSeek V4 Pro,
-MiniMax M3.1 Flash, Qwen 3.6 Plus, Qwen 3.5 9B) take `reasoning: { enabled }` from the session's
-thinking switch; `openai/gpt-oss-120b` takes `reasoning_effort` (`low` ·
-`medium` · `high`) and DeepSeek V4 Pro `high` · `max`, the lowest rung standing
-in for thinking-off where the model cannot stop. The gateway streams reasoning
+function tools, a `prompt_cache_key` that names the conversation by an opaque
+key of its own (the vendor's routing-stickiness knob for its prefix cache) and
+the model's documented
+reasoning switch: the hybrid rows (Kimi K3, GLM 5.2 and 5.3, MiniMax M3.1
+Flash, Qwen3.6 Plus, Qwen3.5 9B) take `reasoning: { enabled }` from the
+session's thinking switch, and no other row is sent a reasoning field. The
+gateway streams reasoning
 as `reasoning` or `reasoning_content` and cached tokens flat or nested; both
 spellings decode. The meter is the session's spend at the recorded prices; the
 balance lives at `api.together.ai/settings/billing` (the billing-usage API is
@@ -737,14 +748,17 @@ output ceiling raisable to 1,048,576 (131,072 by default) and the dial
 `low` · `high` · `max` (default `max`) with thinking always on; a Kimi
 sign-in's `k3.1-pro`, `k3.1-pro-highspeed` and `k3` have the 1,048,576-token
 window and `k3-256k` a 262,144-token window, all with the same dial and
-default `high`.
+default `high`. A Kimi sign-in's `kimi-for-coding` is K2.8 Preview, with the
+1,048,576-token window and the same dial at default `max`, and
+`kimi-for-coding-highspeed` is K2.7 Code Highspeed, with a 262,144-token
+window and no dial (the Kimi Code models page as recorded on 2026-12-09).
 
 Kimi models whose live catalogue declares dynamic-tool support use the
 end-of-messages deferral form: admitted schemas append as system tool rows,
 while the initial tools array and earlier messages stay unchanged. This
-includes the K2 coding alias `kimi-for-coding`; an explicit live false
+includes the coding alias `kimi-for-coding`; an explicit live false
 keeps deferral off, including on `kimi-for-coding-highspeed`. Without a
-capability observation, only the recorded K3 ids and supported K2 coding
+capability observation, only the recorded K3 ids and the `kimi-for-coding`
 alias use this form; other K2 ids are not assumed to support it.
 
 Z.AI's GLM rows follow the same road: with a Z.AI key present, Mercury reads
@@ -758,14 +772,16 @@ and with it unset Mercury reads the plan from the key's own models list once
 per process (the general base first, then the Coding Plan base), so a GLM
 Coding Plan key in the environment reaches the Coding Plan base. The list
 states ids only; each row's window and reasoning dial are the facts
-docs.z.ai states for that id (read 2026-10-05): `glm-5.3`, `glm-5.3-flash`
-and `glm-5.3-flashx` have a 1M-token window, a 128K output ceiling and the
-dial `low` · `high` · `max` with thinking always on; `glm-5.2` has the 1M
+docs.z.ai states for that id (recorded from 2026-10-05 to 2026-12-09):
+`glm-5.4`, `glm-5.3`, `glm-5.3-flash` and `glm-5.3-flashx` have a 1M-token
+window, a 128K output ceiling and the dial `low` · `high` · `max` with
+thinking always on; `glm-5.2` has the 1M
 window and the seven-level dial; older ids keep their documented windows
 and have no dial. An id the docs do not name paints under its raw name
 with no window and no dial. The family word `glm` means the newest row the
-list serves. While no list has landed, the recorded rows (`glm-5.3`,
-`glm-5.3-flash`, `glm-5.2`) stand in with their date; a model the list no
+list serves, which is `glm-5.4` where the account lists it. While no list has
+landed, the recorded rows (`glm-5.4`, `glm-5.3`, `glm-5.3-flash`, `glm-5.2`)
+stand in with their date; a model the list no
 longer carries leaves the group. On the Coding Plan, Z.AI serves `glm-5.3`
 and `glm-5.3-flash` under their own names and answers an older id with one
 of those two; a model the plan does not include is refused with Z.AI's own
@@ -939,7 +955,8 @@ Three wire families serve the providers:
   rows and a custom Responses endpoint ride on their own transports), Gemini
   through `streamGenerateContent` for Sign in with Google, your own OAuth
   client and API keys under `x-goog-api-key`, and through Interactions for the
-  separate Google AI Ultra plan sign-in. The generation road preserves
+  separate Google AI Ultra plan sign-in and for the Gemini 4 models on an API
+  key at Google's own address. The generation road preserves
   `thoughtSignature` parts across tool rounds; the Interactions road replays
   signed steps. Devin uses its own streamed ConnectRPC call.
 - **The OpenAI-compatible chat wire**: Moonshot/Kimi, DeepSeek, xAI's Grok
@@ -953,7 +970,8 @@ Whichever wire a session runs on, a turn behaves the same way: text and
 tool calls stream as they arrive; the final usage and stop reason are
 recorded; a provider fault never crashes the turn (a terminal fault lands
 as an API-error message in the chat, cancellation returns clean, and a
-retryable fault before any content is retried once); every request's usage
+fault before any of the reply has arrived is retried as set out below); every
+request's usage
 joins the one session cost ledger. A refusal that says the provider is busy
 (an HTTP 503, the Anthropic wire's HTTP 529 or `overloaded_error`, inside a
 stream too, Google's UNAVAILABLE, OpenAI's overloaded model, DeepSeek's
@@ -975,16 +993,31 @@ A reply that arrives inside the ladder shows one calm grey line above it,
 naming the provider
 (`OpenAI was busy · answered after 2 retries (7 s)`), whose `ctrl+o` expansion
 carries the provider's words and every wait; the debug log carries every
-retry either way. Escape ends a wait at once. A stream the provider cuts
-after some of the reply has arrived is continued once: Mercury asks the model
-to pick up where it stopped, the reply so far stands, and the chat shows one
-quiet line,
+retry either way. Escape ends a wait at once.
+
+A reply that fails is recovered on one clock: the recovery budget of the
+`patience` setting ([SETTINGS.md](SETTINGS.md)), 20 minutes unless you change
+it, counted from the reply's first failure, so the time a reply streamed
+before it failed is not charged to it. A request that fails before the
+provider's response headers arrive (a connection reset, a network that is
+away) is sent again on every road until the budget is spent; a fault no retry
+can cure (a certificate the system refuses, a bad port, an address that is not
+a URL) ends the turn at once. A stream cut or gone silent after its headers
+and before any visible text is tried again at one second, one second, two
+seconds and then at growing waits of up to five minutes, inside the budget.
+A stream the provider cuts after some of the reply has arrived is continued:
+Mercury asks the model to pick up where it stopped, the reply so far stands,
+and the chat shows one quiet line,
 `Continued after 1 stream cut · context sent again`, whose expansion names
 the road, what the provider sent and the code. The cost is in those last
 three words: the continuation sends the turn's context again (on a
 subscription that is usage-window consumption, on an API key it is input
-tokens, and prompt cache hits reduce it). A second cut in the same turn is
-not continued; it is recorded as a failure. On the OpenAI
+tokens, and prompt cache hits reduce it). A reply is continued for as long as
+each continuation adds to it, eight times at most; after two continuations in
+a row that add nothing, or when the recovery budget is spent, the turn stops
+with the reply so far and a line that says how many continuations ran. On
+Melious AI and Devin a reply that has begun is not continued, so that nothing
+is charged or done twice. On the OpenAI
 Responses wire every cut also writes one line to the debug log naming the
 road, the protocol, the milliseconds since the request started and since the
 last byte, the bytes and events received, whether the model was mid-reasoning
@@ -1213,6 +1246,32 @@ shape and its first 2,000 characters (`[compat:local] /api/chat stream from
 <model>: …`). Every other lane keeps its first-byte budget, its idle number
 and its whole-request ceiling unchanged.
 
+### The OpenAI prompt cache
+
+On an API key at OpenAI's own address, with GPT-5.6 or later, Mercury sends
+the shared tool-and-prompt prefix as the first developer message of the
+request and marks its end with an explicit cache breakpoint
+(`prompt_cache_breakpoint`). A second session in the same project, and the
+request after a compaction, then read that prefix from OpenAI's cache. OpenAI
+keeps a marked prefix for at least 30 minutes, or for 12 hours when
+`routing.openai.promptCacheTtl` is `12h` ([SETTINGS.md](SETTINGS.md)). It
+bills tokens written for 30 minutes at 1.25 times the model's input rate and
+tokens written for 12 hours at 2.5 times; a cached read costs a tenth of the
+input rate, and a twentieth on GPT-6.2 Astra, GPT-6.2 Sol, GPT-6.1 Sol and
+GPT-6.1 Terra. The cost ledger prices each kind of write at its own rate. A
+request OpenAI answers with an HTTP 400 that names the breakpoint is sent once
+more without it, and that model is sent no breakpoint again until Mercury
+restarts.
+
+On a model before GPT-5.6, on a ChatGPT sign-in and at any other address,
+Mercury marks nothing and sends no cache-lifetime field, so OpenAI's own rule
+decides: for a model before GPT-5.6 that is the organization's default, which
+is 24 hours without Zero Data Retention and in memory with it where the model
+takes both. `/caching` shows which of these the session sends. These are
+OpenAI's [prompt caching guide](https://developers.openai.com/api/docs/guides/prompt-caching)
+and [prices](https://developers.openai.com/api/docs/pricing) as read on
+2026-12-10.
+
 ## Typed refusals
 
 On the Anthropic wire, an authentication refusal never enters the backoff
@@ -1392,7 +1451,7 @@ Run `/accounts` to see every connected account and API key across all providers:
   words. A chat goes to that endpoint's `streamGenerateContent` under
   Antigravity's own User-Agent (`antigravity/hub/<version> …`), whose version
   comes from a newer version learned from Antigravity's update manifest, or
-  the shipped 2.38.0. Browser sign-in and startup while signed in check the
+  the shipped 2.39.0. Browser sign-in and startup while signed in check the
   manifest with a five-second deadline, skip it under traffic-off and wait a
   day between successful reads, because Google gates newer models on it; the request wraps the Gemini request with the project
   and a request id, the system instruction tagged as a user part, the tools'
@@ -1456,7 +1515,13 @@ Run `/accounts` to see every connected account and API key across all providers:
   skip-validation signature. An image the model generates is refused as
   content this chat cannot display. API-key chats ride the same native
   endpoint under the key header (`x-goog-api-key`), so their signed parts
-  are kept the same way. A native token refusal names the Google account and `/logins`,
+  are kept the same way, except on the Gemini 4 models (Neon, Hydrogen,
+  Carbon and Argon) at Google's own address: those chats use the Interactions
+  API under the same header. There the system instructions stay the same
+  from turn to turn and what changes with the session rides the latest turn,
+  the tools a session has not loaded are declared behind a `tool_search`
+  tool, and an image or document of 1 MiB or more is uploaded once through
+  the Files API and passed by its address. A native token refusal names the Google account and `/logins`,
   with a receipt when a refresh was attempted and Google's own reason after
   it; a billing refusal on the Google sign-in says its quota and billing
   cannot be changed from here and points at a Gemini API key on a project of
@@ -1717,6 +1782,13 @@ The automatic search order is:
    This spends the session's own account, never another provider's account.
    The provider's own answer reaches the model as a labelled, unverified note
    beside its links; the links carry no excerpt, because the wire carries none.
+   A search made through OpenAI's own web search is priced at OpenAI's $10.00
+   per thousand calls, so a turn that searches shows a cent a search above
+   its tokens, on an API key and on a ChatGPT sign-in alike; the text a search
+   brings back is billed as input at the model's rate. On an API key one
+   `WebSearch` call makes at most 8 searches
+   ([OpenAI's prices](https://developers.openai.com/api/docs/pricing), read
+   2026-12-10).
 2. Brave Search, then Tavily, then Perplexity, when a key or sign-in is
    available: `BRAVE_API_KEY` and `TAVILY_API_KEY` in the environment, and
    a Perplexity Pro or Max sign-in (`/logins compat/perplexity`) or

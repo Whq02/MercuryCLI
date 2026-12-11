@@ -33,7 +33,9 @@ while the take is decoded. A take stops automatically after five minutes.
 
 The release archive carries the Whisper driver for its platform, including
 Windows ARM64. The speech model downloads separately on first use. The driver
-runs on the CPU, or uses Metal on Apple silicon. The x86-64 driver requires AVX2, FMA
+runs on the CPU, or uses Metal on Apple silicon; the Windows x64 driver of a
+release decodes on a graphics card through Vulkan when a Vulkan driver is
+installed, and on the CPU otherwise. The x86-64 driver requires AVX2, FMA
 and F16C. An unsupported CPU or a driver that cannot load is reported with its
 reason; voice does not switch to a remote service.
 
