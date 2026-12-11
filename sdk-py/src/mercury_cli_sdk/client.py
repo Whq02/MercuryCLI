@@ -35,6 +35,7 @@ def refuse_unknown_keywords(method: str, known: type, given: Mapping[str, Any]) 
 
 
 LISTENER_GRACE = 5.0
+INTERRUPT_GRACE = 5.0
 
 
 def _listener_error(type: str, error: BaseException) -> MercuryError:
@@ -427,6 +428,8 @@ class MercuryRun(Settles):
         self._input_task: asyncio.Task[None] | None = None
         self._interrupt_requested = False
         self._interrupt_sent = False
+        self._unready: asyncio.TimerHandle | None = None
+        self._ending: asyncio.Future[int] | None = None
         self._started_at = time.time()
         self._sent = 0
         self._reader = asyncio.create_task(self._read())
@@ -451,7 +454,10 @@ class MercuryRun(Settles):
         if self.error is not None: return
         self.error = error
         self._stdin.close()
-        self._ending = asyncio.ensure_future(end_child(self.child))
+        self._end()
+
+    def _end(self) -> None:
+        if self._ending is None: self._ending = asyncio.ensure_future(end_child(self.child))
 
     async def _watch_cancel(self, event: asyncio.Event) -> None:
         try:
@@ -525,6 +531,7 @@ class MercuryRun(Settles):
         self._ended.set()
         if self._cancel_task: self._cancel_task.cancel()
         if self._input_task: self._input_task.cancel()
+        if self._unready: self._unready.cancel()
         self._arrived.set()
         self._emit('end', exit)
 
@@ -580,15 +587,28 @@ class MercuryRun(Settles):
         self._unread.clear()
 
     def interrupt(self) -> None:
-        """End the running turn with SIGINT; before the session row arrives the signal waits for it, so the turn ends as ``interrupted`` rather than killing a booting CLI."""
+        """End the running turn with SIGINT; before the session row arrives the signal waits for it, so the turn ends as ``interrupted`` rather than killing a booting CLI, and a process that has written no session row ``INTERRUPT_GRACE`` seconds later is ended as ``terminate`` ends it."""
         if self._tools: self._tools.cancel()
         if 'exit' in self._settled: return
         if 'session' not in self._settled:
-            self._interrupt_requested = True
+            if not self._interrupt_requested:
+                self._interrupt_requested = True
+                if not self._loop.is_closed(): self._loop.call_soon_threadsafe(self._bound_unready)
             return
         if self.child.returncode is None:
             send_signal(self.child, 'SIGINT')
             self._interrupt_sent = True
+
+    def _bound_unready(self) -> None:
+        self._unready = self._loop.call_later(INTERRUPT_GRACE, self._end_unready)
+
+    def _end_unready(self) -> None:
+        if 'session' not in self._settled and 'exit' not in self._settled: self._end()
+
+    async def _interrupt_bounded(self) -> None:
+        """``interrupt()``, then end a process that still runs ``INTERRUPT_GRACE`` seconds later, whether or not the signal reached it."""
+        self.interrupt()
+        if not (await asyncio.wait({self.exit}, timeout=INTERRUPT_GRACE))[0]: self._end()
 
     def terminate(self) -> None:
         """End the process with SIGTERM (on Windows, terminate it); returns at once, the exit is awaited through ``exit``."""

@@ -1,11 +1,13 @@
 import asyncio
 import gc
+import json
 import logging
 import os
 import signal
 import sys
 import time
-from mercury_cli_sdk import METHODS, MercuryError, MercuryExitError, MercuryOutcomeError, MercuryTimeoutError, MercuryWireError, assert_completed, connect, connect_sync, prewarm, run
+from unittest.mock import patch
+from mercury_cli_sdk import METHODS, MercuryError, MercuryExitError, MercuryOutcomeError, MercuryTimeoutError, MercuryWireError, assert_completed, connect, connect_sync, prewarm, run, run_sync
 from mercury_cli_sdk.testing import fixture_session_row, fixture_turn, start_fixture_server
 
 WINDOWS = os.name == 'nt'
@@ -225,6 +227,21 @@ async def unread_rows():
             assert 2 * calls[road, 200] <= 3 * calls[road, None], f'402 rows of a {road} that nobody read took {calls[road, 200]} calls of the interpreter with max_rows=200 and {calls[road, None]} with no limit'
 
 
+async def unready_interrupt():
+    silent = [sys.executable, '-c', 'import time\ntime.sleep(3)']
+    deaf = [sys.executable, '-c', f'import signal, time\nsignal.signal(signal.SIGINT, signal.SIG_IGN)\nprint({json.dumps(fixture_session_row())!r}, flush=True)\ntime.sleep(3)']
+    def ended_by_the_package(error, road):
+        assert isinstance(error, MercuryExitError) and error.exit.signal == 'SIGTERM', f'{road}: the process was left to end on its own: {error!r}'
+    with patch('mercury_cli_sdk.client.INTERRUPT_GRACE', 0.1, create=True):
+        task = await run('x', mercury=silent)
+        task.interrupt()
+        ended_by_the_package(await expect(task.outcome, MercuryError), 'interrupt() before the session row')
+        for road, mercury in (('run_sync told to interrupt at its time limit, before the session row', silent), *(() if WINDOWS else (('run_sync told to interrupt at its time limit, with a process that ignores the signal', deaf),))):
+            error = await expect(asyncio.to_thread(lambda: run_sync('x', mercury=mercury, timeout=0.05, interrupt_on_timeout=True)), MercuryError)
+            assert isinstance(error, MercuryTimeoutError) and str(error).startswith('run: no answer within 0.05 seconds'), f'{road}: {error!r}'
+            ended_by_the_package(error.__cause__, road)
+
+
 async def deaf_runner():
     started = time.monotonic()
     error = await expect(connect(mercury=mercury('deaf-runner'), timeout=0.1), MercuryTimeoutError)
@@ -279,6 +296,7 @@ async def main():
     await check('a stderr, end or error listener that raises is logged and the run still settles', side_channel_errors)
     await check('run: two tasks iterating one run both end, with the run error when it failed', shared_iteration)
     await check('with max_rows the rows nobody has read are the session row and the newest, on a run and on a session, and keeping them takes no more than half as many calls of the interpreter again as keeping every row', unread_rows)
+    await check('an interrupt asked of a run that has written no session row ends the process when the grace has passed, with the exit error of a terminated run, and a run_sync told to interrupt at its time limit then raises MercuryTimeoutError with that error as its cause' + ('' if WINDOWS else ', as it does when the process ignores the signal'), unready_interrupt)
     await check('connect with a timeout raises within the bound when the runner neither answers nor ends with its input', deaf_runner)
     await check("connect, prewarm and connect_sync with no timeout give up at the wire's own deadline for initialize and leave no runner process, and timeout=None waits", bounded_connect)
 

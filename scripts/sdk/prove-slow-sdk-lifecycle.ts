@@ -21,6 +21,11 @@ async function check(name: string, test: () => Promise<void>) {
   try { await Promise.race([test(), ceiling]); console.log(`PASS ${name}`) } catch (error) { failures.push(name); console.error(`FAIL ${name}: ${error}`) } finally { clearTimeout(timer) }
 }
 const scratch = mkdtempSync(join(tmpdir(), 'sdk-lifecycle-'))
+const unready = (['interrupt()', 'an aborted signal'] as const).map(road => {
+  const task = run({ mercury: fake('setInterval(()=>{},1000)'), prompt: 'x', ...(road === 'interrupt()' ? {} : { signal: AbortSignal.abort() }) })
+  if (road === 'interrupt()') task.interrupt()
+  return { road, task }
+})
 try {
   await check('a missing working directory is named, not blamed on the executable', async () => {
     const missing = join(scratch, 'no-such-dir')
@@ -262,6 +267,12 @@ console.log(JSON.stringify({ errors, exit, rejections }))
     assert(!/Fatal Python error/.test(consumer.stderr), `a Python process wrote a fatal error:\n${consumer.stderr}`)
     assert.equal(consumer.status, 0, consumer.stdout + consumer.stderr)
     assert(consumer.stdout.includes('consumer finished'), consumer.stdout)
+  })
+  await check('interrupt() or an aborted signal before the session row ends a process that never writes one once the grace has passed, with the error terminate() gives', async () => {
+    for (const { road, task } of unready) {
+      await assert.rejects(task.outcome, (e: unknown) => e instanceof MercuryExitError && e.message === 'mercury run ended by SIGTERM before an outcome row', `${road} before the session row`)
+      assert.equal(alive(task.child.pid!), false, `${road}: the process is still there`)
+    }
   })
 } finally { rmSync(scratch, { recursive: true, force: true }) }
 assert.deepEqual(failures, [])
