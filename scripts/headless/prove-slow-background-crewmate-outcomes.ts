@@ -1,6 +1,10 @@
 #!/usr/bin/env bun
 import { randomUUID } from 'node:crypto'
+import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { withFixtureRunner } from '../lib/builtProduct.ts'
+import { removeScratch } from '../lib/removeScratch.ts'
 import { handoffTurn, type ScriptedTurn } from '../lib/fixtureApi.ts'
 import { outcomesInTurnOrder, promptOutcome, type Frame } from '../lib/rows.ts'
 
@@ -80,7 +84,67 @@ async function drive(order: 'the follow-up ends first' | 'the helper ends first'
   check(`${order}: the runner leaves with 0 when the host closes its end`, exit === 0, `exit ${String(exit)}`)
 }
 
+const CELL_WHERE = 'cellCallRowsOf in src/engine/rows/turn/messageRows.ts writes each call a cell makes as a tool_call row and a tool_result row under the Eval call, beside the turn\'s own rows and outside its count of open calls'
+
+async function cell(): Promise<void> {
+  const project = realpathSync(mkdtempSync(join(tmpdir(), 'cell-rows-')))
+  const small = join(project, 'small.txt')
+  const long = join(project, 'long.txt')
+  writeFileSync(small, 'old words\n')
+  writeFileSync(long, `${Array.from({ length: 400 }, (_, i) => `line ${i + 1} of the long file, with words enough to fill it`).join('\n')}\n`)
+  const edit = { file_path: small, old_string: 'old', new_string: 'new' }
+  const code = `{ await read_file(${JSON.stringify(small)}); await tool.Edit(${JSON.stringify(edit)}); const text = await tool.Read({ file_path: ${JSON.stringify(long)} }); console.log('CELL-DONE', text.length) }`
+  const asked: string[] = []
+  let rows: Frame[] = []
+  try {
+    await withFixtureRunner(
+      [{ kind: 'tool_use', id: 'the-cell', name: 'Eval', input: { language: 'js', code }, whenSaid: 'CELL-ROWS: run the cell.' }, { kind: 'text', text: 'CELL-ROWS-DONE', whenBody: 'the-cell' }, handoffTurn()],
+      async runner => {
+        rows = runner.rows
+        runner.onAsk(params => {
+          asked.push(`${params.tool_name} ${params.tool_use_id}`)
+          return { outcome: 'allow' }
+        })
+        await runner.prompt('CELL-ROWS: run the cell.')
+        await runner.waitFor('the turn of the cell ends', ended, BOUND_MS)
+        runner.end()
+        return Promise.race([runner.exited, sleep(BOUND_MS)])
+      },
+      { cwd: project },
+    )
+  } catch (error) {
+    failures++
+    console.log(`[FAIL] a cell: the run reached its end — ${String(error)} — ${CELL_WHERE}`)
+    return
+  } finally {
+    removeScratch(project)
+  }
+  const held = (label: string, ok: boolean, detail: string): void => {
+    if (!ok) failures++
+    console.log(`[${ok ? 'PASS' : 'FAIL'}] a cell: ${label}${ok ? '' : ` — ${detail.slice(0, 900)} — ${CELL_WHERE}`}`)
+  }
+  const calls = rows.filter(row => row.type === 'tool_call' || row.type === 'tool_result')
+  const under = calls.filter(row => row.parent_call_id === 'the-cell')
+  const spineOf = (list: Frame[]): string => list.map(row => `${row.type === 'tool_call' ? `${String(row.tool)} called` : `answered ${String(row.status)}`}${own(row) ? '' : ' under the cell'}`).join(', ')
+  const paired = under.every((row, at) => (at % 2 === 0 ? row.type === 'tool_call' : row.type === 'tool_result' && row.call_id === under[at - 1]?.call_id))
+  const edited = under.find(row => row.type === 'tool_call' && row.tool === 'Edit')
+  const output = String(under.at(-1)?.output ?? '')
+  held(
+    "each of its three calls is a call row and a result row under the Eval call, in their order, between that call's own two rows",
+    paired && spineOf(calls) === 'Eval called, Read called under the cell, answered ok under the cell, Edit called under the cell, answered ok under the cell, Read called under the cell, answered ok under the cell, answered ok',
+    `rows: ${spineOf(calls)}`,
+  )
+  held("the turn's own rows hold one call, the Eval call, and no step is written for a call the cell made", calls.filter(row => own(row) && row.type === 'tool_call').length === 1 && !rows.some(row => row.type === 'step' && !own(row)), `rows: ${spineOf(calls)} · steps under a call: ${rows.filter(row => row.type === 'step' && !own(row)).length}`)
+  held(
+    "a call row carries the input the cell passed, whole, and a long result's row carries its first and last text around the mark a cut tool result carries",
+    JSON.stringify(edited?.input) === JSON.stringify(edit) && output.startsWith('1\tline 1 of the long file') && /\[… [\d,]+ chars \(\d+ lines\) omitted \([\d,]+ of [\d,]+ shown\)\]/.test(output) && output.includes('line 400 of the long file') && output.length < 4_200,
+    `input ${JSON.stringify(edited?.input)} · output of ${output.length} chars: ${output.slice(0, 80)} … ${output.slice(-160)}`,
+  )
+  held("the ask for the cell's edit names the call id its call row carries", edited !== undefined && asked.includes(`Edit ${String(edited.call_id)}`), `asked ${JSON.stringify(asked)} · the edit's row ${String(edited?.call_id)}`)
+}
+
 await drive('the follow-up ends first')
 await drive('the helper ends first')
+await cell()
 console.log(`background crewmate outcomes: ${failures} failed`)
 process.exit(failures ? 1 : 0)

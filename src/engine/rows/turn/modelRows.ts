@@ -23,7 +23,7 @@ import { compactionEndedRow, noticeRow, partialRowsOf, retractedRow, retryWaitRo
 import { budgetCannotPaySentence, OUTCOME_SENTENCES } from '../vocabulary.js'
 import { recoveryKindOf, type RecoveryKind } from '../vocabulary.js'
 import type { StepLedger } from './steps.js'
-import type { messageRowsOf } from './messageRows.js'
+import { cellCallRowsOf, type messageRowsOf } from './messageRows.js'
 import type { latestAnswerOf } from './answer.js'
 import type { openCallsCutter } from './cut.js'
 import { closeRowOf } from './close.js'
@@ -200,6 +200,7 @@ export async function* modelTurnRows(this: ConversationState, needs: ModelNeeds)
           this.mutableMessages.push(message)
           turnMessages.push(message)
           void recordDelta()
+          yield* cellCallRowsOf(scope, message)
           for (const row of trackCalls(rowsOfMessage(message, undefined))) yield row
           break
         }

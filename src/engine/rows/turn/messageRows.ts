@@ -8,6 +8,7 @@ import { isEphemeralToolProgress } from '../../../sessions/transcripts/paths.js'
 import { childRowsOf } from '../child.js'
 import { itemRowsOf, refusedCallRowsOf, toolResultRowsOf, toolUpdateRow, type RowDraft, type RowScope } from '../project.js'
 import type { StepLedger } from './steps.js'
+import { cutForModel, PERSISTED_PREVIEW_CHARS, PERSISTED_PREVIEW_HEAD_SHARE, PERSISTED_PREVIEW_LINE_CAP_CHARS } from '../../../platform/text/cutOutput.js'
 
 const TOOL_UPDATE_BEAT_MS = 250
 const TOOL_UPDATE_MAP_CAP = 100
@@ -23,6 +24,19 @@ function latestLineOf(text: string | undefined): string | undefined {
     return line.length > TOOL_UPDATE_LINE_MAX ? `${line.slice(0, TOOL_UPDATE_LINE_MAX)}…` : line
   }
   return undefined
+}
+
+export function cellCallRowsOf(scope: RowScope, message: Message): RowDraft[] {
+  if (message.type !== 'progress') return []
+  const data = message.data as { type?: string; kind?: string }
+  if (data.type !== 'eval_progress' || data.kind !== 'nested') return []
+  const inner = (data as Extract<EvalToolProgress, { kind: 'nested' }>).message
+  const cell: RowScope = { ...scope, parent_call_id: message.parentToolUseID }
+  if (inner.type === 'assistant') return itemRowsOf(cell, inner.message.id ?? inner.uuid, inner.message.content, 0)
+  return toolResultRowsOf(cell, inner.message.content).map(row => ({
+    ...row,
+    output: cutForModel(row.output, { maxChars: PERSISTED_PREVIEW_CHARS, headShare: PERSISTED_PREVIEW_HEAD_SHARE, maxLineChars: PERSISTED_PREVIEW_LINE_CAP_CHARS, noun: 'output' }).text,
+  }))
 }
 
 interface MessageRowsNeeds {
