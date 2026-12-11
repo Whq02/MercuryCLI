@@ -335,6 +335,7 @@ export function openCompatTurn(
   const mapForRequest = (rows: Message[]) => [...attachSession(mapMessagesToZai(toolsInPrompt ? toolDialectSystemText(systemText, wireTools) : systemText, toBridgeMessages(rows), {
     keepReasoningHistory: profile.keepsReasoningHistory?.(wireModel, thinkingEnabled) ?? false,
     keepReasoningAfterLastUser: profile.keepsReasoningOnContinuations?.(wireModel) ?? false,
+    ...(profile.reasoningAs !== undefined ? { reasoningAs: profile.reasoningAs } : {}),
     imagesSupported,
     pdfSupported: (profile.lane === 'gemini' || profile.lane === 'mistral') && modelSupportsPDF(modelId),
     pdfFormat: profile.lane === 'mistral' ? 'document_url' : 'file',

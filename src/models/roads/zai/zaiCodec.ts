@@ -136,7 +136,7 @@ function lastUserQueryIndex(messages: readonly MessageParam[]): number {
 export function mapMessagesToZai(
   system: string | undefined,
   messages: readonly MessageParam[],
-  opts?: { keepReasoningHistory?: boolean; keepReasoningAfterLastUser?: boolean; imagesSupported?: boolean; pdfSupported?: boolean; pdfFormat?: 'file' | 'document_url'; toolDeclarations?: ReadonlyMap<string, ZaiWireMessage> },
+  opts?: { keepReasoningHistory?: boolean; keepReasoningAfterLastUser?: boolean; reasoningAs?: 'thinking-chunks'; imagesSupported?: boolean; pdfSupported?: boolean; pdfFormat?: 'file' | 'document_url'; toolDeclarations?: ReadonlyMap<string, ZaiWireMessage> },
 ): ZaiWireMessage[] {
   const out: ZaiWireMessage[] = []
   const imagesSupported = opts?.imagesSupported !== false
@@ -151,13 +151,23 @@ export function mapMessagesToZai(
     if (message.role === 'assistant') {
       const texts: string[] = []
       const thinkingTexts: string[] = []
+      const chunks: ZaiContentPart[] = []
       const toolCalls: ZaiMessage['tool_calls'] = []
       const keepReasoning = opts?.keepReasoningHistory === true || (opts?.keepReasoningAfterLastUser === true && index > lastQuery)
       for (const item of turn.items) {
-        if (item.type === 'text') texts.push(item.text)
-        else if (item.type === 'tool_call' && item.native === 'tool_use') {
+        if (item.type === 'text') {
+          texts.push(item.text)
+          chunks.push({ type: 'text', text: item.text })
+        } else if (item.type === 'tool_call' && item.native === 'tool_use') {
           toolCalls!.push({ id: item.call_id, type: 'function', function: { name: item.tool, arguments: JSON.stringify(item.input ?? {}) } })
-        } else if (item.type === 'reasoning' && !item.redacted && keepReasoning) thinkingTexts.push(item.text)
+        } else if (item.type === 'reasoning' && !item.redacted && keepReasoning) {
+          thinkingTexts.push(item.text)
+          chunks.push({ type: 'thinking', thinking: [{ type: 'text', text: item.text }] })
+        }
+      }
+      if (opts?.reasoningAs === 'thinking-chunks' && thinkingTexts.length > 0) {
+        out.push({ role: 'assistant', content: chunks, ...(toolCalls!.length > 0 ? { tool_calls: toolCalls } : {}) })
+        continue
       }
       out.push({
         role: 'assistant',

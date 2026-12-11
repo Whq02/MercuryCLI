@@ -49,6 +49,8 @@ const mistralLaneProfile: CompatLaneProfile = {
   wireModelId: model => model,
   toolCapabilityRefusal: model => mistralModelFacts(model).tools === false ? `Mistral model '${model}' does not support tool calls.` : undefined,
   buildExtras: buildMistralExtras,
+  keepsReasoningHistory: model => mistralModelFacts(model).reasoning === true,
+  reasoningAs: 'thinking-chunks',
 }
 
 export async function* mistralCallModel(params: CallModelParams): CallModelStream {

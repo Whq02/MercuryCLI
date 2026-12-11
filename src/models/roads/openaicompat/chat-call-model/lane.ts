@@ -135,6 +135,7 @@ export interface CompatLaneProfile {
   keepsReasoningHistory?(wireModel: string, thinkingEnabled?: boolean): boolean
   keepsReasoningOnContinuations?(wireModel: string): boolean
   replaysReasoningDetails?: true
+  reasoningAs?: 'thinking-chunks'
   keepsReasoningThroughEdits?(wireModel: string): boolean
   neverSends?: readonly string[]
   noteServedModel?(requested: string, served: string, credential: CompatCredential): void
