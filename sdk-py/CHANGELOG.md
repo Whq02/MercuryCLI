@@ -2,6 +2,28 @@
 
 `mercury-cli-sdk` for Python, newest release first. The package is versioned separately from Mercury CLI; each entry names the Mercury it was built and tested with.
 
+## 0.3.1
+
+Built and tested with Mercury 1.1.7.
+
+### What a 0.3.0 caller changes
+
+- A value is held to a caller's schema as Mercury holds it, for every keyword the package reads: `oneOf` takes a value that matches exactly one member (`matches 2 of 2 shapes where exactly one may match`), a keyword that stands beside `anyOf` or `oneOf` is read, as are the two when both stand, and a schema that is `false` takes no value (`no value is allowed here`). `validate` returns those issues, and a replayed fixture or a recorded outcome the schema does not take is refused with `MercurySchemaError`.
+- Under `const` and `enum`, a list or an object is compared member by member, and one that holds `True` is not equal to one that holds `1` in its place.
+- An interrupt asked before the `session` row, by `interrupt()` or by the `cancel` event, waits five seconds for that row. When none has come, the process is ended as `terminate()` ends it and `outcome` raises `MercuryExitError`. With `input='rows'` the `session` row follows the first input row, so an interrupt asked before any row is sent ends the process five seconds later.
+- `run_sync` with `timeout` and `interrupt_on_timeout=True` returns the `interrupted` outcome or raises `MercuryTimeoutError`: a run still going five seconds after the limit is terminated, and one that ends with no outcome row raises `MercuryTimeoutError` with the exit error as its `__cause__`, where 0.3.0 raised that exit error.
+- Mercury 1.1.7 writes a `tool_start` row when a call of the main thread begins to run. It arrives typed (`ToolStartRow`, `on('tool_start', …)`), no longer as `unknown_row`; if you match `ROW_TYPES` or the `type` of a `Row` to the last member, name it.
+
+### Added
+
+- `nullable: true` beside `type` in a caller's schema takes `None`, as Mercury does.
+- With `max_rows`, the rows of a run or a session that nobody has read yet are kept at one step for each row that arrives, however many are held.
+
+### Documentation
+
+- "What is checked after a turn" names every keyword the package's reading of a value holds, and says what `type: integer` takes; any other keyword is held by Mercury alone.
+- "Interrupt, terminate and kill", "Prompt input", "Options of the package" and the docstring of `interrupt()` say what an interrupt asked before the `session` row does, and what `run_sync` does at its time limit.
+
 ## 0.3.0
 
 Built and tested with Mercury 1.1.6.

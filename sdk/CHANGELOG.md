@@ -2,6 +2,25 @@
 
 `mercury-cli-sdk` for TypeScript, newest release first. The package is versioned separately from Mercury CLI; each entry names the Mercury it was built and tested with.
 
+## 0.3.1
+
+Built and tested with Mercury 1.1.7.
+
+### What a 0.3.0 caller changes
+
+- A value is held to a caller's schema as Mercury holds it, for every keyword the package reads: `oneOf` takes a value that matches exactly one member (`matches 2 of 2 shapes where exactly one may match`), a keyword that stands beside `anyOf` or `oneOf` is read, as are the two when both stand, and a schema that is `false` takes no value (`no value is allowed here`). `validate` returns those issues, and a replayed fixture or a recorded outcome the schema does not take is refused with `MercurySchemaError`.
+- An interrupt asked before the `session` row, by `interrupt()` or by the `signal` option, waits five seconds for that row. When none has come, the process is ended as `terminate()` ends it and `outcome` rejects with `MercuryExitError`. With `input: 'rows'` the `session` row follows the first input row, so an interrupt asked before any row is sent ends the process five seconds later.
+- Mercury 1.1.7 writes a `tool_start` row when a call of the main thread begins to run. It arrives typed (`ToolStartRow`, `on('tool_start', …)`), no longer as `unknown_row`; if you match `ROW_TYPES` or the `type` of a `Row` to the last member, name it.
+
+### Added
+
+- `nullable: true` beside `type` in a caller's schema takes `null`, as Mercury does.
+
+### Documentation
+
+- "What is checked after a turn" names every keyword the package's reading of a value holds; any other keyword is held by Mercury alone.
+- "Interrupt, terminate and kill", "Prompt input" and the line an editor shows for `interrupt()` say what an interrupt asked before the `session` row does.
+
 ## 0.3.0
 
 Built and tested with Mercury 1.1.6.

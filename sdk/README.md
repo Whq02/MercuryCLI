@@ -280,7 +280,7 @@ console.log(result.status, result.answer)
 
 A prompt accepts text, readonly `InputBlock[]` or an `AsyncIterable<string | InputRow>`. Block and iterable prompts automatically use input rows and close stdin when complete. `textBlock(text)` builds text; `imageBlock(data, mediaType)` accepts base64 text, bytes (including Buffer), or `{ path }`.
 
-For manual streaming use `input: 'rows'`, `send(row)` and `closeInput()`. On the rows interface the CLI writes nothing, not even `session`, until the first input row arrives, so `session`, `signal` and `interrupt()` take effect once the first prompt is sent; `closeInput()` on a run that sent no row ends it without an outcome. `outcome` is the final run outcome; listen to individual outcome rows for multi-turn input.
+For manual streaming use `input: 'rows'`, `send(row)` and `closeInput()`. On the rows interface the CLI writes nothing, not even `session`, until the first input row arrives, so `session` resolves once the first prompt is sent, and an interrupt asked before that, by `signal` or `interrupt()`, ends the process five seconds later when no row has been sent; `closeInput()` on a run that sent no row ends it without an outcome. `outcome` is the final run outcome; listen to individual outcome rows for multi-turn input.
 
 ## Structured output
 
@@ -300,7 +300,7 @@ Where the runner honours the schema, Mercury holds the model to it and settles t
 
 ### What is checked after a turn
 
-A completed `structured` is decoded by the descriptor and read once more by the package (types, scalar constants/enums, object fields, array items, numeric ranges and string lengths), so a replayed fixture is held to the same shape; a mismatch throws `MercurySchemaError` with exact `issues` and the raw `outcome`. A generic alone is a type assertion, not validation.
+A completed `structured` is decoded by the descriptor and read once more by the package, so a replayed fixture is held to the same shape; a mismatch throws `MercurySchemaError` with exact `issues` and the raw `outcome`. That reading, which is `validate`'s, holds `type` (with `nullable`), `const`, `enum`, `properties`, `required`, `additionalProperties`, `propertyNames`, `items` (one schema, or a list read by position), `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, `minLength`, `maxLength`, `anyOf`, `oneOf` and a schema that is `true` or `false`, and says of a value what Mercury says for each of them; any other keyword (`allOf`, `not`, `pattern`, `minItems`, `$ref` and the rest) is held by Mercury alone, and the package takes a value as far as that keyword goes. A generic alone is a type assertion, not validation.
 
 ## Launch options
 
@@ -539,7 +539,7 @@ Requests use the protocol's deadline unless `deadlineMs` overrides it; prompts a
 
 ### Interrupt, terminate and kill
 
-`signal` interrupts a run. `interrupt`, `terminate` and `kill` are synchronous and signal the child with SIGINT, SIGTERM and SIGKILL; the exit is awaited through `exit`. An interrupt the package sent always settles the turn as an `interrupted` outcome: the CLI writes that row itself where SIGINT reaches it, and where the child ends by the signal before writing one (Windows delivers no signal, so Node ends the process and reports `signal: 'SIGINT'`) the package completes the turn with an `interrupted` outcome row folded from the rows it received. A signal the package did not send, and `terminate` or `kill`, surface as `MercuryExitError` when the child ends without an outcome row; a CLI that catches the signal mid-turn (SIGTERM on macOS and Linux) writes its own `interrupted` outcome, and the run resolves with it.
+`signal` interrupts a run. `interrupt`, `terminate` and `kill` are synchronous and signal the child with SIGINT, SIGTERM and SIGKILL; the exit is awaited through `exit`. An interrupt asked before the `session` row waits for that row, so that a CLI still starting ends its turn as `interrupted`; when none has come five seconds later, the process is ended as `terminate` ends it and `outcome` rejects with `MercuryExitError`. An interrupt the package sent always settles the turn as an `interrupted` outcome: the CLI writes that row itself where SIGINT reaches it, and where the child ends by the signal before writing one (Windows delivers no signal, so Node ends the process and reports `signal: 'SIGINT'`) the package completes the turn with an `interrupted` outcome row folded from the rows it received. A signal the package did not send, and `terminate` or `kill`, surface as `MercuryExitError` when the child ends without an outcome row; a CLI that catches the signal mid-turn (SIGTERM on macOS and Linux) writes its own `interrupted` outcome, and the run resolves with it.
 
 ### Closing
 
