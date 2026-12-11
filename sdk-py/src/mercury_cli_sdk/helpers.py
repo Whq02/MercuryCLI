@@ -74,7 +74,7 @@ def _spelt(key: str) -> str:
 
 def _agent_problems(given: Any, at: str) -> list[Issue]:
     try: definition = json.loads(json.dumps(given), parse_float=lambda text: int(float(text)) if float(text).is_integer() else float(text))
-    except (TypeError, ValueError) as error: return [Issue(at, f'cannot be written as JSON ({clipped(str(error))})')]
+    except (TypeError, ValueError) as error: return [Issue(at, f'cannot be written as JSON ({error})')]
     issues = validate(_AGENT_SCHEMA, definition, at)
     if not isinstance(definition, dict): return issues
     agent = cast(dict[str, Any], definition)
@@ -95,7 +95,7 @@ def _agent_problems(given: Any, at: str) -> list[Issue]:
         problem: str | None = None
         if isinstance(output, str):
             try: schema = json.loads(output)
-            except ValueError as error: problem = f'expected a JSON Schema object or one written as JSON text, and the text given does not parse ({clipped(str(error))})'
+            except ValueError as error: problem = f'expected a JSON Schema object or one written as JSON text, and the text given does not parse ({error})'
         if problem is None: problem = schema_problem(schema)
         if problem is not None: issues.append(Issue(place('outputSchema'), problem))
     return issues
