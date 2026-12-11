@@ -22,7 +22,7 @@
 - [If it does not work](#if-it-does-not-work)
 - [Signals and cleanup](#signals-and-cleanup)
 - [Rows](#rows)
-- [Moving from 0.2](#moving-from-02)
+- [Moving from 0.3](#moving-from-03)
 - [Licence](#licence)
 
 ## Before you start
@@ -619,21 +619,14 @@ A built-in refusal that fired is listed in `wards`, a permission denial in `deni
 | `retracted` | `type`, `seq`, `timestamp`, `session_id`, `message_id` |
 <!-- vocabulary:end -->
 
-## Moving from 0.2
+## Moving from 0.3
 
-- `connect`, `connect_sync` and `prewarm` give up on initialization after the protocol's deadline for `initialize` (90 seconds) with `MercuryTimeoutError`; pass `timeout=None` to wait without limit, as 0.2 did.
-- The queue-item origin kind `coordinator` is no longer in the `session/facts` types; a Mercury older than 1.1.6 can still send it, so treat an origin kind you do not name as unknown.
-- The members of a union are named for what they hold (`InputBlockText`, `InputBlockImage`, `PermissionRequestResultAllow`, `PermissionRequestResultDeny`, `QueueAddResultAccepted`), no longer `…Choice0`, `…Choice1`. Rename what you import; the [changelog](https://github.com/Whq02/MercuryCLI/blob/main/sdk-py/CHANGELOG.md) lists every old and new name.
-- `send_prompt`, `send_shell`, `send_note` and `interrupt` take typed keywords, the optional fields of their row or params (`id`, `priority`, `schema`, `sent_at`, `origin`; `hard`, `op_id`, `turn_id`), on the session, the synchronous session and the run: a misspelt keyword is a checker error, and at run time it raises `TypeError` with nothing sent (`send_prompt() got an unexpected keyword argument 'priorty'. Did you mean 'priority'?`), as `run` and `connect` do; 0.2 sent it and the runner dropped it. A field of a newer Mercury that this package does not list is still sent with `send({...})`, which takes the whole row. `session.request` and `session.notify` take the methods the wire has; an unknown name is a checker error.
-- An `async def` listener is run: 0.2 called it and dropped what it returned, so its body never ran. One that fails ends that run or session with `MercuryError('a listener for <type> raised …')`, as a listener that raises does; a `stderr`, `end` or `error` listener that fails is logged and the run goes on. `close()` waits up to five seconds for async listeners still running.
-- `agent_defs` is typed `dict[str, AgentDefinition]`, with `instructionProfile`, `memory` and `isolation` typed by their values, and every definition is read before anything starts: a misspelt key in a literal is a checker error, and a definition that is not valid ends `run` and `connect` with `MercuryError: an agent definition is not valid: agent_defs.reader.description: required (…)`; 0.2 started Mercury, which then started with none of the agents. A key written in another spelling of one the package knows is refused with the right one (`agent_defs.reader.disallowed_tools: the key is disallowedTools`); 0.2 sent it and Mercury did not read it, so an agent meant to be barred from a tool ran with it. A key set aside with `_` or `-` at either end (`_model`) is passed on as before. `agent_defs` given as JSON text is refused, pass the dictionary.
-- A schema with an empty `anyOf`, `oneOf`, `enum` or `type` list is refused before anything is sent, with `MercurySchemaError`.
-- The `mode` of `rewind` is `Literal['code', 'conversation', 'both']` and `RUNNER_PROTOCOL` is `Literal[1]`: a `str` variable passed as `mode` needs narrowing.
-- If you match `HostNotificationName`, `RunnerRequestName`, `REFUSAL_KINDS` or the `authorRole` of a `session/facts` board event to the last member, name the new ones: `extensions/changed`, `cloud_seat/ask`, `trust` and `project`, and `cloud`.
-- `is_retryable_outcome` no longer says yes to the catch-all error class `model`: `rate_limit`, `server`, `idle_timeout` and `cut` remain.
-- `row_of` and `parse_row` read a row as the package itself reads it: a member of a known kind that they do not list passes. To hold a recorded row strictly, use `validate(ROW_SCHEMAS[type], row)`.
-- The words of `Issue.message` carry the value found, a long one cut at 60 characters (`expected string, found number 5`); code that matched the earlier words needs the new ones.
-- On Windows, the `mercury` command file that Mercury 1.1.6 writes for Git Bash (`%LOCALAPPDATA%\Mercury\bin\mercury`), given as the `mercury` option or in `MERCURY_BIN`, resolves to the managed install.
+- The `close` row is gone, with the note Mercury 1.1.7 no longer writes when a hosted session ends: remove `CloseRow`, a `close` case over `Row` or `ROW_TYPES`, and `on('close', …)`. The row an older Mercury still sends arrives as `unknown_row`.
+- `leave()` returns `ledger` alone; `note` and `noteChars` are gone from `SessionLeaveResult`. For a note, send `/handoff` as a prompt before `leave()`: that turn's `outcome` carries it as its `answer`.
+- A value is held to your schema as Mercury holds it, for every keyword the package reads: a value that more than one member of a `oneOf` takes is refused, a keyword beside `anyOf` or `oneOf` is read, and a schema that is `false` takes no value. Under `const` and `enum` a list or an object is compared member by member, and `True` is not `1`.
+- An interrupt asked before the `session` row, by `interrupt()` or by the `cancel` event, waits five seconds for that row and then ends the process; `outcome` raises `MercuryExitError`.
+- `run_sync` with `timeout` and `interrupt_on_timeout=True` returns the `interrupted` outcome or raises `MercuryTimeoutError`; a run that ends with no outcome row raises `MercuryTimeoutError` with the exit error as its `__cause__`, where 0.3 raised that exit error.
+- If you match `ROW_TYPES` or the `type` of a `Row` to the last member, name `tool_start`.
 
 Every release, and the Mercury it was built and tested with, is in the [changelog](https://github.com/Whq02/MercuryCLI/blob/main/sdk-py/CHANGELOG.md).
 

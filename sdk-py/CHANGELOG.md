@@ -2,16 +2,18 @@
 
 `mercury-cli-sdk` for Python, newest release first. The package is versioned separately from Mercury CLI; each entry names the Mercury it was built and tested with.
 
-## 0.3.1
+## 0.4.0
 
 Built and tested with Mercury 1.1.7.
 
-### What a 0.3.0 caller changes
+### What a 0.3 caller changes
 
+- Mercury 1.1.7 writes no note for the next session when a hosted session ends, so the `close` row is gone from the package: `CloseRow`, the `close` member of `Row` and of `ROW_TYPES`, and `on('close', …)`. A Mercury older than 1.1.7 still sends the row; it arrives as `unknown_row` with `original_type` `'close'`.
+- `leave()` returns `ledger` alone: `note` and `noteChars` are no longer in `SessionLeaveResult`. For a note, send `/handoff` as a prompt before `leave()`; that turn's `outcome` carries the note as its `answer`.
 - A value is held to a caller's schema as Mercury holds it, for every keyword the package reads: a value that more than one member of a `oneOf` takes is refused (`matches 2 of 2 shapes where exactly one may match`; the count is of the members whose every keyword the package reads), a keyword that stands beside `anyOf` or `oneOf` is read, as are the two when both stand, and a schema that is `false` takes no value (`no value is allowed here`). `validate` returns those issues, and a replayed fixture or a recorded outcome the schema does not take is refused with `MercurySchemaError`.
 - Under `const` and `enum`, a list or an object is compared member by member, and one that holds `True` is not equal to one that holds `1` in its place.
 - An interrupt asked before the `session` row, by `interrupt()` or by the `cancel` event, waits five seconds for that row. When none has come, the process is ended as `terminate()` ends it and `outcome` raises `MercuryExitError`. With `input='rows'` the `session` row follows the first input row, so an interrupt asked before any row is sent ends the process five seconds later.
-- `run_sync` with `timeout` and `interrupt_on_timeout=True` returns the `interrupted` outcome or raises `MercuryTimeoutError`: a run still going five seconds after the limit is terminated, and one that ends with no outcome row raises `MercuryTimeoutError` with the exit error as its `__cause__`, where 0.3.0 raised that exit error.
+- `run_sync` with `timeout` and `interrupt_on_timeout=True` returns the `interrupted` outcome or raises `MercuryTimeoutError`: a run still going five seconds after the limit is terminated, and one that ends with no outcome row raises `MercuryTimeoutError` with the exit error as its `__cause__`, where 0.3 raised that exit error.
 - Mercury 1.1.7 writes a `tool_start` row when a call begins to run: a call of the main thread, or a call a cell makes, whose `tool_start` carries `parent_call_id` like the call it announces. It arrives typed (`ToolStartRow`, `on('tool_start', …)`), no longer as `unknown_row`; if you match `ROW_TYPES` or the `type` of a `Row` to the last member, name it.
 
 ### Added

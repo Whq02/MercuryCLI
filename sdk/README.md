@@ -22,7 +22,7 @@
 - [If it does not work](#if-it-does-not-work)
 - [Signals and cleanup](#signals-and-cleanup)
 - [Rows](#rows)
-- [Moving from 0.2](#moving-from-02)
+- [Moving from 0.3](#moving-from-03)
 - [Licence](#licence)
 
 ## Before you start
@@ -582,19 +582,13 @@ A built-in refusal that fired is listed in `wards`, a permission denial in `deni
 | `retracted` | `type`, `seq`, `timestamp`, `session_id`, `message_id` |
 <!-- vocabulary:end -->
 
-## Moving from 0.2
+## Moving from 0.3
 
-- `connect` and `prewarm` give up on initialization after the protocol's deadline for `initialize` (90 seconds) with `MercuryTimeoutError`; pass `timeoutMs: null` to wait without limit, as 0.2 did.
-- The queue-item origin kind `coordinator` is no longer in the `session/facts` types; a Mercury older than 1.1.6 can still send it, so treat an origin kind you do not name as unknown.
-- If you match `HostNotificationName`, `RunnerRequestName`, `REFUSAL_KINDS` or the `authorRole` of a `session/facts` board event to the last member, name the new ones: `extensions/changed`, `cloud_seat/ask`, `trust` and `project`, and `cloud`.
-- A listener that throws, or an async listener whose promise rejects, fails that run or session with `MercuryError('a listener for <type> raised …')`; in 0.2 a throw was an uncaught exception in the host (`run`) or the caller's own error (`connect`), and a rejection was unhandled. A `stderr`, `end` or `error` listener that fails is a process warning and the run goes on. A promise a listener returns is watched even when you attached your own catch to it: return nothing from a listener whose failures you handle yourself.
-- `agentDefs` is typed `Record<string, AgentDefinition>` and every definition is read before anything starts: a misspelt key in a literal is a compile error, and a definition that is not valid ends `run` and `connect` with `MercuryError: an agent definition is not valid: agentDefs.reader.description: required (…)`; 0.2 started Mercury, which then started with none of the agents. A key written in another spelling of one the package knows is refused with the right one (`agentDefs.reader.disallowed_tools: the key is disallowedTools`); 0.2 sent it and Mercury did not read it. A key set aside with `_` or `-` at either end (`_model`) is passed on as before. Definitions held as `Record<string, unknown>` need the type; `agentDefs` given as JSON text is refused, pass the object.
-- A schema with an empty `anyOf`, `oneOf`, `enum` or `type` list is refused before anything is sent, with `MercurySchemaError`.
-- `isRetryableOutcome` no longer says yes to the catch-all error class `model`: `rate_limit`, `server`, `idle_timeout` and `cut` remain.
-- `StructuredSchema#jsonSchema` and `ToolDefinition#inputSchema` are typed `object` (the exported `AnyJsonSchema`), no longer `JsonSchema`; code that read `.properties` on either needs a cast.
-- `rowOf` and `parseRow` read a row as the package itself reads it: a member of a known kind that they do not list passes. To hold a recorded row strictly, use `validate(ROW_SCHEMAS[type], row)`.
-- The words of an issue (`Issue.message`) carry the value found, a long one cut at 60 characters: `expected string, found number 5` where 0.2 said `expected string, found number`. Code that matched the earlier words needs the new ones.
-- On Windows, the `mercury` command file that Mercury 1.1.6 writes for Git Bash (`%LOCALAPPDATA%\Mercury\bin\mercury`), given as the `mercury` option or in `MERCURY_BIN`, resolves to the managed install.
+- The `close` row is gone, with the note Mercury 1.1.7 no longer writes when a hosted session ends: remove `CloseRow`, a `close` case over `Row` or `ROW_TYPES`, and `on('close', …)`. The row an older Mercury still sends arrives as `unknown_row`.
+- `leave()` resolves to `{ ledger }`; `note` and `noteChars` are gone from its result. For a note, send `/handoff` as a prompt before `leave()`: that turn's `outcome` carries it as its `answer`.
+- A value is held to your schema as Mercury holds it, for every keyword the package reads: a value that more than one member of a `oneOf` takes is refused, a keyword beside `anyOf` or `oneOf` is read, and a schema that is `false` takes no value.
+- An interrupt asked before the `session` row, by `interrupt()` or by the `signal` option, waits five seconds for that row and then ends the process; `outcome` rejects with `MercuryExitError`.
+- If you match `ROW_TYPES` or the `type` of a `Row` to the last member, name `tool_start`.
 
 Every release, and the Mercury it was built and tested with, is in the [changelog](https://github.com/Whq02/MercuryCLI/blob/main/sdk/CHANGELOG.md).
 

@@ -2,12 +2,14 @@
 
 `mercury-cli-sdk` for TypeScript, newest release first. The package is versioned separately from Mercury CLI; each entry names the Mercury it was built and tested with.
 
-## 0.3.1
+## 0.4.0
 
 Built and tested with Mercury 1.1.7.
 
-### What a 0.3.0 caller changes
+### What a 0.3 caller changes
 
+- Mercury 1.1.7 writes no note for the next session when a hosted session ends, so the `close` row is gone from the package: `CloseRow`, the `close` member of `Row` and of `ROW_TYPES`, and `on('close', …)`. A Mercury older than 1.1.7 still sends the row; it arrives as `unknown_row` with `original_type: 'close'`.
+- `leave()` resolves to `{ ledger }`: `note` and `noteChars` are no longer in the result of `session/leave`. For a note, send `/handoff` as a prompt before `leave()`; that turn's `outcome` carries the note as its `answer`.
 - A value is held to a caller's schema as Mercury holds it, for every keyword the package reads: a value that more than one member of a `oneOf` takes is refused (`matches 2 of 2 shapes where exactly one may match`; the count is of the members whose every keyword the package reads), a keyword that stands beside `anyOf` or `oneOf` is read, as are the two when both stand, and a schema that is `false` takes no value (`no value is allowed here`). `validate` returns those issues, and a replayed fixture or a recorded outcome the schema does not take is refused with `MercurySchemaError`.
 - An interrupt asked before the `session` row, by `interrupt()` or by the `signal` option, waits five seconds for that row. When none has come, the process is ended as `terminate()` ends it and `outcome` rejects with `MercuryExitError`. With `input: 'rows'` the `session` row follows the first input row, so an interrupt asked before any row is sent ends the process five seconds later.
 - Mercury 1.1.7 writes a `tool_start` row when a call begins to run: a call of the main thread, or a call a cell makes, whose `tool_start` carries `parent_call_id` like the call it announces. It arrives typed (`ToolStartRow`, `on('tool_start', …)`), no longer as `unknown_row`; if you match `ROW_TYPES` or the `type` of a `Row` to the last member, name it.
@@ -17,6 +19,10 @@ Built and tested with Mercury 1.1.7.
 - `codeMode` starts a run or a hosted session in code mode when the session starts in Flow or Sovereign mode (`mode: 'flow'` or `sovereign`); in another mode the session starts without it and a `notice` row says so (Mercury 1.1.7 and later; an older Mercury refuses the flag).
 - With Mercury 1.1.7 each call a cell makes appears as a `tool_call` row and a `tool_result` row under the Eval call (`parent_call_id` is the Eval call's `call_id`); the result row's `output` is cut to the first and last of its text around a mark when it is long, and `input` is whole.
 - `nullable: true` beside `type` in a caller's schema takes `null`, as Mercury does.
+
+### Fixed
+
+- `startFixtureServer` of `mercury-cli-sdk/testing` stays up when a connection to it is reset, as the process of an ended run or session leaves it on Windows; in 0.3 the reset ended the host process with `read ECONNRESET`.
 
 ### Documentation
 
