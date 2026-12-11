@@ -26,7 +26,8 @@ def check(name, body):
     try:
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter('always')
-            asyncio.run(asyncio.wait_for(body(), 8))
+            started = body()
+            if asyncio.iscoroutine(started): asyncio.run(asyncio.wait_for(started, 8))
         never = [str(warning.message) for warning in caught if 'never awaited' in str(warning.message)]
         assert never == [], f'a coroutine a listener returned was never awaited: {never}'
         print('PASS Python', name, flush=True)
@@ -101,7 +102,48 @@ async def an_async_listener_beside_the_rows():
     assert logged.count('a listener for stderr raised: boom') == 2, logged
 
 
+async def a_task_the_listener_started_itself():
+    saved = []
+    async def save(row):
+        await asyncio.sleep(0)
+        raise ValueError('the save failed')
+    task = await run('x', mercury=slowly([fixture_session_row(), TEXT], 0.2, fixture_outcome_row(answer='ok')))
+    task.on('text', lambda row: saved.append(asyncio.ensure_future(save(row))) or saved[-1])
+    assert (await task.outcome).get('status') == 'completed', 'a task the listener started and returned ended the run'
+    assert len(saved) == 1 and isinstance(saved[0].exception(), ValueError)
+    await task.exit
+
+
+async def a_listener_still_running_at_the_end():
+    finished = []
+    async def slow(row):
+        await asyncio.sleep(0.4)
+        finished.append(row['type'])
+    rows = f'print({json.dumps(fixture_session_row())!r})\nprint({json.dumps(fixture_outcome_row(answer="ok"))!r})'
+    async with await run('x', mercury=[sys.executable, '-c', rows]) as task:
+        task.on('outcome', slow)
+        assert (await task.outcome).get('status') == 'completed'
+    assert finished == ['outcome'], f'close() did not wait for the async listener: it finished {len(finished)} times'
+    assert logged == [], logged
+
+
+def a_listener_cut_by_the_end_of_the_loop():
+    async def endless(_):
+        await asyncio.sleep(60)
+    async def main():
+        rows = f'print({json.dumps(fixture_session_row())!r})\nprint({json.dumps(fixture_outcome_row(answer="ok"))!r})'
+        task = await run('x', mercury=[sys.executable, '-c', rows])
+        task.on('outcome', endless)
+        assert (await task.outcome).get('status') == 'completed'
+        await task.exit
+    asyncio.run(asyncio.wait_for(main(), 8))
+    assert logged == ['a listener for outcome was cancelled before it finished'], logged
+
+
 check('an async def row listener is run, and one that raises ends that run with the MercuryError a plain listener gives', an_async_listener_on_a_run)
+check('a task a plain listener started and returned is the caller\'s own: its failure does not end the run', a_task_the_listener_started_itself)
+check('close() waits for an async listener that is still running', a_listener_still_running_at_the_end)
+check('an async listener the end of the event loop cuts is logged', a_listener_cut_by_the_end_of_the_loop)
 check('an async def row listener that raises ends that session: the prompt, the error event and the next request carry the same MercuryError', an_async_listener_on_a_session)
 check('an async def stderr, end or error listener that raises, and one that raises after its run has ended, is logged', an_async_listener_beside_the_rows)
 if failures: sys.exit(1)

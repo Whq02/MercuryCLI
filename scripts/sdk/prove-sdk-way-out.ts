@@ -26,9 +26,19 @@ const raised = (changes: Record<string, unknown>): string[] => {
 }
 const denied = (...tools: string[]): unknown[] => tools.map((tool, index) => ({ tool, call_id: `call-${index}`, input: {} }))
 
-check('a blocked turn ends assertCompleted with Mercury\'s words and then the way out in this package\'s names, the denied tools named once each', () => {
-  assert.deepEqual(raised({ status: 'blocked', error: BLOCKED, denials: denied('Write', 'Bash', 'Write') }), [BLOCKED.message, ...BLOCKED.detail, "from this package: pre-approve with allowedTools: ['Write', 'Bash'], choose a mode that does not stop there, or answer each ask yourself with connect({ onPermissionRequest })"])
-  assert.equal(raised({ status: 'blocked', error: BLOCKED }).at(-1), 'from this package: pre-approve the tool with allowedTools, choose a mode that does not stop there, or answer each ask yourself with connect({ onPermissionRequest })')
+const QUESTION = { message: 'Blocked on the operator: the run asked «Which database should the project use?» and nobody could answer', class: 'blocked', detail: ['resume when: the question is answered — put the answer in the prompt and run again, or run under a host that answers asks (mercury runner)'] }
+const ASKED = "from this package: answer the question yourself with connect({ onPermissionRequest }), allowing the ask of AskUserQuestion with input.answers, or put the answer in the prompt"
+const approve = (tools: string): string => `from this package: pre-approve with allowedTools: [${tools}], choose a mode that does not stop there, or answer each ask yourself with connect({ onPermissionRequest })`
+check('a blocked turn ends assertCompleted with Mercury\'s words and then the way out in this package\'s names, naming the tools Mercury names and no other', () => {
+  assert.deepEqual(raised({ status: 'blocked', error: BLOCKED, denials: denied('Bash', 'Write') }), [BLOCKED.message, ...BLOCKED.detail, approve("'Write'")], 'a tool the turn refused by a rule is not one to pre-approve')
+  const two = { ...BLOCKED, detail: [BLOCKED.detail[0]!.replace('--allowed-tools Write', '--allowed-tools Write,mcp__docs__search')] }
+  assert.equal(raised({ status: 'blocked', error: two, denials: denied('Write') }).at(-1), approve("'Write', 'mcp__docs__search'"))
+})
+check('a question nobody answered gets the words for answering it, and no tool to pre-approve', () => {
+  assert.deepEqual(raised({ status: 'blocked', error: QUESTION, denials: denied('AskUserQuestion') }), [QUESTION.message, ...QUESTION.detail, ASKED])
+  const both = { message: 'Blocked on the operator', class: 'blocked', detail: [...QUESTION.detail, ...BLOCKED.detail] }
+  assert.deepEqual(raised({ status: 'blocked', error: both, denials: denied('AskUserQuestion', 'Write') }).slice(-2), [ASKED, approve("'Write'")])
+  assert.deepEqual(raised({ status: 'blocked', error: { message: 'Blocked', class: 'blocked' }, denials: denied('Write') }), ['Blocked', 'from this package: choose a mode that does not stop there, or answer each ask yourself with connect({ onPermissionRequest })'])
 })
 check('a turn that failed for want of a sign-in ends with the command that signs in', () => {
   assert.deepEqual(raised({ status: 'failed', error: SIGNED_OUT }), [SIGNED_OUT.message, 'from this package: sign in once in a terminal with `mercury auth login`; `mercury auth status` shows what Mercury holds, and `mercury models` lists the ids the model option takes'])

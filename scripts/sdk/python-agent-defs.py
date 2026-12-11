@@ -35,17 +35,31 @@ def the_table():
 
 def what_the_package_alone_refuses():
     for agent_defs, words in (
-        *(({'probe': {**BASE, key: '   '}}, f'an agent definition is not valid: agent_defs.probe.{key}: expected text, found a blank string') for key in ('description', 'prompt')),
+        *(({'probe': {**BASE, key: ['Bash']}}, f'an agent definition is not valid: agent_defs.probe.{key}: the key is {right}') for key, right in (('disallowed_tools', 'disallowedTools'), ('max_turns', 'maxTurns'), ('permission_mode', 'permissionMode'), ('output-schema', 'outputSchema'), ('maxturns', 'maxTurns'), ('Tools', 'tools'))),
         ('{"probe": {}}', 'an agent definition is not valid: agent_defs: expected object, found string'),
         ([BASE], 'an agent definition is not valid: agent_defs: expected object, found array'),
         ({'reader': {'descripton': 'Reads', 'prompt': 'x'}, 'writer': {**BASE, 'maxTurns': 'three'}}, 'an agent definition is not valid: agent_defs.reader.description: required (the definition has the keys descripton, prompt); agent_defs.writer.maxTurns: expected integer, found string'),
     ):
         answer = said(agent_defs)
         assert answer == words, f'{json.dumps(agent_defs)}: {answer}'
+    unwritten = said({'probe': {**BASE, 'tools': {'Read'}}})
+    assert isinstance(unwritten, str) and unwritten.startswith('an agent definition is not valid: agent_defs.probe: cannot be written as JSON ('), unwritten
+
+
+def any_sequence_is_a_list():
+    given = {'probe': {**BASE, 'tools': ('Read',), 'disallowedTools': ('Bash',), 'skills': ('review',), 'mcpServers': ('github',)}}
+    assert said(given) == {'probe': {**BASE, 'tools': ['Read'], 'disallowedTools': ['Bash'], 'skills': ['review'], 'mcpServers': ['github']}}, said(given)
+    assert define_agent(given['probe']) == given['probe']
+    echo = define_tool('echo', 'Echo the text', {'type': 'object', 'properties': {'text': {'type': 'string'}}}, lambda arguments: 'ok')
+    async def main():
+        task = await run('x', mercury=[sys.executable, '-c', 'pass'], tools=[echo], agent_defs=given)
+        try: return task.options.agent_defs
+        finally: await task.close()
+    assert asyncio.run(main())['probe']['tools'] == ['Read', 'mcp__sdk-tools__echo']
 
 
 def define_agent_says_its_own_words():
-    for definition, words in (({'descripton': 'Reads', 'prompt': 'x'}, 'an agent definition is not valid: description: required (the definition has the keys descripton, prompt)'), ({}, 'an agent definition is not valid: description: required (the definition has no keys); prompt: required (the definition has no keys)'), ({**BASE, 'prompt': ' '}, 'an agent definition is not valid: prompt: expected text, found a blank string'), ({**BASE, 'maxTurns': 0}, 'an agent definition is not valid: maxTurns: expected at least 1, found 0')):
+    for definition, words in (({'descripton': 'Reads', 'prompt': 'x'}, 'an agent definition is not valid: description: required (the definition has the keys descripton, prompt)'), ({}, 'an agent definition is not valid: description: required (the definition has no keys); prompt: required (the definition has no keys)'), ({**BASE, 'prompt': ''}, 'an agent definition is not valid: prompt: expected text, found an empty string'), ({**BASE, 'max_turns': 3}, 'an agent definition is not valid: max_turns: the key is maxTurns'), ('Reads', 'an agent definition is not valid: the definition: expected object, found string'), ({**BASE, 'maxTurns': 0}, 'an agent definition is not valid: maxTurns: expected at least 1, found 0')):
         try: define_agent(definition)
         except ValueError as error: assert str(error) == words, error
         else: raise AssertionError(f'define_agent took {definition}')
@@ -83,7 +97,8 @@ def tool_names_join_a_definition():
 
 
 check('every definition of the table is passed on as it came or refused at the key the table names', the_table)
-check('a blank description or prompt, a value that is not a mapping of definitions, and two faults at once are refused with the place of each', what_the_package_alone_refuses)
+check('a known key in another spelling, a value that cannot be written as JSON, a value that is not a mapping of definitions, and two faults at once are refused with the place of each', what_the_package_alone_refuses)
+check('a tuple where a list is meant is taken and sent as a list', any_sequence_is_a_list)
 check('define_agent says which key is missing or wrong and returns a copy with the keys it does not know', define_agent_says_its_own_words)
 check('a definition that is not valid ends run and connect before the process or a tool server starts', refused_before_anything_starts)
 check('the names of inline tools join the tools of a definition that lists tools, and the caller\'s definitions are not changed', tool_names_join_a_definition)
