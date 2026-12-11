@@ -5,8 +5,9 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
-import { Readable, Writable } from 'node:stream'
+import { Writable } from 'node:stream'
 import * as acp from '@agentclientprotocol/sdk'
+import { webReadable } from '../lib/webReadable.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const DIST = join(ROOT, 'dist', 'mercury.mjs')
@@ -136,7 +137,7 @@ function connectClient(server: ChildProcess, handlers: ClientHandlers = {}) {
 
   const stream = acp.ndJsonStream(
     Writable.toWeb(server.stdin!) as WritableStream<Uint8Array>,
-    Readable.toWeb(server.stdout!) as ReadableStream<Uint8Array>,
+    webReadable(server.stdout!),
   )
   const conn = app.connect(stream)
   return {

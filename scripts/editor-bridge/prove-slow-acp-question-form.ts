@@ -2,11 +2,12 @@ import { spawn } from 'node:child_process'
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { Readable, Writable } from 'node:stream'
+import { Writable } from 'node:stream'
 import { isDeepStrictEqual } from 'node:util'
 import * as acp from '@agentclientprotocol/sdk'
 import { startFixtureApi } from '../lib/fixtureApi.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
+import { webReadable } from '../lib/webReadable.ts'
 
 const root = resolve(import.meta.dir, '../..')
 const at = process.argv.indexOf('--dist')
@@ -86,7 +87,7 @@ async function runCase(name: string, capabilities: Record<string, unknown>, answ
       }
       return answer as never
     })
-  const conn = app.connect(acp.ndJsonStream(Writable.toWeb(child.stdin) as WritableStream<Uint8Array>, Readable.toWeb(child.stdout) as ReadableStream<Uint8Array>))
+  const conn = app.connect(acp.ndJsonStream(Writable.toWeb(child.stdin) as WritableStream<Uint8Array>, webReadable(child.stdout)))
   let sid: string | undefined
   try {
     await bounded(conn.agent.request('initialize', { protocolVersion: acp.PROTOCOL_VERSION, clientCapabilities: capabilities } as never), `${name} initialize`)

@@ -53,7 +53,6 @@ function cacheInvalidReason(row: EmbedModelRow): string | null {
   const check = checkEmbedModel({ kind: 'catalogue', row, pinned: true }, { dir: CACHE_DIR, digest: true })
   if (check.state === 'present') return null
   if (check.state === 'absent') return `absent (${EMBED_MODELS_VENDOR_PATH}/${row.file})`
-  if (check.state === 'ollama') return 'unexpected ollama pin'
   return check.note
 }
 

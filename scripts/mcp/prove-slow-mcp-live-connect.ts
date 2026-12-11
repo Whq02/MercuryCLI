@@ -115,13 +115,16 @@ check(
 )
 
 {
-  let initParams: { clientInfo?: { name?: string; title?: string; websiteUrl?: string } } | null = null
-  try {
-    const raw = readFileSync(clientInfoLog, 'utf8').trim().split('\n')[0]
-    initParams = raw ? (JSON.parse(raw) as typeof initParams) : null
-  } catch {
-    initParams = null
+  type InitParams = { clientInfo?: { name?: string; title?: string; websiteUrl?: string } }
+  const readInitParams = (): InitParams | null => {
+    try {
+      const raw = readFileSync(clientInfoLog, 'utf8').trim().split('\n')[0]
+      return raw ? (JSON.parse(raw) as InitParams) : null
+    } catch {
+      return null
+    }
   }
+  const initParams = readInitParams()
   check('the fixture recorded the initialize params', initParams !== null, 'the fixture scripts/mcp/_fixture-stdio-server.mjs wrote no first line to its MCP_FIXTURE_LOG file, so the server was never started or never received initialize')
   check(
     "OP-4: on-wire clientInfo.name === 'mercury'",

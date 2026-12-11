@@ -85,7 +85,7 @@ const world = await makeWorld('crew-yield-settles', [
   { kind: 'text', text: 'PARENT-AFTER-STOP-DONE', whenSaid: AFTER_STOP_PARENT, model: LEAD_MODEL },
   { kind: 'tool_use', name: 'TaskStop', id: 'y5-later-stop', input: laterStop, whenSaid: LATER.stop, model: LEAD_MODEL },
   { kind: 'text', text: 'LATER-STOP-DONE', whenSaid: LATER.stop, model: LEAD_MODEL },
-  { kind: 'paced_tool_use', preDeltas: [], gapMs: 1, tools: [{ name: 'Inspect', id: 'y5-later-record', input: laterRecord }, { name: 'Inspect', id: 'y5-later-report', input: laterReport }, { name: 'Inspect', id: 'y5-later-summary-report', input: laterSummaryReport }], whenSaid: LATER.read, model: LEAD_MODEL },
+  { kind: 'paced_tool_use', preDeltas: [], gapMs: 1, tools: [{ name: 'Inspect', id: 'y5-later-record', input: laterRecord }, { name: 'Inspect', id: 'y5-later-report', input: laterReport }, { name: 'Inspect', id: 'y5-later-summary-report', input: laterSummaryReport }], whenSaid: LATER.read },
   { kind: 'text', text: 'LATER-READ-DONE', whenSaid: LATER.read, model: LEAD_MODEL },
   { kind: 'tool_use', name: 'ResumeCrewmate', id: 'y5-later-resume', input: laterResume, whenSaid: LATER.resume, model: LEAD_MODEL },
   { kind: 'text', text: 'LATER-RESUME-DONE', whenSaid: LATER.resume, model: LEAD_MODEL },

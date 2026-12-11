@@ -48,10 +48,10 @@ const nousSourceFetch = (tag: string, clientId = 'hermes-cli', scope = 'inferenc
   }) as typeof fetch
 
 const agyManifestFetch = (version: string, counter?: { hits: number }): typeof fetch =>
-  (async () => {
+  Object.assign(async () => {
     if (counter) counter.hits++
     return new Response(`version: ${version}\npath: Antigravity.zip\n`, { status: 200, headers: { 'content-type': 'text/yaml' } })
-  }) as typeof fetch
+  }, { preconnect: fetch.preconnect })
 
 await withHome(async () => {
   const nous = presentedNousClient()

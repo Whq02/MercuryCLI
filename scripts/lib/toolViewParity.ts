@@ -174,7 +174,6 @@ async function importGraph(entries: readonly string[]): Promise<Map<string, Impo
     target: 'node',
     format: 'esm',
     packages: 'external',
-    write: false,
     metafile: true,
     plugins: [
       {

@@ -294,7 +294,7 @@ check('arrival completed-tail when typedEnd stands',
     let anthAttempts = 0
     const runAnthropic = (async () => {
       try {
-        const fetchOverride: typeof fetch = (async () => {
+        const fetchOverride: typeof fetch = Object.assign(async () => {
           anthAttempts++
           const body = new ReadableStream<Uint8Array>({
             start(controller) {
@@ -302,7 +302,7 @@ check('arrival completed-tail when typedEnd stands',
             },
           })
           return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } })
-        }) as typeof fetch
+        }, { preconnect: fetch.preconnect })
         const ac = new AbortController()
         const stream = anthropicCallModel({
           messages: [createUserMessage({ content: 'hi' })],

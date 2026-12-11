@@ -16,11 +16,11 @@ assert(!archives || isAbsolute(archives), '--archives names an absolute folder h
 if (!scratchArg) process.once('exit', () => rmSync(scratch, { recursive: true, force: true }))
 const apps = ['filmcraft', 'lightcraft', 'photocraft'] as const
 const platforms = ['win-x64', 'linux-x64'] as const
-const fetcher: typeof fetch = async (input, init) => {
+const fetcher = (async (input: string | URL | Request, init?: RequestInit) => {
   const local = archives ? join(archives, basename(new URL(String(input)).pathname)) : undefined
   if (local && existsSync(local)) return new Response(await readFile(local))
   return fetch(input, init)
-}
+}) as typeof fetch
 const evidence = { host: `${process.platform}-${process.arch}`, archives: archives ?? 'downloaded from the pinned release URLs', rows: [] as Array<Record<string, unknown>> }
 console.log('Craft foreign-platform installs: the Windows x64 and Linux x64 archives each app lock pins, installed through shared/install.mjs on this host. The binaries are not run here; the Windows field run is the proof that the .exe runs.')
 for (const app of apps) {

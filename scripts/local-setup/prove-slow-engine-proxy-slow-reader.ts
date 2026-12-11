@@ -186,7 +186,7 @@ function ask(port: number): { socket: Socket; got: () => number; body: () => str
       stop()
     }
     got += chunk.length
-    parts.push(chunk)
+    parts.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk)
   })
   const ended = new Promise<void>(done => {
     socket.once('close', () => done())

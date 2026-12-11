@@ -9,7 +9,8 @@ function captureExitDetail(result: Pick<SpawnSyncReturns<string | Buffer>, 'stat
 export const spawnCaptureSync: typeof spawnSync = ((...args: Parameters<typeof spawnSync>) => {
   const result = spawnSync(...args)
   if (result.status !== 0 || result.error) {
-    const options = args[2] ?? (Array.isArray(args[1]) ? undefined : args[1])
+    const second = args[1]
+    const options = args[2] ?? (second !== undefined && !('length' in second) ? second : undefined)
     console.error(captureExitDetail(result, options?.timeout))
   }
   return result

@@ -128,6 +128,23 @@ export function proveNativeAnswersAsTheShellLauncher(o: { check: Check; base: st
       nodeStarts: existsSync(starts) ? readFileSync(starts, 'utf8').split('\n').filter(line => line !== '') : [],
     }
   }
+  const WORDMARK_TONES: Array<Record<string, string>> = [
+    { NO_COLOR: '1' },
+    { FORCE_COLOR: '0' },
+    { FORCE_COLOR: '' },
+    { FORCE_COLOR: '2' },
+    { FORCE_COLOR: '3', NO_COLOR: '1' },
+    { TERM: 'dumb' },
+    { TERM: 'linux' },
+    { TERM: 'xterm' },
+    { COLORTERM: 'truecolor' },
+    { COLORTERM: '24bit', TERM: 'xterm' },
+    { TERM_PROGRAM: 'iTerm.app', TERM: 'xterm' },
+    { TERM_PROGRAM: 'ghostty', TERM: 'xterm' },
+    { TERM: 'xterm-kitty' },
+    { TERM: 'wezterm' },
+    { TERM: 'screen-256color' },
+  ]
   const forms: Form[] = [
     { name: 'bare, piped', args: [], verifier: 'silent' },
     { name: 'a prompt, piped', args: ['probe arg'] },
@@ -160,23 +177,7 @@ export function proveNativeAnswersAsTheShellLauncher(o: { check: Check; base: st
     { name: 'MERCURY_NO_BANNER=1 on a terminal', args: [], tty: true, env: { MERCURY_NO_BANNER: '1' }, verifier: 'speaks' },
     { name: 'MERCURY_SPLASH=static on a terminal', args: [], tty: true, env: { MERCURY_SPLASH: 'static' }, verifier: 'speaks' },
     { name: 'no enter screen beside the launcher, on a terminal', args: [], tty: true, payload: 'no-enter-screen', verifier: 'speaks' },
-    ...[
-      { NO_COLOR: '1' },
-      { FORCE_COLOR: '0' },
-      { FORCE_COLOR: '' },
-      { FORCE_COLOR: '2' },
-      { FORCE_COLOR: '3', NO_COLOR: '1' },
-      { TERM: 'dumb' },
-      { TERM: 'linux' },
-      { TERM: 'xterm' },
-      { COLORTERM: 'truecolor' },
-      { COLORTERM: '24bit', TERM: 'xterm' },
-      { TERM_PROGRAM: 'iTerm.app', TERM: 'xterm' },
-      { TERM_PROGRAM: 'ghostty', TERM: 'xterm' },
-      { TERM: 'xterm-kitty' },
-      { TERM: 'wezterm' },
-      { TERM: 'screen-256color' },
-    ].map((tone: Record<string, string>) => ({ name: `the static wordmark under ${JSON.stringify(tone)}`, args: [], tty: true, env: { MERCURY_SPLASH: 'static', ...tone } })),
+    ...WORDMARK_TONES.map((tone: Record<string, string>) => ({ name: `the static wordmark under ${JSON.stringify(tone)}`, args: [], tty: true, env: { MERCURY_SPLASH: 'static', ...tone } })),
   ]
   for (const form of forms) {
     lay(form.payload ?? 'path-node')

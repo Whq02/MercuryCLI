@@ -68,7 +68,7 @@ function reportPair(label: string, before: Body, after: Body, holds: boolean): v
   check(`${label}: model, thinking and effort unchanged`, json([before.model, before.thinking, before.output_config]) === json([after.model, after.thinking, after.output_config]))
 }
 const text = (words: string): ScriptedTurn => ({ kind: 'text', text: words, thinking: `fixture reasoning ${words}`, model: LEAD_MODEL })
-const tool = (name: string, input: Record<string, unknown>, id: string): ScriptedTurn => ({ kind: 'tool_use', name, input, id, thinking: `fixture reasoning ${id}`, model: LEAD_MODEL })
+const tool = (name: string, input: Record<string, unknown>, id: string): Extract<ScriptedTurn, { kind: 'tool_use' }> => ({ kind: 'tool_use', name, input, id, thinking: `fixture reasoning ${id}`, model: LEAD_MODEL })
 const bodies = (requests: CapturedRequest[]): Body[] => requests.filter(request => !isHandoffRequest(request)).map(request => request.body as Body)
 
 async function rosterReplay(): Promise<void> {

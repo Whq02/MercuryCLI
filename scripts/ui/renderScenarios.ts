@@ -377,7 +377,7 @@ export function encodeFixtureTranscript(
 }
 
 export function writeSyntheticSession(
-  variant: 'short' | 'long' | 'tall' | 'content' | 'link' | 'tools' | 'opening-text' | 'expand' | 'errors' | 'denials' | 'model-noise' | 'thinking' | 'gpt-thinking' | 'gpt-record' | 'lifecycle' | 'structure' | 'changeset' | 'stream-fault' | 'stillpoint' | 'shell-interleave' | 'markdown-blocks' = 'short',
+  variant: 'short' | 'long' | 'tall' | 'content' | 'link' | 'tools' | 'opening-text' | 'expand' | 'errors' | 'denials' | 'model-noise' | 'thinking' | 'gpt-thinking' | 'gpt-record' | 'lifecycle' | 'structure' | 'changeset' | 'stream-fault' | 'stillpoint' | 'shell-interleave' | 'markdown-blocks' | 'two-bash' = 'short',
   sid: string = SID,
 ): void {
   purgeFixtureDraft(sid)
@@ -1535,10 +1535,7 @@ function scenarioInner(name: string, cols: number, rows: number) {
     const scratch = join(tmpdir(), `mercury-render-concourse-hostile-${process.pid}`)
     rmSync(scratch, { recursive: true, force: true })
     seedFirstRun(scratch, [RUNTIME_CWD])
-    const fixture = referenceFixtureSnapshot() as {
-      groups: Array<{ rows: Array<Record<string, unknown>> }>
-      peek: Record<string, unknown>
-    }
+    const fixture = referenceFixtureSnapshot()
     const working = fixture.groups[1]!
     working.rows[0]!['title'] = 'Fix \u001b[31mOAuth\u0007 callback'
     working.rows[1]!['title'] = 'Refactor the parser across every module boundary the workspace has ever declared including the deep vendored trees'
@@ -2878,9 +2875,7 @@ function scenarioInner(name: string, cols: number, rows: number) {
       },
     })
     const noRailFixture = (): Record<string, unknown> => {
-      const f = referenceFixtureSnapshot() as Record<string, unknown> & {
-        counts: Record<string, unknown>
-      }
+      const f = referenceFixtureSnapshot()
       f['needsYou'] = []
       f.counts = { ...f.counts, needsYou: 0 }
       return f

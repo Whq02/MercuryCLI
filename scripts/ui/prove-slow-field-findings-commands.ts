@@ -15,11 +15,12 @@ if (!existsSync(DIST)) {
   console.log('  [SKIP] dist/mercury.mjs absent — build first (the gate prebuilds)')
   process.exit(0)
 }
-const driver = resolveCaptureDriver()
-if (driver.kind !== 'posix-pty') {
-  console.log(`  [SKIP] capture driver unavailable — ${driver.kind === 'unavailable' ? driver.reason : driver.kind}`)
+const found = resolveCaptureDriver()
+if (found.kind !== 'posix-pty') {
+  console.log(`  [SKIP] capture driver unavailable — ${found.kind === 'unavailable' ? found.reason : found.kind}`)
   process.exit(0)
 }
+const driver = found
 
 let failures = 0
 function check(label: string, cond: boolean, detail = ''): void {

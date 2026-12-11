@@ -15,11 +15,12 @@ if (!existsSync(BIN)) {
 const { seedFirstRun, FIXTURE_API_KEY } = await import('../lib/firstRunSeed.ts')
 const { vshotBudgetMs, resolveCaptureDriver } = await import('../lib/captureDriver.ts')
 const { BOOT_FACE_READY } = await import('../lib/bootFace.ts')
-const driver = resolveCaptureDriver()
-if (driver.kind !== 'posix-pty') {
-  console.error(`measure-idle-cpu: capture driver unavailable — ${driver.kind === 'unavailable' ? `${driver.reason}; ${driver.remedy}` : driver.kind}`)
+const found = resolveCaptureDriver()
+if (found.kind !== 'posix-pty') {
+  console.error(`measure-idle-cpu: capture driver unavailable — ${found.kind === 'unavailable' ? `${found.reason}; ${found.remedy}` : found.kind}`)
   process.exit(1)
 }
+const driver = found
 
 const WINDOW_SKIP_MS = 2_000
 const WINDOW_MS = Number(process.env.MEASURE_WINDOW_S ?? '30') * 1000

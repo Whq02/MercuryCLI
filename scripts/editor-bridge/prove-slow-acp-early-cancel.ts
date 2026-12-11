@@ -2,10 +2,11 @@ import { spawn } from 'node:child_process'
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { Readable, Writable } from 'node:stream'
+import { Writable } from 'node:stream'
 import * as acp from '@agentclientprotocol/sdk'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { startFixtureApi } from '../lib/fixtureApi.ts'
+import { webReadable } from '../lib/webReadable.ts'
 
 const root = resolve(import.meta.dir, '../..')
 const at = process.argv.indexOf('--dist')
@@ -36,7 +37,7 @@ try {
     const server = spawn('node', [dist, 'acp'], { cwd: scratch, stdio: ['pipe', 'pipe', 'inherit'], env: { ...process.env, MERCURY_CONFIG_DIR: home, ANTHROPIC_API_KEY: 'proof-key-ci-gate-not-a-real-key', ANTHROPIC_BASE_URL: api.url } })
     const exited = new Promise<void>(resolve => server.once('close', () => resolve()))
     const app = acp.client({ name: 'early-cancel-proof' }).onNotification('session/update', () => {})
-    const conn = app.connect(acp.ndJsonStream(Writable.toWeb(server.stdin!) as WritableStream<Uint8Array>, Readable.toWeb(server.stdout!) as ReadableStream<Uint8Array>))
+    const conn = app.connect(acp.ndJsonStream(Writable.toWeb(server.stdin!) as WritableStream<Uint8Array>, webReadable(server.stdout!)))
     let sid: string | undefined
     try {
       await conn.agent.request('initialize', { protocolVersion: acp.PROTOCOL_VERSION, clientCapabilities: {} })

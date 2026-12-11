@@ -5,7 +5,9 @@ import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { Readable, Writable } from 'node:stream'
+import { Writable } from 'node:stream'
+import type { ClientContext } from '@agentclientprotocol/sdk'
+import { webReadable } from '../lib/webReadable.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const distArg = process.argv.indexOf('--dist')
@@ -64,7 +66,7 @@ const { startFixtureApi } = await import('../lib/fixtureApi.ts')
 const acp = await import('@agentclientprotocol/sdk')
 
 type Harness = {
-  agent: InstanceType<typeof acp.ClientContext>
+  agent: ClientContext
   updates: Array<Record<string, unknown>>
   asks: Array<{ params: Record<string, unknown>; withdrawn: boolean; answeredAt: number | null }>
   close: () => void
@@ -86,7 +88,7 @@ function host(server: ChildProcess, answer: (ask: Harness['asks'][number], signa
       }, { once: true })
       return answer(ask, ctx.signal) as never
     })
-  const stream = acp.ndJsonStream(Writable.toWeb(server.stdin!) as WritableStream<Uint8Array>, Readable.toWeb(server.stdout!) as ReadableStream<Uint8Array>)
+  const stream = acp.ndJsonStream(Writable.toWeb(server.stdin!) as WritableStream<Uint8Array>, webReadable(server.stdout!))
   const conn = app.connect(stream)
   return { agent: conn.agent, updates, asks, close: () => conn.close() }
 }

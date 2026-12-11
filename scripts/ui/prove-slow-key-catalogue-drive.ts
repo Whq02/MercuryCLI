@@ -20,8 +20,9 @@ const WORLDS_AT_ONCE = 3
 const SCRATCH = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), arg('--scratch-prefix') ?? 'key-catalogue-')))
 const node = join(dirname(DIST), 'vendor/node', process.platform === 'win32' ? 'node.exe' : 'bin/node')
 const NODE = existsSync(node) ? node : 'node'
-const driver = resolveCaptureDriver()
-if (driver.kind === 'unavailable') throw new Error(driver.remedy)
+const found = resolveCaptureDriver()
+if (found.kind === 'unavailable') throw new Error(found.remedy)
+const driver = found
 if (!existsSync(DIST)) throw new Error(`Build missing: ${DIST}`)
 if (OUT) mkdirSync(OUT, { recursive: true })
 const DEAD = 'http://127.0.0.1:1'

@@ -49,11 +49,12 @@ if (!existsSync(DIST)) {
   console.log(`FAIL ${DIST} missing — build first (the drive proves the BUILT binary)`)
   process.exit(1)
 }
-const driver = resolveCaptureDriver()
-if (driver.kind !== 'posix-pty') {
-  console.log(`SKIP the drive needs the POSIX capture engine: ${driver.kind === 'unavailable' ? driver.reason : driver.kind}`)
+const found = resolveCaptureDriver()
+if (found.kind !== 'posix-pty') {
+  console.log(`SKIP the drive needs the POSIX capture engine: ${found.kind === 'unavailable' ? found.reason : found.kind}`)
   process.exit(0)
 }
+const driver = found
 
 type Grid = Array<Array<{ c: string }>>
 type Mark = { label: string; atTick: number; grid: Grid }

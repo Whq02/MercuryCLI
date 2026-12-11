@@ -3,7 +3,7 @@ import { writeFileSync, readFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import { CONFIG_HOME, scenario, cleanupScenario, RUNTIME_CWD } from './renderScenarios.ts'
-import { evaluateCapture } from './renderOracle.ts'
+import { evaluateCapture, type CapturedGrid } from './renderOracle.ts'
 import { gridToPng } from './gridToPng.ts'
 import { resolveCaptureDriver, vshotBudgetMs, vshotBudgetScale } from '../lib/captureDriver.ts'
 import { describeCapturePreflight, preflightCaptureDriver } from '../lib/capturePreflight.ts'
@@ -109,7 +109,7 @@ for (let attempt = 1; attempt <= 2; attempt++) {
     console.error(why)
     process.exit(1)
   }
-  const payload = JSON.parse(readFileSync(gridPath, 'utf8')) as { grid: Array<Array<{ c?: string }>> }
+  const payload = JSON.parse(readFileSync(gridPath, 'utf8')) as CapturedGrid
   verdict = evaluateCapture(payload, (cfg as { chromeMarkers?: string[] }).chromeMarkers)
   if (verdict.ok) break
 }

@@ -5,9 +5,10 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { Readable, Writable } from 'node:stream'
+import { Writable } from 'node:stream'
 import { listedCommandLine } from '../lib/seatForensics.ts'
 import { shellTreeRows } from '../lib/toolShellTree.ts'
+import { webReadable } from '../lib/webReadable.ts'
 
 let failures = 0
 function check(label: string, cond: boolean, detail = ''): void {
@@ -103,7 +104,7 @@ servers.push(server)
 const app = acp.client({ name: 'own-build-proof' })
 const stream = acp.ndJsonStream(
   Writable.toWeb(server.stdin!) as WritableStream<Uint8Array>,
-  Readable.toWeb(server.stdout!) as ReadableStream<Uint8Array>,
+  webReadable(server.stdout!),
 )
 const conn = app.connect(stream)
 const init = await conn.agent.request('initialize', {
