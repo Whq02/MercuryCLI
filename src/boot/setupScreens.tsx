@@ -102,13 +102,13 @@ export function projectSettingsApprovedAtStart(): boolean {
   return projectSettingsApproved
 }
 
-async function showSetupDialog<T>(
+export async function showSetupDialog<T>(
   ours: Promise<Root>,
   renderer: (done: (result: T) => void) => React.ReactNode,
 ): Promise<T> {
   const root = await ours
   return new Promise<T>(resolve => {
-    root.render(
+    root.renderCard(
       <AppStateProvider>
         <KeybindingSetup>
           <SetupScreenHost>{renderer(resolve)}</SetupScreenHost>

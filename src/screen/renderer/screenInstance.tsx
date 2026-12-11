@@ -46,7 +46,7 @@ import { patchConsole } from './instance/console-patch.js'
 import { unmount, waitUntilExit, detachForShutdown } from './instance/exit.js'
 import type { ExitOutcome } from './instance/record.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
-import { startInterval, stopInterval } from '../../platform/async/timers.js'
+import { startImmediate, startInterval, stopInterval } from '../../platform/async/timers.js'
 
 export type Options = {
   stdin: NodeJS.ReadStream
@@ -114,6 +114,7 @@ export default class ScreenInstance {
   readonly hoveredNodes: Set<DOMElement> = new Set()
   cursorDeclaration: CursorDeclaration | null = null
   readonly frameListeners: Set<() => void> = new Set()
+  unpaintedCard: ReactNode | null = null
   readonly layoutListeners: Set<() => void> = new Set()
   onHyperlinkClick: ((url: string) => void) | undefined
   storedReadableListeners: Array<(...args: unknown[]) => void> | null = null
@@ -275,6 +276,21 @@ export default class ScreenInstance {
   recoverStdin = (code: string, syscall: string): void => recoverStdin.call(this, code, syscall)
   patchConsole(): () => void { return patchConsole.call(this) }
   private writeRaw = (data: string): void => termWrite(this.options.stdout, data)
+  keysHeld(): boolean { return this.unpaintedCard !== null && this.unpaintedCard === this.currentTree }
+
+  renderCard(node: ReactNode): void {
+    this.unpaintedCard = node
+    const painted = this.subscribeFrame(() => {
+      painted()
+      startImmediate(() =>
+        startImmediate(() => {
+          if (this.unpaintedCard === node) this.unpaintedCard = null
+        }),
+      )
+    })
+    this.render(node)
+    this.scheduleRender()
+  }
 
   render(node: ReactNode): void {
     this.currentTree = node

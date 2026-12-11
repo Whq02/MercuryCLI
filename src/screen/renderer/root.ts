@@ -24,6 +24,7 @@ export type Instance = {
 
 export type Root = {
   render: (node: ReactNode) => void
+  renderCard: (node: ReactNode) => void
   unmount: (error?: Error | number | null) => void
   waitUntilExit: () => Promise<void>
 }
@@ -47,7 +48,7 @@ function mount(options: NodeJS.WriteStream | RenderOptions | undefined, seat: Se
   return { engine, stdout: knobs.stdout }
 }
 
-const rootDoors = (engine: ScreenInstance): Root => ({ render: engine.render.bind(engine), unmount: engine.unmount, waitUntilExit: engine.waitUntilExit.bind(engine) })
+const rootDoors = (engine: ScreenInstance): Root => ({ render: engine.render.bind(engine), renderCard: engine.renderCard.bind(engine), unmount: engine.unmount, waitUntilExit: engine.waitUntilExit.bind(engine) })
 
 function renderSync(node: ReactNode, options?: NodeJS.WriteStream | RenderOptions): Instance {
   const { engine, stdout } = mount(options, 'reuse')
