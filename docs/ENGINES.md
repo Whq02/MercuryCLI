@@ -1155,9 +1155,11 @@ The automatic choice tops out at 128k (`cap`) wherever a trained maximum or the
 memory fit decides it; it passes 128k only for a request that is itself larger,
 or for a served window already covering twice the request when no trained maximum
 is stated: a 27B whose 256k fits the arithmetic crawled at it on
-a 48 GiB Mac and ran at 128k, so a runner another client left at 256k is
-reloaded once at the session's own window (Ollama on the next request, LM
-Studio at the load); `trained
+a 48 GiB Mac and ran at 128k, so an Ollama runner another client left at 256k
+is reloaded once at the session's own window on the next request; an LM Studio
+instance another program loaded is used at the window it is served at, which
+the row states, and Mercury sets the window only for an instance it loads
+itself; `trained
 max` or a number in `/config` pins a larger window, and the words say what
 fits. The rail's ctx row names the reason (`max` · `fit` · `cap` · `set` · `srv`), the context
 gauge and the model gauge read the loaded server window while the request
@@ -1177,7 +1179,12 @@ and the row names it as the server's; when the window is `auto`, a number
 you set or the Modelfile's own figure, the request carries the session's
 window, and a runner held at a smaller or a larger one is reloaded once;
 LM Studio takes it
-when the model is loaded (`POST /api/v1/models/load {model, context_length}`);
+when Mercury loads the model (`POST /api/v1/models/load {model, context_length}`,
+asked only when LM Studio holds no instance of it; an instance Mercury loaded
+itself is replaced after a changed setting, the new one first where two fit;
+an instance another program loaded is never unloaded, and a request that
+cannot fit its window is refused with a sentence that names LM Studio, the
+window and what to do there);
 vLLM and llama.cpp fix their window at server start, so the row shows the
 served figure and reads as not applicable. The pre-warm sends the first
 turn's prefix for one token when a chat opens on an Ollama model and when
@@ -1201,8 +1208,9 @@ on the model); and against a live LM Studio (2026-09-27, Qwen3.5
 9B served as `qwen3.5-9b`) for the same legs (discovery from `/api/v1/models`
 with the loaded instance's window, a streamed reply with its reasoning block,
 a direct tool loop and a crewmate), where the product
-reloads the instance at its chosen window on the first send (the documented
-load road) unless the window setting is `server default`. vLLM has not been
+loads the model at its chosen window on the first send when nothing is loaded
+(the documented load road) and uses an instance that is already loaded as it
+is served. vLLM has not been
 checked against a live server yet.
 
 On the local lane no watchdog cuts a request while the server answers. The

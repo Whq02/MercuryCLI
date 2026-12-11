@@ -690,7 +690,13 @@ function lmStudioServed(root: string, id: string, instances: readonly LmStudioIn
   return using?.tokens === undefined ? undefined : { tokens: using.tokens, ...(using.id !== undefined ? { instanceId: using.id } : {}) }
 }
 
-export const LMSTUDIO_HELD_WINDOW_WORDS = 'the window LM Studio holds it at; Mercury sets the window only for a model it loads itself, so eject it in LM Studio or load it there with a larger context'
+export const LMSTUDIO_HELD_WINDOW_WORDS = 'the window LM Studio serves it at'
+
+export function lmStudioInstanceIsAnothers(record: Pick<LocalModelRecord, 'server' | 'id' | 'baseUrl' | 'loaded' | 'instanceId'>): boolean {
+  if (record.server !== 'lmstudio' || record.loaded !== true) return false
+  const own = lmStudioOwn.get(lmStudioKey(record.baseUrl.replace(/\/v1$/, ''), record.id))
+  return own === undefined || own.instanceId !== record.instanceId
+}
 
 type LmStudioAnswer = { ok: boolean; body: unknown } | undefined
 

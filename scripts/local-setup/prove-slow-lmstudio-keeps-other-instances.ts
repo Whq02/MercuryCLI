@@ -134,6 +134,19 @@ try {
   check('the turn is answered by an instance that was already there', first.answer.includes(FAKE_LMSTUDIO_REPLY) && chats(others).length === 1 && chats(others)[0]!.servedBy === FAKE_LMSTUDIO_MODEL, `answer: ${first.answer} · chat served by ${chats(others).map(entry => entry.servedBy).join(',') || 'nothing'}`)
   await others.close()
 
+  console.log("\nanother program's instance at LM Studio's small default window")
+  const small = await leg('small', { loaded: [{ model: FAKE_LMSTUDIO_MODEL, contextLength: 4096 }] })
+  const tooSmall = await oneTurn(small)
+  check('the turn ends with a sentence that names LM Studio, the model, its 4096-token window, whose instance it is and what to do there', tooSmall.status !== 0 && [`'${FAKE_LMSTUDIO_MODEL}'s served context window (4096 tokens — the window LM Studio serves it at)`, 'Mercury did not load this instance and leaves it as it is', 'in LM Studio, eject the model or load it there with a larger window', 'Mercury loads it itself at a 131072-token window'].every(words => tooSmall.answer.includes(words)), `exit ${tooSmall.status} · answer: ${tooSmall.answer}`)
+  check('nothing is unloaded, loaded or sent for it', unloads(small).length === 0 && loads(small).length === 0 && chats(small).length === 0 && held(small) === `${FAKE_LMSTUDIO_MODEL}@4096`, `unloads: ${said(unloads(small))} · loads: ${said(loads(small))} · chats: ${chats(small).length} · LM Studio holds ${held(small)}`)
+  await small.close()
+
+  console.log("\nanother program's instance at a window far larger than Mercury would choose")
+  const large = await leg('large', { loaded: [{ model: FAKE_LMSTUDIO_MODEL, contextLength: 262_144 }] })
+  const atLarge = await oneTurn(large)
+  check('the turn runs on it as it is served: nothing unloaded, nothing loaded', atLarge.answer.includes(FAKE_LMSTUDIO_REPLY) && unloads(large).length === 0 && loads(large).length === 0 && held(large) === `${FAKE_LMSTUDIO_MODEL}@262144`, `answer: ${atLarge.answer} · unloads: ${said(unloads(large))} · loads: ${said(loads(large))} · LM Studio holds ${held(large)}`)
+  await large.close()
+
   console.log('\nnothing loaded')
   const empty = await leg('empty', {})
   const loadedHere = await oneTurn(empty)

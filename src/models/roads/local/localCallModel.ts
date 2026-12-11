@@ -28,8 +28,8 @@ import { qwenTemplateEffort, qwenTemplateEfforts, qwenTemplateSteps } from '../.
 import { LOCAL_PULL_RECOMMENDATION, resolveLocalApiKey } from './localAccounts.js'
 import { configuredProviderKeyCommand, recoverProviderKeyCommand } from '../providerKeyCommand.js'
 import { enginesOwnLocalModel, localContextSourceWords, localDiscoveredWords, localFitRefusalSentence, localRecordFor, localServerName, localSharedNameWords, localWireId } from './localCatalogue.js'
-import { confirmServedWindow, ensureLmStudioWindow, ensureServedWindow, getCachedLocalDiscovery, refreshLocalDiscovery, residentServedWindow, type LocalDiscoveryIo, type LocalModelRecord } from './localDiscovery.js'
-import { adoptableLocalWindow, adoptLocalWindow, decideLocalWindow, ensureLocalWindowTruth, heldLocalKnobs, heldLocalWindow, localPlannedWindow, localWindowApplication, localWindowDecisionLine, localWindowFits, localWindowSettingOf, localWindowSourceWords, releaseOutgrownLocalWindow, type HeldLocalWindow } from './localWindow.js'
+import { LMSTUDIO_HELD_WINDOW_WORDS, confirmServedWindow, ensureLmStudioWindow, ensureServedWindow, getCachedLocalDiscovery, lmStudioInstanceIsAnothers, refreshLocalDiscovery, residentServedWindow, type LocalDiscoveryIo, type LocalModelRecord } from './localDiscovery.js'
+import { adoptableLocalWindow, adoptLocalWindow, chooseLocalWindow, decideLocalWindow, ensureLocalWindowTruth, heldLocalKnobs, heldLocalWindow, localPlannedWindow, localWindowApplication, localWindowDecisionLine, localWindowFits, localWindowSettingOf, localWindowSourceWords, releaseOutgrownLocalWindow, type HeldLocalWindow } from './localWindow.js'
 import { ollamaChatTransport, ollamaChatUrl } from './ollamaChatTransport.js'
 import type { CompatCallModelParams as LocalCallParams } from '../openaicompat/compatChatCallModel.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
@@ -88,16 +88,34 @@ export function localGuardWindow(record: LocalModelRecord, hold?: HeldLocalWindo
   return { tokens: planned.tokens, sourceWords: planned.sourceWords }
 }
 
+function localFitRefusalOf(record: LocalModelRecord, guard: { tokens: number; sourceWords: string }, estTokens: number, toolCount: number): string {
+  if (!lmStudioInstanceIsAnothers(record)) return localFitRefusalSentence({ id: record.id, estTokens, toolCount, window: guard.tokens, sourceWords: guard.sourceWords })
+  const own = chooseLocalWindow(record, estTokens, localWindowSettingOf(record)).window
+  return localFitRefusalSentence({
+    id: record.id,
+    estTokens,
+    toolCount,
+    window: guard.tokens,
+    sourceWords: LMSTUDIO_HELD_WINDOW_WORDS,
+    remedy: `Mercury did not load this instance and leaves it as it is: in LM Studio, eject the model or load it there with a larger window${own !== undefined ? `; once it is ejected, Mercury loads it itself at a ${own}-token window` : ''}.`,
+  })
+}
+
 export function localPromptFitRefusal(model: string, params: LocalEstimateParams): string | undefined {
   const record = localRecordFor(model)
   if (record === undefined) return undefined
   const guard = localGuardWindow(record)
   if (guard === undefined) return undefined
   const toolWire = localToolWireGuess(params.tools, params.messages, model)
+  if (lmStudioInstanceIsAnothers(record)) {
+    const newest = params.messages.slice(Math.max(0, params.messages.findLastIndex(message => message.type === 'user')))
+    if (localWindowFits(guard.tokens, localPreComposeEstimate({ ...params, messages: newest, toolWire, model }))) return undefined
+    return localFitRefusalOf(record, guard, localPreComposeEstimate({ ...params, toolWire, model }), toolWire.schemas)
+  }
   const fixed = localPreComposeEstimate({ ...params, messages: [], toolWire, model })
   if (fixed <= guard.tokens * LOCAL_FIT_TOLERANCE) return undefined
   const estTokens = localPreComposeEstimate({ ...params, toolWire, model })
-  return localFitRefusalSentence({ id: record.id, estTokens, toolCount: toolWire.schemas, window: guard.tokens, sourceWords: guard.sourceWords })
+  return localFitRefusalOf(record, guard, estTokens, toolWire.schemas)
 }
 
 export function localPromptFits(model: string, params: LocalEstimateParams): boolean {
@@ -278,7 +296,7 @@ export function localLaneProfileFor(record: LocalModelRecord): CompatLaneProfile
       const guard = localGuardWindow(record)
       if (guard === undefined) return undefined
       if (estTokens <= guard.tokens * LOCAL_FIT_TOLERANCE) return undefined
-      return localFitRefusalSentence({ id: record.id, estTokens, toolCount, window: guard.tokens, sourceWords: guard.sourceWords })
+      return localFitRefusalOf(record, guard, estTokens, toolCount)
     },
     servedWindowTokens: () => localGuardWindow(record)?.tokens,
     toolsInPrompt: () => record.toolsDeclared === false,

@@ -2,7 +2,7 @@ import { getGlobalConfig, saveGlobalConfig } from '../../../platform/config/glob
 import { fitLocalWindowOn, localWindowRefusal, localWindowRoomWarning, type LocalWindowFit, type LocalWindowFitRung, type LocalWindowMeasured } from '../../local-server/localWindowFit.js'
 import { cachedLocalMachineTruth, refreshLocalMachineTruth, type LocalServerTruth } from '../../local-server/localServerTruth.js'
 import { bumpCatalogueEpoch } from '../catalogueEpoch.js'
-import { LMSTUDIO_HELD_WINDOW_WORDS, residentServedWindow, type LocalContextSource, type LocalModelRecord } from './localDiscovery.js'
+import { LMSTUDIO_HELD_WINDOW_WORDS, lmStudioInstanceIsAnothers, residentServedWindow, type LocalContextSource, type LocalModelRecord } from './localDiscovery.js'
 import { LOCAL_MODEL_PREFIX, localContextSourceWords, localRecordFor } from './localCatalogue.js'
 
 export type LocalWindowSetting = 'server' | 'max' | number
@@ -371,11 +371,11 @@ export function localWindowRoomWords(record: LocalWindowFitRecord, setting: Loca
   return fit === undefined || window === undefined ? undefined : localWindowRoomWarning(fit, window)
 }
 
-export type LocalWindowWordsRecord = Pick<LocalModelRecord, 'id' | 'server' | 'baseUrl' | 'modelMaxContext' | 'modelfileContext' | 'contextWindow' | 'servedBytes' | 'weightsBytes' | 'geometry'>
+export type LocalWindowWordsRecord = Pick<LocalModelRecord, 'id' | 'server' | 'baseUrl' | 'modelMaxContext' | 'modelfileContext' | 'contextWindow' | 'servedBytes' | 'weightsBytes' | 'geometry' | 'loaded' | 'instanceId'>
 
 export function localWindowValueWords(record: LocalWindowWordsRecord, setting: LocalWindowSetting | undefined = localWindowSettingOf(record), truth: LocalServerTruth | null = localWindowTruth()): string {
   const application = localWindowApplication(record)
-  const served = record.contextWindow?.source === 'served' ? ` · served ${fmt(record.contextWindow.tokens)}` : ''
+  const served = record.contextWindow?.source === 'served' ? ` · served ${fmt(record.contextWindow.tokens)}${lmStudioInstanceIsAnothers(record) ? ' by an instance Mercury did not load, used as it is' : ''}` : ''
   if (application === 'server-start') {
     return `set at server start${served}${record.contextWindow === undefined ? ' · not stated' : ''} · n/a`
   }
