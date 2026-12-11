@@ -676,12 +676,12 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
   }
   await reapStaleChild(args.port, platform, say)
   const resolved = await (async () => {
-    const said = io.llamaServer !== undefined ? await namedLlamaServer(io.llamaServer, env) : await resolveLlamaServer({ env, platform, needs: ENGINE_LINE_NEEDS, ...(io.home !== undefined ? { home: io.home } : {}) })
+    const said = io.llamaServer !== undefined ? await namedLlamaServer(io.llamaServer, env, undefined, args.backend) : await resolveLlamaServer({ env, platform, needs: ENGINE_LINE_NEEDS, backend: args.backend, ...(io.home !== undefined ? { home: io.home } : {}) })
     if (!said.found) throw refusal(said.refused ?? `llama.cpp is not installed on this machine; ${await noLlamaHint(platform, io)}`)
     return said
   })().catch(unlisten)
   const llamaBinary = resolved.binary
-  const gpu = args.backend === 'cpu' ? undefined : resolved.gpu
+  const gpu = resolved.gpu
   const build = Number(resolved.build)
   const line: EngineLine = { name, window: args.window, promptCacheGib: args.promptCacheGib }
   const verdicts = engineVerdicts({ root, configHome: getMercuryHome(), llama: { binary: llamaBinary, ...(resolved.build !== undefined ? { build: resolved.build } : {}), ...(resolved.commit !== undefined ? { commit: resolved.commit } : {}) }, deviceBytes: gpu?.usableBytes ?? 0 })

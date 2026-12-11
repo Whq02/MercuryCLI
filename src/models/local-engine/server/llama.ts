@@ -93,7 +93,7 @@ function notStartingWords(server: string, start: LlamaStart, asked: string, plat
   return `${server} does not start on this machine (${start.failed ?? `${asked} exited ${start.code ?? 'without a code'}`})`
 }
 
-export async function resolveLlamaServer(io: LlamaIo & { needs: readonly LlamaNeed[]; help?: (binary: string, env: NodeJS.ProcessEnv) => Promise<{ said: string } & LlamaStart> }): Promise<LlamaResolution> {
+export async function resolveLlamaServer(io: LlamaIo & { needs: readonly LlamaNeed[]; backend?: 'auto' | 'cpu'; help?: (binary: string, env: NodeJS.ProcessEnv) => Promise<{ said: string } & LlamaStart> }): Promise<LlamaResolution> {
   const exists = io.exists ?? executable
   const env = io.env ?? hostEnv()
   const platform = io.platform ?? process.platform
@@ -108,7 +108,7 @@ export async function resolveLlamaServer(io: LlamaIo & { needs: readonly LlamaNe
     const help = standing === 'not-stated' ? await askHelp(binary, env) : undefined
     const lacks = help === undefined ? [] : llamaLacks(help.said, io.needs)
     if (standing !== 'old' && lacks.length === 0) {
-      const gpu = await readLlamaGpu(binary, env, signal)
+      const gpu = io.backend === 'cpu' ? undefined : await readLlamaGpu(binary, env, signal)
       return { found: true, binary, pinned: runtimes.some(runtime => binary.startsWith(runtime)) && standing === 'pin', ...version, ...(gpu !== undefined ? { gpu } : {}) }
     }
     refusals.push({ binary, old: standing === 'old', words: standing === 'old' ? `${binary} is build ${version.build}` : help!.code !== 0 && lacks.length === io.needs.length ? notStartingWords(binary, help!, '--help', platform) : `${binary} does not take ${lacks.join(', ')}, which Mercury's engine passes` })
@@ -125,8 +125,8 @@ export function llamaNoFetchWords(pick: LlamaReleasePick, platform: NodeJS.Platf
   return `llama.cpp publishes no build that Mercury installs on ${platform} ${arch}; put a llama-server on PATH (build ${LLAMACPP_BUILD_FLOOR} or newer)`
 }
 
-export async function namedLlamaServer(binary: string, env: NodeJS.ProcessEnv = hostEnv(), signal?: AbortSignal): Promise<Extract<LlamaResolution, { found: true }>> {
-  const gpu = await readLlamaGpu(binary, env, signal)
+export async function namedLlamaServer(binary: string, env: NodeJS.ProcessEnv = hostEnv(), signal?: AbortSignal, backend: 'auto' | 'cpu' = 'auto'): Promise<Extract<LlamaResolution, { found: true }>> {
+  const gpu = backend === 'cpu' ? undefined : await readLlamaGpu(binary, env, signal)
   return { found: true, binary, pinned: true, ...(await readLlamaServerVersion(binary, env, signal)), ...(gpu !== undefined ? { gpu } : {}) }
 }
 
