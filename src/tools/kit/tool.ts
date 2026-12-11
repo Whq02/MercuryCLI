@@ -143,11 +143,11 @@ export type ToolCallProgress<P extends ToolProgressData = ToolProgressData> = (
 ) => void
 
 export type ToolEffectOutcome = 'succeeded' | 'failed' | 'no-change' | 'indeterminate'
-export type ToolCheckVerdict = 'passed' | 'failed'
+export type ToolCheck = { verdict: 'passed' | 'failed'; dir: string }
 
 export type ToolEffect = {
   outcome: ToolEffectOutcome
-  check?: ToolCheckVerdict
+  check?: ToolCheck
   operation: string
   changedPaths: string[]
   evidence: string

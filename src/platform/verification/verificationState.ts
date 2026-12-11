@@ -68,12 +68,15 @@ interface VerificationSnapshot {
 const EVIDENCE_SCHEMA = 1
 const MAX_RECORDS = 20
 
+type LineSpan = { start: number; end: number }
+type UnreadChange = { generation: string | null; total: number | null; shown: LineSpan[] }
+
 interface OwnerVerificationState {
   mutationSeq: number
   lastMutationAt: number | null
   sessionRecords: EvidenceRecord[]
   persistedLoaded: boolean
-  unreadChanges: Set<string>
+  unreadChanges: Map<string, UnreadChange>
   pendingUnknownMutation: boolean
   unscoredVerification?: string
 }
@@ -85,7 +88,7 @@ const ownerStates = new OwnerScopedStore<OwnerVerificationState>({
     lastMutationAt: null,
     sessionRecords: [],
     persistedLoaded: false,
-    unreadChanges: new Set(),
+    unreadChanges: new Map(),
     pendingUnknownMutation: false,
   }),
 })
@@ -728,7 +731,7 @@ export function markMutation(
   state.mutationSeq++
   state.lastMutationAt = Date.now()
   if (changedPaths && changedPaths.length > 0) {
-    for (const p of changedPaths) state.unreadChanges.add(canonicalEvidencePath(p))
+    for (const p of changedPaths) state.unreadChanges.set(canonicalEvidencePath(p), { generation: null, total: null, shown: [] })
   } else {
     state.pendingUnknownMutation = true
   }
@@ -760,13 +763,6 @@ export function observeCompletedToolCall(
       const p = (input as { file_path?: unknown; notebook_path?: unknown } | undefined)
       const filePath = typeof p?.file_path === 'string' ? p.file_path : typeof p?.notebook_path === 'string' ? p.notebook_path : null
       markMutation(owner, filePath ? [filePath] : undefined, cwd)
-      return
-    }
-    if (ok && toolName === 'Read') {
-      const inp = input as { file_path?: unknown; offset?: unknown; limit?: unknown } | undefined
-      if (typeof inp?.file_path === 'string' && inp.offset === undefined && inp.limit === undefined) {
-        noteReadBack(cwd, inp.file_path, owner)
-      }
       return
     }
     if (toolName === 'Bash' || toolName === 'PowerShell') {
@@ -843,10 +839,44 @@ export function workspaceVerifiable(cwd: string, owner?: OwnerKey): boolean {
   return verdict
 }
 
-function noteReadBack(cwd: string, filePath: string, owner?: OwnerKey): void {
+export type LinesShown = { generation: string | null; start: number; rows: readonly string[]; widest: number; total: number }
+
+function unshownLines(shown: readonly LineSpan[], total: number): LineSpan[] {
+  const missing: LineSpan[] = []
+  let next = 1
+  for (const span of [...shown].sort((a, b) => a.start - b.start)) {
+    if (span.start > next) missing.push({ start: next, end: Math.min(span.start - 1, total) })
+    next = Math.max(next, span.end + 1)
+    if (next > total) break
+  }
+  if (next <= total) missing.push({ start: next, end: total })
+  return missing
+}
+
+function shownWhole(start: number, rows: readonly string[], widest: number): LineSpan[] {
+  const spans: LineSpan[] = []
+  rows.forEach((row, i) => {
+    if (row.length > widest) return
+    const line = start + i
+    const last = spans.at(-1)
+    if (last !== undefined && last.end === line - 1) last.end = line
+    else spans.push({ start: line, end: line })
+  })
+  return spans
+}
+
+export function unreadChangesOf(owner?: OwnerKey): Array<{ path: string; missing: LineSpan[] | null }> {
+  const state = ownerStates.peek(effectiveOwner(owner))
+  return state === undefined ? [] : [...state.unreadChanges].map(([path, unread]) => ({ path, missing: unread.total === null ? null : unshownLines(unread.shown, unread.total) }))
+}
+
+function readBack(cwd: string, filePath: string, owner: OwnerKey | undefined, whole: (unread: UnreadChange) => boolean): void {
+  if (!verifyEvidenceEnabled()) return
   const state = ownerStates.get(effectiveOwner(owner))
   const abs = canonicalEvidencePath(filePath)
-  if (!state.unreadChanges.delete(abs)) return
+  const unread = state.unreadChanges.get(abs)
+  if (unread === undefined || !whole(unread)) return
+  state.unreadChanges.delete(abs)
   if (
     state.unreadChanges.size === 0 &&
     !state.pendingUnknownMutation &&
@@ -864,6 +894,20 @@ function noteReadBack(cwd: string, filePath: string, owner?: OwnerKey): void {
       owner,
     )
   }
+}
+
+export function noteWholeReadBack(cwd: string, filePath: string, owner?: OwnerKey): void {
+  readBack(cwd, filePath, owner, () => true)
+}
+
+export function noteLinesReadBack(cwd: string, filePath: string, lines: LinesShown, owner?: OwnerKey): void {
+  readBack(cwd, filePath, owner, unread => {
+    if (unread.generation !== lines.generation) unread.shown = []
+    unread.generation = lines.generation
+    unread.total = lines.total
+    unread.shown.push(...shownWhole(lines.start, lines.rows, lines.widest))
+    return unshownLines(unread.shown, lines.total).length === 0
+  })
 }
 
 
@@ -998,6 +1042,14 @@ interface VerifyClassification {
   minRuns?: number
 }
 
+const RUNS_NOTHING_RE = /(?:^|\s)(?:--help|-h|-\?|--version|--list|--list-tests|--listTests|-list|--collect-only|--co|--dry-run|--just-print|--recon|--no-run|--showConfig)(?=[\s=]|$)/
+const HELP_VERB_RE = /^\S+\s+help(?:\s|$)/
+const MAKE_DRY_RUN_RE = /^\S*make\s+(?:\S+\s+)*-[a-zA-Z]*n[a-zA-Z]*(?:\s|$)/
+
+function runsNothing(command: string): boolean {
+  return RUNS_NOTHING_RE.test(command) || HELP_VERB_RE.test(command) || MAKE_DRY_RUN_RE.test(command)
+}
+
 function classifyVerifySegment(
   segment: string,
   cwd?: string,
@@ -1012,6 +1064,7 @@ function classifyVerifySegment(
       logForDebugging(`[verify] declared gates unreadable in ${cwd}: ${String(error)}`, { level: 'warn' })
     }
   }
+  if (runsNothing(c)) return null
   if (/scripts\/typecheck\/run-all\.sh|bun run typecheck\b/.test(c)) {
     return { scope: 'typecheck', coverage: 'strict typecheck floor' }
   }
@@ -1025,7 +1078,7 @@ function classifyVerifySegment(
   if (/bun run verify\b/.test(c)) return { scope: 'full-gate', coverage: 'full gate (bun run verify)' }
   if (/bun run artifact:smoke\b/.test(c)) return { scope: 'artifact-smoke', coverage: 'isolated artifact smoke' }
   if (/bun run build\.ts|bun run build\b/.test(c)) return { scope: 'build', coverage: 'real artifact build' }
-  if (/\bbun\s+(run\s+)?test\b|\bvitest\b(?! --version)/.test(c)) return { scope: 'test', coverage: 'test run' }
+  if (/\bbun\s+(run\s+)?test\b|\bvitest\b/.test(c)) return { scope: 'test', coverage: 'test run' }
   const npm = c.match(NPM_VERB_RE)
   if (npm?.[1] && npm[2]) {
     return { scope: verbScope(npm[2]), coverage: `${npm[1].toLowerCase()} ${npm[2].toLowerCase()}` }

@@ -1,5 +1,5 @@
 import { resolve } from 'node:path'
-import { type ToolCall, findToolByName, type ToolCallProgress, type ToolCheckVerdict, type ToolUseContext, type ToolChecks, type ToolEffectOutcome } from '../kit/tool.js'
+import { type ToolCall, findToolByName, type ToolCallProgress, type ToolCheck, type ToolUseContext, type ToolChecks, type ToolEffectOutcome } from '../kit/tool.js'
 import type { PermissionResult } from '../../permissions/rules/permissionResult.js'
 import { ownerFromToolUseContext } from '../../engine/run-owner/resolveOwner.js'
 import { getCwd } from '../../platform/files/cwd.js'
@@ -225,7 +225,7 @@ async function runOp(input: Input, context: ToolUseContext, onProgress?: ToolCal
     return {
       result: `${p.label}: exit ${out.record.exitCode ?? 'null'} (${out.record.durationMs}ms) — record mercury://test/run/${out.record.id}${tail ? `\n${tail}` : ''}`,
       outcome: ok ? 'succeeded' : 'failed',
-      check: ok ? 'passed' : 'failed',
+      check: { verdict: ok ? 'passed' : 'failed', dir: out.record.cwd },
     }
   }
   const steps: CppBuildRun[] = []
@@ -243,7 +243,7 @@ async function runOp(input: Input, context: ToolUseContext, onProgress?: ToolCal
   return {
     result: `${p.label}:\n${summary}${tail ? `\n${tail}` : ''}`,
     outcome: ok ? 'succeeded' : 'failed',
-    check: ok ? 'passed' : 'failed',
+    check: { verdict: ok ? 'passed' : 'failed', dir: getCwd() },
   }
 }
 
@@ -275,7 +275,7 @@ type OwnerTool = 'Debug' | 'Test'
 type Route =
   | { tool: 'Debug'; input: DebugInput; owners: OwnerTool[]; cwd?: string; env?: Record<string, string>; module?: string }
   | { tool: 'Test'; input: TestInput; owners: OwnerTool[] }
-type OpResult = Pick<Output, 'result' | 'outcome' | 'route'> & { details?: Record<string, unknown>; check?: ToolCheckVerdict }
+type OpResult = Pick<Output, 'result' | 'outcome' | 'route'> & { details?: Record<string, unknown>; check?: ToolCheck }
 type Resolution = { refuse: OpResult } | { own: 'run' | 'build' } | { route: Route }
 
 function profileOps(p: LaunchProfile): string {

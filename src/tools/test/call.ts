@@ -1,5 +1,5 @@
 import { isAbsolute, relative, resolve, sep, dirname } from 'node:path'
-import type { ToolCall, ToolCheckVerdict, ToolEffectOutcome, ToolUseContext, ToolChecks } from '../kit/tool.js'
+import type { ToolCall, ToolCheck, ToolEffectOutcome, ToolUseContext, ToolChecks } from '../kit/tool.js'
 import { ownerFromToolUseContext } from '../../engine/run-owner/resolveOwner.js'
 import { getCwd } from '../../platform/files/cwd.js'
 import { expandPath } from '../../platform/files/path.js'
@@ -611,12 +611,12 @@ async function launchRunnerDebug(plan: {
   }
 }
 
-type TestOperation = { result: string; outcome: ToolEffectOutcome; record?: TestRunRecord; check?: ToolCheckVerdict }
+type TestOperation = { result: string; outcome: ToolEffectOutcome; record?: TestRunRecord; check?: ToolCheck }
 
-function checkOf(input: Input, op: TestOperation): ToolCheckVerdict | undefined {
+function checkOf(input: Input, op: TestOperation): ToolCheck | undefined {
   if (op.record === undefined || input.op === 'report') return undefined
-  if (op.outcome === 'failed') return 'failed'
-  return op.outcome === 'succeeded' && op.record.counts.passed > 0 ? 'passed' : undefined
+  if (op.outcome === 'failed') return { verdict: 'failed', dir: op.record.cwd }
+  return op.outcome === 'succeeded' && op.record.counts.passed > 0 ? { verdict: 'passed', dir: op.record.cwd } : undefined
 }
 
 export async function runTestOperation(input: Input, context: ToolUseContext, onProgress?: ToolCallProgress): Promise<TestOperation> {

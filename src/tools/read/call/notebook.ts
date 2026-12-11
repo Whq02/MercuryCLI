@@ -1,4 +1,7 @@
 import type { ToolUseContext } from '../../kit/tool.js'
+import { ownerFromToolUseContext } from '../../../engine/run-owner/resolveOwner.js'
+import { getCwd } from '../../../platform/files/cwd.js'
+import { noteWholeReadBack } from '../../../platform/verification/verificationState.js'
 import { isRemotePath, remoteShellPath } from '../../../platform/remote-file-target/target.js'
 import { getFileModificationTime } from '../../../platform/files/file.js'
 import { formatFileSize } from '../../../platform/text/format.js'
@@ -49,6 +52,7 @@ export async function readNotebookLane(
     limit: input.limit,
   })
   if (!isRemotePath(keyPath)) context.nestedMemoryAttachmentTriggers?.add(keyPath)
+  noteWholeReadBack(getCwd(), resolvedPath, ownerFromToolUseContext(context))
   return {
     data: {
       type: 'notebook',

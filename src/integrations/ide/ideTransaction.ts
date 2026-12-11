@@ -6,7 +6,7 @@ import { flagEnabled } from '../../platform/substrate/flagRegistry.js'
 import { getCwd } from '../../platform/files/cwd.js'
 import { projectHomeStore } from '../../platform/storage/projectHomeStores.js'
 import type { OwnerKey } from '../../engine/run-owner/ownerKey.js'
-import { workspaceVerifiable } from '../../platform/verification/verificationState.js'
+import { computeWorkingTreeDigest, unreadChangesOf, workspaceVerifiable } from '../../platform/verification/verificationState.js'
 import { findPythonProjectRoot } from './pythonProject.js'
 
 export function ideLoopEnabled(): boolean {
@@ -38,6 +38,12 @@ interface TxStepAuto {
   toolUseId: string
 }
 
+export interface TxCheck {
+  dir: string
+  tree: string | null
+  gate?: { id: string; minRuns: number }
+}
+
 export interface TxStep {
   kind: TxStepKind
   at: number
@@ -45,6 +51,7 @@ export interface TxStep {
   refs: string[]
   outcome: TxStepOutcome
   auto?: TxStepAuto
+  check?: TxCheck
 }
 
 export interface TxRecord {
@@ -106,6 +113,18 @@ const KIND_SET: ReadonlySet<string> = new Set(TX_STEP_KINDS)
 const OUTCOME_SET: ReadonlySet<string> = new Set(['ok', 'failed', 'indeterminate', 'info'])
 const VERDICT_SET: ReadonlySet<string> = new Set(['open', 'completed', 'failed', 'abandoned'])
 
+function decodeCheck(raw: unknown): TxCheck | undefined {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return undefined
+  const c = raw as Record<string, unknown>
+  if (typeof c.dir !== 'string' || (c.tree !== null && typeof c.tree !== 'string')) return undefined
+  const g = c.gate as Record<string, unknown> | null | undefined
+  const gate =
+    g !== null && typeof g === 'object' && typeof g.id === 'string' && typeof g.minRuns === 'number' && Number.isSafeInteger(g.minRuns) && g.minRuns > 1
+      ? { id: g.id, minRuns: g.minRuns }
+      : undefined
+  return { dir: c.dir, tree: c.tree, ...(gate ? { gate } : {}) }
+}
+
 function decodeStep(raw: unknown): TxStep | null {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return null
   const s = raw as Record<string, unknown>
@@ -117,6 +136,7 @@ function decodeStep(raw: unknown): TxStep | null {
     typeof (s.auto as Record<string, unknown>).toolUseId === 'string'
       ? { toolUseId: (s.auto as { toolUseId: string }).toolUseId }
       : undefined
+  const check = decodeCheck(s.check)
   return {
     kind: s.kind as TxStepKind,
     at: typeof s.at === 'number' ? s.at : 0,
@@ -127,6 +147,7 @@ function decodeStep(raw: unknown): TxStep | null {
         ? (s.outcome as TxStepOutcome)
         : 'info',
     ...(auto ? { auto } : {}),
+    ...(check ? { check } : {}),
   }
 }
 
@@ -283,6 +304,7 @@ export interface NoteStepOptions {
   outcome: TxStepOutcome
   from?: string
   auto?: TxStepAuto
+  check?: TxCheck
   getAppState?: () => unknown
 }
 
@@ -335,6 +357,7 @@ export async function noteStep(opts: NoteStepOptions): Promise<NoteStepResult> {
     refs,
     outcome: opts.outcome,
     ...(opts.auto !== undefined ? { auto: opts.auto } : {}),
+    ...(opts.check !== undefined ? { check: opts.check } : {}),
   })
   await persist(record, root)
   return { state: 'ok', record }
@@ -369,13 +392,65 @@ function shortStep(step: TxStep): string {
   return text.length > 100 ? `${text.slice(0, 99)}…` : text
 }
 
+function stepsSinceLastChange(record: TxRecord): TxStep[] {
+  return record.steps.slice(lastLandedChangeIndex(record.steps) + 1)
+}
+
+export function newestCheckSinceLastChange(record: TxRecord): TxStep | undefined {
+  return stepsSinceLastChange(record).findLast(isCheckStep)
+}
+
+function greenRunsOf(gateId: string, after: readonly TxStep[]): number {
+  let runs = 0
+  for (let i = after.length - 1; i >= 0; i--) {
+    const step = after[i]!
+    if (step.check?.gate?.id !== gateId) continue
+    if (step.outcome !== 'ok') break
+    runs++
+  }
+  return runs
+}
+
+function evidenceGapOf(check: TxStep, after: readonly TxStep[]): string | null {
+  if (check.outcome === 'failed') {
+    return `the newest check since the last change failed (${shortStep(check)}) — fix the cause and run it again, or finish with verdict "failed"`
+  }
+  const evidence = check.check
+  if (evidence === undefined) {
+    return `the newest check since the last change (${shortStep(check)}) was recorded by an older build, which kept no evidence with it — run it again`
+  }
+  if (evidence.gate !== undefined) {
+    const runs = greenRunsOf(evidence.gate.id, after)
+    if (runs < evidence.gate.minRuns) {
+      return `the newest check since the last change is run ${runs} of the ${evidence.gate.minRuns} green runs its gate ${evidence.gate.id} asks for (${shortStep(check)}) — run it again`
+    }
+  }
+  if (evidence.tree !== null) {
+    const now = computeWorkingTreeDigest(evidence.dir, { fresh: true })
+    if (now !== null && now !== evidence.tree) {
+      return `the files changed after the newest check ran (${shortStep(check)}), by something this record did not see — run the check again`
+    }
+  }
+  return null
+}
+
+function unreadWords(record: TxRecord): string {
+  const spell = (span: { start: number; end: number }): string => (span.start === span.end ? `${span.start}` : `${span.start}-${span.end}`)
+  const rows = unreadChangesOf(record.owner).map(({ path: file, missing }) => {
+    const local = path.relative(record.projectRoot, file)
+    const name = local.startsWith('..') || path.isAbsolute(local) ? file : local
+    return missing === null ? name : `${name} lines ${missing.slice(0, 4).map(spell).join(', ')}${missing.length > 4 ? ', …' : ''}`
+  })
+  return rows.length === 0 ? '' : `; not read back since it changed: ${rows.slice(0, 5).join('; ')}${rows.length > 5 ? `; and ${rows.length - 5} more` : ''}`
+}
+
 export function completionGapsFor(record: TxRecord): string[] {
   const last = lastLandedChangeIndex(record.steps)
   if (last === -1) {
     return ['no change has landed on this record — finish it with verdict "abandoned"; the next change starts a new record']
   }
   const anchor = record.steps[last]!
-  const after = record.steps.slice(last + 1)
+  const after = stepsSinceLastChange(record)
   const gaps: string[] = []
   if (!anchor.refs.some(ref => ref.startsWith(`${RECEIPT_REF_PREFIX}/`))) {
     gaps.push('the last change carries no mercury://receipt ref (a record from an older build) — finish it with verdict "abandoned"; the next change starts a new record')
@@ -384,10 +459,11 @@ export function completionGapsFor(record: TxRecord): string[] {
   if (!check) {
     const next = workspaceVerifiable(record.projectRoot, record.owner)
       ? "run the project's tests or build through Bash or Test; the result is recorded here by itself"
-      : 'Mercury finds no test or build setup here, so read each changed file back in full (Read without offset or limit), or run a check through Bash or Test; either is recorded here by itself'
+      : `Mercury finds no test or build setup here, so read each changed file back in full (Read without offset or limit, and the rest of a file too long for one Read), or run a check through Bash or Test; either is recorded here by itself${unreadWords(record)}`
     gaps.push(`no check has run since the last change (${shortStep(anchor)}) — ${next}`)
-  } else if (check.outcome === 'failed') {
-    gaps.push(`the newest check since the last change failed (${shortStep(check)}) — fix the cause and run it again, or finish with verdict "failed"`)
+  } else {
+    const gap = evidenceGapOf(check, after)
+    if (gap !== null) gaps.push(gap)
   }
   const failed = after.find(step => step.kind === 'apply' && (step.outcome === 'failed' || step.outcome === 'indeterminate'))
   if (failed) {

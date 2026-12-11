@@ -9,6 +9,8 @@ import { fileGeneration, recordDisplayedLines } from '../../engines/change-trans
 import { rememberAnchoredSnapshot } from '../../engines/change-transaction/snapshotRing.js'
 import { mintFileAnchor, mintRangeAnchor } from '../../engines/change-transaction/snapshotAnchor.js'
 import { ownerFromToolUseContext } from '../../../engine/run-owner/resolveOwner.js'
+import { getCwd } from '../../../platform/files/cwd.js'
+import { noteLinesReadBack } from '../../../platform/verification/verificationState.js'
 import { isRemotePath } from '../../../platform/remote-file-target/target.js'
 import { isMnemeFile } from '../../../sessions/memory-shapes/memoryFileDetection.js'
 import { FileTooLargeError, readFileInRange, type ReadFileRangeResult } from '../../../platform/files/readFileInRange.js'
@@ -189,11 +191,15 @@ export async function readTextLane(
   if (outlineBody !== null) {
     resultOutlineBodies.set(data, outlineBody)
   }
-  if (outlineBody === null && shown.count > 0) {
+  if (outlineBody === null) {
     const owner = ownerFromToolUseContext(context)
     const generation = fileGeneration(resolvedPath)
-    if (generation !== null) recordDisplayedLines(owner, resolvedPath, generation, lineOffset + 1, shown.content, input.lossless ? Infinity : MAX_DISPLAY_LINE_CHARS)
-    if (anchor !== undefined && (anchorPatchEnabled() || staleEditRecoveryEnabled())) rememberAnchoredSnapshot(owner, anchor, anchoredContent, resolvedPath)
+    const widest = input.lossless ? Infinity : MAX_DISPLAY_LINE_CHARS
+    noteLinesReadBack(getCwd(), resolvedPath, { generation, start: lineOffset + 1, rows: shown.content.split('\n').slice(0, shown.count), widest, total: totalLines }, owner)
+    if (shown.count > 0) {
+      if (generation !== null) recordDisplayedLines(owner, resolvedPath, generation, lineOffset + 1, shown.content, widest)
+      if (anchor !== undefined && (anchorPatchEnabled() || staleEditRecoveryEnabled())) rememberAnchoredSnapshot(owner, anchor, anchoredContent, resolvedPath)
+    }
   }
   return { data }
 }
