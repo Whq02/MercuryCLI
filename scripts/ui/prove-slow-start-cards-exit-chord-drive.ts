@@ -1,81 +1,25 @@
 #!/usr/bin/env bun
-import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { dirname, join } from 'node:path'
 import { atATime } from '../lib/atATime.ts'
-import { captureDriverOrExit, captureEngineEntry, noteProofSkip, resolveCaptureArgv0, vshotBudgetMs, vshotBudgetScale } from '../lib/captureDriver.ts'
-import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
-import { nodeBinPath } from '../lib/nodeBin.ts'
+import { captureDriverOrExit, noteProofSkip } from '../lib/captureDriver.ts'
+import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
-
-const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
-const distArg = process.argv.indexOf('--dist')
-const DIST = distArg < 0 ? join(REPO, 'dist', 'mercury.mjs') : resolve(process.argv[distArg + 1]!)
-if (!existsSync(DIST)) {
-  console.error('dist/mercury.mjs missing — run `bun run build.ts` first')
-  process.exit(1)
-}
+import { driveKept, place, type Kept, type KeptSend, type Place } from '../lib/windowDrive.ts'
 
 const driver = captureDriverOrExit()
-const ENGINE = captureEngineEntry(driver, REPO)
-const NODE = resolveCaptureArgv0(nodeBinPath(), driver)
 const HINT = 'SetupScreenHost in src/boot/setupScreens.tsx takes the exit chord for every start card and gives it an exit that shuts Mercury down; a card that calls useExitChord under it hands its own leave up and draws the notice in its own place, and the host draws it under a card that does not (useExitChordHold in src/screen/keys/useExitChord.ts)'
 const AGAIN = { c: 'press ctrl+c again to close Mercury', d: 'press ctrl+d again to close Mercury' }
 const KEY = { c: '\x03', d: '\x04' }
 const UNSEEN_KEY = 'proof-key-start-card-not-a-real-key-9d4c1e7a2b6f'
 const TRUST_LEFT = 'Setup stopped. Run mercury again to finish.'
-const EXIT_KEEPER = [
-  "const { spawnSync } = require('node:child_process')",
-  'const [exitFile, ...argv] = process.argv.slice(2)',
-  "const ran = spawnSync(process.execPath, argv, { stdio: 'inherit' })",
-  "require('node:fs').writeFileSync(exitFile, String(ran.status))",
-  '',
-].join('\n')
+type Send = KeptSend
+type Drive = Kept
 
-type Grid = Array<Array<{ c?: string }>>
-type CaptureOutput = { grid?: Grid; marks?: Array<{ label: string; grid: Grid }>; endReason?: string }
-type Send = { awaitText?: string; requireAwait?: boolean; awaitSettleTicks?: number; afterPrevTicks?: number; data: string; mark?: string }
-type Drive = { capture: CaptureOutput; frame: (label?: string) => string; code: number | null; text: string; exit: string }
-type Place = { dir: string; home: string; work: string }
-
-const textOf = (grid: Grid | undefined): string => (grid ?? []).map(row => row.map(cell => cell.c ?? ' ').join('').trimEnd()).join('\n')
 const tail = (text: string): string => text.split('\n').filter(Boolean).slice(-5).join(' / ')
 
 type Check = (label: string, ok: boolean, detail?: string) => void
-
-function baseEnv(home: string, extra: Record<string, string> = {}): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ...process.env }
-  for (const key of Object.keys(env)) {
-    if (/^MERCURY(?:_|$)|_API_KEY$|TOKEN|^ANTHROPIC_|^CI$|^NODE_ENV$|^NODE_OPTIONS$|^WT_SESSION$|^WT_PROFILE_ID$|^TERM_PROGRAM|^MSYSTEM$|^ConEmuANSI$|^AGENT$|^AI_AGENT$/.test(key)) delete env[key]
-  }
-  return {
-    ...env,
-    MERCURY_CONFIG_DIR: home,
-    MERCURY_CREDENTIAL_STORE: 'file',
-    MERCURY_LOCAL_PROBE_TARGETS: 'none',
-    MERCURY_DAEMON_DIR: join(home, 'daemon'),
-    MERCURY_DISABLE_NONESSENTIAL_TRAFFIC: '1',
-    MERCURY_NPM_REGISTRY_BASE: 'http://127.0.0.1:9',
-    MERCURY_BOOT_PREFLIGHT: '0',
-    MERCURY_TERMINAL_TITLE: '0',
-    MERCURY_VSHOT_BUDGET_SCALE: String(vshotBudgetScale()),
-    ANTHROPIC_API_KEY: FIXTURE_API_KEY,
-    ANTHROPIC_BASE_URL: 'http://127.0.0.1:9',
-    TERM: 'xterm-256color',
-    ...extra,
-  }
-}
-
-function place(scratch: string, name: string, seeded = true): Place {
-  const dir = join(scratch, name)
-  const home = join(dir, 'home')
-  const work = join(dir, 'work')
-  for (const d of [dir, home, work]) mkdirSync(d, { recursive: true })
-  if (seeded) seedFirstRun(home, [work])
-  return { dir, home, work }
-}
 
 const chord = (cardText: string, key: 'c' | 'd'): Send[] => [
   { awaitText: cardText, requireAwait: true, awaitSettleTicks: 4, data: KEY[key], mark: 'card' },
@@ -83,41 +27,7 @@ const chord = (cardText: string, key: 'c' | 'd'): Send[] => [
   { afterPrevTicks: 1, data: KEY[key], mark: 'second' },
 ]
 
-async function driveAt(at: Place, name: string, sends: Send[], opts: { argv?: string[]; env?: Record<string, string>; hostProfile?: string } = {}): Promise<Drive> {
-  const out = join(at.dir, `${name}-capture.json`)
-  const config = join(at.dir, `${name}-config.json`)
-  const keeper = join(at.dir, 'exit-keeper.cjs')
-  const exitFile = join(at.dir, `${name}-exit.txt`)
-  writeFileSync(keeper, EXIT_KEEPER)
-  writeFileSync(
-    config,
-    JSON.stringify({
-      argv: [NODE, keeper, exitFile, DIST, ...(opts.argv ?? [])],
-      cwd: at.work,
-      cols: 120,
-      rows: 40,
-      out,
-      total: 200,
-      ...(opts.hostProfile === undefined ? {} : { hostProfile: opts.hostProfile }),
-      sends,
-    }),
-  )
-  const ran = await new Promise<{ code: number | null; text: string }>(done => {
-    const child = spawn(driver.python, [ENGINE, config], { cwd: REPO, env: baseEnv(at.home, opts.env), windowsHide: true })
-    let text = ''
-    child.stdout.on('data', chunk => (text += String(chunk)))
-    child.stderr.on('data', chunk => (text += String(chunk)))
-    const timer = setTimeout(() => child.kill('SIGKILL'), vshotBudgetMs(90_000))
-    child.on('close', code => {
-      clearTimeout(timer)
-      done({ code, text })
-    })
-  })
-  const capture = existsSync(out) ? (JSON.parse(readFileSync(out, 'utf8')) as CaptureOutput) : {}
-  const marks = new Map((capture.marks ?? []).map(mark => [mark.label, textOf(mark.grid)] as const))
-  const exit = existsSync(exitFile) ? readFileSync(exitFile, 'utf8') : 'still running'
-  return { capture, frame: label => (label === undefined ? textOf(capture.grid) : (marks.get(label) ?? '')), exit, ...ran }
-}
+const driveAt = (at: Place, name: string, sends: Send[], opts: { argv?: string[]; env?: Record<string, string>; hostProfile?: string } = {}): Promise<Drive> => driveKept(at, name, sends, { ...opts, total: 200, budgetMs: 90_000 })
 
 const chordAt = (at: Place, name: string, cardText: string, key: 'c' | 'd', opts: { argv?: string[]; env?: Record<string, string>; hostProfile?: string } = {}): Promise<Drive> =>
   driveAt(at, name, chord(cardText, key), opts)
@@ -125,7 +35,7 @@ const chordAt = (at: Place, name: string, cardText: string, key: 'c' | 'd', opts
 function leaves(check: Check, run: Drive, card: string, cardText: string, key: 'c' | 'd', hint: string): void {
   check(`${card} is on the screen`, run.frame('card').includes(cardText), `engine ${run.code}: ${run.text.slice(-300)} · screen: ${tail(run.frame())}`)
   check(`after one ctrl+${key} it reads "${AGAIN[key]}"`, run.frame('after-first').includes(AGAIN[key]), `${tail(run.frame('after-first'))} — ${hint}`)
-  check(`after the second ctrl+${key} Mercury has ended`, run.capture.endReason === 'eof', `endReason ${run.capture.endReason} — ${hint}`)
+  check(`after the second ctrl+${key} Mercury has ended`, run.endReason === 'eof', `endReason ${run.endReason} — ${hint}`)
 }
 
 const SECTIONS_AT_ONCE = 3
@@ -175,7 +85,7 @@ const SECTIONS: Array<{ title: string; drive: (check: Check) => Promise<void> }>
       mkdirSync(dirname(settings), { recursive: true })
       writeFileSync(settings, '{}\n')
       const sealed = await chordAt(at, 'sealed', 'New Session', 'c')
-      check('a first start seals the project settings and reaches the launcher', sealed.frame('card').includes('New Session') && sealed.capture.endReason === 'eof', `engine ${sealed.code}: ${sealed.text.slice(-300)} · screen: ${tail(sealed.frame())}`)
+      check('a first start seals the project settings and reaches the launcher', sealed.frame('card').includes('New Session') && sealed.endReason === 'eof', `engine ${sealed.code}: ${sealed.text.slice(-300)} · screen: ${tail(sealed.frame())}`)
       writeFileSync(settings, JSON.stringify({ environment: { values: { START_CARD_PROOF: '1' } } }))
       const cardText = 'Project settings changed'
       const run = await chordAt(at, 'changed', cardText, 'c')
@@ -216,7 +126,7 @@ const SECTIONS: Array<{ title: string; drive: (check: Check) => Promise<void> }>
         const at = place(SCRATCH, `trust-${index}`, false)
         seedFirstRun(at.home, [])
         const run = await driveAt(at, 'trust', way.sends)
-        check(`${way.name}: the trust card is on the screen and Mercury ends`, run.frame('card').includes(cardText) && run.capture.endReason === 'eof', `engine ${run.code}: ${run.text.slice(-300)} · endReason ${run.capture.endReason} · screen: ${tail(run.frame())} — ${HINT}`)
+        check(`${way.name}: the trust card is on the screen and Mercury ends`, run.frame('card').includes(cardText) && run.endReason === 'eof', `engine ${run.code}: ${run.text.slice(-300)} · endReason ${run.endReason} · screen: ${tail(run.frame())} — ${HINT}`)
         check(`${way.name}: it leaves with "${TRUST_LEFT}"`, run.frame().includes(TRUST_LEFT), `${tail(run.frame())} — ${HINT}`)
         left.push(run.exit)
       }

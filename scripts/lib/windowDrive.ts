@@ -1,10 +1,10 @@
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { builtDist } from './builtProduct.ts'
-import { captureDriverOrExit, captureEngineEntry, vshotBudgetMs } from './captureDriver.ts'
-import { seedFirstRun } from './firstRunSeed.ts'
+import { captureDriverOrExit, captureEngineEntry, resolveCaptureArgv0, vshotBudgetMs, vshotBudgetScale } from './captureDriver.ts'
+import { FIXTURE_API_KEY, seedFirstRun } from './firstRunSeed.ts'
 import { nodeBinPath } from './nodeBin.ts'
 
 const ROOT = resolve(import.meta.dir, '../..')
@@ -94,5 +94,80 @@ export async function driveWindow(at: WindowHome, argv: string[], steps: WindowS
       const mark = payload.marks?.find(candidate => candidate.label === label)
       return mark ? text(mark.grid) : ''
     },
+  }
+}
+
+const EXIT_KEEPER = [
+  "const { spawnSync } = require('node:child_process')",
+  'const [exitFile, ...argv] = process.argv.slice(2)',
+  "const ran = spawnSync(process.execPath, argv, { stdio: 'inherit' })",
+  "require('node:fs').writeFileSync(exitFile, String(ran.status))",
+  '',
+].join('\n')
+
+export type Place = { dir: string; home: string; work: string }
+export type KeptSend = { awaitText?: string; awaitPattern?: string; requireAwait?: boolean; awaitSettleTicks?: number; afterPrevTicks?: number; data: string; mark?: string }
+export type Kept = { endReason: string | undefined; frame: (label?: string) => string; seen: (words: string) => boolean; code: number | null; text: string; exit: string }
+
+export function place(scratch: string, name: string, seeded = true): Place {
+  const dir = join(scratch, name)
+  const home = join(dir, 'home')
+  const work = join(dir, 'work')
+  for (const d of [dir, home, work]) mkdirSync(d, { recursive: true })
+  if (seeded) seedFirstRun(home, [work])
+  return { dir, home, work }
+}
+
+export function personEnv(home: string, extra: Record<string, string> = {}): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env }
+  for (const key of Object.keys(env)) {
+    if (/^MERCURY(?:_|$)|_API_KEY$|TOKEN|^ANTHROPIC_|^CI$|^NODE_ENV$|^NODE_OPTIONS$|^WT_SESSION$|^WT_PROFILE_ID$|^TERM_PROGRAM|^MSYSTEM$|^ConEmuANSI$|^AGENT$|^AI_AGENT$/.test(key)) delete env[key]
+  }
+  return {
+    ...env,
+    MERCURY_CONFIG_DIR: home,
+    MERCURY_CREDENTIAL_STORE: 'file',
+    MERCURY_LOCAL_PROBE_TARGETS: 'none',
+    MERCURY_DAEMON_DIR: join(home, 'daemon'),
+    MERCURY_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+    MERCURY_NPM_REGISTRY_BASE: 'http://127.0.0.1:9',
+    MERCURY_BOOT_PREFLIGHT: '0',
+    MERCURY_TERMINAL_TITLE: '0',
+    MERCURY_VSHOT_BUDGET_SCALE: String(vshotBudgetScale()),
+    ANTHROPIC_API_KEY: FIXTURE_API_KEY,
+    ANTHROPIC_BASE_URL: 'http://127.0.0.1:9',
+    TERM: 'xterm-256color',
+    ...extra,
+  }
+}
+
+export async function driveKept(at: Place, name: string, sends: KeptSend[], opts: { argv?: string[]; env?: Record<string, string>; hostProfile?: string; total: number; budgetMs: number }): Promise<Kept> {
+  const driver = captureDriverOrExit()
+  const out = join(at.dir, `${name}-capture.json`)
+  const config = join(at.dir, `${name}-config.json`)
+  const keeper = join(at.dir, 'exit-keeper.cjs')
+  const exitFile = join(at.dir, `${name}-exit.txt`)
+  writeFileSync(keeper, EXIT_KEEPER)
+  writeFileSync(config, JSON.stringify({ argv: [resolveCaptureArgv0(nodeBinPath(), driver), keeper, exitFile, builtDist(), ...(opts.argv ?? [])], cwd: at.work, cols: 120, rows: 40, out, total: opts.total, ...(opts.hostProfile === undefined ? {} : { hostProfile: opts.hostProfile }), sends }))
+  const ran = await new Promise<{ code: number | null; text: string }>(done => {
+    const child = spawn(driver.python, [captureEngineEntry(driver, ROOT), config], { cwd: ROOT, env: personEnv(at.home, opts.env), windowsHide: true })
+    let said = ''
+    child.stdout.on('data', chunk => (said += String(chunk)))
+    child.stderr.on('data', chunk => (said += String(chunk)))
+    const timer = setTimeout(() => child.kill('SIGKILL'), vshotBudgetMs(opts.budgetMs))
+    child.on('close', code => {
+      clearTimeout(timer)
+      done({ code, text: said })
+    })
+  })
+  const capture = existsSync(out) ? (JSON.parse(readFileSync(out, 'utf8')) as Partial<Payload>) : {}
+  const last = text(capture.grid ?? [])
+  const marks = new Map((capture.marks ?? []).map(mark => [mark.label, text(mark.grid)] as const))
+  return {
+    endReason: capture.endReason,
+    frame: label => (label === undefined ? last : (marks.get(label) ?? '')),
+    seen: words => [...marks.values(), last].some(shown => shown.includes(words)),
+    exit: existsSync(exitFile) ? readFileSync(exitFile, 'utf8') : 'still running',
+    ...ran,
   }
 }

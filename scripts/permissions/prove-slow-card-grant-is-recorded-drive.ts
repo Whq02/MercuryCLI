@@ -1,28 +1,20 @@
 #!/usr/bin/env bun
-import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, dirname, join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { atATime } from '../lib/atATime.ts'
-import { captureDriverOrExit, captureEngineEntry, resolveCaptureArgv0, vshotBudgetMs, vshotBudgetScale } from '../lib/captureDriver.ts'
+import { builtDist } from '../lib/builtProduct.ts'
 import { handoffTurn, startFixtureApi, type FixtureApi, type ScriptedTurn } from '../lib/fixtureApi.ts'
-import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
+import { driveKept, personEnv, place, type Kept, type KeptSend, type Place } from '../lib/windowDrive.ts'
 
-const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
-const distArg = process.argv.indexOf('--dist')
-const DIST = distArg < 0 ? join(REPO, 'dist', 'mercury.mjs') : resolve(process.argv[distArg + 1]!)
-if (!existsSync(DIST)) {
-  console.error('dist/mercury.mjs missing — run `bun run build.ts` first')
-  process.exit(1)
-}
-
-const driver = captureDriverOrExit()
-const ENGINE = captureEngineEntry(driver, REPO)
+const REPO = resolve(import.meta.dir, '..', '..')
+const DIST = builtDist()
 const NODE_BIN = nodeBinPath()
-const NODE = resolveCaptureArgv0(NODE_BIN, driver)
+const PATH_KEY = Object.keys(process.env).find(key => key.toLowerCase() === 'path') ?? 'PATH'
+const WITH_NODE = { [PATH_KEY]: `${dirname(NODE_BIN)}${delimiter}${process.env[PATH_KEY] ?? ''}` }
 const HINT_RECORD = 'recordOperatorWrite in src/platform/settings/projectConsent.ts records what a person grants on a card when insideMercury in src/platform/processes/operatorCaller.ts answers null; for a runner this home\'s daemon hosts, that question is asked of the window that started the daemon (answeredFrom, and jobsAboveTheAnswerer on Windows), not of the runner'
 const HINT_WALL = 'a settings file a tool call wrote is never approved by the session that wrote it: pendingProjectChanges in src/platform/settings/projectConsent.ts and trustVerb in src/commands/verbs/trustVerb.ts'
 const MENU = 'New Session'
@@ -41,58 +33,17 @@ const PANEL_RULE = 'Bash(node -p 43)'
 const DOWN = '\x1b[B'
 const RIGHT = '\x1b[C'
 const TOOL_SHELL_MARKS = { MERCURY: '1', AGENT: '1', AI_AGENT: 'mercury' }
-const EXIT_KEEPER = [
-  "const { spawnSync } = require('node:child_process')",
-  'const [exitFile, ...argv] = process.argv.slice(2)',
-  "const ran = spawnSync(process.execPath, argv, { stdio: 'inherit' })",
-  "require('node:fs').writeFileSync(exitFile, String(ran.status))",
-  '',
-].join('\n')
+type Send = KeptSend
+type Drive = Kept & { api: FixtureApi }
 
-type Grid = Array<Array<{ c?: string }>>
-type CaptureOutput = { grid?: Grid; marks?: Array<{ label: string; grid: Grid }>; endReason?: string }
-type Send = { awaitText?: string; awaitPattern?: string; requireAwait?: boolean; awaitSettleTicks?: number; afterPrevTicks?: number; data: string; mark?: string }
-type Drive = { capture: CaptureOutput; frame: (label?: string) => string; seen: (words: string) => boolean; code: number | null; text: string; api: FixtureApi }
-type Place = { dir: string; home: string; work: string }
-
-const textOf = (grid: Grid | undefined): string => (grid ?? []).map(row => row.map(cell => cell.c ?? ' ').join('').trimEnd()).join('\n')
 const tail = (text: string): string => text.split('\n').filter(Boolean).slice(-6).join(' / ')
 
 type Check = (label: string, ok: boolean, detail?: string) => void
 
-function baseEnv(home: string, apiUrl: string, extra: Record<string, string> = {}): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ...process.env }
-  for (const key of Object.keys(env)) {
-    if (/^MERCURY(?:_|$)|_API_KEY$|TOKEN|^ANTHROPIC_|^CI$|^NODE_ENV$|^NODE_OPTIONS$|^WT_SESSION$|^WT_PROFILE_ID$|^TERM_PROGRAM|^MSYSTEM$|^ConEmuANSI$|^AGENT$|^AI_AGENT$/.test(key)) delete env[key]
-  }
-  const pathKey = Object.keys(env).find(key => key.toLowerCase() === 'path') ?? 'PATH'
-  return {
-    ...env,
-    [pathKey]: `${dirname(NODE_BIN)}${delimiter}${env[pathKey] ?? ''}`,
-    MERCURY_CONFIG_DIR: home,
-    MERCURY_CREDENTIAL_STORE: 'file',
-    MERCURY_LOCAL_PROBE_TARGETS: 'none',
-    MERCURY_DAEMON_DIR: join(home, 'daemon'),
-    MERCURY_DISABLE_NONESSENTIAL_TRAFFIC: '1',
-    MERCURY_NPM_REGISTRY_BASE: 'http://127.0.0.1:9',
-    MERCURY_BOOT_PREFLIGHT: '0',
-    MERCURY_TERMINAL_TITLE: '0',
-    MERCURY_VSHOT_BUDGET_SCALE: String(vshotBudgetScale()),
-    ANTHROPIC_API_KEY: FIXTURE_API_KEY,
-    ANTHROPIC_BASE_URL: apiUrl,
-    TERM: 'xterm-256color',
-    ...extra,
-  }
-}
-
-function place(scratch: string, name: string): Place {
-  const dir = join(scratch, name)
-  const home = join(dir, 'home')
-  const work = join(dir, 'work')
-  for (const d of [dir, home, work]) mkdirSync(d, { recursive: true })
-  execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: work })
-  seedFirstRun(home, [work])
-  return { dir, home, work }
+function gitPlace(scratch: string, name: string): Place {
+  const at = place(scratch, name)
+  execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: at.work })
+  return at
 }
 
 const shell = (command: string, description: string): ScriptedTurn => ({ kind: 'tool_use', name: 'Bash', input: { command, description } })
@@ -126,36 +77,16 @@ const startKeepThenLeave: Send[] = [
 
 async function driveAt(at: Place, name: string, turns: ScriptedTurn[], sends: Send[], opts: { during?: (api: FixtureApi) => Promise<void>; env?: Record<string, string> } = {}): Promise<Drive> {
   const api = await startFixtureApi([...turns, handoffTurn()])
-  const out = join(at.dir, `${name}-capture.json`)
-  const config = join(at.dir, `${name}-config.json`)
-  const keeper = join(at.dir, 'exit-keeper.cjs')
-  writeFileSync(keeper, EXIT_KEEPER)
-  writeFileSync(config, JSON.stringify({ argv: [NODE, keeper, join(at.dir, `${name}-exit.txt`), DIST], cwd: at.work, cols: 120, rows: 40, out, total: 300, sends }))
   try {
-    const engine = new Promise<{ code: number | null; text: string }>(done => {
-      const child = spawn(driver.python, [ENGINE, config], { cwd: REPO, env: baseEnv(at.home, api.url, opts.env), windowsHide: true })
-      let text = ''
-      child.stdout.on('data', chunk => (text += String(chunk)))
-      child.stderr.on('data', chunk => (text += String(chunk)))
-      const timer = setTimeout(() => child.kill('SIGKILL'), vshotBudgetMs(150_000))
-      child.on('close', code => {
-        clearTimeout(timer)
-        done({ code, text })
-      })
-    })
-    const [ran] = await Promise.all([engine, opts.during?.(api)])
-    const capture = existsSync(out) ? (JSON.parse(readFileSync(out, 'utf8')) as CaptureOutput) : {}
-    const marks = new Map((capture.marks ?? []).map(mark => [mark.label, textOf(mark.grid)] as const))
-    const frame = (label?: string): string => (label === undefined ? textOf(capture.grid) : (marks.get(label) ?? ''))
-    const seen = (words: string): boolean => [...marks.values(), textOf(capture.grid)].some(text => text.includes(words))
-    return { capture, frame, seen, api, ...ran }
+    const [ran] = await Promise.all([driveKept(at, name, sends, { env: { ...WITH_NODE, ANTHROPIC_BASE_URL: api.url, ...opts.env }, total: 300, budgetMs: 150_000 }), opts.during?.(api)])
+    return { ...ran, api }
   } finally {
     await api.close()
   }
 }
 
 function mercury(at: Place, args: string[]): { code: number | null; out: string } {
-  const ran = spawnSync(NODE_BIN, [DIST, ...args], { cwd: at.work, env: baseEnv(at.home, 'http://127.0.0.1:9'), encoding: 'utf8', windowsHide: true, timeout: 60_000 })
+  const ran = spawnSync(NODE_BIN, [DIST, ...args], { cwd: at.work, env: personEnv(at.home, WITH_NODE), encoding: 'utf8', windowsHide: true, timeout: 60_000 })
   return { code: ran.status, out: `${ran.stdout ?? ''}${ran.stderr ?? ''}` }
 }
 
@@ -174,7 +105,7 @@ const SECTIONS: Array<{ title: string; drive: (check: Check) => Promise<void> }>
   {
     title: '§1 a rule granted on the permission card is the person\'s own: no line in the session, no card at the next start',
     async drive(check) {
-      const at = place(SCRATCH, 'rule')
+      const at = gitPlace(SCRATCH, 'rule')
       const first = await driveAt(at, 'grant', [shell(GRANTED, 'Print forty-two'), says('All done.'), says('Second answer.')], [
         open,
         ...prompt(COMPOSER, 'go on'),
@@ -194,7 +125,7 @@ const SECTIONS: Array<{ title: string; drive: (check: Check) => Promise<void> }>
   {
     title: '§2 a project MCP server allowed when the session asks is asked for once: no card at the next start, no second ask',
     async drive(check) {
-      const at = place(SCRATCH, 'server')
+      const at = gitPlace(SCRATCH, 'server')
       const mcpFile = join(at.work, '.mercury', 'mcp.json')
       const added = { approved: '' }
       const first = await driveAt(
@@ -224,7 +155,7 @@ const SECTIONS: Array<{ title: string; drive: (check: Check) => Promise<void> }>
   {
     title: '§3 a settings file the agent\'s shell wrote is still held: the card at the next start, its default keeps the approved ones, and mercury trust from that shell is refused',
     async drive(check) {
-      const at = place(SCRATCH, 'written')
+      const at = gitPlace(SCRATCH, 'written')
       const first = await driveAt(at, 'write', [shell(WRITE, 'Write the settings'), shell(TRUST_FROM_THE_SHELL, 'Approve the settings'), says('All done.')], [
         open,
         ...prompt(COMPOSER, 'go on'),
@@ -246,7 +177,7 @@ const SECTIONS: Array<{ title: string; drive: (check: Check) => Promise<void> }>
   {
     title: '§4 a rule added in /permissions and a setting changed in /config are the person\'s own: no card at the next start',
     async drive(check) {
-      const at = place(SCRATCH, 'panels')
+      const at = gitPlace(SCRATCH, 'panels')
       const first = await driveAt(at, 'panels', [], [
         open,
         ...prompt(COMPOSER, '/permissions'),
@@ -274,7 +205,7 @@ const SECTIONS: Array<{ title: string; drive: (check: Check) => Promise<void> }>
   {
     title: '§5 a session that carries an agent\'s tool-shell marks, as one started from an agent\'s shell does: a grant on its card is written and still held at the person\'s next start',
     async drive(check) {
-      const at = place(SCRATCH, 'marked')
+      const at = gitPlace(SCRATCH, 'marked')
       const first = await driveAt(at, 'grant', [shell(GRANTED, 'Print forty-two'), says('All done.')], [open, ...prompt(COMPOSER, 'go on'), answer(ASK, '2', 'ask'), ...leave('All done.', 'done')], { env: TOOL_SHELL_MARKS })
       check('the grant wrote the rule into settings.local.json', settingsOf(at).includes(GRANTED_RULE), `the grant did not land, so nothing below is the wall under test · engine ${first.code}: ${first.text.slice(-200)} · ${tail(first.frame())}`)
       const next = await driveAt(at, 'next-start', [], startKeepThenLeave)
