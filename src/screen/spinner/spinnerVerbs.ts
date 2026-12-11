@@ -17,7 +17,7 @@ export function quicksilverMode(): QuicksilverMode {
 }
 
 export type SpinnerVerbTag = 'thinking' | 'responding' | 'preparing' | `after-${Exclude<ToolKind, 'crew'>}` | 'crew' | 'long'
-type VerbList = 'desert' | 'desert-phrases' | 'stock' | 'quicksilver' | 'quicksilver-code' | 'quicksilver-flow' | 'any' | SpinnerVerbTag
+type VerbList = 'desert' | 'desert-phrases' | 'quicksilver' | 'quicksilver-code' | 'quicksilver-flow' | 'any' | SpinnerVerbTag
 
 const verbData = memoize(() => {
   const lists = new Map<string, string[]>()
@@ -37,15 +37,14 @@ export function isQuicksilverLine(verb: string): boolean {
 
 function vocabulary(): { general: string[]; added: string[]; tagged: boolean } {
   const { of, quicksilver } = verbData()
-  const desertOn = flagEnv('MERCURY_DESERT_VERBS') !== '0'
   const mode = quicksilverMode()
-  const desert = desertOn ? [...of('desert'), ...of('desert-phrases')] : of('stock')
+  const desert = [...of('desert'), ...of('desert-phrases')]
   const builtIn = mode === 'off' ? desert : mode === 'only' ? quicksilver : [...desert, ...quicksilver]
   const setting = getInitialSettings().activity?.verbs
   const verbs = (setting?.verbs ?? []).map(verb => escapeControlCharacters(verb))
   if (setting?.mode === 'replace' && verbs.length > 0) return { general: verbs, added: [], tagged: false }
   const added = verbs
-  return { general: [...builtIn, ...added], added, tagged: desertOn && mode === 'mixed' }
+  return { general: [...builtIn, ...added], added, tagged: mode === 'mixed' }
 }
 
 const LONG_TURN_MS = 5 * 60_000
