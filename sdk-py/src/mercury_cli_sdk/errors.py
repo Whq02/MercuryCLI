@@ -89,7 +89,8 @@ class MercuryExitError(MercuryError):
         lines = _stderr_lines(exit)
         reason = lines[-1] if lines else fallback
         tail = f': {reason}' if reason else ''
-        super().__init__(f'mercury {door} {why} before {"an outcome row" if door == "run" else "the session was closed"}{tail}', exit)
+        library = ' (Mercury needs the libatomic library: install the package libatomic1 on Debian and Ubuntu with `apt-get install libatomic1`, libatomic on Fedora and RHEL)' if re.search(r'error while loading shared libraries: libatomic\.so\.1\b', exit.stderr) else ''
+        super().__init__(f'mercury {door} {why} before {"an outcome row" if door == "run" else "the session was closed"}{tail}{library}', exit)
         self.door = door
 
 
