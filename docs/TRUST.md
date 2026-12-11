@@ -101,9 +101,17 @@ removing one waits for you like any other change.
   Mercury session (a tool shell, a hook, anything a session started), and no
   permission rule, hook or mode answers the card. Other programs on your
   machine that run as you are outside it: they can change any file you can.
-  On macOS and Linux, a rule you grant on a permission card (`Yes, and don't
-  ask again`) is approved as you grant it; a settings file changed any other
-  way still waits for the card.
+  What you set through Mercury yourself is approved as you set it, and the
+  next start shows no card for it. That covers what you set with
+  `/permissions`, `/config` or the MCP server cards, and an approval you gave
+  an MCP server by name when Mercury rewrites it to carry the server's
+  definition. On macOS and Linux it also covers a rule you grant on a
+  permission card (`Yes, and don't ask again`) and a project MCP server you
+  allow when a session asks; on Windows those two are written and wait for the
+  card at the next start. Mercury takes these as yours when they come from
+  outside every Mercury session, and it does not tell your own window from
+  another program that runs as you. A settings file changed any other way (an
+  editor, a tool call, a checkout) is held as described above.
 - **A content you approved before comes back without a card.** Mercury keeps
   the content now approved and remembers the earlier ones by their digest, so
   switching between two branches asks once for each; a commit that restores one
