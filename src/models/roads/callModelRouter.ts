@@ -2,7 +2,7 @@ import type { CallModel, CallModelParams, CallModelStream } from './callModelCon
 import { API_ERROR_MESSAGE_PREFIX } from '../../engine/requests/apiErrorRows.js'
 import { APIUserAbortError } from '../../engine/request-parts/sdkErrors.js'
 import type { AssistantMessage, Message } from '../../engine/message-shapes/message.js'
-import { createAssistantAPIErrorMessage } from '../../engine/messages/messages.js'
+import { createAssistantAPIErrorMessage, createSystemMessage } from '../../engine/messages/messages.js'
 import { classifyModelRoute, type CallModelRoute } from './routeLaw.js'
 import { LIVE_LIST_FAMILIES, type ModelRouteVerdict } from './idSpaces.js'
 import { readCatalogueIfPending } from './catalogueOnDemand.js'
@@ -15,6 +15,10 @@ import { rosterRefusal } from '../catalogue/modelAllowlist.js'
 import { isAgyModel } from '../catalogue/agyModel.js'
 import { armedRelay, type RelayLink } from '../agent-host/remote/relayArm.js'
 import { sentOnOneCredential } from '../usage/spendCredential.js'
+import { getContextWindowForModel } from '../facts/capabilities.js'
+import { renderModelName } from '../catalogue/engineModel.js'
+import { noteProviderStatedWindow } from './providerStatedWindow.js'
+import { overflowSignalOf } from '../../engine/requests/overflowSignal.js'
 
 const ROUTE_CALLS: Record<Exclude<CallModelRoute, 'anthropic'>, () => Promise<CallModel>> = {
   zai: async () => (await import('./zai/zaiCallModel.js')).zaiCallModel,
@@ -153,5 +157,20 @@ async function* dispatchRoute(params: CallModelParams, withImages: (messages: re
   }
   const request = { ...params, messages: await withImages(params.messages) }
   const road = verdict.kind === 'unrecognised' || verdict.route === 'anthropic' ? homeLaneCall : await ROUTE_CALLS[verdict.route]()
-  yield* sentOnOneCredential(request.options.model, stampRows, road(request))
+  yield* sentOnOneCredential(request.options.model, stampRows, withinStatedWindow(request.options.model, road(request)))
+}
+
+async function* withinStatedWindow(model: string, lane: CallModelStream): CallModelStream {
+  for await (const row of lane) {
+    yield row
+    const overflow = row.type === 'assistant' ? overflowSignalOf(row) : null
+    const limit = overflow?.source === 'provider' ? overflow.limitTokens : undefined
+    if (limit === undefined) continue
+    const assumed = getContextWindowForModel(model)
+    if (!noteProviderStatedWindow(model, limit) || limit >= assumed) continue
+    yield createSystemMessage(
+      `The provider refused this request for length and stated a limit of ${limit.toLocaleString('en-US')} tokens for ${renderModelName(model)}, where ${assumed.toLocaleString('en-US')} was assumed. Mercury works within ${limit.toLocaleString('en-US')} tokens on this model and credential until it restarts; a higher plan at the provider raises it.`,
+      'warning',
+    )
+  }
 }

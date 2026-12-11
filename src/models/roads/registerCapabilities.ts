@@ -219,6 +219,10 @@ function createDefaultProviderCapabilities(): ProviderCapabilities {
       const { cerebrasContextWindowFor } = require('./cerebras/cerebrasCatalogue.js') as typeof import('./cerebras/cerebrasCatalogue.js')
       return cerebrasContextWindowFor(id)
     },
+    providerStatedWindow(model: string) {
+      const { providerStatedWindow } = require('./providerStatedWindow.js') as typeof import('./providerStatedWindow.js')
+      return providerStatedWindow(model)
+    },
     fireworksContextWindowFor(id: string) {
       const { fireworksContextWindowFor } = require('./fireworks/fireworksCatalogue.js') as typeof import('./fireworks/fireworksCatalogue.js')
       return fireworksContextWindowFor(id)

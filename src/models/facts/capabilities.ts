@@ -956,7 +956,7 @@ export function getModelInputCeiling(model: string, betas?: string[]): number {
   const base = baseResolveContextWindow(model, betas, 'default')
   const operator = operatorStatedWindow(model, base)
   const operatorDecides = operator !== undefined && operator.stated >= operator.floor
-  const window = operatorDecides ? operator.stated : base.effectiveWindow
+  const window = withinProviderStated(model, operatorDecides ? operator.stated : base.effectiveWindow)
   const rowMaximumApplies = operatorDecides || base.source === 'static-pin' || declaredRouteOf(model) === 'nous'
   const maximum = rowMaximumApplies ? rowInputMaximum(model) : undefined
   return maximum === undefined ? window : Math.min(maximum, window)
@@ -1409,11 +1409,17 @@ function operatorStatedWindow(model: string, base: ContextResolution): { stated:
   return { stated, floor }
 }
 
+function withinProviderStated(model: string, window: number): number {
+  const stated = providerCapabilities()?.providerStatedWindow(model)
+  return stated === undefined ? window : Math.min(window, stated)
+}
+
 export function resolveContextWindow(model: string, betas?: string[], requestedMode: ContextRequestedMode = 'default'): ContextResolution {
   const base = baseResolveContextWindow(model, betas, requestedMode)
   const operator = operatorStatedWindow(model, base)
-  if (operator === undefined) return base
-  return { ...base, effectiveWindow: Math.max(operator.stated, operator.floor), source: 'operator', pinAwaitingLive: false, fallbackReason: undefined }
+  const resolved: ContextResolution = operator === undefined ? base : { ...base, effectiveWindow: Math.max(operator.stated, operator.floor), source: 'operator', pinAwaitingLive: false, fallbackReason: undefined }
+  const effectiveWindow = withinProviderStated(model, resolved.effectiveWindow)
+  return effectiveWindow === resolved.effectiveWindow ? resolved : { ...resolved, effectiveWindow }
 }
 
 export function getModelMaxOutputTokens(model: string): { default: number; upperLimit: number } {
