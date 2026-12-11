@@ -1,6 +1,6 @@
 import { compatRoadCatalogue, fetchRoadModelsBody, type CompatRoadSnapshot } from '../openaicompat/compatRoadCatalogue.js'
 import { groqApiBase, resolveGroqApiKey } from './groqAccounts.js'
-import { GROQ_DISPLAY_PINS, GROQ_OBSERVED_AT, isGroqTextModelId, groqDisplayName, groqDisplayPin, groqWireId, groqQualifiedId } from '../../facts/pins/groqPins.js'
+import { GROQ_DISPLAY_PINS, GROQ_UNLISTED_PINS, GROQ_OBSERVED_AT, isGroqTextModelId, groqDisplayName, groqDisplayPin, groqWireId, groqQualifiedId } from '../../facts/pins/groqPins.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
 interface GroqLiveModel {
@@ -72,7 +72,7 @@ interface GroqCatalogueRow {
 type GroqCatalogueSource = { kind: 'live'; count: number; otherLines: number; fetchedAtMs: number } | { kind: 'pins' } | { kind: 'unread' }
 
 function groqPinRows(): GroqCatalogueRow[] {
-  return GROQ_DISPLAY_PINS.map(pin => ({ id: groqQualifiedId(pin.id), displayName: pin.displayName, observedAt: GROQ_OBSERVED_AT, contextWindow: pin.contextWindow, listedLive: false }))
+  return GROQ_UNLISTED_PINS.map(pin => ({ id: groqQualifiedId(pin.id), displayName: pin.displayName, observedAt: GROQ_OBSERVED_AT, contextWindow: pin.contextWindow, listedLive: false }))
 }
 
 export function groqCatalogueRows(env: NodeJS.ProcessEnv = hostEnv()): { rows: GroqCatalogueRow[]; source: GroqCatalogueSource } {

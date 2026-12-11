@@ -14,6 +14,7 @@ interface GroqDisplayPin {
   reasoning: 'included' | 'parsed' | 'none'
   efforts: readonly string[]
   images: boolean
+  listedOnly?: true
 }
 
 const base = { contextWindow: 131_072, images: false } as const
@@ -24,9 +25,10 @@ export const GROQ_DISPLAY_PINS: readonly GroqDisplayPin[] = [
   { ...base, id: 'qwen/qwen3.8-27b', displayName: 'Qwen 3.8 27B', outputMax: 16_384, reasoning: 'parsed', efforts: ['none', 'low', 'medium', 'high'], images: true, costInPerMtok: 0.8, costOutPerMtok: 4 },
   { ...base, id: 'minimaxai/minimax-m2.7', displayName: 'MiniMax M2.7', contextWindow: 196_608, outputMax: 131_072, reasoning: 'parsed', efforts: [] },
   { ...base, id: 'meta-models/muse-spark-open', displayName: 'Muse Spark Open', outputMax: 131_072, reasoning: 'parsed', efforts: ['low', 'medium', 'high', 'xhigh'], images: true },
-  { ...base, id: 'llama-3.3-70b-versatile', displayName: 'Llama 3.3 70B', outputMax: 32_768, reasoning: 'none', efforts: [] },
-  { ...base, id: 'llama-3.1-8b-instant', displayName: 'Llama 3.1 8B', outputMax: 131_072, reasoning: 'none', efforts: [] },
+  { ...base, id: 'llama-3.3-70b-versatile', displayName: 'Llama 3.3 70B', outputMax: 32_768, reasoning: 'none', efforts: [], listedOnly: true },
+  { ...base, id: 'llama-3.1-8b-instant', displayName: 'Llama 3.1 8B', outputMax: 131_072, reasoning: 'none', efforts: [], listedOnly: true },
 ]
+export const GROQ_UNLISTED_PINS: readonly GroqDisplayPin[] = GROQ_DISPLAY_PINS.filter(pin => pin.listedOnly !== true)
 
 export function isGroqModelId(model: string): boolean {
   return model.trim().toLowerCase().startsWith(GROQ_MODEL_PREFIX)
@@ -51,6 +53,11 @@ export function isGroqTextModelId(model: string): boolean {
 export function groqDisplayPin(id: string): GroqDisplayPin | undefined {
   const wire = groqWireId(id).toLowerCase()
   return GROQ_DISPLAY_PINS.find(pin => pin.id === wire)
+}
+
+export function groqUnlistedPin(id: string): GroqDisplayPin | undefined {
+  const wire = groqWireId(id).toLowerCase()
+  return GROQ_UNLISTED_PINS.find(pin => pin.id === wire)
 }
 
 export function groqDisplayName(id: string): string {
