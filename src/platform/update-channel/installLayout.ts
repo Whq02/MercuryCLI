@@ -1562,12 +1562,7 @@ const UNINSTALL_AFTER_EXIT_SCRIPT = [
   '  foreach ($p in $paths) { if ($p -and (Test-Path -LiteralPath $p)) { Remove-Item -LiteralPath $p -Recurse -Force -ErrorAction SilentlyContinue; if (Test-Path -LiteralPath $p) { $left++ } } }',
   '  if ($left -eq 0) { break }',
   '}',
-  "$held = @($env:MERCURY_UNINSTALL_HELD -split '\\|' | Where-Object { $_ })",
-  'for ($i = 0; $i -lt 2880 -and $held.Count -gt 0; $i++) {',
-  '  foreach ($p in $held) { Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue }',
-  '  $held = @($held | Where-Object { Test-Path -LiteralPath $_ })',
-  '  if ($held.Count -gt 0) { Start-Sleep -Seconds 30 }',
-  '}',
+  "foreach ($p in ($env:MERCURY_UNINSTALL_HELD -split '\\|')) { if ($p) { Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue } }",
   "foreach ($d in ($env:MERCURY_UNINSTALL_DIRS -split '\\|')) { if ($d -and (Test-Path -LiteralPath $d) -and -not (Get-ChildItem -LiteralPath $d -Force | Select-Object -First 1)) { Remove-Item -LiteralPath $d -Force -ErrorAction SilentlyContinue } }",
   'if ($env:MERCURY_UNINSTALL_READY) { Remove-Item -LiteralPath $env:MERCURY_UNINSTALL_READY -Force -ErrorAction SilentlyContinue }',
 ].join('\n')
@@ -1715,7 +1710,7 @@ export function formatUninstallReport(roots: LayoutRoots, report: UninstallRepor
   for (const path of [...shimSetPathsOf(roots), ...commands]) {
     const aside = report.setAside.find(row => row.path === path)
     if (report.removedSetMembers.includes(path)) lines.push(`removed: ${path}`)
-    else if (aside?.watched === true) lines.push(`set aside as ${aside.aside} and removed once this command and any other Mercury window using it have ended (watched for a day): ${path}`)
+    else if (aside?.watched === true) lines.push(`set aside as ${aside.aside}, which another Mercury window is using; it is removed if that window has closed when this command ends, and otherwise is yours to delete: ${path}`)
     else if (aside !== undefined) lines.push(`set aside as ${aside.aside}, which is still in use — delete that file yourself once no Mercury window is using it: ${path}`)
     else if (report.afterExit.includes(path)) lines.push(`removed once this command has ended: ${path}`)
     else if (report.leftSetMembers.includes(path)) lines.push(`not removed (it could not be deleted) — delete it yourself: ${path}`)
