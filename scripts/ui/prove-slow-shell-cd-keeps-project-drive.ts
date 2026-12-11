@@ -27,6 +27,9 @@ function dump(label: string, rows: string[] | undefined): void {
 
 const ENTER_SCRATCH = 'Enter the scratch folder'
 const PRINT_FOLDER = 'Leave a marker in the shell folder'
+const PAST_CARD_HOLD_MS = 1000
+const SHIFT_TAB = '\x1b[Z'
+const AMEND = 'tell Mercury what to do next'
 const MARKER = 'here.txt'
 const CLOSING = 'All done here.'
 const FILE = 'notes.txt'
@@ -46,9 +49,11 @@ const run = await runArtifactArena({
   sends: [
     { awaitText: 'Type a prompt', text: 'go' },
     { awaitText: '❯ go', text: '\r' },
-    { awaitText: ENTER_SCRATCH, afterPrevMs: 600, text: '1' },
-    { awaitText: 'make this edit', afterPrevMs: 600, text: '1' },
-    { awaitText: PRINT_FOLDER, afterPrevMs: 600, text: '1' },
+    { awaitText: ENTER_SCRATCH, settleMs: PAST_CARD_HOLD_MS, text: SHIFT_TAB },
+    { awaitText: ENTER_SCRATCH, settleMs: 300, text: '1' },
+    { awaitText: 'make this edit', settleMs: 0, text: SHIFT_TAB },
+    { awaitText: 'make this edit', settleMs: PAST_CARD_HOLD_MS, text: '1' },
+    { awaitText: PRINT_FOLDER, settleMs: PAST_CARD_HOLD_MS, text: '1' },
     { awaitText: [CLOSING, 'ready', 'files ·'], afterPrevMs: 1000, text: '' },
   ],
   anchor: null,
@@ -59,10 +64,12 @@ const run = await runArtifactArena({
 try {
   const project = basename(run.paths.cwd)
   const sent = run.sendLog.map(s => Buffer.from(s.b64, 'base64').toString('latin1'))
-  check('the drive delivered every send (three cards answered, the turn settled)', sent.length === 6, `not every card was answered and the turn settled; check the Bash and Edit permission cards in src/permissions/cards and the arena driver output. ${sent.length} sends: ${JSON.stringify(sent)} · ${run.driverOut.slice(-300)}`)
-  const editCard = run.sendLog[3]?.screen
-  const pwdCard = run.sendLog[4]?.screen
-  const settled = run.sendLog[5]?.screen
+  check('the drive delivered every send (three cards answered, the turn settled)', sent.length === 8, `not every card was answered and the turn settled; check the Bash and Edit permission cards in src/permissions/cards and the arena driver output. ${sent.length} sends: ${JSON.stringify(sent)} · ${run.driverOut.slice(-300)}`)
+  check('shift+Tab on the first Bash card after its hold opens no amend line: the amend line answers Tab alone, and the 1 that followed answered the card', run.sendLog[2] !== undefined && !flat(run.sendLog[3]?.screen ?? []).includes(AMEND) && run.sendLog[4] !== undefined, "shift+Tab is the chat's mode key; the option list's amend toggle must answer Tab alone: the Tab test in src/screen/select/useSelectInput.ts")
+  check('shift+Tab as the Edit card paints opens nothing and grants nothing: the card, with no amend line, was still there for the 1 that answered it', run.sendLog[4] !== undefined && flat(run.sendLog[5]?.screen ?? []).includes('make this edit') && !flat(run.sendLog[5]?.screen ?? []).includes(AMEND), "a key meant for the chat must not answer a card as it arrives; the file card's shift+Tab approves every edit for the session: useKeysHeldPastFirstPaint in src/permissions/cards/cardArrival.ts")
+  const editCard = run.sendLog[5]?.screen
+  const pwdCard = run.sendLog[6]?.screen
+  const settled = run.sendLog[7]?.screen
   dump('edit-card', editCard)
   dump('pwd-card', pwdCard)
   dump('settled', settled)

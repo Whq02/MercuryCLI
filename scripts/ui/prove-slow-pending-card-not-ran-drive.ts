@@ -2,7 +2,7 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { posixPtyDriverOrSkip } from '../lib/captureDriver.ts'
-import { grabScreens, requireDist, runArtifactArena, sendStamp } from '../streaming/artifactArena.ts'
+import { firstPtyVisibility, grabScreens, requireDist, runArtifactArena, sendStamp } from '../streaming/artifactArena.ts'
 
 posixPtyDriverOrSkip('pending-card-not-ran-drive')
 requireDist()
@@ -28,6 +28,7 @@ const RUNNING = /Running 1 bash command/
 const WAITS = 'waiting for your answer'
 const BLOCKED = /Blocked 1 bash command/
 const DECLINED = 'The operator declined this tool call'
+const HOLD_CAUSE = "a key meant for the chat must not answer a card as it arrives: every card drops the keys that answer it until a short time after its first paint: useKeysHeldPastFirstPaint in src/permissions/cards/cardArrival.ts"
 
 const flat = (rows: string[]): string => rows.map(r => r.replace(/\s+$/, '')).join('\n')
 const transcriptRow = (rows: string[]): string => rows.find(r => /bash command/i.test(r))?.trim() ?? '(no bash-command row on the frame)'
@@ -49,6 +50,9 @@ const run = await runArtifactArena({
     'after:hello:400:\\r',
     `after:${NEEDLE}:1500:${CTRL_F}`,
     `after:${NEEDLE}:4500:${ESC}`,
+    { awaitText: NEEDLE, settleMs: 0, text: '' },
+    { awaitText: NEEDLE, settleMs: 0, afterPrevMs: 100, text: '\r' },
+    ...['n', '\x1b', 'y'].map(text => ({ awaitText: NEEDLE, settleMs: 0, afterPrevMs: 20, text })),
     { awaitText: ['Blocked 1 bash command', DECLINED, 'Done.', 'ready'], awaitAbsent: NEEDLE, text: '' },
   ],
   anchor: { needle: NEEDLE, atMs: 8000 },
@@ -57,14 +61,18 @@ const run = await runArtifactArena({
   keep: true,
 })
 try {
-  const chord = run.sendLog.find(s => Buffer.from(s.b64, 'base64').toString('latin1') === '\x06')
-  const esc = run.sendLog.find(s => Buffer.from(s.b64, 'base64').toString('latin1') === '\x1b')
+  const chord = run.sendLog.find(s => s.step === undefined && Buffer.from(s.b64, 'base64').toString('latin1') === '\x06')
+  const esc = run.sendLog.find(s => s.step === undefined && Buffer.from(s.b64, 'base64').toString('latin1') === '\x1b')
   check('the card painted its question and both witnessed sends were delivered', chord !== undefined && esc !== undefined, run.driverOut.slice(-300))
   if (chord !== undefined && esc !== undefined) {
     const [open] = grabScreens(run, 120, 50, [sendStamp(run, chord) + 600])
     const openRows = open!.rows
     dump('card-open', openRows)
     const openText = flat(openRows)
+    const painted = firstPtyVisibility(run.ptyReads, NEEDLE.replace(/\s+/g, ''), 0)
+    const held = run.sendLog.filter(s => s.step !== undefined).slice(0, 5)
+    const afterPaint = (index: number): string => (painted === undefined || held[index] === undefined ? '?' : String(Math.round(held[index]!.sent - painted.ts)))
+    check(`Enter, n, Esc and y pressed ${afterPaint(1)}–${afterPaint(4)} ms after the paint answer nothing: the card still waits at the ctrl+f`, held.length === 5 && openText.includes(NEEDLE), `${HOLD_CAUSE}. Keys sent: ${held.length}; the card ${openText.includes(NEEDLE) ? 'waited' : 'was gone'}`)
     check('the card is on the frame while the call waits', openText.includes(NEEDLE) && openText.includes(`touch ${MARKER}`), 'the permission card for the Bash call did not paint; check the Bash permission prompt in src/components and the arena fixture. row: ' + transcriptRow(openRows))
     check('the row above the waiting card does NOT say "Ran 1 bash command"', !RAN.test(openText), 'a waiting call is counted as ran; fix bashRan and the past/running choice in src/screen/messages/CollapsedReadSearchContent.tsx. row: ' + transcriptRow(openRows))
     check('the call reads as waiting for the answer, never as running', openText.includes(WAITS) && !RUNNING.test(openText), 'a call whose card is open should read "waiting for your answer" under its row and never Running 1 bash command; see the waiting words in src/screen/messages/AssistantToolUseMessage.tsx. row: ' + transcriptRow(openRows))
