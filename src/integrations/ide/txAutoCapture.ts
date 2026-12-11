@@ -10,7 +10,7 @@ import type { OwnerKey } from '../../engine/run-owner/ownerKey.js'
 import { subscribeEvidenceRecorded } from '../../platform/verification/verificationState.js'
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import {
-  appendTransactionStep, ideLoopEnabled, noteStep, openTransaction, openTransactionIdFor,
+  appendTransactionStep, ideLoopEnabled, isCheckKind, noteStep, openTransaction, openTransactionIdFor,
   resolveRoot, type TxRecord, type TxStep, type TxStepKind, type TxStepOutcome,
 } from './ideTransaction.js'
 
@@ -33,10 +33,11 @@ function classifyEffectStep(effect: ToolEffect): TxStepKind | null {
   }
 }
 
-function outcomeOf(effect: ToolEffect, ok: boolean): TxStepOutcome {
-  if (!ok || effect.outcome === 'failed') return 'failed'
+function outcomeOf(kind: TxStepKind, effect: ToolEffect, ok: boolean): TxStepOutcome {
+  if (!ok || effect.outcome === 'failed' || effect.check === 'failed') return 'failed'
   if (effect.outcome === 'indeterminate') return 'indeterminate'
   if (effect.outcome === 'no-change') return 'info'
+  if (isCheckKind(kind)) return effect.check === 'passed' ? 'ok' : 'info'
   return 'ok'
 }
 
@@ -115,7 +116,7 @@ function onTerminal(event: ToolTerminalEvent): void {
   const targets = [...(receipt?.intent.targetPaths ?? []), ...effect.changedPaths]
   if (targets.length && !targets.some(file => relativeInRoot(root, event.cwd, file) !== null)) return
   const paths = [...new Set(effect.changedPaths.map(file => relativeInRoot(root, event.cwd, file)).filter((file): file is string => file !== null))]
-  let outcome = outcomeOf(effect, event.ok)
+  let outcome = outcomeOf(kind, effect, event.ok)
   if (effect.operation === 'git.commit') outcome = 'info'
   if (kind === 'apply' && outcome === 'ok' && !paths.length) outcome = 'info'
   if (kind === 'apply' && outcome === 'ok' && !receipt) return

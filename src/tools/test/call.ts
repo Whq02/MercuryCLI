@@ -1,5 +1,5 @@
 import { isAbsolute, relative, resolve, sep, dirname } from 'node:path'
-import type { ToolCall, ToolEffectOutcome, ToolUseContext, ToolChecks } from '../kit/tool.js'
+import type { ToolCall, ToolCheckVerdict, ToolEffectOutcome, ToolUseContext, ToolChecks } from '../kit/tool.js'
 import { ownerFromToolUseContext } from '../../engine/run-owner/resolveOwner.js'
 import { getCwd } from '../../platform/files/cwd.js'
 import { expandPath } from '../../platform/files/path.js'
@@ -611,11 +611,25 @@ async function launchRunnerDebug(plan: {
   }
 }
 
+type TestOperation = { result: string; outcome: ToolEffectOutcome; record?: TestRunRecord; check?: ToolCheckVerdict }
+
+function checkOf(input: Input, op: TestOperation): ToolCheckVerdict | undefined {
+  if (op.record === undefined || input.op === 'report') return undefined
+  if (op.outcome === 'failed') return 'failed'
+  return op.outcome === 'succeeded' && op.record.counts.passed > 0 ? 'passed' : undefined
+}
+
+export async function runTestOperation(input: Input, context: ToolUseContext, onProgress?: ToolCallProgress): Promise<TestOperation> {
+  const op = await runOp(input, context, onProgress)
+  const check = checkOf(input, op)
+  return check === undefined ? op : { ...op, check }
+}
+
 export const testCall: ToolCall<Input, Output> = async (input, context, _canUseTool, _parentMessage, onProgress) => {
   const startedAt = Date.now()
-  let op: { result: string; outcome: ToolEffectOutcome; record?: TestRunRecord }
+  let op: TestOperation
   try {
-    op = await runOp(input, context, onProgress)
+    op = await runTestOperation(input, context, onProgress)
   } catch (err) {
     op = { result: `${input.op} failed: ${(err as Error).message}`, outcome: 'failed' }
   }
@@ -630,6 +644,7 @@ export const testCall: ToolCall<Input, Output> = async (input, context, _canUseT
     data: output,
     effect: {
       outcome: op.record && op.record.exitCode !== null && op.record.counts.failed > 0 && op.record.counts.errored === 0 && !op.record.verdictNote ? 'succeeded' : op.outcome,
+      ...(op.check !== undefined ? { check: op.check } : {}),
       operation: `test.${input.op}`,
       changedPaths: [],
       evidence: op.result.split('\n')[0]?.slice(0, 160) ?? '',
@@ -650,8 +665,6 @@ export const testCall: ToolCall<Input, Output> = async (input, context, _canUseT
     },
   }
 }
-
-export { runOp as runTestOperation }
 
 type Anchor = { from: string; root: string; selection: string | undefined; outside: boolean }
 

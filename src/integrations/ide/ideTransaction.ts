@@ -125,7 +125,7 @@ function decodeStep(raw: unknown): TxStep | null {
     outcome:
       typeof s.outcome === 'string' && OUTCOME_SET.has(s.outcome)
         ? (s.outcome as TxStepOutcome)
-        : 'ok',
+        : 'info',
     ...(auto ? { auto } : {}),
   }
 }
@@ -280,7 +280,7 @@ export interface NoteStepOptions {
   kind: TxStepKind
   summary: string
   refs?: string[]
-  outcome?: TxStepOutcome
+  outcome: TxStepOutcome
   from?: string
   auto?: TxStepAuto
   getAppState?: () => unknown
@@ -333,7 +333,7 @@ export async function noteStep(opts: NoteStepOptions): Promise<NoteStepResult> {
     at: Date.now(),
     summary: opts.summary.slice(0, SUMMARY_MAX),
     refs,
-    outcome: opts.outcome ?? 'ok',
+    outcome: opts.outcome,
     ...(opts.auto !== undefined ? { auto: opts.auto } : {}),
   })
   await persist(record, root)
@@ -356,9 +356,12 @@ export function lastLandedChangeIndex(steps: readonly TxStep[]): number {
   return steps.findLastIndex(step => step.kind === 'apply' && step.outcome === 'ok')
 }
 
+export function isCheckKind(kind: TxStepKind): boolean {
+  return kind === 'test' || kind === 'build' || kind === 'verify'
+}
+
 export function isCheckStep(step: TxStep): boolean {
-  return (step.kind === 'test' || step.kind === 'build' || step.kind === 'verify') &&
-    (step.outcome === 'ok' || step.outcome === 'failed')
+  return isCheckKind(step.kind) && (step.outcome === 'ok' || step.outcome === 'failed')
 }
 
 function shortStep(step: TxStep): string {
