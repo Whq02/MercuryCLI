@@ -1,6 +1,7 @@
 import { z } from 'zod/v4'
 import { computeRequests, externalCompute, type ComputeDeps } from '../../integrations/extension-services/compute.js'
 import { bankRequests, externalBank } from '../../integrations/extension-services/bank.js'
+import { stripBOM } from '../../platform/storage/jsonRead.js'
 
 const extensionRequest = z.discriminatedUnion('op', [
   z.strictObject({ version: z.literal(1), op: z.literal('context'), project: z.string().min(1) }),
@@ -35,7 +36,7 @@ export async function extensionApiCli(options: { json?: boolean }): Promise<numb
     if (!options.json) throw new Error('Use extension-api --json with one JSON request on stdin')
     const chunks: Buffer[] = []
     for await (const chunk of process.stdin) chunks.push(Buffer.from(chunk))
-    const result = await extensionApi(JSON.parse(Buffer.concat(chunks).toString('utf8')), controller.signal)
+    const result = await extensionApi(JSON.parse(stripBOM(Buffer.concat(chunks).toString('utf8'))), controller.signal)
     process.stdout.write(JSON.stringify({ version: 1, ok: true, result }) + '\n')
     return 0
   } catch (error) {

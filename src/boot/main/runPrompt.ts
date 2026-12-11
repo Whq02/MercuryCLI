@@ -2,6 +2,7 @@ import { writeSync } from 'node:fs'
 import type { AgentDefinition } from '../../crew/agents/agentDefinition.js'
 import { failCli, type RootOptions } from './cli.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
+import { stripBOM } from '../../platform/storage/jsonRead.js'
 
 export function refuseSwallowedPrompt({ opts, prompt, runMode, inputFormat, mainThreadAgentDefinition, cliName }: {
   opts: RootOptions
@@ -88,7 +89,7 @@ export function readStdinWithPeek(timeoutMs: number): Promise<string | null> {
       process.stdin.off('data', onData)
       process.stdin.off('end', onEnd)
       process.stdin.off('error', onError)
-      resolvePeek(chunks.length > 0 ? chunks.join('') : empty)
+      resolvePeek(chunks.length > 0 ? stripBOM(chunks.join('')) : empty)
     }
     const onEnd = (): void => finish('')
     const onError = (): void => finish(null)
