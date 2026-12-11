@@ -115,14 +115,16 @@ try {
 } catch {
 }
 check('the capture ran to its budget', status === 0, `vshot status ${status}\n${tail.slice(-600)}`, 'the capture did not finish; read the vshot output above and check the capture driver and dist/mercury.mjs')
-let payload: { marks?: Array<{ label: string; atMs?: number }> } = {}
+let payload: { marks?: Array<{ label: string; atMs?: number }>; grid?: Array<Array<{ c?: string }>> } = {}
 try {
   payload = JSON.parse(readFileSync(outPath, 'utf8'))
 } catch {
 }
 const marks = payload.marks ?? []
 const chatReady = marks.find(m => m.label === 'chat-ready')
+const finalFrame = (payload.grid ?? []).map(row => row.map(cell => cell.c ?? ' ').join('').trimEnd()).filter(row => row !== '')
 check('the chat was on screen (the composer placeholder painted)', chatReady !== undefined, JSON.stringify(marks.map(m => m.label)), 'the chat never reached the composer, so no idle window exists; check the boot face and first-run seed in the capture')
+check('the chat started: no "could not start" receipt is on the final frame', finalFrame.length > 0 && !finalFrame.some(row => row.includes('could not start')), finalFrame.filter(row => row.includes('could not start')).join(' | '), 'the idle window must be of a session whose chat started; the receipt names why it did not')
 
 type Window = { t: number; pid: number; fs: Record<string, number>; top: Array<[string, number]>; spawns: Array<{ kind: string; cmd: string }> }
 const procs = new Map<number, string>()

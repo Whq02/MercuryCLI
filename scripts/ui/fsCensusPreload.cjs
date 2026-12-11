@@ -40,15 +40,26 @@ function bump(fn, p) {
     win.top[k] = (win.top[k] || 0) + 1
   }
 }
-function wrapPath(obj, fn, label) {
-  const orig = obj[fn]
-  if (typeof orig !== 'function') return
-  obj[fn] = function (p, ...rest) {
+function counting(orig, name) {
+  return function (p, ...rest) {
     try {
-      bump(label || fn, p)
+      bump(name, p)
     } catch {}
     return orig.call(this, p, ...rest)
   }
+}
+function wrapPath(obj, fn, label) {
+  const orig = obj[fn]
+  if (typeof orig !== 'function') return
+  const name = label || fn
+  const counted = counting(orig, name)
+  for (const key of Reflect.ownKeys(orig)) {
+    if (key === 'length' || key === 'name' || key === 'prototype') continue
+    const own = Object.getOwnPropertyDescriptor(orig, key)
+    if (key === 'native' && typeof own.value === 'function') own.value = counting(own.value, `${name}.native`)
+    Object.defineProperty(counted, key, own)
+  }
+  obj[fn] = counted
 }
 for (const fn of ['readdirSync', 'readFileSync', 'statSync', 'lstatSync', 'openSync', 'existsSync', 'accessSync', 'writeFileSync', 'appendFileSync', 'mkdirSync', 'renameSync', 'unlinkSync', 'realpathSync', 'utimesSync']) wrapPath(fs, fn)
 for (const fn of ['readdir', 'readFile', 'stat', 'lstat', 'open', 'access', 'writeFile', 'appendFile', 'mkdir', 'rename', 'unlink', 'realpath', 'utimes']) wrapPath(fs, fn, fn + '(cb)')
