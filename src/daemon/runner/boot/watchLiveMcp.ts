@@ -13,8 +13,11 @@ import { dropMcpServerFromAppState } from '../../../integrations/mcp/kitDial.js'
 import { isMcpCatalogueMember } from '../../../integrations/mcp/membership.js'
 import type { BootMade, BootStep, RunnerPorts } from '../runnerPorts.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
+import { sleep } from '../../../platform/async/sleep.js'
 
 const LIST_CHANGED_KINDS = ['tools', 'prompts', 'resources'] as const
+const LIST_READ_FLOOR_MS = 1000
+type ListChangedKind = (typeof LIST_CHANGED_KINDS)[number]
 
 function serverCommandsIn(commands: Command[], prefix: string, fresh: Command[]): Command[] {
   return [...commands.filter(existing => !existing.name.startsWith(prefix)), ...fresh]
@@ -82,27 +85,46 @@ export function registerMcpListChanged(
   client: ConnectedMCPServer,
   ports: Pick<RunnerPorts, 'getAppState' | 'setAppState' | 'serializeMcpChange' | 'live'>,
 ): void {
-  const queued = new Set<(typeof LIST_CHANGED_KINDS)[number]>()
-  const refresh = (kind: (typeof LIST_CHANGED_KINDS)[number]) => (): void => {
+  const queued = new Set<ListChangedKind>()
+  const lastRead = new Map<ListChangedKind, Promise<void>>()
+  const endedAt = new Map<ListChangedKind, number>()
+  const read = async (kind: ListChangedKind): Promise<void> => {
+    const current = ports.getAppState().mcp.clients.find(row => row.name === client.name)
+    if (current?.type !== 'connected' || current.client !== client.client) return
+    if (kind === 'tools') {
+      fetchToolsForClient.cache.delete(client.name)
+      await applyMcpClientLists(client.name, client, ports.setAppState, `the MCP server ${client.name} changed its tools`)
+    } else if (kind === 'prompts') {
+      fetchCommandsForClient.cache.delete(client.name)
+      const commands = await fetchCommandsForClient(client)
+      ports.setAppState(previous => ({ ...previous, mcp: { ...previous.mcp, commands: serverCommandsIn(previous.mcp.commands, getMcpPrefix(client.name), commands) } }))
+    } else {
+      fetchResourcesForClient.cache.delete(client.name)
+      const resources = await fetchResourcesForClient(client)
+      ports.setAppState(previous => ({ ...previous, mcp: { ...previous.mcp, resources: serverResourcesIn(previous.mcp.resources, client.name, resources) } }))
+    }
+  }
+  const floor = (kind: ListChangedKind): Promise<void> | undefined => {
+    const wait = (endedAt.get(kind) ?? Number.NEGATIVE_INFINITY) + LIST_READ_FLOOR_MS - Date.now()
+    return wait > 0 ? sleep(wait, undefined, { unref: true }) : undefined
+  }
+  const refresh = (kind: ListChangedKind) => (): void => {
     if (queued.has(kind)) return
     queued.add(kind)
-    const applied = ports.serializeMcpChange(async () => {
-      queued.delete(kind)
-      const current = ports.getAppState().mcp.clients.find(row => row.name === client.name)
-      if (current?.type !== 'connected' || current.client !== client.client) return
-      if (kind === 'tools') {
-        fetchToolsForClient.cache.delete(client.name)
-        await applyMcpClientLists(client.name, client, ports.setAppState, `the MCP server ${client.name} changed its tools`)
-      } else if (kind === 'prompts') {
-        fetchCommandsForClient.cache.delete(client.name)
-        const commands = await fetchCommandsForClient(client)
-        ports.setAppState(previous => ({ ...previous, mcp: { ...previous.mcp, commands: serverCommandsIn(previous.mcp.commands, getMcpPrefix(client.name), commands) } }))
-      } else {
-        fetchResourcesForClient.cache.delete(client.name)
-        const resources = await fetchResourcesForClient(client)
-        ports.setAppState(previous => ({ ...previous, mcp: { ...previous.mcp, resources: serverResourcesIn(previous.mcp.resources, client.name, resources) } }))
-      }
-    }).catch(passedOver)
+    const applied = (lastRead.get(kind) ?? Promise.resolve())
+      .then(() => floor(kind))
+      .then(() =>
+        ports.serializeMcpChange(async () => {
+          queued.delete(kind)
+          try {
+            await read(kind)
+          } finally {
+            endedAt.set(kind, Date.now())
+          }
+        }),
+      )
+      .catch(passedOver)
+    lastRead.set(kind, applied)
     if (kind === 'tools') ports.live.toolListRefresh = applied
   }
   for (const kind of LIST_CHANGED_KINDS) {
