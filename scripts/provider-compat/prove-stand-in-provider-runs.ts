@@ -1,56 +1,26 @@
 #!/usr/bin/env bun
-import { readFileSync, writeFileSync } from 'node:fs'
-import { createServer, type Server } from 'node:http'
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
-import { builtRun, builtWorld } from '../lib/builtProduct.ts'
-import { seedFirstRun } from '../lib/firstRunSeed.ts'
+import { builtRun, builtWorld, withLiveRunner } from '../lib/builtProduct.ts'
+import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
+import { HANDOFF_ASK_MARK } from '../lib/fixtureApi.ts'
+import { bodyOf, closeStandInProviders, events, json, sse, standInProvider as provider } from '../lib/standInProvider.ts'
 
 type Row = Record<string, unknown>
 type Env = Record<string, string>
 type World = ReturnType<typeof builtWorld>
 type Check = (label: string, ok: boolean, detail?: string) => void
-type Asked = { method: string; headers: Headers }
-type Answer = Response | { cutAfter: string }
 type Ran = { exit: number | null; stdout: string; stderr: string; rows: Row[] }
 type WireRow = { role?: string; content?: unknown; tool_calls?: unknown[]; tool_call_id?: string; reasoning_content?: unknown; reasoning_details?: unknown }
 
 const STARTS_AT_ONCE = 4
 const MILLION = 1_000_000
-const sse = (event: unknown): string => `data: ${JSON.stringify(event)}\n\n`
-const json = (answer: unknown, status = 200): Response => Response.json(answer, { status })
-const events = (...sent: string[]): Response => new Response(sent.join(''), { headers: { 'content-type': 'text/event-stream' } })
+const QUIET = { MERCURY_BOOT_PREFLIGHT: '0', MERCURY_TURN_RECEIPT: '0', MERCURY_VERIFY_EVIDENCE: '0' }
+const event = (type: string, body: unknown): string => `event: ${type}\n${sse(body)}`
 const chat = (model: unknown, text: string, usage: unknown = { prompt_tokens: 10, completion_tokens: 1 }): Response =>
   events(sse({ id: 'fixture', model, choices: [{ index: 0, delta: { role: 'assistant', content: text }, finish_reason: null }] }), sse({ id: 'fixture', model, choices: [{ index: 0, delta: {}, finish_reason: 'stop' }], usage }), 'data: [DONE]\n\n')
-const bodyOf = (raw: string): Row => {
-  try {
-    return JSON.parse(raw) as Row
-  } catch {
-    return {}
-  }
-}
 const outcomeOf = (ran: Ran): Row | undefined => ran.rows.find(row => row.type === 'outcome')
-
-const providers: Server[] = []
-async function provider(answer: (request: Asked, raw: string, path: string) => Answer): Promise<string> {
-  const server = createServer((req, res) => {
-    const chunks: Buffer[] = []
-    req.on('data', piece => chunks.push(piece as Buffer))
-    req.on('end', async () => {
-      const said = answer({ method: req.method ?? '', headers: new Headers(req.headers as Record<string, string>) }, Buffer.concat(chunks).toString('utf8'), (req.url ?? '').split('?')[0] ?? '')
-      if (said instanceof Response) {
-        res.writeHead(said.status, Object.fromEntries(said.headers))
-        res.end(await said.text())
-        return
-      }
-      res.writeHead(200, { 'content-type': 'text/event-stream' })
-      res.write(said.cutAfter, () => res.destroy())
-    })
-  })
-  providers.push(server)
-  await new Promise<void>(listening => server.listen(0, '127.0.0.1', listening))
-  return `http://127.0.0.1:${(server.address() as { port: number }).port}`
-}
 
 function world(): World {
   const made = builtWorld()
@@ -60,24 +30,40 @@ function world(): World {
 
 let starts = 0
 const queued: Array<() => void> = []
-async function run(model: string, args: string[], env: Env, opts: { world?: World; timeoutMs?: number } = {}): Promise<Ran> {
+async function started<T>(start: () => Promise<T>): Promise<T> {
   if (starts < STARTS_AT_ONCE) starts++
   else await new Promise<void>(turn => queued.push(turn))
   try {
-    const ran = await builtRun(['run', '--model', model, '--format', 'rows', ...args], { env: { MERCURY_BOOT_PREFLIGHT: '0', MERCURY_TURN_RECEIPT: '0', MERCURY_VERIFY_EVIDENCE: '0', BROWSER: '/usr/bin/true', ...env }, world: opts.world ?? world(), timeoutMs: opts.timeoutMs })
-    const rows = ran.stdout.split('\n').filter(line => line.startsWith('{')).flatMap(line => {
-      try {
-        return [JSON.parse(line) as Row]
-      } catch {
-        return []
-      }
-    })
-    return { exit: ran.status, stdout: ran.stdout, stderr: ran.stderr, rows }
+    return await start()
   } finally {
     const next = queued.shift()
     if (next) next()
     else starts--
   }
+}
+
+async function run(model: string, args: string[], env: Env, opts: { world?: World; timeoutMs?: number } = {}): Promise<Ran> {
+  const ran = await started(() => builtRun(['run', '--model', model, '--format', 'rows', ...args], { env: { ...QUIET, BROWSER: '/usr/bin/true', ...env }, world: opts.world ?? world(), timeoutMs: opts.timeoutMs }))
+  const rows = ran.stdout.split('\n').filter(line => line.startsWith('{')).flatMap(line => {
+    try {
+      return [JSON.parse(line) as Row]
+    } catch {
+      return []
+    }
+  })
+  return { exit: ran.status, stdout: ran.stdout, stderr: ran.stderr, rows }
+}
+
+function claude(seq: number, model: unknown, block: { type: 'text'; text: string } | { type: 'tool_use'; id: string; name: string; input: unknown }): Response {
+  return events(
+    event('message_start', { type: 'message_start', message: { id: `msg_${seq}`, type: 'message', role: 'assistant', model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 8, output_tokens: 1 } } }),
+    ...(block.type === 'text'
+      ? [event('content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }), event('content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: block.text } })]
+      : [event('content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: block.id, name: block.name, input: {} } }), event('content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: JSON.stringify(block.input) } })]),
+    event('content_block_stop', { type: 'content_block_stop', index: 0 }),
+    event('message_delta', { type: 'message_delta', delta: { stop_reason: block.type === 'text' ? 'end_turn' : 'tool_use', stop_sequence: null }, usage: { input_tokens: 8, output_tokens: 4 } }),
+    event('message_stop', { type: 'message_stop' }),
+  )
 }
 
 async function replayed(model: string, call: string, listed: unknown, thought: unknown[], env: (base: string) => Env): Promise<{ ran: Ran; asked: WireRow[][]; continuation: WireRow[]; replied: WireRow | undefined }> {
@@ -367,6 +353,54 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
       check(`deepseek-v4.1-flash, whose list row carries multipliers, costs $${pinnedCost.toFixed(4)}, the pin`, pinned.exit === 0 && typeof pinned.cost === 'number' && Math.abs(pinned.cost - pinnedCost) < 0.0005, `exit ${pinned.exit}, cost_usd ${JSON.stringify(pinned.cost)}; ${pinned.stderr.slice(-300)}`)
     },
   },
+  'exit-note-effort-refusal': {
+    hint: 'per-message effort is dropped for a model only when the provider refuses the field itself (a 400 that names output_config): read noteMessageEffortRefusal in src/models/roads/anthropic/messageEffort.ts and its reader in src/engine/requests/withRetry.ts',
+    async prove(check) {
+      const NOTE = 'The note for the next session.'
+      const WORLDS = [
+        { name: 'a 400 about an image', said: "messages.0.content.1.image.source.base64.media_type: Input should be 'image/jpeg', 'image/png', 'image/gif' or 'image/webp'", field: false },
+        { name: 'the field refused where it stands', said: 'messages.2.output_config: Extra inputs are not permitted', field: true },
+        { name: 'the field refused for the model', said: 'output_config.effort requires a model that supports per-turn effort; this model does not', field: true },
+      ]
+      type Asked = { messages?: Array<{ role?: string; output_config?: unknown }>; output_config?: { effort?: string }; model?: string }
+      const closed = await Promise.all(WORLDS.map(async at => {
+        const asks: Array<{ rows: number; beta: boolean; top: string }> = []
+        let seq = 0
+        const proxy = await provider((request, raw, path) => {
+          if (path.endsWith('/count_tokens')) return json({ input_tokens: 10 })
+          if (request.method !== 'POST' || !path.endsWith('/v1/messages')) return json({ type: 'error', error: { type: 'not_found_error', message: 'not an address of this stand-in' } }, 404)
+          const asked = bodyOf(raw) as Asked
+          const note = raw.includes(HANDOFF_ASK_MARK)
+          const rows = (asked.messages ?? []).filter(message => message.role === 'system' && message.output_config !== undefined).length
+          if (note) asks.push({ rows, beta: String(request.headers.get('anthropic-beta') ?? '').includes('mid-conversation-output-config'), top: String(asked.output_config?.effort ?? '') })
+          if (note && (rows > 0 || !at.field)) return json({ type: 'error', error: { type: 'invalid_request_error', message: at.said } }, 400)
+          return claude(++seq, asked.model, { type: 'text', text: note ? NOTE : 'ok from the stand-in' })
+        })
+        const made = world()
+        const left = await started(() => withLiveRunner(async host => {
+          await host.prompt('say ok')
+          await host.waitFor('the outcome row', row => row.type === 'outcome', 60_000)
+          host.end()
+          return { exit: await host.exited, outcomes: host.rows.filter(row => row.type === 'outcome').length }
+        }, { world: made, argv: ['--model', 'claude-opus-5-5'], env: { ...QUIET, ANTHROPIC_API_KEY: FIXTURE_API_KEY, ANTHROPIC_BASE_URL: 'http://api.anthropic.com', HTTP_PROXY: proxy, http_proxy: proxy } }))
+        const projects = join(made.env.MERCURY_CONFIG_DIR!, 'projects')
+        const notes = (existsSync(projects) ? readdirSync(projects) : []).map(key => join(projects, key, 'lineage', 'ledger.jsonl')).filter(ledger => existsSync(ledger)).flatMap(ledger => readFileSync(ledger, 'utf8').split('\n').filter(Boolean).map(line => (JSON.parse(line) as { handoff?: { text?: string } | null }).handoff?.text))
+        return { asks, left, kept: notes.includes(NOTE) }
+      }))
+      for (const [index, at] of WORLDS.entries()) {
+        const { asks, left, kept } = closed[index]!
+        const shown = JSON.stringify(asks)
+        check(`${at.name}: the session answered and left`, left.exit === 0 && left.outcomes === 1, `exit ${left.exit}; ${left.outcomes} outcome rows`)
+        check(`${at.name}: the closing note is asked at low effort beside a session at high`, asks[0]?.rows === 1 && asks[0].beta && asks[0].top === 'high', shown)
+        if (at.field) {
+          check(`${at.name}: the ask goes out once more without the field and the note is kept`, asks.length === 2 && asks[1]!.rows === 0 && !asks[1]!.beta && kept, shown)
+        } else {
+          check(`${at.name}: the ask is not sent again without the field, which the provider never refused`, asks.length === 1, shown)
+          check(`${at.name}: the session ends without a note`, !kept)
+        }
+      }
+    },
+  },
   'advisor-cut-answer': {
     hint: 'a settled model call that ends in an API error is that error, whatever text came before it: read settleAssistantTurn in src/models/roads/callModelRouter.ts and liveAdvisorCall in src/models/advisor/advisorCall.ts',
     async prove(check, say) {
@@ -376,17 +410,7 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
       const ASK_ID = 'toolu_ask_advisor'
       const SEARCH_ID = 'toolu_load_advisor'
       type Told = { type?: string; tool_use_id?: string; content?: unknown }
-      const event = (type: string, body: unknown): string => `event: ${type}\n${sse(body)}`
-      const agentReply = (seq: number, block: { type: 'text'; text: string } | { type: 'tool_use'; id: string; name: string; input: unknown }): Response =>
-        events(
-          event('message_start', { type: 'message_start', message: { id: `msg_${seq}`, type: 'message', role: 'assistant', model: 'claude-sonnet-5', content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 8, output_tokens: 1 } } }),
-          ...(block.type === 'text'
-            ? [event('content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }), event('content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: block.text } })]
-            : [event('content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: block.id, name: block.name, input: {} } }), event('content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: JSON.stringify(block.input) } })]),
-          event('content_block_stop', { type: 'content_block_stop', index: 0 }),
-          event('message_delta', { type: 'message_delta', delta: { stop_reason: block.type === 'text' ? 'end_turn' : 'tool_use', stop_sequence: null }, usage: { input_tokens: 8, output_tokens: 4 } }),
-          event('message_stop', { type: 'message_stop' }),
-        )
+      const agentReply = (seq: number, block: Parameters<typeof claude>[2]): Response => claude(seq, 'claude-sonnet-5', block)
       const chunk = (delta: unknown, finish: string | null, usage?: unknown): string => sse({ id: 'chat_advisor', object: 'chat.completion.chunk', created: 0, model: 'fixture', choices: [{ index: 0, delta, finish_reason: finish }], ...(usage === undefined ? {} : { usage }) })
       const drive = async (cut: boolean): Promise<{ exit: number | null; rows: Row[]; advisorAsks: number; told: string; stderr: string }> => {
         const made = world()
@@ -450,10 +474,7 @@ try {
   }))
   console.log(proven.join('\n'))
 } finally {
-  for (const server of providers) {
-    server.closeAllConnections()
-    server.close()
-  }
+  closeStandInProviders()
 }
 console.log(`\n${names.length} claims, ${checks} checks, ${failures} failures`)
 process.exit(failures === 0 && names.length > 0 ? 0 : 1)
