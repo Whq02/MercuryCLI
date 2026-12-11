@@ -7,6 +7,13 @@ const MIB = 1024 ** 2
 const GIB = 1024 ** 3
 const builtStandIns = new Map<string, string>()
 
+const literal = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+export function screenReads(rows: ReadonlyArray<readonly string[]>, words: readonly string[] = []): string {
+  const row = (parts: readonly string[]): string => `(?=.*^${parts.map(part => `(?=[^\\n]*${literal(part)})`).join('')})`
+  return `(?ms)\\A${rows.map(row).join('')}${words.map(word => `(?=.*${literal(word)})`).join('')}`
+}
+
 export function writeLlamaServerStandIn(bin: string, script: string): void {
   if (process.platform !== 'win32') {
     const file = join(bin, 'llama-server')

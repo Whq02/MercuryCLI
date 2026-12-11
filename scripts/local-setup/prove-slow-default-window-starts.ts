@@ -6,7 +6,7 @@ import { dirname, join, resolve } from 'node:path'
 import { posixCaptureDriverOrSkip, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
-import { standInMachineEnv, type StandInMachineSpec } from '../lib/localFitFixture.ts'
+import { screenReads, standInMachineEnv, type StandInMachineSpec } from '../lib/localFitFixture.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 
@@ -40,7 +40,7 @@ process.exit(0)
 `
 }
 
-function captureRowAndCard(name: string, standIn: StandInMachineSpec, deviceLine: string | undefined, filter: string, expectRow: string): string[] {
+function captureRowAndCard(name: string, standIn: StandInMachineSpec, deviceLine: string | undefined, filter: string, expectRow: string, settled: string): string[] {
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), `default-win-${name}-`)))
   const home = join(scratch, 'home')
   const config = join(home, '.mercury')
@@ -58,10 +58,10 @@ function captureRowAndCard(name: string, standIn: StandInMachineSpec, deviceLine
     JSON.stringify({
       argv: [nodeBinPath(), DIST, '--chat'],
       sends: [
-        { atTick: 40, awaitText: '↑↓', awaitPattern: BOOT_FACE_READY, minTick: 20, awaitSettleTicks: 2, requireAwait: true, data: ENTER },
-        { atTick: 110, awaitText: 'Type a prompt', minTick: 50, awaitSettleTicks: 4, requireAwait: true, data: '/model' + ENTER },
-        { atTick: 170, awaitText: 'Mercury · model', minTick: 100, awaitSettleTicks: 4, requireAwait: true, data: filter },
-        { atTick: 230, awaitText: expectRow, minTick: 120, awaitSettleTicks: 6, requireAwait: false, mark: 'filtered', data: '' },
+        { atTick: 40, awaitText: '↑↓', awaitPattern: BOOT_FACE_READY, awaitSettleTicks: 2, requireAwait: true, data: ENTER },
+        { atTick: 110, awaitText: 'Type a prompt', awaitSettleTicks: 4, requireAwait: true, data: '/model' + ENTER },
+        { atTick: 170, awaitText: 'Mercury · model', awaitSettleTicks: 4, requireAwait: true, data: filter },
+        { atTick: 230, awaitText: expectRow, awaitPattern: settled, awaitSettleTicks: 6, requireAwait: true, mark: 'filtered', data: '' },
       ],
       total: 260,
       readyText: 'Mercury · model',
@@ -94,10 +94,9 @@ function captureRowAndCard(name: string, standIn: StandInMachineSpec, deviceLine
     delete env.MERCURY_DIST
     delete env.MERCURY_CRITTER
     spawnSync(driver.python, [VSHOT, cfg], { encoding: 'utf-8', cwd: ROOT, timeout: vshotBudgetMs(150_000), env })
-    const payload = existsSync(grid)
-      ? (JSON.parse(readFileSync(grid, 'utf8')) as { marks?: Array<{ label: string; grid: Array<Array<{ c: string }>> }> })
-      : {}
-    return payload.marks?.find(m => m.label === 'filtered')?.grid.map(r => r.map(c => c.c).join('')) ?? []
+    type Grid = Array<Array<{ c: string }>>
+    const payload = existsSync(grid) ? (JSON.parse(readFileSync(grid, 'utf8')) as { grid?: Grid; marks?: Array<{ label: string; grid: Grid }> }) : {}
+    return (payload.marks?.find(m => m.label === 'filtered')?.grid ?? payload.grid ?? []).map(r => r.map(c => c.c).join(''))
   } finally {
     removeScratch(scratch)
   }
@@ -115,6 +114,7 @@ const airTight = captureRowAndCard(
   'MTL0: Apple M1 (5461 MiB, 5461 MiB free)',
   'qwen3.5-2b',
   'Qwen3.5 2B',
+  screenReads([['Qwen3.5 2B', '32k ctx']], ['free 0.7 GiB more']),
 )
 const airTightRow = airTight.find(l => l.includes('Qwen3.5 2B')) ?? ''
 const airTightScreen = airTight.join('\n')
@@ -126,6 +126,7 @@ const air18 = captureRowAndCard(
   'MTL0: Apple M1 (5461 MiB, 5461 MiB free)',
   'qwen3.5-2b',
   'Qwen3.5 2B',
+  screenReads([['Qwen3.5 2B', '32k ctx']], ['--prompt-cache-gib 0']),
 )
 const air18Row = air18.find(l => l.includes('Qwen3.5 2B')) ?? ''
 const air18Screen = air18.join('\n')
@@ -137,6 +138,7 @@ const win4b = captureRowAndCard(
   'CUDA0: NVIDIA GeForce GTX 965M (2047 MiB, 1660 MiB free)',
   'qwen3.5-4b',
   'Qwen3.5 4B',
+  screenReads([['Qwen3.5 4B', '32k ctx', 'CPU · slow']]),
 )
 const win4bRow = win4b.find(l => l.includes('Qwen3.5 4B')) ?? ''
 check('Windows 16 GB + GTX 965M 2 GB defaults Qwen3.5 4B (CPU) to 32k (never 128k on CPU)', win4bRow.includes('32k ctx') && win4bRow.includes('CPU · slow'), `row=${JSON.stringify(win4bRow)}`)
@@ -147,6 +149,7 @@ const linuxCpu4b = captureRowAndCard(
   undefined,
   'qwen3.5-4b',
   'Qwen3.5 4B',
+  screenReads([['Qwen3.5 4B', '32k ctx']]),
 )
 const linuxCpu4bRow = linuxCpu4b.find(l => l.includes('Qwen3.5 4B')) ?? ''
 check('Linux 16 GB CPU-only defaults Qwen3.5 4B to 32k (CPU placement never defaults above smallest window)', linuxCpu4bRow.includes('32k ctx') && !linuxCpu4bRow.includes('does not fit'), `row=${JSON.stringify(linuxCpu4bRow)}`)
