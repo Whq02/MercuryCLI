@@ -13,6 +13,17 @@ export function loopbackEndpoint(endpoint) {
   return { host: '127.0.0.1', port }
 }
 
+export const NOT_LISTENING = 'not-listening'
+
+export async function lsofListeners(endpoint, fields, options) {
+  const { port } = loopbackEndpoint(endpoint)
+  try { return (await exec('/usr/sbin/lsof', ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN', fields], options)).stdout }
+  catch (error) {
+    if (error.code === 1 && error.stdout === '' && error.stderr === '') throw Object.assign(new Error(`Nothing is listening at ${endpoint}.`), { code: NOT_LISTENING })
+    throw error
+  }
+}
+
 export async function verifyListener(endpoint, executable, { signal, expectedSha256 } = {}) {
   const { port } = loopbackEndpoint(endpoint)
   let pid, path, start
@@ -21,8 +32,8 @@ export async function verifyListener(endpoint, executable, { signal, expectedSha
     const result = JSON.parse((await exec('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { signal })).stdout)
     ;({ pid, path, start } = result)
   } else if (process.platform === 'darwin') {
-    const listener = await exec('/usr/sbin/lsof', ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN', '-Fp'], { signal })
-    const ids = [...new Set(listener.stdout.split('\n').filter(l => /^p\d+$/.test(l)).map(l => Number(l.slice(1))))]
+    const listener = await lsofListeners(endpoint, '-Fp', { signal })
+    const ids = [...new Set(listener.split('\n').filter(l => /^p\d+$/.test(l)).map(l => Number(l.slice(1))))]
     if (ids.length !== 1) throw new Error('Expected one control listener')
     pid = ids[0]
     const binary = await exec('/usr/sbin/lsof', ['-a', '-p', String(pid), '-d', 'txt', '-Fn'], { signal })

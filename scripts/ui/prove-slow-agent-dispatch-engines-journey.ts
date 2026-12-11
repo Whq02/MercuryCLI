@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process'
 import { mkdtempSync, readFileSync, statSync, writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { posixCaptureDriverOrSkip, vshotBudgetMs } from '../lib/captureDriver.ts'
+import { posixCaptureDriverOrSkip, skipProof, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
 
 const driver = posixCaptureDriverOrSkip('agent-dispatch-engines-journey')
@@ -18,8 +18,7 @@ function check(label: string, cond: boolean, detail = ''): void {
 const ROOT = join(import.meta.dir, '..', '..')
 const DIST = join(ROOT, 'dist', 'mercury.mjs')
 if (!existsSync(DIST)) {
-  console.log('  [SKIP] dist/mercury.mjs absent — build first (the gate prebuilds)')
-  process.exit(0)
+  skipProof('agent-dispatch-engines-journey', 'dist/mercury.mjs absent — build first (the gate prebuilds)')
 }
 
 const KEY = 'zai-journey-proof-key-123456'

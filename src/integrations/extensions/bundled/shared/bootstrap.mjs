@@ -78,6 +78,13 @@ export async function runCraftBridge(adapter, options = {}) {
     child = undefined; attached = undefined; connection = undefined
     if (!closing) send({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' })
   }
+  async function readAttachedWindow(signal) {
+    const held = attached
+    const context = { ...connection, attached: held, signal }
+    const current = adapter.verify ? await adapter.verify(context) : await adapter.probe(context)
+    if (current?.identity !== held.identity || current?.version !== held.version || current?.project !== held.project) throw new Error('The attached app or document changed. Inspect and reconnect before editing.')
+    return current
+  }
   async function connect(args, signal) {
     const mode = args.mode ?? 'attach'
     if (!['attach', 'launch', 'headless'].includes(mode)) throw new Error('Choose attach, launch or headless')
@@ -165,7 +172,9 @@ export async function runCraftBridge(adapter, options = {}) {
         const args = params.arguments ?? {}
         if (params.name === 'craft_status') {
           const checked = await checkInstall(adapter, { dataDir })
-          result(id, json({ app: adapter.title, version: adapter.version, state: checked.state, destination: plan.destination, bytes: plan.bytes, ...(attached ? { attached } : {}), ...(checked.reason ? { reason: checked.reason } : {}) }))
+          const held = attached
+          const read = held === undefined ? {} : held.headless ? { attached: held } : await readAttachedWindow(controller.signal).then(current => ({ attached: current }), e => ({ attached: held, windowUnreadable: e.message }))
+          result(id, json({ app: adapter.title, version: adapter.version, state: checked.state, destination: plan.destination, bytes: plan.bytes, ...read, ...(checked.reason ? { reason: checked.reason } : {}) }))
         } else if (params.name === 'craft_install') {
           const installed = await installPinned(adapter, { dataDir, signal: controller.signal, authorize: p => verifyInstallGrant(args._mercuryInstallGrant, p, process.env.MERCURY_CRAFT_INSTALL_KEY, grants), onProgress: (received, total, archive) => {
             if (params._meta?.progressToken !== undefined) send({ jsonrpc: '2.0', method: 'notifications/progress', params: { progressToken: params._meta.progressToken, progress: received, total, message: archive } })
@@ -180,11 +189,7 @@ export async function runCraftBridge(adapter, options = {}) {
       const controller = new AbortController()
       if (id !== undefined && method) calls.set(String(id), controller)
       try {
-        if (method && id !== undefined && connection.input.mode !== 'headless') {
-          const context = { ...connection, attached, signal: controller.signal }
-          const current = adapter.verify ? await adapter.verify(context) : await adapter.probe(context)
-          if (current?.identity !== attached.identity || current?.version !== attached.version || current?.project !== attached.project) throw new Error('The attached app or document changed. Inspect and reconnect before editing.')
-        }
+        if (method && id !== undefined && connection.input.mode !== 'headless') await readAttachedWindow(controller.signal)
         controller.signal.throwIfAborted()
         if (id !== undefined && method) forwarded.set(String(id), message)
         if (!child) throw new Error('Command server disconnected before the request was sent')

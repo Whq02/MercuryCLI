@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { builtDist } from '../lib/builtProduct.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
+import { skipProof } from '../lib/captureDriver.ts'
 
 const ROOT = join(import.meta.dir, '..', '..')
 const FIXTURE = join(import.meta.dir, 'fixtures', 'cloud-sshd')
@@ -22,8 +23,7 @@ const check = (label: string, ok: boolean, detail: unknown): void => {
 const docker = (...args: string[]): string => execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
 const available = spawnSync('docker', ['info', '--format', '{{.ServerVersion}}'], { encoding: 'utf8', timeout: 30_000 })
 if (available.status !== 0) {
-  console.log(`  [SKIP] cloud key stays home: Docker is not reachable on this machine (docker info: ${(available.error ? String(available.error) : available.stderr || available.stdout).trim().split('\n')[0] ?? 'no answer'})`)
-  process.exit(0)
+  skipProof('cloud-key-stays-home', `Docker is not reachable on this machine (docker info: ${(available.error ? String(available.error) : available.stderr || available.stdout).trim().split('\n')[0] ?? 'no answer'})`)
 }
 
 const dist = builtDist()

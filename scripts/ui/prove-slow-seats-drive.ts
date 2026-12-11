@@ -4,13 +4,13 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { skipProof } from '../lib/captureDriver.ts'
 
 const REPO = join(import.meta.dir, '..', '..')
 const BIN = join(REPO, 'dist', 'mercury.mjs')
 const VSHOT = join(REPO, 'scripts', 'ui', 'vshot.py')
 if (!existsSync(BIN)) {
-  console.log('  [SKIP] dist/mercury.mjs absent — build first (the gate prebuilds)')
-  process.exit(0)
+  skipProof('seats-drive', 'dist/mercury.mjs absent — build first (the gate prebuilds)')
 }
 const { seedFirstRun } = await import('../lib/firstRunSeed.ts')
 const { vshotBudgetMs, vshotBudgetScale, posixCaptureDriverOrSkip } = await import('../lib/captureDriver.ts')

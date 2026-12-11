@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path'
 import { builtDist } from '../lib/builtProduct.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
+import { skipProof } from '../lib/captureDriver.ts'
 
 const ROOT = join(import.meta.dir, '..', '..')
 const FIXTURES = join(import.meta.dir, 'fixtures')
@@ -113,8 +114,7 @@ export function openCloudBox(label: string, providers: Record<string, string>, s
   if (remote === null) {
     const available = spawnSync('docker', ['info', '--format', '{{.ServerVersion}}'], { encoding: 'utf8', timeout: 30_000 })
     if (available.status !== 0) {
-      console.log(`  [SKIP] ${label}: Docker is not reachable on this machine (docker info: ${(available.error ? String(available.error) : available.stderr || available.stdout).trim().split('\n')[0] ?? 'no answer'}), and MERCURY_CLOUD_PROOF_MACHINE names no Linux machine to use instead`)
-      process.exit(0)
+      skipProof(label, `Docker is not reachable on this machine (docker info: ${(available.error ? String(available.error) : available.stderr || available.stdout).trim().split('\n')[0] ?? 'no answer'}), and MERCURY_CLOUD_PROOF_MACHINE names no Linux machine to use instead`)
     }
   }
   const docker = (...args: string[]): string => execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()

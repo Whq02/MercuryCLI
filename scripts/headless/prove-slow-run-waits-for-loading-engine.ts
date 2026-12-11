@@ -9,12 +9,12 @@ import { standInMachineEnv, writeLlamaServerStandIn } from '../lib/localFitFixtu
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { vendoredNodeIn } from '../lib/vendoredNode.ts'
+import { skipProof } from '../lib/captureDriver.ts'
 
 const REPO = join(import.meta.dir, '..', '..')
 const DIST = join(REPO, 'dist', 'mercury.mjs')
 if (!existsSync(DIST)) {
-  console.log(`  [SKIP] ${DIST} absent — build first`)
-  process.exit(0)
+  skipProof('run-waits-for-loading-engine', `${DIST} absent — build first`)
 }
 const VENDORED_NODE = vendoredNodeIn(join(DIST, '..'))
 const NODE = existsSync(VENDORED_NODE) ? VENDORED_NODE : nodeBinPath()

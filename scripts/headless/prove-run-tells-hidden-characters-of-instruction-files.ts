@@ -7,6 +7,7 @@ import { startFixtureApi, handoffTurn, isHandoffRequest } from '../lib/fixtureAp
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
 import { accountLinks, LINK_PRIVILEGE } from '../lib/cloneRoad.ts'
 import { hostRunner } from '../lib/runnerHost.ts'
+import { noteProofSkip } from '../lib/captureDriver.ts'
 
 const at = process.argv.indexOf('--dist')
 const dist = resolve(at < 0 ? join(import.meta.dir, '../../dist/mercury.mjs') : process.argv[at + 1]!)
@@ -89,7 +90,7 @@ try {
     }
     const clean = await run(w)
     if (links) check('the request carries the project guide, and neither a link into the config folder nor a rules link out of the project', clean.bodies.includes('Keep the tests green.') && !clean.bodies.includes('Private fixture note 212') && !clean.bodies.includes('Outside fixture note 344'), 'a project instruction file that is a link out of the project is held by instructionPathHeld in src/sessions/instructions/discovery.ts')
-    else console.log(`SKIP links out of the project: ${LINK_PRIVILEGE}`)
+    else noteProofSkip('run-tells-hidden-characters-of-instruction-files', `links out of the project: ${LINK_PRIVILEGE}`)
     check('a clean folder: the run says nothing about hidden characters', clean.code === 0 && told(clean.stderr).length === 0, `${HIDDEN_LINES_HINT}; exit ${clean.code}, lines ${told(clean.stderr).join(' | ')}`)
   }
 

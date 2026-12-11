@@ -6,6 +6,7 @@ import { delimiter, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { python3Candidates } from '../lib/python3.ts'
 import { BUN, PYTHON, SDK_PYTHON_FLOOR } from './runtime.ts'
+import { noteProofSkip } from '../lib/captureDriver.ts'
 
 const root = resolve(import.meta.dir, '../..')
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'sdk-package-review-')))
@@ -52,13 +53,13 @@ try {
     const pip = spawnSync(pipPython, ['-m', 'pip', '--version'], { encoding: 'utf8', timeout: 60000, env: pipEnv })
     const target = venvPython('venv-pip', pipPython)
     const installed = spawnSync(pipPython, ['-m', 'pip', '--python', target, 'install', '--no-index', '--no-deps', '--no-build-isolation', '-e', join(scratch, 'sdk-py')], { cwd: scratch, env: pipEnv, encoding: 'utf8', timeout: 120000 })
-    if (installed.signal !== null) console.log(`SKIP pip editable install: pip did not finish within 120 s on this host (ended by ${installed.signal}); the backend road above stands`)
+    if (installed.signal !== null) noteProofSkip('review-packaging', `pip editable install: pip did not finish within 120 s on this host (ended by ${installed.signal}); the backend road above stands`)
     else {
       assert.equal(installed.status, 0, `pip: ${installed.stdout}${installed.stderr}`)
       sourceImport(target)
       console.log(`PASS pip editable install (${pip.stdout.trim().split(' from ')[0]} of ${pipPython}, driving the pip-less venv) and source import`)
     }
-  } else console.log(`SKIP pip editable install: no interpreter at the SDK's ${SDK_PYTHON_FLOOR} floor can import pip's install command (the backend road above stands): ${passedOver.join('; ')}`)
+  } else noteProofSkip('review-packaging', `pip editable install: no interpreter at the SDK's ${SDK_PYTHON_FLOOR} floor can import pip's install command (the backend road above stands): ${passedOver.join('; ')}`)
   mkdirSync(join(scratch, 'scripts/sdk'), { recursive: true })
   for (const name of ['publish-npm.sh', 'publish-pypi.sh']) cpSync(join(root, 'scripts/sdk', name), join(scratch, 'scripts/sdk', name))
   symlinkSync(join(root, 'node_modules'), join(scratch, 'node_modules'), 'junction')

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { handoffTurn, isHandoffRequest, startFixtureApi } from '../lib/fixtureApi.ts'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
+import { noteProofSkip } from '../lib/captureDriver.ts'
 
 const at = process.argv.indexOf('--dist')
 const distArg = resolve(at < 0 ? join(import.meta.dir, '../../dist/mercury.mjs') : process.argv[at + 1]!)
@@ -136,7 +137,7 @@ const brief = (run: Run): string => JSON.stringify({ code: run.code, killed: run
 console.log('§1 a boot that needs a terminal (stdout a terminal, stdin not one) refuses at once with the one line — never a silent wait')
 const ptyRun = underPty(['orient'])
 if (ptyRun === null) {
-  console.log('  [SKIP — LOUD] the pseudo-terminal leg needs script(1) on a POSIX host; §2 holds the inferred-run law here')
+  noteProofSkip('boot-needs-terminal', 'the pseudo-terminal leg needs script(1) on a POSIX host; §2 holds the inferred-run law here')
 } else {
   const run = await ptyRun
   console.log(`  pty: ${brief(run)}`)

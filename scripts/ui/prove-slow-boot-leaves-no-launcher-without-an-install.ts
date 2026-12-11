@@ -2,6 +2,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { firstPtyVisibility, requireDist, runArtifactArena, type ArenaRun } from '../streaming/artifactArena.ts'
+import { skipProof } from '../lib/captureDriver.ts'
 
 const COMPOSER_READY = 'Type a prompt'
 const SHIM_MARKER = 'mercury-managed-shim'
@@ -17,8 +18,7 @@ const arg = (key: string): string | undefined => (process.argv.includes(key) ? p
 const distPath = arg('--dist')
 
 if (process.platform === 'win32') {
-  console.log('prove-slow-boot-leaves-no-launcher-without-an-install: SKIPPED — the arena drives a POSIX terminal, and the launcher folder read here is the POSIX one')
-  process.exit(0)
+  skipProof('boot-leaves-no-launcher-without-an-install', 'the arena drives a POSIX terminal, and the launcher folder read here is the POSIX one')
 }
 if (distPath === undefined) requireDist()
 

@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join, resolve } from 'node:path'
-import { resolveCaptureDriver, vshotBudgetMs } from '../lib/captureDriver.ts'
+import { resolveCaptureDriver, skipProof, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
 
@@ -24,13 +24,11 @@ function check(label: string, cond: boolean, detail = '', hint = ''): void {
 
 const found = resolveCaptureDriver()
 if (found.kind !== 'posix-pty') {
-  console.log(`prove-slow-quiet-boot-journey: SKIPPED — no POSIX pty capture driver on this host (${found.kind})`)
-  process.exit(0)
+  skipProof('quiet-boot-journey', `no POSIX pty capture driver on this host (${found.kind})`)
 }
 const driver = found
 if (!existsSync(DIST)) {
-  console.log('prove-slow-quiet-boot-journey: SKIPPED — dist/mercury.mjs absent (bun run build.ts first)')
-  process.exit(0)
+  skipProof('quiet-boot-journey', 'dist/mercury.mjs absent (bun run build.ts first)')
 }
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'quiet-boot-journey-')))

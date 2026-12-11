@@ -85,6 +85,8 @@ if [ "${#suites[@]}" = 0 ]; then
 fi
 logs=$(mktemp -d "${TMPDIR:-/tmp}/mercury-test.XXXXXX")
 : >"$logs/results.tsv"
+export MERCURY_SUITE_SKIPS="$logs/skipped.tsv"
+: >"$MERCURY_SUITE_SKIPS"
 run_one() {
   local suite="$1" t0=$SECONDS rc=0
   bash "scripts/$suite/run-all.sh" >"$logs/$suite.log" 2>&1 || rc=$?
@@ -102,5 +104,7 @@ for suite in $(awk -F'\t' '$2 != 0 { print $1 }' "$logs/results.tsv"); do
   echo "── $suite: the tests that failed, with the lines before each"
   grep -B 8 -E '^── scripts/.* rc=[1-9]' "$logs/$suite.log" || tail -n 20 "$logs/$suite.log"
 done
-echo "$tier tier · ${#suites[@]} suites · $failed failed · $((SECONDS / 60)) min $((SECONDS % 60)) s · logs in $logs"
+skipped=$(grep -c '^whole' "$MERCURY_SUITE_SKIPS")
+partly=$(grep -c '^part' "$MERCURY_SUITE_SKIPS")
+echo "$tier tier · ${#suites[@]} suites · $failed failed · $skipped proofs skipped, $partly more left a part out · $((SECONDS / 60)) min $((SECONDS % 60)) s · logs in $logs"
 [ "$failed" = 0 ]

@@ -52,6 +52,9 @@ const run = await runArtifactArena({
     `13300:\x1b[200~${BODY}\x1b[201~`,
     '14800:\x1b',
     '15600:\r',
+    { awaitText: 'Which config shape should ship?', settleMs: 0, text: '' },
+    { awaitText: 'Which config shape should ship?', settleMs: 0, afterPrevMs: 100, text: '\r' },
+    { awaitText: 'Which config shape should ship?', settleMs: 0, afterPrevMs: 20, text: '2' },
   ],
   seconds: 22,
   cols: 120,
@@ -82,6 +85,11 @@ try {
   t.section('§2 — the body crosses the boundary ONCE, tagged ref + decision')
   const bodies = run.fixture.messageRequests().map(r => JSON.stringify(r.body))
   const result = bodies.filter(b => b.includes('tool_result')).at(-1) ?? ''
+  const answers = bodies.filter(b => b.includes('"tool_use_id":"auq_ctx"'))
+  t.check(
+    `an Enter and a 2 pressed in the 200 ms after the question card painted answered nothing: the first answer is the one the later keys gave (keys ${run.sendLog.some(s => s.step === 2) ? 'sent' : 'not all sent'}, ${answers.length} answer requests)`,
+    run.sendLog.some(s => s.step === 2) && (answers[0] ?? '').includes('pasted line 60'),
+  )
   t.check('a tool_result crossed after the submit', result.length > 0)
   t.check('the context block names its ref', result.includes('interview-context ref=') && result.includes('paste:'))
   t.check('and carries the full body', result.includes('pasted line 60'))

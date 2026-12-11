@@ -8,6 +8,7 @@ import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { recordPty } from '../lib/ptyRecorder.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
+import { skipProof } from '../lib/captureDriver.ts'
 
 const { reapDaemonFoldersSync } = createRequire(import.meta.url)('../lib/proofScratch.cjs') as { reapDaemonFoldersSync: (folders: string[]) => void }
 
@@ -168,8 +169,7 @@ const orders: Record<Scenario, [string, string]> = {
 
 console.log('prove-slow-alt-entry-restore-point')
 if (process.platform === 'win32') {
-  console.log('  [SKIP] this proof drives the built product in a POSIX pseudo-terminal; the Windows console host is not reached from here')
-  process.exit(0)
+  skipProof('alt-entry-restore-point', 'this proof drives the built product in a POSIX pseudo-terminal; the Windows console host is not reached from here')
 }
 const scenarios: Scenario[] = ['direct', 'held', 'held-card']
 const runs = await Promise.all(scenarios.map(journey))

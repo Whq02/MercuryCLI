@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { nodeBinPath } from '../lib/nodeBin.ts'
+import { noteProofSkip } from '../lib/captureDriver.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const argAfter = (flag: string): string | undefined => {
@@ -278,7 +279,7 @@ function judge(where: string, pack: Pack, shipped: Report, away: Report, bare: R
   }
 
   if (bare === null) {
-    console.log(`  [SKIP] ${where}: the leg with no bash at all — ${bareWhy}`)
+    noteProofSkip('system-road-bash5', `${where}: the leg with no bash at all — ${bareWhy}`)
     return
   }
   const third = roadOf(bare)
@@ -316,7 +317,7 @@ try {
   if (!existsSync(DIST)) {
     check('the built bundle is present', false, `${DIST} is absent: run bun run build.ts, then this proof again`)
   } else if (process.platform === 'win32') {
-    console.log('  [SKIP] this proof drives the macOS and Linux road; the Windows road has its own proofs')
+    noteProofSkip('system-road-bash5', 'this proof drives the macOS and Linux road; the Windows road has its own proofs')
   } else {
     const shipped = hostLeg('shipped', [])
     const away = hostLeg('away', ['--without-pack'])

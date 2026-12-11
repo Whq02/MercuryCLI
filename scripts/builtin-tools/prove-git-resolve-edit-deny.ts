@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { accountLinks, LINK_PRIVILEGE } from '../lib/cloneRoad.ts'
 import { ruleRoot } from '../lib/platformPath.ts'
 import { gitClient, gitFixture } from './gitFixture.ts'
+import { noteProofSkip } from '../lib/captureDriver.ts'
 
 let checks = 0
 let failures = 0
@@ -71,7 +72,7 @@ try {
   if (fileLink) {
     const throughLink = await git({ op: 'resolve', path: 'alias.txt', content: 'through the link\n' })
     check('a conflicted path that is a link into a denied folder is judged as Edit judges it, by where the link leads', throughLink.includes(`is denied by the rule ${denyEdit}`) && world.get('locked/target.txt') === marker && unmerged('alias.txt'), `${throughLink} ${JSON.stringify(world.get('locked/target.txt'))}`)
-  } else console.log(`[SKIP] a conflicted path that is a link into a denied folder is judged by where the link leads: ${LINK_PRIVILEGE}`)
+  } else noteProofSkip('git-resolve-edit-deny', `a conflicted path that is a link into a denied folder is judged by where the link leads: ${LINK_PRIVILEGE}`)
   const byLinkedFolder = await git({ op: 'resolve', cwd: via, path: 'locked/whole.txt', content: 'by another spelling\n' })
   check('the repository reached through a linked folder meets the same rule', byLinkedFolder.includes(`is denied by the rule ${denyEdit}`) && world.get('locked/whole.txt') === marker, byLinkedFolder)
   const linkedListed = await git({ op: 'conflicts', cwd: linked })

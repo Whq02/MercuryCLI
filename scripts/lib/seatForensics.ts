@@ -10,9 +10,9 @@ const readProc = (path: string): string => {
   }
 }
 
-const ran = (cmd: string, args: string[], timeout = 5_000): string => {
+const ran = (cmd: string, args: string[], timeout = 5_000, env?: NodeJS.ProcessEnv): string => {
   try {
-    return (spawnSync(cmd, args, { encoding: 'utf8', timeout }).stdout ?? '').trim()
+    return (spawnSync(cmd, args, { encoding: 'utf8', timeout, env }).stdout ?? '').trim()
   } catch {
     return ''
   }
@@ -53,9 +53,13 @@ export function seatForensics(pid: number): string {
   return `threads of ${pid}:\n    ${threads.join('\n    ')}\n  native stacks of ${pid}:\n    ${nativeStacks(pid).split('\n').join('\n    ')}`
 }
 
-export function listedCommandLine(pid: number): string {
+export function listedCommandLines(env?: NodeJS.ProcessEnv): string[] {
   const list = processListCommand()
-  return ran(list.file, list.args, list.timeoutMs).split('\n').map(line => line.trim()).find(line => line.startsWith(`${pid} `))?.slice(String(pid).length + 1) ?? ''
+  return ran(list.file, list.args, list.timeoutMs, env).split('\n').map(line => line.trim())
+}
+
+export function listedCommandLine(pid: number): string {
+  return listedCommandLines().find(line => line.startsWith(`${pid} `))?.slice(String(pid).length + 1) ?? ''
 }
 
 export function listedExecutable(pid: number): string {

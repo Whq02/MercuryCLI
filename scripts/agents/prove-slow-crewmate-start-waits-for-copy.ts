@@ -4,13 +4,14 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSy
 import { join } from 'node:path'
 import { quote, runDoor, say, sceneRoot } from '../hooks/lib/runDoor.ts'
 import { accountLinks, cloneRoadExpected, LINK_PRIVILEGE } from '../lib/cloneRoad.ts'
+import { noteProofSkip } from '../lib/captureDriver.ts'
 
 let failures = 0
 const check = (label: string, cond: boolean, detail = '', hint = ''): void => {
   console.log(`  [${cond ? 'PASS' : 'FAIL'}] ${label}${!cond && detail ? ' — ' + detail : ''}${!cond && hint ? ' | ' + hint : ''}`)
   if (!cond) failures++
 }
-const skip = (label: string): void => console.log(`  [SKIP] ${label}`)
+const skip = (label: string): void => noteProofSkip('crewmate-start-waits-for-copy', label)
 const section = (t: string): void => console.log('\n' + '─'.repeat(76) + '\n' + t)
 
 type Seen = { event: string; crewmate: string | null; dirs: Record<string, { path: string; seen: string }> }

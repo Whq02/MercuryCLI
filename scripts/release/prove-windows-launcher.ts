@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { checkLauncher, preparedLauncher } from './windowsLauncher.mjs'
 import { launcherFor, memberRole, readCompatFloor, releaseLayoutSection, topAllowlist } from './payloadContract.mjs'
+import { noteProofSkip } from '../lib/captureDriver.ts'
 
 const root = resolve(import.meta.dir, '..', '..')
 const scratch = mkdtempSync(join(tmpdir(), 'mercury-windows-launcher-'))
@@ -51,7 +52,7 @@ try {
       const actual = checkLauncher(binary, target)
       check(`${target}: compiled launcher is a console PE with current source and binary digests (${actual.bytes} bytes)`, actual.bytes > 512, 'rebuild release-out/launchers/' + target + ' with scripts/release/windowsLauncher.mjs; preparedLauncher must return a console PE matching the current source and binary digests')
     } else {
-      console.log(`SKIP ${target}: build the native executable with scripts/release/windowsLauncher.mjs to check compiled bytes`)
+      noteProofSkip('windows-launcher', `${target}: build the native executable with scripts/release/windowsLauncher.mjs to check compiled bytes`)
     }
   }
   for (const bytes of [Buffer.from('@echo off\r\n'), Buffer.from('MZ'), Buffer.alloc(96, 255)]) {
@@ -84,7 +85,7 @@ try {
     check(`${target}: WinGet generator accepts the zip and writes its three manifests`, manifests.status === 0 && ['.yaml', '.installer.yaml', '.locale.en-US.yaml'].every(suffix => existsSync(join(scratch, target, 'manifests/m/MercuryCLI/MercuryCLI', manifest.version, `MercuryCLI.MercuryCLI${suffix}`))), 'scripts/release/winget-manifest.mjs must exit 0 for the zip and write the .yaml, .installer.yaml and .locale.en-US.yaml manifests; its output follows below')
     if (manifests.status !== 0) console.error(manifests.stdout, manifests.stderr)
   }
-  if (archives.length === 0) console.log('SKIP archive execution: pass --archive <package.mjs zip> for PE, manifest, verifier and WinGet checks')
+  if (archives.length === 0) noteProofSkip('windows-launcher', 'archive execution: pass --archive <package.mjs zip> for PE, manifest, verifier and WinGet checks')
 } finally {
   rmSync(scratch, { recursive: true, force: true })
 }

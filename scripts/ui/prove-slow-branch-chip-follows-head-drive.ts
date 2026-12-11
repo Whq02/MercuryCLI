@@ -27,6 +27,7 @@ function dump(label: string, rows: string[] | undefined): void {
 }
 
 const SWITCH = 'Start the feature branch'
+const PAST_CARD_HOLD_MS = 1000
 const CLOSING = 'The work now sits on the feature branch.'
 const STILL_MS = 5000
 const CAUSE = 'the branch chip must follow HEAD while the session is open: useFocusedWorkspaceBranch in src/screen/focused-session/useFocusedWorkspaceBranch.ts re-reads the branch when the repository HEAD moves'
@@ -53,7 +54,7 @@ async function leg(cols: number, rows: number): Promise<void> {
     sends: [
       { awaitText: 'Type a prompt', text: 'go' },
       { awaitText: '❯ go', text: '\r' },
-      { awaitText: SWITCH, afterPrevMs: 600, text: '1' },
+      { awaitText: SWITCH, settleMs: PAST_CARD_HOLD_MS, text: '1' },
       { awaitText: [CLOSING, 'ready'], settleMs: 2500, text: '' },
       { awaitText: '⌥', afterPrevMs: STILL_MS, text: '' },
     ],
@@ -115,7 +116,7 @@ async function worktreeLeg(): Promise<void> {
       { awaitText: '❯ work in a worktree', text: '\r' },
       { awaitText: [ENTERED, 'ready'], settleMs: 2500, text: 'go' },
       { awaitText: '❯ go', text: '\r' },
-      { awaitText: SWITCH, afterPrevMs: 600, text: '1' },
+      { awaitText: SWITCH, settleMs: PAST_CARD_HOLD_MS, text: '1' },
       { awaitText: [CLOSING, 'ready'], settleMs: 2500, text: '' },
     ],
     anchor: null,

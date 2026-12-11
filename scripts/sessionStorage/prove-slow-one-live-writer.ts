@@ -38,7 +38,7 @@ try {
     await warm.close()
   }
   const killed = await runDoor(paths, { hooks: {}, args: ['--resume', id], signalAfterRequest: { request: 1, delayMs: 500, signal: 'SIGKILL' }, turns: [{ kind: 'paced', deltas: ['partial ', 'later'], gapMs: 3000 }] })
-  assert.ok(killed.code === null || (process.platform === 'win32' && killed.code === 1), `a killed run exits by the signal (exit ${killed.code})`)
+  assert.equal(killed.code, null, `a killed run exits by the signal (exit ${killed.code})`)
   assert.equal(killed.requests, 1)
   const recovered = await runDoor(paths, { hooks: {}, args: ['--resume', id], turns: [{ kind: 'text', text: 'recovered' }] })
   assert.equal(recovered.code, 0, recovered.stderr)

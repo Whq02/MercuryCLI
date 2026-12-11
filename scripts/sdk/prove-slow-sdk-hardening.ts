@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path'
 import { connect, MercuryConnectionError, MercuryError, MercuryExitError, MercuryTimeoutError, MercuryWireError } from '../../sdk/src/index.ts'
 import { fixtureOutcomeRow } from '../../sdk/src/testing.ts'
 import { PYTHON } from './runtime.ts'
+import { noteProofSkip } from '../lib/captureDriver.ts'
 
 const root = resolve(import.meta.dir, '../..')
 const scratch = mkdtempSync(join(tmpdir(), 'sdk-hardening-'))
@@ -86,7 +87,7 @@ try {
   for (const scenario of ['eof', 'die', 'bad-cancel', 'bad-applied', 'bad-complete', 'bad-row', 'bad-id']) {
     if (scenario === 'eof' && process.platform === 'win32') {
       skipped++
-      console.log(`SKIP eof settles requests and every row waiter: ${NO_EOF}`)
+      noteProofSkip('sdk-hardening', `eof settles requests and every row waiter: ${NO_EOF}`)
       continue
     }
     const session = await connect({ mercury: mercury(scenario) })

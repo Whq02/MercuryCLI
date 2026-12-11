@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { cpSync, existsSync, mkdtempSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { noteProofSkip } from '../../lib/captureDriver.ts'
 
 export const REPO = join(import.meta.dir, '..', '..', '..')
 
@@ -11,7 +12,7 @@ export function check(label: string, ok: boolean, detail = ''): void {
   console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${!ok && detail ? ` — ${detail}` : ''}`)
 }
 export function skip(label: string, why: string): void {
-  console.log(`  [SKIP] ${label} — ${why}`)
+  noteProofSkip(label, why)
 }
 export function section(title: string): void {
   console.log(`\n── ${title} ──`)

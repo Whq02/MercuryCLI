@@ -3,6 +3,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, w
 import { join } from 'node:path'
 // @ts-ignore -- untyped .mjs module
 import { posixLauncher, VENDORED_RUNTIME_POSIX } from '../release/launcherTemplates.mjs'
+import { noteProofSkip } from '../lib/captureDriver.ts'
 
 type Check = (name: string, cond: boolean, detail?: string) => void
 
@@ -74,7 +75,7 @@ exec "${realNode}" "$@"
 export function proveNativeAnswersAsTheShellLauncher(o: { check: Check; base: string; policy: unknown; launcher: string; supported: string }): void {
   const python = Bun.which('python3')
   if (python === null) {
-    console.log('  [SKIP] no python3 on PATH: the terminal forms need a pty, and this proof mints one with python3')
+    noteProofSkip('nativeLauncherDifferential', 'no python3 on PATH: the terminal forms need a pty, and this proof mints one with python3')
     return
   }
   const dir = join(o.base, 'differential app')

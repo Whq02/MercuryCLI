@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { isHandoffRequest, startFixtureApi, type ScriptedTurn } from '../lib/fixtureApi.ts'
 import { hostLauncher } from '../lib/hostLauncher.ts'
+import { skipProof } from '../lib/captureDriver.ts'
 
 const ROOT = join(import.meta.dir, '..', '..')
 const PLATFORM = 'linux/amd64'
@@ -20,10 +21,7 @@ const check = (label: string, ok: boolean, detail = ''): void => {
     console.log('    for the image shape (platform, user, /work, ENTRYPOINT, CMD, payload files) change Dockerfile and .dockerignore at the repo root; for run output, exit codes, the lineage ledger and SIGTERM handling change the headless run path that the image CMD run starts (check it with node dist/mercury.mjs run)')
   }
 }
-const skip = (why: string): never => {
-  console.log(`  [SKIP] headless image drive: ${why}`)
-  process.exit(0)
-}
+const skip = (why: string): never => skipProof('headless-image-drive', why)
 const docker = (args: string[], timeoutMs = 180_000): { status: number | null; stdout: string; stderr: string } => {
   const r = spawnSync('docker', args, { cwd: ROOT, encoding: 'utf8', timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024 })
   return { status: r.error ? null : r.status, stdout: r.stdout ?? '', stderr: r.error ? String(r.error) : (r.stderr ?? '') }

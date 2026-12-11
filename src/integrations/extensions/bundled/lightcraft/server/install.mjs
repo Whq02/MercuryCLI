@@ -5,6 +5,7 @@ import { open, readFile, readdir, readlink, realpath, stat } from 'node:fs/promi
 import { createConnection, createServer } from 'node:net'
 import { isAbsolute, join, resolve } from 'node:path'
 import { promisify } from 'node:util'
+import { lsofListeners } from '../shared/control.mjs'
 import { launchApp } from '../shared/launch.mjs'
 import { powershellEnvironment } from '../shared/powershell.mjs'
 
@@ -39,7 +40,7 @@ function powershell(script, signal) {
 async function inspectListener(endpoint, signal) {
   const port = endpointPort(endpoint)
   if (process.platform === 'darwin') {
-    const { stdout } = await exec('/usr/sbin/lsof', ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN', '-Fpun'], { signal, timeout: 10000 })
+    const stdout = await lsofListeners(endpoint, '-Fpun', { signal, timeout: 10000 })
     const pids = [...new Set([...stdout.matchAll(/^p(\d+)$/gm)].map(m => Number(m[1])))]
     const addresses = [...stdout.matchAll(/^n(.+)$/gm)].map(m => m[1])
     const users = [...stdout.matchAll(/^u(\d+)$/gm)].map(m => Number(m[1]))

@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { captureEngineEntry, resolveCaptureDriver, vshotBudgetMs, vshotBudgetScale } from '../lib/captureDriver.ts'
+import { captureEngineEntry, resolveCaptureDriver, skipProof, vshotBudgetMs, vshotBudgetScale } from '../lib/captureDriver.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 
 const root = resolve(import.meta.dir, '..', '..')
@@ -11,8 +11,7 @@ const SPLASH = join(root, 'assets', 'splash', 'mercury-splash.mjs')
 const driver = resolveCaptureDriver()
 if (driver.kind === 'unavailable') throw new Error(driver.reason + ': ' + driver.remedy)
 if (driver.kind !== 'posix-pty') {
-  console.log('The splash resize drive requires the POSIX capture driver.')
-  process.exit(0)
+  skipProof('splash-resize-keeps-the-caret', `the splash resize drive requires the POSIX capture driver; this host has ${driver.kind}`)
 }
 let failures = 0
 const check = (label: string, ok: boolean, fix: string): void => {

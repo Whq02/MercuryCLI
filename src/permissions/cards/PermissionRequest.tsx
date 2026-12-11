@@ -35,7 +35,7 @@ import { ChangeSetPermissionRequest } from './change-set/ChangeSetPermissionRequ
 import { BashPermissionRequest, MonitorPermissionRequest } from './bash/ShellPermissionRequest.js'
 import { PowerShellPermissionRequest } from './powershell/PowerShellPermissionRequest.js'
 import { FallbackPermissionRequest } from './FallbackPermissionRequest.js'
-import { useKeysHeldUntilFirstPaint } from './cardArrival.js'
+import { useKeysHeldPastFirstPaint } from './cardArrival.js'
 import { MediaPermissionRequest } from './MediaPermissionRequest.js'
 import { mediaGenerationKind } from '../../integrations/media/generation.js'
 import { FileEditPermissionRequest } from './file-edit/FileEditPermissionRequest.js'
@@ -99,7 +99,7 @@ function usePermissionCardShell(onInterrupt: () => void, armSeed: boolean): void
   useClaim(() => armPermissionFocus(), [])
   const ink = useContext(ScreenInstanceContext)
   useClaim(() => ink?.registerArrowKeyOwner(() => true), [ink])
-  useKeysHeldUntilFirstPaint()
+  useKeysHeldPastFirstPaint()
   useClaim(() => (armSeed ? armComposerSeed() : undefined), [armSeed])
 }
 

@@ -9,6 +9,7 @@ import { startFixtureApi, type FixtureApi, type ScriptedTurn } from '../lib/fixt
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
+import { noteProofSkip } from '../lib/captureDriver.ts'
 
 const at = process.argv.indexOf('--dist')
 const dist = resolve(at < 0 ? join(import.meta.dir, '../../dist/mercury.mjs') : process.argv[at + 1]!)
@@ -197,7 +198,7 @@ writeFileSync(process.argv[2], JSON.stringify({ name, pid, opened: each(right =>
   check('with the job in place, a Service-tool service starts and serves after its turn', read('service').includes('served'), read('service'))
   const bodies = JSON.stringify(inside.messageRequests().map(request => request.body))
   const browsed = bodies.slice(bodies.indexOf('"tool_use_id":"toolu_browser"'), bodies.indexOf('"tool_use_id":"toolu_browser"') + 400)
-  if (chrome === undefined) console.log("SKIP with the job in place, the Browser tool's Chrome starts: this box has no Chrome to pin with MERCURY_BROWSER_PATH")
+  if (chrome === undefined) noteProofSkip('operator-yes-under-sessions', "with the job in place, the Browser tool's Chrome starts: this box has no Chrome to pin with MERCURY_BROWSER_PATH")
   else check("with the job in place, the Browser tool's Chrome (pinned with MERCURY_BROWSER_PATH) starts and opens a page", browsed.includes('served') && !browsed.includes('"is_error":true'), browsed)
   await inside.close()
 

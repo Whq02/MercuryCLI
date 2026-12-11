@@ -9,7 +9,7 @@ import { useTerminalSize } from '../../screen/fullscreen-layout/useTerminalSize.
 import type { McpRosterEntryV1, McpToolEntryV1 } from '../../engine/connector/types.js'
 import { isMcpOrgan } from '../../integrations/mcp/membership.js'
 import { MCP_TOOLS_ANSWER_BYTES, MCP_TOOL_DESCRIPTION_CHARS } from '../../integrations/mcp/toolsAnswer.js'
-import { createMcpRosterStore, mcpRosterRowsFailedFirst } from './route.js'
+import { createMcpRosterStore, mcpActionLine, mcpRosterRowsFailedFirst } from './route.js'
 import { InteractiveRow } from '../../screen/widgets/InteractiveRow.js'
 import { ProductLockup } from '../../screen/widgets/components.js'
 import { panelWidth, scrolledWindow } from '../../screen/widgets/geometry.js'
@@ -275,12 +275,15 @@ export function McpPopup({ onDone }: { onDone: (message?: string) => void }): Re
     setMessage('')
     setBusy(server.name)
     const auth = !action && server.type === 'needs-auth'
+    const connects = action !== 'disable' && action !== 'enable'
     if (auth) signingIn.current = server.name
     try {
-      const result = action === 'disable' || action === 'enable'
-        ? await connector.setKit({ mcp: [{ name: server.name, on: action === 'enable' }] })
-        : await connector.mcpAction(server.name, auth ? 'authenticate' : 'reconnect')
-      if (alive.current && result.outcome !== 'applied') setMessage(result.detail ?? result.outcome)
+      const result = connects
+        ? await connector.mcpAction(server.name, auth ? 'authenticate' : 'reconnect')
+        : await connector.setKit({ mcp: [{ name: server.name, on: action === 'enable' }] })
+      if (!alive.current) return
+      if (result.outcome !== 'applied') setMessage(result.detail ?? result.outcome)
+      else if (connects) onDone(mcpActionLine(server.name, result))
     } catch (error) {
       if (alive.current) setMessage(error instanceof Error ? error.message : String(error))
     } finally {

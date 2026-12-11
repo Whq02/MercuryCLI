@@ -4,7 +4,7 @@ import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync,
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { runJobControlHost, journeyTail, mark, type HostReport } from './jobcontrolHost.ts'
-import { posixPtyDriverOrSkip } from '../lib/captureDriver.ts'
+import { posixPtyDriverOrSkip, skipProof } from '../lib/captureDriver.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { hostLauncher } from '../lib/hostLauncher.ts'
 
@@ -17,7 +17,7 @@ let failures = 0
 const check = (label: string, ok: boolean, detail = ''): void => { console.log(`${ok ? 'PASS' : 'FAIL'} ${label}${ok ? '' : `: ${detail}`}`); if (!ok) failures++ }
 
 const launcher = hostLauncher()
-if (launcher.state !== 'built') { console.log(`SKIP prove-slow-launcher-job-control: ${launcher.skip}`); process.exit(0) }
+if (launcher.state !== 'built') skipProof('launcher-job-control', launcher.skip)
 
 const work = realpathSync(mkdtempSync(join(tmpdir(), 'launcher-job-')))
 const install = join(work, 'install')

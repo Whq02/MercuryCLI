@@ -11,10 +11,11 @@ const entryTakesProofHome = proofEntry()
 const CALLER_REPOSITORY = ['GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_CONFIG', 'GIT_OBJECT_DIRECTORY', 'GIT_DIR', 'GIT_WORK_TREE', 'GIT_IMPLICIT_WORK_TREE', 'GIT_GRAFT_FILE', 'GIT_INDEX_FILE', 'GIT_NO_REPLACE_OBJECTS', 'GIT_REPLACE_REF_BASE', 'GIT_PREFIX', 'GIT_INTERNAL_SUPER_PREFIX', 'GIT_SHALLOW_FILE', 'GIT_COMMON_DIR']
 
 function startAgainOnThisEnvironment(): void {
-  if (process.platform === 'win32' || typeof bunMain !== 'string') return
+  if (typeof bunMain !== 'string') return
   const owner = process.env[SINGLE_RUN_OWNER]
   if (owner === 'held' || owner === String(process.pid) || process.execArgv.some(flag => flag.startsWith('--inspect'))) return
   process.env[SINGLE_RUN_OWNER] = String(process.pid)
+  if (process.platform === 'win32') return
   let refusal = 'execve returned'
   try {
     const { FFIType, ptr } = require('bun:ffi') as typeof import('bun:ffi')

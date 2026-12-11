@@ -4,6 +4,10 @@ import type { EngineConnectorV1, KitDialReceiptV1, McpRosterEntryV1, McpRosterV1
 export const MCP_ORGAN_LINE = (name: string): string =>
   `MCP server "${name}" is Mercury's own organ — never dialed.`
 
+export function mcpActionLine(name: string, receipt: KitDialReceiptV1): string {
+  return receipt.detail ?? `${name}: ${receipt.outcome}`
+}
+
 export function kitDialLine(receipt: KitDialReceiptV1, asked: string): string {
   switch (receipt.outcome) {
     case 'applied':

@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { skipProof } from '../lib/captureDriver.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const lib = readFileSync(join(ROOT, 'native/desktop/src/lib.rs'), 'utf8')
@@ -14,8 +15,7 @@ const check = (label: string, ok: boolean, detail = ''): void => {
 }
 
 if (compiler === null) {
-  console.log('Native input recording tests not run: rustc is absent; the desktop pack build requires the same toolchain.')
-  process.exit(0)
+  skipProof('native-input-lifecycle', 'rustc is absent; the desktop pack build requires the same toolchain')
 }
 const scratch = mkdtempSync(join(tmpdir(), 'desktop-native-input-'))
 try {

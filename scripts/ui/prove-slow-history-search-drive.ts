@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { resolveCaptureDriver, vshotBudgetMs } from '../lib/captureDriver.ts'
+import { resolveCaptureDriver, skipProof, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { describeCapturePreflight, preflightCaptureDriver } from '../lib/capturePreflight.ts'
 import { resolveExecutionProfile } from '../lib/executionProfile.ts'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
@@ -49,8 +49,7 @@ function refuse(reason: string): never {
     console.error(`  [FAIL] the hosted gate cannot capture — ${reason}`)
     process.exit(1)
   }
-  console.log(`__SUITE_SKIPPED history-search-drive: ${reason}`)
-  process.exit(0)
+  skipProof('history-search-drive', reason)
 }
 if (driver.kind === 'unavailable') refuse(`${driver.reason} (${driver.remedy})`)
 if (driver.kind !== 'posix-pty') refuse(`the ${driver.kind} capture driver is not driven by this suite`)

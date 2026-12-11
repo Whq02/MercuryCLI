@@ -7,7 +7,9 @@ import { ScreenInstanceContext } from '../../screen/renderer/elements/ScreenInst
 import { type InputEvent, markInputConsumedThroughCurrentSeq } from '../../screen/renderer/events/input-event.js'
 import { trySeedComposer } from '../../screen/cockpit/composerSeed.js'
 import type { ToolUseConfirm } from './PermissionRequest.js'
-import { startImmediate } from '../../platform/async/timers.js'
+import { startImmediate, startTimeout, stopTimeout } from '../../platform/async/timers.js'
+
+export const CARD_KEY_HOLD_MS = 400
 
 export function usePermissionRequestLogging(toolUseConfirm: ToolUseConfirm, screen?: 'ChangeSetPermissionRequest' | 'MediaPermissionRequest'): void {
   const lastLoggedId = useRef<string | null>(null)
@@ -19,33 +21,40 @@ export function usePermissionRequestLogging(toolUseConfirm: ToolUseConfirm, scre
   }, [toolUseConfirm.toolUseID, screen])
 }
 
-export function useKeysHeldUntilFirstPaint(): void {
+export function useKeysHeldPastFirstPaint(): void {
   const ink = useContext(ScreenInstanceContext)
   const { stdin, internal_eventEmitter } = useStdin()
-  const painted = useRef(false)
+  const phase = useRef<'typed-ahead' | 'held' | 'open'>('typed-ahead')
 
   useLayoutClaim(() => {
     if (!ink) return undefined
-    painted.current = false
-    const typedAheadRead = (): void => {
-      painted.current = true
-    }
+    phase.current = 'typed-ahead'
+    let release: ReturnType<typeof startTimeout> | undefined
     const stop = ink.subscribeFrame(() => {
       stop()
-      if (stdin instanceof ReadStream) startImmediate(() => startImmediate(typedAheadRead))
-      else typedAheadRead()
+      const painted = (): void => {
+        if (phase.current === 'typed-ahead') phase.current = 'held'
+      }
+      if (stdin instanceof ReadStream) startImmediate(() => startImmediate(painted))
+      else painted()
+      release = startTimeout(() => {
+        phase.current = 'open'
+      }, CARD_KEY_HOLD_MS)
     })
     ink.scheduleRender()
-    return stop
+    return () => {
+      stop()
+      if (release !== undefined) stopTimeout(release)
+    }
   }, [ink, stdin])
 
   useClaim(() => {
     if (!ink) return undefined
     const hold = (event: InputEvent): void => {
-      if (painted.current) return
+      if (phase.current === 'open') return
       const { input, key } = event
-      if (key.escape || key.ctrl || event.wheelStep) return
-      if (trySeedComposer(input, key)) event.stopImmediatePropagation()
+      if (key.ctrl || event.wheelStep) return
+      if (phase.current === 'typed-ahead' && trySeedComposer(input, key)) event.stopImmediatePropagation()
       else markInputConsumedThroughCurrentSeq()
     }
     internal_eventEmitter.prependListener('input', hold)

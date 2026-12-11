@@ -6,10 +6,10 @@ import { join, resolve } from 'node:path'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { NODE_SUPPORT } from '../../src/platform/node-runtime/nodePolicy.ts'
 import { uninstallLayout, writeShimSet, type LayoutRoots } from '../../src/platform/update-channel/installLayout.ts'
+import { skipProof } from '../lib/captureDriver.ts'
 
 if (process.platform === 'win32') {
-  console.log('prove-git-bash-command: [SKIP] the stand-in node.exe is a shell script; on Windows the Git Bash command is driven by a real update')
-  process.exit(0)
+  skipProof('git-bash-command', 'the stand-in node.exe is a shell script; on Windows the Git Bash command is driven by a real update')
 }
 
 const LAYOUT = resolve(import.meta.dir, '..', '..', 'src', 'platform', 'update-channel', 'installLayout.ts')

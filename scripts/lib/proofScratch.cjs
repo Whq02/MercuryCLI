@@ -147,6 +147,7 @@ function installProofScratch(options = {}) {
       try {
         ownRoot = sync(path.join(inherited, RUN_ROOT_PREFIX))
         noteScratchBirth(ownRoot)
+        madeRoot = true
         process.env.MERCURY_TMPDIR = ownRoot
         process.env.TEMP = ownRoot
         process.env.TMP = ownRoot

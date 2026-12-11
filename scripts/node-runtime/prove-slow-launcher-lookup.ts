@@ -6,17 +6,16 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { cmdLauncher, parseEnginesNode, ps1Launcher } from '../release/launcherTemplates.mjs'
 import { removeScratch } from '../lib/removeScratch.ts'
+import { noteProofSkip, skipProof } from '../lib/captureDriver.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 if (process.platform !== 'win32') {
-  console.log(`  [SKIP] only Windows looks for a bare program name in the folder a process starts in; ${process.platform} looks on PATH alone`)
-  process.exit(0)
+  skipProof('launcher-lookup', `only Windows looks for a bare program name in the folder a process starts in; ${process.platform} looks on PATH alone`)
 }
 const dist = join(ROOT, 'dist')
 const node = join(dist, 'vendor', 'node', 'node.exe')
 if (!existsSync(join(dist, 'mercury.mjs')) || !existsSync(join(dist, 'splash.mjs')) || !existsSync(node)) {
-  console.log('  [SKIP] dist/mercury.mjs, dist/splash.mjs or the vendored node absent — the pooled gate prebuilds it')
-  process.exit(0)
+  skipProof('launcher-lookup', 'dist/mercury.mjs, dist/splash.mjs or the vendored node absent — the pooled gate prebuilds it')
 }
 
 let failures = 0
@@ -97,7 +96,7 @@ const launched = (label: string, file: string, args: string[], verbatim = false)
 launched('the cmd launcher', join(windir, 'System32', 'cmd.exe'), ['/d', '/s', '/c', `""${join(install, 'mercury.cmd')}" --version"`], true)
 launched('the PowerShell launcher', join(windir, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(install, 'mercury.ps1'), '--version'])
 if (existsSync(join(install, 'mercury.exe'))) launched('the native launcher mercury.exe', join(install, 'mercury.exe'), ['--version'])
-else console.log('  [SKIP] the native launcher mercury.exe: not built here (node scripts/release/windowsLauncher.mjs --target windows-x64 builds it into release-out)')
+else noteProofSkip('launcher-lookup', 'the native launcher mercury.exe: not built here (node scripts/release/windowsLauncher.mjs --target windows-x64 builds it into release-out)')
 
 const conhost = join(windir, 'System32', 'conhost.exe')
 const splash = spawn(conhost, [node, join(dist, 'splash.mjs')], { cwd: folder, env: { ...env, MERCURY_FULLSCREEN: '0', MERCURY_SPLASH_VIEW: 'menu' }, windowsHide: true, stdio: 'ignore' })

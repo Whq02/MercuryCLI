@@ -6,10 +6,10 @@ import { dirname, join } from 'node:path'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { stageInstall } from '../lib/stagedInstall.ts'
 import { untilAsync } from '../lib/untilAsync.ts'
+import { skipProof } from '../lib/captureDriver.ts'
 
 if (process.platform === 'win32') {
-  console.log('prove-slow-old-window-daemon-node: [SKIP] the source deploy is a POSIX install')
-  process.exit(0)
+  skipProof('old-window-daemon-node', 'the source deploy is a POSIX install')
 }
 
 let failures = 0

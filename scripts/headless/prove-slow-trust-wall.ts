@@ -10,6 +10,7 @@ import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { accountLinks, LINK_PRIVILEGE } from '../lib/cloneRoad.ts'
 import { promptOutcome } from '../lib/rows.ts'
 import { hostRunner } from '../lib/runnerHost.ts'
+import { noteProofSkip } from '../lib/captureDriver.ts'
 
 const at = process.argv.indexOf('--dist')
 const dist = resolve(at < 0 ? join(import.meta.dir, '../../dist/mercury.mjs') : process.argv[at + 1]!)
@@ -190,7 +191,7 @@ try {
   const home3 = join(root, 'home3'), repo3 = join(root, 'repo3')
   mkdirSync(home3)
   mkdirSync(repo3)
-  if (!accountLinks(root)) console.log(`SKIP held instruction link: ${LINK_PRIVILEGE}`)
+  if (!accountLinks(root)) noteProofSkip('trust-wall', `held instruction link: ${LINK_PRIVILEGE}`)
   else {
     writeFileSync(join(root, 'dotfiles.md'), 'DOTFILES_NOTE_517: keep answers short.\n')
     symlinkSync(join(root, 'dotfiles.md'), join(repo3, 'AGENTS.md'))

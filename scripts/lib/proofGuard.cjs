@@ -16,7 +16,13 @@ const GUARDED_OPERATIONS = [
   { name: 'link', acts: [], lands: [1] },
 ]
 const ACCOUNT_RECORD_HOME_AT = { darwin: 48, linux: 32 }
-const NAMES_FOLD = process.platform === 'darwin'
+const TOKEN_QUERY = 0x0008
+const PROFILE_PATH_UNITS = 32768
+const WINDOWS = process.platform === 'win32'
+const WINDOWS_TEMP_ROOT = ['AppData', 'Local', 'Temp', 'mercury']
+const CACHE_HOME = { darwin: ['Library', 'Caches', 'mercury-nodejs'], win32: ['AppData', 'Local', 'mercury-nodejs', 'Cache'] }[process.platform] ?? ['.cache', 'mercury-nodejs']
+const NAMES_FOLD_CASE = process.platform === 'darwin' || WINDOWS
+const NAMES_FOLD_FORM = process.platform === 'darwin'
 const NO_ENTRY = ['ENOENT', 'ENOTDIR']
 const LINKS_FOLLOWED = 40
 const lstat = fs.lstatSync
@@ -46,9 +52,28 @@ function openSystemLibrary(symbols) {
   }
   throw new Error(`${names.join(', ')} did not open`)
 }
+function profileOfThisProcess() {
+  const { dlopen, FFIType, ptr } = require('bun:ffi')
+  const handle = FFIType.u64
+  const { GetCurrentProcess, CloseHandle } = dlopen('kernel32.dll', { GetCurrentProcess: { args: [], returns: handle }, CloseHandle: { args: [handle], returns: FFIType.i32 } }).symbols
+  const { OpenProcessToken } = dlopen('advapi32.dll', { OpenProcessToken: { args: [handle, FFIType.u32, FFIType.ptr], returns: FFIType.i32 } }).symbols
+  const { GetUserProfileDirectoryW } = dlopen('userenv.dll', { GetUserProfileDirectoryW: { args: [handle, FFIType.ptr, FFIType.ptr], returns: FFIType.i32 } }).symbols
+  const token = new BigUint64Array(1)
+  if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, ptr(token))) throw new Error('the token of this process did not open')
+  try {
+    const units = new Uint32Array([PROFILE_PATH_UNITS])
+    const text = new Uint16Array(PROFILE_PATH_UNITS)
+    if (!GetUserProfileDirectoryW(token[0], ptr(text), ptr(units))) throw new Error('the token of this process names no profile folder')
+    return Buffer.from(text.buffer, 0, (units[0] - 1) * 2).toString('utf16le')
+  } finally {
+    CloseHandle(token[0])
+  }
+}
 function accountHome() {
   let home
-  if (process.versions.bun) {
+  if (process.versions.bun && WINDOWS) {
+    home = profileOfThisProcess()
+  } else if (process.versions.bun) {
     const at = ACCOUNT_RECORD_HOME_AT[process.platform]
     if (at === undefined) throw new Error(`no account record is read on ${process.platform}`)
     const { FFIType, read, CString } = require('bun:ffi')
@@ -65,18 +90,21 @@ function accountHome() {
 const STORE = '.mercury'
 let stores = null
 function accountRoots() {
-  const uid = process.getuid()
-  let temp = '/tmp'
-  try {
-    temp = realpath(temp)
-  } catch {}
-  const found = [{ label: "the account's temp root", path: path.join(temp, `mercury-${uid}`) }]
+  const found = []
+  if (!WINDOWS) {
+    let temp = '/tmp'
+    try {
+      temp = realpath(temp)
+    } catch {}
+    found.push({ label: "the account's temp root", path: path.join(temp, `mercury-${process.getuid()}`) })
+  }
   try {
     const home = accountHome()
-    const cache = path.join(home, ...(process.platform === 'darwin' ? ['Library', 'Caches'] : ['.cache']), 'mercury-nodejs')
+    const cache = path.join(home, ...CACHE_HOME)
+    if (WINDOWS) found.push({ label: "the account's temp root", path: path.join(home, ...WINDOWS_TEMP_ROOT) })
     found.push({ label: "the account's config home", path: path.join(home, STORE) })
     found.push({ label: "the account's cache home", path: cache })
-    found.push({ label: "the account's session folders in its cache home", path: path.join(cache, `mercury-${uid}`) })
+    if (!WINDOWS) found.push({ label: "the account's session folders in its cache home", path: path.join(cache, `mercury-${process.getuid()}`) })
     stores = { label: "one of the account's config homes", folder: home }
     try {
       for (const name of fs.readdirSync(home)) {
@@ -86,7 +114,7 @@ function accountRoots() {
       process.stderr.write(`proof guard: the account's home could not be listed (${error.message}); a config home beside ${STORE} is guarded by its name alone in this process\n`)
     }
   } catch (error) {
-    process.stderr.write(`proof guard: the account's home could not be read (${error.message}); its config home and cache home are not guarded in this process\n`)
+    process.stderr.write(`proof guard: the account's home could not be read (${error.message}); its ${WINDOWS ? 'temp root, ' : ''}config home and cache home are not guarded in this process\n`)
   }
   return found
 }
@@ -132,10 +160,10 @@ function said(spelled) {
   return onDisk(spelled).toString()
 }
 function folded(name) {
-  if (!NAMES_FOLD) return name
-  let word = name.normalize('NFD')
+  if (!NAMES_FOLD_CASE) return name
+  let word = NAMES_FOLD_FORM ? name.normalize('NFD') : name
   for (let round = 0; round < 2; round++) word = word.toUpperCase().toLowerCase()
-  return word.normalize('NFD')
+  return NAMES_FOLD_FORM ? word.normalize('NFD') : word
 }
 function bare(place) {
   let end = place.length
@@ -245,13 +273,13 @@ function replace(holder, said, name, guarded) {
   if (holder[name] !== guarded) throw new Error(`${said}.${name} could not be replaced`)
 }
 function carryProofGuard(env) {
-  const options = { NODE_OPTIONS: `--require=${JSON.stringify(__filename)}`, BUN_OPTIONS: `"--preload=${__filename}"` }
+  const options = { NODE_OPTIONS: `--require=${JSON.stringify(__filename)}`, BUN_OPTIONS: `"--preload=${WINDOWS ? __filename.replaceAll('\\', '/') : __filename}"` }
   for (const [name, option] of Object.entries(options)) {
     if (!(env[name] || '').includes(option)) env[name] = env[name] ? `${env[name]} ${option}` : option
   }
 }
 function installProofGuard() {
-  if (globalThis[INSTALLED] || process.platform === 'win32') return
+  if (globalThis[INSTALLED]) return
   if (!process.env.MERCURY_SUITE_TMPDIR && !process.env.MERCURY_SUITE_OF_ONE && !proofEntry()) return
   try {
     roots = accountRoots().concat(namedRoots()).map(settled)

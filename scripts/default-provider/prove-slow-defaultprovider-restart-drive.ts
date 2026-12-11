@@ -3,7 +3,7 @@ import { execFile } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { posixCaptureDriverOrSkip, vshotBudgetMs } from '../lib/captureDriver.ts'
+import { posixCaptureDriverOrSkip, skipProof, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
 
 const driver = posixCaptureDriverOrSkip('defaultprovider-restart-drive')
@@ -20,8 +20,7 @@ const distArg = process.argv.indexOf('--dist')
 const DIST = distArg !== -1 && process.argv[distArg + 1] !== undefined ? process.argv[distArg + 1]! : join(ROOT, 'dist', 'mercury.mjs')
 const VSHOT = join(ROOT, 'scripts', 'ui', 'vshot.py')
 if (!existsSync(DIST)) {
-  console.log('  [SKIP] dist/mercury.mjs absent — build first (the gate prebuilds)')
-  process.exit(0)
+  skipProof('defaultprovider-restart-drive', 'dist/mercury.mjs absent — build first (the gate prebuilds)')
 }
 
 type Grid = Array<Array<{ c?: string }>>

@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
+import { noteProofSkip } from '../lib/captureDriver.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 let failures = 0
@@ -134,7 +135,7 @@ try {
     const pack = bashOf(target)
     const laid = join(ROOT, 'vendor', 'bash', platform)
     if (pack === undefined || !existsSync(join(laid, '.vendor-manifest.json'))) {
-      console.log(`  [SKIP] this checkout holds no ${platform} pack (bun run scripts/vendor/fetch-bash-win.ts --platform ${platform}): the rows above read a pack laid out from the row`)
+      noteProofSkip('windows-payload-bash-pack', `this checkout holds no ${platform} pack (bun run scripts/vendor/fetch-bash-win.ts --platform ${platform}): the rows above read a pack laid out from the row`)
       continue
     }
     const payload = join(scratch, `real-${platform}`)
@@ -154,7 +155,7 @@ try {
   {
     const dist = flagAt('--win-dist')
     if (dist === null) {
-      console.log('  [SKIP] no --win-dist <a dist built with bun run build.ts --target windows-x64>: the built bundle is read where one is named')
+      noteProofSkip('windows-payload-bash-pack', 'no --win-dist <a dist built with bun run build.ts --target windows-x64>: the built bundle is read where one is named')
     } else {
       const manifest = JSON.parse(readFileSync(join(dist, 'manifest.json'), 'utf8')) as { degraded?: string[]; target?: { release?: string }; bash?: { vendored?: boolean; path?: string; source?: string; fileCount?: number; treeDigest?: string } }
       const target = manifest.target?.release ?? 'windows-x64'

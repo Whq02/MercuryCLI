@@ -9,6 +9,7 @@ import { python3Candidates } from '../lib/python3.ts'
 import { startFixtureApi, type ScriptedTurn } from '../lib/fixtureApi.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { BUN, PYTHON, SDK_PYTHON_FLOOR } from './runtime.ts'
+import { noteProofSkip } from '../lib/captureDriver.ts'
 
 const root = resolve(import.meta.dir, '../..')
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'sdk-packed-')))
@@ -317,7 +318,7 @@ print(json.dumps({'stored':[i.filename for i in z.infolist() if i.compress_type!
     command(withPip, ['-m', 'pip', '--python', target, 'install', '--no-index', '--no-deps', '--no-build-isolation', join(scratch, 'artifacts', sdist)], scratch, pipEnv)
     assert(importedFrom(target).startsWith(`${pkg.version} ${pkg.version} `))
     console.log('PASS pip installs the sdist through the in-tree build backend with no index and no build isolation, and the installed package imports')
-  } else console.log(`SKIP pip install of the sdist: no interpreter at the SDK's ${SDK_PYTHON_FLOOR} floor here can import pip's install command (the build-backend road above stands)`)
+  } else noteProofSkip('sdk-packed', `pip install of the sdist: no interpreter at the SDK's ${SDK_PYTHON_FLOOR} floor here can import pip's install command (the build-backend road above stands)`)
 
   const pyBlocks = blocksOf(pyReadme, 'python')
   assert(pyBlocks.length >= 4)

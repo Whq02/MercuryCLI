@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { startFixtureApi } from '../lib/fixtureApi.ts'
 import { searchPath } from '../lib/platformPath.ts'
+import { skipProof } from '../lib/captureDriver.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const DIST = join(ROOT, 'dist', 'mercury.mjs')
@@ -23,10 +24,7 @@ function section(t: string): void {
 }
 
 if (!existsSync(DIST)) {
-  console.log('\n  [SKIP — LOUD] dist/mercury.mjs absent — the E02/E07 E2E legs did NOT run.')
-  console.log('  This prover boots the built runtime; the pooled and hosted gates prebuild')
-  console.log('  it and run these legs for real. To run them here: bun run build.ts')
-  process.exit(0)
+  skipProof('identity-and-headless', 'dist/mercury.mjs absent, so the E02/E07 E2E legs did not run: this prover boots the built runtime, and the pooled and hosted gates prebuild it; to run them here: bun run build.ts')
 }
 const nodeBin = Bun.which('node')
 if (!nodeBin) {

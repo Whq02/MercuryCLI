@@ -1,15 +1,17 @@
-import { execFileSync } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { constants, closeSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { createConnection, createServer } from 'node:net'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, parse } from 'node:path'
+import { promisify } from 'node:util'
 import desktopLock from './photocraft.lock.json' with { type: 'json' }
 import { verifyListener } from '../shared/control.mjs'
 import { launchApp } from '../shared/launch.mjs'
 import { powershellEnvironment } from '../shared/powershell.mjs'
 
 const VERSION = '0.24.6'
+const exec = promisify(execFile)
 const REMEDY = 'Save your work, then restart PhotoCraft with control enabled and the selected project folders. The open window has not been changed.'
 const descriptorPath = dataDir => join(dataDir, 'photocraft-instance.json')
 export const tokenPath = dataDir => join(dataDir, 'photocraft-control', 'control.token')
@@ -107,10 +109,10 @@ export async function inspectControl({ endpoint, tokenFile, signal, timeoutMs = 
 }
 
 function sha(path) { return createHash('sha256').update(readFileSync(path)).digest('hex') }
-function versionOf(binary) {
+async function versionOf(binary, signal) {
   let text
-  try { text = execFileSync(binary, ['--version'], { encoding: 'utf8', timeout: 10000, stdio: ['ignore', 'pipe', 'pipe'] }).trim() }
-  catch { throw new Error('PhotoCraft version could not be verified.') }
+  try { text = (await exec(binary, ['--version'], { signal, timeout: 60000 })).stdout.trim() }
+  catch { signal?.throwIfAborted(); throw new Error('PhotoCraft version could not be verified.') }
   if (!/^photocraft(?:-cli)? 0\.24\.6\b/i.test(text)) throw new Error('PhotoCraft and its command-line tool must both be version 0.24.6. No existing installation was replaced.')
   return VERSION
 }
@@ -144,7 +146,7 @@ async function probe({ endpoint, dataDir, signal, installation, input = {} }) {
     const roots = scopedRoots(input)
     const args = ['--control', String(endpointParts(endpoint).port), '--control-token-file', input.tokenFile, '--automation-read-root', roots.readRoot, '--automation-write-root', roots.writeRoot]
     if (runningCommand(listener.pid).replaceAll('"', '') !== [installation.gui, ...args].join(' ')) throw new Error('The PhotoCraft process does not match the selected control file and project folders. No app command was sent.')
-    versionOf(installation.gui)
+    await versionOf(installation.gui, signal)
     record = { gui: installation.gui, pid: listener.pid, guiSha256: listener.sha256, version: VERSION, tokenFile: input.tokenFile, ...roots }
   } else record = descriptor(dataDir, endpoint)
   if (record.gui !== installation.gui) throw new Error('The PhotoCraft window uses a different installation.')
@@ -180,7 +182,7 @@ export async function launch({ installation, endpoint, dataDir, input, signal })
     listener.once('error', () => reject(new Error('The selected PhotoCraft port is already in use. No window was launched.')))
     listener.listen(endpointParts(endpoint), () => listener.close(resolve))
   })
-  versionOf(installation.gui); versionOf(installation.cli)
+  await versionOf(installation.gui, signal); await versionOf(installation.cli, signal)
   const tokenFile = prepareControl(dataDir)
   const args = ['--control', String(endpointParts(endpoint).port), '--control-token-file', tokenFile, '--automation-read-root', roots.readRoot, '--automation-write-root', roots.writeRoot]
   const temp = join(dataDir, 'tmp'), config = join(dataDir, 'photocraft-config')

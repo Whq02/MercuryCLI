@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { buildNativeFacade, NATIVE_WORKSPACE_MANIFEST, nativeToolVersion, runInNativeWorkspace } from '../vendor/nativeCargo.ts'
+import { skipProof } from '../lib/captureDriver.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const PACK_CRATES = ['mercury_voice', 'mercury_desktop', 'mercury_embed', 'mercury_whisper']
@@ -22,8 +23,7 @@ function finish(): never {
 
 const cargo = nativeToolVersion('cargo')
 if (cargo === null) {
-  console.log('  [SKIP] no cargo on PATH: the boundary is proved on a library this row builds, so this host proves nothing here; install a Rust toolchain (https://rustup.rs) to run it')
-  process.exit(0)
+  skipProof('native-boundary', 'no cargo on PATH: the boundary is proved on a library this row builds, so this host proves nothing here; install a Rust toolchain (https://rustup.rs) to run it')
 }
 console.log(`cargo: ${cargo}`)
 

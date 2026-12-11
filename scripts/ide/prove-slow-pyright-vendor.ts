@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
+import { noteProofSkip } from '../lib/captureDriver.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const LOCK = join(ROOT, 'vendor', 'pyright.lock.json')
@@ -87,7 +88,7 @@ if (existsSync(join(EXTRACT, '.vendor-manifest.json'))) {
   check('server entry present', existsSync(join(EXTRACT, lock.serverEntry)), 're-run bun run scripts/vendor/fetch-pyright.ts; vendor/pyright/extracted lacks ' + lock.serverEntry)
   check('licence preserved', existsSync(join(EXTRACT, 'LICENSE.txt')), 're-run bun run scripts/vendor/fetch-pyright.ts; vendor/pyright/extracted lacks LICENSE.txt')
 } else {
-  console.log('  [SKIP — LOUD] no local vendor cache; run: bun run scripts/vendor/fetch-pyright.ts')
+  noteProofSkip('pyright-vendor', 'no local vendor cache; run: bun run scripts/vendor/fetch-pyright.ts')
   failures++
 }
 
@@ -109,7 +110,7 @@ if (existsSync(DIST_MANIFEST)) {
     check('not-vendored carries the remedy', typeof m.pyright?.remedy === 'string' && m.pyright.remedy.includes('fetch-pyright'), 'build.ts must write a pyright.remedy naming fetch-pyright into dist/manifest.json')
   }
 } else {
-  console.log('  [SKIP — LOUD] no dist/manifest.json; build first.')
+  noteProofSkip('pyright-vendor', 'no dist/manifest.json; build first.')
   failures++
 }
 

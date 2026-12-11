@@ -8,6 +8,7 @@ import { join, dirname } from 'node:path'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 import { copyDistCli } from '../lib/copyDistChunks.ts'
+import { skipProof } from '../lib/captureDriver.ts'
 
 const REPO = join(import.meta.dir, '..', '..')
 const DIST = join(REPO, 'dist', 'mercury.mjs')
@@ -18,8 +19,7 @@ if (!existsSync(DIST) || !existsSync(join(REPO, 'dist', 'manifest.json'))) {
   process.exit(1)
 }
 if (process.platform === 'win32') {
-  console.log('prove-slow-install-fresh-folder: the deploy script is a POSIX road — not staged on win32')
-  process.exit(0)
+  skipProof('install-fresh-folder', 'the deploy script is a POSIX road — not staged on win32')
 }
 const NODE = existsSync(PACK_NODE) ? PACK_NODE : nodeBinPath()
 const KEEP = process.env.FRESH_FOLDER_KEEP === '1'

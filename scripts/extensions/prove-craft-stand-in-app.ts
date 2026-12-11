@@ -14,18 +14,20 @@ import { endStdioTree } from '../../src/integrations/mcp/client/transports.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { shippedExtension } from '../lib/shippedExtension.ts'
+import { skipProof } from '../lib/captureDriver.ts'
 
 if (process.platform === 'win32') {
-  console.log('prove-craft-stand-in-app: [SKIP] the stand-in command server is a POSIX script and the window legs read the POSIX process tree; Windows ends a tree with taskkill')
-  process.exit(0)
+  skipProof('craft-stand-in-app', 'the stand-in command server is a POSIX script and the window legs read the POSIX process tree; Windows ends a tree with taskkill')
 }
 
 type Schema = Record<string, unknown>
 type ToolRow = { name: string; inputSchema: { properties: Record<string, Schema> } }
 type Pin = { name: string; version: string; tag: string; repository: string; licenseFiles: string[]; platforms: Record<string, unknown> }
 type Adapter = { id: string; title: string; version: string; pins: Pin[]; guiBasename: string; cliBasename: string }
+type Reply = { result?: { content?: Array<{ text?: string }>; isError?: boolean } }
 
 const SETTINGS_CAUSE = "an app documents these arguments as JSON objects but gives them no type, so the model sends a string the app refuses; the bridge's rewrite of the forwarded tool list types each argument the app documents as an object: withObjectArguments in src/integrations/extensions/bundled/shared/bootstrap.mjs, keyed on each adapter's objectArguments"
+const LISTENING_CAUSE = "lsof ends with code 1 and prints nothing when no process listens on the port, and the attach passed that on as lsof's own failure line; the one lsof read answers with the bridge's sentence: lsofListeners in src/integrations/extensions/bundled/shared/control.mjs"
 const WINDOW_CAUSE = 'a Craft window is launched by its bridge; Mercury ends the bridge with its whole tree when it closes, reconnects or restarts the link, so the window must start outside that tree: launchApp in src/integrations/extensions/bundled/shared/launch.mjs'
 const LATE_CAUSE = "Node does not promise a child's last message before its exit; the launch must resolve on the launcher's message and fail only once the launcher's channel has closed with no pid: launchApp in src/integrations/extensions/bundled/shared/launch.mjs"
 const LATE_MS = 300
@@ -119,7 +121,14 @@ async function settings(id: 'photocraft' | 'filmcraft', fixture: string, objects
     return replies.get(at) ?? { error: `no reply to ${method}` }
   }
   await ask('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'craft-settings-proof', version: '1' } })
-  const connected = (await ask('tools/call', { name: 'craft_connect', arguments: { mode: 'headless', readRoot: folders.read, writeRoot: folders.write } })) as { result?: { content?: Array<{ text?: string }>; isError?: boolean } }
+  if (process.platform === 'darwin') {
+    const endpoint = `127.0.0.1:${await freePort()}`
+    const attached = (await ask('tools/call', { name: 'craft_connect', arguments: { mode: 'attach', endpoint, readRoot: folders.read, writeRoot: folders.write } })) as Reply
+    const said = attached.result?.content?.[0]?.text ?? JSON.stringify(attached)
+    const words = id === 'filmcraft' ? `FilmCraft is not listening at ${endpoint}.` : `Nothing is listening at ${endpoint}.`
+    check(`${adapter.title}: an attach where nothing listens answers "${words}"`, said.startsWith(words), `${LISTENING_CAUSE}. It said: ${said}`)
+  }
+  const connected = (await ask('tools/call', { name: 'craft_connect', arguments: { mode: 'headless', readRoot: folders.read, writeRoot: folders.write } })) as Reply
   check(`${adapter.title}: a headless craft_connect reaches the stand-in command server`, connected.result?.isError !== true, JSON.stringify(connected).slice(0, 300))
   const listed = (await ask('tools/list', {})) as { result?: { tools?: ToolRow[] } }
   const offered = new Map((listed.result?.tools ?? []).map(tool => [tool.name, tool]))
@@ -138,6 +147,16 @@ async function settings(id: 'photocraft' | 'filmcraft', fixture: string, objects
   check(`${adapter.title}: command_run's settings reach the app as an object`, typeof reached.at(-1)?.arguments.params === 'object', JSON.stringify(reached.at(-1)))
   input.end()
   await running
+}
+
+async function lightcraftNothingListening(): Promise<void> {
+  const { installer, adapter } = await shipped('listener', 'lightcraft')
+  const { verifyListener } = (await import(installer)) as { verifyListener: (context: Record<string, unknown>) => Promise<unknown> }
+  console.log(`\n§ ${adapter.title} ${adapter.version}: its own listener check`)
+  const endpoint = `127.0.0.1:${await freePort()}`
+  const installation = { gui: process.execPath, cli: process.execPath, manifest: { version: adapter.version, guiSha256: 'a'.repeat(64), cliSha256: 'b'.repeat(64) } }
+  const said = await verifyListener({ endpoint, installation }).then(() => '(it answered)', (error: Error) => error.message)
+  check(`${adapter.title}: an attach where nothing listens answers "Nothing is listening at ${endpoint}."`, said === `Nothing is listening at ${endpoint}.`, `${LISTENING_CAUSE}. It said: ${said}`)
 }
 
 function running(pid: number): boolean {
@@ -276,6 +295,7 @@ async function lateLeg(): Promise<void> {
 try {
   await settings('photocraft', 'photocraft-0.24.6.json', [['command_run', 'params']], [['doc_replace_smart_object', 'layer']])
   await settings('filmcraft', 'filmcraft-0.21.1.json', [['command_run', 'params'], ['ui_control', 'params'], ['ui_click', 'modifiers'], ['ui_drag', 'from'], ['ui_drag', 'to'], ['ui_drag', 'modifiers']], [])
+  if (process.platform === 'darwin') await lightcraftNothingListening()
   for (const id of ['photocraft', 'filmcraft', 'lightcraft'] as const) await outlives(id)
   await lateLeg()
 } finally {

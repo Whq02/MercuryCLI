@@ -236,7 +236,7 @@ export function useSelectInput<T>({
         return
       }
 
-      if (key.tab && onInputModeToggle && state.focusedValue !== undefined) {
+      if (key.tab && !key.shift && onInputModeToggle && state.focusedValue !== undefined) {
         onInputModeToggle(state.focusedValue)
         event.stopImmediatePropagation()
         return

@@ -9,6 +9,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { searchPath } from '../lib/platformPath.ts'
+import { noteProofSkip } from '../lib/captureDriver.ts'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const at = process.argv.indexOf('--dist')
@@ -260,7 +261,7 @@ for (const model of [loopOllama, loopLlama]) {
   const chatPath = model.kind === 'ollama' ? '/api/chat' : '/v1/chat/completions'
   const lost = `${NOWHERE}${chatPath}`
   const sentence = `redirected this request off this machine to ${lost}, where it failed: `
-  if (process.platform === 'win32') console.log(`  [SKIP] ${road}: the rows that stand 0.0.0.0 in for another host; Windows reaches no server at 0.0.0.0`)
+  if (process.platform === 'win32') noteProofSkip('local-model-proxy-drive', `${road}: the rows that stand 0.0.0.0 in for another host; Windows reaches no server at 0.0.0.0`)
   else {
     const there = `${asAway(model.root)}${chatPath}`
     const sender = await redirecting(model, chatPath, there)
