@@ -343,13 +343,21 @@ export function deserializeLiveMessages(serialized: readonly Message[]): Message
   return serialized.map(migrateLegacyAttachment).map(scrubPermissionMode)
 }
 
-type LiveTurnState = {
+export type LiveTurnState = {
   inFlight: boolean
   phase: 'thinking' | 'tool' | 'responding' | 'idle'
   agentsWaiting: 0
-  inProgressToolUseIDs: Set<string>
+  unresolvedToolUseIDs: Set<string>
   turnStartedAtMs: number | null
 }
+
+export const IDLE_TURN_STATE: LiveTurnState = Object.freeze({
+  inFlight: false,
+  phase: 'idle',
+  agentsWaiting: 0,
+  unresolvedToolUseIDs: new Set<string>(),
+  turnStartedAtMs: null,
+}) as LiveTurnState
 
 type TurnAccumulator = {
   tools: OpenToolUses
@@ -436,7 +444,7 @@ function settleTurn(acc: TurnAccumulator): LiveTurnState {
     else if (acc.lastAssistantKind === 'thinking') phase = 'thinking'
     else phase = 'thinking'
   }
-  return { inFlight, phase, agentsWaiting: 0, inProgressToolUseIDs: unresolved, turnStartedAtMs: inFlight ? acc.lastPromptMs : null }
+  return { inFlight, phase, agentsWaiting: 0, unresolvedToolUseIDs: unresolved, turnStartedAtMs: inFlight ? acc.lastPromptMs : null }
 }
 
 export interface LiveTurnFold {

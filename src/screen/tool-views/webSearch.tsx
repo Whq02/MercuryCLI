@@ -103,7 +103,6 @@ const SHARED_SEARCH_VIEW = {
   renderToolUseMessage,
   renderToolUseProgressMessage,
   renderToolResultMessage,
-  renderToolUseQueuedMessage: () => null,
   renderToolUseRejectedMessage: () => null,
   renderToolUseErrorMessage: () => null,
 }

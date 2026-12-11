@@ -6,7 +6,6 @@ export const testingPermissionToolView: ToolView<Record<string, unknown>, string
   userFacingName: TESTING_PERMISSION_TOOL_META.userFacingName,
   renderToolUseMessage: () => null,
   renderToolUseProgressMessage: () => null,
-  renderToolUseQueuedMessage: () => null,
   renderToolUseRejectedMessage: () => null,
   renderToolUseErrorMessage: () => null,
   renderToolResultMessage: () => null,

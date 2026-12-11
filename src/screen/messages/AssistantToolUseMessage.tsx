@@ -25,6 +25,7 @@ import {
   BACKGROUND_HINT_WORDS,
   useFocusedShellToolRunning,
 } from '../../engine/connector/shellRunning.js'
+import { useFocusedCallAsked, useFocusedCallStartedAt } from '../../engine/connector/focusedCall.js'
 import { KeyboardShortcutHint } from '../theme/KeyboardShortcutHint.js'
 import { useNowTick } from '../widgets/components.js'
 import { toolCardCountColor } from '../widgets/toolCardMeta.js'
@@ -51,20 +52,26 @@ function seedStamp(id: string, at: number): void {
   toolStartStamps.set(id, at)
 }
 
+function startStampOf(id: string, startedAtMs: number | null): number {
+  if (startedAtMs !== null) {
+    if (toolStartStamps.get(id) !== startedAtMs) seedStamp(id, startedAtMs)
+  } else if (!toolStartStamps.has(id)) seedStamp(id, Date.now())
+  return toolStartStamps.get(id) ?? Date.now()
+}
+
 function RunningToolElapsed({
   id,
   running,
-  startedAtMs = null,
 }: {
   id: string
   running: boolean
-  startedAtMs?: number | null
 }): React.ReactNode {
   const reducedMotion =
     useAppStateMaybeOutsideOfProvider(
       state => state.settings.view?.reducedMotion,
     ) ?? false
   const focused = useTerminalFocus()
+  const startedAtMs = useFocusedCallStartedAt(id)
   const ticking = running && focused && !reducedMotion
   useNowTick(ticking ? ELAPSED_TICK_MS : null)
 
@@ -72,12 +79,7 @@ function RunningToolElapsed({
     toolStartStamps.delete(id)
     return null
   }
-  const recorded = startedAtMs !== null && Number.isFinite(startedAtMs) ? startedAtMs : null
-  if (recorded !== null) {
-    if (toolStartStamps.get(id) !== recorded) seedStamp(id, recorded)
-  } else if (!toolStartStamps.has(id)) seedStamp(id, Date.now())
-  const startedAt = toolStartStamps.get(id) ?? Date.now()
-  const elapsedMs = Math.max(0, Date.now() - startedAt)
+  const elapsedMs = Math.max(0, Date.now() - startStampOf(id, startedAtMs))
   if (elapsedMs < ELAPSED_VISIBLE_MS) return null
   return <Text dimColor> · {Math.floor(elapsedMs / 1000)}s</Text>
 }
@@ -89,21 +91,56 @@ export function RunningShellBackgroundHint({ id }: { id: string }): React.ReactN
     ) ?? false
   const focused = useTerminalFocus()
   const shellHere = useFocusedShellToolRunning(id)
+  const startedAtMs = useFocusedCallStartedAt(id)
   useSyncExternalStore(settingsChangeDetector.subscribe, settingsRevision, settingsRevision)
   const affordance = useActionAffordance(BACKGROUND_HINT_ACTION, 'Chat')
   const chord = affordance.kind === 'bound' ? affordance.chord : null
   const offered = shellHere && chord !== null && getSettingsSnapshot().settings.view?.backgroundKey !== false
   useNowTick(offered && focused && !reducedMotion ? ELAPSED_TICK_MS : null)
   if (!offered || chord === null) return null
-  if (!toolStartStamps.has(id)) seedStamp(id, Date.now())
-  const startedAt = toolStartStamps.get(id) ?? Date.now()
-  if (Date.now() - startedAt < BACKGROUND_HINT_AFTER_MS) return null
+  if (Date.now() - startStampOf(id, startedAtMs) < BACKGROUND_HINT_AFTER_MS) return null
   return (
     <Box paddingLeft={4}>
       <Text dimColor>
         <KeyboardShortcutHint shortcut={chord} action={BACKGROUND_HINT_WORDS} />
       </Text>
     </Box>
+  )
+}
+
+function waitingForWords(id: string, inProgressToolUseIDs: ReadonlySet<string>, lookups: MessageLookups, tools: Tools): string | null {
+  const names: string[] = []
+  for (const other of inProgressToolUseIDs) {
+    if (other === id) continue
+    const block = lookups.toolUseByToolUseID.get(other)
+    if (block === undefined) continue
+    const name = viewUserFacingName(findToolForRender(tools, block.name), block.input, block.name)
+    names.push(name === '' ? block.name : name)
+  }
+  if (names.length === 0) return null
+  if (names.length === 1) return `waiting for ${names[0]} to finish`
+  if (names.length === 2) return `waiting for ${names[0]} and ${names[1]} to finish`
+  return `waiting for ${names[0]} and ${names.length - 1} more to finish`
+}
+
+function WaitingCallLine({
+  id,
+  inProgressToolUseIDs,
+  lookups,
+  tools,
+}: {
+  id: string
+  inProgressToolUseIDs: ReadonlySet<string>
+  lookups: MessageLookups
+  tools: Tools
+}): React.ReactNode {
+  const asked = useFocusedCallAsked(id)
+  const words = asked ? 'waiting for your answer' : waitingForWords(id, inProgressToolUseIDs, lookups, tools)
+  if (words === null) return null
+  return (
+    <MessageResponse height={1}>
+      <Text dimColor>{words}</Text>
+    </MessageResponse>
   )
 }
 
@@ -171,7 +208,6 @@ export function AssistantToolUseMessage({
   inProgressToolCallCount = 1,
   lookups,
   isTranscriptMode = false,
-  startedAtMs = null,
 }: {
   param: ToolUseBlockParam
   addMargin?: boolean
@@ -185,7 +221,6 @@ export function AssistantToolUseMessage({
   inProgressToolCallCount?: number
   lookups: MessageLookups
   isTranscriptMode?: boolean
-  startedAtMs?: number | null
 }): React.ReactNode {
   useFluxMountMark(`tool-row:${param.id}`)
   const { columns, rows } = useTerminalSize()
@@ -359,17 +394,6 @@ export function AssistantToolUseMessage({
     HEAD_RESERVATION_CELLS + 1 + summaryWidth <= columns
   const showBlockSummary = resultSummary !== null && !showInlineSummary
 
-  let queuedNode: React.ReactNode = null
-  const renderQueued = viewMethodOf(tool, 'renderToolUseQueuedMessage')
-  if (inputValid && isQueued && renderQueued) {
-    try {
-      queuedNode = renderQueued(parsedInput, { verbose })
-    } catch (error) {
-      logError(error)
-      queuedNode = null
-    }
-  }
-
   const hasTarget =
     toolUseMessage !== '' &&
     toolUseMessage !== false
@@ -414,7 +438,6 @@ export function AssistantToolUseMessage({
             <RunningToolElapsed
               id={param.id}
               running={true}
-              startedAtMs={startedAtMs}
             />
           ) : null}
           {showEditMeta && editCounts !== null ? (
@@ -439,7 +462,7 @@ export function AssistantToolUseMessage({
       </Box>
       {(showBlockSummary && resultSummary !== null) ||
       isRunning ||
-      (queuedNode !== null && queuedNode !== undefined && queuedNode !== false) ? (
+      isQueued ? (
         <Box flexDirection="column" paddingLeft={2}>
           {showBlockSummary && resultSummary !== null ? (
             <MessageResponse height={1}>
@@ -455,8 +478,22 @@ export function AssistantToolUseMessage({
           tool.name === BASH_TOOL_NAME ? (
             <RunningShellBackgroundHint id={param.id} />
           ) : null}
-          {queuedNode !== null && queuedNode !== undefined && queuedNode !== false ? (
-            <MessageResponse height={1}>{queuedNode}</MessageResponse>
+          {isQueued ? (
+            <>
+              <HookProgressMessage
+                hookEvent="tool.before"
+                toolUseID={param.id}
+                lookups={lookups}
+                progress={progressMessagesForMessage}
+                isTranscriptMode={isTranscriptMode}
+              />
+              <WaitingCallLine
+                id={param.id}
+                inProgressToolUseIDs={inProgressToolUseIDs}
+                lookups={lookups}
+                tools={tools}
+              />
+            </>
           ) : null}
         </Box>
       ) : null}

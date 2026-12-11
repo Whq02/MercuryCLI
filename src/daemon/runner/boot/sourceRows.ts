@@ -1,5 +1,7 @@
-import { type RowScope, type RowDraft, compactionRow, type Unstamped, compactionClearedRow, waitRow, heartbeatRow } from '../../../engine/rows/project.js'
+import { type RowScope, type RowDraft, compactionRow, type Unstamped, compactionClearedRow, waitRow, heartbeatRow, toolStartRow } from '../../../engine/rows/project.js'
 import { getSessionId } from '../../../boot/process-state/processState.js'
+import { subscribeToolStart } from '../../../engine/run-owner/effectObserver.js'
+import { MAIN_LANE, parseOwnerKey } from '../../../engine/run-owner/ownerKey.js'
 import { subscribeHookExecutionEvents } from '../../../integrations/event-hooks/hookEvents.js'
 import { hookTaskRow } from '../../../integrations/event-hooks/rows.js'
 import type { FoldStatusV1 } from '../../../engine/compaction/foldStatus.js'
@@ -8,7 +10,7 @@ import type { CompactionRow } from '../../../engine/rows/vocabulary.js'
 import { loadingDeadlineLine, type RequestWaitV1 } from '../../../models/roads/streamIdleBudget.js'
 import type { BootMade, BootStep, RunnerPorts } from '../runnerPorts.js'
 
-function run(ports: RunnerPorts): BootMade<'liveScope' | 'enqueueRow' | 'releaseHookRows' | 'foldLanded' | 'statusRowOf' | 'statusIsProgress' | 'promisedWaitOf' | 'loadingLineOf'> {
+function run(ports: RunnerPorts): BootMade<'liveScope' | 'enqueueRow' | 'releaseHookRows' | 'releaseToolStartRows' | 'foldLanded' | 'statusRowOf' | 'statusIsProgress' | 'promisedWaitOf' | 'loadingLineOf'> {
   const { io, live, options, peer } = ports
   const liveScope = (): RowScope => ({ session_id: getSessionId(), ...(live.currentTurn !== null ? { turn: live.currentTurn } : {}) })
   const enqueueRow = (row: RowDraft): void => io.outbound.enqueue(row)
@@ -18,6 +20,12 @@ function run(ports: RunnerPorts): BootMade<'liveScope' | 'enqueueRow' | 'release
         if (live.currentTurn === null) enqueueRow(hookTaskRow(liveScope(), event))
       })
     : undefined
+  const releaseToolStartRows = subscribeToolStart(event => {
+    if (event.toolUseId === undefined) return
+    const owner = parseOwnerKey(event.owner)
+    if (owner.lane !== MAIN_LANE || owner.sessionId !== String(getSessionId())) return
+    enqueueRow(toolStartRow(liveScope(), event.toolUseId))
+  })
   const foldRow = (fold: FoldStatusV1 | null): RowDraft | null => {
     if (fold !== null && fold.exit !== undefined) {
       if (fold.exit === 'landed') {
@@ -78,7 +86,7 @@ function run(ports: RunnerPorts): BootMade<'liveScope' | 'enqueueRow' | 'release
     toldLoadingSince = wait?.sinceMs
     return line
   }
-  return { liveScope, enqueueRow, releaseHookRows, foldLanded, statusRowOf, statusIsProgress, promisedWaitOf, loadingLineOf }
+  return { liveScope, enqueueRow, releaseHookRows, releaseToolStartRows, foldLanded, statusRowOf, statusIsProgress, promisedWaitOf, loadingLineOf }
 }
 
-export const sourceRows: BootStep<'liveScope' | 'enqueueRow' | 'releaseHookRows' | 'foldLanded' | 'statusRowOf' | 'statusIsProgress' | 'promisedWaitOf' | 'loadingLineOf'> = { name: 'sourceRows', makes: ['liveScope', 'enqueueRow', 'releaseHookRows', 'foldLanded', 'statusRowOf', 'statusIsProgress', 'promisedWaitOf', 'loadingLineOf'], run }
+export const sourceRows: BootStep<'liveScope' | 'enqueueRow' | 'releaseHookRows' | 'releaseToolStartRows' | 'foldLanded' | 'statusRowOf' | 'statusIsProgress' | 'promisedWaitOf' | 'loadingLineOf'> = { name: 'sourceRows', makes: ['liveScope', 'enqueueRow', 'releaseHookRows', 'releaseToolStartRows', 'foldLanded', 'statusRowOf', 'statusIsProgress', 'promisedWaitOf', 'loadingLineOf'], run }

@@ -53,10 +53,6 @@ function renderToolUseProgressMessage(
   )
 }
 
-function renderToolUseQueuedMessage(): React.ReactNode {
-  return <Text color={FAINT} dimColor>waiting…</Text>
-}
-
 function renderToolResultMessage(
   content: PSResult,
   progressMessages: ProgressMessage<PowerShellProgress>[],
@@ -124,7 +120,6 @@ export const powershellToolView: ToolView<PowerShellMetaInput, PSResult, PowerSh
   userFacingName: POWERSHELL_TOOL_META.userFacingName,
   renderToolUseMessage,
   renderToolUseProgressMessage,
-  renderToolUseQueuedMessage,
   renderToolResultMessage,
   renderToolUseErrorMessage,
   isResultTruncated,

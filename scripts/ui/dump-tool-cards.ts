@@ -310,13 +310,6 @@ export async function runToolCardDump(options: {
         }
       }
 
-      const rQueue = resolveMember(tool, 'renderToolUseQueuedMessage') as ((inp?: unknown, opts?: unknown) => unknown) | undefined
-      if (typeof rQueue === 'function') {
-        for (const inp of parsedInputs) {
-          await record(`renderToolUseQueuedMessage(${inp.label})`, () => rQueue(inp.value, { verbose: false }), [120])
-        }
-      }
-
       const rGroup = resolveMember(tool, 'renderGroupedToolUse') as ((items?: unknown, opts?: unknown) => unknown) | undefined
       if (typeof rGroup === 'function' && parsedInputs[0]) {
         const secondInp = parsedInputs[1]?.value ?? parsedInputs[0]!.value

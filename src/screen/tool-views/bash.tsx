@@ -81,14 +81,6 @@ function renderToolUseProgressMessage(
   )
 }
 
-function renderToolUseQueuedMessage(): React.ReactNode {
-  return (
-    <Text color={FAINT} dimColor>
-      waiting…
-    </Text>
-  )
-}
-
 function renderToolResultMessage(
   content: BashResultContent,
   progressMessages: ProgressMessage<BashProgress>[],
@@ -122,7 +114,6 @@ export const bashToolView: ToolView<BashInput, BashResultContent, BashProgress> 
   getActivityDescription: BASH_TOOL_META.getActivityDescription,
   renderToolUseMessage,
   renderToolUseProgressMessage,
-  renderToolUseQueuedMessage,
   renderToolResultMessage,
   renderToolUseErrorMessage,
   isResultTruncated,

@@ -7,6 +7,7 @@ import { decodeFoldStatus, type FoldStatusV1 } from '../../compaction/foldStatus
 import { compatEndpointIsSelfHosted } from '../../../models/roads/deferralWire.js'
 import { decodeRequestWait, streamIdleWarningMsOf, type RequestWaitV1 } from '../../../models/roads/streamIdleBudget.js'
 import { interruptLatchRelease } from '../interruptLatch.js'
+import type { LiveTurnState } from '../../../sessions/resume/conversationRecovery.js'
 import { IDLE_LIVE, type LiveTurnFactsV1, type SeatStatusV1, type SessionLiveV1 } from '../seatLive.js'
 import { readSessionProgress, type SessionProgressEntryV1, type SessionTailV1 } from '../seatProjections.js'
 import type { WorkRowV1 } from '../types.js'
@@ -27,8 +28,7 @@ interface LiveNeeds {
   model(): string
   deliveredSendAtMs(): number | null
   redressQueuedSends(): void
-  transcriptLive(): SessionLiveV1
-  toolStartedAtMs(inProgress: ReadonlySet<string>): number | null
+  transcriptLive(): LiveTurnState
   tailHeld(): boolean
   clearTail(atMs: number): void
   tailInterrupted(atMs: number): void
@@ -100,7 +100,6 @@ interface StatusClock {
   wait: RequestWaitV1 | null
   waitCountsItsOwnAge(wait: Extract<RequestWaitV1, { kind: 'first-byte' }>): boolean
   streamIdleTimeoutMs(): number | undefined
-  toolStartedAtMs(inProgress: ReadonlySet<string>): number | null
   toolBudgets: ReadonlyMap<string, { budgetMs: number; elapsedMs: number; atMs: number }>
   blockSinceMs: number | null
   interrupting: boolean
@@ -125,7 +124,7 @@ function seatStatusOf(
   let toolBudgetMs: number | null = null
   if (live.inFlight) {
     if (live.phase === 'tool') {
-      const started = clock.toolStartedAtMs(live.inProgressToolUseIDs)
+      const started = live.toolStartedAtMs.size > 0 ? Math.min(...live.toolStartedAtMs.values()) : null
       if (started !== null) phaseMs = Math.max(0, now - started)
       for (const [id, budget] of clock.toolBudgets) {
         if (!live.inProgressToolUseIDs.has(id)) continue
@@ -185,6 +184,7 @@ export class LivePart {
   private livenessTicker: ReturnType<typeof setInterval> | null = null
   private progressAtMs = -1
   private readonly publishedProgressSeqs = new Map<string, number>()
+  private toolStarts: ReadonlyMap<string, number> = new Map()
 
   constructor(private readonly needs: LiveNeeds) {}
 
@@ -214,6 +214,11 @@ export class LivePart {
     if (progress === null) return
     if (progress.atMs === this.progressAtMs) return
     this.progressAtMs = progress.atMs
+    const starts = new Map(Object.entries(progress.started))
+    if (starts.size !== this.toolStarts.size || [...starts].some(([id, at]) => this.toolStarts.get(id) !== at)) {
+      this.toolStarts = starts
+      this.recomputeLive()
+    }
     const entries = Object.entries(progress.tools)
     if (entries.length === 0) {
       if (this.publishedProgressSeqs.size > 0) {
@@ -349,9 +354,16 @@ export class LivePart {
     const agentsWaiting = phase === 'waiting' ? this.liveAgentsWaiting : 0
     const waitingOn = phase === 'waiting' ? workCounts(this.needs.work()) : null
     const waitingOnWords = waitingOn !== null ? workChipLine(waitingOn) : null
-    const inProgressToolUseIDs = inFlight
-      ? this.needs.transcriptLive().inProgressToolUseIDs
-      : IDLE_LIVE.inProgressToolUseIDs
+    const inProgressToolUseIDs = new Set<string>()
+    const toolStartedAtMs = new Map<string, number>()
+    if (inFlight) {
+      for (const id of this.needs.transcriptLive().unresolvedToolUseIDs) {
+        const at = this.toolStarts.get(id)
+        if (at === undefined) continue
+        inProgressToolUseIDs.add(id)
+        toolStartedAtMs.set(id, at)
+      }
+    }
     const turnStartedAtMs = factsBusy ? (this.needs.factsTurnStartedAt() ?? this.needs.transcriptLive().turnStartedAtMs ?? null) : null
     const prev = this.effectiveLive
     const changed =
@@ -399,6 +411,7 @@ export class LivePart {
       agentsWaiting,
       ...(waitingOn !== null && waitingOnWords !== null ? { waitingOn } : {}),
       inProgressToolUseIDs,
+      toolStartedAtMs,
       turnStartedAtMs,
     }
     emitAll(this.liveListeners, 'live')
@@ -448,7 +461,6 @@ export class LivePart {
       wait: live.inFlight ? this.liveWait : null,
       waitCountsItsOwnAge: wait => this.waitCountsItsOwnAge(wait),
       streamIdleTimeoutMs: () => this.needs.streamIdleTimeoutMs(),
-      toolStartedAtMs: inProgress => this.needs.toolStartedAtMs(inProgress),
       toolBudgets: this.toolBudgets,
       blockSinceMs: this.blockSinceMs,
       interrupting: this.interrupting,

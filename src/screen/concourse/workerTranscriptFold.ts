@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { readSessionProgress, sessionProgressDir, sessionProgressPath } from '../../engine/connector/seatProjections.js'
+import { ProjectionFeed } from '../../engine/connector/projectionFeed.js'
 import { foldWorkerRecord } from '../../sessions/transcripts/mirrorRecord.js'
 import { basename, dirname } from 'node:path'
 import { useTimer } from '../effects/effects.js'
@@ -176,12 +178,35 @@ export function useWorkerTranscriptFold(
   return { fold, malformed, readError }
 }
 
+const STARTED_FLOOR_MS = 250
+
+function startedCallsOf(sessionId: string): ReadonlySet<string> {
+  return new Set(Object.keys(readSessionProgress(sessionId)?.started ?? {}))
+}
+
+export function useStartedCalls(sessionId: string): ReadonlySet<string> {
+  const [started, setStarted] = useState<ReadonlySet<string>>(() => startedCallsOf(sessionId))
+  useTimer(() => {
+    const read = (): void => {
+      const next = startedCallsOf(sessionId)
+      setStarted(prev => (prev.size === next.size && [...next].every(id => prev.has(id)) ? prev : next))
+    }
+    const feed = new ProjectionFeed(sessionProgressDir(), sessionProgressPath(sessionId), read, () => STARTED_FLOOR_MS)
+    feed.start()
+    read()
+    return () => feed.stop()
+  }, [sessionId])
+  return started
+}
+
 export function deriveTranscriptRows(
   messages: MessageType[],
   tools: Tools,
+  started: ReadonlySet<string>,
 ): {
   collapsed: ReturnType<typeof foldShellNotices>
   lookups: ReturnType<typeof buildMessageLookups>
+  unresolved: Set<string>
   inProgress: Set<string>
 } {
   const normalized = normalizeMessages(messages)
@@ -194,9 +219,12 @@ export function deriveTranscriptRows(
     [],
   )
   const lookups = buildMessageLookups(normalized, messages)
+  const unresolved = new Set<string>()
   const inProgress = new Set<string>()
   for (const id of lookups.toolUseByToolUseID.keys()) {
-    if (!lookups.resolvedToolUseIDs.has(id)) inProgress.add(id)
+    if (lookups.resolvedToolUseIDs.has(id)) continue
+    unresolved.add(id)
+    if (started.has(id)) inProgress.add(id)
   }
   const { messages: grouped } = applyGrouping(prepared, tools, false)
   const collapsed = thinkingRunRows(
@@ -206,5 +234,5 @@ export function deriveTranscriptRows(
     ),
     { opened: false, lastThinkingBlockId: null },
   )
-  return { collapsed, lookups, inProgress }
+  return { collapsed, lookups, unresolved, inProgress }
 }

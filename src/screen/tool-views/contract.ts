@@ -26,7 +26,6 @@ export interface ToolView<
   settledToolUseHead?(input?: ViewInput<TInput>, output?: TOutput): SettledToolUseHead | null
   renderToolUseMessage?(input?: ViewInput<TInput>, options?: any): React.ReactNode | string | null
   renderToolUseProgressMessage?(progress?: readonly TProgress[] | any, options?: any): React.ReactNode
-  renderToolUseQueuedMessage?(input?: ViewInput<TInput>, options?: any): React.ReactNode
   renderToolUseRejectedMessage?(input?: ViewInput<TInput>, options?: any): React.ReactNode
   renderToolUseErrorMessage?(error?: any, options?: any): React.ReactNode
   renderToolResultMessage?(output?: TOutput, progressMessages?: any, options?: any): React.ReactNode

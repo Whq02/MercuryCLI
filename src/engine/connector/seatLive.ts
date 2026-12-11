@@ -11,6 +11,7 @@ export interface SessionLiveV1 {
   agentsWaiting: number
   waitingOn?: WorkCountsV1
   inProgressToolUseIDs: Set<string>
+  toolStartedAtMs: ReadonlyMap<string, number>
   turnStartedAtMs: number | null
 }
 
@@ -81,5 +82,6 @@ export const IDLE_LIVE: SessionLiveV1 = Object.freeze({
   phase: 'idle',
   agentsWaiting: 0,
   inProgressToolUseIDs: new Set<string>(),
+  toolStartedAtMs: new Map<string, number>(),
   turnStartedAtMs: null,
 }) as SessionLiveV1

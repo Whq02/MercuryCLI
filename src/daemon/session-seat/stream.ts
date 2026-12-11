@@ -178,7 +178,7 @@ function publishProgressNow(seat: SeatState, dir?: string): void {
   seat.progressDirty = false
   try {
     publishSessionProgress(
-      { schema: 1, sessionId: seat.sessionId, atMs: Date.now(), tools: Object.fromEntries(seat.progress) },
+      { schema: 1, sessionId: seat.sessionId, atMs: Date.now(), tools: Object.fromEntries(seat.progress), started: Object.fromEntries(seat.started) },
       dir,
     )
   } catch (e) {
@@ -199,13 +199,28 @@ function scheduleProgressPublish(seat: SeatState, dir?: string): void {
 }
 
 export function clearSeatProgress(seat: SeatState, dir?: string): void {
-  if (seat.progress.size === 0) return
+  if (seat.progress.size === 0 && seat.started.size === 0) return
   seat.progress.clear()
+  seat.started.clear()
   if (seat.progressTimer !== null) {
     stopTimeout(seat.progressTimer)
     seat.progressTimer = null
   }
   publishProgressNow(seat, dir)
+}
+
+export function onSeatToolStart(seat: SeatState, row: SeatRow, dir?: string): void {
+  noteSeatEvent(seat, dir)
+  if (typeof row.call_id !== 'string') return
+  const at = typeof row.timestamp === 'string' ? Date.parse(row.timestamp) : Number.NaN
+  seat.started.set(row.call_id, Number.isNaN(at) ? Date.now() : at)
+  scheduleProgressPublish(seat, dir)
+}
+
+export function onSeatToolResult(seat: SeatState, row: SeatRow, dir?: string): void {
+  noteSeatEvent(seat, dir)
+  if (typeof row.call_id !== 'string' || !seat.started.delete(row.call_id)) return
+  scheduleProgressPublish(seat, dir)
 }
 
 export function onSeatToolUpdate(seat: SeatState, row: SeatRow, dir?: string): void {

@@ -15,6 +15,7 @@ export const ROW_TYPES = [
   'text',
   'reasoning',
   'tool_call',
+  'tool_start',
   'tool_result',
   'tool_update',
   'step',
@@ -215,6 +216,15 @@ export const ToolCallRowSchema = lazySchema(() =>
   }),
 )
 export type ToolCallRow = z.infer<ReturnType<typeof ToolCallRowSchema>>
+
+export const ToolStartRowSchema = lazySchema(() =>
+  z.object({
+    type: z.literal('tool_start'),
+    ...envelopeFields,
+    call_id: z.string(),
+  }),
+)
+export type ToolStartRow = z.infer<ReturnType<typeof ToolStartRowSchema>>
 
 export const ToolResultRowSchema = lazySchema(() =>
   z.object({
@@ -467,6 +477,7 @@ export const RowSchema = lazySchema(() =>
     TextRowSchema(),
     ReasoningRowSchema(),
     ToolCallRowSchema(),
+    ToolStartRowSchema(),
     ToolResultRowSchema(),
     ToolUpdateRowSchema(),
     StepRowSchema(),

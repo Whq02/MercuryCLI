@@ -264,6 +264,7 @@ export type RunnerPorts = {
   agents: AgentDefinition[]
   bootSettled: () => void
   releaseHookRows: (() => void) | undefined
+  releaseToolStartRows: () => void
   foldLanded: (row: OutboundLine) => void
   loaded: Awaited<ReturnType<typeof import('./resume.js').loadInitialMessages>>
   stopShellsForClose: () => Promise<void>

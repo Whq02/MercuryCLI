@@ -1,7 +1,7 @@
 import { statSync } from 'node:fs'
 import { basename, dirname } from 'node:path'
 import type { Message } from '../../message-shapes/message.js'
-import { createLiveTurnFold, deserializeLiveMessages, type LiveTurnFold } from '../../../sessions/resume/conversationRecovery.js'
+import { createLiveTurnFold, deserializeLiveMessages, IDLE_TURN_STATE, type LiveTurnFold, type LiveTurnState } from '../../../sessions/resume/conversationRecovery.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import type { TranscriptChainCursor } from '../../../sessions/transcripts/transcriptReader.js'
 import { projectOperatorRewinds } from '../../compaction/checkpointRewind.js'
@@ -10,7 +10,6 @@ import { endedRunResults } from '../endedRunCalls.js'
 import { placeLocalCommandRows } from '../localCommandRows.js'
 import { withoutRetractedReplies, type CommittedTextRow } from '../midTurnText.js'
 import { mergeRecordsContentKeyed } from '../recordIdentity.js'
-import { IDLE_LIVE, type SessionLiveV1 } from '../seatLive.js'
 import type { SessionFactsV1 } from '../seatProjections.js'
 import { createProjectionFeed, HEARTBEAT_MS, type ProjectionFeedHandle } from '../projectionFeed.js'
 import { connectorTrace, emitAll, type Listeners } from './shared.js'
@@ -65,7 +64,7 @@ export class TranscriptPart {
   private painted: readonly Message[] = []
   private keptRecords: readonly Message[] = []
   private answeredRows: readonly Message[] = []
-  private liveState: SessionLiveV1 = IDLE_LIVE
+  private liveState: LiveTurnState = IDLE_TURN_STATE
   private displayRows: Array<{ row: Message; anchor: number }> = []
   private clearModelReceipt: Message | null | undefined
   private rowsAfterTail = 0
@@ -100,7 +99,7 @@ export class TranscriptPart {
     return this.displayRows.length
   }
 
-  live(): SessionLiveV1 {
+  live(): LiveTurnState {
     return this.liveState
   }
 
@@ -135,20 +134,6 @@ export class TranscriptPart {
     if (this.needs.armTimerByHand()) return
     if (!this.needs.attached()) return
     this.feed.armTimer()
-  }
-
-  toolStartedAtMs(inProgress: ReadonlySet<string>): number | null {
-    let earliest: number | null = null
-    for (let i = this.rawRecords.length - 1; i >= 0; i--) {
-      const row = this.rawRecords[i] as { type?: string; timestamp?: string; message?: { content?: unknown } } | undefined
-      if (row?.type !== 'assistant' || !Array.isArray(row.message?.content)) continue
-      const carries = (row.message.content as Array<{ type?: string; id?: string }>).some(b => b.type === 'tool_use' && typeof b.id === 'string' && inProgress.has(b.id))
-      if (!carries) continue
-      const at = typeof row.timestamp === 'string' ? Date.parse(row.timestamp) : Number.NaN
-      if (Number.isNaN(at)) continue
-      earliest = earliest === null ? at : Math.min(earliest, at)
-    }
-    return earliest
   }
 
   addDisplayRow(row: Message): void {

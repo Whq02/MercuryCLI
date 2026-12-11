@@ -140,8 +140,6 @@ function renderAssistantBody(
     )
   }
 
-  const parsedTs = message.timestamp ? Date.parse(message.timestamp) : Number.NaN
-  const startedAtMs = Number.isFinite(parsedTs) ? parsedTs : null
   const recovered =
     (props.streamFaultRecovered ?? false) ||
     props.lookups.recoveredStreamFaultUuids.has(message.uuid)
@@ -166,7 +164,6 @@ function renderAssistantBody(
           inProgressToolCallCount={props.inProgressToolUseIDs.size}
           lookups={props.lookups}
           isTranscriptMode={props.isTranscriptMode}
-          startedAtMs={startedAtMs}
         />,
       )
     } else if (block.type === 'text') {

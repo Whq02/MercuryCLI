@@ -559,6 +559,7 @@ A built-in refusal that fired is listed in `wards`, a permission denial in `deni
 | `text` | `type`, `seq`, `timestamp`, `session_id`, `message_id`, `block`, `text` |
 | `reasoning` | `type`, `seq`, `timestamp`, `session_id`, `message_id`, `block`, `text` |
 | `tool_call` | `type`, `seq`, `timestamp`, `session_id`, `call_id`, `tool`, `input`, `message_id`, `block` |
+| `tool_start` | `type`, `seq`, `timestamp`, `session_id`, `call_id` |
 | `tool_result` | `type`, `seq`, `timestamp`, `session_id`, `call_id`, `status`, `output` |
 | `tool_update` | `type`, `seq`, `timestamp`, `session_id`, `call_id`, `tick`, `source` |
 | `step` | `type`, `seq`, `timestamp`, `session_id`, `message_id`, `model`, `usage` |

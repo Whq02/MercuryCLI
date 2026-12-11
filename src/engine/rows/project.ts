@@ -42,6 +42,7 @@ import {
   type ToolCallRow,
   type ToolInputDeltaRow,
   type ToolResultRow,
+  type ToolStartRow,
   type ToolUpdateRow,
   type TurnRow,
   type WaitRow,
@@ -241,6 +242,10 @@ export function toolResultRowsOf(scope: RowScope, content: unknown, statusOf: (c
     rows.push(scoped(scope, { type: 'tool_result' as const, call_id: block.tool_use_id, status: statusOf(block.tool_use_id, block.is_error === true), output: toolResultText(block.content) }))
   }
   return rows
+}
+
+export function toolStartRow(scope: RowScope, callId: string): Unstamped<ToolStartRow> {
+  return scoped(scope, { type: 'tool_start' as const, call_id: callId })
 }
 
 export function toolUpdateRow(

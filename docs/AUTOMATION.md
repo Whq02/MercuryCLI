@@ -48,9 +48,9 @@ mercury run "Summarise this repository." --format rows
 - `json` prints the last `outcome` row as one JSON object.
 - `rows` writes one JSON object per line (`schema: 1`): `session`, then a `turn` and its
   `text`, `reasoning`, `tool_call`, `tool_result` and `step` rows, ending in
-  `outcome`. Waits, tool progress, background tasks and notices have their
-  own rows. Every row carries `type`, `seq`, `timestamp` and `session_id`; rows
-  within a turn also carry its `turn` number, and rows from a delegated
+  `outcome`. Waits, the start and progress of tool calls, background tasks
+  and notices have their own rows. Every row carries `type`, `seq`, `timestamp`
+  and `session_id`; rows within a turn also carry its `turn` number, and rows from a delegated
   crewmate carry `parent_call_id`. `seq` numbers this run's
   stream contiguously from 1; `turn` counts the session's turns, so a run that continues
   a stored conversation (`-c`, `-r`, `--fork`) numbers its turn after the
@@ -87,6 +87,15 @@ The output row types, by their `type` field:
   the provider returned none.
 - `tool_call`: a tool call: `call_id`, `tool`, `input`, with its
   `message_id` and `block`.
+- `tool_start`: a call of the main thread began to run: `call_id`. The calls
+  of one reply can wait for each other: a call that must run alone waits
+  until the calls before it have finished, and calls that touch the same
+  file run one after the other. A call also begins only once it is allowed
+  and its `tool.before` hooks have run. Its `tool_start` row comes when it
+  begins, after its `tool_call` row and before its `tool_result` row: a
+  `tool_update` from a `tool.before` hook comes before it, the call's own
+  `tool_update` rows after it. A call that never ran has none, and neither
+  do a crewmate's calls.
 - `tool_result`: the call's result: `call_id`, `status` (`ok`, `error`,
   `aborted` or `refused`) and `output`. A call whose arguments do not fit the
   tool's schema, are not a JSON object, or name a tool the session does not

@@ -6,7 +6,6 @@ export const toolSearchToolView: ToolView = {
   userFacingName: TOOL_SEARCH_TOOL_META.userFacingName,
   renderToolUseMessage: () => null,
   renderToolUseProgressMessage: () => null,
-  renderToolUseQueuedMessage: () => null,
   renderToolUseRejectedMessage: () => null,
   renderToolUseErrorMessage: () => null,
   renderToolResultMessage: () => null,

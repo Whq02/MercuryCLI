@@ -208,6 +208,7 @@ export interface SessionProgressV1 {
   sessionId: string
   atMs: number
   tools: Record<string, SessionProgressEntryV1>
+  started: Record<string, number>
 }
 
 
@@ -304,7 +305,10 @@ function isProgress(raw: unknown): raw is SessionProgressV1 {
     typeof r.atMs === 'number' &&
     !!r.tools &&
     typeof r.tools === 'object' &&
-    !Array.isArray(r.tools)
+    !Array.isArray(r.tools) &&
+    !!r.started &&
+    typeof r.started === 'object' &&
+    !Array.isArray(r.started)
   )
 }
 

@@ -59,7 +59,6 @@ export const webFetchToolView: ToolView<WebFetchMetaInput, Output> = {
   renderToolUseMessage,
   renderToolUseProgressMessage,
   renderToolResultMessage,
-  renderToolUseQueuedMessage: () => null,
   renderToolUseRejectedMessage: () => null,
   renderToolUseErrorMessage: () => null,
 }

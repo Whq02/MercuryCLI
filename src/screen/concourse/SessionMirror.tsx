@@ -23,6 +23,7 @@ import { useSessionAccent } from '../widgets/sessionAccent.js'
 import { useMercuryTokens } from '../widgets/useMercuryTokens.js'
 import {
   deriveTranscriptRows,
+  useStartedCalls,
   useWorkerTranscriptFold,
 } from './workerTranscriptFold.js'
 import { rememberSessionWarmth } from '../concourse-model/sessionWarmth.js'
@@ -169,9 +170,10 @@ export function SessionMirror({
   }, [fold, body.sessionId])
   const toolPermissionContext = useAppState((s: AppState) => s.toolPermissionContext)
   const tools = useMemo(() => getTools(toolPermissionContext), [toolPermissionContext])
-  const derived = useMemo(() => deriveTranscriptRows(fold?.messages ?? [], tools), [fold, tools])
+  const started = useStartedCalls(body.sessionId)
+  const derived = useMemo(() => deriveTranscriptRows(fold?.messages ?? [], tools, started), [fold, tools, started])
   const lastRecord = fold?.messages[fold.messages.length - 1]
-  const turnLive = derived.inProgress.size > 0 || lastRecord?.type === 'user'
+  const turnLive = derived.unresolved.size > 0 || lastRecord?.type === 'user'
   const canAnimate = useIdleMotion('glyphs') !== 'off'
 
   const scrollRef = useRef<ScrollBoxHandle | null>(null)

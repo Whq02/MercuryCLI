@@ -6,7 +6,6 @@ export const taskUpdateToolView: ToolView = {
   userFacingName: TASK_UPDATE_TOOL_META.userFacingName,
   renderToolUseMessage: () => null,
   renderToolUseProgressMessage: () => null,
-  renderToolUseQueuedMessage: () => null,
   renderToolUseRejectedMessage: () => null,
   renderToolUseErrorMessage: () => null,
   renderToolResultMessage: () => null,

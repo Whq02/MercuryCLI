@@ -1113,7 +1113,7 @@ export interface MethodParams {
   "terminal/release": {
   terminal_id: string
 }
-  "row": Rows.SessionRow | Rows.TurnRow | Rows.TextRow | Rows.ReasoningRow | Rows.ToolCallRow | Rows.ToolResultRow | Rows.ToolUpdateRow | Rows.StepRow | Rows.OutcomeRow | Rows.CloseRow | Rows.WaitRow | Rows.HeartbeatRow | Rows.CompactionRow | Rows.ModeRow | Rows.RateLimitRow | Rows.TaskRow | Rows.NoticeRow | Rows.CommandOutputRow | Rows.MissionUpdatedRow | Rows.SamplesUpdatedRow | Rows.BlockStartRow | Rows.TextDeltaRow | Rows.ReasoningDeltaRow | Rows.ToolInputDeltaRow | Rows.RetractedRow
+  "row": Rows.SessionRow | Rows.TurnRow | Rows.TextRow | Rows.ReasoningRow | Rows.ToolCallRow | Rows.ToolStartRow | Rows.ToolResultRow | Rows.ToolUpdateRow | Rows.StepRow | Rows.OutcomeRow | Rows.CloseRow | Rows.WaitRow | Rows.HeartbeatRow | Rows.CompactionRow | Rows.ModeRow | Rows.RateLimitRow | Rows.TaskRow | Rows.NoticeRow | Rows.CommandOutputRow | Rows.MissionUpdatedRow | Rows.SamplesUpdatedRow | Rows.BlockStartRow | Rows.TextDeltaRow | Rows.ReasoningDeltaRow | Rows.ToolInputDeltaRow | Rows.RetractedRow
   "session/applied": {
   request_id: number
   verb: 'set_model' | 'set_effort' | 'set_spawn_switch'
@@ -4270,6 +4270,44 @@ export const METHODS: Record<MethodName, MethodSchema> = {
             "input",
             "message_id",
             "block"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "tool_start"
+            },
+            "seq": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "timestamp": {
+              "type": "string"
+            },
+            "session_id": {
+              "type": "string"
+            },
+            "turn": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "parent_call_id": {
+              "type": "string"
+            },
+            "call_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "seq",
+            "timestamp",
+            "session_id",
+            "call_id"
           ]
         },
         {
