@@ -22,6 +22,7 @@ type LlamaIo = {
   drivers?: () => Promise<GraphicsDrivers>
   glibc?: () => Promise<string | undefined>
   signal?: AbortSignal
+  onAsk?: (asked: string) => void
 }
 
 export type LlamaServerVersion = { version?: string; build?: string; commit?: string }
@@ -103,11 +104,14 @@ export async function resolveLlamaServer(io: LlamaIo & { needs: readonly LlamaNe
   const refusals: LlamaRefusal[] = []
   for (const binary of llamaServerCandidates(io).filter(exists)) {
     if (signal?.aborted) break
+    io.onAsk?.(`${binary} --version`)
     const version = await readLlamaServerVersion(binary, env, signal)
     const standing = llamaStanding(version)
+    if (standing === 'not-stated') io.onAsk?.(`${binary} --help`)
     const help = standing === 'not-stated' ? await askHelp(binary, env) : undefined
     const lacks = help === undefined ? [] : llamaLacks(help.said, io.needs)
     if (standing !== 'old' && lacks.length === 0) {
+      if (io.backend !== 'cpu') io.onAsk?.(`${binary} --list-devices`)
       const gpu = io.backend === 'cpu' ? undefined : await readLlamaGpu(binary, env, signal)
       return { found: true, binary, pinned: runtimes.some(runtime => binary.startsWith(runtime)) && standing === 'pin', ...version, ...(gpu !== undefined ? { gpu } : {}) }
     }

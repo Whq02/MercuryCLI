@@ -18,6 +18,7 @@ type EngineServerIo = {
   llamaServer?: string
   ramBytes?: number
   signal?: AbortSignal
+  onAsk?: (asked: string) => void
 }
 
 const USAGE = 'usage: mercury --local-engine --version | models [--json] | pull REPO | serve MODEL [flags] | install'
@@ -29,7 +30,7 @@ export async function readLlamaFacts(io: EngineServerIo = {}): Promise<EngineLla
   const home = io.home ?? homedir()
   const runtime = llamaRuntimeBin(home, io.platform ?? process.platform, env)
   if (io.llamaServer !== undefined) return { ...(await namedLlamaServer(io.llamaServer, env, io.signal)), runtime, release: LLAMACPP_RELEASE }
-  const resolved = await resolveLlamaServer({ env, home, needs: ENGINE_LINE_NEEDS, ...(io.platform !== undefined ? { platform: io.platform } : {}), ...(io.signal !== undefined ? { signal: io.signal } : {}) })
+  const resolved = await resolveLlamaServer({ env, home, needs: ENGINE_LINE_NEEDS, ...(io.platform !== undefined ? { platform: io.platform } : {}), ...(io.signal !== undefined ? { signal: io.signal } : {}), ...(io.onAsk !== undefined ? { onAsk: io.onAsk } : {}) })
   return { ...resolved, runtime, release: LLAMACPP_RELEASE }
 }
 

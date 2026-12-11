@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process'
 import { createServer } from 'node:http'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { delimiter, dirname, join, resolve } from 'node:path'
 import { builtDist } from '../lib/builtProduct.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
@@ -45,7 +45,7 @@ function runHealth(
     const child = spawn(NODE, [DIST, 'health', '--json'], {
       cwd: work,
       env: {
-        PATH: process.env.PATH,
+        PATH: [dirname(NODE), ...(process.platform === 'win32' ? [process.env.PATH ?? ''] : ['/usr/bin', '/bin'])].join(delimiter),
         HOME: home,
         TMPDIR: tmpdir(),
         MERCURY_CONFIG_DIR: home,
