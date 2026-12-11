@@ -12,9 +12,12 @@ const COLS = 80
 const ROWS = 30
 const ANSWER = 'Still here.'
 const TOAST_BUDGET = 61
+const AFTER_TERMINAL_WATCH_MS = 34_000
+const LATE_KEYS = 'typed after the watch'
 
 let failures = 0
 function failureWhere(label: string): string {
+  if (/terminal watch|never exited on its own/.test(label)) return ' — to fix: watchTheTerminal in src/platform/processes/gracefulShutdown.ts asks terminalInput() in src/platform/processes/process.ts for the stream the session reads, and the screen moves that to its fresh reader in src/screen/renderer/instance/stdin.ts'
   if (/stdin|hangup|terminal gone|re-armed|seam raised|fresh reader/.test(label)) return ' — to fix: the stdin hand-back after an editor child in src/screen/composer/promptEditor.ts and src/screen/renderer/instance/stdin.ts (suspendStdin and the stdin recovery lines)'
   if (/editor|receipt|refusal/.test(label)) return ' — to fix: the refusal and receipt wording in src/platform/editor/externalEditor.ts (editorRefusalLine) and src/commands/keybindings/keybindings.ts'
   return ' — to fix: the /keybindings command in src/commands/keybindings/keybindings.ts, or run the drive again with the built bundle (bun run build.ts)'
@@ -60,6 +63,7 @@ async function leg(tag: string, env: Record<string, string>, receipt: string): P
       { awaitText: '└', afterPrevMs: 1200, text: 'say hello' },
       { awaitText: 'say hello', afterPrevMs: 300, text: '\r' },
       { awaitText: [ANSWER, 'say hello'], afterPrevMs: 800, text: '' },
+      ...(refusedBeforeSpawn ? [] : [`${AFTER_TERMINAL_WATCH_MS}:${LATE_KEYS}`]),
     ],
     anchor: null,
     seconds: 50,
@@ -69,7 +73,7 @@ async function leg(tag: string, env: Record<string, string>, receipt: string): P
   })
   try {
     const sent = run.sendLog.length
-    check(`${tag}: the drive delivered every send (the receipt painted, the prompt was typed, the answer landed)`, sent === 5, `${sent} sends · ${run.driverOut.slice(-300)}`)
+    check(`${tag}: the drive delivered every send (the receipt painted, the prompt was typed, the answer landed)`, sent === (refusedBeforeSpawn ? 5 : 6), `${sent} sends · ${run.driverOut.slice(-300)}`)
     const afterReceipt = run.sendLog[2]?.screen
     const receiptRow = (afterReceipt ?? []).find(r => r.includes(receipt.slice(0, 24)))
     const wholeRow = receiptRow !== undefined && receiptRow.includes(receipt) && receiptRow.slice(receiptRow.indexOf(receipt) + receipt.length).trim() === ''
@@ -95,6 +99,7 @@ async function leg(tag: string, env: Record<string, string>, receipt: string): P
       check(`${tag}: no "terminal gone" line — the hangup shutdown never ran`, gone.length === 0, gone.join(' | '))
       const recovered = debugLines(run, fault === 'read' ? /stdin recovery after read EIO: the reader was destroyed by the hand-off — a fresh reader on the same terminal takes over/ : /stdin recovery after setRawMode EIO: input re-armed/)
       check(`${tag}: input was re-armed (${fault === 'read' ? 'a fresh reader took over the destroyed one' : 'raw mode re-armed on the same reader'})`, recovered.length >= 1, debugLines(run, /stdin recovery|stdin reader moved/).join(' | '))
+      check(`${tag}: keys typed ${AFTER_TERMINAL_WATCH_MS / 1000} s in, after the terminal watch has looked once, reach the composer`, words(final!.rows).includes(LATE_KEYS), flat(final!.rows))
     }
   } finally {
     run.cleanup()

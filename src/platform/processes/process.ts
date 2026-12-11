@@ -66,8 +66,22 @@ export function setStdinRecovery(recovery: StdinRecovery | null): void {
   stdinRecovery = recovery
 }
 
+type InputErrorHandlers = { onGone: (code: string) => void; onHandoverFault: (code: string, syscall: string) => void }
+let inputErrorHandlers: InputErrorHandlers | null = null
+let movedTerminalInput: NodeJS.ReadStream | null = null
+
 export function registerProcessInputErrorHandler(onGone: (code: string) => void, onHandoverFault: (code: string, syscall: string) => void): void {
+  inputErrorHandlers = { onGone, onHandoverFault }
   handleStreamGoneErrors(process.stdin, onGone, onHandoverFault)
+}
+
+export function terminalInput(): NodeJS.ReadStream {
+  return movedTerminalInput ?? process.stdin
+}
+
+export function moveTerminalInput(stream: NodeJS.ReadStream): void {
+  movedTerminalInput = stream
+  if (inputErrorHandlers !== null) handleStreamGoneErrors(stream, inputErrorHandlers.onGone, inputErrorHandlers.onHandoverFault)
 }
 
 export function writeToStderr(data: string): void {

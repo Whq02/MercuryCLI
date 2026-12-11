@@ -1,7 +1,7 @@
 import { openSync, constants as fsConstants, readSync, closeSync } from 'node:fs'
 import { ReadStream as TtyReadStream } from 'node:tty'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
-import { markConsoleLent, markConsoleReturned } from '../../../platform/processes/process.js'
+import { markConsoleLent, markConsoleReturned, moveTerminalInput } from '../../../platform/processes/process.js'
 import { holdConsoleRead } from '../root/console-read.js'
 import type ScreenInstance from '../screenInstance.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
@@ -170,6 +170,7 @@ function rearmStdinAfterFault(this: RearmStdinAfterFaultReads, code: string, sys
       return
     }
     this.options.stdin = fresh
+    moveTerminalInput(fresh)
     this.storedReadableListeners = null
     this.wasRawMode = false
     this.consoleReadHeld = false
