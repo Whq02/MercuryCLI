@@ -145,6 +145,8 @@ Typed `request(method, params, { signal, deadlineMs })` and `notify` cover proto
 
 An answer of a handler that is not what the method takes is not sent: the runner is told that the request failed, with the method and the place, and the session emits `warning` with a `MercuryWireError` whose `sent` is true and whose message holds the value found. A request of the runner that the package cannot read or does not know never reaches a handler, and the session emits `warning` for it too. The session goes on after a `warning`; with no `warning` listener it is a process warning. `error` on a session is its end: a session that has ended rejects its calls and settles `exit`.
 
+What a handler throws, or an answer that cannot be written as JSON, fails that request with the error's message; for a permission ask or a file read, Mercury gives that message to the model as the reason. The session goes on, with no `warning`. To refuse a permission ask in words you choose, return `denyPermission(message)`: the model reads the message.
+
 ### A question from the model
 
 When the model asks a question, the ask arrives on `onPermissionRequest` with `tool_name: 'AskUserQuestion'` and the questions in `input.questions` (each with `question`, `header`, `options[].label` and `multiSelect`). Answer by allowing it with `input.answers`, a map from each question's text to the chosen label; the model then reads that its questions were answered. `onElicitation` is a different thing: a form or an address an MCP server asks for.
@@ -590,6 +592,7 @@ A built-in refusal that fired is listed in `wards`, a permission denial in `deni
 - `isRetryableOutcome` no longer says yes to the catch-all error class `model`: `rate_limit`, `server`, `idle_timeout` and `cut` remain.
 - `StructuredSchema#jsonSchema` and `ToolDefinition#inputSchema` are typed `object` (the exported `AnyJsonSchema`), no longer `JsonSchema`; code that read `.properties` on either needs a cast.
 - `rowOf` and `parseRow` read a row as the package itself reads it: a member of a known kind that they do not list passes. To hold a recorded row strictly, use `validate(ROW_SCHEMAS[type], row)`.
+- The words of an issue (`Issue.message`) carry the value found, a long one cut at 60 characters: `expected string, found number 5` where 0.2 said `expected string, found number`. Code that matched the earlier words needs the new ones.
 - On Windows, the `mercury` command file that Mercury 1.1.6 writes for Git Bash (`%LOCALAPPDATA%\Mercury\bin\mercury`), given as the `mercury` option or in `MERCURY_BIN`, resolves to the managed install.
 
 Every release, and the Mercury it was built and tested with, is in the [changelog](https://github.com/Whq02/MercuryCLI/blob/main/sdk/CHANGELOG.md).
