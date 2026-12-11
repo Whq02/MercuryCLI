@@ -416,6 +416,26 @@ fn the_bundle_is_named_by_the_folder_the_launcher_was_called_through() {
     assert_eq!(bundle_of(Path::new("mercury"), &resolved, &alone), resolved.join("mercury.mjs"));
     assert_eq!(bundle_of(&other.join("mercury"), &resolved, &empty), resolved.join("mercury.mjs"));
     assert_eq!(bundle_of(Path::new("bin/../bin/mercury"), &profile, &empty), resolved.join("mercury.mjs"));
+    let gone = resolved.join("a folder that goes");
+    fs::create_dir(&gone).unwrap();
+    let from_gone = Command::new("/bin/sh")
+        .args(["-c", "cd \"$1\" && /bin/rmdir \"$1\" && exec \"$2\" run it", "sh"])
+        .arg(&gone)
+        .arg(linked.join("mercury"))
+        .env_remove("MERCURY_NODE")
+        .env_remove("MERCURY_HOME")
+        .env_remove("NODE_COMPILE_CACHE")
+        .env_remove("NODE_DISABLE_COMPILE_CACHE")
+        .env("PATH", &empty)
+        .env("MERCURY_CONFIG_DIR", resolved.join("home"))
+        .env("STUB_STARTS", &log)
+        .env("STUB_NODE_VERSION", &version)
+        .env("STUB_NODE_EXIT", "0")
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    let started = starts(&log);
+    assert_eq!(started.last().and_then(|row| row.split('\t').nth(1)), linked.join("mercury.mjs").to_str(), "{started:?} {from_gone:?}");
 }
 
 fn tree_stats(dir: &Path) -> (usize, u64) {

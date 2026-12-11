@@ -169,10 +169,12 @@ fn called_folder(called: &OsStr, search: Option<OsString>, folder: &Path) -> Opt
 fn bundle_as_called(resolved: PathBuf) -> PathBuf {
     env::args_os()
         .next()
-        .zip(env::current_dir().ok())
-        .and_then(|(called, folder)| called_folder(&called, env::var_os("PATH"), &folder))
+        .and_then(|called| {
+            let folder = env::current_dir().unwrap_or_default();
+            called_folder(&called, env::var_os("PATH"), &folder)
+        })
         .map(|folder| folder.join("mercury.mjs"))
-        .filter(|called| same_file(called, &resolved))
+        .filter(|called| called.is_absolute() && same_file(called, &resolved))
         .unwrap_or(resolved)
 }
 
