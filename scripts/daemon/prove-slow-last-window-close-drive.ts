@@ -1,0 +1,353 @@
+#!/usr/bin/env bun
+import '../lib/hermetic.ts'
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { builtDist } from '../lib/builtProduct.ts'
+import { captureDriverOrExit, captureEngineEntry, resolveCaptureArgv0, vshotBudgetMs, vshotBudgetScale } from '../lib/captureDriver.ts'
+import { handoffTurn, startFixtureApi, TITLE_ASK_MARK, type ScriptedTurn } from '../lib/fixtureApi.ts'
+import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
+import { nodeBinPath } from '../lib/nodeBin.ts'
+import { removeScratch } from '../lib/removeScratch.ts'
+import { untilAsync } from '../lib/untilAsync.ts'
+
+const REPO = resolve(import.meta.dir, '..', '..')
+const DIST = builtDist()
+const driver = captureDriverOrExit()
+const ENGINE = captureEngineEntry(driver, REPO)
+const NODE = resolveCaptureArgv0(nodeBinPath(), driver)
+const WINDOWS = process.platform === 'win32'
+const SYSTEM32 = join(process.env.SystemRoot ?? process.env.WINDIR ?? 'C:\\Windows', 'System32')
+
+const STOPPED = 'stopped: window closed'
+const CUT_RESULT = 'Cut off: the window closed before this command finished. Check before running it again.'
+const CUT_LINE = '[Request cut off during tool use: the window closed]'
+const NOT_ANSWERED = 'Cut off: the window closed before this was answered. It did not run; ask again if you still want it.'
+const SECOND_PRESS = 'press ctrl+c again to close Mercury and stop 1 working session'
+const PLAIN_FAREWELL = 'Session saved'
+const HINT = 'a leaving window tells the daemon once (tellDaemonTheWindowLeaves in src/daemon/switchboard/windowLeaves.ts) and the daemon stops what no open window on the project holds (stopWhatNoWindowHolds in src/daemon/run/owner.ts)'
+
+const SLEEP = { one: '300.0101', two: '300.0202', three: '6.0303' }
+const ASKED_FILE = 'asked-four.txt'
+const READ_THE_CUT = 'THE-MODEL-READ-THE-CUT'
+const KEPT = 'KEPT-THREE-FINISHED'
+const CELL_DONE = 'CELL-FIVE-FINISHED'
+
+const turns: ScriptedTurn[] = [
+  { kind: 'text', text: `${READ_THE_CUT}: I read what the close left.`, whenSaid: 'what happened' },
+  { kind: 'tool_use', name: 'Bash', input: { command: `sleep ${SLEEP.two}`, description: 'the second long command' }, whenSaid: 'cut two' },
+  { kind: 'tool_use', name: 'Bash', input: { command: `sleep ${SLEEP.one}`, description: 'the first long command' }, whenSaid: 'cut one' },
+  { kind: 'tool_use', name: 'Bash', input: { command: `sleep ${SLEEP.three}`, description: 'the short command' }, whenSaid: 'keep three' },
+  { kind: 'text', text: `${KEPT}: the command ended and I read its result.`, whenSaid: 'keep three' },
+  { kind: 'tool_use', name: 'Bash', input: { command: `touch ${ASKED_FILE}`, description: 'the command that asks first' }, whenSaid: 'ask four' },
+  { kind: 'tool_use', name: 'Eval', input: { language: 'py', code: 'print(6 * 7)' }, whenSaid: 'cell five' },
+  { kind: 'text', text: `${CELL_DONE}: the cell ran.`, whenSaid: 'cell five' },
+  ...Array.from({ length: 4 }, (_, i) => handoffTurn(`The note of the close drive, ${i}.`)),
+  ...Array.from({ length: 8 }, (_, i): ScriptedTurn => ({ kind: 'text', text: `close drive ${i}`, whenBody: TITLE_ASK_MARK })),
+  ...Array.from({ length: 6 }, (_, i): ScriptedTurn => ({ kind: 'text', text: `UNSCRIPTED-REPLY-${i}` })),
+]
+
+let failures = 0
+function check(label: string, ok: boolean, detail = ''): void {
+  if (!ok) failures++
+  console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${!ok && detail ? ` — ${detail}` : ''}`)
+}
+
+const SCRATCH = realpathSync(mkdtempSync(join(tmpdir(), 'last-window-close-')))
+const HOME = join(SCRATCH, 'home')
+const WORK = join(SCRATCH, 'work')
+const OTHER_PROJECT = join(SCRATCH, 'other')
+for (const dir of [HOME, WORK, OTHER_PROJECT]) mkdirSync(dir, { recursive: true })
+seedFirstRun(HOME, [WORK, OTHER_PROJECT])
+writeFileSync(join(HOME, 'settings.json'), JSON.stringify({ guardrails: { allow: ['Bash(sleep *)', 'Eval'] } }))
+const HANGING_GH = join(SCRATCH, 'hanging-gh.mjs')
+writeFileSync(HANGING_GH, "if (process.argv[2] === 'auth') process.exit(0)\nsetInterval(() => {}, 1 << 30)\n")
+const api = await startFixtureApi(turns)
+
+function windowEnv(): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env }
+  for (const key of Object.keys(env)) {
+    if (/^MERCURY(?:_|$)|_API_KEY$|TOKEN|^ANTHROPIC_|^CI$|^NODE_ENV$|^NODE_OPTIONS$|^WT_SESSION$|^WT_PROFILE_ID$|^TERM_PROGRAM|^MSYSTEM$|^ConEmuANSI$|^AGENT$|^AI_AGENT$/.test(key)) delete env[key]
+  }
+  return {
+    ...env,
+    MERCURY_CONFIG_DIR: HOME,
+    MERCURY_DAEMON_DIR: join(HOME, 'daemon'),
+    MERCURY_CREDENTIAL_STORE: 'file',
+    MERCURY_LOCAL_PROBE_TARGETS: 'none',
+    MERCURY_AGY_PATH: 'none',
+    MERCURY_UPDATE_NOTICE: '1',
+    MERCURY_UPDATE_CHANNEL_REPO: 'Whq02/MercuryCLI',
+    MERCURY_GH_CMD: JSON.stringify([NODE, HANGING_GH]),
+    MERCURY_NPM_REGISTRY_BASE: 'http://127.0.0.1:9',
+    MERCURY_BOOT_PREFLIGHT: '0',
+    MERCURY_TERMINAL_TITLE: '0',
+    MERCURY_VSHOT_BUDGET_SCALE: String(vshotBudgetScale()),
+    ANTHROPIC_API_KEY: FIXTURE_API_KEY,
+    ANTHROPIC_BASE_URL: api.url,
+    TERM: 'xterm-256color',
+  }
+}
+
+if (WINDOWS) {
+  const { resolveTerminalProfile } = await import('../../src/screen/renderer/terminal-session/terminalProfile.ts')
+  const classicConsole = resolveTerminalProfile({ env: windowEnv(), platform: 'win32', isTTY: true, syncOutput: false, modernWindowsHost: false })
+  const config = join(HOME, '.mercury.json')
+  writeFileSync(config, JSON.stringify({ ...(JSON.parse(readFileSync(config, 'utf8')) as Record<string, unknown>), terminalChecksContinued: { [classicConsole.kind]: true } }))
+}
+
+const alive = (pid: number | null | undefined): boolean => {
+  if (pid === null || pid === undefined) return false
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function commandLines(): string[] {
+  const read = WINDOWS
+    ? spawnSync(join(SYSTEM32, 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command', 'Get-CimInstance Win32_Process | ForEach-Object { $_.CommandLine }'], { encoding: 'utf8', windowsHide: true })
+    : spawnSync('ps', ['-axo', 'command='], { encoding: 'utf8' })
+  return (read.stdout ?? '').split(/\r?\n/)
+}
+const running = (mark: string): number => commandLines().filter(line => line.includes(mark)).length
+const until = (what: () => boolean | Promise<boolean>, ms: number): Promise<boolean> => untilAsync(what, vshotBudgetMs(ms), 300)
+
+type WorkerRecord = { sessionId: string; pid?: number; parkedAt?: number; parkedBy?: string; parkReason?: string; endedAt?: number }
+function readJson<T>(path: string, absent: T): T {
+  try {
+    return JSON.parse(readFileSync(path, 'utf8')) as T
+  } catch {
+    return absent
+  }
+}
+const workers = (): WorkerRecord[] => Object.values(readJson<{ workers?: Record<string, WorkerRecord> }>(join(HOME, 'daemon', 'concourse-workers.json'), {}).workers ?? {})
+const daemonPid = (): number | null => readJson<{ pid?: number }>(join(HOME, 'daemon', 'daemon.json'), {}).pid ?? null
+const asksOf = (sessionId: string): unknown[] => readJson<{ asks?: unknown[] }>(join(HOME, 'daemon', 'session-asks', `${sessionId}.json`), {}).asks ?? []
+
+function transcripts(): Map<string, string> {
+  const found = new Map<string, string>()
+  const projects = join(HOME, 'projects')
+  for (const project of existsSync(projects) ? readdirSync(projects) : []) {
+    for (const name of readdirSync(join(projects, project))) {
+      if (/^[0-9a-f-]{36}\.jsonl$/.test(name)) found.set(name.slice(0, -6), readFileSync(join(projects, project, name), 'utf8'))
+    }
+  }
+  return found
+}
+const sessionSaid = (words: string): string | null => [...transcripts()].find(([, text]) => text.includes(`"${words}"`))?.[0] ?? null
+const transcriptOf = (sessionId: string | null): string => (sessionId === null ? '' : (transcripts().get(sessionId) ?? ''))
+const recordOf = (sessionId: string | null): WorkerRecord | undefined => workers().find(rec => rec.sessionId === sessionId && rec.endedAt === undefined)
+const parkOf = (sessionId: string | null): string => {
+  const rec = recordOf(sessionId)
+  return rec === undefined ? 'no record' : `parked at ${rec.parkedAt ?? 'never'} by ${rec.parkedBy ?? 'nobody'}, reason ${rec.parkReason ?? 'none'}`
+}
+
+function windowPids(): number[] {
+  const dir = join(HOME, 'sessions')
+  return (existsSync(dir) ? readdirSync(dir) : [])
+    .filter(name => /^\d+\.json$/.test(name))
+    .filter(name => readJson<{ kind?: string }>(join(dir, name), {}).kind === 'interactive')
+    .map(name => Number(name.slice(0, -5)))
+}
+
+const PTY_HOLDER = [
+  'import fcntl, os, pty, select, struct, sys, termios',
+  'pid, master = pty.fork()',
+  'if pid == 0:',
+  '    os.execv(sys.argv[1], sys.argv[1:])',
+  "fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack('HHHH', 40, 120, 0, 0))",
+  'while True:',
+  '    ready, _, _ = select.select([master, sys.stdin], [], [], 0.2)',
+  '    if master in ready:',
+  '        try:',
+  '            if not os.read(master, 65536):',
+  '                break',
+  '        except OSError:',
+  '            break',
+  '    if sys.stdin in ready:',
+  '        os.close(master)',
+  '        break',
+  'os.waitpid(pid, 0)',
+  '',
+].join('\n')
+
+const CLOSE_BUTTON = (pid: number): string =>
+  [
+    "$api = Add-Type -Name Console -Namespace CloseButton -PassThru -MemberDefinition '[DllImport(\"kernel32.dll\")] public static extern bool FreeConsole(); [DllImport(\"kernel32.dll\")] public static extern bool AttachConsole(uint pid); [DllImport(\"kernel32.dll\")] public static extern System.IntPtr GetConsoleWindow(); [DllImport(\"user32.dll\")] public static extern bool PostMessage(System.IntPtr window, uint message, System.IntPtr w, System.IntPtr l);'",
+    '[void]$api::FreeConsole()',
+    `if (-not $api::AttachConsole(${pid})) { exit 2 }`,
+    '$window = $api::GetConsoleWindow()',
+    '[void]$api::FreeConsole()',
+    'if ($window -eq [IntPtr]::Zero) { exit 3 }',
+    'if ($api::PostMessage($window, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)) { exit 0 } else { exit 4 }',
+  ].join('; ')
+
+type Window = { pid: number; close(): void }
+const holders: ChildProcess[] = []
+
+async function openWindow(prompt?: string, cwd = WORK): Promise<Window | null> {
+  const known = new Set(windowPids())
+  const argv = [NODE, DIST, ...(prompt === undefined ? [] : [prompt])]
+  const holder = WINDOWS
+    ? spawn(join(SYSTEM32, 'conhost.exe'), argv, { cwd, env: windowEnv(), windowsHide: true, stdio: 'ignore' })
+    : spawn(driver.python, ['-c', PTY_HOLDER, ...argv], { cwd, env: windowEnv(), stdio: ['pipe', 'ignore', 'inherit'] })
+  holders.push(holder)
+  let pid: number | undefined
+  await until(() => (pid = windowPids().find(candidate => !known.has(candidate) && alive(candidate))) !== undefined, 60_000)
+  if (pid === undefined) return null
+  const opened = pid
+  return {
+    pid: opened,
+    close: () => {
+      if (!WINDOWS) {
+        holder.stdin?.end('close\n')
+        return
+      }
+      const pressed = spawnSync(join(SYSTEM32, 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command', CLOSE_BUTTON(opened)], { windowsHide: true, encoding: 'utf8' })
+      if (pressed.status !== 0) console.log(`  the close button was not pressed: status ${pressed.status} ${pressed.stderr ?? ''}`)
+    },
+  }
+}
+
+type Grid = Array<Array<{ c?: string }>>
+type Send = { awaitText?: string; requireAwait?: boolean; awaitSettleTicks?: number; afterPrevTicks?: number; data: string; mark?: string }
+type Drive = { frame: (label?: string) => string; endReason: string; engine: string }
+const textOf = (grid: Grid | undefined): string => (grid ?? []).map(row => row.map(cell => cell.c ?? ' ').join('').trimEnd()).join('\n')
+const tail = (text: string): string => text.split('\n').filter(Boolean).slice(-6).join(' / ')
+const typed = (words: string): Send[] => [{ afterPrevTicks: 2, data: words }, { afterPrevTicks: 2, data: '\r' }]
+const awaited = (text: string, data: string, mark?: string): Send => ({ awaitText: text, requireAwait: true, awaitSettleTicks: 3, data, ...(mark === undefined ? {} : { mark }) })
+
+async function driveWindow(name: string, sends: Send[]): Promise<Drive> {
+  const out = join(SCRATCH, `${name}-capture.json`)
+  const config = join(SCRATCH, `${name}-config.json`)
+  writeFileSync(config, JSON.stringify({ argv: [NODE, DIST], cwd: WORK, cols: 120, rows: 40, out, total: 600, sends }))
+  const engine = await new Promise<string>(done => {
+    const child = spawn(driver.python, [ENGINE, config], { cwd: REPO, env: windowEnv(), windowsHide: true })
+    let text = ''
+    child.stdout.on('data', chunk => (text += String(chunk)))
+    child.stderr.on('data', chunk => (text += String(chunk)))
+    const timer = setTimeout(() => child.kill('SIGKILL'), vshotBudgetMs(180_000))
+    child.on('close', code => {
+      clearTimeout(timer)
+      done(`engine ${code}: ${text.slice(-300)}`)
+    })
+  })
+  const capture = readJson<{ grid?: Grid; marks?: Array<{ label: string; grid: Grid }>; endReason?: string }>(out, {})
+  const marks = new Map((capture.marks ?? []).map(mark => [mark.label, textOf(mark.grid)] as const))
+  return { frame: label => (label === undefined ? textOf(capture.grid) : (marks.get(label) ?? '')), endReason: capture.endReason ?? 'none', engine }
+}
+
+const nothingOfItLives = (pids: ReadonlyArray<number | null | undefined>): Promise<boolean> => until(() => pids.every(pid => !alive(pid)) && running(SCRATCH) === 0, 15_000)
+const messageRequests = (): string[] => api.requests.filter(request => request.method === 'POST' && !request.raw.includes(TITLE_ASK_MARK)).map(request => request.raw)
+
+try {
+  console.log('§1 one window, a command running, the close button')
+  const first = await openWindow('cut one')
+  check('the window starts and its command is running', first !== null && (await until(() => running(SLEEP.one) > 0, 60_000)), `window ${first?.pid}`)
+  const firstSession = sessionSaid('cut one')
+  const firstDaemon = daemonPid()
+  const firstRunner = recordOf(firstSession)?.pid
+  console.log(`  update-check children in flight at the close: ${running(HANGING_GH)}`)
+  first?.close()
+  check('the command is gone within ten seconds of the close', await until(() => running(SLEEP.one) === 0, 10_000), `${running(SLEEP.one)} process(es) still carry sleep ${SLEEP.one}`)
+  check('the window, the runner and the daemon are gone', await nothingOfItLives([first?.pid, firstRunner, firstDaemon]), `window ${alive(first?.pid)} runner ${alive(firstRunner)} daemon ${alive(firstDaemon)}`)
+  check(`the session's record reads "${STOPPED}"`, recordOf(firstSession)?.parkReason === STOPPED, parkOf(firstSession))
+  check('the transcript holds the command\'s result as the model will read it', transcriptOf(firstSession).includes(CUT_RESULT), 'no such result in the transcript')
+  check('the transcript holds the turn\'s line', transcriptOf(firstSession).includes(CUT_LINE), 'no such line in the transcript')
+  const requestsAtClose = messageRequests().length
+
+  console.log('§2 the person comes back: the row, one key, and what the model reads')
+  console.log('§3 a working session, the board, ctrl+c twice')
+  const back = await driveWindow('back', [
+    awaited('Session Manager', '\x1b[B\x1b[B\x1b[B'),
+    { afterPrevTicks: 2, data: '\r' },
+    awaited(`${STOPPED} · ↵ brings it back`, '\r', 'manager'),
+    awaited('Type a prompt', '', 'resumed'),
+    ...typed('what happened'),
+    awaited(READ_THE_CUT, '', 'answered'),
+    ...typed('cut two'),
+    awaited('Running 1 bash command', '\x1b[1;2D', 'working'),
+    awaited('needs you', '\x03', 'board'),
+    { afterPrevTicks: 3, data: '', mark: 'after-first' },
+    { afterPrevTicks: 1, data: '\x03', mark: 'second' },
+  ])
+  check(`the Session Manager says "${STOPPED}" of the session`, back.frame('manager').includes(STOPPED), `${back.engine} · ${tail(back.frame('manager') || back.frame())}`)
+  check('one key brings it back, and its chat says the window closed', back.frame('resumed').includes('the window closed'), tail(back.frame('resumed')))
+  const sinceClose = messageRequests().slice(requestsAtClose)
+  check('nothing ran again by itself: the first request after the close carries the person\'s next words', sinceClose[0]?.includes('what happened') === true && running(SLEEP.one) === 0, `${sinceClose.length} request(s) since the close`)
+  check('the model is sent the cut command\'s result', sinceClose[0]?.includes(CUT_RESULT) === true, 'the request does not carry it')
+  check(`with a session at work, the second-press line reads "${SECOND_PRESS}"`, back.frame('after-first').includes(SECOND_PRESS), tail(back.frame('after-first')))
+  check('the second press closes Mercury', back.endReason === 'eof', `endReason ${back.endReason}`)
+  check('its command is gone within ten seconds', await until(() => running(SLEEP.two) === 0, 10_000), `${running(SLEEP.two)} process(es) still carry sleep ${SLEEP.two}`)
+  check('nothing of it lives', await nothingOfItLives([recordOf(firstSession)?.pid, daemonPid()]))
+  check(`the record reads "${STOPPED}" again`, recordOf(firstSession)?.parkReason === STOPPED, parkOf(firstSession))
+
+  console.log('§4 two windows on one project: the close button on the one whose session works')
+  const idle = await openWindow()
+  const worker = await openWindow('keep three')
+  check('both windows start and the command is running', idle !== null && worker !== null && (await until(() => running(SLEEP.three) > 0, 60_000)))
+  const sharedDaemon = daemonPid()
+  worker?.close()
+  check('the command ends on its own and the model reads its result', await until(() => transcriptOf(sessionSaid('keep three')).includes(KEPT), 30_000), 'the closing sentence never reached the transcript')
+  check('the daemon is the same one, and the other window is open', alive(sharedDaemon) && daemonPid() === sharedDaemon && alive(idle?.pid), `daemon ${sharedDaemon} alive ${alive(sharedDaemon)}, now ${daemonPid()}`)
+  check('the session is not marked stopped', recordOf(sessionSaid('keep three'))?.parkReason !== STOPPED, parkOf(sessionSaid('keep three')))
+
+  console.log('§5 a card is waiting when the last window on its project closes, a window on another project still open')
+  const elsewhere = await openWindow(undefined, OTHER_PROJECT)
+  idle?.close()
+  const asker = await openWindow('ask four')
+  let askSession: string | null = null
+  check('the windows start and the card waits', elsewhere !== null && asker !== null && (await until(() => (askSession = sessionSaid('ask four')) !== null && asksOf(askSession).length === 1, 60_000)))
+  const askRunner = recordOf(askSession)?.pid
+  asker?.close()
+  check('the ask is withdrawn', await until(() => askSession !== null && asksOf(askSession).length === 0, 15_000), JSON.stringify(askSession === null ? null : asksOf(askSession)))
+  check('its runner is gone, though a window is open on another project', await until(() => !alive(asker?.pid) && !alive(askRunner), 15_000) && alive(elsewhere?.pid), `window ${alive(asker?.pid)} runner ${alive(askRunner)} other window ${alive(elsewhere?.pid)}`)
+  check(`its record reads "${STOPPED}"`, await until(() => recordOf(askSession)?.parkReason === STOPPED, 15_000), parkOf(askSession))
+  check('the call is recorded as not run, in words the model reads', transcriptOf(askSession).includes(NOT_ANSWERED), 'no such result in the transcript')
+  check('the command never ran', !existsSync(join(WORK, ASKED_FILE)))
+  check('the daemon is still the same one, for the window that is open', alive(sharedDaemon) && daemonPid() === sharedDaemon, `daemon ${sharedDaemon} alive ${alive(sharedDaemon)}, now ${daemonPid()}`)
+  elsewhere?.close()
+  check('with the last window closed nothing of it lives', await nothingOfItLives([elsewhere?.pid, sharedDaemon]))
+
+  console.log('§6 an idle session that ran an Eval cell, then /exit')
+  const cell = await driveWindow('cell', [
+    awaited('Session Manager', '\x1b[B\x1b[B\x1b[B'),
+    { afterPrevTicks: 2, data: '\r' },
+    awaited('needs you', 'n', 'manager'),
+    awaited('Type a prompt', '', 'new'),
+    ...typed('cell five'),
+    awaited(CELL_DONE, '', 'idle'),
+    ...typed('/exit'),
+  ])
+  check('no card is shown for the session whose runner is gone', cell.frame('manager').includes('needs you · 0'), `${cell.engine} · ${tail(cell.frame('manager') || cell.frame())}`)
+  check('the cell ran and the turn ended', cell.frame('idle').includes(CELL_DONE), tail(cell.frame('idle') || cell.frame()))
+  check('/exit leaves, and says nothing of a working session', cell.endReason === 'eof' && cell.frame().includes(PLAIN_FAREWELL) && !cell.frame().includes('working session'), `endReason ${cell.endReason} · ${tail(cell.frame())}`)
+  const cellSession = sessionSaid('cell five')
+  check('within fifteen seconds nothing of it lives, whatever the session still held', await nothingOfItLives([recordOf(cellSession)?.pid, daemonPid()]), commandLines().filter(line => line.includes(SCRATCH)).join(' | ').slice(0, 400))
+  check('its record reads parked, with no reason', recordOf(cellSession)?.parkedAt !== undefined && recordOf(cellSession)?.parkReason === undefined, parkOf(cellSession))
+} finally {
+  await api.close()
+  for (const holder of holders) {
+    if (holder.exitCode !== null) continue
+    if (WINDOWS && holder.pid !== undefined) spawnSync(join(SYSTEM32, 'taskkill.exe'), ['/T', '/F', '/PID', String(holder.pid)], { stdio: 'ignore', windowsHide: true })
+    else holder.kill('SIGKILL')
+  }
+  for (const pid of [daemonPid(), ...workers().map(rec => rec.pid)]) {
+    if (!alive(pid)) continue
+    try {
+      process.kill(pid!, 'SIGKILL')
+    } catch {
+      continue
+    }
+  }
+  removeScratch(SCRATCH)
+}
+
+console.log('\n============================================================')
+console.log(failures === 0 ? ' ✅ THE LAST WINDOW ON A PROJECT STOPS ITS WORK AND SAYS SO' : ` ❌ ${failures} LAST-WINDOW-CLOSE CHECK(S) FAILED — ${HINT}`)
+console.log('============================================================')
+process.exit(failures === 0 ? 0 : 1)
