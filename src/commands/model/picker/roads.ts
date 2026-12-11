@@ -58,7 +58,7 @@ type CatalogueRoad<S> = {
 const byPriority = (models: OpenaiCatalogueSnapshot['models']): OpenaiCatalogueSnapshot['models'] =>
   models.toSorted((a, b) => (a.priority ?? Infinity) - (b.priority ?? Infinity))
 
-export const GPT_ROAD: CatalogueRoad<OpenaiCatalogueSnapshot> = {
+const GPT_ROAD: CatalogueRoad<OpenaiCatalogueSnapshot> = {
   family: 'GPT',
   identity: () => {
     const account = resolveOpenaiAccount()
@@ -77,7 +77,7 @@ export const GPT_ROAD: CatalogueRoad<OpenaiCatalogueSnapshot> = {
   changed: (before, after) => !isDeepStrictEqual(byPriority(before.models), byPriority(after.models)),
 }
 
-export const OPENROUTER_ROAD: CatalogueRoad<OpenrouterCatalogueSnapshot> = {
+const OPENROUTER_ROAD: CatalogueRoad<OpenrouterCatalogueSnapshot> = {
   family: 'OpenRouter',
   identity: () => {
     const auth = resolveOpenrouterRequestAuth()
@@ -101,7 +101,7 @@ const geminiSourceKind = (): 'oauth' | 'api-key' | 'plan' | 'ai-plan' | undefine
   return account?.kind
 }
 
-export const GEMINI_ROAD: CatalogueRoad<GeminiCatalogueSnapshot> = {
+const GEMINI_ROAD: CatalogueRoad<GeminiCatalogueSnapshot> = {
   family: 'Gemini',
   identity: () => {
     const sourceKind = geminiSourceKind()
@@ -136,11 +136,11 @@ function anthropicDoorRoad(door: AnthropicDoor): CatalogueRoad<AnthropicDoorSnap
   }
 }
 
-export const ANTHROPIC_SUBSCRIPTION_ROAD = anthropicDoorRoad('subscription')
-export const ANTHROPIC_KEY_ROAD = anthropicDoorRoad('api-key')
-export const ANTHROPIC_BEARER_ROAD = anthropicDoorRoad('bearer')
+const ANTHROPIC_SUBSCRIPTION_ROAD = anthropicDoorRoad('subscription')
+const ANTHROPIC_KEY_ROAD = anthropicDoorRoad('api-key')
+const ANTHROPIC_BEARER_ROAD = anthropicDoorRoad('bearer')
 
-export const NOUS_ROAD: CatalogueRoad<NousCatalogueSnapshot> = {
+const NOUS_ROAD: CatalogueRoad<NousCatalogueSnapshot> = {
   family: 'Nous Portal',
   identity: () => {
     const key = resolveNousApiKey()
@@ -153,7 +153,7 @@ export const NOUS_ROAD: CatalogueRoad<NousCatalogueSnapshot> = {
   changed: (before, after) => !isDeepStrictEqual(before.models, after.models),
 }
 
-export const HUGGINGFACE_ROAD: CatalogueRoad<HuggingfaceCatalogueSnapshot> = {
+const HUGGINGFACE_ROAD: CatalogueRoad<HuggingfaceCatalogueSnapshot> = {
   family: 'Hugging Face',
   identity: () => {
     const credential = resolveHuggingfaceApiKey()
@@ -166,7 +166,7 @@ export const HUGGINGFACE_ROAD: CatalogueRoad<HuggingfaceCatalogueSnapshot> = {
   changed: (before, after) => !isDeepStrictEqual(before.models, after.models),
 }
 
-export const MOONSHOT_ROAD: CatalogueRoad<MoonshotCatalogueSnapshot> = {
+const MOONSHOT_ROAD: CatalogueRoad<MoonshotCatalogueSnapshot> = {
   family: 'Moonshot',
   identity: () => {
     const account = resolveMoonshotAccount()
@@ -184,7 +184,7 @@ export const MOONSHOT_ROAD: CatalogueRoad<MoonshotCatalogueSnapshot> = {
   changed: (before, after) => !isDeepStrictEqual(before.models, after.models),
 }
 
-export const DEEPSEEK_ROAD: CatalogueRoad<DeepseekCatalogueSnapshot> = {
+const DEEPSEEK_ROAD: CatalogueRoad<DeepseekCatalogueSnapshot> = {
   family: 'DeepSeek',
   identity: () => {
     const key = resolveDeepseekApiKey()
@@ -197,7 +197,7 @@ export const DEEPSEEK_ROAD: CatalogueRoad<DeepseekCatalogueSnapshot> = {
   changed: (before, after) => !isDeepStrictEqual(before.models, after.models),
 }
 
-export const ZAI_ROAD: CatalogueRoad<ZaiCatalogueSnapshot> = {
+const ZAI_ROAD: CatalogueRoad<ZaiCatalogueSnapshot> = {
   family: 'Z.AI',
   identity: () => {
     const dispatch = resolveZaiDispatch()
@@ -210,7 +210,7 @@ export const ZAI_ROAD: CatalogueRoad<ZaiCatalogueSnapshot> = {
   changed: (before, after) => !isDeepStrictEqual(before.models, after.models),
 }
 
-export const XAI_ROAD: CatalogueRoad<XaiCatalogueSnapshot> = {
+const XAI_ROAD: CatalogueRoad<XaiCatalogueSnapshot> = {
   family: 'xAI',
   identity: () => {
     const key = resolveXaiCredentialSnapshot()
@@ -223,7 +223,7 @@ export const XAI_ROAD: CatalogueRoad<XaiCatalogueSnapshot> = {
   changed: (before, after) => !isDeepStrictEqual(before.models, after.models),
 }
 
-export const META_ROAD: CatalogueRoad<MetaCatalogueSnapshot> = {
+const META_ROAD: CatalogueRoad<MetaCatalogueSnapshot> = {
   family: 'Meta',
   identity: () => {
     const key = resolveMetaApiKey()
@@ -236,7 +236,7 @@ export const META_ROAD: CatalogueRoad<MetaCatalogueSnapshot> = {
   changed: (before, after) => !isDeepStrictEqual(before.models, after.models),
 }
 
-export const MINIMAX_ROAD: CatalogueRoad<MinimaxCatalogueSnapshot> = {
+const MINIMAX_ROAD: CatalogueRoad<MinimaxCatalogueSnapshot> = {
   family: 'MiniMax',
   identity: () => {
     const key = resolveMinimaxApiKey()
@@ -249,7 +249,7 @@ export const MINIMAX_ROAD: CatalogueRoad<MinimaxCatalogueSnapshot> = {
   changed: (before, after) => !isDeepStrictEqual(before.models, after.models),
 }
 
-export const TOGETHER_ROAD: CatalogueRoad<TogetherCatalogueSnapshot> = {
+const TOGETHER_ROAD: CatalogueRoad<TogetherCatalogueSnapshot> = {
   family: 'Together AI',
   identity: () => {
     const key = resolveTogetherApiKey()
@@ -262,7 +262,7 @@ export const TOGETHER_ROAD: CatalogueRoad<TogetherCatalogueSnapshot> = {
   changed: (before, after) => !isDeepStrictEqual(before.models, after.models),
 }
 
-export const COHERE_ROAD: CatalogueRoad<CohereCatalogueSnapshot> = {
+const COHERE_ROAD: CatalogueRoad<CohereCatalogueSnapshot> = {
   family: 'Cohere',
   identity: () => {
     const key = resolveCohereApiKey()
@@ -275,7 +275,7 @@ export const COHERE_ROAD: CatalogueRoad<CohereCatalogueSnapshot> = {
   changed: (before, after) => !isDeepStrictEqual(before.models, after.models),
 }
 
-export const GROQ_ROAD: CatalogueRoad<GroqCatalogueSnapshot> = {
+const GROQ_ROAD: CatalogueRoad<GroqCatalogueSnapshot> = {
   family: 'Groq',
   identity: () => {
     const key = resolveGroqApiKey()
@@ -287,7 +287,7 @@ export const GROQ_ROAD: CatalogueRoad<GroqCatalogueSnapshot> = {
   failed: snapshot => snapshot.lastError !== undefined,
   changed: (before, after) => !isDeepStrictEqual(before.models, after.models),
 }
-export const MELIOUS_ROAD: CatalogueRoad<MeliousCatalogueSnapshot> = {
+const MELIOUS_ROAD: CatalogueRoad<MeliousCatalogueSnapshot> = {
   family: 'Melious AI',
   identity: () => {
     const key = resolveMeliousApiKey()
@@ -299,7 +299,7 @@ export const MELIOUS_ROAD: CatalogueRoad<MeliousCatalogueSnapshot> = {
   failed: snapshot => snapshot.lastError !== undefined,
   changed: (before, after) => !isDeepStrictEqual(before.models, after.models),
 }
-export const DEVIN_ROAD: CatalogueRoad<DevinCatalogueSnapshot> = {
+const DEVIN_ROAD: CatalogueRoad<DevinCatalogueSnapshot> = {
   family: 'Devin',
   identity: () => devinCatalogueIdentity(),
   cached: () => getCachedDevinCatalogue(),
@@ -308,7 +308,7 @@ export const DEVIN_ROAD: CatalogueRoad<DevinCatalogueSnapshot> = {
   failed: snapshot => snapshot.lastError !== undefined,
   changed: (before, after) => !isDeepStrictEqual(before.models, after.models),
 }
-export const CEREBRAS_ROAD: CatalogueRoad<CerebrasCatalogueSnapshot> = {
+const CEREBRAS_ROAD: CatalogueRoad<CerebrasCatalogueSnapshot> = {
   family: 'Cerebras',
   identity: () => {
     const key = resolveCerebrasApiKey()
@@ -320,7 +320,7 @@ export const CEREBRAS_ROAD: CatalogueRoad<CerebrasCatalogueSnapshot> = {
   failed: snapshot => snapshot.lastError !== undefined,
   changed: (before, after) => !isDeepStrictEqual(before.models, after.models),
 }
-export const FIREWORKS_ROAD: CatalogueRoad<FireworksCatalogueSnapshot> = {
+const FIREWORKS_ROAD: CatalogueRoad<FireworksCatalogueSnapshot> = {
   family: 'Fireworks',
   identity: () => {
     const key = resolveFireworksApiKey()
@@ -332,7 +332,7 @@ export const FIREWORKS_ROAD: CatalogueRoad<FireworksCatalogueSnapshot> = {
   failed: snapshot => snapshot.lastError !== undefined,
   changed: (before, after) => !isDeepStrictEqual(before.models, after.models),
 }
-export const QWEN_ROAD: CatalogueRoad<QwenCatalogueSnapshot> = {
+const QWEN_ROAD: CatalogueRoad<QwenCatalogueSnapshot> = {
   family: 'Qwen',
   identity: () => qwenCatalogueIdentity(),
   cached: () => getCachedQwenCatalogue(),
@@ -341,7 +341,7 @@ export const QWEN_ROAD: CatalogueRoad<QwenCatalogueSnapshot> = {
   failed: snapshot => snapshot.lastError !== undefined,
   changed: (before, after) => !isDeepStrictEqual(before.models, after.models),
 }
-export const MISTRAL_ROAD: CatalogueRoad<MistralCatalogueSnapshot> = {
+const MISTRAL_ROAD: CatalogueRoad<MistralCatalogueSnapshot> = {
   family: 'Mistral',
   identity: () => {
     const key = resolveMistralApiKey()
@@ -354,7 +354,7 @@ export const MISTRAL_ROAD: CatalogueRoad<MistralCatalogueSnapshot> = {
   changed: (before, after) => !isDeepStrictEqual(before.models, after.models),
 }
 
-export const LOCAL_ROAD: CatalogueRoad<LocalDiscoverySnapshot> = {
+const LOCAL_ROAD: CatalogueRoad<LocalDiscoverySnapshot> = {
   family: 'Local',
   identity: () => {
     const targets = localProbeTargets()
@@ -367,18 +367,63 @@ export const LOCAL_ROAD: CatalogueRoad<LocalDiscoverySnapshot> = {
   changed: (before, after) => !isDeepStrictEqual(before.servers, after.servers),
 }
 
-export function useCatalogueRefreshOnOpen<S>(road: CatalogueRoad<S>, setNotice: (notice: string) => void): void {
-  const identity = road.identity()
+type CatalogueOpening = {
+  identity: () => string | undefined
+  refresh: (signal: AbortSignal, identity: string, setNotice: (notice: string) => void) => void
+}
+
+function openingOf<S>(road: CatalogueRoad<S>): CatalogueOpening {
+  return {
+    identity: road.identity,
+    refresh: (signal, identity, setNotice) => {
+      const before = road.cached()
+      void road.refresh().then(snapshot => {
+        if (
+          !signal.aborted && before !== null && road.populated(before) && snapshot !== null && !road.failed(snapshot) &&
+          road.identity() === identity && road.cached() === snapshot && road.changed(before, snapshot)
+        ) {
+          setNotice(`${road.family} — the live list changed; rows updated`)
+        }
+      }, passedOver)
+    },
+  }
+}
+
+const CATALOGUE_OPENINGS: readonly CatalogueOpening[] = [
+  openingOf(GPT_ROAD),
+  openingOf(OPENROUTER_ROAD),
+  openingOf(GEMINI_ROAD),
+  openingOf(HUGGINGFACE_ROAD),
+  openingOf(NOUS_ROAD),
+  openingOf(MOONSHOT_ROAD),
+  openingOf(DEEPSEEK_ROAD),
+  openingOf(ZAI_ROAD),
+  openingOf(XAI_ROAD),
+  openingOf(META_ROAD),
+  openingOf(MISTRAL_ROAD),
+  openingOf(MINIMAX_ROAD),
+  openingOf(TOGETHER_ROAD),
+  openingOf(COHERE_ROAD),
+  openingOf(GROQ_ROAD),
+  openingOf(MELIOUS_ROAD),
+  openingOf(CEREBRAS_ROAD),
+  openingOf(FIREWORKS_ROAD),
+  openingOf(QWEN_ROAD),
+  openingOf(DEVIN_ROAD),
+  openingOf(LOCAL_ROAD),
+  openingOf(ANTHROPIC_SUBSCRIPTION_ROAD),
+  openingOf(ANTHROPIC_KEY_ROAD),
+  openingOf(ANTHROPIC_BEARER_ROAD),
+]
+
+function useRoadRefreshOnOpen(opening: CatalogueOpening, setNotice: (notice: string) => void): void {
+  const identity = opening.identity()
   useLoad(signal => {
     if (identity === undefined) return
-    const before = road.cached()
-    void road.refresh().then(snapshot => {
-      if (
-        !signal.aborted && before !== null && road.populated(before) && snapshot !== null && !road.failed(snapshot) &&
-        road.identity() === identity && road.cached() === snapshot && road.changed(before, snapshot)
-      ) {
-        setNotice(`${road.family} — the live list changed; rows updated`)
-      }
-    }, passedOver)
-  }, [road, identity, setNotice])
+    opening.refresh(signal, identity, setNotice)
+  }, [opening, identity, setNotice])
+}
+
+export function useCatalogueRefreshOnOpen(setNotice: (notice: string) => void): void {
+  for (const opening of CATALOGUE_OPENINGS) useRoadRefreshOnOpen(opening, setNotice)
 }
