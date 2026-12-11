@@ -167,6 +167,7 @@ export function makeEvalBridgeServer(deps: EvalBridgeDeps): BridgeServer {
   const nestedContext: ToolUseContext = {
     ...context,
     abortController: cellAbort,
+    calledByProgram: true,
   }
 
   const makeWrappedCanUse = (budget: CellBudgetHooks, refused: () => void): CanUseToolFn =>

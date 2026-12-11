@@ -266,6 +266,7 @@ export type ToolUseContext = ToolTerminalOptions & ToolCallChainCarrier & {
   agentKind?: 'crewmate'
   seatHolder?: string
   roundHandle?: string
+  calledByProgram?: true
   owner?: OwnerKey
   rosterOwner?: OwnerKey
   toolDecisions?: Map<string, PermissionDecision>
