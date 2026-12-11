@@ -22,7 +22,7 @@ from .helpers import AgentDefinition, ToolDefinition, ToolServer, read_agent_def
 from .parse import Issue, PromptContent, PromptInput, StreamRow, cap_queue, cap_rows, clear_queue, parse_row, input_row_of
 
 Listener = Callable[[Any], object]
-SIDE_EVENTS = ('stderr', 'error', 'end')
+SIDE_EVENTS = ('stderr', 'error', 'end', 'warning')
 logger = logging.getLogger(__name__)
 
 

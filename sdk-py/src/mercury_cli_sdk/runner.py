@@ -101,7 +101,7 @@ class MercurySession(Settles, TypedRequests):
         self._reader = asyncio.create_task(self._read())
 
     def on(self, type: str, listener: Listener) -> MercurySession:
-        """Listen for one row type, ``'row'`` (every row), ``'notification'`` or ``'error'``."""
+        """Listen for one row type, ``'row'`` (every row), ``'notification'``, ``'error'`` (the session has failed) or ``'warning'`` (an answer of a handler that was not sent, or a request of the runner the package could not read; the session goes on)."""
         self._listeners.setdefault(type, []).append(listener)
         return self
 
@@ -120,9 +120,9 @@ class MercurySession(Settles, TypedRequests):
         self._stdin.close()
         self._ending = asyncio.ensure_future(end_child(self.child))
 
-    def _tell(self, error: MercuryError) -> None:
-        if self._listeners.get('error'): self._emit('error', error)
-        else: logger.warning('%s', error)
+    def _tell(self, warning: MercuryError) -> None:
+        if self._listeners.get('warning'): self._emit('warning', warning)
+        else: logger.warning('%s', warning)
 
     async def _write(self, value: Any) -> None:
         if self._closing: raise MercuryConnectionError('session is closing or closed; connect a new session before sending requests')

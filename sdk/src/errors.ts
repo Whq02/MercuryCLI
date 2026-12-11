@@ -34,10 +34,17 @@ export class MercuryOutcomeError extends MercuryError {
   readonly detail: readonly string[]
   constructor(readonly outcome: OutcomeRow) {
     const detail = outcome.error?.detail ?? []
-    super([outcome.error?.message ?? `turn ended with status ${outcome.status}`, ...detail].join('\n'), null)
+    super([outcome.error?.message ?? `turn ended with status ${outcome.status}`, ...detail, ...wayOut(outcome)].join('\n'), null)
     this.errorClass = outcome.error?.class
     this.detail = detail
   }
+}
+
+function wayOut(outcome: OutcomeRow): string[] {
+  const tools = [...new Set((outcome.denials ?? []).map(denial => denial.tool))]
+  if (outcome.error?.class === 'blocked') return [`from this package: pre-approve ${tools.length > 0 ? `with allowedTools: [${tools.map(tool => `'${tool}'`).join(', ')}]` : 'the tool with allowedTools'}, choose a mode that does not stop there, or answer each ask yourself with connect({ onPermissionRequest })`]
+  if (outcome.error?.class === 'auth') return ['from this package: sign in once in a terminal with `mercury auth login`; `mercury auth status` shows what Mercury holds, and `mercury models` lists the ids the model option takes']
+  return []
 }
 
 export class MercuryRefusal extends MercuryError {
