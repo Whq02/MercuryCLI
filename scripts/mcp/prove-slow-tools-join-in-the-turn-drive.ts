@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { existsSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { bindingDropsFor, startFixtureApi, type CapturedRequest, type ScriptedTurn } from '../lib/fixtureApi.ts'
@@ -14,7 +14,10 @@ const CONNECT = 'mcp__app__connect'
 const OPEN = 'mcp__app__document_open'
 const HELD = 'held out of your tool list until the next compaction or /clear'
 const BOUND_MS = 60_000
+const WINDOW_MS = 6000
+const FLOOR_MS = 1000
 const CAUSE = "the server announced its new tools while the turn ran, and the turn must take its tool list again before its next request: refreshTools in src/daemon/runner/runnerTurn.ts, awaited by afterTools in src/engine/loop/turn/afterTools.ts before the round's attachments"
+const PACED_CAUSE = 'a server that answers every tools/list with notifications/tools/list_changed must be read again no sooner than a floor after its last read ended: registerMcpListChanged in src/daemon/runner/boot/watchLiveMcp.ts'
 
 let checks = 0
 let failures = 0
@@ -50,13 +53,16 @@ const toolsOf = (request: CapturedRequest | undefined): WireTool[] => bodyOf(req
 const lastUserOf = (request: CapturedRequest | undefined): string => JSON.stringify(bodyOf(request).messages?.findLast(message => message.role === 'user') ?? null)
 const withoutCacheMarks = (value: unknown): string => JSON.stringify(value, (key, inner: unknown) => (key === 'cache_control' ? undefined : inner))
 const j = (value: unknown): string => JSON.stringify(value)
+const momentsOf = (log: string, word: string): number[] => log.split('\n').filter(line => line.startsWith(`${word} `)).map(line => Number(line.slice(word.length + 1)))
 
-type Leg = { requests: CapturedRequest[]; outcomes: number; ledgerWritten: boolean }
+type Leg = { requests: CapturedRequest[]; outcomes: number; ledgerWritten: boolean; settled: boolean; log: string }
 
-async function runLeg(label: string, toolSearch: string, turns: ScriptedTurn[]): Promise<Leg> {
+async function runLeg(label: string, toolSearch: string, turns: ScriptedTurn[], paced = false): Promise<Leg> {
   const scratch = scratchHome(`mcp-join-${label}-`)
   const mcpFile = join(scratch.home, 'app.mcp.json')
-  writeFileSync(mcpFile, JSON.stringify({ mcpServers: { app: { command: node, args: [FIXTURE] } } }))
+  const readsLog = join(scratch.home, 'reads.log')
+  const readsSoFar = (): string => (existsSync(readsLog) ? readFileSync(readsLog, 'utf8') : '')
+  writeFileSync(mcpFile, JSON.stringify({ mcpServers: { app: { command: node, args: [FIXTURE], ...(paced ? { env: { MCP_FIXTURE_READS_FILE: readsLog } } : {}) } } }))
   const api = await startFixtureApi(turns, { bindingCheck: true })
   const host = hostRunner({
     dist: DIST,
@@ -78,11 +84,16 @@ async function runLeg(label: string, toolSearch: string, turns: ScriptedTurn[]):
   try {
     await host.initialize({ holds_asks: true }, 90_000)
     await host.prompt('Open landscape.png in the app.')
-    if (!(await untilAsync(() => host.rows.some(row => row.type === 'outcome'), BOUND_MS, 50))) throw new Error('the turn did not settle')
+    const settled = await untilAsync(() => host.rows.some(row => row.type === 'outcome'), BOUND_MS, 50)
+    if (!settled && !paced) throw new Error('the turn did not settle')
+    const connectAt = momentsOf(readsSoFar(), 'connect')[0]
+    if (connectAt !== undefined) await Bun.sleep(Math.max(0, connectAt + WINDOW_MS + 300 - Date.now()))
     return {
       requests: api.messageRequests().filter(request => toolsOf(request).some(tool => tool.name === CONNECT)),
       outcomes: host.rows.filter(row => row.type === 'outcome').length,
       ledgerWritten: existsSync(join(scratch.home, '.mercury', 'preserved-thinking.json')),
+      settled,
+      log: readsSoFar(),
     }
   } finally {
     await host.stop().catch(() => {})
@@ -108,14 +119,23 @@ function prefixHolds(leg: Leg, label: string): void {
   check(`${label}: the prefix ledger recorded no rewrite of sent history (no preserved-thinking ledger in the session's home)`, !leg.ledgerWritten, 'Mercury recorded a rewrite or a dropped thinking block')
 }
 
+const CONNECT_THEN_OPEN: ScriptedTurn[] = [
+  { kind: 'tool_use', name: CONNECT, input: {}, preText: 'Connecting to the app.', thinking: 'connect first, then open the picture', model: MODEL },
+  { kind: 'tool_use', name: 'ToolSearch', input: { query: `select:${OPEN}` }, thinking: 'load the document tool the connect brought', model: MODEL },
+  { kind: 'tool_use', name: OPEN, input: { path: 'landscape.png' }, thinking: 'open the picture', model: MODEL },
+  { kind: 'text', text: 'Opened landscape.png.', thinking: 'done in one turn', model: MODEL },
+]
+
 try {
-  section('§1 A route that defers: the first request connects, then loads and calls the new tool in the same turn')
-  const defers = await runLeg('defers', '1', [
-    { kind: 'tool_use', name: CONNECT, input: {}, preText: 'Connecting to the app.', thinking: 'connect first, then open the picture', model: MODEL },
-    { kind: 'tool_use', name: 'ToolSearch', input: { query: `select:${OPEN}` }, thinking: 'load the document tool the connect brought', model: MODEL },
-    { kind: 'tool_use', name: OPEN, input: { path: 'landscape.png' }, thinking: 'open the picture', model: MODEL },
-    { kind: 'text', text: 'Opened landscape.png.', thinking: 'done in one turn', model: MODEL },
+  const [defers, holds, read] = await Promise.all([
+    runLeg('defers', '1', CONNECT_THEN_OPEN),
+    runLeg('holds', '0', [
+      { kind: 'tool_use', name: CONNECT, input: {}, preText: 'Connecting to the app.', thinking: 'connect first', model: MODEL },
+      { kind: 'text', text: 'The document tools are held until /clear or the next compaction.', thinking: 'tell the person', model: MODEL },
+    ]),
+    runLeg('paced', '1', CONNECT_THEN_OPEN, true),
   ])
+  section('§1 A route that defers: the first request connects, then loads and calls the new tool in the same turn')
   const [, afterConnect, afterSearch, afterOpen] = defers.requests
   check('defers: one turn, four requests to the model, one outcome', defers.requests.length === 4 && defers.outcomes === 1, `requests ${defers.requests.length}, outcomes ${defers.outcomes}`)
   check(
@@ -132,10 +152,6 @@ try {
   prefixHolds(defers, 'defers')
 
   section('§2 A route that cannot defer (tool search off): the tools the call brings are held, and the model hears so in that turn')
-  const holds = await runLeg('holds', '0', [
-    { kind: 'tool_use', name: CONNECT, input: {}, preText: 'Connecting to the app.', thinking: 'connect first', model: MODEL },
-    { kind: 'text', text: 'The document tools are held until /clear or the next compaction.', thinking: 'tell the person', model: MODEL },
-  ])
   const [beforeConnect, heldAfterConnect] = holds.requests
   check('holds: one turn, two requests to the model, one outcome', holds.requests.length === 2 && holds.outcomes === 1, `requests ${holds.requests.length}, outcomes ${holds.outcomes}`)
   check(
@@ -149,6 +165,27 @@ try {
     `before: ${j(toolsOf(beforeConnect).map(tool => tool.name))}; after: ${j(toolsOf(heldAfterConnect).map(tool => tool.name))}`,
   )
   prefixHolds(holds, 'holds')
+
+  section(`§3 A stand-in server announces a change on every tools/list: Mercury reads it again at most once a second, and its tools still join the turn`)
+  const { settled, requests, outcomes, log } = read
+  const connectAt = momentsOf(log, 'connect')[0]
+  const reads = connectAt === undefined ? [] : momentsOf(log, 'list').filter(at => at >= connectAt && at <= connectAt + WINDOW_MS)
+  const gaps = reads.slice(1).map((at, i) => at - reads[i]!)
+  const ceiling = WINDOW_MS / FLOOR_MS + 1
+
+  check('the turn ran: four requests to the model, one outcome', settled && requests.length === 4 && outcomes === 1, `settled ${settled}, requests ${requests.length}, outcomes ${outcomes}`)
+  check(`${OPEN}, which connect brought, ran in that turn`, lastUserOf(requests[3]).includes('opened landscape.png'), `the call's result: ${lastUserOf(requests[3]).slice(0, 400)}`)
+  check('the stand-in announced on every read, and Mercury read it again after connect (at least twice)', reads.length >= 2, `reads after connect: ${reads.length}; the log began ${JSON.stringify(log.slice(0, 200))}`)
+  check(
+    `in the ${WINDOW_MS / 1000} s after connect, Mercury read the stand-in's tools at most ${ceiling} times`,
+    reads.length <= ceiling,
+    `${PACED_CAUSE}. It read them ${reads.length} times`,
+  )
+  check(
+    `each of those reads began at least ${FLOOR_MS} ms after the one before`,
+    gaps.every(gap => gap >= FLOOR_MS - 10),
+    `${PACED_CAUSE}. The shortest gap was ${gaps.reduce((shortest, gap) => Math.min(shortest, gap), Number.POSITIVE_INFINITY)} ms; the first gaps: ${JSON.stringify(gaps.slice(0, 12))}`,
+  )
 } catch (error) {
   check('the drive ran to completion', false, error instanceof Error ? `${error.name}: ${error.message}` : String(error))
 }
