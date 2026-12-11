@@ -16,7 +16,7 @@ Built and tested with Mercury 1.1.7.
 
 ### Added
 
-- `code_mode` starts a run or a hosted session in code mode (Mercury 1.1.7 and later; an older Mercury refuses the flag).
+- `code_mode` starts a run or a hosted session in code mode when the session starts in Flow or Sovereign mode (`mode='flow'` or `sovereign`); in another mode the session starts without it and a `notice` row says so (Mercury 1.1.7 and later; an older Mercury refuses the flag).
 - With Mercury 1.1.7 each call a cell makes appears as a `tool_call` row and a `tool_result` row under the Eval call (`parent_call_id` is the Eval call's `call_id`); the result row's `output` is cut to the first and last of its text around a mark when it is long, and `input` is whole.
 - `nullable: true` beside `type` in a caller's schema takes `None`, as Mercury does.
 - With `max_rows`, the rows of a run or a session that nobody has read yet are kept at one step for each row that arrives, however many are held.

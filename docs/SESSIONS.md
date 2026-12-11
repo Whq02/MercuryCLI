@@ -751,7 +751,7 @@ home screen.
 `/clear` in a chat starts fresh: the focused session is parked (its slot
 released, its row on the board reading `"parked · <age>"`, `Enter` there brings it
 back, and its transcript is kept) and a fresh session opens in the same folder on
-the same model, blank and listed on the board immediately. With no chat open
+the same model and in the same permission mode, blank and listed on the board immediately. With no chat open
 there is nothing to clear, and `/clear` on a session mid-turn is refused with
 the action that unblocks it (`Esc` to interrupt, then `/clear`). When leaving Mercury (`/exit` or
 `ctrl+c`/`ctrl+d`) after a session in which a tool call failed or a turn ended

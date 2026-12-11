@@ -45,7 +45,7 @@ export const RUN_OPTIONS = [
   { flag: '--restore-files', value: 'required', hidden: true, help: "Rewind files to a user message", field: 'restoreFiles' },
   { flag: '--model', value: 'required', hidden: false, help: "The model for the session", field: 'model' },
   { flag: '--advise', value: 'none', hidden: false, help: "Turn on the second model that advises the working model (the advisor) from the run's first turn (at birth) — the headless form of /advise on; the advisor's master switch in Mercury's home folder for this run (the config home) must be on", field: 'advise' },
-  { flag: '--code-mode', value: 'none', hidden: false, help: "Start the session in code mode, where work that takes many tool calls is written as one Eval program — the flag form of /codemode; it is chosen at the start of a session, and a resumed session keeps what it was started with", field: 'codeMode' },
+  { flag: '--code-mode', value: 'none', hidden: false, help: "Start the session in code mode, where work that takes many tool calls is written as one Eval program — the flag form of /codemode; it runs in Flow or Sovereign mode (--mode flow or --sovereign) and is chosen at the start of a session, and a resumed session keeps what it was started with", field: 'codeMode' },
   { flag: '--effort', value: 'required', choices: ['low', 'medium', 'high', 'xhigh', 'max'], hidden: false, help: "Reasoning effort level (low, medium, high, xhigh, max)", field: 'effort' },
   { flag: '--agent', value: 'required', hidden: false, help: "The agent to run as", field: 'agent' },
   { flag: '--provider-preview', value: 'variadic', hidden: false, help: "Provider beta headers", field: 'providerPreview' },

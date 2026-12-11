@@ -23,6 +23,8 @@ const frames = option('--frames') ?? join(root, 'frames')
 mkdirSync(frames, { recursive: true })
 const gone = 'compat/nothing/none'
 const CODE_MODE_ON = 'Code mode is on for this session.'
+const CODE_MODE_FLAG_NEEDS = '--code-mode needs --mode flow or --sovereign: code mode runs in Flow or Sovereign mode, and this window starts in Default'
+const CODE_MODE_NEEDS = 'Code mode runs in Flow or Sovereign mode, and this session is in Default. Change the mode (shift+tab), then type /codemode again.'
 const note = `the model this chat ran on (${gone}) is no longer reachable — this fresh chat starts on the default model instead; /model picks another`
 const normal = (text: string): string => text.split('\n').map(line => {
   const first = line.indexOf('│'), last = line.lastIndexOf('│')
@@ -57,6 +59,13 @@ async function road(name: 'keyless' | 'refused' | 'unchanged'): Promise<void> {
   const settings = join(home, 'settings.json')
   const provider = { nothing: { baseUrl: 'http://127.0.0.1:9' } }
   writeFileSync(settings, JSON.stringify({ engine: { model: gone }, compatProvider: provider }))
+  if (name === 'unchanged') {
+    const flagged = recordPty({ argv: ['node', bundle, '--code-mode'], cwd: work, env, cols: 120, rows: 40, path: join(world, 'flag-pty.bin') })
+    const code = await Promise.race([flagged.exited, wait(30_000).then(() => null)])
+    const said = Buffer.concat(flagged.records.filter(r => r.direction === 'output').map(r => r.bytes)).toString()
+    await flagged.close()
+    check('unchanged: mercury --code-mode started in Default opens no window: it exits 2 and says in one line where code mode runs', code === 2 && said.includes(CODE_MODE_FLAG_NEEDS), `exit ${String(code)} · ${JSON.stringify(said.slice(0, 300))} — refuseCodeModeOutsideItsModes in src/boot/main/bootFlags.ts`)
+  }
   const pty = recordPty({ argv: ['node', bundle], cwd: work, env, cols: 120, rows: 40, path: join(world, 'pty.bin') })
   const workers = (): any[] => Object.values(json(join(daemonDir, 'concourse-workers.json'))?.workers ?? {})
   const facts = (sid: string): any => json(join(daemonDir, 'session-facts', `${sid}.json`))
@@ -85,8 +94,12 @@ async function road(name: 'keyless' | 'refused' | 'unchanged'): Promise<void> {
     frame('before')
     if (name === 'unchanged') {
       pty.send('/codemode'); await wait(400); pty.send('\r')
+      const told = await until(() => normal(frame('codemode-default-probe')).includes(CODE_MODE_NEEDS), 20_000)
+      check('unchanged: /codemode typed in Default says where code mode runs and how to get there', told && !normal(frame('codemode-default')).includes(CODE_MODE_ON), `${frame('codemode-default')} — runCodeModeCommand in src/commands/codemode/codemode.ts`)
+      for (let press = 0; press < 3; press++) { pty.send('\x1b[Z'); await wait(600) }
+      pty.send('/codemode'); await wait(400); pty.send('\r')
       const chosen = await until(() => normal(frame('codemode-probe')).includes(CODE_MODE_ON), 20_000)
-      check('unchanged: /codemode typed before the first request says code mode is on', chosen, `${frame('codemode')} — runCodeModeCommand in src/commands/codemode/codemode.ts`)
+      check('unchanged: with the mode changed to Flow by shift+tab, /codemode typed before the first request says code mode is on', chosen, `${frame('codemode')} — runCodeModeCommand in src/commands/codemode/codemode.ts`)
     }
     if (name !== 'unchanged') writeFileSync(settings, JSON.stringify(name === 'refused' ? { engine: { model: 'opus55' }, compatProvider: {} } : { compatProvider: {} }))
     await wait(2000)
@@ -119,6 +132,7 @@ async function road(name: 'keyless' | 'refused' | 'unchanged'): Promise<void> {
     check(`${name}: transcript carries exactly ${name === 'unchanged' ? 'zero' : 'one'} notice`, receiptRows.length === (name === 'unchanged' ? 0 : 1), `${JSON.stringify(receiptRows)} — the clear-model receipt from settleClearModel in src/daemon/switchboard/sessionReceipts.ts must be persisted once in the transcript`)
     if (name === 'unchanged') {
       const carried = stored.filter(row => row.payload?.kind === 'session-meta' && row.payload?.metaKind === 'code-mode').at(-1)
+      check('unchanged: the chat /clear starts is in the mode the cleared one was in, Flow, and its footer says so', born.permissionMode === 'flow' && normal(beforePrompt).includes('flow on'), `born in ${String(born.permissionMode)} · ${beforePrompt} — clearFocusedSession in src/daemon/switchboard/hopIntoSession.ts hands the birth the focused session's mode`)
       check('unchanged: the chat /clear starts is in code mode, as the one it replaced was', carried?.payload?.fields?.on === true && born.runnerArgv?.includes('--code-mode') === true, `row ${JSON.stringify(carried?.payload ?? null)} · born with ${JSON.stringify(born.runnerArgv ?? [])} — admit in src/daemon/concourse-workers/admit.ts carries the vacated session's choice, read by codeModeChoiceOf in src/daemon/concourse-workers/admitModel.ts`)
     }
     writeFileSync(join(frames, `${name}-transcript.jsonl`), transcript())

@@ -29,6 +29,9 @@ const WORDS_BYTES = 1742
 const WORDS_SHA256 = '103ed8739f12f474067ca6870bb4033f2c1a9ac55e30471f1c56375c4af8d4aa'
 const STANDS = 'Code mode is chosen at the start of a session, before its first request; this session '
 const FLAG_LATE = '--code-mode changes nothing here: code mode is chosen at the start of a session, and this session was started without it'
+const FLAG_NEEDS = 'Code mode is not on: it runs in Flow or Sovereign mode, and this session starts in Default (--mode flow or --sovereign)'
+const TYPED_NEEDS = 'Code mode runs in Flow or Sovereign mode, and this session is in Default. Change the mode (shift+tab), then type /codemode again.'
+const modeWhere = 'codeModeRunsIn in src/engine/system-prompt/codeMode.ts names the two modes; settleBriefs in src/daemon/runner/boot/settleBriefs.ts asks it for the flag and runCodeModeCommand in src/commands/codemode/codemode.ts for the typed command'
 
 type Seen = { code: number | null; err: string; out: string; status: string | undefined; system: string; tools: string; said: string; requests: number }
 type Place = { home: string; cwd: string }
@@ -129,28 +132,31 @@ try {
     rmSync(scratch.cwd, { recursive: true, force: true })
   }
 
-  console.log('\n§8 --code-mode: the words ride the first request where a brief addition rides, and a run without it sends what it sent')
+  console.log('\n§8 --code-mode in Sovereign mode: the words ride the first request where a brief addition rides, and a run without it sends what it sent; in Default the flag turns nothing on')
   const born = randomUUID()
   const codedAt = place()
   const uncodedAt = place()
-  const coded = await run(['--code-mode', '--session-id', born, 'CODED_PROMPT'], codedAt)
-  const uncoded = await run(['--session-id', born, 'CODED_PROMPT'], uncodedAt)
-  const added = await run(['--brief-add', OTHER_BRIEF, '--session-id', born, 'CODED_PROMPT'], place())
+  const coded = await run(['--sovereign', '--code-mode', '--session-id', born, 'CODED_PROMPT'], codedAt)
+  const uncoded = await run(['--sovereign', '--session-id', born, 'CODED_PROMPT'], uncodedAt)
+  const added = await run(['--sovereign', '--brief-add', OTHER_BRIEF, '--session-id', born, 'CODED_PROMPT'], place())
+  const asking = await run(['--code-mode', 'CODED_PROMPT'], place())
   const wordsAt = coded.system.indexOf(WORDS_HEAD)
   const words = wordsAt < 0 ? '' : coded.system.slice(wordsAt, wordsAt + WORDS_BYTES)
   check('the three runs complete, one model request each', [coded, uncoded, added].every(seen => seen.code === 0 && seen.status === 'completed' && seen.requests === 1), `coded rc ${coded.code} ${coded.status} · ${coded.err.slice(0, 300)} — ${codeWhere}`)
   check("the first request's system prompt carries the words, byte for byte the text that was frozen", Buffer.byteLength(words) === WORDS_BYTES && createHash('sha256').update(words).digest('hex') === WORDS_SHA256, `${words.length} chars at ${wordsAt} ${head(words)} — ${codeWhere}`)
   check('they ride where a brief addition rides: the same system prompt with the one text for the other', words !== '' && coded.system.split(words).join(OTHER_BRIEF) === added.system, `coded ${coded.system.length} chars · added ${added.system.length} chars — ${codeWhere}`)
   check('a run without the flag sends that system prompt without the words and nothing else moved, the tool list included', words !== '' && coded.system === `${uncoded.system}\n\n${words}` && coded.tools === uncoded.tools && !uncoded.said.includes(WORDS_HEAD), `coded ${coded.system.length} chars · uncoded ${uncoded.system.length} chars · tools equal ${coded.tools === uncoded.tools} — ${codeWhere}`)
+  check('given to a run in Default the flag turns nothing on: the run completes and its one request carries no word of code mode', asking.code === 0 && asking.status === 'completed' && asking.requests === 1 && !asking.system.includes(WORDS_HEAD) && !asking.said.includes(WORDS_HEAD), `rc ${asking.code} ${asking.status} · ${asking.requests} requests · words at ${asking.system.indexOf(WORDS_HEAD)} — ${modeWhere}`)
+  check('…and that run says in one line where code mode runs', asking.err.split('\n').filter(line => line.includes(FLAG_NEEDS)).length === 1, `${JSON.stringify(asking.err.slice(0, 300))} — ${modeWhere}`)
 
-  console.log('\n§9 a resumed session keeps what it was started with')
+  console.log('\n§9 a resumed session keeps what it was started with, in whatever mode it is resumed')
   const again = await run(['--resume', born, 'RESUMED_PROMPT'], codedAt)
-  check('resumed without the flag, the code-mode session sends the system prompt it sent', again.code === 0 && again.status === 'completed' && again.system === coded.system, `rc ${again.code} ${again.status} · first ${coded.system.length} chars · resumed ${again.system.length} chars · ${again.err.slice(0, 200)} — ${codeWhere}`)
-  const late = await run(['--resume', born, '--code-mode', 'LATE_PROMPT'], uncodedAt)
+  check('resumed without the flag and in Default, the code-mode session sends the system prompt it sent', again.code === 0 && again.status === 'completed' && again.system === coded.system, `rc ${again.code} ${again.status} · first ${coded.system.length} chars · resumed ${again.system.length} chars · ${again.err.slice(0, 200)} — ${codeWhere}`)
+  const late = await run(['--sovereign', '--resume', born, '--code-mode', 'LATE_PROMPT'], uncodedAt)
   check('a session started without it, resumed with the flag, sends the system prompt it sent', late.code === 0 && late.status === 'completed' && late.system === uncoded.system, `rc ${late.code} ${late.status} · first ${uncoded.system.length} chars · resumed ${late.system.length} chars — ${codeWhere}`)
   check('…and the run says in one line that the flag changed nothing', late.err.split('\n').filter(line => line.includes(FLAG_LATE)).length === 1, `${JSON.stringify(late.err.slice(0, 300))} — settleBriefs in src/daemon/runner/boot/settleBriefs.ts writes the line`)
 
-  console.log("\n§10 the runner door: /codemode before the session's first request chooses, and after it changes nothing")
+  console.log("\n§10 the runner door: /codemode before the session's first request chooses in Flow mode and not in Default, and after the first request it changes nothing")
   const codeApi = await startFixtureApi([{ kind: 'text', text: 'FIRST_ANSWER' }, { kind: 'text', text: 'SECOND_ANSWER' }, handoffTurn(), handoffTurn()])
   const codeScratch = scratchHome('agent-prompt-code-')
   mkdirSync(join(codeScratch.home, 'tmp'), { recursive: true })
@@ -163,17 +169,20 @@ try {
       return outcome.answer ?? ''
     }
     const systems = (): string[] => codeApi.requests.filter(request => request.path.includes('/v1/messages') && !request.path.includes('count_tokens') && !isHandoffRequest(request)).map(request => ((request.body ?? {}) as { system?: Array<{ text?: string }> }).system?.map(block => block.text ?? '').join('\n\n') ?? '')
-    const on = await typed(1, '/codemode')
-    const off = await typed(2, '/codemode')
-    const onAgain = await typed(3, '/codemode')
-    check('typed before the first request it turns code mode on, typed again off, and one line says which; no request is made', on === 'Code mode is on for this session.' && off === 'Code mode is off for this session.' && onAgain === on && systems().length === 0, `${JSON.stringify([on, off, onAgain])} · ${systems().length} requests — runCodeModeCommand in src/commands/codemode/codemode.ts`)
-    await typed(4, 'FIRST_PROMPT')
+    const asked = await typed(1, '/codemode')
+    check('typed in Default it says where code mode runs, and no request is made', asked === TYPED_NEEDS && systems().length === 0, `${JSON.stringify(asked)} · ${systems().length} requests — ${modeWhere}`)
+    await codeHost.request('session/set_mode', { mode: 'flow' })
+    const on = await typed(2, '/codemode')
+    const off = await typed(3, '/codemode')
+    const onAgain = await typed(4, '/codemode')
+    check('typed in Flow before the first request it turns code mode on, which the line typed in Default had not, typed again off, and one line says which; no request is made', on === 'Code mode is on for this session.' && off === 'Code mode is off for this session.' && onAgain === on && systems().length === 0, `${JSON.stringify([on, off, onAgain])} · ${systems().length} requests — runCodeModeCommand in src/commands/codemode/codemode.ts`)
+    await typed(5, 'FIRST_PROMPT')
     const firstSystem = systems()[0] ?? ''
     check("the session's first request carries the words", systems().length === 1 && firstSystem.includes(words) && words !== '', `${systems().length} requests · ${head(firstSystem)} — ${codeWhere}`)
-    const later = await typed(5, '/codemode')
-    const laterOff = await typed(6, '/codemode off')
+    const later = await typed(6, '/codemode')
+    const laterOff = await typed(7, '/codemode off')
     check('typed after the first request it says its one line and makes no request', later === `${STANDS}has it.` && laterOff === later && systems().length === 1, `${JSON.stringify([later, laterOff])} · ${systems().length} requests — runCodeModeCommand in src/commands/codemode/codemode.ts`)
-    await typed(7, 'SECOND_PROMPT')
+    await typed(8, 'SECOND_PROMPT')
     check('…and changes nothing: the next request sends the same system prompt', systems().length === 2 && systems()[1] === firstSystem, `${systems().length} requests · first ${firstSystem.length} chars · second ${(systems()[1] ?? '').length} chars — ${codeWhere}`)
   } finally {
     await codeHost.stop()

@@ -1,6 +1,9 @@
 import { sessionIdExists } from '../../sessions/transcripts/sessionStorage.js'
 import { UUID_REGEX } from '../../platform/primitives/uuid.js'
 import { failCli, typedString, writeErr, type RootOptions } from './cli.js'
+import { codeModeRunsIn } from '../../engine/system-prompt/codeMode.js'
+import { permissionModeTitle } from '../../permissions/rules/permissionMode.js'
+import type { PermissionMode } from '../../permissions/rules/permissions.js'
 
 export function refuseTerminalMismatch(inputPromptArg: string | undefined, { cliName, isNonInteractiveSession, runMode, runnerDoor }: {
   cliName: string
@@ -40,6 +43,12 @@ export function refuseResumeClashes(opts: RootOptions, runMode: boolean): void {
   }
   if (opts.advise === true && !runMode) {
     failCli('--advise requires mercury run: in a chat, /advise on turns the advisor on for that chat')
+  }
+}
+
+export function refuseCodeModeOutsideItsModes(opts: RootOptions, mode: PermissionMode): void {
+  if (opts.codeMode === true && !codeModeRunsIn(mode)) {
+    failCli(`--code-mode needs --mode flow or --sovereign: code mode runs in Flow or Sovereign mode, and this window starts in ${permissionModeTitle(mode)}`)
   }
 }
 

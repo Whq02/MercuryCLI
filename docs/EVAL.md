@@ -123,25 +123,35 @@ a part is wanted. It is not for a single act: one small read or one edit is
 still a direct call. Every tool stays available, and a call a cell makes
 obeys the session's permission mode exactly as a direct call does.
 
-It is chosen at the start of a session:
+It runs in Flow or Sovereign mode, where a cell and the calls it makes
+need no card, and it is chosen at the start of a session:
 
 - **`/codemode`** (or `/code-mode`), typed before the session's first
   request, turns it on, and typed again turns it off; `/codemode on` and
-  `/codemode off` say which. One line answers with the state. After the
-  first request the command changes nothing and says that code mode is
-  chosen at the start of a session and whether this session has it.
+  `/codemode off` say which. One line answers with the state. In any other
+  mode it turns nothing on and says so: change the mode (shift+tab), then
+  type it again. After the first request the command changes nothing and
+  says that code mode is chosen at the start of a session and whether this
+  session has it.
 - **`mercury --code-mode`** and **`mercury run --code-mode`** start a new
-  session in it. A resumed session keeps what it was started with; a run
-  that gives the flag to a session started without it says in one line
-  that the flag changed nothing.
+  session in it when the session starts in Flow or Sovereign mode
+  (`--mode flow` or `--sovereign`, or a saved `guardrails.mode`). In any
+  other mode `mercury --code-mode` opens no window and says in one line
+  what it needs, and a run starts without code mode and says so in one
+  line. A resumed session keeps what it was started with; a run that gives
+  the flag to a session started without it says in one line that the flag
+  changed nothing.
 - **The SDKs** take `codeMode` (TypeScript) and `code_mode` (Python) among
-  their run options.
+  their run options, beside a `mode` of `flow` or `sovereign`.
 
 The choice holds for the life of the session, across a resume, a
 compaction and a change of model. `/clear`, `/new` and `/reset` start a new
-session: it begins as the one it replaces was chosen and, having made no
-request yet, takes `/codemode` again. A crewmate that is offered `Eval` and
-is launched from a session in code mode works in code mode too.
+session in the mode of the one it replaces: it begins as that one was
+chosen and, having made no request yet, takes `/codemode` again. A session
+in code mode that is moved to another mode keeps code mode, and its cells
+and their calls then ask as that mode asks; the session `/clear` starts
+from it there begins without code mode. A crewmate that is offered `Eval`
+and is launched from a session in code mode works in code mode too.
 
 ## What a cell did
 

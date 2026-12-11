@@ -63,7 +63,7 @@ try {
       check('a crewmate of a session in code mode carries the code-mode words in its own first request, once', told('INHERIT-BRIEF') === 1 && told('HAIKU-BRIEF') === 1 && told(ASK) === 1, `lead ${told(ASK)} · inherit ${told('INHERIT-BRIEF')} · haiku ${told('HAIKU-BRIEF')} — prepareCrewmateRun in src/tools/crewmate/run/prepare.ts adds CODE_MODE_WORDS when codeModeOfSession() is true`)
       check('…and a crewmate is told them only when it is offered Eval', told('SCOUT-BRIEF') === (offered('SCOUT-BRIEF') ? 1 : 0) && offered('INHERIT-BRIEF'), `scout told ${told('SCOUT-BRIEF')} · scout offered Eval ${offered('SCOUT-BRIEF')} · crew offered Eval ${offered('INHERIT-BRIEF')} — prepareCrewmateRun in src/tools/crewmate/run/prepare.ts`)
     },
-    { model: LEAD_MODEL, argv: ['--allowed-tools', 'Crewmate'] },
+    { model: LEAD_MODEL, argv: ['--mode', 'flow'] },
   )
 } catch (error) {
   check('the lead and its crewmates ran to their end', false, String(error))

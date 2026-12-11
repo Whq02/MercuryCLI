@@ -316,10 +316,12 @@ export async function clearFocusedSession(): Promise<{ ok: true; cleared: boolea
   const model = focused.modelFacts().effective
   const oldSessionId = focused.sessionId()
   const { bornSession } = await import('./bornSession.js')
-  const born = await bornSession({ workspaceDir, model, vacatingSessionId: oldSessionId })
+  const mode = focused.permissionMode()
+  const carried = { workspaceDir, vacatingSessionId: oldSessionId, ...(mode !== null ? { permissionMode: mode } : {}) }
+  const born = await bornSession({ ...carried, model })
   if (!born.ok) {
     const again = model !== undefined && born.modelRefused === true
-      ? await bornSession({ workspaceDir, model: null, vacatingSessionId: oldSessionId })
+      ? await bornSession({ ...carried, model: null })
       : undefined
     if (again === undefined || !again.ok) return { ok: false, reason: `a fresh session could not start, so this one stands — ${born.reason}` }
   }

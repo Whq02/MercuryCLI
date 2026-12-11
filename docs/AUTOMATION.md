@@ -388,7 +388,7 @@ list. The switches of an interactive start (`--chat`, `--concourse-off`,
 | `--brief-add <prompt>` | Appends to them, recorded the same way. |
 | `--budget <usd>` | Ends the turn `budget_limit` once its spend reaches the amount. |
 | `-c`, `--continue` | Continues this folder's most recent saved conversation. |
-| `--code-mode` | Starts the session in code mode, where work that takes many tool calls is written as one `Eval` cell; a resumed session keeps what it was started with ([EVAL.md](EVAL.md#code-mode)). |
+| `--code-mode` | Starts the session in code mode, where work that takes many tool calls is written as one `Eval` cell. It needs `--mode flow` or `--sovereign`: in any other mode the run starts without it and says so in one line. A resumed session keeps what it was started with ([EVAL.md](EVAL.md#code-mode)). |
 | `--config <file-or-json>` | Extra settings for this launch, as a path or inline JSON. |
 | `--config-layers <sources>` | Which settings files apply: `user`, `project`, `local`, comma-separated. |
 | `-d` | Writes debug output to `debug/<session id>.txt` under the config home. |

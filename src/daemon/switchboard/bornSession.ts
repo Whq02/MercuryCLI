@@ -9,6 +9,7 @@ import { mintImmediateReceipt } from '../../models/facts/seatReceipts.js'
 import { getInitialEffortSetting } from '../../models/effort/effort.js'
 import type { SessionKitV1 } from '../session-seat/sessionKit.js'
 import type { BootBirthFacts } from './bootBirthFacts.js'
+import type { PermissionMode } from '../../permissions/rules/permissions.js'
 
 type BirthOutcome =
   | { ok: true; sessionId: string; title: string }
@@ -20,6 +21,7 @@ interface BirthRequest {
   title?: string | null
   firstPaintMs?: number
   vacatingSessionId?: string
+  permissionMode?: PermissionMode
 }
 
 export function bornSession(req: BirthRequest): Promise<BirthOutcome> {
@@ -144,7 +146,7 @@ async function birth(req: BirthRequest): Promise<BirthOutcome> {
   const born = birthModelForSignedInFamily(resolved, facts.model === null && (req.model ?? null) === null)
   const model = born.setting
   const effort = facts.effort ?? getInitialEffortSetting() ?? null
-  armLandingWords({ model: model ?? null, effort, permissionMode: facts.permissionMode })
+  armLandingWords({ model: model ?? null, effort, permissionMode: req.permissionMode ?? facts.permissionMode })
   emitFocusedSessionConnectorChanged()
   try {
     const { ensureOwnedDaemonWithOutcome } = await import('./ensureDaemon.js')
@@ -190,8 +192,7 @@ async function admitAndEnter(
         bornBlank: true,
         ...(title !== null ? { title } : {}),
         ...(effort !== null ? { effort } : {}),
-        ...(facts.permissionMode !== null ? { permissionMode: facts.permissionMode } : {}),
-        ...carriedTypedModeOf(facts),
+        ...(req.permissionMode !== undefined ? { permissionMode: req.permissionMode, permissionModeTyped: true as const } : { ...(facts.permissionMode !== null ? { permissionMode: facts.permissionMode } : {}), ...carriedTypedModeOf(facts) }),
         ...carriedConsentOf(facts),
         ...(facts.runnerArgv.length > 0 ? { runnerArgv: [...facts.runnerArgv] } : {}),
         ...(worn !== null ? { kit: worn.kit } : carriedKitOf(facts)),

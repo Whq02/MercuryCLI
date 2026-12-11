@@ -14,7 +14,7 @@ import { profileCheckpoint } from '../startupProfiler.js'
 import { checkHasTrustDialogAccepted } from '../../platform/settings/config.js'
 import { sessionSetup } from '../sessionSetup.js'
 import { applyMergedConfigEnv, failCli, typedString, writeErr, type RootOptions } from './cli.js'
-import { readBriefFile, readRunFormats, refuseMissingTmux, refuseModeAndBriefClashes, refuseResumeClashes, refuseSchemaFlag, refuseSessionIdClash, refuseTerminalMismatch } from './bootFlags.js'
+import { readBriefFile, refuseCodeModeOutsideItsModes, readRunFormats, refuseMissingTmux, refuseModeAndBriefClashes, refuseResumeClashes, refuseSchemaFlag, refuseSessionIdClash, refuseTerminalMismatch } from './bootFlags.js'
 import { agentsWithCliDefs, mainThreadAgentOf, resolvePermissions, thinkingConfigOf } from './sessionChoices.js'
 import { noStdinChunks, readStdinChunks, readStdinWithPeek, refuseEmptyRunPrompt, refuseSwallowedPrompt } from './runPrompt.js'
 import { launchRun } from '../../daemon/runner/runLaunchDoor.js'
@@ -73,6 +73,7 @@ export async function defaultAction(inputPromptArg: string | undefined, opts: Ro
   }
 
   const { allowDangerousSkip, permissionMode, toolPermissionContext } = await resolvePermissions(opts)
+  if (!runMode && !runnerDoor) refuseCodeModeOutsideItsModes(opts, permissionMode)
 
   let worktreeName = typeof worktreeOpt === 'string' ? worktreeOpt : undefined
   let worktreePRNumber: number | undefined

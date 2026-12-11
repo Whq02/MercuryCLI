@@ -1,5 +1,6 @@
 import type { Message } from '../message-shapes/message.js'
 import { isFoldBoundaryMessage } from '../message-shapes/systemMessages.js'
+import type { PermissionMode } from '../../permissions/rules/permissions.js'
 import { codeModeOfSession } from '../../sessions/transcripts/writer.js'
 
 export const CODE_MODE_WORDS = [
@@ -20,6 +21,10 @@ export const CODE_MODE_WORDS = [
 export function withCodeModeWords(briefAdd: string | undefined): string | undefined {
   if (!codeModeOfSession()) return briefAdd
   return briefAdd ? `${CODE_MODE_WORDS}\n\n${briefAdd}` : CODE_MODE_WORDS
+}
+
+export function codeModeRunsIn(mode: PermissionMode): boolean {
+  return mode === 'flow' || mode === 'sovereign'
 }
 
 export function sessionHasAskedItsModel(messages: readonly Message[]): boolean {
