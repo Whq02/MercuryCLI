@@ -18,6 +18,7 @@ export const OPENAI_ADAPTER_DIGEST = 'openai-responses-adapter@1:sse-fold@1:stat
 
 import {
   gptDisplayPin,
+  gptOtherEndpointOf,
   nearestSupportedWireEffort,
   parseGptModelId,
   stripGptServedWindowSuffix,
@@ -205,6 +206,7 @@ export type GptDisqualification =
   | { reason: 'catalogue-unavailable'; detail?: string }
   | { reason: 'not-in-live-catalogue' }
   | { reason: 'hidden-or-retired'; detail: string }
+  | { reason: 'other-endpoint'; detail: string }
   | { reason: 'not-gpt-family' }
   | { reason: 'unparseable-id' }
   | { reason: 'effort-catalogue-undecodable' }
@@ -232,6 +234,8 @@ export function evaluateGptCandidate(
     }
   }
   if (!live) return { ok: false, why: { reason: 'not-in-live-catalogue' } }
+  const otherEndpoint = gptOtherEndpointOf(canonicalId)
+  if (otherEndpoint !== undefined) return { ok: false, why: { reason: 'other-endpoint', detail: otherEndpoint } }
   const VISIBLE = new Set(['list', 'visible', 'public'])
   if (live.visibility && !VISIBLE.has(live.visibility)) {
     return { ok: false, why: { reason: 'hidden-or-retired', detail: live.visibility } }

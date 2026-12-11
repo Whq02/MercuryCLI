@@ -444,6 +444,8 @@ function gptDisqualificationCopy(
         : `not served by the connected ${sourceLabel}`
     case 'hidden-or-retired':
       return `hidden by the account source (${why.detail})`
+    case 'other-endpoint':
+      return `an OpenAI ${why.detail} model, not a session's model`
     case 'effort-catalogue-undecodable':
       return 'effort catalogue undecodable'
     case 'catalogue-unavailable':

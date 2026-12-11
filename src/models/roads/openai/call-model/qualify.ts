@@ -55,6 +55,8 @@ export async function qualifyRequestedModel(
   const reasonText =
     why.reason === 'hidden-or-retired'
         ? `is hidden/retired in the live catalogue (${why.detail})`
+        : why.reason === 'other-endpoint'
+          ? `is an OpenAI ${why.detail} model, which answers on its own endpoint and not as a session's model`
         : why.reason === 'unparseable-id'
           ? `is not a parseable GPT model id`
           : `is not accepted by the live catalogue (${why.reason})`

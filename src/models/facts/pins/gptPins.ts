@@ -27,6 +27,20 @@ export interface GptModelIdentity {
   unparsed?: false
 }
 
+const OTHER_ENDPOINT_FAMILIES: ReadonlyArray<readonly [RegExp, string]> = [
+  [/^gpt-image-/, 'image generation'],
+  [/^text-embedding-/, 'embeddings'],
+  [/^gpt-(?:realtime|live)-/, 'realtime voice'],
+  [/^gpt-audio-/, 'audio'],
+  [/^gpt-transcribe(?:-|$)/, 'transcription'],
+  [/^omni-moderation(?:-|$)/, 'moderation'],
+]
+
+export function gptOtherEndpointOf(id: string): string | undefined {
+  const lowered = id.trim().toLowerCase()
+  return OTHER_ENDPOINT_FAMILIES.find(([family]) => family.test(lowered))?.[1]
+}
+
 export function parseGptModelId(id: string): GptModelIdentity | undefined {
   const trimmed = stripGptServedWindowSuffix(id).trim().toLowerCase()
   const match = /^gpt-(\d+)(?:\.(\d+))?(?:-([a-z0-9][a-z0-9-]*))?$/.exec(trimmed)

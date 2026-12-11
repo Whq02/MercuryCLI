@@ -143,6 +143,11 @@ export async function validateOpenaiModel(trimmed: string): Promise<ValidateMode
         valid: false,
         error: `Model "${trimmed}" is hidden/retired in the live catalogue (${evaluated.why.detail}).`,
       }
+    case 'other-endpoint':
+      return {
+        valid: false,
+        error: `Model "${trimmed}" is an OpenAI ${evaluated.why.detail} model, which answers on its own endpoint and not as a session's model.`,
+      }
     default:
       return {
         valid: false,
