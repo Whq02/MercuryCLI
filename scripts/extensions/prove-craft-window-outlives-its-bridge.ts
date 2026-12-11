@@ -18,6 +18,8 @@ if (process.platform === 'win32') {
 }
 
 const CAUSE = 'a Craft window is launched by its bridge; Mercury ends the bridge with its whole tree when it closes, reconnects or restarts the link, so the window must start outside that tree: launchApp in src/integrations/extensions/bundled/shared/launch.mjs'
+const LATE_CAUSE = "Node does not promise a child's last message before its exit; the launch must resolve on the launcher's message and fail only once the launcher's channel has closed with no pid: launchApp in src/integrations/extensions/bundled/shared/launch.mjs"
+const LATE_MS = 300
 const node = nodeBinPath()
 const scratch = mkdtempSync(join(tmpdir(), 'craft-window-'))
 let failures = 0
@@ -91,6 +93,24 @@ process.stdout.write(JSON.stringify({ server: server.pid }) + '\\n')
 adapter.launch({ ...JSON.parse(context), signal: new AbortController().signal }).catch(error => process.stdout.write(JSON.stringify({ launch: error.message }) + '\\n'))
 setInterval(() => {}, 1000)
 `)
+const lateMessage = join(scratch, 'late-message.cjs')
+writeFileSync(lateMessage, `if (typeof process.send === 'function') {
+  const { spawn } = require('node:child_process')
+  process.send = (message, callback) => {
+    const write = 'setTimeout(() => require("node:fs").writeSync(3, ' + JSON.stringify(JSON.stringify(message) + '\\n') + '), ${LATE_MS})'
+    spawn(process.execPath, ['-e', write], { stdio: ['ignore', 'ignore', 'ignore', 3], env: {} }).unref()
+    callback?.()
+    return true
+  }
+}
+`)
+const standInLaunch = join(scratch, 'stand-in-launch.mjs')
+writeFileSync(standInLaunch, `const [launcher, app] = process.argv.slice(2)
+const { launchApp } = await import(launcher)
+const say = line => process.stdout.write(JSON.stringify(line) + '\\n')
+launchApp(app, []).then(started => say({ launched: started.pid }), error => say({ launch: error.message }))
+setInterval(() => {}, 1000)
+`)
 
 async function leg(id: 'photocraft' | 'filmcraft' | 'lightcraft'): Promise<void> {
   const title = id[0]!.toUpperCase() + id.slice(1).replace('craft', 'Craft')
@@ -130,8 +150,30 @@ async function leg(id: 'photocraft' | 'filmcraft' | 'lightcraft'): Promise<void>
   check(`${title}: the window's parent is no Mercury process (ppid ${parent})`, parent !== null && parent !== child.pid && parent !== process.pid, CAUSE)
 }
 
+async function lateLeg(): Promise<void> {
+  console.log(`\n§ The launcher's end reaches the bridge before its message (the launcher's send is handed to a process that writes it ${LATE_MS} ms after the launcher exits)`)
+  const root = join(scratch, 'late')
+  mkdirSync(root, { recursive: true })
+  const delivered = shippedExtension('photocraft', join(root, 'extension'))
+  const record = join(root, 'app-record.jsonl')
+  const child = spawn(node, [standInLaunch, pathToFileURL(join(delivered, 'shared', 'launch.mjs')).href, app], {
+    env: { ...process.env, NODE_OPTIONS: `--require ${JSON.stringify(lateMessage)}`, STAND_IN_RECORD: record },
+    stdio: ['ignore', 'pipe', 'inherit'],
+  })
+  const said: Lines = []
+  createInterface({ input: child.stdout! }).on('line', line => said.push(JSON.parse(line) as Record<string, unknown>))
+  const deadline = Date.now() + 15000
+  while (Date.now() < deadline && (recordOf(record).length === 0 || said.length === 0)) await settle(100)
+  await settle(LATE_MS + 500)
+  const started = recordOf(record)[0]
+  if (started !== undefined) loose.push(started.pid as number)
+  check(`the shared launcher answered with the window's pid (the bridge heard ${JSON.stringify(said)})`, started !== undefined && said.length === 1 && said[0]!.launched === started.pid, `${LATE_CAUSE}. The stand-in window ${started === undefined ? 'did not start' : `runs as pid ${String(started.pid)}`}`)
+  child.kill('SIGKILL')
+}
+
 try {
   for (const id of ['photocraft', 'filmcraft', 'lightcraft'] as const) await leg(id)
+  await lateLeg()
 } finally {
   for (const pid of loose) if (running(pid)) process.kill(pid, 'SIGKILL')
   removeScratch(scratch)

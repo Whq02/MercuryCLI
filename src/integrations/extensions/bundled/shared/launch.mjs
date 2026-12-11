@@ -19,6 +19,6 @@ export function launchApp(command, args, { cwd, env, output = 'ignore' } = {}) {
       if (typeof reply?.pid === 'number') resolve({ pid: reply.pid, exited: () => !running(reply.pid) })
       else reject(new Error(typeof reply?.error === 'string' ? reply.error : 'The app could not be started.'))
     })
-    launcher.once('exit', code => reject(new Error(`The app launcher exited with code ${code} before the app started.`)))
+    launcher.once('close', (code, signal) => reject(new Error(`The app launcher ended ${signal === null ? `with code ${code}` : `by ${signal}`} before the app started.`)))
   })
 }
