@@ -25,6 +25,7 @@ const ESC = '\\x1b'
 const MARKER = 'card-a.txt'
 const RAN = /Ran 1 bash command/
 const RUNNING = /Running 1 bash command/
+const WAITS = 'waiting for your answer'
 const BLOCKED = /Blocked 1 bash command/
 const DECLINED = 'The operator declined this tool call'
 
@@ -66,7 +67,7 @@ try {
     const openText = flat(openRows)
     check('the card is on the frame while the call waits', openText.includes(NEEDLE) && openText.includes(`touch ${MARKER}`), 'the permission card for the Bash call did not paint; check the Bash permission prompt in src/components and the arena fixture. row: ' + transcriptRow(openRows))
     check('the row above the waiting card does NOT say "Ran 1 bash command"', !RAN.test(openText), 'a waiting call is counted as ran; fix bashRan and the past/running choice in src/screen/messages/CollapsedReadSearchContent.tsx. row: ' + transcriptRow(openRows))
-    check('the row says the command is still running (unsettled), never settled', RUNNING.test(openText), 'the folded row should say Running 1 bash command while the call waits; see the running fragment in src/screen/messages/CollapsedReadSearchContent.tsx. row: ' + transcriptRow(openRows))
+    check('the call reads as waiting for the answer, never as running', openText.includes(WAITS) && !RUNNING.test(openText), 'a call whose card is open should read "waiting for your answer" under its row and never Running 1 bash command; see the waiting words in src/screen/messages/AssistantToolUseMessage.tsx. row: ' + transcriptRow(openRows))
     check('the card names the folder the command runs in', /\bin \S*flux-arena-cwd/.test(openText), openRows.filter(r => r.includes(' in ')).join(' | ').slice(0, 200))
 
     const [after] = grabScreens(run, 120, 50, [-1])
