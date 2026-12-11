@@ -71,6 +71,8 @@ In a TypeScript project the same lines go in `quickstart.ts`. Node.js 24 and lat
 
 `run()` returns an async row iterator with typed listeners. Its `session`, `outcome` and `exit` are promises; `rows` retains received rows. Use one consumption style: listeners or `for await`. Leaving `for await` does not stop the run: call `interrupt()` or `close()`. Whole blocks arrive as `text`; `partial: true` also streams `text_delta`. `outcome` settles after the process exits and owned tool servers close. With inline tools, `ready` resolves once the server and child have started; inspect `child` and `args` after that promise.
 
+A listener may be async. Its promise is run, and one that fails ends the run or session with `MercuryError('a listener for <type> raised …')`, as a throw does. The package does not wait for it: a `prompt` whose outcome has already arrived resolves, and the session fails after it. A `stderr`, `end` or `error` listener, `onStderr`, and a listener that fails after its run or session has ended are a process warning.
+
 ## Bound retries and show progress
 
 ```ts
@@ -138,7 +140,9 @@ Typed `request(method, params, { signal, deadlineMs })` and `notify` cover proto
 
 ### Host callbacks
 
-`onPermissionRequest` and `onElicitation` receive `{ id, signal }`; absent handlers deny and decline respectively. `onReadTextFile` and `onWriteTextFile` route native file tools to host buffers and infer their capabilities. The equivalent `handlers` entries work too. Supplying all five `terminal/*` handlers infers terminal support; partial terminal sets do not. Explicit `capabilities` override inference.
+`onPermissionRequest` and `onElicitation` receive `{ id, signal }`; absent handlers deny and decline respectively. `onReadTextFile` and `onWriteTextFile` route native file tools to host buffers and infer their capabilities. The equivalent `handlers` entries work too. Supplying all five `terminal/*` handlers infers terminal support; partial terminal sets do not. Explicit `capabilities` override inference. What a handler hands back of what it was asked is read as it was received: returning an ask's `suggestions` as `rules` works with a suggestion or destination this package does not list.
+
+An answer of a handler that is not what the method takes is not sent: the runner is told the request failed, and the session emits `error` with a `MercuryWireError` whose `sent` is true (a process warning when nothing listens). A request of the runner that the package cannot read or does not know never reaches a handler, and the host hears it the same way. The session goes on after either: `error` on a session is not only its end. A session that has ended rejects its calls and settles `exit`.
 
 ### A question from the model
 
@@ -264,7 +268,7 @@ console.log(result.status, result.answer)
 - Tool names `mcp__sdk-tools__<name>` are added to `allowedTools` and existing inline custom-agent `tools` allowlists without mutating your options.
 - `autoAllowTools: false` keeps serving but leaves permission grants to you; explicit denials still apply.
 - An unanswered headless ask produces `blocked`.
-- `defineAgent` checks that a definition has a description and a prompt before you place it in `agentDefs`; an entry placed there without it reaches the CLI unchecked.
+- Every definition in `agentDefs` is read before anything starts: one that is not valid ends `run` and `connect` with a `MercuryError` that names the entry and the field (`agentDefs.reader.description: required`). A key the package does not know is passed on, and the rules in `tools` are Mercury's to read. `defineAgent(definition)` makes the same check on one definition.
 - `serveTools(tools, name)` remains available for manually owned servers.
 - Tool callbacks receive `{ signal }` for cooperative cancellation; keep the event loop running.
 
@@ -379,8 +383,8 @@ Every error the package raises extends `MercuryError`. A turn that ends without 
 | `MercuryRefusal` | Mercury refused the request: an outcome with `status: 'refused'` (`outcome` is the row), or a refused request (`code` and `data` are set, `outcome` is null). | The message is Mercury's reason and `errorClass` its kind. Change the request before sending it again. |
 | `MercuryOutcomeError` | `assertCompleted(outcome)` met a turn that did not complete, an unanswered permission ask included. | `outcome`, `errorClass` and `detail` are kept. A `blocked` turn names the tool that asked: approve it at launch with `allowedTools: ['Write']`, or host the session with `connect` and answer in `onPermissionRequest`. Class `auth` means no provider is signed in. `isRetryableOutcome(error.outcome)` says whether the same request can succeed later. |
 | `MercurySchemaError` | A `schema` is not a JSON Schema (raised before anything is sent; `outcome` is null), or a completed `structured` does not match its schema (`outcome` is the raw row). | `issues` holds each path and what was wrong there. |
-| `MercuryWireError` | A line from the process was not a row or message the package knows, a known row or notification was malformed, or the params of a request do not match its schema. | `reason` and `issues` say what was wrong, and `line` holds what arrived. For a line from the process, make sure the executable is Mercury; when it is, update the older of the package and Mercury (`mercury update`). |
-| `MercuryError` | The base class. Raised itself for a call the package refuses before sending (a prompt on an unclaimed session, a per-turn schema on a runner below its floor, an executable it cannot resolve) and for a request the runner answers with an error that is not a refusal (`code` and `data` are set). | Catch it last. The message says what to change. |
+| `MercuryWireError` | A line from the process was not a row or message the package knows, a known row or notification was malformed, or the params of a request do not match its schema. | `reason` and `issues` say what was wrong, `line` holds the text, and `sent` is true when it was a message the host was about to send. For a line from the process, make sure the executable is Mercury; when it is, update the older of the package and Mercury (`mercury update`). |
+| `MercuryError` | The base class. Raised itself for a call the package refuses before sending (a prompt on an unclaimed session, a per-turn schema on a runner below its floor, an agent definition that is not valid, an executable it cannot resolve) and for a request the runner answers with an error that is not a refusal (`code` and `data` are set). | Catch it last. The message says what to change. |
 
 The message of a `MercuryOutcomeError` names the tool and how to grant permission or attach a host, in the CLI's own words: `--allowed-tools` is the `allowedTools` option, `--mode` is `mode`, and a host that answers asks is `connect` with `onPermissionRequest`. The SDK does not grant permission automatically.
 
@@ -438,7 +442,7 @@ Close handles in finally or with `await using`; `close` ends stdin, escalates af
 
 ## Rows
 
-A kind (a `status`, a `state`, an error `class`) can gain a member in any release, and a newer Mercury can send one this package does not list: match with a default. `parseRow`, `rowOf`, `inputRowOf` and `validate` use generated schemas. `isMainThread` separates subagent rows. Unknown types become `unknown_row` with `original_type`, raw payload and envelope; known extra fields are preserved. Schema-version changes and malformed known rows are rejected.
+A kind (a `status`, a `state`, an error `class`) can gain a member in any release, and a newer Mercury can send one this package does not list: match with a default. A constant in what is received is read as a list of one (a `reason`, a flag), except a number (`protocol`, `schema`) and the field that tells the members of a union apart. `parseRow`, `rowOf`, `inputRowOf` and `validate` use generated schemas. `isMainThread` separates subagent rows. Unknown types become `unknown_row` with `original_type`, raw payload and envelope; known extra fields are preserved. Schema-version changes and malformed known rows are rejected.
 
 A built-in refusal that fired is listed in `wards`, a permission denial in `denials`; a turn can complete with a ward fired and no denial.
 
@@ -477,7 +481,10 @@ A built-in refusal that fired is listed in `wards`, a permission denial in `deni
 - `connect` and `prewarm` give up on initialization after the protocol's deadline for `initialize` (90 seconds) with `MercuryTimeoutError`; pass `timeoutMs: null` to wait without limit, as 0.2 did.
 - The queue-item origin kind `coordinator` is no longer in the `session/facts` types; a Mercury older than 1.1.6 can still send it, so treat an origin kind you do not name as unknown.
 - If you match `HostNotificationName`, `RunnerRequestName`, `REFUSAL_KINDS` or the `authorRole` of a `session/facts` board event to the last member, name the new ones: `extensions/changed`, `cloud_seat/ask`, `trust` and `project`, and `cloud`.
-- A listener that throws fails that run or session with `MercuryError('a listener for <type> raised …')`; in 0.2 it was an uncaught exception in the host (`run`) or the caller's own error (`connect`). A `stderr`, `end` or `error` listener that throws is a process warning and the run goes on.
+- A listener that throws, or an async listener whose promise rejects, fails that run or session with `MercuryError('a listener for <type> raised …')`; in 0.2 a throw was an uncaught exception in the host (`run`) or the caller's own error (`connect`), and a rejection was unhandled. A `stderr`, `end` or `error` listener that fails is a process warning and the run goes on.
+- `agentDefs` is typed `Record<string, AgentDefinition>` and every definition is read before anything starts: a misspelt key in a literal is a compile error, and a definition that is not valid ends `run` and `connect` with `MercuryError: an agent definition is not valid: agentDefs.reader.description: required (…)`; 0.2 started Mercury, which then started with none of the agents. Definitions held as `Record<string, unknown>` need the type; `agentDefs` given as JSON text is refused, pass the object.
+- `error` on a session is not only its end: it also carries a handler's answer the package did not send and a request of the runner it could not read. A session that has ended rejects its calls and settles `exit`.
+- A schema with an empty `anyOf`, `oneOf`, `enum` or `type` list is refused before anything is sent, with `MercurySchemaError`.
 - `isRetryableOutcome` no longer says yes to the catch-all error class `model`: `rate_limit`, `server`, `idle_timeout` and `cut` remain.
 - `StructuredSchema#jsonSchema` and `ToolDefinition#inputSchema` are typed `object` (the exported `AnyJsonSchema`), no longer `JsonSchema`; code that read `.properties` on either needs a cast.
 - `rowOf` and `parseRow` read a row as the package itself reads it: a member of a known kind that they do not list passes. To hold a recorded row strictly, use `validate(ROW_SCHEMAS[type], row)`.

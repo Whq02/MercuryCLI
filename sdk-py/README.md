@@ -88,6 +88,8 @@ asyncio.run(main())
 
 `run()` returns an async row iterator with listeners. Its `session`, `outcome` and `exit` are awaitable; `rows` retains received rows. Leaving `async for` does not stop the run: call `interrupt()` or `close()`. Whole blocks arrive as `text`; `partial=True` also streams `text_delta`. `outcome` settles after the process exits and owned tool servers close. `run_sync` returns `RunResult(outcome, rows, exit)`. `connect_sync` returns a typed `SyncSession` with the same control methods and blocking row iteration. Use it as a context manager; host callbacks run on its background loop and must not call the synchronous wrapper recursively.
 
+A listener may be `async def`. Its coroutine is run, and one that fails ends the run or session with `MercuryError('a listener for <type> raised …')`, as a raise does. The package does not wait for it: a `prompt` whose outcome has already arrived returns, and the session fails after it. A `stderr`, `end` or `error` listener, `on_stderr`, and a listener that fails after its run or session has ended are logged as an error on the `mercury_cli_sdk` logger.
+
 ## Bound retries and show progress
 
 ```python
@@ -157,7 +159,9 @@ Typed `request(method, params, timeout=seconds)` and `notify` cover protocol 1, 
 
 ### Host callbacks
 
-`on_permission_request` and `on_elicitation` receive `RequestContext` with `id` and a `cancelled` event; absent handlers deny and decline respectively. `on_read_text_file` and `on_write_text_file` route native file tools to host buffers and infer their capabilities. The equivalent `handlers` entries work too. Supplying all five `terminal/*` handlers infers terminal support; partial terminal sets do not. Explicit `capabilities` override inference.
+`on_permission_request` and `on_elicitation` receive `RequestContext` with `id` and a `cancelled` event; absent handlers deny and decline respectively. `on_read_text_file` and `on_write_text_file` route native file tools to host buffers and infer their capabilities. The equivalent `handlers` entries work too. Supplying all five `terminal/*` handlers infers terminal support; partial terminal sets do not. Explicit `capabilities` override inference. What a handler hands back of what it was asked is read as it was received: returning an ask's `suggestions` as `rules` works with a suggestion or destination this package does not list.
+
+An answer of a handler that is not what the method takes is not sent: the runner is told the request failed, and the session emits `error` with a `MercuryWireError` whose `sent` is true (a warning on the `mercury_cli_sdk` logger when nothing listens). A request of the runner that the package cannot read or does not know never reaches a handler, and the host hears it the same way. The session goes on after either: `error` on a session is not only its end. A session that has ended rejects its calls and settles `exit`.
 
 ### A question from the model
 
@@ -288,7 +292,7 @@ asyncio.run(main())
 - Tool names `mcp__sdk-tools__<name>` are added to `allowed_tools` and existing inline custom-agent `tools` allowlists without mutating your options.
 - `auto_allow_tools=False` keeps serving but leaves permission grants to you; explicit denials still apply.
 - An unanswered headless ask produces `blocked`.
-- `define_agent` checks that a definition has a description and a prompt before you place it in `agent_defs`; an entry placed there without it reaches the CLI unchecked.
+- Every definition in `agent_defs` is read before anything starts: one that is not valid ends `run` and `connect` with a `MercuryError` that names the entry and the field (`agent_defs.reader.description: required`). A key the package does not know is passed on, and the rules in `tools` are Mercury's to read. `define_agent(definition)` makes the same check on one definition.
 - `serve_tools(tools, name)` remains available for manually owned servers.
 - Tool callbacks may accept a second `ToolContext` with a `cancelled` event for cooperative cancellation; keep the event loop running.
 - `define_tool` accepts JSON Schema, a mapping such as `{'query': str, 'limit': int}`, or a TypedDict with NotRequired, Required and Annotated descriptions.
@@ -418,8 +422,8 @@ Every error the package raises extends `MercuryError`. A turn that ends without 
 | `MercuryRefusal` | Mercury refused the request: an outcome with `status: 'refused'` (`outcome` is the row), or a refused request (`code` and `data` are set, `outcome` is None). | The message is Mercury's reason and `error_class` its kind. Change the request before sending it again. |
 | `MercuryOutcomeError` | `assert_completed(outcome)` met a turn that did not complete, an unanswered permission ask included. | `outcome`, `error_class` and `detail` are kept. A `blocked` turn names the tool that asked: approve it at launch with `allowed_tools=['Write']`, or host the session with `connect` and answer in `on_permission_request`. Class `auth` means no provider is signed in. `is_retryable_outcome(error.outcome)` says whether the same request can succeed later. |
 | `MercurySchemaError` | A `schema` is not a JSON Schema (raised before anything is sent; `outcome` is None), or a completed `structured` does not match its schema (`outcome` is the raw row). | `issues` holds each path and what was wrong there. |
-| `MercuryWireError` | A line from the process was not a row or message the package knows, a known row or notification was malformed, or the params of a request do not match its schema. | `reason` and `issues` say what was wrong, and `line` holds what arrived. For a line from the process, make sure the executable is Mercury; when it is, update the older of the package and Mercury (`mercury update`). |
-| `MercuryError` | The base class. Raised itself for a call the package refuses before sending (a prompt on an unclaimed session, a per-turn schema on a runner below its floor, an executable it cannot resolve) and for a request the runner answers with an error that is not a refusal (`code` and `data` are set). | Catch it last. The message says what to change. |
+| `MercuryWireError` | A line from the process was not a row or message the package knows, a known row or notification was malformed, or the params of a request do not match its schema. | `reason` and `issues` say what was wrong, `line` holds the text, and `sent` is true when it was a message the host was about to send. For a line from the process, make sure the executable is Mercury; when it is, update the older of the package and Mercury (`mercury update`). |
+| `MercuryError` | The base class. Raised itself for a call the package refuses before sending (a prompt on an unclaimed session, a per-turn schema on a runner below its floor, an agent definition that is not valid, an executable it cannot resolve) and for a request the runner answers with an error that is not a refusal (`code` and `data` are set). | Catch it last. The message says what to change. |
 
 The message of a `MercuryOutcomeError` names the tool and how to grant permission or attach a host, in the CLI's own words: `--allowed-tools` is the `allowed_tools` option, `--mode` is `mode`, and a host that answers asks is `connect` with `on_permission_request`. The SDK does not grant permission automatically.
 
@@ -472,7 +476,7 @@ Close handles in finally or with `async with`; `close` ends stdin, escalates aft
 
 ## Rows
 
-A kind (a `status`, a `state`, an error `class`) can gain a member in any release, and a newer Mercury can send one this package does not list: match with a default. `parse_row`, `row_of`, `input_row_of` and `validate` use generated schemas. `is_main_thread` separates subagent rows. Unknown types become `unknown_row` with `original_type`, raw payload and envelope; known extra fields are preserved. Schema-version changes and malformed known rows are rejected.
+A kind (a `status`, a `state`, an error `class`) can gain a member in any release, and a newer Mercury can send one this package does not list: match with a default. A constant in what is received is read as a list of one (a `reason`, a flag), except a number (`protocol`, `schema`) and the field that tells the members of a union apart. `parse_row`, `row_of`, `input_row_of` and `validate` use generated schemas. `is_main_thread` separates subagent rows. Unknown types become `unknown_row` with `original_type`, raw payload and envelope; known extra fields are preserved. Schema-version changes and malformed known rows are rejected.
 
 A built-in refusal that fired is listed in `wards`, a permission denial in `denials`; a turn can complete with a ward fired and no denial.
 
@@ -512,6 +516,9 @@ A built-in refusal that fired is listed in `wards`, a permission denial in `deni
 - The queue-item origin kind `coordinator` is no longer in the `session/facts` types; a Mercury older than 1.1.6 can still send it, so treat an origin kind you do not name as unknown.
 - The members of a union are named for what they hold (`InputBlockText`, `InputBlockImage`, `PermissionRequestResultAllow`, `PermissionRequestResultDeny`, `QueueAddResultAccepted`), no longer `…Choice0`, `…Choice1`. Rename what you import; the [changelog](https://github.com/Whq02/MercuryCLI/blob/main/sdk-py/CHANGELOG.md) lists every old and new name.
 - `send_prompt`, `send_shell`, `send_note` and `interrupt` take typed keywords, the optional fields of their row or params (`id`, `priority`, `schema`, `sent_at`, `origin`; `hard`, `op_id`, `turn_id`), on the session, the synchronous session and the run: a misspelt keyword is a checker error, and at run time it raises `TypeError` with nothing sent (`send_prompt() got an unexpected keyword argument 'priorty'. Did you mean 'priority'?`), as `run` and `connect` do; 0.2 sent it and the runner dropped it. A field of a newer Mercury that this package does not list is still sent with `send({...})`, which takes the whole row. `session.request` and `session.notify` take the methods the wire has; an unknown name is a checker error.
+- `agent_defs` is typed `dict[str, AgentDefinition]`, with `instructionProfile`, `memory` and `isolation` typed by their values, and every definition is read before anything starts: a misspelt key in a literal is a checker error, and a definition that is not valid ends `run` and `connect` with `MercuryError: an agent definition is not valid: agent_defs.reader.description: required (…)`; 0.2 started Mercury, which then started with none of the agents. `agent_defs` given as JSON text is refused, pass the dictionary.
+- `error` on a session is not only its end: it also carries a handler's answer the package did not send and a request of the runner it could not read. A session that has ended rejects its calls and settles `exit`.
+- A schema with an empty `anyOf`, `oneOf`, `enum` or `type` list is refused before anything is sent, with `MercurySchemaError`.
 - The `mode` of `rewind` is `Literal['code', 'conversation', 'both']` and `RUNNER_PROTOCOL` is `Literal[1]`: a `str` variable passed as `mode` needs narrowing.
 - If you match `HostNotificationName`, `RunnerRequestName`, `REFUSAL_KINDS` or the `authorRole` of a `session/facts` board event to the last member, name the new ones: `extensions/changed`, `cloud_seat/ask`, `trust` and `project`, and `cloud`.
 - `is_retryable_outcome` no longer says yes to the catch-all error class `model`: `rate_limit`, `server`, `idle_timeout` and `cut` remain.

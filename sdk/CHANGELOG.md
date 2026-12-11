@@ -15,7 +15,10 @@ Built and tested with Mercury 1.1.6.
   ```
 
 - The queue-item origin kind `coordinator` is no longer in the `session/facts` types; a Mercury older than 1.1.6 can still send it, so treat an origin kind you do not name as unknown.
-- A listener that throws fails that run or session with `MercuryError('a listener for <type> raised …')`; in 0.2 it was an uncaught exception in the host (`run`) or the caller's own error (`connect`). A `stderr`, `end` or `error` listener that throws is a process warning and the run goes on.
+- A listener that throws, or an async listener whose promise rejects, fails that run or session with `MercuryError('a listener for <type> raised …')`; in 0.2 a throw was an uncaught exception in the host (`run`) or the caller's own error (`connect`), and a rejection was unhandled. A `stderr`, `end` or `error` listener that fails is a process warning and the run goes on.
+- `agentDefs` is typed `Record<string, AgentDefinition>` and every definition is read before anything starts: a misspelt key in a literal is a compile error, and a definition that is not valid ends `run` and `connect` with `MercuryError: an agent definition is not valid: agentDefs.reader.description: required (…)`; 0.2 started Mercury, which then started with none of the agents. Definitions held as `Record<string, unknown>` need the type; `agentDefs` given as JSON text is refused, pass the object.
+- `error` on a session is not only its end: it also carries a handler's answer the package did not send and a request of the runner it could not read. A session that has ended rejects its calls and settles `exit`.
+- A schema with an empty `anyOf`, `oneOf`, `enum` or `type` list is refused before anything is sent, with `MercurySchemaError`.
 - `isRetryableOutcome` no longer says yes to the catch-all error class `model`: `rate_limit`, `server`, `idle_timeout` and `cut` remain.
 - `StructuredSchema#jsonSchema` and `ToolDefinition#inputSchema` are typed `object` (the exported `AnyJsonSchema`), no longer `JsonSchema`; code that read `.properties` on either needs a cast.
 - `rowOf` and `parseRow` read a row as the package itself reads it: a member of a known kind that they do not list passes. To hold a recorded row strictly, use `validate(ROW_SCHEMAS[type], row)`.
@@ -25,6 +28,10 @@ Built and tested with Mercury 1.1.6.
 
 - A member the package does not list, in a row, a result or an ask, is read and passed on; 0.2 ended the run with `MercuryWireError`. A status the package does not know counts as not completed, an error class it does not know as not retryable.
 - `schema`, `inputSchema` and `structuredSchema` take any JSON Schema object (`description`, `default`, `$ref`, a numeric `enum`, a schema held in a variable or typed by a library); a draft-07 tuple (`items: [...]`) is accepted.
+- A listener may be async: its promise is run.
+- `AgentDefinition` has `outputSchema` and `schemaMode`; `defineAgent` names the field that is missing or wrong.
+- What a handler hands back of what it was asked is read as it was received: returning an ask's `suggestions` as `rules` works with a member the package does not list. `MercuryWireError` has `sent`, true when the message at fault is one the host was about to send.
+- A caller's schema: an object or a list under `enum` or `const` is compared by value, `patternProperties` beside `additionalProperties: false` refuses no key, and `prefixItems` is read by position.
 - When a command is not found and the `env` option given has no `PATH`, the error says so and shows how to keep the host's environment.
 - The wire types follow Mercury 1.1.6: the `cloud_seat/ask` request a host may answer, the language-server facts, a seat's cloud target and the `cloud` author role.
 - On Windows, the `mercury` command file that Mercury 1.1.6 writes for Git Bash (`%LOCALAPPDATA%\Mercury\bin\mercury`), given as the `mercury` option or in `MERCURY_BIN`, resolves to the managed install.

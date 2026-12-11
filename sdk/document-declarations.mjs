@@ -128,7 +128,7 @@ const members = {
     stderr: 'What the runner has written to standard error so far.',
     lastPromptId: 'The user-message id of the last accepted prompt input; pass it to rewind().',
     constructor: 'Start mercury runner for these options; connect(options) is the usual way in and also completes initialize.',
-    on: 'Listen for rows of one type, for every row (row), for standard error chunks (stderr), for the error that ends the session (error) or for notifications the package does not know (notification).',
+    on: 'Listen for rows of one type, for every row (row), for standard error chunks (stderr), for errors of the session (error: its end, an answer of a handler that was not sent, a request of the runner that could not be read) or for notifications the package does not know (notification).',
     off: 'Remove a listener added with on().',
     request: 'Send any host request of the protocol, typed by its method name; signal cancels the wait and deadlineMs overrides the protocol deadline (null waits without limit).',
     notify: 'Send a host notification of the protocol, typed by its method name.',
@@ -178,7 +178,7 @@ const members = {
   MercuryUsageError: { name: errorName, door: 'Which door refused the command line: run or runner.', constructor: 'The refusal of a command line, from how the process ended.' },
   MercuryExitError: { name: errorName, door: 'Which door ended early: run or runner.', constructor: 'An early end of the process, from how it ended.' },
   MercurySpawnError: { name: errorName, command: 'The executable that could not be started.', constructor: 'A failure to start command.' },
-  MercuryWireError: { name: errorName, line: 'The line that was received, or the params that were to be sent, as text.', reason: 'Why it was not accepted.', rowType: 'The row type or method it claimed to be.', issues: 'Each path and what was wrong there.', constructor: 'A line or params the package does not accept.' },
+  MercuryWireError: { name: errorName, line: 'The line that was received, or the params that were to be sent, as text.', reason: 'Why it was not accepted.', rowType: 'The row type or method it claimed to be.', issues: 'Each path and what was wrong there.', sent: 'True when the message at fault is one the host was about to send.', constructor: 'A line or params the package does not accept.' },
   MercurySchemaError: { name: errorName, issues: 'Each path and what was wrong there.', outcome: 'The raw outcome row when its structured value does not match; null when the schema itself was refused.', constructor: 'A schema refusal or a structured value that does not match.' },
   StructuredSchema: { jsonSchema: 'The JSON Schema sent to Mercury.', decode: 'Turns the validated structured value into T.', constructor: 'Pair a JSON Schema with a decoder; structuredSchema(jsonSchema, decode) is the usual way in.' },
 }
