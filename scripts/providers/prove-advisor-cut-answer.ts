@@ -95,7 +95,7 @@ async function drive(world: World): Promise<{ exit: number | null; rows: Array<R
       const path = (req.url ?? '').split('?')[0] ?? ''
       if (req.method === 'GET') {
         res.writeHead(200, { 'content-type': 'application/json' })
-        res.end(JSON.stringify({ object: 'list', data: [{ id: 'deepseek-chat', object: 'model' }] }))
+        res.end(JSON.stringify({ object: 'list', data: [{ id: 'deepseek-flash', object: 'model' }] }))
         return
       }
       if (path.endsWith('/count_tokens')) {
@@ -154,7 +154,7 @@ async function drive(world: World): Promise<{ exit: number | null; rows: Array<R
     ANTHROPIC_BASE_URL: base,
     DEEPSEEK_API_KEY: 'proof-key',
     MERCURY_DEEPSEEK_API_BASE: base,
-    MERCURY_ADVISOR_MODEL: 'deepseek-chat',
+    MERCURY_ADVISOR_MODEL: 'deepseek-flash',
   }
   const ran = await new Promise<{ exit: number | null; stdout: string; stderr: string }>(done => {
     const child = spawn(NODE, [DIST, 'run', '--model', 'claude-sonnet-5', '--mode', 'sovereign', '--format', 'rows', '--advise', 'ask the advisor before you go on'], { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] })
