@@ -1,5 +1,5 @@
-import { isAbsolute, relative } from 'node:path'
 import { passedOver } from '../../platform/errors/passedOver.js'
+import { findCanonicalGitRoot } from '../../platform/git/git.js'
 import { sessionJobsHolding } from '../../platform/processes/sessionJob.js'
 import { sessionJobMaker } from '../../platform/processes/sessionJobName.js'
 import { recordedWindows } from '../../sessions/transcripts/concurrentSessions.js'
@@ -34,14 +34,17 @@ export function recordedWindow(pid: number | undefined): OpenWindow | undefined 
   return recordedWindows().find(window => window.pid === pid)
 }
 
+const repositoryOrFolder = (folder: string): string => findCanonicalGitRoot(folder) ?? folder
+
 function onItsProject(window: OpenWindow, workspaceDir: string): boolean {
+  const windows = repositoryOrFolder(window.folder)
+  const sessions = repositoryOrFolder(workspaceDir)
   try {
-    if (getProjectDir(window.folder) === getProjectDir(workspaceDir)) return true
+    return getProjectDir(windows) === getProjectDir(sessions)
   } catch (error) {
     passedOver(error)
+    return windows === sessions
   }
-  const inside = relative(window.folder, workspaceDir)
-  return inside !== '' && !inside.startsWith('..') && !isAbsolute(inside)
 }
 
 type Held = Pick<ConcourseWorkerRecordV1, 'workspaceId' | 'attachedBy' | 'focusedBy' | 'focusedAlso'>

@@ -8,8 +8,10 @@ import { builtDist } from '../lib/builtProduct.ts'
 import { captureDriverOrExit, captureEngineEntry, resolveCaptureArgv0, vshotBudgetMs, vshotBudgetScale } from '../lib/captureDriver.ts'
 import { handoffTurn, startFixtureApi, TITLE_ASK_MARK, type ScriptedTurn } from '../lib/fixtureApi.ts'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
+import { runGit } from '../lib/git.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
+import { hermeticGitEnv } from '../lib/treeIgnore.ts'
 import { untilAsync } from '../lib/untilAsync.ts'
 
 const REPO = resolve(import.meta.dir, '..', '..')
@@ -56,10 +58,15 @@ function check(label: string, ok: boolean, detail = ''): void {
 
 const SCRATCH = realpathSync(mkdtempSync(join(tmpdir(), 'last-window-close-')))
 const HOME = join(SCRATCH, 'home')
-const WORK = join(SCRATCH, 'work')
-const OTHER_PROJECT = join(SCRATCH, 'other')
-for (const dir of [HOME, WORK, OTHER_PROJECT]) mkdirSync(dir, { recursive: true })
-seedFirstRun(HOME, [WORK, OTHER_PROJECT])
+const FOLDER_ABOVE = join(SCRATCH, 'above')
+const WORK = join(FOLDER_ABOVE, 'work')
+const WORKTREE = join(WORK, '.mercury', 'worktrees', 'beside')
+for (const dir of [HOME, WORK]) mkdirSync(dir, { recursive: true })
+for (const args of [['init', '-q', '-b', 'main'], ['commit', '-q', '--allow-empty', '-m', 'one'], ['worktree', 'add', '-q', '-b', 'beside', WORKTREE]]) {
+  const ran = runGit(['-c', 'user.email=proof@example.test', '-c', 'user.name=proof', '-c', 'commit.gpgsign=false', ...args], { cwd: WORK, env: hermeticGitEnv(SCRATCH) })
+  if (ran.state !== 'ok') throw new Error(`git ${args.join(' ')} in the scratch project: ${JSON.stringify(ran)}`)
+}
+seedFirstRun(HOME, [WORK, WORKTREE, FOLDER_ABOVE])
 writeFileSync(join(HOME, 'settings.json'), JSON.stringify({ guardrails: { allow: ['Bash(sleep *)', 'Eval'] } }))
 const HANGING_GH = join(SCRATCH, 'hanging-gh.mjs')
 writeFileSync(HANGING_GH, "if (process.argv[2] === 'auth') process.exit(0)\nsetInterval(() => {}, 1 << 30)\n")
@@ -286,8 +293,8 @@ try {
   check('nothing of it lives', await nothingOfItLives([recordOf(firstSession)?.pid, daemonPid()]))
   check(`the record reads "${STOPPED}" again`, recordOf(firstSession)?.parkReason === STOPPED, parkOf(firstSession))
 
-  console.log('§4 two windows on one project: the close button on the one whose session works')
-  const idle = await openWindow()
+  console.log('§4 two windows on one project, one of them in a worktree of it: the close button on the one whose session works')
+  const idle = await openWindow(undefined, WORKTREE)
   const worker = await openWindow('keep three')
   check('both windows start and the command is running', idle !== null && worker !== null && (await until(() => running(SLEEP.three) > 0, 60_000)))
   const sharedDaemon = daemonPid()
@@ -296,8 +303,8 @@ try {
   check('the daemon is the same one, and the other window is open', alive(sharedDaemon) && daemonPid() === sharedDaemon && alive(idle?.pid), `daemon ${sharedDaemon} alive ${alive(sharedDaemon)}, now ${daemonPid()}`)
   check('the session is not marked stopped', recordOf(sessionSaid('keep three'))?.parkReason !== STOPPED, parkOf(sessionSaid('keep three')))
 
-  console.log('§5 a card is waiting when the last window on its project closes, a window on another project still open')
-  const elsewhere = await openWindow(undefined, OTHER_PROJECT)
+  console.log('§5 a card is waiting when the last window on its project closes, a window on the folder above still open')
+  const elsewhere = await openWindow(undefined, FOLDER_ABOVE)
   idle?.close()
   const asker = await openWindow('ask four')
   let askSession: string | null = null
@@ -305,7 +312,7 @@ try {
   const askRunner = recordOf(askSession)?.pid
   asker?.close()
   check('the ask is withdrawn', await until(() => askSession !== null && asksOf(askSession).length === 0, 15_000), JSON.stringify(askSession === null ? null : asksOf(askSession)))
-  check('its runner is gone, though a window is open on another project', await until(() => !alive(asker?.pid) && !alive(askRunner), 15_000) && alive(elsewhere?.pid), `window ${alive(asker?.pid)} runner ${alive(askRunner)} other window ${alive(elsewhere?.pid)}`)
+  check('its runner is gone, though a window is open on the folder above', await until(() => !alive(asker?.pid) && !alive(askRunner), 15_000) && alive(elsewhere?.pid), `window ${alive(asker?.pid)} runner ${alive(askRunner)} window above ${alive(elsewhere?.pid)}`)
   check(`its record reads "${STOPPED}"`, await until(() => recordOf(askSession)?.parkReason === STOPPED, 15_000), parkOf(askSession))
   check('the call is recorded as not run, in words the model reads', transcriptOf(askSession).includes(NOT_ANSWERED), 'no such result in the transcript')
   check('the command never ran', !existsSync(join(WORK, ASKED_FILE)))

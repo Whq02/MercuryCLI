@@ -251,10 +251,12 @@ another that is still open, so the sessions your other windows hold keep
 their runners and lose nothing; it shuts down when the last window closes.
 
 A session runs while a Mercury window is open on its project: a window started
-in the project's folder or in a worktree of the same repository, or a window
-that has the session open. When the last such window closes (its close button,
-`/exit`, ctrl+c twice, or its terminal gone), the project's working sessions
-stop at once. The running command and everything it started are ended, and the
+in the same repository (its checkout, a folder inside it or a worktree of it;
+where there is no repository, the same folder), or a window that has the
+session open. A window on a folder above the project holds nothing in it. When
+the last such window closes (its close button, `/exit`, ctrl+c twice, or its
+terminal gone), the project's working sessions stop at once. The running
+command and everything it started are ended, and the
 result the model reads on return says the window closed before the command
 finished. A card that was waiting is withdrawn and its call is recorded as not
 run. Every session of the project then parks, and a session that was doing
