@@ -55,8 +55,8 @@ const agyManifestFetch = (version: string, counter?: { hits: number }): typeof f
 
 await withHome(async () => {
   const nous = presentedNousClient()
-  check('Nous clean home presents pinned 1.0.0 with hermes-cli and inference:invoke',
-    nous.release === '1.0.0' && nous.clientId === 'hermes-cli' && nous.scope === 'inference:invoke' && nous.source === 'constant',
+  check('Nous clean home presents pinned 1.0.1 with hermes-cli and inference:invoke',
+    nous.release === '1.0.1' && nous.clientId === 'hermes-cli' && nous.scope === 'inference:invoke' && nous.source === 'constant',
     JSON.stringify(nous))
   const agyUa = antigravityUserAgent()
   check('Antigravity clean home presents pinned 2.39.0 with cl=1038497264',
@@ -68,14 +68,14 @@ await withHome(async home => {
   writeFileSync(join(home, '.nous-client-contract.json'), JSON.stringify({
     version: 1,
     lastPeekAtMs: NOW - 60_000,
-    learned: { clientId: 'hermes-cli', scope: 'inference:invoke', release: '1.0.0', learnedAtMs: NOW - 60_000, from: 'https://api.github.com' },
+    learned: { clientId: 'hermes-cli', scope: 'inference:invoke', release: '1.0.1', learnedAtMs: NOW - 60_000, from: 'https://api.github.com' },
   }))
   const nous = presentedNousClient()
   const hits = { hits: 0 }
-  const skip = await peekNousClient({ fetchImpl: nousSourceFetch('v1.0.0', 'hermes-cli', 'inference:invoke', hits), now: () => NOW, env: { MERCURY_NOUS_CLIENT_SOURCE_BASE: 'http://127.0.0.1:9' } })
-  const forced = await peekNousClient({ force: true, fetchImpl: nousSourceFetch('v1.0.0', 'hermes-cli', 'inference:invoke', hits), now: () => NOW, env: { MERCURY_NOUS_CLIENT_SOURCE_BASE: 'http://127.0.0.1:9' } })
-  check('Nous home that already learned 1.0.0 keeps 1.0.0, skips today peek (0 fetches), and does not re-learn on forced 1.0.0 read',
-    nous.release === '1.0.0' && nous.clientId === 'hermes-cli' && nous.scope === 'inference:invoke' &&
+  const skip = await peekNousClient({ fetchImpl: nousSourceFetch('v1.0.1', 'hermes-cli', 'inference:invoke', hits), now: () => NOW, env: { MERCURY_NOUS_CLIENT_SOURCE_BASE: 'http://127.0.0.1:9' } })
+  const forced = await peekNousClient({ force: true, fetchImpl: nousSourceFetch('v1.0.1', 'hermes-cli', 'inference:invoke', hits), now: () => NOW, env: { MERCURY_NOUS_CLIENT_SOURCE_BASE: 'http://127.0.0.1:9' } })
+  check('Nous home that already learned 1.0.1 keeps 1.0.1, skips today peek (0 fetches), and does not re-learn on forced 1.0.1 read',
+    nous.release === '1.0.1' && nous.clientId === 'hermes-cli' && nous.scope === 'inference:invoke' &&
     skip.kind === 'skipped' && skip.why === 'today' &&
     forced.kind === 'read' && forced.answer.ok && forced.learned === false && hits.hits === 2,
     JSON.stringify({ nous, skip, forced, hits }))
@@ -102,10 +102,10 @@ await withHome(async home => {
     learned: { clientId: 'old-client', scope: 'old:scope', release: '0.24.0', learnedAtMs: NOW - 86_400_000, from: 'https://api.github.com' },
   }))
   const nous = presentedNousClient()
-  const peekSame = await peekNousClient({ fetchImpl: nousSourceFetch('v1.0.0'), now: () => NOW, env: { MERCURY_NOUS_CLIENT_SOURCE_BASE: 'http://127.0.0.1:9' } })
+  const peekSame = await peekNousClient({ fetchImpl: nousSourceFetch('v1.0.1'), now: () => NOW, env: { MERCURY_NOUS_CLIENT_SOURCE_BASE: 'http://127.0.0.1:9' } })
   const peekStale = await peekNousClient({ force: true, fetchImpl: nousSourceFetch('v0.25.0'), now: () => NOW, env: { MERCURY_NOUS_CLIENT_SOURCE_BASE: 'http://127.0.0.1:9' } })
-  check('Nous home with older learned 0.24.0 takes new pin 1.0.0 and does not save <= 1.0.0 on peek',
-    nous.release === '1.0.0' && nous.clientId === 'hermes-cli' && nous.source === 'constant' &&
+  check('Nous home with older learned 0.24.0 takes new pin 1.0.1 and does not save <= 1.0.1 on peek',
+    nous.release === '1.0.1' && nous.clientId === 'hermes-cli' && nous.source === 'constant' &&
     peekSame.kind === 'read' && peekSame.answer.ok && peekSame.learned === false &&
     peekStale.kind === 'read' && peekStale.answer.ok && peekStale.learned === false,
     JSON.stringify({ nous, peekSame, peekStale }))
