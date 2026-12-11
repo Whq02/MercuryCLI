@@ -74,6 +74,15 @@ Both kernels carry the same helpers: `tool.<Name>(…)` calls any session
 tool under the session's permission mode (a call raises into the cell only
 when the tool refused to run, such as an unknown tool, the kill switch, a
 permission denial, or a command safety rule; `tool.attempt` returns that error as a value instead).
+A call made twice returns its whole result twice: the pointer Mercury gives
+a model that repeats a call is never handed to a program. The loop guard
+counts the calls the model sends, the `Eval` call among them, and not the
+calls a cell makes, so a cell may retry or poll; see
+[DURABILITY.md](DURABILITY.md).
+`tool.Read` returns the file every time, whatever the cell or the session
+read before; the note that a file is unchanged since it was last read is for
+the model alone. A file only a cell has read is still unread for the model:
+its own first `Read` of it returns the file.
 A Bash command that ran comes back as a value whatever it exited:
 `{code, stdout, stderr}`, where `code` is the exit code, `stdout` is the
 command's interleaved capture (the same text the Bash tool returns),

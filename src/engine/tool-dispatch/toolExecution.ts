@@ -47,6 +47,7 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 import { isRecord } from '../../platform/primitives/isRecord.js'
 import { startInterval, startTimeout, stopInterval, stopTimeout } from '../../platform/async/timers.js'
 import { ownerFromToolUseContext } from '../run-owner/resolveOwner.js'
+import type { OwnerKey } from '../run-owner/ownerKey.js'
 import { observeToolStart, observeToolTerminal, type ToolTerminalEvent } from '../run-owner/effectObserver.js'
 import { emitInvocationTrace } from '../../platform/observability/invocationTrace.js'
 import { isToolKilled } from '../../permissions/rules/capabilityGate.js'
@@ -265,6 +266,17 @@ function isImageBlock(block: unknown): boolean {
   )
 }
 
+type GuardedCall = { roundID: string; ordinal: number; handle: string; alone: boolean }
+
+function joinRound(owner: OwnerKey, toolUseID: string, round: { id: string; ordinal: number } | undefined, toolUseContext: ToolUseContext): GuardedCall {
+  const ambient = round === undefined ? ambientRound(owner, toolUseContext.toolUseId) : null
+  const joined = round ?? ambient
+  const roundID = joined === null ? `call:${toolUseID}` : joined.id
+  const ordinal = joined === null ? 0 : joined.ordinal
+  const parentHandle = ambient === null ? null : toolUseContext.roundHandle ?? toolUseContext.toolUseId ?? null
+  return { roundID, ordinal, handle: openRoundCall(owner, roundID, toolUseID, ordinal, parentHandle, toolUseContext.messages), alone: joined === null }
+}
+
 export async function* runToolUse(
   toolUse: ToolUseBlock,
   assistantMessage: AssistantMessage,
@@ -279,18 +291,13 @@ export async function* runToolUse(
   const { signal } = toolUseContext.abortController
   const owner = ownerFromToolUseContext(toolUseContext)
 
-  const ambient = round === undefined ? ambientRound(owner, toolUseContext.toolUseId) : null
-  const joined = round ?? ambient
-  const roundID = joined === null ? `call:${toolUseID}` : joined.id
-  const roundOrdinal = joined === null ? 0 : joined.ordinal
-  const parentHandle = ambient === null ? null : toolUseContext.roundHandle ?? toolUseContext.toolUseId ?? null
-  const roundHandle = openRoundCall(owner, roundID, toolUseID, roundOrdinal, parentHandle, toolUseContext.messages)
+  const guarded = toolUseContext.calledByProgram === true ? null : joinRound(owner, toolUseID, round, toolUseContext)
 
   function* closeCall(toolName: string, result: ToolResultBlockParam | undefined): Generator<MessageUpdateLazy> {
-    if (signal.aborted) return
-    recordToolCall(owner, { toolName, toolUseID, roundHandle, roundID, roundOrdinal, arguments: rawInput, result, messages: toolUseContext.messages })
-    if (joined !== null) return
-    for (const message of closeRound(owner, roundID).messages) yield { message }
+    if (signal.aborted || guarded === null) return
+    recordToolCall(owner, { toolName, toolUseID, roundHandle: guarded.handle, roundID: guarded.roundID, roundOrdinal: guarded.ordinal, arguments: rawInput, result, messages: toolUseContext.messages })
+    if (!guarded.alone) return
+    for (const message of closeRound(owner, guarded.roundID).messages) yield { message }
   }
 
   const refusal = assistantMessage.refusedToolCalls?.find(entry => entry.id === toolUseID && entry.code !== 'unknown-tool')
@@ -306,7 +313,7 @@ export async function* runToolUse(
   const updates = new Stream<MessageUpdateLazy>()
   withActingLeaseHolder(
     toolUseContext.agentId,
-    () => runTransactionBody({ tool, toolUse, toolUseID, roundHandle, rawInput, assistantMessage, canUseTool, toolUseContext, push: update => updates.enqueue(update) }),
+    () => runTransactionBody({ tool, toolUse, toolUseID, roundHandle: guarded?.handle, rawInput, assistantMessage, canUseTool, toolUseContext, push: update => updates.enqueue(update) }),
     { requireOwned: getEnabledSettingSources().some(source => getSettingsForSource(source)?.crew?.leases?.requireOwned === true), scratchpad: () => getScratchpadDir(toolUseContext.agentId) },
   ).then(
     () => updates.done(),
@@ -321,7 +328,7 @@ export async function* runToolUse(
         continue
       }
       settled = block
-      const pointer = await repeatedResultPointer(owner, { toolName: tool.name, toolUseID, roundID, arguments: rawInput, result: block, messages: toolUseContext.messages })
+      const pointer = guarded === null ? null : await repeatedResultPointer(owner, { toolName: tool.name, toolUseID, roundID: guarded.roundID, arguments: rawInput, result: block, messages: toolUseContext.messages })
       yield pointer === null ? update : withResultContent(update, toolUseID, pointer)
     }
   } catch (error) {
@@ -385,7 +392,7 @@ async function runTransactionBody(args: {
   tool: Tool
   toolUse: ToolUseBlock
   toolUseID: string
-  roundHandle: string
+  roundHandle: string | undefined
   rawInput: AnyObject
   assistantMessage: AssistantMessage
   canUseTool: CanUseToolFn
@@ -731,7 +738,13 @@ async function runAdmittedCall(needs: ToolCallNeeds): Promise<void> {
     const answered = await settleUnderAbort(
       tool.call(
         callInput,
-        { ...toolUseContext, toolUseId: toolUseID, roundHandle: args.roundHandle, userModifiedInput: decision.userModified },
+        {
+          ...toolUseContext,
+          toolUseId: toolUseID,
+          roundHandle: args.roundHandle,
+          userModifiedInput: decision.userModified,
+          ...(toolUseContext.calledByProgram === true ? { readFileState: toolUseContext.readFileState.forProgram() } : {}),
+        },
         canUseTool,
         assistantMessage,
         progress => {

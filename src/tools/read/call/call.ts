@@ -172,8 +172,10 @@ export const readCall: (
 
   const entry = context.readFileState.get(fullFilePath)
   if (
+    context.calledByProgram !== true &&
     (remote !== null || !ideReadTextAvailable()) &&
     entry &&
+    entry.unseenByModel !== true &&
     entry.offset !== undefined &&
     !entry.isPartialView &&
     (effectiveInput.ranges === undefined || effectiveInput.ranges.length === 0) &&

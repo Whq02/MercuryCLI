@@ -112,9 +112,15 @@ that mixes a new call into a repeating cycle breaks that cycle), and a cycle
 of one to five calls repeated five times over with identical results draws a
 stronger reminder on every detection; a call whose answer changed is
 progress and resets the count, so a poll of a growing log is never a loop.
-The response is Mercury's own unit, never an id the provider sent, and a
-call a tool makes from inside its own execution (an Eval re-entry) joins the response it runs in instead of opening one of its own,
-taking its place under the call the model issued: the calls of one cell are
+The response is Mercury's own unit, never an id the provider sent. The
+guard counts the calls the model issued, an `Eval` call among them by its
+code and its result. A call that code in an Eval cell makes is the
+program's own: it is not counted, so a cell that retries or polls is never
+taken for the model repeating itself, and the same cell sent again with the
+same result is counted like any other repeated call. A
+call a tool makes from inside its own execution (the debugger starting a
+program in a terminal) joins the response it runs in instead of opening one
+of its own, taking its place under the call the model issued: such calls are
 ordered by when each was started, and a call comes
 after every call made on its behalf, however deep the nesting and however
 many there are, so nothing the model issued earlier in that response is

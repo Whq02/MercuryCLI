@@ -9,6 +9,7 @@ export type FileState = {
   limit: number | undefined
   isPartialView?: boolean
   sqliteRowIdentity?: string
+  unseenByModel?: true
 }
 
 export const READ_FILE_STATE_CACHE_SIZE = 100
@@ -19,15 +20,40 @@ function cacheKey(path: string): string {
   return isRemotePath(path) ? path : normalize(path)
 }
 
+function shownToModel(held: FileState | undefined, read: FileState): boolean {
+  return (
+    held !== undefined &&
+    held.unseenByModel !== true &&
+    held.timestamp === read.timestamp &&
+    held.offset === read.offset &&
+    held.limit === read.limit &&
+    held.isPartialView === read.isPartialView &&
+    held.content === read.content
+  )
+}
+
 export class FileStateCache {
   private readonly store: LRUCache<string, FileState>
+  private readonly program: boolean
 
-  constructor(maxEntries: number, maxSizeBytes: number) {
-    this.store = new LRUCache({
-      max: maxEntries,
-      maxSize: maxSizeBytes,
-      sizeCalculation: state => Math.max(1, Buffer.byteLength(state.content, 'utf8')),
-    })
+  private constructor(store: LRUCache<string, FileState>, program: boolean) {
+    this.store = store
+    this.program = program
+  }
+
+  static withLimits(maxEntries: number, maxSizeBytes: number): FileStateCache {
+    return new FileStateCache(
+      new LRUCache({
+        max: maxEntries,
+        maxSize: maxSizeBytes,
+        sizeCalculation: state => Math.max(1, Buffer.byteLength(state.content, 'utf8')),
+      }),
+      false,
+    )
+  }
+
+  forProgram(): FileStateCache {
+    return this.program ? this : new FileStateCache(this.store, true)
   }
 
   get max(): number {
@@ -51,7 +77,8 @@ export class FileStateCache {
   }
 
   set(path: string, state: FileState): this {
-    this.store.set(cacheKey(path), state)
+    const key = cacheKey(path)
+    this.store.set(key, this.program && !shownToModel(this.store.peek(key), state) ? { ...state, unseenByModel: true } : state)
     return this
   }
 
@@ -85,7 +112,7 @@ export class FileStateCache {
 }
 
 export function createFileStateCacheWithSizeLimit(maxEntries: number, maxSizeBytes = 25 * 1024 * 1024): FileStateCache {
-  return new FileStateCache(maxEntries, maxSizeBytes)
+  return FileStateCache.withLimits(maxEntries, maxSizeBytes)
 }
 
 export function cacheKeys(cache: FileStateCache): string[] {
@@ -93,7 +120,7 @@ export function cacheKeys(cache: FileStateCache): string[] {
 }
 
 export function cloneFileStateCache(cache: FileStateCache): FileStateCache {
-  const copy = new FileStateCache(cache.max, cache.maxSize)
+  const copy = FileStateCache.withLimits(cache.max, cache.maxSize)
   copy.load(cache.dump())
   return copy
 }
