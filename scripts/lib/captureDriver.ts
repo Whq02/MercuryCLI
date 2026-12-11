@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs'
+import { appendFileSync, existsSync } from 'node:fs'
 import { delimiter, join } from 'node:path'
 import { resolveExecutionProfile } from './executionProfile.ts'
 import { configHomeIsReal } from './loginDriverGuard.ts'
@@ -119,17 +119,23 @@ export function ptyDriverPython(what: string, driver: CaptureDriver = resolveCap
   throw new Error(`${what} drives a POSIX pty through scripts/streaming/ptydrive.py and this host has no posix-pty capture driver (${noPosixPtyWords(driver)}); a proof that only drives the pty skips before setup through posixPtyDriverOrSkip`)
 }
 
-export function noteProofSkip(proof: string, reason: string, opts?: { hostedFail?: boolean }): void {
-  const line = `${proof} (${process.platform}): ${reason}`
+function sayProofSkip(left: 'whole' | 'part', proof: string, reason: string, opts?: { hostedFail?: boolean }): void {
+  const line = `${proof} (${process.platform}): ${reason.replace(/\s*\n\s*/g, ' ')}`
   if (opts?.hostedFail && process.platform !== 'win32' && resolveExecutionProfile(join(import.meta.dir, '..', '..')).kind === 'hosted-gate') {
     console.error(`  [FAIL] the hosted gate cannot skip — ${line}`)
     process.exit(1)
   }
   console.log(`__SUITE_SKIPPED ${line}`)
+  const note = process.env.MERCURY_SUITE_SKIP_NOTE
+  if (note) appendFileSync(note, `${left}\t${line}\n`)
+}
+
+export function noteProofSkip(proof: string, reason: string, opts?: { hostedFail?: boolean }): void {
+  sayProofSkip('part', proof, reason, opts)
 }
 
 export function skipProof(proof: string, reason: string, opts?: { hostedFail?: boolean }): never {
-  noteProofSkip(proof, reason, opts)
+  sayProofSkip('whole', proof, reason, opts)
   process.exit(0)
 }
 

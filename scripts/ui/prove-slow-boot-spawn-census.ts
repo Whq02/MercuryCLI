@@ -3,7 +3,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
-import { resolveCaptureDriver, vshotBudgetMs } from '../lib/captureDriver.ts'
+import { resolveCaptureDriver, skipProof, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { startFixtureApi } from '../lib/fixtureApi.ts'
 import { BOOT_FACE_READY, paintsBootFaceReady } from '../lib/bootFace.ts'
@@ -13,13 +13,11 @@ const DIST = join(ROOT, 'dist', 'mercury.mjs')
 const VSHOT = join(ROOT, 'scripts', 'ui', 'vshot.py')
 const PRELOAD = join(ROOT, 'scripts', 'ui', 'fixtures', 'spawn-census', 'preload.cjs')
 if (!existsSync(DIST)) {
-  console.log('  [SKIP] dist/mercury.mjs absent — build first (the gate prebuilds)')
-  process.exit(0)
+  skipProof('boot-spawn-census', 'dist/mercury.mjs absent — build first (the gate prebuilds)')
 }
 const driver = resolveCaptureDriver()
 if (driver.kind !== 'posix-pty') {
-  console.log(`  [SKIP] the PTY capture driver is unavailable here — ${driver.kind === 'unavailable' ? driver.reason : driver.kind}`)
-  process.exit(0)
+  skipProof('boot-spawn-census', `the PTY capture driver is unavailable here — ${driver.kind === 'unavailable' ? driver.reason : driver.kind}`)
 }
 
 let failures = 0

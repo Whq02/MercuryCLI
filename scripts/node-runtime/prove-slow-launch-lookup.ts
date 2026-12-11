@@ -6,17 +6,16 @@ import { tmpdir } from 'node:os'
 import { delimiter, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { removeScratch } from '../lib/removeScratch.ts'
+import { skipProof } from '../lib/captureDriver.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 if (process.platform !== 'win32') {
-  console.log(`  [SKIP] only Windows looks for a bare program name in the folder a process starts in; ${process.platform} looks on PATH alone`)
-  process.exit(0)
+  skipProof('launch-lookup', `only Windows looks for a bare program name in the folder a process starts in; ${process.platform} looks on PATH alone`)
 }
 const bundle = join(ROOT, 'dist', 'mercury.mjs')
 const node = join(ROOT, 'dist', 'vendor', 'node', 'node.exe')
 if (!existsSync(bundle) || !existsSync(node)) {
-  console.log('  [SKIP] dist/mercury.mjs or its vendored node absent — the pooled gate prebuilds it')
-  process.exit(0)
+  skipProof('launch-lookup', 'dist/mercury.mjs or its vendored node absent — the pooled gate prebuilds it')
 }
 
 let failures = 0

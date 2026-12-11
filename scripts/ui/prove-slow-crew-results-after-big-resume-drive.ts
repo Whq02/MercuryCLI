@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { resolveCaptureDriver, vshotBudgetMs } from '../lib/captureDriver.ts'
+import { resolveCaptureDriver, skipProof, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 
@@ -12,13 +12,11 @@ const ROOT = join(import.meta.dir, '..', '..')
 const DIST = join(ROOT, 'dist', 'mercury.mjs')
 const VSHOT = join(ROOT, 'scripts', 'ui', 'vshot.py')
 if (!existsSync(DIST)) {
-  console.log('  [SKIP] dist/mercury.mjs absent — build first (the gate prebuilds)')
-  process.exit(0)
+  skipProof('crew-results-after-big-resume-drive', 'dist/mercury.mjs absent — build first (the gate prebuilds)')
 }
 const driver = resolveCaptureDriver()
 if (driver.kind !== 'posix-pty') {
-  console.log(`  [SKIP] capture driver unavailable — ${driver.kind === 'unavailable' ? driver.reason : driver.kind}`)
-  process.exit(0)
+  skipProof('crew-results-after-big-resume-drive', `capture driver unavailable — ${driver.kind === 'unavailable' ? driver.reason : driver.kind}`)
 }
 
 let failures = 0

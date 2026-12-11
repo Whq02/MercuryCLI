@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { startFixtureApi } from '../lib/fixtureApi.ts'
 import { key, stagedPageDrive } from '../lib/stagedPageDrive.ts'
+import { skipProof } from '../lib/captureDriver.ts'
 
 const PAGE = 'src/screen/boot-face/BootProfilesScreen.tsx'
 const DOOR = 'src/platform/profiles/profiles.ts'
@@ -27,9 +28,8 @@ const toThePage = [key('New Session', END + '\r')]
 
 const drive = stagedPageDrive({ name: 'profile-commands', page: PAGE, framesDir: undefined, fixtureUrl: fixture.url, check })
 if (drive === null) {
-  console.log('The profile commands drive requires the POSIX capture driver.')
   await fixture.close()
-  process.exit(0)
+  skipProof('profile-commands-drive', 'the profile commands drive requires the POSIX capture driver')
 }
 
 try {

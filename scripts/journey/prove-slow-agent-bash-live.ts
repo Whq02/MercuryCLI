@@ -5,7 +5,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { findOnPath, resolveCaptureDriver, vshotBudgetMs } from '../lib/captureDriver.ts'
+import { findOnPath, noteProofSkip, resolveCaptureDriver, skipProof, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { inputLine, outcomesInTurnOrder, parseFrame, promptOutcome, promptRow } from '../lib/rows.ts'
 import { hostRunner } from '../lib/runnerHost.ts'
@@ -16,8 +16,7 @@ const ROOT = join(import.meta.dir, '..', '..')
 const DIST = join(ROOT, 'dist', 'mercury.mjs')
 const VSHOT = join(ROOT, 'scripts', 'ui', 'vshot.py')
 if (!existsSync(DIST)) {
-  console.log('  [SKIP] dist/mercury.mjs absent — build first (the gate prebuilds)')
-  process.exit(0)
+  skipProof('agent-bash-live', 'dist/mercury.mjs absent — build first (the gate prebuilds)')
 }
 const DRIVER = resolveCaptureDriver()
 
@@ -784,7 +783,7 @@ const wanted = LEG === 'all' ? ORDER : LEG.split(',').map(s => s.trim())
 for (const name of wanted) {
   if (name === 'headless-stdio') await runHeadlessStdio()
   else if (name === 'headless-plain') await runHeadlessPlain()
-  else if (PTY_LEGS[name] && DRIVER.kind !== 'posix-pty') console.log(`  [SKIP] ${name}: the terminal legs need the POSIX pty capture driver (scripts/ui/vshot.py); this host has ${DRIVER.kind === 'unavailable' ? `none (${DRIVER.reason}; ${DRIVER.remedy})` : DRIVER.kind}`)
+  else if (PTY_LEGS[name] && DRIVER.kind !== 'posix-pty') noteProofSkip('agent-bash-live', `${name}: the terminal legs need the POSIX pty capture driver (scripts/ui/vshot.py); this host has ${DRIVER.kind === 'unavailable' ? `none (${DRIVER.reason}; ${DRIVER.remedy})` : DRIVER.kind}`)
   else if (PTY_LEGS[name]) await runPtyLeg(PTY_LEGS[name]!)
   else {
     console.log(`  [FAIL] unknown leg ${name} (legs: ${ORDER.join(', ')})`)

@@ -9,6 +9,7 @@ import { startFixtureApi, handoffTurn, isHandoffRequest, type FixtureApi, type S
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
 import { hostRunner } from '../lib/runnerHost.ts'
 import { PYTHON } from '../sdk/runtime.ts'
+import { noteProofSkip } from '../lib/captureDriver.ts'
 
 const at = process.argv.indexOf('--dist')
 const dist = resolve(at < 0 ? join(import.meta.dir, '../../dist/mercury.mjs') : process.argv[at + 1]!)
@@ -205,7 +206,7 @@ try {
     const pythonEnv = { ...process.env, PYTHONDONTWRITEBYTECODE: '1', PYTHONPATH: join(import.meta.dir, '../../sdk-py/src') }
     const importable = spawnSync(PYTHON, ['-c', 'import mercury_cli_sdk'], { env: pythonEnv, encoding: 'utf8', timeout: 60_000 })
     if (importable.status !== 0) {
-      console.log(`SKIP ${PYTHON} cannot import the Python package on this machine: ${(importable.stderr ?? '').trim().split('\n').at(-1) ?? ''}`)
+      noteProofSkip('run-speaks-its-outcome-when-the-store-fails', `${PYTHON} cannot import the Python package on this machine: ${(importable.stderr ?? '').trim().split('\n').at(-1) ?? ''}`)
     } else {
       const w = await world('python', toolTurns)
       try {

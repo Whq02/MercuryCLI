@@ -6,10 +6,10 @@ import { join } from 'node:path'
 import { builtDist } from '../lib/builtProduct.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
+import { skipProof } from '../lib/captureDriver.ts'
 
 if (process.platform === 'win32') {
-  console.log('  [SKIP] hf download argv: POSIX shell stub proof runs on macOS/Linux')
-  process.exit(0)
+  skipProof('hf-download-argv', 'POSIX shell stub proof runs on macOS/Linux')
 }
 
 let failures = 0

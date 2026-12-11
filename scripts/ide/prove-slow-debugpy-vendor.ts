@@ -6,6 +6,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node
 import { tmpdir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 import { debugpyBinaryPlatform, debugpyDebugSymbols, debugpyShips } from '../vendor/debugpyPack.ts'
+import { noteProofSkip } from '../lib/captureDriver.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const LOCK = join(ROOT, 'vendor', 'debugpy.lock.json')
@@ -106,7 +107,7 @@ if (existsSync(join(EXTRACT, '.vendor-manifest.json'))) {
     check(`licence/notice preserved: ${lf}`, existsSync(join(EXTRACT, lf)), 'the extracted cache lacks this file: rerun bun run scripts/vendor/fetch-debugpy.ts or fix licenseFiles in vendor/debugpy.lock.json')
   }
 } else {
-  console.log('  [SKIP — LOUD] no local vendor cache; extraction-determinism legs need it.')
+  noteProofSkip('debugpy-vendor', 'no local vendor cache; extraction-determinism legs need it.')
   console.log('  remedy: bun run scripts/vendor/fetch-debugpy.ts  (downloads the pinned wheel once)')
 }
 
@@ -134,7 +135,7 @@ if (existsSync(DIST_MANIFEST)) {
     check('not-vendored claim carries the remedy', typeof m.pythonDebugger?.remedy === 'string' && m.pythonDebugger.remedy.includes('fetch-debugpy'), 'the pythonDebugger record built by build.ts must carry a remedy naming fetch-debugpy')
   }
 } else {
-  console.log('  [SKIP — LOUD] no dist/manifest.json; build first (the pooled gate prebuilds dist).')
+  noteProofSkip('debugpy-vendor', 'no dist/manifest.json; build first (the pooled gate prebuilds dist).')
   failures++
 }
 

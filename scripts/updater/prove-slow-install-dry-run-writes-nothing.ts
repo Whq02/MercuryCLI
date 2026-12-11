@@ -6,10 +6,10 @@ import { basename, dirname, join, resolve } from 'node:path'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { stageInstall } from '../lib/stagedInstall.ts'
 import { vendoredNodeIn } from '../lib/vendoredNode.ts'
+import { skipProof } from '../lib/captureDriver.ts'
 
 if (process.platform === 'win32') {
-  console.log('prove-slow-install-dry-run-writes-nothing: [SKIP] the staged release archive is the POSIX one; the Windows launchers are walked by hand')
-  process.exit(0)
+  skipProof('install-dry-run-writes-nothing', 'the staged release archive is the POSIX one; the Windows launchers are walked by hand')
 }
 
 const { cmdLauncher, parseEnginesNode } = (await import('../release/launcherTemplates.mjs')) as {

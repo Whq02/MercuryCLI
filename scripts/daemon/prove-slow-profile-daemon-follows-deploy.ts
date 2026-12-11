@@ -6,10 +6,10 @@ import { join } from 'node:path'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { stageInstall } from '../lib/stagedInstall.ts'
 import { untilAsync } from '../lib/untilAsync.ts'
+import { skipProof } from '../lib/captureDriver.ts'
 
 if (process.platform === 'win32') {
-  console.log('prove-slow-profile-daemon-follows-deploy: [SKIP] the source deploy is a POSIX install')
-  process.exit(0)
+  skipProof('profile-daemon-follows-deploy', 'the source deploy is a POSIX install')
 }
 
 const SCRATCH = realpathSync(mkdtempSync(join(tmpdir(), 'pd-')))

@@ -10,6 +10,7 @@ import { startFixtureApi, type FixtureApi, type ScriptedTurn } from '../lib/fixt
 import { nodeBinPath, requireLiveDaemon } from '../lib/nodeBin.ts'
 import { hostRunner } from '../lib/runnerHost.ts'
 import { webReadable } from '../lib/webReadable.ts'
+import { noteProofSkip } from '../lib/captureDriver.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const distAt = process.argv.indexOf('--dist')
@@ -473,7 +474,7 @@ async function whatTheLoginFilesExport(): Promise<void> {
   const unused = { url: 'http://127.0.0.1:9' } as FixtureApi
   const bare = (w: World, login: Login, more: Record<string, string> = {}): Record<string, string> => ({ ...w.env, SHELL: login.shell, ...more })
   const logins = [BASH_LOGIN, ...(existsSync(ZSH) ? [ZSH_LOGIN] : [])]
-  if (logins.length === 1) console.log(`  [SKIP] ${ZSH} is not on this machine: the rows where the login shell is zsh are not driven`)
+  if (logins.length === 1) noteProofSkip('profile-environment', `${ZSH} is not on this machine: the rows where the login shell is zsh are not driven`)
   const own = logins[logins.length - 1]!
 
   for (const login of logins) {
@@ -520,7 +521,7 @@ async function whatTheLoginFilesExport(): Promise<void> {
   mkdirSync(join(asked, 'config-home'), { recursive: true })
   const askedIn = { PATH: '/usr/bin:/bin:/usr/sbin:/sbin', HOME: asked, MERCURY_CONFIG_DIR: join(asked, 'config-home'), MERCURY_LOCAL_PROBE_TARGETS: 'none' }
   if (spawnSync('ssh-agent', ['-h'], { env: askedIn }).error !== undefined || spawnSync('ssh-add', ['-h'], { env: askedIn }).error !== undefined) {
-    console.log('  [SKIP] ssh-agent or ssh-add is not on this machine: the rows of an agent the login file starts are not driven')
+    noteProofSkip('profile-environment', 'ssh-agent or ssh-add is not on this machine: the rows of an agent the login file starts are not driven')
     return
   }
   for (const had of [false, true]) {
@@ -622,7 +623,7 @@ console.log(`build under proof: ${DIST}`)
 
 try {
   if (!existsSync(DIST)) check('the built bundle is present', false, `${DIST} is absent: run bun run build.ts, then this proof again`)
-  else if (process.platform === 'win32') console.log('  [SKIP] this proof drives the macOS and Linux road; the Windows road has its own proofs')
+  else if (process.platform === 'win32') noteProofSkip('profile-environment', 'this proof drives the macOS and Linux road; the Windows road has its own proofs')
   else {
     await fromATerminal()
     await byTheDaemon()

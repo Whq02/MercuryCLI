@@ -8,6 +8,7 @@ import { distBuildInputs } from '../lib/distProvenance.ts'
 import { hostLauncher } from '../lib/hostLauncher.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
+import { skipProof } from '../lib/captureDriver.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const DIST = join(ROOT, 'dist')
@@ -19,8 +20,7 @@ const check = (label: string, ok: boolean, detail = ''): void => {
 }
 
 if (process.platform === 'win32') {
-  console.log('  [SKIP] a Nix profile is a POSIX thing: Nix installs Mercury on Linux and macOS')
-  process.exit(0)
+  skipProof('nix-profile-link', 'a Nix profile is a POSIX thing: Nix installs Mercury on Linux and macOS')
 }
 if (!existsSync(join(DIST, 'mercury.mjs')) || distBuildInputs(ROOT).stale) {
   console.log(`  [FAIL] ${join(DIST, 'mercury.mjs')} is absent or older than its sources: run bun run build.ts, then this proof again`)
@@ -28,8 +28,7 @@ if (!existsSync(join(DIST, 'mercury.mjs')) || distBuildInputs(ROOT).stale) {
 }
 const launcher = hostLauncher()
 if (launcher.state !== 'built') {
-  console.log(`  [SKIP] ${launcher.skip}`)
-  process.exit(0)
+  skipProof('nix-profile-link', launcher.skip)
 }
 
 const { version } = JSON.parse(readFileSync(join(DIST, 'manifest.json'), 'utf8')) as { version: string }

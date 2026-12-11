@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { builtDist } from '../lib/builtProduct.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
+import { skipProof } from '../lib/captureDriver.ts'
 
 const FIXTURE = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'cloud-sshd')
 let failures = 0
@@ -18,8 +19,7 @@ const check = (label: string, ok: boolean, detail: unknown): void => {
 
 const available = spawnSync('docker', ['info', '--format', '{{.ServerVersion}}'], { encoding: 'utf8', timeout: 30_000 })
 if (available.status !== 0) {
-  console.log(`  [SKIP] llmhost rental host key: Docker is not reachable (${(available.error ? String(available.error) : available.stderr || available.stdout).trim().split('\n')[0] ?? 'no answer'})`)
-  process.exit(0)
+  skipProof('llmhost-rental-host-key', `Docker is not reachable (${(available.error ? String(available.error) : available.stderr || available.stdout).trim().split('\n')[0] ?? 'no answer'})`)
 }
 
 const docker = (...args: string[]): string => execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()

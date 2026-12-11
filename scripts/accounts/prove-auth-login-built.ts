@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { builtAuthLogin, startAnthropicStandIn } from '../lib/builtProduct.ts'
 import { rootVars, textOf, visitAsTab, type TabVisit } from '../lib/signInTab.ts'
+import { skipProof } from '../lib/captureDriver.ts'
 
 const FIX = 'change the save step `mercury auth login` hands the flow (`settle` in authLogin, src/commands/verbs/auth.ts) or the flow that awaits it (src/models/sign-in/oauth/index.ts); the head and ground come from signInPageLook in src/screen/widgets/signInPageLook.ts'
 
@@ -15,8 +16,7 @@ function check(label: string, ok: boolean, detail = '', fix = FIX): void {
 }
 
 if (process.platform === 'win32') {
-  console.log('  SKIP — the browser this proof hands the product is a POSIX shell script; the loopback rows of scripts/accounts/prove-sign-in-listeners-answer.ts cover Windows')
-  process.exit(0)
+  skipProof('auth-login-built', 'the browser this proof hands the product is a POSIX shell script; the loopback rows of scripts/accounts/prove-sign-in-listeners-answer.ts cover Windows')
 }
 
 const standIn = startAnthropicStandIn()

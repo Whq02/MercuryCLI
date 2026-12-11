@@ -6,6 +6,7 @@ import { builtDist } from '../lib/builtProduct.ts'
 import { accountLinks, LINK_PRIVILEGE } from '../lib/cloneRoad.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { judgeToolCases, type ToolCall, type ToolCase as Case, type ToolVerdict } from '../lib/toolVerdicts.ts'
+import { noteProofSkip } from '../lib/captureDriver.ts'
 
 const FIX = 'the permission engine gave the wrong verdict here; change runtimeWritePath or runtimeProcessRefusal in src/permissions/rules/runtimeProtection.ts (write paths, kill and delete commands) or the shell checks in src/permissions/rules/shell-protected-paths/selfProtection.ts'
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'runtime-floor-')))
@@ -50,7 +51,7 @@ if (accountLinks(project)) {
   paths.push(join(project, 'linked-missing'), join(project, 'linked-missing-two'))
 } else {
   skipped++
-  console.log(`[SKIP] runtime writes through the file links linked-missing and linked-missing-two: ${LINK_PRIVILEGE}`)
+  noteProofSkip('runtime-self-protection', `runtime writes through the file links linked-missing and linked-missing-two: ${LINK_PRIVILEGE}`)
 }
 const foreign = ['/mnt/c/Users/Fixture/.mercury/runtime/current', '/c/Users/Fixture/.mercury/runtime/current']
 const changes = [

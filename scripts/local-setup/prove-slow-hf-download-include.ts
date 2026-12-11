@@ -8,12 +8,12 @@ import { builtDist } from '../lib/builtProduct.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { hfVenvSteps } from '../../src/models/hosting/bank.ts'
+import { skipProof } from '../lib/captureDriver.ts'
 
 if (process.platform !== 'win32') {
   const probe = spawnSync('python3', ['-I', '-c', 'import ensurepip'], { encoding: 'utf8', timeout: 15_000 })
   if (probe.status !== 0) {
-    console.log(`  [SKIP] hf download include: python3 ensurepip/venv is unavailable on this host (${(probe.stderr || probe.stdout || String(probe.error ?? '')).trim().split('\n')[0] ?? 'no ensurepip'})`)
-    process.exit(0)
+    skipProof('hf-download-include', `python3 ensurepip/venv is unavailable on this host (${(probe.stderr || probe.stdout || String(probe.error ?? '')).trim().split('\n')[0] ?? 'no ensurepip'})`)
   }
 }
 

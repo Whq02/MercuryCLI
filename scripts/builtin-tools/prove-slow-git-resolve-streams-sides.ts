@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { chmodSync, closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { gitClient, gitFixture } from './gitFixture.ts'
+import { noteProofSkip } from '../lib/captureDriver.ts'
 
 let checks = 0
 let failures = 0
@@ -78,7 +79,7 @@ const deflate = "let first = null\nprocess.stdin.on('data', chunk => { if (first
   } finally { await client?.close(); world.dispose() }
 }
 
-if (process.platform === 'win32') console.log('[SKIP] a resolve whose git is ended by a signal — the fixture reads its parent from a POSIX shell')
+if (process.platform === 'win32') noteProofSkip('git-resolve-streams-sides', 'a resolve whose git is ended by a signal — the fixture reads its parent from a POSIX shell')
 else {
   const { world, filter } = conflicted('git-streams-cut-', 'cut.dat')
   let client: Awaited<ReturnType<typeof gitClient>> | undefined

@@ -7,6 +7,7 @@ import { withFixtureRunner } from '../lib/builtProduct.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { slashed } from '../lib/platformPath.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
+import { noteProofSkip } from '../lib/captureDriver.ts'
 
 type Shell = 'posix' | 'powershell' | 'cmd'
 type Road = { shell: Shell; command: string; walks: boolean; gnuFindOnly?: true }
@@ -162,7 +163,7 @@ try {
   section("§1 each road, run for real by its own shell in the worktree: what is left of the main checkout's node_modules")
   for (const road of ROADS) {
     if (!runs(road.shell)) {
-      console.log(`  [SKIP] ${road.shell} ${road.command} — no ${road.shell === 'cmd' ? 'cmd.exe' : 'PowerShell'} here`)
+      noteProofSkip('linked-folder-delete', `${road.shell} ${road.command} — no ${road.shell === 'cmd' ? 'cmd.exe' : 'PowerShell'} here`)
       continue
     }
     lay()
@@ -181,7 +182,7 @@ try {
   )
 
   section('§3 the same through the PowerShell tool (its opt-in, MERCURY_USE_POWERSHELL_TOOL): its own spellings, and cmd under cmd /c')
-  if (!windows) console.log('  [SKIP] the PowerShell tool is the Windows shell here')
+  if (!windows) noteProofSkip('linked-folder-delete', 'the PowerShell tool is the Windows shell here')
   else await asked('PowerShell', ROADS.filter(road => road.shell !== 'posix').map(road => ({ road, command: road.shell === 'cmd' ? `cmd /c ${road.command}` : road.command })), { MERCURY_USE_POWERSHELL_TOOL: '1' })
 
   section('§4 the remedy each refusal names, run for real, removes the link and leaves the source whole')

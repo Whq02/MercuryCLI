@@ -5,6 +5,7 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { skipProof } from '../lib/captureDriver.ts'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const TARGET = 'macos-arm64'
@@ -29,8 +30,7 @@ const finish = (scratch?: string): never => {
 
 console.log(`release-local — the release workflow's package, verify and bridge steps on this machine, for ${TARGET}, unsigned by decision`)
 if (process.platform !== 'darwin' || process.arch !== 'arm64') {
-  console.log(`  [SKIP] ${TARGET} is built natively on an Apple silicon Mac (host ${process.platform}/${process.arch})`)
-  process.exit(0)
+  skipProof('release-local', `${TARGET} is built natively on an Apple silicon Mac (host ${process.platform}/${process.arch})`)
 }
 const sha256File = (p: string): string => createHash('sha256').update(readFileSync(p)).digest('hex')
 const git = (cwd: string, args: string[]): string =>

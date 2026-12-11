@@ -63,12 +63,22 @@ drive_member_run() {
   local limit=900
   [ "$(drive_member_tier "$name")" = fast ] && limit="${MERCURY_SUITE_SECONDS:-10}"
   start=("$bun" "$root/scripts/lib/timeLimit.ts" "$limit" "${start[@]}")
+  local note left why
+  note=$(mktemp "${TMPDIR:-/tmp}/proof-skip.XXXXXX") && start=(env "MERCURY_SUITE_SKIP_NOTE=$note" "${start[@]}")
   printf '── %s: %s\n' "$suite" "$name${rest:+ $rest}"
   "${start[@]}" ${words[@]+"${words[@]}"} || rc=$?
   if [ "$rc" = 0 ] && [ -n "${MERCURY_GATE_FEATURE_TRACE_DIR:-}" ]; then
     printf 'complete\t%s\n' "$trace_proof" >>"$MERCURY_FEATURE_TRACE" || return 1
   fi
   printf '── %s  %ss rc=%s\n' "$p" "$(( SECONDS - t0 ))" "$rc"
+  if [ "$rc" = 0 ] && [ -s "$note" ]; then
+    left=part
+    grep -q '^whole' "$note" && left=whole
+    why=$(grep -m 1 "^$left" "$note" | cut -f 2-)
+    if [ "$left" = whole ]; then printf '⏭  %s skipped — %s\n' "$p" "$why"; else printf '⏭  %s left a part out — %s\n' "$p" "$why"; fi
+    [ -n "${MERCURY_SUITE_SKIPS:-}" ] && printf '%s\t%s\t%s\n' "$left" "$p" "$why" >>"$MERCURY_SUITE_SKIPS"
+  fi
+  [ -n "$note" ] && rm -f "$note"
   if [ -n "$skip" ] && [ "$rc" = "$skip" ]; then
     printf '⏭  %s SKIP — machine gate honoured (exit %s is the skip code of %s)\n' "$name" "$rc" "$suite"
     return 0

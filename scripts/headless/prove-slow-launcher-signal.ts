@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path'
 import { startFixtureApi } from '../lib/fixtureApi.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { hostLauncher } from '../lib/hostLauncher.ts'
+import { skipProof } from '../lib/captureDriver.ts'
 
 const at = process.argv.indexOf('--dist')
 const distArg = resolve(at < 0 ? join(import.meta.dir, '../../dist') : process.argv[at + 1]!)
@@ -22,9 +23,7 @@ const legs: Leg[] = legOf === undefined ? ['TERM', 'KILL'] : [legOf.slice('--leg
 const launcher = hostLauncher()
 if (process.platform === 'win32' || launcher.state !== 'built') {
   const why = launcher.state === 'built' ? 'the signals under proof are POSIX signals; a Windows install starts through mercury.cmd' : launcher.skip
-  for (const leg of legs) console.log(`SKIP ${leg}: ${why}`)
-  console.log(`${legs.length} skipped`)
-  process.exit(0)
+  skipProof('launcher-signal', `${legs.join(' and ')}: ${why}`)
 }
 
 const work = realpathSync(mkdtempSync(join(tmpdir(), 'launcher-signal-')))

@@ -5,7 +5,7 @@ import { createServer } from 'node:http'
 import { createServer as createProbeServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import * as path from 'node:path'
-import { captureEngineEntry, resolveCaptureDriver, vshotBudgetMs } from '../lib/captureDriver.ts'
+import { captureEngineEntry, resolveCaptureDriver, skipProof, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
 import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
@@ -62,8 +62,7 @@ if (!existsSync(DIST)) {
 }
 const found = resolveCaptureDriver()
 if (found.kind !== 'posix-pty') {
-  console.log(`SKIP the drive needs the POSIX capture engine: ${found.kind === 'unavailable' ? found.reason : found.kind}`)
-  process.exit(0)
+  skipProof('gemini-guided-signin-drive', `the drive needs the POSIX capture engine: ${found.kind === 'unavailable' ? found.reason : found.kind}`)
 }
 const driver = found
 const loopbackFree = await new Promise<boolean>(resolve => {
@@ -72,8 +71,7 @@ const loopbackFree = await new Promise<boolean>(resolve => {
   probe.listen(LOOPBACK_PORT, '127.0.0.1', () => probe.close(() => resolve(true)))
 })
 if (!loopbackFree) {
-  console.log(`SKIP the Google sign-in's loopback port ${LOOPBACK_PORT} is held by another process on this box; the drive cannot complete a sign-in here`)
-  process.exit(0)
+  skipProof('gemini-guided-signin-drive', `the Google sign-in's loopback port ${LOOPBACK_PORT} is held by another process on this box; the drive cannot complete a sign-in here`)
 }
 
 type Grid = Array<Array<{ c: string }>>

@@ -2,7 +2,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { spawn } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { delimiter, join, resolve } from 'node:path'
-import { captureEngineEntry, resolveCaptureDriver, vshotBudgetMs, type AvailableCaptureDriver } from '../lib/captureDriver.ts'
+import { captureEngineEntry, resolveCaptureDriver, skipProof, vshotBudgetMs, type AvailableCaptureDriver } from '../lib/captureDriver.ts'
 import { describeCapturePreflight, preflightCaptureDriver } from '../lib/capturePreflight.ts'
 import { resolveExecutionProfile } from '../lib/executionProfile.ts'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
@@ -44,8 +44,7 @@ export function requireCaptureDriver(suite: string): AvailableCaptureDriver {
       console.error(`  [FAIL] the hosted gate cannot capture — ${reason}`)
       process.exit(1)
     }
-    console.log(`__SUITE_SKIPPED ${suite}: ${reason}`)
-    process.exit(0)
+    return skipProof(suite, reason)
   }
   if (driver.kind === 'unavailable') return refuse(`${driver.reason} (${driver.remedy})`)
   if (driver.kind !== 'posix-pty') return refuse(`the ${driver.kind} capture driver is not driven by this suite`)

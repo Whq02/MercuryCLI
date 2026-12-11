@@ -3,7 +3,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import * as path from 'node:path'
-import { captureEngineEntry, resolveCaptureDriver, vshotBudgetMs } from '../lib/captureDriver.ts'
+import { captureEngineEntry, resolveCaptureDriver, skipProof, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
 import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
@@ -49,8 +49,7 @@ if (!existsSync(DIST)) {
 }
 const found = resolveCaptureDriver()
 if (found.kind !== 'posix-pty') {
-  console.log(`SKIP the drive needs the POSIX capture engine: ${found.kind === 'unavailable' ? found.reason : found.kind}`)
-  process.exit(0)
+  skipProof('status-card-ci-drive', `the drive needs the POSIX capture engine: ${found.kind === 'unavailable' ? found.reason : found.kind}`)
 }
 const driver = found
 

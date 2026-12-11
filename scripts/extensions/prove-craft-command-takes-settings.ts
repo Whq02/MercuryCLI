@@ -10,10 +10,10 @@ import { PassThrough } from 'node:stream'
 import { pathToFileURL } from 'node:url'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { shippedExtension } from '../lib/shippedExtension.ts'
+import { skipProof } from '../lib/captureDriver.ts'
 
 if (process.platform === 'win32') {
-  console.log('prove-craft-command-takes-settings: [SKIP] the stand-in command server is a POSIX script')
-  process.exit(0)
+  skipProof('craft-command-takes-settings', 'the stand-in command server is a POSIX script')
 }
 
 type Schema = Record<string, unknown>

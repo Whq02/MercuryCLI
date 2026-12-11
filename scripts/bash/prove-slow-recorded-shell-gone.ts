@@ -6,6 +6,7 @@ import { dirname, join, resolve } from 'node:path'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
 import { startFixtureApi, type FixtureApi, type ScriptedTurn } from '../lib/fixtureApi.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
+import { noteProofSkip } from '../lib/captureDriver.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const distAt = process.argv.indexOf('--dist')
@@ -44,7 +45,7 @@ const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'recorded-shell-gone-'))
 try {
   const platform = `${process.platform === 'darwin' ? 'darwin' : 'linux'}-${process.arch === 'arm64' ? 'arm64' : 'x64'}`
   const from = dirname(DIST)
-  if (process.platform === 'win32') console.log('  [SKIP] this proof drives the macOS and Linux road; the Windows road has its own proofs')
+  if (process.platform === 'win32') noteProofSkip('recorded-shell-gone', 'this proof drives the macOS and Linux road; the Windows road has its own proofs')
   else if (!existsSync(DIST)) check('the built bundle is present', false, `${DIST} is absent: run bun run build.ts, then this proof again`)
   else if (!existsSync(join(from, 'vendor', 'bash', platform, 'bash'))) check('the bundle under proof carries the bash pack', false, 'build the pack (bun run scripts/vendor/build-bash.ts), rebuild the bundle (bun run build.ts) and run this proof again')
   else {

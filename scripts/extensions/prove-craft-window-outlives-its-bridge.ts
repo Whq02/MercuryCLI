@@ -11,10 +11,10 @@ import { endStdioTree } from '../../src/integrations/mcp/client/transports.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { shippedExtension } from '../lib/shippedExtension.ts'
+import { skipProof } from '../lib/captureDriver.ts'
 
 if (process.platform === 'win32') {
-  console.log('prove-craft-window-outlives-its-bridge: [SKIP] the POSIX process tree; Windows ends a tree with taskkill')
-  process.exit(0)
+  skipProof('craft-window-outlives-its-bridge', 'the POSIX process tree; Windows ends a tree with taskkill')
 }
 
 const CAUSE = 'a Craft window is launched by its bridge; Mercury ends the bridge with its whole tree when it closes, reconnects or restarts the link, so the window must start outside that tree: launchApp in src/integrations/extensions/bundled/shared/launch.mjs'

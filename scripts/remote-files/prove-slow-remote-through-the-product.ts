@@ -8,6 +8,7 @@ import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { localTransportUnavailable, remoteWorld, sshdUnavailable, underScratchHome, type RemoteWorld } from './remoteKit.ts'
 import { vendoredNodeIn } from '../lib/vendoredNode.ts'
+import { noteProofSkip } from '../lib/captureDriver.ts'
 
 const HOME = underScratchHome(import.meta.path)
 const DIST = process.env.REMOTE_KIT_DIST ?? join(import.meta.dir, '..', '..', 'dist', 'mercury.mjs')
@@ -180,7 +181,7 @@ try {
     for (const transport of ['sshd', 'local'] as const) {
       const unavailable = transport === 'local' ? localTransportUnavailable() : sshdUnavailable()
       if (unavailable !== null) {
-        console.log(`  [SKIP] the ${transport} transport: ${unavailable}`)
+        noteProofSkip('remote-through-the-product', `the ${transport} transport: ${unavailable}`)
         continue
       }
       const world = await remoteWorld(transport, PORT, { clientHome: HOME })

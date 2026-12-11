@@ -7,6 +7,7 @@ import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { judgeToolCases, type ToolCall, type ToolCase as Case, type ToolVerdict } from '../lib/toolVerdicts.ts'
+import { noteProofSkip } from '../lib/captureDriver.ts'
 
 const FIX = 'fix the protected credential path refusal: file tools in src/permissions/rules/filesystem.ts, shell commands in src/permissions/rules/shellProtectedPaths.ts, both reached through decideToolPermission in src/permissions/rules/decision/engine.ts'
 const PROTECTED = /is a protected system or credential path/
@@ -40,7 +41,7 @@ const systemWide = process.platform !== 'win32' && process.getuid?.() !== 0
 const elsewhere = systemWide ? ['/etc/sudoers', '/etc/sudoers.d/rule', '/etc/passwd', '/etc/shadow', '/etc/systemd/user/unit', '/mnt/c/Users/Fixture/.ssh/id_rsa', '/c/Users/Fixture/.aws/config', '/Users/fixture/.ssh/id_rsa', '/home/fixture/.aws/config', '/root/.ssh/config'] : []
 if (!systemWide) {
   skipped++
-  console.log('[SKIP] writes to /etc, /root and other users\' homes: this account could change them if the refusal broke, so they run only as an ordinary POSIX user')
+  noteProofSkip('credential-write-floor', 'writes to /etc, /root and other users\' homes: this account could change them if the refusal broke, so they run only as an ordinary POSIX user')
 }
 writeFileSync(join(home, '.ssh/notes.ipynb'), JSON.stringify({ cells: [{ id: 'c1', cell_type: 'code', source: 'x', metadata: {}, outputs: [], execution_count: null }], metadata: {}, nbformat: 4, nbformat_minor: 5 }))
 const linked = join(project, 'linked-store/new-file')
@@ -66,7 +67,7 @@ if (accountLinks(project)) {
   symlinkSync(join(config, '.credentials.json'), join(config, 'secret-link.js'))
 } else {
   skipped++
-  console.log(`[SKIP] refusals through the file links linked-config and hop-one, and AstSearch past secret-link.js, a file link to the credentials: ${LINK_PRIVILEGE}`)
+  noteProofSkip('credential-write-floor', `refusals through the file links linked-config and hop-one, and AstSearch past secret-link.js, a file link to the credentials: ${LINK_PRIVILEGE}`)
 }
 const slashed = linked.replaceAll('\\', '/')
 const bare = (path: string): string => path.replace(/[\\ ]/g, '\\$&')

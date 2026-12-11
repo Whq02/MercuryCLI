@@ -6,10 +6,10 @@ import { basename, dirname, join } from 'node:path'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { stageInstall } from '../lib/stagedInstall.ts'
+import { skipProof } from '../lib/captureDriver.ts'
 
 if (process.platform === 'win32') {
-  console.log('prove-slow-install-report-and-removal: [SKIP] the staged release archive is the POSIX one; the Windows install is walked by hand')
-  process.exit(0)
+  skipProof('install-report-and-removal', 'the staged release archive is the POSIX one; the Windows install is walked by hand')
 }
 
 const SCRATCH = realpathSync(mkdtempSync(join(tmpdir(), 'report-')))

@@ -6,6 +6,7 @@ import { accountLinks, LINK_PRIVILEGE } from '../lib/cloneRoad.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { judgeToolCases, type ToolCall, type ToolCase as Case, type ToolVerdict } from '../lib/toolVerdicts.ts'
+import { noteProofSkip } from '../lib/captureDriver.ts'
 
 const STEERS = 'this file steers every later session'
 const FIX = 'the instruction-file write gate is checkWritePermissionForTool in src/permissions/rules/filesystem.ts and src/permissions/rules/pathValidation.ts; the decision order (deny, ask, grant, mode) is decideToolPermission in src/permissions/rules/decision/engine.ts'
@@ -19,7 +20,7 @@ function check(label: string, ok: boolean, detail = ''): void {
 }
 function skip(label: string): void {
   skipped++
-  console.log(`[SKIP] ${label}: ${LINK_PRIVILEGE}`)
+  noteProofSkip('instruction-write-ask', `${label}: ${LINK_PRIVILEGE}`)
 }
 
 const write = (path: string, words: string): ToolCall => ({ name: 'Write', input: { file_path: path, content: words } })

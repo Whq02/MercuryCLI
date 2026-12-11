@@ -4,6 +4,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { removeScratch } from '../lib/removeScratch.ts'
+import { noteProofSkip } from '../lib/captureDriver.ts'
 
 const REPO = join(import.meta.dir, '..', '..')
 const BIN = join(REPO, 'dist', 'mercury.mjs')
@@ -150,7 +151,7 @@ try {
   const git = (args: string[]): boolean => spawnSync('git', args, { cwd: REPO_CWD, env: gitEnv, stdio: 'ignore' }).status === 0
   const repoReady = git(['init', '-q']) && (writeFileSync(join(REPO_CWD, 'README'), 'proof\n'), git(['add', 'README'])) && git(['-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'proof'])
   if (!repoReady) {
-    console.log('  [SKIP] git unavailable — the checkout leg needs a real repo')
+    noteProofSkip('cli-verbs-exit', 'git unavailable — the checkout leg needs a real repo')
   } else {
     seedFirstRun(HOME, [REPO_CWD])
     const v7 = await new Promise<Outcome>(resolvePromise => {
@@ -195,7 +196,7 @@ try {
     check('the pre-fix bundle is HELD past the bound by its warm-up socket', !p2.exited, withVerbHint(!p2.exited, shape(p2), 'MERCURY_BASE_DIST must point at a dist built before the fix, so rebuild the base commit there'))
     check('…and it is the one that connected to the origin', accepts() === before + 1, withVerbHint(accepts() === before + 1, `accepts=${accepts()}`, 'the base bundle held past the bound without connecting to the origin, so MERCURY_BASE_DIST is not the warm-up bundle this poison expects'))
   } else {
-    console.log('  [SKIP] MERCURY_BASE_DIST unset — the base dist shape measured 11 s over http, 31 s over https')
+    noteProofSkip('cli-verbs-exit', 'MERCURY_BASE_DIST unset — the base dist shape measured 11 s over http, 31 s over https')
   }
 } finally {
   blackHole.kill('SIGKILL')

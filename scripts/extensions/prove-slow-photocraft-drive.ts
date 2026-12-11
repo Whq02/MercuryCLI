@@ -10,6 +10,7 @@ import { createInterface } from 'node:readline'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import sharp from 'sharp'
 import { shippedExtension } from '../lib/shippedExtension.ts'
+import { skipProof } from '../lib/captureDriver.ts'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const option = (name: string) => { const i = process.argv.indexOf(name); return i < 0 ? undefined : process.argv[i + 1] }
@@ -28,8 +29,7 @@ const delivered = shippedExtension('photocraft', join(scratch, 'extension'))
 const { adapter } = await import(pathToFileURL(join(delivered, 'server/install.mjs')).href)
 const { installPinned, checkInstall, planInstall, hostPlatform } = await import(pathToFileURL(join(delivered, 'shared/install.mjs')).href)
 if (!adapter.pins[0]?.platforms[hostPlatform()]) {
-  console.log(`prove-slow-photocraft-drive: [SKIP] ${adapter.title} has no release for ${hostPlatform()}`)
-  process.exit(0)
+  skipProof('photocraft-drive', `${adapter.title} has no release for ${hostPlatform()}`)
 }
 const env = { ...process.env, HOME: dirs.home, USERPROFILE: dirs.home, XDG_CONFIG_HOME: dirs.config, XDG_STATE_HOME: dirs.config, APPDATA: dirs.config, LOCALAPPDATA: dirs.config, PHOTOCRAFT_CONFIG_DIR: dirs.config, TMPDIR: dirs.tmp, TMP: dirs.tmp, TEMP: dirs.tmp, MERCURY_CONFIG_DIR: join(scratch, 'mercury-config'), MERCURY_EXTENSION_DATA: dirs.data }
 const report: any = { platform: `${process.platform}-${process.arch}`, checks: [] }

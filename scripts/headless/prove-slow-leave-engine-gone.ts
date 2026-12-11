@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { vendoredNodeIn } from '../lib/vendoredNode.ts'
+import { skipProof } from '../lib/captureDriver.ts'
 
 const REPO = join(import.meta.dir, '..', '..')
 const argAfter = (flag: string): string | undefined => {
@@ -12,8 +13,7 @@ const argAfter = (flag: string): string | undefined => {
 }
 const DIST = resolve(argAfter('--dist') ?? join(REPO, 'dist', 'mercury.mjs'))
 if (!existsSync(DIST)) {
-  console.log(`  [SKIP] ${DIST} absent — build first`)
-  process.exit(0)
+  skipProof('leave-engine-gone', `${DIST} absent — build first`)
 }
 console.log(`build under proof: ${DIST}`)
 const VENDORED_NODE = vendoredNodeIn(join(DIST, '..'))

@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
+import { noteProofSkip } from '../lib/captureDriver.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const LOCK = join(ROOT, 'vendor', 'js-debug.lock.json')
@@ -89,7 +90,7 @@ if (existsSync(join(EXTRACT, '.vendor-manifest.json'))) {
   check('server entry present', existsSync(join(EXTRACT, lock.serverEntry)))
   check('licence preserved', existsSync(join(EXTRACT, 'LICENSE')))
 } else {
-  console.log('  [SKIP — LOUD] no local vendor cache; run: bun run scripts/vendor/fetch-js-debug.ts')
+  noteProofSkip('jsdebug-vendor', 'no local vendor cache; run: bun run scripts/vendor/fetch-js-debug.ts')
   failures++
 }
 
@@ -126,7 +127,7 @@ if (existsSync(DIST_MANIFEST)) {
     check('not-vendored carries the remedy', typeof m.jsDebug?.remedy === 'string' && m.jsDebug.remedy.includes('fetch-js-debug'), 'build.ts must write a jsDebug.remedy naming fetch-js-debug into dist/manifest.json')
   }
 } else {
-  console.log('  [SKIP — LOUD] no dist/manifest.json; build first.')
+  noteProofSkip('jsdebug-vendor', 'no dist/manifest.json; build first.')
   failures++
 }
 
@@ -211,7 +212,7 @@ if (existsSync(join(EXTRACT, '.vendor-manifest.json'))) {
   )
   check('the shared cache still passes --check', recheck.status === 0, (recheck.stderr || '').slice(0, 200) + ' — the shared vendor/js-debug cache was damaged; re-run bun run scripts/vendor/fetch-js-debug.ts')
 } else {
-  console.log('  [SKIP — LOUD] no local vendor cache; the mismatch arm needs it.')
+  noteProofSkip('jsdebug-vendor', 'no local vendor cache; the mismatch arm needs it.')
   failures++
 }
 

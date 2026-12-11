@@ -8,12 +8,12 @@ import { join, resolve } from 'node:path'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { outcomesInTurnOrder, promptOutcome } from '../lib/rows.ts'
 import { hostRunner } from '../lib/runnerHost.ts'
+import { skipProof } from '../lib/captureDriver.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const DIST = join(ROOT, 'dist', 'mercury.mjs')
 if (!existsSync(DIST)) {
-  console.log('  [SKIP] dist/mercury.mjs absent — build first (the gate prebuilds)')
-  process.exit(0)
+  skipProof('flow-leftover-ask', 'dist/mercury.mjs absent — build first (the gate prebuilds)')
 }
 const nodeBin = Bun.which('node')
 if (!nodeBin) {
