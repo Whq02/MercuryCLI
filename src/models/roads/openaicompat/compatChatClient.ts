@@ -139,6 +139,7 @@ export interface CompatCompletedToolCall {
 export type CompatStreamEvent =
   | { type: 'served-model'; model: string }
   | { type: 'reasoning-delta'; text: string }
+  | { type: 'reasoning-details'; details: unknown[] }
   | { type: 'reasoning-withheld'; signature: string }
   | { type: 'text-delta'; text: string }
   | { type: 'tool-call-fragment'; index: number; id?: string; name?: string; argumentsFragment: string }
@@ -1157,6 +1158,7 @@ function decodeChunk(parsed: unknown, toolAcc: Map<number, ToolCallAccumulator>,
       if (text !== '') out.push({ type: 'reasoning-delta', text })
     }
   }
+  if (Array.isArray(delta?.reasoning_details) && delta.reasoning_details.length > 0) out.push({ type: 'reasoning-details', details: delta.reasoning_details })
   const content = delta?.content
   if (typeof content === 'string' && content !== '') {
     out.push({ type: 'text-delta', text: content })

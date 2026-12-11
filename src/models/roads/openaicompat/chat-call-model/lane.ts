@@ -134,6 +134,7 @@ export interface CompatLaneProfile {
   }): Record<string, unknown>
   keepsReasoningHistory?(wireModel: string, thinkingEnabled?: boolean): boolean
   keepsReasoningOnContinuations?(wireModel: string): boolean
+  replaysReasoningDetails?: true
   keepsReasoningThroughEdits?(wireModel: string): boolean
   neverSends?: readonly string[]
   noteServedModel?(requested: string, served: string, credential: CompatCredential): void
