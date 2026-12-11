@@ -34,6 +34,10 @@ run beneath the language and title.
 - **An idle kernel is reaped** after fifteen minutes. The next cell in that
   language starts a fresh runtime and its result says so; re-run the setup
   cell first.
+- **A new kernel says it is new.** When a cell starts a kernel in a session
+  that has already run cells in that language, as the first cell after a
+  resume does, its result carries a `[note]` line saying that earlier cells'
+  variables are gone; re-run the setup cell first.
 - **A cancelled cell.** A timeout or a stop from you interrupts the
   kernel; Python keeps its state, the JavaScript kernel is recreated, and
   the result says which and is marked as an error.
@@ -107,6 +111,56 @@ from a cell is refused. JavaScript awaits it; Python also accepts keyword
 arguments. The result lists the title, version and local URL, plus `ask` when
 supplied. The model calls `sample()` only when you ask to see a page; see
 [Samples](SAMPLES.md).
+
+## Code mode
+
+Code mode is a way of working chosen for a whole session. In it the model
+writes work that takes many tool calls as one cell: the cell makes the
+calls, in parallel where they are independent and chained where one needs
+another's result, and prints only the answer. It is for work of many calls:
+a search across a tree, the same edit in many files, a result of which only
+a part is wanted. It is not for a single act: one small read or one edit is
+still a direct call. Every tool stays available, and a call a cell makes
+obeys the session's permission mode exactly as a direct call does.
+
+It is chosen at the start of a session:
+
+- **`/codemode`** (or `/code-mode`), typed before the session's first
+  request, turns it on, and typed again turns it off; `/codemode on` and
+  `/codemode off` say which. One line answers with the state. After the
+  first request the command changes nothing and says that code mode is
+  chosen at the start of a session and whether this session has it.
+- **`mercury --code-mode`** and **`mercury run --code-mode`** start a new
+  session in it. A resumed session keeps what it was started with; a run
+  that gives the flag to a session started without it says in one line
+  that the flag changed nothing.
+- **The SDKs** take `codeMode` (TypeScript) and `code_mode` (Python) among
+  their run options.
+
+The choice holds for the life of the session, across a resume, a
+compaction and a change of model. `/clear`, `/new` and `/reset` start a new
+session: it begins as the one it replaces was chosen and, having made no
+request yet, takes `/codemode` again. A crewmate that is offered `Eval` and
+is launched from a session in code mode works in code mode too.
+
+## What a cell did
+
+Each call a cell makes is kept with the cell's result in the session's
+record: the tool, what it was aimed at, how it ended and how long it took.
+
+- **The model** is sent the list when a cell fails, is cut, or a call in it
+  failed: a `[note] nested calls (…)` line names each call but a `read_file`
+  read, with its target and how it ended, and says which call was running
+  when a cell was cut. A cell that ends well sends its own print and the
+  count of its calls.
+- **In the window** the `Eval` row stays as it is. Opened with the key that
+  opens any folded row (`ctrl+o`), it lists the calls, one line each.
+- **On the `rows` stream and in the SDKs** each call is a `tool_call` row, a
+  `tool_start` row and a `tool_result` row under the `Eval` call, between
+  that call's own `tool_call` and `tool_result` rows. `parent_call_id`
+  names the call a row happened under: a crewmate's launch, or the Eval
+  call whose cell made the call. `input` is whole; a long `output` carries
+  its first and last text around a mark that says how much was left out.
 
 ## Results and budgets
 
