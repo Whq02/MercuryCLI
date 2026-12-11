@@ -7,6 +7,7 @@ argument-hint: "[library and task]"
 
 Use the extension's MCP tools, never another editing engine. Live `tools/list` and filtered `command_list` own the catalog; on conflict, discovery wins. Never invent ids or parameter keys.
 
+- This Mercury session holds one LightCraft session, your window or a headless one, and its crewmates share it. For a headless job while the window stays open, use a second Mercury window. Ending or reconnecting this link, or quitting Mercury, leaves the window open.
 - Library identity first: `command_run {id: "library.info"}` returns the persistent `path`; stop on mismatch and recheck after reconnecting. Photo IDs are local to one library — never switch libraries or import unasked folders.
 - Selection: `set_develop`, `crop` and `export` with an `id` replace the selection with that photo; `get_develop {id}` and `render_photo {id}` leave it alone. With Auto Sync on, `set_develop` changes every selected photo: inspect selection and Auto Sync before editing and re-read affected photos after (`develop.autoSync {}` toggles the mode and never reads it).
 - `import {paths, mode: "copy"}` imports only user-named files/folders (folders recurse); `move` deletes originals once catalogued and requires an explicit request.

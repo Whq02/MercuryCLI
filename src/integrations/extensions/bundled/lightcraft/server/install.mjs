@@ -1,10 +1,11 @@
-import { execFile, execFileSync, spawn } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createReadStream, readFileSync, mkdirSync, mkdtempSync, lstatSync } from 'node:fs'
-import { readFile, readdir, readlink, realpath, stat } from 'node:fs/promises'
+import { open, readFile, readdir, readlink, realpath, stat } from 'node:fs/promises'
 import { createConnection, createServer } from 'node:net'
 import { isAbsolute, join, resolve } from 'node:path'
 import { promisify } from 'node:util'
+import { launchApp } from '../shared/launch.mjs'
 import { powershellEnvironment } from '../shared/powershell.mjs'
 
 const exec = promisify(execFile)
@@ -234,17 +235,15 @@ export async function launch({ installation, endpoint, dataDir, input, signal })
   await new Promise((done, reject) => { reservation.once('error', reject); reservation.listen(port, '127.0.0.1', done) })
   await new Promise(done => reservation.close(done))
   signal?.throwIfAborted()
-  const child = spawn(installation.gui, ['--control', String(port), '--library', library], {
-    env: { ...process.env, ...privateEnvironment(dataDir) }, stdio: ['ignore', 'ignore', 'pipe'], windowsHide: false,
-  })
-  child.stderr?.on('data', bytes => process.stderr.write(bytes))
-  await new Promise((resolveSpawn, reject) => { child.once('spawn', resolveSpawn); child.once('error', reject) })
+  const environment = privateEnvironment(dataDir)
+  const log = await open(join(dataDir, 'lightcraft.log'), 'a', 0o600)
+  const app = await launchApp(installation.gui, ['--control', String(port), '--library', library], { output: log.fd, env: { ...process.env, ...environment } }).finally(() => log.close())
   const deadline = Date.now() + 30000
   let lastError
   while (Date.now() < deadline) {
     signal?.throwIfAborted()
-    if (child.exitCode !== null) throw new Error(`LightCraft exited before attachment (${child.exitCode}).`)
-    try { await probe({ installation, endpoint, dataDir, input, signal }); return child } catch (error) { lastError = error }
+    if (app.exited()) throw new Error('LightCraft exited before attachment.')
+    try { await probe({ installation, endpoint, dataDir, input, signal }); return } catch (error) { lastError = error }
     await new Promise(done => setTimeout(done, 200))
   }
   throw new Error(`LightCraft opened but could not be verified: ${lastError?.message}. The window was left open.`)

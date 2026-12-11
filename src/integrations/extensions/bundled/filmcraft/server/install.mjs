@@ -1,11 +1,12 @@
 import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { mkdir, open } from 'node:fs/promises'
-import { spawn, execFile, execFileSync } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { promisify } from 'node:util'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { controlSession, loopbackEndpoint, verifyListener } from '../shared/control.mjs'
+import { launchApp } from '../shared/launch.mjs'
 import { powershellEnvironment } from '../shared/powershell.mjs'
 
 const exec = promisify(execFile)
@@ -90,17 +91,13 @@ async function launch({ endpoint, installation, dataDir, signal, input }) {
   const token = newToken(dataDir)
   const log = await open(join(dataDir, 'filmcraft.log'), 'a', 0o600)
   const args = ['--control', String(port), '--data-dir', appData, ...(input.project ? [input.project] : ['--empty'])]
-  const child = spawn(installation.gui, args, { detached: true, stdio: ['ignore', log.fd, log.fd], env: { ...process.env, TMPDIR: temp, TMP: temp, TEMP: temp, FILMCRAFT_CONTROL_TOKEN: token, FILMCRAFT_CONTROL_PORT: undefined } })
-  await log.close()
-  let spawnError, last
-  child.on('error', error => { spawnError = error })
-  child.unref()
+  const app = await launchApp(installation.gui, args, { output: log.fd, env: { ...process.env, TMPDIR: temp, TMP: temp, TEMP: temp, FILMCRAFT_CONTROL_TOKEN: token, FILMCRAFT_CONTROL_PORT: undefined } }).finally(() => log.close())
+  let last
   const deadline = Date.now() + 30000
   while (Date.now() < deadline) {
     signal?.throwIfAborted()
-    if (spawnError) throw spawnError
-    if (child.exitCode !== null) throw new Error(`FilmCraft exited with code ${child.exitCode}`)
-    try { await probe({ endpoint, installation, dataDir, signal, input }); return child }
+    if (app.exited()) throw new Error('FilmCraft exited before its control connection was ready.')
+    try { await probe({ endpoint, installation, dataDir, signal, input }); return }
     catch (error) { if (signal?.aborted) throw error; last = error }
     await delay(200, undefined, { signal })
   }

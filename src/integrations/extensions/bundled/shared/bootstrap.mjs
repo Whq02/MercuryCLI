@@ -56,6 +56,7 @@ export async function runCraftBridge(adapter, options = {}) {
   const tools = bootstrapTools(adapter, plan), grants = new Set(), calls = new Map(), forwarded = new Map(), handlers = new Set()
   let initialize, child, attached, connection, upstreamInit, closing = false
   const privateId = `mercury-init-${randomUUID()}`
+  const oneSession = `This Mercury session holds one ${adapter.title} session, your window or a headless one, and its crewmates share it. For a headless job while the window stays open, use a second Mercury window.`
   const lineReader = createInterface({ input: inputStream, crlfDelay: Infinity })
 
   function endUpstream(note) {
@@ -68,12 +69,12 @@ export async function runCraftBridge(adapter, options = {}) {
     const mode = args.mode ?? 'attach'
     if (!['attach', 'launch', 'headless'].includes(mode)) throw new Error('Choose attach, launch or headless')
     if (child) {
-      if (mode !== 'attach' || connection.input.mode === 'headless' || (args.endpoint && args.endpoint !== connection.endpoint) || forwarded.size) throw new Error('A session is already active. Finish its requests and end this MCP session before choosing another.')
+      if (mode !== 'attach' || connection.input.mode === 'headless' || (args.endpoint && args.endpoint !== connection.endpoint) || forwarded.size) throw new Error(`${oneSession} To choose another here, finish its requests and end this MCP session; the window stays open.`)
       const context = { ...connection, input: { ...args, mode }, signal }
       const current = await adapter.probe(context)
       if (current?.identity !== adapter.id || current?.version !== adapter.version || !current?.project) throw new Error('Application identity, version or document could not be verified')
       attached = current; connection = context
-      return text(`Attached to ${adapter.title} ${adapter.version} — ${attached.project}.`)
+      return text(`Attached to ${adapter.title} ${adapter.version} — ${attached.project}. ${oneSession}`)
     }
     const checked = await checkInstall(adapter, { dataDir })
     if (checked.state !== 'installed') throw new Error(`${adapter.title} ${adapter.version} is not installed or failed verification. Use craft_install first.`)
@@ -81,10 +82,7 @@ export async function runCraftBridge(adapter, options = {}) {
     const endpoint = args.endpoint ?? `127.0.0.1:${adapter.defaultPort}`
     loopbackEndpoint(endpoint)
     const context = { endpoint, dataDir, signal, installation, input: { ...args, mode } }
-    if (mode === 'launch') {
-      const gui = await adapter.launch(context)
-      gui?.unref?.()
-    }
+    if (mode === 'launch') await adapter.launch(context)
     if (mode !== 'headless') {
       attached = await adapter.probe(context)
       if (attached?.identity !== adapter.id || attached?.version !== adapter.version || !attached?.project) throw new Error('Application identity, version or current document could not be verified')
@@ -129,7 +127,7 @@ export async function runCraftBridge(adapter, options = {}) {
     signal.throwIfAborted()
     send({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' })
     send({ jsonrpc: '2.0', method: 'notifications/resources/list_changed' })
-    return text(`${mode === 'headless' ? 'Headless session' : 'Attached to'} ${adapter.title} ${adapter.version} — ${attached.project}.`)
+    return text(mode === 'headless' ? `Headless session ${adapter.title} ${adapter.version} — ${attached.project}.` : `Attached to ${adapter.title} ${adapter.version} — ${attached.project}. ${oneSession}`)
   }
 
   async function handle(message) {

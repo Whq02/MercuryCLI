@@ -7,6 +7,7 @@ argument-hint: "[image-editing task]"
 
 Use PhotoCraft's MCP tools, never shell image tools or guessed GUI coordinates (“Crop the open PhotoCraft image and export a PNG” belongs here; “Trim the video timeline” does not). Live `tools/list` and `command_list` own the catalog; on conflict, discovery wins.
 
+- This Mercury session holds one PhotoCraft session, your window or a headless one, and its crewmates share it. For a headless job while the window stays open, use a second Mercury window. Ending or reconnecting this link, or quitting Mercury, leaves the window open.
 - Desktop and bridge share one active document (`session_list` and `doc_inspect` name it; recheck when the user changes tabs).
 - Target layers by `id` from `doc_inspect`; names repeat. Inspect selection, layers and history after material edits.
 - `command_list {filter}` rows give `params` (prose, not a schema), `enabled`, `disabledReason` and `needsDocument`; since 0.24.2 `{compact: true}` returns only `id`, `label` and `enabled`, and `{id}` one full row, so find the id compact, then read its row. Never invent ids or parameter keys. Before experimenting, run `command_run {id: "image.duplicate", params: {}}` and edit the copy.

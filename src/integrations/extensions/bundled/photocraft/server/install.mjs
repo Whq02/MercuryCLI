@@ -1,4 +1,4 @@
-import { spawn, execFileSync } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { constants, closeSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { createConnection, createServer } from 'node:net'
@@ -6,6 +6,7 @@ import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, parse } from 'node:path'
 import desktopLock from './photocraft.lock.json' with { type: 'json' }
 import { verifyListener } from '../shared/control.mjs'
+import { launchApp } from '../shared/launch.mjs'
 import { powershellEnvironment } from '../shared/powershell.mjs'
 
 const VERSION = '0.24.6'
@@ -187,17 +188,15 @@ export async function launch({ installation, endpoint, dataDir, input, signal })
   const env = { ...process.env, PHOTOCRAFT_CONFIG_DIR: config, TMPDIR: temp, TMP: temp, TEMP: temp }
   delete env.PHOTOCRAFT_CONTROL_TOKEN; delete env.PHOTOCRAFT_CONTROL_TOKEN_FILE; delete env.PHOTOCRAFT_CONTROL_PORT
   delete env.PHOTOCRAFT_AUTOMATION_READ_ROOT; delete env.PHOTOCRAFT_AUTOMATION_WRITE_ROOT
-  const child = spawn(installation.gui, args, { cwd: roots.readRoot, env, detached: true, stdio: 'ignore', windowsHide: false })
-  await new Promise((resolve, reject) => { child.once('spawn', resolve); child.once('error', () => reject(new Error('PhotoCraft could not be launched.'))) })
-  const record = { version: VERSION, endpoint, pid: child.pid, gui: installation.gui, guiSha256: sha(installation.gui), args, tokenFile, ...roots }
+  const app = await launchApp(installation.gui, args, { cwd: roots.readRoot, env }).catch(() => { throw new Error('PhotoCraft could not be launched.') })
+  const record = { version: VERSION, endpoint, pid: app.pid, gui: installation.gui, guiSha256: sha(installation.gui), args, tokenFile, ...roots }
   const pending = descriptorPath(dataDir) + '.pending'
   writeFileSync(pending, JSON.stringify(record), { mode: 0o600 }); renameSync(pending, descriptorPath(dataDir))
-  child.unref()
   const deadline = Date.now() + 20000
   while (Date.now() < deadline) {
     signal?.throwIfAborted()
-    if (child.exitCode !== null) throw new Error('PhotoCraft exited before its control connection was ready.')
-    try { await probe({ endpoint, dataDir, signal, installation, input }); return child }
+    if (app.exited()) throw new Error('PhotoCraft exited before its control connection was ready.')
+    try { await probe({ endpoint, dataDir, signal, installation, input }); return }
     catch (error) {
       if (signal?.aborted) throw error
       if (Date.now() >= deadline) break
