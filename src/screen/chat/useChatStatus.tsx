@@ -1,8 +1,9 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { usePublish } from '../effects/effects.js';
 import { MercuryTurnRollup } from './MercuryTurnRollup.js';
 import type { ToolUseConfirm } from '../../permissions/cards/PermissionRequest.js';
 import { SpinnerWithVerb } from '../spinner/Spinner.js';
+import { readWorkingWords, subscribeWorkingWords } from '../spinner/workingWords.js';
 import { CrewmateStatusRow } from '../spinner/CrewmateStatusRow.js';
 import { adoptSeatTurnStart } from '../spinner/seatClock.js';
 import { StreamingHoldRow } from '../spinner/StreamingHoldRow.js';
@@ -330,6 +331,7 @@ export function useChatStatusStrip({
   const viewStreamMode: SpinnerMode =
     seatLive.phase === 'thinking' ? 'thinking' : seatLive.phase === 'tool' ? 'tool-use' : seatLive.phase === 'compacting' || seatLive.phase === 'waiting' ? 'requesting' : 'responding';
   const viewCompacting = seatLive.phase === 'compacting';
+  const heldWords = useSyncExternalStore(subscribeWorkingWords, readWorkingWords);
   const responseLengthRef = useMemo(
     () => ({
       get current(): number {
@@ -399,7 +401,7 @@ export function useChatStatusStrip({
         liveTurnFactsRef={liveTurnFactsRef}
         overrideColor={null}
         overrideShimmerColor={null}
-        overrideMessage={compactStatus !== '' && compactStatus !== 'ready' ? compactStatus : viewCompacting ? FOLD_ROW_HEAD : null}
+        overrideMessage={compactStatus !== '' && compactStatus !== 'ready' ? compactStatus : viewCompacting ? FOLD_ROW_HEAD : heldWords}
         still={viewCompacting}
         spinnerSuffix={spinnerSuffix ?? null}
         hookWaitKeys={hookWaitKeys}

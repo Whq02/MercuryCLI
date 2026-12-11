@@ -31,6 +31,7 @@ const NOTE = 'The note of the close drive: the cell ran and printed 42.'
 const STARTED_FROM = 'Started from the note the last session left, written '
 const SHIFT_TAB = '\x1b[Z'
 const FLOW_ON = 'flow on'
+const WRITING_THE_NOTE = 'Writing a note for the next session'
 const NOTHING_ASKED = 'No note was kept: nothing has been asked in this session yet.'
 const STOPPED_BEFORE = 'No note was kept: stopped before it was written.'
 const AFTER_NOTE = 'AFTER-THE-NOTE-ANSWERED'
@@ -413,6 +414,7 @@ try {
   check(`in a session that has asked the model nothing, /handoff keeps nothing and says "${NOTHING_ASKED}"`, cell.frame('unasked').includes(NOTHING_ASKED), tail(cell.frame('unasked')))
   const afterTheNote = requestSaying('after note')
   check('the fresh session\'s first request carries the note with the time it was written, and the two lines of the session that left it, which ended as this one started and is not told of as a session still open', afterTheNote.includes(NOTE) && /## The note the last session left \(session \d+, written \d{4}-\d\d-\d\d \d\d:\d\d /.test(afterTheNote) && /The last session \(\d+\) ended as this one started, done\./.test(afterTheNote) && !afterTheNote.includes('Another session of this work has been live') && !afterTheNote.includes('without closing') && afterTheNote.includes('Its last request was \\"cell five\\".'), lineageOf(afterTheNote))
+  check(`while the note is asked for the working line reads "${WRITING_THE_NOTE}", and the fresh session's screen does not`, cell.frame('asking').includes(WRITING_THE_NOTE) && !cell.frame('born').includes(WRITING_THE_NOTE), `asking: ${tail(cell.frame('asking'))} · the fresh session: ${tail(cell.frame('born'))}`)
   check(`Esc while the note is asked for keeps nothing, says "${STOPPED_BEFORE}", and the session stays`, cell.frame('stopped').includes(STOPPED_BEFORE) && ledgerRow(bornSession)?.handoff === null, `${tail(cell.frame('stopped') || cell.frame())} · asking: ${tail(cell.frame('asking'))}`)
   check('/exit leaves at once with its plain farewell: nothing of a working session, nothing of a note', cell.endReason === 'eof' && cell.frame().includes(PLAIN_FAREWELL) && !cell.frame().includes('working session') && !/note kept|for the next session/i.test(cell.frame().split('\n').slice(-4).join('\n')), `endReason ${cell.endReason} · ${tail(cell.frame())}`)
   check('no close, no ctrl+c and no /exit of this proof asked the model for a note: the two asks it saw are the two /handoff made', api.requests.filter(request => isHandoffRequest(request)).length === 2, `${api.requests.filter(request => isHandoffRequest(request)).length} note request(s)`)
