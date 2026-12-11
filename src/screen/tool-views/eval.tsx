@@ -1,5 +1,6 @@
 
 import * as React from 'react'
+import { isAbsolute } from 'node:path'
 import { Box, Text } from '../themedRenderer.js'
 import { Message as MessageComponent } from '../messages/Message.js'
 import { MessageResponse } from './kit/MessageResponse.js'
@@ -10,7 +11,9 @@ import type { ProgressMessage } from '../../engine/message-shapes/message.js'
 import type { EvalToolProgress } from '../../tools/kit/toolProgress.js'
 import type { Tools } from '../../tools/kit/tool.js'
 import { buildNestedLookups } from '../../engine/messages/messages.js'
-import type { EvalToolOutput } from '../../tools/eval/EvalTool.js'
+import { evalCallLine, type EvalToolOutput } from '../../tools/eval/EvalTool.js'
+import { formatDuration } from '../../platform/text/format.js'
+import { getDisplayPath } from '../../platform/files/file.js'
 import { EVAL_TOOL_META, type EvalMetaInput } from '../../tools/kit/meta/eval.js'
 import type { ToolView } from './contract.js'
 
@@ -175,6 +178,13 @@ function renderEvalResultMessage(
           ? output.annotations.map((note, index) => (
               <Text key={`a${index}`} dimColor italic>
                 {note}
+              </Text>
+            ))
+          : null}
+        {verbose
+          ? (output.bridgeTools?.made ?? []).map((call, index) => (
+              <Text key={`c${index}`} dimColor wrap="truncate-end">
+                {evalCallLine({ ...call, target: isAbsolute(call.target) ? getDisplayPath(call.target) : call.target })} · {call.outcome === 'ok' ? (call.ms < 1000 ? `${call.ms}ms` : formatDuration(call.ms)) : call.outcome}
               </Text>
             ))
           : null}

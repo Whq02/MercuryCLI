@@ -9,6 +9,7 @@ import { EVAL_IDLE_TTL_MS,
   EVAL_DEFAULT_TIMEOUT_SECONDS,
   EVAL_MAX_DISPLAY_CHARS,
   EVAL_MAX_TIMEOUT_SECONDS,
+  type EvalBridgeCall,
   type EvalCellOutcome,
   type EvalLanguage,
 } from '../engines/eval-kernels/contracts.js'
@@ -37,7 +38,11 @@ const inputSchema = () => {
 type InputSchema = ReturnType<typeof inputSchema>
 export type EvalToolInput = z.infer<InputSchema>
 
-export type EvalToolOutput = EvalCellOutcome & { language: EvalLanguage; title?: string; screenshot?: BridgeScreenshot; bridgeTools?: { calls: number; elapsedMs: number } }
+export type EvalToolOutput = EvalCellOutcome & { language: EvalLanguage; title?: string; screenshot?: BridgeScreenshot; bridgeTools?: { calls: number; elapsedMs: number; made?: EvalBridgeCall[] } }
+
+export function evalCallLine(call: EvalBridgeCall): string {
+  return `${call.tool} ${call.target}`
+}
 
 function composeResultText(output: EvalToolOutput): string {
   const parts: string[] = []

@@ -57,6 +57,15 @@ export interface EvalStreamCapture {
   totalLines: number
 }
 
+export interface EvalBridgeCall {
+  tool: string
+  target: string
+  outcome: 'ok' | 'error' | 'refused' | 'cut'
+  ms: number
+}
+
+export const EVAL_KEPT_CALLS = 500
+
 export interface EvalCellOutcome {
   status: EvalCellStatus
   stdout: EvalStreamCapture
