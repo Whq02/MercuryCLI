@@ -1,14 +1,18 @@
 #!/usr/bin/env bun
+import { spawn, type ChildProcess } from 'node:child_process'
 import { closeSync, existsSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
-import { createServer } from 'node:net'
+import { connect, createServer, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
-import { builtRun, builtWorld } from '../lib/builtProduct.ts'
+import { builtDist, builtRun, builtWorld } from '../lib/builtProduct.ts'
 import { standInMachineEnv, writeLlamaServerStandIn, type StandInMachineSpec } from '../lib/localFitFixture.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 
 const WAIT_MS = 90_000
+const MIB = 1024 ** 2
+const STREAM_BYTES = 64 * MIB
+const HELD_BOUND = 16 * MIB
 const QWEN2B = {
   repo: 'unsloth/Qwen3.5-2B-GGUF',
   file: 'Qwen3.5-2B-Q4_K_M.gguf',
@@ -18,7 +22,9 @@ const QWEN2B = {
 }
 const MAC_8GB = { kind: 'mac', ramGib: 8, metalMib: 5461, freeRamGib: 6.0, chip: 'Apple M1' } as const
 const STAND_IN = `import { appendFileSync, statSync } from 'node:fs'
+import { createServer } from 'node:http'
 const args = process.argv.slice(2)
+const after = flag => args[args.indexOf(flag) + 1]
 const note = row => appendFileSync(process.env.STAND_IN_CAPTURE, JSON.stringify(row) + '\\n')
 if (args.includes('--version')) {
   console.error('version: 13082 (build 13082, commit 5c28615)')
@@ -37,8 +43,50 @@ if (args.includes('--list-devices')) {
     process.exit(0)
   }
 } else if (args.includes('-lv')) process.exit(1)
-else {
-  const model = args[args.indexOf('--model') + 1]
+else if (process.env.STAND_IN_STREAM_BYTES !== undefined) {
+  const total = Number(process.env.STAND_IN_STREAM_BYTES)
+  const line = n => 'data: ' + JSON.stringify({ id: 'chatcmpl-fixture', object: 'chat.completion.chunk', created: 1, model: 'fixture', choices: [{ index: 0, delta: { content: String(n).padStart(8, '0') + 'x'.repeat(900) }, finish_reason: null }] }) + '\\n\\n'
+  const server = createServer((request, response) => {
+    if (request.method === 'GET') {
+      response.setHeader('content-type', 'application/json')
+      response.end(request.url === '/props' ? JSON.stringify({ default_generation_settings: { n_ctx: Number(after('--ctx-size')) } }) : '{"status":"ok"}')
+      return
+    }
+    request.resume()
+    request.on('end', () => {
+      let sent = 0
+      let n = 0
+      let over = false
+      let stalled
+      response.on('close', () => {
+        clearTimeout(stalled)
+        if (!over) note({ event: 'cut', sent })
+      })
+      response.writeHead(200, { 'content-type': 'text/event-stream' })
+      const pump = () => {
+        while (sent < total) {
+          const text = line(n++)
+          sent += Buffer.byteLength(text)
+          if (response.write(text)) continue
+          stalled = setTimeout(() => note({ event: 'held', sent }), 1000)
+          response.once('drain', () => {
+            clearTimeout(stalled)
+            pump()
+          })
+          return
+        }
+        over = true
+        note({ event: 'sent-all', sent, lines: n })
+        response.write('data: ' + JSON.stringify({ id: 'chatcmpl-fixture', object: 'chat.completion.chunk', created: 1, model: 'fixture', choices: [], usage: { prompt_tokens: 12, completion_tokens: n, total_tokens: n + 12 }, timings: { cache_n: 7 } }) + '\\n\\n')
+        response.end('data: [DONE]\\n\\n')
+      }
+      pump()
+    })
+  })
+  server.listen(Number(after('--port')), '127.0.0.1')
+  for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => process.exit(0))
+} else {
+  const model = after('--model')
   const found = statSync(model, { throwIfNoEntry: false })
   note({ asked: 'start', args, model, bytes: found?.size ?? null, ino: found?.ino ?? null })
   if (found === undefined) {
@@ -53,6 +101,8 @@ type World = ReturnType<typeof builtWorld>
 type Start = { asked: 'start'; args: string[]; model: string; bytes: number | null; ino: number | null }
 type Row = { asked: 'list-devices' } | Start
 type Ran = { status: number | null; out: string; rows: Row[]; starts: Start[] }
+type Sent = { event: 'held' | 'sent-all' | 'cut'; sent: number; lines?: number }
+type Engine = { port: number; said: () => string; rows: () => Sent[]; stop: () => Promise<void> }
 
 let failures = 0
 const claim = (rule: string) => (label: string, ok: boolean, detail = ''): void => {
@@ -86,34 +136,112 @@ function cacheOf(dir: string, bytes: number): { root: string; blob: string; snap
   return { root, blob, snapshot: join(base, 'snapshots', QWEN2B.revision, QWEN2B.file) }
 }
 
-async function engine(root: string, argv: string[], opts: { world?: World; machine?: StandInMachineSpec; devices?: 'never' | 'answer' } = {}): Promise<Ran> {
-  const made = opts.world ?? builtWorld()
+function standIn(made: World, root: string, more: Record<string, string>, machine: StandInMachineSpec = MAC_8GB): { capture: string; env: Record<string, string> } {
   const bin = join(made.home, 'bin')
   const capture = join(made.home, 'asked.jsonl')
   mkdirSync(bin, { recursive: true })
   const script = join(bin, 'stand-in.mjs')
   writeFileSync(script, STAND_IN)
   writeLlamaServerStandIn(bin, script)
-  const ran = await builtRun(['--local-engine', ...argv], {
-    world: made,
-    timeoutMs: WAIT_MS,
+  return {
+    capture,
     env: {
       USERPROFILE: made.home,
       HF_HUB_CACHE: root,
       HF_ENDPOINT: 'http://127.0.0.1:1',
       STAND_IN_CAPTURE: capture,
-      STAND_IN_DEVICES: opts.devices ?? 'answer',
       PATH: [bin, dirname(nodeBinPath()), ...(process.platform === 'win32' ? [process.env.PATH ?? ''] : ['/usr/bin', '/bin'])].join(delimiter),
-      ...standInMachineEnv(opts.machine ?? MAC_8GB),
+      ...standInMachineEnv(machine),
+      ...more,
     },
-  })
-  const rows = existsSync(capture) ? readFileSync(capture, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line) as Row) : []
+  }
+}
+
+function asked<T>(capture: string): T[] {
+  return existsSync(capture) ? readFileSync(capture, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line) as T) : []
+}
+
+async function engine(root: string, argv: string[], opts: { world?: World; machine?: StandInMachineSpec; devices?: 'never' | 'answer' } = {}): Promise<Ran> {
+  const made = opts.world ?? builtWorld()
+  const { capture, env } = standIn(made, root, { STAND_IN_DEVICES: opts.devices ?? 'answer' }, opts.machine)
+  const ran = await builtRun(['--local-engine', ...argv], { world: made, timeoutMs: WAIT_MS, env })
+  const rows = asked<Row>(capture)
   return { status: ran.status, out: `${ran.stdout}${ran.stderr}`, rows, starts: rows.filter((row): row is Start => row.asked === 'start') }
+}
+
+async function startEngine(root: string): Promise<Engine> {
+  const made = builtWorld()
+  const { capture, env } = standIn(made, root, { STAND_IN_STREAM_BYTES: String(STREAM_BYTES) })
+  const port = await freePort()
+  const child: ChildProcess = spawn(nodeBinPath(), [builtDist(), '--local-engine', 'serve', QWEN2B.repo, '--context', '32768', '--port', String(port), '--drain-seconds', '1'], { env: { ...made.env, MERCURY_CREDENTIAL_STORE: 'file', ...env }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+  let said = ''
+  child.stdout!.on('data', chunk => (said += String(chunk)))
+  child.stderr!.on('data', chunk => (said += String(chunk)))
+  const deadline = Date.now() + WAIT_MS
+  while (!said.includes('serving ') && child.exitCode === null && Date.now() < deadline) await new Promise(done => setTimeout(done, 50))
+  return {
+    port,
+    said: () => said,
+    rows: () => asked<Sent>(capture),
+    stop: async () => {
+      if (child.exitCode !== null) return
+      const gone = new Promise(done => child.once('exit', done))
+      child.kill('SIGTERM')
+      const hard = setTimeout(() => child.kill('SIGKILL'), 10_000)
+      await gone
+      clearTimeout(hard)
+    },
+  }
+}
+
+function unchunked(raw: Buffer): string {
+  const parts: Buffer[] = []
+  let at = raw.indexOf('\r\n\r\n') + 4
+  for (;;) {
+    const lineEnd = raw.indexOf('\r\n', at)
+    const size = lineEnd < 0 ? 0 : Number.parseInt(raw.subarray(at, lineEnd).toString('latin1'), 16)
+    if (!(size > 0)) return Buffer.concat(parts).toString('utf8')
+    parts.push(raw.subarray(lineEnd + 2, lineEnd + 2 + size))
+    at = lineEnd + 2 + size + 2
+  }
+}
+
+function ask(port: number): { socket: Socket; got: () => number; body: () => string; stopped: Promise<void>; ended: Promise<void> } {
+  const body = JSON.stringify({ model: 'fixture', stream: true, messages: [{ role: 'user', content: 'hello' }] })
+  const socket = connect(port, '127.0.0.1')
+  let got = 0
+  const parts: Buffer[] = []
+  let stop: () => void = () => undefined
+  const stopped = new Promise<void>(done => (stop = done))
+  socket.on('data', chunk => {
+    if (got === 0) {
+      socket.pause()
+      stop()
+    }
+    got += chunk.length
+    parts.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk)
+  })
+  const ended = new Promise<void>(done => {
+    socket.once('close', () => done())
+    socket.once('error', () => done())
+  })
+  socket.write(`POST /v1/chat/completions HTTP/1.1\r\nhost: 127.0.0.1:${port}\r\ncontent-type: application/json\r\naccept: text/event-stream\r\ncontent-length: ${Buffer.byteLength(body)}\r\n\r\n${body}`)
+  return { socket, got: () => got, body: () => unchunked(Buffer.concat(parts)), stopped, ended }
+}
+
+async function until<T>(read: () => T | undefined, ms = WAIT_MS): Promise<T | undefined> {
+  const deadline = Date.now() + ms
+  for (;;) {
+    const found = read()
+    if (found !== undefined || Date.now() >= deadline) return found
+    await new Promise(done => setTimeout(done, 50))
+  }
 }
 
 const serveArgs = async (...more: string[]): Promise<string[]> => ['serve', QWEN2B.repo, '--context', '32768', '--port', String(await freePort()), ...more]
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'local-engine-door-')))
+const engines: Engine[] = []
 try {
   const cached = cacheOf(join(scratch, 'cached'), QWEN2B.bytes)
   sparse(cached.snapshot, QWEN2B.bytes)
@@ -160,7 +288,39 @@ try {
     const refused = await engine(part.root, await serveArgs())
     check('a blob one byte short is still refused as not in the cache, and llama.cpp is not started', refused.status === 1 && refused.starts.length === 0 && refused.out.includes('is not in the Hugging Face cache'), `status ${refused.status} · starts ${refused.starts.length} · ${refused.out.slice(0, 300)}`)
   }
+  {
+    const check = claim("the streaming branch of the chat proxy in runServe (src/models/local-engine/server/serve.ts) pauses llama.cpp's reply while the client's response is full")
+    const mib = (bytes: number): string => `${(bytes / MIB).toFixed(1)} MiB`
+
+    const slow = await startEngine(cached.root)
+    engines.push(slow)
+    check('the engine serves the stand-in model', slow.said().includes('serving '), slow.said().slice(-400))
+    const reader = ask(slow.port)
+    await reader.stopped
+    const taken = reader.got()
+    const first = await until(() => slow.rows().find(row => row.event === 'held' || row.event === 'sent-all'))
+    check(`while the reader has stopped, llama.cpp is held back within ${mib(HELD_BOUND)} of a ${mib(STREAM_BYTES)} reply${first?.event === 'held' ? ` (after ${mib(first.sent)})` : ''}`, first?.event === 'held' && first.sent - taken <= HELD_BOUND, first === undefined ? 'the upstream reported nothing' : `the reader had taken ${mib(taken)}; llama.cpp ${first.event === 'sent-all' ? 'had sent the whole reply, which the proxy was holding' : `was held after ${mib(first.sent)}`}`)
+    reader.socket.resume()
+    await reader.ended
+    const body = reader.body()
+    const lines = body.split('\n').filter(row => row.startsWith('data: {"id"'))
+    const sentAll = slow.rows().find(row => row.event === 'sent-all')
+    check('when the reader takes it up again every line arrives whole and in order', sentAll !== undefined && lines.length === sentAll.lines! + 1 && lines.slice(0, -1).every((row, n) => row.includes(`"content":"${String(n).padStart(8, '0')}x`)) && body.trimEnd().endsWith('data: [DONE]'), `${lines.length} lines for ${sentAll?.lines} sent · the reply ends ${JSON.stringify(body.slice(-40))}`)
+    check('the usage line still carries the cached token count the engine adds', lines.at(-1)?.includes('"prompt_tokens_details":{"cached_tokens":7}') === true, `the usage line: ${lines.at(-1)?.slice(0, 300)}`)
+    await slow.stop()
+
+    const left = await startEngine(cached.root)
+    engines.push(left)
+    const leaver = ask(left.port)
+    await leaver.stopped
+    const before = await until(() => left.rows().find(row => row.event === 'held' || row.event === 'sent-all'))
+    leaver.socket.destroy()
+    const cut = await until(() => left.rows().find(row => row.event === 'cut'), before?.event === 'held' ? WAIT_MS : 3_000)
+    check('a reader that stops and then leaves has its request to llama.cpp cut, and the engine says so', before?.event === 'held' && cut !== undefined && (await until(() => (left.said().includes('the client dropped the reply; the request to llama.cpp was cut') ? true : undefined))) === true, `before the reader left llama.cpp ${before?.event === 'held' ? 'was held' : 'had sent the whole reply'} · ${cut === undefined ? 'the request was not cut' : `cut after ${mib(cut.sent)}`} · ${left.said().split('\n').filter(row => row.includes('client')).join(' | ')}`)
+    await left.stop()
+  }
 } finally {
+  for (const engine of engines) await engine.stop()
   removeScratch(scratch)
 }
 
