@@ -123,12 +123,26 @@ _RECEIVED = _Reading(lambda value: True, True)
 _ASKED = _Reading(lambda value: True, False)
 
 
+_HELD = frozenset(('type', 'nullable', 'const', 'enum', 'minLength', 'maxLength', 'minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum', 'required', 'title', 'description', 'default', 'examples', '$comment'))
+_HELD_WITHIN = frozenset(('items', 'prefixItems', 'anyOf', 'oneOf', 'additionalProperties', 'propertyNames'))
+
+
+def _read_whole(schema: Any) -> bool:
+    if isinstance(schema, bool): return True
+    if not isinstance(schema, Mapping): return False
+    def within(word: str, inner: Any) -> bool:
+        if word == 'properties': return isinstance(inner, Mapping) and all(_read_whole(member) for member in inner.values())
+        return word in _HELD_WITHIN and all(_read_whole(member) for member in (inner if isinstance(inner, list) else [inner]))
+    return all(word in _HELD or within(word, inner) for word, inner in schema.items())
+
+
 def _check_union(union: list[Any], one: bool, value: Any, path: str, reading: _Reading) -> list[Issue]:
     if not union: return []
     telling = _telling_fields(union)
     attempts = [_check(option, value, path, reading, telling) for option in union]
-    matched = sum(1 for attempt in attempts if not attempt)
-    if matched: return [Issue(path, f'matches {matched} of {len(union)} shapes where exactly one may match')] if one and matched > 1 and reading is _EXACT else []
+    if not all(attempts):
+        matched = sum(1 for option, attempt in zip(union, attempts) if not attempt and _read_whole(option)) if one and reading is _EXACT else 0
+        return [Issue(path, f'matches {matched} of {len(union)} shapes where exactly one may match')] if matched > 1 else []
     named = [isinstance(value, dict) and bool(telling) and all(any(_same(literal, value.get(name)) for literal in _listed_in(option, name) or []) for name in telling) for option in union]
     if isinstance(value, dict) and telling and not any(named) and reading.unlisted(value) and all(any(_type_word(literal) == _type_word(value.get(name)) for option in union for literal in _listed_in(option, name) or []) for name in telling): return []
     discriminator = value.get('type') if isinstance(value, dict) else None

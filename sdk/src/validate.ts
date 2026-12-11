@@ -66,13 +66,22 @@ function tellingFields(union: readonly JsonSchema[]): string[] {
   })
 }
 
+const HELD = new Set(['type', 'nullable', 'const', 'enum', 'minLength', 'maxLength', 'minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum', 'required', 'title', 'description', 'default', 'examples', '$comment'])
+const HELD_WITHIN = new Set(['items', 'prefixItems', 'anyOf', 'oneOf', 'additionalProperties', 'propertyNames'])
+
+function readWhole(schema: unknown): boolean {
+  if (typeof schema === 'boolean') return true
+  if (!readable(schema)) return false
+  return Object.entries(schema).every(([word, inner]: [string, unknown]) => HELD.has(word) || (word === 'properties' ? readable(inner) && Object.values(inner).every(readWhole) : HELD_WITHIN.has(word) && [inner].flat().every(readWhole)))
+}
+
 function checkUnion(union: readonly JsonSchema[], one: boolean, value: unknown, path: string, issues: Issue[], reading: Reading): void {
   if (union.length === 0) return
   const telling = tellingFields(union)
   const attempts = union.map(option => check(option, value, path, [], reading, new Set(telling)))
-  const matched = attempts.filter(attempt => attempt.length === 0).length
-  if (matched > 0) {
-    if (one && matched > 1 && reading === EXACT) issues.push({ path, message: `matches ${matched} of ${union.length} shapes where exactly one may match` })
+  if (attempts.some(attempt => attempt.length === 0)) {
+    const matched = one && reading === EXACT ? union.filter((option, index) => attempts[index]!.length === 0 && readWhole(option)).length : 0
+    if (matched > 1) issues.push({ path, message: `matches ${matched} of ${union.length} shapes where exactly one may match` })
     return
   }
   const record = readable(value) ? (value as Record<string, unknown>) : undefined
