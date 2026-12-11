@@ -40,6 +40,7 @@ async function firstRun(steps: Step[]): Promise<{ run: ArenaRun; card: string }>
     turns: [],
     sends: [...steps, NEXT_CARD],
     seconds: 40,
+    endOnWalk: true,
     cols: 120,
     rows: 40,
     anchor: null,

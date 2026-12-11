@@ -49,6 +49,7 @@ function debugLines(run: ArenaRun, pattern: RegExp): string[] {
 }
 
 async function leg(tag: string, env: Record<string, string>, receipt: string): Promise<void> {
+  const refusedBeforeSpawn = env.MERCURY_EDITOR_HANDOVER_FAULT === undefined && env.EDITOR !== 'qedit'
   const run = await runArtifactArena({
     cols: COLS,
     rows: ROWS,
@@ -58,10 +59,11 @@ async function leg(tag: string, env: Record<string, string>, receipt: string): P
       { awaitText: '/keybindings', afterPrevMs: 300, text: '\r' },
       { awaitText: '└', afterPrevMs: 1200, text: 'say hello' },
       { awaitText: 'say hello', afterPrevMs: 300, text: '\r' },
-      { awaitText: ANSWER.slice(0, -1), afterPrevMs: 800, text: '' },
+      { awaitText: [ANSWER, 'say hello'], afterPrevMs: 800, text: '' },
     ],
     anchor: null,
     seconds: 50,
+    endOnWalk: refusedBeforeSpawn,
     keep: true,
     extraEnv: { DEBUG: '1', ...env },
   })
@@ -78,7 +80,7 @@ async function leg(tag: string, env: Record<string, string>, receipt: string): P
     check(`${tag}: the product never exited on its own during the drive`, run.outcome.exitCode === null || run.outcome.killedByWall || run.outcome.ended !== 'eof', JSON.stringify(run.outcome))
     const handovers = debugLines(run, /suspendStdin: removed/)
     const refused = debugLines(run, /editor refused before any spawn|is not an editor|is not on PATH/)
-    if (env.MERCURY_EDITOR_HANDOVER_FAULT === undefined && env.EDITOR !== 'qedit') {
+    if (refusedBeforeSpawn) {
       check(`${tag}: the terminal was never handed to a child (no stdin handover in the log) — the refusal came before any spawn`, handovers.length === 0, handovers.join(' | '))
       void refused
     } else {
