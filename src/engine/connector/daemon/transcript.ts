@@ -5,7 +5,7 @@ import { createLiveTurnFold, deserializeLiveMessages, IDLE_TURN_STATE, type Live
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import type { TranscriptChainCursor } from '../../../sessions/transcripts/transcriptReader.js'
 import { projectOperatorRewinds } from '../../compaction/checkpointRewind.js'
-import { readClearModelReceipt } from '../../../daemon/switchboard/sessionReceipts.js'
+import { readClearModelReceipt, readClearNoteReceipt } from '../../../daemon/switchboard/sessionReceipts.js'
 import { endedRunResults } from '../endedRunCalls.js'
 import { placeLocalCommandRows } from '../localCommandRows.js'
 import { withoutRetractedReplies, type CommittedTextRow } from '../midTurnText.js'
@@ -67,6 +67,7 @@ export class TranscriptPart {
   private liveState: LiveTurnState = IDLE_TURN_STATE
   private displayRows: Array<{ row: Message; anchor: number }> = []
   private clearModelReceipt: Message | null | undefined
+  private clearNoteReceipt: Message | null | undefined
   private rowsAfterTail = 0
   private lastSize = -1
   private lastLen = -1
@@ -124,8 +125,8 @@ export class TranscriptPart {
     return this.answeredRows
   }
 
-  clearReceipt(): Message | null | undefined {
-    return this.clearModelReceipt
+  clearReceiptsSettled(): boolean {
+    return this.clearModelReceipt !== undefined && this.clearNoteReceipt !== undefined
   }
 
   heartbeatMs(): number {
@@ -299,13 +300,13 @@ export class TranscriptPart {
       while (d < this.displayRows.length) rows.push(this.displayRows[d++]!.row)
       this.painted = [...rows, ...echoes]
     }
-    if (this.clearModelReceipt === undefined) {
-      try { this.clearModelReceipt = readClearModelReceipt(this.needs.record().home, this.needs.record().sessionId) }
-      catch (error) { logForDebugging(`[engine-connector] clear receipt unreadable: ${error}`) }
-    }
-    if (this.clearModelReceipt != null && !this.rawRecords.some(row => row.uuid === this.clearModelReceipt!.uuid)) {
-      this.painted = [this.clearModelReceipt, ...this.painted]
-    }
+    try {
+      const { home, sessionId } = this.needs.record()
+      if (this.clearModelReceipt === undefined) this.clearModelReceipt = readClearModelReceipt(home, sessionId)
+      if (this.clearNoteReceipt === undefined) this.clearNoteReceipt = readClearNoteReceipt(home, sessionId)
+    } catch (error) { logForDebugging(`[engine-connector] clear receipt unreadable: ${error}`) }
+    const atBirth = [this.clearModelReceipt, this.clearNoteReceipt].filter((receipt): receipt is Message => receipt != null && !this.rawRecords.some(row => row.uuid === receipt.uuid))
+    if (atBirth.length > 0) this.painted = [...atBirth, ...this.painted]
     const waiting = held.filter(entry => (entry.row as { queued?: true }).queued === true)
     this.painted = placeEarlierArrivals(placeLocalCommandRows(this.needs.placeDelivered(this.painted)), waiting, this.needs.landingsAfter(waiting[0]?.seq ?? null))
     connectorTrace({ ev: 'paint', sid: this.needs.record().sessionId, raw: this.rawRecords.length, display: this.displayRows.length, echoes: echoes.length, painted: this.painted.length, listeners: this.recordListeners.size })

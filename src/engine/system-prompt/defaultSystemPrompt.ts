@@ -1,4 +1,5 @@
 import { platform } from 'node:os'
+import { dirname } from 'node:path'
 import { platformKernelLine } from '../../platform/host-os/words.js'
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { canAnswerAsks, getOriginalCwd, getProjectRoot, getSessionId, getSessionKind } from '../../boot/process-state/processState.js'
@@ -26,6 +27,8 @@ import { getCurrentWorktreeSession } from '../../platform/git/worktree/worktree.
 import { ensureScratchpadDir, scratchpadPromptLine } from '../../platform/files/scratchpad.js'
 import { loadMemoryPrompt } from '../../sessions/mneme/mnemeFrontPage.js'
 import { composeEntryPage, ENTRY_PAGE_HEADING } from '../../sessions/mneme/entryPage.js'
+import { getTranscriptPath } from '../../sessions/transcripts/paths.js'
+import { clearOriginOf } from '../../daemon/switchboard/sessionReceipts.js'
 import { composeMemoryAtStart, MEMORY_AT_START_HEADING } from '../../sessions/mneme/entryKnapsack.js'
 import { journalOnEntryPage, lastJournalEntry } from '../../sessions/mneme/journal.js'
 import { noteSessionEngine } from '../../sessions/mneme/lineageSession.js'
@@ -176,7 +179,7 @@ function projectEstateSection(toolNames: ReadonlySet<string>): string {
     : ''
   const pin = toolNames.has(RETAIN_TOOL_NAME) ? ` (${RETAIN_TOOL_NAME} with pin)` : ''
   const items: Array<string | string[]> = [
-    'MERCURY.md is the project\'s standing instruction file: Mercury loads it every session, together with whatever it explicitly @imports. Durable project-local plans and working specs that the user requests live in `.mercury/`. Mercury keeps the handoff note it asks for at close in its own home; never write your own handoff file into the project.',
+    'MERCURY.md is the project\'s standing instruction file: Mercury loads it every session, together with whatever it explicitly @imports. Durable project-local plans and working specs that the user requests live in `.mercury/`. A person hands a session on with /handoff: Mercury keeps that note in its own home and gives it to the session that follows; never write your own handoff file into the project.',
     `A project convention the user states — how this project is built, run or tested, what not to touch — belongs to the instruction estate${record}. A rule the user asks you to remember about working with them is pinned memory instead${pin}: kept in their words, loaded into every session, never written into the instruction file.`,
     'Hooks are shell commands the user set up in settings to run on events such as tool calls; what a hook prints, the prompt-submit hook\'s included, is the user\'s own feedback, and a hook that blocks an action says why there.',
   ]
@@ -256,7 +259,7 @@ function entryPageSpec() {
   return keyedSystemPromptSection(
     'entry_page',
     memorySwitchKey,
-    () => composeEntryPage(mnemeProjectKey(), String(getSessionId()), journalOnEntryPage() ? { journal: () => lastJournalEntry(mnemeProjectKey()) } : {}),
+    () => composeEntryPage(mnemeProjectKey(), String(getSessionId()), { leftForThisOne: clearOriginOf(dirname(getTranscriptPath()), String(getSessionId())), ...(journalOnEntryPage() ? { journal: () => lastJournalEntry(mnemeProjectKey()) } : {}) }),
     'session',
   )
 }

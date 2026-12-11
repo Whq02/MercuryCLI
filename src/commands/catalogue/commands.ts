@@ -15,6 +15,7 @@ import clear from '../clear/index.js'
 import caching from '../caching/index.js'
 import compact from '../compact/index.js'
 import config from '../config/index.js'
+import handoff from '../handoff/index.js'
 import copy from '../copy/index.js'
 import { context, contextNonInteractive } from '../context/index.js'
 import { mission, missionNonInteractive } from '../mission/index.js'
@@ -125,6 +126,7 @@ const COMMANDS = memoize((): Command[] => [
   clear,
   compact,
   config,
+  handoff,
   copy,
   context,
   contextNonInteractive,
@@ -211,6 +213,7 @@ export function sessionSeatCommandTable(commands: readonly Command[]): Command[]
   return commands.filter(
     command =>
       commandSeat(command) === 'session' ||
+      (command.type === 'local' && command.runsInSessionToo === true) ||
       (command.type === 'local-jsx' &&
         ((command.headlessVerbs?.length ?? 0) > 0 || command.promptWithArgs === true)),
   )

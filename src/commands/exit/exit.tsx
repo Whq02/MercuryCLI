@@ -1,7 +1,5 @@
 import * as React from 'react'
 import { ExitFlow } from './ExitFlow.js'
-import { ExitHandoff, noteAskedAtExit, type ExitNoteReceipt } from './ExitHandoff.js'
-import { exitFarewell } from '../../sessions/mneme/exitHandoff.js'
 import { MercuryExitConfirm } from './MercuryExitConfirm.js'
 import { getFocusedSessionConnector, hasFocusedSession, subscribeThroughFocused } from '../../engine/connector/focusedConnector.js'
 import { workCounts } from '../../engine/connector/workCounts.js'
@@ -45,38 +43,24 @@ export function liveWorkAtExit(tasks: Record<string, TaskState> | undefined): Li
   }
 }
 
-function ExitWithNote({
-  confirm,
+function ExitAfterAsking({
   getTasks,
   onDone,
 }: {
-  confirm: boolean
   getTasks?: () => Record<string, TaskState> | undefined
   onDone: LocalJSXCommandOnDone
 }): React.ReactNode {
-  const [phase, setPhase] = React.useState<'confirm' | 'note'>(confirm ? 'confirm' : 'note')
   const storeTasks = useAppStateMaybeOutsideOfProvider(s => s.tasks)
   const hostedKey = React.useSyncExternalStore(subscribeFocusedWork, readHostedWorkKey, readHostedWorkKey)
   void hostedKey
-  const quit = (receipt?: ExitNoteReceipt): void => {
-    const words = farewellAtThisClose()
-    const base = receipt === undefined ? words : exitFarewell(words, receipt.note, receipt.noteChars)
-    const farewell = receipt?.detail !== undefined && receipt.detail !== '' ? `${base}\n${receipt.detail}` : base
-    onDone(farewell)
-    void gracefulShutdown(0, 'quit', { finalMessage: farewellWithTesterDoor(farewell) })
-  }
-  if (phase === 'confirm') {
-    const counts = liveWorkAtExit(storeTasks ?? getTasks?.())
-    return (
-      <MercuryExitConfirm
-        liveWords={liveWorkWords(counts)}
-        hasRunning={counts.total > 0}
-        onStay={() => onDone()}
-        onQuit={() => (noteAskedAtExit() ? setPhase('note') : quit())}
-      />
-    )
-  }
-  return <ExitHandoff onSettled={quit} />
+  const counts = liveWorkAtExit(storeTasks ?? getTasks?.())
+  return <MercuryExitConfirm liveWords={liveWorkWords(counts)} hasRunning={counts.total > 0} onStay={() => onDone()} onQuit={() => void quit(onDone)} />
+}
+
+async function quit(onDone: LocalJSXCommandOnDone): Promise<void> {
+  const farewell = farewellAtThisClose()
+  onDone(farewell)
+  await gracefulShutdown(0, 'quit', { finalMessage: farewellWithTesterDoor(farewell) })
 }
 
 export async function call(
@@ -91,13 +75,9 @@ export async function call(
   const getTasks = context.getAppState ? () => context.getAppState?.().tasks : undefined
   const counts = liveWorkAtExit(getTasks?.())
   if (counts.total > 0) {
-    return <ExitWithNote confirm={true} getTasks={getTasks} onDone={onDone} />
+    return <ExitAfterAsking getTasks={getTasks} onDone={onDone} />
   }
 
-  if (noteAskedAtExit()) return <ExitWithNote confirm={false} getTasks={getTasks} onDone={onDone} />
-
-  const farewell = farewellAtThisClose()
-  onDone(farewell)
-  await gracefulShutdown(0, 'quit', { finalMessage: farewellWithTesterDoor(farewell) })
+  await quit(onDone)
   return null
 }

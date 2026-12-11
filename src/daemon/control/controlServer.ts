@@ -452,7 +452,6 @@ const BASE_ADVERTISED_CONTROL_ROWS = [
   SESSION_VERBS.withdrawSend,
   SESSION_VERBS.backgroundShell,
   SESSION_VERBS.pauseGate,
-  SESSION_VERBS.leave,
   SESSION_VERBS.sendNow,
   SESSION_VERBS.postBoard,
 ] as const

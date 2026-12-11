@@ -17,7 +17,7 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 export interface SessionReceiptEntry {
   readonly at: string
   readonly by: string
-  readonly kind: 'agent-close' | 'machine-floor' | 'kit-restamp' | 'kit-refused' | 'kit-dial' | 'schedule-set' | 'schedule-fire' | 'schedule-held' | 'runner-restart' | 'build-behind' | 'clear-origin' | 'clear-model'
+  readonly kind: 'agent-close' | 'machine-floor' | 'kit-restamp' | 'kit-refused' | 'kit-dial' | 'schedule-set' | 'schedule-fire' | 'schedule-held' | 'runner-restart' | 'build-behind' | 'clear-origin' | 'clear-model' | 'clear-note'
   readonly summary: string
   readonly details?: Readonly<Record<string, unknown>>
 }
@@ -36,6 +36,11 @@ export function carryClearModel(home: string, sessionId: string, previousSession
   appendSessionReceipt(home, sessionId, { at: new Date().toISOString(), by: 'clear-lineage', kind: 'clear-origin', summary: previousModel, details: { previousSessionId } })
 }
 
+export function clearOriginOf(home: string, sessionId: string): string | null {
+  const left = readSessionReceipts(home, sessionId).find(row => row.kind === 'clear-origin')?.details?.previousSessionId
+  return typeof left === 'string' ? left : null
+}
+
 export function readClearModelReceipt(home: string, sessionId: string): SystemSeatReceiptMessage | null | undefined {
   const entries = readSessionReceipts(home, sessionId)
   const settled = entries.find(row => row.kind === 'clear-model')
@@ -51,6 +56,22 @@ export function settleClearModel(home: string, sessionId: string, effectiveModel
     ? createSeatReceiptMessage(`the model this chat ran on (${previous}) is no longer reachable — this fresh chat starts on the default model instead; /model picks another`, 'warning')
     : null
   appendSessionReceipt(home, sessionId, { at: new Date().toISOString(), by: 'runner', kind: 'clear-model', summary: message?.content ?? '', details: { effectiveModel, ...(message !== null ? { message } : {}) } })
+  return message
+}
+
+export function readClearNoteReceipt(home: string, sessionId: string): SystemSeatReceiptMessage | null | undefined {
+  const entries = readSessionReceipts(home, sessionId)
+  const settled = entries.find(row => row.kind === 'clear-note')
+  if (settled !== undefined) return (settled.details?.message as SystemSeatReceiptMessage | undefined) ?? null
+  return entries.some(row => row.kind === 'clear-origin') ? undefined : null
+}
+
+export function settleClearNote(home: string, sessionId: string, lineOfTheNoteGiven: () => string | null): SystemSeatReceiptMessage | null {
+  const settled = readClearNoteReceipt(home, sessionId)
+  if (settled !== undefined) return settled
+  const line = lineOfTheNoteGiven()
+  const message = line === null ? null : createSeatReceiptMessage(line)
+  appendSessionReceipt(home, sessionId, { at: new Date().toISOString(), by: 'runner', kind: 'clear-note', summary: line ?? '', ...(message !== null ? { details: { message } } : {}) })
   return message
 }
 

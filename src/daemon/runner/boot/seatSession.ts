@@ -1,7 +1,8 @@
 import { saveSessionModelChoice } from '../model.js'
 import { choiceSignOuts } from '../../../models/roads/providerUsage.js'
 import { getEngineModel } from '../../../models/catalogue/engineModel.js'
-import { settleClearModel } from '../../switchboard/sessionReceipts.js'
+import { settleClearModel, settleClearNote } from '../../switchboard/sessionReceipts.js'
+import { noteGivenLine } from '../../../sessions/mneme/handoffAsk.js'
 import { dirname } from 'node:path'
 import { getTranscriptPath } from '../../../sessions/transcripts/paths.js'
 import { getSessionId } from '../../../boot/process-state/processState.js'
@@ -38,14 +39,17 @@ function run(ports: RunnerPorts): BootMade<'settleClearBirth' | 'receivedUuids' 
   const model = live.activeModel ?? getEngineModel()
   saveSessionModelChoice(model, live.bootModel !== undefined ? live.bootModelSignOuts : choiceSignOuts(model))
   const settleClearBirth = (): void => {
-    try {
-      const row = settleClearModel(dirname(getTranscriptPath()), String(getSessionId()), live.activeModel ?? getEngineModel())
-      if (row !== null && !messages.some(message => message.uuid === row.uuid)) {
+    const home = dirname(getTranscriptPath())
+    const sessionId = String(getSessionId())
+    for (const settle of [() => settleClearModel(home, sessionId, live.activeModel ?? getEngineModel()), () => settleClearNote(home, sessionId, () => noteGivenLine(sessionId))]) {
+      try {
+        const row = settle()
+        if (row === null || messages.some(message => message.uuid === row.uuid)) continue
         messages.push(row)
         void recordTranscript([row], undefined, messages).catch((error: unknown) => logError(toError(error)))
+      } catch (error) {
+        logError(toError(error))
       }
-    } catch (error) {
-      logError(toError(error))
     }
   }
   if (isConcourseWorker && !live.awaitingSessionClaim) settleClearBirth()

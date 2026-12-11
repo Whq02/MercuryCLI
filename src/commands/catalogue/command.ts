@@ -90,6 +90,7 @@ type LocalCommand = CommandBase & {
   supportsNonInteractive: boolean
   load: () => Promise<{ call: LocalCommandCall }>
   seat?: 'screen'
+  runsInSessionToo?: true
   userPrivate?: boolean
   interruptFirst?: boolean
   uiRouteAlias?: UiRouteAliasKind

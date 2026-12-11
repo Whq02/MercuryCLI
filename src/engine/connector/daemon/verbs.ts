@@ -6,16 +6,12 @@ import type {
   BoardPostReceiptV1,
   BoardPostRequestV1,
   EmptyDetailControlVerbKey,
-  LeaveReceiptV1,
   RewindReceiptV1,
   RewindRequestV1,
   SendReceiptV1,
 } from '../types.js'
 import { REFUSED_EMPTY } from './shared.js'
-import { withDeadline } from '../../../platform/async/deadline.js'
-import { passedOver } from '../../../platform/errors/passedOver.js'
 import { controlFrame, sendControlReceipt, sendEmptyDetailControl } from './controlCarrier.js'
-const LEAVE_RPC_TIMEOUT_MS = 35_000
 
 interface VerbsNeeds {
   record(): { readonly sessionId: string }
@@ -127,66 +123,6 @@ export class VerbsPart {
       return { ok: true, eventId: answer.event_id, seq: answer.seq, replay: answer.replay, address: answer.address, recipients: answer.recipients }
     } catch (e) {
       return { ok: false, reason: `the daemon is not answering — ${e instanceof Error ? e.message : String(e)}` }
-    }
-  }
-
-  async leave(opts?: { signal?: AbortSignal }): Promise<LeaveReceiptV1> {
-    let interruptFailure: string | null = null
-    const deadline = performance.now() + LEAVE_RPC_TIMEOUT_MS
-    const skip = (): void => {
-      void this.needs
-        .rpc(controlFrame('interrupt', this.needs.record().sessionId, { clientOpId: randomUUID() }))
-        .then(
-          reply => {
-            if (reply.ok !== true || reply.outcome === 'refused') {
-              interruptFailure = String(reply.detail ?? reply.error ?? 'refused')
-            }
-          },
-          error => {
-            passedOver(error)
-            interruptFailure = error instanceof Error ? error.message : String(error)
-          },
-        )
-    }
-    if (opts?.signal?.aborted) return { note: 'none', detail: 'the handoff was skipped' }
-    try {
-      const ready = this.needs.verbChain().then(() => import('../../../daemon/control/controlSocket.js'))
-      const socket = await withDeadline(ready, LEAVE_RPC_TIMEOUT_MS, () => { throw new Error('earlier session requests did not settle before leave') }, { signal: opts?.signal, onAbort: () => null })
-      if (!socket || opts?.signal?.aborted) return { note: 'none', detail: 'the handoff was skipped' }
-      opts?.signal?.addEventListener('abort', skip, { once: true })
-      const { daemonControlRpc } = socket
-      const reply = (await daemonControlRpc(
-        controlFrame('leave', this.needs.record().sessionId) as Parameters<typeof daemonControlRpc>[0],
-        { timeoutMs: Math.max(1, Math.ceil(deadline - performance.now())) },
-      )) as Record<string, unknown>
-      const interruptDetail =
-        interruptFailure !== null
-          ? `the handoff could not be interrupted (${interruptFailure}) — the turn may still be running`
-          : undefined
-      if (reply.ok !== true) return { note: 'none', detail: interruptDetail ?? String(reply.error ?? 'the daemon refused the verb') }
-      const detail = typeof reply.detail === 'string' ? reply.detail : undefined
-      if (reply.outcome !== 'applied') return { note: 'none', detail: interruptDetail ?? detail ?? `unexpected outcome ${String(reply.outcome)}` }
-      let answer: { note?: unknown; noteChars?: unknown } = {}
-      try {
-        answer = JSON.parse(detail ?? '{}') as { note?: unknown; noteChars?: unknown }
-      } catch {
-        answer = {}
-      }
-      if (answer.note === 'stored' || answer.note === 'skipped' || answer.note === 'none') {
-        return {
-          note: answer.note,
-          ...(typeof answer.noteChars === 'number' && Number.isInteger(answer.noteChars) && answer.noteChars >= 0 ? { noteChars: answer.noteChars } : {}),
-          ...(interruptDetail !== undefined ? { detail: interruptDetail } : {}),
-        }
-      }
-      return { note: 'none', detail: interruptDetail ?? detail ?? 'the runner answered the leave with a receipt the screen cannot read' }
-    } catch (e) {
-      if (interruptFailure !== null) {
-        return { note: 'none', detail: `the handoff could not be interrupted (${interruptFailure}) — the turn may still be running` }
-      }
-      return { note: 'none', detail: `the daemon is not answering — ${e instanceof Error ? e.message : String(e)}` }
-    } finally {
-      opts?.signal?.removeEventListener('abort', skip)
     }
   }
 

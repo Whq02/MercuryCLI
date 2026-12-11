@@ -1,6 +1,5 @@
 import React, { useRef, useState } from 'react'
 import { usePublish } from '../../screen/effects/effects.js'
-import { ExitHandoff, noteAskedAtExit } from './ExitHandoff.js'
 import { WorktreeExitDialog } from './WorktreeExitDialog.js'
 import { gracefulShutdown } from '../../platform/processes/gracefulShutdown.js'
 import { farewellWithTesterDoor } from '../feedback/testerDoor.js'
@@ -33,20 +32,14 @@ export function ExitFlow({
   onCancel?: () => void
   showWorktree: boolean
 }): React.ReactNode {
-  const [step, setStep] = useState<'worktree' | 'handoff' | 'exiting'>(
+  const [step] = useState<'worktree' | 'exiting'>(
     showWorktree ? 'worktree' : 'exiting',
   )
-  const pendingMessageRef = useRef<string | undefined>(undefined)
   const startedRef = useRef(false)
 
   const leave = (message?: string): void => {
     if (startedRef.current) return
     startedRef.current = true
-    if (noteAskedAtExit()) {
-      pendingMessageRef.current = message
-      setStep('handoff')
-      return
-    }
     const finalText = farewell(message)
     onDone(finalText)
     exitNow(finalText)
@@ -63,22 +56,6 @@ export function ExitFlow({
       <WorktreeExitDialog
         onDone={result => leave(result)}
         onCancel={onCancel}
-      />
-    )
-  }
-
-  if (step === 'handoff') {
-    return (
-      <ExitHandoff
-        onSettled={receipt => {
-          const base = farewell(pendingMessageRef.current)
-          const finalText =
-            receipt.detail !== undefined && receipt.detail !== ''
-              ? `${base}\n${receipt.detail}`
-              : base
-          onDone(finalText)
-          exitNow(finalText)
-        }}
       />
     )
   }

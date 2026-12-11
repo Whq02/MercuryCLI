@@ -220,27 +220,6 @@ export async function postSessionBoard(
     olderDetail: "this session's runner predates the owner's board posts · /daemon restart, then reopen the session",
   })
 }
-
-const LEAVE_ANSWER_DEADLINE_MS = 30_000
-
-export async function leaveSession(
-  sessionId: string,
-  roster: SeatRosterPort,
-  dir?: string,
-  opts?: { deadlineMs?: number },
-): Promise<SeatVerbOutcome> {
-  return runSeatVerb(sessionId, {}, roster, dir, {
-    verb: 'leave',
-    deadlineMs: opts?.deadlineMs ?? LEAVE_ANSWER_DEADLINE_MS,
-    refreshFacts: 'none',
-    onAnswer: (result, runnerId) => {
-      console.error(`[daemon] seat ${SESSION_VERBS.leave.daemon.action} answered: ${runnerId} → note ${result.note} · ledger ${result.ledger}`)
-      return appliedDetail(result)
-    },
-    olderDetail: "this session's runner predates the note at close · /daemon restart, then reopen the session",
-  })
-}
-
 const QUIESCE_ANSWER_DEADLINE_MS = SESSION_VERBS.quiesce.runner.deadlineMs
 
 export async function quiesceSessionRunner(

@@ -6,6 +6,7 @@ export interface LedgerEngine {
 interface LedgerHandoff {
   text: string
   at: string
+  workedAfter?: true
 }
 
 export interface LedgerEntry {
@@ -13,6 +14,7 @@ export interface LedgerEntry {
   sessionId: string
   startedAt: string
   endedAt: string | null
+  askedAt?: string | null
   engines: LedgerEngine[]
   rulings: string[]
   retained: string[]

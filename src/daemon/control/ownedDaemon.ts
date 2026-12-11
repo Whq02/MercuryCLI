@@ -113,14 +113,6 @@ function anotherLiveCockpitHoldsDaemon(
   return false
 }
 
-let noteLeftToDaemon = false
-
-export function leaveNoteToDaemon(): boolean {
-  if (!supportsGracefulSigterm()) return false
-  noteLeftToDaemon = true
-  return true
-}
-
 const reapedPids = new Set<number>()
 function reapDaemonOnSessionExit(pid: number): void {
   if (reapedPids.has(pid)) return
@@ -130,7 +122,7 @@ function reapDaemonOnSessionExit(pid: number): void {
   let answered = false
   let leaving: Promise<void> | null = null
   const reap = (): void => {
-    if (daemonLeftAlone || noteLeftToDaemon || anotherLiveCockpitHoldsDaemon(process.pid)) return
+    if (daemonLeftAlone || anotherLiveCockpitHoldsDaemon(process.pid)) return
     const verdict = decideDaemonReap({
       platform: process.platform,
       gracefulAsked: gracefulAsked && answered,

@@ -68,7 +68,7 @@ function enrichSummaryForLiveDisplay(
   }
 }
 
-async function buildFoldCacheSafeParams(
+export async function conversationCacheSafeParams(
   messages: Message[],
   context: LocalJSXCommandContext,
 ): Promise<CacheSafeParams> {
@@ -132,7 +132,7 @@ async function callUnderFoldStatus(
 
     const model = context.options.engineModel
     await awaitContextWindowSource(model, { estTokens: tokenCountWithEstimation(messages, model) })
-    const cacheSafeParams = await buildFoldCacheSafeParams(messages, context)
+    const cacheSafeParams = await conversationCacheSafeParams(messages, context)
     const refold = isRefold(messages)
     const projection = await projectManualFold(messages, context, cacheSafeParams, getAutoFoldThreshold(model))
     if (projection !== null && (refold ? manualFoldHasNothingToFold(projection) : projection.after >= projection.before)) {

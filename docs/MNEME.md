@@ -223,20 +223,40 @@ fact or file change can affect the next session's page.
 
 ## The journal
 
-When a session ends, Mercury asks the model for one handoff note for the next
-session, stored verbatim up to 8,000 characters in the session lineage ledger
-(see [On disk](#on-disk)). It is not written into your repository. A note over
-8,000 characters is refused with its character count. A `mercury run` ends on
-the model's final answer and leaves no note; its ledger entry closes without
-one, and a `mercury run --ephemeral` opens no entry at all. On the next
-session's `# Lineage` entry page, a previous session that left no handoff note
-is shown as `"The last session (...) left no note."`, while `Recall` (`read:
-"ledger:<ordinal>"`) prints `"no note left"`. If more than half of the note's
-sentences (and at least two sentences) repeat facts, rules or the previous note
-already on record, Mercury names the repeated sources (`Four of your seven
-sentences are already on record (rule 12, fact 19 and the previous note).`)
-and asks once more for only what is new; the second answer is stored as
-written.
+Leaving a session writes no note and makes no model call. Type `/handoff` when
+you want to hand the work on: Mercury asks the model for one note, keeps it with
+the session (verbatim up to 8,000 characters, in the session lineage ledger, see
+[On disk](#on-disk); never in your repository), ends the session and starts a
+fresh one, as `/clear` does. The fresh session opens with `Started from the note
+the last session left, written 18:50 (1,649 characters).` and its model is given
+the note. If no note comes, nothing changes and one line says why: `No note was
+kept: stopped before it was written.` after Esc, `No note was kept: nothing has
+been asked in this session yet.`, or a note over 8,000 characters refused with
+its character count. If more than half of the note's sentences (and at least two
+sentences) repeat facts, rules or the previous note already on record, Mercury
+names the repeated sources (`Four of your seven sentences are already on record
+(rule 12, fact 19 and the previous note).`) and asks once more for only what is
+new; the second answer is stored as written.
+
+Every new session is told, with no model call, what Mercury already knows of
+the last one, in two lines of its `# Lineage` entry page: when it ended and how
+(`done`, `stopped by the person`, `stopped: window closed`, `failed`, or the
+status word of a rarer ending), its title and its last request. The session
+that `/clear` or `/handoff` left for this one reads `ended as this one started`
+in place of a time. The last session
+is the last one in which the model was asked anything; a session nobody asked
+anything is looked past. A session is given a note only when that last session
+left one and did nothing after writing it. A note that work followed is given to
+no session by itself: it stays in `Recall` (`read: "ledger:<ordinal>"`, which
+prints `"no note left"` for a session that left none) and in the Memory Centre,
+and can be offered among the earlier notes that match a session's first prompt,
+with its session and the time it was written.
+
+`mercury run "/handoff"` and `/handoff` sent as a prompt over the runner's wire
+write the note and answer with its text; the session stays as it is, and a
+request made in it afterwards marks the note as one that work followed. A
+`mercury run` otherwise leaves no note, and a `mercury run --ephemeral` opens no
+entry at all.
 
 Beside the facts, Mercury can keep a journal: the model's own first-person
 account of each session (what happened, what you wanted, what it noticed about

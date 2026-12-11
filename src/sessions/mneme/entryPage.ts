@@ -1,5 +1,6 @@
 import { dirname } from 'node:path'
-import { INTERRUPTED_OUTCOME, ledgerEntryOf, liveSessions, readLedger } from './ledger.js'
+import { INTERRUPTED_OUTCOME, lastThatAsked, ledgerEntryOf, liveSessions, noteGivenBy, readLedger } from './ledger.js'
+import { lastSessionFacts, lastSessionLines, type LastSessionFacts } from './lastSession.js'
 import { lineageKept } from './lineageSession.js'
 import { mnemeEnabled, mnemeLibraryDir } from './mnemeGates.js'
 import { readPinnedStatus } from './mnemeFrontPage.js'
@@ -11,7 +12,6 @@ import { gradeLines, handoffGrade } from './memoryEvidence.js'
 export const ENTRY_PAGE_HEADING = '# Lineage'
 const FIRST_SESSION_LINE = 'First session of this work; no record.'
 const NO_RECORD_KEPT_LINE = 'No record of this work is kept: records.retentionDays is 0.'
-const NO_NOTE_LEFT = 'left no note'
 
 const pad = (n: number): string => String(n).padStart(2, '0')
 
@@ -24,9 +24,18 @@ export function stampLocal(iso: string): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())} (UTC${sign}${pad(Math.floor(abs / 60))}:${pad(abs % 60)})`
 }
 
+export function stampToday(iso: string, now: Date = new Date()): string {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return iso
+  const day = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+  const time = `${pad(d.getHours())}:${pad(d.getMinutes())}`
+  return d.toDateString() === now.toDateString() ? time : `${day} ${time}`
+}
+
 export interface EntryPageOptions {
   journal?: () => { at: string; text: string } | null
-  now?: number | Date
+  lastSession?: (sessionId: string) => LastSessionFacts
+  leftForThisOne?: string | null
 }
 
 function enginesLine(previous: readonly LedgerEntry[]): string | null {
@@ -71,7 +80,8 @@ export function composeEntryPage(projectKey: string, sessionId?: string, options
   const previous = entries.filter(entry => entry.sessionId !== sessionId)
   if (previous.length === 0) return `${ENTRY_PAGE_HEADING}\n${FIRST_SESSION_LINE}`
   const ordinal = own?.ordinal ?? entries.length + 1
-  const unclosed = previous.filter(entry => entry.endedAt === null || entry.outcome === INTERRUPTED_OUTCOME).length
+  const left = options.leftForThisOne ?? null
+  const unclosed = previous.filter(entry => (entry.endedAt === null && entry.sessionId !== left) || entry.outcome === INTERRUPTED_OUTCOME).length
   const lines: string[] = [ENTRY_PAGE_HEADING]
   lines.push(
     `Session ${ordinal} of this work; ${previous.length} session${previous.length === 1 ? '' : 's'} before it${unclosed > 0 ? ` (${unclosed} of them ended without closing ${unclosed === 1 ? 'its' : 'their'} entry)` : ''}. The ledger is under ${dirname(lineagePath(projectKey))}.`,
@@ -79,26 +89,20 @@ export function composeEntryPage(projectKey: string, sessionId?: string, options
   const engines = enginesLine(previous)
   if (engines !== null) lines.push(engines)
   lines.push(rulingsLine())
-  const live = liveSessions(projectKey).filter(session => session.sessionId !== sessionId)
+  const live = liveSessions(projectKey).filter(session => session.sessionId !== sessionId && session.sessionId !== left)
   for (const session of live) {
     lines.push(`Another session of this work has been live here since ${session.startedAt === '' ? 'an unknown time' : stampLocal(session.startedAt)}.`)
   }
-  const last = previous[previous.length - 1]!
-  const lastNoted = [...previous].reverse().find(entry => entry.handoff !== null) ?? null
+  const last = lastThatAsked(entries, sessionId)
   const journal = options.journal?.() ?? null
   const journalSession = journal !== null ? sessionOfJournalEntry(previous, journal.at) : null
-  if (last.outcome === INTERRUPTED_OUTCOME && last.endedAt !== null) {
-    lines.push(`The last session (${last.ordinal}) was cut off mid-tool at ${stampLocal(last.endedAt)}; ${last.handoff === null ? `no note was left${journalSession !== null && journalSession.ordinal === last.ordinal ? '; its journal entry is below' : ''}` : 'the note it had left is below'}.`)
-  } else if (last.handoff === null) {
-    const below = journalSession !== null && journalSession.ordinal === last.ordinal ? '; its journal entry is below' : ''
-    lines.push(`The last session (${last.ordinal}, ${last.endedAt === null ? 'never closed' : `ended ${stampLocal(last.endedAt)}`}) ${NO_NOTE_LEFT}${below}.`)
-  }
-  if (lastNoted !== null && lastNoted.handoff !== null) {
-    const stamped = lastNoted.handoff.at.trim() ? `, ${stampLocal(lastNoted.handoff.at)}` : ''
-    lines.push('', `## The last note left (session ${lastNoted.ordinal}${stamped})`, gradeLines(lastNoted.handoff.text, handoffGrade(lastNoted.handoff.at, options.now)))
+  if (last !== null) lines.push(...lastSessionLines(last, (options.lastSession ?? lastSessionFacts)(last.sessionId), stampLocal, last.sessionId === left))
+  const note = noteGivenBy(last)
+  if (last !== null && note !== null) {
+    lines.push('', `## The note the last session left (session ${last.ordinal}, written ${stampLocal(note.at)})`, gradeLines(note.text, handoffGrade()))
   }
   if (journal !== null) {
-    lines.push('', `## The journal's last entry (${stampLocal(journal.at)}${journalSession !== null ? `, session ${journalSession.ordinal}'s own account — not a note left for you` : " — the model's own account, not a note left for you"})`, gradeLines(journal.text, handoffGrade(journal.at, options.now)))
+    lines.push('', `## The journal's last entry (${stampLocal(journal.at)}${journalSession !== null ? `, session ${journalSession.ordinal}'s own account — not a note left for you` : " — the model's own account, not a note left for you"})`, gradeLines(journal.text, handoffGrade()))
   }
   return lines.join('\n')
 }

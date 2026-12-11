@@ -77,12 +77,6 @@ export type BoardPostReceiptV1 =
   | { ok: true; eventId: string; seq: number; replay: boolean; address: string; recipients: string[] }
   | { ok: false; reason: string; candidates?: string[] }
 
-export type LeaveReceiptV1 = {
-  note: 'stored' | 'skipped' | 'none'
-  detail?: string
-  noteChars?: number
-}
-
 export type PauseGateFactsV1 = {
   paused: boolean
   parked: number
@@ -485,7 +479,6 @@ export interface EngineConnectorV1 extends EmptyDetailControlMethods {
   queuedSendCount(): number
   pauseGate(paused: boolean): Promise<CrewmateControlReceiptV1>
   postBoard(post: BoardPostRequestV1): Promise<BoardPostReceiptV1>
-  leave(opts?: { signal?: AbortSignal }): Promise<LeaveReceiptV1>
 
   modelFacts(): ModelFactsV1
   subscribeModel(listener: () => void): () => void

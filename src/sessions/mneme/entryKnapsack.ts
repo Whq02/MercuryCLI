@@ -2,7 +2,7 @@ import { join } from 'node:path'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { stampLocal } from './entryPage.js'
 import { readProjectState, stateQuery, stateQueryChunks, type ProjectState } from './entryState.js'
-import { readLedger } from './ledger.js'
+import { lastThatAsked, noteGivenBy, readLedger } from './ledger.js'
 import { currentBufferPath, pendingRows } from './mnemeBuffer.js'
 import { listArchiveDocs, listTopicDocs } from './mnemeLibrary.js'
 import { liveEntryIndex, pinnedLine, pinnedView, readPinnedStatus } from './mnemeFrontPage.js'
@@ -88,9 +88,9 @@ function factCandidate(entry: MnemeEntry, doc: MnemeTopicDoc, dir: string, usage
   }
 }
 
-function noteCandidate(entry: LedgerEntry, projectKey: string, now: number): StartCandidate | null {
+function noteCandidate(entry: LedgerEntry, projectKey: string): StartCandidate | null {
   if (entry.handoff === null) return null
-  const block = `${EARLIER_NOTE_HEADING} (session ${entry.ordinal}, ${stampLocal(entry.handoff.at)})\n${gradeLines(entry.handoff.text, handoffGrade(entry.handoff.at, now))}`
+  const block = `${EARLIER_NOTE_HEADING} (session ${entry.ordinal}, ${stampLocal(entry.handoff.at)})\n${gradeLines(entry.handoff.text, handoffGrade())}`
   return {
     id: `note:${entry.ordinal}`,
     text: entry.handoff.text,
@@ -151,12 +151,16 @@ function libraryCandidates(dir: string, excluded: ReadonlySet<number>, docs?: { 
   return out
 }
 
-function earlierNotes(previous: readonly LedgerEntry[], projectKey: string, now: number): StartCandidate[] {
-  const newest = [...previous].reverse().find(entry => entry.handoff !== null) ?? null
+function givenNoteEntry(ledger: readonly LedgerEntry[], sessionId: string | undefined): LedgerEntry | null {
+  const last = lastThatAsked(ledger, sessionId)
+  return noteGivenBy(last) === null ? null : last
+}
+
+function earlierNotes(previous: readonly LedgerEntry[], projectKey: string, riding: LedgerEntry | null): StartCandidate[] {
   const out: StartCandidate[] = []
   for (const entry of previous) {
-    if (newest !== null && entry.ordinal === newest.ordinal) continue
-    const candidate = noteCandidate(entry, projectKey, now)
+    if (entry.ordinal === riding?.ordinal) continue
+    const candidate = noteCandidate(entry, projectKey)
     if (candidate !== null) out.push(candidate)
   }
   return out
@@ -304,12 +308,12 @@ function markStale(candidate: StartCandidate, mark: string): StartCandidate {
   return { ...candidate, stale: true, block: `${candidate.block}${mark}`, chars: candidate.chars + mark.length }
 }
 
-function composeStartPage(input: { task?: StartTask; dir: string; projectKey: string; state: ProjectState; previous: readonly LedgerEntry[]; limit: number; now: number; root: string | null; stale?: (candidate: StartCandidate) => boolean; confirmedAt?: (candidate: StartCandidate) => string | undefined; mark?: (candidate: StartCandidate) => string | undefined }): StartPage {
+function composeStartPage(input: { task?: StartTask; dir: string; projectKey: string; state: ProjectState; previous: readonly LedgerEntry[]; riding: LedgerEntry | null; limit: number; now: number; root: string | null; stale?: (candidate: StartCandidate) => boolean; confirmedAt?: (candidate: StartCandidate) => string | undefined; mark?: (candidate: StartCandidate) => string | undefined }): StartPage {
   const topics = listTopicDocs(input.dir)
   const archives = listArchiveDocs(input.dir)
   const pinned = pinnedNow(input.dir, topics)
   const facts = libraryCandidates(input.dir, pinned.excluded, { topics, archives })
-  const notes = earlierNotes(input.previous, input.projectKey, input.now)
+  const notes = earlierNotes(input.previous, input.projectKey, input.riding)
   const pending = pendingRows(input.dir).length
   const candidates = [...facts, ...notes].map(candidate => (input.stale?.(candidate) ? markStale(candidate, input.mark?.(candidate) ?? staleMark(input.confirmedAt?.(candidate))) : candidate))
   const choice = chooseAtStart({ task: input.task, candidates, chunks: stateQuery(input.state, input.root), limit: input.limit, pinnedChars: pinned.chars, now: input.now, dir: input.dir })
@@ -335,7 +339,8 @@ export async function composeMemoryAtStart(input: { task?: StartTask; projectKey
   try {
     const dir = input.dir ?? mnemeLibraryDir()
     const now = input.now ?? new Date()
-    const previous = readLedger(input.projectKey).filter(entry => entry.sessionId !== input.sessionId)
+    const ledger = readLedger(input.projectKey)
+    const previous = ledger.filter(entry => entry.sessionId !== input.sessionId)
     const state = await readProjectState({ projectKey: input.projectKey, sessionId: input.sessionId, root: input.root, now, ledger: previous })
     const pins = readPins(dir)
     const usage = readUsage(dir)
@@ -358,6 +363,7 @@ export async function composeMemoryAtStart(input: { task?: StartTask; projectKey
       projectKey: input.projectKey,
       state,
       previous,
+      riding: givenNoteEntry(ledger, input.sessionId),
       limit: startTextLimit(),
       now: now.getTime(),
       root: input.root,

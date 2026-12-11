@@ -1,14 +1,14 @@
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import type { makeConcourseDispatchHandler } from '../concourse-workers/concourseDispatch.js'
 import { readConcourseControlOps, recordConcourseControlOpRidingOut, buildConcoursePromptRow, heldGitLaunchesFor, replayGitBlockedDispatches, denyProceedLaunchesFor, replayDenyProceedDispatches } from '../concourse-workers/concourseDispatch.js'
-import { pauseConcourseWorker, readSessionWorkers, resumeConcourseWorker, attachYieldConcourseSession, blurConcourseSession, detachRespawnConcourseSession, focusConcourseSession, grantConcourseWorkflows, isNewbornRecord, parkAllConcourseSessions, parkConcourseSession, retireConcourseSession, completeRequestedPark, retireRequestedPark, whileItLeaves, writingItsNote, revokeConcourseWorkflows, turnInFlightOf, workerPidAlive, stopConcourseSession, reviveConcourseWorker, setConcourseSessionTitle } from '../concourse-workers/concourseWorkers.js'
+import { pauseConcourseWorker, readSessionWorkers, resumeConcourseWorker, attachYieldConcourseSession, blurConcourseSession, detachRespawnConcourseSession, focusConcourseSession, grantConcourseWorkflows, isNewbornRecord, parkAllConcourseSessions, parkConcourseSession, retireConcourseSession, revokeConcourseWorkflows, turnInFlightOf, workerPidAlive, stopConcourseSession, reviveConcourseWorker, setConcourseSessionTitle } from '../concourse-workers/concourseWorkers.js'
 import type { ControlServerDeps } from '../control/controlServer.js'
 import { isProcessAlive } from '../control/ownerWatch.js'
 import { answerCloudSeatAsk, answerPermissionAsk } from '../session-seat/permissionAsks.js'
 import type { TaskRoster } from '../roster/roster.js'
 import { dropSaturnSelfWakes, type SaturnSelfWakeDropWhy } from '../saturn/saturn.js'
 import { SESSION_VERBS } from '../runner-wire/sessionVerbs.js'
-import { controlSessionCrewmate, applySeatScheduleControl, onSeatSpawned, pushScheduleRosterForSession, refreshSessionFacts, setSessionEffort, setSessionKitDial, actOnSessionMcp, listSessionMcpTools, setSessionModel, setSessionPermissionMode, setSessionSpawnSwitch, withdrawSessionSend, isGenericSeatVerb, forwardGenericSeatVerb, pauseSessionGate, postSessionBoard, leaveSession } from '../session-seat/sessionSeat.js'
+import { controlSessionCrewmate, applySeatScheduleControl, onSeatSpawned, pushScheduleRosterForSession, refreshSessionFacts, setSessionEffort, setSessionKitDial, actOnSessionMcp, listSessionMcpTools, setSessionModel, setSessionPermissionMode, setSessionSpawnSwitch, withdrawSessionSend, isGenericSeatVerb, forwardGenericSeatVerb, pauseSessionGate, postSessionBoard} from '../session-seat/sessionSeat.js'
 import { windowLeaves } from './owner.js'
 import type { DaemonRunState } from './state.js'
 import { passedOver, passedOverAs } from '../../platform/errors/passedOver.js'
@@ -132,7 +132,7 @@ export function makeConcourseControl(state: DaemonRunState, { concourseDispatchH
     )
     if (!rec) return settle({ outcome: 'refused' as const, detail: 'unknown-session: no live worker record owns this session' })
     if (action === SESSION_VERBS.park.daemon.action) {
-      if (roster && rec.pid !== undefined && !isNewbornRecord(rec) && !turnInFlightOf(rec) && !writingItsNote(sessionId) && workerPidAlive(rec) && rec.attachedAt === undefined) {
+      if (roster && rec.pid !== undefined && !isNewbornRecord(rec) && !turnInFlightOf(rec) && workerPidAlive(rec) && rec.attachedAt === undefined) {
         const retired = await retireConcourseSession(sessionId, by, roster)
         return retired.outcome === 'parked'
           ? { outcome: 'applied' as const, detail: `parked ${retired.runnerId}` }
@@ -232,21 +232,6 @@ export function makeConcourseControl(state: DaemonRunState, { concourseDispatchH
       if (typeof paused !== 'boolean') return { outcome: 'refused' as const, detail: `${SESSION_VERBS.pauseGate.daemon.action} requires paused` }
       if (roster === null) return { outcome: 'refused' as const, detail: 'daemon roster not ready' }
       return pauseSessionGate(sessionId, paused, roster)
-    }
-    if (action === SESSION_VERBS.leave.daemon.action) {
-      if (roster === null) return { outcome: 'refused' as const, detail: 'daemon roster not ready' }
-      const left = await whileItLeaves(sessionId, () => leaveSession(sessionId, roster))
-      const parkedWords = `[daemon] ${rec.runnerId} left its note and parked (a park was requested while it wrote)`
-      if (completeRequestedPark(rec.runnerId, roster)) {
-        console.error(parkedWords)
-      } else {
-        void retireRequestedPark(rec.runnerId, roster)
-          .then(parked => {
-            if (parked) console.error(parkedWords)
-          })
-          .catch(e => console.error(`[daemon] ${rec.runnerId}: the requested park was not completed: ${errorMessage(e)}`))
-      }
-      return left
     }
     if (action === SESSION_VERBS.stop.daemon.action) {
       roster?.door(rec.runnerId)?.request(SESSION_VERBS.interrupt.runner.name, { hard: true }).catch(passedOver)

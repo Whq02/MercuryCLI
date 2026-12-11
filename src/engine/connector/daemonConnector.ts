@@ -44,7 +44,6 @@ import type {
   EmptyDetailControlMethods,
   EngineConnectorV1,
   KitDialReceiptV1,
-  LeaveReceiptV1,
   LspFactsV1,
   SpawnSwitchReceiptV1,
   McpRosterV1,
@@ -361,10 +360,6 @@ abstract class ConnectorHandOffs {
     return this.verbsPart.postBoard(post)
   }
 
-  leave(opts?: { signal?: AbortSignal }): Promise<LeaveReceiptV1> {
-    return this.verbsPart.leave(opts)
-  }
-
   modelFacts(): ModelFactsV1 {
     return this.factsPart.modelFacts()
   }
@@ -627,7 +622,7 @@ abstract class ConnectorOwnWork extends ConnectorHandOffs {
     this.factsPart.wake(modelMoved, modeMoved)
     const answered = endedRunResults(this.transcriptPart.kept(), this.factsPart.read(), this.carrierPart.gone())
     const answeredMoved = answered.length !== this.transcriptPart.answered().length || answered.some((row, at) => row !== this.transcriptPart.answered()[at])
-    if (this.sendsPart.reconcileSends() || this.transcriptPart.clearReceipt() === undefined || answeredMoved) this.paint()
+    if (this.sendsPart.reconcileSends() || !this.transcriptPart.clearReceiptsSettled() || answeredMoved) this.paint()
     this.workPart.refreshWork()
   }
 

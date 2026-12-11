@@ -2,6 +2,7 @@ import type { UUID } from 'crypto'
 import { getPlanSlugCache, getPromptId, getSessionId } from '../../../boot/process-state/processState.js'
 import type { Entry, TranscriptMessage } from '../transcriptEntries.js'
 import type { SessionMeta } from '../sessionMeta.js'
+import { stripGroundNote } from '../isolationNote.js'
 import { promptLabel } from '../sessionIndex.js'
 import { getCwd } from '../../../platform/files/cwd.js'
 import { getBranch } from '../../../platform/git/git.js'
@@ -143,7 +144,7 @@ export class ChainPart {
         if (!isSidechain) {
           const firstText = getFirstMeaningfulUserMessageTextContent(messages)
           if (firstText) {
-            this.project.metadata.cache('lastPrompt', promptLabel(firstText))
+            this.project.metadata.cache('lastPrompt', promptLabel(stripGroundNote(firstText)))
           }
         }
       }),

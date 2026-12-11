@@ -2,12 +2,11 @@ import { agyOwnsTranscript } from '../../models/catalogue/utilityModel.js'
 import { getLastCacheSafeParams } from '../../crew/agents/forkedAgent.js'
 import { isUnattendedRun } from '../../engine/posture/runtimePosture.js'
 import type { NonNullableUsage } from '../../engine/request-parts/emptyUsage.js'
-import { askForHandoff, handoffAsked, handoffNotice, inThousands, type AskRunner } from './handoffAsk.js'
+import { askForHandoff, handoffAsked, handoffNotice, type AskRunner } from './handoffAsk.js'
 import { ledgerEntryOf } from './ledger.js'
 import { lineageJoined, openLineageSession } from './lineageSession.js'
 
 export const HANDOFF_EXIT_BUDGET_MS = 20_000
-export const HANDOFF_EXIT_NOTICE = 'writing the handoff for the next session… (ctrl-c skips)'
 
 export type ExitNoteOutcome = 'stored' | 'skipped' | 'none'
 
@@ -15,14 +14,6 @@ let keptChars: number | null = null
 
 export function exitNoteCharsKept(): number | null {
   return keptChars
-}
-
-export function exitFarewell(farewell: string, note: ExitNoteOutcome | 'writing', chars: number | null | undefined): string {
-  const [first, ...rest] = farewell.split('. ')
-  const then = rest.length > 0 ? ` ${rest.join('. ')}` : ''
-  if (note === 'writing') return `${first}, and its note for the next session is being written.${then}`
-  if (note !== 'stored' || chars === null || chars === undefined) return farewell
-  return `${first}, note kept (${inThousands(chars)} characters).${then}`
 }
 
 function exitHandoffInput() {

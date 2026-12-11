@@ -44,7 +44,7 @@
   <a href="README.vi.md">Tiếng Việt</a>
 </p>
 
-Um agente lê e edita arquivos, executa comandos de shell, percorre testes e depuradores passo a passo e verifica os resultados. Você escolhe o provedor do modelo, o modelo e o que o agente pode fazer. Cada sessão termina com uma nota de handoff, e a sessão seguinte a lê uma vez na inicialização junto com as suas regras fixadas.
+Um agente lê e edita arquivos, executa comandos de shell, percorre testes e depuradores passo a passo e verifica os resultados. Você escolhe o provedor do modelo, o modelo e o que o agente pode fazer. Uma nova sessão fica sabendo como a anterior terminou e qual foi o último pedido feito a ela, e lê as suas regras fixadas; `/handoff` encerra uma sessão com uma nota para a seguinte e a inicia.
 
 ![Busca estrutural que encontrou 3 chamadas a console.log pela estrutura em 3 arquivos e edição estrutural que as reescreveu para logger.debug em modo de simulação e depois aplicou a alteração](../media/syntax-search-edit-clean.gif)
 

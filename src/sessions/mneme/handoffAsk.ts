@@ -12,7 +12,8 @@ import { recoveryNoticeFacts } from '../../engine/requests/recoveryBudget.js'
 import { accumulateUsage } from '../../models/roads/anthropic/cacheAndUsage.js'
 import { createUserMessage } from '../../engine/message-shapes/factories.js'
 import { handoffReask, measureNovelty, noveltyRecord } from './handoffNovelty.js'
-import { HANDOFF_TEXT_CAP, ledgerEntryOf, recordHandoff } from './ledger.js'
+import { stampToday } from './entryPage.js'
+import { HANDOFF_TEXT_CAP, lastThatAsked, ledgerEntryOf, noteGivenBy, readLedger, recordHandoff } from './ledger.js'
 import { lineageJoined } from './lineageSession.js'
 import { mnemeProjectKey } from './paths.js'
 import { sessionCloseAsks } from './sessionClose.js'
@@ -21,7 +22,7 @@ import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 export const inThousands = (n: number): string => n.toLocaleString('en-US')
 
 const HANDOFF_ASK =
-  `The session is ending. Leave one note for the next session to orient itself just enough for the next session to know the repo\'s workings, nothing else. Include only what this session did or saw: leave out any statement about a file or about git that no tool call of this session showed — do not guess it or copy it from an earlier note — and if this session did and saw nothing, say so in one line. Keep prose concise, effective, and short. Reply with the note alone; it is stored exactly as written, up to ${inThousands(HANDOFF_TEXT_CAP)} characters.`
+  `Leave one note for the next session to orient itself just enough for the next session to know the repo\'s workings, nothing else. Include only what this session did or saw: leave out any statement about a file or about git that no tool call of this session showed — do not guess it or copy it from an earlier note — and if this session did and saw nothing, say so in one line. Keep prose concise, effective, and short. Reply with the note alone; it is stored exactly as written, up to ${inThousands(HANDOFF_TEXT_CAP)} characters.`
 
 export const HANDOFF_ASK_BUDGET_MS = 120_000
 
@@ -74,10 +75,16 @@ function handoffAskText(sessionId: string): { text: string; tools: Set<string> }
 }
 
 export function handoffNotice(note: { text: string; stored: boolean; overCap?: boolean } | null): string {
-  if (note === null) return 'the session ends with no note left for the next one'
-  if (note.overCap === true) return `the note was not stored: ${inThousands(note.text.length)} characters, and a note is stored exactly as written only up to ${inThousands(HANDOFF_TEXT_CAP)}; the session ends with no note left for the next one`
-  if (!note.stored) return 'the note could not be stored; the session ends with no note left for the next one'
-  return `the note for the next session is in the ledger (${note.text.length} characters)`
+  if (note === null) return 'No note was kept: the model gave none.'
+  if (note.overCap === true) return `No note was kept: it was ${inThousands(note.text.length)} characters, and a note is kept exactly as written only up to ${inThousands(HANDOFF_TEXT_CAP)}.`
+  if (!note.stored) return 'No note was kept: it could not be written to the record of this project.'
+  return `Note kept for the next session (${inThousands(note.text.length)} characters).`
+}
+
+export function noteGivenLine(sessionId: string): string | null {
+  if (!lineageJoined()) return null
+  const note = noteGivenBy(lastThatAsked(readLedger(mnemeProjectKey()), sessionId))
+  return note === null ? null : `Started from the note the last session left, written ${stampToday(note.at)} (${inThousands(note.text.length)} characters).`
 }
 
 export type AskRunner = (params: ForkedAgentParams) => Promise<{ messages: Message[]; terminal?: { reason: string }; totalUsage?: NonNullableUsage }>
@@ -87,13 +94,14 @@ export async function askForHandoff(input: {
   sessionId?: string
   signal?: AbortSignal
   localExit?: boolean
+  again?: boolean
   budgetMs?: number
   canUseTool?: CanUseToolFn
   run?: AskRunner
   onUsage?: (usage: NonNullableUsage) => void
 }): Promise<{ text: string; stored: boolean; reasked: boolean; overCap?: boolean } | null> {
   const sessionId = input.sessionId ?? String(getSessionId())
-  if (!lineageJoined() || asked.has(sessionId)) return null
+  if (!lineageJoined() || (asked.has(sessionId) && input.again !== true)) return null
   asked.add(sessionId)
   const abortController = new AbortController()
   const budget = startTimeout(() => abortController.abort(new Error('the handoff ask ran past its budget')), input.budgetMs ?? HANDOFF_ASK_BUDGET_MS)

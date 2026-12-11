@@ -3,21 +3,26 @@ import type { Entry } from '../transcripts/transcriptEntries.js'
 import { getInitialSettings } from '../../platform/settings/settings.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { getTranscriptPathForSession, isTranscriptMessage } from '../transcripts/paths.js'
-import { closeEntry, ledgerClock, openEntry, reconcileInterruptedEntries, recordEngine, recordFact, recordFile, recordRuling } from './ledger.js'
+import { closeEntry, ledgerClock, openEntry, reconcileInterruptedEntries, recordAsked, recordEngine, recordFact, recordFile, recordRuling } from './ledger.js'
 import { mnemeEnabled } from './mnemeGates.js'
 import { mnemeProjectKey } from './paths.js'
 import { runSessionClosers, type SessionCloseContext } from './sessionClose.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { withDeadline } from '../../platform/async/deadline.js'
 
-interface OpenSession {
+interface SeenSession {
   projectKey: string
   sessionId: string
   engine: string
 }
 
+interface OpenSession extends SeenSession {
+  asked: boolean
+  noteStands: boolean
+}
+
 let open: OpenSession | null = null
-let seen: OpenSession | null = null
+let seen: SeenSession | null = null
 
 const SESSION_CLOSERS_BUDGET_MS = 1_500
 
@@ -64,7 +69,7 @@ function transcriptCutMidTool(sessionId: string): string | null {
   return null
 }
 
-async function settle(session: OpenSession, outcome: string, budgetMs: number, kept: boolean): Promise<SessionCloseContext | null> {
+async function settle(session: SeenSession, outcome: string, budgetMs: number, kept: boolean): Promise<SessionCloseContext | null> {
   const entry = kept && lineageKept() ? closeEntry(session.projectKey, session.sessionId, { outcome }) : null
   const ctx: SessionCloseContext = {
     projectKey: session.projectKey,
@@ -98,14 +103,24 @@ export function noteSessionEngine(model: string): void {
     const projectKey = mnemeProjectKey()
     seen = { projectKey, sessionId, engine: model }
     if (lineageJoined()) {
-      openEntry(projectKey, { sessionId, model })
-      open = { projectKey, sessionId, engine: model }
+      const entry = openEntry(projectKey, { sessionId, model })
+      open = { projectKey, sessionId, engine: model, asked: entry.askedAt !== null, noteStands: entry.handoff !== null && entry.handoff.workedAfter !== true }
       if (previous === null) reconcileInterruptedEntries(projectKey, sessionId, transcriptCutMidTool)
     } else open = null
     if (previous !== null) void settle(previous, 'cleared', SESSION_CLOSERS_BUDGET_MS, previousOpen !== null)
   } catch (error) {
     logForDebugging(`lineage session note failed: ${error instanceof Error ? error.message : String(error)}`)
   }
+}
+
+export function noteSessionAsked(): void {
+  if (open === null || (open.asked && !open.noteStands)) return
+  recordAsked(open.projectKey, open.sessionId)
+  open = { ...open, asked: true, noteStands: false }
+}
+
+export function noteHandoffKept(): void {
+  if (open !== null) open = { ...open, noteStands: true }
 }
 
 export function noteRetained(id: string, pinned: boolean): void {

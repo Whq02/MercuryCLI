@@ -10,7 +10,6 @@ import type {
   EmptyDetailControlMethods,
   EngineConnectorV1,
   KitDialReceiptV1,
-  LeaveReceiptV1,
   SpawnSwitchReceiptV1,
   McpRosterEntryV1,
   McpRosterV1,
@@ -137,9 +136,6 @@ export class NoSessionConnector implements EngineConnectorV1 {
   }
   async postBoard(): Promise<BoardPostReceiptV1> {
     return { ok: false, reason: NO_CHAT_OPEN }
-  }
-  async leave(): Promise<LeaveReceiptV1> {
-    return { note: 'skipped', detail: NO_CHAT_OPEN }
   }
   modelFacts(): ModelFactsV1 {
     const landing = landingWordsOf(bootBirthFacts())

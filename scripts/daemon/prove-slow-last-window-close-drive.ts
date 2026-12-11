@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { builtDist } from '../lib/builtProduct.ts'
 import { captureDriverOrExit, captureEngineEntry, resolveCaptureArgv0, vshotBudgetMs, vshotBudgetScale } from '../lib/captureDriver.ts'
-import { handoffTurn, startFixtureApi, TITLE_ASK_MARK, type ScriptedTurn } from '../lib/fixtureApi.ts'
+import { HANDOFF_ASK_MARK, handoffTurn, isHandoffRequest, startFixtureApi, TITLE_ASK_MARK, type ScriptedTurn } from '../lib/fixtureApi.ts'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
 import { runGit } from '../lib/git.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
@@ -26,7 +26,13 @@ const STOPPED = 'stopped: window closed'
 const CUT_RESULT = 'Cut off: the window closed before this command finished. Check before running it again.'
 const CUT_LINE = '[Request cut off during tool use: the window closed]'
 const NOT_ANSWERED = 'Cut off: the window closed before this was answered. It did not run; ask again if you still want it.'
-const PLAIN_FAREWELL = 'Session saved'
+const PLAIN_FAREWELL = 'Session saved. Reopen it any time with /sessions.'
+const NOTE = 'The note of the close drive: the cell ran and printed 42.'
+const STARTED_FROM = 'Started from the note the last session left, written '
+const NOTHING_ASKED = 'No note was kept: nothing has been asked in this session yet.'
+const STOPPED_BEFORE = 'No note was kept: stopped before it was written.'
+const AFTER_NOTE = 'AFTER-THE-NOTE-ANSWERED'
+const LATER = 'LATER-SESSION-ANSWERED'
 const FIRST_PRESS = 'press ctrl+c again to close Mercury'
 const SECOND_PRESS = `${FIRST_PRESS} and stop 1 working session`
 const HINT = 'a leaving window tells the daemon once (tellDaemonTheWindowLeaves in src/daemon/switchboard/windowLeaves.ts) and the daemon stops what no open window on the project holds (stopWhatNoWindowHolds in src/daemon/run/owner.ts)'
@@ -53,7 +59,10 @@ const turns: ScriptedTurn[] = [
   { kind: 'tool_use', name: 'Bash', input: { command: `touch ${ASKED_FILE}`, description: 'the command that asks first' }, whenSaid: 'ask four' },
   { kind: 'tool_use', name: 'Eval', input: { language: 'py', code: 'print(6 * 7)' }, whenSaid: 'cell five' },
   { kind: 'text', text: `${CELL_DONE}: the cell ran.`, whenSaid: 'cell five' },
-  ...Array.from({ length: 4 }, (_, i) => handoffTurn(`The note of the close drive, ${i}.`)),
+  handoffTurn(NOTE),
+  { kind: 'hang', deltas: ['A note that is never '], whenBody: HANDOFF_ASK_MARK },
+  { kind: 'text', text: `${AFTER_NOTE}: I read the note.`, whenSaid: 'after note' },
+  { kind: 'text', text: `${LATER}: I read where things stand.`, whenSaid: 'later words' },
   ...Array.from({ length: 8 }, (_, i): ScriptedTurn => ({ kind: 'text', text: `close drive ${i}`, whenBody: TITLE_ASK_MARK })),
   ...Array.from({ length: 6 }, (_, i): ScriptedTurn => ({ kind: 'text', text: `UNSCRIPTED-REPLY-${i}` })),
 ]
@@ -159,6 +168,18 @@ function transcripts(): Map<string, string> {
 const sessionSaid = (words: string): string | null => [...transcripts()].find(([, text]) => text.includes(`"${words}"`))?.[0] ?? null
 const transcriptOf = (sessionId: string | null): string => (sessionId === null ? '' : (transcripts().get(sessionId) ?? ''))
 const recordOf = (sessionId: string | null): WorkerRecord | undefined => workers().find(rec => rec.sessionId === sessionId && rec.endedAt === undefined)
+type LedgerRow = { sessionId: string; ordinal: number; askedAt?: string | null; handoff: { text: string; workedAfter?: true } | null }
+function ledgerRow(sessionId: string | null): LedgerRow | undefined {
+  const projects = join(HOME, 'projects')
+  return (existsSync(projects) ? readdirSync(projects) : [])
+    .flatMap(project => {
+      const file = join(projects, project, 'lineage', 'ledger.jsonl')
+      return existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(line => line.trim() !== '').map(line => JSON.parse(line) as LedgerRow) : []
+    })
+    .findLast(row => row.sessionId === sessionId)
+}
+const requestSaying = (words: string): string => messageRequests().find(raw => raw.includes(`"${words}"`) && !raw.includes('"tool_result"')) ?? ''
+const lineageOf = (request: string): string => request.slice(request.indexOf('# Lineage'), request.indexOf('# Lineage') + 900)
 const parkOf = (sessionId: string | null): string => {
   const rec = recordOf(sessionId)
   return rec === undefined ? 'no record' : `parked at ${rec.parkedAt ?? 'never'} by ${rec.parkedBy ?? 'nobody'}, reason ${rec.parkReason ?? 'none'}`
@@ -325,6 +346,8 @@ try {
   const worker = await openWindow('keep three')
   check('both windows start and the command is running', idle !== null && worker !== null && (await until(() => running(SLEEP.three) > 0, 60_000)))
   const sharedDaemon = daemonPid()
+  const afterTheClose = requestSaying('keep three')
+  check('the session that starts next on the project is told how the last one ended and what it was last asked, and is given no note: none was asked for', /The last session \(1\) ended [^,]+, stopped: window closed\./.test(afterTheClose) && afterTheClose.includes('Its last request was \\"cut two\\".') && !afterTheClose.includes('The note the last session left'), lineageOf(afterTheClose))
   worker?.close()
   check('the command ends on its own and the model reads its result', await until(() => transcriptOf(sessionSaid('keep three')).includes(KEPT), 30_000), 'the closing sentence never reached the transcript')
   check('the daemon is the same one, and the other window is open', alive(sharedDaemon) && daemonPid() === sharedDaemon && alive(idle?.pid), `daemon ${sharedDaemon} alive ${alive(sharedDaemon)}, now ${daemonPid()}`)
@@ -351,9 +374,10 @@ try {
   elsewhere?.close()
   check('its command is gone within ten seconds of that close', await until(() => running(SLEEP.timed) === 0, 10_000), `${running(SLEEP.timed)} process(es) still carry sleep ${SLEEP.timed}`)
   check('with the last window closed nothing of it lives', await nothingOfItLives([elsewhere?.pid, timedRunner, sharedDaemon]), `window ${alive(elsewhere?.pid)} runner ${alive(timedRunner)} daemon ${alive(sharedDaemon)}`)
+  check('its last request is kept as the words that were scheduled, without the sentence Mercury puts before them', transcriptOf(timedSession).includes(`"lastPrompt":"${TIMED}"`), (/"lastPrompt":"[^"]{0,120}/.exec(transcriptOf(timedSession).slice(-6000)) ?? ['no last request in the transcript'])[0])
   check(`its record reads "${STOPPED}", and its transcript holds the cut as the model will read it`, recordOf(timedSession)?.parkReason === STOPPED && transcriptOf(timedSession).includes(CUT_RESULT) && transcriptOf(timedSession).includes(CUT_LINE), parkOf(timedSession))
 
-  console.log('§8 an idle session that ran an Eval cell, then /exit')
+  console.log('§8 an idle session that ran an Eval cell: /handoff, the session it gives birth to, then /exit')
   const cell = await driveWindow('cell', [
     awaited('Session Manager', '\x1b[B\x1b[B\x1b[B'),
     { afterPrevTicks: 2, data: '\r' },
@@ -361,14 +385,48 @@ try {
     awaited('Type a prompt', '', 'new'),
     ...typed('cell five'),
     awaited(CELL_DONE, '', 'idle'),
+    ...typed('/handoff'),
+    awaited(STARTED_FROM, '', 'born'),
+    ...typed('/handoff'),
+    awaited(NOTHING_ASKED, '', 'unasked'),
+    ...typed('after note'),
+    awaited(AFTER_NOTE, '', 'after'),
+    ...typed('/handoff'),
+    { afterPrevTicks: 15, data: '', mark: 'asking' },
+    { afterPrevTicks: 1, data: '\x1b' },
+    awaited(STOPPED_BEFORE, '', 'stopped'),
     ...typed('/exit'),
   ])
+  const cellSession = sessionSaid('cell five')
+  const bornSession = sessionSaid('after note')
   check('no card is shown for the session whose runner is gone', cell.frame('manager').includes('needs you · 0'), `${cell.engine} · ${tail(cell.frame('manager') || cell.frame())}`)
   check('the cell ran and the turn ended', cell.frame('idle').includes(CELL_DONE), tail(cell.frame('idle') || cell.frame()))
-  check('/exit leaves, and says nothing of a working session', cell.endReason === 'eof' && cell.frame().includes(PLAIN_FAREWELL) && !cell.frame().includes('working session'), `endReason ${cell.endReason} · ${tail(cell.frame())}`)
-  const cellSession = sessionSaid('cell five')
-  check('within fifteen seconds nothing of it lives, whatever the session still held', await nothingOfItLives([recordOf(cellSession)?.pid, daemonPid()]), commandLines().filter(line => line.includes(SCRATCH)).join(' | ').slice(0, 400))
-  check('its record reads parked, with no reason', recordOf(cellSession)?.parkedAt !== undefined && recordOf(cellSession)?.parkReason === undefined, parkOf(cellSession))
+  check('/handoff keeps the note exactly as the model wrote it, with the session that wrote it', ledgerRow(cellSession)?.handoff?.text === NOTE && ledgerRow(cellSession)?.handoff?.workedAfter === undefined, JSON.stringify(ledgerRow(cellSession)?.handoff ?? null))
+  check(`and ends that session for a fresh one, whose first line reads "${STARTED_FROM}<the time> (${NOTE.length} characters)."`, new RegExp(`${STARTED_FROM}\\d\\d:\\d\\d \\(${NOTE.length} characters\\)\\.`).test(cell.frame('born')) && bornSession !== null && bornSession !== cellSession && recordOf(cellSession)?.parkedAt !== undefined, `${tail(cell.frame('born') || cell.frame())} · the first session: ${parkOf(cellSession)}`)
+  check(`in a session that has asked the model nothing, /handoff keeps nothing and says "${NOTHING_ASKED}"`, cell.frame('unasked').includes(NOTHING_ASKED), tail(cell.frame('unasked')))
+  const afterTheNote = requestSaying('after note')
+  check('the fresh session\'s first request carries the note with the time it was written, and the two lines of the session that left it, which ended as this one started and is not told of as a session still open', afterTheNote.includes(NOTE) && /## The note the last session left \(session \d+, written \d{4}-\d\d-\d\d \d\d:\d\d /.test(afterTheNote) && /The last session \(\d+\) ended as this one started, done\./.test(afterTheNote) && !afterTheNote.includes('Another session of this work has been live') && !afterTheNote.includes('without closing') && afterTheNote.includes('Its last request was \\"cell five\\".'), lineageOf(afterTheNote))
+  check(`Esc while the note is asked for keeps nothing, says "${STOPPED_BEFORE}", and the session stays`, cell.frame('stopped').includes(STOPPED_BEFORE) && ledgerRow(bornSession)?.handoff === null, `${tail(cell.frame('stopped') || cell.frame())} · asking: ${tail(cell.frame('asking'))}`)
+  check('/exit leaves at once with its plain farewell: nothing of a working session, nothing of a note', cell.endReason === 'eof' && cell.frame().includes(PLAIN_FAREWELL) && !cell.frame().includes('working session') && !/note kept|for the next session/i.test(cell.frame().split('\n').slice(-4).join('\n')), `endReason ${cell.endReason} · ${tail(cell.frame())}`)
+  check('no close, no ctrl+c and no /exit of this proof asked the model for a note: the two asks it saw are the two /handoff made', api.requests.filter(request => isHandoffRequest(request)).length === 2, `${api.requests.filter(request => isHandoffRequest(request)).length} note request(s)`)
+  check('within fifteen seconds nothing of it lives, whatever the session still held', await nothingOfItLives([recordOf(bornSession)?.pid, daemonPid()]), commandLines().filter(line => line.includes(SCRATCH)).join(' | ').slice(0, 400))
+  check('its record reads parked, with no reason', recordOf(bornSession)?.parkedAt !== undefined && recordOf(bornSession)?.parkReason === undefined, parkOf(bornSession))
+
+  console.log('§9 a session that starts after work was done')
+  const later = await driveWindow('later', [
+    awaited('Session Manager', '\x1b[B\x1b[B\x1b[B'),
+    { afterPrevTicks: 2, data: '\r' },
+    awaited('needs you', 'n', 'manager'),
+    awaited('Type a prompt', '', 'new'),
+    ...typed('later words'),
+    awaited(LATER, '', 'answered'),
+    ...typed('/exit'),
+  ])
+  const afterWork = requestSaying('later words')
+  check('it is given no note as the last session\'s: the last session that asked the model anything left none, and the note that work followed is at most offered as an earlier note, with its session and the time it was written', later.frame('answered').includes(LATER) && afterWork.includes('# Lineage') && !afterWork.includes('The note the last session left') && (!afterWork.includes(NOTE) || /## An earlier note left \(session \d+, \d{4}-\d\d-\d\d \d\d:\d\d /.test(afterWork)), `${lineageOf(afterWork)} · ${(/## An earlier note left[^#]{0,200}/.exec(afterWork) ?? ['no earlier note offered'])[0]}`)
+  check('and it is told of that session: how it ended and what it was last asked', /The last session \(\d+\) ended [^,]+, (done|stopped by the person)\./.test(afterWork) && afterWork.includes('Its last request was \\"after note\\".'), lineageOf(afterWork))
+  check('the session that left the note and the one born of it are both in the ledger as sessions that asked the model', typeof ledgerRow(cellSession)?.askedAt === 'string' && typeof ledgerRow(bornSession)?.askedAt === 'string', JSON.stringify([ledgerRow(cellSession)?.askedAt ?? null, ledgerRow(bornSession)?.askedAt ?? null]))
+  check('it leaves by /exit, and within fifteen seconds nothing of it lives', later.endReason === 'eof' && (await nothingOfItLives([recordOf(sessionSaid('later words'))?.pid, daemonPid()])), `endReason ${later.endReason}`)
 } finally {
   await api.close()
   for (const holder of holders) {

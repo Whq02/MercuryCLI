@@ -40,15 +40,16 @@ function asEntry(raw: unknown): LedgerEntry | null {
   let handoff: LedgerEntry['handoff'] = null
   if (row.handoff !== null && row.handoff !== undefined) {
     if (typeof row.handoff !== 'object') return null
-    const { text, at } = row.handoff as Record<string, unknown>
+    const { text, at, workedAfter } = row.handoff as Record<string, unknown>
     if (typeof text !== 'string' || typeof at !== 'string') return null
-    handoff = { text, at }
+    handoff = { text, at, ...(workedAfter === true ? { workedAfter } : {}) }
   }
   return {
     ordinal: row.ordinal,
     sessionId: row.sessionId,
     startedAt: row.startedAt,
     endedAt: typeof row.endedAt === 'string' ? row.endedAt : null,
+    ...(row.askedAt === null || typeof row.askedAt === 'string' ? { askedAt: row.askedAt } : {}),
     engines,
     rulings: isStringList(row.rulings) ? row.rulings : [],
     retained: isStringList(row.retained) ? row.retained : [],
@@ -220,6 +221,7 @@ export function openEntry(projectKey: string, session: { sessionId: string; mode
           sessionId: session.sessionId,
           startedAt: now,
           endedAt: null,
+          askedAt: null,
           engines: [{ model: session.model, at: now }],
           rulings: [],
           retained: [],
@@ -260,6 +262,15 @@ export function recordFile(projectKey: string, sessionId: string, path: string):
   })
 }
 
+export function recordAsked(projectKey: string, sessionId: string): LedgerEntry | null {
+  return update(projectKey, sessionId, (entry, now) => {
+    const first = entry.askedAt === null
+    const afterItsNote = entry.handoff !== null && entry.handoff.workedAfter !== true
+    if (!first && !afterItsNote) return null
+    return { ...entry, ...(first ? { askedAt: now } : {}), ...(entry.handoff !== null && afterItsNote ? { handoff: { ...entry.handoff, workedAfter: true } } : {}) }
+  })
+}
+
 const clipHandoff = (text: string): string => (text.length > HANDOFF_TEXT_CAP ? text.slice(0, HANDOFF_TEXT_CAP) : text)
 
 export function recordHandoff(projectKey: string, sessionId: string, text: string): LedgerEntry | null {
@@ -280,6 +291,15 @@ export function closeEntry(projectKey: string, sessionId: string, close: { outco
 }
 
 export const INTERRUPTED_OUTCOME = 'interrupted'
+
+export function lastThatAsked(entries: readonly LedgerEntry[], sessionId: string | undefined): LedgerEntry | null {
+  const own = entries.find(entry => entry.sessionId === sessionId)
+  return entries.findLast(entry => entry.sessionId !== sessionId && (own === undefined || entry.ordinal < own.ordinal) && entry.askedAt !== null) ?? null
+}
+
+export function noteGivenBy(last: LedgerEntry | null): LedgerEntry['handoff'] {
+  return last !== null && last.handoff !== null && last.handoff.workedAfter !== true ? last.handoff : null
+}
 
 export function reconcileInterruptedEntries(projectKey: string, currentSessionId: string, cutAt: (sessionId: string) => string | null): LedgerEntry[] {
   const liveList = readLiveSessions(projectKey)
@@ -308,6 +328,7 @@ interface WorkerRow {
   spawnedAt?: unknown
   endedAt?: unknown
   attachedAt?: unknown
+  title?: unknown
 }
 
 function sessionWorkersFile(): string {
@@ -350,6 +371,17 @@ function readLiveSessions(projectKey: string, onError?: (error: unknown) => void
   }
   out.sort((a, b) => a.startedAt.localeCompare(b.startedAt))
   return out
+}
+
+export function hostedTitleOf(sessionId: string): string | null {
+  try {
+    const workers = (JSON.parse(readFileSync(sessionWorkersFile(), 'utf8')) as { workers?: Record<string, WorkerRow> }).workers ?? {}
+    const title = Object.values(workers).findLast(row => row.sessionId === sessionId)?.title
+    return typeof title === 'string' && title.trim() !== '' ? title : null
+  } catch (error) {
+    passedOver(error)
+    return null
+  }
 }
 
 export function liveSessions(projectKey: string): LiveSession[] {

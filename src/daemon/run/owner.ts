@@ -6,9 +6,7 @@ import {
   parkConcourseSession,
   readSessionWorkers,
   stampedTerminalPid,
-  turnInFlightOf,
   WINDOW_CLOSED_REASON,
-  writingItsNote,
 } from '../concourse-workers/concourseWorkers.js'
 import type { ConcourseWorkerRecordV1 } from '../concourse-workers/record.js'
 import { heldByAWindow, heldByThatWindow, openWindows, recordedWindow, type OpenWindow } from '../concourse-workers/windowHold.js'
@@ -17,7 +15,6 @@ import { armOwnerPipe, getProcessStartTokenAsync, isProcessAlive, parseOwnerFd, 
 import { decideSessionlessExit } from '../control/sessionlessExit.js'
 import { SESSION_VERBS } from '../runner-wire/sessionVerbs.js'
 import { retireWorkerAsks, WINDOW_CLOSED_ASK_CAUSE } from '../session-seat/permissionAsks.js'
-import { HANDOFF_EXIT_BUDGET_MS } from '../../sessions/mneme/exitHandoff.js'
 import type { DaemonRunState } from './state.js'
 import { errorMessage } from '../../platform/errors/errors.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
@@ -61,33 +58,19 @@ function endWhatStillStands(shorts: readonly string[], by: string, roster: Daemo
   }
 }
 
-async function parkWhenItsNoteIsWritten(writers: ReadonlyArray<{ runnerId: string; sessionId: string }>, by: string, roster: DaemonRunState['roster']): Promise<void> {
-  if (writers.length === 0) return
-  const written = await pollUntil(() => (writers.every(writer => !writingItsNote(writer.sessionId)) ? true : undefined), 100, HANDOFF_EXIT_BUDGET_MS, () => false)
-  endWhatStillStands(writers.map(writer => writer.runnerId), by, roster, undefined, written ? 'left its note for the next session' : 'did not finish its note for the next session in time')
-}
-
 async function stopWhatNoWindowHolds(state: DaemonRunState, by: string, left: OpenWindow | undefined, gone: number | undefined): Promise<void> {
   const windows = openWindows(gone)
   const roster = state.roster
   const cut: string[] = []
-  const writingNotes: Array<{ runnerId: string; sessionId: string }> = []
   for (const rec of Object.values(readSessionWorkers())) {
     if (rec.endedAt !== undefined || rec.parkedAt !== undefined || rec.stoppedAt !== undefined || !heldByThatWindow(rec, left) || heldByAWindow(rec, windows, gone)) continue
-    const working = turnInFlightOf(rec)
     if (parkConcourseSession(rec.sessionId, by, roster ?? undefined).outcome !== 'draining') continue
-    if (!working) {
-      writingNotes.push({ runnerId: rec.runnerId, sessionId: rec.sessionId })
-      continue
-    }
     if (nameParkRequestReason(rec.runnerId, WINDOW_CLOSED_REASON)) roster?.door(rec.runnerId)?.request(SESSION_VERBS.interrupt.runner.name, { hard: true }).catch(passedOver)
     cut.push(rec.runnerId)
   }
-  const notesWritten = parkWhenItsNoteIsWritten(writingNotes, by, roster)
   await parkedWithin(cut, TURN_CUT_SETTLE_MS)
   endWhatStillStands(cut, by, roster, WINDOW_CLOSED_REASON, 'did not end its turn when asked')
   for (const short of cut) retireWorkerAsks(short, WINDOW_CLOSED_ASK_CAUSE)
-  await notesWritten
 }
 
 const goings = new Map<number | undefined, Promise<void>>()

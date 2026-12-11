@@ -41,6 +41,7 @@ import { createAttachmentMessage } from '../../attachments/attachments.js'
 import { tokenCountWithEstimation } from '../../context-window/contextTokenCount.js'
 import { EarlyStarts } from '../../tool-dispatch/earlyStarts.js'
 import { emitFoldTrace } from '../../../platform/observability/invocationTrace.js'
+import { noteSessionAsked } from '../../../sessions/mneme/lineageSession.js'
 import { flushSessionStorage, recordContentReplacement } from '../../../sessions/transcripts/sessionStorage.js'
 import { buildRequestContextPlan, type RequestContextPlan } from '../../run/requestContextPlan.js'
 import { calibrationKeyFor } from '../../run/contextCalibration.js'
@@ -98,6 +99,7 @@ async function* planContext(run: RunCtx, state: TurnState, toolUseContext: ToolU
   const { emit, querySource } = run
   const { messages, pendingOverflow } = state
   const { options } = toolUseContext
+  if (toolUseContext.agentId === undefined && (querySource === 'sdk' || querySource.startsWith('main_thread'))) noteSessionAsked()
   const engine = options.engineModel
   const agents = options.agentDefinitions.activeAgents
   const getToolPermissionContext = async () => toolUseContext.getAppState().toolPermissionContext
