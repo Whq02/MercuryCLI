@@ -22,6 +22,7 @@ const root = mkdtempSync(join(parent, 'clear-model-'))
 const frames = option('--frames') ?? join(root, 'frames')
 mkdirSync(frames, { recursive: true })
 const gone = 'compat/nothing/none'
+const CODE_MODE_ON = 'Code mode is on for this session.'
 const note = `the model this chat ran on (${gone}) is no longer reachable — this fresh chat starts on the default model instead; /model picks another`
 const normal = (text: string): string => text.split('\n').map(line => {
   const first = line.indexOf('│'), last = line.lastIndexOf('│')
@@ -82,6 +83,11 @@ async function road(name: 'keyless' | 'refused' | 'unchanged'): Promise<void> {
     check(`${name}: old runner is on ${gone}`, facts(old.sessionId)?.model.effective === gone, `effective ${String(facts(old.sessionId)?.model.effective)}; the seeded engine.model in settings.json must reach the runner (session-facts in the daemon dir)`)
     await wait(500)
     frame('before')
+    if (name === 'unchanged') {
+      pty.send('/codemode'); await wait(400); pty.send('\r')
+      const chosen = await until(() => normal(frame('codemode-probe')).includes(CODE_MODE_ON), 20_000)
+      check('unchanged: /codemode typed before the first request says code mode is on', chosen, `${frame('codemode')} — runCodeModeCommand in src/commands/codemode/codemode.ts`)
+    }
     if (name !== 'unchanged') writeFileSync(settings, JSON.stringify(name === 'refused' ? { engine: { model: 'opus55' }, compatProvider: {} } : { compatProvider: {} }))
     await wait(2000)
     const logBefore = text(join(daemonDir, 'daemon.log')).length
@@ -111,6 +117,10 @@ async function road(name: 'keyless' | 'refused' | 'unchanged'): Promise<void> {
     const stored = transcript().split('\n').filter(Boolean).map(line => JSON.parse(line))
     const receiptRows = stored.filter(row => (row.payload?.kind === 'notice' && row.payload?.noticeKind === 'seat_receipt' && row.payload?.content === note) || (row.type === 'system' && row.subtype === 'seat_receipt' && row.content === note))
     check(`${name}: transcript carries exactly ${name === 'unchanged' ? 'zero' : 'one'} notice`, receiptRows.length === (name === 'unchanged' ? 0 : 1), `${JSON.stringify(receiptRows)} — the clear-model receipt from settleClearModel in src/daemon/switchboard/sessionReceipts.ts must be persisted once in the transcript`)
+    if (name === 'unchanged') {
+      const carried = stored.filter(row => row.payload?.kind === 'session-meta' && row.payload?.metaKind === 'code-mode').at(-1)
+      check('unchanged: the chat /clear starts is in code mode, as the one it replaced was', carried?.payload?.fields?.on === true && born.runnerArgv?.includes('--code-mode') === true, `row ${JSON.stringify(carried?.payload ?? null)} · born with ${JSON.stringify(born.runnerArgv ?? [])} — admit in src/daemon/concourse-workers/admit.ts carries the vacated session's choice, read by codeModeChoiceOf in src/daemon/concourse-workers/admitModel.ts`)
+    }
     writeFileSync(join(frames, `${name}-transcript.jsonl`), transcript())
     const after = frame('after-turn')
     check(`${name}: no double notice after transcript adoption`, normal(after).split(normal(note)).length - 1 === (name === 'unchanged' ? 0 : 1), `${after} — the notice must not render twice once the transcript is adopted; see settleClearModel in src/daemon/switchboard/sessionReceipts.ts`)

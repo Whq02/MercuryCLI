@@ -21,7 +21,7 @@ import { partiallySanitizeUnicode } from '../../platform/text/unicodeSanitizatio
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { resolveEffectiveSettingsSnapshot } from '../../platform/substrate/startupMenu.js'
 import { seatInitialPermissionMode } from './spec.js'
-import { resumeModelChoiceOf, localModelNotServedNote, dashJoined, modelRefusalWords } from './admitModel.js'
+import { resumeModelChoiceOf, codeModeChoiceOf, localModelNotServedNote, dashJoined, modelRefusalWords } from './admitModel.js'
 import { carriedSignOuts, choiceSignOuts, withdrawnChoiceFamily, withdrawnChoiceWords } from '../../models/roads/providerUsage.js'
 import { rewarmAfterFirstLine, warmSeatAnswer } from './admitWarm.js'
 import { coldRunnerIdOf, coldSpecOf, coldSeatAnswer } from './admitCold.js'
@@ -169,6 +169,11 @@ export function makeConcourseAdmitHandler(
         ? resumeModelChoiceOf(req.resumeSessionId, req.workspaceDir, deps.dir)
         : undefined
     const retainedModelKey = retained?.modelKey
+    const vacatedCodeMode = req.vacatingSessionId !== undefined ? codeModeChoiceOf(req.vacatingSessionId, req.workspaceDir) : undefined
+    if (vacatedCodeMode !== undefined) {
+      const carried = (req.runnerArgv ?? []).filter(token => token !== '--code-mode')
+      req = { ...req, runnerArgv: vacatedCodeMode ? [...carried, '--code-mode'] : carried }
+    }
     const vacated =
       req.modelKey !== undefined && req.vacatingSessionId !== undefined
         ? resumeModelChoiceOf(req.vacatingSessionId, req.workspaceDir, deps.dir)
