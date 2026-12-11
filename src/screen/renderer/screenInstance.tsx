@@ -47,6 +47,7 @@ import { unmount, waitUntilExit, detachForShutdown } from './instance/exit.js'
 import type { ExitOutcome } from './instance/record.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { startImmediate, startInterval, stopInterval } from '../../platform/async/timers.js'
+import { currentInputReadSeq } from './events/input-event.js'
 
 export type Options = {
   stdin: NodeJS.ReadStream
@@ -115,6 +116,7 @@ export default class ScreenInstance {
   cursorDeclaration: CursorDeclaration | null = null
   readonly frameListeners: Set<() => void> = new Set()
   unpaintedCard: ReactNode | null = null
+  keysUnseenThrough: number = 0
   readonly layoutListeners: Set<() => void> = new Set()
   onHyperlinkClick: ((url: string) => void) | undefined
   storedReadableListeners: Array<(...args: unknown[]) => void> | null = null
@@ -284,7 +286,9 @@ export default class ScreenInstance {
       painted()
       startImmediate(() =>
         startImmediate(() => {
-          if (this.unpaintedCard === node) this.unpaintedCard = null
+          if (this.unpaintedCard !== node) return
+          if (this.currentTree === node) this.keysUnseenThrough = currentInputReadSeq()
+          this.unpaintedCard = null
         }),
       )
     })

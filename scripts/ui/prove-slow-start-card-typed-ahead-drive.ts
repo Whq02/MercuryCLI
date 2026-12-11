@@ -171,6 +171,30 @@ try {
     check(`${name}: Mercury closes and says ${JSON.stringify(STOPPED)}`, run.ended === 'eof' && shows(run.final, STOPPED), `the capture ended by ${run.ended}; the last screen: ${shown(run.final).slice(0, 500)} · ${HINT_LEAVE}`)
     check(`${name}: the folder is not trusted`, !config.includes('hasTrustDialogAccepted') && !config.includes(at.cwd), `the home's config: ${config.replace(/\s+/g, ' ').slice(0, 400)} · ${HINT_LEAVE}`)
   }
+
+  section('§5 eight Enters typed at one card: the first answers it, and none of the rest answers the card that comes next')
+  {
+    const at = world('burst', true)
+    const sealed = await start('sealed-burst', at.home, at.cwd, [], 'New Session', 150, false)
+    mkdirSync(join(at.cwd, '.mercury'), { recursive: true })
+    writeFileSync(join(at.cwd, '.mercury', 'mcp.json'), JSON.stringify({ mcpServers: { demo: { command: 'true', args: [] } } }))
+    const next: Card = { title: 'MCP servers may execute code', opensOn: '❯ 2. Use this MCP server', typedAtOnce: '', typedLater: '', move: END, movedTo: '❯ 3. Continue without this MCP server' }
+    const run = await start('burst', at.home, at.cwd, [
+      { requireAwait: true, awaitText: '› Use these settings', repeatEveryTicks: 3, data: UP, mark: 'first-card' },
+      { afterPrevTicks: 1, data: ENTER.repeat(8), mark: 'typed' },
+      { requireAwait: true, awaitText: next.opensOn, awaitSettleTicks: 1, data: '', mark: 'painted' },
+      { requireAwait: true, awaitText: next.movedTo, repeatEveryTicks: 3, data: next.move, mark: 'moved' },
+    ], next.movedTo, 120, true)
+    const typed = run.marks.get('typed')
+    const approved = everyFileUnder(join(at.home, 'project-consent')).filter(file => readFileSync(file, 'utf8').includes('demo'))
+    const written = join(at.cwd, '.mercury', 'settings.local.json')
+    check('the scene: a first start in the folder; then .mercury/mcp.json names a server, so the next start shows "Project settings changed" and after it the server\'s card', sealed.status === 0 && shows(sealed.final, 'New Session'), `status ${sealed.status}; ${shown(sealed.final).slice(0, 500)}`)
+    check('the eight Enters are typed at the first card, painted and marked on "Use these settings", with the server\'s card not on the screen', shows(typed, 'Project settings changed') && shows(typed, '› Use these settings') && !shows(typed, next.title), `the screen at the keys: ${shown(typed).slice(0, 500)}`)
+    check('the first Enter answers the first card: the changed settings are approved', approved.length > 0, `no approval record names the server · ${shown(run.final).slice(0, 300)}`)
+    check(`the server's card is then painted and still asks, marked where it opens: ${JSON.stringify(next.opensOn)}`, shows(run.marks.get('painted'), next.title) && shows(run.marks.get('painted'), next.opensOn), `the card never came to the screen with that mark (the capture ended by ${run.ended}); the last screen: ${shown(run.marks.get('painted') ?? run.final).slice(0, 500)} · ${HINT}`)
+    check(`a key pressed after it is painted is taken: ${JSON.stringify(next.movedTo)}`, shows(run.marks.get('moved'), next.movedTo), `the last screen: ${shown(run.marks.get('moved') ?? run.final).slice(0, 500)} · ${HINT}`)
+    check('no MCP server is approved for the project', !existsSync(written), `.mercury/settings.local.json was written: ${existsSync(written) ? readFileSync(written, 'utf8').slice(0, 300) : ''} · ${HINT}`)
+  }
 } finally {
   removeScratch(scratch)
 }
