@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { join, resolve } from 'node:path'
 import { connect, MercuryError, MercuryExitError, MercuryOutcomeError, MercuryWireError, run } from '../../sdk/src/index.ts'
 import { fixtureOutcomeRow, fixtureSessionRow, startFixtureServer, type FixtureMessage } from '../../sdk/src/testing.ts'
+import { PYTHON } from './runtime.ts'
+
+const root = resolve(import.meta.dir, '../..')
 
 const envelope = { seq: 2, timestamp: '2000-01-01T00:00:00.000Z', session_id: 'fixture-session' }
 const text = { ...envelope, type: 'text', message_id: 'fixture-message', block: 0, text: 'A whole text row.' }
@@ -104,8 +109,60 @@ await check('a stderr, end or error listener that throws is a warning and the ru
   await new Promise(done => setTimeout(done, 20))
   for (const type of ['stderr', 'end', 'error']) assert(warnings.includes(`MercuryError: a listener for ${type} raised RangeError: boom`), `no warning names the ${type} listener: ${JSON.stringify(warnings)}`)
 })
+const later = async (): Promise<never> => { await Promise.resolve(); throw new RangeError('boom') }
+const slowly = (lines: unknown[], thenAfterMs: number, last: unknown): string[] => fake(`for (const line of ${JSON.stringify(lines.map(line => JSON.stringify(line)))}) console.log(line);setTimeout(() => console.log(${JSON.stringify(JSON.stringify(last))}), ${thenAfterMs})`)
+await check('an async row listener is run, and one that rejects ends that run with the MercuryError a throw gives', async () => {
+  let ran = 0
+  const calm = run({ mercury: slowly([fixtureSessionRow(), text], 50, fixtureOutcomeRow({ answer: 'ok' })), prompt: 'x' })
+  calm.on('text', async () => { await Promise.resolve(); ran++ })
+  assert.equal(((await settled(calm.outcome)) as { status?: string }).status, 'completed')
+  assert.equal(ran, 1)
+  for (const listener of [later, () => ({ then: (_: unknown, reject: (error: unknown) => void) => { reject(new RangeError('boom')) } })]) {
+    const task = run({ mercury: slowly([fixtureSessionRow(), text], 2000, fixtureOutcomeRow({ answer: 'ok' })), prompt: 'x' })
+    task.on('text', listener)
+    const error = await settled(task.outcome)
+    assert(error instanceof MercuryError && !(error instanceof MercuryWireError), String(error))
+    assert.equal(error.message, 'a listener for text raised RangeError: boom')
+    assert(error.cause instanceof RangeError)
+    assert.equal(task.error, error)
+    await task.exit
+  }
+})
+await check('an async row listener that rejects ends that session: the prompt, the error event and the next request carry the same MercuryError', async () => {
+  const opened = row({ ...envelope, type: 'turn', state: 'started', turn_id: fixtureOutcomeRow().turn_id })
+  const fixture = await startFixtureServer({ methods: { initialize: [{ result: init }], 'queue/add': [{ result: { accepted: true }, after: [opened, row(text)] }] } })
+  try {
+    const session = await connect({ mercury: fixture.mercury })
+    const seen: unknown[] = []
+    session.on('text', later)
+    session.on('error', error => { seen.push(error) })
+    const error = await settled(session.prompt('x', { timeoutMs: 5000 }))
+    assert(error instanceof MercuryError && error.message === 'a listener for text raised RangeError: boom' && error.cause instanceof RangeError, String(error))
+    assert.deepEqual(seen, [error])
+    assert.equal(await settled(session.facts()), error)
+    await session.close()
+  } finally { await fixture.close() }
+})
+await check('an async stderr, end or error listener that rejects, and one that rejects after its run has ended, is a warning', async () => {
+  const rows = `process.stderr.write('a warning line\\n');console.log(${JSON.stringify(JSON.stringify(fixtureSessionRow()))});console.log(${JSON.stringify(JSON.stringify(fixtureOutcomeRow({ answer: 'ok' })))})`
+  const task = run({ mercury: fake(rows), prompt: 'x', onStderr: later })
+  task.on('stderr', later)
+  task.on('end', later)
+  task.on('outcome', async () => { await new Promise(done => setTimeout(done, 150)); throw new RangeError('late') })
+  assert.equal(((await settled(task.outcome)) as { status?: string }).status, 'completed')
+  assert.equal((await task.exit).code, 0)
+  const broken = run({ mercury: fake('process.exit(3)'), prompt: 'x' })
+  broken.on('error', later)
+  assert((await settled(broken.outcome)) instanceof MercuryExitError)
+  await new Promise(done => setTimeout(done, 250))
+  for (const words of ['a listener for stderr raised RangeError: boom', 'a listener for end raised RangeError: boom', 'a listener for error raised RangeError: boom', 'a listener for outcome raised RangeError: late']) assert(warnings.includes(`MercuryError: ${words}`), `no warning reads "${words}": ${JSON.stringify(warnings)}`)
+})
+const py = spawnSync(PYTHON, [join(root, 'scripts/sdk/python-listeners.py')], { cwd: root, env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1', PYTHONPATH: join(root, 'sdk-py/src') }, encoding: 'utf8', timeout: 60000 })
+process.stdout.write(py.stdout)
+process.stderr.write(py.stderr)
+if (py.status !== 0) failures.push(`python-listeners.py exited ${py.status ?? py.signal}${py.error ? `: ${py.error.message}` : ''}; its own FAIL lines are printed above`)
 if (failures.length > 0) {
-  console.error(`FAIL these checks failed: ${JSON.stringify(failures)}; listeners are called in sdk/src/lifecycle.ts (callListeners) from sdk/src/client.ts and sdk/src/runner.ts`)
+  console.error(`FAIL these checks failed: ${JSON.stringify(failures)}; listeners are called in sdk/src/lifecycle.ts (callListeners) from sdk/src/client.ts and sdk/src/runner.ts, and in sdk-py/src/mercury_cli_sdk/client.py (call_listeners)`)
   process.exit(1)
 }
-console.log('PASS a listener that throws fails its run or session with a MercuryError, the package\'s own error unchanged, and a stderr, end or error listener that throws is a warning; nothing reaches the host process uncaught')
+console.log('PASS a listener that throws, or whose promise or coroutine fails, ends its run or session with a MercuryError, the package\'s own error unchanged, and a stderr, end or error listener, or one that fails after the end, is a warning; nothing reaches the host process uncaught, in both languages')

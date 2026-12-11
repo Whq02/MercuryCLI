@@ -8,14 +8,21 @@ const live = new Set<ChildProcess>()
 let hooked = false
 const SIDE_EVENTS = ['stderr', 'error', 'end']
 
-export function callListeners(listeners: Iterable<(payload: never) => void> | undefined, type: string, payload: unknown): void {
+const listenerError = (type: string, error: unknown): MercuryError => (error instanceof MercuryError && !SIDE_EVENTS.includes(type) ? error : new MercuryError(`a listener for ${type} raised ${error instanceof Error ? error.constructor.name : typeof error}: ${error instanceof Error ? error.message : String(error)}`, null, { cause: error }))
+
+export function callListeners(listeners: Iterable<(payload: never) => void> | undefined, type: string, payload: unknown, later?: (error: MercuryError) => void): void {
   for (const listener of [...(listeners ?? [])]) {
-    try { (listener as (payload: unknown) => void)(payload) }
-    catch (error) {
-      if (error instanceof MercuryError && !SIDE_EVENTS.includes(type)) throw error
-      const raised = new MercuryError(`a listener for ${type} raised ${error instanceof Error ? error.constructor.name : typeof error}: ${error instanceof Error ? error.message : String(error)}`, null, { cause: error })
-      if (!SIDE_EVENTS.includes(type)) throw raised
-      process.emitWarning(raised)
+    try {
+      const returned: unknown = (listener as (payload: unknown) => unknown)(payload)
+      if (returned !== null && typeof returned === 'object' && typeof (returned as { then?: unknown }).then === 'function') {
+        Promise.resolve(returned).then(undefined, (error: unknown) => {
+          if (SIDE_EVENTS.includes(type) || later === undefined) process.emitWarning(listenerError(type, error))
+          else later(listenerError(type, error))
+        })
+      }
+    } catch (error) {
+      if (!SIDE_EVENTS.includes(type)) throw listenerError(type, error)
+      process.emitWarning(listenerError(type, error))
     }
   }
 }

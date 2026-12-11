@@ -94,12 +94,14 @@ export class MercuryWireError extends MercuryError {
   readonly reason: RowReadFailure
   readonly rowType: string | undefined
   readonly issues: readonly Issue[]
-  constructor(line: string, reason: RowReadFailure, rowType: string | undefined, issues: readonly Issue[], exit: RunExit | null) {
-    const detail = issues.length > 0 ? `: ${issues.slice(0, 3).map(issue => `${issue.path || 'row'}: ${issue.message}`).join('; ')}` : ''
-    super(`a stdout line is not a row or message the package knows (${reason}${rowType !== undefined ? ` ${rowType}` : ''})${detail}`, exit)
+  readonly sent: boolean
+  constructor(line: string, reason: RowReadFailure, rowType: string | undefined, issues: readonly Issue[], exit: RunExit | null, words?: string, sent = false) {
+    const detail = issues.length > 0 ? `: ${issues.slice(0, 3).map(issue => `${issue.path || (words === undefined ? 'row' : 'value')}: ${issue.message}`).join('; ')}` : ''
+    super(`${words ?? `a stdout line is not a row or message the package knows (${reason}${rowType !== undefined ? ` ${rowType}` : ''})`}${detail}`, exit)
     this.line = line
     this.reason = reason
     this.rowType = rowType
     this.issues = issues
+    this.sent = sent
   }
 }

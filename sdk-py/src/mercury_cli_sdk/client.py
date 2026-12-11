@@ -2,6 +2,7 @@ from __future__ import annotations
 import asyncio
 import atexit
 import codecs
+import inspect
 from datetime import datetime, timezone
 import json
 import logging
@@ -17,7 +18,7 @@ from .generated import InputRow, OutcomeRow, SessionRow, TypedOutcome, MAX_LINE_
 from .framing import CUT_GRACE, CUT_LINE, read_lines
 from .executable import executable_of
 from .structured import StructuredSchema, schema_object, validate_outcome
-from .helpers import ToolDefinition, ToolServer, serve_tools
+from .helpers import AgentDefinition, ToolDefinition, ToolServer, read_agent_defs, serve_tools
 from .parse import Issue, PromptContent, PromptInput, StreamRow, cap_queue, cap_rows, clear_queue, parse_row, input_row_of
 
 Listener = Callable[[Any], object]
@@ -33,13 +34,35 @@ def refuse_unknown_keywords(method: str, known: type, given: Mapping[str, Any]) 
         raise TypeError(f"{method}() got an unexpected keyword argument '{key}'" + (f". Did you mean '{near[0]}'?" if near else ''))
 
 
-def call_listeners(listeners: dict[str, list[Listener]], type: str, value: Any) -> None:
+_awaited: set[asyncio.Future[Any]] = set()
+
+
+def _listener_error(type: str, error: BaseException) -> MercuryError:
+    if isinstance(error, MercuryError): return error
+    raised = MercuryError(f'a listener for {type} raised {error.__class__.__name__}: {error}')
+    raised.__cause__ = error
+    return raised
+
+
+def call_listeners(listeners: dict[str, list[Listener]], type: str, value: Any, later: Callable[[MercuryError], None] | None = None) -> None:
+    """Call each listener of ``type``; what one raises, or what an awaitable it returns raises once it has run, ends the run or session unless ``type`` is a side event, which is logged."""
+    def settled(awaited: asyncio.Future[Any]) -> None:
+        _awaited.discard(awaited)
+        error = None if awaited.cancelled() else awaited.exception()
+        if error is None: return
+        if type in SIDE_EVENTS or later is None: logger.error('a listener for %s raised', type, exc_info=error)
+        else: later(_listener_error(type, error))
     for listener in tuple(listeners.get(type, [])):
-        try: listener(value)
+        try:
+            returned = listener(value)
+            if inspect.isawaitable(returned):
+                awaited = asyncio.ensure_future(returned)
+                _awaited.add(awaited)
+                awaited.add_done_callback(settled)
         except Exception as error:
             if type in SIDE_EVENTS: logger.exception('a listener for %s raised', type)
             elif isinstance(error, MercuryError): raise
-            else: raise MercuryError(f'a listener for {type} raised {error.__class__.__name__}: {error}') from error
+            else: raise _listener_error(type, error)
 
 
 @dataclass
@@ -66,7 +89,7 @@ class RunOptions:
     effort: EffortLevel | None = None
     mode: PermissionMode | None = None
     agent: str | None = None
-    agent_defs: dict[str, Any] | None = None
+    agent_defs: dict[str, AgentDefinition] | None = None
     backup_model: str | None = None
     sovereign: bool = False
     allow_sovereign: bool = False
@@ -121,7 +144,7 @@ class ConnectKwargs(TypedDict, total=False):
     effort: EffortLevel | None
     mode: PermissionMode | None
     agent: str | None
-    agent_defs: dict[str, Any] | None
+    agent_defs: dict[str, AgentDefinition] | None
     backup_model: str | None
     sovereign: bool
     allow_sovereign: bool
@@ -181,10 +204,9 @@ def argv_of(options: RunOptions, door: Literal['run', 'runner'] = 'run') -> list
         for value in getattr(options, name):
             if value.startswith('-'): raise MercuryError(f"error: option '{flag}' argument '{value}' is invalid.")
             args.append(f'{flag}={value}')
-    for name in ['schema', 'config', 'agent_defs']:
-        value = getattr(options, name)
-        if name == 'schema' and value is not None: value = schema_object(value, options.cwd)
-        if value is not None: args += ['--' + name.replace('_', '-'), value if isinstance(value, str) else json.dumps(value)]
+    if options.schema is not None: args += ['--schema', json.dumps(schema_object(options.schema, options.cwd))]
+    if options.config is not None: args += ['--config', options.config if isinstance(options.config, str) else json.dumps(options.config)]
+    if options.agent_defs is not None: args += ['--agent-defs', json.dumps(read_agent_defs(options.agent_defs))]
     if options.config_layers is not None: args += ['--config-layers', ','.join(options.config_layers)]
     for extension in options.extensions: args += ['--extension', extension]
     for name in ['worktree', 'debug']:
@@ -318,9 +340,7 @@ async def read_stderr(handle: Any) -> None:
         if not delivered: return
         handle.stderr += delivered
         handle._emit('stderr', delivered)
-        if handle.options.on_stderr is not None:
-            try: handle.options.on_stderr(delivered)
-            except Exception: logger.exception('the on_stderr callback raised')
+        if handle.options.on_stderr is not None: call_listeners({'stderr': [handle.options.on_stderr]}, 'stderr', delivered)
     while chunk := await handle._stderr.read(65536): deliver(decoder.decode(chunk))
     deliver(decoder.decode(b'', final=True), True)
 
@@ -409,7 +429,16 @@ class MercuryRun(Settles):
         return self
 
     def _emit(self, type: str, value: Any) -> None:
-        call_listeners(self._listeners, type, value)
+        call_listeners(self._listeners, type, value, self._listener_failed)
+
+    def _listener_failed(self, error: MercuryError) -> None:
+        if 'exit' in self._settled:
+            logger.error('%s', error)
+            return
+        if self.error is not None: return
+        self.error = error
+        self._stdin.close()
+        self._ending = asyncio.ensure_future(end_child(self.child))
 
     async def _watch_cancel(self, event: asyncio.Event) -> None:
         try:
@@ -628,11 +657,11 @@ async def run(prompt: PromptInput | None = None, *, schema: StructuredSchema[Any
 
 async def prepare_tools(options: RunOptions) -> tuple[RunOptions, ToolServer | None]:
     if not options.tools: return options, None
-    server = await serve_tools(options.tools)
     names = [f'mcp__sdk-tools__{tool.name}' for tool in options.tools]
     agents = options.agent_defs
     if options.auto_allow_tools and agents is not None:
-        agents = {name: {**agent, 'tools': list(dict.fromkeys([*agent.get('tools', []), *names]))} if isinstance(agent, dict) and isinstance(agent.get('tools'), list) else agent for name, agent in agents.items()}
+        agents = {name: cast(AgentDefinition, {**agent, 'tools': list(dict.fromkeys([*agent['tools'], *names]))}) if 'tools' in agent else agent for name, agent in read_agent_defs(agents).items()}
+    server = await serve_tools(options.tools)
     return replace(options, mcp=[*options.mcp, server.mcp], allowed_tools=list(dict.fromkeys([*options.allowed_tools, *names])) if options.auto_allow_tools else list(options.allowed_tools), agent_defs=agents), server
 
 

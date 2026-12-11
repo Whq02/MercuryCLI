@@ -94,11 +94,13 @@ class MercurySpawnError(MercuryError):
 
 
 class MercuryWireError(MercuryError):
-    """A line on the wire was not a row or message the package knows; ``line``, ``reason`` and ``issues`` say what was wrong."""
-    def __init__(self, line: str, reason: str, row_type: str | None = None, issues: list[Issue] | None = None, exit: RunExit | None = None):
-        detail = '; '.join(f'{issue.path or "row"}: {issue.message}' for issue in (issues or [])[:3])
-        super().__init__(f'a stdout line is not a row or message the package knows ({reason}{f" {row_type}" if row_type else ""}){f": {detail}" if detail else ""}', exit)
+    """A message on the wire was not one the package knows; ``line``, ``reason`` and ``issues`` say what was wrong, and ``sent`` is true when the message at fault is one the host was about to send."""
+    def __init__(self, line: str, reason: str, row_type: str | None = None, issues: list[Issue] | None = None, exit: RunExit | None = None, *, words: str | None = None, sent: bool = False):
+        detail = '; '.join(f'{issue.path or ("row" if words is None else "value")}: {issue.message}' for issue in (issues or [])[:3])
+        opening = words if words is not None else f'a stdout line is not a row or message the package knows ({reason}{f" {row_type}" if row_type else ""})'
+        super().__init__(f'{opening}{f": {detail}" if detail else ""}', exit)
         self.line = line
         self.reason = reason
         self.row_type = row_type
         self.issues: list[Issue] = issues or []
+        self.sent = sent

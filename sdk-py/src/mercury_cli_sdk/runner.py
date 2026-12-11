@@ -3,6 +3,7 @@ import asyncio
 import inspect
 import json
 import uuid
+import logging
 from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from typing import Any, Awaitable, Callable, AsyncIterator, Literal, Mapping, TypeVar, Unpack, cast, overload
@@ -15,7 +16,7 @@ from .support import RunnerSupport, runner_support, unsupported_feature
 
 T = TypeVar('T')
 from .helpers import ToolServer
-from .parse import Issue, PromptContent, StreamRow, cap_queue, cap_rows, clear_queue, row_of, input_row_of, validate, validate_received
+from .parse import Issue, PromptContent, StreamRow, cap_queue, cap_rows, clear_queue, row_of, input_row_of, validate, validate_answer, validate_asked, validate_received
 from .version import __version__
 
 
@@ -45,6 +46,7 @@ class _PromptWait:
 
 
 FOLD_GRACE_SECONDS = 5.0
+logger = logging.getLogger(__name__)
 
 
 def _prompt_options(priority: Literal['now', 'next', 'later'] | None, id: str | None, schema: dict[str, Any] | None) -> PromptRowOptions:
@@ -108,7 +110,19 @@ class MercurySession(Settles, TypedRequests):
         return self
 
     def _emit(self, type: str, value: Any) -> None:
-        call_listeners(self._listeners, type, value)
+        call_listeners(self._listeners, type, value, self._listener_failed)
+
+    def _listener_failed(self, error: MercuryError) -> None:
+        if self._closed or self._closing:
+            logger.error('%s', error)
+            return
+        self._fail(error)
+        self._stdin.close()
+        self._ending = asyncio.ensure_future(end_child(self.child))
+
+    def _tell(self, error: MercuryError) -> None:
+        if self._listeners.get('error'): self._emit('error', error)
+        else: logger.warning('%s', error)
 
     async def _write(self, value: Any) -> None:
         if self._closing: raise MercuryConnectionError('session is closing or closed; connect a new session before sending requests')
@@ -165,10 +179,12 @@ class MercurySession(Settles, TypedRequests):
             spec = METHODS.get(method)
             if not spec or spec['kind'] != 'request' or spec['from'] == 'host':
                 await self._write({'jsonrpc': '2.0', 'id': id, 'error': {'code': -32601, 'message': f'unknown host method {method}'}})
+                self._tell(MercuryWireError(json.dumps(message), 'invalid', method, words=f'the runner asked {method}, which is not a request this package knows, and was told so'))
                 return
-            issues = validate_received(spec['params'], message.get('params', {}))
+            issues = validate_asked(spec['params'], message.get('params', {}))
             if issues:
                 await self._write({'jsonrpc': '2.0', 'id': id, 'error': {'code': -32602, 'message': 'invalid request params', 'data': [{'path': i.path, 'message': i.message} for i in issues]}})
+                self._tell(MercuryWireError(json.dumps(message), 'invalid', method, issues, words=f'the runner sent a {method} this package cannot read, and was answered that its params are invalid'))
                 return
             handler = self.handlers.get(method)
             if handler:
@@ -180,9 +196,14 @@ class MercurySession(Settles, TypedRequests):
                 await self._write({'jsonrpc': '2.0', 'id': id, 'error': {'code': -32601, 'message': f'no handler for {method}'}})
                 return
             if value is None and not validate(spec['result'], {}): value = {}
-            issues = validate(spec['result'], value)
-            if issues: raise MercuryError(f"invalid host answer: {json.dumps([{'path': i.path, 'message': i.message} for i in issues])}")
-            if not context.cancelled.is_set(): await self._write({'jsonrpc': '2.0', 'id': id, 'result': value})
+            if context.cancelled.is_set(): return
+            issues = validate_answer(spec['result'], value, message.get('params', {}))
+            if issues:
+                refused = MercuryWireError(json.dumps(value, default=repr), 'invalid', method, issues, words=f'the answer of the {method} handler is not what {method} takes, and the runner was told the request failed', sent=True)
+                await self._write({'jsonrpc': '2.0', 'id': id, 'error': {'code': -32603, 'message': str(refused)}})
+                self._tell(refused)
+                return
+            await self._write({'jsonrpc': '2.0', 'id': id, 'result': value})
         except Exception as error:
             if not context.cancelled.is_set() and not self._closed and not self._closing:
                 await self._write({'jsonrpc': '2.0', 'id': id, 'error': {'code': -32603, 'message': str(error)}})
@@ -304,7 +325,7 @@ class MercurySession(Settles, TypedRequests):
             if not unsettled(): return
             try: facts = await self.request('session/facts')
             except Exception: return
-            if not unsettled() or any(item.get('uuid') == wait.id for item in facts['queue']): return
+            if not unsettled() or any(item.get('uuid') == wait.id for item in facts.get('queue') or []): return
             wait.handles.append(loop.call_later(FOLD_GRACE_SECONDS, give_up))
         wait.handles.append(loop.call_later(0, lambda: wait.tasks.append(asyncio.create_task(probe()))))
 
@@ -535,14 +556,13 @@ async def connect(*, warm: bool = False, checkpoints: bool = True, timeout: floa
     if warm and (opts.session_id or opts.resume or opts.continue_ or opts.fork): raise MercuryError('warm cannot be combined with session identity options')
     if warm: opts = warm_options(opts)
     if opts.schema is not None and not isinstance(opts.schema, StructuredSchema): opts = replace(opts, schema=schema_object(opts.schema, opts.cwd))
-    opts, tools = await prepare_tools(opts)
-    args = argv_of(replace(opts, partial=False, prompt=None, input=None, stdin=None), 'runner')
     callbacks: dict[str, HostHandler] = dict(handlers or {})
     if on_permission_request: callbacks['permission/request'] = on_permission_request
     if on_elicitation: callbacks['elicitation/request'] = on_elicitation
     if on_read_text_file: callbacks['fs/read_text_file'] = on_read_text_file
     if on_write_text_file: callbacks['fs/write_text_file'] = on_write_text_file
-    try: child = await spawn(args, opts)
+    opts, tools = await prepare_tools(opts)
+    try: child = await spawn(argv_of(replace(opts, partial=False, prompt=None, input=None, stdin=None), 'runner'), opts)
     except BaseException:
         if tools: await tools.close()
         raise
