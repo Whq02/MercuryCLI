@@ -2,7 +2,7 @@ import { getGlobalConfig, saveGlobalConfig } from '../../../platform/config/glob
 import { fitLocalWindowOn, localWindowRefusal, localWindowRoomWarning, type LocalWindowFit, type LocalWindowFitRung, type LocalWindowMeasured } from '../../local-server/localWindowFit.js'
 import { cachedLocalMachineTruth, refreshLocalMachineTruth, type LocalServerTruth } from '../../local-server/localServerTruth.js'
 import { bumpCatalogueEpoch } from '../catalogueEpoch.js'
-import type { LocalContextSource, LocalModelRecord } from './localDiscovery.js'
+import { LMSTUDIO_HELD_WINDOW_WORDS, residentServedWindow, type LocalContextSource, type LocalModelRecord } from './localDiscovery.js'
 import { LOCAL_MODEL_PREFIX, localContextSourceWords, localRecordFor } from './localCatalogue.js'
 
 export type LocalWindowSetting = 'server' | 'max' | number
@@ -247,7 +247,7 @@ export function releaseOutgrownLocalWindow(record: Pick<LocalModelRecord, 'id' |
   return true
 }
 
-export type LocalWindowDecisionRecord = Pick<LocalModelRecord, 'id' | 'server' | 'modelMaxContext' | 'modelfileContext' | 'weightsBytes' | 'geometry' | 'contextWindow' | 'servedBytes'>
+export type LocalWindowDecisionRecord = Pick<LocalModelRecord, 'id' | 'server' | 'modelMaxContext' | 'modelfileContext' | 'weightsBytes' | 'geometry' | 'contextWindow' | 'servedBytes' | 'loaded'>
 
 export function localWindowHeldUnread(hold: Pick<HeldLocalWindow, 'setting' | 'reason' | 'adopted'>, record: Pick<LocalModelRecord, 'modelfileContext'>): boolean {
   return hold.setting === undefined && hold.reason !== 'set' && hold.adopted !== true && record.modelfileContext !== undefined
@@ -292,6 +292,8 @@ export function localPlannedWindow(record: LocalWindowDecisionRecord, setting: L
   const application = localWindowApplication(record)
   if (application !== 'request' && application !== 'load') return statedLocalWindow(record)
   const hold = heldLocalWindow(record)
+  const resident = application === 'load' && setting !== 'server' ? residentServedWindow(record) : undefined
+  if (resident !== undefined && (hold === undefined || hold.setting !== setting || hold.window !== resident)) return { tokens: resident, source: 'served', reason: 'srv', sourceWords: LMSTUDIO_HELD_WINDOW_WORDS }
   if (hold !== undefined && hold.setting === setting) {
     if (hold.window === undefined) return statedLocalWindow(record)
     return { tokens: hold.window, source: 'held', reason: hold.reason, sourceWords: localWindowSourceWords(hold) }
@@ -376,7 +378,7 @@ export function localWindowValueWords(record: LocalWindowWordsRecord, setting: L
       : auto !== undefined
         ? ` → ${fmt(auto.window)} (${reasonWords(auto.reason, setting)})`
         : ''
-  const road = application === 'request' ? 'num_ctx on every request' : 'applied at load'
+  const road = application === 'request' ? 'num_ctx on every request' : 'applied when Mercury loads it'
   return `${localWindowSettingWords(setting)}${refused}${chosen}${served} · ${road}`
 }
 

@@ -28,7 +28,7 @@ import { qwenTemplateEffort, qwenTemplateEfforts, qwenTemplateSteps } from '../.
 import { LOCAL_PULL_RECOMMENDATION, resolveLocalApiKey } from './localAccounts.js'
 import { configuredProviderKeyCommand, recoverProviderKeyCommand } from '../providerKeyCommand.js'
 import { enginesOwnLocalModel, localContextSourceWords, localDiscoveredWords, localFitRefusalSentence, localRecordFor, localServerName, localSharedNameWords, localWireId } from './localCatalogue.js'
-import { confirmServedWindow, ensureServedWindow, getCachedLocalDiscovery, refreshLocalDiscovery, residentServedWindow, type LocalDiscoveryIo, type LocalModelRecord } from './localDiscovery.js'
+import { confirmServedWindow, ensureLmStudioWindow, ensureServedWindow, getCachedLocalDiscovery, refreshLocalDiscovery, residentServedWindow, type LocalDiscoveryIo, type LocalModelRecord } from './localDiscovery.js'
 import { adoptableLocalWindow, adoptLocalWindow, decideLocalWindow, ensureLocalWindowTruth, heldLocalKnobs, heldLocalWindow, localPlannedWindow, localWindowApplication, localWindowDecisionLine, localWindowFits, localWindowSettingOf, localWindowSourceWords, releaseOutgrownLocalWindow, type HeldLocalWindow } from './localWindow.js'
 import { ollamaChatTransport, ollamaChatUrl } from './ollamaChatTransport.js'
 import type { CompatCallModelParams as LocalCallParams } from '../openaicompat/compatChatCallModel.js'
@@ -236,7 +236,7 @@ export function localLaneProfileFor(record: LocalModelRecord): CompatLaneProfile
     authRemedy:
       'the server rejected the request credential — set MERCURY_LOCAL_API_KEY to the key the server was started with (its --api-key), or start it keyless.',
     requestUrl: () => `${record.baseUrl}/chat/completions`,
-    wireModelId: () => record.id,
+    wireModelId: () => record.instanceId ?? record.id,
     buildExtras: args => {
       think = ollamaThinkingValue(record, args.effortValue, args.thinkingEnabled)
       const stated = statedTemplateEfforts(record)
@@ -349,7 +349,12 @@ async function* localCall(params: CallModelParams, afterEngineDeath: boolean): C
       const decision = decideLocalWindow(record, estimate, setting, await ensureLocalWindowTruth(record, setting))
       logForDebugging(localWindowDecisionLine(record, decision))
       if (application === 'load') {
-        await ensureServedWindow(record, io, decision.window !== undefined ? { numCtx: decision.window } : undefined)
+        const refused = await ensureLmStudioWindow(record, io, decision.window)
+        if (params.signal.aborted) return
+        if (refused !== undefined) {
+          yield createAssistantAPIErrorMessage({ content: refused, error: 'server_error', errorDetails: 'local-load' })
+          return
+        }
       } else {
         confirmAfter = await settleOllamaWindow(record, decision, Math.max(current, estimate), io)
       }
