@@ -131,9 +131,9 @@ export const bundledMetadata: Record<string, { digest: string; contentHash: stri
     }
   },
   "photocraft": {
-    "digest": "093b24ad6ae44f74",
-    "contentHash": "sha256:88995e9c6113d590944bdc1d42f9092971f2203d78866b826d227905d131250d",
-    "contributionsHash": "sha256:0a2a2e4a53d7ee5913b2542351d848c7bae1a55e6d148303bb2726bbf0841c60",
+    "digest": "f8631bd6fc6070f1",
+    "contentHash": "sha256:828c3a1a877e7789c5cff94486f9831bf273dfa31560a125ce2e727012793ffa",
+    "contributionsHash": "sha256:bdd1bd94256c377be95a168e2c0303e22a8fb793bf625f884083a29078f65e7e",
     "manifest": {
       "name": "photocraft",
       "version": "0.24.6",
