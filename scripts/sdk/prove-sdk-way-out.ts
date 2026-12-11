@@ -32,7 +32,14 @@ const approve = (tools: string): string => `from this package: pre-approve with 
 check('a blocked turn ends assertCompleted with Mercury\'s words and then the way out in this package\'s names, naming the tools Mercury names and no other', () => {
   assert.deepEqual(raised({ status: 'blocked', error: BLOCKED, denials: denied('Bash', 'Write') }), [BLOCKED.message, ...BLOCKED.detail, approve("'Write'")], 'a tool the turn refused by a rule is not one to pre-approve')
   const two = { ...BLOCKED, detail: [BLOCKED.detail[0]!.replace('--allowed-tools Write', '--allowed-tools Write,mcp__docs__search')] }
-  assert.equal(raised({ status: 'blocked', error: two, denials: denied('Write') }).at(-1), approve("'Write', 'mcp__docs__search'"))
+  assert.equal(raised({ status: 'blocked', error: two, denials: denied('mcp__docs__search', 'Write') }).at(-1), approve("'Write', 'mcp__docs__search'"))
+})
+check('a line about pre-approval worded another way names no tool that the turn did not refuse', () => {
+  const unnamed = 'from this package: choose a mode that does not stop there, or answer each ask yourself with connect({ onPermissionRequest })'
+  for (const words of ['pre-approve with --allowed-tools "Write" or a mode', 'use --allowed-tools or --mode', 'pre-approve with --allowed-tools <tool>', 'pass --allowed-tools Write. Or a mode', 'pass --allowed-tools=Write']) {
+    assert.equal(raised({ status: 'blocked', error: { message: 'Blocked', class: 'blocked', detail: [words] }, denials: denied('Write') }).at(-1), unnamed, words)
+  }
+  assert.equal(raised({ status: 'blocked', error: BLOCKED, denials: denied('Bash') }).at(-1), unnamed)
 })
 check('a question nobody answered gets the words for answering it, and no tool to pre-approve', () => {
   assert.deepEqual(raised({ status: 'blocked', error: QUESTION, denials: denied('AskUserQuestion') }), [QUESTION.message, ...QUESTION.detail, ASKED])

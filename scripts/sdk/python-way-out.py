@@ -43,7 +43,15 @@ def a_blocked_turn():
     lines = raised({**fixture_outcome_row(), 'status': 'blocked', 'error': BLOCKED, 'denials': denied('Bash', 'Write')})
     assert lines == [BLOCKED['message'], *BLOCKED['detail'], approve(['Write'])], f'a tool the turn refused by a rule is not one to pre-approve: {lines}'
     two = {**BLOCKED, 'detail': [BLOCKED['detail'][0].replace('--allowed-tools Write', '--allowed-tools Write,mcp__docs__search')]}
-    assert raised({**fixture_outcome_row(), 'status': 'blocked', 'error': two, 'denials': denied('Write')})[-1] == approve(['Write', 'mcp__docs__search'])
+    assert raised({**fixture_outcome_row(), 'status': 'blocked', 'error': two, 'denials': denied('mcp__docs__search', 'Write')})[-1] == approve(['Write', 'mcp__docs__search'])
+
+
+def a_line_worded_another_way():
+    unnamed = 'from this package: choose a mode that does not stop there, or answer each ask yourself with connect(on_permission_request=...)'
+    for words in ('pre-approve with --allowed-tools "Write" or a mode', 'use --allowed-tools or --mode', 'pre-approve with --allowed-tools <tool>', 'pass --allowed-tools Write. Or a mode', 'pass --allowed-tools=Write'):
+        lines = raised({**fixture_outcome_row(), 'status': 'blocked', 'error': {'message': 'Blocked', 'class': 'blocked', 'detail': [words]}, 'denials': denied('Write')})
+        assert lines[-1] == unnamed, f'{words}: {lines[-1]}'
+    assert raised({**fixture_outcome_row(), 'status': 'blocked', 'error': BLOCKED, 'denials': denied('Bash')})[-1] == unnamed
 
 
 def a_question_nobody_answered():
@@ -67,6 +75,7 @@ def every_other_class():
 
 
 check('a blocked turn ends assert_completed with Mercury\'s words and then the way out in this package\'s names, naming the tools Mercury names and no other', a_blocked_turn)
+check('a line about pre-approval worded another way names no tool that the turn did not refuse', a_line_worded_another_way)
 check('a question nobody answered gets the words for answering it, and no tool to pre-approve', a_question_nobody_answered)
 check('a turn that failed for want of a sign-in ends with the command that signs in', a_signed_out_turn)
 check('a turn that did not complete for any other reason carries Mercury\'s words alone, and the outcome row is never rewritten', every_other_class)

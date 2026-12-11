@@ -47,7 +47,8 @@ def _way_out(outcome: OutcomeRow) -> list[str]:
     if error.get('class') != 'blocked': return []
     said = '\n'.join(error.get('detail', []))
     named = re.search(r'--allowed-tools (\S+)', said)
-    tools = [tool for tool in (named.group(1) if named else '').split(',') if tool]
+    denied = {denial.get('tool') for denial in outcome.get('denials', [])}
+    tools = [tool for tool in (named.group(1) if named else '').split(',') if tool in denied]
     lines = ['from this package: answer the question yourself with connect(on_permission_request=...), allowing the ask of AskUserQuestion with input.answers, or put the answer in the prompt'] if 'the question is answered' in said else []
     if tools: lines.append(f'from this package: pre-approve with allowed_tools={tools!r}, choose a mode that does not stop there, or answer each ask yourself with connect(on_permission_request=...)')
     return lines or ['from this package: choose a mode that does not stop there, or answer each ask yourself with connect(on_permission_request=...)']
