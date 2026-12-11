@@ -3,12 +3,12 @@ import type { McpBootstrapManifest } from "../../mcp-shapes/mcpServerRecords.js"
 
 export const bundledMetadata: Record<string, { digest: string; contentHash: string; contributionsHash: string; manifest: ExtensionManifest; bootstrap?: McpBootstrapManifest; executables?: string[] }> = {
   "filmcraft": {
-    "digest": "290c74fd047cc1f9",
-    "contentHash": "sha256:2e425caeac2581b2f9ea98abecd2145801a3a6dbd70c01807f0d1efa73c418a5",
-    "contributionsHash": "sha256:c2fe609c82a22d3dd4a620b60e7f6d86e5abda948a6f36297059d791a9599ecd",
+    "digest": "2ec3d0184e8c5b4c",
+    "contentHash": "sha256:79fc1a26f6301ef56be26ddca8059b45a29c7dd940201ae3adbbbe26d89bdc8e",
+    "contributionsHash": "sha256:6e5d50eb389df48b2df63b6ed0f7854ec5f9184630308a9006af734149152f4c",
     "manifest": {
       "name": "filmcraft",
-      "version": "0.21.0",
+      "version": "0.21.1",
       "description": "Edit the open FilmCraft project through its command server.",
       "contributes": {
         "skills": [
@@ -34,7 +34,7 @@ export const bundledMetadata: Record<string, { digest: string; contentHash: stri
     "bootstrap": {
       "serverInfo": {
         "name": "filmcraft-bootstrap",
-        "version": "0.21.0"
+        "version": "0.21.1"
       },
       "capabilities": {
         "tools": {
@@ -66,7 +66,7 @@ export const bundledMetadata: Record<string, { digest: string; contentHash: stri
         },
         {
           "name": "craft_install",
-          "description": "Install FilmCraft 0.21.0. Asks before downloading; does not open the app.",
+          "description": "Install FilmCraft 0.21.1. Asks before downloading; does not open the app.",
           "inputSchema": {
             "type": "object",
             "properties": {},
