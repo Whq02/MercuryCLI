@@ -336,6 +336,10 @@ async function* localCall(params: CallModelParams, afterEngineDeath: boolean): C
     await refreshLocalDiscovery({ force: true }).catch(passedOverAs(undefined))
     record = localRecordFor(params.options.model)
   }
+  if (record?.factsUnread === true) {
+    await refreshLocalDiscovery({ force: true, facts: record }).catch(passedOverAs(undefined))
+    record = localRecordFor(params.options.model) ?? record
+  }
   let confirmAfter = false
   let loadNote: string | undefined
   if (record) {

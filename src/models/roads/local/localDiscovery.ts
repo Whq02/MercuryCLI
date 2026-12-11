@@ -206,6 +206,12 @@ function ollamaServedMap(psBody: unknown): Map<string, OllamaServed> {
   return served
 }
 
+const factsWanted = new Set<string>()
+
+function factsKey(record: Pick<LocalModelRecord, 'id' | 'baseUrl'>): string {
+  return `${record.baseUrl} ${record.id}`
+}
+
 async function probeOllama(root: string, io: LocalDiscoveryIo, prefetched?: { tags: unknown }): Promise<LocalServerRecord | undefined> {
   const listed = ollamaTagRows(prefetched ? prefetched.tags : await probeJson(`${root}/api/tags`, io))
   if (!listed) return undefined
@@ -216,12 +222,14 @@ async function probeOllama(root: string, io: LocalDiscoveryIo, prefetched?: { ta
   const version = str(rec(versionBody)?.version)
   const served = ollamaServedMap(psBody)
   const baseUrl = `${root}/v1`
+  const ids = listed.map(m => str(m.model) ?? str(m.name)).filter((id): id is string => id !== undefined)
+  const shown = new Set([...new Set([...ids.filter(id => factsWanted.has(factsKey({ id, baseUrl }))), ...ids.filter(id => served.has(id)), ...ids])].slice(0, OLLAMA_SHOW_BOUND))
   const models = await Promise.all(
-    listed.slice(0, OLLAMA_SHOW_BOUND).map(async (m): Promise<LocalModelRecord | undefined> => {
+    listed.map(async (m): Promise<LocalModelRecord | undefined> => {
       const id = str(m.model) ?? str(m.name)
       if (!id) return undefined
       const details = rec(m.details)
-      const show = rec(await probeJson(`${root}/api/show`, io, { method: 'POST', body: { model: id } }))
+      const show = shown.has(id) ? rec(await probeJson(`${root}/api/show`, io, { method: 'POST', body: { model: id } })) : undefined
       const capabilities = strList(show?.capabilities) ?? strList(m.capabilities)
       const thinkingBody = rec(show?.thinking)
       const thinking = Array.isArray(thinkingBody?.values) && thinkingBody.values.length > 0
@@ -583,11 +591,13 @@ export function getCachedLocalDiscovery(): LocalDiscoverySnapshot | null {
   return cached
 }
 
-export function refreshLocalDiscovery(opts?: LocalDiscoveryIo & { force?: boolean }): Promise<LocalDiscoverySnapshot> {
+export function refreshLocalDiscovery(opts?: LocalDiscoveryIo & { force?: boolean; facts?: Pick<LocalModelRecord, 'id' | 'baseUrl'> }): Promise<LocalDiscoverySnapshot> {
   const now = opts?.now ?? Date.now
+  const wanted = opts?.facts !== undefined && !factsWanted.has(factsKey(opts.facts)) ? opts.facts : undefined
+  if (wanted !== undefined) factsWanted.add(factsKey(wanted))
   if (!opts?.force && cached && now() - cached.probedAtMs < LOCAL_DISCOVERY_TTL_MS) return Promise.resolve(cached)
-  if (inFlight) return inFlight
-  const { force: _force, ...io } = opts ?? {}
+  if (inFlight) return wanted !== undefined ? inFlight.then(() => refreshLocalDiscovery(opts), () => refreshLocalDiscovery(opts)) : inFlight
+  const { force: _force, facts: _facts, ...io } = opts ?? {}
   inFlight = (async (): Promise<LocalDiscoverySnapshot> => {
     try {
       const before = cached

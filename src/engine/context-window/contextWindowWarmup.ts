@@ -81,7 +81,7 @@ async function awaitLocalWindow(model: string, estTokens: number, timeoutMs: num
   }
   if (record === undefined) return false
   if (record.factsUnread === true && heldLocalWindow(record) === undefined) {
-    await withDeadline(refreshLocalDiscovery({ force: true, timeoutMs }), timeoutMs, () => undefined, { unref: true })
+    await withDeadline(refreshLocalDiscovery({ force: true, timeoutMs, facts: record }), timeoutMs, () => undefined, { unref: true })
     record = localRecordFor(model) ?? record
   }
   const application = localWindowApplication(record)
