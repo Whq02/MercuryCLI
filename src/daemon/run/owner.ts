@@ -51,10 +51,10 @@ async function parkedWithin(shorts: readonly string[], ms: number): Promise<void
   if (shorts.length > 0) await pollUntil(() => (stillToPark(shorts).length === 0 ? true : undefined), 100, ms, () => false)
 }
 
-function endWhatStillStands(shorts: readonly string[], by: string, roster: DaemonRunState['roster'], reason: string | undefined, late: string): void {
+function endWhatStillStands(shorts: readonly string[], by: string, roster: DaemonRunState['roster']): void {
   for (const rec of stillToPark(shorts)) {
-    const ended = parkConcourseSession(rec.sessionId, by, roster ?? undefined, undefined, { afterTurn: false, ...(reason === undefined ? {} : { reason }) })
-    console.error(`[daemon] ${rec.runnerId} ${late} — ${ended.outcome === 'applied' ? 'its runner is ended and it parks' : ended.outcome}`)
+    const ended = parkConcourseSession(rec.sessionId, by, roster ?? undefined, undefined, { afterTurn: false, reason: WINDOW_CLOSED_REASON })
+    console.error(`[daemon] ${rec.runnerId} did not end its turn when asked — ${ended.outcome === 'applied' ? 'its runner is ended and it parks' : ended.outcome}`)
   }
 }
 
@@ -69,7 +69,7 @@ async function stopWhatNoWindowHolds(state: DaemonRunState, by: string, left: Op
     cut.push(rec.runnerId)
   }
   await parkedWithin(cut, TURN_CUT_SETTLE_MS)
-  endWhatStillStands(cut, by, roster, WINDOW_CLOSED_REASON, 'did not end its turn when asked')
+  endWhatStillStands(cut, by, roster)
   for (const short of cut) retireWorkerAsks(short, WINDOW_CLOSED_ASK_CAUSE)
 }
 
