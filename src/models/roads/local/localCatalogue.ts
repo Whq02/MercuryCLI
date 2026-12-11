@@ -22,7 +22,7 @@ export function isLocalModelId(model: string): boolean {
   return model.trim().toLowerCase().startsWith(LOCAL_MODEL_PREFIX)
 }
 
-function helperRouteName(record: LocalModelRecord): string {
+function helperRouteName(record: Pick<LocalModelRecord, 'id' | 'baseUrl' | 'server'>): string {
   return `helper@${hash('sha256', `${record.server}:${record.baseUrl}`)}/${record.id}`
 }
 
@@ -30,11 +30,29 @@ function isHelperRoute(name: string): boolean {
   return /^helper@[a-f0-9]{64}\//i.test(name)
 }
 
+function endpointHost(record: Pick<LocalModelRecord, 'baseUrl'>): string {
+  return URL.canParse(record.baseUrl) ? new URL(record.baseUrl).host.toLowerCase() : record.baseUrl.toLowerCase()
+}
+
+function endpointRoute(name: string): { server: string; host: string; id: string } | undefined {
+  const at = name.indexOf('@')
+  const slash = name.indexOf('/')
+  const server = name.slice(0, Math.max(0, at)).toLowerCase()
+  return at > 0 && slash > at + 1 && Object.hasOwn(LOCAL_SERVER_NAMES, server) ? { server, host: name.slice(at + 1, slash).toLowerCase(), id: name.slice(slash + 1) } : undefined
+}
+
+function endpointRouteName(record: Pick<LocalModelRecord, 'id' | 'baseUrl' | 'server'>, all: readonly LocalModelRecord[]): string {
+  const host = endpointHost(record)
+  const lower = record.id.toLowerCase()
+  const sharesHost = all.some(other => other.server === record.server && other.baseUrl !== record.baseUrl && other.id.toLowerCase() === lower && endpointHost(other) === host)
+  return sharesHost ? helperRouteName(record) : `${record.server}@${host}/${record.id}`
+}
+
 export function localWireId(model: string): string {
   const trimmed = model.trim()
   const rest = trimmed.toLowerCase().startsWith(LOCAL_MODEL_PREFIX) ? trimmed.slice(LOCAL_MODEL_PREFIX.length) : trimmed
   const slash = rest.indexOf('/')
-  if (slash > 0 && (isHelperRoute(rest) || Object.hasOwn(LOCAL_SERVER_NAMES, rest.slice(0, slash).toLowerCase()))) {
+  if (slash > 0 && (isHelperRoute(rest) || endpointRoute(rest) !== undefined || Object.hasOwn(LOCAL_SERVER_NAMES, rest.slice(0, slash).toLowerCase()))) {
     return rest.slice(slash + 1)
   }
   return rest
@@ -52,12 +70,19 @@ export function localRecordFor(model: string): LocalModelRecord | undefined {
     const lower = name.toLowerCase()
     return cachedLocalModels().find(record => helperRouteName(record).toLowerCase() === lower)
   }
+  const endpoint = endpointRoute(name)
+  if (endpoint !== undefined) {
+    const id = endpoint.id.toLowerCase()
+    return cachedLocalModels().find(record => record.server === endpoint.server && endpointHost(record) === endpoint.host && record.id.toLowerCase() === id)
+  }
   return localModelRecord(name)
 }
 
 export function localModelIdOf(record: Pick<LocalModelRecord, 'id' | 'baseUrl' | 'server'>, all: readonly LocalModelRecord[] = cachedLocalModels()): string {
-  const twins = all.filter(m => m.id.toLowerCase() === record.id.toLowerCase()).length
-  return twins > 1 ? `${LOCAL_MODEL_PREFIX}${record.server}/${record.id}` : `${LOCAL_MODEL_PREFIX}${localModelName(record, all)}`
+  const lower = record.id.toLowerCase()
+  const twins = all.filter(m => m.id.toLowerCase() === lower)
+  if (twins.some(m => m.server === record.server && m.baseUrl !== record.baseUrl)) return `${LOCAL_MODEL_PREFIX}${endpointRouteName(record, all)}`
+  return twins.length > 1 ? `${LOCAL_MODEL_PREFIX}${record.server}/${record.id}` : `${LOCAL_MODEL_PREFIX}${localModelName(record, all)}`
 }
 
 export function dedicatedHelperModelId(record: LocalModelRecord): string {
@@ -142,8 +167,8 @@ export interface LocalFitRefusalFacts {
   sourceWords: string
 }
 
-export function localFitRefusalSentence(facts: LocalFitRefusalFacts): string {
-  return `the composed request (≈${Math.round(facts.estTokens / 1000)}k tokens, ${facts.toolCount} tool schemas included) cannot fit '${facts.id}'s served context window (${facts.window} tokens — ${facts.sourceWords}) and the server would silently truncate it. ${LOCAL_WINDOW_REMEDY}, restrict the tool catalog (--block-tools / --only-mcp), or pick a larger-window local model.`
+export function localFitRefusalSentence(facts: LocalFitRefusalFacts & { remedy?: string }): string {
+  return `the composed request (≈${Math.round(facts.estTokens / 1000)}k tokens, ${facts.toolCount} tool schemas included) cannot fit '${facts.id}'s served context window (${facts.window} tokens — ${facts.sourceWords}) and the server would silently truncate it. ${facts.remedy ?? `${LOCAL_WINDOW_REMEDY}, restrict the tool catalog (--block-tools / --only-mcp), or pick a larger-window local model.`}`
 }
 
 const FIT_REFUSAL_RE = /the composed request \(≈(\d+)k tokens, (\d+) tool schemas included\) cannot fit '(.+?)'s served context window \((\d+) tokens — (.+?)\) and the server would silently truncate it/

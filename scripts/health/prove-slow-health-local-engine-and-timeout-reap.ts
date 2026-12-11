@@ -3,13 +3,14 @@ import { spawn } from 'node:child_process'
 import { createServer } from 'node:http'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { delimiter, join, resolve } from 'node:path'
+import { delimiter, dirname, join, resolve } from 'node:path'
 import { builtDist } from '../lib/builtProduct.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 
 const DIST = builtDist()
 const NODE = nodeBinPath()
+const NO_HOST_TOOLS = [dirname(NODE), ...(process.platform === 'win32' ? [process.env.PATH ?? ''] : ['/usr/bin', '/bin'])].join(delimiter)
 
 let failures = 0
 function check(label: string, cond: boolean, detail = ''): void {
@@ -145,7 +146,7 @@ try {
 
     try {
       const r = await runHealth(work, {
-        PATH: `${binDir}${delimiter}${process.env.PATH ?? ''}`,
+        PATH: `${binDir}${delimiter}${NO_HOST_TOOLS}`,
         HOME: home,
         TMPDIR: tmpdir(),
         MERCURY_CONFIG_DIR: home,
@@ -181,53 +182,61 @@ try {
   }
 
   if (process.platform !== 'win32') {
-    console.log('\n── §2 hanging probe child is killed when the health check times out ──')
-    const home = join(scratch, 'home-hang')
-    const hangBin = join(scratch, 'hang-bin')
-    mkdirSync(home, { recursive: true })
-    mkdirSync(hangBin, { recursive: true })
-    writeFileSync(join(home, '.mercury.json'), JSON.stringify({ theme: 'dark', hasCompletedOnboarding: true, numStartups: 1 }))
+    const hung = async (name: string, shimLines: string[]): Promise<{ row: HealthCheck | undefined; cert: HealthCert | null; shim: string; spawned: number; rc: number | null; stderr: string }> => {
+      const home = join(scratch, `home-${name}`)
+      const hangBin = join(scratch, `${name}-bin`)
+      mkdirSync(home, { recursive: true })
+      mkdirSync(hangBin, { recursive: true })
+      writeFileSync(join(home, '.mercury.json'), JSON.stringify({ theme: 'dark', hasCompletedOnboarding: true, numStartups: 1 }))
+      const hangPidFile = join(scratch, `${name}-llama.pid`)
+      const shim = join(hangBin, 'llama-server')
+      writeFileSync(shim, ['#!/bin/sh', ...shimLines, 'trap "" TERM', `echo "$$" > "${hangPidFile}"`, 'exec sleep 120'].join('\n') + '\n')
+      chmodSync(shim, 0o755)
+      const r = await runHealth(work, {
+        PATH: `${hangBin}${delimiter}${NO_HOST_TOOLS}`,
+        HOME: home,
+        TMPDIR: tmpdir(),
+        MERCURY_CONFIG_DIR: home,
+        MERCURY_DAEMON_DIR: join(home, 'daemon'),
+        MERCURY_LOCAL_PROBE_TARGETS: 'none',
+        MERCURY_CREDENTIAL_STORE: 'file',
+        ANTHROPIC_API_KEY: 'fixture-anthropic-key',
+      })
+      const spawned = existsSync(hangPidFile) ? Number(readFileSync(hangPidFile, 'utf8').trim()) : NaN
+      if (Number.isInteger(spawned) && spawned > 0) leakedPids.push(spawned)
+      return { row: r.cert ? findCheck(r.cert, 'local-engine') : undefined, cert: r.cert, shim, spawned, rc: r.rc, stderr: r.stderr }
+    }
+    const gone = async (pid: number): Promise<boolean> => {
+      const deadline = Date.now() + 5_000
+      while (pidAlive(pid) && Date.now() < deadline) await new Promise(resolveWait => setTimeout(resolveWait, 25))
+      return !pidAlive(pid)
+    }
 
-    const hangPidFile = join(scratch, 'hang-llama.pid')
-    const shim = join(hangBin, 'llama-server')
-    writeFileSync(
-      shim,
-      [
-        '#!/bin/sh',
-        'if [ "$1" = "--version" ]; then',
-        '  echo "version: 13082 (deadbeef)"',
-        '  exit 0',
-        'fi',
-        'trap "" TERM',
-        `echo "$$" > "${hangPidFile}"`,
-        'exec sleep 120',
-      ].join('\n') + '\n',
-    )
-    chmodSync(shim, 0o755)
-
-    const r = await runHealth(work, {
-      PATH: `${hangBin}${delimiter}${process.env.PATH ?? ''}`,
-      HOME: home,
-      TMPDIR: tmpdir(),
-      MERCURY_CONFIG_DIR: home,
-      MERCURY_DAEMON_DIR: join(home, 'daemon'),
-      MERCURY_LOCAL_PROBE_TARGETS: 'none',
-      MERCURY_CREDENTIAL_STORE: 'file',
-      ANTHROPIC_API_KEY: 'fixture-anthropic-key',
-    })
-    const row = r.cert ? findCheck(r.cert, 'local-engine') : undefined
-    check('health --json returned cleanly after hanging probe timed out', r.cert !== null, `rc=${r.rc} ${r.stderr.slice(-200)}`)
+    console.log('\n── §2 a llama-server that never answers --list-devices: the row says what it waited on, and the child is ended ──')
+    const devices = await hung('hang', ['if [ "$1" = "--version" ]; then', '  echo "version: 13082 (deadbeef)"', '  exit 0', 'fi'])
+    check('health --json returned cleanly', devices.cert !== null, `rc=${devices.rc} ${devices.stderr.slice(-200)}`)
     check(
-      'timed-out local-engine check reported unknown timeout',
-      row?.status === 'unknown' && Boolean(row.evidence.includes('timed out')),
-      JSON.stringify(row),
+      'the local-engine row is info and names the program and the question it had no answer to',
+      devices.row?.status === 'info' && devices.row.evidence.includes('no answer from') && devices.row.evidence.includes(`${devices.shim} --list-devices`),
+      JSON.stringify(devices.row),
     )
-    const spawned = existsSync(hangPidFile) ? Number(readFileSync(hangPidFile, 'utf8').trim()) : NaN
-    if (Number.isInteger(spawned) && spawned > 0) leakedPids.push(spawned)
-    check('hanging llama-server --list-devices shim was started', Number.isInteger(spawned) && spawned > 0, `pid=${spawned}`)
-    await new Promise(resolveWait => setTimeout(resolveWait, 150))
-    const stillAlive = Number.isInteger(spawned) && spawned > 0 ? pidAlive(spawned) : false
-    check('no hanging child remains alive after mercury health --json exits', !stillAlive, `pid ${spawned} still alive`)
+    check('the hanging llama-server --list-devices shim was started', Number.isInteger(devices.spawned) && devices.spawned > 0, `pid=${devices.spawned}`)
+    check('no hanging child remains alive after mercury health --json exits', Number.isInteger(devices.spawned) && (await gone(devices.spawned)), `pid ${devices.spawned} still alive`)
+
+    console.log('\n── §3 a llama-server on PATH that never answers --version does not make a healthy machine read caution ──')
+    const version = await hung('slow', [])
+    check('health --json returned cleanly', version.cert !== null, `rc=${version.rc} ${version.stderr.slice(-200)}`)
+    check(
+      'the local-engine row is info and names the program and --version',
+      version.row?.status === 'info' && version.row.evidence.includes('no answer from') && version.row.evidence.includes(`${version.shim} --version`),
+      JSON.stringify(version.row),
+    )
+    check(
+      'the verdict is certified',
+      version.cert?.verdict === 'certified',
+      `verdict=${version.cert?.verdict} rows not ok: ${JSON.stringify(version.cert?.sections.flatMap(s => s.checks).filter(c => c.status !== 'ok' && c.status !== 'info').map(c => `${c.id}:${c.status}`))}`,
+    )
+    check('the llama-server that was asked is ended when mercury health --json exits', Number.isInteger(version.spawned) && (await gone(version.spawned)), `pid ${version.spawned} still alive`)
   }
 } finally {
   for (const pid of leakedPids) {

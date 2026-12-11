@@ -4,7 +4,8 @@ import { createServer, request as httpRequest, type IncomingMessage, type Server
 import { createServer as createNetServer } from 'node:net'
 import { totalmem } from 'node:os'
 import { dirname } from 'node:path'
-import { ggufOnDisk, ggufPaths, hfCacheRoot } from '../hfCache.js'
+import { ggufPaths, hfCacheRoot, type GgufSource } from '../hfCache.js'
+import { ggufLaunchFile } from './pull.js'
 import { getProcessStartTokenAsync } from '../../../daemon/control/ownerWatch.js'
 import { subprocessEnv } from '../../../platform/processes/subprocessEnv.js'
 import { ENGINE_CHILD_PREFIX, ENGINE_FLAG, ENGINE_OWNER, ENGINE_PROMPT_CACHE_GIB, ENGINE_SERVED_BY, ENGINE_SPEAKER, ENGINE_VERSION, cpuModelWords, engineChildPidFile, llamaCppWords } from './identity.js'
@@ -471,10 +472,19 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
   const point = engineCheckpointOf(args.repo)
   if (point === undefined) throw refusal(`no backend for ${args.repo} on Mercury's engine; it serves ${ENGINE_CHECKPOINTS.map(row => row.repo).join(', ')}`)
   const root = hfCacheRoot(env, io.home)
-  if (!ggufOnDisk(root, point.gguf).complete) throw refusal(`${point.repo} is not in the Hugging Face cache; the engine does not download: run mercury ${ENGINE_FLAG} pull ${point.repo} first`)
+  const placed = (repo: string, gguf: GgufSource): void => {
+    let file: string | undefined
+    try {
+      file = ggufLaunchFile(root, gguf)
+    } catch (error) {
+      throw refusal(`${repo} is whole in the Hugging Face cache, but the path llama.cpp opens could not be made (${ggufPaths(root, gguf).snapshotFile}): ${error instanceof Error ? error.message : String(error)}`)
+    }
+    if (file === undefined) throw refusal(`${repo} is not in the Hugging Face cache; the engine does not download: run mercury ${ENGINE_FLAG} pull ${repo} first`)
+  }
+  placed(point.repo, point.gguf)
   const drafter = args.drafter === undefined ? undefined : engineDrafterOf(point, args.drafter)
   if (args.drafter !== undefined && drafter === undefined) throw refusal(`${args.drafter} is no drafter of ${point.repo} on Mercury's engine${point.drafters !== undefined ? `; it drafts with ${point.drafters.map(row => row.repo).join(', ')}` : ''}`)
-  if (drafter !== undefined && !ggufOnDisk(root, drafter.gguf).complete) throw refusal(`${drafter.repo} is not in the Hugging Face cache; the engine does not download: run mercury ${ENGINE_FLAG} pull ${drafter.repo} first`)
+  if (drafter !== undefined) placed(drafter.repo, drafter.gguf)
   if (args.kv !== undefined && !point.kvCache.includes(args.kv)) throw refusal(`--kv-cache ${args.kv}: ${point.repo} is served with ${point.kvCache.join(' or ')}`)
   const name = args.name ?? point.shortName
   const keys = args.apiKeyFile !== undefined ? readKeyFile(args.apiKeyFile) : undefined
@@ -593,7 +603,11 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
           response.writeHead(reply.statusCode ?? 200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'close' })
           const transformer = new SseTransformer()
           reply.setEncoding('utf8')
-          reply.on('data', (text: string) => response.write(transformer.push(text)))
+          reply.on('data', (text: string) => {
+            if (response.write(transformer.push(text))) return
+            reply.pause()
+            response.once('drain', () => reply.resume())
+          })
           reply.on('end', () => {
             response.write(transformer.flush())
             response.end()
@@ -662,12 +676,12 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
   }
   await reapStaleChild(args.port, platform, say)
   const resolved = await (async () => {
-    const said = io.llamaServer !== undefined ? await namedLlamaServer(io.llamaServer, env) : await resolveLlamaServer({ env, platform, needs: ENGINE_LINE_NEEDS, ...(io.home !== undefined ? { home: io.home } : {}) })
+    const said = io.llamaServer !== undefined ? await namedLlamaServer(io.llamaServer, env, undefined, args.backend) : await resolveLlamaServer({ env, platform, needs: ENGINE_LINE_NEEDS, backend: args.backend, ...(io.home !== undefined ? { home: io.home } : {}) })
     if (!said.found) throw refusal(said.refused ?? `llama.cpp is not installed on this machine; ${await noLlamaHint(platform, io)}`)
     return said
   })().catch(unlisten)
   const llamaBinary = resolved.binary
-  const gpu = args.backend === 'cpu' ? undefined : resolved.gpu
+  const gpu = resolved.gpu
   const build = Number(resolved.build)
   const line: EngineLine = { name, window: args.window, promptCacheGib: args.promptCacheGib }
   const verdicts = engineVerdicts({ root, configHome: getMercuryHome(), llama: { binary: llamaBinary, ...(resolved.build !== undefined ? { build: resolved.build } : {}), ...(resolved.commit !== undefined ? { commit: resolved.commit } : {}) }, deviceBytes: gpu?.usableBytes ?? 0 })

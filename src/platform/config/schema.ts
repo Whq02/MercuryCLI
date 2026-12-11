@@ -199,7 +199,7 @@ type ModelChoices = {
   autoCompactWindow?: number
   compactTailTokens?: number
   localModelBatch?: Record<string, number>
-  localModelWindows?: Record<string, 'server' | 'max' | number>
+  localModelWindows?: Record<string, 'server' | 'max' | 'auto' | number>
   agents?: {
     defaultEffort?: EffortLevel
     defaultModel?: string

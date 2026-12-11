@@ -31,7 +31,7 @@ native bare spellings (prefixes and class aliases).
 | `openrouter` | `openrouter/<vendor-slug>` (qualified; stripped because OpenRouter ids are vendor/model slugs, so the namespace disambiguates them) | OpenRouter |
 | `orcarouter` | `orcarouter/<vendor>/<model>` or `orcarouter/<alias>`; named routers use `orcarouter/orcarouter/<name>` | OrcaRouter |
 | `huggingface` | `huggingface/<org>/<model>[:provider\|:policy]` (qualified) | Hugging Face |
-| `local` | `local/<model>` (qualified; the model as the discovered local server lists it, or its GGUF file's name without `.gguf` when the server lists a path) | Local models |
+| `local` | `local/<model>` (qualified; the model as the discovered local server lists it, or its GGUF file's name without `.gguf` when the server lists a path; when two servers list the same model the id names the server, `local/ollama/<model>`, and when two servers of one kind do, its address too, `local/llamacpp@127.0.0.1:8081/<model>`) | Local models |
 | `mistral` | `mistral-*`, `ministral-*`, `codestral-*`, `zai-glm-*`, the hosted id `deepseek-v4-1-flash-1017`, alias `mistral` (the embedding, OCR, moderation and audio ids refuse here) | Mistral |
 | `nous` | `nous/<vendor>/<model>` (qualified; stripped because the Portal's ids are vendor/model slugs, so the namespace disambiguates them; the `~vendor/<name>-latest` alias rows ride the same way) | Nous Portal |
 | `zen` | `zen/<model-id>` (qualified; stripped before the request is sent because the gateway's own ids are bare vendor names such as `glm-5.3` or `gpt-5.5`, so the namespace tells a Zen row from the native family's) | OpenCode Zen |
@@ -1138,7 +1138,7 @@ token, the tools weighed as the request carries them, with the non-deferred
 schemas in full and the rest by name; anything closer is sent, and the server
 decides). The window a local
 model is served with is a setting inside Mercury (`/config` → Local model
-window, per model): `auto` (unset) chooses the biggest of 32k · 64k · 128k · 256k or the model's
+window, per model and per server): `auto` (unset) chooses the biggest of 32k · 64k · 128k · 256k or the model's
 exact trained maximum, never above the trained maximum, whose projected load (the weights plus
 the KV cache of the layers that keep one; a hybrid such as Qwen 3.5/3.8
 states `full_attention_interval` in its own metadata so one layer in four
@@ -1161,9 +1161,11 @@ The automatic choice tops out at 128k (`cap`) wherever a trained maximum or the
 memory fit decides it; it passes 128k only for a request that is itself larger,
 or for a served window already covering twice the request when no trained maximum
 is stated: a 27B whose 256k fits the arithmetic crawled at it on
-a 48 GiB Mac and ran at 128k, so a runner another client left at 256k is
-reloaded once at the session's own window (Ollama on the next request, LM
-Studio at the load); `trained
+a 48 GiB Mac and ran at 128k, so an Ollama runner another client left at 256k
+is reloaded once at the session's own window on the next request; an LM Studio
+instance another program loaded is used at the window it is served at, which
+the row states, and Mercury sets the window only for an instance it loads
+itself; `trained
 max` or a number in `/config` pins a larger window, and the words say what
 fits. The rail's ctx row names the reason (`max` · `fit` · `cap` · `set` · `srv`), the context
 gauge and the model gauge read the loaded server window while the request
@@ -1183,7 +1185,12 @@ and the row names it as the server's; when the window is `auto`, a number
 you set or the Modelfile's own figure, the request carries the session's
 window, and a runner held at a smaller or a larger one is reloaded once;
 LM Studio takes it
-when the model is loaded (`POST /api/v1/models/load {model, context_length}`);
+when Mercury loads the model (`POST /api/v1/models/load {model, context_length}`,
+asked only when LM Studio holds no instance of it; an instance Mercury loaded
+itself is replaced after a changed setting, the new one first where two fit;
+an instance another program loaded is never unloaded, and a request that
+cannot fit its window is refused with a sentence that names LM Studio, the
+window and what to do there);
 vLLM and llama.cpp fix their window at server start, so the row shows the
 served figure and reads as not applicable. The pre-warm sends the first
 turn's prefix for one token when a chat opens on an Ollama model and when
@@ -1207,8 +1214,9 @@ on the model); and against a live LM Studio (2026-09-27, Qwen3.5
 9B served as `qwen3.5-9b`) for the same legs (discovery from `/api/v1/models`
 with the loaded instance's window, a streamed reply with its reasoning block,
 a direct tool loop and a crewmate), where the product
-reloads the instance at its chosen window on the first send (the documented
-load road) unless the window setting is `server default`. vLLM has not been
+loads the model at its chosen window on the first send when nothing is loaded
+(the documented load road) and uses an instance that is already loaded as it
+is served. vLLM has not been
 checked against a live server yet.
 
 On the local lane no watchdog cuts a request while the server answers. The

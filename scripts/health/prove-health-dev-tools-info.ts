@@ -2,7 +2,7 @@
 import { spawnSync } from 'node:child_process'
 import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { delimiter, join } from 'node:path'
+import { delimiter, dirname, join } from 'node:path'
 import { builtDist } from '../lib/builtProduct.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
@@ -63,7 +63,7 @@ try {
     maxBuffer: 20 * 1024 * 1024,
     timeout: 60_000,
     env: {
-      PATH: `${binDir}${delimiter}${process.env.PATH ?? ''}`,
+      PATH: [binDir, dirname(NODE), ...(process.platform === 'win32' ? [process.env.PATH ?? ''] : ['/usr/bin', '/bin'])].join(delimiter),
       HOME: home,
       TMPDIR: tmpdir(),
       NODE_COMPILE_CACHE: compileCache,

@@ -20,6 +20,7 @@ import { isOneOf } from '../../../platform/primitives/isOneOf.js'
 import { isENOENT } from '../../../platform/errors/errors.js'
 import { pidAlive } from '../../../platform/processes/pidAlive.js'
 import { publishAtomicSync } from '../../../platform/substrate/fileStore.js'
+import { withDeadline } from '../../../platform/async/deadline.js'
 
 export type HelperModelSetting = 'off' | HelperModelSize
 
@@ -327,6 +328,7 @@ export async function readHelperHealth(): Promise<{ status: 'ok' | 'warn' | 'inf
 }
 
 export const ENGINE_HEALTH_LABEL = ENGINE_WORDS
+const ENGINE_HEALTH_WAIT_MS = 8_000
 
 type EngineHealthIo = Pick<ServeIo, 'env' | 'home' | 'platform' | 'servedFile' | 'helperFile' | 'signal'> & { arch?: string; drivers?: () => Promise<GraphicsDrivers>; glibc?: () => Promise<string | undefined>; served?: readonly EngineServed[]; fetchImpl?: typeof fetch }
 
@@ -366,7 +368,18 @@ export async function readEngineHealth(io: EngineHealthIo = serveIo ?? {}): Prom
     return { status: 'ok', evidence: `${served.map(row => `${row.name} on 127.0.0.1:${row.port} · ${tokensWords(row.window)}`).join(' · ')} · ${words} · ${runsOn}` }
   }
   const { findLocalEngine } = await import('../../local-engine/engine.js')
-  const engine = await findLocalEngine(io)
+  const waiting = new AbortController()
+  let asked = 'llama.cpp'
+  const engine = await withDeadline(
+    findLocalEngine({ ...io, signal: io.signal !== undefined ? AbortSignal.any([io.signal, waiting.signal]) : waiting.signal, onAsk: words => { asked = words } }),
+    ENGINE_HEALTH_WAIT_MS,
+    () => {
+      waiting.abort()
+      return undefined
+    },
+    { unref: true },
+  )
+  if (engine === undefined) return { status: 'info', evidence: `no answer from ${asked} in ${ENGINE_HEALTH_WAIT_MS / 1000} s, which the system's own check of a program on its first run can cause · nothing served`, fix: '/model' }
   if (!engine.llamacpp.found) {
     const { ggufOnDisk, hfCacheRoot } = await import('../../local-engine/hfCache.js')
     const root = hfCacheRoot(io.env, io.home)

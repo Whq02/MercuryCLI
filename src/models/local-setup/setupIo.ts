@@ -51,7 +51,7 @@ export interface ResolvedSetupIo {
   parallelSlots?: number
   cacheType?: string
   readTruth: () => Promise<LocalServerTruth>
-  writeWindow: (tag: string, window: number) => void
+  writeWindow: (root: string, tag: string, window: number) => void
   focusedConnector: () => SessionModelDoor
   currentModel: () => string | null | undefined
   setAppState?: SessionModelSetter
@@ -179,7 +179,7 @@ export function resolveSetupIo(io: SetupIo = {}): ResolvedSetupIo {
     ...(parallelSlots !== undefined ? { parallelSlots } : {}),
     ...(io.cacheType !== undefined ? { cacheType: io.cacheType } : {}),
     readTruth: io.readTruth ?? (() => readLocalMachineTruth({ env, platform, home, fetchImpl, timeoutMs, totalMemoryBytes }, 'ollama')),
-    writeWindow: io.writeWindow ?? ((tag, window) => writeLocalWindowSetting({ id: tag }, window)),
+    writeWindow: io.writeWindow ?? ((root, tag, window) => writeLocalWindowSetting({ id: tag, server: 'ollama', baseUrl: `${root}/v1` }, window)),
     focusedConnector: io.focusedConnector ?? (() => getFocusedSessionConnector()),
     currentModel: io.currentModel ?? defaultCurrentModel,
     ...(io.setAppState !== undefined ? { setAppState: io.setAppState } : {}),
