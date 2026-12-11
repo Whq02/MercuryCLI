@@ -82,8 +82,74 @@ async function leg(cols: number, rows: number): Promise<void> {
   }
 }
 
+const ENTERED = 'The session now works in the side worktree.'
+const FOLDER_CAUSE = "the branch chip must follow the HEAD of the focused session's own folder, which a worktree does not share with the process's repository: subscribeGitHead in src/platform/git/gitFilesystem.ts watches the HEAD of the folder it is given"
+
+async function worktreeLeg(): Promise<void> {
+  section('§ 120x50: the session enters a worktree in one turn and runs git checkout -b feature inside it in the next; the chip follows the worktree, whose HEAD is not the HEAD of the folder Mercury was started in')
+  const run = await runArtifactArena({
+    cols: 120,
+    rows: 50,
+    seedCwd: { 'README.md': '# scratch repository\n' },
+    seedHome: (configDir, cwd) => {
+      const git = (...args: string[]): void => {
+        execFileSync('git', ['-c', 'user.email=proof@example.invalid', '-c', 'user.name=proof', ...args], { cwd, stdio: 'ignore' })
+      }
+      git('init', '-q', '-b', 'main')
+      git('add', '-A')
+      git('commit', '-q', '-m', 'scratch repository')
+      writeFileSync(join(configDir, 'settings.json'), JSON.stringify({ guardrails: { allow: ['EnterWorktree'] } }))
+    },
+    turns: [
+      { kind: 'tool_use', preText: 'Loading the worktree tool.\n', name: 'ToolSearch', input: { query: 'select:EnterWorktree' } },
+      { kind: 'tool_use', name: 'EnterWorktree', input: { name: 'side' } },
+      { kind: 'text', text: ENTERED },
+      { kind: 'tool_use', preText: 'Making the branch.\n', name: 'Bash', input: { command: 'git checkout -b feature', description: SWITCH } },
+      { kind: 'text', text: CLOSING },
+    ],
+    sends: [
+      { awaitText: 'Type a prompt', text: 'work in a worktree' },
+      { awaitText: '❯ work in a worktree', text: '\r' },
+      { awaitText: [ENTERED, 'ready'], settleMs: 2500, text: 'go' },
+      { awaitText: '❯ go', text: '\r' },
+      { awaitText: SWITCH, afterPrevMs: 600, text: '1' },
+      { awaitText: [CLOSING, 'ready'], settleMs: 2500, text: '' },
+    ],
+    anchor: null,
+    seconds: 60,
+    keep: true,
+  })
+  try {
+    check('worktree: the drive delivered every send (both turns settled, the Bash card answered)', run.sendLog.length === 6, `not every step ran; check the arena driver output. ${run.sendLog.length} sends · ${run.driverOut.slice(-300)}`)
+    const entered = run.sendLog[2]?.screen
+    const settled = run.sendLog[5]?.screen
+    dump('worktree-entered', entered)
+    dump('worktree-settled', settled)
+    const branchIn = (dir: string): string => {
+      try {
+        return execFileSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: dir, encoding: 'utf8' }).trim()
+      } catch {
+        return '(no repository)'
+      }
+    }
+    const inWorktree = branchIn(join(run.paths.cwd, '.mercury', 'worktrees', 'side'))
+    const inCheckout = branchIn(run.paths.cwd)
+    check(`worktree: the second turn moved the worktree to feature and left the starting folder on main (worktree ${inWorktree}, starting folder ${inCheckout})`, inWorktree === 'feature' && inCheckout === 'main', 'the scripted EnterWorktree or Bash call did not run as written; check the arena capture')
+    if (entered !== undefined) {
+      check('worktree: after the first turn the chip reads the worktree branch, worktree-side', entered.some(r => r.includes('⌥ worktree-side')), `rows: ${chipRows(entered)}`)
+    }
+    if (settled !== undefined) {
+      check('worktree: the second turn ended (its closing words are on screen)', flat(settled).includes(CLOSING), `rows: ${flat(settled).slice(-400)}`)
+      check('worktree: once the second turn has ended the chip reads feature, and no chip reads worktree-side or main', settled.some(r => r.includes('⌥ feature')) && !settled.some(r => r.includes('⌥ worktree-side') || r.includes('⌥ main')), `${FOLDER_CAUSE}. rows: ${chipRows(settled)}`)
+    }
+  } finally {
+    run.cleanup()
+  }
+}
+
 await leg(120, 50)
 await leg(80, 24)
+await worktreeLeg()
 
 console.log(`\n${failures === 0 ? '✅ branch-chip-follows-head PROVEN' : `❌ ${failures} FAILURE(S)`}`)
 process.exit(failures === 0 ? 0 : 1)

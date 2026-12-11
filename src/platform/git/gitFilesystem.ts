@@ -178,6 +178,8 @@ let watchedBranchRefPath: string | null = null
 let watchedUpstreamRefPath: string | null = null
 let cleanupRegistered = false
 const watchedPaths = new Map<string, WatchListener>()
+type HeadWatch = { listeners: Set<() => void>; heard: WatchListener }
+const headWatches = new Map<string, HeadWatch>()
 type CacheEntry = { value: unknown; dirty: boolean; inflight: Promise<unknown> | null }
 const cacheEntries = new Map<string, CacheEntry>()
 
@@ -212,13 +214,57 @@ function signalChange(signal: GitChangeSignal): void {
   }
 }
 
-function watchPath(path: string, listener: WatchListener): void {
+function polled(path: string, listener: WatchListener): WatchListener {
   const guarded: WatchListener = (curr, prev) => {
     if (!(curr.ino || curr.mtimeMs) && !(prev.ino || prev.mtimeMs)) return
     listener(curr, prev)
   }
   watchFile(path, { interval: POLL_INTERVAL_MS, persistent: false }, guarded)
-  watchedPaths.set(path, guarded)
+  return guarded
+}
+
+function watchPath(path: string, listener: WatchListener): void {
+  watchedPaths.set(path, polled(path, listener))
+}
+
+function openHeadWatch(head: string): HeadWatch {
+  const listeners = new Set<() => void>()
+  const watch: HeadWatch = {
+    listeners,
+    heard: polled(head, () => {
+      for (const listener of listeners) {
+        try {
+          listener()
+        } catch (error) {
+          passedOver(error)
+        }
+      }
+    }),
+  }
+  headWatches.set(head, watch)
+  return watch
+}
+
+export function subscribeGitHead(dir: string, listener: () => void): () => void {
+  const entry = (): void => listener()
+  let head: string | null = null
+  let ended = false
+  void resolveGitDir(dir).then(gitDir => {
+    if (ended || gitDir === null) return
+    head = join(gitDir, 'HEAD')
+    const watch = headWatches.get(head) ?? openHeadWatch(head)
+    watch.listeners.add(entry)
+  }, passedOver)
+  return () => {
+    ended = true
+    if (head === null) return
+    const watch = headWatches.get(head)
+    if (watch === undefined) return
+    watch.listeners.delete(entry)
+    if (watch.listeners.size > 0) return
+    unwatchFile(head, watch.heard)
+    headWatches.delete(head)
+  }
 }
 
 function unwatchPath(path: string): void {

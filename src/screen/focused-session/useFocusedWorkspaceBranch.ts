@@ -1,16 +1,14 @@
 import { execFile } from 'child_process'
-import { readFileSync, unwatchFile, watchFile, type StatsListener } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { useState } from 'react'
 import { useLoad } from '../effects/effects.js'
 import { useFocusedWorkspaceCwd } from './useFocusedWorkspaceCwd.js'
 import { gitArgs } from '../../platform/git/spawnArgs.js'
-import { resolveGitDir } from '../../platform/git/gitFilesystem.js'
+import { subscribeGitHead } from '../../platform/git/gitFilesystem.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
 type WorkspaceBranchV1 = { cwd: string; folder: string; branch: string | null }
-
-const HEAD_POLL_MS = 1000
 
 function workspaceFolderOf(cwd: string): string {
   return cwd.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || cwd
@@ -40,18 +38,7 @@ export function useFocusedWorkspaceBranch(): WorkspaceBranchV1 {
     }
     setBranch(readBranchSync(cwd))
     read()
-    let head: string | null = null
-    const moved: StatsListener = (curr, prev) => {
-      if (curr.mtimeMs !== prev.mtimeMs || curr.ino !== prev.ino) read()
-    }
-    void resolveGitDir(cwd).then(gitDir => {
-      if (signal.aborted || gitDir === null) return
-      head = join(gitDir, 'HEAD')
-      watchFile(head, { interval: HEAD_POLL_MS, persistent: false }, moved)
-    })
-    return () => {
-      if (head !== null) unwatchFile(head, moved)
-    }
+    return subscribeGitHead(cwd, read)
   }, [cwd])
   return { cwd, folder: workspaceFolderOf(cwd), branch }
 }
