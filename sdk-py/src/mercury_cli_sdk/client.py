@@ -129,6 +129,7 @@ class RunOptions:
     ephemeral: bool = False
     lean: bool = False
     advise: bool = False
+    code_mode: bool = False
     no_commands: bool = False
     provider_preview: list[str] = field(default_factory=list)
     log_file: str | None = None
@@ -183,6 +184,7 @@ class ConnectKwargs(TypedDict, total=False):
     ephemeral: bool
     lean: bool
     advise: bool
+    code_mode: bool
     no_commands: bool
     provider_preview: list[str]
     log_file: str | None
@@ -208,7 +210,7 @@ def argv_of(options: RunOptions, door: Literal['run', 'runner'] = 'run') -> list
         value = getattr(options, name)
         if value is not None: args += ['--' + name.replace('_', '-'), str(value)]
     if options.budget_usd is not None: args += ['--budget', str(options.budget_usd)]
-    for name in ['sovereign', 'allow_sovereign', 'only_mcp', 'default_brief', 'partial', 'continue_', 'fork', 'ephemeral', 'lean', 'advise', 'no_commands']:
+    for name in ['sovereign', 'allow_sovereign', 'only_mcp', 'default_brief', 'partial', 'continue_', 'fork', 'ephemeral', 'lean', 'advise', 'code_mode', 'no_commands']:
         if getattr(options, name): args.append('--' + name.rstrip('_').replace('_', '-'))
     for name in ['allowed_tools', 'block_tools', 'toolset', 'mcp', 'provider_preview']:
         flag = '--' + name.replace('_', '-')
