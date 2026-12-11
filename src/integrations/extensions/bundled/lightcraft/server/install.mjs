@@ -199,10 +199,10 @@ export function privateEnvironment(dataDir) {
         if(-not (Test-PrivateAcl $a $u)){
           $a.SetAccessRuleProtection($true,$false)
           foreach($r in @($a.Access)){$a.RemoveAccessRuleSpecific($r)}
-          $a.SetOwner($u)
+          if($a.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -ne $u.Value){$a.SetOwner($u)}
           $r=New-Object System.Security.AccessControl.FileSystemAccessRule($u,'FullControl','ContainerInherit,ObjectInherit','None','Allow')
           $a.AddAccessRule($r)
-          Set-Acl -LiteralPath $p -AclObject $a
+          [IO.Directory]::SetAccessControl($p,$a)
           $a=Get-Acl -LiteralPath $p
           if(-not (Test-PrivateAcl $a $u)){throw 'Private directory ACL verification failed'}
         }

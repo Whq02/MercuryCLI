@@ -3,9 +3,9 @@ import type { McpBootstrapManifest } from "../../mcp-shapes/mcpServerRecords.js"
 
 export const bundledMetadata: Record<string, { digest: string; contentHash: string; contributionsHash: string; manifest: ExtensionManifest; bootstrap?: McpBootstrapManifest; executables?: string[] }> = {
   "filmcraft": {
-    "digest": "2abc73bfd1f00637",
-    "contentHash": "sha256:6e28da36dcd684d9314fc554a03b6620e62bcdff4aa39c22520c780b6a1a8b9c",
-    "contributionsHash": "sha256:7c902aab6e033c3808018d5fe01357c60f09ec44f02e94e85012a82ac464e04b",
+    "digest": "cb621470b555e269",
+    "contentHash": "sha256:65e5892122aaf4d225a3d87f419fd4dd5068ca2c8e13ee1e787f579bbb47e05e",
+    "contributionsHash": "sha256:ff741db922be22605cfcda2711016d45bbc8a40f326795be5eee32bc2fb0fdd6",
     "manifest": {
       "name": "filmcraft",
       "version": "0.21.1",
@@ -131,9 +131,9 @@ export const bundledMetadata: Record<string, { digest: string; contentHash: stri
     }
   },
   "photocraft": {
-    "digest": "6bd4a1365976d6b6",
-    "contentHash": "sha256:22455f251187bf05f9546a8462695b84944de4bdb559498cbba30593a698f2fb",
-    "contributionsHash": "sha256:cebf33358a82d7221e1f4c85ba3d36f10744e1531cf176117ca42a2dea797722",
+    "digest": "2c3f8b51da1c33bf",
+    "contentHash": "sha256:cb08a1c03b4bfd3e67bfd0d275a0e3c7988af7887bbf7cfdc8b5ab40e0a5d2cd",
+    "contributionsHash": "sha256:d85e58093edfb09a264a6fcaaf0d011a09c7b263b417e6535cb1880219a75333",
     "manifest": {
       "name": "photocraft",
       "version": "0.24.6",
@@ -259,9 +259,9 @@ export const bundledMetadata: Record<string, { digest: string; contentHash: stri
     }
   },
   "lightcraft": {
-    "digest": "fcd29d7acd28ebbf",
-    "contentHash": "sha256:7fbf71c2beba9cf77930d09998de9a988fd6505295bd4239d4c8c243a3fb26ae",
-    "contributionsHash": "sha256:20837289b98614ea2ede15e45f976727d87587144062e872f28a62accfd5d4e3",
+    "digest": "85c3fee4fd64fb7e",
+    "contentHash": "sha256:39919fcef38b19016610f713524b75b96e696ca9188d688bd8f189c24bc9521c",
+    "contributionsHash": "sha256:a36a26207c924a3b751e205d2289f955f8975c556db4623cc3c161f910b9eb99",
     "manifest": {
       "name": "lightcraft",
       "version": "0.22.0",

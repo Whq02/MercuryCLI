@@ -36,7 +36,7 @@ export function scopedRoots(input) {
 
 function windowsPrivate(path, create) {
   const script = create
-    ? '$p=$env:PHOTOCRAFT_PRIVATE_PATH;$sid=[Security.Principal.WindowsIdentity]::GetCurrent().User;$acl=[Security.AccessControl.DirectorySecurity]::new();$acl.SetOwner($sid);$acl.SetAccessRuleProtection($true,$false);$rule=[Security.AccessControl.FileSystemAccessRule]::new($sid,"FullControl","ContainerInherit,ObjectInherit","None","Allow");$acl.AddAccessRule($rule);Set-Acl -LiteralPath $p -AclObject $acl'
+    ? '$p=$env:PHOTOCRAFT_PRIVATE_PATH;$sid=[Security.Principal.WindowsIdentity]::GetCurrent().User;$acl=[Security.AccessControl.DirectorySecurity]::new();if([IO.Directory]::GetAccessControl($p).GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $sid.Value){$acl.SetOwner($sid)};$acl.SetAccessRuleProtection($true,$false);$rule=[Security.AccessControl.FileSystemAccessRule]::new($sid,"FullControl","ContainerInherit,ObjectInherit","None","Allow");$acl.AddAccessRule($rule);[IO.Directory]::SetAccessControl($p,$acl)'
     : '$p=$env:PHOTOCRAFT_PRIVATE_PATH;$sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value;$acl=Get-Acl -LiteralPath $p;if($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $sid){throw "Control file has another owner"};foreach($r in $acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])){if($r.AccessControlType -eq "Allow" -and $r.IdentityReference.Value -ne $sid){throw "Control file grants another identity access"}}'
   execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `$ErrorActionPreference='Stop';${script}`], { env: { ...powershellEnvironment(), PHOTOCRAFT_PRIVATE_PATH: path }, stdio: ['ignore', 'pipe', 'pipe'], timeout: 10000 })
 }
