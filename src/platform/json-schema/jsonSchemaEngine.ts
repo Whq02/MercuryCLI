@@ -26,7 +26,7 @@ export function compileJsonSchema(schema: unknown): CompiledJsonSchema {
 
 function build(schema: unknown): CompiledJsonSchema {
   try {
-    const ajv = new Ajv({ allErrors: true, logger: false })
+    const ajv = new Ajv({ allErrors: true, logger: false, ownProperties: true })
     if (!ajv.validateSchema(schema as object)) {
       return { ok: false, error: teach(ajv.errorsText(ajv.errors)) }
     }
