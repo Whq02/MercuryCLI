@@ -37,6 +37,7 @@ import { LOCAL_COMMAND_STDOUT_TAG } from '../message-shapes/messageTags.js'
 import { untoldSettingsFaultLines } from '../../platform/settings-faults/faultNotices.js'
 import { untoldHiddenCharacterLines } from '../../platform/text/hiddenCharacterFindings.js'
 import { projectChangeNotices } from '../../platform/settings/projectConsent.js'
+import { untoldMissingHistoryLines } from '../../sessions/transcripts/missingHistory.js'
 import { settingsChangeDetector } from '../../platform/settings/changeDetector.js'
 import { processBashCommand } from './processBashCommand.js'
 import { processSlashCommand } from './processSlashCommand.js'
@@ -159,7 +160,7 @@ export async function processUserInput(
   const promptText = typeof input === 'string' ? input : extractTextContent(input, '\n')
   const consent = context.agentId === undefined ? projectChangeNotices(false) : { lines: [], approved: false }
   if (consent.approved) settingsChangeDetector.notifyChange('projectSettings')
-  const settingsMessages: Message[] = context.agentId === undefined ? [...untoldSettingsFaultLines(), ...untoldHiddenCharacterLines(), ...consent.lines].map(line => createSystemMessage(line, 'warning')) : []
+  const settingsMessages: Message[] = context.agentId === undefined ? [...untoldSettingsFaultLines(), ...untoldHiddenCharacterLines(), ...consent.lines, ...untoldMissingHistoryLines()].map(line => createSystemMessage(line, 'warning')) : []
   const started = await fireHooks(
     'turn.start',
     { turn_id: readToolCallChain(context)?.key ?? '', prompt: promptText },
