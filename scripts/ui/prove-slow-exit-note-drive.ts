@@ -148,6 +148,7 @@ async function slowNote(): Promise<void> {
   const NOTE_AFTER_MS = 8_000
   let configDir = ''
   let atExit: LedgerRow | null = null
+  let daemonPid = 0
   let daemonGoneAfterMs = -1
   const run = await runArtifactArena({
     turns: [
@@ -168,13 +169,25 @@ async function slowNote(): Promise<void> {
     afterWindow: async dir => {
       atExit = lastRowOf(ledgerRows(dir))
       const gone = Date.now()
-      const daemonRecord = join(dir, '..', 'daemon', 'daemon.json')
+      try {
+        daemonPid = (JSON.parse(readFileSync(join(dir, '..', 'daemon', 'daemon.json'), 'utf8')) as { pid: number }).pid
+      } catch {
+        daemonPid = 0
+      }
+      const running = (): boolean => {
+        try {
+          process.kill(daemonPid, 0)
+          return true
+        } catch (error) {
+          return (error as NodeJS.ErrnoException).code === 'EPERM'
+        }
+      }
       const closed = (): boolean => {
         const row = lastRowOf(ledgerRows(dir))
         return row !== null && row.endedAt !== null
       }
-      for (const until = gone + 40_000; Date.now() < until && (!closed() || existsSync(daemonRecord)); ) await Bun.sleep(250)
-      if (!existsSync(daemonRecord)) daemonGoneAfterMs = Date.now() - gone
+      for (const until = gone + 40_000; Date.now() < until && daemonPid > 0 && (!closed() || running()); ) await Bun.sleep(250)
+      if (daemonPid > 0 && !running()) daemonGoneAfterMs = Date.now() - gone
     },
   })
   try {
@@ -191,7 +204,7 @@ async function slowNote(): Promise<void> {
     check('slow-note: the close ask reached the model once', asks.length === 1, `${HINT_EXIT} · ${asks.length} handoff requests`)
     check('slow-note: the note is in the ledger afterwards exactly as the model wrote it', last?.handoff?.text === NOTE, `${HINT_BEHIND} · ${JSON.stringify(last?.handoff ?? null)}`)
     check('slow-note: the ledger row is closed by the exit itself', last !== null && last.endedAt !== null && last.outcome === 'quit', `${HINT_BEHIND} · ${JSON.stringify(last)}`)
-    check('slow-note: the daemon stopped by itself once the note was stored', daemonGoneAfterMs >= 0, `${HINT_BEHIND} · its record was still there 40 s after the window left`)
+    check('slow-note: the daemon that was still running when the window left stopped by itself once the note was stored', daemonGoneAfterMs >= 0, `${HINT_BEHIND} · ${daemonPid > 0 ? `its process ${daemonPid} was still running 40 s after the window left` : 'no daemon was recorded as running when the window left'}`)
   } finally {
     run.cleanup()
   }

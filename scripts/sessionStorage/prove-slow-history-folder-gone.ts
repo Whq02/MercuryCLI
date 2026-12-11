@@ -24,7 +24,8 @@ const answer = (mark: string, inputTokens: number): ScriptedTurn => ({ kind: 'te
 const summary = (words: string): ScriptedTurn => ({ kind: 'text', text: `Where Work Stands: ${words}`, usage: { input_tokens: 59_000, output_tokens: 40 } })
 const LATER = ['fourth', 'fifth', 'sixth', 'seventh']
 
-type Run = { code: number | null; wire: CapturedRequest[]; said: string }
+type Run = { code: number | null; wire: CapturedRequest[]; said: string; out: string; err: string }
+const times = (text: string, words: string): number => text.split(words).length - 1
 
 const filesUnder = (dir: string): string[] => (existsSync(dir) ? readdirSync(dir, { withFileTypes: true }).flatMap(entry => (entry.isDirectory() ? filesUnder(join(dir, entry.name)) : [join(dir, entry.name)])) : [])
 
@@ -61,7 +62,7 @@ async function scene(name: string, lose: (historyDir: string, root: string) => L
     const guard = setTimeout(() => { door.cut('SIGKILL') }, 180_000)
     const { code, stdout, stderr } = await door.done
     clearTimeout(guard)
-    return { code, wire: fixture.messageRequests().slice(before), said: `${stdout}\n${stderr}` }
+    return { code, wire: fixture.messageRequests().slice(before), said: `${stdout}\n${stderr}`, out: stdout, err: stderr }
   }
   const run = (args: string[], prompt: string): Promise<Run> => mercury(['run', '--format', 'rows', ...args, prompt])
   const transcriptOf = (session: string): string => {
@@ -115,7 +116,7 @@ async function scene(name: string, lose: (historyDir: string, root: string) => L
     const bytesAfter = statSync(file).size
     check(`${name}: the next turn is answered and its request still carries the fold`, third.code === 0 && sent(third).includes('Where Work Stands: two long answers were given') && sent(third).includes('third prompt'), `rc ${third.code}; ${sent(third).slice(0, 300)}; ${third.said.slice(-300)}`)
     check(`${name}: the turn is saved: the live transcript grows by the answer`, bytesAfter > bytesBefore + 60_000 && readFileSync(file, 'utf8').includes('THIRD-ANSWER'), `${bytesBefore} bytes before, ${bytesAfter} after; ${HINT_WALK}`)
-    check(`${name}: the session says once that its older history is gone and that it goes on from its last fold`, third.said.includes(NOTICE) && third.said.includes('The session goes on from its last fold'), `${HINT_NOTICE} · ${third.said.split('\n').filter(line => line.includes('history')).join(' | ').slice(0, 400)}`)
+    check(`${name}: the session says once, on standard error, that its older history is gone and that it goes on from its last fold`, times(third.err, NOTICE) === 1 && times(third.err, 'The session goes on from its last fold') === 1 && times(third.out, NOTICE) === 0, `${times(third.err, NOTICE)} time(s) on standard error, ${times(third.out, NOTICE)} on standard output · ${HINT_NOTICE} · ${third.said.split('\n').filter(line => line.includes('history')).join(' | ').slice(0, 400)}`)
 
     const later: Run[] = []
     for (const word of LATER) later.push(await run(resume, `${word} prompt`))
