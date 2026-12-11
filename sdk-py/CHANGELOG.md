@@ -22,7 +22,7 @@ Built and tested with Mercury 1.1.6.
 - The `mode` of `rewind` is `Literal['code', 'conversation', 'both']` and `RUNNER_PROTOCOL` is `Literal[1]`: a `str` variable passed as `mode` needs narrowing.
 - `is_retryable_outcome` no longer says yes to the catch-all error class `model`: `rate_limit`, `server`, `idle_timeout` and `cut` remain.
 - `row_of` and `parse_row` read a row as the package itself reads it: a member of a known kind that they do not list passes. To hold a recorded row strictly, use `validate(ROW_SCHEMAS[type], row)`.
-- The words of `Issue.message` carry the value found (`expected string, found number 5`); code that matched the earlier words needs the new ones.
+- The words of `Issue.message` carry the value found, a long one cut at 60 characters (`expected string, found number 5`); code that matched the earlier words needs the new ones.
 - If you match `HostNotificationName`, `RunnerRequestName`, `REFUSAL_KINDS` or the `authorRole` of a `session/facts` board event to the last member, name the new ones: `extensions/changed`, `cloud_seat/ask`, `trust` and `project`, and `cloud`.
 
 ### Added

@@ -34,7 +34,7 @@ Built and tested with Mercury 1.1.6.
 - `AgentDefinition` has `outputSchema` and `schemaMode`; `defineAgent` names the field that is missing or wrong, and takes a description or prompt of spaces alone as Mercury does.
 - What a handler hands back of what it was asked is read as it was received: returning an ask's `suggestions` as `rules` works with a member the package does not list. `MercuryWireError` has `sent`, true when the message at fault is one the host was about to send.
 - A caller's schema: an object or a list under `enum` or `const` is compared by value, `patternProperties` beside `additionalProperties: false` refuses no key, and `prefixItems` is read by position.
-- An issue of the package names the value found: `expected string, found number 5`.
+- An issue of the package names the value found, a long one cut at 60 characters: `expected string, found number 5`.
 - Params or an input row that are not what the wire takes are refused before anything is sent, with a `MercuryWireError` whose `sent` is true and whose message names the method or the row, the place and the value: `turn/interrupt: the params are not what the method takes: hard: expected boolean, found string "yes"`.
 - On Linux, when Mercury's Node cannot start for want of the `libatomic` library, the error names the package to install.
 - Each entry of `RUN_OPTIONS` has `help`, the CLI's own line for the flag, and `field`, the option that sets it (`maxTurns` for `--max-turns`).
