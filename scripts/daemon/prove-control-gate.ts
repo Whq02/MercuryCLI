@@ -3,11 +3,11 @@ import { spawn } from 'node:child_process'
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { skipProof } from '../lib/captureDriver.ts'
+import { noteProofSkip } from '../lib/captureDriver.ts'
 import { GATE_HINT, NODE, SESSION, ask, askFromChild, frameOf, passedTheGate, startGateDaemon, stopGateDaemon, type GateDaemon, type Reply } from '../lib/controlGateDaemon.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 
-if (process.platform === 'win32') skipProof('control-gate', 'its scene is a session the home knows by a record on disk alone, whose child asks the daemon. On Windows a file places no process; a process job of the home that holds the caller does, and every session there holds one. So the scene cannot be made there, and the child stands outside every session. On Windows the claim is held by scripts/daemon/prove-slow-control-gate-home.ts, with real sessions, and by the first three checks of scripts/switchboard/prove-slow-control-door.ts')
+const NO_SUCH_SCENE_ON_WINDOWS = 'its scene is a session the home knows by a record on disk alone, whose child asks the daemon. On Windows a file places no process; a process job of the home that holds the caller does, and every session there holds one. So the scene cannot be made there, and the child stands outside every session. On Windows the claim is held by scripts/daemon/prove-slow-control-gate-home.ts, with real sessions, and by the first three checks of scripts/switchboard/prove-slow-control-door.ts'
 
 const OPERATOR_OPS = ['shutdown', 'dispatch', 'reply', 'kill', 'reconfigure', 'sessionAdmit', 'concourseAdmit', 'concourseWithdraw', 'concourseWarm', 'sessionDispatch', 'concourseDispatch', 'sessionFileRestore', 'sessionRewind', 'sessionRelease', 'concourseRelease', 'restart-when-idle', 'processSweep', 'screen-presence']
 const KEYHOLDER_OPS = ['list', 'has', 'status', 'sessionList', 'concourseList', 'signIns', 'extensionsChanged', 'process-session']
@@ -30,17 +30,22 @@ try {
   mkdirSync(join(plain.home, 'sessions'), { recursive: true, mode: 0o700 })
   writeFileSync(join(plain.home, 'sessions', `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: SESSION, cwd: plain.cwd, startedAt: Date.now(), kind: 'interactive' }), { mode: 0o600 })
 
-  const reads = [...KEYHOLDER_OPS.map(op => frameOf(plain!, op)), ...KEYHOLDER_ACTIONS.map(action => frameOf(plain!, 'sessionControl', action)), { ...frameOf(plain, 'processSweep'), action: 'facts' }]
-  const replies = askFromChild(plain.sock, [...OPERATOR_OPS.map(op => frameOf(plain!, op)), ...OPERATOR_ACTIONS.map(action => frameOf(plain!, 'sessionControl', action)), ...reads, { ...frameOf(plain, 'status'), auth: 'not-the-key' }])
-  const insideOps = replies.slice(0, OPERATOR_OPS.length)
-  const insideActions = replies.slice(OPERATOR_OPS.length, OPERATOR_OPS.length + OPERATOR_ACTIONS.length)
-  const insideReads = replies.slice(OPERATOR_OPS.length + OPERATOR_ACTIONS.length, -1)
-  const keyless = replies.at(-1)!
-  const leakedOps = OPERATOR_OPS.filter((_, at) => !refusedAsInside(insideOps[at]!))
-  check(`a child of a recorded session is refused every one of the ${OPERATOR_OPS.length} operator ops, its own written pid fields notwithstanding`, leakedOps.length === 0, leakedOps.map(op => `${op}: ${JSON.stringify(insideOps[OPERATOR_OPS.indexOf(op)])}`).join(' | '))
-  const leakedActions = OPERATOR_ACTIONS.filter((_, at) => !refusedAsInside(insideActions[at]!))
-  check(`a child of a recorded session is refused every one of the ${OPERATOR_ACTIONS.length} operator session-control actions`, leakedActions.length === 0, leakedActions.map(action => `${action}: ${JSON.stringify(insideActions[OPERATOR_ACTIONS.indexOf(action)])}`).join(' | '))
-  check('the same child still reads: every keyholder op and action passes the gate, processSweep facts among them', insideReads.length === reads.length && insideReads.every(passedTheGate), JSON.stringify(insideReads))
+  if (process.platform === 'win32') {
+    noteProofSkip('control-gate', NO_SUCH_SCENE_ON_WINDOWS)
+  } else {
+    const reads = [...KEYHOLDER_OPS.map(op => frameOf(plain!, op)), ...KEYHOLDER_ACTIONS.map(action => frameOf(plain!, 'sessionControl', action)), { ...frameOf(plain, 'processSweep'), action: 'facts' }]
+    const replies = askFromChild(plain.sock, [...OPERATOR_OPS.map(op => frameOf(plain!, op)), ...OPERATOR_ACTIONS.map(action => frameOf(plain!, 'sessionControl', action)), ...reads])
+    const insideOps = replies.slice(0, OPERATOR_OPS.length)
+    const insideActions = replies.slice(OPERATOR_OPS.length, OPERATOR_OPS.length + OPERATOR_ACTIONS.length)
+    const insideReads = replies.slice(OPERATOR_OPS.length + OPERATOR_ACTIONS.length)
+    const leakedOps = OPERATOR_OPS.filter((_, at) => !refusedAsInside(insideOps[at]!))
+    check(`a child of a recorded session is refused every one of the ${OPERATOR_OPS.length} operator ops, its own written pid fields notwithstanding`, leakedOps.length === 0, leakedOps.map(op => `${op}: ${JSON.stringify(insideOps[OPERATOR_OPS.indexOf(op)])}`).join(' | '))
+    const leakedActions = OPERATOR_ACTIONS.filter((_, at) => !refusedAsInside(insideActions[at]!))
+    check(`a child of a recorded session is refused every one of the ${OPERATOR_ACTIONS.length} operator session-control actions`, leakedActions.length === 0, leakedActions.map(action => `${action}: ${JSON.stringify(insideActions[OPERATOR_ACTIONS.indexOf(action)])}`).join(' | '))
+    check('the same child still reads: every keyholder op and action passes the gate, processSweep facts among them', insideReads.length === reads.length && insideReads.every(passedTheGate), JSON.stringify(insideReads))
+  }
+
+  const keyless = await ask(plain.sock, { ...frameOf(plain, 'status'), auth: 'not-the-key' })
   check('a keyholder op without the control key is refused as before', keyless.code === 'EAUTH', JSON.stringify(keyless))
 
   const bornAt = Date.now()
