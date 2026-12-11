@@ -44,7 +44,7 @@
   <a href="README.vi.md">Tiếng Việt</a>
 </p>
 
-Bir ajan dosyaları okur ve düzenler, shell komutları çalıştırır, testlerde adım adım ilerler, hata ayıklayıcıları kullanır ve sonuçları denetler. Model sağlayıcısını, modeli ve ajanın neler yapabileceğini siz seçersiniz. Her oturum bir devir teslim notuyla biter; sonraki oturum başlangıçta bu notu sabitlenmiş kurallarınızla birlikte bir kez okur.
+Bir ajan dosyaları okur ve düzenler, shell komutları çalıştırır, testlerde adım adım ilerler, hata ayıklayıcıları kullanır ve sonuçları denetler. Model sağlayıcısını, modeli ve ajanın neler yapabileceğini siz seçersiniz. Yeni bir oturuma, bir öncekinin nasıl bittiği ve ondan en son ne istendiği bildirilir; oturum sabitlenmiş kurallarınızı da okur. `/handoff` bir oturumu sonraki için bir notla bitirir ve sonrakini başlatır.
 
 ![Yapısal aramanın 3 dosyada biçimlerine göre 3 console.log çağrısını bulması ve yapısal düzenlemenin bunları önce deneme çalıştırmasında logger.debug olarak yeniden yazıp ardından değişikliği uygulaması](../media/syntax-search-edit-clean.gif)
 

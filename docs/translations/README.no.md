@@ -44,7 +44,7 @@
   <a href="README.vi.md">Tiếng Việt</a>
 </p>
 
-En agent leser og redigerer filer, kjører shell-kommandoer, går gjennom tester og debuggere steg for steg og sjekker resultatene. Du velger modelleverandøren, modellen og hva agenten får gjøre. Hver økt avsluttes med et overleveringsnotat, og den neste økten leser det én gang ved oppstart sammen med dine festede regler.
+En agent leser og redigerer filer, kjører shell-kommandoer, går gjennom tester og debuggere steg for steg og sjekker resultatene. Du velger modelleverandøren, modellen og hva agenten får gjøre. En ny økt får vite hvordan den forrige endte og hva den sist ble bedt om, og leser dine festede regler; `/handoff` avslutter en økt med et notat til den neste og starter den.
 
 ![Strukturelt søk som fant 3 kall til console.log etter struktur i 3 filer, og strukturell redigering som skrev dem om til logger.debug i en prøvekjøring og deretter utførte endringen](../media/syntax-search-edit-clean.gif)
 

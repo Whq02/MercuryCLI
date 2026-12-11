@@ -44,7 +44,7 @@
   <a href="README.vi.md">Tiếng Việt</a>
 </p>
 
-Agent đọc và chỉnh sửa tệp, chạy lệnh shell, chạy từng bước các bài kiểm thử, sử dụng trình gỡ lỗi và kiểm tra kết quả. Bạn chọn nhà cung cấp mô hình, mô hình và những việc agent được phép làm. Mỗi phiên kết thúc bằng một ghi chú bàn giao; phiên tiếp theo đọc ghi chú đó một lần khi khởi động cùng với các quy tắc đã ghim của bạn.
+Agent đọc và chỉnh sửa tệp, chạy lệnh shell, chạy từng bước các bài kiểm thử, sử dụng trình gỡ lỗi và kiểm tra kết quả. Bạn chọn nhà cung cấp mô hình, mô hình và những việc agent được phép làm. Phiên mới được cho biết phiên trước kết thúc như thế nào và yêu cầu cuối cùng của phiên đó là gì, đồng thời đọc các quy tắc đã ghim của bạn; `/handoff` kết thúc một phiên bằng một ghi chú cho phiên tiếp theo rồi khởi động phiên đó.
 
 ![Tìm kiếm cấu trúc đã tìm thấy 3 lệnh gọi console.log theo cấu trúc cú pháp trong 3 tệp và chỉnh sửa cấu trúc đã viết lại chúng thành logger.debug ở chế độ chạy thử (dry run) rồi áp dụng thay đổi](../media/syntax-search-edit-clean.gif)
 

@@ -44,7 +44,7 @@
   <a href="README.vi.md">Tiếng Việt</a>
 </p>
 
-En agent læser og redigerer filer, kører shell-kommandoer, gennemgår tests og debuggere trin for trin og kontrollerer resultaterne. Du vælger modeludbyderen, modellen og hvad agenten må gøre. Hver session slutter med en overleveringsnote, og den næste session læser den én gang ved opstart sammen med dine fastgjorte regler.
+En agent læser og redigerer filer, kører shell-kommandoer, gennemgår tests og debuggere trin for trin og kontrollerer resultaterne. Du vælger modeludbyderen, modellen og hvad agenten må gøre. En ny session får at vide, hvordan den forrige sluttede, og hvad den sidst blev bedt om, og læser dine fastgjorte regler; `/handoff` afslutter en session med en note til den næste og starter den.
 
 ![Strukturel søgning, der fandt 3 kald til console.log ud fra deres struktur i 3 filer, og strukturel redigering, der omskrev dem til logger.debug i en prøvekørsel og derefter foretog ændringen](../media/syntax-search-edit-clean.gif)
 

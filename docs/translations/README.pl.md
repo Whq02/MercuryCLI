@@ -44,7 +44,7 @@
   <a href="README.vi.md">Tiếng Việt</a>
 </p>
 
-Agent czyta i edytuje pliki, uruchamia polecenia powłoki, przechodzi krok po kroku przez testy, korzysta z debuggerów oraz sprawdza wyniki. Ty wybierasz dostawcę modeli, model i to, co agent może robić. Każda sesja kończy się notatką przekazania kontekstu, a następna odczytuje ją raz przy uruchomieniu razem z twoimi przypiętymi regułami.
+Agent czyta i edytuje pliki, uruchamia polecenia powłoki, przechodzi krok po kroku przez testy, korzysta z debuggerów oraz sprawdza wyniki. Ty wybierasz dostawcę modeli, model i to, co agent może robić. Nowa sesja dowiaduje się, jak zakończyła się poprzednia i o co ją ostatnio poproszono, oraz odczytuje twoje przypięte reguły; `/handoff` kończy sesję notatką dla następnej i ją uruchamia.
 
 ![Wyszukiwanie strukturalne, które znalazło 3 wywołania console.log według struktury w 3 plikach, oraz edycja strukturalna, która przepisała je na logger.debug w trybie próbnym, a następnie wprowadziła zmianę](../media/syntax-search-edit-clean.gif)
 

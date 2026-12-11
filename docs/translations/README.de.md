@@ -44,7 +44,7 @@
   <a href="README.vi.md">Tiếng Việt</a>
 </p>
 
-Ein Agent liest und bearbeitet Dateien, führt Shell-Befehle aus, durchläuft Tests und Debugger Schritt für Schritt und prüft die Ergebnisse. Du wählst den Modellanbieter, das Modell und was der Agent tun darf. Jede Session endet mit einer Übergabenotiz, und die nächste Session liest sie beim Start einmalig zusammen mit deinen angehefteten Regeln.
+Ein Agent liest und bearbeitet Dateien, führt Shell-Befehle aus, durchläuft Tests und Debugger Schritt für Schritt und prüft die Ergebnisse. Du wählst den Modellanbieter, das Modell und was der Agent tun darf. Eine neue Session erfährt, wie die letzte endete und worum sie zuletzt gebeten wurde, und liest deine angehefteten Regeln; `/handoff` beendet eine Session mit einer Notiz für die nächste und startet diese.
 
 ![Strukturelle Suche, die 3 console.log-Aufrufe anhand ihrer Struktur in 3 Dateien fand, und strukturelle Bearbeitung, die sie in einem Probelauf zu logger.debug umschrieb und die Änderung dann anwendete](../media/syntax-search-edit-clean.gif)
 

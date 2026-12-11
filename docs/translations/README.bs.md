@@ -44,7 +44,7 @@
   <a href="README.vi.md">Tiếng Việt</a>
 </p>
 
-Agent čita i uređuje datoteke, izvršava shell naredbe, prolazi korak po korak kroz testove, koristi debuggere te provjerava rezultate. Vi birate dobavljača modela, model i šta agent smije raditi. Svaka sesija završava bilješkom za predaju konteksta, a sljedeća je jednom pročita pri pokretanju zajedno s vašim zakačenim pravilima.
+Agent čita i uređuje datoteke, izvršava shell naredbe, prolazi korak po korak kroz testove, koristi debuggere te provjerava rezultate. Vi birate dobavljača modela, model i šta agent smije raditi. Nova sesija saznaje kako je prethodna završila i šta je od nje posljednje traženo, te čita vaša zakačena pravila; `/handoff` završava sesiju bilješkom za sljedeću i pokreće je.
 
 ![Strukturna pretraga koja je pronašla 3 poziva console.log po strukturi u 3 datoteke i strukturno uređivanje koje ih je prepisalo u logger.debug u probnom režimu, a zatim primijenilo promjenu](../media/syntax-search-edit-clean.gif)
 
