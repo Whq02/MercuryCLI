@@ -45,7 +45,7 @@ def _listener_error(type: str, error: BaseException) -> MercuryError:
 
 
 def call_listeners(listeners: dict[str, list[Listener]], type: str, value: Any, started: set[asyncio.Future[Any]], later: Callable[[MercuryError], None] | None = None) -> None:
-    """Call each listener of ``type``. What one raises, or what a coroutine it returns raises once the package has run it, ends the run or session unless ``type`` is a side event, which is logged; a task or future a listener returns is the caller's own and is left alone."""
+    """Call each listener of ``type``. What one raises, or what an awaitable it returns raises once the package has run it, ends the run or session unless ``type`` is a side event, which is logged; a task or future a listener returns is the caller's own and is left alone."""
     def settled(awaited: asyncio.Future[Any]) -> None:
         started.discard(awaited)
         if awaited.cancelled():
@@ -58,7 +58,7 @@ def call_listeners(listeners: dict[str, list[Listener]], type: str, value: Any, 
     for listener in tuple(listeners.get(type, [])):
         try:
             returned = listener(value)
-            if inspect.iscoroutine(returned):
+            if inspect.isawaitable(returned) and not asyncio.isfuture(returned):
                 awaited = asyncio.ensure_future(returned)
                 started.add(awaited)
                 awaited.add_done_callback(settled)
