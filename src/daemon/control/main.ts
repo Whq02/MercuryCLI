@@ -432,7 +432,7 @@ async function daemonRun(args: string[]): Promise<void> {
           }
         }
       }
-      withdrawAsksNoRunnerHolds()
+      withdrawAsksNoRunnerHolds(sessionId => handoverRef?.runnerOfSession(sessionId) !== undefined)
       const countBirth = async <T>(door: () => Promise<T>): Promise<T> => {
         state.birthsInFlight++
         try {
