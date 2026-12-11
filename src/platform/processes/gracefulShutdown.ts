@@ -10,7 +10,7 @@ import { runCleanupFunctions } from './cleanupRegistry.js'
 import { logForDebugging } from '../logs/debugLog.js'
 import { getErrnoCode } from '../errors/errors.js'
 import { logError } from '../logs/errorLog.js'
-import { isConsoleLent, isPeerGoneWriteError, registerProcessInputErrorHandler, registerProcessOutputErrorHandlers } from './process.js'
+import { isConsoleLent, isPeerGoneWriteError, registerProcessInputErrorHandler, registerProcessOutputErrorHandlers, terminalInput } from './process.js'
 import { profileReport } from '../../boot/startupProfiler.js'
 import { pollUntil, withDeadline } from '../async/deadline.js'
 import { passedOver } from '../errors/passedOver.js'
@@ -48,6 +48,10 @@ export const TERMINAL_GONE_EXIT_CODE = 129
 
 function terminalGoneReadLine(code: string): string {
   return `terminal gone: stdin read ${code} — the session closes like a hangup (exit ${TERMINAL_GONE_EXIT_CODE})`
+}
+
+function terminalGoneOrphanLine(side: string): string {
+  return `terminal gone: ${side} — the session closes like a hangup (exit ${TERMINAL_GONE_EXIT_CODE})`
 }
 
 function editorHandoverStdinFaultLine(code: string, syscall: string): string {
@@ -386,10 +390,11 @@ function watchTheTerminal(): void {
   const orphanCheck = startInterval(() => {
     if (getIsScrollDraining()) return
     const stdoutWritable = process.stdout.writable
-    const stdinReadable = process.stdin.readable
+    const stdinReadable = terminalInput().readable
     if (stdoutWritable && stdinReadable) return
     stopInterval(orphanCheck)
     markTerminalGone()
+    logForDebugging(terminalGoneOrphanLine(stdinReadable ? 'stdout no longer takes writes' : 'the stream the session reads its keys from has ended'), { level: 'warn' })
     gracefulShutdownSync(TERMINAL_GONE_EXIT_CODE)
   }, ORPHAN_CHECK_INTERVAL_MS)
   orphanCheck.unref()

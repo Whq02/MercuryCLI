@@ -55,6 +55,10 @@ def main() -> None:
                          "arrives. A needle that never paints leaves the schedule as authored. "
                          "Recorded in --out as {anchor, atMs, shiftMs, needle}.")
     ap.add_argument("--send-file")
+    ap.add_argument("--end-on-walk", action="store_true",
+                    help="end the capture when the last step of --send-file has been taken, in place of "
+                         "recording until --seconds; that step must send nothing, so it is the state the "
+                         "capture was made to reach. A walk that never finishes runs to --seconds as before.")
     ap.add_argument("--out")
     ap.add_argument("cmd", nargs=argparse.REMAINDER)
     a = ap.parse_args()
@@ -109,6 +113,9 @@ def main() -> None:
             from observed_walk import ObservedWalk
             screen, walk_stream = emulated_screen(a.cols, a.rows, True)
             walk = ObservedWalk(steps, scale)
+    if a.end_on_walk and (walk is None or walk.steps[-1].get("text") or walk.steps[-1].get("targetText")):
+        print("ptydrive: --end-on-walk needs a --send-file whose last step sends nothing", file=sys.stderr)
+        sys.exit(2)
     if screen is None and any(af["pattern"] is not None for af in afters):
         screen, walk_stream = emulated_screen(a.cols, a.rows, False)
     sends.sort(key=lambda x: x[0])
@@ -215,6 +222,10 @@ def main() -> None:
                         out.write(json.dumps({"sent": int(time.time() * 1000), "atMs": now_ms,
                                               "b64": base64.b64encode(payload).decode(), **receipt}) + "\n")
                         out.flush()
+            if (a.end_on_walk and walk.index >= len(walk.steps) and si >= len(sends) and not resizes
+                    and all(af["fired"] for af in afters if af["by"] is None)):
+                ended = "walked"
+                break
             next_send = sends[si][0] / 1000.0 + t0 if si < len(sends) and not held(sends[si][0]) else deadline
             wait = min(0.05, max(0.001, min(deadline, next_send) - time.time()))
             r, _, _ = select.select([fd], [], [], wait)

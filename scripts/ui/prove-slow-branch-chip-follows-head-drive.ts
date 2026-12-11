@@ -28,6 +28,7 @@ function dump(label: string, rows: string[] | undefined): void {
 
 const SWITCH = 'Start the feature branch'
 const CLOSING = 'The work now sits on the feature branch.'
+const STILL_MS = 5000
 const CAUSE = 'the branch chip must follow HEAD while the session is open: useFocusedWorkspaceBranch in src/screen/focused-session/useFocusedWorkspaceBranch.ts re-reads the branch when the repository HEAD moves'
 
 async function leg(cols: number, rows: number): Promise<void> {
@@ -54,13 +55,15 @@ async function leg(cols: number, rows: number): Promise<void> {
       { awaitText: '❯ go', text: '\r' },
       { awaitText: SWITCH, afterPrevMs: 600, text: '1' },
       { awaitText: [CLOSING, 'ready'], settleMs: 2500, text: '' },
+      { awaitText: '⌥', afterPrevMs: STILL_MS, text: '' },
     ],
     anchor: null,
     seconds: 40,
+    endOnWalk: true,
     keep: true,
   })
   try {
-    check(`${size}: the drive delivered every send (the Bash card answered, the turn settled)`, run.sendLog.length === 4, `not every step ran; check the arena driver output. ${run.sendLog.length} sends · ${run.driverOut.slice(-300)}`)
+    check(`${size}: the drive delivered every send (the Bash card answered, the turn settled)`, run.sendLog.length === 5, `not every step ran; check the arena driver output. ${run.sendLog.length} sends · ${run.driverOut.slice(-300)}`)
     const before = run.sendLog[0]?.screen
     const settled = run.sendLog[3]?.screen
     dump(`${size}-before`, before)
@@ -76,7 +79,7 @@ async function leg(cols: number, rows: number): Promise<void> {
     }
     const [final] = grabScreens(run, cols, rows, [-1])
     dump(`${size}-final`, final!.rows)
-    check(`${size}: at the end of the drive the branch chip still reads feature`, final!.rows.some(r => r.includes('⌥ feature')) && !final!.rows.some(r => r.includes('⌥ main')), `${CAUSE}. rows: ${chipRows(final!.rows)}`)
+    check(`${size}: ${STILL_MS / 1000} s after the turn settled the branch chip still reads feature`, final!.rows.some(r => r.includes('⌥ feature')) && !final!.rows.some(r => r.includes('⌥ main')), `${CAUSE}. rows: ${chipRows(final!.rows)}`)
   } finally {
     run.cleanup()
   }
@@ -117,6 +120,7 @@ async function worktreeLeg(): Promise<void> {
     ],
     anchor: null,
     seconds: 60,
+    endOnWalk: true,
     keep: true,
   })
   try {
