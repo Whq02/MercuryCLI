@@ -26,11 +26,15 @@ const STOPPED = 'stopped: window closed'
 const CUT_RESULT = 'Cut off: the window closed before this command finished. Check before running it again.'
 const CUT_LINE = '[Request cut off during tool use: the window closed]'
 const NOT_ANSWERED = 'Cut off: the window closed before this was answered. It did not run; ask again if you still want it.'
-const SECOND_PRESS = 'press ctrl+c again to close Mercury and stop 1 working session'
 const PLAIN_FAREWELL = 'Session saved'
+const FIRST_PRESS = 'press ctrl+c again to close Mercury'
+const SECOND_PRESS = `${FIRST_PRESS} and stop 1 working session`
 const HINT = 'a leaving window tells the daemon once (tellDaemonTheWindowLeaves in src/daemon/switchboard/windowLeaves.ts) and the daemon stops what no open window on the project holds (stopWhatNoWindowHolds in src/daemon/run/owner.ts)'
 
-const SLEEP = { one: '300.0101', two: '300.0202', three: '6.0303' }
+const SLEEP = { one: '300.0101', two: '300.0202', three: '6.0303', chat: '300.0404', timed: '300.0505' }
+const INTERRUPTED_LINE = '[Request interrupted by user for tool use]'
+const TIMED = 'timed work zeta'
+const SCHEDULED = 'SCHEDULED-IT-IS-SET'
 const ASKED_FILE = 'asked-four.txt'
 const READ_THE_CUT = 'THE-MODEL-READ-THE-CUT'
 const KEPT = 'KEPT-THREE-FINISHED'
@@ -39,6 +43,10 @@ const CELL_DONE = 'CELL-FIVE-FINISHED'
 const turns: ScriptedTurn[] = [
   { kind: 'text', text: `${READ_THE_CUT}: I read what the close left.`, whenSaid: 'what happened' },
   { kind: 'tool_use', name: 'Bash', input: { command: `sleep ${SLEEP.two}`, description: 'the second long command' }, whenSaid: 'cut two' },
+  { kind: 'tool_use', name: 'Bash', input: { command: `sleep ${SLEEP.chat}`, description: 'the command stopped in its own chat' }, whenSaid: 'stop chat' },
+  { kind: 'tool_use', name: 'CronCreate', input: { delayMinutes: 1, prompt: TIMED, title: 'the timed work' }, whenSaid: 'schedule it' },
+  { kind: 'text', text: `${SCHEDULED}: the work is set for a minute from now.`, whenSaid: 'schedule it' },
+  { kind: 'tool_use', name: 'Bash', input: { command: `sleep ${SLEEP.timed}`, description: 'the timed long command' }, whenBody: TIMED },
   { kind: 'tool_use', name: 'Bash', input: { command: `sleep ${SLEEP.one}`, description: 'the first long command' }, whenSaid: 'cut one' },
   { kind: 'tool_use', name: 'Bash', input: { command: `sleep ${SLEEP.three}`, description: 'the short command' }, whenSaid: 'keep three' },
   { kind: 'text', text: `${KEPT}: the command ended and I read its result.`, whenSaid: 'keep three' },
@@ -61,13 +69,16 @@ const HOME = join(SCRATCH, 'home')
 const FOLDER_ABOVE = join(SCRATCH, 'above')
 const WORK = join(FOLDER_ABOVE, 'work')
 const WORKTREE = join(WORK, '.mercury', 'worktrees', 'beside')
-for (const dir of [HOME, WORK]) mkdirSync(dir, { recursive: true })
+const OTHER = join(SCRATCH, 'other')
+for (const dir of [HOME, WORK, OTHER]) mkdirSync(dir, { recursive: true })
 for (const args of [['init', '-q', '-b', 'main'], ['commit', '-q', '--allow-empty', '-m', 'one'], ['worktree', 'add', '-q', '-b', 'beside', WORKTREE]]) {
   const ran = runGit(['-c', 'user.email=proof@example.test', '-c', 'user.name=proof', '-c', 'commit.gpgsign=false', ...args], { cwd: WORK, env: hermeticGitEnv(SCRATCH) })
   if (ran.state !== 'ok') throw new Error(`git ${args.join(' ')} in the scratch project: ${JSON.stringify(ran)}`)
 }
-seedFirstRun(HOME, [WORK, WORKTREE, FOLDER_ABOVE])
-writeFileSync(join(HOME, 'settings.json'), JSON.stringify({ guardrails: { allow: ['Bash(sleep *)', 'Eval'] } }))
+const otherMade = runGit(['init', '-q', '-b', 'main'], { cwd: OTHER, env: hermeticGitEnv(SCRATCH) })
+if (otherMade.state !== 'ok') throw new Error(`git init in the other scratch project: ${JSON.stringify(otherMade)}`)
+seedFirstRun(HOME, [WORK, WORKTREE, FOLDER_ABOVE, OTHER])
+writeFileSync(join(HOME, 'settings.json'), JSON.stringify({ guardrails: { allow: ['Bash(sleep *)', 'Eval', 'CronCreate'] } }))
 const HANGING_GH = join(SCRATCH, 'hanging-gh.mjs')
 writeFileSync(HANGING_GH, "if (process.argv[2] === 'auth') process.exit(0)\nsetInterval(() => {}, 1 << 30)\n")
 const api = await startFixtureApi(turns)
@@ -268,7 +279,7 @@ try {
   const requestsAtClose = messageRequests().length
 
   console.log('§2 the person comes back: the row, one key, and what the model reads')
-  console.log('§3 a working session, the board, ctrl+c twice')
+  console.log('§3 a working session: ctrl+c in its own chat, then the board and ctrl+c twice')
   const back = await driveWindow('back', [
     awaited('Session Manager', '\x1b[B\x1b[B\x1b[B'),
     { afterPrevTicks: 2, data: '\r' },
@@ -276,6 +287,10 @@ try {
     awaited('Type a prompt', '', 'resumed'),
     ...typed('what happened'),
     awaited(READ_THE_CUT, '', 'answered'),
+    ...typed('stop chat'),
+    awaited('Running 1 bash command', '\x03', 'chat-working'),
+    { afterPrevTicks: 3, data: '', mark: 'chat-first' },
+    { afterPrevTicks: 35, data: '', mark: 'chat-lapsed' },
     ...typed('cut two'),
     awaited('Running 1 bash command', '\x1b[1;2D', 'working'),
     awaited('needs you', '\x03', 'board'),
@@ -287,14 +302,26 @@ try {
   const sinceClose = messageRequests().slice(requestsAtClose)
   check('nothing ran again by itself: the first request after the close carries the person\'s next words', sinceClose[0]?.includes('what happened') === true && running(SLEEP.one) === 0, `${sinceClose.length} request(s) since the close`)
   check('the model is sent the cut command\'s result', sinceClose[0]?.includes(CUT_RESULT) === true, 'the request does not carry it')
-  check(`with a session at work, the second-press line reads "${SECOND_PRESS}"`, back.frame('after-first').includes(SECOND_PRESS), tail(back.frame('after-first')))
+  check('ctrl+c in the working session\'s own chat stops its turn, as it always has: the command is gone and the record says the person interrupted it', running(SLEEP.chat) === 0 && transcriptOf(firstSession).includes(INTERRUPTED_LINE), `${running(SLEEP.chat)} process(es) still carry sleep ${SLEEP.chat}; the transcript holds the line: ${transcriptOf(firstSession).includes(INTERRUPTED_LINE)}`)
+  check(`the line that press draws reads "${FIRST_PRESS}" and counts no session: the one it has just stopped is not one a second press would stop`, back.frame('chat-first').includes(FIRST_PRESS) && !back.frame('chat-first').includes('and stop'), tail(back.frame('chat-first')))
+  check('that press alone closes nothing: once the line has gone the chat takes the next words', !back.frame('chat-lapsed').includes(FIRST_PRESS) && back.frame('working').includes('Running 1 bash command'), tail(back.frame('chat-lapsed')))
+  check(`from the board, with a session at work, the second-press line reads "${SECOND_PRESS}"`, back.frame('after-first').includes(SECOND_PRESS), tail(back.frame('after-first')))
   check('the second press closes Mercury', back.endReason === 'eof', `endReason ${back.endReason}`)
   check('its command is gone within ten seconds', await until(() => running(SLEEP.two) === 0, 10_000), `${running(SLEEP.two)} process(es) still carry sleep ${SLEEP.two}`)
   check('nothing of it lives', await nothingOfItLives([recordOf(firstSession)?.pid, daemonPid()]))
   check(`the record reads "${STOPPED}" again`, recordOf(firstSession)?.parkReason === STOPPED, parkOf(firstSession))
 
-  console.log('§4 two windows on one project, one of them in a worktree of it: the close button on the one whose session works')
+  console.log('§4 the close button on a window whose session is idle, another window open elsewhere')
   const idle = await openWindow(undefined, WORKTREE)
+  const timer = await openWindow('schedule it', OTHER)
+  check('both windows start, and the session schedules its work and falls idle', idle !== null && timer !== null && (await until(() => transcriptOf(sessionSaid('schedule it')).includes(SCHEDULED), 90_000)), `window ${timer?.pid}`)
+  const timedSession = sessionSaid('schedule it')
+  const idleRunner = recordOf(timedSession)?.pid
+  timer?.close()
+  check('the window and its runner are gone within fifteen seconds, and the daemon stays for the window that is open', (await until(() => !alive(timer?.pid) && !alive(idleRunner), 15_000)) && alive(daemonPid()) && alive(idle?.pid), `window ${alive(timer?.pid)} runner ${alive(idleRunner)} daemon ${alive(daemonPid())}`)
+  check('its record reads parked, with no reason, and nothing in its transcript speaks of a cut', (await until(() => recordOf(timedSession)?.parkedAt !== undefined, 15_000)) && recordOf(timedSession)?.parkReason === undefined && !transcriptOf(timedSession).includes(CUT_LINE), parkOf(timedSession))
+
+  console.log('§5 two windows on one project, one of them in a worktree of it: the close button on the one whose session works')
   const worker = await openWindow('keep three')
   check('both windows start and the command is running', idle !== null && worker !== null && (await until(() => running(SLEEP.three) > 0, 60_000)))
   const sharedDaemon = daemonPid()
@@ -303,7 +330,7 @@ try {
   check('the daemon is the same one, and the other window is open', alive(sharedDaemon) && daemonPid() === sharedDaemon && alive(idle?.pid), `daemon ${sharedDaemon} alive ${alive(sharedDaemon)}, now ${daemonPid()}`)
   check('the session is not marked stopped', recordOf(sessionSaid('keep three'))?.parkReason !== STOPPED, parkOf(sessionSaid('keep three')))
 
-  console.log('§5 a card is waiting when the last window on its project closes, a window on the folder above still open')
+  console.log('§6 a card is waiting when the last window on its project closes, a window on the folder above still open')
   const elsewhere = await openWindow(undefined, FOLDER_ABOVE)
   idle?.close()
   const asker = await openWindow('ask four')
@@ -317,10 +344,16 @@ try {
   check('the call is recorded as not run, in words the model reads', transcriptOf(askSession).includes(NOT_ANSWERED), 'no such result in the transcript')
   check('the command never ran', !existsSync(join(WORK, ASKED_FILE)))
   check('the daemon is still the same one, for the window that is open', alive(sharedDaemon) && daemonPid() === sharedDaemon, `daemon ${sharedDaemon} alive ${alive(sharedDaemon)}, now ${daemonPid()}`)
-  elsewhere?.close()
-  check('with the last window closed nothing of it lives', await nothingOfItLives([elsewhere?.pid, sharedDaemon]))
 
-  console.log('§6 an idle session that ran an Eval cell, then /exit')
+  console.log('§7 a scheduled turn that no window holds, then the last window of all closes')
+  check('the scheduled turn starts with no window on its project, and its command runs', (await until(() => running(SLEEP.timed) > 0, 200_000)) && recordOf(timedSession)?.parkedAt === undefined, parkOf(timedSession))
+  const timedRunner = recordOf(timedSession)?.pid
+  elsewhere?.close()
+  check('its command is gone within ten seconds of that close', await until(() => running(SLEEP.timed) === 0, 10_000), `${running(SLEEP.timed)} process(es) still carry sleep ${SLEEP.timed}`)
+  check('with the last window closed nothing of it lives', await nothingOfItLives([elsewhere?.pid, timedRunner, sharedDaemon]), `window ${alive(elsewhere?.pid)} runner ${alive(timedRunner)} daemon ${alive(sharedDaemon)}`)
+  check(`its record reads "${STOPPED}", and its transcript holds the cut as the model will read it`, recordOf(timedSession)?.parkReason === STOPPED && transcriptOf(timedSession).includes(CUT_RESULT) && transcriptOf(timedSession).includes(CUT_LINE), parkOf(timedSession))
+
+  console.log('§8 an idle session that ran an Eval cell, then /exit')
   const cell = await driveWindow('cell', [
     awaited('Session Manager', '\x1b[B\x1b[B\x1b[B'),
     { afterPrevTicks: 2, data: '\r' },

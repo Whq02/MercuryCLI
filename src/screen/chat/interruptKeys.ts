@@ -22,6 +22,7 @@ import { crewStillRunningLine, interruptReceiptLine } from '../../engine/connect
 import { workCounts } from '../../engine/connector/workCounts.js'
 import { createSystemMessage } from '../../engine/message-shapes/systemMessages.js'
 import * as pendingInput from '../composer/input-core/pending-input.js'
+import { thisPressInterrupted } from '../composer/ExitChordNotice.js'
 import type { Screen } from './Chat.js'
 import type { CompactWorkControls } from '../tasks/CompactWorkSummary.js'
 import type { VimMode } from '../composer/input-core/textInput.js'
@@ -48,6 +49,7 @@ export function interruptFocusedTurn(): boolean {
   const running = workCounts(focused.workRoster().rows)
   const press = hasSeatLive(focused) ? focused.status() : null
   if (!focused.interrupt()) return false
+  thisPressInterrupted(focused.sessionId())
   const line = press === null ? crewStillRunningLine(running) : interruptReceiptLine(running, press)
   if (line !== null) {
     if (focused.addDisplayRow !== undefined) focused.addDisplayRow(createSystemMessage(line, 'warning'))

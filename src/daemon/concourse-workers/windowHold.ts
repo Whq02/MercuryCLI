@@ -12,7 +12,9 @@ export type OpenWindow = { pid: number; folder: string }
 
 const START_CLOCK_SLACK_MS = 2000
 
-function startedBy(pid: number, recordedAtMs: number): boolean {
+type StartOf = (pid: number) => string | null
+
+function startedBy(pid: number, recordedAtMs: number, startOf: StartOf): boolean {
   if (process.platform === 'win32') {
     const jobs = sessionJobsHolding(pid)
     if ('reason' in jobs) return true
@@ -21,13 +23,13 @@ function startedBy(pid: number, recordedAtMs: number): boolean {
       return maker !== null && maker.pid === pid && maker.madeAtMs <= recordedAtMs + START_CLOCK_SLACK_MS
     })
   }
-  const instant = getProcessStartInstant(pid)
+  const instant = startOf(pid)
   const startedAtMs = instant === null ? Number.NaN : Date.parse(instant)
   return Number.isNaN(startedAtMs) || startedAtMs <= recordedAtMs + START_CLOCK_SLACK_MS
 }
 
-export function openWindows(gone: number | undefined): OpenWindow[] {
-  return recordedWindows().filter(window => window.pid !== gone && isProcessAlive(window.pid) && startedBy(window.pid, window.recordedAtMs))
+export function openWindows(gone: number | undefined, startOf: StartOf = getProcessStartInstant): OpenWindow[] {
+  return recordedWindows().filter(window => window.pid !== gone && isProcessAlive(window.pid) && startedBy(window.pid, window.recordedAtMs, startOf))
 }
 
 export function recordedWindow(pid: number | undefined): OpenWindow | undefined {
@@ -62,8 +64,8 @@ export function heldByThatWindow(rec: Held, window: OpenWindow | undefined): boo
   return onItsProject(window, rec.workspaceId) || terminalStampsOf(rec).some(stamp => stampedTerminalPid(stamp) === window.pid)
 }
 
-export function workingWhereNoWindowStays(gone: number, dir?: string): number {
+export function workingWhereNoWindowStays(gone: number, read: { startOf?: StartOf; interrupted?: string } = {}): number {
   const leaving = recordedWindow(gone)
-  const windows = openWindows(gone)
-  return Object.values(readSessionWorkers(dir)).filter(rec => rec.endedAt === undefined && rec.parkedAt === undefined && rec.stoppedAt === undefined && turnInFlightOf(rec) && heldByThatWindow(rec, leaving) && !heldByAWindow(rec, windows, gone)).length
+  const windows = openWindows(gone, read.startOf)
+  return Object.values(readSessionWorkers()).filter(rec => rec.sessionId !== read.interrupted && rec.endedAt === undefined && rec.parkedAt === undefined && rec.stoppedAt === undefined && turnInFlightOf(rec) && heldByThatWindow(rec, leaving) && !heldByAWindow(rec, windows, gone)).length
 }
