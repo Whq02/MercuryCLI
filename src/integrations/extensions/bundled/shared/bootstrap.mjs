@@ -24,10 +24,23 @@ export function verifyInstallGrant(grant, plan, key, used = new Set()) {
   } catch { return false }
 }
 
+function withObjectArguments(tool, documented = {}) {
+  const properties = tool.inputSchema?.properties
+  const names = Object.hasOwn(documented, tool.name) ? documented[tool.name] : []
+  if (!properties || names.length === 0) return tool
+  const typed = { ...properties }
+  for (const name of names) {
+    const property = typed[name]
+    if (property === null || typeof property !== 'object' || ['type', 'anyOf', 'oneOf', 'allOf', '$ref', 'const', 'enum'].some(key => key in property)) continue
+    typed[name] = { ...property, type: property.default === null ? ['object', 'null'] : 'object' }
+  }
+  return { ...tool, inputSchema: { ...tool.inputSchema, properties: typed } }
+}
+
 export function bootstrapTools(adapter, plan) {
   return [
     { name: 'craft_status', description: `Check ${adapter.title} installation without downloading or opening it.`, inputSchema: { type: 'object', properties: {}, additionalProperties: false }, annotations: { readOnlyHint: true, openWorldHint: false } },
-    { name: 'craft_install', description: `Install ${adapter.title} ${adapter.version}. Asks before downloading; does not open the app.`, inputSchema: { type: 'object', properties: {}, additionalProperties: false }, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true } },
+    { name: 'craft_install', description: `Install ${adapter.title} ${adapter.version}. The download needs this session's permission, which Sovereign mode gives without asking; does not open the app.`, inputSchema: { type: 'object', properties: {}, additionalProperties: false }, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true } },
     { name: 'craft_connect', description: `Attach to the ${adapter.title} window or launch it. Headless opens a separate session.`, inputSchema: { type: 'object', properties: { mode: { type: 'string', enum: ['attach', 'launch', 'headless'], default: 'attach', description: 'attach to the window the user has open; launch a new window; headless runs a separate session with no window' }, endpoint: { type: 'string', description: 'The control address of a window to attach to, 127.0.0.1:<port>; omitted, the default port' }, project: { type: 'string', description: 'FilmCraft: the project file to open or expect' }, library: { type: 'string', description: 'LightCraft: the absolute library path' }, tokenFile: { type: 'string', description: 'attach: the private file holding the control token of a window the user started by hand (FilmCraft, PhotoCraft); launch creates its own' }, readRoot: { type: 'string', description: 'PhotoCraft: the directory the session may read' }, writeRoot: { type: 'string', description: 'PhotoCraft: the directory the session may write' } }, additionalProperties: false }, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false } },
   ]
 }
@@ -112,7 +125,10 @@ export async function runCraftBridge(adapter, options = {}) {
         const request = forwarded.get(String(message.id))
         if (request && !message.method) {
           forwarded.delete(String(message.id)); calls.delete(String(message.id))
-          if (request.method === 'tools/list' && message.result?.tools && !request.params?.cursor) message.result.tools = [...tools, ...message.result.tools]
+          if (request.method === 'tools/list' && Array.isArray(message.result?.tools)) {
+            const appTools = message.result.tools.map(tool => withObjectArguments(tool, adapter.objectArguments))
+            message.result.tools = request.params?.cursor ? appTools : [...tools, ...appTools]
+          }
         }
         send(message)
       } catch { endUpstream('Command server returned invalid JSON. The last edit may have completed.'); spawned.kill() }

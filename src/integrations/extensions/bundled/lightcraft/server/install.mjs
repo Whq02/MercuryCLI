@@ -262,5 +262,6 @@ function upstream({ installation, endpoint, dataDir, input }) {
 export const adapter = {
   id: 'lightcraft', title: 'LightCraft', version: desktop.version, pins: [desktop, cli],
   guiBasename: process.platform === 'darwin' ? 'LightCraft' : 'lightcraft', cliBasename: 'lightcraft-cli', defaultPort: 7980,
+  objectArguments: { command_run: ['params'] },
   probe, launch, upstream, verify,
 }

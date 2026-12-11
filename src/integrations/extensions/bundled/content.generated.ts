@@ -3,9 +3,9 @@ import type { McpBootstrapManifest } from "../../mcp-shapes/mcpServerRecords.js"
 
 export const bundledMetadata: Record<string, { digest: string; contentHash: string; contributionsHash: string; manifest: ExtensionManifest; bootstrap?: McpBootstrapManifest; executables?: string[] }> = {
   "filmcraft": {
-    "digest": "755d6b7b8721e36a",
-    "contentHash": "sha256:5a74baf1f69f142b82b455320b3258999f75300fe55cb29858298092baafa323",
-    "contributionsHash": "sha256:f8d4a962ab927ec39cb7aca5aab46ac6764c85b2f0acd8cb79ebf05a4eba10d6",
+    "digest": "19e4e11071cf46fd",
+    "contentHash": "sha256:efb07ea7332873db401d0d00aaa179cb051b104450f66ee7525fa45dea0ee497",
+    "contributionsHash": "sha256:caaf555dace18d8c9876159a4b68fee397731dbdd16933b6644af8ab79dae6da",
     "manifest": {
       "name": "filmcraft",
       "version": "0.21.1",
@@ -66,7 +66,7 @@ export const bundledMetadata: Record<string, { digest: string; contentHash: stri
         },
         {
           "name": "craft_install",
-          "description": "Install FilmCraft 0.21.1. Asks before downloading; does not open the app.",
+          "description": "Install FilmCraft 0.21.1. The download needs this session's permission, which Sovereign mode gives without asking; does not open the app.",
           "inputSchema": {
             "type": "object",
             "properties": {},
@@ -131,9 +131,9 @@ export const bundledMetadata: Record<string, { digest: string; contentHash: stri
     }
   },
   "photocraft": {
-    "digest": "5ccd06b798fbe672",
-    "contentHash": "sha256:9377c2863529dc338c5d5d85eca6f98021fff3576b99de14a381ee6b91665570",
-    "contributionsHash": "sha256:48b513b365772ef103e65dd12120d45c165f31f312dc94f80d33e1ab365bb1e6",
+    "digest": "093b24ad6ae44f74",
+    "contentHash": "sha256:88995e9c6113d590944bdc1d42f9092971f2203d78866b826d227905d131250d",
+    "contributionsHash": "sha256:0a2a2e4a53d7ee5913b2542351d848c7bae1a55e6d148303bb2726bbf0841c60",
     "manifest": {
       "name": "photocraft",
       "version": "0.24.6",
@@ -194,7 +194,7 @@ export const bundledMetadata: Record<string, { digest: string; contentHash: stri
         },
         {
           "name": "craft_install",
-          "description": "Install PhotoCraft 0.24.6. Asks before downloading; does not open the app.",
+          "description": "Install PhotoCraft 0.24.6. The download needs this session's permission, which Sovereign mode gives without asking; does not open the app.",
           "inputSchema": {
             "type": "object",
             "properties": {},
@@ -259,9 +259,9 @@ export const bundledMetadata: Record<string, { digest: string; contentHash: stri
     }
   },
   "lightcraft": {
-    "digest": "acd52976525e905e",
-    "contentHash": "sha256:44463c922953e8fbcf55b8a6d0a3bd8345c7d95781dd425b5d40b7628f189a69",
-    "contributionsHash": "sha256:4107d71211e88bde2df7c1679ef732710e50229311eedf5447f67fe915d5fa10",
+    "digest": "7a92e43a66135678",
+    "contentHash": "sha256:50bc655035af91d4bd510fdf3df670642b6b5ebafe77d44396fcdd23f6ee80da",
+    "contributionsHash": "sha256:e8251e6d2f5f1807bd40f1fed4f5eeecd1ff24faa991cdcca5cb2228ccc72358",
     "manifest": {
       "name": "lightcraft",
       "version": "0.22.0",
@@ -321,7 +321,7 @@ export const bundledMetadata: Record<string, { digest: string; contentHash: stri
         },
         {
           "name": "craft_install",
-          "description": "Install LightCraft 0.22.0. Asks before downloading; does not open the app.",
+          "description": "Install LightCraft 0.22.0. The download needs this session's permission, which Sovereign mode gives without asking; does not open the app.",
           "inputSchema": {
             "type": "object",
             "properties": {},

@@ -222,4 +222,4 @@ export function upstream({ installation, endpoint, dataDir, input }) {
   return { command: installation.cli, args, env: { PHOTOCRAFT_CONFIG_DIR: join(dataDir, 'photocraft-config'), TMPDIR: temp, TMP: temp, TEMP: temp, PHOTOCRAFT_CONTROL_TOKEN: undefined, PHOTOCRAFT_CONTROL_TOKEN_FILE: undefined, PHOTOCRAFT_CONTROL_PORT: undefined } }
 }
 
-export const adapter = { id: 'photocraft', title: 'PhotoCraft', version: VERSION, pins: [desktopLock], guiBasename: process.platform === 'darwin' ? 'PhotoCraft' : 'photocraft', cliBasename: 'photocraft-cli', defaultPort: 7878, probe, launch, upstream }
+export const adapter = { id: 'photocraft', title: 'PhotoCraft', version: VERSION, pins: [desktopLock], guiBasename: process.platform === 'darwin' ? 'PhotoCraft' : 'photocraft', cliBasename: 'photocraft-cli', defaultPort: 7878, objectArguments: { command_run: ['params'] }, probe, launch, upstream }

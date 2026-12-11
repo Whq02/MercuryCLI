@@ -107,6 +107,7 @@ async function launch({ endpoint, installation, dataDir, signal, input }) {
 export const adapter = {
   id: 'filmcraft', title: 'FilmCraft', version: VERSION, pins, notices: load('./notices.json'),
   guiBasename: process.platform === 'darwin' ? 'FilmCraft' : 'filmcraft', cliBasename: 'filmcraft-cli', defaultPort: 9876,
+  objectArguments: { command_run: ['params'], ui_control: ['params'], ui_click: ['modifiers'], ui_drag: ['from', 'to', 'modifiers'] },
   probe, launch,
   async verify(context) {
     const current = await probe(context)
