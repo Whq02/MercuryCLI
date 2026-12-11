@@ -5,6 +5,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { cannotStart, mustStart } from './readViewMcp.js'
 import { copyDistCli } from '../lib/copyDistChunks.ts'
+import { listedCommandLines } from '../lib/seatForensics.ts'
 
 const script = fileURLToPath(import.meta.url)
 const given = process.env.READ_BUILT_PROOF_HOME
@@ -31,11 +32,13 @@ if (!given) {
   cpSync(join(dist, 'vendor/node'), join(payload, 'vendor/node'), { recursive: true })
   cpSync(join(dist, 'vendor/json-query'), join(payload, 'vendor/json-query'), { recursive: true })
   cpSync(join(dist, 'vendor/bundled-assets'), join(payload, 'vendor/bundled-assets'), { recursive: true })
+  if (process.platform === 'win32') cpSync(join(dist, 'vendor/native'), join(payload, 'vendor/native'), { recursive: true })
   const source = join(project, 'records.jsonl')
   writeFileSync(source, '{"n":1}\n{"n":9007199254740993123456789}\n{"n":3}\n')
   const { startFixtureApi } = await import('../lib/fixtureApi.ts')
   const { seedFirstRun } = await import('../lib/firstRunSeed.ts')
   process.env.ANTHROPIC_API_KEY = 'fixture-key-000'
+  const searchPath = process.env.PATH
   process.env.PATH = emptyPath
   seedFirstRun(config, [project])
   const fixture = await startFixtureApi([
@@ -47,7 +50,7 @@ if (!given) {
   let passed = 0, failed = 0
   const check = (name: string, ok: boolean, detail = '') => { ok ? passed++ : failed++; console.log(`[${ok ? 'PASS' : 'FAIL'}] ${name}${ok ? '' : ` ${detail.slice(0, 1000)}`}`) }
   try {
-    check('the isolated payload has no repository or node_modules', !existsSync(join(payload, '.git')) && !existsSync(join(payload, 'node_modules')), 'The payload copy must carry only mercury.mjs with its chunks, manifest.json, vendor/node, vendor/json-query and vendor/bundled-assets; look at the copy lines above in this proof')
+    check('the isolated payload has no repository or node_modules', !existsSync(join(payload, '.git')) && !existsSync(join(payload, 'node_modules')), 'The payload copy must carry only mercury.mjs with its chunks, manifest.json, vendor/node, vendor/json-query and vendor/bundled-assets, and on Windows session-job.mjs and vendor/native, which every start that opens a session loads there; look at the copy lines above in this proof')
     const jq = spawnSync('jq', ['--version'], { env, encoding: 'utf8' })
     check('there is no jq on the product process PATH', (jq.error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT', 'jq was found on the emptied PATH; the proof must run with PATH set to the empty-bin folder so the Read query uses only the shipped vendor/json-query engine')
     const child = spawn(node, [join(payload, 'mercury.mjs'), 'run', '--model', 'claude-opus-4-8', '--format', 'json', 'Query the JSONL records.'], { cwd: project, env, stdio: ['ignore', 'pipe', 'pipe'] })
@@ -86,9 +89,11 @@ if (!given) {
       const answers = (last?.messages ?? []).flatMap(message => Array.isArray(message.content) ? message.content : []).filter((block: any) => block.type === 'tool_result').map((block: any) => ({ error: block.is_error === true, text: typeof block.content === 'string' ? block.content : JSON.stringify(block.content) }))
       check('a query that does not end is ended at the bound with a sentence that names it', answers.length === 2 && answers[0]!.error && answers[0]!.text.includes('The query did not finish within 0.025 minutes and was ended. Narrow the filter, or run jq in Bash with a timeout of its own.'), `The endless query must end at the bound with that sentence; check the bound and the timeout error in runJsonQuery in src/tools/read/jsonQueryRuntime.ts (MERCURY_JSON_QUERY_BOUND_MS). ${boundedCode} ${boundedOut} ${JSON.stringify(answers)}`)
       check('the bound ends the tool call and not the run, and a query that pages is untouched', boundedCode === 0 && answers.length === 2 && !answers[1]!.error && answers[1]!.text.includes('\n0\n1\n') && answers[1]!.text.includes('state: page'), `The bound must end only the tool call, not the run, and the paged query must still answer; check runJsonQuery in src/tools/read/jsonQueryRuntime.ts and readJson in src/tools/read/readJson.ts. ${boundedCode} ${JSON.stringify(answers)}`)
-      const processes = process.platform === 'win32' ? '' : (spawnSync('/bin/ps', ['-axo', 'command='], { encoding: 'utf8' }).stdout ?? '')
+      const processes = listedCommandLines({ ...process.env, PATH: searchPath })
+      const listed = processes.some(line => line.includes(script))
+      const children = processes.filter(line => line.includes(payload) && line.includes('jsonQueryProcess'))
       const folders = readdirSync(join(config, 'tmp'), { recursive: true }).map(String).filter(name => /json-queries[\\/]read-/.test(name))
-      check('the ended query leaves no child process and no private folder', !processes.split('\n').some(line => line.includes(payload) && line.includes('jsonQueryProcess')) && folders.length === 0, `A query child or a json-queries/read- folder outlived the ended query; check the kill and cleanup in runJsonQuery in src/tools/read/jsonQueryRuntime.ts. ${folders.join(' ')}`)
+      check('the ended query leaves no child process and no private folder', listed && children.length === 0 && folders.length === 0, listed ? `A query child or a json-queries/read- folder outlived the ended query; check the kill and cleanup in runJsonQuery in src/tools/read/jsonQueryRuntime.ts. ${children.join(' ')} ${folders.join(' ')}` : `The list of running commands read here has ${processes.length} rows and none names this proof (${script}), so it could not show a query child that stayed; check listedCommandLines in scripts/lib/seatForensics.ts.`)
     } finally { await endless.close() }
     console.log(`${passed}/${passed + failed} checks`)
     process.exitCode = failed ? 1 : 0

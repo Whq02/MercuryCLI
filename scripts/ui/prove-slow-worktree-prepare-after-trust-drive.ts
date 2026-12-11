@@ -1,9 +1,10 @@
 #!/usr/bin/env bun
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { resolveCaptureDriver, vshotBudgetMs } from '../lib/captureDriver.ts'
+import { captureDriverOrExit, captureEngineEntry, resolveCaptureArgv0, vshotBudgetMs } from '../lib/captureDriver.ts'
+import { removeScratch } from '../lib/removeScratch.ts'
 
 const REPO = join(import.meta.dir, '..', '..')
 const argAfter = (flag: string): string | undefined => {
@@ -94,7 +95,7 @@ function runChild(command: string, args: string[], timeoutMs: number, extraEnv: 
 
 function world(tag: string): { repo: string; sentinel: string } {
   const repo = join(SCRATCH, tag)
-  const sentinel = join(SCRATCH, `${tag}.prepare-ran`)
+  const sentinel = join(SCRATCH, `${tag}.prepare-ran`).replaceAll('\\', '/')
   mkdirSync(join(repo, '.mercury'), { recursive: true })
   git(['init', '-q', '-b', 'main'], repo)
   writeFileSync(join(repo, 'README.md'), 'a repository\n')
@@ -107,17 +108,13 @@ function world(tag: string): { repo: string; sentinel: string } {
 type Mark = { label: string; grid: Array<Array<{ c: string }>> }
 const rowsOf = (grid: Mark['grid']): string[] => grid.map(row => row.map(cell => cell.c || ' ').join('').replace(/\s+$/, ''))
 
-async function start(tag: string, answer: string): Promise<{ status: number | null; card: string[]; face: boolean; sentinel: string; stderr: string } | null> {
-  const driver = resolveCaptureDriver()
-  if (driver.kind !== 'posix-pty') {
-    console.log(`  [SKIP] capture driver unavailable — ${driver.kind === 'unavailable' ? `${driver.reason}; ${driver.remedy}` : driver.kind}`)
-    return null
-  }
+async function start(tag: string, answer: string): Promise<{ status: number | null; card: string[]; face: boolean; sentinel: string; stderr: string }> {
+  const driver = captureDriverOrExit()
   const at = world(tag)
   const out = join(SCRATCH, `${tag}.json`)
   const cfgPath = join(SCRATCH, `${tag}-cfg.json`)
   writeFileSync(cfgPath, JSON.stringify({
-    argv: ['node', BIN, '--worktree', `o02-${tag}`],
+    argv: [resolveCaptureArgv0('node', driver), BIN, '--worktree', `o02-${tag}`],
     cwd: at.repo,
     cols: 120,
     rows: 40,
@@ -128,7 +125,7 @@ async function start(tag: string, answer: string): Promise<{ status: number | nu
       { requireAwait: true, awaitText: 'New Session', minTick: 1, awaitSettleTicks: 2, data: '', mark: 'after' },
     ],
   }))
-  const res = await runChild(driver.python, [join(REPO, 'scripts', 'ui', 'vshot.py'), cfgPath], vshotBudgetMs(300_000))
+  const res = await runChild(driver.python, [captureEngineEntry(driver, REPO), cfgPath], vshotBudgetMs(300_000))
   let marks: Mark[] = []
   try {
     marks = (JSON.parse(readFileSync(out, 'utf8')) as { marks?: Mark[] }).marks ?? []
@@ -143,20 +140,16 @@ async function start(tag: string, answer: string): Promise<{ status: number | nu
 try {
   console.log('Y: mercury --worktree in a folder never trusted, the trust card answered yes')
   const yes = await start('yes', '\r')
-  if (yes !== null) {
-    check('the trust card was shown', yes.card.some(row => row.includes('Yes, I trust this folder')), `${yes.status} ${yes.stderr} ${yes.card.slice(0, 6).join(' / ')}`)
-    check('the start went on to the Boot face', yes.face, `${yes.status} ${yes.stderr}`)
-    check('the held prepare step ran after the yes, once', yes.sentinel === 'ran', `the sentinel reads ${JSON.stringify(yes.sentinel)}`)
-  }
+  check('the trust card was shown', yes.card.some(row => row.includes('Yes, I trust this folder')), `${yes.status} ${yes.stderr} ${yes.card.slice(0, 6).join(' / ')}`)
+  check('the start went on to the Boot face', yes.face, `${yes.status} ${yes.stderr}`)
+  check('the held prepare step ran after the yes, once', yes.sentinel === 'ran', `the sentinel reads ${JSON.stringify(yes.sentinel)}`)
   console.log('N: the same start, the trust card answered no')
   const no = await start('no', '\x1b[B\r')
-  if (no !== null) {
-    check('the trust card was shown', no.card.some(row => row.includes('No, exit')), `${no.status} ${no.stderr} ${no.card.slice(0, 6).join(' / ')}`)
-    check('the start ended at the card and never reached the Boot face', !no.face, `${no.status} ${no.stderr}`)
-    check('the prepare step never ran', no.sentinel === '', `the sentinel reads ${JSON.stringify(no.sentinel)}`)
-  }
+  check('the trust card was shown', no.card.some(row => row.includes('No, exit')), `${no.status} ${no.stderr} ${no.card.slice(0, 6).join(' / ')}`)
+  check('the start ended at the card and never reached the Boot face', !no.face, `${no.status} ${no.stderr}`)
+  check('the prepare step never ran', no.sentinel === '', `the sentinel reads ${JSON.stringify(no.sentinel)}`)
 } finally {
-  if (!process.argv.includes('--keep')) rmSync(SCRATCH, { recursive: true, force: true })
+  if (!process.argv.includes('--keep')) removeScratch(SCRATCH)
 }
 console.log(failures === 0 ? 'prove-slow-worktree-prepare-after-trust-drive: ALL HOLD' : `prove-slow-worktree-prepare-after-trust-drive: ${failures} FAILURE(S)`)
 process.exit(failures === 0 ? 0 : 1)

@@ -222,6 +222,7 @@ const roles = [...new Set(chunkRows.flatMap(row => row.inFileOf ?? []))].sort()
 const atStartOf = (role: string): Set<string> => new Set([BUNDLE_FILES.cli, ...chunkRows.filter(row => row.atStartOf?.includes(role)).map(row => row.file)])
 const inFileOf = (role: string): Set<string> => new Set([BUNDLE_FILES.cli, ...chunkRows.filter(row => row.inFileOf?.includes(role)).map(row => row.file)])
 const holdsReact = new Set(chunkRows.filter(row => row.holdsReact === true).map(row => row.file))
+const notStartedHere = process.platform === 'win32' ? ['window'] : []
 const starters: Record<string, (home: string) => Promise<number>> =
   process.platform === 'win32'
     ? (noteProofSkip('prove-slow-role-module-boundaries', 'Bun.spawn terminal PTY is POSIX-only; the daemon and the runner are started on win32'), { daemon: startDaemon, runner: startRunner })
@@ -230,7 +231,7 @@ const verbRole: Record<string, string> = { daemon: 'daemon', runner: 'runner' }
 
 check(
   `dist/manifest.json lists each role's files, at its start by import statements and with the side modules it holds (${roles.map(role => `${role} ${atStartOf(role).size} and ${inFileOf(role).size}`).join(', ')}), and the ${holdsReact.size} file(s) that hold React`,
-  roles.length > 0 && holdsReact.size > 0 && roles.every(role => starters[role] !== undefined || process.platform === 'win32'),
+  roles.length > 0 && holdsReact.size > 0 && roles.every(role => starters[role] !== undefined || notStartedHere.includes(role)),
   `roles in the manifest: ${roles.join(', ') || 'none'}; this proof starts ${Object.keys(starters).join(', ')}`,
   'build.ts writes atStartOf, inFileOf and holdsReact on each chunk row from ROLE_FILES (scripts/build/bundleEntries.ts); rebuild with bun run build.ts, and give a new role its start in this proof',
 )

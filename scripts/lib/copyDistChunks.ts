@@ -12,7 +12,8 @@ export function readDistCliText(distDir: string): string {
 }
 
 export function copyDistCli(distDir: string, target: string): void {
-  for (const name of ['mercury.mjs', ...readDistCliChunks(distDir)]) copyFileSync(join(distDir, name), join(target, name))
+  const sessionJob = process.platform === 'win32' ? ['session-job.mjs'] : []
+  for (const name of ['mercury.mjs', ...sessionJob, ...readDistCliChunks(distDir)]) copyFileSync(join(distDir, name), join(target, name))
 }
 
 export function copyDistChunks(source: string, target: string): void {
