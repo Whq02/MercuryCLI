@@ -67,7 +67,7 @@ await check('a definition that is not valid ends run and connect before the proc
     const misspelt = { reader: { descripton: 'Reads', prompt: 'x' } } as never
     const wrong = { reader: { ...base, tools: 'Read' } } as never
     for (const start of [() => run({ prompt: 'x', mercury, agentDefs: misspelt }).outcome, () => connect({ mercury, agentDefs: misspelt }), () => run({ prompt: 'x', mercury, tools: [echo], agentDefs: wrong }).outcome, () => connect({ mercury, tools: [echo], autoAllowTools: false, agentDefs: wrong })]) {
-      const error = await Promise.resolve().then(start).then(() => undefined, (raised: unknown) => raised)
+      const error = await Promise.resolve().then(async () => { await start() }).then(() => undefined, (raised: unknown) => raised)
       assert(error instanceof MercuryError && error.message.startsWith('an agent definition is not valid: agentDefs.reader.'), String(error))
     }
     await new Promise(done => setTimeout(done, 150))

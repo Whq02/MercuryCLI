@@ -22,11 +22,12 @@ function check(label: string, cond: boolean, detail = '', hint = ''): void {
   console.log(`  [${cond ? 'PASS' : 'FAIL'}] ${label}${!cond && detail ? ' — ' + detail.slice(0, 600) : ''}${!cond && hint ? ' — ' + hint : ''}`)
 }
 
-const driver = resolveCaptureDriver()
-if (driver.kind !== 'posix-pty') {
-  console.log(`prove-slow-quiet-boot-journey: SKIPPED — no POSIX pty capture driver on this host (${driver.kind})`)
+const found = resolveCaptureDriver()
+if (found.kind !== 'posix-pty') {
+  console.log(`prove-slow-quiet-boot-journey: SKIPPED — no POSIX pty capture driver on this host (${found.kind})`)
   process.exit(0)
 }
+const driver = found
 if (!existsSync(DIST)) {
   console.log('prove-slow-quiet-boot-journey: SKIPPED — dist/mercury.mjs absent (bun run build.ts first)')
   process.exit(0)

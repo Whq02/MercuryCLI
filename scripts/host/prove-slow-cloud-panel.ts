@@ -112,7 +112,7 @@ const check = (label: string, ok: boolean, detail: unknown = ''): void => {
 const gate = (awaitText: string, data: string, mark?: string): Send => ({ requireAwait: true, awaitText, awaitSettleTicks: 3, data, ...(mark ? { mark } : {}) })
 const textOf = (grid: Grid): string => grid.map(row => row.map(cell => cell.c).join('').trimEnd()).join('\n')
 const tokens = (text: string): number => Math.ceil(text.length / 4)
-const bash = (command: string, when?: string): ScriptedTurn => ({ kind: 'tool_use', name: 'Bash', input: { command, description: 'cloud CI' }, ...(when ? { whenSaid: when } : {}) })
+const bash = (command: string, when?: string): Extract<ScriptedTurn, { kind: 'tool_use' }> => ({ kind: 'tool_use', name: 'Bash', input: { command, description: 'cloud CI' }, ...(when ? { whenSaid: when } : {}) })
 const said = (text: string, when?: string): ScriptedTurn => ({ kind: 'text', text, ...(when ? { whenBody: when } : {}) })
 
 const fixture = await startFixtureApi([

@@ -122,7 +122,7 @@ try {
   const py = spawnSync(PYTHON, [join(root, 'scripts/sdk/python-hardening.py'), fixture], { cwd: root, env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1', PYTHONPATH: join(root, 'sdk-py/src') }, encoding: 'utf8', timeout: 30000 })
   process.stdout.write(py.stdout)
   process.stderr.write(py.stderr)
-  assert.equal(py.status, 0, py.error?.message)
+  assert.equal(py.status, 0, py.error)
   assert(!/never retrieved|Task was destroyed|was never awaited/.test(py.stderr), py.stderr)
   skipped += py.stdout.split('\n').filter(line => line.startsWith('SKIP ')).length
   if (skipped > 0) console.log(`${skipped} skipped`)

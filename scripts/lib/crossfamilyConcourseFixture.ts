@@ -20,6 +20,8 @@ type Emit =
   | { final: string }
   | { pre: string; tool: { name: string; input: unknown } }
 
+const finalOf = (kind: Emit): string | undefined => ('final' in kind ? kind.final : undefined)
+
 function anthropicSse(kind: Emit): string {
   const open = `event: message_start\n${sse({ type: 'message_start', message: { id: 'msg_fx', type: 'message', role: 'assistant', model: 'fixture', content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 8, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 1 } } })}`
   const parts: string[] = [open]
@@ -50,7 +52,7 @@ function anthropicSse(kind: Emit): string {
   }
   parts.push(
     `event: content_block_start\n${sse({ type: 'content_block_start', index, content_block: { type: 'text', text: '' } })}`,
-    `event: content_block_delta\n${sse({ type: 'content_block_delta', index, delta: { type: 'text_delta', text: (kind as { final: string }).final } })}`,
+    `event: content_block_delta\n${sse({ type: 'content_block_delta', index, delta: { type: 'text_delta', text: finalOf(kind) } })}`,
     `event: content_block_stop\n${sse({ type: 'content_block_stop', index })}`,
     `event: message_delta\n${sse({ type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { input_tokens: 8, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 2 } })}`,
     `event: message_stop\n${sse({ type: 'message_stop' })}`,
@@ -71,8 +73,8 @@ function responsesSse(kind: Emit): string {
   }
   return [
     sse({ type: 'response.created', response: { id: 'resp_fx' } }),
-    sse({ type: 'response.output_text.delta', delta: kind.final }),
-    sse({ type: 'response.output_item.done', item: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: kind.final }] } }),
+    sse({ type: 'response.output_text.delta', delta: finalOf(kind) }),
+    sse({ type: 'response.output_item.done', item: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: finalOf(kind) }] } }),
     sse({ type: 'response.completed', response: { id: 'resp_fx', usage: { input_tokens: 8, output_tokens: 2, input_tokens_details: { cached_tokens: 0 } } } }),
   ].join('')
 }
@@ -87,7 +89,7 @@ function chatSse(kind: Emit): string {
     ].join('')
   }
   return [
-    sse({ id: 'chat_fx', object: 'chat.completion.chunk', choices: [{ index: 0, delta: { role: 'assistant', content: kind.final } }] }),
+    sse({ id: 'chat_fx', object: 'chat.completion.chunk', choices: [{ index: 0, delta: { role: 'assistant', content: finalOf(kind) } }] }),
     sse({ id: 'chat_fx', object: 'chat.completion.chunk', choices: [{ index: 0, delta: {}, finish_reason: 'stop' }], usage: { prompt_tokens: 8, completion_tokens: 2 } }),
     'data: [DONE]\n\n',
   ].join('')

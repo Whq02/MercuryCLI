@@ -94,7 +94,7 @@ function responsesCutSse(turn: Extract<Turn, { cut: unknown }>, ordinal: number)
 
 function responsesSse(turn: Exclude<Turn, { error: unknown } | { cut: unknown }>, ordinal: number): string {
   const out: string[] = [sse({ type: 'response.created', response: { id: `resp_${ordinal}` } })]
-  if (turn.reasoning !== undefined) {
+  if ('reasoning' in turn && turn.reasoning !== undefined) {
     const itemId = `rs_${ordinal}`
     out.push(sse({ type: 'response.output_item.added', item: { type: 'reasoning', id: itemId, summary: [] } }))
     out.push(sse({ type: 'response.reasoning_summary_text.delta', item_id: itemId, delta: turn.reasoning.summary }))
@@ -117,7 +117,7 @@ function responsesSse(turn: Exclude<Turn, { error: unknown } | { cut: unknown }>
   }
   const input = 'usage' in turn && turn.usage ? turn.usage.input : 8
   const output = 'usage' in turn && turn.usage ? turn.usage.output : 3
-  const cost = 'usage' in turn && turn.usage && typeof turn.usage.cost === 'number' ? { cost: turn.usage.cost } : {}
+  const cost = 'usage' in turn && turn.usage && 'cost' in turn.usage && typeof turn.usage.cost === 'number' ? { cost: turn.usage.cost } : {}
   out.push(sse({ type: 'response.completed', response: { id: `resp_${ordinal}`, usage: { input_tokens: input, output_tokens: output, input_tokens_details: { cached_tokens: 0 }, ...cost } } }))
   return out.join('')
 }
@@ -126,7 +126,7 @@ function chatSse(turn: Exclude<Turn, { error: unknown } | { cut: unknown }>): st
   const out: string[] = []
   const input = 'usage' in turn && turn.usage ? turn.usage.input : 8
   const output = 'usage' in turn && turn.usage ? turn.usage.output : 3
-  const cost = 'usage' in turn && turn.usage && typeof turn.usage.cost === 'number' ? { cost: turn.usage.cost } : {}
+  const cost = 'usage' in turn && turn.usage && 'cost' in turn.usage && typeof turn.usage.cost === 'number' ? { cost: turn.usage.cost } : {}
   const usage = { prompt_tokens: input, completion_tokens: output, total_tokens: input + output, ...cost }
   if ('calls' in turn) {
     if (turn.text !== undefined) out.push(sse({ id: 'chatcmpl-fixture', object: 'chat.completion.chunk', created: 0, model: 'fixture', choices: [{ index: 0, delta: { role: 'assistant', content: turn.text }, finish_reason: null }] }))

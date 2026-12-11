@@ -21,7 +21,7 @@ export function splitAvailableAt(cols: number, rows: number): boolean {
   return cols >= splitMinCols() && rows >= SPLIT_MIN_ROWS
 }
 
-interface SplitGeometry {
+export interface SplitGeometry {
   boardCols: number
   chatCols: number
   dividerCol: number

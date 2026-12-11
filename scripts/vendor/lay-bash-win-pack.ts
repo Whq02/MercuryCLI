@@ -30,13 +30,13 @@ type BashWinPackage = {
   sourceCopy?: SourceCopy[]
 }
 
-export type BashWinLock = BashMsys2Lock & {
+export type BashWinLock = Omit<BashMsys2Lock, 'msys2'> & {
   name: string
   patchLevel: number
   license: string
   sourceNote: string
   platforms: Record<string, { kind?: string; target: string; binary?: string; runtime?: string; emulated?: boolean }>
-  msys2: {
+  msys2: Omit<BashMsys2Lock['msys2'], 'packages'> & {
     bashVersion: string
     runtimeVersion: string
     repository: string

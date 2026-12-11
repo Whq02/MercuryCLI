@@ -81,7 +81,7 @@ function fail(msg: string): never {
   process.exit(1)
 }
 
-const sha256 = (b: Buffer | string): string => createHash('sha256').update(b).digest('hex')
+const sha256 = (b: Uint8Array | string): string => createHash('sha256').update(b).digest('hex')
 
 function readLock(): Lock {
   if (!existsSync(LOCK_PATH)) fail(`lock file missing: ${LOCK_PATH}`)

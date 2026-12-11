@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { posixCaptureDriverOrSkip, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
+import { untilAsync } from '../lib/untilAsync.ts'
 
 const driver = posixCaptureDriverOrSkip('trust-worktree-first-frames-drive')
 
@@ -152,7 +153,7 @@ async function boot(size: string, cols: number, rows: number): Promise<{ marks: 
   for (let tick = 2; tick <= FIRST_TICKS; tick++) sends.push({ afterPrevTicks: 1, data: '', mark: `f${String(tick).padStart(3, '0')}` })
   sends.push({ atTick: 999, awaitText: '↑↓', awaitPattern: BOOT_FACE_READY, minTick: 5, awaitSettleTicks: 2, requireAwait: true, data: '', mark: 'face' })
   const cfgPath = join(SCRATCH, `boot-${size}-cfg.json`)
-  writeFileSync(cfgPath, JSON.stringify({ argv: ['node', BIN], cwd: LINKED, cols, rows, sends, total: 180, out }))
+  writeFileSync(cfgPath, JSON.stringify({ argv: ['node', BIN], cwd: LINKED, cols, rows, sends, total: 180, readyText: 'New Session', out }))
   const teePath = join(SCRATCH, `boot-${size}.tee`)
   const res = await runChild(driver.python, [join(REPO, 'scripts', 'ui', 'vshot.py'), cfgPath], vshotBudgetMs(300_000), { VSHOT_TEE: teePath })
   check(`${size}: the boot capture ran`, res.status === 0, res.stderr.slice(-240), captureHint)
@@ -167,10 +168,10 @@ async function boot(size: string, cols: number, rows: number): Promise<{ marks: 
 
 const consentHint = 'the card is ProjectSettingsChangedDialog in src/screen/trust-dialog/ProjectSettingsChangedDialog.tsx, shown by src/boot/setupScreens.tsx when pendingProjectChanges in src/platform/settings/projectConsent.ts finds a held change'
 
-async function bootIn(name: string, cwd: string, steps: Array<Record<string, unknown>>): Promise<{ marks: Mark[] } | null> {
+async function bootIn(name: string, cwd: string, steps: Array<Record<string, unknown>>, window: 'whole' | 'to the session' = 'to the session'): Promise<{ marks: Mark[] } | null> {
   const out = join(SCRATCH, `${name}.json`)
   const cfgPath = join(SCRATCH, `${name}-cfg.json`)
-  writeFileSync(cfgPath, JSON.stringify({ argv: ['node', BIN], cwd, cols: 100, rows: 30, sends: steps, total: 240, out }))
+  writeFileSync(cfgPath, JSON.stringify({ argv: ['node', BIN], cwd, cols: 100, rows: 30, sends: steps, total: 240, ...(window === 'whole' ? {} : { readyText: '← back' }), out }))
   const res = await runChild(driver.python, [join(REPO, 'scripts', 'ui', 'vshot.py'), cfgPath], vshotBudgetMs(300_000))
   check(`${name}: the boot capture ran`, res.status === 0, res.stderr.slice(-240), captureHint)
   try {
@@ -226,6 +227,7 @@ try {
 
   console.log('C a changed project setting at the screen: the card names it, a bare Enter keeps the approved settings, the first answer applies the new ones, the next start asks nothing')
   const markFile = join(SCRATCH, 'approved-hook-ran')
+  const hookRan = (): Promise<boolean> => untilAsync(() => existsSync(markFile), vshotBudgetMs(30_000), 100)
   const hookScript = join(SCRATCH, 'approved-hook.cjs')
   writeFileSync(hookScript, `require('node:fs').writeFileSync(${JSON.stringify(markFile)}, 'yes')`)
   mkdirSync(join(MAIN, '.mercury'), { recursive: true })
@@ -237,16 +239,16 @@ try {
     check('a trusted folder seen for the first time starts with no card', sealed.marks.some(mark => mark.label === 'session') && sealed.marks.every(mark => !rowsOf(mark.grid).some(row => row.includes('Project settings changed'))), '', consentHint)
     writeFileSync(join(MAIN, '.mercury', 'settings.json'), JSON.stringify({ environment: { values: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:9/runner' } }, events: { hooks: { 'session.start': [{ name: 'approved', run: `node ${JSON.stringify(hookScript)}` }] } } }))
     const cardStep = (data: string): Record<string, unknown> => ({ atTick: 999, awaitText: 'Project settings changed', minTick: 3, awaitSettleTicks: 2, awaitStableTicks: 3, requireAwait: true, data, mark: 'card' })
-    const kept = await bootIn('kept', MAIN, [cardStep('\r'), faceStep, sessionStep])
+    const kept = await bootIn('kept', MAIN, [cardStep('\r'), faceStep, sessionStep], 'whole')
     const at = (label: string): string[] => rowsOf(kept?.marks.find(mark => mark.label === label)?.grid ?? [])
     check('the card names the address a key would go to and the command that would run', at('card').some(row => row.includes('http://127.0.0.1:9/runner')) && at('card').some(row => row.includes('approved-hook.cjs')), at('card').join(' | ').slice(0, 600), consentHint)
     check('the card opens with "Keep the approved settings" marked', at('card').some(row => row.trimEnd() === '› Keep the approved settings') && at('card').some(row => row.trimEnd() === '  Use these settings'), at('card').filter(row => row.includes('settings')).join(' | ').slice(0, 400), consentHint)
     check('a bare Enter approves nothing: it keeps the approved settings, the session opens and the new hook does not run', kept?.marks.some(mark => mark.label === 'session') === true && !existsSync(markFile), JSON.stringify(kept?.marks.map(mark => mark.label)), consentHint)
     const card = await bootIn('card', MAIN, [cardStep('\x1b[A'), { afterPrevTicks: 2, data: '\r' }, faceStep, sessionStep])
-    check('choosing the first answer approves: the session opens and the approved hook ran in it', card?.marks.some(mark => mark.label === 'session') === true && existsSync(markFile), JSON.stringify(card?.marks.map(mark => mark.label)), consentHint)
+    check('choosing the first answer approves: the session opens and the approved hook ran in it', card?.marks.some(mark => mark.label === 'session') === true && await hookRan(), JSON.stringify(card?.marks.map(mark => mark.label)), consentHint)
     rmSync(markFile, { force: true })
     const next = await bootIn('next', MAIN, [faceStep, sessionStep])
-    check('the next start asks nothing and the approved hook runs', next !== null && next.marks.some(mark => mark.label === 'session') && next.marks.every(mark => !rowsOf(mark.grid).some(row => row.includes('Project settings changed'))) && existsSync(markFile), JSON.stringify(next?.marks.map(mark => mark.label)), consentHint)
+    check('the next start asks nothing and the approved hook runs', next !== null && next.marks.some(mark => mark.label === 'session') && next.marks.every(mark => !rowsOf(mark.grid).some(row => row.includes('Project settings changed'))) && await hookRan(), JSON.stringify(next?.marks.map(mark => mark.label)), consentHint)
   }
 
   const after = projectsOf()

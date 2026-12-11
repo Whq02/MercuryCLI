@@ -74,7 +74,7 @@ export function anthropicReply(response: ServerResponse, streamed: boolean, repl
     ['message_start', { type: 'message_start', message }],
     ...(block.type === 'text'
       ? [['content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }], ['content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: block.text } }]] as [string, unknown][]
-      : [['content_block_start', { type: 'content_block_start', index: 0, content_block: { ...block, input: {} } }], ['content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: JSON.stringify(block.input) } }]] as [string, unknown][]),
+      : [['content_block_start', { type: 'content_block_start', index: 0, content_block: { ...block, input: {} } }], ['content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: JSON.stringify('input' in block ? block.input : undefined) } }]] as [string, unknown][]),
   ]
   const closing: [string, unknown][] = [
     ['content_block_stop', { type: 'content_block_stop', index: 0 }],

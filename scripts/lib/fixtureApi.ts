@@ -17,7 +17,7 @@ export function saidBlock(words: string): string {
 
 export const HANDOFF_ASK_MARK = 'Leave one note for the next session'
 
-export function handoffTurn(text: string = 'The note for the next session.'): ScriptedTurn {
+export function handoffTurn(text: string = 'The note for the next session.'): Extract<ScriptedTurn, { kind: 'text' }> {
   return { kind: 'text', text, whenBody: HANDOFF_ASK_MARK }
 }
 
@@ -355,6 +355,7 @@ export function renderTurn(turn: ScriptedTurn, msgSeq: number): string {
     }
     case 'error':
     case 'hang':
+    case 'paced':
     case 'die':
     case 'paced_tool_use':
     case 'stream':

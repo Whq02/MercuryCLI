@@ -11,7 +11,7 @@ export async function vendorDocumentLibraries(root: string, output: string) {
   const lock = JSON.parse(readFileSync(lockPath, 'utf8')) as { packages: { name: string; version: string; license: string }[]; licenceSources: { name: string; version: string; file: string; sha256: string; url: string }[] }
   const require = createRequire(join(root, 'package.json'))
   const entrypoints = lock.packages.map(row => require.resolve(row.name === 'exceljs' ? 'exceljs/lib/exceljs.bare.js' : row.name))
-  const graph = await Bun.build({ entrypoints, target: 'node', write: false, metafile: true })
+  const graph = await Bun.build({ entrypoints, target: 'node', metafile: true })
   if (!graph.success) throw new Error(graph.logs.map(String).join('\n'))
   const packageDirs = new Set<string>()
   for (const input of Object.keys(graph.metafile!.inputs)) {

@@ -215,7 +215,7 @@ try {
   await built('logout', ['auth', 'logout'], {}, homes.get('region')!)
   const afterLogout = await headless('after-logout', { AWS_BEARER_TOKEN_BEDROCK: ENV_KEY }, [], homes.get('region')!)
   check('after the card stored a key and mercury auth logout signed out, the variable still exported is no word: the run asks for a model and sends nothing', afterLogout.code !== 0 && afterLogout.said.includes('choose a model') && afterLogout.hits.length === 0, `${afterLogout.said.slice(-600)} · userWordStands in src/models/roads/providerUsage.ts`)
-  const continueEnv = { ...ptyEnv(regionHome), AWS_BEARER_TOKEN_BEDROCK: ENV_KEY }
+  const continueEnv: NodeJS.ProcessEnv = { ...ptyEnv(regionHome), AWS_BEARER_TOKEN_BEDROCK: ENV_KEY }
   delete continueEnv.ANTHROPIC_API_KEY
   const pickHome = join(ROOT, 'pick-again-120x50')
   cpSync(regionHome, pickHome, { recursive: true })
@@ -263,7 +263,7 @@ try {
   seedFirstRun(pinHome, [CWD])
   await built('pin-logout', ['auth', 'logout'], {}, pinHome)
   writeFileSync(join(pinHome, 'settings.json'), JSON.stringify({ view: { reducedMotion: true }, activity: { tips: { enabled: false } }, engine: { model: GLOBAL } }))
-  const pinEnv = { ...ptyEnv(pinHome), AWS_BEARER_TOKEN_BEDROCK: ENV_KEY }
+  const pinEnv: NodeJS.ProcessEnv = { ...ptyEnv(pinHome), AWS_BEARER_TOKEN_BEDROCK: ENV_KEY }
   delete pinEnv.ANTHROPIC_API_KEY
   const beforePin = hits.length
   const pinned = await ptyLeg('pinned-default-120x50', pinHome, pinEnv, [faceGate('\r', 'face'), gate('? for shortcuts', 'hello\r', 'chat'), witness('choose a model · /model', 'answer')], 'choose a model · /model', 120, 50)

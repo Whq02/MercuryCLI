@@ -17,7 +17,7 @@ interface CrewmatePromptPostureFacts {
   parentHostHoldsAsks?: boolean | undefined
 }
 
-interface CrewmatePromptPosture {
+export interface CrewmatePromptPosture {
   avoidPrompts: boolean
   isNonInteractiveSession: boolean
   hostHoldsAsks: boolean | undefined

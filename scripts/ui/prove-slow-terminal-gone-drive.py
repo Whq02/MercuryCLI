@@ -3,7 +3,7 @@ import os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
 from platform_skip import skip_on_windows
 skip_on_windows("terminal-gone-drive", "requires a POSIX pty whose other end can be closed under the session")
-import fcntl, glob, pty, re, select, shutil, struct, subprocess, tempfile, termios, time
+import fcntl, glob, pty, re, select, shutil, struct, subprocess, tempfile, termios, threading, time
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 BIN = os.path.abspath(sys.argv[sys.argv.index("--dist") + 1]) if "--dist" in sys.argv else os.path.join(REPO, "dist", "mercury.mjs")
@@ -18,19 +18,19 @@ RECOVERED = "a fresh reader on the same terminal takes over"
 ANSI = re.compile(rb"\x1b\[[0-9;?<=>]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()][0-9A-Za-z]|\x1b[@-Z\\-_=>]")
 HINT = "the terminal watch is watchTheTerminal in src/platform/processes/gracefulShutdown.ts; it asks terminalInput() in src/platform/processes/process.ts, which the screen moves to its fresh reader in src/screen/renderer/instance/stdin.ts"
 
-fails = 0
-def check(name, ok, detail=""):
-    global fails
-    if not ok:
-        fails += 1
-    print(("  [PASS] " if ok else "  [FAIL] ") + name + ((" — " + detail + " — " + HINT) if not ok else ""))
+failed = []
 
 if not os.path.exists(BIN):
     print("  [FAIL] the built bundle is missing at " + BIN + " — run `bun run build.ts` or name one with --dist")
     sys.exit(1)
 
 
-def leg(tag, recover):
+def leg(tag, recover, say):
+    def check(name, ok, detail=""):
+        if not ok:
+            failed.append(name)
+        say(("  [PASS] " if ok else "  [FAIL] ") + name + ((" — " + detail + " — " + HINT) if not ok else ""))
+
     scratch = tempfile.mkdtemp(prefix="terminal-gone-")
     home = os.path.join(scratch, "home")
     work = os.path.join(scratch, "work")
@@ -134,12 +134,12 @@ def leg(tag, recover):
         took = time.monotonic() - closed
         check(tag + ": with its terminal gone the session ends within one interval of the watch (%d s and a margin)" % CHECK_INTERVAL_S, status is not None, "still running %.0f s after the terminal closed" % took)
         if status is not None:
-            print("  ended %.1f s after the terminal closed, status %d" % (took, status))
+            say("  ended %.1f s after the terminal closed, status %d" % (took, status))
         check(tag + ": it ends as a hangup does (exit %d)" % TERMINAL_GONE_EXIT, status == TERMINAL_GONE_EXIT, "status %s" % status)
         gone = debug_lines("terminal gone:")
         check(tag + ": its log says the terminal went", len(gone) > 0, "no \"terminal gone:\" line in the debug log")
         for line in gone:
-            print("  " + line[:200])
+            say("  " + line[:200])
     finally:
         if master >= 0:
             os.close(master)
@@ -149,13 +149,30 @@ def leg(tag, recover):
         shutil.rmtree(scratch, ignore_errors=True)
 
 
-print("§1 a session whose terminal closes under it")
-leg("plain", False)
-print("§2 a session that came through a destroyed reader with a fresh one, then its terminal closes")
-leg("recovered", True)
+legs = [
+    ("§1 a session whose terminal closes under it", "plain", False, []),
+    ("§2 a session that came through a destroyed reader with a fresh one, then its terminal closes", "recovered", True, []),
+]
+def run(tag, recover, lines):
+    try:
+        leg(tag, recover, lines.append)
+    except Exception as error:
+        failed.append(tag)
+        lines.append("  [FAIL] %s: the leg threw %r — %s" % (tag, error, HINT))
 
-if fails:
-    print("\n❌ terminal-gone-drive: %d failure(s)" % fails)
+
+running = [threading.Thread(target=run, args=(tag, recover, lines)) for _, tag, recover, lines in legs]
+for thread in running:
+    thread.start()
+for thread in running:
+    thread.join()
+for title, _, _, lines in legs:
+    print(title)
+    for line in lines:
+        print(line)
+
+if failed:
+    print("\n❌ terminal-gone-drive: %d failure(s)" % len(failed))
     sys.exit(1)
 print("\n✅ terminal-gone-drive: a session whose terminal goes ends within one interval, before and after a recovered hand-back; a session whose terminal stays is not ended by the watch")
 sys.exit(0)

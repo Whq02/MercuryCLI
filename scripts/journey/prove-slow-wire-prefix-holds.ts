@@ -508,11 +508,12 @@ async function drive(): Promise<void> {
     console.log('FAIL dist/mercury.mjs missing — run `bun run build.ts` first (the drive proves the BUILT bundle)')
     process.exit(1)
   }
-  const driver = resolveCaptureDriver()
-  if (driver.kind === 'unavailable') {
-    console.log(`FAIL no capture driver: ${driver.reason} — ${driver.remedy}`)
+  const found = resolveCaptureDriver()
+  if (found.kind === 'unavailable') {
+    console.log(`FAIL no capture driver: ${found.reason} — ${found.remedy}`)
     process.exit(1)
   }
+  const driver = found
 
   const RUN_HOME = path.join(realpathSync(tmpdir()), `mercury-wire-prefix-${process.pid}`)
   const FIXTURE_CWD = path.join(RUN_HOME, 'fixture-repo')

@@ -3,7 +3,7 @@ import { HF_HUB_PIP_SPECS } from './hfCli.js'
 
 type HostRecipeVerificationKind = 'measured' | 'documented' | 'community' | 'unverified'
 
-interface HostRecipeVerified {
+export interface HostRecipeVerified {
   by: HostRecipeVerificationKind
   on?: string
   note?: string

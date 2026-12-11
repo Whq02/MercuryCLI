@@ -49,10 +49,11 @@ const run = await runArtifactArena({
     { awaitText: ENTER_SCRATCH, afterPrevMs: 600, text: '1' },
     { awaitText: 'make this edit', afterPrevMs: 600, text: '1' },
     { awaitText: PRINT_FOLDER, afterPrevMs: 600, text: '1' },
-    { awaitText: CLOSING, afterPrevMs: 1000, text: '' },
+    { awaitText: [CLOSING, 'ready', 'files ·'], afterPrevMs: 1000, text: '' },
   ],
   anchor: null,
   seconds: 40,
+  endOnWalk: true,
   keep: true,
 })
 try {

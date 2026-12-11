@@ -4,13 +4,14 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { createServer, type ServerResponse } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import { Readable, Writable } from 'node:stream'
+import { Writable } from 'node:stream'
 import { client, ndJsonStream, PROTOCOL_VERSION } from '@agentclientprotocol/sdk'
 import { spawnCuttable } from '../lib/cutRun.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { HANDOFF_ASK_MARK } from '../lib/fixtureApi.ts'
 import { endProcessGroup, spawnInOwnGroup } from '../lib/processGroup.ts'
 import { searchPath } from '../lib/platformPath.ts'
+import { webReadable } from '../lib/webReadable.ts'
 
 const distArg = process.argv.indexOf('--dist')
 const DIST = resolve(distArg < 0 ? join(import.meta.dir, '../../dist/mercury.mjs') : process.argv[distArg + 1]!)
@@ -275,7 +276,7 @@ try {
         updates.push(ctx.params.update as unknown as Update)
       })
       .onRequest('session/request_permission', () => ({ outcome: { outcome: 'selected' as const, optionId: 'allow' } }))
-      .connect(ndJsonStream(Writable.toWeb(server.stdin!) as WritableStream<Uint8Array>, Readable.toWeb(server.stdout!) as ReadableStream<Uint8Array>))
+      .connect(ndJsonStream(Writable.toWeb(server.stdin!) as WritableStream<Uint8Array>, webReadable(server.stdout!)))
     const request = (method: string, params: unknown): Promise<Record<string, unknown>> => {
       let alarm: ReturnType<typeof setTimeout> | undefined
       return Promise.race([

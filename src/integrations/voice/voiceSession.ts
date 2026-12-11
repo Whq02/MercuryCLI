@@ -10,7 +10,7 @@ import { hostEnv } from '../../platform/environment/hostEnv.js'
 
 type VoicePhase = 'idle' | 'recording' | 'transcribing'
 interface VoiceReceipt { seq: number; text: string; tone: 'info' | 'error' }
-interface VoiceSnapshot {
+export interface VoiceSnapshot {
   enabled: boolean
   phase: VoicePhase
   startedAt: number | null

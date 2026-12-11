@@ -41,7 +41,10 @@ try {
   check('kill -9 of mercury cloud agent, with the machine silent so that nothing it sends ends the ssh, leaves no process of the run on this computer: the ssh that carried the forward is gone with its parent', ended.code === null && mine().length === 0, { code: ended.code, left: mine().map(command => command.slice(0, 300)) })
 
   if (local?.endsWith('/relay.sock')) rmSync(local, { force: true })
-  await new Promise<void>(listening => later.listen(...(local?.startsWith('127.0.0.1:') ? [Number(local.split(':')[1]), '127.0.0.1'] as const : [local!] as const), listening))
+  await new Promise<void>(listening => {
+    if (local?.startsWith('127.0.0.1:')) later.listen(Number(local.split(':')[1]), '127.0.0.1', listening)
+    else later.listen(local!, listening)
+  })
   const [after] = await box.asRunner(runner, ['not a model call'])
   check('and a service that later listens where the forward pointed is not reached from the machine', after?.status === 0, { status: after?.status, text: after?.text.slice(0, 300) })
 } finally {

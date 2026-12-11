@@ -48,9 +48,11 @@ const run = await runArtifactArena({
     'after:hello:400:\\r',
     `after:${NEEDLE}:1500:${CTRL_F}`,
     `after:${NEEDLE}:4500:${ESC}`,
+    { awaitText: ['Blocked 1 bash command', DECLINED, 'Done.', 'ready'], awaitAbsent: NEEDLE, text: '' },
   ],
   anchor: { needle: NEEDLE, atMs: 8000 },
   seconds: 22,
+  endOnWalk: true,
   keep: true,
 })
 try {

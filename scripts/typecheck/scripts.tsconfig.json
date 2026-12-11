@@ -1,0 +1,11 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "types": ["node", "react", "bun"],
+    "allowJs": true,
+    "checkJs": false,
+    "tsBuildInfoFile": "../../node_modules/.cache/mercury-typecheck/scripts.tsbuildinfo"
+  },
+  "include": ["../**/*.ts", "../**/*.tsx"],
+  "references": [{ "path": "./src-declarations.tsconfig.json" }]
+}

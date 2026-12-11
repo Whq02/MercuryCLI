@@ -17,18 +17,23 @@ raw=$(mktemp) || { printf 'typecheck: cannot create temporary diagnostic file\n'
 trap 'rm -f "$raw"; suite_home_cleanup' EXIT
 
 ts_ver=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' node_modules/@typescript/native/package.json | head -n 1)
-node "$TSC" --noEmit -p "$CFG" > "$raw" 2>&1
-rc=$?
-if [ "$rc" -gt 2 ]; then
-  echo "❌ typecheck — tsc aborted mid-run (exit $rc): output is untrustworthy, not clean"
-  tail -20 "$raw" | sed 's/^/    /'
-  exit 1
-fi
+check() {
+  local part=$1 rc
+  shift
+  node "$TSC" "$@" > "$raw" 2>&1
+  rc=$?
+  if [ "$rc" -gt 2 ]; then
+    echo "❌ typecheck — tsc aborted mid-run on $part (exit $rc): output is untrustworthy, not clean"
+    tail -20 "$raw" | sed 's/^/    /'
+    exit 1
+  fi
+  if grep -qE 'error TS[0-9]+:' "$raw"; then
+    echo "❌ typecheck (TypeScript ${ts_ver}) — $(grep -cE 'error TS[0-9]+:' "$raw") type error(s) in $part:"
+    grep -E 'error TS[0-9]+:' "$raw" | sed 's/^/    /'
+    exit 1
+  fi
+}
+check src --noEmit -p "$CFG"
+check scripts -b scripts/typecheck/scripts.tsconfig.json
 
-if grep -qE 'error TS[0-9]+:' "$raw"; then
-  echo "❌ typecheck (TypeScript ${ts_ver}) — $(grep -cE 'error TS[0-9]+:' "$raw") type error(s):"
-  grep -E 'error TS[0-9]+:' "$raw" | sed 's/^/    /'
-  exit 1
-fi
-
-echo "✅ typecheck (TypeScript ${ts_ver}) — no type errors"
+echo "✅ typecheck (TypeScript ${ts_ver}) — no type errors in src or scripts"

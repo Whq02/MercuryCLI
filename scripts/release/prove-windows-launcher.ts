@@ -37,7 +37,7 @@ try {
     check(`${target}: the other machine is refused`, rejects(() => checkLauncher(fixture, target === 'windows-x64' ? 'windows-arm64' : 'windows-x64')), 'checkLauncher in scripts/release/windowsLauncher.mjs must throw when the PE machine field does not match the requested target')
     const layout = releaseLayoutSection(scratch, target, readCompatFloor())
     const row = layout.members.find((m: { path: string }) => m.path === 'mercury.exe')
-    check(`${target}: payload contract names and hashes the native launcher`, topAllowlist(target, readCompatFloor()).includes('mercury.exe') && row.role === 'launcher' && row.sha256 === sha(pe) && row.bytes === pe.length && memberRole('mercury.exe') === 'launcher', 'scripts/release/payloadContract.mjs must list mercury.exe in topAllowlist, give it role launcher through memberRole, and releaseLayoutSection must record its sha256 and byte count')
+    check(`${target}: payload contract names and hashes the native launcher`, topAllowlist(target, readCompatFloor()).includes('mercury.exe') && row !== undefined && row.role === 'launcher' && 'sha256' in row && row.sha256 === sha(pe) && row.bytes === pe.length && memberRole('mercury.exe') === 'launcher', 'scripts/release/payloadContract.mjs must list mercury.exe in topAllowlist, give it role launcher through memberRole, and releaseLayoutSection must record its sha256 and byte count')
     check(`${target}: the stable command still selects CMD`, layout.launcher === 'mercury.cmd' && launcherFor(target) === 'mercury.cmd', 'releaseLayoutSection and launcherFor in scripts/release/payloadContract.mjs must keep mercury.cmd as the launcher for ' + target)
     pe.writeUInt16LE(2, 0xdc)
     writeFileSync(fixture, pe)

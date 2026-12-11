@@ -115,7 +115,13 @@ const CONCOURSE_REFERENCE_SEED = {
 } as const
 
 
-export function referenceFixtureSnapshot(): Record<string, unknown> {
+export type ReferenceFixture = Record<string, unknown> & {
+  counts: Record<string, unknown>
+  groups: Array<{ id: string; label: string; rows: Array<Record<string, unknown>> }>
+  peek: Record<string, unknown>
+}
+
+export function referenceFixtureSnapshot(): ReferenceFixture {
   const seed = CONCOURSE_REFERENCE_SEED
   const seatOf = (s: string): { held: number; ceiling: number } | 'waits' | null =>
     s === 'waits' ? 'waits' : /^\d+\/\d+$/.test(s) ? { held: Number(s.split('/')[0]), ceiling: Number(s.split('/')[1]) } : null

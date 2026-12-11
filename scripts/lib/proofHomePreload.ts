@@ -28,7 +28,7 @@ function startAgainOnThisEnvironment(): void {
     const program = terminated(process.execPath)
     const words = table([process.execPath, ...process.execArgv, bunMain, ...process.argv.slice(2)])
     const variables = table(Object.entries(process.env).flatMap(([name, value]) => value === undefined ? [] : [`${name}=${value}`]))
-    const libc = openSystemLibrary({ execve: { args: [FFIType.ptr, FFIType.ptr, FFIType.ptr], returns: FFIType.i32 } }) as { symbols: { execve: (path: unknown, argv: unknown, envp: unknown) => number } }
+    const libc = openSystemLibrary({ execve: { args: [FFIType.ptr, FFIType.ptr, FFIType.ptr], returns: FFIType.i32 } })
     libc.symbols.execve(ptr(program), ptr(words.pointers), ptr(variables.pointers))
   } catch (error) {
     refusal = error instanceof Error ? error.message : String(error)

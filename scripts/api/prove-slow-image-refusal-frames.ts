@@ -140,11 +140,12 @@ if (process.argv[2] === '--serve') {
   }
   const section = (t: string): void => console.log('\n' + '─'.repeat(76) + '\n' + t + '\n' + '─'.repeat(76))
   const { captureEngineEntry, resolveCaptureDriver, vshotBudgetMs } = await import('../lib/captureDriver.ts')
-  const driver = resolveCaptureDriver()
-  if (driver.kind === 'unavailable') {
-    console.log(`FAIL no capture driver: ${driver.reason} — ${driver.remedy}`)
+  const found = resolveCaptureDriver()
+  if (found.kind === 'unavailable') {
+    console.log(`FAIL no capture driver: ${found.reason} — ${found.remedy}`)
     process.exit(1)
   }
+  const driver = found
   if (!existsSync(DIST)) {
     console.log(`❌ no bundle at ${DIST}`)
     process.exit(1)

@@ -4,7 +4,6 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFile
 import { join, dirname } from 'node:path'
 import { keyIdOf, signStatement, type SigningStatementV1 } from '../../src/platform/update-channel/artifactSigning.js'
 import type { TrustedSigningKey } from '../../src/platform/update-channel/signingTrust.js'
-// @ts-expect-error — the packager-side authority is plain .mjs (no types)
 import { readCompatFloor, releaseLayoutSection } from '../release/payloadContract.mjs'
 import { copyDistCli } from './copyDistChunks.ts'
 
