@@ -62,7 +62,7 @@ function composeResultText(output: EvalToolOutput): string {
     parts.push(`[sample] ${sample.title} v${sample.version} → ${sample.url}${sample.ask ? ` · asked: ${sample.ask}` : ''}`)
   }
   for (const note of output.annotations) parts.push(`[note] ${note}`)
-  if (output.bridgeTools && output.bridgeTools.calls > 0) parts.push(`[Bridge tools: ${output.bridgeTools.calls} calls; ${(output.bridgeTools.elapsedMs / 1000).toFixed(2)}s total tool-call time, including permission waits.]`)
+  if (output.bridgeTools && output.bridgeTools.calls > 0) parts.push(`[Bridge tools: ${output.bridgeTools.calls} calls.]`)
   if (parts.length === 0) parts.push('(the cell produced no output)')
   return parts.join('\n')
 }
