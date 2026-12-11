@@ -275,6 +275,16 @@ function runModeOwnsSignals(): boolean {
   return isRunMode() && runModeSignalsOwned
 }
 
+let consoleBreakHold: { readonly onBreak: () => void } | undefined
+
+export function holdConsoleBreak(onBreak: () => void): () => void {
+  const hold = { onBreak }
+  consoleBreakHold = hold
+  return () => {
+    if (consoleBreakHold === hold) consoleBreakHold = undefined
+  }
+}
+
 function isDaemonSubcommand(): boolean {
   return process.argv[2] === 'daemon'
 }
@@ -348,8 +358,12 @@ function installSignalHandlers(): void {
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK'] as const) {
     process.on(signal, () => {
       if (signal === 'SIGHUP') markTerminalGone()
-      if (signal === 'SIGINT' && isConsoleLent()) return
+      if ((signal === 'SIGINT' || signal === 'SIGBREAK') && isConsoleLent()) return
       if (runModeOwnsSignals() || splashHoldsTheTerminal()) return
+      if (signal === 'SIGBREAK' && consoleBreakHold !== undefined) {
+        consoleBreakHold.onBreak()
+        return
+      }
       writePreflightSignal(codes[signal])
       gracefulShutdownSync(codes[signal])
     })

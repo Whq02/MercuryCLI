@@ -32,6 +32,8 @@ import {
 } from '../../engine/message-shapes/messageTags.js'
 import { interruptCrewmate } from '../tasks/crewmateInterrupt.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
+import { holdConsoleBreak } from '../../platform/processes/gracefulShutdown.js'
+import { useClaim } from '../effects/effects.js'
 
 const KILL_CONFIRM_WINDOW_MS = 3000
 const NONE_RUNNING_TIMEOUT_MS = 2000
@@ -51,6 +53,14 @@ export function interruptFocusedTurn(): boolean {
     if (focused.addDisplayRow !== undefined) focused.addDisplayRow(createSystemMessage(line, 'warning'))
   }
   return true
+}
+
+function settleAndInterruptFocused(): void {
+  const focused = getFocusedSessionConnector()
+  for (const ask of focused.asks()) {
+    focused.settleAsk(ask.id)
+  }
+  interruptFocusedTurn()
 }
 
 function killRunningCrewmates(
@@ -153,13 +163,7 @@ export function InterruptKeys({
 
   const backgroundActive = escapeEligible && shellRunning && backgroundKeyEnabled
 
-  const settleAndInterruptFocused = (): void => {
-    const focused = getFocusedSessionConnector()
-    for (const ask of focused.asks()) {
-      focused.settleAsk(ask.id)
-    }
-    interruptFocusedTurn()
-  }
+  useClaim(() => holdConsoleBreak(settleAndInterruptFocused), [])
 
   const runBackground = (allowLegacy: boolean): false | void => {
     if (compactWork !== undefined && compactWork.read() !== 'composer') {

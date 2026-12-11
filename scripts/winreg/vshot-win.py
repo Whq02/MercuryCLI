@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import json, os, re, sys, struct, time
+import json, os, re, subprocess, sys, struct, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
 from capture_refusal import capture_refusals, emit_refusals
 
@@ -216,6 +216,26 @@ def _alive(p):
     return bool(fn()) if fn else True
 
 
+CONSOLE_EVENTS = {"SIGBREAK": 1}
+CONSOLE_EVENT_SENDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "console-event-win.py")
+
+
+def raise_console_event(name):
+    sender = subprocess.run(
+        [sys.executable, CONSOLE_EVENT_SENDER, str(pty.pid), str(CONSOLE_EVENTS[name])],
+        capture_output=True,
+        text=True,
+        timeout=15,
+        creationflags=subprocess.CREATE_NO_WINDOW,
+    )
+    if sender.returncode != 0:
+        sys.stderr.write(
+            "[vshot-win] CONSOLE-EVENT-FAILED: %s was not raised on the console of pid %s — %s\n"
+            % (name, pty.pid, (sender.stderr or sender.stdout).strip())
+        )
+        sys.exit(9)
+
+
 appname = argv[0]
 cmdline = "".join(" " + _q(a) for a in argv[1:])
 envblock = "".join("%s=%s\0" % (k, v) for k, v in sorted(child_env.items()))
@@ -349,10 +369,10 @@ while True:
             send_stable_run = 0
         send_payload = None
         if due:
-            if nxt.get("signal"):
+            if nxt.get("signal") and nxt["signal"] not in CONSOLE_EVENTS:
                 sys.stderr.write(
-                    "[vshot-win] SIGNAL-UNSUPPORTED: send %d requests %s — POSIX job control has no ConPTY equivalent; run this journey on the posix driver.\n"
-                    % (sent, nxt["signal"])
+                    "[vshot-win] SIGNAL-UNSUPPORTED: send %d requests %s — a ConPTY raises only its console's own events (%s), and POSIX job control has no ConPTY equivalent; run this journey on the posix driver.\n"
+                    % (sent, nxt["signal"], ", ".join(sorted(CONSOLE_EVENTS)))
                 )
                 sys.exit(6)
             send_payload = nxt.get("data", "")
@@ -383,6 +403,8 @@ while True:
                               "cols": cols, "rows": rows,
                               "grid": snap_grid(cols, rows)})
                 marks_fired_s[nxt["mark"]] = time.monotonic() - t0
+            if nxt.get("signal"):
+                raise_console_event(nxt["signal"])
             pty.write(send_payload)
             send_receipts.append({"atTick": tick, "ts": int(time.time() * 1000)})
             if progress_budget > 0 and nxt.get("requireAwait"):
