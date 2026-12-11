@@ -35,7 +35,8 @@ import type { PermissionMode } from '../../permissions/rules/permissionMode.js'
 import { profileCheckpoint } from '../startupProfiler.js'
 import { resetUserCache } from '../../platform/environment/user.js'
 import { getSettingsWithErrors, getInitialSettings } from '../../platform/settings/settings.js'
-import { lastSession, sessionAtIndex, searchSessionsByCustomTitle } from '../../sessions/transcripts/sessionStorage.js'
+import { lastSession, sessionToContinue, searchSessionsByCustomTitle } from '../../sessions/transcripts/sessionStorage.js'
+import { sessionsHeldByWindows } from '../../daemon/concourse-workers/concourseWorkers.js'
 import { sessionIdOfListing } from '../../sessions/transcripts/sessionListings.js'
 import { armProvisionalSessionReconcile } from '../../daemon/runner/provisionalSessionReconcile.js'
 import { registerCleanup } from '../../platform/processes/cleanupRegistry.js'
@@ -344,7 +345,7 @@ async function routeBootJourney({ args, opts, root, appProps, chatProps, inputPr
     })
   }
   if (opts.continue) {
-    const lastLog = await sessionAtIndex(0)
+    const lastLog = await sessionToContinue(sessionsHeldByWindows())
     const sessionId = lastLog ? sessionIdOfListing(lastLog as Parameters<typeof sessionIdOfListing>[0]) : undefined
     if (!lastLog || !sessionId) {
       await exitWithError(root, 'No conversation found to continue')

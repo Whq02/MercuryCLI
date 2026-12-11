@@ -23,5 +23,5 @@ export { PARK_DRAIN_CUT_REASON, writingItsNote, whileItLeaves, parkConcourseSess
 export type { ConcourseParkOutcome, ConcourseRetireOutcome, ConcourseParkAllReceipt } from './park.js'
 export { grantConcourseWorkflows, revokeConcourseWorkflows, nextLiveCockpitOwner, focusConcourseSession, blurConcourseSession, terminalsFocusing, setConcourseSessionTitle } from './focus.js'
 export type { ConcourseTagOutcome, ConcourseFocusOutcome } from './focus.js'
-export { sessionOwnedByLiveWorker, boardHomedSessionIds, countLiveConcourseWorkers, concourseRecordState } from './queries.js'
+export { sessionOwnedByLiveWorker, boardHomedSessionIds, sessionsHeldByWindows, countLiveConcourseWorkers, concourseRecordState } from './queries.js'
 export { workerPidAlive } from './workerIdentity.js'

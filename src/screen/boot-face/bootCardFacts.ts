@@ -17,6 +17,7 @@ import { isSessionFileName } from '../../../assets/splash/splash-core.mjs'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { foldPathCase } from '../../platform/host-os/paths.js'
 import { isOneOf } from '../../platform/primitives/isOneOf.js'
+import { sessionsHeldByWindows } from '../../daemon/concourse-workers/concourseWorkers.js'
 
 export interface BootProjectFact {
   dir: string
@@ -108,8 +109,9 @@ export function scanBootFaceFacts(cwd: string = process.cwd(), excludeSessionId?
   const empty: BootCardFacts = { cwdProject: null, recentLast: null, pickerProjects: [] }
   try {
     const skip = excludeSessionId ? `${excludeSessionId}.jsonl` : null
+    const held = sessionsHeldByWindows()
     const ownStore = getProjectDir(cwd)
-    const ownFacts = readStoreDirFacts(ownStore, skip)
+    const ownFacts = readStoreDirFacts(ownStore, skip, { held })
     if (ownFacts !== null && ownFacts.newest !== null) {
       const mtime = Math.max(ownFacts.newest.mtime, ownFacts.card?.firstChatAt ?? 0)
       const lastUsedMs = ownFacts.newest.lastUsedMs ?? ownFacts.card?.firstChatAt ?? null
@@ -141,6 +143,7 @@ export function scanBootFaceFacts(cwd: string = process.cwd(), excludeSessionId?
         facts = readStoreDirFacts(store, skip, {
           minLastUsedMs: best?.lastUsedMs ?? undefined,
           skipTmpCard: !homeIsTmp,
+          held,
         })
       } catch (error) {
         logError(error)
@@ -231,7 +234,7 @@ interface StoreDirFacts {
 function readStoreDirFacts(
   store: string,
   skip: string | null,
-  opts: { rankByUse?: boolean; minLastUsedMs?: number; skipTmpCard?: boolean } = {},
+  opts: { rankByUse?: boolean; minLastUsedMs?: number; skipTmpCard?: boolean; held?: ReadonlySet<string> } = {},
 ): StoreDirFacts | null {
   let names: string[]
   try {
@@ -243,7 +246,7 @@ function readStoreDirFacts(
   }
   const card = names.includes(PROJECT_CARD_FILE) ? readProjectCard(store) : null
   if (opts.skipTmpCard === true && card !== null && isTmpPath(card.dir)) return null
-  const candidates: Array<{ file: string; mtime: number; size: number }> = []
+  const candidates: SessionCandidate[] = []
   for (const f of names) {
     if (!isSessionFileName(f) || f === skip) continue
     try {
@@ -257,19 +260,24 @@ function readStoreDirFacts(
   if (opts.minLastUsedMs !== undefined && (candidates.length === 0 || candidates[0]!.mtime + RECENCY_CLOCK_SLACK_MS < opts.minLastUsedMs)) {
     return null
   }
-  if (opts.rankByUse === false) {
-    let picked: { file: string; mtime: number; lastUsedMs: number | null } | null = null
+  const held = opts.held
+  const free = held === undefined ? candidates : candidates.filter(c => !held.has(sessionIdOf(c.file)))
+  const rankByUse = opts.rankByUse !== false
+  const newest = newestOf(free, rankByUse) ?? (free.length < candidates.length ? newestOf(candidates, rankByUse) : null)
+  if (newest === null && card === null) return null
+  return { card, newest }
+}
+
+type SessionCandidate = { file: string; mtime: number; size: number }
+
+function newestOf(candidates: readonly SessionCandidate[], rankByUse: boolean): StoreDirFacts['newest'] {
+  if (!rankByUse) {
     for (const c of candidates.slice(0, HUSK_WALK)) {
       if (readHuskCheck(c.file, c.size).husk) continue
-      picked = { file: c.file, mtime: c.mtime, lastUsedMs: null }
-      break
+      return { file: c.file, mtime: c.mtime, lastUsedMs: null }
     }
-    if (picked === null && candidates.length > HUSK_WALK) {
-      const fallback = candidates[HUSK_WALK]
-      if (fallback !== undefined) picked = { file: fallback.file, mtime: fallback.mtime, lastUsedMs: null }
-    }
-    if (picked === null && card === null) return null
-    return { card, newest: picked }
+    const fallback = candidates[HUSK_WALK]
+    return fallback === undefined ? null : { file: fallback.file, mtime: fallback.mtime, lastUsedMs: null }
   }
   const live: Array<{ file: string; mtime: number; lastUsedMs: number | null; sessionId: string }> = []
   let bestLastUsedMs: number | null = null
@@ -289,13 +297,10 @@ function readStoreDirFacts(
     })
   }
   live.sort((a, b) => compareSessionRecency({ lastUsedMs: a.lastUsedMs, mtimeMs: a.mtime, sessionId: a.sessionId }, { lastUsedMs: b.lastUsedMs, mtimeMs: b.mtime, sessionId: b.sessionId }))
-  let picked: { file: string; mtime: number; lastUsedMs: number | null } | null = live[0] ?? null
-  if (picked === null && candidates.length > HUSK_WALK) {
-    const fallback = candidates[HUSK_WALK]
-    if (fallback !== undefined) picked = { file: fallback.file, mtime: fallback.mtime, lastUsedMs: readSessionLastUsedMsCachedSync(fallback.file, fallback.mtime, fallback.size) }
-  }
-  if (picked === null && card === null) return null
-  return { card, newest: picked }
+  const picked = live[0]
+  if (picked !== undefined) return { file: picked.file, mtime: picked.mtime, lastUsedMs: picked.lastUsedMs }
+  const fallback = candidates[HUSK_WALK]
+  return fallback === undefined ? null : { file: fallback.file, mtime: fallback.mtime, lastUsedMs: readSessionLastUsedMsCachedSync(fallback.file, fallback.mtime, fallback.size) }
 }
 
 function sessionIdOf(file: string): string {
@@ -411,11 +416,12 @@ function capDirsByRecency(
 function scanWorkedInProjects(excludeSessionId?: string): BootProjectFact[] {
   const root = getProjectsDir()
   const skip = excludeSessionId ? `${excludeSessionId}.jsonl` : null
+  const held = sessionsHeldByWindows()
   const perDir: Array<{ facts: StoreDirFacts; mtime: number; lastUsedMs: number | null }> = []
   for (const d of capDirsByRecency(readdirSync(root), name => statSync(join(root, name)).mtimeMs)) {
     let facts: StoreDirFacts | null
     try {
-      facts = readStoreDirFacts(join(root, d), skip)
+      facts = readStoreDirFacts(join(root, d), skip, { held })
     } catch (error) {
       logError(error)
       continue

@@ -767,9 +767,13 @@ export async function loadAllCrewmateTranscriptsFromDisk(): Promise<{
   return loadCrewmateTranscripts(agentIds)
 }
 
-export async function sessionAtIndex(index: number): Promise<SessionListing | null> {
-  const logs = await listProjectSessions()
-  return logs[index] || null
+export async function sessionToContinue(held: ReadonlySet<string>): Promise<SessionListing | null> {
+  const listings = await listProjectSessions()
+  const free = listings.filter(listing => !held.has(sessionIdOfListing(listing) ?? ''))
+  const pool = free.length > 0 ? free : listings
+  const head = pool[0]
+  if (head?.lastUsedAt === undefined) return head ?? null
+  return pool.filter(listing => listing.lastUsedAt === head.lastUsedAt).sort((a, b) => a.created.getTime() - b.created.getTime())[0] ?? null
 }
 
 function statSessionFiles(

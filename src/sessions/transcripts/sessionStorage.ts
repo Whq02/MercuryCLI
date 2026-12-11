@@ -36,7 +36,7 @@ export {
   getCrewmateTranscript,
   getCurrentSessionTitle,
   lastSession,
-  sessionAtIndex,
+  sessionToContinue,
   sessionIdOfListing,
   isLiteListing,
   linkSessionToPR,

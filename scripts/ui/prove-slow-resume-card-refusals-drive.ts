@@ -1,5 +1,8 @@
 #!/usr/bin/env bun
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { afterBootFace } from '../lib/bootFace.ts'
+import { untilAsync } from '../lib/untilAsync.ts'
 import { posixPtyDriverOrSkip } from '../lib/captureDriver.ts'
 import { handoffTurn, type ScriptedTurn } from '../lib/fixtureApi.ts'
 import { firstPtyVisibility, grabScreens, requireDist, runArtifactArena, sendStamp, type ArenaRun } from '../streaming/artifactArena.ts'
@@ -29,8 +32,17 @@ const lastScreen = (run: ArenaRun): string => grabScreens(run, COLS, ROWS, [-1])
 const cardOf = (screen: string): string => screen.split('\n').filter(row => row.includes('resumed') || row.includes('prior run')).map(row => row.replace(/[│╭╮╰╯─]/g, '').trim()).join(' | ')
 const shell = (command: string, description: string): ScriptedTurn => ({ kind: 'tool_use', name: 'Bash', input: { command, description } })
 const resume = [afterBootFace(900, '\\x1b[B'), 'after:❯ Continue Last Session:600:\\r']
+const LIVE_PROMPT = 'stay in this window'
+const LIVE_WORDS = 'This window stays here.'
+const LIVE_HELD_PROMPT = 'one more thing'
+const LIVE_DONE = 'That was the last thing.'
+const HELD_HINT = 'what to change: Continue must go to the newest session no other window holds; the boot card reads them through sessionsHeldByWindows in src/daemon/concourse-workers/queries.ts, in readStoreDirFacts in src/screen/boot-face/bootCardFacts.ts'
+const transcriptSays = (home: string, words: string): boolean => {
+  const root = join(home, '.mercury', 'projects')
+  return existsSync(root) && readdirSync(root).some(dir => readdirSync(join(root, dir)).some(file => file.endsWith('.jsonl') && readFileSync(join(root, dir, file), 'utf8').includes(words)))
+}
 
-function start(turns: ScriptedTurn[], sends: string[], seconds: number, world?: { home: string; cwd: string }): Promise<ArenaRun> {
+function start(turns: ScriptedTurn[], sends: string[], seconds: number, world?: { home: string; cwd: string }, afterWindow?: () => Promise<void>): Promise<ArenaRun> {
   return runArtifactArena({
     turns,
     sends,
@@ -41,6 +53,7 @@ function start(turns: ScriptedTurn[], sends: string[], seconds: number, world?: 
     anchor: null,
     ...(distPath === undefined ? {} : { distPath }),
     ...(world === undefined ? {} : { world, passBootFace: false }),
+    ...(afterWindow === undefined ? {} : { afterWindow }),
   })
 }
 
@@ -75,9 +88,24 @@ try {
   check('it reads "resumed clean"', shown.includes(CLEAN) && !FAILED.test(shown), `${HINT} · ${cardOf(shown)}`)
   check('a command that ran and failed in the resumed session is on the transcript', painted(resumed, 'All done.') && resumed.outcome.report?.ended === 'eof', `the failing call was not run as authored · ${resumed.outcome.reason ?? ''}`)
 
-  section('§3 the next resume counts the one call that ran and failed, and only that one')
-  const again = await start([], resume, 15, world)
+  section('§3 with another window live in a newer session here, Continue Last Session takes the session no window holds, and the next resume counts the one call that ran and failed')
+  let releaseLive = (): void => {}
+  const liveHeld = new Promise<void>(resolve => {
+    releaseLive = resolve
+  })
+  const live = start(
+    [{ kind: 'text', text: LIVE_WORDS }, { kind: 'paced', deltas: [LIVE_DONE], gapMs: 1, gate: liveHeld, whenBody: LIVE_HELD_PROMPT }, handoffTurn()],
+    [afterBootFace(900, '\\r'), `after:Type a prompt:400:${LIVE_PROMPT}`, `after:${LIVE_PROMPT}:500:\\r`, `after:${LIVE_WORDS}:500:${LIVE_HELD_PROMPT}`, `after:${LIVE_HELD_PROMPT}:500:\\r`, `after:${LIVE_DONE}:1500:/exit`, `after:${LIVE_DONE}:2600:\\r`],
+    60,
+    world,
+  )
+  const liveAnswered = await untilAsync(() => transcriptSays(world.home, LIVE_WORDS), 30_000, 200)
+  const again = await start([], resume, 15, world, async () => {
+    releaseLive()
+    await live
+  })
   const card = cardOf(lastScreen(again))
+  check('with another window live in a newer session here, Continue opened the session no window holds', liveAnswered && !lastScreen(again).includes(LIVE_WORDS) && /resumed/.test(card), `${HELD_HINT} · the live window ${liveAnswered ? 'answered' : 'never answered'}; the continued screen ${lastScreen(again).includes(LIVE_WORDS) ? 'shows the live window\'s session' : 'does not show it'} · ${card}`)
   check('the card reads "resumed — 1 tool call failed"', FAILED.exec(card)?.[1] === '1', `${HINT} · ${card}`)
 } finally {
   first.cleanup()

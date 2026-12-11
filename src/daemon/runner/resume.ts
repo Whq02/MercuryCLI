@@ -28,7 +28,8 @@ import { resolveSessionIdentifier } from 'src/sessions/resume/sessionIdentifier.
 import { formatPrintsOutcomeRow, refusedOutcome } from './refusalEnvelope.js'
 import { jsonStringify } from '../../platform/logs/slowOperations.js'
 import type { ContentReplacementRecord } from '../../engine/tool-dispatch/toolResultStorage.js'
-import { recordContentReplacement, listProjectSessions, sessionIdOfListing } from '../../sessions/transcripts/sessionStorage.js'
+import { recordContentReplacement, sessionToContinue, sessionIdOfListing } from '../../sessions/transcripts/sessionStorage.js'
+import { sessionsHeldByWindows } from '../concourse-workers/concourseWorkers.js'
 import { sessionFilePath } from '../../sessions/transcripts/loading.js'
 import { claimSessionWriter } from '../../sessions/transcripts/sessionWriter.js'
 import { resumeMissMessage } from '../../sessions/transcripts/resumeMiss.js'
@@ -116,9 +117,7 @@ export async function loadInitialMessages(
   if (options.continue) {
     let loaded: LoadedConversation
     try {
-      const listings = await listProjectSessions()
-      const head = listings[0]
-      const latest = head?.lastUsedAt === undefined ? head : listings.filter(listing => listing.lastUsedAt === head.lastUsedAt).sort((a, b) => a.created.getTime() - b.created.getTime())[0]
+      const latest = await sessionToContinue(sessionsHeldByWindows())
       const latestId = latest ? sessionIdOfListing(latest) : undefined
       if (!latest || !latestId) {
         return fail('No conversation found to continue')
