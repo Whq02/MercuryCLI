@@ -87,8 +87,6 @@ Wadi-bridging
 Outpost-relieving
 Dune-shoring
 Open-sourcing
-Flatlining
-Microsofting
 Dead-reckoning
 Pace-counting
 Azimuth-shooting
@@ -124,12 +122,7 @@ Div-centering
 Left-padding
 Vim-quitting
 Distro-hopping
-Thinkpadding
-Clippying
-Stack-overflowing
 Gradient-descending
-Netrunning
-Hallucinating
 Regex-regretting
 Semicolon-hunting
 Git-blaming
@@ -464,13 +457,10 @@ Optimizing the pyramid
 Debugging the sphinx
 Reversing the hieroglyphs
 Fuzzing the nomad
-Injecting the scarab
-Exploiting the tomb
 Overflowing the Nile
 Obfuscating the pharaoh
 Tracing the trade routes
 Cracking the amulet
-Pwning the mummy
 Overclocking the sandglass
 Jailbreaking the labyrinth
 Ciphering the scrolls
