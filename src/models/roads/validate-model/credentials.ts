@@ -1,14 +1,23 @@
 import type { ValidateModelResult } from './result.js'
 
-export async function validateGeminiModel(): Promise<ValidateModelResult> {
+export async function validateGeminiModel(trimmed: string): Promise<ValidateModelResult> {
   const { resolveGeminiAccount } = await import(
     '../gemini/geminiAccounts.js'
   )
-  if (!resolveGeminiAccount()) {
+  const account = resolveGeminiAccount()
+  if (!account) {
     return {
       valid: false,
       error: 'Gemini is unavailable — no account (/logins adds Gemini: API key, or Google OAuth with your own client).',
     }
+  }
+  const { readCatalogueIfPending } = await import('../catalogueOnDemand.js')
+  await readCatalogueIfPending('gemini')
+  const { getCachedGeminiCatalogue, geminiGenerateModels, geminiListedModel } = await import('../gemini/geminiCatalogue.js')
+  const { qualifiedWireId } = await import('../routeLaw.js')
+  const served = geminiGenerateModels(getCachedGeminiCatalogue(account.kind))
+  if (served.length > 0 && !geminiListedModel(qualifiedWireId(trimmed))) {
+    return { valid: false, error: `Model "${trimmed}" is not served by your ${account.label} — /model lists what it serves.` }
   }
   return { valid: true }
 }
