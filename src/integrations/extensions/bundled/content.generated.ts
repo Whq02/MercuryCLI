@@ -131,12 +131,12 @@ export const bundledMetadata: Record<string, { digest: string; contentHash: stri
     }
   },
   "photocraft": {
-    "digest": "69265b85fe5ef996",
-    "contentHash": "sha256:db90a4ce521292173e362cbebbbea7e9fc3a0382fccb81f8cf441c933a82d45e",
-    "contributionsHash": "sha256:60d13e778704e101380f8826e3db7d50c8987a104d1c258da783933cdac1a815",
+    "digest": "0903eab4b287a908",
+    "contentHash": "sha256:56d5c75920d7bb9a4480b4ee1ade00e8340d7483f2b3a97660675cf12a1f52ab",
+    "contributionsHash": "sha256:927a9e5466098a74ede840c2d976b70a4fcf33ab218298ba2f0cb34f0ad243de",
     "manifest": {
       "name": "photocraft",
-      "version": "0.23.1",
+      "version": "0.24.6",
       "description": "Edit the open PhotoCraft document through its command server.",
       "contributes": {
         "skills": [
@@ -162,7 +162,7 @@ export const bundledMetadata: Record<string, { digest: string; contentHash: stri
     "bootstrap": {
       "serverInfo": {
         "name": "photocraft-bootstrap",
-        "version": "0.23.1"
+        "version": "0.24.6"
       },
       "capabilities": {
         "tools": {
@@ -194,7 +194,7 @@ export const bundledMetadata: Record<string, { digest: string; contentHash: stri
         },
         {
           "name": "craft_install",
-          "description": "Install PhotoCraft 0.23.1. Asks before downloading; does not open the app.",
+          "description": "Install PhotoCraft 0.24.6. Asks before downloading; does not open the app.",
           "inputSchema": {
             "type": "object",
             "properties": {},
