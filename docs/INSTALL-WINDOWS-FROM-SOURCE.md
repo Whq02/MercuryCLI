@@ -430,10 +430,10 @@ other characters arrive intact. A source build started as
 mercury run --format rows "Line one`nLine two with %NAME% kept"
 ```
 
-If PowerShell blocks `mercury.ps1`, allow local scripts with
-`Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
-`mercury.cmd` keeps working meanwhile; organisation or session policies
-may take precedence over the change.
+A managed install's stable command is `mercury.exe`, which Windows
+PowerShell starts at its default policy. Where Windows does not start that
+program, Mercury keeps `mercury.ps1` in its place, which PowerShell may
+block; `mercury.cmd` keeps working there.
 
 From cmd.exe, `%NAME%` is expanded and a line break ends the command.
 Give a prompt on standard input to carry its bytes unchanged:

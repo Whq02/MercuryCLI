@@ -1,0 +1,151 @@
+#!/usr/bin/env bun
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { removeScratch } from '../lib/removeScratch.ts'
+import { settleShimSet, type LayoutRoots, type SettledShimSet } from '../../src/platform/update-channel/installLayout.ts'
+
+const SCRATCH = realpathSync(mkdtempSync(join(tmpdir(), 'native-stable-command-')))
+const VERSION = '9.9.9'
+const LATER = '9.9.10'
+const LAUNCHER = Buffer.from('the stand-in for this version\'s launcher')
+const NOT_OURS = Buffer.from('a program somebody else put here')
+const GONE_PID = 999_999
+const HINT = 'settleShimSet in src/platform/update-channel/installLayout.ts places mercury.exe only after a copy under another name has answered, removes mercury.ps1 only then, and remembers the outcome beside current.txt'
+
+let failures = 0
+const check = (label: string, ok: boolean, detail = ''): void => {
+  if (!ok) failures++
+  console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${!ok && detail ? ` — ${detail} · ${HINT}` : ''}`)
+}
+const section = (title: string): void => console.log('\n' + '─'.repeat(76) + '\n' + title)
+
+type Home = { roots: LayoutRoots; bin: string; versions: string; native: string; powershell: string; cmd: string; gitBash: string }
+
+function version(home: { versions: string }, name: string, launcher: Buffer | null): void {
+  const payload = join(home.versions, name)
+  mkdirSync(payload, { recursive: true })
+  writeFileSync(join(payload, 'mercury.cmd'), '@echo off\r\n')
+  writeFileSync(join(payload, 'mercury.mjs'), '')
+  if (launcher !== null) writeFileSync(join(payload, 'mercury.exe'), launcher)
+  writeFileSync(join(home.versions, 'current.txt'), `${name}\n`)
+}
+
+function windowsHome(name: string, launcher: Buffer | null = LAUNCHER): Home {
+  const versions = join(SCRATCH, name, 'versions')
+  const bin = join(SCRATCH, name, 'Local', 'Mercury', 'bin')
+  mkdirSync(bin, { recursive: true })
+  const cmd = join(bin, 'mercury.cmd')
+  const gitBash = join(bin, 'mercury')
+  const powershell = join(bin, 'mercury.ps1')
+  const native = join(bin, 'mercury.exe')
+  const home = { roots: { versionsDir: versions, binDir: bin, shimPath: cmd, shimSetPaths: [cmd, gitBash, powershell, native], isWindows: true }, bin, versions, native, powershell, cmd, gitBash }
+  version(home, VERSION, launcher)
+  return home
+}
+
+type Told = { notices: string[][]; trials: Array<{ exe: string; folder: string[] }> }
+const told = (): Told => ({ notices: [], trials: [] })
+const restricted = (): Array<{ shell: string; effective: string }> => [{ shell: 'Windows PowerShell', effective: 'Restricted' }]
+
+function settle(home: Home, lock: 'held' | 'take', answer: (version: string) => { code: number | null; stdout: string }, seen: Told, current = VERSION): Promise<SettledShimSet | null> {
+  const opts = {
+    readScriptPolicies: restricted,
+    onNotice: (lines: string[]) => void seen.notices.push(lines),
+    run: async (exe: string) => {
+      seen.trials.push({ exe, folder: readdirSync(home.bin).sort() })
+      return answer(current)
+    },
+  }
+  return lock === 'held' ? settleShimSet(home.roots, { ...opts, lock }) : settleShimSet(home.roots, { ...opts, lock })
+}
+
+const starts = (current: string): { code: number; stdout: string } => ({ code: 0, stdout: `Mercury ${current}\n` })
+const cannotStart = (): { code: null; stdout: string } => ({ code: null, stdout: '' })
+const folder = (home: Home): string[] => readdirSync(home.bin).sort()
+const record = (home: Home): { decision?: { version: string; kept: boolean } } => {
+  const file = join(home.versions, 'native-command.json')
+  return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {}
+}
+
+try {
+  section('§1 Windows starts the launcher: it is tried under another name, then stands as mercury.exe, and mercury.ps1 goes')
+  {
+    const home = windowsHome('starts')
+    const seen = told()
+    const settled = await settle(home, 'held', starts, seen)
+    const trial = seen.trials[0]
+    check('one trial ran', seen.trials.length === 1, `${seen.trials.length} trials`)
+    check('the trial copy is not named mercury.exe, and no mercury.exe stood while it ran', trial !== undefined && !/[\\/]mercury\.exe$/.test(trial.exe) && !trial.folder.includes('mercury.exe'), `${trial?.exe} among ${trial?.folder.join(', ')}`)
+    check('the three scripts stood before the trial', trial !== undefined && ['mercury', 'mercury.cmd', 'mercury.ps1'].every(name => trial.folder.includes(name)), `${trial?.folder.join(', ')}`)
+    check('afterwards the folder holds mercury, mercury.cmd and mercury.exe, and nothing else', folder(home).join(',') === 'mercury,mercury.cmd,mercury.exe', folder(home).join(', '))
+    check('mercury.exe is the version\'s launcher, byte for byte', existsSync(home.native) && readFileSync(home.native).equals(LAUNCHER))
+    check('the outcome is remembered as kept for this version', record(home).decision?.kept === true && record(home).decision?.version === VERSION, JSON.stringify(record(home)))
+    check('the settle reports the program as kept and says nothing of a script policy', settled?.native.state === 'kept' && seen.notices.length === 0, `${settled?.native.state} · ${JSON.stringify(seen.notices)}`)
+    const again = await settle(home, 'take', starts, seen)
+    check('a later start finds the shape right: no second trial, nothing written', again === null && seen.trials.length === 1, `${seen.trials.length} trials`)
+  }
+
+  section('§2 Windows does not start it: the three scripts and the notice stay as they are without the program, decided once')
+  {
+    const plain = windowsHome('no-launcher', null)
+    await settle(plain, 'held', cannotStart, told())
+    const home = windowsHome('refused')
+    const seen = told()
+    const settled = await settle(home, 'held', cannotStart, seen)
+    check('the folder holds the three scripts and no program or leftover', folder(home).join(',') === 'mercury,mercury.cmd,mercury.ps1', folder(home).join(', '))
+    check('each script is byte for byte what a version without a launcher gets', ['mercury', 'mercury.cmd', 'mercury.ps1'].every(name => readFileSync(join(home.bin, name)).equals(readFileSync(join(plain.bin, name)))))
+    check('the person is told once that PowerShell blocks mercury.ps1 and that mercury.cmd keeps working', seen.notices.length === 1 && seen.notices[0]!.join(' ').includes('PowerShell blocks mercury.ps1') && seen.notices[0]!.join(' ').includes('mercury.cmd keeps working'), JSON.stringify(seen.notices))
+    check('no line tells the person to change a script policy', !JSON.stringify(seen.notices).includes('Set-ExecutionPolicy'), JSON.stringify(seen.notices))
+    check('the outcome is remembered as not kept', settled?.native.state === 'refused' && record(home).decision?.kept === false, `${settled?.native.state} · ${JSON.stringify(record(home))}`)
+    const again = await settle(home, 'take', starts, seen)
+    check('a later start does not try it again', again === null && seen.trials.length === 1, `${seen.trials.length} trials`)
+    version(home, LATER, LAUNCHER)
+    await settle(home, 'take', starts, seen, LATER)
+    check('a later version with the same launcher is tried once anew, and kept when it starts', seen.trials.length === 2 && folder(home).join(',') === 'mercury,mercury.cmd,mercury.exe' && record(home).decision?.version === LATER, `${seen.trials.length} trials · ${folder(home).join(', ')}`)
+  }
+
+  section('§3 a mercury.exe that is not Mercury\'s is never run, never removed, and named once')
+  {
+    const home = windowsHome('foreign')
+    writeFileSync(home.native, NOT_OURS)
+    const seen = told()
+    await settle(home, 'held', starts, seen)
+    await settle(home, 'take', starts, seen)
+    check('it is still there, untouched', readFileSync(home.native).equals(NOT_OURS))
+    check('no trial ran', seen.trials.length === 0, `${seen.trials.length} trials`)
+    check('mercury.ps1 stays, since the word mercury is not ours in that folder', existsSync(home.powershell))
+    const named = seen.notices.filter(lines => lines.join(' ').includes('is not Mercury\'s'))
+    check('it is named to the person once across two settles', named.length === 1, JSON.stringify(seen.notices))
+  }
+
+  section('§4 leftovers of a process that is gone are swept at a start, even when the shape holds')
+  {
+    const home = windowsHome('leftovers')
+    const seen = told()
+    await settle(home, 'held', starts, seen)
+    const trial = join(home.bin, `mercury.exe.trial-${GONE_PID}-0a0b0c0d.exe`)
+    const aside = join(home.bin, `mercury.exe.replaced-${GONE_PID}-0a0b0c0d`)
+    writeFileSync(trial, LAUNCHER)
+    writeFileSync(aside, LAUNCHER)
+    const again = await settle(home, 'take', starts, seen)
+    check('both are gone and nothing else changed', again === null && folder(home).join(',') === 'mercury,mercury.cmd,mercury.exe' && seen.trials.length === 1, folder(home).join(', '))
+  }
+
+  section('§5 an update whose launcher has other bytes: the new one is tried, then replaces the one that stood')
+  {
+    const home = windowsHome('update')
+    const seen = told()
+    await settle(home, 'held', starts, seen)
+    const other = Buffer.from('the launcher of a later version, other bytes')
+    version(home, LATER, other)
+    await settle(home, 'held', starts, seen, LATER)
+    check('the later launcher was tried and now stands, with mercury.ps1 still gone', seen.trials.length === 2 && readFileSync(home.native).equals(other) && !existsSync(home.powershell), `${seen.trials.length} trials · ${folder(home).join(', ')}`)
+    check('no trial copy or set-aside file is left', folder(home).join(',') === 'mercury,mercury.cmd,mercury.exe', folder(home).join(', '))
+  }
+} finally {
+  removeScratch(SCRATCH)
+}
+
+console.log(failures === 0 ? '\nprove-native-stable-command: ALL HOLD' : `\nprove-native-stable-command: ${failures} FAILURE(S)`)
+process.exit(failures === 0 ? 0 : 1)

@@ -513,6 +513,9 @@ if (!existsSync(join(smokeVersions, VERSION, 'mercury.mjs'))) fail('smoke: insta
 if (!installOut.includes(`installed: ${VERSION}`)) fail(`smoke: install output unexpected: ${installOut.slice(0, 300)}`)
 const shim = IS_WIN ? join(smokeLocalAppData, 'Mercury', 'bin', 'mercury.cmd') : join(smokeHome, '.local', 'bin', 'mercury')
 if (!existsSync(shim)) fail(`smoke: stable command missing at ${shim}`)
+const nativeCommand = join(smokeLocalAppData, 'Mercury', 'bin', 'mercury.exe')
+const powershellEntry = join(smokeLocalAppData, 'Mercury', 'bin', 'mercury.ps1')
+if (IS_WIN && existsSync(nativeCommand) === existsSync(powershellEntry)) fail(`smoke: the stable command folder must hold mercury.exe or mercury.ps1 and never both (mercury.exe ${existsSync(nativeCommand) ? 'present' : 'absent'}, mercury.ps1 ${existsSync(powershellEntry) ? 'present' : 'absent'})`)
 const shimVersion = (IS_WIN
   ? execSync(['"' + shim + '"', '--version'].join(' '), { encoding: 'utf8', env: throughRuntime(smokeEnv), timeout: 120_000 })
   : execFileSync(shim, ['--version'], { encoding: 'utf8', env: throughRuntime(smokeEnv), timeout: 120_000 })
@@ -557,6 +560,7 @@ ok('update --status reads the managed layout')
 run(['install', '--uninstall'])
 if (existsSync(smokeVersions)) fail('smoke: uninstall left the versions directory')
 if (existsSync(shim)) fail('smoke: uninstall left the managed stable command')
+if (IS_WIN && existsSync(nativeCommand)) fail('smoke: uninstall left mercury.exe in the stable command folder')
 if (!existsSync(stateMarker)) fail('smoke: uninstall deleted user state from the config home')
 ok('uninstall removes managed binaries only — user state preserved')
 

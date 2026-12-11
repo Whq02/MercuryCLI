@@ -511,11 +511,11 @@ channel.
 
 - **Supported platforms:** Linux x64 · macOS arm64 (Apple silicon) ·
   macOS x64 (Intel) · Windows x64 — one archive each.
-- **Launch confirmations:** none expected from a terminal. On Windows,
-  if PowerShell blocks \`mercury.ps1\`, allow local scripts with
-  \`Set-ExecutionPolicy -Scope CurrentUser RemoteSigned\`.
-  \`mercury.cmd\` keeps working meanwhile; organisation or session policy
-  may take precedence over that change.
+- **Launch confirmations:** none expected from a terminal. On Windows the
+  stable command is \`mercury.exe\`, which every shell starts, Windows
+  PowerShell at its default policy included. Where Windows does not start
+  that program, Mercury keeps \`mercury.ps1\` in its place, which PowerShell
+  may block; \`mercury.cmd\` keeps working there.
 - **The enter screen:** an interactive terminal boot opens Mercury's launch
   card first (recent projects, quick actions, the boot menu on \`m\`) and
   hands over into the session. Verbs (\`health\`, \`update\`, …), flags
@@ -594,10 +594,12 @@ Run \`mercury install\` from the extracted folder's own launcher (or
 2. smoke-tests the copy (\`--version\` must print this release);
 3. switches the ONE pointer file \`versions/current.txt\` atomically;
 4. writes the stable \`mercury\` command — \`~/.local/bin/mercury\` on
-   macOS/Linux, \`%LOCALAPPDATA%\\Mercury\\bin\\mercury.cmd\` on Windows,
-   with two companions beside it on Windows: \`mercury\` for Git Bash, and
-   \`mercury.ps1\` — the PowerShell entry for scripts, which hands
-   a \`mercury run "<prompt>"\` command line to the runtime as
+   macOS/Linux, \`%LOCALAPPDATA%\\Mercury\\bin\\mercury.exe\` on Windows
+   (the version's own launcher, following the pointer), with two
+   companions beside it on Windows: \`mercury.cmd\`, and \`mercury\` for
+   Git Bash. Where Windows does not start \`mercury.exe\`, it is left out
+   and \`mercury.ps1\` stands there instead as the PowerShell entry. A
+   \`mercury run "<prompt>"\` command line reaches the runtime as
    PowerShell parsed it (\`%NAME%\` and line breaks arrive as typed, where a
    \`.cmd\` has them rewritten by cmd.exe first); from cmd.exe a prompt
    arrives unchanged on standard input: \`mercury run - < prompt.txt\`;
@@ -633,7 +635,7 @@ Properties you can rely on:
 |---|---|
 | Installed versions | \`<mercury home>/versions/<version>/\` |
 | Active-version pointer | \`<mercury home>/versions/current.txt\` (one line) |
-| Stable command | \`~/.local/bin/mercury\` · \`%LOCALAPPDATA%\\Mercury\\bin\\mercury.cmd\` (beside it: \`mercury\` for Git Bash, \`mercury.ps1\` for PowerShell scripts) |
+| Stable command | \`~/.local/bin/mercury\` · \`%LOCALAPPDATA%\\Mercury\\bin\\mercury.exe\` (beside it: \`mercury.cmd\`, and \`mercury\` for Git Bash; \`mercury.ps1\` in its place where Windows does not start the program) |
 | PATH entry | one \`mercury-managed-path\` line in the shell's startup file · the user PATH (\`HKCU\\Environment\`) |
 | Configuration + sessions | \`<mercury home>\` (\`~/.mercury\`; \`MERCURY_CONFIG_DIR\` overrides) |
 
