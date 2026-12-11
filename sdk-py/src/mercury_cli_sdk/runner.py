@@ -16,7 +16,7 @@ from .support import RunnerSupport, runner_support, unsupported_feature
 
 T = TypeVar('T')
 from .helpers import ToolServer
-from .parse import Issue, PromptContent, StreamRow, cap_queue, cap_rows, clear_queue, row_of, input_row_of, validate, validate_answer, validate_asked, validate_received
+from .parse import Issue, PromptContent, StreamRow, Unread, cap_rows, row_of, input_row_of, validate, validate_answer, validate_asked, validate_received
 from .version import __version__
 
 
@@ -88,7 +88,7 @@ class MercurySession(Settles, TypedRequests):
         self._asks: dict[int, tuple[RequestContext, asyncio.Task[None]]] = {}
         self._listeners: dict[str, list[Listener]] = {}
         self._listening: set[asyncio.Future[Any]] = set()
-        self._queue: asyncio.Queue[StreamRow] = asyncio.Queue()
+        self._unread = Unread(options.max_rows)
         self._waiters: dict[asyncio.Future[StreamRow], None] = {}
         self._submissions: set[asyncio.Task[None]] = set()
         self._next = 0
@@ -276,9 +276,7 @@ class MercurySession(Settles, TypedRequests):
                     cap_rows(self.rows, self.options.max_rows)
                     waiter = next((future for future in self._waiters if not future.done()), None)
                     if waiter is not None: waiter.set_result(row)
-                    else:
-                        self._queue.put_nowait(row)
-                        cap_queue(self._queue, self.options.max_rows)
+                    else: self._unread.add(row)
                     if row['type'] == 'turn' and 'parent_call_id' not in row and row.get('state') == 'started': self._active_turn = row['turn_id']
                     if row['type'] == 'turn' and 'parent_call_id' not in row and 'message_ids' in row:
                         self._correlated_turns = True
@@ -518,7 +516,7 @@ class MercurySession(Settles, TypedRequests):
 
     def clear_rows(self) -> None:
         self.rows.clear()
-        clear_queue(self._queue)
+        self._unread.clear()
 
     async def close(self) -> None:
         """End stdin and wait for the runner to exit; SIGTERM after five seconds, SIGKILL after ten. Asks still in flight are cancelled, so nothing is written to the closed input; async listeners still running then have five seconds to finish before they are cancelled."""
@@ -541,7 +539,7 @@ class MercurySession(Settles, TypedRequests):
     async def __aexit__(self, *exc: Any) -> None: await self.close()
     def __aiter__(self) -> AsyncIterator[StreamRow]: return self
     async def __anext__(self) -> StreamRow:
-        if not self._queue.empty(): return self._queue.get_nowait()
+        if self._unread: return self._unread.take()
         if self._closed:
             if self._normal_end: raise StopAsyncIteration
             raise self._closed

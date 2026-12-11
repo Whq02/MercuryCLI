@@ -19,7 +19,7 @@ from .framing import CUT_GRACE, CUT_LINE, read_lines
 from .executable import executable_of
 from .structured import StructuredSchema, schema_object, validate_outcome
 from .helpers import AgentDefinition, ToolDefinition, ToolServer, read_agent_defs, serve_tools
-from .parse import Issue, PromptContent, PromptInput, StreamRow, cap_queue, cap_rows, clear_queue, parse_row, input_row_of
+from .parse import Issue, PromptContent, PromptInput, StreamRow, Unread, cap_rows, parse_row, input_row_of
 
 Listener = Callable[[Any], object]
 SIDE_EVENTS = ('stderr', 'error', 'end', 'warning')
@@ -422,7 +422,8 @@ class MercuryRun(Settles):
         self._ended = asyncio.Event()
         self._listeners: dict[str, list[Listener]] = {}
         self._listening: set[asyncio.Future[Any]] = set()
-        self._queue: asyncio.Queue[StreamRow | None] = asyncio.Queue()
+        self._unread = Unread(options.max_rows)
+        self._arrived = asyncio.Event()
         self._input_task: asyncio.Task[None] | None = None
         self._interrupt_requested = False
         self._interrupt_sent = False
@@ -479,8 +480,8 @@ class MercuryRun(Settles):
                     self._settle('session', row)
                     if self._interrupt_requested: self.interrupt()
                 if row['type'] == 'outcome': last = row
-                self._queue.put_nowait(row)
-                cap_queue(self._queue, self.options.max_rows)
+                self._unread.add(row)
+                self._arrived.set()
                 self._emit('row', row)
                 self._emit(row['type'], row)
         except Exception as error:
@@ -500,7 +501,7 @@ class MercuryRun(Settles):
         if self.error is None and last is None and self._interrupt_sent and (exit.signal == 'SIGINT' or exit.code == 130):
             last = interrupted_outcome(self.rows, self._started_at)
             self.rows.append(last)
-            self._queue.put_nowait(last)
+            self._unread.add(last)
             try:
                 self._emit('row', last)
                 self._emit('outcome', last)
@@ -524,7 +525,7 @@ class MercuryRun(Settles):
         self._ended.set()
         if self._cancel_task: self._cancel_task.cancel()
         if self._input_task: self._input_task.cancel()
-        self._queue.put_nowait(None)
+        self._arrived.set()
         self._emit('end', exit)
 
     async def _feed(self, prompt: Sequence[InputBlock] | AsyncIterable[str | InputRow]) -> None:
@@ -576,7 +577,7 @@ class MercuryRun(Settles):
 
     def clear_rows(self) -> None:
         self.rows.clear()
-        clear_queue(self._queue)
+        self._unread.clear()
 
     def interrupt(self) -> None:
         """End the running turn with SIGINT; before the session row arrives the signal waits for it, so the turn ends as ``interrupted`` rather than killing a booting CLI."""
@@ -619,15 +620,13 @@ class MercuryRun(Settles):
         return self
 
     async def __anext__(self) -> StreamRow:
-        if 'exit' in self._settled and self._queue.empty():
-            if self.error: raise self.error
-            raise StopAsyncIteration
-        row = await self._queue.get()
-        if row is None:
-            self._queue.put_nowait(None)
-            if self.error: raise self.error
-            raise StopAsyncIteration
-        return row
+        while not self._unread:
+            if 'exit' in self._settled:
+                if self.error: raise self.error
+                raise StopAsyncIteration
+            self._arrived.clear()
+            await self._arrived.wait()
+        return self._unread.take()
 
 
 T = TypeVar('T')

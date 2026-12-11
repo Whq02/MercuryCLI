@@ -1,6 +1,7 @@
 from __future__ import annotations
 import json
 import math
+from collections import deque
 from dataclasses import dataclass, field
 from typing import Any, AsyncIterable, Callable, Generic, Literal, Mapping, NotRequired, Sequence, TypeAlias, TypedDict, TypeGuard, TypeVar, cast
 from .generated import ROWS_SCHEMA, ROW_SCHEMAS, INPUT_ROW_SCHEMAS, ROW_TYPES, PARTIAL_ROW_TYPES, INPUT_ROW_TYPES, Row, InputRow, InputBlock, RowType, PartialRowType, InputRowType, OutcomeRow, SessionRow, TurnRow, StepRow, TypedOutcome
@@ -320,19 +321,21 @@ def cap_rows(rows: list[StreamRow], max_rows: int | None) -> None:
     while len(rows) > max_rows: del rows[drop]
 
 
-def cap_queue(queue: Any, max_rows: int | None) -> None:
-    if max_rows is None or queue.qsize() <= max(0, max_rows): return
-    items = [queue.get_nowait() for _ in range(queue.qsize())]
-    if max_rows <= 0:
-        for item in items:
-            if item is None: queue.put_nowait(None)
-        return
-    drop = 1 if len(items) > 1 and items[0] is not None and items[0]['type'] == 'session' and max_rows > 1 else 0
-    while len(items) > max_rows: del items[drop]
-    for item in items: queue.put_nowait(item)
+class Unread:
+    """The rows no reader has taken yet, oldest first. Past ``max_rows`` each arrival drops the oldest row, an unread session row staying at the head."""
+    def __init__(self, max_rows: int | None):
+        self._rows: deque[StreamRow] = deque()
+        self._max = max_rows
 
+    def __len__(self) -> int: return len(self._rows)
 
-def clear_queue(queue: Any) -> None:
-    items = [queue.get_nowait() for _ in range(queue.qsize())]
-    for item in items:
-        if item is None: queue.put_nowait(None)
+    def add(self, row: StreamRow) -> None:
+        if self._max is not None and self._max <= 0: return
+        self._rows.append(row)
+        if self._max is None or len(self._rows) <= self._max: return
+        if self._max > 1 and self._rows[0]['type'] == 'session': del self._rows[1]
+        else: self._rows.popleft()
+
+    def take(self) -> StreamRow: return self._rows.popleft()
+
+    def clear(self) -> None: self._rows.clear()
