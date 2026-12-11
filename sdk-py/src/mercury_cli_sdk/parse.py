@@ -74,7 +74,7 @@ _TYPE_TESTS = {
     'object': lambda v: isinstance(v, dict), 'array': lambda v: isinstance(v, list),
     'string': lambda v: isinstance(v, str), 'boolean': lambda v: isinstance(v, bool),
     'number': lambda v: type(v) in (int, float) and math.isfinite(v),
-    'integer': lambda v: type(v) is int,
+    'integer': lambda v: type(v) is int or (type(v) is float and v.is_integer()),
     'null': lambda v: v is None,
 }
 

@@ -53,7 +53,7 @@ function agentProblems(given: unknown, at: string): Issue[] {
   for (const key of ['description', 'prompt']) if (definition[key] === '') issues.push({ path: place(key), message: 'expected text, found an empty string' })
   if (typeof definition.model === 'string' && definition.model.trim() === '') issues.push({ path: place('model'), message: 'expected text, found a blank string' })
   for (const key of keys) {
-    const known = AGENT_KEYS.includes(key) ? undefined : AGENT_KEYS.find(name => spelt(name) === spelt(key))
+    const known = AGENT_KEYS.includes(key) || /^[_-]|[_-]$/.test(key) ? undefined : AGENT_KEYS.find(name => spelt(name) === spelt(key))
     if (known !== undefined) issues.push({ path: place(key), message: `the key is ${known}` })
   }
   const effort = definition.effort

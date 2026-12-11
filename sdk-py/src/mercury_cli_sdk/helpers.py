@@ -85,7 +85,7 @@ def _agent_problems(given: Any, at: str) -> list[Issue]:
         elif agent[key] == '': issues.append(Issue(place(key), 'expected text, found an empty string'))
     if isinstance(agent.get('model'), str) and agent['model'].strip() == '': issues.append(Issue(place('model'), 'expected text, found a blank string'))
     for key in agent:
-        right = None if key in known else next((name for name in known if _spelt(name) == _spelt(key)), None)
+        right = None if key in known or key[:1] in '_-' or key[-1:] in '_-' else next((name for name in known if _spelt(name) == _spelt(key)), None)
         if right is not None: issues.append(Issue(place(key), f'the key is {right}'))
     effort = agent.get('effort')
     if isinstance(effort, str) and effort not in EFFORT_LEVELS: issues.append(Issue(place('effort'), f"expected one of {', '.join(json.dumps(level) for level in EFFORT_LEVELS)} or a whole number, found {json.dumps(effort)}"))

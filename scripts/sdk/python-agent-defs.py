@@ -35,15 +35,26 @@ def the_table():
 
 def what_the_package_alone_refuses():
     for agent_defs, words in (
-        *(({'probe': {**BASE, key: ['Bash']}}, f'an agent definition is not valid: agent_defs.probe.{key}: the key is {right}') for key, right in (('disallowed_tools', 'disallowedTools'), ('max_turns', 'maxTurns'), ('permission_mode', 'permissionMode'), ('output-schema', 'outputSchema'), ('maxturns', 'maxTurns'), ('Tools', 'tools'))),
+        *(({'probe': {**BASE, key: ['Bash']}}, f'an agent definition is not valid: agent_defs.probe.{key}: the key is {right}') for key, right in (('disallowed_tools', 'disallowedTools'), ('max_turns', 'maxTurns'), ('permission_mode', 'permissionMode'), ('output-schema', 'outputSchema'), ('maxturns', 'maxTurns'), ('Tools', 'tools'), ('MODEL', 'model'))),
         ('{"probe": {}}', 'an agent definition is not valid: agent_defs: expected object, found string "{\\"probe\\": {}}"'),
         ([BASE], 'an agent definition is not valid: agent_defs: expected object, found array'),
         ({'reader': {'descripton': 'Reads', 'prompt': 'x'}, 'writer': {**BASE, 'maxTurns': 'three'}}, 'an agent definition is not valid: agent_defs.reader.description: required (the definition has the keys descripton, prompt); agent_defs.writer.maxTurns: expected integer, found string "three"'),
     ):
         answer = said(agent_defs)
         assert answer == words, f'{json.dumps(agent_defs)}: {answer}'
+    for key in ('_model', 'model_', '__tools__', '-skills', 'max_turns_'):
+        assert said({'probe': {**BASE, key: 'kept aside'}}) == {'probe': {**BASE, key: 'kept aside'}}, f'{key} is a key set aside, not another spelling'
     unwritten = said({'probe': {**BASE, 'tools': {'Read'}}})
     assert isinstance(unwritten, str) and unwritten.startswith('an agent definition is not valid: agent_defs.probe: cannot be written as JSON ('), unwritten
+
+
+def a_whole_number_written_as_a_float():
+    args = argv_of(RunOptions(prompt='x', mercury='mercury-not-installed-proof', agent_defs={'probe': {**BASE, 'maxTurns': 3.0, 'effort': 2.0}}))
+    sent = args[args.index('--agent-defs') + 1]
+    assert '"maxTurns": 3.0' in sent and '"effort": 2.0' in sent, sent
+    assert define_agent({**BASE, 'maxTurns': 3.0})['maxTurns'] == 3
+    assert said({'probe': {**BASE, 'maxTurns': 2.5}}) == 'an agent definition is not valid: agent_defs.probe.maxTurns: expected integer, found number 2.5'
+    print(json.dumps({'sent': sent}), flush=True)
 
 
 def any_sequence_is_a_list():
@@ -99,6 +110,7 @@ def tool_names_join_a_definition():
 check('every definition of the table is passed on as it came or refused at the key the table names', the_table)
 check('a known key in another spelling, a value that cannot be written as JSON, a value that is not a mapping of definitions, and two faults at once are refused with the place of each', what_the_package_alone_refuses)
 check('a tuple where a list is meant is taken and sent as a list', any_sequence_is_a_list)
+check('a whole number written as a float is taken', a_whole_number_written_as_a_float)
 check('define_agent says which key is missing or wrong and returns a copy with the keys it does not know', define_agent_says_its_own_words)
 check('a definition that is not valid ends run and connect before the process or a tool server starts', refused_before_anything_starts)
 check('the names of inline tools join the tools of a definition that lists tools, and the caller\'s definitions are not changed', tool_names_join_a_definition)
