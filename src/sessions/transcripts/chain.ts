@@ -17,20 +17,12 @@ import { logForDebugging } from '../../platform/logs/debugLog.js'
 import type { FileHistorySnapshot } from './fileHistory.js'
 import { extractTag } from '../../engine/message-shapes/text.js'
 import { stripTerminalControls } from '../../platform/text/strings.js'
-import { transcriptRows } from './rowGraph.js'
+import { PERSISTED_ATTACHMENT_TYPES, transcriptRows } from './rowGraph.js'
 import { electConversationEnd } from './conversationEnd.js'
 import { isBuiltInCommandName } from './builtInCommands.js'
 import { transcriptProjector } from './transcriptProjector.js'
 const OPEN_LOWERCASE_TAG_RE = /^\s*<[a-z][\w-]*[\s>]/
 const INTERRUPTED_RE = /^\[Request (?:interrupted by user|cut off)[^\]]*\]/
-
-const PERSISTED_ATTACHMENT_TYPES: ReadonlySet<string> = new Set([
-  'bypassed_ask',
-  'bound_prefix',
-  'dead_thinking',
-  'dropped_thinking',
-  'images_left_out',
-])
 
 function meaningfulTextFrom(text: string): string | undefined {
   if (text === '') return undefined

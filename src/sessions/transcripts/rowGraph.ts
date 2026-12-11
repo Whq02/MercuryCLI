@@ -9,6 +9,14 @@ type BoundaryRow = TranscriptMessage & SystemFoldBoundaryMessage
 const foldBoundaryRow = (row: TranscriptMessage): row is BoundaryRow => row.type === 'system' && row.subtype === 'compact_boundary'
 const snipped = (row: TranscriptMessage): UUID[] | undefined => (row as { snipMetadata?: { removedUuids?: UUID[] } }).snipMetadata?.removedUuids
 
+export const PERSISTED_ATTACHMENT_TYPES: ReadonlySet<string> = new Set([
+  'bypassed_ask',
+  'bound_prefix',
+  'dead_thinking',
+  'dropped_thinking',
+  'images_left_out',
+])
+
 export const sideNote = (row: { type: string; subtype?: string } | null | undefined): boolean => row?.type === 'system' && row.subtype !== 'local_command' && row.subtype?.endsWith('_boundary') !== true
 export const virtualNote = (row: { type: string; isVirtual?: boolean } | null | undefined): boolean => row?.type === 'user' && row.isVirtual === true
 
@@ -412,7 +420,7 @@ function notesUnderOf(this: TranscriptRows, rootId: UUID, seen: Set<UUID>): Tran
         const row = hookQueue[i]!
         if (seen.has(row.uuid)) continue
         const attachment = (row as { attachment?: unknown }).attachment as { type?: unknown; callId?: unknown } | undefined
-        if (typeof attachment === 'object' && attachment !== null && attachment.type === 'hook' && typeof attachment.callId === 'string') {
+        if (typeof attachment === 'object' && attachment !== null && ((attachment.type === 'hook' && typeof attachment.callId === 'string') || (typeof attachment.type === 'string' && PERSISTED_ATTACHMENT_TYPES.has(attachment.type)))) {
           seen.add(row.uuid)
           notes.push(row)
         }
