@@ -24,19 +24,13 @@ def run_sync(prompt: PromptInput | None = None, *, schema: StructuredSchema[Any]
     """Collect one run, using a worker when the caller has an active event loop."""
     async def collect() -> RunResult:
         async with await run(prompt, schema=schema, options=options, **kwargs) as handle:
-            if timeout is None:
-                outcome = await handle.outcome
-            else:
-                try:
-                    outcome = await asyncio.wait_for(asyncio.shield(handle.outcome), timeout)
-                except asyncio.TimeoutError as error:
-                    if interrupt_on_timeout:
-                        handle.interrupt()
-                        outcome = await handle.outcome
-                    else:
-                        handle.terminate()
-                        raise MercuryTimeoutError('run', timeout) from error
-            return RunResult(outcome, handle.rows, await handle.exit)
+            waited = handle.outcome
+            if timeout is not None and not (await asyncio.wait({waited}, timeout=timeout))[0]:
+                if not interrupt_on_timeout:
+                    handle.terminate()
+                    raise MercuryTimeoutError('run', timeout)
+                handle.interrupt()
+            return RunResult(await waited, handle.rows, await handle.exit)
     try: asyncio.get_running_loop()
     except RuntimeError: looping = False
     else: looping = True

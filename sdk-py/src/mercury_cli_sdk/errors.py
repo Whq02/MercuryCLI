@@ -5,7 +5,7 @@ import sys
 from dataclasses import dataclass
 from typing import Any, Literal, Mapping
 from .generated import INPUT_ROW_TYPES, ErrorClass, OutcomeRow
-from .parse import Issue
+from .parse import Issue, quoted
 
 Door = Literal['run', 'runner']
 
@@ -90,7 +90,7 @@ class MercuryExitError(MercuryError):
         lines = _stderr_lines(exit)
         reason = lines[-1] if lines else fallback
         tail = f': {reason}' if reason else ''
-        library = ' (Mercury needs the libatomic library: install the package libatomic1 on Debian and Ubuntu with `apt-get install libatomic1`, libatomic on Fedora and RHEL)' if re.search(r'error while loading shared libraries: libatomic\.so\.1\b', exit.stderr) else ''
+        library = ' (Mercury needs the libatomic library: install the package libatomic1 on Debian and Ubuntu with `apt-get install libatomic1`, libatomic on Fedora and RHEL)' if re.search(r'error while loading shared libraries: libatomic\.so\.1\b', reason or '') else ''
         super().__init__(f'mercury {door} {why} before {"an outcome row" if door == "run" else "the session was closed"}{tail}{library}', exit)
         self.door = door
 
@@ -129,5 +129,5 @@ def params_error(method: str, params: Any, issues: list[Issue]) -> MercuryWireEr
 
 def input_row_error(row: Any, reason: str, type: str | None, issues: list[Issue]) -> MercuryWireError:
     types = ', '.join(INPUT_ROW_TYPES)
-    words = f'the {type} row is not what Mercury takes' if reason == 'invalid' else f'{json.dumps(type)} is not a type of input row ({types})' if reason == 'unknown_type' else f'an input row is an object with a type ({types})'
+    words = f'the {type} row is not what Mercury takes' if reason == 'invalid' else f'{quoted(type)} is not a type of input row ({types})' if reason == 'unknown_type' else f'an input row is an object with a type ({types})'
     return MercuryWireError(json.dumps(row, default=repr), reason, type, issues, words=words, sent=True)

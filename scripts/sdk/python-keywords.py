@@ -1,7 +1,8 @@
 import asyncio
+import logging
 import sys
 import traceback
-from mercury_cli_sdk import MercuryError, MercuryExitError, MercuryWireError, connect, connect_sync, run, run_sync
+from mercury_cli_sdk import MercuryError, MercuryExitError, MercuryTimeoutError, MercuryWireError, connect, connect_sync, run, run_sync
 from mercury_cli_sdk.testing import fixture_outcome_row, fixture_session_row, start_fixture_server
 
 INIT = {'protocol': 1, 'runner': {'version': 'fixture', 'pid': 1}, 'session_id': 's'}
@@ -30,6 +31,20 @@ def a_failed_run_sync_shows_one_error():
         assert error.__context__ is None, f'the error of the run carries another error: {error.__context__!r}'
         assert 'no running event loop' not in shown and 'During handling of the above exception' not in shown, shown
     else: raise AssertionError('run_sync returned from a run that exited 3 with no outcome')
+
+
+def a_run_sync_that_gives_up_is_quiet():
+    said = []
+    class Said(logging.Handler):
+        def emit(self, record): said.append(record.getMessage())
+    listening = Said()
+    logging.getLogger('asyncio').addHandler(listening)
+    try:
+        try: run_sync('x', mercury=[sys.executable, '-c', 'import time\ntime.sleep(30)'], timeout=0.3)
+        except MercuryTimeoutError as error: assert str(error).startswith('run: no answer within 0.3 seconds'), error
+        else: raise AssertionError('run_sync returned from a run that never answered')
+    finally: logging.getLogger('asyncio').removeHandler(listening)
+    assert said == [], f'the event loop was left an error nobody read: {said}'
 
 
 def keywords_reach_the_runner():
@@ -155,6 +170,7 @@ def a_method_the_wire_does_not_have_is_refused_unsent():
 
 
 check('a run_sync that fails raises the error of the run alone, with no other error shown beside it', a_failed_run_sync_shows_one_error)
+check('a run_sync that gives up at its time limit raises MercuryTimeoutError and leaves the event loop no error nobody read', a_run_sync_that_gives_up_is_quiet)
 check('the keywords of send_prompt, send_shell, send_note, steer, follow_up and interrupt reach the runner as the fields they name', keywords_reach_the_runner)
 check('the keywords of a run\'s send_prompt, send_shell and send_note reach its input as the fields they name', keywords_reach_the_run)
 check('the keywords of the synchronous session reach the runner as the fields they name', keywords_reach_the_runner_from_synchronous_code)

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { join, resolve } from 'node:path'
-import { connect, MercuryWireError, run, type InputRow } from '../../sdk/src/index.ts'
+import { connect, defineAgent, MercuryWireError, run, schemaProblem, validate, type InputRow } from '../../sdk/src/index.ts'
 import { fixtureOutcomeRow, fixtureSessionRow, startFixtureServer, type Fixture, type FixtureMessage } from '../../sdk/src/testing.ts'
 import { PYTHON } from './runtime.ts'
 
@@ -42,6 +42,7 @@ await check('what a session sends that the wire does not take is refused unsent 
       await refused(session.send({ type: 'note', to: '', content: 'hi' }), EXPECTED.note, 'note', [''])
       await refused(session.send({ type: 'bogus' } as never), EXPECTED.bogus, 'bogus', [])
       await refused(session.send('x' as never), EXPECTED.text, undefined, [])
+      await refused(session.send(null as never), EXPECTED.text, undefined, [])
       assert.deepEqual(fixture.received.map(message => message.method), ['initialize'])
     } finally { await session.close() }
   } finally { await fixture.close() }
@@ -69,6 +70,21 @@ await check('what is received keeps the words of a line the package does not kno
     assert(failed.length === 1 && failed[0] instanceof MercuryWireError && !failed[0].sent && failed[0].message === EXPECTED.received, failed.map(String).join('\n'))
   } finally { await fixture.close() }
 })
+const long = 'v'.repeat(300)
+const CUT = `"${'v'.repeat(56)}…`
+await check('every value an issue quotes is cut at 60 characters: a type, a constant and a list that do not match, a row type, a schema type, the keys of a definition', async () => {
+  const quoting: string[] = [
+    validate({ type: 'integer' }, long)[0]!.message,
+    validate({ const: 'a' }, long)[0]!.message,
+    validate({ enum: ['a', 'b'] }, long)[0]!.message,
+    validate({ oneOf: [{ type: 'object', properties: { type: { const: 'a' } }, required: ['type'] }, { type: 'object', properties: { type: { const: 'b' } }, required: ['type'] }] }, { type: long })[0]!.message,
+    schemaProblem({ type: long })!,
+    await Promise.resolve().then(() => defineAgent({ [long]: 1 } as never)).then(() => '', (error: Error) => error.message),
+    await run({ mercury: ['node', '-e', ''], input: 'rows' }).send({ type: long } as never).then(() => '', (error: Error) => error.message),
+  ]
+  for (const words of quoting) assert(words.includes('…') && !words.includes('v'.repeat(58)), words)
+  for (const words of quoting.slice(0, 3)) assert(words.endsWith(`found ${CUT}`) || words.endsWith(`found string ${CUT}`), words)
+})
 const py = spawnSync(PYTHON, [join(root, 'scripts/sdk/python-sent-faults.py')], { cwd: root, env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1', PYTHONPATH: join(root, 'sdk-py/src') }, input: JSON.stringify(EXPECTED), encoding: 'utf8', timeout: 60000 })
 process.stdout.write(py.stdout)
 process.stderr.write(py.stderr)
@@ -77,4 +93,4 @@ if (failures.length > 0) {
   console.error(`FAIL these checks failed: ${JSON.stringify(failures)}; the words are written by paramsError and inputRowError in sdk/src/errors.ts and by params_error and input_row_error in sdk-py/src/mercury_cli_sdk/errors.py`)
   process.exit(1)
 }
-console.log('PASS params and input rows the wire does not take are refused unsent with the method or the row, the place and the value, the same words in both languages, and what is received keeps its own')
+console.log('PASS params and input rows the wire does not take are refused unsent with the method or the row, the place and the value cut at 60 characters, the same words in both languages, and what is received keeps its own')

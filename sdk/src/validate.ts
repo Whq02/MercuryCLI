@@ -10,8 +10,9 @@ const ASKED: Reading = { unlisted: () => true, listOfOne: false }
 const NO_FIELDS: ReadonlySet<string> = new Set()
 
 const typeWord = (value: unknown): string => (value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value)
-const clipped = (text: string): string => (text.length > 60 ? `${text.slice(0, 57)}…` : text)
-const found = (value: unknown): string => (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? `${typeof value} ${clipped(JSON.stringify(value))}` : typeWord(value))
+export const clipped = (text: string): string => (text.length > 60 ? `${text.slice(0, 57)}…` : text)
+export const quoted = (value: unknown): string => clipped(JSON.stringify(value) ?? String(value))
+const found = (value: unknown): string => (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? `${typeof value} ${quoted(value)}` : typeWord(value))
 
 function matchesType(type: string, value: unknown): boolean {
   switch (type) {
@@ -78,7 +79,7 @@ function check(schema: unknown, value: unknown, path: string, issues: Issue[], r
     if (record !== undefined && telling.length > 0 && !named.includes(true) && reading.unlisted(value) && telling.every(name => union.some(option => listedIn(option, name)!.some(literal => typeof literal === typeof record[name])))) return issues
     const discriminator = record?.type
     const nearest = attempts.filter((_, index) => named[index] || !named.includes(true)).reduce((best, attempt) => (attempt.length < best.length ? attempt : best))
-    issues.push({ path, message: `matches none of ${union.length} shapes${typeof discriminator === 'string' ? ` (type ${JSON.stringify(discriminator)})` : ''}: ${nearest.map(issue => `${issue.path || 'value'}: ${issue.message}`).join('; ')}` })
+    issues.push({ path, message: `matches none of ${union.length} shapes${typeof discriminator === 'string' ? ` (type ${quoted(discriminator)})` : ''}: ${nearest.map(issue => `${issue.path || 'value'}: ${issue.message}`).join('; ')}` })
     return issues
   }
   if (schema.type !== undefined) {
@@ -89,11 +90,11 @@ function check(schema: unknown, value: unknown, path: string, issues: Issue[], r
     }
   }
   if (schema.const !== undefined && !same(value, schema.const) && !(reading.listOfOne && typeof schema.const !== 'number' && typeof schema.const === typeof value)) {
-    issues.push({ path, message: `expected the constant ${JSON.stringify(schema.const)}, found ${JSON.stringify(value)}` })
+    issues.push({ path, message: `expected the constant ${JSON.stringify(schema.const)}, found ${quoted(value)}` })
     return issues
   }
   if (schema.enum !== undefined && !schema.enum.some(member => same(member, value)) && !(reading.unlisted(value) && schema.enum.every(member => typeof member === typeof value))) {
-    issues.push({ path, message: `expected one of ${schema.enum.map(item => JSON.stringify(item)).join(', ')}, found ${JSON.stringify(value)}` })
+    issues.push({ path, message: `expected one of ${schema.enum.map(item => JSON.stringify(item)).join(', ')}, found ${quoted(value)}` })
     return issues
   }
   if (typeof value === 'string') {

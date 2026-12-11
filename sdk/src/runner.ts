@@ -309,7 +309,8 @@ export class MercurySession implements AsyncIterable<StreamRow> {
     } }
   }
   async send(row: InputRow) {
-    if (row.type !== 'prompt') return this.request('queue/add', row)
+    const given: unknown = row
+    if (given === null || typeof given !== 'object' || row.type !== 'prompt') return this.request('queue/add', row)
     if (this.sessionId === null) throw new MercuryError('session is unclaimed; call claim() before prompting', null)
     if (row.schema !== undefined && !this.supports.perTurnSchema) throw unsupportedFeature('perTurnSchema', this.runnerVersion ?? 'unknown')
     const problem = row.schema === undefined ? undefined : schemaProblem(row.schema)
