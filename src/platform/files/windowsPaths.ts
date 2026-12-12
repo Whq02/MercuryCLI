@@ -3,9 +3,7 @@ import { flagEnv } from '../substrate/flagRegistry.js'
 import { subprocessEnv } from '../processes/subprocessEnv.js'
 import { writeSync } from 'node:fs'
 import { resolve, sep, win32 as pathWin32 } from 'node:path'
-
 import { hostEnv } from '../environment/hostEnv.js'
-
 import { releaseLauncherAltHoldNow } from '../../screen/renderer/launcherAltHold.js'
 
 import { logForDebugging } from '../logs/debugLog.js'
@@ -29,40 +27,36 @@ const CLASSIC_BASH_PATHS = [
   'C:\\Program Files (x86)\\Git\\bin\\bash.exe',
 ] as const
 
-function findExecutableCandidates(name: string): string[] {
-  const candidates: string[] = []
+function whereGit(): string {
   try {
-    const result = spawnSync('where.exe', [name], {
+    const result = spawnSync('where.exe', ['git'], {
       encoding: 'utf8',
       timeout: 5000,
       windowsHide: true,
       env: subprocessEnv(),
     })
-    if (result.status === 0 && !result.error && typeof result.stdout === 'string') {
-      const resolvedCwd = resolve(process.cwd()).toLowerCase()
-      const cwdPrefix = resolvedCwd.endsWith(sep) ? resolvedCwd : `${resolvedCwd}${sep}`
-      for (const line of result.stdout.split(/\r?\n/)) {
-        const entry = line.trim()
-        if (entry === '') continue
-        const resolvedEntry = resolve(entry).toLowerCase()
-        if (resolvedEntry === resolvedCwd || resolvedEntry.startsWith(cwdPrefix)) {
-          logForDebugging(`windowsPaths: skipping ${name} ${entry} (inside the working directory)`)
-          continue
-        }
-        candidates.push(entry)
-      }
-    }
+    if (result.status === 0 && !result.error && typeof result.stdout === 'string') return result.stdout
   } catch (error) {
     passedOver(error)
   }
+  return ''
+}
 
-  if (name === 'git') {
-    for (const fallback of CLASSIC_GIT_PATHS) {
-      if (pathExists(fallback)) candidates.push(fallback)
+function gitPaths(output: string, exists: (file: string) => boolean): string[] {
+  const candidates: string[] = []
+  const resolvedCwd = resolve(process.cwd()).toLowerCase()
+  const cwdPrefix = resolvedCwd.endsWith(sep) ? resolvedCwd : `${resolvedCwd}${sep}`
+  for (const line of output.split(/\r?\n/)) {
+    const entry = line.trim()
+    if (entry === '') continue
+    const resolvedEntry = resolve(entry).toLowerCase()
+    if (resolvedEntry === resolvedCwd || resolvedEntry.startsWith(cwdPrefix)) {
+      logForDebugging(`windowsPaths: skipping git ${entry} (inside the working directory)`)
+      continue
     }
+    candidates.push(entry)
   }
-
-  return candidates
+  return [...candidates, ...CLASSIC_GIT_PATHS.filter(exists)]
 }
 
 const GIT_TOOLCHAIN_FOLDERS: ReadonlySet<string> = new Set(['mingw64', 'mingw32', 'ucrt64', 'clang64', 'clangarm64', 'usr'])
@@ -103,40 +97,46 @@ export const GIT_BASH_REMEDY =
   'set MERCURY_GIT_BASH_PATH=<path to bash.exe> ' +
   '(for example C:\\Program Files\\Git\\bin\\bash.exe) if one is already installed, or turn the shell engine on.'
 
-function namedGitBash(): string | undefined {
-  const named = flagEnv('MERCURY_GIT_BASH_PATH')?.trim().replace(/^"(.*)"$/, '$1').trim()
-  return named !== undefined && named !== '' && !pathExists(named) && pathExists(`${named}.exe`) ? `${named}.exe` : named
-}
-
-export const installedGitBashes = memoizeWithLRU(
-  (): readonly string[] => gitBashCandidatePaths(findExecutableCandidates('git')).filter(pathExists),
-  () => {
-    const env = hostEnv()
-    return JSON.stringify([process.cwd(), env.PATH ?? env.Path, env.PATHEXT])
-  },
-  1,
-)
-
-export function locateGitBash(): GitBashLocation {
-  const override = namedGitBash()
-  if (override !== undefined && override !== '') {
-    if (pathExists(override)) return { path: override }
-    releaseLauncherAltHoldNow()
-    try {
-      writeSync(2, `Error: unable to find MERCURY_GIT_BASH_PATH at ${override} — the path does not exist.\n`)
-    } catch (error) {
-      passedOver(error)
-    }
-    process.exit(1)
+export function gitBashDiscovery({ search = whereGit, exists = pathExists } = {}) {
+  function namedGitBash(): string | undefined {
+    const named = flagEnv('MERCURY_GIT_BASH_PATH')?.trim().replace(/^"(.*)"$/, '$1').trim()
+    return named !== undefined && named !== '' && !exists(named) && exists(`${named}.exe`) ? `${named}.exe` : named
   }
-  const first = installedGitBashes()[0]
-  return first === undefined ? { absent: true } : { path: first }
+
+  const installedGitBashes = memoizeWithLRU(
+    (): readonly string[] => gitBashCandidatePaths(gitPaths(search(), exists)).filter(exists),
+    () => {
+      const env = hostEnv()
+      return JSON.stringify([process.cwd(), env.PATH ?? env.Path, env.PATHEXT])
+    },
+    1,
+  )
+
+  function locateGitBash(): GitBashLocation {
+    const override = namedGitBash()
+    if (override !== undefined && override !== '') {
+      if (exists(override)) return { path: override }
+      releaseLauncherAltHoldNow()
+      try {
+        writeSync(2, `Error: unable to find MERCURY_GIT_BASH_PATH at ${override} — the path does not exist.\n`)
+      } catch (error) {
+        passedOver(error)
+      }
+      process.exit(1)
+    }
+    const first = installedGitBashes()[0]
+    return first === undefined ? { absent: true } : { path: first }
+  }
+
+  function pinnedGitBash(): string | null {
+    const override = namedGitBash()
+    return override !== undefined && override !== '' && exists(override) ? override : null
+  }
+
+  return { locateGitBash, installedGitBashes, pinnedGitBash }
 }
 
-export function pinnedGitBash(): string | null {
-  const override = namedGitBash()
-  return override !== undefined && override !== '' && pathExists(override) ? override : null
-}
+export const { locateGitBash, installedGitBashes, pinnedGitBash } = gitBashDiscovery()
 
 export const windowsPathToPosixPath = memoizeWithLRU(
   win32ToPosixPath,
