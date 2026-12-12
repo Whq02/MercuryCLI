@@ -192,7 +192,10 @@ else if (args.join(' ') === 'serve status --json') {
   out(fs.existsSync(path) ? JSON.parse(fs.readFileSync(path)) : null)
 }
 else if (args.slice(0,3).join(' ') !== 'serve --bg --https=443') process.exit(2)
-else if (args[4] === 'off') fs.unlinkSync(path)
+else if (args[4] === 'off') {
+  if (fs.existsSync(path + '.hold') && fs.readFileSync(path + '.hold', 'utf8')) process.exit(1)
+  fs.unlinkSync(path)
+}
 else fs.writeFileSync(path, JSON.stringify({ TCP:{443:{HTTPS:true}}, Web:{[host+':443']:{ Handlers:{'/':{Proxy:args[3]}} }} }))
 if (args[1] === '--bg' && !args[4] && fs.existsSync(path + '.slow') && !fs.existsSync(path + '.resume')) {
   const watcher = fs.watch(require('node:path').dirname(path), () => {
@@ -255,6 +258,19 @@ async function pairFirst(origin: string, setUp: string) {
   const repeated = await pair(code)
   check('the code is single-use and the persistent cookie stays with the host and out of scripts', response.status === 204 && set.startsWith('mercury-phone-local=') && !set.includes('Secure') && !set.includes('Domain=') && ['HttpOnly','SameSite=Strict','Path=/'].every(part => set.includes(part)) && repeated.status === 401 && (await repeated.json() as {pair?:string}).pair === 'closed')
   return set.split(';')[0]!
+}
+
+async function awayClose(away: ReturnType<typeof awayFixtures>, enable: () => Promise<unknown>, close: () => Promise<DoorReply>) {
+  await enable()
+  writeFileSync(away.proxy + '.hold', 'keep')
+  const warning = async (state: string) => {
+    const result = await close()
+    const words = result.door?.leftBehind?.join(' ') ?? ''
+    check(`off with the local door ${state} reports the Tailscale address it could not remove`,
+      result.door?.state === 'closed' && existsSync(away.proxy) && words.includes(away.address) && words.includes('/phone off'))
+  }
+  await warning('open')
+  writeFileSync(away.proxy + '.hold', '')
 }
 
 async function awayChecks({origin,home,away,chat,session,setUp,act,check}: {
@@ -851,6 +867,8 @@ try {
   check('and a phone is welcomed in the epoch it knew', (await returned.heard('welcome'))?.epoch === welcome?.epoch)
   const unpairing = (await act('unpair', { device: 'proof-phone' })) as { removed?: boolean } | undefined
   check('a phone unpaired by the operator is hung up at once, and its cookie opens nothing more', unpairing?.removed === true && (await returned.closed()).code !== 0 && (await get(PAIRING_PATH)).status === 401 && (await phone(origin).refused()).status === 401, JSON.stringify(unpairing))
+  await awayClose(away, () => act('serve-on'), () => door('close'))
+  await door('open')
   const shut = await door('close')
   check('/phone off closes it: the verb answers closed and nothing listens', shut.door?.state === 'closed' && (await untilAsync(async () => !(await listens(port)), WAIT_MS, 50)), JSON.stringify(shut))
 

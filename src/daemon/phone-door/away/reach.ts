@@ -7,7 +7,7 @@ import { phoneFile } from './state.ts'
 
 type Serve = { address: string; login: string; addresses: readonly string[] }
 type Status = { state: 'off' | 'on' | 'busy' | 'unavailable' | 'consent'; address?: string; reason?: string; consent?: string }
-const owned = z.object({ address: z.string(), target: z.string() }).nullable()
+const owned = z.object({ address: z.string().regex(/^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.ts\.net$/), target: z.string().regex(/^http:\/\/127\.0\.0\.1:\d+$/) }).nullable()
 const machine = z.object({
   BackendState: z.literal('Running'),
   Self: z.object({ DNSName: z.string(), UserID: z.int().positive(), TailscaleIPs: z.array(z.string()) }),
@@ -56,8 +56,38 @@ async function mapping(address: string, target: string): Promise<'free' | 'match
   return 'matches'
 }
 
+const flags = ['serve', '--bg', '--https=443']
+const busy: Status = { state: 'busy', reason: 'Another service uses this address. Its settings were left alone.' }
+const savedMapping = (folder: string) => phoneFile(folder, 'serve.json', value => owned.parse(value), null)
+
+async function removeMapping(saved: ReturnType<typeof savedMapping>): Promise<Status> {
+  const previous = saved.get()
+  if (!previous) return { state: 'off' }
+  const { address, target } = previous
+  try {
+    const current = await mapping(address, target)
+    if (current === 'busy') return { ...busy, reason: `The Tailscale address ${address} has changed. Its settings were left alone.` }
+    if (current === 'matches') {
+      await run([...flags, target, 'off'])
+      if (await mapping(address, target) !== 'free') return { state: 'unavailable', address }
+    }
+    saved.set(null)
+    return { state: 'off' }
+  } catch (error) {
+    passedOver(error)
+    return { state: 'unavailable', address }
+  }
+}
+
+export async function closePhoneReach(folder: string): Promise<string | void> {
+  const result = await removeMapping(savedMapping(folder))
+  if (result.state === 'off') return
+  const reason = result.reason ?? `Its Tailscale address ${result.address} could not be removed. Start Tailscale, then type /phone and /phone off.`
+  return `The door is closed on this computer. ${reason}`
+}
+
 export function serveReach(door: Door, disconnected: () => void) {
-  const saved = phoneFile(door.folder, 'serve.json', value => owned.parse(value), null)
+  const saved = savedMapping(door.folder)
   let active: Serve | null = null
   let removeOrigin: (() => void) | undefined
   const switchTo = (next: Serve | null) => {
@@ -70,22 +100,9 @@ export function serveReach(door: Door, disconnected: () => void) {
     active = next
     removeOrigin = next ? door.ownOrigin(next.address) : undefined
   }
-  const busy: Status = { state: 'busy', reason: 'Another service uses this address. Its settings were left alone.' }
-  const flags = ['serve', '--bg', '--https=443']
   const update = async (action: 'on' | 'off' | 'status'): Promise<Status> => {
+    if (action === 'off') return removeMapping(saved)
     const previous = saved.get()
-    if (action === 'off') {
-      if (!previous) return { state: 'off' }
-      const { address, target } = previous
-      const current = await mapping(address, target)
-      if (current === 'busy') return busy
-      if (current === 'matches') {
-        await run([...flags, target, 'off'])
-        if (await mapping(address, target) !== 'free') return { state: 'unavailable', reason: 'Tailscale still reports this address. Check Serve status.' }
-      }
-      saved.set(null)
-      return { state: 'off' }
-    }
     const node = await self()
     const target = previous?.target ?? door.localOrigin
     if (previous && previous.address !== node.address) return busy
@@ -127,9 +144,9 @@ export function serveReach(door: Door, disconnected: () => void) {
   door.operatorAct('serve-status', () => request('status'))
   door.operatorAct('serve-off', () => request('off'))
   door.onEnd(async why => {
-    if (why === 'off') await request('off')
-    else await queue
+    await queue
     switchTo(null)
+    if (why === 'off') return closePhoneReach(door.folder)
   })
   const refresh = async () => {
     if (saved.get()) await request('status')
