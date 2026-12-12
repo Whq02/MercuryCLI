@@ -346,6 +346,12 @@ export function serveReach(door: Door, disconnected: () => void, port: number) {
     checking ??= confirm(active).finally(() => { checking = undefined })
     return checking
   }
+  function forSetup(): PhoneGlance['reach'] | undefined {
+    if (!enabled) return 'off'
+    if (last && Date.now() >= last.at && Date.now() - last.at < PHONE_GLANCE_MS) return last.reach
+    void glance()
+    return undefined
+  }
   void refresh()
-  return { refresh, confirmPairing, current: () => active }
+  return { refresh, confirmPairing, forSetup, current: () => active }
 }

@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import WebSocket from 'ws'
+import { pairPhones } from '../../src/daemon/phone-door/away/pairing.ts'
 import { openPhoneDoor } from '../../src/daemon/phone-door/door.ts'
 import { fenceOf, type Judged } from '../../src/daemon/phone-door/fence.ts'
 import { otherEndIsNamedHere } from '../../src/daemon/phone-door/otherEnd.ts'
@@ -314,6 +315,11 @@ async function pairFirst(origin: string, setUp: string) {
   check('the code is single-use and the persistent cookie stays with the host and out of scripts', response.status === 204 && set.startsWith('mercury-phone-local=') && !set.includes('Secure') && !set.includes('Domain=') && ['HttpOnly','SameSite=Strict','Path=/'].every(part => set.includes(part)) && repeated.status === 401 && (await repeated.json() as {pair?:string}).pair === 'closed')
   return set.split(';')[0]!
 }
+
+const setupOf = (address: string) => new URLSearchParams(new URL(address).hash.slice(1))
+const setupRead = (origin: string, setup: string | null, from = origin) => fetch(origin + '/phone/setup', {
+  method: 'POST', headers: { Origin: from, Host: new URL(from).host, 'Content-Type': 'application/json' }, body: JSON.stringify({ setup }),
+})
 
 async function awayClose(away: ReturnType<typeof awayFixtures>, enable: () => Promise<unknown>, close: () => Promise<DoorReply>) {
   await enable()
@@ -997,6 +1003,7 @@ try {
   {
     const lone = join(scratch, 'lone')
     mkdirSync(join(lone, 'daemon'), { recursive: true })
+    let now = Date.now()
     const parted = await openPhoneDoor({
       port: await freePort(),
       appDir: app,
@@ -1007,6 +1014,7 @@ try {
       profileName: 'lone',
       parts: [
         door => {
+          pairPhones(door, 443, () => now)
           door.onEnd(() => 'THE FIRST PART LEFT THIS BEHIND')
           door.onEnd(async () => undefined)
           door.onEnd(() => {
@@ -1020,6 +1028,23 @@ try {
       phoneStart: () => () => undefined,
       paired: () => undefined,
     })
+    const local = parted.localOrigin
+    const unused = setupOf(await parted.setUpAddress())
+    const key = unused.get('setup')
+    const before = await setupRead(local, key)
+    check('only the opening handle reads the three setup facts without a cookie, never the code', Boolean(key) && key !== unused.get('pair') && before.status === 200 && before.headers.get('cache-control') === 'no-store' && await before.text() === JSON.stringify({ reach: 'off', paired: false, expires: unused.get('expires') }) && (await setupRead(local, unused.get('pair'))).status === 404)
+    check('reading the setup page requires its own origin', (await setupRead(local, key, 'https://unrelated.invalid')).status === 403)
+    now = Date.parse(unused.get('expires')!)
+    check('expiry alone never claims a pairing: an unused handle and an unknown handle give the same 404', (await setupRead(local, key)).status === 404 && (await setupRead(local, '0'.repeat(32))).status === 404)
+    const used = setupOf(await parted.setUpAddress())
+    const redeem = () => fetch(local + PAIRING_PATH, { method: 'POST', headers: { Origin: local, 'Content-Type': 'application/json' }, body: JSON.stringify({ code: used.get('pair'), device: 'test' }) })
+    const claimed = await redeem()
+    const until = Date.parse(used.get('expires')!) + 5 * 60_000
+    now = until - 1
+    const last = await setupRead(local, used.get('setup'))
+    check('the successful receipt survives the code for just five minutes, without renewing the code', claimed.status === 204 && last.status === 200 && await last.text() === JSON.stringify({ reach: 'off', paired: true, expires: used.get('expires') }) && (await redeem()).status === 401)
+    now = until
+    check('the receipt closes at its five-minute boundary', (await setupRead(local, used.get('setup'))).status === 404)
     const left = await within(parted.end('off'), ['the door did not end'], 10_000)
     check('a door that ends says what each part left behind, and a part that throws or has not ended in three seconds is said not to have finished, never taken as done', JSON.stringify(left) === JSON.stringify(['THE FIRST PART LEFT THIS BEHIND', 'A part of the phone’s door did not finish closing.']), JSON.stringify(left))
   }
@@ -1262,6 +1287,11 @@ try {
     const pairWith = (code: string, device: string) => fetch(wordsAt + PAIRING_PATH, { method: 'POST', headers: { Origin: wordsAt, 'Content-Type': 'application/json' }, body: JSON.stringify({ device, code }) })
     const codeBefore = codeIn(retaken)
     const stale = await pairWith(codeBefore, 'pocket-phone')
+    const secondPage = setupOf(browserSaw())
+    const setupCalls = words.tailscale.calls()
+    const during = await setupRead(wordsAt, secondPage.get('setup'))
+    const ignored = await setupRead(wordsAt, setupOf(page).get('setup'))
+    check('the new opening supersedes its predecessor and reads shared reach without any fresh status command', during.status === 200 && await during.text() === JSON.stringify({ reach: 'ready', paired: false, expires: secondPage.get('expires') }) && ignored.status === 404 && words.tailscale.calls() === setupCalls)
     const fresh = await pairWith(secondCode, 'pocket-phone')
     const pocketCookie = (fresh.headers.get('set-cookie') ?? '').split(';')[0] ?? ''
     check(
@@ -1273,6 +1303,12 @@ try {
         stale.status === 401 && fresh.status === 204,
       JSON.stringify({ pairedSaid, stale: stale.status, fresh: fresh.status }),
     )
+    const receiptForCode = await setupRead(wordsAt, secondPage.get('setup'))
+    check('that opening alone reports success, not presence, without any device, account or list', receiptForCode.status === 200 && await receiptForCode.text() === JSON.stringify({ reach: 'ready', paired: true, expires: secondPage.get('expires') }))
+    words.tailscale.present('one')
+    const notLocal = await fetch(wordsAt + '/phone/setup', { method: 'POST', keepalive: false, headers: { Connection: 'close', Host: new URL(words.tailscale.address).host, Origin: words.tailscale.address, 'Content-Type': 'application/json' }, body: JSON.stringify({ setup: secondPage.get('setup') }) })
+    words.tailscale.present('none')
+    check('a valid setup handle cannot be read over Serve', notLocal.status === 403)
     const blind = typed('pair', words.at, NO_BROWSER)
     const blindCode = codeIn(blind)
     check(
@@ -1284,6 +1320,9 @@ try {
     )
     words.tailscale.become('stopped')
     const unreached = typed('pair', words.at)
+    const pendingSetup = setupOf(browserSaw())
+    const unread = await setupRead(wordsAt, pendingSetup.get('setup'))
+    check('a prior paired device is not a pairing on this code, and the latest unreachable reading is shared', unread.status === 200 && await unread.text() === JSON.stringify({ reach: 'unreachable', paired: false, expires: pendingSetup.get('expires') }) && (await setupRead(wordsAt, secondPage.get('setup'))).status === 404)
     const unreachedCode = codeIn(unreached)
     words.tailscale.become('running')
     check(
@@ -1297,6 +1336,8 @@ try {
     const toModel = fixture.requests.filter(request => codes.some(code => code !== '' && JSON.stringify(request).includes(code)))
     check('no pairing code is in any file under the home, nor in anything sent to a model', codes.length === 10 && holding.length === 0 && toModel.length === 0, JSON.stringify({ holding, toModel: toModel.length }))
 
+    const handles = [setupOf(page), secondPage, pendingSetup].map(params => params.get('setup'))
+    check('the independent setup handle reaches neither a file of the home nor any request to a model', handles.every(handle => handle && !files(join(words.at, 'home')).some(path => readFileSync(path).includes(handle)) && !fixture.requests.some(request => JSON.stringify(request).includes(handle))))
     const listedSaid = typed('unpair', words.at)
     check('/phone unpair alone lists the paired phones and says how to remove one', /^Paired: pocket-phone \(since .+\)\.\nType \/phone unpair and a phone’s name to remove it, as in \/phone unpair pocket-phone\.$/.test(listedSaid), listedSaid)
     const pocket = phone(wordsAt, wordsAt, pocketCookie)
@@ -1304,6 +1345,7 @@ try {
     const connected = await pocket.heard('directory')
     const unpairedSaid = typed('unpair pocket-phone', words.at)
     const cut = await pocket.closed()
+    check('unpair ends the setup handle at once', (await setupRead(wordsAt, pendingSetup.get('setup'))).status === 404)
     check(
       '/phone unpair with its name removes the phone, cuts its live connection at once, and says so',
       connected !== undefined && cut.code !== 0 &&
@@ -1313,6 +1355,15 @@ try {
       JSON.stringify({ connected: connected !== undefined, cut, unpairedSaid }),
     )
 
+    typed('pair', words.at)
+    const waitingConsent = setupOf(browserSaw())
+    unlinkSync(words.tailscale.proxy)
+    words.tailscale.become('consent')
+    typed('on', words.at)
+    const consent = await setupRead(wordsAt, waitingConsent.get('setup'))
+    check('a standing opening can report consent without exposing the consent URL', consent.status === 200 && await consent.text() === JSON.stringify({ reach: 'consent', paired: false, expires: waitingConsent.get('expires') }))
+    words.tailscale.become('running')
+    typed('on', words.at)
     writeFileSync(words.tailscale.proxy + '.hold', 'keep')
     const refusedOff = typed('off', words.at)
     const idleFrom = words.tailscale.calls()
