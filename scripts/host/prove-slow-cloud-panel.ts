@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
@@ -174,7 +175,7 @@ try {
     spawnSync('docker', ['stop', '-t', '1', box.container], { stdio: 'ignore' })
   })()
 
-  const out = join(box.work, 'panel.json'), cfg = join(box.work, 'panel.cfg.json')
+  const out = join(box.work, 'panel.json'), cfg = join(box.work, 'panel.cfg.json'), trace = join(box.work, 'submit-trace.jsonl')
   const sends: Send[] = [
     { requireAwait: true, awaitText: '↑↓', awaitPattern: BOOT_FACE_READY, awaitSettleTicks: 3, data: '\r' },
     gate('? for shortcuts', 'hello\r'),
@@ -249,13 +250,13 @@ try {
     gate('nothing was granted', '', 'unreachable'),
   ]
   writeFileSync(cfg, JSON.stringify({ argv: [node, dist], cwd: repo, cols: 150, rows: 50, total: 1500, sends, readyText: 'nothing was granted', readySettleTicks: 3, stableTicks: 3, out }))
-  const engine = spawn(driver.python, [captureEngineEntry(driver, REPO), cfg], { env, stdio: ['ignore', 'ignore', 'pipe'] })
+  const engine = spawn(driver.python, [captureEngineEntry(driver, REPO), cfg], { env: { ...env, MERCURY_SUBMIT_TRACE: trace }, stdio: ['ignore', 'ignore', 'pipe'] })
   let stderr = ''
   engine.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString('utf8') })
   const wall = setTimeout(() => { stderr += '\nthe capture wall was reached; the engine was killed'; engine.kill('SIGKILL') }, vshotBudgetMs(420_000))
   const status = await new Promise<number | null>(done => engine.on('exit', code => { clearTimeout(wall); done(code) }))
   reapDaemonFoldersSync([config])
-  const captured = existsSync(out) ? JSON.parse(readFileSync(out, 'utf8')) as { marks?: Array<{ label: string; grid: Grid }>; grid?: Grid } : null
+  const captured = existsSync(out) ? JSON.parse(readFileSync(out, 'utf8')) as { marks?: Array<{ label: string; grid: Grid }>; grid?: Grid; sendReceipts?: Array<{ ts: number }> } : null
   const marks = new Map(captured?.marks?.map(mark => [mark.label, textOf(mark.grid)]) ?? [])
   if (FRAMES) {
     mkdirSync(FRAMES, { recursive: true })
@@ -266,7 +267,22 @@ try {
   await stopped
   const frame = (name: string): string => marks.get(name) ?? ''
 
-  check('every key was delivered on the product’s own words', status === 0, `${stderr.slice(-900)} · a gate text never painted; rerun with --frames <dir> and read last.txt`)
+  const whereTheLastWriteWent = (): string => {
+    const receipts = captured?.sendReceipts ?? []
+    const written = receipts.at(-1)
+    if (written === undefined) return 'the drive wrote nothing'
+    const wrote = String(sends[receipts.length - 1]!.data ?? '')
+    const digest = createHash('sha256').update(wrote.replace(/\r$/, '')).digest('hex').slice(0, 8)
+    const traced = (existsSync(trace) ? readFileSync(trace, 'utf8') : '').split('\n').filter(Boolean).map(row => JSON.parse(row) as { at: number; site: string; len: number; digest: string })
+    const after = traced.filter(row => row.at >= written.ts)
+    const submits = after.filter(row => row.site === 'repl-onSubmit')
+    const submitted = submits.some(row => row.digest === digest) ? 'the composer submitted it' : submits.length > 0 ? `the composer submitted ${submits.map(row => `${row.len} characters`).join(' and ')}, not this line` : 'no submit ran'
+    const delivered = after.some(row => row.site === 'connector-deliver' && row.digest === digest) ? 'the connector delivered it' : 'the connector delivered nothing of it'
+    const composer = (captured?.grid ? textOf(captured.grid) : '').split('\n').filter(row => row.includes('❯')).pop()?.replace(/[│\s]+/g, ' ').trim() ?? 'no composer row'
+    const rows = after.slice(-8).map(({ at, site, len, digest: of, ...rest }) => `${site} +${at - written.ts} ms, ${len} characters ${of} ${JSON.stringify(rest)}`)
+    return `write ${receipts.length} of ${sends.length} was ${JSON.stringify(wrote)} (digest ${digest}): after it ${submitted} and ${delivered}; the composer on the last frame reads ${JSON.stringify(composer)}; the submit trace after that write, ${after.length} of ${traced.length} rows: ${rows.join(' | ') || 'none'}`
+  }
+  check('every key was delivered on the product’s own words', status === 0, status === 0 ? '' : `${whereTheLastWriteWent()} · ${stderr.slice(-900)} · a gate text never painted; rerun with --frames <dir> and read last.txt`)
   check('/cloud opens the panel: START with CI then Agent, RUNNERS, MY COMPUTERS with the saved box, MODAL and VAST.AI each saying what it rents and that no key is attached, MODE off', ['START · mode off', 'CI ', 'Agent ', 'RUNNERS · none yet', 'MY COMPUTERS · 1 Linux machine over SSH', 'proof', 'MODAL · no token — ↵ attaches one · rents a sandbox', 'VAST.AI · no key — ↵ attaches one · rents a machine', 'MODE · off'].every(words => frame('panel').includes(words)) && frame('panel').indexOf('CI ') < frame('panel').indexOf('Agent '), frame('panel'))
   const refusedFirst = resultHolding('no cloud CI grant')
   check('before any grant, mercury cloud ci from the session’s own shell is refused in words that name /cloud', refusedFirst.includes('The operator opens /cloud and chooses the CI row'), toolResults())
