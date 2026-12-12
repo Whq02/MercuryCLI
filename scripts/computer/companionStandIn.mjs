@@ -1,5 +1,6 @@
 import { appendFileSync, renameSync, writeFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
+import { registerSyncExit } from '../../src/platform/processes/syncExit.ts'
 
 const statePath = process.argv[2]
 const plan = process.env.PROOF_BAR_PLAN ?? 'quiet'
@@ -77,7 +78,7 @@ createInterface({ input: process.stdin }).on('line', row => {
   if (frame.type === 'stopped') quiet()
   if (frame.type === 'ended' || frame.type === 'close') process.exit(0)
 }).on('close', () => process.exit(0))
-process.on('exit', () => {
+registerSyncExit(() => {
   quiet()
   note({ exited: process.pid })
 })
