@@ -333,7 +333,7 @@ export class Cursor {
   }
 
   logicalLineStart(offset: number): number {
-    return this.text.lastIndexOf('\n', offset - 1) + 1
+    return offset > 0 ? this.text.lastIndexOf('\n', offset - 1) + 1 : 0
   }
 
   logicalLineEnd(offset: number): number {

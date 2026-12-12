@@ -46,5 +46,6 @@ async function check(label: string, draft: string, keys: string[], expected: str
 await check('Vim Esc and x remove one whole emoji', '😀', ['\x1b', 'x'], prompt)
 await check('an insertion keeps the caret after the grapheme it forms', '\u0301', ['\x1b[D', 'x', 'Q'], 'x\u0301Q')
 await check('Vim k keeps the display column after a wide character', 'aa\n語b', ['\x1b', 'k', 'i', 'Q'], 'aaQ')
+await check('Vim k reaches an empty first line', '\na', ['\x1b', 'k', 'i', 'Q'], '❯ Q')
 
 process.exitCode = failures ? 1 : 0
