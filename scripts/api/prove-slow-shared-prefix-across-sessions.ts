@@ -50,8 +50,9 @@ type ResponsesBoundary = { at: 'explicit breakpoint' | 'message ending' | 'initi
 
 function responsesBoundaries(road: string, body: Record<string, unknown>): { writes: ResponsesBoundary[]; lookups: ResponsesBoundary[]; input: number } {
   const items = Array.isArray(body.input) ? (body.input as ResponsesItem[]) : []
-  const prefix = createHash('sha256').update(JSON.stringify([road, body.model ?? '', body.instructions ?? '', body.tools ?? []]))
-  let tokens = estTok(body.instructions ?? '') + estTok(body.tools ?? [])
+  const instructions = body.model === 'gpt-6.3-astra' ? '' : body.instructions ?? ''
+  const prefix = createHash('sha256').update(JSON.stringify([road, body.model, body.prompt_cache_key, body.reasoning, instructions, body.tools]))
+  let tokens = estTok(instructions) + estTok(body.tools ?? [])
   const explicit: ResponsesBoundary[] = []
   const endings: ResponsesBoundary[] = []
   let developerBlock: ResponsesBoundary | undefined
@@ -86,7 +87,7 @@ function responsesBoundaries(road: string, body: Record<string, unknown>): { wri
   return {
     writes: [...explicit, implicit].filter(cacheable),
     lookups: [...explicit.slice(0, 2), ...explicit.slice(-50), implicit, ...endings.slice(-21, -1), developerBlock].filter(cacheable),
-    input: tokens,
+    input: tokens + (typeof body.instructions === 'string' && instructions === '' ? estTok(body.instructions) : 0),
   }
 }
 
@@ -126,7 +127,7 @@ const server = Bun.serve({
     if (request.method === 'GET') {
       if (path.endsWith('/v1/models')) {
         return Response.json({
-          data: ['gpt-6-sol', 'gpt-6.2-sol'].map(id => ({ id, supported_reasoning_levels: ['low', 'medium', 'high'], visibility: 'list', supported_in_api: true, context_window: 1_050_000 })),
+          data: ['gpt-6-sol', 'gpt-6.2-sol', 'gpt-6.3-astra'].map(id => ({ id, supported_reasoning_levels: ['low', 'medium', 'high'], visibility: 'list', supported_in_api: true, context_window: 1_050_000 })),
         })
       }
       if (path.includes('/api/v1/models')) {
@@ -385,6 +386,24 @@ try {
       check('openai-key: resuming s1 sends # Lineage and Scratchpad directory exactly once with s1 id', countOccurrences(res1Wire, '# Lineage') === 1 && countOccurrences(res1Wire, 'Scratchpad directory:') === 1 && res1Wire.includes(r1.sessionId), JSON.stringify({ lineage: countOccurrences(res1Wire, '# Lineage'), scratch: countOccurrences(res1Wire, 'Scratchpad directory:') }))
       check('openai-key: resuming s2 sends # Lineage and Scratchpad directory exactly once with s2 id (not s1)', r2.sessionId !== r1.sessionId && countOccurrences(res2Wire, '# Lineage') === 1 && countOccurrences(res2Wire, 'Scratchpad directory:') === 1 && res2Wire.includes(r2.sessionId) && !res2Wire.includes(`scratchpad/${r1.sessionId}`), JSON.stringify({ s1: r1.sessionId, s2: r2.sessionId, lineage: countOccurrences(res2Wire, '# Lineage'), scratch: countOccurrences(res2Wire, 'Scratchpad directory:') }))
     }
+  }
+
+  {
+    const model = 'gpt-6.3-astra'
+    const home = join(root, 'openai-lean')
+    mkdirSync(home, { recursive: true })
+    seedFirstRun(home, [project])
+    const env = { MERCURY_BARE: '1', OPENAI_API_KEY: 'proof-key-openai-not-real', MERCURY_OPENAI_API_BASE: `http://127.0.0.1:${server.port}/v1` }
+    const first = await runCli('openai-lean', 'start', home, model, [], env, 0)
+    const resumed = await runCli('openai-lean', 'resume', home, model, ['--resume', first.sessionId], env, 60_000)
+    const [start, next] = captured.filter(row => row.road === 'openai-lean')
+    const head = (body?: Record<string, unknown>) => (body?.input as ResponsesItem[] | undefined)?.[0]
+    const prefix = head(start?.body)
+    check('Astra on a lean key run keeps the base in developer input, not in uncached instructions, across resume',
+      first.status === 0 && resumed.status === 0 && start?.body.instructions === undefined && next?.body.instructions === undefined &&
+      prefix?.role === 'developer' && Boolean(prefix.content?.[0]?.text) && sha(prefix) === sha(head(next?.body)) &&
+      typeof start?.body.prompt_cache_key === 'string' && start.body.prompt_cache_key === next?.body.prompt_cache_key && (next?.cacheRead ?? 0) > 0,
+      JSON.stringify({ first, resumed, role: prefix?.role, instructions: Boolean(start?.body.instructions), read: next?.cacheRead }))
   }
 
   console.log('\n4. Gemini API key (gemini-4-neon, Interactions): two sessions 1 minute apart and resume')
