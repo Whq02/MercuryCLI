@@ -57,6 +57,18 @@ function check(label: string, ok: boolean, detail = ''): void {
 }
 
 {
+  const pair = ['replace.txt', 'remove.txt'].map(name => file(name, 'a\nb\nc'))
+  const [, [result]] = await toolVerdicts([
+    { calls: [load, ...pair.map(read)] },
+    { calls: rounds => [change(pair.map((path, i) => {
+      const edits = [{ old_string: 'b', new_string: '' }, { old_string: '\nc', new_string: i === 0 ? '\nC' : '' }]
+      return { ...member(path, rounds[0]![i + 1]!), edits: i === 0 ? edits : edits.reverse() }
+    }))] },
+  ], settings)
+  check('an adjacent edit owns an explicitly matched line break in either order', !!result?.said.includes('verified by reread') && disk(pair[0]!) === 'a\n\nC' && disk(pair[1]!) === 'a\n', `${JSON.stringify(pair.map(disk))} ${result?.said}`)
+}
+
+{
   const crlf = file('partial-crlf.txt', 'a\r\nb\r\nc\r\nd\r\n')
   const [[window], [answer]] = await toolVerdicts([
     { calls: [{ name: 'Read', input: { file_path: crlf, offset: 2, limit: 2 } }] },

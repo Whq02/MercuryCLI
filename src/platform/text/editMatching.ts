@@ -414,25 +414,22 @@ export async function preserveQuoteStyleForFile(
 }
 
 
-export function* exactEditRanges(
-  text: string,
-  oldString: string,
-  newString: string,
-  replaceAll = false,
-): Generator<{ at: number; end: number }> {
+export function* exactEditHits(text: string, oldString: string, replaceAll = false) {
   if (oldString === '') return
-  const removeLines = newString === '' && !oldString.endsWith('\n') && /[^ \t]/.test(oldString)
   let at = text.indexOf(oldString)
   while (at !== -1) {
-    let end = at + oldString.length
+    const end = at + oldString.length
     const next = replaceAll ? text.indexOf(oldString, end) : -1
-    if (removeLines && (at === 0 || text[at - 1] === '\n' || (at === 1 && text[0] === '\uFEFF'))) {
-      const width = text[end] === '\n' ? 1 : text.startsWith('\r\n', end) ? 2 : 0
-      if (next === -1 || end + width <= next) end += width
-    }
-    yield { at, end }
+    yield { at, end, next: next < 0 ? text.length : next }
     at = next
   }
+}
+
+export function deletionEnd(text: string, at: number, end: number, next: number): number {
+  if (at !== 0 && text[at - 1] !== '\n' && !(at === 1 && text[0] === '\uFEFF')) return end
+  const width = text[end] === '\n' ? 1 : text.startsWith('\r\n', end) ? 2 : 0
+  if (width === 0 || end + width > next || text[end - 1] === '\n') return end
+  return /[^ \t]/.test(text.slice(at, end)) ? end + width : end
 }
 
 export function applyEditToFile(
@@ -444,9 +441,9 @@ export function applyEditToFile(
   if (newString === '') {
     let kept = ''
     let cursor = 0
-    for (const { at, end } of exactEditRanges(originalContent, oldString, newString, replaceAll)) {
+    for (const { at, end, next } of exactEditHits(originalContent, oldString, replaceAll)) {
       kept += originalContent.slice(cursor, at)
-      cursor = end
+      cursor = deletionEnd(originalContent, at, end, next)
     }
     return kept + originalContent.slice(cursor)
   }

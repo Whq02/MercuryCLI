@@ -6,7 +6,7 @@ import { detectLineEndingsForString, LOSSY_DECODE_MESSAGE } from '../../../platf
 import { sha256Hex } from '../../../platform/primitives/hash.js'
 import { controlCharacterPathRefusal, expandPath } from '../../../platform/files/path.js'
 import { foldCaseInsensitivePath } from '../../../platform/host-os/paths.js'
-import { exactEditRanges } from '../../../platform/text/editMatching.js'
+import { deletionEnd, exactEditHits } from '../../../platform/text/editMatching.js'
 import type { OwnerKey } from '../../../engine/run-owner/ownerKey.js'
 import {
   CHANGESET_BOUNDS,
@@ -161,11 +161,14 @@ function placeEdits(
       failures.push(`edit ${i + 1}: ${outcome.message}`)
       return
     }
-    for (const { at, end } of exactEditRanges(body, outcome.actual, outcome.replacement, edit.replace_all)) {
+    for (const { at, end } of exactEditHits(body, outcome.actual, edit.replace_all)) {
       placements.push({ edit: i + 1, at, end, replacement: outcome.replacement })
     }
   })
   placements.sort((a, b) => a.at - b.at || a.edit - b.edit)
+  for (const [i, placement] of placements.entries()) {
+    if (placement.replacement === '') placement.end = deletionEnd(body, placement.at, placement.end, placements[i + 1]?.at ?? body.length)
+  }
   const starts = lineStartsOf(body)
   const lines = (p: EditPlacement): string => {
     const start = lineAtOffset(starts, p.at)
