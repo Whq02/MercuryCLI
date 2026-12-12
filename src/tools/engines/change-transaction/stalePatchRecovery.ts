@@ -74,6 +74,9 @@ export function recoverStaleHunks(opts: {
     const ctxAbove = Math.min(RELOCATION_CONTEXT_LINES, relStart)
     const ctxBelow = Math.min(RELOCATION_CONTEXT_LINES, snapLines.length - 1 - relEnd)
     const needle = snapLines.slice(relStart - ctxAbove, relEnd + ctxBelow + 1)
+    if (findBlockOccurrences(snapLines, needle).length !== 1) {
+      return { ok: false, reason: `hunk ${i + 1} (lines ${h.lines}): the anchored text is not unique in the original snapshot — re-read before editing` }
+    }
     const hits = findBlockOccurrences(curLines, needle)
     if (hits.length === 0) {
       return {

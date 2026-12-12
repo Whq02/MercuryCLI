@@ -42,5 +42,18 @@ function check(label: string, ok: boolean, detail = ''): void {
   check('ChangeSet deletes the same text as Edit', !!set?.said.includes('anchor: fa:') && disk(both) === '\n', set?.said)
 }
 
+{
+  const repeated = file('repeated.txt', 'a\na\na\na')
+  const shorter = 'a\na\na'
+  const [, [answer]] = await toolVerdicts([
+    { calls: [load, read(repeated)] },
+    { calls: rounds => {
+      writeFileSync(repeated, shorter)
+      return [change([{ ...member(repeated, rounds[0]![1]!), hunks: [{ lines: '1', replace: 'b' }] }])]
+    } },
+  ], settings)
+  check('relocation requires unique context in the original snapshot too', !!answer?.said.includes('stale-anchor') && disk(repeated) === shorter, answer?.said)
+}
+
 console.log(`text edits: ${failures} failed`)
 process.exit(failures ? 1 : 0)
