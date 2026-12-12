@@ -1,5 +1,6 @@
 import { z } from 'zod/v4'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
+import { formatSecondsShort } from '../../platform/text/format.js'
 import { ASSISTANT_MESSAGE_ERRORS, type AssistantMessageError } from '../message-shapes/message.js'
 import type { Continue, Terminal } from '../turn-entry/transitions.js'
 import type { TurnCutKind } from '../message-shapes/turnCut.js'
@@ -78,8 +79,7 @@ export const ERROR_CLASSES = [
 export type ErrorClass = (typeof ERROR_CLASSES)[number]
 
 export function secondsWord(ms: number): string {
-  const seconds = ms / 1000
-  return Number.isInteger(seconds) ? `${seconds}s` : `${seconds.toFixed(1)}s`
+  return formatSecondsShort(ms, { hideTrailingZeros: ms % 1000 === 0 })
 }
 
 export const HOOK_ENDING_CLASSES = ['cancelled', 'timed_out', 'exit', 'spawn', 'answer'] as const

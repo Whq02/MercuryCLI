@@ -21,7 +21,7 @@ import type { Tools } from '../../tools/kit/tool.js'
 import { safeSearchOrReadClassification } from '../../tools/kit/tool.js'
 import { viewMethodOf, viewUserFacingName } from './registry.js'
 import { buildNestedLookups } from '../../engine/messages/lookups.js'
-import { formatTokens } from '../../platform/text/format.js'
+import { formatSecondsShort, formatTokens } from '../../platform/text/format.js'
 import { getTokenCountFromUsage } from '../../engine/context-window/tokenUsage.js'
 import type { ApiUsage, ToolResultBlockParam } from '../../engine/message-shapes/wire.js'
 import { isRecord } from '../../platform/primitives/isRecord.js'
@@ -61,13 +61,7 @@ function ExpandHint({ parens }: { parens?: boolean }): React.ReactNode {
 }
 
 function formatDuration(ms: number): string {
-  if (ms >= 60_000) {
-    const minutes = Math.floor(ms / 60_000)
-    const seconds = Math.round((ms % 60_000) / 1000)
-    return `${minutes}m ${seconds}s`
-  }
-  if (ms >= 1000) return `${(ms / 1000).toFixed(1)}s`
-  return `${ms}ms`
+  return ms >= 1000 ? formatSecondsShort(ms) : `${ms}ms`
 }
 
 function pluralise(count: number, noun: string): string {

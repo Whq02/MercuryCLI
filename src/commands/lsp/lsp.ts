@@ -1,5 +1,6 @@
 import { getInitializationStatus, getLspServerManager, reinitializeLspServerManager, waitForInitialization } from '../../integrations/lsp/serverManagerLifecycle.js'
 import type { LSPStopResult } from '../../integrations/lsp/LSPClient.js'
+import { formatSecondsShort } from '../../platform/text/format.js'
 import type { LocalCommandCall } from '../catalogue/command.js'
 
 const USAGE = 'Usage: `/lsp status` lists the language servers of this workspace · `/lsp restart [<server>]` restarts one of them, or all of them.'
@@ -12,7 +13,7 @@ function notRunning(): string {
 }
 
 function stopWords(stop: LSPStopResult): string {
-  if (stop.outcome === 'killed') return `killed after ${(stop.elapsedMs / 1000).toFixed(1)} s`
+  if (stop.outcome === 'killed') return `killed after ${formatSecondsShort(stop.elapsedMs, { space: true })}`
   return stop.exitCode === 0 ? 'exited cleanly' : stop.exitCode !== null ? `exited with code ${stop.exitCode}` : 'stopped'
 }
 

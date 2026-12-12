@@ -1,7 +1,7 @@
+import { formatSecondsShort } from '../../platform/text/format.js'
 
 export function deadlineSecondsLabel(ms: number): string {
-  const seconds = ms / 1000
-  return `${Number.isInteger(seconds) ? seconds : Number(seconds.toFixed(1))}s`
+  return formatSecondsShort(ms, { hideTrailingZeros: true })
 }
 
 export function isDeadlineBreach(error: unknown): boolean {

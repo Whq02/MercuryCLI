@@ -17,8 +17,12 @@ export function formatFileSize(bytes: number): string {
 }
 
 
-export function formatSecondsShort(ms: number): string {
-  return `${(ms / 1000).toFixed(1)}s`
+export function formatSecondsShort(ms: number, options?: { space?: boolean; hideTrailingZeros?: boolean }): string {
+  if (ms >= 60_000) return formatDuration(ms)
+  const tenths = Math.round(ms / 100)
+  if (tenths === 600) return formatDuration(60_000)
+  const seconds = tenths / 10
+  return `${options?.hideTrailingZeros ? seconds : seconds.toFixed(1)}${options?.space ? ' ' : ''}s`
 }
 
 export function formatDuration(

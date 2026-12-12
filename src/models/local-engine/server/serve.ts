@@ -1,3 +1,4 @@
+import { formatSecondsShort } from '../../../platform/text/format.js'
 import { execFile, type ChildProcess } from 'node:child_process'
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, request as httpRequest, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
@@ -798,6 +799,6 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
       : fit.placement === 'gpu-cpu'
         ? `${ENGINE_BACKEND_WORDS[fit.backend]} + CPU${offloadedLayers !== undefined ? ` (${offloadedLayers.offloaded}/${offloadedLayers.total} layers on GPU)` : ''}`
         : ENGINE_BACKEND_WORDS[fit.backend]
-  say(`serving ${name} at http://${args.host}:${args.port}/v1 (Mercury's engine: ${llamaCppWords(llama)} on ${placedWords}; context: ${served}; prompt cache: ${launchLine.promptCacheGib} GiB; loaded in ${((Date.now() - begun) / 1000).toFixed(1)}s)`)
+  say(`serving ${name} at http://${args.host}:${args.port}/v1 (Mercury's engine: ${llamaCppWords(llama)} on ${placedWords}; context: ${served}; prompt cache: ${launchLine.promptCacheGib} GiB; loaded in ${formatSecondsShort(Date.now() - begun)})`)
   return new Promise<number>(() => undefined)
 }

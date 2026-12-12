@@ -4,6 +4,7 @@ import { parse as parseJsonc, type ParseError as JsoncParseError } from 'jsonc-p
 import { roughTokenCountEstimation } from '../../engine/context-window/roughTokenEstimation.js'
 import { forcedRuntimeForVendor } from '../../models/hosting/compute/runtime.js'
 import { toPosixSeparators } from '../../platform/host-os/paths.js'
+import { formatSecondsShort } from '../../platform/text/format.js'
 import { sha256Hex } from '../../platform/primitives/hash.js'
 import { isRecord } from '../../platform/primitives/isRecord.js'
 import { projectLocalPath } from '../../platform/settings/projectConfig.js'
@@ -1498,7 +1499,7 @@ function extractFailingTestName(line: string): string | null {
 function formatSeconds(ms: number): string {
   if (!Number.isFinite(ms) || ms < 0) return '0s'
   if (ms < 1000) return `${Math.round(ms)}ms`
-  return `${(ms / 1000).toFixed(1)}s`
+  return formatSecondsShort(ms)
 }
 
 function formatUsd(usd: number): string {

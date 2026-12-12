@@ -1,3 +1,4 @@
+import { formatSecondsShort } from '../../platform/text/format.js'
 import { execFile, spawn } from 'node:child_process'
 import { closeSync, existsSync, mkdirSync, openSync, realpathSync } from 'node:fs'
 import { homedir, totalmem } from 'node:os'
@@ -225,6 +226,6 @@ export function num(v: unknown): number | undefined {
 }
 
 export function seconds(ms: number): string {
-  const s = ms / 1000
-  return `${s >= 10 ? Math.round(s) : s.toFixed(1)} s`
+  const whole = ms >= 10_000
+  return formatSecondsShort(whole ? Math.round(ms / 1000) * 1000 : ms, { space: true, hideTrailingZeros: whole })
 }

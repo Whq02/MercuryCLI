@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { extname, join } from 'node:path'
+import { formatSecondsShort } from '../../platform/text/format.js'
 
 import type { LSPServerInstance, LspStartFailure } from './LSPServerInstance.js'
 import { lspLedgerNow } from './failureLedger.js'
@@ -79,8 +80,7 @@ function typecheckCommand(cwd: string): string {
 }
 
 function secondsOf(ms: number): string {
-  const seconds = ms / 1000
-  return `${Number.isInteger(seconds) ? seconds : seconds.toFixed(1)} s`
+  return formatSecondsShort(ms, { space: true, hideTrailingZeros: ms % 1000 === 0 })
 }
 
 function mentionsMissingTypescript(message: string): boolean {

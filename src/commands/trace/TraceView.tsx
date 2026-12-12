@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { formatSecondsShort } from '../../platform/text/format.js'
 import { Box, Text, useInput } from '../../screen/themedRenderer.js'
 import { pokeVitals, useVitals } from '../../screen/app-state/vitalsBus.js'
 import { aggregateByTool, aggregateVelocity, sessionTraceSnapshot } from '../../screen/cockpit-gauges/index.js'
@@ -38,7 +39,7 @@ function clock(ts: unknown): string {
 function fmtDuration(ms: unknown): string {
   if (typeof ms !== 'number' || !Number.isFinite(ms)) return ''
   if (ms < 1000) return `${Math.round(ms)}ms`
-  return `${(ms / 1000).toFixed(1)}s`
+  return formatSecondsShort(ms)
 }
 
 function fmtIdle(sec: number): string {
@@ -196,7 +197,7 @@ function FrictionSection(): React.ReactNode {
     'screen-switch': 'screen switch',
     'picker-open': 'picker open',
   }
-  const ms = (v: number): string => (v >= 1000 ? `${(v / 1000).toFixed(1)}s` : `${Math.round(v)}ms`)
+  const ms = fmtDuration
   return (
     <>
       <SectionHeader>friction</SectionHeader>

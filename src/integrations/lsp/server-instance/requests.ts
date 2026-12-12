@@ -1,6 +1,7 @@
 import { CancellationTokenSource } from 'vscode-jsonrpc'
 
 import { sleep } from '../../../platform/async/sleep.js'
+import { formatSecondsShort } from '../../../platform/text/format.js'
 import { currentLspAbortSignal, noteLspRequestFault } from '../lspAbort.js'
 import type { ScopedLspServerConfig } from '../types.js'
 import type { LspServerRecord } from './record.js'
@@ -13,7 +14,7 @@ const TRANSIENT_BASE_DELAY_MS = 500
 
 function timedOutRequest(method: string, server: string, budgetMs: number): Error {
   const error = new Error(
-    `LSP request ${method} to server ${server} got no answer within ${(budgetMs / 1000).toFixed(1)}s — the request was cancelled; the server may be busy with a large project`,
+    `LSP request ${method} to server ${server} got no answer within ${formatSecondsShort(budgetMs)} — the request was cancelled; the server may be busy with a large project`,
   )
   error.name = 'LspRequestTimeout'
   return error
