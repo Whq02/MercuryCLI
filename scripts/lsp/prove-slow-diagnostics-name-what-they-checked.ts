@@ -128,13 +128,17 @@ try {
   if (existsSync(join(localBin, process.platform === 'win32' ? 'tsc.cmd' : 'tsc'))) {
     const [, [denied]] = await toolVerdicts([{ calls: [search] }, { calls: [checkProject(types)] }], { cwd: project, argv: ['--sovereign', '--block-tools', 'Bash(tsc *)'], env: checkEnv })
     check('a Bash deny rule stops the project compiler even in sovereign mode', !!denied && /not run/i.test(denied.said) && /denied|refused|blocked|not allowed/i.test(denied.said) && !denied.said.includes('TS2322'), denied?.said)
-    const [, , [tsc], [record]] = await toolVerdicts([
+    writeFileSync(join(project, 'tsconfig.json'), JSON.stringify({ files: ['ok.ts'] }))
+    writeFileSync(join(project, 'ok.ts'), 'export const ok = 1\n')
+    const [, , [tsc], [record], [empty]] = await toolVerdicts([
       { calls: [search] },
       { calls: [{ name: 'Write', input: { file_path: join(project, 'changed.txt'), content: 'changed' } }] },
-      { calls: [checkProject(types)] },
+      { calls: [{ name: 'LspRead', input: { operation: 'check', filePath: join(types, 'tsconfig.json') } }] },
       { calls: [{ name: 'Transaction', input: { op: 'status' } }] },
+      { calls: [{ name: 'LspRead', input: { operation: 'check', paths: [''] } }] },
     ], { cwd: project, argv: ['--sovereign'], env: checkEnv })
-    check('project check names tsc and reports its original code and position', !!tsc && tsc.said.includes('tsc -p tsconfig.json --noEmit --pretty false') && tsc.said.includes('error: types/a.ts:2:14 tsc TS2322'), tsc?.said)
+    check('an empty check path does not run the root compiler', !!empty && empty.refused && empty.said.includes('non-empty project path'), empty?.said)
+    check('filePath selects the red TypeScript child even with a green root', !!tsc && tsc.said.includes('tsc -p tsconfig.json --noEmit --pretty false') && tsc.said.includes('error: types/a.ts:2:14 tsc TS2322'), tsc?.said)
     check('a failed checker reaches the transaction as a red check', !!record && record.said.includes('tsc') && /RED|failed/.test(record.said), record?.said)
   } else noteProofSkip('workspace-diagnostics', 'tsc is not installed; the TypeScript project checker is not driven')
   if (Bun.which('cargo') && Bun.which('rustc')) {

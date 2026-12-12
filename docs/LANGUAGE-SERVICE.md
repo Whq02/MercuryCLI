@@ -74,8 +74,9 @@ Positions use the 1-based `line` and `character` that Read shows.
   remain. Set `limit` to request a smaller page of up to 200 files. Repeat
   the same paths with that cursor. A partial result starts
   with counts of checked and missed files; earlier batches are not repeated.
-- `check` runs the project checker in each directory named by `paths` (the
-  current directory by default). It uses the local `tsc` with `tsconfig.json`
+- `check` runs the project checker for `filePath` or `paths` (project roots or
+  manifests, defaulting to the current directory when both are omitted).
+  It uses the local `tsc` with `tsconfig.json`
   and no emit, or build mode for references, and `cargo check --workspace
   --all-targets` for Rust. It names each command, its directory and any
   checks it could not run. Builds can run project code and write output.
