@@ -1,4 +1,5 @@
 use crate::{Event, Line, Request, TEXT_LIMIT};
+use std::collections::{BTreeMap, VecDeque};
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Trigger {
@@ -186,12 +187,55 @@ impl Glide {
     }
 }
 
-pub struct Pending {
-    id: u64,
-    pub text: String,
-    pub accepted: bool,
+#[derive(Default)]
+pub struct Outbox {
+    latest: u64,
+    waiting: BTreeMap<u64, String>,
+    delivered: Option<String>,
+    refused: VecDeque<String>,
     until: f64,
 }
+
+impl Outbox {
+    fn send(&mut self, text: String, now: f64) -> Event {
+        self.latest += 1;
+        self.waiting.insert(self.latest, text.clone());
+        self.delivered = None;
+        self.until = now + 2.2;
+        Event::Send { id: self.latest, text }
+    }
+
+    fn accept(&mut self, id: u64, now: f64) {
+        if let Some(text) = self.waiting.remove(&id)
+            && id == self.latest
+        {
+            self.delivered = Some(text);
+            self.until = now + 1.8;
+        }
+    }
+
+    fn refuse(&mut self, id: u64) {
+        if let Some(text) = self.waiting.remove(&id) {
+            self.refused.push_back(text);
+        }
+    }
+
+    pub fn latest(&self) -> Option<(&str, bool)> {
+        match self.delivered.as_deref() {
+            Some(text) => Some((text, true)),
+            None => self.waiting.get(&self.latest).map(|text| (text.as_str(), false)),
+        }
+    }
+
+    pub fn not_sent(&self) -> Option<&str> {
+        self.refused.front().map(String::as_str)
+    }
+
+    fn retry(&mut self) -> Option<Field> {
+        self.refused.pop_front().map(|text| Field { caret: text.len(), anchor: text.len(), text })
+    }
+}
+
 struct Press {
     at: Point,
     origin: Point,
@@ -203,6 +247,7 @@ struct Press {
 enum Target {
     Stop,
     Send,
+    Retry,
     Bar,
 }
 
@@ -222,10 +267,12 @@ pub struct Scene {
     pub access: bool,
     pub field: Field,
     pub lines: Vec<Line>,
-    pub pending: Option<Pending>,
+    pub outbox: Outbox,
+    pub failed: Glide,
+    pub retry_area: Option<[f64; 4]>,
+    drafts: VecDeque<Field>,
     pub events: Vec<Event>,
     home: Point,
-    last_id: u64,
     shortcut: Shortcut,
     press: Option<Press>,
     last_pointer: Option<Point>,
@@ -266,10 +313,12 @@ impl Scene {
             access,
             field: Field::default(),
             lines: Vec::new(),
-            pending: None,
+            outbox: Outbox::default(),
+            failed: Glide::at(0.),
+            retry_area: None,
+            drafts: VecDeque::new(),
             events: Vec::new(),
             home,
-            last_id: 0,
             shortcut: Shortcut::default(),
             press: None,
             last_pointer: None,
@@ -277,16 +326,32 @@ impl Scene {
         }
     }
 
-    fn editing(&mut self, open: bool) {
-        if open == self.open {
+    fn open_field(&mut self, retry: bool) {
+        if self.open && !retry {
             return;
         }
-        self.open = open;
-        self.events.push(Event::Editing { active: open });
+        if let Some(next) = self.outbox.retry().or_else(|| self.drafts.pop_front()) {
+            let draft = std::mem::replace(&mut self.field, next);
+            if !draft.text.is_empty() {
+                self.drafts.push_back(draft);
+            }
+            self.retry_area = None;
+        }
+        if !self.open {
+            self.open = true;
+            self.events.push(Event::Editing { active: true });
+        }
+    }
+
+    fn close_field(&mut self) {
+        if self.open {
+            self.open = false;
+            self.events.push(Event::Editing { active: false });
+        }
     }
 
     pub fn input_lost(&mut self) {
-        self.editing(false);
+        self.close_field();
         self.access = false;
         self.changed = true;
         self.press = None;
@@ -298,14 +363,19 @@ impl Scene {
             return;
         }
         let text = std::mem::take(&mut self.field).text;
-        self.last_id += 1;
-        self.events.push(Event::Send { id: self.last_id, text: text.clone() });
-        self.pending = Some(Pending { id: self.last_id, text, accepted: false, until: now + 2.2 });
+        self.events.push(self.outbox.send(text, now));
         self.sent = Glide::at(0.);
-        self.editing(false);
+        self.close_field();
     }
 
     fn hit(&self, point: Point) -> Option<Target> {
+        if let Some([left, top, width, height]) = self.retry_area {
+            let radius = height / 2.;
+            let dx = point.0 - point.0.clamp(left + radius, left + width - radius);
+            if dx.hypot(point.1 - top - radius) <= radius {
+                return Some(Target::Retry);
+            }
+        }
         let x = point.0 - self.x.value;
         let y = point.1 - self.y.value;
         let extra = self.fold.value.max(0.);
@@ -330,7 +400,8 @@ impl Scene {
             match press.target {
                 Target::Stop => self.stop_ink.target = 0.,
                 Target::Send => self.submit(now),
-                Target::Bar => self.editing(true),
+                Target::Bar => self.open_field(false),
+                Target::Retry => self.open_field(true),
             }
             return;
         }
@@ -365,13 +436,17 @@ impl Scene {
                     return false;
                 }
                 if self.shortcut.pressed(key, down, now) {
-                    self.editing(!self.open);
+                    if self.open {
+                        self.close_field();
+                    } else {
+                        self.open_field(false);
+                    }
                 }
                 false
             }
             Input::Key(key) if self.open => {
                 match key {
-                    Key::Close => self.editing(false),
+                    Key::Close => self.close_field(),
                     Key::Send => self.submit(now),
                     key => self.field.edit(key),
                 }
@@ -379,7 +454,7 @@ impl Scene {
             }
             Input::Down(at) => {
                 let Some(target) = self.hit(at) else {
-                    self.editing(false);
+                    self.close_field();
                     return false;
                 };
                 if target == Target::Stop {
@@ -438,7 +513,7 @@ impl Scene {
             Request::Held { active } => {
                 self.active = active;
                 if !active {
-                    self.editing(false);
+                    self.close_field();
                     self.press = None;
                     self.shortcut = Shortcut::default();
                 } else {
@@ -448,23 +523,8 @@ impl Scene {
             Request::Stopped { applied } => {
                 self.stop_ink.target = if applied { 1. } else { 0. };
             }
-            Request::Accepted { id } => {
-                if let Some(p) = &mut self.pending
-                    && p.id == id
-                    && !p.accepted
-                {
-                    p.accepted = true;
-                    p.until = now + 1.8;
-                }
-            }
-            Request::Refused { id } => {
-                if self.pending.as_ref().is_some_and(|p| p.id == id && !p.accepted) {
-                    if let Some(p) = self.pending.take() {
-                        self.field.edit(Key::Text(p.text));
-                    }
-                    self.editing(self.active && self.access);
-                }
-            }
+            Request::Accepted { id } => self.outbox.accept(id, now),
+            Request::Refused { id } => self.outbox.refuse(id),
             _ => return false,
         }
         true
@@ -482,11 +542,16 @@ impl Scene {
         };
         let near = self.last_pointer.is_some_and(|p| (p.0 - self.x.value - 220.).abs() < 290. && (p.1 - self.y.value - 22.).abs() < 92.);
         self.glow.target = if self.open || near || self.press.is_some() { 1. } else { 0. };
-        self.sent.target = if !self.open && self.pending.as_ref().is_some_and(|p| now < p.until) { 1. } else { 0. };
-        let mut running = self.glow.advance(dt, 19.) | self.fold.advance(dt, 32.) | self.sent.advance(dt, 34.) | self.stop_ink.advance(dt, 30.);
+        self.sent.target = if !self.open && self.outbox.latest().is_some() && now < self.outbox.until { 1. } else { 0. };
+        self.failed.target = if self.outbox.not_sent().is_some() { 1. } else { 0. };
+        let mut running = self.failed.advance(dt, 30.)
+            | self.glow.advance(dt, 19.)
+            | self.fold.advance(dt, 32.)
+            | self.sent.advance(dt, 34.)
+            | self.stop_ink.advance(dt, 30.);
         if !self.press.as_ref().is_some_and(|p| p.dragged) {
             running |= self.x.advance(dt, 20.) | self.y.advance(dt, 20.);
         }
-        if running { Some(1. / 120.) } else { self.pending.as_ref().map(|p| p.until - now).filter(|left| *left > 0.) }
+        if running { Some(1. / 120.) } else { self.outbox.latest().map(|_| self.outbox.until - now).filter(|left| *left > 0.) }
     }
 }

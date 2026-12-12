@@ -71,7 +71,8 @@ impl Letters {
             CGContextScaleCTM(ctx.0, scale, scale);
             CGContextClipToRect(ctx.0, CGRect::new(CGPoint::new(label.left, y - 11.), CGSize::new(label.right - label.left, 22.)));
             CGContextSetTextPosition(ctx.0, label.x, ((y - (ascent - descent) / 2.) * scale).round() / scale);
-            CGContextSetRGBFillColor(ctx.0, 237. / 255., 232. / 255., 221. / 255., 1.);
+            let [r, g, b] = label.face.ink();
+            CGContextSetRGBFillColor(ctx.0, r, g, b, 1.);
             CGContextSetAlpha(ctx.0, label.alpha.clamp(0., 1.));
             CTLineDraw(line.0, ctx.0);
         }

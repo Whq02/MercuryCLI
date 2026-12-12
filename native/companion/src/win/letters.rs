@@ -69,7 +69,7 @@ impl Letters {
     fn format(&self, face: Face) -> &IDWriteTextFormat {
         match face {
             Face::Body => &self.body,
-            Face::Strong => &self.strong,
+            Face::Strong | Face::Failure => &self.strong,
             Face::Shortcut => &self.shortcut,
         }
     }
@@ -111,7 +111,8 @@ impl Letters {
             let surface = Bitmap::new(width, height)?;
             self.target.BindDC(surface.dc, &RECT { left: 0, top: 0, right: width as i32, bottom: height as i32 })?;
             self.target.SetDpi(96. * scale as f32, 96. * scale as f32);
-            let ink = self.target.CreateSolidColorBrush(&D2D1_COLOR_F { r: 237. / 255., g: 232. / 255., b: 221. / 255., a: 1. }, None)?;
+            let [r, g, b] = label.face.ink();
+            let ink = self.target.CreateSolidColorBrush(&D2D1_COLOR_F { r: r as f32, g: g as f32, b: b as f32, a: 1. }, None)?;
             let rect = D2D_RECT_F {
                 left: (label.x - left as f64 / scale) as f32,
                 top: 0.,

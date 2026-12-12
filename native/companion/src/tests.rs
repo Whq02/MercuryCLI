@@ -45,13 +45,13 @@ fn a_posted_key_neither_opens_nor_types_nor_sends() {
     assert!(!type_key(&mut s, false, Key::Send));
     assert!(type_key(&mut s, true, Key::Send));
     assert!(!s.open);
-    assert_eq!(s.pending.as_ref().unwrap().text, "  Héλλο 🟡  ");
+    assert_eq!(s.outbox.latest().unwrap().0, "  Héλλο 🟡  ");
     assert_eq!(s.events.iter().filter(|e| matches!(e, Event::Send { .. })).count(), 1);
-    assert!(!s.pending.as_ref().unwrap().accepted);
+    assert!(!s.outbox.latest().unwrap().1);
     s.request(Request::Accepted { id: 2 }, 0.5);
-    assert!(!s.pending.as_ref().unwrap().accepted);
+    assert!(!s.outbox.latest().unwrap().1);
     s.request(Request::Accepted { id: 1 }, 0.6);
-    assert!(s.pending.as_ref().unwrap().accepted);
+    assert!(s.outbox.latest().unwrap().1);
 }
 
 #[test]
@@ -186,18 +186,86 @@ fn moving_aside_never_claims_a_click_and_dragging_keeps_the_drop() {
     assert!(!s.open);
 }
 
-#[test]
-fn refusing_a_line_preserves_its_exact_text_and_the_draft() {
-    let mut s = scene();
-    for event in [Input::Down(Point(520., 748.)), Input::Up(Point(520., 748.)), Input::Key(Key::Text("a💬 b".into())), Input::Key(Key::Send)] {
-        s.input(true, event, 0.1);
-    }
-    s.request(Request::Refused { id: 1 }, 0.2);
+fn enter(s: &mut Scene, text: &str, at: f64) {
+    let field = Point(520., 748.);
+    assert!(s.input(true, Input::Down(field), at));
+    assert!(s.input(true, Input::Up(field), at));
     assert!(s.open);
-    assert_eq!(s.field.text, "a💬 b");
-    assert!(s.pending.is_none());
+    if !text.is_empty() {
+        assert!(s.input(true, Input::Key(Key::Text(text.into())), at));
+    }
+}
+
+fn submit(s: &mut Scene, text: &str, at: f64) {
+    enter(s, text, at);
+    assert!(s.input(true, Input::Key(Key::Send), at));
+    assert!(!s.open);
+}
+
+#[test]
+fn a_refusal_after_leaving_never_takes_the_next_key() {
+    let mut s = scene();
+    submit(&mut s, "  a💬 b  ", 0.1);
+    assert!(!s.input(true, Input::Down(Point(40., 50.)), 0.2));
+    s.events.clear();
     s.request(Request::Refused { id: 1 }, 0.3);
-    assert_eq!(s.field.text, "a💬 b");
+    assert!(!s.input(true, Input::Key(Key::Text("for the other app".into())), 0.4));
+    assert!(!s.open && s.events.is_empty());
+    assert_eq!(s.outbox.not_sent(), Some("  a💬 b  "));
+    s.request(Request::Refused { id: 1 }, 0.5);
+    enter(&mut s, "", 0.6);
+    assert_eq!(s.field.text, "  a💬 b  ");
+    assert!(s.input(true, Input::Key(Key::Send), 0.7));
+    enter(&mut s, "", 0.8);
+    assert!(s.field.text.is_empty());
+}
+
+#[test]
+fn two_sends_keep_independent_receipts_in_either_order() {
+    for early in [true, false] {
+        let mut s = scene();
+        submit(&mut s, "first", 0.1);
+        submit(&mut s, "second", 0.2);
+        let sent: Vec<_> = s
+            .events
+            .iter()
+            .filter_map(|event| match event {
+                Event::Send { id, text } => Some((*id, text.as_str())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(sent, [(1, "first"), (2, "second")]);
+        let mut replies = [Request::Refused { id: 1 }, Request::Accepted { id: 2 }];
+        if !early {
+            replies.reverse();
+        }
+        for reply in replies {
+            s.request(reply, 0.3);
+        }
+        assert!(!s.open);
+        assert_eq!(s.outbox.latest(), Some(("second", true)));
+        assert_eq!(s.outbox.not_sent(), Some("first"));
+        enter(&mut s, "", 0.4);
+        assert_eq!(s.field.text, "first");
+    }
+}
+
+#[test]
+fn a_refusal_preserves_the_new_draft_and_its_selection() {
+    let mut s = scene();
+    submit(&mut s, "original", 0.1);
+    enter(&mut s, "draft", 0.2);
+    s.input(true, Input::Key(Key::Move(Action::Left, true)), 0.25);
+    s.request(Request::Refused { id: 1 }, 0.3);
+    assert_eq!(s.field.text, "draft");
+    assert_eq!(s.field.selection(), 4..5);
+    s.input(true, Input::Key(Key::Close), 0.4);
+    enter(&mut s, "", 0.5);
+    assert_eq!(s.field.text, "original");
+    s.input(true, Input::Key(Key::Send), 0.6);
+    enter(&mut s, "", 0.7);
+    assert_eq!(s.field.text, "draft");
+    assert_eq!(s.field.selection(), 4..5);
 }
 
 #[test]
@@ -211,4 +279,39 @@ fn a_held_or_repeating_modifier_does_not_supply_half_a_pair() {
         assert!(!s.open);
         assert!(s.events.is_empty());
     }
+}
+
+#[test]
+fn each_refused_bubble_can_be_recovered_once_by_press() {
+    platform::frame(|| {
+        let mut s = scene();
+        submit(&mut s, "one", 0.1);
+        submit(&mut s, "two", 0.2);
+        for id in [2, 1, 2] {
+            s.request(Request::Refused { id }, 0.3);
+        }
+        for (i, expected) in ["two", "one"].into_iter().enumerate() {
+            assert_eq!(s.outbox.not_sent(), Some(expected));
+            let now = 1. + i as f64;
+            for t in 0..14 {
+                s.advance(now + f64::from(t) * 0.032, 0.);
+            }
+            let (painting, _) = paint::draw(&mut s, now + 0.5);
+            let [x, y, w, h] = s.retry_area.unwrap();
+            let scale = painting.scale;
+            let width = painting.frame.width;
+            let bottom = ((y + h - painting.y) * scale) as usize;
+            let red = painting.frame.pixels[..width * bottom].iter().filter(|pixel| (**pixel >> 16 & 255) > (**pixel & 255) * 2).count();
+            assert!(red > 0, "the refused text must have its red Not sent mark");
+            let point = Point(x + w / 2., y + h / 2.);
+            assert!(!s.input(false, Input::Down(point), now + 0.5));
+            assert!(!s.open);
+            assert!(s.input(true, Input::Down(point), now + 0.6));
+            assert!(s.input(true, Input::Up(point), now + 0.7));
+            assert!(s.open);
+            assert_eq!(s.field.text, expected);
+            s.input(true, Input::Key(Key::Send), now + 0.8);
+        }
+        assert!(s.outbox.not_sent().is_none());
+    });
 }
