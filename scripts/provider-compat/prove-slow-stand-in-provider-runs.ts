@@ -423,6 +423,13 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
       check('no other row of the continuation carries any', continuation.filter(row => row.reasoning_details !== undefined).length <= 1)
     },
   },
+  'modular-shared-rows': {
+    hint: 'the Modular shared endpoint offers its published rows without a catalogue request',
+    async prove(check) {
+      const page = await listedModels({ MODULAR_API_KEY: 'sk-mod-fixture-not-real', MERCURY_DISABLE_NONESSENTIAL_TRAFFIC: '1' })
+      check('the static Modular host includes Muse Glimmer, not a dedicated-only model', page.includes('compat/modular/meta-models/Muse-Glimmer-30B') && !page.includes('compat/modular/moonshotai/Kimi-K3.1-Pro'), page.match(/compat\/modular.{0,180}/)?.[0])
+    },
+  },
   'huggingface-live-windows': {
     hint: 'a routed model may land on any live provider, so only the smallest reported window is safe for the unqualified id',
     async prove(check) {
