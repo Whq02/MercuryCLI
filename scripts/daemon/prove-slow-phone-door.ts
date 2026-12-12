@@ -36,7 +36,7 @@ const CENSUS = join(import.meta.dir, '..', 'ui', 'fsCensusPreload.cjs')
 const CENSUS_WINDOW_MS = 10_000
 const LOGINS_ARE_READ_AGAIN_WITHIN_MS = 41_000
 const NOWHERE = 'http://127.0.0.1:1'
-const LONG_SLEEP = 'sleep 8.0808'
+const LONG_SLEEP = `sleep 8.0${process.pid}`
 const CLIENTS_ARE_KNOWN_ABSENT_AFTER_MS = 3 * CLIENT_PRESENCE_BEAT_MS + 1000
 const NO_CLIENT = 'no operator client is attached'
 const PHONE_COMMAND = join(import.meta.dir, '..', '..', 'src', 'commands', 'phone', 'phone.ts')
@@ -850,6 +850,7 @@ try {
       ],
       logins: () => [],
       phoneLine: () => ({ taken: () => undefined, dropped: () => undefined }),
+      phoneStart: () => () => undefined,
       paired: () => undefined,
     })
     const left = await within(parted.end('off'), ['the door did not end'], 10_000)
@@ -1132,19 +1133,21 @@ try {
     const written = (await told('WRITTEN-FOR-THE-PHONE')) !== undefined && existsSync(join(unattendedWork, 'asked-from-the-phone.txt'))
     check('the phone answers the ask and the work it allowed is done', answered !== undefined && written, JSON.stringify({ answered, written }))
 
+    const saidAt = Date.now()
     holder.say(saying('say-2', heldChat.id, 'START-AND-LEAVE'))
     const started = (await told('STARTED-IN-THE-BACKGROUND')) !== undefined
+    const turnOver = await untilAsync(() => (heldNow()?.lastTurnSettledAt ?? 0) >= saidAt, WAIT_MS, 50)
     await new Promise<void>(wake => setTimeout(wake, 4500))
-    check('its turn over and a command of it still running, the phone still holds it four seconds later', started && running(LONG_SLEEP) && heldNow()?.phoneHold?.pid === unattended.pid && heldNow()?.parkedAt === undefined, JSON.stringify({ started, running: running(LONG_SLEEP), record: heldNow() }))
+    check('the turn of that line settled and a command of it still running, the phone still holds it four seconds later', started && turnOver && running(LONG_SLEEP) && heldNow()?.phoneHold?.pid === unattended.pid && heldNow()?.parkedAt === undefined, JSON.stringify({ started, running: running(LONG_SLEEP), record: heldNow() }))
     const tookNotice = (await told('TOOK-THE-NOTICE')) !== undefined
     const letGo = await untilAsync(() => heldNow()?.phoneHold === undefined && heldNow()?.parkedAt !== undefined, WAIT_MS, 100)
-    check('the command ended, its notice taken and nothing more due, the phone lets go: the session is parked as one no window holds, and the door still answers', tookNotice && letGo && !running(LONG_SLEEP) && (await askThere({ op: 'phone-door', do: 'state' })).door?.state === 'open' && alive(unattended.pid), JSON.stringify({ tookNotice, letGo, record: heldNow() }))
+    check('the command ended, its notice taken and nothing more due, the phone lets go: the session is parked as one no window holds, and the door still answers', tookNotice && letGo && !running(LONG_SLEEP) && (await askThere({ op: 'phone-door', do: 'state' })).door?.state === 'open' && alive(unattended.pid), JSON.stringify({ tookNotice, letGo, commandStillRuns: running(LONG_SLEEP), daemonLives: alive(unattended.pid), record: heldNow() }))
   }
   holder.hangUp()
   const afterHoldFrom = Date.now() + 1000
   const afterHold = await idleWindow(census, unattended.pid, afterHoldFrom)
   const stillRead = (afterHold?.top ?? []).filter(([op]) => op.includes(`/session-facts/${heldSession}`) || op.includes(`/session-asks/${heldSession}`))
-  check('a hold that has ended leaves no timer: over ten idle seconds the daemon reads nothing of that session', heldSession !== '' && afterHold !== undefined && stillRead.length === 0, afterHold === undefined ? 'no idle window was read' : JSON.stringify(stillRead))
+  check('after the hold has ended the daemon reads nothing of that session over ten idle seconds', heldSession !== '' && afterHold !== undefined && stillRead.length === 0, afterHold === undefined ? 'no idle window was read' : JSON.stringify(stillRead))
   await fixture.close()
 } finally {
   for (const made of phones) made.hangUp()

@@ -114,7 +114,7 @@ export async function thePhoneLetGo(state: DaemonRunState, needs: OwnerNeeds, wh
   const signal = `phone-${why}`
   const askCause = why === 'unpaired' ? PHONE_UNPAIRED_ASK_CAUSE : PHONE_DOOR_CLOSED_ASK_CAUSE
   const letGo: LetGo = rec => sessions.includes(rec.sessionId)
-  if (state.planeServedByOther !== null) await stopWhatNoWindowHolds(state, `daemon:${signal}`, letGo, undefined, askCause)
+  if (why === 'idle' || state.planeServedByOther !== null) await stopWhatNoWindowHolds(state, `daemon:${signal}`, letGo, undefined, askCause)
   else await settleAfterAWindow(state, needs, undefined, letGo, signal, `daemon:${signal}`, askCause)
 }
 

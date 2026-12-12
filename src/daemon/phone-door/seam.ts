@@ -124,6 +124,8 @@ export type DoorEnd = 'off' | 'daemon-leaves'
 
 export type PhoneLine = { taken(): void; dropped(): void }
 
+export type PhoneStart = (chat: ChatName) => void
+
 export type Door = {
   readonly localOrigin: string
   readonly folder: string
@@ -143,6 +145,7 @@ export type Door = {
   operatorAct(name: string, act: OperatorAct): void
   cut(device: DeviceId): void
   phoneLine(chat: ChatName): PhoneLine
+  phoneStart(): PhoneStart
   paired(phones: number): void
   onEnd(then: (why: DoorEnd) => string | void | Promise<string | void>): void
 }

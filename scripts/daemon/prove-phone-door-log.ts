@@ -252,7 +252,11 @@ try {
     marks.push(`${chat.session} marked with ${sent.length} sent`)
     return { taken: () => void marks.push(`taken with ${sent.length} sent`), dropped: () => void marks.push(`dropped with ${sent.length} sent`) }
   }
-  const acts = createActs({ place, profile: id => (id === 1 ? profile : null), workspaceOf: folder => (folder === FOLDER ? { profile: 1, workspace: scratch } : null), chatChanged: chat => void begunChats.push(chat.session), phoneLine }, lines, 150)
+  const phoneStart = (): ((chat: { session: string }) => void) => {
+    marks.push(`a token with ${sent.length} sent`)
+    return chat => void marks.push(`${chat.session} begun with ${sent.length} sent`)
+  }
+  const acts = createActs({ place, profile: id => (id === 1 ? profile : null), workspaceOf: folder => (folder === FOLDER ? { profile: 1, workspace: scratch } : null), chatChanged: chat => void begunChats.push(chat.session), phoneLine, phoneStart }, lines, 150)
   type Told = { frames: MachineFrame[]; refused: string[]; unsent: number; weighed: number; close: () => void; phone: Connection }
   const phone = (device: string): Told => {
     const closing: Array<() => void> = []
@@ -534,10 +538,11 @@ try {
   replies.push({ ok: true, op: 'sessionDispatch', clientMessageId: uuid(82), state: 'working', stateRevision: 2, sessionId: BEGUN, replay: 'replayed' })
   await begin('s-10', FOLDER, uuid(82))
   listed.delete(BEGUN)
+  const launches = sent.flatMap((request, at) => (at >= sentBeforeStart && request.op === 'sessionDispatch' ? [`a token with ${at} sent`] : []))
   check(
-    'a chat begun on a phone is the phone\'s from the moment the daemon names its session, whether or not the list holds it yet; a launch that was not begun marks nothing, and one sent again gets its receipt and no second mark',
-    j(marks) === j([`${BEGUN} marked with ${sentBeforeStart + 1} sent`, `taken with ${sentBeforeStart + 1} sent`, `${UNLISTED} marked with ${sentBeforeSilence + 1} sent`, `taken with ${sentBeforeSilence + 1} sent`]) && j(starter.frames.slice(5)) === j([{ kind: 'receipt', op: 's-10', receipt: { to: 'start', chat: `1.${BEGUN}` } }]),
-    `${j(marks)} · ${j(starter.frames.slice(5))}`,
+    'a chat begun on a phone takes its token from the door before its launch is handed to the daemon, each launch its own, and a launch refused for its folder takes none; the session is made the phone\'s the moment the daemon names it, whether or not the list holds it yet, and never for a launch that was not begun or one sent again',
+    launches.length === 9 && j(marks.filter(mark => mark.startsWith('a token'))) === j(launches) && j(marks.filter(mark => !mark.startsWith('a token'))) === j([`${BEGUN} begun with ${sentBeforeStart + 1} sent`, `${UNLISTED} begun with ${sentBeforeSilence + 1} sent`]) && j(starter.frames.slice(5)) === j([{ kind: 'receipt', op: 's-10', receipt: { to: 'start', chat: `1.${BEGUN}` } }]),
+    `${j(marks)} · ${j(launches)} · ${j(starter.frames.slice(5))}`,
   )
 
   writeFileSync(spoken, encodeSeedTranscript([queue('enqueue', L1, 'hello from the phone'), queue('enqueue', P3, 'typed at the terminal')], SAID))

@@ -9,7 +9,7 @@ import { openListener } from './listener.ts'
 import { doorMachine } from './machine.ts'
 import { DOOR_HOST } from './place.ts'
 import { DOOR_PATH, doorRequests } from './requests.ts'
-import type { ChatLogs, ChatName, Door, DoorEnd, DoorPart, OperatorAct, PhoneLine, ServedProfile } from './seam.ts'
+import type { ChatLogs, ChatName, Door, DoorEnd, DoorPart, OperatorAct, PhoneLine, PhoneStart, ServedProfile } from './seam.ts'
 import type { Login } from './wire/directory.ts'
 import type { MachineId } from './wire/pairing.ts'
 
@@ -40,6 +40,7 @@ type PhoneDoorNeeds = {
   readonly parts: readonly DoorPart[]
   readonly logins: () => readonly Login[]
   readonly phoneLine: (chat: ChatName) => PhoneLine
+  readonly phoneStart: () => PhoneStart
   readonly paired: (phones: number) => void
 }
 
@@ -113,6 +114,7 @@ export async function openPhoneDoor(needs: PhoneDoorNeeds): Promise<PhoneDoor> {
     },
     cut: device => machine.cut(device),
     phoneLine: chat => needs.phoneLine(chat),
+    phoneStart: () => needs.phoneStart(),
     paired: phones => needs.paired(phones),
     onEnd: then => void enders.push(then),
   }

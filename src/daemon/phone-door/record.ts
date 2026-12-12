@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { isENOENT } from '../../platform/errors/errors.js'
 import { publishAtomicSync } from '../../platform/substrate/fileStore.js'
 
-export type DoorRecord = { readonly on: boolean; readonly id: string; readonly appTakenAt: string | null }
+export type DoorRecord = { readonly on: boolean; readonly id: string; readonly appTakenAt: string | null; readonly releases: number }
 
 const RECORD = 'door.json'
 const APP = 'app'
@@ -27,15 +27,23 @@ export function readDoorRecord(folder: string): DoorRecord | null {
     throw error
   }
   const read = JSON.parse(text) as Partial<DoorRecord> | null
-  if (read === null || typeof read !== 'object' || typeof read.on !== 'boolean' || typeof read.id !== 'string' || read.id === '' || (read.appTakenAt !== null && typeof read.appTakenAt !== 'string')) {
+  if (
+    read === null ||
+    typeof read !== 'object' ||
+    typeof read.on !== 'boolean' ||
+    typeof read.id !== 'string' ||
+    read.id === '' ||
+    (read.appTakenAt !== null && typeof read.appTakenAt !== 'string') ||
+    (read.releases !== undefined && !Number.isSafeInteger(read.releases))
+  ) {
     throw new Error(`${join(folder, RECORD)} does not read as Mercury wrote it`)
   }
-  return { on: read.on, id: read.id, appTakenAt: read.appTakenAt }
+  return { on: read.on, id: read.id, appTakenAt: read.appTakenAt, releases: read.releases ?? 0 }
 }
 
-export function writeDoorRecord(folder: string, change: Partial<Pick<DoorRecord, 'on' | 'appTakenAt'>>): DoorRecord {
+export function writeDoorRecord(folder: string, change: Partial<Pick<DoorRecord, 'on' | 'appTakenAt' | 'releases'>>): DoorRecord {
   mkdirSync(folder, { recursive: true, mode: 0o700 })
-  const record = { on: false, id: randomUUID(), appTakenAt: null, ...readDoorRecord(folder), ...change }
+  const record = { on: false, id: randomUUID(), appTakenAt: null, releases: 0, ...readDoorRecord(folder), ...change }
   publishAtomicSync(join(folder, RECORD), `${JSON.stringify(record)}\n`, { mode: 0o600 })
   return record
 }

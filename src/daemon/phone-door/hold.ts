@@ -1,0 +1,129 @@
+import type { PhoneLine } from './seam.ts'
+
+const RESTS_AFTER_LOOKS = 3
+
+export type HoldEnd = 'idle' | 'door-closed' | 'unpaired'
+export type HoldSeen = 'works' | 'rests' | 'gone' | Exclude<HoldEnd, 'idle'>
+
+export type HoldNeeds = {
+  readonly markAsOurs: (session: string, unlessHeldElsewhere: boolean, asOfRelease: number) => boolean
+  readonly unmark: (session: string) => void
+  readonly seen: (session: string) => HoldSeen
+  readonly beat: (look: () => void) => () => void
+  readonly serially: (run: () => Promise<void>) => Promise<void>
+  readonly settle: (why: HoldEnd, sessions: readonly string[]) => Promise<void>
+  readonly releasesOfTheHome: () => number | null
+  readonly countRelease: () => void
+  readonly tellTheOthers: (why: Exclude<HoldEnd, 'idle'>) => void
+}
+
+export type PhoneHolds = {
+  line(session: string): PhoneLine
+  begin(): (session: string) => void
+  look(): Promise<void>
+  release(why: Exclude<HoldEnd, 'idle'>): Promise<void>
+  end(): void
+}
+
+type Token = { readonly live: () => boolean; readonly mark: (session: string, unlessHeldElsewhere: boolean) => boolean }
+
+export function phoneHolds(needs: HoldNeeds): PhoneHolds {
+  const held = new Map<string, { rested: number }>()
+  const inFlight = new Map<string, number>()
+  const provisional = new Set<string>()
+  let releases = 0
+  let ended = false
+  let stopBeat: (() => void) | null = null
+
+  const token = (): Token => {
+    const mine = releases
+    const home = needs.releasesOfTheHome()
+    const live = (): boolean => !ended && mine === releases && home !== null
+    return { live, mark: (session, unlessHeldElsewhere) => home !== null && live() && needs.markAsOurs(session, unlessHeldElsewhere, home) }
+  }
+
+  const beats = (): void => {
+    const wanted = held.size > 0 && !ended
+    if (wanted && stopBeat === null) stopBeat = needs.beat(() => void needs.serially(look))
+    if (!wanted && stopBeat !== null) {
+      stopBeat()
+      stopBeat = null
+    }
+  }
+
+  const letGo = async (why: HoldEnd, sessions: readonly string[]): Promise<void> => {
+    for (const session of sessions) {
+      held.delete(session)
+      needs.unmark(session)
+    }
+    beats()
+    await needs.settle(why, sessions)
+  }
+
+  const look = async (): Promise<void> => {
+    const ends = new Map<HoldEnd, string[]>()
+    for (const [session, looks] of held) {
+      if (inFlight.has(session)) {
+        looks.rested = 0
+        continue
+      }
+      const seen = needs.seen(session)
+      if (seen === 'gone') {
+        held.delete(session)
+        continue
+      }
+      looks.rested = seen === 'rests' ? looks.rested + 1 : 0
+      const why: HoldEnd | null = seen === 'works' ? null : seen === 'rests' ? (looks.rested >= RESTS_AFTER_LOOKS ? 'idle' : null) : seen
+      if (why !== null) ends.set(why, [...(ends.get(why) ?? []), session])
+    }
+    for (const [why, sessions] of ends) await letGo(why, sessions)
+    beats()
+  }
+
+  return {
+    line(session) {
+      const mine = token()
+      let open = mine.live()
+      if (open) {
+        inFlight.set(session, (inFlight.get(session) ?? 0) + 1)
+        if (!held.has(session) && !provisional.has(session) && mine.mark(session, true)) provisional.add(session)
+      }
+      const close = (taken: boolean): void => {
+        if (!open) return
+        open = false
+        const others = (inFlight.get(session) ?? 1) - 1
+        if (others > 0) inFlight.set(session, others)
+        else inFlight.delete(session)
+        if (taken && mine.mark(session, false)) {
+          provisional.delete(session)
+          held.set(session, { rested: 0 })
+          beats()
+        } else if (others === 0 && provisional.delete(session)) {
+          needs.unmark(session)
+        }
+      }
+      return { taken: () => close(true), dropped: () => close(false) }
+    },
+    begin() {
+      const mine = token()
+      return session => {
+        if (!mine.mark(session, false)) return
+        held.set(session, { rested: 0 })
+        beats()
+      }
+    },
+    look,
+    async release(why) {
+      releases += 1
+      needs.countRelease()
+      needs.tellTheOthers(why)
+      const sessions = [...new Set([...held.keys(), ...provisional])]
+      provisional.clear()
+      await letGo(why, sessions)
+    },
+    end() {
+      ended = true
+      beats()
+    },
+  }
+}

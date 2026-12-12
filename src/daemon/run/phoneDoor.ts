@@ -9,6 +9,7 @@ import { currentProfileId, listProfiles } from '../../platform/profiles/profiles
 import { serviceChildNamed } from '../../tools/engines/project-services/serviceManager.js'
 import { readSessionWorkers, updateConcourseWorkers } from '../concourse-workers/concourseWorkers.js'
 import { pidFieldsOf } from '../concourse-workers/marks.js'
+import type { ConcourseWorkerRecordV1 } from '../concourse-workers/record.js'
 import { restsWithNothingDue } from '../concourse-workers/windowHold.js'
 import { workerPidAlive } from '../concourse-workers/workerIdentity.js'
 import { daemonControlRpc, daemonDir } from '../control/controlSocket.js'
@@ -17,11 +18,12 @@ import { awayPart, closePhoneReach } from '../phone-door/away/index.ts'
 import { chatPart } from '../phone-door/chat/index.ts'
 import { leftBehindBy, openPhoneDoor, type PhoneDoor } from '../phone-door/door.ts'
 import { fenceOf } from '../phone-door/fence.ts'
+import { type HoldSeen, phoneHolds } from '../phone-door/hold.ts'
 import { loginsOfThisHome } from '../phone-door/logins.ts'
 import { otherEndIsNamedHere } from '../phone-door/otherEnd.ts'
 import { doorPort, listensAt, phoneSettings } from '../phone-door/place.ts'
 import { doorFolderIn, readDoorRecord, servedAppIn, takeApp, writeDoorRecord } from '../phone-door/record.ts'
-import type { ChatName, DoorEnd, PhoneLine, ServedProfile } from '../phone-door/seam.ts'
+import type { ChatName, DoorEnd, PhoneLine, PhoneStart, ServedProfile } from '../phone-door/seam.ts'
 import { thePhoneLetGo, type PhoneLetGo } from './owner.js'
 import type { DaemonRunState } from './state.js'
 
@@ -40,13 +42,14 @@ const PORT_POLL_MS = 100
 const TRIES_AGAIN_EVERY_MS = 1000
 const TRIES_AGAIN_FOR_MS = 90_000
 const LOOKS_AT_WHAT_IT_HOLDS_EVERY_MS = 1000
-const RESTS_AFTER_LOOKS = 3
 const NOT_ON_WINDOWS = 'The phone’s door stays closed on Windows for now: Mercury cannot yet tell there which program is on the other end of a connection.'
 const NO_APP_FOLDER = 'Set phone.app in your user settings to the folder of the phone app’s built files, then type /phone again.'
 const DOOR_IS_CLOSED = 'The phone’s door is closed: type /phone to open it.'
 const NOT_THE_PLANE = 'A newer Mercury daemon serves this home now, and the phone’s door goes with it: type /phone again.'
 
 type Unopened = { readonly why: string; readonly portTaken: boolean }
+
+const OF_ANOTHER_PROFILE: PhoneLine = { taken: () => undefined, dropped: () => undefined }
 
 function profileName(id: number): string {
   const listed = listProfiles()
@@ -74,9 +77,6 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
   let again: ReturnType<typeof startTimeout> | null = null
   let triesUntil = 0
   let paired = 0
-  let looking: ReturnType<typeof startInterval> | null = null
-  const held = new Map<string, { rested: number }>()
-  const linesInFlight = new Map<string, number>()
   let turn: Promise<unknown> = Promise.resolve()
 
   const inTurn = <T>(run: () => Promise<T>): Promise<T> => {
@@ -96,48 +96,41 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
     again = null
   }
 
-  const mark = (session: string, holds: boolean): void => {
+  const sessionOf = (workers: Record<string, ConcourseWorkerRecordV1>, session: string): ConcourseWorkerRecordV1 | undefined =>
+    Object.values(workers).find(found => found.sessionId === session && found.endedAt === undefined)
+
+  const written = (session: string, what: string, write: (rec: ConcourseWorkerRecordV1) => boolean): boolean => {
+    let done = false
     try {
       updateConcourseWorkers(workers => {
-        const rec = Object.values(workers).find(found => found.sessionId === session && found.endedAt === undefined)
-        if (rec === undefined) return
-        if (holds) rec.phoneHold = { pid: process.pid, ...pidFieldsOf(process.pid), at: Date.now() }
-        else if (rec.phoneHold?.pid === process.pid) delete rec.phoneHold
+        const rec = sessionOf(workers, session)
+        if (rec !== undefined) done = write(rec)
       })
     } catch (error) {
-      say(`the phone’s hold on session ${session} was not ${holds ? 'written' : 'taken off'} its record: ${errorMessage(error)}`)
+      say(`the phone’s hold on session ${session} was not ${what} its record: ${errorMessage(error)}`)
     }
+    return done
   }
 
-  type Seen = 'works' | 'rests' | 'gone' | PhoneLetGo
-
-  const seenOf = (session: string): Seen => {
-    const rec = Object.values(readSessionWorkers()).find(found => found.sessionId === session && found.endedAt === undefined)
+  const seenOf = (session: string): HoldSeen => {
+    const rec = sessionOf(readSessionWorkers(), session)
     if (rec === undefined || rec.phoneHold === undefined || rec.phoneHold.pid !== process.pid) return 'gone'
     if (rec.phoneHold.letGo !== undefined) return rec.phoneHold.letGo
     if (rec.parkedAt !== undefined || rec.stoppedAt !== undefined || (rec.crash?.respawning !== true && !workerPidAlive(rec))) return 'rests'
     return restsWithNothingDue(rec, readSessionFacts(session), readSessionAsks(session)?.asks.length ?? 0) ? 'rests' : 'works'
   }
 
-  const letAllGo = async (why: PhoneLetGo, sessions: readonly string[] = [...held.keys()]): Promise<void> => {
-    for (const session of sessions) {
-      held.delete(session)
-      mark(session, false)
-    }
-    if (held.size === 0 && looking !== null) {
-      stopInterval(looking)
-      looking = null
-    }
+  const releasesOfTheHome = (): number | null => {
     try {
-      await letGo(why, sessions)
+      return readDoorRecord(folder)?.releases ?? 0
     } catch (error) {
-      say(`what the phone no longer holds was not settled: ${errorMessage(error)}`)
+      say(`a line said on a phone is not held, because the door’s record could not be read: ${errorMessage(error)}`)
+      return null
     }
   }
 
   const letGoElsewhere = (why: Exclude<PhoneLetGo, 'idle'>): void => {
     try {
-      if (!Object.values(readSessionWorkers()).some(rec => rec.phoneHold !== undefined && rec.phoneHold.pid !== process.pid && rec.phoneHold.letGo === undefined)) return
       updateConcourseWorkers(workers => {
         for (const rec of Object.values(workers)) {
           if (rec.phoneHold !== undefined && rec.phoneHold.pid !== process.pid && rec.phoneHold.letGo === undefined) rec.phoneHold.letGo = why
@@ -148,56 +141,60 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
     }
   }
 
-  const lookAtWhatItHolds = (): Promise<void> =>
-    inTurn(async () => {
-      const ends = new Map<PhoneLetGo, string[]>()
-      for (const [session, looks] of held) {
-        const seen = seenOf(session)
-        if (seen === 'gone') {
-          held.delete(session)
-          continue
-        }
-        looks.rested = seen === 'rests' ? looks.rested + 1 : 0
-        const why = seen === 'works' ? null : seen === 'rests' ? (looks.rested >= RESTS_AFTER_LOOKS ? 'idle' : null) : seen
-        if (why !== null) ends.set(why, [...(ends.get(why) ?? []), session])
+  const holds = phoneHolds({
+    markAsOurs: (session, unlessHeldElsewhere, asOfRelease) =>
+      written(session, 'written to', rec => {
+        if (releasesOfTheHome() !== asOfRelease) return false
+        const other = rec.phoneHold
+        if (unlessHeldElsewhere && other !== undefined && other.pid !== process.pid && other.letGo === undefined && workerPidAlive(other)) return false
+        rec.phoneHold = { pid: process.pid, ...pidFieldsOf(process.pid), at: Date.now() }
+        return true
+      }),
+    unmark: session =>
+      void written(session, 'taken off', rec => {
+        if (rec.phoneHold?.pid === process.pid) delete rec.phoneHold
+        return true
+      }),
+    seen: seenOf,
+    beat: look => {
+      const looking = startInterval(look, LOOKS_AT_WHAT_IT_HOLDS_EVERY_MS)
+      looking.unref?.()
+      return () => stopInterval(looking)
+    },
+    serially: inTurn,
+    releasesOfTheHome,
+    tellTheOthers: letGoElsewhere,
+    countRelease: () => {
+      try {
+        const record = readDoorRecord(folder)
+        if (record !== null) writeDoorRecord(folder, { releases: record.releases + 1 })
+      } catch (error) {
+        say(`the door’s record could not count this letting-go, so a line another daemon of this home still has out may be held when it is answered: ${errorMessage(error)}`)
       }
-      for (const [why, sessions] of ends) await letAllGo(why, sessions)
-      if (held.size === 0 && looking !== null) {
-        stopInterval(looking)
-        looking = null
+    },
+    settle: async (why, sessions) => {
+      try {
+        await letGo(why, sessions)
+      } catch (error) {
+        say(`what the phone no longer holds was not settled: ${errorMessage(error)}`)
       }
-    })
+    },
+  })
 
-  const phoneLine = (chat: ChatName): PhoneLine => {
-    const session = chat.session
-    let open = chat.profile === profile.id
-    if (open) {
-      linesInFlight.set(session, (linesInFlight.get(session) ?? 0) + 1)
-      if (!held.has(session)) mark(session, true)
+  const phoneLine = (chat: ChatName): PhoneLine => (chat.profile === profile.id ? holds.line(chat.session) : OF_ANOTHER_PROFILE)
+
+  const phoneStart = (): PhoneStart => {
+    const begun = holds.begin()
+    return chat => {
+      if (chat.profile === profile.id) begun(chat.session)
     }
-    const settle = (taken: boolean): void => {
-      if (!open) return
-      open = false
-      const others = (linesInFlight.get(session) ?? 1) - 1
-      if (others > 0) linesInFlight.set(session, others)
-      else linesInFlight.delete(session)
-      if (taken) {
-        held.set(session, { rested: 0 })
-        looking ??= startInterval(() => void lookAtWhatItHolds(), LOOKS_AT_WHAT_IT_HOLDS_EVERY_MS)
-        looking.unref?.()
-      } else if (others === 0 && !held.has(session)) {
-        mark(session, false)
-      }
-    }
-    return { taken: () => settle(true), dropped: () => settle(false) }
   }
 
   const phonesPaired = (phones: number): void => {
     const were = paired
     paired = phones
     if (were === 0 || phones > 0) return
-    letGoElsewhere('unpaired')
-    void inTurn(() => letAllGo('unpaired'))
+    void inTurn(() => holds.release('unpaired'))
   }
 
   const servesThePlane = (): boolean => state.planeServedByOther === null && !state.shuttingDown && !ended
@@ -210,7 +207,7 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
     const port = doorPort()
     try {
       const record = readDoorRecord(folder) ?? writeDoorRecord(folder, {})
-      door = await openPhoneDoor({ port, appDir: servedAppIn(folder), folder, id: record.id, judge, profile, profileName: profileName(profile.id), parts: [chatPart, awayPart], logins: loginsOfThisHome, phoneLine, paired: phonesPaired })
+      door = await openPhoneDoor({ port, appDir: servedAppIn(folder), folder, id: record.id, judge, profile, profileName: profileName(profile.id), parts: [chatPart, awayPart], logins: loginsOfThisHome, phoneLine, phoneStart, paired: phonesPaired })
       return null
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE') return { why: `The phone’s door could not open: ${errorMessage(error)}.`, portTaken: false }
@@ -296,8 +293,7 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
     if (record?.on === true) writeDoorRecord(folder, { on: false })
     const ended = await stop('off')
     paired = 0
-    letGoElsewhere('door-closed')
-    await letAllGo('door-closed')
+    await holds.release('door-closed')
     for (const until = Date.now() + PORT_MOVES_WITHIN_MS; heldElsewhere && Date.now() < until && (await listensAt(port)); ) await sleep(PORT_POLL_MS)
     if (heldElsewhere && (await listensAt(port))) return { refused: `The phone’s door is turned off, and something still listens on port ${port}: an earlier Mercury daemon of this home closes it within moments, anything else is another program’s.` }
     const leftBehind = heldHere ? ended : await reachGone()
@@ -326,8 +322,7 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
     end: () => {
       ended = true
       rest()
-      if (looking !== null) stopInterval(looking)
-      looking = null
+      holds.end()
       return inTurn(async () => {
         for (const sentence of await stop('daemon-leaves')) say(sentence)
       })
