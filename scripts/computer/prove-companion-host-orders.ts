@@ -94,16 +94,35 @@ type Refusal = keyof typeof COMPANION_REFUSALS
 interface Seat {
   acts: string[]
   said: Refusal[]
-  rows: string[]
+  told: string[]
   spawned: number[]
   took: Set<string>
   session: EngineConnectorV1
+  show(rows: Message[]): void
 }
 
 function seatOf(name: string): Seat {
-  const seat: Seat = { acts: [], said: [], rows: [], spawned: [], took: new Set(), session: null as unknown as EngineConnectorV1 }
+  let transcript: Message[] = []
+  const listeners = new Set<() => void>()
+  const seat: Seat = {
+    acts: [],
+    said: [],
+    told: [],
+    spawned: [],
+    took: new Set(),
+    session: null as unknown as EngineConnectorV1,
+    show: rows => {
+      transcript = rows
+      for (const listener of [...listeners]) listener()
+    },
+  }
   seat.session = {
     sessionId: () => `session-${name}`,
+    sessionRows: () => transcript,
+    subscribeRecords: (listener: () => void) => {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
     tookFromHere: (id: string) => seat.took.has(id),
     sendWords: async (text: string) => {
       seat.acts.push(`send ${text}`)
@@ -116,7 +135,7 @@ function seatOf(name: string): Seat {
     },
     addDisplayRow: (row: Message) => {
       const text = (row as { content?: string }).content ?? ''
-      seat.rows.push(text)
+      seat.told.push(text)
       const refusal = (Object.keys(COMPANION_REFUSALS) as Refusal[]).find(why => COMPANION_REFUSALS[why] === text)
       if (refusal !== undefined) seat.said.push(refusal)
     },
@@ -289,18 +308,18 @@ console.log('\nthe window\'s pilot, across the orders of its events')
   const { pilot, offers } = pilotOf(a, bar)
   a.took.add('local-1')
   const local = [human('local-1', 'move the layer'), reply('Moving the layer.')]
-  pilot.saw(local)
+  a.show(local)
   pilot.claimed(true)
   check('his own turn holding the screen offers the bar once', offers.length === 1, `offers ${offers.length}`)
   pilot.claimed(false)
   const outside = [...local, human('outside-1', 'Outside second'), reply('Outside work.')]
-  pilot.saw(outside)
+  a.show(outside)
   pilot.claimed(true)
   offers[0]!(true)
   await settle(400)
-  check('the offer left unanswered, answered yes while a turn begun elsewhere holds the screen: his yes is kept and no bar starts for that turn', bar.frames().length === 0 && a.rows.includes(COMPUTER_PILOT_ANSWERS.added), JSON.stringify({ frames: bar.frames().map(f => f.in ?? `started ${f.started}`), rows: a.rows }))
+  check('the offer left unanswered, answered yes while a turn begun elsewhere holds the screen: his yes is kept and no bar starts for that turn', bar.frames().length === 0 && a.told.includes(COMPUTER_PILOT_ANSWERS.added), JSON.stringify({ frames: bar.frames().map(f => f.in ?? `started ${f.started}`), told: a.told }))
   a.took.add('local-2')
-  pilot.saw([...outside, human('local-2', 'again from here')])
+  a.show([...outside, human('local-2', 'again from here')])
   await until(() => linesTold(bar).length > 0)
   check('and the next turn he begins here while the screen is held starts it', bar.frames().some(f => f.started !== undefined) && linesTold(bar).length > 0, JSON.stringify(bar.frames().map(f => f.in ?? `started ${f.started}`)))
   pilot.dispose()
@@ -314,12 +333,12 @@ for (const early of [false, true]) {
   const { pilot } = pilotOf(a, bar)
   a.took.add('local-1')
   const local = [human('local-1', 'move the layer'), reply('Moving the layer.')]
-  pilot.saw(local)
+  a.show(local)
   pilot.claimed(true)
   if (!early) await until(() => bar.frames().some(f => f.in === 'show'))
   pilot.claimed(false)
   if (!early) await until(() => bar.frames().some(f => f.in === 'held'))
-  pilot.saw([...local, human('outside-1', 'Outside second'), reply('Outside work.')])
+  a.show([...local, human('outside-1', 'Outside second'), reply('Outside work.')])
   pilot.claimed(true)
   await until(() => bar.frames().some(f => f.in === 'show'))
   await settle(300)
@@ -331,13 +350,33 @@ for (const early of [false, true]) {
   pilot.dispose()
 }
 {
+  const a = seatNamed('queued')
+  setFocusedSessionConnector(a.session)
+  const bar = barOf('queued', 'normal')
+  const { pilot } = pilotOf(a, bar)
+  a.took.add('local-1')
+  const outside = [human('local-1', 'move the layer'), reply('Moving the layer.'), human('outside-1', 'Outside second'), reply('Outside work.')]
+  a.show(outside)
+  pilot.claimed(true)
+  a.took.add('local-2')
+  a.show([...outside, reply('Outside still at work.')])
+  await settle(300)
+  check('a turn begun elsewhere holds the screen and he sends a line here that waits in it: the session\'s own rows still begin with the outside line, so no bar starts', bar.frames().length === 0, JSON.stringify(bar.frames().map(f => f.in ?? `started ${f.started}`)))
+  pilot.claimed(false)
+  a.show([...outside, reply('Outside done.'), human('local-2', 'A queued local line')])
+  pilot.claimed(true)
+  await until(() => bar.frames().some(f => f.in === 'show'))
+  check('and when that line begins the next turn and it holds the screen, the bar starts', bar.frames().some(f => f.in === 'show'), JSON.stringify(bar.frames().map(f => f.in ?? `started ${f.started}`)))
+  pilot.dispose()
+}
+{
   const a = seatNamed('focus-a')
   const b = seatNamed('focus-b')
   const bar = barOf('focus', 'normal')
   setFocusedSessionConnector(a.session)
   const { pilot } = pilotOf(a, bar)
   a.took.add('local-1')
-  pilot.saw([human('local-1', 'move the layer')])
+  a.show([human('local-1', 'move the layer')])
   pilot.claimed(true)
   await until(() => bar.frames().some(f => f.in === 'show'))
   setFocusedSessionConnector(b.session)

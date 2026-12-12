@@ -470,6 +470,7 @@ export interface EngineConnectorV1 extends EmptyDetailControlMethods {
   sendAgentNote(agentId: string, text: string): Promise<SendReceiptV1>
 
   records(): readonly Message[]
+  sessionRows(): readonly Message[]
   subscribeRecords(listener: () => void): () => void
   turnActive(): boolean
   addDisplayRow?(row: Message): void

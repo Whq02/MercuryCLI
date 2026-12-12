@@ -97,6 +97,9 @@ export class NoSessionConnector implements EngineConnectorV1 {
   records(): readonly Message[] {
     return EMPTY_MESSAGES
   }
+  sessionRows(): readonly Message[] {
+    return EMPTY_MESSAGES
+  }
   subscribeRecords(): () => void {
     return NOOP_UNSUBSCRIBE
   }

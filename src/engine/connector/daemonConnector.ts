@@ -304,6 +304,10 @@ abstract class ConnectorHandOffs {
     return this.transcriptPart.records()
   }
 
+  sessionRows(): readonly Message[] {
+    return this.transcriptPart.kept()
+  }
+
   subscribeRecords(listener: () => void): () => void {
     return this.transcriptPart.subscribeRecords(listener)
   }

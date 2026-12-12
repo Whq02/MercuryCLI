@@ -175,6 +175,40 @@ if (process.platform === 'darwin' || process.platform === 'win32') {
     check('pilot: the act ran as it does without the bar', actLog(leg.log).some(a => a.act === 'click' && a.outcome === 'done'), why)
   }
   {
+    const leg = await barLeg('pilot-queued', [
+      { kind: 'text', text: 'Local complete.' },
+      { kind: 'tool_use', preText: 'External screen.\n', name: 'Computer', input: { action: 'screenshot' } },
+      { kind: 'tool_use', preText: 'External move.\n', name: 'Computer', input: { action: 'click', x: 400, y: 200 } },
+      { kind: 'tool_use', preText: 'External dwell.\n', name: 'Computer', input: { action: 'wait', settleMs: 4000 } },
+      { kind: 'tool_use', preText: 'External later.\n', name: 'Computer', input: { action: 'click', x: 400, y: 200 } },
+      { kind: 'text', text: 'External done.' },
+    ], true)
+    const ended = (path: string): number[] => netlines(path).map(line => JSON.parse(line) as { occurredAt?: string; payload?: { metaKind?: string } }).filter(row => row.payload?.metaKind === 'turn-end').map(row => Date.parse(row.occurredAt ?? ''))
+    const transcript = (): string | undefined => sessionFiles(join(leg.home, 'projects')).find(path => !path.endsWith('.receipts.jsonl') && ended(path).length > 0)
+    const outside = (async (): Promise<string> => {
+      for (let waited = 0; waited < 90_000 && transcript() === undefined; waited += 100) await Bun.sleep(100)
+      const found = transcript()
+      if (found === undefined) return 'the first turn never ended'
+      const reply = await daemonOf(leg, { op: 'sessionDispatch', proto: MERCURY_DAEMON_PROTO, clientMessageId: randomUUID(), workspaceDir: leg.cwd, prompt: 'External turn', by: 'operator', targetSessionId: basename(found, '.jsonl') })
+      return reply.ok === true ? 'sent' : JSON.stringify(reply)
+    })()
+    const res = await drive(driver, leg, size, [
+      ...OPENING('Local start'),
+      { requireAwait: true, awaitText: 'External dwell.', awaitStableTicks: 1, data: 'A queued local line' },
+      { requireAwait: true, awaitText: '❯ A queued local line', awaitStableTicks: 1, data: '\r' },
+      { requireAwait: true, awaitText: 'External done.', awaitStableTicks: 1, awaitSettleTicks: 4, mark: 'end', data: '' },
+    ], 300, barEnv(leg, 'quiet'), 'External done.').finally(() => endLeg(leg))
+    const sent = await outside
+    const events = await barSettled(leg.bar)
+    const found = transcript()
+    const rows = found === undefined ? [] : netlines(found).map(line => JSON.parse(line) as { payload?: { attachmentType?: string; fields?: { prompt?: string } } })
+    const queued = rows.filter(row => row.payload?.attachmentType === 'queued_command' && row.payload.fields?.prompt === 'A queued local line').length
+    const turnEnds = found === undefined ? [] : ended(found)
+    const why = `${sent} · ${res.endReason} · ${events.map(e => e.in ?? e.out ?? (e.started === undefined ? 'exit' : 'start')).join(' ')} · ends ${turnEnds.join(',')} · queued ${queued} · ${joined(res.final).slice(-300)}`
+    check('pilot: a line typed here while a turn begun elsewhere holds the screen waits in that turn and begins none', sent === 'sent' && res.status === 0 && queued === 1 && turnEnds.length === 2, why)
+    check('pilot: and no bar starts for that turn', events.filter(e => e.started !== undefined).length === 0, why)
+  }
+  {
     const leg = await barLeg('pilot-elsewhere', [
       { kind: 'tool_use', preText: 'Waiting.\n', name: 'Computer', input: { action: 'wait', settleMs: 3000 } },
       { kind: 'text', text: 'Ready.' },

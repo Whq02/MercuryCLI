@@ -2,7 +2,6 @@ import * as React from 'react'
 import { useRef, useSyncExternalStore } from 'react'
 import { useClaim } from '../effects/effects.js'
 import type { SetToolJSXFn } from '../../tools/kit/tool.js'
-import type { Message } from '../../engine/message-shapes/message.js'
 import { getFocusedSessionConnector } from '../../engine/connector/focusedConnector.js'
 import { settingsChangeDetector } from '../../platform/settings/changeDetector.js'
 import { desktopClaimFileSnapshot, subscribeDesktopClaimFile } from '../../integrations/desktop/desktopClaim.js'
@@ -20,12 +19,12 @@ function companionOfScreen(): CompanionScreen | null {
   return launch === null ? null : { driver: resolution.driver, launch }
 }
 
-export function useComputerPilot({ conversationId, messages, setToolJSX }: { conversationId: string; messages: readonly Message[]; setToolJSX: SetToolJSXFn }): void {
+export function useComputerPilot({ conversationId, setToolJSX }: { conversationId: string; setToolJSX: SetToolJSXFn }): void {
   const [id] = React.useState(() => computerCompanionId())
   const driving = useSyncExternalStore(subscribeDesktopClaimFile, () => desktopClaimFileSnapshot().phase === 'driving', () => false)
   const pilot = useRef<ComputerPilot | null>(null)
-  const latest = useRef({ messages, driving })
-  latest.current = { messages, driving }
+  const latest = useRef(driving)
+  latest.current = driving
 
   useClaim(() => {
     if (id === null) return
@@ -42,8 +41,7 @@ export function useComputerPilot({ conversationId, messages, setToolJSX }: { con
       closeOffer: () => setToolJSX(null),
     })
     pilot.current = made
-    made.saw(latest.current.messages)
-    made.claimed(latest.current.driving)
+    made.claimed(latest.current)
     const unsubscribe = settingsChangeDetector.subscribe(() => made.switched())
     const unsubscribeShortcut = subscribeCompanionShortcut(() => made.restart())
     return () => {
@@ -57,8 +55,4 @@ export function useComputerPilot({ conversationId, messages, setToolJSX }: { con
   useClaim(() => {
     pilot.current?.claimed(driving)
   }, [driving])
-
-  useClaim(() => {
-    pilot.current?.saw(messages)
-  }, [messages])
 }

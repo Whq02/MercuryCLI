@@ -79,24 +79,17 @@ export class ComputerPilot {
   private offered = false
   private held = false
   private driving = false
-  private messages: readonly Message[] = []
   private ended = false
   private readonly pointsSeen = new Set<string>()
+  private readonly unsubscribe: () => void
 
-  constructor(private readonly needs: ComputerPilotNeeds) {}
+  constructor(private readonly needs: ComputerPilotNeeds) {
+    this.unsubscribe = needs.session.subscribeRecords(() => this.saw())
+  }
 
   claimed(driving: boolean): void {
     this.driving = driving
     this.settle()
-  }
-
-  saw(messages: readonly Message[]): void {
-    this.messages = messages
-    this.settle()
-    const host = this.host
-    if (host === null) return
-    host.setLines(barLines(messages, this.needs.session))
-    for (const point of actPoints(messages, this.pointsSeen)) host.workAt(point)
   }
 
   switched(): void {
@@ -109,11 +102,21 @@ export class ComputerPilot {
 
   dispose(): void {
     this.ended = true
+    this.unsubscribe()
     this.drop()
   }
 
+  private saw(): void {
+    this.settle()
+    const host = this.host
+    if (host === null) return
+    const rows = this.needs.session.sessionRows()
+    host.setLines(barLines(rows, this.needs.session))
+    for (const point of actPoints(rows, this.pointsSeen)) host.workAt(point)
+  }
+
   private wanted(): boolean {
-    return !this.ended && this.driving && turnStartedHere(this.messages, this.needs.session)
+    return !this.ended && this.driving && turnStartedHere(this.needs.session.sessionRows(), this.needs.session)
   }
 
   private settle(): void {
@@ -167,8 +170,9 @@ export class ComputerPilot {
         shortcut: () => companionShortcut(id),
         keepRest: rest => keepCompanionRest(id, rest),
       })
-      this.host.setLines(barLines(this.messages, session))
-      actPoints(this.messages, this.pointsSeen)
+      const rows = session.sessionRows()
+      this.host.setLines(barLines(rows, session))
+      actPoints(rows, this.pointsSeen)
     }
     this.host.hold(true)
   }
