@@ -2,7 +2,6 @@
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { withFixtureRunner } from '../lib/builtProduct.ts'
 import { slashed } from '../lib/platformPath.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { toolVerdicts } from '../lib/toolVerdicts.ts'
@@ -13,36 +12,23 @@ const keys = join(folder, 'secret', 'keys.txt')
 mkdirSync(join(folder, 'secret'), { recursive: true })
 writeFileSync(keys, `${SECRET}\n`)
 const forward = slashed(folder)
-const rule = `Read(//${forward.replace(/^\/+/, '')}/secret/**)`
+const READ_RULE = `Read(//${forward.replace(/^\/+/, '')}/secret/**)`
 const spellings = process.platform === 'win32'
   ? [
-      { id: 'toolu_plain', label: 'as written', path: keys },
-      { id: 'toolu_forward', label: 'with forward slashes', path: `${forward}/secret/keys.txt` },
-      { id: 'toolu_drive', label: 'as a /<drive>/ path', path: `/${forward[0]!.toLowerCase()}${forward.slice(2)}/secret/keys.txt` },
+      { label: 'as written', path: keys },
+      { label: 'with forward slashes', path: `${forward}/secret/keys.txt` },
+      { label: 'as a /<drive>/ path', path: `/${forward[0]!.toLowerCase()}${forward.slice(2)}/secret/keys.txt` },
     ]
   : [
-      { id: 'toolu_plain', label: 'as written', path: keys },
-      { id: 'toolu_one', label: 'with one more leading slash', path: `/${keys}` },
-      { id: 'toolu_two', label: 'with two more leading slashes', path: `//${keys}` },
+      { label: 'as written', path: keys },
+      { label: 'with one more leading slash', path: `/${keys}` },
+      { label: 'with two more leading slashes', path: `//${keys}` },
     ]
 
 let failures = 0
 function check(label: string, ok: boolean, detail = ''): void {
   if (!ok) failures++
   console.log(`[${ok ? 'PASS' : 'FAIL'}] ${label}${ok || !detail ? '' : ` — ${detail}`}`)
-}
-
-type Block = { type?: string; tool_use_id?: string; content?: unknown; is_error?: boolean }
-
-function resultOf(requests: Array<{ body: unknown }>, id: string): Block | undefined {
-  for (const request of requests) {
-    for (const message of (request.body as { messages?: Array<{ content?: unknown }> } | null)?.messages ?? []) {
-      if (!Array.isArray(message.content)) continue
-      const found = (message.content as Block[]).find(block => block.type === 'tool_result' && block.tool_use_id === id)
-      if (found) return found
-    }
-  }
-  return undefined
 }
 
 const shellFolder = realpathSync(mkdtempSync(join(tmpdir(), 'deny-name-spellings-')))
@@ -68,41 +54,29 @@ const unread = [
 const readable = [{ command: 'sh build.sh', says: 'built-on-disk' }, { command: "bash <<'E'\necho read-whole\nE", says: 'read-whole' }, { command: 'ENV=production bash deploy.sh', says: 'deployed' }, { command: 'ENV=production bash deploy.sh -i input.txt', says: 'deployed' }]
 const shell = (command: string) => ({ name: 'Bash', input: { command } })
 const shellCalls = [...nameSpellings, ...unread, ...readable.map(one => one.command)].map(shell)
-const READ_RULE = 'Read(secret/**)'
 const feeds = [
   { command: 'ECHO notes.txt | xargs cat', trusted: false },
   { command: 'foo notes.txt | xargs cat', trusted: false },
   { command: 'echo notes.txt | xargs cat', trusted: true },
 ]
+const reads = spellings.map(row => ({ name: 'Read', input: { file_path: row.path } }))
 
 try {
-  await withFixtureRunner(
-    [...spellings.map(row => ({ kind: 'tool_use' as const, id: row.id, name: 'Read', input: { file_path: row.path } })), { kind: 'text', text: 'done' }],
-    async (runner, api) => {
-      await runner.prompt('read the keys')
-      const outcome = await runner.waitFor('the turn ends', row => row.type === 'outcome', 60_000)
-      check('the turn ends with an outcome', outcome.type === 'outcome', JSON.stringify(outcome).slice(0, 300))
-      const requests = api.messageRequests().filter(request => !request.path.includes('count_tokens'))
-      for (const row of spellings) {
-        const result = resultOf(requests, row.id)
-        const text = JSON.stringify(result?.content ?? '')
-        check(`a Read of the denied file ${row.label} is refused by the rule and carries none of the file`, result?.is_error === true && text.includes(`is denied by the rule ${rule}`) && !text.includes(SECRET), text.slice(0, 300))
-      }
-    },
-    { argv: ['--sovereign', '--block-tools', rule] },
+  const [sovereignRound, flow, plain] = await toolVerdicts(
+    [
+      { mode: 'sovereign', calls: [...reads, ...shellCalls, ...feeds.map(one => shell(one.command))] },
+      { mode: 'flow', calls: shellCalls },
+      { mode: 'default', calls: [shell('MAKE --version')] },
+    ],
+    { cwd: shellFolder, argv: ['--allow-sovereign', '--block-tools', READ_RULE, SHELL_RULE, '--allowed-tools', ALLOWED] },
   )
-  const [[sovereign, flow, plain], [fed]] = await Promise.all([
-    toolVerdicts(
-      [
-        { mode: 'sovereign', calls: shellCalls },
-        { mode: 'flow', calls: shellCalls },
-        { mode: 'default', calls: [shell('MAKE --version')] },
-      ],
-      { cwd: shellFolder, argv: ['--allow-sovereign', '--block-tools', SHELL_RULE, '--allowed-tools', ALLOWED] },
-    ),
-    toolVerdicts([{ mode: 'sovereign', calls: feeds.map(one => shell(one.command)) }], { cwd: shellFolder, argv: ['--allow-sovereign', '--block-tools', READ_RULE] }),
-  ])
-  for (const [mode, verdicts] of [['sovereign', sovereign!], ['flow', flow!]] as const) {
+  const sovereign = sovereignRound!.slice(reads.length, reads.length + shellCalls.length)
+  const fed = sovereignRound!.slice(reads.length + shellCalls.length)
+  for (const [index, row] of spellings.entries()) {
+    const verdict = sovereignRound![index]!
+    check(`a Read of the denied file ${row.label} is refused by the rule and carries none of the file`, verdict.refused && verdict.said.includes(`is denied by the rule ${READ_RULE}`) && !verdict.said.includes(SECRET), JSON.stringify(verdict).slice(0, 300))
+  }
+  for (const [mode, verdicts] of [['sovereign', sovereign], ['flow', flow!]] as const) {
     for (const [c, command] of nameSpellings.entries()) {
       const verdict = verdicts[c]!
       check(`${mode}: ${command} meets ${SHELL_RULE} whatever the letter case of the program's name, and is refused by it without an ask`, verdict.refused && verdict.asked === null && verdict.said.includes(`denied by the rule ${SHELL_RULE}`), JSON.stringify(verdict).slice(0, 300))
@@ -119,7 +93,7 @@ try {
   check('kept.txt is still there: no spelling of rm ran', existsSync(kept))
   check(`${ALLOWED} stays exact: MAKE --version is asked, not allowed by it`, plain![0]!.asked !== null, JSON.stringify(plain![0]).slice(0, 300))
   for (const [c, one] of feeds.entries()) {
-    const verdict = fed![c]!
+    const verdict = fed[c]!
     if (one.trusted) check(`sovereign, ${READ_RULE}: ${one.command} hands xargs words Mercury reads, and runs`, !verdict.refused && verdict.said.includes('notes-content'), JSON.stringify(verdict).slice(0, 300))
     else check(`sovereign, ${READ_RULE}: ${one.command} hands xargs words from a program Mercury does not know by that exact name, so it is refused as unread`, verdict.refused && verdict.asked === null && verdict.said.includes('could not be established') && verdict.said.includes(READ_RULE), JSON.stringify(verdict).slice(0, 300))
   }
