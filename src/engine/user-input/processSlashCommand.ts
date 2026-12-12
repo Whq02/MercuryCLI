@@ -622,6 +622,10 @@ async function runLocalJsxCommand(
     }
 
     const done: LocalJSXCommandOnDone = (resultText, options): void => {
+      if (options?.display === 'receipt') {
+        finish({ messages: [], shouldStartTurn: false })
+        return
+      }
       const display = options?.display ?? 'user'
       const metaMessages = (options?.metaMessages ?? []).map(text =>
         createUserMessage({ content: text, isMeta: true }),

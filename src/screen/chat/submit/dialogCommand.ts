@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import type { CommandDoneOptions, LocalJSXCommandOnDone } from '../../../commands/catalogue/command.js';
 import { getCommandName, type Command } from '../../../commands/catalogue/commands.js';
 import * as pendingInput from '../../composer/input-core/pending-input.js';
 import { createAbortController } from '../../../platform/async/abortController.js';
@@ -11,7 +12,6 @@ import { INERT_PROMPT_HELPERS, takeComposer, type SubmitDeps, type SubmitLine } 
 
 type DialogCommand = Extract<Command, { type: 'local-jsx' }>;
 type DialogSlot = { name: string; mounted: boolean };
-type DialogDoneOptions = { display?: 'skip' | 'system' | 'user'; nextInput?: string; submitNextInput?: boolean; shouldStartTurn?: boolean; metaMessages?: string[]; markdown?: true };
 
 export function queueBehindDialog(deps: SubmitDeps, line: SubmitLine, dialogName: string): boolean {
   const { addNotification, dialogInFlightRef, queuedDialogCommandsRef } = deps;
@@ -38,7 +38,7 @@ function releaseDialogSlot({ dialogInFlightRef, drainQueuedDialogCommand }: Subm
   if (!slot.mounted) drainQueuedDialogCommand();
 }
 
-function sendAfterDialog({ addNotification }: SubmitDeps, { input, focusedNow }: SubmitLine, seatCommand: DialogCommand, dialogName: string, doneOptions: DialogDoneOptions): void {
+function sendAfterDialog({ addNotification }: SubmitDeps, { input, focusedNow }: SubmitLine, seatCommand: DialogCommand, dialogName: string, doneOptions: CommandDoneOptions): void {
   const metaRows = (doneOptions.metaMessages ?? []).filter(words => words.trim() !== '');
   submitTrace('repl-dialog-query', input, { name: dialogName, metaRows: metaRows.length });
   void (async () => {
@@ -64,15 +64,15 @@ export function openDialogCommand(deps: SubmitDeps, line: SubmitLine, seatComman
   }
   const context = getToolUseContext([...focusedNow.records()], [], createAbortController(), focusedNow.modelFacts().effective);
   let completed = false;
-  const onDone = (
-    result?: string,
-    doneOptions?: DialogDoneOptions,
-  ): void => {
+  const onDone: LocalJSXCommandOnDone = (result, options) => {
     completed = true;
-    submitTrace('repl-dialog-done', input, { name: dialogName, result: (result ?? '').slice(0, 80), display: doneOptions?.display ?? 'user', shouldQuery: doneOptions?.shouldStartTurn === true });
+    const doneOptions = options?.display === 'receipt' ? undefined : options;
+    submitTrace('repl-dialog-done', input, { name: dialogName, ...(options?.display === 'receipt' ? {} : { result: (result ?? '').slice(0, 80) }), display: options?.display ?? 'user', shouldQuery: doneOptions?.shouldStartTurn === true });
     releaseDialogSlot(deps, slot);
     setToolJSX(null);
-    if (result && doneOptions?.display !== 'skip') {
+    if (options?.display === 'receipt') {
+      paintScreenCommandReceipt(dialogName, args, options.text, submittedAt);
+    } else if (result && doneOptions?.display !== 'skip') {
       const resultLines = result.split(/\r?\n/).filter(line => line.trim() !== '').length;
       if (resultLines > 1) paintScreenCommandReceipt(dialogName, args, result, submittedAt, doneOptions?.markdown === true);
       else addNotification({ key: `command-${seatCommand.name}`, text: result, priority: 'immediate' });

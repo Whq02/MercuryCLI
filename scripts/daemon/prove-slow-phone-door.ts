@@ -1474,6 +1474,8 @@ try {
     const knowsNoDoor = await olderDaemon('older-knows-not', () => ({ ok: false, code: 'EUNKNOWN', error: 'unknown op: phone-door' }))
     const noDoorSaid = await typedBeside("await phone.afterTheCard('on', true)", knowsNoDoor.at)
     const noDoorOff = await typedBeside("await phone.phoneAnswer('off')", knowsNoDoor.at)
+    const receipt = await typedBeside("await new Promise((resolve, reject) => phone.call((result, options) => resolve(JSON.stringify({result, ...options})), {}, 'off').catch(reject))", knowsNoDoor.at)
+    check('the complete older-daemon sentence goes to the same display-only receipt as every phone answer and not to a command result', receipt === JSON.stringify({ display: 'receipt', text: OLDER }), receipt)
     await knowsNoDoor.close()
     check(
       'a daemon of the version before that does not know the door at all: /phone on says the same sentence and asks it to open nothing, and /phone off, which it cannot answer either, says the same',

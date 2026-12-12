@@ -1,11 +1,15 @@
 #!/usr/bin/env bun
 import { spawn } from 'node:child_process'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { resolveCaptureDriver, skipProof, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
+import { doorFolderIn, writeDoorRecord } from '../../src/daemon/phone-door/record.ts'
+import { freePort } from '../lib/doorPhone.ts'
+import { standInTailscale } from '../lib/standInTailscale.ts'
+import { startFixtureApi } from '../lib/fixtureApi.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
 
 const ROOT = join(import.meta.dir, '..', '..')
@@ -421,6 +425,62 @@ async function recallLeg(): Promise<void> {
   if (failures > 0 || process.env.FIELD_KEEP === '1') dump('recall · final grid', cap.text)
   rmSync(home, { recursive: true, force: true })
   rmSync(cwd, { recursive: true, force: true })
+}
+
+async function phoneLeg(cols: number, shape: 'app' | 'stopped' | 'ready'): Promise<void> {
+  const { home, cwd } = seedWorld()
+  const app = join(cwd, `unbuilt-phone-app-${'example-'.repeat(12)}output`)
+  const trace = join(cwd, 'submit.jsonl')
+  const tailscale = standInTailscale(cwd)
+  const fixture = await startFixtureApi([{ kind: 'text', text: 'AFTER-PHONE', whenSaid: 'CHECK-PHONE' }], { jsonForNonStream: true })
+  try {
+    writeFileSync(join(home, 'settings.json'), JSON.stringify({ phone: { port: await freePort(), app } }))
+    if (shape !== 'ready') writeDoorRecord(doorFolderIn(join(home, 'daemon')), { agreedAt: new Date().toISOString() })
+    if (shape !== 'app') {
+      mkdirSync(app)
+      writeFileSync(join(app, 'index.html'), 'Phone')
+    }
+    if (shape === 'stopped') tailscale.become('stopped')
+    const end = shape === 'app' ? 'index.html' : shape === 'stopped' ? 'Nothing was turned on.' : 'closes.'
+    const cap = await capture({
+      argv: ['node', DIST], cwd, cols, rows: 48, total: 160,
+      sends: [
+        ...bootSends,
+        { requireAwait: true, awaitText: 'no prompts yet', data: '/phone on\r' },
+        ...(shape === 'ready' ? [{ requireAwait: true, awaitText: 'Let your phone reach Mercury?', awaitStableTicks: 3, data: 'y' }] : []),
+        { requireAwait: true, awaitText: end, awaitStableTicks: 2, awaitStableRegion: [28, 1, cols - 2, 34], data: '', mark: 'first' },
+        { requireAwait: true, awaitText: end, awaitStableTicks: 52, awaitStableRegion: [28, 1, cols - 2, 34], data: shape === 'ready' ? 'CHECK-PHONE\r' : '/exit\r', mark: 'held' },
+        ...(shape === 'ready' ? [{ requireAwait: true, awaitText: 'AFTER-PHONE', data: '/phone off\r' }, { requireAwait: true, awaitText: 'door is closed.', data: '/exit\r' }] : []),
+      ],
+    }, { ...driveEnv(home, fixture.url), ...tailscale.env, HOME: cwd, BROWSER: '/usr/bin/false', MERCURY_SUBMIT_TRACE: trace })
+    const shown = (mark: string) => (cap.marks[mark] ?? '').split('\n').map(row => row.split('│')[1] ?? '').join('').replace(/\s/g, '')
+    const tag = `/phone ${shape} at ${cols}`
+    const full = shape === 'app'
+      ? `${app} holds no index.html: point phone.app at the folder of the phone app's built files.`
+      : shape === 'stopped'
+        ? 'Tailscale, the free app that links your phone and this computer privately, is not running on this computer. Open it and connect, then type /phone on again. Nothing was turned on.'
+        : 'While the door is open and a phone is paired, Mercury’s daemon stays up after the last window closes.'
+    const wanted = full.replace(/\s/g, '')
+    check(`${tag}: the whole answer wraps and stays through ten stable seconds`, cap.receipts === cap.sends && ['first', 'held'].every(mark => shown(mark).includes(wanted)), `${cap.receipts}/${cap.sends} sends, ${cap.endReason}, first ${shown('first').includes(wanted)}, held ${shown('held').includes(wanted)}`)
+    const traced = existsSync(trace) ? readFileSync(trace, 'utf8') : ''
+    const done = traced.split('\n').filter(line => line.includes('repl-dialog-done') && line.includes('"name":"phone"'))
+    check(`${tag}: a receipt has no result preview in the trace`, done.length > 0 && done.every(line => line.includes('"display":"receipt"') && !line.includes('"result"')))
+    if (shape === 'ready') {
+      const code = /Pairingcode:([0-9A-Z]{12})/.exec(shown('held'))?.[1] ?? ''
+      const spellings = [code, code.match(/.{4}/g)?.join(' ') ?? '']
+      const files = readdirSync(home, { recursive: true, withFileTypes: true }).filter(file => file.isFile())
+      const clean = (text: string) => spellings.every(spelling => !text.includes(spelling))
+      check(`${tag}: the code stays in the window, out of the trace, the home and the model request`, code.length === 12 && clean(traced) && files.every(file => clean(readFileSync(join(file.parentPath, file.name), 'utf8'))) && fixture.requests.length > 0 && fixture.requests.every(request => clean(JSON.stringify(request))))
+    }
+  } finally {
+    await fixture.close()
+    rmSync(home, { recursive: true, force: true })
+    rmSync(cwd, { recursive: true, force: true })
+  }
+}
+
+if (LEG === 'all' || LEG === 'phone') {
+  for (const cols of [100, 120]) for (const shape of ['app', 'stopped', 'ready'] as const) await phoneLeg(cols, shape)
 }
 
 await leg('law')

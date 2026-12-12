@@ -118,7 +118,7 @@ async function standing(): Promise<string> {
   } else if (on && door?.state === 'closed') {
     const port = doorPort()
     const remedy = await listensAt(port) ? `port ${port} is in use. Wait a moment; if it stays in use, free the port or change phone.port in your user settings, then type /phone on.` : 'wait a moment, then type /phone on if it has not opened.'
-    where.push(`The phone’s door is on, but this daemon has not opened it: ${remedy}`)
+    where.push(`The phone’s door is on, but Mercury’s daemon could not open it: ${remedy}`)
   } else if (on && !reply.ok && !older) {
     where.push('The phone’s door is on, but Mercury’s daemon is not running, so no phone can reach it now; it opens again when the daemon starts.')
   } else {
@@ -273,10 +273,9 @@ export async function afterTheCard(rawArg: string, yes: boolean): Promise<string
 }
 
 export const call: LocalJSXCommandCall = async (onDone, _context, rawArg) => {
+  const show = (text: string) => onDone(undefined, { display: 'receipt', text })
   const said = await phoneAnswer(rawArg)
-  if (said !== ASK_FIRST) {
-    onDone(said)
-    return null
-  }
-  return <TurnOnFirst onAnswer={yes => void afterTheCard(rawArg, yes).then(answered => onDone(answered))} />
+  if (said === ASK_FIRST) return <TurnOnFirst onAnswer={yes => void afterTheCard(rawArg, yes).then(show)} />
+  show(said)
+  return null
 }

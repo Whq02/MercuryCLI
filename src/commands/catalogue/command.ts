@@ -120,7 +120,7 @@ export type LocalCommandResult =
 
 export type LocalCommandCall = (args: string, context: LocalJSXCommandContext) => Promise<LocalCommandResult>
 
-type CommandDoneOptions = {
+export type CommandDoneOptions = {
   display?: CommandResultDisplay
   metaMessages?: string[]
   shouldStartTurn?: boolean
@@ -129,7 +129,7 @@ type CommandDoneOptions = {
   markdown?: true
 }
 
-export type LocalJSXCommandOnDone = (result?: string, options?: CommandDoneOptions) => void
+export type LocalJSXCommandOnDone = (result?: string, options?: CommandDoneOptions | { display: 'receipt'; text: string }) => void
 
 export type LocalJSXCommandContext = ToolUseContext & {
   crewmateSeat?: (command: 'model' | 'effort') => Promise<CrewmatePickerSeat | undefined>
