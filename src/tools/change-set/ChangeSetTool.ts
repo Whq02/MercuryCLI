@@ -25,7 +25,7 @@ const baseShape = () => ({
         file_path: z.string().describe('Absolute file path'),
         expected_anchor: z
           .string()
-          .describe('Bare fa:… or ra:… from this file\'s latest "(anchor: …)"'),
+          .describe('Bare fa:… or ra:… from this file\'s latest "(anchor: …)"; move and delete require fa:…'),
         hunks: z
           .array(
             z.strictObject({
@@ -132,7 +132,7 @@ export const ChangeSetTool = listedTool({
     return 'Prepare, review, and apply one anchored text change across new and existing files'
   },
   async prompt() {
-    return `Creates, edits, moves and deletes text files atomically. Use {op:"create",file_path,content} for a new file; existing files require read anchors. One approval covers the set; a drifted or invalid member refuses the whole set and nothing is written. preview builds a plan (cs-…) without writing; apply writes a plan or changes, verified by reread, naming any unsettled path; status and discard manage a plan. Up to ${CHANGESET_BOUNDS.maxFiles} files; plans live ${Math.round(CHANGESET_BOUNDS.planTtlMs / 60_000)} minutes.${
+    return `Creates, edits, moves and deletes text files atomically. Use {op:"create",file_path,content} for a new file; existing files require read anchors, with a full-file anchor (fa:…) for moves and deletions. One approval covers the set; a drifted or invalid member refuses the whole set and nothing is written. preview builds a plan (cs-…) without writing; apply writes a plan or changes, verified by reread, naming any unsettled path; status and discard manage a plan. Up to ${CHANGESET_BOUNDS.maxFiles} files; plans live ${Math.round(CHANGESET_BOUNDS.planTtlMs / 60_000)} minutes.${
       anchorPatchEnabled() ? `\n\n${ANCHOR_PATCH_TEACHING}` : ''
     }`
   },

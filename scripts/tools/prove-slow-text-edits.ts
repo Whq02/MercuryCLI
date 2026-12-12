@@ -187,5 +187,16 @@ function check(label: string, ok: boolean, detail = ''): void {
   check('a later or clipped Read keeps a range anchor, a complete lossless Read gives a file anchor', !!seen?.slice(4).every(v => v.said.includes('(anchor: ra:')) && !!reread?.[3]?.said.includes('(anchor: fa:'), `${seen?.map(v => v.said.slice(-90))} ${reread?.[3]?.said.slice(-90)}`)
 }
 
+{
+  const source = file('source-to-move.txt', 'a\nb')
+  const clipped = file('limited.txt', 'x'.repeat(2001))
+  const [, , results] = await toolVerdicts([
+    { calls: [load, { name: 'Read', input: { file_path: source, offset: 2, limit: 1 } }, read(clipped)] },
+    { calls: [read(source), { name: 'Read', input: { file_path: clipped, offset: 1, limit: 1, lossless: true } }] },
+    { calls: rounds => [source, clipped].flatMap((path, i) => [{ op: 'move', new_path: `${path}.moved` }, { op: 'delete' }].map(op => change([{ ...member(path, rounds[0]![i + 1]!), ...op }], 'preview'))) },
+  ], settings)
+  check('moves and deletions require a full-file anchor even after another Read', !!results?.every(answer => answer.said.includes('full-file anchor')) && disk(source) === 'a\nb' && disk(clipped).length === 2001, results?.map(answer => answer.said).join(' '))
+}
+
 console.log(`text edits: ${failures} failed`)
 process.exit(failures ? 1 : 0)

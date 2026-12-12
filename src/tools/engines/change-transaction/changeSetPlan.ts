@@ -246,6 +246,9 @@ function memberBoundsRefusal(members: ChangeSetMemberInput[]): ChangeSetRefusal 
       continue
     }
     const op = m.op ?? 'edit'
+    if ((op === 'move' || op === 'delete') && !m.expected_anchor.startsWith('fa:')) {
+      return refusal('schema', `${m.file_path}: ${op} needs a full-file anchor (fa:…)`, 'Read the whole file and pass its fa:… anchor.')
+    }
     const hunks = m.hunks ?? []
     const edits = m.edits ?? []
     const carried = hunks.length > 0 ? 'hunks' : 'edits'
