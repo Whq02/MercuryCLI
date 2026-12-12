@@ -55,6 +55,7 @@ const sends = new SendsPart({
   retireTextRowsWithRunner: () => undefined,
   noteSendDemoted: () => undefined,
   noteSendTaken: () => undefined,
+  noteLanded: () => undefined,
   lostWithRunnerLine: lines => {
     told.push([...lines])
     return `lost: ${lines.join(' · ')}`

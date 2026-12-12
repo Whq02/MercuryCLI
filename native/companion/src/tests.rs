@@ -1,5 +1,5 @@
 use super::*;
-use crate::ui::{Action, Input, Key, Point};
+use crate::ui::{Action, Input, Key, Point, Receipt};
 
 fn scene() -> Scene {
     let mut scene = Scene::new((1280., 800., 2.), "bottom", 0.5, true);
@@ -47,11 +47,11 @@ fn a_posted_key_neither_opens_nor_types_nor_sends() {
     assert!(!s.open);
     assert_eq!(s.outbox.latest().unwrap().0, "  Héλλο 🟡  ");
     assert_eq!(s.events.iter().filter(|e| matches!(e, Event::Send { .. })).count(), 1);
-    assert!(!s.outbox.latest().unwrap().1);
+    assert_eq!(s.outbox.latest().unwrap().1, Receipt::Sending);
     s.request(Request::Accepted { id: 2 }, 0.5);
-    assert!(!s.outbox.latest().unwrap().1);
+    assert_eq!(s.outbox.latest().unwrap().1, Receipt::Sending);
     s.request(Request::Accepted { id: 1 }, 0.6);
-    assert!(s.outbox.latest().unwrap().1);
+    assert_eq!(s.outbox.latest().unwrap().1, Receipt::Accepted);
 }
 
 #[test]
@@ -89,10 +89,10 @@ fn editor_keeps_a_valid_selection_through_unicode_edits() {
 
 #[test]
 fn the_wire_has_one_version_and_bounded_complete_frames() {
-    assert!(matches!(receive(&b"{\"v\":1,\"type\":\"protect\"}\n"[..]), Some(Request::Protect {})));
+    assert!(matches!(receive(&b"{\"v\":2,\"type\":\"protect\"}\n"[..]), Some(Request::Protect {})));
     assert!(receive(&b"{\"v\":0,\"type\":\"protect\"}\n"[..]).is_none());
-    assert!(receive(&b"{\"v\":1,\"type\":\"show\"}"[..]).is_none());
-    assert!(receive(&b"{\"v\":1,\"type\":\"send\",\"text\":\"x\",\"id\":1}\n"[..]).is_none());
+    assert!(receive(&b"{\"v\":2,\"type\":\"show\"}"[..]).is_none());
+    assert!(receive(&b"{\"v\":2,\"type\":\"send\",\"text\":\"x\",\"id\":1}\n"[..]).is_none());
     assert!(receive(&vec![b'a'; FRAME_LIMIT + 1][..]).is_none());
 }
 
@@ -243,7 +243,7 @@ fn two_sends_keep_independent_receipts_in_either_order() {
             s.request(reply, 0.3);
         }
         assert!(!s.open);
-        assert_eq!(s.outbox.latest(), Some(("second", true)));
+        assert_eq!(s.outbox.latest(), Some(("second", Receipt::Accepted)));
         assert_eq!(s.outbox.not_sent(), Some("first"));
         enter(&mut s, "", 0.4);
         assert_eq!(s.field.text, "first");
@@ -322,7 +322,7 @@ fn a_deliberate_exit_leaves_the_draft_and_releases_typing() {
     enter(&mut s, "keep this", 0.1);
     s.events.clear();
     assert!(!s.input(true, Input::Leave, 0.2));
-    assert!(!s.open && matches!(&s.events[..], [Event::Editing { active: false }]));
+    assert!(!s.open && s.events.is_empty());
     assert!(!s.input(true, Input::Key(Key::Text("elsewhere".into())), 0.3));
     enter(&mut s, "", 0.4);
     assert_eq!(s.field.text, "keep this");
@@ -349,10 +349,12 @@ fn a_rejected_long_edit_preserves_the_selection_and_shows_its_mark() {
             let (p, _) = paint::draw(s, now);
             let left = ((s.x.value + 298. - p.x) * p.scale) as usize;
             let top = ((s.y.value + 10. - p.y) * p.scale) as usize;
-            (top..top+48).any(|row| (left..left+40).any(|col| {
-                let pixel = p.frame.pixels[row * p.frame.width + col];
-                (pixel >> 16 & 255) > (pixel & 255) * 2
-            }))
+            (top..top + 48).any(|row| {
+                (left..left + 40).any(|col| {
+                    let pixel = p.frame.pixels[row * p.frame.width + col];
+                    (pixel >> 16 & 255) > (pixel & 255) * 2
+                })
+            })
         };
         assert!(!warned(&mut s, 0.3));
         assert!(s.input(true, Input::Key(Key::Text("é".repeat(TEXT_LIMIT / 2 + 1))), 0.4));
@@ -363,4 +365,148 @@ fn a_rejected_long_edit_preserves_the_selection_and_shows_its_mark() {
         assert_eq!(s.field.text.len(), TEXT_LIMIT);
         assert!(!warned(&mut s, 0.7));
     });
+}
+
+#[test]
+fn the_first_down_owns_repeats_and_up_across_field_changes() {
+    use ui::{Edge::*, Keys, Trigger};
+    let typed = || Input::Key(Key::Text("x".into()));
+    let mut keys = Keys::new();
+    let mut s = scene();
+    assert!(!keys.key(&mut s, 8, Down, None, 0., || 1000., typed));
+    assert!(!keys.key(&mut s, 56, Down, Some(Trigger::None), 0., || 1010., typed));
+    enter(&mut s, "", 0.1);
+    assert!(!keys.key(&mut s, 8, Repeat, None, 0.2, || 1200., typed));
+    assert!(!keys.key(&mut s, 8, Up, None, 0.3, || 1300., typed));
+    assert!(!keys.key(&mut s, 56, Up, Some(Trigger::None), 0.4, || 1400., typed));
+    assert!(s.field.text.is_empty() && s.events.is_empty());
+    assert!(keys.key(&mut s, 8, Down, None, 0.5, || 1500., typed));
+    assert!(keys.key(&mut s, 60, Down, Some(Trigger::None), 0.6, || 1600., typed));
+    assert!(!s.input(true, Input::Leave, 0.65));
+    assert!(keys.key(&mut s, 8, Repeat, None, 0.7, || 1700., typed));
+    assert!(keys.key(&mut s, 8, Up, None, 0.8, || 1800., typed));
+    assert!(keys.key(&mut s, 60, Up, Some(Trigger::None), 0.9, || 1900., typed));
+    assert_eq!(s.field.text, "x");
+    assert_eq!(times(&s), [1500., 1600., 1700., 1800., 1900.]);
+}
+
+fn times(s: &Scene) -> Vec<f64> {
+    s.events.iter().filter_map(|e| if let Event::Took { at } = e { Some(*at) } else { None }).collect()
+}
+
+#[test]
+fn closing_key_up_is_timed_without_a_second_action() {
+    use ui::{Edge::*, Keys};
+    for send in [true, false] {
+        let mut keys = Keys::new();
+        let mut s = scene();
+        enter(&mut s, "line", 0.0);
+        let key = || Input::Key(if send { Key::Send } else { Key::Close });
+        assert!(keys.key(&mut s, 36, Down, None, 0.2, || 200.25, key));
+        assert!(!s.open);
+        assert!(keys.key(&mut s, 36, Up, None, 0.3, || 300.75, key));
+        assert_eq!(times(&s), [200.25, 300.75]);
+        assert_eq!(s.events.iter().filter(|e| matches!(e, Event::Send { .. })).count(), usize::from(send));
+        assert!(!keys.key(&mut s, 36, Up, None, 0.4, || 400., key));
+    }
+}
+
+#[test]
+fn pending_is_neither_a_tick_nor_a_refusal() {
+    let mut s = scene();
+    submit(&mut s, "same", 0.1);
+    assert!(s.request(Request::Pending { id: 1 }, 0.2));
+    assert!(s.outbox.not_sent().is_none());
+    s.request(Request::Accepted { id: 1 }, 0.3);
+    assert_eq!(s.outbox.latest(), Some(("same", Receipt::Accepted)));
+    submit(&mut s, "same", 0.4);
+    s.request(Request::Pending { id: 2 }, 0.5);
+    s.request(Request::Refused { id: 2 }, 0.6);
+    assert_eq!(s.outbox.not_sent(), Some("same"));
+    assert!(!s.open);
+}
+
+#[test]
+fn a_late_confirmation_never_displaces_a_newer_send() {
+    for newer_first in [false, true] {
+        let mut s = scene();
+        submit(&mut s, "first", 0.1);
+        s.request(Request::Pending { id: 1 }, 0.2);
+        submit(&mut s, "second", 0.3);
+        if newer_first {
+            s.request(Request::Accepted { id: 2 }, 0.4);
+        }
+        s.request(Request::Accepted { id: 1 }, 0.5);
+        assert_eq!(s.outbox.latest(), Some(("second", if newer_first { Receipt::Accepted } else { Receipt::Sending })));
+        assert_eq!(s.outbox.notice(), Some(("first", Receipt::Accepted)));
+        if !newer_first {
+            s.request(Request::Accepted { id: 2 }, 0.6);
+        }
+        assert_eq!(s.outbox.latest(), Some(("second", Receipt::Accepted)));
+        assert!(!s.open && s.outbox.not_sent().is_none());
+        platform::frame(|| {
+            for i in 0..20 {
+                s.advance(0.61 + f64::from(i) * 0.032, 0.);
+            }
+            let (_, next) = paint::draw(&mut s, 1.3);
+            assert!(s.retry_area.is_none());
+            assert!((next.unwrap() - if newer_first { 0.9 } else { 1.0 }).abs() < 0.0001);
+            for i in 0..22 {
+                s.advance(2.3 + f64::from(i) * 0.032, 0.);
+            }
+            assert!(s.outbox.notice().is_none());
+        });
+    }
+}
+
+#[test]
+fn pending_retry_keeps_its_id_but_an_identical_new_line_gets_another() {
+    platform::frame(|| {
+        for accepted_during_press in [false, true] {
+            let mut s = scene();
+            submit(&mut s, "again", 0.1);
+            s.request(Request::Pending { id: 1 }, 0.2);
+            s.request(Request::Pending { id: 1 }, 0.3);
+            assert_eq!(s.outbox.notice(), Some(("again", Receipt::Pending(1))));
+            assert_eq!(s.outbox.latest(), None);
+            for i in 0..16 {
+                s.advance(0.31 + i as f64 * 0.03, 0.);
+            }
+            paint::draw(&mut s, 0.9);
+            let [x, y, w, h] = s.retry_area.unwrap();
+            let point = Point(x + w / 2., y + h / 2.);
+            s.events.clear();
+            s.input(true, Input::Down(point), 1.);
+            if accepted_during_press {
+                s.request(Request::Accepted { id: 1 }, 1.05);
+            }
+            s.input(true, Input::Up(point), 1.1);
+            if accepted_during_press {
+                assert!(s.events.is_empty());
+            } else {
+                assert!(matches!(&s.events[..],[Event::Send{id:1,text}] if text=="again"));
+            }
+            assert!(!s.open);
+            s.request(Request::Accepted { id: 1 }, 1.2);
+            s.request(Request::Pending { id: 1 }, 1.3);
+            assert!(s.outbox.notice().is_none());
+            assert_eq!(s.outbox.latest(), Some(("again", Receipt::Accepted)));
+            submit(&mut s, "again", 1.4);
+            assert!(matches!(s.events.last(),Some(Event::Send{id:2,text}) if text=="again"));
+        }
+    });
+}
+
+#[test]
+fn a_display_change_ends_input_and_prevents_another_frame() {
+    {
+        let mut s = scene();
+        enter(&mut s, "draft", 0.1);
+        let display = s.life.clone();
+        display.revoke();
+        assert!(!s.input(true, Input::Key(Key::Text("elsewhere".into())), 0.2));
+        assert_eq!(s.field.text, "draft");
+        assert!(!s.request(Request::Lines { items: vec![Line { mine: false, text: "too late".into() }] }, 0.3));
+        assert!(s.lines.is_empty());
+    }
 }

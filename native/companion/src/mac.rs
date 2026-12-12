@@ -293,3 +293,6 @@ fn front_center() -> Option<crate::Work> {
         None
     }
 }
+
+mod monitor;
+pub use monitor::Monitor;

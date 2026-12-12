@@ -46,7 +46,7 @@ interface DeliveryNeeds {
   retireUnknown(clientMessageId: string): void
 }
 
-type DeliveryOptions = { mode?: 'prompt' | 'bash'; pastedContents?: Record<number, PastedContent>; extraBlocks?: ContentBlockParam[]; metaFrom?: { command: string }; notesUnreadQuestion?: boolean }
+type DeliveryOptions = { mode?: 'prompt' | 'bash'; pastedContents?: Record<number, PastedContent>; extraBlocks?: ContentBlockParam[]; metaFrom?: { command: string }; notesUnreadQuestion?: boolean; clientMessageId?: string }
 
 const TAKEN_KEPT = 64
 
@@ -82,7 +82,7 @@ export class DeliveryPart {
   }
 
   deliver(text: string, opts: DeliveryOptions): Promise<SendReceiptV1> {
-    const key = createHash('sha256').update(JSON.stringify([text, opts.mode ?? 'prompt', opts.pastedContents ?? {}, opts.extraBlocks ?? [], opts.metaFrom?.command ?? null])).digest('hex')
+    const key = opts.clientMessageId !== undefined ? `line:${opts.clientMessageId}` : createHash('sha256').update(JSON.stringify([text, opts.mode ?? 'prompt', opts.pastedContents ?? {}, opts.extraBlocks ?? [], opts.metaFrom?.command ?? null])).digest('hex')
     const inFlight = this.inFlightDrafts.get(key)
     if (inFlight) return inFlight
     const delivery = this.deliverDraft(text, opts, key).finally(() => this.inFlightDrafts.delete(key))
@@ -101,14 +101,15 @@ export class DeliveryPart {
     const images = [...this.needs.imageBlocks(pastes), ...(opts.extraBlocks ?? [])]
     if (expanded === '' && images.length === 0) return REFUSED_EMPTY
     const mode: 'prompt' | 'bash' = opts.mode === 'bash' ? 'bash' : 'prompt'
-    const unconfirmed = this.needs.unconfirmedDraft(draftKey)
-    const retained = this.retainedSend?.draftKey === draftKey ? this.retainedSend : null
-    const provisionalId = unconfirmed?.clientMessageId ?? retained?.id ?? randomUUID()
+    const named = opts.clientMessageId
+    const unconfirmed = named === undefined ? this.needs.unconfirmedDraft(draftKey) : undefined
+    const retained = named === undefined && this.retainedSend?.draftKey === draftKey ? this.retainedSend : null
+    const provisionalId = named ?? unconfirmed?.clientMessageId ?? retained?.id ?? randomUUID()
     const meta = opts.metaFrom !== undefined
     const echo = createUserMessage({ uuid: provisionalId, content: mode === 'bash' ? `<${BASH_INPUT_TAG}>${expanded}</${BASH_INPUT_TAG}>` : expanded, ...(meta ? { isMeta: true } : {}) })
     this.needs.echo(provisionalId, this.needs.factsBusy() ? ({ ...echo, queued: true } as Message) : echo)
     this.needs.paint()
-    const answering = meta || unconfirmed !== undefined ? null : await this.needs.openQuestion()
+    const answering = meta || named !== undefined || unconfirmed !== undefined ? null : await this.needs.openQuestion()
     const clientMessageId = answering !== null ? `obl-answer:${answering}` : provisionalId
     if (clientMessageId !== provisionalId) this.needs.rekeyEcho(provisionalId, clientMessageId)
     submitTrace('connector-deliver', expanded, { mode, clientMessageId, ...(meta ? { metaFrom: opts.metaFrom!.command } : {}) })
@@ -196,12 +197,19 @@ export class DeliveryPart {
       ...(opts?.mode === 'bash' ? { mode: 'bash' as const } : {}),
       ...(opts?.pastedContents !== undefined ? { pastedContents: opts.pastedContents } : {}),
       ...(opts?.metaFrom !== undefined ? { metaFrom: opts.metaFrom } : {}),
+      ...(opts?.clientMessageId !== undefined ? { clientMessageId: opts.clientMessageId } : {}),
       notesUnreadQuestion: true,
     })
   }
 
   tookFromHere(clientMessageId: string): boolean {
     return this.taken.includes(clientMessageId)
+  }
+
+  noteLanded(clientMessageId: string): void {
+    if (this.taken.includes(clientMessageId)) return
+    this.taken.push(clientMessageId)
+    this.taken.splice(0, Math.max(0, this.taken.length - TAKEN_KEPT))
   }
 
   dispatchSlash(line: string): Promise<SendReceiptV1> {

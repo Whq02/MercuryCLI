@@ -206,7 +206,7 @@ export async function pauseSessionGate(
 
 export async function tellSessionCompanion(
   sessionId: string,
-  companion: { pid: number | null; editing: boolean },
+  companion: { took: number[] },
   roster: SeatRosterPort,
   dir?: string,
 ): Promise<SeatVerbOutcome> {

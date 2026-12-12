@@ -51,6 +51,7 @@ interface SendsNeeds {
   retireTextRowsWithRunner(): void
   noteSendDemoted(): void
   noteSendTaken(): void
+  noteLanded(clientMessageId: string): void
   lostWithRunnerLine(lines: readonly string[]): string
 }
 
@@ -245,6 +246,7 @@ export class SendsPart {
       }
     }
     let retired = 0
+    for (const id of landed) this.needs.noteLanded(id)
     for (const id of [...landed, ...expired]) if (this.echoRows.delete(id)) retired++
     const before = this.sends.length
     this.sends = this.sends.filter(s => !expired.has(s.clientMessageId) && !(landed.has(s.clientMessageId) && (this.needs.factsBusy() || (s.state !== 'pending' && s.state !== 'delivered'))))

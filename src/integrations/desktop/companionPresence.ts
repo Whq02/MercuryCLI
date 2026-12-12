@@ -1,26 +1,25 @@
-import { passedOver } from '../../platform/errors/passedOver.js'
+import { COMPANION_KEY_MATCH_MS } from './companionWire.js'
 
-let bar: { pid: number; editing: boolean } | null = null
-let editedUntil = Number.NEGATIVE_INFINITY
+const BAR_KEYS_KEPT_MS = 5000
 
-function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch (error) {
-    passedOver(error)
-    return false
+class BarKeys {
+  #times: number[] = []
+
+  note(took: readonly number[], now: number): void {
+    this.#times = [...this.#times, ...took].filter(at => now - at <= BAR_KEYS_KEPT_MS)
+  }
+
+  took(at: number): boolean {
+    return this.#times.some(time => Math.abs(time - at) <= COMPANION_KEY_MATCH_MS)
   }
 }
 
-export function noteScreenCompanion(pid: number | null, editing: boolean): { pid: number | null; editing: boolean } {
-  const wasEditing = bar?.editing === true
-  bar = pid === null ? null : { pid, editing }
-  if (wasEditing && bar?.editing !== true) editedUntil = performance.now()
-  return { pid: bar?.pid ?? null, editing: bar?.editing === true }
+const barKeys = new BarKeys()
+
+export function noteBarKeys(took: readonly number[], now: number = Date.now()): void {
+  barKeys.note(took, now)
 }
 
-export function companionKeysUntil(): number {
-  if (bar?.editing === true && alive(bar.pid)) return Number.POSITIVE_INFINITY
-  return editedUntil
+export function barTookKeyAt(at: number): boolean {
+  return barKeys.took(at)
 }

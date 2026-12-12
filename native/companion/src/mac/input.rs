@@ -1,7 +1,7 @@
 use super::{Owned, Ref};
 use crate::{
     Scene,
-    ui::{Action, Input, Key, Point, Trigger},
+    ui::{Action, Edge, Input, Key, Keys, Point, Trigger},
 };
 use objc2::{class, msg_send, rc::Retained, runtime::AnyObject};
 use objc2_core_foundation::CGPoint;
@@ -33,6 +33,8 @@ unsafe extern "C" {
     fn CGEventGetIntegerValueField(event: Ref, field: u32) -> i64;
     fn CGEventGetLocation(event: Ref) -> CGPoint;
     fn CGEventGetFlags(event: Ref) -> u64;
+    fn CGEventGetTimestamp(event: Ref) -> u64;
+    fn clock_gettime_nsec_np(clock: u32) -> u64;
     fn CGEventKeyboardGetUnicodeString(event: Ref, size: usize, length: *mut usize, data: *mut u16);
     fn CFMachPortInvalidate(port: Ref);
     fn CFMachPortCreateRunLoopSource(allocator: Ref, port: Ref, order: isize) -> Ref;
@@ -86,16 +88,50 @@ fn auxiliary(kind: u32) -> Input {
     }
 }
 
+fn modifier(code: usize, flags: u64) -> (Edge, Trigger) {
+    let (side, pair, aggregate) = match code {
+        54 => (0x10, 0x18, COMMAND),
+        55 => (0x08, 0x18, COMMAND),
+        56 => (0x02, 0x06, SHIFT),
+        60 => (0x04, 0x06, SHIFT),
+        58 => (0x20, 0x60, ALT),
+        61 => (0x40, 0x60, ALT),
+        59 => (0x01, 0x2001, CONTROL),
+        62 => (0x2000, 0x2001, CONTROL),
+        57 => (0, 0, 1 << 16),
+        _ => (0, 0, 1 << 23),
+    };
+    let down = if flags & pair == 0 { flags & aggregate != 0 } else { flags & side != 0 };
+    let which = if flags & (pair ^ side) != 0 {
+        Trigger::None
+    } else if (code == 58 || code == 61) && flags & (SHIFT | COMMAND | CONTROL) == 0 {
+        Trigger::Option
+    } else if code == 59 && flags & (SHIFT | ALT | COMMAND) == 0 {
+        Trigger::Control
+    } else {
+        Trigger::None
+    };
+    (if down { Edge::Down } else { Edge::Up }, which)
+}
+
+fn timestamp(event: Ref) -> f64 {
+    unsafe {
+        let stamp = CGEventGetTimestamp(event);
+        let elapsed = clock_gettime_nsec_np(8).saturating_sub(stamp);
+        crate::epoch_ms() - elapsed as f64 / 1_000_000.
+    }
+}
+
 pub struct Target<'a> {
     pub scene: &'a RefCell<Scene>,
     pub clock: Instant,
-    held: [bool; 128],
+    keys: Keys,
     origin: (f64, f64),
 }
 
 impl<'a> Target<'a> {
     pub fn new(scene: &'a RefCell<Scene>, clock: Instant, origin: (f64, f64)) -> Self {
-        Self { scene, clock, origin, held: [false; 128] }
+        Self { scene, clock, origin, keys: Keys::new() }
     }
 
     fn handle(&mut self, kind: u32, event: Ref) -> bool {
@@ -124,42 +160,36 @@ impl<'a> Target<'a> {
                     _ => Input::Move(point),
                 }
             }
-            FLAGS => {
-                let key = unsafe { CGEventGetIntegerValueField(event, KEY_CODE) as u16 };
-                let flags = unsafe { CGEventGetFlags(event) };
-                if (key == 58 || key == 61) && flags & (SHIFT | COMMAND | CONTROL) == 0 {
-                    Input::Modifier(Trigger::Option, key, flags & ALT != 0)
-                } else if key == 59 && flags & (SHIFT | ALT | COMMAND) == 0 {
-                    Input::Modifier(Trigger::Control, key, flags & CONTROL != 0)
-                } else {
-                    Input::Other
-                }
-            }
-            DOWN | UP => {
-                if !scene.open && !self.held.contains(&true) {
-                    return scene.input(physical, Input::Other, now);
-                }
+            FLAGS | DOWN | UP => {
                 let code = unsafe { CGEventGetIntegerValueField(event, KEY_CODE) as usize };
-                let Some(held) = self.held.get_mut(code) else {
-                    return scene.input(physical, Input::Other, now);
-                };
-                if kind == UP {
-                    return std::mem::take(held) || scene.open;
-                }
-                if !scene.open {
-                    return *held;
-                }
                 let flags = unsafe { CGEventGetFlags(event) };
-                let input = key_input(code, flags, paste, || {
-                    let mut chars = [0u16; 32];
-                    let mut used = 0;
-                    unsafe {
-                        CGEventKeyboardGetUnicodeString(event, chars.len(), &mut used, chars.as_mut_ptr());
+                let (edge, key) = match kind {
+                    FLAGS => {
+                        let (edge, key) = modifier(code, flags);
+                        (edge, Some(key))
                     }
-                    String::from_utf16(chars.get(..used)?).ok()
-                });
-                *held = scene.input(physical, input, now);
-                return *held;
+                    UP => (Edge::Up, None),
+                    _ if unsafe { CGEventGetIntegerValueField(event, 8) } != 0 => (Edge::Repeat, None),
+                    _ => (Edge::Down, None),
+                };
+                return self.keys.key(
+                    &mut scene,
+                    code,
+                    edge,
+                    key,
+                    now,
+                    || timestamp(event),
+                    || {
+                        key_input(code, flags, paste, || {
+                            let mut chars = [0u16; 32];
+                            let mut used = 0;
+                            unsafe {
+                                CGEventKeyboardGetUnicodeString(event, chars.len(), &mut used, chars.as_mut_ptr());
+                            }
+                            String::from_utf16(chars.get(..used)?).ok()
+                        })
+                    },
+                );
             }
             _ => auxiliary(kind),
         };
@@ -244,5 +274,15 @@ mod tests {
         assert!(matches!(key(124, 0), Input::Key(Key::Move(Action::Right, false))));
         assert!(matches!(key(126, 0), Input::Key(Key::Move(Action::Home, false))));
         assert!(matches!(key(125, 0), Input::Key(Key::Move(Action::End, false))));
+    }
+
+    #[test]
+    fn left_and_right_modifier_changes_have_separate_edges() {
+        for (left, right, bits, l, r) in [(56, 60, SHIFT, 2, 4), (58, 61, ALT, 32, 64), (59, 62, CONTROL, 1, 8192), (55, 54, COMMAND, 8, 16)] {
+            assert!(modifier(left, bits | l).0 == Edge::Down);
+            assert!(modifier(right, bits | l | r).0 == Edge::Down);
+            assert!(modifier(left, bits | r).0 == Edge::Up);
+            assert!(modifier(right, 0).0 == Edge::Up);
+        }
     }
 }

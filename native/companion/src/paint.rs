@@ -1,4 +1,4 @@
-use crate::{Frame, Line, Scene, mark::CHEVRON, platform::Letters};
+use crate::{Frame, Line, Scene, mark::CHEVRON, platform::Letters, ui::Receipt};
 
 #[derive(Clone, Copy)]
 pub enum Face {
@@ -111,6 +111,31 @@ impl Painting {
         self.fill([x, cy - 16., 72., 32.], 16., 0xffffff, 0.09 + pressed * 0.1);
         self.fill([x + 11., cy - 5., 10., 10.], 2., RED, 1.);
         self.label("Stop", Face::Strong, x + 29., cy, 1.);
+    }
+
+    fn bubble(&mut self, (words, receipt): (&str, Receipt), y: f64, alpha: f64) -> Option<[f64; 4]> {
+        let hint = match receipt {
+            Receipt::Refused => Some(("Not sent", Face::Failure)),
+            Receipt::Pending(_) => Some(("Not confirmed", Face::Strong)),
+            Receipt::Accepted | Receipt::Sending => None,
+        };
+        let hint_width = hint.map_or(0., |(text, face)| Letters::measure(text, face));
+        let (limit, pad) = if hint.is_some() { (396. - hint_width, 38. + hint_width) } else { (360., 45.) };
+        let text = clipped(words, limit);
+        let w = Letters::measure(&text, Face::Body) + pad;
+        let x = PAD + 220. - w / 2.;
+        self.pane([x, y, w, 36.], 18., alpha);
+        self.label(&text, Face::Body, x + 13., y + 18., alpha);
+        if let Some((hint, face)) = hint {
+            self.label(hint, face, x + w - 13. - hint_width, y + 18., alpha);
+            return Some([self.x + x, self.y + y, w, 36.]);
+        }
+        if receipt == Receipt::Accepted {
+            for (dx, dy) in [(4., 1.), (3., 2.), (0., 3.), (2., 3.), (1., 4.)] {
+                self.fill([x + w - 23. + dx * 2., y + 13. + dy * 2., 2., 2.], 0., CREAM, 0.6 * alpha);
+            }
+        }
+        None
     }
 
     fn field(&mut self, scene: &Scene, cy: f64, alpha: f64) {
@@ -237,9 +262,9 @@ pub fn draw(scene: &mut Scene, now: f64) -> (Painting, Option<f64>) {
     let open = if expansion > 0. { (rise / expansion).clamp(0., 1.) } else { if scene.open { 1. } else { 0. } };
     let sent = scene.sent.value.clamp(0., 1.);
     let above = if scene.above { rise } else { 0. };
-    let failed = scene.failed.value.clamp(0., 1.);
+    let notice = scene.notice.value.clamp(0., 1.);
     let following = if sent > 0. && scene.outbox.latest().is_some() { 48. } else { 0. };
-    let extra = following + if failed > 0. && scene.outbox.not_sent().is_some() { 48. } else { 0. };
+    let extra = following + if notice > 0. && scene.outbox.notice().is_some() { 48. } else { 0. };
     let base = PAD + above + if scene.above { extra } else { 0. };
     let width = ((440. + 2. * PAD) * scale).ceil() as usize;
     let height = ((44. + rise + extra + 2. * PAD) * scale).ceil() as usize;
@@ -275,35 +300,14 @@ pub fn draw(scene: &mut Scene, now: f64) -> (Painting, Option<f64>) {
             p.stop(cy, scene.stop_ink.value.clamp(0., 1.));
         }
     }
-    if let Some((line, accepted)) = scene.outbox.latest()
-        && sent > 0.
-    {
-        let text = clipped(line, 360.);
-        let w = Letters::measure(&text, Face::Body) + 45.;
-        let x = PAD + 220. - w / 2.;
-        let y = if scene.above { base - rise - 36. - 12. * sent } else { base + 44. + rise + 12. * sent };
-        p.pane([x, y, w, 36.], 18., sent);
-        p.label(&text, Face::Body, x + 13., y + 18., sent);
-        if accepted {
-            for (dx, dy) in [(4., 1.), (3., 2.), (0., 3.), (2., 3.), (1., 4.)] {
-                p.fill([x + w - 23. + dx * 2., y + 13. + dy * 2., 2., 2.], 0., CREAM, 0.6 * sent);
+    scene.retry_area = None;
+    for (line, offset, alpha) in [(scene.outbox.latest(), 0., sent), (scene.outbox.notice(), following, notice)] {
+        if let Some(line) = line && alpha > 0. {
+            let y = if scene.above { base - rise - offset - 36. - 12. * alpha } else { base + 44. + rise + offset + 12. * alpha };
+            if let Some(area) = p.bubble(line, y, alpha) {
+                scene.retry_area = Some(area);
             }
         }
-    }
-    scene.retry_area = None;
-    if let Some(refused) = scene.outbox.not_sent()
-        && failed > 0.
-    {
-        let hint = "Not sent";
-        let hint_width = Letters::measure(hint, Face::Failure);
-        let text = clipped(refused, 396. - hint_width);
-        let w = Letters::measure(&text, Face::Body) + 38. + hint_width;
-        let x = PAD + 220. - w / 2.;
-        let y = if scene.above { base - rise - following - 36. - 12. * failed } else { base + 44. + rise + following + 12. * failed };
-        p.pane([x, y, w, 36.], 18., failed);
-        p.label(&text, Face::Body, x + 13., y + 18., failed);
-        p.label(hint, Face::Failure, x + w - 13. - hint_width, y + 18., failed);
-        scene.retry_area = Some([p.x + x, p.y + y, w, 36.]);
     }
     let opacity = if scene.active { 0.84 + scene.glow.value.clamp(0., 1.) * 0.16 } else { 0.55 };
     let factor = (opacity * 256.) as u32;

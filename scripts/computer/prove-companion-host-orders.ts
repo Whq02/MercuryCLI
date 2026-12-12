@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { EngineConnectorV1 } from '../../src/engine/connector/types.ts'
@@ -19,7 +19,7 @@ process.env.MERCURY_CONFIG_DIR = home
 process.chdir(project)
 const { enableConfigs } = await import('../../src/platform/settings/config.ts')
 enableConfigs()
-const { CompanionHost, COMPANION_REFUSALS } = await import('../../src/integrations/desktop/companionHost.ts')
+const { CompanionHost, COMPANION_REFUSALS, COMPANION_START_MS } = await import('../../src/integrations/desktop/companionHost.ts')
 const { checkMark } = await import('../../src/integrations/desktop/companionProof.ts')
 const { COMPANION_MARK } = await import('../../src/integrations/desktop/companionWire.ts')
 const { encodePng } = await import('../../src/platform/images/imageProcessorJs.ts')
@@ -41,7 +41,7 @@ const standIn = join(scratch, 'bar.cjs')
 writeFileSync(standIn, String.raw`const fs = require('node:fs')
 const [state, log, plan] = process.argv.slice(2)
 const keep = fields => fs.writeFileSync(state, JSON.stringify(fields))
-const send = (type, fields = {}) => process.stdout.write(JSON.stringify({ v: 1, type, ...fields }) + '\n')
+const send = (type, fields = {}) => process.stdout.write(JSON.stringify({ v: 2, type, ...fields }) + '\n')
 let pane = { shown: false, private: false }
 keep(pane)
 fs.appendFileSync(log, JSON.stringify({ started: process.pid }) + '\n')
@@ -50,6 +50,12 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', ro
   fs.appendFileSync(log, JSON.stringify({ in: frame.type, frame }) + '\n')
   if (frame.type === 'hello') {
     if (plan === 'quit') process.exit(3)
+    if (plan === 'silent') return
+    if (plan === 'older') {
+      process.stdout.write(JSON.stringify({ v: 1, type: 'ready', input: true }) + '\n')
+      return
+    }
+    if (plan === 'early') send('took', { at: Date.now() })
     send('ready', { input: true })
     pane = { shown: true, private: false }
     keep(pane)
@@ -62,11 +68,12 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', ro
   }
   if (frame.type === 'close' || frame.type === 'ended') process.exit(0)
 }).on('close', () => process.exit(0))
-const talk = setInterval(() => {
-  if (!fs.existsSync(state + '.talk')) return
-  clearInterval(talk)
-  send('send', { id: 1, text: 'from the bar' })
-  send('stop')
+let said = 0
+setInterval(() => {
+  if (!fs.existsSync(state + '.say')) return
+  const rows = fs.readFileSync(state + '.say', 'utf8').split('\n').filter(Boolean)
+  for (const row of rows.slice(said)) process.stdout.write(row + '\n')
+  said = rows.length
 }, 20)
 `)
 
@@ -95,8 +102,10 @@ interface Seat {
   acts: string[]
   said: Refusal[]
   told: string[]
-  spawned: number[]
+  keys: number[]
   took: Set<string>
+  lines: string[]
+  receipts: Array<'accepted' | 'pending' | 'refused'>
   session: EngineConnectorV1
   show(rows: Message[]): void
 }
@@ -108,8 +117,10 @@ function seatOf(name: string): Seat {
     acts: [],
     said: [],
     told: [],
-    spawned: [],
+    keys: [],
     took: new Set(),
+    lines: [],
+    receipts: [],
     session: null as unknown as EngineConnectorV1,
     show: rows => {
       transcript = rows
@@ -124,13 +135,16 @@ function seatOf(name: string): Seat {
       return () => listeners.delete(listener)
     },
     tookFromHere: (id: string) => seat.took.has(id),
-    sendWords: async (text: string) => {
+    sendWords: async (text: string, opts?: { clientMessageId?: string }) => {
       seat.acts.push(`send ${text}`)
-      return { state: 'accepted' as const }
+      seat.lines.push(opts?.clientMessageId ?? '')
+      const state = seat.receipts.shift() ?? 'accepted'
+      if (state === 'accepted' && opts?.clientMessageId !== undefined) seat.took.add(opts.clientMessageId)
+      return state === 'accepted' ? { state } : { state, detail: state }
     },
-    screenCompanion: async (pid: number | null, editing: boolean) => {
-      seat.acts.push(pid === null ? 'presence gone' : `presence ${editing ? 'editing' : 'shown'}`)
-      if (pid !== null) seat.spawned.push(pid)
+    screenCompanion: async (took: readonly number[]) => {
+      seat.acts.push('keys')
+      seat.keys.push(...took)
       return { outcome: 'applied' as const }
     },
     addDisplayRow: (row: Message) => {
@@ -154,19 +168,21 @@ interface Bar {
 
 interface Case extends Bar {
   said: Refusal[]
-  spawned: number[]
+  spawned: () => number
   host: InstanceType<typeof CompanionHost>
 }
 
-function barOf(name: string, plan: string): Bar {
+function barOf(name: string, plan: string, command = process.execPath): Bar & { unplug(): void } {
   const state = join(scratch, `${name}.json`)
   const log = join(scratch, `${name}.jsonl`)
   let reads = 0
+  let unplugged = false
   const rearranged = (): boolean => plan === 'rearranged' && existsSync(state) && (JSON.parse(readFileSync(state, 'utf8')) as { private: boolean }).private
   const driver = {
     displays: async () => {
       reads++
-      return { ok: true as const, value: { displays: rearranged() ? DISPLAYS.map(d => ({ ...d, id: `${d.id}-again` })) : DISPLAYS, fingerprint: 'two' } }
+      const displays = rearranged() ? DISPLAYS.map(d => ({ ...d, id: `${d.id}-again` })) : unplugged ? DISPLAYS.filter(d => d.id !== 'left') : DISPLAYS
+      return { ok: true as const, value: { displays, fingerprint: 'two' } }
     },
     capture: async (index: number) => {
       const display = DISPLAYS[index]!
@@ -174,14 +190,16 @@ function barOf(name: string, plan: string): Bar {
     },
   } as unknown as DesktopDriver
   const frames = (): Array<{ in?: string; started?: number; frame?: Record<string, unknown> }> => (existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line)) : [])
-  return { state, log, driver, displayReads: () => reads, launch: { command: process.execPath, args: [standIn, state, log, plan] }, frames }
+  return { state, log, driver, displayReads: () => reads, launch: { command, args: [standIn, state, log, plan] }, frames, unplug: () => { unplugged = true } }
 }
 
-function startCase(name: string, plan: string): Case {
-  const bar = barOf(name, plan)
-  const seat = seatOf(name)
+function startCase(name: string, plan: string, seat: Seat = seatOf(name), command = process.execPath): Case & { seat: Seat; unplug(): void; say(...frames: Array<Record<string, unknown>>): void } {
+  const bar = barOf(name, plan, command)
   const host = new CompanionHost({ launch: bar.launch, driver: bar.driver, session: seat.session, interrupt: () => true, rest: () => ({ edge: 'bottom', fraction: 0.5 }), shortcut: () => null, keepRest: () => {} })
-  return { ...bar, said: seat.said, spawned: seat.spawned, host }
+  const say = (...frames: Array<Record<string, unknown>>): void => {
+    for (const frame of frames) appendFileSync(`${bar.state}.say`, `${JSON.stringify({ v: 2, ...frame })}\n`)
+  }
+  return { ...bar, seat, said: seat.said, spawned: () => bar.frames().filter(f => f.started !== undefined).length, host, say }
 }
 
 const settle = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms))
@@ -193,8 +211,18 @@ const until = async (ok: () => boolean, ms = 3000): Promise<boolean> => {
   return ok()
 }
 const kinds = (c: Case): string[] => c.frames().flatMap(f => (f.in === undefined ? [] : [f.in]))
+const alive = (pid: number | undefined): boolean => {
+  if (pid === undefined) return false
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
 
 console.log('the screen companion host, across the orders of its events')
+let graceEnds: Promise<void> = Promise.resolve()
 {
   const c = startCase('let-go-during-check', 'normal')
   c.host.hold(true)
@@ -203,8 +231,11 @@ console.log('the screen companion host, across the orders of its events')
   const before = kinds(c).slice(0, kinds(c).indexOf('show') + 1)
   check('a screen let go during the check: the bar is told only hello, protect and show until it is shown', before.join(',') === 'hello,protect,show', kinds(c).join(','))
   await until(() => kinds(c).includes('held'), 500)
-  check('then it is told it is let go, and closed at the end of the grace', kinds(c)[kinds(c).indexOf('show') + 1] === 'held' && (await until(() => kinds(c).includes('close'), 4000)), kinds(c).join(','))
-  c.host.dispose()
+  check('then it is told it is let go', kinds(c)[kinds(c).indexOf('show') + 1] === 'held', kinds(c).join(','))
+  graceEnds = until(() => kinds(c).includes('close'), 4000).then(closed => {
+    check('and it is closed at the end of the grace', closed, kinds(c).join(','))
+    c.host.dispose()
+  })
 }
 {
   const c = startCase('restart-in-grace', 'normal')
@@ -212,7 +243,7 @@ console.log('the screen companion host, across the orders of its events')
   await until(() => kinds(c).includes('show'))
   c.host.hold(false)
   c.host.restart()
-  check('a restart asked during the grace starts no new bar for a screen nobody holds', c.spawned.length === 1 && (await until(() => kinds(c).includes('close'))), JSON.stringify({ spawned: c.spawned, frames: kinds(c) }))
+  check('a restart asked during the grace starts no new bar for a screen nobody holds', c.spawned() === 1 && (await until(() => kinds(c).includes('close'))), JSON.stringify({ spawned: c.spawned(), frames: kinds(c) }))
   c.host.dispose()
 }
 {
@@ -229,7 +260,7 @@ console.log('the screen companion host, across the orders of its events')
   check('a bar that ends before its check is done gives the one line that it could not be checked, never silence', c.said.join(',') === 'unchecked', `said ${c.said.join(',') || 'nothing'}`)
   c.host.hold(false)
   c.host.hold(true)
-  check('and it is not started again in that session', c.spawned.length === 1, JSON.stringify({ spawned: c.spawned }))
+  check('and it is not started again in that session', c.spawned() === 1, JSON.stringify({ spawned: c.spawned() }))
   c.host.dispose()
 }
 {
@@ -245,7 +276,7 @@ console.log('the screen companion host, across the orders of its events')
   c.host.workAt({ x: 60, y: 60 })
   await until(() => c.displayReads() > readsBefore)
   await Promise.resolve()
-  check('an act on the display the fresh bar was checked on keeps it', c.spawned.length === 2, JSON.stringify({ spawned: c.spawned, frames: kinds(c) }))
+  check('an act on the display the fresh bar was checked on keeps it', c.spawned() === 2, JSON.stringify({ spawned: c.spawned(), frames: kinds(c) }))
   c.host.dispose()
 }
 
@@ -380,12 +411,119 @@ for (const early of [false, true]) {
   pilot.claimed(true)
   await until(() => bar.frames().some(f => f.in === 'show'))
   setFocusedSessionConnector(b.session)
-  writeFileSync(`${bar.state}.talk`, '')
+  for (const frame of [{ type: 'send', id: 1, text: 'from the bar' }, { type: 'stop' }]) appendFileSync(`${bar.state}.say`, `${JSON.stringify({ v: 2, ...frame })}\n`)
   await until(() => a.acts.includes('stop') && a.acts.includes('send from the bar'))
   pilot.dispose()
-  await until(() => a.acts.at(-1) === 'presence gone')
-  check('the window turns to another session before the bar sends a line and stops the turn, and before its bar is torn down: the line, the stop and the closing presence go to the session the bar was made for, and the other session gets nothing', a.acts.filter(act => act !== 'presence shown').join(',') === 'send from the bar,stop,presence gone' && b.acts.length === 0, JSON.stringify({ a: a.acts, b: b.acts }))
+  check('the window turns to another session before the bar sends a line and stops the turn: the line and the stop go to the session the bar was made for, and the other session gets nothing', a.acts.join(',') === 'send from the bar,stop' && b.acts.length === 0, JSON.stringify({ a: a.acts, b: b.acts }))
 }
+
+console.log('\nversion 2: the start, a line that is not confirmed, keys and a display that goes')
+const rows: Array<(check: (label: string, ok: boolean, detail?: string) => void) => Promise<void>> = []
+rows.push(async check => {
+  const c = startCase('older', 'older')
+  c.host.hold(true)
+  await until(() => c.said.length > 0, 2000)
+  check('a bar that answers in an older version of the wire before it is shown gives the one line that it could not be checked, and is closed', c.said.join(',') === 'unchecked' && !kinds(c).includes('protect') && (await until(() => kinds(c).includes('close'), 1000)), `${kinds(c).join(',')} · said ${c.said.join(',')}`)
+  c.host.dispose()
+})
+rows.push(async check => {
+  const c = startCase('early', 'early')
+  c.host.hold(true)
+  await until(() => c.said.length > 0, 2000)
+  check('a bar that reports a key before it is shown is not checked: the one line, no key reaches the session, and it is closed', c.said.join(',') === 'unchecked' && c.seat.keys.length === 0 && !kinds(c).includes('show'), `${kinds(c).join(',')} · said ${c.said.join(',')} · keys ${c.seat.keys.length}`)
+  c.host.dispose()
+})
+rows.push(async check => {
+  const c = startCase('typing', 'normal')
+  c.host.hold(true)
+  await until(() => kinds(c).includes('show'))
+  c.say(...[1000, 1001.5, 1003, 1004].map(at => ({ type: 'took', at })))
+  await until(() => c.seat.keys.length === 4, 1000)
+  check('the times of the keys the shown bar took reach its session, all of them and in order, and nothing of the keys themselves', JSON.stringify(c.seat.keys) === JSON.stringify([1000, 1001.5, 1003, 1004]), JSON.stringify(c.seat.keys))
+  c.host.dispose()
+})
+rows.push(async check => {
+  const c = startCase('pending', 'normal')
+  c.seat.receipts.push('pending')
+  c.host.hold(true)
+  await until(() => kinds(c).includes('show'))
+  c.say({ type: 'send', id: 1, text: 'make it blue' })
+  await until(() => kinds(c).includes('pending'), 1000)
+  const id = c.seat.lines[0]!
+  c.seat.took.add(id)
+  c.seat.show([human(id, 'make it blue')])
+  await until(() => kinds(c).includes('accepted'), 1000)
+  check('a line the session has not confirmed is answered pending, not refused; when the session takes it, the same id is answered accepted', JSON.stringify(c.frames().flatMap(f => (f.in === 'pending' || f.in === 'accepted' || f.in === 'refused' ? [`${f.in}:${String(f.frame?.id)}`] : []))) === JSON.stringify(['pending:1', 'accepted:1']) && c.seat.lines.length === 1, JSON.stringify({ frames: kinds(c), lines: c.seat.lines }))
+  c.host.dispose()
+})
+rows.push(async check => {
+  const c = startCase('retry', 'normal')
+  c.seat.receipts.push('pending', 'accepted', 'pending', 'refused')
+  c.host.hold(true)
+  await until(() => kinds(c).includes('show'))
+  c.say({ type: 'send', id: 1, text: 'make it blue' })
+  await until(() => kinds(c).includes('pending'), 1000)
+  c.say({ type: 'send', id: 1, text: 'make it blue' })
+  await until(() => kinds(c).includes('accepted'), 1000)
+  c.say({ type: 'send', id: 1, text: 'make it blue' }, { type: 'send', id: 2, text: 'make it blue' })
+  await until(() => kinds(c).filter(k => k === 'pending').length === 2, 1000)
+  c.say({ type: 'send', id: 2, text: 'make it blue' })
+  await until(() => kinds(c).includes('refused'), 1000)
+  const answers = c.frames().flatMap(f => (f.in === 'pending' || f.in === 'accepted' || f.in === 'refused' ? [`${f.in}:${String(f.frame?.id)}`] : []))
+  check('he sends a pending line again: it goes with its first id and is answered once taken; sent again after that it is answered again and not delivered', new Set(c.seat.lines.slice(0, 2)).size === 1 && answers.slice(0, 3).join(',') === 'pending:1,accepted:1,accepted:1', JSON.stringify({ answers, lines: c.seat.lines }))
+  check('the same words sent as a new line are a second line with an id of its own, and a retry of it the session refuses is answered refused', c.seat.lines.length === 4 && c.seat.lines[2] !== c.seat.lines[0] && c.seat.lines[3] === c.seat.lines[2] && answers.slice(3).join(',') === 'pending:2,refused:2', JSON.stringify({ answers, lines: c.seat.lines }))
+  c.host.dispose()
+})
+rows.push(async check => {
+  const c = startCase('invalidated', 'normal')
+  c.host.hold(true)
+  await until(() => kinds(c).includes('show'))
+  c.say({ type: 'invalidated' })
+  const pid = c.frames().find(f => f.started !== undefined)?.started
+  await until(() => !alive(pid), 2000)
+  const after = kinds(c).slice(kinds(c).lastIndexOf('show') + 1)
+  c.host.setLines([{ mine: false, text: 'after the display changed' }])
+  await settle(100)
+  check('a shown bar that says its display changed is ended with nothing more sent to it and no line in the terminal', after.filter(k => k !== 'lines' && k !== 'held').length === 0 && !kinds(c).slice(kinds(c).lastIndexOf('show') + 1).includes('close') && !JSON.stringify(c.frames()).includes('after the display changed') && c.said.length === 0, JSON.stringify({ frames: kinds(c), said: c.said }))
+  c.host.hold(false)
+  c.host.hold(true)
+  await until(() => c.spawned() === 2 && kinds(c).filter(k => k === 'show').length === 2)
+  check('and the next time the screen is held a new bar starts and is checked afresh', c.spawned() === 2 && kinds(c).filter(k => k === 'protect').length === 2 && kinds(c).filter(k => k === 'show').length === 2, JSON.stringify(kinds(c)))
+  c.host.dispose()
+})
+rows.push(async check => {
+  const c = startCase('unplugged', 'normal')
+  c.host.hold(true)
+  await until(() => kinds(c).includes('show'))
+  c.unplug()
+  c.host.workAt({ x: 60, y: 60 })
+  await until(() => kinds(c).includes('close'), 1000)
+  c.host.setLines([{ mine: false, text: 'after the display went' }])
+  await settle(100)
+  check('an act after the display the bar was checked on has gone ends that bar: no further word reaches it and no new bar starts', kinds(c).includes('close') && !JSON.stringify(c.frames()).includes('after the display went') && c.spawned() === 1 && c.said.length === 0, JSON.stringify({ frames: kinds(c), spawned: c.spawned() }))
+  c.host.dispose()
+})
+rows.push(async check => {
+  const c = startCase('missing', 'normal', seatOf('missing'), join(scratch, 'no-such-bar'))
+  c.host.hold(true)
+  const disposed = await Promise.race([c.host.dispose().then(() => 'settled'), settle(1000).then(() => 'pending')])
+  check('a bar whose program cannot start, disposed in the same turn, is settled at once: its dispose does not wait for an exit that never comes', disposed === 'settled', disposed)
+})
+rows.push(async check => {
+  const c = startCase('silent', 'silent')
+  const from = Date.now()
+  c.host.hold(true)
+  await until(() => c.said.length > 0, COMPANION_START_MS + 2000)
+  check(`a bar that says nothing after hello is given ${COMPANION_START_MS} ms and then the one line that it could not be checked`, c.said.join(',') === 'unchecked' && Date.now() - from >= COMPANION_START_MS - 50 && (await until(() => kinds(c).includes('close'), 1000)), `${kinds(c).join(',')} · said ${c.said.join(',')} after ${Date.now() - from} ms`)
+  c.host.dispose()
+})
+const results = await Promise.all(rows.map(async row => {
+  const said: Array<[string, boolean, string]> = []
+  await row((label, ok, detail = '') => said.push([label, ok, detail]))
+  return said
+}))
+await graceEnds
+for (const [label, ok, detail] of results.flat()) check(label, ok, detail)
 
 function markedDriver(first: number, second: number): DesktopDriver {
   const display = DISPLAYS[0]!

@@ -991,8 +991,7 @@ export interface MethodParams {
   paused: boolean
 }
   "session/screen_companion": {
-  pid: number | null
-  editing: boolean
+  took: number[]
 }
   "session/board_post": {
   client_op_id: string
@@ -1228,8 +1227,7 @@ export interface MethodResults {
   changed: boolean
 }
   "session/screen_companion": {
-  pid: number | null
-  editing: boolean
+
 }
   "session/board_post": {
   ok: true
@@ -2196,50 +2194,20 @@ export const METHODS: Record<MethodName, MethodSchema> = {
     "params": {
       "type": "object",
       "properties": {
-        "pid": {
-          "anyOf": [
-            {
-              "type": "integer",
-              "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "editing": {
-          "type": "boolean"
+        "took": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
         }
       },
       "required": [
-        "pid",
-        "editing"
+        "took"
       ]
     },
     "result": {
       "type": "object",
-      "properties": {
-        "pid": {
-          "anyOf": [
-            {
-              "type": "integer",
-              "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "editing": {
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "pid",
-        "editing"
-      ]
+      "properties": {}
     }
   },
   "session/board_post": {

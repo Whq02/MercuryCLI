@@ -70,35 +70,125 @@ impl Frame {
     }
 }
 
+fn epoch_ms() -> f64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0., |t| t.as_secs_f64() * 1000.)
+}
+
+#[derive(Default, Clone)]
+struct DisplayLife(std::sync::Arc<std::sync::atomic::AtomicBool>);
+impl DisplayLife {
+    fn valid(&self) -> bool {
+        !self.0.load(std::sync::atomic::Ordering::Acquire)
+    }
+    fn revoke(&self) {
+        self.0.store(true, std::sync::atomic::Ordering::Release);
+    }
+}
+static CURRENT: std::sync::Mutex<Option<(DisplayLife, platform::Wake)>> = std::sync::Mutex::new(None);
+
+fn display_changed() {
+    if let Ok(slot) = CURRENT.lock()
+        && let Some((life, wake)) = &*slot
+    {
+        life.revoke();
+        wake.notify();
+    }
+}
+
+struct Listening;
+impl Listening {
+    fn begin(life: &DisplayLife, wake: &platform::Wake) -> io::Result<Self> {
+        let mut slot = CURRENT.lock().map_err(|_| io::Error::other("display observer unavailable"))?;
+        if slot.is_some() {
+            return Err(io::Error::other("a pane already owns this process"));
+        }
+        *slot = Some((life.clone(), wake.clone()));
+        Ok(Self)
+    }
+}
+impl Drop for Listening {
+    fn drop(&mut self) {
+        if let Ok(mut slot) = CURRENT.lock() {
+            *slot = None;
+        }
+    }
+}
+
+type Requests = std::sync::mpsc::Receiver<Request>;
+
+fn requests(signal: platform::Wake) -> io::Result<Requests> {
+    let (tx, rx) = std::sync::mpsc::sync_channel(16);
+    std::thread::Builder::new().name("display-pipe".into()).spawn(move || {
+        let mut input = io::stdin().lock();
+        while let Some(frame) = receive(&mut input) {
+            let closed = matches!(frame, Request::Close {} | Request::Ended {});
+            if tx.send(frame).is_err() {
+                return;
+            }
+            signal.notify();
+            if closed {
+                return;
+            }
+        }
+        drop(tx);
+        signal.notify();
+    })?;
+    Ok(rx)
+}
+
 fn start() -> io::Result<()> {
-    let input = io::stdin();
-    let mut channel = input.lock();
-    let Some(Request::Hello { edge, fraction, work, shortcut }) = receive(&mut channel) else {
+    let Some(Request::Hello { edge, fraction, work, shortcut }) = receive(io::stdin().lock()) else {
         return Ok(());
     };
     let mut pane = platform::Pane::new(work)?;
     let (width, height, _) = pane.display();
-    let unit = pane.unit();
     if width < 472. || height < 440. {
         return Err(io::Error::other("the work area is too small for the bar"));
     }
-    let (left, top) = pane.origin();
-    let checker = Frame::checker();
-    let x = left + ((width * unit - checker.width as f64) / 2.).round();
-    let y = top + ((height - 60.) * unit).round();
-    send(Event::Ready { input: pane.can_type() })?;
-    for protected in [false, true] {
-        pane.check(&checker, x, y, protected)?;
-        send(Event::Probe { protected, x, y })?;
-        match (protected, receive(&mut channel)) {
-            (false, Some(Request::Protect {})) | (true, Some(Request::Show {})) => {}
-            _ => return Ok(()),
-        }
-    }
-    drop(channel);
     let mut scene = Scene::new(pane.display(), &edge, fraction, pane.can_type());
     scene.trigger = ui::Trigger::for_choice(shortcut.as_deref());
-    live(&mut pane, scene)
+    let wake = platform::Wake::new()?;
+    let life = scene.life.clone();
+    let _listening = Listening::begin(&life, &wake)?;
+    #[cfg(target_os = "macos")]
+    let _monitor = platform::Monitor::attach()?;
+    let rx = requests(wake.clone())?;
+    let result = present(&mut pane, scene, &wake, &rx);
+    drop(pane);
+    if !life.valid() {
+        send(Event::Invalidated {})?;
+    }
+    result
+}
+
+fn present(pane: &mut platform::Pane, scene: Scene, wake: &platform::Wake, rx: &Requests) -> io::Result<()> {
+    let (width, height, _) = pane.display();
+    let (left, top) = pane.origin();
+    let checker = Frame::checker();
+    let x = left + ((width * pane.unit() - checker.width as f64) / 2.).round();
+    let y = top + ((height - 60.) * pane.unit()).round();
+    send(Event::Ready { input: scene.access })?;
+    for protected in [false, true] {
+        if !scene.life.valid() {
+            return Ok(());
+        }
+        pane.check(&checker, x, y, protected)?;
+        send(Event::Probe { protected, x, y })?;
+        loop {
+            if !scene.life.valid() {
+                return Ok(());
+            }
+            match (protected, rx.try_recv()) {
+                (false, Ok(Request::Protect {})) | (true, Ok(Request::Show {})) => break,
+                (_, Err(std::sync::mpsc::TryRecvError::Empty)) => wake.wait(None),
+                _ => return Ok(()),
+            }
+        }
+    }
+    if !scene.life.valid() {
+        return Ok(());
+    }
+    live(pane, scene, wake, rx)
 }
 
 #[cfg(target_os = "macos")]
@@ -118,12 +208,8 @@ use ui::Scene;
 mod mark;
 mod paint;
 
-fn live(pane: &mut platform::Pane, scene: Scene) -> io::Result<()> {
-    use std::{
-        cell::RefCell,
-        sync::mpsc::{TryRecvError, sync_channel},
-        time::Instant,
-    };
+fn live(pane: &mut platform::Pane, scene: Scene, wake: &platform::Wake, rx: &Requests) -> io::Result<()> {
+    use std::{cell::RefCell, sync::mpsc::TryRecvError, time::Instant};
     let clock = Instant::now();
     let state = RefCell::new(scene);
     let mut target = platform::Target::new(&state, clock, pane.origin());
@@ -131,28 +217,13 @@ fn live(pane: &mut platform::Pane, scene: Scene) -> io::Result<()> {
     if _tap.is_none() {
         state.borrow_mut().input_lost();
     }
-    let wake = platform::Wake::new()?;
-    let signal = wake.clone();
-    let (tx, rx) = sync_channel(16);
-    std::thread::Builder::new().name("display-pipe".into()).spawn(move || {
-        let mut input = io::stdin().lock();
-        while let Some(frame) = receive(&mut input) {
-            let closed = matches!(frame, Request::Close {} | Request::Ended {});
-            if tx.send(frame).is_err() {
-                return;
-            }
-            signal.notify();
-            if closed {
-                return;
-            }
-        }
-        drop(tx);
-        signal.notify();
-    })?;
     let mut due = Some(0.);
     loop {
         let now = clock.elapsed().as_secs_f64();
         let mut scene = state.borrow_mut();
+        if !scene.life.valid() {
+            return Ok(());
+        }
         for event in scene.events.drain(..) {
             send(event)?;
         }
@@ -177,6 +248,9 @@ fn live(pane: &mut platform::Pane, scene: Scene) -> io::Result<()> {
             scene.changed = false;
             let (picture, next) = platform::frame(|| paint::draw(&mut scene, now));
             due = next.map(|interval| now + interval);
+            if !scene.life.valid() {
+                return Ok(());
+            }
             drop(scene);
             platform::frame(|| pane.present_bar(&picture))?;
         } else {

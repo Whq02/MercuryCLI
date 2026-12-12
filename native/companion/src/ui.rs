@@ -195,44 +195,95 @@ impl Glide {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Receipt {
+    Sending,
+    Pending(u64),
+    Refused,
+    Accepted,
+}
+
+struct InFlight {
+    text: String,
+    pending: bool,
+}
+
 #[derive(Default)]
 pub struct Outbox {
     latest: u64,
-    waiting: BTreeMap<u64, String>,
+    waiting: BTreeMap<u64, InFlight>,
     delivered: Option<String>,
     refused: VecDeque<String>,
+    late: Option<(String, f64)>,
     until: f64,
 }
 
 impl Outbox {
     fn send(&mut self, text: String, now: f64) -> Event {
         self.latest += 1;
-        self.waiting.insert(self.latest, text.clone());
+        self.waiting.insert(self.latest, InFlight { text: text.clone(), pending: false });
         self.delivered = None;
         self.until = now + 2.2;
         Event::Send { id: self.latest, text }
     }
 
     fn accept(&mut self, id: u64, now: f64) {
-        if let Some(text) = self.waiting.remove(&id)
-            && id == self.latest
-        {
-            self.delivered = Some(text);
+        let Some(line) = self.waiting.remove(&id) else { return };
+        if id == self.latest {
+            self.delivered = Some(line.text);
             self.until = now + 1.8;
+        } else if line.pending {
+            self.late = Some((line.text, now + 1.8));
         }
     }
 
     fn refuse(&mut self, id: u64) {
-        if let Some(text) = self.waiting.remove(&id) {
-            self.refused.push_back(text);
+        if let Some(line) = self.waiting.remove(&id) {
+            self.refused.push_back(line.text);
         }
     }
 
-    pub fn latest(&self) -> Option<(&str, bool)> {
-        match self.delivered.as_deref() {
-            Some(text) => Some((text, true)),
-            None => self.waiting.get(&self.latest).map(|text| (text.as_str(), false)),
+    fn pending(&mut self, id: u64) {
+        if let Some(line) = self.waiting.get_mut(&id) {
+            line.pending = true;
         }
+    }
+
+    fn repeat(&self, id: u64) -> Option<Event> {
+        let line = self.waiting.get(&id)?;
+        line.pending.then(|| Event::Send { id, text: line.text.clone() })
+    }
+
+    pub fn notice(&self) -> Option<(&str, Receipt)> {
+        if let Some(text) = self.not_sent() {
+            return Some((text, Receipt::Refused));
+        }
+        if let Some((&id, line)) = self.waiting.iter().find(|(_, line)| line.pending) {
+            return Some((&line.text, Receipt::Pending(id)));
+        }
+        self.late.as_ref().map(|(text, _)| (text.as_str(), Receipt::Accepted))
+    }
+
+    pub fn latest(&self) -> Option<(&str, Receipt)> {
+        if let Some(text) = self.delivered.as_deref() {
+            return Some((text, Receipt::Accepted));
+        }
+        let line = self.waiting.get(&self.latest)?;
+        (!line.pending).then_some((&line.text, Receipt::Sending))
+    }
+
+    fn notice_until(&mut self, now: f64, hidden: bool) -> f64 {
+        let late = self.late.as_ref().map_or(0., |(_, end)| *end);
+        match self.notice() {
+            Some((_, Receipt::Accepted)) if !hidden || now < late => return late,
+            Some((_, Receipt::Pending(_) | Receipt::Refused)) => {
+                self.late = None;
+                return f64::INFINITY;
+            }
+            _ => {}
+        }
+        self.late = None;
+        0.
     }
 
     pub fn not_sent(&self) -> Option<&str> {
@@ -255,11 +306,13 @@ struct Press {
 enum Target {
     Stop,
     Send,
-    Retry,
+    Recover,
+    Repeat(u64),
     Bar,
 }
 
 pub struct Scene {
+    pub life: crate::DisplayLife,
     pub trigger: Trigger,
     pub changed: bool,
     pub display: (f64, f64, f64),
@@ -276,7 +329,7 @@ pub struct Scene {
     pub field: Field,
     pub lines: Vec<Line>,
     pub outbox: Outbox,
-    pub failed: Glide,
+    pub notice: Glide,
     pub retry_area: Option<[f64; 4]>,
     drafts: VecDeque<Field>,
     pub events: Vec<Event>,
@@ -306,6 +359,7 @@ impl Scene {
     pub fn new(display: (f64, f64, f64), edge: &str, fraction: f64, access: bool) -> Self {
         let home = dock(display, edge, fraction);
         Self {
+            life: crate::DisplayLife::default(),
             trigger: Trigger::for_choice(None),
             changed: true,
             display,
@@ -322,7 +376,7 @@ impl Scene {
             field: Field::default(),
             lines: Vec::new(),
             outbox: Outbox::default(),
-            failed: Glide::at(0.),
+            notice: Glide::at(0.),
             retry_area: None,
             drafts: VecDeque::new(),
             events: Vec::new(),
@@ -345,17 +399,11 @@ impl Scene {
             }
             self.retry_area = None;
         }
-        if !self.open {
-            self.open = true;
-            self.events.push(Event::Editing { active: true });
-        }
+        self.open = true;
     }
 
     fn close_field(&mut self) {
-        if self.open {
-            self.open = false;
-            self.events.push(Event::Editing { active: false });
-        }
+        self.open = false;
     }
 
     pub fn input_lost(&mut self) {
@@ -381,7 +429,11 @@ impl Scene {
             let radius = height / 2.;
             let dx = point.0 - point.0.clamp(left + radius, left + width - radius);
             if dx.hypot(point.1 - top - radius) <= radius {
-                return Some(Target::Retry);
+                return match self.outbox.notice()?.1 {
+                    Receipt::Refused => Some(Target::Recover),
+                    Receipt::Pending(id) => Some(Target::Repeat(id)),
+                    _ => None,
+                };
             }
         }
         let x = point.0 - self.x.value;
@@ -409,7 +461,12 @@ impl Scene {
                 Target::Stop => self.stop_ink.target = 0.,
                 Target::Send => self.submit(now),
                 Target::Bar => self.open_field(false),
-                Target::Retry => self.open_field(true),
+                Target::Recover => self.open_field(true),
+                Target::Repeat(id) => {
+                    if let Some(event) = self.outbox.repeat(id) {
+                        self.events.push(event);
+                    }
+                }
             }
             return;
         }
@@ -430,7 +487,7 @@ impl Scene {
     }
 
     pub fn input(&mut self, human: bool, event: Input, now: f64) -> bool {
-        if !human || !self.active || !self.access {
+        if !human || !self.life.valid() || !self.active || !self.access {
             return false;
         }
         self.changed |= !matches!(event, Input::Other | Input::Move(_));
@@ -515,6 +572,9 @@ impl Scene {
     }
 
     pub fn request(&mut self, frame: Request, now: f64) -> bool {
+        if !self.life.valid() {
+            return false;
+        }
         match frame {
             Request::Lines { items } => self.lines = items.into_iter().rev().take(4).rev().collect(),
             Request::Avoid { x, y } => {
@@ -539,6 +599,7 @@ impl Scene {
             Request::Stopped { applied } => {
                 self.stop_ink.target = if applied { 1. } else { 0. };
             }
+            Request::Pending { id } => self.outbox.pending(id),
             Request::Accepted { id } => self.outbox.accept(id, now),
             Request::Refused { id } => self.outbox.refuse(id),
             _ => return false,
@@ -559,8 +620,9 @@ impl Scene {
         let near = self.last_pointer.is_some_and(|p| (p.0 - self.x.value - 220.).abs() < 290. && (p.1 - self.y.value - 22.).abs() < 92.);
         self.glow.target = if self.open || near || self.press.is_some() { 1. } else { 0. };
         self.sent.target = if !self.open && self.outbox.latest().is_some() && now < self.outbox.until { 1. } else { 0. };
-        self.failed.target = if self.outbox.not_sent().is_some() { 1. } else { 0. };
-        let mut running = self.failed.advance(dt, 30.)
+        let notice_until = self.outbox.notice_until(now, self.notice.value == 0.);
+        self.notice.target = if now < notice_until { 1. } else { 0. };
+        let mut running = self.notice.advance(dt, 30.)
             | self.glow.advance(dt, 19.)
             | self.fold.advance(dt, 32.)
             | self.sent.advance(dt, 34.)
@@ -568,6 +630,94 @@ impl Scene {
         if !self.press.as_ref().is_some_and(|p| p.dragged) {
             running |= self.x.advance(dt, 20.) | self.y.advance(dt, 20.);
         }
-        if running { Some(1. / 120.) } else { self.outbox.latest().map(|_| self.outbox.until - now).filter(|left| *left > 0.) }
+        if running {
+            return Some(1. / 120.);
+        }
+        [self.outbox.until, notice_until].into_iter().filter(|end| end.is_finite() && *end > now).map(|end| end - now).reduce(f64::min)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Edge {
+    Down,
+    Repeat,
+    Up,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Owner {
+    App,
+    Field,
+}
+
+pub struct Keys {
+    owners: [Option<Owner>; 256],
+}
+
+impl Keys {
+    pub fn new() -> Self {
+        Self { owners: [None; 256] }
+    }
+
+    #[cfg(windows)]
+    pub fn down(&self, code: u16) -> bool {
+        self.owners.get(code as usize).is_some_and(Option::is_some)
+    }
+
+    pub fn key(
+        &mut self,
+        scene: &mut Scene,
+        code: usize,
+        edge: Edge,
+        modifier: Option<Trigger>,
+        now: f64,
+        at: impl FnOnce() -> f64,
+        map: impl FnOnce() -> Input,
+    ) -> bool {
+        if !scene.life.valid() {
+            return false;
+        }
+        let Some(owner) = self.owners.get_mut(code) else {
+            return scene.input(true, Input::Leave, now);
+        };
+        let taken = if edge == Edge::Up {
+            let before = owner.take();
+            if let Some(which) = modifier
+                && before.is_some()
+            {
+                scene.input(true, Input::Modifier(which, code as u16, false), now);
+            }
+            before == Some(Owner::Field)
+        } else if edge == Edge::Repeat || owner.is_some() {
+            if modifier.is_some() {
+                scene.shortcut = Shortcut::default();
+            }
+            if *owner != Some(Owner::Field) {
+                return false;
+            }
+            if modifier.is_none() && scene.open {
+                let event = map();
+                if matches!(event, Input::Key(Key::Text(_) | Key::Move(..) | Key::Delete | Key::Backspace)) {
+                    scene.input(true, event, now);
+                }
+            }
+            true
+        } else {
+            let event = match modifier {
+                Some(which) => Input::Modifier(which, code as u16, true),
+                None if scene.open => map(),
+                None => Input::Other,
+            };
+            let taken = scene.input(true, event, now);
+            *owner = Some(if taken { Owner::Field } else { Owner::App });
+            taken
+        };
+        if taken {
+            let at = at();
+            if at.is_finite() && at > 0. {
+                scene.events.push(Event::Took { at });
+            }
+        }
+        taken
     }
 }

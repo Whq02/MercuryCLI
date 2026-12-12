@@ -93,11 +93,7 @@ export class ComputerPilot {
   }
 
   switched(): Promise<void> {
-    if (companionOn(this.needs.id)) {
-      if (this.host === null && companionAnswer(this.needs.id) !== null && this.wanted()) this.open()
-      return Promise.resolve()
-    }
-    return this.drop()
+    return companionOn(this.needs.id) ? Promise.resolve() : this.drop()
   }
 
   restart(): void {

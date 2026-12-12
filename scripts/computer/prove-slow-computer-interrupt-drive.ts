@@ -83,6 +83,11 @@ const alive = (pid: number | undefined): boolean => {
 }
 const barEnv = (leg: Leg & { bar: string }, plan: string): Record<string, string> => ({ MERCURY_SKIP_PERMISSIONS: '1', PROOF_BAR_LOG: leg.bar, PROOF_BAR_PLAN: plan, PROOF_BAR_TEXT: LINE, PROOF_BAR_SEND_AFTER: 'Third move.' })
 const modelHeard = (leg: Leg): string => leg.fixture.requests.map(r => r.raw).join('\n')
+const COMMAND = (line: string): unknown[] => [
+  { atTick: 40, awaitText: 'New Session', minTick: 3, awaitSettleTicks: 2, data: '\r' },
+  { requireAwait: true, awaitText: '1 session on', awaitStableTicks: 2, data: line },
+  { afterPrevTicks: 3, data: '\r' },
+]
 
 if (process.platform === 'darwin') {
   const size = SIZES[0]!
@@ -138,7 +143,7 @@ if (process.platform === 'darwin') {
     const leg = await barLeg('pilot-add', [
       { kind: 'tool_use', preText: 'Looking at the canvas.\n', name: 'Computer', input: { action: 'screenshot' } },
       { kind: 'tool_use', preText: 'Moving the layer.\n', name: 'Computer', input: { action: 'click', x: 400, y: 200 } },
-      { kind: 'tool_use', preText: 'Letting it settle.\n', name: 'Computer', input: { action: 'wait', settleMs: 4000 } },
+      { kind: 'tool_use', preText: 'Letting it settle.\n', name: 'Computer', input: { action: 'wait', durationMs: 4000 } },
       { kind: 'tool_use', preText: 'Second move.\n', name: 'Computer', input: { action: 'click', x: 420, y: 220 } },
       { kind: 'tool_use', preText: 'Third move.\n', name: 'Computer', input: { action: 'click', x: 440, y: 240 } },
       { kind: 'text', text: 'Layer settled.' },
@@ -161,12 +166,12 @@ if (process.platform === 'darwin') {
     const before = (items: Array<{ text: string }> | undefined, a: string, b: string): boolean => (items ?? []).findIndex(item => item.text.includes(a)) >= 0 && (items ?? []).findIndex(item => item.text.includes(a)) < (items ?? []).findIndex(item => item.text.includes(b))
     check('pilot: the lines are the last four, oldest first, his and Mercury\'s', events.filter(e => e.in === 'lines').every(e => (e.frame?.items?.length ?? 0) <= 4) && events.some(e => e.in === 'lines' && before(e.frame?.items, 'Moving the layer.', 'Second move.')) && events.some(e => e.in === 'lines' && e.frame?.items?.some(item => item.mine && item.text.includes(LINE))), why)
     check('pilot: his own line in markup started the bar and is among its lines as he typed it', events.some(e => e.in === 'lines' && e.frame?.items?.some(item => item.mine && item.text === '<b>move the layer</b>')), why)
-    const typedFrom = events.find(e => e.out === 'editing')?.at ?? Infinity
+    const typedFrom = events.find(e => e.out === 'took')?.at ?? Infinity
     const secondAt = events.find(e => e.in === 'lines' && JSON.stringify(e.frame?.items ?? []).includes('Second move.'))?.at ?? -Infinity
     check('pilot: his keys to the bar hold no act: the second move ran while he typed in it', typedFrom < secondAt && acts.filter(a => a === 'click:done').length >= 2 && !joined(res.final).includes('the operator is typing'), `${acts.join(',')} · ${why}`)
     const transcript = sessionFiles(join(leg.home, 'projects')).flatMap(path => netlines(path)).map(line => JSON.parse(line) as { actor?: { role?: string }; payload?: { kind?: string; content?: unknown } })
     const delivered = transcript.filter(row => row.payload?.kind === 'input' && JSON.stringify(row.payload.content ?? '').includes(LINE))
-    check('pilot: a send repeated with the same id reached the session once, as his own line, and both were answered', delivered.length === 1 && delivered[0]?.actor?.role === 'operator' && events.filter(e => e.in === 'accepted' && e.frame?.id === 1).length === 2, `${delivered.length} delivered as ${delivered.map(row => row.actor?.role).join(',')} · ${why}`)
+    check('pilot: a send repeated with its id reached the session once and the same words sent again as a new line reached it again: two lines, each his own, and every send answered', delivered.length === 2 && delivered.every(row => row.actor?.role === 'operator') && events.filter(e => e.in === 'accepted' && e.frame?.id === 1).length === 2 && events.filter(e => e.in === 'accepted' && e.frame?.id === 2).length === 1, `${delivered.length} delivered as ${delivered.map(row => row.actor?.role).join(',')} · ${why}`)
     const third = actLog(leg.log).filter(a => a.act === 'click' && JSON.stringify(a.detail).includes('"x":440'))
     check('pilot: Stop took the road esc takes: the turn was interrupted, the act in flight ended and nothing further was done', joined(res.marks.end ?? []).includes('interrupted') && acts.at(-1)?.endsWith(':aborted') === true && !third.some(a => a.outcome === 'done') && events.some(e => e.in === 'stopped' && e.frame?.applied === true), `${acts.join(',')} · ${why}`)
     const pid = events.find(e => e.started !== undefined)?.started
@@ -197,7 +202,7 @@ if (process.platform === 'darwin') {
     const leg = await barLeg('pilot-off', [
       { kind: 'tool_use', preText: 'Looking at the canvas.\n', name: 'Computer', input: { action: 'screenshot' } },
       { kind: 'tool_use', preText: 'Moving the layer.\n', name: 'Computer', input: { action: 'click', x: 400, y: 200 } },
-      { kind: 'tool_use', preText: 'Letting it settle.\n', name: 'Computer', input: { action: 'wait', settleMs: 6000 } },
+      { kind: 'tool_use', preText: 'Letting it settle.\n', name: 'Computer', input: { action: 'wait', durationMs: 6000 } },
       { kind: 'tool_use', preText: 'After disable.\n', name: 'Computer', input: { action: 'click', x: 420, y: 220 } },
       { kind: 'text', text: 'Layer done.' },
     ], true)
@@ -223,7 +228,7 @@ if (process.platform === 'darwin') {
     const leg = await barLeg('pilot-two-windows', [
       { kind: 'tool_use', preText: 'Looking at the canvas.\n', name: 'Computer', input: { action: 'screenshot' } },
       { kind: 'tool_use', preText: 'Moving the layer.\n', name: 'Computer', input: { action: 'click', x: 400, y: 200 } },
-      { kind: 'tool_use', preText: 'Letting it settle.\n', name: 'Computer', input: { action: 'wait', settleMs: 12000 } },
+      { kind: 'tool_use', preText: 'Letting it settle.\n', name: 'Computer', input: { action: 'wait', durationMs: 10000 } },
       { kind: 'tool_use', preText: 'After disable.\n', name: 'Computer', input: { action: 'click', x: 420, y: 220 } },
       { kind: 'text', text: 'Layer done.' },
     ], true)
@@ -231,10 +236,10 @@ if (process.platform === 'darwin') {
       ...OPENING('move the layer'),
       { requireAwait: true, awaitText: 'Layer done.', awaitStableTicks: 2, data: '' },
     ], 220, barEnv(leg, 'quiet'), 'Layer done.')
-    await Bun.sleep(2500)
+    for (let waited = 0; waited < 60_000 && !barEvents(leg.bar).some(e => e.in === 'show'); waited += 100) await Bun.sleep(100)
     const first = drive(driver, { ...leg, tag: `${leg.tag}-first` }, size, [
       { atTick: 40, awaitText: 'New Session', minTick: 3, awaitSettleTicks: 2, data: '\r' },
-      { atTick: 60, awaitText: 'Type a prompt', minTick: 5, awaitStableTicks: 2, awaitSettleTicks: 20, data: '/computerpilot off' },
+      { requireAwait: true, awaitText: 'Type a prompt', awaitStableTicks: 2, data: '/computerpilot off' },
       { afterPrevTicks: 3, data: '\r' },
       { requireAwait: true, awaitText: 'Removed.', awaitStableTicks: 1, data: '' },
     ], 120, barEnv(leg, 'quiet'), 'Removed.')
@@ -246,14 +251,15 @@ if (process.platform === 'darwin') {
     const took = ended === undefined ? Number.NaN : ended.at - entered
     const why = `${one.endReason}/${two.endReason} · ${events.map(e => `${e.in ?? e.out ?? (e.started === undefined ? 'exit' : 'start')}@${e.at - entered}`).join(' ')}`
     console.log(`  the second window's bar ended ${took} ms after /computerpilot off in the first`)
-    check('pilot: /computerpilot off in one window ends the bar of another window of the same home by its settings watcher, within the watcher\'s own time', one.status === 0 && two.status === 0 && events.some(e => e.in === 'show' && e.at < entered) && events.some(e => e.in === 'ended' && e.at >= entered) && took >= 0 && took <= 2500 && !alive(events.find(e => e.started !== undefined)?.started), why)
+    const afterEnter = events.filter(e => e.at >= entered && e.in !== undefined).map(e => e.in)
+    check('pilot: /computerpilot off in one window ends the bar of another window of the same home by its settings watcher, within the watcher\'s own time, while that window\'s turn still holds the screen', one.status === 0 && two.status === 0 && events.some(e => e.in === 'show' && e.at < entered) && afterEnter.includes('ended') && !afterEnter.slice(0, afterEnter.indexOf('ended')).includes('held') && took >= 0 && took <= 2500 && !alive(events.find(e => e.started !== undefined)?.started), why)
   }
   {
     const leg = await startLeg('pilot-old-pack', [{ kind: 'text', text: 'Nothing to do.' }], { holdMs: 800, keyLagMs: 0 })
     writeFileSync(join(leg.home, 'settings.json'), JSON.stringify({ guardrails: { sovereignConsentSeen: true } }))
     const older = 'This install cannot show the bar yet: its desktop pack is older than the bar.'
     const res = await drive(driver, leg, size, [
-      ...OPENING('/computerpilot on'),
+      ...COMMAND('/computerpilot on'),
       { requireAwait: true, awaitText: older, awaitStableTicks: 2, mark: 'said', data: '' },
     ], 120, { MERCURY_SKIP_PERMISSIONS: '1' }, older).finally(() => endLeg(leg))
     const said = joined(res.marks.said ?? res.final)
@@ -267,7 +273,7 @@ if (process.platform === 'darwin') {
     if (!local) writeFileSync(join(leg.home, 'settings.json'), JSON.stringify({ guardrails: { sovereignConsentSeen: true } }))
     const stays = `Computer Pilot stays ${local ? 'on' : 'off'} in this project:`
     const res = await drive(driver, leg, size, [
-      ...OPENING(local ? '/computerpilot off' : '/computerpilot on'),
+      ...COMMAND(local ? '/computerpilot off' : '/computerpilot on'),
       { requireAwait: true, awaitText: stays, awaitStableTicks: 2, mark: 'said', data: '' },
     ], 120, barEnv(leg, 'quiet'), stays).finally(() => endLeg(leg))
     const said = joined(res.marks.said ?? res.final)
@@ -280,7 +286,7 @@ if (process.platform === 'darwin') {
       { kind: 'text', text: 'Local complete.' },
       { kind: 'tool_use', preText: 'External screen.\n', name: 'Computer', input: { action: 'screenshot' } },
       { kind: 'tool_use', preText: 'External move.\n', name: 'Computer', input: { action: 'click', x: 400, y: 200 } },
-      { kind: 'tool_use', preText: 'External dwell.\n', name: 'Computer', input: { action: 'wait', settleMs: 4000 } },
+      { kind: 'tool_use', preText: 'External dwell.\n', name: 'Computer', input: { action: 'wait', durationMs: 4000 } },
       { kind: 'tool_use', preText: 'External later.\n', name: 'Computer', input: { action: 'click', x: 400, y: 200 } },
       { kind: 'text', text: 'External done.' },
     ], true)
@@ -311,7 +317,7 @@ if (process.platform === 'darwin') {
   }
   {
     const leg = await barLeg('pilot-elsewhere', [
-      { kind: 'tool_use', preText: 'Waiting.\n', name: 'Computer', input: { action: 'wait', settleMs: 3000 } },
+      { kind: 'tool_use', preText: 'Waiting.\n', name: 'Computer', input: { action: 'wait', durationMs: 3000 } },
       { kind: 'text', text: 'Ready.' },
       { kind: 'tool_use', preText: 'Looking from afar.\n', name: 'Computer', input: { action: 'screenshot' } },
       { kind: 'tool_use', preText: 'Moving it from afar.\n', name: 'Computer', input: { action: 'click', x: 400, y: 200 } },

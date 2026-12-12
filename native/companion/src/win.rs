@@ -68,6 +68,12 @@ impl Drop for Bitmap {
 }
 
 unsafe extern "system" fn window_proc(handle: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if matches!(message, WM_DISPLAYCHANGE | WM_DPICHANGED)
+        || (message == WM_SETTINGCHANGE && wparam.0 == SPI_SETWORKAREA.0 as usize)
+        || (message == WM_POWERBROADCAST && matches!(wparam.0 as u32, PBT_APMSUSPEND | PBT_APMRESUMEAUTOMATIC | PBT_APMRESUMESUSPEND))
+    {
+        crate::display_changed();
+    }
     match message {
         WM_NCHITTEST => LRESULT(HTTRANSPARENT as isize),
         WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),

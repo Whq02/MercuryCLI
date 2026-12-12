@@ -1,5 +1,5 @@
 import type { DesktopDriver } from '../../integrations/desktop/driver.js'
-import { companionKeysUntil } from '../../integrations/desktop/companionPresence.js'
+import { barTookKeyAt } from '../../integrations/desktop/companionPresence.js'
 import { isTypingActive, TYPING_HOLD_MS } from '../../boot/process-state/typingActivity.js'
 import { pollUntil } from '../../platform/async/deadline.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
@@ -25,6 +25,7 @@ interface IdleReading {
   idle: number | null
   before: number
   after: number
+  at: number
 }
 
 async function readIdle(driver: DesktopDriver): Promise<IdleReading> {
@@ -39,7 +40,7 @@ async function readIdle(driver: DesktopDriver): Promise<IdleReading> {
     if (idleUnread !== reason) logForDebugging(`computer: the keyboard's idle time could not be read (${reason}), so only typing in this window holds an act`, { level: 'warn' })
     idleUnread = reason
   }
-  return { idle, before, after: performance.now() }
+  return { idle, before, after: performance.now(), at: Date.now() }
 }
 
 function operatorQuietMs({ idle, before, after }: IdleReading, own: OwnKeyPost | null): number | null {
@@ -49,7 +50,7 @@ function operatorQuietMs({ idle, before, after }: IdleReading, own: OwnKeyPost |
 
 export async function operatorIsTyping(driver: DesktopDriver, ownKeys?: OwnKeys): Promise<boolean> {
   const reading = await readIdle(driver)
-  const barKeys = reading.idle !== null && reading.after - reading.idle <= companionKeysUntil()
+  const barKeys = reading.idle !== null && barTookKeyAt(reading.at - reading.idle)
   const quiet = barKeys ? null : operatorQuietMs(reading, ownKeys?.last ?? null)
   return isTypingActive() || (quiet !== null && quiet < OPERATOR_QUIET_MS)
 }

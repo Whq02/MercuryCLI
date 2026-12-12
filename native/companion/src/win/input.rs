@@ -1,6 +1,6 @@
 use crate::{
     Scene, TEXT_LIMIT,
-    ui::{Action, Input, Key, Point, Trigger},
+    ui::{Action, Edge, Input, Key, Keys, Point, Trigger},
 };
 use std::{
     cell::{Cell, RefCell},
@@ -14,6 +14,7 @@ use windows::Win32::{
         DataExchange::{CloseClipboard, GetClipboardData, OpenClipboard},
         LibraryLoader::GetModuleHandleW,
         Memory::{GlobalLock, GlobalSize, GlobalUnlock},
+        SystemInformation::GetTickCount,
     },
     UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
 };
@@ -22,12 +23,12 @@ pub struct Target<'s> {
     scene: &'s RefCell<Scene>,
     clock: Instant,
     origin: (f64, f64),
-    held: [bool; 256],
+    keys: Keys,
 }
 
 impl<'s> Target<'s> {
     pub fn new(scene: &'s RefCell<Scene>, clock: Instant, origin: (f64, f64)) -> Self {
-        Self { scene, clock, origin, held: [false; 256] }
+        Self { scene, clock, origin, keys: Keys::new() }
     }
     fn mouse(&mut self, message: u32, event: &MSLLHOOKSTRUCT) -> bool {
         let human = event.flags & (LLMHF_INJECTED | LLMHF_LOWER_IL_INJECTED) == 0;
@@ -54,33 +55,31 @@ impl<'s> Target<'s> {
         let now = self.clock.elapsed().as_secs_f64();
         let down = matches!(message, WM_KEYDOWN | WM_SYSKEYDOWN);
         let code = VIRTUAL_KEY(event.vkCode as u16);
-        let modifier = |key: VIRTUAL_KEY| self.held[key.0 as usize] || pressed(key);
-        if code == VK_LCONTROL && ![VK_RMENU, VK_MENU, VK_SHIFT, VK_LSHIFT, VK_RSHIFT, VK_RCONTROL, VK_LWIN, VK_RWIN].into_iter().any(modifier) {
-            let taken = scene.input(human, Input::Modifier(Trigger::Control, code.0, down), now);
-            let slot = &mut self.held[code.0 as usize];
-            if !down {
-                return std::mem::take(slot) || taken;
-            }
-            *slot = taken;
-            return taken;
-        }
-        if !down {
-            return self.held.get_mut(code.0 as usize).is_some_and(std::mem::take) || scene.open;
-        }
-        if !scene.open {
-            scene.input(human, Input::Other, now);
-            return self.held.get(code.0 as usize).copied().unwrap_or(false);
-        }
+        let modifier = |key: VIRTUAL_KEY| self.keys.down(key.0) || pressed(key);
         let shift = [VK_SHIFT, VK_LSHIFT, VK_RSHIFT].into_iter().any(modifier);
         let altgr = modifier(VK_RMENU);
         let control = !altgr && [VK_CONTROL, VK_LCONTROL, VK_RCONTROL].into_iter().any(modifier);
         let system = modifier(VK_LWIN) || modifier(VK_RWIN) || (!altgr && modifier(VK_MENU));
-        let input = key_input(code, control, shift, system, paste, || translated(event, shift, altgr));
-        let handled = scene.input(human, input, now);
-        if let Some(slot) = self.held.get_mut(code.0 as usize) {
-            *slot = handled;
-        }
-        handled
+        let trigger = if code == VK_LCONTROL && !altgr && !system && !shift && !modifier(VK_RCONTROL) { Some(Trigger::Control) } else { None };
+        let edge = if !down {
+            Edge::Up
+        } else if self.keys.down(code.0) || pressed(code) {
+            Edge::Repeat
+        } else {
+            Edge::Down
+        };
+        self.keys.key(
+            &mut scene,
+            code.0 as usize,
+            edge,
+            trigger,
+            now,
+            || {
+                let age = unsafe { GetTickCount() }.wrapping_sub(event.time);
+                crate::epoch_ms() - age as f64
+            },
+            || key_input(code, control, shift, system, paste, || translated(event, shift, altgr)),
+        )
     }
 }
 

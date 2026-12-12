@@ -177,7 +177,7 @@ export interface ControlServerDeps {
     by: string
     reason?: string
     paused?: boolean
-    companion?: { pid: number | null; editing: boolean }
+    companion?: { took: number[] }
     boardPost?: BoardPostRequestV1
     hard?: boolean
     turnId?: string
@@ -1163,12 +1163,12 @@ function readSessionControl(deps: ControlServerDeps, sock: net.Socket, raw: Cont
     }
     boardPost = { clientOpId: p.clientOpId, channel, ...(typeof p.target === 'string' ? { target: p.target.slice(0, 200) } : {}), text: p.text }
   }
-  let companion: { pid: number | null; editing: boolean } | undefined
+  let companion: { took: number[] } | undefined
   if (action === SESSION_VERBS.screenCompanion.daemon.action) {
     const c = raw.companion && typeof raw.companion === 'object' && !Array.isArray(raw.companion) ? (raw.companion as Record<string, unknown>) : undefined
-    const pid = c?.pid === null ? null : Number.isSafeInteger(c?.pid) && (c?.pid as number) > 0 ? (c?.pid as number) : undefined
-    if (pid === undefined || typeof c?.editing !== 'boolean') return answer(sock, { ok: false, code: 'EUNKNOWN', error: 'screen-companion requires { companion: { pid, editing } }' })
-    companion = { pid, editing: c.editing }
+    const took = c?.took
+    if (!Array.isArray(took) || took.length < 1 || took.length > 64 || !took.every(at => typeof at === 'number' && Number.isFinite(at))) return answer(sock, { ok: false, code: 'EUNKNOWN', error: 'screen-companion requires { companion: { took: [1 to 64 times] } }' })
+    companion = { took: took as number[] }
   }
   let spawnSwitch: { kind: 'subagents' | 'workflows'; on: boolean } | undefined
   if (raw.spawnSwitch !== undefined) {

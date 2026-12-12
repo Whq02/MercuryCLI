@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { spawn, type ChildProcessByStdio } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import type { Readable, Writable } from 'node:stream'
@@ -13,7 +14,9 @@ import { frameOf, readFromBar, type CompanionLine, type CompanionRest, type From
 import type { DesktopCompanionLaunch, DesktopDriver, DesktopPoint } from './driver.js'
 
 export const COMPANION_GRACE_MS = 3000
+export const COMPANION_START_MS = 6000
 const COMPANION_KILL_MS = 2000
+const KEYS_PER_CALL = 64
 
 export const COMPANION_REFUSALS = {
   seen: 'Computer Pilot is not shown in this session: Mercury could see it in its screenshots here.',
@@ -36,20 +39,36 @@ export interface CompanionHostNeeds extends CompanionScreen {
 }
 
 type Phase = 'checking-open' | 'checking-private' | 'shown'
-type Answer = 'accepted' | 'refused'
+type Answer = 'accepted' | 'pending' | 'refused'
+
+interface Line {
+  clientMessageId: string
+  text: string
+  answer: Promise<Answer>
+  settled: Answer | null
+}
 
 interface Live {
   child: ChildProcessByStdio<Writable, Readable, null>
   phase: Phase
   checks: AbortController
-  answers: Map<number, Promise<Answer>>
+  start: ReturnType<typeof setTimeout>
+  lines: Map<number, Line>
   lastId: number
-  editing: boolean
   linesSent: string | null
   mark: DesktopPoint | null
   display: string | null
   hint: DesktopPoint | null
   ending: boolean
+}
+
+function childGone(child: ChildProcessByStdio<Writable, Readable, null>): Promise<void> {
+  if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve()
+  return new Promise(resolve => {
+    child.once('exit', () => resolve())
+    child.once('close', () => resolve())
+    child.once('error', () => resolve())
+  })
 }
 
 export class CompanionHost {
@@ -59,12 +78,16 @@ export class CompanionHost {
   private held = false
   private lines: CompanionLine[] = []
   private work: DesktopPoint | null = null
+  private keys: number[] = []
+  private keysInFlight = false
   private readonly unregister: () => void
+  private readonly unwatch: () => void
 
   constructor(private readonly needs: CompanionHostNeeds) {
     this.unregister = registerCleanup(async () => {
       this.end('ended')
     })
+    this.unwatch = needs.session.subscribeRecords(() => this.landed())
   }
 
   hold(active: boolean): void {
@@ -102,6 +125,10 @@ export class CompanionHost {
   private async follow(live: Live, to: DesktopPoint): Promise<void> {
     const displays = await this.needs.driver.displays()
     if (!displays.ok || this.live !== live) return
+    if (!displays.value.displays.some(d => d.id === live.display)) {
+      this.end('close')
+      return
+    }
     const now = displays.value.displays.find(d => to.x >= d.originX && to.x < d.originX + d.width && to.y >= d.originY && to.y < d.originY + d.height)?.id
     if (now === undefined || now === live.display) return
     this.restart()
@@ -117,7 +144,8 @@ export class CompanionHost {
     const live = this.live
     this.end('ended')
     this.unregister()
-    return live === null ? Promise.resolve() : new Promise(resolve => live.child.once('exit', () => resolve()))
+    this.unwatch()
+    return live === null ? Promise.resolve() : childGone(live.child)
   }
 
   private clearGrace(): void {
@@ -135,7 +163,12 @@ export class CompanionHost {
       this.refuse('unchecked')
       return
     }
-    const live: Live = { child, phase: 'checking-open', checks: new AbortController(), answers: new Map(), lastId: 0, editing: false, linesSent: null, mark: null, display: null, hint: this.work, ending: false }
+    const start = startTimeout(() => {
+      if (this.live !== live || live.phase === 'shown') return
+      logForDebugging(`computer companion: it was not shown within ${COMPANION_START_MS} ms`, { level: 'warn' })
+      this.refuse('unchecked')
+    }, COMPANION_START_MS)
+    const live: Live = { child, phase: 'checking-open', checks: new AbortController(), start, lines: new Map(), lastId: 0, linesSent: null, mark: null, display: null, hint: this.work, ending: false }
     this.live = live
     child.stdin.on('error', passedOver)
     child.on('error', error => {
@@ -148,31 +181,36 @@ export class CompanionHost {
       const frame = readFromBar(row)
       if ('refused' in frame) {
         logForDebugging(`computer companion: ${frame.refused} — it is closed`, { level: 'warn' })
-        this.end('close')
+        if (live.phase === 'shown') this.end('close')
+        else this.refuse('unchecked')
         return
       }
       void this.take(live, frame)
     })
-    if (child.pid !== undefined) this.presence(child.pid, false)
     const rest = this.needs.rest()
     const shortcut = this.needs.shortcut()
     this.tell({ type: 'hello', edge: rest.edge, fraction: rest.fraction, ...(this.work === null ? {} : { work: { x: this.work.x, y: this.work.y } }), ...(shortcut === null ? {} : { shortcut }) })
   }
 
   private async take(live: Live, frame: FromBar): Promise<void> {
+    if (live.phase !== 'shown' && frame.type !== 'ready' && frame.type !== 'probe') {
+      logForDebugging(`computer companion: ${frame.type} came before it was shown — it is closed`, { level: 'warn' })
+      return this.refuse('unchecked')
+    }
     switch (frame.type) {
       case 'ready':
         return
       case 'probe':
         return this.probe(live, frame.protected, { x: frame.x, y: frame.y })
-      case 'editing':
-        live.editing = frame.active
-        if (live.child.pid !== undefined) this.presence(live.child.pid, frame.active)
+      case 'took':
+        return this.took(frame.at)
+      case 'invalidated':
+        this.end(null)
         return
       case 'send':
         return this.send(live, frame.id, frame.text)
       case 'stop':
-        this.told({ type: 'stopped', applied: live.phase === 'shown' && this.needs.interrupt(this.needs.session) })
+        this.told({ type: 'stopped', applied: this.needs.interrupt(this.needs.session) })
         return
       case 'rest':
         this.needs.keepRest({ edge: frame.edge as CompanionRest['edge'], fraction: frame.fraction })
@@ -199,6 +237,7 @@ export class CompanionHost {
     if (hidden.reading === 'seen' && hidden.display === live.display) return this.refuse('seen')
     if (hidden.reading !== 'gone' || hidden.display !== live.display) return this.refuse('unchecked')
     live.phase = 'shown'
+    stopTimeout(live.start)
     this.tell({ type: 'show' })
     if (!this.held) this.told({ type: 'held', active: false })
     this.sendLines()
@@ -208,19 +247,60 @@ export class CompanionHost {
     }
   }
 
+  private took(at: number): void {
+    this.keys.push(at)
+    if (!this.keysInFlight) void this.sendKeys()
+  }
+
+  private async sendKeys(): Promise<void> {
+    this.keysInFlight = true
+    while (this.keys.length > 0) {
+      const took = this.keys.splice(0, KEYS_PER_CALL)
+      await this.needs.session.screenCompanion(took).catch(passedOver)
+    }
+    this.keysInFlight = false
+  }
+
   private async send(live: Live, id: number, text: string): Promise<void> {
-    const known = live.answers.get(id)
+    const known = live.lines.get(id)
     if (known !== undefined) {
-      const answer = await known
+      if (known.settled === 'pending') this.deliver(known)
+      const answer = await known.answer
       if (this.live === live) this.told({ type: answer, id })
       return
     }
-    const fresh = live.phase === 'shown' && id > live.lastId
-    if (id > live.lastId) live.lastId = id
-    const answer: Promise<Answer> = fresh ? this.needs.session.sendWords(text).then(receipt => (receipt.state === 'accepted' ? 'accepted' : 'refused'), () => 'refused') : Promise.resolve('refused')
-    live.answers.set(id, answer)
-    const settled = await answer
-    if (this.live === live) this.told({ type: settled, id })
+    if (id <= live.lastId) {
+      this.told({ type: 'refused', id })
+      return
+    }
+    live.lastId = id
+    const line: Line = { clientMessageId: randomUUID(), text, answer: Promise.resolve('refused'), settled: null }
+    live.lines.set(id, line)
+    this.deliver(line)
+    const answer = await line.answer
+    if (this.live === live) this.told({ type: answer, id })
+  }
+
+  private deliver(line: Line): void {
+    line.settled = null
+    line.answer = this.needs.session
+      .sendWords(line.text, { clientMessageId: line.clientMessageId })
+      .then(receipt => receipt.state, (): Answer => 'refused')
+      .then(answer => {
+        line.settled = line.settled ?? answer
+        return line.settled
+      })
+  }
+
+  private landed(): void {
+    const live = this.live
+    if (live === null) return
+    for (const [id, line] of live.lines) {
+      if (line.settled !== 'pending' || !this.needs.session.tookFromHere(line.clientMessageId)) continue
+      line.settled = 'accepted'
+      line.answer = Promise.resolve('accepted')
+      this.told({ type: 'accepted', id })
+    }
   }
 
   private sendLines(): void {
@@ -239,40 +319,36 @@ export class CompanionHost {
     this.needs.session.addDisplayRow?.(createSeatReceiptMessage(COMPANION_REFUSALS[why], 'warning'))
   }
 
-  private presence(pid: number | null, editing: boolean): void {
-    void this.needs.session.screenCompanion(pid, editing)
-  }
-
   private told(message: ToBar): void {
     if (this.live?.phase === 'shown') this.tell(message)
   }
 
   private tell(message: ToBar): void {
     const live = this.live
-    if (live === null || live.child.stdin.destroyed) return
+    if (live === null || live.ending || live.child.stdin.destroyed) return
     live.child.stdin.write(frameOf(message))
   }
 
-  private end(last: 'close' | 'ended'): void {
+  private end(last: 'close' | 'ended' | null): void {
     this.clearGrace()
     const live = this.live
     if (live === null) return
+    if (last !== null) this.tell({ type: last })
     live.ending = true
-    this.tell({ type: last })
     this.gone(live)
     live.child.stdin.end()
     const kill = startTimeout(() => {
       if (live.child.exitCode === null && live.child.signalCode === null) live.child.kill()
     }, COMPANION_KILL_MS)
     kill.unref?.()
-    live.child.once('exit', () => stopTimeout(kill))
+    void childGone(live.child).then(() => stopTimeout(kill))
   }
 
   private gone(live: Live): void {
     if (this.live !== live) return
     this.live = null
     live.checks.abort()
-    this.presence(null, false)
+    stopTimeout(live.start)
     if (!live.ending && live.phase !== 'shown') this.refuse('unchecked')
   }
 }

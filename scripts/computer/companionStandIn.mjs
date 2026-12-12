@@ -13,10 +13,11 @@ const keep = () => {
 const note = entry => appendFileSync(process.env.PROOF_BAR_LOG, `${JSON.stringify({ at: Date.now(), ...entry })}\n`)
 const send = (type, fields = {}) => {
   note({ out: type, ...fields })
-  process.stdout.write(`${JSON.stringify({ v: 1, type, ...fields })}\n`)
+  process.stdout.write(`${JSON.stringify({ v: 2, type, ...fields })}\n`)
 }
 let typing = null
 let sent = false
+let again = false
 let stopped = false
 const quiet = () => {
   if (typing !== null) clearInterval(typing)
@@ -39,25 +40,26 @@ createInterface({ input: process.stdin }).on('line', row => {
     send('probe', { protected: true, x: state.mark.x, y: state.mark.y })
   }
   if (frame.type === 'show' && plan === 'add') {
-    send('editing', { active: true })
     typing = setInterval(() => {
       state.keyAt = Date.now()
       keep()
-    }, 40)
+      send('took', { at: state.keyAt })
+    }, 120)
   }
   if (frame.type === 'lines' && plan === 'add' && !sent && frame.items.some(item => item.text.includes(sendAfter))) {
     sent = true
     send('send', { id: 1, text })
     send('send', { id: 1, text })
   }
-  if (frame.type === 'accepted' && frame.id === 1 && !stopped) {
+  if (frame.type === 'accepted' && frame.id === 1 && !again) {
+    again = true
+    send('send', { id: 2, text })
+  }
+  if (frame.type === 'accepted' && frame.id === 2 && !stopped) {
     stopped = true
     send('stop')
   }
-  if (frame.type === 'stopped') {
-    quiet()
-    send('editing', { active: false })
-  }
+  if (frame.type === 'stopped') quiet()
   if (frame.type === 'ended' || frame.type === 'close') process.exit(0)
 }).on('close', () => process.exit(0))
 process.on('exit', () => {

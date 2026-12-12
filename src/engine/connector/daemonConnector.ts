@@ -360,8 +360,8 @@ abstract class ConnectorHandOffs {
     return this.verbsPart.pauseGate(paused)
   }
 
-  screenCompanion(pid: number | null, editing: boolean): Promise<CrewmateControlReceiptV1> {
-    return this.verbsPart.screenCompanion(pid, editing)
+  screenCompanion(took: readonly number[]): Promise<CrewmateControlReceiptV1> {
+    return this.verbsPart.screenCompanion(took)
   }
 
   tookFromHere(clientMessageId: string): boolean {
@@ -711,6 +711,7 @@ export class DaemonSessionConnector extends ConnectorOwnWork implements EngineCo
     retireTextRowsWithRunner: () => this.tailPart.retireTextRowsWithRunner(),
     noteSendDemoted: () => this.completionPart.noteSendDemoted(),
     noteSendTaken: () => this.completionPart.noteSendTaken(),
+    noteLanded: clientMessageId => this.deliveryPart.noteLanded(clientMessageId),
     lostWithRunnerLine: lines => lostWithRunnerLine(lines),
   })
   protected readonly deliveryPart = new DeliveryPart({
