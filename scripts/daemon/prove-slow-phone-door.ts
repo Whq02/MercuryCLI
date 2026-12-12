@@ -231,6 +231,14 @@ function asksIn(home: string, session: string): unknown[] {
   }
 }
 
+function waitingIn(home: string, session: string): string[] {
+  try {
+    return (JSON.parse(readFileSync(join(home, 'daemon', 'session-facts', `${session}.json`), 'utf8')) as { queue: Array<{ value: string }> }).queue.map(line => line.value)
+  } catch {
+    return []
+  }
+}
+
 const running = (marker: string): boolean => spawnSync('pgrep', ['-f', marker]).status === 0
 const chatsOf = (directory: Directory | undefined): Chat[] => (directory?.profiles ?? []).flatMap(profile => profile.folders.flatMap(folder => folder.chats))
 const alive = (pid: number): boolean => {
@@ -1308,6 +1316,25 @@ try {
     const left = await askThere({ op: 'sessionControl', action: 'window-leaves', sessionId: 'all', by: `operator:${process.pid}` })
     const swept = turnedOver && (await untilAsync(() => asideHere()?.parkedAt !== undefined, WAIT_MS, 50))
     check('a window that leaves parks the session no window holds and passes the phone’s by: it is neither parked nor asked to park, and its ask still stands', left.ok === true && swept && heldNow()?.parkedAt === undefined && heldNow()?.parkRequestedAt === undefined && heldNow()?.phoneHold !== undefined && asksIn(unattended.home, heldSession).length === 1, JSON.stringify({ left, swept, record: heldNow(), aside: asideHere() }))
+
+    const atOnce = Array.from({ length: 200 }, (_, n) => ({ op: `at-once-${n + 1}`, id: randomUUID(), words: `SAID-AT-ONCE-${n + 1}` }))
+    const receiptsOf = (ops: readonly string[]): string[] => holder.frames.flatMap(frame => (frame.kind === 'receipt' && ops.includes(frame.op) ? [JSON.stringify(frame.receipt)] : []))
+    for (const line of atOnce) holder.say({ kind: 'say', op: line.op, chat: heldChat.id, prompt: { type: 'prompt', id: line.id, content: line.words, sent_at: new Date().toISOString() } } as PhoneFrame)
+    const allSaid = await untilAsync(() => receiptsOf(atOnce.map(line => line.op)).length === atOnce.length && JSON.stringify(waitingIn(unattended.home, heldSession)) === JSON.stringify(atOnce.map(line => line.words)), WAIT_MS, 100)
+    const saidReceipts = receiptsOf(atOnce.map(line => line.op))
+    check(
+      '200 lines said into one chat at once, while its turn waits on an ask, are each answered with a receipt, and the session’s own queue holds each once in the order said',
+      allSaid && saidReceipts.every(receipt => receipt.includes('"accepted":true')),
+      JSON.stringify({ receipts: saidReceipts.length, taken: saidReceipts.filter(receipt => receipt.includes('"accepted":true')).length, waiting: waitingIn(unattended.home, heldSession).length, firstWaiting: waitingIn(unattended.home, heldSession).slice(0, 6) }),
+    )
+    for (const line of atOnce) holder.say({ kind: 'withdraw', op: `back-${line.op}`, chat: heldChat.id, id: line.id } as PhoneFrame)
+    const allBack = await untilAsync(() => receiptsOf(atOnce.map(line => `back-${line.op}`)).length === atOnce.length && waitingIn(unattended.home, heldSession).length === 0, WAIT_MS, 100)
+    const backReceipts = receiptsOf(atOnce.map(line => `back-${line.op}`))
+    check(
+      'and 200 take-backs at once are each answered as taken back, the queue empty after them and the ask still standing',
+      allBack && backReceipts.every(receipt => receipt.includes('"withdrawn":true')) && asksIn(unattended.home, heldSession).length === 1,
+      JSON.stringify({ receipts: backReceipts.length, takenBack: backReceipts.filter(receipt => receipt.includes('"withdrawn":true')).length, waiting: waitingIn(unattended.home, heldSession).length, asks: asksIn(unattended.home, heldSession).length }),
+    )
 
     if (asked !== undefined && asked.entry.is === 'ask') holder.say({ kind: 'answer', op: 'answer-1', chat: heldChat.id, ask: asked.entry.id, answer: { outcome: 'allow' } } as PhoneFrame)
     const answered = await holder.heard('receipt', frame => frame.op === 'answer-1')

@@ -25,6 +25,7 @@ import { otherEndIsNamedHere } from '../phone-door/otherEnd.ts'
 import { doorPort, listensAt, phoneSettings } from '../phone-door/place.ts'
 import { doorFolderIn, readDoorRecord, servedAppIn, takeApp, writeDoorRecord } from '../phone-door/record.ts'
 import type { ChatName, DoorEnd, PhoneLine, PhoneStart, ServedProfile } from '../phone-door/seam.ts'
+import { inTurns } from '../phone-door/turns.ts'
 import { thePhoneLetGo, type PhoneLetGo, type Stopped } from './owner.js'
 import type { DaemonRunState } from './state.js'
 
@@ -43,6 +44,7 @@ const PORT_POLL_MS = 100
 const TRIES_AGAIN_EVERY_MS = 1000
 const TRIES_AGAIN_FOR_MS = 90_000
 const LOOKS_AT_WHAT_IT_HOLDS_EVERY_MS = 1000
+const DOOR_CALLS_AT_ONCE = 8
 const NOT_ON_WINDOWS = 'The phone’s door stays closed on Windows for now: Mercury cannot yet tell there which program is on the other end of a connection.'
 const NO_APP_FOLDER = 'Set phone.app in your user settings to the folder of the phone app’s built files, then type /phone again.'
 const DOOR_IS_CLOSED = 'The phone’s door is closed: type /phone to open it.'
@@ -64,7 +66,7 @@ export function phoneDoorOf(state: DaemonRunState, shutdown: (signal: string) =>
 
 function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions: readonly string[]) => Promise<Stopped>): PhoneDoorHost {
   const folder = doorFolderIn(daemonDir())
-  const profile: ServedProfile = { id: currentProfileId(), home: getMercuryHome(), daemonDir: daemonDir(), rpc: daemonControlRpc }
+  const profile: ServedProfile = { id: currentProfileId(), home: getMercuryHome(), daemonDir: daemonDir(), rpc: inTurns(daemonControlRpc, DOOR_CALLS_AT_ONCE) }
   const judge = fenceOf({
     runnerOf: pid => {
       const short = state.roster?.runnerOf(pid)
