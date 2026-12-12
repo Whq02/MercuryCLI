@@ -1682,6 +1682,406 @@ Asking before the permanent
 Picking the human-sized diff
 Agent output, same bar as any
 Plausible code, real behavior
+Following the other's tracks
+Walking it red, then green
+Checking the parent's tracks
+Counting who leaves camp last
+Watching the last ember go
+Carrying the scout's warning
+Relaying the far signal home
+Keeping one fire for leaving
+Pinning the trail at dawn
+Holding the gate till green
+Testing both ends of a rope
+Matching the cairn to the map
+One key, one gate, once
+Trusting the newer smoke
+Second-reading the dunes
+Holding the gate for the camp
+Asking who stands at the gate
+Telling kin from stranger
+Turning back what came inside
+One door for every tent
+One pairing, every oasis
+First hand on the post holds
+Keeping watch at the well
+Handing the lantern on
+Moving camp, every stake kept
+Following other camps' tracks
+Banking the fire for return
+Naming the older caravan
+Marking only what stands
+Saying only what is so
+Measuring shade in palms
+Counting a split hoof once
+Kerning the caravan
+Fitting two camels abreast
+Folding at the last oasis
+Keeping the dot on the glyph
+Ruling a grid on salt
+Diffing yesterday's dunes
+Redrawing only the drift
+Pinning the far ridge
+Backing up one hoofprint
+Unrolling a handspan of sky
+Dipping two quills in one ink
+Counting wells, not mirages
+Weighing two scouts' reports
+Taking in the whole command
+Re-reading the changed map
+Spelling the oasis two ways
+Folding the letter case
+Tracing the runner's tracks
+Studying the script first
+Checking the far well's name
+Dropping the trailing dot
+Sealing the water cache
+Mapping a home by its name
+Marking the trail as walked
+Weighing prefix against path
+Naming the rule that holds
+Walking every slash spelling
+Starting the caravan once
+Scouting past the last cairn
+Marking the unscouted flats
+Counting dry wells too
+Noting the wind's edits
+Tracing a flood uphill
+Finding who drinks downstream
+Matching hooves across stone
+Sorting echo from call
+Kneeling where tracks braid
+Testing both knots together
+Telling twin mesas apart
+Finding the well twice named
+Measuring a storm by its silt
+Doubling back for one print
+Listening for the far camp
+Cutting between the knots
+Keeping the glyph whole
+Tracing both ends of a trail
+Counting hoofprints in pairs
+Tallying the miles left out
+Folding along the wadi
+Fitting two wells on one map
+Weighing the last waterskin
+Allowing a mile for drift
+Counting sips to sundown
+Saving a swallow for dawn
+Measuring the sun in fingers
+Dividing dusk by distance
+Timing the echo back
+Leaving room for the sky
+Every line before the first
+Finding the house voice
+Listening to the trade
+Catching the season's words
+Weighing season against stone
+Asking if it needs a footnote
+Hearing it the hundredth time
+Every line true to its moment
+Wit by way of precision
+Panning the drafts for gold
+Letting the drafts cool
+Cutting what claims too much
+Keeping what earns its place
+Finding the line that lands
+Fewer lines, truer lines
+Setting noon by a thorn
+Notching the leap day
+Walking the folded hour
+Hearing one bell, two echoes
+Shortening the last stride
+Holding till the ridge glows
+Dating cairns by lichen
+Tracing paw beneath hoof
+Picking the fresher rut
+Ordering the flood marks
+Pricing the last dry mile
+Counting sips, not skins
+Tallying the buried jars
+Weighing silver by the grain
+Balancing the salt ledger
+Numbering the cairns
+Matching two camps' tallies
+Placing each ask in line
+Marking who answered
+Inking the leaving row
+Counting the asks at the well
+Tracing the unrecorded call
+Settling the standing ask
+Opening the second window
+Watching from the far dune
+Studying the runner's tracks
+Stamping the ask's own id
+Rebuilding the same count
+Proving it red, then green
+Redrawing the wire map
+Mapping the braid of a wash
+Marking the last common step
+Tracing two seeps to one vein
+Crossing my own tracks
+Picking a loop out of rawhide
+Splitting shale at the seam
+Keeping time by one thorn
+Taking the wind at daybreak
+Rationing water by the mile
+Coiling the last guy rope
+Folding the tent, not the sky
+Brushing grit from a glyph
+Matching prints toe for toe
+Chasing a wink of mica
+Holding two maps to the sun
+Parsing the sand's fine print
+Dating a track by its rim
+Knowing the mesa by its notch
+Lining up the two cairns
+Unbraiding ibex tracks
+Following one thread of salt
+Counting the empty miles
+Cutting between two knots
+Splicing the well rope
+Stitching by the old holes
+Leaving the selvage on
+Fitting the torn map edges
+Sorting hoofbeat from echo
+Diffing the dunes at dawn
+Putting each stone back
+Tilting the signal mirror
+Catching a wink across salt
+Marking a live spring green
+Folding the flag out of sight
+One lookout for every tent
+Listening between gusts
+Picking up the old spoor
+Leaving a struck camp bare
+Matching gait, not sandals
+One rider under two veils
+Passing word without a name
+Breaking the clay seal once
+Keeping the next seal whole
+Telling a nod from a gust
+Pulling only our own stakes
+Timing the first hoofbeat
+Splitting dawn from departure
+Clocking two shadows at once
+Telling scout from caravan
+Calling the well by name
+Aligning two maps at the ford
+Taking the pass two abreast
+Sounding the far bank once
+Memoizing the water holes
+Five seals in one pour of wax
+Taking two marks in one look
+Letting one rider turn back
+One whistle, all ropes loose
+Striking camp in call order
+Keeping the ink, not the sand
+Proving the ford both ways
+Shadowing the lead camel
+Testing a latch from outside
+Telling a twin from an echo
+Timing the last grain
+Hearing one unpaired step
+Checking the far knot first
+Tracing the missed footfall
+Shading a lamp with one hand
+Watching the last tent fold
+Tapping twice for one rider
+Pacing the gap between knocks
+Keeping the first wax seal
+Turning the map at the seam
+Leaving the ink to the guide
+Testing a thumb of shade
+Taking the dune at a slant
+Catching the falling scree
+Following a quicksilver seam
+Spelling a name in basalt
+Lifting a letter from salt
+Tuning the glass at noon
+Measuring the wake in dust
+Counting rings in a cistern
+Letting the ripples meet
+Finding the pull of the tide
+Hearing the spring in stone
+Easing the last rope down
+Folding the map at the well
+Keeping one lamp for home
+Holding the far ridgeline
+Redrawing only the near dunes
+Sketching the far mesas once
+Letting the near sand drift
+Keeping the horizon still
+Matching dune for dune
+Hashing every dune twice
+Marching two caravans in step
+Planting a false cairn
+Catching the false cairn
+Weighing the spare waterskin
+Tracing the lamp's slow arc
+Lowering the dusk veil
+Sheltering through the gate
+Sparing the far mountains
+Counting slots on the glass
+Vsync-pacing
+Hitch-hunting
+Restyle-sizing
+Raster-tallying
+Fault-planting
+Following the frame to glass
+Catching the dropped frame
+Weighing the release frame
+Holding the pose at lift-off
+Landing the spring at rest
+Proving the slot was wanted
+Splitting blame up and down
+Telling lag from heat shimmer
+Keeping time with the caravan
+Timing the canyon's reply
+Sorting hoofbeats from echo
+Catching a swallowed step
+Pairing tracks in soft sand
+Tracing a gecko's last step
+Testing a crust with one toe
+Marking where the heel rose
+Counting taps on sandstone
+Feeling the dune give way
+Watching a sand ripple turn
+Clocking the hawk's shadow
+Measuring the dust's delay
+Spotting a skipped pawprint
+Catching a slide on shale
+Judging when the dust rests
+Weighing water against miles
+Pricing the climb in sips
+Measuring shade in strides
+Tracing a leak by its salt
+Judging the cool of basalt
+Counting hoofbeats per mile
+Gauging a dune by its wake
+Holding the far ridge still
+Marking the last cool stone
+Spacing the night watches
+Listening past the last bell
+Keeping one wick alight
+Checking the far beacon
+Banking coals for first light
+Saving a stride for dawn
+Dating the oldest footprint
+Pacing the camel's stride
+Telling a halt from a stride
+Noting where the tracks turn
+Weighing the final footfall
+Spreading a bunched trail
+Squaring step and stamp
+Catching the sliding dune
+Judging the dust at rest
+Matching sand to shadow
+Spacing ripples in the sand
+Keeping one hand on the rope
+Easing the sledge to a halt
+Feeling for the last push
+Spotting a stalled caravan
+Holding the cairn steady
+Counting the half-second
+Keeping the lodestar lit
+Pinning the compass needle
+Letting the wind erase tracks
+Footfall-pacing
+Sounding the long press
+Catching the slipping dune
+Swapping maps mid-stride
+Clearing the stale cairn
+Settling who holds the rope
+Finding where focus slipped
+Shielding the ember from wind
+Guarding the thread in hand
+Following the gust upwind
+Retracing tracks in the sand
+Finding the step the wind ate
+Marking the final print
+Handing off the lead camel
+Calling a tie at the well
+Untangling two travelers
+Recounting the caravan
+Barring the eleventh camel
+Counting footfalls per second
+Catching up a stalled caravan
+Skipping the toll at the gate
+Keeping both ends of a trail
+Knowing a halt from a fall
+Shuffling the order of steps
+Holding each stride whole
+Banking the night fire
+Hushing camp at dusk
+Tallying the night's traffic
+Sorting dust from footprints
+Letting the dunes sleep
+Dousing an unwatched beacon
+Standing the caravan down
+Counting four heartbeats
+Ignoring the old camp's echo
+Rekindling at first light
+Saving embers for dawn
+Relieving a stale sentry
+Riding a borrowed signal
+Answering the courier once
+Weighing dark against dawn
+Passing word at full gallop
+Hinging shade on a handspan
+Flashing red through ochre
+Testing eight tiles at noon
+Tapping twice on the saddle
+Matching hoof-fall to lift
+Timing the echo of a blink
+Telling hoofbeat from drum
+Drawing dusk across glass
+Keeping the reins in reach
+Easing clear of the caravan
+Folding the tent to a line
+Pinning one word to one seal
+Returning a windblown note
+Leaving the stars in place
+Timing the gate at the well
+Walking one dune behind
+Matching two logs by star
+Finding last night's tracks
+Spotting the moved cairn
+Keeping time with the drum
+Leaving four camels uncounted
+Pulling a lever tied to sand
+Weighing a sliver of shade
+Stacking camels at the trough
+Letting the stale camel go
+Tracing a fence to its post
+Cutting it fine at the rim
+Clearing the oasis of blame
+Waking the dozing gatekeeper
+Counting the caravan in
+Raising the flag at the pass
+Striking the flag at green
+Picking dates by lamplight
+Mending where two trails met
+Ruling at the fork
+Hearing every scout out
+Keeping camp till first light
+Waking the sleeping riders
+Walking the ford first
+Carrying word between camps
+Answering the far camp
+Asking the second reader
+Changing no word of theirs
+Giving each rider their due
+Moving camp at the quiet hour
+Leaving the old fire burning
+Noting it in the camp ledger
+Deciding as you would
+Clearing stones from the path
+Matching seal to seal
+Taking up the trail again
+Taking the run over the tale
+Saying plainly what is owed
+Honouring the hands at work
 [responding]
 Inscribing
 Reed-inking
