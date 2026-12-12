@@ -489,6 +489,7 @@ export interface EngineConnectorV1 extends EmptyDetailControlMethods {
   resumeAgent(agentId: string, note?: string): Promise<CrewmateControlReceiptV1>
   queuedSendCount(): number
   pauseGate(paused: boolean): Promise<CrewmateControlReceiptV1>
+  screenCompanion(pid: number | null, editing: boolean): Promise<CrewmateControlReceiptV1>
   postBoard(post: BoardPostRequestV1): Promise<BoardPostReceiptV1>
 
   modelFacts(): ModelFactsV1

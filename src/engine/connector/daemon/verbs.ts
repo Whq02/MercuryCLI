@@ -112,6 +112,10 @@ export class VerbsPart {
     )
   }
 
+  screenCompanion(pid: number | null, editing: boolean): Promise<CrewmateControlReceiptV1> {
+    return sendControlReceipt(this.needs.chainRpc, this.needs.record().sessionId, 'screenCompanion', { companion: { pid, editing } })
+  }
+
   async postBoard(post: BoardPostRequestV1): Promise<BoardPostReceiptV1> {
     try {
       const reply = await this.needs.chainRpc(controlFrame('postBoard', this.needs.record().sessionId, { clientOpId: post.clientOpId, boardPost: post }))

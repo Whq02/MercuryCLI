@@ -356,6 +356,10 @@ abstract class ConnectorHandOffs {
     return this.verbsPart.pauseGate(paused)
   }
 
+  screenCompanion(pid: number | null, editing: boolean): Promise<CrewmateControlReceiptV1> {
+    return this.verbsPart.screenCompanion(pid, editing)
+  }
+
   postBoard(post: BoardPostRequestV1): Promise<BoardPostReceiptV1> {
     return this.verbsPart.postBoard(post)
   }

@@ -18,6 +18,7 @@ import { dropCredentialMemos } from '../../models/sign-in/lifecycle/oauthLifecyc
 import { readOpenaiAccountAgain } from '../../models/roads/openai/openaiCatalogue.js'
 import { noteCrewAccountChange } from '../../crew/crewmates/crewAccountChange.js'
 import { operatorPauseGate } from '../../engine/loop/pauseGate.js'
+import { noteScreenCompanion } from '../../integrations/desktop/companionPresence.js'
 import { SEND_NOW_NOTHING_QUEUED, sendQueuedWordsNow } from './sendNow.js'
 import { swarmOwnerPost } from '../../crew/board/seam.js'
 import { stopCrewmateByOperator } from '../../crew/agents/operatorStop.js'
@@ -177,6 +178,7 @@ export function runnerArmsOf(ports: RunnerPorts): RunnerArms {
       const changed = params.paused ? operatorPauseGate.pause() : operatorPauseGate.resume()
       return { paused: operatorPauseGate.paused(), parked: operatorPauseGate.parked().length, changed }
     },
+    [SESSION_VERBS.screenCompanion.runner.name]: params => noteScreenCompanion(params.pid, params.editing),
     [SESSION_VERBS.backgroundShell.runner.name]: () => {
       const taken = requestShellBackground()
       if (taken > 0) return { taken }

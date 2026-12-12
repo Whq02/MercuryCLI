@@ -990,6 +990,10 @@ export interface MethodParams {
   "session/pause_gate": {
   paused: boolean
 }
+  "session/screen_companion": {
+  pid: number | null
+  editing: boolean
+}
   "session/board_post": {
   client_op_id: string
   channel: 'general' | 'team' | 'whisper'
@@ -1223,6 +1227,10 @@ export interface MethodResults {
   parked: number
   changed: boolean
 }
+  "session/screen_companion": {
+  pid: number | null
+  editing: boolean
+}
   "session/board_post": {
   ok: true
   event_id: string
@@ -1387,7 +1395,7 @@ export interface MethodResults {
 export type MethodName = keyof MethodParams
 export type ParamsOf<M extends MethodName> = MethodParams[M]
 export type ResultOf<M extends MethodName> = MethodResults[M]
-export type HostRequestName = "initialize" | "session/claim" | "project/query" | "session/facts" | "session/set_model" | "session/set_effort" | "session/set_mode" | "session/set_spawn_switch" | "mcp/action" | "mcp/tools" | "session/set_kit" | "session/rewind" | "session/file_restore" | "session/pause_gate" | "session/board_post" | "session/quiesce" | "session/leave" | "queue/add" | "queue/withdraw" | "turn/interrupt" | "agent/stop" | "agent/resume" | "shell/background" | "session/send_now" | "schedule/roster"
+export type HostRequestName = "initialize" | "session/claim" | "project/query" | "session/facts" | "session/set_model" | "session/set_effort" | "session/set_mode" | "session/set_spawn_switch" | "mcp/action" | "mcp/tools" | "session/set_kit" | "session/rewind" | "session/file_restore" | "session/pause_gate" | "session/screen_companion" | "session/board_post" | "session/quiesce" | "session/leave" | "queue/add" | "queue/withdraw" | "turn/interrupt" | "agent/stop" | "agent/resume" | "shell/background" | "session/send_now" | "schedule/roster"
 export type HostNotificationName = "credentials/changed" | "extensions/changed" | "$/cancel_request"
 export type RunnerRequestName = "schedule/edit" | "permission/request" | "elicitation/request" | "cloud_seat/ask" | "fs/read_text_file" | "fs/write_text_file" | "terminal/create" | "terminal/output" | "terminal/wait_for_exit" | "terminal/kill" | "terminal/release"
 export type RunnerNotificationName = "$/cancel_request" | "row" | "session/applied" | "elicitation/complete"
@@ -2177,6 +2185,60 @@ export const METHODS: Record<MethodName, MethodSchema> = {
         "paused",
         "parked",
         "changed"
+      ]
+    }
+  },
+  "session/screen_companion": {
+    "from": "host",
+    "kind": "request",
+    "scope": "none",
+    "deadlineMs": 5000,
+    "params": {
+      "type": "object",
+      "properties": {
+        "pid": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "editing": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "pid",
+        "editing"
+      ]
+    },
+    "result": {
+      "type": "object",
+      "properties": {
+        "pid": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "editing": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "pid",
+        "editing"
       ]
     }
   },

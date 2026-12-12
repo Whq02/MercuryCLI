@@ -326,6 +326,11 @@ export const SESSION_VERBS = {
     runner: { name: 'session/pause_gate', from: 'host', kind: 'request', scope: 'session', deadlineMs: 10_000, params: k => k.z.object({ paused: k.z.boolean() }), result: k => k.z.object({ paused: k.z.boolean(), parked: k.z.number().int().min(0), changed: k.z.boolean() }) },
     detailJson: true,
   },
+  screenCompanion: {
+    connector: 'screenCompanion',
+    daemon: { op: 'sessionControl', action: 'screen-companion', caller: 'operator' },
+    runner: { name: 'session/screen_companion', from: 'host', kind: 'request', scope: 'none', deadlineMs: 5_000, params: k => k.z.object({ pid: k.z.number().int().positive().nullable(), editing: k.z.boolean() }), result: k => k.z.object({ pid: k.z.number().int().positive().nullable(), editing: k.z.boolean() }) },
+  },
   postBoard: {
     connector: 'postBoard',
     daemon: { op: 'sessionControl', action: 'board-post', bornAt: 19, caller: 'operator' },

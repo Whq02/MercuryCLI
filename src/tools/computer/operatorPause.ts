@@ -1,4 +1,5 @@
 import type { DesktopDriver } from '../../integrations/desktop/driver.js'
+import { companionKeysUntil } from '../../integrations/desktop/companionPresence.js'
 import { isTypingActive, TYPING_HOLD_MS } from '../../boot/process-state/typingActivity.js'
 import { pollUntil } from '../../platform/async/deadline.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
@@ -47,7 +48,9 @@ function operatorQuietMs({ idle, before, after }: IdleReading, own: OwnKeyPost |
 }
 
 export async function operatorIsTyping(driver: DesktopDriver, ownKeys?: OwnKeys): Promise<boolean> {
-  const quiet = operatorQuietMs(await readIdle(driver), ownKeys?.last ?? null)
+  const reading = await readIdle(driver)
+  const barKeys = reading.idle !== null && reading.after - reading.idle <= companionKeysUntil()
+  const quiet = barKeys ? null : operatorQuietMs(reading, ownKeys?.last ?? null)
   return isTypingActive() || (quiet !== null && quiet < OPERATOR_QUIET_MS)
 }
 
