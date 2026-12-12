@@ -2,7 +2,7 @@
   "version": 1,
   "maxFrameBytes": 65536,
   "maxTextBytes": 4096,
-  "mark": { "cell": 8, "columns": 4, "rows": 2, "first": "#ff00ff", "second": "#00ff00" },
+  "mark": { "cell": 8, "columns": 4, "rows": 2, "minimum": 48, "first": "#ff00ff", "second": "#00ff00" },
   "toBar": {
     "hello": { "edge": "bottom", "fraction": 0.5, "work?": { "x": 0, "y": 0 }, "shortcut?": "" },
     "protect": {},
