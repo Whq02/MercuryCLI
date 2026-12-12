@@ -50,6 +50,29 @@ function refusal(verb: string, why: string, remedy: string): GateVerdict {
 const AT_THE_SCREEN = 'Do it at the session’s screen, or from a terminal of your own outside any Mercury session'
 const FROM_A_SESSION = `${AT_THE_SCREEN}; from inside a session, talk to the other seats on the crew board`
 
+export type PeerStanding =
+  | { readonly stands: 'unread'; readonly why: string }
+  | { readonly stands: 'daemon'; readonly pid: number }
+  | { readonly stands: 'runner'; readonly pid: number; readonly short: string; readonly session: string | undefined }
+  | { readonly stands: 'service'; readonly pid: number; readonly name: string; readonly session: string | undefined }
+  | { readonly stands: 'outside'; readonly pid: number }
+  | { readonly stands: 'inside'; readonly pid: number; readonly why: string; readonly session: string | null }
+
+export async function standingOfPeer(needs: Pick<GateNeeds, 'runnerOf' | 'serviceOf'>, peer: PeerRead): Promise<PeerStanding> {
+  if ('unread' in peer) return { stands: 'unread', why: peer.unread }
+  if (peer.pid === process.pid) return { stands: 'daemon', pid: peer.pid }
+  const runner = needs.runnerOf(peer.pid)
+  if (runner !== undefined) return { stands: 'runner', pid: peer.pid, short: runner.short, session: runner.session }
+  const service = needs.serviceOf(peer.pid)
+  if (service !== undefined) return { stands: 'service', pid: peer.pid, name: service.name, session: service.session }
+  const key = `${peer.pid}:${peer.startedAtMs}`
+  if (outside.has(key)) return { stands: 'outside', pid: peer.pid }
+  const judged = await judgePeer(peer, pid => needs.runnerOf(pid)?.session)
+  if (judged.inside !== null) return { stands: 'inside', pid: peer.pid, why: judged.inside, session: judged.session }
+  rememberOutside(key)
+  return { stands: 'outside', pid: peer.pid }
+}
+
 export async function gateControlRequest(needs: GateNeeds, peer: PeerRead, op: string, raw: Record<string, unknown>): Promise<GateVerdict> {
   const caller = callerOf(op, raw.action)
   const unjudged: GateVerdict = { admit: true, passage: null }
@@ -62,29 +85,27 @@ export async function gateControlRequest(needs: GateNeeds, peer: PeerRead, op: s
   if (host !== null) return { admit: false, code: 'EREDIRECT', host, error: `this session runs on an earlier Mercury daemon (process ${host}), which takes this from your terminal directly: restart Mercury in this terminal, and the session and its asks stay as they are` }
   const verb = op === CONTROL_OP && typeof raw.action === 'string' ? `\`${raw.action}\`` : `\`${op}\``
   const remedy = caller === 'operator-or-own-session-report' ? FROM_A_SESSION : AT_THE_SCREEN
-  if ('unread' in peer) return refusal(verb, `${peer.unread}, so it cannot be told apart from a Mercury session`, remedy)
-  if (peer.pid === process.pid) return { admit: true, passage: { pid: peer.pid, session: null } }
-  const runner = needs.runnerOf(peer.pid)
-  if (runner !== undefined) {
-    const own = caller === 'operator-or-own-runner' && runner.session !== undefined && raw.sessionId === runner.session
-    return own ? { admit: true, passage: { pid: peer.pid, session: runner.session! } } : refusal(verb, `it comes from runner ${runner.short} of this daemon, and that runner may not ${caller === 'operator-or-own-runner' ? 'act on another session' : 'send it'}`, remedy)
+  const standing = await standingOfPeer(needs, peer)
+  switch (standing.stands) {
+    case 'unread':
+      return refusal(verb, `${standing.why}, so it cannot be told apart from a Mercury session`, remedy)
+    case 'daemon':
+    case 'outside':
+      return { admit: true, passage: { pid: standing.pid, session: null } }
+    case 'runner': {
+      const own = caller === 'operator-or-own-runner' && standing.session !== undefined && raw.sessionId === standing.session
+      return own ? { admit: true, passage: { pid: standing.pid, session: standing.session! } } : refusal(verb, `it comes from runner ${standing.short} of this daemon, and that runner may not ${caller === 'operator-or-own-runner' ? 'act on another session' : 'send it'}`, remedy)
+    }
+    case 'service': {
+      const own = caller === 'operator-or-own-runner' && standing.session !== undefined && raw.sessionId === standing.session
+      return own ? { admit: true, passage: { pid: standing.pid, session: standing.session! } } : refusal(verb, `it comes from ${standing.name}, a service this daemon started, and that service may not ${caller === 'operator-or-own-runner' ? 'act on a session other than the one that started it' : 'send it'}`, remedy)
+    }
+    case 'inside':
+      if (caller === 'operator-or-own-session-report' && standing.session !== null && isOutsideReportOrigin(raw.origin) && raw.targetSessionId === standing.session) {
+        return { admit: true, passage: { pid: standing.pid, session: standing.session } }
+      }
+      return refusal(verb, `process ${standing.pid} cannot be the operator — ${standing.why}`, remedy)
   }
-  const service = needs.serviceOf(peer.pid)
-  if (service !== undefined) {
-    const own = caller === 'operator-or-own-runner' && service.session !== undefined && raw.sessionId === service.session
-    return own ? { admit: true, passage: { pid: peer.pid, session: service.session! } } : refusal(verb, `it comes from ${service.name}, a service this daemon started, and that service may not ${caller === 'operator-or-own-runner' ? 'act on a session other than the one that started it' : 'send it'}`, remedy)
-  }
-  const key = `${peer.pid}:${peer.startedAtMs}`
-  if (outside.has(key)) return { admit: true, passage: { pid: peer.pid, session: null } }
-  const judged = await judgePeer(peer, pid => needs.runnerOf(pid)?.session)
-  if (judged.inside === null) {
-    rememberOutside(key)
-    return { admit: true, passage: { pid: peer.pid, session: null } }
-  }
-  if (caller === 'operator-or-own-session-report' && judged.session !== null && isOutsideReportOrigin(raw.origin) && raw.targetSessionId === judged.session) {
-    return { admit: true, passage: { pid: peer.pid, session: judged.session } }
-  }
-  return refusal(verb, `process ${peer.pid} cannot be the operator — ${judged.inside}`, remedy)
 }
 
 export async function sessionOfProcess(needs: GateNeeds, peer: PeerProcess): Promise<string | null> {
