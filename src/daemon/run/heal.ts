@@ -9,7 +9,6 @@ import { deployedRuntime, releaseVersionsDir } from '../control/handover.js'
 import { sameBuildTree } from '../control/planeBoot.js'
 import { readPlaneOwnerSync, readPlaneRecordSync } from '../control/planeRecords.js'
 import type { periodicArmer } from './periodic.js'
-import { phoneDoorFollowsThePlane } from './phoneDoor.js'
 import type { DaemonRunState } from './state.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 
@@ -65,7 +64,7 @@ export function armPlaneHeal(state: DaemonRunState, { controlKey, persistDaemonR
       const servedByOther = foreignOwner && !takeBack ? foreign : null
       const planeMoved = (state.planeServedByOther === null) !== (servedByOther === null)
       state.planeServedByOther = servedByOther
-      if (planeMoved) phoneDoorFollowsThePlane(state)
+      if (planeMoved) void state.phoneDoor?.follow()
       const ownDoorOnly = foreignOwner && !takeBack
       const ownSockMissing = ownDoorOnly && ownSockPath !== null && !existsSync(ownSockPath)
       if (ownDoorOnly && !ownSockMissing) return

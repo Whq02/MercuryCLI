@@ -209,7 +209,12 @@ try {
   const watches = createWatches({ place, chatChanged: chat => void changed.push(chat.session), profile: id => (id === 1 ? profile : null), folder }, lines)
   const FOLDER = '1.0123456789ab' as FolderId
   const begunChats: string[] = []
-  const acts = createActs({ place, profile: id => (id === 1 ? profile : null), workspaceOf: folder => (folder === FOLDER ? { profile: 1, workspace: scratch } : null), chatChanged: chat => void begunChats.push(chat.session) }, lines, 150)
+  const marks: string[] = []
+  const phoneLine = (chat: { session: string }): { taken(): void; dropped(): void } => {
+    marks.push(`${chat.session} marked with ${sent.length} sent`)
+    return { taken: () => void marks.push(`taken with ${sent.length} sent`), dropped: () => void marks.push(`dropped with ${sent.length} sent`) }
+  }
+  const acts = createActs({ place, profile: id => (id === 1 ? profile : null), workspaceOf: folder => (folder === FOLDER ? { profile: 1, workspace: scratch } : null), chatChanged: chat => void begunChats.push(chat.session), phoneLine }, lines, 150)
   type Told = { frames: MachineFrame[]; refused: string[]; unsent: number; weighed: number; close: () => void; phone: Connection }
   const phone = (device: string): Told => {
     const closing: Array<() => void> = []
@@ -427,6 +432,15 @@ try {
   writeFileSync(join(daemonDir, 'concourse-workers.json'), JSON.stringify({ version: 1, workers: { 'concourse-w1': { runnerId: 'concourse-w1', sessionId: SAID, workspaceId: scratch, spawnedAt: 1, stoppedAt: 2 } } }))
   const toStopped = await refusedWith('op-9', uuid(75), 'stopped — the session was stopped on purpose; resume it to bring it back')
   check('a line for a session stopped on purpose is refused as ended', toStopped === j([{ kind: 'receipt', op: 'op-9', receipt: { to: 'refused', why: 'ended' } }]), toStopped)
+  replies.push(new Error('the daemon did not answer'))
+  const unanswered = await acts.say(sender.phone, { kind: 'say', op: 'op-10', chat: TALKED, prompt: line(uuid(76), 'into silence') }).then(() => 'answered', () => 'thrown')
+  const marked = ['taken', 'dropped', 'taken', 'dropped', 'dropped', 'dropped', 'dropped', 'dropped', 'dropped'].flatMap((told, at) => [`${SAID} marked with ${at} sent`, `${told} with ${at + 1} sent`])
+  check(
+    'the door marks a session as the phone\'s before a line said on a phone is handed to the daemon, and says once what became of it: taken when the daemon accepted it or wrote it and has not confirmed it; dropped when it was a duplicate, refused, held, for a stopped session, or the daemon did not answer; a line for a chat that is not listed marks nothing',
+    unanswered === 'thrown' && j(marks) === j(marked),
+    `${unanswered} · ${j(marks)}`,
+  )
+  marks.length = 0
 
   const BEGUN = 'abababab-abab-4bab-8bab-abababababab'
   const starter = phone('starter')
@@ -477,6 +491,15 @@ try {
     'a chat begun on the phone gets no receipt, and nothing is taken back, while what became of it is not known: its session is named and the list does not hold it yet, no session is named, the runner has not confirmed, or the daemon does not answer',
     starter.frames.length === 5 && unansweredStart === 'thrown' && j(sent.slice(sentBeforeSilence).map(request => request.op)) === j(['sessionDispatch', 'sessionDispatch', 'sessionDispatch', 'sessionDispatch']) && begunChats.at(-1) === UNLISTED,
     `${j(starter.frames.slice(5))} · ${unansweredStart} · ${j(sent.slice(sentBeforeSilence).map(request => request.op))} · ${j(begunChats)}`,
+  )
+  listed.set(BEGUN, spoken)
+  replies.push({ ok: true, op: 'sessionDispatch', clientMessageId: uuid(82), state: 'working', stateRevision: 2, sessionId: BEGUN, replay: 'replayed' })
+  await begin('s-10', FOLDER, uuid(82))
+  listed.delete(BEGUN)
+  check(
+    'a chat begun on a phone is the phone\'s from the moment the daemon names its session, whether or not the list holds it yet; a launch that was not begun marks nothing, and one sent again gets its receipt and no second mark',
+    j(marks) === j([`${BEGUN} marked with ${sentBeforeStart + 1} sent`, `taken with ${sentBeforeStart + 1} sent`, `${UNLISTED} marked with ${sentBeforeSilence + 1} sent`, `taken with ${sentBeforeSilence + 1} sent`]) && j(starter.frames.slice(5)) === j([{ kind: 'receipt', op: 's-10', receipt: { to: 'start', chat: `1.${BEGUN}` } }]),
+    `${j(marks)} · ${j(starter.frames.slice(5))}`,
   )
 
   writeFileSync(spoken, encodeSeedTranscript([queue('enqueue', L1, 'hello from the phone'), queue('enqueue', P3, 'typed at the terminal')], SAID))

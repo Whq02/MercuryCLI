@@ -83,7 +83,7 @@ import { armReconcile } from '../run/sweep.js'
 import { makeDaemonRoster } from '../run/roster.js'
 import { armSaturn } from '../run/saturn.js'
 import { controlServerDeps } from '../run/control.js'
-import { phoneDoorFollowsThePlane } from '../run/phoneDoor.js'
+import { phoneDoorOf } from '../run/phoneDoor.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { registerBootDoors } from '../../boot/doors/registerDoors.js'
 
@@ -470,7 +470,7 @@ async function daemonRun(args: string[]): Promise<void> {
       markDaemonReady(state)
       console.error('[daemon] control socket up — RPC: list/has/status/dispatch/reply/kill/shutdown')
       armSaturn(state, { concourseDispatchHandler, warmAdmitDoors })
-      phoneDoorFollowsThePlane(state)
+      void phoneDoorOf(state, signal => requestShutdown(signal)).follow()
       if (parseOwnerPid() !== null && flagEnv('MERCURY_DAEMON_NO_SELF_WARM') !== '1') {
         void ensureWarmRunner({ workspaceDir: dir, ...(flagEnv('MERCURY_DAEMON_SELF_WARM_CONSENT') === '1' ? { bypassConsent: true } : {}) }, warmDeps)
           .then(w => {

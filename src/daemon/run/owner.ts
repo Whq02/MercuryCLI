@@ -9,12 +9,12 @@ import {
   WINDOW_CLOSED_REASON,
 } from '../concourse-workers/concourseWorkers.js'
 import type { ConcourseWorkerRecordV1 } from '../concourse-workers/record.js'
-import { heldByAWindow, heldByThatWindow, openWindows, recordedWindow, type OpenWindow } from '../concourse-workers/windowHold.js'
+import { heldByAWindow, heldByThatWindow, openWindows, recordedWindow } from '../concourse-workers/windowHold.js'
 import { readDaemonState, writeDaemonState } from '../control/controlSocket.js'
 import { armOwnerPipe, getProcessStartTokenAsync, isProcessAlive, parseOwnerFd, startOwnerWatch } from '../control/ownerWatch.js'
 import { decideSessionlessExit } from '../control/sessionlessExit.js'
 import { SESSION_VERBS } from '../runner-wire/sessionVerbs.js'
-import { retireWorkerAsks, WINDOW_CLOSED_ASK_CAUSE } from '../session-seat/permissionAsks.js'
+import { PHONE_DOOR_CLOSED_ASK_CAUSE, PHONE_UNPAIRED_ASK_CAUSE, retireWorkerAsks, WINDOW_CLOSED_ASK_CAUSE } from '../session-seat/permissionAsks.js'
 import type { DaemonRunState } from './state.js'
 import { errorMessage } from '../../platform/errors/errors.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
@@ -58,19 +58,21 @@ function endWhatStillStands(shorts: readonly string[], by: string, roster: Daemo
   }
 }
 
-async function stopWhatNoWindowHolds(state: DaemonRunState, by: string, left: OpenWindow | undefined, gone: number | undefined): Promise<void> {
+type LetGo = (rec: ConcourseWorkerRecordV1) => boolean
+
+async function stopWhatNoWindowHolds(state: DaemonRunState, by: string, letGo: LetGo, gone: number | undefined, askCause: string): Promise<void> {
   const windows = openWindows(gone)
   const roster = state.roster
   const cut: string[] = []
   for (const rec of Object.values(readSessionWorkers())) {
-    if (rec.endedAt !== undefined || rec.parkedAt !== undefined || rec.stoppedAt !== undefined || !heldByThatWindow(rec, left) || heldByAWindow(rec, windows, gone)) continue
+    if (rec.endedAt !== undefined || rec.parkedAt !== undefined || rec.stoppedAt !== undefined || !letGo(rec) || heldByAWindow(rec, windows, gone)) continue
     if (parkConcourseSession(rec.sessionId, by, roster ?? undefined).outcome !== 'draining') continue
     if (nameParkRequestReason(rec.runnerId, WINDOW_CLOSED_REASON)) roster?.door(rec.runnerId)?.request(SESSION_VERBS.interrupt.runner.name, { hard: true }).catch(passedOver)
     cut.push(rec.runnerId)
   }
   await parkedWithin(cut, TURN_CUT_SETTLE_MS)
   endWhatStillStands(cut, by, roster)
-  for (const short of cut) retireWorkerAsks(short, WINDOW_CLOSED_ASK_CAUSE)
+  for (const short of cut) retireWorkerAsks(short, askCause)
 }
 
 const goings = new Map<number | undefined, Promise<void>>()
@@ -78,17 +80,18 @@ const goings = new Map<number | undefined, Promise<void>>()
 function aWindowWent(state: DaemonRunState, needs: OwnerNeeds, gone: number | undefined, signal: string, by = `daemon:${signal}`): Promise<void> {
   const standing = goings.get(gone)
   if (standing !== undefined) return standing
-  const going = settleAfterAWindow(state, needs, gone, recordedWindow(gone), signal, by).finally(() => goings.delete(gone))
+  const left = recordedWindow(gone)
+  const going = settleAfterAWindow(state, needs, gone, rec => heldByThatWindow(rec, left), signal, by, WINDOW_CLOSED_ASK_CAUSE).finally(() => goings.delete(gone))
   goings.set(gone, going)
   return going
 }
 
-async function settleAfterAWindow(state: DaemonRunState, needs: OwnerNeeds, gone: number | undefined, left: OpenWindow | undefined, signal: string, by: string): Promise<void> {
-  await stopWhatNoWindowHolds(state, by, left, gone)
+async function settleAfterAWindow(state: DaemonRunState, needs: OwnerNeeds, gone: number | undefined, letGo: LetGo, signal: string, by: string, askCause: string): Promise<void> {
+  await stopWhatNoWindowHolds(state, by, letGo, gone, askCause)
   if (state.shuttingDown) return
   const owner = state.currentOwnerPid
   if (state.persist || owner === null || (owner !== gone && isProcessAlive(owner))) return
-  if (openWindows(gone).length === 0) await stopWhatNoWindowHolds(state, by, undefined, gone)
+  if (openWindows(gone).length === 0) await stopWhatNoWindowHolds(state, by, () => true, gone, askCause)
   if (state.shuttingDown) return
   const next = nextLiveCockpitOwner(gone ?? null) ?? openWindows(gone)[0]?.pid
   if (next !== undefined) {
@@ -96,8 +99,23 @@ async function settleAfterAWindow(state: DaemonRunState, needs: OwnerNeeds, gone
     console.error(`[daemon] the window that owned this daemon (pid ${gone}) is gone (${signal}) — ownership passes to the open window pid ${next}; the daemon stays up`)
     return
   }
-  console.error(`[daemon] the last window (pid ${gone}) is gone (${signal}) — every session is parked and the daemon leaves`)
+  if (state.phoneDoor?.keepsTheDaemon() === true) {
+    console.error(`[daemon] no window is open (${signal}) — the phone’s door is open with a phone paired, so the daemon stays up`)
+    return
+  }
+  console.error(`[daemon] ${gone === undefined ? 'no window is open' : `the last window (pid ${gone}) is gone`} (${signal}) — every session is parked and the daemon leaves`)
   needs.shutdown(signal)
+}
+
+export type PhoneLetGo = 'idle' | 'door-closed' | 'unpaired'
+
+export async function thePhoneLetGo(state: DaemonRunState, needs: OwnerNeeds, why: PhoneLetGo, sessions: readonly string[]): Promise<void> {
+  await goings.get(undefined)?.catch(passedOver)
+  const signal = `phone-${why}`
+  const askCause = why === 'unpaired' ? PHONE_UNPAIRED_ASK_CAUSE : PHONE_DOOR_CLOSED_ASK_CAUSE
+  const letGo: LetGo = rec => sessions.includes(rec.sessionId)
+  if (state.planeServedByOther !== null) await stopWhatNoWindowHolds(state, `daemon:${signal}`, letGo, undefined, askCause)
+  else await settleAfterAWindow(state, needs, undefined, letGo, signal, `daemon:${signal}`, askCause)
 }
 
 export function windowLeaves(state: DaemonRunState, needs: OwnerNeeds, by: string): void {
@@ -138,13 +156,14 @@ export function makeSessionlessBeat(state: DaemonRunState, { liveWorkers, reques
     if (state.restartAfterTeardown) return
     const live = liveWorkers().live
     const superseded = state.planeServedByOther !== null && isProcessAlive(state.planeServedByOther.pid)
-    const candidate = live === 0 && state.birthsInFlight === 0 && (state.sessionless.hosted || superseded) && !state.foreground && (superseded || !(state.persist || state.currentOwnerPid === null))
+    const persists = state.persist || state.currentOwnerPid === null || state.phoneDoor?.keepsTheDaemon() === true
+    const candidate = live === 0 && state.birthsInFlight === 0 && (state.sessionless.hosted || superseded) && !state.foreground && (superseded || !persists)
     const scheduled = candidate && !superseded ? Object.values(readSessionWorkers()).some(r => r.endedAt === undefined && ((r.schedules?.length ?? 0) > 0 || (r.heldFires?.length ?? 0) > 0)) : false
     const verdict = decideSessionlessExit(state.sessionless, {
       live,
       birthsInFlight: state.birthsInFlight,
       superseded,
-      persist: state.persist || state.currentOwnerPid === null,
+      persist: persists,
       foreground: state.foreground,
       scheduled,
       now: Date.now(),

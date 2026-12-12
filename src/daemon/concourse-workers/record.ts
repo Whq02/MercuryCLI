@@ -80,6 +80,7 @@ export interface ConcourseWorkerRecordV1 {
   focusedAt?: number
   focusedBy?: string
   focusedAlso?: Array<{ by: string; at: number; terminalApplication?: ConcourseWorkerRecordV1['terminalApplication'] }>
+  phoneHold?: { pid: number; procStart?: string; at: number; letGo?: 'door-closed' | 'unpaired' }
   terminalApplication?: { identity: string; name: string; windowId?: string | null; tty?: string | null } | null
   parkedAt?: number
   parkedBy?: string

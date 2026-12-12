@@ -15,7 +15,7 @@ import { composeSignInView } from '../session-seat/signInView.js'
 import type { WarmRunnerDeps } from '../runner-link/warmRunner.js'
 import { ensureWarmRunner, warmRunnerCount } from '../runner-link/warmRunner.js'
 import { makeConcourseControl } from './concourseControl.js'
-import { phoneDoorHost } from './phoneDoor.js'
+import { phoneDoorOf } from './phoneDoor.js'
 import { restartWhenIdle } from './restart.js'
 import { stopVerb } from './shutdown.js'
 import type { DaemonRunState } from './state.js'
@@ -133,7 +133,7 @@ export function controlServerDeps(state: DaemonRunState, { roster, handover, han
       return relayed.reduce((sum, reply) => sum + (reply.ok && reply.op === SESSION_VERBS.extensionsChanged.daemon.op ? reply.told : 0), told.length)
     },
     restartWhenIdle: by => restartWhenIdle(state, restartNeeds, by),
-    phoneDoor: request => (state.phoneDoor ??= phoneDoorHost(state)).ask(request),
+    phoneDoor: request => phoneDoorOf(state, signal => requestShutdown(signal)).ask(request),
     processSweep: request => processSweep(state, { liveWorkers, requestShutdown: signal => requestShutdown(signal), bootStartInstant }, request),
   }
 }

@@ -10,6 +10,7 @@ import type { LocalCommandCall } from '../catalogue/command.js'
 
 const ANSWER_WITHIN_MS = 20_000
 const CLOSED = 'The phone’s door is closed.'
+const STAYS_UP = 'While the door is open and a phone is paired, Mercury’s daemon stays up after the last window closes.'
 
 const said = (value: string) => ({ type: 'text' as const, value })
 
@@ -37,5 +38,5 @@ export const call: LocalCommandCall = async rawArg => {
   if (!reply.ok) return said(word === 'off' && (reply.code === 'ENOCONN' || reply.code === 'ETIMEOUT') ? await offWithoutTheDaemon(reply.error) : reply.error)
   if (reply.door.state === 'closed') return said([CLOSED, ...(reply.door.leftBehind ?? [])].join('\n'))
   const shown = reply.door.setUp !== undefined && (await openBrowser(reply.door.setUp))
-  return said(`The phone’s door is open at ${reply.door.address}${shown ? ' · the set-up page is open in your browser' : ` · open ${reply.door.address}/install.html to set a phone up`}${appAge(reply.door)}`)
+  return said(`The phone’s door is open at ${reply.door.address}${shown ? ' · the set-up page is open in your browser' : ` · open ${reply.door.address}/install.html to set a phone up`}${appAge(reply.door)}\n${STAYS_UP}`)
 }

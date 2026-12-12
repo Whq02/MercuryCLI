@@ -33,6 +33,7 @@ import {
 import { clientPresenceVerdict } from '../control/clientPresence.js'
 import { daemonDir, daemonStatePath } from '../control/controlSocket.js'
 import { nextLiveCockpitOwner, readSessionWorkers } from '../concourse-workers/concourseWorkers.js'
+import { heldByThePhone } from '../concourse-workers/windowHold.js'
 import { initGitRepository } from '../concourse-workers/concourseWorktrees.js'
 import { isProcessAlive } from '../control/ownerWatch.js'
 import { countEntriesBounded, entryCountWords, gitInitRefusal, type GitInitRefusal } from '../../platform/files/projectBoundary.js'
@@ -163,6 +164,8 @@ const SETTLEMENTS_KEPT = 16
 
 export const RUNNER_RESTARTED_ASK_CAUSE = "the session's runner restarted before this ask was answered — nothing was run"
 export const WINDOW_CLOSED_ASK_CAUSE = 'the window closed before this ask was answered — nothing was run'
+export const PHONE_DOOR_CLOSED_ASK_CAUSE = 'the phone’s door closed before this ask was answered — nothing was run'
+export const PHONE_UNPAIRED_ASK_CAUSE = 'the phone was unpaired before this ask was answered — nothing was run'
 
 function rememberRetired(requestId: string, cause: string): void {
   retired.delete(requestId)
@@ -342,7 +345,7 @@ export function holdWorkerAsk(
     return answered({ outcome: 'deny', message: UNANSWERED_ASK_REJECT_MESSAGE(toolName, 'the session this seat served has ended') })
   }
   const requestId = randomUUID()
-  if (presence(dir) === 'absent') return answered(denyUnattended(requestId, short, rec, toolName))
+  if (!heldByThePhone(rec) && presence(dir) === 'absent') return answered(denyUnattended(requestId, short, rec, toolName))
   if (pending.size >= MAX_PENDING) {
     for (const [oldestId, oldest] of pending) {
       if (oldest.local !== undefined) continue

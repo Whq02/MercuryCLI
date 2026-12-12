@@ -122,6 +122,8 @@ export type OperatorAct = (params: Readonly<Record<string, unknown>>) => unknown
 
 export type DoorEnd = 'off' | 'daemon-leaves'
 
+export type PhoneLine = { taken(): void; dropped(): void }
+
 export type Door = {
   readonly localOrigin: string
   readonly folder: string
@@ -140,6 +142,8 @@ export type Door = {
   setUpFragment(make: () => string | null | Promise<string | null>): void
   operatorAct(name: string, act: OperatorAct): void
   cut(device: DeviceId): void
+  phoneLine(chat: ChatName): PhoneLine
+  paired(phones: number): void
   onEnd(then: (why: DoorEnd) => string | void | Promise<string | void>): void
 }
 

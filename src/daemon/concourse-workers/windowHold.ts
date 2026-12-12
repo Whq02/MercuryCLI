@@ -1,3 +1,5 @@
+import type { SessionFactsV1 } from '../../engine/connector/seatProjections.js'
+import { workRowRuns } from '../../engine/connector/workCounts.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { findCanonicalGitRoot } from '../../platform/git/git.js'
 import { sessionJobsHolding } from '../../platform/processes/sessionJob.js'
@@ -7,6 +9,7 @@ import { getProjectDir } from '../../sessions/transcripts/sessionStoragePortable
 import { getProcessStartInstant, isProcessAlive } from '../control/ownerWatch.js'
 import { stampedTerminalPid, terminalStampsOf, turnInFlightOf, type ConcourseWorkerRecordV1 } from './record.js'
 import { readSessionWorkers } from './store.js'
+import { workerPidAlive } from './workerIdentity.js'
 
 export type OpenWindow = { pid: number; folder: string }
 
@@ -49,9 +52,26 @@ function onItsProject(window: OpenWindow, workspaceDir: string): boolean {
   }
 }
 
-type Held = Pick<ConcourseWorkerRecordV1, 'workspaceId' | 'attachedBy' | 'focusedBy' | 'focusedAlso'>
+type Held = Pick<ConcourseWorkerRecordV1, 'workspaceId' | 'attachedBy' | 'focusedBy' | 'focusedAlso' | 'phoneHold'>
+
+export function heldByThePhone(rec: Pick<ConcourseWorkerRecordV1, 'phoneHold'>): boolean {
+  return rec.phoneHold !== undefined && rec.phoneHold.letGo === undefined && workerPidAlive(rec.phoneHold)
+}
+
+export function restsWithNothingDue(
+  rec: Pick<ConcourseWorkerRecordV1, 'lastDeliveryAt' | 'lastTurnSettledAt' | 'activity' | 'schedules' | 'heldFires'>,
+  facts: Pick<SessionFactsV1, 'busy' | 'queue' | 'work' | 'notices'> | null,
+  asksStanding: number,
+): boolean {
+  if (turnInFlightOf(rec) || (rec.activity !== undefined && rec.activity.state !== 'idle')) return false
+  if ((rec.schedules?.length ?? 0) > 0 || (rec.heldFires?.length ?? 0) > 0 || asksStanding > 0) return false
+  if (facts === null || facts.busy || facts.queue.length > 0) return false
+  if ((facts.work ?? []).some(workRowRuns)) return false
+  return !(facts.notices ?? []).some(notice => notice.state === 'unread' || notice.state === 'nudged')
+}
 
 export function heldByAWindow(rec: Held, windows: readonly OpenWindow[], gone: number | undefined): boolean {
+  if (heldByThePhone(rec)) return true
   if (windows.some(window => onItsProject(window, rec.workspaceId))) return true
   return terminalStampsOf(rec).some(stamp => {
     const pid = stampedTerminalPid(stamp)

@@ -12,6 +12,7 @@ import { DurablePublishError } from '../../platform/substrate/durablePublish.js'
 import { updateConcourseWorkers, updateConcourseWorkersOrHold, updateConcourseWorkersRidingOut, readSessionWorkers } from './store.js'
 import { isNewbornRecord, turnInFlightOf, stampParked, type ConcourseWorkerRecordV1, withdrawTerminalParkRequest } from './record.js'
 import { terminalsFocusing } from './focus.js'
+import { heldByThePhone } from './windowHold.js'
 import { settleConcourseWorker } from './settle.js'
 import { WINDOW_CLOSED_WORDS } from '../../engine/message-shapes/turnCut.js'
 
@@ -431,7 +432,7 @@ export function parkAllConcourseSessions(
       receipt.skipped.push(rec.runnerId)
       continue
     }
-    if (opts?.exceptFocusedByLiveTerminal === true && terminalsFocusing(rec).some(terminal => terminal !== by)) {
+    if (opts?.exceptFocusedByLiveTerminal === true && (heldByThePhone(rec) || terminalsFocusing(rec).some(terminal => terminal !== by))) {
       receipt.skipped.push(rec.runnerId)
       continue
     }

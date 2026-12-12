@@ -29,6 +29,7 @@ const challenge = (pair: 'code' | 'closed'): Answer => ({ status: 401, json: { p
 
 export function pairPhones(door: Door) {
   const saved = phoneFile(door.folder, 'phones.json', value => phones.parse(value), [])
+  door.paired(saved.get().length)
   const serving = serveReach(door, () => {
     for (const phone of saved.get()) if (phone.origin !== door.localOrigin) door.cut(phone.device)
   })
@@ -89,6 +90,7 @@ export function pairPhones(door: Door) {
     const secret = randomBytes(32).toString('base64url')
     saved.set([...saved.get(), { device: paired, ...who, pairedAt: new Date().toISOString(), digest: hash(secret).toString('hex') }])
     opening = null
+    door.paired(saved.get().length)
     return { status: 204, headers: { 'Set-Cookie': `${cookieName(asked.via)}=${secret}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict${asked.via === 'serve' ? '; Secure' : ''}` } }
   })
 
@@ -119,6 +121,7 @@ export function pairPhones(door: Door) {
     if (!found) return { removed: false }
     saved.set(saved.get().filter(phone => phone !== found))
     door.cut(found.device)
+    door.paired(saved.get().length)
     return { removed: true }
   })
   return { saved, authenticated }

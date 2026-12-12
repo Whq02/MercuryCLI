@@ -33,7 +33,7 @@ function issueWords(issues: ReadonlyArray<{ path: string; message: string }>): s
   return issues.map(issue => `${issue.path || 'the value'} ${issue.message}`).join('; ')
 }
 
-export function createActs(door: Pick<Door, 'place' | 'profile' | 'workspaceOf' | 'chatChanged'>, lines: Lines, listedWithinMs = LISTED_WITHIN_MS): Acts {
+export function createActs(door: Pick<Door, 'place' | 'profile' | 'workspaceOf' | 'chatChanged' | 'phoneLine'>, lines: Lines, listedWithinMs = LISTED_WITHIN_MS): Acts {
   const reach = (chat: ChatId): Reached | null => {
     const name = chatNameOf(chat)
     const profile = name === null ? null : door.profile(name.profile)
@@ -86,6 +86,7 @@ export function createActs(door: Pick<Door, 'place' | 'profile' | 'workspaceOf' 
       const reply = await dispatched(from, profile, frame.prompt, { workspaceDir: placed.workspace })
       if (reply.ok && reply.sessionId !== undefined) {
         const name = { profile: placed.profile, session: reply.sessionId }
+        if (reply.replay === undefined) door.phoneLine(name).taken()
         door.chatChanged(name)
         if (await listed(name)) return receipt(from, frame.op, { to: 'start', chat: chatIdOf(name) })
         return logForDebugging(`[phone-door] the chat begun in ${placed.workspace} is ${reply.sessionId} and the list does not hold it yet: no receipt`)
@@ -103,7 +104,13 @@ export function createActs(door: Pick<Door, 'place' | 'profile' | 'workspaceOf' 
       if (reached === null) return receipt(from, frame.op, NO_SUCH_CHAT)
       const checked = checkParams(SESSION_VERBS.sendWords.runner.name, frame.prompt)
       if (!checked.ok) return from.refuse(`a prompt Mercury does not take: ${issueWords(checked.issues)}`)
-      const reply = await dispatched(from, reached.profile, frame.prompt, { targetSessionId: reached.name.session })
+      const line = door.phoneLine(reached.name)
+      const reply = await dispatched(from, reached.profile, frame.prompt, { targetSessionId: reached.name.session }).catch((error: unknown) => {
+        line.dropped()
+        throw error
+      })
+      if (reply.ok ? reply.replay === undefined : reply.code === 'EUNCONFIRMED') line.taken()
+      else line.dropped()
       if (reply.ok) return receipt(from, frame.op, { to: 'say', result: reply.replay === undefined ? { accepted: true } : { accepted: false, reason: 'duplicate' } })
       if (reply.code !== 'EREFUSED' || reply.heldReason !== undefined) return logForDebugging(`[phone-door] a line for ${reached.name.session} waits or did not reach the session: ${reply.error}`)
       receipt(from, frame.op, stopped(reached) ? { to: 'refused', why: 'ended' } : { to: 'not_delivered', words: reply.error })
