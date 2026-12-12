@@ -2,7 +2,7 @@ import { Text } from '../../../screen/themedRenderer.js'
 import { POWERSHELL_TOOL_NAME } from '../../../tools/kit/names/powershell.js'
 import type { PermissionUpdate } from '../../rules/permissions.js'
 import type { OptionWithDescription } from '../../../screen/select/Select.js'
-import { generateShellSuggestionsLabel } from '../shellAskParts.js'
+import { editedRuleLabel, generateShellSuggestionsLabel } from '../shellAskParts.js'
 
 export type PowerShellAskOption = 'yes' | 'yes-apply-suggestions' | 'yes-edited-prefix' | 'no'
 
@@ -28,10 +28,10 @@ const onlyPowerShellRules = (suggestions: PermissionUpdate[]): boolean =>
   ) &&
   suggestions.every(update => update.type === 'addRules' && update.rules.every(rule => rule.toolName === POWERSHELL_TOOL_NAME))
 
-function editedPrefixRow(initialValue: string, onChange: (prefix: string) => void): Row {
+function editedPrefixRow(initialValue: string, isPrefix: boolean, onChange: (prefix: string) => void): Row {
   return {
     type: 'input',
-    label: "Yes, and don't ask again for commands starting with",
+    label: editedRuleLabel(isPrefix),
     value: 'yes-edited-prefix',
     placeholder: 'Get-Process *',
     initialValue,
@@ -51,11 +51,12 @@ function applySuggestionsRow(suggestions: PermissionUpdate[]): Row | null {
 function alwaysAllowRow(
   suggestions: PermissionUpdate[] | undefined,
   editablePrefix: string | undefined,
+  editableIsPrefix: boolean,
   onEditablePrefixChange: ((prefix: string) => void) | undefined,
 ): Row | null {
   if (!suggestions?.length) return null
   const editable = onlyPowerShellRules(suggestions) && editablePrefix !== undefined && onEditablePrefixChange !== undefined
-  return editable ? editedPrefixRow(editablePrefix, onEditablePrefixChange) : applySuggestionsRow(suggestions)
+  return editable ? editedPrefixRow(editablePrefix, editableIsPrefix, onEditablePrefixChange) : applySuggestionsRow(suggestions)
 }
 
 export function powershellAskOptions({
@@ -65,6 +66,7 @@ export function powershellAskOptions({
   yesInputMode,
   noInputMode,
   editablePrefix,
+  editableIsPrefix,
   onEditablePrefixChange,
 }: {
   suggestions?: PermissionUpdate[]
@@ -73,10 +75,11 @@ export function powershellAskOptions({
   yesInputMode?: boolean
   noInputMode?: boolean
   editablePrefix?: string
+  editableIsPrefix: boolean
   onEditablePrefixChange?: (prefix: string) => void
 }): Row[] {
   const rows: Row[] = [amendableRow('yes', yesInputMode, onAcceptFeedbackChange)]
-  const alwaysAllow = alwaysAllowRow(suggestions, editablePrefix, onEditablePrefixChange)
+  const alwaysAllow = alwaysAllowRow(suggestions, editablePrefix, editableIsPrefix, onEditablePrefixChange)
   if (alwaysAllow) rows.push(alwaysAllow)
   rows.push(amendableRow('no', noInputMode, onRejectFeedbackChange))
   return rows

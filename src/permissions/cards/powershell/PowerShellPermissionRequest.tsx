@@ -101,6 +101,7 @@ export function PowerShellPermissionRequest({
         yesInputMode: feedback.yesInputMode,
         noInputMode: feedback.noInputMode,
         editablePrefix,
+        editableIsPrefix: isWildcard,
         onEditablePrefixChange: handleEditablePrefixChange,
       }),
     [
@@ -110,6 +111,7 @@ export function PowerShellPermissionRequest({
       feedback.yesInputMode,
       feedback.noInputMode,
       editablePrefix,
+      isWildcard,
       handleEditablePrefixChange,
     ],
   )

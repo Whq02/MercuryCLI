@@ -2,7 +2,7 @@ import { Text } from '../../../screen/themedRenderer.js'
 import type { OptionWithDescription } from '../../../screen/select/Select.js'
 import { BASH_TOOL_NAME } from '../../../tools/kit/names/bash.js'
 import { extractOutputRedirections } from '../../../platform/shell/bash/commands.js'
-import { generateShellSuggestionsLabel } from '../shellAskParts.js'
+import { editedRuleLabel, generateShellSuggestionsLabel } from '../shellAskParts.js'
 import type { PermissionDecisionReason, PermissionUpdate } from '../../rules/permissions.js'
 
 export type ShellAskOption = 'yes' | 'yes-apply-suggestions' | 'yes-edited-prefix' | 'no'
@@ -45,6 +45,7 @@ export function shellAskOptions({
   yesInputMode,
   noInputMode,
   editablePrefix,
+  editableIsPrefix,
   onEditablePrefixChange,
 }: {
   suggestions?: PermissionUpdate[]
@@ -54,6 +55,7 @@ export function shellAskOptions({
   yesInputMode?: boolean
   noInputMode?: boolean
   editablePrefix?: string
+  editableIsPrefix: boolean
   onEditablePrefixChange?: (prefix: string) => void
 }): OptionWithDescription<ShellAskOption>[] {
   const options: OptionWithDescription<ShellAskOption>[] = [
@@ -81,7 +83,7 @@ export function shellAskOptions({
     if (canEdit) {
       options.push({
         type: 'input',
-        label: "Yes, and don't ask again for commands starting with",
+        label: editedRuleLabel(editableIsPrefix),
         value: 'yes-edited-prefix',
         initialValue: editablePrefix,
         placeholder: 'npm run *',

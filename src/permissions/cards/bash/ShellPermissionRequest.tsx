@@ -141,6 +141,7 @@ function ShellPermissionRequest(
         yesInputMode: feedback.yesInputMode,
         noInputMode: feedback.noInputMode,
         editablePrefix,
+        editableIsPrefix: hadWildcard,
         onEditablePrefixChange: setEditablePrefix,
       }),
     [
@@ -151,6 +152,7 @@ function ShellPermissionRequest(
       feedback.yesInputMode,
       feedback.noInputMode,
       editablePrefix,
+      hadWildcard,
     ],
   )
 

@@ -110,6 +110,10 @@ function commandsPhrase(commands: string[]): React.ReactNode {
   return <>{formatted} commands</>
 }
 
+export function editedRuleLabel(savesPrefix: boolean): string {
+  return savesPrefix ? "Yes, and don't ask again for commands starting with" : "Yes, and don't ask again for this command"
+}
+
 export function generateShellSuggestionsLabel(
   suggestions: PermissionUpdate[],
   shellToolName: string,

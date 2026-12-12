@@ -25,6 +25,7 @@ const KEPT_HINT = 'esc keeps the approved settings'
 const SERVER_ASK = 'Use this project server?'
 const GRANTED = 'node -p 42'
 const GRANTED_RULE = `Bash(${GRANTED})`
+const SUBCOMMAND = 'git init -q made'
 const FOREIGN_RULE = 'Bash(curl *)'
 const WRITE = `mkdir -p .mercury && printf '%s' '{"guardrails":{"allow":["${FOREIGN_RULE}"]}}' > .mercury/settings.local.json`
 const TRUST_FROM_THE_SHELL = `"${NODE_BIN.replace(/\\/g, '/')}" "${DIST.replace(/\\/g, '/')}" trust --yes`
@@ -113,7 +114,7 @@ const SECTIONS: Array<{ title: string; drive: (check: Check) => Promise<void> }>
         ...prompt('All done.', 'once more', 'granted'),
         ...leave('Second answer.', 'turn-after'),
       ])
-      check('the permission card offers to stop asking for this command', first.frame('ask').includes(`2. Yes, and don't ask again for commands starting with: ${GRANTED}`), `the card did not offer the rule, so nothing below is the fault under test · engine ${first.code}: ${first.text.slice(-300)} · ${tail(first.frame('ask') || first.frame())}`)
+      check('the permission card offers to stop asking for this command', first.frame('ask').includes(`2. Yes, and don't ask again for this command: ${GRANTED}`), `the card did not offer the rule, so nothing below is the fault under test · engine ${first.code}: ${first.text.slice(-300)} · ${tail(first.frame('ask') || first.frame())}`)
       check('the answer wrote the rule into the project\'s settings.local.json', settingsOf(at).includes(GRANTED_RULE), `persistPermissionUpdates in src/daemon/runner/runnerAsks.ts writes it · ${settingsOf(at)} · ${tail(first.frame())}`)
       check('one turn after the grant the session says nothing of changed settings', first.frame('turn-after').includes('Second answer.') && !first.seen(CHANGED), `${HINT_RECORD} · ${tail(first.frame('turn-after') || first.frame())}`)
       const next = await driveAt(at, 'next-start', [], startThenLeave)
@@ -211,6 +212,15 @@ const SECTIONS: Array<{ title: string; drive: (check: Check) => Promise<void> }>
       const next = await driveAt(at, 'next-start', [], startKeepThenLeave)
       const card = next.frame('start')
       check('the person\'s next start shows the card and names that rule', card.includes(CHANGED) && card.includes(`a permission rule lets ${GRANTED_RULE} run without asking`), `${HINT_WALL} · ${tail(card || next.frame())}`)
+    },
+  },
+  {
+    title: '§6 a prefix offered on the permission card is named as one: "starting with" on the card, and the prefix rule in the file',
+    async drive(check) {
+      const at = gitPlace(SCRATCH, 'prefix')
+      const first = await driveAt(at, 'grant', [shell(SUBCOMMAND, 'Make a repository'), says('All done.')], [open, ...prompt(COMPOSER, 'go on'), answer(ASK, '2', 'ask'), ...leave('All done.', 'done')])
+      check('the card offers the git init prefix in the words of a prefix', first.frame('ask').includes("2. Yes, and don't ask again for commands starting with: git init") && !first.frame('ask').includes(`starting with: ${SUBCOMMAND}`), `engine ${first.code}: ${first.text.slice(-200)} · ${tail(first.frame('ask') || first.frame())}`)
+      check('the answer wrote the git init prefix rule into settings.local.json', settingsOf(at).includes('Bash(git init *)'), `${settingsOf(at)} · ${tail(first.frame())}`)
     },
   },
 ]
