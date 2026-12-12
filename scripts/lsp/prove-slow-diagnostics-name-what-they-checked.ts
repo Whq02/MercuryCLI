@@ -1,14 +1,14 @@
 #!/usr/bin/env bun
-import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
-import { homedir, tmpdir } from 'node:os'
-import { basename, delimiter, dirname, isAbsolute, join, resolve } from 'node:path'
+import { tmpdir } from 'node:os'
+import { delimiter, dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { CancellationTokenSource } from 'vscode-jsonrpc'
 import { createLSPClient } from '../../src/integrations/lsp/LSPClient.ts'
 import type { ProjectUseReport } from '../../src/integrations/lsp/ts-sidecar/sidecar/requests/navigation.ts'
 import { withDeadline } from '../../src/platform/async/deadline.ts'
 import { builtDist } from '../lib/builtProduct.ts'
+import { lspToolchain } from '../lib/lspToolchain.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { listedCommandLine, processGone } from '../lib/seatForensics.ts'
 import { untilAsync } from '../lib/untilAsync.ts'
@@ -80,28 +80,6 @@ function check(label: string, ok: boolean, detail: string | undefined): void {
   console.log(`[${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ` — ${(detail ?? 'no answer').slice(0, 900)} — ${FIX}`}`)
 }
 
-function installedRust(path: string) {
-  const compiler = Bun.which('rustc')
-  if (!compiler) return
-  const cargoHome = join(scratch, 'cargo')
-  const probe = (binary: string, args: string[], extra: NodeJS.ProcessEnv = {}): string => {
-    const env = { PATH: path, HOME: scratch, CARGO_HOME: cargoHome, RUSTUP_AUTO_INSTALL: '0', ...extra }
-    const run = spawnSync(binary, args, { cwd: scratch, env, encoding: 'utf8', timeout: 10_000, windowsHide: true })
-    return run.status === 0 ? run.stdout.trim() : ''
-  }
-  const root = probe(compiler, ['--print', 'sysroot'], {
-    RUSTUP_HOME: process.env.RUSTUP_HOME || join(homedir(), '.rustup'),
-    ...(process.env.RUSTUP_TOOLCHAIN ? { RUSTUP_TOOLCHAIN: process.env.RUSTUP_TOOLCHAIN } : {}),
-  })
-  if (!isAbsolute(root)) return
-  const bin = join(root, 'bin')
-  const executable = (name: string) => join(bin, process.platform === 'win32' ? `${name}.exe` : name)
-  const rustc = probe(executable('rustc'), ['--version'])
-  const cargo = probe(executable('cargo'), ['--version'])
-  if (!rustc || !cargo) return
-  return { name: `${basename(root)}: ${rustc}, ${cargo}`, env: { PATH: bin + delimiter + path, RUSTC: executable('rustc'), CARGO_HOME: cargoHome } }
-}
-
 const diagnostics = (...paths: string[]): ToolCall => ({ name: 'LspRead', input: { operation: 'diagnostics', paths } })
 const diagnosticsOf = (filePath: string): ToolCall => ({ name: 'LspRead', input: { operation: 'diagnostics', filePath } })
 const standIn = (extensions: string[], manner?: string): Record<string, unknown> => ({ command: 'node', args: manner === undefined ? [server] : [server, manner], extensionToLanguage: Object.fromEntries(extensions.map(extension => [extension, extension.slice(1)])) })
@@ -158,7 +136,8 @@ try {
   const checkProject = (path: string): ToolCall => ({ name: 'LspRead', input: { operation: 'check', paths: [path] } })
   const search = { name: 'ToolSearch', input: { query: 'select:LspRead,Transaction' } }
   const localBin = resolve(import.meta.dir, '../../node_modules/.bin')
-  const checkEnv = { PATH: localBin + delimiter + (process.env.PATH ?? ''), CARGO_NET_OFFLINE: 'true', CARGO_BUILD_JOBS: '1' }
+  const toolchain = lspToolchain(scratch, localBin + delimiter + (process.env.PATH ?? ''))
+  const checkEnv = toolchain.env
   if (existsSync(join(localBin, process.platform === 'win32' ? 'tsc.cmd' : 'tsc'))) {
     const [, [denied]] = await toolVerdicts([{ calls: [search] }, { calls: [checkProject(types)] }], { cwd: project, argv: ['--sovereign', '--block-tools', 'Bash(tsc *)'], env: checkEnv })
     check('a Bash deny rule stops the project compiler even in sovereign mode', !!denied && /not run/i.test(denied.said) && /denied|refused|blocked|not allowed/i.test(denied.said) && !denied.said.includes('TS2322'), denied?.said)
@@ -195,8 +174,7 @@ try {
   const failure = crash?.said ?? ''
   check('a failed checker without locations leads with failure and shows its last two lines instead of a clean count', failure.startsWith('Check failed.') && failure.includes('(exit 1)') && failure.includes('Last output') && /compiler unavailable\r?\nchoose a toolchain first/.test(failure) && !failure.includes('discarded prefix') && !failure.includes('0 error(s)'), failure)
   check('the transaction is red even when the failed checker reported no locations', !!crashRecord && /pyright/i.test(crashRecord.said) && /RED|failed/.test(crashRecord.said), crashRecord?.said)
-  const toolchain = installedRust(checkEnv.PATH)
-  if (toolchain) {
+  if (toolchain.rust) {
     const rust = join(project, 'rust')
     for (const name of ['one', 'two']) {
       mkdirSync(join(rust, name, 'src'), { recursive: true })
@@ -206,8 +184,8 @@ try {
     writeFileSync(join(rust, 'one/src/lib.rs'), 'pub fn good() -> u32 { 1 }\n')
     writeFileSync(join(rust, 'two/src/lib.rs'), 'pub mod invoice;\n')
     writeFileSync(join(rust, 'two/src/invoice.rs'), 'pub fn wrong() -> u32 { "text" }\n')
-    const [, [cargo]] = await toolVerdicts([{ calls: [search] }, { calls: [checkProject(join(rust, 'one/Cargo.toml'))] }], { cwd: project, argv: ['--sovereign'], env: { ...checkEnv, ...toolchain.env } })
-    check(`Cargo from one member resolves a sibling module diagnostic from the workspace root (${toolchain.name})`, !!cargo && /cargo check --workspace --all-targets --message-format\\?=json/.test(cargo.said) && /error: rust\/two\/src\/invoice.rs:1:\d+ rustc E0308/.test(cargo.said), cargo?.said)
+    const [, [cargo]] = await toolVerdicts([{ calls: [search] }, { calls: [checkProject(join(rust, 'one/Cargo.toml'))] }], { cwd: project, argv: ['--sovereign'], env: checkEnv })
+    check(`Cargo from one member resolves a sibling module diagnostic from the workspace root (${toolchain.rust})`, !!cargo && /cargo check --workspace --all-targets --message-format\\?=json/.test(cargo.said) && /error: rust\/two\/src\/invoice.rs:1:\d+ rustc E0308/.test(cargo.said), cargo?.said)
   } else noteProofSkip('workspace-diagnostics', 'no usable rustc and cargo in the selected Rust toolchain; the Cargo workspace diagnostic is not driven')
   const python = join(project, 'python')
   mkdirSync(python)
@@ -313,7 +291,7 @@ try {
   check('a go.work test import without a require selects the consumer package', cross.includes('example.org/client') && cross.includes('client/n_test.go') && cross.includes('go test .'), cross)
   check('uv dependencies and src imports select the exact Python test', cross.includes('py-client') && cross.includes('python -m pytest ./tests/test_invoice.py'), cross)
   check('literal CMake linkage reaches the matching CTest selection and says what it cannot see', cross.includes('invoice') && cross.includes('ctest -R') && cross.includes('totals') && cross.includes('literal CMake'), cross)
-  if (Bun.which('rust-analyzer') && Bun.which('cargo')) {
+  if (toolchain.rust && toolchain.available('rust-analyzer', ['--version'])) {
     put('crates/service/src/lib.rs', 'pub fn invoice() -> i32 { base::value() }\n')
     put('rust-analyzer.toml', 'cachePriming.enable = false\n')
     put('rust-project.json', JSON.stringify({ crates: [
@@ -324,7 +302,7 @@ try {
     const [, [cold], [warm]] = await toolVerdicts([{ calls: [search] }, { calls: [question] }, { calls: [question] }], { cwd: repo, argv: ['--sovereign', '--block-tools', 'Bash'], env: checkEnv })
     const sawCall = (text = ''): boolean => text.includes('caller invoice') && text.includes('crates/service/src/lib.rs:1:') && text.includes('1 dependent package(s), 0 not read')
     check('the first and next Rust impact reads both reach the caller in another crate', sawCall(cold?.said) && sawCall(warm?.said), `${cold?.said}\n${warm?.said}`)
-  } else noteProofSkip('workspace-diagnostics', 'rust-analyzer or cargo is absent; Rust impact is not driven')
+  } else noteProofSkip('workspace-diagnostics', 'no usable rust-analyzer and Cargo toolchain; Rust impact is not driven')
   const marker = join(scratch, 'reader.pid')
   const hold = join(scratch, 'hold')
   const shim = join(scratch, 'observed-typescript.cjs')

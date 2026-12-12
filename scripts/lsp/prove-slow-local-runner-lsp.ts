@@ -1,10 +1,10 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
-import { spawnSync } from 'node:child_process'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { delimiter, dirname, join, resolve } from 'node:path'
 import { noteProofSkip } from '../lib/captureDriver.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
+import { lspToolchain } from '../lib/lspToolchain.ts'
 import { endProcessGroup, spawnInOwnGroup } from '../lib/processGroup.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 
@@ -64,6 +64,8 @@ const server = createServer((req, res) => {
 await new Promise<void>(done => server.listen(0, '127.0.0.1', done))
 const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`
 try {
+  const toolchain = lspToolchain(scratch, dirname(node) + delimiter + (process.env.PATH ?? ''))
+  const { available } = toolchain
   for (const mode of ['on', 'rows', 'off', 'lean']) {
     const home = join(scratch, mode, 'home')
     const cwd = join(scratch, mode, 'project')
@@ -81,14 +83,14 @@ try {
       { name: 'LspRead', input: { operation: 'goToDefinition', filePath: join(cwd, 'main.ts'), line: 2, character: 22 } },
       { name: 'LspRead', input: { operation: 'serverStatus', filePath: join(cwd, 'main.ts') } },
     ] : []
-    const available = (command: string, args: string[]) => !!Bun.which(command) && spawnSync(command, args, { cwd, env: { HOME: home, USERPROFILE: home, PATH: process.env.PATH, SYSTEMROOT: process.env.SYSTEMROOT }, stdio: 'ignore', timeout: 5_000, windowsHide: true }).status === 0
-    const rust = mode === 'on' && available('rust-analyzer', ['--version']) && available('cargo', ['--version'])
+    const rust = mode === 'on' && toolchain.rust && available('rust-analyzer', ['--version'])
     const lib = join(cwd, 'src/lib.rs')
     const child = join(cwd, 'src/math.rs')
     const negative = join(cwd, 'src/edits/mod.rs')
     const protectedItems = 'pub fn plain() {}\n#[inline]\n// keep this with its attribute\npub fn marked() {}\n'
     const consumer = 'pub fn call() -> i32 { sample::test(2) }\n'
     if (rust) {
+      console.log(`[INFO] Rust: ${toolchain.rust}`)
       mkdirSync(dirname(negative), { recursive: true })
       writeFileSync(negative, protectedItems)
       writeFileSync(join(cwd, 'rust-analyzer.toml'), 'cachePriming.enable = false\nfiles.excludeDirs = ["node_modules"]\n')
@@ -110,7 +112,7 @@ try {
         { name: 'LspMoveSymbol', input: { filePath: lib, line: 1, character: 8, targetPath: child, apply: true } },
         { name: 'LspRename', input: { filePath: lib, line: 3, character: 8, newName: 'compute', apply: true } },
       )
-    } else if (mode === 'on') noteProofSkip('prove-slow-local-runner-lsp', 'rust-analyzer or cargo is not installed')
+    } else if (mode === 'on') noteProofSkip('prove-slow-local-runner-lsp', 'no usable rust-analyzer and Cargo toolchain in the scratch environment')
     const go = mode === 'rows' && Bun.which('gopls') && Bun.which('go')
     const mainGo = join(cwd, 'input_data.go')
     const helperGo = join(cwd, 'helper.go')
@@ -196,7 +198,7 @@ try {
     const originalPaths = new Set(readdirSync(cwd))
     requests = []
     const env: NodeJS.ProcessEnv = {
-      HOME: home, USERPROFILE: home, PATH: `${dirname(node)}${process.platform === 'win32' ? ';' : ':'}${process.env.PATH ?? ''}`,
+      HOME: home, USERPROFILE: home, ...toolchain.env,
       TMPDIR: go ? cacheRoot : tmpdir(), TEMP: tmpdir(), TMP: tmpdir(), SYSTEMROOT: process.env.SYSTEMROOT,
       TERM: 'dumb', NO_COLOR: '1', MERCURY_CONFIG_DIR: home, MERCURY_CREDENTIAL_STORE: 'file',
       MERCURY_DAEMON_DIR: join(home, 'daemon'), MERCURY_LOCAL_PROBE_TARGETS: `vllm=${base}`,
