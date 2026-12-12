@@ -1,5 +1,5 @@
+import { extractReleaseTar, listReleaseTar } from './releaseTar.mjs'
 import { createHash } from 'node:crypto'
-import { spawnSync } from 'node:child_process'
 import { createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -51,10 +51,9 @@ export async function refreshNixReleasePins({ version, archives, sums, out, owne
       if (await sha256File(archive) !== pin.sha256) throw new Error(`SHA-256 mismatch for ${name}`)
       const unpacked = join(scratch, system)
       mkdirSync(unpacked)
-      const listing = spawnSync('tar', ['-tzf', archive], { encoding: 'utf8' })
-      if (listing.status !== 0 || listing.stdout.split(/\r?\n/).filter(Boolean).some(name => !/^mercury(?:\/|$)/.test(name) || name.split('/').includes('..'))) throw new Error(`unexpected archive envelope in ${name}`)
-      const extracted = spawnSync('tar', ['-xzf', archive, '-C', unpacked], { encoding: 'utf8' })
-      if (extracted.status !== 0 || readdirSync(unpacked).join() !== 'mercury') throw new Error(`could not extract the mercury envelope in ${name}`)
+      if (listReleaseTar(archive).some(name => !/^mercury(?:\/|$)/.test(name) || name.split('/').includes('..'))) throw new Error(`unexpected archive envelope in ${name}`)
+      extractReleaseTar(archive, unpacked)
+      if (readdirSync(unpacked).join() !== 'mercury') throw new Error(`could not extract the mercury envelope in ${name}`)
       await verifyRelease(join(unpacked, 'mercury'), version, pin.target)
     }
     const text = JSON.stringify(pins, null, 2) + '\n'

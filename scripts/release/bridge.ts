@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { extractReleaseTar } from './releaseTar.mjs'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -50,7 +51,7 @@ const textOf = (file: string): string | null => (existsSync(file) ? readFileSync
 
 function extract(archive: string, dest: string): void {
   mkdirSync(dest, { recursive: true })
-  if (!archive.endsWith('.zip')) execFileSync('tar', ['-xzf', archive, '-C', dest], { stdio: 'pipe', timeout: 300_000 })
+  if (!archive.endsWith('.zip')) extractReleaseTar(archive, dest, 300_000)
   else if (!IS_WIN) execFileSync('unzip', ['-q', archive, '-d', dest], { stdio: 'pipe', timeout: 300_000 })
   else execFileSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', 'Expand-Archive -LiteralPath $env:BRIDGE_SRC -DestinationPath $env:BRIDGE_DEST -Force'], { stdio: 'pipe', timeout: 300_000, env: { ...process.env, BRIDGE_SRC: archive, BRIDGE_DEST: dest } })
 }

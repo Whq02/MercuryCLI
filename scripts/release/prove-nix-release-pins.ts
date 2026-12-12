@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process'
+import { packReleaseTar } from './releaseTar.mjs'
 import { createHash, generateKeyPairSync } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -63,8 +63,7 @@ function fixture(name: string, change: string = ''): { archives: string; sums: s
     writeFileSync(join(payload, 'manifest.json'), JSON.stringify(manifest))
     if (first && change === 'tampered') writeFileSync(join(payload, 'NOTICE'), 'changed after signing\n')
     const archive = join(archives, owner.archiveNameFor(version, target))
-    const packed = spawnSync('tar', ['-czf', archive, '-C', stage, 'mercury'], { encoding: 'utf8' })
-    if (packed.status !== 0) throw new Error(packed.stderr)
+    packReleaseTar(archive, stage)
     sums.push(`${hash(archive)}  ${owner.archiveNameFor(version, target)}`)
     rmSync(stage, { recursive: true })
   }

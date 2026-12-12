@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { extractReleaseTar, packReleaseTar } from './releaseTar.mjs'
 import { execFileSync, execSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, chmodSync, readdirSync, statSync } from 'node:fs'
@@ -344,7 +345,7 @@ if (IS_WIN && process.platform !== 'win32') {
 } else if (IS_WIN) {
   runPwsh('Compress-Archive -LiteralPath $env:MPKG_SRC -DestinationPath $env:MPKG_DEST -Force', { MPKG_SRC: pkgDir, MPKG_DEST: archive })
 } else {
-  execFileSync('tar', ['-czf', archive, '-C', stage, 'mercury'], { stdio: 'inherit' })
+  packReleaseTar(archive, stage)
 }
 ok(`archive: ${archive}`)
 rmSync(`${archive}.sig`, { force: true })
@@ -367,7 +368,7 @@ const smoke = mkdtempSync(join(tmpdir(), 'mercury smoke '))
 if (IS_WIN) {
   runPwsh('Expand-Archive -LiteralPath $env:MPKG_SRC -DestinationPath $env:MPKG_DEST -Force', { MPKG_SRC: archive, MPKG_DEST: smoke })
 } else {
-  execFileSync('tar', ['-xzf', archive, '-C', smoke], { stdio: 'inherit' })
+  extractReleaseTar(archive, smoke)
 }
 const launched = join(smoke, 'mercury', nativeLauncherFor(TARGET))
 if (existsSync(join(smoke, 'mercury', 'node_modules'))) fail('smoke: node_modules leaked into the archive')

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { extractReleaseTar } from './releaseTar.mjs'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
@@ -71,7 +72,7 @@ try {
       env: { ...process.env, MVER_SRC: archive, MVER_DEST: scratch },
     })
   } else {
-    execFileSync('tar', ['-xzf', archive, '-C', scratch], { stdio: 'pipe' })
+    extractReleaseTar(archive, scratch)
   }
   const payload = join(scratch, 'mercury')
   const verifier = join(payload, 'verify-artifact.mjs')
