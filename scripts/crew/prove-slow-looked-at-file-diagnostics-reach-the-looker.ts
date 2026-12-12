@@ -7,6 +7,7 @@ import { bootLead, closeWorld, LEAD_GATE, LEAD_MODEL, makeTally, makeWorld, reco
 const LOOKER_MODEL = 'claude-opus-4-6'
 const LOOKER = 'opus-4-6'
 const NOTE = 'New diagnostics from the language server'
+const NOTE_END = '</new-diagnostics>'
 const IN_FILE = 'looked-at-inside-the-project.ts'
 const OUT_FILE = 'looked-at-outside-the-project.ts'
 const IN_ASKED = 'asked-about-inside-the-project.ts'
@@ -14,7 +15,9 @@ const OUT_ASKED = 'asked-about-outside-the-project.ts'
 const IN_MOVED = 'moved-inside-the-project.ts'
 const OUT_MOVED = 'moved-outside-the-project.ts'
 const TEXT = "export const count: number = 'one'\n"
+const FOUND = "Type 'string' is not assignable to type 'number'"
 const WHERE = "an LSP op must claim a file it opens for the seat that asked, so the publish the open draws is routed to that seat by laneForFile in src/integrations/lsp/LSPDiagnosticRegistry.ts: a look's claim (claimDiagnosticsLook) in runLspOperation of src/tools/lsp/call.ts and in syncFileFromDisk of src/tools/lsp/mercury-ops/shared.ts, a write's claim (snapshotDiagnosticsBeforeWrite) for the moved file in src/tools/lsp/mercury-ops/pathRename.ts"
+const ANSWERS = "opWorkspaceDiagnostics in src/tools/lsp/mercury-ops/workspaceDiagnostics.ts must answer with the diagnostics of every file it was asked about, whether it read the file through its project's program or opened it"
 const ENDS = "releaseDiagnosticsWriter in src/integrations/lsp/LSPDiagnosticRegistry.ts must hand the main lane nothing for a file the ended seat only looked at"
 
 const tally = makeTally('prove-slow-looked-at-file-diagnostics-reach-the-looker')
@@ -75,19 +78,24 @@ const textsOf = (content: unknown): string[] => {
 }
 const bodies = (): Body[] => fixture.messageRequests().map(request => request.body as Body)
 const said = (words: string): boolean => bodies().some(found => JSON.stringify(found.messages ?? []).includes(words))
+const notesIn = (part: string): string[] => part.split(NOTE).slice(1).map(after => after.split(NOTE_END)[0] ?? '')
 const notesOf = (seat: string, file: string): string[] =>
   bodies()
     .filter(found => (found.model ?? '').includes(seat))
     .flatMap(found => (found.messages ?? []).flatMap(item => textsOf(item.content)))
-    .filter(part => part.includes(NOTE) && part.includes(file))
+    .flatMap(notesIn)
+    .filter(note => note.includes(file))
 const seen = { ...world, fixture }
 const LOOKS = ['looker-inside', 'looker-outside', 'looker-several', 'looker-move-inside', 'looker-move-outside']
-const FILES: Array<[string, string]> = [
+const READ: Array<[string, string]> = [
   [IN_FILE, "it read inside the lead's folder"],
   [OUT_FILE, "it read outside the lead's folder"],
+]
+const ASKED: Array<[string, string]> = [
   [IN_ASKED, "it asked about inside the lead's folder"],
   [OUT_ASKED, "it asked about outside the lead's folder"],
 ]
+const FILES = [...READ, ...ASKED]
 const MOVED: Array<[string, string]> = [
   [IN_MOVED, "it moved inside the lead's folder"],
   [OUT_MOVED, "it moved outside the lead's folder"],
@@ -96,7 +104,8 @@ const leadNotesBefore = (file: string): number =>
   bodies()
     .filter(found => (found.model ?? '').includes(LEAD_GATE) && !JSON.stringify(found.messages ?? []).includes('LOOKER-DONE'))
     .flatMap(found => (found.messages ?? []).flatMap(item => textsOf(item.content)))
-    .filter(part => part.includes(NOTE) && part.includes(file)).length
+    .flatMap(notesIn)
+    .filter(note => note.includes(file)).length
 
 try {
   session.submit('PROMPT-ONE')
@@ -108,9 +117,19 @@ try {
   await session.waitFor('the looker never finished', () => said('LOOKER-DONE'), TURN_MS)
 
   tally.section('§1 the seat that looked is told; the lead, which never touched the files, is not')
-  for (const [file, words] of [...FILES, ...MOVED]) {
+  const shown = (file: string, words: string): void => tally.check(`while the looker lives, the lead is shown no diagnostics of the file ${words}`, leadNotesBefore(file) === 0, `${leadNotesBefore(file)} note(s) reached the lead; ${WHERE}`)
+  for (const [file, words] of READ) {
     tally.check(`the looker is told of the diagnostics of the file ${words}`, notesOf(LOOKER, file).length > 0, WHERE)
-    tally.check(`while the looker lives, the lead is shown no diagnostics of the file ${words}`, leadNotesBefore(file) === 0, `${leadNotesBefore(file)} note(s) reached the lead; ${WHERE}`)
+    shown(file, words)
+  }
+  const answer = toolResultOf(seen, 'looker-several')?.text ?? ''
+  for (const [file, words] of ASKED) {
+    tally.check(`the answer the looker gets names the diagnostics of the file ${words}`, answer.split('\n').some(line => line.includes(file) && line.includes(FOUND)), `${answer.slice(0, 400)} — ${ANSWERS}`)
+    shown(file, words)
+  }
+  for (const [file, words] of MOVED) {
+    tally.check(`the looker is told of the diagnostics of the file ${words}`, notesOf(LOOKER, file).length > 0, WHERE)
+    shown(file, words)
   }
 
   tally.section("§2 the looker's run has ended: a look hands the lead nothing")
