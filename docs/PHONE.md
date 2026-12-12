@@ -87,6 +87,8 @@ chat the phone was holding still had work running and no window is open on
 its project, `/phone off` stops it and names it; what it had done is kept.
 If Tailscale leaves the address published, it points at a closed door.
 Type `/phone off` again to remove it, or `/phone on` to use it again.
+If you moved your Mercury home, `/phone on` can reuse the address that still
+points to this door. `/phone off` can take it down when the port is free.
 
 **`/phone pair`** makes a new pairing code and opens the set-up page again
 with it. The code from before stops working. If your phone cannot reach
@@ -123,7 +125,7 @@ sentence.
 | Tailscale is not signed in | Open the Tailscale app and sign in. |
 | Tailscale gives this computer no name your phone can reach | Turn on MagicDNS at <https://login.tailscale.com/admin/dns>. |
 | Tailscale asks you to allow this computer to share a private web address | The page is open in your browser (or its link is shown); allow it there. |
-| Another service already uses this computer's Tailscale address | Mercury leaves that service's settings alone. Stop the other service in Tailscale, or keep it and leave the phone off. |
+| Another service uses this computer's Tailscale address | Mercury leaves it alone and says what to stop if you want to use the address for your phone instead. |
 | Tailscale did not publish the phone's address | Wait a moment and type `/phone on` again. |
 
 ## What is not there

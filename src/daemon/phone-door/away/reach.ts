@@ -9,6 +9,7 @@ import { execFileNoThrowWithCwd } from '../../../platform/processes/execFileNoTh
 import { resolveExecutable } from '../../../platform/processes/which.js'
 import { flagEnv } from '../../../platform/substrate/flagRegistry.js'
 import { PHONE_GLANCE_MS, PHONE_IDLE_MS, type PhoneGlance } from '../glance.ts'
+import { DOOR_HOST, listensAt } from '../place.ts'
 import { type Door, type Forwarder, OPEN_ON_PHONE } from '../seam.ts'
 import { phoneFile } from './state.ts'
 
@@ -65,7 +66,7 @@ const machine = z.object({
 })
 const ports = z.object({
   TCP: z.record(z.string(), z.looseObject({ HTTPS: z.boolean().optional(), TCPForward: z.string().optional(), TerminateTLS: z.string().optional() })).optional(),
-  Web: z.record(z.string(), z.object({ Handlers: z.record(z.string(), z.looseObject({ Proxy: z.string().optional() })) })).optional(),
+  Web: z.record(z.string(), z.looseObject({ Handlers: z.record(z.string(), z.looseObject({ Proxy: z.string().optional() })) })).optional(),
   AllowFunnel: z.record(z.string(), z.boolean()).optional(),
 })
 const config = ports.extend({ Foreground: z.record(z.string(), ports).optional() }).nullable()
@@ -138,7 +139,17 @@ async function identify(sourcePort: number): Promise<Forwarder> {
   }
 }
 
-async function mapping(address: string, target: string): Promise<'free' | Handler | 'busy'> {
+type Occupied = { state: 'busy'; reason: string }
+
+function destination(forward: string): string {
+  try {
+    return new URL(forward.includes('://') ? forward : `tcp://${forward}`).host || 'another service'
+  } catch {
+    return 'another service'
+  }
+}
+
+async function mapping(address: string, target: string): Promise<'free' | Handler | Occupied> {
   const read = config.parse(await status(['serve']))
   if (!read) return 'free'
   const url = new URL(address)
@@ -147,15 +158,24 @@ async function mapping(address: string, target: string): Promise<'free' | Handle
   const here = (name: string) => name.endsWith(`:${port}`)
   const shared = (part: z.infer<typeof ports>) => Object.entries(part.AllowFunnel ?? {}).some(([name, on]) => on && here(name))
   const sites = (part: z.infer<typeof ports>) => Object.keys(part.Web ?? {}).filter(here)
-  if (shared(read) || Object.values(read.Foreground ?? {}).some(part => shared(part) || part.TCP?.[port] || sites(part).length)) return 'busy'
+  const occupied = (what: string, remedy: string): Occupied => ({ state: 'busy', reason: `${what} Mercury left it alone. ${remedy}` })
+  const foreground = Object.values(read.Foreground ?? {})
+  if (shared(read) || foreground.some(shared)) return occupied(`Tailscale Funnel uses ${address}.`, 'Stop that Funnel where you started it, then type /phone on.')
+  if (foreground.some(part => part.TCP?.[port] || sites(part).length)) return occupied(`A foreground Tailscale service uses ${address}.`, 'Press Ctrl+C in the terminal running it, then type /phone on.')
   const names = sites(read)
   const tcp = read.TCP?.[port]
-  if (!tcp) return names.length === 0 ? 'free' : 'busy'
-  if (tcp.TerminateTLS === url.hostname && tcp.TCPForward === new URL(target).host && Object.keys(tcp).length === 2 && names.length === 0) return 'tcp'
-  const handlers = read.Web?.[host]?.Handlers
-  const root = handlers?.['/']
-  if (!tcp.HTTPS || Object.keys(tcp).length !== 1 || names.length !== 1 || !handlers || Object.keys(handlers).length !== 1 || root?.Proxy !== target || Object.keys(root).length !== 1) return 'busy'
-  return 'web'
+  if (!tcp && names.length === 0) return 'free'
+  const elsewhere = (forward: string, flag: string) => occupied(`Tailscale forwards ${address} to ${destination(forward)}.`, `If you no longer need that service, run tailscale serve --${flag}=${port} off, then type /phone on.`)
+  if (tcp?.TCPForward && names.length === 0 && Object.keys(tcp).length === (tcp.TerminateTLS ? 2 : 1)) {
+    if (tcp.TerminateTLS === url.hostname && tcp.TCPForward === new URL(target).host) return 'tcp'
+    return elsewhere(tcp.TCPForward, tcp.TerminateTLS ? 'tls-terminated-tcp' : 'tcp')
+  }
+  const site = read.Web?.[host]
+  const root = site?.Handlers['/']
+  if (tcp?.HTTPS && Object.keys(tcp).length === 1 && names.length === 1 && site && Object.keys(site).length === 1 && Object.keys(site.Handlers).length === 1 && root?.Proxy && Object.keys(root).length === 1) {
+    return root.Proxy === target ? 'web' : elsewhere(root.Proxy, 'https')
+  }
+  return occupied(`Tailscale has more than one setting or a different service on ${address}.`, 'Run tailscale serve status to see what uses the address and stop it before typing /phone on.')
 }
 
 function serveCommand(kind: Handler, address: string, target: string, action: 'publish' | 'remove'): string[] {
@@ -165,31 +185,39 @@ function serveCommand(kind: Handler, address: string, target: string, action: 'p
   return action === 'remove' ? ['serve', tls, 'off'] : ['serve', '--bg', tls, `tcp://${new URL(target).host}`]
 }
 
-const busy: Status = { state: 'busy', reason: 'Another service already uses this computer’s Tailscale address, so Mercury left its settings alone.' }
 const TAILSCALE_UNREAD = 'Check that Tailscale is installed, running and signed in, then type /phone on again.'
 const EARLIER_DOOR: Status = { state: 'busy', reason: 'Tailscale still points this computer’s address at an earlier phone door: type /phone off, then /phone on again.' }
 const savedMapping = (folder: string) => phoneFile(folder, 'serve.json', value => owned.parse(value), null)
 
-async function removeMapping(saved: ReturnType<typeof savedMapping>): Promise<Status> {
+async function removeMapping(saved: ReturnType<typeof savedMapping>, vacantPort?: number): Promise<Status> {
   const previous = saved.get()
-  if (!previous) return { state: 'off' }
-  const { address, target } = previous
+  if (!previous && vacantPort === undefined) return { state: 'off' }
+  let address = previous?.address
   try {
+    address ??= (await self(443)).address
+    const target = previous?.target ?? `http://${DOOR_HOST}:${vacantPort}`
     const current = await mapping(address, target)
-    if (current !== 'free' && current !== (previous.kind ?? 'web')) return { ...busy, reason: `Tailscale no longer points ${address} at the phone’s door, so Mercury left its settings alone.` }
+    if (typeof current === 'object') return current
+    if (!previous && current === 'free') return { state: 'off', reason: 'No phone address is published.' }
     if (current !== 'free') {
+      if (!previous && vacantPort !== undefined && await listensAt(vacantPort)) {
+        return { state: 'busy', reason: `Tailscale forwards ${address} to ${target}, but another program is listening on port ${vacantPort}. Mercury left it alone. Stop that program, then type /phone off again.` }
+      }
       const answer = await run(serveCommand(current, address, target, 'remove'))
       const remaining = await mapping(address, target)
       if (remaining !== 'free') {
-        if (remaining !== current) return { ...busy, reason: `Tailscale no longer points ${address} at the phone’s door, so Mercury left its settings alone.` }
+        if (typeof remaining === 'object') return remaining
+        if (remaining !== current) return { state: 'busy', reason: `The service on ${address} changed. Check tailscale serve status, then type /phone off again.` }
         const subject = answer.code !== 0 && !answer.timedOut ? `Tailscale refused to remove ${address}. It` : `The address ${address}`
         return { state: 'unavailable', address, reason: `${subject} is still published and points at the closed door. Type /phone off again to remove it.` }
       }
     }
+    if (!previous) return { state: 'off', reason: `The phone’s address ${address} was still published from an earlier Mercury home and is now taken down.` }
     saved.set(null)
     return { state: 'off' }
   } catch (error) {
     passedOver(error)
+    if (!address) return { state: 'unavailable', reason: 'Mercury could not check for an earlier address. Connect Tailscale, then type /phone off again.' }
     if (error instanceof TailscaleLacking && error.lacks === 'running') return { state: 'unavailable', address, reason: `Tailscale could not be reached to remove ${address}. Start Tailscale, then type /phone off.` }
     return { state: 'unavailable', address }
   }
@@ -199,9 +227,9 @@ export function rememberedPhoneReach(folder: string): string | null {
   return savedMapping(folder).get()?.address ?? null
 }
 
-export async function closePhoneReach(folder: string): Promise<string | void> {
-  const result = await removeMapping(savedMapping(folder))
-  if (result.state === 'off') return
+export async function closePhoneReach(folder: string, vacantPort?: number): Promise<string | void> {
+  const result = await removeMapping(savedMapping(folder), vacantPort)
+  if (result.state === 'off' || result.state === 'busy') return result.reason
   const reason = result.reason ?? `Mercury could not confirm whether Tailscale removed ${result.address}. Check Tailscale, then type /phone off again.`
   return `The door is closed on this computer. ${reason}`
 }
@@ -250,11 +278,12 @@ export function serveReach(door: Door, disconnected: () => void, port: number) {
     if (owner && owner !== login) return { state: 'busy', reason: 'Tailscale is signed in to a different account: sign back in, or type /phone off and then /phone on to use the new account.' }
     const target = previous?.target ?? door.localOrigin
     const current = await mapping(node.address, target)
-    if (current !== 'free' && (!previous || current !== (previous.kind ?? 'web'))) return busy
+    if (typeof current === 'object') return current
     if (current !== 'free' && target !== door.localOrigin) return EARLIER_DOOR
     if (action === 'look' && current === 'free') return { state: 'lost', reason: 'Tailscale no longer publishes the phone’s address: type /phone on again.' }
     if ((action === 'on' || current === 'tcp') && !node.id) return { state: 'unavailable', reason: TAILSCALE_UNREAD }
     const webRemains = (): Status => {
+      if (!previous) saved.set({ address: node.address, target: door.localOrigin, login })
       transport = 'web'
       switchTo({ ...node, kind: 'web' })
       return { state: 'on', address: node.address, reason: 'The earlier address still works. Each browser needs its own code until Tailscale can identify the phone.' }
@@ -269,7 +298,8 @@ export function serveReach(door: Door, disconnected: () => void, port: number) {
         await run(serveCommand('web', address, local, 'remove'))
         const left = await mapping(address, local)
         if (left !== 'free') {
-          return left === 'web' ? webRemains() : busy
+          if (typeof left === 'object') return left
+          return left === 'web' ? webRemains() : { state: 'busy', reason: 'The address changed. Type /phone on again.' }
         }
       }
       if (active) delete active.answer
@@ -283,7 +313,7 @@ export function serveReach(door: Door, disconnected: () => void, port: number) {
         }
         const consent = /https:\/\/(?:login|console)\.tailscale\.com\/[^\s]+/.exec(`${result.stdout}\n${result.stderr}`)?.[0]
         if (consent) return { state: 'consent', consent }
-        return published === 'busy' ? busy : { state: 'unavailable', reason: 'Tailscale did not publish the phone’s address: type /phone on again in a moment.' }
+        return typeof published === 'object' ? published : { state: 'unavailable', reason: 'Tailscale did not publish the phone’s address: type /phone on again in a moment.' }
       }
       kind = 'tcp'
     }

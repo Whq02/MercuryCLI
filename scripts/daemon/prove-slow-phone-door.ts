@@ -1411,12 +1411,49 @@ try {
     typed('off', words.at)
     typed('', words.at)
     check('no request goes through a closed address', words.tailscale.probes() === beforeAnswer + 1)
+    {
+      const target = new URL(wordsAt).host
+      const hostname = new URL(words.tailscale.address).hostname
+      const exact = { TCP: { 443: { TerminateTLS: hostname, TCPForward: target } } }
+      const put = (config: unknown) => writeFileSync(words.tailscale.proxy, JSON.stringify(config))
+      put(exact)
+      const reclaimed = typed('off', words.at)
+      const twice = typed('off', words.at)
+      check('without an ownership record off takes the exact abandoned publication down once and says so', reclaimed.includes('earlier Mercury home') && reclaimed.includes('taken down') && !existsSync(words.tailscale.proxy) && twice.includes('No phone address is published'), `${reclaimed} / ${twice}`)
+      const other = net.createServer(socket => socket.destroy())
+      await new Promise<void>(ready => other.listen(wordsPort, '127.0.0.1', ready))
+      try {
+        put(exact)
+        const busyPort = typed('off', words.at)
+        check('off leaves an exact-looking publication with another listener alone', busyPort.includes(`another program is listening on port ${wordsPort}`) && existsSync(words.tailscale.proxy), busyPort)
+      } finally {
+        await new Promise<void>(closed => other.close(() => closed()))
+      }
+      const foreign: [string, unknown, string][] = [
+        ['Funnel', { ...exact, AllowFunnel: { [`${hostname}:443`]: true } }, 'Funnel'],
+        ['foreground', { Foreground: { session: exact } }, 'foreground'],
+        ['mixed', { ...exact, Web: { [`${hostname}:443`]: { Handlers: { '/': { Proxy: wordsAt } } } } }, 'more than one'],
+        ['another service', { TCP: { 443: { TerminateTLS: hostname, TCPForward: '127.0.0.1:3000' } } }, 'tailscale serve --tls-terminated-tcp=443 off'],
+      ]
+      for (const [kind, config, remedy] of foreign) {
+        put(config)
+        const start = words.tailscale.calls()
+        const on = typed('on', words.at)
+        const off = typed('off', words.at)
+        check(`on and off agree about ${kind}, give its own way out and change nothing`, on.includes(remedy) && off.includes(remedy) && words.tailscale.asked().slice(start).every(call => call.includes('status')) && readFileSync(words.tailscale.proxy, 'utf8') === JSON.stringify(config), `${on} / ${off}`)
+      }
+      put(exact)
+      const from = words.tailscale.calls()
+      const adopted = typed('on', words.at)
+      check('on binds before taking back an exact unrecorded publication, without a second publication', adopted.includes('Your phone can reach Mercury now') && await listens(wordsPort) && words.tailscale.asked().slice(from).every(call => call.includes('status')), adopted.split('\n')[0])
+      typed('off', words.at)
+    }
     const lacking: Array<[TailscaleShape, string]> = [
       ['stopped', `${ABOUT} is not running on this computer. Open it and connect, ${AGAIN}`],
       ['signed-out', `${ABOUT} is not signed in on this computer. Open it and sign in, ${AGAIN}`],
       ['no-names', `Tailscale is running, but it gives this computer no name your phone can reach. Turn on MagicDNS at https://login.tailscale.com/admin/dns, ${AGAIN}`],
       ['consent', `Tailscale asks you to allow this computer to share a private web address in your Tailscale network. The page is open in your browser: allow it there, ${AGAIN}`],
-      ['busy', 'Another service already uses this computer’s Tailscale address, so Mercury left its settings alone.\nNothing was turned on.'],
+      ['busy', `Tailscale forwards ${words.tailscale.address} to 127.0.0.1:3000. Mercury left it alone. If you no longer need that service, run tailscale serve --https=443 off, then type /phone on.\nNothing was turned on.`],
     ]
     for (const [shape, expected] of lacking) {
       words.tailscale.become(shape)

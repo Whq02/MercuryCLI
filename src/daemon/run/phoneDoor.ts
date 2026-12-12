@@ -253,7 +253,7 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
     return was === null ? [] : was.end(why)
   }
 
-  const reachGone = (): Promise<readonly string[]> => leftBehindBy([() => closePhoneReach(folder)])
+  const reachGone = (vacantPort?: number): Promise<readonly string[]> => leftBehindBy([() => closePhoneReach(folder, vacantPort)])
 
   const follow = (): Promise<void> =>
     inTurn(async () => {
@@ -348,7 +348,7 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
     const { stopped, unanswered, heldElsewhere: othersHold } = await holds.release('door-closed')
     for (const until = Date.now() + PORT_MOVES_WITHIN_MS; heldElsewhere && Date.now() < until && (await listensAt(port)); ) await sleep(PORT_POLL_MS)
     if (heldElsewhere && (await listensAt(port))) return { refused: `The phone’s door is turned off, and something still listens on port ${port}: an earlier Mercury daemon of this home closes it within moments, anything else is another program’s.` }
-    const leftBehind = heldHere ? ended : await reachGone()
+    const leftBehind = heldHere ? ended : await reachGone(port)
     return { door: { state: 'closed', ...(leftBehind.length > 0 ? { leftBehind } : {}), ...(stopped.length > 0 ? { stopped } : {}), ...(unanswered.length > 0 ? { unanswered } : {}), ...(othersHold > 0 ? { heldElsewhere: othersHold } : {}) } }
   }
 
