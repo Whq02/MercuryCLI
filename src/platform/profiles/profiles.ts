@@ -1,6 +1,6 @@
 import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { z } from 'zod/v4'
 import { getMercuryHome } from '../environment/envUtils.js'
 import { errorMessage, isENOENT } from '../errors/errors.js'
@@ -12,7 +12,7 @@ import { readSettingsFileUncached } from '../settings/settings.js'
 import { publishAtomicSync } from '../substrate/fileStore.js'
 import { flagEnv, flagPair } from '../substrate/flagRegistry.js'
 import { bootEnvPath, readBootEnvChoices, writeBootEnvChoice } from '../substrate/startupMenu.js'
-import { keptNativeCommand, pathEntryEquals, reconcileManagedShims, resolveLayoutRoots, runsCurrentVersion, sameDirectory, shimStatus, WIN32_NATIVE_COMMAND, WIN32_POWERSHELL_ENTRY, type LayoutRoots } from '../update-channel/installLayout.js'
+import { keptNativeCommand, pathEntryEquals, powershellEntryIsMercurys, reconcileManagedShims, resolveLayoutRoots, runsCurrentVersion, sameDirectory, shimStatus, WIN32_NATIVE_COMMAND, WIN32_POWERSHELL_ENTRY, type LayoutRoots } from '../update-channel/installLayout.js'
 import { resolveInstallProvenance } from '../update-channel/installProvenance.js'
 import { realpathSafe } from '../update-channel/provenanceNotice.js'
 
@@ -33,7 +33,8 @@ type Labels = z.infer<ReturnType<typeof recordShape>>['profiles']
 type Claim = { first: string; id: number }
 type Standing = (Claim & { kind: 'profile'; marked: boolean }) | { kind: 'estranged'; reason: string }
 type Family = { first: string; currentId: number; labels: Labels; listed: boolean }
-type Install = { bin: string; command: string; program: Record<string, string>; isWindows: boolean; userHome: string; native: boolean }
+type PowershellRoad = { runs: string; otherwise?: string; why?: string }
+type Install = { bin: string; command: string; program: Record<string, string>; userHome: string } & ({ isWindows: false } | { isWindows: true; powershell: PowershellRoad })
 type CommandFile = { path: string; text: string; pin: string }
 
 const refused = (reason: string): ProfileRefusal => ({ ok: false, reason })
@@ -158,7 +159,16 @@ function save(first: string, labels: Labels): void {
   else publishAtomicSync(path, `${JSON.stringify({ profiles: [...labels].sort((a, b) => a.id - b.id) }, null, 2)}\n`, { mode: 0o600 })
 }
 
-const released = (roots: LayoutRoots): Install => ({ bin: roots.binDir, command: roots.shimPath, program: flagPair('MERCURY_VERSIONS_DIR', roots.versionsDir), isWindows: roots.isWindows, userHome: homedir(), native: keptNativeCommand(roots) !== null })
+function powershellRoad(roots: LayoutRoots): PowershellRoad {
+  const script = powershellEntryIsMercurys(roots) ? WIN32_POWERSHELL_ENTRY : basename(roots.shimPath)
+  if (keptNativeCommand(roots) !== null) return { runs: WIN32_NATIVE_COMMAND, otherwise: script }
+  return script === WIN32_POWERSHELL_ENTRY ? { runs: script } : { runs: script, why: `this folder holds no ${WIN32_POWERSHELL_ENTRY} of Mercury's, and no ${WIN32_NATIVE_COMMAND} of Mercury's is kept here` }
+}
+
+function released(roots: LayoutRoots): Install {
+  const found = { bin: roots.binDir, command: roots.shimPath, program: flagPair('MERCURY_VERSIONS_DIR', roots.versionsDir), userHome: homedir() }
+  return roots.isWindows ? { ...found, isWindows: true, powershell: powershellRoad(roots) } : { ...found, isWindows: false }
+}
 
 function install(first: string): Install | null {
   const bundle = process.argv[1]
@@ -167,7 +177,7 @@ function install(first: string): Install | null {
   const launcher = join(bin, 'mercury')
   const builds = join(first, 'runtime', 'builds')
   if (existsSync(launcher) && existsSync(builds) && dirname(dirname(realpathSafe(bundle))) === realpathSafe(builds)) {
-    return { bin, command: launcher, program: {}, isWindows: false, userHome: homedir(), native: false }
+    return { bin, command: launcher, program: {}, isWindows: false, userHome: homedir() }
   }
   const roots = resolveLayoutRoots()
   return resolveInstallProvenance().kind === 'managed' && shimStatus(roots) === 'managed' ? released(roots) : null
@@ -202,9 +212,9 @@ export function commandFiles(found: Install, id: number, home: string): CommandF
       pin: points(pinned).join('\r\n'),
       text: `\uFEFF${[
         `# ${mark}`,
-        ...(found.native
-          ? [`$mercuryCommand = Join-Path $PSScriptRoot '${WIN32_NATIVE_COMMAND}'`, `if (-not (Test-Path -LiteralPath $mercuryCommand -PathType Leaf)) { $mercuryCommand = Join-Path $PSScriptRoot '${WIN32_POWERSHELL_ENTRY}' }`]
-          : [`$mercuryCommand = Join-Path $PSScriptRoot '${WIN32_POWERSHELL_ENTRY}'`]),
+        ...(found.powershell.why === undefined ? [] : [`# ${found.powershell.why}: this command runs ${found.powershell.runs}`]),
+        `$mercuryCommand = Join-Path $PSScriptRoot '${found.powershell.runs}'`,
+        ...(found.powershell.otherwise === undefined ? [] : [`if (-not (Test-Path -LiteralPath $mercuryCommand -PathType Leaf)) { $mercuryCommand = Join-Path $PSScriptRoot '${found.powershell.otherwise}' }`]),
         ...env.map(([name]) => `$kept_${name} = $env:${name}`),
         ...points(env),
         `try { if ($MyInvocation.ExpectingInput) { $input | ${entry} } else { ${entry} } }`,

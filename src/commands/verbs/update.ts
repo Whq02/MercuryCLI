@@ -132,6 +132,7 @@ async function installerRoad(
   roots: LayoutRoots,
   provenance: Record<string, unknown>,
   reinstallCommand: string,
+  installed: InstallProvenanceV1,
 ): Promise<never> {
   const { cliError, failJson } = refusalExits(reinstallCommand)
   const command = installer.updateCommand
@@ -166,7 +167,7 @@ async function installerRoad(
     if (options.json) return failJson({ mode: 'update', state: 'installer-failed', installer: installer.name, command, exitCode: ran.exitCode, provenance })
     return cliError(`update not completed: \`${command}\` exited ${ran.exitCode}\n  its own words are above; the installation is whatever ${installer.name} left`)
   }
-  const after = readVersionAfterUpgrade(roots)
+  const after = readVersionAfterUpgrade(roots, installed)
   const daemon = after.state === 'read' ? await moveDaemonAfterInstallerUpgrade(after.version) : null
   const openWindows = after.state === 'read' && after.version !== from ? OPEN_WINDOWS_LINE : null
   if (options.json) {
@@ -179,7 +180,8 @@ async function installerRoad(
       from,
       to: after.state === 'read' ? after.version : null,
       commandOnPath: after.state === 'no-command' ? null : after.command,
-      ...(after.state === 'unreadable' ? { note: after.note } : {}),
+      ...(after.state === 'read' && after.record !== undefined ? { versionFrom: after.record } : {}),
+      ...(after.state === 'unreadable' || after.state === 'not-mercurys' ? { note: after.note } : {}),
       ...(daemon === null ? {} : { daemon }),
       ...(openWindows === null ? {} : { openWindows }),
       provenance,
@@ -187,16 +189,22 @@ async function installerRoad(
     return after.state === 'read' ? emitJson(record) : failJson(record)
   }
   switch (after.state) {
-    case 'read':
+    case 'read': {
+      const word = after.record === undefined
+        ? `the \`mercury\` your shell runs is ${after.command}`
+        : `the \`mercury\` your shell runs is ${after.command}, which is not Mercury's: it was not run, and the version is ${installer.name}'s record ${after.record}`
       return cliOk(
         after.version === from
-          ? `Mercury is still ${from} after \`${command}\` — ${installer.name}'s package has not moved past it yet\n  the \`mercury\` your shell runs is ${after.command}${daemon === null ? '' : `\n${daemon.line}`}`
-          : `updated: ${from} → ${after.version} (${installer.name}: \`${command}\`)\n  the \`mercury\` your shell runs is ${after.command}${daemon === null ? '' : `\n${daemon.line}`}\n${openWindows}`,
+          ? `Mercury is still ${from} after \`${command}\` — ${installer.name}'s package has not moved past it yet\n  ${word}${daemon === null ? '' : `\n${daemon.line}`}`
+          : `updated: ${from} → ${after.version} (${installer.name}: \`${command}\`)\n  ${word}${daemon === null ? '' : `\n${daemon.line}`}\n${openWindows}`,
       )
+    }
     case 'no-command':
       return cliError(`\`${command}\` finished; no \`mercury\` is on your PATH to read the installed version from`)
     case 'unreadable':
       return cliError(`\`${command}\` finished; ${after.command} --version did not answer (${after.note})`)
+    case 'not-mercurys':
+      return cliError(`\`${command}\` finished; the \`mercury\` your shell runs is ${after.command}, which is not Mercury's, so it was not run, and the version ${installer.name} installed was not read (${after.note})`)
   }
 }
 
@@ -342,7 +350,7 @@ export async function update(options: UpdateCliOptions = {}): Promise<never> {
     }
   }
 
-  if (installer && installer.updateCommand !== null) return installerRoad(installer, options, roots, provenanceRecord, reinstallCommand)
+  if (installer && installer.updateCommand !== null) return installerRoad(installer, options, roots, provenanceRecord, reinstallCommand, provenance)
   if (sourceCheckout) {
     if (options.json) return failJson({ mode: 'update', state: 'refused', stage: 'provenance', reason: sourceCheckoutReason, remedy: sourceCheckoutRemedy, provenance: provenanceRecord })
     return cliError(`update refused: ${sourceCheckoutReason}\n  ${sourceCheckoutRemedy}\nthe active installation was not changed`)

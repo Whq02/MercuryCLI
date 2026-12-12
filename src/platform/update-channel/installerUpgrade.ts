@@ -1,9 +1,11 @@
 import { execFileSync, spawn, spawnSync, type StdioOptions } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { subprocessEnv } from '../processes/subprocessEnv.js'
 import type { LayoutRoots } from './installLayout.js'
-import { commandOnPath } from './installPath.js'
-import { NIX_UPDATE_WORDS, type ForeignInstaller } from './installProvenance.js'
+import { commandOnPath, notMercurysOnPath } from './installPath.js'
+import { NIX_UPDATE_WORDS, npmPackageJsonOf, type ForeignInstaller, type InstallProvenanceV1 } from './installProvenance.js'
+import { errorMessage } from '../errors/errors.js'
 import { hostEnv } from '../environment/hostEnv.js'
 import { shellBinarySpec, shellCommandSpec } from '../host-os/spawn.js'
 
@@ -71,9 +73,24 @@ export function runInstallerUpgrade(installer: ForeignInstaller & { updateComman
 }
 
 type VersionAfterUpgrade =
-  | { state: 'read'; version: string; command: string }
+  | { state: 'read'; version: string; command: string; record?: string }
   | { state: 'no-command' }
   | { state: 'unreadable'; command: string; note: string }
+  | { state: 'not-mercurys'; command: string; note: string }
+
+const VERSION = /\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?/
+
+function versionFromRecord(command: string, installed: Pick<InstallProvenanceV1, 'kind' | 'invokedPath'>): VersionAfterUpgrade {
+  const record = npmPackageJsonOf(installed)
+  if (record === null) return { state: 'not-mercurys', command, note: 'this install keeps no record of its version that Mercury reads' }
+  try {
+    const written = (JSON.parse(readFileSync(record, 'utf8')) as { version?: unknown }).version
+    const version = typeof written === 'string' ? written.match(VERSION)?.[0] : undefined
+    return version === undefined ? { state: 'not-mercurys', command, note: `${record} names no version` } : { state: 'read', version, command, record }
+  } catch (error) {
+    return { state: 'not-mercurys', command, note: `${record} was not read (${errorMessage(error)})` }
+  }
+}
 
 function versionOutput(command: string): string {
   const env = subprocessEnv()
@@ -92,13 +109,15 @@ function versionOutput(command: string): string {
   return execFileSync(spec.file, spec.args, { encoding: 'utf8', timeout: 60_000, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
 }
 
-export function readVersionAfterUpgrade(roots: LayoutRoots): VersionAfterUpgrade {
+export function readVersionAfterUpgrade(roots: LayoutRoots, installed: Pick<InstallProvenanceV1, 'kind' | 'invokedPath'>): VersionAfterUpgrade {
   const found = commandOnPath(roots)
   if (found.state === 'absent') return { state: 'no-command' }
+  const other = notMercurysOnPath(roots, found)
+  if (other !== null) return versionFromRecord(other, installed)
   const command = found.resolved
   try {
     const printed = versionOutput(command).trim()
-    const version = printed.split(/\r?\n/)[0]?.match(/\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?/)?.[0]
+    const version = printed.split(/\r?\n/)[0]?.match(VERSION)?.[0]
     return version
       ? { state: 'read', version, command }
       : { state: 'unreadable', command, note: `--version printed "${printed.slice(0, 120)}"` }

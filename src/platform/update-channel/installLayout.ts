@@ -1206,29 +1206,41 @@ export function keptNativeCommand(roots: LayoutRoots): string | null {
   }
 }
 
-export function foreignNativeCommand(roots: LayoutRoots): string | null {
+function foreignMembers(roots: LayoutRoots, view: NativeView): Array<[path: string, words: string]> {
+  const native = nativeCommandPath(roots)
+  const script = join(roots.binDir, WIN32_POWERSHELL_ENTRY)
+  const existing = readText(script)
+  const members: Array<[path: string, words: string]> = []
+  if (view.foreign) members.push([native, `${native} is not Mercury's and is left as found; cmd runs it for the word mercury before ${roots.shimPath}`])
+  if (existing !== null && !isManagedCommand(existing)) {
+    members.push([script, `${script} is not Mercury's and is left as found; PowerShell runs it for the word mercury before ${view.state.state === 'kept' ? native : roots.shimPath}`])
+  }
+  return members
+}
+
+export function notMercurys(roots: LayoutRoots): string[] {
   try {
-    const seen = readNativeCommand(roots)
-    return seen.state === 'foreign' ? seen.path : null
+    return foreignMembers(roots, viewNativeCommand(roots)).map(([path]) => path)
   } catch (error) {
     passedOver(error)
-    return null
+    return []
   }
 }
 
-function foreignMembers(roots: LayoutRoots, native: NativeCommandState): Array<[path: string, words: string]> {
-  if (native.state === 'foreign') return [[native.path, `${native.path} is not Mercury's and is left as found; cmd runs it for the word mercury before ${roots.shimPath}`]]
-  if (native.state !== 'kept') return []
-  const path = join(roots.binDir, WIN32_POWERSHELL_ENTRY)
-  const existing = readText(path)
-  if (existing === null || isManagedCommand(existing)) return []
-  return [[path, `${path} is not Mercury's and is left as found; PowerShell runs it for the word mercury before ${native.path}`]]
+export function powershellEntryIsMercurys(roots: LayoutRoots): boolean {
+  try {
+    const existing = readText(join(roots.binDir, WIN32_POWERSHELL_ENTRY))
+    return existing !== null && isManagedCommand(existing)
+  } catch (error) {
+    passedOver(error)
+    return false
+  }
 }
 
 export function foreignPowershellEntry(roots: LayoutRoots): string | null {
   try {
-    const native = readNativeCommand(roots)
-    return native.state === 'kept' ? (foreignMembers(roots, native)[0]?.[1] ?? null) : null
+    const script = join(roots.binDir, WIN32_POWERSHELL_ENTRY)
+    return foreignMembers(roots, viewNativeCommand(roots)).find(([path]) => path === script)?.[1] ?? null
   } catch (error) {
     passedOver(error)
     return null
@@ -1350,7 +1362,7 @@ function sayShimNotices(roots: LayoutRoots, look: NativeLook, members: readonly 
     if (notice.length > 0) say(notice)
   }
   try {
-    for (const [path, words] of foreignMembers(roots, look.state)) {
+    for (const [path, words] of foreignMembers(roots, look)) {
       const record = readNativeRecord(roots)
       if ((record?.named ?? []).some(named => samePathCase(named, path))) continue
       say([words])
