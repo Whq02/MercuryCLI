@@ -4,7 +4,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ask, frameOf, startGateDaemon, stopGateDaemon } from '../lib/controlGateDaemon.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
-import { withFixtureRunner } from '../lib/builtProduct.ts'
+import { builtDist, withFixtureRunner } from '../lib/builtProduct.ts'
+import { posixCaptureOrNoteSkip } from '../lib/captureDriver.ts'
+import { grabScreens, runArtifactArena } from '../streaming/artifactArena.ts'
 
 let failures = 0
 function check(name: string, ok: boolean, detail: string): void {
@@ -60,5 +62,41 @@ try {
 } finally {
   await stopGateDaemon(daemon)
   removeScratch(scratch)
+}
+
+if (posixCaptureOrNoteSkip('schedule board time')) {
+  const sunday = 31 - new Date(Date.UTC(2090, 2, 31)).getUTCDay()
+  const beforeGap = Date.UTC(2090, 2, sunday, 0, 45)
+  const onTypingTime = `if (process.stdin.isTTY) {
+    process.stdin.on('data', function move(data) {
+      if (!String(data).includes('1am')) return
+      process.stdin.off('data', move)
+      const start = performance.now()
+      Date.now = () => ${beforeGap} + Math.floor(performance.now() - start)
+    })
+  }`
+  const run = await runArtifactArena({
+    distPath: builtDist(), cols: 140, rows: 46, seconds: 40, keep: true, endOnWalk: true,
+    extraEnv: { TZ: 'Europe/London', MERCURY_UPDATE_NOTICE: '0', NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(onTypingTime)}` },
+    turns: [{ kind: 'text', text: 'READY-NOW' }],
+    sends: [
+      { awaitText: 'Type a prompt', awaitAbsent: 'runner is starting', text: 'ready please' },
+      { awaitText: 'ready please', text: '\r' },
+      { awaitText: 'READY-NOW', text: '/schedule' },
+      { awaitText: '/schedule', text: '\r' },
+      { awaitText: 'no schedules', text: 'a' },
+      { awaitText: 'say when', text: '\r' },
+      { awaitText: 'when:', text: '1am' },
+      { awaitText: '1am', text: '\r' },
+      { awaitText: '1am', afterPrevMs: 400, text: 's' },
+      { awaitText: 'schedule', afterPrevMs: 600, text: '' },
+    ],
+  })
+  try {
+    const text = grabScreens(run, 140, 46, [-1])[0]!.rows.join('\n')
+    check('the schedule board asks for a real time when London skips 1am', run.outcome.complete && text.includes('the clocks skip that time'), text.replace(/ +/g, ' '))
+  } finally {
+    run.cleanup()
+  }
 }
 process.exitCode = failures === 0 ? 0 : 1

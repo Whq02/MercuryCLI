@@ -48,14 +48,16 @@ function parseTimeOfDay(raw: string): { hour: number; minute: number } | null {
   return null
 }
 
-function nextLocalOccurrence(fromMs: number, hour: number, minute: number, dayOffset: 0 | 1): number {
+function nextLocalOccurrence(spelling: string, fromMs: number, hour: number, minute: number, dayOffset: 0 | 1): WhenSpellingCompile {
   const base = new Date(fromMs)
   const candidate = new Date(base.getFullYear(), base.getMonth(), base.getDate() + dayOffset, hour, minute, 0, 0)
   const at = nextLocalInstant(candidate, fromMs + 1)
-  if (dayOffset === 0 && at <= fromMs) {
-    return new Date(base.getFullYear(), base.getMonth(), base.getDate() + 1, hour, minute, 0, 0).getTime()
+  const skipped = candidate.getHours() !== hour || candidate.getMinutes() !== minute
+  if (dayOffset === 0 && (at <= fromMs || (skipped && hour * 60 + minute < base.getHours() * 60 + base.getMinutes()))) {
+    return nextLocalOccurrence(spelling, fromMs, hour, minute, 1)
   }
-  return at
+  if (skipped) return no(`'${spelling}' does not exist in ${Intl.DateTimeFormat().resolvedOptions().timeZone}: the clocks skip that time that night. Pass a time outside the skipped hour, or 'in 20m'.`)
+  return ok({ kind: 'at', atMs: at, spelling })
 }
 
 function ok(when: SaturnWhenV1): WhenSpellingCompile {
@@ -114,7 +116,7 @@ export function compileWhenSpelling(raw: string, nowMs: number): WhenSpellingCom
     if (clause !== undefined && clause !== 'morning' && time === null) {
       return no(`'${clause}' is not a time — 'tomorrow 07:30', 'tomorrow 6am', 'tomorrow morning'`)
     }
-    return ok({ kind: 'at', atMs: nextLocalOccurrence(nowMs, time!.hour, time!.minute, 1), spelling })
+    return nextLocalOccurrence(spelling, nowMs, time!.hour, time!.minute, 1)
   }
 
   if (s === 'hourly' || s === 'every hour') return every('0 * * * *', spelling)
@@ -159,7 +161,7 @@ export function compileWhenSpelling(raw: string, nowMs: number): WhenSpellingCom
   }
 
   const time = timeOfClause(s)
-  if (time !== null) return ok({ kind: 'at', atMs: nextLocalOccurrence(nowMs, time.hour, time.minute, 0), spelling })
+  if (time !== null) return nextLocalOccurrence(spelling, nowMs, time.hour, time.minute, 0)
 
   return no(`'${spelling}' is not a schedule spelling — ${FORMS_LINE}`)
 }
