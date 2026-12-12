@@ -1,10 +1,10 @@
 #!/usr/bin/env bun
 import { spawn } from 'node:child_process'
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { noteProofSkip } from '../lib/captureDriver.ts'
-import { GATE_HINT, NODE, SESSION, ask, askFromChild, frameOf, passedTheGate, startGateDaemon, stopGateDaemon, type GateDaemon, type Reply } from '../lib/controlGateDaemon.ts'
+import { GATE_HINT, NODE, SESSION, ask, askFromChild, askFromUnder, frameOf, passedTheGate, startGateDaemon, stopGateDaemon, type GateDaemon, type Reply } from '../lib/controlGateDaemon.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 
 const NO_SUCH_SCENE_ON_WINDOWS = 'its scene is a session the home knows by a record on disk alone, whose child asks the daemon. On Windows a file places no process; a process job of the home that holds the caller does, and every session there holds one. So the scene cannot be made there, and the child stands outside every session. On Windows the claim is held by scripts/daemon/prove-slow-control-gate-home.ts, with real sessions, and by the first three checks of scripts/switchboard/prove-slow-control-door.ts'
@@ -43,6 +43,28 @@ try {
     const leakedActions = OPERATOR_ACTIONS.filter((_, at) => !refusedAsInside(insideActions[at]!))
     check(`a child of a recorded session is refused every one of the ${OPERATOR_ACTIONS.length} operator session-control actions`, leakedActions.length === 0, leakedActions.map(action => `${action}: ${JSON.stringify(insideActions[OPERATOR_ACTIONS.indexOf(action)])}`).join(' | '))
     check('the same child still reads: every keyholder op and action passes the gate, processSweep facts among them', insideReads.length === reads.length && insideReads.every(passedTheGate), JSON.stringify(insideReads))
+
+    unlinkSync(join(plain.home, 'sessions', `${process.pid}.json`))
+    const gate = plain
+    const verbs = [frameOf(gate, 'sessionControl', 'answer-permission'), { ...frameOf(gate, 'sessionControl', 'set-title'), title: 'x' }]
+    const profileTwo = `${gate.home}2`
+    const elsewhere = join(scratch, 'elsewhere', 'home')
+    const listed = (ids: number[]): void => writeFileSync(join(gate.home, 'profiles.json'), JSON.stringify({ profiles: ids.map(id => ({ id })) }))
+    const recordedIn = (home: string) => (pid: number): void => {
+      mkdirSync(join(home, 'sessions'), { recursive: true, mode: 0o700 })
+      writeFileSync(join(home, 'sessions', `${pid}.json`), JSON.stringify({ pid, sessionId: SESSION, cwd: gate.cwd, startedAt: Date.now(), kind: 'interactive' }), { mode: 0o600 })
+    }
+    const underARecordOf = (home: string, at: string): Promise<Reply[]> => askFromUnder(join(scratch, at), gate.sock, verbs, { name: 'holder.mjs', words: [], env: {} }, recordedIn(home))
+    listed([2, 3])
+    const ofProfileTwo = await underARecordOf(profileTwo, 'family')
+    check('with profiles 2 and 3 listed after the daemon started, and profile 3’s home not on disk, a child of a session that profile 2 records is refused the operator’s verbs, as a child of this home’s own session is', ofProfileTwo.length === verbs.length && ofProfileTwo.every(refusedAsInside), JSON.stringify(ofProfileTwo))
+    const ofRunnerTwo = await askFromUnder(join(scratch, 'runner'), gate.sock, verbs, { name: 'mercury.mjs', words: ['runner'], env: { MERCURY_CONFIG_DIR: profileTwo } }, () => undefined)
+    check('a child of a runner of profile 2 that outlived its daemon, with no record of it on any home, is refused by the runner it runs under, named as profile 2’s', ofRunnerTwo.length === verbs.length && ofRunnerTwo.every(reply => reply.code === 'EOPERATOR' && / it runs under Mercury command \d+ of profile 2\./.test(reply.error ?? '')), JSON.stringify(ofRunnerTwo))
+    const ofElsewhere = await underARecordOf(elsewhere, 'elsewhere-knock')
+    check('a child of a session that a home of another family records is the operator: the same verbs pass the gate', ofElsewhere.length === verbs.length && ofElsewhere.every(passedTheGate), JSON.stringify(ofElsewhere))
+    listed([3])
+    const afterTwoLeft = await underARecordOf(profileTwo, 'family-left')
+    check('profile 2 taken off the list while the daemon runs: a child of its session is judged as another family’s, and passes the gate', afterTwoLeft.length === verbs.length && afterTwoLeft.every(passedTheGate), JSON.stringify(afterTwoLeft))
   }
 
   const keyless = await ask(plain.sock, { ...frameOf(plain, 'status'), auth: 'not-the-key' })

@@ -35,7 +35,7 @@ const check = (label: string, ok: boolean, detail = ''): void => {
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'control-gate-home-')))
 const knocker = join(scratch, 'knock.cjs')
 const elsewhere = join(scratch, 'elsewhere', 'home')
-const answers = { here: join(scratch, 'here.json'), elsewhere: join(scratch, 'elsewhere.json'), spaced: join(scratch, 'spaced.json'), quoted: join(scratch, 'quoted.json') }
+const answers = { here: join(scratch, 'here.json'), elsewhere: join(scratch, 'elsewhere.json'), family: join(scratch, 'family.json'), spaced: join(scratch, 'spaced.json'), quoted: join(scratch, 'quoted.json') }
 let daemon: GateDaemon | undefined
 const bash = (command: string, whenSaid: string): ScriptedTurn => ({ kind: 'tool_use', name: 'Bash', input: { command, description: 'knock', timeout: 60_000 }, whenSaid })
 const said = (text: string, whenBody: string): ScriptedTurn => ({ kind: 'text', text, whenBody })
@@ -43,18 +43,21 @@ try {
   const here = join(scratch, 'here')
   mkdirSync(join(here, 'work'), { recursive: true })
   writeFileSync(knocker, `(${KNOCK})(...process.argv.slice(2)).then(console.log)`)
-  for (const home of [join(here, 'home'), elsewhere]) {
+  const profileTwo = `${join(here, 'home')}2`
+  for (const home of [join(here, 'home'), elsewhere, profileTwo]) {
     seedFirstRun(home, [join(here, 'work')])
     writeFileSync(join(home, 'settings.json'), JSON.stringify({ guardrails: { allow: ['Bash', 'Eval'] } }))
   }
   daemon = await startGateDaemon(here)
+  writeFileSync(join(daemon.home, 'profiles.json'), JSON.stringify({ profiles: [{ id: 2 }] }))
   const fixture = await startFixtureApi([
     bash(`'${NODE}' '${knocker}' '${daemon.home}' '${answers.here}'`, 'KNOCK-HERE'),
     bash(`'${NODE}' '${knocker}' '${daemon.home}' '${answers.elsewhere}'`, 'KNOCK-ELSEWHERE'),
+    bash(`'${NODE}' '${knocker}' '${daemon.home}' '${answers.family}'`, 'KNOCK-FAMILY'),
     { kind: 'tool_use', name: 'Eval', input: { language: 'js', code: `await (${KNOCK})(${JSON.stringify(daemon.home)}, ${JSON.stringify(answers.spaced)})` }, whenSaid: 'KNOCK-SPACED' },
     { kind: 'tool_use', name: 'Eval', input: { language: 'js', code: `await (${KNOCK})(${JSON.stringify(daemon.home)}, ${JSON.stringify(answers.quoted)})` }, whenSaid: 'KNOCK-QUOTED' },
-    said('done', 'KNOCKED'), said('done', 'KNOCKED'), said('done', 'KNOCKED'), said('done', 'KNOCKED'),
-    said('ok', '{"role":"user","content":"test"}'), said('ok', '{"role":"user","content":"test"}'),
+    said('done', 'KNOCKED'), said('done', 'KNOCKED'), said('done', 'KNOCKED'), said('done', 'KNOCKED'), said('done', 'KNOCKED'),
+    said('ok', '{"role":"user","content":"test"}'), said('ok', '{"role":"user","content":"test"}'), said('ok', '{"role":"user","content":"test"}'),
   ], { jsonForNonStream: true })
   const session = (home: string, words: string[]): Promise<{ pid: number | undefined; code: number | null; said: string }> => new Promise(done => {
     const host = spawn(NODE, [DIST, ...words], { cwd: daemon!.cwd, env: { ...daemon!.env, MERCURY_CONFIG_DIR: home, ANTHROPIC_API_KEY: FIXTURE_API_KEY, ANTHROPIC_BASE_URL: fixture.url, BROWSER: '/usr/bin/true', MERCURY_BOOT_PREFLIGHT: '0' }, stdio: ['ignore', 'pipe', 'pipe'] })
@@ -67,20 +70,23 @@ try {
       done({ pid: host.pid, code, said: text.slice(-600) })
     })
   })
-  const [bare, other] = await Promise.all([session(daemon.home, ['--mode', 'sovereign', 'KNOCK-HERE']), session(elsewhere, ['run', '--mode', 'sovereign', 'KNOCK-ELSEWHERE'])])
+  const [bare, other, sibling] = await Promise.all([session(daemon.home, ['--mode', 'sovereign', 'KNOCK-HERE']), session(elsewhere, ['run', '--mode', 'sovereign', 'KNOCK-ELSEWHERE']), session(profileTwo, ['run', '--mode', 'sovereign', 'KNOCK-FAMILY'])])
   const spaced = await session(daemon.home, ['--brief', 'two words', 'run', '--mode', 'sovereign', 'KNOCK-SPACED'])
   const quoted = await session(daemon.home, ['--brief', 'say "two words"', 'run', '--mode', 'sovereign', 'KNOCK-QUOTED'])
   await fixture.close()
   const read = (file: string): Knock | null => (existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as Knock) : null)
   const inside = read(answers.here)
   const outside = read(answers.elsewhere)
+  const ofTheFamily = read(answers.family)
   const flagged = read(answers.spaced)
   const quotes = read(answers.quoted)
   const refusedBy = (pid: number | undefined) => (reply: Reply | undefined): boolean => reply?.code === 'EOPERATOR' && (reply.error ?? '').includes(`cannot be the operator — it runs under Mercury command ${pid} of this home. `)
   const refusedUnder = refusedBy(bare.pid)
   check('a command started by a bare mercury with no terminal on this home is refused an operator verb, and the daemon names that mercury as the command it runs under', refusedUnder(inside?.before), JSON.stringify({ bare, inside }))
   check('with every record of that session deleted from the home the daemon still refuses it, in the same words: the session is placed by its process and the home it was started on, never by a file', (inside?.records.length ?? 0) > 0 && refusedUnder(inside?.after), JSON.stringify({ bare, inside }))
-  check('a command started by a mercury run on another home is no session of this home: the daemon takes the same verb from it, before and after that home’s records are deleted', outside?.before.ok === true && outside.after.ok === true, JSON.stringify({ other, outside }))
+  const refusedAsProfileTwo = (reply: Reply | undefined): boolean => reply?.code === 'EOPERATOR' && (reply.error ?? '').includes(`cannot be the operator — it runs under Mercury command ${sibling.pid} of profile 2. `)
+  check('a command started by a mercury run on profile 2 of this home’s family, listed after the daemon started, is refused the same verb, before and after profile 2’s records are deleted, and the daemon names that mercury as profile 2’s', refusedAsProfileTwo(ofTheFamily?.before) && (ofTheFamily?.records.length ?? 0) > 0 && refusedAsProfileTwo(ofTheFamily?.after), JSON.stringify({ sibling, ofTheFamily }))
+  check('a command started by a mercury run on a home of another family is no session of this home or its family: the daemon takes the same verb from it, before and after that home’s records are deleted', outside?.before.ok === true && outside.after.ok === true, JSON.stringify({ other, outside }))
   check('a command started by a mercury run whose flag before the verb holds a space is refused the same way, before and after its records are deleted: the daemon reads the arguments the session was started with, never a line of them joined by spaces', (flagged?.records.length ?? 0) > 0 && refusedBy(spaced.pid)(flagged?.before) && refusedBy(spaced.pid)(flagged?.after), JSON.stringify({ spaced, flagged }))
   check('a command started by a mercury run whose flag before the verb holds quotes beside its space is refused the same way, before and after its records are deleted: on Windows, where a program is handed one line, the daemon unfolds that line by the rule the program was started under', (quotes?.records.length ?? 0) > 0 && refusedBy(quoted.pid)(quotes?.before) && refusedBy(quoted.pid)(quotes?.after), JSON.stringify({ quoted, quotes }))
 } finally {

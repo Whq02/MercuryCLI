@@ -1,5 +1,5 @@
-import { type spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { spawn, spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import net from 'node:net'
 import { join } from 'node:path'
@@ -36,6 +36,33 @@ const one = frame => new Promise(done => {
 })
 ;(async () => { const out = []; for (const frame of JSON.parse(frames)) out.push(await one(frame)); process.stdout.write(JSON.stringify(out)) })()
 `
+
+export type Holder = { readonly name: string; readonly words: readonly string[]; readonly env: Record<string, string> }
+
+export async function runUnder(at: string, holder: Holder, code: string, args: readonly string[], placed: (pid: number) => void): Promise<string> {
+  const script = join(at, holder.name)
+  mkdirSync(at, { recursive: true })
+  writeFileSync(script, `import { spawnSync } from 'node:child_process'
+process.stdin.once('data', () => {
+  const ran = spawnSync(process.execPath, ['-e', ${JSON.stringify(code)}, ...${JSON.stringify(args)}], { encoding: 'utf8' })
+  process.stdout.write(ran.stdout)
+  process.exit(0)
+})
+`)
+  const child = spawn(NODE, [script, ...holder.words], { env: { PATH: process.env.PATH, TMPDIR: process.env.TMPDIR, ...holder.env }, stdio: ['pipe', 'pipe', 'ignore'] })
+  placed(child.pid!)
+  let heard = ''
+  child.stdout.setEncoding('utf8').on('data', text => (heard += text))
+  const closed = new Promise<void>(done => child.on('close', () => done()))
+  child.stdin.end('go\n')
+  await closed
+  return heard
+}
+
+export async function askFromUnder(at: string, sock: string, frames: Array<Record<string, unknown>>, holder: Holder, placed: (pid: number) => void): Promise<Reply[]> {
+  const heard = await runUnder(at, holder, ASKER, [sock, JSON.stringify(frames)], placed)
+  return heard === '' ? frames.map(() => ({ ok: false, code: 'ECHILD', error: 'the holder said nothing' })) : (JSON.parse(heard) as Reply[])
+}
 
 export function askFromChild(sock: string, frames: Array<Record<string, unknown>>): Reply[] {
   const ran = spawnSync(NODE, ['-e', ASKER, sock, JSON.stringify(frames)], { encoding: 'utf8', timeout: 60_000 })

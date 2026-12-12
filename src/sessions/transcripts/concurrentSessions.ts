@@ -28,7 +28,7 @@ type SessionRecord = {
 const PRIVATE_DIR = 0o700
 const PRIVATE_FILE = 0o600
 
-const sessionsDir = (): string => join(getMercuryHome(), 'sessions')
+const sessionsDir = (home: string = getMercuryHome()): string => join(home, 'sessions')
 const recordPathOf = (pid: number): string => join(sessionsDir(), `${pid}.json`)
 const shellsPathOf = (pid: number): string => join(sessionsDir(), `${pid}.shells`)
 
@@ -78,11 +78,11 @@ export async function registerSession(kind: SessionKind): Promise<boolean> {
   }
 }
 
-function recordedStarts(): Array<Pick<SessionRecord, 'pid' | 'startedAt' | 'sessionId'> & { kind?: SessionKind; cwd?: string }> {
+function recordedStarts(home?: string): Array<Pick<SessionRecord, 'pid' | 'startedAt' | 'sessionId'> & { kind?: SessionKind; cwd?: string }> {
   const starts: ReturnType<typeof recordedStarts> = []
   let names: string[]
   try {
-    names = readdirSync(sessionsDir())
+    names = readdirSync(sessionsDir(home))
   } catch (error) {
     passedOver(error)
     return starts
@@ -91,7 +91,7 @@ function recordedStarts(): Array<Pick<SessionRecord, 'pid' | 'startedAt' | 'sess
     const pid = Number(/^(\d+)\.json$/.exec(name)?.[1])
     if (!Number.isInteger(pid)) continue
     try {
-      const record = JSON.parse(readFileSync(join(sessionsDir(), name), 'utf8')) as Partial<SessionRecord>
+      const record = JSON.parse(readFileSync(join(sessionsDir(home), name), 'utf8')) as Partial<SessionRecord>
       if (record.pid === pid && typeof record.startedAt === 'number' && typeof record.sessionId === 'string') starts.push({ pid, startedAt: record.startedAt, sessionId: record.sessionId, kind: record.kind, cwd: record.cwd })
     } catch (error) {
       passedOver(error)
@@ -100,8 +100,8 @@ function recordedStarts(): Array<Pick<SessionRecord, 'pid' | 'startedAt' | 'sess
   return starts
 }
 
-export function recordedSessionStarts(): Map<number, { startedAt: number; sessionId: string }> {
-  return new Map(recordedStarts().map(({ pid, startedAt, sessionId }) => [pid, { startedAt, sessionId }]))
+export function recordedSessionStarts(home?: string): Map<number, { startedAt: number; sessionId: string }> {
+  return new Map(recordedStarts(home).map(({ pid, startedAt, sessionId }) => [pid, { startedAt, sessionId }]))
 }
 
 export function recordedWindows(): Array<{ pid: number; folder: string; recordedAtMs: number }> {
@@ -147,11 +147,11 @@ function noteToolShells(pids: readonly number[]): void {
   }
 }
 
-export function recordedToolShells(): Map<number, { at: number; owner: number }> {
+export function recordedToolShells(home?: string): Map<number, { at: number; owner: number }> {
   const shells = new Map<number, { at: number; owner: number }>()
   let names: string[]
   try {
-    names = readdirSync(sessionsDir())
+    names = readdirSync(sessionsDir(home))
   } catch (error) {
     passedOver(error)
     return shells
@@ -160,7 +160,7 @@ export function recordedToolShells(): Map<number, { at: number; owner: number }>
     const owner = Number(/^(\d+)\.shells$/.exec(name)?.[1])
     if (!Number.isInteger(owner)) continue
     try {
-      for (const line of readFileSync(join(sessionsDir(), name), 'utf8').split('\n')) {
+      for (const line of readFileSync(join(sessionsDir(home), name), 'utf8').split('\n')) {
         const [pid, at] = line.split(' ').map(Number)
         if (Number.isInteger(pid) && Number.isFinite(at)) shells.set(pid!, { at: at!, owner })
       }

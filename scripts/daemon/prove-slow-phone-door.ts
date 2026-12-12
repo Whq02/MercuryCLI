@@ -24,7 +24,7 @@ import { wordsOf } from '../../src/daemon/phone-door/wire/session.ts'
 import { faultText, readJson } from '../../src/daemon/phone-door/wire/shape.ts'
 import { noteProofSkip } from '../lib/captureDriver.ts'
 import { writePhoneApp } from '../lib/doorPhone.ts'
-import { ask, DIST, NODE, startGateDaemon, stopGateDaemon, type GateDaemon } from '../lib/controlGateDaemon.ts'
+import { ask, DIST, NODE, runUnder, startGateDaemon, stopGateDaemon, type GateDaemon } from '../lib/controlGateDaemon.ts'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
 import { startFixtureApi, type ScriptedTurn } from '../lib/fixtureApi.ts'
 import { nextBuild } from '../lib/nextBuild.ts'
@@ -1824,6 +1824,15 @@ try {
   check('the session’s own shell asks for the list and is refused, in words that say what it runs under', knock.ok === true && inside?.list.status === 403 && inside.list.body.includes('acts for the operator') && /cannot be the operator — it runs under Mercury command \d+ of this home/.test(inside.list.body), JSON.stringify({ knock, inside }))
   check('the same shell asks for the socket with the door’s own origin and is refused the same way', inside?.socket.status === 403 && inside.socket.body.includes('acts for the operator'), JSON.stringify(inside))
   check('while this proof, outside every session of that home, is still served', (await get(PAIRING_PATH)).status === 200)
+  const profileTwo = `${home}2`
+  writeFileSync(join(home, 'profiles.json'), JSON.stringify({ profiles: [{ id: 2 }] }))
+  const fromProfileTwo = await runUnder(join(scratch, 'family-knock'), { name: 'holder.mjs', words: [], env: {} }, 'fetch(process.argv[1]).then(async answer => process.stdout.write(JSON.stringify({ status: answer.status, body: await answer.text() })))', [origin + PAIRING_PATH], pid => {
+    mkdirSync(join(profileTwo, 'sessions'), { recursive: true, mode: 0o700 })
+    writeFileSync(join(profileTwo, 'sessions', `${pid}.json`), JSON.stringify({ pid, sessionId: randomUUID(), cwd: work, startedAt: Date.now(), kind: 'interactive' }), { mode: 0o600 })
+  })
+  unlinkSync(join(home, 'profiles.json'))
+  const answeredTwo = JSON.parse(fromProfileTwo || '{}') as { status?: number; body?: string }
+  check('a process under a session that profile 2 of this home’s family records asks for the list and is refused the same way', answeredTwo.status === 403 && (answeredTwo.body ?? '').includes('acts for the operator') && / it runs under Mercury session \d+/.test(answeredTwo.body ?? ''), fromProfileTwo)
 
   console.log('one chat through the door, with a terminal attached to the same session')
   await chatChecks({ origin, home, talk, free, forked, line, control: frame => ask(plane().controlSock, { proto: PROTO, auth: daemon!.key, ...frame }), check })

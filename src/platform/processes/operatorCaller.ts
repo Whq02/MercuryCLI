@@ -4,6 +4,7 @@ import { basename } from 'node:path'
 import { execFileNoThrow } from './execFileNoThrow.js'
 import { heldByJob, runnerAbove } from '../host-os/peerMembership.js'
 import { getMercuryHome } from '../environment/envUtils.js'
+import { familyHomes } from '../profiles/profiles.js'
 import { directoryIdentity } from '../../daemon/control/directoryIdentity.js'
 import { processArguments, processHome } from './peerProcess.js'
 import { SHELL_PARENT_GUARD } from '../shell/parentGuard.js'
@@ -18,9 +19,19 @@ const PROC_TICKS_PER_SECOND = 100
 const PS = process.platform === 'darwin' ? '/bin/ps' : 'ps'
 
 type ProcessRow = { ppid: number; group: number | null; session: number | null; startedAt: number | null }
+type Member = { readonly id: number; readonly home: string; readonly key: string; readonly own: boolean }
 
 const UNREADABLE = 'the processes that started it could not be read, so it cannot be told apart from a Mercury session'
 const underCommandOfThisHome = (pid: number): string => `it runs under Mercury command ${pid} of this home`
+const whose = (member: Member): string => (member.own ? 'this home' : `profile ${member.id}`)
+
+function theFamily(): readonly Member[] {
+  const own = directoryIdentity(getMercuryHome()).key
+  return familyHomes().map(({ id, home }) => {
+    const key = directoryIdentity(home).key
+    return { id, home, key, own: key === own }
+  })
+}
 const cim = (command: string): Promise<{ stdout: string; code: number }> => {
   const exe = powerShellPath()
   return exe === null ? Promise.resolve({ stdout: '', code: 1 }) : execFileNoThrow(exe, ['-NoProfile', '-NonInteractive', '-Command', command], { timeout: READ_TIMEOUT_MS, preserveOutputOnError: false, useCwd: false })
@@ -98,22 +109,27 @@ const startedBy = (row: ProcessRow | undefined, recordedAt: number): boolean => 
 
 function insideOf(table: Map<number, ProcessRow>, pid: number): string | null {
   const chain = forebears(table, pid)
-  const sessions = recordedSessionStarts()
-  for (const forebear of chain) {
-    const recorded = sessions.get(forebear)
-    if (recorded === undefined) continue
-    const row = table.get(forebear)
-    if (row?.startedAt === null) return `it runs under process ${forebear}, which this home records as a Mercury session and whose start time could not be read`
-    if (startedBy(row, recorded.startedAt)) return `it runs under Mercury session ${forebear}`
+  const family = theFamily()
+  for (const member of family) {
+    const sessions = recordedSessionStarts(member.home)
+    for (const forebear of chain) {
+      const recorded = sessions.get(forebear)
+      if (recorded === undefined) continue
+      const row = table.get(forebear)
+      if (row?.startedAt === null) return `it runs under process ${forebear}, which ${whose(member)} records as a Mercury session and whose start time could not be read`
+      if (startedBy(row, recorded.startedAt)) return `it runs under Mercury session ${forebear}`
+    }
   }
   const own = table.get(pid)!
-  const shells = recordedToolShells()
-  for (const leader of new Set([own.group, own.session])) {
-    if (leader === null) continue
-    const recorded = shells.get(leader)
-    if (recorded === undefined) continue
-    const row = table.get(leader)
-    if (row === undefined || row.startedAt === null || startedBy(row, recorded.at)) return `it was started from Mercury tool shell ${leader}`
+  for (const member of family) {
+    const shells = recordedToolShells(member.home)
+    for (const leader of new Set([own.group, own.session])) {
+      if (leader === null) continue
+      const recorded = shells.get(leader)
+      if (recorded === undefined) continue
+      const row = table.get(leader)
+      if (row === undefined || row.startedAt === null || startedBy(row, recorded.at)) return `it was started from Mercury tool shell ${leader}`
+    }
   }
   return null
 }
@@ -134,7 +150,7 @@ async function insideMercury(): Promise<string | null> {
   const table = await processTable()
   if (table === null) return UNREADABLE
   const place = await answeredFrom(table)
-  return (await underThisHome(table, place)) ?? insideOf(table, place)
+  return (await underTheFamily(table, place)) ?? insideOf(table, place)
 }
 
 function starterOnRecord(job: string): boolean {
@@ -192,7 +208,7 @@ export async function judgePeer(peer: PeerProcess, runnerSession: (pid: number) 
   if (row.startedAt === null || Math.abs(row.startedAt - peer.startedAtMs) > START_CLOCK_SLACK_MS) return { inside: `process ${peer.pid} is not the process that connected: its number now names another process`, session: null }
   const held = runnerAbove(forebears(table, peer.pid), runnerSession)
   if (held !== undefined) return { inside: `it runs under runner ${held.runner} of this daemon`, session: held.session }
-  return { inside: (await underThisHome(table, peer.pid)) ?? insideOf(table, peer.pid), session: null }
+  return { inside: (await underTheFamily(table, peer.pid)) ?? insideOf(table, peer.pid), session: null }
 }
 
 function sessionIn(table: Map<number, ProcessRow>, pid: number): string | null {
@@ -332,11 +348,13 @@ const SESSION_COMMANDS: ReadonlySet<string | undefined> = new Set(['run', 'runne
 const holdsASession = (words: readonly string[], parentOfAToolShell: boolean): boolean => parentOfAToolShell || SESSION_COMMANDS.has(inspectSessionArgs(words).command)
 
 function makerOnRecord(makers: readonly SessionJobMaker[]): number | undefined {
-  const sessions = recordedSessionStarts()
-  return makers.find(maker => {
-    const recorded = sessions.get(maker.pid)
-    return recorded !== undefined && maker.madeAtMs <= recorded.startedAt + START_CLOCK_SLACK_MS
-  })?.pid
+  const sessions = theFamily().map(member => recordedSessionStarts(member.home))
+  return makers.find(maker =>
+    sessions.some(recordedIn => {
+      const recorded = recordedIn.get(maker.pid)
+      return recorded !== undefined && maker.madeAtMs <= recorded.startedAt + START_CLOCK_SLACK_MS
+    }),
+  )?.pid
 }
 
 async function makerHoldingASession(makers: readonly SessionJobMaker[]): Promise<number | string | null> {
@@ -363,16 +381,18 @@ async function makerHoldingASession(makers: readonly SessionJobMaker[]): Promise
   return ended === undefined ? null : `Mercury command ${ended} of this home made a job it runs in and has ended`
 }
 
-async function underThisHome(table: Map<number, ProcessRow>, pid: number): Promise<string | null> {
+async function underTheFamily(table: Map<number, ProcessRow>, pid: number): Promise<string | null> {
   const rows = await above(table, pid)
   if (typeof rows === 'string') return `${rows}, so it cannot be told apart from a Mercury session`
-  const home = directoryIdentity(getMercuryHome()).key
+  const family = theFamily()
   const shellParents = new Set(rows.filter(forebear => forebear.argv.includes(SHELL_PARENT_GUARD)).map(guard => table.get(guard.pid)?.ppid))
   for (const forebear of rows) {
     if (forebear.words === null || !holdsASession(forebear.words, shellParents.has(forebear.pid))) continue
     const its = forebear.pid === process.pid ? getMercuryHome() : processHome(forebear.pid)
     if (its === null) return `the home of Mercury command ${forebear.pid}, which it runs under, could not be read, so it cannot be told apart from a Mercury session`
-    if (directoryIdentity(its).key === home) return underCommandOfThisHome(forebear.pid)
+    const key = directoryIdentity(its).key
+    const member = family.find(each => each.key === key)
+    if (member !== undefined) return `it runs under Mercury command ${forebear.pid} of ${whose(member)}`
   }
   return null
 }

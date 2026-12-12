@@ -125,6 +125,17 @@ export function currentProfileId(): number {
   return standsAs().id
 }
 
+export function familyHomes(): readonly { readonly id: number; readonly home: string }[] {
+  const { first, id } = standsAs()
+  let listed: readonly number[] = []
+  try {
+    listed = (stored(join(first, RECORD), recordShape)?.profiles ?? []).map(row => row.id)
+  } catch (error) {
+    passedOver(error)
+  }
+  return [...new Set([id, 1, ...listed])].map(each => ({ id: each, home: each === id ? getMercuryHome() : homeOf(first, each) }))
+}
+
 function mark(home: string, claim: Claim): void {
   publishAtomicSync(join(home, HOME_MARKER), `${JSON.stringify({ first: claim.first, id: claim.id })}\n`, { mode: 0o600 })
 }
