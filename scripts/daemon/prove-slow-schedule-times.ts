@@ -53,6 +53,22 @@ check('a one-shot at 01:30 can still take the second 01:30 in London', repeated.
 const skipped = await schedule('Europe/London', '2026-03-29T00:00:00Z', { at: '2026-03-29T01:00' })
 check('a one-shot in the spring gap asks for a real time', skipped.includes('the clocks skip that time'), skipped)
 
+await withFixtureRunner([
+  { kind: 'tool_use', name: 'CronList', input: {} },
+  { kind: 'text', text: 'Read the list.' },
+], async (runner, api) => {
+  const due = '2026-04-01T12:00:00.000Z'
+  const roster = ['aaaabbbb', 'ccccdddd'].map(id => ({ id, kind: 'fire', when: 'Every day at noon', next_fire_ms: Date.parse(due) }))
+  await runner.request('schedule/roster', { schedules: roster })
+  await runner.prompt('show the schedules', { origin: { kind: 'saturn', fire: 'cron', scheduleId: 'aaaabbbb', firedAt: due } })
+  await runner.waitFor('the list is read', row => row.type === 'outcome', 30_000)
+  const request = api.messageRequests().find(row => row.raw.includes('"tool_result"'))
+  const messages = (request?.body as { messages?: Array<{ content?: unknown }> } | undefined)?.messages ?? []
+  const answer = JSON.stringify(messages.flatMap(m => Array.isArray(m.content) ? m.content : []).find(block => block.type === 'tool_result')?.content ?? '')
+  check('after a wake the list shows the outstanding fire as due', answer.includes('ccccdddd') && answer.includes(`due ${due}`), answer)
+  check('only the fire already delivered to this session ages out of the list', !answer.includes('aaaabbbb') && answer.includes('1 fire row'), answer)
+}, { env: clock('UTC', '2026-04-01T12:02:00Z') })
+
 const scratch = mkdtempSync(join(tmpdir(), 'schedule-times-'))
 const timeFile = join(scratch, 'time')
 const tickClock = `import { readFileSync, existsSync } from 'node:fs'

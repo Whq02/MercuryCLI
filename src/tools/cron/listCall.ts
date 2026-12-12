@@ -1,15 +1,18 @@
-import type { ToolCall } from '../kit/tool.js'
+import type { ToolCall, ToolUseContext } from '../kit/tool.js'
+import { isSaturnOrigin } from '../../engine/message-shapes/noticeRows.js'
 import { sessionScheduleRoster, sessionScheduleRosterPushedAtMs } from '../../daemon/saturn/sessionScheduleBridge.js'
 import type { SaturnFactsRowV1 } from '../../daemon/saturn/saturn.js'
 import type { ListOutput } from './CronListTool.js'
 
 const PAST_FIRE_GRACE_MS = 60_000
 
-function pastDueFireRow(row: Pick<SaturnFactsRowV1, 'kind' | 'nextFireMs' | 'paused'>, nowMs: number): boolean {
-  return row.kind === 'fire' && row.paused !== true && row.nextFireMs !== null && row.nextFireMs < nowMs - PAST_FIRE_GRACE_MS
+function deliveredFireRow(row: Pick<SaturnFactsRowV1, 'id' | 'kind' | 'nextFireMs' | 'paused'>, nowMs: number, messages: ToolUseContext['messages']): boolean {
+  const due = row.nextFireMs
+  if (row.kind !== 'fire' || row.paused || due === null || due >= nowMs - PAST_FIRE_GRACE_MS) return false
+  return messages.some(message => message.type === 'user' && isSaturnOrigin(message.origin) && message.origin.scheduleId === row.id && Date.parse(message.origin.firedAt) >= due)
 }
 
-export const cronListCall: ToolCall<unknown, ListOutput> = async () => {
+export const cronListCall: ToolCall<unknown, ListOutput> = async (_, context) => {
   const roster = sessionScheduleRoster()
   const pushedAtMs = sessionScheduleRosterPushedAtMs()
   const nowMs = Date.now()
@@ -19,7 +22,7 @@ export const cronListCall: ToolCall<unknown, ListOutput> = async () => {
   let pastDueHidden = 0
   const schedules: ListOutput['schedules'] = []
   for (const row of roster) {
-    if (pastDueFireRow(row, nowMs)) {
+    if (deliveredFireRow(row, nowMs, context.messages)) {
       pastDueHidden += 1
       continue
     }

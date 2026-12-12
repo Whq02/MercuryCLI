@@ -88,7 +88,7 @@ export const CronListTool: Tool<InputSchema, ListOutput> = listedTool({
           ? row.paused
             ? 'paused'
             : 'no future fire'
-          : `next ${new Date(row.nextFireMs).toISOString()}`
+          : `${row.nextFireMs <= Date.now() ? 'due' : 'next'} ${new Date(row.nextFireMs).toISOString()}`
       return `${row.id}${title}: ${row.when} (${row.kind}) — ${next}`
     })
     const footer = pushed !== '' || hidden !== '' ? `\n${pushed.trimStart()}${hidden}` : ''
