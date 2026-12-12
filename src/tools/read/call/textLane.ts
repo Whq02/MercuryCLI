@@ -147,6 +147,7 @@ export async function readTextLane(
       timestamp: Math.floor(range.mtimeMs),
       offset: coveredWholeFile ? 0 : lineOffset + 1,
       limit: coveredWholeFile ? undefined : shown.count,
+      ...(anchored && { lineAnchors: true as const }),
       ...(outlineBody !== null ? { isPartialView: true } : {}),
     })
     noteRemoteRead(context, keyPath, coveredWholeFile)

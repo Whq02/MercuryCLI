@@ -261,7 +261,7 @@ export async function validateEditInput(input: FileEditInput, context: ToolUseCo
   }
 
   try {
-    input = withoutReadPrefixes(input, currentContent)
+    if (fileExists) input = withoutReadPrefixes(input, currentContent, context.readFileState.get(expandedPath))
   } catch (error) {
     return { result: false as const, message: error instanceof Error ? error.message : String(error), errorCode: 13 }
   }

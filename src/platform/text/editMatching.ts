@@ -18,6 +18,8 @@ import {
   straightenQuotes,
 } from './curlyQuotes.js'
 import { plainTypography } from './typography.js'
+import type { FileState } from '../files/fileStateCache.js'
+import { anchorDomainLines, formatLineAnchor } from './lineAnchors.js'
 
 export type FileEdit = {
   old_string: string
@@ -30,18 +32,28 @@ function normalizeQuotes(s: string): string {
   return straightenQuotes(s)
 }
 
-export function stripSequentialReadPrefixes(text: string, referenceText: string): string {
-  if (text === '' || referenceText.includes(text)) return text
-  const prefix = /^(\d+)(#[0-9a-f]{4})?\t/
-  const lines = text.split('\n')
-  const matches = lines.filter(line => line !== '' && line !== '\r').map(line => prefix.exec(line))
-  if (matches.length === 0 || matches.some((match, i) => match === null || (i > 0 && Number(match[1]) !== Number(matches[i - 1]![1]) + 1))) return text
-  const hashed = matches.every(match => match![2] !== undefined)
-  if (!hashed && (matches.length < 2 || referenceText.split('\n').some(line => prefix.test(line)))) return text
-  if (!hashed && referenceText === '') {
-    throw new Error('Every line starts with a line number and a tab; Read adds those, so send the text without them. If the numbers are the file\'s data, write the first line alone, then add the rest with Edit append. Nothing was written.')
-  }
-  return lines.map(line => line.replace(prefix, '')).join('\n')
+export function stripSequentialReadPrefixes(text: string, referenceText: string, read?: FileState, search = false): string {
+  if (!/(?:^|\n)\d+(?:#[0-9a-f]{4})?\t/.test(text) || referenceText.includes(text)) return text
+  const ambiguous = 'These line numbers cannot be verified against an anchored Read of this file. Send the text without Read prefixes. Nothing was written.'
+  if (!read?.lineAnchors || read.isPartialView) throw new Error(ambiguous)
+  const source = anchorDomainLines(referenceText)
+  const seen = read.content.split('\n')
+  const offset = Math.max(1, read.offset ?? 1)
+  const rows = text.replace(/\r?\n$/, '').split(/\r?\n/)
+  let previous = 0
+  const stripped = rows.map(row => {
+    const prefix = /^(\d+)#[0-9a-f]{4}\t/.exec(row)
+    if (!prefix) throw new Error(ambiguous)
+    const n = Number(prefix[1])
+    const line = seen[n - offset]
+    if ((previous && n !== previous + 1) || line === undefined || source[n - 1] !== line || prefix[0] !== `${formatLineAnchor(n, line)}\t`) throw new Error(ambiguous)
+    previous = n
+    const body = row.slice(prefix[0].length)
+    if (search && body !== line) throw new Error(ambiguous)
+    return body
+  }).join('\n') + (text.endsWith('\n') ? '\n' : '')
+  if (search && stripped === '') throw new Error('An empty old_string after removing Read prefixes cannot name text. Nothing was written.')
+  return stripped
 }
 
 type ForgivingRoad = 'exact' | 'quotes' | 'characters' | 'whitespace' | 'indentation' | 'escapes'

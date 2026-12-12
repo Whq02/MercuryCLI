@@ -8,6 +8,7 @@ export type FileState = {
   offset: number | undefined
   limit: number | undefined
   isPartialView?: boolean
+  lineAnchors?: true
   sqliteRowIdentity?: string
   unseenByModel?: true
 }

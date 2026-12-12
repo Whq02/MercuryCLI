@@ -189,6 +189,7 @@ export async function readMultiRangeTextLane(
     offset: firstStartLine,
     limit: totalShownLines,
     isPartialView: parsedRanges.length > 1,
+    ...(anchored && { lineAnchors: true as const }),
   })
   noteRemoteRead(context, keyPath)
   if (!isRemotePath(keyPath)) context.nestedMemoryAttachmentTriggers?.add(keyPath)

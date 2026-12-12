@@ -162,6 +162,7 @@ function planContext(
         edit,
         noMatchWordsOf(context, expandedPath, target.requestedPath, target.expectedAnchor),
         languageKind === undefined ? undefined : firstLine => languageKind(target.canonicalPath, firstLine) === 'prose',
+        context.readFileState.get(expandedPath),
       )
     },
     readEvidence: target => {

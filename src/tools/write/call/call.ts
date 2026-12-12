@@ -183,7 +183,7 @@ export const writeCall: ToolCall<Input, Output> = async (input, context, canUseT
 
   const hadBom = rawContent.charCodeAt(0) === 0xfeff
   const rawBody = hadBom ? rawContent.slice(1) : rawContent
-  const content = stripSequentialReadPrefixes(input.content, rawBody)
+  const content = fileExists ? stripSequentialReadPrefixes(input.content, rawBody, context.readFileState.get(expandedPath)) : input.content
   const shaped = fileExists && rawBody !== '' ? shapeToExistingFile(rawBody, content, lineEndings) : content
   const wantsBom = hadBom || (far === null && needsPowerShellBom(expandedPath) && encoding === 'utf8')
   const producedContent =

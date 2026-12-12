@@ -240,5 +240,25 @@ function check(label: string, ok: boolean, detail = ''): void {
   })
 }
 
+{
+  const marker = '1#e3b0\t'
+  const text = file('marker.txt', 'a')
+  const fresh = join(cwd, 'fresh.txt')
+  const echo = file('echo.txt', 'a')
+  const other = file('numbered.txt', 'a\nz')
+  const anchored = (file_path: string) => ({ name: 'Read', input: { file_path, line_anchors: true } })
+  const [, [empty, made, changed, mismatch]] = await toolVerdicts([
+    { calls: [load, read(text), anchored(echo), anchored(other)] },
+    { calls: rounds => [
+      change([{ ...member(text, rounds[0]![1]!), edits: [{ old_string: marker, new_string: 'b' }] }]),
+      { name: 'Write', input: { file_path: fresh, content: marker + 'data' } },
+      edit(echo, { old_string: '1#ca97\ta', new_string: '1#ca97\tb' }),
+      edit(other, { old_string: '1#ca97\tz', new_string: 'x' }),
+    ] },
+  ], settings)
+  check('a numbered search must match the read row', !!empty?.said.includes('Nothing was written') && disk(text) === 'a' && !!mismatch?.refused && disk(other) === 'a\nz', `${empty?.said} ${mismatch?.said}`)
+  check('new files keep numbered data and verified echoes omit the displayed prefixes', !made?.refused && disk(fresh) === marker + 'data' && !changed?.refused && disk(echo) === 'b', `${made?.said} ${changed?.said}`)
+}
+
 console.log(`text edits: ${failures} failed`)
 process.exit(failures ? 1 : 0)

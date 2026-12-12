@@ -148,7 +148,7 @@ export const editCall: ToolCall<FileEditInput, Output> = async (input, context, 
     }
   }
 
-  input = withoutReadPrefixes(input, freshContent)
+  if (fileExists) input = withoutReadPrefixes(input, freshContent, context.readFileState.get(expandedPath))
   let sameCall: Extract<ReadKnowledge, { verdict: 'carry' }> | null = null
   if (fileExists && mode !== 'append') {
     sameCall = await sameCallKnowledge(context, input, mode, expandedPath, freshContent, far, currentMtimeMs)

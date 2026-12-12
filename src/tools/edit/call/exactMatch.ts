@@ -1,3 +1,4 @@
+import type { FileState } from '../../../platform/files/fileStateCache.js'
 import type { ChangeSetMemberEdit, ExactEditOutcome } from '../../engines/change-transaction/changeSetContracts.js'
 import type { EditHunkInput } from '../../engines/change-transaction/hunks.js'
 import { lineCountOfText as lineCountOf } from '../../engines/change-transaction/seenLines.js'
@@ -51,12 +52,13 @@ export function matchExactEdit(
   edit: ChangeSetMemberEdit,
   noMatchWords?: NoMatchWords,
   prose?: (firstLine: string) => boolean,
+  read?: FileState,
 ): ExactEditOutcome {
   let oldString: string
   let newString: string
   try {
-    oldString = stripSequentialReadPrefixes(edit.old_string, content)
-    newString = stripSequentialReadPrefixes(edit.new_string, content)
+    oldString = stripSequentialReadPrefixes(edit.old_string, content, read, true)
+    newString = stripSequentialReadPrefixes(edit.new_string, content, read)
   } catch (error) {
     return { ok: false, message: error instanceof Error ? error.message : String(error) }
   }
@@ -72,13 +74,13 @@ export function matchExactEdit(
   return { ok: true, actual: located.actual, replacement }
 }
 
-export function withoutReadPrefixes(input: FileEditInput, referenceText: string): FileEditInput {
+export function withoutReadPrefixes(input: FileEditInput, referenceText: string, read: FileState | undefined): FileEditInput {
   return {
     ...input,
-    ...(input.old_string !== undefined ? { old_string: stripSequentialReadPrefixes(input.old_string, referenceText) } : {}),
-    ...(input.new_string !== undefined ? { new_string: stripSequentialReadPrefixes(input.new_string, referenceText) } : {}),
-    ...(input.append !== undefined ? { append: stripSequentialReadPrefixes(input.append, referenceText) } : {}),
-    ...(input.hunks !== undefined ? { hunks: input.hunks.map(hunk => ({ ...hunk, replace: stripSequentialReadPrefixes(hunk.replace, referenceText) })) } : {}),
+    ...(input.old_string !== undefined ? { old_string: stripSequentialReadPrefixes(input.old_string, referenceText, read, true) } : {}),
+    ...(input.new_string !== undefined ? { new_string: stripSequentialReadPrefixes(input.new_string, referenceText, read) } : {}),
+    ...(input.append !== undefined ? { append: stripSequentialReadPrefixes(input.append, referenceText, read) } : {}),
+    ...(input.hunks !== undefined ? { hunks: input.hunks.map(hunk => ({ ...hunk, replace: stripSequentialReadPrefixes(hunk.replace, referenceText, read) })) } : {}),
   }
 }
 
