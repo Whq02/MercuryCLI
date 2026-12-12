@@ -661,6 +661,12 @@ function lspCall(name: LspToolName): ToolCall<LspInput, Output> {
   return async (input, context, canUseTool, parentMessage) => {
     const tool = LSP_TOOL_BY_NAME[name]
     const own = scopedLspInput(name, input)
+    if (name === 'LspRead' && own.operation === 'check') {
+      const startedAt = Date.now()
+      const { projectCheck } = await import('./workspace/check.js')
+      const checked = await projectCheck(callTargets(own), getCwd(), context, canUseTool)
+      return { data: { operation: 'check', filePath: '', ...checked }, effect: makeEffect('check', checked.outcome, checked.result, startedAt) }
+    }
     const messageId = parentMessage?.uuid as UUID | undefined
     const requestWritePermission = typeof canUseTool === 'function' && parentMessage
       ? async (path: string): Promise<boolean> => {

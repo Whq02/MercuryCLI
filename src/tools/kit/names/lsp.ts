@@ -3,7 +3,7 @@ export const LSP_TOOL_NAMES = ['LspRead', 'LspRename', 'LspMoveSymbol', 'LspMove
 export type LspToolName = typeof LSP_TOOL_NAMES[number]
 
 export const LSP_SEARCH_HINTS: Record<LspToolName, string> = {
-  LspRead: 'language server questions: definition, references, hover, symbols, callers, type, diagnostics',
+  LspRead: 'language server questions: definition, references, hover, symbols, callers, type, diagnostics, project check',
   LspRename: 'rename a symbol in every file through the language server: preview the edits, then apply them',
   LspMoveSymbol: 'move a declaration between files with its uses',
   LspMoveFile: 'move or rename a file or directory and update its imports through the language server',
@@ -13,7 +13,7 @@ export const LSP_SEARCH_HINTS: Record<LspToolName, string> = {
 }
 
 export const LSP_DESCRIPTIONS: Record<LspToolName, string> = {
-  LspRead: `Asks the language servers about code and returns their answer: where a symbol is defined, every reference to it, its type and documentation, its callers and callees, the symbols in a file or across the workspace, the current errors and warnings in files, and each server's state, restarts, last error and what it can answer. It only reads.`,
+  LspRead: `Reads definitions, references, types, callers, symbols, diagnostics and server status. Only check runs project compilers, under Bash permissions.`,
   LspRename: `Renames a symbol and its references across the language server workspace. Preview returns edits and a plan. apply: true with the plan or current read coverage writes atomically and reports diagnostics.`,
   LspMoveSymbol: `Moves a declaration with its uses: TS/JS, Rust to a new child module, Go to a new file in-package. Preview returns edits and a plan. apply: true with the plan or current read coverage writes atomically and reports diagnostics.`,
   LspMoveFile: `Moves or renames a file or a directory and updates every import of it that a language server knows about; a file type no server covers moves without import updates, and the preview says so. Without apply it returns the import edits and, when there are any, a plan token, and moves nothing; with apply: true and that plan it writes the edits and moves the path.`,

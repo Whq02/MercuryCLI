@@ -30,8 +30,9 @@ old. A package installed after an import of it failed shows in the first
 diagnostics after it arrives.
 
 `LspRead` asks those servers about definitions, references, types,
-documentation, callers, callees, symbols, diagnostics and server status. It
-only reads. On hosted models its definition loads in full when a server is
+documentation, callers, callees, symbols, diagnostics and server status.
+Those questions only read. The separate `check` operation runs commands
+under the same permissions as Bash. On hosted models its definition loads in full when a server is
 configured, even if that server is unhealthy; `serverStatus` can explain the
 failure. Local routes discover it through ToolSearch.
 
@@ -73,6 +74,11 @@ Positions use the 1-based `line` and `character` that Read shows.
   remain. Set `limit` to request a smaller page of up to 200 files. Repeat
   the same paths with that cursor. A partial result starts
   with counts of checked and missed files; earlier batches are not repeated.
+- `check` runs the project checker in each directory named by `paths` (the
+  current directory by default). It uses the local `tsc` with `tsconfig.json`
+  and no emit, or build mode for references, and `cargo check --workspace
+  --all-targets` for Rust. It names each command, its directory and any
+  checks it could not run. Builds can run project code and write output.
 - `serverStatus` lists each server's state, restarts, last error and capabilities;
   optional `filePath` marks the server that covers it.
 

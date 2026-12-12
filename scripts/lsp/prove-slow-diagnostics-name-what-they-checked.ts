@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { noteProofSkip } from '../lib/captureDriver.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { toolVerdicts, type ToolCall } from '../lib/toolVerdicts.ts'
 
@@ -120,6 +121,30 @@ try {
   check('one file, one of its two servers publishes nothing: the answer does not call the file clean and names the server', unheard !== undefined && !unheard.said.includes('is clean') && unheard.said.includes('not known to be clean') && unheard.said.includes('no report: env:stand-in-publishes-nothing'), unheard?.said)
   check('one file, its only server answers with nothing found: the file is clean', one !== undefined && !one.refused && one.said.includes('a.zz is clean'), one?.said)
   check('a folder of files whose second server did not report: both are partly checked and nothing says all clean', both !== undefined && both.said.includes('2 of 2 file(s) checked (2 of them partly)') && !both.said.includes('all clean') && both.said.includes('partly checked: shared/refused.yy') && both.said.includes('partly checked: shared/unheard.xx — no report from env:stand-in-publishes-nothing'), both?.said)
+  const checkProject = (path: string): ToolCall => ({ name: 'LspRead', input: { operation: 'check', paths: [path] } })
+  const search = { name: 'ToolSearch', input: { query: 'select:LspRead,Transaction' } }
+  const localBin = resolve(import.meta.dir, '../../node_modules/.bin')
+  const checkEnv = { PATH: `${localBin}${process.platform === 'win32' ? ';' : ':'}${process.env.PATH ?? ''}`, CARGO_NET_OFFLINE: 'true', CARGO_BUILD_JOBS: '1' }
+  if (existsSync(join(localBin, process.platform === 'win32' ? 'tsc.cmd' : 'tsc'))) {
+    const [, [denied]] = await toolVerdicts([{ calls: [search] }, { calls: [checkProject(types)] }], { cwd: project, argv: ['--sovereign', '--block-tools', 'Bash(tsc *)'], env: checkEnv })
+    check('a Bash deny rule stops the project compiler even in sovereign mode', !!denied && /not run/i.test(denied.said) && /denied|refused|blocked|not allowed/i.test(denied.said) && !denied.said.includes('TS2322'), denied?.said)
+    const [, , [tsc], [record]] = await toolVerdicts([
+      { calls: [search] },
+      { calls: [{ name: 'Write', input: { file_path: join(project, 'changed.txt'), content: 'changed' } }] },
+      { calls: [checkProject(types)] },
+      { calls: [{ name: 'Transaction', input: { op: 'status' } }] },
+    ], { cwd: project, argv: ['--sovereign'], env: checkEnv })
+    check('project check names tsc and reports its original code and position', !!tsc && tsc.said.includes('tsc -p tsconfig.json --noEmit --pretty false') && tsc.said.includes('error: types/a.ts:2:14 tsc TS2322'), tsc?.said)
+    check('a failed checker reaches the transaction as a red check', !!record && record.said.includes('tsc') && /RED|failed/.test(record.said), record?.said)
+  } else noteProofSkip('workspace-diagnostics', 'tsc is not installed; the TypeScript project checker is not driven')
+  if (Bun.which('cargo') && Bun.which('rustc')) {
+    const rust = join(project, 'rust')
+    mkdirSync(join(rust, 'src'), { recursive: true })
+    writeFileSync(join(rust, 'Cargo.toml'), '[package]\nname = "sample"\nversion = "0.1.0"\nedition = "2021"\n')
+    writeFileSync(join(rust, 'src/lib.rs'), 'pub fn wrong() -> u32 { "text" }\n')
+    const [, [cargo]] = await toolVerdicts([{ calls: [search] }, { calls: [checkProject(rust)] }], { cwd: project, argv: ['--sovereign'], env: checkEnv })
+    check('cargo JSON reaches the same file, position, source and code format', !!cargo && /cargo check --workspace --all-targets --message-format\\?=json/.test(cargo.said) && /error: rust\/src\/lib.rs:1:\d+ rustc E0308/.test(cargo.said), cargo?.said)
+  } else noteProofSkip('workspace-diagnostics', 'cargo or rustc is absent; the Rust project checker is not driven')
 } finally {
   removeScratch(scratch)
 }

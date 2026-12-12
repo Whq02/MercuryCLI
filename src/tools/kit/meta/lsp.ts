@@ -31,7 +31,7 @@ function lspToolMeta(name: LspToolName): ToolMeta<LspMetaInput> {
     userFacingName: () => name,
     getToolUseSummary: input => name === 'LspRead' ? input?.operation ?? null : lspEngineOperation(name, input ?? {}),
     getActivityDescription: input => `Running ${name === 'LspRead' ? input?.operation ?? 'a language-server question' : name}`,
-    isReadOnly: input => !lspWrites(name, input),
+    isReadOnly: input => !lspWrites(name, input) && !(name === 'LspRead' && input?.operation === 'check'),
   }
 }
 

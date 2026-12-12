@@ -6,7 +6,7 @@ import { getCwd } from '../../platform/files/cwd.js'
 import { changeViewSearchText } from '../structure/StructureTool.js'
 import type { MercuryLspOpOutput } from './mercuryOps.js'
 import { LSP_DESCRIPTIONS, LSP_SEARCH_HINTS, LSP_TOOL_NAMES, type LspToolName } from '../kit/names/lsp.js'
-import { LSP_TOOL_METAS, lspWrites } from '../kit/meta/lsp.js'
+import { LSP_TOOL_METAS } from '../kit/meta/lsp.js'
 import { LSP_INPUT_JSON_SCHEMAS, lspInputSchema, type LspInput } from './schemas.js'
 
 type LspChangeView = NonNullable<MercuryLspOpOutput['changeView']>
@@ -39,7 +39,6 @@ const outputSchema = z.object({
 const STRAIGHT_QUOTES: Record<LspToolName, string[]> = { LspRead: ['filePath', 'query', 'paths'], LspRename: ['filePath', 'newName'], LspMoveSymbol: ['filePath', 'targetPath'], LspMoveFile: ['filePath', 'newPath'], LspCodeAction: ['filePath'], LspFormat: ['filePath'], LspRequest: ['filePath'] }
 
 function makeLspTool(name: LspToolName): Tool {
-  const writes = (input?: LspInput): boolean => lspWrites(name, input)
   const meta = LSP_TOOL_METAS[name]
   const tool: Tool = listedTool({
     name, isLsp: true, shouldDefer: true,
@@ -48,7 +47,7 @@ function makeLspTool(name: LspToolName): Tool {
     searchHint: LSP_SEARCH_HINTS[name],
     isEnabled: isLspToolMounted,
     isReadOnly: meta.isReadOnly,
-    isConcurrencySafe: (input: LspInput) => !writes(input),
+    isConcurrencySafe: (input: LspInput) => meta.isReadOnly(input),
     userFacingName: meta.userFacingName,
     getToolUseSummary: meta.getToolUseSummary,
     getActivityDescription: meta.getActivityDescription,
