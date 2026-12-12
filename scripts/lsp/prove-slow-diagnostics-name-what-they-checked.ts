@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
+import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { homedir, tmpdir } from 'node:os'
+import { basename, delimiter, dirname, isAbsolute, join, resolve } from 'node:path'
 import { noteProofSkip } from '../lib/captureDriver.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { toolVerdicts, type ToolCall } from '../lib/toolVerdicts.ts'
@@ -68,6 +69,29 @@ function check(label: string, ok: boolean, detail: string | undefined): void {
   if (!ok) failures++
   console.log(`[${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ` — ${(detail ?? 'no answer').slice(0, 900)} — ${FIX}`}`)
 }
+
+function installedRust(path: string) {
+  const compiler = Bun.which('rustc')
+  if (!compiler) return
+  const cargoHome = join(scratch, 'cargo')
+  const probe = (binary: string, args: string[], extra: NodeJS.ProcessEnv = {}): string => {
+    const env = { PATH: path, HOME: scratch, CARGO_HOME: cargoHome, RUSTUP_AUTO_INSTALL: '0', ...extra }
+    const run = spawnSync(binary, args, { cwd: scratch, env, encoding: 'utf8', timeout: 10_000, windowsHide: true })
+    return run.status === 0 ? run.stdout.trim() : ''
+  }
+  const root = probe(compiler, ['--print', 'sysroot'], {
+    RUSTUP_HOME: process.env.RUSTUP_HOME || join(homedir(), '.rustup'),
+    ...(process.env.RUSTUP_TOOLCHAIN ? { RUSTUP_TOOLCHAIN: process.env.RUSTUP_TOOLCHAIN } : {}),
+  })
+  if (!isAbsolute(root)) return
+  const bin = join(root, 'bin')
+  const executable = (name: string) => join(bin, process.platform === 'win32' ? `${name}.exe` : name)
+  const rustc = probe(executable('rustc'), ['--version'])
+  const cargo = probe(executable('cargo'), ['--version'])
+  if (!rustc || !cargo) return
+  return { name: `${basename(root)}: ${rustc}, ${cargo}`, env: { PATH: bin + delimiter + path, RUSTC: executable('rustc'), CARGO_HOME: cargoHome } }
+}
+
 const diagnostics = (...paths: string[]): ToolCall => ({ name: 'LspRead', input: { operation: 'diagnostics', paths } })
 const diagnosticsOf = (filePath: string): ToolCall => ({ name: 'LspRead', input: { operation: 'diagnostics', filePath } })
 const standIn = (extensions: string[], manner?: string): Record<string, unknown> => ({ command: 'node', args: manner === undefined ? [server] : [server, manner], extensionToLanguage: Object.fromEntries(extensions.map(extension => [extension, extension.slice(1)])) })
@@ -124,7 +148,7 @@ try {
   const checkProject = (path: string): ToolCall => ({ name: 'LspRead', input: { operation: 'check', paths: [path] } })
   const search = { name: 'ToolSearch', input: { query: 'select:LspRead,Transaction' } }
   const localBin = resolve(import.meta.dir, '../../node_modules/.bin')
-  const checkEnv = { PATH: `${localBin}${process.platform === 'win32' ? ';' : ':'}${process.env.PATH ?? ''}`, CARGO_NET_OFFLINE: 'true', CARGO_BUILD_JOBS: '1' }
+  const checkEnv = { PATH: localBin + delimiter + (process.env.PATH ?? ''), CARGO_NET_OFFLINE: 'true', CARGO_BUILD_JOBS: '1' }
   if (existsSync(join(localBin, process.platform === 'win32' ? 'tsc.cmd' : 'tsc'))) {
     const [, [denied]] = await toolVerdicts([{ calls: [search] }, { calls: [checkProject(types)] }], { cwd: project, argv: ['--sovereign', '--block-tools', 'Bash(tsc *)'], env: checkEnv })
     check('a Bash deny rule stops the project compiler even in sovereign mode', !!denied && /not run/i.test(denied.said) && /denied|refused|blocked|not allowed/i.test(denied.said) && !denied.said.includes('TS2322'), denied?.said)
@@ -147,7 +171,22 @@ try {
     check('filePath selects the red TypeScript child even with a green root', !!tsc && tsc.said.includes('tsc -p tsconfig.json --noEmit --pretty false') && tsc.said.includes('error: types/a.ts:2:14 tsc TS2322'), tsc?.said)
     check('a failed checker reaches the transaction as a red check', !!record && record.said.includes('tsc') && /RED|failed/.test(record.said), record?.said)
   } else noteProofSkip('workspace-diagnostics', 'tsc is not installed; the TypeScript project checker is not driven')
-  if (Bun.which('cargo') && Bun.which('rustc')) {
+  const broken = join(project, 'broken')
+  const cli = join(broken, 'node_modules', 'pyright', 'index.js')
+  mkdirSync(dirname(cli), { recursive: true })
+  writeFileSync(join(broken, 'pyrightconfig.json'), '{}')
+  writeFileSync(cli, 'console.error("discarded prefix" + ".".repeat(3000) + "compiler unavailable")\nconsole.error("choose a toolchain first")\nprocess.exitCode = 1\n')
+  const [, , [crash], [crashRecord]] = await toolVerdicts([
+    { calls: [search] },
+    { calls: [{ name: 'Write', input: { file_path: join(broken, 'changed.txt'), content: 'new' } }] },
+    { calls: [checkProject(broken)] },
+    { calls: [{ name: 'Transaction', input: { op: 'status' } }] },
+  ], { cwd: project, argv: ['--sovereign'], env: checkEnv })
+  const failure = crash?.said ?? ''
+  check('a failed checker without locations leads with failure and shows its last two lines instead of a clean count', failure.startsWith('Check failed.') && failure.includes('(exit 1)') && failure.includes('Last output') && /compiler unavailable\r?\nchoose a toolchain first/.test(failure) && !failure.includes('discarded prefix') && !failure.includes('0 error(s)'), failure)
+  check('the transaction is red even when the failed checker reported no locations', !!crashRecord && /pyright/i.test(crashRecord.said) && /RED|failed/.test(crashRecord.said), crashRecord?.said)
+  const toolchain = installedRust(checkEnv.PATH)
+  if (toolchain) {
     const rust = join(project, 'rust')
     for (const name of ['one', 'two']) {
       mkdirSync(join(rust, name, 'src'), { recursive: true })
@@ -157,9 +196,9 @@ try {
     writeFileSync(join(rust, 'one/src/lib.rs'), 'pub fn good() -> u32 { 1 }\n')
     writeFileSync(join(rust, 'two/src/lib.rs'), 'pub mod invoice;\n')
     writeFileSync(join(rust, 'two/src/invoice.rs'), 'pub fn wrong() -> u32 { "text" }\n')
-    const [, [cargo]] = await toolVerdicts([{ calls: [search] }, { calls: [checkProject(join(rust, 'one/Cargo.toml'))] }], { cwd: project, argv: ['--sovereign'], env: checkEnv })
-    check('Cargo from one member resolves a sibling module diagnostic from the workspace root', !!cargo && /cargo check --workspace --all-targets --message-format\\?=json/.test(cargo.said) && /error: rust\/two\/src\/invoice.rs:1:\d+ rustc E0308/.test(cargo.said), cargo?.said)
-  } else noteProofSkip('workspace-diagnostics', 'cargo or rustc is absent; the Rust project checker is not driven')
+    const [, [cargo]] = await toolVerdicts([{ calls: [search] }, { calls: [checkProject(join(rust, 'one/Cargo.toml'))] }], { cwd: project, argv: ['--sovereign'], env: { ...checkEnv, ...toolchain.env } })
+    check(`Cargo from one member resolves a sibling module diagnostic from the workspace root (${toolchain.name})`, !!cargo && /cargo check --workspace --all-targets --message-format\\?=json/.test(cargo.said) && /error: rust\/two\/src\/invoice.rs:1:\d+ rustc E0308/.test(cargo.said), cargo?.said)
+  } else noteProofSkip('workspace-diagnostics', 'no usable rustc and cargo in the selected Rust toolchain; the Cargo workspace diagnostic is not driven')
   const python = join(project, 'python')
   mkdirSync(python)
   writeFileSync(join(python, 'pyrightconfig.json'), '{"typeCheckingMode":"standard"}')
@@ -190,7 +229,7 @@ try {
     { calls: [{ name: 'Write', input: { file_path: join(project, 'other.txt'), content: 'new' } }, ...(cmake ? [{ name: 'Bash', input: { command: 'cmake -S cpp -B cpp/build' } }] : [])] },
     { calls: [{ name: 'LspRead', input: { operation: 'check', paths: roots } }] },
     { calls: [{ name: 'Transaction', input: { op: 'status' } }] },
-  ], { cwd: project, argv: ['--sovereign'], env: { ...checkEnv, GOPROXY: 'off', GOTOOLCHAIN: 'local', GOMAXPROCS: '2' } })
+  ], { cwd: project, argv: ['--sovereign'], env: { ...checkEnv, GOENV: 'off', GOPROXY: 'off', GOTOOLCHAIN: 'local', GOMAXPROCS: '2' } })
   const said = multiple?.said ?? ''
   check('Pyright JSON becomes a one-based diagnostic from a bundled or installed checker', /error: python\/wrong.py:1:\d+ Pyright reportAssignmentType/.test(said), said)
   check('the transaction records the Python type check', !!checks && /pyright/i.test(checks.said) && /RED|failed/.test(checks.said), checks?.said)
