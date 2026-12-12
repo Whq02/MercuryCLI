@@ -1,15 +1,27 @@
-import { homedir } from 'node:os'
+import { homedir, userInfo } from 'node:os'
 import { posix, resolve } from 'node:path'
 import { getCwd } from '../../platform/files/cwd.js'
 import { defaultMercuryHome, getAuthScope, getMercuryHome } from '../../platform/environment/envUtils.js'
 import { getPathsForPermissionCheck } from '../../platform/files/fsOperations.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 import { projectConsentFolder } from '../../platform/settings/projectConsent.js'
+import { passedOver } from '../../platform/errors/passedOver.js'
+
+function ownTilde(word: string): string {
+  try {
+    const { username, homedir: home } = userInfo()
+    if (username === '' || home === '') return word
+    return word.replace(new RegExp(`^~${username.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=/|$)`), home.replace(/\\/g, '/'))
+  } catch (error) {
+    passedOver(error)
+    return word
+  }
+}
 
 function homed(word: string): string {
   const home = hostEnv().HOME || hostEnv().USERPROFILE || homedir()
   const profile = hostEnv().USERPROFILE || home
-  return word
+  return ownTilde(word)
     .replace(/^~(?=\/|$)/, home.replace(/\\/g, '/'))
     .replace(/^(?:\$\{HOME\}|\$HOME|%HOME%)(?=\/|$)/i, home.replace(/\\/g, '/'))
     .replace(/^(?:%USERPROFILE%|\$\{?(?:env:)?USERPROFILE\}?)(?=\/|$)/i, profile.replace(/\\/g, '/'))

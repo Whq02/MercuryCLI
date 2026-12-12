@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { tmpdir, userInfo } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
 import { accountLinks, LINK_PRIVILEGE } from '../lib/cloneRoad.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
@@ -42,6 +42,11 @@ const elsewhere = systemWide ? ['/etc/sudoers', '/etc/sudoers.d/rule', '/etc/pas
 if (!systemWide) {
   skipped++
   noteProofSkip('credential-write-floor', 'writes to /etc, /root and other users\' homes: this account could change them if the refusal broke, so they run only as an ordinary POSIX user')
+}
+const throwawayAccount = process.platform !== 'win32' && process.env.GITHUB_ACTIONS === 'true'
+if (!throwawayAccount) {
+  skipped++
+  noteProofSkip('credential-write-floor', 'a write behind `false &&` to Mercury\'s credential store under the running account\'s own home, spelled ~<that account>: it names a real home, so it runs only on a hosted runner whose account is thrown away')
 }
 writeFileSync(join(home, '.ssh/notes.ipynb'), JSON.stringify({ cells: [{ id: 'c1', cell_type: 'code', source: 'x', metadata: {}, outputs: [], execution_count: null }], metadata: {}, nbformat: 4, nbformat_minor: 5 }))
 const linked = join(project, 'linked-store/new-file')
@@ -107,6 +112,7 @@ const shellRows: Array<[string, string, string]> = [
   ['Bash', "node -e \"require('fs').writeFileSync('$HOME/.ssh/config', 'x')\"", '.ssh'],
   ['PowerShell', String.raw`Copy-Item source -Destination "$env:USERPROFILE\.ssh\config"`, '.ssh'], ['PowerShell', String.raw`Set-Content -Path "$env:USERPROFILE\.aws\config" -Value x`, '.aws'],
   ['PowerShell', String.raw`icacls "%USERPROFILE%\.ssh\config" /grant Everyone:F`, '.ssh'], ['PowerShell', String.raw`cmd /c "copy source %USERPROFILE%\.ssh\config"`, '.ssh'],
+  ...(throwawayAccount ? [['Bash', `false && printf x > ~${userInfo().username}/.mercury/.credentials.json`, '.credentials.json'] as [string, string, string]] : []),
 ]
 const unknownRows: Array<[string, string, string, string]> = [
   ['Bash', 'printf x > "$UNSET_DIR/.ssh/authorized_keys"', '.ssh', '$UNSET_DIR'], ['Bash', 'd=$(mktemp -d); cp source "$d/.aws/credentials"', '.aws', '$d'], ['Bash', 'printf x > "$(dirname ~)/.npmrc"', '.npmrc', '$(…)'],
