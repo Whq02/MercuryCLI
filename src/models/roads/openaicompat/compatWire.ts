@@ -1,9 +1,5 @@
 import { nearestSupportedWireEffort } from '../../facts/pins/gptPins.js'
 import { kimiEffortsFor, kimiWireEffort } from '../../facts/pins/kimiPins.js'
-import {
-  deepseekAcceptsEffort,
-  DEEPSEEK_EFFORTS,
-} from '../../facts/pins/deepseekPins.js'
 import { EFFORT_STAMP_THINKING_OFF, type EffortWireFact } from '../../effort/effortStamp.js'
 import { mintConversationCacheKey } from '../../../platform/cache-clock/cacheDomain.js'
 
@@ -62,13 +58,8 @@ export function buildMoonshotExtras(args: LaneExtrasArgs): Record<string, unknow
   }
 }
 
-export function buildDeepseekExtras(args: LaneExtrasArgs): Record<string, unknown> {
-  const wireEffort =
-    args.effortValue !== undefined
-      ? deepseekAcceptsEffort(args.wireModel, args.effortValue)
-        ? args.effortValue
-        : nearestSupportedWireEffort(args.effortValue, [...DEEPSEEK_EFFORTS])
-      : undefined
+export function buildDeepseekExtras(args: LaneExtrasArgs, vocabulary: readonly string[]): Record<string, unknown> {
+  const wireEffort = args.effortValue !== undefined ? nearestSupportedWireEffort(args.effortValue, vocabulary) : undefined
   return {
     thinking: { type: args.thinkingEnabled ? 'enabled' : 'disabled' },
     ...(args.thinkingEnabled && wireEffort !== undefined

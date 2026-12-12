@@ -67,7 +67,7 @@ export interface ProviderCapabilities {
     outputMax?: number
   }
   deepseekLiveContextWindow(normalizedId: string): number | undefined
-  deepseekModelFacts(normalizedId: string): { outputMax?: number; images?: boolean } | undefined
+  deepseekModelFacts(normalizedId: string): { outputMax?: number; images?: boolean; efforts?: readonly string[]; defaultEffort?: string } | undefined
   meliousListedModel(model: string): { reasoning?: boolean; reasoningType?: string; images?: boolean } | undefined
   orcarouterListedModel(model: string): {
     contextWindow?: number

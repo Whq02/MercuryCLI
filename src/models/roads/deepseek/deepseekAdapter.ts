@@ -2,6 +2,7 @@ import { getCachedProviderDiscovery, primeDeepseekDiscovery } from '../providerD
 import {
   DEEPSEEK_DISPLAY_PINS,
   DEEPSEEK_EFFORTS,
+  deepseekEfforts,
   deepseekCurrentModelId,
 } from '../../facts/pins/deepseekPins.js'
 import { deepseekCatalogueRows } from './deepseekCatalogue.js'
@@ -39,7 +40,7 @@ function deepseekLiveCatalogue(): { entries: ProviderCatalogueEntry[]; fetchedAt
       displayLabel: row.displayName,
       modelClass: 'deepseek' as const,
       ...(row.contextWindow !== undefined ? { contextWindow: row.contextWindow } : {}),
-      efforts: [...DEEPSEEK_EFFORTS],
+      efforts: [...deepseekEfforts(row.id, row.efforts)],
       roles: ALL_ROLES,
     })),
   }

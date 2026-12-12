@@ -52,7 +52,7 @@ import { sessionThinkingEnabled } from '../effort/thinking.js'
 import { isQwenModelId, qwenDefaultEffort, qwenDisplayPin, qwenEffortSteps } from './pins/qwenPins.js'
 import {
   deepseekDisplayPin,
-  DEEPSEEK_EFFORTS,
+  deepseekEfforts,
   isDeepseekModelId,
 } from './pins/deepseekPins.js'
 import { isHuggingfaceModelId } from './pins/huggingfacePins.js'
@@ -347,6 +347,7 @@ type EffortVocabularyView =
         | 'gpt-known-empty'
         | 'glm'
         | 'kimi'
+        | 'deepseek'
         | 'xai'
         | 'meta'
         | 'mistral'
@@ -422,7 +423,11 @@ function baseEffortVocabularyFor(model: string): EffortVocabularyView {
       : { kind: 'none', source: 'kimi' }
   }
   if (isDeepseekModelId(model) || route === 'deepseek') {
-    return { kind: 'provider', source: 'deepseek', vocabulary: [...DEEPSEEK_EFFORTS], thinkingGated: true }
+    const facts = deepseekModelFacts(normalizeForEnginePins(model))
+    const vocabulary = deepseekEfforts(model, facts?.efforts)
+    return vocabulary.length > 0
+      ? { kind: 'provider', source: 'deepseek', vocabulary, defaultEffort: facts?.defaultEffort, thinkingGated: true }
+      : { kind: 'none', source: 'deepseek' }
   }
   if (isXaiModelId(model) || route === 'xai') {
     const facts = xaiModelFacts(model)
@@ -1231,7 +1236,7 @@ function modalitiesAdmitImages(modalities: readonly string[] | undefined): boole
 function catalogueDeclaresImages(model: string, route: CallModelRoute): boolean {
   switch (route) {
     case 'deepseek':
-      return deepseekModelFacts(normalizeForEnginePins(model))?.images ?? true
+      return deepseekModelFacts(normalizeForEnginePins(model))?.images ?? false
     case 'xai':
       return xaiModelFacts(model)?.images === true
     case 'meta':

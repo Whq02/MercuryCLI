@@ -1,4 +1,5 @@
 import { getApiFetch, getProxyFetchOptions } from '../../../platform/network/proxy.js'
+import { isRankedWireEffort } from '../../facts/pins/gptPins.js'
 import { getUserAgent } from '../requestHeaders.js'
 import { credentialFingerprint } from '../../sign-in/account-ledger/credentialIdentity.js'
 import { fetchWithProviderDeadline } from '../fetchDeadline.js'
@@ -26,6 +27,8 @@ export interface DeepseekLiveModel {
   contextWindow?: number
   outputMax?: number
   images?: boolean
+  efforts?: readonly string[]
+  defaultEffort?: string
 }
 
 function str(v: unknown): string | undefined {
@@ -42,6 +45,12 @@ export function decodeDeepseekModel(raw: unknown): DeepseekLiveModel | undefined
   if (!id) return undefined
   const ownedBy = str(r.owned_by)
   const displayName = str(r.name) ?? str(r.display_name)
+  const effort = r.effort && typeof r.effort === 'object' ? r.effort as Record<string, unknown> : undefined
+  const levels = effort?.supported_levels
+  const efforts = Array.isArray(levels) && levels.every(level => typeof level === 'string')
+    ? [...new Set(levels.filter(level => level !== 'none' && isRankedWireEffort(level)))]
+    : undefined
+  const defaultEffort = str(effort?.default_level)
   const contextWindow = capacity(r.context_window)
   const outputMax = capacity(r.max_output_tokens)
   const images = Array.isArray(r.input_modalities) && r.input_modalities.every(value => typeof value === 'string')
@@ -54,6 +63,8 @@ export function decodeDeepseekModel(raw: unknown): DeepseekLiveModel | undefined
     ...(contextWindow !== undefined ? { contextWindow } : {}),
     ...(outputMax !== undefined ? { outputMax } : {}),
     ...(images !== undefined ? { images } : {}),
+    ...(efforts !== undefined ? { efforts } : {}),
+    ...(defaultEffort && efforts?.includes(defaultEffort) ? { defaultEffort } : {}),
   }
 }
 

@@ -1,4 +1,4 @@
-import { getCachedDeepseekCatalogue } from './deepseekCatalogue.js'
+import { getCachedDeepseekCatalogue, deepseekLiveModel } from './deepseekCatalogue.js'
 import { apiErrorMessage } from '../openaicompat/chat-call-model/faults.js'
 import { API_ERROR_MESSAGE_PREFIX } from '../../../engine/requests/apiErrorRows.js'
 import { readCatalogueIfPending } from '../catalogueOnDemand.js'
@@ -11,7 +11,7 @@ import {
 import { buildDeepseekExtras } from '../openaicompat/compatWire.js'
 import { configuredProviderKeyCommand, providerKeyCommandFailure, recoverProviderKeyCommand } from '../providerKeyCommand.js'
 import { deepseekChatCompletionsUrl, resolveDeepseekApiKey } from './deepseekAccounts.js'
-import { deepseekCurrentModelId } from '../../facts/pins/deepseekPins.js'
+import { deepseekCurrentModelId, deepseekEfforts } from '../../facts/pins/deepseekPins.js'
 
 const deepseekLaneProfile: CompatLaneProfile = {
   lane: 'deepseek',
@@ -35,7 +35,7 @@ const deepseekLaneProfile: CompatLaneProfile = {
     'the DeepSeek balance is exhausted — top up the account, then retry; /model picks another model meanwhile.',
   requestUrl: () => deepseekChatCompletionsUrl(),
   wireModelId: modelId => deepseekCurrentModelId(modelId),
-  buildExtras: buildDeepseekExtras,
+  buildExtras: args => buildDeepseekExtras(args, deepseekEfforts(args.wireModel, deepseekLiveModel(args.wireModel)?.efforts)),
   keepsReasoningHistory: (_wireModel, thinkingEnabled) => thinkingEnabled === true,
 }
 

@@ -188,6 +188,14 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
         check(`a session saved on ${name} runs as deepseek-flash and is answered`, ran.exit === 0 && ran.session === 'deepseek-flash' && ran.answer === 'deepseek-flash answers', `exit ${ran.exit}, session ${ran.session}, answer ${JSON.stringify(ran.answer)}; ${ran.stderr.slice(-300)}`)
         check(`the discontinued name ${name} is not sent to DeepSeek`, ran.sent.length > 0 && ran.sent.every(model => model === 'deepseek-flash'), `sent: ${ran.sent.join(', ')}`)
       }
+      const levels: unknown[] = []
+      const offered = await provider((req, raw) => {
+        if (req.method === 'GET') return json({ data: [{ id: 'deepseek-v4-pro', effort: { supported_levels: ['low'], default_level: 'low' } }] })
+        levels.push(bodyOf(raw).reasoning_effort)
+        return chat('deepseek-v4-pro', 'done')
+      })
+      const limited = await run('deepseek-v4-pro', ['--effort', 'max', 'say done'], { DEEPSEEK_API_KEY: 'proof-key-deepseek-not-real', MERCURY_DEEPSEEK_API_BASE: offered })
+      check('DeepSeek sends only an effort the account lists, even on a pinned model', limited.exit === 0 && levels.length > 0 && levels.every(level => level === 'low'), JSON.stringify(levels))
       const kept = await saved('deepseek-v4-pro')
       check('a name DeepSeek still serves is sent as it is', kept.exit === 0 && kept.sent.every(model => model === 'deepseek-v4-pro') && kept.answer === 'deepseek-v4-pro answers', `sent: ${kept.sent.join(', ')}`)
     },

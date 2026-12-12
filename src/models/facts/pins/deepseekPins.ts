@@ -5,7 +5,7 @@ export function isDeepseekModelId(model: string): boolean {
   return m === 'deepseek' || (m.startsWith('deepseek-') && !isMistralModelId(m))
 }
 
-export const DEEPSEEK_EFFORTS: ReadonlySet<string> = new Set(['low', 'high', 'max'])
+export const DEEPSEEK_EFFORTS: readonly string[] = ['low', 'high', 'max']
 
 export const DEEPSEEK_RETIRED_ALIASES: ReadonlyMap<string, string> = new Map([['deepseek-v4-flash', 'deepseek-flash'], ['deepseek-v4-flash-vision-exp', 'deepseek-flash'], ['deepseek-chat', 'deepseek-flash'], ['deepseek-reasoner', 'deepseek-flash']])
 
@@ -17,8 +17,8 @@ export function deepseekCurrentModelId(id: string): string {
   return deepseekRetiredAliasTarget(id) ?? id
 }
 
-export function deepseekAcceptsEffort(model: string, effort: string): boolean {
-  return isDeepseekModelId(model) && DEEPSEEK_EFFORTS.has(effort)
+export function deepseekEfforts(model: string, served?: readonly string[]): readonly string[] {
+  return served ?? (deepseekDisplayPin(model) ? DEEPSEEK_EFFORTS : [])
 }
 
 export interface DeepseekDisplayPin {

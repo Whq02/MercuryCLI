@@ -167,11 +167,12 @@ DeepSeek's rows come from its live model list. With a DeepSeek key present,
 Mercury reads the provider's models endpoint when the picker composes its
 rows (never without a key, and never while catalogue traffic is switched
 off) and paints the ids the list names, the group line saying how many are
-live. The list states ids only, so a listed id keeps the label, window and
-prices recorded from the pricing page, and an id the page has not recorded
-paints under its own name at the conservative window Mercury budgets for an
-unrecorded id; while the list is unreachable the recorded rows stand in
-with their date.
+live. The [model list](https://api-docs.deepseek.com/api/list-models) can
+also give a name, context window, output limit, input types and reasoning
+levels with a default. When present those details take precedence over the
+recorded ones. A new id gets no invented image support or effort levels.
+When the list cannot be read the recorded rows stand in with their date;
+a list that answers with no models offers none.
 
 `/logins xai` connects a Grok subscription sign-in (SuperGrok / X Premium) beside the API key, with the subscription selected by default; a subscription lists, chats and reads its included weekly pool on cli-chat-proxy.grok.com, while an API key stays on api.x.ai.
 
