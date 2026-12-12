@@ -79,6 +79,10 @@ async function removeMapping(saved: ReturnType<typeof savedMapping>): Promise<St
   }
 }
 
+export function rememberedPhoneReach(folder: string): string | null {
+  return savedMapping(folder).get()?.address ?? null
+}
+
 export async function closePhoneReach(folder: string): Promise<string | void> {
   const result = await removeMapping(savedMapping(folder))
   if (result.state === 'off') return
