@@ -6,7 +6,7 @@ export const PROVIDER_MODEL_PAGES: Readonly<Record<string, string>> = {
   xai: 'https://docs.grok.com/developers/models',
   meta: 'https://dev.meta.ai/docs/models',
   zai: 'https://docs.z.ai/guides/overview/overview',
-  moonshot: 'https://platform.kimi.ai/docs/introduction',
+  moonshot: 'https://platform.kimi.ai/docs/models',
   deepseek: 'https://api-docs.deepseek.com/quick_start/pricing/',
   gemini: 'https://aistudio.google.com/docs/models',
   mistral: 'https://docs.mistral.ai/models',

@@ -141,7 +141,7 @@ export function cachedLiveIds(env: NodeJS.ProcessEnv = hostEnv()): ReadonlySet<s
   return ids
 }
 
-export function moonshotLiveDynamicToolSupport(model: string, env: NodeJS.ProcessEnv = hostEnv()): boolean | undefined {
+function moonshotListedModel(model: string, env: NodeJS.ProcessEnv): MoonshotLiveModel | undefined {
   const identity = memoisedIdentity(env)
   if (identity === 'none') return undefined
   const snapshot = catalogueCache.get(identity)
@@ -151,9 +151,23 @@ export function moonshotLiveDynamicToolSupport(model: string, env: NodeJS.Proces
   for (const id of [wanted, unprefixed]) {
     if (id === undefined || id === '') continue
     const live = snapshot.models.find(row => row.id.trim().toLowerCase() === id)
-    if (live !== undefined) return live.supportsDynamicTools
+    if (live !== undefined) return live
   }
   return undefined
+}
+
+export function moonshotLiveDynamicToolSupport(model: string, env: NodeJS.ProcessEnv = hostEnv()): boolean | undefined {
+  return moonshotListedModel(model, env)?.supportsDynamicTools
+}
+
+function listedWindow(model: MoonshotLiveModel): number | undefined {
+  const ceiling = kimiPlanPin(model.id)?.contextWindow
+  return ceiling !== undefined && model.contextWindow !== undefined ? Math.min(ceiling, model.contextWindow) : model.contextWindow
+}
+
+export function moonshotLiveContextWindow(model: string): number | undefined {
+  const row = moonshotListedModel(model, hostEnv())
+  return row && listedWindow(row)
 }
 
 bindKimiDynamicToolSupport(model => moonshotLiveDynamicToolSupport(model))
@@ -279,7 +293,7 @@ export function moonshotCatalogueRows(env: NodeJS.ProcessEnv = hostEnv()): { row
     if (id === '' || taken.has(id)) continue
     taken.add(id)
     const pin = kimiDisplayPin(id)
-    const contextWindow = kimiPlanPin(id)?.contextWindow ?? model.contextWindow ?? pin?.contextWindow
+    const contextWindow = listedWindow(model) ?? pin?.contextWindow
     const observed = served.find(record => record.requested === id && record.served !== id)
     rows.push({
       id,
@@ -290,7 +304,12 @@ export function moonshotCatalogueRows(env: NodeJS.ProcessEnv = hostEnv()): { row
       ...(observed !== undefined ? { servedAs: { id: observed.served, displayName: kimiShortName(observed.served) ?? observed.served } } : {}),
     })
   }
-  return { rows: baseAliasLeads(rows), source: { kind: 'live', count: rows.length, fetchedAtMs: snapshot.fetchedAtMs } }
+  const ranked = baseAliasLeads(rows)
+  if (snapshot.source !== 'kimi-oauth' && ranked[0]?.id === 'kimi-k3') {
+    const flagship = ranked.findIndex(row => row.id === KIMI_DISPLAY_PINS[0]?.id)
+    if (flagship > 0) ranked.unshift(...ranked.splice(flagship, 1))
+  }
+  return { rows: ranked, source: { kind: 'live', count: rows.length, fetchedAtMs: snapshot.fetchedAtMs } }
 }
 
 export function moonshotCatalogueSourceWords(env: NodeJS.ProcessEnv = hostEnv()): string | undefined {

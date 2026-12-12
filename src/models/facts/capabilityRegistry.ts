@@ -66,6 +66,7 @@ export interface ProviderCapabilities {
     contextWindow?: number
     outputMax?: number
   }
+  moonshotLiveContextWindow(normalizedId: string): number | undefined
   deepseekLiveContextWindow(normalizedId: string): number | undefined
   deepseekModelFacts(normalizedId: string): { outputMax?: number; images?: boolean; efforts?: readonly string[]; defaultEffort?: string } | undefined
   meliousListedModel(model: string): { reasoning?: boolean; reasoningType?: string; images?: boolean } | undefined

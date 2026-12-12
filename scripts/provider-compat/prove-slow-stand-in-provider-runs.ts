@@ -720,6 +720,37 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
         [a, b].every(body => JSON.stringify(body.input?.[1] ?? '').includes('Scratchpad directory:')) && !isDeepStrictEqual(a.input?.[1], b.input?.[1]), detail)
     },
   },
+  'kimi-key-and-plan': {
+    hint: 'the key and Coding Plan have distinct defaults, limits and retirement dates',
+    async prove(check) {
+      const sent: string[] = []
+      const base = await provider((request, raw, path) => {
+        if (request.method === 'GET') return path.startsWith('/code/')
+          ? json({ data: [{ id: 'k3', context_length: 128_000 }] })
+          : json({ data: [{ id: 'kimi-k3' }, { id: 'kimi-k3.1-pro' }] })
+        const model = String(bodyOf(raw).model)
+        sent.push(model)
+        return chat(model, 'done')
+      })
+      const key = { MOONSHOT_API_KEY: 'proof-key-moonshot-not-real', MERCURY_MOONSHOT_API_BASE: `${base}/api` }
+      await run('kimi', ['say done'], key)
+      const older = await run('kimi-k3', ['say done'], key)
+      check('Kimi prefers 3.1 Pro on a key without changing an explicit K3', sent.join() === 'kimi-k3.1-pro,kimi-k3' && !older.stdout.includes('2026-12-18'), sent.join())
+      const made = world()
+      const config = made.env.MERCURY_CONFIG_DIR!
+      writeFileSync(join(config, '.sign-ins.json'), JSON.stringify({ version: 1, signIns: { moonshot: { kind: 'oauth', at: Date.now() } } }))
+      writeFileSync(join(config, '.moonshot-auth.json'), JSON.stringify({ version: 1, region: 'global', tokens: { accessToken: 'fixture-access', refreshToken: 'fixture-refresh', accessTokenExpiresAtMs: Date.now() + 86_400_000 } }), { mode: 0o600 })
+      const env = { MERCURY_MOONSHOT_CODING_BASE: `${base}/code` }
+      const listed = await fixtureCli([
+        { kind: 'tool_use', name: 'Inspect', id: 'list', input: { ref: 'mercury://models' } },
+        { kind: 'text', text: 'done' },
+      ], ['run', '--model', FIXTURE_MODEL, '--allowed-tools', 'Inspect', '--sovereign', '--format', 'rows', 'list models'], { env: { ...env, MERCURY_CONFIG_DIR: config } })
+      const page = listed.api.messageRequests().at(-1)?.raw ?? ''
+      check('the smaller window the Coding Plan offers wins', /  k3  K3[^\\]*128k window/.test(page), page.match(/  k3  K3.{0,110}/)?.[0])
+      const code = await run('kimi-k3', ['say done'], env, { world: made })
+      check('the Code K3 row still runs under its own id and names its retirement date', code.exit === 0 && sent.at(-1) === 'k3' && code.rows.some(row => String(row.text).includes('2026-12-18')), sent.join())
+    },
+  },
   'kimi-for-coding-effort': {
     hint: 'the levels kimi-for-coding takes are pinned in src/models/facts/pins/kimiPins.ts and put on the wire by buildMoonshotExtras in src/models/roads/openaicompat/compatWire.ts',
     async prove(check) {

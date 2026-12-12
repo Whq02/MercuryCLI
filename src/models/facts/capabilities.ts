@@ -877,8 +877,9 @@ function baseResolveContextWindow(
     })
   }
 
-  if (carrierRoute === 'deepseek') {
-    const window = providerCapabilities()?.deepseekLiveContextWindow(normalizeForEnginePins(model))
+  if (carrierRoute === 'moonshot' || carrierRoute === 'deepseek') {
+    const id = normalizeForEnginePins(model)
+    const window = carrierRoute === 'moonshot' ? providerCapabilities()?.moonshotLiveContextWindow(id) : providerCapabilities()?.deepseekLiveContextWindow(id)
     if (window !== undefined) return finish({ effectiveWindow: is1mContextDisabled() ? Math.min(window, MODEL_CONTEXT_WINDOW_DEFAULT) : window, source: 'live-current', catalogueCurrent: window })
   }
   if (isXaiModelId(model)) {

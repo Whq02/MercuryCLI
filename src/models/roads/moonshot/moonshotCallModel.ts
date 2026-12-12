@@ -5,7 +5,7 @@ import {
 } from '../openaicompat/compatChatCallModel.js'
 import { buildMoonshotExtras } from '../openaicompat/compatWire.js'
 import { toolDeclarationRowAsTools } from '../zai/zaiCodec.js'
-import { KIMI_PRESERVED_THINKING_MODELS } from '../../facts/pins/kimiPins.js'
+import { KIMI_PRESERVED_THINKING_MODELS, kimiDisplayPin } from '../../facts/pins/kimiPins.js'
 import { configuredProviderKeyCommand, providerKeyCommandFailure, recoverProviderKeyCommand } from '../providerKeyCommand.js'
 import {
   moonshotChatCompletionsUrl,
@@ -56,6 +56,8 @@ const moonshotLaneProfile: CompatLaneProfile = {
   toolDeclarationRow: toolDeclarationRowAsTools,
 }
 
+const retirementNotices = new Set<string>()
+
 export async function* moonshotCallModel(params: CallModelParams): CallModelStream {
   if (params.signal.aborted) return
   if (moonshotDispatchSource() !== undefined) {
@@ -70,9 +72,12 @@ export async function* moonshotCallModel(params: CallModelParams): CallModelStre
       yield* compatChatCallModel({ ...moonshotLaneProfile, leadingNotes: [qualification.note] }, params)
       return
     }
-    if (qualification.modelId !== asked) {
-      const served = qualification.modelId
-      yield* compatChatCallModel({ ...moonshotLaneProfile, wireModelId: () => served }, params)
+    const served = qualification.modelId
+    const retirement = kimiDisplayPin(served)?.retirement
+    const notice = retirement && !retirementNotices.has(served) ? `Kimi lists ${retirement} for retirement of ${served}. Use /model to choose a newer model.` : undefined
+    if (notice) retirementNotices.add(served)
+    if (notice || served !== asked) {
+      yield* compatChatCallModel({ ...moonshotLaneProfile, wireModelId: () => served, ...(notice ? { leadingNotes: [notice] } : {}) }, params)
       return
     }
   }

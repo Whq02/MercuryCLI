@@ -71,8 +71,9 @@ function glmPinnedDefault(): BareFamilyWordRow | undefined {
 }
 
 function kimiPinnedDefault(): BareFamilyWordRow | undefined {
-  const { KIMI_DISPLAY_PINS } = require('../facts/pins/kimiPins.js') as typeof import('../facts/pins/kimiPins.js')
-  const pin = KIMI_DISPLAY_PINS[0]
+  const { KIMI_DISPLAY_PINS, KIMI_PLAN_PINS } = require('../facts/pins/kimiPins.js') as typeof import('../facts/pins/kimiPins.js')
+  const { moonshotDispatchSource } = require('../roads/moonshot/moonshotAccounts.js') as typeof import('../roads/moonshot/moonshotAccounts.js')
+  const pin = moonshotDispatchSource() === 'kimi-oauth' ? KIMI_PLAN_PINS[0] : KIMI_DISPLAY_PINS[0]
   return pin === undefined ? undefined : { id: pin.id, displayName: pin.displayName }
 }
 

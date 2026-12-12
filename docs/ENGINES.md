@@ -741,8 +741,9 @@ setting beside a quota increase.
 Moonshot's default, picker and specialist choices follow the account's live
 model list. An API key reads the platform list; a Kimi sign-in reads its
 region's coding list with the same credential used for chat. The newest
-creation time leads, with provider order preserved when times are absent
-or equal. A successful empty list shows no row. With no fetched list,
+creation time leads. On a key `kimi` prefers `kimi-k3.1-pro` over `kimi-k3`
+when both are offered and uses the newer row as its known fallback. An
+explicit K3 choice stays K3. A successful empty list shows no row. With no fetched list,
 the recorded rows stand in with their observation date. An id missing from
 a fetched list is refused before chat, with the account label and available
 ids; an unreachable catalogue permits a named id with an explicit note.
@@ -760,7 +761,11 @@ window and `k3-256k` a 262,144-token window, all with the same dial and
 default `high`. A Kimi sign-in's `kimi-for-coding` is K2.8 Preview, with the
 1,048,576-token window and the same dial at default `max`, and
 `kimi-for-coding-highspeed` is K2.7 Code Highspeed, with a 262,144-token
-window and no dial (the Kimi Code models page as recorded on 2026-12-09).
+window and no dial. A smaller window reported by the plan takes precedence.
+[Kimi Code](https://www.kimi.com/code/docs/en/kimi-code/models.html) lists
+December 18, 2026 for retirement of `k3` and `k3-256k`, not the API-key id
+`kimi-k3`. [Kimi's API list](https://platform.kimi.ai/docs/models) dates K2
+retirement to late December 2026. Both pages read **2026-12-12**.
 
 Kimi models whose live catalogue declares dynamic-tool support use the
 end-of-messages deferral form: admitted schemas append as system tool rows,

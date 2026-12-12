@@ -34,6 +34,7 @@ export interface KimiDisplayPin {
   displayName: string
   observedAt: string
   source?: string
+  retirement?: string
   contextWindow?: number
   outputMax?: number
   efforts?: readonly string[]
@@ -72,7 +73,8 @@ export const KIMI_PLAN_PINS: readonly KimiDisplayPin[] = [
   {
     id: 'k3',
     displayName: 'K3',
-    observedAt: '2026-10-31',
+    observedAt: '2026-12-12',
+    retirement: '2026-12-18',
     source: KIMI_CODE_MODELS_PAGE,
     contextWindow: 1_048_576,
     efforts: K3_SERIES_EFFORTS,
@@ -82,7 +84,8 @@ export const KIMI_PLAN_PINS: readonly KimiDisplayPin[] = [
   {
     id: 'k3-256k',
     displayName: 'K3 256K',
-    observedAt: '2026-10-31',
+    observedAt: '2026-12-12',
+    retirement: '2026-12-18',
     source: KIMI_CODE_MODELS_PAGE,
     contextWindow: 262_144,
     efforts: K3_SERIES_EFFORTS,
@@ -111,6 +114,20 @@ export const KIMI_PLAN_PINS: readonly KimiDisplayPin[] = [
 
 export const KIMI_DISPLAY_PINS: readonly KimiDisplayPin[] = [
   {
+    id: 'kimi-k3.1-pro',
+    displayName: 'Kimi K3.1 Pro',
+    observedAt: '2026-12-12',
+    source: KIMI_PRICING_PAGE,
+    contextWindow: 1_048_576,
+    outputMax: 1_048_576,
+    efforts: K3_SERIES_EFFORTS,
+    defaultEffort: 'max',
+    thinking: 'always-on',
+    costInPerMtok: 2,
+    costOutPerMtok: 10,
+    cachedInPerMtok: 0.2,
+  },
+  {
     id: 'kimi-k3',
     displayName: 'Kimi K3',
     observedAt: '2026-12-09',
@@ -123,20 +140,6 @@ export const KIMI_DISPLAY_PINS: readonly KimiDisplayPin[] = [
     costInPerMtok: 3,
     costOutPerMtok: 15,
     cachedInPerMtok: 0.3,
-  },
-  {
-    id: 'kimi-k3.1-pro',
-    displayName: 'Kimi K3.1 Pro',
-    observedAt: '2026-12-09',
-    source: KIMI_PRICING_PAGE,
-    contextWindow: 1_048_576,
-    outputMax: 1_048_576,
-    efforts: K3_SERIES_EFFORTS,
-    defaultEffort: 'max',
-    thinking: 'always-on',
-    costInPerMtok: 2,
-    costOutPerMtok: 10,
-    cachedInPerMtok: 0.2,
   },
   {
     id: 'kimi-k3.1-pro-highspeed',
@@ -155,7 +158,8 @@ export const KIMI_DISPLAY_PINS: readonly KimiDisplayPin[] = [
   {
     id: 'kimi-k2.7-code',
     displayName: 'Kimi K2.7 Code',
-    observedAt: '2026-12-09',
+    observedAt: '2026-12-12',
+    retirement: 'late December 2026',
     source: KIMI_PRICING_PAGE,
     contextWindow: 262_144,
     thinking: 'always-on',
@@ -166,7 +170,8 @@ export const KIMI_DISPLAY_PINS: readonly KimiDisplayPin[] = [
   {
     id: 'kimi-k2.7-code-highspeed',
     displayName: 'Kimi K2.7 Code Highspeed',
-    observedAt: '2026-12-09',
+    observedAt: '2026-12-12',
+    retirement: 'late December 2026',
     source: KIMI_PRICING_PAGE,
     contextWindow: 262_144,
     thinking: 'always-on',
@@ -177,7 +182,8 @@ export const KIMI_DISPLAY_PINS: readonly KimiDisplayPin[] = [
   {
     id: 'kimi-k2.6',
     displayName: 'Kimi K2.6',
-    observedAt: '2026-12-09',
+    observedAt: '2026-12-12',
+    retirement: 'late December 2026',
     source: KIMI_PRICING_PAGE,
     contextWindow: 262_144,
     thinking: 'opt-in',

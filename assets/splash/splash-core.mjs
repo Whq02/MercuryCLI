@@ -215,8 +215,8 @@ const MODEL_NAMES = {
   "deepseek-v4-flash-vision-exp": "DeepSeek V4.1 Flash",
   "deepseek-chat": "DeepSeek V4.1 Flash",
   "deepseek-reasoner": "DeepSeek V4.1 Flash",
-  "kimi-k3": "Kimi K3",
   "kimi-k3.1-pro": "Kimi K3.1 Pro",
+  "kimi-k3": "Kimi K3",
   "kimi-k3.1-pro-highspeed": "Kimi K3.1 Pro Highspeed",
   "kimi-k2.7-code": "Kimi K2.7 Code",
   "kimi-k2.7-code-highspeed": "Kimi K2.7 Code Highspeed",
@@ -241,7 +241,7 @@ const MODEL_NAMES = {
   "best": "Opus 5.5",
   "grok": "Grok 4.7",
   "deepseek": "DeepSeek V4 Pro",
-  "kimi": "Kimi K3",
+  "kimi": "Kimi K3.1 Pro",
   "glm": "GLM-5.4",
 }
 

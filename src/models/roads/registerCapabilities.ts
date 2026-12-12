@@ -73,6 +73,10 @@ function createDefaultProviderCapabilities(): ProviderCapabilities {
       const { qwenModelFacts } = require('./qwen/qwenCatalogue.js') as typeof import('./qwen/qwenCatalogue.js')
       return qwenModelFacts(model)
     },
+    moonshotLiveContextWindow(normalizedId: string) {
+      const { moonshotLiveContextWindow } = require('./moonshot/moonshotCatalogue.js') as typeof import('./moonshot/moonshotCatalogue.js')
+      return moonshotLiveContextWindow(normalizedId)
+    },
     deepseekLiveContextWindow(normalizedId: string) {
       const { deepseekLiveModel } = require('./deepseek/deepseekCatalogue.js') as typeof import('./deepseek/deepseekCatalogue.js')
       return deepseekLiveModel(normalizedId)?.contextWindow
