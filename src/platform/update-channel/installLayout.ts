@@ -1206,6 +1206,16 @@ export function keptNativeCommand(roots: LayoutRoots): string | null {
   }
 }
 
+export function foreignNativeCommand(roots: LayoutRoots): string | null {
+  try {
+    const seen = readNativeCommand(roots)
+    return seen.state === 'foreign' ? seen.path : null
+  } catch (error) {
+    passedOver(error)
+    return null
+  }
+}
+
 function foreignMembers(roots: LayoutRoots, native: NativeCommandState): Array<[path: string, words: string]> {
   if (native.state === 'foreign') return [[native.path, `${native.path} is not Mercury's and is left as found; cmd runs it for the word mercury before ${roots.shimPath}`]]
   if (native.state !== 'kept') return []

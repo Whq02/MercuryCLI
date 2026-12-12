@@ -6,7 +6,7 @@ import { flagEnv } from '../substrate/flagRegistry.js'
 import { subprocessEnv } from '../processes/subprocessEnv.js'
 import { whichSync, resolveExecutable } from '../processes/which.js'
 import { stripExtendedLengthPrefix } from '../files/windowsPaths.js'
-import { pathEntryEquals, readCurrentVersion, resolveLayoutRoots, type LayoutRoots } from './installLayout.js'
+import { foreignNativeCommand, pathEntryEquals, readCurrentVersion, resolveLayoutRoots, type LayoutRoots } from './installLayout.js'
 import { isNpmWrapperCommand, isSourceCheckout, resolveInstallProvenance, type InstallProvenanceV1 } from './installProvenance.js'
 import { comparePrivateVersions, parsePrivateVersion } from './channelCore.js'
 import { passedOver } from '../errors/passedOver.js'
@@ -137,10 +137,17 @@ export function commandOnPath(roots: LayoutRoots, resolveCommand: (name: string)
   const raw = resolveCommand('mercury')
   if (raw === null) return { state: 'absent' }
   const resolved = roots.isWindows ? stripExtendedLengthPrefix(raw) : raw
-  const members = [roots.shimPath, ...(roots.shimSetPaths ?? [])]
+  const foreign = roots.isWindows ? foreignNativeCommand(roots) : null
+  const members = [roots.shimPath, ...(roots.shimSetPaths ?? [])].filter(member => foreign === null || !sameFile(member, foreign, true))
   return members.some(member => sameFile(member, resolved, roots.isWindows))
     ? { state: 'stable', resolved }
     : { state: 'other', resolved, npmWrapper: isNpmWrapperCommand(resolved, roots.isWindows) }
+}
+
+export function foreignNativeOnPath(roots: LayoutRoots, found: CommandOnPath): string | null {
+  if (found.state !== 'other' || !roots.isWindows) return null
+  const foreign = foreignNativeCommand(roots)
+  return foreign !== null && sameFile(foreign, found.resolved, true) ? found.resolved : null
 }
 
 export function npmWrapperOnPath(found: CommandOnPath): string | null {
@@ -172,9 +179,11 @@ function ownCommandWord(facts: OwnCommandFacts): string {
 }
 
 function ownCommand(roots: LayoutRoots, provenanceKind: string, resolveCommand: (name: string) => string | null = whichSync): string {
+  const found = commandOnPath(roots, resolveCommand)
+  if (provenanceKind === 'managed' && foreignNativeOnPath(roots, found) !== null) return basename(roots.shimPath)
   return ownCommandWord({
     provenanceKind,
-    found: commandOnPath(roots, resolveCommand),
+    found,
     node: process.execPath,
     bundle: process.argv[1],
     isWindows: roots.isWindows,
@@ -198,6 +207,8 @@ export function commandOnPathWarning(
 ): [fact: string, fix: string] | null {
   if (found.state === 'stable') return null
   if (found.state === 'other' && found.npmWrapper) return null
+  const foreign = foreignNativeOnPath(roots, found)
+  if (foreign !== null) return [`the \`mercury\` cmd runs is ${foreign}, which is not Mercury's; ${stableWords} is ${roots.shimPath}`, `type mercury.cmd for Mercury in cmd, or move ${foreign} out of ${roots.binDir} if it is not yours to keep there`]
   const fact =
     found.state === 'other'
       ? `the \`mercury\` your shell runs is ${found.resolved}; ${stableWords} is ${roots.shimPath}`

@@ -96,7 +96,7 @@ export function identityChecks(context: HealthContext): CheckSpec[] {
       id: 'command-on-path',
       label: 'Command on PATH',
       run: async () => {
-        const [{ resolveInstallProvenance }, { foreignPowershellEntry, keptNativeCommand, resolveLayoutRoots, readWindowsScriptPolicies, windowsScriptPolicyNotice, WIN32_POWERSHELL_ENTRY }, { commandOnPath, commandOnPathWarning, npmWrapperOnPath, staleStableCommandWarning }] = await Promise.all([
+        const [{ resolveInstallProvenance }, { foreignPowershellEntry, keptNativeCommand, resolveLayoutRoots, readWindowsScriptPolicies, windowsScriptPolicyNotice, WIN32_POWERSHELL_ENTRY }, { commandOnPath, commandOnPathWarning, foreignNativeOnPath, npmWrapperOnPath, staleStableCommandWarning }] = await Promise.all([
           import('../../update-channel/installProvenance.js'),
           import('../../update-channel/installLayout.js'),
           import('../../update-channel/installPath.js'),
@@ -112,6 +112,9 @@ export function identityChecks(context: HealthContext): CheckSpec[] {
             if (keptNativeCommand(roots) === null && existsSync(powershellEntry)) {
               const notice = windowsScriptPolicyNotice(readWindowsScriptPolicies())
               if (notice.length > 0) return { status: 'warn', evidence: notice[0]!, fix: notice.slice(1).join('\n') }
+            }
+            if (foreignNativeOnPath(roots, found) !== null && existsSync(powershellEntry)) {
+              return { status: 'ok', evidence: `the \`mercury\` your shell runs is the stable command ${powershellEntry}` }
             }
           }
           const wrapper = npmWrapperOnPath(found)
