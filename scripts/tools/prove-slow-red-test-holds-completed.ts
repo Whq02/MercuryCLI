@@ -124,21 +124,22 @@ syncBuiltinESMExports()`)
     const small = { name: 'Test', input: { op: 'run', path: 'other.test.cjs' } }
     const other = join(project, 'other.test.cjs')
     const opts = { cwd: project, argv: ['--sovereign'], world }
-    writeFileSync(other, "require('node:test').test('other', () => {})\n")
+    writeFileSync(other, "require('node:test').test('adds', () => {})\n")
     const [, [broad], [selected], [held], [shellRed], [shellGreen], [both]] = await toolVerdicts([
       { calls: [load, { name: 'Read', input: { file_path: source } }, edit(source, 'a + b', 'a - b')] },
       { calls: [run] }, { calls: [small] }, { calls: [status] },
       { calls: [suite] }, { calls: [shell('node --test other.test.cjs')] }, { calls: [status] },
     ], opts)
     check('a different green test cannot clear the failed suite', !!broad?.said.includes('1 passed · 1 failed') && !!selected?.said.includes('1 passed · 0 failed') && !!held?.said.includes('Outstanding') && held.said.includes('adds') && held.said.includes('"completed" cannot land'), held?.said)
-    check('the whole shell command remains outstanding after its shorter slice passes', !!shellRed?.said.includes('adds') && !!shellGreen?.said.includes('other') && !!both?.said.includes('Outstanding') && both.said.includes('node --test') && both.said.includes('"completed" cannot land'), both?.said)
-    const [, [resumed], [, , , repaired], [skips], [still], [, restoredTest], [full], [oneLeft], [last], [done], , [partial], , [wider], [resolved], , , [left], [abandoned]] = await toolVerdicts([
+    check('the whole shell command remains outstanding after its shorter slice passes', !!shellRed?.said.includes('adds') && !!shellGreen && /pass 1|1 pass/i.test(shellGreen.said) && !!both?.said.includes('Outstanding') && both.said.includes('node --test') && both.said.includes('"completed" cannot land'), both?.said)
+    const [, [resumed], [, , , repaired], [skips], [still], [, restoredTest], [full], [oneLeft], [last], [done], , [partial], [sameTitle], [differentFile], , [wider], [resolved], , , [left], [abandoned]] = await toolVerdicts([
       { calls: [load] }, { calls: [status] },
       { calls: [{ name: 'Read', input: { file_path: source } }, { name: 'Read', input: { file_path: tests } }, edit(source, 'a - b', 'a + b'), edit(tests, "test('adds'", "test.skip('adds'")] },
       { calls: [run] }, { calls: [completed] },
       { calls: [{ name: 'Read', input: { file_path: tests } }, edit(tests, "test.skip('adds'", "test('adds'")] },
       { calls: [run] }, { calls: [completed] }, { calls: [suite] }, { calls: [completed] },
       { calls: [edit(source, 'a + b', 'a - b')] }, { calls: [{ name: 'Test', input: { op: 'run', path: 'sum.test.cjs' } }] },
+      { calls: [small] }, { calls: [completed] },
       { calls: [edit(source, 'a - b', 'a + b')] }, { calls: [run] }, { calls: [completed] },
       { calls: [edit(source, 'a + b', 'a - b')] }, { calls: [run] }, { calls: [status] },
       { calls: [{ name: 'Transaction', input: { op: 'finish', verdict: 'abandoned' } }] },
@@ -147,6 +148,7 @@ syncBuiltinESMExports()`)
     check('a repair and a green run that skips the failing case do not erase it', !repaired?.refused && !!skips?.said.includes('1 skipped') && !!still?.refused && still.said.includes('adds'), still?.said)
     check('a passing Test run clears the named failures but not the separate shell check', !restoredTest?.refused && !!full?.said.includes('2 passed') && !!oneLeft?.refused && !oneLeft.said.includes('adds') && oneLeft.said.includes('node --test'), oneLeft?.said)
     check('the same shell check passing lets completion land', !last?.refused && !!done?.said.includes('as completed.'), done?.said)
+    check('the same TAP title passing in another file does not settle a red selection', !!sameTitle?.said.includes('1 passed') && !!differentFile?.refused && differentFile.said.includes('sum.test.cjs'), differentFile?.said)
     check('a whole green suite clears the selected failing file it includes', !!partial?.said.includes('1 failed') && !!wider?.said.includes('2 passed') && !!resolved?.said.includes('as completed.'), resolved?.said)
     const debt = left?.said.split('\n').find(line => line.includes('failed (adds)'))
     check('abandonment preserves the outstanding check word for word', !!debt && !!abandoned?.said.includes(`Unresolved:\n${debt}`), abandoned?.said)
