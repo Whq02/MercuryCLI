@@ -336,8 +336,9 @@ export const DOC_SCRIPT = `
       var note = pd.getElementById('note'), shellStatus = pd.getElementById('status');
       if (!note) return false;
       var cur = String(note.value || '').trim(), previous = note.getAttribute('data-sample-decision');
-      if (previous && (cur === previous || cur.indexOf(previous + ' · ') === 0)) cur = cur.slice(previous.length).replace(/^ · /, '');
-      note.value = cur ? line + ' · ' + cur : line;
+      if (previous && cur === previous) cur = '';
+      else if (previous && cur.indexOf(previous + '. ') === 0) cur = cur.slice(previous.length + 2);
+      note.value = cur ? line + '. ' + cur : line;
       note.setAttribute('data-sample-decision', line);
       if (shellStatus) shellStatus.textContent = 'decision staged in the note: s sends it';
       return true;
