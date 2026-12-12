@@ -40,6 +40,30 @@ await withFrozenEnv(env, async () => {
   check('pin, active environment, local environment and system keep priority and share one flight', one.interpreterPath === 'active' && two.interpreterPath === 'active' && calls.join() === 'pin,active', calls)
   await withFrozenEnv({ ...env, PATH: 'changed' }, () => discovery.settledPython(cwd))
   check('a different PATH cannot reuse the preceding result', calls.join() === 'pin,active,pin,active', calls)
+  const begun = Promise.withResolvers<typeof unavailable>()
+  const second = Promise.withResolvers<ReturnType<typeof version>>()
+  const waitingCalls: string[] = []
+  const slow = evalInterpreterDiscovery(async command => {
+    waitingCalls.push(command)
+    return command === 'python3' ? begun.promise : second.promise
+  }, () => ['python3', 'python'])
+  slow.evalAvailability(cwd)
+  const remaining = slow.settledPython(cwd)
+  const leave = new AbortController()
+  let returnedAt: number | undefined
+  const mine = slow.primeEvalAvailability(cwd, leave.signal).then(rows => {
+    returnedAt = performance.now()
+    return rows
+  })
+  const abortAt = performance.now()
+  leave.abort()
+  await new Promise<void>(done => setImmediate(done))
+  check(`a waiter can abort before either candidate answers (${returnedAt === undefined ? 'still waiting' : (returnedAt - abortAt).toFixed(2) + ' ms'})`, returnedAt !== undefined && waitingCalls.join() === 'python3', waitingCalls)
+  begun.resolve(unavailable)
+  second.resolve(version('3.12.2'))
+  const [departed, stillHere] = await Promise.all([mine, remaining])
+  const cached = await slow.settledPython(cwd)
+  check('the remaining caller and the cache share the one completed search', !departed[0]?.available && stillHere.interpreterPath === 'python' && cached.interpreterPath === 'python' && waitingCalls.join() === 'python3,python', waitingCalls)
   const cancelled = new AbortController()
   const firstProbe = Promise.withResolvers<typeof unavailable>()
   const retries: string[] = []
@@ -52,7 +76,16 @@ await withFrozenEnv(env, async () => {
   cancelled.abort()
   firstProbe.resolve(unavailable)
   await cancelledCaller
-  check('a cancelled owner cannot publish an unavailable result for another caller', (await waiting).interpreterPath === 'pin' && retries.join() === 'pin,pin', retries)
+  check('the original caller can also leave without cancelling another caller or restarting the same probe', (await waiting).interpreterPath === 'fallback' && retries.join() === 'pin,fallback', retries)
+  const solo = new AbortController()
+  let interrupted = false
+  const alone = evalInterpreterDiscovery(async (_command, _args, signal) => new Promise<typeof unavailable>(done => {
+    signal?.addEventListener('abort', () => { interrupted = true; done(unavailable) }, { once: true })
+  }), () => ['pin'])
+  const last = alone.primeEvalAvailability(cwd, solo.signal)
+  solo.abort()
+  await last
+  check('the last cancelled caller releases the unshared probe', interrupted, [])
   const misses: string[] = []
   const missing = evalInterpreterDiscovery(async command => { misses.push(command); return unavailable }, () => ['same', 'same', 'last'])
   const absent = await missing.settledPython(cwd)

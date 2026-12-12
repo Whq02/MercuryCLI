@@ -66,10 +66,26 @@ function pythonCandidates(cwd: string, env: NodeJS.ProcessEnv = hostEnv(), platf
 }
 
 type Choice = { current: EvalLanguageAvailability; ready?: Promise<EvalLanguageAvailability> }
+type Search = { ready: Promise<EvalLanguageAvailability>; controller: AbortController; callers: number }
+
+function joinSearch(search: Search, current: EvalLanguageAvailability, signal?: AbortSignal): Choice {
+  search.callers++
+  if (!signal) return { current, ready: search.ready }
+  const ready = new Promise<EvalLanguageAvailability>((done, reject) => {
+    const leave = (): void => {
+      if (--search.callers === 0) search.controller.abort()
+      done(current)
+    }
+    if (signal.aborted) return leave()
+    signal.addEventListener('abort', leave, { once: true })
+    search.ready.then(done, reject).finally(() => signal.removeEventListener('abort', leave))
+  })
+  return { current, ready }
+}
 
 export function evalInterpreterDiscovery(probeVersion = runProbe, candidates = pythonCandidates) {
   const recent = new Map<EvalLanguage, { key: string; at: number; row: EvalLanguageAvailability }>()
-  const running = new Map<string, { ready: Promise<EvalLanguageAvailability>; signal?: AbortSignal }>()
+  const running = new Map<string, Search>()
 
   async function resolve(language: EvalLanguage, paths: string[], signal?: AbortSignal): Promise<EvalLanguageAvailability> {
     let whyNot = 'no python3 found on PATH'
@@ -103,18 +119,17 @@ export function evalInterpreterDiscovery(probeVersion = runProbe, candidates = p
     const current: EvalLanguageAvailability = last?.key === key ? last.row : { language, available: false, probing: true, whyNot: `probing ${paths[0]} (the first answer is pending)` }
     if (signal?.aborted) return { current }
     const active = running.get(key)
-    if (active && !active.signal?.aborted) {
-      if (!active.signal || active.signal === signal) return { current, ready: active.ready }
-      return { current, ready: active.ready.then(row => row.probing && !signal?.aborted ? settle(choice(language, cwd, signal)) : row) }
-    }
-    const ready = resolve(language, paths, signal).then(row => {
-      if (!signal?.aborted) recent.set(language, { key, at: Date.now(), row })
+    if (active && !active.controller.signal.aborted) return joinSearch(active, current, signal)
+    const controller = new AbortController()
+    const ready = resolve(language, paths, controller.signal).then(row => {
+      if (!controller.signal.aborted) recent.set(language, { key, at: Date.now(), row })
       return row
     }).finally(() => {
       if (running.get(key)?.ready === ready) running.delete(key)
     })
-    running.set(key, { ready, signal })
-    return { current, ready }
+    const search = { ready, controller, callers: 0 }
+    running.set(key, search)
+    return joinSearch(search, current, signal)
   }
 
   function catalogue(cwd: string, signal?: AbortSignal): Choice[] {
