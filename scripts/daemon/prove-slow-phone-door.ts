@@ -33,6 +33,7 @@ const SECOND_LINE = 'Sum the week up in three lines.'
 const SERVE_ORIGIN = 'https://mac.tail.example'
 const CENSUS = join(import.meta.dir, '..', 'ui', 'fsCensusPreload.cjs')
 const CENSUS_WINDOW_MS = 10_000
+const LOGINS_ARE_READ_AGAIN_WITHIN_MS = 41_000
 const PHONE_COMMAND = join(import.meta.dir, '..', '..', 'src', 'commands', 'phone', 'phone.ts')
 
 const KNOCK = `async (port, pairingPath, out) => {
@@ -163,6 +164,35 @@ function phone(origin: string, sentOrigin: string | null = origin, sentCookie: s
 }
 
 const hello = (life: string): PhoneFrame => ({ kind: 'hello', wire: 1, device: 'proof-phone', life }) as PhoneFrame
+type WayOut = { readonly url: string; readonly asked: string[] }
+
+function wayOut(): Promise<WayOut> {
+  const asked: string[] = []
+  const hostOf = (method: string, target: string): string => {
+    if (method === 'CONNECT') return target
+    try {
+      const url = new URL(target)
+      return `${url.hostname}:${url.port || (url.protocol === 'https:' ? '443' : '80')}`
+    } catch {
+      return target
+    }
+  }
+  return new Promise(made => {
+    const server = net.createServer(socket => {
+      socket.on('error', () => undefined)
+      socket.once('data', first => {
+        const [method = '', target = ''] = (first.toString('latin1').split('\r\n')[0] ?? '').split(' ')
+        asked.push(hostOf(method, target))
+        socket.end('HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n')
+      })
+    })
+    server.unref()
+    server.listen(0, '127.0.0.1', () => made({ url: `http://127.0.0.1:${(server.address() as net.AddressInfo).port}`, asked }))
+  })
+}
+
+const onlyThrough = (out: WayOut): Record<string, string> => ({ HTTPS_PROXY: out.url, HTTP_PROXY: out.url, NO_PROXY: '127.0.0.1,localhost' })
+
 const chatsOf = (directory: Directory | undefined): Chat[] => (directory?.profiles ?? []).flatMap(profile => profile.folders.flatMap(folder => folder.chats))
 const alive = (pid: number): boolean => {
   try {
@@ -615,20 +645,34 @@ try {
     { jsonForNonStream: true },
   )
   const away = awayFixtures(scratch)
-  const providers = { ANTHROPIC_API_KEY: FIXTURE_API_KEY, ANTHROPIC_BASE_URL: fixture.url, MERCURY_BOOT_PREFLIGHT: '0', ...away.env }
+  const [out, quietOut] = await Promise.all([wayOut(), wayOut()])
+  const providers = { ANTHROPIC_API_KEY: FIXTURE_API_KEY, ANTHROPIC_BASE_URL: fixture.url, MERCURY_BOOT_PREFLIGHT: '0', ...away.env, ...onlyThrough(out) }
   daemon = await startGateDaemon(root, providers)
   const census = join(scratch, 'census')
   mkdirSync(census)
-  const idler = async (name: string, phoneSettings: Record<string, unknown>): Promise<GateDaemon & { pid: number }> => {
+  const idler = async (name: string, phoneSettings: Record<string, unknown>, more: Record<string, string> = {}): Promise<GateDaemon & { pid: number }> => {
     const at = join(scratch, name)
     mkdirSync(join(at, 'work'), { recursive: true })
     seedFirstRun(join(at, 'home'), [join(at, 'work')])
     writeFileSync(join(at, 'home', 'settings.json'), JSON.stringify({ phone: phoneSettings }))
-    const made = await startGateDaemon(at, { ...providers, NODE_OPTIONS: `${away.env.NODE_OPTIONS} --require=${CENSUS}`, MERCURY_FS_CENSUS_DIR: census })
+    const made = await startGateDaemon(at, { ...providers, ...more, NODE_OPTIONS: `${away.env.NODE_OPTIONS} --require=${CENSUS}`, MERCURY_FS_CENSUS_DIR: census })
     idlers.push(made)
     return { ...made, pid: (JSON.parse(readFileSync(join(made.home, 'daemon', 'daemon.json'), 'utf8')) as { pid: number }).pid }
   }
-  const [never, unattended] = await Promise.all([idler('never', {}), idler('unattended', { port: await freePort(), app })])
+  const quietAt = `http://127.0.0.1:${await freePort()}`
+  const [never, unattended, quiet] = await Promise.all([
+    idler('never', {}),
+    idler('unattended', { port: await freePort(), app }),
+    idler('quiet', { port: Number(new URL(quietAt).port), app }, {
+      ...onlyThrough(quietOut),
+      DEEPSEEK_API_KEY: 'stand-in-key',
+      MERCURY_DEEPSEEK_API_BASE: 'https://deepseek.invalid',
+      XAI_API_KEY: 'stand-in-key',
+      MERCURY_XAI_API_BASE: 'https://xai.invalid',
+      ZAI_API_KEY: 'stand-in-key',
+      MERCURY_ZAI_API_BASE: 'https://zai.invalid',
+    }),
+  ])
   const neverIdleFrom = Date.now()
   const plane = (): { pid: number; controlSock: string } => JSON.parse(readFileSync(join(home, 'daemon', 'daemon.json'), 'utf8')) as { pid: number; controlSock: string }
   const planePid = (): number | undefined => {
@@ -731,6 +775,12 @@ try {
   const lone = await ask(unattended.sock, { proto: PROTO, auth: unattended.key, op: 'sessionDispatch', clientMessageId: randomUUID(), workspaceDir: unattended.cwd, prompt: 'Say ok.', by: 'operator' })
   const unattendedDoor = (await ask(unattended.sock, { proto: PROTO, auth: unattended.key, op: 'phone-door', do: 'open' })) as DoorReply
   const unattendedIdleFrom = Date.now() + 2000
+  const quietDoor = (await ask(quiet.sock, { proto: PROTO, auth: quiet.key, op: 'phone-door', do: 'open' })) as DoorReply
+  const quietPaired = await fetch(quietAt + PAIRING_PATH, { method: 'POST', headers: { Origin: quietAt, 'Content-Type': 'application/json' }, body: JSON.stringify({ device: 'proof-phone', code: new URLSearchParams(new URL(quietDoor.door?.setUp ?? quietAt).hash.slice(1)).get('pair') }) })
+  const quietPhone = phone(quietAt, quietAt, (quietPaired.headers.get('set-cookie') ?? '').split(';')[0] ?? '')
+  quietPhone.say(hello('life-quiet'))
+  const quietListed = await quietPhone.heard('directory')
+  const quietSince = Date.now()
 
   console.log('§1 /phone’s verb: closed until it is opened, and it says what it lacks')
   check('a daemon that was never asked has its door closed, and nothing listens on the port', (await door('state')).door?.state === 'closed' && !(await listens(port)))
@@ -839,7 +889,7 @@ try {
   await chatChecks({ origin, home, talk, free, line, control: frame => ask(plane().controlSock, { proto: PROTO, auth: daemon!.key, ...frame }), check })
 
   console.log('§8 away from this computer, with no phone connected: the private address, a second phone, a notice')
-  for (const made of phones) made.hangUp()
+  for (const made of phones) if (made !== quietPhone) made.hangUp()
   const alone = (await second.closed()).code !== 0
   check('every phone is hung up before it, and the last socket is seen closed', alone)
   if (knockSession === undefined) check('the chat of the first line is listed', false)
@@ -915,6 +965,14 @@ try {
   check('a daemon of a home that never asked for a door reads nothing of a door while it idles', neverWindow !== undefined && doorsOwnReads(neverWindow).length === 0, neverWindow === undefined ? 'no idle window was read' : JSON.stringify(doorsOwnReads(neverWindow)))
   const unattendedWindow = await idleWindow(census, unattended.pid, unattendedIdleFrom)
   check('a daemon whose door is open with one chat listed and no phone connected reads neither the door’s record nor the chat’s files while it idles', lone.ok === true && unattendedDoor.door?.state === 'open' && unattendedWindow !== undefined && doorsOwnReads(unattendedWindow).length === 0, unattendedWindow === undefined ? JSON.stringify({ lone, unattendedDoor }) : JSON.stringify(doorsOwnReads(unattendedWindow)))
+  await untilAsync(() => Date.now() - quietSince >= LOGINS_ARE_READ_AGAIN_WITHIN_MS, LOGINS_ARE_READ_AGAIN_WITHIN_MS + 5000, 250)
+  const quietLogins = quietListed?.directory.profiles[0]?.logins ?? []
+  check(
+    'a door asks no provider for anything: a daemon holding three keys whose lists of models were never read, its only way off this computer a listener of this proof, asks that listener for no host while a phone connects and the directory is built, nor when the logins are read again thirty seconds on, and each login offers the models Mercury knows of',
+    quietDoor.door?.state === 'open' && ['deepseek', 'xai', 'zai'].every(family => quietLogins.some(login => login.id === family && login.by === 'api_key' && login.models.length > 0)) && quietOut.asked.length === 0,
+    JSON.stringify({ asked: quietOut.asked, logins: quietLogins.map(login => ({ id: login.id, by: login.by, models: login.models.map(model => model.id) })) }),
+  )
+  check('and no other daemon of this proof, nor a session of one, asked for a host beyond this computer', out.asked.length === 0, JSON.stringify(out.asked))
   await fixture.close()
 } finally {
   for (const made of phones) made.hangUp()
