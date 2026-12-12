@@ -19,7 +19,7 @@ export const SAMPLE_PROMPT_LINES: readonly string[] = [
   '  7. `{ kind: "figure", heading?, steps?: (string|{label, detail?})[], svg?, src?: "data:image/…", alt?, caption? }` — never a remote URL.',
   '  8. `{ kind: "checklist", heading?, items: (string|{text, state?: "done"|"pending"|"failed"|"skipped", detail?})[] }` — "[x] …", "[ ] …", "[!] …", "[-] …" work.',
   '  9. `{ kind: "question", heading, prompt?, options: (string|{label, description?, recommended?})[] }` — the operator\'s click comes back as `Decision (<heading>): <option>`.',
-  '  Headed parts are numbered I, II, III … in order. Write the parts, not the page: no HTML, no styles. Keep the data in the cell and call again to publish the next version.',
+  '  Write the parts, not the page: no HTML, no styles. Keep the data in the cell and call again to publish the next version.',
 ]
 
 export async function buildEvalPrompt(tools: Tools = []): Promise<string> {

@@ -75,7 +75,6 @@ export type SampleCheckState = (typeof SAMPLE_CHECK_STATES)[number]
 interface SamplePartBaseV1 {
   id?: string
   heading?: string
-  numeral?: string
 }
 
 export interface SampleVerdictPartV1 {

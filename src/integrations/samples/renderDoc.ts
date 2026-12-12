@@ -55,10 +55,10 @@ const KIND_ALIASES: Record<string, SamplePartKind> = {
 }
 
 const VERDICT_LABELS: Record<SampleVerdictStatus, string> = {
-  approved: 'Verdict · Approved',
-  'changes-needed': 'Verdict · Changes needed',
-  warning: 'Verdict · Warning',
-  halted: 'Verdict · Halted',
+  approved: 'Approved',
+  'changes-needed': 'Changes needed',
+  warning: 'Warning',
+  halted: 'Halted',
   info: 'Summary',
 }
 
@@ -66,7 +66,7 @@ const CHECK_SIGILS: Record<SampleCheckState, string> = { done: '✓', pending: '
 const CHECK_PREFIX: Record<string, SampleCheckState> = { ' ': 'pending', '!': 'failed', '-': 'skipped', '–': 'skipped', '—': 'skipped' }
 const LINE_TONE_CLASS: Record<SampleLineTone, string> = { default: '', dim: ' tone-dim', add: ' tone-add', del: ' tone-del', warn: ' tone-warn-line', accent: ' tone-accent' }
 
-const RESERVED_IDS = new Set(['glyph-field', 'sticky-verdict', 'sticky-stamp', 'sticky-summary', 'sticky-link', 'tabula-root', 'doc-eyebrow', 'theme-toggle', 'doc-title', 'doc-subtitle', 'doc-meta', 'doc-outline'])
+const RESERVED_IDS = new Set(['glyph-field', 'sticky-verdict', 'sticky-stamp', 'sticky-summary', 'sticky-link', 'tabula-root', 'doc-eyebrow', 'doc-title', 'doc-subtitle', 'doc-meta', 'doc-outline'])
 const SLUG_RE = /^[a-z][a-z0-9-]{1,63}$/
 const WORD_TONE_MAX = 40
 const OK_WORDS = /^(pass(ed)?|verified|ok|done)\b/i
@@ -404,14 +404,12 @@ function questionPart(raw: Raw, path: string): SampleQuestionPartV1 {
   return { kind: 'question', ...base, heading, ...(prompt !== undefined ? { prompt } : {}), options }
 }
 
-function baseOf(raw: Raw, path: string): { id?: string; heading?: string; numeral?: string } {
+function baseOf(raw: Raw, path: string): { id?: string; heading?: string } {
   const heading = text(raw.heading ?? raw.title, `${path}.heading`)
-  const numeral = raw.numeral === undefined || raw.numeral === null ? undefined : String(raw.numeral).trim()
   const id = typeof raw.id === 'string' ? raw.id.trim() : undefined
   return {
     ...(id !== undefined ? { id } : {}),
     ...(heading !== undefined ? { heading } : {}),
-    ...(numeral !== undefined ? { numeral } : {}),
   }
 }
 
@@ -547,22 +545,14 @@ function unsafeValue(value: string): boolean {
 
 export function renderSampleDoc(doc: SampleDocV1, opts: { title?: string } = {}): string {
   const title = (opts.title ?? doc.title ?? 'Sample').replace(/\s+/g, ' ').trim() || 'Sample'
-  let counted = 0
-  const body = doc.parts.map((part, i) => {
-    let num: string | undefined
-    if (part.kind !== 'verdict' && part.heading !== undefined) {
-      if (part.numeral === undefined) num = `${roman(++counted)}.`
-      else if (part.numeral !== '') num = part.numeral
-    }
-    return renderPart(part, i + 1, num)
-  })
+  const body = doc.parts.map((part, i) => renderPart(part, i + 1))
   return [
     '<!doctype html>',
     '<html lang="en">',
     '<head>',
     '<meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
-    '<meta name="color-scheme" content="dark light">',
+    '<meta name="color-scheme" content="dark">',
     '<meta name="referrer" content="no-referrer">',
     '<link rel="icon" href="data:,">',
     `<title>${escapeHtml(title)} · Mercury</title>`,
@@ -592,14 +582,9 @@ function renderHeader(doc: SampleDocV1, title: string): string {
   const eyebrow = (doc.eyebrow ?? 'Sample').toUpperCase()
   const out = [
     '  <header class="doc-header" id="part-0-header" data-part="header">',
-    '    <div class="doc-header-top">',
-    '      <div class="brand-lockup">',
-    `        ${DOC_BRAND_MARK}`,
-    `        <div class="eyebrow" id="doc-eyebrow">MERCURY <span class="interpunct">·</span> ${escapeHtml(eyebrow)}</div>`,
-    '      </div>',
-    '      <div class="view-bar">',
-    '        <button type="button" class="btn-ghost" id="theme-toggle" aria-pressed="false">Parchment</button>',
-    '      </div>',
+    '    <div class="brand-lockup">',
+    `      ${DOC_BRAND_MARK}`,
+    `      <div class="eyebrow" id="doc-eyebrow"><span class="eyebrow-brand">MERCURY</span> ${escapeHtml(eyebrow)}</div>`,
     '    </div>',
     `    <h1 class="doc-title" id="doc-title">${escapeHtml(title)}</h1>`,
   ]
@@ -614,29 +599,24 @@ function renderHeader(doc: SampleDocV1, title: string): string {
   return out.join('\n')
 }
 
-function renderPart(part: SamplePartV1, n: number, numeral: string | undefined): string {
+function renderPart(part: SamplePartV1, n: number): string {
   switch (part.kind) {
     case 'verdict': return renderVerdict(part, n)
-    case 'section': return renderSection(part, n, numeral)
-    case 'cards': return renderCards(part, n, numeral)
-    case 'table': return renderTable(part, n, numeral)
-    case 'diff': return renderDiff(part, n, numeral)
-    case 'terminal': return renderTerminal(part, n, numeral)
-    case 'figure': return renderFigure(part, n, numeral)
-    case 'checklist': return renderChecklist(part, n, numeral)
-    case 'question': return renderQuestion(part, n, numeral)
+    case 'section': return renderSection(part, n)
+    case 'cards': return renderCards(part, n)
+    case 'table': return renderTable(part, n)
+    case 'diff': return renderDiff(part, n)
+    case 'terminal': return renderTerminal(part, n)
+    case 'figure': return renderFigure(part, n)
+    case 'checklist': return renderChecklist(part, n)
+    case 'question': return renderQuestion(part, n)
   }
 }
 
-function open(part: Exclude<SamplePartV1, SampleVerdictPartV1>, n: number, numeral: string | undefined): string {
+function open(part: Exclude<SamplePartV1, SampleVerdictPartV1>, n: number): string {
   const id = part.id ?? `part-${n}-${part.kind}`
   const lines = [`  <section class="part part-${part.kind}" id="${id}" data-part="${part.kind}">`]
-  if (part.heading !== undefined) {
-    lines.push('    <div class="section-head">')
-    if (numeral !== undefined) lines.push(`      <span class="sec-num" aria-hidden="true">${escapeHtml(numeral)}</span>`)
-    lines.push(`      <h2 class="section-title" id="part-${n}-heading">${escapeHtml(part.heading)}</h2>`)
-    lines.push('    </div>')
-  }
+  if (part.heading !== undefined) lines.push(`    <h2 class="section-title" id="part-${n}-heading">${escapeHtml(part.heading)}</h2>`)
   return lines.join('\n')
 }
 
@@ -645,9 +625,8 @@ function caption(part: { caption?: string }, n: number): string[] {
 }
 
 function renderVerdict(part: SampleVerdictPartV1, n: number): string {
-  const aria = part.label.split(' · ')[0] ?? part.label
   const out = [
-    `  <section class="part part-verdict status-${part.status}" id="part-${n}-verdict" data-part="verdict" aria-label="${escapeHtml(aria)}">`,
+    `  <section class="part part-verdict status-${part.status}" id="part-${n}-verdict" data-part="verdict" aria-label="${part.status === 'info' ? 'Summary' : 'Verdict'}">`,
     `    <div class="verdict-stamp" id="part-${n}-stamp">${escapeHtml(part.label)}</div>`,
     `    <p class="verdict-summary" id="part-${n}-summary">${inline(part.summary)}</p>`,
   ]
@@ -656,8 +635,8 @@ function renderVerdict(part: SampleVerdictPartV1, n: number): string {
   return out.join('\n')
 }
 
-function renderSection(part: SampleSectionPartV1, n: number, numeral: string | undefined): string {
-  const out = [open(part, n, numeral)]
+function renderSection(part: SampleSectionPartV1, n: number): string {
+  const out = [open(part, n)]
   if (part.prose.length > 0 || part.items.length > 0 || part.note !== undefined) {
     out.push('    <div class="prose-body">')
     part.prose.forEach((p, i) => out.push(`      <p class="prose-p" id="part-${n}-p-${i + 1}">${inline(p)}</p>`))
@@ -673,8 +652,8 @@ function renderSection(part: SampleSectionPartV1, n: number, numeral: string | u
   return out.join('\n')
 }
 
-function renderCards(part: SampleCardsPartV1, n: number, numeral: string | undefined): string {
-  const out = [open(part, n, numeral), `    <div class="card-grid cols-${part.columns}" id="part-${n}-grid">`]
+function renderCards(part: SampleCardsPartV1, n: number): string {
+  const out = [open(part, n), `    <div class="card-grid cols-${part.columns}" id="part-${n}-grid">`]
   part.items.forEach((card, i) => {
     const m = i + 1
     out.push(`      <article class="card${card.tone === 'default' ? '' : ` tone-${card.tone}`}" id="part-${n}-card-${m}">`)
@@ -688,8 +667,8 @@ function renderCards(part: SampleCardsPartV1, n: number, numeral: string | undef
   return out.join('\n')
 }
 
-function renderTable(part: SampleTablePartV1, n: number, numeral: string | undefined): string {
-  const out = [open(part, n, numeral), '    <div class="table-wrap">', `      <table class="data-table${part.rows.length > 8 ? ' long' : ''}" id="part-${n}-datatable">`]
+function renderTable(part: SampleTablePartV1, n: number): string {
+  const out = [open(part, n), '    <div class="table-wrap">', `      <table class="data-table${part.rows.length > 8 ? ' long' : ''}" id="part-${n}-datatable">`]
   if (part.columns.length > 0) {
     out.push(`        <thead><tr>${part.columns.map(c => `<th scope="col">${escapeHtml(c)}</th>`).join('')}</tr></thead>`)
   }
@@ -706,7 +685,7 @@ function renderTable(part: SampleTablePartV1, n: number, numeral: string | undef
   return out.join('\n')
 }
 
-function renderDiff(part: SampleDiffPartV1, n: number, numeral: string | undefined): string {
+function renderDiff(part: SampleDiffPartV1, n: number): string {
   const { before, after } = diffTones(part.before.lines, part.after.lines)
   const pane = (side: SampleDiffSideV1, which: 'before' | 'after', changed: boolean[]): string[] => {
     const short = which === 'before' ? 'b' : 'a'
@@ -722,7 +701,7 @@ function renderDiff(part: SampleDiffPartV1, n: number, numeral: string | undefin
     ]
   }
   const out = [
-    open(part, n, numeral),
+    open(part, n),
     '    <div class="diff-tools">',
     ...(part.caption !== undefined ? [`      <p class="part-caption" id="part-${n}-caption">${inline(part.caption)}</p>`] : []),
     '      <div class="diff-actions">',
@@ -775,12 +754,12 @@ function diffTones(before: string[], after: string[]): { before: boolean[]; afte
   return { before: changedBefore, after: changedAfter }
 }
 
-function renderTerminal(part: SampleTerminalPartV1, n: number, numeral: string | undefined): string {
+function renderTerminal(part: SampleTerminalPartV1, n: number): string {
   const code = part.lines
     .map((line, i) => `<span class="term-line${LINE_TONE_CLASS[line.tone]}" id="part-${n}-line-${i + 1}"><span class="line-num">${i + 1}</span>${escapeHtml(line.text)}</span>`)
     .join('')
   const out = [
-    open(part, n, numeral),
+    open(part, n),
     `    <figure class="term-box" id="part-${n}-termbox">`,
     '      <div class="term-bar">',
     `        <span class="term-title">${escapeHtml(part.title)}</span>`,
@@ -796,8 +775,8 @@ function renderTerminal(part: SampleTerminalPartV1, n: number, numeral: string |
   return out.join('\n')
 }
 
-function renderFigure(part: SampleFigurePartV1, n: number, numeral: string | undefined): string {
-  const out = [open(part, n, numeral)]
+function renderFigure(part: SampleFigurePartV1, n: number): string {
+  const out = [open(part, n)]
   if (part.steps.length > 0) {
     out.push(`    <div class="flow" id="part-${n}-flow" role="list" aria-label="${escapeHtml(part.alt)}">`)
     part.steps.forEach((step, i) => {
@@ -827,8 +806,8 @@ function labelledSvg(svg: string, alt: string): string {
   })
 }
 
-function renderChecklist(part: SampleChecklistPartV1, n: number, numeral: string | undefined): string {
-  const out = [open(part, n, numeral), `    <ul class="check-list" id="part-${n}-list">`]
+function renderChecklist(part: SampleChecklistPartV1, n: number): string {
+  const out = [open(part, n), `    <ul class="check-list" id="part-${n}-list">`]
   part.items.forEach((item, i) => {
     out.push(`      <li class="check-item state-${item.state}" id="part-${n}-item-${i + 1}">`)
     out.push(`        <span class="check-box" aria-hidden="true">${CHECK_SIGILS[item.state]}</span><span class="sr-only">${item.state}:</span>`)
@@ -840,8 +819,8 @@ function renderChecklist(part: SampleChecklistPartV1, n: number, numeral: string
   return out.join('\n')
 }
 
-function renderQuestion(part: SampleQuestionPartV1, n: number, numeral: string | undefined): string {
-  const out = [open(part, n, numeral), `    <div class="question-box" id="part-${n}-qbox" data-question="${escapeHtml(part.heading)}">`]
+function renderQuestion(part: SampleQuestionPartV1, n: number): string {
+  const out = [open(part, n), `    <div class="question-box" id="part-${n}-qbox" data-question="${escapeHtml(part.heading)}">`]
   if (part.prompt !== undefined) out.push(`      <p class="question-prompt" id="part-${n}-qprompt">${inline(part.prompt)}</p>`)
   out.push('      <div class="question-opts" role="group" aria-label="Options">')
   part.options.forEach((opt, i) => {
@@ -862,20 +841,6 @@ function renderQuestion(part: SampleQuestionPartV1, n: number, numeral: string |
     '',
   )
   return out.join('\n')
-}
-
-const ROMAN: Array<[number, string]> = [[1000, 'M'], [900, 'CM'], [500, 'D'], [400, 'CD'], [100, 'C'], [90, 'XC'], [50, 'L'], [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']]
-
-function roman(n: number): string {
-  let rest = Math.max(1, Math.min(3999, Math.floor(n)))
-  let out = ''
-  for (const [value, glyph] of ROMAN) {
-    while (rest >= value) {
-      out += glyph
-      rest -= value
-    }
-  }
-  return out
 }
 
 function inline(text: string): string {

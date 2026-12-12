@@ -37,36 +37,35 @@ it.
 
 | Block | Fields | What it draws |
 | :-- | :-- | :-- |
-| `verdict` | `status?` (`approved`, `changes-needed`, `warning`, `info`, `halted`; default `info`), `label?`, `summary`, `detail?` | The bottom line under the title: a well with a rule in the status colour and a stamp; it folds into a strip at the top of the window once it scrolls away. A top-level `doc.verdict: "…"` makes one with status `info` |
-| `section` | `heading?`, `numeral?`, `prose?` (text or a list; a string splits on blank lines), `items?`, `note?` | Paragraphs in the reading serif, bullets, one aside. Backticks become `code`, `**bold**` becomes bold; nothing else is markup |
+| `verdict` | `status?` (`approved`, `changes-needed`, `warning`, `info`, `halted`; default `info`), `label?`, `summary`, `detail?` | The bottom line under the title: a well with a stamp in the status colour; it folds into a strip at the top of the window once it scrolls away. A top-level `doc.verdict: "…"` makes one with status `info` |
+| `section` | `heading?`, `prose?` (text or a list; a string splits on blank lines), `items?`, `note?` | Paragraphs, bullets, one aside. Backticks become `code`, `**bold**` becomes bold; nothing else is markup |
 | `cards` | `heading?`, `columns?` (2, 3 or 4), `items: [{ label?, value?, title?, body?, tone? }]` | A grid of facts on shared hairlines: a small-cap label, a figure, a line of explanation. `tone` (`ok`, `warn`, `danger`, `accent`) colours the label only |
 | `table` | `heading?`, `columns?`, `rows` (arrays of cells, or objects whose keys name the columns), `caption?` | A table on the page itself. A cell is text or `{ text, tone }`; a plain cell beginning `PASS`, `OK`, `DONE`, `VERIFIED` is toned green, `FAIL`, `BLOCKER`, `DEFECT`, `MAJOR`, `ERROR` red, `WARN`, `MINOR`, `PENDING`, `POLISH` amber; a `path.ext` or `path.ext:line` is set in monospace. Over eight rows the header sticks |
 | `diff` | `heading?`, `before`, `after` (each a string of code, or `{ label?, meta?, start?, code }`), `caption?` | Two terminal windows side by side; the changed lines are found by comparing the two (a model never tones them by hand). `Unified view` stacks them (the default when a line passes 72 characters); `Copy after` copies the new code without line numbers |
-| `terminal` | `heading?`, `title?`, `command?`, `lines` (a string or a list of text or `{ text, tone }`), `caption?` | One terminal window: the command after a `$`, numbered lines, `Copy`. Lines beginning `[PASS]`, `✓`, `+ ` read green, `[FAIL]`, `×`, `- `, `ERROR` red, `#`, `RUN `, `>>>`, `──` dim; over thirty lines fold behind `Show all` |
+| `terminal` | `heading?`, `title?`, `command?`, `lines` (a string or a list of text or `{ text, tone }`), `caption?` | One terminal window: the command after a `$`, numbered lines, `Copy`. Lines beginning `[PASS]`, `✓`, `+ ` sit on a green band, `[FAIL]`, `×`, `- `, `ERROR` on a red one, and `#`, `RUN `, `>>>`, `──` are dimmed; over thirty lines fold behind `Show all` |
 | `figure` | `heading?`, `steps?` (labels, or `{ label, detail?, meta? }`), `svg?`, `src?` (a `data:image/…` URI), `alt?`, `caption?` | `steps` draws a flow with the arrows laid out for the model; `svg` is inlined after its scripts, event handlers and remote references are stripped; a remote `src` is dropped |
 | `checklist` | `heading?`, `items` (`"[x] …"`, `"[ ] …"`, `"[!] …"`, `"[-] …"`, or `{ text, state?, detail? }`) | Hairline rows with one sigil each: `✓` done, `○` pending, `×` failed, `—` skipped |
 | `question` | `heading`, `prompt?`, `options` (labels, or `{ label, description?, recommended? }`) | Your decision: square option buttons with no option chosen in advance (a model may mark one `Recommended`). A click stages `Decision (<heading>): <option>` in the note under the page and `s` sends it; opened on its own, `Copy decision` puts the same line on the clipboard |
 
-Blocks with a heading are numbered I, II, III … in order (`numeral: ""`
-suppresses one); three or more headed blocks get an outline under the title.
-The renderer accepts `kind` or `type` (with hyphens or underscores) and block
+Three or more headed blocks get an outline under the title, a row of links
+to them. The renderer accepts `kind` or `type` (with hyphens or underscores) and block
 aliases (`before-after` for `diff`, `code` and `log` for `terminal`, `checks`
 for `checklist`, `decision` for `question`). An unknown block kind or invalid
 field is refused with the offending field path named, and no version is saved.
 
-## The two surfaces
+## The look
 
-Every page opens on the dark surface, in the website's own register: the
-blue-black ground, bone headings, the steel-blue accent, square corners, a
-field of dim glyphs in the flanks and the pixel helmet at the top. The
-`Parchment` button at the top right turns the page to aged paper with
-dark-brown ink and sepia hairlines; the choice is remembered for the session,
-and parchment is also what prints. Code, diff and terminal blocks are
-terminal windows, green phosphor on near-black, on both surfaces. The page
-loads no remote font, script or image.
+The page has one look, the website's own: a true-black ground, cream type,
+one red, square corners, a field of dim glyphs in the flanks and the pixel
+helmet at the top. Headings and labels are set in JetBrains Mono and prose in
+Source Sans 3 where the machine has them, and in its own monospace and
+sans-serif faces where it has not. Code, diff and terminal blocks are
+terminal windows, cream on near-black. The page prints as it looks. It loads
+no remote font, script or image.
 
-Inside the page `j` and `k` scroll, `1`–`9` jump to a numbered block, and
-the viewer's own keys (`m`, `s`, `c`, `?`, `←`, `→`) work from inside it.
+Inside the page `j` and `k` scroll, `1`–`9` jump to the first nine headed
+blocks in order, and the viewer's own keys (`m`, `s`, `c`, `?`, `←`, `→`)
+work from inside it.
 
 ## Where it lives
 
@@ -100,8 +99,7 @@ with a switcher; while the tab is open it refreshes as the model redraws.
 The page is served locally only, in the website's own palette: a dark
 bar with the sample's name, its state and a version switcher (← and →
 move between versions), the rendered page below in a frame, and a dark
-foot for your note; a parchment page sits in the same dark frame. Code
-shows the version's HTML read-only, Copy puts it on the clipboard, Download
+foot for your note. Code shows the version's HTML read-only, Copy puts it on the clipboard, Download
 saves it as `<name>-v<N>.html`. While the tab is open the page refreshes
 on its own as the model redraws: the new version joins the switcher and, if
 you were on the newest, the frame moves to it. `?` shows the keys.
