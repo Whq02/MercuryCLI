@@ -328,7 +328,7 @@ try {
     const textDocument = { uri: pathToFileURL(api).href }
     const position = { line: 0, character: 16 }
     const configs = [join(repo, 'packages/store/tsconfig.json')]
-    for (const mode of ['answer', 'cancellation', 'deadline']) {
+    for (const mode of ['answer', 'cancellation', 'deadline', 'parent loss']) {
       rmSync(marker, { force: true })
       if (mode !== 'answer') writeFileSync(hold, mode)
       const source = new CancellationTokenSource()
@@ -336,6 +336,20 @@ try {
       const result = client.sendRequest<ProjectUseReport[]>('mercury/projectUses', { textDocument, positions: [position], configs }, source.token).finally(() => { settled = true })
       await untilAsync(() => settled || existsSync(marker) && !!readFileSync(marker, 'utf8'), 10_000, 20)
       const pid = existsSync(marker) ? Number(readFileSync(marker, 'utf8')) : 0
+      if (mode === 'parent loss') {
+        const parent = client.pid
+        const held = !!parent && pid > 0 && pid !== parent && !settled && listedCommandLine(pid).includes('--project-uses')
+        if (held) {
+          void result.catch(() => undefined)
+          process.kill(parent, 'SIGKILL')
+        }
+        const gone = held && await untilAsync(() => processGone(pid), 3_000, 25)
+        const reader = pid > 0 ? listedCommandLine(pid) : ''
+        if (held && !gone && reader.includes('--project-uses')) process.kill(pid, 'SIGKILL')
+        check('a held TypeScript reader dies with a sidecar killed without shutdown', gone && !reader, `reader ${pid}, held ${held}, gone ${gone}`)
+        source.dispose()
+        break
+      }
       if (mode === 'cancellation' && pid) {
         const hover = await client.sendRequest('textDocument/hover', { textDocument, position })
         check('the sidecar answers hover while the project read is held', !!hover && !settled && listedCommandLine(pid).includes('--project-uses'), `reader ${pid}, hover ${JSON.stringify(hover)}`)

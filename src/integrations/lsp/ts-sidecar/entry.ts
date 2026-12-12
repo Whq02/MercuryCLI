@@ -1,4 +1,6 @@
 import { fork } from 'node:child_process'
+import { once } from 'node:events'
+import { parentPort, Worker, workerData } from 'node:worker_threads'
 import { startTimeout, stopTimeout } from '../../../platform/async/timers.js'
 import { languageServerEnv } from '../../../platform/processes/subprocessEnv.js'
 import { loadTypescript, runTsLspSidecar } from './sidecar.js'
@@ -42,14 +44,26 @@ async function readProjects(input: ProjectUseInput, signal: AbortSignal): Promis
 }
 
 async function answerOnce(): Promise<never> {
-  if (!process.send) process.exit(1)
-  const input = await new Promise<ProjectUseInput>(resolve => process.once('message', resolve))
-  const ts = loadTypescript(input.typescriptPath)
-  for (const config of input.configs) {
-    const report = readProjectUses(ts, input, config)
-    await new Promise<void>((resolve, reject) => process.send!(report, error => error ? reject(error) : resolve()))
+  if (parentPort) {
+    const input: ProjectUseInput = workerData
+    const ts = loadTypescript(input.typescriptPath)
+    for (const config of input.configs) parentPort.postMessage(readProjectUses(ts, input, config))
+    process.exit(0)
   }
-  process.exit(0)
+  if (!process.send || !process.connected) process.exit(1)
+  process.once('disconnect', () => process.kill(process.pid, 'SIGKILL'))
+  const input = await new Promise<ProjectUseInput>(resolve => process.once('message', resolve))
+  const worker = new Worker(process.argv[1]!, { argv: ['--lsp-ts-sidecar', PROJECT_READ], workerData: input })
+  const sent: Promise<void>[] = []
+  worker.on('message', (report: ProjectUseReport) => {
+    sent.push(new Promise<void>(resolve => process.send!(report, error => {
+      if (error) process.exit(1)
+      resolve()
+    })))
+  })
+  const [code] = await once(worker, 'exit')
+  await Promise.all(sent)
+  process.exit(code)
 }
 
 export async function runLspSidecarEntry(): Promise<never> {
