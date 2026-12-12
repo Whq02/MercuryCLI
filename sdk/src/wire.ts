@@ -1062,6 +1062,8 @@ export interface MethodParams {
   reason_detail?: unknown
   agent_id?: string
   mode?: 'default' | 'dontAsk' | 'implement' | 'sovereign' | 'flow' | 'apollo'
+  request_id?: string
+  virtual?: true
 }
   "elicitation/request": {
   server: string
@@ -1302,10 +1304,12 @@ export interface MethodResults {
     mode: 'default' | 'dontAsk' | 'implement' | 'sovereign'
     destination: 'userSettings' | 'projectSettings' | 'localSettings' | 'session' | 'cliArg'
   }>
+  by?: string
 } | {
   outcome: 'deny'
   message?: string
   stop?: boolean
+  by?: string
 }
   "elicitation/request": {
   action: 'accept' | 'decline' | 'cancel'
@@ -3148,6 +3152,13 @@ export const METHODS: Record<MethodName, MethodSchema> = {
             "flow",
             "apollo"
           ]
+        },
+        "request_id": {
+          "type": "string"
+        },
+        "virtual": {
+          "type": "boolean",
+          "const": true
         }
       },
       "required": [
@@ -3362,6 +3373,9 @@ export const METHODS: Record<MethodName, MethodSchema> = {
                   }
                 ]
               }
+            },
+            "by": {
+              "type": "string"
             }
           },
           "required": [
@@ -3380,6 +3394,9 @@ export const METHODS: Record<MethodName, MethodSchema> = {
             },
             "stop": {
               "type": "boolean"
+            },
+            "by": {
+              "type": "string"
             }
           },
           "required": [

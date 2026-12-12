@@ -19,6 +19,7 @@ Built and tested with Mercury 1.1.7.
 - `codeMode` starts a run or a hosted session in code mode when the session starts in Flow or Sovereign mode (`mode: 'flow'` or `sovereign`); in another mode the session starts without it and a `notice` row says so (Mercury 1.1.7 and later; an older Mercury refuses the flag).
 - With Mercury 1.1.7 each call a cell makes appears as a `tool_call` row and a `tool_result` row under the Eval call (`parent_call_id` is the Eval call's `call_id`); the result row's `output` is cut to the first and last of its text around a mark when it is long, and `input` is whole.
 - `nullable: true` beside `type` in a caller's schema takes `null`, as Mercury does.
+- With Mercury 1.1.7 a `permission/request` carries `request_id`, the ask's own id (a UUID that the session's rows for the ask carry), for an ask of the main thread about a call the session records, and `virtual: true` for an ask about a call the session records nowhere (a tool an Eval cell calls, a project check). An answer may carry `by`, who answered: `phone:<device>` for a paired phone, `timeout` when nobody answered in time, `nobody` when the ask was withdrawn unanswered; any other value, or none, is an answer at the terminal. Mercury writes it into the session's row for the ask's leaving.
 
 ### Fixed
 

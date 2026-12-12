@@ -523,10 +523,18 @@ The host sends `initialize` first and waits for the answer before sending work:
 - **Answer a permission ask:** When a tool call needs approval, the runner
   sends a `permission/request` request to the host with `kind: "tool"`
   (`tool_use_id`, `tool_name`, `input`, optional `title`, `display_name`,
-  `description`, `suggestions`, `cwd`, `reason`, `agent_id`, `mode`); that is
-  the one kind of ask. Reply with the request's `id` and
+  `description`, `suggestions`, `cwd`, `reason`, `agent_id`, `mode`,
+  `request_id`, `virtual`); that is the one kind of ask. `request_id` is the
+  ask's own id, a UUID that the session's rows for the ask carry, sent for an
+  ask of the main thread about a call the session records; `virtual: true`
+  marks an ask about a call the session records nowhere, such as a tool an
+  Eval cell calls or a project check. Reply with the request's `id` and
   `{"outcome":"allow"}` (with optional modified `input` and `rules`) or
-  `{"outcome":"deny"}` (with optional `message` and `stop`). When the runner
+  `{"outcome":"deny"}` (with optional `message` and `stop`). Either answer may
+  carry `by`, who answered: `phone:<device>` for a paired phone, `timeout`
+  when nobody answered in time, `nobody` when the ask was withdrawn
+  unanswered; any other value, or none, is an answer at the terminal. The
+  runner writes it into the session's row for the ask's leaving. When the runner
   withdraws a pending ask, it sends a `$/cancel_request` notification with
   `request_id`. `holds_asks` gives the host ownership of the ask's clock. An MCP
   question uses `elicitation/request` only when the host declares `elicitation`;
