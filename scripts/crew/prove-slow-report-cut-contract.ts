@@ -92,7 +92,9 @@ async function testShellAndReadAndMonitor(): Promise<void> {
   console.log('\n── shell (bg + fg success + fg fail), Monitor, and Read per-line clip ──')
   const longCmd = `echo "start"; ${Array.from({ length: 80 }, (_, i) => `echo "segment_${String(i).padStart(2, '0')}_padding_text"`).join(' && ')}; echo "end"`
   const longLineFile = join(work, 'longline.txt')
-  writeFileSync(longLineFile, `prefix_${'token '.repeat(580)}TAIL_LOSSLESS_MARKER\nsecond_line\n`)
+  const wholeEdges = ['-\u0301x', '\x1b[m', '\x1b]8;;u\x07label\x1b]8;;\x07']
+  const prefix = 'x'.repeat(1998)
+  writeFileSync(longLineFile, `prefix_${'token '.repeat(580)}TAIL_LOSSLESS_MARKER\n${wholeEdges.map(edge => prefix + edge).join('\n')}\n`)
 
   const readBg50k: ScriptedTurn = { kind: 'tool_use', id: 'read-bg-50k', name: 'Read', input: { file_path: '' }, whenSaid: 'STEP_READ_BG_50K' }
   const readFgFail: ScriptedTurn = { kind: 'tool_use', id: 'read-fg-fail', name: 'Read', input: { file_path: '' }, whenSaid: 'STEP_READ_FG_FAIL' }
@@ -180,6 +182,7 @@ async function testShellAndReadAndMonitor(): Promise<void> {
       const rdLong = results.get('rd-long') ?? ''
       const losslessRead = parseReadCall(rdLong)
       check('Read per-line 2,000-char clip names exact lossless Read(offset, limit: 1, lossless: true)', rdLong.includes('[… ') && losslessRead !== null && losslessRead.lossless === true && losslessRead.offset === 1 && losslessRead.limit === 1, rdLong.slice(-260))
+      check('Read keeps combining marks, terminal codes and linked text whole at the line limit', wholeEdges.every((_, i) => rdLong.includes(`${i + 2}\t${prefix} [… `)), rdLong.split('\n').map(line => line.slice(1990, 2050)).join(' | '))
 
       if (bg50kRead) {
         readBg50k.input = bg50kRead

@@ -33,30 +33,17 @@ export function wordStartAfter(text: string, at: number): number {
 export function sliceHeadAtGrapheme(text: string, maxUnits: number): string {
   if (maxUnits <= 0) return ''
   if (text.length <= maxUnits) return text
-  const windowStart = Math.max(0, maxUnits - 64)
-  let end = windowStart
-  for (const seg of getGraphemeSegmenter().segment(text.slice(windowStart, maxUnits + 64))) {
-    const segEnd = windowStart + seg.index + seg.segment.length
-    if (segEnd > maxUnits) break
-    end = segEnd
-  }
-  return text.slice(0, end)
+  const edge = getGraphemeSegmenter().segment(text).containing(maxUnits)
+  return text.slice(0, edge?.index ?? 0)
 }
 
 export function sliceTailAtGrapheme(text: string, maxUnits: number): string {
   if (maxUnits <= 0) return ''
   if (text.length <= maxUnits) return text
   const cut = text.length - maxUnits
-  const windowStart = Math.max(0, cut - 64)
-  let start = text.length
-  for (const seg of getGraphemeSegmenter().segment(text.slice(windowStart, cut + 64))) {
-    const segStart = windowStart + seg.index
-    if (segStart >= cut) {
-      start = segStart
-      break
-    }
-  }
-  return text.slice(start)
+  const edge = getGraphemeSegmenter().segment(text).containing(cut)
+  if (!edge) return ''
+  return text.slice(edge.index === cut ? cut : edge.index + edge.segment.length)
 }
 
 export function firstGrapheme(text: string): string {

@@ -1,3 +1,4 @@
+import ansiRegex from 'ansi-regex'
 import { formatFileSize } from './format.js'
 import { sliceHeadAtGrapheme, sliceTailAtGrapheme } from './textSegments.js'
 
@@ -139,6 +140,29 @@ function lineCountOf(text: string): number {
   return text.endsWith('\n') ? nl : nl + 1
 }
 
+function safeEdge(text: string, index: number, side: 'head' | 'tail'): number {
+  const snap = (at: number): number => side === 'head'
+    ? sliceHeadAtGrapheme(text, at).length
+    : text.length - sliceTailAtGrapheme(text, text.length - at).length
+  const edge = snap(index)
+  if (edge === 0 || edge === text.length || !/[\u001b\u009b\u009d]/.test(text)) return edge
+  let linkStart: number | undefined
+  for (const match of text.matchAll(ansiRegex())) {
+    const start: number = linkStart ?? match.index
+    if (start >= edge) break
+    const link = /^(?:\u001b\]|\u009d)8;[^;]*;([\s\S]*?)(?:\u0007|\u001b\\|\u009c)$/.exec(match[0])
+    if (link?.[1]) {
+      linkStart = start
+      continue
+    }
+    if (linkStart !== undefined && link === null) continue
+    linkStart = undefined
+    const end = match.index + match[0].length
+    if (edge < end) return snap(side === 'head' ? start : end)
+  }
+  return linkStart === undefined ? edge : side === 'head' ? linkStart : text.length
+}
+
 function snapWordEnd(text: string, maxChars: number, minFraction: number): number {
   const graphemeBound = sliceHeadAtGrapheme(text, maxChars).length
   if (graphemeBound >= text.length) return text.length
@@ -255,7 +279,7 @@ function findBlockTailStart(text: string, minIndex: number, budget: number): num
 
 function clampSingleLine(line: string, maxLineChars: number): string {
   if (line.length <= maxLineChars) return line
-  const end = snapWordEnd(line, maxLineChars, 0.7)
+  const end = safeEdge(line, snapWordEnd(line, maxLineChars, 0.7), 'head')
   const omitted = line.length - end
   return `${line.slice(0, end)} ${formatCutMarker({ omitted: `${omitted.toLocaleString('en-US')} chars` })}`
 }
@@ -294,8 +318,9 @@ function lineModeCut(text: string, options: CutForModelOptions): CutForModelResu
       marker: '',
     }
   }
-  const end = snapSentenceOrWordEnd(text, options.maxChars)
-  const head = text.slice(0, end).trimEnd()
+  const candidate = text.slice(0, snapSentenceOrWordEnd(text, options.maxChars)).trimEnd()
+  const end = safeEdge(text, candidate.length, 'head')
+  const head = text.slice(0, end)
   const omittedChars = text.length - head.length
   const omittedBytes =
     options.totalBytes !== undefined
@@ -361,7 +386,7 @@ export function cutFileHeadAndTail(
   const headBudget = headShare >= 1 ? contentBudget : Math.max(1, Math.floor(contentBudget * headShare))
   const tailBudget = headShare >= 1 ? 0 : Math.max(0, contentBudget - headBudget)
 
-  let headEnd = findBlockHeadEnd(headChunk, headBudget)
+  let headEnd = safeEdge(headChunk, findBlockHeadEnd(headChunk, headBudget), 'head')
   let headRaw = headChunk.slice(0, headEnd)
   let syntheticCloseFence = ''
   const headFence = fenceStateOf(headRaw)
@@ -378,11 +403,11 @@ export function cutFileHeadAndTail(
 
   let tailRaw = ''
   if (tailBudget > 0 && tailChunk.length > 0) {
-    const tailStart = findBlockTailStart(tailChunk, 0, tailBudget)
+    const tailStart = safeEdge(tailChunk, findBlockTailStart(tailChunk, 0, tailBudget), 'tail')
     tailRaw = tailChunk.slice(tailStart)
   }
 
-  const headTrimmed = headRaw.trimEnd()
+  const headTrimmed = headChunk.slice(0, safeEdge(headChunk, headRaw.trimEnd().length, 'head'))
   const tailTrimmed = tailRaw.replace(/^\n+/, '')
   const headLines = lineCountOf(headRaw)
   const tailLines = lineCountOf(tailRaw)
@@ -460,7 +485,7 @@ export function cutForModel(text: string, options: CutForModelOptions): CutForMo
   const headBudget = headShare >= 1 ? contentBudget : Math.max(1, Math.floor(contentBudget * headShare))
   const tailBudget = headShare >= 1 ? 0 : Math.max(0, contentBudget - headBudget)
 
-  let headEnd = findBlockHeadEnd(text, headBudget, headShare >= 1 ? options.maxBytes : undefined)
+  let headEnd = safeEdge(text, findBlockHeadEnd(text, headBudget, headShare >= 1 ? options.maxBytes : undefined), 'head')
   let headRaw = text.slice(0, headEnd)
   let syntheticCloseFence = ''
   const headFence = fenceStateOf(headRaw)
@@ -479,7 +504,7 @@ export function cutForModel(text: string, options: CutForModelOptions): CutForMo
   let tailRaw = ''
   let syntheticOpenFence = ''
   if (tailBudget > 0 && headEnd < text.length) {
-    tailStart = findBlockTailStart(text, headEnd, tailBudget)
+    tailStart = safeEdge(text, findBlockTailStart(text, headEnd, tailBudget), 'tail')
     tailRaw = text.slice(tailStart)
     const stateBeforeTail = fenceStateOf(text.slice(0, tailStart))
     if (stateBeforeTail.open) {
@@ -488,7 +513,7 @@ export function cutForModel(text: string, options: CutForModelOptions): CutForMo
       if (closeMatch !== null) {
         const afterClose = closeMatch.index + closeMatch[0].length + (tailRaw[closeMatch.index + closeMatch[0].length] === '\n' ? 1 : 0)
         if (afterClose <= Math.floor(tailRaw.length * 0.5)) {
-          tailStart += afterClose
+          tailStart = safeEdge(text, tailStart + afterClose, 'tail')
           tailRaw = text.slice(tailStart)
         } else {
           syntheticOpenFence = `${stateBeforeTail.openLineText}\n`
@@ -499,7 +524,7 @@ export function cutForModel(text: string, options: CutForModelOptions): CutForMo
     }
   }
 
-  const headTrimmed = options.preserveHeadRaw ? headRaw : headRaw.trimEnd()
+  const headTrimmed = options.preserveHeadRaw ? headRaw : text.slice(0, safeEdge(text, headRaw.trimEnd().length, 'head'))
   const tailTrimmed = tailRaw.replace(/^\n+/, '')
   const headLines = lineCountOf(headRaw)
   const tailLines = lineCountOf(tailRaw)
