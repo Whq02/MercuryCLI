@@ -39,6 +39,7 @@ type CommandWords = {
 
 type CommandDoors = Partial<{
   isEnabled: () => boolean
+  offWords: () => string
   isHidden: boolean
   userInvocable: boolean
   disableModelInvocation: boolean

@@ -6,7 +6,6 @@ import type { CanUseToolFn, SetToolJSXFn, ToolUseContext } from '../../tools/kit
 import type { Command } from '../../commands/catalogue/commands.js'
 import type { LocalJSXCommandOnDone } from '../../commands/catalogue/command.js'
 import { builtinCommands, commandOffInPlainWorld, commandSeat, findBundledPromptSkill, findCommand, getCommandName, isCommandEnabled, meetsAvailabilityRequirement, runsPromptWithArgs } from '../../commands/catalogue/commands.js'
-import samples, { SAMPLES_OFF_SENTENCE } from '../../commands/samples/index.js'
 import { bareUsageLine, requiresArgument } from '../../integrations/skills/argumentHint.js'
 import { generateCommandSuggestions } from '../../screen/suggestions/commandSuggestions.js'
 import { concourseOffSentence } from '../../screen/routes/surfaceRoute.js'
@@ -120,8 +119,8 @@ export function unavailableCommandLine(real: Command, args = ''): string {
   if (commandOffInPlainWorld(real)) {
     return `The /${name} command opens a Session Manager surface — ${concourseOffSentence() ?? 'the Session Manager is off in this boot'}.`
   }
-  if (real.name === samples.name && !isCommandEnabled(real)) {
-    return SAMPLES_OFF_SENTENCE
+  if (real.offWords !== undefined && !isCommandEnabled(real)) {
+    return real.offWords()
   }
   if (getIsNonInteractiveSession()) {
     if (real.type === 'local-jsx' || commandSeat(real) === 'screen') {

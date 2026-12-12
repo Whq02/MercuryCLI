@@ -1,5 +1,6 @@
 import type { Command } from '../catalogue/commands.js'
 import { computerCompanionId } from '../../integrations/desktop/companionData.js'
+import { companionScreen } from '../../integrations/desktop/companionScreen.js'
 
 const computerpilot = {
   type: 'local',
@@ -9,7 +10,11 @@ const computerpilot = {
   supportsNonInteractive: false,
   seat: 'screen',
   disableModelInvocation: true,
-  isEnabled: () => computerCompanionId() !== null,
+  isEnabled: () => computerCompanionId() !== null && companionScreen().ok,
+  offWords: () => {
+    const screen = computerCompanionId() === null ? null : companionScreen()
+    return screen === null || screen.ok ? 'Computer Pilot is offered on macOS only.' : screen.why
+  },
   load: () => import('./computerpilot.js'),
 } satisfies Command
 

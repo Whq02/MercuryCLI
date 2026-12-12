@@ -1,5 +1,5 @@
 import type { LocalCommandResult, LocalJSXCommandContext } from '../catalogue/command.js'
-import { companionOn, companionShortcut, computerCompanionId, keepCompanionShortcut, switchCompanion, type CompanionShortcut } from '../../integrations/desktop/companionData.js'
+import { companionOn, companionShortcut, companionStaysWords, computerCompanionId, keepCompanionShortcut, switchCompanion, type CompanionShortcut } from '../../integrations/desktop/companionData.js'
 
 const WORDS = {
   added: 'Added. The bar appears while Mercury uses your screen. /computerpilot off removes it.',
@@ -38,7 +38,8 @@ export const call = async (rawArg: string, _context: LocalJSXCommandContext): Pr
   if ((verb !== '' && verb !== 'on' && verb !== 'off') || choice !== '') return { type: 'text', value: WORDS.usage }
   const on = verb !== 'off'
   if (on && companionOn(id)) return { type: 'text', value: WORDS.on }
-  const refused = switchCompanion(id, on)
-  if (refused !== null) return { type: 'text', value: refused }
+  const switched = await switchCompanion(id, on)
+  if (switched.state === 'refused') return { type: 'text', value: switched.reason }
+  if (switched.state === 'overridden') return { type: 'text', value: companionStaysWords(switched) }
   return { type: 'text', value: on ? WORDS.added : WORDS.removed }
 }

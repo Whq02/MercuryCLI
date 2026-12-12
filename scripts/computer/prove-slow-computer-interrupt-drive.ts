@@ -55,9 +55,9 @@ const LINE = 'make the glass blue instead'
 
 interface BarEvent { at: number; started?: number; exited?: number; in?: string; out?: string; frame?: { type: string; items?: Array<{ mine: boolean; text: string }>; id?: number; applied?: boolean }; id?: number }
 
-function barLeg(tag: string, turns: Parameters<typeof startLeg>[1], answered: boolean): Promise<Leg & { bar: string; barState: string }> {
+function barLeg(tag: string, turns: Parameters<typeof startLeg>[1], answered: boolean, cwd = ROOT): Promise<Leg & { bar: string; barState: string }> {
   const barState = join(scratch, `${tag}-bar-state.json`)
-  return startLeg(tag, turns, { holdMs: 800, keyLagMs: 0, companion: { script: join(ROOT, 'scripts', 'computer', 'companionStandIn.mjs'), state: barState } }).then(leg => {
+  return startLeg(tag, turns, { holdMs: 800, keyLagMs: 0, companion: { script: join(ROOT, 'scripts', 'computer', 'companionStandIn.mjs'), state: barState } }, cwd).then(leg => {
     writeFileSync(join(leg.home, 'settings.json'), JSON.stringify({ guardrails: { sovereignConsentSeen: true }, ...(answered ? { extensions: { enabled: { [PILOT]: true } } } : {}) }))
     if (answered) {
       mkdirSync(join(leg.home, 'extensions', 'data', PILOT), { recursive: true })
@@ -173,6 +173,59 @@ if (process.platform === 'darwin' || process.platform === 'win32') {
     check('pilot: a bar the screenshots still see is never shown: no word reaches it and it is closed', events.some(e => e.in === 'protect') && !events.some(e => e.in === 'show' || e.in === 'lines') && events.some(e => e.in === 'close'), why)
     check('pilot: the terminal says why, once', text.split(SEEN).length === 2, why)
     check('pilot: the act ran as it does without the bar', actLog(leg.log).some(a => a.act === 'click' && a.outcome === 'done'), why)
+  }
+  {
+    const leg = await barLeg('pilot-off', [
+      { kind: 'tool_use', preText: 'Looking at the canvas.\n', name: 'Computer', input: { action: 'screenshot' } },
+      { kind: 'tool_use', preText: 'Moving the layer.\n', name: 'Computer', input: { action: 'click', x: 400, y: 200 } },
+      { kind: 'tool_use', preText: 'Letting it settle.\n', name: 'Computer', input: { action: 'wait', settleMs: 6000 } },
+      { kind: 'tool_use', preText: 'After disable.\n', name: 'Computer', input: { action: 'click', x: 420, y: 220 } },
+      { kind: 'text', text: 'Layer done.' },
+    ], true)
+    const res = await drive(driver, leg, size, [
+      ...OPENING('move the layer'),
+      { requireAwait: true, awaitText: 'Letting it settle.', awaitStableTicks: 1, awaitSettleTicks: 12, data: '/computerpilot off' },
+      { requireAwait: true, awaitText: '❯ /computerpilot off', awaitStableTicks: 1, data: '\r' },
+      { requireAwait: true, awaitText: 'Removed. Computer use goes on as before.', awaitStableTicks: 1, mark: 'off', data: '' },
+      { requireAwait: true, awaitText: 'Layer done.', awaitStableTicks: 2, mark: 'end', data: '' },
+    ], 300, barEnv(leg, 'quiet'), 'Layer done.').finally(() => endLeg(leg))
+    const events = await barSettled(leg.bar)
+    const receipts = (JSON.parse(readFileSync(join(scratch, `${leg.tag}-${size.cols}x${size.rows}-grid.json`), 'utf8')) as { sendReceipts?: Array<{ ts: number }> }).sendReceipts ?? []
+    const entered = receipts[OPENING('').length + 1]?.ts ?? Number.NaN
+    const answered = receipts[OPENING('').length + 2]?.ts ?? Number.NaN
+    const after = events.filter(e => e.at >= entered)
+    const pid = events.find(e => e.started !== undefined)?.started
+    const exited = events.find(e => e.exited !== undefined)
+    const why = `${res.endReason} · ${events.map(e => `${e.in ?? e.out ?? (e.started === undefined ? 'exit' : 'start')}@${e.at - entered}`).join(' ')} · answered @${answered - entered} · ${joined(res.final).slice(-300)}`
+    check('pilot: /computerpilot off while the bar is showing ends it before it says it is off: the bar got its end and nothing else, and its process was gone first', res.status === 0 && events.some(e => e.in === 'show' && e.at < entered) && after.filter(e => e.in !== undefined).every(e => e.in === 'ended') && exited !== undefined && exited.at <= answered && !alive(pid), why)
+    check('pilot: and computer use goes on without it', actLog(leg.log).filter(a => a.act === 'click' && a.outcome === 'done').length === 2 && !events.some(e => e.in === 'avoid' && e.at >= entered), why)
+  }
+  {
+    const leg = await startLeg('pilot-old-pack', [{ kind: 'text', text: 'Nothing to do.' }], { holdMs: 800, keyLagMs: 0 })
+    writeFileSync(join(leg.home, 'settings.json'), JSON.stringify({ guardrails: { sovereignConsentSeen: true } }))
+    const older = 'This install cannot show the bar yet: its desktop pack is older than the bar.'
+    const res = await drive(driver, leg, size, [
+      ...OPENING('/computerpilot'),
+      { requireAwait: true, awaitText: older, awaitStableTicks: 2, mark: 'said', data: '' },
+    ], 120, { MERCURY_SKIP_PERMISSIONS: '1' }, older).finally(() => endLeg(leg))
+    const said = joined(res.marks.said ?? res.final)
+    check('pilot: /computerpilot where the desktop pack cannot start a bar says so and what would change it, never "Added"', said.includes(older) && !said.includes('Added.'), said.slice(-400))
+  }
+  for (const local of [true, false]) {
+    const project = join(scratch, `project-${local ? 'on' : 'off'}`)
+    mkdirSync(join(project, '.mercury'), { recursive: true })
+    writeFileSync(join(project, '.mercury', 'settings.local.json'), JSON.stringify({ extensions: { enabled: { [PILOT]: local } } }))
+    const leg = await barLeg(`pilot-project-${local ? 'on' : 'off'}`, [{ kind: 'text', text: 'Nothing to do.' }], true, project)
+    if (!local) writeFileSync(join(leg.home, 'settings.json'), JSON.stringify({ guardrails: { sovereignConsentSeen: true } }))
+    const stays = `Computer Pilot stays ${local ? 'on' : 'off'} in this project:`
+    const res = await drive(driver, leg, size, [
+      ...OPENING(local ? '/computerpilot off' : '/computerpilot on'),
+      { requireAwait: true, awaitText: stays, awaitStableTicks: 2, mark: 'said', data: '' },
+    ], 120, barEnv(leg, 'quiet'), stays).finally(() => endLeg(leg))
+    const said = joined(res.marks.said ?? res.final)
+    check(local
+      ? 'pilot: /computerpilot off where this project\'s own settings turn the bar on says it stays on and where, never "Removed"'
+      : 'pilot: /computerpilot on where this project\'s own settings turn the bar off says it stays off and where, never "Added"', said.includes(stays) && said.includes('settings.local.json') && !said.includes('Removed.') && !said.includes('Added.'), said.slice(-400))
   }
   {
     const leg = await barLeg('pilot-queued', [

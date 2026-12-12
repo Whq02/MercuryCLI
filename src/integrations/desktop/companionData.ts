@@ -5,11 +5,13 @@ import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { isOneOf } from '../../platform/primitives/isOneOf.js'
 import { bundledCompanion } from '../extensions/bundled/index.js'
 import { readSwitch, setSwitch } from '../extensions/install.js'
+import { getSettingsFilePathForSource } from '../../platform/settings/settings.js'
 import { extensionId } from '../extensions/manifest.js'
 import { getExtensionDataDir } from '../extensions/paths.js'
 import { COMPANION_REST_DEFAULT, restOf, type CompanionRest } from './companionWire.js'
 
 export type CompanionAnswer = 'added' | 'not-now'
+export type CompanionSwitched = { state: 'switched' } | { state: 'refused'; reason: string } | { state: 'overridden'; on: boolean; where: string }
 export const COMPANION_SHORTCUTS = ['option', 'ctrl', 'none'] as const
 export type CompanionShortcut = (typeof COMPANION_SHORTCUTS)[number]
 
@@ -17,6 +19,7 @@ const ANSWER_FILE = 'answer.json'
 const REST_FILE = 'rest.json'
 const SHORTCUT_FILE = 'shortcut.json'
 const shortcutListeners = new Set<() => void>()
+const switchListeners = new Set<() => Promise<void>>()
 
 export function computerCompanionId(): string | null {
   const name = bundledCompanion('computer')
@@ -82,9 +85,24 @@ export function companionOn(id: string): boolean {
   return readSwitch(id).on
 }
 
-export function switchCompanion(id: string, on: boolean): string | null {
+export function subscribeCompanionSwitch(listener: () => Promise<void>): () => void {
+  switchListeners.add(listener)
+  return () => {
+    switchListeners.delete(listener)
+  }
+}
+
+export function companionStaysWords(switched: { on: boolean; where: string }): string {
+  const state = switched.on ? 'on' : 'off'
+  return `Computer Pilot stays ${state} in this project: ${switched.where} turns it ${state} here.`
+}
+
+export async function switchCompanion(id: string, on: boolean): Promise<CompanionSwitched> {
   const outcome = setSwitch(id, on)
-  if (!outcome.ok) return outcome.reason
+  if (!outcome.ok) return { state: 'refused', reason: outcome.reason }
   if (companionAnswer(id) === null) keepCompanionAnswer(id, on ? 'added' : 'not-now')
-  return null
+  await Promise.all([...switchListeners].map(listener => listener()))
+  const now = readSwitch(id)
+  if (now.on === on) return { state: 'switched' }
+  return { state: 'overridden', on: now.on, where: getSettingsFilePathForSource('localSettings') ?? 'this project\'s local settings' }
 }

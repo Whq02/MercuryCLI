@@ -113,9 +113,11 @@ export class CompanionHost {
     if (this.held) this.start()
   }
 
-  dispose(): void {
+  dispose(): Promise<void> {
+    const live = this.live
     this.end('ended')
     this.unregister()
+    return live === null ? Promise.resolve() : new Promise(resolve => live.child.once('exit', () => resolve()))
   }
 
   private clearGrace(): void {

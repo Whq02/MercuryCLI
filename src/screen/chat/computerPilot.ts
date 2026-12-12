@@ -4,7 +4,7 @@ import { getAssistantMessageText, getUserMessageText } from '../../engine/messag
 import { createSeatReceiptMessage } from '../../engine/message-shapes/systemMessages.js'
 import type { EngineConnectorV1 } from '../../engine/connector/types.js'
 import { CompanionHost, type CompanionScreen } from '../../integrations/desktop/companionHost.js'
-import { companionAnswer, companionOn, companionRest, companionShortcut, keepCompanionAnswer, keepCompanionRest, switchCompanion } from '../../integrations/desktop/companionData.js'
+import { companionAnswer, companionOn, companionRest, companionShortcut, companionStaysWords, keepCompanionAnswer, keepCompanionRest, switchCompanion } from '../../integrations/desktop/companionData.js'
 import type { CompanionLine } from '../../integrations/desktop/companionWire.js'
 import type { DesktopPoint } from '../../integrations/desktop/driver.js'
 import { COMPUTER_TOOL_NAME } from '../../tools/kit/names/computer.js'
@@ -92,8 +92,12 @@ export class ComputerPilot {
     this.settle()
   }
 
-  switched(): void {
-    if (this.host !== null && !companionOn(this.needs.id)) this.drop()
+  switched(): Promise<void> {
+    if (companionOn(this.needs.id)) {
+      if (this.host === null && companionAnswer(this.needs.id) !== null && this.wanted()) this.open()
+      return Promise.resolve()
+    }
+    return this.drop()
   }
 
   restart(): void {
@@ -103,7 +107,7 @@ export class ComputerPilot {
   dispose(): void {
     this.ended = true
     this.unsubscribe()
-    this.drop()
+    void this.drop()
   }
 
   private saw(): void {
@@ -138,19 +142,19 @@ export class ComputerPilot {
     }
     if (this.offered || this.needs.screen() === null) return
     this.offered = true
-    this.needs.offer(add => this.answered(add))
+    this.needs.offer(add => void this.answered(add))
   }
 
-  private answered(add: boolean): void {
+  private async answered(add: boolean): Promise<void> {
     this.needs.closeOffer()
     keepCompanionAnswer(this.needs.id, add ? 'added' : 'not-now')
     if (!add) {
       this.say(COMPUTER_PILOT_ANSWERS.notNow, 'info')
       return
     }
-    const refused = switchCompanion(this.needs.id, true)
-    if (refused !== null) {
-      this.say(refused, 'warning')
+    const switched = await switchCompanion(this.needs.id, true)
+    if (switched.state !== 'switched') {
+      this.say(switched.state === 'refused' ? switched.reason : companionStaysWords(switched), 'warning')
       return
     }
     this.say(COMPUTER_PILOT_ANSWERS.added, 'info')
@@ -177,9 +181,10 @@ export class ComputerPilot {
     this.host.hold(true)
   }
 
-  private drop(): void {
-    this.host?.dispose()
+  private drop(): Promise<void> {
+    const host = this.host
     this.host = null
+    return host === null ? Promise.resolve() : host.dispose()
   }
 
   private say(text: string, level: 'info' | 'warning'): void {

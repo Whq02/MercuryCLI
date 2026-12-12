@@ -325,7 +325,7 @@ console.log('\nthe window\'s pilot, across the orders of its events')
   pilot.dispose()
 }
 keepCompanionAnswer(companionId, 'added')
-if (switchCompanion(companionId, true) !== null) throw new Error('the companion could not be switched on in the scratch home')
+if ((await switchCompanion(companionId, true)).state !== 'switched') throw new Error('the companion could not be switched on in the scratch home')
 for (const early of [false, true]) {
   const a = seatNamed(`grace-${early}`)
   setFocusedSessionConnector(a.session)
