@@ -81,5 +81,21 @@ function check(label: string, ok: boolean, detail = ''): void {
   check('content anchors require a current read even on an older timestamp', !!results?.every(answer => answer.refused && /changed/.test(answer.said)) && disk(changed) === 'a\nv\nb' && disk(collision) === '251', results?.map(answer => answer.said).join(' '))
 }
 
+{
+  const original = 'a\nb\nc\nd\n'
+  const tail = file('tail.txt', original)
+  const whole = file('whole.txt', original)
+  const partial = file('range.txt', original)
+  const write = (file_path: string) => ({ name: 'Write', input: { file_path, content: 'done\n' } })
+  const [, [added, first], [second], [refused, kept, allowed]] = await toolVerdicts([
+    { calls: [load, read(whole), { name: 'Read', input: { file_path: partial, offset: 2, limit: 1 } }] },
+    { calls: rounds => [edit(tail, { append: 'e' }), edit(whole, { old_string: 'a', new_string: 'A' }), change([{ ...member(partial, rounds[0]![2]!), hunks: [{ lines: '2', replace: 'B' }] }])] },
+    { calls: [edit(whole, { old_string: 'd', new_string: 'D' })] },
+    { calls: [write(tail), write(partial), write(whole)] },
+  ], settings)
+  check('a returned tail and a range edit give Write only the lines covered', !!added?.said.includes('ra:') && !!refused?.refused && !!kept?.refused && disk(tail) === original + 'e\n' && disk(partial) === 'a\nB\nc\nd\n', `${added?.said} ${refused?.said} ${kept?.said}`)
+  check('a whole read still covers Write after two edits', !!first?.said.includes('1 occurrence replaced') && !!second?.said.includes('1 occurrence replaced') && !!allowed && !allowed.refused && disk(whole) === 'done\n', `${first?.said} ${second?.said} ${allowed?.said}`)
+}
+
 console.log(`text edits: ${failures} failed`)
 process.exit(failures ? 1 : 0)

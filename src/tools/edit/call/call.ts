@@ -3,7 +3,7 @@ import { flagEnv } from '../../../platform/substrate/flagRegistry.js'
 import type { ToolCall } from '../../kit/tool.js'
 import { changeTransactionEnabled } from '../../engines/change-transaction/contracts.js'
 import type { EditHunkInput } from '../../engines/change-transaction/hunks.js'
-import { columnCutsOf, retainColumnCuts, fileGeneration, generationOfWrittenBytes, seenLinesOf } from '../../engines/change-transaction/seenLines.js'
+import { columnCutsOf, retainColumnCuts, fileGeneration, generationOfWrittenBytes, seenLinesOf, wholeFileSeen } from '../../engines/change-transaction/seenLines.js'
 import { checkAnchor, formatAnchorFailure } from '../../engines/change-transaction/snapshotAnchor.js'
 import { clearDeliveredDiagnosticsForFile, snapshotDiagnosticsBeforeWrite } from '../../../integrations/lsp/LSPDiagnosticRegistry.js'
 import { getLspServerManager } from '../../../integrations/lsp/serverManagerLifecycle.js'
@@ -310,13 +310,15 @@ export const editCall: ToolCall<FileEditInput, Output> = async (input, context, 
     }
   }
 
+  const covered = finalStateContent === '' || wholeFileSeen(owner, expandedPath, finalStateContent)
   context.readFileState.set(expandedPath, {
     content: finalStateContent,
+    ...(!covered && { isPartialView: true }),
     timestamp: writtenAt,
     offset: undefined,
     limit: undefined,
   })
-  markRemoteRead(context.readFileState, expandedPath, true)
+  markRemoteRead(context.readFileState, expandedPath, covered)
 
   countLinesChanged(patch, fileExists ? undefined : updatedFile)
 

@@ -568,6 +568,7 @@ async function runApply(
     }
     context.readFileState.set(landedPath, {
       content: t.plannedContent,
+      ...(t.expectedAnchor?.startsWith('ra:') && t.plannedContent !== '' && { isPartialView: true }),
       timestamp: getFileModificationTime(landedPath),
       offset: undefined,
       limit: undefined,
