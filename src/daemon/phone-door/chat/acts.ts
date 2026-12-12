@@ -82,7 +82,7 @@ export function createActs(door: Pick<Door, 'place' | 'profile' | 'workspaceOf' 
       const profile = placed === null || String(placed.profile) !== frame.profile ? null : door.profile(placed.profile)
       if (placed === null || profile === null) return receipt(from, frame.op, { to: 'refused', why: 'no_such_folder' })
       const checked = checkParams(SESSION_VERBS.sendWords.runner.name, frame.prompt)
-      if (!checked.ok) return from.refuse(`a prompt Mercury does not take: ${issueWords(checked.issues)}`)
+      if (!checked.ok) return receipt(from, frame.op, { to: 'not_delivered', words: `a prompt Mercury does not take: ${issueWords(checked.issues)}` })
       const begun = door.phoneStart()
       const reply = await dispatched(from, profile, frame.prompt, { workspaceDir: placed.workspace })
       if (reply.ok && reply.sessionId !== undefined) {
@@ -104,7 +104,7 @@ export function createActs(door: Pick<Door, 'place' | 'profile' | 'workspaceOf' 
       const reached = reach(frame.chat)
       if (reached === null) return receipt(from, frame.op, NO_SUCH_CHAT)
       const checked = checkParams(SESSION_VERBS.sendWords.runner.name, frame.prompt)
-      if (!checked.ok) return from.refuse(`a prompt Mercury does not take: ${issueWords(checked.issues)}`)
+      if (!checked.ok) return receipt(from, frame.op, { to: 'not_delivered', words: `a prompt Mercury does not take: ${issueWords(checked.issues)}` })
       const line = door.phoneLine(reached.name)
       const reply = await dispatched(from, reached.profile, frame.prompt, { targetSessionId: reached.name.session }).catch((error: unknown) => {
         line.dropped()

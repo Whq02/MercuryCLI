@@ -547,6 +547,17 @@ try {
     `${j(marks)} · ${j(launches)} · ${j(starter.frames.slice(5))}`,
   )
 
+  const notAPrompt = { type: 'prompt', id: uuid(77), content: [{ type: 'film' }], sent_at: '2026-12-12T06:10:00.000Z' }
+  const misspoken = phone('misspoken')
+  const beforeMisspoken = { sent: sent.length, marks: marks.length }
+  await acts.say(misspoken.phone, { kind: 'say', op: 'u-1', chat: TALKED, prompt: notAPrompt as never })
+  await acts.start(misspoken.phone, { kind: 'start', op: 'u-2', profile: '1' as ProfileId, folder: FOLDER, prompt: notAPrompt as never })
+  check(
+    'a line, or the first line of a new chat, that the wire lets through and the session\'s own reader would not take is answered not delivered with the words, under its op: the socket stays up, nothing is sent to a daemon, and neither a line nor a start is made the phone\'s',
+    misspoken.frames.length === 2 && misspoken.frames.every((frame, at) => frame.kind === 'receipt' && frame.op === ['u-1', 'u-2'][at] && frame.receipt.to === 'not_delivered' && frame.receipt.words.startsWith('a prompt Mercury does not take: ')) && misspoken.refused.length === 0 && sent.length === beforeMisspoken.sent && marks.length === beforeMisspoken.marks,
+    j({ frames: misspoken.frames, refused: misspoken.refused, sent: sent.length - beforeMisspoken.sent, marks: marks.slice(beforeMisspoken.marks) }),
+  )
+
   writeFileSync(spoken, encodeSeedTranscript([queue('enqueue', L1, 'hello from the phone'), queue('enqueue', P3, 'typed at the terminal')], SAID))
   const reader = phone('reader')
   watches.watch(reader.phone, { kind: 'watch', chat: TALKED, after: 0 })
