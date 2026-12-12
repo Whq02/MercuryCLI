@@ -88,15 +88,14 @@ export class CompanionHost {
     const live = this.live
     if (live?.phase !== 'shown' || live.mark === null) return
     this.told({ type: 'avoid', x: point.x, y: point.y })
-    void this.follow(live, live.mark, point)
+    void this.follow(live, point)
   }
 
-  private async follow(live: Live, from: DesktopPoint, to: DesktopPoint): Promise<void> {
+  private async follow(live: Live, to: DesktopPoint): Promise<void> {
     const displays = await this.needs.driver.displays()
     if (!displays.ok || this.live !== live) return
-    const on = (at: DesktopPoint): string | null => displays.value.displays.find(d => at.x >= d.originX && at.x < d.originX + d.width && at.y >= d.originY && at.y < d.originY + d.height)?.id ?? null
-    const now = on(to)
-    if (now === null || (on(from) === live.display && now === live.display)) return
+    const now = displays.value.displays.find(d => to.x >= d.originX && to.x < d.originX + d.width && to.y >= d.originY && to.y < d.originY + d.height)?.id
+    if (now === undefined || now === live.display) return
     this.restart()
   }
 
@@ -195,7 +194,7 @@ export class CompanionHost {
     this.sendLines()
     if (this.work !== null && this.work !== live.hint) {
       this.told({ type: 'avoid', x: this.work.x, y: this.work.y })
-      void this.follow(live, at, this.work)
+      void this.follow(live, this.work)
     }
   }
 
