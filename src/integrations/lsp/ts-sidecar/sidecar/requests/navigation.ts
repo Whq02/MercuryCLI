@@ -139,9 +139,12 @@ export function projectUseInput(params: unknown, docContext: DocContext, typescr
   if (!Array.isArray(configs) || configs.length > 8 || !configs.every(path => typeof path === 'string') || !Array.isArray(positions) || positions.length > 24) throw new Error('invalid project read')
   const options = project.service.getProgram()?.getCompilerOptions()
   let outputs: readonly string[] = []
-  if (options?.configFilePath && project.fileNames.has(file)) {
+  if (options?.configFilePath) {
+    const compilerPath = (name: string) => name.replaceAll('\\', '/')
+    const source = compilerPath(file)
+    const fileNames = Array.from(project.fileNames, compilerPath)
     try {
-      outputs = st.ts.getOutputFileNames({ options, fileNames: [...project.fileNames], errors: [] }, file, !st.ts.sys.useCaseSensitiveFileNames).filter(name => /\.d\.[cm]?ts$/.test(name))
+      if (fileNames.includes(source)) outputs = st.ts.getOutputFileNames({ options, fileNames, errors: [] }, source, !st.ts.sys.useCaseSensitiveFileNames).filter(name => /\.d\.[cm]?ts$/.test(name))
     } catch (error) {
       passedOver(error)
     }

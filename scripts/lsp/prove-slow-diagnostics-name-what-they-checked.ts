@@ -3,9 +3,11 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os'
 import { basename, delimiter, dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import ts from 'typescript'
 import { CancellationTokenSource } from 'vscode-jsonrpc'
 import { createLSPClient } from '../../src/integrations/lsp/LSPClient.ts'
-import type { ProjectUseReport } from '../../src/integrations/lsp/ts-sidecar/sidecar/requests/navigation.ts'
+import { projectUseInput, type ProjectUseReport } from '../../src/integrations/lsp/ts-sidecar/sidecar/requests/navigation.ts'
+import { SidecarState } from '../../src/integrations/lsp/ts-sidecar/sidecar/state.ts'
 import { withDeadline } from '../../src/platform/async/deadline.ts'
 import { builtDist } from '../lib/builtProduct.ts'
 import { lspToolchain } from '../lib/lspToolchain.ts'
@@ -80,12 +82,42 @@ function check(label: string, ok: boolean, detail: string | undefined): void {
   console.log(`[${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ` — ${(detail ?? 'no answer').slice(0, 900)} — ${FIX}`}`)
 }
 
+function declarationPaths(): void {
+  const root = 'C:/related/packages/api'
+  const key = `${root}/tsconfig.json`
+  const source = `${root}/src/price.ts`
+  const native = source.replaceAll('/', '\\')
+  const text = 'export const price = 1'
+  const st = new SidecarState(ts, root)
+  const service = ts.createLanguageService({
+    getCompilationSettings: () => ({ configFilePath: key, noLib: true, declaration: true, rootDir: `${root}/src`, outDir: `${root}/out` }),
+    getScriptFileNames: () => [native],
+    getScriptVersion: () => '1',
+    getScriptSnapshot: () => ts.ScriptSnapshot.fromString(text),
+    getCurrentDirectory: () => root,
+    getDefaultLibFileName: () => '',
+    fileExists: name => name === source || name === native,
+    readFile: () => text,
+  })
+  try {
+    const project = { key, rootDir: root, service, fileNames: new Set([native]), extraRoots: new Set<string>() }
+    const outputs = (file: string) => projectUseInput({ configs: [], positions: [] }, () => ({ st, file, text, project, offset: 0 }), ts.sys.getExecutingFilePath()).outputs
+    const expected = `${root}/out/price.d.ts`
+    const mixed = outputs(source)
+    const windows = outputs(native)
+    check('a Windows project finds the declaration output with either source spelling and never for an unlisted file', mixed.join() === expected && windows.join() === expected && !outputs(`${root}/src/other.ts`).length, JSON.stringify({ mixed, windows }))
+  } finally {
+    service.dispose()
+  }
+}
+
 const diagnostics = (...paths: string[]): ToolCall => ({ name: 'LspRead', input: { operation: 'diagnostics', paths } })
 const diagnosticsOf = (filePath: string): ToolCall => ({ name: 'LspRead', input: { operation: 'diagnostics', filePath } })
 const standIn = (extensions: string[], manner?: string): Record<string, unknown> => ({ command: 'node', args: manner === undefined ? [server] : [server, manner], extensionToLanguage: Object.fromEntries(extensions.map(extension => [extension, extension.slice(1)])) })
 const servers = { 'stand-in': standIn(['.zz', '.yy', '.xx']), 'stand-in-refuses': standIn(['.yy'], 'refuses'), 'stand-in-publishes-nothing': standIn(['.xx'], 'publishes-nothing') }
 
 try {
+  declarationPaths()
   let cursor = ''
   const page = (): ToolCall => ({ name: 'LspRead', input: { operation: 'diagnostics', paths: [few], limit: 2, ...(cursor ? { cursor } : {}) } })
   const [, [capped], [mixed], [absent], [whole], [found], [refused, unheard, one], [both], [batch], [refreshed], [single], [first], [last], [invalid], [approved]] = await toolVerdicts(
