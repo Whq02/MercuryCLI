@@ -1,6 +1,6 @@
 import { basename, dirname, join } from 'node:path'
 import { closeSync, fstatSync, lstatSync, openSync, readdirSync, realpathSync, statSync } from 'node:fs'
-import { nodeTranscriptReaderIo, rangeFromFd, transcriptLineBytes } from './transcriptBytes.js'
+import { nodeTranscriptReaderIo, rangeFromFd, transcriptLineBytes, transcriptLinesInReverse } from './transcriptBytes.js'
 
 const PREFIX = '{"annotations":{"historyPart":1,'
 const HEADER_MAX = 2048
@@ -86,6 +86,16 @@ export function* historyLines(file: string, from = 0, until = Infinity, head = h
     if (start >= end) continue
     if (extent !== head && statSync(extent.path).size !== extent.end) throw new Error(`History part changed: ${extent.path}`)
     yield* transcriptLineBytes(extent.path, { start, end, ino: extent.ino })
+  }
+}
+
+export function* historyLinesBackwards(file: string): Generator<Buffer> {
+  const head = historyHead(file)
+  yield* transcriptLinesInReverse(file, head.start, head.end)
+  for (const extent of indexedParts(head)) {
+    if (!extent.there) break
+    if (statSync(extent.path).size !== extent.end) throw new Error(`History part changed: ${extent.path}`)
+    yield* transcriptLinesInReverse(extent.path, extent.start, extent.end)
   }
 }
 

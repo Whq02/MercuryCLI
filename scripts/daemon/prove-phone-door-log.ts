@@ -2,7 +2,7 @@
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 
 import { createHash } from 'node:crypto'
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
@@ -10,11 +10,12 @@ import { getSessionId, getSessionProjectDir, switchSession } from '../../src/boo
 import { withdrawAfterExit } from '../../src/daemon/run/sweep.ts'
 import type { AssistantMessage } from '../../src/engine/message-shapes/message.ts'
 import type { LegacyTurnYield } from '../../src/engine/loop/project-legacy.ts'
+import { transcriptReaderCensus } from '../../src/sessions/transcripts/transcriptBytes.ts'
 import { settledSidechainMessages } from '../../src/sessions/transcripts/settledSidechainMessages.ts'
 import { getCrewmateTranscriptPath, getProjectDir } from '../../src/sessions/transcripts/paths.ts'
 import { asAgentId, asSessionId } from '../../src/sessions/transcripts/ids.ts'
 import { claimSessionWriter } from '../../src/sessions/transcripts/sessionWriter.ts'
-import { adoptResumedSessionFile, closeAsksLeftStanding, closeCrewmateTranscript, flushSessionStorage, recordAskRow, recordSidechainTranscript, resetProjectForTesting } from '../../src/sessions/transcripts/writer.ts'
+import { adoptResumedSessionFile, closeAsksLeftStanding, closeCrewmateTranscript, flushSessionStorage, recordAskRow, recordSidechainTranscript, recordTurnEnd, resetProjectForTesting } from '../../src/sessions/transcripts/writer.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { encodeSeedTranscript } from '../lib/seedTranscript.ts'
 import { makeConcourseDispatchHandler, readConcourseDispatches } from '../../src/daemon/concourse-workers/concourseDispatch.ts'
@@ -664,7 +665,7 @@ try {
     let replacement: Promise<void> | undefined
     if (runnerFirst) await claimSessionWriter(transcript)
     const done = await withdrawAfterExit(sessionId, () => {
-      replacement = claimSessionWriter(transcript)
+      if (existsSync(`${transcript}.writer.lock`)) replacement ??= claimSessionWriter(transcript)
       return false
     }, recoveryStore)
     await replacement
@@ -677,7 +678,7 @@ try {
     const ordinals = readFileSync(transcript, 'utf8').trim().split('\n').map(line => Number(JSON.parse(line).creationOrdinal))
     check(
       `${runnerFirst ? 'a replacement already holding the writer' : 'the daemon as the replacement starts'} writes the one withdrawal and the door numbers it once`,
-      done === !runnerFirst && closed === Number(runnerFirst) && disk.length === 1 && disk[0]?.row.how === 'withdrawn' && disk[0].row.allow === false && ordinals.every((n, at) => n === at + 1) && j(log) === j(['1 tool_call', '2 step', `3 ask ${id}`, `4 settled ${id} by turn_end: deny`]),
+      done === !runnerFirst && (runnerFirst || replacement !== undefined) && closed === Number(runnerFirst) && disk.length === 1 && disk[0]?.row.how === 'withdrawn' && disk[0].row.allow === false && ordinals.every((n, at) => n === at + 1) && j(log) === j(['1 tool_call', '2 step', `3 ask ${id}`, `4 settled ${id} by turn_end: deny`]),
       j({ done, closed, disk, ordinals, log }),
     )
     resetProjectForTesting()
@@ -771,6 +772,28 @@ try {
   liveChild.close()
   watches.left({ profile: 1, session: parentId })
   listed.delete(parentId)
+  resetProjectForTesting()
+  const spanningId = asSessionId(uuid(1010))
+  const spanning = join(projectDir, `${spanningId}.jsonl`)
+  writeFileSync(spanning, encodeSeedTranscript([{ type: 'last-prompt', lastPrompt: 'x'.repeat(512 * 1024), sessionId: spanningId }], spanningId))
+  switchSession(spanningId, projectDir)
+  adoptResumedSessionFile()
+  const unmarked = await closeAsksLeftStanding()
+  await recordTurnEnd(uuid(1011), 'completed')
+  await recordSidechainTranscript([folded], firstChild)
+  await flushSessionStorage()
+  await recordAskRow({ step: 'raised', requestId: heldAsk, callId: 'shared', tool: 'Read' }, childRef)
+  for (const turn of [1012, 1013, 1014]) await recordTurnEnd(uuid(turn), 'completed')
+  await flushSessionStorage()
+  closeCrewmateTranscript(firstChild)
+  const ends = readTranscript(spanning, 0, Infinity).records.flatMap(({ row }) => row.type === 'turn-end' ? [row.asksClear === true] : [])
+  const beforeResume = transcriptReaderCensus.bytesRead
+  const resumed = await closeAsksLeftStanding()
+  const recoveryBytes = transcriptReaderCensus.bytesRead - beforeResume
+  await recordTurnEnd(uuid(1015), 'completed')
+  await flushSessionStorage()
+  const afterResume = readTranscript(spanning, 0, Infinity).records.map(({ row }) => row)
+  check('a child ask spanning three parent outcomes stops the writer marking them clear; resume reads back only to a clear turn and withdraws the child once', unmarked === 0 && j(ends) === j([true, false, false, false]) && resumed === 1 && recoveryBytes < 512 * 1024 && afterResume.filter(row => row.type === 'ask' && row.how === 'withdrawn' && row.requestId === heldAsk).length === 1 && afterResume.at(-1)?.asksClear === true, j({ unmarked, ends, resumed, recoveryBytes }))
   resetProjectForTesting()
   switchSession(originalSession, originalProject)
   const asksRows = (rows: Array<Record<string, unknown>>): void => appendFileSync(asking, encodeSeedTranscript(rows, ASKING))

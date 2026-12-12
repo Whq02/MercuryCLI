@@ -243,7 +243,7 @@ export function reconcileConcourseWorkers(
     logForDebugging(`[concourse] reconciled ${receipt.newbornsReleased.length} blank newborn(s) found dead as RELEASED (nothing to bring back): ${receipt.newbornsReleased.join(', ')}`)
   }
   if (receipt.settled.length > 0) {
-    logForDebugging(`[concourse] reconciled ${receipt.settled.length} dead worker record(s) as CRASHED (rows kept): ${receipt.settled.join(', ')}`)
+    logForDebugging(`[concourse] reconciled ${receipt.settled.length} worker record(s) now crashed with no automatic restart (rows kept): ${receipt.settled.join(', ')}`)
   }
   return receipt
 }

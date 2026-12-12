@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs'
 import { UUID_REGEX } from '../../platform/primitives/uuid.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { errorMessage, getErrnoCode } from '../../platform/errors/errors.js'
-import { concourseTranscriptPath, concourseWorkersPath, readSessionWorkersSnapshot, reconcileConcourseWorkers, unreadSessionRecordsRefusal, withDaemonStoreLock, workerPidAlive } from '../concourse-workers/concourseWorkers.js'
+import { type ConcourseWorkerRecordV1, concourseTranscriptPath, concourseWorkersPath, readSessionWorkersSnapshot, reconcileConcourseWorkers, unreadSessionRecordsRefusal, withDaemonStoreLock, workerPidAlive } from '../concourse-workers/concourseWorkers.js'
 import type { ControlServerDeps } from '../control/controlServer.js'
 import { daemonHomeStands } from '../control/daemonHome.js'
 import { sweepIdleEmptyConcourseSessions } from '../control/idleRetirement.js'
@@ -33,15 +33,17 @@ export async function withdrawAfterExit(session: string, hosted: (short: string)
   if (snapshot.state !== 'known') return false
   const gone = Object.values(snapshot.workers).find(rec => rec.sessionId === session)
   if (gone === undefined || !UUID_REGEX.test(session)) return true
+  const inUse = (rec: ConcourseWorkerRecordV1): boolean => hosted(rec.runnerId) || workerPidAlive(rec) || (rec.endedAt === undefined && (rec.attachedAt !== undefined || rec.crash?.respawning === true))
   const transcript = concourseTranscriptPath(gone)
   if (!existsSync(transcript)) return true
   const { recoverStandingAsks } = await import('../../sessions/transcripts/writer.js')
+  if (Object.values(snapshot.workers).some(rec => rec.sessionId === session && inUse(rec))) return false
   return recoverStandingAsks(transcript, session, write => withDaemonStoreLock('the session records', concourseWorkersPath(dir), dir, lock => {
     if (lock.homeGone) return false
     const now = readSessionWorkersSnapshot(dir)
     if (now.state !== 'known') return false
     const records = Object.values(now.workers).filter(rec => rec.sessionId === session)
-    if (records.some(rec => hosted(rec.runnerId) || workerPidAlive(rec) || (rec.endedAt === undefined && (rec.attachedAt !== undefined || rec.crash?.respawning)))) return false
+    if (records.some(inUse)) return false
     if (!records.some(rec => rec.runnerId === gone.runnerId && rec.pid === gone.pid && rec.procStart === gone.procStart && concourseTranscriptPath(rec) === transcript)) return false
     lock.assertStillHeld()
     write()

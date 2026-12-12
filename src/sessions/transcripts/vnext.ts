@@ -12,7 +12,7 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 import { setStoreHealth, transcriptStoreHealth } from './writer/storeHealth.js'
 
 
-type FileState = { nextValue: number; headerPending: boolean; unterminatedTail: boolean }
+type FileState = { nextValue: number; headerPending: boolean; unterminatedTail: boolean; standingAsks?: Set<string> }
 
 const fileStates = new Map<string, FileState>()
 const reportedReadFailures = new Set<string>()
@@ -78,6 +78,10 @@ function stateFor(fullPath: string, recovery = false): FileState {
   return resolved
 }
 
+export function resumeStandingAsks(path: string, requestIds: readonly string[]): void {
+  stateFor(path).standingAsks = new Set(requestIds)
+}
+
 function allocate(state: { nextValue: number }): Ordinal {
   const ord = nextOrdinal(state.nextValue <= 1 ? null : asOrdinal(String(state.nextValue - 1)))
   state.nextValue = Math.floor(Number(ord)) + 1
@@ -116,13 +120,19 @@ export function encodeTranscriptLine(
   }
   if (state.headerPending) {
     state.headerPending = false
+    state.standingAsks = new Set()
     const header = entryToRecord(
       { type: 'mercury-transcript-header', fileVersion: 1, format: 'mercury-records' },
       ctx,
     )
     prefix = jsonStringify(header) + '\n'
   }
-  const record = entryToRecord(entry, ctx)
+  const clear = entry.type === 'turn-end' && state.standingAsks?.size === 0
+  const record = entryToRecord(clear ? { ...entry, asksClear: true } : entry, ctx)
+  if (entry.type === 'ask' && typeof entry.requestId === 'string') {
+    if (entry.step === 'raised') state.standingAsks?.add(entry.requestId)
+    if (entry.step === 'left') state.standingAsks?.delete(entry.requestId)
+  }
   if (opts?.settleCreationOrdinal) {
     record.creationOrdinal = asOrdinal(opts.settleCreationOrdinal)
     record.updates = record.recordId

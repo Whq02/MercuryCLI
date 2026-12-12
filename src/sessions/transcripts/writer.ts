@@ -15,7 +15,7 @@ import type { Message } from '../../engine/message-shapes/message.js'
 import { isFoldBoundaryMessage } from '../../engine/message-shapes/systemMessages.js'
 import { storageRowPolicy, type AskRowFields, type CrewmateCall } from '../../engine/rows/storage.js'
 import { tryRecoveryWriter } from './sessionWriter.js'
-import { historyLines } from './historyParts.js'
+import { historyLinesBackwards } from './historyParts.js'
 import { recordToEntry } from '../fabric/entryCodec.js'
 import { bodyShapeIssue, validateRecord } from '../fabric/validate.js'
 import { SessionMeta, SESSION_META_COMPAT_FIELDS } from './sessionMeta.js'
@@ -43,6 +43,7 @@ import {
 import { notifyStorageFile, subscribeStorageFile } from './fileWatch.js'
 import {
   encodeTranscriptLine,
+  resumeStandingAsks,
   resetTranscriptFormatCacheForTesting,
 } from './vnext.js'
 import { ChainPart } from './writer/chainLinks.js'
@@ -297,25 +298,29 @@ export async function recordAskRow(row: AskRowFields, child?: CrewmateCall): Pro
 type Withdrawal = Extract<AskRowFields, { step: 'left' }>
 
 function withdrawalsFor(path: string, sessionId: string): Withdrawal[] {
-  const standing = new Map<string, Withdrawal>()
-  for (const line of historyLines(path)) {
-    if (!line.includes('"metaKind":"ask"')) continue
+  const seen = new Set<string>()
+  const standing: Withdrawal[] = []
+  for (const line of historyLinesBackwards(path)) {
+    if (!line.includes('"metaKind":"ask"') && !line.includes('"asksClear":true')) continue
     try {
       const checked = validateRecord(JSON.parse(line.toString('utf8')))
       if (!checked.ok || checked.record.sessionId !== sessionId || bodyShapeIssue(checked.record) !== null) continue
       const row = recordToEntry(checked.record)
-      if (row.type !== 'ask' || typeof row.requestId !== 'string' || typeof row.callId !== 'string') continue
-      if (row.step === 'raised') standing.set(row.requestId, { step: 'left', requestId: row.requestId, callId: row.callId, how: 'withdrawn', allow: false })
-      if (row.step === 'left') standing.delete(row.requestId)
+      if (row.type === 'turn-end' && row.asksClear === true) break
+      if (row.type !== 'ask' || typeof row.requestId !== 'string' || typeof row.callId !== 'string' || seen.has(row.requestId)) continue
+      if (row.step === 'raised') standing.push({ step: 'left', requestId: row.requestId, callId: row.callId, how: 'withdrawn', allow: false })
+      if (row.step === 'raised' || row.step === 'left') seen.add(row.requestId)
     } catch (error) {
       passedOver(error)
     }
   }
-  return [...standing.values()]
+  return standing.reverse()
 }
 
 export async function closeAsksLeftStanding(): Promise<number> {
-  const withdrawals = withdrawalsFor(getTranscriptPath(), getSessionId())
+  const path = getTranscriptPath()
+  const withdrawals = withdrawalsFor(path, getSessionId())
+  resumeStandingAsks(path, withdrawals.map(row => row.requestId))
   await Promise.all(withdrawals.map(row => recordAskRow(row)))
   return withdrawals.length
 }

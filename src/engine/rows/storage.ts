@@ -80,7 +80,7 @@ type StoragePayloads = {
   }
   'queue-operation': Omit<QueueOperationMessage, 'type'>
   'turn-start': SessionField<'turnId', string>
-  'turn-end': SessionField<'turnId', string> & { status: string }
+  'turn-end': SessionField<'turnId', string> & { status: string; asksClear?: true }
   ask: AskRowFields & { sessionId: UUID }
 }
 
