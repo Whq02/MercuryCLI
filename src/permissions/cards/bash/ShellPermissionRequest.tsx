@@ -15,11 +15,7 @@ import { BASH_TOOL_NAME } from '../../../tools/kit/names/bash.js'
 import { BASH_TOOL_META } from '../../../tools/kit/meta/bash.js'
 import { getDestructiveCommandWarning } from '../../rules/shell-commands/destructiveCommandWarning.js'
 import { parseSedEditCommand } from '../../../platform/shell/bash/sedEditParser.js'
-import {
-  getCompoundCommandPrefixesStatic,
-  getFirstWordPrefix,
-  getSimpleCommandPrefix,
-} from '../../../platform/shell/bash/prefix.js'
+import { getCompoundCommandPrefixesStatic, suggestedCommandPrefix } from '../../../platform/shell/bash/prefix.js'
 import { shouldShowAlwaysAllowOptions } from '../../rules/permissionsLoader.js'
 import { expandPath, toTildePath } from '../../../platform/files/path.js'
 import { getFocusedWorkspaceCwd, getFocusedWorkspaceOriginalCwd, useFocusedWorkspaceCwd, useFocusedWorkspaceOriginalCwd } from '../../../screen/focused-session/useFocusedWorkspaceCwd.js'
@@ -61,16 +57,11 @@ function seedEditablePrefix(
     const contents = suggestedBashRuleContents(suggestions)
     raw = contents.length === 1 ? contents[0] : undefined
   } else {
-    const simple = getSimpleCommandPrefix(command)
-    if (simple !== null) {
-      raw = `${simple} *`
-    } else {
-      const firstWord = getFirstWordPrefix(command)
-      if (firstWord !== null) {
-        raw = `${firstWord} *`
-      } else if (!command.includes('*')) {
-        raw = command
-      }
+    const prefix = suggestedCommandPrefix(command)
+    if (prefix !== null) {
+      raw = `${prefix} *`
+    } else if (!command.includes('*')) {
+      raw = command
     }
   }
   if (raw === undefined) return { prefix: undefined, hadWildcard: false }

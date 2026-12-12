@@ -79,9 +79,6 @@ type BashInput = {
   _simulatedSedEdit?: unknown
 }
 
-
-export { getFirstWordPrefix, getSimpleCommandPrefix } from '../../platform/shell/bash/prefix.js'
-
 function normalizedWords(command: string): string[][] {
   const parsed = preparedSecurityParse(command)
   if (parsed.kind !== 'simple') return []

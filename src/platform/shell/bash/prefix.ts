@@ -12,16 +12,6 @@ export function suggestedCommandPrefix(command: string): string | null {
   return knownShellCommandPrefix(current)
 }
 
-export function getSimpleCommandPrefix(command: string): string | null {
-  const prefix = suggestedCommandPrefix(command)
-  return prefix !== null && prefix.includes(' ') ? prefix : null
-}
-
-export function getFirstWordPrefix(command: string): string | null {
-  const prefix = suggestedCommandPrefix(command)
-  return prefix !== null && !prefix.includes(' ') ? prefix : null
-}
-
 export async function getCompoundCommandPrefixesStatic(
   _command: string,
   _excludeSubcommand?: (subcommand: string) => boolean,

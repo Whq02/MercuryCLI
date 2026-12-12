@@ -12,16 +12,11 @@ const COMMAND_PREFIX_ARITY: Readonly<Record<string, number>> = {
   aws: 3, az: 3, gcloud: 3, 'gcloud compute instances': 4,
   vssadmin: 2, wbadmin: 2, reg: 2, sc: 2, bcdedit: 2,
 }
-const UNSCOPED_EXECUTORS = new Set(['sh', 'bash', 'zsh', 'fish', 'csh', 'tcsh', 'ksh', 'dash', 'cmd', 'powershell', 'pwsh', 'env', 'xargs', 'nice', 'stdbuf', 'nohup', 'timeout', 'time', 'sudo', 'doas', 'pkexec'])
 
 export function knownShellCommandPrefix(command: string): string | null {
   if (/[;&|<>\\\n\r$`*()]/.test(command) || isDestructiveCommandVerb(command)) return null
   const words = command.trim().split(/\s+/)
-  const first = words[0] ?? ''
-  const isRelativeScript = /^\.[\\/][a-zA-Z0-9][a-zA-Z0-9._/-]*$/.test(first) && !/[\\/]{2}/.test(first) && !first.split(/[\\/]/).includes('..')
-  const firstLeaf = (first.split(/[\\/]/).pop() ?? '').replace(/\.[a-z0-9]+$/i, '').toLowerCase()
-  if ((!isRelativeScript && !/^[a-z][a-z0-9-]*$/.test(first)) || UNSCOPED_EXECUTORS.has(firstLeaf)) return null
-  let arity = 1
+  let arity = 0
   let longest = 0
   for (const [prefix, count] of Object.entries(COMMAND_PREFIX_ARITY)) {
     const parts = prefix.split(' ')
@@ -30,7 +25,7 @@ export function knownShellCommandPrefix(command: string): string | null {
       arity = count
     }
   }
-  if (words.length < arity || words.slice(1, arity).some(word => !/^(?:\.[\\/])?[a-zA-Z0-9][a-zA-Z0-9:._/-]*$/.test(word) || /[\\/]{2}/.test(word) || word.split(/[\\/]/).includes('..'))) return null
+  if (arity === 0 || words.length < arity || words.slice(1, arity).some(word => !/^(?:\.[\\/])?[a-zA-Z0-9][a-zA-Z0-9:._/-]*$/.test(word) || /[\\/]{2}/.test(word) || word.split(/[\\/]/).includes('..'))) return null
   return words.slice(0, arity).join(' ')
 }
 
