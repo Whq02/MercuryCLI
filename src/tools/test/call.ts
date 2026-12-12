@@ -619,6 +619,46 @@ function checkOf(input: Input, op: TestOperation): ToolCheck | undefined {
   return op.outcome === 'succeeded' && op.record.counts.passed > 0 ? { verdict: 'passed', dir: op.record.cwd } : undefined
 }
 
+function concreteSelections(input: Input, record: TestRunRecord, passed: string[], all: boolean): string[] {
+  const { framework, command, cwd } = record
+  const call = (selector: { path: string } | { node: string } | undefined) => `Test ${JSON.stringify({ op: 'run', framework, ...selector })}`
+  const files = (paths: string[]) => [...new Set(paths)].map(file => {
+    const local = relative(cwd, resolve(cwd, file)) || '.'
+    return call({ path: local.split(sep).join('/') })
+  })
+  if (all) return [call(undefined)]
+  if (input.op === 'run' && !input.changed) {
+    if (input.node) {
+      const [file, ...rest] = input.node.split('::')
+      if (file && isAbsolute(file)) return [call({ node: [relative(cwd, file), ...rest].join('::') })]
+      return [call({ node: input.node })]
+    }
+    if (input.path) return files([expandPath(input.path)])
+  }
+  if (framework === 'node-test' && input.op === 'rerunFailed') {
+    const pattern = command.indexOf('--test-name-pattern')
+    const node = pattern < 0 ? undefined : command[pattern + 1]
+    return node ? [call({ node })] : []
+  }
+  if (framework === 'node-test' && input.changed) {
+    const first = command.indexOf('--test-reporter')
+    return first < 0 ? [] : files(command.slice(first + 2))
+  }
+  if (framework === 'jest' || framework === 'vitest' || (framework === 'pytest' && input.changed)) {
+    if (passed.some(id => !id.includes('::'))) return []
+    return files(passed.map(id => id.split('::')[0]!))
+  }
+  if (framework === 'go') {
+    const dirs = command.filter(arg => arg === '.' || arg.startsWith('./')).sort((a, b) => b.length - a.length)
+    return [...new Set(passed.map(id => {
+      const [pkg, test] = id.split('::')
+      const dir = dirs.find(d => d !== '.' && d !== './...' && pkg?.endsWith(d.slice(1))) ?? (dirs.includes('.') ? '.' : '')
+      return call({ node: dir && test ? `${dir}::${test}` : test ?? id })
+    }))]
+  }
+  return [...new Set(passed.map(node => call({ node })))]
+}
+
 export async function runTestOperation(input: Input, context: ToolUseContext, onProgress?: ToolCallProgress): Promise<TestOperation> {
   let names: { passed: string[]; failed: string[] } | undefined
   const op = await runOp(input, context, onProgress, {
@@ -628,7 +668,9 @@ export async function runTestOperation(input: Input, context: ToolUseContext, on
   const check = checkOf(input, op)
   if (check && op.record && names) {
     const { framework, selection, counts } = op.record
-    check.tests = { framework, all: selection === 'all', ...names,
+    const all = selection === 'all' || selection.startsWith('all (')
+    const selections = check.verdict === 'passed' ? concreteSelections(input, op.record, names.passed, all) : []
+    check.tests = { framework, all, ...names, ...(selections.length ? { selections } : {}),
       complete: names.passed.length === counts.passed && names.failed.length === counts.failed && !counts.errored && op.record.exitCode !== null }
   }
   return check === undefined ? op : { ...op, check }

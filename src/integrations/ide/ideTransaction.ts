@@ -455,8 +455,12 @@ export function appendTransactionStep(record: Pick<TxRecord, 'steps' | 'elided' 
     }
     const paths = step.adopted?.paths ?? (step.kind === 'apply' ? step.paths : undefined)
     if (paths) member.paths = [...new Set([...member.paths, ...paths])]
-    const next = step.adopted?.checks ?? []
-    if (step.check?.command && step.check.tool) next.push({ tool: step.check.tool, command: step.check.command, dir: path.relative(record.projectRoot, step.check.dir) })
+    const next = [...(step.adopted?.checks ?? [])]
+    if (step.check?.command && step.check.tool) {
+      const { tool, command, dir, tests } = step.check
+      const selected = tool === 'Test' ? tests?.selections : undefined
+      for (const replay of selected ?? [command]) next.push({ tool, command: replay, dir: path.relative(record.projectRoot, dir) })
+    }
     for (const check of next) if (!member.checks.some(c => c.dir === check.dir && c.command === check.command && c.tool === check.tool)) member.checks.push(check)
   }
   record.steps.push(step)

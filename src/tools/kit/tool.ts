@@ -146,7 +146,7 @@ export type ToolEffectOutcome = 'succeeded' | 'failed' | 'no-change' | 'indeterm
 export type ToolCheck = {
   verdict: 'passed' | 'failed'
   dir: string
-  tests?: { framework: string; all: boolean; passed: string[]; failed: string[]; complete: boolean }
+  tests?: { framework: string; all: boolean; passed: string[]; failed: string[]; complete: boolean; selections?: string[] }
 }
 
 export type ToolEffect = {

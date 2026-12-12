@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
 import { lstatSync, realpathSync } from 'node:fs'
-import { runWithCwdOverride } from '../../platform/files/cwd.js'
+import { getCwd, runWithCwdOverride } from '../../platform/files/cwd.js'
 import { computeWorkingTreeDigest } from '../../platform/verification/verificationState.js'
 import { errorMessage } from '../../platform/errors/errors.js'
 import type { TxContribution, TxReplay } from '../../integrations/ide/ideTransaction.js'
@@ -69,7 +69,15 @@ function checkInput(check: TxReplay): Record<string, unknown> {
   if (check.tool === 'Bash') return { command: check.command }
   if (check.command.startsWith(check.tool + ' ')) {
     const input = JSON.parse(check.command.slice(check.tool.length + 1)) as Record<string, unknown>
-    if ((check.tool === 'Test' && input.op === 'run') || (check.tool === 'Launch' && (input.op === 'build' || input.op === 'test')) || (check.tool === 'Journey' && input.op === 'run')) return input
+    if (check.tool === 'Test' && input.op === 'run') {
+      const target = typeof input.path === 'string' ? input.path : typeof input.node === 'string' ? input.node.split('::')[0] : undefined
+      if (input.changed || input.profile || (target && (isAbsolute(target) || /^(?:\.\.|~)(?:[\\/]|$)/.test(target)))) {
+        throw new Error('this test selection was not recorded relative to the combined tree')
+      }
+      if (typeof input.path === 'string') localDir(getCwd(), input.path)
+      return input
+    }
+    if ((check.tool === 'Launch' && (input.op === 'build' || input.op === 'test')) || (check.tool === 'Journey' && input.op === 'run')) return input
   }
   throw new Error(`${check.tool} cannot replay that selection on the combined tree`)
 }
