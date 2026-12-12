@@ -527,6 +527,8 @@ function releasableSessionHoldsOf(heldList: HeldFireV1[], scheduleList: SaturnSc
   const refreshOnRelease = new Map<string, { account: ScheduleAccountV1; modelKey?: string }>()
   for (const h of heldList) {
     if (h.dueAt > now) continue
+    const schedule = scheduleList.find(s => s.id === h.scheduleId)
+    if (schedule?.paused === true) continue
     if (h.reason === 'parked-queued') {
       if (!parked) releasable.push({ scheduleId: h.scheduleId, dueAt: h.dueAt })
       continue
@@ -535,7 +537,6 @@ function releasableSessionHoldsOf(heldList: HeldFireV1[], scheduleList: SaturnSc
       releasable.push({ scheduleId: h.scheduleId, dueAt: h.dueAt })
       continue
     }
-    const schedule = scheduleList.find(s => s.id === h.scheduleId)
     if (schedule === undefined) continue
     const resolvedHold = resolveFireTimeAccount(ports, schedule, rec.modelKey)
     if (resolvedHold.kind === 'no-credential') continue

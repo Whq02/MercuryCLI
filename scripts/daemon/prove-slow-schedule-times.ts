@@ -85,15 +85,17 @@ try {
   }
   const session = job('aaaabbbb')
   const machine = job('ccccdddd')
-  seedFirstRun(daemon.home, [daemon.cwd, session.workspace, machine.workspace])
+  const paused = job('ddddaaaa')
+  seedFirstRun(daemon.home, [daemon.cwd, session.workspace, machine.workspace, paused.workspace])
   const workersFile = join(daemon.home, 'daemon', 'concourse-workers.json')
   const boxFile = join(daemon.home, 'daemon', 'saturn-box-schedules.json')
   const record = {
     schema: 1, runnerId: 'r', sessionId: SESSION, workspaceId: daemon.cwd, modelKey, isolation: 'shared',
-    parkedAt: due - 1, spawnedAt: due - 120_000, lastLiveAt: due - 1, schedules: [session.schedule], heldFires: [session.held],
+    parkedAt: due - 1, spawnedAt: due - 120_000, lastLiveAt: due - 1,
+    schedules: [session.schedule, { ...paused.schedule, paused: true }], heldFires: [session.held, paused.held],
   }
   const marker = { ...machine.schedule, id: 'eeeeffff', when: { kind: 'at', atMs: due - 86_400_000 } }
-  type Stored = { schedules: { lastFiredAt?: number }[]; heldFires?: unknown[] }
+  type Stored = { schedules: { lastFiredAt?: number }[]; heldFires?: { scheduleId: string }[] }
   const workers = (): { r: Stored } => JSON.parse(readFileSync(workersFile, 'utf8')).workers
   const box = (): Stored => JSON.parse(readFileSync(boxFile, 'utf8'))
   const born = (): number => Object.keys(workers()).length - 1
@@ -101,10 +103,19 @@ try {
   writeFileSync(workersFile, JSON.stringify({ version: 1, workers: { r: record } }))
   writeFileSync(boxFile, JSON.stringify({ version: 1, schedules: [machine.schedule, marker], heldFires: [machine.held] }))
   const ticked = await untilAsync(() => box().schedules.length === 1, 30_000)
-  check('one millisecond before due both held jobs wait while the expired marker is spent', ticked && born() === 0 && box().heldFires?.length === 1 && workers().r.heldFires?.length === 1, JSON.stringify({ ticked, born: born() }))
+  check('one millisecond before due all held jobs wait while the expired marker is spent', ticked && born() === 0 && box().heldFires?.length === 1 && workers().r.heldFires?.length === 2, JSON.stringify({ ticked, born: born() }))
   writeFileSync(timeFile, String(due))
-  const fired = await untilAsync(() => box().schedules[0]?.lastFiredAt === due && workers().r.schedules[0]?.lastFiredAt === due && born() === 2, 30_000)
-  check('at the due time each hold gives birth once', fired && !box().heldFires?.length && !workers().r.heldFires?.length, JSON.stringify({ fired, born: born() }))
+  const fired = await untilAsync(() => box().schedules[0]?.lastFiredAt === due && workers().r.schedules[0]?.lastFiredAt === due && born() >= 2, 30_000)
+  const waiting = workers().r.heldFires ?? []
+  check('at the due time the two active holds give birth once each', fired && !box().heldFires?.length && !waiting.some(row => row.scheduleId === session.schedule.id), JSON.stringify({ fired, born: born() }))
+  check('a paused schedule keeps its held birth', born() === 2 && waiting.length === 1 && waiting[0]?.scheduleId === paused.schedule.id, JSON.stringify({ waiting, born: born() }))
+  rmSync(timeFile)
+  const resumed = await ask(daemon.sock, {
+    ...frameOf(daemon, 'sessionControl', 'set-schedule'), scheduleEdit: { op: 'resume', scheduleId: paused.schedule.id },
+  })
+  writeFileSync(timeFile, String(due + 1))
+  const released = await untilAsync(() => (workers().r.schedules[1]?.lastFiredAt ?? 0) > due && born() === 3, 30_000)
+  check('resuming releases the last birth', resumed.outcome === 'applied' && released && !workers().r.heldFires?.length, JSON.stringify({ resumed, released }))
 } finally {
   rmSync(timeFile, { force: true })
   await stopGateDaemon(daemon)
