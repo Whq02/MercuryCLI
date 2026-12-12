@@ -9,7 +9,7 @@ import { localAppendsToolDefinitions } from './localPromptProfile.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 import { geminiKeyInteractionsRoad } from './gemini/geminiAccounts.js'
-import { thinkingCarryRides } from './anthropic/thinkingBinding.js'
+import { thinkingCarryRides } from './anthropic/thinkingPolicy.js'
 
 export type DeferralWireForm =
   | 'block'

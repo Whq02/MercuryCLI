@@ -1,8 +1,6 @@
 import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { THINKING_BINDING_CONTROLS_BETA_HEADER } from '../betaHeaders.js'
-import { flagEnv } from '../../../platform/substrate/flagRegistry.js'
 import { getSessionId } from '../../../boot/process-state/processState.js'
 import type { AssistantMessage, AttachmentMessage, DeadThinkingMark, Message } from '../../../engine/message-shapes/message.js'
 import { isToolResultMessage } from '../../../engine/messages/merge.js'
@@ -16,68 +14,16 @@ import { runningBuildTree } from '../../../platform/product/artifactIdentity.js'
 import { thinkingFromOtherModels } from '../../../engine/messages/apiFilters.js'
 import { getModelKnowledgeCutoff } from '../../facts/capabilities.js'
 import { getCanonicalName, getPublicModelDisplayName } from '../../catalogue/engineModel.js'
-import { isFirstPartyAnthropicBaseUrl } from '../../facts/providers.js'
 import { servedModelOfAssistantRow } from '../../catalogue/retainedModel.js'
 import { SPAWN_SWITCH_LABEL } from '../../../daemon/switchboard/spawnSwitches.js'
 import { consumeLawfulPrefixChange } from '../lawfulPrefixChange.js'
 import { PUBLIC_HOME_SLUG } from '../../../platform/update-channel/channelCore.js'
 import { DEAD_THINKING_PLACEHOLDER } from '../../facts/deadThinkingPlaceholder.js'
 import { persistedDropState, rememberDropState, withoutCacheControl } from './prefixLedger.js'
+import { thinkingCarryRides } from './thinkingPolicy.js'
 import type { RequestContextPlan } from '../../../engine/run/requestContextPlan.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { promptTierOf } from '../../../engine/system-prompt/promptTier.js'
-
-type PrefixMismatchBehavior = 'drop_block' | 'error'
-
-type ThinkingBlockBinding = {
-  block_binding: { prefix_mismatch_behavior: PrefixMismatchBehavior }
-}
-
-interface ThinkingBindingSetting {
-  behavior: PrefixMismatchBehavior | null
-  explicit: boolean
-}
-
-export function resolveThinkingBindingSetting(raw: string | undefined): ThinkingBindingSetting {
-  if (raw === undefined || raw.trim() === '') return { behavior: 'drop_block', explicit: false }
-  const value = raw.trim().toLowerCase()
-  if (value === 'error') return { behavior: 'error', explicit: true }
-  if (value === 'drop_block' || value === 'drop' || value === '1' || value === 'true') {
-    return { behavior: 'drop_block', explicit: true }
-  }
-  if (value === '0' || value === 'off' || value === 'false' || value === 'none') {
-    return { behavior: null, explicit: true }
-  }
-  logForDebugging(
-    `MERCURY_THINKING_BINDING=${raw}: not a known value (drop_block · error · off) — riding drop_block`,
-    { level: 'warn' },
-  )
-  return { behavior: 'drop_block', explicit: true }
-}
-
-interface ThinkingBindingReads {
-  firstParty?: () => boolean
-  env?: string | undefined
-}
-
-export function applyThinkingBinding<T extends { type: string }>(
-  thinking: T | undefined,
-  betas: string[],
-  reads?: ThinkingBindingReads,
-): T | (T & ThinkingBlockBinding) | undefined {
-  if (thinking === undefined) return thinking
-  const raw = reads !== undefined && 'env' in reads ? reads.env : flagEnv('MERCURY_THINKING_BINDING')
-  const setting = resolveThinkingBindingSetting(raw)
-  if (setting.behavior === null) return thinking
-  if (!setting.explicit) {
-    const firstParty = (reads?.firstParty ?? isFirstPartyAnthropicBaseUrl)()
-    if (!firstParty) return thinking
-  }
-  if (!betas.includes(THINKING_BINDING_CONTROLS_BETA_HEADER)) {
-    betas.push(THINKING_BINDING_CONTROLS_BETA_HEADER)
-  }
-  return { ...thinking, block_binding: { prefix_mismatch_behavior: setting.behavior } }
-}
 
 export function inputTransformationsOf(message: unknown): InputTransformation[] {
   const list = (message as { input_transformations?: unknown } | null | undefined)?.input_transformations
@@ -608,13 +554,6 @@ function readsThinkingOf(target: string, writer: string): boolean {
 
 export function thinkingPrefixDigest(system: unknown, tools: unknown): string {
   return createHash('sha256').update(JSON.stringify({ system: withoutCacheControl(system), tools: withoutCacheControl(tools) })).digest('hex').slice(0, 32)
-}
-
-export function thinkingCarryRides(reads?: ThinkingBindingReads): boolean {
-  const raw = reads !== undefined && 'env' in reads ? reads.env : flagEnv('MERCURY_THINKING_BINDING')
-  const setting = resolveThinkingBindingSetting(raw)
-  if (setting.behavior !== 'drop_block') return false
-  return setting.explicit || (reads?.firstParty ?? isFirstPartyAnthropicBaseUrl)()
 }
 
 export function carriesThinking(

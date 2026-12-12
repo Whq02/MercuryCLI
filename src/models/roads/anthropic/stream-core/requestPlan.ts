@@ -42,9 +42,9 @@ import {
   deadThinkingMarks,
   droppedThinkingMarks,
   stripDeadThinking,
-  thinkingCarryRides,
   thinkingPrefixDigest,
 } from '../thinkingBinding.js'
+import { thinkingCarryRides } from '../thinkingPolicy.js'
 import type { RequestImageFit } from '../../../../platform/images/imageResizer.js'
 import type { Options } from '../streamCore.js'
 import type { AnthropicMessageParams } from '../anthropicWire.js'
