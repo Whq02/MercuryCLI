@@ -60,12 +60,30 @@ function starts(exe: string): boolean {
   }
 }
 
-let found: string | null | undefined
+export type LaunchAttempt<T> = { kind: 'started'; answer: T } | { kind: 'unstarted' | 'timeout' }
 
-export function powerShellPath(): string | null {
-  if (found === undefined) found = candidates().find(starts) ?? null
-  return found
+export function powerShellSelection(list = candidates, available = starts) {
+  let found: string | null | undefined
+  function path(): string | null {
+    if (found === undefined) found = list().find(available) ?? null
+    return found
+  }
+  function launch<T>(start: (file: string) => LaunchAttempt<T>): LaunchAttempt<T> {
+    if (found !== undefined) return found === null ? { kind: 'unstarted' } : start(found)
+    for (const exe of list()) {
+      const attempt = start(exe)
+      if (attempt.kind === 'unstarted') continue
+      if (attempt.kind === 'started') found = exe
+      return attempt
+    }
+    found = null
+    return { kind: 'unstarted' }
+  }
+  return { path, launch }
 }
+
+export const systemPowerShell = powerShellSelection()
+export const powerShellPath = systemPowerShell.path
 
 export function getPowerShellEdition(): PowerShellEdition | null {
   const path = powerShellPath()

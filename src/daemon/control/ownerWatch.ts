@@ -8,7 +8,7 @@ import { passedOver, passedOverAs } from '../../platform/errors/passedOver.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 import { startInterval, startTimeout, stopInterval, stopTimeout } from '../../platform/async/timers.js'
 import { processInstantStartForm, processStartFormFor, processStartProbeKind, type ProcessStartForm } from '../../platform/host-os/processes.js'
-import { powerShellPath } from '../../platform/shell/powershellDetection.js'
+import { powerShellPath, systemPowerShell, type LaunchAttempt } from '../../platform/shell/powershellDetection.js'
 
 export const OWNER_PID_ENV = 'MERCURY_DAEMON_OWNER_PID'
 
@@ -182,11 +182,11 @@ function ownStartFormsAsked(pid: number): Record<StartForm, Promise<string | nul
   return { token: asked('token'), instant: asked('instant') }
 }
 
-async function probeOwnStartForms(pid: number): Promise<Record<StartForm, string | null>> {
+export async function probeOwnStartForms(pid: number, shell = systemPowerShell, start = launchStartProbe): Promise<Record<StartForm, string | null>> {
   const reply = await runWin32StartProbe([
     '-NoProfile', '-NonInteractive', '-Command',
     `$ErrorActionPreference='Stop'; ConvertTo-Json -Compress -InputObject @(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}" -ErrorAction Stop | ForEach-Object { [pscustomobject]@{ token=${WIN32_BATCH_TOKEN.token}; instant=${WIN32_BATCH_TOKEN.instant} } })`,
-  ], performance.now() + OWN_START_PROBE_TIMEOUT_MS)
+  ], performance.now() + OWN_START_PROBE_TIMEOUT_MS, shell, start)
   const unread = { token: null, instant: null }
   if (reply.kind !== 'reply' || reply.code !== 0) return unread
   try {
@@ -270,10 +270,11 @@ const OWN_START_PROBE_TIMEOUT_MS = 3000
 
 type StartProbeResult = { kind: 'reply'; code: number; stdout: string; stderr: string } | { kind: 'unstarted' | 'failed' | 'timeout' }
 
-function runStartProbe(file: string, args: string[], deadline: number): Promise<StartProbeResult> {
+function launchStartProbe(file: string, args: string[], deadline: number): LaunchAttempt<Promise<StartProbeResult>> {
   const remaining = Math.ceil(deadline - performance.now())
-  if (remaining <= 0) return Promise.resolve({ kind: 'timeout' })
-  return new Promise(resolve => {
+  if (remaining <= 0) return { kind: 'timeout' }
+  let started = false
+  const answer = new Promise<StartProbeResult>(resolve => {
     let settled = false
     let child: ReturnType<typeof execFile> | undefined
     const finish = (result: StartProbeResult): void => {
@@ -297,15 +298,23 @@ function runStartProbe(file: string, args: string[], deadline: number): Promise<
         }
         finish({ kind: 'reply', code: typeof error?.code === 'number' ? error.code : 0, stdout, stderr })
       })
+      started = child.pid !== undefined
+      if (!started) finish({ kind: 'unstarted' })
     } catch {
       finish({ kind: 'unstarted' })
     }
   })
+  return started ? { kind: 'started', answer } : { kind: 'unstarted' }
 }
 
-async function runWin32StartProbe(args: string[], deadline: number): Promise<StartProbeResult> {
-  const exe = powerShellPath()
-  return exe === null ? { kind: 'unstarted' } : runStartProbe(exe, args, deadline)
+async function runStartProbe(file: string, args: string[], deadline: number): Promise<StartProbeResult> {
+  const launch = launchStartProbe(file, args, deadline)
+  return launch.kind === 'started' ? launch.answer : launch
+}
+
+async function runWin32StartProbe(args: string[], deadline: number, shell = systemPowerShell, start = launchStartProbe): Promise<StartProbeResult> {
+  const launch = shell.launch(file => start(file, args, deadline))
+  return launch.kind === 'started' ? launch.answer : launch
 }
 
 function parseStartBatch(pids: readonly number[], reply: StartProbeResult, windows: boolean): Map<number, string | null> | null {
