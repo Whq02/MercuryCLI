@@ -29,7 +29,7 @@ import { answerPermissionAsk, holdCloudSeatAsk, holdWorkerAsk } from '../../src/
 import { seatOf } from '../../src/daemon/session-seat/state.ts'
 import { onSeatPartialRow } from '../../src/daemon/session-seat/stream.ts'
 import { isolationAwarenessNote } from '../../src/sessions/transcripts/isolationNote.ts'
-import { publishSessionAsks, readSessionAsks, readSessionTail, type SessionAskSettlementV1, type SessionAsksV1 } from '../../src/engine/connector/seatProjections.ts'
+import { publishSessionAsks, publishSessionFacts, readSessionAsks, readSessionTail, type SessionAskSettlementV1, type SessionAsksV1, type SessionFactsV1 } from '../../src/engine/connector/seatProjections.ts'
 import type { PermissionUpdate } from '../../src/permissions/rules/permissions.ts'
 
 const HINT = 'a chat\'s log is made in src/daemon/phone-door/chat: records.ts reads the transcript, entries.ts turns each stored record into entries, log.ts numbers them'
@@ -764,6 +764,190 @@ try {
   await until(() => watching(later).length === 1)
   check('an ask that left while the door was away is settled before the chat is served again: as the terminal\'s, with its answer, when the asks file still says so, and by the turn moving on when its record is gone', j(logOf(later).slice(-4)) === j(['ask ask-7', 'ask ask-8', 'settled ask-7 by terminal: allow', 'settled ask-8 by turn_end: deny']) && later.frames.at(-1)?.kind === 'watching' && j(later.frames.filter(frame => frame.kind === 'entry').slice(0, held.length)) === j(held), j(logOf(later).slice(-5)))
   moved.end()
+
+  const PAGED = '12121212-1212-4121-8121-121212121212'
+  const PAGED_CHAT = `1.${PAGED}` as ChatId
+  const LONG_TURN = uuid(69_999)
+  const turnOf = (at: number, more: Array<Record<string, unknown>> = []): Array<Record<string, unknown>> => [
+    queue('enqueue', uuid(50_000 + at), `line ${at}`),
+    queue('dequeue', uuid(50_000 + at)),
+    { type: 'turn-start', sessionId: PAGED, turnId: uuid(60_000 + at), timestamp: tick() },
+    ...more,
+    said(70_000 + at, `msg_paged_${at}`, `answer ${at}`, 'end_turn'),
+    { type: 'turn-end', sessionId: PAGED, turnId: uuid(60_000 + at), status: 'completed', timestamp: tick() },
+  ]
+  const worked = (at: number): Array<Record<string, unknown>> => [
+    { type: 'assistant', uuid: uuid(80_000 + at), timestamp: tick(), sessionId: PAGED, message: { id: `msg_work_${at}`, model: 'claude-opus-4-8', role: 'assistant', content: [{ type: 'text', text: `step ${at}` }, { type: 'tool_use', id: `toolu_work_${at}`, name: 'Bash', input: { command: `echo ${at}` } }], stop_reason: 'tool_use', usage: USAGE } },
+    { type: 'user', uuid: uuid(90_000 + at), timestamp: tick(), sessionId: PAGED, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: `toolu_work_${at}`, content: `${at}` }] } },
+  ]
+  const work = (cycles: number, from: number): Array<Record<string, unknown>> => Array.from({ length: cycles }, (_, at) => worked(from + at)).flat()
+  const paged = join(scratch, 'paged.jsonl')
+  writeFileSync(
+    paged,
+    encodeSeedTranscript(
+      [...Array.from({ length: 30 }, (_, at) => turnOf(at)).flat(), queue('enqueue', uuid(59_999), 'the long work'), queue('dequeue', uuid(59_999)), { type: 'turn-start', sessionId: PAGED, turnId: LONG_TURN, timestamp: tick() }, ...work(50, 0)],
+      PAGED,
+    ),
+  )
+  listed.set(PAGED, paged)
+  const paging = createWatches({ place, chatChanged: () => {}, profile: id => (id === 1 ? profile : null), folder: join(scratch, 'paging-door') }, lines)
+  type EntryFrame = Extract<MachineFrame, { kind: 'entry' }>
+  type PageFrame = Extract<MachineFrame, { kind: 'page' }>
+  const sentTo = (told: Told): EntryFrame[] => told.frames.flatMap(frame => (frame.kind === 'entry' ? [frame] : []))
+  const pagesOf = (told: Told): PageFrame[] => told.frames.flatMap(frame => (frame.kind === 'page' ? [frame] : []))
+  const toldWatching = (told: Told): Extract<MachineFrame, { kind: 'watching' }> | undefined => told.frames.flatMap(frame => (frame.kind === 'watching' ? [frame] : []))[0]
+  const range = (from: number, to: number): number[] => Array.from({ length: Math.max(0, to - from + 1) }, (_, at) => from + at)
+  const watchesEnd = async (device: string, chat: ChatId, least: number): Promise<Told> => {
+    const told = phone(device)
+    paging.watch(told.phone, { kind: 'watch', chat, after: 0, least })
+    await until(() => toldWatching(told) !== undefined)
+    return told
+  }
+  const pageBack = async (told: Told, chat: ChatId, before: number, least: number): Promise<PageFrame | undefined> => {
+    const had = pagesOf(told).length
+    paging.earlier(told.phone, { kind: 'earlier', chat, before, least })
+    await until(() => pagesOf(told).length > had)
+    return pagesOf(told)[had]
+  }
+  const entire = phone('entire')
+  paging.watch(entire.phone, { kind: 'watch', chat: PAGED_CHAT, after: 0 })
+  await until(() => toldWatching(entire) !== undefined)
+  const wholeLog = new Map(sentTo(entire).map(frame => [frame.n, frame]))
+  const head = wholeLog.size
+  const asWhole = (told: Told): boolean => sentTo(told).every(frame => j(frame) === j(wholeLog.get(frame.n)))
+  const isA = (n: number, type: string): boolean => {
+    const entry = wholeLog.get(n)?.entry
+    return entry?.is === 'row' ? entry.row.type === type : entry?.is === type
+  }
+  const turnRow = sentTo(entire).find(frame => frame.entry.is === 'row' && frame.entry.row.type === 'turn' && frame.entry.row.turn_id === LONG_TURN)
+  const longFrom = (turnRow?.n ?? 0) - 2
+  const itsTurn = { turn: LONG_TURN, n: turnRow?.n, at: turnRow?.at }
+
+  const ender = await watchesEnd('ender', PAGED_CHAT, 120)
+  check(
+    'a phone that holds nothing of a chat and asks for its end is sent from the beginning of a turn, the line that began it first, where one begins between the number it asked for and twice that back; under the numbers the whole log gives; and watching says where that is',
+    head === 383 && longFrom === 181 && isA(longFrom, 'queued') && j(sentTo(ender).map(frame => frame.n)) === j(range(longFrom, head)) && asWhole(ender) && isDeepStrictEqual(ender.frames.at(-1), { kind: 'watching', chat: PAGED_CHAT, head, first: longFrom }) && isDeepStrictEqual(toldWatching(entire), { kind: 'watching', chat: PAGED_CHAT, head, first: 1 }),
+    j({ head, longFrom, sent: [sentTo(ender)[0]?.n, sentTo(ender).at(-1)?.n, sentTo(ender).length], watching: ender.frames.at(-1), entire: toldWatching(entire) }),
+  )
+
+  const pages: PageFrame[] = []
+  for (let before = longFrom; before > 1 && pages.length < 40; before = pages.at(-1)?.first ?? 1) {
+    const page = await pageBack(ender, PAGED_CHAT, before, 20)
+    if (page === undefined) break
+    pages.push(page)
+  }
+  const emptyPage = await pageBack(ender, PAGED_CHAT, 1, 20)
+  const inPages: number[][] = [[]]
+  for (const frame of ender.frames.slice(ender.frames.findIndex(told => told.kind === 'watching') + 1)) {
+    if (frame.kind === 'entry') inPages.at(-1)?.push(frame.n)
+    if (frame.kind === 'page') inPages.push([])
+  }
+  check(
+    'earlier is answered with the entries that end just before the number the phone names, then page; each page begins at the beginning of a turn and is no longer than twice what was asked; page after page they meet the first entry with none sent twice and none missing; and earlier at the first entry is an empty page',
+    pages.length > 3 &&
+      pages.every((page, at) => page.before === (at === 0 ? longFrom : pages[at - 1]?.first) && page.within === undefined && isA(page.first, 'queued') && page.before - page.first <= 40 && (page.before - page.first >= 20 || page.first === 1) && j(inPages[at]) === j(range(page.first, page.before - 1))) &&
+      pages.at(-1)?.first === 1 &&
+      isDeepStrictEqual(emptyPage, { kind: 'page', chat: PAGED_CHAT, first: 1, before: 1 }) &&
+      j(inPages.at(-2)) === j([]) &&
+      j(sentTo(ender).map(frame => frame.n).sort((a, b) => a - b)) === j(range(1, head)) &&
+      asWhole(ender),
+    j({ pages: pages.map(page => [page.first, page.before, page.within]), emptyPage, sizes: inPages.map(page => page.length), sent: sentTo(ender).length }),
+  )
+
+  const inside = await watchesEnd('inside', PAGED_CHAT, 21)
+  const insideAt = toldWatching(inside)
+  const insideFirst = insideAt?.first ?? 0
+  const callsHeld = new Set(sentTo(inside).flatMap(frame => (frame.entry.is === 'row' && frame.entry.row.type === 'tool_call' ? [frame.entry.row.call_id] : [])))
+  const orphans = sentTo(inside).flatMap(frame => (frame.entry.is === 'row' && frame.entry.row.type === 'tool_result' && !callsHeld.has(frame.entry.row.call_id) ? [frame.n] : []))
+  const insidePages: PageFrame[] = []
+  for (let before = insideFirst; before > longFrom && insidePages.length < 40; before = insidePages.at(-1)?.first ?? 1) {
+    const page = await pageBack(inside, PAGED_CHAT, before, 21)
+    if (page === undefined) break
+    insidePages.push(page)
+  }
+  check(
+    'a turn longer than twice what was asked is not sent whole: the window begins inside it, no further back than twice what was asked, at a row where no call is waiting for its result, and names the turn it is in, the number of its first row and when that was; each earlier page inside the turn names it too, and the page that reaches the turn\'s beginning names none',
+    insideFirst <= head - 20 &&
+      insideFirst >= head - 41 &&
+      isA(head - 20, 'tool_result') &&
+      insideFirst < head - 20 &&
+      orphans.length === 0 &&
+      isDeepStrictEqual(insideAt?.within, itsTurn) &&
+      j(sentTo(inside).slice(0, head - insideFirst + 1).map(frame => frame.n)) === j(range(insideFirst, head)) &&
+      insidePages.length > 3 &&
+      insidePages.every(page => (page.first > (turnRow?.n ?? 0) ? isDeepStrictEqual(page.within, itsTurn) : page.first <= longFrom && page.within === undefined) && page.before - page.first <= 42) &&
+      (insidePages.at(-1)?.first ?? head) <= longFrom &&
+      asWhole(inside),
+    j({ watching: insideAt, itsTurn, orphans, naive: wholeLog.get(head - 20)?.entry, pages: insidePages.map(page => [page.first, page.before, page.within?.n]) }),
+  )
+
+  const astray = await watchesEnd('astray', PAGED_CHAT, 20)
+  const strayHeld = astray.frames.length
+  const unwatched = phone('unwatched')
+  paging.earlier(astray.phone, { kind: 'earlier', chat: CHAT, before: 5, least: 10 })
+  paging.earlier(astray.phone, { kind: 'earlier', chat: PAGED_CHAT, before: head + 2, least: 10 })
+  paging.earlier(unwatched.phone, { kind: 'earlier', chat: PAGED_CHAT, before: 5, least: 10 })
+  check(
+    'earlier for a chat the phone is not watching, or from a number the log never reached, is answered gone and nothing else',
+    j(astray.frames.slice(strayHeld)) === j([{ kind: 'gone', chat: CHAT }, { kind: 'gone', chat: PAGED_CHAT }]) && j(unwatched.frames) === j([{ kind: 'gone', chat: PAGED_CHAT }]),
+    j({ astray: astray.frames.slice(strayHeld), unwatched: unwatched.frames }),
+  )
+
+  const mixed = await watchesEnd('mixed', PAGED_CHAT, 21)
+  const mixedHeld = mixed.frames.length
+  mixed.unsent = 2 * 1024 * 1024
+  paging.earlier(mixed.phone, { kind: 'earlier', chat: PAGED_CHAT, before: toldWatching(mixed)?.first ?? 0, least: 300 })
+  appendFileSync(paged, encodeSeedTranscript(work(3, 50), PAGED))
+  await until(() => paging.facts({ profile: 1, session: PAGED })?.head === head + 12)
+  mixed.unsent = 0
+  await until(() => pagesOf(mixed).length === 1 && sentTo(mixed).at(-1)?.n === head + 12)
+  const afterWatching = mixed.frames.slice(mixedHeld).flatMap((frame): Array<number | string> => (frame.kind === 'entry' ? [frame.n] : frame.kind === 'page' ? ['page'] : []))
+  const longPage = pagesOf(mixed)[0]
+  check(
+    'a page is not mixed with what the session logs meanwhile: with a page of three hundred entries asked for over a slow link and twelve new entries logged before one of them is sent, the phone is sent the page\'s entries in order, then page, and only then the new ones',
+    longPage !== undefined && longPage.before - longPage.first === 300 && j(afterWatching) === j([...range(longPage.first, longPage.before - 1), 'page', ...range(head + 1, head + 12)]),
+    j({ page: longPage, sent: afterWatching.length, begins: afterWatching.slice(0, 2), aroundThePage: afterWatching.slice(298, 303), ends: afterWatching.slice(-2) }),
+  )
+  for (const told of [entire, ender, inside, astray, mixed]) told.close()
+
+  const REACH = '34343434-3434-4343-8343-343434343434'
+  const REACH_CHAT = `1.${REACH}` as ChatId
+  const REACH_TURN = uuid(68_000)
+  const LOST = uuid(58_001)
+  const WAITS = uuid(58_002)
+  const reach = join(scratch, 'reach.jsonl')
+  writeFileSync(reach, encodeSeedTranscript([...turnOf(100, [queue('enqueue', LOST, 'a line the session lost')]), ...turnOf(101), { type: 'turn-start', sessionId: REACH, turnId: REACH_TURN, timestamp: tick() }, ...work(3, 100)], REACH))
+  listed.set(REACH, reach)
+  const opener = phone('opener')
+  paging.watch(opener.phone, { kind: 'watch', chat: REACH_CHAT, after: 0 })
+  await until(() => toldWatching(opener) !== undefined)
+  const asksOfReach = (asks: SessionAsksV1['asks'], settled: SessionAskSettlementV1[] = []): void => {
+    const read: SessionAsksV1 = { schema: 1, sessionId: REACH, asks, ...(settled.length === 0 ? {} : { settled }) }
+    publishSessionAsks(read, daemonDir)
+    paging.asks({ profile: 1, session: REACH }, read)
+  }
+  const queueOfReach = (waiting: string[]): void =>
+    publishSessionFacts({ schema: 1, sessionId: REACH, atMs: askedAt, model: { effective: 'stand-in', setting: null }, usage: {}, queue: waiting.map(line => ({ uuid: line, value: 'a line that waits', mode: 'prompt' })) } as unknown as SessionFactsV1, daemonDir)
+  asksOfReach([{ requestId: 'ask-far', toolUseId: 'toolu_crew', toolName: 'Write', input: { file_path: '/tmp/held.txt' }, askedAt, agentId: 'agent-1', limitMs: 60_000 }])
+  appendFileSync(reach, encodeSeedTranscript([queue('enqueue', WAITS, 'a line that waits'), ...work(60, 103)], REACH))
+  await until(() => sentTo(opener).length === 268)
+  const numberOf = (holds: (entry: EntryFrame['entry']) => boolean): number => sentTo(opener).find(frame => holds(frame.entry))?.n ?? 0
+  const lostAt = numberOf(entry => entry.is === 'queued' && entry.prompt.id === LOST)
+  const askAt = numberOf(entry => entry.is === 'ask')
+  const waitsAt = numberOf(entry => entry.is === 'queued' && entry.prompt.id === WAITS)
+  queueOfReach([WAITS])
+  const toTheAsk = toldWatching(await watchesEnd('to-the-ask', REACH_CHAT, 10))
+  asksOfReach([], [{ requestId: 'ask-far', how: 'answered', at: askedAt + 1000, by: 'operator', allow: true }])
+  await until(() => sentTo(opener).length === 269)
+  const toTheLine = toldWatching(await watchesEnd('to-the-line', REACH_CHAT, 10))
+  queueOfReach([])
+  const toNothing = toldWatching(await watchesEnd('to-nothing', REACH_CHAT, 10))
+  check(
+    'the window that ends at the head reaches back to what is still open, however far: to an ask that still stands, and, once that is settled, to a line the session still holds in its queue; with neither it is the size asked for, and a line the session no longer holds, left in the log with nothing after it, pulls no window back',
+    lostAt === 4 && askAt === 27 && waitsAt === 28 && toTheAsk?.first === askAt && toTheAsk.head === 268 && toTheAsk.within?.turn === REACH_TURN && toTheLine?.first === waitsAt && toTheLine.head === 269 && toNothing?.first !== undefined && toNothing.first >= 269 - 19 && toNothing.first <= 269 - 9,
+    j({ lostAt, askAt, waitsAt, toTheAsk, toTheLine, toNothing }),
+  )
+  paging.end()
 
   const KEPT = '77777777-7777-4777-8777-777777777777'
   mkdirSync(ownDaemonDir(), { recursive: true })

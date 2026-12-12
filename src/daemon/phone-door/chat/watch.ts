@@ -1,12 +1,13 @@
 import { basename, dirname, join } from 'node:path'
 import { createProjectionFeed, HEARTBEAT_MS, type ProjectionFeedHandle } from '../../../engine/connector/projectionFeed.js'
-import { readSessionAsks, readSessionTail, sessionTailDir, sessionTailPath, type SessionAsksV1, type SessionTailV1 } from '../../../engine/connector/seatProjections.js'
+import { readSessionAsks, readSessionFacts, readSessionTail, sessionTailDir, sessionTailPath, type SessionAsksV1, type SessionTailV1 } from '../../../engine/connector/seatProjections.js'
 import { sleep } from '../../../platform/async/sleep.js'
 import { startImmediate } from '../../../platform/async/timers.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { chatIdOf, chatNameOf, liveAskOf, type ChatFacts, type ChatName, type Connection, type Door, type Heard } from '../seam.js'
 import type { ChatId } from '../wire/directory.ts'
-import { openChatLog, type AsksHeard, type ChatLog } from './log.js'
+import { lineIdOf } from './entries.js'
+import { openChatLog, type AsksHeard, type ChatLog, type WindowStart } from './log.js'
 import type { Lines } from './lines.js'
 import { liveTextOf, partialsOf, retractionOf, type LivePartial, type Told } from './tail.js'
 
@@ -15,11 +16,13 @@ const HELD_BYTES = 1024 * 1024
 const HELD_WAIT_MS = 5
 const IDLE_BEAT_MS = 2000
 
-type Watcher = { readonly from: Connection; sent: number; told: boolean; pumping: boolean; left: boolean; live: Told | null }
+type Page = { next: number; readonly last: number; readonly before: number; readonly start: WindowStart }
+type Watcher = { readonly from: Connection; readonly start: WindowStart; readonly pages: Page[]; sent: number; told: boolean; pumping: boolean; left: boolean; live: Told | null }
 
 type OpenChat = {
   readonly id: ChatId
   readonly name: ChatName
+  readonly daemonDir: string | undefined
   readonly log: ChatLog
   readonly feed: ProjectionFeedHandle
   readonly tailFeed: ProjectionFeedHandle | null
@@ -30,6 +33,7 @@ type OpenChat = {
 
 export type Watches = {
   watch(from: Connection, frame: Heard<'watch'>): void
+  earlier(from: Connection, frame: Heard<'earlier'>): void
   unwatch(from: Connection): void
   facts(chat: ChatName): ChatFacts | null
   asks(chat: ChatName, read: SessionAsksV1 | null): void
@@ -62,27 +66,43 @@ export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profil
     watcher.live = next.told
   }
 
+  const burst = (chat: OpenChat, watcher: Watcher, from: number, to: number): number => {
+    let next = from
+    for (let told = 0; told < BURST_ENTRIES && next <= to; told++) {
+      const logged = chat.log.entry(next)
+      if (logged === undefined) break
+      watcher.from.tell({ kind: 'entry', chat: chat.id, n: logged.n, at: logged.at, entry: lines.dressed(logged.entry) })
+      next += 1
+    }
+    return next
+  }
+
   const pump = async (chat: OpenChat, watcher: Watcher): Promise<void> => {
     if (watcher.pumping) return
     watcher.pumping = true
     try {
-      while (!watcher.left && watcher.sent < chat.log.head()) {
+      for (;;) {
+        if (watcher.left) return
+        const page = watcher.told ? watcher.pages[0] : undefined
+        if (page === undefined && watcher.sent >= chat.log.head()) {
+          if (watcher.told) break
+          watcher.told = true
+          watcher.from.tell({ kind: 'watching', chat: chat.id, head: chat.log.head(), ...watcher.start })
+          continue
+        }
         if (watcher.from.backlog() > HELD_BYTES) {
           await sleep(HELD_WAIT_MS)
           continue
         }
-        for (let told = 0; told < BURST_ENTRIES && watcher.sent < chat.log.head(); told++) {
-          const logged = chat.log.entry(watcher.sent + 1)
-          if (logged === undefined) break
-          watcher.from.tell({ kind: 'entry', chat: chat.id, n: logged.n, at: logged.at, entry: lines.dressed(logged.entry) })
-          watcher.sent = logged.n
+        if (page === undefined) watcher.sent = burst(chat, watcher, watcher.sent + 1, chat.log.head()) - 1
+        else {
+          page.next = burst(chat, watcher, page.next, page.last)
+          if (page.next > page.last) {
+            watcher.pages.shift()
+            watcher.from.tell({ kind: 'page', chat: chat.id, before: page.before, ...page.start })
+          }
         }
         await breathe()
-      }
-      if (watcher.left) return
-      if (!watcher.told) {
-        watcher.told = true
-        watcher.from.tell({ kind: 'watching', chat: chat.id, head: chat.log.head() })
       }
       stream(chat, watcher)
     } finally {
@@ -131,6 +151,7 @@ export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profil
     const chat: OpenChat = {
       id,
       name,
+      daemonDir,
       log,
       feed: createProjectionFeed(dirname(transcript), transcript, () => void refresh(chat).catch(passedOver), beat, { createDir: false, filename: basename(transcript) }),
       tailFeed: daemonDir === undefined || tailPath === null ? null : createProjectionFeed(sessionTailDir(daemonDir), tailPath, () => heard(chat, daemonDir), beat, { createDir: false, filename: basename(tailPath) }),
@@ -142,6 +163,11 @@ export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profil
     chat.feed.armWatcher()
     chat.feed.armTimer()
     return chat
+  }
+
+  const waitingIn = (chat: OpenChat): ReadonlySet<string> => {
+    const queue = chat.daemonDir === undefined ? [] : (readSessionFacts(chat.name.session, chat.daemonDir)?.queue ?? [])
+    return new Set(queue.flatMap(line => (line.uuid === undefined ? [] : [lineIdOf(chat.name.session, line.uuid)])))
   }
 
   const leave = (from: Connection): void => {
@@ -184,7 +210,8 @@ export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profil
       from.tell({ kind: 'gone', chat: frame.chat })
       return
     }
-    const watcher: Watcher = { from, sent: frame.after, told: false, pumping: false, left: false, live: null }
+    const start = frame.after > 0 || frame.least === undefined ? { first: frame.after + 1 } : chat.log.window(frame.least, waitingIn(chat))
+    const watcher: Watcher = { from, start, pages: [], sent: start.first - 1, told: false, pumping: false, left: false, live: null }
     chat.watchers.set(from, watcher)
     watching.set(from, chat)
     followTail(chat)
@@ -196,6 +223,19 @@ export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profil
     watch(from, frame) {
       if (ended || closed.has(from)) return
       void enter(from, frame).catch(passedOver)
+    },
+    earlier(from, frame) {
+      if (ended || closed.has(from)) return
+      const chat = watching.get(from)
+      const watcher = chat?.watchers.get(from)
+      const named = chatNameOf(frame.chat)
+      if (chat === undefined || watcher === undefined || named === null || chatIdOf(named) !== chat.id || frame.before > chat.log.head() + 1) {
+        from.tell({ kind: 'gone', chat: frame.chat })
+        return
+      }
+      const start = chat.log.page(frame.before, frame.least)
+      watcher.pages.push({ next: start.first, last: frame.before - 1, before: frame.before, start })
+      void pump(chat, watcher).catch(passedOver)
     },
     unwatch(from) {
       if (ended || closed.has(from)) return

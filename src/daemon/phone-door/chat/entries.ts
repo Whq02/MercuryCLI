@@ -80,7 +80,7 @@ function promptContentOf(content: unknown, first: boolean): SentPrompt['content'
   return blocks.length === 0 ? null : blocks
 }
 
-function lineIdOf(session: string, id: string): string {
+export function lineIdOf(session: string, id: string): string {
   if (UUID_REGEX.test(id)) return id
   const hex = createHash('sha1').update(`${session}\n${id}`).digest('hex')
   const variant = ((Number.parseInt(hex.slice(16, 18), 16) & 0x3f) | 0x80).toString(16)

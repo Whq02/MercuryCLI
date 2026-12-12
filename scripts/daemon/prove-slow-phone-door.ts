@@ -693,6 +693,43 @@ async function chatChecks({ origin, home, talk, free, forked, line, control, che
       firstLineOf(chat) === TWO_WINDOWS && firstLineOf(begunChat) === 'BEGIN-FROM-THE-PHONE',
       JSON.stringify({ shared: firstLineOf(chat), worktree: firstLineOf(begunChat) }),
     )
+    const wholly = phone(origin)
+    wholly.say(hello('life-wholly'))
+    wholly.say({ kind: 'watch', chat, after: 0 })
+    const wholeHead = (await wholly.heard('watching', frame => frame.chat === chat))?.head ?? 0
+    const heldBy = (of: Phone): Map<number, string> => new Map(of.frames.flatMap(frame => (frame.kind === 'entry' && frame.chat === chat ? [[frame.n, JSON.stringify(frame)] as const] : [])))
+    const pager = phone(origin)
+    pager.say(hello('life-pager'))
+    pager.say({ kind: 'watch', chat, after: 0, least: 4 })
+    const atEnd = await pager.heard('watching', frame => frame.chat === chat)
+    const windowHeld = [...heldBy(pager).keys()]
+    const pagesHeard: Array<{ first: number; before: number; sent: number }> = []
+    for (let before = atEnd?.first ?? 1; before > 1 && pagesHeard.length < 80; before = pagesHeard.at(-1)?.first ?? 1) {
+      const had = pager.frames.length
+      pager.say({ kind: 'earlier', chat, before, least: 4 })
+      const page = await pager.heard('page', frame => frame.chat === chat, had)
+      if (page === undefined) break
+      pagesHeard.push({ first: page.first, before: page.before, sent: pager.frames.slice(had).filter(frame => frame.kind === 'entry').length })
+    }
+    const inTurn = atEnd?.within === undefined ? undefined : wholly.frames.find(frame => frame.kind === 'entry' && frame.chat === chat && frame.n === atEnd.within?.n)
+    check(
+      'a phone that asks a real door for the end of a chat is sent its last entries and told where they begin, and when that is inside a turn, which turn; asking for earlier, page after page, it comes to hold every entry once, each the one a phone that watched from the first holds under that number',
+      wholeHead > 12 &&
+        atEnd !== undefined &&
+        atEnd.head === wholeHead &&
+        atEnd.first !== undefined &&
+        atEnd.first > 1 &&
+        JSON.stringify(windowHeld) === JSON.stringify(Array.from({ length: wholeHead - atEnd.first + 1 }, (_, at) => (atEnd.first ?? 1) + at)) &&
+        windowHeld.length >= 4 &&
+        (atEnd.within === undefined || (inTurn?.kind === 'entry' && inTurn.entry.is === 'row' && inTurn.entry.row.type === 'turn' && inTurn.entry.row.turn_id === atEnd.within.turn && inTurn.at === atEnd.within.at && atEnd.within.n < atEnd.first)) &&
+        pagesHeard.length > 1 &&
+        pagesHeard.every((page, at) => page.before === (at === 0 ? atEnd.first : pagesHeard[at - 1]?.first) && page.sent === page.before - page.first) &&
+        pagesHeard.at(-1)?.first === 1 &&
+        heldBy(pager).size === wholeHead &&
+        [...heldBy(wholly)].every(([n, entry]) => heldBy(pager).get(n) === entry) &&
+        pager.faults.length === 0,
+      JSON.stringify({ wholeHead, atEnd, window: [windowHeld[0], windowHeld.at(-1)], pages: pagesHeard, held: heldBy(pager).size, faults: pager.faults }),
+    )
     check('every frame of the two chats reads by the wire’s own reader', glass.faults.length === 0, glass.faults.join(' | '))
   } finally {
     clearInterval(beat)

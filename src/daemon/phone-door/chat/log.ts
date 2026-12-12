@@ -5,16 +5,20 @@ import { startImmediate } from '../../../platform/async/timers.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import type { ChatFacts, LiveAsk } from '../seam.js'
 import type { LastLine } from '../wire/directory.ts'
+import type { Within } from '../wire/frames.ts'
 import type { DeviceId } from '../wire/pairing.ts'
-import { entry as entryShape, wordsOf, type AskId, type Entry, type Settler } from '../wire/session.ts'
+import { entry as entryShape, wordsOf, type AskId, type Entry, type Settler, type WholeRow } from '../wire/session.ts'
 import { createProjection, type Logged } from './entries.js'
 import { readTranscript } from './records.js'
 
 const SLICE_BYTES = 1024 * 1024
 const TEXTS_KEPT = 256
+const LEAST_AT_MOST = 1000
 const BY_PHONE = 'phone:'
 
 export type AsksHeard = { readonly open: readonly LiveAsk[]; readonly settled: readonly SessionAskSettlementV1[] }
+
+export type WindowStart = { readonly first: number; readonly within?: Within }
 
 export type ChatLog = {
   head(): number
@@ -22,6 +26,8 @@ export type ChatLog = {
   facts(): ChatFacts
   turn(): string | null
   holdsText(message: string, block: number): boolean
+  window(least: number, waiting: ReadonlySet<string>): WindowStart
+  page(before: number, least: number): WindowStart
   read(): Promise<number>
   asked(heard: AsksHeard): number
   watchedBy(count: number): boolean
@@ -57,6 +63,21 @@ function placedIn(order: string): Placed[] {
   })
 }
 
+function countAtMost(ascending: readonly number[], limit: number): number {
+  let low = 0
+  let high = ascending.length
+  while (low < high) {
+    const middle = (low + high) >> 1
+    if (ascending[middle]! <= limit) low = middle + 1
+    else high = middle
+  }
+  return low
+}
+
+function lastAtMost(ascending: readonly number[], limit: number): number {
+  return ascending[countAtMost(ascending, limit) - 1] ?? 0
+}
+
 function settledEntry(ask: string, how: SessionAskSettlementV1 | undefined): Entry {
   const device = how?.how === 'answered' && how.by?.startsWith(BY_PHONE) === true ? how.by.slice(BY_PHONE.length) : ''
   const by: Settler = how === undefined || how.how === 'withdrawn' ? { kind: 'turn_end' } : how.how === 'expired' ? { kind: 'timeout' } : device === '' ? { kind: 'terminal' } : { kind: 'phone', device: device as DeviceId }
@@ -72,7 +93,14 @@ export function openChatLog(session: string, transcript: string, order: string, 
   const projection = createProjection(session)
   const entries: Logged[] = []
   const journal = placedIn(order)
-  const openAsks = new Set<string>()
+  const openAsks = new Map<string, number>()
+  const waitingLines = new Map<string, number>()
+  const leadIns: number[] = []
+  const turnStarts: number[] = []
+  const turns: Within[] = []
+  const outcomes: number[] = []
+  const rested: number[] = []
+  const callsOpen = new Set<string>()
   const knownAsks = new Set<string>()
   const waiting = new Map<string, LiveAsk>()
   const texts = new Set<string>()
@@ -88,14 +116,36 @@ export function openChatLog(session: string, transcript: string, order: string, 
   let again = false
   let heardEarly: AsksHeard | null = null
 
+  const turned = (n: number, at: string, row: WholeRow): void => {
+    if (row.type === 'tool_call') callsOpen.add(row.call_id)
+    if (row.type === 'tool_result') callsOpen.delete(row.call_id)
+    if (row.type === 'outcome') outcomes.push(n)
+    if (row.type === 'turn' && row.state === 'started') {
+      let leadIn = n
+      while (leadIn > 1 && entries[leadIn - 2]!.entry.is !== 'row') leadIn -= 1
+      leadIns.push(leadIn)
+      turnStarts.push(n)
+      turns.push({ turn: row.turn_id, n, at })
+    }
+    if (row.type === 'outcome' || row.type === 'turn') callsOpen.clear()
+  }
+
   const append = (at: string, entry: Entry): void => {
-    entries.push({ n: entries.length + 1, at, entry })
+    const n = entries.length + 1
+    entries.push({ n, at, entry })
     if (entry.is === 'ask') {
-      openAsks.add(entry.id)
+      openAsks.set(entry.id, n)
       knownAsks.add(entry.id)
     }
     if (entry.is === 'settled') openAsks.delete(entry.ask)
-    if (entry.is === 'prompt') last = { from: 'you', text: wordsOf(entry.prompt), at: entry.prompt.sent_at }
+    if (entry.is === 'queued') waitingLines.set(entry.prompt.id, n)
+    if (entry.is === 'withdrawn') waitingLines.delete(entry.id)
+    if (entry.is === 'prompt') {
+      waitingLines.delete(entry.prompt.id)
+      last = { from: 'you', text: wordsOf(entry.prompt), at: entry.prompt.sent_at }
+    }
+    if (entry.is === 'row') turned(n, at, entry.row)
+    if (callsOpen.size === 0) rested.push(n)
     if (entry.is !== 'row' || entry.row.type !== 'text' || entry.row.parent_call_id !== undefined) return
     last = { from: 'mercury', text: entry.row.text, at }
     texts.add(textKey(entry.row.message_id, entry.row.block))
@@ -142,7 +192,7 @@ export function openChatLog(session: string, transcript: string, order: string, 
     const before = entries.length
     const now = new Map(heard.open.map(ask => [ask.id as string, ask]))
     const how = (id: string): SessionAskSettlementV1 | undefined => heard.settled.find(told => told.requestId === id)
-    for (const id of [...openAsks]) {
+    for (const id of [...openAsks.keys()]) {
       if (!now.has(id)) write(settledEntry(id, how(id)))
     }
     for (const [id, ask] of [...waiting]) {
@@ -187,7 +237,31 @@ export function openChatLog(session: string, transcript: string, order: string, 
     return entries.length - before
   }
 
+  const firstOf = (last: number, asked: number): number => {
+    const least = Math.min(LEAST_AT_MOST, Math.max(1, asked))
+    const near = Math.max(1, last - least + 1)
+    const far = Math.max(1, last - 2 * least + 1)
+    const betweenTurns = lastAtMost(leadIns, near)
+    if (betweenTurns >= far) return betweenTurns
+    if (far === 1) return 1
+    const atRest = lastAtMost(rested, near - 1) + 1
+    return atRest >= far ? atRest : near
+  }
+
+  const startAt = (first: number): WindowStart => {
+    const begun = turns[countAtMost(turnStarts, first - 1) - 1]
+    return begun === undefined || lastAtMost(outcomes, first - 1) > begun.n ? { first } : { first, within: begun }
+  }
+
   return {
+    window(least, waiting) {
+      const open = [...openAsks.values()]
+      for (const [line, n] of waitingLines) {
+        if (waiting.has(line)) open.push(n)
+      }
+      return startAt(Math.min(firstOf(entries.length, least), ...open))
+    },
+    page: (before, least) => startAt(before <= 1 ? 1 : firstOf(before - 1, least)),
     head: () => entries.length,
     entry: n => entries[n - 1],
     facts: () => ({ head: entries.length, last, unread }),
