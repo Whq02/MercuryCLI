@@ -1,4 +1,4 @@
-import { cronHasCalendarDate, nextLocalInstant, parseCronExpression } from './cron.js'
+import { cronHasCalendarDate, nextLocalInstant, parseCronExpression, unevenStepWords } from './cron.js'
 import { SATURN_SPELLING_CAP, type SaturnWhenV1 } from './saturn.js'
 
 type WhenSpellingCompile =
@@ -128,10 +128,17 @@ export function compileWhenSpelling(raw: string, nowMs: number): WhenSpellingCom
     const n = Number(everyN[1])
     const hours = everyN[2]![0] === 'h'
     if (n === 0) return no(`'${spelling}' names a zero interval`)
-    if (hours && n > 23) return no(`'every ${n} hours' does not fit a day — 23 is the widest hourly step`)
-    if (!hours && n > 59) return no(`'every ${n} minutes' does not fit an hour — 59 is the widest minute step; say 'hourly' or wider`)
+    if (hours && n > 23) return no(`'every ${n} hours' does not fit a day — use 'every 12 hours' or a time like 'daily 9am'`)
+    if (!hours && n > 59) return no(`'every ${n} minutes' does not fit an hour — use 'hourly' or a wider interval`)
     if (n === 1) return every(hours ? '0 * * * *' : '* * * * *', spelling)
-    return every(hours ? `0 */${n} * * *` : `*/${n} * * * *`, spelling)
+    const cron = hours ? `0 */${n} * * *` : `*/${n} * * * *`
+    const uneven = unevenStepWords(cron)
+    if (uneven) {
+      const size = hours ? 24 : 60
+      const divisors = Array.from({ length: size - 1 }, (_, i) => i + 1).filter(step => size % step === 0)
+      return no(`${n} does not divide ${hours ? 'a day' : 'an hour'} evenly. '${cron}': ${uneven}. For equal intervals choose ${divisors.join(', ')} ${hours ? 'hours' : 'minutes'}.`)
+    }
+    return every(cron, spelling)
   }
   const dailyArm = /^(?:every day|daily)(?: (.+))?$/.exec(s)
   if (dailyArm) {

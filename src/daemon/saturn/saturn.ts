@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
-import { parseCronExpression, computeNextCronRun, cronHasCalendarDate } from './cron.js'
+import { parseCronExpression, computeNextCronRun, cronHasCalendarDate, unevenStepWords } from './cron.js'
 import {
   cleanSaturnString,
   cleanSaturnTitle,
@@ -765,6 +765,7 @@ export function saturnWakeGlanceWords(glance: SaturnWakeGlanceV1, nowMs: number)
 }
 
 export function describeWhen(when: SaturnWhenV1): string {
+  if (when.kind === 'every' && when.spelling !== undefined && /^every\s+\d/i.test(when.spelling)) return unevenStepWords(when.cron) ?? when.spelling
   if (when.spelling !== undefined) return when.spelling
   if (when.kind === 'at') return `once at ${new Date(when.atMs).toISOString()}`
   return `on '${when.cron}'`

@@ -43,6 +43,11 @@ check('a leap-day recurrence can cross a century without a leap year', leap.incl
 const single = await schedule('UTC', '2096-02-29T12:00:00Z', { cron: '0 0 29 2 *', recurring: false })
 check('a one-shot keeps its 366-day limit', single.includes('366 days') && single.includes('Nothing was scheduled'), single)
 
+const minuteWords = 'At minutes 0, 7, 14, 21, 28, 35, 42, 49, 56 of every hour'
+const minutes = await schedule('UTC', '2026-04-01T12:56:00Z', { cron: '*/7 * * * *' })
+check('a raw seven-minute step names the minutes in each hour', minutes.includes(minuteWords), minutes)
+const hours = await schedule('UTC', '2026-04-01T20:00:00Z', { cron: '0 */5 * * *' })
+check('a raw five-hour step names the times in each day', hours.includes('Every day at 12:00 AM, 5:00 AM, 10:00 AM, 3:00 PM, 8:00 PM'), hours)
 const gap = await schedule('Pacific/Chatham', '2026-09-26T13:45:00Z', { cron: '0 3 * * *', recurring: false })
 check('a 03:00 cron in the Chatham spring gap takes the first valid minute', gap.includes('27 Sept 2026 03:45'), gap)
 const fold = await schedule('Pacific/Chatham', '2026-04-04T14:00:00Z', { cron: '45 3 * * *', recurring: false })
@@ -136,14 +141,16 @@ try {
   const store = JSON.parse(readFileSync(workersFile, 'utf8')) as { workers: Record<string, { sessionId: string; workspaceId: string; schedules?: unknown[]; heldFires?: unknown[] }> }
   const owner = Object.values(store.workers).find(row => row.workspaceId.endsWith(session.schedule.id))!
   const last = due + 120_000
-  owner.schedules = [{ ...session.schedule, lastFiredAt: last }, { ...machine.schedule, lastFiredAt: last }]
+  const saved = { ...session.schedule, id: '12345678', lastFiredAt: due, when: { kind: 'every', cron: '*/7 * * * *', spelling: 'Every 7 minutes' } }
+  owner.schedules = [{ ...session.schedule, lastFiredAt: last }, { ...machine.schedule, lastFiredAt: last }, saved]
   owner.heldFires = [{ ...machine.held, heldAt: last + 60_000, dueAt: last + 60_000, envelope: { ...machine.held.envelope, dueAt: last + 60_000 } }]
   writeFileSync(workersFile, JSON.stringify(store))
   const asked = await ask(daemon.sock, { ...frameOf(daemon, 'sessionControl', 'session-facts'), sessionId: owner.sessionId })
-  const facts = (): { nextFireMs: number | null }[] => JSON.parse(readFileSync(join(daemon.home, 'daemon', 'session-facts', `${owner.sessionId}.json`), 'utf8')).schedules ?? []
-  const published = await untilAsync(() => facts().length === 2, 30_000)
+  const facts = (): { when: string; nextFireMs: number | null }[] => JSON.parse(readFileSync(join(daemon.home, 'daemon', 'session-facts', `${owner.sessionId}.json`), 'utf8')).schedules ?? []
+  const published = await untilAsync(() => facts().length === 3, 30_000)
   const times = published ? facts().map(row => row.nextFireMs) : []
   check('the published roster follows the last fire and shows no due time for a hold', asked.outcome === 'applied' && times[0] === last + 60_000 && times[1] === null, JSON.stringify({ asked, times }))
+  check('a saved step has the same words when listed', published && facts()[2]?.when === minuteWords, JSON.stringify(facts()[2]))
 } finally {
   rmSync(timeFile, { force: true })
   await stopGateDaemon(daemon)
@@ -161,7 +168,7 @@ if (posixCaptureOrNoteSkip('schedule board time')) {
       Date.now = () => ${beforeGap} + Math.floor(performance.now() - start)
     })
   }`
-  const run = await runArtifactArena({
+  const board = async (when: string) => runArtifactArena({
     distPath: builtDist(), cols: 140, rows: 46, seconds: 40, keep: true, endOnWalk: true,
     extraEnv: { TZ: 'Europe/London', MERCURY_UPDATE_NOTICE: '0', NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(onTypingTime)}` },
     turns: [{ kind: 'text', text: 'READY-NOW' }],
@@ -172,17 +179,25 @@ if (posixCaptureOrNoteSkip('schedule board time')) {
       { awaitText: '/schedule', text: '\r' },
       { awaitText: 'no schedules', text: 'a' },
       { awaitText: 'say when', text: '\r' },
-      { awaitText: 'when:', text: '1am' },
-      { awaitText: '1am', text: '\r' },
-      { awaitText: '1am', afterPrevMs: 400, text: 's' },
+      { awaitText: 'when:', text: when },
+      { awaitText: when, text: '\r' },
+      { awaitText: when, afterPrevMs: 400, text: 's' },
       { awaitText: 'schedule', afterPrevMs: 600, text: '' },
     ],
   })
+  const run = await board('1am')
   try {
     const text = grabScreens(run, 140, 46, [-1])[0]!.rows.join('\n')
     check('the schedule board asks for a real time when London skips 1am', run.outcome.complete && text.includes('the clocks skip that time'), text.replace(/ +/g, ' '))
   } finally {
     run.cleanup()
+  }
+  const step = await board('every 7 minutes')
+  try {
+    const text = grabScreens(step, 140, 46, [-1])[0]!.rows.join(' ').replace(/[\s│]+/g, ' ')
+    check('the board offers whole-hour divisors or a raw step', step.outcome.complete && text.includes('*/7 * * * *') && text.includes('does not divide') && text.includes('20, 30 minutes'), text)
+  } finally {
+    step.cleanup()
   }
 }
 process.exitCode = failures === 0 ? 0 : 1

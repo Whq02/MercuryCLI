@@ -182,7 +182,21 @@ function formatTime12(hour: number, minute: number): string {
   return `${h12}:${String(minute).padStart(2, '0')} ${suffix}`
 }
 
+export function unevenStepWords(cron: string): string | undefined {
+  const match = /^(?:\*\/(\d+)\s+\*|\d+\s+\*\/(\d+))\s+\*\s+\*\s+\*$/.exec(cron.trim())
+  if (!match) return undefined
+  const minutes = match[1] !== undefined
+  const step = Number(match[1] ?? match[2])
+  if ((minutes ? 60 : 24) % step === 0) return undefined
+  const fields = parseCronExpression(cron)
+  if (!fields) return undefined
+  if (minutes) return fields.minute.length === 1 ? 'Every hour' : `At minutes ${fields.minute.join(', ')} of every hour`
+  return `Every day at ${fields.hour.map(hour => formatTime12(hour, fields.minute[0]!)).join(', ')}`
+}
+
 export function cronToHuman(cron: string): string {
+  const uneven = unevenStepWords(cron)
+  if (uneven) return uneven
   const parts = cron.trim().split(/\s+/)
   if (parts.length !== 5) return cron
   const [minPart, hourPart, domPart, monthPart, dowPart] = parts
