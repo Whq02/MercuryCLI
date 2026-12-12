@@ -279,5 +279,25 @@ const header = (path: string, read: ToolVerdict) => `file ${path} ${member(path,
   check('a CRLF patch keeps its last blank body row', disk(tail) === 'a\r\nb\r\n\r\n', added?.said)
 }
 
+{
+  const good = file('echo-hunk.txt', 'a')
+  const literal = file('row-data.txt', '1#abcd\tb\na')
+  const bad = file('unknown-prefix.txt', 'a')
+  const [, [preview, wrong, plain], [applied]] = await toolVerdicts([
+    { calls: [load, ...[good, literal, bad].map(file_path => ({ name: 'Read', input: { file_path, line_anchors: true } }))] },
+    { calls: rounds => {
+      const hunk = (path: string, index: number, lines: string, replace: string) => ({ ...member(path, rounds[0]![index]!), hunks: [{ lines, replace }] })
+      return [
+        change([hunk(good, 1, '1', '1#ca97\tb'), hunk(literal, 2, '2', '1#abcd\tb')], 'preview'),
+        change([hunk(bad, 3, '1', '1#abcd\tb')], 'preview'),
+        change([hunk(bad, 3, '1', '1\tb')]),
+      ]
+    } },
+    { calls: rounds => [{ name: 'ChangeSet', input: { op: 'apply', plan_id: /cs-[a-f0-9]+/.exec(rounds[1]![0]!.said)?.[0] ?? '' } }] },
+  ], settings)
+  check('reviewed hunks strip verified read prefixes and keep literal file data', !!applied?.said.includes('verified by reread') && disk(good) === 'b' && disk(literal) === '1#abcd\tb\n1#abcd\tb', `${preview?.said} ${applied?.said}`)
+  check('hunk preview and direct apply both require verified prefixes', !!wrong?.said.includes('cannot be verified') && !!plain?.said.includes('cannot be verified') && disk(bad) === 'a', `${wrong?.said} ${plain?.said}`)
+}
+
 console.log(`text edits: ${failures} failed`)
 process.exit(failures ? 1 : 0)

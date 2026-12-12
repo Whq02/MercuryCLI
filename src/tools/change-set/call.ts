@@ -154,6 +154,7 @@ function planContext(
   const permCtx = context.getAppState().toolPermissionContext
   return {
     ownerKey: owner,
+    hunkRead: lowered ? undefined : (requested, canonical) => context.readFileState.get(expandPath(requested)) ?? context.readFileState.get(canonical),
     exactEdit: (target, edit) => {
       const requested = expandPath(target.requestedPath)
       const expandedPath = context.readFileState.has(requested) ? requested : target.canonicalPath

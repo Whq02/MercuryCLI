@@ -6,7 +6,8 @@ import { detectLineEndingsForString, LOSSY_DECODE_MESSAGE } from '../../../platf
 import { sha256Hex } from '../../../platform/primitives/hash.js'
 import { controlCharacterPathRefusal, expandPath } from '../../../platform/files/path.js'
 import { foldCaseInsensitivePath } from '../../../platform/host-os/paths.js'
-import { deletionEnd, exactEditHits } from '../../../platform/text/editMatching.js'
+import type { FileState } from '../../../platform/files/fileStateCache.js'
+import { deletionEnd, exactEditHits, stripSequentialReadPrefixes } from '../../../platform/text/editMatching.js'
 import type { OwnerKey } from '../../../engine/run-owner/ownerKey.js'
 import {
   CHANGESET_BOUNDS,
@@ -30,6 +31,7 @@ type LineRange = { start: number; end: number }
 
 interface ChangeSetPlanContext {
   ownerKey: string
+  hunkRead?: (requested: string, canonical: string) => FileState | undefined
   exactEdit: (
     target: { canonicalPath: string; requestedPath: string; expectedAnchor: string; content: string },
     edit: ChangeSetMemberEdit,
@@ -525,6 +527,15 @@ export function planChangeSet(
     const bom = content.charCodeAt(0) === 0xfeff ? content.charAt(0) : ''
     const body = content.slice(bom.length)
     let memberHunks = member.hunks ?? []
+    if (ctx.hunkRead && memberHunks.length) {
+      const read = ctx.hunkRead(member.file_path, canonical)
+      try {
+        memberHunks = memberHunks.map(h => ({ ...h, replace: stripSequentialReadPrefixes(h.replace, content, read) }))
+      } catch (error) {
+        failures.push({ path: member.file_path, code: 'hunks', message: (error as Error).message })
+        continue
+      }
+    }
     const memberEdits = member.edits ?? []
     let memberAnchor = member.expected_anchor
     let staleRecovery: string | undefined
