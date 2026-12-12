@@ -116,6 +116,8 @@ async function standing(): Promise<string> {
           : agreedOn(folder) && !reply.ok && !older
             ? ['The phone’s door is on, but Mercury’s daemon is not running, so no phone can reach it now; it opens again when the daemon starts.']
             : ['The phone’s door is off: no phone can reach Mercury.']
+  const pending = door?.state === 'closed' || (!reply.ok && !agreedOn(folder)) ? rememberedPhoneReach(folder) : null
+  if (pending) where.push(`Mercury could not confirm whether Tailscale removed ${pending}. Type /phone off again to remove it.`)
   return [...where, phonesWords(pairedPhonesIn(folder)), older ? OLDER_DAEMON : `${THE_WORDS}.`].join('\n')
 }
 

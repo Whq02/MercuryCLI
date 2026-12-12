@@ -130,9 +130,11 @@ async function mapping(address: string, target: string): Promise<'free' | Handle
   return 'web'
 }
 
-function flags(kind: Handler, address: string, target: string): string[] {
+function serveCommand(kind: Handler, address: string, target: string, action: 'publish' | 'remove'): string[] {
   const port = new URL(address).port || '443'
-  return kind === 'web' ? ['serve', '--bg', `--https=${port}`, target] : ['serve', '--bg', `--tls-terminated-tcp=${port}`, `tcp://${new URL(target).host}`]
+  if (kind === 'web') return ['serve', '--bg', `--https=${port}`, target, ...(action === 'remove' ? ['off'] : [])]
+  const tls = `--tls-terminated-tcp=${port}`
+  return action === 'remove' ? ['serve', tls, 'off'] : ['serve', '--bg', tls, `tcp://${new URL(target).host}`]
 }
 
 const busy: Status = { state: 'busy', reason: 'Another service already uses this computer’s Tailscale address, so Mercury left its settings alone.' }
@@ -148,13 +150,19 @@ async function removeMapping(saved: ReturnType<typeof savedMapping>): Promise<St
     const current = await mapping(address, target)
     if (current !== 'free' && current !== (previous.kind ?? 'web')) return { ...busy, reason: `Tailscale no longer points ${address} at the phone’s door, so Mercury left its settings alone.` }
     if (current !== 'free') {
-      await run([...flags(current, address, target), 'off'])
-      if (await mapping(address, target) !== 'free') return { state: 'unavailable', address }
+      const answer = await run(serveCommand(current, address, target, 'remove'))
+      const remaining = await mapping(address, target)
+      if (remaining !== 'free') {
+        if (remaining !== current) return { ...busy, reason: `Tailscale no longer points ${address} at the phone’s door, so Mercury left its settings alone.` }
+        const subject = answer.code !== 0 && !answer.timedOut ? `Tailscale refused to remove ${address}. It` : `The address ${address}`
+        return { state: 'unavailable', address, reason: `${subject} is still published and points at the closed door. Type /phone off again to remove it.` }
+      }
     }
     saved.set(null)
     return { state: 'off' }
   } catch (error) {
     passedOver(error)
+    if (error instanceof TailscaleLacking && error.lacks === 'running') return { state: 'unavailable', address, reason: `Tailscale could not be reached to remove ${address}. Start Tailscale, then type /phone off.` }
     return { state: 'unavailable', address }
   }
 }
@@ -166,7 +174,7 @@ export function rememberedPhoneReach(folder: string): string | null {
 export async function closePhoneReach(folder: string): Promise<string | void> {
   const result = await removeMapping(savedMapping(folder))
   if (result.state === 'off') return
-  const reason = result.reason ?? `Its Tailscale address ${result.address} could not be removed. Start Tailscale, then type /phone off.`
+  const reason = result.reason ?? `Mercury could not confirm whether Tailscale removed ${result.address}. Check Tailscale, then type /phone off again.`
   return `The door is closed on this computer. ${reason}`
 }
 
@@ -229,18 +237,18 @@ export function serveReach(door: Door, disconnected: () => void, port: number) {
       if (current === 'web') {
         switchTo(null)
         transport = undefined
-        await run([...flags('web', address, local), 'off'])
+        await run(serveCommand('web', address, local, 'remove'))
         const left = await mapping(address, local)
         if (left !== 'free') {
           return left === 'web' ? webRemains() : busy
         }
       }
       transport = 'tcp'
-      const result = await run(flags('tcp', address, local), 5000)
+      const result = await run(serveCommand('tcp', address, local, 'publish'), 5000)
       const published = await mapping(address, local)
       if (published !== 'tcp') {
         if (published === 'free' && current === 'web') {
-          await run(flags('web', address, local), 5000)
+          await run(serveCommand('web', address, local, 'publish'), 5000)
           if (await mapping(address, local) === 'web') return webRemains()
         }
         const consent = /https:\/\/(?:login|console)\.tailscale\.com\/[^\s]+/.exec(`${result.stdout}\n${result.stderr}`)?.[0]

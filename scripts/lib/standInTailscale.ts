@@ -48,15 +48,21 @@ else if (args.join(' ') === 'status --json') {
   else out({ BackendState:'Running', Self:{ ID:'node-self', DNSName:shape === 'no-names' ? '' : host+'.', UserID:1, TailscaleIPs:['100.64.0.1'] }, User:{1:{LoginName:shape === 'other-login' ? 'other@example.test' : 'owner@example.test'}} })
 }
 else if (args.join(' ') === 'serve status --json') {
+  if (shape === 'stopped') { console.error('failed to connect to local tailscaled'); process.exit(1) }
   if (fs.existsSync(path + '.started') && !fs.existsSync(path + '.resume')) fs.writeFileSync(path + '.verified', 'yes')
   if (shape === 'busy') out({ TCP:{443:{HTTPS:true}}, Web:{[host+':443']:{ Handlers:{'/':{Proxy:'http://127.0.0.1:3000'}} }} })
   else out(fs.existsSync(path) ? JSON.parse(fs.readFileSync(path)) : null)
 }
-else if (!['serve --bg --https=443','serve --bg --tls-terminated-tcp=443'].includes(args.slice(0,3).join(' '))) process.exit(2)
-else if (args[4] === 'off') {
-  if (fs.existsSync(path + '.hold') && fs.readFileSync(path + '.hold', 'utf8')) process.exit(1)
+else if (args.at(-1) === 'off') {
+  if (args.length === 5 && args[3].startsWith('tcp://')) { console.error('The CLI for serve and funnel has changed.'); process.exit(1) }
+  const tcp = args.join(' ') === 'serve --tls-terminated-tcp=443 off'
+  const web = args.length === 5 && args.slice(0,3).join(' ') === 'serve --bg --https=443' && args[3].startsWith('http://127.0.0.1:')
+  if (!tcp && !web) process.exit(2)
+  if (fs.existsSync(path + '.hold') && fs.readFileSync(path + '.hold', 'utf8')) { console.error('refused'); process.exit(1) }
+  if (Boolean(JSON.parse(fs.readFileSync(path, 'utf8'))?.TCP?.[443]?.TerminateTLS) !== tcp) process.exit(2)
   fs.unlinkSync(path)
 }
+else if (!['serve --bg --https=443','serve --bg --tls-terminated-tcp=443'].includes(args.slice(0,3).join(' '))) process.exit(2)
 else if (shape === 'consent') { console.log('Serve is not enabled on your tailnet.\\nTo enable, visit:\\n\\n         ${CONSENT}\\n'); process.exit(1) }
 else if (args[2] === '--tls-terminated-tcp=443') {
   if (!args[3].startsWith('tcp://127.0.0.1:') || fs.existsSync(path+'.no-tcp')) process.exit(1)

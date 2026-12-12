@@ -322,11 +322,15 @@ async function awayClose(away: ReturnType<typeof awayFixtures>, enable: () => Pr
     const result = await close()
     const words = result.door?.leftBehind?.join(' ') ?? ''
     check(`off with the local door ${state} reports the Tailscale address it could not remove`,
-      result.door?.state === 'closed' && existsSync(away.proxy) && words.includes(away.address) && words.includes('Start Tailscale, then type /phone off.'))
+      result.door?.state === 'closed' && existsSync(away.proxy) && words.includes(away.address) && words.includes('Tailscale refused to remove') && words.includes('points at the closed door') && !words.includes('Start Tailscale'))
   }
   await warning('open')
   await warning('already closed')
   writeFileSync(away.proxy + '.hold', '')
+  away.tailscale.become('stopped')
+  const unavailable = await close()
+  check('an unreachable Tailscale is distinguished from a refusal', unavailable.door?.leftBehind?.some(line => line.includes('Start Tailscale, then type /phone off.')) === true && existsSync(away.proxy))
+  away.tailscale.become('running')
   const retried = await close()
   check('after Tailscale recovers a cold off removes the remembered proxy and reports nothing left behind',
     retried.door?.state === 'closed' && !retried.door.leftBehind?.length && !existsSync(away.proxy))
@@ -1280,7 +1284,17 @@ try {
       JSON.stringify({ connected: connected !== undefined, cut, unpairedSaid }),
     )
 
+    writeFileSync(words.tailscale.proxy + '.hold', 'keep')
+    const refusedOff = typed('off', words.at)
+    const idleFrom = words.tailscale.calls()
+    const whileOff = typed('', words.at)
+    check('a refused removal leaves a closed door, its published address and a truthful read-only /phone', refusedOff.includes('Tailscale refused to remove') && !refusedOff.includes('Start Tailscale') && whileOff.includes('door is off') && whileOff.includes('could not confirm whether Tailscale removed') && whileOff.includes(words.tailscale.address) && words.tailscale.calls() === idleFrom && existsSync(words.tailscale.proxy) && !(await listens(wordsPort)), whileOff)
+    writeFileSync(words.tailscale.proxy + '.hold', '')
+    const retained = typed('on', words.at)
+    check('on after a refused removal takes the same address back without publishing it again', retained.startsWith('Your phone can reach Mercury now') && words.tailscale.asked().slice(idleFrom).every(call => !call.includes('--bg')) && await listens(wordsPort))
     const offSaid = typed('off', words.at)
+    check('off uses the TLS port alone, never the target followed by off', words.tailscale.asked().includes('serve --tls-terminated-tcp=443 off') && !words.tailscale.asked().some(call => call.includes('tcp://') && call.endsWith(' off')))
+
     check('/phone off as before: closed, and the Tailscale address it set up is taken off', offSaid === 'The phone’s door is closed.' && !existsSync(words.tailscale.proxy) && JSON.stringify(await standsAt(words.at, words, wordsPort)) === offEverywhere, offSaid)
     const lacking: Array<[TailscaleShape, string]> = [
       ['stopped', `${ABOUT} is not running on this computer. Open it and connect, ${AGAIN}`],
