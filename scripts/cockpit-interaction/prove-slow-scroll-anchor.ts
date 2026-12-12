@@ -10,6 +10,7 @@ import { join } from 'node:path'
 import { checker } from '../engine-durability/harness.ts'
 import { startFixtureApi } from '../lib/fixtureApi.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
+import { runArtifactArena } from '../streaming/artifactArena.ts'
 
 const driver = posixCaptureDriverOrSkip('scroll-anchor')
 const t = checker()
@@ -112,6 +113,41 @@ if (!existsSync(BIN)) {
     'the stream ADVANCED through the stillness (re-follow shows far-later chunks)',
     tail.some(l => l.includes('chunk-190 ')) && !a.some(l => l.includes('chunk-190 ')),
   )
+
+  for (const header of [true, false]) {
+    const prompt = header ? 'PIN_START' : '\x1b[200~PIN_START\nEND_PIN\x1b[201~'
+    const run = await runArtifactArena({
+      distPath: process.env.MERCURY_PROOF_DIST,
+      turns: [{ kind: 'paced', deltas: Array.from({ length: 85 }, (_, i) => `\nSTREAM_${i}`), gapMs: vshotBudgetMs(100) }],
+      cols: 120,
+      rows: 40,
+      seconds: 24,
+      endOnWalk: true,
+      extraEnv: { MERCURY_FULLSCREEN: '1', MERCURY_VIRTUAL_SCROLL: '1', MERCURY_HELM_HOME: header ? '0' : '1', MERCURY_DECK_PANE: '0', MERCURY_SUBSTRATE: '0' },
+      sends: [
+        { awaitText: header ? 'shortcuts' : 'Type a prompt', text: prompt },
+        { awaitText: 'PIN_START', text: '\r' },
+        { awaitText: 'STREAM_50', settleMs: 0, text: '\x1b[1;5H' },
+        { awaitText: ['❯ PIN_START', 'STREAM_9'], settleMs: 0, afterPrevMs: 500, text: header ? '' : '\x1b[<65;60;12M' },
+        { awaitText: ['STREAM_9', 'esc interrupt'], settleMs: 0, afterPrevMs: 400, text: '' },
+        { awaitText: ['STREAM_9', 'ready ·'], awaitAbsent: 'esc interrupt', text: '' },
+      ],
+    })
+    const at = (step: number) => run.sendLog.find(s => s.step === step)?.screen ?? []
+    const complete = run.outcome.complete && run.outcome.report?.unfired.length === 0
+    if (header) {
+      const divider = at(4).findIndex(line => line.startsWith('─'.repeat(30)))
+      t.check('Ctrl+Home shows the chat header above the first prompt as the answer streams',
+        complete && divider > 0 && at(4).slice(0, divider).some(line => line.trim()) && at(4).findIndex(line => line.includes('❯ PIN_START')) > divider,
+        `divider row ${divider}, ${JSON.stringify(run.outcome.report)}`)
+    } else {
+      const userLine = (step: number) => at(step).findIndex(line => line.includes('│ END_PIN'))
+      const [before, live, settled] = [userLine(3), userLine(4), userLine(5)] as const
+      t.check('the last prompt line holds its new row as the live answer settles after a wheel step',
+        complete && live >= 0 && before - live === 3 && settled === live && at(5).some(line => line.includes('STREAM_0')),
+        `prompt rows ${before} → ${live} → ${settled}, ${JSON.stringify(run.outcome.report)}`)
+    }
+  }
 }
 
 rmSync(scratch, { recursive: true, force: true })

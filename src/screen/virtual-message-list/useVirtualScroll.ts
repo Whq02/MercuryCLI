@@ -517,8 +517,8 @@ function virtualScrollTools(view: VirtualScrollView) {
     if (handle.isSticky() || reflowHoldRef.current || handle.getViewportHeight() <= 0) return
     const committedTop = handle.getScrollTop()
     if (lastWrittenTopRef.current === committedTop) return
-    const pos = Math.max(0, committedTop - origin)
-    if (pos > offs[count]!) return
+    const pos = committedTop - origin
+    if (pos < 0 || pos >= offs[count]!) return
     let lo = 0
     let hi = count
     while (lo < hi) {
@@ -640,10 +640,10 @@ function scrollTopHeldByThePin(
         if (laidOutRef.current) {
           while (pinCount > 0 && !cache.has(itemKeys[pinCount - 1]!)) pinCount--
         }
-        if (!pin && (pinCount === 0 || committedTop - origin > offs[pinCount]!)) {
+        const pos = committedTop - origin
+        if (!pin && (pinCount === 0 || pos < 0 || pos >= offs[pinCount]!)) {
           lastWrittenTopRef.current = committedTop
         } else if (!pin) {
-          const pos = Math.max(0, Math.min(committedTop - origin, offs[pinCount]!))
           let lo = 0
           let hi = pinCount
           while (lo < hi) {
