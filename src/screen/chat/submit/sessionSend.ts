@@ -21,7 +21,6 @@ export function sendToSession(deps: SubmitDeps, line: SubmitLine): Promise<void>
   const { addNotification, repinToBottom, setSubmitCount, isLoadingRef, getFocusedSeatLive } = deps;
   const { text, options, focusedNow, seatMode, seatPastes, seatCommand } = line;
   takeComposer(deps, line);
-  noteOwnLine();
   repinToBottom();
   setSubmitCount(count => count + 1);
   if (seatCommand !== undefined && isLoadingRef.current) {
@@ -48,7 +47,10 @@ export function sendToSession(deps: SubmitDeps, line: SubmitLine): Promise<void>
       pastedContents: seatPastes,
       ...(options?.fromKeybinding ? { fromKeybinding: true } : {}),
     })
-    .then(receipt => handBackRefusedLine(deps, line, receipt));
+    .then(receipt => {
+      if (receipt.state !== 'refused') void import('../../../sessions/promptHistory.js').then(({ expandPastedTextRefs }) => noteOwnLine(focusedNow.sessionId(), expandPastedTextRefs(text, seatPastes).trim()));
+      handBackRefusedLine(deps, line, receipt);
+    });
   return sent;
 }
 

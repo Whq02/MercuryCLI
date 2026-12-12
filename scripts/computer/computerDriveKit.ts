@@ -1,5 +1,6 @@
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
+import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { delimiter, join, resolve } from 'node:path'
 import { captureEngineEntry, resolveCaptureDriver, skipProof, vshotBudgetMs, type AvailableCaptureDriver } from '../lib/captureDriver.ts'
@@ -269,3 +270,13 @@ export const OPENING = (prompt: string): unknown[] => [
   { atTick: 110, data: prompt, awaitText: ADMITTED, minTick: 5, awaitStableTicks: 2 },
   { afterPrevTicks: 3, data: '\r' },
 ]
+
+export function daemonOf(leg: Leg, frame: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const plane = JSON.parse(readFileSync(join(leg.home, 'daemon', 'daemon.json'), 'utf8')) as { controlSock: string }
+  const auth = readFileSync(join(leg.home, 'daemon', 'control.key'), 'utf8').trim()
+  return new Promise(resolve => {
+    const conn = connect(plane.controlSock, () => conn.write(`${JSON.stringify({ ...frame, auth })}\n`))
+    let heard = ''
+    conn.setEncoding('utf8').on('data', text => (heard += text)).on('error', error => (heard = JSON.stringify({ ok: false, error: String(error) }))).on('close', () => resolve(JSON.parse(heard.trim() || '{}') as Record<string, unknown>))
+  })
+}

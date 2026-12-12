@@ -18,7 +18,7 @@ import { COMPUTER_TOOL_NAME } from '../../tools/kit/names/computer.js'
 import { pointsInWords } from '../../tools/computer/call/act.js'
 import { COMPANION_OFFER_WORDS, CompanionOffer } from '../../permissions/cards/computer-pilot/CompanionOffer.js'
 import { interruptFocusedTurn } from './interruptKeys.js'
-import { noteOwnLine, ownLinesSent } from './submit/ownLines.js'
+import { noteOwnLine, sentHere } from './submit/ownLines.js'
 
 const BAR_LINES = 4
 
@@ -40,6 +40,17 @@ function barLines(messages: readonly Message[]): CompanionLine[] {
     lines.push({ mine: message.type !== 'assistant', text: text.trim() })
   }
   return lines.reverse()
+}
+
+function turnStartedHere(sessionId: string, messages: readonly Message[]): boolean {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i]!
+    if (!isHumanTurn(message)) continue
+    const text = getUserMessageText(message)
+    if (text === null || text.trimStart().startsWith('<')) continue
+    return sentHere(sessionId, text.trim())
+  }
+  return false
 }
 
 function computerCalls(messages: readonly Message[]): Set<string> {
@@ -75,22 +86,14 @@ function companionOfScreen(): { host: (needs: Omit<ConstructorParameters<typeof 
   return { host: needs => new CompanionHost({ ...needs, driver: resolution.driver, launch }) }
 }
 
-export function useComputerPilot({ conversationId, messages, isLoading, setToolJSX }: { conversationId: string; messages: readonly Message[]; isLoading: boolean; setToolJSX: SetToolJSXFn }): void {
+export function useComputerPilot({ conversationId, messages, setToolJSX }: { conversationId: string; messages: readonly Message[]; setToolJSX: SetToolJSXFn }): void {
   const [id] = React.useState(() => computerCompanionId())
   const driving = useSyncExternalStore(subscribeDesktopClaimFile, () => desktopClaimFileSnapshot().phase === 'driving', () => false)
-  const startedHere = useRef(false)
-  const ownSeen = useRef(ownLinesSent())
   const host = useRef<CompanionHost | null>(null)
   const offered = useRef(false)
   const pointsSeen = useRef(new Set<string>())
   const latest = useRef({ messages, driving })
   latest.current = { messages, driving }
-
-  useClaim(() => {
-    if (!isLoading) return
-    startedHere.current = ownLinesSent() > ownSeen.current
-    ownSeen.current = ownLinesSent()
-  }, [isLoading])
 
   useClaim(() => {
     if (id === null) return
@@ -116,7 +119,7 @@ export function useComputerPilot({ conversationId, messages, isLoading, setToolJ
       host.current?.hold(false)
       return
     }
-    if (!startedHere.current) return
+    if (!turnStartedHere(conversationId, latest.current.messages)) return
     const open = (): void => {
       if (host.current === null) {
         const screen = companionOfScreen()
@@ -126,16 +129,18 @@ export function useComputerPilot({ conversationId, messages, isLoading, setToolJ
           shortcut: () => companionShortcut(id),
           keepRest: rest => keepCompanionRest(id, rest),
           sendLine: async text => {
-            noteOwnLine()
-            return (await getFocusedSessionConnector().sendWords(text)).state !== 'refused'
+            const accepted = (await getFocusedSessionConnector().sendWords(text)).state === 'accepted'
+            if (accepted) noteOwnLine(conversationId, text.trim())
+            return accepted
           },
           stop: () => interruptFocusedTurn(),
           refused: why => say(REFUSALS[why], 'warning'),
           presence: (pid, editing) => {
-            void getFocusedSessionConnector().screenCompanion?.(pid, editing)
+            void getFocusedSessionConnector().screenCompanion(pid, editing)
           },
         })
         host.current.setLines(barLines(latest.current.messages))
+        actPoints(latest.current.messages, pointsSeen.current)
       }
       host.current.hold(latest.current.driving)
     }
@@ -168,7 +173,7 @@ export function useComputerPilot({ conversationId, messages, isLoading, setToolJ
       isImmediate: true,
       isLocalJSXCommand: true,
     })
-  }, [driving, id, setToolJSX])
+  }, [driving, id, conversationId, setToolJSX])
 
   useClaim(() => {
     const live = host.current

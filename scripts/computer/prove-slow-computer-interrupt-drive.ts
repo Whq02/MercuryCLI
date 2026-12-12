@@ -1,7 +1,9 @@
 #!/usr/bin/env bun
-import { mkdirSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
-import { actLog, check, drive, endLeg, finish, joined, netlines, nonLoopback, OPENING, PAST_CARD_HOLD_TICKS, printFrame, requireCaptureDriver, ROOT, rowsHaving, scratch, section, sessionFiles, SIZES, startLeg, type Leg } from './computerDriveKit.ts'
+import { randomUUID } from 'node:crypto'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { basename, join } from 'node:path'
+import { MERCURY_DAEMON_PROTO } from '../../src/daemon/control/protocol.ts'
+import { actLog, check, daemonOf, drive, endLeg, finish, joined, netlines, nonLoopback, OPENING, PAST_CARD_HOLD_TICKS, printFrame, requireCaptureDriver, ROOT, rowsHaving, scratch, section, sessionFiles, SIZES, startLeg, type Leg } from './computerDriveKit.ts'
 
 const driver = requireCaptureDriver('computer-drives')
 const CARD_NEEDLE = 'the first act this session'
@@ -170,6 +172,36 @@ if (process.platform === 'darwin' || process.platform === 'win32') {
     check('pilot: a bar the screenshots still see is never shown: no word reaches it and it is closed', events.some(e => e.in === 'protect') && !events.some(e => e.in === 'show' || e.in === 'lines') && events.some(e => e.in === 'close'), why)
     check('pilot: the terminal says why, once', text.split(SEEN).length === 2, why)
     check('pilot: the act ran as it does without the bar', actLog(leg.log).some(a => a.act === 'click' && a.outcome === 'done'), why)
+  }
+  {
+    const leg = await barLeg('pilot-elsewhere', [
+      { kind: 'tool_use', preText: 'Waiting.\n', name: 'Computer', input: { action: 'wait', settleMs: 3000 } },
+      { kind: 'text', text: 'Ready.' },
+      { kind: 'tool_use', preText: 'Looking from afar.\n', name: 'Computer', input: { action: 'screenshot' } },
+      { kind: 'tool_use', preText: 'Moving it from afar.\n', name: 'Computer', input: { action: 'click', x: 400, y: 200 } },
+      { kind: 'text', text: 'Moved from afar.' },
+    ], true)
+    const outside = (async (): Promise<string> => {
+      const transcript = (): string | undefined => sessionFiles(join(leg.home, 'projects')).find(path => !path.endsWith('.receipts.jsonl') && readFileSync(path, 'utf8').includes('Ready.'))
+      for (let waited = 0; waited < 90_000 && transcript() === undefined; waited += 200) await Bun.sleep(200)
+      const found = transcript()
+      if (found === undefined) return 'the first turn never ended'
+      await Bun.sleep(800)
+      const reply = await daemonOf(leg, { op: 'sessionDispatch', proto: MERCURY_DAEMON_PROTO, clientMessageId: randomUUID(), workspaceDir: leg.cwd, prompt: 'move the layer from afar', by: 'operator', targetSessionId: basename(found, '.jsonl') })
+      return reply.ok === true ? 'sent' : JSON.stringify(reply)
+    })()
+    const res = await drive(driver, leg, size, [
+      ...OPENING('get ready'),
+      { requireAwait: true, awaitText: 'Waiting.', awaitStableTicks: 1, data: 'and stay ready' },
+      { requireAwait: true, awaitText: 'and stay ready', awaitStableTicks: 1, data: '\r' },
+      { requireAwait: true, awaitText: 'Moved from afar.', awaitStableTicks: 3, mark: 'end', data: '' },
+    ], 300, barEnv(leg, 'add'), 'Moved from afar.').finally(() => endLeg(leg))
+    const sent = await outside
+    const events = await barSettled(leg.bar)
+    const text = joined(res.marks.end ?? res.final)
+    printFrame('pilot: a turn started from elsewhere', res.marks.end ?? res.final)
+    check('pilot: a line from outside the window started the second turn', sent === 'sent' && res.status === 0, `${sent} · ${res.endReason} · ${text.slice(-400)}`)
+    check('pilot: the screen taken in a turn started from elsewhere shows no bar and asks nothing, though a line of this window was taken in the turn before', events.length === 0 && actLog(leg.log).some(a => a.act === 'click' && a.outcome === 'done') && !text.includes(OFFER[0]), `${events.map(e => e.in ?? e.out ?? e.started ?? '').join(' ')} · ${text.slice(-400)}`)
   }
 }
 
