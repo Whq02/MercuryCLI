@@ -1,13 +1,13 @@
 #!/usr/bin/env bun
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { noteProofSkip } from '../lib/captureDriver.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { foreignPowershellEntry, settleShimSet, type LayoutRoots, type SettledShimSet } from '../../src/platform/update-channel/installLayout.ts'
 import { readVersionAfterUpgrade } from '../../src/platform/update-channel/installerUpgrade.ts'
-import { commandOnPath, commandOnPathWarning } from '../../src/platform/update-channel/installPath.ts'
+import { commandOnPath, commandOnPathWarning, ownCommand } from '../../src/platform/update-channel/installPath.ts'
 import { commandFiles, refreshProfileCommands } from '../../src/platform/profiles/profiles.ts'
 import { flagPair } from '../../src/platform/substrate/flagRegistry.ts'
 
@@ -16,6 +16,7 @@ const VERSION = '9.9.9'
 const LATER = '9.9.10'
 const LAUNCHER = Buffer.from('the stand-in for this version\'s launcher')
 const NOT_OURS = Buffer.from('a program somebody else put here')
+const THEIR_SCRIPT = "Write-Output 'a script somebody else put here'\r\n"
 const GONE_PID = 999_999
 const HINT = 'settleShimSet in src/platform/update-channel/installLayout.ts places mercury.exe only after a copy under another name has answered, removes mercury.ps1 only then, and remembers the outcome beside current.txt'
 
@@ -167,20 +168,24 @@ try {
     check('no trial copy or set-aside file is left', folder(home).join(',') === 'mercury,mercury.cmd,mercury.exe', folder(home).join(', '))
   }
 
-  const profileTwo = (home: Home, before: { runs: string; otherwise?: string }): string => {
-    const first = join(SCRATCH, `${basename(dirname(home.versions))}-home`)
-    mkdirSync(first, { recursive: true })
-    writeFileSync(join(first, 'profiles.json'), `${JSON.stringify({ profiles: [{ id: 2 }] })}\n`)
-    const files = commandFiles({ bin: home.bin, command: home.cmd, program: flagPair('MERCURY_VERSIONS_DIR', home.versions), isWindows: true, userHome: homedir(), powershell: before }, 2, `${first}2`)
-    for (const file of files) writeFileSync(file.path, file.text)
+  const profileHome = (home: Home): string => join(SCRATCH, `${basename(dirname(home.versions))}-home`)
+  const refreshIn = (home: Home): void => {
     const config = process.env.MERCURY_CONFIG_DIR
-    process.env.MERCURY_CONFIG_DIR = first
+    process.env.MERCURY_CONFIG_DIR = profileHome(home)
     try {
       refreshProfileCommands(home.roots)
     } finally {
       if (config === undefined) delete process.env.MERCURY_CONFIG_DIR
       else process.env.MERCURY_CONFIG_DIR = config
     }
+  }
+  const profileTwo = (home: Home, before: { runs: string; otherwise?: string }): string => {
+    const first = profileHome(home)
+    mkdirSync(first, { recursive: true })
+    writeFileSync(join(first, 'profiles.json'), `${JSON.stringify({ profiles: [{ id: 2 }] })}\n`)
+    const files = commandFiles({ bin: home.bin, command: home.cmd, program: flagPair('MERCURY_VERSIONS_DIR', home.versions), isWindows: true, userHome: homedir(), powershell: before }, 2, `${first}2`)
+    for (const file of files) writeFileSync(file.path, file.text)
+    refreshIn(home)
     return readFileSync(join(home.bin, 'mercury2.ps1'), 'utf8')
   }
   const entryOf = (text: string): string => /\$mercuryCommand = Join-Path \$PSScriptRoot '([^']+)'/.exec(text)?.[1] ?? '(none)'
@@ -232,12 +237,11 @@ try {
     check('the install leaves that mercury.exe as found', readFileSync(scriptOnly.native).equals(NOT_OURS))
 
     const neither = windowsHome('word-neither')
-    const theirScript = "Write-Output 'a script somebody else put here'\r\n"
     writeFileSync(neither.native, NOT_OURS)
-    writeFileSync(neither.powershell, theirScript)
+    writeFileSync(neither.powershell, THEIR_SCRIPT)
     await settle(neither, 'held', starts, told())
     writeFileSync(join(neither.versions, VERSION, 'mercury.cmd'), `@echo off\r\necho Mercury ${VERSION}\r\n`)
-    check('where neither mercury.exe nor mercury.ps1 there is Mercury\'s, the install leaves both as found', readFileSync(neither.native).equals(NOT_OURS) && readFileSync(neither.powershell, 'utf8') === theirScript)
+    check('where neither mercury.exe nor mercury.ps1 there is Mercury\'s, the install leaves both as found', readFileSync(neither.native).equals(NOT_OURS) && readFileSync(neither.powershell, 'utf8') === THEIR_SCRIPT)
     const neitherText = profileTwo(neither, { runs: 'mercury.ps1' })
     check('there, a start rewrites profile 2\'s PowerShell command to run mercury.cmd, and the file says why', entryOf(neitherText) === 'mercury.cmd' && neitherText.includes('no mercury.ps1 of Mercury\'s'), entryOf(neitherText), profileHint)
     if (process.platform === 'win32') {
@@ -269,6 +273,38 @@ try {
     } else {
       noteProofSkip('native-stable-command', 'the word mercury finds mercury.exe on PATH only on Windows: the row of the version read after npm\'s upgrade is not driven')
     }
+  }
+  section('§8 decided once: behind a kept mercury.exe a profile falls back to mercury.cmd, even on the update that refreshes the profiles before it retires mercury.ps1; and wherever a file in bin is not Mercury\'s, the command Mercury shows is mercury.cmd')
+  {
+    const updated = windowsHome('update-keeps', null)
+    await settle(updated, 'held', starts, told())
+    const before = profileTwo(updated, { runs: 'mercury.ps1' })
+    check('on a version with no launcher of its own, profile 2\'s PowerShell command runs Mercury\'s mercury.ps1', entryOf(before) === 'mercury.ps1', entryOf(before), profileHint)
+    version(updated, LATER, LAUNCHER)
+    writeFileSync(join(updated.versions, LATER, 'mercury.cmd'), `@echo off\r\necho Mercury ${LATER}\r\n`)
+    await settleShimSet(updated.roots, { lock: 'held', readScriptPolicies: restricted, onNotice: () => {}, run: async () => starts(LATER), beforeRetire: () => refreshIn(updated) })
+    const after = readFileSync(join(updated.bin, 'mercury2.ps1'), 'utf8')
+    check('a managed update to a version that keeps mercury.exe refreshes profile 2 before it retires mercury.ps1: the command runs mercury.exe, and mercury.ps1 is gone', entryOf(after) === 'mercury.exe' && !existsSync(updated.powershell), `${entryOf(after)} · ${folder(updated).join(', ')}`, profileHint)
+    check('and its fallback is mercury.cmd, not the mercury.ps1 retired right after', fallbackOf(after) === 'mercury.cmd', fallbackOf(after), 'powershellRoad in src/platform/profiles/profiles.ts must give mercury.cmd as the fallback behind a kept mercury.exe, whether or not a mercury.ps1 of Mercury\'s stands at that moment')
+    if (process.platform === 'win32') {
+      rmSync(updated.native)
+      const ran = callProfileTwo(updated)
+      check('with no start after the update, and mercury.exe then removed, a profile 2 call starts Mercury through mercury.cmd', String(ran.stdout).includes(`Mercury ${LATER}`), saidBy(ran), profileHint)
+    } else {
+      noteProofSkip('native-stable-command', 'only Windows has powershell.exe: the row that calls profile 2 after the update, with mercury.exe removed, is not driven')
+    }
+
+    const shownHint = 'ownCommand in src/platform/update-channel/installPath.ts must show mercury.cmd for a managed Windows install wherever a file in bin is not Mercury\'s (notMercurys in installLayout.ts): it is right in cmd and in PowerShell'
+    const ours = windowsHome('shown-ours')
+    await settle(ours, 'held', starts, told())
+    const oursWord = ownCommand(ours.roots, 'managed', () => ours.native)
+    check('where every file in bin is Mercury\'s, the command Mercury shows is the word mercury', oursWord === 'mercury', oursWord, shownHint)
+    const script = windowsHome('shown-script-other')
+    writeFileSync(script.powershell, THEIR_SCRIPT)
+    await settle(script, 'held', starts, told())
+    check('where only the mercury.ps1 beside a kept mercury.exe is not Mercury\'s, the install keeps mercury.exe and leaves that script as found', readFileSync(script.native).equals(LAUNCHER) && readFileSync(script.powershell, 'utf8') === THEIR_SCRIPT, folder(script).join(', '))
+    const scriptWord = ownCommand(script.roots, 'managed', () => script.native)
+    check('there, the command Mercury shows is mercury.cmd, though cmd\'s word finds Mercury\'s mercury.exe', scriptWord === 'mercury.cmd', scriptWord, shownHint)
   }
 } finally {
   removeScratch(SCRATCH)

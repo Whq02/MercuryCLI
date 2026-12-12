@@ -160,9 +160,10 @@ function save(first: string, labels: Labels): void {
 }
 
 function powershellRoad(roots: LayoutRoots): PowershellRoad {
-  const script = powershellEntryIsMercurys(roots) ? WIN32_POWERSHELL_ENTRY : basename(roots.shimPath)
-  if (keptNativeCommand(roots) !== null) return { runs: WIN32_NATIVE_COMMAND, otherwise: script }
-  return script === WIN32_POWERSHELL_ENTRY ? { runs: script } : { runs: script, why: `this folder holds no ${WIN32_POWERSHELL_ENTRY} of Mercury's, and no ${WIN32_NATIVE_COMMAND} of Mercury's is kept here` }
+  const cmd = basename(roots.shimPath)
+  if (keptNativeCommand(roots) !== null) return { runs: WIN32_NATIVE_COMMAND, otherwise: cmd }
+  if (powershellEntryIsMercurys(roots)) return { runs: WIN32_POWERSHELL_ENTRY }
+  return { runs: cmd, why: `this folder holds no ${WIN32_POWERSHELL_ENTRY} of Mercury's, and no ${WIN32_NATIVE_COMMAND} of Mercury's is kept here` }
 }
 
 function released(roots: LayoutRoots): Install {
