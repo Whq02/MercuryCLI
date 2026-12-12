@@ -697,7 +697,7 @@ function msysWriteDenial(root: Parameters<typeof commandViews>[0], cwd: string, 
   return null
 }
 function feedOf(name: string, words: string[]): Feed {
-  const base = programNamed(name)
+  const base = posixPath.basename(name)
   if (base === 'echo' || base === 'printf') {
     const text = words.filter(word => base !== 'echo' || !/^-[neE]+$/.test(word)).join(' ')
     return { said: [base === 'printf' ? text.replace(/\\n/g, '\n').replace(/\\t/g, '\t') : text] }
@@ -740,7 +740,7 @@ function viewChecksOf(reach: Reach, denials: Denials, ports: DenyRuleReachPorts)
       if (fed !== null && fed !== undefined && 'said' in fed) argv = [...argv, ...fed.said.flatMap(text => text.split(/\s+/).filter(word => word !== ''))]
       else if (kinds.length > 0 && (fed === null || fed === undefined)) hide(fileRule, 'xargs takes its operands from a pipe')
       else if (kinds.length > 0 && fed !== null && fed !== undefined) {
-        const ran = programNamed(argv[0] ?? '')
+        const ran = posixPath.basename(argv[0] ?? '')
         const reader = ran in COMMAND_OPERATION_TYPE && COMMAND_OPERATION_TYPE[ran as PathCommand] === 'read'
         const found = treeDenial(fed.roots, view, reader ? ['read'] : ['read', 'edit'], fed.names)
         if (found === 'unread') hide(fileRule, 'xargs takes its operands from a tree larger than Mercury reads')
@@ -896,7 +896,7 @@ async function reachOf(
     if (view.redirects.some(one => OUTPUT_OPERATORS.has(one.op) && one.target !== '/dev/null')) return false
     const head = view.argv[0]
     if (head === null || head === undefined) return false
-    return QUIET_COMMANDS.has(programNamed(head)) || (await ports.readOnly?.(view.text, view.cwds[0] ?? cwd)) === true
+    return QUIET_COMMANDS.has(posixPath.basename(head)) || (await ports.readOnly?.(view.text, view.cwds[0] ?? cwd)) === true
   }
   if (readRule !== undefined && budget.unsettled !== true && /(?<![&>|<])&(?![&>])/.test(command)) {
     for (const view of views) {
@@ -951,6 +951,11 @@ async function reachOf(
     const args = argv.slice(1)
     const literal = args.every(arg => arg !== null)
     const words = args.filter((arg): arg is string => arg !== null)
+    const exact = posixPath.basename(name)
+    if (base !== exact) {
+      if (!literal) hide(anyRule, `${exact} is not a command Mercury can follow and an argument of it is built at run time`)
+      else unfollowed(view, exact, words)
+    }
     if (literal && (changed || !followed || view.cwds.length > 1)) {
       const denied = await judge(shellCommandText([base, ...words]), view.cwds)
       if (denied !== null) return { denied, hidden: null }

@@ -52,6 +52,7 @@ const SHELL_RULE = 'Bash(rm *)'
 const ALLOWED = 'Bash(make *)'
 const nameSpellings = ['RM kept.txt', '/BIN/RM kept.txt', 'env X=1 RM kept.txt', 'nice -n 1 RM kept.txt']
 writeFileSync(join(shellFolder, 'build.sh'), 'echo built-on-disk\n')
+writeFileSync(join(shellFolder, 'notes.txt'), 'notes-content\n')
 const unread = [
   "printf 'rm kept.txt' > f; sh f",
   "printf 'rm kept.txt' > f; sh < f",
@@ -64,6 +65,12 @@ const unread = [
 const readable = [{ command: 'sh build.sh', says: 'built-on-disk' }, { command: "bash <<'E'\necho read-whole\nE", says: 'read-whole' }]
 const shell = (command: string) => ({ name: 'Bash', input: { command } })
 const shellCalls = [...nameSpellings, ...unread, ...readable.map(one => one.command)].map(shell)
+const READ_RULE = 'Read(secret/**)'
+const feeds = [
+  { command: 'ECHO notes.txt | xargs cat', trusted: false },
+  { command: 'foo notes.txt | xargs cat', trusted: false },
+  { command: 'echo notes.txt | xargs cat', trusted: true },
+]
 
 try {
   await withFixtureRunner(
@@ -81,14 +88,17 @@ try {
     },
     { argv: ['--sovereign', '--block-tools', rule] },
   )
-  const [sovereign, flow, plain] = await toolVerdicts(
-    [
-      { mode: 'sovereign', calls: shellCalls },
-      { mode: 'flow', calls: shellCalls },
-      { mode: 'default', calls: [shell('MAKE --version')] },
-    ],
-    { cwd: shellFolder, argv: ['--allow-sovereign', '--block-tools', SHELL_RULE, '--allowed-tools', ALLOWED] },
-  )
+  const [[sovereign, flow, plain], [fed]] = await Promise.all([
+    toolVerdicts(
+      [
+        { mode: 'sovereign', calls: shellCalls },
+        { mode: 'flow', calls: shellCalls },
+        { mode: 'default', calls: [shell('MAKE --version')] },
+      ],
+      { cwd: shellFolder, argv: ['--allow-sovereign', '--block-tools', SHELL_RULE, '--allowed-tools', ALLOWED] },
+    ),
+    toolVerdicts([{ mode: 'sovereign', calls: feeds.map(one => shell(one.command)) }], { cwd: shellFolder, argv: ['--allow-sovereign', '--block-tools', READ_RULE] }),
+  ])
   for (const [mode, verdicts] of [['sovereign', sovereign!], ['flow', flow!]] as const) {
     for (const [c, command] of nameSpellings.entries()) {
       const verdict = verdicts[c]!
@@ -105,6 +115,11 @@ try {
   }
   check('kept.txt is still there: no spelling of rm ran', existsSync(kept))
   check(`${ALLOWED} stays exact: MAKE --version is asked, not allowed by it`, plain![0]!.asked !== null, JSON.stringify(plain![0]).slice(0, 300))
+  for (const [c, one] of feeds.entries()) {
+    const verdict = fed![c]!
+    if (one.trusted) check(`sovereign, ${READ_RULE}: ${one.command} hands xargs words Mercury reads, and runs`, !verdict.refused && verdict.said.includes('notes-content'), JSON.stringify(verdict).slice(0, 300))
+    else check(`sovereign, ${READ_RULE}: ${one.command} hands xargs words from a program Mercury does not know by that exact name, so it is refused as unread`, verdict.refused && verdict.asked === null && verdict.said.includes('could not be established') && verdict.said.includes(READ_RULE), JSON.stringify(verdict).slice(0, 300))
+  }
 } finally {
   removeScratch(folder)
   removeScratch(shellFolder)
