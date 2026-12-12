@@ -521,7 +521,7 @@ async function runTransactionBody(args: {
     }
     for (const row of hookRowsOfResult(before, { callId: toolUseID })) push({ message: createAttachmentMessage(row) })
     hookOutcome = hookPermissionOutcomeOf(before, tool.name)
-    if (hookOutcome === undefined && before.answer.input !== undefined) hookInput = before.answer.input
+    hookInput = before.answer.input
     stopReason = before.answer.stop
   }
   const gateMs = Date.now() - gateStartedAt
@@ -538,9 +538,8 @@ async function runTransactionBody(args: {
     return
   }
 
-  const workingInput = hookInput ?? observableInput
   const decisionStartedAt = Date.now()
-  const resolved = await resolveHookPermissionDecision(hookOutcome, tool, workingInput, toolUseContext, canUseTool, assistantMessage, toolUseID)
+  const resolved = await resolveHookPermissionDecision(hookOutcome, tool, observableInput, hookInput, toolUseContext, canUseTool, assistantMessage, toolUseID)
   const { decision } = resolved
   const decisionMs = Date.now() - decisionStartedAt
   if (decisionMs > SLOW_PHASE_THRESHOLD_MS && permissionMode === 'flow') {
@@ -599,7 +598,7 @@ async function runTransactionBody(args: {
     return
   }
 
-  const allowedInput = decision.updatedInput ?? workingInput
+  const allowedInput = decision.updatedInput ?? resolved.input
   if (signal.aborted) {
     traceOnce({ ok: false })
     pushCancel()

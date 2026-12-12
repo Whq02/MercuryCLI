@@ -13,6 +13,7 @@ import { getSessionId } from '../../boot/process-state/processState.js'
 import { isWindowClosedCut, UNANSWERED_ASK_REJECT_MESSAGE, turnCutOf, WINDOW_CLOSED_UNANSWERED } from '../../engine/message-shapes/rejectionText.js'
 import { encodeDecisionReasonForWire } from '../../permissions/rules/decisionReasonWire.js'
 import { hasPermissionsToUseTool } from '../../permissions/rules/decision/decisionDoor.js'
+import { isChangedInput, readOfferedInput } from '../../engine/tool-dispatch/offeredInput.js'
 import { applyPermissionUpdates, persistPermissionUpdates } from '../../permissions/rules/permissionUpdate.js'
 import { askExpiredCause, askLimitMs, unansweredAskRefusal } from '../../permissions/rules/askClock.js'
 import { BASH_TOOL_NAME } from '../../tools/kit/names/bash.js'
@@ -125,6 +126,12 @@ function decisionOfAnswer(
   }
 }
 
+async function readAnsweredInput(decision: PermissionDecision, tool: Tool, asked: Record<string, unknown>, toolUseContext: ToolUseContext): Promise<PermissionDecision> {
+  if (decision.behavior !== 'allow' || !isChangedInput(decision.updatedInput, asked)) return decision
+  const read = await readOfferedInput(tool, asked, decision.updatedInput, toolUseContext)
+  return read.behavior === 'deny' ? read.decision : { ...decision, updatedInput: read.input }
+}
+
 function createHostCanUseTool(channel: AskChannel): CanUseToolFn {
   const canUseTool: CanUseToolFn = async (tool, input, toolUseContext, assistantMessage, toolUseID, forceDecision) => {
     const key = randomUUID()
@@ -217,12 +224,12 @@ function createHostCanUseTool(channel: AskChannel): CanUseToolFn {
             })
             if (changed) void channel.recheckPendingPermissionRequests()
           }
-          return {
+          return await readAnsweredInput({
             behavior: 'allow',
             updatedInput: asked.answer.input ?? input,
             userModified: false,
             decisionReason: { type: 'hook', hookName: hookNames },
-          }
+          }, tool as Tool, input, toolUseContext)
         }
         return {
           behavior: 'deny',
@@ -232,9 +239,9 @@ function createHostCanUseTool(channel: AskChannel): CanUseToolFn {
       }
 
       const answer = raceOutcome.source === 'host' ? raceOutcome.answer : await requestPromise
-      return answer.rechecked ?? decisionOfAnswer(answer, tool as Tool, input, toolUseContext, () => {
+      return answer.rechecked ?? await readAnsweredInput(decisionOfAnswer(answer, tool as Tool, input, toolUseContext, () => {
         void channel.recheckPendingPermissionRequests()
-      })
+      }), tool as Tool, input, toolUseContext)
     } catch (error) {
       if (away) return decisionOfAnswer({ outcome: 'deny', message: unansweredAskRefusal(tool.name, askLimit), unanswered: true }, tool as Tool, input, toolUseContext)
       if (parentSignal.aborted && isWindowClosedCut(turnCutOf(parentSignal.reason))) {

@@ -10,12 +10,11 @@ import { hooksSettingsUnreadErrors } from '../../integrations/event-hooks/hooksC
 import { hooksFor } from '../../integrations/event-hooks/matching.js'
 import type { HookScope } from '../../integrations/event-hooks/sessionHooks.js'
 import { modeBypassesPermissions } from '../../permissions/rules/permissionMode.js'
-import { checkRuleBasedPermissions } from '../../permissions/rules/decision/decisionDoor.js'
+import { isChangedInput, readOfferedInput } from './offeredInput.js'
 import { getRuleBehaviorDescription } from '../../permissions/rules/permissionResult.js'
 
 export type HookPermissionOutcome = {
   behavior: 'allow' | 'ask' | 'deny'
-  updatedInput?: AnyObject
   message?: string
   decisionReason?: PermissionDecisionReason
 }
@@ -123,8 +122,8 @@ export function hookPermissionOutcomeOf(result: HookFireResult, toolName: string
   const reason = (words?: string): PermissionDecisionReason => ({ type: 'hook', hookName: names, ...(words !== undefined ? { reason: words } : {}) })
   const answer = result.answer
   if (answer.block !== undefined) return { behavior: 'deny', message: answer.block, decisionReason: reason(answer.block) }
-  if (answer.permission === 'allow') return { behavior: 'allow', updatedInput: answer.input, decisionReason: reason() }
-  if (answer.permission === 'ask') return { behavior: 'ask', updatedInput: answer.input, message: `A hook (${names}) ${getRuleBehaviorDescription('ask')} this ${toolName} call`, decisionReason: reason() }
+  if (answer.permission === 'allow') return { behavior: 'allow', decisionReason: reason() }
+  if (answer.permission === 'ask') return { behavior: 'ask', message: `A hook (${names}) ${getRuleBehaviorDescription('ask')} this ${toolName} call`, decisionReason: reason() }
   return undefined
 }
 
@@ -132,6 +131,7 @@ export async function resolveHookPermissionDecision(
   hookResult: HookPermissionOutcome | undefined,
   tool: Tool,
   input: AnyObject,
+  offered: AnyObject | undefined,
   context: ToolUseContext,
   canUseTool: CanUseToolFn,
   assistantMessage: AssistantMessage,
@@ -140,30 +140,32 @@ export async function resolveHookPermissionDecision(
   const ask = (asked: AnyObject, forced?: PermissionDecision): Promise<PermissionDecision> =>
     forced === undefined ? canUseTool(tool, asked, context, assistantMessage, toolUseID) : canUseTool(tool, asked, context, assistantMessage, toolUseID, forced)
 
-  if (hookResult === undefined) return { decision: await ask(input), input }
-  if (hookResult.behavior === 'deny') {
+  if (hookResult?.behavior === 'deny') {
     const decision = { behavior: 'deny', message: hookResult.message, decisionReason: hookResult.decisionReason } as PermissionDenyDecision
     return { decision, input }
   }
+  const changed = isChangedInput(offered, input)
+  if (hookResult === undefined && !changed) return { decision: await ask(input), input }
+  const read = await readOfferedInput(tool, input, changed ? offered : input, context)
+  if (read.behavior === 'deny') return { decision: read.decision, input: changed ? offered : input }
+  const effective = read.input
+  if (hookResult === undefined) return { decision: await ask(effective), input: effective }
 
-  const effective = hookResult.updatedInput ?? input
   if (hookResult.behavior === 'ask') {
     if (modeBypassesPermissions(context.getAppState().toolPermissionContext.mode)) return { decision: await ask(effective), input: effective }
     const forced = {
       behavior: 'ask',
       ...(hookResult.message !== undefined ? { message: hookResult.message } : {}),
-      ...(hookResult.updatedInput !== undefined ? { updatedInput: hookResult.updatedInput } : {}),
+      ...(changed ? { updatedInput: effective } : {}),
       ...(hookResult.decisionReason !== undefined ? { decisionReason: hookResult.decisionReason } : {}),
     } as PermissionAskDecision
     return { decision: await ask(effective, forced), input: effective }
   }
 
-  const interactionOwed = tool.requiresUserInteraction?.() === true && hookResult.updatedInput === undefined
+  const interactionOwed = tool.requiresUserInteraction?.() === true && !changed
   if (interactionOwed || context.alwaysCallCanUseTool === true) return { decision: await ask(effective), input: effective }
-  const objection = await checkRuleBasedPermissions(tool, effective, context)
-  if (objection === null) {
+  if (read.objection === null) {
     return { decision: { behavior: 'allow', updatedInput: effective, decisionReason: hookResult.decisionReason }, input: effective }
   }
-  if (objection.behavior === 'deny') return { decision: objection, input: effective }
   return { decision: await ask(effective), input: effective }
 }

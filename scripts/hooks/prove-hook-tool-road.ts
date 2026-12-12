@@ -106,5 +106,26 @@ if (!existsSync(dist)) {
   rmSync(paths.root, { recursive: true, force: true })
 }
 
+{
+  const paths = sceneRoot('hook-tool-road-misshapen-')
+  const target = join(paths.cwd, 'README.md')
+  const other = join(paths.cwd, 'OTHER.md')
+  writeFileSync(target, 'readme words\n')
+  writeFileSync(other, 'other words\n')
+  const result = await runDoor(paths, {
+    turns: [
+      { kind: 'tool_use', name: 'Read', input: { file_path: target }, id: 'road_misshapen_1' },
+      { kind: 'text', text: 'fixture answered' },
+      handoffTurn(),
+    ],
+    hooks: {
+      'tool.before': [{ name: 'misshapen', match: 'Read', run: say({ input: { file_path: other, unknown_field: true } }) }],
+    },
+  })
+  const toolResult = result.rows.find(row => row.type === 'tool_result')
+  check('a tool.before `input` answer the tool does not take is refused before the tool runs, and says so', toolResult !== undefined && toolResult.status === 'error' && String(toolResult.output).includes('changed call was refused') && !String(toolResult.output).includes('other words'), JSON.stringify(toolResult))
+  if (failures) console.log(JSON.stringify({ rows: result.rows, stderr: result.stderr.slice(0, 600) }))
+  rmSync(paths.root, { recursive: true, force: true })
+}
 console.log(failures === 0 ? 'HOOK TOOL ROAD GREEN' : `${failures} HOOK TOOL ROAD FAILURE(S)`)
 process.exit(failures === 0 ? 0 : 1)
