@@ -153,7 +153,8 @@ function createHostCanUseTool(channel: AskChannel): CanUseToolFn {
     let askLimit = 0
     let raised = false
     let left: AskLeft = { how: 'withdrawn', allow: false }
-    const named = toolUseContext.agentId === undefined && assistantMessage.isVirtual !== true
+    const named = assistantMessage.isVirtual !== true
+    const child = toolUseContext.agentId === undefined ? undefined : { agentId: toolUseContext.agentId, messageUuid: assistantMessage.uuid }
     const forwardParentAbort = (): void => requestController.abort()
     parentSignal.addEventListener('abort', forwardParentAbort, { once: true })
     try {
@@ -210,7 +211,7 @@ function createHostCanUseTool(channel: AskChannel): CanUseToolFn {
         },
       })
       raised = named
-      if (named) void recordAskRow({ step: 'raised', requestId: key, callId: toolUseID, tool: tool.name, ...(askLimit > 0 ? { expires: new Date(Date.now() + askLimit).toISOString() } : {}) })
+      if (named) void recordAskRow({ step: 'raised', requestId: key, callId: toolUseID, tool: tool.name, ...(askLimit > 0 ? { expires: new Date(Date.now() + askLimit).toISOString() } : {}) }, child)
       if (askLimit > 0) {
         awayTimer = startTimeout(() => {
           away = true
@@ -284,7 +285,7 @@ function createHostCanUseTool(channel: AskChannel): CanUseToolFn {
     } finally {
       if (awayTimer !== undefined) stopTimeout(awayTimer)
       parentSignal.removeEventListener('abort', forwardParentAbort)
-      if (raised) void recordAskRow({ step: 'left', requestId: key, callId: toolUseID, ...left })
+      if (raised) void recordAskRow({ step: 'left', requestId: key, callId: toolUseID, ...left }, child)
     }
   }
   return canUseTool

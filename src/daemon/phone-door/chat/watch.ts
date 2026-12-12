@@ -6,7 +6,8 @@ import { startImmediate } from '../../../platform/async/timers.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { chatIdOf, chatNameOf, liveAskOf, type ChatFacts, type ChatName, type Connection, type Door, type Heard } from '../seam.js'
 import type { ChatId } from '../wire/directory.ts'
-import { lineIdOf } from './entries.js'
+import { readSessionWorkers, workerPidAlive } from '../../concourse-workers/concourseWorkers.js'
+import { lineIdOf, type HeldInput } from './entries.js'
 import { openChatLog, type AsksHeard, type ChatLog, type WindowStart } from './log.js'
 import type { Lines } from './lines.js'
 import { liveTextOf, partialsOf, retractionOf, type LivePartial, type Told } from './tail.js'
@@ -36,6 +37,7 @@ export type Watches = {
   earlier(from: Connection, frame: Heard<'earlier'>): void
   unwatch(from: Connection): void
   facts(chat: ChatName): ChatFacts | null
+  missingInput(chat: ChatId, requestId: string): string | undefined
   asks(chat: ChatName, read: SessionAsksV1 | null): void
   left(chat: ChatName): void
   end(): void
@@ -148,7 +150,13 @@ export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profil
     const held = chats.get(id)
     if (held !== undefined) return held
     const daemonDir = door.profile(name.profile)?.daemonDir
-    const log = openChatLog(name.session, transcript, join(door.folder, 'chat', 'asks', `${id}.jsonl`), () => asksHeard(name, daemonDir === undefined ? null : readSessionAsks(name.session, daemonDir)))
+    const readAsks = () => daemonDir === undefined ? null : readSessionAsks(name.session, daemonDir)
+    const heldInput: HeldInput = (requestId, agentId, callId, tool) => {
+      const ask = readAsks()?.asks.find(row => row.named && row.requestId === requestId && row.agentId === agentId && row.toolUseId === callId && row.toolName === tool)
+      if (!ask || !Object.values(readSessionWorkers(daemonDir)).some(rec => rec.sessionId === name.session && rec.endedAt === undefined && workerPidAlive(rec))) return undefined
+      return ask.input !== null && typeof ask.input === 'object' && !Array.isArray(ask.input) ? ask.input : undefined
+    }
+    const log = openChatLog(name.session, transcript, join(door.folder, 'chat', 'asks', `${id}.jsonl`), () => asksHeard(name, readAsks()), heldInput)
     const tailPath = daemonDir === undefined ? null : sessionTailPath(name.session, daemonDir)
     const beat = (): number => (log.turn() === null ? IDLE_BEAT_MS : HEARTBEAT_MS)
     const chat: OpenChat = {
@@ -245,6 +253,7 @@ export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profil
       intend(from)
     },
     facts: chat => chats.get(chatIdOf(chat))?.log.facts() ?? null,
+    missingInput: (chat, requestId) => chats.get(chat)?.log.missingInput(requestId),
     asks(name, read) {
       const chat = chats.get(chatIdOf(name))
       if (chat !== undefined) gainedBy(chat, chat.log.asked(asksHeard(name, read)))

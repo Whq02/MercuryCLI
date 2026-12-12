@@ -9,7 +9,7 @@ import { createWatches } from './watch.js'
 export const chatPart: DoorPart = door => {
   const lines = openLines(join(door.folder, 'chat', 'lines.jsonl'))
   const watches = createWatches(door, lines)
-  const acts = createActs(door, lines)
+  const acts = createActs(door, lines, watches)
   door.chatLogs({ version: LOG_VERSION, facts: watches.facts })
   door.hear('watch', watches.watch)
   door.hear('earlier', watches.earlier)

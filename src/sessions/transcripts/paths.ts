@@ -1,4 +1,4 @@
-import { dirname, join } from 'path'
+import { basename, dirname, join } from 'path'
 import { readFile, readdir } from 'fs/promises'
 import type { Dirent } from 'fs'
 import type { UUID } from 'crypto'
@@ -54,8 +54,12 @@ export function sessionIdExists(sessionId: string): boolean {
   }
 }
 
+export function crewmateTranscriptBeside(parent: string, agentId: AgentId): string {
+  return join(dirname(parent), basename(parent, '.jsonl'), 'subagents', `agent-${agentId}.jsonl`)
+}
+
 export function getCrewmateTranscriptPath(agentId: AgentId): string {
-  return join(currentCrewmates(), `agent-${agentId}.jsonl`)
+  return crewmateTranscriptBeside(getTranscriptPath(), agentId)
 }
 
 export function getCrewmateMetadataPath(agentId: AgentId): string {

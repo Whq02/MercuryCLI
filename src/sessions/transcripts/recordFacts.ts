@@ -1,5 +1,8 @@
 import type { UUID } from 'node:crypto'
 import { decodeTranscriptBuffer } from '../fabric/transcriptDecode.js'
+import { passedOver } from '../../platform/errors/passedOver.js'
+import { historyLines } from './historyParts.js'
+import type { CrewmateCall } from '../../engine/rows/storage.js'
 import { pointOf, type Point } from './conversationEnd.js'
 import { isPersistedProgressEntry, isTranscriptMessage } from './paths.js'
 import type { Entry, TranscriptMessage } from './transcriptEntries.js'
@@ -81,6 +84,24 @@ function decodedRow(id: string, line: Buffer): TranscriptMessage | { type: 'prog
 
 const holdsToolResult = (row: TranscriptMessage): boolean =>
   row.type === 'user' && Array.isArray(row.message.content) && row.message.content.some(block => block.type === 'tool_result')
+
+export function recordedCrewmateCall(file: string, child: CrewmateCall, callId: string): { tool: string; input: Record<string, unknown> } | undefined {
+  try {
+    for (const line of historyLines(file)) {
+      if (line.at(-1) !== NEWLINE || !line.includes(child.messageUuid)) continue
+      const row = decodedRow(child.messageUuid, line)
+      if (row?.type !== 'assistant' || !row.isSidechain || row.agentId !== child.agentId) continue
+      for (const block of row.message.content) {
+        if (block.type !== 'tool_use' || block.id !== callId) continue
+        const input = block.input
+        if (input !== null && typeof input === 'object' && !Array.isArray(input)) return { tool: block.name, input: input as Record<string, unknown> }
+      }
+    }
+  } catch (error) {
+    passedOver(error)
+  }
+  return undefined
+}
 
 export function recordHoldsToolResult(id: string, line: Buffer): boolean {
   const row = decodedRow(id, line)

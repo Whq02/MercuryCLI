@@ -13,7 +13,7 @@ import type {
 } from './transcriptEntries.js'
 import type { Message } from '../../engine/message-shapes/message.js'
 import { isFoldBoundaryMessage } from '../../engine/message-shapes/systemMessages.js'
-import { storageRowPolicy, type AskRowFields } from '../../engine/rows/storage.js'
+import { storageRowPolicy, type AskRowFields, type CrewmateCall } from '../../engine/rows/storage.js'
 import { tryRecoveryWriter } from './sessionWriter.js'
 import { historyLines } from './historyParts.js'
 import { recordToEntry } from '../fabric/entryCodec.js'
@@ -284,8 +284,14 @@ export async function recordTurnEnd(turnId: string, status: string): Promise<voi
   await recordSessionRow(sessionId => ({ type: 'turn-end', sessionId, turnId, status }))
 }
 
-export async function recordAskRow(row: AskRowFields): Promise<void> {
-  await recordSessionRow(sessionId => ({ type: 'ask', sessionId, ...row }))
+export async function recordAskRow(row: AskRowFields, child?: CrewmateCall): Promise<void> {
+  if (child === undefined) return recordSessionRow(sessionId => ({ type: 'ask', sessionId, ...row }))
+  const sessionId = getSessionId()
+  const project = getProject()
+  const file = crewmateTranscriptDestinations.get(child.agentId) ?? getCrewmateTranscriptPath(asAgentId(child.agentId))
+  project.afterChildCall(file, child, row.callId, () => {
+    void project.appendEntry({ type: 'ask', sessionId, ...row, ...(row.step === 'raised' ? { child } : {}) }, sessionId)
+  })
 }
 
 type Withdrawal = Extract<AskRowFields, { step: 'left' }>
@@ -310,7 +316,7 @@ function withdrawalsFor(path: string, sessionId: string): Withdrawal[] {
 
 export async function closeAsksLeftStanding(): Promise<number> {
   const withdrawals = withdrawalsFor(getTranscriptPath(), getSessionId())
-  await Promise.all(withdrawals.map(recordAskRow))
+  await Promise.all(withdrawals.map(row => recordAskRow(row)))
   return withdrawals.length
 }
 
@@ -554,6 +560,10 @@ class Project {
     if (existing.has(message.uuid)) return
     this.settlePart.enqueueMessageWrite(target, recordedBoundary(message, existing))
     existing.add(message.uuid)
+  }
+
+  afterChildCall(file: string, child: CrewmateCall, callId: string, publish: () => void): void {
+    this.settlePart.afterChildCall(file, child, callId, publish)
   }
 
   settleMessage(message: Message): Promise<void> {

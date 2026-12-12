@@ -8,7 +8,7 @@ import type { LastLine } from '../wire/directory.ts'
 import type { Within } from '../wire/frames.ts'
 import type { DeviceId } from '../wire/pairing.ts'
 import { entry as entryShape, wordsOf, type AskId, type Entry, type Settler, type WholeRow } from '../wire/session.ts'
-import { createProjection, type Logged } from './entries.js'
+import { createProjection, type HeldInput, type Logged } from './entries.js'
 import { readTranscript } from './records.js'
 
 const SLICE_BYTES = 1024 * 1024
@@ -25,6 +25,7 @@ export type ChatLog = {
   entry(n: number): Logged | undefined
   facts(): ChatFacts
   turn(): string | null
+  missingInput(requestId: string): string | undefined
   holdsText(message: string, block: number): boolean
   window(least: number, waiting: ReadonlySet<string>): WindowStart
   page(before: number, least: number): WindowStart
@@ -89,8 +90,8 @@ function settledEntry(ask: string, how: SessionAskSettlementV1 | undefined): Ent
   }
 }
 
-export function openChatLog(session: string, transcript: string, order: string, heardNow: () => AsksHeard): ChatLog {
-  const projection = createProjection(session)
+export function openChatLog(session: string, transcript: string, order: string, heardNow: () => AsksHeard, heldInput?: HeldInput): ChatLog {
+  const projection = createProjection(session, heldInput)
   const entries: Logged[] = []
   const journal = placedIn(order)
   const openAsks = new Map<string, number>()
@@ -271,6 +272,7 @@ export function openChatLog(session: string, transcript: string, order: string, 
     entry: n => entries[n - 1],
     facts: () => ({ head: entries.length, last, unread }),
     turn: () => projection.turn(),
+    missingInput: projection.missingInput,
     holdsText: (message, block) => texts.has(textKey(message, block)),
     read() {
       if (reading !== null) {

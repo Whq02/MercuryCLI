@@ -38,6 +38,7 @@ export type Projection = {
   take(record: StoredRecord): readonly Entered[]
   turn(): string | null
   holdsCall(call: string): boolean
+  missingInput(requestId: string): string | undefined
 }
 
 type Stored = Readonly<Record<string, unknown>>
@@ -103,14 +104,18 @@ function settlerOf(how: unknown, by: unknown): Settler {
 
 type Call = { readonly tool: string; readonly input: Record<string, unknown> }
 
-export function createProjection(session: string): Projection {
+export type HeldInput = (requestId: string, agentId: string, callId: string, tool: string) => Record<string, unknown> | undefined
+
+export const MISSING_INPUT = 'The input for this call is not on this computer. You can deny it, but cannot allow it from the phone.'
+
+export function createProjection(session: string, heldInput?: HeldInput): Projection {
   const seen = new Set<string>()
   const cursors = new Map<string, Cursor>()
   const lines = new Map<string, Line>()
   const queued = new Map<string, SentPrompt>()
   const awaited = new Set<string>()
   const calls = new Map<string, Call>()
-  const asked = new Set<string>()
+  const asked = new Map<string, string | undefined>()
   const early = new Map<string, Stored[]>()
   let reached: string[] = []
   let taken: string[] = []
@@ -299,7 +304,7 @@ export function createProjection(session: string): Projection {
     if (content !== null && awaited.delete(id)) log({ is: 'prompt', prompt: { type: 'prompt', id, content, sent_at: instantOr(held.sentAt) } })
   }
 
-  const ask = (stored: Stored): void => {
+  const ask = (stored: Stored, childCall?: StoredRecord['childCall']): void => {
     const requestId = textOf(stored.requestId)
     const callId = textOf(stored.callId)
     if (requestId === null || callId === null) return
@@ -309,15 +314,25 @@ export function createProjection(session: string): Projection {
       return
     }
     if (stored.step !== 'raised') return
-    const call = calls.get(callId)
+    const call = childCall ?? calls.get(callId)
     if (call === undefined) {
       early.set(callId, [...(early.get(callId) ?? []), stored])
       if (early.size > CALLS_KEPT) early.delete(early.keys().next().value!)
       return
     }
-    asked.add(requestId)
+    const input = call.input ?? (childCall && heldInput?.(requestId, childCall.agentId, callId, call.tool))
+    asked.set(requestId, input === undefined ? call.tool : undefined)
     const expires = stored.expires
-    log({ is: 'ask', id: askIdOf(requestId), expires: isInstant(expires) ? expires : null, request: { kind: 'tool', tool_use_id: callId, tool_name: call.tool, input: call.input } })
+    log({
+      is: 'ask',
+      id: askIdOf(requestId),
+      expires: isInstant(expires) ? expires : null,
+      request: {
+        kind: 'tool', tool_use_id: callId, tool_name: call.tool, input: input ?? {},
+        ...(childCall === undefined ? {} : { agent_id: childCall.agentId }),
+        ...(input === undefined ? { description: MISSING_INPUT } : {}),
+      },
+    })
   }
 
   const system = (stored: Stored, fresh: boolean): void => {
@@ -366,7 +381,7 @@ export function createProjection(session: string): Projection {
           if (typeof stored.mode === 'string') row(modeRow(scope(), stored.mode))
           break
         case 'ask':
-          ask(stored)
+          ask(stored, record.childCall)
           break
         case 'model':
           if (typeof stored.model === 'string') model = stored.model
@@ -383,5 +398,6 @@ export function createProjection(session: string): Projection {
     },
     turn: () => open?.id ?? null,
     holdsCall: call => calls.has(call),
+    missingInput: requestId => asked.get(requestId),
   }
 }

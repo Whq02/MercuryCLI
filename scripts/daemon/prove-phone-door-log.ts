@@ -2,16 +2,19 @@
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 
 import { createHash } from 'node:crypto'
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { getSessionId, getSessionProjectDir, switchSession } from '../../src/boot/process-state/processState.ts'
 import { withdrawAfterExit } from '../../src/daemon/run/sweep.ts'
-import { getProjectDir } from '../../src/sessions/transcripts/paths.ts'
-import { asSessionId } from '../../src/sessions/transcripts/ids.ts'
+import type { AssistantMessage } from '../../src/engine/message-shapes/message.ts'
+import type { LegacyTurnYield } from '../../src/engine/loop/project-legacy.ts'
+import { settledSidechainMessages } from '../../src/sessions/transcripts/settledSidechainMessages.ts'
+import { getCrewmateTranscriptPath, getProjectDir } from '../../src/sessions/transcripts/paths.ts'
+import { asAgentId, asSessionId } from '../../src/sessions/transcripts/ids.ts'
 import { claimSessionWriter } from '../../src/sessions/transcripts/sessionWriter.ts'
-import { adoptResumedSessionFile, closeAsksLeftStanding, flushSessionStorage, resetProjectForTesting } from '../../src/sessions/transcripts/writer.ts'
+import { adoptResumedSessionFile, closeAsksLeftStanding, closeCrewmateTranscript, flushSessionStorage, recordAskRow, recordSidechainTranscript, resetProjectForTesting } from '../../src/sessions/transcripts/writer.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { encodeSeedTranscript } from '../lib/seedTranscript.ts'
 import { makeConcourseDispatchHandler, readConcourseDispatches } from '../../src/daemon/concourse-workers/concourseDispatch.ts'
@@ -27,7 +30,7 @@ import { openLines } from '../../src/daemon/phone-door/chat/lines.ts'
 import { openChatLog } from '../../src/daemon/phone-door/chat/log.ts'
 import { readTranscript } from '../../src/daemon/phone-door/chat/records.ts'
 import { createWatches } from '../../src/daemon/phone-door/chat/watch.ts'
-import type { Connection, LiveAsk, ServedProfile } from '../../src/daemon/phone-door/seam.ts'
+import { askIdOf, type Connection, type LiveAsk, type ServedProfile } from '../../src/daemon/phone-door/seam.ts'
 import type { ChatId, FolderId, ProfileId } from '../../src/daemon/phone-door/wire/directory.ts'
 import { machineFrame, type MachineFrame, phoneFrame } from '../../src/daemon/phone-door/wire/frames.ts'
 import type { DeviceId } from '../../src/daemon/phone-door/wire/pairing.ts'
@@ -272,7 +275,7 @@ try {
     marks.push(`a token with ${sent.length} sent`)
     return chat => void marks.push(`${chat.session} begun with ${sent.length} sent`)
   }
-  const acts = createActs({ place, profile: id => (id === 1 ? profile : null), workspaceOf: folder => (folder === FOLDER ? { profile: 1, workspace: scratch } : null), chatChanged: chat => void begunChats.push(chat.session), phoneLine, phoneStart }, lines, 150)
+  const acts = createActs({ place, profile: id => (id === 1 ? profile : null), workspaceOf: folder => (folder === FOLDER ? { profile: 1, workspace: scratch } : null), chatChanged: chat => void begunChats.push(chat.session), phoneLine, phoneStart }, lines, watches, 150)
   type Told = { frames: MachineFrame[]; refused: string[]; unsent: number; weighed: number; close: () => void; phone: Connection }
   const phone = (device: string): Told => {
     const closing: Array<() => void> = []
@@ -679,6 +682,96 @@ try {
     )
     resetProjectForTesting()
   }
+  const parentId = asSessionId(uuid(990))
+  const parent = join(projectDir, `${parentId}.jsonl`)
+  writeFileSync(parent, encodeSeedTranscript([{ type: 'turn-start', turnId: T1, sessionId: parentId }], parentId))
+  switchSession(parentId, projectDir)
+  adoptResumedSessionFile()
+  const firstChild = asAgentId('a12345678')
+  const otherChild = asAgentId('a87654321')
+  const childReply = (n: number, call: string, text: string): AssistantMessage => ({
+    type: 'assistant', uuid: uuid(n), timestamp: tick(), message: { id: `msg_child_${n}`, role: 'assistant', model: 'fixture', content: [{ type: 'tool_use', id: call, name: 'Read', input: { file_path: text } }], stop_reason: 'tool_use', usage: USAGE },
+  } as AssistantMessage)
+  const childAsks = async (id: string, agentId: string, message: AssistantMessage, callId: string): Promise<void> => {
+    const source = { agentId, messageUuid: message.uuid }
+    await recordAskRow({ step: 'raised', requestId: id, callId, tool: 'Read' }, source)
+    await recordAskRow({ step: 'left', requestId: id, callId, how: 'answered', allow: false, by: 'phone:glass' }, source)
+  }
+  const folded = childReply(991, 'shared', 'first-input')
+  const dropped = childReply(992, 'dropped', 'never-saved')
+  const nextCall = childReply(993, 'next', 'second-input')
+  const otherCall = childReply(994, 'shared', 'other-input')
+  const heldAsk = uuid(995)
+  const lostAsk = uuid(996)
+  await childAsks(heldAsk, firstChild, folded, 'shared')
+  await childAsks(lostAsk, firstChild, dropped, 'dropped')
+  await flushSessionStorage()
+  const notYet = readFileSync(parent, 'utf8')
+  check('an early child ask and its answer write neither parent row before the child call lands, even across a flush', !notYet.includes(heldAsk) && !notYet.includes(lostAsk))
+  async function* streamed(): AsyncGenerator<LegacyTurnYield> {
+    yield { type: 'stream_event', event: { type: 'message_start' } } as LegacyTurnYield
+    yield dropped
+    yield { type: 'tombstone', message: dropped }
+    yield folded
+    yield { type: 'stream_event', event: { type: 'message_stop' } } as LegacyTurnYield
+  }
+  for await (const message of settledSidechainMessages(streamed())) if (message.type === 'assistant') await recordSidechainTranscript([message], firstChild)
+  await flushSessionStorage()
+  await recordSidechainTranscript([nextCall], firstChild)
+  await recordSidechainTranscript([otherCall], otherChild)
+  await flushSessionStorage()
+  await childAsks(uuid(997), firstChild, nextCall, 'next')
+  await childAsks(uuid(998), otherChild, otherCall, 'shared')
+  await childAsks(uuid(999), firstChild, folded, 'shared')
+  closeCrewmateTranscript(firstChild)
+  closeCrewmateTranscript(otherChild)
+  await flushSessionStorage()
+  const saved = readFileSync(parent, 'utf8')
+  const tiny = project(parent, 1, parentId)
+  const all = project(parent, Infinity, parentId)
+  const inputs = tiny.flatMap(({ n, entry }) => entry.is === 'ask' && entry.request.kind === 'tool' ? [[n, entry.request.agent_id, entry.request.input.file_path]] : [])
+  const departures = tiny.flatMap(({ n, entry }) => entry.is === 'settled' && entry.by.kind === 'phone' && entry.by.device === 'glass' && entry.answer.outcome === 'deny' ? [n] : [])
+  check('a tombstoned message never releases either row, and the parent stores a locator, not the child input', !saved.includes(lostAsk) && !saved.includes('first-input') && !saved.includes('other-input') && saved.includes(heldAsk))
+  check('early and late child asks, calls asked in reverse and the same call id on a second child all have their own input and one leaving at the same numbers on tiny and whole reads', j(tiny) === j(all) && j(inputs) === j([[2, firstChild, 'first-input'], [4, firstChild, 'second-input'], [6, otherChild, 'other-input'], [8, firstChild, 'first-input']]) && j(departures) === j([3, 5, 7, 9]), j({ inputs, departures }))
+  const unreadId = uuid(1001)
+  const childChat = `1.${parentId}` as ChatId
+  const childRef = { agentId: firstChild, messageUuid: folded.uuid }
+  await recordAskRow({ step: 'raised', requestId: unreadId, callId: 'shared', tool: 'Read' }, childRef)
+  await flushSessionStorage()
+  unlinkSync(getCrewmateTranscriptPath(firstChild))
+  const withoutFile = project(parent, 1, parentId)
+  const oldAsk = withoutFile[1]?.entry
+  check('deleting a child file preserves the number and tool of a historical ask, its real settler and every subsequent entry', j(withoutFile.slice(0, all.length).map(({ n, entry }) => [n, asLine(entry)])) === j(all.map(({ n, entry }) => [n, asLine(entry)])) && oldAsk?.is === 'ask' && oldAsk.request.tool_name === 'Read' && oldAsk.request.agent_id === firstChild && j(oldAsk.request.input) === '{}' && oldAsk.request.description?.includes('not on this computer') === true, j(withoutFile.map(({ n, entry }) => [n, asLine(entry)])))
+  listed.set(parentId, parent)
+  const unreadPhone = phone('missing')
+  watches.watch(unreadPhone.phone, { kind: 'watch', chat: childChat, after: 0 })
+  await until(() => watching(unreadPhone).length === 1)
+  const answerMissing = async (outcome: 'allow' | 'deny', op: string): Promise<void> => acts.answer(unreadPhone.phone, { kind: 'answer', chat: childChat, op, ask: askIdOf(unreadId), answer: { outcome } })
+  const sentBefore = sent.length
+  await answerMissing('allow', 'missing-yes')
+  const denied = unreadPhone.frames.at(-1)
+  check('a phone cannot allow a standing call whose input it cannot read, and is told why', sent.length === sentBefore && denied?.kind === 'receipt' && denied.receipt.to === 'not_answered' && denied.receipt.words.includes('not on this computer'), j(denied))
+  replies.push({ ok: true, op: 'sessionControl', outcome: 'applied' })
+  await answerMissing('deny', 'missing-no')
+  const missingRefusal = unreadPhone.frames.at(-1)
+  check('the phone can still deny the call without seeing its missing input', sent.length === sentBefore + 1 && sent.at(-1)?.allow === false && missingRefusal?.kind === 'receipt' && missingRefusal.receipt.to === 'answer' && missingRefusal.receipt.taken, j(missingRefusal))
+  replies.length = 0
+  unreadPhone.close()
+  watches.left({ profile: 1, session: parentId })
+  writeFileSync(concourseWorkersPath(daemonDir), j({ version: 1, workers: { [runnerId]: { runnerId, sessionId: parentId, workspaceId: scratch, spawnedAt: 1, pid: process.pid } } }))
+  publishSessionAsks({ schema: 1, sessionId: parentId, asks: [{ requestId: unreadId, toolUseId: 'shared', toolName: 'Read', agentId: firstChild, named: true, input: { file_path: 'runner-input' }, askedAt }] }, daemonDir)
+  const liveChild = phone('runner-held')
+  watches.watch(liveChild.phone, { kind: 'watch', chat: childChat, after: 0 })
+  await until(() => watching(liveChild).length === 1)
+  const restored = entries(liveChild).find(frame => frame.n === 10)?.entry
+  replies.push({ ok: true, op: 'sessionControl', outcome: 'applied' })
+  await acts.answer(liveChild.phone, { kind: 'answer', chat: childChat, op: 'runner-yes', ask: askIdOf(unreadId), answer: { outcome: 'allow' } })
+  const taken = liveChild.frames.at(-1)
+  check('when only the child file is missing and the live runner still holds that exact ask, the phone sees its input and can allow it', restored?.is === 'ask' && restored.request.input.file_path === 'runner-input' && taken?.kind === 'receipt' && taken.receipt.to === 'answer' && taken.receipt.taken && sent.at(-1)?.allow === true, j({ restored, taken }))
+  liveChild.close()
+  watches.left({ profile: 1, session: parentId })
+  listed.delete(parentId)
+  resetProjectForTesting()
   switchSession(originalSession, originalProject)
   const asksRows = (rows: Array<Record<string, unknown>>): void => appendFileSync(asking, encodeSeedTranscript(rows, ASKING))
   writeFileSync(asking, encodeSeedTranscript([queue('enqueue', A1, 'write it'), queue('dequeue', A1), { type: 'turn-start', sessionId: ASKING, turnId: T1, timestamp: tick() }], ASKING))
@@ -981,7 +1074,7 @@ try {
   await until(() => logOf(plain).some(line => line.startsWith('settled ask-o')))
   const mainStill = entries(plain).find(entered => entered.entry.is === 'ask' && entered.entry.id === 'ask-m')?.n
   check(
-    'a crewmate’s ask and a project check’s ask (a call no record of the session holds) are not named by their runner and are read from what the daemon publishes: the crewmate’s is shown at once, and so is the check’s, which its runner marks as an ask of a virtual call; a phone answers both, and both are settled when they leave; an old runner’s ask of a virtual call, unmarked, is shown only once it has left, as before; a main-thread ask of the same chat stands at its own row, open, the while',
+    'a child ask sent by an older runner and a project check’s virtual ask are unnamed and are read from what the daemon publishes: the crewmate’s is shown at once, and so is the check’s, which its runner marks as an ask of a virtual call; a phone answers both, and both are settled when they leave; an old runner’s ask of a virtual call, unmarked, is shown only once it has left, as before; a main-thread ask of the same chat stands at its own row, open, the while',
     j(standingAlongside) === j(['ask ask-m', 'ask ask-c', 'ask ask-p']) &&
       answeredAlongside.every(told => told.sent === told.ask && j((told.receipt as { receipt?: unknown } | null)?.receipt) === j({ to: 'answer', taken: true })) &&
       j(logOf(plain).slice(headBefore + 5)) === j(['settled ask-c by phone plain: allow', 'settled ask-p by phone plain: allow', 'ask ask-o', 'settled ask-o by terminal: allow']) &&
@@ -1009,7 +1102,7 @@ try {
   await until(() => watching(anew).length === 1)
   const afterHeld = resumer.frames.filter(frame => frame.kind === 'entry')
   check(
-    'a door built again in the same home puts each ask its runner names none for, and its settlement, back at its own number among the entries drawn from the session’s rows, so nothing after them moves: unnamed asks shown and settled (an old runner’s, a crewmate’s, project checks’), one still standing, then a named ask raised and settled, then the door built again: a phone that held the chat to N is sent from N + 1 exactly the named ask and its settlement it had not seen, and a phone reading from 1 is sent the same log, the standing ask open at its number',
+    'a door built again in the same home puts each ask its runner names none for, and its settlement, back at its own number among the entries drawn from the session’s rows, so nothing after them moves: unnamed asks shown and settled (an old runner’s main and child asks, project checks’), one still standing, then a named ask raised and settled, then the door built again: a phone that held the chat to N is sent from N + 1 exactly the named ask and its settlement it had not seen, and a phone reading from 1 is sent the same log, the standing ask open at its number',
     j(afterHeld) === j(heldByTheDoor.filter(frame => frame.kind === 'entry' && frame.n > heldTo)) && j(logOf(resumer)) === j(['ask ask-w', 'settled ask-w by terminal: allow']) && j(anew.frames.filter(frame => frame.kind === 'entry')) === j(heldByTheDoor) && heldByTheDoor.some(frame => frame.kind === 'entry' && frame.entry.is === 'settled' && frame.entry.ask === 'ask-c'),
     j({ heldTo, afterHeld: logOf(resumer), before: logOf(plain).slice(-12), anew: logOf(anew).slice(-12) }),
   )

@@ -8,6 +8,8 @@ import { SESSION_VERBS } from '../../runner-wire/sessionVerbs.js'
 import { chatIdOf, chatNameOf, requestIdOf, type ChatName, type Connection, type Door, type Heard, type ServedProfile } from '../seam.js'
 import type { ChatId } from '../wire/directory.ts'
 import type { Receipt, SentPrompt } from '../wire/session.ts'
+import { MISSING_INPUT } from './entries.js'
+import type { Watches } from './watch.js'
 import { answerFor } from './answers.js'
 import type { Lines } from './lines.js'
 
@@ -39,7 +41,7 @@ function issueWords(issues: ReadonlyArray<{ path: string; message: string }>): s
   return issues.map(issue => `${issue.path || 'the value'} ${issue.message}`).join('; ')
 }
 
-export function createActs(door: Pick<Door, 'place' | 'profile' | 'workspaceOf' | 'chatChanged' | 'phoneLine' | 'phoneStart'>, lines: Lines, listedWithinMs = LISTED_WITHIN_MS): Acts {
+export function createActs(door: Pick<Door, 'place' | 'profile' | 'workspaceOf' | 'chatChanged' | 'phoneLine' | 'phoneStart'>, lines: Lines, watches: Pick<Watches, 'missingInput'>, listedWithinMs = LISTED_WITHIN_MS): Acts {
   const reach = (chat: ChatId): Reached | null => {
     const name = chatNameOf(chat)
     const profile = name === null ? null : door.profile(name.profile)
@@ -157,7 +159,11 @@ export function createActs(door: Pick<Door, 'place' | 'profile' | 'workspaceOf' 
       const checked = checkResult(SESSION_VERBS.answerAsk.runner.name, frame.answer)
       if (!checked.ok) return receipt(from, frame.op, { to: 'not_answered', words: `an answer Mercury does not take: ${issueWords(checked.issues)}` })
       const requestId = requestIdOf(frame.ask)
-      const asked = readSessionAsks(reached.name.session, reached.profile.daemonDir)?.asks.find(standing => standing.requestId === requestId)
+      const missing = watches.missingInput(frame.chat, requestId)
+      if (missing !== undefined && checked.value.outcome === 'allow') return receipt(from, frame.op, { to: 'not_answered', words: MISSING_INPUT })
+      const asked = missing === undefined
+        ? readSessionAsks(reached.name.session, reached.profile.daemonDir)?.asks.find(standing => standing.requestId === requestId)
+        : { toolName: missing, input: {} }
       if (asked === undefined) return receipt(from, frame.op, { to: 'answer', taken: false })
       const built = answerFor(asked, checked.value)
       if (!built.ok) return receipt(from, frame.op, { to: 'not_answered', words: built.words })

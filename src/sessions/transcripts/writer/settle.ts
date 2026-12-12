@@ -1,4 +1,6 @@
 import { isDeepStrictEqual } from 'node:util'
+import type { CrewmateCall } from '../../../engine/rows/storage.js'
+import { recordedCrewmateCall } from '../recordFacts.js'
 import type { Entry } from '../transcriptEntries.js'
 import type { Message } from '../../../engine/message-shapes/message.js'
 import { SYNTHETIC_MODEL } from '../../../engine/message-shapes/factories.js'
@@ -25,17 +27,40 @@ type OpenReply = { id: string; messages: Map<string, OpenMessage> }
 
 export class SettlePart {
   private settleState = new Map<string, { reply?: OpenReply; minted?: OpenReply }>()
+  private readonly afterCalls = new Map<string, Map<string, Array<{ child: CrewmateCall; callId: string; publish: () => void }>>>()
   private settledBeforeRecord = new Map<string, Message>()
 
   constructor(private readonly needs: SettleNeeds) {}
 
   resetSettled(): void {
+    this.afterCalls.clear()
     this.settleState = new Map()
     this.settledBeforeRecord = new Map()
   }
 
   closeTranscript(file: string): void {
     this.settleState.delete(file)
+    this.afterCalls.delete(file)
+  }
+
+  afterChildCall(file: string, child: CrewmateCall, callId: string, publish: () => void): void {
+    let messages = this.afterCalls.get(file)
+    const waiting = messages?.get(child.messageUuid)
+    if (waiting !== undefined) {
+      waiting.push({ child, callId, publish })
+      return
+    }
+    if (recordedCrewmateCall(file, child, callId)) return publish()
+    if (!messages) this.afterCalls.set(file, (messages = new Map()))
+    messages.set(child.messageUuid, [{ child, callId, publish }])
+  }
+
+  private messageWritten(file: string, uuid: string): void {
+    const messages = this.afterCalls.get(file)
+    const waiting = messages?.get(uuid)
+    if (!waiting) return
+    messages?.delete(uuid)
+    for (const ask of waiting) if (recordedCrewmateCall(file, ask.child, ask.callId)) ask.publish()
   }
 
   private openReply(file: string, message: { id: string; model: string }): Map<string, OpenMessage> {
@@ -69,6 +94,7 @@ export class SettlePart {
     const encoded = encodeTranscriptLine(file, entry as Record<string, unknown>)
     const line = encoded.line
     if (entry.type === 'assistant') {
+      const uuid = entry.uuid
       const state: OpenMessage = {
         file,
         entry,
@@ -81,6 +107,7 @@ export class SettlePart {
         state.queued = item
       }).then(() => {
         state.queued = undefined
+        this.messageWritten(file, uuid)
       })
       this.openReply(file, entry.message).set(entry.uuid, state)
     } else {

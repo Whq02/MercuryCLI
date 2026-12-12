@@ -1,9 +1,14 @@
+import { validateUuid } from '../../../platform/primitives/uuid.js'
+import { toAgentId } from '../../../sessions/transcripts/ids.js'
+import { crewmateTranscriptBeside } from '../../../sessions/transcripts/paths.js'
+import { recordedCrewmateCall } from '../../../sessions/transcripts/recordFacts.js'
 import { historyHead, historyLines, sealedExtents } from '../../../sessions/transcripts/historyParts.js'
 import { recordToEntry } from '../../../sessions/fabric/entryCodec.js'
 import { bodyShapeIssue, validateRecord } from '../../../sessions/fabric/validate.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 
-export type StoredRecord = { readonly at: string; readonly row: Readonly<Record<string, unknown>> }
+type ChildCall = { readonly agentId: string; readonly tool: string; readonly input: Record<string, unknown> | null }
+export type StoredRecord = { readonly at: string; readonly row: Readonly<Record<string, unknown>>; readonly childCall?: ChildCall }
 
 export type TranscriptRead = { readonly records: readonly StoredRecord[]; readonly next: number; readonly more: boolean }
 
@@ -20,6 +25,18 @@ function recordOf(line: Buffer): StoredRecord | null {
   }
 }
 
+function childCallOf(parent: string, row: StoredRecord['row']): ChildCall | undefined {
+  const child = row.child as { agentId?: unknown; messageUuid?: unknown } | null
+  const agentId = typeof child?.agentId === 'string' && !/[\\/]/.test(child.agentId) ? toAgentId(child.agentId) : null
+  const messageUuid = validateUuid(child?.messageUuid)
+  if (agentId === null || typeof row.callId !== 'string' || typeof row.tool !== 'string') return undefined
+  if (messageUuid !== null) {
+    const call = recordedCrewmateCall(crewmateTranscriptBeside(parent, agentId), { agentId, messageUuid }, row.callId)
+    if (call) return { agentId, ...call }
+  }
+  return { agentId, tool: row.tool, input: null }
+}
+
 export function readTranscript(file: string, from: number, budgetBytes: number): TranscriptRead {
   const head = historyHead(file)
   const first = sealedExtents(head)[0]?.before ?? head.before
@@ -28,9 +45,12 @@ export function readTranscript(file: string, from: number, budgetBytes: number):
   let next = start
   for (const line of historyLines(file, start, Infinity, head)) {
     if (line[line.length - 1] !== NEWLINE) break
-    next += line.length
     const record = recordOf(line)
-    if (record !== null) records.push(record)
+    if (record?.row.type === 'ask' && record.row.step === 'raised' && record.row.child !== undefined) {
+      const childCall = childCallOf(file, record.row)
+      if (childCall) records.push({ ...record, childCall })
+    } else if (record !== null) records.push(record)
+    next += line.length
     if (next - start >= budgetBytes) return { records, next, more: true }
   }
   return { records, next, more: false }

@@ -84,8 +84,10 @@ type StoragePayloads = {
   ask: AskRowFields & { sessionId: UUID }
 }
 
+export type CrewmateCall = { agentId: string; messageUuid: UUID }
+
 export type AskRowFields =
-  | { step: 'raised'; requestId: string; callId: string; tool: string; expires?: string }
+  | { step: 'raised'; requestId: string; callId: string; tool: string; expires?: string; child?: CrewmateCall }
   | { step: 'left'; requestId: string; callId: string; how: 'answered' | 'expired' | 'withdrawn'; allow: boolean; by?: string }
 
 type StorageRows = {
