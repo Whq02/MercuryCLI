@@ -957,8 +957,7 @@ export function getModelInputCeiling(model: string, betas?: string[]): number {
   const operator = operatorStatedWindow(model, base)
   const operatorDecides = operator !== undefined && operator.stated >= operator.floor
   const window = withinProviderStated(model, operatorDecides ? operator.stated : base.effectiveWindow)
-  const rowMaximumApplies = operatorDecides || base.source === 'static-pin' || declaredRouteOf(model) === 'nous'
-  const maximum = rowMaximumApplies ? rowInputMaximum(model) : undefined
+  const maximum = rowInputMaximum(model)
   return maximum === undefined ? window : Math.min(maximum, window)
 }
 

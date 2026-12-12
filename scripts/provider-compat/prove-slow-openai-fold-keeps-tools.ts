@@ -10,7 +10,6 @@ import { nodeBinPath } from '../lib/nodeBin.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { hostRunner } from '../lib/runnerHost.ts'
 
-const MODEL = 'gpt-6-sol'
 const CARRIED = 'ContextLeft'
 const WHERE =
   'on the OpenAI Responses road with hosted tool_search, carryFoldPrefix in src/engine/compaction/cacheEpoch.ts and planToolPayload in src/models/roads/toolEconomy.ts must keep loaded deferred tools deferred in tools, and prepareTurn.ts / responsesBridge.ts must carry them across the fold as a developer additional_tools input item after the leading messages openaiSystemText.ts decides'
@@ -103,7 +102,8 @@ const isListedFullOnWire = (body: Body | undefined, name: string): boolean =>
 const hasHostedSearch = (body: Body | undefined): boolean =>
   (body?.tools ?? []).some(tool => tool.type === 'tool_search')
 
-async function drive(mode: 'openai-native' | 'text'): Promise<{ main: Body[]; summarySeen: number }> {
+async function drive(mode: 'openai-native' | 'text', live?: { current: number; maximum?: number; served?: boolean }): Promise<{ main: Body[]; summarySeen: number }> {
+  const MODEL = live ? 'gpt-6.3-astra' : 'gpt-6-sol'
   const main: Body[] = []
   let summarySeen = 0
   let step = 0
@@ -113,7 +113,7 @@ async function drive(mode: 'openai-native' | 'text'): Promise<{ main: Body[]; su
     async fetch(request: Request) {
       if (request.method === 'GET') {
         return Response.json({
-          data: [{ id: MODEL, supported_reasoning_levels: ['low', 'medium', 'high'], visibility: 'list', supported_in_api: true, context_window: 1_050_000 }],
+          data: [{ id: MODEL, supported_reasoning_levels: ['low', 'medium', 'high'], visibility: 'list', supported_in_api: true, context_window: live?.current ?? 1_050_000, max_context_window: live?.maximum }],
         })
       }
       const raw = await request.text()
@@ -137,6 +137,7 @@ async function drive(mode: 'openai-native' | 'text'): Promise<{ main: Body[]; su
             ]),
           )
         }
+        if (live) return sse(responseEvents(MODEL, step === 2 ? [{ kind: 'call', id: 'measure', name: CARRIED, args: {} }] : [{ kind: 'text', text: 'READ' }]))
         if (step === 2) {
           return sse(responseEvents(MODEL, [{ kind: 'call', id: 'call_read_note', name: 'Read', args: { file_path: 'note.txt' } }], 150_000))
         }
@@ -204,8 +205,7 @@ async function drive(mode: 'openai-native' | 'text'): Promise<{ main: Body[]; su
       MERCURY_DAEMON_DIR: join(root, 'daemon'),
       MERCURY_CREDENTIAL_STORE: 'file',
       MERCURY_LOCAL_PROBE_TARGETS: 'none',
-      MERCURY_DISABLE_NONESSENTIAL_TRAFFIC: '1',
-      MERCURY_AUTOCOMPACT_PCT_OVERRIDE: '7',
+      ...(live ? { MERCURY_UPDATE_NOTICE: '0', MERCURY_UPDATE_API_BASE_URL: 'http://127.0.0.1:1' } : { MERCURY_DISABLE_NONESSENTIAL_TRAFFIC: '1', MERCURY_AUTOCOMPACT_PCT_OVERRIDE: '7' }),
       MERCURY_COMPACT_KEEP_TAIL: '0',
       OPENAI_API_KEY: 'proof-key-openai-not-real',
       MERCURY_OPENAI_API_BASE: `http://127.0.0.1:${server.port}/v1`,
@@ -216,8 +216,10 @@ async function drive(mode: 'openai-native' | 'text'): Promise<{ main: Body[]; su
 
   try {
     await runner.initialize()
+    if (live?.served) await runner.request('session/set_model', { model: `${MODEL}[served]` })
     await runner.prompt(`Load ${CARRIED}, call it, read note.txt, then call ${CARRIED} again.`)
     const turn1 = (await runner.waitFor(`${mode} turn 1 ends`, row => row.type === 'outcome' && row.turn === 1, 90_000)) as { status?: string }
+    if (live) return { main, summarySeen }
     check(`${mode}: turn 1 (with fold) completes`, turn1.status === 'completed', JSON.stringify(turn1))
     await runner.prompt('And now?')
     const turn2 = (await runner.waitFor(`${mode} turn 2 ends`, row => row.type === 'outcome' && row.turn === 2, 90_000)) as { status?: string }
@@ -228,6 +230,19 @@ async function drive(mode: 'openai-native' | 'text'): Promise<{ main: Body[]; su
     removeScratch(root)
   }
   return { main, summarySeen }
+}
+
+for (const [live, window, line] of [
+  [{ current: 1_050_000 }, 1_050_000, 879_000],
+  [{ current: 272_000, maximum: 872_000 }, 872_000, 829_000],
+  [{ current: 272_000, maximum: 872_000, served: true }, 272_000, 229_000],
+] as const) {
+  const { main } = await drive('openai-native', live)
+  const output = callOutputOf(main[2], 'measure') ?? ''
+  const count = (n?: string) => Number(n?.replaceAll(',', ''))
+  const context = /Context: ([\d,]+) of ([\d,]+)/.exec(output)
+  const left = /Left until the fold \(autocompact\): ([\d,]+)/.exec(output)
+  check(`Astra: the ${window} window folds at ${line} with room for a reply`, count(context?.[2]) === window && count(context?.[1]) + count(left?.[1]) === line, output)
 }
 
 console.log('\nopenai-native: hosted tool_search across a compaction')
