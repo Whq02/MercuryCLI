@@ -9,7 +9,7 @@ try:
     from rope.refactor.move import MoveGlobal, create_move
     from rope.refactor.change_signature import ChangeSignature, ArgumentAdder, ArgumentRemover, ArgumentReorderer
 except ImportError:
-    print(json.dumps({'error': 'Rope is not available. Install in your Python environment: python3 -m pip install rope==1.16.0'}))
+    print(json.dumps({'missing': 'rope==1.16.0'}))
     sys.exit()
 
 request = json.load(sys.stdin)

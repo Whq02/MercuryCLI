@@ -213,10 +213,14 @@ Pass `filePath`, `line` and `character`, optionally `endLine` and
   function name with `refactor: "addParameter"`, `newName` and a `value`
   expression for existing calls. For example, `"value":"0"` adds a zero
   argument. Use ChangeSet for annotated or variadic parameters.
-- Python refactors use the optional Rope pack or Rope installed in the
-  selected Python environment (`python3 -m pip install rope==1.16.0`).
-  Mercury installs nothing. It asks Rope for edits on a temporary copy of
-  readable Python sources and uses the language server for diagnostics.
+- Python refactors use the optional Rope pack or Rope 1.16.0 installed in
+  the project's Python: the `MERCURY_PYTHON` pin, the active or project
+  venv, else `python3` or `python` on PATH, else the Python Mercury ships.
+  Without Rope, the refusal names the Python Mercury ran and the command
+  that installs Rope into it. The Python Mercury ships cannot install
+  packages, so then the refusal asks for a Python 3 of your own. Mercury
+  installs nothing. It asks Rope for edits on a temporary copy of readable
+  Python sources and uses the language server for diagnostics.
 - With current read coverage, `apply: true` writes a named change directly.
   Otherwise it returns the preview and plan. The answer names any changed
   file that could not be checked and reports errors and warnings.

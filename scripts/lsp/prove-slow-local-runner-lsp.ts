@@ -7,6 +7,9 @@ import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { lspToolchain } from '../lib/lspToolchain.ts'
 import { endProcessGroup, spawnInOwnGroup } from '../lib/processGroup.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
+import { selectPythonInterpreterAsync } from '../../src/integrations/ide/pythonProject.ts'
+import { withFrozenEnv } from '../../src/platform/environment/hostEnv.ts'
+import { toPosixSeparators } from '../../src/platform/host-os/paths.ts'
 
 const root = resolve(import.meta.dir, '../..')
 const arg = (name: string): string | undefined => {
@@ -154,6 +157,13 @@ try {
         { name: 'LspMoveSymbol', input: { filePath: sourceCpp, line: 2, character: 6, targetPath: header, apply: true } },
       )
     } else if (mode === 'on') noteProofSkip('prove-slow-local-runner-lsp', 'clangd is not installed')
+    const env: NodeJS.ProcessEnv = {
+      HOME: home, USERPROFILE: home, ...toolchain.env,
+      TMPDIR: go ? cacheRoot : tmpdir(), TEMP: tmpdir(), TMP: tmpdir(), SYSTEMROOT: process.env.SYSTEMROOT,
+      TERM: 'dumb', NO_COLOR: '1', MERCURY_CONFIG_DIR: home, MERCURY_CREDENTIAL_STORE: 'file',
+      MERCURY_DAEMON_DIR: join(home, 'daemon'), MERCURY_LOCAL_PROBE_TARGETS: `vllm=${base}`,
+      MERCURY_BOOT_PREFLIGHT: '0', ...(mode === 'off' ? { MERCURY_LSP: '0' } : {}),
+    }
     const pythonStart = calls.length
     const py = join(cwd, 'pkg/lib.py')
     const caller = join(cwd, 'consumer/example.py')
@@ -162,7 +172,8 @@ try {
     const conflict = join(cwd, 'pkg/occupied.py')
     const single = join(cwd, 'single.py')
     const python = mode === 'rows' && (existsSync(join(dirname(dist), 'vendor', 'pyright')) || Bun.which('pyright-langserver'))
-    const rope = python && (existsSync(join(dirname(dist), 'vendor/rope/wheels.json')) || available(Bun.which('python3') ? 'python3' : 'python', ['-I', '-B', '-c', 'import rope.refactor.move']))
+    const chosen = python ? await withFrozenEnv({ ...env, MERCURY_PYTHON_VENDOR_DIR: join(dirname(dist), 'vendor', 'python') }, () => selectPythonInterpreterAsync(cwd)) : undefined
+    const rope = python && (existsSync(join(dirname(dist), 'vendor/rope/wheels.json')) || (chosen?.state === 'ok' && available(chosen.command, ['-I', '-B', '-c', 'import rope.refactor.move'])))
     if (python) {
       mkdirSync(dirname(py))
       mkdirSync(dirname(caller))
@@ -197,13 +208,6 @@ try {
     }
     const originalPaths = new Set(readdirSync(cwd))
     requests = []
-    const env: NodeJS.ProcessEnv = {
-      HOME: home, USERPROFILE: home, ...toolchain.env,
-      TMPDIR: go ? cacheRoot : tmpdir(), TEMP: tmpdir(), TMP: tmpdir(), SYSTEMROOT: process.env.SYSTEMROOT,
-      TERM: 'dumb', NO_COLOR: '1', MERCURY_CONFIG_DIR: home, MERCURY_CREDENTIAL_STORE: 'file',
-      MERCURY_DAEMON_DIR: join(home, 'daemon'), MERCURY_LOCAL_PROBE_TARGETS: `vllm=${base}`,
-      MERCURY_BOOT_PREFLIGHT: '0', ...(mode === 'off' ? { MERCURY_LSP: '0' } : {}),
-    }
     const prompt = 'Load LspRead, inspect the server status, find the definition of budget on line 2 of main.ts, and inspect the server status again.'
     const started = performance.now()
     const result = await new Promise<{ code: number | null; stdout: string; stderr: string }>((done, reject) => {
@@ -300,7 +304,9 @@ try {
         check('Python: a destination binding cannot be overwritten', result(13).includes('already defines plus') && readFileSync(conflict, 'utf8') === 'def plus(x): return x - 1\n', result(13))
         check('Python: an error after apply leads with undo and a location', result(12).split('\n')[0]?.includes('/rewind') === true && result(12).includes('report.py:') && result(12).includes('missing_factor'), result(12))
       } else {
-        check('Python: unavailable Rope gives the install command without writing', result(5).includes('pip install rope') && !readFileSync(py, 'utf8').includes('amount'), result(5))
+        const named = /(\S+) -m pip install rope==/.exec(result(5))?.[1]
+        const ran = chosen?.state === 'ok' ? chosen : undefined
+        check('Python: unavailable Rope names the Python Mercury ran, gives an install command that runs here, and writes nothing', !readFileSync(py, 'utf8').includes('amount') && !!ran && (ran.envKind === 'bundled' ? named === undefined && result(5).includes('the Python Mercury ships') : named === toPosixSeparators(ran.command) && available(named, ['-c', ''])), `${result(5)} | Mercury chose ${JSON.stringify(chosen)}; the refusal must name that Python, and its install command must run here (src/integrations/lsp/ropeLane.ts)`)
         noteProofSkip('prove-slow-local-runner-lsp', 'Rope is not installed or packed')
       }
     } else if (mode === 'rows') noteProofSkip('prove-slow-local-runner-lsp', 'Pyright is not installed or packed')
