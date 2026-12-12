@@ -1,10 +1,11 @@
-import { execFileSync, spawnSync, type ChildProcess } from 'node:child_process'
+import { spawnSync, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 import { sessionFactsFromWire } from '../../src/engine/connector/seatWire.ts'
 import type { SessionFactsAnswerV1 } from '../../src/engine/connector/seatProjections.ts'
 import { FLAG_REGISTRY } from '../../src/platform/substrate/flagRegistry.ts'
+import { processStartedAt } from './proofScratch.cjs'
 import { distBuildInputs } from './distProvenance.ts'
 import { startFixtureApi, type FixtureApi, type ScriptedTurn } from './fixtureApi.ts'
 import { nodeBinPath } from './nodeBin.ts'
@@ -113,14 +114,6 @@ function dropScratch(made: Scratch): void {
   }
 }
 
-function startedAt(pid: number): string {
-  try {
-    return execFileSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5_000, windowsHide: true }).trim() || '?'
-  } catch {
-    return '?'
-  }
-}
-
 function track(child: ChildProcess, cwd: string): void {
   const ledger = process.env.MERCURY_PROCESS_LEDGER_DIR
   if (!ledger || child.pid === undefined) {
@@ -130,7 +123,7 @@ function track(child: ChildProcess, cwd: string): void {
   const entry = join(ledger, `${child.pid}.entry`)
   try {
     mkdirSync(ledger, { recursive: true })
-    writeFileSync(entry, `${[child.pid, process.env.MERCURY_SUITE_RUNNER_PID || process.pid, startedAt(child.pid), cwd, child.spawnargs.join(' ').replace(/\s+/g, ' ')].join('\t')}\n`)
+    writeFileSync(entry, `${[child.pid, process.env.MERCURY_SUITE_RUNNER_PID || process.pid, processStartedAt(child.pid), cwd, child.spawnargs.join(' ').replace(/\s+/g, ' ')].join('\t')}\n`)
     live.set(child, entry)
   } catch {
     live.set(child, null)

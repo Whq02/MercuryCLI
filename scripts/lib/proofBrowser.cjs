@@ -7,7 +7,7 @@ const owned = new Set()
 let installed = false
 function identity(pid) {
   if (!Number.isInteger(pid) || pid < 2) return ''
-  const result = cp.spawnSync('ps', ['-o', 'lstart=', '-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' })
+  const result = cp.spawnSync('ps', ['-o', 'lstart=', '-o', 'stat=', '-p', String(pid)], { encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' } })
   const row = (result.stdout || '').trim()
   return /\sZ\S*$/.test(row) ? '' : row.replace(/\s+\S+$/, '')
 }

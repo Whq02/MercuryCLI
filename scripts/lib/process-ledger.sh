@@ -9,7 +9,7 @@ process_ledger_dir() {
 }
 
 process_started_at() {
-  ps -o lstart= -p "$1" 2>/dev/null | sed 's/^ *//; s/ *$//'
+  LC_ALL=C ps -o lstart= -p "$1" 2>/dev/null | sed 's/^ *//; s/ *$//'
 }
 
 process_alive() {

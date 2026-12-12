@@ -396,7 +396,7 @@ function removeScratchFolder(folder, maxRetries = 10, retryDelayMs = 100) {
 function singleRunRootMadeHere() {
   return madeRoot ? ownRoot : ''
 }
-module.exports = { installProofScratch, registerProofScratch, keepProofScratch, removeScratchFolder, spawnScratchDaemon, reapDaemonFoldersSync, singleRunRootMadeHere, SINGLE_RUN_OWNER }
+module.exports = { installProofScratch, processStartedAt, registerProofScratch, keepProofScratch, removeScratchFolder, spawnScratchDaemon, reapDaemonFoldersSync, singleRunRootMadeHere, SINGLE_RUN_OWNER }
 if (process.env.MERCURY_SUITE_TMPDIR) {
   try {
     installProofScratch()

@@ -224,9 +224,13 @@ def _ledger_dir():
     return os.path.join(tempfile.gettempdir(), "mercury-process-ledger-%d" % os.getuid())
 
 
+def _start_rows(args, timeout):
+    return _subprocess.run(["ps", *args], env={**os.environ, "LC_ALL": "C"}, capture_output=True, text=True, timeout=timeout).stdout
+
+
 def _started_at(pid):
     try:
-        return _subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True, timeout=10).stdout.strip()
+        return _start_rows(["-o", "lstart=", "-p", str(pid)], 10).strip()
     except Exception:
         return ""
 
@@ -245,7 +249,7 @@ def _ledger_write(pid, argv):
 
 def _descendants(root):
     try:
-        table = _subprocess.run(["ps", "-axo", "pid=,ppid=,lstart="], capture_output=True, text=True, timeout=20).stdout
+        table = _start_rows(["-axo", "pid=,ppid=,lstart="], 20)
     except Exception:
         return []
     kids, born = {}, {}

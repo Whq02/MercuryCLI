@@ -1,11 +1,12 @@
 #!/usr/bin/env bun
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { getProcessStartInstant } from '../../src/daemon/control/ownerWatch.ts'
+import { noteProofSkip } from '../lib/captureDriver.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { standInTailscale } from '../lib/standInTailscale.ts'
@@ -22,14 +23,14 @@ const work = join(scratch, 'work')
 for (const dir of [daemon, other, work]) mkdirSync(dir, { recursive: true })
 const script = resolve(import.meta.dir, '..', '..', 'dist', 'mercury.mjs')
 const run = Object.fromEntries(Object.entries(process.env).filter(([name]) => ['NODE_OPTIONS', 'MERCURY_TMPDIR', 'MERCURY_SUITE_OF_ONE', 'MERCURY_SUITE_RUNNER_PID', 'MERCURY_PROCESS_LEDGER_DIR', 'MERCURY_SUITE_TMPDIR'].includes(name)))
-function fixture(at: string, kind: 'ordinary' | 'direct' | 'daemon' | 'runner', resist = false) {
+function fixture(at: string, kind: 'ordinary' | 'direct' | 'daemon' | 'runner', options: { resist?: boolean; env?: NodeJS.ProcessEnv } = {}) {
   const launch = kind === 'direct' ? spawnScratchDaemon : spawn
   const args = kind === 'daemon' ? ['daemon', 'run', work] : kind === 'runner' ? ['runner'] : []
-  const ready = `${resist ? "process.on('SIGTERM', () => {});" : ''}process.stdout.write('ready');process.stdin.resume()`
+  const ready = `${options.resist ? "process.on('SIGTERM', () => {});" : ''}process.stdout.write('ready');process.stdin.resume()`
   const child = launch(nodeBinPath(), ['-e', ready, script, ...args], {
     cwd: work,
     env: {
-      ...run, PATH: process.env.PATH, HOME: at, MERCURY_CONFIG_DIR: at, MERCURY_CREDENTIAL_STORE: 'file', MERCURY_LOCAL_PROBE_TARGETS: 'none', BROWSER: '/usr/bin/false',
+      ...run, ...options.env, PATH: process.env.PATH, HOME: at, MERCURY_CONFIG_DIR: at, MERCURY_CREDENTIAL_STORE: 'file', MERCURY_LOCAL_PROBE_TARGETS: 'none', BROWSER: '/usr/bin/false',
       ...standInTailscale(at).env, ...(kind === 'runner' ? { MERCURY_CONCOURSE_WORKER: '1' } : {}),
     },
     stdio: ['pipe', 'pipe', 'inherit'],
@@ -88,7 +89,7 @@ try {
   console.log('  [PASS] even in this run the wrong home, an ordinary process, an ended worker and a stale start all stand')
 
   const host = fixture(home, 'daemon')
-  const runner = fixture(home, 'runner', true)
+  const runner = fixture(home, 'runner', { resist: true })
   all.push(host, runner)
   await Promise.all([host.started, runner.started])
   state(host.pid)
@@ -96,6 +97,30 @@ try {
   reapDaemonFoldersSync([daemon], 100)
   await Promise.all([host.finish('ended'), runner.finish('forced')])
   console.log('  [PASS] a daemon and live runner launched in a separate working folder both end, including a runner that resists TERM where supported')
+
+  if (process.platform === 'win32') {
+    noteProofSkip('scratch-process-owner', 'the suite shell compares POSIX ps dates; Windows daemon and runner identities use creation instants instead')
+  } else {
+    const shell = resolve(import.meta.dir, '../lib/process-ledger.sh')
+    const preload = resolve(import.meta.dir, '../lib/proofScratch.cjs')
+    for (const locale of ['C', 'en_GB.UTF-8']) {
+      const root = join(scratch, locale)
+      const ledger = join(root, 'process-ledger')
+      mkdirSync(root)
+      const env = { LANG: locale, LC_ALL: locale, MERCURY_SUITE_TMPDIR: root, MERCURY_PROCESS_LEDGER_DIR: ledger, MERCURY_SUITE_RUNNER_PID: String(process.pid), NODE_OPTIONS: `--require=${JSON.stringify(preload)}` }
+      const leftover = fixture(root, 'ordinary', { env })
+      all.push(leftover)
+      await leftover.started
+      const stamped = readFileSync(join(ledger, `${leftover.pid}.entry`), 'utf8').split('\t')[2]
+      const expected = getProcessStartInstant(leftover.pid)
+      const reaped = spawnSync('bash', ['-c', '. "$1" && process_started_at "$3" && process_ledger_reap "$2"', 'reap', shell, ledger, String(leftover.pid)], { env: { ...process.env, ...env }, encoding: 'utf8', timeout: 15_000 })
+      if (reaped.status !== 0) throw new Error(`suite cleanup under ${locale}: ${reaped.error ?? reaped.stderr}`)
+      const observed = reaped.stdout.split('\n')[0]
+      await leftover.finish('forced').catch(cause => { throw new Error(`suite cleanup under ${locale} did not end its child as expected: entry ${stamped}, shell ${observed}`, { cause }) })
+      if (!expected || stamped !== expected || observed !== expected) throw new Error(`process starts under ${locale}: entry ${stamped}, shell ${observed}, product ${expected}`)
+      console.log(`  [PASS] the suite shell under ${locale} ends the real child its preload recorded`)
+    }
+  }
 } finally {
   await Promise.all(all.map(child => child.close()))
   removeScratch(scratch)
