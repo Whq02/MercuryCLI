@@ -229,7 +229,8 @@ function decodeRecord(raw: unknown): TxRecord | null {
       outstanding.push(failure)
     }
   } else if (r.verdict === 'open') {
-    for (const step of steps) if (isCheckKind(step.kind) && step.outcome === 'failed') outstanding.push(step)
+    const latest = steps.findLast(isCheckStep)
+    if (latest?.outcome === 'failed') outstanding.push(latest)
   }
   return {
     _v: 1,
@@ -551,7 +552,8 @@ function containsCases(passed: readonly string[], required: readonly string[]): 
 function covers(failure: TxStep, pass: TxStep): boolean {
   const prior = failure.check
   const next = pass.check
-  if (!prior?.command || !next || prior.dir !== next.dir || prior.scope !== next.scope || failure.kind !== pass.kind) return false
+  if (prior?.command === undefined) return true
+  if (!next || prior.dir !== next.dir || prior.scope !== next.scope || failure.kind !== pass.kind) return false
   if (prior.gate && (prior.gate.id !== next.gate?.id || prior.gate.minRuns > next.gate.minRuns)) return false
   if (next.scope?.startsWith('fold:') && next.covered?.includes(prior.command)) return true
   const tests = prior.tests
@@ -586,12 +588,13 @@ export function outstandingWords(record: TxRecord): string[] {
   return (record.outstanding ?? []).map(step => {
     const check = step.check
     if (check?.problem) return check.problem
-    const dir = check?.dir && check.dir !== record.projectRoot ? ` in ${path.relative(record.projectRoot, check.dir) || '.'}` : ''
+    if (check?.command === undefined) return `The check failed (${shortStep(step)}) — run it again.`
+    const dir = check.dir !== record.projectRoot ? ` in ${path.relative(record.projectRoot, check.dir) || '.'}` : ''
     const label = step.outcome === 'indeterminate' ? 'incomplete' : 'failed'
-    const failed = check?.tests?.failed ?? []
+    const failed = check.tests?.failed ?? []
     const who = failed.length ? ` (${failed.join(', ')})` : ''
-    const how = check?.command ? `${check.command}${dir}` : shortStep(step)
-    const again = check?.tests?.complete && failed.length ? 'rerun this selection or a suite covering it' : 'the same command must pass'
+    const how = `${check.command}${dir}`
+    const again = check.tests?.complete && failed.length ? 'rerun this selection or a suite covering it' : 'the same command must pass'
     return `${label}${who}: ${how} — ${again}`
   })
 }

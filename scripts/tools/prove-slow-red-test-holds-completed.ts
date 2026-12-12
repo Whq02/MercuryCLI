@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -150,6 +150,23 @@ syncBuiltinESMExports()`)
     check('a whole green suite clears the selected failing file it includes', !!partial?.said.includes('1 failed') && !!wider?.said.includes('2 passed') && !!resolved?.said.includes('as completed.'), resolved?.said)
     const debt = left?.said.split('\n').find(line => line.includes('failed (adds)'))
     check('abandonment preserves the outstanding check word for word', !!debt && !!abandoned?.said.includes(`Unresolved:\n${debt}`), abandoned?.said)
+    const legacy = readdirSync(world.home, { recursive: true, encoding: 'utf8' }).find(file => file.endsWith(join('ide-transactions', 'latest.json')))
+    if (!legacy) throw new Error('the saved transaction was not found')
+    const pointer = join(world.home, legacy)
+    const saved = JSON.parse(readFileSync(pointer, 'utf8')) as { id: string; owner: string; projectRoot: string; openedAt: number; steps: unknown[] }
+    const oldCheck = { kind: 'test', at: saved.openedAt, summary: '[auto] test: node --test — RED', outcome: 'failed', refs: [], auto: { toolUseId: 'old-red' }, check: { dir: project, tree: null } }
+    for (const passed of [true, false]) {
+      const steps = [saved.steps[0], oldCheck]
+      if (passed) steps.push({ ...oldCheck, summary: '[auto] test: node --test — green', outcome: 'ok', auto: { toolUseId: 'old-green' } })
+      const old = JSON.stringify({ _v: 1, id: saved.id, owner: saved.owner, projectRoot: saved.projectRoot, openedAt: saved.openedAt, intent: 'test the sum', verdict: 'open', steps, unresolved: [] })
+      writeFileSync(pointer, old)
+      writeFileSync(resolve(pointer, '..', `${saved.id}.json`), old)
+      const [, [first], , retry] = await toolVerdicts([
+        { calls: [load] }, { calls: [completed] }, ...(passed ? [] : [{ calls: [small] }, { calls: [completed] }]),
+      ], opts)
+      if (passed) check('an old open record with a red followed by a green keeps its verdict on upgrade', !!first?.said.includes('as completed.'), first?.said)
+      else check('an old last red asks to rerun and accepts the next green without guessing its command', !!first?.refused && first.said.includes('The check failed') && first.said.includes('run it again') && !first.said.includes('same command must pass') && !!retry?.[0]?.said.includes('as completed.'), `${first?.said} ${retry?.[0]?.said}`)
+    }
   } finally {
     removeScratch(world.home)
     removeScratch(world.cwd)
