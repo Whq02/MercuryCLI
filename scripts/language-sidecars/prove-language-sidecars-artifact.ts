@@ -4,8 +4,11 @@ import { spawn, spawnSync } from 'node:child_process'
 import { cpSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { createFrameReader, createFrameWriter, type JsonRpcMessage } from '../../src/integrations/lsp/sidecarFraming.ts'
+import { removeScratch } from '../lib/removeScratch.ts'
 import { resolveExecutionProfile } from '../lib/executionProfile.ts'
-import { readDistCliText } from '../lib/copyDistChunks.ts'
+import { readDistCliChunks } from '../lib/copyDistChunks.ts'
 
 const ROOT = join(import.meta.dir, '..', '..')
 const ESC = String.fromCharCode(27)
@@ -18,6 +21,7 @@ function check(label: string, ok: boolean, detail = '', fixHint = ''): void {
 }
 
 const stage = mkdtempSync(join(tmpdir(), 'vista artifact '))
+process.once('exit', () => removeScratch(stage))
 cpSync(join(ROOT, 'dist'), join(stage, 'dist'), { recursive: true })
 const bundle = join(stage, 'dist', 'mercury.mjs')
 
@@ -42,29 +46,40 @@ const bundle = join(stage, 'dist', 'mercury.mjs')
 
 {
   const child = spawn('node', [bundle, '--lsp-web-sidecar'], { stdio: ['pipe', 'pipe', 'pipe'] })
-  const frames: Buffer[] = []
-  child.stdout.on('data', (c: Buffer) => frames.push(c))
-  const send = (msg: object): void => {
-    const body = JSON.stringify(msg)
-    child.stdin.write(`Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`)
-  }
-  send({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} })
-  send({ jsonrpc: '2.0', method: 'initialized', params: {} })
-  send({
-    jsonrpc: '2.0',
-    method: 'textDocument/didOpen',
-    params: { textDocument: { uri: 'file:///t/a.css', version: 1, text: 'body { colr: red; }\n' } },
+  const uri = pathToFileURL(join(stage, 'a.css')).href
+  const send = createFrameWriter(child.stdin)
+  let initialized: JsonRpcMessage | undefined
+  let diagnostic: JsonRpcMessage | undefined
+  let stderr = ''
+  child.stderr.on('data', chunk => { stderr += String(chunk) })
+  const reason = await new Promise<string>(done => {
+    const timer = setTimeout(() => finish('no answer in ten seconds'), 10_000)
+    function finish(detail: string): void {
+      clearTimeout(timer)
+      done(detail)
+    }
+    child.once('error', err => finish(err.message))
+    child.once('close', code => finish(`sidecar closed with ${code}`))
+    child.stdout.on('data', createFrameReader(message => {
+      if (message.id === 1) {
+        initialized = message
+        if (message.error) return finish(message.error.message)
+        send({ jsonrpc: '2.0', method: 'initialized', params: {} })
+        send({ jsonrpc: '2.0', method: 'textDocument/didOpen', params: { textDocument: { uri, version: 1, text: 'body { colr: red; }\n' } } })
+        send({ jsonrpc: '2.0', id: 2, method: 'textDocument/diagnostic', params: { textDocument: { uri } } })
+      } else if (message.id === 2) {
+        diagnostic = message
+        finish(message.error?.message ?? '')
+      }
+    }, err => finish(err.message)))
+    send({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} })
   })
-  send({ jsonrpc: '2.0', id: 2, method: 'textDocument/diagnostic', params: { textDocument: { uri: 'file:///t/a.css' } } })
-  {
-    const deadline = Date.now() + 10_000
-    while (Date.now() < deadline && !Buffer.concat(frames).toString('utf8').includes('"items"'))
-      await new Promise(r => setTimeout(r, 25))
-  }
   child.kill()
-  const out = Buffer.concat(frames).toString('utf8')
-  check('isolated: web sidecar initializes', out.includes('"serverInfo"') && out.includes('mercury-web'), out.slice(0, 200), 'node dist/mercury.mjs --lsp-web-sidecar must answer the initialize request with serverInfo naming mercury-web within ten seconds when run from the staged copy of dist')
-  check('isolated: css diagnostic answers', out.includes('"items"') && out.includes('colr'), out.slice(0, 200), 'the web sidecar (--lsp-web-sidecar of the built bundle) must answer textDocument/diagnostic for the css fixture with items that name the unknown property colr')
+  const server = initialized?.result as { serverInfo?: { name?: string } } | undefined
+  const reply = diagnostic?.result as { items?: unknown[] } | undefined
+  const detail = (message?: JsonRpcMessage): string => `${reason} ${stderr} ${JSON.stringify(message)}`.trim().slice(0, 400)
+  check('isolated: web sidecar initializes', server?.serverInfo?.name === 'mercury-web', detail(initialized), 'node dist/mercury.mjs --lsp-web-sidecar must answer the initialize request with serverInfo naming mercury-web within ten seconds when run from the staged copy of dist')
+  check('isolated: css diagnostic answers', Array.isArray(reply?.items) && JSON.stringify(reply.items).includes('colr'), detail(diagnostic), 'the web sidecar (--lsp-web-sidecar of the built bundle) must answer textDocument/diagnostic for the css fixture with items that name the unknown property colr')
 }
 
 {
@@ -92,8 +107,9 @@ const bundle = join(stage, 'dist', 'mercury.mjs')
 }
 
 {
-  const bundleText = readDistCliText(dirname(bundle))
-  check('isolated: the puppeteer driver is IN the bundle', bundleText.includes('puppeteer-core'), '', 'build.ts must bundle the puppeteer-core driver into dist/mercury.mjs')
+  const chunks = ['mercury.mjs', ...readDistCliChunks(dirname(bundle))]
+  const hasDriver = chunks.some(file => readFileSync(join(dirname(bundle), file)).includes('puppeteer-core'))
+  check('isolated: the puppeteer driver is IN the bundle', hasDriver, '', 'build.ts must bundle the puppeteer-core driver into dist/mercury.mjs')
   const manifest = JSON.parse(readFileSync(join(stage, 'dist', 'manifest.json'), 'utf8')) as Record<string, unknown>
   check('manifest: selfContained', manifest.selfContained === true, '', 'build.ts must write selfContained true into dist/manifest.json')
   const hosted = resolveExecutionProfile(ROOT).kind === 'hosted-gate'
