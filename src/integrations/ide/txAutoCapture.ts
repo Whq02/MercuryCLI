@@ -6,12 +6,12 @@ import type { ToolEffect } from '../../tools/kit/tool.js'
 import { receiptsFor } from '../../tools/engines/change-transaction/receipts.js'
 import { isReceiptShaped } from '../../tools/engines/change-transaction/contracts.js'
 import { subscribeToolTerminal, type ToolTerminalEvent } from '../../engine/run-owner/effectObserver.js'
-import type { OwnerKey } from '../../engine/run-owner/ownerKey.js'
+import { parseOwnerKey, type OwnerKey } from '../../engine/run-owner/ownerKey.js'
 import { computeWorkingTreeDigest, subscribeEvidenceRecorded } from '../../platform/verification/verificationState.js'
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import {
   appendTransactionStep, ideLoopEnabled, isCheckKind, noteStep, openTransaction, openTransactionIdFor,
-  resolveRoot, type TxRecord, type TxStep, type TxStepKind, type TxStepOutcome,
+  resolveRoot, outstandingWords, type TxRecord, type TxStep, type TxStepKind, type TxStepOutcome,
 } from './ideTransaction.js'
 
 export function txAutoCaptureEnabled(): boolean {
@@ -42,6 +42,17 @@ function outcomeOf(kind: TxStepKind, effect: ToolEffect, ok: boolean): TxStepOut
 }
 
 const chains = new Map<string, Promise<unknown>>()
+const reminders = new Map<string, string>()
+
+export async function takeFailureReminder(from: string): Promise<string | undefined> {
+  if (!txAutoCaptureEnabled() || (!reminders.size && !chains.size)) return undefined
+  const root = resolveRoot(from)
+  await chains.get(root)?.catch(() => undefined)
+  const pending = reminders.get(root)
+  reminders.delete(root)
+  return pending
+}
+
 const journals = new Map<string, { record: TxRecord; paths: Set<string> }>()
 
 export function inTxCaptureLane<T>(from: string, work: () => Promise<T>): Promise<T> {
@@ -66,6 +77,7 @@ export function txJournalFor(from: string): TxRecord | null {
 
 export function clearTxJournal(from: string): void {
   journals.delete(resolveRoot(from))
+  reminders.delete(resolveRoot(from))
 }
 
 export async function saveTxJournal(from: string, owner: OwnerKey): Promise<TxRecord | null> {
@@ -73,16 +85,30 @@ export async function saveTxJournal(from: string, owner: OwnerKey): Promise<TxRe
   const journal = journals.get(root)
   if (!journal) return null
   const record = await openTransaction({ owner, intent: journal.record.intent, from: root,
-    steps: journal.record.steps, elided: journal.record.elided })
+    steps: journal.record.steps, outstanding: journal.record.outstanding, elided: journal.record.elided })
   journals.delete(root)
   return record
 }
 
 async function captureStep(root: string, owner: OwnerKey, step: TxStep, paths: string[] = []): Promise<void> {
+  if (step.auto) step.auto.lane = parseOwnerKey(owner).lane
+  if (paths.length) step.paths = paths
+  const record = await captureIntoRecord(root, owner, step, paths)
+  if (!record || !isCheckKind(step.kind)) return
+  const failed = record.outstanding ?? []
+  if (!failed.length) reminders.delete(root)
+  else if (step.outcome === 'failed' || step.outcome === 'indeterminate' || reminders.has(root)) {
+    const first = outstandingWords(record)[0]!.replace(/\s+/g, ' ').slice(0, 200)
+    reminders.set(root, `Transaction: ${failed.length} outstanding — ${first}.`)
+  }
+}
+
+async function captureIntoRecord(root: string, owner: OwnerKey, step: TxStep, paths: string[]): Promise<TxRecord | undefined> {
   const id = openTransactionIdFor(root)
   if (id) {
     const noted = await noteStep({ id, owner, from: root, ...step })
-    if (noted.state !== 'ok') logForDebugging(`txAutoCapture: note refused (${noted.reason})`)
+    if (noted.state === 'ok') return noted.record
+    logForDebugging(`txAutoCapture: note refused (${noted.reason})`)
     return
   }
   let journal = journals.get(root)
@@ -97,6 +123,8 @@ async function captureStep(root: string, owner: OwnerKey, step: TxStep, paths: s
   const files = [...journal.paths]
   const landed = journal.record.steps.filter(row => row.kind === 'apply' && row.outcome === 'ok').length
   journal.record.intent = `auto: ${landed} change(s) in ${files.length} file(s) — ${files.slice(0, 3).join(', ')}${files.length > 3 ? ', …' : ''}`.slice(0, 120)
+  if (journal.record.outstanding?.length) return (await saveTxJournal(root, owner)) ?? undefined
+  return journal.record
 }
 
 function relativeInRoot(root: string, cwd: string, file: string): string | null {
@@ -126,9 +154,16 @@ function onTerminal(event: ToolTerminalEvent): void {
   const summary = kind === 'apply'
     ? `[auto] ${effect.operation}: ${listed} — ${effect.evidence}`
     : `[auto] ${effect.operation}: ${effect.evidence}`
+  const dir = ran?.dir ?? event.cwd
+  const checked = ran || (isCheckKind(kind) && (outcome === 'failed' || outcome === 'indeterminate'))
   const step: TxStep = {
-    kind, outcome, refs, summary: summary.slice(0, 300), at: Date.now(), auto: { toolUseId: event.toolUseId },
-    ...(ran ? { check: { dir: ran.dir, tree: computeWorkingTreeDigest(ran.dir, { fresh: true }) } } : {}),
+    kind, outcome, refs, summary: summary.slice(0, 300), at: effect.completedAt, auto: { toolUseId: event.toolUseId },
+    ...(checked ? { check: {
+      dir, tree: computeWorkingTreeDigest(dir, { fresh: true }), startedAt: effect.startedAt,
+      scope: ran?.tests ? 'Test' : effect.operation,
+      command: `${event.toolName} ${JSON.stringify(event.input)}`,
+      ...(ran?.tests ? { tests: ran.tests } : {}),
+    } } : {}),
   }
   enqueue(root, () => captureStep(root, event.owner, step, paths))
 }
@@ -148,7 +183,10 @@ function installTxAutoCapture(): void {
       kind, outcome: record.ok ? 'ok' : 'failed', refs: [], at: record.ranAt,
       summary: `[auto] ${record.scope}: ${record.scope === 'read-back' ? record.coverage : record.command.slice(0, 160)} — ${record.ok ? 'green' : 'RED'}`.slice(0, 300),
       auto: { toolUseId: `evidence:${record.ranAt}:${record.seq}:${++evidenceSequence}` },
-      check: { dir: cwd, tree: record.treeDigest, ...(gate ? { gate } : {}) },
+      check: {
+        dir: cwd, tree: record.treeDigest, scope: record.scope, command: record.command,
+        ...(record.startedAt !== undefined ? { startedAt: record.startedAt } : {}), ...(gate ? { gate } : {}),
+      },
     }
     enqueue(root, () => captureStep(root, owner, step))
   })

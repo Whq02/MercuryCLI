@@ -885,6 +885,21 @@ export async function runRunnerProfile(
   }
 
   const runFailed = result.code !== 0 || Boolean(result.errMsg)
+  if (opts.provenance?.cases && !noMatch) {
+    if (reporter) opts.provenance.cases(reporter.passedIds, reporter.failedIds)
+    else if (profile.runner === 'node-test') {
+      const passed: string[] = []
+      const failed: string[] = []
+      for (const row of combined.matchAll(/^\s*(not )?ok \d+ - (.+?)(?: #(.*))?$/gm)) {
+        if (/^\s*(?:skip|todo)\b/i.test(row[3] ?? '')) continue
+        const sink = row[1] ? failed : passed
+        sink.push(row[2]!.trim())
+      }
+      opts.provenance.cases(passed, failed)
+    } else if (profile.runner === 'cargo') {
+      opts.provenance.cases([...combined.matchAll(/^test (\S+) \.\.\. ok$/gm)].map(m => m[1]!), parsed.failures)
+    }
+  }
   const cases = noMatch ? [] : reporter !== null ? reporter.cases : runFailed ? parseRunnerCases(profile.runner, combined, profile.root) : []
 
   const outputLines = combined.split('\n')

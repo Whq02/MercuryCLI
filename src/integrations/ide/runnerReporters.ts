@@ -6,6 +6,8 @@ import { escapeRegExp } from '../../platform/text/strings.js'
 export interface ReporterRead {
   counts: TestRunRecord['counts']
   failures: string[]
+  passedIds: string[]
+  failedIds: string[]
   cases: TestCaseResult[]
   casesTruncated: number
 }
@@ -82,6 +84,8 @@ export function parseJsonReporter(text: string, root: string): ReporterRead | nu
   }
   if (!Array.isArray(report.testResults) || typeof report.numTotalTests !== 'number') return null
   const rows: TestCaseResult[] = []
+  const passedIds: string[] = []
+  const failedIds: string[] = []
   const failures: string[] = []
   let passed = 0
   let failed = 0
@@ -93,12 +97,15 @@ export function parseJsonReporter(text: string, root: string): ReporterRead | nu
     let failedHere = 0
     for (const a of assertions) {
       const id = (a.fullName ?? [...(a.ancestorTitles ?? []), a.title ?? ''].join(' ')).trim()
+      const identity = fileName ? `${fileName}::${id}` : id
       switch (a.status) {
         case 'passed':
+          passedIds.push(identity)
           passed++
           break
         case 'failed': {
           failed++
+          failedIds.push(identity)
           failedHere++
           failures.push(id)
           const messages = Array.isArray(a.failureMessages) ? a.failureMessages : []
@@ -136,7 +143,7 @@ export function parseJsonReporter(text: string, root: string): ReporterRead | nu
       })
     }
   }
-  return { counts: { passed, failed, skipped, errored }, failures, ...bounded(rows) }
+  return { counts: { passed, failed, skipped, errored }, failures, passedIds, failedIds, ...bounded(rows) }
 }
 
 interface GoEvent {
@@ -191,12 +198,17 @@ export function parseGoTestJson(text: string, _root: string): ReporterRead | nul
   }
   if (events === 0) return null
   const rows: TestCaseResult[] = []
+  const passedIds: string[] = []
+  const failedIds: string[] = []
   const failures: string[] = []
   let passed = 0
   let failed = 0
   let skipped = 0
   let errored = 0
-  for (const row of tests.values()) {
+  for (const [key, row] of tests) {
+    const identity = key.replace('\u0000', '::')
+    if (row.outcome === 'passed') passedIds.push(identity)
+    if (row.outcome === 'failed') failedIds.push(identity)
     if (row.outcome === 'passed') passed++
     else if (row.outcome === 'skipped') skipped++
     else if (row.outcome === 'failed') {
@@ -226,7 +238,7 @@ export function parseGoTestJson(text: string, _root: string): ReporterRead | nul
       ...(message ? { message: message.slice(0, MESSAGE_CAP) } : {}),
     })
   }
-  return { counts: { passed, failed, skipped, errored }, failures, ...bounded(rows) }
+  return { counts: { passed, failed, skipped, errored }, failures, passedIds, failedIds, ...bounded(rows) }
 }
 
 export function goAnchoredPattern(name: string): string {

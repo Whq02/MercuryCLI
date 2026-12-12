@@ -1,8 +1,10 @@
 import { randomBytes } from 'node:crypto'
-import { readFileSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import * as path from 'node:path'
 import { durableAtomicPublish } from '../../platform/substrate/durablePublish.js'
 import { flagEnabled } from '../../platform/substrate/flagRegistry.js'
+import { findGitRoot } from '../../platform/git/gitRoot.js'
+import type { ToolCheck } from '../../tools/kit/tool.js'
 import { getCwd } from '../../platform/files/cwd.js'
 import { projectHomeStore } from '../../platform/storage/projectHomeStores.js'
 import type { OwnerKey } from '../../engine/run-owner/ownerKey.js'
@@ -36,11 +38,16 @@ type TxVerdict = 'open' | 'completed' | 'failed' | 'abandoned'
 
 interface TxStepAuto {
   toolUseId: string
+  lane?: string
 }
 
 export interface TxCheck {
   dir: string
   tree: string | null
+  startedAt?: number
+  command?: string
+  scope?: string
+  tests?: ToolCheck['tests']
   gate?: { id: string; minRuns: number }
 }
 
@@ -52,6 +59,7 @@ export interface TxStep {
   outcome: TxStepOutcome
   auto?: TxStepAuto
   check?: TxCheck
+  paths?: string[]
 }
 
 export interface TxRecord {
@@ -62,6 +70,7 @@ export interface TxRecord {
   projectRoot: string
   verdict: TxVerdict
   steps: TxStep[]
+  outstanding?: TxStep[]
   unresolved: string[]
   openedAt: number
   finishedAt?: number
@@ -94,11 +103,20 @@ function isRecordId(id: string): boolean {
 const rootMemo = new Map<string, string>()
 const ROOT_MEMO_CAP = 256
 
+function projectMarkerRoot(from: string): string {
+  const python = findPythonProjectRoot(from)
+  if (python.markers.length) return python.root
+  for (let dir = python.root; dir !== path.dirname(dir); dir = path.dirname(dir)) {
+    if (['package.json', 'go.mod', 'Cargo.toml', 'CMakeLists.txt'].some(file => existsSync(path.join(dir, file)))) return dir
+  }
+  return python.root
+}
+
 export function resolveRoot(from?: string): string {
   const key = from ?? getCwd()
   const memoized = rootMemo.get(key)
   if (memoized !== undefined) return memoized
-  const root = findPythonProjectRoot(key).root
+  const root = findGitRoot(key) ?? projectMarkerRoot(key)
   if (rootMemo.size >= ROOT_MEMO_CAP) rootMemo.clear()
   rootMemo.set(key, root)
   return root
@@ -113,6 +131,10 @@ const KIND_SET: ReadonlySet<string> = new Set(TX_STEP_KINDS)
 const OUTCOME_SET: ReadonlySet<string> = new Set(['ok', 'failed', 'indeterminate', 'info'])
 const VERDICT_SET: ReadonlySet<string> = new Set(['open', 'completed', 'failed', 'abandoned'])
 
+function strings(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every(s => typeof s === 'string')
+}
+
 function decodeCheck(raw: unknown): TxCheck | undefined {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return undefined
   const c = raw as Record<string, unknown>
@@ -122,7 +144,15 @@ function decodeCheck(raw: unknown): TxCheck | undefined {
     g !== null && typeof g === 'object' && typeof g.id === 'string' && typeof g.minRuns === 'number' && Number.isSafeInteger(g.minRuns) && g.minRuns > 1
       ? { id: g.id, minRuns: g.minRuns }
       : undefined
-  return { dir: c.dir, tree: c.tree, ...(gate ? { gate } : {}) }
+  const t = c.tests as Record<string, unknown> | undefined
+  if (c.tests !== undefined && (!t || typeof t.framework !== 'string' || typeof t.all !== 'boolean' || typeof t.complete !== 'boolean' || !strings(t.passed) || !strings(t.failed))) throw new Error('invalid transaction test coverage')
+  return {
+    dir: c.dir, tree: c.tree, ...(gate ? { gate } : {}),
+    ...(typeof c.command === 'string' ? { command: c.command } : {}),
+    ...(typeof c.scope === 'string' ? { scope: c.scope } : {}),
+    ...(typeof c.startedAt === 'number' ? { startedAt: c.startedAt } : {}),
+    ...(t ? { tests: t as ToolCheck['tests'] } : {}),
+  }
 }
 
 function decodeStep(raw: unknown): TxStep | null {
@@ -130,12 +160,10 @@ function decodeStep(raw: unknown): TxStep | null {
   const s = raw as Record<string, unknown>
   if (typeof s.kind !== 'string' || !KIND_SET.has(s.kind)) return null
   if (typeof s.summary !== 'string') return null
-  const auto =
-    s.auto !== null &&
-    typeof s.auto === 'object' &&
-    typeof (s.auto as Record<string, unknown>).toolUseId === 'string'
-      ? { toolUseId: (s.auto as { toolUseId: string }).toolUseId }
-      : undefined
+  const a = s.auto as Record<string, unknown> | undefined
+  const auto = a && typeof a.toolUseId === 'string'
+    ? { toolUseId: a.toolUseId, ...(typeof a.lane === 'string' ? { lane: a.lane } : {}) }
+    : undefined
   const check = decodeCheck(s.check)
   return {
     kind: s.kind as TxStepKind,
@@ -148,6 +176,7 @@ function decodeStep(raw: unknown): TxStep | null {
         : 'info',
     ...(auto ? { auto } : {}),
     ...(check ? { check } : {}),
+    ...(strings(s.paths) ? { paths: s.paths } : {}),
   }
 }
 
@@ -163,9 +192,21 @@ function decodeRecord(raw: unknown): TxRecord | null {
     if (step === null) return null
     steps.push(step)
   }
+  const outstanding: TxStep[] = []
+  if (r.outstanding !== undefined) {
+    if (!Array.isArray(r.outstanding)) return null
+    for (const row of r.outstanding) {
+      const failure = decodeStep(row)
+      if (!failure || !isCheckKind(failure.kind)) return null
+      outstanding.push(failure)
+    }
+  } else if (r.verdict === 'open') {
+    for (const step of steps) if (isCheckKind(step.kind) && step.outcome === 'failed') outstanding.push(step)
+  }
   return {
     _v: 1,
     id: r.id,
+    outstanding,
     intent: r.intent,
     owner: String(r.owner ?? '') as OwnerKey,
     projectRoot: typeof r.projectRoot === 'string' ? r.projectRoot : '',
@@ -269,6 +310,7 @@ export interface OpenTransactionOptions {
   intent: string
   from?: string
   steps?: TxStep[]
+  outstanding?: TxStep[]
   elided?: number
 }
 
@@ -283,6 +325,7 @@ export async function openTransaction(opts: OpenTransactionOptions): Promise<TxR
     projectRoot: root,
     verdict: 'open',
     steps: (opts.steps ?? []).slice(-STEP_CAP),
+    outstanding: opts.outstanding ?? [],
     unresolved: [],
     openedAt: now,
     ...((opts.elided ?? 0) + Math.max(0, (opts.steps?.length ?? 0) - STEP_CAP) > 0
@@ -300,11 +343,13 @@ export interface NoteStepOptions {
   owner: OwnerKey
   kind: TxStepKind
   summary: string
+  at?: number
   refs?: string[]
   outcome: TxStepOutcome
   from?: string
   auto?: TxStepAuto
   check?: TxCheck
+  paths?: string[]
   getAppState?: () => unknown
 }
 
@@ -327,7 +372,7 @@ export async function noteStep(opts: NoteStepOptions): Promise<NoteStepResult> {
   if (opts.auto !== undefined) {
     const toolUseId = opts.auto.toolUseId
     const already = record.steps.some(
-      s => s.kind === opts.kind && s.auto !== undefined && s.auto.toolUseId === toolUseId,
+      s => s.kind === opts.kind && s.auto !== undefined && s.auto.toolUseId === toolUseId && s.auto.lane === opts.auto?.lane,
     )
     if (already) return { state: 'ok', record }
   }
@@ -352,7 +397,8 @@ export async function noteStep(opts: NoteStepOptions): Promise<NoteStepResult> {
   }
   appendTransactionStep(record, {
     kind: opts.kind,
-    at: Date.now(),
+    at: opts.at ?? Date.now(),
+    ...(opts.paths ? { paths: opts.paths } : {}),
     summary: opts.summary.slice(0, SUMMARY_MAX),
     refs,
     outcome: opts.outcome,
@@ -364,12 +410,19 @@ export async function noteStep(opts: NoteStepOptions): Promise<NoteStepResult> {
 }
 
 
-export function appendTransactionStep(record: Pick<TxRecord, 'steps' | 'elided'>, step: TxStep): boolean {
-  if (step.auto && record.steps.some(row => row.kind === step.kind && row.auto?.toolUseId === step.auto!.toolUseId)) return false
+export function appendTransactionStep(record: Pick<TxRecord, 'steps' | 'elided' | 'outstanding'>, step: TxStep): boolean {
+  if (step.auto && record.steps.some(row => row.kind === step.kind && row.auto?.toolUseId === step.auto!.toolUseId && row.auto?.lane === step.auto?.lane)) return false
   record.steps.push(step)
+  updateFailures(record, step)
+  if (step.check?.tests) {
+    const check = { ...step.check }
+    delete check.tests
+    record.steps[record.steps.length - 1] = { ...step, check }
+  }
   const dropped = Math.max(0, record.steps.length - STEP_CAP)
   if (dropped) {
-    record.steps.splice(0, dropped)
+    const keep = lastLandedChangeIndex(record.steps)
+    record.steps.splice(keep === 0 ? 1 : 0, dropped)
     record.elided = (record.elided ?? 0) + dropped
   }
   return true
@@ -434,6 +487,63 @@ function evidenceGapOf(check: TxStep, after: readonly TxStep[]): string | null {
   return null
 }
 
+function containsCases(passed: readonly string[], required: readonly string[]): boolean {
+  const available = new Map<string, number>()
+  for (const id of passed) available.set(id, (available.get(id) ?? 0) + 1)
+  for (const id of required) {
+    const n = available.get(id) ?? 0
+    if (!n) return false
+    available.set(id, n - 1)
+  }
+  return true
+}
+
+function covers(failure: TxStep, pass: TxStep): boolean {
+  const prior = failure.check
+  const next = pass.check
+  if (!prior?.command || !next || prior.dir !== next.dir || prior.scope !== next.scope || failure.kind !== pass.kind) return false
+  if (prior.gate && (prior.gate.id !== next.gate?.id || prior.gate.minRuns > next.gate.minRuns)) return false
+  const tests = prior.tests
+  const green = next.tests
+  if (!tests || !green) return !tests && prior.command === next.command
+  if (tests.framework !== green.framework || green.failed.length || !containsCases(green.passed, tests.failed)) return false
+  if (tests.all && !green.all) return false
+  if (!tests.complete || tests.failed.length === 0) return prior.command === next.command
+  if (!green.complete) return false
+  return containsCases(green.passed, [...tests.passed, ...tests.failed])
+}
+
+function updateFailures(record: Pick<TxRecord, 'steps' | 'outstanding'>, step: TxStep): void {
+  if (!isCheckKind(step.kind)) return
+  const failures = record.outstanding ?? []
+  if (step.outcome === 'failed' || step.outcome === 'indeterminate') {
+    const same = failures.findIndex(f => f.kind === step.kind && f.check?.command === step.check?.command && f.check?.dir === step.check?.dir && f.check?.scope === step.check?.scope && JSON.stringify(f.check?.tests) === JSON.stringify(step.check?.tests))
+    if (same >= 0) failures[same] = step
+    else failures.push(step)
+    record.outstanding = failures
+    return
+  }
+  if (!failures.length || step.outcome !== 'ok' || !step.check) return
+  const last = lastLandedChangeIndex(record.steps)
+  const start = step.check.startedAt ?? step.at
+  if (last >= 0 && start < record.steps[last]!.at) return
+  if (evidenceGapOf(step, record.steps.slice(last + 1)) !== null) return
+  record.outstanding = failures.filter(failure => start < failure.at || !covers(failure, step))
+}
+
+export function outstandingWords(record: TxRecord): string[] {
+  return (record.outstanding ?? []).map(step => {
+    const check = step.check
+    const dir = check?.dir && check.dir !== record.projectRoot ? ` in ${path.relative(record.projectRoot, check.dir) || '.'}` : ''
+    const label = step.outcome === 'indeterminate' ? 'incomplete' : 'failed'
+    const failed = check?.tests?.failed ?? []
+    const who = failed.length ? ` (${failed.join(', ')})` : ''
+    const how = check?.command ? `${check.command}${dir}` : shortStep(step)
+    const again = check?.tests?.complete && failed.length ? 'rerun this selection or a suite covering it' : 'the same command must pass'
+    return `${label}${who}: ${how} — ${again}`
+  })
+}
+
 function unreadWords(record: TxRecord): string {
   const spell = (span: { start: number; end: number }): string => (span.start === span.end ? `${span.start}` : `${span.start}-${span.end}`)
   const rows = unreadChangesOf(record.owner).map(({ path: file, missing }) => {
@@ -451,7 +561,7 @@ export function completionGapsFor(record: TxRecord): string[] {
   }
   const anchor = record.steps[last]!
   const after = stepsSinceLastChange(record)
-  const gaps: string[] = []
+  const gaps = outstandingWords(record)
   if (!anchor.refs.some(ref => ref.startsWith(`${RECEIPT_REF_PREFIX}/`))) {
     gaps.push('the last change carries no mercury://receipt ref (a record from an older build) — finish it with verdict "abandoned"; the next change starts a new record')
   }
@@ -510,6 +620,7 @@ export async function finishTransaction(
       }
     }
   }
+  if (opts.verdict !== 'completed') record.unresolved.push(...outstandingWords(record))
   if (opts.unresolved !== undefined && opts.unresolved.length > 0) {
     record.unresolved.push(...opts.unresolved)
   }

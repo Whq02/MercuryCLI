@@ -143,7 +143,11 @@ export type ToolCallProgress<P extends ToolProgressData = ToolProgressData> = (
 ) => void
 
 export type ToolEffectOutcome = 'succeeded' | 'failed' | 'no-change' | 'indeterminate'
-export type ToolCheck = { verdict: 'passed' | 'failed'; dir: string }
+export type ToolCheck = {
+  verdict: 'passed' | 'failed'
+  dir: string
+  tests?: { framework: string; all: boolean; passed: string[]; failed: string[]; complete: boolean }
+}
 
 export type ToolEffect = {
   outcome: ToolEffectOutcome

@@ -9,6 +9,8 @@ import type { TurnAnswerContext } from './turnAnswerContext.js'
 import type { SystemPrompt } from '../system-prompt/systemPromptType.js'
 import { getSessionId } from '../../boot/process-state/processState.js'
 import { ownerFromToolUseContext } from '../run-owner/resolveOwner.js'
+import { getCwd } from '../../platform/files/cwd.js'
+import { takeFailureReminder } from '../../integrations/ide/txAutoCapture.js'
 import { takeUnscoredVerification } from '../../platform/verification/verificationState.js'
 import { judgeTurnEnd, takeTurnNotes } from '../../permissions/guards/guards.js'
 import { createAttachmentMessage } from '../attachments/attachments.js'
@@ -75,6 +77,9 @@ export async function* handleStopHooks(
   if (pendingVerification !== undefined) {
     yield createUserMessage({ content: wrapInSystemReminder(pendingVerification), isMeta: true })
   }
+
+  const failure = await takeFailureReminder(getCwd())
+  if (failure) yield createUserMessage({ content: wrapInSystemReminder(failure), isMeta: true })
 
   const guardKey = toolUseContext.agentId ?? getSessionId()
   const holds = await judgeTurnEnd(guardKey, { messages: allMessages }, toolUseContext.abortController.signal)

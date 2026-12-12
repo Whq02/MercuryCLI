@@ -1,7 +1,7 @@
 import type { ToolCall, ToolChecks, ToolUseContext } from '../kit/tool.js'
 import {
   completionGapsFor, finishTransaction, getTransaction, isCheckKind, isCheckStep, lastLandedChangeIndex,
-  latestTransaction, newestCheckSinceLastChange, openTransactionIdFor, type TxRecord, type TxStep,
+  latestTransaction, outstandingWords, newestCheckSinceLastChange, openTransactionIdFor, type TxRecord, type TxStep,
 } from '../../integrations/ide/ideTransaction.js'
 import { clearTxJournal, inTxCaptureLane, saveTxJournal, txJournalFor } from '../../integrations/ide/txAutoCapture.js'
 import type { OwnerKey } from '../../engine/run-owner/ownerKey.js'
@@ -24,7 +24,9 @@ async function describeRecord(record: TxRecord, owner: OwnerKey, context: ToolUs
   const landed = changes.filter(step => step.outcome === 'ok').length
   const checks = record.steps.filter(isCheckStep)
   const manual = record.steps.filter(step => !step.auto).length
+  const outstanding = record.verdict === 'open' ? outstandingWords(record) : []
   const lines = [
+    ...(outstanding.length ? ['Outstanding checks:', ...outstanding.map(row => `  - ${row}`)] : []),
     `${record.id || 'unsaved record'} [${record.verdict}] ${record.intent}`,
     `root ${record.projectRoot} · ${landed} change(s) · ${checks.length} check(s) · ${record.steps.length} step(s), ${manual ? `${manual} of them noted by hand on an older build` : 'recorded automatically'}${record.elided ? ` · ${record.elided} earlier step(s) dropped` : ''}`,
     'Changes (newest last):',
@@ -48,7 +50,8 @@ async function describeRecord(record: TxRecord, owner: OwnerKey, context: ToolUs
   if (after.length > 8) lines.push(`  … ${after.length - 8} earlier check(s) not shown`)
   const gaps = record.verdict === 'open' ? completionGapsFor(record) : []
   if (gaps.length) {
-    lines.push('"completed" cannot land yet:', ...gaps.map(gap => `  - ${gap}`))
+    const other = gaps.filter(gap => !outstanding.includes(gap))
+    lines.push('"completed" cannot land yet:' + (other.length ? '' : ' clear the outstanding checks above.'), ...other.map(gap => `  - ${gap}`))
   } else if (record.verdict === 'open' || record.verdict === 'completed') {
     if (record.verdict === 'open') lines.push('"completed" can land now: { op: "finish", verdict: "completed" }.')
     if (newestCheckSinceLastChange(record)?.check?.tree === null) {

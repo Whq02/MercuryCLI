@@ -62,7 +62,7 @@ export interface TestRunRecord {
   tree?: string | null
 }
 
-export type TestRunProvenance = { owner: { sessionId: string; agentId: string }; tree: (root: string) => Promise<string | null> }
+export type TestRunProvenance = { owner: { sessionId: string; agentId: string }; tree: (root: string) => Promise<string | null>; cases?: (passed: string[], failed: string[]) => void }
 
 export async function testRunStamp(provenance: TestRunProvenance | undefined, root: string): Promise<Pick<TestRunRecord, 'owner' | 'tree'>> {
   return provenance === undefined ? {} : { owner: provenance.owner, tree: await provenance.tree(root).catch(passedOverAs(null)) }
@@ -803,6 +803,7 @@ export async function runPythonTests(opts?: RunOptions): Promise<TestRunOutcome>
     if (artifactId) outputArtifactRef = `mercury://artifact/test/${artifactId}`
   }
 
+  opts?.provenance?.cases?.(cases.filter(c => c.outcome === 'passed').map(c => c.id), failures)
   const record: TestRunRecord = {
     schema: 1,
     id,

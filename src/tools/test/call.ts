@@ -278,10 +278,10 @@ async function runOp(
   input: Input,
   context: ToolUseContext,
   onProgress?: ToolCallProgress,
+  provenance = provenanceOf(context),
 ): Promise<{ result: string; outcome: ToolEffectOutcome; record?: TestRunRecord }> {
   const signal = context.abortController?.signal
   const anchor = anchorOf(input)
-  const provenance = provenanceOf(context)
   if (input.profile && input.op === 'run') {
     const { profiles, manifestError } = discoverRunnerProfiles(anchor.from)
     const found = profiles.find(p => p.id === input.profile)
@@ -620,8 +620,17 @@ function checkOf(input: Input, op: TestOperation): ToolCheck | undefined {
 }
 
 export async function runTestOperation(input: Input, context: ToolUseContext, onProgress?: ToolCallProgress): Promise<TestOperation> {
-  const op = await runOp(input, context, onProgress)
+  let names: { passed: string[]; failed: string[] } | undefined
+  const op = await runOp(input, context, onProgress, {
+    ...provenanceOf(context),
+    cases: (passed, failed) => { names = { passed, failed } },
+  })
   const check = checkOf(input, op)
+  if (check && op.record && names) {
+    const { framework, selection, counts } = op.record
+    check.tests = { framework, all: selection === 'all', ...names,
+      complete: names.passed.length === counts.passed && names.failed.length === counts.failed && !counts.errored && op.record.exitCode !== null }
+  }
   return check === undefined ? op : { ...op, check }
 }
 
