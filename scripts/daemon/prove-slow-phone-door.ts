@@ -963,12 +963,16 @@ try {
     const offeredIn = (frame: MachineFrame | undefined): unknown => (frame?.kind === 'directory' ? frame.directory.profiles[0]?.logins.map(login => [login.id, login.models.map(model => model.id)]) : undefined)
     const before = offeredIn(await glass.heard('directory'))
     lists(first, sessionOn(2, 'local/qwen3:4b'))
-    const after = offeredIn(await glass.heard('directory', frame => chatsOf(frame.directory).length === 2))
+    const withBoth = await glass.heard('directory', frame => chatsOf(frame.directory).length === 2)
+    const after = offeredIn(withBoth)
     check(
       'at a door whose logins hold no local login, a chat on a local engine’s model that appears after the first directory is sent with a local login offering that model, the logins themselves read once and still held',
       JSON.stringify(before) === JSON.stringify([['anthropic', ['claude-opus-5-5']]]) && JSON.stringify(after) === JSON.stringify([['anthropic', ['claude-opus-5-5']], ['local', ['local/qwen3:4b']]]) && loginsRead === 1,
       JSON.stringify({ before, after, loginsRead, faults: glass.faults }),
     )
+    const listedChat = chatsOf(withBoth?.directory)[0]?.id
+    glass.say({ kind: 'earlier', chat: listedChat, before: 3, least: 10 })
+    check('at a door no part listens at, a page asked of a chat is answered gone, as a watch is', listedChat !== undefined && (await glass.heard('gone', frame => frame.chat === listedChat)) !== undefined, JSON.stringify(glass.frames.map(frame => frame.kind)))
     glass.hangUp()
     await litDoor.end('off')
   }

@@ -110,7 +110,7 @@ export function doorMachine(needs: MachineNeeds): Machine {
   }
 
   const unheard = (connection: Connection, frame: Heard): void => {
-    if (frame.kind === 'watch') connection.tell({ kind: 'gone', chat: frame.chat })
+    if (frame.kind === 'watch' || frame.kind === 'earlier') connection.tell({ kind: 'gone', chat: frame.chat })
     else if (frame.kind !== 'unwatch') connection.tell({ kind: 'receipt', op: frame.op, receipt: { to: 'refused', why: frame.kind === 'start' ? 'no_such_folder' : 'no_such_chat' } })
   }
 

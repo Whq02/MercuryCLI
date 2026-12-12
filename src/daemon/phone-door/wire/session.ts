@@ -124,6 +124,7 @@ export const receipt = variants('to', {
   },
   not_switched: { words: text },
   not_delivered: { words: text },
+  not_answered: { words: text },
   refused: { why: oneOf(['no_such_chat', 'no_such_folder', 'ended']) },
 })
 

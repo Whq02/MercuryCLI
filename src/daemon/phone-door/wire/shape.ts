@@ -12,12 +12,24 @@ export type Infer<S> = S extends Shape<infer T> ? T : never
 
 type Fields = Record<string, Shape<unknown>>
 
+export type Maybe<T> = Shape<T | undefined> & { readonly maybe: true }
+
 type Simplify<T> = { [K in keyof T]: T[K] } & {}
 
-type Shaped<F extends Fields> = Simplify<{ readonly [K in keyof F]: Infer<F[K]> }>
+type MaybeKeys<F extends Fields> = {
+  [K in keyof F]: F[K] extends { readonly maybe: true } ? K : never
+}[keyof F]
+
+type Present<F extends Fields> = {
+  readonly [K in Exclude<keyof F, MaybeKeys<F>>]: Infer<F[K]>
+} & {
+  readonly [K in MaybeKeys<F>]?: Exclude<Infer<F[K]>, undefined>
+}
+
+type Shaped<F extends Fields> = Simplify<Present<F>>
 
 type Variant<K extends string, Tag, F extends Fields> = Simplify<
-  { readonly [P in K]: Tag } & { readonly [P in keyof F]: Infer<F[P]> }
+  { readonly [P in K]: Tag } & Present<F>
 >
 
 function found(value: unknown): string {
@@ -115,6 +127,12 @@ export function orNull<T>(shape: Shape<T>): Shape<T | null> {
   return (value, at) => (value === null ? { ok: true, value: null } : shape(value, at))
 }
 
+export function maybe<T>(shape: Shape<T>): Maybe<T> {
+  const read: Shape<T | undefined> = (value, at) =>
+    value === undefined ? { ok: true, value: undefined } : shape(value, at)
+  return Object.assign(read, { maybe: true as const })
+}
+
 export function record<F extends Fields>(fields: F): Shape<Shaped<F>> {
   return (value, at) => {
     if (!isObject(value)) return fault(at, 'an object', value)
@@ -122,7 +140,7 @@ export function record<F extends Fields>(fields: F): Shape<Shaped<F>> {
     for (const [key, shape] of Object.entries(fields)) {
       const read = shape(value[key], `${at}.${key}`)
       if (!read.ok) return read
-      out[key] = read.value
+      if (read.value !== undefined) out[key] = read.value
     }
     return { ok: true, value: out as Shaped<F> }
   }
