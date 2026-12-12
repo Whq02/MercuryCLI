@@ -277,22 +277,29 @@ function findBlockTailStart(text: string, minIndex: number, budget: number): num
   return snapWordStart(text, graphemeStart, graphemeStart + Math.floor(budget * 0.25))
 }
 
-function clampSingleLine(line: string, maxLineChars: number): string {
-  if (line.length <= maxLineChars) return line
-  const end = safeEdge(line, snapWordEnd(line, maxLineChars, 0.7), 'head')
-  const omitted = line.length - end
-  return `${line.slice(0, end)} ${formatCutMarker({ omitted: `${omitted.toLocaleString('en-US')} chars` })}`
+function clampLinesInBlock(text: string, maxLineChars: number | undefined) {
+  let omittedChars = 0
+  let omittedBytes = 0
+  let firstClampedLine: number | undefined
+  if (maxLineChars !== undefined && maxLineChars > 0 && text.length > maxLineChars) {
+    const lines = text.split('\n').map((line, index) => {
+      if (line.length <= maxLineChars) return line
+      const end = safeEdge(line, snapWordEnd(line, maxLineChars, 0.7), 'head')
+      const omitted = line.length - end
+      firstClampedLine ??= index
+      omittedChars += omitted
+      omittedBytes += Buffer.byteLength(line.slice(end))
+      return `${line.slice(0, end)} ${formatCutMarker({ omitted: `${omitted.toLocaleString('en-US')} chars` })}`
+    })
+    if (omittedChars > 0) text = lines.join('\n')
+  }
+  return { text, omittedChars, omittedBytes, firstClampedLine }
 }
 
-function clampLinesInBlock(text: string, maxLineChars: number | undefined): { text: string; clamped: boolean } {
-  if (maxLineChars === undefined || maxLineChars <= 0) return { text, clamped: false }
-  let clamped = false
-  const lines = text.split('\n').map(line => {
-    if (line.length <= maxLineChars) return line
-    clamped = true
-    return clampSingleLine(line, maxLineChars)
-  })
-  return { text: clamped ? lines.join('\n') : text, clamped }
+function completeHeadLines(source: string, head: string, firstClampedLine: number | undefined): number {
+  if (firstClampedLine !== undefined) return firstClampedLine
+  const atBreak = source[head.length] === '\n' || source.startsWith('\r\n', head.length)
+  return atBreak ? lineCountOf(head) : countNewlines(head)
 }
 
 function omittedLabel(info: CutPointInfo, useBytes: boolean): string {
@@ -329,11 +336,11 @@ function lineModeCut(text: string, options: CutForModelOptions): CutForModelResu
   const info: CutPointInfo = {
     headEndIndex: end,
     tailStartIndex: text.length,
-    headLines: 1,
+    headLines: lineCountOf(head),
     tailLines: 0,
     totalLines,
     omittedChars,
-    omittedLines: Math.max(0, totalLines - 1),
+    omittedLines: totalLines - lineCountOf(head),
     omittedBytes,
     shownChars: head.length,
     totalChars: text.length,
@@ -409,21 +416,24 @@ export function cutFileHeadAndTail(
 
   const headTrimmed = headChunk.slice(0, safeEdge(headChunk, headRaw.trimEnd().length, 'head'))
   const tailTrimmed = tailRaw.replace(/^\n+/, '')
-  const headLines = lineCountOf(headRaw)
-  const tailLines = lineCountOf(tailRaw)
-  const shownBytes = Buffer.byteLength(headRaw, 'utf8') + Buffer.byteLength(tailRaw, 'utf8')
+  const head = clampLinesInBlock(headTrimmed, options.maxLineChars)
+  const tail = clampLinesInBlock(tailTrimmed, options.maxLineChars)
+  const headLines = lineCountOf(headTrimmed)
+  const tailLines = lineCountOf(tailTrimmed)
+  const headBytes = Buffer.byteLength(headTrimmed) - head.omittedBytes
+  const tailBytes = Buffer.byteLength(tailTrimmed) - tail.omittedBytes
+  const shownBytes = headBytes + tailBytes
   const omittedBytes = Math.max(0, totalBytes - shownBytes)
-  const shownChars = headRaw.length + tailRaw.length
   const info: CutPointInfo = {
-    headEndIndex: headEnd,
-    tailStartIndex: headEnd,
-    headLines,
+    headEndIndex: headBytes,
+    tailStartIndex: totalBytes - tailBytes,
+    headLines: completeHeadLines(headChunk, headTrimmed, head.firstClampedLine),
     tailLines,
     totalLines: headLines + tailLines,
     omittedChars: omittedBytes,
     omittedLines: 0,
     omittedBytes,
-    shownChars,
+    shownChars: shownBytes,
     totalChars: totalBytes,
   }
   const road = typeof options.road === 'function' ? options.road(info) : options.road
@@ -435,17 +445,17 @@ export function cutFileHeadAndTail(
     road,
     note: options.note,
   })
-  const headOut = clampLinesInBlock(headTrimmed, options.maxLineChars).text + syntheticCloseFence
-  const tailOut = tailTrimmed === '' ? '' : clampLinesInBlock(tailTrimmed, options.maxLineChars).text
+  const headOut = head.text + syntheticCloseFence
+  const tailOut = tail.text
   const assembled = tailOut === '' ? `${headOut}\n${marker}` : `${headOut}\n${marker}\n${tailOut}`
   return {
     text: assembled,
     head: headOut,
     tail: tailOut,
     cut: true,
-    headEndIndex: headEnd,
-    tailStartIndex: headEnd,
-    shownChars,
+    headEndIndex: info.headEndIndex,
+    tailStartIndex: info.tailStartIndex,
+    shownChars: shownBytes,
     omittedChars: omittedBytes,
     omittedLines: 0,
     totalChars: totalBytes,
@@ -466,11 +476,11 @@ export function cutForModel(text: string, options: CutForModelOptions): CutForMo
       text: clamped.text,
       head: clamped.text,
       tail: '',
-      cut: clamped.clamped,
+      cut: clamped.omittedChars > 0,
       headEndIndex: text.length,
       tailStartIndex: text.length,
-      shownChars: text.length,
-      omittedChars: 0,
+      shownChars: text.length - clamped.omittedChars,
+      omittedChars: clamped.omittedChars,
       omittedLines: 0,
       totalChars: text.length,
       totalLines,
@@ -524,23 +534,26 @@ export function cutForModel(text: string, options: CutForModelOptions): CutForMo
     }
   }
 
-  const headTrimmed = options.preserveHeadRaw ? headRaw : text.slice(0, safeEdge(text, headRaw.trimEnd().length, 'head'))
-  const tailTrimmed = tailRaw.replace(/^\n+/, '')
+  headEnd = safeEdge(text, options.preserveHeadRaw ? headEnd : headRaw.trimEnd().length, 'head')
+  headRaw = text.slice(0, headEnd)
+  tailRaw = tailRaw.replace(/^\n+/, '')
+  tailStart = text.length - tailRaw.length
+  const head = clampLinesInBlock(headRaw, options.maxLineChars)
+  const tail = clampLinesInBlock(tailRaw, options.maxLineChars)
   const headLines = lineCountOf(headRaw)
   const tailLines = lineCountOf(tailRaw)
-  const middle = text.slice(headEnd, tailStart)
-  const omittedChars = Math.max(0, middle.length)
+  const shownChars = headRaw.length + tailRaw.length - head.omittedChars - tail.omittedChars
+  const omittedChars = text.length - shownChars
   const omittedLines = Math.max(0, totalLines - headLines - tailLines)
-  const omittedBytes =
-    options.totalBytes !== undefined
-      ? Math.max(0, options.totalBytes - Buffer.byteLength(headRaw, 'utf8') - Buffer.byteLength(tailRaw, 'utf8'))
-      : Buffer.byteLength(middle, 'utf8')
-  const shownChars = headRaw.length + tailRaw.length
+  const shownBytes = Buffer.byteLength(headRaw) + Buffer.byteLength(tailRaw) - head.omittedBytes - tail.omittedBytes
+  const omittedBytes = options.totalBytes !== undefined
+    ? Math.max(0, options.totalBytes - shownBytes)
+    : Buffer.byteLength(text.slice(headEnd, tailStart)) + head.omittedBytes + tail.omittedBytes
 
   const info: CutPointInfo = {
     headEndIndex: headEnd,
     tailStartIndex: tailStart,
-    headLines,
+    headLines: completeHeadLines(text, headRaw, head.firstClampedLine),
     tailLines,
     totalLines,
     omittedChars,
@@ -553,15 +566,15 @@ export function cutForModel(text: string, options: CutForModelOptions): CutForMo
   const useBytes = options.totalBytes !== undefined
   const marker = formatCutMarker({
     omitted: omittedLabel(info, useBytes),
-    shown: useBytes ? formatFileSize(Buffer.byteLength(headRaw, 'utf8') + Buffer.byteLength(tailRaw, 'utf8')) : shownChars.toLocaleString('en-US'),
+    shown: useBytes ? formatFileSize(shownBytes) : shownChars.toLocaleString('en-US'),
     total: useBytes ? formatFileSize(options.totalBytes!) : text.length.toLocaleString('en-US'),
     noun: options.noun,
     road,
     note: options.note,
   })
 
-  const headOut = clampLinesInBlock(headTrimmed, options.maxLineChars).text + syntheticCloseFence
-  const tailOut = tailTrimmed === '' ? '' : syntheticOpenFence + clampLinesInBlock(tailTrimmed, options.maxLineChars).text
+  const headOut = head.text + syntheticCloseFence
+  const tailOut = tail.text === '' ? '' : syntheticOpenFence + tail.text
   const assembled = tailOut === '' ? `${headOut}\n${marker}` : `${headOut}\n${marker}\n${tailOut}`
 
   return {

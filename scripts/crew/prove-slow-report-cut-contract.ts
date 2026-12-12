@@ -110,6 +110,8 @@ async function testShellAndReadAndMonitor(): Promise<void> {
     { kind: 'text', text: 'bg-longcmd launched', whenBody: 'bg-longcmd' },
     { kind: 'tool_use', id: 'fg-over30k', name: 'Bash', input: { command: 'seq -f "fg-row-%05g-payload-data-for-preview-check" 1 1000', description: 'fg over 30k' }, whenSaid: 'STEP_FG_OVER30K' },
     { kind: 'text', text: 'fg-over30k done', whenBody: 'fg-over30k' },
+    { kind: 'tool_use', id: 'fg-space', name: 'Bash', input: { command: `printf '%s \\n%s' ${'x'.repeat(247)} ${'x'.repeat(264)}`, max_output_chars: 512 }, whenSaid: 'STEP_FG_SPACE' },
+    { kind: 'text', text: 'fg-space done', whenBody: 'fg-space' },
     { kind: 'tool_use', id: 'fg-fail', name: 'Bash', input: { command: 'seq -f "err-row-%05g-failure-trace-payload-data" 1 400 >&2; exit 1', description: 'fg fail' }, whenSaid: 'STEP_FG_FAIL' },
     { kind: 'text', text: 'fg-fail done', whenBody: 'fg-fail' },
     { kind: 'tool_use', id: 'mon-60', name: 'Monitor', input: { description: 'burst60', command: 'seq -f "mon-row-%03g" 1 60', timeout_ms: 10000 }, whenSaid: 'STEP_MON' },
@@ -144,6 +146,7 @@ async function testShellAndReadAndMonitor(): Promise<void> {
       await doStep('STEP_BG_LONGCMD')
       await new Promise(r => setTimeout(r, 1200))
       await doStep('STEP_FG_OVER30K')
+      await doStep('STEP_FG_SPACE')
       await doStep('STEP_FG_FAIL')
       await doStep('STEP_MON')
       await new Promise(r => setTimeout(r, 2000))
@@ -170,6 +173,10 @@ async function testShellAndReadAndMonitor(): Promise<void> {
 
       const fg30k = results.get('fg-over30k') ?? ''
       check('fg shell >30k returns <persisted-output> with ~4,000-char tail-weighted preview and runnable Read call', fg30k.startsWith('<persisted-output>') && fg30k.length >= 2_500 && fg30k.length <= 4_600 && fg30k.includes('fg-row-01000') && parseReadCall(fg30k) !== null, `len=${fg30k.length} head=${fg30k.slice(0, 300)}`)
+
+      const spaced = results.get('fg-space') ?? ''
+      const shown = spaced.match(/x/g)?.length ?? 0
+      check('the shell cut counts just the source shown on either side of the notice', shown > 0 && spaced.includes(`[… ${513 - shown} chars omitted (${shown} of 513 shown)]`), spaced)
 
       const fgFail = results.get('fg-fail') ?? ''
       const fgFailRead = parseReadCall(fgFail)
