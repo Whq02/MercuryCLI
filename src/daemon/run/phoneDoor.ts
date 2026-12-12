@@ -332,7 +332,7 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
       return leftOff({ door: { state: 'closed', unreachable, ...(leftBehind.length > 0 ? { leftBehind } : {}) } })
     }
     writeDoorRecord(folder, { on: true })
-    return { door: { ...openAt(door), reach: reach.address, setUp: await door.setUpAddress() } }
+    return { door: { ...openAt(door), reach: reach.address, setUp: await door.setUpAddress() }, ...(typeof reach.reason === 'string' ? { result: reach.reason } : {}) }
   }
 
   const close = async (): Promise<PhoneDoorAnswer> => {

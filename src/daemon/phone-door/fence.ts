@@ -1,8 +1,9 @@
+import type { Forwarder } from './seam.ts'
 import { standingOfPeer, type GateNeeds, type PeerStanding } from '../control/controlGate.js'
 import type { PeerProcess } from '../../platform/processes/operatorCaller.js'
 import { holdersOfOtherEnd, type OtherEndReader, SYSTEM_READER } from './otherEnd.ts'
 
-export type Admitted = { readonly holders: readonly PeerProcess[]; readonly unnamed: string | null }
+export type Admitted = { readonly forwarder?: Forwarder; readonly holders: readonly PeerProcess[]; readonly unnamed: string | null }
 export type Judged = { readonly admit: true; readonly admitted: Admitted } | { readonly admit: false; readonly words: string }
 export type Judge = (doorPort: number, remotePort: number) => Promise<Judged>
 

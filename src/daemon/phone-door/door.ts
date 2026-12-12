@@ -9,7 +9,7 @@ import { openListener } from './listener.ts'
 import { doorMachine } from './machine.ts'
 import { DOOR_HOST } from './place.ts'
 import { DOOR_PATH, doorRequests } from './requests.ts'
-import type { ChatLogs, ChatName, Door, DoorEnd, DoorPart, OperatorAct, PhoneLine, PhoneStart, ServedProfile } from './seam.ts'
+import type { ChatLogs, ChatName, Door, DoorEnd, DoorPart, IdentifyForwarder, OperatorAct, PhoneLine, PhoneStart, ServedProfile } from './seam.ts'
 import type { Login } from './wire/directory.ts'
 import type { MachineId } from './wire/pairing.ts'
 
@@ -65,6 +65,7 @@ export async function openPhoneDoor(needs: PhoneDoorNeeds): Promise<PhoneDoor> {
   const enders: Array<(why: DoorEnd) => string | void | Promise<string | void>> = []
   let loginsRead: { readonly at: number; readonly logins: readonly Login[] } | null = null
   let logs: ChatLogs | null = null
+  let identify: IdentifyForwarder | undefined
   let setUpFragment: () => string | null | Promise<string | null> = () => null
 
   const requests = doorRequests({
@@ -105,7 +106,8 @@ export async function openPhoneDoor(needs: PhoneDoorNeeds): Promise<PhoneDoor> {
     gate: gate => requests.setGate(gate),
     route: (method, path, route) => requests.route(method, path, route),
     onApproach: look => requests.onApproach(look),
-    ownOrigin: origin => requests.ownOrigin(origin),
+    identifyForwarder: read => { identify = read },
+    ownOrigin: (origin, admits) => requests.ownOrigin(origin, admits),
     setUpFragment(make) {
       setUpFragment = make
     },
@@ -121,7 +123,12 @@ export async function openPhoneDoor(needs: PhoneDoorNeeds): Promise<PhoneDoor> {
   }
   const listener = await openListener({
     port: needs.port,
-    judge: needs.judge,
+    judge: async (port, remotePort) => {
+      const judged = await needs.judge(port, remotePort)
+      if (!judged.admit || !identify) return judged
+      const forwarder = await identify(remotePort)
+      return { admit: true, admitted: { ...judged.admitted, forwarder } }
+    },
     onRequest: (request, response, admitted) => requests.serve(request, response, admitted),
     onUpgrade: (request, socket, head, admitted) => {
       void requests.admitUpgrade(request, socket, admitted).then(taken => {

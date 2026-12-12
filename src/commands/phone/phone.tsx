@@ -99,7 +99,7 @@ async function setUpWords(setUp: string, opened: string): Promise<string> {
 
 const when = (at: string): string => new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 const phonesWords = (phones: readonly PairedPhone[]): string =>
-  phones.length === 0 ? 'No phone is paired.' : `Paired: ${phones.map(phone => `${phone.device} (since ${when(phone.pairedAt)})`).join(', ')}.`
+  phones.length === 0 ? 'No phone is paired.' : `Paired: ${phones.map(phone => `${phone.name} (since ${when(phone.pairedAt)})`).join('\n')}.`
 
 async function standing(): Promise<string> {
   const folder = doorFolder()
@@ -134,6 +134,7 @@ async function turnedOn(agreed: boolean): Promise<string | typeof ASK_FIRST> {
   if (lack !== undefined) return [STANDS_UNREACHED, said, ...appTaken].join('\n')
   return [
     `Your phone can reach Mercury now at ${door.reach}, a private address that only devices signed in to your Tailscale can open.`,
+    ...(typeof reply.result === 'string' ? [reply.result] : []),
     ...(door.setUp === undefined ? [] : [await setUpWords(door.setUp, 'The set-up page is open in your browser: follow it on your phone to pair it.')]),
     ...appTaken,
     STAYS_UP,
@@ -160,9 +161,10 @@ async function paired(): Promise<string> {
 
 async function unpaired(device: string): Promise<string> {
   const phones = pairedPhonesIn(doorFolder())
-  if (device === '') return phones.length === 0 ? 'No phone is paired.' : `${phonesWords(phones)}\nType /phone unpair and a phone’s name to remove it, as in /phone unpair ${phones[0]!.device}.`
-  if (!phones.some(phone => phone.device === device)) return `No phone named “${device}” is paired. ${phonesWords(phones)}`
-  const reply = await askTheDoor({ do: 'unpair', device })
+  if (device === '') return phones.length === 0 ? 'No phone is paired.' : `${phonesWords(phones)}\nType /phone unpair and a phone’s name to remove it, as in /phone unpair ${phones[0]!.name}.`
+  const selected = phones.find(phone => phone.name === device)
+  if (!selected) return `No phone named “${device}” is paired. ${phonesWords(phones)}`
+  const reply = await askTheDoor({ do: 'unpair', device: selected.device })
   if (!reply.ok) return refusedSaying(reply)
   if ((reply.result as { removed?: unknown } | undefined)?.removed !== true) return `No phone named “${device}” is paired. ${phonesWords(pairedPhonesIn(doorFolder()))}`
   return reply.door.state === 'open'

@@ -14,6 +14,7 @@ type ExecOutcome = {
   stderr: string
   code: number
   error?: string
+  timedOut?: true
 }
 
 type StdinOption = 'pipe' | 'ignore' | 'inherit'
@@ -89,6 +90,7 @@ export async function execFileNoThrowWithCwd(
         stdout: typeof failure.stdout === 'string' ? failure.stdout : '',
         stderr: typeof failure.stderr === 'string' ? failure.stderr : '',
         code,
+        ...(failure.timedOut === true ? { timedOut: true } : {}),
         error: typeof failure.shortMessage === 'string' ? failure.shortMessage : typeof failure.signal === 'string' ? failure.signal : String(code),
       }
     }

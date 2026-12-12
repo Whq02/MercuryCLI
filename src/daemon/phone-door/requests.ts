@@ -6,7 +6,7 @@ import type { Duplex } from 'node:stream'
 import { errorMessage } from '../../platform/errors/errors.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import type { Admitted } from './fence.ts'
-import type { Admission, Answer, Asked, Gate, Route, Via } from './seam.ts'
+import type { Admission, Answer, Asked, Forwarder, Gate, Route, Via } from './seam.ts'
 import { PAIRING_PATH, type DeviceId, type Pairing } from './wire/pairing.ts'
 
 export const DOOR_PATH = '/door'
@@ -52,7 +52,7 @@ export type Requests = {
   setGate(gate: Gate): void
   route(method: RouteMethod, path: string, route: Route): void
   onApproach(look: (host: string) => Promise<void>): void
-  ownOrigin(origin: string): () => void
+  ownOrigin(origin: string, admits?: (peer: Forwarder) => boolean): () => void
   serve(request: IncomingMessage, response: ServerResponse, admitted: Admitted): void
   admitUpgrade(request: IncomingMessage, socket: Duplex, admitted: Admitted): Promise<{ readonly paired: DeviceId | null } | null>
 }
@@ -62,9 +62,10 @@ function one(request: IncomingMessage, name: string): string | null {
   return sent !== undefined && sent.length === 1 ? sent[0]! : null
 }
 
-function askedOf(request: IncomingMessage, via: Via, path: string): Asked {
+function askedOf(request: IncomingMessage, via: Via, path: string, admitted: Admitted): Asked {
   return {
     via,
+    ...(typeof admitted.forwarder === 'object' ? { device: admitted.forwarder } : {}),
     method: request.method ?? 'GET',
     path,
     host: one(request, 'host') ?? '',
@@ -111,8 +112,18 @@ function bodyOf(request: IncomingMessage): Promise<string | null> {
   })
 }
 
+const retryPage = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Mercury</title><style>html{color-scheme:light dark;font:1.1rem system-ui}body{margin:12vh 8vw}button{font:inherit;padding:.6em 1.2em}</style><p>Mercury didn't answer in time.</p><button onclick="location.reload()">Try again</button>`
+const retryHeaders = { 'Retry-After': '1', Connection: 'close', 'Cache-Control': 'no-store' }
+
+function tryAgain(request: IncomingMessage, response: ServerResponse): void {
+  const document = request.method === 'GET' && (one(request, 'sec-fetch-dest') === 'document' || (one(request, 'sec-fetch-dest') === null && one(request, 'accept')?.includes('text/html')))
+  const body = document ? retryPage : ''
+  response.writeHead(503, { ...EVERY_ANSWER, ...retryHeaders, 'Content-Type': 'text/html; charset=utf-8', 'Content-Length': Buffer.byteLength(body) })
+  response.end(body)
+}
+
 export function doorRequests(needs: RequestsNeeds): Requests {
-  const origins = new Set<string>([needs.localOrigin])
+  const origins = new Map<string, (peer: Forwarder) => boolean>([[needs.localOrigin, peer => peer === undefined || peer === 'web']])
   const routes = new Map<string, Route>()
   let gate: Gate | null = null
 
@@ -122,11 +133,12 @@ export function doorRequests(needs: RequestsNeeds): Requests {
   const elsewhere = `The phone’s door answers only at ${needs.localOrigin}.`
 
   let approach: ((host: string) => Promise<void>) | undefined
-  const roadOf = async (request: IncomingMessage): Promise<Via | null> => {
+  const refusedRoad = (peer: Forwarder) => peer === 'self' ? 'Open this address on your phone.' : elsewhere
+  const roadOf = async (request: IncomingMessage, admitted: Admitted): Promise<Via | null> => {
     const host = one(request, 'host')
-    if (host === localHost) return 'local'
+    if (host === localHost) return origins.get(needs.localOrigin)?.(admitted.forwarder) ? 'local' : null
     if (host !== null && request.method === 'GET') await approach?.(host)
-    return host !== null && [...origins].some(origin => new URL(origin).host === host) ? 'serve' : null
+    return host !== null && [...origins].some(([origin, admits]) => new URL(origin).host === host && admits(admitted.forwarder)) ? 'serve' : null
   }
 
   const refusalOf = (asked: Asked, admitted: Admitted, reads: boolean): string | null => {
@@ -189,9 +201,10 @@ export function doorRequests(needs: RequestsNeeds): Requests {
   }
 
   const answer = async (request: IncomingMessage, response: ServerResponse, admitted: Admitted): Promise<void> => {
-    const via = await roadOf(request)
-    if (via === null) return words(response, 403, elsewhere)
-    const asked = askedOf(request, via, new URL(request.url ?? '/', needs.localOrigin).pathname)
+    if (admitted.forwarder === 'retry') return tryAgain(request, response)
+    const via = await roadOf(request, admitted)
+    if (via === null) return words(response, 403, refusedRoad(admitted.forwarder))
+    const asked = askedOf(request, via, new URL(request.url ?? '/', needs.localOrigin).pathname, admitted)
     const reads = asked.method === 'GET' || asked.method === 'HEAD'
     const refusal = refusalOf(asked, admitted, reads)
     if (refusal !== null) return words(response, 403, refusal)
@@ -219,9 +232,9 @@ export function doorRequests(needs: RequestsNeeds): Requests {
     onApproach(look) {
       approach = look
     },
-    ownOrigin(origin) {
+    ownOrigin(origin, admits = () => true) {
       const own = new URL(origin).origin
-      origins.add(own)
+      origins.set(own, admits)
       return () => {
         if (own !== needs.localOrigin) origins.delete(own)
       }
@@ -240,9 +253,13 @@ export function doorRequests(needs: RequestsNeeds): Requests {
         return null
       }
       try {
-        const via = await roadOf(request)
-        if (via === null) return refuse(403, elsewhere)
-        const asked = askedOf(request, via, new URL(request.url ?? '/', needs.localOrigin).pathname)
+        if (admitted.forwarder === 'retry') {
+          socket.end(headOf(503, { ...retryHeaders, 'Content-Length': 0 }))
+          return null
+        }
+        const via = await roadOf(request, admitted)
+        if (via === null) return refuse(403, refusedRoad(admitted.forwarder))
+        const asked = askedOf(request, via, new URL(request.url ?? '/', needs.localOrigin).pathname, admitted)
         const refusal = refusalOf(asked, admitted, false)
         if (refusal !== null) return refuse(403, refusal)
         if (asked.path !== DOOR_PATH) return refuse(404, `The phone’s door has its socket at ${DOOR_PATH}.`)

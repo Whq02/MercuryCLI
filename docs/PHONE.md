@@ -33,9 +33,22 @@ daemon, the door, and a private https address for this computer in your
 Tailscale network that points at the door. Only devices signed in to your
 Tailscale can open that address. When it is on, `/phone on` says the address,
 opens the set-up page in your browser, and shows a pairing code in groups of
-four. The code works once, for 10 minutes (2 when a phone is already paired),
-so you can type it on a phone that cannot scan the page. While the door is on
+four. The code works once, for 10 minutes. You can type it on a phone that
+cannot scan the page. While the door is on
 and a phone is paired, Mercury's daemon stays up after the last window closes.
+
+**Pair the phone once.** Open the private address in any browser on that
+phone or from its Home Screen. Tailscale tells Mercury which device is
+connecting, so you need no second code and need not change your default
+browser. Another device needs its own code. If you remove a phone from
+Tailscale and add it again, it is a new device. If a paired phone forwards
+another machine's traffic to Mercury, that machine can use the phone's place.
+
+If you paired with an earlier version, type `/phone on` once on this
+computer, then open the address in the browser you paired before. Mercury
+recognises that pairing and the other browsers on the phone can use it too.
+If the earlier address cannot be upgraded, Mercury says so; each browser
+still needs its own code. A browser on this computer keeps its own pairing.
 
 `/phone on` never turns off a door that is already on. Typed again (to take a
 rebuilt app, say) while Tailscale cannot be reached, it says that your phone
@@ -58,9 +71,9 @@ with it. The code from before stops working. If your phone cannot reach
 Mercury at that moment, it says so and to type `/phone on` to see what is
 missing. With the door off it says to type `/phone on` first.
 
-**`/phone unpair`** lists the paired phones. `/phone unpair <name>` removes
-that phone: it can no longer reach Mercury, and a connection it has open is
-closed at once.
+**`/phone unpair`** lists the paired phones by their Tailscale names.
+`/phone unpair <name>` removes the whole phone. All of its open connections
+close at once, and every browser on it needs the phone to be paired again.
 
 The pairing code is shown in the window only. It is not written into the
 session's history, into any file, or into anything sent to a model.

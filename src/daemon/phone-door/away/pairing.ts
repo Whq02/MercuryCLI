@@ -18,16 +18,24 @@ const phones = z.array(z.object({
   push: subscription.optional(),
   origin: z.string(),
   login: z.string().nullable(),
+  node: z.object({ id: z.string().regex(/^[a-f0-9]{64}$/), name: z.string().regex(/^[a-z0-9-]{1,63}$/) }).optional(),
   digest: z.string().regex(/^[a-f0-9]{64}$/),
 }))
 
 type Phone = z.infer<typeof phones>[number]
-export type PairedPhone = { readonly device: DeviceId; readonly pairedAt: string; readonly by: 'code' | 'tailscale' }
-const listed = ({ device, pairedAt, login }: Phone): PairedPhone => ({ device, pairedAt, by: login === null ? 'code' : 'tailscale' })
+export type PairedPhone = { readonly device: DeviceId; readonly name: string; readonly pairedAt: string; readonly by: 'code' | 'tailscale' }
+function listed(phones: readonly Phone[]): PairedPhone[] {
+  const labels = phones.map(phone => phone.node?.name ?? phone.device)
+  return phones.map(({ device, pairedAt, login, node }, index) => {
+    const label = labels[index]!
+    const name = labels.indexOf(label) === labels.lastIndexOf(label) ? label : `${label}:${device}`
+    return { device, name, pairedAt, by: node || login !== null ? 'tailscale' : 'code' }
+  })
+}
 const phonesIn = (folder: string) => phoneFile(folder, 'phones.json', value => phones.parse(value), [])
 
 export function pairedPhonesIn(folder: string): readonly PairedPhone[] {
-  return phonesIn(folder).get().map(listed)
+  return listed(phonesIn(folder).get())
 }
 
 export function unpairIn(folder: string, device: string): boolean {
@@ -37,23 +45,23 @@ export function unpairIn(folder: string, device: string): boolean {
   saved.set(kept)
   return true
 }
-type Identity = Pick<Phone, 'origin' | 'login'>
+type Identity = Pick<Phone, 'origin' | 'login' | 'node'>
 type Opening = { expires: number; digest: Buffer; wrong: number }
 const refused: Answer = { status: 403 }
 const challenge = (pair: 'code' | 'closed'): Answer => ({ status: 401, json: { pair } })
 
-export function pairPhones(door: Door) {
+export function pairPhones(door: Door, port = 443) {
   const saved = phonesIn(door.folder)
   door.paired(saved.get().length)
   const serving = serveReach(door, () => {
     for (const phone of saved.get()) if (phone.origin !== door.localOrigin) door.cut(phone.device)
-  })
+  }, port)
   let opening: Opening | null = null
   door.setUpFragment(async () => {
     opening = null
     const serve = await serving.refresh()
     const code = Array.from(randomBytes(12), byte => ALPHABET[byte & 31]).join('')
-    const expires = Date.now() + (saved.get().length === 0 ? 10 : 2) * 60_000
+    const expires = Date.now() + 10 * 60_000
     opening = { expires, digest: hash(code), wrong: 0 }
     const fragment = new URLSearchParams({ pair: code, expires: new Date(expires).toISOString() })
     if (serve) fragment.set('address', serve.address)
@@ -65,6 +73,12 @@ export function pairPhones(door: Door) {
     const serve = serving.current()
     const origin = asked.via === 'local' ? door.localOrigin : serve?.address
     if (!origin || asked.host !== new URL(origin).host || (asked.origin !== null && asked.origin !== origin)) return null
+    if (asked.via === 'serve' && serve?.kind === 'tcp') {
+      const peer = asked.device
+      if (!peer || peer.id === serve.id || (peer.login !== null && peer.login !== serve.login)) return null
+      return { origin, login: peer.login === null ? null : loginDigest(peer.login), node: { id: hash(peer.id).toString('hex'), name: peer.name } }
+    }
+    if (asked.device) return null
     if (asked.via === 'serve') {
       if (asked.header('tailscale-funnel-request') !== null) return null
       const peer = asked.header('x-forwarded-for')
@@ -75,6 +89,8 @@ export function pairPhones(door: Door) {
     if (asked.via !== 'serve' || login !== serve?.login) return null
     return { origin, login: loginDigest(login) }
   }
+
+  const pairedNode = (who: Identity) => who.node && saved.get().find(phone => phone.origin === who.origin && phone.login === who.login && phone.node?.id === who.node?.id)
 
   function missing(): Answer {
     if (!opening || Date.now() >= opening.expires) return challenge('closed')
@@ -97,8 +113,12 @@ export function pairPhones(door: Door) {
     if (asked.via === 'serve') {
       if (!await serving.confirmPairing()) return refused
       const fresh = identity(asked)
-      if (!fresh || fresh.login !== who.login || fresh.origin !== who.origin) return refused
+      if (!fresh || fresh.login !== who.login || fresh.origin !== who.origin || fresh.node?.id !== who.node?.id) return refused
       if (attempt !== opening || Date.now() >= attempt.expires) return missing()
+    }
+    if (pairedNode(who)) {
+      opening = null
+      return { status: 204 }
     }
     const requested = read.value.device
     const paired = saved.get().some(phone => phone.device === requested) ? randomUUID() as DeviceId : requested
@@ -112,10 +132,22 @@ export function pairPhones(door: Door) {
   function authenticated(asked: Asked): Phone | Answer {
     const who = identity(asked)
     if (!who) return refused
+    const known = pairedNode(who)
     const secret = asked.cookie(cookieName(asked.via))
-    if (!secret) return missing()
+    if (!secret) return known ?? missing()
     const digest = hash(secret)
-    return saved.get().find(phone => phone.origin === who.origin && phone.login === who.login && timingSafeEqual(digest, Buffer.from(phone.digest, 'hex'))) ?? missing()
+    const previous = saved.get().find(phone => !phone.node && phone.origin === who.origin && phone.login === who.login && timingSafeEqual(digest, Buffer.from(phone.digest, 'hex')))
+    if (!previous) return known ?? missing()
+    if (!who.node) return previous
+    if (known) {
+      saved.set(saved.get().filter(phone => phone !== previous))
+      door.cut(previous.device)
+      door.paired(saved.get().length)
+      return known
+    }
+    const bound = { ...previous, node: who.node }
+    saved.set(saved.get().map(phone => phone === previous ? bound : phone))
+    return bound
   }
   door.gate(asked => {
     const found = authenticated(asked)
@@ -130,7 +162,7 @@ export function pairPhones(door: Door) {
     if (asked.via === 'local') addresses.push(door.localOrigin)
     return { status: 200, json: { addresses } }
   })
-  door.operatorAct('phones', () => ({ phones: saved.get().map(listed) }))
+  door.operatorAct('phones', () => ({ phones: listed(saved.get()) }))
   door.operatorAct('unpair', ({ device }) => {
     const found = saved.get().find(phone => phone.device === device)
     if (!found) return { removed: false }

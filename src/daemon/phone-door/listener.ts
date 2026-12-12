@@ -9,7 +9,6 @@ import { DOOR_HOST } from './place.ts'
 const REFUSED_LINGER_MS = 2000
 const JUDGED_AT_ONCE = 4
 const WAITING_AT_MOST = 32
-const BUSY = 'The phone’s door is busy judging other connections, so it did not take this one: try again in a moment.'
 
 export type Listener = {
   readonly port: number
@@ -24,6 +23,7 @@ type ListenerNeeds = {
 }
 
 export function refusalBytes(status: string, words: string): string {
+  if (status === '503 Service Unavailable') return `HTTP/1.1 ${status}\r\nRetry-After: 1\r\nContent-Length: 0\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n`
   const body = `${words}\n`
   return `HTTP/1.1 ${status}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: ${Buffer.byteLength(body)}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n${body}`
 }
@@ -71,7 +71,7 @@ export function openListener(needs: ListenerNeeds): Promise<Listener> {
     open.add(socket)
     socket.once('close', () => open.delete(socket))
     socket.on('error', () => socket.destroy())
-    if (judging >= JUDGED_AT_ONCE && waiting.length >= WAITING_AT_MOST) return refuse(socket, '503 Service Unavailable', BUSY)
+    if (judging >= JUDGED_AT_ONCE && waiting.length >= WAITING_AT_MOST) return refuse(socket, '503 Service Unavailable', 'the door is busy')
     const judged = await judgedInTurn(port, socket.remotePort ?? 0)
     if (socket.destroyed) return
     if (!judged.admit) return refuse(socket, '403 Forbidden', judged.words)

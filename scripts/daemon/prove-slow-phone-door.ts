@@ -26,7 +26,7 @@ import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
 import { startFixtureApi, type ScriptedTurn } from '../lib/fixtureApi.ts'
 import { nextBuild } from '../lib/nextBuild.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
-import { type StandInTailscale, standInTailscale, type TailscaleShape } from '../lib/standInTailscale.ts'
+import { type StandInPeer, type StandInTailscale, standInTailscale, type TailscaleShape } from '../lib/standInTailscale.ts'
 import { untilAsync } from '../lib/untilAsync.ts'
 
 const HINT = 'the phone’s door is src/daemon/phone-door/: the listener, the judge of each connection (fence.ts over controlGate.ts standingOfPeer), the requests, the machine and the directory; the daemon keeps it in src/daemon/run/phoneDoor.ts, and /phone reaches it through the verb phone-door'
@@ -72,7 +72,7 @@ fs.writeFileSync(out, JSON.stringify({
 return 'KNOCKED'
 }`
 
-type Answered = { status: number; body: string }
+type Answered = { status: number; body: string; retry?: boolean }
 type Knocked = { list: Answered; socket: Answered }
 type DoorReply = { ok?: boolean; error?: string; result?: unknown; door?: { state: 'open' | 'closed'; address?: string; appTakenAt?: string | null; setUp?: string; leftBehind?: string[]; stopped?: string[]; unanswered?: string[]; heldElsewhere?: number } }
 
@@ -119,7 +119,7 @@ function asked(port: number, host: string, path = '/'): Promise<Answered> {
       .setEncoding('utf8')
       .on('data', text => (heard += text))
       .on('error', error => (heard ||= String(error)))
-      .on('close', () => done({ status: Number(/^HTTP\/1\.1 (\d+)/.exec(heard)?.[1] ?? 0), body: heard.slice(heard.indexOf('\r\n\r\n') + 4) }))
+      .on('close', () => done({ status: Number(/^HTTP\/1\.1 (\d+)/.exec(heard)?.[1] ?? 0), body: heard.slice(heard.indexOf('\r\n\r\n') + 4), retry: /\r\nRetry-After: 1\r\n/i.test(heard) }))
   })
 }
 
@@ -136,10 +136,10 @@ type Phone = {
 const phones: Phone[] = []
 let cookie: string | null = null
 
-function phone(origin: string, sentOrigin: string | null = origin, sentCookie: string | null = cookie): Phone {
+function phone(origin: string, sentOrigin: string | null = origin, sentCookie: string | null = cookie, host?: string, login?: string): Phone {
   const frames: MachineFrame[] = []
   const faults: string[] = []
-  const socket = new WebSocket(`${origin.replace(/^http/, 'ws')}/door`, { ...(sentOrigin === null ? {} : { origin: sentOrigin }), ...(sentCookie === null ? {} : { headers: { Cookie: sentCookie } }) })
+  const socket = new WebSocket(`${origin.replace(/^http/, 'ws')}/door`, { ...(sentOrigin === null ? {} : { origin: sentOrigin }), headers: { ...(sentCookie === null ? {} : { Cookie: sentCookie }), ...(host ? { Host: host } : {}), ...(login ? { 'Tailscale-User-Login': login } : {}) } })
   const queued: string[] = []
   const opened = new Promise<void>(done => socket.on('open', () => done()))
   socket.on('open', () => {
@@ -339,37 +339,63 @@ async function awayChecks({origin,home,away,chat,session,setUp,act,check}: {
   check: (label:string, ok:boolean, detail?:string) => void
 }) {
   const serve = await act('serve-on') as {state?:string;address?:string}
-  check('the stand-in serves only the private address with the door as its proxy', serve?.state === 'on' && serve.address === away.address && existsSync(away.proxy) && readFileSync(away.proxy, 'utf8').includes(origin))
+  check('the stand-in serves only the private address with the door as its proxy', serve?.state === 'on' && serve.address === away.address && existsSync(away.proxy) && readFileSync(away.proxy, 'utf8').includes(new URL(origin).host) && readFileSync(away.proxy, 'utf8').includes('TerminateTLS'))
   const invitation = new URLSearchParams(new URL(await setUp()).hash.slice(1))
   const host = new URL(away.address).host
   if (serve?.state !== 'on') return
-  const remote = (login: string, ip: string, code = invitation.get('pair')) => fetch(origin + PAIRING_PATH, { method:'POST',headers:{Host:host, Origin:away.address, 'Content-Type':'application/json','Tailscale-User-Login':login,'X-Forwarded-For':ip},body:JSON.stringify({device:'second',code}) })
-  check('another login and this machine coming back through Serve cannot redeem the code', (await remote('guest@example.test','100.64.0.2')).status === 403 && (await remote('owner@example.test','100.64.0.1')).status === 403)
-  const calls = () => away.tailscale.calls()
-  const before = calls()
-  const wrong = await remote('owner@example.test', '100.64.0.2', 'wrong')
-  check('a wrong code starts no Tailscale command', wrong.status === 401 && calls() === before)
+  const remote = (peer: StandInPeer, code = invitation.get('pair')) => {
+    away.tailscale.present(peer)
+    return fetch(origin + PAIRING_PATH, { method:'POST', keepalive: false, headers:{Host:host, Origin:away.address, Connection: 'close', 'Content-Type':'application/json'}, body:JSON.stringify({device:'second',code}) })
+  }
+  const browser = (peer: StandInPeer, sent: Record<string, string> = {}) => {
+    away.tailscale.present(peer)
+    return fetch(origin + PAIRING_PATH, { keepalive: false, headers: { Host: host, Origin: away.address, Connection: 'close', ...sent } })
+  }
+  check('another login cannot redeem the code', (await remote('guest')).status === 403)
+  const own = await remote('self')
+  check('this computer identified by its own stable ID is told only to open the address on the phone', own.status === 403 && (await own.text()).trim() === 'Open this address on your phone.')
+  const delayed = await browser('timeout')
+  check('an identity lookup that does not answer gets an empty retry reply', delayed.status === 503 && delayed.headers.get('retry-after') === '1' && await delayed.text() === '')
+  check('without a vouched peer the Serve address refuses even plausible headers', (await browser('none', { 'Tailscale-User-Login':'owner@example.test', 'X-Forwarded-For':'100.64.0.2' })).status === 403 && (await browser('unreadable')).status === 403)
+  away.tailscale.present('timeout')
+  const page = await fetch(origin + '/', { keepalive: false, headers: { Host: host, 'Sec-Fetch-Dest': 'document', Accept: 'text/html', Connection: 'close' } })
+  const retryWords = await page.text()
+  check('a document timeout shows one manual retry without a redirect or automatic loop', page.status === 503 && retryWords.includes('Try again') && retryWords.includes('location.reload()') && !retryWords.includes('refresh'))
+  const notAttempted = await remote('timeout')
+  const before = away.tailscale.calls()
+  const firstLook = performance.now()
+  const wrong = await remote('one', 'wrong')
+  const withFence = Math.round(performance.now() - firstLook)
+  check('a wrong code starts no reach check after the connection is judged', wrong.status === 401 && away.tailscale.calls() === before)
   writeFileSync(away.proxy, 'null')
   writeFileSync(away.proxy + '.slow', 'yes')
   const publishing = act('serve-on')
   const waiting = await untilAsync(() => existsSync(away.proxy + '.started'), WAIT_MS, 25)
   const start = performance.now()
-  const redeemed = await remote('owner@example.test','100.64.0.2')
+  const redeemed = await remote('one')
   const ms = Math.round(performance.now() - start)
   const verified = existsSync(away.proxy + '.verified')
   writeFileSync(away.proxy + '.resume', 'go')
   await publishing
   check(`pairing reads back the private mapping within 2 s despite a pending serve-on (${ms} ms)`, waiting && verified && redeemed.status === 204 && ms < 2000)
-  check('the owner with the code pairs through Serve once', invitation.get('address') === away.address && redeemed.status === 204 && (await remote('owner@example.test','100.64.0.2')).status === 401)
+  check(`a timed-out pairing POST never spends the code (one complete stand-in connection including the fence: ${withFence} ms)`, notAttempted.status === 503 && notAttempted.headers.get('retry-after') === '1' && await notAttempted.text() === '' && redeemed.status === 204)
+  check('the owner with the code pairs through Serve once', invitation.get('address') === away.address && redeemed.status === 204 && (await remote('one')).status === 401)
+  if (redeemed.status !== 204) return
   const set = redeemed.headers.get('set-cookie') ?? ''
   check('Serve keeps a host-only secure cookie', set.startsWith('__Host-mercury-phone=') && !set.includes('Domain=') && ['Secure', 'HttpOnly', 'SameSite=Strict', 'Path=/'].every(part => set.includes(part)))
   const remoteCookie = set.split(';')[0]!
-  check('only the local name admits its cookie on loopback', (await fetch(origin + PAIRING_PATH, { headers: { Cookie: (cookie ?? '').replace('mercury-phone-local=', '__Host-mercury-phone=') } })).status === 401)
-  const headers = { Host:host,Origin:away.address,Cookie:remoteCookie,'Tailscale-User-Login':'owner@example.test' }
-  const wrongName = remoteCookie.replace('__Host-mercury-phone=', 'mercury-phone-local=')
-  check('only the Serve name admits its cookie over Serve', (await fetch(origin + PAIRING_PATH, { headers: { ...headers, Cookie: wrongName } })).status === 401)
-  const paired = await fetch(origin + PAIRING_PATH,{headers})
-  check('a copied cookie names its device without storage and stays bound to Serve', paired.status === 200 && (await paired.json() as {device:string}).device === 'second' && (await fetch(origin + PAIRING_PATH,{headers:{Cookie:remoteCookie}})).status === 401)
+  away.tailscale.present('none')
+  check('only the local name admits its cookie on loopback', (await fetch(origin + PAIRING_PATH, { keepalive: false, headers: { Connection: 'close', Cookie: (cookie ?? '').replace('mercury-phone-local=', '__Host-mercury-phone=') } })).status === 401)
+  check('a removed and re-added phone with the same name needs its own code', (await browser('rejoined', { Cookie: remoteCookie })).status === 401)
+  const other = await browser('two', { Cookie: remoteCookie })
+  const beforeIdentity = away.tailscale.peers().length
+  const anotherBrowser = await browser('one')
+  check('one accepted connection costs one lookup of its loopback peer', away.tailscale.peers().length === beforeIdentity + 1 && /^whois --json --proto=tcp 127[.]0[.]0[.]1:[0-9]+$/.test(away.tailscale.peers().at(-1) ?? ''))
+  check('a second browser on the paired node needs no code and another node has no place even with its cookie', anotherBrowser.status === 200 && (await anotherBrowser.json() as {device:string}).device === 'second' && other.status === 401)
+  away.tailscale.present('none')
+  check('the remote cookie cannot be used on loopback', (await fetch(origin + PAIRING_PATH,{keepalive:false,headers:{Cookie:remoteCookie,Connection:'close'}})).status === 401)
+  away.tailscale.present('one')
+  const headers = { Host:host,Origin:away.address,Connection:'close' }
   const reached = readJson(reach, await (await fetch(origin + REACH_PATH, {headers})).text(), 'reach')
   check('the remote page is told only the verified secure origin', reached.ok && reached.value.addresses.join() === away.address)
   if (!existsSync(away.report + '.ready')) throw new Error('The push stand-in did not start')
@@ -395,7 +421,17 @@ async function awayChecks({origin,home,away,chat,session,setUp,act,check}: {
   const elapsed = Math.round(performance.now() - announced)
   check(`the signed notification arrived within one second (${elapsed} ms) and decrypts to just the live chat and ask`, elapsed <= 1000 && JSON.stringify(packet) === JSON.stringify({ chat, ask: first }))
   check('only the newest ask follows an in-flight notification for this chat', JSON.stringify(await notice(2)) === JSON.stringify({ chat, ask: latest }) && !existsSync(away.report + 3))
+  const browsers = [phone(origin, away.address, null, host), phone(origin, away.address, null, host)]
+  for (const [index, browser] of browsers.entries()) browser.say(hello('browser-' + index, 'second'))
+  const welcomed = await Promise.all(browsers.map(browser => browser.heard('welcome')))
+  check('two browsers with no cookie are connected to one named phone', welcomed.every(Boolean) && JSON.stringify(await act('phones')).includes('phone-one'))
   check('unsubscribe and unpair cut further access', (await push('DELETE')).status === 204 && (await act('unpair',{device:'second'}) as {removed:boolean})?.removed === true && (await push('GET')).status === 401)
+  check('unpair ends both live browsers and neither can return', (await Promise.all(browsers.map(browser => browser.closed()))).every(end => end.code !== 0) && (await browser('one')).status === 401)
+  away.tailscale.present('none')
+  const taggedCode = new URLSearchParams(new URL(await setUp()).hash.slice(1)).get('pair')
+  check('a tagged node pairs by code and its own stable ID, never by an absent login', (await remote('tagged', taggedCode)).status === 204 && (await browser('tagged')).status === 200 && (await browser('two')).status === 401)
+  await act('unpair', { device: 'second' })
+  away.tailscale.present('none')
   check('off removes only the owned proxy', (await act('serve-off') as {state:string})?.state === 'off' && !existsSync(away.proxy))
 }
 
@@ -930,7 +966,7 @@ try {
     for (let n = 0; n < 36; n++) void asked(busy.port, local).then(answer => (answers[n] = answer))
     await untilAsync(() => held.length === 4, WAIT_MS, 10)
     const beyond = await within(asked(busy.port, local), { status: 0, body: 'no answer' }, 5000)
-    check('with four connections being judged and thirty-two waiting, one more is ended at once and told the door is busy', beyond.status === 503 && beyond.body.includes('busy judging other connections') && answers.filter(answer => answer !== undefined).length === 0 && held.length === 4, JSON.stringify({ beyond, judging: held.length }))
+    check('with four connections being judged and thirty-two waiting, one more gets an empty retry reply at once', beyond.status === 503 && beyond.retry === true && beyond.body === '' && answers.filter(answer => answer !== undefined).length === 0 && held.length === 4, JSON.stringify({ beyond, judging: held.length }))
     const all = await untilAsync(() => {
       for (const done of held.splice(0)) done({ admit: false, words: 'judged' })
       return answers.filter(answer => answer?.status === 403).length === 36
@@ -1121,7 +1157,7 @@ try {
         new URLSearchParams(new URL(page).hash.slice(1)).get('pair') === firstCode &&
         new URLSearchParams(new URL(page).hash.slice(1)).get('address') === words.tailscale.address &&
         JSON.stringify(await standsAt(words.at, words, wordsPort)) === JSON.stringify({ state: 'open', listens: true, on: true }) &&
-        (readFileSync(words.tailscale.proxy, 'utf8').includes(wordsAt)) &&
+        (readFileSync(words.tailscale.proxy, 'utf8').includes(new URL(wordsAt).host)) &&
         (fileOf(words.at, 'door.json') ?? '').includes('agreedAt":"'),
       JSON.stringify({ turnedOn, page }),
     )
@@ -1147,7 +1183,14 @@ try {
     const refreshed = await snapshot()
     const lookedFrom = words.tailscale.calls()
     const reachedAgain = typed('', words.at)
-    const overServe = () => fetch(wordsAt + PAIRING_PATH, { headers: { Host: new URL(words.tailscale.address).host } })
+    const overServe = async () => {
+      words.tailscale.present('one')
+      try {
+        return await fetch(wordsAt + PAIRING_PATH, { keepalive: false, headers: { Host: new URL(words.tailscale.address).host, Connection: 'close' } })
+      } finally {
+        words.tailscale.present('none')
+      }
+    }
     const admittedAgain = await overServe()
     const glance = async (who = words as GateDaemon) => (await ask(who.sock, { proto: PROTO, auth: who.key, op: 'phone-door', do: 'act', name: 'serve-glance' }) as DoorReply).result as { at: number; reach: string } | undefined
     const readOnly = () => words.tailscale.asked().slice(lookedFrom).every(call => call === 'status --json' || call === 'serve status --json')
@@ -1198,9 +1241,9 @@ try {
       JSON.stringify({ pairedSaid, stale: stale.status, fresh: fresh.status }),
     )
     const blind = typed('pair', words.at, NO_BROWSER)
-    const blindCode = codeIn(blind, 2)
+    const blindCode = codeIn(blind)
     check(
-      'with no browser to open, /phone pair gives the set-up link with its code in it, and the code in groups of four, good for 2 minutes now that a phone is paired',
+      'with no browser to open, /phone pair gives the set-up link with its code in it, and the code in groups of four, good for ten minutes even with a phone paired',
       blind.split('\n')[0] === 'A new pairing code is ready, and the one before no longer works.' &&
         (blind.split('\n')[1] ?? '').startsWith(`Open this link in a browser on this computer to pair a phone: ${wordsAt}/install.html#pair=${blindCode}&`) &&
         blindCode.length === 12,
@@ -1208,7 +1251,7 @@ try {
     )
     words.tailscale.become('stopped')
     const unreached = typed('pair', words.at)
-    const unreachedCode = codeIn(unreached, 2)
+    const unreachedCode = codeIn(unreached)
     words.tailscale.become('running')
     check(
       '/phone pair while the door cannot be reached: it still makes a new code, and says the phone cannot reach Mercury right now and how to find out why',
@@ -1216,9 +1259,9 @@ try {
       unreached,
     )
     const files = (dir: string): string[] => (existsSync(dir) ? readdirSync(dir, { withFileTypes: true }).flatMap(entry => (entry.isDirectory() ? files(join(dir, entry.name)) : entry.isFile() ? [join(dir, entry.name)] : [])) : [])
-    const codes = [firstCode, codeBefore, secondCode, blindCode, unreachedCode].flatMap(code => [code, code.match(/.{4}/g)!.join(' ')])
-    const holding = files(join(words.at, 'home')).filter(path => codes.some(code => readFileSync(path).includes(code)))
-    const toModel = fixture.requests.filter(request => codes.some(code => JSON.stringify(request).includes(code)))
+    const codes = [firstCode, codeBefore, secondCode, blindCode, unreachedCode].flatMap(code => [code, code.match(/.{4}/g)?.join(' ') ?? ''])
+    const holding = files(join(words.at, 'home')).filter(path => codes.some(code => code !== '' && readFileSync(path).includes(code)))
+    const toModel = fixture.requests.filter(request => codes.some(code => code !== '' && JSON.stringify(request).includes(code)))
     check('no pairing code is in any file under the home, nor in anything sent to a model', codes.length === 10 && holding.length === 0 && toModel.length === 0, JSON.stringify({ holding, toModel: toModel.length }))
 
     const listedSaid = typed('unpair', words.at)
@@ -1263,6 +1306,9 @@ try {
     await stopGateDaemon(words)
     const oldFile = join(words.home, 'daemon', 'phone-door', 'away', 'serve.json')
     const old = JSON.stringify({ address: words.tailscale.address, target: wordsAt })
+    const oldHost = new URL(words.tailscale.address).host
+    const legacyMapping = JSON.stringify({ TCP: { 443: { HTTPS: true } }, Web: { [`${oldHost}:443`]: { Handlers: { '/': { Proxy: wordsAt } } } } })
+    writeFileSync(words.tailscale.proxy, legacyMapping)
     writeFileSync(oldFile, old)
     const restarted = await startGateDaemon(words.at, words.env as Record<string, string>)
     idlers.push(restarted)
@@ -1272,9 +1318,35 @@ try {
     const wrongSeen = await glance(restarted)
     check('a two-field home reopens green, remembers the login without writing it and never accepts a different one on a look', green && wrongSeen?.reach === 'unreachable' && wrongUser.includes('different account') && !wrongUser.includes('can reach Mercury at') && readFileSync(oldFile, 'utf8') === old, wrongUser)
     words.tailscale.become('running')
+    const oldHeaders = { Host: oldHost, Origin: words.tailscale.address, Connection: 'close', 'Tailscale-User-Login':'owner@example.test' }
+    const oldCode = codeIn(typed('pair', words.at))
+    const oldResponse = await fetch(wordsAt + PAIRING_PATH, { method: 'POST', headers: { ...oldHeaders, 'Content-Type': 'application/json' }, body: JSON.stringify({ device: 'old-mobile', code: oldCode }) })
+    const oldCookie = (oldResponse.headers.get('set-cookie') ?? '').split(';')[0]!
+    const legacyGet = (withCookie: boolean) => fetch(wordsAt + PAIRING_PATH, { keepalive: false, headers: { ...oldHeaders, ...(withCookie ? { Cookie: oldCookie } : {}) } })
+    check('the earlier HTTPS handler still requires its cookie until an explicit on', oldResponse.status === 204 && (await legacyGet(false)).status === 401 && (await legacyGet(true)).status === 200)
+    writeFileSync(words.tailscale.proxy + '.no-tcp', 'yes')
+    typed('on', words.at)
+    check('a failed move to TCP restores the old private handler and its cookie', readFileSync(words.tailscale.proxy, 'utf8') === legacyMapping && (await legacyGet(true)).status === 200)
+    unlinkSync(words.tailscale.proxy + '.no-tcp')
+    const beforeMove = phone(wordsAt, words.tailscale.address, oldCookie, oldHost, 'owner@example.test')
+    beforeMove.say(hello('before-move', 'old-mobile'))
+    const wasConnected = await beforeMove.heard('welcome')
     const newOn = typed('on', words.at)
+    const oldClosed = await beforeMove.closed()
     const upgraded = readFileSync(oldFile, 'utf8')
     check('the next explicit /phone on adds just the login digest to the mapping', newOn.startsWith('Your phone can reach Mercury now') && upgraded.includes(createHash('sha256').update('owner@example.test').digest('hex')) && !upgraded.includes('owner@example.test'))
+    words.tailscale.present('one')
+    const unknown = await legacyGet(false)
+    const bound = await legacyGet(true)
+    const secondBrowser = await legacyGet(false)
+    const rejoined = phone(wordsAt, words.tailscale.address, null, oldHost)
+    rejoined.say(hello('after-move', 'old-mobile'))
+    check('a connected phone returns without a new code after the move', wasConnected !== undefined && oldClosed.code !== 0 && await rejoined.heard('welcome') !== undefined)
+    words.tailscale.present('two')
+    const rebound = await legacyGet(true)
+    words.tailscale.present('none')
+    check('the old cookie binds its node only once and then another browser is paired', unknown.status === 401 && bound.status === 200 && secondBrowser.status === 200 && rebound.status === 401 && readFileSync(words.tailscale.proxy, 'utf8').includes('TerminateTLS'))
+    check('the list gives the Tailscale name once and that name unpairs the node', typed('unpair', words.at).split('phone-one').length === 3 && typed('unpair phone-one', words.at).startsWith('Unpaired phone-one:'))
     await stopGateDaemon(restarted)
     writeFileSync(join(words.at, 'home', 'settings.json'), JSON.stringify({ phone: { port: movedPort, app } }))
     const wordsMoved = await startGateDaemon(words.at, words.env as Record<string, string>)

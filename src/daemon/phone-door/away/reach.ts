@@ -7,12 +7,14 @@ import { execFileNoThrowWithCwd } from '../../../platform/processes/execFileNoTh
 import { resolveExecutable } from '../../../platform/processes/which.js'
 import { flagEnv } from '../../../platform/substrate/flagRegistry.js'
 import { PHONE_GLANCE_MS, PHONE_IDLE_MS, type PhoneGlance } from '../glance.ts'
-import type { Door } from '../seam.ts'
+import type { Door, Forwarder } from '../seam.ts'
 import { phoneFile } from './state.ts'
 
-type Serve = { address: string; login: string; addresses: readonly string[] }
+type Handler = 'web' | 'tcp'
+type Self = { address: string; login: string; addresses: readonly string[]; id?: string }
+type Serve = Self & { kind: Handler }
 export type TailscaleLack = 'app' | 'running' | 'sign-in' | 'names' | 'fenced'
-type Status = { state: 'off' | 'on' | 'busy' | 'unavailable' | 'consent' | 'lacking'; address?: string; reason?: string; consent?: string; lacks?: TailscaleLack }
+type Status = { state: 'off' | 'on' | 'busy' | 'unavailable' | 'consent' | 'lacking' | 'lost'; address?: string; reason?: string; consent?: string; lacks?: TailscaleLack }
 
 function reachAtGlance(status: Status): PhoneGlance['reach'] {
   if (status.state === 'on') return 'ready'
@@ -27,15 +29,15 @@ class TailscaleLacking extends Error {
 }
 
 const MAC_APP_CLI = '/Applications/Tailscale.app/Contents/MacOS/Tailscale'
-const owned = z.object({ login: z.string().regex(/^[a-f0-9]{64}$/).optional(), address: z.string().regex(/^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.ts\.net$/), target: z.string().regex(/^http:\/\/127\.0\.0\.1:\d+$/) }).nullable()
+const owned = z.object({ kind: z.literal('tcp').optional(), login: z.string().regex(/^[a-f0-9]{64}$/).optional(), address: z.string().regex(/^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.ts\.net(?::[0-9]+)?$/), target: z.string().regex(/^http:\/\/127\.0\.0\.1:\d+$/) }).nullable()
 const machine = z.object({
   BackendState: z.literal('Running'),
-  Self: z.object({ DNSName: z.string(), UserID: z.int().positive(), TailscaleIPs: z.array(z.string()) }),
+  Self: z.object({ ID: z.string().min(1).optional(), DNSName: z.string(), UserID: z.int().positive(), TailscaleIPs: z.array(z.string()) }),
   User: z.record(z.string(), z.object({ LoginName: z.string() })),
 })
 const ports = z.object({
-  TCP: z.record(z.string(), z.object({ HTTPS: z.boolean().optional() })).optional(),
-  Web: z.record(z.string(), z.object({ Handlers: z.record(z.string(), z.object({ Proxy: z.string().optional() })) })).optional(),
+  TCP: z.record(z.string(), z.looseObject({ HTTPS: z.boolean().optional(), TCPForward: z.string().optional(), TerminateTLS: z.string().optional() })).optional(),
+  Web: z.record(z.string(), z.object({ Handlers: z.record(z.string(), z.looseObject({ Proxy: z.string().optional() })) })).optional(),
   AllowFunnel: z.record(z.string(), z.boolean()).optional(),
 })
 const config = ports.extend({ Foreground: z.record(z.string(), ports).optional() }).nullable()
@@ -74,7 +76,7 @@ async function status(args: string[]): Promise<unknown> {
 
 const SIGNED_OUT = new Set(['NeedsLogin', 'NeedsMachineAuth', 'NoState'])
 
-async function self(): Promise<Serve> {
+async function self(port: number): Promise<Self> {
   const read = await status([])
   const backend = typeof read === 'object' && read !== null ? (read as { BackendState?: unknown }).BackendState : undefined
   if (typeof backend === 'string' && SIGNED_OUT.has(backend)) throw new TailscaleLacking('sign-in', 'Tailscale is not signed in.')
@@ -83,26 +85,56 @@ async function self(): Promise<Serve> {
   const dns = Self.DNSName.replace(/\.$/, '').toLowerCase()
   const login = User[Self.UserID]?.LoginName
   if (!login || !/^[a-z0-9-]+\.[a-z0-9-]+\.ts\.net$/.test(dns)) throw new TailscaleLacking('names', 'Tailscale gives this computer no name a phone can reach.')
-  return { address: `https://${dns}`, login, addresses: Self.TailscaleIPs }
+  return { address: `https://${dns}${port === 443 ? '' : `:${port}`}`, login, addresses: Self.TailscaleIPs, id: Self.ID }
 }
 
-async function mapping(address: string, target: string): Promise<'free' | 'matches' | 'busy'> {
+const who = z.object({
+  Node: z.object({ StableID: z.string().min(1), Name: z.string(), Tags: z.array(z.string().min(1)).nullish() }),
+  UserProfile: z.object({ LoginName: z.string() }).nullish(),
+})
+
+async function identify(sourcePort: number): Promise<Forwarder> {
+  if (!Number.isInteger(sourcePort) || sourcePort <= 0 || sourcePort > 65535) return 'refused'
+  try {
+    const reply = await run(['whois', '--json', '--proto=tcp', `127.0.0.1:${sourcePort}`])
+    if (reply.timedOut) return 'retry'
+    if (reply.code !== 0) return undefined
+    const { Node, UserProfile } = who.parse(JSON.parse(reply.stdout))
+    const name = Node.Name.split('.')[0]?.toLowerCase()
+    const login = Node.Tags?.length ? null : UserProfile?.LoginName
+    if (!name || !/^[a-z0-9-]{1,63}$/.test(name) || login === undefined || login === '') return 'refused'
+    return { id: Node.StableID, name, login }
+  } catch (error) {
+    passedOver(error)
+    return 'refused'
+  }
+}
+
+async function mapping(address: string, target: string): Promise<'free' | Handler | 'busy'> {
   const read = config.parse(await status(['serve']))
   if (!read) return 'free'
-  const host = `${new URL(address).hostname}:443`
-  const at443 = (name: string) => name.endsWith(':443')
-  const shared = (part: z.infer<typeof ports>) => Object.entries(part.AllowFunnel ?? {}).some(([name, on]) => on && at443(name))
-  const sites = (part: z.infer<typeof ports>) => Object.keys(part.Web ?? {}).filter(at443)
-  if (shared(read) || Object.values(read.Foreground ?? {}).some(part => shared(part) || part.TCP?.['443'] || sites(part).length)) return 'busy'
+  const url = new URL(address)
+  const port = url.port || '443'
+  const host = `${url.hostname}:${port}`
+  const here = (name: string) => name.endsWith(`:${port}`)
+  const shared = (part: z.infer<typeof ports>) => Object.entries(part.AllowFunnel ?? {}).some(([name, on]) => on && here(name))
+  const sites = (part: z.infer<typeof ports>) => Object.keys(part.Web ?? {}).filter(here)
+  if (shared(read) || Object.values(read.Foreground ?? {}).some(part => shared(part) || part.TCP?.[port] || sites(part).length)) return 'busy'
   const names = sites(read)
-  const tcp = read.TCP?.['443']
-  if (!tcp && names.length === 0) return 'free'
+  const tcp = read.TCP?.[port]
+  if (!tcp) return names.length === 0 ? 'free' : 'busy'
+  if (tcp.TerminateTLS === url.hostname && tcp.TCPForward === new URL(target).host && Object.keys(tcp).length === 2 && names.length === 0) return 'tcp'
   const handlers = read.Web?.[host]?.Handlers
-  if (!tcp?.HTTPS || names.length !== 1 || !handlers || Object.keys(handlers).length !== 1 || handlers['/']?.Proxy !== target) return 'busy'
-  return 'matches'
+  const root = handlers?.['/']
+  if (!tcp.HTTPS || Object.keys(tcp).length !== 1 || names.length !== 1 || !handlers || Object.keys(handlers).length !== 1 || root?.Proxy !== target || Object.keys(root).length !== 1) return 'busy'
+  return 'web'
 }
 
-const flags = ['serve', '--bg', '--https=443']
+function flags(kind: Handler, address: string, target: string): string[] {
+  const port = new URL(address).port || '443'
+  return kind === 'web' ? ['serve', '--bg', `--https=${port}`, target] : ['serve', '--bg', `--tls-terminated-tcp=${port}`, `tcp://${new URL(target).host}`]
+}
+
 const busy: Status = { state: 'busy', reason: 'Another service already uses this computer’s Tailscale address, so Mercury left its settings alone.' }
 const TAILSCALE_UNREAD = 'Check that Tailscale is installed, running and signed in, then type /phone on again.'
 const EARLIER_DOOR: Status = { state: 'busy', reason: 'Tailscale still points this computer’s address at an earlier phone door: type /phone off, then /phone on again.' }
@@ -114,9 +146,9 @@ async function removeMapping(saved: ReturnType<typeof savedMapping>): Promise<St
   const { address, target } = previous
   try {
     const current = await mapping(address, target)
-    if (current === 'busy') return { ...busy, reason: `Tailscale no longer points ${address} at the phone’s door, so Mercury left its settings alone.` }
-    if (current === 'matches') {
-      await run([...flags, target, 'off'])
+    if (current !== 'free' && current !== (previous.kind ?? 'web')) return { ...busy, reason: `Tailscale no longer points ${address} at the phone’s door, so Mercury left its settings alone.` }
+    if (current !== 'free') {
+      await run([...flags(current, address, target), 'off'])
       if (await mapping(address, target) !== 'free') return { state: 'unavailable', address }
     }
     saved.set(null)
@@ -140,20 +172,29 @@ export async function closePhoneReach(folder: string): Promise<string | void> {
 
 export const loginDigest = (login: string): string => createHash('sha256').update(login).digest('hex')
 
-export function serveReach(door: Door, disconnected: () => void) {
+export function serveReach(door: Door, disconnected: () => void, port: number) {
   const saved = savedMapping(door.folder)
   let active: Serve | null = null
   let removeOrigin: (() => void) | undefined
   const switchTo = (next: Serve | null) => {
-    if (active?.address === next?.address && active?.login === next?.login) {
+    if (active?.address === next?.address && active?.login === next?.login && active?.kind === next?.kind && active?.id === next?.id) {
       if (active && next) active.addresses = next.addresses
       return
     }
     removeOrigin?.()
     if (active) disconnected()
     active = next
-    removeOrigin = next ? door.ownOrigin(next.address) : undefined
+    removeOrigin = next ? door.ownOrigin(next.address, peer => next.kind === 'web'
+      ? peer === 'web'
+      : typeof peer === 'object' && next.id !== undefined && peer.id !== next.id && (peer.login === null || peer.login === next.login)) : undefined
   }
+  let transport: Handler | undefined = saved.get() ? saved.get()?.kind ?? 'web' : undefined
+  let localId: string | undefined
+  door.identifyForwarder(async sourcePort => {
+    if (transport !== 'tcp') return transport
+    const peer = await identify(sourcePort)
+    return typeof peer === 'object' && peer.id === localId ? 'self' : peer
+  })
   let owner = saved.get()?.login
   let enabled = saved.get() !== null
   let ended = false
@@ -165,27 +206,54 @@ export function serveReach(door: Door, disconnected: () => void) {
     if (action === 'off') return removeMapping(saved)
     const previous = saved.get()
     if (action === 'look' && (!enabled || !previous)) return { state: 'off' }
-    const node = await self()
+    const node = await self(port)
+    localId = node.id
     const login = loginDigest(node.login)
     if (previous && previous.address !== node.address) return { state: 'busy', reason: `Tailscale no longer points ${previous.address} at the phone’s door: type /phone off, then /phone on again.` }
-    if (owner && owner !== login) return { state: 'busy', reason: 'Tailscale is signed in to a different account: sign back in to the account you used for the phone.' }
+    if (owner && owner !== login) return { state: 'busy', reason: 'Tailscale is signed in to a different account: sign back in, or type /phone off and then /phone on to use the new account.' }
     const target = previous?.target ?? door.localOrigin
     const current = await mapping(node.address, target)
-    if (current === 'busy' || (current === 'matches' && !previous)) return busy
-    if (current === 'matches' && target !== door.localOrigin) return EARLIER_DOOR
-    if (current === 'free') {
-      if (action === 'look') return { state: 'unavailable', reason: 'Tailscale no longer publishes the phone’s address: type /phone on again.' }
-      const result = await run([...flags, door.localOrigin], 5000)
-      if (await mapping(node.address, door.localOrigin) !== 'matches') {
+    if (current !== 'free' && (!previous || current !== (previous.kind ?? 'web'))) return busy
+    if (current !== 'free' && target !== door.localOrigin) return EARLIER_DOOR
+    if (action === 'look' && current === 'free') return { state: 'lost', reason: 'Tailscale no longer publishes the phone’s address: type /phone on again.' }
+    if ((action === 'on' || current === 'tcp') && !node.id) return { state: 'unavailable', reason: TAILSCALE_UNREAD }
+    const webRemains = (): Status => {
+      transport = 'web'
+      switchTo({ ...node, kind: 'web' })
+      return { state: 'on', address: node.address, reason: 'The earlier address still works. Each browser needs its own code until Tailscale can identify the phone.' }
+    }
+    let kind: Handler = current === 'web' ? 'web' : 'tcp'
+    if (action === 'on' && current !== 'tcp') {
+      const address = node.address
+      const local = door.localOrigin
+      if (current === 'web') {
+        switchTo(null)
+        transport = undefined
+        await run([...flags('web', address, local), 'off'])
+        const left = await mapping(address, local)
+        if (left !== 'free') {
+          return left === 'web' ? webRemains() : busy
+        }
+      }
+      transport = 'tcp'
+      const result = await run(flags('tcp', address, local), 5000)
+      const published = await mapping(address, local)
+      if (published !== 'tcp') {
+        if (published === 'free' && current === 'web') {
+          await run(flags('web', address, local), 5000)
+          if (await mapping(address, local) === 'web') return webRemains()
+        }
         const consent = /https:\/\/(?:login|console)\.tailscale\.com\/[^\s]+/.exec(`${result.stdout}\n${result.stderr}`)?.[0]
         if (consent) return { state: 'consent', consent }
-        return { state: 'unavailable', reason: 'Tailscale did not publish the phone’s address: type /phone on again in a moment.' }
+        return published === 'busy' ? busy : { state: 'unavailable', reason: 'Tailscale did not publish the phone’s address: type /phone on again in a moment.' }
       }
+      kind = 'tcp'
     }
-    if (action === 'on' && (current === 'free' || !previous?.login)) saved.set({ address: node.address, target: door.localOrigin, login })
+    if (action === 'on' && (current !== 'tcp' || !previous?.login)) saved.set({ address: node.address, target: door.localOrigin, login, kind: 'tcp' })
+    transport = kind
     owner = login
     if (ended) return { state: 'off' }
-    switchTo(node)
+    switchTo({ ...node, kind })
     return { state: 'on', address: node.address }
   }
 
@@ -195,6 +263,7 @@ export function serveReach(door: Door, disconnected: () => void) {
       if (idle) stopTimeout(idle)
       if (action === 'off') {
         enabled = false
+        transport = undefined
         switchTo(null)
       }
       let state: Status
@@ -207,6 +276,7 @@ export function serveReach(door: Door, disconnected: () => void) {
           state = { state: 'unavailable', reason: TAILSCALE_UNREAD }
         }
       }
+      if (state.state === 'busy' || state.state === 'lost') switchTo(null)
       if (action === 'on') {
         enabled = saved.get() !== null
         if (state.state !== 'on') switchTo(null)
@@ -230,7 +300,6 @@ export function serveReach(door: Door, disconnected: () => void) {
     return last
   }
   door.operatorAct('serve-on', () => request('on'))
-  door.operatorAct('serve-status', () => request('look'))
   door.operatorAct('serve-look', () => request('look'))
   door.operatorAct('serve-glance', glance)
   door.operatorAct('serve-off', () => request('off'))
@@ -254,10 +323,10 @@ export function serveReach(door: Door, disconnected: () => void) {
   let checking: Promise<boolean> | undefined
   async function confirm(expected: Serve): Promise<boolean> {
     try {
-      const node = await self()
-      const same = node.address === expected.address && node.login === expected.login && await mapping(node.address, door.localOrigin) === 'matches'
+      const node = await self(port)
+      const same = node.address === expected.address && node.login === expected.login && node.id === expected.id && await mapping(node.address, door.localOrigin) === expected.kind
       if (active !== expected) return false
-      if (same) switchTo(node)
+      switchTo(same ? { ...node, kind: expected.kind } : null)
       return same
     } catch (error) {
       passedOver(error)
