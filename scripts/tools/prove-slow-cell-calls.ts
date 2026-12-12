@@ -216,6 +216,35 @@ try {
     check("the session's record keeps every call of both cells with its tool, target, outcome and time, which the model is not sent", kept.length === 2 && ofFailed !== undefined && ofFailed.map(call => `${call.tool} ${call.outcome}`).join(', ') === 'Read ok, Edit ok, Read ok, Edit ok, Read ok, Edit error' && ofFailed.every(call => Number.isInteger(call.ms) && call.ms >= 0) && !(failed?.said ?? '').includes('"ms"'), JSON.stringify(kept))
   }
   {
+    console.log('a cell that is cut says what it had done')
+    const check = claim('runCellOnce in src/tools/engines/eval-kernels/kernelManager.ts adds nestedCallsLine to the result of every cell that did not end well, the one whose kernel left while it was being interrupted among them')
+    const world = builtWorld()
+    const [spun, held] = ['spun.txt', 'held.txt'].map(name => join(project, name))
+    for (const path of [spun, held]) writeFileSync(path, 'old words\n')
+    const editThen = (path: string, then: string): string => `{ await read_file(${JSON.stringify(path)}); await tool.Edit({ file_path: ${JSON.stringify(path)}, old_string: 'old', new_string: 'new' }); ${then} }`
+    const listedIn = (said: string | undefined): string => said?.split('\n').find(line => line.startsWith('[note] nested calls (')) ?? ''
+
+    const [[limit]] = await toolVerdicts([{ calls: [{ name: 'Eval', input: { language: 'js', timeoutSeconds: 1, code: editThen(spun, 'for (;;) {}') } }] }], { cwd: project, argv: ['--sovereign'], world })
+    check('a cell that makes an edit and then never yields is ended at its time limit, and its result lists the edit', limit !== undefined && limit.refused && listedIn(limit.said) === `[note] nested calls (1, 0 failed): 1 Edit ${spun} ok`, listedIn(limit?.said) || limit?.said.slice(0, 600))
+
+    const [[died]] = await toolVerdicts([{ calls: [{ name: 'Eval', input: { language: 'js', code: `{ await tool.Read(${JSON.stringify({ file_path: notes })}); process.exit(3) }` } }] }], { cwd: project, argv: ['--sovereign'], world })
+    check('a cell whose kernel leaves in the middle of it, and again when it is run once more, lists the call it made', died !== undefined && died.refused && listedIn(died.said) === '[note] nested calls (1, 0 failed): 1 Read notes.txt ok', listedIn(died?.said) || died?.said.slice(0, 600))
+
+    const cut = await withFixtureRunner(
+      [{ kind: 'tool_use', id: 'cell-cut', name: 'Eval', input: { language: 'js', code: editThen(held, 'await new Promise(resolve => setTimeout(resolve, 30_000))') }, whenSaid: 'CUT: run it.' }],
+      async runner => {
+        await runner.prompt('CUT: run it.')
+        const edit = await runner.waitFor('the cell makes its edit', row => row.type === 'tool_call' && row.parent_call_id === 'cell-cut' && row.tool === 'Edit', 60_000)
+        await runner.waitFor('the edit ends', row => row.type === 'tool_result' && row.call_id === edit.call_id, 60_000)
+        await runner.request('turn/interrupt', {}, 10_000)
+        await runner.waitFor('the interrupted turn ends', row => row.type === 'outcome', 60_000)
+        return String(runner.rows.find(row => row.type === 'tool_result' && row.call_id === 'cell-cut')?.output ?? '')
+      },
+      { cwd: project, argv: ['--sovereign'], world },
+    )
+    check('a cell that makes an edit and is interrupted while it waits lists the edit', listedIn(cut) === `[note] nested calls (1, 0 failed): 1 Edit ${held} ok`, listedIn(cut) || cut.slice(0, 600))
+  }
+  {
     console.log('a new kernel says it is new')
     const check = claim('getOrSpawn in src/tools/engines/eval-kernels/kernelManager.ts says a kernel is fresh when evalCall in src/tools/eval/call.ts finds an earlier cell of that language in the conversation and no other note says why the kernel is new')
     const world = builtWorld()

@@ -626,6 +626,10 @@ async function runCellOnceOf(
   wall.pause()
 
   const runtimeMs = runtime.consumed()
+  const listNestedCalls = (): void => {
+    const line = nestedCallsLine(nested)
+    if (line !== null) annotations.push(line)
+  }
 
   if (end.kind === 'kernel-exit') {
     if (interruptRequested !== null) {
@@ -636,6 +640,7 @@ async function runCellOnceOf(
           : 'the kernel exited while being interrupted — it will be recreated on the next call',
       )
       annotations.push(cancelReasonNote(interruptRequested, timeoutSeconds))
+      listNestedCalls()
       return this.composeOutcome('cancelled', stdout, stderr, displays, displaysDropped, resultRepr, cellError, annotations, runtimeMs, bridgeMs, entry, cellId, samples)
     }
     if (retriesLeft > 0 && !abortSignal.aborted) {
@@ -649,6 +654,7 @@ async function runCellOnceOf(
         ? `the kernel died mid-cell (${end.signal ?? `exit ${end.code}`}) while the call was aborting — not retried`
         : `the kernel died mid-cell again (${end.signal ?? `exit ${end.code}`}) — giving up after one retry`,
     )
+    listNestedCalls()
     const outcome = this.composeOutcome('error', stdout, stderr, displays, displaysDropped, resultRepr, cellError ?? { name: 'KernelDied', value: `the kernel exited with ${end.signal ?? `code ${end.code}`}`, traceback: '' }, annotations, runtimeMs, bridgeMs, entry, cellId, samples)
     return outcome
   }
@@ -671,10 +677,7 @@ async function runCellOnceOf(
     annotations.push(...stateAfterFailure(input.language, cellError?.declared ?? [], cellError))
     annotations.push(...jsEnvironmentNotes(input.language, cellError))
   }
-  if (status !== 'ok' || nested.some(r => !r.ok)) {
-    const line = nestedCallsLine(nested)
-    if (line !== null) annotations.push(line)
-  }
+  if (status !== 'ok' || nested.some(r => !r.ok)) listNestedCalls()
   return this.composeOutcome(status, stdout, stderr, displays, displaysDropped, resultRepr, cellError, annotations, runtimeMs, bridgeMs, entry, cellId, samples)
 }
 
