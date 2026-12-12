@@ -96,7 +96,6 @@ fn the_wire_has_one_version_and_bounded_complete_frames() {
     assert!(receive(&vec![b'a'; FRAME_LIMIT + 1][..]).is_none());
 }
 
-#[cfg(target_os = "macos")]
 #[test]
 fn the_same_stop_pixel_survives_opening_sending_and_closing() {
     platform::frame(|| {
@@ -199,4 +198,17 @@ fn refusing_a_line_preserves_its_exact_text_and_the_draft() {
     assert!(s.pending.is_none());
     s.request(Request::Refused { id: 1 }, 0.3);
     assert_eq!(s.field.text, "a💬 b");
+}
+
+#[test]
+fn a_held_or_repeating_modifier_does_not_supply_half_a_pair() {
+    for events in [vec![(true, 0.), (false, 0.4)], vec![(true, 0.), (true, 0.35), (true, 0.38), (false, 0.4)]] {
+        let mut s = scene();
+        s.trigger = ui::Trigger::Control;
+        for (pressed, at) in events.into_iter().chain([(true, 0.5), (false, 0.56)]) {
+            s.input(true, Input::Modifier(ui::Trigger::Control, 162, pressed), at);
+        }
+        assert!(!s.open);
+        assert!(s.events.is_empty());
+    }
 }

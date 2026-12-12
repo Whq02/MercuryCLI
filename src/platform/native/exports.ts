@@ -239,6 +239,7 @@ export const NATIVE_EXPORTS = {
       'recogniseText',
       'releaseAll',
       'requestPermissions',
+      'runCompanion',
       'scroll',
       'scrollToVisible',
       'setValue',

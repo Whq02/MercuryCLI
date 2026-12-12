@@ -128,6 +128,7 @@ impl Field {
 
 #[derive(Default)]
 struct Shortcut {
+    repeated: bool,
     down: Option<(u16, f64)>,
     first: Option<(u16, f64)>,
 }
@@ -136,10 +137,13 @@ impl Shortcut {
     fn pressed(&mut self, code: u16, down: bool, now: f64) -> bool {
         if down {
             if self.down.is_some() {
-                *self = Self::default();
+                self.repeated = true;
+                self.first = None;
             } else {
                 self.down = Some((code, now));
             }
+        } else if self.repeated {
+            *self = Self::default();
         } else if self.down.take().is_some_and(|(key, t)| code == key && now - t <= 0.25) {
             if self.first.take().is_some_and(|(key, t)| key == code && now - t <= 0.36) {
                 return true;

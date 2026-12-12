@@ -505,7 +505,7 @@ fn display_at(x: f64, y: f64) -> Option<u32> {
 }
 
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 #[export]
 pub fn run_companion() -> Result<()> {
     mercury_companion::run().map_err(reason)

@@ -10,8 +10,10 @@ napi.workspace = true
 mercury_boundary.workspace = true
 png = "0.17"
 
-[target.'cfg(target_os = "macos")'.dependencies]
+[target.'cfg(any(target_os = "macos", windows))'.dependencies]
 mercury_companion = { path = "../companion" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
 libc.workspace = true
 objc2 = "0.6"
 objc2-foundation = "0.3"

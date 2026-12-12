@@ -128,6 +128,10 @@ impl Pane {
         self.origin
     }
 
+    pub fn unit(&self) -> f64 {
+        1.
+    }
+
     pub fn can_type(&self) -> bool {
         unsafe { CGPreflightListenEventAccess() && CGPreflightPostEventAccess() && AXIsProcessTrusted() }
     }

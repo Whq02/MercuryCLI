@@ -1,4 +1,4 @@
-#![cfg(target_os = "macos")]
+#![cfg(any(target_os = "macos", windows))]
 
 use serde::{Deserialize, Serialize};
 use std::io::{self, BufRead, Read, Write};
@@ -40,6 +40,10 @@ fn send(event: Event) -> io::Result<()> {
 mod mac;
 #[cfg(target_os = "macos")]
 use mac as platform;
+#[cfg(windows)]
+mod win;
+#[cfg(windows)]
+use win as platform;
 
 struct Frame {
     width: usize,
@@ -49,6 +53,11 @@ struct Frame {
 
 impl Frame {
     fn checker() -> Self {
+        const {
+            let first = if FIRST >> 16 < FIRST & 255 { FIRST >> 16 } else { FIRST & 255 };
+            let second = if SECOND >> 16 > SECOND & 255 { SECOND >> 16 } else { SECOND & 255 };
+            assert!(first >= ((FIRST >> 8) & 255) + MINIMUM && ((SECOND >> 8) & 255) >= second + MINIMUM);
+        }
         let width = CELL * COLUMNS;
         let height = CELL * ROWS;
         let pixels = (0..width * height)
@@ -69,13 +78,14 @@ fn start() -> io::Result<()> {
     };
     let mut pane = platform::Pane::new(work)?;
     let (width, height, _) = pane.display();
+    let unit = pane.unit();
     if width < 472. || height < 440. {
         return Err(io::Error::other("the work area is too small for the bar"));
     }
     let (left, top) = pane.origin();
     let checker = Frame::checker();
-    let x = left + ((width - checker.width as f64) / 2.).round();
-    let y = top + (height - 60.).round();
+    let x = left + ((width * unit - checker.width as f64) / 2.).round();
+    let y = top + ((height - 60.) * unit).round();
     send(Event::Ready { input: pane.can_type() })?;
     for protected in [false, true] {
         pane.check(&checker, x, y, protected)?;
@@ -94,6 +104,11 @@ fn start() -> io::Result<()> {
 #[cfg(target_os = "macos")]
 pub fn run() -> Result<(), String> {
     objc2::rc::autoreleasepool(|_| start()).map_err(|error| error.to_string())
+}
+
+#[cfg(windows)]
+pub fn run() -> Result<(), String> {
+    start().map_err(|error| error.to_string())
 }
 
 #[cfg(test)]
@@ -146,8 +161,8 @@ fn live(pane: &mut platform::Pane, scene: Scene) -> io::Result<()> {
                 Ok(mut request) => {
                     if let Request::Avoid { x, y } = &mut request {
                         let (left, top) = pane.origin();
-                        *x -= left;
-                        *y -= top;
+                        *x = (*x - left) / pane.unit();
+                        *y = (*y - top) / pane.unit();
                     }
                     if !scene.request(request, now) {
                         return Ok(());
