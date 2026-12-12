@@ -10,6 +10,7 @@ import { removeScratch } from '../lib/removeScratch.ts'
 import { encodeSeedTranscript } from '../lib/seedTranscript.ts'
 import { concourseWorkersPath } from '../../src/daemon/concourse-workers/store.ts'
 import { daemonDir as ownDaemonDir } from '../../src/daemon/control/controlSocket.ts'
+import { listObligations } from '../../src/crew/crewmates/obligations.ts'
 import { createActs } from '../../src/daemon/phone-door/chat/acts.ts'
 import { createProjection, type Logged } from '../../src/daemon/phone-door/chat/entries.ts'
 import { openLines } from '../../src/daemon/phone-door/chat/lines.ts'
@@ -1055,6 +1056,20 @@ try {
     'a cloud crewmate\'s confirmation raised while the daemon cannot tell stands the same way; judged with nobody attached it is refused as one refused at once, its card leaves the asks file, and the ask that a window settled still stands',
     refusedAtOnce.outcome === 'no-screen' && j(confirmingStood) === j({ cards: 1, told: null }) && j(confirmingTold) === j(refusedAtOnce) && cardsStanding() === 0 && j(standing()) === j(['toolu_window']),
     j({ refusedAtOnce, confirmingStood, confirmingTold, cards: cardsStanding(), standing: standing() }),
+  )
+
+  let looks = 0
+  const unknownThenAbsent = (): 'unknown' | 'absent' => (looks++ === 0 ? 'unknown' : 'absent')
+  const crossing = holdWorkerAsk('concourse-w7', { kind: 'tool', tool_use_id: 'toolu_crossing', tool_name: 'Write', input: { file_path: '/tmp/held.txt' }, agent_id: 'agent-1' }, undefined, 60_000, unknownThenAbsent)
+  const crossingTold = await toldSoFar(crossing)
+  const crossingLeft = leftSoFar().at(-1)
+  const itsObligation = async (): Promise<string> => (await listObligations({ scope: 'switchboard' })).find(held => held.ref === `permission:${crossingLeft?.requestId}`)?.status ?? 'none'
+  const settledBy = Date.now() + 5000
+  while ((await itsObligation()) !== 'withdrawn' && Date.now() < settledBy) await Bun.sleep(20)
+  check(
+    'an ask whose judgement comes in the very act of holding it (unknown when it was weighed, known absent a moment later, the table already knowing) is refused like the rest and leaves nothing open behind it: no ask in the asks file, and its obligation on the switchboard exists and is withdrawn',
+    looks === 2 && crossingTold?.outcome === 'deny' && j(crossingTold) === j(atOnce) && crossingLeft?.how === 'withdrawn' && !standing().includes('toolu_crossing') && (await itsObligation()) === 'withdrawn',
+    j({ looks, crossingTold, crossingLeft, standing: standing(), obligation: await itsObligation() }),
   )
 } finally {
   removeScratch(scratch)

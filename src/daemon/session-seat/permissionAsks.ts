@@ -421,7 +421,6 @@ export function holdWorkerAsk(
   })
   pending.set(requestId, ask)
   publishAsksFor(rec.sessionId, dir)
-  if (stood === 'unknown') whenClientPresenceIsKnown(now => judgeAsksHeldUnknown(presence(dir, now), dir))
   if (ask.agentId !== undefined) {
     ask.deadline = armInactivityDeadline({
       seam: `permission ask ${requestId} (${toolName} for ${short})`,
@@ -447,6 +446,7 @@ export function holdWorkerAsk(
       logForDebugging(`[daemon] permission-ask obligation write failed: ${err}`)
       return undefined
     })
+  if (stood === 'unknown') whenClientPresenceIsKnown(now => judgeAsksHeldUnknown(presence(dir, now), dir))
   return { answer, withdraw: cause => onWorkerAskWithdrawn(requestId, dir, cause) }
 }
 
