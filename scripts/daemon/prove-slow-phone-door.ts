@@ -1487,12 +1487,15 @@ try {
       await new Promise<void>(ready => other.listen(wordsPort, '127.0.0.1', ready))
       try {
         put(exact)
+        const blockedOn = typed('on', words.at)
         const busyPort = typed('off', words.at)
-        check('off leaves an exact-looking publication with another listener alone', busyPort.includes(`another program is listening on port ${wordsPort}`) && existsSync(words.tailscale.proxy), busyPort)
+        check('only on offers a remedy when another program is listening on the advertised port', blockedOn.includes(`Port ${wordsPort}`) && blockedOn.includes('type /phone on again') && busyPort.includes(`another program answers on port ${wordsPort}`) && busyPort.includes('still published') && !busyPort.includes('/phone') && existsSync(words.tailscale.proxy), busyPort)
       } finally {
         await new Promise<void>(closed => other.close(() => closed()))
       }
       const foreign: [string, unknown, string][] = [
+        ['web app', { TCP: { 443: { HTTPS: true } }, Web: { [`${hostname}:443`]: { Handlers: { '/': { Proxy: 'http://127.0.0.1:3000' } } } } }, 'tailscale serve --https=443 off'],
+        ['other foreground', { Foreground: { session: { TCP: { 443: { HTTPS: true } } } } }, 'foreground'],
         ['Funnel', { ...exact, AllowFunnel: { [`${hostname}:443`]: true } }, 'Funnel'],
         ['foreground', { Foreground: { session: exact } }, 'foreground'],
         ['mixed', { ...exact, Web: { [`${hostname}:443`]: { Handlers: { '/': { Proxy: wordsAt } } } } }, 'more than one'],
@@ -1502,8 +1505,12 @@ try {
         put(config)
         const start = words.tailscale.calls()
         const on = typed('on', words.at)
+        const beforeOff = words.tailscale.calls()
         const off = typed('off', words.at)
-        check(`on and off agree about ${kind}, give its own way out and change nothing`, on.includes(remedy) && off.includes(remedy) && words.tailscale.asked().slice(start).every(call => call.includes('status')) && readFileSync(words.tailscale.proxy, 'utf8') === JSON.stringify(config), `${on} / ${off}`)
+        const quiet = kind === 'foreground'
+          ? off.includes('still published') && off.includes('another service answers') && !off.includes('/phone') && !off.includes('Ctrl+C')
+          : off === 'The phone’s door is closed.'
+        check(`only on offers a way out for ${kind}; off reads once and leaves it alone`, on.includes(remedy) && quiet && words.tailscale.calls() === beforeOff + 1 && words.tailscale.asked().slice(start).every(call => call.includes('status')) && readFileSync(words.tailscale.proxy, 'utf8') === JSON.stringify(config), `${on} / ${off}`)
       }
       put(exact)
       const from = words.tailscale.calls()
