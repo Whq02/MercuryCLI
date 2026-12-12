@@ -1,7 +1,9 @@
 #!/usr/bin/env bun
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
+import * as fileSystem from 'node:fs'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs'
+import * as fileSystemPromises from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DIST, GATE_HINT, NODE, SESSION, ask, startGateDaemon, stopGateDaemon, type GateDaemon, type Reply } from '../lib/controlGateDaemon.ts'
@@ -9,6 +11,7 @@ import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
 import { startFixtureApi, type ScriptedTurn } from '../lib/fixtureApi.ts'
 import { noteProofSkip } from '../lib/captureDriver.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
+import { mock } from 'bun:test'
 
 const KNOCK = `async (target, out) => {
 const fs = require('node:fs'), net = require('node:net'), path = require('node:path')
@@ -27,8 +30,9 @@ const ask = () => new Promise(done => {
 }`
 
 const NO_PROCESS_HAS = 4_200_000
-const HISTORY_COSTS_AT_MOST_MS = 5
-const LEFT_OUT_ON_WINDOWS = 'six of its rows are not run on Windows. The four among the 5,000 records place a process by a record on disk, a tool shell’s record by the process group the shell leads and a session’s record by its child, and the row of a process a tool shell left running is placed by that process group: on Windows a file places no process and there are no process groups, and the process job of the session holds every process its shells start. The row of a runner whose daemon was killed is not staged on Windows: there the runner, its tool shells and the command were seen gone before the command could ask, and what ends them that fast there is not yet known. Elsewhere a runner outlives its daemon by at least 4 s, two missed checks of its daemon’s pid 4 s apart (src/daemon/concourse-workers/workerParentWatch.ts), and the row asks within that window. What runs on Windows: the cost row among the 5,000 records, and the rows of a bare mercury, of profile 2’s run, of another family’s run, of profile 2 taken off the list, and of the two flags with spaces and quotes'
+const JUDGEMENT_READS_SYNC = ['readFileSync', 'readdirSync', 'opendirSync', 'statSync', 'lstatSync', 'existsSync', 'accessSync', 'openSync', 'readlinkSync', 'realpathSync']
+const JUDGEMENT_READS_ASYNC = ['readFile', 'readdir', 'opendir', 'stat', 'lstat', 'access', 'open', 'readlink', 'realpath']
+const LEFT_OUT_ON_WINDOWS = 'six of its rows are not run on Windows. The four among the 5,000 records place a process by a record on disk, a tool shell’s record by the process group the shell leads and a session’s record by its child, and the row of a process a tool shell left running is placed by that process group: on Windows a file places no process and there are no process groups, and the process job of the session holds every process its shells start. The row of a runner whose daemon was killed has no scene on Windows: the daemon starts each runner without `detached` (spawnRunnerChild, src/daemon/runner-link/headlessRun.ts), and Node puts such a child in a job of its parent that ends when the parent ends, so a killed daemon takes its runner, the runner’s tool shells and their commands with it at once. Elsewhere a runner outlives its daemon by at least 4 s, two missed checks of its daemon’s pid 4 s apart (src/daemon/concourse-workers/workerParentWatch.ts), and the row asks within that window. What runs on Windows: the row of what one judgement reads among the 5,000 records, and the rows of a bare mercury, of profile 2’s run, of another family’s run, of profile 2 taken off the list, and of the two flags with spaces and quotes'
 
 const LEFT = `async (target, out, go) => {
 const fs = require('node:fs'), net = require('node:net'), path = require('node:path')
@@ -94,6 +98,35 @@ try {
   const asHome = process.env.MERCURY_CONFIG_DIR
   process.env.MERCURY_CONFIG_DIR = first
   const judged = (pid: number, startedAtMs: number) => judgePeer({ pid, startedAtMs }, () => undefined)
+  const touched: string[] = []
+  let counting = false
+  const counted = (module: object, names: readonly string[]): Record<string, unknown> =>
+    Object.fromEntries(
+      names.flatMap(name => {
+        const real = (module as Record<string, unknown>)[name]
+        if (typeof real !== 'function') return []
+        const read = (...args: unknown[]): unknown => {
+          if (counting) touched.push(`${name} ${String(args[0])}`)
+          return real(...args)
+        }
+        return [[name, Object.assign(read, real)]]
+      }),
+    )
+  const defaultOf = (module: object): object => (module as { default?: object }).default ?? {}
+  const readsSync = counted(fileSystem, JUDGEMENT_READS_SYNC)
+  const readsAsync = counted(fileSystemPromises, JUDGEMENT_READS_ASYNC)
+  mock.module('node:fs', () => ({ ...fileSystem, ...readsSync, default: { ...defaultOf(fileSystem), ...readsSync } }))
+  mock.module('node:fs/promises', () => ({ ...fileSystemPromises, ...readsAsync, default: { ...defaultOf(fileSystemPromises), ...readsAsync } }))
+  const readBy = async (): Promise<string[]> => {
+    touched.length = 0
+    counting = true
+    try {
+      await judged(peer.pid!, peerAt)
+    } finally {
+      counting = false
+    }
+    return [...touched]
+  }
   const medianMs = async (): Promise<number> => {
     const took: number[] = []
     for (let run = 0; run < 9; run++) {
@@ -105,10 +138,16 @@ try {
   }
   keep(20)
   await judged(peer.pid!, peerAt)
+  const readFew = await readBy()
   const few = await medianMs()
   keep(5000)
+  const readMany = await readBy()
   const many = await medianMs()
-  check(`one judgement in a family of three homes that hold 5,000 records each of sessions that ended costs no more than with 20 each, within ${HISTORY_COSTS_AT_MOST_MS} ms: ${few.toFixed(1)} ms with 20, ${many.toFixed(1)} ms with 5,000`, many <= few + HISTORY_COSTS_AT_MOST_MS, JSON.stringify({ few, many }))
+  check(
+    `one judgement in a family of three homes reads and lists the same ${readFew.length} paths whether each home holds 20 records of sessions that ended or 5,000, so what it costs does not grow with the history; it took ${few.toFixed(1)} ms with 20 and ${many.toFixed(1)} ms with 5,000 (figures, not judged)`,
+    readFew.length > 0 && JSON.stringify(readFew) === JSON.stringify(readMany),
+    JSON.stringify({ readFew: readFew.length, readMany: readMany.length, onlyWithMany: readMany.filter(path => !readFew.includes(path)).slice(0, 12), few, many }),
+  )
   if (process.platform !== 'win32') {
     const shell = holding(true)
     const shellAt = Date.now()
