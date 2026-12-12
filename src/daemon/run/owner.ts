@@ -51,10 +51,6 @@ async function parkedWithin(shorts: readonly string[], ms: number): Promise<void
   if (shorts.length > 0) await pollUntil(() => (stillToPark(shorts).length === 0 ? true : undefined), 100, ms, () => false)
 }
 
-type Leaving = { readonly holder: HolderThatLeft; readonly namesTheWorkItEnds: boolean }
-
-const A_WINDOW_LEFT: Leaving = { holder: WINDOW_CLOSED, namesTheWorkItEnds: false }
-
 function endWhatStillStands(shorts: readonly string[], by: string, roster: DaemonRunState['roster'], left: HolderThatLeft): void {
   for (const rec of stillToPark(shorts)) {
     const ended = parkConcourseSession(rec.sessionId, by, roster ?? undefined, undefined, { afterTurn: false, reason: left.stopped })
@@ -69,13 +65,12 @@ function whatNoWindowHolds(letGo: LetGo, gone: number | undefined): ConcourseWor
   return Object.values(readSessionWorkers()).filter(rec => rec.endedAt === undefined && rec.parkedAt === undefined && rec.stoppedAt === undefined && letGo(rec) && !heldByAWindow(rec, windows, gone))
 }
 
-async function stopWhatNoWindowHolds(state: DaemonRunState, by: string, letGo: LetGo, gone: number | undefined, leaving: Leaving): Promise<ConcourseWorkerRecordV1[]> {
+async function stopWhatNoWindowHolds(state: DaemonRunState, by: string, letGo: LetGo, gone: number | undefined, left: HolderThatLeft): Promise<ConcourseWorkerRecordV1[]> {
   const roster = state.roster
-  const left = leaving.holder
   const cut: ConcourseWorkerRecordV1[] = []
   const endedAtWork: ConcourseWorkerRecordV1[] = []
   for (const rec of whatNoWindowHolds(letGo, gone)) {
-    const atWork = leaving.namesTheWorkItEnds && sessionRunsWork(rec)
+    const atWork = sessionRunsWork(rec)
     const parked = parkConcourseSession(rec.sessionId, by, roster ?? undefined, undefined, atWork ? { reason: left.stopped } : undefined)
     if (parked.outcome === 'applied' && atWork) endedAtWork.push(rec)
     if (parked.outcome !== 'draining') continue
@@ -95,17 +90,17 @@ function aWindowWent(state: DaemonRunState, needs: OwnerNeeds, gone: number | un
   const standing = goings.get(gone)
   if (standing !== undefined) return standing
   const left = recordedWindow(gone)
-  const going = settleAfterAWindow(state, needs, gone, rec => heldByThatWindow(rec, left), signal, by, A_WINDOW_LEFT).finally(() => goings.delete(gone))
+  const going = settleAfterAWindow(state, needs, gone, rec => heldByThatWindow(rec, left), signal, by, WINDOW_CLOSED).finally(() => goings.delete(gone))
   goings.set(gone, going)
   return going
 }
 
-async function settleAfterAWindow(state: DaemonRunState, needs: OwnerNeeds, gone: number | undefined, letGo: LetGo, signal: string, by: string, leaving: Leaving): Promise<ConcourseWorkerRecordV1[]> {
-  const stopped = await stopWhatNoWindowHolds(state, by, letGo, gone, leaving)
+async function settleAfterAWindow(state: DaemonRunState, needs: OwnerNeeds, gone: number | undefined, letGo: LetGo, signal: string, by: string, left: HolderThatLeft): Promise<ConcourseWorkerRecordV1[]> {
+  const stopped = await stopWhatNoWindowHolds(state, by, letGo, gone, left)
   if (state.shuttingDown) return stopped
   const owner = state.currentOwnerPid
   if (state.persist || owner === null || (owner !== gone && isProcessAlive(owner))) return stopped
-  if (openWindows(gone).length === 0) stopped.push(...(await stopWhatNoWindowHolds(state, by, () => true, gone, leaving)))
+  if (openWindows(gone).length === 0) stopped.push(...(await stopWhatNoWindowHolds(state, by, () => true, gone, left)))
   if (state.shuttingDown) return stopped
   const next = nextLiveCockpitOwner(gone ?? null) ?? openWindows(gone)[0]?.pid
   if (next !== undefined) {
@@ -133,8 +128,8 @@ export async function thePhoneLetGo(state: DaemonRunState, needs: OwnerNeeds, wh
     for (const rec of whatNoWindowHolds(letGo, undefined)) parkConcourseSession(rec.sessionId, by, state.roster ?? undefined)
     return []
   }
-  const leaving: Leaving = { holder: why === 'unpaired' ? PHONE_UNPAIRED : PHONE_DOOR_CLOSED, namesTheWorkItEnds: true }
-  return state.planeServedByOther !== null ? stopWhatNoWindowHolds(state, by, letGo, undefined, leaving) : settleAfterAWindow(state, needs, undefined, letGo, signal, by, leaving)
+  const left = why === 'unpaired' ? PHONE_UNPAIRED : PHONE_DOOR_CLOSED
+  return state.planeServedByOther !== null ? stopWhatNoWindowHolds(state, by, letGo, undefined, left) : settleAfterAWindow(state, needs, undefined, letGo, signal, by, left)
 }
 
 export function windowLeaves(state: DaemonRunState, needs: OwnerNeeds, by: string): void {

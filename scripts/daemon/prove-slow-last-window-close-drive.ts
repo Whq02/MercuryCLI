@@ -44,13 +44,14 @@ const FIRST_PRESS = 'press ctrl+c again to close Mercury'
 const SECOND_PRESS = `${FIRST_PRESS} and stop 1 working session`
 const HINT = 'a leaving window tells the daemon once (tellDaemonTheWindowLeaves in src/daemon/switchboard/windowLeaves.ts) and the daemon stops what no open window on the project holds (stopWhatNoWindowHolds in src/daemon/run/owner.ts)'
 
-const SLEEP = { one: '300.0101', two: '300.0202', three: '6.0303', chat: '300.0404', timed: '300.0505' }
+const SLEEP = { one: '300.0101', two: '300.0202', three: '6.0303', chat: '300.0404', timed: '300.0505', left: '300.0606' }
 const INTERRUPTED_LINE = '[Request interrupted by user for tool use]'
 const TIMED = 'timed work zeta'
 const SCHEDULED = 'SCHEDULED-IT-IS-SET'
 const ASKED_FILE = 'asked-four.txt'
 const READ_THE_CUT = 'THE-MODEL-READ-THE-CUT'
 const KEPT = 'KEPT-THREE-FINISHED'
+const LEFT_RUNNING = 'LEFT-SIX-RUNNING'
 const CELL_DONE = 'CELL-FIVE-FINISHED'
 
 const turns: ScriptedTurn[] = [
@@ -64,6 +65,8 @@ const turns: ScriptedTurn[] = [
   { kind: 'tool_use', name: 'Bash', input: { command: `sleep ${SLEEP.three}`, description: 'the short command' }, whenSaid: 'keep three' },
   { kind: 'text', text: `${KEPT}: the command ended and I read its result.`, whenSaid: 'keep three' },
   { kind: 'tool_use', name: 'Bash', input: { command: `touch ${ASKED_FILE}`, description: 'the command that asks first' }, whenSaid: 'ask four' },
+  { kind: 'tool_use', name: 'Bash', input: { command: `sleep ${SLEEP.left}`, description: 'the command that outlasts its turn', run_in_background: true }, whenSaid: 'leave six' },
+  { kind: 'text', text: `${LEFT_RUNNING}: the command runs on.`, whenSaid: 'leave six' },
   { kind: 'tool_use', name: 'Eval', input: { language: 'py', code: 'print(6 * 7)' }, whenSaid: 'cell five' },
   { kind: 'text', text: `${CELL_DONE}: the cell ran.`, whenSaid: 'cell five' },
   handoffTurn(NOTE),
@@ -375,7 +378,15 @@ try {
   check('the command never ran', !existsSync(join(WORK, ASKED_FILE)))
   check('the daemon is still the same one, for the window that is open', alive(sharedDaemon) && daemonPid() === sharedDaemon, `daemon ${sharedDaemon} alive ${alive(sharedDaemon)}, now ${daemonPid()}`)
 
-  console.log('§7 a scheduled turn that no window holds, then the last window of all closes')
+  console.log('§7 a command that outlasts its turn, then the last window on its project closes')
+  const leaver = await openWindow('leave six')
+  check('the window starts, the turn ends and the command it started runs on', leaver !== null && (await until(() => transcriptOf(sessionSaid('leave six')).includes(LEFT_RUNNING) && running(SLEEP.left) > 0, 90_000)), `${running(SLEEP.left)} process(es) carry sleep ${SLEEP.left}`)
+  const leftSession = sessionSaid('leave six')
+  leaver?.close()
+  check('the command is gone within fifteen seconds of that close, and the daemon stays for the window that is open', (await until(() => running(SLEEP.left) === 0 && recordOf(leftSession)?.parkedAt !== undefined, 15_000)) && alive(sharedDaemon) && daemonPid() === sharedDaemon, `${running(SLEEP.left)} process(es) still carry sleep ${SLEEP.left}; ${parkOf(leftSession)}`)
+  check(`its record reads "${STOPPED}": work was stopped, though no turn was there to cut`, recordOf(leftSession)?.parkReason === STOPPED && !transcriptOf(leftSession).includes(CUT_LINE), parkOf(leftSession))
+
+  console.log('§8 a scheduled turn that no window holds, then the last window of all closes')
   check('the scheduled turn starts with no window on its project, and its command runs', (await until(() => running(SLEEP.timed) > 0, 200_000)) && recordOf(timedSession)?.parkedAt === undefined, parkOf(timedSession))
   const timedRunner = recordOf(timedSession)?.pid
   elsewhere?.close()
@@ -384,7 +395,7 @@ try {
   check('its last request is kept as the words that were scheduled, without the sentence Mercury puts before them', transcriptOf(timedSession).includes(`"lastPrompt":"${TIMED}"`), (/"lastPrompt":"[^"]{0,120}/.exec(transcriptOf(timedSession).slice(-6000)) ?? ['no last request in the transcript'])[0])
   check(`its record reads "${STOPPED}", and its transcript holds the cut as the model will read it`, recordOf(timedSession)?.parkReason === STOPPED && transcriptOf(timedSession).includes(CUT_RESULT) && transcriptOf(timedSession).includes(CUT_LINE), parkOf(timedSession))
 
-  console.log('§8 an idle session that ran an Eval cell: /handoff, the session it gives birth to, then /exit')
+  console.log('§9 an idle session that ran an Eval cell: /handoff, the session it gives birth to, then /exit')
   const cell = await driveWindow('cell', [
     awaited('Session Manager', '\x1b[B\x1b[B\x1b[B'),
     { afterPrevTicks: 2, data: '\r' },
@@ -425,7 +436,7 @@ try {
   check('within fifteen seconds nothing of it lives, whatever the session still held', await nothingOfItLives([recordOf(bornSession)?.pid, daemonPid()]), commandLines().filter(line => line.includes(SCRATCH)).join(' | ').slice(0, 400))
   check('its record reads parked, with no reason', recordOf(bornSession)?.parkedAt !== undefined && recordOf(bornSession)?.parkReason === undefined, parkOf(bornSession))
 
-  console.log('§9 a session that starts after work was done')
+  console.log('§10 a session that starts after work was done')
   const later = await driveWindow('later', [
     awaited('Session Manager', '\x1b[B\x1b[B\x1b[B'),
     { afterPrevTicks: 2, data: '\r' },
@@ -441,7 +452,7 @@ try {
   check('the session that left the note and the one born of it are both in the ledger as sessions that asked the model', typeof ledgerRow(cellSession)?.askedAt === 'string' && typeof ledgerRow(bornSession)?.askedAt === 'string', JSON.stringify([ledgerRow(cellSession)?.askedAt ?? null, ledgerRow(bornSession)?.askedAt ?? null]))
   check('it leaves by /exit, and within fifteen seconds nothing of it lives', later.endReason === 'eof' && (await nothingOfItLives([recordOf(sessionSaid('later words'))?.pid, daemonPid()])), `endReason ${later.endReason}`)
 
-  console.log('§10 the phone’s door open with a phone paired: the last window closes and the daemon stays; the phone unpaired, it leaves')
+  console.log('§11 the phone’s door open with a phone paired: the last window closes and the daemon stays; the phone unpaired, it leaves')
   const doorPort = await new Promise<number>(found => {
     const probe = net.createServer()
     probe.listen(0, '127.0.0.1', () => {
