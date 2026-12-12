@@ -207,7 +207,7 @@ const onlyThrough = (out: WayOut): Record<string, string> => ({ HTTPS_PROXY: out
 const hello = (life: string, device = 'proof-phone'): PhoneFrame => ({ kind: 'hello', wire: 1, device, life }) as PhoneFrame
 const saying = (op: string, chat: Chat['id'], words: string): PhoneFrame => ({ kind: 'say', op, chat, prompt: { type: 'prompt', id: randomUUID(), content: words, sent_at: new Date().toISOString() } }) as PhoneFrame
 
-type SessionRecord = { sessionId: string; workspaceId: string; parkedAt?: number; parkReason?: string; parkRequestedAt?: number; lastTurnSettledAt?: number; phoneHold?: { pid: number; letGo?: string } }
+type SessionRecord = { sessionId: string; workspaceId: string; parkedAt?: number; parkReason?: string; parkRequestedAt?: number; lastTurnSettledAt?: number; phoneHold?: { pid: number; letGo?: string }; phoneFace?: string }
 
 function recordIn(home: string, holds: (rec: SessionRecord) => boolean): SessionRecord | undefined {
   try {
@@ -1105,6 +1105,8 @@ try {
   check('hello is answered by welcome, then the directory, and every frame reads by the wire’s own reader', welcome?.wire === 1 && first.frames[0]?.kind === 'welcome' && first.frames[1]?.kind === 'directory' && first.faults.length === 0, JSON.stringify({ frames: first.frames.map(frame => frame.kind), faults: first.faults }))
   check('the directory lists the profile, its two folders by name, and each chat under the line it was started with', listed?.directory.profiles.length === 1 && listed.directory.profiles[0]!.folders.map(folder => folder.name).sort().join() === 'notes,work' && chatsOf(listed.directory).map(chat => chat.title).sort().join('|') === [FIRST_LINE, SECOND_LINE].sort().join('|'), JSON.stringify(listed?.directory))
   check('each chat’s id names its profile and its session', chatsOf(listed?.directory).every(chat => chatNameOf(chat.id)?.profile === 1 && (chatNameOf(chat.id)?.session.length ?? 0) > 0))
+  const faces = chatsOf(listed?.directory).map(chat => ({ shown: chat.face, kept: recordIn(home, rec => rec.sessionId === chatNameOf(chat.id)?.session)?.phoneFace }))
+  check('each chat the phone is shown has a face of its own, the one kept in the chat’s record', faces.length > 1 && new Set(faces.map(face => face.shown)).size === faces.length && faces.every(face => face.shown === face.kept), JSON.stringify(faces))
   const logins = listed?.directory.profiles[0]?.logins ?? []
   check(
     'the directory names the home’s one sign-in as a key, with the models a chat there may be set to, and every chat runs on a login it names',

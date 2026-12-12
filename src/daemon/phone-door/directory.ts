@@ -19,7 +19,7 @@ import { headBriefLabel } from '../../screen/concourse-model/olderChats.js'
 import { sessionTitleOf } from '../../screen/concourse-model/sessionNaming.js'
 import { workerTranscriptPath } from '../../screen/concourse-model/workerTranscript.js'
 import type { ConcourseWorkerRecordV1 } from '../concourse-workers/record.js'
-import { concourseWorkersPath, readSessionWorkers } from '../concourse-workers/store.js'
+import { concourseWorkersPath, readSessionWorkers, updateConcourseWorkers } from '../concourse-workers/store.js'
 import { ensureDirInDaemonHome } from '../control/daemonHome.js'
 import { withLocalModelsInUse } from './logins.ts'
 import { type ChatLogs, type ChatName, type ChatPlace, chatIdOf, type ListedFolder, type LiveAsk, liveAskOf, type ServedProfile } from './seam.ts'
@@ -47,10 +47,11 @@ const SUMMARY_CHARS = 80
 const TITLE_CHARS = 48
 const PROJECT_CONFIG_FOLDER = '.mercury'
 
-type Listed = {
+type Faced = { readonly record: ConcourseWorkerRecordV1; readonly face: Deity }
+
+type Listed = Faced & {
   readonly name: ChatName
   readonly id: ChatId
-  readonly record: ConcourseWorkerRecordV1
   readonly facts: SessionFactsV1 | null
   readonly asksRead: SessionAsksV1 | null
   readonly asks: readonly LiveAsk[]
@@ -80,8 +81,30 @@ export type DoorDirectory = {
 
 const iso = (ms: number): string => new Date(ms).toISOString()
 
-function faceOf(session: string): Deity {
-  return DEITIES[createHash('sha256').update(session).digest().readUInt32BE(0) % DEITIES.length]!
+function faceKept(record: ConcourseWorkerRecordV1): Deity | undefined {
+  return DEITIES.find(deity => deity === record.phoneFace)
+}
+
+function leastUsed(taken: readonly Deity[]): Deity {
+  const uses = (deity: Deity): number => taken.filter(one => one === deity).length
+  return DEITIES.reduce((least, deity) => (uses(deity) < uses(least) ? deity : least))
+}
+
+function faced(listed: readonly ConcourseWorkerRecordV1[]): Faced[] {
+  const taken = listed.flatMap(record => faceKept(record) ?? [])
+  return listed.map(record => {
+    const kept = faceKept(record)
+    if (kept !== undefined) return { record, face: kept }
+    const face = leastUsed(taken)
+    taken.push(face)
+    return { record, face }
+  })
+}
+
+function listedOf(workers: Record<string, ConcourseWorkerRecordV1>): ConcourseWorkerRecordV1[] {
+  return Object.values(workers)
+    .filter(record => record.endedAt === undefined)
+    .sort((one, other) => one.spawnedAt - other.spawnedAt || one.sessionId.localeCompare(other.sessionId))
 }
 
 function folderNameOf(workspace: string): string {
@@ -133,7 +156,7 @@ function chatOf(chat: Listed, logs: ChatLogs | null): Chat {
   return {
     id: chat.id,
     title: chatTitleOf(record),
-    face: faceOf(record.sessionId),
+    face: chat.face,
     mode: facts?.permissionMode ?? record.permissionMode ?? 'default',
     model,
     login: providerFamilyOfSetting(model) as LoginId,
@@ -184,23 +207,30 @@ export function doorDirectory(needs: DirectoryNeeds): DoorDirectory {
     return value
   }
 
+  const withFacesKept = (): Faced[] => {
+    const seen = faced(listedOf(readSessionWorkers(dir)))
+    if (seen.every(({ record, face }) => record.phoneFace === face)) return seen
+    const kept = updateConcourseWorkers(workers => {
+      for (const { record, face } of faced(listedOf(workers))) record.phoneFace = face
+    }, dir)
+    return faced(listedOf(kept))
+  }
+
   const listed = (): Listed[] =>
-    Object.values(readSessionWorkers(dir))
-      .filter(record => record.endedAt === undefined)
-      .sort((one, other) => one.spawnedAt - other.spawnedAt || one.sessionId.localeCompare(other.sessionId))
-      .map(record => {
-        const name = { profile, session: record.sessionId }
-        const asksRead = fresh(sessionAsksPath(record.sessionId, dir), () => readSessionAsks(record.sessionId, dir))
-        return {
-          name,
-          id: chatIdOf(name),
-          record,
-          facts: fresh(sessionFactsPath(record.sessionId, dir), () => readSessionFacts(record.sessionId, dir)),
-          asksRead,
-          asks: (asksRead?.asks ?? []).map(ask => liveAskOf(name, ask)),
-          place: { transcript: workerTranscriptPath(record), workspace: record.workspaceId },
-        }
-      })
+    withFacesKept().map(({ record, face }) => {
+      const name = { profile, session: record.sessionId }
+      const asksRead = fresh(sessionAsksPath(record.sessionId, dir), () => readSessionAsks(record.sessionId, dir))
+      return {
+        name,
+        id: chatIdOf(name),
+        record,
+        face,
+        facts: fresh(sessionFactsPath(record.sessionId, dir), () => readSessionFacts(record.sessionId, dir)),
+        asksRead,
+        asks: (asksRead?.asks ?? []).map(ask => liveAskOf(name, ask)),
+        place: { transcript: workerTranscriptPath(record), workspace: record.workspaceId },
+      }
+    })
 
   const folderIdOf = (workspace: string): FolderId => `${profile}.${createHash('sha256').update(workspace).digest('hex').slice(0, 12)}` as FolderId
 
