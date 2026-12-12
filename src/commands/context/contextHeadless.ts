@@ -17,7 +17,8 @@ import {
   type ContextData,
 } from '../../engine/context-window/analyzeContext.js'
 import { getSourceDisplayName } from '../../platform/settings/settingSources.js'
-import { formatTokens } from '../../platform/text/format.js'
+import { formatModelWindow, formatTokens } from '../../platform/text/format.js'
+import { isLocalModelId } from '../../models/roads/local/localCatalogue.js'
 
 const DEFAULT_QUERY_SOURCE: QuerySource = 'main_thread'
 
@@ -136,7 +137,7 @@ export function renderContextUsageMarkdown(data: ContextData): string {
     '## Context Usage',
     '',
     `**Model:** ${data.model}`,
-    `**Tokens:** ${formatTokens(data.totalTokens)} / ${formatTokens(data.rawMaxTokens)} (${data.percentage}%)`,
+    `**Tokens:** ${formatTokens(data.totalTokens)} / ${formatModelWindow(data.rawMaxTokens, isLocalModelId(data.model))} (${data.percentage}%)`,
   ]
 
   const pctOf = (tokens: number): string =>

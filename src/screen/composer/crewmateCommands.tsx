@@ -26,7 +26,8 @@ import { getContextWindowForModel } from '../../engine/compaction-window/context
 import { crewmateModelOverride } from '../../crew/crewmates/crewmateModelWord.js'
 import { EFFORT_LEVELS, normalizeEffortLevelString, resolveStampedEffortTruth } from '../../models/effort/effort.js'
 import { errorMessage, isENOENT } from '../../platform/errors/errors.js'
-import { formatDuration, formatTokens } from '../../platform/text/format.js'
+import { formatDuration, formatModelWindow, formatTokens } from '../../platform/text/format.js'
+import { isLocalModelId } from '../../models/roads/local/localCatalogue.js'
 import { logError } from '../../platform/logs/errorLog.js'
 import { renderModelName } from '../../models/catalogue/engineModel.js'
 import type { CrewmateMetadata } from '../../sessions/transcripts/paths.js'
@@ -157,7 +158,7 @@ function runContext(seat: CrewmateSeat, io: CrewmateCommandIo): void {
     window = null
   }
   const pct = window !== null && window > 0 ? Math.round((context / window) * 100) : null
-  io.receipt(crewmateContextWords(seat.name, renderModelName(model), formatTokens(context), window !== null && window > 0 ? formatTokens(window) : null, pct))
+  io.receipt(crewmateContextWords(seat.name, renderModelName(model), formatTokens(context), window !== null && window > 0 ? formatModelWindow(window, isLocalModelId(model)) : null, pct))
 }
 
 function runUsage(seat: CrewmateSeat, io: CrewmateCommandIo): void {

@@ -110,7 +110,7 @@ export function memoryChecks(): CheckSpec[] {
         }
         const compactAt = usage.compactAtPct
         const { focusedSessionModelFacts } = await import('../../../engine/connector/focusedConnector.js')
-        const window = isLocalModelId(focusedSessionModelFacts()?.effective ?? getEngineModel()) && usage.window > 0 ? contextWindowLabel(usage.window, null, false, true) : `${Math.round(usage.window / 1000)}k`
+        const window = contextWindowLabel(usage.window, null, false, isLocalModelId(focusedSessionModelFacts()?.effective ?? getEngineModel()))
         const evidence = `context ${usage.usedPct.toFixed(0)}% of ${window}${compactAt !== null ? ` · autocompact at ${compactAt}%` : ''} · ${arms}`
         if (compactAt !== null && usage.usedPct >= compactAt - 5) {
           return {

@@ -4,7 +4,8 @@ import type { ContextData } from '../../engine/context-window/analyzeContext.js'
 import type { RequestContextPlan } from '../../engine/run/requestContextPlan.js'
 import { activeSourceUsage } from '../../models/roads/providerUsage.js'
 import { generateContextSuggestions } from '../../engine/context-window/contextSuggestions.js'
-import { formatNumber } from '../../platform/text/format.js'
+import { formatModelWindow, formatNumber } from '../../platform/text/format.js'
+import { isLocalModelId } from '../../models/roads/local/localCatalogue.js'
 import { Wordmark } from '../../screen/widgets/assets.js'
 import { ContextSuggestions } from './ContextSuggestions.js'
 
@@ -113,7 +114,7 @@ export function ContextVisualization({
           <Text bold>{data.model}</Text>
           <Text dimColor>
             {' '}
-            {formatNumber(data.totalTokens)}/{formatNumber(data.maxTokens)} tokens{' '}
+            {formatNumber(data.totalTokens)}/{formatModelWindow(data.maxTokens, isLocalModelId(data.model))} tokens{' '}
           </Text>
           <Text color={gaugeColor(data.percentage)}>
             ({Math.round(data.percentage)}%)

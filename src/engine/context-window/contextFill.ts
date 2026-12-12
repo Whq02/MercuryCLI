@@ -7,6 +7,7 @@ import { contextFillPercent } from '../compaction-window/contextFill.js'
 import { type ContextResolution, resolveContextWindow } from '../../models/facts/capabilities.js'
 import { contextFill } from './contextTokenCount.js'
 import { localContextSourceWords, localRecordFor } from '../../models/roads/local/localCatalogue.js'
+import { formatModelWindow } from '../../platform/text/format.js'
 
 export interface ContextFillView {
   usedTokens: number | null
@@ -66,8 +67,7 @@ export function foldLineOfView(view: { compactAtPct: number | null; window: numb
 
 export function contextWindowLabel(window: number, windowSource: ContextResolution['source'] | null, windowPinned = false, local = false): string {
   if (!(window > 0)) return '—'
-  const unit = local && window % 1024 === 0 ? 1024 : 1000
-  return `${windowSource === 'fallback' ? '~' : ''}${Math.round(window / unit)}k${windowPinned ? ' pin' : ''}`
+  return `${windowSource === 'fallback' ? '~' : ''}${formatModelWindow(window, local)}${windowPinned ? ' pin' : ''}`
 }
 
 export function contextPercentLabel(usedPct: number | null, fillSource: 'usage' | 'estimate' | null): string {

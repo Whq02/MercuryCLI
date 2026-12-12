@@ -58,6 +58,13 @@ export function formatTokens(n: number): string {
   return formatNumber(n).replace('.0', '')
 }
 
+export function formatModelWindow(tokens: number, local = false): string {
+  if (local && tokens > 0 && tokens % 1024 === 0) {
+    return tokens % 1_048_576 === 0 ? `${tokens / 1_048_576}M` : `${tokens / 1024}k`
+  }
+  const thousands = Math.round(tokens / 1000)
+  return thousands >= 1000 ? `${Math.round(tokens / 10_000) / 100}M` : `${thousands}k`
+}
 const RELATIVE_UNITS = [
   { unit: 'year', seconds: 31_536_000, narrow: 'y' },
   { unit: 'month', seconds: 2_592_000, narrow: 'mo' },
