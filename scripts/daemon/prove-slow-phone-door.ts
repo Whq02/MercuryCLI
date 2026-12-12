@@ -47,6 +47,7 @@ const DOOR_CUT_LINE = '[Request cut off during tool use: the phone’s door clos
 const UNPAIRED_NOT_ANSWERED = 'Cut off: the phone was unpaired before this was answered. It did not run; ask again if you still want it.'
 const CLIENTS_ARE_KNOWN_ABSENT_AFTER_MS = 3 * CLIENT_PRESENCE_BEAT_MS + 1000
 const NO_CLIENT = 'no operator client is attached'
+const SEATS_OF_A_SEEDED_HOME = 5
 const PHONE_COMMAND = join(import.meta.dir, '..', '..', 'src', 'commands', 'phone', 'phone.ts')
 
 const KNOCK = `async (port, pairingPath, out) => {
@@ -653,14 +654,27 @@ async function chatChecks({ origin, home, talk, free, forked, line, control, che
       glass.say({ kind: 'start', op: sentAs.op, profile: '1', folder, prompt: { type: 'prompt', id: sentAs.line, content: 'BEGIN-FROM-THE-PHONE', sent_at: new Date().toISOString() } })
       return sentAs
     }
+    type Seat = { sessionId?: string; pid?: number; attachedAt?: number; endedAt?: number; parkedAt?: number; stoppedAt?: number }
+    const seatsNow = (): Seat[] => Object.values((JSON.parse(readFileSync(join(home, 'daemon', 'concourse-workers.json'), 'utf8')) as { workers: Record<string, Seat> }).workers)
+    const holdsASeat = (seat: Seat): boolean => seat.endedAt === undefined && ((seat.pid !== undefined && alive(seat.pid)) || seat.attachedAt !== undefined)
+    const takesItsSeat = (of: string | undefined): Promise<boolean> => untilAsync(() => seatsNow().some(seat => seat.sessionId === of && holdsASeat(seat)), WAIT_MS, 50)
+    const spokenToLetGo = await untilAsync(() => seatsNow().some(seat => seat.sessionId === session && seat.parkedAt !== undefined && !holdsASeat(seat)), WAIT_MS, 50)
     const firstThere = await control({ op: 'sessionDispatch', clientMessageId: randomUUID(), workspaceDir: forked, prompt: 'Say ok.', by: 'operator' })
     const firstChat = chatIdOf({ profile: 1, session: firstThere.sessionId ?? '' })
     await glass.heard('directory', frame => chatsOf(frame.directory).some(found => found.id === firstChat), fromS)
     const forkedFolder = foldersNow().find(folder => folder.chats.some(found => found.id === firstChat))
+    await takesItsSeat(firstThere.sessionId)
+    const filling: string[] = []
+    while (seatsNow().filter(holdsASeat).length < SEATS_OF_A_SEEDED_HOME && filling.length < SEATS_OF_A_SEEDED_HOME) {
+      const more = await control({ op: 'sessionDispatch', clientMessageId: randomUUID(), workspaceDir: forked, prompt: 'Say ok.', by: 'operator' })
+      if (more.ok !== true || more.sessionId === undefined || !(await takesItsSeat(more.sessionId))) break
+      filling.push(more.sessionId)
+    }
+    const seatsTaken = seatsNow().filter(holdsASeat).length
     const crowded = begins(forkedFolder?.id ?? '')
     const noSeat = await receipt(crowded.op)
     const stoppedFree = await control({ op: 'sessionControl', action: 'stop', sessionId: freeSession, by: 'operator' })
-    const seatFreed = await untilAsync(() => Object.values((JSON.parse(readFileSync(join(home, 'daemon', 'concourse-workers.json'), 'utf8')) as { workers: Record<string, { sessionId?: string; stoppedAt?: number }> }).workers).some(record => record.sessionId === freeSession && record.stoppedAt !== undefined), WAIT_MS, 50)
+    const seatFreed = await untilAsync(() => seatsNow().some(seat => seat.sessionId === freeSession && seat.stoppedAt !== undefined), WAIT_MS, 50)
     const roomy = begins(forkedFolder?.id ?? '')
     const begunThere = await receipt(roomy.op)
     const begunChat = begunThere?.receipt.to === 'start' ? begunThere.receipt.chat : ''
@@ -671,9 +685,9 @@ async function chatChecks({ origin, home, talk, free, forked, line, control, che
     const noFolder = await receipt(nowhere.op)
     const thereNow = foldersNow().find(folder => folder.id === forkedFolder?.id)?.chats.map(found => found.id) ?? []
     check(
-      'a chat begun on the phone is a new session of that folder: with every seat taken it is answered not delivered in the daemon’s own sentence and nothing is left to begin later; with a seat free the receipt names the chat, a watch of it is answered at once, its first line is that phone’s under the phone’s own id and the session replies; a folder that is not listed is refused',
-      firstThere.ok === true && forkedFolder !== undefined && noSeat?.receipt.to === 'not_delivered' && noSeat.receipt.words.includes('every seat is taken') && stoppedFree.outcome === 'applied' && seatFreed && begunChat !== '' && !glass.frames.slice(fromS).some(frame => frame.kind === 'gone' && frame.chat === begunChat) && begunLine?.entry.is === 'prompt' && JSON.stringify(begunLine.entry.prompt.origin) === JSON.stringify({ kind: 'phone', device: 'proof-phone' }) && begunReply !== undefined && noFolder?.receipt.to === 'refused' && noFolder.receipt.why === 'no_such_folder' && thereNow.length === 2 && thereNow.includes(begunChat),
-      JSON.stringify({ first: firstThere.ok, folder: forkedFolder?.id, noSeat: noSeat?.receipt, stopped: stoppedFree.outcome, seatFreed, begun: begunThere?.receipt, toldGone: glass.frames.slice(fromS).some(frame => frame.kind === 'gone' && frame.chat === begunChat), line: begunLine?.entry.is === 'prompt' ? begunLine.entry.prompt.origin : null, log: glass.frames.slice(fromS).flatMap(frame => (frame.kind === 'entry' && frame.chat === begunChat ? [frame.entry.is === 'row' ? `${frame.entry.row.type}${frame.entry.row.type === 'text' ? ` ${frame.entry.row.text}` : ''}` : frame.entry.is] : [])), noFolder: noFolder?.receipt, thereNow }),
+      'a chat begun on the phone is a new session of that folder: with every seat taken, counted from the daemon’s own records once the chat the phone spoke into has come to rest and been let go, it is answered not delivered in the daemon’s own sentence and nothing is left to begin later; with a seat free the receipt names the chat, a watch of it is answered at once, its first line is that phone’s under the phone’s own id and the session replies; a folder that is not listed is refused',
+      firstThere.ok === true && forkedFolder !== undefined && seatsTaken === SEATS_OF_A_SEEDED_HOME && noSeat?.receipt.to === 'not_delivered' && noSeat.receipt.words.includes('every seat is taken') && stoppedFree.outcome === 'applied' && seatFreed && begunChat !== '' && !glass.frames.slice(fromS).some(frame => frame.kind === 'gone' && frame.chat === begunChat) && begunLine?.entry.is === 'prompt' && JSON.stringify(begunLine.entry.prompt.origin) === JSON.stringify({ kind: 'phone', device: 'proof-phone' }) && begunReply !== undefined && noFolder?.receipt.to === 'refused' && noFolder.receipt.why === 'no_such_folder' && thereNow.length === filling.length + 2 && thereNow.includes(begunChat),
+      JSON.stringify({ first: firstThere.ok, folder: forkedFolder?.id, spokenToLetGo, filling: filling.length, seatsTaken, noSeat: noSeat?.receipt, stopped: stoppedFree.outcome, seatFreed, begun: begunThere?.receipt, toldGone: glass.frames.slice(fromS).some(frame => frame.kind === 'gone' && frame.chat === begunChat), line: begunLine?.entry.is === 'prompt' ? begunLine.entry.prompt.origin : null, log: glass.frames.slice(fromS).flatMap(frame => (frame.kind === 'entry' && frame.chat === begunChat ? [frame.entry.is === 'row' ? `${frame.entry.row.type}${frame.entry.row.type === 'text' ? ` ${frame.entry.row.text}` : ''}` : frame.entry.is] : [])), noFolder: noFolder?.receipt, thereNow }),
     )
     const firstLineOf = (of: string): unknown => glass.frames.flatMap(frame => (frame.kind === 'entry' && frame.chat === of && frame.entry.is === 'prompt' ? [frame.entry.prompt.content] : []))[0]
     check(
@@ -732,7 +746,7 @@ try {
       { kind: 'tool_use', name: 'Bash', input: { command: STAYING_SLEEP, description: 'the command that outlasts its turn', run_in_background: true }, whenSaid: 'START-AND-STAY' },
       { kind: 'text', text: 'STARTED-AND-STAYS', whenBody: STAYING_SLEEP },
       { kind: 'tool_use', name: 'Write', input: { file_path: join(unattendedWork, 'asked-then-unpaired.txt'), content: 'never\n' }, whenSaid: 'ASK-THEN-UNPAIR' },
-      ...Array.from({ length: 10 }, (): ScriptedTurn => ({ kind: 'text', text: 'ok' })),
+      ...Array.from({ length: 12 }, (): ScriptedTurn => ({ kind: 'text', text: 'ok' })),
     ],
     { jsonForNonStream: true },
   )
