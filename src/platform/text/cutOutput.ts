@@ -90,7 +90,6 @@ type FenceState = {
   char: string
   length: number
   openedLineStart: number
-  openLineText: string
 }
 
 export function readFileCall(
@@ -213,7 +212,6 @@ function fenceStateOf(text: string): FenceState {
   let char = ''
   let length = 0
   let openedLineStart = 0
-  let openLineText = ''
   let offset = 0
   const lines = text.split('\n')
   for (let i = 0; i < lines.length; i++) {
@@ -231,18 +229,16 @@ function fenceStateOf(text: string): FenceState {
         char = marker[0]!
         length = marker.length
         openedLineStart = offset
-        openLineText = line
       } else if (marker[0] === char && marker.length >= length && rest.trim() === '') {
         open = false
         char = ''
         length = 0
         openedLineStart = 0
-        openLineText = ''
       }
     }
     offset += line.length + 1
   }
-  return { open, char, length, openedLineStart, openLineText }
+  return { open, char, length, openedLineStart }
 }
 
 function findBlockHeadEnd(text: string, maxChars: number, maxBytes?: number): number {
@@ -284,12 +280,16 @@ function clampLinesInBlock(text: string, maxLineChars: number | undefined) {
   if (maxLineChars !== undefined && maxLineChars > 0 && text.length > maxLineChars) {
     const lines = text.split('\n').map((line, index) => {
       if (line.length <= maxLineChars) return line
-      const end = safeEdge(line, snapWordEnd(line, maxLineChars, 0.7), 'head')
+      const notice = (n: number) => formatCutMarker({ omitted: `${n.toLocaleString('en-US')} chars` })
+      const room = Math.max(0, maxLineChars - notice(line.length).length - 1)
+      const end = safeEdge(line, snapWordEnd(line, room, 0.7), 'head')
       const omitted = line.length - end
       firstClampedLine ??= index
       omittedChars += omitted
       omittedBytes += Buffer.byteLength(line.slice(end))
-      return `${line.slice(0, end)} ${formatCutMarker({ omitted: `${omitted.toLocaleString('en-US')} chars` })}`
+      const marker = notice(omitted)
+      if (end === 0) return marker.length <= maxLineChars ? marker : '…'
+      return `${line.slice(0, end)} ${marker}`
     })
     if (omittedChars > 0) text = lines.join('\n')
   }
@@ -379,19 +379,35 @@ export interface CutFileWindowOptions {
   note?: string
 }
 
+function fitPreview(options: CutFileWindowOptions, render: (room: number) => CutForModelResult): CutForModelResult {
+  const cap = Math.max(1, Math.floor(options.maxChars) || 1)
+  const road = typeof options.road === 'string' ? options.road.length : typeof options.road === 'function' ? 140 : 0
+  let room = cap - Math.min(Math.floor(cap * 0.35), 96 + road + (options.note?.length ?? 0))
+  for (;;) {
+    const result = render(room)
+    const excess = result.text.length - cap
+    if (excess <= 0) return result
+    if (room === 0) {
+      const marker = result.marker.length <= cap ? result.marker : '…'
+      return { ...result, marker, text: marker }
+    }
+    room = Math.max(0, room - excess)
+  }
+}
+
 export function cutFileHeadAndTail(
   headChunk: string,
   tailChunk: string,
   totalBytes: number,
   options: CutFileWindowOptions,
 ): CutForModelResult {
-  const maxChars = Math.max(1, Math.floor(options.maxChars))
+  return fitPreview(options, room => fileWindow(headChunk, tailChunk, totalBytes, options, room))
+}
+
+function fileWindow(headChunk: string, tailChunk: string, totalBytes: number, options: CutFileWindowOptions, room: number): CutForModelResult {
   const headShare = Math.min(1, Math.max(0, options.headShare ?? 0.3))
-  const estimatedRoad = typeof options.road === 'string' ? options.road.length : typeof options.road === 'function' ? 140 : 0
-  const markerReserve = Math.min(Math.floor(maxChars * 0.35), 96 + estimatedRoad + (options.note?.length ?? 0))
-  const contentBudget = Math.max(1, maxChars - markerReserve)
-  const headBudget = headShare >= 1 ? contentBudget : Math.max(1, Math.floor(contentBudget * headShare))
-  const tailBudget = headShare >= 1 ? 0 : Math.max(0, contentBudget - headBudget)
+  const headBudget = Math.min(room, Math.max(1, Math.floor(room * headShare)))
+  const tailBudget = room - headBudget
 
   let headEnd = safeEdge(headChunk, findBlockHeadEnd(headChunk, headBudget), 'head')
   let headRaw = headChunk.slice(0, headEnd)
@@ -488,12 +504,14 @@ export function cutForModel(text: string, options: CutForModelOptions): CutForMo
     }
   }
 
+  const render = (room: number) => blockWindow(text, options, totalLines, room)
+  return options.preserveHeadRaw ? render(maxChars) : fitPreview(options, render)
+}
+
+function blockWindow(text: string, options: CutForModelOptions, totalLines: number, room: number): CutForModelResult {
   const headShare = Math.min(1, Math.max(0, options.headShare ?? 0.6))
-  const estimatedRoad = typeof options.road === 'string' ? options.road.length : typeof options.road === 'function' ? 140 : 0
-  const markerReserve = options.preserveHeadRaw ? 0 : Math.min(Math.floor(maxChars * 0.35), 96 + estimatedRoad + (options.note?.length ?? 0))
-  const contentBudget = Math.max(1, maxChars - markerReserve)
-  const headBudget = headShare >= 1 ? contentBudget : Math.max(1, Math.floor(contentBudget * headShare))
-  const tailBudget = headShare >= 1 ? 0 : Math.max(0, contentBudget - headBudget)
+  const headBudget = Math.min(room, Math.max(1, Math.floor(room * headShare)))
+  const tailBudget = room - headBudget
 
   let headEnd = safeEdge(text, findBlockHeadEnd(text, headBudget, headShare >= 1 ? options.maxBytes : undefined), 'head')
   let headRaw = text.slice(0, headEnd)
@@ -526,10 +544,10 @@ export function cutForModel(text: string, options: CutForModelOptions): CutForMo
           tailStart = safeEdge(text, tailStart + afterClose, 'tail')
           tailRaw = text.slice(tailStart)
         } else {
-          syntheticOpenFence = `${stateBeforeTail.openLineText}\n`
+          syntheticOpenFence = `${stateBeforeTail.char.repeat(stateBeforeTail.length)}\n`
         }
       } else {
-        syntheticOpenFence = `${stateBeforeTail.openLineText}\n`
+        syntheticOpenFence = `${stateBeforeTail.char.repeat(stateBeforeTail.length)}\n`
       }
     }
   }
@@ -578,7 +596,7 @@ export function cutForModel(text: string, options: CutForModelOptions): CutForMo
   const assembled = tailOut === '' ? `${headOut}\n${marker}` : `${headOut}\n${marker}\n${tailOut}`
 
   return {
-    text: assembled,
+    text: options.preserveHeadRaw ? headOut : assembled,
     head: headOut,
     tail: tailOut,
     cut: true,
