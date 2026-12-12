@@ -75,13 +75,14 @@ export function classifyBwrapStartFailure(message: string): Error | null {
   const match = /server said:\s*(bwrap:[^\r\n]*)/i.exec(message)
   return match ? new Error(`write confinement unavailable: ${match[1]!.trim()}`) : null
 }
-function bwrapReadOnlyArgs(command: string, args: readonly string[], supportsDisableUserns: boolean): string[] {
+function bwrapReadOnlyArgs(command: string, args: readonly string[], supportsDisableUserns: boolean, cache?: string): string[] {
   return [
     '--unshare-all',
     ...(supportsDisableUserns ? ['--unshare-user', '--disable-userns'] : []),
     '--die-with-parent',
     '--new-session',
     '--ro-bind', '/', '/',
+    ...(cache ? ['--tmpfs', cache, '--chmod', '0700', cache] : []),
     '--dev', '/dev',
     '--proc', '/proc',
     '--cap-drop', 'ALL',
@@ -93,11 +94,12 @@ function bwrapReadOnlyArgs(command: string, args: readonly string[], supportsDis
   ]
 }
 
-export async function startReadOnly(client: LSPClient, server: LSPServerInstance, cwd: string): Promise<void> {
+export async function startReadOnly(client: LSPClient, server: LSPServerInstance, cwd: string, cache?: string): Promise<void> {
   const { command, args = [], env = {} } = server.config
-  const childEnv = { ...languageServerEnv(), ...env }
+  const childEnv = { ...languageServerEnv(), ...env, ...(cache ? { GOPLSCACHE: cache, GOCACHE: cache, GOTMPDIR: cache, TMPDIR: cache } : {}) }
   if (process.platform === 'darwin' && existsSync('/usr/bin/sandbox-exec')) {
-    await client.start('/usr/bin/sandbox-exec', ['-p', '(version 1)(deny default)(allow file-read* process-exec process-fork sysctl-read)', command, ...args], { cwd, env: childEnv })
+    const profile = '(version 1)(deny default)(allow file-read* process-exec process-fork sysctl-read)' + (cache ? '(allow file-write* (subpath (param "CACHE")))' : '')
+    await client.start('/usr/bin/sandbox-exec', [...(cache ? ['-D', `CACHE=${cache}`] : []), '-p', profile, command, ...args], { cwd, env: childEnv })
     return
   }
   if (process.platform !== 'linux' || !existsSync('/usr/bin/bwrap')) throw new Error('write confinement unavailable: no supported read-only language-server sandbox')
@@ -114,7 +116,7 @@ export async function startReadOnly(client: LSPClient, server: LSPServerInstance
     try {
       const argsFile = await open(envArgs, 'r')
       try {
-        await client.start('/usr/bin/bwrap', bwrapReadOnlyArgs(command, args, supportsDisableUserns), { cwd, env: {}, sandboxFds: [filter.fd, argsFile.fd] })
+        await client.start('/usr/bin/bwrap', bwrapReadOnlyArgs(command, args, supportsDisableUserns, cache), { cwd, env: {}, sandboxFds: [filter.fd, argsFile.fd] })
       } finally { await argsFile.close() }
     } finally { await filter.close() }
   } finally { await rm(dir, { recursive: true, force: true }) }

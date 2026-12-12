@@ -141,13 +141,16 @@ with `"apply":true` and the returned `plan` to write them.
 ## `LspMoveSymbol`: move a declaration to another file
 
 Pass `filePath`, `line` and `character` at the declaration's name, plus
-`targetPath`. A top-level function, class, interface, type, enum or variable
-moves to the target, creating it when absent or appending when present.
-Imports are rewritten with it.
+`targetPath`. The move and its reference edits use one plan.
 
-A position inside a body, a non-declaration, the source itself as target, a
-directory target or a different-language target is refused. This operation
-is supported by the TypeScript and JavaScript sidecar.
+- TypeScript and JavaScript: move a top-level function, class, interface,
+  type, enum or variable to a new or existing file, rewriting its imports.
+- Rust: `rust-analyzer` extracts a top-level item into a new child module.
+  For example, move a function from `src/lib.rs` to `src/math.rs`. Existing
+  modules and arbitrary cross-module moves are not targets.
+- Go: `gopls` extracts a declaration to a new `.go` file in the same
+  directory and package, keeping the same test-file status. Cross-package
+  moves need a separate design for visibility and imports.
 
 ## `LspMoveFile`: move a file or directory with its imports
 
@@ -162,6 +165,18 @@ smaller steps.
 Pass `filePath`, `line` and `character`, optionally `endLine` and
 `endCharacter`. The list names each action with a stable `actionId`.
 
+- To skip the list, give `refactor` instead of an action selector. For
+  example, `LspCodeAction {"filePath":"/repo/src/lib.rs","line":3,
+  "character":13,"endCharacter":18,"refactor":"extractFunction",
+  "newName":"offset","apply":true}` extracts the selected code and names
+  the new function. Positions are one-based; the end is exclusive.
+- Rust and Go support `extractFunction`, `extractVariable` and `inline`
+  where offered. `extractMethod` uses a receiver. With Go, point at a
+  parameter for `removeParameter` (unused), `moveParameterLeft` or
+  `moveParameterRight`. Use gopls v0.19 or later for variable inlining.
+- With current read coverage, `apply: true` writes a named change directly.
+  Otherwise it returns the preview and plan. The answer names any changed
+  file that could not be checked and reports errors and warnings.
 - `kind` filters quick fixes, refactors or source actions such as
   `source.organizeImports`, `source.addMissingImports`,
   `source.removeUnusedImports` and `source.removeUnused`.

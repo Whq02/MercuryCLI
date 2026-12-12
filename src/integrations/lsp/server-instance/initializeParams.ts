@@ -62,6 +62,7 @@ export function buildInitializeParams(workspaceFolder: string, initializationOpt
               },
               codeAction: {
                 dynamicRegistration: false,
+                dataSupport: true,
                 codeActionLiteralSupport: {
                   codeActionKind: {
                     valueSet: ['quickfix', 'refactor', 'source'],

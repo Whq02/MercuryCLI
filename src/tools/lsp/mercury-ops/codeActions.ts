@@ -8,6 +8,7 @@ import { type LspRangeLike, type WorkspaceEditLike, normalizeWorkspaceEdit } fro
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import type { MercuryLspOpInput, MercuryLspOpOutput, OpEnv } from './types.js'
 import { displayPathFor, type LspWireDiagnostic, syncFileFromDisk } from './shared.js'
+import { goFile, goSelection } from './goRefactor.js'
 import { rustModule } from './rustModule.js'
 import { nameExtraction } from './refactorSyntax.js'
 import { pullFileDiagnostics, remedyForUnclaimedExtension } from './pull.js'
@@ -148,7 +149,7 @@ export async function opCodeActions(env: OpEnv, target?: string): Promise<Mercur
   if (intent !== undefined) {
     if (input.kind !== undefined || input.actionId !== undefined || input.actionIndex !== undefined) return refuse('choose refactor or an action selector, not both')
     if (!target && intent === 'moveSymbol') return refuse('use LspMoveSymbol with a targetPath')
-    if (language !== 'rust') return refuse('named refactors are not available here; omit refactor to list native actions')
+    if (language !== 'rust' && language !== 'go') return refuse('named refactors are not available here; omit refactor to list native actions')
     if (input.value !== undefined || (input.newName !== undefined && !intent.startsWith('extract'))) return refuse('newName is only for extraction; omit value')
     if (input.newName !== undefined && !/^[A-Za-z_][A-Za-z_0-9]*$/.test(input.newName)) return refuse('choose a non-empty identifier for newName')
   }
@@ -157,7 +158,7 @@ export async function opCodeActions(env: OpEnv, target?: string): Promise<Mercur
   let move: Awaited<ReturnType<typeof rustModule>> | undefined
   if (target) {
     try {
-      move = await rustModule(source, env.absolutePath, target, range.start)
+      move = language === 'go' ? goFile(env.absolutePath, target, range) : await rustModule(source, env.absolutePath, target, range.start)
       range = move.range
     } catch (error) { return refuse(error instanceof Error ? error.message : String(error)) }
   }
@@ -180,7 +181,7 @@ export async function opCodeActions(env: OpEnv, target?: string): Promise<Mercur
   const actions = await fetchCodeActions(env, range, contextDiagnostics, only)
   let named: WireCodeAction | undefined
   if (intent !== undefined) {
-    const matches = actions.filter(action => rustSelection(action, intent))
+    const matches = actions.filter(action => language === 'go' ? goSelection(action, intent) : rustSelection(action, intent))
     if (matches.length !== 1) {
       const reason = matches.length ? 'more than one action matches; narrow the selection' : 'no matching action; select a whole expression, statements or an inlineable symbol, or use ChangeSet'
       return refuse(`${intent} at ${where}: ${reason}${actions.length ? `\n${formatActionRows(actions)}` : ''}`)
@@ -341,6 +342,7 @@ export async function opCodeActions(env: OpEnv, target?: string): Promise<Mercur
     if (!selectedCommand || !server) return finish({ ok: false, reason: 'the selected action has neither an edit nor a server command' })
     return finish(await prepareApply(env, snapshots => withConfinedCodeAction(server, env.cwd, env.context.abortController?.signal, async connection => {
       for (const [abs, text] of snapshots) {
+        if (abs === target && language === 'go') continue
         const languageId = server.config.extensionToLanguage[extname(abs).toLowerCase()]
         if (languageId) await connection.notify('textDocument/didOpen', { textDocument: { uri: pathToFileURL(abs).href, languageId, version: 1, text } })
       }
@@ -350,10 +352,11 @@ export async function opCodeActions(env: OpEnv, target?: string): Promise<Mercur
       const { command } = await resolveActionEdit(env, matches[0]!, connection.capabilities, connection.request)
       if (!command || JSON.stringify(command) !== JSON.stringify(selectedCommand)) throw new Error('the selected command changed in the confined session')
       const edit = await connection.capture(command)
-      const normalized = normalizeWorkspaceEdit(edit)
+      const normalized = normalizeWorkspaceEdit(edit, { allowCreate: !!move })
       if (!normalized.ok) throw new Error(normalized.reason)
       for (const entry of edit.documentChanges ?? []) {
         const doc = (entry as { textDocument?: { version?: number | null; uri: string } }).textDocument
+        if (doc?.version === 0 && normalized.files.some(file => file.create && file.uri === doc.uri)) continue
         if (doc?.version != null && (doc.version !== 1 || !snapshots.has(fileURLToPath(doc.uri)))) throw new Error('command edit refers to a different document version')
       }
       for (const { uri } of normalized.files) {
@@ -361,8 +364,8 @@ export async function opCodeActions(env: OpEnv, target?: string): Promise<Mercur
         const decision = checkReadPermissionForTool(env.tool, { filePath: path }, env.context.getAppState().toolPermissionContext)
         if (decision.behavior === 'deny' || (decision.behavior !== 'allow' && path !== env.absolutePath)) throw new Error(`permission to read ${path} was not granted`)
       }
-      return edit
-    }), { synced: [env.absolutePath, source] }))
+      return move ? move.transform(edit) : edit
+    }), { synced: [env.absolutePath, source], allowCreate: !!move }))
   }
 
   const selectedTitle = selected.title

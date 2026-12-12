@@ -41,7 +41,7 @@ export async function opMoveSymbol(env: OpEnv): Promise<MercuryLspOpOutput> {
       effect: { outcome: 'no-change', changedPaths: [], evidence: `no language server claims '${extension}'` },
     }
   }
-  if (extname(env.absolutePath) === '.rs') return opCodeActions(env, target)
+  if (['.rs', '.go'].includes(extname(env.absolutePath))) return opCodeActions(env, target)
   await syncFileFromDisk(env.manager, env.absolutePath, env.context)
   const uri = pathToFileURL(resolve(env.absolutePath)).href
   const position = { line: (input.line ?? 1) - 1, character: (input.character ?? 1) - 1 }

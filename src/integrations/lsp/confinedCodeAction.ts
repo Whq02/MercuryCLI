@@ -1,3 +1,6 @@
+import { mkdtemp, realpath, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { withDeadline } from '../../platform/async/deadline.js'
 import { classifyBwrapStartFailure, startReadOnly } from './readOnlyLspLaunch.js'
 import { createLSPClient, type LSPClient } from './LSPClient.js'
@@ -27,11 +30,12 @@ export async function withConfinedCodeAction<T>(server: LSPServerInstance, cwd: 
   client.onRequest<{ items: Array<{ section?: string }> }, unknown[]>('workspace/configuration', ({ items }) => items.map(item => server.name === MERCURY_PYRIGHT_SERVER_NAME ? pyrightWorkspaceConfiguration(item.section) : null))
   const within = <R>(work: Promise<R>, method: string, ms: number) => withDeadline(work, ms, () => { throw new Error(`confined ${method} timed out after ${ms} ms`) }, { signal })
   const request = <R>(method: string, params: unknown) => within(client.sendRequest<R>(method, params), method, server.config.requestTimeout ?? 30_000)
+  const cache = server.name === 'catalogue:gopls' ? await mkdtemp(join(tmpdir(), 'gopls-index-')) : undefined
   try {
     signal?.throwIfAborted()
-    await startReadOnly(client, server, root)
+    await startReadOnly(client, server, root, cache ? await realpath(cache) : undefined)
     const initialization = buildInitializeParams(root, server.config.initializationOptions)
-    initialization.capabilities.workspace = { ...initialization.capabilities.workspace, applyEdit: true }
+    initialization.capabilities.workspace = { ...initialization.capabilities.workspace, applyEdit: true, workspaceEdit: { documentChanges: true, resourceOperations: ['create'] } }
     try {
       await within(client.initialize(initialization), 'server initialization', server.config.startupTimeout ?? 10_000)
     } catch (error) {
@@ -54,6 +58,7 @@ export async function withConfinedCodeAction<T>(server: LSPServerInstance, cwd: 
     } })
   } finally {
     capture = undefined
-    await client.stop({ gracefulTimeoutMs: server.config.shutdownTimeout })
+    try { await client.stop({ gracefulTimeoutMs: server.config.shutdownTimeout }) }
+    finally { if (cache) await rm(cache, { recursive: true, force: true }) }
   }
 }
