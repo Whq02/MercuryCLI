@@ -10,6 +10,8 @@ import { getSettingsFilePathForSource, readSettingsFileUncached } from '../../pl
 import { serviceChildNamed } from '../../tools/engines/project-services/serviceManager.js'
 import { daemonControlRpc, daemonDir } from '../control/controlSocket.js'
 import type { PhoneDoorStateV1 } from '../control/protocol.js'
+import { awayPart } from '../phone-door/away/index.ts'
+import { chatPart } from '../phone-door/chat/index.ts'
 import { openPhoneDoor, type PhoneDoor } from '../phone-door/door.ts'
 import { fenceOf } from '../phone-door/fence.ts'
 import { DOOR_HOST, PHONE_DOOR_PORT } from '../phone-door/listener.ts'
@@ -94,7 +96,7 @@ export function phoneDoorHost(state: DaemonRunState): PhoneDoorHost {
     const port = portNow()
     try {
       const record = readDoorRecord(folder) ?? writeDoorRecord(folder, {})
-      door = await openPhoneDoor({ port, appDir: servedAppIn(folder), folder, id: record.id, judge, profile, profileName: profileName(profile.id), parts: [] })
+      door = await openPhoneDoor({ port, appDir: servedAppIn(folder), folder, id: record.id, judge, profile, profileName: profileName(profile.id), parts: [chatPart, awayPart] })
       return null
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE') return { why: `The phone’s door could not open: ${errorMessage(error)}.`, portTaken: false }
