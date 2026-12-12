@@ -103,7 +103,7 @@ export async function answerSessionFacts(ports: RunnerPorts): Promise<ResultOf<t
       limitWarning: providerLimitWarning({ model: live.activeModel ?? getEngineModel() }),
       ...(() => {
         const observed = openaiObservedUsage()
-        return observed.primary || observed.secondary ? { openaiObserved: observed } : {}
+        return observed.windowsAtMs !== undefined || observed.primary || observed.secondary || observed.credits ? { openaiObserved: observed } : {}
       })(),
       ...(anthropicWindow !== undefined ? { anthropicWindow } : {}),
       ...(anthropicObserved !== undefined ? { anthropicObserved } : {}),

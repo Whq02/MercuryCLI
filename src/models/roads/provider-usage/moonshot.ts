@@ -1,6 +1,6 @@
 import { API_BILLING_TIER, CARRY_NOTHING_TAIL, polledBalanceCredits, usageWindowLabel } from './shared.js'
 import type { ActiveSourceUsage, ActiveUsageReads, KimiManagedUsageView, KimiUsageWindowView, MoonshotObservedBalanceView, ProviderSessionSpend, UsageCarryView, UsageCreditsView, UsageWindowView } from '../providerUsage.js'
-import { usageStaleAfterMs } from '../usageFreshness.js'
+import { NO_WINDOWS_STATED, usageStaleAfterMs } from '../usageFreshness.js'
 
 function liveMoonshotBalance(): MoonshotObservedBalanceView | null {
   const { moonshotObservedBalance } =
@@ -79,12 +79,14 @@ export function moonshotUsageView(provider: 'moonshot', spend: ProviderSessionSp
   if (account.kind === 'kimi-oauth') {
     const managed = reads?.kimiManagedUsage ? reads.kimiManagedUsage() : liveKimiManagedUsage()
     const error = reads?.kimiManagedError ? reads.kimiManagedError() : reads?.kimiManagedUsage ? undefined : (require('../moonshot/moonshotUsageState.js') as typeof import('../moonshot/moonshotUsageState.js')).kimiManagedUsageError()
+    const windows = kimiManagedWindowViews(managed)
     return {
       provider,
       sourceKind: 'oauth',
       label: 'Kimi usage',
       shape: 'subscription-windows',
-      windows: kimiManagedWindowViews(managed),
+      windows,
+      ...(managed !== null && windows.length === 0 ? { absence: NO_WINDOWS_STATED } : {}),
       pools: [],
       credits: kimiManagedCredits(managed, error),
       carry: kimiExtraUsageCarry(managed, error),

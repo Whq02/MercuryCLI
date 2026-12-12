@@ -134,6 +134,7 @@ export type UsageFactsV1 = {
   context?: ContextFactsV1
   limitWarning?: LimitWarningFactV1 | null
   openaiObserved?: {
+    windowsAtMs?: number
     primary?: OpenaiObservedBandV1
     secondary?: OpenaiObservedBandV1
     credits?: { hasCredits: boolean; unlimited: boolean; balance?: string; observedAtMs: number; source?: 'headers' | 'endpoint' }
@@ -220,6 +221,7 @@ type AnthropicObservedWindowV1 = {
 
 export type AnthropicObservedUsageV1 = {
   owner: string
+  windowsAtMs?: number
   fiveHour?: AnthropicObservedWindowV1
   sevenDay?: AnthropicObservedWindowV1
   sevenDayFable?: AnthropicObservedWindowV1

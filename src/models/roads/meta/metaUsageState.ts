@@ -168,7 +168,7 @@ export function refreshMetaMuseCodeUsage(io?: {
         return metaObservedMuseCodeUsage()
       }
       lastFailure = null
-      const latest = readMetaMuseCodeGrant() ?? grant
+      const { usage: _previous, ...latest } = readMetaMuseCodeGrant() ?? grant
       writeMetaMuseCodeGrant({
         ...latest,
         ...(res.apiKey ? { apiKey: res.apiKey } : {}),

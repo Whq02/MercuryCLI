@@ -134,8 +134,7 @@ export function buildVitalsModel(input: VitalsInput): VitalsModel {
     for (const [index, line] of wrapPlain(credits, rowW - 2).entries()) muted(`${key}:${index}`, line, true)
   }
 
-  const liveWindows = usage.windows.filter(w => w.state === 'live')
-  const usageEmpty = usage.shape !== 'api-spend' && liveWindows.length === 0
+  const usageEmpty = usage.shape !== 'api-spend' && ![...usage.windows, ...usage.pools].some(w => w.state === 'live')
   const geminiWindows = usage.provider === 'gemini' ? geminiPlanSessionWindows(usage.figures ?? [], { model: input.sessionModel, effort: input.sessionEffort, usedModels: geminiLaneModelsByLastUse() }) : []
   const spendFigure = usage.spend.models > 0 ? formatLaneSpend(usage.spend) : usage.spend.apart !== undefined ? '$0.00' : undefined
   const spendRow: VitalsRowSpec = {

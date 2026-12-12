@@ -461,6 +461,9 @@ export async function requestMuseCodeKey(
   const isSubsActive = typeof parsed.is_subs_active === 'boolean' ? parsed.is_subs_active : undefined
   const tierId = typeof parsed.subs_tier_id === 'string' && parsed.subs_tier_id.trim() ? parsed.subs_tier_id.trim() : undefined
   const tierName = typeof parsed.subs_tier_name === 'string' && parsed.subs_tier_name.trim() ? parsed.subs_tier_name.trim() : undefined
+  if (io?.onboard === false && parsed.subs_usage != null && (typeof parsed.subs_usage !== 'object' || Array.isArray(parsed.subs_usage))) {
+    return { state: 'refused', status: response.status, message: 'invalid subscription usage' }
+  }
   const usage = decodeMetaSubsUsage(parsed.subs_usage)
   const requirePayment = parsed.require_payment === true
   const actionUrl =

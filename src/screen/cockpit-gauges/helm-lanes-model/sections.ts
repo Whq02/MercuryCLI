@@ -64,7 +64,7 @@ function glanceLabelsOf(reads: GlanceReads, tok: MercuryThemeTokens): {
       ? `${lead.label} ${Math.round(lead.usedPct!)}%${lead.resetsAtMs != null ? ` · ${(bindingPool !== undefined ? formatCountdownCoarse : formatCountdown)(lead.resetsAtMs - nowMs)}` : ''}${leadAge !== undefined ? ` · ${leadAge}` : ''}`
       : usage.shape === 'api-spend'
         ? `spend ${focusedUnpriced > 0 ? formatSessionCost(focusedSpendUSD, focusedUnpriced) : focusedSpendUSD > 0 ? `$${focusedSpendUSD.toFixed(2)}` : '—'}`
-        : 'usage — after first reply'
+        : usage.absence ?? 'usage — after first reply'
   const ctxLabel = `ctx ${contextPercentLabel(ctx.usedPct, ctx.fillSource)} · ${contextWindowLabel(ctx.window, ctx.windowSource, ctx.windowPinned, isLocalModelId(reads.sessionModel))}`
   const verdictUp = chip.verdict != null ? String(chip.verdict).toUpperCase() : null
   const healthLabel =

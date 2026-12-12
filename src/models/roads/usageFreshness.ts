@@ -98,3 +98,4 @@ export function usageAgeWords(facts: UsageFreshnessFacts, now: number = Date.now
 }
 
 export const NO_USAGE_READ_WORDS = 'no usage read'
+export const NO_WINDOWS_STATED = 'no windows stated'

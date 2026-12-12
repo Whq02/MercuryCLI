@@ -14,6 +14,7 @@ import { formatClock, formatCountdown, quotaWindows, type QuotaWindow } from '..
 import {
   anthropicWindowClosedUntil,
   anthropicWindowFact,
+  anthropicWindowsRead,
   currentLimits,
   getEndpointExtraUsage,
   getRateLimitDisplayName,
@@ -43,6 +44,7 @@ import { accountIdentityShown, familyAccountWord } from '../wallet/identityWords
 import { declaredRouteOf, PROVIDER_ID_SPACES, providerDisplayName } from './routeLaw.js'
 import {
   NO_USAGE_READ_WORDS,
+  NO_WINDOWS_STATED,
   usageAgeWords,
   usageFreshHorizonMs,
   usageFreshness,
@@ -773,13 +775,13 @@ export function anthropicWindowViews(reads?: ActiveUsageReads): UsageWindowView[
   const view = (w: QuotaWindow): UsageWindowView => ({
     key: w.key,
     label: w.key,
-    state: w.state === 'live' ? 'live' : 'unavailable',
+    state: 'live',
     ...(w.usedPct !== null ? { usedPct: w.usedPct } : {}),
     ...(w.resetsAtMs !== null ? { resetsAtMs: w.resetsAtMs } : {}),
     ...(w.source !== undefined ? { source: w.source, freshForMs: usageStaleAfterMs() } : {}),
     ...(w.observedAtMs !== undefined ? { observedAtMs: w.observedAtMs } : {}),
   })
-  return [view(fiveHour), view(sevenDay)]
+  return [fiveHour, sevenDay].filter(w => w.state === 'live').map(view)
 }
 
 const POOL_LABELS: Record<WeeklyPoolClaim, string> = {
@@ -1035,7 +1037,7 @@ export function usageSummaryWords(view: ActiveSourceUsage, now: number = Date.no
   const stamped = freshestUsageView(metered)
   const source = stamped !== undefined ? usageSourceWords(stamped, now) : undefined
   if (source !== undefined) parts.push(source)
-  if (metered.length === 0 && view.shape === 'subscription-windows') {
+  if (metered.length === 0 && view.shape === 'subscription-windows' && view.absence === undefined) {
     parts.push(`${NO_USAGE_READ_WORDS} yet — fills after the first reply, or /usage samples it`)
   }
   if (view.absence !== undefined) parts.push(view.absence)
@@ -1187,7 +1189,7 @@ function deriveOtherWindowUsages(
   for (const provider of ALL_FAMILIES) {
     if (provider === primary) continue
     const u = usageForProvider(provider, reads)
-    if (u.windows.some(w => w.state === 'live')) others.push(u)
+    if ([...u.windows, ...u.pools].some(w => w.state === 'live')) others.push(u)
   }
   return others
 }
@@ -1319,13 +1321,15 @@ function deriveUsageForProvider(
     const plan = (reads?.anthropicPlan ?? getSubscriptionType)()
     const reader = reads === undefined ? liveAnthropicReaderWords() : {}
     const limited = anthropicLimitedWindow(reads)
+    const windows = anthropicWindowViews(reads)
+    const pools = anthropicPoolWindowViews(reads)
     return {
       provider,
       sourceKind: 'subscription-oauth',
       label: 'Anthropic usage',
       shape: 'subscription-windows',
-      windows: anthropicWindowViews(reads),
-      pools: anthropicPoolWindowViews(reads),
+      windows, pools,
+      ...(windows.length === 0 && pools.length === 0 && anthropicWindowsRead() ? { absence: NO_WINDOWS_STATED } : {}),
       credits: anthropicExtraUsageCredits(reads),
       carry: anthropicExtraUsageCarry(reads),
       spend,
@@ -1339,12 +1343,14 @@ function deriveUsageForProvider(
   }
   const limitedWindow = (reads?.openaiLimited ?? (() => openaiLimitWindow('chatgpt-subscription')))()
   const openaiPlan = entry.identity?.plan
+  const windows = openaiWindowViews(reads)
   return {
     provider,
     sourceKind: 'subscription-oauth',
     label: 'OpenAI usage',
     shape: 'subscription-windows',
-    windows: openaiWindowViews(reads),
+    windows,
+    ...(windows.length === 0 && (reads?.openaiObserved ?? openaiSubscriptionUsage)().windowsAtMs !== undefined ? { absence: NO_WINDOWS_STATED } : {}),
     pools: [],
     credits: openaiSubscriptionCredits(reads),
     carry: openaiCreditsCarry(reads),

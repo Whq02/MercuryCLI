@@ -61,6 +61,7 @@ export type SessionFactsResult = {
       text: string
     }
     openai_observed?: {
+      windowsAtMs?: number
       primary?: {
         source?: 'headers' | 'endpoint'
         used_pct?: number
@@ -92,6 +93,7 @@ export type SessionFactsResult = {
     }
     anthropicObserved?: {
       owner: string
+      windowsAtMs?: number
       fiveHour?: {
         utilization: number
         resetsAt: number

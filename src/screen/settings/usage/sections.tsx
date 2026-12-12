@@ -61,10 +61,7 @@ function OpenaiUsageSection({ width }: { width?: number }): React.ReactNode {
                 <ObservedWindowMeter key={w.key} window={w} {...(width !== undefined ? { maxWidth: width } : {})} />
               ))
             ) : (
-              <Text dimColor>
-                no usage signal observed yet — this tab reads the ChatGPT usage endpoint;
-                GPT replies also update the meter.
-              </Text>
+              <Text dimColor>{owner.shape === 'subscription-windows' && owner.absence ? owner.absence : 'no usage signal observed yet — this tab reads the ChatGPT usage endpoint; GPT replies also update the meter.'}</Text>
             )}
             {owner.readerNote !== undefined ? <Text dimColor>{owner.readerNote}</Text> : null}
             {limited !== null ? (
@@ -83,7 +80,7 @@ function OpenaiUsageSection({ width }: { width?: number }): React.ReactNode {
         isActive={active?.kind === 'api-key'}
         route="openai"
         spend={spend}
-        {...(owner.absence !== undefined ? { note: owner.absence } : {})}
+        {...(owner.shape === 'api-spend' && owner.absence !== undefined ? { note: owner.absence } : {})}
       />
       <Text dimColor>
         {seat.state === 'ready'
@@ -420,7 +417,7 @@ function MoonshotUsageSection({ width }: { width?: number }): React.ReactNode {
                 <Text key={window.key} dimColor>{`${window.label}: no limit stated`}</Text>
               ))
             ) : (
-              <Text dimColor>Plan windows: not yet observed — the usage endpoint is asked on this tab.</Text>
+              <Text dimColor>{usage.absence ?? 'Plan windows: not yet observed — the usage endpoint is asked on this tab.'}</Text>
             )}
             <FullWindowLine usage={usage} />
           </Box>

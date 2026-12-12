@@ -1,4 +1,6 @@
 import { passedOver } from '../../../platform/errors/passedOver.js'
+import { noteUsageRecordChanged } from '../anthropic/anthropicLimits.js'
+import { usageStaleAfterMs } from '../usageFreshness.js'
 
 export type OpenaiLimitWindow =
   | { state: 'limited'; resetsAtMs: number; observedAtMs: number }
@@ -58,6 +60,7 @@ export function forgetOpenaiLimitSource(source: OpenaiLimitSource): void {
   observedBySource[source] = null
   if (source === 'chatgpt-subscription') {
     observedUsage = {}
+    endpointAtMs = undefined
     subscriptionRevision++
   }
   noteObservedChanged()
@@ -94,12 +97,14 @@ interface OpenaiObservedCredits {
 }
 
 export interface OpenaiObservedUsage {
+  windowsAtMs?: number
   primary?: OpenaiObservedWindow
   secondary?: OpenaiObservedWindow
   credits?: OpenaiObservedCredits
 }
 
 let observedUsage: OpenaiObservedUsage = {}
+let endpointAtMs: number | undefined
 let subscriptionRevision = 0
 
 export function openaiSubscriptionRevision(): number {
@@ -122,11 +127,16 @@ export function recordOpenaiUsageResponse(raw: unknown, observedAtMs: number): b
   const credits = decodeOpenaiCredits(body.credits, observedAtMs, 'endpoint')
   if (credits !== undefined) next.credits = credits
   const limits = body.rate_limit as Record<string, unknown> | null | undefined
+  if (limits !== undefined) {
+    if (limits !== null && (typeof limits !== 'object' || Array.isArray(limits))) return false
+    next.windowsAtMs = observedAtMs
+  }
   for (const band of ['primary', 'secondary'] as const) {
     const rawWindow = limits?.[`${band}_window`]
-    if (!rawWindow || typeof rawWindow !== 'object') continue
+    if (rawWindow == null) continue
+    if (typeof rawWindow !== 'object' || Array.isArray(rawWindow)) return false
     const w = rawWindow as Record<string, unknown>
-    if (typeof w.used_percent !== 'number' || !Number.isFinite(w.used_percent) || w.used_percent < 0 || w.used_percent > 100) continue
+    if (typeof w.used_percent !== 'number' || !Number.isFinite(w.used_percent) || w.used_percent < 0 || w.used_percent > 100) return false
     next[band] = {
       usedPct: w.used_percent,
       ...(typeof w.limit_window_seconds === 'number' && Number.isFinite(w.limit_window_seconds) && w.limit_window_seconds > 0 ? { windowMinutes: w.limit_window_seconds / 60 } : {}),
@@ -135,7 +145,8 @@ export function recordOpenaiUsageResponse(raw: unknown, observedAtMs: number): b
       source: 'endpoint',
     }
   }
-  adoptOpenaiObservedUsage(next)
+  if (next.windowsAtMs === undefined && !credits) return false
+  adoptOpenaiObservedUsage(next, true)
   return true
 }
 
@@ -154,8 +165,11 @@ export function recordOpenaiRateHeaders(
     const next: OpenaiObservedUsage = {}
     const observedAtMs = now()
     for (const band of ['primary', 'secondary'] as const) {
-      const usedPct = finiteOrUndefined(headers.get(`x-codex-${band}-used-percent`))
-      if (usedPct === undefined || usedPct < 0 || usedPct > 100) continue
+      const raw = headers.get(`x-codex-${band}-used-percent`)
+      if (raw === null) continue
+      const usedPct = finiteOrUndefined(raw)
+      if (usedPct === undefined || usedPct < 0 || usedPct > 100) return
+      next.windowsAtMs = observedAtMs
       const windowMinutes = finiteOrUndefined(headers.get(`x-codex-${band}-window-minutes`))
       const resetAfterSeconds = finiteOrUndefined(headers.get(`x-codex-${band}-reset-after-seconds`))
       const resetAt = finiteOrUndefined(headers.get(`x-codex-${band}-reset-at`))
@@ -188,28 +202,38 @@ export function openaiObservedUsage(): OpenaiObservedUsage {
 
 export function adoptOpenaiObservedUsage(
   record: OpenaiObservedUsage | undefined,
+  endpoint = record?.primary?.source === 'endpoint' || record?.secondary?.source === 'endpoint',
 ): void {
   if (!record || typeof record !== 'object') return
   try {
+    const stamp = record.windowsAtMs
+    if (stamp !== undefined && !Number.isFinite(stamp)) return
     const next: OpenaiObservedUsage = { ...observedUsage }
-    let moved = false
+    const previous = observedUsage.windowsAtMs ?? -Infinity
+    const protectedSet = !endpoint && endpointAtMs !== undefined && (stamp ?? previous) <= endpointAtMs + usageStaleAfterMs()
+    const replace = stamp !== undefined && !protectedSet && (stamp > previous || (endpoint && stamp === previous && endpointAtMs !== stamp))
+    if (replace) {
+      next.windowsAtMs = stamp
+      delete next.primary
+      delete next.secondary
+    }
+    let moved = replace
     for (const band of ['primary', 'secondary'] as const) {
       const incoming = record[band]
-      if (!incoming || typeof incoming !== 'object') continue
-      const at = incoming.observedAtMs
-      if (typeof at !== 'number' || !Number.isFinite(at)) continue
-      const usedPct = incoming.usedPct
-      if (typeof usedPct !== 'number' || !Number.isFinite(usedPct) || usedPct < 0 || usedPct > 100) continue
-      const held = next[band]
-      if (held !== undefined && held.observedAtMs >= at) continue
+      if (incoming === undefined) continue
+      const { observedAtMs: at, usedPct, resetsAtMs, windowMinutes } = incoming
+      if (!Number.isFinite(at) || usedPct === undefined || !Number.isFinite(usedPct) || usedPct < 0 || usedPct > 100) return
+      const minutes = windowMinutes !== undefined && Number.isFinite(windowMinutes) && windowMinutes > 0 ? windowMinutes : undefined
+      const reset = resetsAtMs !== undefined && Number.isFinite(resetsAtMs) ? resetsAtMs : undefined
+      if (usedPct === 0 && minutes === undefined && !(reset !== undefined && reset > at)) continue
+      const held = observedUsage[band]
+      if (!replace && (at <= previous || (held && at <= held.observedAtMs))) continue
+      if (protectedSet && (!held || (minutes !== undefined && held.windowMinutes !== undefined && minutes !== held.windowMinutes))) continue
       next[band] = {
+        ...(protectedSet ? held : {}),
         usedPct,
-        ...(typeof incoming.windowMinutes === 'number' && incoming.windowMinutes > 0
-          ? { windowMinutes: incoming.windowMinutes }
-          : {}),
-        ...(typeof incoming.resetsAtMs === 'number' && Number.isFinite(incoming.resetsAtMs)
-          ? { resetsAtMs: incoming.resetsAtMs }
-          : {}),
+        ...(minutes !== undefined ? { windowMinutes: minutes } : {}),
+        ...(reset !== undefined ? { resetsAtMs: reset } : {}),
         observedAtMs: at,
         ...(incoming.source === 'endpoint' || incoming.source === 'headers' ? { source: incoming.source } : {}),
       }
@@ -225,7 +249,9 @@ export function adoptOpenaiObservedUsage(
       }
     }
     if (moved) {
+      if (replace) endpointAtMs = endpoint ? stamp : undefined
       observedUsage = next
+      noteUsageRecordChanged()
       noteObservedChanged()
     }
   } catch (error) {

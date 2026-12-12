@@ -8,6 +8,7 @@ import { captureEngineEntry, resolveCaptureDriver, vshotBudgetMs } from '../lib/
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
 import { startFixtureApi } from '../lib/fixtureApi.ts'
+import { closeStandInProviders, events, json, sse, standInProvider } from '../lib/standInProvider.ts'
 import { builtDist } from '../lib/builtProduct.ts'
 import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
@@ -95,11 +96,12 @@ async function ptyLeg(id: string, env: NodeJS.ProcessEnv, cols: number, sends: S
   const cfg = join(ROOT, `${id}.cfg.json`)
   writeFileSync(cfg, JSON.stringify({ argv: [NODE, BIN], cwd: CWD, cols, rows: ROWS, total: 420, sends, readyText, readySettleTicks: 3, stableTicks: 3, out }))
   const result = await capture(cfg, env, vshotBudgetMs(240_000))
-  reapDaemonFoldersSync([HOME])
+  reapDaemonFoldersSync([env.MERCURY_CONFIG_DIR!])
   const captured = existsSync(out) ? JSON.parse(readFileSync(out, 'utf8')) as { marks?: Array<{ label: string; grid: Grid }> } : null
   const marks = new Map(captured?.marks?.map(m => [m.label, textOf(m.grid)]) ?? [])
   if (FRAMES) {
     mkdirSync(FRAMES, { recursive: true })
+    if (id === 'windows' && existsSync(out)) writeFileSync(join(FRAMES, `${id}.json`), readFileSync(out))
     for (const [mark, text] of marks) writeFileSync(join(FRAMES, `${id}-${mark}.txt`), text + '\n')
   }
   return { result, marks }
@@ -153,6 +155,52 @@ function transcriptsUnder(folder: string): string[] {
 }
 const excerpt = (text: string): string => usageCard(text).split('\n').slice(0, 8).join(' / ')
 
+async function usageWindows(env: NodeJS.ProcessEnv): Promise<void> {
+  const home = join(ROOT, 'windows')
+  seedFirstRun(home, [CWD])
+  writeFileSync(join(home, '.openai-auth.json'), JSON.stringify({ version: 1, tokens: {
+    idToken: 'fixture-id', accessToken: 'fixture-access', refreshToken: 'fixture-refresh', accountId: 'acct_fixture',
+    accessTokenExpiresAtMs: Date.now() + 86_400_000,
+  } }))
+  const model = 'gpt-6.3-astra'
+  const reset = Math.floor(Date.now() / 1000) + 598_000
+  let reads = 0
+  let replies = 0
+  const base = await standInProvider(({ method }, _raw, path) => {
+    if (path.endsWith('/wham/usage')) {
+      reads++
+      return json({ rate_limit: { primary_window: { used_percent: 0, limit_window_seconds: 0, reset_at: 1 }, secondary_window: { used_percent: 4, limit_window_seconds: 604800, reset_at: reset } } })
+    }
+    if (method === 'GET') return json({ data: [{ id: model }] })
+    if (!path.endsWith('/responses')) return json({}, 404)
+    const id = `usage_${++replies}`
+    const response = events(sse({ type: 'response.created', response: { id, model } }),
+      sse({ type: 'response.output_item.done', item: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Usage sampled.' }] } }),
+      sse({ type: 'response.completed', response: { id, model, usage: { input_tokens: 12, output_tokens: 6 } } }))
+    response.headers.set('x-codex-primary-used-percent', '0')
+    response.headers.set('x-codex-primary-reset-after-seconds', '0')
+    response.headers.set('x-codex-secondary-used-percent', '4')
+    response.headers.set('x-codex-secondary-window-minutes', '10080')
+    response.headers.set('x-codex-secondary-reset-at', String(reset))
+    return response
+  })
+  try {
+    const leg = await ptyLeg('windows', { ...env, HOME: home, MERCURY_CONFIG_DIR: home, MERCURY_HOME: join(home, 'home'), MERCURY_DAEMON_DIR: join(home, 'daemon'), MERCURY_HEALTH_STATE_DIR: join(home, 'health'),
+      MERCURY_MODEL: model, MERCURY_OPENAI_CHATGPT_BASE: `${base}/codex`, MERCURY_OPENAI_API_BASE: base, MERCURY_OPENAI_AUTH_BASE: base,
+      TERM: 'xterm-256color', COLORTERM: 'truecolor', FORCE_COLOR: '3', NO_COLOR: undefined,
+    }, WIDE, [faceGate('\r'), gate('Type a prompt', 'sample my usage\r'),
+      { ...gate('Usage sampled.', '/usage\r', 'rail'), awaitPattern: 'wk[^\\n]*4%' },
+      gate('Current week', '', 'tab'),
+    ], USAGE_TITLE)
+    const rail = usageCard(leg.marks.get('rail') ?? '')
+    const tab = leg.marks.get('tab') ?? ''
+    check('OpenAI: both the reply headers and the usage endpoint were read', leg.result.status === 0 && reads > 0 && replies > 0, `${reads} reads, ${replies} replies ${leg.result.stderr.slice(-350)}`)
+    check('the usage card shows the stated week alone', /^wk\s+.*4%/m.test(rail) && !/^win\s/m.test(rail), rail.slice(0, 350))
+    check('/usage shows the stated week alone', tab.includes('Current week') && !tab.includes('Window (win)'), tab.split('\n').filter(row => /Current week|Window \(win\)/.test(row)).join(' '))
+  } finally {
+    closeStandInProviders()
+  }
+}
 let sendHeldReply = (): void => {}
 const slotMovedWhileHeld = new Promise<void>(resolve => {
   sendHeldReply = resolve
@@ -179,6 +227,7 @@ try {
   writeFileSync(join(HOME, 'settings.json'), JSON.stringify({ view: { reducedMotion: true }, activity: { tips: { enabled: false } } }))
   const env: NodeJS.ProcessEnv = { ...process.env, ANTHROPIC_BASE_URL: fixture.url, MERCURY_ANTHROPIC_OAUTH_BASE: fixture.url, MERCURY_DISABLE_NONESSENTIAL_TRAFFIC: '1', MERCURY_CONFIG_DIR: HOME, MERCURY_CREDENTIAL_STORE: 'file', BROWSER: '/usr/bin/true', MERCURY_DAEMON_DIR: join(HOME, 'daemon'), MERCURY_HOME: join(HOME, 'home'), MERCURY_HEALTH_STATE_DIR: join(HOME, 'health'), MERCURY_BOOT_PREFLIGHT: '0', MERCURY_LOCAL_PROBE_TARGETS: 'none', MERCURY_LIVE_GLYPHS: '0', MERCURY_LIVE_CLOCK: '0', MERCURY_CRITTER_GAZE: '0', MERCURY_CRITTER_IDLE: '0', MERCURY_CRITTER_SLEEP: '0', TERM_PROGRAM: 'vscode' }
   for (const name of WITHHELD) delete env[name]
+  await usageWindows(env)
   const heldWatch = setInterval(() => {
     const sent = fixture.messageRequests().some(request => (request.raw ?? '').includes(HELD_ASK))
     let onKey = true

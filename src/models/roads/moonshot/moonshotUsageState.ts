@@ -330,7 +330,8 @@ function decodeKimiManagedUsage(body: unknown, nowMs: number): KimiManagedUsage 
     }
   }
   const extraUsage = decodeExtraUsage(o.boosterWallet)
-  if (quota === undefined && windows.length === 0 && extraUsage === undefined && o.boosterWallet !== null && usages === undefined) return undefined
+  const emptyLimits = Array.isArray(o.limits) && o.limits.length === 0
+  if (quota === undefined && windows.length === 0 && extraUsage === undefined && o.boosterWallet !== null && usages === undefined && !emptyLimits) return undefined
   return { observedAtMs: nowMs, ...(quota ? { quota } : {}), windows, ...(extraUsage ? { extraUsage } : {}) }
 }
 

@@ -105,13 +105,7 @@ export function AnthropicUsageSection({ width, openToken }: { width?: number; op
     const sevenDayView = ownerWindows.find(w => w.key === '7d')
     const poolViews = anthropicPoolWindowViews().filter(w => w.state === 'live')
     const hasAnyLimit = ownerWindows.length > 0 || poolViews.length > 0
-    if (!hasAnyLimit) {
-      return (
-        <Text dimColor>
-          Usage limits are only available on subscription plans.
-        </Text>
-      )
-    }
+    if (!hasAnyLimit) return <Text dimColor>{usageForProvider('anthropic').absence ?? 'no usage read'}</Text>
     return (
       <Box flexDirection="column">
         {fiveHourView !== undefined ? (

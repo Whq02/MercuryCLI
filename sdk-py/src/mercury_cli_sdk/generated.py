@@ -685,6 +685,7 @@ SessionFactsResultUsageOpenai_observedCredits = TypedDict("SessionFactsResultUsa
 })
 
 SessionFactsResultUsageOpenai_observed = TypedDict("SessionFactsResultUsageOpenai_observed", {
+    "windowsAtMs": "NotRequired[float]",
     "primary": "NotRequired[SessionFactsResultUsageOpenai_observedPrimary]",
     "secondary": "NotRequired[SessionFactsResultUsageOpenai_observedSecondary]",
     "credits": "NotRequired[SessionFactsResultUsageOpenai_observedCredits]",
@@ -718,6 +719,7 @@ SessionFactsResultUsageAnthropicObservedSevenDayFable = TypedDict("SessionFactsR
 
 SessionFactsResultUsageAnthropicObserved = TypedDict("SessionFactsResultUsageAnthropicObserved", {
     "owner": "str",
+    "windowsAtMs": "NotRequired[float]",
     "fiveHour": "NotRequired[SessionFactsResultUsageAnthropicObservedFiveHour]",
     "sevenDay": "NotRequired[SessionFactsResultUsageAnthropicObservedSevenDay]",
     "sevenDayFable": "NotRequired[SessionFactsResultUsageAnthropicObservedSevenDayFable]",

@@ -163,6 +163,7 @@ function usageCompactLines(
       }
     }
     for (const line of windows) lines.push({ text: line, heading: false })
+    if (!windows.length && usage.shape === 'subscription-windows' && usage.absence) lines.push({ text: `  ${usage.absence}`, heading: false })
     const credits = usageCreditsLine(usage.credits) ?? figuresLine(usage)
     if (credits !== undefined) lines.push({ text: `  ${credits}`, heading: false })
     if ((section.id === 'openrouter' || section.id === 'gemini') && usage.readerNote !== undefined) {
