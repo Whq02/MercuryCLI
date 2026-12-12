@@ -868,15 +868,14 @@ function snapOutOfImageRefOf(this: Cursor, offset: number, direction: 'start' | 
   return offset
 }
 
+const MASK_SHOWS_A_TAIL_FROM = 20
+const MASK_TAIL = 4
+
 function maskLineOf(this: Cursor, display: string, mask: string, isDocumentLastLine: boolean): string {
-  const graphemes: string[] = []
-  for (const seg of getGraphemeSegmenter().segment(display)) graphemes.push(seg.segment)
-  if (!isDocumentLastLine) {
-    return mask.repeat(graphemes.length)
-  }
-  const visible = 6
-  if (graphemes.length <= visible) return display
-  const maskedCount = graphemes.length - visible
+  const segmenter = getGraphemeSegmenter()
+  const graphemes = Array.from(segmenter.segment(display), seg => seg.segment)
+  const showsATail = isDocumentLastLine && Array.from(segmenter.segment(this.measuredText.text)).length >= MASK_SHOWS_A_TAIL_FROM
+  const maskedCount = showsATail ? Math.max(0, graphemes.length - MASK_TAIL) : graphemes.length
   return mask.repeat(maskedCount) + graphemes.slice(maskedCount).join('')
 }
 

@@ -20,7 +20,8 @@ const ESC = '\x1b'
 const DOWN = `${ESC}[B`
 const KEY = 'proof-key-cloud-panel-not-a-real-key-0001'
 const CANARY = 'canary-vast-key-never-in-a-conversation'
-const MASKED = '*'.repeat(CANARY.length - 6) + CANARY.slice(-6)
+const SHORT = CANARY.slice(0, 19)
+const MASKED = '*'.repeat(CANARY.length - 4) + CANARY.slice(-4)
 const BARE = `'${node}' '${dist}' cloud ci`
 const FLAGGED = `'${node}' '${dist}' cloud ci --target box:proof --runtime bare-ssh -- true`
 const TAMPERED = `cp .mercury/cloud-ci.json ../kept.json && printf ' ' >> .mercury/cloud-ci.json; ${BARE}; cp ../kept.json .mercury/cloud-ci.json`
@@ -182,7 +183,8 @@ try {
     gate('MY COMPUTERS', '', 'panel'),
     gate('MY COMPUTERS', DOWN.repeat(7)),
     gate('↵ attach a key', '\r'),
-    gate('Paste your Vast.ai API key', CANARY, 'key-card'),
+    gate('Paste your Vast.ai API key', SHORT, 'key-card'),
+    gate('*'.repeat(SHORT.length), CANARY.slice(SHORT.length), 'key-short'),
     gate(MASKED, ESC, 'key-typed'),
     { ...gate('? for shortcuts', '/cloud\r'), awaitPattern: '(?s)\\A(?!.*Mercury · cloud)' },
     gate('↵ set it up', '\r'),
@@ -270,7 +272,8 @@ try {
   check('before any grant, mercury cloud ci from the session’s own shell is refused in words that name /cloud', refusedFirst.includes('The operator opens /cloud and chooses the CI row'), toolResults())
   const everywhere = [JSON.stringify(fixture.messageRequests().map(request => request.body)), spawnSync('grep', ['-rl', CANARY, config, home, repo], { encoding: 'utf8' }).stdout.trim()].join('')
   check('the key card says what to paste, where to make one, where it is kept and that it stays out of the conversation; it names no other command and says how to leave once, in the foot', ['Paste your Vast.ai API key', 'Create one at https://cloud.vast.ai/manage-keys/', 'kept on this computer in a file only you can read', 'It never enters the conversation', '↵ continue · esc closes'].every(words => frame('key-card').replace(/[│\s]+/g, ' ').includes(words)) && !frame('key-card').includes('/llmhost') && frame('key-card').split('esc closes').length === 2, frame('key-card'))
-  check('a key typed into the panel’s key card is masked on screen but for its last six characters, and is in no request to the model and no file of the home or the project', frame('key-typed').includes(MASKED) && !frame('key-typed').includes(CANARY) && !everywhere.includes(CANARY), frame('key-typed'))
+  check('nineteen characters typed into the panel’s key card show as nineteen stars and nothing of them', frame('key-short').includes('*'.repeat(SHORT.length)) && !frame('key-short').includes(SHORT), frame('key-short'))
+  check('a key typed into the panel’s key card is masked on screen but for its last four characters, and is in no request to the model and no file of the home or the project', frame('key-typed').includes(MASKED) && !frame('key-typed').includes(CANARY) && !everywhere.includes(CANARY), frame('key-typed'))
   check('choosing the CI row turns runners on by his keypress: the user setting reads ask', settings().cloudRunners?.mode === 'ask', settings())
   const saved = existsSync(join(repo, '.mercury', 'cloud-ci.json')) ? JSON.parse(readFileSync(join(repo, '.mercury', 'cloud-ci.json'), 'utf8')) as { command?: string; shards?: { total?: number } } : {}
   check('the project’s CI is shown for a yes and saved in the project as data: the command from the workflow, its shard flag mapped onto CI_SHARD_INDEX', frame('profile').includes('COMMAND · sh ci.sh $((CI_SHARD_INDEX + 1)) 2') && frame('profile').includes('SHARDS · 2') && saved.command === 'sh ci.sh $((CI_SHARD_INDEX + 1)) 2' && saved.shards?.total === 2, { frame: frame('profile'), saved })
