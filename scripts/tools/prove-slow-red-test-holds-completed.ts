@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { pathToFileURL } from 'node:url'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { removeScratch } from '../lib/removeScratch.ts'
@@ -37,6 +38,15 @@ try {
   const change = (changes: unknown[], op = 'apply') => ({ name: 'ChangeSet', input: { op, changes } })
   const sendPlan = (said: string) => ({ name: 'ChangeSet', input: { op: 'apply', plan_id: /cs-[a-f0-9]+/.exec(said)?.[0] ?? 'missing' } })
   for (const file of names.slice(1)) writeFileSync(file, 'original\n')
+  const volume = join(project, 'volume.mjs')
+  writeFileSync(volume, `import fs from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
+const link = fs.linkSync
+fs.linkSync = (from, to) => {
+  if (to === ${JSON.stringify(moved)} || to === ${JSON.stringify(join(project, 'new', 'nested', 'one.txt'))}) throw Object.assign(new Error('no links on this volume'), { code: 'ENOTSUP' })
+  return link(from, to)
+}
+syncBuiltinESMExports()`)
   const race = join(project, 'late.txt')
   const fail = join(project, 'z-fault.txt')
   const fresh = join(project, 'new', 'nested', 'one.txt')
@@ -65,11 +75,11 @@ try {
       previewAt = performance.now()
       return [change(Array.from({ length: 32 }, (_, i) => create(join(project, `module-${i}.ts`), `export const n = ${i}\n`)), 'preview')]
     } },
-  ], { cwd: project, argv: ['--sovereign'], env: { MERCURY_ANCHOR_PATCH: '1', MERCURY_FAULT_INJECT: 'changeset-before-rename@z-fault.txt:throw' } })
+  ], { cwd: project, argv: ['--sovereign'], env: { NODE_OPTIONS: `--import=${pathToFileURL(volume).href}`, MERCURY_ANCHOR_PATCH: '1', MERCURY_FAULT_INJECT: 'changeset-before-rename@z-fault.txt:throw' } })
   check('preview binds absence and rejects a late arrival even with identical bytes', untouched && !!preview?.said.includes('Prepared plan') && !!late?.said.includes('Stale plan') && late.said.includes('late.txt'), late?.said)
   check('an existing path asks for a read and an edit; two destinations cannot coincide', !!exists?.said.match(/late.txt.*already exists.*read.*edit/i) && !!collision?.said.includes('collides'), `${exists?.said} ${collision?.said}`)
-  check('a fault after publishing a create restores even its nested parents', restored && !!fault?.said.includes('injected fault'), fault?.said)
-  check('one reviewed change makes a module, rewires its caller, moves, deletes and creates an empty file', !!mixed?.said.includes(`${added} (create, ${Buffer.byteLength(content)} bytes)`) && !!applied?.said.includes('anchor: fa:') && existsSync(added) && readFileSync(added, 'utf8') === content && readFileSync(source, 'utf8').includes("require('./lib/math.cjs').add") && readFileSync(moved, 'utf8') === 'original\n' && !names.slice(1).some(file => existsSync(file)) && readFileSync(join(project, 'empty.txt'), 'utf8') === '', `${mixed?.said} ${applied?.said}`)
+  check('on a volume without hard links a fault after publishing a create restores even its nested parents', restored && !!fault?.said.includes('injected fault'), fault?.said)
+  check('one reviewed change makes a module, rewires its caller, moves without hard links, deletes and creates an empty file', !!mixed?.said.includes(`${added} (create, ${Buffer.byteLength(content)} bytes)`) && !!applied?.said.includes('anchor: fa:') && existsSync(added) && readFileSync(added, 'utf8') === content && readFileSync(source, 'utf8').includes("require('./lib/math.cjs').add") && readFileSync(moved, 'utf8') === 'original\n' && !names.slice(1).some(file => existsSync(file)) && readFileSync(join(project, 'empty.txt'), 'utf8') === '', `${mixed?.said} ${applied?.said}`)
   check('the set lands as one change with a receipt', !!record?.said.includes('1 change(s)') && record.said.includes('mercury://receipt/') && record.said.includes('6 file(s)'), record?.said)
   check('the patch form creates and reports a syntax problem', !!patch?.said.includes('broken.json') && /parse error|Expected comma or closing brace/i.test(patch.said) && readFileSync(join(project, 'broken.json'), 'utf8') === '{\n', patch?.said)
   check('one preview lists all 32 files with their sizes', (large?.said.match(/\(create, \d+ bytes\)/g) ?? []).length === 32, large?.said)

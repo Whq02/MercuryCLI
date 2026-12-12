@@ -68,8 +68,10 @@ its exact old/new diff.
 With `MERCURY_ANCHOR_PATCH` (opt-in), `ChangeSet` also accepts a
 compact patch mode (`patch: "…"` beside `changes[]`): one model-authored
 patch string spells line edits, TS block edits, cut/paste registers
-(cross-file code moves), whole-file delete, and file move over Mercury's
-own `fa:`/`ra:` anchors. The dialect has a closed vocabulary, and every
+(cross-file code moves), deletion and moves over Mercury's `fa:`/`ra:`
+anchors. A `create <path>` section takes no anchor, only `| ` body rows.
+End with a bare `|` for a final newline, or use one bare `|` for an
+empty file. For paths with spaces use JSON. Every
 patch is preflighted and committed through the same planner and journaled
 commit walk as the JSON form. The patch path
 keeps a per-line seen-lines evidence ledger and a bounded
@@ -85,7 +87,7 @@ margin, numbered as a Read shows them, each block with its own range
 anchor, and they count as read. A refusal followed by an identical retry
 bought nothing, so there is none.
 
-An exact-string Edit of a file on this machine that was never read this
+An exact-string Edit of a local file that was never read this
 session lands the same way when its `old_string` stands exactly once, a Read
 of the file by the same seat would run with no question, no refusal and no
 hook, and no other session of the project is live. A file that a rule, the
@@ -188,7 +190,7 @@ conversation. Repeated no-change outcomes feed the repetition policy.
 ## The ChangeSet tool
 
 `ChangeSet` is one compact call that prepares,
-reviews, and applies an anchored text change across several existing files:
+reviews, and applies a text change across new and existing files:
 
 | Call | Meaning |
 |---|---|
@@ -197,18 +199,25 @@ reviews, and applies an anchored text change across several existing files:
 | `apply` + `plan_id` | apply a previewed plan; a stale plan refuses and names the Read that refreshes each anchor |
 | `status` / `discard` + `plan_id` | inspect or retire a plan |
 
-Each member names an existing text file, its required `expected_anchor`, and
+To add a file, use `{ "op": "create", "file_path": "lib/math.ts", "content": "export const n = 1\n" }`.
+The path must be free at preview and apply, even when the contents would be
+identical. There is no anchor or overwrite option. The review shows each
+new file's path and size before the diff. A rollback removes the files and
+any still-empty parent folders the set made.
+
+An edit names an existing text file, its required `expected_anchor`, and
 either its hunks (the live Edit hunk vocabulary) or its edits (`old_string`,
 `new_string`, `replace_all`, matched by Edit's own exact-string lane against
 the same snapshot, each `old_string` occurring once unless `replace_all`);
 `op: "delete"` removes the file and `op: "move"` renames it to `new_path`.
-Creation, binary and notebook targets are refused by name. A nine-step preflight
+A move can include edits but needs a free destination distinct from the other
+members. Binary and notebook targets are refused by name. Preflight
 covers bounds, duplicates, anchors, hunks, digest determinism, owner
 isolation, and expiry; the valid subset of an invalid set is never written.
 There is one aggregate approval decision per set (any denied path
 means zero writes), and one effect, one receipt, one canonical
 transaction, and one aggregate inline change-view card per executed set.
-Bounds: 16 files per set, 32 hunks per file, 128 hunks per set, 4 MB staged
+Bounds: 32 files per set, 32 hunks per file, 128 hunks per set, 4 MB staged
 bytes, 240 rendered diff lines (per-file cuts are named, never silent), 16
 retained plans per owner, 30-minute plan lifetime.
 
@@ -217,7 +226,7 @@ retained plans per owner, 30-minute plan lifetime.
 ChangeSet, the Structure tool's AST planner and LSP workspace edits share one
 write path:
 
-1. any revalidation, scope, or cancellation failure before the first rename
+1. any revalidation, scope, or cancellation failure before publication
    writes nothing;
 2. a normal apply reaches the complete planned state, verified by reread;
 3. a midway interruption is journaled and deterministically reconciled at

@@ -1,5 +1,5 @@
 
-import { linkSync, lstatSync, renameSync, rmdirSync, unlinkSync } from 'node:fs'
+import { constants, copyFileSync, linkSync, lstatSync, renameSync, rmdirSync, unlinkSync } from 'node:fs'
 import { chmod, mkdir, open, readFile, readdir, rm, stat, unlink } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { leaseRefusalFor, writeUnderLease, type LeaseRefusal } from '../../../crew/leases/door.js'
@@ -69,6 +69,20 @@ async function makeParents(path: string, made: CreatedEntry[]): Promise<void> {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST' || !lstatSync(dir).isDirectory()) throw error
     }
   }
+}
+
+function publishNewFile(staged: PayloadTarget): string {
+  try {
+    linkSync(staged.tmp, staged.path)
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    if (code !== 'ENOTSUP' && code !== 'EOPNOTSUPP' && code !== 'ENOSYS' && code !== 'EPERM' && code !== 'EXDEV') throw error
+    copyFileSync(staged.tmp, staged.path, constants.COPYFILE_EXCL)
+    const identity = entryIdentity(staged.path)
+    if (!identity) throw new ChangeSetDriftBeforeRename(staged.path)
+    staged.createIdentity = identity
+  }
+  return staged.createIdentity!
 }
 
 function removeEmptyParents(made: CreatedEntry[]): void {
@@ -447,8 +461,7 @@ export async function runTextChangeSetCommit(req: CommitRequest): Promise<Commit
               try {
                 publish(t.canonicalPath, () => {
                   if (req.source === 'changeset' && freeDestination(t.canonicalPath) !== t.canonicalPath) throw new ChangeSetDriftBeforeRename(t.canonicalPath)
-                  linkSync(staged.tmp, t.canonicalPath)
-                  published.set(t.canonicalPath, staged.createIdentity!)
+                  published.set(t.canonicalPath, publishNewFile(staged))
                 })
               } catch (error) {
                 if ((error as NodeJS.ErrnoException).code === 'EEXIST' || error instanceof ChangeSetDriftBeforeRename) driftedBeforeRename.push(t.canonicalPath)
