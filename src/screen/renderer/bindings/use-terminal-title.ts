@@ -6,7 +6,7 @@ import { partiallySanitizeUnicode } from '../../../platform/text/unicodeSanitiza
 import { noteModeAcquired } from '../root/terminalModeLedger.js'
 import { TerminalWriteContext } from '../terminalWrite.js'
 import { osc } from '../termio/osc.js'
-import { OSC } from '../termio/oscCodes.js'
+import { OSC } from '../../../platform/terminal/oscCodes.js'
 
 export function useTerminalTitle(title: string | null): void {
   const write = useContext(TerminalWriteContext)

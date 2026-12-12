@@ -49,7 +49,7 @@ import { decrqm, kittyKeyboard, oscColor, TerminalQuerier, terminalQuerySettleMs
 import { resolveTerminalExperience } from '../terminal-session/terminalExperience.js'
 import { queueTerminalWidthProbe } from '../terminal-session/widthProbe.js'
 import { termWrite } from '../terminalOut.js'
-import { HIDE_CURSOR, SHOW_CURSOR } from '../termio/dec.js'
+import { HIDE_CURSOR, SHOW_CURSOR } from '../../../platform/terminal/dec.js'
 import AppContext from './AppContext.js'
 import { AppInputLoop } from './AppInputLoop.js'
 import { ClockProvider } from './ClockContext.js'

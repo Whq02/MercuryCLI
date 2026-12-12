@@ -1,5 +1,5 @@
 import type { Patch } from '../frame.js'
-import { CURSOR_HOME, cursorMove, cursorPosition } from '../termio/csi.js'
+import { CURSOR_HOME, cursorMove, cursorPosition } from '../../../platform/terminal/csi.js'
 
 export type CursorPoint = { x: number; y: number }
 

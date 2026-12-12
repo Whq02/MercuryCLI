@@ -1,6 +1,6 @@
 import { createScreen, CharPool, HyperlinkPool, migrateScreenPools, screenStyles } from '../cell-grid.js'
 import { type Frame, emptyFrame, type Patch } from '../frame.js'
-import { cursorPosition } from '../termio/csi.js'
+import { cursorPosition } from '../../../platform/terminal/csi.js'
 import type ScreenInstance from '../screenInstance.js'
 
 export const DEFAULT_COLUMNS = 80

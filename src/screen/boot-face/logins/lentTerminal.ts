@@ -1,7 +1,7 @@
 import { startTimeout } from '../../../platform/async/timers.js'
 import { markConsoleLent, markConsoleReturned } from '../../../platform/processes/process.js'
 import { drainStdin, returnPressedWhileLent } from '../../renderer/instance/stdin.js'
-import { CURSOR_HOME, ERASE_SCREEN } from '../../renderer/termio/csi.js'
+import { CURSOR_HOME, ERASE_SCREEN } from '../../../platform/terminal/csi.js'
 import instances from '../../renderer/instances.js'
 
 type LentStreams = { stdin?: NodeJS.ReadStream; stdout?: NodeJS.WriteStream }

@@ -6,8 +6,8 @@ import instances from './instances.js'
 import type { Color, TextStyles } from './styles.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
-import { ESC } from './termio/ansi.js'
-import { csi } from './termio/csi.js'
+import { ESC } from '../../platform/terminal/ansi.js'
+import { csi } from '../../platform/terminal/csi.js'
 
 export type ColorType = 'foreground' | 'background'
 

@@ -9,7 +9,7 @@ import {
   ENABLE_MODIFY_OTHER_KEYS,
   ERASE_SCREEN,
   RESET_SCROLL_REGION,
-} from '../termio/csi.js'
+} from '../../../platform/terminal/csi.js'
 import {
   armScrollInput,
   DBP,
@@ -21,7 +21,7 @@ import {
   ENABLE_MOUSE_TRACKING,
   ENTER_ALT_SCREEN,
   EXIT_ALT_SCREEN,
-} from '../termio/dec.js'
+} from '../../../platform/terminal/dec.js'
 
 const SGR_RESET = '\u001b[0m'
 const CURSOR_SHOW = '\u001b[?25h'

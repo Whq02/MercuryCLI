@@ -24,7 +24,7 @@ import {
   scrollDown as csiScrollDown,
   scrollUp as csiScrollUp,
   setScrollRegion,
-} from './termio/csi.js'
+} from '../../platform/terminal/csi.js'
 import { LINK_END, link as oscLink } from './termio/osc.js'
 import { widthMayDisagree as measuredWidthMayDisagree } from './width-probe-table.js'
 import { readTerminalWidthMeasurements } from './terminal-session/widthProbe.js'

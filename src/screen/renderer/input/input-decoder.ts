@@ -1,6 +1,6 @@
 import { Buffer } from 'buffer'
 import { isLegacyWindowsConsole } from '../../../platform/host-os/terminal.js'
-import { PASTE_END, PASTE_START } from '../termio/csi.js'
+import { PASTE_END, PASTE_START } from '../../../platform/terminal/csi.js'
 import { decodeChunk } from './byte-decoder.js'
 import {
   createScanner,

@@ -1,4 +1,4 @@
-import { keysOf } from '../../../platform/primitives/entriesOf.js'
+import { keysOf } from '../primitives/entriesOf.js'
 
 const C0_MNEMONICS = [
   'NUL', 'SOH', 'STX', 'ETX', 'EOT', 'ENQ', 'ACK', 'BEL',

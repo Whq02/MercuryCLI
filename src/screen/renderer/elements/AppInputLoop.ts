@@ -22,7 +22,7 @@ import { hasElevatedSurface } from '../recessLayer.js'
 import { getTerminalFocused, setTerminalFocused } from '../terminal-session/terminalFocusStore.js'
 import type { TerminalQuerier } from '../terminal-session/terminalQuerier.js'
 import { resolveAlternateScrollIntent } from '../termio/alternateScrollPolicy.js'
-import { FOCUS_IN, FOCUS_OUT } from '../termio/csi.js'
+import { FOCUS_IN, FOCUS_OUT } from '../../../platform/terminal/csi.js'
 
 const STDIN_GAP_REASSERT_MS = 5000
 const INCOMPLETE_SEQUENCE_TIMEOUT_MS = 50

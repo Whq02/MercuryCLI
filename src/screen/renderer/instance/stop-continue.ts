@@ -6,7 +6,7 @@ import { stopSignalsSupported, POSIX_STOP_SIGNALS, isStopSignal, restoreTerminal
 import { shutdownReleaseObligations } from '../root/terminalModeLedger.js'
 import { extendedKeysSupportedNow } from '../terminal-session/capabilities.js'
 import { writeAllSync, streamTakesWrites } from '../terminal-session/frameDelivery.js'
-import { HIDE_CURSOR } from '../termio/dec.js'
+import { HIDE_CURSOR } from '../../../platform/terminal/dec.js'
 import { supportsTabStatus } from '../termio/osc.js'
 import { reenterAltScreen } from './alt-screen.js'
 import { drainStdin } from './stdin.js'

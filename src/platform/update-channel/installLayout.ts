@@ -26,7 +26,7 @@ import { errorMessage } from '../errors/errors.js'
 import { logError } from '../logs/errorLog.js'
 import { foldPathCase, hostOrWin32PathModule, samePathCase, stripExtendedLengthPrefixForPlatform } from '../host-os/paths.js'
 import { stripExtendedLengthPrefix } from '../files/windowsPaths.js'
-import { TEARDOWN_SUITE } from '../../screen/renderer/root/teardown.js'
+import { TEARDOWN_SUITE } from '../terminal/teardown.js'
 import {
   BUNDLE_MEMBER_NAMES,
   describePayload,

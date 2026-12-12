@@ -1,6 +1,6 @@
 import { type AnsiCode, ansiCodesToString, diffAnsiCodes } from '@alcalzone/ansi-tokenize'
 import type { Point, Rectangle, Size } from './layout/geometry.js'
-import { BEL, ESC, SEP } from './termio/ansi.js'
+import { BEL, ESC, SEP } from '../../platform/terminal/ansi.js'
 import * as warn from './warn.js'
 
 export const enum CellWidth { Narrow = 0, Wide = 1, SpacerTail = 2, SpacerHead = 3 }

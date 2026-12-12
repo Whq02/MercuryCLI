@@ -1,7 +1,7 @@
 import { isExtendedCsiSafe } from '../terminal-session/capabilities.js'
 import { terminalTextCells } from '../terminal-session/terminalTextCells.js'
 import { CLEAR_TAB_STATUS, wrapForMultiplexer } from '../termio/osc.js'
-import { TEARDOWN_SUITE } from './teardown.js'
+import { TEARDOWN_SUITE } from '../../../platform/terminal/teardown.js'
 
 export type TeardownHost = {
   altScreenActive: boolean

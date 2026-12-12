@@ -1,5 +1,5 @@
-import { C0, ESC, ESC_TYPE, isEscFinal } from '../termio/ansi.js'
-import { isCSIFinal, isCSIIntermediate, isCSIParam } from '../termio/csi.js'
+import { C0, ESC, ESC_TYPE, isEscFinal } from '../../../platform/terminal/ansi.js'
+import { isCSIFinal, isCSIIntermediate, isCSIParam } from '../../../platform/terminal/csi.js'
 
 
 export type TokenKind =

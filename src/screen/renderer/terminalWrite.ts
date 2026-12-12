@@ -4,7 +4,7 @@ import { useClaim, usePublish } from '../effects/effects.js'
 import { noteModeAcquired, noteModeReleased } from './root/terminalModeLedger.js'
 import { isProgressReportingAvailable } from './terminal-session/capabilities.js'
 import { osc, wrapForMultiplexer } from './termio/osc.js'
-import { ITERM2, OSC, PROGRESS } from './termio/oscCodes.js'
+import { ITERM2, OSC, PROGRESS } from '../../platform/terminal/oscCodes.js'
 
 type TerminalWrite = (data: string) => void
 

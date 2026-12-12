@@ -1,6 +1,6 @@
-import { DBP, DFE, DISABLE_ALTERNATE_SCROLL, DISABLE_MOUSE_TRACKING, ESU, EXIT_ALT_SCREEN, SHOW_CURSOR } from '../termio/dec.js'
-import { BIDI_IMPLICIT, DISABLE_KITTY_KEYBOARD, DISABLE_MODIFY_OTHER_KEYS } from '../termio/csi.js'
-import { CLEAR_ITERM2_PROGRESS } from '../termio/oscCodes.js'
+import { DBP, DFE, DISABLE_ALTERNATE_SCROLL, DISABLE_MOUSE_TRACKING, ESU, EXIT_ALT_SCREEN, SHOW_CURSOR } from './dec.js'
+import { BIDI_IMPLICIT, DISABLE_KITTY_KEYBOARD, DISABLE_MODIFY_OTHER_KEYS } from './csi.js'
+import { CLEAR_ITERM2_PROGRESS } from './oscCodes.js'
 
 type TeardownStep =
   | { kind: 'bytes'; when: 'alt-only' | 'always' | 'tab-status' | 'extended-csi' | 'explicit-bidi'; bytes: string; why: string }

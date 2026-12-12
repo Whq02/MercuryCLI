@@ -21,7 +21,7 @@ const SWITCH_OFF = WINDOWS ? [...MOUSE_OFF, '1007h'] : MOUSE_OFF
 const SWITCH_ON = WINDOWS ? ['1007l', ...MOUSE_ON] : MOUSE_ON
 const TRACKING_ON = WINDOWS ? ['1000', '1002', '1003', '1006', '1049'] : ['1000', '1002', '1003', '1006', '1007', '1049']
 const TRACKING_OFF = ['1007', '1049']
-const MODES_HINT = 'the modes come from armScrollInput and switchScrollInput in src/screen/renderer/termio/dec.ts, which the entry (src/screen/renderer/elements/AlternateScreen.tsx), the re-entries (src/screen/renderer/root/screen-session.ts) and the switch of mouse tracking (setMouseTrackingEnabled in src/screen/renderer/instance/alt-screen.ts) write'
+const MODES_HINT = 'the modes come from armScrollInput and switchScrollInput in src/platform/terminal/dec.ts, which the entry (src/screen/renderer/elements/AlternateScreen.tsx), the re-entries (src/screen/renderer/root/screen-session.ts) and the switch of mouse tracking (setMouseTrackingEnabled in src/screen/renderer/instance/alt-screen.ts) write'
 const KEYS_HINT = 'Up and Down become wheel notches only by resolveAlternateScrollIntent in src/screen/renderer/termio/alternateScrollPolicy.ts, and only while mouse tracking is off; while it is on they reach the composer as keys'
 const ROWS = 70
 const PROMPT = 'show seventy rows'
@@ -197,7 +197,7 @@ try {
   console.log('§5 the way out')
   const leaving = modesBetween('exit', null)
   const leftSet = modesSet(modesBetween(null, null))
-  check('leaving resets alternate scroll and the mouse modes, and no mode is left set', ['1007l', ...MOUSE_OFF].every(token => leaving.includes(token)) && leftSet.length === 0, `on the way out it asked ${words(leaving)}; left set: ${setWords(leftSet)} — src/screen/renderer/elements/AlternateScreen.tsx and src/screen/renderer/root/teardown.ts write the resets`)
+  check('leaving resets alternate scroll and the mouse modes, and no mode is left set', ['1007l', ...MOUSE_OFF].every(token => leaving.includes(token)) && leftSet.length === 0, `on the way out it asked ${words(leaving)}; left set: ${setWords(leftSet)} — src/screen/renderer/elements/AlternateScreen.tsx and src/platform/terminal/teardown.ts write the resets`)
 } finally {
   if (process.argv.includes('--keep')) console.log(`scratch kept at ${SCRATCH}`)
   else removeScratch(SCRATCH)

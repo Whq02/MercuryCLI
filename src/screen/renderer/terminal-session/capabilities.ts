@@ -5,7 +5,7 @@ import { env as detectedEnv } from '../../../platform/environment/env.js'
 import { isEnvTruthy } from '../../../platform/environment/envUtils.js'
 import { gte } from '../../../platform/primitives/semver.js'
 import { getInitialSettings } from '../../../platform/settings/settings.js'
-import { CURSOR_HOME, csi, ERASE_SCREEN } from '../termio/csi.js'
+import { CURSOR_HOME, csi, ERASE_SCREEN } from '../../../platform/terminal/csi.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { isLegacyWindowsConsole, isModernWindowsTerminalHost, isWindowsTerminalHost } from '../../../platform/host-os/terminal.js'
 

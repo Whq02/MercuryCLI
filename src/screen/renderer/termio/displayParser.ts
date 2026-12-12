@@ -1,8 +1,8 @@
 import { getGraphemeSegmenter } from '../../../platform/text/textSegments.js'
 import { isHebrewArabicCombiningMark } from '../stringWidth.js'
 import { createScanner, type Scanner, type TokenKind } from '../input/scanner.js'
-import { CSI, CURSOR_STYLES, ERASE_DISPLAY, ERASE_LINE_REGION } from './csi.js'
-import { DEC } from './dec.js'
+import { CSI, CURSOR_STYLES, ERASE_DISPLAY, ERASE_LINE_REGION } from '../../../platform/terminal/csi.js'
+import { DEC } from '../../../platform/terminal/dec.js'
 import { parseOSC } from './osc.js'
 import type {
   Action,

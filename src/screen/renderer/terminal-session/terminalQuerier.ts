@@ -1,7 +1,7 @@
 import { termWrite } from '../terminalOut.js'
 import { flagEnv } from '../../../platform/substrate/flagRegistry.js'
 import type { TerminalResponse } from '../input/input-decoder.js'
-import { csi } from '../termio/csi.js'
+import { csi } from '../../../platform/terminal/csi.js'
 import { osc } from '../termio/osc.js'
 import { startTimeout, stopTimeout } from '../../../platform/async/timers.js'
 
