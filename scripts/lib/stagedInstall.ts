@@ -23,7 +23,7 @@ export type StagedInstall = {
   env: NodeJS.ProcessEnv
 }
 
-function stageBuild(dir: string, built: string | undefined): void {
+export function stageBuild(dir: string, built: string | undefined): void {
   if (built === undefined) {
     if (!existsSync(join(DIST, 'mercury.mjs'))) throw new Error(`${join(DIST, 'mercury.mjs')} is absent: run \`bun run build.ts\` in ${TREE}, then run this proof again`)
     const inputs = distBuildInputs(TREE)

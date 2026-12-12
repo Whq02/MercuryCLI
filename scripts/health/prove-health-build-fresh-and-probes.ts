@@ -1,11 +1,12 @@
 #!/usr/bin/env bun
 import { execFileSync, spawnSync } from 'node:child_process'
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { builtDist } from '../lib/builtProduct.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
+import { stageBuild } from '../lib/stagedInstall.ts'
 
 const distEntry = builtDist()
 const distDir = dirname(distEntry)
@@ -38,15 +39,7 @@ try {
   git('commit', '-qm', 'init')
   const headTree = git('rev-parse', 'HEAD^{tree}')
 
-  if (process.platform === 'win32') {
-    cpSync(distDir, repoDist, { recursive: true })
-  } else {
-    mkdirSync(repoDist, { recursive: true })
-    for (const name of readdirSync(distDir)) {
-      if (name === '.build-tree') continue
-      symlinkSync(join(distDir, name), join(repoDist, name))
-    }
-  }
+  stageBuild(repoDist, distDir)
   writeFileSync(join(repoDist, '.build-tree'), `${headTree}\n`)
 
   const compileCache = join(scratch, 'compile-cache')
