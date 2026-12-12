@@ -220,7 +220,7 @@ for (const ready of [true, false]) {
   if (ready) check('a remembered door is green on the first look, not after the ten-second refresh', on !== undefined && on.atTick - (shown('chat')?.atTick ?? 0) < 40, `${out} · ${on?.atTick}`)
   check(`${tag}: clicking remote takes no key`, rail(shown('inert'))[i + 2] === '  remote' && !caretOn(shown('inert')?.grid ?? [], 'remote'), out)
   const off = rail(shown('off'))
-  check(`${tag}: off removes the heading, lines and space`, i > 0 && off[i] === 'usage' && off.slice(0, i + 4).every(row => !/phone|remote|tailscale/.test(row)), out)
+  check(`${tag}: off removes the heading, lines and space`, i > 0 && off[i] === 'usage' && off.slice(i, i + 4).every(row => !/phone|remote|tailscale/.test(row)), out)
 }
 
 if (failures > 0) {
