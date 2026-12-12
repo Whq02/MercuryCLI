@@ -781,8 +781,9 @@ and with it unset Mercury reads the plan from the key's own models list once
 per process (the general base first, then the Coding Plan base), so a GLM
 Coding Plan key in the environment reaches the Coding Plan base. The list
 states ids only; each row's window and reasoning dial are the facts
-docs.z.ai states for that id (recorded from 2026-10-05 to 2026-12-09):
-`glm-5.4`, `glm-5.3`, `glm-5.3-flash` and `glm-5.3-flashx` have a 1M-token
+docs.z.ai states for that id (recorded through **2026-12-12**):
+`glm-5.4`, `glm-5.3`, `glm-5.3-flash`, `glm-5.3-flashx` and
+[`glm-5.3-flashx-legal`](https://docs.z.ai/guides/vlm/glm-5.3-flash) have a 1M-token
 window, a 128K output ceiling and the dial `low` · `high` · `max` with
 thinking always on; `glm-5.2` has the 1M
 window and the seven-level dial; older ids keep their documented windows

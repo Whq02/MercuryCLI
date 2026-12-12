@@ -776,7 +776,7 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
       const seen: Body[] = []
       const sse = (events: unknown[]): Response => new Response(`${events.map(event => `data: ${JSON.stringify(event)}\n\n`).join('')}data: [DONE]\n\n`, { headers: { 'content-type': 'text/event-stream' } })
       const base = await standInFetch(async (request: Request) => {
-        if (request.method !== 'POST') return Response.json({ object: 'list', data: [{ id: 'glm-5.4', object: 'model', owned_by: 'z-ai' }] })
+        if (request.method !== 'POST') return Response.json({ object: 'list', data: ['glm-5.4', 'glm-5.3-flashx-legal'].map(id => ({ id, object: 'model', owned_by: 'z-ai' })) })
         const body = (await request.json()) as Body
         seen.push(body)
         return sse([{ id: 'fixture', model: body.model, choices: [{ index: 0, delta: { role: 'assistant', content: 'done' }, finish_reason: null }] }, { id: 'fixture', choices: [{ index: 0, delta: {}, finish_reason: 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 1 } }])
@@ -792,6 +792,11 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
       check('GLM-5.4 is sent max when max is asked', sent('max')?.reasoning_effort === 'max', JSON.stringify(sent('max')?.reasoning_effort))
       check('GLM-5.4, which takes low, high and max, is sent low for medium', sent('medium')?.reasoning_effort === 'low', JSON.stringify(sent('medium')?.reasoning_effort))
       check('every GLM-5.4 request has thinking enabled, the only type it takes', seen.length === efforts.length && seen.every(body => body.thinking?.type === 'enabled'), JSON.stringify(seen.map(body => body.thinking)))
+      const legal = await run('glm-5.3-flashx-legal', ['--effort', 'max', 'check the document'], {
+        ZAI_API_KEY: 'proof-key-zai-not-real', MERCURY_ZAI_API_BASE: `${base}/api/paas/v4`, MERCURY_ZAI_CODING_API_BASE: `${base}/api/coding/paas/v4`, MERCURY_THINKING_BUDGET: '0',
+      })
+      const locked = seen.find(body => body.model === 'glm-5.3-flashx-legal')
+      check('GLM Legal keeps thinking on at the selected effort', legal.exit === 0 && locked?.thinking?.type === 'enabled' && locked.reasoning_effort === 'max', JSON.stringify({ thinking: locked?.thinking, effort: locked?.reasoning_effort }))
     },
   },
   'mistral-effort-levels': {
