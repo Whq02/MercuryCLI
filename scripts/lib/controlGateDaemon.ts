@@ -1,4 +1,4 @@
-import { spawn, spawnSync } from 'node:child_process'
+import { type spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import net from 'node:net'
@@ -6,13 +6,16 @@ import { join } from 'node:path'
 import { builtDist } from './builtProduct.ts'
 import { nodeBinPath } from './nodeBin.ts'
 
-const { reapDaemonFoldersSync } = createRequire(import.meta.url)('./proofScratch.cjs') as { reapDaemonFoldersSync: (folders: string[]) => void }
+const { reapDaemonFoldersSync, spawnScratchDaemon } = createRequire(import.meta.url)('./proofScratch.cjs') as {
+  reapDaemonFoldersSync: (folders: string[]) => void
+  spawnScratchDaemon: typeof spawn
+}
 export const NODE = nodeBinPath()
 export const DIST = builtDist()
 export const GATE_HINT = 'every daemon op and session-control action declares its caller (anyone, keyholder, operator, operator-or-own-runner, operator-or-own-session-report) on its SESSION_VERBS row in src/daemon/runner-wire/sessionVerbs.ts, and src/daemon/control/controlGate.ts refuses an operator verb to a process the kernel names as running inside a Mercury session of this home; rebuild with bun run build.ts'
 export const SESSION = '00000000-0000-4000-8000-000000000000'
 
-export type Reply = { ok?: boolean; code?: string; error?: string; outcome?: string; detail?: string; session?: unknown }
+export type Reply = { ok?: boolean; ready?: boolean; pid?: number; code?: string; error?: string; outcome?: string; detail?: string; session?: unknown }
 export type GateDaemon = { home: string; cwd: string; env: NodeJS.ProcessEnv; key: string; sock: string }
 
 export function ask(sock: string, frame: Record<string, unknown>): Promise<Reply> {
@@ -45,14 +48,18 @@ export async function startGateDaemon(root: string, extra: Record<string, string
   mkdirSync(home, { recursive: true })
   mkdirSync(cwd, { recursive: true })
   const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: root, TMPDIR: process.env.TMPDIR, MERCURY_CONFIG_DIR: home, MERCURY_CREDENTIAL_STORE: 'file', MERCURY_LOCAL_PROBE_TARGETS: 'none', ...extra }
-  spawn(NODE, [DIST, 'daemon', 'run', cwd], { cwd, env, stdio: 'ignore', detached: true }).unref()
+  const child = spawnScratchDaemon(NODE, [DIST, 'daemon', 'run', cwd], { cwd, env, stdio: 'ignore', detached: true })
+  child.unref()
   const until = Date.now() + 60_000
   for (;;) {
+    if (child.exitCode !== null || child.signalCode !== null) throw new Error(`the daemon in ${home} exited before it was ready (${child.exitCode ?? child.signalCode})`)
     const statePath = join(home, 'daemon', 'daemon.json')
     if (existsSync(statePath) && existsSync(join(home, 'daemon', 'control.key'))) {
-      const sock = (JSON.parse(readFileSync(statePath, 'utf8')) as { controlSock: string }).controlSock
-      const hello = await ask(sock, { op: 'hello' })
-      if ((hello as { ready?: boolean }).ready === true) return { home, cwd, env, key: readFileSync(join(home, 'daemon', 'control.key'), 'utf8').trim(), sock }
+      const { pid, controlSock: sock } = JSON.parse(readFileSync(statePath, 'utf8')) as { pid: number; controlSock: string }
+      if (child.pid !== undefined && pid === child.pid) {
+        const hello = await ask(sock, { op: 'hello' })
+        if (hello.ready === true && hello.pid === pid) return { home, cwd, env, key: readFileSync(join(home, 'daemon', 'control.key'), 'utf8').trim(), sock }
+      }
     }
     if (Date.now() > until) throw new Error(`the daemon in ${home} did not come up`)
     await Bun.sleep(100)

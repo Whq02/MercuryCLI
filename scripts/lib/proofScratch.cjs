@@ -9,28 +9,16 @@ const SINGLE_RUN_OWNER = 'MERCURY_SUITE_OF_ONE'
 const SIGNAL_EXITS = [['SIGTERM', 143], ['SIGINT', 130], ['SIGHUP', 129]]
 const folders = new Set()
 const kept = new Set()
-const folderBornAtMs = new Map()
 let installed = false
 let ownRoot = ''
 let madeRoot = false
 let stopped = false
-function noteScratchBirth(folder) {
-  if (!folder) return
-  const key = String(folder)
-  const now = Date.now()
-  if (!folderBornAtMs.has(key)) folderBornAtMs.set(key, now)
-  try {
-    const canon = fs.realpathSync(key)
-    if (!folderBornAtMs.has(canon)) folderBornAtMs.set(canon, now)
-  } catch {}
-}
 function keepAsked() {
   if (process.argv.some(word => word === '--keep' || word.startsWith('--keep-') || word.startsWith('--keep='))) return true
   return Object.entries(process.env).some(([name, value]) => /(?:^|_)KEEP(?:_FIXTURE|_SCRATCH)?$/.test(name) && value !== undefined && value !== '' && value !== '0' && value !== 'false')
 }
 function registerProofScratch(folder) {
   folders.add(folder)
-  noteScratchBirth(folder)
   return folder
 }
 function keepProofScratch(folder) {
@@ -91,11 +79,18 @@ function scratchPrefix(prefix) {
   }
   return prefix
 }
-function processStartedAt() {
+function processStartedAt(pid, daemon = false) {
   const { execFileSync } = require('node:child_process')
+  const options = { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 4000, windowsHide: true }
+  if (daemon && process.platform === 'win32') {
+    try {
+      const query = `$d = (Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CreationDate; if ($d) { $d.ToUniversalTime().ToString('o') }`
+      return execFileSync(win32PsExe(), ['-NoProfile', '-Command', query], options).trim() || '?'
+    } catch { return '?' }
+  }
   for (const ps of ['ps', '/bin/ps', '/usr/bin/ps']) {
     try {
-      const started = execFileSync(ps, ['-o', 'lstart=', '-p', String(process.pid)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000, windowsHide: true }).trim()
+      const started = execFileSync(ps, ['-o', 'lstart=', '-p', String(pid)], { ...options, env: { ...process.env, LC_ALL: 'C' } }).trim()
       if (started) return started
     } catch {}
   }
@@ -108,18 +103,46 @@ function processFolder() {
     return '?'
   }
 }
-function writeLedgerEntry(ledger) {
+function processRun() {
+  const ledger = process.env.MERCURY_PROCESS_LEDGER_DIR
+  const runner = process.env.MERCURY_SUITE_RUNNER_PID
+  if (ledger && runner) return { ledger, runner }
+  const root = ownRoot || process.env.MERCURY_TMPDIR
+  const single = process.env[SINGLE_RUN_OWNER]
+  if (!single || !/^\d+$/.test(single) || !root || !path.basename(root).startsWith(RUN_ROOT_PREFIX)) return null
+  return { ledger: path.join(root, 'process-ledger'), runner: single }
+}
+function canonical(folder) {
+  try { return fs.realpathSync(folder) } catch { return path.resolve(folder) }
+}
+function daemonFolder(env) {
+  if (env.MERCURY_DAEMON_DIR?.trim()) return canonical(env.MERCURY_DAEMON_DIR)
+  return env.MERCURY_CONFIG_DIR ? path.join(canonical(env.MERCURY_CONFIG_DIR), 'daemon') : null
+}
+function launchRole() {
+  if (process.argv[2] === 'daemon' && process.argv[3] === 'run') return 'daemon'
+  if (process.argv[2] === 'runner' && process.env.MERCURY_CONCOURSE_WORKER === '1') return 'runner'
+  return null
+}
+function writeLedgerEntry(ledger, runner, role) {
   try {
+    const dir = role && daemonFolder(process.env)
+    const command = dir ? JSON.stringify({ role, dir }) : process.execPath
+    const row = [process.pid, runner, processStartedAt(process.pid, Boolean(dir)), processFolder(), command]
     fs.mkdirSync(ledger, { recursive: true })
-    fs.writeFileSync(path.join(ledger, `${process.pid}.entry`), [process.pid, process.env.MERCURY_SUITE_RUNNER_PID || process.ppid, processStartedAt(), processFolder(), process.execPath].join('\t') + '\n')
+    fs.writeFileSync(path.join(ledger, `${process.pid}.entry`), row.join('\t') + '\n')
   } catch {}
+}
+function carryScratch(env) {
+  const option = `--require=${JSON.stringify(__filename.replaceAll('\\', '/'))}`
+  if (!(env.NODE_OPTIONS || '').includes(option)) env.NODE_OPTIONS = env.NODE_OPTIONS ? `${env.NODE_OPTIONS} ${option}` : option
 }
 function installProofScratch(options = {}) {
   if (installed) return
   installed = true
   const runRoot = process.env.MERCURY_SUITE_TMPDIR
   const ledger = process.env.MERCURY_PROCESS_LEDGER_DIR
-  if (ledger) writeLedgerEntry(ledger)
+  if (ledger) writeLedgerEntry(ledger, process.env.MERCURY_SUITE_RUNNER_PID || process.ppid, launchRole())
   const sync = fs.mkdtempSync
   const callback = fs.mkdtemp
   const promise = fs.promises.mkdtemp
@@ -130,13 +153,11 @@ function installProofScratch(options = {}) {
   const outside = adopted ? path.dirname(inherited) : inherited
   if (adopted) {
     ownRoot = inherited
-    noteScratchBirth(ownRoot)
   } else if (!guest) {
     const base = runRootBase(inherited, options.ownHome === true)
     if (base) {
       try {
         ownRoot = sync(path.join(base, RUN_ROOT_PREFIX))
-        noteScratchBirth(ownRoot)
         madeRoot = true
         process.env.TMPDIR = ownRoot
         process.env.MERCURY_TMPDIR = ownRoot
@@ -146,7 +167,6 @@ function installProofScratch(options = {}) {
     } else if (process.platform === 'win32' && !process.env.MERCURY_TMPDIR) {
       try {
         ownRoot = sync(path.join(inherited, RUN_ROOT_PREFIX))
-        noteScratchBirth(ownRoot)
         madeRoot = true
         process.env.MERCURY_TMPDIR = ownRoot
         process.env.TEMP = ownRoot
@@ -156,6 +176,7 @@ function installProofScratch(options = {}) {
       }
     }
   }
+  if (madeRoot) carryScratch(process.env)
   fs.mkdtempSync = function(prefix, options) {
     return registerProofScratch(sync.call(this, scratchPrefix(prefix), options))
   }
@@ -212,8 +233,6 @@ function installProofScratch(options = {}) {
   })
 }
 const SKIP_SCAN_DIRS = new Set(['node_modules', '.git', 'vendor'])
-const BIRTH_SLACK_MS = 1000
-const LINUX_CLOCK_TICKS_PER_SECOND = 100
 function sleepSync(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
 }
@@ -250,207 +269,62 @@ function win32PsExe() {
   } catch {}
   return 'powershell.exe'
 }
-function linuxProcess(pid) {
+const launched = new Map()
+function spawnScratchDaemon(node, args, options) {
+  const env = { ...options.env }
+  const dir = daemonFolder(env)
+  if (!dir) throw new Error('a scratch daemon needs its own config home')
+  const run = processRun()
+  if (run) {
+    env.MERCURY_PROCESS_LEDGER_DIR = run.ledger
+    env.MERCURY_SUITE_RUNNER_PID = run.runner
+    carryScratch(env)
+  }
+  const child = require('node:child_process').spawn(node, args, { ...options, env })
+  if (child.pid !== undefined) {
+    launched.set(child, dir)
+    const release = () => launched.delete(child)
+    child.once('exit', release)
+    child.once('close', release)
+  }
+  return child
+}
+function scratchRecord(dir, name) {
   try {
-    const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8')
-    const startTicks = Number(stat.slice(stat.lastIndexOf(')') + 1).trim().split(/\s+/)[19])
-    const upSeconds = Number(fs.readFileSync('/proc/uptime', 'utf8').trim().split(/\s+/)[0])
-    const rawCmd = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').replace(/\0+$/, '')
-    const parts = rawCmd ? rawCmd.split('\0') : []
-    const command = parts.join(' ').trim()
-    const args = parts.slice(1).join(' ').trim()
-    if (!Number.isFinite(startTicks) || !Number.isFinite(upSeconds) || !command) return null
-    return { state: 'ok', bornMs: Date.now() - (upSeconds - startTicks / LINUX_CLOCK_TICKS_PER_SECOND) * 1000, command, args }
+    const file = path.join(dir, name)
+    if (!fs.lstatSync(file).isFile()) return null
+    const value = JSON.parse(fs.readFileSync(file, 'utf8'))
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : null
   } catch {
     return null
   }
 }
-function inspectProcess(pid) {
-  if (!pidAlive(pid)) return { state: 'gone' }
-  const { execFileSync } = require('node:child_process')
-  if (process.platform === 'win32') {
-    const script = `$p = Get-CimInstance Win32_Process -Filter "ProcessId=${pid}"; if ($p) { $t = if ($p.CreationDate) { $p.CreationDate.ToUniversalTime().ToString('o') } else { '' }; Write-Output ($t + [char]9 + [string]$p.CommandLine) }`
-    let raw = ''
-    try {
-      raw = execFileSync(win32PsExe(), ['-NoProfile', '-Command', script], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 4000, windowsHide: true })
-    } catch {
-      return pidAlive(pid) ? { state: 'unreadable' } : { state: 'gone' }
-    }
-    const line = String(raw || '').replace(/\r?\n$/, '')
-    if (!line.trim()) return pidAlive(pid) ? { state: 'unreadable' } : { state: 'gone' }
-    const tab = line.indexOf('\t')
-    if (tab < 0) return pidAlive(pid) ? { state: 'unreadable' } : { state: 'gone' }
-    const bornMs = Date.parse(line.slice(0, tab).trim())
-    const command = line.slice(tab + 1).trim()
-    if (!Number.isFinite(bornMs)) return pidAlive(pid) ? { state: 'unreadable' } : { state: 'gone' }
-    return { state: 'ok', bornMs, command }
-  }
-  if (process.platform === 'linux') {
-    const read = linuxProcess(pid)
-    if (read) return read
-  }
-  for (const ps of ['ps', '/bin/ps', '/usr/bin/ps']) {
-    try {
-      const out = execFileSync(ps, ['-o', 'lstart=,command=', '-p', String(pid)], {
-        encoding: 'utf8',
-        env: Object.assign({}, process.env, { LC_ALL: 'C' }),
-        stdio: ['ignore', 'pipe', 'ignore'],
-        timeout: 2000,
-        windowsHide: true,
-      }).trim()
-      if (!out) continue
-      const m = out.match(/^([A-Za-z]{3}\s+[A-Za-z]{3}\s+\d+\s+\d{2}:\d{2}:\d{2}\s+\d{4})\s+([\s\S]+)$/)
-      if (!m) continue
-      const bornMs = Date.parse(m[1])
-      if (!Number.isFinite(bornMs)) continue
-      return { state: 'ok', bornMs, command: m[2].trim() }
-    } catch {}
-  }
-  return pidAlive(pid) ? { state: 'unreadable' } : { state: 'gone' }
+function withinRoots(dir, roots) {
+  return roots.some(root => dir === root || dir.startsWith(root + path.sep))
 }
-function escapeRegex(s) {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-}
-function hasBoundedScratchRoot(command, root, win32) {
-  const clean = String(root || '').replace(/[\\/]+$/, '')
-  if (!clean) return false
-  if (win32) {
-    const pattern = new RegExp(escapeRegex(clean.replace(/\//g, '\\')) + '(?:\\\\|$|[\\s"\'])', 'i')
-    return pattern.test(String(command).replace(/\//g, '\\'))
-  }
-  const pattern = new RegExp(escapeRegex(clean) + '(?:/|$|[\\s"\'])')
-  return pattern.test(command)
-}
-function commandArguments(command, repoRoot, win32) {
-  const trimmed = String(command || '').trimStart()
-  if (!trimmed) return ''
-  if (trimmed[0] === '"' || trimmed[0] === "'") {
-    const end = trimmed.indexOf(trimmed[0], 1)
-    return end > 0 ? trimmed.slice(end + 1).trimStart() : ''
-  }
-  const sep = win32 ? '\\' : path.sep
-  const normCmd = win32 ? trimmed.replace(/\//g, '\\').toLowerCase() : trimmed
-  const normRepo = (win32 ? repoRoot.replace(/\//g, '\\').toLowerCase() : repoRoot).replace(/[\\/]+$/, '')
-  const start = normCmd.startsWith(normRepo + sep) ? normRepo.length + 1 : 0
-  const rest = trimmed.slice(start)
-  const ws = rest.search(/\s/)
-  return ws < 0 ? '' : rest.slice(ws).trimStart()
-}
-function commandMatchesScratchOrRepo(command, roots, explicitArgs) {
-  if (!command) return false
-  const repoRoot = path.resolve(__dirname, '..', '..')
-  const win32 = process.platform === 'win32'
-  const args = typeof explicitArgs === 'string' ? explicitArgs : commandArguments(command, repoRoot, win32)
-  if (!args) return false
-  if (win32) {
-    const norm = s => String(s).replace(/\//g, '\\').toLowerCase().replace(/\\+$/, '')
-    const argsNorm = String(args).replace(/\//g, '\\').toLowerCase()
-    if (roots.some(root => hasBoundedScratchRoot(args, root, true))) return true
-    return argsNorm.includes(norm(repoRoot) + '\\')
-  }
-  if (roots.some(root => hasBoundedScratchRoot(args, root, false))) return true
-  return args.includes(repoRoot + path.sep)
-}
-function folderBirthBoundMs(list) {
-  let latest = -Infinity
-  for (const raw of list) {
-    if (!raw) continue
-    const folder = String(raw)
-    const registered = folderBornAtMs.get(folder)
-    if (typeof registered === 'number' && Number.isFinite(registered)) {
-      if (registered > latest) latest = registered
-      continue
-    }
-    try {
-      const canon = fs.realpathSync(folder)
-      const regCanon = folderBornAtMs.get(canon)
-      if (typeof regCanon === 'number' && Number.isFinite(regCanon)) {
-        if (regCanon > latest) latest = regCanon
-        continue
-      }
-    } catch {}
-    try {
-      const st = fs.statSync(folder)
-      if (typeof st.birthtimeMs === 'number' && Number.isFinite(st.birthtimeMs) && st.birthtimeMs > 0) {
-        if (st.birthtimeMs > latest) latest = st.birthtimeMs
-      }
-    } catch {}
-  }
-  return Number.isFinite(latest) ? latest : NaN
-}
-function ownedByScratch(pid, roots, notAfterMs) {
-  if (!Number.isInteger(pid) || pid <= 1 || pid === process.pid || pid === process.ppid) return false
-  if (process.env.MERCURY_SUITE_RUNNER_PID && String(pid) === process.env.MERCURY_SUITE_RUNNER_PID) return false
-  const info = inspectProcess(pid)
-  if (info.state === 'gone') return false
-  if (!Number.isFinite(notAfterMs)) {
-    process.stderr.write(`proof scratch: birth bound unavailable for pid ${pid}; leaving it untouched\n`)
-    return false
-  }
-  if (info.state === 'unreadable') {
-    process.stderr.write(`proof scratch: birth time unreadable for pid ${pid}; leaving it untouched\n`)
-    return false
-  }
-  if (info.bornMs > notAfterMs + BIRTH_SLACK_MS) return false
-  return commandMatchesScratchOrRepo(info.command, roots, info.args)
-}
-function daemonPidsInFolder(dir) {
-  const daemonEntries = []
-  const workerEntries = []
-  for (const jsonName of ['daemon.json', 'daemon.lock']) {
-    try {
-      const jf = path.join(dir, jsonName)
-      if (fs.existsSync(jf)) {
-        const mtimeMs = fs.statSync(jf).mtimeMs
-        const parsed = JSON.parse(fs.readFileSync(jf, 'utf8'))
-        if (parsed && typeof parsed === 'object' && Number.isInteger(parsed.pid) && parsed.pid > 1) {
-          daemonEntries.push({ pid: parsed.pid, notAfterMs: mtimeMs })
-        }
-      }
-    } catch {}
-  }
+function startedByRun(run, dir, role, pid, start) {
+  if (!Number.isSafeInteger(pid) || pid <= 1 || typeof start !== 'string' || !start || start === '?') return false
   try {
-    const pidFile = path.join(dir, 'daemon.pid')
-    if (fs.existsSync(pidFile)) {
-      const mtimeMs = fs.statSync(pidFile).mtimeMs
-      const pid = Number(fs.readFileSync(pidFile, 'utf8').trim())
-      if (Number.isInteger(pid) && pid > 1) daemonEntries.push({ pid, notAfterMs: mtimeMs })
-    }
-  } catch {}
-  try {
-    for (const name of fs.readdirSync(dir)) {
-      const m = name.match(/^hermes-daemon-[^.]+\.sock\.(\d+)$/)
-      if (m) {
-        const pid = Number(m[1])
-        const mtimeMs = fs.lstatSync(path.join(dir, name)).mtimeMs
-        if (Number.isInteger(pid) && pid > 1) daemonEntries.push({ pid, notAfterMs: mtimeMs })
-      }
-    }
-  } catch {}
-  try {
-    const workersFile = path.join(dir, 'concourse-workers.json')
-    if (fs.existsSync(workersFile)) {
-      const fileMtimeMs = fs.statSync(workersFile).mtimeMs
-      const parsed = JSON.parse(fs.readFileSync(workersFile, 'utf8'))
-      if (parsed && typeof parsed === 'object') {
-        const map = parsed.workers && typeof parsed.workers === 'object' && !Array.isArray(parsed.workers) ? parsed.workers : parsed
-        for (const rec of Object.values(map)) {
-          if (rec && typeof rec === 'object' && rec.endedAt === undefined && Number.isInteger(rec.pid) && rec.pid > 1) {
-            let stampMs = NaN
-            if (typeof rec.procStart === 'string') stampMs = Date.parse(rec.procStart)
-            if (!Number.isFinite(stampMs) && typeof rec.spawnedAt === 'number' && Number.isFinite(rec.spawnedAt)) stampMs = rec.spawnedAt
-            if (!Number.isFinite(stampMs)) stampMs = fileMtimeMs
-            workerEntries.push({ pid: rec.pid, notAfterMs: stampMs })
-          }
-        }
-      }
-    }
-  } catch {}
-  return [...daemonEntries, ...workerEntries]
+    const file = path.join(run.ledger, `${pid}.entry`)
+    if (!fs.lstatSync(file).isFile()) return false
+    const [named, runner, started, , command] = fs.readFileSync(file, 'utf8').trimEnd().split('\t')
+    return named === String(pid) && runner === run.runner && started === start && command === JSON.stringify({ role, dir })
+  } catch { return false }
+}
+function daemonProcesses(dir, run, candidates) {
+  const include = (role, pid, start) => {
+    if (startedByRun(run, dir, role, pid, start)) candidates.set(pid, { pid, start, run, dir, role })
+  }
+  const daemon = scratchRecord(dir, 'daemon.json')
+  if (daemon?.origin === 'transient') include('daemon', daemon.pid, daemon.startInstant || daemon.startToken)
+  const records = scratchRecord(dir, 'concourse-workers.json')
+  for (const row of Object.values(records?.workers ?? {})) {
+    if (row && row.endedAt === undefined && row.runnerId && row.sessionId) include('runner', row.pid, row.procStart)
+  }
 }
 function findDaemonFolders(start, maxDepth = 3) {
   const found = []
-  const MARKERS = new Set(['daemon.json', 'daemon.lock', 'daemon.pid', 'concourse-workers.json'])
+  const MARKERS = new Set(['daemon.json', 'concourse-workers.json'])
   const walk = (cur, depth) => {
     let entries
     try {
@@ -458,7 +332,7 @@ function findDaemonFolders(start, maxDepth = 3) {
     } catch {
       return
     }
-    if (entries.some(e => MARKERS.has(e.name) || /^hermes-daemon-[^.]+\.sock\.\d+$/.test(e.name))) found.push(cur)
+    if (entries.some(e => e.isFile() && MARKERS.has(e.name))) found.push(cur)
     if (depth >= maxDepth) return
     for (const entry of entries) {
       if (!entry.isDirectory() || entry.isSymbolicLink() || SKIP_SCAN_DIRS.has(entry.name)) continue
@@ -468,56 +342,36 @@ function findDaemonFolders(start, maxDepth = 3) {
   walk(start, 0)
   return found
 }
-function reapPidsSync(pids, graceMs = 1500) {
-  const unique = [...new Set(pids.filter(pidAlive))]
-  if (unique.length === 0) return
-  for (const pid of unique) {
-    try { process.kill(pid, 'SIGTERM') } catch {}
+function signalOwned(entry, signal) {
+  const { pid, child, run, dir, role, start } = entry
+  if (!Number.isSafeInteger(pid) || pid <= 1 || pid === process.pid || pid === process.ppid || String(pid) === run?.runner) return false
+  if (child) {
+    if (!launched.has(child) || child.exitCode !== null || child.signalCode !== null) return false
+    try { return child.kill(signal) } catch { return false }
   }
-  const deadline = Date.now() + Math.max(0, graceMs)
-  while (Date.now() < deadline && unique.some(pidAlive)) sleepSync(25)
-  const survivors = unique.filter(pidAlive)
-  if (survivors.length === 0) return
-  for (const pid of survivors) {
-    try { process.kill(pid, 'SIGKILL') } catch {}
-  }
-  const killDeadline = Date.now() + 250
-  while (Date.now() < killDeadline && survivors.some(pidAlive)) sleepSync(25)
+  if (!startedByRun(run, dir, role, pid, start) || processStartedAt(pid, true) !== start) return false
+  try { return process.kill(pid, signal) } catch { return false }
 }
 function reapDaemonFoldersSync(targetFolders, graceMs = 1500) {
-  const roots = []
-  const daemonDirs = new Set()
-  for (const raw of targetFolders) {
-    if (!raw) continue
-    const folder = String(raw)
-    roots.push(folder)
-    try { roots.push(fs.realpathSync(folder)) } catch {}
-    for (const dir of findDaemonFolders(folder)) daemonDirs.add(dir)
-  }
-  const pids = []
-  for (const dir of daemonDirs) {
-    for (const entry of daemonPidsInFolder(dir)) {
-      if (ownedByScratch(entry.pid, roots, entry.notAfterMs)) pids.push(entry.pid)
+  const roots = [...new Set(targetFolders.filter(Boolean).map(folder => canonical(String(folder))))]
+  const candidates = new Map()
+  const run = processRun()
+  if (run) {
+    for (const root of roots) {
+      for (const dir of findDaemonFolders(root)) daemonProcesses(dir, run, candidates)
     }
   }
-  reapPidsSync(pids, graceMs)
-}
-function reapThenRemove(pids, targetFolders, opts = {}) {
-  const graceMs = opts && typeof opts.graceMs === 'number' ? opts.graceMs : 1500
-  const list = Array.isArray(targetFolders) ? targetFolders : [targetFolders]
-  const notAfterMs = opts && typeof opts.notAfterMs === 'number' ? opts.notAfterMs : folderBirthBoundMs(list)
-  const roots = []
-  for (const raw of list) {
-    if (!raw) continue
-    roots.push(String(raw))
-    try { roots.push(fs.realpathSync(String(raw))) } catch {}
+  for (const [child, dir] of launched) {
+    if (withinRoots(dir, roots)) candidates.set(child.pid, { pid: child.pid, child })
+    else candidates.delete(child.pid)
   }
-  const owned = (Array.isArray(pids) ? pids : []).filter(pid => ownedByScratch(pid, roots, notAfterMs))
-  reapPidsSync(owned, graceMs)
-  reapDaemonFoldersSync(list, graceMs)
-  for (const folder of list) {
-    if (folder) removeScratchFolder(String(folder))
-  }
+  const sent = [...candidates.values()].filter(entry => signalOwned(entry, 'SIGTERM'))
+  const live = entry => pidAlive(entry.pid)
+  const deadline = Date.now() + Math.max(0, graceMs)
+  while (Date.now() < deadline && sent.some(live)) sleepSync(25)
+  const remaining = sent.filter(live).filter(entry => signalOwned(entry, 'SIGKILL'))
+  const killDeadline = Date.now() + 250
+  while (Date.now() < killDeadline && remaining.some(live)) sleepSync(25)
 }
 const RETRY_CODES = new Set(['EBUSY', 'EPERM', 'ENOTEMPTY', 'EMFILE', 'ENFILE'])
 function removeScratchFolder(folder, maxRetries = 10, retryDelayMs = 100) {
@@ -542,9 +396,13 @@ function removeScratchFolder(folder, maxRetries = 10, retryDelayMs = 100) {
 function singleRunRootMadeHere() {
   return madeRoot ? ownRoot : ''
 }
-module.exports = { installProofScratch, registerProofScratch, keepProofScratch, removeScratchFolder, reapDaemonFoldersSync, reapThenRemove, singleRunRootMadeHere, SINGLE_RUN_OWNER }
+module.exports = { installProofScratch, registerProofScratch, keepProofScratch, removeScratchFolder, spawnScratchDaemon, reapDaemonFoldersSync, singleRunRootMadeHere, SINGLE_RUN_OWNER }
 if (process.env.MERCURY_SUITE_TMPDIR) {
   try {
     installProofScratch()
   } catch {}
+} else {
+  const role = launchRole()
+  const run = role && processRun()
+  if (run) writeLedgerEntry(run.ledger, run.runner, role)
 }
