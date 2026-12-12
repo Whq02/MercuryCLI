@@ -40,7 +40,8 @@ impl<'s> Target<'s> {
             WM_MOUSEMOVE => Input::Move(point),
             WM_LBUTTONDOWN => Input::Down(point),
             WM_LBUTTONUP => Input::Up(point),
-            _ => Input::Other,
+            WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_XBUTTONDOWN | WM_MOUSEWHEEL | WM_MOUSEHWHEEL => Input::Leave,
+            _ => return false,
         };
         scene.input(human, input, self.clock.elapsed().as_secs_f64())
     }
@@ -53,38 +54,29 @@ impl<'s> Target<'s> {
         let now = self.clock.elapsed().as_secs_f64();
         let down = matches!(message, WM_KEYDOWN | WM_SYSKEYDOWN);
         let code = VIRTUAL_KEY(event.vkCode as u16);
-        if code == VK_LCONTROL && ![VK_RMENU, VK_MENU, VK_SHIFT, VK_RCONTROL, VK_LWIN, VK_RWIN].into_iter().any(pressed) {
-            return scene.input(human, Input::Modifier(Trigger::Control, code.0, down), now);
+        let modifier = |key: VIRTUAL_KEY| self.held[key.0 as usize] || pressed(key);
+        if code == VK_LCONTROL && ![VK_RMENU, VK_MENU, VK_SHIFT, VK_LSHIFT, VK_RSHIFT, VK_RCONTROL, VK_LWIN, VK_RWIN].into_iter().any(modifier) {
+            let taken = scene.input(human, Input::Modifier(Trigger::Control, code.0, down), now);
+            let slot = &mut self.held[code.0 as usize];
+            if !down {
+                return std::mem::take(slot) || taken;
+            }
+            *slot = taken;
+            return taken;
         }
         if !down {
-            return self.held.get_mut(code.0 as usize).is_some_and(std::mem::take);
+            return self.held.get_mut(code.0 as usize).is_some_and(std::mem::take) || scene.open;
         }
         if !scene.open {
             scene.input(human, Input::Other, now);
             return self.held.get(code.0 as usize).copied().unwrap_or(false);
         }
-        let shift = pressed(VK_SHIFT);
-        let control = pressed(VK_CONTROL) && !pressed(VK_RMENU);
-        let key = match code {
-            VK_ESCAPE => Key::Close,
-            VK_RETURN => Key::Send,
-            VK_A if control => Key::All,
-            VK_V if control => Key::Text(paste()),
-            VK_HOME | VK_UP => Key::Move(Action::Home, shift),
-            VK_END | VK_DOWN => Key::Move(Action::End, shift),
-            VK_LEFT => Key::Move(Action::Left, shift),
-            VK_RIGHT => Key::Move(Action::Right, shift),
-            VK_BACK => Key::Backspace,
-            VK_DELETE => Key::Delete,
-            _ if control || pressed(VK_LWIN) || pressed(VK_RWIN) => return scene.input(human, Input::Other, now),
-            _ => {
-                let Some(text) = translated(event) else {
-                    return scene.input(human, Input::Other, now);
-                };
-                Key::Text(text)
-            }
-        };
-        let handled = scene.input(human, Input::Key(key), now);
+        let shift = [VK_SHIFT, VK_LSHIFT, VK_RSHIFT].into_iter().any(modifier);
+        let altgr = modifier(VK_RMENU);
+        let control = !altgr && [VK_CONTROL, VK_LCONTROL, VK_RCONTROL].into_iter().any(modifier);
+        let system = modifier(VK_LWIN) || modifier(VK_RWIN) || (!altgr && modifier(VK_MENU));
+        let input = key_input(code, control, shift, system, paste, || translated(event, shift, altgr));
+        let handled = scene.input(human, input, now);
         if let Some(slot) = self.held.get_mut(code.0 as usize) {
             *slot = handled;
         }
@@ -92,15 +84,42 @@ impl<'s> Target<'s> {
     }
 }
 
+fn key_input(code: VIRTUAL_KEY, control: bool, shift: bool, system: bool, clipboard: impl FnOnce() -> Key, typed: impl FnOnce() -> Option<String>) -> Input {
+    if system || matches!(code, VK_LWIN | VK_RWIN | VK_LMENU | VK_MENU) || (control && code == VK_ESCAPE) {
+        return Input::Leave;
+    }
+    let key = match code {
+        VK_A if control => Key::All,
+        VK_V if control => clipboard(),
+        _ if control => return Input::Other,
+        VK_ESCAPE => Key::Close,
+        VK_RETURN => Key::Send,
+        VK_HOME | VK_UP => Key::Move(Action::Home, shift),
+        VK_END | VK_DOWN => Key::Move(Action::End, shift),
+        VK_LEFT => Key::Move(Action::Left, shift),
+        VK_RIGHT => Key::Move(Action::Right, shift),
+        VK_BACK => Key::Backspace,
+        VK_DELETE => Key::Delete,
+        _ => match typed() {
+            Some(text) => Key::Text(text),
+            None => return Input::Other,
+        },
+    };
+    Input::Key(key)
+}
+
 fn pressed(key: VIRTUAL_KEY) -> bool {
     unsafe { GetAsyncKeyState(i32::from(key.0)) < 0 }
 }
 
-fn translated(event: &KBDLLHOOKSTRUCT) -> Option<String> {
+fn translated(event: &KBDLLHOOKSTRUCT, shift: bool, altgr: bool) -> Option<String> {
     unsafe {
         let mut state = [0u8; 256];
-        for key in [VK_SHIFT, VK_CONTROL, VK_MENU, VK_RMENU] {
-            if pressed(key) {
+        if shift {
+            state[VK_SHIFT.0 as usize] = 0x80;
+        }
+        if altgr {
+            for key in [VK_CONTROL, VK_MENU, VK_RMENU] {
                 state[key.0 as usize] = 0x80;
             }
         }
@@ -115,12 +134,12 @@ fn translated(event: &KBDLLHOOKSTRUCT) -> Option<String> {
     }
 }
 
-fn paste() -> String {
+fn paste() -> Key {
     unsafe {
         if OpenClipboard(None).is_err() {
-            return String::new();
+            return Key::Text(String::new());
         }
-        let mut text = String::new();
+        let mut text = Key::Text(String::new());
         if let Ok(handle) = GetClipboardData(13) {
             let global = HGLOBAL(handle.0);
             let size = GlobalSize(global) / 2;
@@ -128,7 +147,9 @@ fn paste() -> String {
             if !data.is_null() {
                 let units = std::slice::from_raw_parts(data, size.min(TEXT_LIMIT + 1));
                 if let Some(end) = units.iter().position(|c| *c == 0) {
-                    text = String::from_utf16(&units[..end]).unwrap_or_default();
+                    text = Key::Text(String::from_utf16(&units[..end]).unwrap_or_default());
+                } else if size > TEXT_LIMIT {
+                    text = Key::TooLong;
                 }
                 let _ = GlobalUnlock(global);
             }
@@ -220,6 +241,37 @@ mod tests {
             for message in [WM_KEYDOWN, WM_KEYUP, WM_KEYDOWN, WM_KEYUP] {
                 assert!(!target.keyboard(message, &key));
             }
+            assert!(!state.borrow().open);
+        }
+    }
+
+    #[test]
+    fn system_keys_and_nonprimary_clicks_leave_editing_but_ordinary_chords_do_not() {
+        let key = |code, control, shift, system| key_input(code, control, shift, system, || Key::Text("paste".into()), || Some("letter".into()));
+        for code in [VK_LWIN, VK_RWIN, VK_LMENU] {
+            assert!(matches!(key(code, false, false, false), Input::Leave));
+        }
+        assert!(matches!(key(VK_TAB, false, false, true), Input::Leave));
+        assert!(matches!(key(VK_ESCAPE, true, false, false), Input::Leave));
+        for code in [VK_C, VK_X, VK_Z, VK_R] {
+            assert!(matches!(key(code, true, false, false), Input::Other));
+        }
+        assert!(matches!(key(VK_A, true, false, false), Input::Key(Key::All)));
+        assert!(matches!(key(VK_V, true, false, false), Input::Key(Key::Text(text)) if text == "paste"));
+        assert!(matches!(key(VK_V, false, false, false), Input::Key(Key::Text(text)) if text == "letter"));
+        assert!(matches!(key(VK_RETURN, false, false, false), Input::Key(Key::Send)));
+        assert!(matches!(key(VK_ESCAPE, false, false, false), Input::Key(Key::Close)));
+        assert!(matches!(key(VK_BACK, false, false, false), Input::Key(Key::Backspace)));
+        assert!(matches!(key(VK_DELETE, false, false, false), Input::Key(Key::Delete)));
+        assert!(matches!(key(VK_LEFT, false, true, false), Input::Key(Key::Move(Action::Left, true))));
+        assert!(matches!(key(VK_RIGHT, false, false, false), Input::Key(Key::Move(Action::Right, false))));
+        assert!(matches!(key(VK_UP, false, false, false), Input::Key(Key::Move(Action::Home, false))));
+        assert!(matches!(key(VK_DOWN, false, false, false), Input::Key(Key::Move(Action::End, false))));
+        let state = RefCell::new(Scene::new((1280., 800., 1.), "bottom", 0.5, true));
+        let mut target = Target::new(&state, Instant::now(), (0., 0.));
+        for button in [WM_RBUTTONDOWN, WM_MBUTTONDOWN, WM_XBUTTONDOWN] {
+            state.borrow_mut().open = true;
+            assert!(!target.mouse(button, &MSLLHOOKSTRUCT::default()));
             assert!(!state.borrow().open);
         }
     }

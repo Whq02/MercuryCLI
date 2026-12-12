@@ -315,3 +315,52 @@ fn each_refused_bubble_can_be_recovered_once_by_press() {
         assert!(s.outbox.not_sent().is_none());
     });
 }
+
+#[test]
+fn a_deliberate_exit_leaves_the_draft_and_releases_typing() {
+    let mut s = scene();
+    enter(&mut s, "keep this", 0.1);
+    s.events.clear();
+    assert!(!s.input(true, Input::Leave, 0.2));
+    assert!(!s.open && matches!(&s.events[..], [Event::Editing { active: false }]));
+    assert!(!s.input(true, Input::Key(Key::Text("elsewhere".into())), 0.3));
+    enter(&mut s, "", 0.4);
+    assert_eq!(s.field.text, "keep this");
+}
+
+#[test]
+fn unsupported_chords_cannot_act_on_the_underlying_selection() {
+    let mut s = scene();
+    enter(&mut s, "selection", 0.1);
+    s.input(true, Input::Key(Key::All), 0.2);
+    assert!(s.input(true, Input::Other, 0.3));
+    assert!(s.open);
+    assert_eq!(s.field.selection(), 0..9);
+    assert_eq!(s.field.text, "selection");
+}
+
+#[test]
+fn a_rejected_long_edit_preserves_the_selection_and_shows_its_mark() {
+    platform::frame(|| {
+        let mut s = scene();
+        enter(&mut s, "old", 0.1);
+        s.input(true, Input::Key(Key::All), 0.2);
+        let warned = |s: &mut Scene, now| {
+            let (p, _) = paint::draw(s, now);
+            let left = ((s.x.value + 298. - p.x) * p.scale) as usize;
+            let top = ((s.y.value + 10. - p.y) * p.scale) as usize;
+            (top..top+48).any(|row| (left..left+40).any(|col| {
+                let pixel = p.frame.pixels[row * p.frame.width + col];
+                (pixel >> 16 & 255) > (pixel & 255) * 2
+            }))
+        };
+        assert!(!warned(&mut s, 0.3));
+        assert!(s.input(true, Input::Key(Key::Text("é".repeat(TEXT_LIMIT / 2 + 1))), 0.4));
+        assert_eq!(s.field.text, "old");
+        assert_eq!(s.field.selection(), 0..3);
+        assert!(warned(&mut s, 0.5));
+        assert!(s.input(true, Input::Key(Key::Text("é".repeat(TEXT_LIMIT / 2))), 0.6));
+        assert_eq!(s.field.text.len(), TEXT_LIMIT);
+        assert!(!warned(&mut s, 0.7));
+    });
+}

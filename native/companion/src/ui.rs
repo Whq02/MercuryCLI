@@ -47,6 +47,7 @@ pub enum Action {
 }
 pub enum Key {
     Text(String),
+    TooLong,
     Backspace,
     Delete,
     Move(Action, bool),
@@ -58,6 +59,7 @@ pub enum Input {
     Modifier(Trigger, u16, bool),
     Key(Key),
     Other,
+    Leave,
     Down(Point),
     Move(Point),
     Up(Point),
@@ -68,6 +70,7 @@ pub struct Field {
     pub text: String,
     pub caret: usize,
     anchor: usize,
+    pub over_limit: bool,
 }
 
 impl Field {
@@ -115,10 +118,15 @@ impl Field {
                 }
                 String::new()
             }
+            Key::TooLong => {
+                self.over_limit = true;
+                return;
+            }
             Key::Text(text) if !text.is_empty() => text,
             _ => return,
         };
-        if self.text.len() - range.len() + text.len() > TEXT_LIMIT {
+        self.over_limit = self.text.len() - range.len() + text.len() > TEXT_LIMIT;
+        if self.over_limit {
             return;
         }
         self.caret = range.start + text.len();
@@ -232,7 +240,7 @@ impl Outbox {
     }
 
     fn retry(&mut self) -> Option<Field> {
-        self.refused.pop_front().map(|text| Field { caret: text.len(), anchor: text.len(), text })
+        self.refused.pop_front().map(|text| Field { caret: text.len(), anchor: text.len(), text, over_limit: false })
     }
 }
 
@@ -430,10 +438,17 @@ impl Scene {
             self.shortcut = Shortcut::default();
         }
         match event {
+            Input::Leave => {
+                self.press = None;
+                self.close_field();
+                return false;
+            }
+            Input::Other => self.open,
             Input::Modifier(which, key, down) => {
+                let editing = self.open;
                 if which != self.trigger || which == Trigger::None {
                     self.shortcut = Shortcut::default();
-                    return false;
+                    return editing;
                 }
                 if self.shortcut.pressed(key, down, now) {
                     if self.open {
@@ -442,7 +457,7 @@ impl Scene {
                         self.open_field(false);
                     }
                 }
-                false
+                editing
             }
             Input::Key(key) if self.open => {
                 match key {
@@ -454,6 +469,7 @@ impl Scene {
             }
             Input::Down(at) => {
                 let Some(target) = self.hit(at) else {
+                    self.press = None;
                     self.close_field();
                     return false;
                 };
