@@ -2,6 +2,7 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { ADMITTED, check, drive, endLeg, FACE_READY, finish, printFrame, requireCaptureDriver, scratch, section, startLeg } from '../computer/computerDriveKit.ts'
 import { TITLE_ASK_MARK } from '../lib/fixtureApi.ts'
+import { closeStandInProviders, events, json, sse, standInProvider } from '../lib/standInProvider.ts'
 
 const frameAt = process.argv.indexOf('--frames')
 const frames = frameAt < 0 ? null : process.argv[frameAt + 1]!
@@ -32,6 +33,49 @@ const ask = [
   { ...gate, awaitText: ADMITTED, data: PROMPT },
   { ...gate, awaitText: `❯ ${PROMPT}`, data: '\r' },
 ]
+
+async function responsesSummary(size: { cols: number; rows: number }, streamed: boolean): Promise<void> {
+  const model = 'gpt-6.3-astra'
+  const mode = streamed ? 'streamed' : 'completed item'
+  const titles = ['Check the inputs', 'Verify the divisor']
+  const summary = titles.map(title => ({ type: 'summary_text', text: `**${title}**` }))
+  const leg = await startLeg(`thinking-responses-${streamed}`, [], null, cwd)
+  const base = await standInProvider(({ method }, raw, path) => {
+    if (method === 'GET') return json({ data: [{ id: model }] })
+    if (!path.endsWith('/responses')) return json({}, 404)
+    const requested = raw.includes(PROMPT) && !raw.includes(TITLE_ASK_MARK)
+    const answer = requested ? ANSWER : 'Divisor'
+    const items = requested ? [
+      ...(streamed ? summary.flatMap(({ text }, summary_index) => [
+        ...[text.slice(0, 5), text.slice(5)].map(delta => sse({ type: 'response.reasoning_summary_text.delta', item_id: 'rs_1', summary_index, delta })),
+        sse({ type: 'response.reasoning_summary_text.done', item_id: 'rs_1', summary_index, text }),
+      ]) : []),
+      sse({ type: 'response.output_item.done', item: { id: 'rs_1', type: 'reasoning', summary } }),
+    ] : []
+    return events(
+      sse({ type: 'response.created', response: { id: 'resp_1', model } }),
+      ...items,
+      sse({ type: 'response.output_item.done', item: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: answer }] } }),
+      sse({ type: 'response.completed', response: { id: 'resp_1', model, usage: { input_tokens: 64, output_tokens: 24 } } }),
+    )
+  })
+  try {
+    const result = await drive(driver, leg, size, [
+      ...ask,
+      { ...gate, awaitText: ANSWER, data: '\x0f' },
+      { ...gate, awaitText: ANSWER, data: '', mark: 'transcript' },
+    ], 400, { ...env, MERCURY_MODEL: model, OPENAI_API_KEY: 'fixture-key-000', MERCURY_OPENAI_API_BASE: `${base}/v1`, ANTHROPIC_API_KEY: undefined }, ANSWER)
+    const rows = result.marks.transcript ?? []
+    save(`responses-${mode}`, rows)
+    const [first, second] = titles.map(title => rows.findIndex(line => line.includes(title)))
+    check(`Responses ${mode}: the two summary parts each appear once, in separate paragraphs`,
+      result.status === 0 && result.endReason === 'ready' && first! >= 0 && second! > first! + 1 && titles.every(title => words(rows).split(title).length === 2) && !words(rows).includes('****'),
+      `summary rows ${first}, ${second}; check the part boundaries in ResponsesStreamFold`)
+  } finally {
+    closeStandInProviders()
+    await endLeg(leg)
+  }
+}
 
 try {
   for (const size of SIZES) {
@@ -75,6 +119,8 @@ try {
     } finally {
       await endLeg(refused)
     }
+    await responsesSummary(size, true)
+    await responsesSummary(size, false)
   }
 } finally {
   rmSync(scratch, { recursive: true, force: true })

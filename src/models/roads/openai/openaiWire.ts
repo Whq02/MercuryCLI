@@ -709,6 +709,24 @@ export class ResponsesStreamFold {
   private streamedTextChars = 0
   private settledTextChars = 0
   private reasoningTextStreamed = new Set<string>()
+  private summaries = new Map<string, { index: number; parts: Map<number, string> }>()
+  private summaryTail = ''
+
+  private appendSummary(out: OpenaiStreamEvent[], parts: Map<number, string>, index: number, value: unknown, complete: boolean): void {
+    if (typeof value !== 'string' || value === '') return
+    const prior = parts.get(index) ?? ''
+    if (complete && !value.startsWith(prior)) return
+    const text = complete ? value.slice(prior.length) : value
+    if (!text) return
+    parts.set(index, prior + text)
+    let gap = ''
+    if (!prior && this.summaryTail) {
+      const boundary = this.summaryTail + text.slice(0, 2)
+      if (!boundary.includes('\n\n')) gap = this.summaryTail.endsWith('\n') || text.startsWith('\n') ? '\n' : '\n\n'
+    }
+    out.push({ type: 'reasoning-delta', text: gap + text })
+    this.summaryTail = (this.summaryTail + text).slice(-2)
+  }
 
   fold(parsed: unknown): OpenaiStreamEvent[] {
     const out: OpenaiStreamEvent[] = []
@@ -728,15 +746,26 @@ export class ResponsesStreamFold {
       }
       case 'response.output_text.delta': {
         if (typeof o.delta === 'string' && o.delta !== '') {
+          this.summaryTail = ''
           this.streamedTextChars += o.delta.length
           out.push({ type: 'text-delta', text: o.delta })
         }
         break
       }
-      case 'response.reasoning_summary_text.delta': {
-        if (typeof o.delta === 'string' && o.delta !== '') {
-          out.push({ type: 'reasoning-delta', text: o.delta })
-        }
+      case 'response.reasoning_summary_part.added':
+      case 'response.reasoning_summary_text.delta':
+      case 'response.reasoning_summary_text.done':
+      case 'response.reasoning_summary_part.done': {
+        const id = typeof o.item_id === 'string' ? o.item_id : ''
+        const summary = this.summaries.get(id) ?? { index: 0, parts: new Map<number, string>() }
+        this.summaries.set(id, summary)
+        if (typeof o.summary_index === 'number') summary.index = o.summary_index
+        else if (eventType === 'response.reasoning_summary_part.added') summary.index = summary.parts.size
+        if (eventType === 'response.reasoning_summary_part.added') break
+        const part = asRecord(o.part)
+        const delta = eventType === 'response.reasoning_summary_text.delta'
+        const text = delta ? o.delta : eventType === 'response.reasoning_summary_text.done' ? o.text : part?.type === 'summary_text' ? part.text : undefined
+        this.appendSummary(out, summary.parts, summary.index, text, !delta)
         break
       }
       case 'response.reasoning_text.delta': {
@@ -755,6 +784,7 @@ export class ResponsesStreamFold {
       }
       case 'response.output_item.added': {
         const item = asRecord(o.item)
+        if (item?.type === 'message' || item?.type === 'function_call') this.summaryTail = ''
         if (item?.type === 'function_call') {
           const itemId = typeof item.id === 'string' ? item.id : ''
           const callId = typeof item.call_id === 'string' ? item.call_id : ''
@@ -811,7 +841,13 @@ export class ResponsesStreamFold {
           this.reasoningItems.push(reasoning)
           this.orderedItems.push(reasoning)
           const itemId = typeof item.id === 'string' ? item.id : ''
+          const key = this.summaries.has(itemId) ? itemId : ''
+          const parts = this.summaries.get(key)?.parts ?? new Map<number, string>()
+          this.summaries.delete(key)
           if (!this.reasoningTextStreamed.has(itemId)) {
+            reasoning.summary.forEach((part, index) => this.appendSummary(out, parts, index, part.text, true))
+          }
+          if (parts.size === 0 && !this.reasoningTextStreamed.has(itemId)) {
             for (const part of Array.isArray(item.content) ? item.content : []) {
               const rec = asRecord(part)
               if (rec?.type === 'reasoning_text' && typeof rec.text === 'string' && rec.text !== '') {
@@ -821,6 +857,7 @@ export class ResponsesStreamFold {
           }
           if (itemId) this.reasoningTextStreamed.delete(itemId)
         } else if (itemType === 'message') {
+          this.summaryTail = ''
           const content = Array.isArray(item.content) ? item.content : []
           const itemTexts: string[] = []
           for (const part of content) {
