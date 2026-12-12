@@ -126,6 +126,7 @@ if (process.platform === 'darwin' || process.platform === 'win32') {
     const res = await drive(driver, leg, size, [
       ...OPENING('move the layer'),
       { requireAwait: true, awaitText: OFFER[0], awaitStableTicks: 2, mark: 'offer', data: 'y' },
+      { requireAwait: true, awaitText: ADDED, awaitStableTicks: 1, mark: 'added', data: '' },
       { requireAwait: true, awaitText: 'interrupted', awaitStableTicks: 3, mark: 'end', data: '' },
     ], 300, barEnv(leg, 'add'), 'interrupted').finally(() => endLeg(leg))
     const events = await barSettled(leg.bar)
@@ -134,17 +135,18 @@ if (process.platform === 'darwin' || process.platform === 'win32') {
     const why = `${res.endReason} · ${order.join(' ')} · ${joined(res.marks.end ?? res.final).slice(-500)}`
     const acts = actLog(leg.log).map(a => `${a.act}:${a.outcome}`)
     printFrame('pilot added and stopped', res.marks.end ?? res.final)
-    check('pilot: y adds it and says so once', joined(res.marks.end ?? res.final).includes(ADDED), why)
+    check('pilot: y adds it and says so', joined(res.marks.added ?? []).includes(ADDED), why)
     check('pilot: the bar starts with the screen taken and shows nothing before the second step of its check', first('in:hello') === 0 && first('out:probe') < first('in:protect') && first('in:protect') < first('in:show') && order.indexOf('in:lines') > first('in:show') && !order.slice(0, Math.max(0, first('in:show'))).some(step => step === 'in:lines' || step === 'in:accepted'), why)
     const before = (items: Array<{ text: string }> | undefined, a: string, b: string): boolean => (items ?? []).findIndex(item => item.text.includes(a)) >= 0 && (items ?? []).findIndex(item => item.text.includes(a)) < (items ?? []).findIndex(item => item.text.includes(b))
     check('pilot: the lines are the last four, oldest first, his and Mercury\'s', events.filter(e => e.in === 'lines').every(e => (e.frame?.items?.length ?? 0) <= 4) && events.some(e => e.in === 'lines' && before(e.frame?.items, 'Moving the layer.', 'Second move.')) && events.some(e => e.in === 'lines' && e.frame?.items?.some(item => item.mine && item.text.includes(LINE))), why)
     const typedFrom = events.find(e => e.out === 'editing')?.at ?? Infinity
     const secondAt = events.find(e => e.in === 'lines' && JSON.stringify(e.frame?.items ?? []).includes('Second move.'))?.at ?? -Infinity
     check('pilot: his keys to the bar hold no act: the second move ran while he typed in it', typedFrom < secondAt && acts.filter(a => a === 'click:done').length >= 2 && !joined(res.final).includes('the operator is typing'), `${acts.join(',')} · ${why}`)
-    const transcript = sessionFiles(join(leg.home, 'projects')).flatMap(path => netlines(path)).map(line => JSON.parse(line) as { type?: string; message?: { content?: unknown } })
-    const delivered = transcript.filter(row => row.type === 'user' && JSON.stringify(row.message?.content ?? '').includes(LINE))
-    check('pilot: a send repeated with the same id reached the session once, and both were answered', delivered.length === 1 && events.filter(e => e.in === 'accepted' && e.frame?.id === 1).length === 2, `${delivered.length} delivered · ${why}`)
-    check('pilot: Stop took the road esc takes: the act in flight ended and every key and button was let go', joined(res.marks.end ?? []).includes('interrupted by the operator') && acts.slice(-2).join(',') === 'click:aborted,releaseAll:done' && events.some(e => e.in === 'stopped' && e.frame?.applied === true), `${acts.join(',')} · ${why}`)
+    const transcript = sessionFiles(join(leg.home, 'projects')).flatMap(path => netlines(path)).map(line => JSON.parse(line) as { actor?: { role?: string }; payload?: { kind?: string; content?: unknown } })
+    const delivered = transcript.filter(row => row.payload?.kind === 'input' && JSON.stringify(row.payload.content ?? '').includes(LINE))
+    check('pilot: a send repeated with the same id reached the session once, as his own line, and both were answered', delivered.length === 1 && delivered[0]?.actor?.role === 'operator' && events.filter(e => e.in === 'accepted' && e.frame?.id === 1).length === 2, `${delivered.length} delivered as ${delivered.map(row => row.actor?.role).join(',')} · ${why}`)
+    const third = actLog(leg.log).filter(a => a.act === 'click' && JSON.stringify(a.detail).includes('"x":440'))
+    check('pilot: Stop took the road esc takes: the turn was interrupted, the act in flight ended and nothing further was done', joined(res.marks.end ?? []).includes('interrupted') && acts.at(-1)?.endsWith(':aborted') === true && !third.some(a => a.outcome === 'done') && events.some(e => e.in === 'stopped' && e.frame?.applied === true), `${acts.join(',')} · ${why}`)
     const pid = events.find(e => e.started !== undefined)?.started
     check('pilot: the bar lived only while the session held the screen, and no process of it is left', pid !== undefined && events.at(-1)?.exited === pid && !alive(pid), why)
     check('pilot: no word of the bar reaches the model', !/computer ?pilot|message bar/i.test(modelHeard(leg)), modelHeard(leg).slice(-400))
