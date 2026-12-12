@@ -524,9 +524,11 @@ export function cutForModel(text: string, options: CutForModelOptions): CutForMo
   if (options.mode === 'line') return lineModeCut(text, { ...options, maxChars })
 
   const totalLines = lineCountOf(text)
+  const render = (room: number) => blockWindow(text, options, totalLines, room)
   const withinBytes = options.maxBytes === undefined || Buffer.byteLength(text, 'utf8') <= options.maxBytes
   if (text.length <= maxChars && withinBytes) {
     const clamped = clampLinesInBlock(text, options.maxLineChars)
+    if (clamped.text.length > maxChars) return fitPreview(options, render)
     return {
       text: clamped.text,
       head: clamped.text,
@@ -543,7 +545,6 @@ export function cutForModel(text: string, options: CutForModelOptions): CutForMo
     }
   }
 
-  const render = (room: number) => blockWindow(text, options, totalLines, room)
   return options.preserveHeadRaw ? render(maxChars) : fitPreview(options, render)
 }
 

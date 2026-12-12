@@ -99,6 +99,10 @@ async function testShellAndReadAndMonitor(): Promise<void> {
   const label = 'y'.repeat(2001)
   const linked = `${open}first\n${label}${close}\n${open}${label}\nlast${close}`
   writeFileSync(longLineFile, `prefix_${'token '.repeat(580)}TAIL_LOSSLESS_MARKER\n${wholeEdges.map(edge => prefix + edge).join('\n')}\n${linked}\n`)
+  const previewFile = join(work, 'preview.txt')
+  const linkedPreview = `${open}first\n${'x'.repeat(401)}${close}${`\n${'p'.repeat(357)}`.repeat(10)}`
+  const numbersAndAnchor = Array.from({ length: 12 }, (_, i) => `${i + 1}\t`).join('') + '\n(anchor: fa:000000000000)'
+  writeFileSync(previewFile, linkedPreview.slice(0, -numbersAndAnchor.length))
 
   const readBg50k: ScriptedTurn = { kind: 'tool_use', id: 'read-bg-50k', name: 'Read', input: { file_path: '' }, whenSaid: 'STEP_READ_BG_50K' }
   const readFgFail: ScriptedTurn = { kind: 'tool_use', id: 'read-fg-fail', name: 'Read', input: { file_path: '' }, whenSaid: 'STEP_READ_FG_FAIL' }
@@ -122,6 +126,8 @@ async function testShellAndReadAndMonitor(): Promise<void> {
     { kind: 'text', text: 'fg-fail done', whenBody: 'fg-fail' },
     { kind: 'tool_use', id: 'mon-60', name: 'Monitor', input: { description: 'burst60', command: 'seq -f "mon-row-%03g" 1 60', timeout_ms: 10000 }, whenSaid: 'STEP_MON' },
     { kind: 'text', text: 'mon armed', whenBody: 'mon-60' },
+    { kind: 'tool_use', id: 'eval-preview', name: 'Eval', input: { language: 'js', code: `console.log((await tool.Read(${JSON.stringify({ file_path: previewFile })})).length)` }, whenSaid: 'STEP_PREVIEW' },
+    { kind: 'text', text: 'preview done', whenBody: 'eval-preview' },
     { kind: 'tool_use', id: 'rd-long', name: 'Read', input: { file_path: longLineFile }, whenSaid: 'STEP_RD_LONG' },
     { kind: 'text', text: 'rd-long done', whenBody: 'rd-long' },
     readBg50k,
@@ -157,6 +163,7 @@ async function testShellAndReadAndMonitor(): Promise<void> {
       await doStep('STEP_FG_FAIL')
       await doStep('STEP_MON')
       await new Promise(r => setTimeout(r, 2000))
+      await doStep('STEP_PREVIEW')
       await doStep('STEP_RD_LONG')
 
       const msgs = lastLeadMessages(api, 'STEP_BG_10')
@@ -201,6 +208,8 @@ async function testShellAndReadAndMonitor(): Promise<void> {
       const shortLines = rdLong.split('\n')
       check('Read keeps combining marks and terminal codes whole at the line limit', shortLines[1]?.startsWith(`2\t${prefix} [… `) === true && shortLines[2]?.startsWith(`3\t${prefix} [… `) === true, shortLines.map(line => line.slice(1990, 2050)).join(' | '))
       check('Read keeps plain label text at both ends of a link crossing the line limit', !rdLong.includes('\x1b') && rdLong.includes(`4\t${prefix}la [… `) && rdLong.includes(`5\tfirst [… ${open.length} chars omitted`) && rdLong.includes(`8\tlast [… ${close.length} chars omitted`) && shortLines.slice(4, 8).every((line, i) => parseReadCall(line)?.offset === 5 + i), shortLines.slice(3, 8).map(line => line.slice(0, 45)).join(' | '))
+      const nested = String(runner.rows.find(row => row.type === 'tool_result' && row.parent_call_id === 'eval-preview')?.output ?? '')
+      check('a nested 4,000-character Read fits its line notices and linked label inside the preview', results.get('eval-preview')?.startsWith('4000') === true && nested.includes('first') && nested.includes('omitted') && nested.length <= 4000, `cell=${results.get('eval-preview')} preview=${nested.length} ${nested.slice(0, 90)}`)
 
       if (bg50kRead) {
         readBg50k.input = bg50kRead
@@ -232,7 +241,7 @@ async function testShellAndReadAndMonitor(): Promise<void> {
       const losslessOut = afterReads.get('read-lossless') ?? ''
       check('Read lossless call returns the entire 3,500-char line including its tail marker', losslessOut.includes('TAIL_LOSSLESS_MARKER'), losslessOut.slice(-200))
     },
-    { argv: ['--allowed-tools', 'Bash', 'Monitor', 'Read'], cwd: work },
+    { argv: ['--allowed-tools', 'Bash', 'Monitor', 'Read', 'Eval'], cwd: work },
   )
 }
 
