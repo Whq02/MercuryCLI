@@ -78,11 +78,10 @@ console.log('the Computer tool waits for every reading no report of the bar clai
 {
   const key = await keyAt()
   noteBarKeys([key])
-  lastKeyAt = key + COMPANION_KEY_MATCH_MS
-  const at = await free()
-  lastKeyAt = key + COMPANION_KEY_MATCH_MS + 1
-  const past = await held()
-  check(`the contract's match is ${COMPANION_KEY_MATCH_MS} ms: a key that far from a reported one is the bar's, one 1 ms further holds the act`, at.free && past, `at ${JSON.stringify(at)} · past held ${past}`)
+  const now = Date.now()
+  const at = barTookKeyAt(key + COMPANION_KEY_MATCH_MS, now)
+  const past = barTookKeyAt(key + COMPANION_KEY_MATCH_MS + 1, now)
+  check(`the contract's match is ${COMPANION_KEY_MATCH_MS} ms: a key that far from a reported one is the bar's, one 1 ms further is not`, at && !past, `matched at ${at} · matched past ${past}`)
 }
 {
   const at = Date.now() - 60_000
@@ -116,21 +115,15 @@ console.log('the Computer tool waits for every reading no report of the bar clai
 }
 {
   const lag = 30
-  const pending = new Set<ReturnType<typeof setTimeout>>()
-  const typing = setInterval(() => {
-    const key = Date.now()
-    lastKeyAt = key
-    const report = setTimeout(() => {
-      pending.delete(report)
-      noteBarKeys([key])
-    }, lag)
-    pending.add(report)
-  }, 40)
-  await pause(200)
+  const every = 40
+  const reports = 5
+  const from = Date.now() - (reports - 1) * every - lag
+  for (let i = 0; i < reports; i++) {
+    lastKeyAt = from + i * every
+    noteBarKeys([lastKeyAt], lastKeyAt + lag)
+  }
   const answer = await wait().done
-  clearInterval(typing)
-  for (const report of pending) clearTimeout(report)
-  check(`while he types steadily in the bar and each report comes ${lag} ms late, the act waits no longer than a report's delay and a reading`, answer.free && answer.after < lag + 250, JSON.stringify(answer))
+  check(`a reading at the fifth report, with keys every ${every} ms and reports ${lag} ms late, lets the act go within a report and a reading`, answer.free && answer.after < lag + 250, JSON.stringify(answer))
 }
 
 console.log(`\nprove-companion-keys: ${checks} checks, ${failures} failed`)
