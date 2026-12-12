@@ -178,6 +178,21 @@ function transcripts(): Map<string, string> {
 const sessionSaid = (words: string): string | null => [...transcripts()].find(([, text]) => text.includes(`"${words}"`))?.[0] ?? null
 const transcriptOf = (sessionId: string | null): string => (sessionId === null ? '' : (transcripts().get(sessionId) ?? ''))
 const recordOf = (sessionId: string | null): WorkerRecord | undefined => workers().find(rec => rec.sessionId === sessionId && rec.endedAt === undefined)
+
+function leftBehindBy(sessionId: string | null): { drafts: string[]; cutWrites: string[]; writerLocks: string[] } {
+  const draftsAt = join(HOME, 'drafts')
+  const pages = existsSync(draftsAt) ? readdirSync(draftsAt) : []
+  const drafts = pages.flatMap(name => {
+    if (!name.endsWith('.json') || name.startsWith('.')) return []
+    const page = readJson<Record<string, { text?: string }>>(join(draftsAt, name), {})
+    return sessionId !== null && sessionId in page ? [JSON.stringify(page[sessionId]?.text ?? null)] : []
+  })
+  const projects = join(HOME, 'projects')
+  const writerLocks = (existsSync(projects) ? readdirSync(projects) : []).flatMap(project => readdirSync(join(projects, project)).filter(name => name === `${sessionId}.jsonl.writer.lock`))
+  const cutWrites = [...pages.filter(name => name.endsWith('.tmp')), ...readdirSync(HOME).filter(name => name.startsWith('.concourse-draft.json.') && name.endsWith('.tmp'))]
+  return { drafts, cutWrites, writerLocks }
+}
+
 type LedgerRow = { sessionId: string; ordinal: number; askedAt?: string | null; handoff: { text: string; workedAfter?: true } | null }
 function ledgerRow(sessionId: string | null): LedgerRow | undefined {
   const projects = join(HOME, 'projects')
@@ -451,6 +466,8 @@ try {
   check('and it is told of that session: how it ended and what it was last asked', /The last session \(\d+\) ended [^,]+, (done|stopped by the person)\./.test(afterWork) && afterWork.includes('Its last request was \\"after note\\".'), lineageOf(afterWork))
   check('the session that left the note and the one born of it are both in the ledger as sessions that asked the model', typeof ledgerRow(cellSession)?.askedAt === 'string' && typeof ledgerRow(bornSession)?.askedAt === 'string', JSON.stringify([ledgerRow(cellSession)?.askedAt ?? null, ledgerRow(bornSession)?.askedAt ?? null]))
   check('it leaves by /exit, and within fifteen seconds nothing of it lives', later.endReason === 'eof' && (await nothingOfItLives([recordOf(sessionSaid('later words'))?.pid, daemonPid()])), `endReason ${later.endReason}`)
+  const leftByLater = leftBehindBy(sessionSaid('later words'))
+  check('and it finished leaving: no draft is kept for its session (the /exit it typed is not one), no writer lock of its session is left, and no window of this drive left a write of the drafts or of the cockpit’s draft cut half way', JSON.stringify(leftByLater) === JSON.stringify({ drafts: [], cutWrites: [], writerLocks: [] }), JSON.stringify(leftByLater))
 
   console.log('§11 the phone’s door open with a phone paired: the last window closes and the daemon stays; the phone unpaired, it leaves')
   const doorPort = await new Promise<number>(found => {

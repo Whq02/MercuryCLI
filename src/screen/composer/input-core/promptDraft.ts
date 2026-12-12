@@ -10,6 +10,7 @@ import { getCwd } from '../../../platform/files/cwd.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { errorMessage, isENOENT } from '../../../platform/errors/errors.js'
 import { getProjectDir } from '../../../sessions/transcripts/paths.js'
+import { registerExitCliffSeam } from '../../../platform/processes/exitCliffDrain.js'
 
 interface PromptDraft {
   text: string
@@ -146,6 +147,13 @@ let pending: PendingSave | null = null
 let timer: ReturnType<typeof setTimeout> | null = null
 let written: Promise<void> = Promise.resolve()
 const pendingDeletes = new Set<string>()
+let joinedExitDrain = false
+
+function landsBeforeExit(): void {
+  if (joinedExitDrain) return
+  joinedExitDrain = true
+  registerExitCliffSeam({ name: 'prompt-drafts', phase: 1, settle: flushPending })
+}
 
 async function unreadableExistingFile(path: string): Promise<unknown | null> {
   try {
@@ -206,6 +214,7 @@ async function writePage(p: PendingSave): Promise<void> {
 
 export function saveDraftDebounced(sessionId: string | null | undefined, draft: Omit<PromptDraft, 'savedAt'>): void {
   if (!sessionId) return
+  landsBeforeExit()
   pendingDeletes.delete(sessionId)
   if (pending && pending.sessionId !== sessionId) void flushPending()
   pending = { sessionId, draft: { ...draft, savedAt: Date.now() }, filePath: draftFilePath() }
@@ -228,6 +237,7 @@ export function cancelPendingDraftSave(): void {
 
 export function deleteDraft(sessionId: string | null | undefined): void {
   if (!sessionId) return
+  landsBeforeExit()
   const targets = new Set<string>([...pendingDeletes, sessionId])
   const op = (async () => {
     const unread = await unreadableExistingFile(draftFilePath())

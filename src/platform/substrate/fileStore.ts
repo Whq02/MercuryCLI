@@ -26,6 +26,7 @@ import {
 } from './storeRevision.js'
 import { passedOver } from '../errors/passedOver.js'
 import { startInterval, startMicrotask, startTimeout, stopInterval, stopTimeout } from '../async/timers.js'
+import { registerExitCliffSeam } from '../processes/exitCliffDrain.js'
 
 export const STORE_LOCK_OPTIONS = {
   retries: {
@@ -52,6 +53,24 @@ export class StoreLockLostError extends Error {
 }
 
 const compromisedLocks = new Set<string>()
+
+const writesInFlight = new Set<Promise<unknown>>()
+let joinedExitDrain = false
+
+async function allWritesLanded(): Promise<void> {
+  while (writesInFlight.size > 0) await Promise.allSettled([...writesInFlight])
+}
+
+function landsBeforeExit<R>(write: Promise<R>): Promise<R> {
+  if (!joinedExitDrain) {
+    joinedExitDrain = true
+    registerExitCliffSeam({ name: 'file-stores', phase: 1, settle: allWritesLanded })
+  }
+  writesInFlight.add(write)
+  const done = (): void => void writesInFlight.delete(write)
+  write.then(done, done)
+  return write
+}
 
 function storeLockOptions(path: string): Record<string, unknown> {
   return {
@@ -730,7 +749,7 @@ function makeHandleOf<T, A extends unknown[]>(ctx: StoreFactory<T, A>, path: str
   })
 
   const locked = <R>(fn: (current: T) => Promise<{ next: T; result: R }>): Promise<R> =>
-    lane.submit(fn)
+    landsBeforeExit(lane.submit(fn))
 
   const subscribeChanges = (
     listener: (change: StoreChange<T>) => void,
