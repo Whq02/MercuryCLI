@@ -648,6 +648,20 @@ rows.push(async check => {
   check(`a bar that ignores its end and TERM is killed: dispose settles within ${COMPANION_END_MS} ms and a reading, and no process is left`, took < COMPANION_END_MS + 250 && !alive(pid) && c.frames().some(f => (f as { term?: number }).term === pid), `settled after ${Math.round(took)} ms · alive ${alive(pid)} · term ${c.frames().some(f => (f as { term?: number }).term === pid)}`)
 })
 rows.push(async check => {
+  const c = startCase('already-closing', 'stubborn')
+  c.host.hold(true)
+  const shown = await until(() => kinds(c).includes('show'))
+  const pid = c.frames().find(f => f.started !== undefined)?.started
+  c.host.hold(false)
+  c.host.restart()
+  const closing = await until(() => kinds(c).includes('close'))
+  const first = c.host.dispose()
+  await c.host.dispose()
+  const stillUp = alive(pid)
+  await first
+  check('off while a bar is already closing waits for that same child to leave, even on a second disposal', shown && closing && pid !== undefined && !stillUp && !alive(pid) && c.spawned() === 1, `alive at second disposal: ${stillUp} · ${kinds(c).join(',')}`)
+})
+rows.push(async check => {
   const c = startCase('invalidated', 'normal')
   c.host.hold(true)
   await until(() => kinds(c).includes('show'))

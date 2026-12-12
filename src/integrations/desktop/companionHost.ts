@@ -65,21 +65,40 @@ interface Live {
   ending: boolean
 }
 
-function alive(child: ChildProcessByStdio<Writable, Readable, null>): boolean {
-  return child.exitCode === null && child.signalCode === null
-}
-
-function childGone(child: ChildProcessByStdio<Writable, Readable, null>): Promise<void> {
-  if (!alive(child)) return Promise.resolve()
+function endChild(child: Live['child']): Promise<void> {
+  const alive = (): boolean => child.exitCode === null && child.signalCode === null
+  if (!alive()) return Promise.resolve()
   return new Promise(resolve => {
-    child.once('exit', () => resolve())
-    child.once('close', () => resolve())
-    child.once('error', () => resolve())
+    const term = startTimeout(() => {
+      if (alive()) child.kill('SIGTERM')
+    }, COMPANION_END_MS / 2)
+    const kill = startTimeout(() => {
+      if (alive()) child.kill('SIGKILL')
+    }, COMPANION_END_MS)
+    term.unref?.()
+    kill.unref?.()
+    const finish = (): void => {
+      stopTimeout(term)
+      stopTimeout(kill)
+      child.off('exit', finish)
+      child.off('close', finish)
+      child.off('error', failedStart)
+      resolve()
+    }
+    function failedStart(): void {
+      if (child.pid === undefined) finish()
+    }
+    child.once('exit', finish)
+    child.once('close', finish)
+    child.once('error', failedStart)
+    child.stdin.end()
   })
 }
 
 export class CompanionHost {
   private live: Live | null = null
+  private drained: Promise<void> = Promise.resolve()
+  private disposed = false
   private grace: ReturnType<typeof setTimeout> | null = null
   private refusedHere = false
   private held = false
@@ -96,7 +115,7 @@ export class CompanionHost {
   }
 
   hold(active: boolean): void {
-    if (this.refusedHere || active === this.held) return
+    if (this.disposed || this.refusedHere || active === this.held) return
     this.held = active
     if (active) {
       this.clearGrace()
@@ -146,11 +165,13 @@ export class CompanionHost {
   }
 
   dispose(): Promise<void> {
-    const live = this.live
-    this.end('ended')
-    this.unregister()
-    this.unwatch()
-    return live === null ? Promise.resolve() : childGone(live.child)
+    if (!this.disposed) {
+      this.disposed = true
+      this.end('ended')
+      this.unregister()
+      this.unwatch()
+    }
+    return this.drained
   }
 
   private clearGrace(): void {
@@ -350,19 +371,7 @@ export class CompanionHost {
     if (last !== null) this.tell({ type: last })
     live.ending = true
     this.gone(live)
-    live.child.stdin.end()
-    const term = startTimeout(() => {
-      if (alive(live.child)) live.child.kill('SIGTERM')
-    }, COMPANION_END_MS / 2)
-    const kill = startTimeout(() => {
-      if (alive(live.child)) live.child.kill('SIGKILL')
-    }, COMPANION_END_MS)
-    term.unref?.()
-    kill.unref?.()
-    void childGone(live.child).then(() => {
-      stopTimeout(term)
-      stopTimeout(kill)
-    })
+    this.drained = Promise.all([this.drained, endChild(live.child)]).then(() => undefined)
   }
 
   private gone(live: Live): void {
