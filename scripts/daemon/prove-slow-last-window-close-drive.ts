@@ -153,7 +153,7 @@ function commandLines(): string[] {
 const running = (mark: string): number => commandLines().filter(line => line.includes(mark)).length
 const until = (what: () => boolean | Promise<boolean>, ms: number): Promise<boolean> => untilAsync(what, vshotBudgetMs(ms), 300)
 
-type WorkerRecord = { sessionId: string; pid?: number; parkedAt?: number; parkedBy?: string; parkReason?: string; endedAt?: number; permissionMode?: string }
+type WorkerRecord = { sessionId: string; pid?: number; parkedAt?: number; parkedBy?: string; parkReason?: string; endedAt?: number; permissionMode?: string; lastTurnSettledAt?: number }
 function readJson<T>(path: string, absent: T): T {
   try {
     return JSON.parse(readFileSync(path, 'utf8')) as T
@@ -380,7 +380,7 @@ try {
 
   console.log('§7 a command that outlasts its turn, then the last window on its project closes')
   const leaver = await openWindow('leave six')
-  check('the window starts, the turn ends and the command it started runs on', leaver !== null && (await until(() => transcriptOf(sessionSaid('leave six')).includes(LEFT_RUNNING) && running(SLEEP.left) > 0, 90_000)), `${running(SLEEP.left)} process(es) carry sleep ${SLEEP.left}`)
+  check('the window starts, its turn settles and the command it started runs on', leaver !== null && (await until(() => transcriptOf(sessionSaid('leave six')).includes(LEFT_RUNNING) && recordOf(sessionSaid('leave six'))?.lastTurnSettledAt !== undefined && running(SLEEP.left) > 0, 90_000)), `${running(SLEEP.left)} process(es) carry sleep ${SLEEP.left}; settled at ${recordOf(sessionSaid('leave six'))?.lastTurnSettledAt ?? 'never'}`)
   const leftSession = sessionSaid('leave six')
   leaver?.close()
   check('the command is gone within fifteen seconds of that close, and the daemon stays for the window that is open', (await until(() => running(SLEEP.left) === 0 && recordOf(leftSession)?.parkedAt !== undefined, 15_000)) && alive(sharedDaemon) && daemonPid() === sharedDaemon, `${running(SLEEP.left)} process(es) still carry sleep ${SLEEP.left}; ${parkOf(leftSession)}`)
