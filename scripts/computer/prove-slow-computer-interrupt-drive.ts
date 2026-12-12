@@ -126,7 +126,7 @@ if (process.platform === 'darwin' || process.platform === 'win32') {
       { kind: 'text', text: 'The glass turns blue.' },
     ], false)
     const res = await drive(driver, leg, size, [
-      ...OPENING('move the layer'),
+      ...OPENING('<b>move the layer</b>'),
       { requireAwait: true, awaitText: OFFER[0], awaitStableTicks: 2, awaitSettleTicks: PAST_CARD_HOLD_TICKS, mark: 'offer', data: 'y' },
       { requireAwait: true, awaitText: ADDED, awaitStableTicks: 1, mark: 'added', data: '' },
       { requireAwait: true, awaitText: 'interrupted', awaitStableTicks: 3, mark: 'end', data: '' },
@@ -141,6 +141,7 @@ if (process.platform === 'darwin' || process.platform === 'win32') {
     check('pilot: the bar starts with the screen taken and shows nothing before the second step of its check', first('in:hello') === 0 && first('out:probe') < first('in:protect') && first('in:protect') < first('in:show') && order.indexOf('in:lines') > first('in:show') && !order.slice(0, Math.max(0, first('in:show'))).some(step => step === 'in:lines' || step === 'in:accepted'), why)
     const before = (items: Array<{ text: string }> | undefined, a: string, b: string): boolean => (items ?? []).findIndex(item => item.text.includes(a)) >= 0 && (items ?? []).findIndex(item => item.text.includes(a)) < (items ?? []).findIndex(item => item.text.includes(b))
     check('pilot: the lines are the last four, oldest first, his and Mercury\'s', events.filter(e => e.in === 'lines').every(e => (e.frame?.items?.length ?? 0) <= 4) && events.some(e => e.in === 'lines' && before(e.frame?.items, 'Moving the layer.', 'Second move.')) && events.some(e => e.in === 'lines' && e.frame?.items?.some(item => item.mine && item.text.includes(LINE))), why)
+    check('pilot: his own line in markup started the bar and is among its lines as he typed it', events.some(e => e.in === 'lines' && e.frame?.items?.some(item => item.mine && item.text === '<b>move the layer</b>')), why)
     const typedFrom = events.find(e => e.out === 'editing')?.at ?? Infinity
     const secondAt = events.find(e => e.in === 'lines' && JSON.stringify(e.frame?.items ?? []).includes('Second move.'))?.at ?? -Infinity
     check('pilot: his keys to the bar hold no act: the second move ran while he typed in it', typedFrom < secondAt && acts.filter(a => a === 'click:done').length >= 2 && !joined(res.final).includes('the operator is typing'), `${acts.join(',')} · ${why}`)
@@ -182,12 +183,12 @@ if (process.platform === 'darwin' || process.platform === 'win32') {
       { kind: 'text', text: 'Moved from afar.' },
     ], true)
     const outside = (async (): Promise<string> => {
-      const transcript = (): string | undefined => sessionFiles(join(leg.home, 'projects')).find(path => !path.endsWith('.receipts.jsonl') && readFileSync(path, 'utf8').includes('Ready.'))
-      for (let waited = 0; waited < 90_000 && transcript() === undefined; waited += 200) await Bun.sleep(200)
+      const ended = (path: string): boolean => netlines(path).some(line => (JSON.parse(line) as { payload?: { kind?: string; metaKind?: string } }).payload?.metaKind === 'turn-end')
+      const transcript = (): string | undefined => sessionFiles(join(leg.home, 'projects')).find(path => !path.endsWith('.receipts.jsonl') && ended(path))
+      for (let waited = 0; waited < 90_000 && transcript() === undefined; waited += 100) await Bun.sleep(100)
       const found = transcript()
       if (found === undefined) return 'the first turn never ended'
-      await Bun.sleep(800)
-      const reply = await daemonOf(leg, { op: 'sessionDispatch', proto: MERCURY_DAEMON_PROTO, clientMessageId: randomUUID(), workspaceDir: leg.cwd, prompt: 'get ready', by: 'operator', targetSessionId: basename(found, '.jsonl') })
+      const reply = await daemonOf(leg, { op: 'sessionDispatch', proto: MERCURY_DAEMON_PROTO, clientMessageId: randomUUID(), workspaceDir: leg.cwd, prompt: '<div>move the layer</div>', by: 'operator', targetSessionId: basename(found, '.jsonl') })
       return reply.ok === true ? 'sent' : JSON.stringify(reply)
     })()
     const res = await drive(driver, leg, size, [
@@ -200,7 +201,7 @@ if (process.platform === 'darwin' || process.platform === 'win32') {
     const events = await barSettled(leg.bar)
     const text = joined(res.marks.end ?? res.final)
     printFrame('pilot: a turn started from elsewhere', res.marks.end ?? res.final)
-    check('pilot: a line from outside the window, the same words as this window\'s first, started the second turn', sent === 'sent' && res.status === 0, `${sent} · ${res.endReason} · ${text.slice(-400)}`)
+    check('pilot: a line in markup from outside the window started the second turn', sent === 'sent' && res.status === 0, `${sent} · ${res.endReason} · ${text.slice(-400)}`)
     check('pilot: the screen taken in a turn started from elsewhere shows no bar and asks nothing, though a line of this window was taken in the turn before', events.length === 0 && actLog(leg.log).some(a => a.act === 'click' && a.outcome === 'done') && !text.includes(OFFER[0]), `${events.map(e => e.in ?? e.out ?? e.started ?? '').join(' ')} · ${text.slice(-400)}`)
   }
 }

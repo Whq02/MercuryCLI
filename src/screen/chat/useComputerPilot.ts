@@ -2,7 +2,7 @@ import * as React from 'react'
 import { useRef, useSyncExternalStore } from 'react'
 import { useClaim } from '../effects/effects.js'
 import type { SetToolJSXFn } from '../../tools/kit/tool.js'
-import type { Message } from '../../engine/message-shapes/message.js'
+import type { Message, UserMessage } from '../../engine/message-shapes/message.js'
 import { isHumanTurn } from '../../engine/message-shapes/messagePredicates.js'
 import { getAssistantMessageText, getUserMessageText } from '../../engine/message-shapes/text.js'
 import { createSeatReceiptMessage } from '../../engine/message-shapes/systemMessages.js'
@@ -30,26 +30,24 @@ function say(text: string, level: 'info' | 'warning'): void {
   getFocusedSessionConnector().addDisplayRow?.(createSeatReceiptMessage(text, level))
 }
 
+function hisLine(message: Message): message is UserMessage {
+  return isHumanTurn(message) && (message.origin === undefined || message.origin.kind === 'human')
+}
+
 function barLines(messages: readonly Message[]): CompanionLine[] {
   const lines: CompanionLine[] = []
   for (let i = messages.length - 1; i >= 0 && lines.length < BAR_LINES; i--) {
     const message = messages[i]!
-    const text = message.type === 'assistant' ? getAssistantMessageText(message) : isHumanTurn(message) ? getUserMessageText(message) : null
-    if (text === null || text.trim() === '' || (message.type !== 'assistant' && text.trimStart().startsWith('<'))) continue
+    const text = message.type === 'assistant' ? getAssistantMessageText(message) : hisLine(message) ? getUserMessageText(message) : null
+    if (text === null || text.trim() === '') continue
     lines.push({ mine: message.type !== 'assistant', text: text.trim() })
   }
   return lines.reverse()
 }
 
 function turnStartedHere(messages: readonly Message[]): boolean {
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const message = messages[i]!
-    if (!isHumanTurn(message)) continue
-    const text = getUserMessageText(message)
-    if (text === null || text.trimStart().startsWith('<')) continue
-    return getFocusedSessionConnector().tookFromHere(message.uuid)
-  }
-  return false
+  const last = messages.findLast(isHumanTurn)
+  return last !== undefined && hisLine(last) && getFocusedSessionConnector().tookFromHere(last.uuid)
 }
 
 function computerCalls(messages: readonly Message[]): Set<string> {
