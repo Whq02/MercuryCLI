@@ -20,12 +20,14 @@ const kernel32 = dlopen('kernel32.dll', {
   CloseHandle: { args: [u64], returns: i32 },
   GetLastError: { args: [], returns: u32 },
   GetShortPathNameW: { args: [pointer, pointer, u32], returns: u32 },
+  ReadProcessMemory: { args: [u64, u64, pointer, u64, pointer], returns: i32 },
 })
 const advapi32 = dlopen('advapi32.dll', {
   ConvertStringSecurityDescriptorToSecurityDescriptorW: { args: [pointer, u32, pointer, pointer], returns: i32 },
 })
 const ntdll = dlopen('ntdll.dll', {
   NtQuerySystemInformation: { args: [u32, pointer, u32, pointer], returns: i32 },
+  NtQueryInformationProcess: { args: [u64, u32, pointer, u32, pointer], returns: i32 },
 })
 const k = kernel32.symbols
 
@@ -35,6 +37,12 @@ export const JOB_OBJECT_SET_ATTRIBUTES = 0x10
 const JOB_OBJECT_QUERY = 0x4
 const SYNCHRONIZE = 0x100000
 const PROCESS_DUP_HANDLE = 0x40
+const PROCESS_VM_READ = 0x10
+const PROCESS_QUERY_INFORMATION = 0x400
+const PROCESS_BASIC_INFORMATION = 0
+const PEB_PROCESS_PARAMETERS = 0x20n
+const PARAMETERS_ENVIRONMENT = 0x80n
+const PARAMETERS_ENVIRONMENT_SIZE = 0x3f0n
 const ERROR_ACCESS_DENIED = 5
 const CREATE_SUSPENDED = 0x4
 const CREATE_UNICODE_ENVIRONMENT = 0x400
@@ -54,6 +62,28 @@ export type Handle = bigint
 
 export function close(handle: Handle): void {
   if (handle !== 0n) k.CloseHandle(handle)
+}
+
+export function environmentOf(pid: number): { variables: string[] } | { unread: string } {
+  const process = k.OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, 0, pid)
+  if (process === 0n) return { unread: `process ${pid} did not open for reading (error ${k.GetLastError()})` }
+  try {
+    const read = (address: bigint, length: number): Buffer | null => {
+      const out = Buffer.alloc(length)
+      return k.ReadProcessMemory(process, address, at(out), BigInt(length), null) === 0 ? null : out
+    }
+    const basic = Buffer.alloc(48)
+    const status = ntdll.symbols.NtQueryInformationProcess(process, PROCESS_BASIC_INFORMATION, at(basic), basic.length, null)
+    if (status !== 0) return { unread: `NtQueryInformationProcess answered ${status >>> 0} for process ${pid}` }
+    const parameters = read(basic.readBigUInt64LE(8) + PEB_PROCESS_PARAMETERS, 8)?.readBigUInt64LE(0)
+    const environment = parameters === undefined ? undefined : read(parameters + PARAMETERS_ENVIRONMENT, 8)?.readBigUInt64LE(0)
+    const size = parameters === undefined ? undefined : read(parameters + PARAMETERS_ENVIRONMENT_SIZE, 8)?.readBigUInt64LE(0)
+    const block = environment === undefined || size === undefined ? null : read(environment, Number(size))
+    if (block === null) return { unread: `the environment of process ${pid} could not be read (error ${k.GetLastError()})` }
+    return { variables: block.toString('utf16le').split('\0').filter(variable => variable !== '') }
+  } finally {
+    close(process)
+  }
 }
 
 export function shortPath(path: string): string {
