@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import { readSessionAsks } from '../../../engine/connector/seatProjections.js'
 import { sleep } from '../../../platform/async/sleep.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
@@ -41,7 +42,7 @@ function issueWords(issues: ReadonlyArray<{ path: string; message: string }>): s
   return issues.map(issue => `${issue.path || 'the value'} ${issue.message}`).join('; ')
 }
 
-export function createActs(door: Pick<Door, 'place' | 'profile' | 'workspaceOf' | 'chatChanged' | 'phoneLine' | 'phoneStart'>, lines: Lines, watches: Pick<Watches, 'missingInput'>, listedWithinMs = LISTED_WITHIN_MS): Acts {
+export function createActs(door: Pick<Door, 'place' | 'profile' | 'workspaceOf' | 'chatChanged' | 'phoneLine' | 'phoneStart'>, lines: Lines, watches: Pick<Watches, 'missingInput' | 'shownChildCall'>, listedWithinMs = LISTED_WITHIN_MS): Acts {
   const reach = (chat: ChatId): Reached | null => {
     const name = chatNameOf(chat)
     const profile = name === null ? null : door.profile(name.profile)
@@ -165,6 +166,12 @@ export function createActs(door: Pick<Door, 'place' | 'profile' | 'workspaceOf' 
         ? readSessionAsks(reached.name.session, reached.profile.daemonDir)?.asks.find(standing => standing.requestId === requestId)
         : { toolName: missing, input: {} }
       if (asked === undefined) return receipt(from, frame.op, { to: 'answer', taken: false })
+      if (checked.value.outcome === 'allow' && 'named' in asked && asked.named && asked.agentId !== undefined) {
+        const shown = watches.shownChildCall(from, frame.chat, requestId)
+        if (!shown || shown.agent_id !== asked.agentId || shown.tool_use_id !== asked.toolUseId || shown.tool_name !== asked.toolName || !isDeepStrictEqual(shown.input, asked.input)) {
+          return receipt(from, frame.op, { to: 'not_answered', words: 'This request cannot be allowed from the phone. Answer it at the computer or deny it here.' })
+        }
+      }
       const built = answerFor(asked, checked.value)
       if (!built.ok) return receipt(from, frame.op, { to: 'not_answered', words: built.words })
       const reply = await reached.profile.rpc(

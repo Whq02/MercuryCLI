@@ -5,9 +5,10 @@ import { sleep } from '../../../platform/async/sleep.js'
 import { startImmediate } from '../../../platform/async/timers.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { chatIdOf, chatNameOf, liveAskOf, type ChatFacts, type ChatName, type Connection, type Door, type Heard } from '../seam.js'
+import type { PermissionAsk } from '../wire/session.ts'
 import type { ChatId } from '../wire/directory.ts'
 import { readSessionWorkers, workerPidAlive } from '../../concourse-workers/concourseWorkers.js'
-import { lineIdOf, type HeldInput } from './entries.js'
+import { lineIdOf, type HeldInput, type Logged } from './entries.js'
 import { openChatLog, type AsksHeard, type ChatLog, type WindowStart } from './log.js'
 import type { Lines } from './lines.js'
 import { liveTextOf, partialsOf, retractionOf, type LivePartial, type Told } from './tail.js'
@@ -38,6 +39,7 @@ export type Watches = {
   unwatch(from: Connection): void
   facts(chat: ChatName): ChatFacts | null
   missingInput(chat: ChatId, requestId: string): string | undefined
+  shownChildCall(from: Connection, chat: ChatId, requestId: string): PermissionAsk | undefined
   asks(chat: ChatName, read: SessionAsksV1 | null): void
   left(chat: ChatName): void
   end(): void
@@ -52,6 +54,7 @@ export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profil
   const watching = new Map<Connection, OpenChat>()
   const intents = new WeakMap<Connection, number>()
   const closed = new WeakSet<Connection>()
+  const shown = new WeakMap<Connection, WeakSet<Logged>>()
   let ended = false
 
   const stream = (chat: OpenChat, watcher: Watcher): void => {
@@ -74,6 +77,11 @@ export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profil
       const logged = chat.log.entry(next)
       if (logged === undefined) break
       watcher.from.tell({ kind: 'entry', chat: chat.id, n: logged.n, at: logged.at, entry: lines.dressed(logged.entry) })
+      if (logged.entry.is === 'ask' && logged.entry.request.agent_id !== undefined && chat.log.missingInput(logged.entry.id) === undefined) {
+        let calls = shown.get(watcher.from)
+        if (!calls) shown.set(watcher.from, (calls = new WeakSet()))
+        calls.add(logged)
+      }
       next += 1
     }
     return next
@@ -254,6 +262,10 @@ export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profil
     },
     facts: chat => chats.get(chatIdOf(chat))?.log.facts() ?? null,
     missingInput: (chat, requestId) => chats.get(chat)?.log.missingInput(requestId),
+    shownChildCall(from, chat, requestId) {
+      const logged = chats.get(chat)?.log.openAsk(requestId)
+      return logged?.entry.is === 'ask' && shown.get(from)?.has(logged) ? logged.entry.request : undefined
+    },
     asks(name, read) {
       const chat = chats.get(chatIdOf(name))
       if (chat !== undefined) gainedBy(chat, chat.log.asked(asksHeard(name, read)))

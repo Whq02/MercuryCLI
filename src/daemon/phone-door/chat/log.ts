@@ -25,6 +25,7 @@ export type ChatLog = {
   entry(n: number): Logged | undefined
   facts(): ChatFacts
   turn(): string | null
+  openAsk(requestId: string): Logged | undefined
   missingInput(requestId: string): string | undefined
   holdsText(message: string, block: number): boolean
   window(least: number, waiting: ReadonlySet<string>): WindowStart
@@ -272,6 +273,10 @@ export function openChatLog(session: string, transcript: string, order: string, 
     entry: n => entries[n - 1],
     facts: () => ({ head: entries.length, last, unread }),
     turn: () => projection.turn(),
+    openAsk: requestId => {
+      const n = openAsks.get(requestId)
+      return n === undefined ? undefined : entries[n - 1]
+    },
     missingInput: projection.missingInput,
     holdsText: (message, block) => texts.has(textKey(message, block)),
     read() {

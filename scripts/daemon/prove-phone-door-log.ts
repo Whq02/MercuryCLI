@@ -764,6 +764,22 @@ try {
   const liveChild = phone('runner-held')
   watches.watch(liveChild.phone, { kind: 'watch', chat: childChat, after: 0 })
   await until(() => watching(liveChild).length === 1)
+  const fromCache = phone('missing')
+  watches.watch(fromCache.phone, { kind: 'watch', chat: childChat, after: 10 })
+  await until(() => watching(fromCache).length === 1)
+  const unseen = sent.length
+  replies.push({ ok: true, op: 'sessionControl', outcome: 'applied' })
+  await acts.answer(fromCache.phone, { kind: 'answer', chat: childChat, op: 'cached-yes', ask: askIdOf(unreadId), answer: { outcome: 'allow' } })
+  const changedAsk = fromCache.frames.at(-1)
+  replies.length = 0
+  check('a connection resuming after the missing ask cannot allow it merely because another connection saw the recovered input', entries(fromCache).length === 0 && sent.length === unseen && changedAsk?.kind === 'receipt' && changedAsk.receipt.to === 'not_answered' && changedAsk.receipt.words.includes('Answer it at the computer'), j(changedAsk))
+  watches.watch(fromCache.phone, { kind: 'watch', chat: childChat, after: 0 })
+  await until(() => watching(fromCache).length === 2)
+  replies.push({ ok: true, op: 'sessionControl', outcome: 'applied' })
+  await acts.answer(fromCache.phone, { kind: 'answer', chat: childChat, op: 'reread-yes', ask: askIdOf(unreadId), answer: { outcome: 'allow' } })
+  const afterRead = fromCache.frames.at(-1)
+  check('reading the ask again with its input on this connection makes it answerable', entries(fromCache).some(row => row.n === 10 && row.entry.is === 'ask' && row.entry.request.input.file_path === 'runner-input') && afterRead?.kind === 'receipt' && afterRead.receipt.to === 'answer' && afterRead.receipt.taken, j(afterRead))
+  fromCache.close()
   const restored = entries(liveChild).find(frame => frame.n === 10)?.entry
   replies.push({ ok: true, op: 'sessionControl', outcome: 'applied' })
   await acts.answer(liveChild.phone, { kind: 'answer', chat: childChat, op: 'runner-yes', ask: askIdOf(unreadId), answer: { outcome: 'allow' } })
