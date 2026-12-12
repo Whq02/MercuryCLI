@@ -92,6 +92,12 @@ interface ClangdProbe {
 let probeCache: { at: number; result: ClangdProbe } | undefined
 const PROBE_CACHE_TTL_MS = 30_000
 
+function clangdInstallWords(): string {
+  if (process.platform === 'darwin') return 'xcode-select --install · brew install llvm'
+  if (process.platform === 'win32') return 'winget install LLVM.LLVM, then put its bin folder on PATH'
+  return 'apt install clangd'
+}
+
 export function probeBuiltinClangd(testOpts?: {
   skipSystemFallbacks?: boolean
 }): ClangdProbe {
@@ -108,8 +114,7 @@ export function probeBuiltinClangd(testOpts?: {
     ? { available: true, clangdPath: resolved }
     : {
         available: false,
-        reason:
-          'no clangd on PATH (install: xcode-select --install · brew install llvm · apt install clangd)',
+        reason: `no clangd on PATH (install: ${clangdInstallWords()})`,
       }
   if (!testOpts) probeCache = { at: now, result }
   return result
@@ -146,9 +151,11 @@ export function probeCompileDb(from: string = getCwd()): CompileDbProbe {
 }
 
 export function compileDbRemedy(probe: CompileDbProbe): string {
-  return probe.cmakeLists
-    ? 'no compile_commands.json — generate one: cmake -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON (clangd runs on fallback flags until then)'
-    : 'no compile_commands.json — clangd runs on fallback flags (cmake -DCMAKE_EXPORT_COMPILE_COMMANDS=ON, `bear -- make`, or a compile_flags.txt give it real flags)'
+  if (probe.cmakeLists) return 'no compile_commands.json — generate one: cmake -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON (clangd runs on fallback flags until then)'
+  const generators = process.platform === 'win32'
+    ? 'cmake -DCMAKE_EXPORT_COMPILE_COMMANDS=ON or a compile_flags.txt'
+    : 'cmake -DCMAKE_EXPORT_COMPILE_COMMANDS=ON, `bear -- make`, or a compile_flags.txt'
+  return `no compile_commands.json — clangd runs on fallback flags (${generators} give it real flags)`
 }
 
 export function builtinClangdServer(): Record<string, ScopedLspServerConfig> {

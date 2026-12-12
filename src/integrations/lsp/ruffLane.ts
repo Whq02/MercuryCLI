@@ -96,12 +96,19 @@ function findRuff(): Required<Pick<RuffProbe, 'ruffPath' | 'source'>> | null {
   return null
 }
 
+function ruffInstallWords(): string {
+  const anywhere = 'pipx install ruff · uv tool install ruff'
+  if (process.platform === 'darwin') return `brew install ruff · ${anywhere}`
+  if (process.platform === 'win32') return `winget install astral-sh.ruff · ${anywhere}`
+  return anywhere
+}
+
 export function probeRuff(mayRunProjectProgram = true): RuffProbe {
   const found = findRuff()
   if (!found) {
     return {
       available: false,
-      reason: "no ruff in the project's environment or on PATH (install: brew install ruff · pipx install ruff · uv tool install ruff) — lint/fix/format for Python stays off",
+      reason: `no ruff in the project's environment or on PATH (install: ${ruffInstallWords()}) — lint/fix/format for Python stays off`,
     }
   }
   const version = readVersion(found.ruffPath, mayRunProjectProgram || found.source === 'path')
