@@ -196,7 +196,7 @@ function reachLeftFor(folder: string): string {
 async function offWithoutTheDaemon(why: string): Promise<string> {
   const folder = doorFolder()
   try {
-    if (readDoorRecord(folder)?.on === true) writeDoorRecord(folder, { on: false })
+    if (readDoorRecord(folder)?.on === true) writeDoorRecord(folder, { on: 'off-requested' })
   } catch (error) {
     return `Mercury’s daemon did not answer (${why}), and the door could not be turned off in its record (${errorMessage(error)}): it may open again when the daemon next starts. Type /phone off again.`
   }

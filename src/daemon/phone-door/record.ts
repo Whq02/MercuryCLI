@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { isENOENT } from '../../platform/errors/errors.js'
 import { publishAtomicSync } from '../../platform/substrate/fileStore.js'
 
-export type DoorRecord = { readonly on: boolean; readonly id: string; readonly appTakenAt: string | null; readonly releases: number; readonly agreedAt: string | null }
+export type DoorRecord = { readonly on: boolean; readonly offRequested?: true; readonly id: string; readonly appTakenAt: string | null; readonly releases: number; readonly agreedAt: string | null }
 
 const RECORD = 'door.json'
 const APP = 'app'
@@ -48,12 +48,17 @@ export function readDoorRecord(folder: string): DoorRecord | null {
   ) {
     throw new Error(`${doorRecordPath(folder)} does not read as Mercury wrote it`)
   }
-  return { on: read.on, id: read.id, appTakenAt: read.appTakenAt, releases: read.releases ?? 0, agreedAt: read.agreedAt ?? null }
+  return { on: read.on, ...(read.offRequested === true && !read.on && read.agreedAt ? { offRequested: true } : {}), id: read.id, appTakenAt: read.appTakenAt, releases: read.releases ?? 0, agreedAt: read.agreedAt ?? null }
 }
 
-export function writeDoorRecord(folder: string, change: Partial<Pick<DoorRecord, 'on' | 'appTakenAt' | 'releases' | 'agreedAt'>>): DoorRecord {
+type DoorChange = Partial<Pick<DoorRecord, 'appTakenAt' | 'releases' | 'agreedAt'>> & { on?: boolean | 'off-requested' }
+
+export function writeDoorRecord(folder: string, change: DoorChange): DoorRecord {
   mkdirSync(folder, { recursive: true, mode: 0o700 })
-  const record = { on: false, id: randomUUID(), appTakenAt: null, releases: 0, agreedAt: null, ...readDoorRecord(folder), ...change }
+  const { on, ...rest } = change
+  const record: DoorRecord = { on: false, id: randomUUID(), appTakenAt: null, releases: 0, agreedAt: null, ...readDoorRecord(folder), ...rest,
+    ...(on === undefined ? {} : { on: on === true, offRequested: on === 'off-requested' ? true : undefined }),
+  }
   publishAtomicSync(doorRecordPath(folder), `${JSON.stringify(record)}\n`, { mode: 0o600 })
   return record
 }

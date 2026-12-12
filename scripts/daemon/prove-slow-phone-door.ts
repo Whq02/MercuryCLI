@@ -1162,6 +1162,22 @@ try {
       on: (JSON.parse(fileOf(at, 'door.json') ?? '{}') as { on?: boolean }).on === true,
     })
     const offEverywhere = JSON.stringify({ state: 'closed', listens: false, on: false })
+    for (const kind of ['no-record', 'never-agreed', 'not-requested'] as const) {
+      const port = await freePort()
+      const at = join(scratch, kind)
+      const folder = join(at, 'home', 'daemon', 'phone-door', 'away')
+      mkdirSync(folder, { recursive: true })
+      const fixture = standInTailscale(at)
+      const target = `127.0.0.1:${port}`
+      writeFileSync(fixture.proxy, JSON.stringify({ TCP: { 443: { TerminateTLS: new URL(fixture.address).hostname, TCPForward: target } } }))
+      writeFileSync(join(folder, 'serve.json'), JSON.stringify({ kind: 'tcp', address: fixture.address, target: `http://${target}` }))
+      const record = kind === 'no-record' ? undefined : { on: false, id: kind, appTakenAt: null, agreedAt: kind === 'never-agreed' ? null : new Date().toISOString() }
+      const cold = await idler(kind, { phone: { port, app } }, {}, [], true, record)
+      const seen = await standsAt(at, cold, port)
+      check(`boot with ${kind} never infers an off from an old address`, !seen.listens && fixture.calls() === 0 && existsSync(fixture.proxy), JSON.stringify(fixture.asked()))
+      await stopGateDaemon(cold)
+      idlers.splice(idlers.findIndex(held => held.home === cold.home), 1)
+    }
     const occupied = net.createServer(socket => socket.destroy())
     await new Promise<void>(ready => occupied.listen(0, '127.0.0.1', ready))
     const occupiedPort = (occupied.address() as net.AddressInfo).port

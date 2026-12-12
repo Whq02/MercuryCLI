@@ -23,7 +23,7 @@ import { type HoldSeen, phoneHolds } from '../phone-door/hold.ts'
 import { loginsOfThisHome } from '../phone-door/logins.ts'
 import { otherEndIsNamedHere, STAYS_CLOSED_HERE } from '../phone-door/otherEnd.ts'
 import { doorPort, listensAt, phoneSettings } from '../phone-door/place.ts'
-import { agreedOn, doorFolderIn, readDoorRecord, servedAppIn, takeApp, writeDoorRecord } from '../phone-door/record.ts'
+import { doorFolderIn, readDoorRecord, servedAppIn, takeApp, writeDoorRecord } from '../phone-door/record.ts'
 import type { ChatName, DoorEnd, PhoneLine, PhoneStart, ServedProfile } from '../phone-door/seam.ts'
 import { inTurns } from '../phone-door/turns.ts'
 import { thePhoneLetGo, type PhoneLetGo, type Stopped } from './owner.js'
@@ -266,15 +266,16 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
         return
       }
       if (door !== null) return
-      let on = false
+      let record
       try {
-        on = agreedOn(folder)
+        record = readDoorRecord(folder)
       } catch (error) {
         say(`the phone’s door stays closed: ${errorMessage(error)}`)
         return
       }
-      if (!on) {
-        for (const sentence of await reachGone()) say(sentence)
+      if (!record?.agreedAt) return
+      if (!record.on) {
+        if (record.offRequested) for (const sentence of await reachGone()) say(sentence)
         return
       }
       const unopened = await start()
@@ -342,7 +343,7 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
     const record = readDoorRecord(folder)
     const heldHere = door !== null
     const heldElsewhere = !heldHere && record?.on === true && (await listensAt(port))
-    if (record?.on === true) writeDoorRecord(folder, { on: false })
+    if (record?.on === true) writeDoorRecord(folder, { on: 'off-requested' })
     const ended = await stop('off')
     paired = 0
     const { stopped, unanswered, heldElsewhere: othersHold } = await holds.release('door-closed')
