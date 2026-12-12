@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "maxFrameBytes": 65536,
+  "maxTextBytes": 4096,
+  "mark": { "cell": 8, "columns": 4, "rows": 2, "first": "#ff00ff", "second": "#00ff00" },
+  "toBar": {
+    "hello": { "edge": "bottom", "fraction": 0.5 },
+    "protect": {},
+    "show": {},
+    "lines": { "items": [{ "mine": false, "text": "" }] },
+    "avoid": { "x": 0, "y": 0 },
+    "accepted": { "id": 0 },
+    "refused": { "id": 0 },
+    "stopped": { "applied": false },
+    "held": { "active": false },
+    "ended": {},
+    "close": {}
+  },
+  "fromBar": {
+    "ready": { "input": false },
+    "probe": { "protected": false, "x": 0, "y": 0 },
+    "editing": { "active": false },
+    "send": { "id": 0, "text": "" },
+    "stop": {},
+    "rest": { "edge": "bottom", "fraction": 0.5 }
+  }
+}
