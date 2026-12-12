@@ -58,8 +58,10 @@ function probeCmake(): string | null {
   return found
 }
 
-const CMAKE_REMEDY =
-  'cmake is not on PATH — install CMake (brew install cmake · apt install cmake) to use the build ops'
+function cmakeRemedy(): string {
+  const install = process.platform === 'darwin' ? 'brew install cmake' : process.platform === 'win32' ? 'winget install Kitware.CMake' : 'apt install cmake'
+  return `cmake is not on PATH — install CMake (${install}) to use the build ops`
+}
 
 
 function refusal(op: CppBuildOp, detail: string): CppBuildRun {
@@ -224,7 +226,7 @@ export async function configurePreset(
     )
   }
   const cmakePath = probeCmake()
-  if (!cmakePath) return refusal('configure-preset', CMAKE_REMEDY)
+  if (!cmakePath) return refusal('configure-preset', cmakeRemedy())
   return runCmake({
     op: 'configure-preset',
     cmakePath,
@@ -257,7 +259,7 @@ export async function configureConventional(
     return refusal('configure-conventional', 'no CMakeLists.txt — nothing for cmake to configure here')
   }
   const cmakePath = probeCmake()
-  if (!cmakePath) return refusal('configure-conventional', CMAKE_REMEDY)
+  if (!cmakePath) return refusal('configure-conventional', cmakeRemedy())
   return runCmake({
     op: 'configure-conventional',
     cmakePath,
@@ -290,7 +292,7 @@ export async function buildTarget(
       )
     }
     const cmakePath = probeCmake()
-    if (!cmakePath) return refusal('build', CMAKE_REMEDY)
+    if (!cmakePath) return refusal('build', cmakeRemedy())
     return runCmake({
       op: 'build',
       cmakePath,
@@ -308,7 +310,7 @@ export async function buildTarget(
     )
   }
   const cmakePath = probeCmake()
-  if (!cmakePath) return refusal('build', CMAKE_REMEDY)
+  if (!cmakePath) return refusal('build', cmakeRemedy())
   return runCmake({
     op: 'build',
     cmakePath,

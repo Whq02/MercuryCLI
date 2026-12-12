@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { mkdirSync, mkdtempSync, realpathSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { removeScratch } from '../lib/removeScratch.ts'
@@ -7,11 +7,13 @@ import { withFrozenEnv } from '../../src/platform/environment/hostEnv.ts'
 import { runWithCwdOverride } from '../../src/platform/files/cwd.ts'
 import { dapLaneRecords } from '../../src/platform/health/readiness.ts'
 import { lldbDapInstallHint, netcoredbgInstallHint } from '../../src/integrations/debugger/client/probes.ts'
+import { configureConventional } from '../../src/integrations/ide/cppBuild.ts'
 import { compileDbRemedy, probeBuiltinClangd } from '../../src/integrations/lsp/clangdLane.ts'
 import { probeRuff } from '../../src/integrations/lsp/ruffLane.ts'
 
 const LSP_HINT = 'clangdInstallWords and compileDbRemedy in src/integrations/lsp/clangdLane.ts and ruffInstallWords in src/integrations/lsp/ruffLane.ts choose the words by process.platform'
 const DAP_HINT = 'dapLaneRecords in src/platform/health/readiness.ts takes the debuggers\' words from lldbDapInstallHint and netcoredbgInstallHint in src/integrations/debugger/client/probes.ts, and names the darwin toolchain on macOS alone'
+const CMAKE_HINT = 'cmakeRemedy in src/integrations/ide/cppBuild.ts chooses the words by process.platform'
 const SYSTEMS = [
   {
     platform: 'win32',
@@ -20,6 +22,7 @@ const SYSTEMS = [
     clangd: 'winget install LLVM.LLVM',
     ruff: 'winget install astral-sh.ruff',
     compileDb: 'compile_flags.txt',
+    cmake: 'winget install Kitware.CMake',
   },
   {
     platform: 'darwin',
@@ -28,6 +31,7 @@ const SYSTEMS = [
     clangd: 'xcode-select --install · brew install llvm',
     ruff: 'brew install ruff',
     compileDb: '`bear -- make`',
+    cmake: 'brew install cmake',
   },
   {
     platform: 'linux',
@@ -36,10 +40,12 @@ const SYSTEMS = [
     clangd: 'apt install clangd',
     ruff: 'pipx install ruff · uv tool install ruff',
     compileDb: '`bear -- make`',
+    cmake: 'apt install cmake',
   },
 ] as const
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'install-words-')))
 const project = join(scratch, 'project')
+const cmakeProject = join(scratch, 'cmake-project')
 const emptyPath = join(scratch, 'empty')
 const platform = Object.getOwnPropertyDescriptor(process, 'platform')!
 let failures = 0
@@ -53,6 +59,8 @@ const check = (label: string, ok: boolean, detail: string, hint: string): void =
 try {
   mkdirSync(project)
   mkdirSync(emptyPath)
+  mkdirSync(cmakeProject)
+  writeFileSync(join(cmakeProject, 'CMakeLists.txt'), 'cmake_minimum_required(VERSION 3.20)\nproject(words)\n')
   for (const system of SYSTEMS) {
     Object.defineProperty(process, 'platform', { ...platform, value: system.platform })
     const [clangd, ruff, debuggers] = runWithCwdOverride(project, () => withFrozenEnv({ PATH: emptyPath }, () => [probeBuiltinClangd({ skipSystemFallbacks: true }).reason ?? '', probeRuff().reason ?? '', dapLaneRecords()] as const))
@@ -60,6 +68,8 @@ try {
     check(`${system.name}: a missing clangd is told ${system.clangd}, and nothing of another system`, clangd.includes(system.clangd) && !system.foreign.test(clangd), clangd, LSP_HINT)
     check(`${system.name}: a missing ruff is told ${system.ruff}, and nothing of another system`, ruff.includes(system.ruff) && !system.foreign.test(ruff), ruff, LSP_HINT)
     check(`${system.name}: a missing compile_commands.json is told cmake or ${system.compileDb}, and nothing of another system`, compileDb.includes(system.compileDb) && !system.foreign.test(compileDb), compileDb, LSP_HINT)
+    const cmake = (await runWithCwdOverride(project, () => withFrozenEnv({ PATH: emptyPath }, () => configureConventional(cmakeProject)))).detail
+    check(`${system.name}: a CMake build op with no cmake on PATH is told ${system.cmake}, and nothing of another system`, cmake.includes(system.cmake) && !system.foreign.test(cmake), cmake, CMAKE_HINT)
     const lldb = debuggers.find(record => record.id === 'lane:dap:lldb')
     const dotnet = debuggers.find(record => record.id === 'lane:dap:dotnet')
     const lldbWords = lldb?.remedy ?? 'no lldb-dap row'
