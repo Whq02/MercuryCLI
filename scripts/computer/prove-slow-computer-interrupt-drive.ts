@@ -116,6 +116,25 @@ if (process.platform === 'darwin' || process.platform === 'win32') {
     check('pilot: no word of the bar reaches the model', modelHeard(leg).includes('move the layer') && !/computer ?pilot|message bar/i.test(modelHeard(leg)), modelHeard(leg).slice(-400))
   }
   {
+    const leg = await barLeg('pilot-chord', [
+      { kind: 'tool_use', preText: 'Looking at the canvas.\n', name: 'Computer', input: { action: 'screenshot' } },
+      { kind: 'tool_use', preText: 'Moving the layer.\n', name: 'Computer', input: { action: 'click', x: 400, y: 200 } },
+      { kind: 'text', text: 'Canvas seen.' },
+    ], false)
+    const res = await drive(driver, leg, size, [
+      ...OPENING('look at the canvas'),
+      { requireAwait: true, awaitText: OFFER[0], awaitStableTicks: 1, data: '\x19' },
+      { requireAwait: true, awaitText: OFFER[0], awaitStableTicks: 1, awaitSettleTicks: PAST_CARD_HOLD_TICKS, data: '\x1by' },
+      { requireAwait: true, awaitText: OFFER[0], awaitStableTicks: 1, awaitSettleTicks: 2, data: '\x1b[200~y\x1b[201~' },
+      { requireAwait: true, awaitText: OFFER[0], awaitStableTicks: 1, awaitSettleTicks: 2, mark: 'chords', data: 'y' },
+      { requireAwait: true, awaitText: ADDED, awaitStableTicks: 1, mark: 'added', data: '' },
+      { requireAwait: true, awaitText: 'Canvas seen.', awaitStableTicks: 2, data: '' },
+    ], 200, barEnv(leg, 'quiet'), 'Canvas seen.').finally(() => endLeg(leg))
+    const chords = joined(res.marks.chords ?? res.final)
+    check('pilot: Ctrl-Y at the offer\'s first paint, then Alt-y and a pasted y, answer nothing: the offer stays and nothing is added', res.status === 0 && chords.includes(OFFER[0]) && !chords.includes(ADDED) && !chords.includes(NOT_ADDED), chords.slice(-500))
+    check('pilot: a plain y then adds it', joined(res.marks.added ?? []).includes(ADDED), `${res.endReason} · ${joined(res.final).slice(-400)}`)
+  }
+  {
     const leg = await barLeg('pilot-add', [
       { kind: 'tool_use', preText: 'Looking at the canvas.\n', name: 'Computer', input: { action: 'screenshot' } },
       { kind: 'tool_use', preText: 'Moving the layer.\n', name: 'Computer', input: { action: 'click', x: 400, y: 200 } },
@@ -205,11 +224,11 @@ if (process.platform === 'darwin' || process.platform === 'win32') {
     writeFileSync(join(leg.home, 'settings.json'), JSON.stringify({ guardrails: { sovereignConsentSeen: true } }))
     const older = 'This install cannot show the bar yet: its desktop pack is older than the bar.'
     const res = await drive(driver, leg, size, [
-      ...OPENING('/computerpilot'),
+      ...OPENING('/computerpilot on'),
       { requireAwait: true, awaitText: older, awaitStableTicks: 2, mark: 'said', data: '' },
     ], 120, { MERCURY_SKIP_PERMISSIONS: '1' }, older).finally(() => endLeg(leg))
     const said = joined(res.marks.said ?? res.final)
-    check('pilot: /computerpilot where the desktop pack cannot start a bar says so and what would change it, never "Added"', said.includes(older) && !said.includes('Added.'), said.slice(-400))
+    check('pilot: /computerpilot on where the desktop pack cannot start a bar says so and what would change it, never "Added"', said.includes(older) && !said.includes('Added.'), said.slice(-400))
   }
   for (const local of [true, false]) {
     const project = join(scratch, `project-${local ? 'on' : 'off'}`)

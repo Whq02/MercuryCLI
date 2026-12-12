@@ -2,6 +2,7 @@ import * as React from 'react'
 import { Box, Text, useInput } from '../../../screen/themedRenderer.js'
 import { PermissionDialog } from '../PermissionDialog.js'
 import { useKeysHeldPastFirstPaint } from '../cardArrival.js'
+import { deliberateAnswerKey } from '../deliberateAnswerKey.js'
 
 export const COMPANION_OFFER_WORDS = {
   title: 'Computer Pilot',
@@ -18,12 +19,12 @@ export function CompanionOffer({ onAnswer }: { readonly onAnswer: (add: boolean)
     onAnswer(add)
   }
   useInput((input, key, event) => {
-    if (key.return || input === 'y' || input === 'Y') {
+    if (key.return || (deliberateAnswerKey(key) && (input === 'y' || input === 'Y'))) {
       event.stopImmediatePropagation()
       answer(true)
       return
     }
-    if (key.escape || input === 'n' || input === 'N') {
+    if (key.escape || (deliberateAnswerKey(key) && (input === 'n' || input === 'N'))) {
       event.stopImmediatePropagation()
       answer(false)
     }
