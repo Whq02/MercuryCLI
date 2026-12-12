@@ -1,9 +1,41 @@
+import { getApiFetch, getProxyFetchOptions } from '../../../platform/network/proxy.js'
+import { fetchWithProviderDeadline } from '../fetchDeadline.js'
+import { getUserAgent } from '../requestHeaders.js'
+import { quietBodyJson, serviceWordsOf } from '../catalogueBody.js'
 import { errorMessageWithCause } from '../../../platform/errors/errors.js'
 import { writeStoredQwenApiKey } from '../../sign-in/account-ledger/providerSecrets.js'
-import { QWEN_BASE_OVERRIDE_ENV, QWEN_CONSOLES, qwenBaseOverride, qwenBaseOverrideSkipped, qwenConsoleOfBase, qwenConsoleWords, qwenEndpointLabelOf, qwenEnvKey, rememberQwenBoundBase, type QwenConsole } from './qwenAccounts.js'
+import { QWEN_BASE_OVERRIDE_ENV, QWEN_CONSOLES, qwenBaseOverride, qwenBaseOverrideSkipped, qwenConsoleOfBase, qwenConsoleWords, qwenEndpointLabelOf, qwenEndpointWhere, qwenListAnswersEveryCaller, qwenEnvKey, rememberQwenBoundBase, type QwenConsole } from './qwenAccounts.js'
 import { fetchQwenLiveModels, forgetQwenCatalogue, probeQwenEndpoints, qwenPinRows, QwenCatalogueHttpError } from './qwenCatalogue.js'
 import { qwenDisplayName } from '../../facts/pins/qwenPins.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
+
+const QWEN_CODING_PLAN_FALLBACK_MODEL = 'qwen3.5-plus'
+
+async function authenticateQwenCodingKey(opts: { baseUrl: string; key: string; model: string | undefined; fetchImpl?: typeof fetch; env: NodeJS.ProcessEnv }): Promise<void> {
+  const label = qwenEndpointWhere(opts.baseUrl, opts.env)
+  let response: Response
+  try {
+    response = await fetchWithProviderDeadline(opts.fetchImpl ?? getApiFetch(), 'qwen', 15_000, `${opts.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
+      method: 'POST',
+      headers: { accept: 'application/json', 'content-type': 'application/json', authorization: `Bearer ${opts.key}`, 'user-agent': getUserAgent() },
+      body: JSON.stringify({ model: opts.model ?? QWEN_CODING_PLAN_FALLBACK_MODEL, messages: [{ role: 'user', content: 'hi' }], max_tokens: 1, stream: false }),
+      ...(opts.fetchImpl ? {} : getProxyFetchOptions()),
+    } as RequestInit)
+  } catch (error) {
+    throw new Error(`${label} chat endpoint could not be reached (${error instanceof Error ? error.message : String(error)})`)
+  }
+  if (response.ok || response.status === 429) return
+  throw new QwenCatalogueHttpError(response.status, label, 'chat', serviceWordsOf(await quietBodyJson(response)), opts.key)
+}
+
+async function listForSignIn(opts: Parameters<typeof fetchQwenLiveModels>[0]) {
+  const result = await fetchQwenLiveModels(opts)
+  const env = opts.env ?? hostEnv()
+  if (qwenListAnswersEveryCaller(opts.baseUrl, env)) {
+    await authenticateQwenCodingKey({ ...opts, env, model: result.models[0]?.id })
+  }
+  return result
+}
 
 interface QwenKeyLoginOutcome {
   ok: boolean
@@ -31,7 +63,7 @@ export async function storeQwenApiKeyLogin(key: string, io?: { fetchImpl?: typeo
   const override = qwenBaseOverride(env)
   if (override !== undefined) {
     try {
-      const result = await fetchQwenLiveModels({ baseUrl: override, key, env, ...fetchImpl })
+      const result = await listForSignIn({ baseUrl: override, key, env, ...fetchImpl })
       boundBase = override
       note = `bound to ${qwenEndpointLabelOf(override, env)} (${hostOf(override)}, from ${QWEN_BASE_OVERRIDE_ENV}) · ${result.models.length} text ${result.models.length === 1 ? 'model' : 'models'} listed${result.otherLines > 0 ? ` (${result.otherLines} non-text rows set aside)` : ''}`
     } catch (error) {
@@ -41,7 +73,7 @@ export async function storeQwenApiKeyLogin(key: string, io?: { fetchImpl?: typeo
       note = `UNVERIFIED — the model list at ${hostOf(override)} could not confirm the key (${safe(errorMessageWithCause(error))})`
     }
   } else {
-    const probe = await probeQwenEndpoints({ key, env, ...fetchImpl })
+    const probe = await probeQwenEndpoints({ key, env, ...fetchImpl }, listForSignIn)
     if (probe.kind === 'refused') return { ok: false, stored: false, receipt: `No ${QWEN_CONSOLES} endpoint accepted this key — nothing stored; ${probe.words}. Keys are made at ${QWEN_KEY_PAGE_WORDS}.` }
     if (probe.kind === 'bound') {
       boundBase = probe.baseUrl

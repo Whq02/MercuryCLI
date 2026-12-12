@@ -8,8 +8,8 @@ import { compatChatCallModel, type CompatLaneProfile } from '../openaicompat/com
 import type { LaneExtrasArgs } from '../openaicompat/compatWire.js'
 import { toolDeclarationRowInResult } from '../zai/zaiCodec.js'
 import { configuredProviderKeyCommand, providerKeyCommandFailure, recoverProviderKeyCommand } from '../providerKeyCommand.js'
-import { QWEN_BASE_OVERRIDE_ENV, QWEN_CONSOLES, QWEN_ENV_KEY, qwenBoundBase, qwenBoundConsole, qwenChatCompletionsUrl, qwenConsolePage, qwenConsoleWords, qwenEndpointWhere, rememberQwenBoundBase, resolveQwenAccount, resolveQwenCredential } from './qwenAccounts.js'
-import { getCachedQwenCatalogue, isQwenUnpurchasedCode, newestQwenModel, qwenListedModel, qwenModelFacts, qwenPinScope, qwenWireId } from './qwenCatalogue.js'
+import { QWEN_BASE_OVERRIDE_ENV, QWEN_CONSOLES, QWEN_ENV_KEY, qwenBoundBase, qwenBoundConsole, qwenChatCompletionsUrl, qwenKeyIsCodingPlan, resolveQwenCredentialSnapshot, qwenConsolePage, qwenConsoleWords, qwenEndpointWhere, rememberQwenBoundBase, resolveQwenAccount, resolveQwenCredential } from './qwenAccounts.js'
+import { QWEN_BINDING_NOTICE, getCachedQwenCatalogue, isQwenUnpurchasedCode, newestQwenModel, qwenListedModel, qwenModelFacts, qwenPinScope, qwenWireId } from './qwenCatalogue.js'
 import { isQwenTextModelId, qwenDisplayPin, qwenPinsFor, qwenPreservesThinking, qwenWireEffort } from '../../facts/pins/qwenPins.js'
 import { operatorModelFacts } from '../../catalogue/modelOverrides.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
@@ -91,7 +91,8 @@ export async function* qwenCallModel(params: CallModelParams): CallModelStream {
   const scope = qwenPinScope(hostEnv(), snapshot)
   let refusal: string | undefined
   const credentialRefused = snapshot?.lastError?.includes('refused the credential') === true
-  if (credentialRefused) refusal = `${snapshot!.lastError} — /logins qwen re-binds the key.`
+  if (snapshot?.needsBinding || (!qwenBoundBase() && qwenKeyIsCodingPlan(resolveQwenCredentialSnapshot()?.key ?? ''))) refusal = QWEN_BINDING_NOTICE
+  else if (credentialRefused) refusal = `${snapshot!.lastError} — /logins qwen re-binds the key.`
   else if (!model || !chosen) refusal = "Qwen cannot resolve 'qwen' until the account's list serves a text model; /model refreshes the list."
   else if (!isQwenTextModelId(chosen)) refusal = `Qwen model '${chosen}' is not on the text road; the speech, image, video, embedding and rerank lines are not supported here.`
   else if (scope !== 'coding-plan' && snapshot && snapshot.models.length > 0 && !qwenListedModel(snapshot, chosen) && !pin) {

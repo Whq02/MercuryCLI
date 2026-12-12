@@ -95,9 +95,10 @@ export async function validateQwenModel(trimmed: string): Promise<ValidateModelR
   if (!qwenAccount) return { valid: false, error: 'Qwen is unavailable — no QwenCloud or Model Studio API key (/logins qwen, or set DASHSCOPE_API_KEY).' }
   const { readCatalogueIfPending } = await import('../catalogueOnDemand.js')
   await readCatalogueIfPending('qwen')
-  const { getCachedQwenCatalogue, qwenListedModel, newestQwenModel, qwenPinScope } = await import('../qwen/qwenCatalogue.js')
+  const { QWEN_BINDING_NOTICE, getCachedQwenCatalogue, qwenListedModel, newestQwenModel, qwenPinScope } = await import('../qwen/qwenCatalogue.js')
   const { isQwenTextModelId, qwenDisplayPin } = await import('../../facts/pins/qwenPins.js')
   const snapshot = getCachedQwenCatalogue()
+  if (snapshot?.needsBinding) return { valid: false, error: QWEN_BINDING_NOTICE }
   const id = trimmed.toLowerCase()
   if (snapshot?.lastError?.includes('refused the credential')) return { valid: false, error: `${snapshot.lastError} — /logins qwen re-binds the key.` }
   if (id === 'qwen') return newestQwenModel() ? { valid: true } : { valid: false, error: "Qwen's list has not served a text model for 'qwen' yet — /model refreshes it." }

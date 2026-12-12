@@ -284,6 +284,8 @@ function qwenHeadRow(): BareFamilyWordRow | undefined {
 
 function qwenPinnedDefault(): BareFamilyWordRow | undefined {
   const { qwenPinsFor } = require('../facts/pins/qwenPins.js') as typeof import('../facts/pins/qwenPins.js')
+  const { getCachedQwenCatalogue } = require('../roads/qwen/qwenCatalogue.js') as typeof import('../roads/qwen/qwenCatalogue.js')
+  if (getCachedQwenCatalogue()?.needsBinding) return undefined
   const pin = qwenPinsFor('pay-as-you-go')[0]
   return pin === undefined ? undefined : { id: pin.id, displayName: pin.displayName }
 }

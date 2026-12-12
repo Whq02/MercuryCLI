@@ -65,7 +65,7 @@ function qwenProbeEndpoints(env: NodeJS.ProcessEnv = hostEnv()): QwenEndpoint[] 
 
 const QWEN_CODING_PLAN_KEY_PREFIX = 'sk-sp-'
 
-function qwenKeyIsCodingPlan(key: string): boolean {
+export function qwenKeyIsCodingPlan(key: string): boolean {
   return key.trim().toLowerCase().startsWith(QWEN_CODING_PLAN_KEY_PREFIX)
 }
 

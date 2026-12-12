@@ -41,31 +41,6 @@ export class QwenCatalogueHttpError extends Error {
   }
 }
 
-const QWEN_CODING_PLAN_FALLBACK_MODEL = 'qwen3.5-plus'
-const authenticatedCodingKeys = new Set<string>()
-
-async function authenticateQwenCodingKey(opts: { baseUrl: string; key: string; model: string | undefined; fetchImpl?: typeof fetch; env: NodeJS.ProcessEnv }): Promise<void> {
-  const memo = `${credentialFingerprint(opts.key)} ${opts.baseUrl}`
-  if (authenticatedCodingKeys.has(memo)) return
-  const label = qwenEndpointWhere(opts.baseUrl, opts.env)
-  let response: Response
-  try {
-    response = await fetchWithProviderDeadline(opts.fetchImpl ?? getApiFetch(), 'qwen', 15_000, `${opts.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
-      method: 'POST',
-      headers: { accept: 'application/json', 'content-type': 'application/json', authorization: `Bearer ${opts.key}`, 'user-agent': getUserAgent() },
-      body: JSON.stringify({ model: opts.model ?? QWEN_CODING_PLAN_FALLBACK_MODEL, messages: [{ role: 'user', content: 'hi' }], max_tokens: 1, stream: false }),
-      ...(opts.fetchImpl ? {} : getProxyFetchOptions()),
-    } as RequestInit)
-  } catch (error) {
-    throw new Error(`${label} chat endpoint could not be reached (${error instanceof Error ? error.message : String(error)})`)
-  }
-  if (response.ok || response.status === 429) {
-    authenticatedCodingKeys.add(memo)
-    return
-  }
-  throw new QwenCatalogueHttpError(response.status, label, 'chat', serviceWordsOf(await quietBodyJson(response)), opts.key)
-}
-
 export async function fetchQwenLiveModels(opts: { baseUrl: string; key: string; fetchImpl?: typeof fetch; env?: NodeJS.ProcessEnv }): Promise<{ models: QwenLiveModel[]; otherLines: number; fetchedAtMs: number }> {
   const env = opts.env ?? hostEnv()
   const label = qwenEndpointWhere(opts.baseUrl, env)
@@ -92,18 +67,17 @@ export async function fetchQwenLiveModels(opts: { baseUrl: string; key: string; 
     models.push(model)
   }
   models.sort((a, b) => pinRank(a.id) - pinRank(b.id) || b.created - a.created || a.id.localeCompare(b.id))
-  if (qwenListAnswersEveryCaller(opts.baseUrl, env)) {
-    await authenticateQwenCodingKey({ baseUrl: opts.baseUrl, key: opts.key, model: models[0]?.id, env, ...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}) })
-  }
   return { models, otherLines, fetchedAtMs: Date.now() }
 }
+
+export const QWEN_BINDING_NOTICE = 'For a Qwen Coding Plan key, use /logins qwen or set DASHSCOPE_BASE_URL to the plan endpoint.'
 
 export type QwenProbeOutcome =
   | { kind: 'bound'; endpoint: QwenEndpoint; baseUrl: string; models: QwenLiveModel[]; otherLines: number; tried: number }
   | { kind: 'refused'; words: string; tried: number }
-  | { kind: 'unreachable'; words: string; tried: number }
+  | { kind: 'unreachable' | 'needs-binding'; words: string; tried: number }
 
-export async function probeQwenEndpoints(opts: { key: string; fetchImpl?: typeof fetch; env?: NodeJS.ProcessEnv }): Promise<QwenProbeOutcome> {
+export async function probeQwenEndpoints(opts: { key: string; fetchImpl?: typeof fetch; env?: NodeJS.ProcessEnv }, signIn?: typeof fetchQwenLiveModels): Promise<QwenProbeOutcome> {
   const env = opts.env ?? hostEnv()
   const endpoints = qwenProbeLane(opts.key, env)
   const faults: string[] = []
@@ -111,8 +85,11 @@ export async function probeQwenEndpoints(opts: { key: string; fetchImpl?: typeof
   let refusals = 0
   for (const endpoint of endpoints) {
     const baseUrl = qwenEndpointBase(endpoint, env)
+    if (!signIn && qwenListAnswersEveryCaller(baseUrl, env)) {
+      return { kind: 'needs-binding', words: QWEN_BINDING_NOTICE, tried: faults.length + refusals }
+    }
     try {
-      const result = await fetchQwenLiveModels({ baseUrl, key: opts.key, env, ...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}) })
+      const result = await (signIn ?? fetchQwenLiveModels)({ baseUrl, key: opts.key, env, ...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}) })
       return { kind: 'bound', endpoint, baseUrl, models: result.models, otherLines: result.otherLines, tried: faults.length + refusals + 1 }
     } catch (error) {
       if (error instanceof QwenCatalogueHttpError && error.refused) {
@@ -136,6 +113,7 @@ export interface QwenCatalogueSnapshot {
   models: QwenLiveModel[]
   otherLines: number
   fetchedAtMs: number
+  needsBinding?: boolean
   lastAttemptAtMs?: number
   lastError?: string
 }
@@ -205,6 +183,7 @@ export function refreshQwenCatalogue(opts?: { force?: boolean; fetchImpl?: typeo
       }
       const snapshot: QwenCatalogueSnapshot = {
         keySource: key.source, models: [], otherLines: 0, fetchedAtMs: 0, lastAttemptAtMs: now(),
+        ...(probe.kind === 'needs-binding' ? { needsBinding: true } : {}),
         lastError: probe.kind === 'refused' ? `No ${QWEN_CONSOLES} endpoint accepted the credential: ${probe.words}` : probe.words,
       }
       cache.set(identity, snapshot)
@@ -259,7 +238,7 @@ const pinRank = (id: string): number => {
 
 export function qwenCatalogueRows(env: NodeJS.ProcessEnv = hostEnv()): { rows: QwenCatalogueRow[]; source: QwenCatalogueSource } {
   const snapshot = getCachedQwenCatalogue(env)
-  if (!snapshot) return { rows: [], source: { kind: 'unread' } }
+  if (!snapshot || snapshot.needsBinding) return { rows: [], source: { kind: 'unread' } }
   const scope = qwenPinScope(env, snapshot)
   if (scope === 'coding-plan' && snapshot.fetchedAtMs > 0) {
     const rows = qwenPinRows(env, scope)
@@ -311,5 +290,4 @@ export function forgetQwenCatalogue(): void {
 
 export function __resetQwenCatalogueForTest(): void {
   forgetQwenCatalogue()
-  authenticatedCodingKeys.clear()
 }

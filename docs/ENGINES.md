@@ -602,13 +602,15 @@ API key from qwencloud.com (API Keys) or a Model Studio API key from the Alibaba
 Cloud Model Studio console for the account's region: a Model Studio
 pay-as-you-go or Token Plan key (`sk-…`), a QwenCloud pay-as-you-go key
 (`sk-…`), a QwenCloud Token Plan key (`sk-sp-…`), or a Model Studio Coding Plan
-key (`sk-sp-…`). Each key answers only the region and plan it was minted in. A
-key beginning `sk-sp-` probes the QwenCloud Token Plan endpoint
+key (`sk-sp-…`). Each key answers only the region and plan it was minted in.
+At sign-in, a key beginning `sk-sp-` probes the QwenCloud Token Plan endpoint
 (`token-plan.maas.qwencloudapi.com/compatible-mode/v1`) first by its model
 list, which authenticates the key, and then the two Model Studio Coding Plan
 endpoints (international, then China), whose model lists answer every caller,
-so the key is authenticated with one chat call of one token on the first
-listed model. Any other key is probed on the endpoints whose model list
+so only an explicit sign-in verifies a Coding Plan key with a one-token
+chat request. Browsing models reads lists only. For a Coding Plan key whose
+region is not yet known, use `/logins qwen` or set `DASHSCOPE_BASE_URL` to
+the plan endpoint. Any other key is probed on the endpoints whose model list
 authenticates it, in turn (International (Singapore), China (Beijing), China
 (Hong Kong), QwenCloud pay-as-you-go at
 `maas.qwencloudapi.com/compatible-mode/v1`, and the Model Studio Token Plan in

@@ -102,6 +102,41 @@ async function priced(listed: unknown, model: (id: string) => string, env: (base
 }
 
 const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: string) => void) => Promise<void> }> = {
+  'qwen-list-requests': {
+    hint: 'only explicit sign-in checks a Coding Plan key with chat; reading the model list never sends a prompt',
+    async prove(check) {
+      const requests: string[] = []
+      const key = 'sk-sp-fixture-plan'
+      const base = await provider((request, raw, path) => {
+        requests.push(`${request.method} ${path}`)
+        if (path.startsWith('/qwencloud-token-plan/')) return json({}, 401)
+        if (request.method === 'GET' && path.endsWith('/models')) return json({ data: [{ id: 'qwen3.8-max' }] })
+        if (path === '/coding-intl/chat/completions' && bodyOf(raw).max_tokens === 1) return json({})
+        return json({}, 404)
+      })
+      const read = async (apiKey: string, bound?: string) => {
+        requests.length = 0
+        const ran = await fixtureCli([
+          { kind: 'tool_use', name: 'Inspect', id: 'list', input: { ref: 'mercury://models' } },
+          { kind: 'text', text: 'done' },
+        ], ['run', '--allowed-tools', 'Inspect', '--sovereign', '--format', 'rows', 'list models'], {
+          env: { MERCURY_QWEN_API_BASE: base, DASHSCOPE_API_KEY: apiKey, ...(bound ? { DASHSCOPE_BASE_URL: `${base}/${bound}` } : {}) },
+        })
+        const words = ran.api.messageRequests().at(-1)?.raw ?? ''
+        check('a model listing reached the stand-in without generation', ran.status === 0 && requests.length > 0 && requests.every(request => request.startsWith('GET ')), requests.join(', '))
+        return words
+      }
+      const unbound = await read(key)
+      check('an unbound Coding Plan key names both ways to bind it', unbound.includes('DASHSCOPE_BASE_URL') && unbound.includes('/logins qwen'), unbound.slice(-380))
+      const bound = await read(key, 'coding-intl')
+      check('a bound Coding Plan shows its models', requests.includes('GET /coding-intl/models') && bound.includes('qwen3.8-max'), requests.join(', '))
+      const pay = await read('sk-fixture-standard')
+      check('a pay-as-you-go environment key still finds its own list', requests.includes('GET /singapore/models') && pay.includes('qwen3.8-max'), requests.join(', '))
+      requests.length = 0
+      const login = await builtRun(['auth', 'login', 'qwen', '--key', key], { world: world(), env: { MERCURY_QWEN_API_BASE: base } })
+      check('explicit login still verifies the key on the Coding Plan endpoint', login.status === 0 && requests.filter(request => request.startsWith('POST ')).join() === 'POST /coding-intl/chat/completions', `${requests.join(', ')} ${login.stderr.slice(-220)}`)
+    },
+  },
   'deepseek-retired-names': {
     hint: 'a saved DeepSeek name that DeepSeek has discontinued runs as the model DeepSeek routes it to: read DEEPSEEK_RETIRED_ALIASES in src/models/facts/pins/deepseekPins.ts',
     async prove(check) {
