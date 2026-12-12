@@ -35,7 +35,7 @@ import {
   kimiDisplayPin,
   kimiEffortsFor,
 } from './pins/kimiPins.js'
-import { isXaiModelId } from './pins/xaiPins.js'
+import { isXaiModelId, xaiDisplayPin } from './pins/xaiPins.js'
 import { isMetaModelId, metaDisplayPin } from './pins/metaPins.js'
 import { isMistralModelId } from './pins/mistralPins.js'
 import { isZenModelId, zenDisplayPin } from './pins/zenPins.js'
@@ -1176,6 +1176,7 @@ export function getModelKnowledgeCutoff(modelId: string): string | null {
   if (cutoff) return new Date(cutoff).toLocaleDateString('en-US', { dateStyle: 'long', timeZone: 'UTC' })
   if (isCarrierShapedId(modelId)) return null
   if (familyHeadOf(modelId) !== null) return null
+  if (isXaiModelId(modelId)) return xaiDisplayPin(normalizeForEnginePins(modelId))?.knowledgeCutoff ?? null
   if (getCanonicalName(modelId) === 'claude-haiku-5-5') return 'June 2026'
   if (modelId.includes('claude-opus-5-5') || modelId.includes('claude-sonnet-5-5')) {
     return 'June 2026'

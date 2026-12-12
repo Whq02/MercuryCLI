@@ -19,6 +19,7 @@ export interface XaiDisplayPin {
   source?: string
   contextWindow?: number
   outputMax?: number
+  knowledgeCutoff?: string
   costInPerMtok?: number
   costOutPerMtok?: number
   cachedInPerMtok?: number
@@ -41,7 +42,7 @@ const facts = {
 const read = { observedAt: '2026-12-09', source: XAI_PRICING_PAGE } as const
 
 export const XAI_DISPLAY_PINS: readonly XaiDisplayPin[] = [
-  { ...facts, ...read, id: 'grok-4.7', displayName: 'Grok 4.7', contextWindow: 500_000,
+  { ...facts, ...read, id: 'grok-4.7', displayName: 'Grok 4.7', observedAt: '2026-12-12', source: 'https://docs.grok.com/developers/models', knowledgeCutoff: 'May 2026', contextWindow: 500_000,
     reasoning: true, efforts: ['low', 'medium', 'high', 'xhigh'], defaultEffort: 'high',
     costInPerMtok: 2, cachedInPerMtok: 0.5, costOutPerMtok: 6,
     longContext: { costInPerMtok: 4, cachedInPerMtok: 1, costOutPerMtok: 12 } },

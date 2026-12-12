@@ -3,7 +3,7 @@ export const MODEL_LOOKUP_LADDER = "The ladder is live, then known, then web, th
 export const PROVIDER_MODEL_PAGES: Readonly<Record<string, string>> = {
   anthropic: 'https://platform.claude.com/docs/en/models/overview',
   openai: 'https://developers.openai.com/api/docs/models',
-  xai: 'https://docs.x.ai/developers/models',
+  xai: 'https://docs.grok.com/developers/models',
   meta: 'https://dev.meta.ai/docs/models',
   zai: 'https://docs.z.ai/guides/overview/overview',
   moonshot: 'https://platform.kimi.ai/docs/introduction',

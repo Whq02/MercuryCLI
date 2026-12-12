@@ -769,6 +769,21 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
       check('no MiniMax-M4 request asks to turn thinking off, which it refuses', seen.length === efforts.length && seen.every(body => JSON.stringify(body.thinking ?? null) !== JSON.stringify({ type: 'disabled' })), JSON.stringify(seen.map(body => body.thinking)))
     },
   },
+  'grok-knowledge': {
+    hint: 'the model-specific knowledge line is part of the environment shown to the selected Grok model',
+    async prove(check) {
+      const id = 'grok-4.7'
+      let system = ''
+      const base = await provider((request, raw) => {
+        if (request.method !== 'POST') return json({ data: [{ id }] })
+        const messages = bodyOf(raw).messages as WireRow[]
+        system = String(messages.find(row => row.role === 'system')?.content ?? '')
+        return chat(id, 'done')
+      })
+      const ran = await run(id, ['say done'], { XAI_API_KEY: 'proof-key-xai-not-real', MERCURY_XAI_API_BASE: `${base}/v1` })
+      check('Grok 4.7 knows its published knowledge month', ran.exit === 0 && system.includes('Knowledge cutoff for this model: May 2026.'), `exit ${ran.exit}, system ${system.length}`)
+    },
+  },
   'zai-glm-5-4-wire': {
     hint: 'GLM-5.4\'s effort levels and its thinking lock are pinned in src/models/facts/pins/glmPins.ts and put on the wire by zaiCallModel in src/models/roads/zai/zaiCallModel.ts',
     async prove(check) {
