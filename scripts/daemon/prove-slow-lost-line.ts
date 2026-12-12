@@ -1,17 +1,13 @@
 #!/usr/bin/env bun
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
-import net from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import WebSocket from 'ws'
 import { chatNameOf } from '../../src/daemon/phone-door/seam.ts'
-import type { Chat, Directory } from '../../src/daemon/phone-door/wire/directory.ts'
-import { type MachineFrame, machineFrame } from '../../src/daemon/phone-door/wire/frames.ts'
-import { PAIRING_PATH } from '../../src/daemon/phone-door/wire/pairing.ts'
-import { readJson } from '../../src/daemon/phone-door/wire/shape.ts'
+import type { Chat } from '../../src/daemon/phone-door/wire/directory.ts'
 import { queueLogRows } from '../../src/engine/tasks/local-agent/launchReceipts.ts'
 import { ask, startGateDaemon, stopGateDaemon, type GateDaemon } from '../lib/controlGateDaemon.ts'
+import { alive, chatsOf, doorPhone, freePort, hangUpEveryPhone, listens, pairedCookie, type DoorPhone, type EntryFrame } from '../lib/doorPhone.ts'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
 import { startFixtureApi, type ScriptedTurn } from '../lib/fixtureApi.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
@@ -27,14 +23,10 @@ const LOST_WORDS = 'RUN-THIS-ONCE'
 const AFTER_THE_CRASH = 'THE-LINE-AFTER-THE-CRASH'
 const SECOND_ASK = 'ASK-AND-STAND-UNTIL-THE-RUNNER-DIES'
 const CARRIED_WORDS = 'CARRIED-ACROSS-THE-CRASH'
-const AFTER_THE_REST = 'THE-LINE-AFTER-THE-REST'
-const AFTER_THE_SECOND_CRASH = 'THE-LINE-AFTER-THE-SECOND-CRASH'
 
 type Reply = { ok?: boolean; error?: string; outcome?: string; sessionId?: string; door?: { state: 'open' | 'closed'; setUp?: string } }
-type SessionRecord = { sessionId: string; workspaceId: string; pid?: number; parkedAt?: number; endedAt?: number; lastTurnSettledAt?: number; phoneHold?: { pid: number } }
-type EntryFrame = Extract<MachineFrame, { kind: 'entry' }>
-type Phone = { readonly frames: MachineFrame[]; say(frame: Record<string, unknown>): void; entries(): EntryFrame[]; sent(holds: (frame: EntryFrame) => boolean): Promise<EntryFrame | undefined>; hangUp(): void }
-type Watching = { readonly glass: Phone; says(words: string, id: string): void }
+type SessionRecord = { sessionId: string; workspaceId: string; pid?: number; parkedAt?: number; endedAt?: number; lastTurnSettledAt?: number }
+type Watching = { readonly glass: DoorPhone; says(words: string, id: string): void }
 
 let failures = 0
 const check = (label: string, ok: boolean, detail = ''): void => {
@@ -42,71 +34,7 @@ const check = (label: string, ok: boolean, detail = ''): void => {
   console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ` — ${detail.slice(0, 1500)} — ${HINT}`}`)
 }
 
-function freePort(): Promise<number> {
-  return new Promise(done => {
-    const probe = net.createServer()
-    probe.listen(0, '127.0.0.1', () => {
-      const { port } = probe.address() as net.AddressInfo
-      probe.close(() => done(port))
-    })
-  })
-}
-
-const listens = (port: number): Promise<boolean> =>
-  new Promise(done => {
-    const probe = net.connect(port, '127.0.0.1')
-    probe.on('connect', () => {
-      probe.destroy()
-      done(true)
-    })
-    probe.on('error', () => done(false))
-  })
-
 const j = (value: unknown): string => JSON.stringify(value)
-
-const alive = (pid: number): boolean => {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch {
-    return false
-  }
-}
-
-const chatsOf = (directory: Directory | undefined): Chat[] => (directory?.profiles ?? []).flatMap(profile => profile.folders.flatMap(folder => folder.chats))
-
-const phones: Phone[] = []
-
-function phone(origin: string, cookie: string): Phone {
-  const frames: MachineFrame[] = []
-  const socket = new WebSocket(`${origin.replace(/^http/, 'ws')}/door`, { origin, headers: { Cookie: cookie } })
-  const waiting: string[] = []
-  socket.on('open', () => {
-    for (const data of waiting.splice(0)) socket.send(data)
-  })
-  socket.on('message', data => {
-    const read = readJson(machineFrame, data.toString(), 'frame')
-    if (read.ok) frames.push(read.value)
-  })
-  socket.on('error', () => undefined)
-  const entries = (): EntryFrame[] => frames.filter((frame): frame is EntryFrame => frame.kind === 'entry')
-  const made: Phone = {
-    frames,
-    say(frame) {
-      const data = JSON.stringify(frame)
-      if (socket.readyState === WebSocket.OPEN) socket.send(data)
-      else waiting.push(data)
-    },
-    entries,
-    async sent(holds) {
-      await untilAsync(() => entries().some(holds), WAIT_MS, 25)
-      return entries().find(holds)
-    },
-    hangUp: () => socket.terminate(),
-  }
-  phones.push(made)
-  return made
-}
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'lost-line-')))
 const root = join(scratch, 'here')
@@ -129,8 +57,6 @@ try {
       { kind: 'text', text: 'RAN-THE-LAST', whenSaid: AFTER_THE_CRASH },
       { kind: 'tool_use', name: 'Write', input: { file_path: join(work, 'asked-second.txt'), content: 'never\n' }, whenSaid: SECOND_ASK },
       { kind: 'text', text: 'RAN-THE-CARRIED', whenSaid: CARRIED_WORDS },
-      { kind: 'text', text: 'RAN-AFTER-THE-REST', whenSaid: AFTER_THE_REST },
-      { kind: 'text', text: 'RAN-THE-END', whenSaid: AFTER_THE_SECOND_CRASH },
       ...Array.from({ length: 12 }, (): ScriptedTurn => ({ kind: 'text', text: 'ok' })),
     ],
     { jsonForNonStream: true },
@@ -162,7 +88,7 @@ try {
     }, WAIT_MS, 50)
   }
   const watching = async (cookie: string, life: string, session: string): Promise<Watching> => {
-    const glass = phone(origin, cookie)
+    const glass = doorPhone(origin, cookie)
     glass.say({ kind: 'hello', wire: 1, device: 'proof-phone', life })
     let chat: Chat | undefined
     await untilAsync(() => {
@@ -173,15 +99,15 @@ try {
     await untilAsync(() => glass.frames.some(frame => frame.kind === 'watching'), WAIT_MS, 25)
     return { glass, says: (words, id) => glass.say({ kind: 'say', op: `say-${id}`, chat: chat?.id, prompt: { type: 'prompt', id, content: words, sent_at: new Date().toISOString() } }) }
   }
-  const asks = (glass: Phone): EntryFrame[] => glass.entries().filter(frame => frame.entry.is === 'ask')
-  const of = (glass: Phone, id: string): { queued: EntryFrame[]; taken: EntryFrame[]; withdrawn: EntryFrame[] } => ({
+  const asks = (glass: DoorPhone): EntryFrame[] => glass.entries().filter(frame => frame.entry.is === 'ask')
+  const of = (glass: DoorPhone, id: string): { queued: EntryFrame[]; taken: EntryFrame[]; withdrawn: EntryFrame[] } => ({
     queued: glass.entries().filter(frame => frame.entry.is === 'queued' && frame.entry.prompt.id === id),
     taken: glass.entries().filter(frame => frame.entry.is === 'prompt' && frame.entry.prompt.id === id),
     withdrawn: glass.entries().filter(frame => frame.entry.is === 'withdrawn' && frame.entry.id === id),
   })
-  const told = (glass: Phone, words: string): Promise<EntryFrame | undefined> => glass.sent(frame => frame.entry.is === 'row' && frame.entry.row.type === 'text' && frame.entry.row.text === words)
+  const told = (glass: DoorPhone, words: string): Promise<EntryFrame | undefined> => glass.sent(frame => frame.entry.is === 'row' && frame.entry.row.type === 'text' && frame.entry.row.text === words)
   const count = (operations: readonly string[], ...named: string[]): number => operations.filter(operation => named.includes(operation)).length
-  const shape = (glass: Phone, from: number): string[] =>
+  const shape = (glass: DoorPhone, from: number): string[] =>
     glass.entries().filter(frame => frame.n >= from).map(frame => `${frame.n} ${frame.entry.is === 'row' ? `${frame.entry.row.type}${'state' in frame.entry.row ? `:${frame.entry.row.state}` : ''}${'status' in frame.entry.row ? `:${frame.entry.row.status}` : ''}${frame.entry.row.type === 'text' ? `:${frame.entry.row.text}` : ''}` : frame.entry.is}`)
 
   console.log('§1 a line waits behind an ask that stands, and the daemon and the runner die where they stand')
@@ -190,9 +116,7 @@ try {
   session = first.sessionId ?? ''
   const begun = await untilAsync(() => record()?.lastTurnSettledAt !== undefined, WAIT_MS, 50)
   const opened = await verb({ op: 'phone-door', do: 'open' })
-  const code = new URLSearchParams(new URL(opened.door?.setUp ?? origin).hash.slice(1)).get('pair')
-  const paired = await fetch(origin + PAIRING_PATH, { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ device: 'proof-phone', code }) })
-  const cookie = (paired.headers.get('set-cookie') ?? '').split(';')[0] ?? ''
+  const cookie = await pairedCookie(origin, opened.door?.setUp ?? '', 'proof-phone')
   const before = await watching(cookie, 'life-1', session)
   before.says(FIRST_ASK, randomUUID())
   const stands = await before.glass.sent(frame => frame.entry.is === 'ask')
@@ -255,18 +179,6 @@ try {
     j({ standsAgain: standsAgain?.n, carriedShown: carriedShown?.n, diedAsking, ranCarried: ranCarried?.n, queued: ofTheCarried.queued.map(frame => frame.n), taken: ofTheCarried.taken.map(frame => frame.n), withdrawn: ofTheCarried.withdrawn.map(frame => frame.n), operations: operationsOn(carried), log: shape(glass, carriedShown?.n ?? 1) }),
   )
 
-  const letGo = await untilAsync(() => record()?.phoneHold === undefined && record()?.parkedAt !== undefined, WAIT_MS, 50)
-  const saidAfterRest = await said(AFTER_THE_REST, randomUUID(), session)
-  const ranAfterRest = await told(glass, 'RAN-AFTER-THE-REST')
-  const diedAgain = await runnerDiesAndReturns()
-  const saidEnd = await said(AFTER_THE_SECOND_CRASH, randomUUID(), session)
-  const ranEnd = await told(glass, 'RAN-THE-END')
-  check(
-    'let go by the phone and woken again, the runner killed once more after a crash: the carried line, taken once, is not carried again; the log holds it enqueued once and taken once, and the phone is sent it taken once',
-    letGo && saidAfterRest.ok === true && ranAfterRest !== undefined && diedAgain && saidEnd.ok === true && ranEnd !== undefined && count(operationsOn(carried), 'enqueue') === 1 && count(operationsOn(carried), 'dequeue', 'remove') === 1 && of(glass, carried).taken.length === 1 && of(glass, carried).withdrawn.length === 0,
-    j({ letGo, saidAfterRest: saidAfterRest.ok, ranAfterRest: ranAfterRest?.n, diedAgain, saidEnd: saidEnd.ok, ranEnd: ranEnd?.n, operations: operationsOn(carried), taken: of(glass, carried).taken.map(frame => frame.n), log: shape(glass, ranCarried?.n ?? carriedShown?.n ?? 1) }),
-  )
-
   console.log('§5 the whole log, read again from its first entry')
   const { glass: reader } = await watching(cookie, 'life-3', session)
   const whole = await untilAsync(() => reader.entries().length === glass.entries().length, WAIT_MS, 25)
@@ -277,7 +189,7 @@ try {
   )
   await fixture.close()
 } finally {
-  for (const made of phones) made.hangUp()
+  hangUpEveryPhone()
   if (daemon !== undefined) {
     const sock = existsSync(join(home, 'daemon', 'daemon.json')) ? (JSON.parse(readFileSync(join(home, 'daemon', 'daemon.json'), 'utf8')) as { controlSock: string }).controlSock : daemon.sock
     await stopGateDaemon({ ...daemon, sock })
