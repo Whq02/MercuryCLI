@@ -14,7 +14,7 @@ import {
   refreshSaturnScheduleAccount,
   rowSaturnTickReceipt,
   saturnHeldRowUsable,
-  saturnNextFireMs,
+  saturnStandingOf,
   saturnScheduleRowUsable,
   takeSaturnHeldFires,
   type HeldFireV1,
@@ -103,15 +103,6 @@ export interface SaturnTickerPortsV1 {
   dir?: string
 }
 
-
-function saturnDueAtOf(schedule: SaturnScheduleV1): number | null {
-  if (schedule.paused === true) return null
-  if (schedule.when.kind === 'at') {
-    return schedule.lastFiredAt === undefined ? schedule.when.atMs : null
-  }
-  const anchor = Math.max(schedule.createdAt, schedule.lastFiredAt ?? 0)
-  return saturnNextFireMs(schedule.when, anchor)
-}
 
 function envelopeOf(schedule: SaturnScheduleV1, dueAt: number): SaturnFireEnvelopeV1 {
   if (schedule.action.kind === 'fire') {
@@ -290,7 +281,7 @@ async function tickSaturnOnce(ports: SaturnTickerPortsV1): Promise<SaturnTickRep
     let heldNowCount = heldList.length
     for (const schedule of scheduleList) {
       if (heldAtTickStart.has(schedule.id)) continue
-      const dueAt = saturnDueAtOf(schedule)
+      const dueAt = saturnStandingOf(schedule, undefined).nextFireMs
       if (dueAt === null || dueAt > now) continue
       const by = `saturn:${schedule.id}`
       const lateMs = now - dueAt
@@ -443,7 +434,7 @@ async function tickSaturnOnce(ports: SaturnTickerPortsV1): Promise<SaturnTickRep
         spendBoxOneShot(schedule.id, ports.dir)
         continue
       }
-      const dueAt = saturnDueAtOf(schedule)
+      const dueAt = saturnStandingOf(schedule, undefined).nextFireMs
       if (dueAt === null || dueAt > now) continue
       const by = `saturn:box:${schedule.id}`
       const lateMs = now - dueAt

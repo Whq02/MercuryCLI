@@ -1085,7 +1085,7 @@ function recordRowOf(
     ...(rec.workflowsAllowed === true ? { workflowsAllowed: true } : {}),
     ...(rec.kind !== undefined ? { kind: rec.kind } : {}),
     ...((): { scheduleNextFireMs?: number } => {
-      const next = saturnSoonestFireMs(rec, nowMs)
+      const next = saturnSoonestFireMs(rec)
       return next !== null ? { scheduleNextFireMs: next } : {}
     })(),
     workspaceDir: rec.workspaceId,

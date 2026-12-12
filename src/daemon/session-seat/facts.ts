@@ -83,7 +83,7 @@ export function publishSeatFacts(short: string, dir?: string, roster?: SeatRoste
     busy: roster !== undefined ? seatTurnOpen(entry) : seat.lastBusy,
     ...(entry?.turnStartedAt !== undefined ? { turnStartedAt: entry.turnStartedAt } : {}),
     ...(entry?.turnOpenedAt !== undefined ? { turnOpenedAt: entry.turnOpenedAt } : {}),
-    ...saturnFactsOf(rec, Date.now()),
+    ...saturnFactsOf(rec),
     ...(boxAnswer !== undefined ? { box: boxAnswer } : {}),
     ...(runnerFact !== undefined ? { runner: runnerFact } : {}),
   }
@@ -170,7 +170,7 @@ export function pushScheduleRoster(short: string, roster: SeatRosterPort, dir?: 
   if (!rec) return false
   const door = roster.door(short)
   if (door === undefined || door.closed) return false
-  door.request(SESSION_VERBS.scheduleRoster.runner.name, { schedules: scheduleRosterToWire(saturnFactsOf(rec, Date.now()).schedules ?? []) }).catch((error: unknown) => {
+  door.request(SESSION_VERBS.scheduleRoster.runner.name, { schedules: scheduleRosterToWire(saturnFactsOf(rec).schedules ?? []) }).catch((error: unknown) => {
     if (!(error instanceof PeerClosed)) logForDebugging(`[daemon] schedule roster for ${short}: ${error instanceof Error ? error.message : String(error)}`)
   })
   return true

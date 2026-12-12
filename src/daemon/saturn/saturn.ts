@@ -639,14 +639,13 @@ export interface SaturnFactsRowV1 {
 
 export function saturnFactsOf(
   rec: { schedules?: SaturnScheduleV1[]; heldFires?: HeldFireV1[] },
-  nowMs: number,
 ): { schedules?: SaturnFactsRowV1[]; heldFireCount?: number } {
   const out: { schedules?: SaturnFactsRowV1[]; heldFireCount?: number } = {}
   if (Array.isArray(rec.schedules)) {
     out.schedules = rec.schedules.filter(s => saturnScheduleRowUsable(s)).map(s => ({
       id: s.id,
       when: describeWhen(s.when),
-      nextFireMs: s.paused === true ? null : saturnNextFireMs(s.when, nowMs),
+      nextFireMs: saturnStandingOf(s, rec.heldFires).nextFireMs,
       kind: s.action.kind,
       ...(s.paused === true ? { paused: true as const } : {}),
       ...(typeof s.title === 'string' && s.title !== '' ? { title: s.title } : {}),
@@ -683,11 +682,10 @@ export function saturnHeldRowUsable(h: unknown): h is HeldFireV1 {
 }
 
 export function saturnSoonestFireMs(
-  rec: { schedules?: SaturnScheduleV1[] },
-  nowMs: number,
+  rec: { schedules?: SaturnScheduleV1[]; heldFires?: HeldFireV1[] },
 ): number | null {
   let next: number | null = null
-  for (const row of saturnFactsOf(rec, nowMs).schedules ?? []) {
+  for (const row of saturnFactsOf(rec).schedules ?? []) {
     if (row.paused === true || row.nextFireMs === null) continue
     if (next === null || row.nextFireMs < next) next = row.nextFireMs
   }
@@ -710,7 +708,7 @@ export function saturnStandingOf(
   const refused = own.find(h => h.reason === 'admission-refused' && typeof h.detail === 'string' && h.detail !== '')?.detail
   if (schedule.paused === true) return { nextFireMs: null, held, paused: true }
   if (held > 0) return { nextFireMs: null, held, paused: false, ...(refused !== undefined ? { refused } : {}) }
-  if (schedule.when.kind === 'at') return { nextFireMs: schedule.when.atMs, held, paused: false }
+  if (schedule.when.kind === 'at') return { nextFireMs: schedule.lastFiredAt === undefined ? schedule.when.atMs : null, held, paused: false }
   const anchor = Math.max(schedule.createdAt, schedule.lastFiredAt ?? 0, 0)
   return { nextFireMs: saturnNextFireMs(schedule.when, anchor), held, paused: false }
 }

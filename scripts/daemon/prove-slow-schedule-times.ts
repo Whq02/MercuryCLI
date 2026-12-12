@@ -116,6 +116,18 @@ try {
   writeFileSync(timeFile, String(due + 1))
   const released = await untilAsync(() => (workers().r.schedules[1]?.lastFiredAt ?? 0) > due && born() === 3, 30_000)
   check('resuming releases the last birth', resumed.outcome === 'applied' && released && !workers().r.heldFires?.length, JSON.stringify({ resumed, released }))
+
+  const store = JSON.parse(readFileSync(workersFile, 'utf8')) as { workers: Record<string, { sessionId: string; workspaceId: string; schedules?: unknown[]; heldFires?: unknown[] }> }
+  const owner = Object.values(store.workers).find(row => row.workspaceId.endsWith(session.schedule.id))!
+  const last = due + 120_000
+  owner.schedules = [{ ...session.schedule, lastFiredAt: last }, { ...machine.schedule, lastFiredAt: last }]
+  owner.heldFires = [{ ...machine.held, heldAt: last + 60_000, dueAt: last + 60_000, envelope: { ...machine.held.envelope, dueAt: last + 60_000 } }]
+  writeFileSync(workersFile, JSON.stringify(store))
+  const asked = await ask(daemon.sock, { ...frameOf(daemon, 'sessionControl', 'session-facts'), sessionId: owner.sessionId })
+  const facts = (): { nextFireMs: number | null }[] => JSON.parse(readFileSync(join(daemon.home, 'daemon', 'session-facts', `${owner.sessionId}.json`), 'utf8')).schedules ?? []
+  const published = await untilAsync(() => facts().length === 2, 30_000)
+  const times = published ? facts().map(row => row.nextFireMs) : []
+  check('the published roster follows the last fire and shows no due time for a hold', asked.outcome === 'applied' && times[0] === last + 60_000 && times[1] === null, JSON.stringify({ asked, times }))
 } finally {
   rmSync(timeFile, { force: true })
   await stopGateDaemon(daemon)

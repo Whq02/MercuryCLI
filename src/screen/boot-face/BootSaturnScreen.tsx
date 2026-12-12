@@ -85,13 +85,13 @@ function sortForBoard(rows: SaturnScreenRowV1[]): SaturnScreenRowV1[] {
   });
 }
 
-function collectSaturnScreenFacts(nowMs: number): SaturnScreenFactsV1 {
+function collectSaturnScreenFacts(): SaturnScreenFactsV1 {
   try {
     const records = Object.values(readSessionWorkers()).filter(r => r.endedAt === undefined);
     const rows: SaturnScreenRowV1[] = [];
     let heldTotal = 0;
     for (const rec of records) {
-      const facts = saturnFactsOf(rec, nowMs);
+      const facts = saturnFactsOf(rec);
       heldTotal += facts.heldFireCount ?? 0;
       for (const f of facts.schedules ?? []) {
         const schedule = rec.schedules?.find(s => s.id === f.id);
@@ -108,7 +108,7 @@ function collectSaturnScreenFacts(nowMs: number): SaturnScreenFactsV1 {
       }
     }
     const box = readBoxSchedules();
-    const boxFacts = saturnFactsOf(box, nowMs);
+    const boxFacts = saturnFactsOf(box);
     heldTotal += boxFacts.heldFireCount ?? 0;
     for (const f of boxFacts.schedules ?? []) {
       const schedule = box.schedules.find(s => s.id === f.id);
@@ -521,7 +521,7 @@ function runBoxPauseResumeNote(scheduleId: string, paused: boolean, dir?: string
 export function useSaturnController({ onClose, facts: given, nowMs: givenNow, receiptsOf, modelOptionsOf, presetsOf, projectsOf, preflightOf, wordGlow = null }: Omit<BootSaturnScreenProps, 'fullScene'> & { wordGlow?: ReturnType<typeof useGreetingShimmer> } = {}) {
   const [collected, setCollected] = useState<{ facts: SaturnScreenFactsV1; atMs: number }>(() => {
     const atMs = givenNow ?? Date.now();
-    return { facts: given ?? collectSaturnScreenFacts(atMs), atMs };
+    return { facts: given ?? collectSaturnScreenFacts(), atMs };
   });
   const [note, setNote] = useState<string | null>(null);
   const busy = useRef(false);
@@ -538,7 +538,7 @@ export function useSaturnController({ onClose, facts: given, nowMs: givenNow, re
 
   const refresh = useCallback((): void => {
     const atMs = givenNow ?? Date.now();
-    setCollected({ facts: given ?? collectSaturnScreenFacts(atMs), atMs });
+    setCollected({ facts: given ?? collectSaturnScreenFacts(), atMs });
   }, [given, givenNow]);
 
   const scheduleEditRpc = useCallback(
