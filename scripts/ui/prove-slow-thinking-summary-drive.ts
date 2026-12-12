@@ -1,7 +1,9 @@
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { ADMITTED, check, drive, endLeg, FACE_READY, finish, printFrame, requireCaptureDriver, scratch, section, startLeg } from '../computer/computerDriveKit.ts'
-import { TITLE_ASK_MARK } from '../lib/fixtureApi.ts'
+import { ADMITTED, check, childEnv, DIST, drive, endLeg, FACE_READY, finish, printFrame, requireCaptureDriver, scratch, section, startLeg } from '../computer/computerDriveKit.ts'
+import { vshotBudgetMs } from '../lib/captureDriver.ts'
+import { renderTurn, TITLE_ASK_MARK } from '../lib/fixtureApi.ts'
+import { driveWindow } from '../lib/windowDrive.ts'
 import { closeStandInProviders, events, json, sse, standInProvider } from '../lib/standInProvider.ts'
 
 const frameAt = process.argv.indexOf('--frames')
@@ -77,6 +79,117 @@ async function responsesSummary(size: { cols: number; rows: number }, streamed: 
   }
 }
 
+type Cell = { c: string; fg: string }
+type Mark = { label: string; grid: Cell[][] }
+
+function inks(marks: Mark[], label: string, words: string): string[] {
+  return (marks.find(mark => mark.label === label)?.grid ?? []).flatMap(row => {
+    const start = row.map(cell => cell.c).join('').indexOf(words)
+    if (start < 0) return []
+    const letters = row.slice(start, start + words.length).filter(cell => cell.c !== ' ')
+    return [...new Set(letters.map(cell => cell.fg))].join('/')
+  })
+}
+
+const reply = 'The divisor is 21.'
+const thought = 'Check the remainders.'
+const repeat = 'Ask a checker to repeat it'
+const childAsk = 'Verify both divisions'
+
+async function prose(openai: boolean): Promise<Mark[]> {
+  const model = openai ? 'gpt-6.3-astra' : 'claude-fable-5-2'
+  const leg = await startLeg(openai ? 'ink-responses' : 'ink-messages', [], null, cwd)
+  let seq = 0
+  const server = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(request: Request) {
+    const path = new URL(request.url).pathname
+    if (request.method === 'GET') return json({ data: [{ id: model }] })
+    if (path.endsWith('/count_tokens')) return json({ input_tokens: 64 })
+    if (!path.endsWith(openai ? '/responses' : '/messages')) return json({}, 404)
+    const raw = await request.text()
+    const side = raw.includes(TITLE_ASK_MARK) || raw.includes('call_checker') || raw.includes('call_report')
+    const child = !side && raw.includes(childAsk)
+    const launch = !side && raw.includes(repeat)
+    const turn = !side && !launch && (child || raw.includes(PROMPT))
+    const read = turn && !raw.includes('call_divisor')
+    const call = launch
+      ? { name: 'Crewmate', id: 'call_checker', input: { description: 'division check', prompt: childAsk, crewmate_type: 'mercury-crew', run_in_background: true, output_schema: { type: 'object', properties: { divisor: { type: 'integer' } }, required: ['divisor'] } } }
+      : read ? { name: 'Read', id: 'call_divisor', input: { file_path: 'numbers.txt' } }
+      : child ? { name: 'StructuredOutput', id: 'call_report', input: { divisor: 21 } } : null
+    const text = turn ? reply : 'Division check.'
+    const id = `ink_${++seq}`
+    const item = { type: 'message', id: `msg_${id}`, role: 'assistant', phase: read ? 'commentary' : 'final_answer' }
+    const bytes = openai ? [
+      sse({ type: 'response.created', response: { id, model } }),
+      read ? sse({ type: 'response.output_item.done', item: { type: 'reasoning', id: `rs_${id}`, summary: [{ type: 'summary_text', text: thought }] } }) : '',
+      sse({ type: 'response.output_item.added', item: { ...item, content: [] } }),
+      sse({ type: 'response.output_text.delta', item_id: item.id, delta: text }),
+      sse({ type: 'response.output_item.done', item: { ...item, content: [{ type: 'output_text', text }] } }),
+      call ? sse({ type: 'response.output_item.done', item: { type: 'function_call', id: `fc_${id}`, call_id: call.id, name: call.name, arguments: JSON.stringify(call.input) } }) : '',
+      sse({ type: 'response.completed', response: { id, model, usage: { input_tokens: 64, output_tokens: 24 } } }),
+    ].join('') : renderTurn(call ? { kind: 'tool_use', model, ...call, preText: text, ...(read ? { thinking: thought } : {}) } : { kind: 'text', text, model }, seq)
+    if (!turn || child) return events(bytes)
+    const split = bytes.indexOf('\n\n', bytes.indexOf(reply)) + 2
+    return new Response(new ReadableStream({
+      start(controller) {
+        controller.enqueue(Buffer.from(bytes.slice(0, split)))
+        setTimeout(() => {
+          controller.enqueue(Buffer.from(bytes.slice(split)))
+          controller.close()
+        }, vshotBudgetMs(1500))
+      },
+    }), { headers: { 'content-type': 'text/event-stream' } })
+  } })
+  try {
+    const base = `http://127.0.0.1:${server.port}`
+    const extra = childEnv(leg, { ...env, HOME: leg.home, MERCURY_MODEL: model, MERCURY_REDUCED_MOTION: '0', MERCURY_STREAM_CARET: '1', MERCURY_BOOT_PREFLIGHT: '0',
+      TERM: 'xterm-256color', COLORTERM: 'truecolor', FORCE_COLOR: '3', NO_COLOR: undefined,
+      ...(openai ? { OPENAI_API_KEY: 'fixture-key-000', MERCURY_OPENAI_API_BASE: `${base}/v1`, ANTHROPIC_API_KEY: undefined } : { ANTHROPIC_BASE_URL: base }),
+    })
+    const twice = [reply, reply].join('[\\s\\S]*')
+    const result = await driveWindow({ name: leg.tag, home: leg.home, cwd, env: extra }, [], [
+      ...ask,
+      { awaitText: `${reply}▍`, awaitSettleTicks: 0, data: '', mark: 'live-before' },
+      { awaitText: `${reply}▍`, awaitPattern: twice, awaitSettleTicks: 0, data: '', mark: 'live-after' },
+      { ...gate, awaitText: 'ready ·', awaitPattern: twice, data: '\x0f', mark: 'settled' },
+      { ...gate, awaitText: 'detailed transcript', awaitPattern: twice, data: '\x0f', mark: 'transcript' },
+      { ...gate, awaitText: ADMITTED, data: '/concourse\r' },
+      { ...gate, awaitText: 'status & title', awaitPattern: twice, data: '\x1b', mark: 'mirror' },
+      { ...gate, awaitText: ADMITTED, data: `${repeat}\r` },
+      { ...gate, awaitText: 'division check · completed', data: '/crewmates\r' },
+      { ...gate, awaitText: 'Crewmates (1)', data: '\r' },
+      { ...gate, awaitText: 'viewing division check', awaitPattern: twice, data: '', mark: 'crew' },
+    ], { total: 240 })
+    const path = join(leg.home, 'grid.json')
+    if (frames) copyFileSync(path, join(frames, `${leg.tag}.json`))
+    const settled = result.frame('settled')
+    const readAt = settled.indexOf('Read 1 file')
+    check(`${model}: the same reply before and after Read reaches every view`, result.reached && settled.indexOf(reply) < readAt && readAt < settled.lastIndexOf(reply), `${result.reach} ${result.last.slice(0, 400)}`)
+    return JSON.parse(readFileSync(path, 'utf8')).marks ?? []
+  } finally {
+    server.stop(true)
+    await endLeg(leg)
+  }
+}
+
+async function replyInk(): Promise<void> {
+  section('The text around a tool call uses the same ink in every view, distinct from the thought')
+  writeFileSync(join(cwd, 'numbers.txt'), '1071 462\n')
+  process.env.MERCURY_PROOF_DIST = DIST
+  const messages = await prose(false)
+  const responses = await prose(true)
+  const normal = inks(messages, 'settled', reply)[0]
+  for (const label of ['live-before', 'live-after', 'settled', 'transcript', 'mirror', 'crew']) {
+    const a = inks(messages, label, reply)
+    const b = inks(responses, label, reply)
+    const count = label === 'live-before' ? 1 : 2
+    check(`${label}: unlabelled, commentary and final prose share the reply foreground`,
+      !!normal && !normal.includes('/') && a.length === count && b.length === count && [...a, ...b].every(color => color === normal),
+      `Messages ${a}, Responses ${b}; see LiveStreamingTail and AssistantTextMessage`)
+  }
+  const thoughts = [messages, responses].flatMap(marks => inks(marks, 'transcript', thought))
+  check('both thinking blocks use a separate ink', thoughts.length === 2 && thoughts[0] === thoughts[1] && thoughts[0] !== normal, `thoughts ${thoughts}, reply ${normal}`)
+}
+
 try {
   for (const size of SIZES) {
     const at = `${size.cols}x${size.rows}`
@@ -122,6 +235,7 @@ try {
     await responsesSummary(size, true)
     await responsesSummary(size, false)
   }
+  await replyInk()
 } finally {
   rmSync(scratch, { recursive: true, force: true })
 }

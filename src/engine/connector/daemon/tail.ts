@@ -150,7 +150,7 @@ export class TailPart {
       return 'standing'
     }
     const seq = this.tailSeq ?? (this.arrivalSeq += 2)
-    const row = createTextRow({ messageId: id, text, phase: this.tailStore.readPhases().current, atMs, model: this.needs.model() })
+    const row = createTextRow({ messageId: id, text, phase: this.tailStore.readPhase(), atMs, model: this.needs.model() })
     this.textRows = [...this.textRows, { seq, sinceMs: this.tailSinceMs, atMs, messageId: id, text, row }]
     this.tailSeq = null
     connectorTrace({ ev: 'text-row', sid: this.needs.sessionId(), seq, chars: text.length })

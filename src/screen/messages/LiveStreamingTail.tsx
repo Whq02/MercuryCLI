@@ -138,9 +138,6 @@ export function LiveStreamingTail({
   usePublish(() => {
     if (settled !== null && lingerExpired) store.dropSettled()
   }, [store, settled, lingerExpired])
-  const phases = store.readPhases()
-  const phase = rawText === null ? null : published !== null ? phases.current : phases.settled
-  const ink = phase === 'commentary' ? 'subtle' : undefined
   const bounded =
     rawText && !isFullscreenActive()
       ? boundTailForInline(rawText, rows, columns)
@@ -155,7 +152,7 @@ export function LiveStreamingTail({
       {bounded.truncated ? (
         <Text dimColor>… the reply continues above-fold at settle</Text>
       ) : null}
-      <StreamingMarkdown leadingInline={NAMEPLATE} color={ink}>
+      <StreamingMarkdown leadingInline={NAMEPLATE}>
         {text}
       </StreamingMarkdown>
     </Box>

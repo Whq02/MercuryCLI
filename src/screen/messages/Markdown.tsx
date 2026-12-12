@@ -277,11 +277,9 @@ const STREAM_CARET = '▍'
 export function StreamingMarkdown({
   children,
   leadingInline,
-  color,
 }: {
   children: string
   leadingInline?: React.ReactNode
-  color?: string
 }): React.ReactNode {
   const [theme] = useTheme()
   const stripped = stripPromptXMLTagsKeepEdges(stripControls(children))
@@ -304,11 +302,11 @@ export function StreamingMarkdown({
   const live = stripped.slice(boundary)
   const stableBlocks = useMemo(
     () => (
-      <Markdown leadingInline={leadingInline} color={color}>
+      <Markdown leadingInline={leadingInline}>
         {stable}
       </Markdown>
     ),
-    [leadingInline, color, stable],
+    [leadingInline, stable],
   )
 
   const hasStable = stable !== ''
@@ -344,7 +342,6 @@ export function StreamingMarkdown({
               </>
             ) : undefined
           }
-          color={color}
         >
           {live}
         </Markdown>

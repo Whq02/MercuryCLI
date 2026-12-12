@@ -16,7 +16,7 @@ export type StreamingTailStore = {
   setMessageId(id: string | null): void
   readIds(): { current: string | null; settled: string | null }
   setPhase(phase: TextPhase | null): void
-  readPhases(): { current: TextPhase | null; settled: TextPhase | null }
+  readPhase(): TextPhase | null
   subscribe(cb: () => void): () => void
   getSnapshot(): string | null
   dispose(): void
@@ -46,7 +46,6 @@ export function createStreamingTailStore(
   let settledId: string | null = null
   let pendingPhase: TextPhase | null = null
   let currentPhase: TextPhase | null = null
-  let settledPhase: TextPhase | null = null
   let timer: TimerHandle | null = null
   let lastPublishAt = -Infinity
   let disposed = false
@@ -75,14 +74,12 @@ export function createStreamingTailStore(
       settled = fresh
       settledAt = now()
       settledId = currentId
-      settledPhase = currentPhase
       currentId = null
       currentPhase = null
     } else if (next !== null) {
       settled = null
       settledAt = null
       settledId = null
-      settledPhase = null
       currentId = pendingId
       currentPhase = pendingPhase
     }
@@ -121,7 +118,6 @@ export function createStreamingTailStore(
       settled = null
       settledAt = null
       settledId = null
-      settledPhase = null
     },
     setMessageId(id) {
       pendingId = id
@@ -130,7 +126,7 @@ export function createStreamingTailStore(
     setPhase(phase) {
       pendingPhase = phase
     },
-    readPhases: () => ({ current: currentPhase, settled: settledPhase }),
+    readPhase: () => currentPhase,
     subscribe(cb) {
       listeners.add(cb)
       return () => listeners.delete(cb)

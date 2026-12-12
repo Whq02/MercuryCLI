@@ -312,7 +312,6 @@ export function AssistantTextMessage({
   }
 
   const leadingPlate = shouldShowDot ? <TranscriptNameplate /> : undefined
-  const color = param.phase === 'commentary' ? 'subtle' : undefined
 
   if (!hasProse && closeNote !== null) {
     return (
@@ -327,7 +326,7 @@ export function AssistantTextMessage({
 
   return (
     <Box flexDirection="column" marginTop={addMargin ? 1 : 0} width={width}>
-      <Markdown color={color} leadingInline={leadingPlate}>
+      <Markdown leadingInline={leadingPlate}>
         {cleanProse}
       </Markdown>
       {closeNote !== null ? <Text dimColor>{closeNote}</Text> : null}
