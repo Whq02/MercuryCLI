@@ -49,10 +49,10 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check) => Promise<vo
   'gemini-selection-asks-the-account': {
     hint: 'a typed Gemini model is asked of the list the signed-in Gemini account serves, as the first turn will be: read validateGeminiModel in src/models/roads/validate-model/credentials.ts',
     async prove(check) {
-      const SERVED = 'gemini-2.5-flash'
+      const SERVED = 'gemini-3.8-flash'
       const turns: string[] = []
       const base = await standInProvider((request, _raw, path) => {
-        if (request.method === 'GET' && path.endsWith('/models')) return json({ models: [{ name: `models/${SERVED}`, displayName: 'Gemini 2.5 Flash', inputTokenLimit: 1_048_576, outputTokenLimit: 65_536, supportedGenerationMethods: ['generateContent'] }] })
+        if (request.method === 'GET' && path.endsWith('/models')) return json({ models: [{ name: `models/${SERVED}`, displayName: 'Gemini 3.8 Flash', inputTokenLimit: 1_048_576, outputTokenLimit: 65_536, supportedGenerationMethods: ['generateContent'] }] })
         const asked = /\/models\/([^/:]+):streamGenerateContent$/.exec(path)?.[1]
         if (request.method !== 'POST' || asked === undefined) return json({}, 404)
         turns.push(asked)
@@ -63,7 +63,7 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check) => Promise<vo
       const { kty, crv, x, y, d } = await webcrypto.subtle.exportKey('jwk', pair.privateKey)
       const plan = { version: 1, preferredSource: 'ai-plan', aiPlan: { tokens: { accessToken: 'fixture-access', refreshToken: 'fixture-refresh', accessTokenExpiresAtMs: Date.now() + 86_400_000 }, subject: 'subject-fixture', email: 'sam@example.test', clientId: 'fixture-client', dpopKey: { kty, crv, x, y, d } } }
       const WORLDS = [
-        { name: 'a Gemini API key', account: 'Gemini API key (GEMINI_API_KEY env)', boot: SERVED, stays: /ready · Gemini 2\.5 Flash/, turn: true, env: { GEMINI_API_KEY: 'AIza-fixture-0000000000000000000000' } },
+        { name: 'a Gemini API key', account: 'Gemini API key (GEMINI_API_KEY env)', boot: SERVED, stays: /ready · Gemini 3\.8 Flash/, turn: true, env: { GEMINI_API_KEY: 'AIza-fixture-0000000000000000000000' } },
         { name: 'the Google AI Ultra plan', account: 'Google AI Ultra plan', boot: 'gemini-4-neon', stays: /ready · Gemini 4 Neon/, turn: false, env: { MERCURY_GEMINI_AI_PLAN_CLIENT_ID: 'fixture-client' }, signedIn: plan },
       ]
       for (const [index, world] of WORLDS.entries()) {
@@ -83,7 +83,7 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check) => Promise<vo
         check(`${world.name}: the session stays on the model it had`, world.stays.test(asked) && !/ready · gemini\s/.test(asked))
         if (world.turn) {
           const turn = drove.frame('turn')
-          check(`${world.name}: the next turn is answered and nothing was sent for the refused word`, turn.includes(`${SERVED} answers from the stand-in`) && !turn.includes('API Error') && turns.every(asked => asked === SERVED), `${flat(turn).slice(-420)} | sent for: ${turns.join(', ')}`)
+          check(`${world.name}: the next turn is answered and nothing was sent for the refused word`, turn.includes(`${SERVED} answers from the stand-in`) && !turn.includes('API Error') && turns.length === 1 && turns[0] === SERVED, `${flat(turn).slice(-420)} | sent for: ${turns.join(', ')}`)
         }
       }
     },
