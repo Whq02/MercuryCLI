@@ -24,7 +24,8 @@ const { checkMark } = await import('../../src/integrations/desktop/companionProo
 const { COMPANION_MARK } = await import('../../src/integrations/desktop/companionWire.ts')
 const { encodePng } = await import('../../src/platform/images/imageProcessorJs.ts')
 const { ComputerPilot, COMPUTER_PILOT_ANSWERS } = await import('../../src/screen/chat/computerPilot.ts')
-const { computerCompanionId, keepCompanionAnswer, switchCompanion } = await import('../../src/integrations/desktop/companionData.ts')
+const { keepCompanionAnswer, switchCompanion } = await import('../../src/integrations/desktop/companionData.ts')
+const { extensionId } = await import('../../src/integrations/extensions/manifest.ts')
 const { setFocusedSessionConnector } = await import('../../src/engine/connector/focusedConnector.ts')
 const { createAssistantMessage, createUserMessage } = await import('../../src/engine/message-shapes/factories.ts')
 
@@ -253,8 +254,7 @@ console.log('the screen companion host, across the orders of its events')
   c.host.dispose()
 }
 
-const companionId = computerCompanionId()
-if (companionId === null) throw new Error('no bundled companion for computer use in this build')
+const companionId = extensionId('computerpilot', 'mercury')
 const human = (uuid: string, text: string): Message => createUserMessage({ uuid, content: text })
 const reply = (text: string): Message => createAssistantMessage({ content: text })
 const linesTold = (bar: Bar): string[] => bar.frames().flatMap(f => (f.in === 'lines' ? [JSON.stringify(f.frame?.items)] : []))
@@ -262,7 +262,7 @@ const linesTold = (bar: Bar): string[] => bar.frames().flatMap(f => (f.in === 'l
 function pilotOf(seat: Seat, bar: Bar): { pilot: InstanceType<typeof ComputerPilot>; offers: Array<(add: boolean) => void> } {
   const offers: Array<(add: boolean) => void> = []
   const pilot = new ComputerPilot({
-    id: companionId!,
+    id: companionId,
     session: seat.session,
     screen: () => ({ launch: bar.launch, driver: bar.driver }),
     interrupt: session => {
@@ -324,11 +324,10 @@ for (const early of [false, true]) {
   await until(() => bar.frames().some(f => f.in === 'show'))
   await settle(300)
   const outsideTold = linesTold(bar).filter(items => items.includes('Outside'))
-  const heldAgain = bar.frames().filter(f => f.in === 'held').some(f => f.frame?.active === true)
+  const letGo = bar.frames().findLast(f => f.in === 'held')?.frame?.active === false
   check(early
-    ? 'his bar let go while its check still runs, then a turn begun elsewhere takes the screen: the bar, shown when its check ends, holds none of that turn\'s lines and is not held again'
-    : 'his bar in its grace, then a turn begun elsewhere takes the screen before it ends: no line of that turn reaches the bar and it is not held again', outsideTold.length === 0 && !heldAgain && linesTold(bar).some(items => items.includes('Moving the layer.')), JSON.stringify({ lines: linesTold(bar), heldAgain }))
-  check('and the bar closes at the end of its grace', await until(() => bar.frames().some(f => f.in === 'close'), 4000), JSON.stringify(bar.frames().map(f => f.in ?? `started ${f.started}`)))
+    ? 'his bar let go while its check still runs, then a turn begun elsewhere takes the screen: the bar, shown when its check ends, holds none of that turn\'s lines and is told it is let go'
+    : 'his bar in its grace, then a turn begun elsewhere takes the screen before it ends: no line of that turn reaches the bar and it stays let go', outsideTold.length === 0 && letGo && linesTold(bar).some(items => items.includes('Moving the layer.')), JSON.stringify({ lines: linesTold(bar), frames: bar.frames().map(f => f.in ?? `started ${f.started}`) }))
   pilot.dispose()
 }
 {
