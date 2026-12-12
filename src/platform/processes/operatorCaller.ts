@@ -1,4 +1,4 @@
-import { recordedSessionStarts, recordedToolShells } from '../../sessions/transcripts/concurrentSessions.js'
+import { recordedSessionStart, recordedToolShell } from '../../sessions/transcripts/concurrentSessions.js'
 import { readdirSync, readFileSync } from 'node:fs'
 import { basename } from 'node:path'
 import { execFileNoThrow } from './execFileNoThrow.js'
@@ -110,9 +110,8 @@ function insideOf(table: Map<number, ProcessRow>, pid: number): string | null {
   const chain = forebears(table, pid)
   const family = theFamily()
   for (const member of family) {
-    const sessions = recordedSessionStarts(member.home)
     for (const forebear of chain) {
-      const recorded = sessions.get(forebear)
+      const recorded = recordedSessionStart(forebear, member.home)
       if (recorded === undefined) continue
       const row = table.get(forebear)
       if (row?.startedAt === null) return `it runs under process ${forebear}, which ${whose(member)} records as a Mercury session and whose start time could not be read`
@@ -121,10 +120,9 @@ function insideOf(table: Map<number, ProcessRow>, pid: number): string | null {
   }
   const own = table.get(pid)!
   for (const member of family) {
-    const shells = recordedToolShells(member.home)
     for (const leader of new Set([own.group, own.session])) {
       if (leader === null) continue
-      const recorded = shells.get(leader)
+      const recorded = recordedToolShell(leader, member.home)
       if (recorded === undefined) continue
       const row = table.get(leader)
       if (row === undefined || row.startedAt === null || startedBy(row, recorded.at)) return `it was started from Mercury tool shell ${leader}`
@@ -154,7 +152,7 @@ async function insideMercury(): Promise<string | null> {
 
 function starterOnRecord(job: string): boolean {
   const maker = sessionJobMaker(job)
-  const recorded = maker === null ? undefined : recordedSessionStarts().get(maker.pid)
+  const recorded = maker === null ? undefined : recordedSessionStart(maker.pid)
   if (maker === null || recorded === undefined || maker.madeAtMs > recorded.startedAt + START_CLOCK_SLACK_MS) return false
   const held = sessionJobsHolding(maker.pid)
   return 'names' in held && held.names.includes(job)
@@ -181,7 +179,7 @@ async function answeredFrom(table: Map<number, ProcessRow>): Promise<number> {
   const its = processHome(host)
   if (its === null || directoryIdentity(its).key !== directoryIdentity(getMercuryHome()).key) return process.pid
   const starter = table.get(host)?.ppid
-  const recorded = starter === undefined ? undefined : recordedSessionStarts().get(starter)
+  const recorded = starter === undefined ? undefined : recordedSessionStart(starter)
   return starter !== undefined && recorded !== undefined && startedBy(table.get(starter), recorded.startedAt) ? starter : host
 }
 
@@ -212,18 +210,16 @@ export async function judgePeer(peer: PeerProcess, runnerSession: (pid: number) 
 
 function sessionIn(table: Map<number, ProcessRow>, pid: number): string | null {
   const own = table.get(pid)!
-  const sessions = recordedSessionStarts()
   const held = (holder: number): string | undefined => {
-    const recorded = sessions.get(holder)
+    const recorded = recordedSessionStart(holder)
     return recorded !== undefined && startedBy(table.get(holder), recorded.startedAt) ? recorded.sessionId : undefined
   }
   for (const forebear of forebears(table, pid)) {
     const sessionId = held(forebear)
     if (sessionId !== undefined) return sessionId
   }
-  const shells = recordedToolShells()
   for (const leader of new Set([own.group, own.session])) {
-    const recorded = leader === null ? undefined : shells.get(leader)
+    const recorded = leader === null ? undefined : recordedToolShell(leader)
     const row = leader === null ? undefined : table.get(leader)
     if (recorded === undefined || (row !== undefined && row.startedAt !== null && !startedBy(row, recorded.at))) continue
     const sessionId = held(recorded.owner)
@@ -236,8 +232,7 @@ async function sessionOfProcess(pid: number): Promise<string | null> {
   if (process.platform === 'win32') {
     const jobs = sessionJobsHolding(pid)
     if ('reason' in jobs) return null
-    const sessions = recordedSessionStarts()
-    const holders = jobs.names.flatMap(job => sessions.get(sessionOfJob(job) ?? 0) ?? [])
+    const holders = jobs.names.flatMap(job => recordedSessionStart(sessionOfJob(job) ?? 0) ?? [])
     return holders.sort((a, b) => b.startedAt - a.startedAt)[0]?.sessionId ?? null
   }
   const table = await processTable()
@@ -347,10 +342,10 @@ const SESSION_COMMANDS: ReadonlySet<string | undefined> = new Set(['run', 'runne
 const holdsASession = (words: readonly string[], parentOfAToolShell: boolean): boolean => parentOfAToolShell || SESSION_COMMANDS.has(inspectSessionArgs(words).command)
 
 function makerOnRecord<M extends SessionJobMaker>(makers: readonly M[]): M | undefined {
-  const sessions = theFamily().map(member => recordedSessionStarts(member.home))
+  const family = theFamily()
   return makers.find(maker =>
-    sessions.some(recordedIn => {
-      const recorded = recordedIn.get(maker.pid)
+    family.some(member => {
+      const recorded = recordedSessionStart(maker.pid, member.home)
       return recorded !== undefined && maker.madeAtMs <= recorded.startedAt + START_CLOCK_SLACK_MS
     }),
   )

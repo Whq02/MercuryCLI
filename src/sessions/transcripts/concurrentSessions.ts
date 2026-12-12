@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync, readdirSync, readFileSync } from 'node:fs'
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { chmod, mkdir, readFile, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
@@ -8,6 +8,7 @@ import { registerCleanup } from '../../platform/processes/cleanupRegistry.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { getMercuryHome } from '../../platform/environment/envUtils.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
+import { isENOENT } from '../../platform/errors/errors.js'
 import { gracefulShutdown } from '../../platform/processes/gracefulShutdown.js'
 import { ownSessionJob } from '../../platform/processes/sessionJob.js'
 import { recordToolShellsWith } from '../../platform/shell/parentGuard.js'
@@ -29,8 +30,8 @@ const PRIVATE_DIR = 0o700
 const PRIVATE_FILE = 0o600
 
 const sessionsDir = (home: string = getMercuryHome()): string => join(home, 'sessions')
-const recordPathOf = (pid: number): string => join(sessionsDir(), `${pid}.json`)
-const shellsPathOf = (pid: number): string => join(sessionsDir(), `${pid}.shells`)
+const recordPathOf = (pid: number, home?: string): string => join(sessionsDir(home), `${pid}.json`)
+const shellPathOf = (leader: number, home?: string): string => join(sessionsDir(home), `${leader}.shell`)
 
 const note = (what: string, err: unknown): void => logForDebugging(`concurrentSessions: ${what}: ${String(err)}`)
 
@@ -78,11 +79,37 @@ export async function registerSession(kind: SessionKind): Promise<boolean> {
   }
 }
 
-function recordedStarts(home?: string): Array<Pick<SessionRecord, 'pid' | 'startedAt' | 'sessionId'> & { kind?: SessionKind; cwd?: string }> {
+function textOf(path: string): string | undefined {
+  try {
+    return readFileSync(path, 'utf8')
+  } catch (error) {
+    if (!isENOENT(error)) passedOver(error)
+    return undefined
+  }
+}
+
+export function recordedSessionStart(pid: number, home?: string): { startedAt: number; sessionId: string } | undefined {
+  const text = textOf(recordPathOf(pid, home))
+  if (text === undefined) return undefined
+  try {
+    const record = JSON.parse(text) as Partial<SessionRecord>
+    return record.pid === pid && typeof record.startedAt === 'number' && typeof record.sessionId === 'string' ? { startedAt: record.startedAt, sessionId: record.sessionId } : undefined
+  } catch (error) {
+    passedOver(error)
+    return undefined
+  }
+}
+
+export function recordedToolShell(leader: number, home?: string): { at: number; owner: number } | undefined {
+  const [at, owner] = (textOf(shellPathOf(leader, home)) ?? '').trim().split(' ').map(Number)
+  return Number.isFinite(at) && Number.isInteger(owner) ? { at: at!, owner: owner! } : undefined
+}
+
+function recordedStarts(): Array<Pick<SessionRecord, 'pid' | 'startedAt' | 'sessionId'> & { kind?: SessionKind; cwd?: string }> {
   const starts: ReturnType<typeof recordedStarts> = []
   let names: string[]
   try {
-    names = readdirSync(sessionsDir(home))
+    names = readdirSync(sessionsDir())
   } catch (error) {
     passedOver(error)
     return starts
@@ -91,17 +118,13 @@ function recordedStarts(home?: string): Array<Pick<SessionRecord, 'pid' | 'start
     const pid = Number(/^(\d+)\.json$/.exec(name)?.[1])
     if (!Number.isInteger(pid)) continue
     try {
-      const record = JSON.parse(readFileSync(join(sessionsDir(home), name), 'utf8')) as Partial<SessionRecord>
+      const record = JSON.parse(readFileSync(join(sessionsDir(), name), 'utf8')) as Partial<SessionRecord>
       if (record.pid === pid && typeof record.startedAt === 'number' && typeof record.sessionId === 'string') starts.push({ pid, startedAt: record.startedAt, sessionId: record.sessionId, kind: record.kind, cwd: record.cwd })
     } catch (error) {
       passedOver(error)
     }
   }
   return starts
-}
-
-export function recordedSessionStarts(home?: string): Map<number, { startedAt: number; sessionId: string }> {
-  return new Map(recordedStarts(home).map(({ pid, startedAt, sessionId }) => [pid, { startedAt, sessionId }]))
 }
 
 export function recordedWindows(): Array<{ pid: number; folder: string; recordedAtMs: number }> {
@@ -115,7 +138,7 @@ export async function recordOwnFolder(folder: string): Promise<void> {
   await patchOwnRecord({ cwd: folder })
 }
 
-const ownShells = new Map<number, number>()
+const ownShells = new Set<number>()
 
 function groupStillHolds(leader: number): boolean {
   if (process.platform === 'win32') return false
@@ -128,9 +151,7 @@ function groupStillHolds(leader: number): boolean {
 }
 
 async function keepLiveShellGroups(): Promise<void> {
-  const live = [...ownShells].filter(([leader]) => groupStillHolds(leader))
-  if (live.length === 0) return unlinkQuietly(shellsPathOf(process.pid))
-  await writeFile(shellsPathOf(process.pid), live.map(([leader, at]) => `${leader} ${at}\n`).join(''), { mode: PRIVATE_FILE }).catch(passedOver)
+  await Promise.all([...ownShells].filter(leader => !groupStillHolds(leader)).map(leader => unlinkQuietly(shellPathOf(leader))))
 }
 
 function noteToolShells(pids: readonly number[]): void {
@@ -140,35 +161,13 @@ function noteToolShells(pids: readonly number[]): void {
       registerCleanup(keepLiveShellGroups)
     }
     const at = Date.now()
-    for (const pid of pids) ownShells.set(pid, at)
-    appendFileSync(shellsPathOf(process.pid), pids.map(pid => `${pid} ${at}\n`).join(''), { mode: PRIVATE_FILE })
+    for (const pid of pids) {
+      ownShells.add(pid)
+      writeFileSync(shellPathOf(pid), `${at} ${process.pid}\n`, { mode: PRIVATE_FILE })
+    }
   } catch (error) {
     note('tool shell not recorded', error)
   }
-}
-
-export function recordedToolShells(home?: string): Map<number, { at: number; owner: number }> {
-  const shells = new Map<number, { at: number; owner: number }>()
-  let names: string[]
-  try {
-    names = readdirSync(sessionsDir(home))
-  } catch (error) {
-    passedOver(error)
-    return shells
-  }
-  for (const name of names) {
-    const owner = Number(/^(\d+)\.shells$/.exec(name)?.[1])
-    if (!Number.isInteger(owner)) continue
-    try {
-      for (const line of readFileSync(join(sessionsDir(home), name), 'utf8').split('\n')) {
-        const [pid, at] = line.split(' ').map(Number)
-        if (Number.isInteger(pid) && Number.isFinite(at)) shells.set(pid!, { at: at!, owner })
-      }
-    } catch (error) {
-      passedOver(error)
-    }
-  }
-  return shells
 }
 
 export async function updateSessionName(name: string | undefined): Promise<void> {

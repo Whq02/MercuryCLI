@@ -9,6 +9,8 @@ import { removeScratch } from '../lib/removeScratch.ts'
 
 const NO_SUCH_SCENE_ON_WINDOWS = 'its scene is a session the home knows by a record on disk alone, whose child asks the daemon. On Windows a file places no process; a process job of the home that holds the caller does, and every session there holds one. So the scene cannot be made there, and the child stands outside every session. On Windows the claim is held by scripts/daemon/prove-slow-control-gate-home.ts, with real sessions, and by the first three checks of scripts/switchboard/prove-slow-control-door.ts'
 
+const NO_PROCESS_HAS = 4_200_000
+const HISTORY_COSTS_AT_MOST_MS = 5
 const OPERATOR_OPS = ['shutdown', 'dispatch', 'reply', 'kill', 'reconfigure', 'sessionAdmit', 'concourseAdmit', 'concourseWithdraw', 'concourseWarm', 'sessionDispatch', 'concourseDispatch', 'sessionFileRestore', 'sessionRewind', 'sessionRelease', 'concourseRelease', 'restart-when-idle', 'processSweep', 'screen-presence']
 const KEYHOLDER_OPS = ['list', 'has', 'status', 'sessionList', 'concourseList', 'signIns', 'extensionsChanged', 'process-session']
 const OPERATOR_ACTIONS = ['answer-permission', 'answer-cloud-seat', 'set-permission-mode', 'grant-workflows', 'revoke-workflows', 'set-spawn-switch', 'send-now', 'board-post', 'set-model', 'set-effort', 'set-kit', 'set-schedule', 'set-title', 'focus', 'blur', 'pause', 'resume', 'attach', 'detach', 'park', 'park-all', 'window-leaves', 'stop', 'interrupt', 'stop-agent', 'resume-agent', 'withdraw-send', 'background-shell', 'pause-gate', 'screen-companion', 'mcp-action']
@@ -65,6 +67,54 @@ try {
     listed([3])
     const afterTwoLeft = await underARecordOf(profileTwo, 'family-left')
     check('profile 2 taken off the list while the daemon runs: a child of its session is judged as another family’s, and passes the gate', afterTwoLeft.length === verbs.length && afterTwoLeft.every(passedTheGate), JSON.stringify(afterTwoLeft))
+
+    const { judgePeer } = await import('../../src/platform/processes/operatorCaller.ts')
+    const first = join(scratch, 'history', 'm')
+    const homes = [first, `${first}2`, `${first}3`]
+    for (const home of homes) mkdirSync(join(home, 'sessions'), { recursive: true, mode: 0o700 })
+    writeFileSync(join(first, 'profiles.json'), JSON.stringify({ profiles: [{ id: 2 }, { id: 3 }] }))
+    let kept = 0
+    const keep = (count: number): void => {
+      for (; kept < count; kept++) {
+        for (const home of homes) {
+          const pid = NO_PROCESS_HAS + kept
+          writeFileSync(join(home, 'sessions', `${pid}.json`), JSON.stringify({ pid, sessionId: SESSION, cwd: gate.cwd, startedAt: Date.now() - 86_400_000, kind: 'interactive' }))
+          if (kept % 10 === 0) writeFileSync(join(home, 'sessions', `${pid}.shell`), `${Date.now() - 86_400_000} ${pid}\n`)
+        }
+      }
+    }
+    const peer = spawn('/bin/sleep', ['60'], { stdio: 'ignore' })
+    const peerAt = Date.now()
+    const asHome = process.env.MERCURY_CONFIG_DIR
+    process.env.MERCURY_CONFIG_DIR = first
+    const judged = (pid: number, startedAtMs: number) => judgePeer({ pid, startedAtMs }, () => undefined)
+    const medianMs = async (): Promise<number> => {
+      const took: number[] = []
+      for (let run = 0; run < 9; run++) {
+        const at = performance.now()
+        await judged(peer.pid!, peerAt)
+        took.push(performance.now() - at)
+      }
+      return took.sort((a, b) => a - b)[4]!
+    }
+    keep(20)
+    await judged(peer.pid!, peerAt)
+    const few = await medianMs()
+    keep(5000)
+    const many = await medianMs()
+    check(`one judgement in a family of three homes that hold 5,000 records each of sessions that ended costs no more than with 20 each, within ${HISTORY_COSTS_AT_MOST_MS} ms: ${few.toFixed(1)} ms with 20, ${many.toFixed(1)} ms with 5,000`, many <= few + HISTORY_COSTS_AT_MOST_MS, JSON.stringify({ few, many }))
+    const shell = spawn('/bin/sleep', ['60'], { stdio: 'ignore', detached: true })
+    const shellAt = Date.now()
+    writeFileSync(join(homes[1]!, 'sessions', `${shell.pid}.shell`), `${Date.now()} ${NO_PROCESS_HAS}\n`)
+    const ofShell = await judged(shell.pid!, shellAt)
+    writeFileSync(join(homes[2]!, 'sessions', `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: SESSION, cwd: gate.cwd, startedAt: Date.now(), kind: 'interactive' }))
+    const ofSession = await judged(peer.pid!, peerAt)
+    shell.kill()
+    peer.kill()
+    if (asHome === undefined) delete process.env.MERCURY_CONFIG_DIR
+    else process.env.MERCURY_CONFIG_DIR = asHome
+    check('among those 5,000, a tool shell that profile 2 records, whose session has ended, still places the process it leads inside', ofShell.inside === `it was started from Mercury tool shell ${shell.pid}`, JSON.stringify(ofShell))
+    check('and a session that profile 3 records still places its child inside', ofSession.inside === `it runs under Mercury session ${process.pid}`, JSON.stringify(ofSession))
   }
 
   const keyless = await ask(plain.sock, { ...frameOf(plain, 'status'), auth: 'not-the-key' })
