@@ -34,4 +34,9 @@ check('a leap-day recurrence can cross a century without a leap year', leap.incl
 const single = await schedule('UTC', '2096-02-29T12:00:00Z', { cron: '0 0 29 2 *', recurring: false })
 check('a one-shot keeps its 366-day limit', single.includes('366 days') && single.includes('Nothing was scheduled'), single)
 
+const gap = await schedule('Pacific/Chatham', '2026-09-26T13:45:00Z', { cron: '0 3 * * *', recurring: false })
+check('a 03:00 cron in the Chatham spring gap takes the first valid minute', gap.includes('27 Sept 2026 03:45'), gap)
+const fold = await schedule('Pacific/Chatham', '2026-04-04T14:00:00Z', { cron: '45 3 * * *', recurring: false })
+check('the first unrepeated minute after the autumn fold still matches', fold.includes('5 Apr 2026 03:45'), fold)
+
 process.exitCode = failures === 0 ? 0 : 1

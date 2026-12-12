@@ -137,11 +137,12 @@ export function computeNextCronRun(fields: CronFields, from: Date): Date | null 
       at = forwardFrom(at, new Date(local.getFullYear(), local.getMonth(), local.getDate() + 1, 0, 0, 0, 0).getTime())
       continue
     }
-    if (!fields.hour.includes(local.getHours()) || (hourFixed && repeatsEarlierWallClock(at))) {
-      at += HOUR_MS - local.getMinutes() * MINUTE_MS
+    if (!fields.hour.includes(local.getHours())) {
+      const nextHour = at + HOUR_MS - local.getMinutes() * MINUTE_MS
+      at = utcOffsetMs(nextHour) === offset ? nextHour : at + MINUTE_MS
       continue
     }
-    if (!fields.minute.includes(local.getMinutes())) {
+    if (!fields.minute.includes(local.getMinutes()) || (hourFixed && repeatsEarlierWallClock(at))) {
       at += MINUTE_MS
       continue
     }
