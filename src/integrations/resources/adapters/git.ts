@@ -197,7 +197,7 @@ export const gitAdapter: ResourceAdapter = {
         }
       }
       case 'conflict': {
-        const observed = gitConflicts(root, ctx.owner)
+        const observed = await gitConflicts(root, ctx.owner)
         if ('state' in observed) return { state: 'unavailable', note: observed.note }
         const denied = await repositoryDenied((ctx.getAppState?.() as { toolPermissionContext?: ToolPermissionContext } | undefined)?.toolPermissionContext, root)
         const all = observed.filter(c => !denied(c.path))

@@ -376,8 +376,8 @@ function worktreeOp(root: string): OpAnswer {
   }
 }
 
-function conflictsOp(root: string, owner: ReturnType<typeof ownerFromToolUseContext>, denied: Awaited<ReturnType<typeof repositoryDenied>>): OpAnswer {
-  const all = gitConflicts(root, owner)
+async function conflictsOp(root: string, owner: ReturnType<typeof ownerFromToolUseContext>, denied: Awaited<ReturnType<typeof repositoryDenied>>): Promise<OpAnswer> {
+  const all = await gitConflicts(root, owner)
   if ('state' in all) return { result: all.note, outcome: 'failed' }
   if (all.length === 0) return { result: 'no unmerged conflicts', outcome: 'no-change' }
   const readable = all.filter(c => !denied(c.path))

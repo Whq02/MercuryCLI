@@ -1,12 +1,14 @@
 
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { pipeline } from 'node:stream/promises'
 import { subprocessEnv } from '../processes/subprocessEnv.js'
 import { projectScopePathspec } from '../files/projectBoundary.js'
 import { createHash } from 'node:crypto'
 import { readFileSync, statSync } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
 import { join as joinPath } from 'node:path'
-import { gitArgs } from '../git/spawnArgs.js'
+import { gitArgs, gitArgsAsync } from '../git/spawnArgs.js'
 import {
   classifyAsyncFailure,
   notARepoNote,
@@ -74,9 +76,15 @@ const notARepo = (): GitUnavailable => notARepoNote(lastProbeFailure)
 const STATUS_ARGS = (root: string): string[] =>
   ['-c', 'status.relativePaths=true', 'status', '--porcelain=v2', '--branch', '--untracked-files=all', ...projectScopePathspec(root)]
 
-type ParsedStatus = Pick<GitStatus, 'branch' | 'upstream' | 'ahead' | 'behind' | 'files'>
+type ParsedStatus = Pick<GitStatus, 'branch' | 'upstream' | 'ahead' | 'behind' | 'files' | 'head'>
+
+function unmergedEntry(line: string) {
+  const parts = line.split(' ')
+  return { path: parts.slice(10).join(' '), staged: parts[1]![0]!, unstaged: parts[1]![1]!, base: parts[7]!, ours: parts[8]!, theirs: parts[9]! }
+}
 
 function parseStatusV2(raw: string): ParsedStatus {
+  let head = '(unborn)'
   let branch = '(detached)'
   let upstream: string | null = null
   let ahead = 0
@@ -84,7 +92,10 @@ function parseStatusV2(raw: string): ParsedStatus {
   const files: GitStatus['files'] = []
   for (const line of raw.split('\n')) {
     if (!line) continue
-    if (line.startsWith('# branch.head ')) branch = line.slice('# branch.head '.length)
+    if (line.startsWith('# branch.oid ')) {
+      const oid = line.slice('# branch.oid '.length)
+      if (oid !== '(initial)') head = oid
+    } else if (line.startsWith('# branch.head ')) branch = line.slice('# branch.head '.length)
     else if (line.startsWith('# branch.upstream ')) upstream = line.slice('# branch.upstream '.length)
     else if (line.startsWith('# branch.ab ')) {
       const m = line.match(/\+(\d+) -(\d+)/)
@@ -105,13 +116,13 @@ function parseStatusV2(raw: string): ParsedStatus {
         ...(origPath !== undefined && { origPath }),
       })
     } else if (line.startsWith('u ')) {
-      const parts = line.split(' ')
-      files.push({ path: parts.slice(10).join(' '), staged: parts[1]![0]!, unstaged: parts[1]![1]!, kind: 'unmerged' })
+      const { path, staged, unstaged } = unmergedEntry(line)
+      files.push({ path, staged, unstaged, kind: 'unmerged' })
     } else if (line.startsWith('? ')) {
       files.push({ path: line.slice(2), staged: '', unstaged: '?', kind: 'untracked' })
     }
   }
-  return { branch, upstream, ahead, behind, files }
+  return { branch, upstream, ahead, behind, files, head }
 }
 
 function configValue(root: string, key: string): string {
@@ -141,23 +152,20 @@ function statMark(stats: { size: number; mtimeMs: number }): string {
   return `${stats.size}:${stats.mtimeMs}`
 }
 
-function composeStatus(root: string, head: string, parsed: ParsedStatus, hasher: ReturnType<typeof createHash>): GitStatus {
+function composeStatus(root: string, parsed: ParsedStatus, hasher: ReturnType<typeof createHash>): GitStatus {
   return {
     root,
     ...parsed,
-    head,
     digest: hasher.digest('hex').slice(0, 16),
     clean: parsed.files.length === 0,
   }
 }
 
 export function gitStatus(root: string): GitStatus | GitUnavailable {
-  if (!isGitRepo(root)) return notARepo()
   const raw = tryGit(root, STATUS_ARGS(root))
   if (raw === null) return notARepo()
-  const head = tryGit(root, ['rev-parse', 'HEAD'])?.trim() ?? '(unborn)'
   const parsed = parseStatusV2(raw)
-  const hasher = createHash('sha1').update(`${head}\n${raw}`)
+  const hasher = createHash('sha1').update(`${parsed.head}\n${raw}`)
   digestOrder(parsed.files).forEach((f, at) => {
     try {
       hasher.update(`\n${f.path}\0`)
@@ -166,16 +174,15 @@ export function gitStatus(root: string): GitStatus | GitUnavailable {
       hasher.update(`\n${f.path}\0DELETED`)
     }
   })
-  return composeStatus(root, head, parsed, hasher)
+  return composeStatus(root, parsed, hasher)
 }
 
 export async function gitStatusAsync(root: string): Promise<GitStatus | GitUnavailable> {
   const status = await tryGitAsync(root, STATUS_ARGS(root))
   if (status.out === null) return classifyAsyncFailure(root, status.failure, 'git status failed')
-  const head = (await tryGitAsync(root, ['rev-parse', 'HEAD'])).out?.trim() ?? '(unborn)'
   const raw = status.out
   const parsed = parseStatusV2(raw)
-  const hasher = createHash('sha1').update(`${head}\n${raw}`)
+  const hasher = createHash('sha1').update(`${parsed.head}\n${raw}`)
   for (const [at, f] of digestOrder(parsed.files).entries()) {
     try {
       hasher.update(`\n${f.path}\0`)
@@ -184,7 +191,7 @@ export async function gitStatusAsync(root: string): Promise<GitStatus | GitUnava
       hasher.update(`\n${f.path}\0DELETED`)
     }
   }
-  return composeStatus(root, head, parsed, hasher)
+  return composeStatus(root, parsed, hasher)
 }
 
 
@@ -332,23 +339,82 @@ export function conflictId(path: string): string {
   return `gc-${createHash('sha1').update(path).digest('hex').slice(0, 10)}`
 }
 
-export function gitConflicts(root: string, owner?: import('../../engine/run-owner/ownerKey.js').OwnerKey): GitConflict[] | GitUnavailable {
-  const status = gitStatus(root)
-  if ('state' in status) return status
-  const unmerged = status.files.filter(f => f.kind === 'unmerged')
-  try {
-    return unmerged.map(f => {
-      const stage = (n: number): string[] =>
-        (tryGit(root, ['show', `:${n}:${f.path}`]) ?? '').split('\n').slice(0, MAX_CONFLICT_LINES)
-      return {
-        id: conflictId(f.path),
-        path: f.path,
-        base: stage(1),
-        ours: stage(2),
-        theirs: stage(3),
-        ...(owner ? { regions: readConflictRegions(owner, root, f.path) } : {}),
+async function readStages(root: string, ids: string[]): Promise<Map<string, string[]>> {
+  const stages = new Map<string, string[]>()
+  if (!ids.length) return stages
+  const argv = await gitArgsAsync(['cat-file', '--batch'], root)
+  const child = spawn('git', argv, {
+    windowsHide: true,
+    cwd: root,
+    timeout: GIT_TIMEOUT_MS,
+    env: { ...subprocessEnv(), GIT_OPTIONAL_LOCKS: '0' },
+    stdio: ['pipe', 'pipe', 'ignore'],
+  })
+  async function receive(): Promise<void> {
+    let header = ''
+    let remaining: number | undefined
+    let keep = false
+    let parts: Buffer[] = []
+    let at = 0
+    for await (const chunk of child.stdout) {
+      let bytes = chunk as Buffer
+      while (bytes.length) {
+        const id = ids[at]
+        if (id === undefined) throw new Error('git cat-file returned an extra object')
+        if (remaining === undefined) {
+          const lf = bytes.indexOf(10)
+          header += bytes.toString('ascii', 0, lf === -1 ? bytes.length : lf)
+          if (lf === -1) break
+          bytes = bytes.subarray(lf + 1)
+          const [name, type, size] = header.split(' ')
+          header = ''
+          if (name !== id) throw new Error('git cat-file returned a different object')
+          if (type === 'missing') { at++; continue }
+          remaining = Number(size)
+          if (!Number.isSafeInteger(remaining) || remaining < 0) throw new Error('git cat-file returned an invalid object size')
+          keep = type === 'blob' && remaining <= MAX_BUFFER
+          if (type === 'commit') stages.set(id, (tryGit(root, ['show', id]) ?? '').split('\n', MAX_CONFLICT_LINES))
+        }
+        const take = Math.min(remaining, bytes.length)
+        if (keep && take) parts.push(bytes.subarray(0, take))
+        remaining -= take
+        bytes = bytes.subarray(take)
+        if (!bytes.length) break
+        if (bytes[0] !== 10) throw new Error('git cat-file returned an invalid object boundary')
+        if (keep) stages.set(id, Buffer.concat(parts).toString('utf8').split('\n', MAX_CONFLICT_LINES))
+        bytes = bytes.subarray(1)
+        parts = []
+        remaining = undefined
+        at++
       }
-    })
+    }
+    if (at !== ids.length) throw new Error('git cat-file ended before all conflict stages arrived')
+  }
+  try {
+    const [[code]] = await Promise.all([once(child, 'close'), pipeline([ids.join('\n') + '\n'], child.stdin), receive()])
+    if (code !== 0) throw new Error(`git cat-file failed reading conflict stages (${code ?? child.signalCode})`)
+    return stages
+  } catch (error) {
+    child.kill()
+    throw error
+  }
+}
+
+export async function gitConflicts(root: string, owner?: import('../../engine/run-owner/ownerKey.js').OwnerKey): Promise<GitConflict[] | GitUnavailable> {
+  const status = await tryGitAsync(root, ['status', '--porcelain=v2', '-z', '--no-renames', '--untracked-files=no', ...projectScopePathspec(root)])
+  if (status.out === null) return classifyAsyncFailure(root, status.failure, 'git status failed')
+  const unmerged = status.out.split('\0').filter(line => line.startsWith('u ')).map(unmergedEntry)
+  const ids = new Set(unmerged.flatMap(file => [file.base, file.ours, file.theirs]).filter(id => !/^0+$/.test(id)))
+  try {
+    const stages = await readStages(root, [...ids])
+    return unmerged.map(file => ({
+      id: conflictId(file.path),
+      path: file.path,
+      base: stages.get(file.base)?.slice() ?? [''],
+      ours: stages.get(file.ours)?.slice() ?? [''],
+      theirs: stages.get(file.theirs)?.slice() ?? [''],
+      ...(owner ? { regions: readConflictRegions(owner, root, file.path) } : {}),
+    }))
   } catch (error) {
     return { state: 'unavailable', note: error instanceof Error ? error.message : String(error) }
   }
