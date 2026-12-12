@@ -146,6 +146,10 @@ export function pointWords(point: DesktopPoint): string {
   return `(${point.x}, ${point.y}) pt`
 }
 
+export function pointsInWords(text: string): DesktopPoint[] {
+  return [...text.matchAll(/\((-?\d+(?:\.\d+)?), (-?\d+(?:\.\d+)?)\) pt/g)].map(match => ({ x: Number(match[1]), y: Number(match[2]) }))
+}
+
 const PANEL_ROLE = /^AXSheet\b|^AXWindow \(AX(?:System)?Dialog\)$/
 const TEXT_ENTRY_ROLE = /^AX(?:TextField|TextArea|ComboBox|SearchField)\b/
 

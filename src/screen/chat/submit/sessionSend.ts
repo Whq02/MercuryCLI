@@ -5,6 +5,7 @@ import { hasFocusedSession, landingInFlight } from '../../../engine/connector/fo
 import type { SendReceiptV1 } from '../../../engine/connector/types.js';
 import { RECEIPT_TIMEOUT_MS } from '../limits.js';
 import { armForLanding, takeComposer, type SubmitDeps, type SubmitLine } from './submitLine.js';
+import { noteOwnLine } from './ownLines.js';
 
 export function holdForLanding(deps: SubmitDeps, line: SubmitLine): boolean {
   const { addNotification } = deps;
@@ -20,6 +21,7 @@ export function sendToSession(deps: SubmitDeps, line: SubmitLine): Promise<void>
   const { addNotification, repinToBottom, setSubmitCount, isLoadingRef, getFocusedSeatLive } = deps;
   const { text, options, focusedNow, seatMode, seatPastes, seatCommand } = line;
   takeComposer(deps, line);
+  noteOwnLine();
   repinToBottom();
   setSubmitCount(count => count + 1);
   if (seatCommand !== undefined && isLoadingRef.current) {
