@@ -2,8 +2,8 @@
 import { spawnSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
-import { skipProof } from '../lib/captureDriver.ts'
+import { dirname, join, resolve } from 'node:path'
+import { noteProofSkip, skipProof } from '../lib/captureDriver.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const lib = readFileSync(join(ROOT, 'native/desktop/src/lib.rs'), 'utf8')
@@ -47,6 +47,69 @@ try {
   }
 } finally {
   rmSync(scratch, { recursive: true, force: true })
+}
+if (process.platform === 'darwin') {
+  const flag = process.argv.indexOf('--dist')
+  const bundle = flag < 0 ? join(ROOT, 'dist') : dirname(resolve(process.argv[flag + 1]!))
+  const platform = process.platform + '-' + process.arch
+  const node = join(bundle, 'vendor', 'node', 'bin/node')
+  const addon = join(bundle, 'vendor', 'native', platform, 'mercury_native_desktop.' + platform + '.node')
+  const contract = join(ROOT, 'src', 'integrations', 'desktop', 'companionWire.json')
+  const run = spawnSync(node, ['-e', String.raw`const { spawn } = require('node:child_process')
+const { createInterface } = require('node:readline')
+const sharp = require('sharp')
+const desktop = require(process.argv[1]).desktop
+const { version: v, mark } = require(process.argv[2])
+const permissions = desktop.permissions()
+if (permissions.session !== 'desktop' || !['granted', 'not-required'].includes(permissions.screenCapture)) {
+  console.log('no shared display: ' + permissions.session + ', capture ' + permissions.screenCapture)
+  process.exit(77)
+}
+const displays = desktop.displays().displays
+const front = desktop.frontmostApplication().pid
+const child = spawn(process.execPath, ['-e', 'require(process.argv[1]).desktop.runCompanion()', process.argv[1]], { stdio: ['pipe','pipe','inherit'], timeout: 8000 })
+const send = frame => child.stdin.write(JSON.stringify({ v, ...frame }) + '\n')
+const position = { edge: 'bottom', fraction: 0.5 }
+async function matches(x, y) {
+  const { cell, columns, rows } = mark
+  const region = { x, y, width: cell * columns, height: cell * rows }
+  const display = displays.find(d => x >= d.originX && y >= d.originY && x < d.originX + d.width && y < d.originY + d.height)
+  if (!display) throw Error('no display under the mark')
+  const shot = desktop.captureRegion ? await desktop.captureRegion(display.index, region) : await desktop.capture(display.index)
+  const scale = shot.scale
+  const pixels = await sharp(shot.png).extract({ left: Math.round((x - shot.originX) * scale), top: Math.round((y - shot.originY) * scale), width: Math.round(region.width * scale), height: Math.round(region.height * scale) }).removeAlpha().raw().toBuffer()
+  for (let row = 0; row < rows; row++) for (let col = 0; col < columns; col++) {
+    const pixel = (Math.floor((row + .5) * cell * scale) * Math.round(region.width * scale) + Math.floor((col + .5) * cell * scale)) * 3
+    const difference = Math.min(pixels[pixel], pixels[pixel + 2]) - pixels[pixel + 1]
+    if ((row + col) % 2 === 0 ? difference < 80 : difference > -80) return false
+  }
+  return true
+}
+async function probe() {
+  let state = 'ready'
+  let first
+  const exited = new Promise(resolve => child.once('close', resolve))
+  send({ type: 'hello', ...position })
+  for await (const line of createInterface({ input: child.stdout })) {
+    const frame = JSON.parse(line)
+    if (frame.v !== v || frame.type !== (state === 'ready' ? 'ready' : 'probe')) throw Error('unexpected: ' + line)
+    if (state === 'ready') { state = 'public'; continue }
+    if (frame.protected !== (state === 'private')) throw Error('out of order: ' + line)
+    const { x, y } = frame
+    if (first && (first.x !== x || first.y !== y)) throw Error('checker moved between captures')
+    const limit = performance.now() + 2000
+    while ((await matches(x, y)) === frame.protected) {
+      if (performance.now() >= limit) throw Error('wrong pixels for ' + state + ' pane')
+    }
+    if (desktop.frontmostApplication().pid !== front) throw Error('focus changed')
+    if (state === 'public') { first = { x, y }; state = 'private'; send({ type: 'protect' }) }
+    else { state = 'done'; child.stdin.end() }
+  }
+  if (await exited !== 0 || state !== 'done') throw Error('pane stopped at ' + state)
+}
+probe().catch(error => { child.kill(); console.error(error); process.exitCode = 1 })`, addon, contract], { cwd: ROOT, encoding: 'utf8', timeout: 12000 })
+  if (run.status === 77) noteProofSkip('native-input-lifecycle: companion pane', run.stdout.trim())
+  else check('The built pane shows a public checker, masks it on the same capture, keeps focus and exits on EOF', run.status === 0, run.error?.message ?? run.stderr)
 }
 console.log(`native input lifecycle: ${failures} failures`)
 process.exit(failures === 0 ? 0 : 1)

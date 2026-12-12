@@ -505,6 +505,12 @@ fn display_at(x: f64, y: f64) -> Option<u32> {
 }
 
 
+#[cfg(target_os = "macos")]
+#[export]
+pub fn run_companion() -> Result<()> {
+    mercury_companion::run().map_err(reason)
+}
+
 #[export]
 pub fn keyboard_idle_ms() -> Option<f64> {
     #[cfg(target_os = "macos")]

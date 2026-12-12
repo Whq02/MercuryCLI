@@ -110,6 +110,7 @@ export declare namespace desktop {
   export function recogniseText(bytes: Buffer, page?: number | undefined | null): Promise<string>
   export function releaseAll(): desktop.HeldAnswer
   export function requestPermissions(): desktop.PermissionsAnswer
+  export function runCompanion(): void
   export function scroll(x: number, y: number, deltaX: number, deltaY: number): void
   export interface ScrollAnswer {
     scrolled: boolean

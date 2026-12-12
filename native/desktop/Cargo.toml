@@ -11,6 +11,7 @@ mercury_boundary.workspace = true
 png = "0.17"
 
 [target.'cfg(target_os = "macos")'.dependencies]
+mercury_companion = { path = "../companion" }
 libc.workspace = true
 objc2 = "0.6"
 objc2-foundation = "0.3"
