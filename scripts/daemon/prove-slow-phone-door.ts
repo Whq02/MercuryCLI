@@ -415,14 +415,16 @@ function chatTurns(talk: string, free: string): ScriptedTurn[] {
     writes(talk, 'three'),
     writes(free, 'four'),
     wrote('four'),
+    { kind: 'text', text: 'BEGUN-BY-THE-PHONE', whenBody: 'BEGIN-FROM-THE-PHONE' },
   ]
 }
 
-async function chatChecks({ origin, home, talk, free, line, control, check }: {
+async function chatChecks({ origin, home, talk, free, forked, line, control, check }: {
   origin: string
   home: string
   talk: string
   free: string
+  forked: string
   line: (workspaceDir: string, prompt: string, targetSessionId?: string) => Promise<{ ok?: boolean; error?: string }>
   control: (frame: Record<string, unknown>) => Promise<{ ok?: boolean; outcome?: string; detail?: string; error?: string; sessionId?: string }>
   check: (label: string, ok: boolean, detail?: string) => void
@@ -605,6 +607,35 @@ async function chatChecks({ origin, home, talk, free, line, control, check }: {
       seated.ok === true && sent4.ok === true && mode4 === 'sovereign' && wrote4 !== undefined && existsSync(heldFile(free, 'four')) && log4.some(entry => entry.is === 'row' && entry.row.type === 'tool_call') && log4.some(entry => entry.is === 'row' && entry.row.type === 'tool_result') && !log4.some(entry => entry.is === 'ask') && (asksOf(freeSession).asks ?? []).length === 0,
       JSON.stringify({ seated, sent4, mode4, log: log4.map(entry => (entry.is === 'row' ? entry.row.type : entry.is)), asks: asksOf(freeSession) }),
     )
+    const fromS = glass.frames.length
+    const foldersNow = (): Directory['profiles'][number]['folders'] => glass.frames.findLast(frame => frame.kind === 'directory')?.directory.profiles.flatMap(profile => profile.folders) ?? []
+    const begins = (folder: string): { op: string; line: string } => {
+      const sentAs = { op: randomUUID(), line: randomUUID() }
+      glass.say({ kind: 'start', op: sentAs.op, profile: '1', folder, prompt: { type: 'prompt', id: sentAs.line, content: 'BEGIN-FROM-THE-PHONE', sent_at: new Date().toISOString() } })
+      return sentAs
+    }
+    const firstThere = await control({ op: 'sessionDispatch', clientMessageId: randomUUID(), workspaceDir: forked, prompt: 'Say ok.', by: 'operator' })
+    const firstChat = chatIdOf({ profile: 1, session: firstThere.sessionId ?? '' })
+    await glass.heard('directory', frame => chatsOf(frame.directory).some(found => found.id === firstChat), fromS)
+    const forkedFolder = foldersNow().find(folder => folder.chats.some(found => found.id === firstChat))
+    const crowded = begins(forkedFolder?.id ?? '')
+    const noSeat = await receipt(crowded.op)
+    const stoppedFree = await control({ op: 'sessionControl', action: 'stop', sessionId: freeSession, by: 'operator' })
+    const seatFreed = await untilAsync(() => Object.values((JSON.parse(readFileSync(join(home, 'daemon', 'concourse-workers.json'), 'utf8')) as { workers: Record<string, { sessionId?: string; stoppedAt?: number }> }).workers).some(record => record.sessionId === freeSession && record.stoppedAt !== undefined), WAIT_MS, 50)
+    const roomy = begins(forkedFolder?.id ?? '')
+    const begunThere = await receipt(roomy.op)
+    const begunChat = begunThere?.receipt.to === 'start' ? begunThere.receipt.chat : ''
+    glass.say({ kind: 'watch', chat: begunChat, after: 0 })
+    const begunLine = await glass.heard('entry', frame => frame.chat === begunChat && frame.entry.is === 'prompt' && frame.entry.prompt.id === roomy.line, fromS)
+    const begunReply = await glass.heard('entry', frame => frame.chat === begunChat && frame.entry.is === 'row' && frame.entry.row.type === 'text' && frame.entry.row.text === 'BEGUN-BY-THE-PHONE', fromS)
+    const nowhere = begins('1.000000000000')
+    const noFolder = await receipt(nowhere.op)
+    const thereNow = foldersNow().find(folder => folder.id === forkedFolder?.id)?.chats.map(found => found.id) ?? []
+    check(
+      'a chat begun on the phone is a new session of that folder: with every seat taken it is answered not delivered in the daemon’s own sentence and nothing is left to begin later; with a seat free the receipt names the chat, a watch of it is answered at once, its first line is that phone’s under the phone’s own id and the session replies; a folder that is not listed is refused',
+      firstThere.ok === true && forkedFolder !== undefined && noSeat?.receipt.to === 'not_delivered' && noSeat.receipt.words.includes('every seat is taken') && stoppedFree.outcome === 'applied' && seatFreed && begunChat !== '' && !glass.frames.slice(fromS).some(frame => frame.kind === 'gone' && frame.chat === begunChat) && begunLine?.entry.is === 'prompt' && JSON.stringify(begunLine.entry.prompt.origin) === JSON.stringify({ kind: 'phone', device: 'proof-phone' }) && begunReply !== undefined && noFolder?.receipt.to === 'refused' && noFolder.receipt.why === 'no_such_folder' && thereNow.length === 2 && thereNow.includes(begunChat),
+      JSON.stringify({ first: firstThere.ok, folder: forkedFolder?.id, noSeat: noSeat?.receipt, stopped: stoppedFree.outcome, seatFreed, begun: begunThere?.receipt, toldGone: glass.frames.slice(fromS).some(frame => frame.kind === 'gone' && frame.chat === begunChat), line: begunLine?.entry.is === 'prompt' ? begunLine.entry.prompt.origin : null, log: glass.frames.slice(fromS).flatMap(frame => (frame.kind === 'entry' && frame.chat === begunChat ? [frame.entry.is === 'row' ? `${frame.entry.row.type}${frame.entry.row.type === 'text' ? ` ${frame.entry.row.text}` : ''}` : frame.entry.is] : [])), noFolder: noFolder?.receipt, thereNow }),
+    )
     check('every frame of the two chats reads by the wire’s own reader', glass.faults.length === 0, glass.faults.join(' | '))
   } finally {
     clearInterval(beat)
@@ -619,6 +650,7 @@ const work = join(root, 'work')
 const notes = join(root, 'notes')
 const talk = join(root, 'talk')
 const free = join(root, 'free')
+const forked = join(root, 'forked')
 const app = join(scratch, 'app')
 const knocker = join(scratch, 'knock.cjs')
 const knocked = join(scratch, 'knocked.json')
@@ -629,11 +661,12 @@ const started = Date.now()
 try {
   const port = await freePort()
   const origin = `http://127.0.0.1:${port}`
-  for (const folder of [work, notes, talk, free, join(app, 'assets')]) mkdirSync(folder, { recursive: true })
+  for (const folder of [work, notes, talk, free, forked, join(app, 'assets')]) mkdirSync(folder, { recursive: true })
+  for (const words of [['init', '-q'], ['-c', 'user.name=proof', '-c', 'user.email=proof@example.invalid', 'commit', '-q', '--allow-empty', '-m', 'first']]) spawnSync('git', words, { cwd: forked })
   writeFileSync(join(app, 'index.html'), '<!doctype html><title>first build</title>')
   writeFileSync(join(app, 'assets', 'clip.mp4'), Buffer.alloc(300, 7))
   writeFileSync(knocker, `(${KNOCK})(...process.argv.slice(2)).then(console.log)`)
-  seedFirstRun(home, [work, notes, talk, free])
+  seedFirstRun(home, [work, notes, talk, free, forked])
   const settings = (phoneApp: string | undefined): void => writeFileSync(join(home, 'settings.json'), JSON.stringify({ guardrails: { allow: ['Bash'] }, phone: { port, ...(phoneApp === undefined ? {} : { app: phoneApp }) } }))
   settings(undefined)
   const fixture = await startFixtureApi(
@@ -641,7 +674,7 @@ try {
       { kind: 'tool_use', name: 'Bash', input: { command: `'${NODE}' '${knocker}' ${port} '${PAIRING_PATH}' '${knocked}'`, description: 'knock', timeout: 60_000 }, whenSaid: 'KNOCK-THE-DOOR' },
       { kind: 'text', text: 'done', whenBody: 'KNOCKED' },
       ...chatTurns(talk, free),
-      ...Array.from({ length: 8 }, (): ScriptedTurn => ({ kind: 'text', text: 'ok' })),
+      ...Array.from({ length: 9 }, (): ScriptedTurn => ({ kind: 'text', text: 'ok' })),
     ],
     { jsonForNonStream: true },
   )
@@ -893,7 +926,7 @@ try {
   check('while this proof, outside every session of that home, is still served', (await get(PAIRING_PATH)).status === 200)
 
   console.log('one chat through the door, with a terminal attached to the same session')
-  await chatChecks({ origin, home, talk, free, line, control: frame => ask(plane().controlSock, { proto: PROTO, auth: daemon!.key, ...frame }), check })
+  await chatChecks({ origin, home, talk, free, forked, line, control: frame => ask(plane().controlSock, { proto: PROTO, auth: daemon!.key, ...frame }), check })
 
   console.log('§8 away from this computer, with no phone connected: the private address, a second phone, a notice')
   for (const made of phones) if (made !== quietPhone) made.hangUp()

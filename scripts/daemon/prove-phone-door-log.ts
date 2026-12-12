@@ -17,7 +17,7 @@ import { openChatLog } from '../../src/daemon/phone-door/chat/log.ts'
 import { readTranscript } from '../../src/daemon/phone-door/chat/records.ts'
 import { createWatches } from '../../src/daemon/phone-door/chat/watch.ts'
 import type { Connection, LiveAsk, ServedProfile } from '../../src/daemon/phone-door/seam.ts'
-import type { ChatId } from '../../src/daemon/phone-door/wire/directory.ts'
+import type { ChatId, FolderId, ProfileId } from '../../src/daemon/phone-door/wire/directory.ts'
 import { machineFrame, type MachineFrame, phoneFrame } from '../../src/daemon/phone-door/wire/frames.ts'
 import type { DeviceId } from '../../src/daemon/phone-door/wire/pairing.ts'
 import { faultText, readJson } from '../../src/daemon/phone-door/wire/shape.ts'
@@ -203,7 +203,9 @@ try {
     return transcript === undefined ? null : { transcript, workspace: scratch }
   }
   const watches = createWatches({ place, chatChanged: chat => void changed.push(chat.session), profile: id => (id === 1 ? profile : null), folder }, lines)
-  const acts = createActs({ place, profile: id => (id === 1 ? profile : null) }, lines)
+  const FOLDER = '1.0123456789ab' as FolderId
+  const begunChats: string[] = []
+  const acts = createActs({ place, profile: id => (id === 1 ? profile : null), workspaceOf: folder => (folder === FOLDER ? { profile: 1, workspace: scratch } : null), chatChanged: chat => void begunChats.push(chat.session) }, lines)
   type Told = { frames: MachineFrame[]; refused: string[]; unsent: number; weighed: number; close: () => void; phone: Connection }
   const phone = (device: string): Told => {
     const closing: Array<() => void> = []
@@ -421,6 +423,42 @@ try {
   writeFileSync(join(daemonDir, 'concourse-workers.json'), JSON.stringify({ version: 1, workers: { 'concourse-w1': { runnerId: 'concourse-w1', sessionId: SAID, workspaceId: scratch, spawnedAt: 1, stoppedAt: 2 } } }))
   const toStopped = await refusedWith('op-9', uuid(75), 'stopped — the session was stopped on purpose; resume it to bring it back')
   check('a line for a session stopped on purpose is refused as ended', toStopped === j([{ kind: 'receipt', op: 'op-9', receipt: { to: 'refused', why: 'ended' } }]), toStopped)
+
+  const BEGUN = 'abababab-abab-4bab-8bab-abababababab'
+  const starter = phone('starter')
+  const begin = (op: string, folder: FolderId, id: string, profileId = '1'): Promise<void> => acts.start(starter.phone, { kind: 'start', op, profile: profileId as ProfileId, folder, prompt: line(id, 'begin here') })
+  const sentBeforeStart = sent.length
+  await begin('s-0', '1.ffffffffffff' as FolderId, uuid(80))
+  await begin('s-1', FOLDER, uuid(81), '2')
+  check('a chat begun in a folder that is not listed, or under a profile the folder is not of, is refused as no such folder, and nothing is sent to a daemon', j(starter.frames) === j([{ kind: 'receipt', op: 's-0', receipt: { to: 'refused', why: 'no_such_folder' } }, { kind: 'receipt', op: 's-1', receipt: { to: 'refused', why: 'no_such_folder' } }]) && sent.length === sentBeforeStart, `${j(starter.frames)} · ${sent.length - sentBeforeStart} sent`)
+  replies.push({ ok: true, op: 'sessionDispatch', clientMessageId: uuid(82), state: 'starting', stateRevision: 1, sessionId: BEGUN })
+  const beginning = begin('s-2', FOLDER, uuid(82))
+  await until(() => begunChats.length === 1)
+  const toldBeforeListed = starter.frames.length
+  const lookAskedFor = j(begunChats)
+  listed.set(BEGUN, spoken)
+  await beginning
+  check(
+    'a chat is begun as the daemon begins one: the session\'s dispatch into the folder, under the phone\'s own id, as the operator\'s words; the directory is asked to look, and the receipt names the new chat once the list holds it',
+    j(sent.at(-1)) === j({ op: 'sessionDispatch', clientMessageId: uuid(82), prompt: 'begin here', workspaceDir: scratch, by: 'operator:phone:starter', sentAt: '2026-12-12T06:10:00.000Z' }) && lookAskedFor === j([BEGUN]) && toldBeforeListed === 2 && j(starter.frames.slice(2)) === j([{ kind: 'receipt', op: 's-2', receipt: { to: 'start', chat: `1.${BEGUN}` } }]),
+    `${j(sent.at(-1))} · looked for ${lookAskedFor} · told ${toldBeforeListed} before the list held it · ${j(starter.frames.slice(2))}`,
+  )
+  listed.delete(BEGUN)
+  replies.push({ ok: false, code: 'EREFUSED', error: 'the folder is not a directory', state: 'failed', stateRevision: 1 })
+  await begin('s-3', FOLDER, uuid(83))
+  const notBegun = j(starter.frames.slice(3))
+  const SEATS_TAKEN = 'every seat is taken: 5 live sessions hold the 5 seats'
+  replies.push({ ok: false, code: 'EREFUSED', error: SEATS_TAKEN, state: 'queued', stateRevision: 1, heldReason: 'seat' }, { ok: true, op: 'concourseWithdraw', withdrawn: true })
+  await begin('s-4', FOLDER, uuid(84))
+  const heldStart = { takenBack: j(sent.at(-1)), told: j(starter.frames.slice(4)) }
+  replies.push({ ok: false, code: 'EREFUSED', error: SEATS_TAKEN, state: 'queued', stateRevision: 1, heldReason: 'seat' }, { ok: true, op: 'concourseWithdraw', withdrawn: false })
+  await begin('s-5', FOLDER, uuid(85))
+  check(
+    'a chat the daemon will not begin is answered not delivered in the daemon\'s own sentence; one it holds is taken back first, so nothing begins later behind those words, and when it cannot be taken back nothing is said',
+    notBegun === j([{ kind: 'receipt', op: 's-3', receipt: { to: 'not_delivered', words: 'the folder is not a directory' } }]) && heldStart.takenBack === j({ op: 'concourseWithdraw', clientMessageId: uuid(84) }) && heldStart.told === j([{ kind: 'receipt', op: 's-4', receipt: { to: 'not_delivered', words: SEATS_TAKEN } }]) && starter.frames.length === 5,
+    `${notBegun} · ${j(heldStart)} · ${j(starter.frames.slice(5))}`,
+  )
+  replies.length = 0
 
   writeFileSync(spoken, encodeSeedTranscript([queue('enqueue', L1, 'hello from the phone'), queue('enqueue', P3, 'typed at the terminal')], SAID))
   const reader = phone('reader')

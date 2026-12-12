@@ -13,6 +13,7 @@ export const chatPart: DoorPart = door => {
   door.chatLogs({ version: LOG_VERSION, facts: watches.facts })
   door.hear('watch', watches.watch)
   door.hear('unwatch', watches.unwatch)
+  door.hear('start', (from, frame) => void acts.start(from, frame).catch(passedOver))
   door.hear('say', (from, frame) => void acts.say(from, frame).catch(passedOver))
   door.hear('withdraw', (from, frame) => void acts.withdraw(from, frame).catch(passedOver))
   door.hear('interrupt', (from, frame) => void acts.interrupt(from, frame).catch(passedOver))

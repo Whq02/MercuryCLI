@@ -1,23 +1,27 @@
 import { createHash } from 'node:crypto'
 import { readSessionAsks } from '../../../engine/connector/seatProjections.js'
+import { sleep } from '../../../platform/async/sleep.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { readSessionWorkers } from '../../concourse-workers/concourseWorkers.js'
 import { checkParams, checkResult } from '../../runner-wire/methods.js'
 import { SESSION_VERBS } from '../../runner-wire/sessionVerbs.js'
-import { chatNameOf, requestIdOf, type ChatName, type Connection, type Door, type Heard, type ServedProfile } from '../seam.js'
+import { chatIdOf, chatNameOf, requestIdOf, type ChatName, type Connection, type Door, type Heard, type ServedProfile } from '../seam.js'
 import type { ChatId } from '../wire/directory.ts'
-import type { Receipt } from '../wire/session.ts'
+import type { Receipt, SentPrompt } from '../wire/session.ts'
 import { answerFor } from './answers.js'
 import type { Lines } from './lines.js'
 
 const SAY_WITHIN_MS = 20_000
 const ACT_WITHIN_MS = 10_000
+const LISTED_WITHIN_MS = 10_000
+const LISTED_LOOK_MS = 25
 const CONTROL = SESSION_VERBS.sessionControl.daemon.op
 const NO_SUCH_CHAT: Receipt = { to: 'refused', why: 'no_such_chat' }
 
 type Reached = { readonly name: ChatName; readonly profile: ServedProfile }
 
 export type Acts = {
+  start(from: Connection, frame: Heard<'start'>): Promise<void>
   say(from: Connection, frame: Heard<'say'>): Promise<void>
   withdraw(from: Connection, frame: Heard<'withdraw'>): Promise<void>
   interrupt(from: Connection, frame: Heard<'interrupt'>): Promise<void>
@@ -29,7 +33,7 @@ function issueWords(issues: ReadonlyArray<{ path: string; message: string }>): s
   return issues.map(issue => `${issue.path || 'the value'} ${issue.message}`).join('; ')
 }
 
-export function createActs(door: Pick<Door, 'place' | 'profile'>, lines: Lines): Acts {
+export function createActs(door: Pick<Door, 'place' | 'profile' | 'workspaceOf' | 'chatChanged'>, lines: Lines): Acts {
   const reach = (chat: ChatId): Reached | null => {
     const name = chatNameOf(chat)
     const profile = name === null ? null : door.profile(name.profile)
@@ -46,30 +50,59 @@ export function createActs(door: Pick<Door, 'place' | 'profile'>, lines: Lines):
   const by = (from: Connection): string => `phone:${from.device}`
   const once = (from: Connection, op: string): string => createHash('sha256').update(`${from.device}\n${op}`).digest('hex')
 
+  const dispatched = (from: Connection, profile: ServedProfile, prompt: SentPrompt, to: { readonly workspaceDir: string } | { readonly targetSessionId: string }) => {
+    const words = typeof prompt.content === 'string' ? prompt.content : prompt.content.flatMap(block => (block.type === 'text' ? [block.text] : [])).join('\n')
+    lines.said(prompt.id, from.device)
+    return profile.rpc(
+      {
+        op: SESSION_VERBS.sendWords.daemon.op,
+        clientMessageId: prompt.id,
+        prompt: words === '' ? '(attachment)' : words,
+        workspaceDir: '',
+        ...to,
+        by: `operator:${by(from)}`,
+        sentAt: prompt.sent_at,
+        ...(typeof prompt.content === 'string'
+          ? {}
+          : { content: prompt.content.map(block => (block.type === 'text' ? block : { type: 'image', source: { type: 'base64', media_type: block.media_type, data: block.data } })) }),
+      },
+      { timeoutMs: SAY_WITHIN_MS },
+    )
+  }
+
+  const listed = async (name: ChatName): Promise<void> => {
+    const until = Date.now() + LISTED_WITHIN_MS
+    while (door.place(name) === null && Date.now() < until) await sleep(LISTED_LOOK_MS)
+  }
+
   return {
+    async start(from, frame) {
+      const placed = door.workspaceOf(frame.folder)
+      const profile = placed === null || String(placed.profile) !== frame.profile ? null : door.profile(placed.profile)
+      if (placed === null || profile === null) return receipt(from, frame.op, { to: 'refused', why: 'no_such_folder' })
+      const checked = checkParams(SESSION_VERBS.sendWords.runner.name, frame.prompt)
+      if (!checked.ok) return from.refuse(`a prompt Mercury does not take: ${issueWords(checked.issues)}`)
+      const reply = await dispatched(from, profile, frame.prompt, { workspaceDir: placed.workspace })
+      if (reply.ok && reply.sessionId !== undefined) {
+        const name = { profile: placed.profile, session: reply.sessionId }
+        door.chatChanged(name)
+        await listed(name)
+        return receipt(from, frame.op, { to: 'start', chat: chatIdOf(name) })
+      }
+      if (reply.ok || reply.code !== 'EREFUSED') return logForDebugging(`[phone-door] a chat begun in ${placed.workspace} was not confirmed: ${reply.ok ? 'no session was named' : reply.error}`)
+      if (reply.heldReason !== undefined) {
+        const back = await profile.rpc({ op: SESSION_VERBS.concourseWithdraw.daemon.op, clientMessageId: frame.prompt.id }, { timeoutMs: ACT_WITHIN_MS })
+        if (!back.ok || back.withdrawn !== true) return logForDebugging(`[phone-door] a chat begun in ${placed.workspace} is held and was not taken back: ${reply.error}`)
+      }
+      receipt(from, frame.op, { to: 'not_delivered', words: reply.error })
+    },
+
     async say(from, frame) {
       const reached = reach(frame.chat)
       if (reached === null) return receipt(from, frame.op, NO_SUCH_CHAT)
       const checked = checkParams(SESSION_VERBS.sendWords.runner.name, frame.prompt)
       if (!checked.ok) return from.refuse(`a prompt Mercury does not take: ${issueWords(checked.issues)}`)
-      const prompt = frame.prompt
-      const words = typeof prompt.content === 'string' ? prompt.content : prompt.content.flatMap(block => (block.type === 'text' ? [block.text] : [])).join('\n')
-      lines.said(prompt.id, from.device)
-      const reply = await reached.profile.rpc(
-        {
-          op: SESSION_VERBS.sendWords.daemon.op,
-          clientMessageId: prompt.id,
-          prompt: words === '' ? '(attachment)' : words,
-          workspaceDir: '',
-          targetSessionId: reached.name.session,
-          by: `operator:${by(from)}`,
-          sentAt: prompt.sent_at,
-          ...(typeof prompt.content === 'string'
-            ? {}
-            : { content: prompt.content.map(block => (block.type === 'text' ? block : { type: 'image', source: { type: 'base64', media_type: block.media_type, data: block.data } })) }),
-        },
-        { timeoutMs: SAY_WITHIN_MS },
-      )
+      const reply = await dispatched(from, reached.profile, frame.prompt, { targetSessionId: reached.name.session })
       if (reply.ok) return receipt(from, frame.op, { to: 'say', result: reply.replay === undefined ? { accepted: true } : { accepted: false, reason: 'duplicate' } })
       if (reply.code !== 'EREFUSED' || reply.heldReason !== undefined) return logForDebugging(`[phone-door] a line for ${reached.name.session} waits or did not reach the session: ${reply.error}`)
       receipt(from, frame.op, stopped(reached) ? { to: 'refused', why: 'ended' } : { to: 'not_delivered', words: reply.error })
