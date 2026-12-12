@@ -39,6 +39,7 @@ export function sectionHeadings(content: string): { line: number; level: number;
 }
 
 export function planAppend(content: string, text: string): string {
+  text = text.replaceAll('\r\n', '\n')
   const terminated = text.endsWith('\n') ? text : text + '\n'
   if (content === '') return terminated
   if (content.endsWith('\n')) return content + terminated
@@ -87,6 +88,7 @@ export function planSectionEdit(
   const sectionText = sectionLines.join('\n')
   const bodyLines = (text: string): string[] => {
     if (text === '') return []
+    text = text.replaceAll('\r\n', '\n')
     const body = text.endsWith('\n') ? text.slice(0, -1) : text
     return body.split('\n')
   }

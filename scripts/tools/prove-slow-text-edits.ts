@@ -145,5 +145,11 @@ function check(label: string, ok: boolean, detail = ''): void {
   check('mixed line endings stay with the addressed rows through Edit and a reviewed set', !edited?.refused && !!answer?.said.includes('verified by reread') && disk(blank) === '\n' && disk(match) === '\n' && disk(repeated) === 'a\n', `${edited?.said} ${preview?.said} ${answer?.said}`)
 }
 
+{
+  const notes = file('notes.txt', 'a\r\n')
+  const [[added]] = await toolVerdicts([{ calls: [edit(notes, { append: 'b\r\n' })] }], settings)
+  check('a CRLF append adds one terminated row to a CRLF file', !added?.refused && disk(notes) === 'a\r\nb\r\n', added?.said)
+}
+
 console.log(`text edits: ${failures} failed`)
 process.exit(failures ? 1 : 0)

@@ -179,6 +179,7 @@ export function planHunks(
 
 function replacementLines(replace: string): string[] {
   if (replace === '') return []
+  replace = replace.replaceAll('\r\n', '\n')
   const body = replace.endsWith('\n') ? replace.slice(0, -1) : replace
   return body.split('\n')
 }

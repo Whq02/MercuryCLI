@@ -394,6 +394,7 @@ export function preserveQuoteStyleCandidates(
   if (road === 'whitespace' || road === 'indentation') {
     return preserveQuoteStyleCandidates(actualOldString, actualOldString, respellWhitespace(oldString, actualOldString, newString))
   }
+  newString = newString.replaceAll('\r\n', '\n')
   return {
     exact: preserveQuoteStyle(oldString, actualOldString, newString, () => false),
     styled: preserveQuoteStyle(oldString, actualOldString, newString),
