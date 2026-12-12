@@ -104,10 +104,10 @@ export function phoneDoorHost(state: DaemonRunState): PhoneDoorHost {
     }
   }
 
-  const stop = async (why: DoorEnd): Promise<void> => {
+  const stop = async (why: DoorEnd): Promise<readonly string[]> => {
     const was = door
     door = null
-    await was?.end(why)
+    return was === null ? [] : was.end(why)
   }
 
   const keep = (): Promise<void> =>
@@ -121,7 +121,8 @@ export function phoneDoorHost(state: DaemonRunState): PhoneDoorHost {
       }
       if (door !== null && !(on && servesThePlane())) {
         say(on ? 'the phone’s door is closed here: another daemon serves this home now and holds it' : 'the phone’s door is closed: it was turned off')
-        return stop(on ? 'daemon-leaves' : 'off')
+        for (const sentence of await stop(on ? 'daemon-leaves' : 'off')) say(sentence)
+        return
       }
       if (door !== null || !on || !servesThePlane()) return
       const unopened = await start()
@@ -150,9 +151,9 @@ export function phoneDoorHost(state: DaemonRunState): PhoneDoorHost {
     const port = portNow()
     const held = door !== null || (readDoorRecord(folder)?.on === true && (await listens(port)))
     if (readDoorRecord(folder) !== null) writeDoorRecord(folder, { on: false })
-    await stop('off')
+    const leftBehind = await stop('off')
     for (const until = Date.now() + PORT_MOVES_WITHIN_MS; held && Date.now() < until && (await listens(port)); ) await sleep(PORT_POLL_MS)
-    return !held || !(await listens(port)) ? { door: standing() } : { refused: `The phone’s door is turned off, and something still listens on port ${port}: an earlier Mercury daemon of this home closes it within moments, anything else is another program’s.` }
+    return !held || !(await listens(port)) ? { door: leftBehind.length === 0 ? { state: 'closed' } : { state: 'closed', leftBehind } } : { refused: `The phone’s door is turned off, and something still listens on port ${port}: an earlier Mercury daemon of this home closes it within moments, anything else is another program’s.` }
   }
 
   const beat = startInterval(() => void keep(), KEEP_EVERY_MS)
@@ -179,7 +180,9 @@ export function phoneDoorHost(state: DaemonRunState): PhoneDoorHost {
     end: () => {
       ended = true
       stopInterval(beat)
-      return inTurn(() => stop('daemon-leaves'))
+      return inTurn(async () => {
+        for (const sentence of await stop('daemon-leaves')) say(sentence)
+      })
     },
   }
 }

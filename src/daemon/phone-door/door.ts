@@ -15,6 +15,7 @@ import type { MachineId } from './wire/pairing.ts'
 const SET_UP_PAGE = '/install.html'
 const FRAME_CAP_BYTES = 16 * 1024 * 1024
 const END_WAIT_MS = 3000
+const NOT_FINISHED = 'A part of the phone’s door did not finish closing.'
 
 export type OperatorActAnswer = { readonly done: true; readonly result: unknown } | { readonly done: false; readonly why: string }
 
@@ -23,7 +24,7 @@ export type PhoneDoor = {
   readonly localOrigin: string
   setUpAddress(): Promise<string>
   operatorAct(name: string, params: Readonly<Record<string, unknown>>): Promise<OperatorActAnswer>
-  end(why: DoorEnd): Promise<void>
+  end(why: DoorEnd): Promise<readonly string[]>
 }
 
 type PhoneDoorNeeds = {
@@ -43,7 +44,7 @@ export async function openPhoneDoor(needs: PhoneDoorNeeds): Promise<PhoneDoor> {
   const sockets = new WebSocketServer({ noServer: true, maxPayload: FRAME_CAP_BYTES })
   const localOrigin = `http://${DOOR_HOST}:${needs.port}`
   const acts = new Map<string, OperatorAct>()
-  const enders: Array<(why: DoorEnd) => void | Promise<void>> = []
+  const enders: Array<(why: DoorEnd) => string | void | Promise<string | void>> = []
   const logins: readonly Login[] = []
   let logs: ChatLogs | null = null
   let setUpFragment: () => string | null | Promise<string | null> = () => null
@@ -133,13 +134,15 @@ export async function openPhoneDoor(needs: PhoneDoorNeeds): Promise<PhoneDoor> {
       machine.close()
       sockets.close()
       await listener.close()
-      await Promise.all(
+      const left = await Promise.all(
         enders.map(then =>
-          Promise.race([Promise.resolve().then(() => then(why)), new Promise<void>(resolve => startTimeout(resolve, END_WAIT_MS).unref())]).catch(error => {
+          Promise.race([Promise.resolve().then(() => then(why)), new Promise<string>(resolve => startTimeout(() => resolve(NOT_FINISHED), END_WAIT_MS).unref())]).catch(error => {
             logForDebugging(`[phone-door] a part failed as the door ended: ${errorMessage(error)}`, { level: 'warn' })
+            return NOT_FINISHED
           }),
         ),
       )
+      return [...new Set(left.filter((sentence): sentence is string => typeof sentence === 'string' && sentence !== ''))]
     },
   }
 }

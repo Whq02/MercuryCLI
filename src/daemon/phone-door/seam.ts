@@ -138,7 +138,7 @@ export type Door = {
   setUpFragment(make: () => string | null | Promise<string | null>): void
   operatorAct(name: string, act: OperatorAct): void
   cut(device: DeviceId): void
-  onEnd(then: (why: DoorEnd) => void | Promise<void>): void
+  onEnd(then: (why: DoorEnd) => string | void | Promise<string | void>): void
 }
 
 export type DoorPart = (door: Door) => void

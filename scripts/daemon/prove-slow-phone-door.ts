@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import WebSocket from 'ws'
+import { openPhoneDoor } from '../../src/daemon/phone-door/door.ts'
 import { fenceOf, type Judged } from '../../src/daemon/phone-door/fence.ts'
 import { openListener } from '../../src/daemon/phone-door/listener.ts'
 import { doorRequests } from '../../src/daemon/phone-door/requests.ts'
@@ -51,7 +52,7 @@ return 'KNOCKED'
 
 type Answered = { status: number; body: string }
 type Knocked = { list: Answered; socket: Answered }
-type DoorReply = { ok?: boolean; error?: string; result?: unknown; door?: { state: 'open' | 'closed'; address?: string; appTakenAt?: string | null; setUp?: string } }
+type DoorReply = { ok?: boolean; error?: string; result?: unknown; door?: { state: 'open' | 'closed'; address?: string; appTakenAt?: string | null; setUp?: string; leftBehind?: string[] } }
 
 let failures = 0
 const check = (label: string, ok: boolean, detail = ''): void => {
@@ -369,6 +370,31 @@ try {
     check('at an address a part registered it goes on to the gate, marked as the Serve road', onServe.status === 200 && seen.length === 1 && seen[0]!.via === 'serve', JSON.stringify({ onServe, seen: seen.map(given => given.via) }))
     check('and at any other address it is refused', (await asked(unnamed.port, 'mercury.example', PAIRING_PATH)).status === 403)
     await unnamed.close()
+  }
+  {
+    const lone = join(scratch, 'lone')
+    mkdirSync(join(lone, 'daemon'), { recursive: true })
+    const parted = await openPhoneDoor({
+      port: await freePort(),
+      appDir: app,
+      folder: join(lone, 'daemon', 'phone-door'),
+      id: 'lone',
+      judge: async () => ({ admit: true, admitted: { holders: [], unnamed: null } }),
+      profile: { id: 1, home: lone, daemonDir: join(lone, 'daemon'), rpc: (() => Promise.reject(new Error('no daemon'))) as never },
+      profileName: 'lone',
+      parts: [
+        door => {
+          door.onEnd(() => 'THE FIRST PART LEFT THIS BEHIND')
+          door.onEnd(async () => undefined)
+          door.onEnd(() => {
+            throw new Error('bent')
+          })
+          door.onEnd(() => new Promise<string>(() => undefined))
+        },
+      ],
+    })
+    const left = await within(parted.end('off'), ['the door did not end'], 10_000)
+    check('a door that ends says what each part left behind, and a part that throws or has not ended in three seconds is said not to have finished, never taken as done', JSON.stringify(left) === JSON.stringify(['THE FIRST PART LEFT THIS BEHIND', 'A part of the phone’s door did not finish closing.']), JSON.stringify(left))
   }
 
   console.log('§1 /phone’s verb: closed until it is opened, and it says what it lacks')

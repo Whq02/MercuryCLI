@@ -19,7 +19,7 @@ export const call: LocalCommandCall = async rawArg => {
   if (word !== 'off' && !(await ensureOwnedDaemon())) return said('The phone’s door needs Mercury’s daemon, and it did not start: /health says why.')
   const reply = await daemonControlRpc({ op: SESSION_VERBS.phoneDoor.daemon.op, do: word === 'off' ? 'close' : 'open' }, { timeoutMs: ANSWER_WITHIN_MS })
   if (!reply.ok) return said(reply.code === 'ENOCONN' && word === 'off' ? 'The phone’s door is closed.' : reply.error)
-  if (reply.door.state === 'closed') return said('The phone’s door is closed.')
+  if (reply.door.state === 'closed') return said(['The phone’s door is closed.', ...(reply.door.leftBehind ?? [])].join('\n'))
   const shown = reply.door.setUp !== undefined && (await openBrowser(reply.door.setUp))
   return said(`The phone’s door is open at ${reply.door.address}${shown ? ' · the set-up page is open in your browser' : ` · open ${reply.door.address}/install.html to set a phone up`}${appAge(reply.door)}`)
 }
