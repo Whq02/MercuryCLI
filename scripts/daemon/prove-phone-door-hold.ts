@@ -20,77 +20,86 @@ const j = (value: unknown): string => JSON.stringify(value)
 
 const CLOSES = ['a-command-runs', 'nothing-runs', 'no-word-in-time', 'a-turn-settles-meanwhile', 'a-live-session-whose-channel-is-closed', 'no-live-worker', 'the-last-holder-leaves-two-that-do-not-answer'] as const
 type Close = (typeof CLOSES)[number]
+const SWEEPS_THE_HOME: readonly Close[] = ['the-last-holder-leaves-two-that-do-not-answer']
 
-async function theDoorClosesJustAfterATurnSettled(how: Close): Promise<void> {
+async function theDoorClosesJustAfterATurnSettled(closes: readonly Close[]): Promise<void> {
   const { publishSessionFacts, readSessionFacts } = await import('../../src/engine/connector/seatProjections.ts')
   const { sessionFactsToWire } = await import('../../src/engine/connector/seatWire.ts')
-  const { readSessionWorkers } = await import('../../src/daemon/concourse-workers/store.ts')
+  const { readSessionWorkers, updateConcourseWorkers } = await import('../../src/daemon/concourse-workers/store.ts')
   const { daemonDir } = await import('../../src/daemon/control/controlSocket.ts')
   const { thePhoneLetGo } = await import('../../src/daemon/run/owner.ts')
   const folder = join(process.env.MERCURY_CONFIG_DIR ?? '', 'work')
   mkdirSync(folder, { recursive: true })
   mkdirSync(daemonDir(), { recursive: true })
   const ended = spawnSync(process.execPath, ['-e', '']).pid
-  const recordOf = (n: number, over: object = {}): Record<string, unknown> & { runnerId: string; sessionId: string } => ({
-    schema: 1,
-    runnerId: `concourse-w${n}`,
-    sessionId: `session-${n}`,
-    workspaceId: folder,
-    title: `Chat ${n}`,
-    modelKey: 'claude-opus-5-5',
-    spawnedAt: n,
-    lastLiveAt: n,
-    pid: how === 'no-live-worker' ? ended : process.pid,
-    lastDeliveryAt: 1,
-    lastTurnSettledAt: 2,
-    activity: { state: 'idle', subagents: 0, description: 'idle', lastTurnAt: 2 },
-    ...over,
-  })
-  const lists = (records: ReadonlyArray<{ runnerId: string }>): void => writeFileSync(join(daemonDir(), 'concourse-workers.json'), JSON.stringify({ version: 1, workers: Object.fromEntries(records.map(record => [record.runnerId, record])) }))
-  const two = how === 'a-turn-settles-meanwhile' || how === 'the-last-holder-leaves-two-that-do-not-answer'
-  const records = two ? [recordOf(1), recordOf(2)] : [recordOf(1)]
-  lists(records)
   const answered = { model: { effective: 'claude-opus-5-5', setting: null }, usage: { totalCostUSD: 0 }, identity: {}, skills: [], mcp: [], permissionMode: 'default', workspace: {}, queue: [] }
-  for (const record of records) publishSessionFacts({ schema: 1, sessionId: record.sessionId, atMs: Date.now(), ...answered, busy: false, work: [] } as never)
-  const published = records.map(record => readSessionFacts(record.sessionId)).map(facts => (facts === null ? null : { busy: facts.busy, work: facts.work?.length }))
   const aCommandRuns = [{ kind: 'shell', id: 'b1', name: 'the command', status: 'running', startTime: 1 }]
   const says = (work: readonly object[]): unknown => sessionFactsToWire({ ...answered, work } as never)
-  const held = new Map<string, (told: unknown) => void>()
-  const asked: string[] = []
-  const killed: string[] = []
-  const roster = {
-    door: (short: string) =>
-      how === 'no-live-worker'
-        ? undefined
-        : {
-            closed: how === 'a-live-session-whose-channel-is-closed',
-            request: (): Promise<unknown> => {
-              asked.push(short)
-              if (how === 'a-turn-settles-meanwhile' && short === 'concourse-w1') return Promise.resolve(says(asked.filter(one => one === short).length === 1 ? [] : aCommandRuns))
-              return new Promise(told => void held.set(short, told))
+  const closesOf = closes.map(async how => {
+    const runner = (n: number): string => `concourse-${how}-w${n}`
+    const named = (id: string): string => id.replace(`concourse-${how}-`, 'concourse-')
+    const ours = (id: string): boolean => id.startsWith(`concourse-${how}-`)
+    const recordOf = (n: number): Record<string, unknown> & { runnerId: string; sessionId: string } => ({
+      schema: 1,
+      runnerId: runner(n),
+      sessionId: `session-${how}-${n}`,
+      workspaceId: folder,
+      title: `Chat ${n}`,
+      modelKey: 'claude-opus-5-5',
+      spawnedAt: n,
+      lastLiveAt: n,
+      pid: how === 'no-live-worker' ? ended : process.pid,
+      lastDeliveryAt: 1,
+      lastTurnSettledAt: 2,
+      activity: { state: 'idle', subagents: 0, description: 'idle', lastTurnAt: 2 },
+    })
+    const two = how === 'a-turn-settles-meanwhile' || how === 'the-last-holder-leaves-two-that-do-not-answer'
+    const records = two ? [recordOf(1), recordOf(2)] : [recordOf(1)]
+    updateConcourseWorkers(workers => {
+      for (const record of records) workers[record.runnerId] = record as never
+    })
+    for (const record of records) publishSessionFacts({ schema: 1, sessionId: record.sessionId, atMs: Date.now(), ...answered, busy: false, work: [] } as never)
+    const published = records.map(record => readSessionFacts(record.sessionId)).map(facts => (facts === null ? null : { busy: facts.busy, work: facts.work?.length }))
+    const held = new Map<string, (told: unknown) => void>()
+    const asked: string[] = []
+    const killed: string[] = []
+    const roster = {
+      door: (short: string) =>
+        how === 'no-live-worker'
+          ? undefined
+          : {
+              closed: how === 'a-live-session-whose-channel-is-closed',
+              request: (): Promise<unknown> => {
+                asked.push(short)
+                if (how === 'a-turn-settles-meanwhile' && short === runner(1)) return Promise.resolve(says(asked.filter(one => one === short).length === 1 ? [] : aCommandRuns))
+                return new Promise(told => void held.set(short, told))
+              },
             },
-          },
-    kill: (short: string): boolean => killed.push(short) > 0,
-  }
-  const left: string[] = []
-  const lastHolder = how === 'the-last-holder-leaves-two-that-do-not-answer'
-  const daemon = { roster, planeServedByOther: lastHolder ? null : { pid: 1 }, persist: false, currentOwnerPid: ended, shuttingDown: false }
-  const closing = thePhoneLetGo(daemon as never, { shutdown: signal => void left.push(signal) }, 'door-closed', lastHolder ? ['session-1'] : records.map(record => record.sessionId))
-  await new Promise<void>(turn => setImmediate(turn))
-  const whileTheyAreAsked = { parked: Object.values(readSessionWorkers()).filter(record => record.parkedAt !== undefined).length, ended: killed.length }
-  if (how === 'a-command-runs') held.get('concourse-w1')?.(says(aCommandRuns))
-  if (how === 'nothing-runs') held.get('concourse-w1')?.(says([]))
-  if (how === 'a-turn-settles-meanwhile') {
-    lists([recordOf(1, { lastDeliveryAt: 3, lastTurnSettledAt: 4, effort: 'high' }), recordOf(2)])
-    held.get('concourse-w2')?.(says([]))
-  }
-  const stopped = await closing
-  const reasons = Object.fromEntries(Object.values(readSessionWorkers()).map(record => [record.runnerId, record.parkedAt === undefined ? 'not parked' : (record.parkReason ?? null)]))
-  console.log(j({ published, whileTheyAreAsked, asked, ended: killed, atWork: stopped.atWork.map(record => record.runnerId), unanswered: stopped.unanswered.map(record => record.runnerId), reasons, left }))
+      kill: (short: string): boolean => killed.push(short) > 0,
+    }
+    const left: string[] = []
+    const lastHolder = how === 'the-last-holder-leaves-two-that-do-not-answer'
+    const daemon = { roster, planeServedByOther: lastHolder ? null : { pid: 1 }, persist: false, currentOwnerPid: ended, shuttingDown: false }
+    const closing = thePhoneLetGo(daemon as never, { shutdown: signal => void left.push(signal) }, 'door-closed', lastHolder ? [records[0]!.sessionId] : records.map(record => record.sessionId))
+    await new Promise<void>(turn => setImmediate(turn))
+    const whileTheyAreAsked = { parked: Object.values(readSessionWorkers()).filter(record => ours(record.runnerId) && record.parkedAt !== undefined).length, ended: killed.length }
+    if (how === 'a-command-runs') held.get(runner(1))?.(says(aCommandRuns))
+    if (how === 'nothing-runs') held.get(runner(1))?.(says([]))
+    if (how === 'a-turn-settles-meanwhile') {
+      updateConcourseWorkers(workers => {
+        workers[runner(1)] = { ...workers[runner(1)]!, lastDeliveryAt: 3, lastTurnSettledAt: 4, effort: 'high' }
+      })
+      held.get(runner(2))?.(says([]))
+    }
+    const stopped = await closing
+    const reasons = Object.fromEntries(Object.values(readSessionWorkers()).flatMap(record => (ours(record.runnerId) ? [[named(record.runnerId), record.parkedAt === undefined ? 'not parked' : (record.parkReason ?? null)]] : [])))
+    return { how, told: { published, whileTheyAreAsked, asked: asked.map(named), ended: killed.map(named), atWork: stopped.atWork.map(record => named(record.runnerId)), unanswered: stopped.unanswered.map(record => named(record.runnerId)), reasons, left } }
+  })
+  for (const closed of await Promise.all(closesOf)) console.log(j(closed))
 }
 
 if (process.argv[2] === '--the-door-closes') {
-  await theDoorClosesJustAfterATurnSettled(process.argv[3] as Close)
+  await theDoorClosesJustAfterATurnSettled(process.argv.slice(3) as Close[])
   process.exit(0)
 }
 
@@ -371,23 +380,23 @@ console.log('at rest with nothing due')
 console.log('the door closes in the moment after a turn settles: the facts last published say nothing runs, and the session itself is asked')
 {
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'phone-door-hold-')))
-  const closed = (how: Close): Promise<string> => {
-    const home = join(scratch, how)
+  const closed = async (closes: readonly Close[], name: string): Promise<Array<readonly [Close, string]>> => {
+    const home = join(scratch, name)
     mkdirSync(home, { recursive: true })
-    const child = spawn(process.execPath, [import.meta.path, '--the-door-closes', how], { env: { PATH: process.env.PATH, HOME: home, TMPDIR: process.env.TMPDIR, MERCURY_CONFIG_DIR: home }, stdio: ['ignore', 'pipe', 'pipe'] })
+    const child = spawn(process.execPath, [import.meta.path, '--the-door-closes', ...closes], { env: { PATH: process.env.PATH, HOME: home, TMPDIR: process.env.TMPDIR, MERCURY_CONFIG_DIR: home }, stdio: ['ignore', 'pipe', 'pipe'] })
     let out = ''
     let err = ''
     child.stdout.setEncoding('utf8').on('data', text => (out += text))
     child.stderr.setEncoding('utf8').on('data', text => (err += text))
     const limit = setTimeout(() => child.kill('SIGKILL'), 60_000)
-    return new Promise(done =>
-      child.on('close', status => {
-        clearTimeout(limit)
-        done(status === 0 ? (out.trim().split('\n').at(-1) ?? '') : `exit ${status}: ${err.slice(-800)}`)
-      }),
-    )
+    const status = await new Promise<number | null>(done => child.on('close', done))
+    clearTimeout(limit)
+    if (status !== 0) return closes.map(how => [how, `exit ${status}: ${err.slice(-800)}`] as const)
+    const lines = out.trim().split('\n').flatMap(line => (line.startsWith('{"how":') ? [JSON.parse(line) as { how: Close; told: unknown }] : []))
+    return closes.map(how => [how, j(lines.find(line => line.how === how)?.told ?? null)] as const)
   }
-  const told = Object.fromEntries(await Promise.all(CLOSES.map(async how => [how, await closed(how)] as const))) as Record<Close, string>
+  const homes = [CLOSES.filter(how => !SWEEPS_THE_HOME.includes(how)), SWEEPS_THE_HOME]
+  const told = Object.fromEntries((await Promise.all(homes.map((closes, n) => closed(closes, `home-${n + 1}`)))).flat()) as Record<Close, string>
   removeScratch(scratch)
   const STALE = { busy: false, work: 0 }
   const NONE_YET = { parked: 0, ended: 0 }
