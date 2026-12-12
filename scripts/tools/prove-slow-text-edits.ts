@@ -208,5 +208,16 @@ function check(label: string, ok: boolean, detail = ''): void {
   check('all three text tools require a lossless UTF-8 result', !!results?.every(answer => answer.said.includes('UTF-8')) && files.every(path => disk(path) === 'a'), results?.map(answer => answer.said).join(' '))
 }
 
+{
+  const source = file('source.txt', 'x')
+  const target = join(cwd, 'target.txt')
+  const literal = "$&$`$'$$$1\\n \t"
+  const [, results] = await toolVerdicts([
+    { calls: [read(source)] },
+    { calls: [edit(source, { old_string: 'x', new_string: literal }), { name: 'Write', input: { file_path: target, content: literal } }] },
+  ], settings)
+  check('replacement symbols and trailing spaces and tabs stay literal', !!results?.every(answer => !answer.refused) && disk(source) === literal && disk(target) === literal, results?.map(answer => answer.said).join(' '))
+}
+
 console.log(`text edits: ${failures} failed`)
 process.exit(failures ? 1 : 0)

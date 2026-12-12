@@ -291,9 +291,6 @@ function logStrippedFieldsOnce(fields: string[]): void {
   logForDebugging(`beta-strip: removed tool schema field(s) ${fields.join(', ')}`)
 }
 
-
-const MARKDOWN_EXTENSIONS = ['.md', '.mdx']
-
 function reparse<T>(tool: Tool, input: unknown): T {
   return tool.inputSchema.parse(input)
 }
@@ -370,12 +367,8 @@ export function normalizeToolInput(
       if (parsed.section !== undefined) rebuilt.section = parsed.section
       return rebuilt
     }
-    case WRITE_TOOL_NAME: {
-      const parsed = reparse<{ file_path: string; content: string }>(tool, input)
-      const isMarkdown = MARKDOWN_EXTENSIONS.some(ext => parsed.file_path.toLowerCase().endsWith(ext))
-      const content = isMarkdown ? parsed.content : parsed.content.replace(/[ \t]+$/gm, '')
-      return { ...parsed, content }
-    }
+    case WRITE_TOOL_NAME:
+      return reparse<{ file_path: string; content: string }>(tool, input)
     default:
       return input
   }

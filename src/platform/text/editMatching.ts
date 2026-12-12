@@ -44,11 +44,6 @@ export function stripSequentialReadPrefixes(text: string, referenceText: string)
   return lines.map(line => line.replace(prefix, '')).join('\n')
 }
 
-
-function stripTrailingWhitespace(s: string): string {
-  return s.replace(/[^\S\r\n]+(?=\r\n|\r|\n|$)/g, '')
-}
-
 type ForgivingRoad = 'exact' | 'quotes' | 'characters' | 'whitespace' | 'indentation' | 'escapes'
 
 const CONTROL_SEQUENCES: Readonly<Record<string, string>> = { n: '\n', t: '\t', r: '\r', '\\': '\\' }
@@ -643,22 +638,18 @@ export function normalizeFileEditInput<T extends FileEditsInput>(input: T): T {
     return input
   }
 
-  const isMarkdown = /\.(md|mdx)$/i.test(file_path)
   const normalizedEdits = edits.map(edit => {
     if (edit.old_string === undefined || edit.new_string === undefined) return edit
-    const newString = isMarkdown ? edit.new_string : stripTrailingWhitespace(edit.new_string)
-    if (fileContent.includes(edit.old_string)) {
-      return { ...edit, new_string: newString }
-    }
+    if (fileContent.includes(edit.old_string)) return edit
     const desanitizedOld = applyDesanitization(edit.old_string)
     if (fileContent.includes(desanitizedOld)) {
       return {
         ...edit,
         old_string: desanitizedOld,
-        new_string: applyDesanitization(newString),
+        new_string: applyDesanitization(edit.new_string),
       }
     }
-    return { ...edit, new_string: newString }
+    return edit
   })
   return { ...input, edits: normalizedEdits }
 }
