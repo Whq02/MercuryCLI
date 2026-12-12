@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { LOCAL_COMMAND_STDERR_TAG, LOCAL_COMMAND_STDOUT_TAG } from '../../../engine/message-shapes/messageTags.js'
 import type { AssistantMessage, RefusedToolCall, ReplyMark } from '../../../engine/message-shapes/message.js'
 import { EMPTY_USAGE, type NonNullableUsage } from '../../../engine/request-parts/emptyUsage.js'
@@ -19,6 +20,7 @@ import { errorClassOf, OUTCOME_STATUSES, type CompactionRow, type OutcomeError, 
 import { accumulateUsage, updateUsage } from '../../../models/roads/anthropic/cacheAndUsage.js'
 import { refusalAnsweredBy } from '../../../models/roads/toolCallGate.js'
 import { isOneOf } from '../../../platform/primitives/isOneOf.js'
+import { UUID_REGEX } from '../../../platform/primitives/uuid.js'
 import { cutForModel, PERSISTED_PREVIEW_CHARS, PERSISTED_PREVIEW_HEAD_SHARE, PERSISTED_PREVIEW_LINE_CAP_CHARS } from '../../../platform/text/cutOutput.js'
 import type { Entry, SentPrompt, WholeRow } from '../wire/session.ts'
 import { isInstant } from '../wire/shape.ts'
@@ -27,10 +29,12 @@ import type { StoredRecord } from './records.js'
 export const LOG_VERSION = '1'
 
 export type Logged = { readonly n: number; readonly at: string; readonly entry: Entry }
+export type Entered = { readonly at: string; readonly entry: Entry }
 
 export type Projection = {
-  take(record: StoredRecord): readonly Logged[]
+  take(record: StoredRecord): readonly Entered[]
   turn(): string | null
+  holdsCall(call: string): boolean
 }
 
 type Stored = Readonly<Record<string, unknown>>
@@ -41,6 +45,7 @@ type Block = { readonly type?: unknown; readonly text?: unknown; readonly source
 type Draft<R = Row> = R extends Row ? Unstamped<R> : never
 
 const FIRST_INSTANT = new Date(0).toISOString()
+const CALLS_KEPT = 512
 
 function textOf(value: unknown): string | null {
   return typeof value === 'string' && value !== '' ? value : null
@@ -73,6 +78,13 @@ function promptContentOf(content: unknown): SentPrompt['content'] | null {
   return blocks.length === 0 ? null : blocks
 }
 
+function lineIdOf(session: string, id: string): string {
+  if (UUID_REGEX.test(id)) return id
+  const hex = createHash('sha1').update(`${session}\n${id}`).digest('hex')
+  const variant = ((Number.parseInt(hex.slice(16, 18), 16) & 0x3f) | 0x80).toString(16)
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-${variant}${hex.slice(18, 20)}-${hex.slice(20, 32)}`
+}
+
 function cut(output: string): string {
   return cutForModel(output, { maxChars: PERSISTED_PREVIEW_CHARS, headShare: PERSISTED_PREVIEW_HEAD_SHARE, maxLineChars: PERSISTED_PREVIEW_LINE_CAP_CHARS, noun: 'output' }).text
 }
@@ -83,38 +95,44 @@ export function createProjection(session: string): Projection {
   const lines = new Map<string, Line>()
   const queued = new Map<string, SentPrompt>()
   const awaited = new Set<string>()
+  const calls = new Set<string>()
   let taken: string[] = []
   let command: Line | null = null
   let open: OpenTurn | null = null
   let model: string | null = null
   let turns = 0
-  let n = 0
+  let rows = 0
   let at = FIRST_INSTANT
-  let out: Logged[] = []
+  let out: Entered[] = []
 
   const scope = (): RowScope => (open === null ? { session_id: session } : { session_id: session, turn: turns })
 
   const log = (entry: Entry): void => {
-    n += 1
-    out.push({ n, at, entry })
+    out.push({ at, entry })
   }
 
   const row = (draft: Draft): void => {
-    log({ is: 'row', row: { ...draft, seq: n + 1, timestamp: at } as WholeRow })
+    rows += 1
+    if (draft.type === 'tool_call') {
+      calls.add(draft.call_id)
+      if (calls.size > CALLS_KEPT) calls.delete(calls.values().next().value!)
+    }
+    log({ is: 'row', row: { ...draft, seq: rows, timestamp: at } as WholeRow })
   }
 
   const instantOr = (value: unknown): string => (isInstant(value) ? value : at)
 
   const queueOperation = (stored: Stored): void => {
-    const id = textOf(stored.commandUuid)
-    if (id === null) return
+    const own = textOf(stored.commandUuid)
+    if (own === null) return
+    const id = lineIdOf(session, own)
     switch (stored.operation) {
       case 'enqueue': {
         const mode = typeof stored.mode === 'string' ? stored.mode : 'prompt'
         const words = typeof stored.content === 'string' ? stored.content : null
         const spoken = mode === 'prompt' && stored.isMeta !== true
         lines.set(id, { mode, words, spoken })
-        if (!spoken || words === null || seen.has(id) || queued.has(id)) return
+        if (!spoken || words === null || seen.has(own) || queued.has(id)) return
         const origin = recordOf(stored.origin)
         const prompt: SentPrompt = {
           type: 'prompt',
@@ -141,7 +159,7 @@ export function createProjection(session: string): Projection {
           return
         }
         queued.delete(id)
-        seen.add(id)
+        seen.add(own)
         log({ is: 'prompt', prompt })
         return
       }
@@ -233,7 +251,8 @@ export function createProjection(session: string): Projection {
   const user = (stored: Stored, fresh: boolean): void => {
     const message = recordOf(stored.message)
     if (!fresh || message === null || stored.isSidechain === true) return
-    const id = textOf(stored.uuid)
+    const own = textOf(stored.uuid)
+    const id = own === null ? null : lineIdOf(session, own)
     if (id !== null && awaited.delete(id)) {
       const content = promptContentOf(message.content)
       if (content !== null) {
@@ -249,6 +268,15 @@ export function createProjection(session: string): Projection {
     if (words === null || stored.isCompactSummary === true) return
     if (open !== null && stored.isMeta !== true) open.said = words
     commandOutput(words)
+  }
+
+  const attachment = (stored: Stored, fresh: boolean): void => {
+    const held = recordOf(stored.attachment)
+    const own = held?.type === 'queued_command' ? textOf(held.source_uuid) : null
+    if (!fresh || held === null || own === null) return
+    const id = lineIdOf(session, own)
+    const content = promptContentOf(held.prompt)
+    if (content !== null && awaited.delete(id)) log({ is: 'prompt', prompt: { type: 'prompt', id, content, sent_at: instantOr(held.sentAt) } })
   }
 
   const system = (stored: Stored, fresh: boolean): void => {
@@ -286,6 +314,9 @@ export function createProjection(session: string): Projection {
         case 'user':
           user(stored, fresh)
           break
+        case 'attachment':
+          attachment(stored, fresh)
+          break
         case 'system':
           system(stored, fresh)
           break
@@ -301,5 +332,6 @@ export function createProjection(session: string): Projection {
       return out
     },
     turn: () => open?.id ?? null,
+    holdsCall: call => calls.has(call),
   }
 }

@@ -37,6 +37,9 @@ const T1 = 'e447b00b-1f6f-4803-801a-b08471d224c6'
 const T2 = 'c492ac31-35ec-4ba1-9611-c37d873375ed'
 const LONG = Array.from({ length: 900 }, (_, line) => `line ${line} of a long tool output`).join('\n')
 const USAGE = { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 2, cache_creation_input_tokens: 1 }
+const P5 = '55555555-5555-4555-8555-555555555555'
+const P6 = '66666666-6666-4666-8666-666666666666'
+const T3 = 'ddd93190-f1ff-47fa-89a1-8ddb39907e9d'
 
 let clock = Date.UTC(2026, 11, 12, 6, 0, 0)
 const tick = (): string => new Date((clock += 7)).toISOString()
@@ -72,6 +75,16 @@ const ROWS: Array<Record<string, unknown>> = [
   { type: 'user', uuid: uuid(31), timestamp: tick(), sessionId: SESSION, message: { role: 'user', content: 'The /model command needs the foreground session.' } },
   { type: 'turn-end', sessionId: SESSION, turnId: T2, status: 'refused', timestamp: tick() },
   { type: 'last-prompt', lastPrompt: 'write it', sessionId: SESSION },
+  { ...queue('enqueue', P5), content: undefined },
+  queue('dequeue', P5),
+  { type: 'turn-start', sessionId: SESSION, turnId: T3, timestamp: tick() },
+  { type: 'user', uuid: P5, timestamp: tick(), sessionId: SESSION, message: { role: 'user', content: [{ type: 'text', text: 'a line in blocks' }] } },
+  { ...queue('enqueue', P6), content: undefined },
+  queue('remove', P6),
+  { type: 'attachment', uuid: uuid(92), timestamp: tick(), sessionId: SESSION, attachment: { type: 'queued_command', prompt: [{ type: 'text', text: 'blocks taken in mid-turn' }], source_uuid: P6, sentAt: '2026-12-12T06:00:01.000Z' } },
+  queue('enqueue', 'msg-7', 'a line a host program named itself'),
+  queue('remove', 'msg-7'),
+  { type: 'turn-end', sessionId: SESSION, turnId: T3, status: 'completed', timestamp: tick() },
 ]
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'phone-door-log-')))
@@ -87,19 +100,27 @@ try {
     for (;;) {
       const read = readTranscript(path, offset, budget)
       offset = read.next
-      for (const record of read.records) logged.push(...projection.take(record))
+      for (const record of read.records) {
+        for (const entered of projection.take(record)) logged.push({ n: logged.length + 1, at: entered.at, entry: entered.entry })
+      }
       if (!read.more) return logged
     }
   }
   const first = project(file, Infinity)
   const shape = first.map(logged => (logged.entry.is === 'row' ? `${logged.entry.row.type}${'state' in logged.entry.row ? `:${logged.entry.row.state}` : ''}` : logged.entry.is))
-  const expected = ['queued', 'prompt', 'turn:started', 'text', 'tool_call', 'step', 'queued', 'queued', 'withdrawn', 'tool_result', 'prompt', 'text', 'step', 'outcome', 'compaction:ended', 'queued', 'prompt', 'turn:started', 'outcome']
+  const expected = ['queued', 'prompt', 'turn:started', 'text', 'tool_call', 'step', 'queued', 'queued', 'withdrawn', 'tool_result', 'prompt', 'text', 'step', 'outcome', 'compaction:ended', 'queued', 'prompt', 'turn:started', 'outcome', 'turn:started', 'prompt', 'prompt', 'queued', 'prompt', 'outcome']
   check('each stored record gives the entries the wire names for it, in the transcript\'s order', j(shape) === j(expected), `${j(shape)} where ${j(expected)} was expected`)
-  check('the numbers run from 1 with no hole, and a row\'s seq is its entry\'s number', first.every((logged, at) => logged.n === at + 1 && (logged.entry.is !== 'row' || logged.entry.row.seq === logged.n)), j(first.map(logged => logged.n)))
+  const seqs = first.flatMap(logged => (logged.entry.is === 'row' ? [logged.entry.row.seq] : []))
+  check('the numbers run from 1 with no hole, and the rows count themselves from 1 in their seq', first.every((logged, at) => logged.n === at + 1) && seqs.every((seq, at) => seq === at + 1), `${j(first.map(logged => logged.n))} · ${j(seqs)}`)
 
   const entry = (n: number): Logged['entry'] | undefined => first[n - 1]?.entry
   const promptIds = first.flatMap(logged => (logged.entry.is === 'queued' || logged.entry.is === 'prompt' ? [`${logged.entry.is}:${logged.entry.prompt.id}`] : logged.entry.is === 'withdrawn' ? [`withdrawn:${logged.entry.id}:${logged.entry.why}`] : []))
-  check('a line comes back under the id it was sent with: queued then prompt when a turn takes it, at its start or in its middle, and withdrawn when it is taken back', j(promptIds) === j([`queued:${P1}`, `prompt:${P1}`, `queued:${P2}`, `queued:${P3}`, `withdrawn:${P3}:taken_back`, `prompt:${P2}`, `queued:${P4}`, `prompt:${P4}`]), j(promptIds))
+  check('a line comes back under the id it was sent with: queued then prompt when a turn takes it, at its start or in its middle, and withdrawn when it is taken back', j(promptIds.slice(0, 8)) === j([`queued:${P1}`, `prompt:${P1}`, `queued:${P2}`, `queued:${P3}`, `withdrawn:${P3}:taken_back`, `prompt:${P2}`, `queued:${P4}`, `prompt:${P4}`]), j(promptIds))
+  const blocks = first.flatMap(logged => (logged.entry.is === 'prompt' && typeof logged.entry.prompt.content !== 'string' ? [`${logged.entry.prompt.id}:${j(logged.entry.prompt.content)}`] : []))
+  check('a line sent as blocks comes back as its prompt, whether a turn takes it at its start or in its middle', j(blocks) === j([`${P5}:${j([{ type: 'text', text: 'a line in blocks' }])}`, `${P6}:${j([{ type: 'text', text: 'blocks taken in mid-turn' }])}`]), j(blocks))
+  const foreign = promptIds.slice(10)
+  const made = /^queued:([0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/.exec(foreign[0] ?? '')?.[1]
+  check('a line stored under an id that is no UUID is given one made from that id, the same wherever it is named', made !== undefined && j(foreign) === j([`queued:${made}`, `prompt:${made}`]), j(foreign))
   const turn = entry(3)
   check('a turn\'s start names the turn, the lines it took and the model the session is on', turn?.is === 'row' && turn.row.type === 'turn' && turn.row.turn_id === T1 && j(turn.row.message_ids) === j([P1]) && turn.row.model === 'claude-opus-4-8', j(turn))
   const text = entry(12)
@@ -138,7 +159,7 @@ try {
   }
   check('followed as it grows, cut anywhere in a line, the log never renumbers an entry and ends as the whole read does', drifted === '' && log.head() === first.length, drifted || `${log.head()} entries where ${first.length} stand`)
   const facts = log.facts()
-  check('a log knows its head, its last line and who said it, and counts what Mercury said while nobody watched', facts.head === first.length && facts.last?.from === 'you' && facts.last.text === '/model' && facts.unread === 2, j(facts))
+  check('a log knows its head, its last line and who said it, and counts what Mercury said while nobody watched', facts.head === first.length && facts.last?.from === 'you' && facts.last.text === 'a line a host program named itself' && facts.unread === 2, j(facts))
   check('a watcher\'s arrival clears what was unread', log.watchedBy(1) && log.facts().unread === 0, j(log.facts()))
 
   const CHAT = `1.${SESSION}` as ChatId

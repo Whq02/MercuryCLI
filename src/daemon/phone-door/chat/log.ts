@@ -56,7 +56,8 @@ export function openChatLog(session: string, transcript: string): ChatLog {
         const read = readTranscript(transcript, offset, SLICE_BYTES)
         offset = read.next
         for (const record of read.records) {
-          for (const logged of projection.take(record)) {
+          for (const entered of projection.take(record)) {
+            const logged = { n: entries.length + 1, at: entered.at, entry: entered.entry }
             entries.push(logged)
             note(logged)
           }
