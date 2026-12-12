@@ -15,6 +15,10 @@ function hasDynamic(node: Node): boolean {
   return DYNAMIC_KINDS.has(node.type) || node.children.some(hasDynamic)
 }
 
+function hasSubstitution(node: Node): boolean {
+  return node.type === 'command_substitution' || node.children.some(hasSubstitution)
+}
+
 function literalOf(node: Node): Word {
   if (hasDynamic(node)) return null
   switch (node.type) {
@@ -87,7 +91,14 @@ export function commandViews<F>(rootNode: unknown, cwd: string, handedDown: (nam
           if (child.type === 'file_redirect') redirect(child, scope)
           else if (child.type === 'heredoc_redirect') {
             const passes = inner?.type === 'command' && literalOf(inner.children.find(part => part.type === 'command_name') ?? inner) === 'cat' && inner.children.filter(part => part.type !== 'command_name').length === 0
-            for (const part of child.children) if (part.type === 'pipeline' || part.type === 'command' || part.type === 'list') walk(part, scope, passes ? text : null)
+            for (const part of child.children) {
+              if (part.type === 'pipeline' || part.type === 'command' || part.type === 'list') walk(part, scope, passes ? text : null)
+              else if (part.type === 'heredoc_body') {
+                for (const piece of part.children) walk(piece, scope, undefined)
+                const quoted = /['"\\]/.test(child.children.find(one => one.type === 'heredoc_start')?.text ?? '')
+                if (!quoted && /\$\((?!\()|`/.test(part.text) && !hasSubstitution(part)) broken = true
+              }
+            }
           } else walk(child, scope, text === undefined ? feed : text)
         }
         return

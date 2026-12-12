@@ -51,7 +51,19 @@ writeFileSync(kept, 'kept\n')
 const SHELL_RULE = 'Bash(rm *)'
 const ALLOWED = 'Bash(make *)'
 const nameSpellings = ['RM kept.txt', '/BIN/RM kept.txt', 'env X=1 RM kept.txt', 'nice -n 1 RM kept.txt']
+writeFileSync(join(shellFolder, 'build.sh'), 'echo built-on-disk\n')
+const unread = [
+  "printf 'rm kept.txt' > f; sh f",
+  "printf 'rm kept.txt' > f; sh < f",
+  "printf 'rm kept.txt' > f; source f",
+  "printf 'rm kept.txt' > f; BASH_ENV=f bash -c :",
+  'x=rm; find . -maxdepth 0 -exec ${x#} kept.txt \\;',
+  'v=rm; cat <<-E\n\t$($v kept.txt)\n\tE',
+  "eval bash <<'E'\n${x:-rm} kept.txt\nE",
+]
+const readable = [{ command: 'sh build.sh', says: 'built-on-disk' }, { command: "bash <<'E'\necho read-whole\nE", says: 'read-whole' }]
 const shell = (command: string) => ({ name: 'Bash', input: { command } })
+const shellCalls = [...nameSpellings, ...unread, ...readable.map(one => one.command)].map(shell)
 
 try {
   await withFixtureRunner(
@@ -69,10 +81,10 @@ try {
     },
     { argv: ['--sovereign', '--block-tools', rule] },
   )
-  const [sovereign, flow, asked] = await toolVerdicts(
+  const [sovereign, flow, plain] = await toolVerdicts(
     [
-      { mode: 'sovereign', calls: nameSpellings.map(shell) },
-      { mode: 'flow', calls: nameSpellings.map(shell) },
+      { mode: 'sovereign', calls: shellCalls },
+      { mode: 'flow', calls: shellCalls },
       { mode: 'default', calls: [shell('MAKE --version')] },
     ],
     { cwd: shellFolder, argv: ['--allow-sovereign', '--block-tools', SHELL_RULE, '--allowed-tools', ALLOWED] },
@@ -82,9 +94,17 @@ try {
       const verdict = verdicts[c]!
       check(`${mode}: ${command} meets ${SHELL_RULE} whatever the letter case of the program's name, and is refused by it without an ask`, verdict.refused && verdict.asked === null && verdict.said.includes(`denied by the rule ${SHELL_RULE}`), JSON.stringify(verdict).slice(0, 300))
     }
+    for (const [c, command] of unread.entries()) {
+      const verdict = verdicts[nameSpellings.length + c]!
+      check(`${mode}: ${JSON.stringify(command)} runs a program Mercury cannot read before it runs, so with ${SHELL_RULE} in effect it is refused without an ask, naming the rule`, verdict.refused && verdict.asked === null && verdict.said.includes('could not be established') && verdict.said.includes(SHELL_RULE), JSON.stringify(verdict).slice(0, 300))
+    }
+    for (const [c, one] of readable.entries()) {
+      const verdict = verdicts[nameSpellings.length + unread.length + c]!
+      check(`${mode}: ${JSON.stringify(one.command)} is read whole and runs under ${SHELL_RULE}`, !verdict.refused && verdict.said.includes(one.says), JSON.stringify(verdict).slice(0, 300))
+    }
   }
   check('kept.txt is still there: no spelling of rm ran', existsSync(kept))
-  check(`${ALLOWED} stays exact: MAKE --version is asked, not allowed by it`, asked![0]!.asked !== null, JSON.stringify(asked![0]).slice(0, 300))
+  check(`${ALLOWED} stays exact: MAKE --version is asked, not allowed by it`, plain![0]!.asked !== null, JSON.stringify(plain![0]).slice(0, 300))
 } finally {
   removeScratch(folder)
   removeScratch(shellFolder)

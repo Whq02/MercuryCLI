@@ -55,6 +55,7 @@ const NOTHING: DenyRuleReach = { denied: null, hidden: null }
 const FILE_RULE_TOOLS: ReadonlySet<string> = new Set(['Read', 'Glob', 'NotebookRead', 'Edit', 'Write', 'NotebookEdit'])
 const READ_RULE_TOOLS: ReadonlySet<string> = new Set(['Read', 'Glob', 'NotebookRead'])
 const OUTPUT_OPERATORS: ReadonlySet<string> = new Set(['>', '>>', '>|', '&>', '&>>'])
+const FIND_RUNS: ReadonlySet<string> = new Set(['-exec', '-execdir', '-ok', '-okdir'])
 const SHELLS: ReadonlySet<string> = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'mksh', 'ash'])
 const QUIET_COMMANDS: ReadonlySet<string> = new Set([
   'echo', 'printf', 'true', 'false', ':', 'test', '[', '[[', 'kill', 'sleep', 'wait', 'export', 'set', 'unset', 'read', 'local', 'declare', 'typeset', 'readonly',
@@ -752,8 +753,8 @@ function viewChecksOf(reach: Reach, denials: Denials, ports: DenyRuleReachPorts)
   }
   const findDenial = (view: View, words: string[]): PermissionResult | null => {
     const roots = PATH_EXTRACTORS.find(words)
-    const runs = words.some(word => ['-exec', '-execdir', '-ok', '-okdir'].includes(word))
-    const ran = words[words.findIndex(word => ['-exec', '-execdir', '-ok', '-okdir'].includes(word)) + 1] ?? ''
+    const runs = words.some(word => FIND_RUNS.has(word))
+    const ran = words[words.findIndex(word => FIND_RUNS.has(word)) + 1] ?? ''
     const reader = ran in COMMAND_OPERATION_TYPE && COMMAND_OPERATION_TYPE[ran as PathCommand] === 'read'
     const wanted: FileKind[] = words.includes('-delete') ? ['edit'] : !runs ? [] : reader ? ['read'] : ['read', 'edit']
     if (wanted.length > 0) {
@@ -904,6 +905,18 @@ async function reachOf(
       break
     }
   }
+  const bashRule = bashRules[0]
+  const writtenHere = new Set<string>()
+  for (const one of [...loose, ...views.flatMap(view => view.redirects.map(redirect => ({ ...redirect, cwds: view.cwds })))]) {
+    if (OUTPUT_OPERATORS.has(one.op) && one.target !== null) for (const folder of one.cwds) writtenHere.add(resolve(folder, expandTilde(one.target)))
+  }
+  const fs = getFsImplementation()
+  const unreadScript = (file: Word, cwds: readonly string[]): boolean => file === null || cwds.some(folder => {
+    const path = resolve(folder, expandTilde(file))
+    return writtenHere.has(path) || !fs.existsSync(path)
+  })
+  const readsFromFile = [...loose, ...views.flatMap(view => view.redirects.map(redirect => ({ ...redirect, cwds: view.cwds })))].filter(one => one.op === '<')
+  const startupFiles = [...command.matchAll(/(?:^|[\s;&|(])(?:export\s+)?(?:BASH_ENV|ENV)=("[^"]*"|'[^']*'|[^\s;&|)]*)/g)].map(found => found[1]!.replace(/^(["'])([\s\S]*)\1$/, '$2'))
   for (const view of views) {
    try {
     for (const one of view.redirects) {
@@ -916,6 +929,14 @@ async function reachOf(
     for (const script of scripts) {
       if (script === null) hide(anyRule, 'it runs a script built at run time')
       else {
+        const denied = await judge(script, view.cwds)
+        if (denied !== null) return { denied, hidden: null }
+      }
+    }
+    if (scripts.length > 0 && view.feed !== undefined && scripts.some(script => script === null || SHELL_IN_SCRIPT.test(script))) {
+      const fed = view.feed
+      if (fed === null || !('said' in fed)) hide(bashRule, 'a shell it starts reads its script from a pipe')
+      for (const script of fed !== null && 'said' in fed ? fed.said : []) {
         const denied = await judge(script, view.cwds)
         if (denied !== null) return { denied, hidden: null }
       }
@@ -935,10 +956,12 @@ async function reachOf(
       if (denied !== null) return { denied, hidden: null }
     }
     if (SHELLS.has(base)) {
+      if (startupFiles.some(file => file.includes('$') || file.includes('`') || unreadScript(file, view.cwds))) hide(bashRule, `${base} starts with a file this command writes or that is not yet on disk`)
       const run = shellScript(args)
       if (run === 'stdin') {
         const fed = view.feed
         if (fed === null || (fed !== undefined && !('said' in fed))) hide(anyRule, `${base} reads its script from a pipe`)
+        if (fed === undefined && readsFromFile.some(one => unreadScript(one.target, one.cwds))) hide(bashRule, `${base} reads a script this command writes or that is not yet on disk`)
         for (const script of fed !== null && fed !== undefined && 'said' in fed ? fed.said : []) {
           const denied = await judge(script, view.cwds)
           if (denied !== null) return { denied, hidden: null }
@@ -950,6 +973,7 @@ async function reachOf(
           if (denied !== null) return { denied, hidden: null }
         }
       } else {
+        if (unreadScript(run.file, view.cwds)) hide(bashRule, `${base} runs a script this command writes or that is not yet on disk`)
         const found = pathDenial(run.file, view, ['read'])
         if (found !== null && found !== 'unread') return { denied: refusal(`The ${base} of ${found.path}`, found.path, found.rule, 'read'), hidden: null }
       }
@@ -959,12 +983,14 @@ async function reachOf(
       const file = args[0]
       if (file === null) hide(fileRule, `${base} names its file at run time`)
       else if (file !== undefined) {
+        if (unreadScript(file, view.cwds)) hide(bashRule, `${base} runs a script this command writes or that is not yet on disk`)
         const found = pathDenial(file, view, ['read'])
         if (found !== null && found !== 'unread') return { denied: refusal(`The ${base} of ${found.path}`, found.path, found.rule, 'read'), hidden: null }
       }
       continue
     }
     if (base === 'xargs' || base === 'find') {
+      if (base === 'find' && args.some((arg, at) => arg !== null && FIND_RUNS.has(arg) && args[at + 1] === null)) hide(anyRule, 'the command it runs is named at run time')
       if (base === 'find' && kinds.length > 0 && literal) {
         const denied = findDenial(view, words)
         if (denied !== null) return { denied, hidden: null }
