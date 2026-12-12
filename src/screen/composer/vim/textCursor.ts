@@ -495,22 +495,22 @@ function modifyTextOf(this: Cursor, end: Cursor, insertString: string = ''): Cur
   return new Cursor(doc, doc.snapToGraphemeBoundary(prefixWithInsert.normalize('NFC').length, 'end'))
 }
 
+function onVisualLine(doc: MeasuredText, line: number, column: number): Cursor {
+  const offset = doc.getOffsetFromPosition({ line, column })
+  const next = doc.getWrappedLines()[line + 1]
+  return new Cursor(doc, offset === next?.startOffset ? doc.prevOffset(offset) : offset)
+}
+
 function downOf(this: Cursor): Cursor {
   const { line, column } = this.getPosition()
   if (line >= this.measuredText.lineCount - 1) return this.atSelf()
-  return new Cursor(
-    this.measuredText,
-    this.measuredText.getOffsetFromPosition({ line: line + 1, column }),
-  )
+  return onVisualLine(this.measuredText, line + 1, column)
 }
 
 function upOf(this: Cursor): Cursor {
   const { line, column } = this.getPosition()
   if (line === 0) return this.atSelf()
-  return new Cursor(
-    this.measuredText,
-    this.measuredText.getOffsetFromPosition({ line: line - 1, column }),
-  )
+  return onVisualLine(this.measuredText, line - 1, column)
 }
 
 function renderCaretLineOf(

@@ -47,5 +47,6 @@ await check('Vim Esc and x remove one whole emoji', '😀', ['\x1b', 'x'], promp
 await check('an insertion keeps the caret after the grapheme it forms', '\u0301', ['\x1b[D', 'x', 'Q'], 'x\u0301Q')
 await check('Vim k keeps the display column after a wide character', 'aa\n語b', ['\x1b', 'k', 'i', 'Q'], 'aaQ')
 await check('Vim k reaches an empty first line', '\na', ['\x1b', 'k', 'i', 'Q'], '❯ Q')
+await check('Up reaches a shorter soft-wrapped row', `a ${'b'.repeat(cols - 5)}`, ['\x1b[A', 'Q'], '❯ aQ')
 
 process.exitCode = failures ? 1 : 0
