@@ -83,27 +83,34 @@ try {
     const rust = mode === 'on' && Bun.which('rust-analyzer') && Bun.which('cargo')
     const lib = join(cwd, 'src/lib.rs')
     const child = join(cwd, 'src/math.rs')
+    const negative = join(cwd, 'src/edits/mod.rs')
+    const protectedItems = 'pub fn plain() {}\n#[inline]\n// keep this with its attribute\npub fn marked() {}\n'
+    const consumer = 'pub fn call() -> i32 { sample::test(2) }\n'
     if (rust) {
-      mkdirSync(join(cwd, 'src'))
+      mkdirSync(dirname(negative), { recursive: true })
+      writeFileSync(negative, protectedItems)
       writeFileSync(join(cwd, 'rust-analyzer.toml'), 'cachePriming.enable = false\nfiles.excludeDirs = ["node_modules"]\n')
       writeFileSync(join(cwd, 'Cargo.toml'), '[package]\nname="sample"\nversion="0.1.0"\nedition="2021"\n[lib]\npath="src/lib.rs"\n')
       writeFileSync(join(cwd, 'rust-project.json'), JSON.stringify({ crates: [
         { display_name: 'sample', root_module: 'src/lib.rs', edition: '2021', deps: [], cfg: [] },
+        { display_name: 'edits', root_module: 'src/edits/mod.rs', edition: '2021', deps: [], cfg: [] },
         { display_name: 'consumer', root_module: 'src/consumer.rs', edition: '2021', deps: [{ crate: 0, name: 'sample' }], cfg: [] },
       ] }))
-      writeFileSync(join(cwd, 'src/consumer.rs'), 'pub fn call() -> i32 { sample::test(2) }\n')
+      writeFileSync(join(cwd, 'src/consumer.rs'), consumer)
       writeFileSync(lib, 'pub fn plus(x: i32) -> i32 { x + 1 }\npub fn test(a: i32) -> i32 {\n    let n = a + 3;\n    plus(n)\n}\n')
       calls.push(
         { name: 'ToolSearch', input: { query: 'select:LspCodeAction,LspMoveSymbol,LspRename' } },
         { name: 'Read', input: { file_path: lib } },
         { name: 'LspCodeAction', input: { filePath: lib, line: 3, character: 13, endCharacter: 18, refactor: 'extractFunction', newName: 'offset', apply: true } },
         { name: 'LspCodeAction', input: { filePath: lib, line: 4, character: 6, refactor: 'inline' } },
+        { name: 'Read', input: { file_path: negative } },
+        ...['match.rs', '_.rs', 'marked_item.rs'].map((file, i) => ({ name: 'LspMoveSymbol', input: { filePath: negative, line: i === 2 ? 4 : 1, character: 8, targetPath: join(dirname(negative), file), apply: true } })),
         { name: 'LspMoveSymbol', input: { filePath: lib, line: 1, character: 8, targetPath: child, apply: true } },
         { name: 'LspRename', input: { filePath: lib, line: 3, character: 8, newName: 'compute', apply: true } },
       )
     } else if (mode === 'on') noteProofSkip('prove-slow-local-runner-lsp', 'rust-analyzer or cargo is not installed')
     const go = mode === 'rows' && Bun.which('gopls') && Bun.which('go')
-    const mainGo = join(cwd, 'sample.go')
+    const mainGo = join(cwd, 'input_data.go')
     const helperGo = join(cwd, 'helper.go')
     const cacheRoot = join(scratch, mode, 'tmp')
     mkdirSync(cacheRoot)
@@ -121,6 +128,7 @@ try {
         { name: 'LspCodeAction', input: { filePath: mainGo, line: 7, character: 10, refactor: 'inline' } },
         { name: 'LspCodeAction', input: { filePath: mainGo, line: 3, character: 20, refactor: 'removeParameter', apply: true } },
         { name: 'LspRename', input: { filePath: mainGo, line: 3, character: 7, newName: 'Add', apply: true } },
+        { name: 'LspMoveSymbol', input: { filePath: mainGo, line: 3, character: 7, targetPath: join(cwd, 'target_windows.gen.go'), apply: true } },
         { name: 'LspMoveSymbol', input: { filePath: mainGo, line: 3, character: 7, targetPath: helperGo, apply: true } },
       )
     } else if (mode === 'rows') noteProofSkip('prove-slow-local-runner-lsp', 'gopls or Go is not installed')
@@ -202,17 +210,19 @@ try {
       const text = readFileSync(lib, 'utf8')
       check('Rust: named extraction applies in one call with diagnostics', text.includes('fn offset(') && text.includes('offset(a)') && result(7).includes('Post-apply diagnostics'), result(7))
       check('Rust: inline selects a single call and only previews', result(8).includes('Preview only') && !text.includes('n + 1'), result(8))
-      check('Rust: a rename across crates returns a plan for the unread caller', result(10).includes('consumer.rs') && /plan: lsp-/.test(result(10)) && text.includes('fn test('), result(10))
-      check('Rust: a child move creates the file and rewrites its caller', existsSync(child) && readFileSync(child, 'utf8').includes('fn plus(') && text.includes('mod math;') && text.includes('math::plus(n)') && result(9).includes('math.rs'), result(9))
+      check('Rust: a rename across crates returns a plan for the unread caller', /consumer\.rs — 1 edit\s+:1:\d+-1:\d+\s+test → compute/.test(result(14)) && /plan: lsp-/.test(result(14)) && text.includes('fn test(') && readFileSync(join(cwd, 'src/consumer.rs'), 'utf8') === consumer, result(14))
+      check('Rust: no keyword, wildcard or detached attribute move', [10, 11, 12].every(n => result(n).includes('Refactor refused')) && result(12).includes('attribute') && readFileSync(negative, 'utf8') === protectedItems && readdirSync(dirname(negative)).length === 1, [10, 11, 12].map(result).join(' | '))
+      check('Rust: a child move creates the file and rewrites its caller', existsSync(child) && readFileSync(child, 'utf8').includes('fn plus(') && text.includes('mod math;') && text.includes('math::plus(n)') && result(13).includes('math.rs'), result(13))
     }
     if (go) {
       const result = (n: number): string => resultOf(`call_${n}`)?.output ?? ''
       check('Go: select extraction without listing', result(8).includes('amount := a + 3') && result(8).includes('Preview only'), result(8))
       check('Go: inline uses the server call expansion', result(9).includes('n + 1'), result(9))
       check('Go: change signature and rename in another package', readFileSync(clientGo, 'utf8').includes('sample.Add(1)') && result(10).includes('Post-apply diagnostics') && result(11).includes('client/example.go'), `${result(10)} | ${result(11)}`)
+      check('Go: platform suffix before the first dot cannot change the build', result(12).includes('suffix') && !existsSync(join(cwd, 'target_windows.gen.go')) && readFileSync(mainGo, 'utf8').includes('func Test('), result(12))
       const unexpected = readdirSync(cwd).filter(path => !originalPaths.has(path) && join(cwd, path) !== helperGo)
       check('Go: no generated files outside the edit and no private index left behind', !unexpected.length && !readdirSync(cacheRoot).some(path => path.startsWith('gopls-index-')) && readFileSync(join(cwd, 'go.mod'), 'utf8') === 'module example.com/sample\n\ngo 1.22\n', unexpected.join(', '))
-      check('Go: move to a named file in package', existsSync(helperGo) && readFileSync(helperGo, 'utf8').includes('func Add(x int)') && !readFileSync(mainGo, 'utf8').includes('func Add'), result(12))
+      check('Go: move to a named file in package', existsSync(helperGo) && readFileSync(helperGo, 'utf8').includes('func Add(x int)') && !readFileSync(mainGo, 'utf8').includes('func Add'), result(13))
     }
     if (cpp) {
       const result = (n: number): string => resultOf(`call_${cppStart + n}`)?.output ?? ''
