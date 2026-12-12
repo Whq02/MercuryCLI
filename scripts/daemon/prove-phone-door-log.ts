@@ -20,7 +20,7 @@ import type { DeviceId } from '../../src/daemon/phone-door/wire/pairing.ts'
 import { faultText, readJson } from '../../src/daemon/phone-door/wire/shape.ts'
 import { seatOf } from '../../src/daemon/session-seat/state.ts'
 import { onSeatPartialRow } from '../../src/daemon/session-seat/stream.ts'
-import { readSessionTail, type SessionAskSettlementV1, type SessionAsksV1 } from '../../src/engine/connector/seatProjections.ts'
+import { publishSessionAsks, readSessionTail, type SessionAskSettlementV1, type SessionAsksV1 } from '../../src/engine/connector/seatProjections.ts'
 
 const HINT = 'a chat\'s log is made in src/daemon/phone-door/chat: records.ts reads the transcript, entries.ts turns each stored record into entries, log.ts numbers them'
 
@@ -150,7 +150,7 @@ try {
 
   const growing = join(scratch, 'growing.jsonl')
   writeFileSync(growing, '')
-  const log = openChatLog(SESSION, growing, join(scratch, 'growing-asks.jsonl'), () => [])
+  const log = openChatLog(SESSION, growing, join(scratch, 'growing-asks.jsonl'), () => ({ open: [], settled: [] }))
   const bytes = Buffer.from(whole, 'utf8')
   let drifted = ''
   for (let at = 0; at < bytes.length; at += 211) {
@@ -187,8 +187,6 @@ try {
   const ASKING = '99999999-9999-4999-8999-999999999999'
   const asking = join(scratch, 'asking.jsonl')
   const folder = join(scratch, 'door')
-  const standing = new Map<string, readonly LiveAsk[]>()
-  const asksOf = (chat: { session: string }): readonly LiveAsk[] => standing.get(chat.session) ?? []
   const joining = join(scratch, 'joining.jsonl')
   const long = join(scratch, 'long.jsonl')
   const listed = new Map([[SESSION, live], [LIVE, speaking], [JOINED, joining], [LEAVING, long], [LEFT, long], [SAID, spoken], [ASKING, asking]])
@@ -196,17 +194,28 @@ try {
     const transcript = listed.get(chat.session)
     return transcript === undefined ? null : { transcript, workspace: scratch }
   }
-  const watches = createWatches({ place, chatChanged: chat => void changed.push(chat.session), profile: id => (id === 1 ? profile : null), asksOf, folder }, lines)
+  const watches = createWatches({ place, chatChanged: chat => void changed.push(chat.session), profile: id => (id === 1 ? profile : null), folder }, lines)
   const acts = createActs({ place, profile: id => (id === 1 ? profile : null) }, lines, chat => watches.turn(chat))
-  type Told = { frames: MachineFrame[]; refused: string[]; unsent: number; close: () => void; phone: Connection }
+  type Told = { frames: MachineFrame[]; refused: string[]; unsent: number; weighed: number; close: () => void; phone: Connection }
   const phone = (device: string): Told => {
     const closing: Array<() => void> = []
     const told: Told = {
       frames: [],
       refused: [],
       unsent: 0,
+      weighed: 0,
       close: () => closing.forEach(then => then()),
-      phone: { device: device as DeviceId, life: device, tell: frame => void told.frames.push(frame), backlog: () => told.unsent, refuse: words => void told.refused.push(words), onClose: then => void closing.push(then) },
+      phone: {
+        device: device as DeviceId,
+        life: device,
+        tell: frame => void told.frames.push(frame),
+        backlog: () => {
+          told.weighed += 1
+          return told.unsent
+        },
+        refuse: words => void told.refused.push(words),
+        onClose: then => void closing.push(then),
+      },
     }
     return told
   }
@@ -268,30 +277,30 @@ try {
 
   const longHead = project(long, Infinity).length
   const quitter = phone('quitter')
+  const staying = phone('staying')
   watches.watch(quitter.phone, { kind: 'watch', chat: `1.${LEFT}` as ChatId, after: 0 })
   watches.unwatch(quitter.phone)
-  await until(() => watches.facts({ profile: 1, session: LEFT })?.head === longHead)
-  await Bun.sleep(50)
-  check('a phone that stops watching while the chat is still being read for it is sent nothing of that chat', quitter.frames.length === 0, told(quitter))
+  watches.watch(staying.phone, { kind: 'watch', chat: `1.${LEFT}` as ChatId, after: 0 })
+  await until(() => watching(staying).length === 1)
+  check('a phone that stops watching while the chat is still being read for it is sent nothing of that chat, and a phone that asked after it is served', quitter.frames.length === 0 && j(watching(staying)) === j([longHead]), `${told(quitter)} · ${told(staying)}`)
 
   const turning = phone('turning')
   turning.unsent = 2 * 1024 * 1024
   watches.watch(turning.phone, { kind: 'watch', chat: CHAT, after: 0 })
-  await Bun.sleep(50)
+  await until(() => turning.weighed > 0)
   watches.watch(turning.phone, { kind: 'watch', chat: `1.${JOINED}` as ChatId, after: 0 })
-  await Bun.sleep(50)
   turning.unsent = 0
   await until(() => watching(turning).length > 0)
-  await Bun.sleep(50)
   check('a phone that turns to another chat while its link is slow is sent the chat it turned to and nothing of the one it left', turning.frames.every(frame => 'chat' in frame && frame.chat === `1.${JOINED}`) && j(watching(turning)) === j([first.length]), told(turning))
   quitter.close()
+  staying.close()
   turning.close()
 
-  const ending = createWatches({ place, chatChanged: () => {}, profile: () => null, asksOf, folder }, lines)
+  const ending = createWatches({ place, chatChanged: () => {}, profile: () => null, folder }, lines)
   const last = phone('last')
   ending.watch(last.phone, { kind: 'watch', chat: CHAT, after: 0 })
   ending.end()
-  await Bun.sleep(100)
+  await new Promise(resolve => setImmediate(resolve))
   check('a watch that arrives as the door ends is told nothing and leaves no chat open behind it', last.frames.length === 0 && ending.facts({ profile: 1, session: SESSION }) === null, `${told(last)} · ${j(ending.facts({ profile: 1, session: SESSION }))}`)
 
   watches.unwatch(two.phone)
@@ -418,7 +427,6 @@ try {
   watches.watch(glass.phone, { kind: 'watch', chat: ASKED, after: 0 })
   await until(() => watching(glass).length === 1)
   watches.asks(asker, reading([{ id: 'ask-1', call: 'toolu_a' }]))
-  await Bun.sleep(30)
   const beforeItsCall = logOf(glass)
   appendFileSync(asking, encodeSeedTranscript([{ type: 'assistant', uuid: uuid(60), timestamp: tick(), sessionId: ASKING, message: { id: 'msg_ask', model: 'claude-opus-4-8', role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_a', name: 'Write', input: { file_path: '/tmp/held.txt', content: 'held\n' } }], stop_reason: 'tool_use', usage: USAGE } }], ASKING))
   await until(() => logOf(glass).includes('ask ask-1'))
@@ -513,26 +521,28 @@ try {
   })
   check('every receipt, sent as a frame, is read by the wire\'s own reader', unreadReceipts.length === 0, unreadReceipts.join(' | '))
 
-  standing.set(ASKING, [{ chat: ASKED, id: 'ask-7' as LiveAsk['id'], since: new Date(askedAt).toISOString(), expires: null, request: { kind: 'tool', tool_use_id: 'toolu_a', tool_name: 'Write', input: {} } }])
-  watches.asks(asker, reading([{ id: 'ask-7', call: 'toolu_a' }]))
-  await until(() => logOf(glass).at(-1) === 'ask ask-7')
+  const stillAsked = reading([{ id: 'ask-7', call: 'toolu_a' }, { id: 'ask-8', call: 'toolu_a' }])
+  watches.asks(asker, stillAsked)
+  await until(() => logOf(glass).at(-1) === 'ask ask-8')
   const held = glass.frames.filter(frame => frame.kind === 'entry')
   glass.close()
   watches.end()
 
-  const stillOpen = createWatches({ place, chatChanged: () => {}, profile: () => null, asksOf, folder }, lines)
+  const startedAgain = { place, chatChanged: () => {}, profile: (id: number) => (id === 1 ? profile : null), folder }
+  publishSessionAsks(stillAsked, daemonDir)
+  const stillOpen = createWatches(startedAgain, lines)
   const back = phone('back')
   stillOpen.watch(back.phone, { kind: 'watch', chat: ASKED, after: 0 })
   await until(() => watching(back).length === 1)
-  check('after the door starts again a chat\'s asks stand at the numbers they had, and an ask still open stays open', j(back.frames.filter(frame => frame.kind === 'entry')) === j(held), `${j(logOf(back))} where ${j(held.length)} entries stood`)
+  check('after the door starts again a chat\'s asks stand at the numbers they had, and the asks still open stay open', j(back.frames.filter(frame => frame.kind === 'entry')) === j(held), `${j(logOf(back))} where ${held.length} entries stood`)
   stillOpen.end()
 
-  standing.delete(ASKING)
-  const moved = createWatches({ place, chatChanged: () => {}, profile: () => null, asksOf, folder }, lines)
+  publishSessionAsks(reading([], [{ requestId: 'ask-7', how: 'answered', at: askedAt + 90_000, by: 'operator', allow: true }]), daemonDir)
+  const moved = createWatches(startedAgain, lines)
   const later = phone('later')
   moved.watch(later.phone, { kind: 'watch', chat: ASKED, after: 0 })
   await until(() => watching(later).length === 1)
-  check('an ask that left while the door was away is settled before the chat is served again', j(logOf(later).slice(-2)) === j(['ask ask-7', 'settled ask-7 by turn_end: deny']) && later.frames.at(-1)?.kind === 'watching' && j(later.frames.filter(frame => frame.kind === 'entry').slice(0, held.length)) === j(held), j(logOf(later).slice(-3)))
+  check('an ask that left while the door was away is settled before the chat is served again: as the terminal\'s, with its answer, when the asks file still says so, and by the turn moving on when its record is gone', j(logOf(later).slice(-4)) === j(['ask ask-7', 'ask ask-8', 'settled ask-7 by terminal: allow', 'settled ask-8 by turn_end: deny']) && later.frames.at(-1)?.kind === 'watching' && j(later.frames.filter(frame => frame.kind === 'entry').slice(0, held.length)) === j(held), j(logOf(later).slice(-5)))
   moved.end()
 } finally {
   removeScratch(scratch)

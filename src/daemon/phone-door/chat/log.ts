@@ -68,7 +68,7 @@ function settledEntry(ask: string, how: SessionAskSettlementV1 | undefined): Ent
   }
 }
 
-export function openChatLog(session: string, transcript: string, order: string, openNow: () => readonly LiveAsk[]): ChatLog {
+export function openChatLog(session: string, transcript: string, order: string, heardNow: () => AsksHeard): ChatLog {
   const projection = createProjection(session)
   const entries: Logged[] = []
   const journal = placedIn(order)
@@ -180,7 +180,7 @@ export function openChatLog(session: string, transcript: string, order: string, 
     if (caughtUp) admit()
     else {
       caughtUp = true
-      const heard = heardEarly ?? { open: openNow(), settled: [] }
+      const heard = heardEarly ?? heardNow()
       heardEarly = null
       asked(heard)
     }
