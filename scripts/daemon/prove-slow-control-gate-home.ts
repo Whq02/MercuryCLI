@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { DIST, GATE_HINT, NODE, ask, startGateDaemon, stopGateDaemon, type GateDaemon, type Reply } from '../lib/controlGateDaemon.ts'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
 import { startFixtureApi, type ScriptedTurn } from '../lib/fixtureApi.ts'
+import { noteProofSkip } from '../lib/captureDriver.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 
 const KNOCK = `async (target, out) => {
@@ -24,6 +25,8 @@ const ask = () => new Promise(done => {
   fs.writeFileSync(out, JSON.stringify({ before, records, after: await ask() }))
   return 'KNOCKED'
 }`
+
+const LEFT_BY_A_SHELL_OFF_WINDOWS = 'its row of a process a tool shell left running, cut off from its session by a shell that put it in the background and ended, is placed by the process group the shell leads, which Windows does not have. On Windows the process job of the session holds every process its shells start, and the runner row and the profile-2 rows hold that road'
 
 const LEFT = `async (target, out, go) => {
 const fs = require('node:fs'), net = require('node:net'), path = require('node:path')
@@ -106,6 +109,7 @@ try {
   const [bare, other, sibling] = await Promise.all([session(daemon.home, ['--mode', 'sovereign', 'KNOCK-HERE']), session(elsewhere, ['run', '--mode', 'sovereign', 'KNOCK-ELSEWHERE']), session(profileTwo, ['run', '--mode', 'sovereign', 'KNOCK-FAMILY'])])
   const spaced = await session(daemon.home, ['--brief', 'two words', 'run', '--mode', 'sovereign', 'KNOCK-SPACED'])
   const quoted = await session(daemon.home, ['--brief', 'say "two words"', 'run', '--mode', 'sovereign', 'KNOCK-QUOTED'])
+  if (process.platform === 'win32') noteProofSkip('control-gate-home', LEFT_BY_A_SHELL_OFF_WINDOWS)
   const leaving = process.platform === 'win32' ? null : await session(profileTwo, ['run', '--mode', 'sovereign', 'KNOCK-LEFT'])
   if (leaving !== null) {
     writeFileSync(leftGo, '')
