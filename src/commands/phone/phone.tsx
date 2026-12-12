@@ -106,18 +106,25 @@ async function standing(): Promise<string> {
   const reply = await asked({ do: 'state', look: true })
   const older = reply.ok ? reply.door.oneSwitch !== true : reply.code === 'EUNKNOWN'
   const door = reply.ok && !older ? reply.door : undefined
-  const where =
-    door?.state === 'open' && door.reach !== undefined
-      ? [`The phone’s door is on: your phone can reach Mercury at ${door.reach}.`]
-      : door?.state === 'open' && door.unreachable !== undefined
-        ? [STANDS_UNREACHED, lackWords(door.unreachable, false)]
-        : reply.ok && reply.door.state === 'open'
-          ? ['The phone’s door is open on this computer but has no Tailscale address, so no phone can reach it: type /phone on.']
-          : agreedOn(folder) && !reply.ok && !older
-            ? ['The phone’s door is on, but Mercury’s daemon is not running, so no phone can reach it now; it opens again when the daemon starts.']
-            : ['The phone’s door is off: no phone can reach Mercury.']
-  const pending = door?.state === 'closed' || (!reply.ok && !agreedOn(folder)) ? rememberedPhoneReach(folder) : null
-  if (pending) where.push(`Mercury could not confirm whether Tailscale removed ${pending}. Type /phone off again to remove it.`)
+  const on = agreedOn(folder)
+  const where: string[] = []
+  if (door?.state === 'open' && door.reach !== undefined) {
+    where.push(`The phone’s door is on: your phone can reach Mercury at ${door.reach}.`)
+  } else if (door?.state === 'open' && door.unreachable !== undefined) {
+    where.push(STANDS_UNREACHED, lackWords(door.unreachable, false))
+  } else if (reply.ok && reply.door.state === 'open') {
+    where.push('The phone’s door is open on this computer but has no Tailscale address, so no phone can reach it: type /phone on.')
+  } else if (on && door?.state === 'closed') {
+    const port = doorPort()
+    const remedy = await listensAt(port) ? `port ${port} is in use. Wait a moment; if it stays in use, free the port or change phone.port in your user settings, then type /phone on.` : 'wait a moment, then type /phone on if it has not opened.'
+    where.push(`The phone’s door is on, but this daemon has not opened it: ${remedy}`)
+  } else if (on && !reply.ok && !older) {
+    where.push('The phone’s door is on, but Mercury’s daemon is not running, so no phone can reach it now; it opens again when the daemon starts.')
+  } else {
+    where.push('The phone’s door is off: no phone can reach Mercury.')
+    const pending = !on && !older ? rememberedPhoneReach(folder) : null
+    if (pending) where.push(`Mercury could not confirm whether Tailscale removed ${pending}. Type /phone off again to remove it.`)
+  }
   return [...where, phonesWords(pairedPhonesIn(folder)), older ? OLDER_DAEMON : `${THE_WORDS}.`].join('\n')
 }
 

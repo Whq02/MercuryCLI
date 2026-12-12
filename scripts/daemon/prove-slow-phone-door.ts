@@ -1137,6 +1137,24 @@ try {
       on: (JSON.parse(fileOf(at, 'door.json') ?? '{}') as { on?: boolean }).on === true,
     })
     const offEverywhere = JSON.stringify({ state: 'closed', listens: false, on: false })
+    const occupied = net.createServer(socket => socket.destroy())
+    await new Promise<void>(ready => occupied.listen(0, '127.0.0.1', ready))
+    const occupiedPort = (occupied.address() as net.AddressInfo).port
+    try {
+      const at = join(scratch, 'held-port')
+      const folder = join(at, 'home', 'daemon', 'phone-door', 'away')
+      mkdirSync(folder, { recursive: true })
+      const target = `http://127.0.0.1:${occupiedPort}`
+      writeFileSync(join(folder, 'serve.json'), JSON.stringify({ kind: 'tcp', address: standInTailscale(at).address, target }))
+      const waiting = await idler('held-port', { phone: { port: occupiedPort, app } }, {}, [], true, { id: randomUUID(), on: true, agreedAt: new Date().toISOString(), appTakenAt: null })
+      const pending = typed('', waiting.at)
+      check('on but waiting for its port is not off or an unconfirmed removal', pending.includes('door is on') && pending.includes(`port ${occupiedPort} is in use`) && pending.includes('type /phone on') && !pending.includes('door is off') && !pending.includes('removed') && !pending.includes('/phone off again') && waiting.tailscale.calls() === 0, pending)
+      await stopGateDaemon(waiting)
+      idlers.splice(idlers.findIndex(held => held.home === waiting.home), 1)
+    } finally {
+      occupied.close()
+    }
+
     const CODE = /Pairing code: ([0-9A-Z]{4}) ([0-9A-Z]{4}) ([0-9A-Z]{4}) — it works once, for the next (\d+) minutes\./
     const codeIn = (said: string, minutes = 10): string => (CODE.exec(said)?.[4] === String(minutes) ? (CODE.exec(said)?.slice(1, 4) ?? []) : []).join('')
     const AGAIN = 'then type /phone on again.\nNothing was turned on.'
