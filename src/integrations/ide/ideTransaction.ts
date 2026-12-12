@@ -560,7 +560,7 @@ function covers(failure: TxStep, pass: TxStep): boolean {
   const green = next.tests
   if (!tests || !green) return !tests && prior.command === next.command
   if (tests.framework !== green.framework || green.failed.length || !containsCases(green.passed, tests.failed)) return false
-  const namesOnly = tests.framework === 'node-test' || tests.framework === 'cargo'
+  const namesOnly = tests.framework === 'cargo'
   if (!green.all && (tests.all || (namesOnly && prior.command !== next.command))) return false
   if (!tests.complete || tests.failed.length === 0) return prior.command === next.command
   if (!green.complete) return false

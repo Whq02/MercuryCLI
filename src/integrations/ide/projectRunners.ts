@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process'
 import { settleChildRun } from './childSettle.js'
 import { subprocessEnv } from '../../platform/processes/subprocessEnv.js'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import * as path from 'node:path'
 import { getCwd } from '../../platform/files/cwd.js'
@@ -405,6 +405,32 @@ function runnerNoMatchWords(runner: RunnerFramework, out: string): string | unde
   return words.length === 0 ? undefined : words.slice(0, 2).join(' · ')
 }
 
+const NODE_CASE_REPORTER = `data:text/javascript,${encodeURIComponent(`export default async function* (source) {
+  for await (const { type, data } of source) {
+    if ((type !== 'test:pass' && type !== 'test:fail') || data.skip || data.todo || data.details?.type === 'suite') continue
+    yield JSON.stringify([type, data.file, data.fullName ?? data.name]) + '\\n'
+  }
+}`)}`
+
+function nodeCaseIds(root: string, file: string): { passedIds: string[]; failedIds: string[] } {
+  const passedIds: string[] = []
+  const failedIds: string[] = []
+  try {
+    if (statSync(file).size > MAX_OUTPUT_BYTES) return { passedIds, failedIds }
+    for (const line of readFileSync(file, 'utf8').split('\n')) {
+      if (!line) continue
+      const row: unknown = JSON.parse(line)
+      if (!Array.isArray(row) || typeof row[1] !== 'string' || typeof row[2] !== 'string') continue
+      const id = `${relIfUnder(root, row[1])}::${row[2]}`
+      if (row[0] === 'test:pass') passedIds.push(id)
+      if (row[0] === 'test:fail') failedIds.push(id)
+    }
+  } catch (error) {
+    passedOver(error)
+  }
+  return { passedIds, failedIds }
+}
+
 function reporterFileFlag(runner: RunnerFramework): string | null {
   switch (runner) {
     case 'vitest':
@@ -785,9 +811,13 @@ export async function runRunnerProfile(
     argv = [process.execPath, entry, ...argv.slice(1)]
   }
 
-  const reporterDir = profile.kind === 'test' && reporterFileFlag(profile.runner) !== null ? mkdtempSync(path.join(tmpdir(), 'mercury-runner-report-')) : null
+  const nodeCases = profile.runner === 'node-test' && opts.provenance?.cases !== undefined && argv.includes('--test-reporter')
+  const reporterDir = profile.kind === 'test' && (nodeCases || reporterFileFlag(profile.runner) !== null) ? mkdtempSync(path.join(tmpdir(), 'mercury-runner-report-')) : null
   const reporterFile = reporterDir !== null ? path.join(reporterDir, 'report.json') : null
-  if (reporterFile !== null) argv.push(`${reporterFileFlag(profile.runner)}${reporterFile}`)
+  if (reporterFile !== null && !nodeCases) argv.push(`${reporterFileFlag(profile.runner)}${reporterFile}`)
+  const args = argv.slice(1)
+  if (nodeCases && reporterFile) args.splice(args.indexOf('--test-reporter') + 2, 0,
+    '--test-reporter-destination', 'stdout', '--test-reporter', NODE_CASE_REPORTER, '--test-reporter-destination', reporterFile)
 
   const stamp = await testRunStamp(opts.provenance, profile.root)
   const startedAt = Date.now()
@@ -803,7 +833,7 @@ export async function runRunnerProfile(
     let tailBytes = 0
     let droppedBytes = 0
     let lineCount = 0
-    const child = spawn(bin, argv.slice(1), {
+    const child = spawn(bin, args, {
       windowsHide: true,
       cwd: profile.root,
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -857,7 +887,8 @@ export async function runRunnerProfile(
   })()
 
   const combined = result.combined
-  const reporter = readReporter(profile, reporterFile, combined)
+  const reporter = readReporter(profile, nodeCases ? null : reporterFile, combined)
+  const identities = nodeCases && reporterFile ? nodeCaseIds(profile.root, reporterFile) : reporter
   if (reporterDir !== null) rmSync(reporterDir, { recursive: true, force: true })
   const parsed: { counts: TestRunRecord['counts'] | null; failures: string[] } =
     reporter ??
@@ -886,17 +917,8 @@ export async function runRunnerProfile(
 
   const runFailed = result.code !== 0 || Boolean(result.errMsg)
   if (opts.provenance?.cases && !noMatch) {
-    if (reporter) opts.provenance.cases(reporter.passedIds, reporter.failedIds)
-    else if (profile.runner === 'node-test') {
-      const passed: string[] = []
-      const failed: string[] = []
-      for (const row of combined.matchAll(/^\s*(not )?ok \d+ - (.+?)(?: #(.*))?$/gm)) {
-        if (/^\s*(?:skip|todo)\b/i.test(row[3] ?? '')) continue
-        const sink = row[1] ? failed : passed
-        sink.push(row[2]!.trim())
-      }
-      opts.provenance.cases(passed, failed)
-    } else if (profile.runner === 'cargo') {
+    if (identities) opts.provenance.cases(identities.passedIds, identities.failedIds)
+    else if (profile.runner === 'cargo') {
       opts.provenance.cases([...combined.matchAll(/^test (\S+) \.\.\. ok$/gm)].map(m => m[1]!), parsed.failures)
     }
   }
