@@ -269,10 +269,10 @@ function findBlockTailStart(text: string, minIndex: number, budget: number): num
   const rawStart = Math.max(minIndex, text.length - budget)
   if (rawStart >= text.length) return text.length
   const graphemeStart = Math.max(minIndex, text.length - sliceTailAtGrapheme(text, text.length - rawStart).length)
-  const newlineCap = Math.min(text.length, graphemeStart + Math.floor(budget * 0.5))
+  const newlineCap = Math.min(text.length, rawStart + Math.floor(budget * 0.5))
   const nl = text.indexOf('\n', graphemeStart)
   if (nl !== -1 && nl < newlineCap) return nl + 1
-  return snapWordStart(text, graphemeStart, graphemeStart + Math.floor(budget * 0.25))
+  return snapWordStart(text, graphemeStart, rawStart + Math.floor(budget * 0.25))
 }
 
 function labelsOnCutLines(lines: string[], limit: number): string[] {
