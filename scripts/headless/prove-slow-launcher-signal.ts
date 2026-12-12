@@ -138,11 +138,12 @@ async function killOnWindows(): Promise<never> {
   if (launcher.state !== 'built') skipProof('launcher-signal', `KILL: ${launcher.skip}`)
   const { stageInstall } = await import('../lib/stagedInstall.ts')
   const { shellTreeChain, shellTreeWords, windowsProcessesNaming, windowsProcessesNamingUntil } = await import('../lib/toolShellTree.ts')
-  const { environmentOf } = await import('../lib/windowsJobs.ts')
+  const { environmentOf, jobHandlesOf } = await import('../lib/windowsJobs.ts')
   const { cmdLauncher, parseEnginesNode, ps1Launcher } = (await import('../release/launcherTemplates.mjs')) as { cmdLauncher: (policy: unknown) => string; parseEnginesNode: (range: string | undefined) => unknown; ps1Launcher: (policy: unknown) => string }
   const { engines } = JSON.parse(readFileSync(join(import.meta.dir, '..', '..', 'package.json'), 'utf8')) as { engines?: { node?: string } }
   const ends = 'preflight in src/boot/entrypoints/preflight.ts must end the run with each process MERCURY_WAITED_BY names (endWithWaiters in src/platform/processes/holdSessionJob.ts, job_end_with in native/crates/napi/src/job.rs), and each launcher must add itself there (name_the_waiter in native/windows-launcher/src/windows.rs; in scripts/release/launcherTemplates.mjs a version’s mercury.cmd adds its cmd.exe as parent and its mercury.ps1 the PowerShell it runs in)'
   const unhanded = 'preflight in src/boot/entrypoints/preflight.ts must delete MERCURY_WAITED_BY from the environment before the run starts anything'
+  const givesBack = 'endWithWaiters in src/platform/processes/holdSessionJob.ts must give each job back at the run’s own end (jobGiveBack, give_back in native/crates/napi/src/job.rs): the kill-on-close mark taken off, the waiter’s copy closed, then its own'
   const handed = (read: { variables: string[] } | { unread: string }): string | null => ('unread' in read ? read.unread : (read.variables.find(variable => variable.toUpperCase().startsWith('MERCURY_WAITED_BY=')) ?? null))
   const work = realpathSync(mkdtempSync(join(tmpdir(), 'launcher-signal-')))
   const stage = (name: string) => {
@@ -192,6 +193,35 @@ async function killOnWindows(): Promise<never> {
     } finally {
       if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
       await api.close()
+    }
+  }
+  const shellRoad = async (road: string, staged: ReturnType<typeof stage>, shell: string, args: string[], line: (i: number) => string): Promise<void> => {
+    const commands = 50
+    const child = spawn(shell, args, { cwd: join(staged.home, 'project'), env: envOf(staged, 'http://127.0.0.1:9'), windowsHide: true })
+    let out = ''
+    child.stdout.on('data', d => { out += String(d) })
+    child.stderr.on('data', d => { out += String(d) })
+    const jobs = (): number | string => {
+      const read = jobHandlesOf(child.pid!)
+      return 'unread' in read ? read.unread : read.jobs
+    }
+    const finished = async (i: number): Promise<boolean> => {
+      for (const deadline = Date.now() + 60_000; Date.now() < deadline; await Bun.sleep(20)) if (out.includes(`###DONE ${i}.`)) return true
+      return false
+    }
+    try {
+      const before = jobs()
+      let ended = true
+      for (let i = 1; i <= commands && ended; i++) {
+        child.stdin.write(`${line(i)}\r\n`)
+        ended = await finished(i)
+      }
+      const after = jobs()
+      check(`a command that ends by itself leaves no job in the shell that started it (${road}, ${commands} times daemon status): ${before} before, ${after} after`, ended && typeof before === 'number' && after === before, ended ? `${after} jobs in the shell after, ${before} before — ${givesBack}` : `a command did not finish within 60 s: ${out.trim().slice(-300)}`)
+    } finally {
+      child.stdin.end('exit\r\n')
+      for (const deadline = Date.now() + 10_000; child.exitCode === null && Date.now() < deadline; await Bun.sleep(100)) { }
+      if (child.exitCode === null) child.kill()
     }
   }
   const windowRoad = async (): Promise<void> => {
@@ -274,6 +304,12 @@ async function killOnWindows(): Promise<never> {
     const powershell = stage('powershell')
     writeFileSync(join(powershell.version, 'mercury.ps1'), ps1Launcher(parseEnginesNode(engines?.node)))
     await killRoad('a version’s mercury.ps1, in the PowerShell that runs it', powershell, join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), open, ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', join(powershell.version, 'mercury.ps1')])
+
+    const shells = stage('shells')
+    writeFileSync(join(shells.version, 'mercury.ps1'), ps1Launcher(parseEnginesNode(engines?.node)))
+    writeFileSync(join(shells.version, 'mercury.cmd'), cmdLauncher(parseEnginesNode(engines?.node)))
+    await shellRoad('a version’s mercury.ps1, in one PowerShell', shells, join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', '-'], i => `& '${join(shells.version, 'mercury.ps1')}' daemon status *> $null; Write-Output "###DONE ${i}."`)
+    await shellRoad('a version’s mercury.cmd, in one cmd.exe', shells, process.env.ComSpec ?? 'C:\\Windows\\System32\\cmd.exe', ['/d', '/q'], i => `call "${join(shells.version, 'mercury.cmd')}" daemon status >nul 2>&1 & echo ###DONE ${i}.`)
 
     await windowRoad()
   } finally {

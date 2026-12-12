@@ -128,25 +128,61 @@ export function plantName(name: string): Handle {
 }
 
 type Held = { value: bigint; access: number }
+type HandleRow = { object: bigint; pid: bigint; value: bigint; access: number; type: number }
+
+function systemHandles(): { count: number; entry: (index: number) => HandleRow } | { unread: string } {
+  let size = 1 << 22
+  let table = Buffer.alloc(size)
+  const needed = Buffer.alloc(4)
+  for (let status = ntdll.symbols.NtQuerySystemInformation(SYSTEM_EXTENDED_HANDLE_INFORMATION, at(table), size, at(needed)); status !== 0; status = ntdll.symbols.NtQuerySystemInformation(SYSTEM_EXTENDED_HANDLE_INFORMATION, at(table), size, at(needed))) {
+    if (status !== STATUS_INFO_LENGTH_MISMATCH) return { unread: `NtQuerySystemInformation answered ${(status >>> 0).toString(16)}` }
+    size = Math.max(size * 2, needed.readUInt32LE(0) + (1 << 16))
+    table = Buffer.alloc(size)
+  }
+  return {
+    count: Number(table.readBigUInt64LE(0)),
+    entry: index => {
+      const base = 16 + index * 40
+      return { object: table.readBigUInt64LE(base), pid: table.readBigUInt64LE(base + 8), value: table.readBigUInt64LE(base + 16), access: table.readUInt32LE(base + 24), type: table.readUInt16LE(base + 30) }
+    },
+  }
+}
+
+export function jobHandlesOf(pid: number): { jobs: number; all: number } | { unread: string } {
+  const mine = k.CreateJobObjectW(null, null)
+  if (mine === 0n) return { unread: `no job was made to learn which handles are jobs (error ${k.GetLastError()})` }
+  try {
+    const table = systemHandles()
+    if ('unread' in table) return table
+    const own = BigInt(k.GetCurrentProcessId())
+    let job = -1
+    for (let index = 0; index < table.count && job < 0; index++) {
+      const row = table.entry(index)
+      if (row.pid === own && row.value === mine) job = row.type
+    }
+    if (job < 0) return { unread: 'the system did not show the type of a job' }
+    let jobs = 0
+    let all = 0
+    for (let index = 0; index < table.count; index++) {
+      const row = table.entry(index)
+      if (row.pid !== BigInt(pid)) continue
+      all++
+      if (row.type === job) jobs++
+    }
+    return { jobs, all }
+  } finally {
+    close(mine)
+  }
+}
 
 function handlesTo(name: string, pid: number): { held: Held[] } | { unread: string } {
   const mine = k.OpenJobObjectW(JOB_OBJECT_QUERY | SYNCHRONIZE, 0, at(local(name)))
   if (mine === 0n) return { unread: `the job ${name} did not open (error ${k.GetLastError()})` }
   try {
-    let size = 1 << 22
-    let table = Buffer.alloc(size)
-    const needed = Buffer.alloc(4)
-    for (let status = ntdll.symbols.NtQuerySystemInformation(SYSTEM_EXTENDED_HANDLE_INFORMATION, at(table), size, at(needed)); status !== 0; status = ntdll.symbols.NtQuerySystemInformation(SYSTEM_EXTENDED_HANDLE_INFORMATION, at(table), size, at(needed))) {
-      if (status !== STATUS_INFO_LENGTH_MISMATCH) return { unread: `NtQuerySystemInformation answered ${(status >>> 0).toString(16)}` }
-      size = Math.max(size * 2, needed.readUInt32LE(0) + (1 << 16))
-      table = Buffer.alloc(size)
-    }
-    const count = Number(table.readBigUInt64LE(0))
+    const table = systemHandles()
+    if ('unread' in table) return table
+    const { count, entry } = table
     const own = BigInt(k.GetCurrentProcessId())
-    const entry = (index: number): { object: bigint; pid: bigint; value: bigint; access: number } => {
-      const base = 16 + index * 40
-      return { object: table.readBigUInt64LE(base), pid: table.readBigUInt64LE(base + 8), value: table.readBigUInt64LE(base + 16), access: table.readUInt32LE(base + 24) }
-    }
     let object = 0n
     for (let index = 0; index < count && object === 0n; index++) {
       const row = entry(index)
