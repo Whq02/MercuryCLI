@@ -139,6 +139,8 @@ function lineCountOf(text: string): number {
   return text.endsWith('\n') ? nl : nl + 1
 }
 
+const LINK_CONTROL = /^(?:\u001b\]|\u009d)8;[^;]*;([\s\S]*?)(?:\u0007|\u001b\\|\u009c)$/
+
 function safeEdge(text: string, index: number, side: 'head' | 'tail'): number {
   const snap = (at: number): number => side === 'head'
     ? sliceHeadAtGrapheme(text, at).length
@@ -149,7 +151,7 @@ function safeEdge(text: string, index: number, side: 'head' | 'tail'): number {
   for (const match of text.matchAll(ansiRegex())) {
     const start: number = linkStart ?? match.index
     if (start >= edge) break
-    const link = /^(?:\u001b\]|\u009d)8;[^;]*;([\s\S]*?)(?:\u0007|\u001b\\|\u009c)$/.exec(match[0])
+    const link = LINK_CONTROL.exec(match[0])
     if (link?.[1]) {
       linkStart = start
       continue
@@ -273,20 +275,57 @@ function findBlockTailStart(text: string, minIndex: number, budget: number): num
   return snapWordStart(text, graphemeStart, graphemeStart + Math.floor(budget * 0.25))
 }
 
+function labelsOnCutLines(lines: string[], limit: number): string[] {
+  if (!lines.some(line => line.length > limit)) return lines
+  const plain = lines.slice()
+  let open: { index: number; start: number; length: number; cut: boolean } | undefined
+  for (const [index, line] of lines.entries()) {
+    if (open && line.length > limit) open.cut = true
+    if (!/[\u001b\u009d]/.test(line)) continue
+    for (const control of line.matchAll(ansiRegex())) {
+      const link = LINK_CONTROL.exec(control[0])
+      if (!link) continue
+      const start = control.index - (line.length - plain[index]!.length)
+      if (link[1]) {
+        open = { index, start, length: control[0].length, cut: line.length > limit }
+        continue
+      }
+      if (open?.cut) {
+        const last = plain[index]!
+        plain[index] = last.slice(0, start) + last.slice(start + control[0].length)
+        const first = plain[open.index]!
+        plain[open.index] = first.slice(0, open.start) + first.slice(open.start + open.length)
+      }
+      open = undefined
+    }
+  }
+  return plain
+}
+
+export function cutLinesForModel(lines: string[], maxChars: number, road: (index: number) => string | undefined): string[] {
+  return labelsOnCutLines(lines, maxChars).map((line, index) => {
+    const source = lines[index]!
+    if (source.length <= maxChars && line === source) return line
+    return lineModeCut(source, { maxChars, noun: 'line', road: road(index) }, line).text
+  })
+}
+
 function clampLinesInBlock(text: string, maxLineChars: number | undefined) {
   let omittedChars = 0
   let omittedBytes = 0
   let firstClampedLine: number | undefined
   if (maxLineChars !== undefined && maxLineChars > 0 && text.length > maxLineChars) {
-    const lines = text.split('\n').map((line, index) => {
-      if (line.length <= maxLineChars) return line
+    const raw = text.split('\n')
+    const lines = labelsOnCutLines(raw, maxLineChars).map((line, index) => {
+      const source = raw[index]!
+      if (line.length <= maxLineChars && line === source) return line
       const notice = (n: number) => formatCutMarker({ omitted: `${n.toLocaleString('en-US')} chars` })
-      const room = Math.max(0, maxLineChars - notice(line.length).length - 1)
+      const room = Math.max(0, maxLineChars - notice(source.length).length - 1)
       const end = safeEdge(line, snapWordEnd(line, room, 0.7), 'head')
-      const omitted = line.length - end
+      const omitted = source.length - end
       firstClampedLine ??= index
       omittedChars += omitted
-      omittedBytes += Buffer.byteLength(line.slice(end))
+      omittedBytes += Buffer.byteLength(source) - Buffer.byteLength(line.slice(0, end))
       const marker = notice(omitted)
       if (end === 0) return marker.length <= maxLineChars ? marker : '…'
       return `${line.slice(0, end)} ${marker}`
@@ -307,9 +346,9 @@ function omittedLabel(info: CutPointInfo, useBytes: boolean): string {
   return info.omittedLines > 1 ? `${sizePart} (${info.omittedLines.toLocaleString('en-US')} lines)` : sizePart
 }
 
-function lineModeCut(text: string, options: CutForModelOptions): CutForModelResult {
+function lineModeCut(text: string, options: CutForModelOptions, visible = labelsOnCutLines([text], options.maxChars)[0]!): CutForModelResult {
   const totalLines = lineCountOf(text)
-  if (text.length <= options.maxChars) {
+  if (text.length <= options.maxChars && text === visible) {
     return {
       text,
       head: text,
@@ -325,14 +364,14 @@ function lineModeCut(text: string, options: CutForModelOptions): CutForModelResu
       marker: '',
     }
   }
-  const candidate = text.slice(0, snapSentenceOrWordEnd(text, options.maxChars)).trimEnd()
-  const end = safeEdge(text, candidate.length, 'head')
-  const head = text.slice(0, end)
+  const candidate = visible.slice(0, snapSentenceOrWordEnd(visible, options.maxChars)).trimEnd()
+  const end = safeEdge(visible, candidate.length, 'head')
+  const head = visible.slice(0, end)
   const omittedChars = text.length - head.length
   const omittedBytes =
     options.totalBytes !== undefined
       ? Math.max(0, options.totalBytes - Buffer.byteLength(head, 'utf8'))
-      : Buffer.byteLength(text.slice(head.length), 'utf8')
+      : Buffer.byteLength(text) - Buffer.byteLength(head)
   const info: CutPointInfo = {
     headEndIndex: end,
     tailStartIndex: text.length,

@@ -94,7 +94,11 @@ async function testShellAndReadAndMonitor(): Promise<void> {
   const longLineFile = join(work, 'longline.txt')
   const wholeEdges = ['-\u0301x', '\x1b[m', '\x1b]8;;u\x07label\x1b]8;;\x07']
   const prefix = 'x'.repeat(1998)
-  writeFileSync(longLineFile, `prefix_${'token '.repeat(580)}TAIL_LOSSLESS_MARKER\n${wholeEdges.map(edge => prefix + edge).join('\n')}\n`)
+  const open = '\x1b]8;;u\x07'
+  const close = '\x1b]8;;\x07'
+  const label = 'y'.repeat(2001)
+  const linked = `${open}first\n${label}${close}\n${open}${label}\nlast${close}`
+  writeFileSync(longLineFile, `prefix_${'token '.repeat(580)}TAIL_LOSSLESS_MARKER\n${wholeEdges.map(edge => prefix + edge).join('\n')}\n${linked}\n`)
 
   const readBg50k: ScriptedTurn = { kind: 'tool_use', id: 'read-bg-50k', name: 'Read', input: { file_path: '' }, whenSaid: 'STEP_READ_BG_50K' }
   const readFgFail: ScriptedTurn = { kind: 'tool_use', id: 'read-fg-fail', name: 'Read', input: { file_path: '' }, whenSaid: 'STEP_READ_FG_FAIL' }
@@ -194,7 +198,9 @@ async function testShellAndReadAndMonitor(): Promise<void> {
       const rdLong = results.get('rd-long') ?? ''
       const losslessRead = parseReadCall(rdLong)
       check('Read per-line 2,000-char clip names exact lossless Read(offset, limit: 1, lossless: true)', rdLong.includes('[… ') && losslessRead !== null && losslessRead.lossless === true && losslessRead.offset === 1 && losslessRead.limit === 1, rdLong.slice(-260))
-      check('Read keeps combining marks, terminal codes and linked text whole at the line limit', wholeEdges.every((_, i) => rdLong.includes(`${i + 2}\t${prefix} [… `)), rdLong.split('\n').map(line => line.slice(1990, 2050)).join(' | '))
+      const shortLines = rdLong.split('\n')
+      check('Read keeps combining marks and terminal codes whole at the line limit', shortLines[1]?.startsWith(`2\t${prefix} [… `) === true && shortLines[2]?.startsWith(`3\t${prefix} [… `) === true, shortLines.map(line => line.slice(1990, 2050)).join(' | '))
+      check('Read keeps plain label text at both ends of a link crossing the line limit', !rdLong.includes('\x1b') && rdLong.includes(`4\t${prefix}la [… `) && rdLong.includes(`5\tfirst [… ${open.length} chars omitted`) && rdLong.includes(`8\tlast [… ${close.length} chars omitted`) && shortLines.slice(4, 8).every((line, i) => parseReadCall(line)?.offset === 5 + i), shortLines.slice(3, 8).map(line => line.slice(0, 45)).join(' | '))
 
       if (bg50kRead) {
         readBg50k.input = bg50kRead

@@ -1,6 +1,6 @@
 import { addAnchoredLineNumbers, formatLineAnchor } from '../../engines/change-transaction/lineAnchors.js'
 import { addLineNumbers } from '../../../platform/files/file.js'
-import { cutForModel, readFileCall } from '../../../platform/text/cutOutput.js'
+import { cutLinesForModel, readFileCall } from '../../../platform/text/cutOutput.js'
 import { RESULT_ROOM_WORDS } from '../../../engine/run/resultRoom.js'
 import type { OverCapNote, TextFile } from './schema.js'
 
@@ -15,19 +15,12 @@ export function numberedReadContent(content: string, startLine: number, anchored
     ? addAnchoredLineNumbers({ content, startLine })
     : addLineNumbers({ content, startLine })
   if (lossless) return numbered
-  return numbered.split('\n').map((line, idx) => {
-    const match = /^(\d+(?:#[0-9a-f]+)?\t)([\s\S]*)$/.exec(line)
-    if (!match || match[2]!.length <= MAX_DISPLAY_LINE_CHARS) return line
-    const raw = match[2]!
-    const lineNum = startLine + idx
-    const cut = cutForModel(raw, {
-      mode: 'line',
-      maxChars: MAX_DISPLAY_LINE_CHARS,
-      noun: 'line',
-      road: filePath === undefined ? undefined : readFileCall(filePath, { offset: lineNum, limit: 1, lossless: true }),
-    })
-    return `${match[1]}${cut.text}`
-  }).join('\n')
+  const lines = numbered.split('\n')
+  const raw = lines.map(line => line.slice(line.indexOf('\t') + 1))
+  const clipped = cutLinesForModel(raw, MAX_DISPLAY_LINE_CHARS, index => filePath === undefined
+    ? undefined
+    : readFileCall(filePath, { offset: startLine + index, limit: 1, lossless: true }))
+  return lines.map((line, index) => line.slice(0, line.indexOf('\t') + 1) + clipped[index]!).join('\n')
 }
 
 export function numberedWindow(file: TextFile, anchored: boolean): string {
