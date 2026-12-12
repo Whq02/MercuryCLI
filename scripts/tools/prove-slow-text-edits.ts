@@ -151,5 +151,17 @@ function check(label: string, ok: boolean, detail = ''): void {
   check('a CRLF append adds one terminated row to a CRLF file', !added?.refused && disk(notes) === 'a\r\nb\r\n', added?.said)
 }
 
+{
+  const fenced = file('fenced.md', '\ufeff```\n#\n```\n#\n## deep\n# next')
+  const first = file('first.md', '\ufeff#')
+  const separator = file('example.md', '~~~\u2028\n#')
+  const section = (path: string) => edit(path, { section: '#', new_string: 't' })
+  const [, [later, top, inside]] = await toolVerdicts([
+    { calls: [fenced, first, separator].map(read) },
+    { calls: [fenced, first, separator].map(section) },
+  ], settings)
+  check('section replacement keeps a leading byte-order mark and skips fenced headings', disk(fenced) === '\ufeff```\n#\n```\nt\n# next' && disk(first) === '\ufefft' && !!inside?.refused && disk(separator) === '~~~\u2028\n#', `${later?.said} ${top?.said} ${inside?.said}`)
+}
+
 console.log(`text edits: ${failures} failed`)
 process.exit(failures ? 1 : 0)

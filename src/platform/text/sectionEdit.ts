@@ -8,14 +8,14 @@ type SectionPlan =
 const HEADING = /^ {0,3}(#{1,6})(?:[\t ]+|$)/
 
 export function sectionHeadings(content: string): { line: number; level: number; heading: string }[] {
-  const rows = content.split('\n')
+  const rows = content.replace(/^\uFEFF/, '').split('\n')
   const headings: { line: number; level: number; heading: string }[] = []
   let fence: { char: string; length: number } | null = null
   let paragraphStart: number | null = null
   rows.forEach((text, index) => {
-    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(text)
+    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/s.exec(text)
     if (fence !== null) {
-      if (marker && marker[1]![0] === fence.char && marker[1]!.length >= fence.length && marker[2]!.trim() === '') fence = null
+      if (marker && marker[1]![0] === fence.char && marker[1]!.length >= fence.length && /^[ \t]*$/.test(marker[2]!)) fence = null
       paragraphStart = null
       return
     }
@@ -82,7 +82,8 @@ export function planSectionEdit(
   const found = findSection(content, heading)
   if (!found.ok) return found
   const hadTrailingNL = content.endsWith('\n')
-  const lines = content.split('\n')
+  const bom = content.startsWith('\uFEFF') ? '\uFEFF' : ''
+  const lines = content.slice(bom.length).split('\n')
   if (hadTrailingNL) lines.pop()
   const sectionLines = lines.slice(found.start - 1, found.end)
   const sectionText = sectionLines.join('\n')
@@ -105,5 +106,5 @@ export function planSectionEdit(
     lines.splice(last, 0, ...additions)
   }
   const updated = lines.length === 0 ? '' : lines.join('\n') + (hadTrailingNL ? '\n' : '')
-  return { ok: true, updated, start: found.start, end: found.end, sectionText, endingChange }
+  return { ok: true, updated: bom + updated, start: found.start, end: found.end, sectionText, endingChange }
 }
