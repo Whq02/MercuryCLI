@@ -1,6 +1,6 @@
 # Your phone
 
-`/phone` makes your phone a second window onto the sessions on this
+`/phone on` makes your phone a second window onto the sessions on this
 computer. From the Mercury app on your phone you can see your chats, read what
 each one is doing, say a line into one, start a new one and answer what a
 session asks, while this computer does the work. A chat you begin or speak
@@ -16,8 +16,9 @@ into from the phone keeps working with no window open here.
   phone can reach (<https://login.tailscale.com/admin/dns>).
 - **The phone app's built files**, named in your user settings:
   `"phone": { "app": "<the folder of the phone app's built files>" }`.
-  `/phone on` copies that folder and the door serves the copy. Type
-  `/phone on` again after you rebuild the app.
+  The folder must contain `index.html` and `install.html`. `/phone on` copies
+  it and serves the copy. After a rebuild, type `/phone on` again. If either
+  page is missing, Mercury keeps the previous copy.
 
 The door listens on this computer at port 4126; `"phone": { "port": … }` in
 your user settings moves it.
@@ -37,23 +38,26 @@ disappears. It also stays out of the way on Windows.
 
 ## The four words
 
-`/phone` alone changes nothing. It says whether the door is on and, asking
-Tailscale at that moment, which address it publishes. It says when Mercury
-has answered there, lists the paired phones and names the four words.
+`/phone` alone tells you whether the door is on, which address Tailscale
+publishes for it and whether Mercury has answered there. It lists the paired
+phones and the four commands below. It does not change your settings or
+issue a pairing code.
 
-**`/phone on`** turns on everything a phone needs in one go: Mercury's
-daemon, the door, and a private https address for this computer in your
-Tailscale network that points at the door. Only devices signed in to your
-Tailscale can open that address. When it is on, `/phone on` says the address,
-opens the set-up page in your browser, and shows a pairing code in groups of
-four. The code works once, for 10 minutes. You can type it on a phone that
-cannot scan the page. While the door is on and a phone is paired, Mercury's
-daemon stays up after the last window closes.
+**`/phone on`** starts Mercury's daemon if needed, opens the door and asks
+Tailscale to publish a private HTTPS address for it. Mercury checks that
+address from this computer before saying it is ready.
 
-Mercury checks the private address from this computer. The first time,
-Tailscale may need a minute to get a certificate. If the address is published
-but not answering yet, leave the door on. Mercury checks again until it gets
-an answer. Type `/phone` to check now.
+The first time, Tailscale may need a minute to get a certificate. If the
+address is published but not yet answering, **leave the door on**. Mercury
+checks again in the background. Type `/phone` to see what it knows now.
+Once Mercury gets an answer, the next `/phone` says so. You don't need to
+turn the door off and on again.
+
+Mercury opens the set-up page in your browser or gives you a link to open
+on this computer. It also shows a pairing code in groups of four. If you
+can't scan the page, enter the code on your phone. It works once, for 10
+minutes. While the door is on and a phone is paired, Mercury's daemon stays
+up after the last window closes.
 
 **Pair the phone once.** Open the private address in any browser on that
 phone or from its Home Screen. Tailscale tells Mercury which device is
@@ -61,6 +65,10 @@ connecting, so you need no second code and need not change your default
 browser. Another device needs its own code. If you remove a phone from
 Tailscale and add it again, it is a new device. If a paired phone forwards
 another machine's traffic to Mercury, that machine can use the phone's place.
+
+If the phone connects with a different Tailscale account, it says:
+
+> This address is for the computer owner’s devices. Sign this device in to the same Tailscale account as the computer, then open the address again.
 
 If you paired with an earlier version, type `/phone on` once on this
 computer, then open the address in the browser you paired before. Mercury
@@ -70,11 +78,9 @@ phone yet. If Mercury says the earlier address still works but could not
 be upgraded, each browser still needs its own code. A browser on this
 computer keeps its own pairing.
 
-`/phone on` never turns off a door that is already on. Typed again (to take a
-rebuilt app, say) while Tailscale cannot be reached, it says that your phone
-cannot reach Mercury right now, why, and what to do; the door, its paired
-phones and every chat it holds stay as they were, and the app's files are
-taken anew.
+If you type `/phone on` again while Tailscale is unavailable, an open door
+stays open. Mercury keeps the pairings and the chats the phone holds. It can
+still take a new copy of the app.
 
 The first time, before anything is turned on, a card asks you. It says what
 turning it on does, and that the name of this computer's Tailscale address
@@ -82,18 +88,26 @@ turning it on does, and that the name of this computer's Tailscale address
 name of every https address is. Press `y` or Enter to turn it on, `n` or Esc
 to leave everything off. The card is not shown again once you have said yes.
 
-**`/phone off`** turns the door off and takes its Tailscale address off. If a
-chat the phone was holding still had work running and no window is open on
-its project, `/phone off` stops it and names it; what it had done is kept.
-If Tailscale leaves the address published, it points at a closed door.
-Type `/phone off` again to remove it, or `/phone on` to use it again.
-If you moved your Mercury home, `/phone on` can reuse the address that still
-points to this door. `/phone off` can take it down when the port is free.
+**`/phone off`** closes the door and takes down its private address. Normally
+Mercury says “The phone’s door is closed.” This does not unpair your phone.
+If a chat the phone holds still has work running and no window is open on
+its project, Mercury stops the work and names the chat. It keeps what the
+chat has done.
 
-**`/phone pair`** makes a new pairing code and opens the set-up page again
-with it. The code from before stops working. If your phone cannot reach
-Mercury at that moment, it says so and to type `/phone on` to see what is
-missing. With the door off it says to type `/phone on` first.
+If Tailscale can't take down Mercury's address right away, the door is closed
+on this computer. Mercury tells you what remains. You can type `/phone off`
+again, or let the daemon finish the request the next time it starts.
+
+If you moved your Mercury home, `/phone on` can reuse a private address that
+still points to this door. If the port is free, `/phone off` takes down that
+old address and says so. If another program answers there, Mercury tells you
+it left the address alone. `/phone off` leaves unrelated services alone and
+does not list them or tell you to stop them.
+
+**`/phone pair`** gives you a new pairing code and opens the set-up page again
+or prints its link. The previous code stops working. If Tailscale is
+unavailable, type `/phone on` to see what's missing. If the door is off,
+type `/phone on` first.
 
 **`/phone unpair`** lists the paired phones by their Tailscale names.
 `/phone unpair <name>` removes the whole phone. All of its open connections
@@ -101,8 +115,8 @@ close at once, and every browser on it needs the phone to be paired again.
 An unused code you made for another phone still works. `/phone off`
 cancels it.
 
-The pairing code is shown in the window only. It is not written into the
-session's history, into any file, or into anything sent to a model.
+Mercury does not put the pairing code in your chat history or send it to a
+model.
 
 ## When something is missing
 
@@ -112,22 +126,20 @@ it for this door and account. If the address was removed from Tailscale,
 only `/phone on` publishes it again. To use another account, type
 `/phone off` and then `/phone on`.
 
-A fresh `/phone on` that cannot be reached leaves nothing on: it says in one
-sentence what is missing and what to do, and you type `/phone on` again once
-it is fixed. A door that is already on stays on: `/phone on` and `/phone`
-alone then say that your phone cannot reach it right now, and the same
-sentence.
+If the door was off and Tailscale **could not publish** the address, the
+door stays off. Follow the instruction below, then type `/phone on` again.
+This is different from a published address waiting for its first answer.
 
-| What it says | What to do |
+| What you see | What to do |
 | --- | --- |
 | Tailscale is not on this computer | Install it from <https://tailscale.com/download> here and on your phone, and sign in on both. |
 | Tailscale is not running | Open the Tailscale app and connect. |
-| Tailscale is not signed in | Open the Tailscale app and sign in. |
-| This computer needs approval | Ask a Tailscale network administrator to approve this computer. |
+| Tailscale is not signed in | Open Tailscale and sign in to the same account on both devices. |
+| This computer is signed in but needs approval | Ask a Tailscale network administrator to approve this computer. |
 | Tailscale gives this computer no name your phone can reach | Turn on MagicDNS at <https://login.tailscale.com/admin/dns>. |
 | HTTPS certificates are off | On the DNS page of the Tailscale admin console, under **HTTPS Certificates**, select **Enable HTTPS**. |
 | Tailscale asks you to allow this computer to share a private web address | The page is open in your browser (or its link is shown); allow it there. |
-| Another service uses this computer's Tailscale address | Mercury leaves it alone and says what to stop if you want to use the address for your phone instead. |
+| Another service uses the address | `/phone on` tells you what uses it. Keep that service and leave the door off, or follow the instructions to free the address. |
 | Tailscale did not publish the phone's address | Wait a moment and type `/phone on` again. |
 
 ## What is not there
