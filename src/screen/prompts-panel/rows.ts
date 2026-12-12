@@ -7,7 +7,7 @@ import {
   CREWMATE_MESSAGE_TAG,
 } from '../../engine/message-shapes/messageTags.js'
 import type { Message, UserMessage } from '../../engine/message-shapes/message.js'
-import { stripDisplayTagsAllowEmpty } from '../messages/displayTags.js'
+import { stripDisplayTagsAllowEmpty } from '../../platform/text/displayTags.js'
 import { selectableUserMessagesFilter } from '../rewind-picker/RewindPicker.js'
 import { safeParseJSON } from '../../platform/storage/json.js'
 

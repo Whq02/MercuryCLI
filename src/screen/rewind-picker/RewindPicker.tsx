@@ -26,7 +26,7 @@ import {
   TICK_TAG,
 } from '../../engine/message-shapes/messageTags.js'
 import { isSyntheticMessage, isTurnCutText } from '../../engine/messages/messages.js'
-import { stripDisplayTagsAllowEmpty } from '../messages/displayTags.js'
+import { stripDisplayTagsAllowEmpty } from '../../platform/text/displayTags.js'
 import { isAdvisorOrigin, isSaturnOrigin, wrappedNoticeBlocks } from '../../engine/message-shapes/noticeRows.js'
 import { createBranchSession } from '../../sessions/branches/branchManifest.js'
 import { transcriptMessageIndex } from '../../sessions/transcripts/materialize.js'

@@ -4,7 +4,7 @@ import {
   COMMAND_NAME_TAG,
 } from '../../engine/message-shapes/messageTags.js'
 import type { UserMessage } from '../../engine/message-shapes/message.js'
-import { stripDisplayTagsAllowEmpty } from '../messages/displayTags.js'
+import { stripDisplayTagsAllowEmpty } from '../../platform/text/displayTags.js'
 
 export function messageText(message: UserMessage): string {
   const content = message.message.content

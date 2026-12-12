@@ -13,7 +13,7 @@ import type {
   UserMessage,
 } from './message.js'
 import type { DeepImmutable } from 'src/engine/message-shapes/deepImmutable.js'
-import { stripIdeContextTags } from '../../screen/messages/displayTags.js'
+import { stripIdeContextTags } from '../../platform/text/displayTags.js'
 import { escapeRegExp } from '../../platform/text/strings.js'
 import { INTERRUPT_MESSAGE_FOR_TOOL_USE } from './rejectionText.js'
 import { agentMessageLine, isAgentMessageNotice } from '../tasks/local-agent/agentMessage.js'
