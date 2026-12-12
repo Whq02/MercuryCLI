@@ -7,7 +7,9 @@ import { desktopGrantWords } from '../../integrations/desktop/nativeDriver.js'
 import { desktopClaimFileSnapshot } from '../../integrations/desktop/desktopClaim.js'
 import { desktopSnapshot } from '../../integrations/desktop/desktopSession.js'
 import {
+  ELIXIR_DEBUG_ADAPTER_BINARIES,
   elixirDebugAdapterHint,
+  findElixirDebugAdapter,
   KOTLIN_DEBUG_ADAPTER_HINT,
   lldbDapInstallHint,
   mercuryDapEnabled,
@@ -768,12 +770,6 @@ export function dapLaneRecords(): ReadinessRecord[] {
       binary: 'kotlin-debug-adapter',
       remedy: KOTLIN_DEBUG_ADAPTER_HINT,
     },
-    {
-      id: 'lane:dap:elixir',
-      label: 'elixir-ls debug adapter (Elixir)',
-      binary: 'elixir-ls-debugger',
-      remedy: elixirDebugAdapterHint(),
-    },
   ]
   if (mercuryUnityEnabled()) {
     const unity = resolveUnityDebugAdapter()
@@ -825,6 +821,29 @@ export function dapLaneRecords(): ReadinessRecord[] {
           },
     )
   }
+  const elixir = findElixirDebugAdapter()
+  records.push(
+    elixir !== null
+      ? {
+          id: 'lane:dap:elixir',
+          kind: 'lane',
+          label: 'elixir-ls debug adapter (Elixir)',
+          state: 'configured',
+          detail: `${elixir.name} at ${elixir.path} — launches on demand`,
+          source: 'PATH probe',
+          lastCheckedAt: Date.now(),
+        }
+      : {
+          id: 'lane:dap:elixir',
+          kind: 'lane',
+          label: 'elixir-ls debug adapter (Elixir)',
+          state: 'unavailable',
+          detail: `none of ${ELIXIR_DEBUG_ADAPTER_BINARIES.join(', ')} on PATH`,
+          remedy: elixirDebugAdapterHint(),
+          source: 'PATH probe',
+          lastCheckedAt: Date.now(),
+        },
+  )
   return records
 }
 

@@ -19,9 +19,9 @@ import { jsDebugSourceLabel, resolveJsDebugServer } from '../jsDebugResolver.js'
 import { installedOptionalAdapter, optionalAdapterPlan } from '../optionalAdapters.js'
 import { buildUnityAttachArgs, resolveUnityDebugAdapter, unityEditorHint, UNITY_DAP_ADAPTER_KEY } from '../unityAdapter.js'
 import {
-  ELIXIR_DEBUG_ADAPTER_BINARIES,
   adapterPrograms,
   elixirDebugAdapterHint,
+  findElixirDebugAdapter,
   GDB_DAP_MIN_MAJOR,
   gdbProbeFromMemo,
   KOTLIN_DEBUG_ADAPTER_HINT,
@@ -243,10 +243,10 @@ export function builtinAdapters(read: 'live' | 'memo' = 'live', programs = adapt
       installHint: KOTLIN_DEBUG_ADAPTER_HINT,
     })
   }
-  const elixirDebugAdapter = ELIXIR_DEBUG_ADAPTER_BINARIES.find(name => findOnPathLocal(name))
-  if (elixirDebugAdapter !== undefined) {
+  const elixirDebugAdapter = findElixirDebugAdapter(programs, read)
+  if (elixirDebugAdapter !== null) {
     table.elixir = () => ({
-      command: elixirDebugAdapter,
+      command: elixirDebugAdapter.name,
       args: [],
       fileTypes: ['.ex', '.exs'],
       rootMarkers: ['mix.exs'],
