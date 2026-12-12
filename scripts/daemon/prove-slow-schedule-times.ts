@@ -1,4 +1,9 @@
 #!/usr/bin/env bun
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { ask, frameOf, startGateDaemon, stopGateDaemon } from '../lib/controlGateDaemon.ts'
+import { removeScratch } from '../lib/removeScratch.ts'
 import { withFixtureRunner } from '../lib/builtProduct.ts'
 
 let failures = 0
@@ -39,4 +44,16 @@ check('a 03:00 cron in the Chatham spring gap takes the first valid minute', gap
 const fold = await schedule('Pacific/Chatham', '2026-04-04T14:00:00Z', { cron: '45 3 * * *', recurring: false })
 check('the first unrepeated minute after the autumn fold still matches', fold.includes('5 Apr 2026 03:45'), fold)
 
+const scratch = mkdtempSync(join(tmpdir(), 'schedule-times-'))
+const daemon = await startGateDaemon(scratch, { TZ: 'UTC' })
+try {
+  const answer = await ask(daemon.sock, {
+    ...frameOf(daemon, 'sessionControl', 'set-schedule'),
+    scheduleEdit: { op: 'add', schedule: { when: { kind: 'every', cron: '* * 31 4 *' }, action: { kind: 'fire', prompt: 'Check the calendar' } } },
+  })
+  check('the daemon explains that April has no 31st before accepting a recurrence', answer.error?.includes('no calendar date') === true, JSON.stringify(answer))
+} finally {
+  await stopGateDaemon(daemon)
+  removeScratch(scratch)
+}
 process.exitCode = failures === 0 ? 0 : 1

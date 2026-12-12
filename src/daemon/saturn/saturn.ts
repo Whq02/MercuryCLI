@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
-import { parseCronExpression, computeNextCronRun } from './cron.js'
+import { parseCronExpression, computeNextCronRun, cronHasCalendarDate } from './cron.js'
 import {
   cleanSaturnString,
   cleanSaturnTitle,
@@ -141,9 +141,11 @@ function validateWhen(raw: unknown): { ok: true; when: SaturnWhenV1 } | { ok: fa
   }
   if (raw.kind === 'every') {
     const cron = typeof raw.cron === 'string' ? raw.cron.trim() : ''
-    if (cron.length === 0 || parseCronExpression(cron) === null) {
+    const fields = parseCronExpression(cron)
+    if (fields === null) {
       return { ok: false, reason: 'when.cron is not a valid 5-field cron expression' }
     }
+    if (!cronHasCalendarDate(fields)) return { ok: false, reason: 'when.cron matches no calendar date; check the day and month' }
     return { ok: true, when: { kind: 'every', cron, ...(spelling !== undefined ? { spelling } : {}) } }
   }
   return { ok: false, reason: "when.kind must be 'at' or 'every'" }

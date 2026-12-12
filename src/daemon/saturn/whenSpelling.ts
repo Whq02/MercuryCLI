@@ -1,4 +1,4 @@
-import { parseCronExpression } from './cron.js'
+import { cronHasCalendarDate, parseCronExpression } from './cron.js'
 import { SATURN_SPELLING_CAP, type SaturnWhenV1 } from './saturn.js'
 
 type WhenSpellingCompile =
@@ -93,7 +93,9 @@ export function compileWhenSpelling(raw: string, nowMs: number): WhenSpellingCom
   if (/[\x00-\x1f\x7f]/.test(spelling)) return no('a schedule spelling is one plain line')
   const s = spelling.toLowerCase().replace(/\s+/g, ' ')
 
-  if (s.split(' ').length === 5 && parseCronExpression(spelling) !== null) {
+  const fields = parseCronExpression(spelling)
+  if (fields !== null) {
+    if (!cronHasCalendarDate(fields)) return no(`'${spelling}' matches no calendar date — check the day and month`)
     return ok({ kind: 'every', cron: spelling.replace(/\s+/g, ' '), spelling })
   }
 

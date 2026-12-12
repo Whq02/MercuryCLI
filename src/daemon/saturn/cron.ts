@@ -84,6 +84,12 @@ export function parseCronExpression(expr: string): CronFields | null {
   return { minute, hour, dayOfMonth, month, dayOfWeek }
 }
 
+export function cronHasCalendarDate(fields: CronFields): boolean {
+  return fields.dayOfWeek.length < 7 || fields.month.some(month =>
+    fields.dayOfMonth[0]! <= new Date(Date.UTC(2000, month, 0)).getUTCDate(),
+  )
+}
+
 const MINUTE_MS = 60_000
 const HOUR_MS = 3_600_000
 
