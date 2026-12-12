@@ -48,6 +48,10 @@ export async function hydrateResumedRun(ports: RunnerPorts): Promise<void> {
       })
       live.recoveredCommandIds = carried.recoveredCommandIds
       logForDebugging(`[session-runner] resume after ${carriedReason}: ${carried.requeued} line(s) re-queued, ${carried.relaunched} agent(s) relaunched, ${carried.delivered} delivered from the queue log, ${carried.stopped} stopped`)
+    } else {
+      const { loseUndeliveredLines } = await import('./restartCarry.js')
+      const lost = loseUndeliveredLines()
+      if (lost > 0) logForDebugging(`[session-runner] resume${carriedReason === undefined ? '' : ` after ${carriedReason}`}: ${lost} line(s) the queue log showed waiting are not carried and are written as lost`)
     }
   } catch (error) {
     logError(error)

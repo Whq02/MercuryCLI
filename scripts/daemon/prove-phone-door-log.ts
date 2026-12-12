@@ -130,6 +130,10 @@ try {
   const entry = (n: number): Logged['entry'] | undefined => first[n - 1]?.entry
   const promptIds = first.flatMap(logged => (logged.entry.is === 'queued' || logged.entry.is === 'prompt' ? [`${logged.entry.is}:${logged.entry.prompt.id}`] : logged.entry.is === 'withdrawn' ? [`withdrawn:${logged.entry.id}:${logged.entry.why}`] : []))
   check('a line comes back under the id it was sent with: queued then prompt when a turn takes it, at its start or in its middle, and withdrawn when it is taken back', j(promptIds.slice(0, 8)) === j([`queued:${P1}`, `prompt:${P1}`, `queued:${P2}`, `queued:${P3}`, `withdrawn:${P3}:taken_back`, `prompt:${P2}`, `queued:${P4}`, `prompt:${P4}`]), j(promptIds))
+  const restarted = join(scratch, 'restarted.jsonl')
+  writeFileSync(restarted, encodeSeedTranscript([queue('enqueue', P1, 'a line its runner lost'), { ...queue('pop', P1), reason: 'lost' }, queue('enqueue', P2, 'a line carried by an older build'), queue('enqueue', P2, 'a line carried by an older build'), queue('dequeue', P2)], SESSION))
+  const acrossRestarts = project(restarted, Infinity).flatMap(logged => (logged.entry.is === 'queued' || logged.entry.is === 'prompt' ? [`${logged.entry.is}:${logged.entry.prompt.id}`] : logged.entry.is === 'withdrawn' ? [`withdrawn:${logged.entry.id}:${logged.entry.why}`] : []))
+  check('a line its runner wrote as lost is withdrawn as ended, and a line an older build wrote twice when it carried it is queued once and taken once', j(acrossRestarts) === j([`queued:${P1}`, `withdrawn:${P1}:ended`, `queued:${P2}`, `prompt:${P2}`]), j(acrossRestarts))
   const blocks = first.flatMap(logged => (logged.entry.is === 'prompt' && typeof logged.entry.prompt.content !== 'string' ? [`${logged.entry.prompt.id}:${j(logged.entry.prompt.content)}`] : []))
   check('a line sent as blocks comes back as its prompt, whether a turn takes it at its start or in its middle', j(blocks) === j([`${P5}:${j([{ type: 'text', text: 'a line in blocks' }])}`, `${P6}:${j([{ type: 'text', text: 'blocks taken in mid-turn' }])}`]), j(blocks))
   const foreign = promptIds.slice(10)

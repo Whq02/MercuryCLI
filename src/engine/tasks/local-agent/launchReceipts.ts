@@ -383,7 +383,7 @@ function pendingQueueLogRows(rows: readonly QueueLogRow[]): QueueLogRow[] {
   const pending: QueueLogRow[] = []
   for (const row of rows) {
     if (row.operation === 'enqueue') {
-      pending.push(row)
+      if (row.uuid === undefined || !pending.some(waiting => waiting.uuid === row.uuid)) pending.push(row)
       continue
     }
     if (row.operation === 'popAll') {

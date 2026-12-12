@@ -24,7 +24,7 @@ import { getErrnoCode, isENOENT } from '../../platform/errors/errors.js'
 import { logError } from '../../platform/logs/errorLog.js'
 import { saturnQueueStamp, screenCommandQueueStamp } from '../../engine/message-shapes/noticeRows.js'
 import { wrapInSystemReminder } from '../../engine/message-shapes/text.js'
-import { enqueue, enqueuePendingNotification } from '../../engine/command-queue/commandQueue.js'
+import { enqueueCarried, enqueuePendingNotification, recordLostLine } from '../../engine/command-queue/commandQueue.js'
 import { emitTaskEnded } from './sdkEventQueue.js'
 import { MAX_TRANSCRIPT_READ_BYTES, getTranscriptPath, readCrewmateMetadata } from '../../sessions/transcripts/paths.js'
 import { historyTail } from '../../sessions/transcripts/historyParts.js'
@@ -90,11 +90,17 @@ function requeueUndeliveredLines(lines: Iterable<string>, recoveredCommandIds: s
       ...saturnQueueStamp(row.origin),
       ...screenCommandQueueStamp(row.origin),
     } as QueuedCommand
-    enqueue(command)
+    enqueueCarried(command)
     recoveredCommandIds.push(uuid)
     requeued++
   }
   return requeued
+}
+
+export function loseUndeliveredLines(): number {
+  const lost = undeliveredLines(queueLogRows(transcriptTailLines(getTranscriptPath())))
+  for (const row of lost) recordLostLine({ mode: row.mode === 'bash' ? 'bash' : 'prompt', ...(row.uuid === undefined ? {} : { uuid: row.uuid as UUID }) })
+  return lost.length
 }
 
 export async function carryRunnerAcrossRestart(ports: RestartCarryPorts): Promise<RestartCarryOutcome> {

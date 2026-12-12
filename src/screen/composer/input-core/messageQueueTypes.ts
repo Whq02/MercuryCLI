@@ -23,4 +23,5 @@ export type QueueOperationMessage = {
   sentAt?: string
   origin?: MessageOrigin
   agentCompletion?: QueuedCommand['agentCompletion']
+  reason?: 'lost'
 }

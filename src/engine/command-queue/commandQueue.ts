@@ -60,7 +60,7 @@ function emitConsumption(kind: QueueConsumptionEvent['kind'], commands: readonly
   }
 }
 
-function logOperation(operation: QueueOperation, content?: string, identity?: Pick<QueuedCommand, 'uuid' | 'mode' | 'isMeta' | 'sentAt' | 'origin' | 'agentCompletion'>): void {
+function logOperation(operation: QueueOperation, content?: string, identity?: Pick<QueuedCommand, 'uuid' | 'mode' | 'isMeta' | 'sentAt' | 'origin' | 'agentCompletion'>, reason?: QueueOperationMessage['reason']): void {
   const entry: QueueOperationMessage = {
     type: 'queue-operation',
     operation,
@@ -73,6 +73,7 @@ function logOperation(operation: QueueOperation, content?: string, identity?: Pi
     ...(identity?.sentAt !== undefined ? { sentAt: identity.sentAt } : {}),
     ...(identity?.origin !== undefined ? { origin: identity.origin } : {}),
     ...(identity?.agentCompletion !== undefined ? { agentCompletion: identity.agentCompletion } : {}),
+    ...(reason !== undefined ? { reason } : {}),
   }
   void recordQueueOperation(entry)
 }
@@ -243,7 +244,7 @@ export function peek(
 }
 
 
-export function enqueue(command: QueuedCommand): void {
+function admit(command: QueuedCommand): QueuedCommand {
   const stamped: QueuedCommand = {
     ...command,
     priority: command.priority ?? 'next',
@@ -253,11 +254,19 @@ export function enqueue(command: QueuedCommand): void {
   queue.push(stamped)
   commit()
   recordQueuedNotice(stamped)
-  logOperation(
-    'enqueue',
-    typeof command.value === 'string' ? command.value : undefined,
-    stamped,
-  )
+  return stamped
+}
+
+export function enqueue(command: QueuedCommand): void {
+  logOperation('enqueue', typeof command.value === 'string' ? command.value : undefined, admit(command))
+}
+
+export function enqueueCarried(command: QueuedCommand): void {
+  admit(command)
+}
+
+export function recordLostLine(line: Pick<QueuedCommand, 'uuid' | 'mode'>): void {
+  logOperation('pop', undefined, line, 'lost')
 }
 
 export function enqueuePendingNotification(command: QueuedCommand): void {

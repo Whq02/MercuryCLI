@@ -169,7 +169,7 @@ export function createProjection(session: string): Projection {
       }
       case 'pop':
         lines.delete(id)
-        if (queued.delete(id)) log({ is: 'withdrawn', id, why: 'taken_back' })
+        if (queued.delete(id)) log({ is: 'withdrawn', id, why: stored.reason === 'lost' ? 'ended' : 'taken_back' })
         return
       default:
         return
