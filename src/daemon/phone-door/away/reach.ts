@@ -15,7 +15,7 @@ import { phoneFile } from './state.ts'
 
 type Handler = 'web' | 'tcp'
 type Self = { address: string; login: string; addresses: readonly string[]; id?: string }
-type Serve = Self & { kind: Handler; answer?: Promise<boolean> }
+type Serve = Self & { kind: Handler; answer?: true | Promise<boolean> }
 export type TailscaleLack = 'app' | 'running' | 'sign-in' | 'names' | 'fenced'
 type Status = { state: 'off' | 'on' | 'busy' | 'unavailable' | 'consent' | 'lacking' | 'lost'; address?: string; answered?: boolean; reason?: string; consent?: string; lacks?: TailscaleLack }
 
@@ -362,10 +362,19 @@ export function serveReach(door: Door, disconnected: () => void, port: number) {
     const status = await request(action)
     const publication = active
     if (ended || status.state !== 'on' || !publication || publication.kind !== 'tcp') return status
-    const answer = (publication.answer ??= answersAt(publication, closing.signal))
-    const answered = await answer
-    if (publication !== active || (publication.answer && answer !== publication.answer)) return { state: 'unavailable', reason: TAILSCALE_UNREAD }
-    if (!answered) delete publication.answer
+    if (publication.answer === true) return { ...status, answered: true }
+    if (!publication.answer) {
+      const checking = answersAt(publication, closing.signal)
+      publication.answer = checking
+      void checking.then(answered => {
+        if (publication.answer !== checking) return
+        if (answered) publication.answer = true
+        else delete publication.answer
+      })
+    }
+    if (action === 'look') return { ...status, answered: false }
+    const answered = await publication.answer
+    if (publication !== active) return { state: 'unavailable', reason: TAILSCALE_UNREAD }
     return { ...status, answered }
   }
 
@@ -376,7 +385,7 @@ export function serveReach(door: Door, disconnected: () => void, port: number) {
       reading ??= checked('look').then(() => { reading = undefined })
       await reading
     }
-    return last
+    return last?.reach === 'ready' ? { ...last, answered: active?.answer === true } : last
   }
   door.operatorAct('serve-on', () => checked('on'))
   door.operatorAct('serve-look', () => checked('look'))

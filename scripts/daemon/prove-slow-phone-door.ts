@@ -11,6 +11,7 @@ import { pairPhones } from '../../src/daemon/phone-door/away/pairing.ts'
 import { openPhoneDoor } from '../../src/daemon/phone-door/door.ts'
 import { fenceOf, type Judged } from '../../src/daemon/phone-door/fence.ts'
 import { otherEndIsNamedHere } from '../../src/daemon/phone-door/otherEnd.ts'
+import { PHONE_GLANCE_MS } from '../../src/daemon/phone-door/glance.ts'
 import { openListener } from '../../src/daemon/phone-door/listener.ts'
 import { doorRequests } from '../../src/daemon/phone-door/requests.ts'
 import { withLocalModelsInUse } from '../../src/daemon/phone-door/logins.ts'
@@ -1276,9 +1277,9 @@ try {
       }
     }
     const admittedAgain = await overServe()
-    const glance = async (who = words as GateDaemon) => (await ask(who.sock, { proto: PROTO, auth: who.key, op: 'phone-door', do: 'act', name: 'serve-glance' }) as DoorReply).result as { at: number; reach: string } | undefined
+    const glance = async (who = words as GateDaemon) => (await ask(who.sock, { proto: PROTO, auth: who.key, op: 'phone-door', do: 'act', name: 'serve-glance' }) as DoorReply).result as { at: number; reach: string; answered?: boolean } | undefined
     const readOnly = () => words.tailscale.asked().slice(lookedFrom).every(call => call === 'status --json' || call === 'serve status --json')
-    check('after a repeated /phone on with Tailscale stopped, /phone takes the exact published address back before saying it is reachable', refreshedUnreached.startsWith('The phone’s door is on, but your phone cannot reach it right now.') && reachedAgain === standing && admittedAgain.status === 401 && readOnly(), `${reachedAgain} · ${admittedAgain.status}`)
+    check('after a repeated /phone on with Tailscale stopped, /phone takes the exact published address back before saying it is reachable', refreshedUnreached.startsWith('The phone’s door is on, but your phone cannot reach it right now.') && reachedAgain.includes(`Tailscale publishes ${words.tailscale.address}.`) && typed('', words.at) === standing && admittedAgain.status === 401 && readOnly(), `${reachedAgain} · ${admittedAgain.status}`)
     const recovered = await glance()
     const callsAfterLook = words.tailscale.calls()
     const same = await Promise.all(Array.from({ length: 5 }, () => glance()))
@@ -1438,11 +1439,25 @@ try {
         said.startsWith(`Tailscale published ${words.tailscale.address}. Mercury has not answered there yet. The first time can take a minute. Type /phone to check again.`) &&
         !said.includes('can reach Mercury now') && codeIn(said).length === 12 && await listens(wordsPort) && existsSync(words.tailscale.proxy), said.split('\n')[0])
     }
+    let seenAt = (await glance())!.at
+    const firstProbe = words.tailscale.probes()
+    const times: number[] = []
+    const lookWithinMs = 2000
+    for (let period = 1; period <= 3; period++) {
+      const due = await untilAsync(() => Date.now() - seenAt >= PHONE_GLANCE_MS, WAIT_MS, 50)
+      const start = Date.now()
+      const next = await glance()
+      times.push(Date.now() - start)
+      const same = await glance()
+      check(`silent address, period ${period}: a look and a repeat share one GET and return within ${lookWithinMs} ms (${times.at(-1)} ms)`,
+        due && next !== undefined && next.at > seenAt && next.reach === 'ready' && next.answered === false && same?.at === next.at && times.at(-1)! < lookWithinMs && words.tailscale.probes() === firstProbe + period)
+      seenAt = next?.at ?? seenAt
+    }
     words.tailscale.become('running')
     const beforeAnswer = words.tailscale.probes()
-    const answered = typed('', words.at)
+    const answered = await untilAsync(() => typed('', words.at).includes('Mercury answered there.'), WAIT_MS, 250)
     const again = typed('', words.at)
-    check('the first look with an answer proves the road once for this publication', answered.includes('Mercury answered there.') && answered === again && words.tailscale.probes() === beforeAnswer + 1, answered)
+    check('the look after an answer reports the proved publication without another GET', answered && again.includes('Mercury answered there.') && words.tailscale.probes() === beforeAnswer + 1, again)
     typed('off', words.at)
     typed('', words.at)
     check('no request goes through a closed address', words.tailscale.probes() === beforeAnswer + 1)
