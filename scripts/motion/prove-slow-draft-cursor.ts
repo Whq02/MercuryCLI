@@ -48,5 +48,6 @@ await check('an insertion keeps the caret after the grapheme it forms', '\u0301'
 await check('Vim k keeps the display column after a wide character', 'aa\n語b', ['\x1b', 'k', 'i', 'Q'], 'aaQ')
 await check('Vim k reaches an empty first line', '\na', ['\x1b', 'k', 'i', 'Q'], '❯ Q')
 await check('Up reaches a shorter soft-wrapped row', `a ${'b'.repeat(cols - 5)}`, ['\x1b[A', 'Q'], '❯ aQ')
+await check('Delete removes an image mark as one unit', '[Image #1]', ['\x1b[D', '\x1b[3~'], prompt)
 
 process.exitCode = failures ? 1 : 0

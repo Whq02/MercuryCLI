@@ -427,7 +427,7 @@ export class Cursor {
   }
 
   del(): Cursor {
-    return this.isAtEnd() ? this.atSelf() : this.modifyText(new Cursor(this.measuredText, this.measuredText.nextOffset(this.offset)))
+    return this.isAtEnd() ? this.atSelf() : this.modifyText(this.right())
   }
 
   backspace(): Cursor {
