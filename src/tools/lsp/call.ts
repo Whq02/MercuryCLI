@@ -661,6 +661,13 @@ function lspCall(name: LspToolName): ToolCall<LspInput, Output> {
   return async (input, context, canUseTool, parentMessage) => {
     const tool = LSP_TOOL_BY_NAME[name]
     const own = scopedLspInput(name, input)
+    if (name === 'LspRead' && own.operation === 'impact') {
+      const startedAt = Date.now()
+      if (getInitializationStatus().status === 'pending') await waitForInitialization()
+      const { projectImpact } = await import('./workspace/impact.js')
+      const answer = await projectImpact(own, callTargets(own), getCwd(), getLspServerManager(), context)
+      return { data: { operation: 'impact', filePath: own.filePath ?? '', ...answer }, effect: makeEffect('impact', answer.outcome, answer.result, startedAt) }
+    }
     if (name === 'LspRead' && own.operation === 'check') {
       const startedAt = Date.now()
       const { projectCheck } = await import('./workspace/check.js')

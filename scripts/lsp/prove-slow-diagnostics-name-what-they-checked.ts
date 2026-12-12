@@ -239,6 +239,60 @@ try {
   } else noteProofSkip('workspace-diagnostics', 'Go is absent; the Go project checker is not driven')
   if (cmake) check('a configured CMake checker reports a real C++ compile error and records the build', /error: cpp\/wrong.cpp:1:\d+ (cmake|msvc)/.test(said) && checks?.said.includes('cmake --build') === true, `${said}\n${checks?.said}`)
   else noteProofSkip('workspace-diagnostics', 'CMake or a C++ compiler is absent; the C++ project checker is not driven')
+  const repo = join(scratch, 'related')
+  const put = (path: string, text: string): string => {
+    const file = join(repo, path)
+    mkdirSync(dirname(file), { recursive: true })
+    writeFileSync(file, text)
+    return file
+  }
+  put('package.json', JSON.stringify({ name: 'root', workspaces: ['packages/*'], devDependencies: { vitest: '1' } }))
+  put('packages/api/package.json', '{"name":"api"}')
+  put('packages/api/tsconfig.json', JSON.stringify({ compilerOptions: { noLib: true, declaration: true, rootDir: 'src', outDir: 'out' }, include: ['src'] }))
+  const api = put('packages/api/src/price.ts', 'export function price(value: number) { return value + 1 }\n')
+  put('packages/api/out/price.d.ts', 'export declare function price(value: number): number\n')
+  put('packages/store/package.json', '{"name":"store","dependencies":{"api":"workspace:*"}}')
+  put('packages/store/tsconfig.json', JSON.stringify({ compilerOptions: { noLib: true }, include: ['src', '../api/src'] }))
+  put('packages/store/src/cart.ts', 'import { price as cost } from "../../api/src/price"\nexport function total() { return cost(1) }\n')
+  put('packages/store/src/cart.test.ts', 'import { price } from "../../api/src/price"\nprice(2)\n')
+  put('packages/view/package.json', '{"name":"view"}')
+  put('packages/view/tsconfig.json', JSON.stringify({ compilerOptions: { noLib: true }, files: ['../api/out/price.d.ts'], references: [{ path: '../store' }] }))
+  put('packages/other/package.json', '{"name":"unrelated"}')
+  put('packages/other/src/price.test.ts', 'function price() { return 0 }\nprice()\n')
+  put('Cargo.toml', '[workspace]\nmembers = ["crates/*"]\n[workspace.dependencies]\nbase = { path = "crates/base" }\n')
+  put('crates/base/Cargo.toml', '[package]\nname = "base"\nversion = "0.1.0"\n')
+  const rustSource = put('crates/base/src/lib.rs', 'pub fn value() -> i32 { 1 }\n')
+  put('crates/service/Cargo.toml', '[package]\nname = "service"\nversion = "0.1.0"\n[dependencies]\nbase.workspace = true\n')
+  put('crates/service/tests/amount.rs', 'use base::value;\n')
+  put('go.work', 'go 1.20\nuse (\n ./numbers\n ./client\n)\n')
+  put('numbers/go.mod', 'module example.org/numbers\n')
+  const goSource = put('numbers/n.go', 'package numbers\nconst N = 1\n')
+  put('client/go.mod', 'module example.org/client\n')
+  put('client/n_test.go', 'package client\nimport "example.org/numbers"\n')
+  put('pyproject.toml', '[tool.uv.workspace]\nmembers = ["libs/*"]\n')
+  put('libs/api/pyproject.toml', '[project]\nname = "py-base"\n')
+  const pythonSource = put('libs/api/src/pricing/total.py', 'def price():\n    return 1\n')
+  put('libs/client/pyproject.toml', '[project]\nname = "py-client"\ndependencies = ["py_base>=1"]\n')
+  put('libs/client/tests/test_invoice.py', 'from pricing.total import price\n')
+  put('CMakeLists.txt', 'add_library(amount amount.cpp)\nadd_executable(invoice invoice.cpp)\ntarget_link_libraries(invoice PRIVATE amount)\nadd_test(NAME totals COMMAND invoice)\n')
+  put('build/CMakeCache.txt', '')
+  const cppSource = put('amount.cpp', 'int amount() { return 1; }\n')
+  const impact = (input: Record<string, unknown>): ToolCall => ({ name: 'LspRead', input: { operation: 'impact', ...input } })
+  const [, [symbol], [file], [other]] = await toolVerdicts([
+    { calls: [search] },
+    { calls: [impact({ filePath: api, line: 1, character: 17 })] },
+    { calls: [impact({ paths: [api] })] },
+    { calls: [impact({ paths: [rustSource, goSource, pythonSource, cppSource] })] },
+  ], { cwd: repo, argv: ['--sovereign', '--block-tools', 'Bash'], env: { MERCURY_LSP_SERVERS: JSON.stringify({ native: standIn(['.rs', '.go', '.cpp', '.py']) }) } })
+  const reach = symbol?.said ?? ''
+  check('a symbol reaches an aliased caller and its test in a separate TypeScript program', reach.includes('caller total') && reach.includes('packages/store/src/cart.ts:2:') && reach.includes('Tests with symbol uses: packages/store/src/cart.test.ts'), reach)
+  check('the graph includes a transitive project reference, marks declarations-only and excludes unrelated same-name tests', reach.startsWith('Partial:') && reach.includes('Dependent packages (transitive): store, view') && reach.includes('declarations only') && !reach.includes('unrelated') && !reach.includes('other/src/price'), reach)
+  check('a file selects the native related-test command without using Bash', !!file && !file.refused && file.said.includes('vitest related --run') && file.said.includes('packages/api/src/price.ts'), file?.said)
+  const cross = other?.said ?? ''
+  check('an inherited Cargo dependency selects the dependent package and its integration test', cross.includes('cargo test -p base -p service') && cross.includes('crates/service/tests/amount.rs'), cross)
+  check('a go.work test import without a require selects the consumer package', cross.includes('example.org/client') && cross.includes('client/n_test.go') && cross.includes('go test .'), cross)
+  check('uv dependencies and src imports select the exact Python test', cross.includes('py-client') && cross.includes('python -m pytest ./tests/test_invoice.py'), cross)
+  check('literal CMake linkage reaches the matching CTest selection and says what it cannot see', cross.includes('invoice') && cross.includes('ctest -R') && cross.includes('totals') && cross.includes('literal CMake'), cross)
 } finally {
   removeScratch(scratch)
 }

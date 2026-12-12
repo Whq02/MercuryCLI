@@ -16,7 +16,7 @@ import { type TsModule, type LspPosition, offsetAt, fromUri } from './sidecar/ls
 import { type Project, SidecarState } from './sidecar/state.js'
 import { type DiagnosticsDesk, openDiagnosticsDesk } from './sidecar/diagnostics.js'
 import { type WorkspaceCompiler, openCompilerDoor, resolveWorkspaceCompiler } from './sidecar/workspaceCompiler.js'
-import { definitionRequest, implementationRequest, typeDefinitionRequest, referencesRequest, hoverRequest, documentSymbolRequest, workspaceSymbolRequest } from './sidecar/requests/navigation.js'
+import { definitionRequest, implementationRequest, typeDefinitionRequest, referencesRequest, hoverRequest, documentSymbolRequest, workspaceSymbolRequest, projectUsesRequest } from './sidecar/requests/navigation.js'
 import { prepareCallHierarchyRequest, incomingCallsRequest, outgoingCallsRequest } from './sidecar/requests/callHierarchy.js'
 import { formattingRequest, rangeFormattingRequest } from './sidecar/requests/formatting.js'
 import { willRenameFilesRequest, prepareRenameRequest, renameRequest } from './sidecar/requests/rename.js'
@@ -241,6 +241,8 @@ export function runTsLspSidecar(
           return codeActionResolveRequest(params, requireState)
         case 'mercury/moveToFile':
           return moveToFileRequest(params, docContext)
+        case 'mercury/projectUses':
+          return projectUsesRequest(params, docContext)
         case 'mercury/batchDiagnostics': {
           const files = (params as { files?: unknown }).files
           return Array.isArray(files) && files.every(file => typeof file === 'string') ? desk?.batch(files) ?? [] : []

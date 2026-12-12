@@ -1,6 +1,7 @@
 import type * as TS from 'typescript'
-import { type LspLocation, spanToRange, toUri, symbolKindOf } from '../lsp.js'
+import { type LspLocation, type LspPosition, offsetAt, spanToRange, toUri, symbolKindOf } from '../lsp.js'
 import { spansToLocations, navTreeToSymbols } from '../convert.js'
+import { SidecarState } from '../state.js'
 import type { DocContext, RequireState } from '../needs.js'
 import { logForDebugging } from '../../../../../platform/logs/debugLog.js'
 import { passedOver } from '../../../../../platform/errors/passedOver.js'
@@ -113,4 +114,61 @@ export function workspaceSymbolRequest(params: unknown, requireState: RequireSta
     if (out.length >= 256) break
   }
   return firstError !== undefined ? { symbols: out, incompleteError: firstError } : out
+}
+
+export type ProjectUseReport = {
+  config: string
+  status: 'read' | 'declarations only' | 'not read'
+  reason?: string
+  uses: (LspLocation & { caller?: string })[]
+}
+
+export function projectUsesRequest(params: unknown, docContext: DocContext): ProjectUseReport[] {
+  const { st, file, text, project } = docContext(params)
+  const { configs, positions } = params as { configs: string[]; positions: LspPosition[] }
+  const deadline = performance.now() + 8_000
+  const options = project.service.getProgram()?.getCompilerOptions()
+  let outputs: readonly string[] = []
+  if (options?.configFilePath && project.fileNames.has(file)) {
+    try {
+      outputs = st.ts.getOutputFileNames({ options, fileNames: [...project.fileNames], errors: [] }, file, !st.ts.sys.useCaseSensitiveFileNames).filter(name => /\.d\.[cm]?ts$/.test(name))
+    } catch (error) {
+      passedOver(error)
+    }
+  }
+  return configs.map((config, index): ProjectUseReport => {
+    const uses: ProjectUseReport['uses'] = []
+    const missed = (reason: string): ProjectUseReport => ({ config, status: 'not read', reason, uses })
+    if (index >= 8 || performance.now() >= deadline) return missed('project or time limit')
+    const local = new SidecarState(st.ts, st.workspaceRoot)
+    try {
+      const consumer = local.loadConfiguredProject(config)
+      if (!consumer) return missed('configuration could not be loaded')
+      const service = consumer.service
+      const program = service.getProgram()
+      if (!program) return missed('no program')
+      const source = program.getSourceFile(file)
+      if (!source) {
+        if (outputs.some(output => program.getSourceFile(output)?.isDeclarationFile)) return { config, status: 'declarations only', uses }
+        return missed('the source is not in this program')
+      }
+      if (source.text !== text) return missed('the source changed during the read')
+      for (const position of positions) {
+        if (performance.now() >= deadline) return missed('time limit during symbol reads')
+        const offset = offsetAt(text, position)
+        const refs = service.getReferencesAtPosition(file, offset) ?? []
+        uses.push(...spansToLocations(local, refs))
+        for (const call of service.provideCallHierarchyIncomingCalls(file, offset)) {
+          const body = program.getSourceFile(call.from.file)?.text
+          if (body === undefined) continue
+          for (const span of call.fromSpans) uses.push({ caller: call.from.name, uri: toUri(call.from.file), range: spanToRange(body, span.start, span.length) })
+        }
+      }
+      return { config, status: 'read', uses }
+    } catch (error) {
+      return missed(error instanceof Error ? error.message : 'project lookup failed')
+    } finally {
+      for (const held of local.allProjects()) held.service.dispose()
+    }
+  })
 }
