@@ -1,6 +1,7 @@
 import * as React from 'react'
 import { Box, Text, useInput } from '../../../screen/themedRenderer.js'
 import { PermissionDialog } from '../PermissionDialog.js'
+import { useKeysHeldPastFirstPaint } from '../cardArrival.js'
 
 export const COMPANION_OFFER_WORDS = {
   title: 'Computer Pilot',
@@ -11,6 +12,7 @@ export const COMPANION_OFFER_WORDS = {
 } as const
 
 export function CompanionOffer({ onAnswer }: { readonly onAnswer: (add: boolean) => void }): React.ReactNode {
+  useKeysHeldPastFirstPaint()
   const answered = React.useRef(false)
   const answer = (add: boolean): void => {
     if (answered.current) return

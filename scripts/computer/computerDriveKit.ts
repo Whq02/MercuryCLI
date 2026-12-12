@@ -12,6 +12,7 @@ export const ROOT = resolve(import.meta.dir, '..', '..')
 const distArg = process.argv.indexOf('--dist')
 export const DIST = distArg < 0 ? join(ROOT, 'dist', 'mercury.mjs') : resolve(process.argv[distArg + 1]!)
 export const ADMITTED = 'Type a prompt'
+export const PAST_CARD_HOLD_TICKS = 3
 const VENDORED_NODE = join(ROOT, 'dist', 'vendor', 'node', process.platform === 'win32' ? 'node.exe' : 'bin/node')
 export function productNode(): string {
   return existsSync(VENDORED_NODE) ? VENDORED_NODE : (Bun.which('node') ?? 'node')

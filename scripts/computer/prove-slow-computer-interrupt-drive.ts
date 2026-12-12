@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { actLog, check, drive, endLeg, finish, joined, netlines, nonLoopback, OPENING, printFrame, requireCaptureDriver, ROOT, rowsHaving, scratch, section, sessionFiles, SIZES, startLeg, type Leg } from './computerDriveKit.ts'
+import { actLog, check, drive, endLeg, finish, joined, netlines, nonLoopback, OPENING, PAST_CARD_HOLD_TICKS, printFrame, requireCaptureDriver, ROOT, rowsHaving, scratch, section, sessionFiles, SIZES, startLeg, type Leg } from './computerDriveKit.ts'
 
 const driver = requireCaptureDriver('computer-drives')
 const CARD_NEEDLE = 'the first act this session'
@@ -21,7 +21,7 @@ for (const size of SIZES) {
   )
   const res = await drive(driver, leg, size, [
     ...OPENING('click and type'),
-    { requireAwait: true, awaitText: CARD_NEEDLE, awaitStableTicks: 2, mark: 'card', data: '\r' },
+    { requireAwait: true, awaitText: CARD_NEEDLE, awaitStableTicks: 2, awaitSettleTicks: PAST_CARD_HOLD_TICKS, mark: 'card', data: '\r' },
     { requireAwait: true, awaitText: 'hands off', awaitStableTicks: 1, mark: 'driving', data: '\x1b' },
     { requireAwait: true, awaitText: 'interrupted', awaitPattern: '\\A(?![\\s\\S]*hands off)', awaitStableTicks: 3, mark: 'interrupted', data: 'z' },
     { requireAwait: true, awaitText: 'z', awaitPattern: '(?m)[❯›>]\\s?z(\\s|$)', mark: 'typed', data: '' },
@@ -93,7 +93,7 @@ if (process.platform === 'darwin' || process.platform === 'win32') {
     ], false)
     const res = await drive(driver, leg, size, [
       ...OPENING('move the layer'),
-      { requireAwait: true, awaitText: OFFER[0], awaitStableTicks: 2, mark: 'offer', data: 'n' },
+      { requireAwait: true, awaitText: OFFER[0], awaitStableTicks: 2, awaitSettleTicks: PAST_CARD_HOLD_TICKS, mark: 'offer', data: 'n' },
       { requireAwait: true, awaitText: 'Layer settled.', awaitStableTicks: 2, mark: 'declined', data: '/computerpilot' },
       { requireAwait: true, awaitText: '❯ /computerpilot', awaitStableTicks: 1, data: '\r' },
       { requireAwait: true, awaitText: ADDED, awaitStableTicks: 1, mark: 'added', data: '/computerpilot' },
@@ -125,7 +125,7 @@ if (process.platform === 'darwin' || process.platform === 'win32') {
     ], false)
     const res = await drive(driver, leg, size, [
       ...OPENING('move the layer'),
-      { requireAwait: true, awaitText: OFFER[0], awaitStableTicks: 2, mark: 'offer', data: 'y' },
+      { requireAwait: true, awaitText: OFFER[0], awaitStableTicks: 2, awaitSettleTicks: PAST_CARD_HOLD_TICKS, mark: 'offer', data: 'y' },
       { requireAwait: true, awaitText: ADDED, awaitStableTicks: 1, mark: 'added', data: '' },
       { requireAwait: true, awaitText: 'interrupted', awaitStableTicks: 3, mark: 'end', data: '' },
     ], 300, barEnv(leg, 'add'), 'interrupted').finally(() => endLeg(leg))
