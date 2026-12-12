@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { removeScratch } from '../lib/removeScratch.ts'
@@ -28,6 +28,53 @@ const status = { name: 'Transaction', input: { op: 'status' } }
 const completed = { name: 'Transaction', input: { op: 'finish', verdict: 'completed' } }
 
 try {
+  const added = join(project, 'lib', 'math.cjs')
+  const moved = join(project, 'docs', 'manual.txt')
+  const names = [source, join(project, 'manual.txt'), join(project, 'old.txt')]
+  const original = readFileSync(source, 'utf8')
+  const content = 'exports.add = (a, b) => a + b\n'
+  const create = (file_path: string, body: string) => ({ op: 'create', file_path, content: body })
+  const change = (changes: unknown[], op = 'apply') => ({ name: 'ChangeSet', input: { op, changes } })
+  const sendPlan = (said: string) => ({ name: 'ChangeSet', input: { op: 'apply', plan_id: /cs-[a-f0-9]+/.exec(said)?.[0] ?? 'missing' } })
+  for (const file of names.slice(1)) writeFileSync(file, 'original\n')
+  const race = join(project, 'late.txt')
+  const fail = join(project, 'z-fault.txt')
+  const fresh = join(project, 'new', 'nested', 'one.txt')
+  let previewAt = 0
+  let untouched = false
+  let restored = false
+  const [, [preview], [late], [exists, collision], [fault], [mixed], [applied], [record], [patch], [large]] = await toolVerdicts([
+    { calls: [{ name: 'ToolSearch', input: { query: 'select:ChangeSet,Transaction' } }, ...names.map(file_path => ({ name: 'Read', input: { file_path } }))] },
+    { calls: () => [change([create(race, 'same'), create(fresh, '')], 'preview')] },
+    { calls: rounds => {
+      untouched = !existsSync(race) && !existsSync(join(project, 'new'))
+      writeFileSync(race, 'same')
+      return [sendPlan(rounds[1]![0]!.said)]
+    } },
+    { calls: rounds => [change([create(race, 'same'), create(fresh, '')]), change([create(moved, ''), { op: 'move', file_path: names[1], expected_anchor: /fa:[^)\s]+/.exec(rounds[0]![2]!.said)?.[0], new_path: moved }])] },
+    { calls: () => [change([create(fresh, 'first'), create(fail, 'last')])] },
+    { calls: rounds => {
+      restored = !existsSync(join(project, 'new')) && !existsSync(fail) && !existsSync(moved) && readFileSync(race, 'utf8') === 'same'
+      const from = names.map((file_path, i) => ({ file_path, expected_anchor: /fa:[^)\s]+/.exec(rounds[0]![i + 1]!.said)?.[0] }))
+      return [change([create(added, content), { ...from[0], edits: [{ old_string: '(a, b) => a + b', new_string: "require('./lib/math.cjs').add" }] }, { ...from[1], op: 'move', new_path: moved }, { ...from[2], op: 'delete' }, create(join(project, 'empty.txt'), '')], 'preview')]
+    } },
+    { calls: rounds => [sendPlan(rounds[5]![0]!.said)] },
+    { calls: [status] },
+    { calls: [{ name: 'ChangeSet', input: { op: 'apply', patch: 'create broken.json\n| {\n|' } }] },
+    { calls: () => {
+      previewAt = performance.now()
+      return [change(Array.from({ length: 32 }, (_, i) => create(join(project, `module-${i}.ts`), `export const n = ${i}\n`)), 'preview')]
+    } },
+  ], { cwd: project, argv: ['--sovereign'], env: { MERCURY_ANCHOR_PATCH: '1', MERCURY_FAULT_INJECT: 'changeset-before-rename@z-fault.txt:throw' } })
+  check('preview binds absence and rejects a late arrival even with identical bytes', untouched && !!preview?.said.includes('Prepared plan') && !!late?.said.includes('Stale plan') && late.said.includes('late.txt'), late?.said)
+  check('an existing path asks for a read and an edit; two destinations cannot coincide', !!exists?.said.match(/late.txt.*already exists.*read.*edit/i) && !!collision?.said.includes('collides'), `${exists?.said} ${collision?.said}`)
+  check('a fault after publishing a create restores even its nested parents', restored && !!fault?.said.includes('injected fault'), fault?.said)
+  check('one reviewed change makes a module, rewires its caller, moves, deletes and creates an empty file', !!mixed?.said.includes(`${added} (create, ${Buffer.byteLength(content)} bytes)`) && !!applied?.said.includes('anchor: fa:') && existsSync(added) && readFileSync(added, 'utf8') === content && readFileSync(source, 'utf8').includes("require('./lib/math.cjs').add") && readFileSync(moved, 'utf8') === 'original\n' && !names.slice(1).some(file => existsSync(file)) && readFileSync(join(project, 'empty.txt'), 'utf8') === '', `${mixed?.said} ${applied?.said}`)
+  check('the set lands as one change with a receipt', !!record?.said.includes('1 change(s)') && record.said.includes('mercury://receipt/') && record.said.includes('6 file(s)'), record?.said)
+  check('the patch form creates and reports a syntax problem', !!patch?.said.includes('broken.json') && /parse error|Expected comma or closing brace/i.test(patch.said) && readFileSync(join(project, 'broken.json'), 'utf8') === '{\n', patch?.said)
+  check('one preview lists all 32 files with their sizes', (large?.said.match(/\(create, \d+ bytes\)/g) ?? []).length === 32, large?.said)
+  console.log(`32-file preview: ${Math.round(performance.now() - previewAt)} ms including the stand-in turn, ${Buffer.byteLength(large?.said ?? '')} bytes returned`)
+  writeFileSync(source, original)
   const [, [, , broke], [red], [redStatus, redFinish], [skipped], [idle], [idleStatus, idleFinish], [, mended], [green], [landed]] = await toolVerdicts(
     [
       { calls: [{ name: 'ToolSearch', input: { query: 'select:Test,Transaction' } }] },

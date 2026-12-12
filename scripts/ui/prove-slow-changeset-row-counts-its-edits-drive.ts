@@ -13,7 +13,7 @@ const distAt = process.argv.indexOf('--dist')
 const dist = distAt === -1 ? DIST : resolve(process.argv[distAt + 1] ?? '')
 process.env.MERCURY_PROOF_DIST = dist
 
-const FIX = 'renderToolUseMessage in src/screen/tool-views/changeSet.tsx counts what the members of the call carry: hunks, edits, moves and deletions, each named for what it is'
+const FIX = 'renderToolUseMessage in src/screen/tool-views/changeSet.tsx counts what the members of the call carry: hunks, edits, creations, moves and deletions, each named for what it is'
 const FILES: Record<string, string> = {
   'a.txt': 'alpha one\nalpha two\nalpha three\n',
   'b.txt': 'beta one\nbeta two\nbeta three\n',
@@ -55,7 +55,7 @@ const run = await runArtifactArena({
     {
       kind: 'tool_use',
       name: 'ChangeSet',
-      input: { op: 'apply', changes: Object.keys(FILES).map(name => ({ file_path: join(cwd, name), expected_anchor: anchors[name], edits: EDITS[name]!.map(([from, to]) => ({ old_string: from, new_string: to })) })) },
+      input: { op: 'apply', changes: [{ op: 'create', file_path: join(cwd, 'lib', 'added.txt'), content: 'hello\n' }, ...Object.keys(FILES).map(name => ({ file_path: join(cwd, name), expected_anchor: anchors[name], edits: EDITS[name]!.map(([from, to]) => ({ old_string: from, new_string: to })) }))] },
     },
     { kind: 'text', text: 'The change set is in.' },
   ],
@@ -70,9 +70,11 @@ try {
   const rows = last!.rows.map(row => row.replace(/\s+$/, ''))
   if (CAPTURE_DIR) writeFileSync(join(CAPTURE_DIR, 'after-apply.txt'), `${rows.join('\n')}\n`)
   const row = rows.find(line => line.includes('ChangeSet') && line.includes('apply')) ?? ''
-  const applied = Object.keys(FILES).every(name => readFileSync(join(run.paths.cwd, name), 'utf8') === EDITS[name]!.reduce((body, [from, to]) => body.replace(from, to), FILES[name]!))
+  const applied = rows.some(row => row.includes('added.txt')) && Object.keys(FILES).every(name => readFileSync(join(run.paths.cwd, name), 'utf8') === EDITS[name]!.reduce((body, [from, to]) => body.replace(from, to), FILES[name]!))
   check('the change set of eight edits is approved and written', applied && rows.some(line => line.includes('The change set is in.')), rows.slice(-30).join('\n'))
-  check('the row of the call names 3 files and 8 edits, and no count of hunks the call did not carry', row.includes('3 files') && row.includes('8 edits') && !row.includes('0 hunks'), row === '' ? rows.slice(-30).join('\n') : row)
+  const beforeDiff = rows.slice(0, rows.findIndex(line => line.includes('changeset applied'))).map(line => (line.split('│')[1] ?? line).trim()).join('')
+  check('the new file has its full path and byte count above the diff', beforeDiff.includes(`${join(run.paths.cwd, 'lib', 'added.txt')} (create, 6 bytes)`), rows.slice(-36).join('\n'))
+  check('the row of the call names 4 files, 8 edits and a creation, and no count of hunks the call did not carry', row.includes('4 files') && row.includes('1 creation') && row.includes('8 edits') && !row.includes('0 hunks'), row === '' ? rows.slice(-30).join('\n') : row)
 } finally {
   run.cleanup()
 }

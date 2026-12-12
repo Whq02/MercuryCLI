@@ -1,7 +1,7 @@
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import type { UUID } from 'node:crypto'
 import { relative } from 'node:path'
-import { existsSync, readFileSync } from 'node:fs'
+import { lstatSync, readFileSync } from 'node:fs'
 import type { ChangeIntentProjection, ToolCall, ToolChecks, ToolEffectOutcome, ToolUseContext } from '../kit/tool.js'
 import type { InlineChangeViewData } from '../kit/inlineChangeViewData.js'
 import { anchorPatchEnabled, parseAnchorPatch } from '../engines/change-transaction/anchorPatch.js'
@@ -19,11 +19,13 @@ import {
   dropSeenLines,
   fileGeneration,
   moveSeenLines,
+  recordWholeFileSeen,
   shiftSeenLinesAfterApply,
 } from '../engines/change-transaction/seenLines.js'
 import { rememberAnchoredSnapshot } from '../engines/change-transaction/snapshotRing.js'
 import {
   formatChangeSetRefusal,
+  freeDestination,
   planChangeSet,
   plannedDiskBytes,
 } from '../engines/change-transaction/changeSetPlan.js'
@@ -69,6 +71,10 @@ import { controlCharacterPathRefusal } from '../../platform/files/path.js'
 import { reasonForRule } from '../../permissions/rules/ruleReason.js'
 import { refusalWithReason } from '../../permissions/rules/ruleReason.js'
 import { ruleWords } from '../../permissions/rules/ruleReason.js'
+import { memoryWriteRefusal } from '../../sessions/memory-shapes/memoryFileDetection.js'
+import { isRemotePath } from '../../platform/remote-file-target/target.js'
+import { parseStructuredWriteTarget } from '../../platform/files/sqliteTargetPreview.js'
+import { checkIntroducedParseError } from '../write/parseCheck.js'
 import { CHANGESET_TOOL_NAME } from '../kit/names/changeSet.js'
 
 const RULE_DENIED = 'denied by a rule'
@@ -113,7 +119,7 @@ function changeViewOf(
 function intentOf(plan: ChangeSetPlan): ChangeIntentProjection {
   return {
     targetPaths: plan.targets.map(t => t.canonicalPath),
-    targetVersions: plan.targets.map(t => ({ path: t.canonicalPath, version: t.expectedAnchor })),
+    targetVersions: plan.targets.flatMap(t => t.expectedAnchor === null ? [] : [{ path: t.canonicalPath, version: t.expectedAnchor }]),
   }
 }
 
@@ -128,12 +134,13 @@ interface OpResult {
   details?: Record<string, unknown>
   intent?: ChangeIntentProjection
   repetitionStop?: boolean
+  parseErrors?: string[]
 }
 
 type LanguageKind = (path: string, firstLine: string) => 'prose' | 'code' | 'unknown'
 
 async function languageKindFor(members: readonly ChangeSetMemberInput[]): Promise<LanguageKind | undefined> {
-  if (!members.some(m => (m.edits?.length ?? 0) > 0)) return undefined
+  if (!members.some(m => m.op !== 'create' && (m.edits?.length ?? 0) > 0)) return undefined
   const { fileLanguageKind } = await import('../../platform/native/color-diff/index.js')
   return fileLanguageKind
 }
@@ -168,6 +175,8 @@ function planContext(
       return refused === null ? { ok: true as const } : { ok: false as const, message: refused }
     },
     scopeCheck: (canonicalPath: string) => {
+      const memory = memoryWriteRefusal(canonicalPath)
+      if (memory) return memory
       const decision = checkWritePermissionForTool(pathShim, { file_path: canonicalPath }, permCtx)
       if (decision.behavior === 'deny') return isLeaseDenial(decision) ? decision.message : RULE_DENIED
       return null
@@ -244,10 +253,23 @@ function resolvePatchInput(
   return { lowered }
 }
 
+function stillFree(path: string): boolean {
+  try {
+    return freeDestination(path) === path
+  } catch {
+    return false
+  }
+}
+
 function rederiveBytes(plan: ChangeSetPlan): { bytes: Map<string, ChangeSetTargetBytes> } | { stalePaths: string[] } {
   const bytes = new Map<string, ChangeSetTargetBytes>()
   const stalePaths: string[] = []
   for (const t of plan.targets) {
+    if (t.fileOp === 'create') {
+      if (!stillFree(t.canonicalPath)) stalePaths.push(t.canonicalPath)
+      else bytes.set(t.canonicalPath, { canonicalPath: t.canonicalPath, originalBytes: Buffer.alloc(0), plannedBytes: Buffer.from(t.plannedContent) })
+      continue
+    }
     let raw: Buffer | null = null
     try {
       raw = readFileSync(t.canonicalPath)
@@ -258,7 +280,7 @@ function rederiveBytes(plan: ChangeSetPlan): { bytes: Map<string, ChangeSetTarge
       stalePaths.push(t.canonicalPath)
       continue
     }
-    if (t.fileOp === 'move' && t.newPath !== undefined && existsSync(t.newPath)) {
+    if (t.fileOp === 'move' && t.newPath !== undefined && !stillFree(t.newPath)) {
       stalePaths.push(t.newPath)
       continue
     }
@@ -280,13 +302,22 @@ function staleRefusalText(plan: ChangeSetPlan, stalePaths: string[]): string {
     `Stale plan ${plan.id} — ${stalePaths.length} file(s) changed since the plan was made. Nothing was written.`,
   ]
   for (const p of stalePaths) {
+    if (plan.targets.some(t => t.fileOp === 'create' && t.canonicalPath === p)) {
+      lines.push(`  ${p}: destination no longer free — if it already exists, read it and send an edit instead`)
+      continue
+    }
     lines.push(`  ${displayPath(p)}: changed since the plan — re-read ${p} (full file) to refresh the anchor`)
   }
   lines.push('Re-read the drifted files, then re-plan with op:"preview" (plans are immutable).')
   return lines.join('\n')
 }
 
+function createLabel(path: string, bytes: number): string {
+  return `${path} (create, ${bytes} bytes)`
+}
+
 function targetLabel(t: ChangeSetPlan['targets'][number]): string {
+  if (t.fileOp === 'create') return createLabel(t.canonicalPath, t.plannedByteLength)
   if (t.fileOp === 'move' && t.newPath !== undefined) {
     return `${displayPath(t.canonicalPath)} → ${displayPath(t.newPath)} (move)`
   }
@@ -310,7 +341,7 @@ function recoveryNotes(plan: ChangeSetPlan): string[] {
 
 async function runPreview(input: Input, context: ToolUseContext): Promise<OpResult> {
   const owner = ownerFromToolUseContext(context)
-  let members = input.changes as ChangeSetMemberInput[]
+  let members = input.changes ?? []
   let lowered: LoweredPatch | undefined
   if (input.patch !== undefined) {
     const resolved = resolvePatchInput(input.patch, context)
@@ -374,7 +405,7 @@ async function runApply(
   let bytes: Map<string, ChangeSetTargetBytes>
   let lowered: LoweredPatch | undefined
   if (input.changes !== undefined || input.patch !== undefined) {
-    let members = input.changes as ChangeSetMemberInput[]
+    let members = input.changes ?? []
     if (input.patch !== undefined) {
       const resolved = resolvePatchInput(input.patch, context)
       if ('error' in resolved) {
@@ -418,11 +449,11 @@ async function runApply(
   }
 
   const denied: Array<{ path: string; why: string }> = []
-  for (const t of changedTargets) {
-    const decision = checkWritePermissionForTool(pathShim, { file_path: t.canonicalPath }, permCtx)
+  for (const path of plan.changedPaths) {
+    const decision = checkWritePermissionForTool(pathShim, { file_path: path }, permCtx)
     if (decision.behavior === 'allow') continue
     if (decision.behavior === 'deny') {
-      denied.push({ path: t.canonicalPath, why: isLeaseDenial(decision) ? decision.message : RULE_DENIED })
+      denied.push({ path, why: isLeaseDenial(decision) ? decision.message : RULE_DENIED })
       continue
     }
   }
@@ -454,17 +485,11 @@ async function runApply(
     }
   }
 
-  for (const t of changedTargets) {
-    if (fileHistoryEnabled()) {
-      await fileHistoryTrackEdit(
-        context.updateFileHistoryState,
-        t.canonicalPath,
-        parentMessageUuid,
-      )
-    }
+  if (fileHistoryEnabled()) {
+    for (const path of plan.changedPaths) await fileHistoryTrackEdit(context.updateFileHistoryState, path, parentMessageUuid)
   }
 
-  const commitTargets: CommitTarget[] = changedTargets.flatMap(t => {
+  const commitTargets = changedTargets.flatMap<CommitTarget>(t => {
     const b = bytes.get(t.canonicalPath)!
     if (t.fileOp === 'delete') {
       return [
@@ -509,6 +534,7 @@ async function runApply(
         originalBytes: b.originalBytes,
         plannedBytes: b.plannedBytes,
         mode: t.mode,
+        ...(t.fileOp === 'create' ? { kind: 'create' as const } : {}),
       },
     ]
   })
@@ -524,6 +550,7 @@ async function runApply(
 
   const lspManager = getLspServerManager()
   const syncFailures: string[] = []
+  const parseErrors: string[] = []
   const freshAnchors: Array<{ path: string; anchor: string }> = []
   for (const t of changedTargets) {
     context.nestedMemoryAttachmentTriggers?.add(t.canonicalPath)
@@ -545,16 +572,22 @@ async function runApply(
       offset: undefined,
       limit: undefined,
     })
+    const before = t.fileOp === 'move' || t.fileOp === 'create' ? null : (bytes.get(t.canonicalPath)?.originalBytes.toString(t.encoding) ?? null)
     if (lspManager) {
-      const before = t.fileOp === 'move' ? null : (bytes.get(t.canonicalPath)?.originalBytes.toString(t.encoding) ?? null)
       const sync = await syncServersAfterWrite(lspManager, landedPath, t.plannedContent, before, owner)
       if (!sync.ok) syncFailures.push(`${displayPath(landedPath)}: ${sync.reason}`)
     }
+    const problem = await checkIntroducedParseError(landedPath, before, t.plannedContent).catch(passedOver)
+    if (problem) parseErrors.push(`${displayPath(landedPath)}: ${problem}`)
     const anchor = mintFileAnchor(t.plannedContent)
     freshAnchors.push({ path: landedPath, anchor })
     rememberAnchoredSnapshot(owner, anchor, t.plannedContent, landedPath)
     const generation = fileGeneration(landedPath)
     if (generation !== null) {
+      if (t.fileOp === 'create') {
+        recordWholeFileSeen(owner, landedPath, generation, t.plannedContent)
+        continue
+      }
       if (t.fileOp === 'move') moveSeenLines(owner, t.canonicalPath, landedPath, generation)
       shiftSeenLinesAfterApply(owner, landedPath, generation, t.hunkSpans, span =>
         span.replace === ''
@@ -587,7 +620,12 @@ async function runApply(
     appliedAt: Date.now(),
     operationId: outcome.operationId,
   })
-  return appliedAnswer(plan, changedTargets, freshAnchors, lowered, publishedRegisters, syncFailures, outcome)
+  const answer = appliedAnswer(plan, changedTargets, freshAnchors, lowered, publishedRegisters, syncFailures, outcome)
+  if (parseErrors.length) {
+    answer.parseErrors = parseErrors
+    answer.result += `\n${parseErrors.join('\n')}`
+  }
+  return answer
 }
 
 function storedPlanRoad(input: Input, owner: ReturnType<typeof ownerFromToolUseContext>): OpResult | { plan: ChangeSetPlan; bytes: Map<string, ChangeSetTargetBytes>; lowered: LoweredPatch | undefined } {
@@ -645,7 +683,9 @@ function storedPlanRoad(input: Input, owner: ReturnType<typeof ownerFromToolUseC
     for (const t of stored.targets.filter(x => x.changed)) {
       let ok = false
       try {
-        ok = sha256Hex(readFileSync(t.canonicalPath)) === t.plannedDigest
+        const sourceGone = t.fileOp === 'move' || t.fileOp === 'delete'
+        ok = (!sourceGone || !lstatSync(t.canonicalPath, { throwIfNoEntry: false })) &&
+          (t.fileOp === 'delete' || sha256Hex(readFileSync(t.newPath ?? t.canonicalPath)) === t.plannedDigest)
       } catch {
         ok = false
       }
@@ -718,6 +758,7 @@ function noChangeAnswer(owner: ReturnType<typeof ownerFromToolUseContext>, plan:
   setChangeSetPlanState(owner, plan.id, 'no-change')
   let verdict: RepetitionVerdict | null = null
   for (const t of plan.targets) {
+    if (t.observedAnchor === null) continue
     const v = recordNoChangeOutcome(owner, {
       operation: 'file.changeSet',
       path: t.canonicalPath,
@@ -925,7 +966,7 @@ function runStatus(input: Input, context: ToolUseContext): OpResult {
   const freshness = plan.targets.map(t => {
     let fresh = false
     try {
-      fresh = sha256Hex(readFileSync(t.canonicalPath)) === t.originalDigest
+      fresh = t.fileOp === 'create' ? stillFree(t.canonicalPath) : sha256Hex(readFileSync(t.canonicalPath)) === t.originalDigest && (!t.newPath || stillFree(t.newPath))
     } catch {
       fresh = false
     }
@@ -1055,7 +1096,11 @@ export const changeSetCall: ToolCall<Input, Output> = async (input, context, _ca
       passedOver(error)
     }
   }
+  const plan = op.planId && op.changeView ? getChangeSetPlan(ownerFromToolUseContext(context), op.planId) : undefined
+  const creations = plan?.targets.filter(t => t.fileOp === 'create').map(targetLabel)
   const output: Output = {
+    ...(creations?.length ? { creations } : {}),
+    ...(op.parseErrors ? { parseErrors: op.parseErrors } : {}),
     op: op.op,
     result: op.result,
     outcome: op.outcome,
@@ -1080,9 +1125,18 @@ export const changeSetCall: ToolCall<Input, Output> = async (input, context, _ca
 
 export const changeSetChecks = {
   async validateInput(input: Input) {
-    for (const change of input.changes ?? []) {
-      const pathRefusal = controlCharacterPathRefusal(change.file_path) ?? controlCharacterPathRefusal(change.new_path)
+    const parsed = input.patch ? parseAnchorPatch(input.patch) : undefined
+    const paths = input.changes?.flatMap(change => change.op === 'move' && change.new_path ? [change.file_path, change.new_path] : [change.file_path]) ?? []
+    if (parsed?.ok) for (const section of parsed.sections) {
+      paths.push(section.path)
+      for (const op of section.ops) if (op.kind === 'move-to') paths.push(op.newPath)
+    }
+    for (const path of paths) {
+      const pathRefusal = controlCharacterPathRefusal(path)
       if (pathRefusal !== null) return { result: false as const, message: pathRefusal, errorCode: 1 }
+      if (isRemotePath(path) || parseStructuredWriteTarget(path)) return { result: false as const, message: `${path}: ChangeSet takes local text files only; use Write for remote or structured targets.`, errorCode: 1 }
+      const memory = memoryWriteRefusal(expandPath(path))
+      if (memory) return { result: false as const, message: memory, errorCode: 3 }
     }
     if (input.op === 'preview') {
       const hasChanges = input.changes != null && input.changes.length > 0
@@ -1125,10 +1179,13 @@ export const changeSetChecks = {
     return { result: true as const }
   },
   async checkPermissions(input: Input, context): Promise<PermissionDecision> {
-    const remotePaths = input.changes?.flatMap(change => (change.new_path !== undefined ? [change.file_path, change.new_path] : [change.file_path])) ?? []
+    const creations: string[] = []
+    for (const c of input.changes ?? []) if (c.op === 'create') creations.push(createLabel(expandPath(c.file_path), Buffer.byteLength(c.content)))
+    const remotePaths = input.changes?.flatMap(change => (change.op === 'move' && change.new_path !== undefined ? [change.file_path, change.new_path] : [change.file_path])) ?? []
     if (input.patch) {
       const parsed = parseAnchorPatch(input.patch)
       if (parsed.ok) for (const section of parsed.sections) {
+        if (section.create) creations.push(createLabel(expandPath(section.path), Buffer.byteLength(section.create.join('\n'))))
         remotePaths.push(section.path)
         for (const op of section.ops) if (op.kind === 'move-to') remotePaths.push(op.newPath)
       }
@@ -1136,6 +1193,7 @@ export const changeSetChecks = {
     if (input.plan_id) {
       const plan = getChangeSetPlan(ownerFromToolUseContext(context), input.plan_id)
       remotePaths.push(...(plan?.changedPaths ?? []))
+      for (const t of plan?.targets ?? []) if (t.fileOp === 'create') creations.push(targetLabel(t))
     }
     for (const path of remotePaths) {
       const remote = checkUncPathPermission(path, context.getAppState().toolPermissionContext, 'edit')
@@ -1160,7 +1218,7 @@ export const changeSetChecks = {
       }
       paths = [...set]
     } else if (input.changes !== undefined) {
-      paths = [...new Set(input.changes.flatMap(c => (c.new_path !== undefined ? [expandPath(c.file_path), expandPath(c.new_path)] : [expandPath(c.file_path)])))]
+      paths = [...new Set(input.changes.flatMap(c => (c.op === 'move' && c.new_path !== undefined ? [expandPath(c.file_path), expandPath(c.new_path)] : [expandPath(c.file_path)])))]
     } else {
       const owner = ownerFromToolUseContext(context)
       const plan = input.plan_id ? getChangeSetPlan(owner, input.plan_id) : undefined
@@ -1188,7 +1246,7 @@ export const changeSetChecks = {
       return {
         behavior: 'ask',
         ...(safetyAsk ? { decisionReason: safetyAsk.decisionReason } : {}),
-        message: `Apply this change set (${paths.length} file${paths.length === 1 ? '' : 's'})? One decision covers every path; any denied path means zero writes.${safetyAsk ? ' ' + safetyAsk.message : ''}`,
+        message: `Apply this change set (${paths.length} file${paths.length === 1 ? '' : 's'})? One decision covers every path; any denied path means zero writes.${safetyAsk ? ' ' + safetyAsk.message : ''}${creations.length ? `\n${creations.join('\n')}` : ''}`,
       }
     }
     return { behavior: 'allow', updatedInput: input }

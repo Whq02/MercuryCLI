@@ -31,7 +31,7 @@ export function changeSetBundleRoot(): string {
 
 
 export const CHANGESET_BOUNDS = {
-  maxFiles: 16,
+  maxFiles: 32,
   maxHunksPerFile: 32,
   maxHunksTotal: 128,
   maxStagedBytes: 4_000_000,
@@ -52,7 +52,11 @@ export type ExactEditOutcome =
   | { ok: true; actual: string; replacement: string; search: string }
   | { ok: false; message: string }
 
-export interface ChangeSetMemberInput {
+export type ChangeSetMemberInput =
+  | { op: 'create'; file_path: string; content: string }
+  | ExistingMember
+
+interface ExistingMember {
   file_path: string
   expected_anchor: string
   hunks?: EditHunkInput[]
@@ -65,8 +69,8 @@ export interface ChangeSetMemberInput {
 export interface ChangeSetTargetPlan {
   requestedPath: string
   canonicalPath: string
-  expectedAnchor: string
-  observedAnchor: string
+  expectedAnchor: string | null
+  observedAnchor: string | null
   originalDigest: string
   plannedDigest: string
   originalByteLength: number
@@ -79,7 +83,7 @@ export interface ChangeSetTargetPlan {
   plannedContent: string
   diff: BoundedDiff
   changed: boolean
-  fileOp?: 'delete' | 'move'
+  fileOp?: 'create' | 'delete' | 'move'
   newPath?: string
   staleRecovery?: string
 }

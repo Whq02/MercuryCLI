@@ -40,6 +40,7 @@ export type AnchorPatchOp =
 export interface AnchorPatchSection {
   path: string
   anchor: string
+  create?: string[]
   ops: AnchorPatchOp[]
   line: number
 }
@@ -268,6 +269,16 @@ export function parseAnchorPatch(patchText: string): AnchorPatchParseResult {
     const tokens = line.split(/\s+/)
     const op = tokens[0]!
 
+    if (op === 'create') {
+      const flushErr = flushBody()
+      if (flushErr) return flushErr
+      if (tokens.length !== 2) return err('bad-header', lineNo, 'create takes one space-free path and no anchor')
+      const body: string[] = []
+      current = { path: tokens[1]!, anchor: '', create: body, ops: [], line: lineNo }
+      sections.push(current)
+      bodyTarget = { body, opLine: lineNo, kind: op }
+      continue
+    }
     if (op === 'file') {
       const flushErr = flushBody()
       if (flushErr) return flushErr
@@ -307,6 +318,7 @@ export function parseAnchorPatch(patchText: string): AnchorPatchParseResult {
       )
     }
 
+    if (current.create) return err('file-op-conflict', lineNo, 'create takes only body rows')
     const lastOp = current.ops[current.ops.length - 1]
     if (lastOp && (lastOp.kind === 'delete-file' || lastOp.kind === 'move-to')) {
       return err(
@@ -489,7 +501,7 @@ export function parseAnchorPatch(patchText: string): AnchorPatchParseResult {
 function patchAnswer(sections: AnchorPatchSection[], warnings: AnchorPatchWarning[], cutRegisters: Map<string, number>, storeReads: Set<string>): AnchorPatchParseResult {
   if (sections.length === 0) return err('empty', 0, 'the patch names no file sections')
   for (const section of sections) {
-    if (section.ops.length === 0) {
+    if (!section.create && section.ops.length === 0) {
       return err('bad-header', section.line, `section '${section.path}' carries no ops`)
     }
   }
@@ -523,6 +535,7 @@ function patchAnswer(sections: AnchorPatchSection[], warnings: AnchorPatchWarnin
 }
 
 export const ANCHOR_PATCH_TEACHING = `Patch dialect (the compact alternative to changes[]): pass patch: "…" instead of changes. One patch edits several files atomically.
+  create <path>              new file from | rows (end with a bare | for a final newline)
   file <path> <anchor>       start a file section; <anchor> is the exact "(anchor: …)" value from your Read
   replace <N|N-M>            replace lines (1-based, inclusive) — body rows follow
   insert <N|end>             insert after line N; prepend <N|start> inserts before

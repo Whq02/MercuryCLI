@@ -80,6 +80,7 @@ function groupSections(sections: AnchorPatchSection[]): FileGroup[] {
   const groups = new Map<string, FileGroup>()
   const order: string[] = []
   for (const s of sections) {
+    if (s.create) continue
     const absPath = absoluteSectionPath(s.path)
     const existing = groups.get(absPath)
     if (existing) {
@@ -153,6 +154,9 @@ export function lowerAnchorPatch(parse: AnchorPatchParse, owner: OwnerKey): Lowe
   }
 
   const members: ChangeSetMemberInput[] = []
+  for (const section of parse.sections) {
+    if (section.create) members.push({ op: 'create', file_path: section.path, content: section.create.join('\n') })
+  }
   const memberMeta = new Map<string, LoweredMemberMeta>()
   const registerPublications = new Map<string, { content: string; fromPath: string }>()
 

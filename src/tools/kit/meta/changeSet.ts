@@ -3,7 +3,7 @@ import type { ToolMeta } from '../toolMeta.js'
 
 export interface ChangeSetMetaInput {
   op?: 'preview' | 'apply' | 'status' | 'discard'
-  changes?: Array<{ hunks?: unknown[] }>
+  changes?: Array<{ file_path?: string; hunks?: unknown[] }>
   patch?: string
   plan_id?: string
 }
@@ -18,7 +18,7 @@ export const CHANGESET_TOOL_META: ToolMeta<ChangeSetMetaInput> = {
     }
     if (typeof input.patch === 'string' && input.patch.length > 0) {
       const files = new Set(
-        [...input.patch.matchAll(/^file\s+(\S+)\s/gm)].map(m => m[1]),
+        [...input.patch.matchAll(/^(?:file|create)\s+(\S+)(?=\s|$)/gm)].map(m => m[1]),
       ).size
       return files > 0 ? `${input.op} · patch (${files} file${files === 1 ? '' : 's'})` : `${input.op} · patch`
     }

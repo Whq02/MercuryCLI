@@ -4,7 +4,7 @@ import { basename, dirname, join } from 'node:path'
 import { preserveUntouchedLineEndings } from '../../../platform/files/file.js'
 import { detectLineEndingsForString, LOSSY_DECODE_MESSAGE } from '../../../platform/files/syncFileRead.js'
 import { sha256Hex } from '../../../platform/primitives/hash.js'
-import { expandPath } from '../../../platform/files/path.js'
+import { controlCharacterPathRefusal, expandPath } from '../../../platform/files/path.js'
 import { foldCaseInsensitivePath } from '../../../platform/host-os/paths.js'
 import type { OwnerKey } from '../../../engine/run-owner/ownerKey.js'
 import {
@@ -64,6 +64,19 @@ function canonicalize(
   } catch (e) {
     return { error: expanded, code: (e as NodeJS.ErrnoException).code, message: (e as Error).message }
   }
+}
+
+export function freeDestination(requested: string): string | null {
+  const path = expandPath(requested)
+  if (lstatSync(path, { throwIfNoEntry: false })) return null
+  let parent = dirname(path)
+  const parts = [basename(path)]
+  while (!lstatSync(parent, { throwIfNoEntry: false })) {
+    if (dirname(parent) === parent) return null
+    parts.unshift(basename(parent))
+    parent = dirname(parent)
+  }
+  return join(realpathSync(parent), ...parts)
 }
 
 export function plannedDiskBytes(
@@ -233,6 +246,13 @@ function memberBoundsRefusal(members: ChangeSetMemberInput[]): ChangeSetRefusal 
   }
   let suppliedHunks = 0
   for (const m of members) {
+    const invalid = controlCharacterPathRefusal(m.file_path) ?? (m.op === 'move' ? controlCharacterPathRefusal(m.new_path) : null)
+    if (invalid !== null) return refusal('schema', invalid, 'Use a regular file path.')
+    if (m.op === 'create') {
+      if (m.content.includes('\0')) return refusal('binary', `${m.file_path}: content contains NUL bytes`, 'Create only text files.')
+      if (Buffer.from(m.content).toString() !== m.content) return refusal('encoding', `${m.file_path}: content cannot be encoded as UTF-8`, 'Supply valid text.')
+      continue
+    }
     const op = m.op ?? 'edit'
     const hunks = m.hunks ?? []
     const edits = m.edits ?? []
@@ -257,7 +277,7 @@ function memberBoundsRefusal(members: ChangeSetMemberInput[]): ChangeSetRefusal 
     }
     const blank = edits.findIndex(e => e.old_string === '')
     if (blank !== -1) {
-      return refusal('schema', `${m.file_path}: edit ${blank + 1} has an empty old_string — ChangeSet edits EXISTING text; file creation stays with the Write tool`, 'Give the edit the text to replace, as the file spells it.')
+      return refusal('schema', `${m.file_path}: edit ${blank + 1} has an empty old_string — use op "create" with content for a new file`, 'Give the edit the text to replace, as the file spells it.')
     }
     if (hunks.length + edits.length > CHANGESET_BOUNDS.maxHunksPerFile) {
       return refusal(
@@ -282,13 +302,24 @@ function resolveMembers(members: ChangeSetMemberInput[]): Resolved[] | ChangeSet
   const resolved: Resolved[] = []
   const classFailures: ChangeSetMemberFailure[] = []
   for (const m of members) {
+    if (m.op === 'create') {
+      try {
+        const canonical = freeDestination(m.file_path)
+        if (!canonical) classFailures.push({ path: m.file_path, code: 'destination', message: 'already exists — read it and send an edit instead' })
+        else if (canonical.endsWith('.ipynb')) classFailures.push({ path: m.file_path, code: 'notebook', message: 'Jupyter notebooks stay with the NotebookEdit tool' })
+        else resolved.push({ member: m, canonical })
+      } catch (error) {
+        classFailures.push({ path: m.file_path, code: 'destination', message: (error as Error).message })
+      }
+      continue
+    }
     const canon = canonicalize(m.file_path)
     if ('error' in canon) {
       if (canon.code === 'ENOENT' || canon.code === 'ENOTDIR') {
         classFailures.push({
           path: m.file_path,
           code: 'missing',
-          message: 'file does not exist — ChangeSet edits EXISTING text files only; file creation stays with the Write tool',
+          message: 'file does not exist — use op "create" with content for a new file',
         })
       } else {
         classFailures.push({
@@ -329,7 +360,7 @@ function resolveMembers(members: ChangeSetMemberInput[]): Resolved[] | ChangeSet
     return refusal(
       classFailures[0]!.code,
       `${classFailures.length} member(s) name targets this tool does not own`,
-      'Route each named member to its owner (Write · NotebookEdit), then re-plan the remaining set.',
+      'Correct each named member, then re-plan the set.',
       classFailures,
     )
   }
@@ -353,35 +384,18 @@ function destinationRefusal(resolved: Resolved[]): ChangeSetRefusal | null {
 
   const destinations = new Map<string, string>()
   for (const r of resolved) {
-    if ((r.member.op ?? 'edit') !== 'move') continue
-    const rawDest = expandPath(r.member.new_path!)
-    const destDir = dirname(rawDest)
-    let canonicalDest = rawDest
+    if (r.member.op !== 'move') continue
+    let canonicalDest: string | null
     try {
-      canonicalDest = join(realpathSync(destDir), basename(rawDest))
+      canonicalDest = freeDestination(r.member.new_path!)
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-        return refusal(
-          'destination',
-          `${r.member.file_path}: move destination '${r.member.new_path}' could not be resolved (${(error as Error).message})`,
-          'Check the destination path permissions and symlinks, then try again.',
-        )
-      }
+      return refusal(
+        'destination',
+        `${r.member.file_path}: move destination '${r.member.new_path}' could not be resolved (${(error as Error).message})`,
+        'Check the destination path permissions and symlinks, then try again.',
+      )
     }
-    let destExists = false
-    try {
-      lstatSync(canonicalDest)
-      destExists = true
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-        return refusal(
-          'destination',
-          `${r.member.file_path}: move destination '${r.member.new_path}' could not be checked (${(error as Error).message})`,
-          'Check the destination path permissions, then try again.',
-        )
-      }
-    }
-    if (destExists) {
+    if (!canonicalDest) {
       return refusal(
         'destination',
         `${r.member.file_path}: move destination '${r.member.new_path}' already exists — nothing is overwritten by a move`,
@@ -414,7 +428,21 @@ function destinationRefusal(resolved: Resolved[]): ChangeSetRefusal | null {
     destinations.set(destKey, r.member.file_path)
     r.destination = canonicalDest
   }
+  const all = new Map([...seen, ...destinations])
+  for (const [file, requested] of all) {
+    for (let parent = dirname(file); parent !== dirname(parent); parent = dirname(parent)) {
+      if (all.has(parent)) return refusal('destination', `${requested} needs ${parent} as a directory and as a file`, 'Choose separate paths.')
+    }
+  }
   return null
+}
+
+function sizeRefusal(file: string): ChangeSetRefusal {
+  return refusal(
+    'bounds',
+    `the set stages more than ${Math.round(CHANGESET_BOUNDS.maxStagedBytes / 1_000_000)}MB of content (at ${file})`,
+    'Split the change into smaller sets, or edit the largest file with the Edit tool directly.',
+  )
 }
 
 export function planChangeSet(
@@ -438,7 +466,6 @@ export function planChangeSet(
   let stagedBytes = 0
 
   for (const { member, canonical, destination } of resolved) {
-    const memberOp = member.op ?? 'edit'
     if (ctx.scopeCheck) {
       const scopeErr = ctx.scopeCheck(canonical)
       if (scopeErr) {
@@ -448,11 +475,32 @@ export function planChangeSet(
       if (destination !== undefined) {
         const destErr = ctx.scopeCheck(destination)
         if (destErr) {
-          failures.push({ path: member.file_path, code: 'scope', message: `destination ${member.new_path}: ${destErr}` })
+          failures.push({ path: member.file_path, code: 'scope', message: `destination ${destination}: ${destErr}` })
           continue
         }
       }
     }
+    if (member.op === 'create') {
+      const plannedBytes = Buffer.from(member.content)
+      stagedBytes += plannedBytes.length
+      if (stagedBytes > CHANGESET_BOUNDS.maxStagedBytes) return sizeRefusal(member.file_path)
+      const originalBytes = Buffer.alloc(0)
+      const target: ChangeSetTargetPlan = {
+        requestedPath: member.file_path, canonicalPath: canonical, fileOp: 'create', changed: true,
+        expectedAnchor: null, observedAnchor: null, originalDigest: sha256Hex(originalBytes), plannedDigest: sha256Hex(plannedBytes),
+        originalByteLength: 0, plannedByteLength: plannedBytes.length, mode: 0o666 & ~process.umask(),
+        encoding: 'utf8', lineEndings: detectLineEndingsForString(member.content), finalNewline: member.content.endsWith('\n'),
+        hunkSpans: [], plannedContent: member.content, diff: { hunks: [], omittedHunks: 0, added: 0, removed: 0 },
+      }
+      const error = ctx.validateTarget?.(target, member.content)
+      if (error) failures.push({ path: member.file_path, code: 'hunks', message: error })
+      else {
+        targets.push(target)
+        bytes.set(canonical, { canonicalPath: canonical, originalBytes, plannedBytes })
+      }
+      continue
+    }
+    const memberOp = member.op ?? 'edit'
     let raw: Buffer
     let mode: number
     try {
@@ -572,13 +620,7 @@ export function planChangeSet(
     const plannedBytes =
       memberOp === 'delete' ? Buffer.alloc(0) : plannedDiskBytes(plannedContent, encoding, lineEndings, rawText)
     stagedBytes += raw.length + plannedBytes.length
-    if (stagedBytes > CHANGESET_BOUNDS.maxStagedBytes) {
-      return refusal(
-        'bounds',
-        `the set stages more than ${Math.round(CHANGESET_BOUNDS.maxStagedBytes / 1_000_000)}MB of content (at ${member.file_path})`,
-        'Split the change into smaller sets, or edit the largest file with the Edit tool directly.',
-      )
-    }
+    if (stagedBytes > CHANGESET_BOUNDS.maxStagedBytes) return sizeRefusal(member.file_path)
 
     const target: ChangeSetTargetPlan = {
       requestedPath: member.file_path,
@@ -631,7 +673,7 @@ export function planChangeSet(
     const fileBudget = Math.min(80, diffBudgetLeft)
     if (fileBudget <= 0) {
       const counted = buildDiffHunks(t.requestedPath, oldContent, t.plannedContent, 0)
-      t.diff = { hunks: [], omittedHunks: t.hunkSpans.length, added: counted.added, removed: counted.removed }
+      t.diff = { hunks: [], omittedHunks: t.fileOp === 'create' ? counted.omittedHunks : t.hunkSpans.length, added: counted.added, removed: counted.removed }
       continue
     }
     t.diff = buildDiffHunks(t.requestedPath, oldContent, t.plannedContent, fileBudget)

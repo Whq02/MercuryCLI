@@ -1,5 +1,5 @@
 
-import { renameSync, unlinkSync } from 'node:fs'
+import { linkSync, lstatSync, renameSync, rmdirSync, unlinkSync } from 'node:fs'
 import { chmod, mkdir, open, readFile, readdir, rm, stat, unlink } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { leaseRefusalFor, writeUnderLease, type LeaseRefusal } from '../../../crew/leases/door.js'
@@ -26,7 +26,7 @@ import {
   changeSetBundleRoot,
   changeSetJournalDir,
 } from './changeSetContracts.js'
-import { canonicalPathKey } from './changeSetPlan.js'
+import { canonicalPathKey, freeDestination } from './changeSetPlan.js'
 import { sha256Hex } from '../../../platform/primitives/hash.js'
 import { sleep } from '../../../platform/async/sleep.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
@@ -47,6 +47,40 @@ export interface CommitTarget {
   kind?: CommitTargetKind
 }
 
+interface CreatedEntry {
+  path: string
+  identity: string
+}
+
+function entryIdentity(path: string): string | undefined {
+  const info = lstatSync(path, { bigint: true, throwIfNoEntry: false })
+  return info && `${info.dev}:${info.ino}`
+}
+
+async function makeParents(path: string, made: CreatedEntry[]): Promise<void> {
+  const missing: string[] = []
+  for (let dir = dirname(path); dir !== dirname(dir) && !entryIdentity(dir); dir = dirname(dir)) missing.push(dir)
+  for (const dir of missing.reverse()) {
+    try {
+      await mkdir(dir)
+      const identity = entryIdentity(dir)
+      if (identity) made.push({ path: dir, identity })
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST' || !lstatSync(dir).isDirectory()) throw error
+    }
+  }
+}
+
+function removeEmptyParents(made: CreatedEntry[]): void {
+  for (const dir of [...made].reverse()) {
+    try {
+      if (entryIdentity(dir.path) === dir.identity) rmdirSync(dir.path)
+    } catch (error) {
+      passedOver(error)
+    }
+  }
+}
+
 interface PayloadTarget {
   path: string
   originalDigest: string
@@ -54,6 +88,7 @@ interface PayloadTarget {
   tmp: string
   mode: number
   bundleFile: string
+  createIdentity?: string
   kind?: CommitTargetKind
 }
 
@@ -63,6 +98,7 @@ interface TextChangeSetPayload {
   planDigest: string
   bundleDir: string
   targets: PayloadTarget[]
+  made?: CreatedEntry[]
 }
 
 export interface CommitRequest {
@@ -232,6 +268,8 @@ export async function runTextChangeSetCommit(req: CommitRequest): Promise<Commit
 
   const release = await acquirePathLocks(targets.map(t => t.canonicalPath))
   const staged: { tmp: string }[] = []
+  const made: CreatedEntry[] = []
+  const published = new Map<string, string>()
   const driftedBeforeRename: string[] = []
   let compensationIncomplete: ChangeSetCompensationIncomplete | null = null
   try {
@@ -254,7 +292,7 @@ export async function runTextChangeSetCommit(req: CommitRequest): Promise<Commit
     )
     let effectiveKey = idempotencyKey
     if (priorCommits.length > 0) {
-      if (diskState.every(s => s === 'planned')) {
+      if (!targets.some(t => t.kind === 'create') && diskState.every(s => s === 'planned')) {
         const prior = priorCommits[priorCommits.length - 1]!
         const result = prior.result as { changedPaths?: string[] } | undefined
         return {
@@ -314,23 +352,27 @@ export async function runTextChangeSetCommit(req: CommitRequest): Promise<Commit
         continue
       }
       if (kind === 'create') {
-        await mkdir(dirname(t.canonicalPath), { recursive: true })
+        if (req.source === 'changeset' && freeDestination(t.canonicalPath) !== t.canonicalPath) return { kind: 'stale', stalePaths: [t.canonicalPath] }
+        await makeParents(t.canonicalPath, made)
       }
       const tmp = durableTempName(t.canonicalPath)
       const fh = await open(tmp, 'wx', t.mode)
+      staged.push({ tmp })
       try {
+        if (kind === 'create') {
+          const info = await fh.stat({ bigint: true })
+          payloadTargets[i]!.createIdentity = `${info.dev}:${info.ino}`
+        }
         await fh.writeFile(t.plannedBytes)
         await fh.chmod(t.mode).catch(passedOver)
         if (fsyncEnabled()) await fh.sync()
       } finally {
         await fh.close()
       }
-      staged.push({ tmp })
       payloadTargets[i]!.tmp = tmp
       faultPoint('changeset-after-stage', t.canonicalPath)
     }
     if (req.signal?.aborted) {
-      for (const s of staged) await unlinkQuiet(s.tmp)
       return { kind: 'cancelled' }
     }
 
@@ -340,6 +382,7 @@ export async function runTextChangeSetCommit(req: CommitRequest): Promise<Commit
       planDigest: req.planDigest,
       bundleDir,
       targets: payloadTargets,
+      ...(made.length ? { made } : {}),
     }
     await durableAtomicPublish(
       join(bundleDir, 'manifest.json'),
@@ -352,7 +395,7 @@ export async function runTextChangeSetCommit(req: CommitRequest): Promise<Commit
       const diverged: string[] = []
       const unrestored: Array<{ path: string; reason: string }> = []
       for (const t of [...targets].reverse()) {
-        if (driftedBeforeRename.includes(t.canonicalPath)) continue
+        if (driftedBeforeRename.includes(t.canonicalPath) || (t.kind === 'create' && !published.has(t.canonicalPath))) continue
         const kind = t.kind ?? 'write'
         try {
           const cur = await readOrNull(t.canonicalPath)
@@ -361,6 +404,10 @@ export async function runTextChangeSetCommit(req: CommitRequest): Promise<Commit
           if (state === 'planned') {
             faultPoint('changeset-during-compensate', t.canonicalPath)
             if (kind === 'create') {
+              if (published.get(t.canonicalPath) !== entryIdentity(t.canonicalPath)) {
+                diverged.push(t.canonicalPath)
+                continue
+              }
               await unlinkIfPresent(t.canonicalPath)
               if ((await readOrNull(t.canonicalPath)) !== null) diverged.push(t.canonicalPath)
               continue
@@ -375,7 +422,6 @@ export async function runTextChangeSetCommit(req: CommitRequest): Promise<Commit
           unrestored.push({ path: t.canonicalPath, reason: (restoreError as Error).message })
         }
       }
-      for (const s of staged) await unlinkQuiet(s.tmp)
       if (diverged.length > 0 || unrestored.length > 0) {
         compensationIncomplete = new ChangeSetCompensationIncomplete(diverged, unrestored)
         throw compensationIncomplete
@@ -396,6 +442,21 @@ export async function runTextChangeSetCommit(req: CommitRequest): Promise<Commit
             const kind = t.kind ?? 'write'
             faultPoint('changeset-before-rename', t.canonicalPath)
             if (beforeRenameHookForProofs !== null) await beforeRenameHookForProofs(t.canonicalPath)
+            if (kind === 'create') {
+              const staged = payloadTargets[i]!
+              try {
+                publish(t.canonicalPath, () => {
+                  if (req.source === 'changeset' && freeDestination(t.canonicalPath) !== t.canonicalPath) throw new ChangeSetDriftBeforeRename(t.canonicalPath)
+                  linkSync(staged.tmp, t.canonicalPath)
+                  published.set(t.canonicalPath, staged.createIdentity!)
+                })
+              } catch (error) {
+                if ((error as NodeJS.ErrnoException).code === 'EEXIST' || error instanceof ChangeSetDriftBeforeRename) driftedBeforeRename.push(t.canonicalPath)
+                throw error
+              }
+              await unlinkQuiet(staged.tmp)
+              return { digest: t.plannedDigest.slice(0, 16) }
+            }
             const current = await readOrNull(t.canonicalPath)
             if (classifyDiskState(kind, current, t.originalDigest, t.plannedDigest) === 'other') {
               driftedBeforeRename.push(t.canonicalPath)
@@ -419,7 +480,7 @@ export async function runTextChangeSetCommit(req: CommitRequest): Promise<Commit
               faultPoint('changeset-during-reread', t.canonicalPath)
               const re = await readOrNull(t.canonicalPath)
               const state = classifyDiskState(t.kind ?? 'write', re, t.originalDigest, t.plannedDigest)
-              if (state === 'planned') landed.push(t.canonicalPath)
+              if (state === 'planned' && (t.kind !== 'create' || published.get(t.canonicalPath) === entryIdentity(t.canonicalPath))) landed.push(t.canonicalPath)
               else diverged.push(t.canonicalPath)
             }
             if (diverged.length > 0) throw new ChangeSetRereadDivergence(diverged, landed)
@@ -431,11 +492,9 @@ export async function runTextChangeSetCommit(req: CommitRequest): Promise<Commit
     })
 
     if (outcome.outcome === 'in-flight') {
-      for (const s of staged) await unlinkQuiet(s.tmp)
       return { kind: 'in-flight', operationId: outcome.operationId }
     }
     if (outcome.outcome === 'replayed') {
-      for (const s of staged) await unlinkQuiet(s.tmp)
       return {
         kind: 'replayed',
         changedPaths: outcome.result?.changedPaths ?? targets.map(t => t.canonicalPath),
@@ -450,7 +509,6 @@ export async function runTextChangeSetCommit(req: CommitRequest): Promise<Commit
       ...(leasesWrittenThrough.length > 0 ? { leasesWrittenThrough } : {}),
     }
   } catch (e) {
-    for (const s of staged) await unlinkQuiet(s.tmp)
     if (driftedBeforeRename.length > 0) {
       let othersOriginal = true
       for (const t of targets) {
@@ -503,6 +561,8 @@ export async function runTextChangeSetCommit(req: CommitRequest): Promise<Commit
           : `${reason} — compensation incomplete; boot recovery will settle the remaining path(s)`,
     }
   } finally {
+    for (const s of staged) await unlinkQuiet(s.tmp)
+    removeEmptyParents(made)
     release()
   }
 }
@@ -515,6 +575,7 @@ function decodePayload(raw: unknown): TextChangeSetPayload | null {
     (p.v !== 1 && p.v !== 2) ||
     typeof p.planDigest !== 'string' ||
     typeof p.bundleDir !== 'string' ||
+    (p.made !== undefined && (!Array.isArray(p.made) || p.made.some(e => !e || typeof e.path !== 'string' || typeof e.identity !== 'string'))) ||
     !Array.isArray(p.targets) ||
     p.targets.some(
       t =>
@@ -547,7 +608,8 @@ async function reconcileFromPayload(p: TextChangeSetPayload): Promise<ReconcileV
         note: `unresolved: ${t.path} could not be read (${(e as Error).message}) — recovery will not act on it (bundle retained: ${p.bundleDir})`,
       }
     }
-    states.push(classifyDiskState(t.kind ?? 'write', cur, t.originalDigest, t.plannedDigest))
+    const replaced = t.createIdentity !== undefined && cur !== null && entryIdentity(t.path) !== t.createIdentity
+    states.push(replaced ? 'other' : classifyDiskState(t.kind ?? 'write', cur, t.originalDigest, t.plannedDigest))
   }
   if (states.includes('other')) {
     const paths = p.targets.filter((_, i) => states[i] === 'other').map(t => t.path)
@@ -593,6 +655,7 @@ async function reconcileFromPayload(p: TextChangeSetPayload): Promise<ReconcileV
     }
     restored.push(t.path)
   }
+  removeEmptyParents(p.made ?? [])
   return {
     kind: 'compensated',
     note: `writer died mid-operation; ${restored.length} applied path(s) restored to verified originals`,

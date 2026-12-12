@@ -15,7 +15,12 @@ const OPS = ['preview', 'apply', 'status', 'discard'] as const
 const baseShape = () => ({
   op: z.enum(OPS),
   changes: z
-    .array(
+    .array(z.union([
+      z.strictObject({
+        op: z.literal('create'),
+        file_path: z.string().min(1).describe('New text file; must not exist'),
+        content: z.string(),
+      }),
       z.strictObject({
         file_path: z.string().describe('Absolute file path'),
         expected_anchor: z
@@ -57,9 +62,9 @@ const baseShape = () => ({
           .optional()
           .describe('move: absolute destination path (must not exist)'),
       }),
-    )
+    ]))
     .optional()
-    .describe('preview/apply: one entry per existing text file'),
+    .describe('preview/apply: one entry per text file'),
   plan_id: z
     .string()
     .optional()
@@ -92,6 +97,8 @@ export type Output = {
   outcome: ToolEffectOutcome
   planId?: string
   changeView?: InlineChangeViewData
+  creations?: string[]
+  parseErrors?: string[]
   repetitionStop?: boolean
 }
 
@@ -122,10 +129,10 @@ export const ChangeSetTool = listedTool({
     conditions: ['MERCURY_CHANGE_RECEIPTS and MERCURY_EDIT_HUNKS enabled'],
   },
   async description() {
-    return 'Prepare, review, and apply one anchored text change across several existing files'
+    return 'Prepare, review, and apply one anchored text change across new and existing files'
   },
   async prompt() {
-    return `Applies edits, moves and deletions across existing text files atomically: every member is checked against its read anchor before writing and one approval covers the set; a drifted or invalid member refuses the whole set and nothing is written. preview builds a plan (cs-…) without writing; apply writes a plan or changes, verified by reread, naming any unsettled path; status and discard manage a plan. Up to ${CHANGESET_BOUNDS.maxFiles} files; plans live ${Math.round(CHANGESET_BOUNDS.planTtlMs / 60_000)} minutes.${
+    return `Creates, edits, moves and deletes text files atomically. Use {op:"create",file_path,content} for a new file; existing files require read anchors. One approval covers the set; a drifted or invalid member refuses the whole set and nothing is written. preview builds a plan (cs-…) without writing; apply writes a plan or changes, verified by reread, naming any unsettled path; status and discard manage a plan. Up to ${CHANGESET_BOUNDS.maxFiles} files; plans live ${Math.round(CHANGESET_BOUNDS.planTtlMs / 60_000)} minutes.${
       anchorPatchEnabled() ? `\n\n${ANCHOR_PATCH_TEACHING}` : ''
     }`
   },

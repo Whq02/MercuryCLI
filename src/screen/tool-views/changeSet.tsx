@@ -18,15 +18,16 @@ function renderToolUseMessage(
   if (input.changes && input.changes.length > 0) {
     parts.push(`${input.changes.length} file${input.changes.length === 1 ? '' : 's'}`)
     const carried: Array<[number, string, string]> = [
-      [input.changes.reduce((n, c) => n + (c.hunks?.length ?? 0), 0), 'hunk', 'hunks'],
-      [input.changes.reduce((n, c) => n + (c.edits?.length ?? 0), 0), 'edit', 'edits'],
+      [input.changes.reduce((n, c) => n + (c.op === 'create' ? 0 : c.hunks?.length ?? 0), 0), 'hunk', 'hunks'],
+      [input.changes.reduce((n, c) => n + (c.op === 'create' ? 0 : c.edits?.length ?? 0), 0), 'edit', 'edits'],
+      [input.changes.filter(c => c.op === 'create').length, 'creation', 'creations'],
       [input.changes.filter(c => c.op === 'move').length, 'move', 'moves'],
       [input.changes.filter(c => c.op === 'delete').length, 'deletion', 'deletions'],
     ]
     for (const [count, one, many] of carried) if (count > 0) parts.push(`${count} ${count === 1 ? one : many}`)
   } else if (typeof input.patch === 'string' && input.patch.length > 0) {
-    const files = new Set([...input.patch.matchAll(/^file\s+(\S+)\s/gm)].map(m => m[1])).size
-    const ops = [...input.patch.matchAll(/^(replace|replace-block|insert|insert-after-block|prepend|delete|cut|paste|move-to|delete-file)\b/gm)].length
+    const files = new Set([...input.patch.matchAll(/^(?:file|create)\s+(\S+)(?=\s|$)/gm)].map(m => m[1])).size
+    const ops = [...input.patch.matchAll(/^(create|replace|replace-block|insert|insert-after-block|prepend|delete|cut|paste|move-to|delete-file)\b/gm)].length
     parts.push(files > 0 ? `patch · ${files} file${files === 1 ? '' : 's'}` : 'patch')
     if (ops > 0) parts.push(`${ops} op${ops === 1 ? '' : 's'}`)
   }
@@ -53,7 +54,15 @@ function renderToolResultMessage(
   { verbose }: { verbose: boolean },
 ): React.ReactNode {
   if (output.changeView) {
-    return <InlineChangeView data={output.changeView} verbose={verbose} />
+    const view = <InlineChangeView data={output.changeView} verbose={verbose} />
+    if (!output.creations && !output.parseErrors) return view
+    return (
+      <Box flexDirection="column">
+        {output.creations?.map(file => <Text key={file}>{file}</Text>)}
+        {output.parseErrors?.map(error => <Text key={error}>{error}</Text>)}
+        {view}
+      </Box>
+    )
   }
   const lines = (output.result ?? '').split('\n')
   const shown = verbose ? lines : lines.slice(0, 12)
