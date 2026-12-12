@@ -133,7 +133,7 @@ export function compatFaultToTypedError(
 
 export function compatTerminalFaultText(
   profile: Pick<CompatLaneProfile, 'providerLabel' | 'credentialHint' | 'authRemedy' | 'billingRemedy' | 'dialect'>,
-  fault: Pick<CompatFault, 'code' | 'message' | 'parameter'> & { retryAfterMs?: number; status?: number },
+  fault: Pick<CompatFault, 'code' | 'message' | 'parameter' | 'retryAfterMs' | 'retryBeyondClock' | 'status'>,
   typed: TypedError,
   opts?: { recovery?: 'retried' | 'no-new-credential'; requestUrl?: string },
 ): string {
@@ -154,6 +154,7 @@ export function compatTerminalFaultText(
       return `${API_ERROR_MESSAGE_PREFIX}: ${profile.providerLabel} reports the account out of credit (${detail}) — ${profile.billingRemedy ?? 'top up the account at the provider, then retry; /model picks another model meanwhile.'}`
     case 'rate_limit': {
       const head = `${API_ERROR_MESSAGE_PREFIX}: ${profile.providerLabel} is rate-limiting this account (${detail})`
+      if (fault.retryBeyondClock) return `${head} — /model picks another model meanwhile.`
       if (fault.retryAfterMs !== undefined) {
         const asked = ` — the provider asks for a ${providerWaitWords(fault.retryAfterMs)} wait${providerWaitIsWindow(fault.retryAfterMs) ? ', past the retry budget: a dispatched crewmate pauses until then' : ''}`
         if (fault.retryAfterMs < 60_000) return `${head}${asked} — retry in a moment, or /model picks another model meanwhile.`

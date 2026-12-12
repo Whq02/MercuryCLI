@@ -1,6 +1,8 @@
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { fixtureCli } from '../lib/builtProduct.ts'
+import { builtRun, fixtureCli } from '../lib/builtProduct.ts'
+import { closeStandInProviders, json, standInProvider } from '../lib/standInProvider.ts'
+import { HANDOFF_ASK_MARK } from '../lib/fixtureApi.ts'
 import { ASK, MODEL, REPO, argAfter, authWorld, nodeFor, proofRoot, runChild, type Arm } from './authRetryFixture.ts'
 
 const dist = resolve(argAfter('--dist') ?? join(REPO, 'dist/mercury.mjs'))
@@ -63,6 +65,26 @@ if (!only || only === 'rate-limit') {
     const requests = result.api.messageRequests().filter(row => !row.path.includes('count_tokens')).length
     const terminal = result.stdout.split('\n').filter(line => line.startsWith('{')).map(line => JSON.parse(line)).find(row => row.type === 'outcome')
     check(`rate-limit: one request and a stated wait of ${words}`, requests === 1 && terminal?.error?.class === 'rate_limit' && terminal.error.message.includes(words), { requests, terminal }, 'check the header reading in src/engine/requests/retryAfter.ts and the rate limit words in apiErrorRows.ts')
+  }
+  for (const model of ['deepseek-flash', 'gpt-5.5', 'glm-5.4']) {
+    let requests = 0
+    const base = await standInProvider((request, raw, path) => {
+      if (request.method === 'GET' && path.endsWith('/models')) return json({ object: 'list', data: [{ id: model, object: 'model', owned_by: model === 'gpt-5.5' ? 'openai' : 'fixture' }] })
+      if (!/\/(chat\/completions|responses)$/.test(path) || raw.includes(HANDOFF_ASK_MARK)) return json({}, 400)
+      requests++
+      return Response.json({ error: { message: 'Try later', type: 'rate_limit_error' } }, { status: 429, headers: { 'retry-after': '1e308' } })
+    })
+    try {
+      const env = model === 'deepseek-flash' ? { DEEPSEEK_API_KEY: 'proof-key', MERCURY_DEEPSEEK_API_BASE: base }
+        : model === 'gpt-5.5' ? { OPENAI_API_KEY: 'proof-key', MERCURY_OPENAI_API_BASE: `${base}/v1` }
+        : { ZAI_API_KEY: 'proof-key', MERCURY_ZAI_API_BASE: `${base}/api/paas/v4`, MERCURY_ZAI_CODING_API_BASE: `${base}/api/coding/paas/v4` }
+      const result = await builtRun(['run', '--model', model, '--format', 'rows', ASK], { env: { ...env, MERCURY_RECOVERY_BUDGET_MINUTES: '0.01' }, timeoutMs: 15_000 })
+      const terminal = result.stdout.split('\n').filter(line => line.startsWith('{')).map(line => JSON.parse(line)).find(row => row.type === 'outcome')
+      const message = String(terminal?.error?.message ?? '')
+      check(`${model}: the stated wait offers another model, not an immediate retry`, requests === 1 && terminal?.error?.class === 'rate_limit' && message.includes('`1e308` seconds') && message.includes('/model') && !/retry (?:in a moment|now)\b/i.test(message), { requests, message }, 'check the rate-limit advice on the selected road')
+    } finally {
+      closeStandInProviders()
+    }
   }
 }
 console.log(`prove-slow-authentication-retry: ${checks} checks, ${failures} failed; records ${root}`)

@@ -176,6 +176,7 @@ export interface OpenaiFault {
   resetsAtMs?: number
   stated?: true
   retryAfterMs?: number
+  retryBeyondClock?: true
   status?: number
   forensics?: StreamCutForensicsV1
   outage?: OutageCause
@@ -336,6 +337,7 @@ export function mapOpenaiHttpFailure(
       code: code || errType ? `openai-${code ?? errType}` : `http-${status}`,
       message: `${status === 429 ? 'rate limited — ' : ''}${beyond} — ${wireMessage}`,
       retryable: false,
+      retryBeyondClock: true,
       status,
     }
   }

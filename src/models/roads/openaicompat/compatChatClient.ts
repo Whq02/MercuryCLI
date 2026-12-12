@@ -174,6 +174,7 @@ export interface CompatFault {
   errorType?: string
   classification?: 'authentication_failed' | 'billing_error' | 'rate_limit' | 'server_error' | 'invalid_request'
   retryAfterMs?: number
+  retryBeyondClock?: true
   outage?: OutageCause
   offMachine?: string
 }
@@ -259,6 +260,7 @@ export function mapCompatHttpFailure(status: number, body: unknown, headers?: { 
     retryable: !billing && !beyond && (throttled || status === 429 || status === 408 || status === 409 || status >= 500 || vendor?.retryable === true),
     status,
     ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
+    ...(beyond && !billing ? { retryBeyondClock: true as const } : {}),
   }
 }
 
