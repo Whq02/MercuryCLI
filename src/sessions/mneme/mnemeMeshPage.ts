@@ -8,6 +8,7 @@ import { ARCHIVE_PREFIX, expandSeqRange, isArchiveDoc, type MnemeEntry } from '.
 import { readPins, readUsage } from './mnemeUsage.js'
 import type { LedgerEntry } from './types.js'
 import { clipWithEllipsis } from '../../platform/text/strings.js'
+import { PAGE_LOOK } from '../../integrations/samples/look.js'
 
 export const MESH_PAGE_NAME = 'memory-mesh'
 export const MESH_PAGE_TITLE = 'Memory — the library as a page'
@@ -189,23 +190,25 @@ export function renderMemoryMeshPage(mesh: MemoryMesh): string {
   })
   return [
     '<!doctype html>',
-    '<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">',
+    '<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark">',
     `<title>${escapeHtml(MESH_PAGE_TITLE)}</title>`,
     '<style>',
-    'body{margin:0;padding:20px 24px 48px;font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;color:#1d2330;background:#f7f8fa}',
-    'h1{font-size:19px;margin:0 0 4px}h2{font-size:15px;margin:28px 0 8px}h3{font-size:14px;margin:0 0 6px}',
-    '.muted,.meta{color:#5b6475}.summary{margin:0 0 14px;color:#38404f}',
+    `:root{color-scheme:dark;${PAGE_LOOK}}`,
+    'body{margin:0;padding:20px 24px 48px;font:14px/1.45 var(--font-ui);color:var(--cream);background:var(--bg)}',
+    'h1,h2,h3{font-family:var(--font-mono);font-weight:500}h1{font-size:19px;margin:0 0 4px}h2{font-size:15px;margin:28px 0 8px}h3{font-size:14px;margin:0 0 6px}',
+    'a{color:var(--cream);text-decoration-color:var(--slot-line);text-underline-offset:3px}a:hover{text-decoration-color:var(--cream)}',
+    '.muted,.meta,.summary{color:var(--muted)}.summary{margin:0 0 14px}',
     '.legend span{display:inline-block;margin-right:16px}.legend i{display:inline-block;width:26px;height:0;border-top:2px solid;vertical-align:middle;margin-right:6px}',
-    '.legend .supersedes i{border-color:#b4442c}.legend .ruling i{border-color:#2d5fb3;border-top-style:dashed}.legend .session i{border-color:#8a93a3;border-top-style:dotted}',
-    '.mesh{overflow:auto;background:#fff;border:1px solid #dde1e8;border-radius:8px}',
-    'svg text{font:12px -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}svg .col{fill:#5b6475;font-weight:600}',
-    '.node rect{fill:#fff;stroke:#9aa3b2;stroke-width:1.2}.node.ruling rect{stroke:#2d5fb3;stroke-width:2}.node.pending rect{stroke-dasharray:4 3}',
-    '.node.history rect{fill:#f1f2f5}.node.session rect{fill:#eef3fb;stroke:#8a93a3}.node.stale{opacity:.55}.node:hover rect{stroke:#1d2330}',
-    '.node .id{font-weight:600;fill:#1d2330}.node .words{fill:#38404f}.node .tally{fill:#6b7385;font-size:11px}',
-    '.edge{stroke-width:1.4;fill:none}.edge.supersedes{stroke:#b4442c}.edge.ruling{stroke:#2d5fb3;stroke-dasharray:6 4}.edge.session{stroke:#8a93a3;stroke-dasharray:2 4}',
-    '.record{background:#fff;border:1px solid #dde1e8;border-radius:8px;padding:12px 14px;margin:0 0 10px}.record:target{border-color:#2d5fb3;box-shadow:0 0 0 2px #c9d8f2}',
-    '.record blockquote{margin:6px 0;padding:0 0 0 10px;border-left:3px solid #dde1e8;white-space:pre-wrap}.record ul{margin:6px 0 0;padding-left:18px}',
-    '.kind{font-weight:400;color:#5b6475;margin-left:6px}.mark{font-size:11px;font-weight:600;border:1px solid #9aa3b2;border-radius:9px;padding:0 6px;margin-left:6px}.mark.pin{border-color:#2d5fb3;color:#2d5fb3}.mark.stale{border-color:#b4442c;color:#b4442c}',
+    '.legend .supersedes i{border-color:var(--accent)}.legend .ruling i{border-color:var(--cream);border-top-style:dashed}.legend .session i{border-color:var(--faint);border-top-style:dotted}',
+    '.mesh{overflow:auto;background:var(--raised);border:1px solid var(--panel-line);border-radius:8px}',
+    'svg text{font:12px var(--font-ui)}svg .col{fill:var(--muted);font-weight:600}',
+    '.node rect{fill:var(--raised-2);stroke:var(--slot-line);stroke-width:1.2}.node.ruling rect{stroke:var(--cream);stroke-width:2}.node.pending rect{stroke-dasharray:4 3}',
+    '.node.history rect{fill:var(--raised)}.node.session rect{fill:var(--bg);stroke:var(--faint)}.node.stale{opacity:.55}.node:hover rect{stroke:var(--cream)}',
+    '.node .id{font-weight:600;fill:var(--cream)}.node .words{fill:var(--muted)}.node .tally{fill:var(--faint);font-size:11px}',
+    '.edge{stroke-width:1.4;fill:none}.edge.supersedes{stroke:var(--accent)}.edge.ruling{stroke:var(--cream);stroke-dasharray:6 4}.edge.session{stroke:var(--faint);stroke-dasharray:2 4}',
+    '.record{background:var(--raised);border:1px solid var(--panel-line);border-radius:8px;padding:12px 14px;margin:0 0 10px}.record:target{border-color:var(--cream)}',
+    '.record blockquote{margin:6px 0;padding:0 0 0 10px;border-left:3px solid var(--panel-line);white-space:pre-wrap}.record ul{margin:6px 0 0;padding-left:18px}',
+    '.kind{font-weight:400;color:var(--muted);margin-left:6px}.mark{font-size:11px;font-weight:600;border:1px solid var(--slot-line);border-radius:9px;padding:0 6px;margin-left:6px}.mark.pin{border-color:var(--cream);color:var(--cream)}.mark.stale{border-color:var(--accent);color:var(--accent)}',
     '</style></head><body>',
     `<h1>${escapeHtml(MESH_PAGE_TITLE)}</h1>`,
     `<p class="summary">${escapeHtml(meshSummary(mesh))}${mesh.outside > 0 ? ` · ${mesh.outside} link(s) point outside the library` : ''}</p>`,

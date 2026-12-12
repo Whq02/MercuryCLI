@@ -1,4 +1,5 @@
 import { SAMPLE_VERSIONS_POLL_MS, sampleStateWord, type SampleShellInput, type SampleState } from '../sample-contracts/contracts.js'
+import { PAGE_LOOK } from './look.js'
 import { escapeHtml } from './renderDoc.js'
 
 export function renderSampleShell(input: SampleShellInput): string {
@@ -95,7 +96,7 @@ function jsonForScript(value: unknown): string {
 }
 
 const STYLE = String.raw`
-:root{--bg:#000;--raised:#0b0b0d;--panel-line:#26262b;--slot-line:#44444b;--cream:#ede8dd;--muted:#a19e96;--faint:#7b7973;--accent:#d44;--accent-dim:#a83232;--ok:#3fbfa0;--font-mono:"JetBrains Mono",ui-monospace,"Cascadia Code","SFMono-Regular",Menlo,Consolas,monospace;--font-ui:"Source Sans 3",system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+:root{${PAGE_LOOK}}
 html,body{height:100%;margin:0;background:var(--bg);color:var(--cream)}
 body{display:flex;flex-direction:column;font:13px/1.4 var(--font-ui);-webkit-font-smoothing:antialiased}
 [hidden]{display:none!important}

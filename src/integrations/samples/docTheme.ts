@@ -1,21 +1,11 @@
+import { PAGE_LOOK } from './look.js'
+
 export const DOC_STYLE = `
 :root {
   color-scheme: dark;
-  --bg: #000;
-  --raised: #0b0b0d;
-  --raised-2: #131316;
-  --panel-line: #26262b;
-  --slot-line: #44444b;
-  --cream: #ede8dd;
-  --muted: #a19e96;
-  --faint: #7b7973;
-  --accent: #d44;
-  --ok: #3fbfa0;
-  --warn: #dba13d;
+  ${PAGE_LOOK}
   --add-band: #082620;
   --del-band: #301014;
-  --font-ui: "Source Sans 3", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Code", "SFMono-Regular", Menlo, Consolas, monospace;
   --s-5: 24px; --s-6: 40px; --s-7: 56px; --s-8: 80px;
 }
 
