@@ -1,6 +1,6 @@
 import { formatResetTime } from '../../platform/text/format.js'
 import { anthropicWindowsRead, currentLimits, type AnthropicLimits } from './anthropic/anthropicLimits.js'
-import { openaiObservedUsage } from './openai/openaiLimitState.js'
+import { openaiWindowsRead } from './openai/openaiLimitState.js'
 import { rateLimitWindowName } from './anthropic/rateLimitMessages.js'
 import { providerDisplayName } from './routeLaw.js'
 import { activeSourceUsage, bindingWindowOf, usageCarryWords, type ActiveUsageReads, type UsageWindowView } from './providerUsage.js'
@@ -141,7 +141,7 @@ export function preferSessionLimitWarning(
   fromSession: ProviderLimitWarningView | null | undefined,
   local: ProviderLimitWarningView | null,
 ): ProviderLimitWarningView | null {
-  if (fromSession?.provider === 'openai' && openaiObservedUsage().windowsAtMs !== undefined) return local
+  if (fromSession?.provider === 'openai' && openaiWindowsRead()) return local
   if (fromSession?.provider === 'anthropic' && anthropicWindowsRead()) return local
   return fromSession ?? local
 }

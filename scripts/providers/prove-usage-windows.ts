@@ -6,7 +6,7 @@ import { join } from 'node:path'
 const home = mkdtempSync(join(tmpdir(), 'usage-windows-'))
 const base = 'http://127.0.0.1:9'
 delete process.env.MERCURY_HOME
-for (const name of Object.keys(process.env)) if (/_API_KEY$|^ANTHROPIC_|^MERCURY_(USAGE_SEED|OAUTH_TOKEN|MOCK_LIMITS)$/.test(name)) delete process.env[name]
+for (const name of Object.keys(process.env)) if (/_API_KEY$|^ANTHROPIC_|^MERCURY_(USAGE_SEED|USAGE_POLL_MS|OAUTH_TOKEN|MOCK_LIMITS)$/.test(name)) delete process.env[name]
 Object.assign(process.env, { HOME: home, MERCURY_CONFIG_DIR: home, MERCURY_CREDENTIAL_STORE: 'file', MERCURY_LOCAL_PROBE_TARGETS: 'none', MERCURY_OPENAI_CHATGPT_BASE: base, MERCURY_META_API_BASE: base, ANTHROPIC_BASE_URL: base, MERCURY_ANTHROPIC_OAUTH_BASE: base })
 ;(globalThis as Record<string, unknown>).MACRO ??= { VERSION: '1.0.0' }
 let failed = 0
@@ -21,20 +21,24 @@ try {
   writeFileSync(join(home, '.credentials.json'), JSON.stringify({ claudeAiOauth: { accessToken: 'fixture-only', expiresAt: Date.now() + 3600000, scopes: ['user:inference', 'user:profile'], subscriptionType: 'max' } }))
   const openai = await import('../../src/models/roads/openai/openaiLimitState.ts')
   const claude = await import('../../src/models/roads/anthropic/anthropicLimits.ts')
-  const { openaiObservedWindowViews, anthropicWindowViews, usageForProvider, usageSummaryWords } = await import('../../src/models/roads/providerUsage.ts')
+  const { openaiObservedWindowViews, anthropicWindowViews, anthropicPoolWindowViews, usageForProvider, usageSummaryWords } = await import('../../src/models/roads/providerUsage.ts')
   const { providerLimitWarning, preferSessionLimitWarning } = await import('../../src/models/roads/limitWarning.ts')
   const { sessionFactsFromWire } = await import('../../src/engine/connector/seatWire.ts')
   const { observedFamilyWindow } = await import('../../src/models/roads/capFailover.ts')
   const { resolveProviderUsability } = await import('../../src/models/roads/providerUsability.ts')
-  const { usageStaleAfterMs } = await import('../../src/models/roads/usageFreshness.ts')
+  const { usageAgeTail } = await import('../../src/models/roads/usageFreshness.ts')
   const now = Date.now()
   const reset = Math.floor(now / 1000) + 30000
   const band = (pct: number, mins: number) => ({ used_percent: pct, limit_window_seconds: mins * 60, reset_at: reset })
-  const headers = (t: number, five?: number, week?: number): void => {
+  const headers = (t: number, five?: number | null, week?: number | null): void => {
     const h = new Headers()
     for (const [key, used, mins] of [['primary', five, 300], ['secondary', week, 10080]] as const) {
       if (used === undefined) continue
-      h.set(`x-codex-${key}-used-percent`, String(used))
+      h.set(`x-codex-${key}-used-percent`, String(used ?? 0))
+      if (used === null) {
+        h.set(`x-codex-${key}-reset-after-seconds`, '0')
+        continue
+      }
       h.set(`x-codex-${key}-window-minutes`, String(mins))
       h.set(`x-codex-${key}-reset-at`, String(reset))
     }
@@ -49,18 +53,33 @@ try {
   const warns = () => providerLimitWarning({ model: 'gpt-6.3-astra', reads }) !== null
   const cap = () => observedFamilyWindow('openai', { openaiActiveSource: () => 'chatgpt-subscription', openaiWall: () => null, openaiBands: () => openaiObservedWindowViews(reads).map(w => ({ ...w, usedPct: w.usedPct!, windowName: w.label })) })
   const usable = () => resolveProviderUsability({ gptSeat: () => ({ state: 'ready' }), anthropicApiKey: () => null, anthropicSubscriber: () => false, anthropicLimitStatus: () => 'unknown', zaiKeyPresent: () => false, openaiLimitWindow: () => openai.openaiLimitWindow('chatgpt-subscription') }).openai
+  headers(now - 3, 98)
+  const earlyWarning = providerLimitWarning({ model: 'gpt-6.3-astra', reads })
+  headers(now - 2, null)
+  check('an empty partial slot before any full reading also retires its warning', observed().windowsAtMs === undefined && earlyWarning !== null && !preferSessionLimitWarning(earlyWarning, null) && usageSummaryWords(usageForProvider('openai', reads)).includes('no windows stated'), observed())
+  openai.forgetOpenaiLimitSource('chatgpt-subscription')
+  headers(now - 1, null, 4)
+  check('the first reply alone states the week beside an empty primary slot', shown() === 'wk:4', shown())
   headers(now, 95, 4)
   check('the high window warns but is not itself a refusal', warns() && cap().state === 'warning' && usable().usable && !usable().limitBlocker, shown())
   const earlier = observed()
   const warning = providerLimitWarning({ model: 'gpt-6.3-astra', reads })
-  headers(now + 1, undefined, 5)
+  headers(now + 1, null, 5)
   openai.adoptOpenaiObservedUsage(earlier)
   check('a later header set removes a band, its warning and failover weight; replaying the older facts restores none', shown() === 'wk:5' && !warns() && cap().usedPct === 5 && !usable().limitBlocker, shown())
   headers(now + 2)
   check('an ordinary response without usage headers is not an empty set', shown() === 'wk:5', shown())
   headers(now + 3, 0, 6)
   check('a real zero-percent window can come back', shown() === '5h:0,wk:6', shown())
-  openai.recordOpenaiRateHeaders(new Headers({ 'x-codex-primary-used-percent': '0', 'x-codex-primary-reset-after-seconds': '0' }), () => now + 4)
+  headers(now + 4, null)
+  const partial = observed()
+  check('one explicit empty slot withdraws only itself and keeps the full reading time', shown() === 'wk:6' && partial.windowsAtMs === now + 3, partial)
+  openai.forgetOpenaiLimitSource('chatgpt-subscription')
+  headers(now + 3, 55, 6)
+  openai.adoptOpenaiObservedUsage(partial)
+  headers(now + 3, 55)
+  check('a partial withdrawal crosses to the window and an older reply cannot undo it', shown() === 'wk:6', observed())
+  headers(now + 5, null, null)
   const empty = observed()
   check('a zero slot with no length and no future reset leaves no meter or invented zero', shown() === '' && !warns() && usageSummaryWords(usageForProvider('openai', reads)).includes('no windows stated'), shown())
   openai.forgetOpenaiLimitSource('chatgpt-subscription')
@@ -68,28 +87,33 @@ try {
   const facts = sessionFactsFromWire({ model: { effective: 'gpt-6.3-astra' }, usage: { total_cost_usd: 0, openai_observed: empty }, skills: [], mcp: [], permission_mode: 'default', workspace: {}, queue: [] })
   openai.adoptOpenaiObservedUsage(facts?.usage.openaiObserved)
   check('an empty set reaches a second reader of session facts', shown() === '', observed())
-  openai.recordOpenaiRateHeaders(new Headers({ 'x-codex-primary-used-percent': '0', 'x-codex-primary-reset-after-seconds': '300' }), () => now + 5)
+  openai.recordOpenaiRateHeaders(new Headers({ 'x-codex-primary-used-percent': '0', 'x-codex-primary-reset-after-seconds': '300' }), () => now + 6)
   check('a future reset is enough to identify a real zero', shown() === 'win:0', shown())
-  headers(now + 6, 1, 7)
-  openai.adoptOpenaiObservedUsage({ primary: { usedPct: 2, windowMinutes: 300, observedAtMs: now + 7 } })
+  headers(now + 7, 1, 7)
+  openai.adoptOpenaiObservedUsage({ primary: { usedPct: 2, windowMinutes: 300, observedAtMs: now + 8 } })
   check('an older runner without a set time updates its figure without dropping others', shown() === '5h:2,wk:7', shown())
-  openai.recordOpenaiUsageResponse({ rate_limit: { primary_window: band(3, 300), secondary_window: band(99, 10080) }, credits: { has_credits: true, unlimited: false, balance: '8' } }, now + 8)
-  headers(now + 9, 8)
-  check('a fresh endpoint sets the membership; headers refresh only the figures they carry', shown() === '5h:8,wk:99' && warns(), shown())
-  openai.recordOpenaiUsageResponse({ rate_limit: { primary_window: band(10, 300), secondary_window: null } }, now + 10)
-  headers(now + 11, 11, 99)
-  check('an omitted endpoint band stays gone on the next reply, without losing credits', shown() === '5h:11' && !warns() && cap().usedPct === 11 && observed().credits?.balance === '8', observed())
+  const poll = now + 10
+  openai.recordOpenaiUsageResponse({ rate_limit: { primary_window: band(3, 300), secondary_window: band(99, 10080) }, credits: { has_credits: true, unlimited: false, balance: '8' } }, poll)
+  headers(poll + 1, 8)
+  check('one header updates its number without removing the other window', shown() === '5h:8,wk:99' && warns(), shown())
+  const late = poll + 600_000
+  headers(late, 9)
+  check('ten minutes later one header still leaves the other row at its original age', shown() === '5h:9,wk:99' && observed().secondary?.observedAtMs === poll && observed().windowsAtMs === poll, observed())
+  openai.recordOpenaiUsageResponse({ rate_limit: { primary_window: band(10, 300) } }, late + 1)
+  check('a full endpoint reading drops an absent band without losing credits', shown() === '5h:10' && !warns() && cap().usedPct === 10 && observed().credits?.balance === '8', observed())
   check('a session warning cannot replace a newer endpoint reading', warning !== null && preferSessionLimitWarning(warning, null) === null, warning)
-  openai.recordOpenaiUsageResponse({ rate_limit: { primary_window: { used_percent: 0, limit_window_seconds: 0, reset_at: 1 }, secondary_window: band(4, 10080) } }, now + 12)
+  headers(late + 2, undefined, 99)
+  check('the next partial reply can restore a window without waiting for another poll', shown() === '5h:10,wk:99' && warns(), shown())
+  openai.recordOpenaiUsageResponse({ rate_limit: { primary_window: { used_percent: 0, limit_window_seconds: 0, reset_at: 1 }, secondary_window: band(4, 10080) } }, late + 3)
   check('the endpoint can restore weekly alone beside an empty slot', shown() === 'wk:4', shown())
-  check('malformed usage is not a reading', !openai.recordOpenaiUsageResponse({ rate_limit: { secondary_window: { used_percent: -1 } } }, now + 13) && shown() === 'wk:4', shown())
-  openai.recordOpenaiUsageResponse({ rate_limit: {} }, now + 14)
-  headers(now + 15, 99)
-  check('a stated empty endpoint set also governs the next header', shown() === '' && !warns(), shown())
-  headers(now + 16 + usageStaleAfterMs(), 2)
-  check('after the endpoint freshness horizon a new header can supply the set', shown() === '5h:2', shown())
+  check('malformed usage is not a reading', !openai.recordOpenaiUsageResponse({ rate_limit: { secondary_window: { used_percent: -1 } } }, late + 4) && shown() === 'wk:4', shown())
+  openai.recordOpenaiUsageResponse({ rate_limit: {} }, late + 5)
+  check('a stated empty endpoint set removes both windows', shown() === '' && !warns(), shown())
+  headers(late + 7, 2)
+  openai.recordOpenaiUsageResponse({ rate_limit: {} }, late + 6)
+  check('a delayed endpoint observation cannot withdraw a newer header figure', shown() === '5h:2', shown())
   openai.recordOpenaiUsageLimit(reset * 1000, 'chatgpt-subscription')
-  headers(now + 17 + usageStaleAfterMs(), 3)
+  headers(late + 8, 3)
   check('a separately observed refusal is still reported', usable().limit === 'rejected', usable())
 
   const endpoint = (utilization: number) => ({ utilization, resets_at: new Date(reset * 1000).toISOString() })
@@ -98,15 +122,26 @@ try {
   const fact = claude.anthropicObservedUsage()
   check('Anthropic lists only the stated window', !!fact && anthropic() === '7d:95', { fact, shown: anthropic() })
   const at = Date.now() + 10
+  const notices: string[] = []
+  const note = (limits: typeof claude.currentLimits): void => { notices.push(limits.status) }
+  claude.statusListeners.add(note)
+  const warningStatus = claude.currentLimits
+  claude.foldUtilizationFromEndpoint({ seven_day: endpoint(95) }, undefined, at - 2)
+  check('a poll confirming the warned week leaves its verdict and listeners alone', warningStatus.status === 'allowed_warning' && claude.currentLimits === warningStatus && notices.length === 0, notices)
+  claude.foldUtilizationFromEndpoint({ seven_day: { utilization: null, resets_at: null } }, undefined, at - 1)
+  check('an unstarted but stated week does not withdraw the warning', notices.length === 0 && claude.currentLimits === warningStatus, notices)
+  notices.length = 0
   claude.foldUtilizationFromEndpoint({ five_hour: endpoint(7) }, undefined, at)
+  claude.statusListeners.delete(note)
+  check('an endpoint dropping the warned claim clears it exactly once', notices.join() === 'allowed' && claude.currentLimits.status === 'allowed', notices)
   check('an endpoint omission also removes the old Anthropic warning', anthropic() === '5h:7' && !providerLimitWarning({ model: 'claude-fable-5-2', reads }), anthropic())
   const fiveHour = { utilization: 0.08, resetsAt: reset, observedAtMs: at + 1 }
   const sevenDay = { utilization: 0.95, resetsAt: reset, observedAtMs: at + 1 }
   const owner = fact?.owner
-  claude.adoptAnthropicObservedUsage({ owner, windowsAtMs: at + 1, fiveHour, sevenDay })
-  check('Anthropic header updates cannot add a band to the fresh endpoint set', anthropic() === '5h:8', anthropic())
+  claude.adoptAnthropicObservedUsage({ owner, fiveHour, sevenDay })
+  check('the next Anthropic header can state a new week', anthropic() === '5h:8,7d:95', anthropic())
   claude.foldUtilizationFromEndpoint({ five_hour: endpoint(10), seven_day: endpoint(4) }, undefined, at + 2)
-  claude.adoptAnthropicObservedUsage({ owner, windowsAtMs: at + 3, fiveHour: { ...fiveHour, observedAtMs: at + 3 } })
+  claude.adoptAnthropicObservedUsage({ owner, fiveHour: { ...fiveHour, observedAtMs: at + 3 } })
   check('Anthropic headers can update one of two endpoint windows', anthropic() === '5h:8,7d:4', anthropic())
   claude.foldUtilizationFromEndpoint({ five_hour: null, seven_day: null }, undefined, at + 4)
   check('Anthropic explicitly empty means no fixed pair', anthropic() === '', anthropic())
@@ -121,6 +156,33 @@ try {
   claude.adoptAnthropicObservedUsage({ owner, windowsAtMs: at + 3 })
   check('a stamped empty Anthropic reading removes the last window', anthropic() === '', anthropic())
 
+  claude.resetLimitsForCredentialSwitch()
+  const polled = Date.now() - 301_000
+  claude.foldUtilizationFromEndpoint({ seven_day: endpoint(4), seven_day_fable: endpoint(20), seven_day_opus: endpoint(30), seven_day_sonnet: endpoint(40) }, undefined, polled)
+  for (let minute = 1; minute <= 5; minute++) {
+    const time = polled + minute * 60_000
+    claude.adoptAnthropicObservedUsage({ owner, sevenDay: { utilization: 0.1, resetsAt: reset, observedAtMs: time } })
+  }
+  const later = polled + 300_000
+  const pools = anthropicPoolWindowViews()
+  check('five minutes of reply headers leave the last scoped pools visible and stale', pools.length === 3 && pools.every(pool => pool.observedAtMs === polled && usageAgeTail(pool, later) === 'stale ↻5m') && anthropic() === '7d:10', pools)
+  claude.extractQuotaStatusFromHeaders(new Headers({ 'anthropic-ratelimit-unified-7d_oi-utilization': '0.5', 'anthropic-ratelimit-unified-7d_oi-reset': String(reset) }))
+  check('a Fable header refreshes that pool alone', anthropicPoolWindowViews().map(w => w.usedPct).join() === '50,30,40' && claude.anthropicObservedUsage()?.windowsAtMs === polled, claude.getRawUtilization())
+  claude.foldUtilizationFromEndpoint({ seven_day: endpoint(12) }, undefined, Date.now() + 1)
+  check('the next endpoint reading can withdraw all scoped pools', anthropicPoolWindowViews().length === 0 && anthropic() === '7d:12', claude.getRawUtilization())
+
+  claude.resetLimitsForCredentialSwitch()
+  const sentAt = Date.now()
+  claude.foldUtilizationFromEndpoint({ seven_day: { utilization: null, resets_at: null } }, undefined, sentAt - 30_000)
+  notices.length = 0
+  claude.statusListeners.add(note)
+  claude.extractQuotaStatusFromHeaders(new Headers({ 'anthropic-ratelimit-unified-7d-utilization': '0.95', 'anthropic-ratelimit-unified-7d-reset': String(reset) }), sentAt)
+  claude.statusListeners.delete(note)
+  check('a new warning after a poll with no week stands and fires once', notices.join() === 'allowed_warning' && claude.currentLimits.status === 'allowed_warning', notices)
+  claude.statusListeners.add(note)
+  claude.extractQuotaStatusFromHeaders(new Headers({ 'anthropic-ratelimit-unified-5h-utilization': '0.05', 'anthropic-ratelimit-unified-5h-reset': String(reset) }), sentAt + 1)
+  claude.statusListeners.delete(note)
+  check('a reply about five hours alone cannot clear the weekly warning', notices.join() === 'allowed_warning' && claude.currentLimits.rateLimitType === 'seven_day', notices)
   const { fetchKimiManagedUsage, kimiObservedManagedUsage } = await import('../../src/models/roads/moonshot/moonshotUsageState.ts')
   const response = (body: unknown): typeof fetch => Object.assign(async () => Response.json(body), { preconnect: fetch.preconnect })
   const kimi = (limits: unknown[]) => fetchKimiManagedUsage('fixture', 'global', { fetchImpl: response({ limits }) })

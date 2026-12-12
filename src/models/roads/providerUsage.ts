@@ -55,6 +55,7 @@ import {
 } from './usageFreshness.js'
 import {
   openaiLimitWindow,
+  openaiWindowsRead,
   type OpenaiLimitWindow,
   type OpenaiObservedUsage,
 } from './openai/openaiLimitState.js'
@@ -1350,7 +1351,7 @@ function deriveUsageForProvider(
     label: 'OpenAI usage',
     shape: 'subscription-windows',
     windows,
-    ...(windows.length === 0 && (reads?.openaiObserved ?? openaiSubscriptionUsage)().windowsAtMs !== undefined ? { absence: NO_WINDOWS_STATED } : {}),
+    ...(windows.length === 0 && openaiWindowsRead((reads?.openaiObserved ?? openaiSubscriptionUsage)()) ? { absence: NO_WINDOWS_STATED } : {}),
     pools: [],
     credits: openaiSubscriptionCredits(reads),
     carry: openaiCreditsCarry(reads),

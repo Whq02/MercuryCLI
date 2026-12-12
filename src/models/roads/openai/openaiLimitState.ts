@@ -1,6 +1,5 @@
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { noteUsageRecordChanged } from '../anthropic/anthropicLimits.js'
-import { usageStaleAfterMs } from '../usageFreshness.js'
 
 export type OpenaiLimitWindow =
   | { state: 'limited'; resetsAtMs: number; observedAtMs: number }
@@ -60,7 +59,6 @@ export function forgetOpenaiLimitSource(source: OpenaiLimitSource): void {
   observedBySource[source] = null
   if (source === 'chatgpt-subscription') {
     observedUsage = {}
-    endpointAtMs = undefined
     subscriptionRevision++
   }
   noteObservedChanged()
@@ -104,7 +102,6 @@ export interface OpenaiObservedUsage {
 }
 
 let observedUsage: OpenaiObservedUsage = {}
-let endpointAtMs: number | undefined
 let subscriptionRevision = 0
 
 export function openaiSubscriptionRevision(): number {
@@ -122,15 +119,12 @@ function decodeOpenaiCredits(raw: unknown, observedAtMs: number, source: 'header
 export function recordOpenaiUsageResponse(raw: unknown, observedAtMs: number): boolean {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false
   const body = raw as Record<string, unknown>
-  if (!('credits' in body) && !('rate_limit' in body)) return false
-  const next: OpenaiObservedUsage = {}
+  const next: OpenaiObservedUsage = { windowsAtMs: observedAtMs }
   const credits = decodeOpenaiCredits(body.credits, observedAtMs, 'endpoint')
   if (credits !== undefined) next.credits = credits
   const limits = body.rate_limit as Record<string, unknown> | null | undefined
-  if (limits !== undefined) {
-    if (limits !== null && (typeof limits !== 'object' || Array.isArray(limits))) return false
-    next.windowsAtMs = observedAtMs
-  }
+  if (!('rate_limit' in body) && !credits) return false
+  if (limits != null && (typeof limits !== 'object' || Array.isArray(limits))) return false
   for (const band of ['primary', 'secondary'] as const) {
     const rawWindow = limits?.[`${band}_window`]
     if (rawWindow == null) continue
@@ -145,8 +139,7 @@ export function recordOpenaiUsageResponse(raw: unknown, observedAtMs: number): b
       source: 'endpoint',
     }
   }
-  if (next.windowsAtMs === undefined && !credits) return false
-  adoptOpenaiObservedUsage(next, true)
+  adoptOpenaiObservedUsage(next)
   return true
 }
 
@@ -169,7 +162,6 @@ export function recordOpenaiRateHeaders(
       if (raw === null) continue
       const usedPct = finiteOrUndefined(raw)
       if (usedPct === undefined || usedPct < 0 || usedPct > 100) return
-      next.windowsAtMs = observedAtMs
       const windowMinutes = finiteOrUndefined(headers.get(`x-codex-${band}-window-minutes`))
       const resetAfterSeconds = finiteOrUndefined(headers.get(`x-codex-${band}-reset-after-seconds`))
       const resetAt = finiteOrUndefined(headers.get(`x-codex-${band}-reset-at`))
@@ -183,6 +175,7 @@ export function recordOpenaiRateHeaders(
         source: 'headers',
       }
     }
+    if (next.primary && next.secondary) next.windowsAtMs = observedAtMs
     const bool = (raw: string | null): boolean | undefined => raw === '1' || raw?.toLowerCase() === 'true' ? true : raw === '0' || raw?.toLowerCase() === 'false' ? false : undefined
     const credits = decodeOpenaiCredits({
       has_credits: bool(headers.get('x-codex-credits-has-credits')),
@@ -200,9 +193,11 @@ export function openaiObservedUsage(): OpenaiObservedUsage {
   return observedUsage
 }
 
+export function openaiWindowsRead(usage = observedUsage): boolean {
+  return usage.windowsAtMs !== undefined || usage.primary !== undefined || usage.secondary !== undefined
+}
 export function adoptOpenaiObservedUsage(
   record: OpenaiObservedUsage | undefined,
-  endpoint = record?.primary?.source === 'endpoint' || record?.secondary?.source === 'endpoint',
 ): void {
   if (!record || typeof record !== 'object') return
   try {
@@ -210,34 +205,34 @@ export function adoptOpenaiObservedUsage(
     if (stamp !== undefined && !Number.isFinite(stamp)) return
     const next: OpenaiObservedUsage = { ...observedUsage }
     const previous = observedUsage.windowsAtMs ?? -Infinity
-    const protectedSet = !endpoint && endpointAtMs !== undefined && (stamp ?? previous) <= endpointAtMs + usageStaleAfterMs()
-    const replace = stamp !== undefined && !protectedSet && (stamp > previous || (endpoint && stamp === previous && endpointAtMs !== stamp))
-    if (replace) {
-      next.windowsAtMs = stamp
-      delete next.primary
-      delete next.secondary
-    }
-    let moved = replace
+    const newerSet = stamp !== undefined && stamp > previous
+    if (newerSet) next.windowsAtMs = stamp
+    let moved = newerSet
     for (const band of ['primary', 'secondary'] as const) {
       const incoming = record[band]
-      if (incoming === undefined) continue
+      const latest = Math.max(previous, observedUsage[band]?.observedAtMs ?? -Infinity)
+      if (incoming === undefined) {
+        if (stamp !== undefined && stamp > latest) delete next[band]
+        continue
+      }
       const { observedAtMs: at, usedPct, resetsAtMs, windowMinutes } = incoming
-      if (!Number.isFinite(at) || usedPct === undefined || !Number.isFinite(usedPct) || usedPct < 0 || usedPct > 100) return
+      if (!Number.isFinite(at) || at <= latest) continue
+      if (usedPct !== undefined && (!Number.isFinite(usedPct) || usedPct < 0 || usedPct > 100)) return
       const minutes = windowMinutes !== undefined && Number.isFinite(windowMinutes) && windowMinutes > 0 ? windowMinutes : undefined
       const reset = resetsAtMs !== undefined && Number.isFinite(resetsAtMs) ? resetsAtMs : undefined
-      if (usedPct === 0 && minutes === undefined && !(reset !== undefined && reset > at)) continue
-      const held = observedUsage[band]
-      if (!replace && (at <= previous || (held && at <= held.observedAtMs))) continue
-      if (protectedSet && (!held || (minutes !== undefined && held.windowMinutes !== undefined && minutes !== held.windowMinutes))) continue
+      moved = true
+      if (usedPct === undefined || (usedPct === 0 && minutes === undefined && (reset === undefined || reset <= at))) {
+        if (stamp !== undefined && at <= stamp) delete next[band]
+        else next[band] = { observedAtMs: at, source: 'headers' }
+        continue
+      }
       next[band] = {
-        ...(protectedSet ? held : {}),
         usedPct,
         ...(minutes !== undefined ? { windowMinutes: minutes } : {}),
         ...(reset !== undefined ? { resetsAtMs: reset } : {}),
         observedAtMs: at,
         ...(incoming.source === 'endpoint' || incoming.source === 'headers' ? { source: incoming.source } : {}),
       }
-      moved = true
     }
     const credit = record.credits
     if (credit && typeof credit.observedAtMs === 'number' && Number.isFinite(credit.observedAtMs) &&
@@ -249,7 +244,6 @@ export function adoptOpenaiObservedUsage(
       }
     }
     if (moved) {
-      if (replace) endpointAtMs = endpoint ? stamp : undefined
       observedUsage = next
       noteUsageRecordChanged()
       noteObservedChanged()
