@@ -46,7 +46,9 @@ const keep = fields => fs.writeFileSync(state, JSON.stringify(fields))
 const send = (type, fields = {}) => process.stdout.write(JSON.stringify({ v: 2, type, ...fields }) + '\n')
 let pane = { shown: false, private: false }
 keep(pane)
-fs.appendFileSync(log, JSON.stringify({ started: process.pid }) + '\n')
+const inbox = state + '.' + process.pid + '.say'
+fs.writeFileSync(inbox, '')
+fs.appendFileSync(log, JSON.stringify({ started: process.pid, inbox }) + '\n')
 require('node:readline').createInterface({ input: process.stdin }).on('line', row => {
   const frame = JSON.parse(row)
   fs.appendFileSync(log, JSON.stringify({ in: frame.type, frame }) + '\n')
@@ -74,12 +76,13 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', ro
 })
 if (plan === 'stubborn') process.on('SIGTERM', () => fs.appendFileSync(log, JSON.stringify({ term: process.pid }) + '\n'))
 let said = 0
-setInterval(() => {
-  if (!fs.existsSync(state + '.say')) return
-  const rows = fs.readFileSync(state + '.say', 'utf8').split('\n').filter(Boolean)
+const speak = () => {
+  const rows = fs.readFileSync(inbox, 'utf8').split('\n').filter(Boolean)
   for (const row of rows.slice(said)) process.stdout.write(row + '\n')
   said = rows.length
-}, 20)
+}
+speak()
+setInterval(speak, 20)
 `)
 
 const DISPLAYS = [
@@ -167,12 +170,12 @@ function seatOf(name: string): Seat {
 }
 
 interface Bar {
-  state: string
+  say(...messages: Array<Record<string, unknown>>): void
   log: string
   driver: DesktopDriver
   displayReads: () => number
   launch: { command: string; args: string[] }
-  frames: () => Array<{ in?: string; started?: number; frame?: Record<string, unknown> }>
+  frames: () => Array<{ in?: string; started?: number; inbox?: string; frame?: Record<string, unknown> }>
 }
 
 interface Case extends Bar {
@@ -198,17 +201,19 @@ function barOf(name: string, plan: string, command = process.execPath): Bar & { 
       return { ok: true as const, value: { png: picture(state, display), width: display.width, height: display.height, scale: 1, display: index, displayId: rearranged() ? `${display.id}-again` : display.id, originX: display.originX, originY: display.originY, capturedAt: Date.now() } }
     },
   } as unknown as DesktopDriver
-  const frames = (): Array<{ in?: string; started?: number; frame?: Record<string, unknown> }> => (existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line)) : [])
-  return { state, log, driver, displayReads: () => reads, launch: { command, args: [standIn, state, log, plan] }, frames, unplug: () => { unplugged = true } }
+  const frames: Bar['frames'] = () => (existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line)) : [])
+  const say: Bar['say'] = (...messages) => {
+    const inbox = frames().findLast(f => f.started !== undefined)?.inbox
+    if (inbox === undefined) throw new Error(`${name}: no bar started to receive ${messages.map(m => m.type).join(', ')}`)
+    appendFileSync(inbox, messages.map(message => JSON.stringify({ v: 2, ...message }) + '\n').join(''))
+  }
+  return { say, log, driver, displayReads: () => reads, launch: { command, args: [standIn, state, log, plan] }, frames, unplug: () => { unplugged = true } }
 }
 
-function startCase(name: string, plan: string, seat: Seat = seatOf(name), command = process.execPath): Case & { seat: Seat; unplug(): void; say(...frames: Array<Record<string, unknown>>): void } {
+function startCase(name: string, plan: string, seat: Seat = seatOf(name), command = process.execPath): Case & { seat: Seat; unplug(): void } {
   const bar = barOf(name, plan, command)
   const host = new CompanionHost({ launch: bar.launch, driver: bar.driver, session: seat.session, interrupt: () => true, rest: () => ({ edge: 'bottom', fraction: 0.5 }), shortcut: () => null, keepRest: () => {} })
-  const say = (...frames: Array<Record<string, unknown>>): void => {
-    for (const frame of frames) appendFileSync(`${bar.state}.say`, `${JSON.stringify({ v: 2, ...frame })}\n`)
-  }
-  return { ...bar, seat, said: seat.said, spawned: () => bar.frames().filter(f => f.started !== undefined).length, host, say }
+  return { ...bar, seat, said: seat.said, spawned: () => bar.frames().filter(f => f.started !== undefined).length, host }
 }
 
 const settle = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms))
@@ -432,7 +437,7 @@ for (const early of [false, true]) {
   pilot.claimed(true)
   await until(() => bar.frames().some(f => f.in === 'show'))
   setFocusedSessionConnector(b.session)
-  for (const frame of [{ type: 'send', id: 1, text: 'from the bar' }, { type: 'stop' }]) appendFileSync(`${bar.state}.say`, `${JSON.stringify({ v: 2, ...frame })}\n`)
+  bar.say({ type: 'send', id: 1, text: 'from the bar' }, { type: 'stop' })
   await until(() => a.acts.includes('stop') && a.acts.includes('send from the bar'))
   pilot.dispose()
   check('the window turns to another session before the bar sends a line and stops the turn: the line and the stop go to the session the bar was made for, and the other session gets nothing', a.acts.join(',') === 'send from the bar,stop' && b.acts.length === 0, JSON.stringify({ a: a.acts, b: b.acts }))
