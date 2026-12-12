@@ -100,14 +100,27 @@ try {
   const judged = (pid: number, startedAtMs: number) => judgePeer({ pid, startedAtMs }, () => undefined)
   const touched: string[] = []
   let counting = false
+  const realList = fileSystem.readdirSync
+  const namesIn = (path: string): number | string => {
+    try {
+      return realList(path).length
+    } catch (error) {
+      return String(error)
+    }
+  }
   const counted = (module: object, names: readonly string[]): Record<string, unknown> =>
     Object.fromEntries(
       names.flatMap(name => {
         const real = (module as Record<string, unknown>)[name]
         if (typeof real !== 'function') return []
         const read = (...args: unknown[]): unknown => {
-          if (counting) touched.push(`${name} ${String(args[0])}`)
-          return real(...args)
+          if (!counting) return real(...args)
+          const at = touched.push(`${name} ${String(args[0])}`) - 1
+          const answer = real(...args)
+          if (name === 'readdirSync') touched[at] += ` → ${(answer as unknown[]).length}`
+          if (name === 'readdir') void (answer as Promise<unknown[]>).then(names => (touched[at] += ` → ${names.length}`), () => undefined)
+          if (name === 'opendirSync' || name === 'opendir') touched[at] += ` → ${namesIn(String(args[0]))}`
+          return answer
         }
         return [[name, Object.assign(read, real)]]
       }),
@@ -144,9 +157,9 @@ try {
   const readMany = await readBy()
   const many = await medianMs()
   check(
-    `one judgement in a family of three homes reads and lists the same ${readFew.length} paths whether each home holds 20 records of sessions that ended or 5,000, so what it costs does not grow with the history; it took ${few.toFixed(1)} ms with 20 and ${many.toFixed(1)} ms with 5,000 (figures, not judged)`,
+    `one judgement in a family of three homes reads the same ${readFew.length} paths, and lists each folder it lists to the same number of names, whether each home holds 20 records of sessions that ended or 5,000, so what it costs does not grow with the history; it took ${few.toFixed(1)} ms with 20 and ${many.toFixed(1)} ms with 5,000 (figures, not judged)`,
     readFew.length > 0 && JSON.stringify(readFew) === JSON.stringify(readMany),
-    JSON.stringify({ readFew: readFew.length, readMany: readMany.length, onlyWithMany: readMany.filter(path => !readFew.includes(path)).slice(0, 12), few, many }),
+    JSON.stringify({ readFew: readFew.length, readMany: readMany.length, onlyWithFew: readFew.filter(path => !readMany.includes(path)).slice(0, 12), onlyWithMany: readMany.filter(path => !readFew.includes(path)).slice(0, 12), few, many }),
   )
   if (process.platform !== 'win32') {
     const shell = holding(true)
