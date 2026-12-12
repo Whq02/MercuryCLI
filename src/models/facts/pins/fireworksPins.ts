@@ -62,6 +62,7 @@ export function fireworksQualifiedId(id: string): string {
 
 export function isFireworksTextModelId(model: string): boolean {
   const id = fireworksWireId(model)
+  if (id.toLowerCase() === 'accounts/fireworks/models/rune') return false
   return /^accounts\/[a-z0-9][a-z0-9._-]*\/(?:models|routers)\/[a-z0-9][a-z0-9._-]*$/i.test(id)
     && !/(?:whisper|orpheus|tts|guard|embed|rerank|flux|stable-diffusion|sdxl|playai)/i.test(id)
 }

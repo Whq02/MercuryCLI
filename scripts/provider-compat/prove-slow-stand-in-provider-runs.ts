@@ -223,11 +223,13 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
       ]
       const sent = new Map<string, unknown>()
       const base = await provider((request, raw) => {
-        if (request.method !== 'POST') return json({ object: 'list', data: [DEEPSEEK, KIMI, QWEN].map(id => ({ id, object: 'model', owned_by: 'fireworks', kind: 'HF_BASE_MODEL', supports_chat: true, supports_tools: true, context_length: 262_144 })) })
+        if (request.method !== 'POST') return json({ object: 'list', data: [...[DEEPSEEK, KIMI, QWEN].map(id => ({ id, object: 'model', owned_by: 'fireworks', kind: 'HF_BASE_MODEL', supports_chat: true, supports_tools: true, context_length: 262_144 })), { id: 'accounts/fireworks/models/rune' }] })
         const ask = ASKS.find(row => raw.includes(`EFFORT-ASK ${row.model} ${row.asked}.`))
         if (ask !== undefined) sent.set(`${ask.model} ${ask.asked}`, bodyOf(raw).reasoning_effort)
         return chat(bodyOf(raw).model, 'done')
       })
+      const page = await listedModels({ FIREWORKS_API_KEY: 'proof-key-fireworks-not-real', MERCURY_FIREWORKS_API_BASE: `${base}/inference/v1` })
+      check('the Fireworks picker excludes Rune even from a list without a capability field', page.includes(`fireworks/${DEEPSEEK}`) && !page.includes('accounts/fireworks/models/rune'))
       const exits = await Promise.all(ASKS.map(async ask => (await run(`fireworks/${ask.model}`, ['--effort', ask.asked, `EFFORT-ASK ${ask.model} ${ask.asked}.`], { FIREWORKS_API_KEY: 'proof-key-fireworks-not-real', MERCURY_FIREWORKS_API_BASE: `${base}/inference/v1` })).exit))
       check('every run ends', exits.every(exit => exit === 0), `exits ${exits.join(' ')}`)
       for (const ask of ASKS) {

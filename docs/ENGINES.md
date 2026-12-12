@@ -596,7 +596,8 @@ Fireworks AI connects through `/logins fireworks` or `FIREWORKS_API_KEY`,
 with keys from [app.fireworks.ai/api-keys](https://app.fireworks.ai/api-keys).
 The live text catalogue uses qualified resource ids; `fireworks/kimi-k3`
 also names `fireworks/accounts/fireworks/models/kimi-k3`, while
-`fireworks/kimi-fast-latest` names the Fire Pass router. Dated pins are
+`fireworks/kimi-fast-latest` names the Fire Pass router. [Rune](https://docs.fireworks.ai/serverless/pricing)
+returns probabilities rather than text and is not a chat model. Dated pins are
 labelled when the catalogue is unavailable. Requests carry top-level
 reasoning effort, tool calls and a stable session-affinity header for prompt
 caching. `/usage` shows session spend and the three reported TPM limits;
