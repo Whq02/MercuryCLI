@@ -2,12 +2,11 @@ import { useCallback, useRef, useState } from 'react'
 import { useClaim } from '../effects/effects.js'
 import { basename } from 'node:path'
 import type { Key } from '../themedRenderer.js'
+import { asImageFilePath, isImageFilePath } from '../../platform/images/imagePath.js'
 import type { ImageDimensions } from '../../platform/images/imageResizer.js'
 import {
   PASTE_THRESHOLD,
   getImageFromClipboard,
-  isImageFilePath,
-  asImageFilePath,
   tryReadImageFromPath,
 } from './imagePaste.js'
 import { getPlatform } from '../../platform/environment/platform.js'
