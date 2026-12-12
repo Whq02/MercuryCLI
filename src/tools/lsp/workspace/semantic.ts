@@ -10,11 +10,12 @@ import { syncFileFromDisk } from '../mercury-ops/shared.js'
 import { remedyForUnclaimedExtension } from '../mercury-ops/pull.js'
 import { dependants, type Graph } from './graph.js'
 import { inside } from './files.js'
+import type { Unit } from './manifests.js'
 import type { scopeFor } from './scope.js'
 
 type Position = Location['range']['start']
 type Use = { file: string; line: number; character: number; caller?: string }
-export type SemanticReach = { uses: Use[]; projects: string[]; gaps: string[]; checked: number; symbols: number; unread: number }
+export type SemanticReach = { uses: Use[]; projects: string[]; readPrograms: Set<Unit>; gaps: string[]; checked: number; symbols: number; unread: number }
 
 function declarationPositions(rows: (DocumentSymbol | SymbolInformation)[]): Position[] {
   const out: Position[] = []
@@ -31,6 +32,7 @@ export async function semanticReach(graph: Graph, files: string[], position: Pos
   const uses = new Map<string, Use>()
   const gaps = new Set<string>()
   const projects: string[] = []
+  const readPrograms = new Set<Unit>()
   const signal = AbortSignal.any([scope.signal, AbortSignal.timeout(20_000)])
   let checked = 0
   let symbols = 0
@@ -133,6 +135,7 @@ export async function semanticReach(graph: Graph, files: string[], position: Pos
             projects.push(`${label}: not read (no TypeScript config)`)
             gaps.add('not all dependent programs could be read')
           }
+          if (unit.configs.length && unit.configs.every(config => status.get(config) === 'read')) readPrograms.add(unit)
           for (const config of unit.configs) {
             const state = status.get(config) ?? `not read: ${signal.aborted ? 'time limit' : 'no project report'}`
             projects.push(`${label} (${relative(graph.root, config)}): ${state}`)
@@ -149,5 +152,5 @@ export async function semanticReach(graph: Graph, files: string[], position: Pos
   if (missed) gaps.add(`${missed} symbols beyond the time or symbol limit; ask by position`)
   if (signal.aborted) gaps.add('semantic time limit; ask about fewer files or a symbol')
   if (outside) gaps.add(`${outside} locations outside the readable workspace omitted`)
-  return { uses: [...uses.values()], projects, gaps: [...gaps], checked, symbols, unread }
+  return { uses: [...uses.values()], projects, readPrograms, gaps: [...gaps], checked, symbols, unread }
 }

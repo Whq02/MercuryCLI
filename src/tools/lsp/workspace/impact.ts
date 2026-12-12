@@ -29,6 +29,9 @@ export async function projectImpact(input: LspInput, files: string[], cwd: strin
   const owners = new Set(files.flatMap(graph.owners))
   const dependent = [...dependants(graph, owners)].filter(member => !owners.has(member))
   const gaps = new Set([...semantic.gaps, ...affected.limitations])
+  const witnessed = new Set([...semantic.readPrograms, ...used.flatMap(graph.owners)])
+  const unread = dependent.filter(unit => !witnessed.has(unit)).map(unit => unit.name).sort()
+  if (unread.length) gaps.add(`Dependencies only (not read): ${unread.join(', ')}`)
   if (repo && repo !== root) gaps.add('the repository root is outside the readable workspace; only the current directory was searched')
   const byPackage = new Map<string, string[]>()
   const uses = semantic.uses.sort((a, b) => Number(!!b.caller) - Number(!!a.caller) || a.file.localeCompare(b.file) || a.line - b.line || a.character - b.character)
@@ -45,7 +48,7 @@ export async function projectImpact(input: LspInput, files: string[], cwd: strin
   const programs = semantic.projects.length ? `; ${semantic.projects.length - semantic.unread} dependent program(s) read, ${semantic.unread} not read in full` : ''
   const count = `${semantic.checked} of ${files.length} file(s) returned reference reports, ${files.length - semantic.checked} not answered${programs}`
   const lines = [
-    `${gaps.size ? 'Partial: ' : ''}${count}; ${semantic.symbols} symbol(s), ${uses.length} location(s), ${dependent.length} dependent package(s), ${candidates.length + proven.size} test file(s).`,
+    `${gaps.size ? 'Partial: ' : ''}${count}; ${semantic.symbols} symbol(s), ${uses.length} location(s), ${dependent.length} dependent package(s), ${unread.length} not read, ${candidates.length + proven.size} test file(s).`,
     `Sources: ${files.map(display).join(', ')}`,
     `Owners: ${[...owners].map(item => item.name).join(', ') || 'unknown'}`,
     `Dependent packages (transitive): ${dependent.map(item => item.name).sort().join(', ') || 'none found'}`,
