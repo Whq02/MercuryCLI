@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { nodeBinPath } from './nodeBin.ts'
 
-export type TailscaleShape = 'running' | 'stopped' | 'signed-out' | 'other-login' | 'no-names' | 'consent' | 'busy' | 'silent' | 'wrong-answer'
+export type TailscaleShape = 'running' | 'stopped' | 'signed-out' | 'approval' | 'other-login' | 'no-names' | 'consent' | 'busy' | 'silent' | 'wrong-answer'
 
 export type StandInPeer = 'none' | 'one' | 'two' | 'guest' | 'self' | 'tagged' | 'unreadable' | 'timeout' | 'rejoined'
 
@@ -47,7 +47,8 @@ if (args[0] === 'whois') {
 }
 else if (args.join(' ') === 'status --json') {
   if (shape === 'stopped') { console.error('failed to connect to local tailscaled; it doesn’t appear to be running'); process.exit(1) }
-  if (shape === 'signed-out') out({ BackendState:'NeedsLogin', Self:{ DNSName:'', UserID:0, TailscaleIPs:[] }, User:null })
+  if (shape === 'approval') out({ BackendState:'NeedsMachineAuth' })
+  else if (shape === 'signed-out') out({ BackendState:'NeedsLogin', Self:{ DNSName:'', UserID:0, TailscaleIPs:[] }, User:null })
   else out({ BackendState:'Running', Self:{ ID:'node-self', DNSName:shape === 'no-names' ? '' : host+'.', UserID:1, TailscaleIPs:fs.existsSync(path+'.https') ? ['100.64.0.1'] : [] }, User:{1:{LoginName:shape === 'other-login' ? 'other@example.test' : 'owner@example.test'}} })
 }
 else if (args.join(' ') === 'serve status --json') {

@@ -75,6 +75,8 @@ export function lackWords(lack: PhoneReachLackV1, shown: boolean): string {
       return `${ABOUT_TAILSCALE} is not running on this computer. Open it and connect, ${AGAIN}`
     case 'sign-in':
       return `${ABOUT_TAILSCALE} is not signed in on this computer. Open it and sign in, ${AGAIN}`
+    case 'approval':
+      return `This computer is signed in to Tailscale and needs approval from a network administrator. Ask them to approve it, ${AGAIN}`
     case 'names':
       return `Tailscale is running, but it gives this computer no name your phone can reach. Turn on MagicDNS at ${MAGIC_DNS}, ${AGAIN}`
     case 'busy':

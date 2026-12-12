@@ -16,7 +16,7 @@ import { phoneFile } from './state.ts'
 type Handler = 'web' | 'tcp'
 type Self = { address: string; login: string; addresses: readonly string[]; id?: string }
 type Serve = Self & { kind: Handler; answer?: true | Promise<boolean> }
-export type TailscaleLack = 'app' | 'running' | 'sign-in' | 'names' | 'fenced'
+export type TailscaleLack = 'app' | 'running' | 'sign-in' | 'approval' | 'names' | 'fenced'
 type Status = { state: 'off' | 'on' | 'busy' | 'unavailable' | 'consent' | 'lacking' | 'lost'; address?: string; answered?: boolean; reason?: string; consent?: string; lacks?: TailscaleLack }
 
 const ANSWER_WITHIN_MS = 4000
@@ -103,12 +103,11 @@ async function status(args: string[]): Promise<unknown> {
   return JSON.parse(result.stdout)
 }
 
-const SIGNED_OUT = new Set(['NeedsLogin', 'NeedsMachineAuth', 'NoState'])
-
 async function self(port: number): Promise<Self> {
   const read = await status([])
   const backend = typeof read === 'object' && read !== null ? (read as { BackendState?: unknown }).BackendState : undefined
-  if (typeof backend === 'string' && SIGNED_OUT.has(backend)) throw new TailscaleLacking('sign-in', 'Tailscale is not signed in.')
+  if (backend === 'NeedsMachineAuth') throw new TailscaleLacking('approval', 'Tailscale needs approval for this computer.')
+  if (backend === 'NeedsLogin') throw new TailscaleLacking('sign-in', 'Tailscale is not signed in.')
   if (backend !== 'Running') throw new TailscaleLacking('running', 'Tailscale is not connected.')
   const { Self, User } = machine.parse(read)
   const dns = Self.DNSName.replace(/\.$/, '').toLowerCase()

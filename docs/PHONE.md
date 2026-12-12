@@ -123,6 +123,7 @@ sentence.
 | Tailscale is not on this computer | Install it from <https://tailscale.com/download> here and on your phone, and sign in on both. |
 | Tailscale is not running | Open the Tailscale app and connect. |
 | Tailscale is not signed in | Open the Tailscale app and sign in. |
+| This computer needs approval | Ask a Tailscale network administrator to approve this computer. |
 | Tailscale gives this computer no name your phone can reach | Turn on MagicDNS at <https://login.tailscale.com/admin/dns>. |
 | Tailscale asks you to allow this computer to share a private web address | The page is open in your browser (or its link is shown); allow it there. |
 | Another service uses this computer's Tailscale address | Mercury leaves it alone and says what to stop if you want to use the address for your phone instead. |
