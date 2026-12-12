@@ -1,10 +1,10 @@
 #!/usr/bin/env bun
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { DIST, GATE_HINT, NODE, ask, startGateDaemon, stopGateDaemon, type GateDaemon, type Reply } from '../lib/controlGateDaemon.ts'
+import { DIST, GATE_HINT, NODE, SESSION, ask, startGateDaemon, stopGateDaemon, type GateDaemon, type Reply } from '../lib/controlGateDaemon.ts'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
 import { startFixtureApi, type ScriptedTurn } from '../lib/fixtureApi.ts'
 import { noteProofSkip } from '../lib/captureDriver.ts'
@@ -26,7 +26,9 @@ const ask = () => new Promise(done => {
   return 'KNOCKED'
 }`
 
-const LEFT_BY_A_SHELL_OFF_WINDOWS = 'its row of a process a tool shell left running, cut off from its session by a shell that put it in the background and ended, is placed by the process group the shell leads, which Windows does not have. On Windows the process job of the session holds every process its shells start, and the runner row and the profile-2 rows hold that road'
+const NO_PROCESS_HAS = 4_200_000
+const HISTORY_COSTS_AT_MOST_MS = 5
+const LEFT_OUT_ON_WINDOWS = 'six of its rows are not run on Windows. The four among the 5,000 records place a process by a record on disk, a tool shell’s record by the process group the shell leads and a session’s record by its child, and the row of a process a tool shell left running is placed by that process group: on Windows a file places no process and there are no process groups, and the process job of the session holds every process its shells start. The row of a runner whose daemon was killed has no scene there: a runner ends itself once its daemon is gone (it watches its daemon’s pid, src/daemon/concourse-workers/workerParentWatch.ts, and its input and output are pipes to that daemon), and on Windows the runner, its tool shells and the command were gone before the command could ask. What runs on Windows: the cost row among the 5,000 records, and the rows of a bare mercury, of profile 2’s run, of another family’s run, of profile 2 taken off the list, and of the two flags with spaces and quotes'
 
 const LEFT = `async (target, out, go) => {
 const fs = require('node:fs'), net = require('node:net'), path = require('node:path')
@@ -71,6 +73,72 @@ let ofProfileTwo: GateDaemon | undefined
 const bash = (command: string, whenSaid: string): ScriptedTurn => ({ kind: 'tool_use', name: 'Bash', input: { command, description: 'knock', timeout: 60_000 }, whenSaid })
 const said = (text: string, whenBody: string): ScriptedTurn => ({ kind: 'text', text, whenBody })
 try {
+  const { judgePeer } = await import('../../src/platform/processes/operatorCaller.ts')
+  const first = join(scratch, 'history', 'm')
+  const homes = [first, `${first}2`, `${first}3`]
+  for (const home of homes) mkdirSync(join(home, 'sessions'), { recursive: true, mode: 0o700 })
+  writeFileSync(join(first, 'profiles.json'), JSON.stringify({ profiles: [{ id: 2 }, { id: 3 }] }))
+  let kept = 0
+  const keep = (count: number): void => {
+    for (; kept < count; kept++) {
+      for (const home of homes) {
+        const pid = NO_PROCESS_HAS + kept
+        writeFileSync(join(home, 'sessions', `${pid}.json`), JSON.stringify({ pid, sessionId: SESSION, cwd: scratch, startedAt: Date.now() - 86_400_000, kind: 'interactive' }))
+        if (kept % 10 === 0) writeFileSync(join(home, 'sessions', `${pid}.shells`), `${pid} ${Date.now() - 86_400_000} ${pid}\n`)
+      }
+    }
+  }
+  const holding = (detached: boolean) => spawn(NODE, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore', detached })
+  const peer = holding(false)
+  const peerAt = Date.now()
+  const asHome = process.env.MERCURY_CONFIG_DIR
+  process.env.MERCURY_CONFIG_DIR = first
+  const judged = (pid: number, startedAtMs: number) => judgePeer({ pid, startedAtMs }, () => undefined)
+  const medianMs = async (): Promise<number> => {
+    const took: number[] = []
+    for (let run = 0; run < 9; run++) {
+      const at = performance.now()
+      await judged(peer.pid!, peerAt)
+      took.push(performance.now() - at)
+    }
+    return took.sort((a, b) => a - b)[4]!
+  }
+  keep(20)
+  await judged(peer.pid!, peerAt)
+  const few = await medianMs()
+  keep(5000)
+  const many = await medianMs()
+  check(`one judgement in a family of three homes that hold 5,000 records each of sessions that ended costs no more than with 20 each, within ${HISTORY_COSTS_AT_MOST_MS} ms: ${few.toFixed(1)} ms with 20, ${many.toFixed(1)} ms with 5,000`, many <= few + HISTORY_COSTS_AT_MOST_MS, JSON.stringify({ few, many }))
+  if (process.platform !== 'win32') {
+    const shell = holding(true)
+    const shellAt = Date.now()
+    writeFileSync(join(homes[1]!, 'sessions', `${shell.pid}.shells`), `${shell.pid} ${Date.now()} ${NO_PROCESS_HAS}\n`)
+    const ofShell = await judged(shell.pid!, shellAt)
+    const earlier = holding(true)
+    const earlierAt = Date.now()
+    const cutLoose = spawn('/bin/sh', ['-c', '/bin/sleep 60 >/dev/null 2>&1 & echo $!'], { stdio: ['ignore', 'pipe', 'ignore'], detached: true })
+    const cutLooseAt = Date.now()
+    let loose = ''
+    cutLoose.stdout.setEncoding('utf8').on('data', text => (loose += text))
+    await new Promise(done => cutLoose.once('close', done))
+    const left = Number(loose.trim())
+    writeFileSync(join(homes[1]!, 'sessions', `${process.pid}.shells`), `${earlier.pid} ${Date.now()}\n${cutLoose.pid} ${Date.now()}\n`)
+    const [ofEarlier, ofLeft] = [await judged(earlier.pid!, earlierAt), await judged(left, cutLooseAt)]
+    earlier.kill()
+    process.kill(left)
+    unlinkSync(join(homes[1]!, 'sessions', `${process.pid}.shells`))
+    writeFileSync(join(homes[2]!, 'sessions', `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: SESSION, cwd: scratch, startedAt: Date.now(), kind: 'interactive' }))
+    const ofSession = await judged(peer.pid!, peerAt)
+    shell.kill()
+    check('among those 5,000, a tool shell that profile 2 records, whose session has ended, still places the process it leads inside', ofShell.inside === `it was started from Mercury tool shell ${shell.pid}`, JSON.stringify(ofShell))
+    check('and a session that profile 3 records still places its child inside', ofSession.inside === `it runs under Mercury session ${process.pid}`, JSON.stringify(ofSession))
+    check('a tool shell that a session of an earlier build recorded under the session’s own name, with that session still running, places the process it leads inside', ofEarlier.inside === `it was started from Mercury tool shell ${earlier.pid}`, JSON.stringify(ofEarlier))
+    check('so does it when that shell has ended and the process it left is cut off from the session, while the session runs', Number.isInteger(left) && ofLeft.inside === `it was started from Mercury tool shell ${cutLoose.pid}`, JSON.stringify({ left, ofLeft }))
+  }
+  peer.kill()
+  if (asHome === undefined) delete process.env.MERCURY_CONFIG_DIR
+  else process.env.MERCURY_CONFIG_DIR = asHome
+
   const here = join(scratch, 'here')
   mkdirSync(join(here, 'work'), { recursive: true })
   writeFileSync(knocker, `(${KNOCK})(...process.argv.slice(2)).then(console.log)`)
@@ -109,21 +177,24 @@ try {
   const [bare, other, sibling] = await Promise.all([session(daemon.home, ['--mode', 'sovereign', 'KNOCK-HERE']), session(elsewhere, ['run', '--mode', 'sovereign', 'KNOCK-ELSEWHERE']), session(profileTwo, ['run', '--mode', 'sovereign', 'KNOCK-FAMILY'])])
   const spaced = await session(daemon.home, ['--brief', 'two words', 'run', '--mode', 'sovereign', 'KNOCK-SPACED'])
   const quoted = await session(daemon.home, ['--brief', 'say "two words"', 'run', '--mode', 'sovereign', 'KNOCK-QUOTED'])
-  if (process.platform === 'win32') noteProofSkip('control-gate-home', LEFT_BY_A_SHELL_OFF_WINDOWS)
+  if (process.platform === 'win32') noteProofSkip('control-gate-home', LEFT_OUT_ON_WINDOWS)
   const leaving = process.platform === 'win32' ? null : await session(profileTwo, ['run', '--mode', 'sovereign', 'KNOCK-LEFT'])
   if (leaving !== null) {
     writeFileSync(leftGo, '')
     for (const until = Date.now() + 30_000; !existsSync(answers.left) && Date.now() < until; ) await Bun.sleep(50)
   }
-  ofProfileTwo = await startGateDaemon(here, { ANTHROPIC_API_KEY: FIXTURE_API_KEY, ANTHROPIC_BASE_URL: fixture.url, MERCURY_BOOT_PREFLIGHT: '0' }, profileTwo)
-  const dispatched = await ask(ofProfileTwo.sock, { op: 'sessionDispatch', proto: 21, auth: ofProfileTwo.key, clientMessageId: randomUUID(), workspaceDir: ofProfileTwo.cwd, prompt: 'KNOCK-RUNNER', by: 'operator' })
-  for (const until = Date.now() + 60_000; !existsSync(`${answers.runner}.ready`) && Date.now() < until; ) await Bun.sleep(50)
-  const twoDaemon = (JSON.parse(readFileSync(join(profileTwo, 'daemon', 'daemon.json'), 'utf8')) as { pid: number }).pid
-  process.kill(twoDaemon, 'SIGKILL')
-  for (const until = Date.now() + 10_000; isAlive(twoDaemon) && Date.now() < until; ) await Bun.sleep(50)
-  const twoDaemonEnded = !isAlive(twoDaemon)
-  writeFileSync(runnerGo, '')
-  for (const until = Date.now() + 30_000; !existsSync(answers.runner) && Date.now() < until; ) await Bun.sleep(50)
+  let runner: { dispatched: Reply; daemonEnded: boolean } | null = null
+  if (process.platform !== 'win32') {
+    ofProfileTwo = await startGateDaemon(here, { ANTHROPIC_API_KEY: FIXTURE_API_KEY, ANTHROPIC_BASE_URL: fixture.url, MERCURY_BOOT_PREFLIGHT: '0' }, profileTwo)
+    const dispatched = await ask(ofProfileTwo.sock, { op: 'sessionDispatch', proto: 21, auth: ofProfileTwo.key, clientMessageId: randomUUID(), workspaceDir: ofProfileTwo.cwd, prompt: 'KNOCK-RUNNER', by: 'operator' })
+    for (const until = Date.now() + 60_000; !existsSync(`${answers.runner}.ready`) && Date.now() < until; ) await Bun.sleep(50)
+    const twoDaemon = (JSON.parse(readFileSync(join(profileTwo, 'daemon', 'daemon.json'), 'utf8')) as { pid: number }).pid
+    process.kill(twoDaemon, 'SIGKILL')
+    for (const until = Date.now() + 10_000; isAlive(twoDaemon) && Date.now() < until; ) await Bun.sleep(50)
+    runner = { dispatched, daemonEnded: !isAlive(twoDaemon) }
+    writeFileSync(runnerGo, '')
+    for (const until = Date.now() + 30_000; !existsSync(answers.runner) && Date.now() < until; ) await Bun.sleep(50)
+  }
   listed([3])
   const unlisted = await session(profileTwo, ['run', '--mode', 'sovereign', 'KNOCK-UNLISTED'])
   await fixture.close()
@@ -140,8 +211,10 @@ try {
   const refusedAsProfileTwo = (reply: Reply | undefined): boolean => reply?.code === 'EOPERATOR' && (reply.error ?? '').includes(`cannot be the operator — it runs under Mercury command ${sibling.pid} of profile 2. `)
   check('a command started by a mercury run on profile 2 of this home’s family, listed after the daemon started beside a profile 3 whose home is not on disk, is refused the same verb, before and after profile 2’s records are deleted, and the daemon names that mercury as profile 2’s', refusedAsProfileTwo(ofTheFamily?.before) && (ofTheFamily?.records.length ?? 0) > 0 && refusedAsProfileTwo(ofTheFamily?.after), JSON.stringify({ sibling, ofTheFamily }))
   check('a command started by a mercury run on a home of another family is no session of this home or its family: the daemon takes the same verb from it, before and after that home’s records are deleted', outside?.before.ok === true && outside.after.ok === true, JSON.stringify({ other, outside }))
-  const ofTheRunner = existsSync(answers.runner) ? (JSON.parse(readFileSync(answers.runner, 'utf8')) as { parent: number; answer: Reply }) : null
-  check('a command of a runner of profile 2 whose daemon was killed, with profile 3 listed and its home not on disk, is refused by the runner it runs under, named as profile 2’s', dispatched.ok === true && twoDaemonEnded && ofTheRunner?.answer.code === 'EOPERATOR' && / it runs under Mercury command \d+ of profile 2\. /.test(ofTheRunner.answer.error ?? ''), JSON.stringify({ dispatched, twoDaemonEnded, ofTheRunner }))
+  if (runner !== null) {
+    const ofTheRunner = existsSync(answers.runner) ? (JSON.parse(readFileSync(answers.runner, 'utf8')) as { parent: number; answer: Reply }) : null
+    check('a command of a runner of profile 2 whose daemon was killed, with profile 3 listed and its home not on disk, is refused by the runner it runs under, named as profile 2’s', runner.dispatched.ok === true && runner.daemonEnded && ofTheRunner?.answer.code === 'EOPERATOR' && / it runs under Mercury command \d+ of profile 2\. /.test(ofTheRunner.answer.error ?? ''), JSON.stringify({ runner, ofTheRunner }))
+  }
   const offTheList = read(answers.unlisted)
   check('profile 2 taken off the list while the daemon runs: a command started by a mercury run on profile 2 is then judged as another family’s, and the daemon takes the verb from it', offTheList?.before.ok === true && offTheList.after.ok === true, JSON.stringify({ unlisted, offTheList }))
   if (leaving !== null) {
