@@ -843,17 +843,18 @@ function startOfLineOf(this: Cursor): Cursor {
   )
 }
 
+function atLogicalColumn(cursor: Cursor, start: number, from: number, to: number): Cursor {
+  const column = stringWidth(cursor.text.slice(start, cursor.offset))
+  const index = cursor.measuredText.displayWidthToStringIndex(cursor.text.slice(from, to), column)
+  return new Cursor(cursor.measuredText, from + index)
+}
 function downLogicalLineOf(this: Cursor): Cursor {
   const end = this.logicalLineEnd(this.offset)
   if (end === this.text.length) {
     return new Cursor(this.measuredText, this.text.length)
   }
   const start = this.logicalLineStart(this.offset)
-  const column = this.offset - start
-  const nextStart = end + 1
-  const nextEnd = this.logicalLineEnd(nextStart)
-  const target = Math.min(nextStart + column, nextEnd)
-  return new Cursor(this.measuredText, this.measuredText.snapToGraphemeBoundary(target))
+  return atLogicalColumn(this, start, end + 1, this.logicalLineEnd(end + 1))
 }
 
 function snapOutOfImageRefOf(this: Cursor, offset: number, direction: 'start' | 'end'): number {
@@ -925,11 +926,7 @@ function deleteToLineStartOf(this: Cursor): { cursor: Cursor; killed: string } {
 function upLogicalLineOf(this: Cursor): Cursor {
   const start = this.logicalLineStart(this.offset)
   if (start === 0) return new Cursor(this.measuredText, 0)
-  const column = this.offset - start
-  const prevStart = this.logicalLineStart(start - 1)
-  const prevEnd = start - 1
-  const target = Math.min(prevStart + column, prevEnd)
-  return new Cursor(this.measuredText, this.measuredText.snapToGraphemeBoundary(target))
+  return atLogicalColumn(this, start, this.logicalLineStart(start - 1), start - 1)
 }
 
 
