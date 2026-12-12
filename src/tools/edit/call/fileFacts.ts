@@ -3,9 +3,8 @@ import { relocateStaleHunksFromRing } from '../../engines/change-transaction/sta
 import { editHunksEnabled, type EditHunkInput } from '../../engines/change-transaction/hunks.js'
 import { runtimeKernel } from '../../../engine/runtime-kernel/runtimeKernel.js'
 import { ownerFromToolUseContext } from '../../../engine/run-owner/resolveOwner.js'
-import { findSimilarFile, getCheckedFileModificationTime, suggestPathUnderCwd } from '../../../platform/files/file.js'
+import { findSimilarFile, suggestPathUnderCwd } from '../../../platform/files/file.js'
 import { formatFileSize } from '../../../platform/text/format.js'
-import { readFileInRange } from '../../../platform/files/readFileInRange.js'
 import type { FileState } from '../../../platform/files/fileStateCache.js'
 import { MAX_LINES_TO_READ } from '../../kit/names/read.js'
 import type { FileEditInput, FileEditOutput } from '../schema.js'
@@ -47,35 +46,11 @@ export function isFullReadEntry(entry: FileState): boolean {
   return (entry.offset === undefined || entry.offset === 0) && entry.limit === undefined
 }
 
-export async function staleAtValidation(
-  entry: FileState,
-  expandedPath: string,
-  currentContent: string,
-  signal: AbortSignal,
-  farMoved?: boolean,
-): Promise<boolean> {
-  if (farMoved === undefined ? getCheckedFileModificationTime(expandedPath) <= entry.timestamp : !farMoved) return false
-  if (isFullReadEntry(entry)) {
-    return entry.content !== currentContent
-  }
-  try {
-    const lineOffset = Math.max(0, (entry.offset ?? 1) - 1)
-    if (farMoved !== undefined) {
-      const lines = currentContent.replace(/^\uFEFF/, '').split('\n')
-      return lines.slice(lineOffset, lineOffset + (entry.limit ?? MAX_LINES_TO_READ)).join('\n') !== entry.content
-    }
-    const window = await readFileInRange(
-      expandedPath,
-      lineOffset,
-      entry.limit ?? MAX_LINES_TO_READ,
-      undefined,
-      signal,
-    )
-    return window.content !== entry.content
-  } catch (error) {
-    passedOver(error)
-    return true
-  }
+export function readStillMatches(entry: FileState, currentContent: string): boolean {
+  const body = splitLeadingBom(currentContent).body
+  if (isFullReadEntry(entry)) return entry.content === body || entry.content === currentContent
+  const start = Math.max(0, (entry.offset ?? 1) - 1)
+  return body.split('\n').slice(start, start + (entry.limit ?? MAX_LINES_TO_READ)).join('\n') === entry.content
 }
 
 export function sha16(content: string): string {

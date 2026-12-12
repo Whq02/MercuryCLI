@@ -14,7 +14,6 @@ import { mintFileAnchor } from '../../engines/change-transaction/snapshotAnchor.
 import { serializeIntentDigest } from '../../engines/change-transaction/repetitionPolicy.js'
 import { ownerFromToolUseContext } from '../../../engine/run-owner/resolveOwner.js'
 import { remoteMovedSinceRead } from '../../../platform/remote-file-target/target.js'
-import { getCheckedFileModificationTime } from '../../../platform/files/file.js'
 import { plural } from '../../../platform/text/strings.js'
 import { modifiedSinceReadMessage } from '../otherSession.js'
 import type { FileEditInput } from '../schema.js'
@@ -22,7 +21,7 @@ import { applyEditToFile, findActualString } from './editMatching.js'
 import { findSection, planAppend, planSectionEdit, sectionHeadingOf } from '../sectionEdit.js'
 import { getPatchFromContents } from '../../../platform/text/diff.js'
 import { convertLeadingTabsToSpaces } from '../../../platform/files/file.js'
-import { HUNK_SPAN_ELISION, type Output, type EditMode, isFullReadEntry, sha16, hasText, splitLeadingBom } from './fileFacts.js'
+import { HUNK_SPAN_ELISION, type Output, type EditMode, readStillMatches, sha16, hasText, splitLeadingBom } from './fileFacts.js'
 import { carriedWhereReadIsFree, linesOfMatches, readCoversRanges, recordCarry, type ReadKnowledge, clippedReadRefusal, readKnowledge } from './readKnowledge.js'
 import { linesOfHunks } from './exactMatch.js'
 import type { EditedLinesResult } from '../editResult.js'
@@ -45,8 +44,8 @@ export async function sameCallKnowledge(context: ToolUseContext, input: FileEdit
   if (clipped !== null) throw new Error(clipped)
   const entry = context.readFileState.get(expandedPath)
   const intact = entry !== undefined && readCoversRanges(entry, touched) && (
-    (far !== null ? !remoteMovedSinceRead(context.readFileState, expandedPath, currentMtimeMs, entry.timestamp) : (currentMtimeMs ?? getCheckedFileModificationTime(expandedPath)) <= entry.timestamp) ||
-    (isFullReadEntry(entry) && entry.content === freshContent)
+    (far !== null && !remoteMovedSinceRead(context.readFileState, expandedPath, currentMtimeMs, entry.timestamp)) ||
+    readStillMatches(entry, freshContent)
   )
   if (!intact) {
     const knowledge = await carriedWhereReadIsFree(readKnowledge(context, expandedPath, input.file_path, freshContent, input.expected_anchor, touched, 'content', undefined, { generation: fileGeneration(expandedPath) }), context, expandedPath, freshContent, input.old_string ?? '')

@@ -23,7 +23,7 @@ import { modifiedSinceReadMessage } from '../otherSession.js'
 import type { FileEditInput } from '../schema.js'
 import { applyEditToFile, locateActualString, preserveQuoteStyleForFile } from './editMatching.js'
 import { findSection, planAppend, planSectionEdit } from '../sectionEdit.js'
-import { ONE_GIB, type FarHeld, type EditMode, tooLargeToEdit, decodeFileBuffer, notFoundSuggestionSentence, staleAtValidation, hasText, hunksInUse, editMode, attemptStaleHunkRecovery, splitLeadingBom } from './fileFacts.js'
+import { ONE_GIB, type FarHeld, type EditMode, tooLargeToEdit, decodeFileBuffer, notFoundSuggestionSentence, readStillMatches, hasText, hunksInUse, editMode, attemptStaleHunkRecovery, splitLeadingBom } from './fileFacts.js'
 import { carriedWhereReadIsFree, linesOfMatches, noMatchWordsOf, readKnowledge, readKnowledgeRefusal } from './readKnowledge.js'
 import { notUniqueRefusal, IDENTICAL_EDIT_MESSAGE, notFoundMessage, withoutReadPrefixes, linesOfHunks } from './exactMatch.js'
 
@@ -360,7 +360,8 @@ export async function validateEditInput(input: FileEditInput, context: ToolUseCo
     mode !== 'append' &&
     entry !== undefined &&
     !entry.isPartialView &&
-    (await staleAtValidation(entry, expandedPath, currentContent, context.abortController.signal, held === undefined ? undefined : remoteMovedSinceRead(context.readFileState, expandedPath, held.mtimeMs, entry.timestamp))) &&
+    (held === undefined || remoteMovedSinceRead(context.readFileState, expandedPath, held.mtimeMs, entry.timestamp)) &&
+    !readStillMatches(entry, currentContent) &&
     readKnowledgeRefusal(context, expandedPath, input.file_path, currentContent, input.expected_anchor, touched, false) !== null
   ) {
     return {

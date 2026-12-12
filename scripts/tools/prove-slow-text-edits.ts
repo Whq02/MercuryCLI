@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { readFileSync, realpathSync, utimesSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { builtWorld } from '../lib/builtProduct.ts'
 import { toolVerdicts, type ToolVerdict } from '../lib/toolVerdicts.ts'
@@ -62,6 +62,23 @@ function check(label: string, ok: boolean, detail = ''): void {
     { calls: rounds => [1, 2].map(end => edit(blank, { hunks: [{ lines: `${rounds[0]![0]!.said.split('\t')[0]}-${end}#0000`, replace: 'x' }] })) },
   ], settings)
   check('both content anchors must name the addressed lines', !!same?.said.includes('stale line anchor') && !!tail?.said.includes('stale line anchor') && disk(blank) === '\n', `${same?.said} ${tail?.said}`)
+}
+
+{
+  const changed = file('changed.txt', 'a\nu\nb')
+  const collision = file('collision.txt', '157')
+  const files = [changed, collision]
+  const [, results] = await toolVerdicts([
+    { calls: files.map(file_path => ({ name: 'Read', input: { file_path, line_anchors: true } })) },
+    { calls: rounds => files.map((path, i) => {
+      writeFileSync(path, i === 0 ? 'a\nv\nb' : '251')
+      utimesSync(path, 1, 1)
+      const names = rounds[0]![i]!.said.match(/\d+#[0-9a-f]{4}/g) ?? []
+      const lines = i === 0 ? `${names[0]}-${names[2]}` : names[0]
+      return edit(path, { hunks: [{ lines, replace: 'x' }] })
+    }) },
+  ], settings)
+  check('content anchors require a current read even on an older timestamp', !!results?.every(answer => answer.refused && /changed/.test(answer.said)) && disk(changed) === 'a\nv\nb' && disk(collision) === '251', results?.map(answer => answer.said).join(' '))
 }
 
 console.log(`text edits: ${failures} failed`)
