@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { noteProofSkip } from '../lib/captureDriver.ts'
@@ -253,7 +253,7 @@ try {
 
     if (process.platform === 'win32') {
       const upgraded = windowsHome('word-upgraded')
-      copyFileSync(process.execPath, upgraded.native)
+      writeFileSync(upgraded.native, NOT_OURS)
       await settle(upgraded, 'held', starts, told())
       const npmPackage = join(SCRATCH, 'npm-prefix', 'node_modules', 'mercury-tech-cli')
       mkdirSync(join(npmPackage, 'dist'), { recursive: true })
