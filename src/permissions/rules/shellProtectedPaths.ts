@@ -9,6 +9,10 @@ import { readSecretReach } from './shell-protected-paths/secretReach.js'
 import { killOfNamedPid, readSelfProtection } from './shell-protected-paths/selfProtection.js'
 export { inlineScriptWriteTargets } from './shell-protected-paths/inlineScripts.js'
 
+export function mercurySecretRefusal(named: string, secret = 'it'): string {
+  return 'Using ' + named + ' is refused: ' + secret + " holds Mercury's own credentials; use the product's sign-in and account surfaces instead."
+}
+
 export async function shellCredentialWritePath(command: string, powershell = false, cwd = getShellCwd()): Promise<string | null> {
   const written = await readCredentialWrite(command, powershell, cwd)
   return written === null ? null : written.replaceAll(UNREAD_PART, '$(…)')
@@ -40,13 +44,13 @@ export async function evalCodePermission(code: string, cwd = getShellCwd()): Pro
   const normalized = normalizeInlineScript(code)
   for (const target of [...inlineScriptReads(code), ...[...normalized.matchAll(/(['"])([^'"\r\n]+)\1/g)].map(m => m[2]!)]) {
     const secret = mercurySecretPath(target, cwd)
-    if (secret !== null) return denyVerdict('Reading ' + target + ' is refused: ' + secret + " holds Mercury's own credentials; use the product's sign-in and account surfaces instead.")
+    if (secret !== null) return denyVerdict(mercurySecretRefusal(target, secret))
   }
   const homes = mercuryHomes()
   for (const literal of normalized.matchAll(/(['"])([^'"\r\n]+)\1/g)) {
     for (const word of literal[2]!.split(/\s+/)) {
       for (const candidate of spellingsOf(word)) {
-        if (mercurySecretPath(candidate, cwd) !== null || couldNameSecret(candidate, cwd, homes)) return denyVerdict('Reading ' + word + ' is refused: it can name a file that holds Mercury\'s own credentials; use the product\'s sign-in and account surfaces instead.')
+        if (mercurySecretPath(candidate, cwd) !== null || couldNameSecret(candidate, cwd, homes)) return denyVerdict('Using ' + word + ' is refused: it can name a file that holds Mercury\'s own credentials; use the product\'s sign-in and account surfaces instead.')
       }
     }
   }

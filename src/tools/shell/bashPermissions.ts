@@ -57,7 +57,7 @@ import { modeBypassesPermissions, permissionModeTitle } from '../../permissions/
 import { checkPathConstraints, checkShellCwd } from './pathValidation.js'
 import { checkPreparedReadOnlyConstraints, checkReadOnlyConstraints, cutPart, notReadOnlyClause } from './readOnlyValidation.js'
 import { checkSedConstraints } from '../../permissions/rules/shell-commands/sedValidation.js'
-import { shellCredentialWritePath, shellMercurySecretPath, shellSelfProtectionReason } from '../../permissions/rules/shellProtectedPaths.js'
+import { mercurySecretRefusal, shellCredentialWritePath, shellMercurySecretPath, shellSelfProtectionReason } from '../../permissions/rules/shellProtectedPaths.js'
 import { credentialStoreWriteRefusal, isInstructionEstatePath } from '../../permissions/rules/filesystem.js'
 import { shellLeaseDenial } from './leaseTargets.js'
 import { gitArgs, gitSubcommandIndex } from '../../platform/git/spawnArgs.js'
@@ -525,7 +525,7 @@ async function decideBashPermission(
   const astRoot = await pinnedCommandAnalysis.parseCommandRaw(command) ?? undefined
   const secretRead = await shellMercurySecretPath(command, false, cwd)
   if (secretRead !== null) {
-    const message = 'Reading ' + secretRead + " is refused: it holds Mercury's own credentials; use the product's sign-in and account surfaces instead."
+    const message = mercurySecretRefusal(secretRead)
     return { behavior: 'deny', message, decisionReason: { type: 'other', reason: message } }
   }
   const protectedWrite = await shellCredentialWritePath(command, false, cwd)

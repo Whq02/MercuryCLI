@@ -41,7 +41,7 @@ import { resolveShellCwd } from '../../platform/shell/shellExec.js'
 import { hiddenCommandCharacterReason } from '../../platform/text/unicodeSanitization.js'
 import { credentialUploadReason } from '../../permissions/rules/commandContent.js'
 import { getDestructiveCommandWarning } from '../../permissions/rules/shell-commands/destructiveCommandWarning.js'
-import { shellCredentialWritePath, shellMercurySecretPath, shellSelfProtectionReason } from '../../permissions/rules/shellProtectedPaths.js'
+import { mercurySecretRefusal, shellCredentialWritePath, shellMercurySecretPath, shellSelfProtectionReason } from '../../permissions/rules/shellProtectedPaths.js'
 import { credentialStoreWriteRefusal } from '../../permissions/rules/filesystem.js'
 import { shellLeaseDenial } from '../shell/leaseTargets.js'
 
@@ -194,7 +194,7 @@ async function decidePowerShellPermission(
 
   const secretPath = await shellMercurySecretPath(trimmed, true, effectiveCwd)
   if (secretPath) {
-    const msg = `Reading ${secretPath} is refused: it holds Mercury's own credentials; use the product's sign-in and account surfaces instead.`
+    const msg = mercurySecretRefusal(secretPath)
     return { behavior: 'deny', message: msg, decisionReason: other(msg) }
   }
 
