@@ -5,7 +5,7 @@ import { publishAtomicSync } from '../../platform/substrate/fileStore.js'
 import { acquirePidLockWithRetry, noteLockRelease } from '../../platform/substrate/pidLock.js'
 import type { Entry } from '../../sessions/transcripts/transcriptEntries.js'
 import { getMercuryHome } from '../../platform/environment/envUtils.js'
-import { calculateUSDCost, modelPricingBasis, resolveModelPricing } from './modelCost.js'
+import { priceRequest, resolveModelPricing, statedChargeUSD } from './modelCost.js'
 import { MERCURY_VERSION } from '../../platform/product/product.js'
 import { servedModelOfAssistantRow } from '../catalogue/retainedModel.js'
 import { scanTranscriptEntriesForward } from '../../sessions/transcripts/transcriptReader.js'
@@ -204,14 +204,15 @@ function scanFile(file: { path: string; session: string; project: string }): Cac
       request_started_at_ms: finite(raw.request_started_at_ms) || Date.parse(entry.timestamp),
     }
     const inputTokens = usage.input_tokens + usage.cache_read_input_tokens + usage.cache_creation_input_tokens
-    if (inputTokens + usage.output_tokens + usage.server_tool_use.web_search_requests === 0) { byUuid.delete(entry.uuid); return }
+    const stated = statedChargeUSD(raw.stated_cost_usd)
+    if (inputTokens + usage.output_tokens + usage.server_tool_use.web_search_requests === 0 && stated === undefined) { byUuid.delete(entry.uuid); return }
     if (!Number.isFinite(usage.request_started_at_ms)) { skipped++; return }
-    const unpriced = modelPricingBasis(model) === 'unpriced'
+    const { costUSD, basis } = priceRequest(model, usage, stated)
     const row: UsageHour = {
       hour: hourOf(usage.request_started_at_ms), model, project: entry.cwd || file.project,
       turns: 1, inputTokens, outputTokens: usage.output_tokens,
       cacheReadTokens: usage.cache_read_input_tokens, cacheWriteTokens: usage.cache_creation_input_tokens,
-      costUSD: unpriced ? 0 : calculateUSDCost(model, usage), unpricedTurns: unpriced ? 1 : 0,
+      costUSD: basis === 'unpriced' ? 0 : costUSD, unpricedTurns: basis === 'unpriced' ? 1 : 0,
     }
     byUuid.set(entry.uuid, { sequence, response: entry.message.id || entry.uuid, row })
   })

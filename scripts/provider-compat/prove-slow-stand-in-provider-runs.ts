@@ -1283,6 +1283,34 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
       }
     },
   },
+  'wire-charge': {
+    hint: 'the compatible stream and its saved usage read one request price in src/models/usage/modelCost.ts',
+    async prove(check) {
+      const id = 'anthropic/claude-sonnet-4.6'
+      const model = `openrouter/${id}`
+      for (const charge of [1, 0]) {
+        const made = world()
+        let calls = 0
+        const base = await provider((request, raw, path) => {
+          if (request.method !== 'POST') return json({ data: [{ id, context_length: 200_000, pricing: { prompt: '0.000003', completion: '0.000015' }, supported_parameters: ['tools'] }] })
+          if (raw.includes(HANDOFF_ASK_MARK) || !path.endsWith('/chat/completions')) return json({}, 400)
+          calls++
+          return chat(id, 'done', { prompt_tokens: 1, completion_tokens: 0, cost: charge })
+        })
+        const env = { OPENROUTER_API_KEY: 'proof-key-openrouter-not-real', MERCURY_OPENROUTER_API_BASE: `${base}/api/v1`, MERCURY_TOOL_SEARCH: 'off' }
+        const ran = await run(model, ['say done'], env, { world: made })
+        const session = String(ran.rows.find(row => row.type === 'session')?.session_id ?? '')
+        const history = await builtRun(['usage', '--history', '--json'], { env, world: made })
+        const totals = JSON.parse(history.stdout || '{}').totals
+        const cost = outcomeOf(ran)?.cost_usd
+        check(`a stated charge of $${charge} is the price now and in usage history`, ran.exit === 0 && cost === charge && history.status === 0 && totals?.turns === 1 && totals.unpricedTurns === 0 && totals.costUSD === charge, JSON.stringify({ cost, totals, stderr: ran.stderr.slice(-300) }))
+        if (charge === 0) continue
+        const paid = calls
+        const resumed = await run(model, ['--resume', session, '--budget', '0.50', 'continue'], env, { world: made })
+        check('the resumed session counts its previous charge against the spending limit', session !== '' && outcomeOf(resumed)?.status === 'budget_limit' && calls === paid, JSON.stringify({ paid, calls, outcome: outcomeOf(resumed), stderr: resumed.stderr.slice(-300) }))
+      }
+    },
+  },
   'openrouter-forced-choice': {
     hint: 'the OpenRouter Responses body is built by buildOpenrouterResponsesBody in src/models/roads/openrouter/openrouterResponsesTransport.ts; the chat body by streamCompatChat in src/models/roads/openaicompat/compatChatClient.ts; rebuild with bun run build.ts after a change',
     async prove(check, say) {

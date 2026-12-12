@@ -1,6 +1,6 @@
 import type { Entry } from '../../sessions/transcripts/transcriptEntries.js'
 import { servedModelOfAssistantRow } from '../catalogue/retainedModel.js'
-import { calculateUSDCost, modelPricingBasis } from './modelCost.js'
+import { priceRequest, statedChargeUSD } from './modelCost.js'
 import { listCrewmateTranscriptPaths } from '../../sessions/transcripts/paths.js'
 import { scanTranscriptEntriesForward } from '../../sessions/transcripts/transcriptReader.js'
 import { EVERY_WORKLOAD } from '../../boot/process-state/processState.js'
@@ -32,6 +32,7 @@ type CountedUsage = {
   input_tokens: number
   output_tokens: number
   request_started_at_ms?: number
+  stated_cost_usd?: number
   cache_read_input_tokens: number
   cache_creation_input_tokens: number
   server_tool_use?: { web_search_requests: number }
@@ -48,6 +49,7 @@ function countedUsageOf(raw: unknown, timestamp: string): CountedUsage | null {
   if (raw === null || typeof raw !== 'object') return null
   const u = raw as Record<string, unknown>
   const startedAtMs = count(u.request_started_at_ms) || count(Date.parse(timestamp))
+  const stated = statedChargeUSD(u.stated_cost_usd)
   const searches = count((u.server_tool_use as Record<string, unknown> | null | undefined)?.web_search_requests)
   const oneHour = count((u.cache_creation as Record<string, unknown> | null | undefined)?.ephemeral_1h_input_tokens)
   const usage: CountedUsage = {
@@ -55,13 +57,14 @@ function countedUsageOf(raw: unknown, timestamp: string): CountedUsage | null {
     input_tokens: count(u.input_tokens),
     output_tokens: count(u.output_tokens),
     ...(startedAtMs > 0 ? { request_started_at_ms: startedAtMs } : {}),
+    ...(stated !== undefined ? { stated_cost_usd: stated } : {}),
     cache_read_input_tokens: count(u.cache_read_input_tokens),
     cache_creation_input_tokens: count(u.cache_creation_input_tokens),
     ...(searches > 0 ? { server_tool_use: { web_search_requests: searches } } : {}),
     ...(oneHour > 0 ? { cache_creation: { ephemeral_1h_input_tokens: oneHour } } : {}),
   }
   const spent = usage.input_tokens + usage.output_tokens + usage.cache_read_input_tokens + usage.cache_creation_input_tokens + searches
-  return spent > 0 ? usage : null
+  return spent > 0 || stated !== undefined ? usage : null
 }
 
 function countedRowOf(entry: Entry, seq: number): CountedRow | null {
@@ -92,11 +95,11 @@ function foldUsage(record: RolledModelUsage, usage: CountedUsage, cost: number):
 }
 
 function foldResponse(rollup: TranscriptUsageRollup, row: CountedRow): void {
-  const cost = calculateUSDCost(row.model, row.usage)
+  const { costUSD: cost, basis } = priceRequest(row.model, row.usage, row.usage.stated_cost_usd)
   rollup.modelUsage[row.model] = foldUsage(rollup.modelUsage[row.model] ?? emptyRolledUsage(), row.usage, cost)
   rollup.totalCostUSD += cost
   rollup.responses += 1
-  const unpriced = modelPricingBasis(row.model) === 'unpriced'
+  const unpriced = basis === 'unpriced'
   if (unpriced) {
     rollup.unpricedTurns[row.model] = (rollup.unpricedTurns[row.model] ?? 0) + 1
   }

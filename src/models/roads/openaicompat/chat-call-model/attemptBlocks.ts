@@ -16,7 +16,7 @@ import {
 } from '../../../../engine/messages/messages.js'
 import { logForDebugging } from '../../../../platform/logs/debugLog.js'
 import { addToTotalSessionCost } from '../../../usage/sessionCost.js'
-import { calculateUSDCost } from '../../../usage/modelCost.js'
+import { priceRequest } from '../../../usage/modelCost.js'
 import { estimateFaultedRequestUsage } from '../../faultUsageEstimate.js'
 import {
   type CompatCompletedToolCall,
@@ -122,12 +122,10 @@ export function openCompatBlocks(ctx: CompatAttemptCtx, requestStartedAtMs: numb
       : mapCompatUsageToAnthropic(usageSeen)
     Object.assign(settledUsage, { request_started_at_ms: requestStartedAtMs })
     if (usageSeen !== undefined || estimate) {
-      addToTotalSessionCost(
-        usageSeen?.statedCostUSD ?? calculateUSDCost(modelId, settledUsage),
-        settledUsage,
-        modelId,
-        usageSeen?.statedCostUSD !== undefined ? { basis: 'wire-stated' } : undefined,
-      )
+      const price = priceRequest(modelId, settledUsage, usageSeen?.statedCostUSD)
+      const stated = price.basis === 'wire-stated'
+      const recorded = addToTotalSessionCost(price.costUSD, settledUsage, modelId, stated ? { basis: 'wire-stated' } : undefined)
+      if (stated && recorded === price.costUSD) Object.assign(settledUsage, { stated_cost_usd: recorded })
     }
     return settledUsage
   }

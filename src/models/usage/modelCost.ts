@@ -332,20 +332,21 @@ export function modelPricingBasis(model: string): PricingBasis {
   return resolveModelPricing(model).basis
 }
 
-function getModelCosts(model: string, opts?: { promptTokens?: number; startedAtMs?: number }): ModelCosts {
-  const resolved = resolveModelPricing(model, opts)
-  if (resolved.basis !== 'recorded') setHasUnknownModelCost()
-  return resolved.costs
+export function statedChargeUSD(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined
 }
 
-export function calculateUSDCost(resolvedModel: string, usage: UsageLike): number {
+export function priceRequest(resolvedModel: string, usage: UsageLike, stated?: number): { costUSD: number; basis: PricingBasis | 'wire-stated' } {
+  const charge = statedChargeUSD(stated)
+  if (charge !== undefined) return { costUSD: charge, basis: 'wire-stated' }
   const input = usageCount(usage.input_tokens)
   const output = usageCount(usage.output_tokens)
   const reads = usageCount(usage.cache_read_input_tokens)
   const writes = usageCount(usage.cache_creation_input_tokens)
   const longWrites = Math.min(writes, usageCount(usage.cache_creation?.ephemeral_1h_input_tokens))
   const searches = usageCount(usage.server_tool_use?.web_search_requests)
-  const costs = getModelCosts(resolvedModel, { promptTokens: input + reads + writes, startedAtMs: usage.request_started_at_ms })
+  const { costs, basis } = resolveModelPricing(resolvedModel, { promptTokens: input + reads + writes, startedAtMs: usage.request_started_at_ms })
+  if (basis !== 'recorded') setHasUnknownModelCost()
   const longWritePrice = operatorModelFacts(resolvedModel)?.prices?.cacheWrite ?? (costs.longWritePerInput ?? 2) * costs.inputTokens
   const tokens = input * costs.inputTokens / 1_000_000 +
     output * costs.outputTokens / 1_000_000 +
@@ -353,5 +354,9 @@ export function calculateUSDCost(resolvedModel: string, usage: UsageLike): numbe
     (writes - longWrites) * costs.promptCacheWriteTokens / 1_000_000 +
     longWrites * longWritePrice / 1_000_000
   const multiplier = usage.service_tier === 'priority' ? costs.fastMultiplier ?? 1 : 1
-  return tokens * multiplier + searches * costs.webSearchRequests
+  return { costUSD: tokens * multiplier + searches * costs.webSearchRequests, basis }
+}
+
+export function calculateUSDCost(resolvedModel: string, usage: UsageLike): number {
+  return priceRequest(resolvedModel, usage).costUSD
 }
