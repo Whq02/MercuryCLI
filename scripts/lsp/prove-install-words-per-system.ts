@@ -10,10 +10,12 @@ import { lldbDapInstallHint, netcoredbgInstallHint } from '../../src/integration
 import { configureConventional } from '../../src/integrations/ide/cppBuild.ts'
 import { compileDbRemedy, probeBuiltinClangd } from '../../src/integrations/lsp/clangdLane.ts'
 import { probeRuff } from '../../src/integrations/lsp/ruffLane.ts'
+import { serverCatalogueRecords } from '../../src/integrations/lsp/serverCatalogue.ts'
 
 const LSP_HINT = 'clangdInstallWords and compileDbRemedy in src/integrations/lsp/clangdLane.ts and ruffInstallWords in src/integrations/lsp/ruffLane.ts choose the words by process.platform'
 const DAP_HINT = 'dapLaneRecords in src/platform/health/readiness.ts takes the debuggers\' words from lldbDapInstallHint and netcoredbgInstallHint in src/integrations/debugger/client/probes.ts, and names the darwin toolchain on macOS alone'
 const CMAKE_HINT = 'cmakeRemedy in src/integrations/ide/cppBuild.ts chooses the words by process.platform'
+const CATALOGUE_HINT = 'the dart entry of SERVER_CATALOGUE in src/integrations/lsp/serverCatalogue.ts gives its Windows words in remedyWin32'
 const SYSTEMS = [
   {
     platform: 'win32',
@@ -23,6 +25,7 @@ const SYSTEMS = [
     ruff: 'winget install astral-sh.ruff',
     compileDb: 'compile_flags.txt',
     cmake: 'winget install Kitware.CMake',
+    dart: 'winget install --id Google.DartSDK -e',
   },
   {
     platform: 'darwin',
@@ -32,6 +35,7 @@ const SYSTEMS = [
     ruff: 'brew install ruff',
     compileDb: '`bear -- make`',
     cmake: 'brew install cmake',
+    dart: 'dart.dev/get-dart',
   },
   {
     platform: 'linux',
@@ -41,6 +45,7 @@ const SYSTEMS = [
     ruff: 'pipx install ruff · uv tool install ruff',
     compileDb: '`bear -- make`',
     cmake: 'apt install cmake',
+    dart: 'dart.dev/get-dart',
   },
 ] as const
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'install-words-')))
@@ -63,10 +68,12 @@ try {
   writeFileSync(join(cmakeProject, 'CMakeLists.txt'), 'cmake_minimum_required(VERSION 3.20)\nproject(words)\n')
   for (const system of SYSTEMS) {
     Object.defineProperty(process, 'platform', { ...platform, value: system.platform })
-    const [clangd, ruff, debuggers] = runWithCwdOverride(project, () => withFrozenEnv({ PATH: emptyPath }, () => [probeBuiltinClangd({ skipSystemFallbacks: true }).reason ?? '', probeRuff().reason ?? '', dapLaneRecords()] as const))
+    const [clangd, ruff, debuggers, catalogue] = runWithCwdOverride(project, () => withFrozenEnv({ PATH: emptyPath }, () => [probeBuiltinClangd({ skipSystemFallbacks: true }).reason ?? '', probeRuff().reason ?? '', dapLaneRecords(), serverCatalogueRecords()] as const))
     const compileDb = compileDbRemedy({})
     check(`${system.name}: a missing clangd is told ${system.clangd}, and nothing of another system`, clangd.includes(system.clangd) && !system.foreign.test(clangd), clangd, LSP_HINT)
     check(`${system.name}: a missing ruff is told ${system.ruff}, and nothing of another system`, ruff.includes(system.ruff) && !system.foreign.test(ruff), ruff, LSP_HINT)
+    const dart = catalogue.find(record => record.id === 'catalogue:lsp:dart')?.remedy ?? 'no dart row'
+    check(`${system.name}: a missing Dart analysis server is told ${system.dart}, and nothing of another system`, dart.includes(system.dart) && !system.foreign.test(dart), dart, CATALOGUE_HINT)
     check(`${system.name}: a missing compile_commands.json is told cmake or ${system.compileDb}, and nothing of another system`, compileDb.includes(system.compileDb) && !system.foreign.test(compileDb), compileDb, LSP_HINT)
     const cmake = (await runWithCwdOverride(project, () => withFrozenEnv({ PATH: emptyPath }, () => configureConventional(cmakeProject)))).detail
     check(`${system.name}: a CMake build op with no cmake on PATH is told ${system.cmake}, and nothing of another system`, cmake.includes(system.cmake) && !system.foreign.test(cmake), cmake, CMAKE_HINT)
