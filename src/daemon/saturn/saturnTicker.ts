@@ -526,6 +526,7 @@ function releasableSessionHoldsOf(heldList: HeldFireV1[], scheduleList: SaturnSc
   const releasable: Array<{ scheduleId: string; dueAt: number }> = []
   const refreshOnRelease = new Map<string, { account: ScheduleAccountV1; modelKey?: string }>()
   for (const h of heldList) {
+    if (h.dueAt > now) continue
     if (h.reason === 'parked-queued') {
       if (!parked) releasable.push({ scheduleId: h.scheduleId, dueAt: h.dueAt })
       continue
@@ -637,6 +638,7 @@ function releasableBoxHoldsOf(box: ReturnType<typeof readBoxSchedules>, now: num
   const releasable: Array<{ scheduleId: string; dueAt: number }> = []
   const boxRefreshOnRelease = new Map<string, ScheduleAccountV1>()
   for (const h of box.heldFires) {
+    if (h.dueAt > now) continue
     const schedule = box.schedules.find(s => s.id === h.scheduleId)
     if (schedule?.paused === true) continue
     if (h.envelope.birth?.presence === 'screen-present' && !ports.screenOpen()) continue

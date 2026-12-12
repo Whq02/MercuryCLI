@@ -1,8 +1,10 @@
 #!/usr/bin/env bun
-import { mkdtempSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { ask, frameOf, startGateDaemon, stopGateDaemon } from '../lib/controlGateDaemon.ts'
+import { ask, frameOf, SESSION, startGateDaemon, stopGateDaemon } from '../lib/controlGateDaemon.ts'
+import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
+import { untilAsync } from '../lib/untilAsync.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { builtDist, withFixtureRunner } from '../lib/builtProduct.ts'
 import { posixCaptureOrNoteSkip } from '../lib/captureDriver.ts'
@@ -52,14 +54,59 @@ const skipped = await schedule('Europe/London', '2026-03-29T00:00:00Z', { at: '2
 check('a one-shot in the spring gap asks for a real time', skipped.includes('the clocks skip that time'), skipped)
 
 const scratch = mkdtempSync(join(tmpdir(), 'schedule-times-'))
-const daemon = await startGateDaemon(scratch, { TZ: 'UTC' })
+const timeFile = join(scratch, 'time')
+const tickClock = `import { readFileSync, existsSync } from 'node:fs'
+  const clock = ${JSON.stringify(timeFile)}, now = Date.now, interval = globalThis.setInterval
+  Date.now = () => existsSync(clock) ? Number(readFileSync(clock, 'utf8')) : now()
+  globalThis.setInterval = (fn, ms, ...args) => interval(fn, ms === 30000 ? 3000 : ms, ...args)`
+const daemon = await startGateDaemon(scratch, {
+  TZ: 'UTC', NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(tickClock)}`,
+  ANTHROPIC_BASE_URL: 'http://127.0.0.1:1', ANTHROPIC_API_KEY: FIXTURE_API_KEY, MERCURY_UPDATE_NOTICE: '0',
+})
 try {
   const answer = await ask(daemon.sock, {
     ...frameOf(daemon, 'sessionControl', 'set-schedule'),
     scheduleEdit: { op: 'add', schedule: { when: { kind: 'every', cron: '* * 31 4 *' }, action: { kind: 'fire', prompt: 'Check the calendar' } } },
   })
   check('the daemon explains that April has no 31st before accepting a recurrence', answer.error?.includes('no calendar date') === true, JSON.stringify(answer))
+
+  const due = Date.UTC(2026, 2, 1)
+  const modelKey = 'claude-opus-4-8'
+  function job(id: string) {
+    const birth = { workspaceDir: join(scratch, id), modelKey, presence: 'headless' }
+    mkdirSync(birth.workspaceDir)
+    const action = { kind: 'birth', birth }
+    const schedule = {
+      schema: 1, id, modelKey, action, when: { kind: 'every', cron: '* * * * *' },
+      account: { family: 'anthropic', source: 'api-key' }, createdAt: due - 60_000, createdBy: 'operator',
+    }
+    const held = { scheduleId: id, dueAt: due, heldAt: due, reason: 'admission-refused', envelope: { scheduleId: id, dueAt: due, ...action } }
+    return { schedule, held, workspace: birth.workspaceDir }
+  }
+  const session = job('aaaabbbb')
+  const machine = job('ccccdddd')
+  seedFirstRun(daemon.home, [daemon.cwd, session.workspace, machine.workspace])
+  const workersFile = join(daemon.home, 'daemon', 'concourse-workers.json')
+  const boxFile = join(daemon.home, 'daemon', 'saturn-box-schedules.json')
+  const record = {
+    schema: 1, runnerId: 'r', sessionId: SESSION, workspaceId: daemon.cwd, modelKey, isolation: 'shared',
+    parkedAt: due - 1, spawnedAt: due - 120_000, lastLiveAt: due - 1, schedules: [session.schedule], heldFires: [session.held],
+  }
+  const marker = { ...machine.schedule, id: 'eeeeffff', when: { kind: 'at', atMs: due - 86_400_000 } }
+  type Stored = { schedules: { lastFiredAt?: number }[]; heldFires?: unknown[] }
+  const workers = (): { r: Stored } => JSON.parse(readFileSync(workersFile, 'utf8')).workers
+  const box = (): Stored => JSON.parse(readFileSync(boxFile, 'utf8'))
+  const born = (): number => Object.keys(workers()).length - 1
+  writeFileSync(timeFile, String(due - 1))
+  writeFileSync(workersFile, JSON.stringify({ version: 1, workers: { r: record } }))
+  writeFileSync(boxFile, JSON.stringify({ version: 1, schedules: [machine.schedule, marker], heldFires: [machine.held] }))
+  const ticked = await untilAsync(() => box().schedules.length === 1, 30_000)
+  check('one millisecond before due both held jobs wait while the expired marker is spent', ticked && born() === 0 && box().heldFires?.length === 1 && workers().r.heldFires?.length === 1, JSON.stringify({ ticked, born: born() }))
+  writeFileSync(timeFile, String(due))
+  const fired = await untilAsync(() => box().schedules[0]?.lastFiredAt === due && workers().r.schedules[0]?.lastFiredAt === due && born() === 2, 30_000)
+  check('at the due time each hold gives birth once', fired && !box().heldFires?.length && !workers().r.heldFires?.length, JSON.stringify({ fired, born: born() }))
 } finally {
+  rmSync(timeFile, { force: true })
   await stopGateDaemon(daemon)
   removeScratch(scratch)
 }
