@@ -34,7 +34,7 @@ export const subscription = z.object({
 
 type Subscription = z.infer<typeof subscription>
 
-type Notice = { readonly chat: string; readonly ask: string; readonly expires: string | null }
+export type Notice = { readonly chat: string; readonly ask: string; readonly expires: string | null }
 
 function encrypt({ keys }: Subscription, message: Buffer): Buffer {
   const receiver = bytes(keys.p256dh)

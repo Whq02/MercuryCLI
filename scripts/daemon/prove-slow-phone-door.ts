@@ -193,12 +193,15 @@ else fs.writeFileSync(path, JSON.stringify({ TCP:{443:{HTTPS:true}}, Web:{[host+
 `, { mode: 0o700 })
   writeFileSync(push, `import { writeFileSync } from 'node:fs'
 writeFileSync(${JSON.stringify(report + '.ready')}, 'ready')
+let posts = 0
 const original = globalThis.fetch
 globalThis.fetch = async (url, init) => {
   const address = new URL(url.url ?? url)
   if (['127.0.0.1', 'localhost', '[::1]'].includes(address.hostname)) return original(url, init)
   if (address.href !== 'https://fixture.push.apple.com/test') throw new Error('Not a fixture destination')
-  writeFileSync(${JSON.stringify(report)}, JSON.stringify({method:init.method,headers:Object.fromEntries(new Headers(init.headers)),bytes:Buffer.from(init.body).toString('base64url')}))
+  const index = ++posts
+  if (index === 1) await new Promise(resolve => setImmediate(resolve))
+  writeFileSync(${JSON.stringify(report)} + index, JSON.stringify({method:init.method,headers:Object.fromEntries(new Headers(init.headers)),bytes:Buffer.from(init.body).toString('base64url')}))
   return new Response(null,{status:201})
 }
 `)
@@ -273,12 +276,21 @@ async function awayChecks({origin,home,away,chat,session,setUp,act,check}: {
   for (const method of ['POST', 'DELETE']) check(`notification ${method} requires the origin`, (await fetch(origin + '/phone/push', { method, headers: { Host:host, Cookie:cookie, 'Tailscale-User-Login':'owner@example.test' } })).status === 403)
   const applicationKey = (await (await push('GET')).json() as {key:string}).key
   check('an unrecognized endpoint is refused and an Apple subscription is accepted', (await push('POST',{...registration,endpoint:'https://example.invalid/test'})).status === 400 && (await push('POST',registration)).status === 204)
-  const ask = randomUUID()
-  const asks = join(home,'daemon','session-asks')
-  mkdirSync(asks,{recursive:true})
-  writeFileSync(join(asks,`${session}.json`), JSON.stringify({schema:1,sessionId:session,asks:[{requestId:ask,toolUseId:'tool',toolName:'Write',input:{text:'private text'},askedAt:Date.now(),limitMs:60000}]}))
-  const notice = await untilAsync(() => existsSync(away.report),WAIT_MS,25) && readNotice(away.report,applicationKey,key,auth)
-  check('the signed notification decrypts to just the live chat and ask',JSON.stringify(notice) === JSON.stringify({chat,ask}))
+  const first = randomUUID()
+  const latest = randomUUID()
+  const asks = join(home, 'daemon', 'session-asks')
+  mkdirSync(asks, { recursive: true })
+  const pending = [first, randomUUID(), latest].map(requestId => ({ requestId, toolUseId: requestId, toolName: 'Write', input: { text: 'private text' }, askedAt: Date.now(), limitMs: 60000 }))
+  const announced = performance.now()
+  writeFileSync(join(asks, `${session}.json`), JSON.stringify({ schema: 1, sessionId: session, asks: pending }))
+  const notice = async (index: number) => {
+    const path = away.report + index
+    return await untilAsync(() => existsSync(path), WAIT_MS, 25) && readNotice(path, applicationKey, key, auth)
+  }
+  const packet = await notice(1)
+  const elapsed = Math.round(performance.now() - announced)
+  check(`the signed notification arrived within one second (${elapsed} ms) and decrypts to just the live chat and ask`, elapsed <= 1000 && JSON.stringify(packet) === JSON.stringify({ chat, ask: first }))
+  check('only the newest ask follows an in-flight notification for this chat', JSON.stringify(await notice(2)) === JSON.stringify({ chat, ask: latest }) && !existsSync(away.report + 3))
   check('unsubscribe and unpair cut further access', (await push('DELETE')).status === 204 && (await act('unpair',{device:'second'}) as {removed:boolean})?.removed === true && (await push('GET')).status === 401)
   check('off removes only the owned proxy', (await act('serve-off') as {state:string})?.state === 'off' && !existsSync(away.proxy))
 }
