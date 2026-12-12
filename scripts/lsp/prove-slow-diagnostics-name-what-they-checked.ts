@@ -149,11 +149,16 @@ try {
   } else noteProofSkip('workspace-diagnostics', 'tsc is not installed; the TypeScript project checker is not driven')
   if (Bun.which('cargo') && Bun.which('rustc')) {
     const rust = join(project, 'rust')
-    mkdirSync(join(rust, 'src'), { recursive: true })
-    writeFileSync(join(rust, 'Cargo.toml'), '[package]\nname = "sample"\nversion = "0.1.0"\nedition = "2021"\n')
-    writeFileSync(join(rust, 'src/lib.rs'), 'pub fn wrong() -> u32 { "text" }\n')
-    const [, [cargo]] = await toolVerdicts([{ calls: [search] }, { calls: [checkProject(rust)] }], { cwd: project, argv: ['--sovereign'], env: checkEnv })
-    check('cargo JSON reaches the same file, position, source and code format', !!cargo && /cargo check --workspace --all-targets --message-format\\?=json/.test(cargo.said) && /error: rust\/src\/lib.rs:1:\d+ rustc E0308/.test(cargo.said), cargo?.said)
+    for (const name of ['one', 'two']) {
+      mkdirSync(join(rust, name, 'src'), { recursive: true })
+      writeFileSync(join(rust, name, 'Cargo.toml'), `[package]\nname = "${name}"\nversion = "0.1.0"\nedition = "2021"\n`)
+    }
+    writeFileSync(join(rust, 'Cargo.toml'), '[workspace]\nresolver = "2"\nmembers = ["one", "two"]\n')
+    writeFileSync(join(rust, 'one/src/lib.rs'), 'pub fn good() -> u32 { 1 }\n')
+    writeFileSync(join(rust, 'two/src/lib.rs'), 'pub mod invoice;\n')
+    writeFileSync(join(rust, 'two/src/invoice.rs'), 'pub fn wrong() -> u32 { "text" }\n')
+    const [, [cargo]] = await toolVerdicts([{ calls: [search] }, { calls: [checkProject(join(rust, 'one/Cargo.toml'))] }], { cwd: project, argv: ['--sovereign'], env: checkEnv })
+    check('Cargo from one member resolves a sibling module diagnostic from the workspace root', !!cargo && /cargo check --workspace --all-targets --message-format\\?=json/.test(cargo.said) && /error: rust\/two\/src\/invoice.rs:1:\d+ rustc E0308/.test(cargo.said), cargo?.said)
   } else noteProofSkip('workspace-diagnostics', 'cargo or rustc is absent; the Rust project checker is not driven')
   const python = join(project, 'python')
   mkdirSync(python)

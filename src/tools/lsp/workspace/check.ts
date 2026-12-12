@@ -4,7 +4,7 @@ import type { CanUseToolFn, ToolUseContext } from '../../kit/tool.js'
 import { quote } from '../../../platform/shell/bash/shellQuote.js'
 import { displayPathFor, formatDiagnosticLine } from '../mercury-ops/shared.js'
 import { checkCommand } from './checkCommand.js'
-import { checksFor, type ProjectCheck } from './checkPlans.js'
+import { cargoDiagnosticRoot, checksFor, type ProjectCheck } from './checkPlans.js'
 import { compilerFindings } from './compilerOutput.js'
 import { scopeFor } from './scope.js'
 
@@ -47,8 +47,18 @@ export async function projectCheck(paths: string[], root: string, context: ToolU
     ran.push(`${label} (exit ${result.code})`)
     if (result.code !== 0) failed = true
     const { rows, incomplete } = compilerFindings(plan.source, result.output)
+    let origin = plan.cwd
+    if (plan.source === 'cargo' && rows.length) {
+      try {
+        origin = await cargoDiagnosticRoot(plan.cwd, scope)
+      } catch (error) {
+        scope.signal.throwIfAborted()
+        partial++
+        lines.push(`  ${label} — could not establish the Cargo workspace root: ${error instanceof Error ? error.message : String(error)}`)
+      }
+    }
     for (const { file, item } of rows) {
-      const display = displayPathFor(root, resolve(plan.cwd, file))
+      const display = displayPathFor(root, resolve(origin, file))
       files.add(display)
       if (item.severity === 2) warnings++
       if (item.severity === 1) errors++

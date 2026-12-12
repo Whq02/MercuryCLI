@@ -2,14 +2,35 @@ import { existsSync } from 'node:fs'
 import { realpath, stat } from 'node:fs/promises'
 import { basename, dirname, join, relative, resolve } from 'node:path'
 import { parse } from 'jsonc-parser'
+import picomatch from 'picomatch'
 import { probeBuiltinPyright } from '../../../integrations/lsp/pyrightLane.js'
 import { buildCppProjectProfile } from '../../../integrations/ide/cppProjectProfile.js'
-import { nativePathToShell } from '../../../platform/host-os/paths.js'
+import { nativePathToShell, toPosixSeparators } from '../../../platform/host-os/paths.js'
 import { whichSync } from '../../../platform/processes/which.js'
 import { goEntries } from './go.js'
+import { readToml } from './toml.js'
 import { inside, readWorkspaceText, workspaceFiles, type ReadScope } from './files.js'
 
 export type ProjectCheck = { cwd: string; source: 'tsc' | 'cargo' | 'go build' | 'go vet' | 'pyright' | 'cmake'; argv: string[]; missing?: string }
+
+export async function cargoDiagnosticRoot(cwd: string, scope: ReadScope): Promise<string> {
+  for (let dir = cwd; ; dir = dirname(dir)) {
+    const path = join(dir, 'Cargo.toml')
+    if (scope.allow && !scope.allow(path)) break
+    if (existsSync(path)) {
+      const { tables, pairs } = await readToml(await readWorkspaceText(path, scope))
+      const workspace = pairs.find(row => row.key.join('.') === 'package.workspace')?.values[0]
+      if (dir === cwd && workspace) return resolve(dir, workspace)
+      if (tables.some(key => key[0] === 'workspace')) {
+        const member = toPosixSeparators(relative(dir, cwd))
+        const excluded = pairs.find(row => row.key.join('.') === 'workspace.exclude')?.values
+        return excluded?.some(pattern => picomatch.isMatch(member, pattern)) ? cwd : dir
+      }
+    }
+    if (dirname(dir) === dir) break
+  }
+  return cwd
+}
 
 function pyright(cwd: string): ProjectCheck {
   const cli = join(cwd, 'node_modules', 'pyright', 'index.js')
