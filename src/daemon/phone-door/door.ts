@@ -8,12 +8,12 @@ import type { Judge } from './fence.ts'
 import { openListener } from './listener.ts'
 import { doorMachine } from './machine.ts'
 import { DOOR_HOST } from './place.ts'
+import { SET_UP_PAGE } from './record.ts'
 import { DOOR_PATH, doorRequests } from './requests.ts'
 import type { ChatLogs, ChatName, Door, DoorEnd, DoorPart, IdentifyForwarder, OperatorAct, PhoneLine, PhoneStart, ServedProfile } from './seam.ts'
 import type { Login } from './wire/directory.ts'
 import type { MachineId } from './wire/pairing.ts'
 
-const SET_UP_PAGE = '/install.html'
 const FRAME_CAP_BYTES = 16 * 1024 * 1024
 const END_WAIT_MS = 3000
 const LOGINS_HOLD_MS = 30_000
@@ -151,7 +151,7 @@ export async function openPhoneDoor(needs: PhoneDoorNeeds): Promise<PhoneDoor> {
     localOrigin,
     async setUpAddress() {
       const fragment = await setUpFragment()
-      return `${localOrigin}${SET_UP_PAGE}${fragment === null ? '' : `#${fragment}`}`
+      return `${localOrigin}/${SET_UP_PAGE}${fragment === null ? '' : `#${fragment}`}`
     },
     async operatorAct(name, params) {
       const act = acts.get(name)

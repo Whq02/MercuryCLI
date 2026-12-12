@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { resolveCaptureDriver, skipProof, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { doorFolderIn, writeDoorRecord } from '../../src/daemon/phone-door/record.ts'
-import { freePort } from '../lib/doorPhone.ts'
+import { freePort, writePhoneApp } from '../lib/doorPhone.ts'
 import { standInTailscale } from '../lib/standInTailscale.ts'
 import { startFixtureApi } from '../lib/fixtureApi.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
@@ -438,7 +438,7 @@ async function phoneLeg(cols: number, shape: 'app' | 'stopped' | 'ready'): Promi
     if (shape !== 'ready') writeDoorRecord(doorFolderIn(join(home, 'daemon')), { agreedAt: new Date().toISOString() })
     if (shape !== 'app') {
       mkdirSync(app)
-      writeFileSync(join(app, 'index.html'), 'Phone')
+      writePhoneApp(app, 'Phone')
     }
     if (shape === 'stopped') tailscale.become('stopped')
     const end = shape === 'app' ? 'index.html' : shape === 'stopped' ? 'Nothing was turned on.' : 'closes.'

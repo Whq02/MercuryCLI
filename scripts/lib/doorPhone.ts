@@ -1,4 +1,6 @@
+import { mkdirSync, writeFileSync } from 'node:fs'
 import net from 'node:net'
+import { join } from 'node:path'
 import WebSocket from 'ws'
 import type { Chat, Directory } from '../../src/daemon/phone-door/wire/directory.ts'
 import { type MachineFrame, machineFrame } from '../../src/daemon/phone-door/wire/frames.ts'
@@ -18,6 +20,12 @@ export type DoorPhone = {
 
 const WAIT_MS = 30_000
 const phones: DoorPhone[] = []
+
+export function writePhoneApp(folder: string, index = '<!doctype html><title>the app</title>'): void {
+  mkdirSync(folder, { recursive: true })
+  writeFileSync(join(folder, 'index.html'), index)
+  writeFileSync(join(folder, 'install.html'), '<!doctype html><title>setup</title>')
+}
 
 export function freePort(): Promise<number> {
   return new Promise(done => {

@@ -6,13 +6,13 @@ import type { Duplex } from 'node:stream'
 import { errorMessage } from '../../platform/errors/errors.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import type { Admitted } from './fence.ts'
+import { APP_PAGE } from './record.ts'
 import { type Admission, type Answer, type Asked, type Forwarder, type Gate, OPEN_ON_PHONE, type Route, type Via } from './seam.ts'
 import { PAIRING_PATH, type DeviceId, type Pairing } from './wire/pairing.ts'
 
 export const DOOR_PATH = '/door'
 
 const DOORS_OWN_PATHS = '/phone/'
-const APP_PAGE = '/index.html'
 const BODY_CAP_BYTES = 64 * 1024
 
 type BuiltFile = { readonly path: string; readonly size: number; readonly mtimeMs: number }
@@ -60,6 +60,12 @@ export type Requests = {
 function one(request: IncomingMessage, name: string): string | null {
   const sent = request.headersDistinct[name]
   return sent !== undefined && sent.length === 1 ? sent[0]! : null
+}
+
+function isNavigation(request: IncomingMessage): boolean {
+  if (request.method !== 'GET') return false
+  if (Object.keys(request.headersDistinct).some(name => name.startsWith('sec-fetch-'))) return one(request, 'sec-fetch-mode') === 'navigate'
+  return request.headersDistinct.accept?.some(value => value.split(',').some(item => item.split(';', 1)[0]?.trim().toLowerCase() === 'text/html')) ?? false
 }
 
 function askedOf(request: IncomingMessage, via: Via, path: string, admitted: Admitted): Asked {
@@ -164,7 +170,7 @@ export function doorRequests(needs: RequestsNeeds): Requests {
       const wanted = decodeURIComponent(path)
       if (wanted.includes('\0')) return null
       const root = await realpath(needs.appDir)
-      const real = await realpath(join(root, wanted.endsWith('/') ? `${wanted}index.html` : wanted))
+      const real = await realpath(join(root, wanted.endsWith('/') ? `${wanted}${APP_PAGE}` : wanted))
       if (!real.startsWith(root + sep)) return null
       const read = await stat(real)
       return read.isFile() ? { path: real, size: read.size, mtimeMs: read.mtimeMs } : null
@@ -175,8 +181,9 @@ export function doorRequests(needs: RequestsNeeds): Requests {
 
   const file = async (request: IncomingMessage, response: ServerResponse, path: string): Promise<void> => {
     const doorsOwn = path === DOOR_PATH || path.startsWith(DOORS_OWN_PATHS)
-    const found = (await builtFile(path)) ?? (doorsOwn ? null : await builtFile(APP_PAGE))
-    if (found === null) return words(response, 404, doorsOwn ? 'The phone’s door has nothing at this path.' : `The phone app’s files are not in ${needs.appDir}.`)
+    if (doorsOwn) return words(response, 404, 'The phone’s door has nothing at this path.')
+    const found = (await builtFile(path)) ?? (isNavigation(request) ? await builtFile(APP_PAGE) : null)
+    if (found === null) return words(response, 404, 'This file is not in the phone app. Reload the app to get the current files.')
     const tag = `W/"${found.size.toString(16)}-${Math.round(found.mtimeMs).toString(16)}"`
     const headers = { ...EVERY_ANSWER, 'Content-Type': FILE_TYPES[extname(found.path).toLowerCase()] ?? 'application/octet-stream', 'Cache-Control': 'no-cache', 'Accept-Ranges': 'bytes', ETag: tag }
     if (one(request, 'if-none-match') === tag) {

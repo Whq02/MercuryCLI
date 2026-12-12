@@ -23,7 +23,7 @@ import { type HoldSeen, phoneHolds } from '../phone-door/hold.ts'
 import { loginsOfThisHome } from '../phone-door/logins.ts'
 import { otherEndIsNamedHere, STAYS_CLOSED_HERE } from '../phone-door/otherEnd.ts'
 import { doorPort, listensAt, phoneSettings } from '../phone-door/place.ts'
-import { doorFolderIn, readDoorRecord, servedAppIn, takeApp, writeDoorRecord } from '../phone-door/record.ts'
+import { doorFolderIn, readDoorRecord, recoverApp, servedAppIn, takeApp, writeDoorRecord } from '../phone-door/record.ts'
 import type { ChatName, DoorEnd, PhoneLine, PhoneStart, ServedProfile } from '../phone-door/seam.ts'
 import { inTurns } from '../phone-door/turns.ts'
 import { thePhoneLetGo, type PhoneLetGo, type Stopped } from './owner.js'
@@ -238,6 +238,7 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
     if (!otherEndIsNamedHere()) return { why: STAYS_CLOSED_HERE, portTaken: false }
     const port = doorPort()
     try {
+      if (!recoverApp(folder)) return { why: 'The phone app is incomplete. Type /phone on to copy it again.', portTaken: false }
       const record = readDoorRecord(folder) ?? writeDoorRecord(folder, {})
       door = await openPhoneDoor({ port, appDir: servedAppIn(folder), folder, id: record.id, judge, profile, profileName: profileName(profile.id), parts: [chatPart, awayPart], logins: loginsOfThisHome, phoneLine, phoneStart, paired: phonesPaired })
       return null

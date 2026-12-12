@@ -8,7 +8,7 @@ import { chatNameOf } from '../../src/daemon/phone-door/seam.ts'
 import type { Chat } from '../../src/daemon/phone-door/wire/directory.ts'
 import { skipProof } from '../lib/captureDriver.ts'
 import { ask, startGateDaemon, stopGateDaemon, type GateDaemon } from '../lib/controlGateDaemon.ts'
-import { chatsOf, doorPhone, freePort, hangUpEveryPhone, pairedCookie, type DoorPhone, type EntryFrame } from '../lib/doorPhone.ts'
+import { chatsOf, doorPhone, freePort, hangUpEveryPhone, pairedCookie, type DoorPhone, type EntryFrame, writePhoneApp } from '../lib/doorPhone.ts'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
 import { startFixtureApi, type ScriptedTurn } from '../lib/fixtureApi.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
@@ -45,7 +45,7 @@ try {
   const port = await freePort()
   const origin = `http://127.0.0.1:${port}`
   for (const folder of [work, app]) mkdirSync(folder, { recursive: true })
-  writeFileSync(join(app, 'index.html'), '<!doctype html><title>the app</title>')
+  writePhoneApp(app)
   writeFileSync(join(work, 'pyproject.toml'), '[project]\nname = "checked"\nversion = "0.1.0"\n')
   writeFileSync(join(work, 'checked.py'), 'def answer() -> int:\n    return 42\n')
   seedFirstRun(home, [work])

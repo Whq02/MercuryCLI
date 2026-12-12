@@ -13,7 +13,7 @@ import type { Chat } from '../../src/daemon/phone-door/wire/directory.ts'
 import { queueLogRows } from '../../src/engine/tasks/local-agent/launchReceipts.ts'
 import { skipProof } from '../lib/captureDriver.ts'
 import { ask, startGateDaemon, stopGateDaemon, type GateDaemon } from '../lib/controlGateDaemon.ts'
-import { alive, chatsOf, doorPhone, freePort, hangUpEveryPhone, listens, pairedCookie, type DoorPhone, type EntryFrame } from '../lib/doorPhone.ts'
+import { alive, chatsOf, doorPhone, freePort, hangUpEveryPhone, listens, pairedCookie, type DoorPhone, type EntryFrame, writePhoneApp } from '../lib/doorPhone.ts'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
 import { startFixtureApi, type ScriptedTurn } from '../lib/fixtureApi.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
@@ -61,7 +61,7 @@ try {
   const port = await freePort()
   const origin = `http://127.0.0.1:${port}`
   for (const folder of [work, app]) mkdirSync(folder, { recursive: true })
-  writeFileSync(join(app, 'index.html'), '<!doctype html><title>the app</title>')
+  writePhoneApp(app)
   seedFirstRun(home, [work])
   writeFileSync(join(home, 'settings.json'), JSON.stringify({ phone: { port, app } }))
   const repeats = Number(process.argv.find(arg => arg.startsWith('--silent-closes='))?.split('=')[1] ?? 1)

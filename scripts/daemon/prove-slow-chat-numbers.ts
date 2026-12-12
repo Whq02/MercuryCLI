@@ -11,7 +11,7 @@ import { wordsOf, type Entry } from '../../src/daemon/phone-door/wire/session.ts
 import { queueLogRows } from '../../src/engine/tasks/local-agent/launchReceipts.ts'
 import { skipProof } from '../lib/captureDriver.ts'
 import { ask, startGateDaemon, stopGateDaemon, type GateDaemon } from '../lib/controlGateDaemon.ts'
-import { alive, chatsOf, doorPhone, freePort, hangUpEveryPhone, listens, pairedCookie, type DoorPhone, type EntryFrame } from '../lib/doorPhone.ts'
+import { alive, chatsOf, doorPhone, freePort, hangUpEveryPhone, listens, pairedCookie, type DoorPhone, type EntryFrame, writePhoneApp } from '../lib/doorPhone.ts'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
 import { startFixtureApi, type FixtureApi, type ScriptedTurn } from '../lib/fixtureApi.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
@@ -75,7 +75,7 @@ const homes: Home[] = []
 const started = Date.now()
 try {
   mkdirSync(app, { recursive: true })
-  writeFileSync(join(app, 'index.html'), '<!doctype html><title>the app</title>')
+  writePhoneApp(app)
   const homeOf = async (name: string, child: boolean, early = false): Promise<Home> => {
     const root = join(scratch, name)
     const home = join(root, 'home')

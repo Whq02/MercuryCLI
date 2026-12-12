@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { doorFolderIn, servedAppIn, writeDoorRecord } from '../../src/daemon/phone-door/record.ts'
 import { FAINT, SECOND, TEAL } from '../../src/screen/theme/mercuryPalette.ts'
-import { freePort } from '../lib/doorPhone.ts'
+import { freePort, writePhoneApp } from '../lib/doorPhone.ts'
 import { standInTailscale } from '../lib/standInTailscale.ts'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
 import { posixCaptureDriverOrSkip, vshotBudgetMs, vshotBudgetScale } from '../lib/captureDriver.ts'
@@ -186,7 +186,7 @@ for (const ready of [true, false]) {
   const address = tailscale.address
   mkdirSync(app, { recursive: true })
   mkdirSync(join(folder, 'away'), { recursive: true })
-  writeFileSync(join(app, 'index.html'), 'Phone')
+  writePhoneApp(app, 'Phone')
   writeFileSync(join(home, 'settings.json'), JSON.stringify({ phone: { port } }))
   writeDoorRecord(folder, { on: true, agreedAt: new Date().toISOString() })
   writeFileSync(join(folder, 'away', 'serve.json'), JSON.stringify({ address, target }))

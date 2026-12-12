@@ -22,6 +22,7 @@ import { REACH_PATH, reach } from '../../src/daemon/phone-door/wire/reach.ts'
 import { wordsOf } from '../../src/daemon/phone-door/wire/session.ts'
 import { faultText, readJson } from '../../src/daemon/phone-door/wire/shape.ts'
 import { noteProofSkip } from '../lib/captureDriver.ts'
+import { writePhoneApp } from '../lib/doorPhone.ts'
 import { ask, DIST, NODE, startGateDaemon, stopGateDaemon, type GateDaemon } from '../lib/controlGateDaemon.ts'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
 import { startFixtureApi, type ScriptedTurn } from '../lib/fixtureApi.ts'
@@ -112,9 +113,9 @@ const listens = (port: number): Promise<boolean> =>
     probe.on('error', () => done(false))
   })
 
-function asked(port: number, host: string, path = '/'): Promise<Answered> {
+function asked(port: number, host: string, path = '/', headers: readonly string[] = []): Promise<Answered> {
   return new Promise(done => {
-    const conn = net.connect(port, '127.0.0.1', () => conn.write(`GET ${path} HTTP/1.1\r\nHost: ${host}\r\nConnection: close\r\n\r\n`))
+    const conn = net.connect(port, '127.0.0.1', () => conn.write(`GET ${path} HTTP/1.1\r\nHost: ${host}\r\n${headers.map(line => line + '\r\n').join('')}Connection: close\r\n\r\n`))
     let heard = ''
     conn
       .setEncoding('utf8')
@@ -812,7 +813,7 @@ if (!otherEndIsNamedHere()) {
   try {
     const port = await freePort()
     for (const folder of [work, app]) mkdirSync(folder, { recursive: true })
-    writeFileSync(join(app, 'index.html'), '<!doctype html><title>first build</title>')
+    writePhoneApp(app, '<!doctype html><title>first build</title>')
     seedFirstRun(home, [work])
     writeFileSync(join(home, 'settings.json'), JSON.stringify({ phone: { port, app } }))
     const here = await startGateDaemon(root, { ANTHROPIC_API_KEY: FIXTURE_API_KEY, ANTHROPIC_BASE_URL: NOWHERE, MERCURY_BOOT_PREFLIGHT: '0', HTTPS_PROXY: NOWHERE, HTTP_PROXY: NOWHERE, NO_PROXY: '127.0.0.1,localhost' })
@@ -840,7 +841,7 @@ try {
   const origin = `http://127.0.0.1:${port}`
   for (const folder of [work, notes, talk, free, forked, join(app, 'assets')]) mkdirSync(folder, { recursive: true })
   for (const words of [['init', '-q'], ['-c', 'user.name=proof', '-c', 'user.email=proof@example.invalid', 'commit', '-q', '--allow-empty', '-m', 'first']]) spawnSync('git', words, { cwd: forked })
-  writeFileSync(join(app, 'index.html'), '<!doctype html><title>first build</title>')
+  writePhoneApp(app, '<!doctype html><title>first build</title>')
   writeFileSync(join(app, 'assets', 'clip.mp4'), Buffer.alloc(300, 7))
   writeFileSync(knocker, `(${KNOCK})(...process.argv.slice(2)).then(console.log)`)
   seedFirstRun(home, [work, notes, talk, free, forked])
@@ -1178,11 +1179,29 @@ try {
       await stopGateDaemon(cold)
       idlers.splice(idlers.findIndex(held => held.home === cold.home), 1)
     }
+    for (const copy of ['leaving', 'taking'] as const) {
+      const at = join(scratch, `interrupted-${copy}`)
+      const source = join(at, 'build')
+      const dir = join(at, 'home', 'daemon', 'phone-door')
+      writePhoneApp(join(dir, `app.${copy}`), `complete ${copy}`)
+      const port = await freePort()
+      const recovered = await idler(`interrupted-${copy}`, { phone: { port, app: source } }, {}, [], true, { id: randomUUID(), on: true, agreedAt: new Date().toISOString(), appTakenAt: null })
+      const host = `127.0.0.1:${port}`
+      const opened = await untilAsync(() => listens(port), WAIT_MS, 50)
+      check(`a complete app.${copy} is back in place before the door reopens`, opened && (await asked(port, host)).body.includes(`complete ${copy}`) && (await asked(port, host, '/install.html')).status === 200)
+      mkdirSync(source)
+      writeFileSync(join(source, 'index.html'), 'not complete')
+      const refused = typed('on', at)
+      check('an incomplete replacement never takes the working copy away', refused.includes('holds no install.html') && (await asked(port, host)).body.includes(`complete ${copy}`), refused.split('\n')[0])
+      await stopGateDaemon(recovered)
+      idlers.splice(idlers.findIndex(held => held.home === recovered.home), 1)
+    }
     const occupied = net.createServer(socket => socket.destroy())
     await new Promise<void>(ready => occupied.listen(0, '127.0.0.1', ready))
     const occupiedPort = (occupied.address() as net.AddressInfo).port
     try {
       const at = join(scratch, 'held-port')
+      writePhoneApp(join(at, 'home', 'daemon', 'phone-door', 'app'))
       const folder = join(at, 'home', 'daemon', 'phone-door', 'away')
       mkdirSync(folder, { recursive: true })
       const target = `http://127.0.0.1:${occupiedPort}`
@@ -1201,8 +1220,8 @@ try {
     const AGAIN = 'then type /phone on again.\nNothing was turned on.'
     const ABOUT = 'Tailscale, the free app that links your phone and this computer privately,'
 
-    const asked = typed('on', words.at)
-    check('/phone on in a home that never answered its question asks first, and nothing is turned on: no Tailscale is started and the door stays off', asked === 'Symbol(ask first)' && words.tailscale.calls() === 0 && JSON.stringify(await standsAt(words.at, words, wordsPort)) === offEverywhere, JSON.stringify({ asked, calls: words.tailscale.asked() }))
+    const askedFirst = typed('on', words.at)
+    check('/phone on in a home that never answered its question asks first, and nothing is turned on: no Tailscale is started and the door stays off', askedFirst === 'Symbol(ask first)' && words.tailscale.calls() === 0 && JSON.stringify(await standsAt(words.at, words, wordsPort)) === offEverywhere, JSON.stringify({ askedFirst, calls: words.tailscale.asked() }))
     const leftOff = answeredTheCard(false, words.at)
     check('the question answered no: it says nothing was turned on, starts no Tailscale, leaves the door off and remembers no yes', leftOff === 'Nothing was turned on: the phone’s door stays off.' && words.tailscale.calls() === 0 && JSON.stringify(await standsAt(words.at, words, wordsPort)) === offEverywhere && !(fileOf(words.at, 'door.json') ?? '').includes('agreedAt":"'), JSON.stringify({ leftOff, record: fileOf(words.at, 'door.json') }))
     const turnedOn = answeredTheCard(true, words.at)
@@ -1671,15 +1690,26 @@ try {
   console.log('§3 the app’s files and the list')
   const page = await get('/')
   check('the door serves the app’s page', page.status === 200 && page.type.startsWith('text/html') && page.bytes.toString() === '<!doctype html><title>first build</title>', JSON.stringify({ ...page, bytes: page.bytes.toString() }))
-  check('a path that is no file of the build answers the page, so the app’s own routes load', (await get('/m/x/chats')).bytes.toString().includes('first build'))
-  check('a path under /phone/ that the door does not have is 404, never the page', (await get('/phone/nothing')).status === 404)
+  const chatLink = '/m/mac/p/4/f/4.folder/c/4.4a013f0b-747f-4b6d-9033-265db0bbd036'
+  const navigate = ['Sec-Fetch-Mode: navigate']
+  const script = ['Sec-Fetch-Mode: no-cors', 'Sec-Fetch-Dest: script', 'Accept: text/html']
+  const reload = (path: string, headers: string[]) => asked(port, new URL(origin).host, path, headers)
+  const shellKnock = await reload('/', ['User-Agent: phone-shell'])
+  check('a shell with only its user agent gets the index file at the root', shellKnock.status === 200 && shellKnock.body.includes('first build'))
+  for (const path of ['/m/mac', '/m/mac/chats', '/m/mac/chats/new', '/m/mac/p/4', '/m/mac/p/4/new', chatLink, `${chatLink}/session`, '/a/future.route', '/assets/gone.js']) {
+    const document = await reload(path, navigate)
+    check(`navigation to ${path} loads the app`, document.status === 200 && document.body.includes('first build'))
+  }
+  check('script requests never receive the app for a missing script or a chat route', (await reload('/assets/gone.js', script)).status === 404 && (await reload(chatLink, script)).status === 404)
+  check('HTML Accept supplies navigation only when no fetch metadata is sent', (await reload(chatLink, ['Accept: text/html,application/xhtml+xml'])).status === 200 && (await reload(chatLink, ['Accept: */*'])).status === 404 && (await reload(chatLink, ['Accept: text/html', 'Sec-Fetch-Site: same-origin'])).status === 404)
+  check('a missing wire path is never an app navigation', (await reload('/phone/nothing', navigate)).status === 404 && (await reload('/phone/nothing', script)).status === 404)
   const part = await get('/assets/clip.mp4', { Range: 'bytes=0-99' })
   check('100 bytes asked of a clip come back as 206 with their range, as video/mp4', part.status === 206 && part.bytes.length === 100 && part.range === 'bytes 0-99/300' && part.type === 'video/mp4', JSON.stringify({ ...part, bytes: part.bytes.length }))
   check('a range past the end is 416', (await get('/assets/clip.mp4', { Range: 'bytes=300-' })).status === 416)
   const list = await get(PAIRING_PATH)
   const machines = readJson(pairing, list.bytes.toString(), 'pairing')
   check('the list at the wire’s pairing path reads by the wire’s own reader: one machine whose door is /door', machines.ok && machines.value.machines.length === 1 && machines.value.machines[0]!.door === '/door', list.bytes.toString())
-  writeFileSync(join(app, 'index.html'), '<!doctype html><title>second build</title>')
+  writePhoneApp(app, '<!doctype html><title>second build</title>')
   check('the folder rebuilt, the door still serves the app as it was when /phone was typed', (await get('/')).bytes.toString().includes('first build'))
   const retaken = await door('open')
   check('/phone typed again, it serves the new build and says the new time', (await get('/')).bytes.toString().includes('second build') && retaken.door?.appTakenAt !== opened.door?.appTakenAt, JSON.stringify(retaken))

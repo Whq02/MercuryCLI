@@ -9,6 +9,7 @@ import { join, resolve } from 'node:path'
 import { MERCURY_DAEMON_PROTO } from '../../src/daemon/control/protocol.ts'
 import { PAIRING_PATH } from '../../src/daemon/phone-door/wire/pairing.ts'
 import { builtDist } from '../lib/builtProduct.ts'
+import { writePhoneApp } from '../lib/doorPhone.ts'
 import { captureDriverOrExit, captureEngineEntry, resolveCaptureArgv0, vshotBudgetMs, vshotBudgetScale } from '../lib/captureDriver.ts'
 import { HANDOFF_ASK_MARK, handoffTurn, isHandoffRequest, startFixtureApi, TITLE_ASK_MARK, type ScriptedTurn } from '../lib/fixtureApi.ts'
 import { ask } from '../lib/controlGateDaemon.ts'
@@ -484,7 +485,7 @@ try {
   const doorAt = `http://127.0.0.1:${doorPort}`
   const phoneApp = join(SCRATCH, 'phone-app')
   mkdirSync(phoneApp)
-  writeFileSync(join(phoneApp, 'index.html'), '<!doctype html><title>the close drive</title>')
+  writePhoneApp(phoneApp, '<!doctype html><title>the close drive</title>')
   writeFileSync(join(HOME, 'settings.json'), JSON.stringify({ guardrails: { allow: ['Bash(sleep *)', 'Eval', 'CronCreate'] }, phone: { port: doorPort, app: phoneApp } }))
   const kept = await openWindow()
   const keptDaemon = (await until(() => alive(daemonPid()), 60_000)) ? daemonPid() : null
