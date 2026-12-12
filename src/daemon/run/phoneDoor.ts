@@ -56,7 +56,7 @@ const NOT_THE_PLANE = 'A newer Mercury daemon serves this home now, and the phon
 const NOT_AGREED = 'The phone’s door turns on only once its first question is answered in a Mercury window: type /phone on there.'
 const TAILSCALE_SAID_NOTHING = 'Tailscale gave no answer Mercury could read: type /phone on again in a moment.'
 
-type Reach = { state?: unknown; address?: unknown; consent?: unknown; reason?: unknown; lacks?: unknown }
+type Reach = { state?: unknown; address?: unknown; answered?: unknown; consent?: unknown; reason?: unknown; lacks?: unknown }
 
 function lackOf(reach: Reach | undefined, why: string | undefined): PhoneReachLackV1 {
   if (reach?.state === 'consent' && typeof reach.consent === 'string') return { lacks: 'consent', link: reach.consent }
@@ -332,7 +332,7 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
       return leftOff({ door: { state: 'closed', unreachable, ...(leftBehind.length > 0 ? { leftBehind } : {}) } })
     }
     writeDoorRecord(folder, { on: true })
-    return { door: { ...openAt(door), reach: reach.address, setUp: await door.setUpAddress() }, ...(typeof reach.reason === 'string' ? { result: reach.reason } : {}) }
+    return { door: { ...openAt(door), reach: reach.address, answered: reach.answered === true, setUp: await door.setUpAddress() }, ...(typeof reach.reason === 'string' ? { result: reach.reason } : {}) }
   }
 
   const close = async (): Promise<PhoneDoorAnswer> => {
@@ -365,7 +365,7 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
             const looked = await door.operatorAct('serve-look', {})
             const reach = looked.done ? (looked.result as Reach | undefined) : undefined
             if (reach?.state === 'off') return { door: { ...openAt(door), oneSwitch: true } }
-            return { door: { ...openAt(door), oneSwitch: true, ...(reach?.state === 'on' && typeof reach.address === 'string' ? { reach: reach.address } : { unreachable: lackOf(reach, looked.done ? undefined : looked.why) }) } }
+            return { door: { ...openAt(door), oneSwitch: true, ...(reach?.state === 'on' && typeof reach.address === 'string' ? { reach: reach.address, answered: reach.answered === true } : { unreachable: lackOf(reach, looked.done ? undefined : looked.why) }) } }
           }
           case 'pair':
             return door === null ? { refused: DOOR_IS_CLOSED } : { door: { ...openAt(door), setUp: await door.setUpAddress() } }

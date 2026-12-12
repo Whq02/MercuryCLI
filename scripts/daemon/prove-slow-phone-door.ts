@@ -887,7 +887,7 @@ try {
     }
     if (chosen.length > 0) writeFileSync(join(at, 'home', '.sign-ins.json'), JSON.stringify({ version: 1, signIns: Object.fromEntries(chosen.map(family => [family, { at: Date.now(), kind: 'operator-switch' }])) }))
     const tailscale = standInTailscale(at)
-    const made = await startGateDaemon(at, { ...unpinned, ...(pinned ? tailscale.env : {}), ...more, NODE_OPTIONS: `${away.env.NODE_OPTIONS} --require=${CENSUS}`, MERCURY_FS_CENSUS_DIR: census })
+    const made = await startGateDaemon(at, { ...unpinned, ...(pinned ? tailscale.env : {}), ...more, NODE_OPTIONS: `${away.env.NODE_OPTIONS} ${tailscale.withHttps()} --require=${CENSUS}`, MERCURY_FS_CENSUS_DIR: census })
     idlers.push(made)
     return { ...made, at, tailscale, pid: (JSON.parse(readFileSync(join(made.home, 'daemon', 'daemon.json'), 'utf8')) as { pid: number }).pid }
   }
@@ -1195,7 +1195,8 @@ try {
     const onLines = turnedOn.split('\n')
     check(
       'the question answered yes: the door is on and reached through Tailscale; it says the https address, opens the set-up page with the address and a fresh code in its link, shows that code in groups of four with how long it is good for, and says the daemon stays up',
-      onLines[0] === `Your phone can reach Mercury now at ${words.tailscale.address}, a private address that only devices signed in to your Tailscale can open.` &&
+      words.tailscale.probes() === 1 &&
+        onLines[0] === `Your phone can reach Mercury now at ${words.tailscale.address}, a private address that only devices signed in to your Tailscale can open.` &&
         onLines[1] === 'The set-up page is open in your browser: follow it on your phone to pair it.' &&
         firstCode.length === 12 &&
         /^It serves the phone app as it was at .+; type \/phone on again after you rebuild the app\.$/.test(onLines[3] ?? '') &&
@@ -1219,7 +1220,8 @@ try {
       '/phone alone changes nothing (the door, its record, its address and the paired phones are as they were, and Tailscale is only read) and says where things stand as Tailscale answers now, and names the four words',
       JSON.stringify(after) === JSON.stringify(before) &&
         lookedWith.length > 0 && lookedWith.every(call => call === 'status --json' || call === 'serve status --json') &&
-        standing === `The phone’s door is on: your phone can reach Mercury at ${words.tailscale.address}.\nNo phone is paired.\n/phone on lets your phone reach Mercury and opens the set-up page · /phone off turns it off · /phone pair shows a new pairing code · /phone unpair removes a phone.`,
+        words.tailscale.probes() === 1 &&
+        standing === `The phone’s door is on: Tailscale publishes ${words.tailscale.address}, and Mercury answered there.\nNo phone is paired.\n/phone on lets your phone reach Mercury and opens the set-up page · /phone off turns it off · /phone pair shows a new pairing code · /phone unpair removes a phone.`,
       JSON.stringify({ standing, before, after, lookedWith }),
     )
     words.tailscale.become('stopped')
@@ -1390,6 +1392,25 @@ try {
     check('off uses the TLS port alone, never the target followed by off', words.tailscale.asked().includes('serve --tls-terminated-tcp=443 off') && !words.tailscale.asked().some(call => call.includes('tcp://') && call.endsWith(' off')))
 
     check('/phone off as before: closed, and the Tailscale address it set up is taken off', offSaid === 'The phone’s door is closed.' && !existsSync(words.tailscale.proxy) && JSON.stringify(await standsAt(words.at, words, wordsPort)) === offEverywhere, offSaid)
+    for (const shape of ['wrong-answer', 'silent'] as const) {
+      words.tailscale.become(shape)
+      const probes = words.tailscale.probes()
+      const started = Date.now()
+      const said = typed('on', words.at)
+      const elapsed = Date.now() - started
+      check(`a published address with ${shape} gets one bounded check, an honest receipt and a local setup (${elapsed} ms)`,
+        words.tailscale.probes() === probes + 1 && elapsed < 10_000 &&
+        said.startsWith(`Tailscale published ${words.tailscale.address}. Mercury has not answered there yet. The first time can take a minute. Type /phone to check again.`) &&
+        !said.includes('can reach Mercury now') && codeIn(said).length === 12 && await listens(wordsPort) && existsSync(words.tailscale.proxy), said.split('\n')[0])
+    }
+    words.tailscale.become('running')
+    const beforeAnswer = words.tailscale.probes()
+    const answered = typed('', words.at)
+    const again = typed('', words.at)
+    check('the first look with an answer proves the road once for this publication', answered.includes('Mercury answered there.') && answered === again && words.tailscale.probes() === beforeAnswer + 1, answered)
+    typed('off', words.at)
+    typed('', words.at)
+    check('no request goes through a closed address', words.tailscale.probes() === beforeAnswer + 1)
     const lacking: Array<[TailscaleShape, string]> = [
       ['stopped', `${ABOUT} is not running on this computer. Open it and connect, ${AGAIN}`],
       ['signed-out', `${ABOUT} is not signed in on this computer. Open it and sign in, ${AGAIN}`],

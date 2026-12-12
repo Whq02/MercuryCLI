@@ -6,7 +6,7 @@ import type { Duplex } from 'node:stream'
 import { errorMessage } from '../../platform/errors/errors.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import type { Admitted } from './fence.ts'
-import type { Admission, Answer, Asked, Forwarder, Gate, Route, Via } from './seam.ts'
+import { type Admission, type Answer, type Asked, type Forwarder, type Gate, OPEN_ON_PHONE, type Route, type Via } from './seam.ts'
 import { PAIRING_PATH, type DeviceId, type Pairing } from './wire/pairing.ts'
 
 export const DOOR_PATH = '/door'
@@ -133,8 +133,9 @@ export function doorRequests(needs: RequestsNeeds): Requests {
   const elsewhere = `The phone’s door answers only at ${needs.localOrigin}.`
 
   let approach: ((host: string) => Promise<void>) | undefined
-  const refusedRoad = (peer: Forwarder) => peer === 'self' ? 'Open this address on your phone.' : elsewhere
+  const refusedRoad = (peer: Forwarder) => peer === 'self' ? OPEN_ON_PHONE : elsewhere
   const roadOf = async (request: IncomingMessage, admitted: Admitted): Promise<Via | null> => {
+    if (admitted.forwarder === 'self') return null
     const host = one(request, 'host')
     if (host === localHost) return origins.get(needs.localOrigin)?.(admitted.forwarder) ? 'local' : null
     if (host !== null && request.method === 'GET') await approach?.(host)

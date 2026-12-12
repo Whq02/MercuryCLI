@@ -1,8 +1,9 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { nodeBinPath } from './nodeBin.ts'
 
-export type TailscaleShape = 'running' | 'stopped' | 'signed-out' | 'other-login' | 'no-names' | 'consent' | 'busy'
+export type TailscaleShape = 'running' | 'stopped' | 'signed-out' | 'other-login' | 'no-names' | 'consent' | 'busy' | 'silent' | 'wrong-answer'
 
 export type StandInPeer = 'none' | 'one' | 'two' | 'guest' | 'self' | 'tagged' | 'unreadable' | 'timeout' | 'rejoined'
 
@@ -13,6 +14,8 @@ export type StandInTailscale = {
   readonly env: { readonly MERCURY_TAILSCALE_CMD: string }
   readonly absent: { readonly MERCURY_TAILSCALE_CMD: string }
   present(peer: StandInPeer): void
+  withHttps(): string
+  probes(): number
   peers(): readonly string[]
   calls(): number
   asked(): readonly string[]
@@ -45,7 +48,7 @@ if (args[0] === 'whois') {
 else if (args.join(' ') === 'status --json') {
   if (shape === 'stopped') { console.error('failed to connect to local tailscaled; it doesn’t appear to be running'); process.exit(1) }
   if (shape === 'signed-out') out({ BackendState:'NeedsLogin', Self:{ DNSName:'', UserID:0, TailscaleIPs:[] }, User:null })
-  else out({ BackendState:'Running', Self:{ ID:'node-self', DNSName:shape === 'no-names' ? '' : host+'.', UserID:1, TailscaleIPs:['100.64.0.1'] }, User:{1:{LoginName:shape === 'other-login' ? 'other@example.test' : 'owner@example.test'}} })
+  else out({ BackendState:'Running', Self:{ ID:'node-self', DNSName:shape === 'no-names' ? '' : host+'.', UserID:1, TailscaleIPs:fs.existsSync(path+'.https') ? ['100.64.0.1'] : [] }, User:{1:{LoginName:shape === 'other-login' ? 'other@example.test' : 'owner@example.test'}} })
 }
 else if (args.join(' ') === 'serve status --json') {
   if (shape === 'stopped') { console.error('failed to connect to local tailscaled'); process.exit(1) }
@@ -84,6 +87,37 @@ if (args[1] === '--bg' && !args[4] && fs.existsSync(path + '.slow') && !fs.exist
     env: { MERCURY_TAILSCALE_CMD: JSON.stringify([nodeBinPath(), script]) },
     absent: { MERCURY_TAILSCALE_CMD: JSON.stringify([join(dir, 'no-tailscale-here')]) },
     present: peer => writeFileSync(`${proxy}.peer`, peer),
+    withHttps() {
+      const loader = join(dir, 'https.mjs')
+      writeFileSync(loader, `import https from 'node:https'
+import { Readable } from 'node:stream'
+import { syncBuiltinESMExports } from 'node:module'
+import { EventEmitter } from 'node:events'
+import fs from 'node:fs'
+const path = ${JSON.stringify(proxy)}
+const name = ${JSON.stringify(HOST)}
+const get = https.get
+https.get = (opts, receive) => {
+  if (opts.hostname !== '100.64.0.1' && opts.servername !== name) return get(opts, receive)
+  const port = Number(JSON.parse(fs.readFileSync(path, 'utf8')).TCP[443].TCPForward.split(':')[1])
+  if (opts.hostname !== '100.64.0.1' || opts.servername !== name || opts.headers.Host !== name || Number(opts.port) !== 443 || opts.rejectUnauthorized === false || !opts.signal || !port) throw Error('wrong private address')
+  fs.appendFileSync(path+'.probes', '1')
+  const shape = fs.existsSync(path+'.shape') ? fs.readFileSync(path+'.shape','utf8') : 'running'
+  if (shape === 'silent') {
+    const pending = new EventEmitter()
+    opts.signal.addEventListener('abort', () => pending.emit('error', opts.signal.reason), { once:true })
+    return pending
+  }
+  const response = Readable.from([shape === 'wrong-answer' ? 'Something else' : 'Open this address on your phone.\\n'])
+  queueMicrotask(() => receive(Object.assign(response, { statusCode:403, complete:true })))
+  return new EventEmitter()
+}
+syncBuiltinESMExports()
+fs.writeFileSync(path+'.https', 'ready')
+`)
+      return `--import=${pathToFileURL(loader).href}`
+    },
+    probes: () => existsSync(`${proxy}.probes`) ? readFileSync(`${proxy}.probes`).length : 0,
     peers: () => existsSync(`${proxy}.peers`) ? readFileSync(`${proxy}.peers`, 'utf8').trim().split('\n') : [],
     calls: () => asked().length,
     asked,

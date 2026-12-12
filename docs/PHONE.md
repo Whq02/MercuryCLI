@@ -38,8 +38,8 @@ disappears. It also stays out of the way on Windows.
 ## The four words
 
 `/phone` alone changes nothing. It says whether the door is on and, asking
-Tailscale at that moment, whether your phone can reach it; it lists the
-phones that are paired and since when, and names the four words.
+Tailscale at that moment, which address it publishes. It says when Mercury
+has answered there, lists the paired phones and names the four words.
 
 **`/phone on`** turns on everything a phone needs in one go: Mercury's
 daemon, the door, and a private https address for this computer in your
@@ -49,6 +49,11 @@ opens the set-up page in your browser, and shows a pairing code in groups of
 four. The code works once, for 10 minutes. You can type it on a phone that
 cannot scan the page. While the door is on and a phone is paired, Mercury's
 daemon stays up after the last window closes.
+
+Mercury checks the private address from this computer. The first time,
+Tailscale may need a minute to get a certificate. If the address is published
+but not answering yet, leave the door on. Mercury checks again until it gets
+an answer. Type `/phone` to check now.
 
 **Pair the phone once.** Open the private address in any browser on that
 phone or from its Home Screen. Tailscale tells Mercury which device is
