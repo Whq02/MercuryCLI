@@ -1,4 +1,5 @@
-import { relative, resolve } from 'node:path'
+import { isAbsolute, relative, resolve } from 'node:path'
+import { controlCharacterPathRefusal } from '../../../platform/files/path.js'
 import { findGitRoot } from '../../../platform/git/gitRoot.js'
 import { toPosixSeparators } from '../../../platform/host-os/paths.js'
 import { quote } from '../../../platform/shell/bash/shellQuote.js'
@@ -6,6 +7,7 @@ import type { LSPServerManager } from '../../../integrations/lsp/LSPServerManage
 import type { ToolUseContext } from '../../kit/tool.js'
 import type { LspInput } from '../schemas.js'
 import { selectAffected, testFile, type TestCommand } from './affected.js'
+import { inside } from './files.js'
 import { readGraph, dependants } from './graph.js'
 import { scopeFor } from './scope.js'
 import { semanticReach } from './semantic.js'
@@ -16,10 +18,43 @@ function runFrom(cwd: string, root: string, command: TestCommand): string {
   return dir ? `(cd -- ${quote([dir])} && ${line})` : line
 }
 
-export async function projectImpact(input: LspInput, files: string[], cwd: string, manager: LSPServerManager | undefined, context: ToolUseContext) {
-  const scope = scopeFor(context, files)
-  const repo = findGitRoot(cwd)
+async function transactionChanges(cwd: string) {
+  const { currentTx, inTxCaptureLane, txAutoCaptureEnabled } = await import('../../../integrations/ide/txAutoCapture.js')
+  const { isCheckStep, resolveRoot } = await import('../../../integrations/ide/ideTransaction.js')
+  if (!txAutoCaptureEnabled()) return 'Transaction recording is disabled.'
+  return inTxCaptureLane(cwd, async () => {
+    const record = currentTx(cwd)
+    if (record?.verdict !== 'open') return 'No open transaction at this project root.'
+    const last = record.steps.findLastIndex(isCheckStep)
+    const changes = record.steps.slice(last + 1).filter(step => step.kind === 'apply' && step.outcome === 'ok')
+    const gaps: string[] = []
+    if (last < 0 && record.elided) gaps.push(`${record.elided} earlier transaction step(s) were dropped`)
+    const missing = changes.filter(step => !step.paths?.length).length
+    if (missing) gaps.push(`${missing} change(s) have no recorded paths`)
+    const paths = [...new Set(changes.flatMap(step => step.paths ?? []))]
+    return { root: resolveRoot(cwd), paths, gaps, checked: last >= 0 }
+  })
+}
+
+export async function projectImpact(input: LspInput, explicit: string[], cwd: string, manager: LSPServerManager | undefined, context: ToolUseContext) {
+  const scope = scopeFor(context, explicit)
+  const changes = explicit.length ? undefined : await transactionChanges(cwd)
+  if (typeof changes === 'string') return { result: `${changes} Give filePath or paths to inspect specific files.`, outcome: 'no-change', resultCount: 0, fileCount: 0 } as const
+  const repo = changes?.root ?? findGitRoot(cwd)
   const root = repo && scope.allow(repo) ? repo : cwd
+  const files = changes ? changes.paths.flatMap(path => {
+    if (!path || isAbsolute(path) || controlCharacterPathRefusal(path)) return []
+    const file = resolve(changes.root, path)
+    return inside(root, file) && scope.allow(file) ? [file] : []
+  }) : explicit
+  const total = changes?.paths.length ?? files.length
+  const gaps = new Set(changes?.gaps)
+  if (total > files.length) gaps.add(`${total - files.length} recorded path(s) outside the readable workspace omitted`)
+  if (!files.length) {
+    const result = gaps.size ? `Partial: 0 of ${total} recorded path(s) read. ${[...gaps].join('; ')}. Give explicit paths.`
+      : changes?.checked ? 'No changes recorded since the last check in the open transaction.' : 'No changes recorded in the open transaction.'
+    return { result, outcome: gaps.size ? 'indeterminate' : 'no-change', resultCount: 0, fileCount: 0 } as const
+  }
   const display = (file: string): string => toPosixSeparators(relative(root, file)) || '.'
   const graph = await readGraph(root, files, scope)
   const position = input.line && input.character ? { line: input.line - 1, character: input.character - 1 } : undefined
@@ -28,7 +63,7 @@ export async function projectImpact(input: LspInput, files: string[], cwd: strin
   const affected = await selectAffected(graph, files, used, scope)
   const owners = new Set(files.flatMap(graph.owners))
   const dependent = [...dependants(graph, owners)].filter(member => !owners.has(member))
-  const gaps = new Set([...semantic.gaps, ...affected.limitations])
+  for (const gap of [...semantic.gaps, ...affected.limitations]) gaps.add(gap)
   const witnessed = new Set([...semantic.readPrograms, ...used.flatMap(graph.owners)])
   const unread = dependent.filter(unit => !witnessed.has(unit)).map(unit => unit.name).sort()
   if (unread.length) gaps.add(`Dependencies only (not read): ${unread.join(', ')}`)
@@ -46,9 +81,10 @@ export async function projectImpact(input: LspInput, files: string[], cwd: strin
   const proven = new Set(used.filter(testFile).map(display))
   const candidates = affected.tests.map(path => toPosixSeparators(path)).filter(file => !proven.has(file))
   const programs = semantic.projects.length ? `; ${semantic.projects.length - semantic.unread} dependent program(s) read, ${semantic.unread} not read in full` : ''
-  const count = `${semantic.checked} of ${files.length} file(s) returned reference reports, ${files.length - semantic.checked} not answered${programs}`
+  const count = `${semantic.checked} of ${total} file(s) returned reference reports, ${total - semantic.checked} not answered${programs}`
   const lines = [
     `${gaps.size ? 'Partial: ' : ''}${count}; ${semantic.symbols} symbol(s), ${uses.length} location(s), ${dependent.length} dependent package(s), ${unread.length} not read, ${candidates.length + proven.size} test file(s).`,
+    ...(changes ? [changes.checked ? 'Transaction changes since the last check:' : 'Transaction changes before the first check:'] : []),
     `Sources: ${files.map(display).join(', ')}`,
     `Owners: ${[...owners].map(item => item.name).join(', ') || 'unknown'}`,
     `Dependent packages (transitive): ${dependent.map(item => item.name).sort().join(', ') || 'none found'}`,

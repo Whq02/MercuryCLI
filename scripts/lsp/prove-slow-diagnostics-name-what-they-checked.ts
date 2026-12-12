@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { delimiter, dirname, join, resolve } from 'node:path'
+import { basename, delimiter, dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { CancellationTokenSource } from 'vscode-jsonrpc'
 import { createLSPClient } from '../../src/integrations/lsp/LSPClient.ts'
@@ -133,8 +133,9 @@ try {
   check('one file, one of its two servers publishes nothing: the answer does not call the file clean and names the server', unheard !== undefined && !unheard.said.includes('is clean') && unheard.said.includes('not known to be clean') && unheard.said.includes('no report: env:stand-in-publishes-nothing'), unheard?.said)
   check('one file, its only server answers with nothing found: the file is clean', one !== undefined && !one.refused && one.said.includes('a.zz is clean'), one?.said)
   check('a folder of files whose second server did not report: both are partly checked and nothing says all clean', both !== undefined && both.said.includes('2 of 2 file(s) checked (2 of them partly)') && !both.said.includes('all clean') && both.said.includes('partly checked: shared/refused.yy') && both.said.includes('partly checked: shared/unheard.xx — no report from env:stand-in-publishes-nothing'), both?.said)
+  const impact = (input: Record<string, unknown> = {}): ToolCall => ({ name: 'LspRead', input: { operation: 'impact', ...input } })
   const checkProject = (path: string): ToolCall => ({ name: 'LspRead', input: { operation: 'check', paths: [path] } })
-  const search = { name: 'ToolSearch', input: { query: 'select:LspRead,Transaction' } }
+  const search = { name: 'ToolSearch', input: { query: 'select:LspRead,Transaction,ChangeSet' } }
   const localBin = resolve(import.meta.dir, '../../node_modules/.bin')
   const toolchain = lspToolchain(scratch, localBin + delimiter + (process.env.PATH ?? ''))
   const checkEnv = toolchain.env
@@ -165,15 +166,25 @@ try {
   mkdirSync(dirname(cli), { recursive: true })
   writeFileSync(join(broken, 'pyrightconfig.json'), '{}')
   writeFileSync(cli, 'console.error("discarded prefix" + ".".repeat(3000) + "compiler unavailable")\nconsole.error("choose a toolchain first")\nprocess.exitCode = 1\n')
-  const [, , [crash], [crashRecord]] = await toolVerdicts([
+  const changed = ['alpha', 'bravo', 'charlie', 'delta'].map(name => ({ op: 'create', file_path: join(types, `${name}.ts`), content: `export const ${name} = 1\n` }))
+  const [, , [crash], [crashRecord], [checked], [written], [recent], , [closed]] = await toolVerdicts([
     { calls: [search] },
     { calls: [{ name: 'Write', input: { file_path: join(broken, 'changed.txt'), content: 'new' } }] },
     { calls: [checkProject(broken)] },
     { calls: [{ name: 'Transaction', input: { op: 'status' } }] },
+    { calls: [impact()] },
+    { calls: [{ name: 'ChangeSet', input: { op: 'apply', changes: changed } }] },
+    { calls: [impact()] },
+    { calls: [{ name: 'Transaction', input: { op: 'finish', verdict: 'abandoned' } }] },
+    { calls: [impact()] },
   ], { cwd: project, argv: ['--sovereign'], env: checkEnv })
   const failure = crash?.said ?? ''
   check('a failed checker without locations leads with failure and shows its last two lines instead of a clean count', failure.startsWith('Check failed.') && failure.includes('(exit 1)') && failure.includes('Last output') && /compiler unavailable\r?\nchoose a toolchain first/.test(failure) && !failure.includes('discarded prefix') && !failure.includes('0 error(s)'), failure)
   check('the transaction is red even when the failed checker reported no locations', !!crashRecord && /pyright/i.test(crashRecord.said) && /RED|failed/.test(crashRecord.said), crashRecord?.said)
+  check('a failed check also ends the previous set of transaction changes', !!checked && !checked.refused && checked.said.includes('No changes recorded since the last check'), checked?.said)
+  const sources = recent?.said.split('\n').find(line => line.startsWith('Sources:')) ?? ''
+  check('impact reads every landed path since the last check, not the three-name summary or the earlier write', !!written && !written.refused && changed.every(row => sources.includes(`types/${basename(row.file_path)}`)) && !sources.includes('changed.txt'), `${recent?.said}\n${written?.said}`)
+  check('closing the transaction leaves no earlier paths for impact', !!closed && !closed.refused && closed.said.includes('No open transaction') && !closed.said.includes('delta.ts'), closed?.said)
   if (toolchain.rust) {
     const rust = join(project, 'rust')
     for (const name of ['one', 'two']) {
@@ -269,8 +280,7 @@ try {
   const jestSource = put('packages/standalone/price.js', 'export const price = 1\n')
   const jestTest = put('packages/standalone/instead.test.js', 'test("unrelated", () => {})\n')
   const vitestTest = put('packages/api/src/instead.test.ts', 'test("unrelated", () => {})\n')
-  const impact = (input: Record<string, unknown>): ToolCall => ({ name: 'LspRead', input: { operation: 'impact', ...input } })
-  const [, [symbol], [file], [other], [jest], [vitest], [empty]] = await toolVerdicts([
+  const [, [symbol], [file], [other], [jest], [vitest], [empty], , [edited], [inferred], [invalidPaths]] = await toolVerdicts([
     { calls: [search] },
     { calls: [impact({ filePath: api, line: 1, character: 17 })] },
     { calls: [impact({ paths: [api] })] },
@@ -278,7 +288,13 @@ try {
     { calls: [impact({ paths: [jestSource, jestTest] })] },
     { calls: [impact({ paths: [api, vitestTest] })] },
     { calls: [impact({ filePath: pythonSource, line: 1, character: 5 })] },
+    { calls: [{ name: 'Read', input: { file_path: api } }] },
+    { calls: [{ name: 'Edit', input: { file_path: api, old_string: 'return value + 1', new_string: 'return value + 2' } }] },
+    { calls: [impact()] },
+    { calls: [impact({ paths: [] })] },
   ], { cwd: repo, argv: ['--sovereign', '--block-tools', 'Bash'], env: { MERCURY_LSP_SERVERS: JSON.stringify({ native: standIn(['.rs', '.go', '.cpp', '.py'], 'empty-index') }) } })
+  check('impact without paths reads a live transaction and finds the changed API caller and tests without Bash', !!edited && !edited.refused && !!inferred && !inferred.refused && inferred.said.includes('Sources: packages/api/src/price.ts') && inferred.said.includes('caller total') && inferred.said.includes('vitest related --run'), `${inferred?.said}\n${edited?.said}`)
+  check('an explicitly empty path list does not silently select transaction changes', invalidPaths?.refused === true && !invalidPaths.said.includes('caller total'), invalidPaths?.said)
   const reach = symbol?.said ?? ''
   check('a symbol reaches an aliased caller and its test in a separate TypeScript program', reach.includes('caller total') && reach.includes('packages/store/src/cart.ts:2:') && reach.includes('Tests with symbol uses: packages/store/src/cart.test.ts'), reach)
   check('the graph includes a transitive project reference, marks declarations-only and excludes unrelated same-name tests', reach.startsWith('Partial:') && reach.includes('Dependent packages (transitive): store, view') && reach.includes('declarations only') && !reach.includes('unrelated') && !reach.includes('other/src/price'), reach)

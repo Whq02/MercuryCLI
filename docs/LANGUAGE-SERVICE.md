@@ -86,11 +86,14 @@ Positions use the 1-based `line` and `character` that Read shows.
   line names what ran and what did not. Builds can run project code and
   write output; `diagnostics` does not run these commands.
 - `impact` takes a `filePath` and optionally `line` and `character` to focus
-  on one symbol, or `paths` for multiple changed files. It groups callers and
-  uses by package, follows reverse project dependencies, and suggests commands
-  without running them. Tests with references are distinguished from candidates
-  inferred from imports, names or package membership. Neither proves runtime
-  coverage. `limit` controls how many locations are shown (100 by default).
+  on one symbol, or `paths` for multiple changed files. Omit both to use the
+  open transaction's changes since its last check, passed or failed. Before
+  the first check this includes all changes recorded in that transaction.
+  `impact` groups callers and uses by package, follows reverse project
+  dependencies, and suggests commands without running them. It distinguishes
+  tests with references from candidates inferred from imports, names or
+  package membership. Neither proves runtime coverage. `limit` controls how
+  many locations are shown (100 by default).
   The answer names dependent TypeScript programs that only see declarations
   or could not be read and reports incomplete language-server results.
 - `serverStatus` lists each server's state, restarts, last error and capabilities;

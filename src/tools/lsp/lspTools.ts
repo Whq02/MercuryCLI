@@ -42,6 +42,7 @@ function makeLspTool(name: LspToolName): Tool {
   const meta = LSP_TOOL_METAS[name]
   const tool: Tool = listedTool({
     name, isLsp: true, shouldDefer: true,
+    ...(name === 'LspRead' ? { keepEmptyInputs: ['filePath', 'paths'] } : {}),
     straightQuoteInputs: STRAIGHT_QUOTES[name], maxResultSizeChars: 100_000,
     inputSchema: lspInputSchema(name), inputJSONSchema: LSP_INPUT_JSON_SCHEMAS[name], outputSchema,
     searchHint: LSP_SEARCH_HINTS[name],
