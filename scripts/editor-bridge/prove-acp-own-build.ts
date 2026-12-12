@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { Writable } from 'node:stream'
-import { listedCommandLine } from '../lib/seatForensics.ts'
+import { listedCommandLine, listedCommandLines } from '../lib/seatForensics.ts'
 import { shellTreeRows } from '../lib/toolShellTree.ts'
 import { webReadable } from '../lib/webReadable.ts'
 
@@ -76,7 +76,6 @@ const acp = await import('@agentclientprotocol/sdk')
 function childPids(serverPid: number): number[] {
   return shellTreeRows(serverPid).filter(row => row.ppid === serverPid).map(row => row.pid)
 }
-const argvOf = listedCommandLine
 async function untilTrue(cond: () => boolean, ms: number): Promise<boolean> {
   const deadline = Date.now() + ms
   while (Date.now() < deadline) {
@@ -112,7 +111,8 @@ const init = await conn.agent.request('initialize', {
   clientCapabilities: { fs: { readTextFile: false, writeTextFile: false } },
 })
 check('the server answers initialize', init.protocolVersion === acp.PROTOCOL_VERSION, `${String(init.protocolVersion)} — the acp server (mercury acp, the initialize handler in src/integrations/acp/server/sessionRequests.ts) must answer initialize with the SDK protocol version`)
-check('the server itself runs through the pointer path', argvOf(server.pid!).includes(pointerScript), `${argvOf(server.pid!)} — the server process must be started as node <runtime pointer>/mercury.mjs acp; this fixture launch is in section (1) of this proof`)
+const serverCommand = listedCommandLine(server.pid!)
+check('the server itself runs through the pointer path', serverCommand.includes(pointerScript), `${serverCommand} — the server process must be started as node <runtime pointer>/mercury.mjs acp; this fixture launch is in section (1) of this proof`)
 
 section('(2) the runtime pointer moves to another build')
 rmSync(current)
@@ -120,22 +120,23 @@ symlinkSync(join('builds', 'next'), current, 'junction')
 check('the pointer now names the other build', realpathSync(pointerScript) === realpathSync(join(nextBuild, 'mercury.mjs')), `${realpathSync(pointerScript)} — the relinking of the current link in section (2) of this proof did not land; check the runtime link setup at the top of this file`)
 
 section('(3) session/new spawns the build the server booted from')
-let children: string[] = []
+let runners: string[] = []
 const watching = untilTrue(() => {
-  const started = childPids(server.pid!).map(pid => argvOf(pid)).filter(line => line.includes('mercury.mjs'))
-  if (started.length > 0) children = started
-  return started.length > 0
+  const pids = new Set(childPids(server.pid!))
+  if (pids.size === 0) return false
+  runners = listedCommandLines().filter(line => pids.has(Number.parseInt(line, 10)) && /mercury\.mjs"?\s+"?runner"?(?:\s|$)/.test(line))
+  return runners.length > 0
 }, 15_000)
 const created = await conn.agent.request('session/new', { cwd: projDir, mcpServers: [] })
 check('a session is created', typeof created.sessionId === 'string' && created.sessionId.length >= 8, `${String(created.sessionId)} — session/new must return a session id of at least 8 characters; look at src/integrations/acp/server/sessionRequests.ts`)
-const sawChild = await watching
-check('a child session process is running under the server', sawChild && children.length > 0, `${JSON.stringify(children)} — session/new must spawn a child process running mercury.mjs under the server; look at the spawn in src/integrations/acp/childSession.ts`)
+const sawRunner = await watching
+check('the runner under the server belongs to the new session', sawRunner && runners.some(line => line.includes(created.sessionId)), `${JSON.stringify(runners)} — session/new must spawn mercury.mjs runner with the new session id under the server; look at the spawn in src/integrations/acp/childSession.ts`)
 check(
   "the child's script is the server's own build (the realpath the link named at boot)",
-  children.length > 0 && children.every(line => line.includes(DIST)),
-  `${JSON.stringify(children)} — the child must run the script the server booted from; the script comes from selfScriptPath() in src/daemon/control/daemonBuild.ts, passed by src/integrations/acp/server/state.ts to src/integrations/acp/childSession.ts`,
+  runners.length > 0 && runners.every(line => line.includes(DIST)),
+  `${JSON.stringify(runners)} — the child must run the script the server booted from; the script comes from selfScriptPath() in src/daemon/control/daemonBuild.ts, passed by src/integrations/acp/server/state.ts to src/integrations/acp/childSession.ts`,
 )
-check("the child's script is not the pointer path", children.every(line => !line.includes(pointerScript)), `${JSON.stringify(children)} — the child must be spawned with the resolved real path, not the runtime pointer; look at selfScriptPath() in src/daemon/control/daemonBuild.ts and src/integrations/acp/childSession.ts`)
+check("the child's script is not the pointer path", runners.length > 0 && runners.every(line => !line.includes(pointerScript)), `${JSON.stringify(runners)} — the child must be spawned with the resolved real path, not the runtime pointer; look at selfScriptPath() in src/daemon/control/daemonBuild.ts and src/integrations/acp/childSession.ts`)
 await new Promise(r => setTimeout(r, 1500))
 check('the other build never ran', !existsSync(marker), existsSync(marker) ? readFileSync(marker, 'utf8').trim() + ' — the build the pointer moved to ran; the server must keep spawning its own build (selfScriptPath() in src/daemon/control/daemonBuild.ts, used by src/integrations/acp/childSession.ts) and never re-resolve the runtime pointer' : '')
 
