@@ -41,6 +41,8 @@ writeFileSync(server, [
 ].join('\n'))
 
 const project = join(scratch, 'project')
+const outside = join(scratch, 'outside.zz')
+writeFileSync(outside, 'FLAG approved outside file\n')
 const many = join(project, 'many')
 const few = join(project, 'few')
 const dirty = join(project, 'dirty')
@@ -71,7 +73,9 @@ const standIn = (extensions: string[], manner?: string): Record<string, unknown>
 const servers = { 'stand-in': standIn(['.zz', '.yy', '.xx']), 'stand-in-refuses': standIn(['.yy'], 'refuses'), 'stand-in-publishes-nothing': standIn(['.xx'], 'publishes-nothing') }
 
 try {
-  const [, [capped], [mixed], [absent], [whole], [found], [refused, unheard, one], [both], [batch], [single]] = await toolVerdicts(
+  let cursor = ''
+  const page = (): ToolCall => ({ name: 'LspRead', input: { operation: 'diagnostics', paths: [few], limit: 2, ...(cursor ? { cursor } : {}) } })
+  const [, [capped], [mixed], [absent], [whole], [found], [refused, unheard, one], [both], [batch], [single], [first], [last], [invalid], [approved]] = await toolVerdicts(
     [
       { calls: [{ name: 'ToolSearch', input: { query: 'select:LspRead' } }] },
       { calls: [diagnostics(many)] },
@@ -83,9 +87,22 @@ try {
       { calls: [diagnostics(shared)] },
       { calls: [diagnostics(types)] },
       { calls: [diagnosticsOf(sample)] },
+      { calls: [page()] },
+      { calls: earlier => {
+        cursor = /cursor:"([^"]+)"/.exec(earlier.at(-1)?.[0]?.said ?? '')?.[1] ?? ''
+        return [page()]
+      } },
+      { calls: () => {
+        writeFileSync(join(few, 'd.zz'), 'plain\n')
+        return [page()]
+      } },
+      { mode: 'default', calls: [diagnostics(outside)] },
     ],
-    { cwd: project, argv: ['--sovereign'], env: { MERCURY_LSP_SERVERS: JSON.stringify(servers) } },
+    { cwd: project, answer: 'allow', env: { MERCURY_LSP_SERVERS: JSON.stringify(servers) } },
   )
+  check('a cursor continues the original file set without repeating or asserting the earlier page clean', !!cursor && first?.said.includes('2 of 2 file(s) checked') === true && last?.said.includes('1 of 1 file(s) checked') === true && !last.said.includes('all clean') && !last.said.includes('cursor:'), `${first?.said}\n${last?.said}`)
+  check('a changed file set invalidates the cursor', invalid?.said.includes('repeat without cursor') === true, invalid?.said)
+  check('an approved explicit outside file is checked', approved !== undefined && approved.asked !== null && !approved.refused && approved.said.includes('this line is flagged'), `${approved?.asked} — ${approved?.said}`)
   const diagnosticLines = (text: string | undefined): string => (text ?? '').split('\n').filter(line => /^  (error|warning): types\/a.ts:/.test(line)).join('\n')
   check('the TS batch reports the same errors, warnings, codes and positions as a document pull', batch?.said.includes('TypeScript project: 2 file(s) checked in batches') === true && diagnosticLines(batch.said).includes('mercury-ts 2322') && diagnosticLines(batch?.said) === diagnosticLines(single?.said), `${batch?.said}\n${single?.said}`)
   check('diagnostics reaches a finding beyond 500 in the same call', capped !== undefined && !capped.refused && capped.said.includes('501 of 501 file(s) checked') && capped.said.includes('error: many/n501.zz:1:1') && !capped.said.includes('clean'), capped?.said)

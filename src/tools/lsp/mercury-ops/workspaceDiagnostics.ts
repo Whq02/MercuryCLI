@@ -23,7 +23,11 @@ export async function opWorkspaceDiagnostics(env: OpEnv): Promise<MercuryLspOpOu
   const included: string[] = []
   const unclaimed: string[] = []
   const unreadable: string[] = []
-  const canRead = (filePath: string): boolean => checkReadPermissionForTool(env.tool, { filePath }, env.context.getAppState().toolPermissionContext).behavior === 'allow'
+  const approved = new Set(paths.map(path => resolve(env.cwd, path)))
+  const canRead = (filePath: string): boolean => {
+    const { behavior } = checkReadPermissionForTool(env.tool, { filePath }, env.context.getAppState().toolPermissionContext)
+    return behavior === 'allow' || (behavior === 'ask' && approved.has(filePath))
+  }
   const signal = env.context.abortController.signal
 
   const includeFile = (abs: string, physical: string): void => {
@@ -167,11 +171,12 @@ export async function opWorkspaceDiagnostics(env: OpEnv): Promise<MercuryLspOpOu
   }
   let batched = 0
   const until = performance.now() + WORKSPACE_SLICE_MS
+  const stop = Math.min(included.length, start + (env.input.limit ?? included.length))
   let next = start
   do {
     signal.throwIfAborted()
     let end = next
-    while (end < Math.min(included.length, next + 128) && batchable(included[end]!)) end++
+    while (end < Math.min(stop, next + 128) && batchable(included[end]!)) end++
     let batch: (LspWireDiagnostic[] | null)[] | undefined
     if (end > next + 1) {
       try {
@@ -182,7 +187,7 @@ export async function opWorkspaceDiagnostics(env: OpEnv): Promise<MercuryLspOpOu
       }
     }
     batched += batch?.filter(items => items !== null).length ?? 0
-    const files = included.slice(next, batch?.length ? end : next + DIAGNOSTIC_BATCH_SIZE)
+    const files = included.slice(next, batch?.length ? end : Math.min(stop, next + DIAGNOSTIC_BATCH_SIZE))
     const reports = await mapWithConcurrency(files, DIAGNOSTIC_BATCH_SIZE, (abs, index) => inspect(abs, batch?.[index]))
     next += reports.length
     for (const { abs, pulled, failure } of reports) {
@@ -223,7 +228,7 @@ export async function opWorkspaceDiagnostics(env: OpEnv): Promise<MercuryLspOpOu
         lines.push(`  indeterminate: ${display} — ${pulled.detail}`)
       }
     }
-  } while (next < included.length && (included.length <= 500 || performance.now() < until))
+  } while (next < stop && (included.length <= 500 || performance.now() < until))
 
   const truncated = next < included.length
   const attempted = next - start
