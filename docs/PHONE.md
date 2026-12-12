@@ -102,7 +102,8 @@ If you moved your Mercury home, `/phone on` can reuse a private address that
 still points to this door. If the port is free, `/phone off` takes down that
 old address and says so. If another program answers there, Mercury tells you
 it left the address alone. `/phone off` leaves unrelated services alone and
-does not list them or tell you to stop them.
+never tells you to stop them. If one of them now holds the phone's old
+address, Mercury says where that address points and that it left it alone.
 
 **`/phone pair`** gives you a new pairing code and opens the set-up page again
 or prints its link. The previous code stops working. If Tailscale is
