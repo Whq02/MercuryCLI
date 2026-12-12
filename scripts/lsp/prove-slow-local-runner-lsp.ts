@@ -158,6 +158,7 @@ try {
     const moved = join(cwd, 'pkg/helpers.py')
     const report = join(cwd, 'report.py')
     const conflict = join(cwd, 'pkg/occupied.py')
+    const single = join(cwd, 'single.py')
     const python = mode === 'rows' && (existsSync(join(dirname(dist), 'vendor', 'pyright')) || Bun.which('pyright-langserver'))
     const rope = python && (existsSync(join(dirname(dist), 'vendor/rope/wheels.json')) || available(Bun.which('python3') ? 'python3' : 'python', ['-I', '-B', '-c', 'import rope.refactor.move']))
     if (python) {
@@ -167,6 +168,7 @@ try {
       writeFileSync(join(dirname(caller), '__init__.py'), '')
       writeFileSync(py, 'def plus(x, unused):\n    return x + 1\n\ndef total(a):\n    n = a + 3\n    return plus(n, 2)\n')
       writeFileSync(caller, 'from pkg.lib import plus\nvalue = plus(1, 2)\n')
+      writeFileSync(single, 'def twice(x):\n    return x * 2\n\ndef caller(x): return twice(x)\ndef another(y): return twice(y)\n')
       writeFileSync(conflict, 'def plus(x): return x - 1\n')
       writeFileSync(report, 'def square(x):\n    return x * x\n\nresult = square(2)\n')
       const action = (refactor: string, line: number, character: number, rest: Call['input'] = {}): Call => ({ name: 'LspCodeAction', input: { filePath: py, refactor, line, character, ...rest } })
@@ -186,6 +188,9 @@ try {
         { name: 'Read', input: { file_path: report } },
         action('addParameter', 1, 5, { filePath: report, newName: 'factor', value: 'missing_factor', apply: true }),
         { name: 'LspMoveSymbol', input: { filePath: moved, line: 1, character: 5, targetPath: conflict, apply: true } },
+        { name: 'Read', input: { file_path: single } },
+        action('addParameter', 1, 5, { filePath: single, newName: 'x', value: '0', apply: true }),
+        action('inline', 4, 23, { filePath: single, apply: true }),
       )
     }
     const originalPaths = new Set(readdirSync(cwd))
@@ -287,6 +292,9 @@ try {
         check('Python: add and reorder update calls', result(7).includes('scale') && result(7).includes('plus(1, 2, 3)') && result(8).includes('plus(2, 1)'), `${result(7)} | ${result(8)}`)
         const client = readFileSync(caller, 'utf8')
         check('Python: remove a parameter and move across modules', result(9).includes('consumer/example.py') && result(10).includes('Post-apply diagnostics: 0 error(s)') && !result(10).includes('Not fully checked') && existsSync(moved) && readFileSync(moved, 'utf8').includes('def plus(x)') && client.includes('helpers') && client.includes('plus(1)') && !readFileSync(py, 'utf8').includes('def plus('), `${result(9)} | ${result(10)}`)
+        const inlined = readFileSync(single, 'utf8')
+        check('Python: duplicate argument is refused', /duplicate|already (?:defined|exists)/i.test(result(15)) && result(15).includes('Nothing was written'), result(15))
+        check('Python: inline a call on a def line, not its other callers', inlined.includes('def twice(x):') && inlined.includes('def caller(x): return x * 2') && inlined.includes('def another(y): return twice(y)'), `${result(16)} | ${inlined}`)
         check('Python: a destination binding cannot be overwritten', result(13).includes('already defines plus') && readFileSync(conflict, 'utf8') === 'def plus(x): return x - 1\n', result(13))
         check('Python: an error after apply leads with undo and a location', result(12).split('\n')[0]?.includes('/rewind') === true && result(12).includes('report.py:') && result(12).includes('missing_factor'), result(12))
       } else {

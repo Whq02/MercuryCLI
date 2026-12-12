@@ -1,4 +1,4 @@
-import ast, difflib, json, keyword, pathlib, symtable, sys
+import ast, difflib, io, json, keyword, pathlib, symtable, sys, tokenize
 
 sys.path[:0] = sys.argv[1:]
 try:
@@ -27,6 +27,17 @@ def position(lines, point):
     if units * 2 > len(encoded):
         raise ValueError('the position is past the end of its line')
     return sum(map(len, lines[:row])) + len(encoded[:units * 2].decode('utf-16-le'))
+
+def selected_function_name(text, lines, start):
+    expect_name = False
+    for token in tokenize.generate_tokens(io.StringIO(text).readline):
+        if expect_name and token.type == tokenize.NAME:
+            row, column = token.start
+            begin = sum(map(len, lines[:row-1])) + column
+            if begin <= start < begin + len(token.string):
+                return True
+        expect_name = token.type == tokenize.NAME and token.string == 'def'
+    return False
 
 def signature(project, resource, text, start):
     tree = ast.parse(text)
@@ -93,7 +104,7 @@ def plan(project):
         action = create_inline(project, resource, start)
         if action.get_kind() == 'parameter':
             raise ValueError('select a local variable or a call')
-        if action.get_kind() == 'method' and not any(isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)) and fn.lineno == request['range']['start']['line'] + 1 for fn in ast.walk(ast.parse(text))):
+        if action.get_kind() == 'method' and not selected_function_name(text, lines, start):
             return action.get_changes(remove=False, only_current=True)
         return action.get_changes()
     if operation == 'moveSymbol':
@@ -124,7 +135,7 @@ def edits(change, result):
     new = change.new_contents
     if old == new:
         return
-    ast.parse(new)
+    compile(new, change.resource.path, 'exec', dont_inherit=True)
     original = old.splitlines(True)
     updated = new.splitlines(True)
     def point(index):
