@@ -190,6 +190,7 @@ export type DaemonRequest =
       paused?: boolean
       boardPost?: BoardPostRequestV1
       hard?: boolean
+      turnId?: string
       requestId?: string
       allow?: boolean
       answer?: {

@@ -32,7 +32,6 @@ export type Watches = {
   watch(from: Connection, frame: Heard<'watch'>): void
   unwatch(from: Connection): void
   facts(chat: ChatName): ChatFacts | null
-  turn(chat: ChatName): string | null
   asks(chat: ChatName, read: SessionAsksV1 | null): void
   left(chat: ChatName): void
   end(): void
@@ -199,7 +198,6 @@ export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profil
       intend(from)
     },
     facts: chat => chats.get(chatIdOf(chat))?.log.facts() ?? null,
-    turn: chat => chats.get(chatIdOf(chat))?.log.turn() ?? null,
     asks(name, read) {
       const chat = chats.get(chatIdOf(name))
       if (chat !== undefined) gainedBy(chat, chat.log.asked(asksHeard(name, read)))

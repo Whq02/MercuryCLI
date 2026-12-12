@@ -28,7 +28,7 @@ function issueWords(issues: ReadonlyArray<{ path: string; message: string }>): s
   return issues.map(issue => `${issue.path || 'the value'} ${issue.message}`).join('; ')
 }
 
-export function createActs(door: Pick<Door, 'place' | 'profile'>, lines: Lines, turnOf: (chat: ChatName) => string | null): Acts {
+export function createActs(door: Pick<Door, 'place' | 'profile'>, lines: Lines): Acts {
   const reach = (chat: ChatId): Reached | null => {
     const name = chatNameOf(chat)
     const profile = name === null ? null : door.profile(name.profile)
@@ -90,9 +90,8 @@ export function createActs(door: Pick<Door, 'place' | 'profile'>, lines: Lines, 
     async interrupt(from, frame) {
       const reached = reach(frame.chat)
       if (reached === null) return receipt(from, frame.op, NO_SUCH_CHAT)
-      if (turnOf(reached.name) !== frame.turn) return receipt(from, frame.op, { to: 'interrupt', result: { interrupted: false } })
       const reply = await reached.profile.rpc(
-        { op: CONTROL, action: SESSION_VERBS.interrupt.daemon.action, sessionId: reached.name.session, by: by(from), clientOpId: once(from, frame.op) },
+        { op: CONTROL, action: SESSION_VERBS.interrupt.daemon.action, sessionId: reached.name.session, by: by(from), turnId: frame.turn, clientOpId: once(from, frame.op) },
         { timeoutMs: ACT_WITHIN_MS },
       )
       receipt(from, frame.op, { to: 'interrupt', result: { interrupted: reply.ok && reply.outcome === 'applied' } })

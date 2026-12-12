@@ -198,7 +198,7 @@ try {
     return transcript === undefined ? null : { transcript, workspace: scratch }
   }
   const watches = createWatches({ place, chatChanged: chat => void changed.push(chat.session), profile: id => (id === 1 ? profile : null), folder }, lines)
-  const acts = createActs({ place, profile: id => (id === 1 ? profile : null) }, lines, chat => watches.turn(chat))
+  const acts = createActs({ place, profile: id => (id === 1 ? profile : null) }, lines)
   type Told = { frames: MachineFrame[]; refused: string[]; unsent: number; weighed: number; close: () => void; phone: Connection }
   const phone = (device: string): Told => {
     const closing: Array<() => void> = []
@@ -483,12 +483,12 @@ try {
   await acts.withdraw(actor.phone, { kind: 'withdraw', op: 'w-2', chat: ASKED, id: L2 })
   check('a take-back of a line a turn already took is answered taken', j(actor.frames.at(-1)) === j({ kind: 'receipt', op: 'w-2', receipt: { to: 'withdraw', result: { withdrawn: false, reason: 'taken' } } }), acted())
 
-  const asksBefore = sent.length
+  replies.push({ ok: true, op: 'sessionControl', outcome: 'noop', detail: `turn ${T2} is not running in concourse-w1, so nothing was interrupted` })
   await acts.interrupt(actor.phone, { kind: 'interrupt', op: 'i-1', chat: ASKED, turn: T2 })
-  check('a stop that names a turn other than the one running stops nothing and sends the session nothing', sent.length === asksBefore && j(actor.frames.at(-1)) === j({ kind: 'receipt', op: 'i-1', receipt: { to: 'interrupt', result: { interrupted: false } } }), acted())
+  check('a stop carries the turn it names to the session, and one the session cut nothing for is answered not interrupted', answeredWith({ action: 'interrupt', sessionId: ASKING, by: 'phone:actor', turnId: T2, clientOpId: asOnce('i-1') }, 'i-1', { to: 'interrupt', result: { interrupted: false } }), acted())
   replies.push({ ok: true, op: 'sessionControl', outcome: 'applied', detail: 'interrupt concourse-w1' })
   await acts.interrupt(actor.phone, { kind: 'interrupt', op: 'i-2', chat: ASKED, turn: T1 })
-  check('a stop that names the running turn goes to the session once, under an id made of the phone and its op, and is answered interrupted', answeredWith({ action: 'interrupt', sessionId: ASKING, by: 'phone:actor', clientOpId: asOnce('i-2') }, 'i-2', { to: 'interrupt', result: { interrupted: true } }), acted())
+  check('a stop the session cut its turn for is answered interrupted, and goes once, under an id made of the phone and its op', answeredWith({ action: 'interrupt', sessionId: ASKING, by: 'phone:actor', turnId: T1, clientOpId: asOnce('i-2') }, 'i-2', { to: 'interrupt', result: { interrupted: true } }), acted())
 
   replies.push({ ok: true, op: 'sessionControl', outcome: 'applied', detail: 'allowed Write for concourse-w1' })
   await acts.answer(actor.phone, { kind: 'answer', op: 'a-1', chat: ASKED, ask: 'ask-9' as LiveAsk['id'], answer: { outcome: 'allow' } })

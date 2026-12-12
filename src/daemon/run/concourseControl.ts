@@ -36,7 +36,7 @@ function dropSelfWakesAtFlip(sessionId: string, by: string, why: SaturnSelfWakeD
 }
 
 export function makeConcourseControl(state: DaemonRunState, { concourseDispatchHandler, requestShutdown }: ConcourseControlNeeds): ConcourseControlDoor {
-  return async ({ action, sessionId, by, reason, hard, requestId, allow, answer, model, words, replacedDefault, effort, mode, kitEdit, mcpAction, mcpServer, scheduleEdit, spawnSwitch, terminalApplication, clientOpId, mintedAtMs, title, titleSource, agentId, note, clientMessageId, paused, boardPost }) => {
+  return async ({ action, sessionId, by, reason, hard, turnId, requestId, allow, answer, model, words, replacedDefault, effort, mode, kitEdit, mcpAction, mcpServer, scheduleEdit, spawnSwitch, terminalApplication, clientOpId, mintedAtMs, title, titleSource, agentId, note, clientMessageId, paused, boardPost }) => {
     const roster = state.roster
     void reason
     if (clientOpId !== undefined) {
@@ -204,8 +204,9 @@ export function makeConcourseControl(state: DaemonRunState, { concourseDispatchH
       const door = roster?.door(rec.runnerId)
       if (door === undefined) return settle({ outcome: 'refused' as const, detail: 'worker has no live runner door' })
       if (door.closed) return settle({ outcome: 'refused' as const, detail: 'the interrupt did not reach the runner: its door is closed' })
-      const sent = door.send(SESSION_VERBS.interrupt.runner.name, { ...(clientOpId !== undefined ? { op_id: `concourse-interrupt-${clientOpId}` } : {}), ...(hard === true ? { hard: true } : {}) })
-      sent.answer.catch(passedOverAs(undefined))
+      const sent = door.send(SESSION_VERBS.interrupt.runner.name, { ...(clientOpId !== undefined ? { op_id: `concourse-interrupt-${clientOpId}` } : {}), ...(hard === true ? { hard: true } : {}), ...(turnId !== undefined ? { turn_id: turnId } : {}) })
+      const cut = sent.answer.catch(passedOverAs(undefined))
+      if (turnId !== undefined && (await cut)?.interrupted !== true) return settle({ outcome: 'noop' as const, detail: `turn ${turnId} is not running in ${rec.runnerId}, so nothing was interrupted` })
       dropSelfWakesAtFlip(sessionId, by, 'interrupted', roster)
       return settle({ outcome: 'applied' as const, detail: `${hard === true ? 'second interrupt' : SESSION_VERBS.interrupt.daemon.action} ${rec.runnerId}` })
     }

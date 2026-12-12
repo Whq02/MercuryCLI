@@ -179,6 +179,7 @@ export interface ControlServerDeps {
     paused?: boolean
     boardPost?: BoardPostRequestV1
     hard?: boolean
+    turnId?: string
     clientMessageId?: string
     requestId?: string
     allow?: boolean
@@ -1242,6 +1243,7 @@ async function answerSessionControl(deps: DepsWith<'concourseControl'>, sock: ne
     ...(typeof raw.note === 'string' && raw.note ? { note: raw.note.slice(0, 4000) } : {}),
     ...(typeof raw.reason === 'string' && raw.reason ? { reason: raw.reason } : {}),
     ...(raw.hard === true ? { hard: true } : {}),
+    ...(typeof raw.turnId === 'string' && raw.turnId ? { turnId: raw.turnId.slice(0, 128) } : {}),
     ...(typeof raw.requestId === 'string' && raw.requestId ? { requestId: raw.requestId.slice(0, 128) } : {}),
     ...(typeof raw.allow === 'boolean' ? { allow: raw.allow } : {}),
     ...(answerPayload !== undefined ? { answer: answerPayload } : {}),
