@@ -687,7 +687,7 @@ try {
   }
   {
     const seen: Asked[] = []
-    const requests = doorRequests({ appDir: app, localOrigin: 'http://127.0.0.1:1', pairing: () => ({ machines: [] }) })
+    const requests = doorRequests({ appDir: app, localOrigin: 'http://127.0.0.1:1', machines: () => [] })
     requests.ownOrigin(SERVE_ORIGIN)
     requests.setGate(given => {
       seen.push(given)
@@ -781,7 +781,8 @@ try {
   check('hello is answered by welcome, then the directory, and every frame reads by the wire’s own reader', welcome?.wire === 1 && first.frames[0]?.kind === 'welcome' && first.frames[1]?.kind === 'directory' && first.faults.length === 0, JSON.stringify({ frames: first.frames.map(frame => frame.kind), faults: first.faults }))
   check('the directory lists the profile, its two folders by name, and each chat under the line it was started with', listed?.directory.profiles.length === 1 && listed.directory.profiles[0]!.folders.map(folder => folder.name).sort().join() === 'notes,work' && chatsOf(listed.directory).map(chat => chat.title).sort().join('|') === [FIRST_LINE, SECOND_LINE].sort().join('|'), JSON.stringify(listed?.directory))
   check('each chat’s id names its profile and its session', chatsOf(listed?.directory).every(chat => chatNameOf(chat.id)?.profile === 1 && (chatNameOf(chat.id)?.session.length ?? 0) > 0))
-  check('ping is answered by pong with its number', (await first.heard('pong'))?.n === 7)
+  const pong = await first.heard('pong')
+  check('ping is answered by pong with its number and the machine’s clock', pong?.n === 7 && Math.abs(Date.parse(pong.at) - Date.now()) < 60_000, JSON.stringify(pong))
   const watchedChat = chatsOf(listed?.directory)[0]
   if (watchedChat !== undefined) first.say({ kind: 'watch', chat: watchedChat.id, after: 0 })
   const watching = await first.heard('watching')
@@ -798,6 +799,16 @@ try {
   garbled.say({ kind: 'hello', wire: 1 })
   const fault = await garbled.closed()
   check('a frame the wire cannot read closes the socket with the wire’s own fault', fault.code === 1003 && fault.words.includes('frame.device'), JSON.stringify(fault))
+  const unlike = phone(origin)
+  unlike.say({ kind: 'hello', wire: 2, device: 'proof-phone', life: 'life-of-wire-2' } as PhoneFrame)
+  const told = await unlike.heard('welcome')
+  unlike.say({ kind: 'ping', n: 9 })
+  if (watchedChat !== undefined) unlike.say({ kind: 'watch', chat: watchedChat.id, after: 0 })
+  second.say({ kind: 'ping', n: 11 })
+  const after = await second.heard('pong', frame => frame.n === 11)
+  const more = await untilAsync(() => unlike.frames.length > 1, 250, 25)
+  check('a hello of another wire is answered by a welcome that names the door’s own wire, and by nothing after it', told?.wire === 1 && after !== undefined && !more && unlike.faults.length === 0, JSON.stringify({ frames: unlike.frames.map(frame => frame.kind), faults: unlike.faults }))
+  unlike.hangUp()
 
   console.log('§6 the directory is sent again when a chat changes')
   await second.heard('directory')

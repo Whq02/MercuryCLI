@@ -18,7 +18,7 @@ import { readTranscript } from '../../src/daemon/phone-door/chat/records.ts'
 import { createWatches } from '../../src/daemon/phone-door/chat/watch.ts'
 import type { Connection, LiveAsk, ServedProfile } from '../../src/daemon/phone-door/seam.ts'
 import type { ChatId } from '../../src/daemon/phone-door/wire/directory.ts'
-import { machineFrame, type MachineFrame } from '../../src/daemon/phone-door/wire/frames.ts'
+import { machineFrame, type MachineFrame, phoneFrame } from '../../src/daemon/phone-door/wire/frames.ts'
 import type { DeviceId } from '../../src/daemon/phone-door/wire/pairing.ts'
 import { faultText, readJson } from '../../src/daemon/phone-door/wire/shape.ts'
 import { SESSION_VERBS } from '../../src/daemon/runner-wire/sessionVerbs.ts'
@@ -391,8 +391,8 @@ try {
   const sender = phone('sender')
   await acts.say(sender.phone, { kind: 'say', op: 'op-0', chat: `1.${P1}` as ChatId, prompt: line(L1, 'to nobody') })
   check('a line for a chat that is not listed is refused as no such chat, and nothing is sent to a daemon', j(sender.frames) === j([{ kind: 'receipt', op: 'op-0', receipt: { to: 'refused', why: 'no_such_chat' } }]) && sent.length === 0, `${j(sender.frames)} · ${j(sent)}`)
-  await acts.say(sender.phone, { kind: 'say', op: 'op-1', chat: TALKED, prompt: line('0123456789abcdef0123456789abcdef', 'under an id that is no UUID') })
-  check('a line whose id is not a UUID is refused with the words, and nothing is sent', sender.refused.length === 1 && sender.refused[0]!.startsWith('a prompt\'s id must be a UUID') && sent.length === 0 && sender.frames.length === 1, `${j(sender.refused)} · ${j(sent)}`)
+  const unreadLine = readJson(phoneFrame, j({ kind: 'say', op: 'op-1', chat: TALKED, prompt: line('0123456789abcdef0123456789abcdef', 'under an id that is no UUID') }), 'frame')
+  check('a line whose id is not a UUID is no frame of the wire, so none reaches a session', !unreadLine.ok && faultText(unreadLine.fault).includes('a UUID for its id'), j(unreadLine))
   replies.push({ ok: true, op: 'sessionDispatch', clientMessageId: L1, state: 'working', stateRevision: 2 })
   await acts.say(sender.phone, { kind: 'say', op: 'op-2', chat: TALKED, prompt: line(L1, 'hello from the phone') })
   check('a line is sent as the terminal sends one: the session\'s dispatch, under the phone\'s own id, as the operator\'s words', j(sent) === j([{ op: 'sessionDispatch', clientMessageId: L1, prompt: 'hello from the phone', workspaceDir: '', targetSessionId: SAID, by: 'operator:phone:sender', sentAt: '2026-12-12T06:10:00.000Z' }]) && j(sender.frames.at(-1)) === j({ kind: 'receipt', op: 'op-2', receipt: { to: 'say', result: { accepted: true } } }), `${j(sent)} · ${j(sender.frames.at(-1))}`)
@@ -403,6 +403,24 @@ try {
   replies.push({ ok: false, code: 'EUNCONFIRMED', error: 'The runner has not confirmed this message.' })
   await acts.say(sender.phone, { kind: 'say', op: 'op-4', chat: TALKED, prompt: line(L2, 'not yet confirmed') })
   check('a line the session has not confirmed gets no receipt: it is not said to be taken, nor refused', sender.frames.length === receipts && sent.length === 3, j(sender.frames.slice(receipts)))
+
+  const refusedWith = async (op: string, id: string, error: string, more: Record<string, unknown> = {}): Promise<string> => {
+    const before = sender.frames.length
+    replies.push({ ok: false, code: 'EREFUSED', error, state: 'failed', stateRevision: 3, ...more })
+    await acts.say(sender.phone, { kind: 'say', op, chat: TALKED, prompt: line(id, 'a line the session cannot take') })
+    return j(sender.frames.slice(before))
+  }
+  const NOT_REVIVED = 'the session could not be revived: its transcript is lost'
+  const NO_RUNNER = 'the session has no live runner — a replay revives it and delivers into the same chat'
+  const NOT_WRITTEN = 'instruction delivery failed (stdin unavailable)'
+  const notDelivered = (op: string, words: string): string => j([{ kind: 'receipt', op, receipt: { to: 'not_delivered', words } }])
+  const neverTaken = [await refusedWith('op-5', uuid(71), NOT_REVIVED), await refusedWith('op-6', uuid(72), NO_RUNNER), await refusedWith('op-7', uuid(73), NOT_WRITTEN)]
+  check('a line the session will never take is answered not delivered, in the daemon\'s own sentence: not revived, no runner, not written to the runner', j(neverTaken) === j([notDelivered('op-5', NOT_REVIVED), notDelivered('op-6', NO_RUNNER), notDelivered('op-7', NOT_WRITTEN)]), j(neverTaken))
+  const heldLine = await refusedWith('op-8', uuid(74), 'paused by operator — resume the session and this message delivers on its own', { state: 'queued', heldReason: 'session-paused' })
+  check('a line the daemon holds for a paused session gets no receipt: it waits', heldLine === '[]', heldLine)
+  writeFileSync(join(daemonDir, 'concourse-workers.json'), JSON.stringify({ version: 1, workers: { 'concourse-w1': { runnerId: 'concourse-w1', sessionId: SAID, workspaceId: scratch, spawnedAt: 1, stoppedAt: 2 } } }))
+  const toStopped = await refusedWith('op-9', uuid(75), 'stopped — the session was stopped on purpose; resume it to bring it back')
+  check('a line for a session stopped on purpose is refused as ended', toStopped === j([{ kind: 'receipt', op: 'op-9', receipt: { to: 'refused', why: 'ended' } }]), toStopped)
 
   writeFileSync(spoken, encodeSeedTranscript([queue('enqueue', L1, 'hello from the phone'), queue('enqueue', P3, 'typed at the terminal')], SAID))
   const reader = phone('reader')
@@ -583,7 +601,7 @@ try {
   check('a model is set through the session\'s own switch: at once when it is idle, at the turn\'s end when it is at work', switchedNow && j(actor.frames.at(-1)) === j({ kind: 'receipt', op: 'm-2', receipt: { to: 'set_model', result: { model: 'claude-opus-4-8', at: 'turn_end' } } }), acted())
   replies.push({ ok: true, op: 'sessionControl', outcome: 'refused', detail: 'no model is known as gpt-0' })
   await acts.setModel(actor.phone, { kind: 'set_model', op: 'm-3', chat: ASKED, model: 'gpt-0' })
-  check('a model the session refuses is answered no such model', j(actor.frames.at(-1)) === j({ kind: 'receipt', op: 'm-3', receipt: { to: 'no_such_model' } }), acted())
+  check('a model the session will not switch to is answered not switched, in the session\'s own words', j(actor.frames.at(-1)) === j({ kind: 'receipt', op: 'm-3', receipt: { to: 'not_switched', words: 'no model is known as gpt-0' } }), acted())
 
   const nowhere = `1.${P1}` as ChatId
   const unlisted = sent.length

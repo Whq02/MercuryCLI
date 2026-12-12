@@ -21,7 +21,7 @@ import { workerTranscriptPath } from '../../screen/concourse-model/workerTranscr
 import type { ConcourseWorkerRecordV1 } from '../concourse-workers/record.js'
 import { concourseWorkersPath, readSessionWorkers } from '../concourse-workers/store.js'
 import { ensureDirInDaemonHome } from '../control/daemonHome.js'
-import { type ChatLogs, type ChatName, type ChatPlace, chatIdOf, type LiveAsk, liveAskOf, type ServedProfile } from './seam.ts'
+import { type ChatLogs, type ChatName, type ChatPlace, chatIdOf, type ListedFolder, type LiveAsk, liveAskOf, type ServedProfile } from './seam.ts'
 import {
   type Activity,
   type Chat,
@@ -66,6 +66,7 @@ type DirectoryNeeds = {
 export type DoorDirectory = {
   frame(): MachineFrame
   place(chat: ChatName): ChatPlace | null
+  workspaceOf(folder: FolderId): ListedFolder | null
   onAsksRead(heard: (chat: ChatName, read: SessionAsksV1 | null) => void): void
   onAsk(heard: (ask: LiveAsk) => void): void
   onChatLeft(heard: (chat: ChatName) => void): void
@@ -197,6 +198,8 @@ export function doorDirectory(needs: DirectoryNeeds): DoorDirectory {
         }
       })
 
+  const folderIdOf = (workspace: string): FolderId => `${profile}.${createHash('sha256').update(workspace).digest('hex').slice(0, 12)}` as FolderId
+
   const directoryOf = (chats: readonly Listed[]): Omit<Directory, 'rev'> => {
     const folders = new Map<string, Chat[]>()
     for (const chat of chats) folders.set(chat.record.workspaceId, [...(folders.get(chat.record.workspaceId) ?? []), chatOf(chat, logs)])
@@ -208,7 +211,7 @@ export function doorDirectory(needs: DirectoryNeeds): DoorDirectory {
           logins: needs.logins(),
           folders: [...folders].map(
             ([workspace, held]): Folder => ({
-              id: `${profile}.${createHash('sha256').update(workspace).digest('hex').slice(0, 12)}` as FolderId,
+              id: folderIdOf(workspace),
               name: folderNameOf(workspace),
               chats: held,
             }),
@@ -315,6 +318,10 @@ export function doorDirectory(needs: DirectoryNeeds): DoorDirectory {
   return {
     frame: frameOf,
     place: chat => sent.get(chatIdOf(chat))?.place ?? null,
+    workspaceOf(folder) {
+      const workspace = [...sent.values()].find(chat => folderIdOf(chat.place.workspace) === folder)?.place.workspace
+      return workspace === undefined ? null : { profile, workspace }
+    },
     onAsksRead: heard => void asksHeard.push(heard),
     onAsk: heard => void askHeard.push(heard),
     onChatLeft: heard => void leftHeard.push(heard),

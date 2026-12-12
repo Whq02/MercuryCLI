@@ -67,6 +67,12 @@ export function isInstant(value: unknown): value is string {
   )
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+export function isUuid(value: unknown): value is string {
+  return typeof value === 'string' && UUID.test(value)
+}
+
 export const instant: Shape<string> = (value, at) =>
   isInstant(value) ? { ok: true, value } : fault(at, 'a time in ISO form', value)
 
@@ -90,11 +96,6 @@ export function oneOf<const T extends readonly string[]>(members: T): Shape<T[nu
     typeof value === 'string' && (members as readonly string[]).includes(value)
       ? { ok: true, value: value as T[number] }
       : fault(at, `one of ${members.join(', ')}`, value)
-}
-
-export function exactly<const T extends string | number>(member: T): Shape<T> {
-  return (value, at) =>
-    value === member ? { ok: true, value: member } : fault(at, JSON.stringify(member), value)
 }
 
 export function listOf<T>(item: Shape<T>): Shape<readonly T[]> {

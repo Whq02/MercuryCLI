@@ -1,9 +1,9 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { z } from 'zod'
 import type { Answer, Asked, Door, Via } from '../seam.ts'
-import { PAIRING_PATH, type DeviceId } from '../wire/pairing.ts'
+import { pairByCode, PAIRING_PATH, type DeviceId } from '../wire/pairing.ts'
 import { REACH_PATH } from '../wire/reach.ts'
-import { id, readJson, record, text } from '../wire/shape.ts'
+import { readJson } from '../wire/shape.ts'
 import { serveReach } from './reach.ts'
 import { phoneFile } from './state.ts'
 import { subscription } from './webPush.ts'
@@ -11,7 +11,6 @@ import { subscription } from './webPush.ts'
 const cookieName = (via: Via) => via === 'serve' ? '__Host-mercury-phone' : 'mercury-phone-local'
 const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 const hash = (value: string) => createHash('sha256').update(value).digest()
-const pairByCode = record({ device: id<DeviceId>(), code: text })
 const device = z.custom<DeviceId>(value => typeof value === 'string' && /^[a-zA-Z0-9_.-]{1,64}$/.test(value))
 const phones = z.array(z.object({
   device,

@@ -1,17 +1,18 @@
-import { type ChatId, directory } from './directory.ts'
+import { type ChatId, directory, type FolderId, type ProfileId } from './directory.ts'
 import type { DeviceId } from './pairing.ts'
 import { type AskId, entry, partialRow, permissionAnswer, receipt, sentPrompt } from './session.ts'
-import { count, exactly, id, type Infer, instant, text, variants } from './shape.ts'
+import { count, id, type Infer, instant, text, variants } from './shape.ts'
 
 export const WIRE = 1
 
 const chat = id<ChatId>()
 
 export const phoneFrame = variants('kind', {
-  hello: { wire: exactly(WIRE), device: id<DeviceId>(), life: text },
+  hello: { wire: count, device: id<DeviceId>(), life: text },
   ping: { n: count },
   watch: { chat, after: count },
   unwatch: {},
+  start: { op: text, profile: id<ProfileId>(), folder: id<FolderId>(), prompt: sentPrompt },
   say: { op: text, chat, prompt: sentPrompt },
   withdraw: { op: text, chat, id: text },
   interrupt: { op: text, chat, turn: text },
@@ -20,9 +21,9 @@ export const phoneFrame = variants('kind', {
 })
 
 export const machineFrame = variants('kind', {
-  welcome: { wire: exactly(WIRE), epoch: text },
+  welcome: { wire: count, epoch: text },
   directory: { directory },
-  pong: { n: count },
+  pong: { n: count, at: instant },
   watching: { chat, head: count },
   gone: { chat },
   entry: { chat, n: count, at: instant, entry },

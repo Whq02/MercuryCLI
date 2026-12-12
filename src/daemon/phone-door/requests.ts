@@ -45,7 +45,7 @@ type RouteMethod = 'GET' | 'POST' | 'DELETE'
 type RequestsNeeds = {
   readonly appDir: string
   readonly localOrigin: string
-  readonly pairing: () => Pairing
+  readonly machines: () => Pairing['machines']
 }
 
 export type Requests = {
@@ -201,7 +201,7 @@ export function doorRequests(needs: RequestsNeeds): Requests {
     if (!reads) return words(response, 405, 'The phone’s door has nothing to do with this request.', { Allow: 'GET, HEAD' })
     if (asked.path === PAIRING_PATH) {
       const admission = await admit(asked)
-      return send(response, admission.admit ? { status: 200, json: { device: admission.paired, ...needs.pairing() } } : admission.answer)
+      return send(response, admission.admit ? { status: 200, json: { device: admission.paired, machines: needs.machines() } satisfies Pairing } : admission.answer)
     }
     return file(request, response, asked.path)
   }

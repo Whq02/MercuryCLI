@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto'
 import { readSessionAsks } from '../../../engine/connector/seatProjections.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
-import { UUID_REGEX } from '../../../platform/primitives/uuid.js'
 import { readSessionWorkers } from '../../concourse-workers/concourseWorkers.js'
 import { checkParams, checkResult } from '../../runner-wire/methods.js'
 import { SESSION_VERBS } from '../../runner-wire/sessionVerbs.js'
@@ -54,7 +53,6 @@ export function createActs(door: Pick<Door, 'place' | 'profile'>, lines: Lines):
       const checked = checkParams(SESSION_VERBS.sendWords.runner.name, frame.prompt)
       if (!checked.ok) return from.refuse(`a prompt Mercury does not take: ${issueWords(checked.issues)}`)
       const prompt = frame.prompt
-      if (!UUID_REGEX.test(prompt.id)) return from.refuse(`a prompt's id must be a UUID: ${prompt.id.slice(0, 40)}`)
       const words = typeof prompt.content === 'string' ? prompt.content : prompt.content.flatMap(block => (block.type === 'text' ? [block.text] : [])).join('\n')
       lines.said(prompt.id, from.device)
       const reply = await reached.profile.rpc(
@@ -73,8 +71,8 @@ export function createActs(door: Pick<Door, 'place' | 'profile'>, lines: Lines):
         { timeoutMs: SAY_WITHIN_MS },
       )
       if (reply.ok) return receipt(from, frame.op, { to: 'say', result: reply.replay === undefined ? { accepted: true } : { accepted: false, reason: 'duplicate' } })
-      if (reply.code !== 'EUNCONFIRMED' && reply.heldReason === undefined && stopped(reached)) return receipt(from, frame.op, { to: 'refused', why: 'ended' })
-      logForDebugging(`[phone-door] a line for ${reached.name.session} was not taken: ${reply.error}`)
+      if (reply.code !== 'EREFUSED' || reply.heldReason !== undefined) return logForDebugging(`[phone-door] a line for ${reached.name.session} waits or did not reach the session: ${reply.error}`)
+      receipt(from, frame.op, stopped(reached) ? { to: 'refused', why: 'ended' } : { to: 'not_delivered', words: reply.error })
     },
 
     async withdraw(from, frame) {
@@ -124,7 +122,7 @@ export function createActs(door: Pick<Door, 'place' | 'profile'>, lines: Lines):
         { timeoutMs: ACT_WITHIN_MS },
       )
       if (!reply.ok) return logForDebugging(`[phone-door] a model switch in ${reached.name.session} was not answered: ${reply.error}`)
-      if (reply.outcome === 'refused') return receipt(from, frame.op, { to: 'no_such_model' })
+      if (reply.outcome === 'refused') return receipt(from, frame.op, { to: 'not_switched', words: reply.detail ?? '' })
       receipt(from, frame.op, { to: 'set_model', result: { model: frame.model, at: reply.outcome === 'queued' ? 'turn_end' : 'now' } })
     },
   }

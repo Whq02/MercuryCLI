@@ -65,7 +65,7 @@ export async function openPhoneDoor(needs: PhoneDoorNeeds): Promise<PhoneDoor> {
   const requests = doorRequests({
     appDir: needs.appDir,
     localOrigin,
-    pairing: () => ({ machines: [{ id: needs.id as MachineId, name: hostname().split('.')[0] ?? 'This computer', door: DOOR_PATH }] }),
+    machines: () => [{ id: needs.id as MachineId, name: hostname().split('.')[0] ?? 'This computer', door: DOOR_PATH }],
   })
   const machine = doorMachine({
     epoch: () => `${needs.id}.${logs?.version ?? '0'}`,
@@ -85,6 +85,7 @@ export async function openPhoneDoor(needs: PhoneDoorNeeds): Promise<PhoneDoor> {
     hear: (kind, handler) => machine.hear(kind, handler),
     profile: id => (id === needs.profile.id ? needs.profile : null),
     place: chat => directory.place(chat),
+    workspaceOf: folder => directory.workspaceOf(folder),
     onChatLeft: heard => directory.onChatLeft(heard),
     chatLogs(given) {
       logs = given

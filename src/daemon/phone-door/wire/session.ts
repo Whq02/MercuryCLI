@@ -1,4 +1,5 @@
 import type { ParamsOf, PartialRowType, PromptRow, ResultOf, Row } from 'mercury-cli-sdk'
+import type { ChatId } from './directory.ts'
 import type { DeviceId } from './pairing.ts'
 import {
   flag,
@@ -8,6 +9,7 @@ import {
   type Infer,
   instant,
   isInstant,
+  isUuid,
   oneOf,
   orNull,
   text,
@@ -54,11 +56,10 @@ export const partialRow = foreign<PartialRow>(
 )
 
 export const sentPrompt = foreign<SentPrompt>(
-  'a prompt row with an id, its content and the time it was sent',
+  'a prompt row with a UUID for its id, its content and the time it was sent',
   (value) =>
     value.type === 'prompt' &&
-    typeof value.id === 'string' &&
-    value.id !== '' &&
+    isUuid(value.id) &&
     isInstant(value.sent_at) &&
     (typeof value.content === 'string' || Array.isArray(value.content)),
 )
@@ -95,6 +96,7 @@ export const entry = variants('is', {
 })
 
 export const receipt = variants('to', {
+  start: { chat: id<ChatId>() },
   say: {
     result: foreign<ResultOf<'queue/add'>>(
       'the answer to queue/add',
@@ -120,8 +122,9 @@ export const receipt = variants('to', {
       (value) => typeof value.model === 'string' && (value.at === 'now' || value.at === 'turn_end'),
     ),
   },
-  no_such_model: {},
-  refused: { why: oneOf(['no_such_chat', 'ended']) },
+  not_switched: { words: text },
+  not_delivered: { words: text },
+  refused: { why: oneOf(['no_such_chat', 'no_such_folder', 'ended']) },
 })
 
 export function wordsOf(prompt: SentPrompt): string {

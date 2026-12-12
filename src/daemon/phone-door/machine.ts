@@ -21,6 +21,7 @@ type Phone = {
   readonly socket: WebSocket
   readonly paired: DeviceId | null
   greeted: Greeted | null
+  ofAnotherWire: boolean
 }
 
 type MachineNeeds = {
@@ -110,19 +111,25 @@ export function doorMachine(needs: MachineNeeds): Machine {
 
   const unheard = (connection: Connection, frame: Heard): void => {
     if (frame.kind === 'watch') connection.tell({ kind: 'gone', chat: frame.chat })
-    else if (frame.kind !== 'unwatch') connection.tell({ kind: 'receipt', op: frame.op, receipt: { to: 'refused', why: 'no_such_chat' } })
+    else if (frame.kind !== 'unwatch') connection.tell({ kind: 'receipt', op: frame.op, receipt: { to: 'refused', why: frame.kind === 'start' ? 'no_such_folder' : 'no_such_chat' } })
+  }
+
+  const greetAnotherWire = (phone: Phone): void => {
+    leave(phone)
+    phone.ofAnotherWire = true
+    tell(phone, { kind: 'welcome', wire: WIRE, epoch: needs.epoch() })
   }
 
   const heard = (phone: Phone, data: string): void => {
-    if (!phones.has(phone)) return
+    if (!phones.has(phone) || phone.ofAnotherWire) return
     const read = readJson(phoneFrame, data, 'frame')
     if (!read.ok) {
       phone.socket.close(UNREADABLE, reasonOf(faultText(read.fault)))
       return
     }
     const frame = read.value
-    if (frame.kind === 'hello') return greet(phone, frame.device, frame.life)
-    if (frame.kind === 'ping') return tell(phone, { kind: 'pong', n: frame.n })
+    if (frame.kind === 'hello') return frame.wire === WIRE ? greet(phone, frame.device, frame.life) : greetAnotherWire(phone)
+    if (frame.kind === 'ping') return tell(phone, { kind: 'pong', n: frame.n, at: new Date().toISOString() })
     const connection = phone.greeted?.connection
     if (connection === undefined) {
       phone.socket.close(OUT_OF_TURN, 'hello comes first')
@@ -146,7 +153,7 @@ export function doorMachine(needs: MachineNeeds): Machine {
       })
     },
     take(socket, paired) {
-      const phone: Phone = { socket, paired, greeted: null }
+      const phone: Phone = { socket, paired, greeted: null, ofAnotherWire: false }
       phones.add(phone)
       socket.on('message', (data, isBinary) => {
         if (isBinary) socket.close(UNREADABLE, 'the door reads text frames')

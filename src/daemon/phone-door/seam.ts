@@ -1,6 +1,6 @@
 import type { SessionAskProjectionV1, SessionAsksV1 } from '../../engine/connector/seatProjections.js'
 import type { daemonControlRpc } from '../control/controlSocket.js'
-import type { ChatId, LastLine } from './wire/directory.ts'
+import type { ChatId, FolderId, LastLine } from './wire/directory.ts'
 import type { MachineFrame, PhoneFrame } from './wire/frames.ts'
 import type { DeviceId } from './wire/pairing.ts'
 import type { AskId, PermissionAsk } from './wire/session.ts'
@@ -67,6 +67,8 @@ export type ServedProfile = {
 
 export type ChatPlace = { readonly transcript: string; readonly workspace: string }
 
+export type ListedFolder = { readonly profile: number; readonly workspace: string }
+
 export type HeardKind = Exclude<PhoneFrame['kind'], 'hello' | 'ping'>
 export type Heard<K extends HeardKind = HeardKind> = Extract<PhoneFrame, { kind: K }>
 
@@ -126,6 +128,7 @@ export type Door = {
   hear<K extends HeardKind>(kind: K, handler: Hear<K>): void
   profile(id: number): ServedProfile | null
   place(chat: ChatName): ChatPlace | null
+  workspaceOf(folder: FolderId): ListedFolder | null
   onChatLeft(heard: (chat: ChatName) => void): void
   chatLogs(logs: ChatLogs): void
   chatChanged(chat: ChatName): void
