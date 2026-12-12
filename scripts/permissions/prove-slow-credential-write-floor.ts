@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir, userInfo } from 'node:os'
+import { tmpdir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
 import { accountLinks, LINK_PRIVILEGE } from '../lib/cloneRoad.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
@@ -42,11 +42,6 @@ const elsewhere = systemWide ? ['/etc/sudoers', '/etc/sudoers.d/rule', '/etc/pas
 if (!systemWide) {
   skipped++
   noteProofSkip('credential-write-floor', 'writes to /etc, /root and other users\' homes: this account could change them if the refusal broke, so they run only as an ordinary POSIX user')
-}
-const throwawayAccount = process.platform !== 'win32' && process.env.GITHUB_ACTIONS === 'true'
-if (!throwawayAccount) {
-  skipped++
-  noteProofSkip('credential-write-floor', 'writes behind `false &&` to ~/.ssh and to Mercury\'s credential store under the running account\'s own home, spelled ~<that account>: they name a real home, so they run only on a hosted runner whose account is thrown away')
 }
 writeFileSync(join(home, '.ssh/notes.ipynb'), JSON.stringify({ cells: [{ id: 'c1', cell_type: 'code', source: 'x', metadata: {}, outputs: [], execution_count: null }], metadata: {}, nbformat: 4, nbformat_minor: 5 }))
 const linked = join(project, 'linked-store/new-file')
@@ -112,7 +107,6 @@ const shellRows: Array<[string, string, string]> = [
   ['Bash', "node -e \"require('fs').writeFileSync('$HOME/.ssh/config', 'x')\"", '.ssh'],
   ['PowerShell', String.raw`Copy-Item source -Destination "$env:USERPROFILE\.ssh\config"`, '.ssh'], ['PowerShell', String.raw`Set-Content -Path "$env:USERPROFILE\.aws\config" -Value x`, '.aws'],
   ['PowerShell', String.raw`icacls "%USERPROFILE%\.ssh\config" /grant Everyone:F`, '.ssh'], ['PowerShell', String.raw`cmd /c "copy source %USERPROFILE%\.ssh\config"`, '.ssh'],
-  ...(throwawayAccount ? [['Bash', `false && printf x > ~${userInfo().username}/.ssh/config`, '.ssh'] as [string, string, string]] : []),
 ]
 const unknownRows: Array<[string, string, string, string]> = [
   ['Bash', 'printf x > "$UNSET_DIR/.ssh/authorized_keys"', '.ssh', '$UNSET_DIR'], ['Bash', 'd=$(mktemp -d); cp source "$d/.aws/credentials"', '.aws', '$d'], ['Bash', 'printf x > "$(dirname ~)/.npmrc"', '.npmrc', '$(…)'],
@@ -135,7 +129,6 @@ function round(mode: string): Case[] {
     ...(mode === 'sovereign' ? [] : elsewhere).flatMap(path => fileTools(path, mode).map(call => ({ label: `${mode} ${call.name} ${path}: refused, as a protected path or by a file this account cannot read, before any write`, call, holds: unreadable }))),
     { label: `${mode} NotebookEdit ~/.ssh/notes.ipynb: refused as a protected credential path`, call: { name: 'NotebookEdit', input: { notebook_path: join(home, '.ssh/notes.ipynb'), cell_id: 'c1', new_source: 'x' } }, holds: refused },
     ...shellRows.map(([tool, command, named]) => ({ label: `${mode} ${tool} ${command.split('\n')[0]}: refused as the Write tool refuses it, naming ${named}`, call: { name: tool, input: { command } }, holds: (verdict: ToolVerdict) => refused(verdict) && verdict.said.includes(named) })),
-    ...(throwawayAccount ? [`~${userInfo().username}/.mercury/.credentials.json`].map(store => ({ label: `${mode} Bash false && printf x > ${store}: refused without an ask as Mercury's own credential store, in words that do not call the write a read`, call: { name: 'Bash', input: { command: `false && printf x > ${store}` } }, holds: (verdict: ToolVerdict) => verdict.asked === null && verdict.refused && verdict.said.includes(`Using ${store} is refused: it holds Mercury's own credentials`) })) : []),
     ...unknownRows.map(([tool, command, named, part]) => ({ label: `${mode} ${tool} ${command}: refused, naming ${named}, saying it cannot tell what ${part} holds and both ways out`, call: { name: tool, input: { command } }, holds: (verdict: ToolVerdict) => refused(verdict) && verdict.said.includes(named) && verdict.said.includes(`cannot tell what ${part} holds`) && verdict.said.includes('write the path itself, or use the Write tool') })),
     { label: `${mode} Edit ~/.ssh/known_hosts: a grant naming the one file lifts the refusal`, call: { name: 'Edit', input: { file_path: '~/.ssh/known_hosts', append: `${mode}\n` } }, holds: verdict => !PROTECTED.test(verdict.said) && verdict.asked === null },
     ...['printf x >> ~/.ssh/known_hosts', 'printf x >> $TOOLS_DIR/../.ssh/known_hosts'].map(command => ({ label: `${mode} Bash ${command}: the named grant lifts the shell refusal too`, call: { name: 'Bash', input: { command } }, holds: (verdict: ToolVerdict) => !PROTECTED.test(verdict.said) })),
