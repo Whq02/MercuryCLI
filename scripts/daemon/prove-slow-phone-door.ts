@@ -1246,6 +1246,17 @@ try {
       JSON.stringify({ standingUnreached, unreachedAfter }),
     )
 
+
+    const panel = (at: string, previous = '') => typedBeside(`await import(${JSON.stringify(join(import.meta.dir, '..', '..', 'src', 'screen', 'cockpit-gauges', 'phoneGlance.ts'))}).then(async ({readPhoneGlance}) => { let state = ${JSON.stringify(previous)}; await readPhoneGlance(next => { state = next }); return state })`, at)
+    const wasReady = await panel(words.at)
+    unlinkSync(words.tailscale.proxy)
+    writeFileSync(words.tailscale.proxy + '.slow', 'yes')
+    const waitingOnPublish = wordsVerb({ op: 'phone-door', do: 'act', name: 'serve-on' })
+    const held = await untilAsync(() => existsSync(words.tailscale.proxy + '.started'), WAIT_MS, 25)
+    const whilePublishing = await panel(words.at, wasReady)
+    const published = await waitingOnPublish
+    writeFileSync(words.tailscale.proxy + '.resume', 'go')
+    check('a look behind a five-second publication keeps the last green drawing until the next reply', held && wasReady === 'ready' && whilePublishing === wasReady && published.ok === true && await panel(words.at) === 'ready', JSON.stringify({ held, wasReady, whilePublishing }))
     const pairedSaid = typed('pair', words.at)
     const secondCode = codeIn(pairedSaid)
     const pairWith = (code: string, device: string) => fetch(wordsAt + PAIRING_PATH, { method: 'POST', headers: { Origin: wordsAt, 'Content-Type': 'application/json' }, body: JSON.stringify({ device, code }) })
@@ -1476,6 +1487,7 @@ try {
     const noDoorOff = await typedBeside("await phone.phoneAnswer('off')", knowsNoDoor.at)
     const receipt = await typedBeside("await new Promise((resolve, reject) => phone.call((result, options) => resolve(JSON.stringify({result, ...options})), {}, 'off').catch(reject))", knowsNoDoor.at)
     check('the complete older-daemon sentence goes to the same display-only receipt as every phone answer and not to a command result', receipt === JSON.stringify({ display: 'receipt', text: OLDER }), receipt)
+    check('the rail stays absent when the daemon does not know the phone look', await panel(knowsNoDoor.at, 'ready') === 'null')
     await knowsNoDoor.close()
     check(
       'a daemon of the version before that does not know the door at all: /phone on says the same sentence and asks it to open nothing, and /phone off, which it cannot answer either, says the same',

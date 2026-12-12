@@ -452,7 +452,7 @@ function HelmLanesRailImpl({ width, mergedVitals = false, availRows }: { width: 
     accent,
   }
   const model = buildLanesModel(input)
-  const showsPhone = model.sections.some(section => section.key === 'phone')
+  const showsPhone = phone === null || model.sections.some(section => section.key === 'phone')
   useTimer(() => followPhoneGlance(showsPhone, setPhone), [showsPhone])
   useNowTick(mergedVitals || model.runsLive > 0 ? 15_000 : null)
   useProviderUsageOnShow(mergedVitals)
@@ -526,7 +526,7 @@ function HelmLanesRailImpl({ width, mergedVitals = false, availRows }: { width: 
     return (
       <Box key={s.key} flexDirection="column" flexShrink={0}>
         <Box marginTop={first && !s.marginAlways ? 0 : 1}>
-          {s.key === 'phone' && action ? (
+          {action ? (
             <InteractiveRow id={action.id} directActivate onActivate={action.run} width={model.rowW} height={1}>
               {header}
             </InteractiveRow>
