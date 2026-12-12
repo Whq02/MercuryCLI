@@ -1,5 +1,5 @@
 use crate::{Event, Line, Request, TEXT_LIMIT};
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::VecDeque;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Trigger {
@@ -70,6 +70,7 @@ pub struct Field {
     pub text: String,
     pub caret: usize,
     anchor: usize,
+    recovery: Option<u64>,
     pub over_limit: bool,
 }
 
@@ -129,6 +130,10 @@ impl Field {
         if self.over_limit {
             return;
         }
+        if range.is_empty() && text.is_empty() {
+            return;
+        }
+        self.recovery = None;
         self.caret = range.start + text.len();
         self.anchor = self.caret;
         self.text.replace_range(range, &text);
@@ -199,99 +204,149 @@ impl Glide {
 pub enum Receipt {
     Sending,
     Pending(u64),
-    Refused,
+    Refused(u64),
     Accepted,
 }
 
-struct InFlight {
+#[derive(Clone, Copy, PartialEq)]
+enum Stage {
+    Sending,
+    Pending,
+    Refused,
+    Recovered,
+    Accepted,
+    Late(f64),
+}
+
+struct Submission {
+    id: u64,
     text: String,
-    pending: bool,
+    stage: Stage,
 }
 
 #[derive(Default)]
 pub struct Outbox {
+    newest: u64,
     latest: u64,
-    waiting: BTreeMap<u64, InFlight>,
-    delivered: Option<String>,
-    refused: VecDeque<String>,
-    late: Option<(String, f64)>,
+    lines: [Option<Submission>; 2],
     until: f64,
 }
 
 impl Outbox {
-    fn send(&mut self, text: String, now: f64) -> Event {
-        self.latest += 1;
-        self.waiting.insert(self.latest, InFlight { text: text.clone(), pending: false });
-        self.delivered = None;
+    fn send(&mut self, field: Field, now: f64) -> Option<Event> {
+        let id = match field.recovery {
+            Some(id) => {
+                let line = self.lines.iter_mut().flatten().find(|line| line.id == id && line.stage == Stage::Recovered)?;
+                line.stage = Stage::Sending;
+                id
+            }
+            None => {
+                let previous = self.lines.iter_mut().find(|slot| slot.as_ref().is_some_and(|line| line.id == self.newest)).and_then(Option::take);
+                self.newest += 1;
+                self.lines = [previous, Some(Submission { id: self.newest, text: field.text.clone(), stage: Stage::Sending })];
+                self.newest
+            }
+        };
+        self.latest = id;
         self.until = now + 2.2;
-        Event::Send { id: self.latest, text }
+        Some(Event::Send { id, text: field.text })
     }
 
     fn accept(&mut self, id: u64, now: f64) {
-        let Some(line) = self.waiting.remove(&id) else { return };
-        if id == self.latest {
-            self.delivered = Some(line.text);
-            self.until = now + 1.8;
-        } else if line.pending {
-            self.late = Some((line.text, now + 1.8));
+        let Some(line) = self.lines.iter_mut().flatten().find(|line| line.id == id) else { return };
+        match line.stage {
+            Stage::Accepted | Stage::Late(_) => return,
+            Stage::Sending | Stage::Pending if id == self.latest => {
+                line.stage = Stage::Accepted;
+                self.until = now + 1.8;
+            }
+            _ => line.stage = Stage::Late(now + 1.8),
         }
     }
 
     fn refuse(&mut self, id: u64) {
-        if let Some(line) = self.waiting.remove(&id) {
-            self.refused.push_back(line.text);
+        for (index, slot) in self.lines.iter_mut().enumerate() {
+            let Some(line) = slot else { continue };
+            if line.id == id && matches!(line.stage, Stage::Sending | Stage::Pending) {
+                line.stage = Stage::Refused;
+                self.lines.swap(index, 1);
+                return;
+            }
         }
     }
 
     fn pending(&mut self, id: u64) {
-        if let Some(line) = self.waiting.get_mut(&id) {
-            line.pending = true;
+        if let Some(line) = self.lines.iter_mut().flatten().find(|line| line.id == id && line.stage == Stage::Sending) {
+            line.stage = Stage::Pending;
         }
     }
 
     fn repeat(&self, id: u64) -> Option<Event> {
-        let line = self.waiting.get(&id)?;
-        line.pending.then(|| Event::Send { id, text: line.text.clone() })
+        let line = self.lines.iter().flatten().find(|line| line.id == id && line.stage == Stage::Pending)?;
+        Some(Event::Send { id, text: line.text.clone() })
+    }
+
+    fn notice_line(&self) -> Option<&Submission> {
+        let mut lines = self.lines.iter().flatten();
+        lines.clone().find(|line| line.stage == Stage::Refused)
+            .or_else(|| lines.clone().find(|line| line.stage == Stage::Pending))
+            .or_else(|| lines.find(|line| matches!(line.stage, Stage::Late(_))))
+    }
+
+    fn sent_line(&self) -> Option<&Submission> {
+        let notice = self.notice_line().map(|line| line.id);
+        self.lines.iter().flatten().find(|line| match line.stage {
+            Stage::Sending | Stage::Accepted => line.id == self.latest,
+            Stage::Late(_) => Some(line.id) != notice,
+            _ => false,
+        })
     }
 
     pub fn notice(&self) -> Option<(&str, Receipt)> {
-        if let Some(text) = self.not_sent() {
-            return Some((text, Receipt::Refused));
-        }
-        if let Some((&id, line)) = self.waiting.iter().find(|(_, line)| line.pending) {
-            return Some((&line.text, Receipt::Pending(id)));
-        }
-        self.late.as_ref().map(|(text, _)| (text.as_str(), Receipt::Accepted))
+        let line = self.notice_line()?;
+        let receipt = match line.stage {
+            Stage::Refused => Receipt::Refused(line.id),
+            Stage::Pending => Receipt::Pending(line.id),
+            Stage::Late(_) => Receipt::Accepted,
+            _ => return None,
+        };
+        Some((&line.text, receipt))
     }
 
     pub fn latest(&self) -> Option<(&str, Receipt)> {
-        if let Some(text) = self.delivered.as_deref() {
-            return Some((text, Receipt::Accepted));
-        }
-        let line = self.waiting.get(&self.latest)?;
-        (!line.pending).then_some((&line.text, Receipt::Sending))
+        let line = self.sent_line()?;
+        let receipt = if line.stage == Stage::Sending { Receipt::Sending } else { Receipt::Accepted };
+        Some((&line.text, receipt))
     }
 
-    fn notice_until(&mut self, now: f64, hidden: bool) -> f64 {
-        let late = self.late.as_ref().map_or(0., |(_, end)| *end);
-        match self.notice() {
-            Some((_, Receipt::Accepted)) if !hidden || now < late => return late,
-            Some((_, Receipt::Pending(_) | Receipt::Refused)) => {
-                self.late = None;
-                return f64::INFINITY;
+    fn deadlines(&mut self, now: f64, open: bool, sent_hidden: bool, notice_hidden: bool) -> [f64; 2] {
+        let upper = self.notice_line().map(|line| line.id);
+        for slot in &mut self.lines {
+            if let Some(line) = slot
+                && let Stage::Late(end) = line.stage
+                && now >= end
+                && (if Some(line.id) == upper { notice_hidden } else { sent_hidden })
+            {
+                *slot = None;
             }
-            _ => {}
         }
-        self.late = None;
-        0.
-    }
-
-    pub fn not_sent(&self) -> Option<&str> {
-        self.refused.front().map(String::as_str)
+        let sent = match self.sent_line().map(|line| line.stage) {
+            Some(Stage::Late(end)) => end,
+            Some(_) if !open => self.until,
+            _ => 0.,
+        };
+        let notice = match self.notice_line().map(|line| line.stage) {
+            Some(Stage::Late(end)) => end,
+            Some(_) => f64::INFINITY,
+            None => 0.,
+        };
+        [sent, notice]
     }
 
     fn retry(&mut self) -> Option<Field> {
-        self.refused.pop_front().map(|text| Field { caret: text.len(), anchor: text.len(), text, over_limit: false })
+        let line = self.lines.iter_mut().flatten().find(|line| line.stage == Stage::Refused)?;
+        line.stage = Stage::Recovered;
+        Some(Field { recovery: Some(line.id), caret: line.text.len(), anchor: line.text.len(), text: line.text.clone(), over_limit: false })
     }
 }
 
@@ -306,7 +361,7 @@ struct Press {
 enum Target {
     Stop,
     Send,
-    Recover,
+    Recover(u64),
     Repeat(u64),
     Bar,
 }
@@ -418,9 +473,10 @@ impl Scene {
         if self.field.text.trim().is_empty() {
             return;
         }
-        let text = std::mem::take(&mut self.field).text;
-        self.events.push(self.outbox.send(text, now));
-        self.sent = Glide::at(0.);
+        if let Some(event) = self.outbox.send(std::mem::take(&mut self.field), now) {
+            self.events.push(event);
+            self.sent = Glide::at(0.);
+        }
         self.close_field();
     }
 
@@ -430,7 +486,7 @@ impl Scene {
             let dx = point.0 - point.0.clamp(left + radius, left + width - radius);
             if dx.hypot(point.1 - top - radius) <= radius {
                 return match self.outbox.notice()?.1 {
-                    Receipt::Refused => Some(Target::Recover),
+                    Receipt::Refused(id) => Some(Target::Recover(id)),
                     Receipt::Pending(id) => Some(Target::Repeat(id)),
                     _ => None,
                 };
@@ -461,7 +517,11 @@ impl Scene {
                 Target::Stop => self.stop_ink.target = 0.,
                 Target::Send => self.submit(now),
                 Target::Bar => self.open_field(false),
-                Target::Recover => self.open_field(true),
+                Target::Recover(id) => {
+                    if matches!(self.outbox.notice(), Some((_, Receipt::Refused(current))) if current == id) {
+                        self.open_field(true);
+                    }
+                }
                 Target::Repeat(id) => {
                     if let Some(event) = self.outbox.repeat(id) {
                         self.events.push(event);
@@ -619,8 +679,8 @@ impl Scene {
         };
         let near = self.last_pointer.is_some_and(|p| (p.0 - self.x.value - 220.).abs() < 290. && (p.1 - self.y.value - 22.).abs() < 92.);
         self.glow.target = if self.open || near || self.press.is_some() { 1. } else { 0. };
-        self.sent.target = if !self.open && self.outbox.latest().is_some() && now < self.outbox.until { 1. } else { 0. };
-        let notice_until = self.outbox.notice_until(now, self.notice.value == 0.);
+        let [sent_until, notice_until] = self.outbox.deadlines(now, self.open, self.sent.value == 0., self.notice.value == 0.);
+        self.sent.target = if now < sent_until { 1. } else { 0. };
         self.notice.target = if now < notice_until { 1. } else { 0. };
         let mut running = self.notice.advance(dt, 30.)
             | self.glow.advance(dt, 19.)
@@ -633,7 +693,7 @@ impl Scene {
         if running {
             return Some(1. / 120.);
         }
-        [self.outbox.until, notice_until].into_iter().filter(|end| end.is_finite() && *end > now).map(|end| end - now).reduce(f64::min)
+        [sent_until, notice_until].into_iter().filter(|end| end.is_finite() && *end > now).map(|end| end - now).reduce(f64::min)
     }
 }
 

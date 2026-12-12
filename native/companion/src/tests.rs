@@ -211,7 +211,7 @@ fn a_refusal_after_leaving_never_takes_the_next_key() {
     s.request(Request::Refused { id: 1 }, 0.3);
     assert!(!s.input(true, Input::Key(Key::Text("for the other app".into())), 0.4));
     assert!(!s.open && s.events.is_empty());
-    assert_eq!(s.outbox.not_sent(), Some("  a💬 b  "));
+    assert_eq!(s.outbox.notice(), Some(("  a💬 b  ", Receipt::Refused(1))));
     s.request(Request::Refused { id: 1 }, 0.5);
     enter(&mut s, "", 0.6);
     assert_eq!(s.field.text, "  a💬 b  ");
@@ -244,7 +244,7 @@ fn two_sends_keep_independent_receipts_in_either_order() {
         }
         assert!(!s.open);
         assert_eq!(s.outbox.latest(), Some(("second", Receipt::Accepted)));
-        assert_eq!(s.outbox.not_sent(), Some("first"));
+        assert_eq!(s.outbox.notice(), Some(("first", Receipt::Refused(1))));
         enter(&mut s, "", 0.4);
         assert_eq!(s.field.text, "first");
     }
@@ -291,7 +291,7 @@ fn each_refused_bubble_can_be_recovered_once_by_press() {
             s.request(Request::Refused { id }, 0.3);
         }
         for (i, expected) in ["two", "one"].into_iter().enumerate() {
-            assert_eq!(s.outbox.not_sent(), Some(expected));
+            assert_eq!(s.outbox.notice(), Some((expected, Receipt::Refused(2 - i as u64))));
             let now = 1. + i as f64;
             for t in 0..14 {
                 s.advance(now + f64::from(t) * 0.032, 0.);
@@ -312,7 +312,7 @@ fn each_refused_bubble_can_be_recovered_once_by_press() {
             assert_eq!(s.field.text, expected);
             s.input(true, Input::Key(Key::Send), now + 0.8);
         }
-        assert!(s.outbox.not_sent().is_none());
+        assert!(!matches!(s.outbox.notice(), Some((_, Receipt::Refused(_)))));
     });
 }
 
@@ -416,13 +416,13 @@ fn pending_is_neither_a_tick_nor_a_refusal() {
     let mut s = scene();
     submit(&mut s, "same", 0.1);
     assert!(s.request(Request::Pending { id: 1 }, 0.2));
-    assert!(s.outbox.not_sent().is_none());
+    assert!(!matches!(s.outbox.notice(), Some((_, Receipt::Refused(_)))));
     s.request(Request::Accepted { id: 1 }, 0.3);
     assert_eq!(s.outbox.latest(), Some(("same", Receipt::Accepted)));
     submit(&mut s, "same", 0.4);
     s.request(Request::Pending { id: 2 }, 0.5);
     s.request(Request::Refused { id: 2 }, 0.6);
-    assert_eq!(s.outbox.not_sent(), Some("same"));
+    assert_eq!(s.outbox.notice(), Some(("same", Receipt::Refused(2))));
     assert!(!s.open);
 }
 
@@ -443,7 +443,7 @@ fn a_late_confirmation_never_displaces_a_newer_send() {
             s.request(Request::Accepted { id: 2 }, 0.6);
         }
         assert_eq!(s.outbox.latest(), Some(("second", Receipt::Accepted)));
-        assert!(!s.open && s.outbox.not_sent().is_none());
+        assert!(!s.open && !matches!(s.outbox.notice(), Some((_, Receipt::Refused(_)))));
         platform::frame(|| {
             for i in 0..20 {
                 s.advance(0.61 + f64::from(i) * 0.032, 0.);
@@ -508,5 +508,186 @@ fn a_display_change_ends_input_and_prevents_another_frame() {
         assert_eq!(s.field.text, "draft");
         assert!(!s.request(Request::Lines { items: vec![Line { mine: false, text: "too late".into() }] }, 0.3));
         assert!(s.lines.is_empty());
+    }
+}
+
+#[test]
+fn confirmation_after_refusal_replaces_only_that_notice() {
+    platform::frame(|| {
+        let mut s = scene();
+        submit(&mut s, "original", 0.1);
+        s.request(Request::Pending { id: 1 }, 0.2);
+        submit(&mut s, "newer", 0.3);
+        s.request(Request::Refused { id: 1 }, 0.4);
+        s.request(Request::Accepted { id: 2 }, 0.5);
+        for i in 0..16 {
+            s.advance(0.51 + i as f64 * 0.03, 0.);
+        }
+        paint::draw(&mut s, 1.);
+        assert!(s.retry_area.is_some());
+        assert_eq!(s.outbox.notice(), Some(("original", Receipt::Refused(1))));
+        s.request(Request::Accepted { id: 1 }, 1.1);
+        s.request(Request::Refused { id: 1 }, 1.2);
+        paint::draw(&mut s, 1.3);
+        assert_eq!(s.outbox.latest(), Some(("newer", Receipt::Accepted)));
+        assert_eq!(s.outbox.notice(), Some(("original", Receipt::Accepted)));
+        assert!(s.retry_area.is_none() && !s.open);
+        enter(&mut s, "", 1.4);
+        assert!(s.field.text.is_empty());
+    });
+}
+
+#[test]
+fn confirmation_after_refusal_preserves_a_live_selection() {
+    let mut s = scene();
+    submit(&mut s, "sent", 0.1);
+    enter(&mut s, "draft", 0.2);
+    s.input(true, Input::Key(Key::Move(Action::Left, true)), 0.3);
+    s.request(Request::Refused { id: 1 }, 0.4);
+    s.request(Request::Accepted { id: 1 }, 0.5);
+    assert_eq!(s.outbox.notice(), Some(("sent", Receipt::Accepted)));
+    assert!(s.open && s.field.text == "draft" && s.field.selection() == (4..5));
+    assert!(!matches!(s.outbox.notice(), Some((_, Receipt::Refused(_)))));
+}
+
+#[test]
+fn confirmation_after_refusal_cancels_only_the_matching_press() {
+    platform::frame(|| {
+        let mut s = scene();
+        submit(&mut s, "one", 0.1);
+        submit(&mut s, "two", 0.2);
+        for id in [1, 2] {
+            s.request(Request::Refused { id }, 0.3);
+        }
+        for i in 0..16 {
+            s.advance(0.31 + i as f64 * 0.03, 0.);
+        }
+        paint::draw(&mut s, 0.9);
+        let [x, y, w, h] = s.retry_area.unwrap();
+        let point = Point(x + w / 2., y + h / 2.);
+        s.input(true, Input::Down(point), 1.);
+        s.request(Request::Accepted { id: 1 }, 1.1);
+        s.input(true, Input::Up(point), 1.2);
+        assert!(!s.open && s.field.text.is_empty());
+        assert_eq!(s.outbox.notice(), Some(("two", Receipt::Refused(2))));
+        enter(&mut s, "", 1.3);
+        assert_eq!(s.field.text, "two");
+    });
+}
+
+#[test]
+fn untouched_recovery_keeps_its_id_but_an_edit_breaks_the_tie() {
+    for edited in [false, true] {
+        let mut s = scene();
+        submit(&mut s, "same", 0.1);
+        s.request(Request::Refused { id: 1 }, 0.2);
+        enter(&mut s, "", 0.3);
+        s.input(true, Input::Key(Key::All), 0.4);
+        if edited {
+            s.input(true, Input::Key(Key::Text("same".into())), 0.5);
+        } else {
+            s.input(true, Input::Key(Key::TooLong), 0.5);
+        }
+        s.events.clear();
+        s.input(true, Input::Key(Key::Send), 0.6);
+        let expected = if edited { 2 } else { 1 };
+        assert!(matches!(&s.events[..], [Event::Send { id, text }] if *id == expected && text == "same"));
+        s.request(Request::Accepted { id: expected }, 0.7);
+        assert_eq!(s.outbox.latest(), Some(("same", Receipt::Accepted)));
+        submit(&mut s, "same", 0.8);
+        assert!(matches!(s.events.last(), Some(Event::Send { id, .. }) if *id == expected + 1));
+    }
+}
+
+#[test]
+fn an_accepted_recovery_preserves_the_selection_and_does_not_send_twice() {
+    for edit in [false, true] {
+        let mut s = scene();
+        submit(&mut s, "old", 0.1);
+        s.request(Request::Refused { id: 1 }, 0.2);
+        enter(&mut s, "", 0.3);
+        s.input(true, Input::Key(Key::Move(Action::Left, true)), 0.4);
+        s.request(Request::Accepted { id: 1 }, 0.5);
+        assert!(s.open && s.field.text == "old" && s.field.selection() == (2..3));
+        assert_eq!(s.outbox.notice(), Some(("old", Receipt::Accepted)));
+        s.events.clear();
+        if edit {
+            s.input(true, Input::Key(Key::Text("ive".into())), 0.6);
+        }
+        s.input(true, Input::Key(Key::Send), 0.7);
+        assert!(!s.open);
+        if edit {
+            assert!(matches!(&s.events[..], [Event::Send { id: 2, text }] if text == "olive"));
+        } else {
+            assert!(s.events.is_empty());
+        }
+    }
+}
+
+#[test]
+fn an_edited_recovery_keeps_the_old_receipt_but_sends_only_a_new_id() {
+    let mut s = scene();
+    submit(&mut s, "word", 0.1);
+    s.request(Request::Refused { id: 1 }, 0.2);
+    enter(&mut s, "", 0.3);
+    s.input(true, Input::Key(Key::Move(Action::Left, true)), 0.4);
+    s.input(true, Input::Key(Key::Text("k".into())), 0.5);
+    s.input(true, Input::Key(Key::Move(Action::Left, false)), 0.6);
+    s.events.clear();
+    s.request(Request::Accepted { id: 1 }, 0.7);
+    assert_eq!(s.outbox.notice(), Some(("word", Receipt::Accepted)));
+    assert!(s.open && s.field.text == "work" && s.field.selection() == (3..3));
+    assert_eq!(s.field.caret, 3);
+    assert!(s.events.is_empty());
+    s.input(true, Input::Key(Key::Send), 0.8);
+    assert!(matches!(&s.events[..], [Event::Send { id: 2, text }] if text == "work"));
+    for i in 0..20 {
+        s.advance(0.81 + f64::from(i) * 0.03, 0.);
+    }
+    s.request(Request::Accepted { id: 1 }, 2.3);
+    for i in 0..26 {
+        s.advance(2.5 + f64::from(i) * 0.03, 0.);
+    }
+    assert!(s.outbox.notice().is_none());
+    assert_eq!(s.outbox.latest(), Some(("work", Receipt::Sending)));
+}
+
+#[test]
+fn the_third_fresh_id_retires_the_first_even_if_it_is_pending() {
+    for pending in [false, true] {
+        let mut s = scene();
+        submit(&mut s, "first", 0.1);
+        if pending {
+            s.request(Request::Pending { id: 1 }, 0.2);
+        }
+        submit(&mut s, "second", 0.3);
+        submit(&mut s, "third", 0.4);
+        assert!(s.outbox.notice().is_none());
+        s.request(Request::Refused { id: 1 }, 0.5);
+        s.request(Request::Accepted { id: 1 }, 0.6);
+        assert!(s.outbox.notice().is_none());
+        s.request(Request::Pending { id: 2 }, 0.7);
+        assert_eq!(s.outbox.notice(), Some(("second", Receipt::Pending(2))));
+        assert_eq!(s.outbox.latest(), Some(("third", Receipt::Sending)));
+    }
+}
+
+#[test]
+fn a_second_notice_cannot_hide_the_first_lines_late_tick() {
+    for pending in [false, true] {
+        let mut s = scene();
+        submit(&mut s, "first", 0.1);
+        submit(&mut s, "second", 0.2);
+        s.request(Request::Refused { id: 1 }, 0.3);
+        s.request(if pending { Request::Pending { id: 2 } } else { Request::Refused { id: 2 } }, 0.4);
+        s.request(Request::Accepted { id: 1 }, 0.5);
+        assert_eq!(s.outbox.latest(), Some(("first", Receipt::Accepted)));
+        let next = if pending { Receipt::Pending(2) } else { Receipt::Refused(2) };
+        assert_eq!(s.outbox.notice(), Some(("second", next)));
+        for i in 0..100 {
+            s.advance(0.51 + i as f64 * 0.03, 0.);
+        }
+        assert!(s.outbox.latest().is_none());
+        assert_eq!(s.outbox.notice(), Some(("second", next)));
     }
 }

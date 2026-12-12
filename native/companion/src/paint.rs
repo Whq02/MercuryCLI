@@ -115,7 +115,7 @@ impl Painting {
 
     fn bubble(&mut self, (words, receipt): (&str, Receipt), y: f64, alpha: f64) -> Option<[f64; 4]> {
         let hint = match receipt {
-            Receipt::Refused => Some(("Not sent", Face::Failure)),
+            Receipt::Refused(_) => Some(("Not sent", Face::Failure)),
             Receipt::Pending(_) => Some(("Not confirmed", Face::Strong)),
             Receipt::Accepted | Receipt::Sending => None,
         };
