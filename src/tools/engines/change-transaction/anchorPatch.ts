@@ -192,7 +192,7 @@ function patchBounds(rawLines: string[], warnings: AnchorPatchWarning[]): { star
 
 export function parseAnchorPatch(patchText: string): AnchorPatchParseResult {
   const warnings: AnchorPatchWarning[] = []
-  const rawLines = patchText.split('\n')
+  const rawLines = patchText.split(/\r?\n/)
   const bounds = patchBounds(rawLines, warnings)
   if ('ok' in bounds) return bounds
   const { startIdx, endIdx } = bounds

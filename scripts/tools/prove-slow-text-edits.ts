@@ -260,5 +260,24 @@ function check(label: string, ok: boolean, detail = ''): void {
   check('new files keep numbered data and verified echoes omit the displayed prefixes', !made?.refused && disk(fresh) === marker + 'data' && !changed?.refused && disk(echo) === 'b', `${made?.said} ${changed?.said}`)
 }
 
+const patchSettings = { ...settings, env: { MERCURY_ANCHOR_PATCH: '1' } }
+const patch = (patch: string) => ({ name: 'ChangeSet', input: { op: 'apply', patch } })
+const header = (path: string, read: ToolVerdict) => `file ${path} ${member(path, read).expected_anchor}`
+{
+  const single = file('single.txt', 'a\n')
+  const cut = file('cut.txt', '\nb\n')
+  const tail = file('blank-tail.txt', 'a\r\n')
+  const [, [replaced, moved, added]] = await toolVerdicts([
+    { calls: [load, read(single), read(cut), read(tail)] },
+    { calls: rounds => [
+      patch(`${header(single, rounds[0]![1]!)}\nreplace 1\n|`),
+      patch(`${header(cut, rounds[0]![2]!)}\ncut 1\npaste after 2`),
+      patch(`${header(tail, rounds[0]![3]!)}\r\ninsert 1\r\n| b\r\n|\r\n`),
+    ] },
+  ], patchSettings)
+  check('a bare patch row and a pasted blank line each occupy one line', disk(single) === '\n' && disk(cut) === 'b\n\n', `${replaced?.said} ${moved?.said}`)
+  check('a CRLF patch keeps its last blank body row', disk(tail) === 'a\r\nb\r\n\r\n', added?.said)
+}
+
 console.log(`text edits: ${failures} failed`)
 process.exit(failures ? 1 : 0)

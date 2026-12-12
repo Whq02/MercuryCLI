@@ -65,6 +65,10 @@ function sliceLines(content: string, start: number, end: number): string {
   return lines.slice(start - 1, end).join('\n')
 }
 
+function hunkBody(rows: string[] | string): string {
+  return (typeof rows === 'string' ? rows : rows.join('\n')) + '\n'
+}
+
 function spellRange(start: number, end: number): string {
   return start === end ? `${start}` : `${start}-${end}`
 }
@@ -190,7 +194,7 @@ export function lowerAnchorPatch(parse: AnchorPatchParse, owner: OwnerKey): Lowe
     for (const op of group.ops) {
       switch (op.kind) {
         case 'replace':
-          hunks.push({ lines: spellRange(op.range.start, op.range.end), replace: op.body.join('\n') })
+          hunks.push({ lines: spellRange(op.range.start, op.range.end), replace: hunkBody(op.body) })
           break
         case 'delete':
         case 'cut':
@@ -201,9 +205,9 @@ export function lowerAnchorPatch(parse: AnchorPatchParse, owner: OwnerKey): Lowe
             if (totalLines === 0) {
               return { ok: false, code: 'bad-target', message: `${group.path} is empty — the patch dialect edits existing lines; use Write` }
             }
-            hunks.push({ lines: `${totalLines}`, insert: 'after', replace: op.body.join('\n') })
+            hunks.push({ lines: `${totalLines}`, insert: 'after', replace: hunkBody(op.body) })
           } else {
-            hunks.push({ lines: `${op.after}`, insert: 'after', replace: op.body.join('\n') })
+            hunks.push({ lines: `${op.after}`, insert: 'after', replace: hunkBody(op.body) })
           }
           break
         }
@@ -212,7 +216,7 @@ export function lowerAnchorPatch(parse: AnchorPatchParse, owner: OwnerKey): Lowe
           if (totalLines === 0) {
             return { ok: false, code: 'bad-target', message: `${group.path} is empty — the patch dialect edits existing lines; use Write` }
           }
-          hunks.push({ lines: `${line}`, insert: 'before', replace: op.body.join('\n') })
+          hunks.push({ lines: `${line}`, insert: 'before', replace: hunkBody(op.body) })
           break
         }
         case 'replace-block':
@@ -229,9 +233,9 @@ export function lowerAnchorPatch(parse: AnchorPatchParse, owner: OwnerKey): Lowe
             `${op.kind} ${op.at} → lines ${resolved.startLine}-${resolved.endLine} (${resolved.kindLabel})`,
           )
           if (op.kind === 'replace-block') {
-            hunks.push({ lines: spellRange(resolved.startLine, resolved.endLine), replace: op.body.join('\n') })
+            hunks.push({ lines: spellRange(resolved.startLine, resolved.endLine), replace: hunkBody(op.body) })
           } else {
-            hunks.push({ lines: `${resolved.endLine}`, insert: 'after', replace: op.body.join('\n') })
+            hunks.push({ lines: `${resolved.endLine}`, insert: 'after', replace: hunkBody(op.body) })
           }
           break
         }
@@ -239,9 +243,9 @@ export function lowerAnchorPatch(parse: AnchorPatchParse, owner: OwnerKey): Lowe
           const body = registerBody(op.register, op.line)
           if ('ok' in body) return body
           if (op.placement.at === 'after') {
-            hunks.push({ lines: `${op.placement.line}`, insert: 'after', replace: body.content })
+            hunks.push({ lines: `${op.placement.line}`, insert: 'after', replace: hunkBody(body.content) })
           } else {
-            hunks.push({ lines: spellRange(op.placement.range.start, op.placement.range.end), replace: body.content })
+            hunks.push({ lines: spellRange(op.placement.range.start, op.placement.range.end), replace: hunkBody(body.content) })
           }
           break
         }
