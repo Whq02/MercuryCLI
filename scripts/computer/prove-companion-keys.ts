@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import type { DesktopDriver } from '../../src/integrations/desktop/driver.ts'
-import { barTookKeyAt, noteBarKeys } from '../../src/integrations/desktop/companionPresence.ts'
+import { BAR_REPORT_MS, barTookKeyAt, noteBarKeys } from '../../src/integrations/desktop/companionPresence.ts'
 import { COMPANION_KEY_MATCH_MS } from '../../src/integrations/desktop/companionWire.ts'
 import { waitForOperatorPause } from '../../src/tools/computer/operatorPause.ts'
 
@@ -90,6 +90,16 @@ console.log('the Computer tool waits for every reading no report of the bar clai
   const kept = barTookKeyAt(at, at + 5000)
   const gone = !barTookKeyAt(at, at + 5001)
   check('a time the bar reported is the bar\'s for five seconds and no longer, though nothing new has come since', kept && gone, `at 5000 ms ${kept} · at 5001 ms ${!gone}`)
+}
+{
+  const at = Date.now() - 30_000
+  const late = at + 40
+  noteBarKeys([at], at + BAR_REPORT_MS)
+  noteBarKeys([late], late + BAR_REPORT_MS + 1)
+  const reading = late + BAR_REPORT_MS + 50
+  const onTime = barTookKeyAt(at, reading)
+  const tooLate = barTookKeyAt(late, reading)
+  check(`a report at ${BAR_REPORT_MS} ms counts but one a millisecond later cannot claim a reading between polls`, onTime && !tooLate, `on time ${onTime} · late ${tooLate}`)
 }
 {
   const his = Date.now()

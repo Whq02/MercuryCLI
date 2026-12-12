@@ -7,7 +7,8 @@ class BarKeys {
   #times: number[] = []
 
   note(took: readonly number[], now: number): void {
-    this.#times = [...this.#kept(now), ...took.filter(at => now - at <= BAR_KEYS_KEPT_MS)]
+    const timely = took.filter(at => at <= now + COMPANION_KEY_MATCH_MS && now - at <= BAR_REPORT_MS)
+    this.#times = [...this.#kept(now), ...timely]
   }
 
   took(at: number, now: number): boolean {
