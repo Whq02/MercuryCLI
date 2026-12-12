@@ -77,6 +77,7 @@ export class TaskRoster {
   private readonly degradedSeats = new Map<string, string>()
   private readonly exitListeners = new Map<string, Set<() => void>>()
   private readonly firstLineListeners = new Map<string, Set<() => void>>()
+  private readonly stopping = new Set<Promise<void>>()
   private readonly endPart: EndPart
   private readonly lifePart: LifePart
   private readonly spawnPart: SpawnPart
@@ -260,9 +261,14 @@ export class TaskRoster {
       h.entry.state = 'settled'
       h.entry.outcome = 'killed'
       notifyListeners(this.exitListeners, short, false)
-      this.lifePart.completeIntentionalStop(short)
-      return true
+      h.done = this.lifePart.completeIntentionalStop(short)
     }
+    if (h.longLived && short.startsWith('concourse-w') && !this.stopping.has(h.done)) {
+      const done = h.done
+      this.stopping.add(done)
+      void done.then(() => this.stopping.delete(done))
+    }
+    if (respawnPending) return true
     h.entry.state = 'retiring'
     try {
       if (h.child) this.endPart.endChild(short, h, h.child, signal)
@@ -272,8 +278,9 @@ export class TaskRoster {
     return true
   }
 
-  askedSettled(): Promise<void> {
-    return this.endPart.askedSettled()
+  async askedSettled(): Promise<void> {
+    await this.endPart.askedSettled()
+    await Promise.all(this.stopping)
   }
 
   reapSettled(keepRecent = 0): void {

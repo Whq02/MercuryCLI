@@ -44,14 +44,15 @@ export class LifePart {
     })
   }
 
-  completeIntentionalStop(short: string): void {
+  async completeIntentionalStop(short: string): Promise<void> {
     if (!short.startsWith('concourse-w')) return
-    void import('../concourse-workers/concourseWorkers.js')
-      .then(async sup => {
-        sup.completeRequestedStop(short)
-        await sup.completeFencedRetirement(short)
-      })
-      .catch(e => console.error(`[daemon] ${short}: the stop was not stamped on its session record, which still reads stopping: ${errorMessage(e)}`))
+    try {
+      const sup = await import('../concourse-workers/concourseWorkers.js')
+      sup.completeRequestedStop(short)
+      await sup.completeFencedRetirement(short)
+    } catch (error) {
+      console.error(`[daemon] ${short}: the stop was not stamped on its session record, which still reads stopping: ${errorMessage(error)}`)
+    }
   }
 
   superviseChildLife(
@@ -60,6 +61,8 @@ export class LifePart {
     ll: LongLivedSeat,
     child: ChildProcess,
   ): void {
+    const done = Promise.withResolvers<void>()
+    h.done = done.promise
     let lifeSettled = false
     const generation = ll.spawnGeneration
     const handleCrash = (code: number | null, signal: NodeJS.Signals | null) => {
@@ -127,9 +130,10 @@ export class LifePart {
         h.entry.outcome = 'killed'
         this.needs.notifyExit(short)
         ledgerExit('killed')
-        this.completeIntentionalStop(short)
+        done.resolve(this.completeIntentionalStop(short))
         return
       }
+      done.resolve()
       if (ll.reconfiguring) {
         ll.reconfiguring = false
         ll.spec = { ...ll.spec, extraEnv: { ...(ll.spec.extraEnv ?? {}), ...flagPair('MERCURY_RUNNER_RESTART_REASON', 'settings') } }

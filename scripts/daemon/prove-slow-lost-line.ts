@@ -35,7 +35,7 @@ const SECOND_ASK = 'ASK-AND-STAND-UNTIL-THE-RUNNER-DIES'
 const CARRIED_WORDS = 'CARRIED-ACROSS-THE-CRASH'
 
 type Reply = { ok?: boolean; error?: string; outcome?: string; detail?: string; result?: { removed?: boolean }; sessionId?: string; door?: { state: 'open' | 'closed'; setUp?: string; stopped?: string[]; unanswered?: string[] } }
-type SessionRecord = { sessionId: string; workspaceId: string; pid?: number; phoneHold?: { at: number }; parkedAt?: number; parkReason?: string; lastDeliveryAt?: number; endedAt?: number; lastTurnSettledAt?: number }
+type SessionRecord = { sessionId: string; workspaceId: string; pid?: number; phoneHold?: { at: number }; parkedAt?: number; parkIntent?: { pid: number; by: string }; parkReason?: string; lastDeliveryAt?: number; endedAt?: number; lastTurnSettledAt?: number }
 type Watching = { readonly glass: DoorPhone; says(words: string, id: string): void }
 
 let failures = 0
@@ -64,12 +64,15 @@ try {
   writeFileSync(join(app, 'index.html'), '<!doctype html><title>the app</title>')
   seedFirstRun(home, [work])
   writeFileSync(join(home, 'settings.json'), JSON.stringify({ phone: { port, app } }))
+  const repeats = Number(process.argv.find(arg => arg.startsWith('--silent-closes='))?.split('=')[1] ?? 1)
+  if (!Number.isSafeInteger(repeats) || repeats < 1) throw new Error('--silent-closes needs a positive count')
+  const closes = ['silent', ...Array.from({ length: repeats }, (_, n) => `silent-${n + 1}`), 'unanswered', 'unpair']
   const fixture = await startFixtureApi(
     [
       { kind: 'text', text: 'AT-REST', whenSaid: AT_REST },
       { kind: 'text', text: 'DELIVERED-AT-THE-PARK', whenSaid: AT_RELEASE },
       { kind: 'text', text: 'DELIVERED-FROM-THE-WINDOW', whenSaid: WINDOW_RELEASE },
-      ...['silent', 'unanswered', 'unpair'].map((word): ScriptedTurn => ({ kind: 'text', text: `ready-${word}`, whenSaid: `prepare-${word}` })),
+      ...closes.map((word): ScriptedTurn => ({ kind: 'text', text: `ready-${word}`, whenSaid: `prepare-${word}` })),
       { kind: 'tool_use', name: 'Write', input: { file_path: join(work, 'asked-first.txt'), content: 'never\n' }, whenSaid: FIRST_ASK },
       { kind: 'text', text: 'RAN-IT-ONCE', whenSaid: LOST_WORDS },
       { kind: 'text', text: 'RAN-THE-LAST', whenSaid: AFTER_THE_CRASH },
@@ -299,7 +302,7 @@ try {
   const previous = plane().pid
   await verb({ op: 'shutdown' })
   await untilAsync(async () => !alive(previous) && !(await listens(port)), WAIT_MS, 50)
-  for (const action of ['silent', 'unanswered', 'unpair']) {
+  for (const action of closes) {
     const owner = spawn(process.execPath, ['-e', 'process.stdin.resume()'], { stdio: ['pipe', 'ignore', 'ignore'] })
     const gone = once(owner, 'exit')
     let suspended: number | undefined
@@ -324,13 +327,21 @@ try {
       }
       owner.kill()
       await gone
-      const close = await verb(action === 'unpair' ? { op: 'phone-door', do: 'unpair', device: 'proof-phone' } : { op: 'phone-door', do: 'close' })
+      const closing = verb(action === 'unpair' ? { op: 'phone-door', do: 'unpair', device: 'proof-phone' } : { op: 'phone-door', do: 'close' })
+      const delayed = action.startsWith('silent-')
+      if (delayed && await untilAsync(() => record()?.parkIntent?.pid === pid && alive(pid), WAIT_MS, 1)) {
+        process.kill(pid, 'SIGSTOP')
+        suspended = pid
+      }
+      const close = await closing
+      const leftFirst = delayed && (suspended === undefined || await untilAsync(() => !alive(keeper) || !alive(pid), 750, 10))
       if (suspended !== undefined && alive(suspended)) process.kill(suspended, 'SIGCONT')
       suspended = undefined
-      const stopped = await untilAsync(() => !alive(pid) && record()?.parkedAt !== undefined, WAIT_MS, 25)
-      const left = await untilAsync(async () => !alive(keeper) && !(await listens(port)), WAIT_MS, 25)
+      const left = await untilAsync(async () => !alive(keeper) && !alive(pid) && !(await listens(port)), WAIT_MS, 25)
+      const final = record()
+      const stopped = final?.parkedAt !== undefined && final.parkIntent === undefined
       const onceOnly = action === 'unpair' ? close.result?.removed === true : close.door?.state === 'closed' && !close.door.stopped?.length && (close.door.unanswered?.length ?? 0) === Number(action === 'unanswered')
-      check(`last phone ${action}: a chat at rest parks in silence and a chat that cannot answer is named once`, ready !== undefined && settled && stopped && left && onceOnly, j({ ready: ready?.n, settled, stopped, left, close, reason: record()?.parkReason }))
+      check(`last phone ${action}: a chat at rest parks in silence and a chat that cannot answer is named once`, ready !== undefined && settled && stopped && left && !leftFirst && onceOnly, j({ ready: ready?.n, settled, stopped, left, leftFirst, close, pid, parkedAt: final?.parkedAt, intent: final?.parkIntent, reason: final?.parkReason }))
       over.glass.hangUp()
     } finally {
       if (suspended !== undefined && alive(suspended)) process.kill(suspended, 'SIGCONT')
