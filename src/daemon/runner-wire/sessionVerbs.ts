@@ -132,7 +132,12 @@ const permissionRequestParamsShape = (k: RunnerSchemaKit) =>
     reason_detail: k.z.unknown().optional(),
     agent_id: k.z.string().optional(),
     mode: k.permissionMode().optional(),
+    request_id: k.z.string().optional(),
+    virtual: k.z.literal(true).optional(),
   })
+
+export const ASK_LEFT_BY_TIMEOUT = 'timeout'
+export const ASK_LEFT_BY_NOBODY = 'nobody'
 
 const permissionAnswerShape = (k: RunnerSchemaKit) =>
   k.z.discriminatedUnion('outcome', [
@@ -140,11 +145,13 @@ const permissionAnswerShape = (k: RunnerSchemaKit) =>
       outcome: k.z.literal('allow'),
       input: k.z.record(k.z.string(), k.z.unknown()).optional(),
       rules: k.z.array(k.permissionUpdate()).optional(),
+      by: k.z.string().optional(),
     }),
     k.z.object({
       outcome: k.z.literal('deny'),
       message: k.z.string().optional(),
       stop: k.z.boolean().optional(),
+      by: k.z.string().optional(),
     }),
   ])
 

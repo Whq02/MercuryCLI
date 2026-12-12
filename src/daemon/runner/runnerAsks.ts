@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Capabilities, ElicitationAnswer, ElicitationRequestParams, PermissionAnswer, PermissionRequestParams } from '../runner-wire/methods.js'
-import { SESSION_VERBS } from '../runner-wire/sessionVerbs.js'
+import { ASK_LEFT_BY_NOBODY, ASK_LEFT_BY_TIMEOUT, SESSION_VERBS } from '../runner-wire/sessionVerbs.js'
 import type { Peer } from '../runner-wire/peer.js'
 import { PeerClosed } from '../runner-wire/peer.js'
 import type { ElicitResult } from '../../integrations/mcp-shapes/sdk.js'
@@ -22,6 +22,8 @@ import { resolveShellCwd } from '../../platform/shell/shellExec.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 import { isOneOf } from '../../platform/primitives/isOneOf.js'
+import { recordAskRow } from '../../sessions/transcripts/writer.js'
+import type { AskRowFields } from '../../engine/rows/storage.js'
 
 const DOOR_CLOSED_CAUSE = 'the host closed the runner door while the ask was pending'
 
@@ -43,6 +45,15 @@ class AskAborted extends Error {
 type ToolAskParams = PermissionRequestParams
 
 type AskAnswer = PermissionAnswer & { unanswered?: true; rechecked?: PermissionDecision }
+type AskLeft = Pick<Extract<AskRowFields, { step: 'left' }>, 'how' | 'allow' | 'by'>
+
+function leftAs(answer: AskAnswer): AskLeft {
+  const allow = answer.outcome === 'allow'
+  if (answer.rechecked !== undefined) return { how: 'answered', allow: true, by: 'rule' }
+  if (answer.by === ASK_LEFT_BY_TIMEOUT) return { how: 'expired', allow }
+  if (answer.by === ASK_LEFT_BY_NOBODY || answer.unanswered === true) return { how: 'withdrawn', allow }
+  return { how: 'answered', allow, ...(answer.by !== undefined ? { by: answer.by } : {}) }
+}
 type AskOptions = { signal?: AbortSignal; key: string; recheck?: () => Promise<PermissionDecision | undefined> }
 
 interface AskChannel {
@@ -140,6 +151,9 @@ function createHostCanUseTool(channel: AskChannel): CanUseToolFn {
     let awayTimer: ReturnType<typeof setTimeout> | undefined
     let away = false
     let askLimit = 0
+    let raised = false
+    let left: AskLeft = { how: 'withdrawn', allow: false }
+    const named = toolUseContext.agentId === undefined && assistantMessage.isVirtual !== true
     const forwardParentAbort = (): void => requestController.abort()
     parentSignal.addEventListener('abort', forwardParentAbort, { once: true })
     try {
@@ -183,6 +197,8 @@ function createHostCanUseTool(channel: AskChannel): CanUseToolFn {
         ...(reasonDetail !== undefined ? { reason_detail: reasonDetail } : {}),
         ...(toolUseContext.agentId !== undefined ? { agent_id: toolUseContext.agentId } : {}),
         ...(wireMode !== undefined ? { mode: wireMode } : {}),
+        ...(named ? { request_id: key } : {}),
+        ...(assistantMessage.isVirtual === true ? { virtual: true as const } : {}),
       }
       const requestPromise = channel.askPermission(params, {
         signal: requestController.signal,
@@ -193,6 +209,8 @@ function createHostCanUseTool(channel: AskChannel): CanUseToolFn {
           return toolUseContext.getAppState().toolPermissionContext === context ? fresh : undefined
         },
       })
+      raised = named
+      if (named) void recordAskRow({ step: 'raised', requestId: key, callId: toolUseID, tool: tool.name, ...(askLimit > 0 ? { expires: new Date(Date.now() + askLimit).toISOString() } : {}) })
       if (askLimit > 0) {
         awayTimer = startTimeout(() => {
           away = true
@@ -205,9 +223,13 @@ function createHostCanUseTool(channel: AskChannel): CanUseToolFn {
         requestPromise.then(answer => ({ source: 'host' as const, answer })),
       ])
 
-      if (away) return decisionOfAnswer({ outcome: 'deny', message: unansweredAskRefusal(tool.name, askLimit), unanswered: true }, tool as Tool, input, toolUseContext)
+      if (away) {
+        left = { how: 'expired', allow: false }
+        return decisionOfAnswer({ outcome: 'deny', message: unansweredAskRefusal(tool.name, askLimit), unanswered: true }, tool as Tool, input, toolUseContext)
+      }
       if (raceOutcome.source === 'hook' && raceOutcome.decision) {
         const asked = raceOutcome.decision
+        left = { how: 'answered', allow: asked.answer.block === undefined && asked.answer.stop === undefined, by: 'hook' }
         const hookNames = asked.outcomes.map(outcome => outcome.name).join(', ')
         requestController.abort()
         requestPromise.catch(passedOver)
@@ -239,11 +261,15 @@ function createHostCanUseTool(channel: AskChannel): CanUseToolFn {
       }
 
       const answer = raceOutcome.source === 'host' ? raceOutcome.answer : await requestPromise
+      left = leftAs(answer)
       return answer.rechecked ?? await readAnsweredInput(decisionOfAnswer(answer, tool as Tool, input, toolUseContext, () => {
         void channel.recheckPendingPermissionRequests()
       }), tool as Tool, input, toolUseContext)
     } catch (error) {
-      if (away) return decisionOfAnswer({ outcome: 'deny', message: unansweredAskRefusal(tool.name, askLimit), unanswered: true }, tool as Tool, input, toolUseContext)
+      if (away) {
+        left = { how: 'expired', allow: false }
+        return decisionOfAnswer({ outcome: 'deny', message: unansweredAskRefusal(tool.name, askLimit), unanswered: true }, tool as Tool, input, toolUseContext)
+      }
       const holderLeft = parentSignal.aborted ? holderLeftOf(turnCutOf(parentSignal.reason)) : null
       if (holderLeft !== null) return decisionOfAnswer({ outcome: 'deny', message: holderLeftUnanswered(holderLeft), unanswered: true }, tool as Tool, input, toolUseContext)
       const unanswered = parentSignal.aborted ? unansweredAskCause(parentSignal.reason) : undefined
@@ -258,6 +284,7 @@ function createHostCanUseTool(channel: AskChannel): CanUseToolFn {
     } finally {
       if (awayTimer !== undefined) stopTimeout(awayTimer)
       parentSignal.removeEventListener('abort', forwardParentAbort)
+      if (raised) void recordAskRow({ step: 'left', requestId: key, callId: toolUseID, ...left })
     }
   }
   return canUseTool

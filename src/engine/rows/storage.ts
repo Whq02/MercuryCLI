@@ -81,7 +81,12 @@ type StoragePayloads = {
   'queue-operation': Omit<QueueOperationMessage, 'type'>
   'turn-start': SessionField<'turnId', string>
   'turn-end': SessionField<'turnId', string> & { status: string }
+  ask: AskRowFields & { sessionId: UUID }
 }
+
+export type AskRowFields =
+  | { step: 'raised'; requestId: string; callId: string; tool: string; expires?: string }
+  | { step: 'left'; requestId: string; callId: string; how: 'answered' | 'expired' | 'withdrawn'; allow: boolean; by?: string }
 
 type StorageRows = {
   [K in keyof StoragePayloads]: { type: K } & StoragePayloads[K]
@@ -129,6 +134,7 @@ const STORAGE_ROWS = {
   'queue-operation': { write: 'append', fold: 'none' },
   'turn-start': { write: 'append', fold: 'metadata' },
   'turn-end': { write: 'append', fold: 'metadata' },
+  ask: { write: 'append', fold: 'none' },
 } as const satisfies Record<StorageRowKind, StorageRowPolicy>
 
 export function storageRowPolicy(kind: string): StorageRowPolicy | undefined {

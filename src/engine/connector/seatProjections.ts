@@ -146,6 +146,8 @@ export interface SessionAskProjectionV1 {
   agentId?: string
   askedAt: number
   limitMs?: number
+  named?: true
+  virtual?: true
 }
 
 export interface SessionCloudSeatAskProjectionV1 {

@@ -19,6 +19,8 @@ import {
 import { CLOUD_SEAT_NO_SCREEN_REFUSAL } from '../../commands/cloud/seatAsk.js'
 import type { PermissionUpdate } from '../../permissions/rules/permissions.js'
 import type { CloudSeatAskParams, CloudSeatAskResult, PermissionAnswer, PermissionRequestParams } from '../runner-wire/methods.js'
+import { ASK_LEFT_BY_NOBODY, ASK_LEFT_BY_TIMEOUT } from '../runner-wire/sessionVerbs.js'
+import { UUID_REGEX } from '../../platform/primitives/uuid.js'
 import type { HeldAsk } from '../runner-link/runnerConnection.js'
 import {
   DENIAL_WORKAROUND_GUIDANCE,
@@ -136,6 +138,8 @@ interface PendingAsk {
   settle?: (answer: PermissionAnswer) => void
   local?: 'git-init'
   heldUnknown?: true
+  named?: true
+  virtual?: true
 }
 
 interface PendingCloudSeatAsk {
@@ -256,6 +260,8 @@ function publishAsksFor(sessionId: string, dir?: string, left: readonly SessionA
       ...(a.agentId !== undefined ? { agentId: a.agentId } : {}),
       askedAt: a.askedAt ?? Date.now(),
       ...(a.agentId !== undefined && a.limitMs !== undefined && a.limitMs > 0 ? { limitMs: a.limitMs } : {}),
+      ...(a.named === true ? { named: true as const } : {}),
+      ...(a.virtual === true ? { virtual: true as const } : {}),
     })
   }
   const cloudSeatAsks: SessionCloudSeatAskProjectionV1[] = []
@@ -299,7 +305,7 @@ function settleUnanswered(
   pending.delete(requestId)
   ask.deadline?.cancel()
   publishAsksFor(ask.sessionId, undefined, [{ requestId, how: 'expired', at: Date.now() }])
-  ask.settle?.({ outcome: 'deny', message: expiredAskDenialMessage(ask.toolName, limitMs, cause) })
+  ask.settle?.({ outcome: 'deny', message: expiredAskDenialMessage(ask.toolName, limitMs, cause), by: cause === 'expired' ? ASK_LEFT_BY_TIMEOUT : ASK_LEFT_BY_NOBODY })
   const waited = ask.askedAt !== undefined ? formatLimit(Date.now() - ask.askedAt) : 'an unknown time'
   console.error(`[daemon] permission ask ${requestId} (${ask.toolName} for ${ask.workerId}) ${cause} after ${waited} — the runner was told`)
   void settleAskObligation(ask, {
@@ -325,7 +331,7 @@ function denyUnattended(
   }).catch(err => {
     logForDebugging(`[daemon] unattended-ask receipt write failed: ${err}`)
   })
-  return { outcome: 'deny', message: unattendedAskDenialMessage(toolName) }
+  return { outcome: 'deny', message: unattendedAskDenialMessage(toolName), by: ASK_LEFT_BY_NOBODY }
 }
 
 function judgeAsksHeldUnknown(verdict: OperatorClientPresence, dir?: string): boolean {
@@ -345,7 +351,7 @@ function judgeAsksHeldUnknown(verdict: OperatorClientPresence, dir?: string): bo
     pending.delete(requestId)
     ask.deadline?.cancel()
     console.error(`[daemon] permission ask ${requestId} (${ask.toolName} for ${ask.workerId}) denied — ${NO_CLIENT_ATTACHED_CAUSE}, known only after it was asked`)
-    ask.settle?.({ outcome: 'deny', message: unattendedAskDenialMessage(ask.toolName) })
+    ask.settle?.({ outcome: 'deny', message: unattendedAskDenialMessage(ask.toolName), by: ASK_LEFT_BY_NOBODY })
     void settleAskObligation(ask, { kind: 'withdrawn', by: `daemon: denied — ${NO_CLIENT_ATTACHED_CAUSE}` })
     leftOf(ask.sessionId).push({ requestId, how: 'withdrawn', at: Date.now() })
   }
@@ -376,13 +382,19 @@ export function holdWorkerAsk(
   const toolName = params.tool_name
   if (!short.startsWith('concourse-w')) {
     console.error(`[daemon] permission ask (${toolName} for ${short}) denied at once — ${NO_SEAT_OWNER_CAUSE}`)
-    return answered({ outcome: 'deny', message: UNANSWERED_ASK_REJECT_MESSAGE(toolName, NO_SEAT_OWNER_CAUSE) })
+    return answered({ outcome: 'deny', message: UNANSWERED_ASK_REJECT_MESSAGE(toolName, NO_SEAT_OWNER_CAUSE), by: ASK_LEFT_BY_NOBODY })
   }
   const rec = readSessionWorkers(dir)[short]
   if (!rec || rec.endedAt !== undefined) {
-    return answered({ outcome: 'deny', message: UNANSWERED_ASK_REJECT_MESSAGE(toolName, 'the session this seat served has ended') })
+    return answered({ outcome: 'deny', message: UNANSWERED_ASK_REJECT_MESSAGE(toolName, 'the session this seat served has ended'), by: ASK_LEFT_BY_NOBODY })
   }
-  const requestId = randomUUID()
+  const named = params.request_id
+  if (named !== undefined && (!UUID_REGEX.test(named) || pending.has(named))) {
+    const cause = pending.has(named) ? `another ask already stands under the id ${named}` : `its id ${named.slice(0, 40)} is not an ask id`
+    console.error(`[daemon] permission ask (${toolName} for ${short}) refused at once — ${cause}`)
+    return answered({ outcome: 'deny', message: UNANSWERED_ASK_REJECT_MESSAGE(toolName, cause), by: ASK_LEFT_BY_NOBODY })
+  }
+  const requestId = named ?? randomUUID()
   const stood = heldByThePhone(rec) ? 'held' : presence(dir)
   if (stood === 'absent') return answered(denyUnattended(requestId, short, rec, toolName))
   if (pending.size >= MAX_PENDING) {
@@ -415,6 +427,8 @@ export function holdWorkerAsk(
     askedAt: Date.now(),
     limitMs,
     ...(stood === 'unknown' ? { heldUnknown: true as const } : {}),
+    ...(named !== undefined ? { named: true as const } : {}),
+    ...(params.virtual === true ? { virtual: true as const } : {}),
   }
   const answer = new Promise<PermissionAnswer>(resolve => {
     ask.settle = resolve
@@ -622,8 +636,8 @@ export function answerPermissionAsk(
   ask.deadline?.cancel()
   ask.settle(
     allow
-      ? { outcome: 'allow', ...(updatedInput !== undefined ? { input: updatedInput } : {}), ...(updatedPermissions !== undefined ? { rules: updatedPermissions } : {}) }
-      : { outcome: 'deny', message: denial, ...(answer?.interrupt === true ? { stop: true } : {}) },
+      ? { outcome: 'allow', ...(updatedInput !== undefined ? { input: updatedInput } : {}), ...(updatedPermissions !== undefined ? { rules: updatedPermissions } : {}), by }
+      : { outcome: 'deny', message: denial, ...(answer?.interrupt === true ? { stop: true } : {}), by },
   )
   publishAsksFor(ask.sessionId, undefined, [{ requestId, how: 'answered', at: Date.now(), by, allow, ...(feedback ? { message: feedback } : {}) }])
   void settleAskObligation(ask, { kind: 'answered', by })

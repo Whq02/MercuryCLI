@@ -13,7 +13,7 @@ import type {
 } from './transcriptEntries.js'
 import type { Message } from '../../engine/message-shapes/message.js'
 import { isFoldBoundaryMessage } from '../../engine/message-shapes/systemMessages.js'
-import { storageRowPolicy } from '../../engine/rows/storage.js'
+import { storageRowPolicy, type AskRowFields } from '../../engine/rows/storage.js'
 import { SessionMeta, SESSION_META_COMPAT_FIELDS } from './sessionMeta.js'
 import { readTranscriptRecordIds, readTranscriptTailSync } from './transcriptReader.js'
 import type { QueueOperationMessage } from '../../screen/composer/input-core/messageQueueTypes.js'
@@ -278,6 +278,10 @@ export async function recordTurnStart(turnId: string): Promise<void> {
 
 export async function recordTurnEnd(turnId: string, status: string): Promise<void> {
   await recordSessionRow(sessionId => ({ type: 'turn-end', sessionId, turnId, status }))
+}
+
+export async function recordAskRow(row: AskRowFields): Promise<void> {
+  await recordSessionRow(sessionId => ({ type: 'ask', sessionId, ...row }))
 }
 
 export async function recordFileHistorySnapshot(

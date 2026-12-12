@@ -1595,9 +1595,13 @@ try {
     const denied = (await told(NO_CLIENT)) !== undefined && (await told('DENIED-AND-WENT-ON')) !== undefined
     check('a line that was not the phone’s, in a session nobody is attached to, has its ask refused for want of anyone attached, as before the door', typed.ok === true && denied && !existsSync(join(unattendedWork, 'asked-with-nobody-there.txt')) && heldNow()?.phoneHold === undefined, JSON.stringify({ typed, denied, record: heldNow() }))
 
+    const refusedAsk = holder.frames.flatMap(frame => (frame.kind === 'entry' && frame.entry.is === 'ask' && JSON.stringify(frame.entry.request).includes('asked-with-nobody-there') ? [frame.entry.id] : []))
+    const refusedLeft = holder.frames.flatMap(frame => (frame.kind === 'entry' && frame.entry.is === 'settled' && frame.entry.ask === refusedAsk[0] ? [`${frame.entry.by.kind} ${frame.entry.answer.outcome}`] : []))
+    check('that refused ask is in the phone’s log as the session wrote it, asked and left at once, refused', refusedAsk.length === 1 && JSON.stringify(refusedLeft) === JSON.stringify(['turn_end deny']), JSON.stringify({ refusedAsk, refusedLeft }))
+
     holder.say(saying('say-1', heldChat.id, 'ASK-FROM-THE-PHONE'))
     const taken = await holder.heard('receipt', frame => frame.op === 'say-1')
-    const asked = await holder.heard('entry', frame => frame.entry.is === 'ask')
+    const asked = await holder.heard('entry', frame => frame.entry.is === 'ask' && JSON.stringify(frame.entry.request).includes('asked-from-the-phone'))
     check('a line said from the phone makes its session the phone’s: the record says which daemon holds it, and its ask stands and reaches the phone with no client attached', JSON.stringify(taken).includes('"accepted":true') && heldNow()?.phoneHold?.pid === unattended.pid && asked !== undefined && asksIn(unattended.home, heldSession).length === 1, JSON.stringify({ taken, record: heldNow(), asks: asksIn(unattended.home, heldSession).length }))
 
     const turnedOver = await untilAsync(() => asideHere()?.lastTurnSettledAt !== undefined, WAIT_MS, 50)

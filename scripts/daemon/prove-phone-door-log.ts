@@ -107,8 +107,8 @@ try {
   const file = join(scratch, `${SESSION}.jsonl`)
   writeFileSync(file, whole)
 
-  const project = (path: string, budget: number): Logged[] => {
-    const projection = createProjection(SESSION)
+  const project = (path: string, budget: number, session = SESSION): Logged[] => {
+    const projection = createProjection(session)
     const logged: Logged[] = []
     let offset = 0
     for (;;) {
@@ -202,7 +202,7 @@ try {
 
   const growing = join(scratch, 'growing.jsonl')
   writeFileSync(growing, '')
-  const log = openChatLog(SESSION, growing, join(scratch, 'growing-asks.jsonl'), () => ({ open: [], settled: [] }))
+  const log = openChatLog(SESSION, growing, join(scratch, 'growing-asks.jsonl'), () => ({ open: [], settled: [], unwaited: new Set<string>() }))
   const bytes = Buffer.from(whole, 'utf8')
   let drifted = ''
   for (let at = 0; at < bytes.length; at += 211) {
@@ -577,58 +577,67 @@ try {
   const asker = { profile: 1, session: ASKING }
   const A1 = '12121212-1212-4212-8212-121212121212'
   const askedAt = Date.UTC(2026, 11, 12, 6, 20, 0)
-  type Asked = { id: string; call: string; agent?: string }
+  type Asked = { id: string; call: string; agent?: string; named?: true; virtual?: true }
   const reading = (open: readonly Asked[], settled: readonly SessionAskSettlementV1[] = []): SessionAsksV1 => ({
     schema: 1,
     sessionId: ASKING,
-    asks: open.map(ask => ({ requestId: ask.id, toolUseId: ask.call, toolName: 'Write', input: { file_path: '/tmp/held.txt' }, askedAt, ...(ask.agent === undefined ? {} : { agentId: ask.agent, limitMs: 60_000 }) })),
+    asks: open.map(ask => ({ requestId: ask.id, toolUseId: ask.call, toolName: 'Write', input: { file_path: '/tmp/held.txt' }, askedAt, ...(ask.agent === undefined ? {} : { agentId: ask.agent, limitMs: 60_000 }), ...(ask.named === true ? { named: true as const } : {}), ...(ask.virtual === true ? { virtual: true as const } : {}) })),
     ...(settled.length === 0 ? {} : { settled: [...settled] }),
   })
-  const logOf = (told: Told): string[] =>
-    entries(told).map(({ entry }) =>
-      entry.is === 'row' ? entry.row.type : entry.is === 'ask' ? `ask ${entry.id}` : entry.is === 'settled' ? `settled ${entry.ask} by ${entry.by.kind === 'phone' ? `phone ${entry.by.device}` : entry.by.kind}: ${entry.answer.outcome}${entry.answer.outcome === 'deny' && entry.answer.message !== undefined ? ` (${entry.answer.message})` : ''}` : entry.is,
-    )
+  const asLine = (entry: Logged['entry']): string =>
+    entry.is === 'row' ? entry.row.type : entry.is === 'ask' ? `ask ${entry.id}` : entry.is === 'settled' ? `settled ${entry.ask} by ${entry.by.kind === 'phone' ? `phone ${entry.by.device}` : entry.by.kind}: ${entry.answer.outcome}${entry.answer.outcome === 'deny' && entry.answer.message !== undefined ? ` (${entry.answer.message})` : ''}` : entry.is
+  const logOf = (phoneTold: Told): string[] => entries(phoneTold).map(({ entry }) => asLine(entry))
+  const raised = (id: string, call: string, more: Record<string, unknown> = {}): Record<string, unknown> => ({ type: 'ask', sessionId: ASKING, step: 'raised', requestId: id, callId: call, tool: 'Write', ...more })
+  const left = (id: string, call: string, how: string, allow: boolean, more: Record<string, unknown> = {}): Record<string, unknown> => ({ type: 'ask', sessionId: ASKING, step: 'left', requestId: id, callId: call, how, allow, ...more })
+  const asksRows = (rows: Array<Record<string, unknown>>): void => appendFileSync(asking, encodeSeedTranscript(rows, ASKING))
   writeFileSync(asking, encodeSeedTranscript([queue('enqueue', A1, 'write it'), queue('dequeue', A1), { type: 'turn-start', sessionId: ASKING, turnId: T1, timestamp: tick() }], ASKING))
   const glass = phone('glass')
   watches.watch(glass.phone, { kind: 'watch', chat: ASKED, after: 0 })
   await until(() => watching(glass).length === 1)
-  watches.asks(asker, reading([{ id: 'ask-1', call: 'toolu_a' }]))
+  asksRows([raised('ask-1', 'toolu_a'), { ...said(59, 'msg_before', 'writing the note', null), sessionId: ASKING }])
+  await until(() => logOf(glass).includes('text'))
   const beforeItsCall = logOf(glass)
-  appendFileSync(asking, encodeSeedTranscript([{ type: 'assistant', uuid: uuid(60), timestamp: tick(), sessionId: ASKING, message: { id: 'msg_ask', model: 'claude-opus-4-8', role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_a', name: 'Write', input: { file_path: '/tmp/held.txt', content: 'held\n' } }], stop_reason: 'tool_use', usage: USAGE } }], ASKING))
+  asksRows([{ type: 'assistant', uuid: uuid(60), timestamp: tick(), sessionId: ASKING, message: { id: 'msg_ask', model: 'claude-opus-4-8', role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_a', name: 'Write', input: { file_path: '/tmp/held.txt', content: 'held\n' } }], stop_reason: 'tool_use', usage: USAGE } }])
   await until(() => logOf(glass).includes('ask ask-1'))
-  check('an ask is logged once the call it asks about is in the log, and after it', j(beforeItsCall) === j(['queued', 'prompt', 'turn']) && j(logOf(glass)) === j(['queued', 'prompt', 'turn', 'tool_call', 'step', 'ask ask-1']), `${j(beforeItsCall)} then ${j(logOf(glass))}`)
+  check(
+    'an ask is logged from the session\'s own rows: a raised row written before the call it asks about waits for the call, and stands right after the record that holds it',
+    !beforeItsCall.some(entry => entry.startsWith('ask')) && j(logOf(glass)) === j([...beforeItsCall, 'tool_call', 'step', 'ask ask-1']),
+    `${j(beforeItsCall)} then ${j(logOf(glass))}`,
+  )
 
-  const atTerminal: SessionAskSettlementV1 = { requestId: 'ask-1', how: 'answered', at: askedAt + 1000, by: 'operator', allow: true }
-  watches.asks(asker, reading([], [atTerminal]))
-  watches.asks(asker, reading([], [atTerminal]))
-  const onPhone: SessionAskSettlementV1 = { requestId: 'ask-2', how: 'answered', at: askedAt + 3000, by: 'phone:glass', allow: false, message: 'not that file' }
-  watches.asks(asker, reading([{ id: 'ask-2', call: 'toolu_a' }], [atTerminal]))
-  watches.asks(asker, reading([], [atTerminal, onPhone]))
-  const ranOut: SessionAskSettlementV1 = { requestId: 'ask-3', how: 'expired', at: askedAt + 61_000 }
-  watches.asks(asker, reading([{ id: 'ask-3', call: 'toolu_of_a_crewmate', agent: 'agent-1' }], [atTerminal, onPhone]))
-  watches.asks(asker, reading([], [atTerminal, onPhone, ranOut]))
-  watches.asks(asker, reading([{ id: 'ask-4', call: 'toolu_a' }], [atTerminal, onPhone, ranOut]))
-  watches.asks(asker, null)
-  const unseen: SessionAskSettlementV1 = { requestId: 'ask-5', how: 'answered', at: askedAt + 70_000, by: 'operator', allow: true }
-  watches.asks(asker, reading([{ id: 'ask-5', call: 'toolu_not_logged' }, { id: 'ask-6', call: 'toolu_not_logged' }]))
-  watches.asks(asker, reading([], [unseen]))
-  await until(() => logOf(glass).some(line => line.startsWith('settled ask-5')))
-  const asksLogged = logOf(glass).slice(5)
+  asksRows([
+    left('ask-1', 'toolu_a', 'answered', true, { by: 'operator' }),
+    left('ask-1', 'toolu_a', 'answered', true, { by: 'operator' }),
+    raised('ask-2', 'toolu_a'),
+    left('ask-2', 'toolu_a', 'answered', false, { by: 'phone:glass' }),
+    raised('ask-3', 'toolu_a', { expires: new Date(askedAt + 60_000).toISOString() }),
+    left('ask-3', 'toolu_a', 'expired', false),
+    raised('ask-5', 'toolu_not_logged'),
+    left('ask-5', 'toolu_not_logged', 'answered', true, { by: 'operator' }),
+    raised('ask-4', 'toolu_a'),
+    left('ask-4', 'toolu_a', 'withdrawn', false),
+  ])
+  await until(() => logOf(glass).some(line => line.startsWith('settled ask-4')))
+  const asksLogged = logOf(glass).slice(logOf(glass).indexOf('ask ask-1'))
   const wanted = [
     'ask ask-1',
     'settled ask-1 by terminal: allow',
     'ask ask-2',
-    'settled ask-2 by phone glass: deny (not that file)',
+    'settled ask-2 by phone glass: deny',
     'ask ask-3',
     'settled ask-3 by timeout: deny',
     'ask ask-4',
     'settled ask-4 by turn_end: deny',
-    'ask ask-5',
-    'settled ask-5 by terminal: allow',
   ]
-  check('each ask is settled once, by who settled it and with the answer: the terminal, a phone, the clock, or the turn moving on when nothing says how; one that came and went unlogged with no word of how is left out', j(asksLogged) === j(wanted), j(asksLogged))
-  const third = entries(glass).find(told => told.entry.is === 'ask' && told.entry.id === 'ask-3')?.entry
-  check('a crewmate\'s ask is logged without waiting for a call the session\'s log never holds, and carries when it runs out', third?.is === 'ask' && third.expires === new Date(askedAt + 60_000).toISOString() && third.request.agent_id === 'agent-1', j(third))
+  check('each ask is settled once, at the row that says it left, by who settled it and with the answer: the terminal, a phone, the clock, or the turn moving on when it was withdrawn', j(asksLogged) === j(wanted), j(asksLogged))
+  const third = entries(glass).find(entered => entered.entry.is === 'ask' && entered.entry.id === 'ask-3')?.entry
+  check('an ask drawn from its rows carries the call it asks about and when it runs out', third?.is === 'ask' && third.expires === new Date(askedAt + 60_000).toISOString() && third.request.kind === 'tool' && third.request.tool_name === 'Write' && j(third.request.input) === j({ file_path: '/tmp/held.txt', content: 'held\n' }), j(third))
+  const readAgain = project(asking, 1, ASKING).map(logged => asLine(logged.entry))
+  check(
+    'an ask whose call is in no record of the session is not logged, nor its leaving: not by the reader that followed the chat, nor by one that reads it again a record at a time, and the two logs are one',
+    !logOf(glass).some(line => line.includes('ask-5')) && j(readAgain) === j(logOf(glass)),
+    `${j(logOf(glass))} · ${j(readAgain)}`,
+  )
   const unreadAsks = glass.frames.flatMap(frame => {
     const read = readJson(machineFrame, j(frame), 'frame')
     return read.ok ? [] : [faultText(read.fault)]
@@ -814,9 +823,10 @@ try {
   })
   check('every receipt, sent as a frame, is read by the wire\'s own reader', unreadReceipts.length === 0, unreadReceipts.join(' | '))
 
-  const stillAsked = reading([{ id: 'ask-7', call: 'toolu_a' }, { id: 'ask-8', call: 'toolu_a' }])
+  asksRows([raised('ask-8', 'toolu_a'), raised('ask-9', 'toolu_a')])
+  const stillAsked = reading([{ id: 'ask-8', call: 'toolu_a', named: true }, { id: 'ask-9', call: 'toolu_a', named: true }])
   watches.asks(asker, stillAsked)
-  await until(() => logOf(glass).at(-1) === 'ask ask-8')
+  await until(() => logOf(glass).at(-1) === 'ask ask-9')
   const held = glass.frames.filter(frame => frame.kind === 'entry')
   glass.close()
   watches.end()
@@ -830,13 +840,89 @@ try {
   check('after the door starts again a chat\'s asks stand at the numbers they had, and the asks still open stay open', j(back.frames.filter(frame => frame.kind === 'entry')) === j(held), `${j(logOf(back))} where ${held.length} entries stood`)
   stillOpen.end()
 
-  publishSessionAsks(reading([], [{ requestId: 'ask-7', how: 'answered', at: askedAt + 90_000, by: 'operator', allow: true }]), daemonDir)
+  asksRows([left('ask-8', 'toolu_a', 'answered', true, { by: 'operator' }), left('ask-9', 'toolu_a', 'withdrawn', false)])
+  publishSessionAsks(reading([]), daemonDir)
   const moved = createWatches(startedAgain, lines)
   const later = phone('later')
   moved.watch(later.phone, { kind: 'watch', chat: ASKED, after: 0 })
   await until(() => watching(later).length === 1)
-  check('an ask that left while the door was away is settled before the chat is served again: as the terminal\'s, with its answer, when the asks file still says so, and by the turn moving on when its record is gone', j(logOf(later).slice(-4)) === j(['ask ask-7', 'ask ask-8', 'settled ask-7 by terminal: allow', 'settled ask-8 by turn_end: deny']) && later.frames.at(-1)?.kind === 'watching' && j(later.frames.filter(frame => frame.kind === 'entry').slice(0, held.length)) === j(held), j(logOf(later).slice(-5)))
+  check(
+    'an ask that left while the door was away is settled before the chat is served again, from the row that says how it left: as the terminal\'s with its answer, and by the turn moving on when the runner that took the session back wrote it withdrawn',
+    j(logOf(later).slice(-4)) === j(['ask ask-8', 'ask ask-9', 'settled ask-8 by terminal: allow', 'settled ask-9 by turn_end: deny']) && later.frames.at(-1)?.kind === 'watching' && j(later.frames.filter(frame => frame.kind === 'entry').slice(0, held.length)) === j(held),
+    j(logOf(later).slice(-5)),
+  )
+  const plain = phone('plain')
+  moved.watch(plain.phone, { kind: 'watch', chat: ASKED, after: 0 })
+  await until(() => watching(plain).length === 1)
+  const headBefore = entries(plain).length
+  moved.asks(asker, reading([{ id: 'ask-u', call: 'toolu_a' }, { id: 'ask-n', call: 'toolu_a', named: true }]))
+  await until(() => logOf(plain).at(-1) === 'ask ask-u')
+  moved.asks(asker, reading([], [{ requestId: 'ask-u', how: 'answered', at: askedAt + 95_000, by: 'phone:plain', allow: true }]))
+  await until(() => logOf(plain).at(-1)?.startsWith('settled ask-u') === true)
+  check(
+    'an ask from a runner that names none (a runner built before the ask rows) is logged from what its daemon publishes, at the head once its call is in the log, and settled when it leaves; an ask its runner named is logged only from the session\'s rows',
+    j(logOf(plain).slice(headBefore)) === j(['ask ask-u', 'settled ask-u by phone plain: allow']),
+    j(logOf(plain).slice(headBefore)),
+  )
+  asksRows([raised('ask-m', 'toolu_a')])
+  await until(() => logOf(plain).at(-1) === 'ask ask-m')
+  const mainAt = entries(plain).at(-1)?.n ?? 0
+  const CHECK_CALL = 'project-check-0123'
+  const alongside = reading([{ id: 'ask-c', call: 'toolu_of_a_crewmate', agent: 'agent-1' }, { id: 'ask-p', call: CHECK_CALL, virtual: true }, { id: 'ask-o', call: `${CHECK_CALL}-of-an-old-runner` }, { id: 'ask-m', call: 'toolu_a', named: true }])
+  publishSessionAsks(alongside, daemonDir)
+  moved.asks(asker, alongside)
+  await until(() => logOf(plain).at(-1) === 'ask ask-p')
+  const standingAlongside = logOf(plain).slice(headBefore + 2)
+  const answeredAlongside: Array<{ ask: string; sent: unknown; receipt: unknown }> = []
+  for (const [op, id] of [['c-1', 'ask-c'], ['c-2', 'ask-p']] as const) {
+    const before = { sent: sent.length, frames: plain.frames.length }
+    replies.push(APPLIED)
+    await acts.answer(plain.phone, { kind: 'answer', op, chat: ASKED, ask: id as LiveAsk['id'], answer: { outcome: 'allow' } })
+    answeredAlongside.push({ ask: id, sent: (sent[before.sent] as { requestId?: unknown } | undefined)?.requestId ?? null, receipt: plain.frames.slice(before.frames).find(frame => frame.kind === 'receipt') ?? null })
+  }
+  const leftAlongside = reading([{ id: 'ask-m', call: 'toolu_a', named: true }], [
+    { requestId: 'ask-c', how: 'answered', at: askedAt + 96_000, by: 'phone:plain', allow: true },
+    { requestId: 'ask-p', how: 'answered', at: askedAt + 97_000, by: 'phone:plain', allow: true },
+    { requestId: 'ask-o', how: 'answered', at: askedAt + 98_000, by: 'operator', allow: true },
+  ])
+  publishSessionAsks(leftAlongside, daemonDir)
+  moved.asks(asker, leftAlongside)
+  await until(() => logOf(plain).some(line => line.startsWith('settled ask-o')))
+  const mainStill = entries(plain).find(entered => entered.entry.is === 'ask' && entered.entry.id === 'ask-m')?.n
+  check(
+    'a crewmate’s ask and a project check’s ask (a call no record of the session holds) are not named by their runner and are read from what the daemon publishes: the crewmate’s is shown at once, and so is the check’s, which its runner marks as an ask of a virtual call; a phone answers both, and both are settled when they leave; an old runner’s ask of a virtual call, unmarked, is shown only once it has left, as before; a main-thread ask of the same chat stands at its own row, open, the while',
+    j(standingAlongside) === j(['ask ask-m', 'ask ask-c', 'ask ask-p']) &&
+      answeredAlongside.every(told => told.sent === told.ask && j((told.receipt as { receipt?: unknown } | null)?.receipt) === j({ to: 'answer', taken: true })) &&
+      j(logOf(plain).slice(headBefore + 5)) === j(['settled ask-c by phone plain: allow', 'settled ask-p by phone plain: allow', 'ask ask-o', 'settled ask-o by terminal: allow']) &&
+      mainStill === mainAt && !logOf(plain).some(line => line.startsWith('settled ask-m')),
+    j({ standingAlongside, answeredAlongside, after: logOf(plain).slice(headBefore + 2), mainAt, mainStill }),
+  )
+  asksRows([left('ask-m', 'toolu_a', 'answered', true, { by: 'operator' })])
+  await until(() => logOf(plain).at(-1) === 'settled ask-m by terminal: allow')
+  publishSessionAsks(reading([]), daemonDir)
+  moved.asks(asker, reading([]))
+  moved.asks(asker, reading([{ id: 'ask-v', call: 'toolu_a' }]))
+  await until(() => logOf(plain).at(-1) === 'ask ask-v')
+  const heldTo = entries(plain).at(-1)?.n ?? 0
+  asksRows([raised('ask-w', 'toolu_a'), left('ask-w', 'toolu_a', 'answered', true, { by: 'operator' })])
+  await until(() => logOf(plain).at(-1) === 'settled ask-w by terminal: allow')
+  const heldByTheDoor = plain.frames.filter(frame => frame.kind === 'entry')
   moved.end()
+  publishSessionAsks(reading([{ id: 'ask-v', call: 'toolu_a' }]), daemonDir)
+  const builtAgain = createWatches(startedAgain, lines)
+  const resumer = phone('resumer')
+  builtAgain.watch(resumer.phone, { kind: 'watch', chat: ASKED, after: heldTo })
+  await until(() => watching(resumer).length === 1)
+  const anew = phone('anew')
+  builtAgain.watch(anew.phone, { kind: 'watch', chat: ASKED, after: 0 })
+  await until(() => watching(anew).length === 1)
+  const afterHeld = resumer.frames.filter(frame => frame.kind === 'entry')
+  check(
+    'a door built again in the same home puts each ask its runner names none for, and its settlement, back at its own number among the entries drawn from the session’s rows, so nothing after them moves: unnamed asks shown and settled (an old runner’s, a crewmate’s, project checks’), one still standing, then a named ask raised and settled, then the door built again: a phone that held the chat to N is sent from N + 1 exactly the named ask and its settlement it had not seen, and a phone reading from 1 is sent the same log, the standing ask open at its number',
+    j(afterHeld) === j(heldByTheDoor.filter(frame => frame.kind === 'entry' && frame.n > heldTo)) && j(logOf(resumer)) === j(['ask ask-w', 'settled ask-w by terminal: allow']) && j(anew.frames.filter(frame => frame.kind === 'entry')) === j(heldByTheDoor) && heldByTheDoor.some(frame => frame.kind === 'entry' && frame.entry.is === 'settled' && frame.entry.ask === 'ask-c'),
+    j({ heldTo, afterHeld: logOf(resumer), before: logOf(plain).slice(-12), anew: logOf(anew).slice(-12) }),
+  )
+  builtAgain.end()
 
   const PAGED = '12121212-1212-4121-8121-121212121212'
   const PAGED_CHAT = `1.${PAGED}` as ChatId
@@ -1040,6 +1126,20 @@ try {
     'the asks file keeps how an ask left when the daemon starts again: what an earlier daemon wrote stays beside what this one settles, and a session keeps its last sixteen',
     firstHeld.stood === 1 && firstHeld.outcome === 'applied' && j(afterOne) === j(['the earlier daemon\'s answered by operator: allow', 'this daemon\'s answered by phone:actor: deny, not now']) && afterMany.length === 16 && afterMany.every(told => told.requestId !== 'ask-earlier' && told.by === 'operator'),
     j({ firstHeld, afterOne, kept: afterMany.map(told => told.by) }),
+  )
+
+  const NAMED = 'abcdabcd-1111-4111-8111-abcdabcdabcd'
+  const namedAsk = (call: string, id: string): ReturnType<typeof holdWorkerAsk> => holdWorkerAsk('concourse-w7', { kind: 'tool', tool_use_id: call, tool_name: 'Write', input: { file_path: '/tmp/held.txt' }, request_id: id }, undefined, undefined, () => 'attached')
+  const firstNamed = namedAsk('toolu_named', NAMED)
+  const underTheSameId = await namedAsk('toolu_second', NAMED).answer
+  const notAnId = await namedAsk('toolu_third', 'ask-1').answer
+  const standsNamed = (readSessionAsks(KEPT)?.asks ?? []).map(ask => ({ id: ask.requestId, call: ask.toolUseId, named: ask.named ?? false }))
+  const answeredNamed = answerPermissionAsk(NAMED, KEPT, true, 'phone:actor').outcome
+  const namedTold = await firstNamed.answer
+  check(
+    'an ask whose runner names its id is held under that id and marked named; a second ask under an id that stands is refused at once, as nobody\'s, and the one standing is untouched and answered as before; an id that is not an ask id is refused the same way',
+    j(standsNamed) === j([{ id: NAMED, call: 'toolu_named', named: true }]) && underTheSameId.outcome === 'deny' && underTheSameId.by === 'nobody' && notAnId.outcome === 'deny' && notAnId.by === 'nobody' && answeredNamed === 'applied' && namedTold.outcome === 'allow' && namedTold.by === 'phone:actor',
+    j({ standsNamed, underTheSameId, notAnId, answeredNamed, namedTold }),
   )
 
   let knownIn = 0

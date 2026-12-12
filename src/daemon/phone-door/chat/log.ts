@@ -16,7 +16,7 @@ const TEXTS_KEPT = 256
 const LEAST_AT_MOST = 1000
 const BY_PHONE = 'phone:'
 
-export type AsksHeard = { readonly open: readonly LiveAsk[]; readonly settled: readonly SessionAskSettlementV1[] }
+export type AsksHeard = { readonly open: readonly LiveAsk[]; readonly settled: readonly SessionAskSettlementV1[]; readonly unwaited: ReadonlySet<string> }
 
 export type WindowStart = { readonly first: number; readonly within?: Within }
 
@@ -101,8 +101,9 @@ export function openChatLog(session: string, transcript: string, order: string, 
   const outcomes: number[] = []
   const rested: number[] = []
   const callsOpen = new Set<string>()
-  const knownAsks = new Set<string>()
   const waiting = new Map<string, LiveAsk>()
+  const unnamedOpen = new Set<string>()
+  const unnamedKnown = new Set<string>()
   const texts = new Set<string>()
   const textKey = (message: string, block: number): string => `${block} ${message}`
   let placed = 0
@@ -115,6 +116,7 @@ export function openChatLog(session: string, transcript: string, order: string, 
   let reading: Promise<number> | null = null
   let again = false
   let heardEarly: AsksHeard | null = null
+  let unwaited: ReadonlySet<string> = new Set()
 
   const turned = (n: number, at: string, row: WholeRow): void => {
     if (row.type === 'tool_call') callsOpen.add(row.call_id)
@@ -133,10 +135,7 @@ export function openChatLog(session: string, transcript: string, order: string, 
   const append = (at: string, entry: Entry): void => {
     const n = entries.length + 1
     entries.push({ n, at, entry })
-    if (entry.is === 'ask') {
-      openAsks.set(entry.id, n)
-      knownAsks.add(entry.id)
-    }
+    if (entry.is === 'ask') openAsks.set(entry.id, n)
     if (entry.is === 'settled') openAsks.delete(entry.ask)
     if (entry.is === 'queued') waitingLines.set(entry.prompt.id, n)
     if (entry.is === 'withdrawn') waitingLines.delete(entry.id)
@@ -157,6 +156,11 @@ export function openChatLog(session: string, transcript: string, order: string, 
     for (let line = journal[placed]; line !== undefined && line.after <= fromTranscript; line = journal[placed]) {
       placed += 1
       append(line.at, line.entry)
+      if (line.entry.is === 'ask') {
+        unnamedOpen.add(line.entry.id)
+        unnamedKnown.add(line.entry.id)
+      }
+      if (line.entry.is === 'settled') unnamedOpen.delete(line.entry.ask)
     }
   }
 
@@ -178,7 +182,7 @@ export function openChatLog(session: string, transcript: string, order: string, 
 
   const admit = (): void => {
     for (const [id, ask] of waiting) {
-      if (ask.request.agent_id === undefined && !projection.holdsCall(ask.request.tool_use_id)) continue
+      if (ask.request.agent_id === undefined && !unwaited.has(id) && !projection.holdsCall(ask.request.tool_use_id)) continue
       waiting.delete(id)
       write({ is: 'ask', id: ask.id, expires: ask.expires, request: ask.request })
     }
@@ -190,9 +194,10 @@ export function openChatLog(session: string, transcript: string, order: string, 
       return 0
     }
     const before = entries.length
+    unwaited = heard.unwaited
     const now = new Map(heard.open.map(ask => [ask.id as string, ask]))
     const how = (id: string): SessionAskSettlementV1 | undefined => heard.settled.find(told => told.requestId === id)
-    for (const id of [...openAsks.keys()]) {
+    for (const id of [...unnamedOpen]) {
       if (!now.has(id)) write(settledEntry(id, how(id)))
     }
     for (const [id, ask] of [...waiting]) {
@@ -202,7 +207,7 @@ export function openChatLog(session: string, transcript: string, order: string, 
       if (told !== undefined && write({ is: 'ask', id: ask.id, expires: ask.expires, request: ask.request })) write(settledEntry(id, told))
     }
     for (const [id, ask] of now) {
-      if (!knownAsks.has(id) && !waiting.has(id)) waiting.set(id, ask)
+      if (!unnamedKnown.has(id) && !waiting.has(id)) waiting.set(id, ask)
     }
     admit()
     return entries.length - before

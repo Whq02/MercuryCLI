@@ -200,6 +200,7 @@ const foldRow: RowFolder = {
     st.contextCollapseSnapshot = entry
   },
   'queue-operation': noop,
+  ask: noop,
   'turn-start': (st, entry) => {
     if (entry.sessionId) st.turnsOpen.set(entry.sessionId, true)
   },

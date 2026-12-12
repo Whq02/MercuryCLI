@@ -134,7 +134,10 @@ export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profil
     followTail(chat)
   }
 
-  const asksHeard = (name: ChatName, read: SessionAsksV1 | null): AsksHeard => ({ open: (read?.asks ?? []).map(ask => liveAskOf(name, ask)), settled: read?.settled ?? [] })
+  const asksHeard = (name: ChatName, read: SessionAsksV1 | null): AsksHeard => {
+    const unnamed = (read?.asks ?? []).filter(ask => ask.named !== true)
+    return { open: unnamed.map(ask => liveAskOf(name, ask)), settled: read?.settled ?? [], unwaited: new Set(unnamed.flatMap(ask => (ask.virtual === true ? [ask.requestId] : []))) }
+  }
 
   const heard = (chat: OpenChat, daemonDir: string): void => {
     chat.tail = readSessionTail(chat.name.session, daemonDir)

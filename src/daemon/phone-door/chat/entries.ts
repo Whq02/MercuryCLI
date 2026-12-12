@@ -23,11 +23,13 @@ import { isOneOf } from '../../../platform/primitives/isOneOf.js'
 import { UUID_REGEX } from '../../../platform/primitives/uuid.js'
 import { stripGroundNote } from '../../../sessions/transcripts/isolationNote.js'
 import { cutForModel, PERSISTED_PREVIEW_CHARS, PERSISTED_PREVIEW_HEAD_SHARE, PERSISTED_PREVIEW_LINE_CAP_CHARS } from '../../../platform/text/cutOutput.js'
-import type { Entry, SentPrompt, WholeRow } from '../wire/session.ts'
+import { askIdOf } from '../seam.js'
+import type { Entry, SentPrompt, Settler, WholeRow } from '../wire/session.ts'
+import type { DeviceId } from '../wire/pairing.ts'
 import { isInstant } from '../wire/shape.ts'
 import type { StoredRecord } from './records.js'
 
-export const LOG_VERSION = '1'
+export const LOG_VERSION = '2'
 
 export type Logged = { readonly n: number; readonly at: string; readonly entry: Entry }
 export type Entered = { readonly at: string; readonly entry: Entry }
@@ -91,13 +93,26 @@ function cut(output: string): string {
   return cutForModel(output, { maxChars: PERSISTED_PREVIEW_CHARS, headShare: PERSISTED_PREVIEW_HEAD_SHARE, maxLineChars: PERSISTED_PREVIEW_LINE_CAP_CHARS, noun: 'output' }).text
 }
 
+const BY_PHONE = 'phone:'
+
+function settlerOf(how: unknown, by: unknown): Settler {
+  if (how === 'expired') return { kind: 'timeout' }
+  if (how !== 'answered') return { kind: 'turn_end' }
+  return typeof by === 'string' && by.startsWith(BY_PHONE) && by.length > BY_PHONE.length ? { kind: 'phone', device: by.slice(BY_PHONE.length) as DeviceId } : { kind: 'terminal' }
+}
+
+type Call = { readonly tool: string; readonly input: Record<string, unknown> }
+
 export function createProjection(session: string): Projection {
   const seen = new Set<string>()
   const cursors = new Map<string, Cursor>()
   const lines = new Map<string, Line>()
   const queued = new Map<string, SentPrompt>()
   const awaited = new Set<string>()
-  const calls = new Set<string>()
+  const calls = new Map<string, Call>()
+  const asked = new Set<string>()
+  const early = new Map<string, Stored[]>()
+  let reached: string[] = []
   let taken: string[] = []
   let command: Line | null = null
   let firstLine: string | null = null
@@ -117,8 +132,9 @@ export function createProjection(session: string): Projection {
   const row = (draft: Draft): void => {
     rows += 1
     if (draft.type === 'tool_call') {
-      calls.add(draft.call_id)
-      if (calls.size > CALLS_KEPT) calls.delete(calls.values().next().value!)
+      calls.set(draft.call_id, { tool: draft.tool, input: draft.input })
+      if (calls.size > CALLS_KEPT) calls.delete(calls.keys().next().value!)
+      reached.push(draft.call_id)
     }
     log({ is: 'row', row: { ...draft, seq: rows, timestamp: at } as WholeRow })
   }
@@ -283,6 +299,27 @@ export function createProjection(session: string): Projection {
     if (content !== null && awaited.delete(id)) log({ is: 'prompt', prompt: { type: 'prompt', id, content, sent_at: instantOr(held.sentAt) } })
   }
 
+  const ask = (stored: Stored): void => {
+    const requestId = textOf(stored.requestId)
+    const callId = textOf(stored.callId)
+    if (requestId === null || callId === null) return
+    if (stored.step === 'left') {
+      if (asked.delete(requestId)) log({ is: 'settled', ask: askIdOf(requestId), by: settlerOf(stored.how, stored.by), answer: stored.allow === true ? { outcome: 'allow' } : { outcome: 'deny' } })
+      else early.get(callId)?.push(stored)
+      return
+    }
+    if (stored.step !== 'raised') return
+    const call = calls.get(callId)
+    if (call === undefined) {
+      early.set(callId, [...(early.get(callId) ?? []), stored])
+      if (early.size > CALLS_KEPT) early.delete(early.keys().next().value!)
+      return
+    }
+    asked.add(requestId)
+    const expires = stored.expires
+    log({ is: 'ask', id: askIdOf(requestId), expires: isInstant(expires) ? expires : null, request: { kind: 'tool', tool_use_id: callId, tool_name: call.tool, input: call.input } })
+  }
+
   const system = (stored: Stored, fresh: boolean): void => {
     if (!fresh) return
     if (stored.subtype === 'compact_boundary') {
@@ -297,6 +334,7 @@ export function createProjection(session: string): Projection {
   return {
     take(record) {
       out = []
+      reached = []
       if (isInstant(record.at)) at = record.at
       const stored = record.row
       const uuid = textOf(stored.uuid)
@@ -327,11 +365,19 @@ export function createProjection(session: string): Projection {
         case 'mode':
           if (typeof stored.mode === 'string') row(modeRow(scope(), stored.mode))
           break
+        case 'ask':
+          ask(stored)
+          break
         case 'model':
           if (typeof stored.model === 'string') model = stored.model
           break
         default:
           break
+      }
+      for (const call of reached) {
+        const waiting = early.get(call)
+        early.delete(call)
+        for (const held of waiting ?? []) ask(held)
       }
       return out
     },
