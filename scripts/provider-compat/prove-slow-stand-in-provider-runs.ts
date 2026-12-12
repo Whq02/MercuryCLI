@@ -705,8 +705,8 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
   'openai-cache-retention': {
     hint: 'the OpenAI Responses request is built by buildOpenaiResponsesRequest in src/models/roads/openai/responsesBridge.ts, called from src/models/roads/openai/call-model/prepareTurn.ts; Mercury sends neither prompt_cache_retention nor prompt_cache_options, so on GPT-5.5 and earlier the organization\'s own default applies: "Organizations _without_ Zero Data Retention enabled default to `24h`. Organizations _with_ Zero Data Retention enabled default to `in_memory`." (https://developers.openai.com/api/docs/guides/prompt-caching (read 2026-12-09)); on GPT-5.6 and later the lifetime is the 30-minute default, or the ttl openaiSystemText.ts puts on the prefix breakpoint when routing.openai.promptCacheTtl is 12h',
     async prove(check) {
-      const MODELS = ['gpt-5.5', 'gpt-5.5-pro', 'gpt-5.4', 'gpt-5.2', 'gpt-4.1', 'gpt-5.6-sol', 'gpt-6-sol']
-      type Body = { model?: string; prompt_cache_retention?: unknown; prompt_cache_options?: unknown }
+      const MODELS = ['gpt-5.5', 'gpt-5.5-pro', 'gpt-5.4', 'gpt-5.2', 'gpt-4.1', 'gpt-5.6-sol', 'gpt-6-sol', 'gpt-6.3-astra']
+      type Body = { model?: string; prompt_cache_retention?: unknown; prompt_cache_options?: unknown; instructions?: string; input?: Array<{ role?: string; content?: Array<{ text?: string }> }> }
       const seen: Body[] = []
       const base = await standInFetch(async (request: Request) => {
         if (request.method === 'GET') return Response.json({ data: MODELS.map(id => ({ id, supported_reasoning_levels: ['low', 'medium', 'high'], visibility: 'list', supported_in_api: true, context_window: 200_000 })) })
@@ -731,6 +731,12 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
       )
       check(`a turn on each of ${MODELS.join(', ')} with an API key completes`, outcomes.length === MODELS.length && outcomes.every(status => status === 'completed'), JSON.stringify(outcomes))
       check('every model was asked', MODELS.every(model => seen.some(body => body.model === model)), JSON.stringify(seen.map(body => body.model)))
+      for (const [model, date] of [['gpt-6.3-astra', 'May 18, 2026'], ['gpt-6-sol', 'April 20, 2026'], ['gpt-5.2', 'August 31, 2025']] as const) {
+        const body = seen.find(row => row.model === model)
+        const rules = model === 'gpt-5.2' ? body?.instructions : body?.input?.[0]?.content?.[0]?.text
+        const line = rules?.split('\n').find(text => text.trim().startsWith('- Knowledge cutoff for this model:'))
+        check(`${model} states its published knowledge cutoff in the environment`, line?.trim() === `- Knowledge cutoff for this model: ${date}.`, JSON.stringify({ line, date }))
+      }
       const carried = seen.filter(body => body.prompt_cache_retention !== undefined || body.prompt_cache_options !== undefined)
       check('no request carries prompt_cache_retention or prompt_cache_options', carried.length === 0, JSON.stringify(carried.map(body => [body.model, body.prompt_cache_retention ?? null, body.prompt_cache_options ?? null])))
     },

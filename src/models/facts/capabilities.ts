@@ -1159,6 +1159,8 @@ tellWhatClearsTheBetas(clearBetasCaches)
 
 
 export function getModelKnowledgeCutoff(modelId: string): string | null {
+  const cutoff = gptDisplayPin(modelId)?.knowledgeCutoff
+  if (cutoff) return new Date(cutoff).toLocaleDateString('en-US', { dateStyle: 'long', timeZone: 'UTC' })
   if (isCarrierShapedId(modelId)) return null
   if (familyHeadOf(modelId) !== null) return null
   if (getCanonicalName(modelId) === 'claude-haiku-5-5') return 'June 2026'
