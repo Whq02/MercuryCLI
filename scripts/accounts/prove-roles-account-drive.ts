@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { childEnded } from '../lib/processGroup.ts'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createServer, type ServerResponse } from 'node:http'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
@@ -79,7 +80,7 @@ try {
   process.exitCode = ok ? 0 : 1
 } finally {
   clearTimeout(guard)
-  for (const child of children) if (child.exitCode === null) child.kill('SIGTERM')
+  for (const child of children) if (!childEnded(child)) child.kill('SIGTERM')
   held?.end('{}')
   await new Promise<void>(resolve => server.close(() => resolve()))
   rmSync(root, { recursive: true, force: true })

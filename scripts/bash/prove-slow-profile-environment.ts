@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { childEnded } from '../lib/processGroup.ts'
 import { spawn, spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -279,7 +280,7 @@ async function aRunStillWaitingForItsPrompt(): Promise<void> {
   child.stdout.resume()
   const closed = new Promise<number | null>(done => { child.once('close', exit => done(exit)); child.once('error', () => done(null)) })
   const began = Date.now()
-  while (loginRuns(w) === 0 && child.exitCode === null && Date.now() - began < 20_000) await new Promise(done => setTimeout(done, 25))
+  while (loginRuns(w) === 0 && !childEnded(child) && Date.now() - began < 20_000) await new Promise(done => setTimeout(done, 25))
   const beforeItsPrompt = loginRuns(w)
   const requestsBefore = api.messageRequests().length
   child.stdin.end(ASK)
@@ -300,7 +301,7 @@ async function aRunEndedWhileItsLoginRunGoes(): Promise<void> {
   child.stderr.resume()
   const closed = new Promise<number | null>(done => { child.once('close', exit => done(exit)); child.once('error', () => done(null)) })
   const began = Date.now()
-  while (!existsSync(pidFile) && child.exitCode === null && Date.now() - began < 20_000) await new Promise(done => setTimeout(done, 25))
+  while (!existsSync(pidFile) && !childEnded(child) && Date.now() - began < 20_000) await new Promise(done => setTimeout(done, 25))
   const started = existsSync(pidFile)
   child.kill('SIGTERM')
   const code = await bounded(closed, 'the end of the run', 20_000).catch(error => { child.kill('SIGKILL'); return String(error) })

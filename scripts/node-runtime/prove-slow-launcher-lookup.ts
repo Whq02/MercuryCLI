@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { childEnded } from '../lib/processGroup.ts'
 import '../lib/hermetic.ts'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -101,7 +102,7 @@ else noteProofSkip('launcher-lookup', 'the native launcher mercury.exe: not buil
 const conhost = join(windir, 'System32', 'conhost.exe')
 const splash = spawn(conhost, [node, join(dist, 'splash.mjs')], { cwd: folder, env: { ...env, MERCURY_FULLSCREEN: '0', MERCURY_SPLASH_VIEW: 'menu' }, windowsHide: true, stdio: 'ignore' })
 await Bun.sleep(8_000)
-const splashOpen = splash.exitCode === null
+const splashOpen = !childEnded(splash)
 if (splash.pid) spawnSync(join(windir, 'System32', 'taskkill.exe'), ['/T', '/F', '/PID', String(splash.pid)], { stdio: 'ignore', windowsHide: true })
 check('the enter screen, opened on its menu with MERCURY_FULLSCREEN=0, is still up after 8 s', splashOpen, `exit ${splash.exitCode}`)
 const fromSplash = markers()

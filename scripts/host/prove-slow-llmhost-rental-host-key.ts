@@ -1,3 +1,4 @@
+import { childEnded } from '../lib/processGroup.ts'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -183,7 +184,7 @@ try {
           const rec = JSON.parse(readFileSync(podRecordPath(id), 'utf8')) as Record<string, unknown>
           if (wantStates.includes(String(rec.jobState ?? ''))) return rec
         }
-        if (child.exitCode !== null) {
+        if (childEnded(child)) {
           if (existsSync(podRecordPath(id))) return JSON.parse(readFileSync(podRecordPath(id), 'utf8')) as Record<string, unknown>
           return { exited: child.exitCode, out }
         }

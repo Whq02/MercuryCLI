@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { childEnded } from '../lib/processGroup.ts'
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { createHmac, randomBytes } from 'node:crypto'
@@ -82,7 +83,7 @@ class MCP {
   }
   async close() {
     this.child.stdin!.end()
-    await new Promise<void>(resolve => { if (this.child.exitCode !== null) return resolve(); const timer = setTimeout(() => { this.child.kill(); resolve() }, 3000); this.child.once('exit', () => { clearTimeout(timer); resolve() }) })
+    await new Promise<void>(resolve => { if (childEnded(this.child)) return resolve(); const timer = setTimeout(() => { this.child.kill(); resolve() }, 3000); this.child.once('exit', () => { clearTimeout(timer); resolve() }) })
     for (const p of this.pending.values()) clearTimeout(p.timer)
     writeFileSync(join(dirs.evidence, `${this.label}.json`), JSON.stringify(this.transcript, null, 2))
     writeFileSync(join(dirs.evidence, `${this.label}.stderr`), this.stderr)

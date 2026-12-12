@@ -1,3 +1,4 @@
+import { childEnded } from '../lib/processGroup.ts'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { connect } from 'node:net'
@@ -192,7 +193,7 @@ export async function remoteWorld(transport: RemoteTransport, port = 0, options:
       }
     })
     let up = false
-    for (let attempt = 0; attempt < 80 && !up && server.exitCode === null; attempt++) {
+    for (let attempt = 0; attempt < 80 && !up && !childEnded(server); attempt++) {
       up = await listening(port)
       if (!up) await new Promise(resolve => setTimeout(resolve, 50))
     }
@@ -222,7 +223,7 @@ export async function remoteWorld(transport: RemoteTransport, port = 0, options:
     connectLines: () => lines(argvLog).filter(line => !/^-G( |$)/.test(line)),
     serverLines: () => (serverLog === null ? [] : lines(serverLog)),
     async stop() {
-      if (server !== null && server.exitCode === null) {
+      if (server !== null && !childEnded(server)) {
         const gone = new Promise<void>(resolve => server!.once('exit', () => resolve()))
         server.kill()
         await gone

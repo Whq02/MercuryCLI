@@ -8,7 +8,7 @@ import { FLAG_REGISTRY } from '../../src/platform/substrate/flagRegistry.ts'
 import { distBuildInputs } from './distProvenance.ts'
 import { startFixtureApi, type FixtureApi, type ScriptedTurn } from './fixtureApi.ts'
 import { nodeBinPath } from './nodeBin.ts'
-import { endProcessGroup, spawnInOwnGroup } from './processGroup.ts'
+import { childEnded, endProcessGroup, spawnInOwnGroup } from './processGroup.ts'
 import { removeScratch } from './removeScratch.ts'
 import { featureTraceEnv, hostRunner, scratchHome, type HostedRunner } from './runnerHost.ts'
 
@@ -303,7 +303,7 @@ export async function builtAuthLogin(standIn: AnthropicStandIn, opts: Drive & { 
     })
   })
   const address = (): string => (existsSync(opened) ? readFileSync(opened, 'utf8') : '')
-  for (const deadline = Date.now() + 45_000; address() === '' && child.exitCode === null && Date.now() < deadline; ) await new Promise(resume => setTimeout(resume, 25))
+  for (const deadline = Date.now() + 45_000; address() === '' && !childEnded(child) && Date.now() < deadline; ) await new Promise(resume => setTimeout(resume, 25))
   return { address: address(), configDir, ended }
 }
 

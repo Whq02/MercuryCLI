@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { childEnded } from '../lib/processGroup.ts'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { closeSync, existsSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { connect, createServer, type Socket } from 'node:net'
@@ -177,18 +178,18 @@ async function startEngine(root: string): Promise<Engine> {
   let said = ''
   child.stdout!.on('data', chunk => (said += String(chunk)))
   child.stderr!.on('data', chunk => (said += String(chunk)))
+  const exited = new Promise<void>(done => child.once('exit', () => done()))
   const deadline = Date.now() + WAIT_MS
-  while (!said.includes('serving ') && child.exitCode === null && Date.now() < deadline) await new Promise(done => setTimeout(done, 50))
+  while (!said.includes('serving ') && !childEnded(child) && Date.now() < deadline) await new Promise(done => setTimeout(done, 50))
   return {
     port,
     said: () => said,
     rows: () => asked<Sent>(capture),
     stop: async () => {
-      if (child.exitCode !== null) return
-      const gone = new Promise(done => child.once('exit', done))
+      if (childEnded(child)) return
       child.kill('SIGTERM')
       const hard = setTimeout(() => child.kill('SIGKILL'), 10_000)
-      await gone
+      await exited
       clearTimeout(hard)
     },
   }
@@ -243,6 +244,10 @@ const serveArgs = async (...more: string[]): Promise<string[]> => ['serve', QWEN
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'local-engine-door-')))
 const engines: Engine[] = []
 try {
+  claim('childEnded in scripts/lib/processGroup.ts checks both ways a child can end')(
+    'a child stopped by a signal has ended just as one that returned an exit code has',
+    childEnded({ exitCode: null, signalCode: 'SIGTERM' }) && childEnded({ exitCode: 0, signalCode: null }) && !childEnded({ exitCode: null, signalCode: null }),
+  )
   const cached = cacheOf(join(scratch, 'cached'), QWEN2B.bytes)
   sparse(cached.snapshot, QWEN2B.bytes)
   {

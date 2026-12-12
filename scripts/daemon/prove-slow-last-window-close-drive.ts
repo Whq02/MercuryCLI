@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { childEnded } from '../lib/processGroup.ts'
 import '../lib/hermetic.ts'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
@@ -502,7 +503,7 @@ try {
 } finally {
   await api.close()
   for (const holder of holders) {
-    if (holder.exitCode !== null) continue
+    if (childEnded(holder)) continue
     if (WINDOWS && holder.pid !== undefined) spawnSync(join(SYSTEM32, 'taskkill.exe'), ['/T', '/F', '/PID', String(holder.pid)], { stdio: 'ignore', windowsHide: true })
     else holder.kill('SIGKILL')
   }

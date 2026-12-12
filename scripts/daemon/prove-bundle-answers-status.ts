@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 
+import { childEnded } from '../lib/processGroup.ts'
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -77,22 +78,18 @@ const logPath = join(SCRATCH, 'daemon.log')
 const logFd = openSync(logPath, 'a')
 const daemon = spawn(NODE, [DIST, 'daemon', 'run', work], { env, stdio: ['ignore', logFd, logFd] })
 const daemonPid = daemon.pid
-let exitCode: number | null = null
-daemon.on('exit', code => {
-  exitCode = code
-})
-check('the daemon process started', daemonPid !== undefined && alive(daemonPid), `pid ${daemonPid}, exit ${exitCode}; read the daemon log at ${logPath} and the bundle entry for daemon run in src/daemon/control/main.ts (daemonRun)`)
+check('the daemon process started', daemonPid !== undefined && alive(daemonPid), `pid ${daemonPid}, exit ${daemon.exitCode ?? daemon.signalCode}; read the daemon log at ${logPath} and the bundle entry for daemon run in src/daemon/control/main.ts (daemonRun)`)
 
 section(`§3 \`daemon status\` reads the running row within ${STATUS_BOUND_MS / 1000}s — the deploy road's check greps exactly this row (\`daemon:\` + \`running\`); whoever renames it renames the check in the same change`)
 const t0 = Date.now()
-while (Date.now() - t0 < STATUS_BOUND_MS && exitCode === null) {
+while (Date.now() - t0 < STATUS_BOUND_MS && !childEnded(daemon)) {
   if (readFileSync(logPath, 'utf8').includes('control socket up')) break
   await sleep(100)
 }
 let statusText = ''
 let statusRc = -1
 let answeredMs: number | null = null
-while (Date.now() - t0 < STATUS_BOUND_MS && exitCode === null) {
+while (Date.now() - t0 < STATUS_BOUND_MS && !childEnded(daemon)) {
   const r = bundle('daemon', 'status')
   statusText = r.text
   statusRc = r.rc
@@ -113,7 +110,7 @@ for (const verb of ['host', 'cloud']) {
   const after = bundle('--model', 'claude-opus-5-5', verb, 'list')
   check(`\`--model … ${verb} list\` answers what \`${verb} list\` answers`, after.rc === plain.rc && after.text === plain.text, `plain exit ${plain.rc}: ${firstLine(plain.text)} · flagged exit ${after.rc}: ${firstLine(after.text)}; the verb is found after root flags in src/boot/entrypoints/preflight.ts (OWN_DOOR_VERBS)`)
 }
-check('the daemon still runs after it answered', exitCode === null && alive(daemonPid), `exit ${exitCode}, pid ${daemonPid}; the daemon quit after answering status, read ${logPath} for why`)
+check('the daemon still runs after it answered', !childEnded(daemon) && alive(daemonPid), `exit ${daemon.exitCode ?? daemon.signalCode}, pid ${daemonPid}; the daemon quit after answering status, read ${logPath} for why`)
 
 section(`§4 \`daemon stop\` is acknowledged and the daemon leaves within ${STOP_BOUND_MS / 1000}s`)
 const stop = bundle('daemon', 'stop')

@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { childEnded } from '../lib/processGroup.ts'
 import './fixtures/loopbackFetch.ts'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
@@ -119,7 +120,7 @@ try {
       }
       child.stdout.on('data', heard)
       child.stderr.on('data', heard)
-      child.on('close', () => waiting?.())
+      const closed = new Promise<void>(done => child.once('close', () => { waiting?.(); done() }))
       const outcomes = (): number => said.split('\n').filter(line => line.includes('"type":"outcome"')).length
       const ceiling = setTimeout(() => child.kill('SIGKILL'), TURN_MS * 3)
       return {
@@ -129,7 +130,7 @@ try {
           const before = outcomes()
           child.stdin.write(`${JSON.stringify({ type: 'prompt', content: ASKED })}\n`)
           const deadline = Date.now() + TURN_MS
-          while (outcomes() === before && child.exitCode === null && Date.now() < deadline) {
+          while (outcomes() === before && !childEnded(child) && Date.now() < deadline) {
             await new Promise<void>(done => {
               const timer = setTimeout(done, 1_000)
               waiting = () => {
@@ -142,8 +143,8 @@ try {
           return outcomes() > before
         },
         end: async () => {
-          child.stdin.end()
-          if (child.exitCode === null) await new Promise(done => child.on('close', done))
+          if (!childEnded(child)) child.stdin.end()
+          await closed
           clearTimeout(ceiling)
         },
       }

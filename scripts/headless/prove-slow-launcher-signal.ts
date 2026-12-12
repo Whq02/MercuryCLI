@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { childEnded } from '../lib/processGroup.ts'
 import { spawn, spawnSync } from 'node:child_process'
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -120,7 +121,7 @@ try {
       check('KILL: the launcher run dies (no exit code, killed)', outcome.kind === 'exit' && outcome.signal === 'SIGKILL', `${JSON.stringify(outcome)}; boot in native/windows-launcher/src/unix.rs must exec the runtime so the launcher pid is the runtime pid`)
       check(`KILL: no orphaned run finishes the work behind the caller (${runPids.length} pid(s) at signal time)`, aliveAfter.length === 0, `still alive: ${aliveAfter.join(' ')}; boot in native/windows-launcher/src/unix.rs must exec the runtime (not run it as a child) so a signal to the launcher pid reaches the run`)
     }
-    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+    if (!childEnded(child)) child.kill('SIGKILL')
     for (const pid of runPids) { try { process.kill(pid, 'SIGKILL') } catch { } }
     await api.close()
     rmSync(home, { recursive: true, force: true })
@@ -191,7 +192,7 @@ async function killOnWindows(): Promise<never> {
       for (const row of left) try { process.kill(row.pid, 'SIGKILL') } catch { }
       return { out, sent: api.messageRequests().map(request => request.raw).join('\n') }
     } finally {
-      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+      if (!childEnded(child)) child.kill('SIGKILL')
       await api.close()
     }
   }
@@ -226,8 +227,8 @@ async function killOnWindows(): Promise<never> {
       check(`a command that ends by itself leaves no job in the shell that started it (${road}, ${commands} times daemon status, each succeeding): ${before} before, ${after} after`, ended === 'done' && typeof before === 'number' && after === before, ended === 'done' ? `${after} jobs in the shell after, ${before} before — ${givesBack}` : stopped)
     } finally {
       child.stdin.end('exit\r\n')
-      for (const deadline = Date.now() + 10_000; child.exitCode === null && Date.now() < deadline; await Bun.sleep(100)) { }
-      if (child.exitCode === null) child.kill()
+      for (const deadline = Date.now() + 10_000; !childEnded(child) && Date.now() < deadline; await Bun.sleep(100)) { }
+      if (!childEnded(child)) child.kill()
     }
   }
   const windowRoad = async (): Promise<void> => {
@@ -280,7 +281,7 @@ async function killOnWindows(): Promise<never> {
       const outlived = windowEnded && (await until(() => log().includes(`(pid ${window}) is gone`), 20_000))
       check('the daemon is not ended with the window: it outlives it and says so in its own log', outlived, windowEnded ? `no line in ${join(daemonDir, 'daemon.log')} names the window’s end; the daemon ${alive(daemon) ? 'stands' : 'is gone'} — the daemon must be born outside every job that ends a run with its launcher (silent breakaway in job_end_with, native/crates/napi/src/job.rs)` : 'the window did not end, so this cannot be read')
     } finally {
-      if (engine.exitCode === null) engine.kill()
+      if (!childEnded(engine)) engine.kill()
       await captured
       await api.close()
     }

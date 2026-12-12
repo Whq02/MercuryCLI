@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { childEnded } from '../lib/processGroup.ts'
 import { spawn, spawnSync } from 'node:child_process'
 import { chmodSync, constants, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import net from 'node:net'
@@ -98,7 +99,7 @@ try {
   daemon = spawn(command, ['daemon', 'run', project], { cwd: project, env, stdio: 'ignore' })
   const recordPath = join(home, 'daemon', 'daemon.json')
   let record: { pid?: number; script?: string } | null = null
-  for (const deadline = Date.now() + 60_000; Date.now() < deadline && daemon.exitCode === null; await Bun.sleep(100)) {
+  for (const deadline = Date.now() + 60_000; Date.now() < deadline && !childEnded(daemon); await Bun.sleep(100)) {
     try {
       const read = JSON.parse(readFileSync(recordPath, 'utf8')) as { pid: number; script: string }
       process.kill(read.pid, 0)

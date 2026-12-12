@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { childEnded } from '../lib/processGroup.ts'
 import { execFileSync, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -266,7 +267,7 @@ writeFileSync(process.argv[2], JSON.stringify({ name, pid, opened: each(right =>
 
   const oneWord = spawn('node', [dist, 'hello'], { cwd: repo, env: env('http://127.0.0.1:9'), stdio: 'ignore' })
   let ownJob = false
-  for (const until = Date.now() + 60_000; !ownJob && oneWord.exitCode === null && Date.now() < until;) {
+  for (const until = Date.now() + 60_000; !ownJob && !childEnded(oneWord) && Date.now() < until;) {
     ownJob = listed(oneWord.pid!).some(name => name.includes(`-${oneWord.pid}-`))
     await Bun.sleep(100)
   }
@@ -277,7 +278,7 @@ writeFileSync(process.argv[2], JSON.stringify({ name, pid, opened: each(right =>
   for (const words of [['health', '--json'], ['sessions', 'list'], ['auth', 'status'], ['install', '--dry-run']]) {
     const verb = spawn('node', [dist, ...words], { cwd: repo, env: env('http://127.0.0.1:9'), stdio: 'ignore' })
     let inAJob = false
-    for (const until = Date.now() + 60_000; !inAJob && verb.exitCode === null && Date.now() < until;) {
+    for (const until = Date.now() + 60_000; !inAJob && !childEnded(verb) && Date.now() < until;) {
       inAJob = listed(verb.pid!).some(name => name.includes(`-${verb.pid}-`))
       await Bun.sleep(50)
     }

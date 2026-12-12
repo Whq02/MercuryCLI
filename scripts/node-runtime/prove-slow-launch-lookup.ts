@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { childEnded } from '../lib/processGroup.ts'
 import '../lib/hermetic.ts'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -101,7 +102,7 @@ clearMarkers()
 const conhost = join(windir, 'System32', 'conhost.exe')
 const interactive = spawn(conhost, [node, bundle], { cwd: folder, env, windowsHide: true, stdio: 'ignore' })
 await Bun.sleep(15_000)
-const stillOpen = interactive.exitCode === null
+const stillOpen = !childEnded(interactive)
 if (interactive.pid) spawnSync(join(windir, 'System32', 'taskkill.exe'), ['/T', '/F', '/PID', String(interactive.pid)], { stdio: 'ignore', windowsHide: true })
 check('an interactive start in the folder is still on its first screen after 15 s', stillOpen, `exit ${interactive.exitCode}`)
 const afterInteractive = markers()

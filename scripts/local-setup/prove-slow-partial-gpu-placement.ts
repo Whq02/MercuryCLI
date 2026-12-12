@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { childEnded } from '../lib/processGroup.ts'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { closeSync, existsSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, utimesSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
@@ -150,7 +151,7 @@ async function runServeAndHealth(dir: string, hfRoot: string, repo: string, cont
     child.stdout?.on('data', chunk => { stderr += String(chunk) })
     const deadline = Date.now() + 20_000
     let health: Record<string, unknown> | undefined
-    while (Date.now() < deadline && child.exitCode === null) {
+    while (Date.now() < deadline && !childEnded(child)) {
       try {
         const res = await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(1000) })
         if (res.status === 200) {
@@ -166,7 +167,7 @@ async function runServeAndHealth(dir: string, hfRoot: string, repo: string, cont
   } finally {
     child?.kill('SIGTERM')
     await new Promise(r => setTimeout(r, 200))
-    if (child && child.exitCode === null) child.kill('SIGKILL')
+    if (child && !childEnded(child)) child.kill('SIGKILL')
   }
 }
 

@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { childEnded } from '../lib/processGroup.ts'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { closeSync, existsSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, realpathSync, writeFileSync } from 'node:fs'
 import { createServer, type AddressInfo } from 'node:net'
@@ -140,7 +141,7 @@ async function finished(ran: Ran, capMs = RUN_CAP_MS): Promise<Ran> {
 }
 
 async function stopServe(serve: Ran): Promise<void> {
-  if (serve.code === null && serve.child.exitCode === null) serve.child.kill('SIGTERM')
+  if (!childEnded(serve.child)) serve.child.kill('SIGTERM')
   const hard = setTimeout(() => serve.child.kill('SIGKILL'), 10_000)
   await serve.done
   clearTimeout(hard)
