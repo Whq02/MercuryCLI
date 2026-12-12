@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { posixPtyDriverOrSkip } from '../lib/captureDriver.ts'
@@ -70,8 +70,9 @@ try {
   const rows = last!.rows.map(row => row.replace(/\s+$/, ''))
   if (CAPTURE_DIR) writeFileSync(join(CAPTURE_DIR, 'after-apply.txt'), `${rows.join('\n')}\n`)
   const row = rows.find(line => line.includes('ChangeSet') && line.includes('apply')) ?? ''
-  const applied = rows.some(row => row.includes('added.txt')) && Object.keys(FILES).every(name => readFileSync(join(run.paths.cwd, name), 'utf8') === EDITS[name]!.reduce((body, [from, to]) => body.replace(from, to), FILES[name]!))
-  check('the change set of eight edits is approved and written', applied && rows.some(line => line.includes('The change set is in.')), rows.slice(-30).join('\n'))
+  const added = join(run.paths.cwd, 'lib', 'added.txt')
+  const applied = existsSync(added) && readFileSync(added).equals(Buffer.from('hello\n')) && Object.keys(FILES).every(name => readFileSync(join(run.paths.cwd, name), 'utf8') === EDITS[name]!.reduce((body, [from, to]) => body.replace(from, to), FILES[name]!))
+  check('the change set of eight edits and one creation is approved and written', applied && rows.some(line => line.includes('The change set is in.')), rows.slice(-30).join('\n'))
   const unspaced = (text: string): string => text.replace(/\s+/g, '')
   const diffAt = rows.findIndex(line => line.includes('changeset applied'))
   const beforeDiff = rows.slice(0, Math.max(diffAt, 0)).map(line => unspaced(line.split('│')[1] ?? line)).join('')
