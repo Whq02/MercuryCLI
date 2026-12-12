@@ -1,5 +1,5 @@
 
-import { dapAdapterProbePending, mercuryDapEnabled, reachableDapAdapterKeys } from '../../integrations/debugger/dapClient.js'
+import { dapAdapterProbePending, lldbDapInstallHint, mercuryDapEnabled, reachableDapAdapterKeys } from '../../integrations/debugger/dapClient.js'
 import { mercuryGodotEnabled } from '../../integrations/lsp/godotLane.js'
 import { mercuryUnityEnabled } from '../../integrations/unity-protocol/unityProject.js'
 import { locateBlender, mercuryBlenderEnabled } from '../../integrations/blender-protocol/blenderProject.js'
@@ -27,13 +27,16 @@ function dapReachableSafe(): boolean | null {
   }
 }
 
+export function debugWithheldLine(reachable: boolean | null, probePending: () => boolean): string | null {
+  if (reachable !== false || probePending()) return null
+  return `- The Debug tool is withheld on this machine: no debug adapter is reachable, so no launch could work. Arm one — Python \`pip install debugpy\` (or a build carrying the vendored adapter) · native: ${lldbDapInstallHint()} · JS: unpack js-debug to ~/.js-debug · Go \`go install github.com/go-delve/delve/cmd/dlv@latest\` — then start a new session or /clear for the tool to join.`
+}
+
 export function computeHarnessMapLines(): string[] {
   const lines: Array<string | null> = [
     `- Discovery: /help lists commands; /capabilities is the live capability matrix for this build${flagEnabled('MERCURY_HEALTH_CERT') ? '; /health runs the evidence-backed health certificate' : ''}; a surface absent here is in the tool roster or gated off.`,
     '- The `!` form: a prompt the user starts with `!` runs that command inside this very session, and whatever it prints arrives in the conversation — the road for a command that needs their own hands, such as an interactive login.',
-    mercuryDapEnabled() && dapReachableSafe() === false && !dapAdapterProbePending()
-      ? '- The Debug tool is withheld on this machine: no debug adapter is reachable, so no launch could work. Arm one — Python `pip install debugpy` (or a build carrying the vendored adapter) · native `xcode-select --install` (lldb-dap) or gdb 14+ · JS: unpack js-debug to ~/.js-debug · Go `go install github.com/go-delve/delve/cmd/dlv@latest` — then start a new session or /clear for the tool to join.'
-      : null,
+    mercuryDapEnabled() ? debugWithheldLine(dapReachableSafe(), dapAdapterProbePending) : null,
     mercuryGodotEnabled()
       ? "- Godot lanes are armed: in a Godot project (project.godot at the root), the editor GDScript LSP and the Debug tool's `godot` DAP adapter are live over the loopback bridge — use them for GDScript symbol and runtime work."
       : null,

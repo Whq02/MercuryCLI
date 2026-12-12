@@ -11,12 +11,14 @@ import { configureConventional } from '../../src/integrations/ide/cppBuild.ts'
 import { compileDbRemedy, probeBuiltinClangd } from '../../src/integrations/lsp/clangdLane.ts'
 import { probeRuff } from '../../src/integrations/lsp/ruffLane.ts'
 import { serverCatalogueRecords } from '../../src/integrations/lsp/serverCatalogue.ts'
+import { debugWithheldLine } from '../../src/screen/cockpit-gauges/harnessMap.ts'
 
 const LSP_HINT = 'clangdInstallWords and compileDbRemedy in src/integrations/lsp/clangdLane.ts and ruffInstallWords in src/integrations/lsp/ruffLane.ts choose the words by process.platform'
 const DAP_HINT = 'dapLaneRecords in src/platform/health/readiness.ts takes the debuggers\' words from lldbDapInstallHint, netcoredbgInstallHint and elixirDebugAdapterHint in src/integrations/debugger/client/probes.ts, and names the darwin toolchain on macOS alone'
 const CMAKE_HINT = 'cmakeRemedy in src/integrations/ide/cppBuild.ts chooses the words by process.platform'
 const CONFIGURE_HINT = 'configureConventional in src/integrations/ide/cppBuild.ts adds compileDbRemedy\'s words on Windows when its configure ends well and writes no compile_commands.json'
 const CATALOGUE_HINT = 'the dart entry of SERVER_CATALOGUE in src/integrations/lsp/serverCatalogue.ts gives its Windows words in remedyWin32'
+const HARNESS_HINT = 'debugWithheldLine in src/screen/cockpit-gauges/harnessMap.ts takes the native debugger\'s words from lldbDapInstallHint in src/integrations/debugger/client/probes.ts'
 const SYSTEMS = [
   {
     platform: 'win32',
@@ -109,6 +111,8 @@ try {
     check(`${system.name}: the readiness row for a missing netcoredbg is told the debugger probe's own words for ${system.name}, and nothing of another system`, dotnetWords === netcoredbgInstallHint(system.platform) && !system.foreign.test(dotnetWords), dotnetWords, DAP_HINT)
     const elixir = debuggers.find(record => record.id === 'lane:dap:elixir')?.remedy ?? 'no Elixir debug adapter row'
     check(`${system.name}: the readiness row for a missing Elixir debug adapter is told ${system.elixir}, and nothing of another system`, elixir.includes(system.elixir) && !system.foreign.test(elixir), elixir, DAP_HINT)
+    const withheld = debugWithheldLine(false, () => false) ?? 'no Debug line'
+    check(`${system.name}: the harness map's Debug line, with no adapter reachable, gives the native debugger's words for ${system.name}, and nothing of another system`, withheld.includes(lldbDapInstallHint(system.platform)) && !system.foreign.test(withheld), withheld, HARNESS_HINT)
     check(`${system.name}: the readiness row for a missing lldb-dap names the darwin toolchain ${system.platform === 'darwin' ? 'it asked' : 'nowhere, since it is not asked here'}`, lldb !== undefined && (system.platform === 'darwin' ? lldb.detail.includes('the darwin toolchain resolver found none') && lldb.source.includes('xcrun') : !/darwin|xcrun/.test(lldbSaid)), lldbSaid, DAP_HINT)
   }
 } finally {
