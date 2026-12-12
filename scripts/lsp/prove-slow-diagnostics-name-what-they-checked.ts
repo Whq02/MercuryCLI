@@ -59,7 +59,7 @@ const types = join(project, 'types')
 mkdirSync(types)
 writeFileSync(join(types, 'tsconfig.json'), JSON.stringify({ compilerOptions: { strict: true, declaration: true } }))
 const sample = join(types, 'a.ts')
-writeFileSync(sample, 'export const value: number = "text"\nexport const missing = unknownName\n')
+writeFileSync(sample, 'import { good } from "./b"\nexport const value: number = "text"\nexport const missing = unknownName\nexport const dependent: number = good\n')
 writeFileSync(join(types, 'b.ts'), 'export const good = 1\n')
 
 let failures = 0
@@ -75,7 +75,7 @@ const servers = { 'stand-in': standIn(['.zz', '.yy', '.xx']), 'stand-in-refuses'
 try {
   let cursor = ''
   const page = (): ToolCall => ({ name: 'LspRead', input: { operation: 'diagnostics', paths: [few], limit: 2, ...(cursor ? { cursor } : {}) } })
-  const [, [capped], [mixed], [absent], [whole], [found], [refused, unheard, one], [both], [batch], [single], [first], [last], [invalid], [approved]] = await toolVerdicts(
+  const [, [capped], [mixed], [absent], [whole], [found], [refused, unheard, one], [both], [batch], [refreshed], [single], [first], [last], [invalid], [approved]] = await toolVerdicts(
     [
       { calls: [{ name: 'ToolSearch', input: { query: 'select:LspRead' } }] },
       { calls: [diagnostics(many)] },
@@ -86,6 +86,10 @@ try {
       { calls: [diagnosticsOf(join(shared, 'refused.yy')), diagnosticsOf(join(shared, 'unheard.xx')), diagnosticsOf(join(few, 'a.zz'))] },
       { calls: [diagnostics(shared)] },
       { calls: [diagnostics(types)] },
+      { calls: () => {
+        writeFileSync(join(types, 'b.ts'), 'export const good = "wrong"\n')
+        return [diagnostics(types)]
+      } },
       { calls: [diagnosticsOf(sample)] },
       { calls: [page()] },
       { calls: earlier => {
@@ -104,7 +108,8 @@ try {
   check('a changed file set invalidates the cursor', invalid?.said.includes('repeat without cursor') === true, invalid?.said)
   check('an approved explicit outside file is checked', approved !== undefined && approved.asked !== null && !approved.refused && approved.said.includes('this line is flagged'), `${approved?.asked} — ${approved?.said}`)
   const diagnosticLines = (text: string | undefined): string => (text ?? '').split('\n').filter(line => /^  (error|warning): types\/a.ts:/.test(line)).join('\n')
-  check('the TS batch reports the same errors, warnings, codes and positions as a document pull', batch?.said.includes('TypeScript project: 2 file(s) checked in batches') === true && diagnosticLines(batch.said).includes('mercury-ts 2322') && diagnosticLines(batch?.said) === diagnosticLines(single?.said), `${batch?.said}\n${single?.said}`)
+  check('a second batch sees an immediate dependency edit in its unchanged importer', refreshed?.said.includes('error: types/a.ts:4:14 mercury-ts 2322') === true, refreshed?.said)
+  check('the TS batch reports the same errors, warnings, codes and positions as a document pull', batch?.said.includes('TypeScript project: 2 file(s) checked in batches') === true && diagnosticLines(batch.said).includes('mercury-ts 2322') && diagnosticLines(refreshed?.said) === diagnosticLines(single?.said), `${refreshed?.said}\n${single?.said}`)
   check('diagnostics reaches a finding beyond 500 in the same call', capped !== undefined && !capped.refused && capped.said.includes('501 of 501 file(s) checked') && capped.said.includes('error: many/n501.zz:1:1') && !capped.said.includes('clean'), capped?.said)
   check('the first line counts files missed as well as checked', mixed !== undefined && /^Partial: 3 checked, 1 not checked/.test(mixed.said), mixed?.said)
   check('a folder with a file no server claims: the three claimed files are checked, the fourth is named as not checked, and nothing says all clean', mixed !== undefined && mixed.said.includes('3 of 3 file(s) checked') && !mixed.said.includes('all clean') && mixed.said.includes('1 not claimed by any language server') && mixed.said.includes('README.md'), mixed?.said)

@@ -160,6 +160,10 @@ export class SidecarState {
     }
   }
 
+  refreshDiskVersions(): void {
+    this.mtimeCache.clear()
+  }
+
   private scriptVersion(file: string): string {
     const open = this.openDocs.get(file)
     if (open) return `o${open.version}`
@@ -168,7 +172,8 @@ export class SidecarState {
     if (cached && now - cached.at < 2000) return cached.v
     let v = 'missing'
     try {
-      v = `m${fs.statSync(file).mtimeMs}`
+      const stat = fs.statSync(file)
+      v = `m${stat.mtimeMs}:${stat.ctimeMs}:${stat.size}`
     } catch (error) {
       passedOver(error)
     }

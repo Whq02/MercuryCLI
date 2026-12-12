@@ -84,6 +84,7 @@ export function openDiagnosticsDesk(state: SidecarState, door: CompilerDoor | un
     of,
     batch(files) {
       if (door) return []
+      state.refreshDiskVersions()
       const programs = new Map<Project, Program | undefined>()
       return files.map(file => {
         const norm = state.normalize(file)
