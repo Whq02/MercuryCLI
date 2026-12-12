@@ -10,7 +10,7 @@ import { providerDisplayName } from '../../models/roads/routeLaw.js'
 import { readModelListFacts } from '../../models/roads/typedModelIds.js'
 import { isClaudeAISubscriber } from '../../models/sign-in/credentials/auth.js'
 import { refreshSignInReads } from '../session-seat/signInView.js'
-import type { Login, LoginId, Offered } from './wire/directory.ts'
+import type { Chat, Login, LoginId, Offered } from './wire/directory.ts'
 
 type Known = { readonly id: string; readonly name?: string }
 
@@ -26,6 +26,19 @@ function listsRead(): Map<string, readonly Known[]> {
   const listed = openrouter ? getCachedOpenrouterCatalogue(openrouter.keySource) : null
   if (listed !== null) read.set('openrouter', listed.models.map(model => ({ id: model.id })))
   return read
+}
+
+const LOCAL_ENGINES = 'local'
+const ofLocalEngines = (family: string): boolean => family === LOCAL_ENGINES
+
+export function withLocalModelsInUse(logins: readonly Login[], chats: readonly Pick<Chat, 'model' | 'login' | 'next'>[], allowed: (model: string) => boolean = isModelAllowed): readonly Login[] {
+  const known = logins.find(login => ofLocalEngines(login.id))
+  if (known !== undefined && known.models.length > 0) return logins
+  const inUse = chats.flatMap(chat => [chat, ...(chat.next === null ? [] : [chat.next])]).filter(on => ofLocalEngines(on.login) && allowed(on.model))
+  const models = [...new Set(inUse.map(on => on.model))].map((model): Offered => ({ id: model, name: renderModelName(model) }))
+  if (models.length === 0) return logins
+  const local: Login = { id: LOCAL_ENGINES as LoginId, provider: providerDisplayName(LOCAL_ENGINES), by: 'api_key', windows: [], ...known, models }
+  return known === undefined ? [...logins, local] : logins.map(login => (login === known ? local : login))
 }
 
 export function loginsOfThisHome(): Login[] {

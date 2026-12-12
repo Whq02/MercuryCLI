@@ -21,6 +21,7 @@ import { workerTranscriptPath } from '../../screen/concourse-model/workerTranscr
 import type { ConcourseWorkerRecordV1 } from '../concourse-workers/record.js'
 import { concourseWorkersPath, readSessionWorkers } from '../concourse-workers/store.js'
 import { ensureDirInDaemonHome } from '../control/daemonHome.js'
+import { withLocalModelsInUse } from './logins.ts'
 import { type ChatLogs, type ChatName, type ChatPlace, chatIdOf, type ListedFolder, type LiveAsk, liveAskOf, type ServedProfile } from './seam.ts'
 import {
   type Activity,
@@ -207,7 +208,7 @@ export function doorDirectory(needs: DirectoryNeeds): DoorDirectory {
         {
           id: String(profile) as ProfileId,
           name: needs.profileName,
-          logins: needs.logins(),
+          logins: withLocalModelsInUse(needs.logins(), [...folders.values()].flat()),
           folders: [...folders].map(
             ([workspace, held]): Folder => ({
               id: folderIdOf(workspace),

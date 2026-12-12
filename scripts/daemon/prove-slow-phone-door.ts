@@ -12,8 +12,9 @@ import { openPhoneDoor } from '../../src/daemon/phone-door/door.ts'
 import { fenceOf, type Judged } from '../../src/daemon/phone-door/fence.ts'
 import { openListener } from '../../src/daemon/phone-door/listener.ts'
 import { doorRequests } from '../../src/daemon/phone-door/requests.ts'
+import { withLocalModelsInUse } from '../../src/daemon/phone-door/logins.ts'
 import { type Asked, chatIdOf, chatNameOf } from '../../src/daemon/phone-door/seam.ts'
-import type { Chat, Directory } from '../../src/daemon/phone-door/wire/directory.ts'
+import type { Chat, Directory, Login } from '../../src/daemon/phone-door/wire/directory.ts'
 import { type MachineFrame, machineFrame, type PhoneFrame } from '../../src/daemon/phone-door/wire/frames.ts'
 import { pairing, PAIRING_PATH } from '../../src/daemon/phone-door/wire/pairing.ts'
 import { REACH_PATH, reach } from '../../src/daemon/phone-door/wire/reach.ts'
@@ -855,6 +856,78 @@ try {
     })
     const left = await within(parted.end('off'), ['the door did not end'], 10_000)
     check('a door that ends says what each part left behind, and a part that throws or has not ended in three seconds is said not to have finished, never taken as done', JSON.stringify(left) === JSON.stringify(['THE FIRST PART LEFT THIS BEHIND', 'A part of the phone’s door did not finish closing.']), JSON.stringify(left))
+  }
+  {
+    const login = (id: string, ...models: string[]): Login => ({ id: id as Login['id'], provider: id, by: 'api_key', windows: [], models: models.map(model => ({ id: model, name: model })) })
+    const on = (model: string, family: string, next: { model: string; login: string } | null = null): Pick<Chat, 'model' | 'login' | 'next'> => ({ model, login: family as Login['id'], next: next === null ? null : { model: next.model, login: next.login as Login['id'] } })
+    const offeredBy = (logins: readonly Login[]): unknown => logins.map(one => [one.id, one.models.map(model => model.id)])
+    const chats = [
+      on('local/qwen3:4b', 'local'),
+      on('local/qwen3:4b', 'local', { model: 'local/llama3', login: 'local' }),
+      on('local/off-the-roster', 'local'),
+      on('claude-opus-5-5', 'anthropic', { model: 'claude-haiku-5-5', login: 'anthropic' }),
+      on('deepseek-chat', 'deepseek'),
+      on('a-model-nobody-can-place', 'unrecognised'),
+    ]
+    const onTheRoster = (model: string): boolean => model !== 'local/off-the-roster'
+    const offered = {
+      noLocalLogin: offeredBy(withLocalModelsInUse([login('anthropic', 'claude-opus-5-5')], chats, onTheRoster)),
+      aLocalLoginWithNoRows: offeredBy(withLocalModelsInUse([login('local'), login('anthropic', 'claude-opus-5-5')], chats, onTheRoster)),
+      aLocalLoginWithRowsOfItsOwn: offeredBy(withLocalModelsInUse([login('local', 'local/phi4')], chats, onTheRoster)),
+      nothingLocalInUse: offeredBy(withLocalModelsInUse([login('anthropic', 'claude-opus-5-5')], chats.slice(3), onTheRoster)),
+    }
+    check(
+      'a local engine’s models are the session’s own to find, so where the daemon holds no local rows a chat’s local model is offered under a local login, once, the one it waits to switch to as well, each only if the roster allows it; a local login that has rows of its own is left as it reads; and for every other family nothing is added: not the model a chat is on, not the one it waits for, no login for a family that is not signed in',
+      JSON.stringify(offered) ===
+        JSON.stringify({
+          noLocalLogin: [['anthropic', ['claude-opus-5-5']], ['local', ['local/qwen3:4b', 'local/llama3']]],
+          aLocalLoginWithNoRows: [['local', ['local/qwen3:4b', 'local/llama3']], ['anthropic', ['claude-opus-5-5']]],
+          aLocalLoginWithRowsOfItsOwn: [['local', ['local/phi4']]],
+          nothingLocalInUse: [['anthropic', ['claude-opus-5-5']]],
+        }),
+      JSON.stringify(offered),
+    )
+  }
+  {
+    const lit = join(scratch, 'lit')
+    const litDaemon = join(lit, 'daemon')
+    mkdirSync(litDaemon, { recursive: true })
+    const sessionOn = (n: number, modelKey: string): Record<string, unknown> => ({ schema: 1, runnerId: `concourse-w${n}`, sessionId: randomUUID(), workspaceId: lit, title: `chat ${n}`, modelKey, spawnedAt: n, lastLiveAt: n })
+    const lists = (...records: Record<string, unknown>[]): void => writeFileSync(join(litDaemon, 'concourse-workers.json'), JSON.stringify({ version: 1, workers: Object.fromEntries(records.map(record => [record.runnerId, record])) }))
+    const first = sessionOn(1, 'claude-opus-5-5')
+    lists(first)
+    let loginsRead = 0
+    const litAt = `http://127.0.0.1:${await freePort()}`
+    const litDoor = await openPhoneDoor({
+      port: Number(new URL(litAt).port),
+      appDir: app,
+      folder: join(litDaemon, 'phone-door'),
+      id: 'lit',
+      judge: async () => ({ admit: true, admitted: { holders: [], unnamed: null } }),
+      profile: { id: 1, home: lit, daemonDir: litDaemon, rpc: (() => Promise.reject(new Error('no daemon'))) as never },
+      profileName: 'lit',
+      parts: [],
+      logins: () => {
+        loginsRead += 1
+        return [{ id: 'anthropic' as Login['id'], provider: 'Anthropic', by: 'api_key', windows: [], models: [{ id: 'claude-opus-5-5', name: 'Opus 5.5' }] }]
+      },
+      phoneLine: () => ({ taken: () => undefined, dropped: () => undefined }),
+      phoneStart: () => () => undefined,
+      paired: () => undefined,
+    })
+    const glass = phone(litAt, litAt, null)
+    glass.say(hello('life-lit'))
+    const offeredIn = (frame: MachineFrame | undefined): unknown => (frame?.kind === 'directory' ? frame.directory.profiles[0]?.logins.map(login => [login.id, login.models.map(model => model.id)]) : undefined)
+    const before = offeredIn(await glass.heard('directory'))
+    lists(first, sessionOn(2, 'local/qwen3:4b'))
+    const after = offeredIn(await glass.heard('directory', frame => chatsOf(frame.directory).length === 2))
+    check(
+      'at a door whose logins hold no local login, a chat on a local engine’s model that appears after the first directory is sent with a local login offering that model, the logins themselves read once and still held',
+      JSON.stringify(before) === JSON.stringify([['anthropic', ['claude-opus-5-5']]]) && JSON.stringify(after) === JSON.stringify([['anthropic', ['claude-opus-5-5']], ['local', ['local/qwen3:4b']]]) && loginsRead === 1,
+      JSON.stringify({ before, after, loginsRead, faults: glass.faults }),
+    )
+    glass.hangUp()
+    await litDoor.end('off')
   }
 
   const lone = await askThere({ op: 'sessionDispatch', clientMessageId: randomUUID(), workspaceDir: unattended.cwd, prompt: 'Say ok.', by: 'operator' })
