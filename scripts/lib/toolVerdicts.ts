@@ -2,7 +2,7 @@ import { withFixtureRunner } from './builtProduct.ts'
 import { handoffTurn, type ScriptedTurn } from './fixtureApi.ts'
 
 export type ToolCall = { name: string; input: Record<string, unknown> }
-export type ToolVerdict = { id: string; asked: string | null; refused: boolean; said: string }
+export type ToolVerdict = { id: string; asked: string | null; askedRule: string | null; refused: boolean; said: string }
 export type ToolRound = { mode?: string; calls: ToolCall[] | ((earlier: ToolVerdict[][]) => ToolCall[]) }
 
 type Block = { type?: string; tool_use_id?: string; content?: unknown; is_error?: boolean }
@@ -22,8 +22,11 @@ export async function toolVerdicts(rounds: ToolRound[], opts: NonNullable<Parame
     [...scripted.flatMap(turn => [turn.call, turn.done]), handoffTurn()],
     async (runner, api) => {
       const asked = new Map<string, string>()
+      const askedRules = new Map<string, string>()
       runner.onAsk(params => {
         asked.set(params.tool_use_id, params.reason ?? params.description ?? params.title ?? '')
+        const detail = params.reason_detail as { type?: string; rule?: { ruleValue?: { toolName?: string; ruleContent?: string } } } | undefined
+        if (detail?.type === 'rule' && detail.rule?.ruleValue?.toolName !== undefined) askedRules.set(params.tool_use_id, `${detail.rule.ruleValue.toolName}${detail.rule.ruleValue.ruleContent === undefined ? '' : `(${detail.rule.ruleValue.ruleContent})`}`)
         return { outcome: opts.answer ?? 'deny' }
       })
       const verdicts: ToolVerdict[][] = []
@@ -43,7 +46,7 @@ export async function toolVerdicts(rounds: ToolRound[], opts: NonNullable<Parame
         verdicts.push(
           calls.map((_, c) => {
             const result = results.get(idOf(r, c))
-            return { id: idOf(r, c), asked: asked.get(idOf(r, c)) ?? null, refused: result?.is_error === true, said: textOf(result?.content) }
+            return { id: idOf(r, c), asked: asked.get(idOf(r, c)) ?? null, askedRule: askedRules.get(idOf(r, c)) ?? null, refused: result?.is_error === true, said: textOf(result?.content) }
           }),
         )
       }

@@ -268,18 +268,6 @@ export const webFetchChecks = {
         decisionReason: { type: 'other', reason: refused },
       }
     }
-    try {
-      const parsed = new URL(url)
-      if (isPreapprovedHost(parsed.hostname, parsed.pathname)) {
-        return {
-          behavior: 'allow',
-          updatedInput: input,
-          decisionReason: { type: 'other', reason: 'Preapproved documentation host' },
-        }
-      }
-    } catch (error) {
-      passedOver(error)
-    }
     const permissionContext = context.getAppState().toolPermissionContext
     const requestContent = ruleContentFor(input)
     const denyRule = matchingRule(permissionContext, requestContent, 'deny')
@@ -298,6 +286,18 @@ export const webFetchChecks = {
         decisionReason: ruleReason(askRule, requestContent, 'ask'),
         suggestions: suggestionForExactCommand(WEB_FETCH_TOOL_NAME, requestContent),
       }
+    }
+    try {
+      const parsed = new URL(url)
+      if (isPreapprovedHost(parsed.hostname, parsed.pathname)) {
+        return {
+          behavior: 'allow',
+          updatedInput: input,
+          decisionReason: { type: 'other', reason: 'Preapproved documentation host' },
+        }
+      }
+    } catch (error) {
+      passedOver(error)
     }
     const allowRule = matchingRule(permissionContext, requestContent, 'allow')
     if (allowRule !== undefined) {
