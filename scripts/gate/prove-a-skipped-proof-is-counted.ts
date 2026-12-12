@@ -29,7 +29,7 @@ const suites: Record<string, Record<string, string>> = {
     'prove-skips-on-windows.py': `import os, sys\nsys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))\nfrom platform_skip import skip_on_windows\nskip_on_windows("prove-skips-on-windows", "${WHY}")\nprint("  [PASS] it ran")\n`,
   },
   fails: {
-    'prove-says-skip-then-fails.ts': `import { noteProofSkip } from '../lib/captureDriver.ts'\nnoteProofSkip('prove-says-skip-then-fails', 'one leg ${WHY}')\nconsole.log('  [FAIL] the other leg is red')\nprocess.exit(1)\n`,
+    'prove-says-skip-then-fails.ts': `import { noteProofSkip } from '../lib/captureDriver.ts'\nnoteProofSkip('prove-says-skip-then-fails', 'one leg ${WHY}')\nconsole.log('  [FAIL] the other leg is red')\nfor (let i = 0; i < 12; i++) console.log('  [PASS] a later row')\nprocess.exit(1)\n`,
   },
 }
 
@@ -65,6 +65,7 @@ try {
   check('the runner says so under the member, in the words the member gave', read('skips.log').includes(`__SUITE_SKIPPED prove-skips (${process.platform}): ${WHY}`) && read('skips.log').includes(`scripts/skips/prove-skips.ts skipped — prove-skips (${process.platform}): ${WHY}`), read('skips.log').slice(-900))
   check('a member that runs is not counted', read('runs.log').includes('[PASS] it ran') && row('scripts/runs/prove-runs.ts') === undefined, JSON.stringify(counted))
   check('a member that leaves a leg out and passes is counted apart, as a part left out', row('scripts/runs/prove-leaves-a-part-out.ts')?.[0] === 'part' && read('runs.log').includes('scripts/runs/prove-leaves-a-part-out.ts left a part out — '), JSON.stringify(counted))
+  check('the tier prints the failing row even when many passing rows follow it', said.includes('[FAIL] the other leg is red'), tail)
   check('a member that says skip and then fails is a failure and no skip', read('fails.log').includes('__SUITE_SKIPPED prove-says-skip-then-fails') && /prove-says-skip-then-fails\.ts {2}\d+s rc=1/.test(read('fails.log')) && row('scripts/fails/prove-says-skip-then-fails.ts') === undefined, `${JSON.stringify(counted)} ${read('fails.log').slice(-500)}`)
   if (windows) check('the Python helper is counted the same way on Windows', row('scripts/skips/prove-skips-on-windows.py')?.[0] === 'whole', JSON.stringify(counted))
   else check('the member that skips on Windows alone ran here and is not counted', read('skips.log').includes('[PASS] it ran') && row('scripts/skips/prove-skips-on-windows.py') === undefined, JSON.stringify(counted))

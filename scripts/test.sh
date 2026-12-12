@@ -102,7 +102,7 @@ wait
 failed=$(awk -F'\t' '$2 != 0' "$logs/results.tsv" | wc -l | tr -d ' ')
 for suite in $(awk -F'\t' '$2 != 0 { print $1 }' "$logs/results.tsv"); do
   echo "── $suite: the tests that failed, with the lines before each"
-  grep -B 8 -E '^── scripts/.* rc=[1-9]' "$logs/$suite.log" || tail -n 20 "$logs/$suite.log"
+  grep -B 8 -E '^[[:space:]]*\[FAIL\]|^── scripts/.* rc=[1-9]' "$logs/$suite.log" || tail -n 20 "$logs/$suite.log"
 done
 skipped=$(grep -c '^whole' "$MERCURY_SUITE_SKIPS")
 partly=$(grep -c '^part' "$MERCURY_SUITE_SKIPS")
