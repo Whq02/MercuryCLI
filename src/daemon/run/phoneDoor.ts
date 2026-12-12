@@ -1,10 +1,17 @@
+import { randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import net from 'node:net'
 import { homedir } from 'node:os'
+import { join } from 'node:path'
 import { sleep } from '../../platform/async/sleep.js'
 import { startInterval, startTimeout, stopInterval, stopTimeout } from '../../platform/async/timers.js'
 import { getMercuryHome } from '../../platform/environment/envUtils.js'
 import { errorMessage } from '../../platform/errors/errors.js'
+import { passedOver } from '../../platform/errors/passedOver.js'
 import { expandPath } from '../../platform/files/path.js'
-import { currentProfileId, listProfiles } from '../../platform/profiles/profiles.js'
+import { acquirePidLockWithRetry } from '../../platform/substrate/pidLock.js'
+import { currentProfileId, familyHomes, listProfiles } from '../../platform/profiles/profiles.js'
+import { subscribeStorageFile } from '../../sessions/transcripts/fileWatch.js'
 import { sanitizeLabel } from '../../screen/concourse-model/olderChats.js'
 import { serviceChildNamed } from '../../tools/engines/project-services/serviceManager.js'
 import { readSessionWorkers, updateConcourseWorkers } from '../concourse-workers/concourseWorkers.js'
@@ -12,8 +19,10 @@ import { pidFieldsOf } from '../concourse-workers/marks.js'
 import type { ConcourseWorkerRecordV1 } from '../concourse-workers/record.js'
 import { sessionRests } from '../concourse-workers/windowHold.js'
 import { workerPidAlive } from '../concourse-workers/workerIdentity.js'
-import { daemonControlRpc, daemonDir } from '../control/controlSocket.js'
-import type { PhoneDoorStateV1, PhoneReachLackV1 } from '../control/protocol.js'
+import { daemonControlRpc, daemonDir, ownControlSockPath } from '../control/controlSocket.js'
+import { isProcessAlive } from '../control/ownerWatch.js'
+import { MERCURY_DAEMON_PROTO, type PhoneDoorStateV1, type PhoneReachLackV1 } from '../control/protocol.js'
+import { SESSION_VERBS } from '../runner-wire/sessionVerbs.js'
 import { awayPart, closePhoneReach, unpairIn } from '../phone-door/away/index.ts'
 import { chatPart } from '../phone-door/chat/index.ts'
 import { chatTitleOf } from '../phone-door/directory.ts'
@@ -22,24 +31,25 @@ import { fenceOf } from '../phone-door/fence.ts'
 import { type HoldSeen, phoneHolds } from '../phone-door/hold.ts'
 import { loginsOfThisHome } from '../phone-door/logins.ts'
 import { otherEndIsNamedHere, STAYS_CLOSED_HERE } from '../phone-door/otherEnd.ts'
-import { doorPort, listensAt, phoneSettings } from '../phone-door/place.ts'
-import { doorFolderIn, readDoorRecord, recoverApp, servedAppIn, takeApp, writeDoorRecord } from '../phone-door/record.ts'
+import { doorPortOf, listensAt, phoneSettings } from '../phone-door/place.ts'
+import { type DoorHost, type DoorRecord, doorRecordPath, familyDoorFolder, readDoorRecord, recoverApp, servedAppIn, takeApp, writeDoorRecord } from '../phone-door/record.ts'
 import type { ChatName, DoorEnd, PhoneLine, PhoneStart, ServedProfile } from '../phone-door/seam.ts'
 import { inTurns } from '../phone-door/turns.ts'
 import { thePhoneLetGo, type PhoneLetGo, type Stopped } from './owner.js'
 import type { DaemonRunState } from './state.js'
 
 export type PhoneDoorAsk =
-  | { readonly do: 'open'; readonly agreed: boolean }
+  | { readonly do: 'open'; readonly agreed: boolean; readonly app?: string; readonly port?: number }
   | { readonly do: 'state'; readonly look?: boolean }
   | { readonly do: 'close' | 'pair' }
   | { readonly do: 'unpair'; readonly device: string }
   | { readonly do: 'act'; readonly name: string; readonly params: Readonly<Record<string, unknown>> }
-export type PhoneDoorAnswer = { readonly door: PhoneDoorStateV1; readonly result?: unknown } | { readonly refused: string }
+export type PhoneDoorAnswer = { readonly door: PhoneDoorStateV1; readonly result?: unknown } | { readonly refused: string; readonly elsewhere?: DoorHost }
 
 export interface PhoneDoorHost {
   ask(request: PhoneDoorAsk): Promise<PhoneDoorAnswer>
   follow(): Promise<void>
+  standby(): Promise<void>
   keepsTheDaemon(): boolean
   end(): Promise<void>
 }
@@ -48,6 +58,7 @@ const PORT_MOVES_WITHIN_MS = 6000
 const PORT_POLL_MS = 100
 const TRIES_AGAIN_EVERY_MS = 1000
 const TRIES_AGAIN_FOR_MS = 90_000
+const HOST_LOCK = 'host.lock'
 const LOOKS_AT_WHAT_IT_HOLDS_EVERY_MS = 1000
 const DOOR_CALLS_AT_ONCE = 8
 const NO_APP_FOLDER = 'Set phone.app in your user settings to the folder of the phone app’s built files, then type /phone on again.'
@@ -70,6 +81,13 @@ type Unopened = { readonly why: string; readonly portTaken: boolean }
 
 const OF_ANOTHER_PROFILE: PhoneLine = { taken: () => undefined, dropped: () => undefined }
 
+function whose(host: DoorHost): string {
+  const id = familyHomes().find(member => member.home === host.home)?.id
+  return id === undefined ? `the Mercury daemon of ${host.home}` : `profile ${id}’s Mercury daemon`
+}
+
+const keptElsewhere = (host: DoorHost): PhoneDoorAnswer => ({ refused: `The phone’s door is kept by ${whose(host)} now: type /phone again.`, elsewhere: host })
+
 function profileName(id: number): string {
   const listed = listProfiles()
   const named = 'profiles' in listed ? listed.profiles.find(profile => profile.id === id)?.name : undefined
@@ -81,7 +99,8 @@ export function phoneDoorOf(state: DaemonRunState, shutdown: (signal: string) =>
 }
 
 function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions: readonly string[]) => Promise<Stopped>): PhoneDoorHost {
-  const folder = doorFolderIn(daemonDir())
+  const folder = familyDoorFolder()
+  const keeper: DoorHost = { home: getMercuryHome(), pid: process.pid, sock: ownControlSockPath() }
   const profile: ServedProfile = { id: currentProfileId(), home: getMercuryHome(), daemonDir: daemonDir(), rpc: inTurns(daemonControlRpc, DOOR_CALLS_AT_ONCE) }
   const judge = fenceOf({
     runnerOf: pid => {
@@ -97,6 +116,9 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
   let triesUntil = 0
   let paired = 0
   let turn: Promise<unknown> = Promise.resolve()
+  let standingBy: { readonly host: DoorHost; readonly conn: net.Socket } | null = null
+  let unheard: number | null = null
+  const waiting: Array<() => void> = []
 
   const inTurn = <T>(run: () => Promise<T>): Promise<T> => {
     const next = turn.then(run, run)
@@ -213,6 +235,11 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
     },
   })
 
+  const unwatch = subscribeStorageFile(doorRecordPath(folder), () => {
+    unheard = null
+    void resettle()
+  })
+
   const phoneLine = (chat: ChatName): PhoneLine => (chat.profile === profile.id ? holds.line(chat.session) : OF_ANOTHER_PROFILE)
 
   const phoneStart = (): PhoneStart => {
@@ -233,14 +260,47 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
   const openAt = (opened: PhoneDoor): Extract<PhoneDoorStateV1, { state: 'open' }> => ({ state: 'open', address: opened.localOrigin, appTakenAt: readDoorRecord(folder)?.appTakenAt ?? null })
   const standing = (): PhoneDoorStateV1 => (door === null ? { state: 'closed' } : openAt(door))
 
-  const start = async (): Promise<Unopened | null> => {
+  const hostOf = (record: DoorRecord | null): DoorHost | null => {
+    const host = record?.host ?? null
+    return host !== null && host.pid !== process.pid && isProcessAlive(host.pid) ? host : null
+  }
+
+  const named = (change: Parameters<typeof writeDoorRecord>[1], what: string): void => {
+    try {
+      writeDoorRecord(folder, change)
+    } catch (error) {
+      say(`the family’s door record could not be written (${what}): ${errorMessage(error)}`)
+    }
+  }
+
+  const unclaim = (): void => {
+    try {
+      if (readDoorRecord(folder)?.host?.pid === process.pid) writeDoorRecord(folder, { host: null })
+    } catch (error) {
+      say(`the family’s door record could not be cleared of this daemon: ${errorMessage(error)}`)
+    }
+  }
+
+  const letTheStandbysGo = (): void => {
+    for (const release of waiting.splice(0)) release()
+  }
+
+  const lost = (why: string): void =>
+    void inTurn(async () => {
+      if (door === null) return
+      say(`the phone’s door closed by itself (${why}), so another daemon of the family or this one opens it again`)
+      for (const sentence of await stop('lost')) say(sentence)
+    }).then(() => resettle())
+
+  const start = async (record: DoorRecord): Promise<Unopened | null> => {
     if (door !== null) return null
     if (!otherEndIsNamedHere()) return { why: STAYS_CLOSED_HERE, portTaken: false }
-    const port = doorPort()
+    const port = doorPortOf(record)
     try {
       if (!recoverApp(folder)) return { why: 'The phone app is incomplete. Type /phone on to copy it again.', portTaken: false }
-      const record = readDoorRecord(folder) ?? writeDoorRecord(folder, {})
-      door = await openPhoneDoor({ port, appDir: servedAppIn(folder), folder, id: record.id, judge, profile, profileName: profileName(profile.id), parts: [chatPart, awayPart], logins: loginsOfThisHome, phoneLine, phoneStart, paired: phonesPaired })
+      door = await openPhoneDoor({ port, appDir: servedAppIn(folder), folder, id: record.id, judge, profile, profileName: profileName(profile.id), parts: [chatPart, awayPart], logins: loginsOfThisHome, phoneLine, phoneStart, paired: phonesPaired, lost })
+      named({ host: keeper }, 'this daemon keeps the door')
+      unheard = null
       return null
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE') return { why: `The phone’s door could not open: ${errorMessage(error)}.`, portTaken: false }
@@ -248,57 +308,163 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
     }
   }
 
+  const hostLock = (): Promise<{ release: () => Promise<unknown> }> => acquirePidLockWithRetry(join(folder, HOST_LOCK), randomUUID(), { liveness: 'assume-alive', retries: 40, maxTimeoutMs: 250 })
+
   const stop = async (why: DoorEnd): Promise<readonly string[]> => {
     const was = door
     door = null
-    return was === null ? [] : was.end(why)
+    if (was === null) return []
+    const left = await was.end(why)
+    unclaim()
+    letTheStandbysGo()
+    return left
+  }
+
+  const stopStandingBy = (): void => {
+    const was = standingBy
+    standingBy = null
+    was?.conn.destroy()
+  }
+
+  const standBy = (host: DoorHost): void => {
+    if (standingBy?.host.pid === host.pid || unheard === host.pid) return
+    stopStandingBy()
+    let key: string
+    try {
+      key = readFileSync(join(host.home, 'daemon', 'control.key'), 'utf8').trim()
+    } catch (error) {
+      say(`the phone’s door is kept by ${whose(host)}, whose control key could not be read: ${errorMessage(error)}`)
+      unheard = host.pid
+      return
+    }
+    let heard = ''
+    let reached = false
+    const conn = net.connect(host.sock, () => {
+      reached = true
+      conn.write(`${JSON.stringify({ op: SESSION_VERBS.phoneDoorStandby.daemon.op, proto: MERCURY_DAEMON_PROTO, auth: key })}\n`)
+    })
+    conn.setEncoding('utf8').on('data', text => (heard += text))
+    conn.on('error', error => passedOver(error))
+    conn.once('close', () => {
+      if (standingBy?.conn !== conn) return
+      standingBy = null
+      if (!reached) {
+        try {
+          if (readDoorRecord(folder)?.host?.pid === host.pid) writeDoorRecord(folder, { host: null })
+        } catch (error) {
+          say(`the family’s door record could not be cleared of a daemon that does not answer: ${errorMessage(error)}`)
+        }
+        void resettle()
+        return
+      }
+      let ended = heard === ''
+      try {
+        if (!ended) ended = (JSON.parse(heard.trim()) as { ended?: unknown }).ended === true
+      } catch (error) {
+        passedOver(error)
+      }
+      if (!ended) {
+        unheard = host.pid
+        say(`the phone’s door is kept by ${whose(host)}, which does not say when it ends (${heard.trim().slice(0, 200)}): this daemon opens it when the family’s door record changes`)
+        return
+      }
+      void resettle()
+    })
+    standingBy = { host, conn }
+    say(`the phone’s door is kept by ${whose(host)}: this daemon stands by`)
   }
 
   const reachGone = (vacantPort?: number): Promise<readonly string[]> => leftBehindBy([() => closePhoneReach(folder, vacantPort)])
 
-  const follow = (): Promise<void> =>
-    inTurn(async () => {
-      rest()
-      if (!servesThePlane()) {
-        triesUntil = 0
-        if (door === null) return
-        say('the phone’s door is closed here: another daemon serves this home now and holds it')
-        for (const sentence of await stop('daemon-leaves')) say(sentence)
-        return
-      }
-      if (door !== null) return
-      let record
-      try {
-        record = readDoorRecord(folder)
-      } catch (error) {
-        say(`the phone’s door stays closed: ${errorMessage(error)}`)
-        return
-      }
-      if (!record?.agreedAt) return
-      if (!record.on) {
-        if (record.offRequested) for (const sentence of await reachGone()) say(sentence)
-        return
-      }
-      const unopened = await start()
-      if (unopened === null) {
-        triesUntil = 0
-        say(`the phone’s door is open on port ${doorPort()}`)
-        return
-      }
-      if (triesUntil === 0) triesUntil = Date.now() + TRIES_AGAIN_FOR_MS
-      if (!unopened.portTaken || Date.now() >= triesUntil) {
-        triesUntil = 0
-        say(`the phone’s door is on and could not open: ${unopened.why}`)
-        return
-      }
-      say(`the phone’s door is on and not open yet: ${unopened.why}`)
-      again = startTimeout(() => void follow(), TRIES_AGAIN_EVERY_MS)
-      again.unref?.()
-    })
+  const settle = async (startsServing: boolean): Promise<void> => {
+    rest()
+    if (ended || state.shuttingDown) return
+    if (!servesThePlane()) {
+      triesUntil = 0
+      stopStandingBy()
+      if (door === null) return
+      say('the phone’s door is closed here: another daemon serves this home now and holds it')
+      for (const sentence of await stop('daemon-leaves')) say(sentence)
+      return
+    }
+    if (door !== null) return
+    let record
+    try {
+      record = readDoorRecord(folder)
+    } catch (error) {
+      say(`the phone’s door stays closed: ${errorMessage(error)}`)
+      return
+    }
+    if (!record?.agreedAt || !record.on) {
+      stopStandingBy()
+      if (startsServing && record?.offRequested) for (const sentence of await reachGone()) say(sentence)
+      return
+    }
+    const host = hostOf(record)
+    if (host !== null) return standBy(host)
+    stopStandingBy()
+    let lock: { release: () => Promise<unknown> }
+    try {
+      lock = await hostLock()
+    } catch (error) {
+      say(`the phone’s door is being opened by another daemon of the family: ${errorMessage(error)}`)
+      return
+    }
+    let unopened: Unopened | null = null
+    let port = 0
+    try {
+      const now = readDoorRecord(folder)
+      const kept = hostOf(now)
+      if (kept !== null) return standBy(kept)
+      if (now === null || !now.on || now.agreedAt === null) return
+      port = doorPortOf(now)
+      unopened = await start(now)
+    } finally {
+      await lock.release()
+    }
+    if (unopened === null) {
+      triesUntil = 0
+      say(`the phone’s door is open on port ${port}, and this daemon keeps it`)
+      return
+    }
+    if (!unopened.portTaken || state.handover === null) {
+      triesUntil = 0
+      say(`the phone’s door is on and could not open: ${unopened.why}`)
+      return
+    }
+    if (triesUntil === 0) triesUntil = Date.now() + TRIES_AGAIN_FOR_MS
+    if (Date.now() >= triesUntil) {
+      triesUntil = 0
+      say(`the phone’s door is on and could not open: ${unopened.why}`)
+      return
+    }
+    say(`the phone’s door is on and not open yet: ${unopened.why}`)
+    again = startTimeout(() => void resettle(), TRIES_AGAIN_EVERY_MS)
+    again.unref?.()
+  }
 
-  const open = async (agreed: boolean): Promise<PhoneDoorAnswer> => {
+  const follow = (): Promise<void> => inTurn(() => settle(true))
+  const resettle = (): Promise<void> => inTurn(() => settle(false))
+
+  const open = async (agreed: boolean, app: string | undefined, port: number | undefined): Promise<PhoneDoorAnswer> => {
     if (!otherEndIsNamedHere()) return { refused: STAYS_CLOSED_HERE }
     if (!servesThePlane()) return { refused: NOT_THE_PLANE }
+    let lock: { release: () => Promise<unknown> }
+    try {
+      lock = await hostLock()
+    } catch {
+      return { refused: 'Another Mercury window is turning the phone’s door on right now: type /phone in a moment to see where it stands.' }
+    }
+    try {
+      const host = hostOf(readDoorRecord(folder))
+      if (host !== null) return keptElsewhere(host)
+      return await opened(agreed, app, port)
+    } finally {
+      await lock.release()
+    }
+  }
+
+  const opened = async (agreed: boolean, app: string | undefined, port: number | undefined): Promise<PhoneDoorAnswer> => {
     if (readDoorRecord(folder)?.agreedAt == null) {
       if (!agreed) return { refused: NOT_AGREED }
       writeDoorRecord(folder, { agreedAt: new Date().toISOString(), on: false })
@@ -311,19 +477,23 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
       if (readDoorRecord(folder)?.on === true) writeDoorRecord(folder, { on: false })
       return answer
     }
-    const from = phoneSettings().app?.trim() ?? ''
+    const settings = phoneSettings()
+    const known = readDoorRecord(folder)
+    const from = (app ?? known?.app ?? settings.app ?? '').trim()
     if (from === '') return leftOff({ refused: NO_APP_FOLDER })
+    let record: DoorRecord
     try {
       const unfit = takeApp(folder, expandPath(from, homedir()))
       if (unfit !== null) return leftOff({ refused: unfit })
-      writeDoorRecord(folder, { appTakenAt: new Date().toISOString() })
+      record = writeDoorRecord(folder, { appTakenAt: new Date().toISOString(), app: from, port: port ?? known?.port ?? settings.port ?? null })
     } catch (error) {
       return leftOff({ refused: `The phone app’s files could not be copied from ${from}: ${errorMessage(error)}.` })
     }
     rest()
     triesUntil = 0
-    let unopened = await start()
-    for (const until = Date.now() + PORT_MOVES_WITHIN_MS; unopened?.portTaken === true && state.handover !== null && Date.now() < until; unopened = await start()) await sleep(PORT_POLL_MS)
+    if (door !== null && door.port !== doorPortOf(record)) for (const sentence of await stop('off')) say(sentence)
+    let unopened = await start(record)
+    for (const until = Date.now() + PORT_MOVES_WITHIN_MS; unopened?.portTaken === true && state.handover !== null && Date.now() < until; unopened = await start(record)) await sleep(PORT_POLL_MS)
     if (unopened !== null || door === null) return leftOff({ refused: unopened?.why ?? DOOR_IS_CLOSED })
     const asked = await door.operatorAct('serve-on', {})
     const reach = asked.done ? (asked.result as Reach | undefined) : undefined
@@ -340,8 +510,10 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
   const close = async (): Promise<PhoneDoorAnswer> => {
     rest()
     triesUntil = 0
-    const port = doorPort()
     const record = readDoorRecord(folder)
+    const host = hostOf(record)
+    if (host !== null) return keptElsewhere(host)
+    const port = doorPortOf(record)
     const heldHere = door !== null
     const heldElsewhere = !heldHere && record?.on === true && (await listensAt(port))
     if (record?.on === true) writeDoorRecord(folder, { on: 'off-requested' })
@@ -359,9 +531,22 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
       inTurn(async (): Promise<PhoneDoorAnswer> => {
         switch (request.do) {
           case 'open':
-            return open(request.agreed)
+            return open(request.agreed, request.app, request.port)
           case 'close':
             return close()
+        }
+        if (door === null) {
+          let record: DoorRecord | null = null
+          try {
+            record = readDoorRecord(folder)
+          } catch (error) {
+            passedOver(error)
+          }
+          const host = hostOf(record)
+          if (host !== null) return keptElsewhere(host)
+          if (record?.on === true && record.agreedAt !== null) await settle(false)
+        }
+        switch (request.do) {
           case 'state': {
             if (!request.look || door === null) return { door: { ...standing(), oneSwitch: true } }
             const looked = await door.operatorAct('serve-look', {})
@@ -384,13 +569,25 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
         }
       }),
     follow,
+    standby: () =>
+      new Promise<void>(release => {
+        if (door === null || ended) {
+          unclaim()
+          release()
+          return
+        }
+        waiting.push(release)
+      }),
     keepsTheDaemon: () => door !== null && paired > 0,
     end: () => {
       ended = true
       rest()
       holds.end()
+      stopStandingBy()
+      unwatch()
       return inTurn(async () => {
         for (const sentence of await stop('daemon-leaves')) say(sentence)
+        letTheStandbysGo()
       })
     },
   }

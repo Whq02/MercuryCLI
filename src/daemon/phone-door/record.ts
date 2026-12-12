@@ -2,17 +2,19 @@ import { randomUUID } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { isENOENT } from '../../platform/errors/errors.js'
+import { firstProfileHome } from '../../platform/profiles/profiles.js'
 import { publishAtomicSync } from '../../platform/substrate/fileStore.js'
 
-export type DoorRecord = { readonly on: boolean; readonly offRequested?: true; readonly id: string; readonly appTakenAt: string | null; readonly releases: number; readonly agreedAt: string | null }
+export type DoorHost = { readonly home: string; readonly pid: number; readonly sock: string }
+export type DoorRecord = { readonly on: boolean; readonly offRequested?: true; readonly id: string; readonly appTakenAt: string | null; readonly releases: number; readonly agreedAt: string | null; readonly port: number | null; readonly app: string | null; readonly host: DoorHost | null }
 
 const RECORD = 'door.json'
 const APP = 'app'
 export const APP_PAGE = 'index.html'
 export const SET_UP_PAGE = 'install.html'
 
-export function doorFolderIn(daemonDir: string): string {
-  return join(daemonDir, 'phone-door')
+export function familyDoorFolder(): string {
+  return join(firstProfileHome(), 'phone-door')
 }
 
 export function doorRecordPath(folder: string): string {
@@ -26,6 +28,11 @@ export function agreedOn(folder: string): boolean {
 
 export function servedAppIn(folder: string): string {
   return join(folder, APP)
+}
+
+function isDoorHost(value: unknown): value is DoorHost {
+  const host = value as Partial<DoorHost> | null
+  return typeof host === 'object' && host !== null && typeof host.home === 'string' && host.home !== '' && Number.isInteger(host.pid) && host.pid! > 0 && typeof host.sock === 'string' && host.sock !== ''
 }
 
 export function readDoorRecord(folder: string): DoorRecord | null {
@@ -45,19 +52,22 @@ export function readDoorRecord(folder: string): DoorRecord | null {
     read.id === '' ||
     (read.appTakenAt !== null && typeof read.appTakenAt !== 'string') ||
     (read.releases !== undefined && !Number.isSafeInteger(read.releases)) ||
-    (read.agreedAt !== undefined && read.agreedAt !== null && typeof read.agreedAt !== 'string')
+    (read.agreedAt !== undefined && read.agreedAt !== null && typeof read.agreedAt !== 'string') ||
+    (read.port !== undefined && read.port !== null && !(Number.isInteger(read.port) && read.port > 0 && read.port < 65536)) ||
+    (read.app !== undefined && read.app !== null && typeof read.app !== 'string') ||
+    (read.host !== undefined && read.host !== null && !isDoorHost(read.host))
   ) {
     throw new Error(`${doorRecordPath(folder)} does not read as Mercury wrote it`)
   }
-  return { on: read.on, ...(read.offRequested === true && !read.on && read.agreedAt ? { offRequested: true } : {}), id: read.id, appTakenAt: read.appTakenAt, releases: read.releases ?? 0, agreedAt: read.agreedAt ?? null }
+  return { on: read.on, ...(read.offRequested === true && !read.on && read.agreedAt ? { offRequested: true } : {}), id: read.id, appTakenAt: read.appTakenAt, releases: read.releases ?? 0, agreedAt: read.agreedAt ?? null, port: read.port ?? null, app: read.app ?? null, host: read.host ?? null }
 }
 
-type DoorChange = Partial<Pick<DoorRecord, 'appTakenAt' | 'releases' | 'agreedAt'>> & { on?: boolean | 'off-requested' }
+type DoorChange = Partial<Pick<DoorRecord, 'appTakenAt' | 'releases' | 'agreedAt' | 'port' | 'app' | 'host'>> & { on?: boolean | 'off-requested' }
 
 export function writeDoorRecord(folder: string, change: DoorChange): DoorRecord {
   mkdirSync(folder, { recursive: true, mode: 0o700 })
   const { on, ...rest } = change
-  const record: DoorRecord = { on: false, id: randomUUID(), appTakenAt: null, releases: 0, agreedAt: null, ...readDoorRecord(folder), ...rest,
+  const record: DoorRecord = { on: false, id: randomUUID(), appTakenAt: null, releases: 0, agreedAt: null, port: null, app: null, host: null, ...readDoorRecord(folder), ...rest,
     ...(on === undefined ? {} : { on: on === true, offRequested: on === 'off-requested' ? true : undefined }),
   }
   publishAtomicSync(doorRecordPath(folder), `${JSON.stringify(record)}\n`, { mode: 0o600 })

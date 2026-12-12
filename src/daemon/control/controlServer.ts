@@ -82,6 +82,7 @@ export interface ControlServerDeps {
   restartWhenIdle?: (by: string) => { state: 'restarting' | 'armed' | 'refused'; live: number; detail?: string }
   signIns?: (opts: { refresh: boolean; forwarded: boolean; readOnly: boolean }) => DaemonSignInViewV1
   phoneDoor?: (request: PhoneDoorAsk) => Promise<PhoneDoorAnswer>
+  phoneDoorStandby?: () => Promise<void>
   extensionsChanged?: (forwarded: boolean) => Promise<number>
   processSweep?: (request: { action: 'facts' | 'end'; expected?: ProcessSweepEntry }) => Promise<Extract<DaemonReply, { op: DaemonOpFor<'processSweep'> }>>
   handover?: {
@@ -794,7 +795,7 @@ async function routeControlRequest(
       if (!deps.phoneDoor) return answer(sock, { ok: false, code: 'ENOTSUP', error: 'this daemon has no door for the phone' })
       const asked: PhoneDoorAsk | null =
         raw.do === 'open'
-          ? { do: 'open', agreed: raw.agreed === true }
+          ? { do: 'open', agreed: raw.agreed === true, ...(typeof raw.app === 'string' ? { app: raw.app } : {}), ...(Number.isInteger(raw.port) && (raw.port as number) > 0 && (raw.port as number) < 65536 ? { port: raw.port as number } : {}) }
           : raw.do === 'state'
             ? { do: 'state', look: raw.look === true }
             : raw.do === 'close' || raw.do === 'pair'
@@ -807,7 +808,13 @@ async function routeControlRequest(
       if (asked === null) return answer(sock, { ok: false, code: 'EUNKNOWN', error: 'phone-door needs do: open, close, state, pair, unpair with a device, or act with a name' })
       if (asked.do === 'close' || asked.do === 'unpair' || (asked.do === 'act' && asked.name === 'unpair')) finalReplies.add(sock)
       const done = await deps.phoneDoor(asked)
-      return answer(sock, 'refused' in done ? { ok: false, code: 'EREFUSED', error: done.refused } : { ok: true, op: SESSION_VERBS.phoneDoor.daemon.op, door: done.door, ...(done.result === undefined ? {} : { result: done.result }) })
+      return answer(sock, 'refused' in done ? { ok: false, code: 'elsewhere' in done ? 'EELSEWHERE' : 'EREFUSED', error: done.refused } : { ok: true, op: SESSION_VERBS.phoneDoor.daemon.op, door: done.door, ...(done.result === undefined ? {} : { result: done.result }) })
+    }
+
+    case SESSION_VERBS.phoneDoorStandby.daemon.op: {
+      if (!deps.phoneDoorStandby) return answer(sock, { ok: false, code: 'ENOTSUP', error: 'this daemon has no door for the phone' })
+      await deps.phoneDoorStandby()
+      return answer(sock, { ok: true, op: SESSION_VERBS.phoneDoorStandby.daemon.op, ended: true })
     }
 
     case SESSION_VERBS.processSession.daemon.op: {

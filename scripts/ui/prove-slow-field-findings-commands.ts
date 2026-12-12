@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { resolveCaptureDriver, skipProof, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
-import { doorFolderIn, writeDoorRecord } from '../../src/daemon/phone-door/record.ts'
+import { writeDoorRecord } from '../../src/daemon/phone-door/record.ts'
 import { freePort, writePhoneApp } from '../lib/doorPhone.ts'
 import { standInTailscale } from '../lib/standInTailscale.ts'
 import { startFixtureApi } from '../lib/fixtureApi.ts'
@@ -434,8 +434,9 @@ async function phoneLeg(cols: number, shape: 'app' | 'stopped' | 'ready'): Promi
   const tailscale = standInTailscale(cwd)
   const fixture = await startFixtureApi([{ kind: 'text', text: 'AFTER-PHONE', whenSaid: 'CHECK-PHONE' }], { jsonForNonStream: true })
   try {
-    writeFileSync(join(home, 'settings.json'), JSON.stringify({ phone: { port: await freePort(), app } }))
-    if (shape !== 'ready') writeDoorRecord(doorFolderIn(join(home, 'daemon')), { agreedAt: new Date().toISOString() })
+    const port = await freePort()
+    writeFileSync(join(home, 'settings.json'), JSON.stringify({ phone: { port, app } }))
+    if (shape !== 'ready') writeDoorRecord(join(home, 'phone-door'), { agreedAt: new Date().toISOString(), port })
     if (shape !== 'app') {
       mkdirSync(app)
       writePhoneApp(app, 'Phone')

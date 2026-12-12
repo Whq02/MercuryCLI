@@ -4,7 +4,7 @@ import type { SessionKitEditV1, SessionKitV1 } from '../session-seat/sessionKit.
 import type { DurablePublishHealth } from '../../platform/substrate/fileStore.js'
 import { DAEMON_VERB_BORN_AT, type DaemonOpFor, type SESSION_VERBS, type SessionControlAction } from '../runner-wire/sessionVerbs.js'
 
-export const MERCURY_DAEMON_PROTO = 22
+export const MERCURY_DAEMON_PROTO = 23
 
 export const OPERATOR_GATE_PROTO = 21
 
@@ -41,6 +41,7 @@ type DaemonErrorCode =
   | 'EBADMSG'
   | 'ENOTSUP'
   | 'EREFUSED'
+  | 'EELSEWHERE'
   | 'EUNKNOWN'
 
 export type DispatchSource = 'user' | 'cron' | 'dispatch'
@@ -259,6 +260,13 @@ export type DaemonRequest =
       do: 'open' | 'close' | 'state' | 'pair'
       agreed?: boolean
       look?: boolean
+      app?: string
+      port?: number
+    }
+  | {
+      op: DaemonOpFor<'phoneDoorStandby'>
+      proto?: number
+      auth?: string
     }
   | {
       op: DaemonOpFor<'phoneDoor'>
@@ -468,6 +476,7 @@ export type DaemonReply =
   | { ok: true; op: DaemonOpFor<'processSession'>; session: string | null }
   | { ok: true; op: DaemonOpFor<'screenPresence'> }
   | { ok: true; op: DaemonOpFor<'phoneDoor'>; door: PhoneDoorStateV1; result?: unknown }
+  | { ok: true; op: DaemonOpFor<'phoneDoorStandby'>; ended: true }
   | { ok: true; op: DaemonOpFor<'processSweep'>; action: 'facts'; facts: ProcessSweepDaemonAnswer }
   | { ok: true; op: DaemonOpFor<'processSweep'>; action: 'end'; ended: boolean; road: 'daemon' | 'none'; reason: string }
   | {

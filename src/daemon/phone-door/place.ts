@@ -10,8 +10,8 @@ export function phoneSettings(): { readonly app?: string; readonly port?: number
   return (path === undefined ? null : readSettingsFileUncached(path).settings)?.phone ?? {}
 }
 
-export function doorPort(): number {
-  return phoneSettings().port ?? PHONE_DOOR_PORT
+export function doorPortOf(record: { readonly port: number | null } | null): number {
+  return record?.port ?? PHONE_DOOR_PORT
 }
 
 export function listensAt(port: number): Promise<boolean> {

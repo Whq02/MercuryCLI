@@ -1,9 +1,8 @@
-import { daemonControlRpc, daemonDir } from '../../daemon/control/controlSocket.js'
 import { subscribeDaemonHandshake } from '../../daemon/control/handshake.js'
 import { PHONE_GLANCE_MS, phoneGlance, type PhoneGlance } from '../../daemon/phone-door/glance.js'
 import { otherEndIsNamedHere } from '../../daemon/phone-door/otherEnd.js'
-import { agreedOn, doorFolderIn, doorRecordPath } from '../../daemon/phone-door/record.js'
-import { SESSION_VERBS } from '../../daemon/runner-wire/sessionVerbs.js'
+import { askTheDoorKeeper } from '../../daemon/phone-door/keeper.js'
+import { agreedOn, doorRecordPath, familyDoorFolder } from '../../daemon/phone-door/record.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { subscribeStorageFile } from '../../sessions/transcripts/fileWatch.js'
@@ -12,7 +11,7 @@ type Paint = (state: PhoneGlance['reach'] | null) => void
 
 export async function readPhoneGlance(paint: Paint): Promise<number> {
   try {
-    const answer = await daemonControlRpc({ op: SESSION_VERBS.phoneDoor.daemon.op, do: 'act', name: 'serve-glance' }, { timeoutMs: 3000 })
+    const answer = await askTheDoorKeeper({ do: 'act', name: 'serve-glance' }, 3000)
     if (!answer.ok) {
       if (answer.code === 'EUNKNOWN' || answer.code === 'ENOTSUP' || answer.code === 'EREFUSED') paint(null)
     } else {
@@ -34,7 +33,7 @@ export async function readPhoneGlance(paint: Paint): Promise<number> {
 
 export function followPhoneGlance(visible: boolean, show: Paint): (() => void) | undefined {
   if (!otherEndIsNamedHere()) return
-  const folder = doorFolderIn(daemonDir())
+  const folder = familyDoorFolder()
   let timer: ReturnType<typeof startTimeout> | undefined
   let generation = 0
   const stop = () => {

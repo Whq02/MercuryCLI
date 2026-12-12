@@ -1,14 +1,16 @@
 import { deliberateAnswerKey } from '../../permissions/cards/deliberateAnswerKey.js'
 import * as React from 'react'
-import { daemonControlRpc, daemonDir } from '../../daemon/control/controlSocket.js'
 import type { PhoneDoorStateV1, PhoneReachLackV1 } from '../../daemon/control/protocol.js'
 import { pairedPhonesIn, rememberedPhoneReach, type PairedPhone } from '../../daemon/phone-door/away/index.ts'
 import { otherEndIsNamedHere, STAYS_CLOSED_HERE } from '../../daemon/phone-door/otherEnd.ts'
-import { doorPort, listensAt } from '../../daemon/phone-door/place.ts'
-import { agreedOn, doorFolderIn, readDoorRecord, writeDoorRecord } from '../../daemon/phone-door/record.ts'
-import { SESSION_VERBS } from '../../daemon/runner-wire/sessionVerbs.js'
+import { askTheDoorKeeper, type DoorAsk } from '../../daemon/phone-door/keeper.ts'
+import { DOOR_HOST, doorPortOf, listensAt, phoneSettings } from '../../daemon/phone-door/place.ts'
+import { agreedOn, familyDoorFolder, readDoorRecord, writeDoorRecord } from '../../daemon/phone-door/record.ts'
+import { challenge, pairing, PAIRING_PATH } from '../../daemon/phone-door/wire/pairing.ts'
+import { readJson } from '../../daemon/phone-door/wire/shape.ts'
 import { ensureOwnedDaemon } from '../../daemon/switchboard/ensureDaemon.js'
 import { errorMessage } from '../../platform/errors/errors.js'
+import { passedOver } from '../../platform/errors/passedOver.js'
 import { openBrowser } from '../../platform/host-os/browser.js'
 import { Box, Text, useInput } from '../../screen/themedRenderer.js'
 import { SessionMark } from '../../screen/widgets/assets.js'
@@ -32,10 +34,23 @@ const MAGIC_DNS = 'https://login.tailscale.com/admin/dns'
 const ASK_FIRST = Symbol('ask first')
 const OLDER_DAEMON = 'Mercury’s daemon is still from the version before, which cannot let your phone reach Mercury: type /daemon restart to move it to this version, then /phone on again.'
 
-type DoorAsk = { do: 'open'; agreed: boolean } | { do: 'state'; look?: boolean } | { do: 'close' | 'pair' } | { do: 'unpair'; device: string }
+const KEPT_BY_THE_VERSION_BEFORE = 'The phone’s door is open on this computer, kept by a Mercury daemon of the version before: it moves to this version when that daemon restarts.'
+const DOOR_ANSWERS_WITHIN_MS = 1500
 
-const doorFolder = (): string => doorFolderIn(daemonDir())
-const asked = (what: DoorAsk) => daemonControlRpc({ op: SESSION_VERBS.phoneDoor.daemon.op, ...what }, { timeoutMs: ANSWER_WITHIN_MS })
+const doorFolder = (): string => familyDoorFolder()
+const asked = (what: DoorAsk) => askTheDoorKeeper(what, ANSWER_WITHIN_MS)
+
+async function aMercuryDoorAt(port: number): Promise<boolean> {
+  try {
+    const answer = await fetch(`http://${DOOR_HOST}:${port}${PAIRING_PATH}`, { signal: AbortSignal.timeout(DOOR_ANSWERS_WITHIN_MS) })
+    const text = await answer.text()
+    if (answer.status === 200) return readJson(pairing, text, 'pairing').ok
+    return answer.status === 401 && readJson(challenge, text, 'pairing').ok
+  } catch (error) {
+    passedOver(error)
+    return false
+  }
+}
 
 async function askTheDoor(what: DoorAsk, start = what.do !== 'close' && what.do !== 'state'): Promise<Awaited<ReturnType<typeof asked>>> {
   const reply = await asked(what)
@@ -117,8 +132,10 @@ async function standing(): Promise<string> {
     where.push(STANDS_UNREACHED, lackWords(door.unreachable, false))
   } else if (reply.ok && reply.door.state === 'open') {
     where.push('The phone’s door is open on this computer but has no Tailscale address, so no phone can reach it: type /phone on.')
+  } else if (on && door?.state === 'closed' && (await aMercuryDoorAt(doorPortOf(readDoorRecord(folder))))) {
+    where.push(KEPT_BY_THE_VERSION_BEFORE)
   } else if (on && door?.state === 'closed') {
-    const port = doorPort()
+    const port = doorPortOf(readDoorRecord(folder))
     const remedy = await listensAt(port) ? `port ${port} is in use. Wait a moment; if it stays in use, free the port or change phone.port in your user settings, then type /phone on.` : 'wait a moment, then type /phone on if it has not opened.'
     where.push(`The phone’s door is on, but Mercury’s daemon could not open it: ${remedy}`)
   } else if (on && !reply.ok && !older) {
@@ -136,7 +153,8 @@ async function turnedOn(agreed: boolean): Promise<string | typeof ASK_FIRST> {
   const known = await askTheDoor({ do: 'state' }, true)
   if (!known.ok) return refusedSaying(known)
   if (known.door.oneSwitch !== true) return OLDER_DAEMON
-  const reply = await askTheDoor({ do: 'open', agreed })
+  const settings = phoneSettings()
+  const reply = await askTheDoor({ do: 'open', agreed, ...(settings.app === undefined ? {} : { app: settings.app }), ...(settings.port === undefined ? {} : { port: settings.port }) })
   if (!reply.ok) return refusedSaying(reply)
   const lack = reply.door.unreachable
   const said = lack === undefined ? '' : lackWords(lack, lack.lacks === 'consent' && (await openBrowser(lack.link)))
@@ -197,12 +215,14 @@ function reachLeftFor(folder: string): string {
 
 async function offWithoutTheDaemon(why: string): Promise<string> {
   const folder = doorFolder()
+  let port: number
   try {
-    if (readDoorRecord(folder)?.on === true) writeDoorRecord(folder, { on: 'off-requested' })
+    const record = readDoorRecord(folder)
+    if (record?.on === true) writeDoorRecord(folder, { on: 'off-requested' })
+    port = doorPortOf(record)
   } catch (error) {
     return `Mercury’s daemon did not answer (${why}), and the door could not be turned off in its record (${errorMessage(error)}): it may open again when the daemon next starts. Type /phone off again.`
   }
-  const port = doorPort()
   const reach = reachLeftFor(folder)
   if (!(await listensAt(port))) return `${CLOSED}${reach}`
   return `The phone’s door is turned off and stays closed when Mercury’s daemon next starts, but that daemon did not answer (${why}) and something still listens on port ${port}: /health says why.${reach}`

@@ -134,6 +134,7 @@ export function controlServerDeps(state: DaemonRunState, { roster, handover, han
     },
     restartWhenIdle: by => restartWhenIdle(state, restartNeeds, by),
     phoneDoor: request => phoneDoorOf(state, signal => requestShutdown(signal)).ask(request),
+    phoneDoorStandby: () => phoneDoorOf(state, signal => requestShutdown(signal)).standby(),
     processSweep: request => processSweep(state, { liveWorkers, requestShutdown: signal => requestShutdown(signal), bootStartInstant }, request),
   }
 }

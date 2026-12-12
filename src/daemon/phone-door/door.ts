@@ -42,6 +42,7 @@ type PhoneDoorNeeds = {
   readonly phoneLine: (chat: ChatName) => PhoneLine
   readonly phoneStart: () => PhoneStart
   readonly paired: (phones: number) => void
+  readonly lost: (why: string) => void
 }
 
 export async function leftBehindBy(closers: ReadonlyArray<() => string | void | Promise<string | void>>): Promise<readonly string[]> {
@@ -135,6 +136,7 @@ export async function openPhoneDoor(needs: PhoneDoorNeeds): Promise<PhoneDoor> {
         if (taken !== null) sockets.handleUpgrade(request, socket, head, opened => machine.take(opened, taken.paired))
       })
     },
+    onLost: why => needs.lost(why),
   })
   try {
     for (const part of needs.parts) part(door)

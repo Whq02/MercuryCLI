@@ -125,7 +125,7 @@ export type Route = (asked: Asked, body: string) => Answer | Promise<Answer>
 
 export type OperatorAct = (params: Readonly<Record<string, unknown>>) => unknown | Promise<unknown>
 
-export type DoorEnd = 'off' | 'daemon-leaves'
+export type DoorEnd = 'off' | 'daemon-leaves' | 'lost'
 
 export type PhoneLine = { taken(): void; dropped(): void }
 

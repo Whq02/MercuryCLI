@@ -20,6 +20,7 @@ type ListenerNeeds = {
   readonly judge: Judge
   readonly onRequest: (request: IncomingMessage, response: ServerResponse, admitted: Admitted) => void
   readonly onUpgrade: (request: IncomingMessage, socket: Duplex, head: Buffer, admitted: Admitted) => void
+  readonly onLost: (why: string) => void
 }
 
 export function refusalBytes(status: string, words: string): string {
@@ -85,7 +86,18 @@ export function openListener(needs: ListenerNeeds): Promise<Listener> {
     tcp.once('error', reject)
     tcp.listen(needs.port, DOOR_HOST, () => {
       tcp.removeListener('error', reject)
-      tcp.on('error', error => logForDebugging(`[phone-door] the listener failed: ${errorMessage(error)}`))
+      let closing = false
+      const lost = (why: string): void => {
+        if (closing) return
+        closing = true
+        logForDebugging(`[phone-door] the listener ended: ${why}`)
+        needs.onLost(why)
+      }
+      tcp.on('error', error => {
+        lost(`the listener failed: ${errorMessage(error)}`)
+        tcp.close()
+      })
+      tcp.on('close', () => lost('the listener closed'))
       const bound = tcp.address()
       const port = typeof bound === 'object' && bound !== null ? bound.port : needs.port
       tcp.on('connection', socket => void take(socket, port))
@@ -93,6 +105,7 @@ export function openListener(needs: ListenerNeeds): Promise<Listener> {
         port,
         close: () =>
           new Promise<void>(closed => {
+            closing = true
             tcp.close(() => closed())
             http.close()
             for (const socket of open) socket.destroy()

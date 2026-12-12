@@ -11,6 +11,7 @@ import { pairPhones } from '../../src/daemon/phone-door/away/pairing.ts'
 import { openPhoneDoor } from '../../src/daemon/phone-door/door.ts'
 import { fenceOf, type Judged } from '../../src/daemon/phone-door/fence.ts'
 import { otherEndIsNamedHere } from '../../src/daemon/phone-door/otherEnd.ts'
+import { writeDoorRecord } from '../../src/daemon/phone-door/record.ts'
 import { PHONE_GLANCE_MS } from '../../src/daemon/phone-door/glance.ts'
 import { openListener } from '../../src/daemon/phone-door/listener.ts'
 import { doorRequests } from '../../src/daemon/phone-door/requests.ts'
@@ -827,7 +828,7 @@ if (!otherEndIsNamedHere()) {
     const typedOn = typed('on')
     const opened = await doorVerb('open')
     check('/phone on, with the app’s folder set and the port free, answers that the door stays closed on this system and why, before any question, and the verb it sends is refused in the same words', typedOn === NOT_NAMED_HERE && opened.ok === false && opened.error === NOT_NAMED_HERE, JSON.stringify({ typedOn, opened }))
-    const record = join(home, 'daemon', 'phone-door', 'door.json')
+    const record = join(home, 'phone-door', 'door.json')
     const stood = { state: (await doorVerb('state')).door?.state, listens: await listens(port), rememberedOn: existsSync(record) && (JSON.parse(readFileSync(record, 'utf8')) as { on?: boolean }).on === true }
     check('the door asked for stays closed: its state is closed, nothing listens on its port, and it is not remembered as on for the next daemon', JSON.stringify(stood) === JSON.stringify({ state: 'closed', listens: false, rememberedOn: false }), JSON.stringify(stood))
     const everyWord = Object.fromEntries(['', 'off', 'pair', 'unpair', 'unpair a-phone'].map(word => [word, typed(word)]))
@@ -888,8 +889,8 @@ try {
     seedFirstRun(join(at, 'home'), [join(at, 'work'), join(at, 'aside')])
     writeFileSync(join(at, 'home', 'settings.json'), JSON.stringify(homeSettings))
     if (doorRecord !== undefined) {
-      mkdirSync(join(at, 'home', 'daemon', 'phone-door'), { recursive: true })
-      writeFileSync(join(at, 'home', 'daemon', 'phone-door', 'door.json'), `${JSON.stringify(doorRecord)}\n`)
+      mkdirSync(join(at, 'home', 'phone-door'), { recursive: true })
+      writeFileSync(join(at, 'home', 'phone-door', 'door.json'), `${JSON.stringify({ port: (homeSettings.phone as { port?: number } | undefined)?.port, ...doorRecord })}\n`)
     }
     if (chosen.length > 0) writeFileSync(join(at, 'home', '.sign-ins.json'), JSON.stringify({ version: 1, signIns: Object.fromEntries(chosen.map(family => [family, { at: Date.now(), kind: 'operator-switch' }])) }))
     const tailscale = standInTailscale(at)
@@ -976,7 +977,7 @@ try {
   }
   {
     const held: Array<(judged: Judged) => void> = []
-    const busy = await openListener({ port: await freePort(), judge: () => new Promise<Judged>(done => held.push(done)), onRequest: () => undefined, onUpgrade: () => undefined })
+    const busy = await openListener({ port: await freePort(), judge: () => new Promise<Judged>(done => held.push(done)), onRequest: () => undefined, onUpgrade: () => undefined, onLost: () => undefined })
     const local = `127.0.0.1:${busy.port}`
     const answers: Array<Answered | undefined> = []
     for (let n = 0; n < 36; n++) void asked(busy.port, local).then(answer => (answers[n] = answer))
@@ -998,7 +999,7 @@ try {
       seen.push(given)
       return { admit: true, paired: null }
     })
-    const unnamed = await openListener({ port: await freePort(), judge: async () => ({ admit: true, admitted: { holders: [], unnamed: 'NO PROCESS OF THIS USER' } }), onRequest: (request, response, admitted) => requests.serve(request, response, admitted), onUpgrade: () => undefined })
+    const unnamed = await openListener({ port: await freePort(), judge: async () => ({ admit: true, admitted: { holders: [], unnamed: 'NO PROCESS OF THIS USER' } }), onRequest: (request, response, admitted) => requests.serve(request, response, admitted), onUpgrade: () => undefined, onLost: () => undefined })
     const onLocal = await asked(unnamed.port, '127.0.0.1:1', PAIRING_PATH)
     const onServe = await asked(unnamed.port, new URL(SERVE_ORIGIN).host, PAIRING_PATH)
     check('a connection whose other end no process of this user holds is refused at the local address', onLocal.status === 403 && onLocal.body.includes('NO PROCESS OF THIS USER'), JSON.stringify(onLocal))
@@ -1033,6 +1034,7 @@ try {
       phoneLine: () => ({ taken: () => undefined, dropped: () => undefined }),
       phoneStart: () => () => undefined,
       paired: () => undefined,
+      lost: () => undefined,
     })
     const local = parted.localOrigin
     const unused = setupOf(await parted.setUpAddress())
@@ -1111,6 +1113,7 @@ try {
       phoneLine: () => ({ taken: () => undefined, dropped: () => undefined }),
       phoneStart: () => () => undefined,
       paired: () => undefined,
+      lost: () => undefined,
     })
     const glass = phone(litAt, litAt, null)
     glass.say(hello('life-lit'))
@@ -1161,7 +1164,7 @@ try {
   {
     const wordsAt = `http://127.0.0.1:${wordsPort}`
     const wordsVerb = (frame: Record<string, unknown>): Promise<DoorReply> => ask(words.sock, { proto: PROTO, auth: words.key, ...frame }) as Promise<DoorReply>
-    const fileOf = (at: string, ...path: string[]): string | null => (existsSync(join(at, 'home', 'daemon', 'phone-door', ...path)) ? readFileSync(join(at, 'home', 'daemon', 'phone-door', ...path), 'utf8') : null)
+    const fileOf = (at: string, ...path: string[]): string | null => (existsSync(join(at, 'home', 'phone-door', ...path)) ? readFileSync(join(at, 'home', 'phone-door', ...path), 'utf8') : null)
     const standsAt = async (at: string, sock: GateDaemon, port: number) => ({
       state: ((await ask(sock.sock, { proto: PROTO, auth: sock.key, op: 'phone-door', do: 'state' })) as DoorReply).door?.state,
       listens: await listens(port),
@@ -1171,7 +1174,7 @@ try {
     for (const kind of ['no-record', 'never-agreed', 'not-requested'] as const) {
       const port = await freePort()
       const at = join(scratch, kind)
-      const folder = join(at, 'home', 'daemon', 'phone-door', 'away')
+      const folder = join(at, 'home', 'phone-door', 'away')
       mkdirSync(folder, { recursive: true })
       const fixture = standInTailscale(at)
       const target = `127.0.0.1:${port}`
@@ -1187,7 +1190,7 @@ try {
     for (const copy of ['leaving', 'taking'] as const) {
       const at = join(scratch, `interrupted-${copy}`)
       const source = join(at, 'build')
-      const dir = join(at, 'home', 'daemon', 'phone-door')
+      const dir = join(at, 'home', 'phone-door')
       writePhoneApp(join(dir, `app.${copy}`), `complete ${copy}`)
       const port = await freePort()
       const recovered = await idler(`interrupted-${copy}`, { phone: { port, app: source } }, {}, [], true, { id: randomUUID(), on: true, agreedAt: new Date().toISOString(), appTakenAt: null })
@@ -1206,8 +1209,8 @@ try {
     const occupiedPort = (occupied.address() as net.AddressInfo).port
     try {
       const at = join(scratch, 'held-port')
-      writePhoneApp(join(at, 'home', 'daemon', 'phone-door', 'app'))
-      const folder = join(at, 'home', 'daemon', 'phone-door', 'away')
+      writePhoneApp(join(at, 'home', 'phone-door', 'app'))
+      const folder = join(at, 'home', 'phone-door', 'away')
       mkdirSync(folder, { recursive: true })
       const target = `http://127.0.0.1:${occupiedPort}`
       writeFileSync(join(folder, 'serve.json'), JSON.stringify({ kind: 'tcp', address: standInTailscale(at).address, target }))
@@ -1542,7 +1545,7 @@ try {
     const reachedFirst = typed('on', words.at)
     const movedPort = await freePort()
     await stopGateDaemon(words)
-    const oldFile = join(words.home, 'daemon', 'phone-door', 'away', 'serve.json')
+    const oldFile = join(words.home, 'phone-door', 'away', 'serve.json')
     const old = JSON.stringify({ address: words.tailscale.address, target: wordsAt })
     const oldHost = new URL(words.tailscale.address).host
     const legacyMapping = JSON.stringify({ TCP: { 443: { HTTPS: true } }, Web: { [`${oldHost}:443`]: { Handlers: { '/': { Proxy: wordsAt } } } } })
@@ -1597,7 +1600,7 @@ try {
     check('the old cookie binds its node only once and then another browser is paired', unknown.status === 401 && bound.status === 200 && secondBrowser.status === 200 && rebound.status === 401 && readFileSync(words.tailscale.proxy, 'utf8').includes('TerminateTLS'))
     check('the list gives the Tailscale name once and that name unpairs the node', typed('unpair', words.at).split('phone-one').length === 3 && typed('unpair phone-one', words.at).startsWith('Unpaired phone-one:'))
     await stopGateDaemon(restarted)
-    writeFileSync(join(words.at, 'home', 'settings.json'), JSON.stringify({ phone: { port: movedPort, app } }))
+    writeDoorRecord(join(words.at, 'home', 'phone-door'), { port: movedPort })
     const wordsMoved = await startGateDaemon(words.at, words.env as Record<string, string>)
     idlers.push(wordsMoved)
     const reopened = await untilAsync(() => listens(movedPort), WAIT_MS, 100)
@@ -2041,7 +2044,7 @@ try {
   const phoneAgain = await heldAgain('life-hold-2')
   if (phoneAgain.chat !== undefined) phoneAgain.glass.say(saying('say-3', phoneAgain.chat.id, 'WORK-UNTIL-THE-DOOR-CLOSES'))
   const working = (await untilAsync(() => running(CUT_SLEEP) && heldNow()?.phoneHold?.pid === unattended.pid, WAIT_MS, 50)) && heldNow()?.parkedAt === undefined
-  const releasesThere = (): number => (JSON.parse(readFileSync(join(unattended.home, 'daemon', 'phone-door', 'door.json'), 'utf8')) as { releases?: number }).releases ?? 0
+  const releasesThere = (): number => (JSON.parse(readFileSync(join(unattended.home, 'phone-door', 'door.json'), 'utf8')) as { releases?: number }).releases ?? 0
   const releasedBefore = releasesThere()
   unattended.tailscale.become('stopped')
   const refreshSaid = typed('on', unattended.at)

@@ -68,6 +68,22 @@ export function predecessorSockPath(pid: number, plane: string = controlSockPath
   return join(dirname(plane), hash === null ? `${pid}.sock` : `${hash}.${pid}.sock`)
 }
 
+export function ownControlSockPath(): string {
+  return localIpcDoorKind() === 'named-pipe' ? controlSockPath() : predecessorSockPath(process.pid)
+}
+
+function reachIn(dir: string): { path: string; key: string } | null {
+  try {
+    const state = JSON.parse(readFileSync(join(dir, 'daemon.json'), 'utf8')) as DaemonState
+    if (typeof state.controlSock !== 'string' || !Number.isInteger(state.pid) || state.pid <= 0 || !isProcessAlive(state.pid)) return null
+    const key = readFileSync(join(dir, 'control.key'), 'utf8').trim()
+    return key === '' ? null : { path: state.controlSock, key }
+  } catch (error) {
+    passedOver(error)
+    return null
+  }
+}
+
 export function predecessorSockPidOf(entry: string, plane: string = controlSockPath()): number | null {
   const name = basename(plane)
   if (entry.startsWith(`${name}.`)) {
@@ -364,15 +380,17 @@ export async function daemonControlRpc(
   opts: RpcOptions = {},
 ): Promise<DaemonReply & Answered> {
   const timeoutMs = opts.timeoutMs ?? 2000
+  const elsewhere = opts.daemonDir === undefined ? undefined : reachIn(opts.daemonDir)
+  if (elsewhere === null) return { ok: false, code: 'ENOCONN', error: `no Mercury daemon answers for ${opts.daemonDir}` }
   const asking = { ...(opts.host === undefined ? {} : { host: opts.host }), ...(opts.knowHost === true ? { knowHost: true } : {}) }
-  const path = opts.path ?? (opts.host === undefined ? undefined : predecessorSockPath(opts.host.pid))
+  const path = elsewhere?.path ?? opts.path ?? (opts.host === undefined ? undefined : predecessorSockPath(opts.host.pid))
   let door: { path?: string; host?: PeerProcess; knowHost?: boolean } = { ...(path === undefined ? {} : { path }), ...asking }
   const outbound: DaemonRpcRequest & { proto?: number; auth?: string } = { ...req }
   if (outbound.op === SESSION_VERBS.sessionAdmit.daemon.op) outbound.agyGeneration = agyExemptGeneration()
   const stamped = AUTH_STAMPED_OPS.has(req.op)
   if (stamped) {
     outbound.proto = protoToStamp()
-    const key = await controlKeyForStamp()
+    const key = elsewhere?.key ?? (await controlKeyForStamp())
     if (key) outbound.auth = key
   } else if (outbound.proto === undefined) {
     outbound.proto = protoToStamp()
@@ -380,7 +398,7 @@ export async function daemonControlRpc(
 
   let reply = await rpcOnce(sessionOpWireFrame(outbound), timeoutMs, door)
   if (!reply.ok && reply.code === 'ENOCONN') lastUnreachableAt = Date.now()
-  if (stamped && !reply.ok && reply.code === 'EAUTH') {
+  if (stamped && elsewhere === undefined && !reply.ok && reply.code === 'EAUTH') {
     const stale = outbound.auth
     clearControlKeyMemo()
     const fresh = await controlKeyForStamp()
@@ -449,7 +467,7 @@ function daemonServes(timeoutMs: number): Promise<{ serves: boolean; working: nu
   })
 }
 
-type RpcOptions = { timeoutMs?: number; protoRetry?: boolean; path?: string; host?: PeerProcess; knowHost?: boolean }
+type RpcOptions = { timeoutMs?: number; protoRetry?: boolean; path?: string; host?: PeerProcess; knowHost?: boolean; daemonDir?: string }
 type Answered = { frameWritten?: boolean; answeredBy?: PeerProcess }
 
 const HOST_START_SLACK_MS = 1000

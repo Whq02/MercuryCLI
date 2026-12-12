@@ -63,7 +63,7 @@ import {
   readDaemonState,
   daemonExitTeardownSync,
   daemonStatePath,
-  predecessorSockPath,
+  ownControlSockPath,
   writeDaemonState,
 } from './controlSocket.js'
 import { stopEveryDaemon } from './stopDaemons.js'
@@ -456,7 +456,7 @@ async function daemonRun(args: string[]): Promise<void> {
           if (roster !== null) onSeatSpawned(runnerId, roster)
         },
       })
-      state.controlServer = await atBootStep(state, 'the control server')(startControlServer(controlServerDeps(state, { roster, handover, handoverRef, controlKey, countBirth, concourseAdmitHandler, concourseDispatchHandler, warmDeps, liveWorkers, requestShutdown: (signal: string) => requestShutdown(signal), restartNeeds, bootStartInstant }), { socketPath: localIpcDoorKind() === 'named-pipe' ? controlSockPath() : predecessorSockPath(process.pid) }))
+      state.controlServer = await atBootStep(state, 'the control server')(startControlServer(controlServerDeps(state, { roster, handover, handoverRef, controlKey, countBirth, concourseAdmitHandler, concourseDispatchHandler, warmDeps, liveWorkers, requestShutdown: (signal: string) => requestShutdown(signal), restartNeeds, bootStartInstant }), { socketPath: ownControlSockPath() }))
       await atBootStep(state, 'the daemon record')(persistDaemonRecord(state.currentOwnerPid))
       armPlaneHeal(state, {
         controlKey,
