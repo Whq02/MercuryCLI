@@ -91,6 +91,8 @@ missing. With the door off it says to type `/phone on` first.
 **`/phone unpair`** lists the paired phones by their Tailscale names.
 `/phone unpair <name>` removes the whole phone. All of its open connections
 close at once, and every browser on it needs the phone to be paired again.
+An unused code you made for another phone still works. `/phone off`
+cancels it.
 
 The pairing code is shown in the window only. It is not written into the
 session's history, into any file, or into anything sent to a model.

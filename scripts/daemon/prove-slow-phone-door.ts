@@ -1345,7 +1345,6 @@ try {
     const connected = await pocket.heard('directory')
     const unpairedSaid = typed('unpair pocket-phone', words.at)
     const cut = await pocket.closed()
-    check('unpair ends the setup handle at once', (await setupRead(wordsAt, pendingSetup.get('setup'))).status === 404)
     check(
       '/phone unpair with its name removes the phone, cuts its live connection at once, and says so',
       connected !== undefined && cut.code !== 0 &&
@@ -1354,6 +1353,19 @@ try {
         typed('unpair', words.at) === 'No phone is paired.',
       JSON.stringify({ connected: connected !== undefined, cut, unpairedSaid }),
     )
+
+    const stillOpen = await setupRead(wordsAt, pendingSetup.get('setup'))
+    const next = await pairWith(unreachedCode, 'next-phone')
+    const spent = await pairWith(unreachedCode, 'one-too-many')
+    check('removing the old phone leaves the unused code and handle ready for one new phone, once', stillOpen.status === 200 && (await stillOpen.json() as { paired: boolean }).paired === false && next.status === 204 && spent.status === 401)
+    const thirdCode = codeIn(typed('pair', words.at))
+    const thirdPage = setupOf(browserSaw())
+    const third = await pairWith(thirdCode, 'third-phone')
+    const otherRemoved = typed('unpair next-phone', words.at)
+    const stillPaired = await setupRead(wordsAt, thirdPage.get('setup'))
+    check('a different phone keeps its successful setup receipt when another is removed', third.status === 204 && otherRemoved.startsWith('Unpaired next-phone:') && stillPaired.status === 200 && (await stillPaired.json() as { paired: boolean }).paired === true)
+    const ownRemoved = typed('unpair third-phone', words.at)
+    check('unpair ends only the setup receipt of the code used by that phone', ownRemoved.startsWith('Unpaired third-phone:') && (await setupRead(wordsAt, thirdPage.get('setup'))).status === 404 && (await pairWith(thirdCode, 'again')).status === 401)
 
     typed('pair', words.at)
     const waitingConsent = setupOf(browserSaw())
@@ -1364,6 +1376,7 @@ try {
     check('a standing opening can report consent without exposing the consent URL', consent.status === 200 && await consent.text() === JSON.stringify({ reach: 'consent', paired: false, expires: waitingConsent.get('expires') }))
     words.tailscale.become('running')
     typed('on', words.at)
+    const beforeOff = setupOf(browserSaw())
     writeFileSync(words.tailscale.proxy + '.hold', 'keep')
     const refusedOff = typed('off', words.at)
     const idleFrom = words.tailscale.calls()
@@ -1371,6 +1384,7 @@ try {
     check('a refused removal leaves a closed door, its published address and a truthful read-only /phone', refusedOff.includes('Tailscale refused to remove') && !refusedOff.includes('Start Tailscale') && whileOff.includes('door is off') && whileOff.includes('could not confirm whether Tailscale removed') && whileOff.includes(words.tailscale.address) && words.tailscale.calls() === idleFrom && existsSync(words.tailscale.proxy) && !(await listens(wordsPort)), whileOff)
     writeFileSync(words.tailscale.proxy + '.hold', '')
     const retained = typed('on', words.at)
+    check('off invalidates an unused code and its setup handle even when the address was left behind', (await setupRead(wordsAt, beforeOff.get('setup'))).status === 404 && (await pairWith(beforeOff.get('pair')!, 'after-off')).status === 401)
     check('on after a refused removal takes the same address back without publishing it again', retained.startsWith('Your phone can reach Mercury now') && words.tailscale.asked().slice(idleFrom).every(call => !call.includes('--bg')) && await listens(wordsPort))
     const offSaid = typed('off', words.at)
     check('off uses the TLS port alone, never the target followed by off', words.tailscale.asked().includes('serve --tls-terminated-tcp=443 off') && !words.tailscale.asked().some(call => call.includes('tcp://') && call.endsWith(' off')))

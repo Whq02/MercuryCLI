@@ -46,7 +46,9 @@ export function unpairIn(folder: string, device: string): boolean {
   return true
 }
 type Identity = Pick<Phone, 'origin' | 'login' | 'node'>
-type Opening = { expires: number; setup: Buffer; code: { digest: Buffer; wrong: number } | null }
+type Invitation = { expires: number; setup: Buffer }
+type Opening = Invitation & ({ paired: false; digest: Buffer; wrong: number } | { paired: true; device: DeviceId })
+const usedBy = ({ expires, setup }: Invitation, device: DeviceId): Opening => ({ expires, setup, paired: true, device })
 const setupRead = z.strictObject({ setup: z.string().length(32) })
 const AFTER_PAIR_MS = 5 * 60_000
 const refused: Answer = { status: 403 }
@@ -65,7 +67,7 @@ export function pairPhones(door: Door, port = 443, now: () => number = Date.now)
     const code = Array.from(randomBytes(12), byte => ALPHABET[byte & 31]).join('')
     const expires = now() + 10 * 60_000
     const setup = randomBytes(24).toString('base64url')
-    opening = { expires, setup: hash(setup), code: { digest: hash(code), wrong: 0 } }
+    opening = { expires, setup: hash(setup), paired: false, digest: hash(code), wrong: 0 }
     const fragment = new URLSearchParams({ pair: code, expires: new Date(expires).toISOString() })
     if (serve) fragment.set('address', serve.address)
     fragment.set('setup', setup)
@@ -85,7 +87,7 @@ export function pairPhones(door: Door, port = 443, now: () => number = Date.now)
     const read = setupRead.safeParse(input)
     const current = opening
     if (!read.success || !current || !timingSafeEqual(hash(read.data.setup), current.setup)) return { status: 404 }
-    const paired = current.code === null
+    const { paired } = current
     if (now() >= current.expires + (paired ? AFTER_PAIR_MS : 0)) return { status: 404 }
     const reach = serving.forSetup()
     return reach === undefined
@@ -117,39 +119,39 @@ export function pairPhones(door: Door, port = 443, now: () => number = Date.now)
   const pairedNode = (who: Identity) => who.node && saved.get().find(phone => phone.origin === who.origin && phone.login === who.login && phone.node?.id === who.node?.id)
 
   function missing(): Answer {
-    if (!opening?.code || now() >= opening.expires) return challenge('closed')
+    if (!opening || opening.paired || now() >= opening.expires) return challenge('closed')
     return challenge('code')
   }
 
   door.route('POST', PAIRING_PATH, async (asked, body) => {
     const who = identity(asked)
     if (!who || asked.origin !== who.origin) return refused
-    if (!opening?.code || now() >= opening.expires) return challenge('closed')
+    if (!opening || opening.paired || now() >= opening.expires) return challenge('closed')
     const attempt = opening
-    const pending = opening.code
     if (asked.header('content-type')?.split(';')[0]?.trim().toLowerCase() !== 'application/json') return { status: 415 }
     const read = readJson(pairByCode, body, 'pairing')
     if (!read.ok || !device.safeParse(read.value.device).success) return { status: 400 }
     const code = read.value.code.replace(/[ -]/g, '').toUpperCase().replaceAll('O', '0').replace(/[IL]/g, '1')
-    if (!timingSafeEqual(hash(code), pending.digest)) {
-      if (++pending.wrong >= 20) opening = null
+    if (!timingSafeEqual(hash(code), attempt.digest)) {
+      if (++attempt.wrong >= 20) opening = null
       return missing()
     }
     if (asked.via === 'serve') {
       if (!await serving.confirmPairing()) return refused
       const fresh = identity(asked)
       if (!fresh || fresh.login !== who.login || fresh.origin !== who.origin || fresh.node?.id !== who.node?.id) return refused
-      if (attempt !== opening || attempt.code !== pending || now() >= attempt.expires) return missing()
+      if (attempt !== opening || now() >= attempt.expires) return missing()
     }
-    if (pairedNode(who)) {
-      attempt.code = null
+    const known = pairedNode(who)
+    if (known) {
+      opening = usedBy(attempt, known.device)
       return { status: 204 }
     }
     const requested = read.value.device
     const paired = saved.get().some(phone => phone.device === requested) ? randomUUID() as DeviceId : requested
     const secret = randomBytes(32).toString('base64url')
     saved.set([...saved.get(), { device: paired, ...who, pairedAt: new Date().toISOString(), digest: hash(secret).toString('hex') }])
-    attempt.code = null
+    opening = usedBy(attempt, paired)
     door.paired(saved.get().length)
     return { status: 204, headers: { 'Set-Cookie': `${cookieName(asked.via)}=${secret}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict${asked.via === 'serve' ? '; Secure' : ''}` } }
   })
@@ -166,6 +168,7 @@ export function pairPhones(door: Door, port = 443, now: () => number = Date.now)
     if (!who.node) return previous
     if (known) {
       saved.set(saved.get().filter(phone => phone !== previous))
+      if (opening?.paired && opening.device === previous.device) opening = usedBy(opening, known.device)
       door.cut(previous.device)
       door.paired(saved.get().length)
       return known
@@ -192,7 +195,7 @@ export function pairPhones(door: Door, port = 443, now: () => number = Date.now)
     const found = saved.get().find(phone => phone.device === device)
     if (!found) return { removed: false }
     saved.set(saved.get().filter(phone => phone !== found))
-    opening = null
+    if (opening?.paired && opening.device === found.device) opening = null
     door.cut(found.device)
     door.paired(saved.get().length)
     return { removed: true }
