@@ -1,12 +1,19 @@
+import { join } from 'node:path'
+import { passedOver } from '../../../platform/errors/passedOver.js'
 import type { DoorPart } from '../seam.js'
+import { createActs } from './acts.js'
 import { LOG_VERSION } from './entries.js'
+import { openLines } from './lines.js'
 import { createWatches } from './watch.js'
 
 export const chatPart: DoorPart = door => {
-  const watches = createWatches(door)
+  const lines = openLines(join(door.folder, 'chat', 'lines.jsonl'))
+  const watches = createWatches(door, lines)
+  const acts = createActs(door, lines)
   door.chatLogs({ version: LOG_VERSION, facts: watches.facts })
   door.hear('watch', watches.watch)
   door.hear('unwatch', watches.unwatch)
+  door.hear('say', (from, frame) => void acts.say(from, frame).catch(passedOver))
   door.onChatLeft(watches.left)
   door.onEnd(watches.end)
 }

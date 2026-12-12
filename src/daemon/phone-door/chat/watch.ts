@@ -7,6 +7,7 @@ import { passedOver } from '../../../platform/errors/passedOver.js'
 import { chatIdOf, chatNameOf, type ChatFacts, type ChatName, type Connection, type Door, type Heard } from '../seam.js'
 import type { ChatId } from '../wire/directory.ts'
 import { openChatLog, type ChatLog } from './log.js'
+import type { Lines } from './lines.js'
 import { liveTextOf, partialsOf, retractionOf, type LivePartial, type Told } from './tail.js'
 
 const BURST_ENTRIES = 200
@@ -39,7 +40,7 @@ function breathe(): Promise<void> {
   return new Promise(resolve => startImmediate(resolve))
 }
 
-export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profile'>): Watches {
+export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profile'>, lines: Lines): Watches {
   const chats = new Map<ChatId, OpenChat>()
   const watching = new Map<Connection, OpenChat>()
   const turns = new WeakMap<Connection, Promise<void>>()
@@ -73,7 +74,7 @@ export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profil
         for (let told = 0; told < BURST_ENTRIES && watcher.sent < chat.log.head(); told++) {
           const logged = chat.log.entry(watcher.sent + 1)
           if (logged === undefined) break
-          watcher.from.tell({ kind: 'entry', chat: chat.id, n: logged.n, at: logged.at, entry: logged.entry })
+          watcher.from.tell({ kind: 'entry', chat: chat.id, n: logged.n, at: logged.at, entry: lines.dressed(logged.entry) })
           watcher.sent = logged.n
         }
         await breathe()

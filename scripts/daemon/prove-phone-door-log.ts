@@ -6,7 +6,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { encodeSeedTranscript } from '../lib/seedTranscript.ts'
+import { createActs } from '../../src/daemon/phone-door/chat/acts.ts'
 import { createProjection, type Logged } from '../../src/daemon/phone-door/chat/entries.ts'
+import { openLines } from '../../src/daemon/phone-door/chat/lines.ts'
 import { openChatLog } from '../../src/daemon/phone-door/chat/log.ts'
 import { readTranscript } from '../../src/daemon/phone-door/chat/records.ts'
 import { createWatches } from '../../src/daemon/phone-door/chat/watch.ts'
@@ -172,21 +174,30 @@ try {
   const daemonDir = join(scratch, 'daemon')
   mkdirSync(daemonDir, { recursive: true })
   const speaking = join(scratch, 'speaking.jsonl')
-  const profile: ServedProfile = { id: 1, home: scratch, daemonDir, rpc: (() => Promise.reject(new Error('this proof has no daemon'))) as unknown as ServedProfile['rpc'] }
+  const SAID = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'
+  const spoken = join(scratch, 'spoken.jsonl')
+  const sent: Array<Record<string, unknown>> = []
+  const replies: Array<Record<string, unknown>> = []
+  const profile: ServedProfile = { id: 1, home: scratch, daemonDir, rpc: ((request: Record<string, unknown>) => (sent.push(request), Promise.resolve(replies.shift() ?? { ok: false, code: 'ENOCONN', error: 'no reply was scripted' }))) as unknown as ServedProfile['rpc'] }
+  const linesFile = join(scratch, 'door', 'chat', 'lines.jsonl')
+  const lines = openLines(linesFile)
   const leaving: { session: string; place: { transcript: string; workspace: string } | null } = { session: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', place: { transcript: join(scratch, 'leaving.jsonl'), workspace: scratch } }
   const watches = createWatches({
-    place: chat => (listed && chat.session === SESSION ? { transcript: live, workspace: scratch } : chat.session === LIVE ? { transcript: speaking, workspace: scratch } : chat.session === 'cccccccc-cccc-4ccc-8ccc-cccccccccccc' ? { transcript: join(scratch, 'joining.jsonl'), workspace: scratch } : chat.session === leaving.session ? leaving.place : null),
+    place: chat => (listed && chat.session === SESSION ? { transcript: live, workspace: scratch } : chat.session === LIVE ? { transcript: speaking, workspace: scratch } : chat.session === 'cccccccc-cccc-4ccc-8ccc-cccccccccccc' ? { transcript: join(scratch, 'joining.jsonl'), workspace: scratch } : chat.session === leaving.session ? leaving.place : chat.session === SAID ? { transcript: spoken, workspace: scratch } : null),
     chatChanged: chat => void changed.push(chat.session),
     profile: id => (id === 1 ? profile : null),
-  })
-  type Told = { frames: MachineFrame[]; close: () => void; phone: Connection }
+  }, lines)
+  const acts = createActs({ place: chat => (chat.session === SAID ? { transcript: spoken, workspace: scratch } : null), profile: id => (id === 1 ? profile : null) }, lines)
+  type Told = { frames: MachineFrame[]; refused: string[]; close: () => void; phone: Connection }
   const phone = (device: string): Told => {
     const frames: MachineFrame[] = []
+    const refused: string[] = []
     const closing: Array<() => void> = []
     return {
       frames,
+      refused,
       close: () => closing.forEach(then => then()),
-      phone: { device: device as DeviceId, life: device, tell: frame => void frames.push(frame), backlog: () => 0, refuse: () => {}, onClose: then => void closing.push(then) },
+      phone: { device: device as DeviceId, life: device, tell: frame => void frames.push(frame), backlog: () => 0, refuse: words => void refused.push(words), onClose: then => void closing.push(then) },
     }
   }
   const until = async (held: () => boolean): Promise<boolean> => {
@@ -312,6 +323,37 @@ try {
   check('every live frame is read by the wire\'s own reader', unreadPartials.length === 0, unreadPartials.join(' | '))
   four.close()
   five.close()
+
+  const TALKED = `1.${SAID}` as ChatId
+  const L1 = '77777777-7777-4777-8777-777777777777'
+  const L2 = '88888888-8888-4888-8888-888888888888'
+  const line = (id: string, words: string): { type: 'prompt'; id: string; content: string; sent_at: string; origin: { kind: string; device: string } } => ({ type: 'prompt', id, content: words, sent_at: '2026-12-12T06:10:00.000Z', origin: { kind: 'phone', device: 'sender' } })
+  const sender = phone('sender')
+  await acts.say(sender.phone, { kind: 'say', op: 'op-0', chat: `1.${P1}` as ChatId, prompt: line(L1, 'to nobody') })
+  check('a line for a chat that is not listed is refused as no such chat, and nothing is sent to a daemon', j(sender.frames) === j([{ kind: 'receipt', op: 'op-0', receipt: { to: 'refused', why: 'no_such_chat' } }]) && sent.length === 0, `${j(sender.frames)} · ${j(sent)}`)
+  await acts.say(sender.phone, { kind: 'say', op: 'op-1', chat: TALKED, prompt: line('0123456789abcdef0123456789abcdef', 'under an id that is no UUID') })
+  check('a line whose id is not a UUID is refused with the words, and nothing is sent', sender.refused.length === 1 && sender.refused[0]!.startsWith('a prompt\'s id must be a UUID') && sent.length === 0 && sender.frames.length === 1, `${j(sender.refused)} · ${j(sent)}`)
+  replies.push({ ok: true, op: 'sessionDispatch', clientMessageId: L1, state: 'working', stateRevision: 2 })
+  await acts.say(sender.phone, { kind: 'say', op: 'op-2', chat: TALKED, prompt: line(L1, 'hello from the phone') })
+  check('a line is sent as the terminal sends one: the session\'s dispatch, under the phone\'s own id, as the operator\'s words', j(sent) === j([{ op: 'sessionDispatch', clientMessageId: L1, prompt: 'hello from the phone', workspaceDir: '', targetSessionId: SAID, by: 'operator:phone:sender', sentAt: '2026-12-12T06:10:00.000Z' }]) && j(sender.frames.at(-1)) === j({ kind: 'receipt', op: 'op-2', receipt: { to: 'say', result: { accepted: true } } }), `${j(sent)} · ${j(sender.frames.at(-1))}`)
+  replies.push({ ok: true, op: 'sessionDispatch', clientMessageId: L1, state: 'working', stateRevision: 2, replay: 'replayed' })
+  await acts.say(sender.phone, { kind: 'say', op: 'op-3', chat: TALKED, prompt: line(L1, 'hello from the phone') })
+  check('the same line sent again is answered as a duplicate', j(sender.frames.at(-1)) === j({ kind: 'receipt', op: 'op-3', receipt: { to: 'say', result: { accepted: false, reason: 'duplicate' } } }), j(sender.frames.at(-1)))
+  const receipts = sender.frames.length
+  replies.push({ ok: false, code: 'EUNCONFIRMED', error: 'The runner has not confirmed this message.' })
+  await acts.say(sender.phone, { kind: 'say', op: 'op-4', chat: TALKED, prompt: line(L2, 'not yet confirmed') })
+  check('a line the session has not confirmed gets no receipt: it is not said to be taken, nor refused', sender.frames.length === receipts && sent.length === 3, j(sender.frames.slice(receipts)))
+
+  writeFileSync(spoken, encodeSeedTranscript([queue('enqueue', L1, 'hello from the phone'), queue('enqueue', P3, 'typed at the terminal')], SAID))
+  const reader = phone('reader')
+  watches.watch(reader.phone, { kind: 'watch', chat: TALKED, after: 0 })
+  await until(() => watching(reader).length === 1)
+  const origins = entries(reader).map(told => (told.entry.is === 'queued' ? `${told.entry.prompt.id}:${j(told.entry.prompt.origin ?? null)}` : told.entry.is))
+  check('a line the phone said comes back under its id as that phone\'s, and a line typed at the terminal as nobody\'s phone', j(origins) === j([`${L1}:${j({ kind: 'phone', device: 'sender' })}`, `${P3}:null`]), j(origins))
+  const again = openLines(linesFile).dressed({ is: 'queued', prompt: line(L1, 'hello from the phone') })
+  check('which phone said a line is kept in the door\'s own folder, across a restart of the door', again.is === 'queued' && j(again.prompt.origin) === j({ kind: 'phone', device: 'sender' }), j(again))
+  sender.close()
+  reader.close()
   watches.end()
 } finally {
   removeScratch(scratch)
