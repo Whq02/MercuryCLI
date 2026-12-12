@@ -64,7 +64,10 @@ try {
     sends: [
       ...toThePage,
       key('3 · Profile 3', DOWN + DOWN + BACKSPACE),
-      key('remove Profile 3?', 'y'),
+      key('remove Profile 3?', '\x19'),
+      key('remove Profile 3?', '\x1by', 'after-control'),
+      key('remove Profile 3?', '\x1b[200~y\x1b[201~', 'after-alt'),
+      key('remove Profile 3?', 'y', 'after-paste'),
       key('Profile 3 removed', DOWN + BACKSPACE, 'three'),
       key('remove Profile 2?', 'y'),
     ],
@@ -88,6 +91,7 @@ try {
       return true
     },
   })
+  for (const step of ['control', 'alt', 'paste']) check(`profile removal ignores ${step} y`, removed.frame(`after-${step}`).includes('remove Profile 3?'), PAGE)
   check('removing a profile takes its command and its marker and leaves its folder', removed.frame('three').includes('Profile 3 removed') && left.own === '(no file)' && left.marker === '(no file)', `removeProfile in ${DOOR} removes the command that names the profile's folder and the folder's profile.json; command: ${left.own.replace(/\n/g, ' | ')}; marker: ${left.marker.trim()}`)
   check('a command with the same name that starts another folder is left as it was and named', squash(removed.frame('removed')).includes(squash('left in place, not its command')) && left.other === commandFor(removed.bin, 2, elsewhere) && left.record === '(no file)', `a command is this profile's only when it names this profile's folder (carries in ${DOOR}); the file reads: ${left.other.replace(/\n/g, ' | ')}; the list: ${left.record.replace(/\s+/g, ' ')}`)
 } finally {

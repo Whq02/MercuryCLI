@@ -1,3 +1,4 @@
+import { deliberateAnswerKey } from '../../../permissions/cards/deliberateAnswerKey.js'
 import * as React from 'react'
 import { Box, Text, useInput } from '../../themedRenderer.js'
 import type { CommandResultDisplay } from '../../../commands/catalogue/commands.js'
@@ -150,7 +151,7 @@ export function AgentStudio({ tools, initialMode, onExit }: Props): React.ReactN
 
   useInput(
     (input, key) => {
-      if (mode.kind !== 'delete-confirm') return
+      if (mode.kind !== 'delete-confirm' || (!key.escape && !deliberateAnswerKey(key))) return
       const agent = mode.agent
       if (input === 'y' || key.return) {
         if (!isFileBacked(agent)) return

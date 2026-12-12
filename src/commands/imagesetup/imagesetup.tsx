@@ -1,3 +1,4 @@
+import { deliberateAnswerKey } from '../../permissions/cards/deliberateAnswerKey.js'
 import * as React from 'react'
 import { useClaim, useLayoutClaim, useLoad } from '../../screen/effects/effects.js'
 import { Box, Text, useInput } from '../../screen/themedRenderer.js'
@@ -139,6 +140,7 @@ export function ImageSetupBody({ geometry, io, preview, initialError, initialSou
     if (key.ctrl || key.meta) return
     event.stopImmediatePropagation()
     if (ask) {
+      if (!deliberateAnswerKey(key)) return
       if (input.toLowerCase() === 'y' && pastOpen()) { consent.current?.(true); consent.current = null; setAsk(null) }
       else if (input.toLowerCase() === 'n') { consent.current?.(false); consent.current = null; setAsk(null) }
       return

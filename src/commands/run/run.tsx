@@ -1,3 +1,4 @@
+import { deliberateAnswerKey } from '../../permissions/cards/deliberateAnswerKey.js'
 import * as React from 'react'
 import { useCallback, useState } from 'react'
 import { useLoad } from '../../screen/effects/effects.js'
@@ -101,6 +102,7 @@ function MercuryRunInspector({ onClose }: { onClose: () => void }): React.ReactN
   usePopupListNavigation(sel, rows.length, Math.max(1, terminalRows - 8), next => { selRef.current = next; setSel(next) }, !confirmCancel)
   useInput((input, key) => {
     if (confirmRef.current) {
+      if (!key.escape && !deliberateAnswerKey(key)) return
       if (input === 'y') {
         noteRunEvent(owner, { type: 'cancelled', at: Date.now(), reason: 'operator cancel via /run' })
         setConfirmCancel(false)

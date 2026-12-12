@@ -1,3 +1,4 @@
+import type { Key } from '../renderer/events/input-event.js'
 import * as React from 'react'
 import { Box, Text } from '../themedRenderer.js'
 import { trustStateOf } from '../../integrations/extensions/roster.js'
@@ -23,7 +24,7 @@ type SourceViewSlot = {
   node: React.ReactNode
   rows: number
   active: boolean
-  onInput: (input: string, key: Record<string, boolean>) => void
+  onInput: (input: string, key: Key) => void
   onEscape: () => void
 }
 

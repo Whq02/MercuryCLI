@@ -1,3 +1,4 @@
+import { deliberateAnswerKey } from '../../../permissions/cards/deliberateAnswerKey.js'
 import * as React from 'react'
 import { useClaim } from '../../effects/effects.js'
 import { Box, Text, useInput } from '../../themedRenderer.js'
@@ -116,6 +117,7 @@ export function StudioEditor({
         if (key.escape) machine.abortGeneration()
         return
       }
+      if ((recoverOffer || conflict) && !key.escape && !deliberateAnswerKey(key)) return
       if (recoverOffer) {
         if (input === 'y' || key.return) machine.acceptRecover()
         else if (input === 'n' || key.escape) machine.declineRecover()

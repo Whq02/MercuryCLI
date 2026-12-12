@@ -1,3 +1,4 @@
+import type { Key } from '../../renderer/events/input-event.js'
 import * as React from 'react'
 import { Box, Text, type DOMElement } from '../../themedRenderer.js'
 import { AlternateScreen } from '../../renderer/elements/AlternateScreen.js'
@@ -25,7 +26,7 @@ export type NavigablePanesProps<Row> = {
   composerSlot?: {
     active: boolean
     node: React.ReactNode
-    onInput: (input: string, key: Record<string, boolean>) => void
+    onInput: (input: string, key: Key) => void
     onEscape: () => void
     rows?: number
     paints?: number

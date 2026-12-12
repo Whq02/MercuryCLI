@@ -1,3 +1,4 @@
+import { deliberateAnswerKey } from '../../permissions/cards/deliberateAnswerKey.js'
 import * as React from 'react'
 import { Box, Text, useInput } from '../../screen/themedRenderer.js'
 import { SessionMark } from '../../screen/widgets/assets.js'
@@ -20,6 +21,7 @@ export function MercuryExitConfirm({
   const [testerDoor] = React.useState(() => takeTesterDoor())
   const pastBuffer = useOpenEventGate()
   useInput((input, key) => {
+    if (!key.escape && !deliberateAnswerKey(key)) return
     if (key.escape || input === 'n' || input === 'N') {
       onStay()
       return

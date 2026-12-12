@@ -1,3 +1,5 @@
+import type { Key } from '../../renderer/events/input-event.js'
+import { deliberateAnswerKey } from '../../../permissions/cards/deliberateAnswerKey.js'
 import * as React from 'react'
 import { Box, Text, wrapText } from '../../themedRenderer.js'
 import { stringWidth } from '../../renderer/stringWidth.js'
@@ -21,7 +23,7 @@ type SlotArgs = Pick<ReturnType<typeof boardActions>, 'refresh'> &
   }
 
 export function slotParts({ slot, setSlot, setFilterText, setNote, note, cols, spareRows, tokens, runAdd, doUninstallNow, doRemoveSource, runFetchProposal, refresh }: SlotArgs) {
-  const onSlotInput = (input: string, key: Record<string, boolean>): void => {
+  const onSlotInput = (input: string, key: Key): void => {
     if (slot === null || key['ctrl'] || key['meta'] || key['super']) return
     const typed = input && !key['tab'] && !key['return'] ? input : ''
     switch (slot.mode) {
@@ -46,12 +48,14 @@ export function slotParts({ slot, setSlot, setFilterText, setNote, note, cols, s
         return
       }
       case 'uninstall': {
+        if (!deliberateAnswerKey(key)) return
         if (input === 'y') void doUninstallNow(slot.id, false)
         else if (input === 'k' && slot.dataBytes > 0 && !slot.inPlace) void doUninstallNow(slot.id, true)
         else if (key['return'] && (slot.inPlace || slot.dataBytes === 0)) void doUninstallNow(slot.id, false)
         return
       }
       case 'remove-source': {
+        if (!deliberateAnswerKey(key)) return
         if (key['return']) void doRemoveSource(slot.label, false)
         else if (input === 'y' && slot.installedIds.length > 0) void doRemoveSource(slot.label, true)
         return

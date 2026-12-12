@@ -1,3 +1,4 @@
+import { deliberateAnswerKey } from '../../permissions/cards/deliberateAnswerKey.js';
 import React, { useMemo, useState } from 'react';
 import { Box, useInput } from '../themedRenderer.js';
 import { bootMenuAsks, bootMenuMicro, WORD_W } from '../../../assets/splash/splash-core.mjs';
@@ -153,7 +154,7 @@ export function BootProfilesScreen({ onClose, fullScene }: { onClose: () => void
   useInput(
     (input, key, event) => {
       event.stopImmediatePropagation();
-      if (face.kind !== 'remove') return;
+      if (face.kind !== 'remove' || (!key.escape && !deliberateAnswerKey(key))) return;
       if (input === 'n' || key.escape) setFace({ kind: 'list' });
       else if (asks(face) && (input === 'y' || key.return)) {
         const removed = removeProfile(face.profile.id);

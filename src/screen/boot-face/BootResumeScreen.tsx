@@ -1,3 +1,4 @@
+import { deliberateAnswerKey } from '../../permissions/cards/deliberateAnswerKey.js';
 import React, { useMemo, useRef, useState } from 'react';
 import { getCwd } from '../../platform/files/cwd.js';
 import { passedOver } from '../../platform/errors/passedOver.js';
@@ -324,7 +325,7 @@ export function BootResumeScreen({ onClose, fullScene, model: given, initialScop
         if (key.return || key.escape) setPrune(null);
         return;
       }
-      if (key.escape || input === 'n') {
+      if (key.escape || (deliberateAnswerKey(key) && input === 'n')) {
         setPrune(null);
         return;
       }

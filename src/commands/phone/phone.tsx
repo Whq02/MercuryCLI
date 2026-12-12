@@ -1,3 +1,4 @@
+import { deliberateAnswerKey } from '../../permissions/cards/deliberateAnswerKey.js'
 import * as React from 'react'
 import { daemonControlRpc, daemonDir } from '../../daemon/control/controlSocket.js'
 import type { PhoneDoorStateV1, PhoneReachLackV1 } from '../../daemon/control/protocol.js'
@@ -228,6 +229,7 @@ function TurnOnFirst({ onAnswer }: { onAnswer: (yes: boolean) => void }): React.
   const [turning, setTurning] = React.useState(false)
   useInput((input, key) => {
     if (turning) return
+    if (!key.escape && !deliberateAnswerKey(key)) return
     if (key.escape || input === 'n' || input === 'N') {
       onAnswer(false)
       return

@@ -1,3 +1,4 @@
+import { deliberateAnswerKey } from '../../../permissions/cards/deliberateAnswerKey.js'
 import type { UUID } from 'crypto'
 import * as React from 'react'
 import { useMemo, useRef, useState } from 'react'
@@ -239,7 +240,7 @@ function LiveSessionManager({
           if (key.return || key.escape) setPrune(null)
           return
         }
-        if (key.escape || input === 'n') {
+        if (key.escape || (deliberateAnswerKey(key) && input === 'n')) {
           setPrune(null)
           return
         }
@@ -263,7 +264,7 @@ function LiveSessionManager({
         return
       }
       if (confirming !== null) {
-        if (key.escape || input === 'n') {
+        if (key.escape || (deliberateAnswerKey(key) && input === 'n')) {
           setConfirmingKey(null)
           return
         }

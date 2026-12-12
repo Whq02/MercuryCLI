@@ -1,3 +1,4 @@
+import { deliberateAnswerKey } from '../../../../permissions/cards/deliberateAnswerKey.js'
 import { boardModalOwner } from '../../boardModalOwner.js'
 import type { InputEvent, Key } from '../../../themedRenderer.js'
 import type { KeysArgs } from '../state.js'
@@ -13,7 +14,7 @@ export function modalKeys(input: string, key: Key, event: InputEvent, { callback
     gitOffer: gitOfferRef.current !== undefined,
     helpOpen: helpOpenRef.current,
   })
-  const plainConsent = !key.ctrl && !key.meta && !key.super
+  const plainConsent = deliberateAnswerKey(key)
   if (modalOwner === null && callbacks.daemonOfferArmed?.() === true && callbacks.answerDaemonOffer !== undefined) {
     if (plainConsent && (input === 'y' || input === 'Y')) {
       event.stopImmediatePropagation()
