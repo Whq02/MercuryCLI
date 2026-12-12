@@ -20,11 +20,11 @@ const check = (label: string, ok: boolean, detail = ''): void => { console.log(`
 type Leg = 'TERM' | 'KILL'
 const legOf = process.argv.find(a => a === '--leg=TERM' || a === '--leg=KILL') as `--leg=${Leg}` | undefined
 const legs: Leg[] = legOf === undefined ? ['TERM', 'KILL'] : [legOf.slice('--leg='.length) as Leg]
-const launcher = hostLauncher()
-if (process.platform === 'win32' || launcher.state !== 'built') {
-  const why = launcher.state === 'built' ? 'the signals under proof are POSIX signals; a Windows install starts through mercury.cmd' : launcher.skip
-  skipProof('launcher-signal', `${legs.join(' and ')}: ${why}`)
+if (process.platform === 'win32') {
+  skipProof('launcher-signal', `${legs.join(' and ')}: the signals under proof are POSIX signals, sent to a launcher that has become the run. On Windows the launchers wait on the run instead, and what a person can send there is driven through them: Ctrl+C on a start card by §8 of scripts/ui/prove-slow-start-cards-exit-chord-drive.ts, Ctrl+Break and the window’s close by B3 and B4 of scripts/engine-connector/prove-slow-ctrl-break-cuts-turn-drive.ts. A run whose launcher is ended by force is not driven on Windows`)
 }
+const launcher = hostLauncher()
+if (launcher.state !== 'built') skipProof('launcher-signal', `${legs.join(' and ')}: ${launcher.skip}`)
 
 const work = realpathSync(mkdtempSync(join(tmpdir(), 'launcher-signal-')))
 const install = join(work, 'install')
