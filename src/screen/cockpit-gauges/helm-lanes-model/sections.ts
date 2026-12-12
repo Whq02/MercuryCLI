@@ -293,6 +293,32 @@ export function saturnSection({ input, tok, nowMs }: SectionFacts): LanesSection
   }
 }
 
+export function phoneSection({ input, tok }: SectionFacts): LanesSectionSpec | null {
+  if (input.phone === null) return null
+  const ready = input.phone === 'ready'
+  const tone = ready ? tok.success : tok.textSecondary
+  return {
+    key: 'phone',
+    glyph: GLYPH.handoff,
+    label: 'phone',
+    open: '/phone',
+    rows: [
+      {
+        kind: 'rail',
+        key: 'phone:tailscale',
+        glyph: '',
+        glyphColor: tone,
+        name: 'tailscale',
+        nameColor: tone,
+        verb: ready ? undefined : '/phone',
+        verbColor: tone,
+        row: { kind: 'command', command: '/phone', label: 'phone:tailscale' },
+      },
+      { kind: 'rail', key: 'phone:remote', glyph: '', glyphColor: tok.textMuted, name: 'remote', nameColor: tok.textMuted },
+    ],
+  }
+}
+
 export function glanceSection({ input, tok }: SectionFacts): LanesSectionSpec | null {
   if (!input.mergedVitals || input.glance === null) return null
   const labels = glanceLabelsOf(input.glance, tok)

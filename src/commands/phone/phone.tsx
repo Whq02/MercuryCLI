@@ -4,7 +4,7 @@ import type { PhoneDoorStateV1, PhoneReachLackV1 } from '../../daemon/control/pr
 import { pairedPhonesIn, rememberedPhoneReach, type PairedPhone } from '../../daemon/phone-door/away/index.ts'
 import { otherEndIsNamedHere, STAYS_CLOSED_HERE } from '../../daemon/phone-door/otherEnd.ts'
 import { doorPort, listensAt } from '../../daemon/phone-door/place.ts'
-import { doorFolderIn, readDoorRecord, writeDoorRecord } from '../../daemon/phone-door/record.ts'
+import { agreedOn, doorFolderIn, readDoorRecord, writeDoorRecord } from '../../daemon/phone-door/record.ts'
 import { SESSION_VERBS } from '../../daemon/runner-wire/sessionVerbs.js'
 import { ensureOwnedDaemon } from '../../daemon/switchboard/ensureDaemon.js'
 import { errorMessage } from '../../platform/errors/errors.js'
@@ -43,10 +43,6 @@ async function askTheDoor(what: DoorAsk, start = what.do !== 'close' && what.do 
 }
 
 const refusedSaying = (reply: { code: string; error: string }): string => (reply.code === 'EUNKNOWN' ? OLDER_DAEMON : reply.error)
-const agreedOn = (folder: string): boolean => {
-  const record = readDoorRecord(folder)
-  return record?.on === true && record.agreedAt !== null
-}
 
 export function closedWords(door: Extract<PhoneDoorStateV1, { state: 'closed' }>): string {
   const stopped = door.stopped ?? []

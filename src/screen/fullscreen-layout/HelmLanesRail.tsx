@@ -39,6 +39,7 @@ import { getRunSnapshot, subscribeRuns } from '../../engine/run/runCoordinator.j
 import { processMainOwner } from '../../engine/run-owner/resolveOwner.js'
 import { isEnvDefinedFalsy } from '../../platform/environment/envUtils.js'
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
+import { followPhoneGlance } from '../cockpit-gauges/phoneGlance.js'
 import { buildLanesModel, fitPointerRows, soloOf, type LanesInput, type LanesRowSpec, type LanesSectionSpec } from '../cockpit-gauges/helmLanesModel.js'
 
 const RAIL_ROW_NAME_FLOOR = 12
@@ -388,6 +389,7 @@ function HelmLanesRailImpl({ width, mergedVitals = false, availRows }: { width: 
   const missionCard = roster.missionCard ?? null
   const mission = missionCard !== null && (missionCard.state === 'armed' || missionCard.state === 'paused') ? missionCard : null
   const wakeGlance = useWakeGlance()
+  const [phone, setPhone] = useState<LanesInput['phone']>(null)
   const solo = soloOf({ sessionCrew, viewingCrewmateTaskId: viewingCrewmateTaskId, mainChatTaskId, tasks, roster })
   const recent = useRecentSessions(solo)
   const railWhyRef = React.useRef<Record<string, unknown> | null>(null)
@@ -430,6 +432,7 @@ function HelmLanesRailImpl({ width, mergedVitals = false, availRows }: { width: 
     recent,
     missionCondition: mission ? mission.goal : null,
     wakeGlance,
+    phone,
     glance: mergedVitals
       ? (() => {
           const focusedUsage = getFocusedSessionConnector().usage()
@@ -449,6 +452,8 @@ function HelmLanesRailImpl({ width, mergedVitals = false, availRows }: { width: 
     accent,
   }
   const model = buildLanesModel(input)
+  const showsPhone = model.sections.some(section => section.key === 'phone')
+  useTimer(() => followPhoneGlance(showsPhone, setPhone), [showsPhone])
   useNowTick(mergedVitals || model.runsLive > 0 ? 15_000 : null)
   useProviderUsageOnShow(mergedVitals)
 
@@ -499,8 +504,9 @@ function HelmLanesRailImpl({ width, mergedVitals = false, availRows }: { width: 
   let painted = 0
   const paintSection = (s: LanesSectionSpec): React.ReactNode => {
     const body = s.rows.map(paintRow)
+    const open = s.open
+    const action = open ? { id: `helm:lane:${s.key}`, run: open === 'files' ? openFilesMenu : () => requestCommandDispatch(open) } : undefined
     if (model.boxed) {
-      const open = s.open
       return (
         <RailPanel
           key={s.key}
@@ -509,17 +515,22 @@ function HelmLanesRailImpl({ width, mergedVitals = false, availRows }: { width: 
           count={s.count}
           countSep={s.countSep}
           width={width}
-          headerAction={open ? { id: `helm:lane:${s.key}`, run: open === 'files' ? openFilesMenu : () => requestCommandDispatch(open) } : undefined}
+          headerAction={action}
         >
           {body}
         </RailPanel>
       )
     }
     const first = painted++ === 0
+    const header = <SectionHeader label={s.label} count={s.count} countSep={s.countSep} width={model.rowW} />
     return (
       <Box key={s.key} flexDirection="column" flexShrink={0}>
         <Box marginTop={first && !s.marginAlways ? 0 : 1}>
-          <SectionHeader label={s.label} count={s.count} countSep={s.countSep} width={model.rowW} />
+          {s.key === 'phone' && action ? (
+            <InteractiveRow id={action.id} directActivate onActivate={action.run} width={model.rowW} height={1}>
+              {header}
+            </InteractiveRow>
+          ) : header}
         </Box>
         {body}
       </Box>

@@ -4,12 +4,19 @@ import { passedOver } from '../../../platform/errors/passedOver.js'
 import { execFileNoThrowWithCwd } from '../../../platform/processes/execFileNoThrow.js'
 import { resolveExecutable } from '../../../platform/processes/which.js'
 import { flagEnv } from '../../../platform/substrate/flagRegistry.js'
+import { PHONE_GLANCE_MS, type PhoneGlance } from '../glance.ts'
 import type { Door } from '../seam.ts'
 import { phoneFile } from './state.ts'
 
 type Serve = { address: string; login: string; addresses: readonly string[] }
 export type TailscaleLack = 'app' | 'running' | 'sign-in' | 'names' | 'fenced'
 type Status = { state: 'off' | 'on' | 'busy' | 'unavailable' | 'consent' | 'lacking'; address?: string; reason?: string; consent?: string; lacks?: TailscaleLack }
+
+function reachAtGlance(status: Status): PhoneGlance['reach'] {
+  if (status.state === 'on') return 'ready'
+  if (status.state === 'consent' || status.state === 'off') return status.state
+  return 'unreachable'
+}
 
 class TailscaleLacking extends Error {
   constructor(readonly lacks: TailscaleLack, why: string) {
@@ -166,6 +173,11 @@ export function serveReach(door: Door, disconnected: () => void) {
     switchTo(node)
     return { state: 'on', address: node.address }
   }
+  let last: PhoneGlance | null = null
+  const note = (status: Status): Status => {
+    last = { at: Date.now(), reach: reachAtGlance(status) }
+    return status
+  }
   let queue = Promise.resolve()
   function request(action: 'on' | 'off' | 'status'): Promise<Status> {
     const result = queue.then(async () => {
@@ -180,7 +192,7 @@ export function serveReach(door: Door, disconnected: () => void) {
         passedOver(error)
         return { state: 'unavailable', reason: TAILSCALE_UNREAD } as const
       }
-    })
+    }).then(note)
     queue = result.then(() => {})
     return result
   }
@@ -201,13 +213,18 @@ export function serveReach(door: Door, disconnected: () => void) {
     }
   }
   const looked = (): Promise<Status> => {
-    const result = queue.then(look)
+    const result = queue.then(look).then(note)
     queue = result.then(() => {})
     return result
   }
   door.operatorAct('serve-on', () => request('on'))
   door.operatorAct('serve-status', () => request('status'))
   door.operatorAct('serve-look', looked)
+  door.operatorAct('serve-glance', async () => {
+    await queue
+    if (last === null || Date.now() - last.at >= PHONE_GLANCE_MS) await looked()
+    return last
+  })
   door.operatorAct('serve-off', () => request('off'))
   door.onEnd(async why => {
     await queue

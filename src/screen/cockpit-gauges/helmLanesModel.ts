@@ -14,7 +14,7 @@ import { GLYPH, displayWidth, truncateToWidth } from '../theme/glyphs.js'
 import { lerpHex } from '../theme/theme.js'
 import { railPanelInnerWidth } from '../widgets/RailPanel.js'
 import type { MercuryThemeTokens } from '../theme/mercuryTokens.js'
-import { crewSection, workSection, runsSection, recentSection, missionSection, workbenchSection, nextSection, filesSection, saturnSection, glanceSection } from './helm-lanes-model/sections.js'
+import { crewSection, workSection, runsSection, recentSection, missionSection, workbenchSection, nextSection, filesSection, saturnSection, phoneSection, glanceSection } from './helm-lanes-model/sections.js'
 import type { CrewEntry, CrewRow, LanesInput, LanesSectionSpec, RunKind, RunRow, WorkDigest, WorkLedgerRow } from './helm-lanes-model/types.js'
 
 export type { LanesInput, LanesRowSpec, LanesSectionSpec } from './helm-lanes-model/types.js'
@@ -282,8 +282,8 @@ export function buildLanesModel(input: LanesInput): LanesModel {
   const facts = { input, tok, accent, nowMs, keptIds, crewEntries, crewShown, crewMore, runsShown, runsMore, runsLive, work, workbenchRows, solo, mission, hintCap, viewingChild, mainChatTint }
 
   const ordered: Array<LanesSectionSpec | null> = solo
-    ? [workSection(facts), recentSection(facts), missionSection(facts), workbenchSection(facts), nextSection(facts), filesSection(facts), saturnSection(facts), glanceSection(facts)]
-    : [crewSection(facts), workSection(facts), runsSection(facts), workbenchSection(facts), filesSection(facts), saturnSection(facts), glanceSection(facts)]
+    ? [workSection(facts), recentSection(facts), missionSection(facts), workbenchSection(facts), nextSection(facts), filesSection(facts), saturnSection(facts), phoneSection(facts), glanceSection(facts)]
+    : [crewSection(facts), workSection(facts), runsSection(facts), workbenchSection(facts), filesSection(facts), saturnSection(facts), phoneSection(facts), glanceSection(facts)]
   const built = ordered.filter((s): s is LanesSectionSpec => s !== null)
 
   const chrome = boxed ? 3 : 2

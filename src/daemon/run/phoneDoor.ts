@@ -23,7 +23,7 @@ import { type HoldSeen, phoneHolds } from '../phone-door/hold.ts'
 import { loginsOfThisHome } from '../phone-door/logins.ts'
 import { otherEndIsNamedHere, STAYS_CLOSED_HERE } from '../phone-door/otherEnd.ts'
 import { doorPort, listensAt, phoneSettings } from '../phone-door/place.ts'
-import { doorFolderIn, readDoorRecord, servedAppIn, takeApp, writeDoorRecord } from '../phone-door/record.ts'
+import { agreedOn, doorFolderIn, readDoorRecord, servedAppIn, takeApp, writeDoorRecord } from '../phone-door/record.ts'
 import type { ChatName, DoorEnd, PhoneLine, PhoneStart, ServedProfile } from '../phone-door/seam.ts'
 import { inTurns } from '../phone-door/turns.ts'
 import { thePhoneLetGo, type PhoneLetGo, type Stopped } from './owner.js'
@@ -268,8 +268,7 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
       if (door !== null) return
       let on = false
       try {
-        const record = readDoorRecord(folder)
-        on = record?.on === true && record.agreedAt !== null
+        on = agreedOn(folder)
       } catch (error) {
         say(`the phone’s door stays closed: ${errorMessage(error)}`)
         return

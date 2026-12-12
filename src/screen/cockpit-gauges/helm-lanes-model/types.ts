@@ -8,6 +8,7 @@ import type { RunSnapshot } from '../../../engine/run/runKernel.js'
 import type { ActiveSourceUsage } from '../../../models/roads/providerUsage.js'
 import type { LiveContextUsage } from '../contextUsageLive.js'
 import type { ComposedCertChip } from '../../../platform/health/healthCertCore.js'
+import type { PhoneGlance } from '../../../daemon/phone-door/glance.js'
 import type { SaturnWakeGlanceV1 } from '../../../daemon/saturn/saturn.js'
 import type { HelmRow } from '../../cockpit/helmFocus.js'
 import type { ActivityState } from '../../cockpit/cockpitActivity.js'
@@ -84,6 +85,7 @@ export type LanesInput = {
   recent: SessionListing[] | null
   missionCondition: string | null
   wakeGlance: SaturnWakeGlanceV1 | null
+  phone: PhoneGlance['reach'] | null
   glance: GlanceReads | null
   nowMs: number
   tok: MercuryThemeTokens

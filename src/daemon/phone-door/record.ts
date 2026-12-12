@@ -14,6 +14,15 @@ export function doorFolderIn(daemonDir: string): string {
   return join(daemonDir, 'phone-door')
 }
 
+export function doorRecordPath(folder: string): string {
+  return join(folder, RECORD)
+}
+
+export function agreedOn(folder: string): boolean {
+  const record = readDoorRecord(folder)
+  return record?.on === true && record.agreedAt !== null
+}
+
 export function servedAppIn(folder: string): string {
   return join(folder, APP)
 }
@@ -21,7 +30,7 @@ export function servedAppIn(folder: string): string {
 export function readDoorRecord(folder: string): DoorRecord | null {
   let text: string
   try {
-    text = readFileSync(join(folder, RECORD), 'utf8')
+    text = readFileSync(doorRecordPath(folder), 'utf8')
   } catch (error) {
     if (isENOENT(error)) return null
     throw error
@@ -37,7 +46,7 @@ export function readDoorRecord(folder: string): DoorRecord | null {
     (read.releases !== undefined && !Number.isSafeInteger(read.releases)) ||
     (read.agreedAt !== undefined && read.agreedAt !== null && typeof read.agreedAt !== 'string')
   ) {
-    throw new Error(`${join(folder, RECORD)} does not read as Mercury wrote it`)
+    throw new Error(`${doorRecordPath(folder)} does not read as Mercury wrote it`)
   }
   return { on: read.on, id: read.id, appTakenAt: read.appTakenAt, releases: read.releases ?? 0, agreedAt: read.agreedAt ?? null }
 }
@@ -45,7 +54,7 @@ export function readDoorRecord(folder: string): DoorRecord | null {
 export function writeDoorRecord(folder: string, change: Partial<Pick<DoorRecord, 'on' | 'appTakenAt' | 'releases' | 'agreedAt'>>): DoorRecord {
   mkdirSync(folder, { recursive: true, mode: 0o700 })
   const record = { on: false, id: randomUUID(), appTakenAt: null, releases: 0, agreedAt: null, ...readDoorRecord(folder), ...change }
-  publishAtomicSync(join(folder, RECORD), `${JSON.stringify(record)}\n`, { mode: 0o600 })
+  publishAtomicSync(doorRecordPath(folder), `${JSON.stringify(record)}\n`, { mode: 0o600 })
   return record
 }
 

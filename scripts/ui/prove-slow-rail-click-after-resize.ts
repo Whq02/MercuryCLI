@@ -1,14 +1,19 @@
 #!/usr/bin/env bun
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { doorFolderIn, servedAppIn, writeDoorRecord } from '../../src/daemon/phone-door/record.ts'
+import { FAINT, SECOND, TEAL } from '../../src/screen/theme/mercuryPalette.ts'
+import { freePort } from '../lib/doorPhone.ts'
+import { standInTailscale } from '../lib/standInTailscale.ts'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
 import { posixCaptureDriverOrSkip, vshotBudgetMs, vshotBudgetScale } from '../lib/captureDriver.ts'
 
 const driver = posixCaptureDriverOrSkip('rail-click-after-resize')
 
 const ROOT = join(import.meta.dir, '../..')
-const SCRATCH = `/tmp/mercury-rail-click-${process.pid}`
+const SCRATCH = join(tmpdir(), `mercury-rail-click-${process.pid}`)
 
 let failures = 0
 let checks = 0
@@ -20,7 +25,7 @@ function check(label: string, cond: boolean, detail = ''): void {
   }
 }
 
-type Grid = Array<Array<{ c: string }>>
+type Grid = Array<Array<{ c: string; fg: string }>>
 type Mark = { label: string; atTick: number; grid: Grid }
 const rowText = (grid: Grid, r: number): string => (grid[r] ?? []).map(c => c.c).join('')
 
@@ -167,6 +172,55 @@ for (const shape of SHAPES) {
     after4 !== undefined && !caretOn(after4.grid, 'no prompts yet'),
     `${after4 ? JSON.stringify(rowWith(after4.grid, 'no prompts yet')) : 'no after4 mark'} — ${RAIL_CLICK_HINT}`)
 
+}
+
+for (const ready of [true, false]) {
+  const tag = ready ? 'phone-ready' : 'phone-stopped'
+  const home = join(SCRATCH, tag)
+  seedFirstRun(home, [ROOT])
+  const folder = doorFolderIn(join(home, 'daemon'))
+  const app = servedAppIn(folder)
+  const port = await freePort()
+  const target = `http://127.0.0.1:${port}`
+  const tailscale = standInTailscale(home)
+  const address = tailscale.address
+  mkdirSync(app, { recursive: true })
+  mkdirSync(join(folder, 'away'), { recursive: true })
+  writeFileSync(join(app, 'index.html'), 'Phone')
+  writeFileSync(join(home, 'settings.json'), JSON.stringify({ phone: { port } }))
+  writeDoorRecord(folder, { on: true, agreedAt: new Date().toISOString() })
+  writeFileSync(join(folder, 'away', 'serve.json'), JSON.stringify({ address, target }))
+  writeFileSync(tailscale.proxy, JSON.stringify({ TCP: { 443: { HTTPS: true } }, Web: { [`${new URL(address).host}:443`]: { Handlers: { '/': { Proxy: target } } } } }))
+  if (!ready) tailscale.become('stopped')
+  const out = join(SCRATCH, `${tag}.json`)
+  const cfg = join(SCRATCH, `${tag}.cfg.json`)
+  const line = ready ? '  tailscale' : '  tailscale · /phone'
+  writeFileSync(cfg, JSON.stringify({
+    argv: ['node', join(ROOT, 'dist/mercury.mjs')], cols: 100, rows: 48, total: 150, out,
+    sends: [
+      { requireAwait: true, awaitText: 'New Session', data: '\r' },
+      { requireAwait: true, awaitText: 'no prompts yet', data: '', mark: 'chat' },
+      { requireAwait: true, awaitText: ready ? `${line}  ` : line, targetText: '  remote', targetDx: 4, data: CLICK, mark: 'on' },
+      { requireAwait: true, awaitText: '  remote', data: '/phone off\r', mark: 'inert' },
+      { requireAwait: true, awaitText: 'door is closed.', data: '/exit\r', mark: 'off' },
+    ],
+  }))
+  const result = spawnSync(driver.python, [join(ROOT, 'scripts/ui/vshot.py'), cfg], {
+    encoding: 'utf8', timeout: vshotBudgetMs(90_000), cwd: ROOT,
+    env: { ...process.env, ...tailscale.env, HOME: home, MERCURY_CONFIG_DIR: home, MERCURY_FULLSCREEN: '1', MERCURY_CREDENTIAL_STORE: 'file', BROWSER: '/usr/bin/false', ANTHROPIC_API_KEY: FIXTURE_API_KEY, TERM: 'xterm-256color', COLORTERM: 'truecolor', FORCE_COLOR: '3', NO_COLOR: undefined },
+  })
+  const marks = result.status === 0 ? (JSON.parse(readFileSync(out, 'utf8')) as { marks?: Mark[] }).marks ?? [] : []
+  const shown = (label: string) => marks.find(m => m.label === label)
+  const rail = (mark?: Mark) => (mark?.grid ?? []).map(row => row.slice(0, 20).map(cell => cell.c).join('').trimEnd())
+  const on = shown('on')
+  const rows = rail(on)
+  const i = rows.indexOf('phone')
+  const ink = (y: number) => `#${on?.grid[y]?.[2]?.fg}`.toUpperCase()
+  check(`${tag}: at 20 cells the whole section fits just before usage in its three inks`, i > 0 && rows[i + 1] === line && ink(i + 1) === (ready ? TEAL : SECOND) && rows[i + 2] === '  remote' && ink(i + 2) === FAINT && rows[i + 4] === 'usage', `${out} · ${rows.slice(0, 18).join(' | ')}`)
+  if (ready) check('a remembered door is green on the first look, not after the ten-second refresh', on !== undefined && on.atTick - (shown('chat')?.atTick ?? 0) < 40, `${out} · ${on?.atTick}`)
+  check(`${tag}: clicking remote takes no key`, rail(shown('inert'))[i + 2] === '  remote' && !caretOn(shown('inert')?.grid ?? [], 'remote'), out)
+  const off = rail(shown('off'))
+  check(`${tag}: off removes the heading, lines and space`, i > 0 && off[i] === 'usage' && off.slice(0, i + 4).every(row => !/phone|remote|tailscale/.test(row)), out)
 }
 
 if (failures > 0) {
