@@ -501,7 +501,7 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
     stopping = true
     state = 'draining'
     asking.abort()
-    say(`shutting down (${signal}): draining: new requests get 503; ${inFlight} request(s) in progress may finish within ${args.drainSeconds.toFixed(1)} s`)
+    say(`shutting down (${signal}): draining: new requests get 503; ${inFlight} request(s) in progress may finish within ${args.drainSeconds} s`)
     const deadline = Date.now() + args.drainSeconds * 1000
     const finish = (): void => {
       const running = child

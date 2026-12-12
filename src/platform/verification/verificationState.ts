@@ -530,7 +530,7 @@ function faultFrom(err: unknown, rec: TreeScanRecord): NonNullable<TreeScanRecor
   const e = err instanceof GitStepError ? err : new GitStepError('scan', String(err), false)
   const seconds = scanTimeoutMs() / 1000
   const detail = e.timedOut
-    ? `the scan timed out after ${seconds < 1 ? seconds.toFixed(1) : Math.round(seconds)} s over ${fmtCount(rec.fileCount)} files (git ${e.step})`
+    ? `the scan timed out after ${seconds} s over ${fmtCount(rec.fileCount)} files (git ${e.step})`
     : e.message.slice(0, 160)
   return { kind: e.timedOut ? 'timeout' : 'error', detail, at: Date.now() }
 }

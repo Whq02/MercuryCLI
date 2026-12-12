@@ -173,7 +173,7 @@ async function startEngine(root: string): Promise<Engine> {
   const made = builtWorld()
   const { capture, env } = standIn(made, root, { STAND_IN_STREAM_BYTES: String(STREAM_BYTES) })
   const port = await freePort()
-  const child: ChildProcess = spawn(nodeBinPath(), [builtDist(), '--local-engine', 'serve', QWEN2B.repo, '--context', '32768', '--port', String(port), '--drain-seconds', '1'], { env: { ...made.env, MERCURY_CREDENTIAL_STORE: 'file', ...env }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+  const child: ChildProcess = spawn(nodeBinPath(), [builtDist(), '--local-engine', 'serve', QWEN2B.repo, '--context', '32768', '--port', String(port), '--drain-seconds', '1.15'], { env: { ...made.env, MERCURY_CREDENTIAL_STORE: 'file', ...env }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
   let said = ''
   child.stdout!.on('data', chunk => (said += String(chunk)))
   child.stderr!.on('data', chunk => (said += String(chunk)))
@@ -310,6 +310,7 @@ try {
     check('when the reader takes it up again every line arrives whole and in order', sentAll !== undefined && lines.length === sentAll.lines! + 1 && lines.slice(0, -1).every((row, n) => row.includes(`"content":"${String(n).padStart(8, '0')}x`)) && body.trimEnd().endsWith('data: [DONE]'), `${lines.length} lines for ${sentAll?.lines} sent · the reply ends ${JSON.stringify(body.slice(-40))}`)
     check('the usage line still carries the cached token count the engine adds', lines.at(-1)?.includes('"prompt_tokens_details":{"cached_tokens":7}') === true, `the usage line: ${lines.at(-1)?.slice(0, 300)}`)
     await slow.stop()
+    if (process.platform !== 'win32') check('on SIGTERM the engine says the exact drain time set at launch', slow.said().includes('may finish within 1.15 s'), slow.said().slice(-400))
 
     const left = await startEngine(cached.root)
     engines.push(left)
