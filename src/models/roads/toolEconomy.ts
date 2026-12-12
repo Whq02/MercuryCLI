@@ -15,6 +15,7 @@ import {
 import { deferralSearchIsServerSide, deferralSurvivesFold, deferralWireFormFor, supportsToolDeferral, type DeferralWireForm, type DeferralWireVerdict } from './deferralWire.js'
 
 interface ToolPayloadPlanInput {
+  localThinkingOff?: boolean
   model: string
   tools: Tools
   messages: readonly Message[]
@@ -202,7 +203,7 @@ export function defersUnderLaw(tool: Tool, model: string): boolean {
 
 export async function planToolPayload(input: ToolPayloadPlanInput): Promise<ToolPayloadPlan> {
   const { model, tools, messages } = input
-  const fresh = deferralWireFormFor(model)
+  const fresh = deferralWireFormFor(model, { localThinkingOff: input.localThinkingOff })
   const latchKey = input.latchKey === undefined ? null : rosterLatchKey(input.latchKey, messages, model)
   let restoredMissingTools: string[] = []
   if (latchKey !== null && !rosterLatches.has(latchKey)) {

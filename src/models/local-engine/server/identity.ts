@@ -187,6 +187,15 @@ export const LLAMACPP_BUILD_FLOOR = 11829
 const LLAMACPP_FLOOR_COMMIT = '184f6536024668e8908ab8c86033d56708e62b40'
 const LLAMACPP_RELEASE_BUILDS_FROM = 1000
 
+export function llamaSeparatesToolTemplate(props: Record<string, unknown> | undefined): boolean {
+  const template = props?.chat_template
+  const caps = props?.chat_template_caps as Record<string, unknown> | undefined
+  const build = typeof props?.build_info === 'string' ? /^b(\d+)-/.exec(props.build_info)?.[1] : undefined
+  return build !== undefined && Number(build) >= 12977 && caps?.supports_tools === true && caps.supports_tool_calls === true &&
+    typeof template === 'string' && template.includes('<|im_start|>system') && /\btool\s*\|\s*tojson\b/.test(template) &&
+    template.includes('<tool_call>') && template.includes('<args-json-object>') && template.includes('<tool_response>')
+}
+
 export function llamaBuildStated(build: number): boolean {
   return Number.isInteger(build) && build >= LLAMACPP_RELEASE_BUILDS_FROM
 }

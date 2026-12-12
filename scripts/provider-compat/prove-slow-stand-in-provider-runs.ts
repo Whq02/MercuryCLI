@@ -189,7 +189,15 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
     hint: 'prepareCompatTurn in src/models/roads/openaicompat/chat-call-model/prepare.ts keeps the tool reference boundary before rendering admissions as text',
     async prove(check) {
       const ollama = 'local/qwen3:4b'
-      for (const model of ['deepseek-flash', 'kimi-k3', 'kimi-for-coding', 'deepseek-v4-pro', ollama]) {
+      const llama = 'local/json-tools'
+      const engine = 'local/managed-tools'
+      const other = 'local/xml-tools'
+      const thinking = 'local/json-thinking'
+      const full = 'local/json-full'
+      for (const model of ['deepseek-flash', 'kimi-k3', 'kimi-for-coding', 'deepseek-v4-pro', ollama, llama, engine, other, thinking, full]) {
+        const split = model === llama || model === engine
+        const cpp = split || model === other || model === thinking || model === full
+        const bodies: Array<{ reasoning_effort?: string; tools?: Array<{ function: { name: string } }>; chat_template_kwargs?: { tools?: unknown[] } }> = []
         const deepseek = model.startsWith('deepseek')
         const seen: WireRow[][] = []
         const base = await provider((request, raw, path) => {
@@ -202,14 +210,26 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
             const call = { id: 'call_load', function: { name: 'ToolSearch', arguments: { query: 'select:WebFetch' } } }
             return json({ model: tag.model, message: { role: 'assistant', ...(seen.length === 1 ? { content: '', tool_calls: [call] } : { content: 'ANSWERED' }) }, done: true, done_reason: 'stop' })
           }
-          if (request.method === 'GET' && path.endsWith('/models')) return json({ object: 'list', data: [{ id: model, object: 'model', owned_by: deepseek ? 'deepseek' : 'moonshot', supports_reasoning: true }] })
+          if (model === engine && path === '/v1/models') return json({ data: [{ id: 'managed-tools', owned_by: 'mercury', context_length: 32768, separate_tool_template: true, reasoning: { supported_efforts: ['none', 'high'] } }] })
+          if (cpp && path === '/health') return json({ status: 'ok' })
+          if (cpp && path === '/props') return json({
+            build_info: 'b13082-fixture', default_generation_settings: { n_ctx: 32768 },
+            chat_template_caps: { supports_tools: true, supports_tool_calls: true },
+            chat_template: model !== other ? '<|im_start|>system\n<tools>{% for tool in tools %}{{ tool | tojson }}{% endfor %}</tools>\n<tool_call>\\n{"name": <function-name>, "arguments": <args-json-object>}\\n</tool_call>\n<tool_response>{{ message.content }}</tool_response>' : '<tool_call><function={{ tool.name }}>',
+          })
+          if (request.method === 'GET' && path.endsWith('/models')) return json({ object: 'list', data: [{ id: cpp ? model.slice(6) : model, object: 'model', owned_by: cpp ? 'llamacpp' : deepseek ? 'deepseek' : 'moonshot', supports_reasoning: true }] })
           if (request.method !== 'POST' || !path.endsWith('/chat/completions')) return json({}, 404)
-          seen.push(bodyOf(raw).messages as WireRow[])
+          const body = bodyOf(raw)
+          seen.push(body.messages as WireRow[])
+          if (cpp) bodies.push(body)
           if (seen.length > 1) return chat(model, 'ANSWERED')
           const delta = { role: 'assistant', tool_calls: [{ index: 0, id: 'call_load', type: 'function', function: { name: 'ToolSearch', arguments: JSON.stringify({ query: 'select:WebFetch' }) } }] }
           return events(sse({ id: 'step', model, choices: [{ index: 0, delta, finish_reason: null }] }), sse({ id: 'step', model, choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] }), 'data: [DONE]\n\n')
         })
-        const env: Env = model === ollama ? { MERCURY_LOCAL_PROBE_TARGETS: `ollama=${base}` } : deepseek ? { DEEPSEEK_API_KEY: 'proof-key-not-real', MERCURY_DEEPSEEK_API_BASE: base } : { MOONSHOT_API_KEY: 'proof-key-not-real', MERCURY_MOONSHOT_API_BASE: `${base}/v1` }
+        const server = model === engine ? 'mercury' : cpp ? 'llamacpp' : 'ollama'
+        const env: Env = model === ollama || cpp
+          ? { MERCURY_LOCAL_PROBE_TARGETS: `${server}=${base}`, ...(cpp && model !== thinking ? { MERCURY_THINKING_BUDGET: '0' } : {}), ...(model === full ? { MERCURY_LOCAL_PROMPT_PROFILE: '0' } : {}) }
+          : deepseek ? { DEEPSEEK_API_KEY: 'proof-key-not-real', MERCURY_DEEPSEEK_API_BASE: base } : { MOONSHOT_API_KEY: 'proof-key-not-real', MERCURY_MOONSHOT_API_BASE: `${base}/v1` }
         await withLiveRunner(async runner => {
           for (const turn of [1, 2]) {
             await runner.prompt(`Answer turn ${turn}.`)
@@ -221,6 +241,17 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
         check(`${model} keeps the whole ToolSearch continuation byte for byte at the next user turn`,
           boundary >= 0 && before.some(row => row.tool_call_id === 'call_load') && after.length > before.length && JSON.stringify(before) === JSON.stringify(after.slice(0, before.length)),
           JSON.stringify({ requests: seen.length, boundary, next: after[boundary]?.role, moved: before.findIndex((row, i) => !isDeepStrictEqual(row, after[i])) }))
+        if (cpp) {
+          const first = bodies[0]?.tools
+          const later = bodies.slice(1)
+          const effortKept = bodies.every(body => (body.reasoning_effort === 'none') === (model !== thinking))
+          const admitted = later.every(body => body.tools?.at(-1)?.function.name === 'WebFetch' && isDeepStrictEqual(body.tools.slice(0, -1), first))
+          const rendered = later.every(body => JSON.stringify(body.chat_template_kwargs?.tools) === JSON.stringify(first))
+          const delivered = before.some(row => row.tool_call_id === 'call_load' && String(row.content).includes(JSON.stringify(later[0]?.tools?.at(-1))))
+          check(`${model} keeps WebFetch in the grammar and ${split ? 'delivers it at ToolSearch without changing the rendered header' : 'keeps the native header outside the tested mode'}`,
+            !!first?.length && !first.some(tool => tool.function.name === 'WebFetch') && later.length === 2 && effortKept && admitted && (split ? rendered && delivered : !delivered && later.every(body => body.chat_template_kwargs?.tools === undefined)),
+            JSON.stringify({ requests: bodies.length, effortKept, admitted, rendered, delivered }))
+        }
       }
     },
   },

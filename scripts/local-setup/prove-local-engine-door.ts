@@ -49,7 +49,7 @@ else if (process.env.STAND_IN_STREAM_BYTES !== undefined) {
   const server = createServer((request, response) => {
     if (request.method === 'GET') {
       response.setHeader('content-type', 'application/json')
-      response.end(request.url === '/props' ? JSON.stringify({ default_generation_settings: { n_ctx: Number(after('--ctx-size')) } }) : '{"status":"ok"}')
+      response.end(request.url === '/props' ? JSON.stringify({ default_generation_settings: { n_ctx: Number(after('--ctx-size')) }, build_info: 'b13082-fixture', chat_template_caps: { supports_tools: true, supports_tool_calls: true }, chat_template: '<|im_start|>system<tools>{{ tool | tojson }}</tools><tool_call>{"name": <function-name>, "arguments": <args-json-object>}</tool_call><tool_response>{{ message.content }}</tool_response>' }) : '{"status":"ok"}')
       return
     }
     request.resume()
@@ -295,6 +295,8 @@ try {
     const slow = await startEngine(cached.root)
     engines.push(slow)
     check('the engine serves the stand-in model', slow.said().includes('serving '), slow.said().slice(-400))
+    const listing = await fetch(`http://127.0.0.1:${slow.port}/v1/models`, { signal: AbortSignal.timeout(WAIT_MS) }).then(response => response.json()) as { data?: { separate_tool_template?: boolean }[] }
+    check('the engine reports a template that can show new tools at the search result', listing.data?.[0]?.separate_tool_template === true, JSON.stringify(listing))
     const reader = ask(slow.port)
     await reader.stopped
     const taken = reader.got()

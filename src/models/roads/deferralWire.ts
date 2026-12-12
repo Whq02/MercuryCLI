@@ -5,7 +5,7 @@ import { OPENAI_FIRST_PARTY_PROBE_KEY, openaiGatewayProbeKey, readGatewayProbeVe
 import { kimiSupportsDynamicToolLoading } from '../facts/pins/kimiPins.js'
 import { parseGptModelId } from '../facts/pins/gptPins.js'
 import { deepseekCurrentModelId } from '../facts/pins/deepseekPins.js'
-import { localServerKind } from './localPromptProfile.js'
+import { localAppendsToolDefinitions } from './localPromptProfile.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 import { geminiKeyInteractionsRoad } from './gemini/geminiAccounts.js'
@@ -51,6 +51,7 @@ const DEFERRAL_WIRE_CAPABILITY: Readonly<Record<CallModelRoute, DeferralWireCapa
 }
 
 export interface DeferralWireReads {
+  localThinkingOff?: boolean
   firstPartyBaseUrl?: () => boolean
   env?: Record<string, string | undefined>
   probeVerdict?: (host: string) => DeferralWireForm | undefined
@@ -107,7 +108,7 @@ export function deferralWireFormFor(model: string, reads: DeferralWireReads = {}
   if (capability === 'gateway-evidence') return homeLaneWireForm(reads)
   if (capability === 'openai-native') return openaiLaneWireForm(model, reads)
   if (verdict.route === 'gemini' && geminiKeyInteractionsRoad(model, reads.env) !== undefined) return { form: 'gemini-native', why: 'first-party-contract' }
-  if (capability === 'text-append' && !textAppendAccepted(verdict.route, model)) {
+  if (capability === 'text-append' && !textAppendAccepted(verdict.route, model, reads)) {
     return { form: 'text', why: 'model-without-dynamic-tools' }
   }
   if (verdict.route === 'openai-compat') {
@@ -118,9 +119,9 @@ export function deferralWireFormFor(model: string, reads: DeferralWireReads = {}
   return { form: capability, why: 'route-table' }
 }
 
-function textAppendAccepted(route: CallModelRoute, model: string): boolean {
+function textAppendAccepted(route: CallModelRoute, model: string, reads: DeferralWireReads): boolean {
   if (route === 'deepseek') return deepseekCurrentModelId(model.trim().toLowerCase()) === 'deepseek-flash'
-  if (route === 'local') return localServerKind(model) !== 'llamacpp'
+  if (route === 'local') return localAppendsToolDefinitions(model, reads.localThinkingOff === true)
   return route === 'moonshot' ? kimiSupportsDynamicToolLoading(model) : true
 }
 

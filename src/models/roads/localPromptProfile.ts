@@ -15,15 +15,24 @@ export function localPromptProfileApplies(model: string | undefined): boolean {
   return flagEnabled('MERCURY_LOCAL_PROMPT_PROFILE') && onLocalPromptRoute(model)
 }
 
-export function localServerKind(model: string): string | undefined {
+function localPromptRecord(model: string) {
   try {
     const { localRecordFor } = require('./local/localCatalogue.js') as typeof import('./local/localCatalogue.js')
-    const record = localRecordFor(model)
-    return record?.server === 'mercury' ? 'llamacpp' : record?.server
+    return localRecordFor(model)
   } catch (error) {
     passedOver(error)
     return undefined
   }
+}
+
+export function localServerKind(model: string): string | undefined {
+  const record = localPromptRecord(model)
+  return record?.server === 'mercury' ? 'llamacpp' : record?.server
+}
+
+export function localAppendsToolDefinitions(model: string, thinkingOff: boolean): boolean {
+  const record = localPromptRecord(model)
+  return (record?.server !== 'llamacpp' && record?.server !== 'mercury') || (thinkingOff && record.separateToolTemplate === true && localPromptProfileApplies(model))
 }
 
 const SINGLE_CALL_SERVERS: ReadonlySet<string> = new Set(['llamacpp'])

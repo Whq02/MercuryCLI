@@ -340,11 +340,13 @@ local prompt profile:
   `"Deferred tools:"` list (with `Crewmate`, `Skill`, `Test`, `LspRead`,
   `AstSearch`, `Eval` and `ChangeSet` keeping their one-line purpose and the
   remaining tools listed by name, except tools marked `alwaysLoad`).
-- **Stable prefix for prompt caching:** Per-session volatile text (initial git
-  status, session lineage, startup memory and the session scratchpad path)
-  moves out of the system message on the local route, and the prefix (`system`
-  plus `tools` before the first user message) stays byte-identical across turns
-  and across fresh sessions in the same project.
+- **Prompt caching:** The initial git status, session lineage, startup memory
+  and scratchpad path stay out of the system message. On Ollama, `ToolSearch`
+  describes new tools in its result so the server can reuse the earlier
+  conversation. The same applies to a new chat with thinking off on recent
+  llama.cpp servers using Qwen ChatML with JSON calls inside `<tool_call>`.
+  On other llama.cpp setups the new tool joins the initial list instead,
+  which can make the server read part of the conversation again.
 - **Server-aware tool batching:** On local servers that handle parallel tool
   calls, the prompt instructs the model to batch independent reads and pair an
   edit with its verification check in one message; on `llama.cpp` (Mercury's

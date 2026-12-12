@@ -192,6 +192,7 @@ export async function prepareCompatTurn(
 
   const plan = await planToolPayload({
     model: modelId,
+    localThinkingOff: profile.lane === 'local' && thinkingConfig.type === 'disabled',
     tools,
     messages,
     getToolPermissionContext: options.getToolPermissionContext,
@@ -380,16 +381,19 @@ export function openCompatTurn(
     ...(profile.omitsToolChoice || toolsInPrompt || apiTools.length === 0 ? { cannotCarry: `${profile.providerLabel} carries no tool choice on this road` } : {}),
     report: options.onToolChoiceSettled,
   })
+  const separateToolTemplate = profile.lane === 'local' && (profile.engine === 'llamacpp' || profile.engine === 'mercury') && !toolsInPrompt && toolDeclarations.size > 0
+  const extra = makeRequestExtra()
+  if (separateToolTemplate) extra.chat_template_kwargs = { ...(extra.chat_template_kwargs as Record<string, unknown> | undefined), tools: wireTools }
   const request: CompatChatRequest = {
     model: wireModel,
     messages: toolsInPrompt ? renderToolDialectHistory(mappedMessages) : mappedMessages,
     ...(apiTools.length > 0 && !toolsInPrompt
       ? {
-          tools: wireTools,
+          tools: separateToolTemplate ? mapToolsToZai(callableTools) : wireTools,
           ...(profile.omitsToolChoice ? {} : { tool_choice: toolChoice }),
         }
       : {}),
-    extra: makeRequestExtra(),
+    extra,
   }
   const effortFact =
     profile.effortOnWire?.(request.extra ?? {}) ??
@@ -405,7 +409,7 @@ export function openCompatTurn(
     const requestBytes = JSON.stringify(request).length
     const fitRefusal = profile.requestFitRefusal({
       requestBytes,
-      estTokens: estimateRequestTokens(request, modelId),
+      estTokens: estimateRequestTokens(separateToolTemplate ? { ...request, tools: wireTools } : request, modelId),
       toolCount: apiTools.length,
       wireModel,
     })

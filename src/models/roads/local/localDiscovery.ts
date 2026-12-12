@@ -8,7 +8,7 @@ import { ollamaTagRows, type LocalServerKind } from '../openaicompat/compatWire.
 import { kvGeometryOf, type KvGeometry } from '../../local-server/localServerMemory.js'
 import { resolveLocalApiKey } from './localApiKey.js'
 import { rememberedServerTargets } from '../../local-setup/ggufServers.js'
-import { ENGINE_OWNER, ENGINE_WORDS } from '../../local-engine/server/identity.js'
+import { ENGINE_OWNER, ENGINE_WORDS, llamaSeparatesToolTemplate } from '../../local-engine/server/identity.js'
 import { enginePorts } from '../../local-engine/remembered.js'
 import { passedOver, passedOverAs } from '../../../platform/errors/passedOver.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
@@ -54,6 +54,7 @@ export interface LocalModelRecord {
   geometry?: KvGeometry
   efforts?: readonly string[]
   preservesReasoning?: boolean
+  separateToolTemplate?: true
   factsUnread?: true
 }
 
@@ -415,6 +416,7 @@ async function probeMercuryEngine(root: string, io: LocalDiscoveryIo, prefetched
       baseUrl,
       ...(window ? { contextWindow: { tokens: window, source: 'served' } } : {}),
       thinkingDeclared: reasoning !== undefined,
+      ...(m.separate_tool_template === true ? { separateToolTemplate: true } : {}),
       ...(reasoning !== undefined ? { efforts: strList(reasoning.supported_efforts) ?? [] } : {}),
       loaded: true,
       ...(servedBytes !== undefined ? { servedBytes } : {}),
@@ -504,6 +506,7 @@ export async function probeLlamaCpp(root: string, io: LocalDiscoveryIo): Promise
         ...(vision !== undefined ? { visionDeclared: vision } : {}),
         ...(stated.length > 0 ? { efforts: stated } : {}),
         ...(preservesReasoning ? { preservesReasoning } : {}),
+        ...(llamaSeparatesToolTemplate(props) ? { separateToolTemplate: true } : {}),
       })
     }
   }

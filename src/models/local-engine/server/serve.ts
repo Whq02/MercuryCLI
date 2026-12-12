@@ -8,7 +8,7 @@ import { ggufPaths, hfCacheRoot, type GgufSource } from '../hfCache.js'
 import { ggufLaunchFile } from './pull.js'
 import { getProcessStartTokenAsync } from '../../../daemon/control/ownerWatch.js'
 import { subprocessEnv } from '../../../platform/processes/subprocessEnv.js'
-import { ENGINE_CHILD_PREFIX, ENGINE_FLAG, ENGINE_OWNER, ENGINE_PROMPT_CACHE_GIB, ENGINE_SERVED_BY, ENGINE_SPEAKER, ENGINE_VERSION, cpuModelWords, engineChildPidFile, llamaCppWords } from './identity.js'
+import { ENGINE_CHILD_PREFIX, ENGINE_FLAG, ENGINE_OWNER, ENGINE_PROMPT_CACHE_GIB, ENGINE_SERVED_BY, ENGINE_SPEAKER, ENGINE_VERSION, cpuModelWords, engineChildPidFile, llamaCppWords, llamaSeparatesToolTemplate } from './identity.js'
 import { llamaNoFetchWords, namedLlamaServer, pickLlamaRelease, resolveLlamaServer, type LlamaNeed, type LlamaServerVersion } from './llama.js'
 import { ENGINE_ADMISSION_SHARE, ENGINE_BACKEND_WORDS, ENGINE_CHECKPOINTS, GIB, engineCheckpointOf, engineDrafterOf, engineStartNeed, placeEngine, type EngineBackend, type EngineCheckpoint, type EngineDraft, type EngineGpu, type EngineKv, type EnginePlacement, type EngineSeat } from './models.js'
 import { askLlamaProjection, keepLlamaProjection, llamaProjectionKey, llamaProjectionNeeds, llamaProjectionRefuses, llamaProjectionsFile, readLlamaProjections, type LlamaProjection } from './projection.js'
@@ -359,11 +359,10 @@ async function innerHealthy(port: number): Promise<boolean> {
   }
 }
 
-async function innerContext(port: number): Promise<number | undefined> {
+async function innerProps(port: number): Promise<Rec | undefined> {
   try {
     const response = await fetch(`http://127.0.0.1:${port}/props`, { signal: AbortSignal.timeout(3_000) })
-    const props = rec(await response.json())
-    return num(rec(props?.default_generation_settings)?.n_ctx)
+    return rec(await response.json())
   } catch (error) {
     passedOver(error)
     return undefined
@@ -575,7 +574,7 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
     }
     if (state === 'loading') return json(response, 503, { error: { message: `${name} is still loading`, type: 'server_error', param: null, code: 'loading' } })
     if (request.method === 'GET' && path.endsWith('/models')) {
-      return json(response, 200, { object: 'list', data: [{ id: name, object: 'model', created: Math.round(begun / 1000), owned_by: ENGINE_OWNER, served_by: ENGINE_SERVED_BY, context_length: served, reasoning: { default_enabled: true, supported_efforts: [...ENGINE_EFFORTS] } }] })
+      return json(response, 200, { object: 'list', data: [{ id: name, object: 'model', created: Math.round(begun / 1000), owned_by: ENGINE_OWNER, served_by: ENGINE_SERVED_BY, context_length: served, ...(separateToolTemplate ? { separate_tool_template: true } : {}), reasoning: { default_enabled: true, supported_efforts: [...ENGINE_EFFORTS] } }] })
     }
     if (request.method === 'POST' && path.endsWith('/chat/completions')) {
       if (state === 'draining') return json(response, 503, { error: { message: 'the server is shutting down', type: 'server_error', param: null, code: 'draining' } })
@@ -742,6 +741,7 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
   let lastChildLine = ''
   let offloadedLayers: { offloaded: number; total: number } | undefined
   let served = args.window
+  let separateToolTemplate = false
 
   child = spawnLocalEngineProcess(gate, llamaBinary, verdicts.argsOf(point, launchLine, fit, innerPort), { env: childEnv(env), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
   const remembered = child.pid !== undefined ? remember(child.pid) : recorded
@@ -787,7 +787,9 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
     () => exitCode ?? 1,
   )
   if (exited !== null) return exited
-  served = (await innerContext(innerPort)) ?? args.window
+  const props = await innerProps(innerPort)
+  served = num(rec(props?.default_generation_settings)?.n_ctx) ?? args.window
+  separateToolTemplate = llamaSeparatesToolTemplate(props)
   await remembered
   state = 'ready'
   const placedWords =
