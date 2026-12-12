@@ -23,7 +23,9 @@ function check(label: string, ok: boolean): void {
 try {
   mkdirSync(dirname(file), { recursive: true })
   writeFileSync(file, 'incomplete')
-  const invalid = roster()
+  const unreadable = computeRoster({ cwd: home, sessionPaths: [] })
+  const invalid = unreadable.entries.filter(entry => entry.home === 'bundled')
+  check('an unreadable record says shipped extensions stay off and how to restore them', unreadable.problems.some(line => line.includes('installed.json') && line.includes('shipped extensions are off until you repair or remove the file')))
   check('an unreadable installed file grants no new bundled approval', invalid.length > 0 && invalid.every(entry => !entry.approved) && readFileSync(file, 'utf8') === 'incomplete')
   rmSync(file)
   const { readRosterInstalled } = await import('../../src/integrations/extensions/records.ts')
@@ -54,6 +56,7 @@ try {
   process.env.MERCURY_FAULT_INJECT = 'rename@installed.json:throw'
   const failed = computeRoster({ cwd: home, sessionPaths: [] })
   delete process.env.MERCURY_FAULT_INJECT
+  check('a failed write names the affected extensions and when they can run', failed.problems.some(line => line.includes('installed.json') && line.includes('shipped extensions needing approval are off until Mercury can update the file')))
   check('a failed publication is reported and grants no new approval', failed.problems.some(p => p.includes('installed.json')) && failed.entries.some(e => e.id === id && !e.approved) && readFileSync(file, 'utf8') === stored)
   check('the existing unrelated approvals still stand on failure', failed.entries.some(e => e.id === other && e.approved) && failed.entries.some(e => e.id === 'external@fixture'))
   const changed = sync()

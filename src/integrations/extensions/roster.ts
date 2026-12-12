@@ -171,8 +171,8 @@ export function computeRoster(input: RosterInput = {}): RosterResult {
   const bundled = bundledRoster()
   const installedRead = readRosterInstalled(current => withBundledApprovals(current, bundled, MERCURY_VERSION))
   const installed = installedRead.ok ? installedRead.data : {}
-  if (!installedRead.ok) problems.push(`installed.json unreadable (${installedRead.error}) — the roster reads empty until it is fixed or removed`)
-  if (installedRead.problem) problems.push(installedRead.problem)
+  if (!installedRead.ok) problems.push(`installed.json unreadable (${installedRead.error}) — shipped extensions are off until you repair or remove the file`)
+  if (installedRead.problem) problems.push(`${installedRead.problem} — shipped extensions needing approval are off until Mercury can update the file`)
   const sourcesRead = readSources()
   const sources = sourcesRead.ok ? sourcesRead.data : {}
   if (!sourcesRead.ok) problems.push(`sources.json unreadable (${sourcesRead.error}) — sources read empty until it is fixed or removed`)
