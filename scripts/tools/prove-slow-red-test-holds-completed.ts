@@ -1,9 +1,12 @@
 #!/usr/bin/env bun
+import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { removeScratch } from '../lib/removeScratch.ts'
+import { withFixtureRunner } from '../lib/builtProduct.ts'
+import { handoffTurn, type ScriptedTurn } from '../lib/fixtureApi.ts'
 import { scratchHome } from '../lib/runnerHost.ts'
 import { toolVerdicts } from '../lib/toolVerdicts.ts'
 
@@ -154,5 +157,65 @@ syncBuiltinESMExports()`)
 } finally {
   removeScratch(project)
 }
+async function combined(mode: 'shared' | 'auto' | 'off' | 'derived'): Promise<void> {
+  const isolated = mode !== 'shared'
+  const world = scratchHome('combined-')
+  try {
+    const cwd = realpathSync(world.cwd)
+    const env = { GIT_AUTHOR_NAME: 'proof', GIT_AUTHOR_EMAIL: 'proof@invalid', GIT_COMMITTER_NAME: 'proof', GIT_COMMITTER_EMAIL: 'proof@invalid' }
+    const git = (...args: string[]) => execFileSync('git', args, { cwd, env: { ...process.env, ...env } })
+    git('init', '-q', '-b', 'main')
+    writeFileSync(join(cwd, '.gitignore'), '.mercury/\n')
+    writeFileSync(join(cwd, 'values.cjs'), 'exports.left = 0\nexports.right = 0\n')
+    writeFileSync(join(cwd, 'left.test.cjs'), `const v = require('./values.cjs')\nrequire('node:test').test('together', () => require('node:assert').notStrictEqual(v.left + v.right, 2, 'pair is broken'))\n`)
+    writeFileSync(join(cwd, 'right.test.cjs'), `const v = require('./values.cjs')\nrequire('node:test').test('right', () => require('node:assert').ok(v.right >= 0))\n`)
+    git('add', '.gitignore', 'values.cjs', 'left.test.cjs', 'right.test.cjs')
+    git('commit', '-q', '-m', 'start')
+    if (isolated) writeFileSync(join(world.home, '.mercury', 'settings.json'), JSON.stringify({ fold: { ...(mode === 'derived' ? {} : { verifyCmd: 'node --test left.test.cjs' }), autoReconcile: mode !== 'off' } }))
+    const call = (id: string, name: string, input: Record<string, unknown>): ScriptedTurn => ({ kind: 'tool_use', id, name, input })
+    const say = (text: string): ScriptedTurn => ({ kind: 'text', text })
+    const editValue = (side: string, before: number): ScriptedTurn => call(`edit-${side}-${before}`, 'Edit', { file_path: 'values.cjs', old_string: `${side} = ${before}`, new_string: `${side} = ${before + 1}` })
+    const worker = (side: string): ScriptedTurn[] => [
+      call(`launch-${side}`, 'Crewmate', { name: side, description: `Change ${side}`, prompt: `Edit ${side} and check it.`, run_in_background: false, ...(isolated ? { isolation: 'worktree', merge_back: true } : {}) }),
+      call(`read-${side}`, 'Read', { file_path: 'values.cjs' }), editValue(side, 0),
+      call(`test-${side}`, 'Bash', { command: `node --test ${side}.test.cjs` }), say(`${side} done`),
+    ]
+    const repair = [call('read-repair', 'Read', { file_path: 'values.cjs' }), editValue('right', 1)]
+    const finish = (id: string) => call(id, 'Transaction', completed.input)
+    await withFixtureRunner([
+      call('load-record', 'ToolSearch', { query: 'select:Crewmate,Transaction' }), ...worker('left'), ...worker('right'),
+      ...(isolated ? [...repair.map(item => ({ ...item, whenBody: 'Repair one combined check' })), { ...say('repaired'), whenBody: 'Repair one combined check' }] : [finish('refuse'), ...repair]),
+      ...(mode === 'off' ? [call('smaller', 'Bash', { command: 'node --test right.test.cjs' })] : []),
+      finish('finish'), say('finished'), handoffTurn(),
+    ], async (runner, api) => {
+      await runner.prompt('Combine the left and right changes and finish.')
+      await runner.waitFor('combined result', row => row.type === 'outcome', 90_000)
+      const results = new Map<string, string>()
+      for (const req of api.messageRequests()) {
+        const body = req.body as { messages?: Array<{ content?: unknown }> }
+        for (const message of body.messages ?? []) if (Array.isArray(message.content)) for (const part of message.content) {
+          if (part.type === 'tool_result') results.set(part.tool_use_id, typeof part.content === 'string' ? part.content : JSON.stringify(part.content))
+        }
+      }
+      const get = (id: string) => results.get(id) ?? ''
+      const detail = () => [...results].map(([k, v]) => `${k}: ${v.slice(0, 135)}`).join(' | ')
+      check(`both ${isolated ? 'isolated' : 'shared'} contributors pass their own tests`, ['left', 'right'].every(side => /pass 1|passed 1|1 pass/i.test(get(`test-${side}`))), detail())
+      if (mode === 'off') check('a failed fold stays on the lead after a green slice with reconciliation off', !get('edit-right-1') && get('finish').includes('refused') && get('finish').includes('pair is broken') && get('finish').includes('values.cjs') && readFileSync(join(cwd, 'values.cjs'), 'utf8').includes('right = 0'), get('finish') || detail())
+      else if (isolated) check(`a leased reconciler repairs the ${mode} combination before it lands`, !!get('edit-right-1') && readFileSync(join(cwd, 'values.cjs'), 'utf8').includes('right = 2') && get('finish').includes('as completed.'), detail())
+      else {
+        check('combined completion names the failed command, contributors and their shared file', ['refused', 'left.test.cjs', 'pair is broken', 'values.cjs'].every(word => get('refuse').includes(word)), get('refuse') || detail())
+        check('repair is checked again before combined completion', get('finish').includes('as completed.') && get('finish').includes('right.test.cjs'), get('finish') || detail())
+      }
+    }, { cwd, world, env, argv: ['--sovereign'] })
+  } finally {
+    removeScratch(world.home)
+    removeScratch(world.cwd)
+  }
+}
+
+await combined('shared')
+await combined('auto')
+await combined('off')
+await combined('derived')
 console.log(`a red test holds "completed": ${failures} failed`)
 process.exit(failures ? 1 : 0)

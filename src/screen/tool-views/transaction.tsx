@@ -1,5 +1,6 @@
 import type { ToolResultBlockParam } from '../../engine/message-shapes/wire.js'
 import React from 'react'
+import { renderTestToolUseProgressMessage } from './test.js'
 import { FallbackToolUseErrorMessage } from './kit/FallbackToolUseErrorMessage.js'
 import { FAINT } from '../theme/mercuryPalette.js'
 import { WithCardTone } from '../widgets/toolCardGrammar.js'
@@ -72,6 +73,7 @@ export const transactionToolView: ToolView<RecordedInput, RecordedOutput> = {
   name: TRANSACTION_TOOL_META.name,
   userFacingName: TRANSACTION_TOOL_META.userFacingName,
   renderToolUseMessage,
+  renderToolUseProgressMessage: renderTestToolUseProgressMessage,
   renderToolUseErrorMessage,
   renderToolResultMessage,
 }

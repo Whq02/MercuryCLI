@@ -41,12 +41,26 @@ interface TxStepAuto {
   lane?: string
 }
 
+export interface TxReplay {
+  command: string
+  dir: string
+  tool: string
+}
+
+export interface TxContribution {
+  lane: string
+  paths: string[]
+  checks: TxReplay[]
+}
+
 export interface TxCheck {
   dir: string
   tree: string | null
   startedAt?: number
   command?: string
   scope?: string
+  tool?: string
+  problem?: string
   tests?: ToolCheck['tests']
   gate?: { id: string; minRuns: number }
 }
@@ -60,6 +74,7 @@ export interface TxStep {
   auto?: TxStepAuto
   check?: TxCheck
   paths?: string[]
+  adopted?: TxContribution
 }
 
 export interface TxRecord {
@@ -71,6 +86,7 @@ export interface TxRecord {
   verdict: TxVerdict
   steps: TxStep[]
   outstanding?: TxStep[]
+  contributors?: TxContribution[]
   unresolved: string[]
   openedAt: number
   finishedAt?: number
@@ -149,6 +165,8 @@ function decodeCheck(raw: unknown): TxCheck | undefined {
   return {
     dir: c.dir, tree: c.tree, ...(gate ? { gate } : {}),
     ...(typeof c.command === 'string' ? { command: c.command } : {}),
+    ...(typeof c.tool === 'string' ? { tool: c.tool } : {}),
+    ...(typeof c.problem === 'string' ? { problem: c.problem } : {}),
     ...(typeof c.scope === 'string' ? { scope: c.scope } : {}),
     ...(typeof c.startedAt === 'number' ? { startedAt: c.startedAt } : {}),
     ...(t ? { tests: t as ToolCheck['tests'] } : {}),
@@ -192,6 +210,14 @@ function decodeRecord(raw: unknown): TxRecord | null {
     if (step === null) return null
     steps.push(step)
   }
+  const contributors: TxContribution[] = []
+  if (r.contributors !== undefined) {
+    if (!Array.isArray(r.contributors)) return null
+    for (const lane of r.contributors) {
+      if (!lane || typeof lane.lane !== 'string' || !strings(lane.paths) || !Array.isArray(lane.checks) || lane.checks.some((check: TxReplay) => !check || typeof check.command !== 'string' || typeof check.tool !== 'string' || typeof check.dir !== 'string')) return null
+      contributors.push(lane)
+    }
+  }
   const outstanding: TxStep[] = []
   if (r.outstanding !== undefined) {
     if (!Array.isArray(r.outstanding)) return null
@@ -206,7 +232,7 @@ function decodeRecord(raw: unknown): TxRecord | null {
   return {
     _v: 1,
     id: r.id,
-    outstanding,
+    outstanding, contributors,
     intent: r.intent,
     owner: String(r.owner ?? '') as OwnerKey,
     projectRoot: typeof r.projectRoot === 'string' ? r.projectRoot : '',
@@ -311,6 +337,7 @@ export interface OpenTransactionOptions {
   from?: string
   steps?: TxStep[]
   outstanding?: TxStep[]
+  contributors?: TxContribution[]
   elided?: number
 }
 
@@ -326,6 +353,7 @@ export async function openTransaction(opts: OpenTransactionOptions): Promise<TxR
     verdict: 'open',
     steps: (opts.steps ?? []).slice(-STEP_CAP),
     outstanding: opts.outstanding ?? [],
+    contributors: opts.contributors ?? [],
     unresolved: [],
     openedAt: now,
     ...((opts.elided ?? 0) + Math.max(0, (opts.steps?.length ?? 0) - STEP_CAP) > 0
@@ -350,6 +378,7 @@ export interface NoteStepOptions {
   auto?: TxStepAuto
   check?: TxCheck
   paths?: string[]
+  adopted?: TxContribution
   getAppState?: () => unknown
 }
 
@@ -398,6 +427,7 @@ export async function noteStep(opts: NoteStepOptions): Promise<NoteStepResult> {
   appendTransactionStep(record, {
     kind: opts.kind,
     at: opts.at ?? Date.now(),
+    ...(opts.adopted ? { adopted: opts.adopted } : {}),
     ...(opts.paths ? { paths: opts.paths } : {}),
     summary: opts.summary.slice(0, SUMMARY_MAX),
     refs,
@@ -410,14 +440,32 @@ export async function noteStep(opts: NoteStepOptions): Promise<NoteStepResult> {
 }
 
 
-export function appendTransactionStep(record: Pick<TxRecord, 'steps' | 'elided' | 'outstanding'>, step: TxStep): boolean {
+export function appendTransactionStep(record: Pick<TxRecord, 'steps' | 'elided' | 'outstanding' | 'contributors' | 'projectRoot'>, step: TxStep): boolean {
   if (step.auto && record.steps.some(row => row.kind === step.kind && row.auto?.toolUseId === step.auto!.toolUseId && row.auto?.lane === step.auto?.lane)) return false
+  const lane = step.adopted?.lane ?? step.auto?.lane
+  if (lane && lane !== 'main' && (step.outcome === 'ok' || step.adopted)) {
+    const contributors = record.contributors ??= []
+    let member = contributors.find(c => c.lane === lane)
+    if (!member) {
+      member = { lane, paths: [], checks: [] }
+      contributors.push(member)
+    }
+    const paths = step.adopted?.paths ?? (step.kind === 'apply' ? step.paths : undefined)
+    if (paths) member.paths = [...new Set([...member.paths, ...paths])]
+    const next = step.adopted?.checks ?? []
+    if (step.check?.command && step.check.tool) next.push({ tool: step.check.tool, command: step.check.command, dir: path.relative(record.projectRoot, step.check.dir) })
+    for (const check of next) if (!member.checks.some(c => c.dir === check.dir && c.command === check.command && c.tool === check.tool)) member.checks.push(check)
+  }
   record.steps.push(step)
   updateFailures(record, step)
-  if (step.check?.tests) {
-    const check = { ...step.check }
-    delete check.tests
-    record.steps[record.steps.length - 1] = { ...step, check }
+  if (step.check?.tests || step.adopted) {
+    const kept = { ...step }
+    delete kept.adopted
+    if (kept.check?.tests) {
+      kept.check = { ...kept.check }
+      delete kept.check.tests
+    }
+    record.steps[record.steps.length - 1] = kept
   }
   const dropped = Math.max(0, record.steps.length - STEP_CAP)
   if (dropped) {
@@ -534,6 +582,7 @@ function updateFailures(record: Pick<TxRecord, 'steps' | 'outstanding'>, step: T
 export function outstandingWords(record: TxRecord): string[] {
   return (record.outstanding ?? []).map(step => {
     const check = step.check
+    if (check?.problem) return check.problem
     const dir = check?.dir && check.dir !== record.projectRoot ? ` in ${path.relative(record.projectRoot, check.dir) || '.'}` : ''
     const label = step.outcome === 'indeterminate' ? 'incomplete' : 'failed'
     const failed = check?.tests?.failed ?? []
@@ -557,13 +606,16 @@ function unreadWords(record: TxRecord): string {
 export function completionGapsFor(record: TxRecord): string[] {
   const last = lastLandedChangeIndex(record.steps)
   if (last === -1) {
-    return ['no change has landed on this record — finish it with verdict "abandoned"; the next change starts a new record']
+    return [...outstandingWords(record), 'no change has landed on this record — finish it with verdict "abandoned"; the next change starts a new record']
   }
   const anchor = record.steps[last]!
   const after = stepsSinceLastChange(record)
   const gaps = outstandingWords(record)
   if (!anchor.refs.some(ref => ref.startsWith(`${RECEIPT_REF_PREFIX}/`))) {
     gaps.push('the last change carries no mercury://receipt ref (a record from an older build) — finish it with verdict "abandoned"; the next change starts a new record')
+  }
+  if ((record.contributors ?? []).filter(c => c.paths.length).length > 1 && !after.some(step => step.outcome === 'ok' && (step.check?.scope === 'combined' || step.check?.scope?.startsWith('fold:')))) {
+    gaps.push('run finish with verdict "completed" to check the contributors together')
   }
   const check = after.findLast(isCheckStep)
   if (!check) {

@@ -12,13 +12,14 @@ import { chainBehind, waitingBehind, type Link } from './batch.js'
 import { carriedFrom, freedBy, leaseFaults, shortRef, type WaitingCarry } from './carried.js'
 import { captureIndexOf, captureLane, dropStaleCaptures, laneSnapshot, type KeptCapture } from './capture.js'
 import { DEFAULT_VERIFY_LIMIT_MS, FOLD_STORE_FOLDER, FOREIGN_RECORD_WORDS, laneBranchOf, laneIdOf, type FoldFacts, type FoldPorts, type FoldRequest, type FoldStage, type FoldStep, type FoldVerdict, type QueueRow } from './contracts.js'
-import { FOLD_GIT_FLOOR, MERGE_ATTRIBUTES_FROM, branchHead, changesBetween, dropRef, forgetMerge, gitOlderThan, headUnborn, isAncestor, leaveOutOfIndex, mergeUnderWay, moveRef, placeAt, placeOnBranch, putBack, resumeMerge, standingUnder, worktreeFacts, type TreeChange, type Unmergeable, type WorktreeFacts } from './git.js'
+import { FOLD_GIT_FLOOR, MERGE_ATTRIBUTES_FROM, branchHead, changesBetween, treeOf, dropRef, forgetMerge, gitOlderThan, headUnborn, isAncestor, leaveOutOfIndex, mergeUnderWay, moveRef, placeAt, placeOnBranch, putBack, resumeMerge, standingUnder, worktreeFacts, type TreeChange, type Unmergeable, type WorktreeFacts } from './git.js'
 import { keepStrays, putRoundAway } from './kept.js'
 import { climb, foldSubject, type Blocked } from './ladder.js'
 import { laneKeptIndexOf, ownRecord } from './ownRecord.js'
 import { publishCandidate, releasePublish, undoPublish } from './publish.js'
 import { conflictFacts, leaveConflictLive, reconcileRound, type LiveConflict } from './reconcile.js'
 import { foldStoreFolder, openFoldStore, type FoldRecord, type FoldStore, type StoredLane } from './store.js'
+import { combinedPlan, repairFiles } from './combined.js'
 import { verifyTree } from './verify.js'
 
 const WAIT_STEP_MS = 40
@@ -422,11 +423,51 @@ async function verifyLink(run: Run, facts: WorktreeFacts, whole: string, link: L
     run.store.journal(run.lane.seq, 'fold-verify', record)
   }
   const logPath = join(foldStoreFolder(record.commonDir), 'verify', `${link.laneId}.log`)
+  if (!record.request.verifyCmd && ports.members?.length) {
+    const checks = combinedPlan(ports.members)
+    if (checks.length > 0 && ports.members.length > 1) {
+      if (!ports.runChecks) return { state: 'failed', command: checks[0]!.command, outputTail: 'Combined check incomplete: no permissioned runner is available.' }
+      started()
+      return ports.runChecks(facts.root, checks, record.request.verifyTimeoutMs ?? DEFAULT_VERIFY_LIMIT_MS)
+    }
+  }
   const asLaneLeftIt = link.seq === run.lane.seq && (link.stage === 'fast_forward' || link.stage === 'disjoint')
   return verifyTree(facts.root, { command: record.request.verifyCmd, limitMs: record.request.verifyTimeoutMs ?? DEFAULT_VERIFY_LIMIT_MS, logPath, diagnosed: asLaneLeftIt ? record.diagnosed : undefined, signal: ports.signal, onStarted: started })
 }
 
 type Sifted = { landing: number; verification: FoldVerification; culprit: { link: Link; verification: FoldVerification } | null }
+
+async function repairCombination(run: Run, facts: WorktreeFacts, link: Link, failure: FoldVerification): Promise<Link | undefined> {
+  const { ports, record } = run
+  const members = ports.members ?? []
+  if (record.request.autoReconcile === false || !ports.reconcile || !ports.leases || record.reconciled || members.length < 2 || members.some(c => !c.checks.length)) return
+  if (failure.state !== 'failed' || !failure.command || failure.outputTail?.startsWith('Combined check incomplete:')) return
+  const paths = repairFiles(facts.root, members, failure)
+  if (!paths.length) return
+  const before = await laneSnapshot(facts)
+  if (before.tree !== await treeOf(record.repository, link.commit) || before.nested.length) return
+  step(run, 'fold-verify', { reconciled: true, verification: failure })
+  const message = `${members.map(c => c.lane).join(' + ')}: ${failure.command}\n${failure.outputTail ?? ''}`
+  const request = { laneId: record.laneId, worktreePath: facts.root, target: record.target!, paths, conflicts: [], failure: message, verifyCmd: failure.command }
+  const giveBack = await ports.leases.handOver(facts.root, paths)
+  let round: Awaited<ReturnType<typeof reconcileRound>>
+  try {
+    round = await reconcileRound({ repository: record.repository, facts, targetHead: record.targetHead!, laneTip: record.laneTip!, message: foldSubject(record.laneId, record.request.name, record.target!), conflicts: [], live: paths.map(path => ({ path, regions: 0 })), before, request, reconcile: ports.reconcile })
+  } finally {
+    await giveBack?.()
+  }
+  if ('failed' in round) {
+    failure.outputTail = `${message}\n${round.failed}`
+    return
+  }
+  const changed = await changesBetween(record.repository, link.commit, round.commit)
+  if (!changed.length || changed.some(change => !paths.includes(change.path))) return
+  if (await leaseAnswer(run, record.targetHead!, await changesBetween(record.repository, record.targetHead!, round.commit))) return
+  step(run, 'fold-stage', { candidate: round.commit, stage: 'reconciled' })
+  await placeAt(facts, round.commit)
+  placedAt(run, round.commit)
+  return { ...link, commit: round.commit, stage: 'reconciled' }
+}
 
 async function sift(run: Run, facts: WorktreeFacts, whole: string, links: readonly Link[]): Promise<Sifted> {
   const all = await verifyLink(run, facts, whole, links.at(-1)!)
@@ -504,8 +545,17 @@ async function attempt(run: Run, facts: WorktreeFacts, whole: string): Promise<F
     const first: Link = { seq: run.lane.seq, laneId: record.laneId, laneTip: record.laneTip!, commit: rung.commit, stage: rung.stage, baseSha: rung.baseSha, ...(record.stood !== undefined ? { stood: record.stood } : {}) }
     links = await chainBehind(record, first, await waitingBehind(run.store, run.lane, record), ports, admitted(ports))
   }
+  if (ports.beforeCombined) ports.members = await ports.beforeCombined()
   let sifted = await sift(run, facts, whole, links)
+  if (sifted.landing === 0 && links.length === 1) {
+    const repaired = await repairCombination(run, facts, links[0]!, sifted.verification)
+    if (repaired) {
+      links = [repaired]
+      sifted = await sift(run, facts, whole, links)
+    }
+  }
   for (;;) {
+    ports.checked?.(sifted.verification)
     Object.assign(record, { verification: sifted.verification, stage: links[0]!.stage })
     if (sifted.landing === 0) return finishAside(run, unverified(run, sifted.verification))
     stopWhenAsked(ports.signal)

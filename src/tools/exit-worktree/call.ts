@@ -13,7 +13,7 @@ import { refreshHooksSnapshot } from '../../integrations/event-hooks/hooksConfig
 import { setCwd } from '../../platform/shell/shellExec.js'
 import { plural } from '../../platform/text/strings.js'
 import { cleanupWorktree, getCurrentWorktreeSession, keepWorktree, type WorktreeSession } from '../../platform/git/worktree/worktree.js'
-import { foldLeftIn, foldLeftWords, foldReconcilerOf, foldVerdictLine, foldWaitingWords, foldWithSettings, sessionLeaseDoor, type FoldVerdict } from '../../crew/fold/door.js'
+import { combinedRunner, foldLeftIn, foldLeftWords, foldReconcilerOf, foldVerdictLine, foldWaitingWords, foldWithSettings, sessionLeaseDoor, type FoldVerdict } from '../../crew/fold/door.js'
 import type { inputSchema, Output } from './ExitWorktreeTool.js'
 
 function restoreOriginalDirectory(originalCwd: string, projectRootWasOriginal: boolean): void {
@@ -59,7 +59,7 @@ export const exitWorktreeCall: ToolCall<z.infer<typeof inputSchema>, Output> = a
           name: session.worktreeName,
           ...(session.originalBranch !== undefined ? { target: session.originalBranch } : {}),
         },
-        { reconcile: foldReconcilerOf(context, canUseTool, parentMessage), leases: sessionLeaseDoor(), signal: context.abortController.signal, onWaiting: waiting => context.onSeatWait?.(foldWaitingWords(waiting)) },
+        { runChecks: combinedRunner(context, canUseTool), reconcile: foldReconcilerOf(context, canUseTool, parentMessage), leases: sessionLeaseDoor(), signal: context.abortController.signal, onWaiting: waiting => context.onSeatWait?.(foldWaitingWords(waiting)) },
       )
     } finally {
       context.onSeatWait?.(null)

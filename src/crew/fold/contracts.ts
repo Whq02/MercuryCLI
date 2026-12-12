@@ -1,3 +1,5 @@
+import type { TxContribution } from '../../integrations/ide/ideTransaction.js'
+import type { CombinedRun } from './combined.js'
 import { basename } from 'node:path'
 import type { LeaseHolder } from '../leases/door.js'
 import type { MergeVerdictFact } from '../payloads/observed.js'
@@ -57,6 +59,7 @@ export type ReconcileRequest = {
   worktreePath: string
   target: string
   paths: string[]
+  failure?: string
   conflicts: ReconcileConflict[]
   verifyCmd?: string
 }
@@ -75,6 +78,10 @@ export type LeaseDoor = {
 type LaneDiagnosed = { errors: ReadonlyArray<{ path: string }>; checked: readonly string[]; unchecked: readonly string[] }
 
 export type FoldPorts = {
+  members?: TxContribution[]
+  beforeCombined?: () => Promise<TxContribution[]>
+  checked?: (result: FoldVerification) => void
+  runChecks?: CombinedRun
   onWaiting?: (waiting: FoldWaiting) => void
   reconcile?: (request: ReconcileRequest) => Promise<void>
   structuralMerge?: (file: StructuralFile) => Promise<StructuralAnswer | null>

@@ -1,9 +1,14 @@
+import { randomUUID } from 'node:crypto'
+import { combinedPlan, combinedRunner, describeCheck, sharedFiles } from '../../crew/fold/combined.js'
+import { DEFAULT_VERIFY_LIMIT_MS } from '../../crew/fold/contracts.js'
+import { getInitialSettings } from '../../platform/settings/settings.js'
+import { computeWorkingTreeDigest } from '../../platform/verification/verificationState.js'
 import type { ToolCall, ToolChecks, ToolUseContext } from '../kit/tool.js'
 import {
   completionGapsFor, finishTransaction, getTransaction, isCheckKind, isCheckStep, lastLandedChangeIndex,
-  latestTransaction, outstandingWords, newestCheckSinceLastChange, openTransactionIdFor, type TxRecord, type TxStep,
+  latestTransaction, outstandingWords, resolveRoot, newestCheckSinceLastChange, openTransactionIdFor, type TxRecord, type TxStep,
 } from '../../integrations/ide/ideTransaction.js'
-import { clearTxJournal, inTxCaptureLane, saveTxJournal, txJournalFor } from '../../integrations/ide/txAutoCapture.js'
+import { currentTx, captureStep, clearTxJournal, inTxCaptureLane, saveTxJournal, txJournalFor } from '../../integrations/ide/txAutoCapture.js'
 import type { OwnerKey } from '../../engine/run-owner/ownerKey.js'
 import { ownerFromToolUseContext } from '../../engine/run-owner/resolveOwner.js'
 import { getCwd } from '../../platform/files/cwd.js'
@@ -95,14 +100,48 @@ async function runFinish(input: Input, from: string, owner: OwnerKey, context: T
   }
 }
 
-export const transactionCall: ToolCall<Input, Output> = async (input, context) => {
+async function checkTogether(from: string, owner: OwnerKey, run: ReturnType<typeof combinedRunner>): Promise<string[]> {
+  const root = resolveRoot(from)
+  const record = await inTxCaptureLane(root, async () => (await saveTxJournal(root, owner)) ?? currentTx(root))
+  if (!record || record.outstanding?.some(row => row.check?.scope?.startsWith('fold:'))) return []
+  const members = (record.contributors ?? []).filter(member => member.paths.length)
+  if (members.length < 2) return []
+  const generation = record.steps[lastLandedChangeIndex(record.steps)]?.auto?.toolUseId
+  const last = newestCheckSinceLastChange(record)
+  if (last?.outcome === 'ok' && last.check?.scope?.startsWith('fold:')) return []
+  const settings = getInitialSettings().fold
+  const plan = combinedPlan(members, settings?.verifyCmd)
+  if (!plan.length) return []
+  const label = `Combined ${members.map(member => member.lane).join(' + ')}`
+  const commands = [label, ...plan.map(check => describeCheck(root, check))]
+  const shared = sharedFiles(members)
+  const paths = shared.length ? shared : [...new Set(members.flatMap(member => member.paths))]
+  const startedAt = Date.now()
+  const result = await run(root, plan, settings?.verifyTimeoutSeconds ? settings.verifyTimeoutSeconds * 1000 : DEFAULT_VERIFY_LIMIT_MS)
+  await inTxCaptureLane(root, async () => {
+    const now = currentTx(root)
+    if (!now || now.openedAt !== record.openedAt || generation !== now.steps[lastLandedChangeIndex(now.steps)]?.auto?.toolUseId) throw new Error('Combined check incomplete: another change landed; run finish again')
+    const ok = result.state === 'verified'
+    const problem = ok ? undefined : `${label} failed: ${result.command}\n${result.outputTail ?? result.state}\nFiles to take: ${paths.join(', ')}. Repair and run finish again.`
+    await captureStep(root, owner, {
+      kind: 'verify', at: Date.now(), refs: [], auto: { toolUseId: `combined:${randomUUID()}` },
+      outcome: ok ? 'ok' : 'failed', summary: `[auto] ${label} — ${ok ? 'green' : 'RED'}`,
+      check: { dir: root, startedAt, tree: computeWorkingTreeDigest(root, { fresh: true }), scope: 'combined', command: 'Transaction.finish', ...(problem ? { problem } : {}) },
+    })
+  })
+  return commands
+}
+
+export const transactionCall: ToolCall<Input, Output> = async (input, context, canUseTool, _parent, progress) => {
   const startedAt = Date.now()
   const from = getCwd()
   const owner = ownerFromToolUseContext(context)
   let output: Output
   try {
+    const commands = input.op === 'finish' && input.verdict === 'completed' ? await checkTogether(from, owner, combinedRunner(context, canUseTool, progress)) : []
     output = await inTxCaptureLane(from, () => input.op === 'status'
       ? runStatus(from, owner, context) : runFinish(input, from, owner, context))
+    if (commands.length) output.result = `${commands.join('\n')}\n${output.result}`
   } catch (err) {
     output = { op: input.op, outcome: 'failed',
       result: `${input.op} failed: ${err instanceof Error ? err.message : String(err)} — run { op: "status" } to see what the record holds now` }

@@ -37,7 +37,7 @@ import { resolveCrewmateTools, runAsyncCrewmateLifecycle } from '../crewmateLife
 import { getSchemaBoundStructuredOutputTool } from '../../structured-output/schemaBound.js'
 import { resolveStructuredContract, type StructuredContract } from '../../structured-output/contract.js'
 import { outcomeDrawingOf } from '../../../crew/crewmates/crewmateTranscriptReader.js'
-import { foldReconcilerOf } from '../../../crew/fold/door.js'
+import { combinedRunner, foldReconcilerOf } from '../../../crew/fold/door.js'
 import { foldLaneAtSettle, laneAskOf } from '../laneSettle.js'
 import { briefWithPayloads } from '../../resume-crewmate/crewAddress.js'
 import { buildFrozenWorktreeNotice } from '../frozenWorktreeNotice.js'
@@ -311,7 +311,7 @@ export const crewmateCall: ToolCall<CrewmateToolInput, CrewmateToolOutput, Progr
       const lane = laneAskOf(input)
       const folded = await foldLaneAtSettle(
         { agentId: earlyAgentId, worktreePath: worktreeInfo.worktreePath, completed: settledAs === 'completed', name: input.name ?? input.description, ...(lane !== undefined ? { ask: lane } : {}) },
-        { reconcile: foldReconcilerOf(context, canUseTool, parentAssistantMessage) },
+        { runChecks: combinedRunner(context, canUseTool), reconcile: foldReconcilerOf(context, canUseTool, parentAssistantMessage) },
       )
       if (!folded) {
         const leftover = await crewWorktreeLeftoverOf(

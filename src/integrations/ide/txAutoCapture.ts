@@ -11,7 +11,7 @@ import { computeWorkingTreeDigest, subscribeEvidenceRecorded } from '../../platf
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import {
   appendTransactionStep, ideLoopEnabled, isCheckKind, noteStep, openTransaction, openTransactionIdFor,
-  resolveRoot, outstandingWords, type TxRecord, type TxStep, type TxStepKind, type TxStepOutcome,
+  resolveRoot, getTransaction, outstandingWords, type TxRecord, type TxStep, type TxStepKind, type TxStepOutcome,
 } from './ideTransaction.js'
 
 export function txAutoCaptureEnabled(): boolean {
@@ -75,6 +75,11 @@ export function txJournalFor(from: string): TxRecord | null {
   return journals.get(resolveRoot(from))?.record ?? null
 }
 
+export function currentTx(from: string): TxRecord | null {
+  const id = openTransactionIdFor(from)
+  return id ? getTransaction(id, from) : txJournalFor(from)
+}
+
 export function clearTxJournal(from: string): void {
   journals.delete(resolveRoot(from))
   reminders.delete(resolveRoot(from))
@@ -85,12 +90,12 @@ export async function saveTxJournal(from: string, owner: OwnerKey): Promise<TxRe
   const journal = journals.get(root)
   if (!journal) return null
   const record = await openTransaction({ owner, intent: journal.record.intent, from: root,
-    steps: journal.record.steps, outstanding: journal.record.outstanding, elided: journal.record.elided })
+    steps: journal.record.steps, contributors: journal.record.contributors, outstanding: journal.record.outstanding, elided: journal.record.elided })
   journals.delete(root)
   return record
 }
 
-async function captureStep(root: string, owner: OwnerKey, step: TxStep, paths: string[] = []): Promise<void> {
+export async function captureStep(root: string, owner: OwnerKey, step: TxStep, paths: string[] = []): Promise<void> {
   if (step.auto) step.auto.lane = parseOwnerKey(owner).lane
   if (paths.length) step.paths = paths
   const record = await captureIntoRecord(root, owner, step, paths)
@@ -113,7 +118,7 @@ async function captureIntoRecord(root: string, owner: OwnerKey, step: TxStep, pa
   }
   let journal = journals.get(root)
   if (!journal) {
-    if (step.kind !== 'apply' || step.outcome !== 'ok') return
+    if ((step.kind !== 'apply' || step.outcome !== 'ok') && !step.check?.scope?.startsWith('fold:')) return
     journal = { record: { _v: 1, id: '', intent: '', owner, projectRoot: root, verdict: 'open',
       steps: [], unresolved: [], openedAt: step.at }, paths: new Set() }
     journals.set(root, journal)
@@ -160,7 +165,7 @@ function onTerminal(event: ToolTerminalEvent): void {
     kind, outcome, refs, summary: summary.slice(0, 300), at: effect.completedAt, auto: { toolUseId: event.toolUseId },
     ...(checked ? { check: {
       dir, tree: computeWorkingTreeDigest(dir, { fresh: true }), startedAt: effect.startedAt,
-      scope: ran?.tests ? 'Test' : effect.operation,
+      scope: event.toolName === 'Test' ? 'Test' : effect.operation, tool: event.toolName,
       command: `${event.toolName} ${JSON.stringify(event.input)}`,
       ...(ran?.tests ? { tests: ran.tests } : {}),
     } } : {}),
@@ -185,6 +190,7 @@ function installTxAutoCapture(): void {
       auto: { toolUseId: `evidence:${record.ranAt}:${record.seq}:${++evidenceSequence}` },
       check: {
         dir: cwd, tree: record.treeDigest, scope: record.scope, command: record.command,
+        ...(record.scope === 'read-back' ? {} : { tool: 'Bash' }),
         ...(record.startedAt !== undefined ? { startedAt: record.startedAt } : {}), ...(gate ? { gate } : {}),
       },
     }

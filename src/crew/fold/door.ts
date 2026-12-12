@@ -1,3 +1,12 @@
+import { randomUUID } from 'node:crypto'
+import { parseOwnerKey } from '../../engine/run-owner/ownerKey.js'
+import { processMainOwner } from '../../engine/run-owner/resolveOwner.js'
+import { observeToolTerminal } from '../../engine/run-owner/effectObserver.js'
+import { captureStep, currentTx, inTxCaptureLane, txAutoCaptureEnabled } from '../../integrations/ide/txAutoCapture.js'
+import { latestTransaction, resolveRoot, type TxContribution } from '../../integrations/ide/ideTransaction.js'
+import { computeWorkingTreeDigest } from '../../platform/verification/verificationState.js'
+import { sharedFiles } from './combined.js'
+import { worktreeFacts } from './git.js'
 import { passedOverAs } from '../../platform/errors/passedOver.js'
 import { readWorktreeTarget } from '../../platform/git/worktree/baseline.js'
 import { getInitialSettings } from '../../platform/settings/settings.js'
@@ -5,12 +14,13 @@ import { observedDiagnosticsOf } from '../agent-results/observe.js'
 import { noteCrewWorktreeFold } from '../crewmates/crewWorktreeReminder.js'
 import { unverifiedWords } from '../payloads/contracts.js'
 import { leftBeyond } from './capture.js'
-import { DEFAULT_VERIFY_LIMIT_MS, type FoldPorts, type FoldRequest, type FoldVerdict, type FoldWaiting } from './contracts.js'
+import { laneIdOf, DEFAULT_VERIFY_LIMIT_MS, type FoldPorts, type FoldRequest, type FoldVerdict, type FoldWaiting } from './contracts.js'
 import { laneLeaseDoor } from './leases.js'
 import { foldLane } from './queue.js'
 
 export { type FoldPorts, type FoldRequest, type FoldVerdict, type FoldWaiting } from './contracts.js'
 export { foldLane, foldQueueRows, foldRecover } from './queue.js'
+export { combinedRunner } from './combined.js'
 export { foldReconcilerOf } from './reconcilerLaunch.js'
 export { sessionLeaseDoor } from './leases.js'
 
@@ -31,18 +41,72 @@ export function foldAsked(mergeBack: boolean | undefined): boolean {
   return mergeBack ?? foldSettings().auto
 }
 
-export function foldWithSettings(request: Pick<FoldRequest, 'worktreePath' | 'target' | 'leases' | 'name' | 'again'>, ports: FoldPorts = {}): Promise<FoldVerdict> {
+export async function foldWithSettings(request: Pick<FoldRequest, 'worktreePath' | 'target' | 'leases' | 'name' | 'again'>, ports: FoldPorts = {}): Promise<FoldVerdict> {
   const settings = foldSettings()
-  return foldLane(
+  const owner = processMainOwner()
+  const root = resolveRoot(parseOwnerKey(owner).workspace)
+  const laneRoot = resolveRoot(request.worktreePath)
+  let members: TxContribution[] = []
+  let checked: FoldVerdict['verification']
+  let source: TxContribution | undefined
+  if (txAutoCaptureEnabled() && laneRoot !== root) {
+    const lane = await inTxCaptureLane(laneRoot, async () => currentTx(laneRoot) ?? latestTransaction(laneRoot))
+    if (lane && (lane.verdict === 'open' || lane.verdict === 'completed')) {
+      const parts = lane.contributors ?? []
+      const paths = [...new Set([...parts.flatMap(c => c.paths), ...lane.steps.flatMap(step => step.kind === 'apply' && step.outcome === 'ok' ? step.paths ?? [] : [])])]
+      if (paths.length) {
+        const id = laneIdOf(request.worktreePath)
+        source = { lane: `fold:${id}`, paths, checks: parts.flatMap(c => c.checks) }
+
+      }
+    }
+  }
+  const refresh = async () => {
+    if (!source) return []
+    const prior = await inTxCaptureLane(root, async () => currentTx(root)?.contributors ?? [])
+    members = [...prior.filter(c => c.paths.length && c.lane !== source!.lane), source]
+    return members
+  }
+  const verdict = await foldLane(
     {
       ...request,
       ...(settings.verifyCmd !== undefined ? { verifyCmd: settings.verifyCmd } : {}),
       verifyTimeoutMs: settings.verifyTimeoutMs,
       autoReconcile: settings.autoReconcile,
-      ...(settings.batchSize !== undefined ? { batchSize: settings.batchSize } : {}),
+      ...(source && settings.autoReconcile ? { batchSize: 1 } : settings.batchSize !== undefined ? { batchSize: settings.batchSize } : {}),
     },
-    ports,
+    { ...ports, beforeCombined: refresh, checked: result => { checked = result } },
   )
+  if (source) {
+    const target = await worktreeFacts(root)
+    if (target && verdict.target === target.branch) {
+      if (!members.length) await refresh()
+      await recordFold(root, source, members, verdict, checked ?? verdict.verification)
+    }
+  }
+  return verdict
+}
+
+async function recordFold(root: string, source: TxContribution, members: TxContribution[], verdict: FoldVerdict, verification: FoldVerdict['verification']): Promise<void> {
+  const landed = verdict.status === 'landed'
+  if (!landed && verification?.state !== 'failed' && verification?.state !== 'timed_out') return
+  const owner = processMainOwner()
+  const now = Date.now()
+  const id = `fold:${randomUUID()}`
+  const names = members.map(member => member.lane).join(' + ')
+  const command = verification?.command ?? 'fold diagnostics'
+  if (landed) observeToolTerminal({
+    owner, cwd: root, toolName: 'Fold', toolUseId: id, input: { lane: verdict.laneId }, ok: true, durationMs: verification?.durationMs,
+    effect: { operation: 'fold.land', outcome: 'succeeded', changedPaths: source.paths, evidence: `${names} at ${verdict.commitSha}`, startedAt: now, completedAt: now },
+  })
+  const files = sharedFiles(members)
+  const problem = `Combined ${names} failed: ${command}\n${verification?.outputTail ?? verification?.state}\nFiles to take: ${(files.length ? files : source.paths).join(', ')}. Repair and fold ${verdict.laneId} again.`
+  await inTxCaptureLane(root, () => captureStep(root, owner, {
+    kind: 'verify', at: now, refs: [], auto: { toolUseId: id }, summary: `[auto] ${names}: ${command} — ${verification?.state}`,
+    outcome: !landed ? 'failed' : verification?.state === 'verified' ? 'ok' : 'info',
+    ...(landed ? { adopted: source } : {}),
+    check: { scope: source.lane, command, dir: root, tree: computeWorkingTreeDigest(root, { fresh: true }), ...(!landed ? { problem } : {}) },
+  }))
 }
 
 export function foldWaitingWords(waiting: FoldWaiting): string {
