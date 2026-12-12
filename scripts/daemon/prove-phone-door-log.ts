@@ -27,6 +27,7 @@ import type { RunnerPorts } from '../../src/daemon/runner/runnerPorts.ts'
 import { answerPermissionAsk, holdWorkerAsk } from '../../src/daemon/session-seat/permissionAsks.ts'
 import { seatOf } from '../../src/daemon/session-seat/state.ts'
 import { onSeatPartialRow } from '../../src/daemon/session-seat/stream.ts'
+import { isolationAwarenessNote } from '../../src/sessions/transcripts/isolationNote.ts'
 import { publishSessionAsks, readSessionAsks, readSessionTail, type SessionAskSettlementV1, type SessionAsksV1 } from '../../src/engine/connector/seatProjections.ts'
 import type { PermissionUpdate } from '../../src/permissions/rules/permissions.ts'
 
@@ -153,6 +154,43 @@ try {
     return read.ok ? [] : [`${logged.n}: ${faultText(read.fault)}`]
   })
   check('every entry, sent as a frame, is read by the wire\'s own reader', unread.length === 0, unread.join(' | '))
+
+  const SHARED_NOTE = isolationAwarenessNote({ isolation: 'shared', workspaceId: '/work/site' })
+  const WORKTREE_NOTE = isolationAwarenessNote({ isolation: 'worktree-isolated', workspaceId: '/work/site', branchName: 'mercury/d0fc63d7' })
+  const HIS_FIRST = 'Read the home page and tell me what it says.'
+  const HIS_LATER = '[ground] is a word I typed myself\n\nand this is the rest of my line'
+  const begunBy = (name: string, firstContent: unknown, queuedWords: string | undefined): Logged[] => {
+    const at = join(scratch, `${name}.jsonl`)
+    writeFileSync(
+      at,
+      encodeSeedTranscript(
+        [
+          { ...queue('enqueue', P1), content: queuedWords },
+          queue('dequeue', P1),
+          { type: 'turn-start', sessionId: SESSION, turnId: T1, timestamp: tick() },
+          { type: 'user', uuid: P1, timestamp: tick(), sessionId: SESSION, message: { role: 'user', content: firstContent } },
+          said(1, 'msg_1', 'Read.', 'end_turn'),
+          { type: 'turn-end', sessionId: SESSION, turnId: T1, status: 'completed', timestamp: tick() },
+          queue('enqueue', P2, HIS_LATER),
+          queue('dequeue', P2),
+          { type: 'turn-start', sessionId: SESSION, turnId: T2, timestamp: tick() },
+          { type: 'user', uuid: P2, timestamp: tick(), sessionId: SESSION, message: { role: 'user', content: HIS_LATER } },
+          { type: 'turn-end', sessionId: SESSION, turnId: T2, status: 'completed', timestamp: tick() },
+        ],
+        SESSION,
+      ),
+    )
+    return project(at, Infinity)
+  }
+  const linesOf = (logged: Logged[]): string[] => logged.flatMap(told => (told.entry.is === 'queued' || told.entry.is === 'prompt' ? [`${told.entry.is}: ${j(told.entry.prompt.content)}`] : []))
+  const inShared = linesOf(begunBy('noted-shared', `${SHARED_NOTE}\n\n${HIS_FIRST}`, `${SHARED_NOTE}\n\n${HIS_FIRST}`))
+  const picture = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAAA' } }
+  const inWorktree = linesOf(begunBy('noted-worktree', [{ type: 'text', text: WORKTREE_NOTE }, { type: 'text', text: HIS_FIRST }, picture], undefined))
+  check(
+    'a chat\'s first line is his words alone: the note Mercury puts before it for the model, about the folder it works in, is not his line, whether the line is words or blocks; and a later line of his that begins with the same mark is left whole',
+    j(inShared) === j([`queued: ${j(HIS_FIRST)}`, `prompt: ${j(HIS_FIRST)}`, `queued: ${j(HIS_LATER)}`, `prompt: ${j(HIS_LATER)}`]) && j(inWorktree) === j([`prompt: ${j([{ type: 'text', text: HIS_FIRST }, { type: 'image', media_type: 'image/png', data: 'AAAA' }])}`, `queued: ${j(HIS_LATER)}`, `prompt: ${j(HIS_LATER)}`]),
+    `${j(inShared)} · ${j(inWorktree)}`,
+  )
 
   check('read a record at a time, the log is the same entries under the same numbers', j(project(file, 1)) === j(first), j(project(file, 1).map(logged => logged.n)))
 

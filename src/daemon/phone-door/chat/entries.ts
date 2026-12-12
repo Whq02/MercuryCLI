@@ -21,6 +21,7 @@ import { accumulateUsage, updateUsage } from '../../../models/roads/anthropic/ca
 import { refusalAnsweredBy } from '../../../models/roads/toolCallGate.js'
 import { isOneOf } from '../../../platform/primitives/isOneOf.js'
 import { UUID_REGEX } from '../../../platform/primitives/uuid.js'
+import { stripGroundNote } from '../../../sessions/transcripts/isolationNote.js'
 import { cutForModel, PERSISTED_PREVIEW_CHARS, PERSISTED_PREVIEW_HEAD_SHARE, PERSISTED_PREVIEW_LINE_CAP_CHARS } from '../../../platform/text/cutOutput.js'
 import type { Entry, SentPrompt, WholeRow } from '../wire/session.ts'
 import { isInstant } from '../wire/shape.ts'
@@ -66,12 +67,13 @@ function carriesResults(content: unknown): boolean {
   return Array.isArray(content) && (content as Block[]).some(block => block.type === 'tool_result')
 }
 
-function promptContentOf(content: unknown): SentPrompt['content'] | null {
-  if (typeof content === 'string') return content
+function promptContentOf(content: unknown, first: boolean): SentPrompt['content'] | null {
+  if (typeof content === 'string') return first ? stripGroundNote(content) : content
   if (!Array.isArray(content)) return null
   const blocks: Exclude<SentPrompt['content'], string> = []
-  for (const block of content as Block[]) {
-    if (block.type === 'text' && typeof block.text === 'string') blocks.push({ type: 'text', text: block.text })
+  for (const [at, block] of (content as Block[]).entries()) {
+    const text = block.type !== 'text' || typeof block.text !== 'string' ? null : first && at === 0 ? stripGroundNote(block.text) : block.text
+    if (text !== null && (text !== '' || block.text === '')) blocks.push({ type: 'text', text })
     const source = block.type === 'image' ? recordOf(block.source) : null
     if (source !== null && typeof source.media_type === 'string' && typeof source.data === 'string') blocks.push({ type: 'image', media_type: source.media_type, data: source.data })
   }
@@ -98,6 +100,7 @@ export function createProjection(session: string): Projection {
   const calls = new Set<string>()
   let taken: string[] = []
   let command: Line | null = null
+  let firstLine: string | null = null
   let open: OpenTurn | null = null
   let model: string | null = null
   let turns = 0
@@ -129,8 +132,9 @@ export function createProjection(session: string): Projection {
     switch (stored.operation) {
       case 'enqueue': {
         const mode = typeof stored.mode === 'string' ? stored.mode : 'prompt'
-        const words = typeof stored.content === 'string' ? stored.content : null
         const spoken = mode === 'prompt' && stored.isMeta !== true
+        if (spoken) firstLine ??= id
+        const words = typeof stored.content !== 'string' ? null : id === firstLine ? stripGroundNote(stored.content) : stored.content
         lines.set(id, { mode, words, spoken })
         if (!spoken || words === null || seen.has(own) || queued.has(id)) return
         const origin = recordOf(stored.origin)
@@ -254,7 +258,7 @@ export function createProjection(session: string): Projection {
     const own = textOf(stored.uuid)
     const id = own === null ? null : lineIdOf(session, own)
     if (id !== null && awaited.delete(id)) {
-      const content = promptContentOf(message.content)
+      const content = promptContentOf(message.content, id === firstLine)
       if (content !== null) {
         log({ is: 'prompt', prompt: { type: 'prompt', id, content, sent_at: instantOr(stored.timestamp) } })
         return
@@ -275,7 +279,7 @@ export function createProjection(session: string): Projection {
     const own = held?.type === 'queued_command' ? textOf(held.source_uuid) : null
     if (!fresh || held === null || own === null) return
     const id = lineIdOf(session, own)
-    const content = promptContentOf(held.prompt)
+    const content = promptContentOf(held.prompt, id === firstLine)
     if (content !== null && awaited.delete(id)) log({ is: 'prompt', prompt: { type: 'prompt', id, content, sent_at: instantOr(held.sentAt) } })
   }
 

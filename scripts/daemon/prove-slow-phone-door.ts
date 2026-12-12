@@ -661,6 +661,12 @@ async function chatChecks({ origin, home, talk, free, forked, line, control, che
       firstThere.ok === true && forkedFolder !== undefined && noSeat?.receipt.to === 'not_delivered' && noSeat.receipt.words.includes('every seat is taken') && stoppedFree.outcome === 'applied' && seatFreed && begunChat !== '' && !glass.frames.slice(fromS).some(frame => frame.kind === 'gone' && frame.chat === begunChat) && begunLine?.entry.is === 'prompt' && JSON.stringify(begunLine.entry.prompt.origin) === JSON.stringify({ kind: 'phone', device: 'proof-phone' }) && begunReply !== undefined && noFolder?.receipt.to === 'refused' && noFolder.receipt.why === 'no_such_folder' && thereNow.length === 2 && thereNow.includes(begunChat),
       JSON.stringify({ first: firstThere.ok, folder: forkedFolder?.id, noSeat: noSeat?.receipt, stopped: stoppedFree.outcome, seatFreed, begun: begunThere?.receipt, toldGone: glass.frames.slice(fromS).some(frame => frame.kind === 'gone' && frame.chat === begunChat), line: begunLine?.entry.is === 'prompt' ? begunLine.entry.prompt.origin : null, log: glass.frames.slice(fromS).flatMap(frame => (frame.kind === 'entry' && frame.chat === begunChat ? [frame.entry.is === 'row' ? `${frame.entry.row.type}${frame.entry.row.type === 'text' ? ` ${frame.entry.row.text}` : ''}` : frame.entry.is] : [])), noFolder: noFolder?.receipt, thereNow }),
     )
+    const firstLineOf = (of: string): unknown => glass.frames.flatMap(frame => (frame.kind === 'entry' && frame.chat === of && frame.entry.is === 'prompt' ? [frame.entry.prompt.content] : []))[0]
+    check(
+      'a chat’s first line reaches the phone as his words alone, without the note Mercury puts before it for the model: in a folder worked in directly and in a worktree of its own',
+      firstLineOf(chat) === TWO_WINDOWS && firstLineOf(begunChat) === 'BEGIN-FROM-THE-PHONE',
+      JSON.stringify({ shared: firstLineOf(chat), worktree: firstLineOf(begunChat) }),
+    )
     check('every frame of the two chats reads by the wire’s own reader', glass.faults.length === 0, glass.faults.join(' | '))
   } finally {
     clearInterval(beat)
