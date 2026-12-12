@@ -7,7 +7,7 @@ import type { LocalEngine } from '../../models/local-engine/engine.js'
 import { engineAddressHeld, servedByEngine } from '../../models/local-engine/serve.js'
 import { localServerProbingOff } from '../../models/local-server/localServerTruth.js'
 import { getCachedLocalDiscovery, refreshLocalDiscovery } from '../../models/roads/local/localDiscovery.js'
-import { subscribeUiClock } from '../cockpit/uiClock.js'
+import { subscribeClock } from '../../platform/async/cadence.js'
 import type { EnginePickerFacts } from './engineRows.js'
 import { passedOver, passedOverAs } from '../../platform/errors/passedOver.js'
 
@@ -74,7 +74,7 @@ export function useModelEngineFacts(onNotice: (words: string) => void): ModelEng
         .then(() => read())
         .catch(passedOverAs(undefined))
     }
-    const stop = subscribeUiClock(ENGINE_LIVENESS_MS, () => {
+    const stop = subscribeClock(ENGINE_LIVENESS_MS, () => {
       const now = servedNow()
       if (now !== undefined && now !== asked) {
         asked = now

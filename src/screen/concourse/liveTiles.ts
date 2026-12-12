@@ -18,7 +18,7 @@ import { MODEL_TURN_NOW_WORD, sanitizeLabel, tailActivity } from '../concourse-m
 import { LOADING_PHASE_WORD, READING_PHASE_WORD, RETRY_PHASE_WORD } from '../spinner/liveCounterWords.js'
 import { workerTranscriptPath } from '../concourse-model/workerTranscript.js'
 import { resolveWatchRoot } from '../../platform/processes/watchRoot.js'
-import { subscribeUiClock } from '../cockpit/uiClock.js'
+import { subscribeClock } from '../../platform/async/cadence.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
@@ -181,7 +181,7 @@ class LiveTileStore {
   private start(): void {
     if (!this.deps.armMachinery) return
     if (this.heartbeat !== null) return
-    this.heartbeat = subscribeUiClock(HEARTBEAT_MS, () => {
+    this.heartbeat = subscribeClock(HEARTBEAT_MS, () => {
       for (const e of this.entries.values()) e.dirty = true
       this.drain()
     })

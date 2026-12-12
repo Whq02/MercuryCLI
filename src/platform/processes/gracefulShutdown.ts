@@ -3,7 +3,8 @@ import { isSessionRunArgv as isRunArgv } from '../../boot/sessionArgs.js'
 
 import { onExit } from 'signal-exit'
 
-import { getIsScrollDraining, getSessionId } from '../../boot/process-state/processState.js'
+import { getSessionId } from '../../boot/process-state/processState.js'
+import { getIsScrollDraining } from '../async/scrollActivity.js'
 import type { SESSION_END_REASONS } from '../../integrations/event-hooks/contract.js'
 
 import { runCleanupFunctions } from './cleanupRegistry.js'

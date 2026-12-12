@@ -1,7 +1,6 @@
-
-import { getIsScrollDraining } from '../../boot/process-state/processState.js'
-import { passedOver } from '../../platform/errors/passedOver.js'
-import { startInterval, stopInterval } from '../../platform/async/timers.js'
+import { passedOver } from '../errors/passedOver.js'
+import { getIsScrollDraining } from './scrollActivity.js'
+import { startInterval, stopInterval } from './timers.js'
 
 type Bucket = {
   timer: ReturnType<typeof setInterval>
@@ -20,8 +19,6 @@ const CLOCK_BUDGET_MS_PER_S = 40
 const DEGRADE_WINDOWS = 2
 const RECOVER_PROBES = 2
 const PROBE_MS = 5000
-
-let meterForProofs: { budgetMs: number; probeMs: number } | null = null
 
 const buckets = new Map<number, Bucket>()
 
@@ -54,7 +51,7 @@ function fanOut(ms: number, bucket: Bucket): number {
 }
 
 function closeWindow(ms: number, bucket: Bucket, now: number, probe: boolean): void {
-  const budget = (meterForProofs?.budgetMs ?? CLOCK_BUDGET_MS_PER_S) * Math.max(1, ms / 1000)
+  const budget = CLOCK_BUDGET_MS_PER_S * Math.max(1, ms / 1000)
   const projected = bucket.degraded && !probe ? bucket.windowCostMs * 2 : bucket.windowCostMs
   if (bucket.degraded) {
     if (probe) {
@@ -96,8 +93,7 @@ function tick(ms: number, bucket: Bucket): void {
     if (now - bucket.windowStartMs >= windowMs || ms >= 1000) closeWindow(ms, bucket, now, false)
     return
   }
-  const probeMs = meterForProofs?.probeMs ?? PROBE_MS
-  if (bucket.probeStartMs === 0 && now - bucket.lastProbeMs >= probeMs) {
+  if (bucket.probeStartMs === 0 && now - bucket.lastProbeMs >= PROBE_MS) {
     bucket.probeStartMs = now
     bucket.windowStartMs = now
     bucket.windowCostMs = 0
@@ -119,7 +115,7 @@ function tick(ms: number, bucket: Bucket): void {
   }
 }
 
-export function subscribeUiClock(ms: number, cb: () => void): () => void {
+export function subscribeClock(ms: number, cb: () => void): () => void {
   let bucket = buckets.get(ms)
   if (!bucket) {
     const subs = new Set<() => void>()

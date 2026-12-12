@@ -29,7 +29,7 @@ import { GLYPH, displayWidth, truncateToWidth } from '../theme/glyphs.js'
 import { AttentionPulse, WorkingGlyph } from '../widgets/LiveGlyphs.js'
 import { RailPanel } from '../widgets/RailPanel.js'
 import { useCockpitActivity } from '../cockpit/cockpitActivity.js'
-import { subscribeUiClock } from '../cockpit/uiClock.js'
+import { subscribeClock } from '../../platform/async/cadence.js'
 import { useSessionAccent } from '../widgets/sessionAccent.js'
 import { useMercuryTokens } from '../widgets/useMercuryTokens.js'
 import { useVitals } from '../app-state/vitalsBus.js'
@@ -346,7 +346,7 @@ function useWakeGlance(): SaturnWakeGlanceV1 | null {
     }
     probe()
     const unsubscribe = subscribeConcourseDelta(probe)
-    const stopFloor = subscribeUiClock(15_000, probe)
+    const stopFloor = subscribeClock(15_000, probe)
     return () => {
       unsubscribe()
       stopFloor()

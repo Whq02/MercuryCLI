@@ -2,7 +2,7 @@ import { unwatchFile, watchFile, type StatsListener } from 'node:fs'
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 
-import { waitForScrollIdle } from '../../boot/process-state/processState.js'
+import { waitForScrollIdle } from '../async/scrollActivity.js'
 import { registerCleanup } from '../processes/cleanupRegistry.js'
 import { getCwd } from '../files/cwd.js'
 import { parseGitConfigValue } from './gitConfigParser.js'

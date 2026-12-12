@@ -6,7 +6,7 @@ import { useElevatedSurface } from './useElevatedSurface.js'
 import { Box, MotionParkContext, Text, useInput, useTheme, wrapText } from '../themedRenderer.js'
 import { useCwdState } from '../focused-session/useCwdState.js'
 import { formatFreshness, freshnessTone } from '../cockpit/freshness.js'
-import { lastClockTick, subscribeUiClock } from '../cockpit/uiClock.js'
+import { lastClockTick, subscribeClock } from '../../platform/async/cadence.js'
 import { useMercuryTokens } from './useMercuryTokens.js'
 import { markTransitionEnd } from '../../platform/observability/frictionStopwatch.js'
 import { resolveMercuryTokens, spectralRampFor } from '../theme/mercuryTokens.js'
@@ -337,7 +337,7 @@ export function useNowTick(ms: number | null = 1000): number {
   const cadence = !parked && ms ? ms : null
   const frozenRef = React.useRef<number | null>(null)
   const subscribe = React.useCallback(
-    (notify: () => void) => (cadence !== null ? subscribeUiClock(cadence, notify) : noopSubscribe()),
+    (notify: () => void) => (cadence !== null ? subscribeClock(cadence, notify) : noopSubscribe()),
     [cadence],
   )
   const snapshot = (): number => {

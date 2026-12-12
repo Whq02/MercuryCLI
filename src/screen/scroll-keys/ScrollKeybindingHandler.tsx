@@ -27,7 +27,7 @@ import {
 import { isXtermJs } from '../renderer/terminal-session/capabilities.js'
 import { appendFileSync } from 'node:fs'
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
-import { subscribeUiClock } from '../cockpit/uiClock.js'
+import { subscribeClock } from '../../platform/async/cadence.js'
 import { scrollKeyHandlersOf } from './scrollKeyHandlers.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
@@ -482,7 +482,7 @@ export function ScrollKeybindingHandler({
     if (!isActive) return
     let dir: -1 | 0 | 1 = 0
     let ticks = 0
-    return subscribeUiClock(AUTOSCROLL_TICK_MS, () => {
+    return subscribeClock(AUTOSCROLL_TICK_MS, () => {
       const handle = activeHandle()
       const sel = selection.getState()
       if (!handle || !sel || !sel.isDragging) {

@@ -10,7 +10,7 @@ import { getProjectDirsUpToHome } from '../../platform/settings/markdownConfigLo
 import { projectConfigDirs } from '../../platform/settings/projectConfig.js'
 import { createSignal } from '../../platform/async/signal.js'
 import { clearAgentDefinitionsCache } from '../../tools/crewmate/loadAgentsDir.js'
-import { subscribeUiClock } from '../../screen/cockpit/uiClock.js'
+import { subscribeClock } from '../../platform/async/cadence.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 
@@ -183,7 +183,7 @@ function armMissingRootLadder(floorMs: number): void {
     }
   }
   rearm()
-  const stopFloor = subscribeUiClock(floorMs, () => {
+  const stopFloor = subscribeClock(floorMs, () => {
     probeMissingRoots()
     rearm()
   })

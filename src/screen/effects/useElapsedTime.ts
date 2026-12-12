@@ -1,6 +1,6 @@
 import { useCallback, useRef, useSyncExternalStore } from 'react'
 import { formatDuration } from '../../platform/text/format.js'
-import { lastClockTick, subscribeUiClock } from '../cockpit/uiClock.js'
+import { lastClockTick, subscribeClock } from '../../platform/async/cadence.js'
 
 const DEFAULT_CADENCE_MS = 1000
 
@@ -17,7 +17,7 @@ export function useElapsedTime(
   const active = endTime === undefined && isRunning
 
   const subscribe = useCallback(
-    (listener: () => void) => subscribeUiClock(ms, listener),
+    (listener: () => void) => subscribeClock(ms, listener),
     [ms],
   )
   const getSnapshot = useCallback(

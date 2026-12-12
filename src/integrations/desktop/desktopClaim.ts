@@ -28,7 +28,7 @@ import {
   type DesktopDrivingAppInput,
   type DesktopSnapshot,
 } from './desktopSession.js'
-import { subscribeUiClock } from '../../screen/cockpit/uiClock.js'
+import { subscribeClock } from '../../platform/async/cadence.js'
 import { passedOver, passedOverAs } from '../../platform/errors/passedOver.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 import { resolveWatchRoot } from '../../platform/processes/watchRoot.js'
@@ -311,7 +311,7 @@ function watchDesktopClaimFile(): () => void {
 
   const startFallback = (): void => {
     if (closed || stopFallback !== null) return
-    stopFallback = subscribeUiClock(DESKTOP_CLAIM_POLL_MS, () => {
+    stopFallback = subscribeClock(DESKTOP_CLAIM_POLL_MS, () => {
       void readFileView()
     })
   }

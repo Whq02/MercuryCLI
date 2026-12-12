@@ -9,7 +9,7 @@ import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { critterFrameKey, swayPhaseAt, type SwayAnchor } from '../cockpit/critterIdle.js'
 import { daemonCrewLivenessSync } from './daemonRosterSnapshot.js'
 import { subscribeTurnSignals, turnSignals, type TurnSignals } from '../cockpit/turnSignals.js'
-import { subscribeUiClock } from '../cockpit/uiClock.js'
+import { subscribeClock } from '../../platform/async/cadence.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
 const SLEEP_AFTER_MS = 45_000
@@ -102,7 +102,7 @@ function armClock(): void {
     critterSleepMode() === 'live' &&
     (sleepSince === 0 || daemonCrewLivenessSync().engaged)
   if (want === (unsubClock !== null)) return
-  if (want) unsubClock = subscribeUiClock(SLEEP_CHECK_MS, () => recompute())
+  if (want) unsubClock = subscribeClock(SLEEP_CHECK_MS, () => recompute())
   else {
     unsubClock?.()
     unsubClock = null

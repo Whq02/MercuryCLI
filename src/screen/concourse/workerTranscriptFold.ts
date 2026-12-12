@@ -26,7 +26,7 @@ import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { errorMessage } from '../../platform/errors/errors.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { pollUntil } from '../../platform/async/deadline.js'
-import { subscribeUiClock } from '../cockpit/uiClock.js'
+import { subscribeClock } from '../../platform/async/cadence.js'
 
 
 const RECORD_CAP = 500
@@ -167,7 +167,7 @@ export function useWorkerTranscriptFold(
             { signal, onAbort: () => false, unref: true },
           )
         }
-        heartbeat = subscribeUiClock(5000, drain)
+        heartbeat = subscribeClock(5000, drain)
       },
     )
     return () => {

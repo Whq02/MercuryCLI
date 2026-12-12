@@ -17,7 +17,7 @@ import type { CrewmateInView } from './useCrewmateView.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { errorMessage, isENOENT } from '../../platform/errors/errors.js'
 import { subscribeTranscriptFile } from '../../sessions/transcripts/writer.js'
-import { subscribeUiClock } from '../cockpit/uiClock.js'
+import { subscribeClock } from '../../platform/async/cadence.js'
 export const CREWMATE_TRANSCRIPT_READING = 'reading the crewmate\'s transcript…'
 export const CREWMATE_TRANSCRIPT_EMPTY = 'no transcript yet — the crewmate has not written a row'
 
@@ -205,7 +205,7 @@ export function useCrewmateTranscript(crewmate: CrewmateInView | null, rosterSta
   }, [taskId, file, agentId, rosterStamp])
   useTimer(() => {
     if (!hasQueued) return
-    return subscribeUiClock(1000, () => setTick(n => n + 1))
+    return subscribeClock(1000, () => setTick(n => n + 1))
   }, [hasQueued])
   usePublish(() => {
     lastStamp.current = ''

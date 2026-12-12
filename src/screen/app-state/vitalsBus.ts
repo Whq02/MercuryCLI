@@ -16,7 +16,7 @@ import { subscribeExecutionEvents } from '../../engine/execution-plane/execution
 import { workerPidAlive } from '../../daemon/concourse-workers/concourseWorkers.js'
 import { readSessionRowsSnapshot, subscribeConcourseDelta } from '../../daemon/concourse-workers/store.js'
 import { runnerRecordAlive } from '../../engine/connector/workCounts.js'
-import { subscribeUiClock } from '../cockpit/uiClock.js'
+import { subscribeClock } from '../../platform/async/cadence.js'
 import { getInvocationTracePath } from '../../platform/observability/invocationTrace.js'
 import { subscribeStorageFile } from '../../sessions/transcripts/fileWatch.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
@@ -159,7 +159,7 @@ function startEngine(): void {
       logForDebugging(`[vitalsBus] refresh failed (dropped): ${e}`)
     }
   }, 'vitals')
-  heartbeat = subscribeUiClock(HEARTBEAT_MS, () => pokeVitals())
+  heartbeat = subscribeClock(HEARTBEAT_MS, () => pokeVitals())
   unsubTranscript = subscribeFocusedRecords(() => scheduleDebounced())
   unsubTasks = subscribeFocusedWork(() => scheduleDebounced())
   unsubLive = subscribeFocusedLive(() => scheduleDebounced())

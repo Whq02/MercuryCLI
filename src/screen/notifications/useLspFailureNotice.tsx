@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from 'react'
 import { useTimer } from '../effects/effects.js'
-import { getIsRemoteMode, getIsScrollDraining } from '../../boot/process-state/processState.js'
+import { getIsRemoteMode } from '../../boot/process-state/processState.js'
+import { getIsScrollDraining } from '../../platform/async/scrollActivity.js'
 import { useNotifications } from './notifications.js'
 import { Text } from '../themedRenderer.js'
 import { GLYPH } from '../theme/glyphs.js'

@@ -25,7 +25,7 @@ import { getMercuryDaemonStatus, type MercuryDaemonStatus } from '../../../daemo
 import { daemonSnapshot } from '../../cockpit-gauges/daemonSnapshot.js'
 import { deriveDaemonRows } from '../../cockpit-gauges/daemonRows.js'
 import { defineStore } from '../../../platform/substrate/fileStore.js'
-import { subscribeUiClock } from '../../cockpit/uiClock.js'
+import { subscribeClock } from '../../../platform/async/cadence.js'
 import { startTimeout, stopTimeout } from '../../../platform/async/timers.js'
 
 
@@ -102,7 +102,7 @@ export function DaemonView({ onClose }: { onClose: () => void }): React.ReactNod
 
   useTimer(() => {
     const bump = () => setLoadId(n => n + 1)
-    const stopClock = pollEnabled ? subscribeUiClock(COCKPIT_POLL_MS, bump) : undefined
+    const stopClock = pollEnabled ? subscribeClock(COCKPIT_POLL_MS, bump) : undefined
     const daemonStateStore = defineStore<object | null, []>({
       name: 'daemon-state',
       path: daemonStatePath,

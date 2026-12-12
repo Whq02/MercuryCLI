@@ -20,7 +20,6 @@ import type {
 import { InteractionClockOwner } from './runtime/interaction-clock.js'
 import { ModelConfigOwner } from './runtime/model-config.js'
 import { PostureOwner } from './runtime/posture.js'
-import { ScrollGateOwner } from './runtime/scroll-gate.js'
 import { HookRegistryOwner } from './runtime/hook-registry.js'
 import type { RegisteredHookMatcher } from './runtime/hook-registry.js'
 import { SessionIdentityOwner } from './runtime/session-identity.js'
@@ -42,8 +41,6 @@ let cacheLatches = new CacheLatchOwner()
 let collections = new CollectionsOwner()
 let hookRegistry = new HookRegistryOwner()
 let statsHandle = new StatsHandleOwner()
-const scrollGate = new ScrollGateOwner()
-
 
 export function getSessionId(): SessionId {
   return sessionIdentity.sessionId
@@ -269,19 +266,6 @@ export function flushInteractionTime(): void {
 export function getLastInteractionTime(): number {
   return interactionClock.getLastInteractionTime()
 }
-
-export function markScrollActivity(): void {
-  scrollGate.markScrollActivity()
-}
-
-export function getIsScrollDraining(): boolean {
-  return scrollGate.getIsScrollDraining()
-}
-
-export function waitForScrollIdle(): Promise<void> {
-  return scrollGate.waitForScrollIdle()
-}
-
 
 export function getEngineModelOverride(): ModelSetting | undefined {
   return modelConfig.engineModelOverride

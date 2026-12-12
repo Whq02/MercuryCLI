@@ -1,6 +1,6 @@
 
 import { resolveWatchRoot } from '../processes/watchRoot.js'
-import { subscribeUiClock } from '../../screen/cockpit/uiClock.js'
+import { subscribeClock } from '../async/cadence.js'
 import { existsSync, realpathSync, watch as fsWatch, type FSWatcher as NodeFSWatcher } from 'node:fs'
 import { link, mkdir, readFile, stat, unlink, writeFile } from 'fs/promises'
 import { dirname } from 'path'
@@ -405,7 +405,7 @@ export function defineStore<T, A extends unknown[] = []>(
     const floorMs = cfg.pollFloorMs ?? DEFAULT_POLL_FLOOR_MS
     if (!floorMs || floorMs <= 0) return
     if (rt.pollFloorStop || rt.listeners.size === 0) return
-    rt.pollFloorStop = subscribeUiClock(floorMs, () => void emitIfChanged(path, rt))
+    rt.pollFloorStop = subscribeClock(floorMs, () => void emitIfChanged(path, rt))
   }
 
   const startPollUntilExists = (path: string, rt: Runtime): void => startPollUntilExistsOf(ctx, path, rt)
@@ -625,7 +625,7 @@ function startPollUntilExistsOf<T, A extends unknown[]>(ctx: StoreFactory<T, A>,
     passedOver(error)
   }
   const floorMs = ancestor !== null ? (cfg.pollFloorMs ?? DEFAULT_POLL_FLOOR_MS) : (cfg.pollFallbackMs ?? DEFAULT_POLL_FALLBACK_MS)
-  const stopFloor = subscribeUiClock(floorMs, () => void probe())
+  const stopFloor = subscribeClock(floorMs, () => void probe())
   stop = () => {
     stopFloor()
     try {

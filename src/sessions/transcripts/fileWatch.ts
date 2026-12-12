@@ -1,6 +1,6 @@
 import { existsSync, watch, type FSWatcher } from 'node:fs'
 import { basename, dirname, relative, resolve, sep } from 'node:path'
-import { subscribeUiClock } from '../../screen/cockpit/uiClock.js'
+import { subscribeClock } from '../../platform/async/cadence.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { resolveWatchRoot } from '../../platform/processes/watchRoot.js'
 
@@ -61,7 +61,7 @@ export function subscribeStorageFile(filePath: string, listener: () => void): ()
 
     const armFallback = (): void => {
       if (disposed || stopFallback !== null) return
-      stopFallback = subscribeUiClock(STORAGE_WATCH_FALLBACK_MS, () => fanOutStorageFile(key))
+      stopFallback = subscribeClock(STORAGE_WATCH_FALLBACK_MS, () => fanOutStorageFile(key))
     }
 
     const armWatcher = (): void => {

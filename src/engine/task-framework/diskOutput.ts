@@ -1,7 +1,7 @@
 import * as fs from 'node:fs'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 
-import { subscribeUiClock } from '../../screen/cockpit/uiClock.js'
+import { subscribeClock } from '../../platform/async/cadence.js'
 import { readFileRange } from '../../platform/files/fsOperations.js'
 import { getErrnoCode } from '../../platform/errors/errors.js'
 import { logError } from '../../platform/logs/errorLog.js'
@@ -381,7 +381,7 @@ function emitTaskOutput(entry: OutputWatchEntry): void {
 
 function armFallbackClock(entry: OutputWatchEntry): void {
   if (entry.closed || entry.fallbackStop !== null) return
-  entry.fallbackStop = subscribeUiClock(TASK_OUTPUT_FALLBACK_POLL_MS, () => {
+  entry.fallbackStop = subscribeClock(TASK_OUTPUT_FALLBACK_POLL_MS, () => {
     if (entry.closed) return
     if (entry.fileWatcher === null && tryArmFileWatcher(entry)) {
       closeWatcher(entry.dirWatcher)
