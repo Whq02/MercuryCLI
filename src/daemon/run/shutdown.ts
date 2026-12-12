@@ -59,9 +59,9 @@ const WAY_OUT_AT_ONCE: readonly WayOutStep[] = [
     },
   },
   {
-    name: 'stop the sessionless beat',
+    name: 'stop the session watches and reconciliation',
     run: state => {
-      state.stopSessionlessBeat?.()
+      state.stopSessionBeats?.()
     },
   },
   {
@@ -150,6 +150,18 @@ const WAY_OUT_THEN: readonly WayOutStep[] = [
     },
   },
   {
+    name: 'wait for the runners that were asked to end',
+    run: async state => {
+      await state.roster?.askedSettled()
+    },
+  },
+  {
+    name: 'wait for the trees of the runners that were killed',
+    run: async () => {
+      await treeEndsSettled(KILLED_TREES_BOUND_MS)
+    },
+  },
+  {
     name: 'clear the control key',
     run: state => (state.controlEnabled ? clearControlKey().catch(passedOver) : undefined),
   },
@@ -192,18 +204,6 @@ const WAY_OUT_THEN: readonly WayOutStep[] = [
     name: 'spawn the successor when the restart stands',
     run: (state, needs) => {
       if (state.restartAfterTeardown) needs.spawnSuccessorDaemon()
-    },
-  },
-  {
-    name: 'wait for the runners that were asked to end',
-    run: async state => {
-      await state.roster?.askedSettled()
-    },
-  },
-  {
-    name: 'wait for the trees of the runners that were killed',
-    run: async () => {
-      await treeEndsSettled(KILLED_TREES_BOUND_MS)
     },
   },
   {

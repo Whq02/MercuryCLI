@@ -34,7 +34,7 @@ export interface DaemonRunState extends Readonly<DaemonRunBootFacts> {
   stopPlaneHeal: (() => void) | null
   stopArmedBeat: (() => void) | null
   stopLockBeat: (() => void) | null
-  stopSessionlessBeat: (() => void) | null
+  stopSessionBeats: (() => void) | null
   stopSaturnTicker: (() => void) | null
   stopHostJobs: (() => void) | null
   phoneDoor: PhoneDoorHost | null
@@ -77,7 +77,7 @@ export function makeDaemonRunState(boot: DaemonRunBootFacts): DaemonRunState {
     stopPlaneHeal: null,
     stopArmedBeat: null,
     stopLockBeat: null,
-    stopSessionlessBeat: null,
+    stopSessionBeats: null,
     stopSaturnTicker: null,
     stopHostJobs: null,
     phoneDoor: null,

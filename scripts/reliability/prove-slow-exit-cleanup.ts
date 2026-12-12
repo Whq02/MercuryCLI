@@ -9,6 +9,7 @@ import { nodeBinPath } from '../lib/nodeBin.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { hostRunner } from '../lib/runnerHost.ts'
 import { driveKept, personEnv, place } from '../lib/windowDrive.ts'
+import { readSessionWorkers } from '../../src/daemon/concourse-workers/store.ts'
 
 const scratch = mkdtempSync(join(tmpdir(), 'exit-cleanup-'))
 const answer = 'fixture-farewell'
@@ -24,7 +25,7 @@ function files(home: string) {
   return {
     writerLocks: names.filter(name => name.endsWith('.writer.lock')).length,
     daemonLock: names.some(name => name.endsWith('daemon.lock')),
-    halfWrites: names.some(name => name.endsWith('.tmp')),
+    halfWrites: names.filter(name => name.endsWith('.tmp')),
     draft: names.some(name => name.startsWith('drafts') && name.endsWith('.json') && text(name).includes('/exit')),
     transcript: names.some(name => name.startsWith('projects') && name.endsWith('.jsonl') && text(name).includes(answer)),
     config: Boolean(JSON.parse(text('.mercury.json'))),
@@ -32,7 +33,7 @@ function files(home: string) {
 }
 
 function finished(state: ReturnType<typeof files>): boolean {
-  return state.writerLocks === 0 && !state.daemonLock && !state.halfWrites && !state.draft && state.transcript && state.config
+  return state.writerLocks === 0 && !state.daemonLock && state.halfWrites.length === 0 && !state.draft && state.transcript && state.config
 }
 
 try {
@@ -54,6 +55,8 @@ try {
       state = files(at.home)
     }
     check('the window keeps the transcript and leaves no draft, writer, daemon lock or half-write', finished(state), state)
+    const sessions = Object.values(readSessionWorkers(join(at.home, 'daemon'))).map(record => ({ parked: record.parkedAt !== undefined, pending: record.parkIntent !== undefined }))
+    check('the answered session is parked on disk when the daemon releases its home', sessions.length === 1 && sessions[0]!.parked && !sessions[0]!.pending, sessions)
   } finally { await api.close() }
 
   const run = place(scratch, 'runner')
