@@ -96,8 +96,22 @@ export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profil
     door.chatChanged(chat.name)
   }
 
+  const followTail = (chat: OpenChat): void => {
+    if (chat.tailFeed === null) return
+    if (chat.watchers.size === 0) {
+      chat.tailFeed.stop()
+      chat.tail = null
+      return
+    }
+    chat.tailFeed.armWatcher()
+    chat.tailFeed.armTimer()
+  }
+
   const refresh = async (chat: OpenChat): Promise<void> => {
     gainedBy(chat, await chat.log.read())
+    if (chats.get(chat.id) !== chat) return
+    chat.feed.armTimer()
+    followTail(chat)
   }
 
   const asksHeard = (name: ChatName, read: SessionAsksV1 | null): AsksHeard => ({ open: (read?.asks ?? []).map(ask => liveAskOf(name, ask)), settled: read?.settled ?? [] })
@@ -113,12 +127,13 @@ export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profil
     const daemonDir = door.profile(name.profile)?.daemonDir
     const log = openChatLog(name.session, transcript, join(door.folder, 'chat', 'asks', `${id}.jsonl`), () => asksHeard(name, daemonDir === undefined ? null : readSessionAsks(name.session, daemonDir)))
     const tailPath = daemonDir === undefined ? null : sessionTailPath(name.session, daemonDir)
+    const beat = (): number => (log.turn() === null ? IDLE_BEAT_MS : HEARTBEAT_MS)
     const chat: OpenChat = {
       id,
       name,
       log,
-      feed: createProjectionFeed(dirname(transcript), transcript, () => void refresh(chat).catch(passedOver), () => (log.turn() === null ? IDLE_BEAT_MS : HEARTBEAT_MS), { createDir: false, filename: basename(transcript) }),
-      tailFeed: daemonDir === undefined || tailPath === null ? null : createProjectionFeed(sessionTailDir(daemonDir), tailPath, () => heard(chat, daemonDir), () => HEARTBEAT_MS, { createDir: false, filename: basename(tailPath) }),
+      feed: createProjectionFeed(dirname(transcript), transcript, () => void refresh(chat).catch(passedOver), beat, { createDir: false, filename: basename(transcript) }),
+      tailFeed: daemonDir === undefined || tailPath === null ? null : createProjectionFeed(sessionTailDir(daemonDir), tailPath, () => heard(chat, daemonDir), beat, { createDir: false, filename: basename(tailPath) }),
       watchers: new Map(),
       tail: null,
       partials: 0,
@@ -127,17 +142,6 @@ export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profil
     chat.feed.armWatcher()
     chat.feed.armTimer()
     return chat
-  }
-
-  const followTail = (chat: OpenChat): void => {
-    if (chat.tailFeed === null) return
-    if (chat.watchers.size === 0) {
-      chat.tailFeed.stop()
-      chat.tail = null
-      return
-    }
-    chat.tailFeed.armWatcher()
-    chat.tailFeed.armTimer()
   }
 
   const leave = (from: Connection): void => {
