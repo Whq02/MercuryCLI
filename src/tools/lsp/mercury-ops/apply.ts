@@ -14,13 +14,19 @@ import { modeBypassesPermissions } from '../../../permissions/rules/permissionMo
 import type { MercuryLspOpOutput, OpEnv } from './types.js'
 import { displayPathFor, uriToFilePath } from './shared.js'
 import { syncServersAfterWrites, awaitDiagnosticStabilization } from './afterWrite.js'
-import { changeViewOf, planFiles, planTokenOf, editRowsFor, type PlannedFile } from './preview.js'
+import { collectFeedback, feedbackSummary } from './refactorFeedback.js'
+import { previewOf, changeViewOf, planFiles, planTokenOf, editRowsFor, type PlannedFile } from './preview.js'
 import { readKnowledgeHolds, touchedLinesOf } from './readKnowledge.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 
 type AppliedOutcome = {
   output: MercuryLspOpOutput
   writtenPaths: string[]
+}
+
+function languageRefactor(env: OpEnv): boolean {
+  return (env.input.refactor !== undefined || env.input.operation === 'moveSymbol' || env.input.operation === 'rename') &&
+    /\.(?:rs|go|pyi?|c|cc|cpp|cxx|h|hh|hpp|hxx)$/i.test(env.absolutePath)
 }
 
 function planRefusalOf(
@@ -56,6 +62,13 @@ function planRefusalOf(
       unread.push(`  ${displayPathFor(env.cwd, abs)} (lines ${first === last ? first : `${first}-${last}`})`)
     }
     if (unread.length > 0) {
+      if (languageRefactor(env)) {
+        const preview = previewOf(env, env.input.operation, plannedFiles, snapshots, 'to apply the same change')
+        return {
+          output: { ...preview, result: `Apply needs a plan or current read coverage for:\n${unread.join('\n')}\n${preview.result}` },
+          writtenPaths: [],
+        }
+      }
       return {
         output: {
           result:
@@ -248,6 +261,7 @@ export async function applyPrepared(
 
   const owner = ownerFromToolUseContext(env.context)
   const signal = env.context.abortController?.signal
+  const baseline = languageRefactor(env) ? await collectFeedback(env, planned.filter(file => !file.create).map(file => file.abs), false) : undefined
   const commit = await runVerbatimTextCommit({
     ownerKey: owner,
     source: 'lsp',
@@ -289,8 +303,9 @@ export async function applyPrepared(
   syncs.forEach((sync, i) => {
     if (!sync.ok) syncFailures.push(`${displayPathFor(env.cwd, written[i]!.abs)}: ${sync.reason}`)
   })
-  const primary = written[0]!.abs
-  const stabilization = await awaitDiagnosticStabilization(manager, primary)
+  const reports = baseline ? feedbackSummary(env, baseline, await collectFeedback(env, writtenPaths, true)) : undefined
+  const stabilization = reports ?? await awaitDiagnosticStabilization(manager, written[0]!.abs)
+  resultPrefix = (reports?.lead ?? '') + resultPrefix
   try {
     const feedbackState =
       stabilization.state === 'fresh' || stabilization.state === 'unchanged'
@@ -306,10 +321,10 @@ export async function applyPrepared(
   } catch (error) {
     passedOver(error)
   }
-  const stabilizationNote =
+  const stabilizationNote = reports?.text ?? (
     stabilization.state === 'fresh' || stabilization.state === 'unchanged'
       ? `Post-apply diagnostics: ${stabilization.errors} error(s), ${stabilization.warnings} warning(s).`
-      : `post-apply diagnostics ${stabilization.state} — verify the change with a real check.`
+      : `post-apply diagnostics ${stabilization.state} — verify the change with a real check.`)
   const totalEdits = written.reduce((sum, w) => sum + w.editCount, 0)
 
   if (syncFailures.length > 0) {

@@ -1,7 +1,8 @@
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
+import { noteProofSkip } from '../lib/captureDriver.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { endProcessGroup, spawnInOwnGroup } from '../lib/processGroup.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
@@ -79,6 +80,28 @@ try {
       { name: 'LspRead', input: { operation: 'goToDefinition', filePath: join(cwd, 'main.ts'), line: 2, character: 22 } },
       { name: 'LspRead', input: { operation: 'serverStatus', filePath: join(cwd, 'main.ts') } },
     ] : []
+    const rust = mode === 'on' && Bun.which('rust-analyzer') && Bun.which('cargo')
+    const lib = join(cwd, 'src/lib.rs')
+    const child = join(cwd, 'src/math.rs')
+    if (rust) {
+      mkdirSync(join(cwd, 'src'))
+      writeFileSync(join(cwd, 'rust-analyzer.toml'), 'cachePriming.enable = false\nfiles.excludeDirs = ["node_modules"]\n')
+      writeFileSync(join(cwd, 'Cargo.toml'), '[package]\nname="sample"\nversion="0.1.0"\nedition="2021"\n[lib]\npath="src/lib.rs"\n')
+      writeFileSync(join(cwd, 'rust-project.json'), JSON.stringify({ crates: [
+        { display_name: 'sample', root_module: 'src/lib.rs', edition: '2021', deps: [], cfg: [] },
+        { display_name: 'consumer', root_module: 'src/consumer.rs', edition: '2021', deps: [{ crate: 0, name: 'sample' }], cfg: [] },
+      ] }))
+      writeFileSync(join(cwd, 'src/consumer.rs'), 'pub fn call() -> i32 { sample::test(2) }\n')
+      writeFileSync(lib, 'pub fn plus(x: i32) -> i32 { x + 1 }\npub fn test(a: i32) -> i32 {\n    let n = a + 3;\n    plus(n)\n}\n')
+      calls.push(
+        { name: 'ToolSearch', input: { query: 'select:LspCodeAction,LspMoveSymbol,LspRename' } },
+        { name: 'Read', input: { file_path: lib } },
+        { name: 'LspCodeAction', input: { filePath: lib, line: 3, character: 13, endCharacter: 18, refactor: 'extractFunction', newName: 'offset', apply: true } },
+        { name: 'LspCodeAction', input: { filePath: lib, line: 4, character: 6, refactor: 'inline' } },
+        { name: 'LspMoveSymbol', input: { filePath: lib, line: 1, character: 8, targetPath: child, apply: true } },
+        { name: 'LspRename', input: { filePath: lib, line: 3, character: 8, newName: 'compute', apply: true } },
+      )
+    } else if (mode === 'on') noteProofSkip('prove-slow-local-runner-lsp', 'rust-analyzer or cargo is not installed')
     requests = []
     const env: NodeJS.ProcessEnv = {
       HOME: home, USERPROFILE: home, PATH: `${dirname(node)}${process.platform === 'win32' ? ';' : ':'}${process.env.PATH ?? ''}`,
@@ -133,6 +156,14 @@ try {
     check(`${mode}: the actual definition result reaches the local model`, onWire === 'Defined in lib.ts:1:14\n    export const budget = 42', onWire + ' | the tool result sent to the local model must equal the definition text unchanged')
     const after = resultOf('call_4')
     check(`${mode}: the definition starts the ordinary TypeScript server`, after?.status === 'ok' && /mercury-ts — running/.test(after.output), JSON.stringify(after) + ' | after goToDefinition the second serverStatus must show mercury-ts running')
+    if (rust) {
+      const result = (n: number): string => resultOf(`call_${n}`)?.output ?? ''
+      const text = readFileSync(lib, 'utf8')
+      check('Rust: named extraction applies in one call with diagnostics', text.includes('fn offset(') && text.includes('offset(a)') && result(7).includes('Post-apply diagnostics'), result(7))
+      check('Rust: inline selects a single call and only previews', result(8).includes('Preview only') && !text.includes('n + 1'), result(8))
+      check('Rust: a rename across crates returns a plan for the unread caller', result(10).includes('consumer.rs') && /plan: lsp-/.test(result(10)) && text.includes('fn test('), result(10))
+      check('Rust: a child move creates the file and rewrites its caller', existsSync(child) && readFileSync(child, 'utf8').includes('fn plus(') && text.includes('mod math;') && text.includes('math::plus(n)') && result(9).includes('math.rs'), result(9))
+    }
     console.log(`[INFO] ${mode}: ${Math.round(performance.now() - started)} ms`)
   }
 } finally {

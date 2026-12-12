@@ -8,7 +8,9 @@ import { type LspRangeLike, type WorkspaceEditLike, normalizeWorkspaceEdit } fro
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import type { MercuryLspOpInput, MercuryLspOpOutput, OpEnv } from './types.js'
 import { displayPathFor, type LspWireDiagnostic, syncFileFromDisk } from './shared.js'
-import { pullFileDiagnostics } from './pull.js'
+import { rustModule } from './rustModule.js'
+import { nameExtraction } from './refactorSyntax.js'
+import { pullFileDiagnostics, remedyForUnclaimedExtension } from './pull.js'
 import { prepareApply, type PreparedApply } from './prepare.js'
 import { previewOf } from './preview.js'
 import { applyPrepared } from './apply.js'
@@ -120,17 +122,51 @@ function formatActionRows(actions: WireCodeAction[]): string {
 export const CODE_ACTION_RERUN_HINT =
   'Re-run with apply: true and actionId to apply one (actionIndex is the positional selector from this listing).'
 
-export async function opCodeActions(env: OpEnv): Promise<MercuryLspOpOutput> {
+function refuse(reason: string): MercuryLspOpOutput {
+  return { result: `Refactor refused: ${reason}. Nothing was written.`, resultCount: 0, fileCount: 0, applied: false, effect: { outcome: 'failed', changedPaths: [], evidence: reason } }
+}
+
+function rustSelection(action: WireCodeAction, intent: string): boolean {
+  switch (intent) {
+    case 'extractVariable': return action.kind === 'refactor.extract' && action.title === 'Extract into variable'
+    case 'extractMethod':
+    case 'extractFunction': return action.kind === 'refactor.extract' && action.title === 'Extract into function'
+    case 'inline': return action.kind === 'refactor.inline' && (action.title === 'Inline variable' || action.title === 'Inline into all callers' || /^Inline `[^`]+`$/.test(action.title))
+    case 'moveSymbol': return action.kind === 'refactor.extract' && action.title === 'Extract Module'
+    default: return false
+  }
+}
+
+export async function opCodeActions(env: OpEnv, target?: string): Promise<MercuryLspOpOutput> {
   const input = env.input
   const display = displayPathFor(env.cwd, env.absolutePath)
+  const intent = target ? 'moveSymbol' : input.refactor
+  const extension = extname(env.absolutePath).toLowerCase()
+  const language = env.manager.getServerForFile(env.absolutePath)?.config.extensionToLanguage[extension]
+  if (!language && intent !== undefined) return refuse(remedyForUnclaimedExtension(extension, env.cwd))
+  if (intent === undefined && (input.newName !== undefined || input.value !== undefined)) return refuse('give a named refactor with newName or value')
+  if (intent !== undefined) {
+    if (input.kind !== undefined || input.actionId !== undefined || input.actionIndex !== undefined) return refuse('choose refactor or an action selector, not both')
+    if (!target && intent === 'moveSymbol') return refuse('use LspMoveSymbol with a targetPath')
+    if (language !== 'rust') return refuse('named refactors are not available here; omit refactor to list native actions')
+    if (input.value !== undefined || (input.newName !== undefined && !intent.startsWith('extract'))) return refuse('newName is only for extraction; omit value')
+    if (input.newName !== undefined && !/^[A-Za-z_][A-Za-z_0-9]*$/.test(input.newName)) return refuse('choose a non-empty identifier for newName')
+  }
   const source = await syncFileFromDisk(env.manager, env.absolutePath, env.context)
-  const range = inputRange(input)
-  const kind = input.kind?.trim() || undefined
+  let range = inputRange(input)
+  let move: Awaited<ReturnType<typeof rustModule>> | undefined
+  if (target) {
+    try {
+      move = await rustModule(source, env.absolutePath, target, range.start)
+      range = move.range
+    } catch (error) { return refuse(error instanceof Error ? error.message : String(error)) }
+  }
+  const kind = intent !== undefined ? 'refactor' : input.kind?.trim() || undefined
   const only = kind !== undefined ? [kind] : undefined
   const where = `${display}:${input.line ?? 1}:${input.character ?? 1}${kind !== undefined ? ` for kind ${kind}` : ''}`
 
   let contextDiagnostics: LspWireDiagnostic[] = []
-  try {
+  if (intent === undefined) try {
     const pulled = await pullFileDiagnostics(env.manager, env.absolutePath)
     if (pulled.kind === 'fresh' || pulled.kind === 'unchanged') {
       contextDiagnostics = pulled.items.filter(item => lineRangesOverlap(item.range, range))
@@ -142,6 +178,15 @@ export async function opCodeActions(env: OpEnv): Promise<MercuryLspOpOutput> {
   }
 
   const actions = await fetchCodeActions(env, range, contextDiagnostics, only)
+  let named: WireCodeAction | undefined
+  if (intent !== undefined) {
+    const matches = actions.filter(action => rustSelection(action, intent))
+    if (matches.length !== 1) {
+      const reason = matches.length ? 'more than one action matches; narrow the selection' : 'no matching action; select a whole expression, statements or an inlineable symbol, or use ChangeSet'
+      return refuse(`${intent} at ${where}: ${reason}${actions.length ? `\n${formatActionRows(actions)}` : ''}`)
+    }
+    named = matches[0]
+  }
   if (actions.length === 0) {
     return {
       result: `No code actions offered at ${where}.`,
@@ -155,7 +200,7 @@ export async function opCodeActions(env: OpEnv): Promise<MercuryLspOpOutput> {
     }
   }
 
-  const selecting = input.apply === true || input.actionId !== undefined || input.actionIndex !== undefined
+  const selecting = named !== undefined || input.apply === true || input.actionId !== undefined || input.actionIndex !== undefined
   if (!selecting) {
     return {
       result: `${actions.length} code action(s) at ${where}:\n${formatActionRows(actions)}\n${CODE_ACTION_RERUN_HINT}`,
@@ -171,7 +216,9 @@ export async function opCodeActions(env: OpEnv): Promise<MercuryLspOpOutput> {
   }
 
   let selected: WireCodeAction
-  if (input.actionId === undefined && input.actionIndex === undefined && kind !== undefined && actions.length === 1) {
+  if (named) {
+    selected = named
+  } else if (input.actionId === undefined && input.actionIndex === undefined && kind !== undefined && actions.length === 1) {
     selected = actions[0]!
   } else if (input.actionId !== undefined) {
     const matches = actions.filter(action => actionIdentity(action) === input.actionId)
@@ -267,13 +314,20 @@ export async function opCodeActions(env: OpEnv): Promise<MercuryLspOpOutput> {
         },
       }
     }
+    const operation = target ? 'moveSymbol' : 'codeActions'
+    if (named && input.newName) {
+      const [file] = prepared.files
+      if (!file || prepared.files.length !== 1 || fileURLToPath(file.uri) !== env.absolutePath) return refuse('the extraction must affect only the source file')
+      try { await nameExtraction(language!, source, file, input.newName) }
+      catch (error) { return refuse(error instanceof Error ? error.message : String(error)) }
+    }
     if (input.apply !== true) {
-      const preview = previewOf(env, 'codeActions', prepared.files, prepared.snapshots, `and actionId: "${actionIdentity(selected)}" to apply it`)
+      const preview = previewOf(env, operation, prepared.files, prepared.snapshots, named ? 'to apply the same refactor' : `and actionId: "${actionIdentity(selected)}" to apply it`)
       return { ...preview, result: `"${selected.title}" (${actionIdentity(selected)})\n${preview.result}` }
     }
     const applied = await applyPrepared(
       env,
-      'codeActions',
+      operation,
       prepared.files,
       prepared.snapshots,
       `"${selected.title}" (${actionIdentity(selected)})\n`,
@@ -325,7 +379,9 @@ export async function opCodeActions(env: OpEnv): Promise<MercuryLspOpOutput> {
     }
     const match = matches[0]
     if (!match) return null
-    return (await resolveActionEdit(env, match)).edit ?? null
+    if (match.disabled) throw new Error(match.disabled.reason)
+    const edit = (await resolveActionEdit(env, match)).edit
+    return edit && move ? move.transform(edit) : edit ?? null
   }
-  return finish(await prepareApply(env, requestEdit))
+  return finish(await prepareApply(env, requestEdit, named ? { synced: [env.absolutePath, source], allowCreate: !!move } : {}))
 }

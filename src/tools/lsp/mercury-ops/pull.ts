@@ -111,6 +111,7 @@ async function harvestPublishedReports(
   absolutePath: string,
   serverNames: string[],
   deadlineMs: number,
+  afterWrite: boolean,
 ): Promise<Array<{ serverName: string; items: LspWireDiagnostic[]; ageMs: number }>> {
   if (serverNames.length === 0) return []
   const registry = await import('../../../integrations/lsp/LSPDiagnosticRegistry.js')
@@ -118,7 +119,7 @@ async function harvestPublishedReports(
   const collect = (): Array<{ serverName: string; items: LspWireDiagnostic[]; ageMs: number }> => {
     const out: Array<{ serverName: string; items: LspWireDiagnostic[]; ageMs: number }> = []
     for (const name of serverNames) {
-      const report = registry.peekLastPublishedReport(name, abs)
+      const report = afterWrite ? registry.publishedReportsFor(abs).find(row => row.serverName === name && row.sinceWrite) : registry.peekLastPublishedReport(name, abs)
       if (report) {
         out.push({
           serverName: name,
@@ -130,7 +131,7 @@ async function harvestPublishedReports(
     return out
   }
   const immediate = collect()
-  if (immediate.length === serverNames.length) return immediate
+  if (!deadlineMs || immediate.length === serverNames.length) return immediate
   return await new Promise(resolvePromise => {
     const finish = (): void => {
       stopTimeout(timer)
@@ -152,6 +153,7 @@ async function harvestPublishedReports(
 export async function pullFileDiagnostics(
   manager: LSPServerManager,
   absolutePath: string,
+  options?: { afterWrite?: boolean; publishWaitMs?: number },
 ): Promise<PullDiagnosticsOutcome> {
   const claimants = manager.getServersForFile(absolutePath)
   if (claimants.length === 0) {
@@ -229,7 +231,8 @@ export async function pullFileDiagnostics(
   const pushed = await harvestPublishedReports(
     absolutePath,
     pushOnlyNames,
-    pulledFrom.length > 0 ? 1_500 : 5_000,
+    options?.publishWaitMs ?? (pulledFrom.length > 0 ? 1_500 : 5_000),
+    options?.afterWrite === true,
   )
   const pushedNames = pushed.map(p =>
     p.ageMs > 5_000 ? `${p.serverName} (${Math.round(p.ageMs / 1000)}s ago)` : p.serverName,

@@ -32,6 +32,8 @@ export type MercuryLspOpInput = {
   apply?: boolean
   actionId?: string
   actionIndex?: number
+  refactor?: string
+  value?: string
   paths?: string[]
   cursor?: string
   limit?: number

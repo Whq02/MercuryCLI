@@ -158,6 +158,8 @@ export function createLSPServerInstance(name: string, config: ScopedLspServerCon
     inFlightStop: null,
   }
 
+  let rustReady: Promise<void> | undefined
+  let ready: (() => void) | undefined
   function setState(next: LspServerState): void {
     server.state = next
     projectState(name, next, server.lastError)
@@ -172,6 +174,11 @@ export function createLSPServerInstance(name: string, config: ScopedLspServerCon
           server.crashRecoveries++
           setState('error')
         })
+        if (name === 'catalogue:rust-analyzer') {
+          created.onNotification('experimental/serverStatus', status => {
+            if (status && typeof status === 'object' && 'quiescent' in status && status.quiescent === true) ready?.()
+          })
+        }
         server.client = created
         return created
       })
@@ -246,6 +253,10 @@ export function createLSPServerInstance(name: string, config: ScopedLspServerCon
           spawned = true
           if (cut()) throw stoppedWhileStarting(name)
           const initParams = buildInitializeParams(workspaceFolder, config.initializationOptions)
+          if (name === 'catalogue:rust-analyzer') {
+            initParams.capabilities.experimental = { serverStatusNotification: true }
+            rustReady = new Promise<void>(resolve => { ready = resolve })
+          }
           const initPromise = client.initialize(initParams)
           if (config.startupTimeout !== undefined && config.startupTimeout > 0) {
             await withDeadline(initPromise, config.startupTimeout, () => {
@@ -411,7 +422,14 @@ export function createLSPServerInstance(name: string, config: ScopedLspServerCon
     stop,
     restart,
     isHealthy,
-    sendRequest,
+    async sendRequest<T>(method: string, params: unknown) {
+      if (rustReady && (method === 'textDocument/codeAction' || method === 'textDocument/rename')) {
+        await withDeadline(rustReady, config.startupTimeout ?? 30_000, () => {
+          throw new Error('rust-analyzer has not finished indexing; check the Cargo workspace and retry')
+        }, { signal: currentLspAbortSignal() })
+      }
+      return sendRequest<T>(method, params)
+    },
     sendNotification,
     onNotification,
     onRequest,

@@ -7,6 +7,7 @@ import { displayPathFor, isMethodNotFoundError, syncFileFromDisk } from './share
 import { remedyForUnclaimedExtension } from './pull.js'
 import { prepareApply } from './prepare.js'
 import { previewOf } from './preview.js'
+import { opCodeActions } from './codeActions.js'
 import { applyPrepared } from './apply.js'
 
 export async function opMoveSymbol(env: OpEnv): Promise<MercuryLspOpOutput> {
@@ -40,6 +41,7 @@ export async function opMoveSymbol(env: OpEnv): Promise<MercuryLspOpOutput> {
       effect: { outcome: 'no-change', changedPaths: [], evidence: `no language server claims '${extension}'` },
     }
   }
+  if (extname(env.absolutePath) === '.rs') return opCodeActions(env, target)
   await syncFileFromDisk(env.manager, env.absolutePath, env.context)
   const uri = pathToFileURL(resolve(env.absolutePath)).href
   const position = { line: (input.line ?? 1) - 1, character: (input.character ?? 1) - 1 }
