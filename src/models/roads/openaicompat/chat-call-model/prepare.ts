@@ -245,7 +245,9 @@ export async function prepareCompatTurn(
         imagesSupported,
       }
     : undefined
-  const resumable = plan.wireForm === 'text' ? messages.map(message => (message.type === 'user' ? withToolReferenceTurnBoundary(message) : message)) : messages
+  const resumable = plan.wireForm === 'text' || plan.wireForm === 'text-append'
+    ? messages.map(message => (message.type === 'user' ? withToolReferenceTurnBoundary(message) : message))
+    : messages
   const wireMessages = renderAdmissionRecordsAsText(resumable, plan.wireForm)
   const effortView = effortVocabularyFor(modelId)
   const servedEfforts = effortView.kind === 'ladder' || effortView.kind === 'provider' ? effortView.vocabulary : []

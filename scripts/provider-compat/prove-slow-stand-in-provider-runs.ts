@@ -185,6 +185,35 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
       check('gemini-3.8-flash named directly carries no such sentence', direct.exit === 0 && !direct.said.includes('Google routes'), direct.said.slice(0, 300))
     },
   },
+  'text-append-replay': {
+    hint: 'prepareCompatTurn in src/models/roads/openaicompat/chat-call-model/prepare.ts keeps the tool reference boundary before rendering admissions as text',
+    async prove(check) {
+      for (const model of ['deepseek-flash', 'kimi-k3', 'kimi-for-coding', 'deepseek-v4-pro']) {
+        const deepseek = model.startsWith('deepseek')
+        const seen: WireRow[][] = []
+        const base = await provider((request, raw, path) => {
+          if (request.method === 'GET' && path.endsWith('/models')) return json({ object: 'list', data: [{ id: model, object: 'model', owned_by: deepseek ? 'deepseek' : 'moonshot', supports_reasoning: true }] })
+          if (request.method !== 'POST' || !path.endsWith('/chat/completions')) return json({}, 404)
+          seen.push(bodyOf(raw).messages as WireRow[])
+          if (seen.length > 1) return chat(model, 'ANSWERED')
+          const delta = { role: 'assistant', tool_calls: [{ index: 0, id: 'call_load', type: 'function', function: { name: 'ToolSearch', arguments: JSON.stringify({ query: 'select:WebFetch' }) } }] }
+          return events(sse({ id: 'step', model, choices: [{ index: 0, delta, finish_reason: null }] }), sse({ id: 'step', model, choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] }), 'data: [DONE]\n\n')
+        })
+        const env: Env = deepseek ? { DEEPSEEK_API_KEY: 'proof-key-not-real', MERCURY_DEEPSEEK_API_BASE: base } : { MOONSHOT_API_KEY: 'proof-key-not-real', MERCURY_MOONSHOT_API_BASE: `${base}/v1` }
+        await withLiveRunner(async runner => {
+          for (const turn of [1, 2]) {
+            await runner.prompt(`Answer turn ${turn}.`)
+            await runner.waitFor(`${model} turn ${turn} ends`, row => row.type === 'outcome' && row.turn === turn, 60_000)
+          }
+        }, { argv: ['--model', model, '--allowed-tools', 'ToolSearch', 'Read', 'WebFetch'], env })
+        const [, before = [], after = []] = seen
+        const boundary = before.findIndex(row => row.role === 'user' && row.content === 'Tool loaded.')
+        check(`${model} keeps the whole ToolSearch continuation byte for byte at the next user turn`,
+          boundary >= 0 && before.some(row => row.tool_call_id === 'call_load') && after.length > before.length && JSON.stringify(before) === JSON.stringify(after.slice(0, before.length)),
+          JSON.stringify({ requests: seen.length, boundary, next: after[boundary]?.role, moved: before.findIndex((row, i) => !isDeepStrictEqual(row, after[i])) }))
+      }
+    },
+  },
   'kimi-prompt-cache-key': {
     hint: 'a Kimi request carries prompt_cache_key, one value for a session that a resumed session keeps: read buildMoonshotExtras in src/models/roads/openaicompat/compatWire.ts and mintConversationCacheKey in src/platform/cache-clock/cacheDomain.ts',
     async prove(check) {
