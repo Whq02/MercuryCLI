@@ -124,6 +124,24 @@ try {
         { name: 'LspMoveSymbol', input: { filePath: mainGo, line: 3, character: 7, targetPath: helperGo, apply: true } },
       )
     } else if (mode === 'rows') noteProofSkip('prove-slow-local-runner-lsp', 'gopls or Go is not installed')
+    const cpp = mode === 'on' && Bun.which('clangd')
+    const sourceCpp = join(cwd, 'sample.cpp')
+    const header = join(cwd, 'sample.h')
+    const cppStart = calls.length
+    if (cpp) {
+      writeFileSync(header, 'int plus(int x);\n')
+      writeFileSync(sourceCpp, '#include "sample.h"\nint plus(int x) { return x + 1; }\nint test(int a) {\n    int n = a + 3;\n    return plus(n);\n}\n')
+      writeFileSync(join(cwd, 'compile_commands.json'), JSON.stringify([{ directory: cwd, command: 'clang++ -std=c++17 -c sample.cpp', file: 'sample.cpp' }]))
+      calls.push(
+        { name: 'ToolSearch', input: { query: 'select:LspCodeAction,LspMoveSymbol,LspRename' } },
+        { name: 'Read', input: { file_path: sourceCpp } },
+        { name: 'Read', input: { file_path: header } },
+        { name: 'LspCodeAction', input: { filePath: sourceCpp, line: 4, character: 13, endCharacter: 18, refactor: 'extractVariable', newName: 'amount', apply: true } },
+        { name: 'LspCodeAction', input: { filePath: sourceCpp, line: 2, character: 6, refactor: 'inline', apply: true } },
+        { name: 'LspRename', input: { filePath: sourceCpp, line: 2, character: 6, newName: 'sum' } },
+        { name: 'LspMoveSymbol', input: { filePath: sourceCpp, line: 2, character: 6, targetPath: header, apply: true } },
+      )
+    } else if (mode === 'on') noteProofSkip('prove-slow-local-runner-lsp', 'clangd is not installed')
     const originalPaths = new Set(readdirSync(cwd))
     requests = []
     const env: NodeJS.ProcessEnv = {
@@ -195,6 +213,14 @@ try {
       const unexpected = readdirSync(cwd).filter(path => !originalPaths.has(path) && join(cwd, path) !== helperGo)
       check('Go: no generated files outside the edit and no private index left behind', !unexpected.length && !readdirSync(cacheRoot).some(path => path.startsWith('gopls-index-')) && readFileSync(join(cwd, 'go.mod'), 'utf8') === 'module example.com/sample\n\ngo 1.22\n', unexpected.join(', '))
       check('Go: move to a named file in package', existsSync(helperGo) && readFileSync(helperGo, 'utf8').includes('func Add(x int)') && !readFileSync(mainGo, 'utf8').includes('func Add'), result(12))
+    }
+    if (cpp) {
+      const result = (n: number): string => resultOf(`call_${cppStart + n}`)?.output ?? ''
+      const text = readFileSync(sourceCpp, 'utf8')
+      check('C++: extract into a named variable', text.includes('amount = a + 3') && text.includes('n = amount') && result(4).includes('Post-apply diagnostics'), result(4))
+      check('C++: inline call is not a move', result(5).includes('clangd') && result(5).includes('Nothing was written'), result(5))
+      check('C++: rename covers declaration and definition', result(6).includes('sample.cpp') && result(6).includes('sample.h'), result(6))
+      check('C++: move the body to its declaration', readFileSync(header, 'utf8').includes('return x + 1;') && !text.includes('return x + 1;'), result(7))
     }
     console.log(`[INFO] ${mode}: ${Math.round(performance.now() - started)} ms`)
   }

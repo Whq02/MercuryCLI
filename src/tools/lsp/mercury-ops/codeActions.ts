@@ -127,6 +127,18 @@ function refuse(reason: string): MercuryLspOpOutput {
   return { result: `Refactor refused: ${reason}. Nothing was written.`, resultCount: 0, fileCount: 0, applied: false, effect: { outcome: 'failed', changedPaths: [], evidence: reason } }
 }
 
+function clangSelection(action: WireCodeAction, intent: string): boolean {
+  const command = commandOf(action)
+  const params = command?.arguments?.[0]
+  if (command?.command !== 'clangd.applyTweak' || !params || typeof params !== 'object' || !('tweakID' in params)) return false
+  switch (intent) {
+    case 'extractVariable': return params.tweakID === 'ExtractVariable'
+    case 'extractFunction': return params.tweakID === 'ExtractFunction'
+    case 'moveSymbol': return params.tweakID === 'DefineInline' || (params.tweakID === 'DefineOutline' && action.title.startsWith('Move '))
+    default: return false
+  }
+}
+
 function rustSelection(action: WireCodeAction, intent: string): boolean {
   switch (intent) {
     case 'extractVariable': return action.kind === 'refactor.extract' && action.title === 'Extract into variable'
@@ -146,17 +158,19 @@ export async function opCodeActions(env: OpEnv, target?: string): Promise<Mercur
   const language = env.manager.getServerForFile(env.absolutePath)?.config.extensionToLanguage[extension]
   if (!language && intent !== undefined) return refuse(remedyForUnclaimedExtension(extension, env.cwd))
   if (intent === undefined && (input.newName !== undefined || input.value !== undefined)) return refuse('give a named refactor with newName or value')
+  const clang = language === 'cpp' || language === 'c'
   if (intent !== undefined) {
     if (input.kind !== undefined || input.actionId !== undefined || input.actionIndex !== undefined) return refuse('choose refactor or an action selector, not both')
     if (!target && intent === 'moveSymbol') return refuse('use LspMoveSymbol with a targetPath')
-    if (language !== 'rust' && language !== 'go') return refuse('named refactors are not available here; omit refactor to list native actions')
+    if (clang && !['extractFunction', 'extractVariable', 'moveSymbol'].includes(intent)) return refuse('clangd offers function and variable extraction and moves a function body, not call inlining or signature changes; use ChangeSet')
+    if (!clang && language !== 'rust' && language !== 'go') return refuse('named refactors are not available here; omit refactor to list native actions')
     if (input.value !== undefined || (input.newName !== undefined && !intent.startsWith('extract'))) return refuse('newName is only for extraction; omit value')
     if (input.newName !== undefined && !/^[A-Za-z_][A-Za-z_0-9]*$/.test(input.newName)) return refuse('choose a non-empty identifier for newName')
   }
   const source = await syncFileFromDisk(env.manager, env.absolutePath, env.context)
   let range = inputRange(input)
   let move: Awaited<ReturnType<typeof rustModule>> | undefined
-  if (target) {
+  if (target && !clang) {
     try {
       move = language === 'go' ? goFile(env.absolutePath, target, range) : await rustModule(source, env.absolutePath, target, range.start)
       range = move.range
@@ -181,9 +195,10 @@ export async function opCodeActions(env: OpEnv, target?: string): Promise<Mercur
   const actions = await fetchCodeActions(env, range, contextDiagnostics, only)
   let named: WireCodeAction | undefined
   if (intent !== undefined) {
-    const matches = actions.filter(action => language === 'go' ? goSelection(action, intent) : rustSelection(action, intent))
+    const accepts = clang ? clangSelection : language === 'go' ? goSelection : rustSelection
+    const matches = actions.filter(action => accepts(action, intent))
     if (matches.length !== 1) {
-      const reason = matches.length ? 'more than one action matches; narrow the selection' : 'no matching action; select a whole expression, statements or an inlineable symbol, or use ChangeSet'
+      const reason = matches.length ? 'more than one action matches; narrow the selection' : clang ? 'clangd did not offer this tweak; check compile_commands.json and select complete statements, an expression or a definition with its matching declaration' : 'no matching action; select a whole expression, statements or an inlineable symbol, or use ChangeSet'
       return refuse(`${intent} at ${where}: ${reason}${actions.length ? `\n${formatActionRows(actions)}` : ''}`)
     }
     named = matches[0]
@@ -315,6 +330,7 @@ export async function opCodeActions(env: OpEnv, target?: string): Promise<Mercur
         },
       }
     }
+    if (target && clang && !prepared.files.some(file => fileURLToPath(file.uri) === target)) return refuse('clangd did not choose the requested target; use the matching source or header')
     const operation = target ? 'moveSymbol' : 'codeActions'
     if (named && input.newName) {
       const [file] = prepared.files
@@ -354,6 +370,10 @@ export async function opCodeActions(env: OpEnv, target?: string): Promise<Mercur
       const edit = await connection.capture(command)
       const normalized = normalizeWorkspaceEdit(edit, { allowCreate: !!move })
       if (!normalized.ok) throw new Error(normalized.reason)
+      if (target && clang) {
+        const files = new Set(normalized.files.map(file => fileURLToPath(file.uri)))
+        if (files.size !== 2 || !files.has(env.absolutePath) || !files.has(target)) throw new Error('clangd did not move between the requested files; target the matching declaration or source file')
+      }
       for (const entry of edit.documentChanges ?? []) {
         const doc = (entry as { textDocument?: { version?: number | null; uri: string } }).textDocument
         if (doc?.version === 0 && normalized.files.some(file => file.create && file.uri === doc.uri)) continue
