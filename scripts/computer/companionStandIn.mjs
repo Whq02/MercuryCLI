@@ -1,0 +1,66 @@
+import { appendFileSync, renameSync, writeFileSync } from 'node:fs'
+import { createInterface } from 'node:readline'
+
+const statePath = process.argv[2]
+const plan = process.env.PROOF_BAR_PLAN ?? 'quiet'
+const text = process.env.PROOF_BAR_TEXT ?? ''
+const sendAfter = process.env.PROOF_BAR_SEND_AFTER ?? ''
+const state = { pid: process.pid, frame: { x: 500, y: 800, width: 440, height: 44 }, mark: { x: 700, y: 812 }, shown: false, private: false, keyAt: null }
+const keep = () => {
+  writeFileSync(`${statePath}.tmp`, JSON.stringify(state))
+  renameSync(`${statePath}.tmp`, statePath)
+}
+const note = entry => appendFileSync(process.env.PROOF_BAR_LOG, `${JSON.stringify({ at: Date.now(), ...entry })}\n`)
+const send = (type, fields = {}) => {
+  note({ out: type, ...fields })
+  process.stdout.write(`${JSON.stringify({ v: 1, type, ...fields })}\n`)
+}
+let typing = null
+let sent = false
+let stopped = false
+const quiet = () => {
+  if (typing !== null) clearInterval(typing)
+  typing = null
+}
+note({ started: process.pid })
+keep()
+createInterface({ input: process.stdin }).on('line', row => {
+  const frame = JSON.parse(row)
+  note({ in: frame.type, frame })
+  if (frame.type === 'hello') {
+    send('ready', { input: true })
+    state.shown = true
+    keep()
+    send('probe', { protected: false, x: state.mark.x, y: state.mark.y })
+  }
+  if (frame.type === 'protect') {
+    if (plan !== 'unswitched') state.private = true
+    keep()
+    send('probe', { protected: true, x: state.mark.x, y: state.mark.y })
+  }
+  if (frame.type === 'show' && plan === 'add') {
+    send('editing', { active: true })
+    typing = setInterval(() => {
+      state.keyAt = Date.now()
+      keep()
+    }, 40)
+  }
+  if (frame.type === 'lines' && plan === 'add' && !sent && frame.items.some(item => item.text.includes(sendAfter))) {
+    sent = true
+    send('send', { id: 1, text })
+    send('send', { id: 1, text })
+  }
+  if (frame.type === 'accepted' && frame.id === 1 && !stopped) {
+    stopped = true
+    send('stop')
+  }
+  if (frame.type === 'stopped') {
+    quiet()
+    send('editing', { active: false })
+  }
+  if (frame.type === 'ended' || frame.type === 'close') process.exit(0)
+}).on('close', () => process.exit(0))
+process.on('exit', () => {
+  quiet()
+  note({ exited: process.pid })
+})
