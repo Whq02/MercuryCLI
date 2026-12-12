@@ -7,7 +7,6 @@ const WORDS = {
   removed: 'Removed. Computer use goes on as before.',
   usage: '/computerpilot adds the bar; /computerpilot off removes it; /computerpilot shortcut chooses how it opens.',
   choose: 'Choose with /computerpilot shortcut option, ctrl or none.',
-  optionIsMac: 'Option is a Mac key: choose ctrl or none.',
 } as const
 
 const OPENS: Record<CompanionShortcut, string> = {
@@ -23,9 +22,8 @@ const NOW_OPENS: Record<CompanionShortcut, string> = {
 }
 
 function shortcutWords(id: string, choice: string): string {
-  if (choice === '') return `${OPENS[companionShortcut(id) ?? (process.platform === 'win32' ? 'ctrl' : 'option')]} ${WORDS.choose}`
+  if (choice === '') return `${OPENS[companionShortcut(id) ?? 'option']} ${WORDS.choose}`
   if (choice !== 'option' && choice !== 'ctrl' && choice !== 'none') return WORDS.choose
-  if (choice === 'option' && process.platform === 'win32') return WORDS.optionIsMac
   keepCompanionShortcut(id, choice)
   return NOW_OPENS[choice]
 }

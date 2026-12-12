@@ -84,7 +84,7 @@ const alive = (pid: number | undefined): boolean => {
 const barEnv = (leg: Leg & { bar: string }, plan: string): Record<string, string> => ({ MERCURY_SKIP_PERMISSIONS: '1', PROOF_BAR_LOG: leg.bar, PROOF_BAR_PLAN: plan, PROOF_BAR_TEXT: LINE, PROOF_BAR_SEND_AFTER: 'Third move.' })
 const modelHeard = (leg: Leg): string => leg.fixture.requests.map(r => r.raw).join('\n')
 
-if (process.platform === 'darwin' || process.platform === 'win32') {
+if (process.platform === 'darwin') {
   const size = SIZES[0]!
   section('Computer Pilot: one offer, a line and a Stop from the bar, and a bar the screenshots can still see')
   {
