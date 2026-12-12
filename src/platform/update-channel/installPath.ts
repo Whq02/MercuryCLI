@@ -178,10 +178,11 @@ function ownCommandWord(facts: OwnCommandFacts): string {
 }
 
 export function ownCommand(roots: LayoutRoots, provenanceKind: string, resolveCommand: (name: string) => string | null = whichSync): string {
-  if (provenanceKind === 'managed' && roots.isWindows && notMercurys(roots).length > 0) return basename(roots.shimPath)
+  const found = commandOnPath(roots, resolveCommand)
+  if (provenanceKind === 'managed' && roots.isWindows && (notMercurysOnPath(roots, found) !== null || (found.state === 'stable' && notMercurys(roots).length > 0))) return basename(roots.shimPath)
   return ownCommandWord({
     provenanceKind,
-    found: commandOnPath(roots, resolveCommand),
+    found,
     node: process.execPath,
     bundle: process.argv[1],
     isWindows: roots.isWindows,

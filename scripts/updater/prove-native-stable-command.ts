@@ -274,7 +274,7 @@ try {
       noteProofSkip('native-stable-command', 'the word mercury finds mercury.exe on PATH only on Windows: the row of the version read after npm\'s upgrade is not driven')
     }
   }
-  section('§8 decided once: behind a kept mercury.exe a profile falls back to mercury.cmd, even on the update that refreshes the profiles before it retires mercury.ps1; and wherever a file in bin is not Mercury\'s, the command Mercury shows is mercury.cmd')
+  section('§8 decided once: behind a kept mercury.exe a profile falls back to mercury.cmd, even on the update that refreshes the profiles before it retires mercury.ps1; and where a file in bin is not Mercury\'s and the word mercury reaches this bin, the command Mercury shows is mercury.cmd')
   {
     const updated = windowsHome('update-keeps', null)
     await settle(updated, 'held', starts, told())
@@ -294,7 +294,7 @@ try {
       noteProofSkip('native-stable-command', 'only Windows has powershell.exe: the row that calls profile 2 after the update, with mercury.exe removed, is not driven')
     }
 
-    const shownHint = 'ownCommand in src/platform/update-channel/installPath.ts must show mercury.cmd for a managed Windows install wherever a file in bin is not Mercury\'s (notMercurys in installLayout.ts): it is right in cmd and in PowerShell'
+    const shownHint = 'ownCommand in src/platform/update-channel/installPath.ts must show mercury.cmd for a managed Windows install where a file in bin is not Mercury\'s (notMercurys in installLayout.ts) and the word mercury reaches this bin (the stable command, or the member that is not Mercury\'s); in every other case, the command ownCommandWord gives, the whole command included'
     const ours = windowsHome('shown-ours')
     await settle(ours, 'held', starts, told())
     const oursWord = ownCommand(ours.roots, 'managed', () => ours.native)
@@ -305,6 +305,19 @@ try {
     check('where only the mercury.ps1 beside a kept mercury.exe is not Mercury\'s, the install keeps mercury.exe and leaves that script as found', readFileSync(script.native).equals(LAUNCHER) && readFileSync(script.powershell, 'utf8') === THEIR_SCRIPT, folder(script).join(', '))
     const scriptWord = ownCommand(script.roots, 'managed', () => script.native)
     check('there, the command Mercury shows is mercury.cmd, though cmd\'s word finds Mercury\'s mercury.exe', scriptWord === 'mercury.cmd', scriptWord, shownHint)
+    const whole = [process.execPath, process.argv[1] ?? ''].map(part => part.replace(/^\\\\\?\\/, '')).map(part => (/[\s"']/.test(part) ? JSON.stringify(part) : part)).join(' ')
+    const offPath = ownCommand(script.roots, 'managed', () => null)
+    check('there, with this install started by its absolute path and its bin off PATH, the command shown is the whole command, not mercury.cmd', offPath === whole, offPath, shownHint)
+    const elsewhere = join(SCRATCH, 'another-install', 'mercury.cmd')
+    mkdirSync(dirname(elsewhere), { recursive: true })
+    writeFileSync(elsewhere, '@echo off\r\n')
+    const behind = ownCommand(script.roots, 'managed', () => elsewhere)
+    check('and where another install\'s mercury.cmd comes first on PATH, the command shown is the whole command too', behind === whole, behind, shownHint)
+    const exe = windowsHome('shown-exe-other')
+    writeFileSync(exe.native, NOT_OURS)
+    await settle(exe, 'held', starts, told())
+    const exeWord = ownCommand(exe.roots, 'managed', () => exe.native)
+    check('where cmd\'s word finds the mercury.exe in bin that is not Mercury\'s, the command shown is mercury.cmd', exeWord === 'mercury.cmd', exeWord, shownHint)
   }
 } finally {
   removeScratch(SCRATCH)
