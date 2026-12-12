@@ -23,13 +23,13 @@ const phones = z.array(z.object({
 }))
 
 type Phone = z.infer<typeof phones>[number]
-export type PairedPhone = { readonly device: DeviceId; readonly name: string; readonly pairedAt: string; readonly by: 'code' | 'tailscale' }
+export type PairedPhone = { readonly device: DeviceId; readonly name: string; readonly pairedAt: string; readonly by: 'code' | 'tailscale'; readonly earlierBrowser?: true }
 function listed(phones: readonly Phone[]): PairedPhone[] {
   const labels = phones.map(phone => phone.node?.name ?? phone.device)
-  return phones.map(({ device, pairedAt, login, node }, index) => {
+  return phones.map(({ device, pairedAt, login, node, origin }, index) => {
     const label = labels[index]!
     const name = labels.indexOf(label) === labels.lastIndexOf(label) ? label : `${label}:${device}`
-    return { device, name, pairedAt, by: node || login !== null ? 'tailscale' : 'code' }
+    return { device, name, pairedAt, by: node || login !== null ? 'tailscale' : 'code', ...(!node && origin.startsWith('https:') ? { earlierBrowser: true } : {}) }
   })
 }
 const phonesIn = (folder: string) => phoneFile(folder, 'phones.json', value => phones.parse(value), [])

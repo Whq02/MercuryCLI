@@ -99,7 +99,7 @@ async function setUpWords(setUp: string, opened: string): Promise<string> {
 
 const when = (at: string): string => new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 const phonesWords = (phones: readonly PairedPhone[]): string =>
-  phones.length === 0 ? 'No phone is paired.' : `Paired: ${phones.map(phone => `${phone.name} (since ${when(phone.pairedAt)})`).join('\n')}.`
+  phones.length === 0 ? 'No phone is paired.' : `Paired: ${phones.map(phone => `${phone.name} (${phone.earlierBrowser ? 'earlier browser, ' : ''}since ${when(phone.pairedAt)})`).join('\n')}.`
 
 async function standing(): Promise<string> {
   const folder = doorFolder()
