@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -88,6 +88,22 @@ syncBuiltinESMExports()`)
   check('the patch form creates and reports a syntax problem', !!patch?.said.includes('broken.json') && /parse error|Expected comma or closing brace/i.test(patch.said) && readFileSync(join(project, 'broken.json'), 'utf8') === '{\n', patch?.said)
   check('one preview lists all 32 files with their sizes', (large?.said.match(/\(create, \d+ bytes\)/g) ?? []).length === 32, large?.said)
   console.log(`32-file preview: ${Math.round(performance.now() - previewAt)} ms including the stand-in turn, ${Buffer.byteLength(large?.said ?? '')} bytes returned`)
+  if (process.platform !== 'win32') {
+    const pinned = join(project, 'pinned.txt')
+    const peer = join(project, 'peer.txt')
+    const copy = join(project, 'copy.txt')
+    for (const path of [pinned, peer, copy]) writeFileSync(path, 'a')
+    const [, [reviewed], [result]] = await toolVerdicts([
+      { calls: [{ name: 'ToolSearch', input: { query: 'select:ChangeSet' } }, ...[pinned, peer].map(file_path => ({ name: 'Read', input: { file_path } }))] },
+      { calls: rounds => [change([pinned, peer].map((file_path, i) => ({ file_path, expected_anchor: /fa:[^)\s]+/.exec(rounds[0]![i + 1]!.said)?.[0], hunks: [{ lines: '1', replace: 'b' }] })), 'preview')] },
+      { calls: rounds => {
+        unlinkSync(pinned)
+        symlinkSync(copy, pinned)
+        return [sendPlan(rounds[1]![0]!.said)]
+      } },
+    ], { cwd: project, argv: ['--sovereign'] })
+    check('a reviewed file keeps its path kind through apply', !!reviewed?.said.includes('Prepared plan') && !!result?.said.includes('Stale plan') && lstatSync(pinned).isSymbolicLink() && [copy, peer].every(path => readFileSync(path, 'utf8') === 'a'), result?.said)
+  }
   writeFileSync(source, original)
   const [, [, , broke], [red], [redStatus, redFinish], [skipped], [idle], [idleStatus, idleFinish], [, mended], [green], [landed]] = await toolVerdicts(
     [

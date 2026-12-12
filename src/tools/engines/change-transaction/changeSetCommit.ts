@@ -26,7 +26,7 @@ import {
   changeSetBundleRoot,
   changeSetJournalDir,
 } from './changeSetContracts.js'
-import { canonicalPathKey, freeDestination } from './changeSetPlan.js'
+import { canonicalPathKey, freeDestination, stillPlannedFile } from './changeSetPlan.js'
 import { sha256Hex } from '../../../platform/primitives/hash.js'
 import { sleep } from '../../../platform/async/sleep.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
@@ -293,6 +293,7 @@ export async function runTextChangeSetCommit(req: CommitRequest): Promise<Commit
 
     const diskState: ('original' | 'planned' | 'other')[] = []
     for (const t of targets) {
+      if (req.source === 'changeset' && t.kind !== 'create' && !stillPlannedFile(t.canonicalPath)) return { kind: 'stale', stalePaths: [t.canonicalPath] }
       const raw = await readOrNull(t.canonicalPath)
       diskState.push(classifyDiskState(t.kind ?? 'write', raw, t.originalDigest, t.plannedDigest))
     }
@@ -475,11 +476,18 @@ export async function runTextChangeSetCommit(req: CommitRequest): Promise<Commit
               driftedBeforeRename.push(t.canonicalPath)
               throw new ChangeSetDriftBeforeRename(t.canonicalPath)
             }
+            const publishOriginal = (write: () => void) => publish(t.canonicalPath, () => {
+              if (req.source === 'changeset' && !stillPlannedFile(t.canonicalPath)) {
+                driftedBeforeRename.push(t.canonicalPath)
+                throw new ChangeSetDriftBeforeRename(t.canonicalPath)
+              }
+              write()
+            })
             if (kind === 'delete') {
-              await unlinkWithWin32Retry(t.canonicalPath, target => publish(target, () => unlinkSync(target)))
+              await unlinkWithWin32Retry(t.canonicalPath, target => publishOriginal(() => unlinkSync(target)))
               return { removed: true }
             }
-            await renameWithWin32Retry(payloadTargets[i]!.tmp, t.canonicalPath, async (from, to) => publish(to, () => renameSync(from, to)))
+            await renameWithWin32Retry(payloadTargets[i]!.tmp, t.canonicalPath, async (from, to) => publishOriginal(() => renameSync(from, to)))
             return { digest: t.plannedDigest.slice(0, 16) }
           },
         })),

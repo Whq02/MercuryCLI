@@ -67,6 +67,11 @@ function canonicalize(
   }
 }
 
+export function stillPlannedFile(canonical: string, requested = canonical): boolean {
+  const resolved = canonicalize(requested)
+  return 'canonical' in resolved && resolved.canonical === canonical && lstatSync(canonical, { throwIfNoEntry: false })?.isFile() === true
+}
+
 export function freeDestination(requested: string): string | null {
   const path = expandPath(requested)
   if (lstatSync(path, { throwIfNoEntry: false })) return null

@@ -28,6 +28,7 @@ import {
   freeDestination,
   planChangeSet,
   plannedDiskBytes,
+  stillPlannedFile,
 } from '../engines/change-transaction/changeSetPlan.js'
 import { sha256Hex } from '../../platform/primitives/hash.js'
 import {
@@ -272,7 +273,7 @@ function rederiveBytes(plan: ChangeSetPlan): { bytes: Map<string, ChangeSetTarge
     }
     let raw: Buffer | null = null
     try {
-      raw = readFileSync(t.canonicalPath)
+      if (stillPlannedFile(t.canonicalPath, t.requestedPath)) raw = readFileSync(t.canonicalPath)
     } catch {
       raw = null
     }
