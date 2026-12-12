@@ -5,7 +5,7 @@ export function hostCutWords(isConcourseWorker: boolean): string | undefined {
   if (!isConcourseWorker) return undefined
   try {
     const workers = require('src/daemon/concourse-workers/concourseWorkers.js') as typeof import('src/daemon/concourse-workers/concourseWorkers.js')
-    return workers.windowClosedWordsOf(String(getSessionId()), process.pid)
+    return workers.holderLeftWordsOf(String(getSessionId()), process.pid)
   } catch (error) {
     passedOver(error)
     return undefined

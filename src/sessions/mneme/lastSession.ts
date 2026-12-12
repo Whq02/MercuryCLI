@@ -1,5 +1,5 @@
 import { sliceHeadAtGrapheme } from '../../platform/text/textSegments.js'
-import { WINDOW_CLOSED_WORDS } from '../../engine/message-shapes/turnCut.js'
+import { HOLDERS_THAT_LEFT } from '../../engine/message-shapes/turnCut.js'
 import { extractLastJsonStringField, LITE_READ_BUF_SIZE } from '../transcripts/sessionStoragePortable.js'
 import { getTranscriptPathForSession } from '../transcripts/paths.js'
 import { readTranscriptTailSync } from '../transcripts/transcriptReader.js'
@@ -18,8 +18,9 @@ function endingOf(tail: string): string | null {
   const status = end < 0 ? undefined : extractLastJsonStringField(lines[end]!, 'status')
   if (status === undefined) return null
   const start = lines.findLastIndex((line, index) => index < end && line.includes('"metaKind":"turn-start"'))
-  const cutByTheClose = status === 'failed' && lines.slice(start + 1).some(line => line.includes(`: ${WINDOW_CLOSED_WORDS}]`))
-  return cutByTheClose ? 'stopped: window closed' : (ENDINGS[status] ?? `ended on ${status}`)
+  const cutLines = status === 'failed' ? lines.slice(start + 1) : []
+  const holderLeft = HOLDERS_THAT_LEFT.find(left => cutLines.some(line => line.includes(`: ${left.words}]`)))
+  return holderLeft?.stopped ?? ENDINGS[status] ?? `ended on ${status}`
 }
 
 export function lastSessionFacts(

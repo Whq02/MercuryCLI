@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { spawn, spawnSync } from 'node:child_process'
 import { createDecipheriv, createECDH, createHmac, createPublicKey, randomBytes, randomUUID, verify } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import net from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -38,6 +38,13 @@ const CENSUS_WINDOW_MS = 10_000
 const LOGINS_ARE_READ_AGAIN_WITHIN_MS = 41_000
 const NOWHERE = 'http://127.0.0.1:1'
 const LONG_SLEEP = `sleep 8.0${process.pid}`
+const CUT_SLEEP = `sleep 90.0${process.pid}`
+const STAYING_SLEEP = `sleep 70.0${process.pid}`
+const STOPPED_BY_THE_DOOR = 'stopped: phone’s door closed'
+const STOPPED_BY_THE_UNPAIRING = 'stopped: phone unpaired'
+const DOOR_CUT_RESULT = 'Cut off: the phone’s door closed before this command finished. Check before running it again.'
+const DOOR_CUT_LINE = '[Request cut off during tool use: the phone’s door closed]'
+const UNPAIRED_NOT_ANSWERED = 'Cut off: the phone was unpaired before this was answered. It did not run; ask again if you still want it.'
 const CLIENTS_ARE_KNOWN_ABSENT_AFTER_MS = 3 * CLIENT_PRESENCE_BEAT_MS + 1000
 const NO_CLIENT = 'no operator client is attached'
 const PHONE_COMMAND = join(import.meta.dir, '..', '..', 'src', 'commands', 'phone', 'phone.ts')
@@ -63,7 +70,7 @@ return 'KNOCKED'
 
 type Answered = { status: number; body: string }
 type Knocked = { list: Answered; socket: Answered }
-type DoorReply = { ok?: boolean; error?: string; result?: unknown; door?: { state: 'open' | 'closed'; address?: string; appTakenAt?: string | null; setUp?: string; leftBehind?: string[] } }
+type DoorReply = { ok?: boolean; error?: string; result?: unknown; door?: { state: 'open' | 'closed'; address?: string; appTakenAt?: string | null; setUp?: string; leftBehind?: string[]; stopped?: string[]; heldElsewhere?: number } }
 
 let failures = 0
 const check = (label: string, ok: boolean, detail = ''): void => {
@@ -201,7 +208,7 @@ const onlyThrough = (out: WayOut): Record<string, string> => ({ HTTPS_PROXY: out
 const hello = (life: string, device = 'proof-phone'): PhoneFrame => ({ kind: 'hello', wire: 1, device, life }) as PhoneFrame
 const saying = (op: string, chat: Chat['id'], words: string): PhoneFrame => ({ kind: 'say', op, chat, prompt: { type: 'prompt', id: randomUUID(), content: words, sent_at: new Date().toISOString() } }) as PhoneFrame
 
-type SessionRecord = { sessionId: string; workspaceId: string; parkedAt?: number; parkRequestedAt?: number; lastTurnSettledAt?: number; phoneHold?: { pid: number; letGo?: string } }
+type SessionRecord = { sessionId: string; workspaceId: string; parkedAt?: number; parkReason?: string; parkRequestedAt?: number; lastTurnSettledAt?: number; phoneHold?: { pid: number; letGo?: string } }
 
 function recordIn(home: string, holds: (rec: SessionRecord) => boolean): SessionRecord | undefined {
   try {
@@ -209,6 +216,12 @@ function recordIn(home: string, holds: (rec: SessionRecord) => boolean): Session
   } catch {
     return undefined
   }
+}
+
+function transcriptIn(home: string, session: string): string {
+  const projects = join(home, 'projects')
+  const file = (existsSync(projects) ? readdirSync(projects) : []).map(project => join(projects, project, `${session}.jsonl`)).find(path => existsSync(path))
+  return file === undefined ? '' : readFileSync(file, 'utf8')
 }
 
 function asksIn(home: string, session: string): unknown[] {
@@ -715,6 +728,10 @@ try {
       { kind: 'tool_use', name: 'Bash', input: { command: LONG_SLEEP, description: 'the long command', run_in_background: true }, whenSaid: 'START-AND-LEAVE' },
       { kind: 'text', text: 'STARTED-IN-THE-BACKGROUND', whenBody: LONG_SLEEP },
       { kind: 'text', text: 'TOOK-THE-NOTICE', whenBody: LONG_SLEEP },
+      { kind: 'tool_use', name: 'Bash', input: { command: CUT_SLEEP, description: 'the command the door’s closing stops' }, whenSaid: 'WORK-UNTIL-THE-DOOR-CLOSES' },
+      { kind: 'tool_use', name: 'Bash', input: { command: STAYING_SLEEP, description: 'the command that outlasts its turn', run_in_background: true }, whenSaid: 'START-AND-STAY' },
+      { kind: 'text', text: 'STARTED-AND-STAYS', whenBody: STAYING_SLEEP },
+      { kind: 'tool_use', name: 'Write', input: { file_path: join(unattendedWork, 'asked-then-unpaired.txt'), content: 'never\n' }, whenSaid: 'ASK-THEN-UNPAIR' },
       ...Array.from({ length: 10 }, (): ScriptedTurn => ({ kind: 'text', text: 'ok' })),
     ],
     { jsonForNonStream: true },
@@ -765,10 +782,12 @@ try {
       return undefined
     }
   }
-  const typed = (word: string): string => {
-    const ran = spawnSync(process.execPath, ['-e', `const { call } = await import(${JSON.stringify(PHONE_COMMAND)}); const said = await call(${JSON.stringify(word)}); console.log(said.value)`], { env: { PATH: process.env.PATH, HOME: root, TMPDIR: process.env.TMPDIR, MERCURY_CONFIG_DIR: home }, encoding: 'utf8', timeout: 60_000 })
+  const ofTheCommand = (said: string): string => {
+    const ran = spawnSync(process.execPath, ['-e', `const phone = await import(${JSON.stringify(PHONE_COMMAND)}); console.log(${said})`], { env: { PATH: process.env.PATH, HOME: root, TMPDIR: process.env.TMPDIR, MERCURY_CONFIG_DIR: home }, encoding: 'utf8', timeout: 60_000 })
     return ran.status === 0 ? ran.stdout.trim() : `exit ${ran.status}: ${ran.stderr.slice(-600)}`
   }
+  const typed = (word: string): string => ofTheCommand(`(await phone.call(${JSON.stringify(word)})).value`)
+  const saidOfClosed = (closed: NonNullable<DoorReply['door']>): string => ofTheCommand(`phone.closedWords(${JSON.stringify(closed)})`)
   const verb = (frame: Record<string, unknown>, sock = plane().controlSock): Promise<DoorReply> => ask(sock, { proto: PROTO, auth: daemon!.key, ...frame }) as Promise<DoorReply>
   const door = (what: 'open' | 'close' | 'state'): Promise<DoorReply> => verb({ op: 'phone-door', do: what })
   const act = async (name: string, params: Record<string, unknown> = {}): Promise<unknown> => (await verb({ op: 'phone-door', do: 'act', name, params })).result
@@ -965,6 +984,24 @@ try {
   const opened = await door('open')
   check('opened with the folder named, it answers open at the loopback address and says when it took the app', opened.door?.state === 'open' && opened.door.address === origin && typeof opened.door.appTakenAt === 'string' && opened.door.setUp?.startsWith(`${origin}/install.html#pair=`) === true, JSON.stringify(opened))
 
+  const closedSaid = {
+    nothing: saidOfClosed({ state: 'closed' }),
+    one: saidOfClosed({ state: 'closed', stopped: ['Fix the login'] }),
+    all: saidOfClosed({ state: 'closed', stopped: ['Fix the login', 'Sum the week up'], heldElsewhere: 2, leftBehind: ['WHAT A PART LEFT BEHIND'] }),
+    oneElsewhere: saidOfClosed({ state: 'closed', heldElsewhere: 1 }),
+  }
+  check(
+    '/phone off says closed and no more when it stopped nothing; a chat it stopped is named with what became of it, several are counted and named, sessions an earlier daemon holds for the phone are counted, and what a part left behind comes last',
+    JSON.stringify(closedSaid) ===
+      JSON.stringify({
+        nothing: 'The phone’s door is closed.',
+        one: 'The phone’s door is closed.\nStopped one chat that still had work running and no window open on its project: “Fix the login”. What it had done is kept; open it to go on.',
+        all: 'The phone’s door is closed.\nStopped 2 chats that still had work running and no window open on their projects: “Fix the login”, “Sum the week up”. What each had done is kept; open one to go on.\nAn earlier Mercury daemon of this home holds 2 more chats for the phone and lets them go within moments: one with work running is stopped, unless a window is open on its project.\nWHAT A PART LEFT BEHIND',
+        oneElsewhere: 'The phone’s door is closed.\nAn earlier Mercury daemon of this home holds one more chat for the phone and lets it go within moments: one with work running is stopped, unless a window is open on its project.',
+      }),
+    JSON.stringify(closedSaid),
+  )
+
   console.log('§2 a phone pairs once, with the code of the set-up page')
   cookie = await pairFirst(origin, opened.door?.setUp ?? '')
 
@@ -1126,13 +1163,17 @@ try {
 
   console.log('§12 /phone off typed while the daemon cannot be reached')
   const onAgain = await door('open')
-  const reached = (await act('serve-on')) as { state?: string } | undefined
+  const reached = (await act('serve-on')) as { state?: string; address?: string } | undefined
   const last = plane().pid
   await stopGateDaemon({ ...daemon, sock: plane().controlSock })
   daemon = undefined
   const stopped = await untilAsync(async () => !alive(last) && !(await listens(port)), WAIT_MS, 50)
   const typedOff = typed('off')
-  check('with no daemon running it says closed, having turned the door off in its record itself', onAgain.door?.state === 'open' && stopped && typedOff === 'The phone’s door is closed.', JSON.stringify({ onAgain, stopped, typedOff }))
+  check(
+    'with no daemon running it says closed, having turned the door off in its record itself, and names the Tailscale address the door still has as one the next daemon checks',
+    onAgain.door?.state === 'open' && stopped && reached?.address !== undefined && typedOff === `The phone’s door is closed.\nIts Tailscale address ${reached.address} will be checked when Mercury’s daemon next starts.`,
+    JSON.stringify({ onAgain, stopped, reached, typedOff }),
+  )
   const mapped = reached?.state === 'on' && existsSync(away.proxy)
   daemon = await startGateDaemon(root, providers)
   const openedAgain = await untilAsync(() => listens(port), 1500, 50)
@@ -1173,7 +1214,8 @@ try {
   console.log('§14 what the phone starts, the phone holds: a session with no window and no client attached')
   const code = new URLSearchParams(new URL((await askThere({ op: 'phone-door', do: 'open' })).door?.setUp ?? there).hash.slice(1)).get('pair')
   const pairedThere = await fetch(there + PAIRING_PATH, { method: 'POST', headers: { Origin: there, 'Content-Type': 'application/json' }, body: JSON.stringify({ device: 'hold-phone', code }) })
-  const holder = phone(there, there, (pairedThere.headers.get('set-cookie') ?? '').split(';')[0] ?? '')
+  const holdCookie = (pairedThere.headers.get('set-cookie') ?? '').split(';')[0] ?? ''
+  const holder = phone(there, there, holdCookie)
   holder.say(hello('life-hold', 'hold-phone'))
   const heldHere = recordIn(unattended.home, rec => rec.workspaceId.endsWith('work'))
   const asideHere = (): SessionRecord | undefined => recordIn(unattended.home, rec => rec.workspaceId.endsWith('aside'))
@@ -1214,13 +1256,60 @@ try {
     check('the turn of that line settled and a command of it still running, the phone still holds it four seconds later', started && turnOver && running(LONG_SLEEP) && heldNow()?.phoneHold?.pid === unattended.pid && heldNow()?.parkedAt === undefined, JSON.stringify({ started, running: running(LONG_SLEEP), record: heldNow() }))
     const tookNotice = (await told('TOOK-THE-NOTICE')) !== undefined
     const letGo = await untilAsync(() => heldNow()?.phoneHold === undefined && heldNow()?.parkedAt !== undefined, WAIT_MS, 100)
-    check('the command ended, its notice taken and nothing more due, the phone lets go: the session is parked as one no window holds, and the door still answers', tookNotice && letGo && !running(LONG_SLEEP) && (await askThere({ op: 'phone-door', do: 'state' })).door?.state === 'open' && alive(unattended.pid), JSON.stringify({ tookNotice, letGo, commandStillRuns: running(LONG_SLEEP), daemonLives: alive(unattended.pid), record: heldNow() }))
+    check(
+      'the command ended, its notice taken and nothing more due, the phone lets go: the session is parked as one no window holds, with no reason and nothing in its transcript that speaks of a cut, and the door still answers',
+      tookNotice && letGo && !running(LONG_SLEEP) && heldNow()?.parkReason === undefined && !transcriptIn(unattended.home, heldSession).includes('[Request cut off') && (await askThere({ op: 'phone-door', do: 'state' })).door?.state === 'open' && alive(unattended.pid),
+      JSON.stringify({ tookNotice, letGo, commandStillRuns: running(LONG_SLEEP), daemonLives: alive(unattended.pid), record: heldNow() }),
+    )
   }
   holder.hangUp()
   const afterHoldFrom = Date.now() + 1000
   const afterHold = await idleWindow(census, unattended.pid, afterHoldFrom)
   const stillRead = (afterHold?.top ?? []).filter(([op]) => op.includes(`/session-facts/${heldSession}`) || op.includes(`/session-asks/${heldSession}`))
   check('after the hold has ended the daemon reads nothing of that session over ten idle seconds', heldSession !== '' && afterHold !== undefined && stillRead.length === 0, afterHold === undefined ? 'no idle window was read' : JSON.stringify(stillRead))
+
+  console.log('§15 what the phone lets go of says why: the door closed on a running command, on a command that outlasted its turn, the last phone unpaired on a standing ask')
+  const heldAgain = async (life: string): Promise<{ glass: Phone; chat: Chat | undefined }> => {
+    const glass = phone(there, there, holdCookie)
+    glass.say(hello(life, 'hold-phone'))
+    return { glass, chat: chatsOf((await glass.heard('directory'))?.directory).find(chat => chatNameOf(chat.id)?.session === heldSession) }
+  }
+  const readsOfIt = (words: string): Promise<boolean> => untilAsync(() => transcriptIn(unattended.home, heldSession).includes(words), 5000, 100)
+  const phoneAgain = await heldAgain('life-hold-2')
+  if (phoneAgain.chat !== undefined) phoneAgain.glass.say(saying('say-3', phoneAgain.chat.id, 'WORK-UNTIL-THE-DOOR-CLOSES'))
+  const working = (await untilAsync(() => running(CUT_SLEEP) && heldNow()?.phoneHold?.pid === unattended.pid, WAIT_MS, 50)) && heldNow()?.parkedAt === undefined
+  const offOnACommand = await askThere({ op: 'phone-door', do: 'close' })
+  const stoppedByTheDoor = await untilAsync(() => heldNow()?.parkedAt !== undefined && !running(CUT_SLEEP), WAIT_MS, 50)
+  check(
+    '/phone off while a command runs in a session the phone holds and no window is on its project: the command is stopped, the answer names that chat as the one it stopped, the session’s record reads that the phone’s door closed, and so will the model, of the command and of the turn; nothing says a window closed',
+    working && offOnACommand.door?.state === 'closed' && JSON.stringify(offOnACommand.door.stopped) === JSON.stringify([phoneAgain.chat?.title]) && stoppedByTheDoor && heldNow()?.parkReason === STOPPED_BY_THE_DOOR && heldNow()?.phoneHold === undefined && (await readsOfIt(DOOR_CUT_RESULT)) && (await readsOfIt(DOOR_CUT_LINE)) && !transcriptIn(unattended.home, heldSession).includes('the window closed'),
+    JSON.stringify({ working, offOnACommand, stoppedByTheDoor, record: heldNow(), title: phoneAgain.chat?.title }),
+  )
+
+  const reopenedOnce = await askThere({ op: 'phone-door', do: 'open' })
+  const phoneThird = await heldAgain('life-hold-3')
+  const stayingSaidAt = Date.now()
+  if (phoneThird.chat !== undefined) phoneThird.glass.say(saying('say-4', phoneThird.chat.id, 'START-AND-STAY'))
+  const turnOverCommandRunning = (await untilAsync(() => running(STAYING_SLEEP) && (heldNow()?.lastTurnSettledAt ?? 0) >= stayingSaidAt, WAIT_MS, 50)) && heldNow()?.phoneHold?.pid === unattended.pid && heldNow()?.parkedAt === undefined
+  const offOverACommand = await askThere({ op: 'phone-door', do: 'close' })
+  const commandGone = await untilAsync(() => heldNow()?.parkedAt !== undefined && !running(STAYING_SLEEP), WAIT_MS, 50)
+  check(
+    '/phone off after the turn has settled, while a command it started still runs: that is work stopped and not rest, so the answer names the chat, its record reads that the phone’s door closed, and the command is gone',
+    reopenedOnce.door?.state === 'open' && turnOverCommandRunning && offOverACommand.door?.state === 'closed' && JSON.stringify(offOverACommand.door.stopped) === JSON.stringify([phoneThird.chat?.title]) && commandGone && heldNow()?.parkReason === STOPPED_BY_THE_DOOR && heldNow()?.phoneHold === undefined,
+    JSON.stringify({ reopenedOnce: reopenedOnce.door?.state, turnOverCommandRunning, offOverACommand, commandGone, running: running(STAYING_SLEEP), record: heldNow() }),
+  )
+
+  const reopenedTwice = await askThere({ op: 'phone-door', do: 'open' })
+  const phoneFourth = await heldAgain('life-hold-4')
+  if (phoneFourth.chat !== undefined) phoneFourth.glass.say(saying('say-5', phoneFourth.chat.id, 'ASK-THEN-UNPAIR'))
+  const askStands = (await untilAsync(() => asksIn(unattended.home, heldSession).length === 1, WAIT_MS, 50)) && heldNow()?.phoneHold?.pid === unattended.pid && heldNow()?.parkedAt === undefined
+  const unpairedThere = (await askThere({ op: 'phone-door', do: 'act', name: 'unpair', params: { device: 'hold-phone' } })).result as { removed?: boolean } | undefined
+  const stoppedByTheUnpairing = await untilAsync(() => heldNow()?.parkedAt !== undefined, WAIT_MS, 50)
+  check(
+    'the last phone unpaired while an ask stands in a session it holds: the ask is withdrawn and what it asked for never runs, the session’s record reads that the phone was unpaired, and the model will read that the phone was unpaired before the ask was answered',
+    reopenedTwice.door?.state === 'open' && askStands && unpairedThere?.removed === true && stoppedByTheUnpairing && heldNow()?.parkReason === STOPPED_BY_THE_UNPAIRING && heldNow()?.phoneHold === undefined && asksIn(unattended.home, heldSession).length === 0 && !existsSync(join(unattendedWork, 'asked-then-unpaired.txt')) && (await readsOfIt(UNPAIRED_NOT_ANSWERED)),
+    JSON.stringify({ reopenedTwice: reopenedTwice.door?.state, askStands, unpairedThere, stoppedByTheUnpairing, record: heldNow(), asks: asksIn(unattended.home, heldSession).length }),
+  )
   await fixture.close()
 } finally {
   for (const made of phones) made.hangUp()
@@ -1230,6 +1319,7 @@ try {
     await stopGateDaemon({ ...daemon, sock })
   }
   for (const idle of idlers) await stopGateDaemon(idle)
+  for (const left of [CUT_SLEEP, STAYING_SLEEP]) spawnSync('pkill', ['-f', left])
   removeScratch(scratch)
 }
 

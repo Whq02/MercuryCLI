@@ -1,4 +1,4 @@
-import type { SessionFactsV1 } from '../../engine/connector/seatProjections.js'
+import { readSessionAsks, readSessionFacts, type SessionFactsV1 } from '../../engine/connector/seatProjections.js'
 import { workRowRuns } from '../../engine/connector/workCounts.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { findCanonicalGitRoot } from '../../platform/git/git.js'
@@ -58,16 +58,29 @@ export function heldByThePhone(rec: Pick<ConcourseWorkerRecordV1, 'phoneHold'>):
   return rec.phoneHold !== undefined && rec.phoneHold.letGo === undefined && workerPidAlive(rec.phoneHold)
 }
 
+type Working = Pick<ConcourseWorkerRecordV1, 'lastDeliveryAt' | 'lastTurnSettledAt' | 'activity'>
+
+export function runsWork(rec: Working, facts: Pick<SessionFactsV1, 'busy' | 'work'> | null): boolean {
+  if (turnInFlightOf(rec) || (rec.activity !== undefined && rec.activity.state !== 'idle')) return true
+  return facts !== null && (facts.busy || (facts.work ?? []).some(workRowRuns))
+}
+
 export function restsWithNothingDue(
-  rec: Pick<ConcourseWorkerRecordV1, 'lastDeliveryAt' | 'lastTurnSettledAt' | 'activity' | 'schedules' | 'heldFires'>,
+  rec: Working & Pick<ConcourseWorkerRecordV1, 'schedules' | 'heldFires'>,
   facts: Pick<SessionFactsV1, 'busy' | 'queue' | 'work' | 'notices'> | null,
   asksStanding: number,
 ): boolean {
-  if (turnInFlightOf(rec) || (rec.activity !== undefined && rec.activity.state !== 'idle')) return false
+  if (runsWork(rec, facts) || facts === null || facts.queue.length > 0) return false
   if ((rec.schedules?.length ?? 0) > 0 || (rec.heldFires?.length ?? 0) > 0 || asksStanding > 0) return false
-  if (facts === null || facts.busy || facts.queue.length > 0) return false
-  if ((facts.work ?? []).some(workRowRuns)) return false
   return !(facts.notices ?? []).some(notice => notice.state === 'unread' || notice.state === 'nudged')
+}
+
+export function sessionRests(rec: Parameters<typeof restsWithNothingDue>[0] & Pick<ConcourseWorkerRecordV1, 'sessionId'>): boolean {
+  return restsWithNothingDue(rec, readSessionFacts(rec.sessionId), readSessionAsks(rec.sessionId)?.asks.length ?? 0)
+}
+
+export function sessionRunsWork(rec: Working & Pick<ConcourseWorkerRecordV1, 'sessionId'>): boolean {
+  return runsWork(rec, readSessionFacts(rec.sessionId))
 }
 
 export function heldByAWindow(rec: Held, windows: readonly OpenWindow[], gone: number | undefined): boolean {

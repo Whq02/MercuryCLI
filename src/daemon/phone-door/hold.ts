@@ -11,17 +11,19 @@ export type HoldNeeds = {
   readonly seen: (session: string) => HoldSeen
   readonly beat: (look: () => void) => () => void
   readonly serially: (run: () => Promise<void>) => Promise<void>
-  readonly settle: (why: HoldEnd, sessions: readonly string[]) => Promise<void>
+  readonly settle: (why: HoldEnd, sessions: readonly string[]) => Promise<readonly string[]>
   readonly releasesOfTheHome: () => number | null
   readonly countRelease: () => void
-  readonly tellTheOthers: (why: Exclude<HoldEnd, 'idle'>) => void
+  readonly tellTheOthers: (why: Exclude<HoldEnd, 'idle'>) => number
 }
+
+export type Released = { readonly stopped: readonly string[]; readonly heldElsewhere: number }
 
 export type PhoneHolds = {
   line(session: string): PhoneLine
   begin(): (session: string) => void
   look(): Promise<void>
-  release(why: Exclude<HoldEnd, 'idle'>): Promise<void>
+  release(why: Exclude<HoldEnd, 'idle'>): Promise<Released>
   end(): void
 }
 
@@ -51,13 +53,13 @@ export function phoneHolds(needs: HoldNeeds): PhoneHolds {
     }
   }
 
-  const letGo = async (why: HoldEnd, sessions: readonly string[]): Promise<void> => {
+  const letGo = (why: HoldEnd, sessions: readonly string[]): Promise<readonly string[]> => {
     for (const session of sessions) {
       held.delete(session)
       needs.unmark(session)
     }
     beats()
-    await needs.settle(why, sessions)
+    return needs.settle(why, sessions)
   }
 
   const look = async (): Promise<void> => {
@@ -116,10 +118,10 @@ export function phoneHolds(needs: HoldNeeds): PhoneHolds {
     async release(why) {
       releases += 1
       needs.countRelease()
-      needs.tellTheOthers(why)
+      const heldElsewhere = needs.tellTheOthers(why)
       const sessions = [...new Set([...held.keys(), ...provisional])]
       provisional.clear()
-      await letGo(why, sessions)
+      return { stopped: await letGo(why, sessions), heldElsewhere }
     },
     end() {
       ended = true

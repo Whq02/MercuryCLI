@@ -25,10 +25,16 @@ function world() {
     run?.()
   }
   const settled: Array<{ by: number; why: string; sessions: string[] }> = []
-  const daemon = (pid: number) => {
+  const daemon = (pid: number, settling: () => Promise<void> = async () => undefined) => {
     living.add(pid)
     const reads = new Map<string, HoldSeen>()
     const beating = new Set<() => void>()
+    let turn: Promise<unknown> = Promise.resolve()
+    const serially = <T>(run: () => Promise<T>): Promise<T> => {
+      const next = turn.then(run, run)
+      turn = next.catch(() => undefined)
+      return next
+    }
     const holds = phoneHolds({
       markAsOurs: (session, unlessHeldElsewhere, asOfRelease) => {
         if (asOfRelease !== releasesOfTheHome) return false
@@ -50,21 +56,30 @@ function world() {
         oneWordIsOut()
       },
       tellTheOthers: why => {
-        for (const [session, holder] of marks) if (holder !== pid) toldToLetGo.set(session, why)
+        const theirs = [...marks].filter(([, holder]) => holder !== pid)
+        for (const [session] of theirs) toldToLetGo.set(session, why)
         oneWordIsOut()
+        return theirs.length
       },
       beat: look => {
         beating.add(look)
         return () => void beating.delete(look)
       },
-      serially: run => run(),
-      settle: async (why, sessions) => void settled.push({ by: pid, why, sessions: [...sessions] }),
+      serially,
+      settle: async (why, sessions) => {
+        await settling()
+        settled.push({ by: pid, why, sessions: [...sessions] })
+        return sessions.map(session => `stopped ${session}`)
+      },
     })
     const looks = async (session: string, reading: HoldSeen, times: number): Promise<void> => {
       reads.set(session, reading)
       for (let n = 0; n < times; n++) await holds.look()
     }
-    return { holds, looks, beats: () => beating.size }
+    const beat = (): void => {
+      for (const look of beating) look()
+    }
+    return { holds, looks, beats: () => beating.size, beat, serially }
   }
   return { marks, toldToLetGo, settled, daemon, betweenTheTwoWordsOfARelease: (run: () => void): void => void (between = run) }
 }
@@ -97,13 +112,41 @@ console.log('a line said on a phone, from its mark to its rest')
   dropped.dropped()
   const afterDrop = { mark: marks.get('s'), beats: mac.beats() }
   mac.holds.line('s').taken()
-  await mac.holds.release('unpaired')
+  const stopped = await mac.holds.release('unpaired')
   const afterUnpair = { mark: marks.get('s'), beats: mac.beats(), settled: [...settled] }
-  await mac.holds.release('door-closed')
+  const stoppedByNothing = await mac.holds.release('door-closed')
   check(
-    'a line the daemon did not take leaves no mark; the last phone unpaired, what is held is let go at once with that reason and no beat runs; a release with nothing held is still settled, so a daemon nothing keeps may leave',
-    j(afterDrop) === j({ beats: 0 }) && j(afterUnpair) === j({ beats: 0, settled: [{ by: 11, why: 'unpaired', sessions: ['s'] }] }) && j(settled[1]) === j({ by: 11, why: 'door-closed', sessions: [] }),
-    j({ afterDrop, afterUnpair, settled }),
+    'a line the daemon did not take leaves no mark; the last phone unpaired, what is held is let go at once with that reason, no beat runs, and the release hands back what the settling says it stopped; a release with nothing held is still settled, so a daemon nothing keeps may leave',
+    j(afterDrop) === j({ beats: 0 }) && j(afterUnpair) === j({ beats: 0, settled: [{ by: 11, why: 'unpaired', sessions: ['s'] }] }) && j(stopped) === j({ stopped: ['stopped s'], heldElsewhere: 0 }) && j(settled[1]) === j({ by: 11, why: 'door-closed', sessions: [] }) && j(stoppedByNothing) === j({ stopped: [], heldElsewhere: 0 }),
+    j({ afterDrop, afterUnpair, stopped, stoppedByNothing, settled }),
+  )
+}
+
+console.log('the last phone unpaired while a session that came to rest is still being settled')
+{
+  const { marks, settled, daemon } = world()
+  const turnOf = (): Promise<void> => new Promise(wake => setImmediate(wake))
+  let settles = 0
+  let goOn: () => void = () => undefined
+  const firstSettleWaits = new Promise<void>(wake => {
+    goOn = wake
+  })
+  const mac = daemon(11, () => (settles++ === 0 ? firstSettleWaits : Promise.resolve()))
+  mac.holds.line('rested').taken()
+  mac.holds.line('working').taken()
+  await mac.looks('rested', 'rests', 2)
+  mac.beat()
+  await turnOf()
+  const whileItSettles = { rested: marks.get('rested'), working: marks.get('working'), settled: settled.length }
+  const unpaired = mac.serially(() => mac.holds.release('unpaired'))
+  await turnOf()
+  const unpairedMeanwhile = { working: marks.get('working'), settled: settled.length }
+  goOn()
+  const stopped = await unpaired
+  check(
+    'the unpairing waits its turn behind the settling in flight; then each session is let go once, the rested one as idle and the working one as unpaired, no mark is left and no beat runs',
+    j(whileItSettles) === j({ working: 11, settled: 0 }) && j(unpairedMeanwhile) === j({ working: 11, settled: 0 }) && j(settled) === j([{ by: 11, why: 'idle', sessions: ['rested'] }, { by: 11, why: 'unpaired', sessions: ['working'] }]) && j(stopped) === j({ stopped: ['stopped working'], heldElsewhere: 0 }) && marks.size === 0 && mac.beats() === 0,
+    j({ whileItSettles, unpairedMeanwhile, settled, stopped, marks: [...marks], beats: mac.beats() }),
   )
 }
 
@@ -193,15 +236,15 @@ for (const answered of ['between the count of the release and the word to the ot
     begun('named-late')
   }
   if (answered.startsWith('between')) betweenTheTwoWordsOfARelease(theThreeAreAnswered)
-  await newer.holds.release('door-closed')
+  const told = (await newer.holds.release('door-closed')).heldElsewhere
   newer.holds.line('after-the-reopening').taken()
   if (answered.startsWith('after')) theThreeAreAnswered()
   const answeredLate = { held: marks.get('held'), told: toldToLetGo.get('held'), onlyMarked: marks.get('only-marked'), namedLate: marks.get('named-late'), settled: settled.filter(one => one.by === 11).length }
   await earlier.looks('held', 'works', 1)
   check(
     `/phone off typed at the newer daemon while the earlier one has a line out into a session it holds, one into a session it only marked, and a chat being begun, the three answered ${answered}: none of them holds anything, the word to let go is not written over, the mark that was only for the line is taken off, and the earlier daemon’s next look lets the held session go as the door’s closing, its beat stopped; what the newer daemon holds since the reopening stands`,
-    j(answeredLate) === j({ held: 11, told: 'door-closed', settled: 0 }) && j(settled.filter(one => one.by === 11)) === j([{ by: 11, why: 'door-closed', sessions: ['held'] }]) && !marks.has('held') && earlier.beats() === 0 && marks.get('after-the-reopening') === 22 && newer.beats() === 1,
-    j({ answeredLate, settled, marks: [...marks], earlier: earlier.beats(), newer: newer.beats() }),
+    j(answeredLate) === j({ held: 11, told: 'door-closed', settled: 0 }) && told === (answered.startsWith('between') ? 1 : 2) && j(settled.filter(one => one.by === 11)) === j([{ by: 11, why: 'door-closed', sessions: ['held'] }]) && !marks.has('held') && earlier.beats() === 0 && marks.get('after-the-reopening') === 22 && newer.beats() === 1,
+    j({ answeredLate, told, settled, marks: [...marks], earlier: earlier.beats(), newer: newer.beats() }),
   )
 }
 {

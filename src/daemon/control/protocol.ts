@@ -309,7 +309,9 @@ export type DaemonRequest =
       startedAtMs: number
       sessionId: string
     }
-export type PhoneDoorStateV1 = { state: 'open'; address: string; appTakenAt: string | null; setUp?: string } | { state: 'closed'; leftBehind?: readonly string[] }
+export type PhoneDoorStateV1 =
+  | { state: 'open'; address: string; appTakenAt: string | null; setUp?: string }
+  | { state: 'closed'; leftBehind?: readonly string[]; stopped?: readonly string[]; heldElsewhere?: number }
 
 export interface SignInFamilyViewV1 {
   family: string

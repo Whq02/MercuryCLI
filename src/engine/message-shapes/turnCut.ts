@@ -15,12 +15,24 @@ export type TurnCut = { kind: TurnCutKind; detail?: string }
 const OPERATOR_CUT_REASONS = new Set(['interrupt', 'crew-stop', 'operator-interrupt', 'user-skip', 'user-retry', 'user-kill'])
 const IDLE_TIMEOUT_WORDS = 'a no-progress timeout (the provider went quiet)'
 const PARENT_STOP_WORDS = 'the workflow that ran this crewmate stopped'
-export const WINDOW_CLOSED_WORDS = 'the window closed'
-const WINDOW_CLOSED_RESULT = `Cut off: ${WINDOW_CLOSED_WORDS} before this command finished. Check before running it again.`
-export const WINDOW_CLOSED_UNANSWERED = `Cut off: ${WINDOW_CLOSED_WORDS} before this was answered. It did not run; ask again if you still want it.`
 
-export function isWindowClosedCut(cut: TurnCut): boolean {
-  return cut.kind === 'cut' && cut.detail === WINDOW_CLOSED_WORDS
+export type HolderThatLeft = { readonly words: string; readonly stopped: string }
+
+export const WINDOW_CLOSED: HolderThatLeft = { words: 'the window closed', stopped: 'stopped: window closed' }
+export const PHONE_DOOR_CLOSED: HolderThatLeft = { words: 'the phone’s door closed', stopped: 'stopped: phone’s door closed' }
+export const PHONE_UNPAIRED: HolderThatLeft = { words: 'the phone was unpaired', stopped: 'stopped: phone unpaired' }
+export const HOLDERS_THAT_LEFT: readonly HolderThatLeft[] = [WINDOW_CLOSED, PHONE_DOOR_CLOSED, PHONE_UNPAIRED]
+
+export function holderLeftOf(cut: TurnCut): HolderThatLeft | null {
+  return cut.kind === 'cut' ? (HOLDERS_THAT_LEFT.find(left => left.words === cut.detail) ?? null) : null
+}
+
+export function holderStoppedAs(label: string | null | undefined): HolderThatLeft | null {
+  return HOLDERS_THAT_LEFT.find(left => left.stopped === label) ?? null
+}
+
+export function holderLeftUnanswered(left: HolderThatLeft): string {
+  return `Cut off: ${left.words} before this was answered. It did not run; ask again if you still want it.`
 }
 
 export function turnCutOf(reason: unknown): TurnCut {
@@ -71,7 +83,8 @@ export function isInterruptedResultText(text: string): boolean {
 export function turnCutResultText(cut: TurnCut, toolName?: string): string {
   const why = turnCutWhy(cut)
   if (why === null) return interruptedResultText(toolName)
-  if (isWindowClosedCut(cut)) return WINDOW_CLOSED_RESULT
+  const left = holderLeftOf(cut)
+  if (left !== null) return `Cut off: ${left.words} before this command finished. Check before running it again.`
   return cut.kind === 'idle-timeout' ? `Cut off by ${why}` : `Cut off: ${why}`
 }
 

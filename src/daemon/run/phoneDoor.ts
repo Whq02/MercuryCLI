@@ -1,21 +1,22 @@
 import { homedir } from 'node:os'
 import { sleep } from '../../platform/async/sleep.js'
 import { startInterval, startTimeout, stopInterval, stopTimeout } from '../../platform/async/timers.js'
-import { readSessionAsks, readSessionFacts } from '../../engine/connector/seatProjections.js'
 import { getMercuryHome } from '../../platform/environment/envUtils.js'
 import { errorMessage } from '../../platform/errors/errors.js'
 import { expandPath } from '../../platform/files/path.js'
 import { currentProfileId, listProfiles } from '../../platform/profiles/profiles.js'
+import { sanitizeLabel } from '../../screen/concourse-model/olderChats.js'
 import { serviceChildNamed } from '../../tools/engines/project-services/serviceManager.js'
 import { readSessionWorkers, updateConcourseWorkers } from '../concourse-workers/concourseWorkers.js'
 import { pidFieldsOf } from '../concourse-workers/marks.js'
 import type { ConcourseWorkerRecordV1 } from '../concourse-workers/record.js'
-import { restsWithNothingDue } from '../concourse-workers/windowHold.js'
+import { sessionRests } from '../concourse-workers/windowHold.js'
 import { workerPidAlive } from '../concourse-workers/workerIdentity.js'
 import { daemonControlRpc, daemonDir } from '../control/controlSocket.js'
 import type { PhoneDoorStateV1 } from '../control/protocol.js'
 import { awayPart, closePhoneReach } from '../phone-door/away/index.ts'
 import { chatPart } from '../phone-door/chat/index.ts'
+import { chatTitleOf } from '../phone-door/directory.ts'
 import { leftBehindBy, openPhoneDoor, type PhoneDoor } from '../phone-door/door.ts'
 import { fenceOf } from '../phone-door/fence.ts'
 import { type HoldSeen, phoneHolds } from '../phone-door/hold.ts'
@@ -61,7 +62,7 @@ export function phoneDoorOf(state: DaemonRunState, shutdown: (signal: string) =>
   return (state.phoneDoor ??= phoneDoorHost(state, (why, sessions) => thePhoneLetGo(state, { shutdown }, why, sessions)))
 }
 
-function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions: readonly string[]) => Promise<void>): PhoneDoorHost {
+function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions: readonly string[]) => Promise<ConcourseWorkerRecordV1[]>): PhoneDoorHost {
   const folder = doorFolderIn(daemonDir())
   const profile: ServedProfile = { id: currentProfileId(), home: getMercuryHome(), daemonDir: daemonDir(), rpc: daemonControlRpc }
   const judge = fenceOf({
@@ -117,7 +118,7 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
     if (rec === undefined || rec.phoneHold === undefined || rec.phoneHold.pid !== process.pid) return 'gone'
     if (rec.phoneHold.letGo !== undefined) return rec.phoneHold.letGo
     if (rec.parkedAt !== undefined || rec.stoppedAt !== undefined || (rec.crash?.respawning !== true && !workerPidAlive(rec))) return 'rests'
-    return restsWithNothingDue(rec, readSessionFacts(session), readSessionAsks(session)?.asks.length ?? 0) ? 'rests' : 'works'
+    return sessionRests(rec) ? 'rests' : 'works'
   }
 
   const releasesOfTheHome = (): number | null => {
@@ -129,16 +130,25 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
     }
   }
 
-  const letGoElsewhere = (why: Exclude<PhoneLetGo, 'idle'>): void => {
+  const holdOfAnotherDaemon = (rec: ConcourseWorkerRecordV1): ConcourseWorkerRecordV1['phoneHold'] =>
+    rec.phoneHold !== undefined && rec.phoneHold.pid !== process.pid && rec.phoneHold.letGo === undefined ? rec.phoneHold : undefined
+
+  const letGoElsewhere = (why: Exclude<PhoneLetGo, 'idle'>): number => {
+    let told = 0
     try {
       updateConcourseWorkers(workers => {
+        told = 0
         for (const rec of Object.values(workers)) {
-          if (rec.phoneHold !== undefined && rec.phoneHold.pid !== process.pid && rec.phoneHold.letGo === undefined) rec.phoneHold.letGo = why
+          const hold = holdOfAnotherDaemon(rec)
+          if (hold === undefined) continue
+          if (rec.endedAt === undefined && rec.parkedAt === undefined && workerPidAlive(hold)) told += 1
+          hold.letGo = why
         }
       })
     } catch (error) {
       say(`the daemons that hold other sessions for the phone were not told to let them go: ${errorMessage(error)}`)
     }
+    return told
   }
 
   const holds = phoneHolds({
@@ -174,9 +184,10 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
     },
     settle: async (why, sessions) => {
       try {
-        await letGo(why, sessions)
+        return (await letGo(why, sessions)).map(stopped => sanitizeLabel(chatTitleOf(stopped)))
       } catch (error) {
         say(`what the phone no longer holds was not settled: ${errorMessage(error)}`)
+        return []
       }
     },
   })
@@ -293,11 +304,11 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
     if (record?.on === true) writeDoorRecord(folder, { on: false })
     const ended = await stop('off')
     paired = 0
-    await holds.release('door-closed')
+    const { stopped, heldElsewhere: othersHold } = await holds.release('door-closed')
     for (const until = Date.now() + PORT_MOVES_WITHIN_MS; heldElsewhere && Date.now() < until && (await listensAt(port)); ) await sleep(PORT_POLL_MS)
     if (heldElsewhere && (await listensAt(port))) return { refused: `The phone’s door is turned off, and something still listens on port ${port}: an earlier Mercury daemon of this home closes it within moments, anything else is another program’s.` }
     const leftBehind = heldHere ? ended : await reachGone()
-    return { door: leftBehind.length === 0 ? { state: 'closed' } : { state: 'closed', leftBehind } }
+    return { door: { state: 'closed', ...(leftBehind.length > 0 ? { leftBehind } : {}), ...(stopped.length > 0 ? { stopped } : {}), ...(othersHold > 0 ? { heldElsewhere: othersHold } : {}) } }
   }
 
   return {

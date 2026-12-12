@@ -19,7 +19,7 @@ export type { ConcourseAttachOutcome, ConcourseDetachOutcome, ConcourseReviveOut
 export { reactivateConcourseSession } from './reactivate.js'
 export { stopConcourseSession, completeRequestedStop } from './stop.js'
 export type { ConcourseStopOutcome } from './stop.js'
-export { WINDOW_CLOSED_REASON, parkConcourseSession, windowClosedWordsOf, nameParkRequestReason, RETIREMENT_EXIT_WAIT_MS, retirementFenced, retirementRefusal, retireConcourseSession, completeFencedRetirement, completeRequestedPark, retireRequestedPark, operatorTookSessionBack, HOSTLESS_RUNNER_GRACE_MS, endRunnersLeftWithoutHost, pendingParkRequests, parkAllConcourseSessions } from './park.js'
+export { parkConcourseSession, holderLeftWordsOf, nameParkRequestReason, RETIREMENT_EXIT_WAIT_MS, retirementFenced, retirementRefusal, retireConcourseSession, completeFencedRetirement, completeRequestedPark, retireRequestedPark, operatorTookSessionBack, HOSTLESS_RUNNER_GRACE_MS, endRunnersLeftWithoutHost, pendingParkRequests, parkAllConcourseSessions } from './park.js'
 export type { ConcourseParkOutcome, ConcourseRetireOutcome, ConcourseParkAllReceipt } from './park.js'
 export { grantConcourseWorkflows, revokeConcourseWorkflows, nextLiveCockpitOwner, focusConcourseSession, blurConcourseSession, terminalsFocusing, setConcourseSessionTitle } from './focus.js'
 export type { ConcourseTagOutcome, ConcourseFocusOutcome } from './focus.js'

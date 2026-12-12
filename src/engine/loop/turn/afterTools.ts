@@ -6,7 +6,7 @@ import { SLEEP_TOOL_NAME } from '../../../tools/sleep/prompt.js'
 import type { ToolUseContext } from '../../../tools/kit/tool.js'
 import { notifyCommandLifecycle } from '../../../daemon/runner/commandLifecycle.js'
 import { getDrainableCommands, isSlashCommand, markDraining, remove } from '../../../daemon/runner/messageQueueManager.js'
-import { interruptedToolsLine, isWindowClosedCut, turnCutOf } from '../../message-shapes/rejectionText.js'
+import { holderLeftOf, interruptedToolsLine, turnCutOf } from '../../message-shapes/rejectionText.js'
 import { consumeDrainedCommands, replyMarkOf, selectDrainableCommands } from '../attachment-drain.js'
 import type { RunEvent } from '../events.js'
 import { yieldStands } from './noToolReply.js'
@@ -77,7 +77,7 @@ export async function* afterTools(run: RunCtx, iter: IterationState): AsyncGener
       steer,
       message: steer ? null : createUserInterruptionMessage({ toolUse: true, reason: signal.reason }),
     })
-    if (!isWindowClosedCut(turnCutOf(signal.reason))) yield emit({ kind: 'notice', message: createSystemMessage(interruptedToolsLine(iter.toolUseBlocks.map(block => block.name)), 'warning') })
+    if (holderLeftOf(turnCutOf(signal.reason)) === null) yield emit({ kind: 'notice', message: createSystemMessage(interruptedToolsLine(iter.toolUseBlocks.map(block => block.name)), 'warning') })
     if (pastBudget && maxTurns !== undefined) {
       yield emit({ kind: 'attachment', message: createAttachmentMessage({ type: 'max_turns_reached', maxTurns, turnCount: nextTurnCount }) })
     }

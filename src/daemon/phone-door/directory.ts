@@ -120,6 +120,10 @@ function crewOf(facts: SessionFactsV1 | null): Crewmate[] {
   })
 }
 
+export function chatTitleOf(record: ConcourseWorkerRecordV1): string {
+  return sessionTitleOf(record, () => headBriefLabel(record, TITLE_CHARS))
+}
+
 function chatOf(chat: Listed, logs: ChatLogs | null): Chat {
   const { record, facts } = chat
   const model = facts?.model.effective ?? record.modelKey
@@ -128,7 +132,7 @@ function chatOf(chat: Listed, logs: ChatLogs | null): Chat {
   const log = logs?.facts(chat.name) ?? null
   return {
     id: chat.id,
-    title: sessionTitleOf(record, () => headBriefLabel(record, TITLE_CHARS)),
+    title: chatTitleOf(record),
     face: faceOf(record.sessionId),
     mode: facts?.permissionMode ?? record.permissionMode ?? 'default',
     model,

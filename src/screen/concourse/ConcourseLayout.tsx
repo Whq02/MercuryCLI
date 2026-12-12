@@ -7,7 +7,7 @@ import { useMercuryTokens } from '../widgets/useMercuryTokens.js'
 import { fitGroupedWindow, paneWindow, scrolledWindow, shedToFit } from '../widgets/geometry.js'
 import { sessionDraftQueues, type ConcourseRowV1, type ConcourseSnapshotV1, type ControlNoteState } from './contracts.js'
 import { boardSelectionClassOf, browseKeysFor, CONCOURSE_HELP_KEY, helpKeyFiresFor, legendPriorityOf, regionKeysFor, withoutManagerPaneKeys, withSplitViewTruth } from './controlManifest.js'
-import { WINDOW_CLOSED_REASON } from '../../daemon/concourse-workers/concourseWorkers.js'
+import { holderStoppedAs } from '../../engine/message-shapes/turnCut.js'
 import { chatPresent, subscribeSurfaceRoute, surfaceRouteVersion } from '../routes/surfaceRoute.js'
 import { landingInFlight } from '../../engine/connector/focusedConnector.js'
 import { listColumns } from './rowLine.js'
@@ -187,6 +187,7 @@ function boardHelpLegend({
   const olderBrowse = olderRows > 0
   const selectedRow = sessionRows.find(r => r.sessionId === boardSelectedId)
   const selectionClass = boardSelectionClassOf(selectedRow)
+  const stoppedAs = holderStoppedAs(selectedRow?.nowLabel)
   const composerEnter =
     region === 'live' && !olderBrowse
       ? !liveDraftEmpty
@@ -213,7 +214,7 @@ function boardHelpLegend({
         newSession,
         olderBrowse,
         ...(region === 'list'
-          ? { selection: selectionClass, ...(selectedRow?.nowLabel === WINDOW_CLOSED_REASON ? { parkedAs: WINDOW_CLOSED_REASON } : {}), armed: armedSelected, liveDraftHeld: !liveDraftEmpty, chordStaged: closeChordStaged, modelDefault: door }
+          ? { selection: selectionClass, ...(stoppedAs !== null ? { parkedAs: stoppedAs.stopped } : {}), armed: armedSelected, liveDraftHeld: !liveDraftEmpty, chordStaged: closeChordStaged, modelDefault: door }
           : {}),
         ...(region === 'chat' ? { chatSession: chat, landing: landingInFlight() } : {}),
       }),

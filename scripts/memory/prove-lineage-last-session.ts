@@ -35,6 +35,8 @@ const facts = (rows: string[], hostedTitle: string | null = null): ReturnType<ty
 const stamp = (iso: string): string => `<${iso}>`
 const ended = entry(5)
 const CUT_BY_THE_CLOSE = said('[Request cut off during tool use: the window closed]')
+const CUT_BY_THE_PHONES_DOOR = said('[Request cut off during tool use: the phone’s door closed]')
+const CUT_BY_THE_UNPAIRING = said('[Request cut off: the phone was unpaired]')
 
 console.log('§1 the two lines a new session is given of the last one')
 const whole = lastSessionLines(ended, facts([meta('custom-title', { customTitle: 'Proof guard on Windows' }), meta('last-prompt', { lastPrompt: 'run the slow tier' }), ...turn('completed')], 'a title the daemon made'), stamp)
@@ -48,13 +50,15 @@ const endings = {
   failed: facts(turn('failed')).ending,
   person: facts([...turn('completed'), ...turn('interrupted', said('[Request interrupted by user for tool use]'))]).ending,
   window: facts(turn('failed', CUT_BY_THE_CLOSE)).ending,
+  phonesDoor: facts(turn('failed', CUT_BY_THE_PHONES_DOOR)).ending,
+  unpairing: facts(turn('failed', CUT_BY_THE_UNPAIRING)).ending,
   earlierWindow: facts([...turn('failed', CUT_BY_THE_CLOSE), ...turn('interrupted', said('[Request interrupted by user]'))]).ending,
   rare: facts(turn('turn_limit')).ending,
   none: facts([meta('last-prompt', { lastPrompt: 'x' })]).ending,
 }
 check(
-  'the ending is read from the last turn alone: failed, stopped by the person, stopped: window closed for the turn a close cut, a rarer status by its own word, and nothing where no turn ended',
-  JSON.stringify(endings) === JSON.stringify({ failed: 'failed', person: 'stopped by the person', window: 'stopped: window closed', earlierWindow: 'stopped by the person', rare: 'ended on turn_limit', none: null }),
+  'the ending is read from the last turn alone: failed, stopped by the person, stopped: window closed for the turn a close cut, the phone’s door or the unpairing named for the turn either cut, a rarer status by its own word, and nothing where no turn ended',
+  JSON.stringify(endings) === JSON.stringify({ failed: 'failed', person: 'stopped by the person', window: 'stopped: window closed', phonesDoor: 'stopped: phone’s door closed', unpairing: 'stopped: phone unpaired', earlierWindow: 'stopped by the person', rare: 'ended on turn_limit', none: null }),
   JSON.stringify(endings),
 )
 const quotes = lastSessionLines(ended, { title: 'the "close" rule', request: null, ending: 'done' }, stamp)[1]

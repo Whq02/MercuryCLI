@@ -38,6 +38,7 @@ import { initGitRepository } from '../concourse-workers/concourseWorktrees.js'
 import { isProcessAlive } from '../control/ownerWatch.js'
 import { countEntriesBounded, entryCountWords, gitInitRefusal, type GitInitRefusal } from '../../platform/files/projectBoundary.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
+import type { HolderThatLeft } from '../../engine/message-shapes/turnCut.js'
 import { errorMessage, isENOENT } from '../../platform/errors/errors.js'
 
 function gitInitAsksPath(): string {
@@ -163,9 +164,10 @@ const MAX_RETIRED = 200
 const SETTLEMENTS_KEPT = 16
 
 export const RUNNER_RESTARTED_ASK_CAUSE = "the session's runner restarted before this ask was answered — nothing was run"
-export const WINDOW_CLOSED_ASK_CAUSE = 'the window closed before this ask was answered — nothing was run'
-export const PHONE_DOOR_CLOSED_ASK_CAUSE = 'the phone’s door closed before this ask was answered — nothing was run'
-export const PHONE_UNPAIRED_ASK_CAUSE = 'the phone was unpaired before this ask was answered — nothing was run'
+
+export function holderLeftAskCause(left: HolderThatLeft): string {
+  return `${left.words} before this ask was answered — nothing was run`
+}
 
 function rememberRetired(requestId: string, cause: string): void {
   retired.delete(requestId)

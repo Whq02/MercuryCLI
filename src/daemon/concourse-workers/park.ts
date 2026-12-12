@@ -14,9 +14,7 @@ import { isNewbornRecord, turnInFlightOf, stampParked, type ConcourseWorkerRecor
 import { terminalsFocusing } from './focus.js'
 import { heldByThePhone } from './windowHold.js'
 import { settleConcourseWorker } from './settle.js'
-import { WINDOW_CLOSED_WORDS } from '../../engine/message-shapes/turnCut.js'
-
-export const WINDOW_CLOSED_REASON = 'stopped: window closed'
+import { holderStoppedAs } from '../../engine/message-shapes/turnCut.js'
 
 export type ConcourseParkOutcome =
   | { outcome: 'applied'; runnerId: string; released: boolean }
@@ -86,9 +84,9 @@ export function parkConcourseSession(
   return out
 }
 
-export function windowClosedWordsOf(sessionId: string, pid: number, dir?: string): string | undefined {
+export function holderLeftWordsOf(sessionId: string, pid: number, dir?: string): string | undefined {
   const rec = Object.values(readSessionWorkers(dir)).find(r => r.sessionId === sessionId && r.pid === pid)
-  return (rec?.parkReason ?? rec?.parkRequestedReason) === WINDOW_CLOSED_REASON ? WINDOW_CLOSED_WORDS : undefined
+  return holderStoppedAs(rec?.parkReason ?? rec?.parkRequestedReason)?.words
 }
 
 export function nameParkRequestReason(runnerId: string, reason: string, dir?: string): boolean {
