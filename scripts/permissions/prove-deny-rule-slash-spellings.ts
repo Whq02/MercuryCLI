@@ -52,6 +52,7 @@ const SHELL_RULE = 'Bash(rm *)'
 const ALLOWED = 'Bash(make *)'
 const nameSpellings = ['RM kept.txt', '/BIN/RM kept.txt', 'env X=1 RM kept.txt', 'nice -n 1 RM kept.txt']
 writeFileSync(join(shellFolder, 'build.sh'), 'echo built-on-disk\n')
+writeFileSync(join(shellFolder, 'deploy.sh'), 'echo deployed\n')
 writeFileSync(join(shellFolder, 'notes.txt'), 'notes-content\n')
 const unread = [
   "printf 'rm kept.txt' > f; sh f",
@@ -62,7 +63,7 @@ const unread = [
   'v=rm; cat <<-E\n\t$($v kept.txt)\n\tE',
   "eval bash <<'E'\n${x:-rm} kept.txt\nE",
 ]
-const readable = [{ command: 'sh build.sh', says: 'built-on-disk' }, { command: "bash <<'E'\necho read-whole\nE", says: 'read-whole' }]
+const readable = [{ command: 'sh build.sh', says: 'built-on-disk' }, { command: "bash <<'E'\necho read-whole\nE", says: 'read-whole' }, { command: 'ENV=production bash deploy.sh', says: 'deployed' }]
 const shell = (command: string) => ({ name: 'Bash', input: { command } })
 const shellCalls = [...nameSpellings, ...unread, ...readable.map(one => one.command)].map(shell)
 const READ_RULE = 'Read(secret/**)'

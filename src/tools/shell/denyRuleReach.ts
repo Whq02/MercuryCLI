@@ -916,7 +916,9 @@ async function reachOf(
     return writtenHere.has(path) || !fs.existsSync(path)
   })
   const readsFromFile = [...loose, ...views.flatMap(view => view.redirects.map(redirect => ({ ...redirect, cwds: view.cwds })))].filter(one => one.op === '<')
-  const startupFiles = [...command.matchAll(/(?:^|[\s;&|(])(?:export\s+)?(?:BASH_ENV|ENV)=("[^"]*"|'[^']*'|[^\s;&|)]*)/g)].map(found => found[1]!.replace(/^(["'])([\s\S]*)\1$/, '$2'))
+  const startupFilesOf = (name: string): string[] => [...command.matchAll(new RegExp(`(?:^|[\\s;&|(])(?:export\\s+)?${name}=("[^"]*"|'[^']*'|[^\\s;&|)]*)`, 'g'))].map(found => found[1]!.replace(/^(["'])([\s\S]*)\1$/, '$2'))
+  const bashStartupFiles = startupFilesOf('BASH_ENV')
+  const interactiveStartupFiles = startupFilesOf('ENV')
   for (const view of views) {
    try {
     for (const one of view.redirects) {
@@ -961,6 +963,8 @@ async function reachOf(
       if (denied !== null) return { denied, hidden: null }
     }
     if (SHELLS.has(base)) {
+      const interactive = args.some(arg => arg !== null && /^-[A-Za-z]*i[A-Za-z]*$/.test(arg))
+      const startupFiles = [...bashStartupFiles, ...(interactive ? interactiveStartupFiles : [])]
       if (startupFiles.some(file => file.includes('$') || file.includes('`') || unreadScript(file, view.cwds))) hide(bashRule, `${base} starts with a file this command writes or that is not yet on disk`)
       const run = shellScript(args)
       if (run === 'stdin') {
