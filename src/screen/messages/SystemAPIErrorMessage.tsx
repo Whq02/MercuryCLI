@@ -1,3 +1,4 @@
+import { formatTimeLimit } from '../../platform/text/format.js'
 import * as React from 'react'
 import { useState } from 'react'
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
@@ -68,7 +69,7 @@ export function SystemAPIErrorMessage({
 
   let statusLine: string
   if (retryInMs === 0 && recoveryTimeoutMs) {
-    statusLine = `Retrying now without streaming (may take up to ${Math.round(recoveryTimeoutMs / 1000)}s)… (attempt ${retryAttempt}/${maxRetries})`
+    statusLine = `Retrying now without streaming (may take up to ${formatTimeLimit(recoveryTimeoutMs)})… (attempt ${retryAttempt}/${maxRetries})`
   } else if (remainingSeconds === 0) {
     statusLine = `Retrying now… (attempt ${retryAttempt}/${maxRetries})`
   } else {

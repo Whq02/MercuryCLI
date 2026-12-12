@@ -31,7 +31,7 @@ export function askLimitMs(subject: AskClockSubject): number {
 const ASK_EXPIRED_CAUSE_LEAD = 'expired unanswered after '
 
 export function askExpiredCause(limitMs: number): string {
-  return `${ASK_EXPIRED_CAUSE_LEAD}${formatLimit(limitMs)}`
+  return `${ASK_EXPIRED_CAUSE_LEAD}${formatLimit(limitMs, 'configured')}`
 }
 
 export function isAskExpiredCause(cause: string): boolean {
@@ -40,7 +40,7 @@ export function isAskExpiredCause(cause: string): boolean {
 
 export function unansweredAskRefusal(toolName: string, limitMs: number): string {
   return (
-    `Permission to use ${toolName} has been denied: nobody answered the permission ask within ${formatLimit(limitMs)}, so it expired and was refused; the action was not run. ` +
+    `Permission to use ${toolName} has been denied: nobody answered the permission ask within ${formatLimit(limitMs, 'configured')}, so it expired and was refused; the action was not run. ` +
     `Work that does not depend on this action can continue. ${DENIAL_WORKAROUND_GUIDANCE}`
   )
 }

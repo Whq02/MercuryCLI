@@ -12,7 +12,7 @@ function hostAskHeartbeatMs(limitMs: number): number {
 }
 
 function unansweredWithinLimitCause(limitMs: number): string {
-  return `nobody answered within ${formatLimit(limitMs)}, the turn's no-progress limit`
+  return `nobody answered within ${formatLimit(limitMs, 'configured')}, the turn's no-progress limit`
 }
 
 export function keepTurnLiveWhileHostAnswers(args: {

@@ -988,7 +988,7 @@ function readFailureEvent(s: CompatStreamState, needs: Pick<CompatStreamNeeds, '
           : noBytes
             ? { kind: 'timeout', code: SILENT_AFTER_HEADERS_CODE, silentMs: error.silentMs, message: `${silentAfterHeadersFaultWords(wait.model, error.silentMs, wait.promptTokens)}${slotNote}`, retryable: true }
             : isIdle
-              ? { kind: 'timeout', code: 'idle-timeout', silentMs: error.silentMs, message: `${streamIdleFaultWords(quietExtended ? Math.max(idleMs, Date.now() - s.quietSinceMs) : idleMs)}${slotNote}`, retryable: true }
+              ? { kind: 'timeout', code: 'idle-timeout', silentMs: error.silentMs, message: `${quietExtended ? streamIdleFaultWords(Math.max(idleMs, Date.now() - s.quietSinceMs), 'elapsed') : streamIdleFaultWords(idleMs)}${slotNote}`, retryable: true }
               : {
                 kind: 'transport-error',
                 code: 'read-failed',

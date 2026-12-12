@@ -44,8 +44,8 @@ const guard = setTimeout(() => {
 }, 240_000)
 guard.unref?.()
 
-const LIMIT_MINUTES = '0.05'
-const LIMIT_MS = 3_000
+const LIMIT_MINUTES = '0.055'
+const LIMIT_MS = 3_300
 
 function world(name: string): { scratch: ReturnType<typeof scratchHome>; env: Record<string, string> } {
   const scratch = scratchHome(`ask-clock-${name}-`)
@@ -96,6 +96,7 @@ await guarded(async () => {
   const waited = Date.now() - askedAt
   check(`the ask is denied by the runner at its limit (${waited} ms after the ask; limit ${LIMIT_MS} ms)`, result.status === 'error' && waited >= LIMIT_MS - 500 && waited < LIMIT_MS * 5, `${j(result)}; a host that does not hold asks gets the runner clock: settleParkedAsks in src/daemon/runner/runnerTurn.ts must deny at MERCURY_HEADLESS_IDLE_MINUTES`)
   check("the denial names the reason: nobody answered within the turn's no-progress limit", String(result.output).includes('nobody answered within') && String(result.output).includes("no-progress limit"), `${String(result.output).slice(0, 300)}; the denial text comes from unansweredAskCause in src/daemon/runner/runnerAsks.ts and unansweredWithinLimitCause in src/daemon/runner/hostAskLiveness.ts`)
+  check('the denial says the exact limit set in minutes', String(result.output).includes('nobody answered within 3.3s'), String(result.output).slice(0, 300))
   check('the host\'s card is withdrawn ($/cancel_request for the ask)', host.withdrawn.has(ask.id), `${j([...host.withdrawn])}; denying the ask at the limit must also send $/cancel_request: see src/daemon/runner/runnerAsks.ts`)
   const outcome = await host.waitFor('the outcome', row => row.type === 'outcome', 60_000)
   check('the turn ends blocked with the refusal named, the denial listed (the .34 ruling: a refused tool never reports completed)', outcome.status === 'blocked' && Array.isArray(outcome.denials) && (outcome.denials as Array<{ tool?: string }>).some(d => d.tool === 'Write'), `${j(outcome)}; a refused tool must end the turn blocked with the denial listed: see src/daemon/runner/runnerTurn.ts`)

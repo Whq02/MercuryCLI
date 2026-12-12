@@ -1,3 +1,4 @@
+import { formatTimeLimit } from '../../platform/text/format.js'
 import { UnauthorizedError, StdioClientTransport, type Transport, type Client, ProtocolError, ProtocolErrorCode, SdkError, SdkErrorCode, type Tool as McpSdkTool } from '../mcp-shapes/sdk.js'
 import memoize from 'lodash-es/memoize.js'
 import { LRUCache } from 'lru-cache'
@@ -946,7 +947,7 @@ async function callToolOnce(
   const watchdog = armInactivityDeadline({
     seam: `MCP tool "${tool}" on server "${connected.name}"`,
     limitMs: idleLimitMs,
-    advice: `no result and no progress notification for ${formatLimit(idleLimitMs)} — the call was cancelled; MERCURY_MCP_CALL_IDLE_MINUTES tunes the limit (0 disables)`,
+    advice: `no result and no progress notification for ${formatLimit(idleLimitMs, 'configured')} — the call was cancelled; MERCURY_MCP_CALL_IDLE_MINUTES tunes the limit (0 disables)`,
     now: pausedClock.now,
     onExpire: err => requestController.abort(err),
   })
@@ -996,7 +997,7 @@ async function callToolOnce(
         () => {
           requestController.abort()
           throw new McpToolCallError(
-            `MCP tool "${tool}" on server "${connected.name}" timed out after ${Math.round(timeoutMs / 1000)}s`,
+            `MCP tool "${tool}" on server "${connected.name}" timed out after ${formatTimeLimit(timeoutMs)}`,
           )
         },
         { signal: requestController.signal },

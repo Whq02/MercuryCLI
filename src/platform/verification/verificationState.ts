@@ -1,3 +1,4 @@
+import { formatTimeLimit } from '../text/format.js'
 
 import { projectLocalPath } from '../project-local/paths.js'
 import { getMercuryHome } from '../environment/envUtils.js'
@@ -528,9 +529,8 @@ function accountScan(rec: TreeScanRecord, ms: number, digest: string | null): vo
 
 function faultFrom(err: unknown, rec: TreeScanRecord): NonNullable<TreeScanRecord['fault']> {
   const e = err instanceof GitStepError ? err : new GitStepError('scan', String(err), false)
-  const seconds = scanTimeoutMs() / 1000
   const detail = e.timedOut
-    ? `the scan timed out after ${seconds} s over ${fmtCount(rec.fileCount)} files (git ${e.step})`
+    ? `the scan timed out after ${formatTimeLimit(scanTimeoutMs(), { space: true })} over ${fmtCount(rec.fileCount)} files (git ${e.step})`
     : e.message.slice(0, 160)
   return { kind: e.timedOut ? 'timeout' : 'error', detail, at: Date.now() }
 }

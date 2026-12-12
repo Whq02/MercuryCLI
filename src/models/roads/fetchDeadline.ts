@@ -1,7 +1,7 @@
-import { formatSecondsShort } from '../../platform/text/format.js'
+import { formatTimeLimit } from '../../platform/text/format.js'
 
 export function deadlineSecondsLabel(ms: number): string {
-  return formatSecondsShort(ms, { hideTrailingZeros: true })
+  return formatTimeLimit(ms, { whole: 'duration' })
 }
 
 export function isDeadlineBreach(error: unknown): boolean {

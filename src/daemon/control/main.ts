@@ -1,3 +1,4 @@
+import { formatTimeLimit } from '../../platform/text/format.js'
 
 import { randomUUID } from 'crypto'
 import { existsSync } from 'node:fs'
@@ -237,9 +238,9 @@ async function daemonRun(args: string[]): Promise<void> {
   }
   console.error(
     `[daemon] starting daemon for ${dir} ` +
-      `(per-run cap ${Math.round(getRunTimeoutMs() / 60000)}m; ` +
+      `(per-run cap ${formatTimeLimit(getRunTimeoutMs(), { whole: 'minutes' })}; ` +
       `circuit-breaker trips at ${breaker.getConsecutiveFailThreshold()} ` +
-      `consecutive failures, ${Math.round(breaker.getCooldownMs() / 1000)}s cooldown; ` +
+      `consecutive failures, ${formatTimeLimit(breaker.getCooldownMs())} cooldown; ` +
       `Ctrl-C to stop)`,
   )
   logForDebugging(`[daemon] starting — dir=${dir}, lockIdentity=${lockIdentity}`)

@@ -29,7 +29,7 @@ export function unansweredAskCause(reason: unknown): string | undefined {
   if (turnCutOf(reason).kind !== 'idle-timeout') return undefined
   const limitMs = isDeadlineExceeded(reason) ? (reason as { limitMs?: unknown }).limitMs : undefined
   return typeof limitMs === 'number' && Number.isFinite(limitMs) && limitMs > 0
-    ? `nobody answered within ${formatLimit(limitMs)}, the turn's no-progress limit`
+    ? `nobody answered within ${formatLimit(limitMs, 'configured')}, the turn's no-progress limit`
     : "nobody answered before the turn's no-progress timeout"
 }
 

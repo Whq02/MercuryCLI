@@ -6,7 +6,7 @@ type HookWait = { event: HookEvent; names: string[]; sinceMs: number; timeoutS: 
 
 export function hookWaitWords(wait: HookWait, nowMs: number): string {
   const elapsedS = Math.max(0, Math.floor((nowMs - wait.sinceMs) / 1000))
-  const clock = wait.timeoutS > 0 ? `${elapsedS} s of ${Math.round(wait.timeoutS)}` : `${elapsedS} s`
+  const clock = wait.timeoutS > 0 ? `${elapsedS} s of ${wait.timeoutS}` : `${elapsedS} s`
   if (wait.names.length === 1) return `waiting on hook ${wait.names[0]} · ${clock}`
   return `waiting on ${wait.names.length} ${wait.event} hooks (${wait.names.join(', ')}) · ${clock}`
 }

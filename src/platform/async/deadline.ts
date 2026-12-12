@@ -1,3 +1,4 @@
+import { formatTimeLimit } from '../text/format.js'
 import { passedOver } from '../errors/passedOver.js'
 import { abortedError, sleep } from './sleep.js'
 import { startTimeout, stopTimeout } from './timers.js'
@@ -13,7 +14,7 @@ export class DeadlineExceededError extends Error {
     readonly advice?: string,
   ) {
     super(
-      `${seam}: no progress for ${formatLimit(limitMs)} (${progressCount} progress event${progressCount === 1 ? '' : 's'} before the silence, ${formatLimit(elapsedMs)} total)${advice ? ` — ${advice}` : ''}`,
+      `${seam}: no progress for ${formatLimit(limitMs, 'configured')} (${progressCount} progress event${progressCount === 1 ? '' : 's'} before the silence, ${formatLimit(elapsedMs)} total)${advice ? ` — ${advice}` : ''}`,
     )
   }
 }
@@ -22,8 +23,12 @@ export function isDeadlineExceeded(err: unknown): err is DeadlineExceededError {
   return err instanceof DeadlineExceededError || (err as { code?: unknown } | null)?.code === 'DEADLINE_EXCEEDED'
 }
 
-export function formatLimit(ms: number): string {
+export function formatLimit(ms: number, kind: 'configured' | 'elapsed' = 'elapsed'): string {
   if (!Number.isFinite(ms) || ms < 0) return 'unbounded'
+  if (kind === 'configured') {
+    const unit = ms < 1000 ? 1 : ms < 3_600_000 ? 1000 : 60_000
+    if (ms % unit !== 0) return formatTimeLimit(ms)
+  }
   const wholeMs = Math.round(ms)
   if (wholeMs < 1000) return `${wholeMs}ms`
   const wholeSeconds = Math.round(ms / 1000)

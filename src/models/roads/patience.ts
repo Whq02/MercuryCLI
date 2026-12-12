@@ -1,3 +1,4 @@
+import { formatTimeLimit } from '../../platform/text/format.js'
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { apiTimeoutMsOverride } from '../../platform/environment/envValidation.js'
 import { getInitialSettings } from '../../platform/settings/settings.js'
@@ -89,7 +90,8 @@ export function recoveryBudgetMinutesSetting(): number {
   return currentPatience().numbers.recoveryBudgetMinutes
 }
 
-export function patienceSeconds(ms: number): string {
+export function patienceSeconds(ms: number, kind: 'configured' | 'elapsed' = 'configured'): string {
+  if (kind === 'configured' && ms % (ms < 3_600_000 ? 1000 : 60_000) !== 0) return formatTimeLimit(ms, { space: true })
   const s = Math.max(0, Math.round(ms / 1000))
   if (s < 60) return `${s} s`
   const m = Math.floor(s / 60)

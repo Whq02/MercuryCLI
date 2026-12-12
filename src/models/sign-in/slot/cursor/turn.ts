@@ -1,3 +1,4 @@
+import { formatTimeLimit } from '../../../../platform/text/format.js'
 import type { Message } from '../../../../engine/message-shapes/message.js'
 import { sleep } from '../../../../platform/async/sleep.js'
 import { startTimeout, stopTimeout } from '../../../../platform/async/timers.js'
@@ -121,7 +122,7 @@ export async function* cursorTurn(login: Login, options: CompatStreamOptions, me
   const cut = (inStream: boolean): CompatFault | undefined =>
     appendFault ??
     (silent
-      ? { kind: 'timeout', code: 'idle-timeout', message: `Cursor sent nothing for ${Math.ceil((idleMs ?? 0) / 1000)} s`, retryable: !reader.visible(), ...(inStream ? { inStream: true as const } : {}) }
+      ? { kind: 'timeout', code: 'idle-timeout', message: `Cursor sent nothing for ${formatTimeLimit(idleMs ?? 0, { space: true })}`, retryable: !reader.visible(), ...(inStream ? { inStream: true as const } : {}) }
       : options.signal?.aborted === true
         ? { kind: 'cancelled', code: 'cancelled', message: inStream ? 'cancelled mid-stream' : 'cancelled before Cursor answered', retryable: false }
         : undefined)

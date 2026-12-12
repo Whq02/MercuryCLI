@@ -20,7 +20,7 @@ import {
 import { registerShellRun } from './backgroundRequest.js'
 import { ShellError, errorMessage } from '../../platform/errors/errors.js'
 import { EndTruncatingAccumulator } from '../../platform/text/strings.js'
-import { formatDuration } from '../../platform/text/format.js'
+import { formatTimeLimit } from '../../platform/text/format.js'
 import { recordBashAudit } from '../../daemon/roster/spawnLedger.js'
 import { trackGitOperations } from '../kit/gitOperationTracking.js'
 import { sessionEnvNoticeForResult } from '../kit/sessionEnvNotice.js'
@@ -135,7 +135,7 @@ function shellRunPlan(input: BashToolInput, context: ToolUseContext, cwd: string
   const effectiveTimeout = Math.min(requestedTimeout || getDefaultTimeoutMs(), getMaxTimeoutMs())
   const timeoutClampNotice =
     requestedTimeout !== undefined && requestedTimeout > getMaxTimeoutMs()
-      ? `The timeout asked for (${formatDuration(requestedTimeout)}) is above the cap (${formatDuration(getMaxTimeoutMs())}), so ${formatDuration(getMaxTimeoutMs())} applied; a command that needs longer runs with run_in_background.`
+      ? `The timeout asked for (${formatTimeLimit(requestedTimeout, { whole: 'duration' })}) is above the cap (${formatTimeLimit(getMaxTimeoutMs(), { whole: 'duration' })}), so ${formatTimeLimit(getMaxTimeoutMs(), { whole: 'duration' })} applied; a command that needs longer runs with run_in_background.`
       : undefined
   const firstSubcommand = splitCommandFromRoot(input.command, root)[0]?.trim() ?? input.command.trim()
   const shouldAutoBackground = !BACKGROUND_TASKS_DISABLED && !NEVER_AUTO_BACKGROUND.has(firstCommandWord(firstSubcommand))

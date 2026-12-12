@@ -1,3 +1,4 @@
+import { formatTimeLimit } from '../../platform/text/format.js'
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { recoveryBudgetMinutesSetting } from '../../models/roads/patience.js'
 import { errorHeaders, headerValue, providerRetryMs } from './retryAfter.js'
@@ -174,7 +175,8 @@ export function statedResetWordsOf(message: string): string | undefined {
   return match === null ? undefined : match[1]!.replace(/\s+/g, ' ').trim()
 }
 
-export function retrySeconds(ms: number): string {
+export function retrySeconds(ms: number, kind: 'configured' | 'wait' = 'wait'): string {
+  if (kind === 'configured' && ms % 1000 !== 0) return formatTimeLimit(ms, { space: true })
   const s = Math.max(0, Math.round(ms / 1000))
   if (s < 60) return `${s} s`
   const m = Math.floor(s / 60)
@@ -183,11 +185,11 @@ export function retrySeconds(ms: number): string {
 }
 
 function recoveryBudgetWords(budget: RecoveryBudget): string {
-  return budget.capMs === Infinity ? 'no retry budget' : `${retrySeconds(budget.capMs).replace(/ s$/, 's')} retry budget`
+  return budget.capMs === Infinity ? 'no retry budget' : `${retrySeconds(budget.capMs, 'configured').replace(/ s$/, 's')} retry budget`
 }
 
 function reconnectBudgetWords(capMs: number): string {
-  return capMs === Infinity ? 'no reconnect budget' : `${retrySeconds(capMs).replace(/ s$/, 's')} reconnect budget`
+  return capMs === Infinity ? 'no reconnect budget' : `${retrySeconds(capMs, 'configured').replace(/ s$/, 's')} reconnect budget`
 }
 
 export function outageWaitWords(outage: OutageWaitFacts): string {
@@ -271,7 +273,7 @@ export function retryWaitWords(args: { facts: RecoveryNoticeFacts; honoredMs: nu
   const ladder = `retry ${facts.attempt ?? budget.waits}${facts.of !== undefined && facts.of > 0 ? ` of ${facts.of}` : ''}`
   if (facts.kind === 'recovery') {
     const action = /reissu/i.test(facts.message) ? 'reissuing the stream' : 'one non-streamed answer'
-    const head = `${facts.cause} — ${action}, up to ${retrySeconds(facts.declaredMs)}`
+    const head = `${facts.cause} — ${action}, up to ${retrySeconds(facts.declaredMs, 'configured')}`
     if (honoredMs < facts.declaredMs) return `${head}; the ${words} ends it after ${retrySeconds(honoredMs)}`
     return off ? head : `${head}, within the ${words}`
   }

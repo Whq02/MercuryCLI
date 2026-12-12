@@ -1,6 +1,6 @@
 import stripAnsi from 'strip-ansi'
 import type { ToolResultBlockParam } from '../../engine/message-shapes/wire.js'
-import { formatDuration } from '../../platform/text/format.js'
+import { formatTimeLimit } from '../../platform/text/format.js'
 import { HARD_CAP_MULTIPLIER } from '../../platform/shell/shellProcess.js'
 import { getTaskOutputPath } from '../../engine/task-framework/diskOutput.js'
 import { buildLargeToolResultMessage, buildPersistedPreview, PREVIEW_SIZE_CHARS } from '../../engine/tool-dispatch/toolResultStorage.js'
@@ -43,7 +43,7 @@ function backgroundNoticeFor(output: Out): string {
     return `The operator moved this command to the background as task ${id}; it is still running, and its output arrives as a notification when it completes. Output: ${outputPath}.`
   }
   if (output.timeoutAutoBackgroundedAfterMs) {
-    const deadline = formatDuration(HARD_CAP_MULTIPLIER * output.timeoutAutoBackgroundedAfterMs)
+    const deadline = formatTimeLimit(HARD_CAP_MULTIPLIER * output.timeoutAutoBackgroundedAfterMs, { whole: 'duration' })
     const soFar =
       output.stdout.trim() === ''
         ? `It has printed nothing yet; its output goes to ${outputPath}.`
@@ -55,7 +55,7 @@ function backgroundNoticeFor(output: Out): string {
         : output.backgroundLifetime === 'crewmate'
           ? ' It is stopped when you finish.'
           : ' When it ends, a notice reaches you after your next tool result, or in a new turn once yours is over.'
-    return `Command timed out after ${formatDuration(output.timeoutAutoBackgroundedAfterMs)} and was moved to the background with ID: ${id}; it was not stopped. ${soFar} It is still running under an absolute deadline of ${HARD_CAP_MULTIPLIER}× the timeout (${deadline} from now), after which it will be killed.${stopNow}${until} Next time, pass a larger \`timeout\` if it needs longer, or \`run_in_background\` for a command meant to keep running.`
+    return `Command timed out after ${formatTimeLimit(output.timeoutAutoBackgroundedAfterMs, { whole: 'duration' })} and was moved to the background with ID: ${id}; it was not stopped. ${soFar} It is still running under an absolute deadline of ${HARD_CAP_MULTIPLIER}× the timeout (${deadline} from now), after which it will be killed.${stopNow}${until} Next time, pass a larger \`timeout\` if it needs longer, or \`run_in_background\` for a command meant to keep running.`
   }
   const pid = output.backgroundPid !== undefined ? ` Process id ${output.backgroundPid}.` : ''
   const wait = output.sleepOffered

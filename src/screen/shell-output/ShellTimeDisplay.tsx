@@ -1,6 +1,6 @@
 import React from 'react'
 import { Text } from '../themedRenderer.js'
-import { formatDuration } from '../../platform/text/format.js'
+import { formatDuration, formatTimeLimit } from '../../platform/text/format.js'
 
 export function ShellTimeDisplay({
   elapsedTimeSeconds,
@@ -14,7 +14,7 @@ export function ShellTimeDisplay({
   const elapsedText =
     elapsedTimeSeconds !== undefined ? formatDuration(elapsedTimeSeconds * 1000) : undefined
   const timeoutText =
-    timeoutMs !== undefined ? formatDuration(timeoutMs, { hideTrailingZeros: true }) : undefined
+    timeoutMs !== undefined ? formatTimeLimit(timeoutMs, { whole: 'short' }) : undefined
 
   if (elapsedText !== undefined && timeoutText !== undefined) {
     return (

@@ -1,3 +1,4 @@
+import { formatTimeLimit } from '../../../../platform/text/format.js'
 import type { Message } from '../../../../engine/message-shapes/message.js'
 import { withDeadline } from '../../../../platform/async/deadline.js'
 import { passedOver, passedOverAs } from '../../../../platform/errors/passedOver.js'
@@ -407,7 +408,7 @@ async function* converse(session: Session, idleMs: number): AsyncGenerator<Compa
     } catch (error) {
       return { kind: 'fault', fault: await closedFault(session, error) }
     }
-    if (step === 'idle') return { kind: 'fault', fault: { kind: 'timeout', code: 'idle-timeout', message: `GitLab Duo Agent sent nothing for ${Math.ceil(idleMs / 1000)} s`, retryable: true } }
+    if (step === 'idle') return { kind: 'fault', fault: { kind: 'timeout', code: 'idle-timeout', message: `GitLab Duo Agent sent nothing for ${formatTimeLimit(idleMs, { space: true })}`, retryable: true } }
     if (step.done === true) return { kind: 'fault', fault: { kind: 'truncated-stream', code: 'socket-closed', message: 'GitLab Duo Agent closed the session before the turn finished.', retryable: true } }
     const event = record(parsedText(typeof step.value === 'string' ? step.value : new TextDecoder().decode(step.value)))
     yield* deltas(event, session)

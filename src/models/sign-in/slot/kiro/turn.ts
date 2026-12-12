@@ -1,3 +1,4 @@
+import { formatTimeLimit } from '../../../../platform/text/format.js'
 import type { Message } from '../../../../engine/message-shapes/message.js'
 import { startTimeout, stopTimeout } from '../../../../platform/async/timers.js'
 import { passedOverAs } from '../../../../platform/errors/passedOver.js'
@@ -149,7 +150,7 @@ export async function* kiroTurn(login: Login, region: string, options: CompatStr
   let tokens: Record<string, unknown> | undefined
   const cut = (inStream: boolean): CompatFault | undefined =>
     silent
-      ? { kind: 'timeout', code: 'idle-timeout', message: `Kiro sent nothing for ${Math.ceil((idleMs ?? 0) / 1000)} s`, retryable: !billed && !visible, ...(inStream ? { inStream: true as const } : {}) }
+      ? { kind: 'timeout', code: 'idle-timeout', message: `Kiro sent nothing for ${formatTimeLimit(idleMs ?? 0, { space: true })}`, retryable: !billed && !visible, ...(inStream ? { inStream: true as const } : {}) }
       : options.signal?.aborted === true
         ? { kind: 'cancelled', code: 'cancelled', message: inStream ? 'cancelled mid-stream' : 'cancelled before Kiro answered', retryable: false }
         : undefined

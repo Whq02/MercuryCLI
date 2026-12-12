@@ -35,7 +35,7 @@ export function keptReplyRow(call: CallState, pass: StreamPass, cut: ReturnType<
   const [code, words] = cut !== null
     ? [cut.code, cut.words]
     : pass.streamIdleAborted
-      ? ['idle-timeout', `no data for ${patienceSeconds(silentMs)}`]
+      ? ['idle-timeout', `no data for ${patienceSeconds(silentMs, 'elapsed')}`]
       : ['stream-closed', 'the stream closed before the reply finished']
   if (cut !== null || pass.streamIdleAborted) resetApiConnectionPool()
   logForDebugging(`${cut !== null ? transportCutWords('Anthropic', cut) : `Anthropic: ${words}`} — the part that arrived is kept and the next request continues it on a fresh connection`, { level: 'warn' })

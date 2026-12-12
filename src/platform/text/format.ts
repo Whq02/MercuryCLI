@@ -25,6 +25,17 @@ export function formatSecondsShort(ms: number, options?: { space?: boolean; hide
   return `${options?.hideTrailingZeros ? seconds : seconds.toFixed(1)}${options?.space ? ' ' : ''}s`
 }
 
+export function formatTimeLimit(ms: number, options?: { space?: boolean; whole?: 'duration' | 'short' | 'tenths' | 'minutes' }): string {
+  if (!Number.isFinite(ms) || ms < 0) return 'unbounded'
+  const whole = options?.whole
+  if (whole === 'minutes' && ms % 60_000 === 0) return `${ms / 60_000}m`
+  if (ms % 1000 === 0 && (ms < 86_400_000 || ms % 60_000 === 0)) {
+    if (whole === 'tenths') return formatSecondsShort(ms)
+    if (ms >= 60_000 && (whole === 'duration' || whole === 'short')) return formatDuration(ms, { hideTrailingZeros: whole === 'short' })
+  }
+  return `${ms / 1000}${options?.space ? ' ' : ''}s`
+}
+
 export function formatDuration(
   ms: number,
   options?: { hideTrailingZeros?: boolean; mostSignificantOnly?: boolean },

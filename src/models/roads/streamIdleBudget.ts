@@ -1,3 +1,4 @@
+import { formatTimeLimit } from '../../platform/text/format.js'
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { EMPTY_STREAM_END_MARKER, EMPTY_STREAM_REASON_WORDS, outageCauseWordsOf } from '../../engine/requests/recoveryBudget.js'
 import type { SystemAPIErrorMessage } from '../../engine/message-shapes/message.js'
@@ -211,7 +212,8 @@ export type RequestWaitV1 =
       askAtMs?: number
     }
 
-const seconds = (ms: number): string => {
+const seconds = (ms: number, kind: 'configured' | 'elapsed' = 'elapsed'): string => {
+  if (kind === 'configured' && ms % 1000 !== 0) return formatTimeLimit(ms, { space: true })
   const s = Math.max(1, Math.round(ms / 1000))
   return s < 60 ? `${s} s` : idleSeconds(ms)
 }
@@ -227,8 +229,9 @@ export function requestWaitLine(wait: RequestWaitV1, compact = false, quietMs = 
   }
   if (wait.kind === 'silence') {
     const quiet = `no bytes for ${seconds(wait.silentMs)}`
-    if (compact) return wait.answered ? `${quiet} — the server still answers` : `${quiet} — the server is asked at ${seconds(wait.askAtMs ?? wait.silentMs)}`
-    return wait.answered ? `${quiet} — ${wait.model}'s server still answers` : `${quiet} — ${wait.model}'s server is asked at ${seconds(wait.askAtMs ?? wait.silentMs)}`
+    const askAt = wait.askAtMs === undefined ? seconds(wait.silentMs) : seconds(wait.askAtMs, 'configured')
+    if (compact) return wait.answered ? `${quiet} — the server still answers` : `${quiet} — the server is asked at ${askAt}`
+    return wait.answered ? `${quiet} — ${wait.model}'s server still answers` : `${quiet} — ${wait.model}'s server is asked at ${askAt}`
   }
   const again = wait.attempt > 1 ? ` (attempt ${wait.attempt})` : ''
   if (wait.prefillMs !== undefined) return `reading ${Math.round(wait.promptTokens / 1000)}k tokens of context · ~${streamSilenceDuration(wait.prefillMs)}${again}`
@@ -242,7 +245,7 @@ export function requestWaitLine(wait: RequestWaitV1, compact = false, quietMs = 
     }
     return wait.cold ? `ingesting ${prompt}${again}` : `waiting for the first byte from ${compact ? 'the model' : wait.model}${again}`
   }
-  const giveUp = quietMs >= GIVE_UP_WORDS_AFTER_QUIET_MS ? ` — gives up after ${seconds(wait.budgetMs)}` : ''
+  const giveUp = quietMs >= GIVE_UP_WORDS_AFTER_QUIET_MS ? ` — gives up after ${seconds(wait.budgetMs, 'configured')}` : ''
   if (compact) return `${wait.cold ? 'ingesting prompt' : 'waiting'}${giveUp}${again}`
   return wait.cold
     ? `ingesting a ${kTokens(wait.promptTokens)} prompt on ${wait.model}${giveUp}${again}`
@@ -250,7 +253,7 @@ export function requestWaitLine(wait: RequestWaitV1, compact = false, quietMs = 
 }
 
 export function loadingDeadlineLine(wait: RequestWaitV1 | null): string | null {
-  return wait?.kind === 'first-byte' && wait.phase === 'loading' && wait.promise !== true ? `${requestWaitLine(wait)} — gives up after ${seconds(wait.budgetMs)}` : null
+  return wait?.kind === 'first-byte' && wait.phase === 'loading' && wait.promise !== true ? `${requestWaitLine(wait)} — gives up after ${seconds(wait.budgetMs, 'configured')}` : null
 }
 
 const WAIT_ELAPSED_SUFFIX = / · \d+[sm] so far$/
@@ -320,8 +323,8 @@ export function requestWaitLinePastEstimate(line: string): boolean {
 }
 
 export function firstByteTimeoutLine(wait: Extract<RequestWaitV1, { kind: 'first-byte' }>, elapsedMs?: number): string {
-  const waitedMs = elapsedMs !== undefined && Number.isFinite(elapsedMs) && elapsedMs >= 0 ? elapsedMs : wait.budgetMs
-  return `no first byte from ${wait.model} after ${seconds(waitedMs)} (${
+  const waited = elapsedMs !== undefined && Number.isFinite(elapsedMs) && elapsedMs >= 0 ? seconds(elapsedMs) : seconds(wait.budgetMs, 'configured')
+  return `no first byte from ${wait.model} after ${waited} (${
     wait.cold ? `a ${kTokens(wait.promptTokens)} prompt ingesting uncached` : 'the request was accepted and nothing arrived'
   })`
 }
@@ -417,8 +420,8 @@ export class StreamIdleTimeoutError extends Error {
   }
 }
 
-export function streamIdleFaultWords(idleMs: number): string {
-  const budget = idleMs >= 1000 ? idleSeconds(idleMs) : `${idleMs} ms`
+export function streamIdleFaultWords(idleMs: number, kind: 'configured' | 'elapsed' = 'configured'): string {
+  const budget = idleMs >= 1000 ? seconds(idleMs, kind) : `${idleMs} ms`
   return `no bytes for ${budget} — the stream went quiet (no keep-alive arrived) and the watchdog cut it`
 }
 

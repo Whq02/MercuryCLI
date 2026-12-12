@@ -3,7 +3,7 @@ import type { VerificationStart } from '../verification/verificationState.js'
 import { stat } from 'node:fs/promises'
 
 import { generateTaskId } from '../../engine/tasks/taskBase.js'
-import { formatDuration } from '../text/format.js'
+import { formatTimeLimit } from '../text/format.js'
 import { endProcessTree, type ProcessTreeKillReceipt } from '../processes/processGroup.js'
 import { MAX_TASK_OUTPUT_BYTES, MAX_TASK_OUTPUT_BYTES_DISPLAY } from '../../engine/task-framework/diskOutput.js'
 import { TaskOutput } from '../../engine/task-framework/taskOutput.js'
@@ -95,13 +95,13 @@ function policyNoticeFor(
   }
   if (killedByHardCap) {
     return (
-      `Background command killed: the absolute deadline elapsed (${HARD_CAP_MULTIPLIER}x the original ${formatDuration(timeout)} timeout — auto-backgrounding preserves the task's ` +
+      `Background command killed: the absolute deadline elapsed (${HARD_CAP_MULTIPLIER}x the original ${formatTimeLimit(timeout, { whole: 'duration' })} timeout — auto-backgrounding preserves the task's ` +
       'time bound). For a service-style command that should run indefinitely, background it ' +
       'explicitly instead.'
     )
   }
   if (killedByTimeout) {
-    return `Command timed out after ${formatDuration(timeout)}.`
+    return `Command timed out after ${formatTimeLimit(timeout, { whole: 'duration' })}.`
   }
   return undefined
 }

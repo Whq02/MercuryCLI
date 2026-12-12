@@ -1,6 +1,6 @@
 import { z } from 'zod/v4'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
-import { formatSecondsShort } from '../../platform/text/format.js'
+import { formatTimeLimit } from '../../platform/text/format.js'
 import { ASSISTANT_MESSAGE_ERRORS, type AssistantMessageError } from '../message-shapes/message.js'
 import type { Continue, Terminal } from '../turn-entry/transitions.js'
 import type { TurnCutKind } from '../message-shapes/turnCut.js'
@@ -79,7 +79,7 @@ export const ERROR_CLASSES = [
 export type ErrorClass = (typeof ERROR_CLASSES)[number]
 
 export function secondsWord(ms: number): string {
-  return formatSecondsShort(ms, { hideTrailingZeros: ms % 1000 === 0 })
+  return formatTimeLimit(ms, { whole: 'duration' })
 }
 
 export const HOOK_ENDING_CLASSES = ['cancelled', 'timed_out', 'exit', 'spawn', 'answer'] as const
@@ -644,7 +644,7 @@ export const OUTCOME_SENTENCES: Record<Exclude<OutcomeStatus, 'completed' | 'ref
   interrupted: () => 'Interrupted',
   turn_limit: d => `Reached the maximum number of turns (${d.maxTurns ?? 'configured limit'})`,
   budget_limit: d => `Reached the maximum budget of $${d.maxBudgetUsd ?? 'the configured amount'}`,
-  time_limit: d => `Reached the maximum run time (${d.maxTimeMs !== undefined ? formatLimit(d.maxTimeMs) : 'the configured limit'})`,
+  time_limit: d => `Reached the maximum run time (${d.maxTimeMs !== undefined ? formatLimit(d.maxTimeMs, 'configured') : 'the configured limit'})`,
   schema_unmet: () => 'Valid structured output was not produced within the retry limit',
   loop_stopped: d => d.message ?? 'The loop guard ended the turn: a cycle of tool calls repeated with identical arguments and results',
 }

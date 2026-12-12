@@ -1,3 +1,4 @@
+import { formatTimeLimit } from '../text/format.js'
 import { execFile, type ChildProcess } from 'node:child_process'
 import { registerCleanup } from '../processes/cleanupRegistry.js'
 import { isProofShapeRun, proofShapeReason } from '../../models/roads/privacyLevel.js'
@@ -118,7 +119,7 @@ export function gh(args: string[], opts: GhSpawnOptions = {}): Promise<GhResult>
         resolve({
           state: 'error',
           enoent: code === 'ENOENT' || (exitCode === GH_SPAWN_FAILED_EXIT && /^ENOENT$/m.test(words)),
-          stderr: exitCode === GH_DEADLINE_EXIT ? `${words ? `${words}\n` : ''}gh did not answer within ${Math.round(deadlineMs / 1000)}s and was ended` : words || err.message || '',
+          stderr: exitCode === GH_DEADLINE_EXIT ? `${words ? `${words}\n` : ''}gh did not answer within ${formatTimeLimit(deadlineMs)} and was ended` : words || err.message || '',
         })
         return
       }

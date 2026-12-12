@@ -87,7 +87,7 @@ export async function* executeNonStreamingRequest(
         }
         if (afterSilence && isFirstByteTimeout(error)) {
           throw new Error(
-            `the stream went quiet for ${patienceSeconds(afterSilence.idleMs)} and one non-streamed answer got nothing in ${patienceSeconds(fallbackTimeoutMs)} from ${afterSilence.model} — no keep-alive arrived: a dead connection, or a request the provider parked; the turn was ended`,
+            `the stream went quiet for ${patienceSeconds(afterSilence.idleMs, 'elapsed')} and one non-streamed answer got nothing in ${patienceSeconds(fallbackTimeoutMs)} from ${afterSilence.model} — no keep-alive arrived: a dead connection, or a request the provider parked; the turn was ended`,
           )
         }
         throw error
