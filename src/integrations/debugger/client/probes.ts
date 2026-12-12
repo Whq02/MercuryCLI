@@ -281,7 +281,10 @@ export function netcoredbgInstallHint(platform: string = process.platform): stri
 
 export const KOTLIN_DEBUG_ADAPTER_HINT = 'download the kotlin-debug-adapter release (github.com/fwcd/kotlin-debug-adapter/releases) and put its bin directory on PATH'
 export const ELIXIR_DEBUG_ADAPTER_BINARIES = ['elixir-ls-debugger', 'debug_adapter.sh', 'debug_adapter.bat'] as const
-export const ELIXIR_DEBUG_ADAPTER_HINT = 'brew install elixir-ls (ships elixir-ls-debugger) or unpack the elixir-ls release (debug_adapter.sh) onto PATH'
+export function elixirDebugAdapterHint(platform: string = process.platform): string {
+  if (platform === 'darwin') return 'brew install elixir-ls (ships elixir-ls-debugger) or unpack the elixir-ls release (debug_adapter.sh) onto PATH'
+  return `unpack the elixir-ls release (github.com/elixir-lsp/elixir-ls/releases) and put its folder (${platform === 'win32' ? 'debug_adapter.bat' : 'debug_adapter.sh'}) on PATH`
+}
 
 export function gdbInstallHint(platform: string = process.platform): string {
   return gdbInstallHintWords(platform)

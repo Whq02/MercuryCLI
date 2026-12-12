@@ -7,7 +7,7 @@ import { desktopGrantWords } from '../../integrations/desktop/nativeDriver.js'
 import { desktopClaimFileSnapshot } from '../../integrations/desktop/desktopClaim.js'
 import { desktopSnapshot } from '../../integrations/desktop/desktopSession.js'
 import {
-  ELIXIR_DEBUG_ADAPTER_HINT,
+  elixirDebugAdapterHint,
   KOTLIN_DEBUG_ADAPTER_HINT,
   lldbDapInstallHint,
   mercuryDapEnabled,
@@ -772,7 +772,7 @@ export function dapLaneRecords(): ReadinessRecord[] {
       id: 'lane:dap:elixir',
       label: 'elixir-ls debug adapter (Elixir)',
       binary: 'elixir-ls-debugger',
-      remedy: ELIXIR_DEBUG_ADAPTER_HINT,
+      remedy: elixirDebugAdapterHint(),
     },
   ]
   if (mercuryUnityEnabled()) {

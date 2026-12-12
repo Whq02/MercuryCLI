@@ -13,7 +13,7 @@ import { probeRuff } from '../../src/integrations/lsp/ruffLane.ts'
 import { serverCatalogueRecords } from '../../src/integrations/lsp/serverCatalogue.ts'
 
 const LSP_HINT = 'clangdInstallWords and compileDbRemedy in src/integrations/lsp/clangdLane.ts and ruffInstallWords in src/integrations/lsp/ruffLane.ts choose the words by process.platform'
-const DAP_HINT = 'dapLaneRecords in src/platform/health/readiness.ts takes the debuggers\' words from lldbDapInstallHint and netcoredbgInstallHint in src/integrations/debugger/client/probes.ts, and names the darwin toolchain on macOS alone'
+const DAP_HINT = 'dapLaneRecords in src/platform/health/readiness.ts takes the debuggers\' words from lldbDapInstallHint, netcoredbgInstallHint and elixirDebugAdapterHint in src/integrations/debugger/client/probes.ts, and names the darwin toolchain on macOS alone'
 const CMAKE_HINT = 'cmakeRemedy in src/integrations/ide/cppBuild.ts chooses the words by process.platform'
 const CATALOGUE_HINT = 'the dart entry of SERVER_CATALOGUE in src/integrations/lsp/serverCatalogue.ts gives its Windows words in remedyWin32'
 const SYSTEMS = [
@@ -28,6 +28,7 @@ const SYSTEMS = [
     cmakeLists: 'cmake -B build -G Ninja -DCMAKE_EXPORT_COMPILE_COMMANDS=ON',
     cmake: 'winget install Kitware.CMake',
     dart: 'winget install --id Google.DartSDK -e',
+    elixir: 'debug_adapter.bat',
   },
   {
     platform: 'darwin',
@@ -40,6 +41,7 @@ const SYSTEMS = [
     cmakeLists: 'cmake -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON',
     cmake: 'brew install cmake',
     dart: 'dart.dev/get-dart',
+    elixir: 'brew install elixir-ls',
   },
   {
     platform: 'linux',
@@ -52,6 +54,7 @@ const SYSTEMS = [
     cmakeLists: 'cmake -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON',
     cmake: 'apt install cmake',
     dart: 'dart.dev/get-dart',
+    elixir: 'debug_adapter.sh',
   },
 ] as const
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'install-words-')))
@@ -92,6 +95,8 @@ try {
     const lldbSaid = `${lldb?.detail ?? 'no lldb-dap row'} · source: ${lldb?.source ?? ''}`
     check(`${system.name}: the readiness row for a missing lldb-dap is told the debugger probe's own words for ${system.name}, and nothing of another system`, lldbWords === lldbDapInstallHint(system.platform) && !system.foreign.test(lldbWords), lldbWords, DAP_HINT)
     check(`${system.name}: the readiness row for a missing netcoredbg is told the debugger probe's own words for ${system.name}, and nothing of another system`, dotnetWords === netcoredbgInstallHint(system.platform) && !system.foreign.test(dotnetWords), dotnetWords, DAP_HINT)
+    const elixir = debuggers.find(record => record.id === 'lane:dap:elixir')?.remedy ?? 'no Elixir debug adapter row'
+    check(`${system.name}: the readiness row for a missing Elixir debug adapter is told ${system.elixir}, and nothing of another system`, elixir.includes(system.elixir) && !system.foreign.test(elixir), elixir, DAP_HINT)
     check(`${system.name}: the readiness row for a missing lldb-dap names the darwin toolchain ${system.platform === 'darwin' ? 'it asked' : 'nowhere, since it is not asked here'}`, lldb !== undefined && (system.platform === 'darwin' ? lldb.detail.includes('the darwin toolchain resolver found none') && lldb.source.includes('xcrun') : !/darwin|xcrun/.test(lldbSaid)), lldbSaid, DAP_HINT)
   }
 } finally {

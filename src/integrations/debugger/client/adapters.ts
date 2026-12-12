@@ -15,8 +15,8 @@ import { bundledPythonInterpreter, debugpyVendorRoot } from '../debugpyResolver.
 import { UNITY_ADAPTER_ARM_HINT, UNITY_DAP_ADAPTER_KEY } from '../unityAdapter.js'
 import { BASH_DEBUG_HINT, builtinAdapters, codelldbInstallHint, PHP_DEBUG_HINT } from './builtins.js'
 import {
-  ELIXIR_DEBUG_ADAPTER_HINT,
   adapterPrograms,
+  elixirDebugAdapterHint,
   gdbInstallHint,
   gdbProbePending,
   KOTLIN_DEBUG_ADAPTER_HINT,
@@ -276,7 +276,7 @@ export function dormantBuiltinAdapterHints(read: 'live' | 'memo' = 'live'): Arra
     out.push({ key: 'kotlin', hint: KOTLIN_DEBUG_ADAPTER_HINT })
   }
   if (!('elixir' in table)) {
-    out.push({ key: 'elixir', hint: ELIXIR_DEBUG_ADAPTER_HINT })
+    out.push({ key: 'elixir', hint: elixirDebugAdapterHint() })
   }
   if (!('gdb' in table)) {
     out.push({ key: 'gdb', hint: gdbInstallHint() })

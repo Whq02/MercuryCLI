@@ -43,7 +43,7 @@ export type {
 export {
   darwinDebuggerAuthorisationHint,
   darwinDebuggerAuthorisationHintAsync,
-  ELIXIR_DEBUG_ADAPTER_HINT,
+  elixirDebugAdapterHint,
   gdbProbeFromMemo,
   KOTLIN_DEBUG_ADAPTER_HINT,
   lldbDapInstallHint,

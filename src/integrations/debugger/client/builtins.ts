@@ -20,8 +20,8 @@ import { installedOptionalAdapter, optionalAdapterPlan } from '../optionalAdapte
 import { buildUnityAttachArgs, resolveUnityDebugAdapter, unityEditorHint, UNITY_DAP_ADAPTER_KEY } from '../unityAdapter.js'
 import {
   ELIXIR_DEBUG_ADAPTER_BINARIES,
-  ELIXIR_DEBUG_ADAPTER_HINT,
   adapterPrograms,
+  elixirDebugAdapterHint,
   GDB_DAP_MIN_MAJOR,
   gdbProbeFromMemo,
   KOTLIN_DEBUG_ADAPTER_HINT,
@@ -250,7 +250,7 @@ export function builtinAdapters(read: 'live' | 'memo' = 'live', programs = adapt
       args: [],
       fileTypes: ['.ex', '.exs'],
       rootMarkers: ['mix.exs'],
-      installHint: ELIXIR_DEBUG_ADAPTER_HINT,
+      installHint: elixirDebugAdapterHint(),
     })
   }
   const gdb = read === 'memo' ? gdbProbeFromMemo(programs) : probeGdbDap()
