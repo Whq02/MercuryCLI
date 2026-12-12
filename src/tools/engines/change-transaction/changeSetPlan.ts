@@ -6,6 +6,7 @@ import { detectLineEndingsForString, LOSSY_DECODE_MESSAGE } from '../../../platf
 import { sha256Hex } from '../../../platform/primitives/hash.js'
 import { controlCharacterPathRefusal, expandPath } from '../../../platform/files/path.js'
 import { foldCaseInsensitivePath } from '../../../platform/host-os/paths.js'
+import { exactEditRanges } from '../../../platform/text/editMatching.js'
 import type { OwnerKey } from '../../../engine/run-owner/ownerKey.js'
 import {
   CHANGESET_BOUNDS,
@@ -160,9 +161,8 @@ function placeEdits(
       failures.push(`edit ${i + 1}: ${outcome.message}`)
       return
     }
-    for (let at = body.indexOf(outcome.actual); at !== -1; at = body.indexOf(outcome.actual, at + outcome.actual.length)) {
-      placements.push({ edit: i + 1, at, end: at + outcome.actual.length, replacement: outcome.replacement })
-      if (edit.replace_all !== true) break
+    for (const { at, end } of exactEditRanges(body, outcome.actual, outcome.replacement, edit.replace_all)) {
+      placements.push({ edit: i + 1, at, end, replacement: outcome.replacement })
     }
   })
   placements.sort((a, b) => a.at - b.at || a.edit - b.edit)

@@ -134,7 +134,7 @@ const LOCAL_TOOL_FORMS: Readonly<Record<string, LocalToolForm>> = {
     parameters: {
       file_path: 'Absolute path of the file',
       old_string: 'Exact text to replace, unique unless replace_all',
-      new_string: 'The new text; "" deletes old_string',
+      new_string: 'The new text; "" deletes old_string, including the following line break for nonblank whole lines',
       replace_all: 'Replace every occurrence',
       append: 'Text added on its own line at the end of the file',
     },

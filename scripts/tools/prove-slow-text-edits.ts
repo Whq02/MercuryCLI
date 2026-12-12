@@ -28,18 +28,41 @@ function check(label: string, ok: boolean, detail = ''): void {
 }
 
 {
-  const one = file('one.txt', 'x\n')
-  const every = file('every.txt', 'x\nx')
-  const both = file('both.txt', 'x\nx')
-  const drop = { old_string: 'x', new_string: '' }
-  const all = { ...drop, replace_all: true }
-  const [, [single, repeated, set]] = await toolVerdicts([
-    { calls: [load, read(one), read(every), read(both)] },
-    { calls: rounds => [edit(one, drop), edit(every, all), change([{ ...member(both, rounds[0]![3]!), edits: [all] }])] },
+  const cases = [
+    ['a whole line takes its break', 'a\nb\nc', 'b', 1, 'a\nc'],
+    ['a suffix leaves the next line in place', 'x = 1 // note\ny = 2', ' // note', 1, 'x = 1\ny = 2'],
+    ['a blank line stays when its spaces go', 'alpha\n  \nbeta\n', '  ', 1, 'alpha\n\nbeta\n'],
+    ['adjacent matches share a break once', '\nx\nx\nZ', '\nx', 2, '\nZ'],
+    ['the first line starts after the byte-order mark', '\ufeffx\ny', 'x', 1, '\ufeffy'],
+    ['two whole lines are both removed', 'x\nx', 'x', 2, ''],
+    ['an explicit break takes no second break', 'x\n\ny', 'x\n', 1, '\ny'],
+    ['each occurrence owns its own extent', 'x\nax\nx', 'x', 3, 'a\n'],
+  ] as const
+  const singles = cases.map(([, before], i) => file(`single-${i}.txt`, before))
+  const grouped = cases.map(([, before], i) => file(`grouped-${i}.txt`, before))
+  const drops = cases.map(([, , old_string, count]) => ({ old_string, new_string: '', replace_all: count > 1 }))
+  const [, results] = await toolVerdicts([
+    { calls: [load, ...singles.map(read), ...grouped.map(read)] },
+    { calls: rounds => [
+      ...singles.map((path, i) => edit(path, drops[i]!)),
+      change(grouped.map((path, i) => ({ ...member(path, rounds[0]![1 + singles.length + i]!), edits: [drops[i]!] }))),
+    ] },
   ], settings)
-  check('deleting one character leaves its line ending', !!single && !single.refused && disk(one) === '\n', single?.said)
-  check('replace_all removes both occurrences and reports both', !!repeated?.said.includes('2 occurrences removed') && disk(every) === '\n', repeated?.said)
-  check('ChangeSet deletes the same text as Edit', !!set?.said.includes('anchor: fa:') && disk(both) === '\n', set?.said)
+  const set = results?.[singles.length]
+  cases.forEach(([label, , , count, expected], i) => {
+    const answer = results?.[i]
+    const words = `${count} occurrence${count === 1 ? '' : 's'} removed`
+    check(label, !!answer?.said.includes(words) && disk(singles[i]!) === expected && !!set?.said.includes('verified by reread') && disk(grouped[i]!) === expected, `${answer?.said} ${set?.said}`)
+  })
+}
+
+{
+  const crlf = file('partial-crlf.txt', 'a\r\nb\r\nc\r\nd\r\n')
+  const [[window], [answer]] = await toolVerdicts([
+    { calls: [{ name: 'Read', input: { file_path: crlf, offset: 2, limit: 2 } }] },
+    { calls: [edit(crlf, { old_string: 'b\nc', new_string: '' })] },
+  ], settings)
+  check('a partial read of two CRLF lines covers their deletion in Edit', !!window?.said.includes('ra:') && !!answer?.said.includes('1 occurrence removed') && disk(crlf) === 'a\r\nd\r\n', `${window?.said} ${answer?.said}`)
 }
 
 {

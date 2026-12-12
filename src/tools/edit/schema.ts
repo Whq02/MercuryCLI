@@ -9,7 +9,7 @@ import { semanticBoolean } from '../kit/semanticBoolean.js'
 
 const FILE_PATH_DESCRIPTION = 'The absolute path to the file to modify'
 const OLD_STRING_DESCRIPTION = 'The exact text to replace, sent with new_string; unique in the file unless replace_all'
-const NEW_STRING_DESCRIPTION = 'The text to replace it with; "" deletes old_string'
+const NEW_STRING_DESCRIPTION = 'The text to replace it with; "" deletes old_string, including the following line break for nonblank whole lines'
 const REPLACE_ALL_DESCRIPTION = 'Replace every occurrence of old_string'
 const EXPECTED_ANCHOR_DESCRIPTION =
   'The bare fa:… or ra:… value inside the latest "(anchor: …)" for this file — a Read, or an Edit or Write result — without the wrapper'

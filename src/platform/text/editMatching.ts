@@ -414,12 +414,42 @@ export async function preserveQuoteStyleForFile(
 }
 
 
+export function* exactEditRanges(
+  text: string,
+  oldString: string,
+  newString: string,
+  replaceAll = false,
+): Generator<{ at: number; end: number }> {
+  if (oldString === '') return
+  const removeLines = newString === '' && !oldString.endsWith('\n') && /[^ \t]/.test(oldString)
+  let at = text.indexOf(oldString)
+  while (at !== -1) {
+    let end = at + oldString.length
+    const next = replaceAll ? text.indexOf(oldString, end) : -1
+    if (removeLines && (at === 0 || text[at - 1] === '\n' || (at === 1 && text[0] === '\uFEFF'))) {
+      const width = text[end] === '\n' ? 1 : text.startsWith('\r\n', end) ? 2 : 0
+      if (next === -1 || end + width <= next) end += width
+    }
+    yield { at, end }
+    at = next
+  }
+}
+
 export function applyEditToFile(
   originalContent: string,
   oldString: string,
   newString: string,
   replaceAll: boolean = false,
 ): string {
+  if (newString === '') {
+    let kept = ''
+    let cursor = 0
+    for (const { at, end } of exactEditRanges(originalContent, oldString, newString, replaceAll)) {
+      kept += originalContent.slice(cursor, at)
+      cursor = end
+    }
+    return kept + originalContent.slice(cursor)
+  }
   return replaceAll
     ? originalContent.replaceAll(oldString, () => newString)
     : originalContent.replace(oldString, () => newString)

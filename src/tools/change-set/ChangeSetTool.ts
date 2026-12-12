@@ -47,7 +47,7 @@ const baseShape = () => ({
           .array(
             z.strictObject({
               old_string: z.string().describe('Exact text to replace; unique unless replace_all'),
-              new_string: z.string().describe('Replacement text; "" deletes'),
+              new_string: z.string().describe('Replacement text; "" deletes old_string, including the following line break for nonblank whole lines'),
               replace_all: semanticBoolean(z.boolean().optional()).describe('Replace all occurrences'),
             }),
           )
