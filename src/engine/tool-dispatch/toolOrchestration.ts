@@ -10,7 +10,7 @@ import type { EarlyStarts } from './earlyStarts.js'
 import { ownerFromToolUseContext } from '../run-owner/resolveOwner.js'
 import { parkBeforeTool } from '../loop/pauseGate.js'
 import { randomUUID } from 'node:crypto'
-import { getEffectiveContextWindowSize, getTurnReserveTokens, MANUAL_FOLD_BUFFER_TOKENS } from '../compaction-window/autoFoldWindow.js'
+import { foldWindowLimits } from '../compaction-window/autoFoldWindow.js'
 import { workingWindow } from '../compaction/windowHold.js'
 import { getDefaultFileReadingLimits } from '../../tools/read/call/fileReadLimits.js'
 import { readRequestGauge } from '../run/requestGauge.js'
@@ -91,7 +91,7 @@ function resultCapOf(context: ToolUseContext): number {
 export function windowHoldsNoWholeResult(context: ToolUseContext): boolean {
   const model = context.options.engineModel
   if (typeof model !== 'string' || model === '') return false
-  return getEffectiveContextWindowSize(model) - MANUAL_FOLD_BUFFER_TOKENS - getTurnReserveTokens(model) < resultCapOf(context)
+  return foldWindowLimits(model).foldLine < resultCapOf(context)
 }
 
 export function openResultRoomForRound(roundID: string, assistantMessages: readonly AssistantMessage[], context: ToolUseContext): ResultRoom | null {

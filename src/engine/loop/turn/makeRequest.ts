@@ -378,20 +378,20 @@ async function* holdBlockingLimit(run: RunCtx, state: TurnState, toolUseContext:
     return goOn()
   }
   const headFoldFailed = (folded.consecutiveFailures ?? 0) > (state.autoFoldTracking?.consecutiveFailures ?? 0)
+  const composed = { messages: view, systemPrompt: folded.fullSystemPrompt, tools: fitted.options.tools }
+  const localRefusal = declaredRouteOf(engine) === 'local' ? localPromptFitRefusal(engine, composed) : undefined
+  if (localRefusal !== undefined) {
+    yield emit({ kind: 'notice', message: createAssistantAPIErrorMessage({ content: `${API_ERROR_MESSAGE_PREFIX}: ${localRefusal}`, error: 'invalid_request' }) })
+    return blocked
+  }
   if (calculateTokenWarningState(count, engine, undefined, foldLine).level !== 'blocked') {
     if (headFoldFailed && count >= getBlockingLimit(engine)) holdAt(fitted, engine, count)
     return yield* carryOn()
   }
 
-  const composed = { messages: view, systemPrompt: folded.fullSystemPrompt, tools: fitted.options.tools }
   if (localPromptFits(engine, composed)) {
     logForDebugging(`blocking preempt: the composed request fits ${engine}'s planned window — sent`)
     return goOn()
-  }
-  const localRefusal = localPromptFitRefusal(engine, composed)
-  if (localRefusal !== undefined) {
-    yield emit({ kind: 'notice', message: createAssistantAPIErrorMessage({ content: `${API_ERROR_MESSAGE_PREFIX}: ${localRefusal}`, error: 'invalid_request' }) })
-    return blocked
   }
   if (!overflowLadderArmed(querySource)) {
     if (count < wall) return goOn()

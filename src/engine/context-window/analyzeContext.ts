@@ -9,7 +9,7 @@ import {
   countTokensViaHaikuFallback,
   roughTokenCountEstimation,
 } from '../../models/facts/tokenEstimation.js'
-import { getAutoFoldThreshold, isAutoFoldEnabled, MANUAL_FOLD_BUFFER_TOKENS } from '../compaction-window/autoFoldWindow.js'
+import { foldWindowLimits, isAutoFoldEnabled } from '../compaction-window/autoFoldWindow.js'
 import { pruneMessages } from '../compaction/pruneToolResults.js'
 import { knownFoldLine } from '../compaction/windowHold.js'
 import { getSdkBetas } from '../../boot/process-state/processState.js'
@@ -861,10 +861,11 @@ export async function analyzeContextUsage(
 
   const layoutUsedTokens = Math.max(measuredTokens, totalTokens)
   const autoFoldOn = isAutoFoldEnabled()
-  const autoFoldThreshold = autoFoldOn ? knownFoldLine(model, totalTokens) ?? getAutoFoldThreshold(model) : undefined
+  const limits = foldWindowLimits(model)
+  const autoFoldThreshold = autoFoldOn ? knownFoldLine(model, totalTokens) ?? limits.foldLine : undefined
   const reserveTokens = autoFoldOn
     ? Math.max(0, contextWindow - autoFoldThreshold!)
-    : MANUAL_FOLD_BUFFER_TOKENS
+    : limits.manualReserve
   const reserveName = autoFoldOn ? 'Autocompact buffer' : 'Compact buffer'
   categories.push({
     name: reserveName,

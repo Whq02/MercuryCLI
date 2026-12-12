@@ -6,7 +6,7 @@ import { flagEnabled, flagEnv } from '../../platform/substrate/flagRegistry.js'
 const MIN_AUTO_FOLD_WINDOW = 100_000
 const MAX_AUTO_FOLD_WINDOW = 1_000_000
 const WARNING_THRESHOLD_BUFFER_TOKENS = 20_000
-export const MANUAL_FOLD_BUFFER_TOKENS = 3_000
+const MANUAL_FOLD_BUFFER_TOKENS = 3_000
 const AUTO_FOLD_BUFFER_TOKENS = 20_000
 export const DEFAULT_FOLD_TAIL_TOKENS = 30_000
 export const MIN_FOLD_TAIL_TOKENS = 5_000
@@ -62,36 +62,37 @@ export function getFoldTailTokenBudget(model: string, settingsTail?: number): nu
   return foldTailBudgetAt(resolveAutoFoldWindow(model).window, resolveFoldTailSetting(settingsTail))
 }
 
-function summaryReserveOf(model: string, window: number): number {
-  return Math.min(
-    getModelMaxOutputTokens(model).upperLimit,
-    SUMMARY_OUTPUT_RESERVE_TOKENS,
-    Math.floor(window / SUMMARY_RESERVE_MAX_WINDOW_DIVISOR),
-  )
+export function foldWindowLimits(model: string, window = resolveAutoFoldWindow(model).window, fixedTokens = 0) {
+  const upper = getModelMaxOutputTokens(model).upperLimit
+  const summaryReserve = Math.min(upper, SUMMARY_OUTPUT_RESERVE_TOKENS, Math.floor(window / SUMMARY_RESERVE_MAX_WINDOW_DIVISOR))
+  const eighth = Math.floor(window / 8)
+  const turnReserve = Math.min(upper, AUTO_FOLD_BUFFER_TOKENS, eighth)
+  const manualReserve = Math.min(MANUAL_FOLD_BUFFER_TOKENS, eighth)
+  const effective = window - summaryReserve
+  const override = Number.parseInt(flagEnv('MERCURY_BLOCKING_LIMIT_OVERRIDE') ?? '', 10)
+  const blockingLimit = Number.isFinite(override) && override > 0 ? override : Math.max(1, effective - manualReserve)
+  const pct = pctOverride()
+  const fixedFloor = Math.ceil(Math.max(0, fixedTokens)) + Math.ceil(blockingLimit / 4)
+  const foldLine = pct === undefined
+    ? Math.max(1, blockingLimit - turnReserve, fixedFloor)
+    : Math.min(Math.max(1, Math.floor((effective * pct) / 100)), blockingLimit)
+  return { summaryReserve, turnReserve, manualReserve, effective, blockingLimit, foldLine }
 }
 
 export function getSummaryReserveTokens(model: string): number {
-  return summaryReserveOf(model, resolveAutoFoldWindow(model).window)
-}
-
-function effectiveSizeOf(model: string, window: number): number {
-  return window - summaryReserveOf(model, window)
+  return foldWindowLimits(model).summaryReserve
 }
 
 export function getEffectiveContextWindowSize(model: string, settingsWindow?: number): number {
-  return effectiveSizeOf(model, resolveAutoFoldWindow(model, settingsWindow).window)
-}
-
-function turnReserveOf(model: string, window: number): number {
-  return Math.min(getModelMaxOutputTokens(model).upperLimit, AUTO_FOLD_BUFFER_TOKENS, Math.floor(window / 8))
+  return foldWindowLimits(model, resolveAutoFoldWindow(model, settingsWindow).window).effective
 }
 
 export function getTurnReserveTokens(model: string): number {
-  return turnReserveOf(model, resolveAutoFoldWindow(model).window)
+  return foldWindowLimits(model).turnReserve
 }
 
 export function getAutoFoldThreshold(model: string): number {
-  return autoFoldThreshold(model, 0)
+  return foldWindowLimits(model).foldLine
 }
 
 function pctOverride(): number | undefined {
@@ -107,26 +108,12 @@ export function thresholdOverridden(): boolean {
   return pctOverride() !== undefined
 }
 
-function foldThresholdOf(model: string, window: number, fixedTokens: number): number {
-  const blockingLimit = blockingLimitOf(model, window)
-  const pct = pctOverride()
-  if (pct !== undefined) {
-    return Math.min(Math.max(1, Math.floor((effectiveSizeOf(model, window) * pct) / 100)), blockingLimit)
-  }
-  const fixedFloor = Math.ceil(Math.max(0, fixedTokens)) + Math.ceil(blockingLimit / 4)
-  return Math.max(1, blockingLimit - turnReserveOf(model, window), fixedFloor)
-}
-
-function autoFoldThreshold(model: string, fixedTokens: number): number {
-  return foldThresholdOf(model, resolveAutoFoldWindow(model).window, fixedTokens)
-}
-
 export function getAutoFoldThresholdWithFixed(model: string, fixedTokens: number): number {
-  return autoFoldThreshold(model, fixedTokens)
+  return foldWindowLimits(model, undefined, fixedTokens).foldLine
 }
 
 export function getModelFoldThreshold(model: string, fixedTokens: number): number {
-  return foldThresholdOf(model, modelMaxWindow(model), fixedTokens)
+  return foldWindowLimits(model, modelMaxWindow(model), fixedTokens).foldLine
 }
 
 export function autoFoldDisabledReason(): 'MERCURY_COMPACT=0' | 'MERCURY_AUTO_COMPACT=0' | 'turned off in /config' | null {
@@ -146,22 +133,12 @@ export function foldSettingsText(): string {
   return `auto-compact ${reason === 'turned off in /config' ? reason : `off (${reason})`}; emergency folding remains enabled`
 }
 
-function blockingLimitOf(model: string, window: number): number {
-  let blockingLimit = effectiveSizeOf(model, window) - MANUAL_FOLD_BUFFER_TOKENS
-  const overrideRaw = flagEnv('MERCURY_BLOCKING_LIMIT_OVERRIDE')
-  if (overrideRaw !== undefined && overrideRaw !== '') {
-    const override = Number.parseInt(overrideRaw, 10)
-    if (Number.isFinite(override) && override > 0) blockingLimit = override
-  }
-  return Math.max(1, blockingLimit)
-}
-
 export function getBlockingLimit(model: string, settingsWindow?: number): number {
-  return blockingLimitOf(model, resolveAutoFoldWindow(model, settingsWindow).window)
+  return foldWindowLimits(model, resolveAutoFoldWindow(model, settingsWindow).window).blockingLimit
 }
 
 export function getModelBlockingLimit(model: string): number {
-  return blockingLimitOf(model, modelMaxWindow(model))
+  return foldWindowLimits(model, modelMaxWindow(model)).blockingLimit
 }
 
 export function chosenBelowModel(model: string): boolean {
@@ -171,7 +148,8 @@ export function chosenBelowModel(model: string): boolean {
 export function windowHolding(model: string, tokens: number): { window: number; effective: number; blockingLimit: number; own: boolean } {
   const own = chosenBelowModel(model) && tokens >= getBlockingLimit(model)
   const window = own ? modelMaxWindow(model) : resolveAutoFoldWindow(model).window
-  return { window, effective: effectiveSizeOf(model, window), blockingLimit: blockingLimitOf(model, window), own }
+  const { effective, blockingLimit } = foldWindowLimits(model, window)
+  return { window, effective, blockingLimit, own }
 }
 
 export function blockingLimitAt(model: string, foldLine: number, settingsWindow?: number): number {
@@ -192,7 +170,7 @@ export function calculateTokenWarningState(
   const line = autoEnabled || typeof foldLine === 'number' ? getAutoFoldThreshold(model) : 0
   const lift = typeof foldLine === 'number' ? Math.max(0, foldLine - line) : 0
   const ceiling = carried
-    ? autoEnabled ? getModelFoldThreshold(model, 0) : effectiveSizeOf(model, modelMaxWindow(model))
+    ? autoEnabled ? getModelFoldThreshold(model, 0) : foldWindowLimits(model, modelMaxWindow(model)).effective
     : (autoEnabled ? line : getEffectiveContextWindowSize(model, settingsWindow)) + lift
   const warningThreshold = Math.max(
     ceiling - WARNING_THRESHOLD_BUFFER_TOKENS,

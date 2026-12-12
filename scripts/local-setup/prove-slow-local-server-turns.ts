@@ -6,7 +6,7 @@ import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
-import { builtDist } from '../lib/builtProduct.ts'
+import { builtDist, withLiveRunner } from '../lib/builtProduct.ts'
 import { posixCaptureOrNoteSkip, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
@@ -181,6 +181,22 @@ try {
     check('the turn ends with a sentence that names LM Studio, the model, its 4096-token window, whose instance it is and what to do there', tooSmall.status !== 0 && [`'${FAKE_LMSTUDIO_MODEL}'s served context window (4096 tokens — the window LM Studio serves it at)`, 'Mercury did not load this instance and leaves it as it is', 'in LM Studio, eject the model or load it there with a larger window', 'Mercury loads it itself at a 131072-token window'].every(words => tooSmall.answer.includes(words)), `exit ${tooSmall.status} · answer: ${tooSmall.answer}`)
     check('nothing is unloaded, loaded or sent for it', unloads(small).length === 0 && loads(small).length === 0 && chats(small).length === 0 && held(small) === `${FAKE_LMSTUDIO_MODEL}@4096`, `unloads: ${said(unloads(small))} · loads: ${said(loads(small))} · chats: ${chats(small).length} · LM Studio holds ${held(small)}`)
     await small.close()
+
+    for (const [contextLength, foldLine] of [[4096, 2048], [8192, 4096], [24_000, 12_000], [32_000, 17_000]] as const) {
+      const at = await leg(`fold-${contextLength}`, { loaded: [{ model: FAKE_LMSTUDIO_MODEL, contextLength }] })
+      try {
+        await withLiveRunner(async runner => {
+          await runner.prompt(ASKED)
+          await runner.waitFor('the turn settles', row => row.type === 'outcome', TURN_MS)
+          const facts = await runner.request('session/facts', {}) as { usage?: { context?: { window?: number; compact_at_pct?: number } } }
+          const context = facts.usage?.context
+          const line = Math.round((context?.compact_at_pct ?? 0) * contextLength / 100)
+          check(`the ${contextLength}-token window folds at ${foldLine} tokens`, context?.window === contextLength && line === foldLine, `read ${line} from ${JSON.stringify(context)}`, 'foldWindowLimits in src/engine/compaction-window/autoFoldWindow.ts reserves at most one eighth of this window for a manual fold')
+        }, { argv: ['--model', MODEL], env: { MERCURY_LOCAL_PROBE_TARGETS: `lmstudio=${at.root}`, MERCURY_DISABLE_NONESSENTIAL_TRAFFIC: '1' } })
+      } finally {
+        await at.close()
+      }
+    }
 
     console.log("\nanother program's instance at a window far larger than Mercury would choose")
     const large = await leg('large', { loaded: [{ model: FAKE_LMSTUDIO_MODEL, contextLength: 262_144 }] })

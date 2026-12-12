@@ -101,19 +101,19 @@ function localFitRefusalOf(record: LocalModelRecord, guard: { tokens: number; so
   })
 }
 
+function localCompositionFits(record: LocalModelRecord, window: number, estimate: number): boolean {
+  return lmStudioInstanceIsAnothers(record) ? localWindowFits(window, estimate) : estimate <= window * LOCAL_FIT_TOLERANCE
+}
+
 export function localPromptFitRefusal(model: string, params: LocalEstimateParams): string | undefined {
   const record = localRecordFor(model)
   if (record === undefined) return undefined
   const guard = localGuardWindow(record)
   if (guard === undefined) return undefined
   const toolWire = localToolWireGuess(params.tools, params.messages, model)
-  if (lmStudioInstanceIsAnothers(record)) {
-    const newest = params.messages.slice(Math.max(0, params.messages.findLastIndex(message => message.type === 'user')))
-    if (localWindowFits(guard.tokens, localPreComposeEstimate({ ...params, messages: newest, toolWire, model }))) return undefined
-    return localFitRefusalOf(record, guard, localPreComposeEstimate({ ...params, toolWire, model }), toolWire.schemas)
-  }
-  const fixed = localPreComposeEstimate({ ...params, messages: [], toolWire, model })
-  if (fixed <= guard.tokens * LOCAL_FIT_TOLERANCE) return undefined
+  const newest = lmStudioInstanceIsAnothers(record) ? params.messages.slice(Math.max(0, params.messages.findLastIndex(message => message.type === 'user'))) : []
+  const fixed = localPreComposeEstimate({ ...params, messages: newest, toolWire, model })
+  if (localCompositionFits(record, guard.tokens, fixed)) return undefined
   const estTokens = localPreComposeEstimate({ ...params, toolWire, model })
   return localFitRefusalOf(record, guard, estTokens, toolWire.schemas)
 }
@@ -295,7 +295,7 @@ export function localLaneProfileFor(record: LocalModelRecord): CompatLaneProfile
     requestFitRefusal: ({ estTokens, toolCount }) => {
       const guard = localGuardWindow(record)
       if (guard === undefined) return undefined
-      if (estTokens <= guard.tokens * LOCAL_FIT_TOLERANCE) return undefined
+      if (localCompositionFits(record, guard.tokens, estTokens)) return undefined
       return localFitRefusalOf(record, guard, estTokens, toolCount)
     },
     servedWindowTokens: () => localGuardWindow(record)?.tokens,
