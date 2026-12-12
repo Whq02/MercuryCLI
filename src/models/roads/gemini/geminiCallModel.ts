@@ -14,7 +14,7 @@ import type { CompatStreamEvent } from '../openaicompat/compatChatClient.js'
 import { geminiPlanStreamUrl, streamGeminiContent, type GeminiPlanWire } from './geminiClient.js'
 import { geminiPlanServesClaude, type GeminiTurnItem } from './geminiCodec.js'
 import { geminiAiPlanModel, GEMINI_AI_PLAN_OUTPUT_TOKENS } from './geminiAiPlanModels.js'
-import { geminiRoutedModelWords } from '../../facts/pins/geminiPins.js'
+import { geminiKeyRoute } from '../../facts/pins/geminiPins.js'
 import { noteGeminiAiPlanServed, GEMINI_AI_PLAN_PLANS_URL, geminiAiPlanModelNotServedWords, geminiAiPlanRefusalWords, recordGeminiAiPlanDailyLimit, type GeminiAiPlanRefusal } from './geminiAiPlanRefusals.js'
 import { geminiInteractionsUrl, geminiKeyInteractionsUrl, streamGeminiInteractions } from './geminiInteractionsClient.js'
 import { geminiAiPlanRoad, geminiSearchHints, type GeminiInteractionsTurn } from './geminiInteractionsCodec.js'
@@ -427,18 +427,21 @@ export async function* geminiCallModel(params: CallModelParams): CallModelStream
     yield* compatChatCallModel(geminiLaneProfile, params)
     return
   }
-  const model = compatDispatchModelId(params.options.model)
+  const requested = compatDispatchModelId(params.options.model)
+  const routed = kind === 'api-key' ? geminiKeyRoute(requested) : undefined
+  const model = routed?.id ?? requested
   let bearer: string | undefined
   let status: number | undefined
   let recovery: 'retried' | 'no-new-credential' | undefined
   let wireSaid: string | undefined
   const eligible = geminiKeyInteractionsRoad(model)
   const keyRoad = eligible === undefined ? undefined : { ...eligible, searchHints: geminiSearchHints(params.tools) }
-  const routedWords = kind === 'api-key' && !routedModelsTold.has(model) ? geminiRoutedModelWords(model) : undefined
-  if (routedWords !== undefined) routedModelsTold.add(model)
+  const routedWords = routed && !routedModelsTold.has(requested) ? routed.notice : undefined
+  if (routedWords !== undefined) routedModelsTold.add(requested)
   const nativeUrl = (base: string): string => keyRoad !== undefined ? geminiKeyInteractionsUrl(base) : `${base}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`
   const profile: CompatLaneProfile = {
     ...geminiLaneProfile,
+    wireModelId: () => model,
     ...(routedWords !== undefined ? { leadingNotes: [routedWords] } : {}),
     ...(kind === 'oauth' ? { billingRemedy: GEMINI_ACCOUNT_BILLING_REMEDY } : {}),
     ...(keyRoad !== undefined ? { prefixDiscipline: (wire: { model: string; url: string }) => geminiPrefixDiscipline(wire, keyRoad) } : {}),

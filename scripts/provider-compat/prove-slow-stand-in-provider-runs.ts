@@ -235,8 +235,8 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
     hint: 'a Gemini id that Google routes to another model is priced as that model from the day the routing began, and the person is told once: read routedTo and geminiPriceTierFor in src/models/facts/pins/geminiPins.ts and the key road in src/models/roads/gemini/geminiCallModel.ts',
     async prove(check) {
       const TOKENS = 100_000
-      const today = new Date().toISOString().slice(0, 10)
-      const flash = today >= '2027-01-01' ? 0.9 : 0.45
+      const flash = 0.45
+      const sent: string[] = []
       const ROUTED = [
         { id: 'gemini-2.5-pro', to: 'gemini-3.8-flash', since: '2026-12-01', cost: flash, was: (1.25 + 10) / 10 },
         { id: 'gemini-2.5-flash', to: 'gemini-3.5-flash-lite', since: '2026-12-01', cost: (0.3 + 2.5) / 10, was: (0.3 + 2.5) / 10 },
@@ -244,25 +244,37 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
         { id: 'gemini-3.7-flash', to: 'gemini-3.8-flash', since: '2026-10-08', cost: flash, was: flash },
         { id: 'gemini-4-argon', to: 'gemini-4-carbon', since: '2026-12-15', cost: 2.4, was: 2.4 },
       ]
-      const base = await provider((request, _raw, path) => {
+      const base = await provider((request, raw, path) => {
         if (request.method !== 'POST') return json({ models: [...ROUTED.map(row => row.id), 'gemini-3.8-flash', 'gemini-transcribe-1'].map(id => ({ name: `models/${id}`, displayName: id, inputTokenLimit: 1_048_576, outputTokenLimit: 65_536, supportedGenerationMethods: ['generateContent'] })) })
-        if (path.includes('interactions')) return events(
-          event('step.start', { event_type: 'step.start', index: 0, step: { type: 'model_output', content: [] } }),
-          event('step.delta', { event_type: 'step.delta', index: 0, delta: { type: 'text', text: 'done' } }),
-          event('step.stop', { event_type: 'step.stop', index: 0 }),
-          event('interaction.completed', { event_type: 'interaction.completed', interaction: { id: 'test', model: 'gemini-4-argon', status: 'completed', usage: { total_input_tokens: TOKENS, total_output_tokens: TOKENS } } }),
-        )
+        if (path.includes('interactions')) {
+          sent.push(String(bodyOf(raw).model))
+          return events(
+            event('step.start', { event_type: 'step.start', index: 0, step: { type: 'model_output', content: [] } }),
+            event('step.delta', { event_type: 'step.delta', index: 0, delta: { type: 'text', text: 'done' } }),
+            event('step.stop', { event_type: 'step.stop', index: 0 }),
+            event('interaction.completed', { event_type: 'interaction.completed', interaction: { id: 'test', model: bodyOf(raw).model, status: 'completed', usage: { total_input_tokens: TOKENS, total_output_tokens: TOKENS } } }),
+          )
+        }
         const asked = /\/models\/([^/:]+):streamGenerateContent$/.exec(path)?.[1] ?? ''
+        sent.push(asked)
         return events(sse({ candidates: [{ index: 0, content: { role: 'model', parts: [{ text: `${asked} answers` }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: TOKENS, candidatesTokenCount: TOKENS } }))
       })
-      const asked = async (model: string): Promise<{ exit: number | null; cost: unknown; said: string; stderr: string }> => {
-        const ran = await run(model, ['say which model answers'], { GEMINI_API_KEY: 'AIza-proof-key-gemini-not-real-0000', MERCURY_GEMINI_API_BASE: `${base}/v1beta` })
+      const asked = async (model: string, day: number): Promise<{ exit: number | null; cost: unknown; said: string; stderr: string }> => {
+        sent.length = 0
+        const clock = `Date.now = () => ${day} + Math.floor(performance.now())`
+        const ran = await run(model, ['say which model answers'], { NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(clock)}`, GEMINI_API_KEY: 'AIza-proof-key-gemini-not-real-0000', MERCURY_GEMINI_API_BASE: `${base}/v1beta` })
         return { exit: ran.exit, cost: outcomeOf(ran)?.cost_usd, said: ran.rows.filter(row => row.type === 'text' || row.type === 'notice').map(row => String(row.text ?? '')).join('\n'), stderr: ran.stderr }
       }
       for (const row of ROUTED) {
-        const ran = await asked(row.id)
-        check(`${row.id}: 100,000 tokens in and 100,000 out cost $${row.cost.toFixed(3)}, the rate of ${row.to}${row.was === row.cost ? '' : ` (its own rate gave $${row.was.toFixed(3)})`}`, ran.exit === 0 && typeof ran.cost === 'number' && Math.abs(ran.cost - row.cost) < 0.0005, `exit ${ran.exit}, cost_usd ${JSON.stringify(ran.cost)}; ${ran.stderr.slice(-300)}`)
-        check(`${row.id}: routing is announced only from ${row.since}`, today >= row.since ? ran.said.includes(`Google routes ${row.id} to ${row.to} since ${row.since}`) : !ran.said.includes('Google routes'), ran.said.slice(0, 500))
+        for (const offset of [-1, 0, 1]) {
+          const when = Date.parse(`${row.since}T12:00:00Z`) + offset * 86_400_000
+          const ran = await asked(row.id, when)
+          const id = offset < 0 ? row.id : row.to
+          const rate = offset < 0 ? row.was : row.cost
+          const label = `${row.id} on ${new Date(when).toISOString().slice(0, 10)}`
+          check(`${label} sends ${id} and costs $${rate.toFixed(3)}`, ran.exit === 0 && sent.length > 0 && sent.every(model => model === id) && typeof ran.cost === 'number' && Math.abs(ran.cost - rate) < 0.0005, `${sent.join(', ')} cost ${ran.cost}; ${ran.stderr.slice(-150)}`)
+          check(`${label} tells the person only when Google routes the id`, offset < 0 ? !ran.said.includes('Google routes') : ran.said.includes(`Google routes ${row.id} to ${row.to} since ${row.since}`), ran.said.slice(0, 250))
+        }
       }
       const listed = await fixtureCli([
         { kind: 'tool_use', name: 'Inspect', id: 'list', input: { ref: 'mercury://models' } },
@@ -270,7 +282,7 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
       ], ['run', '--allowed-tools', 'Inspect', '--sovereign', '--format', 'rows', 'list models'], { env: { GEMINI_API_KEY: 'AIza-proof-key-gemini-not-real-0000', MERCURY_GEMINI_API_BASE: `${base}/v1beta` } })
       const page = listed.api.messageRequests().at(-1)?.raw ?? ''
       check('generateContent does not turn a transcription model into a chat model', page.includes('gemini-3.8-flash') && !page.includes('gemini-transcribe-1'))
-      const direct = await asked('gemini-3.8-flash')
+      const direct = await asked('gemini-3.8-flash', Date.parse('2026-12-16T12:00:00Z'))
       check('gemini-3.8-flash named directly carries no such sentence', direct.exit === 0 && !direct.said.includes('Google routes'), direct.said.slice(0, 300))
     },
   },

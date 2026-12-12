@@ -101,10 +101,15 @@ export function geminiPricePin(model: string): GeminiPricePin | undefined {
   return GEMINI_PRICE_PINS.find(p => p.id === lower)
 }
 
-export function geminiRoutedModelWords(model: string, today: string = new Date().toISOString().slice(0, 10)): string | undefined {
-  const routed = geminiPricePin(model)?.routedTo
-  if (routed === undefined || today < routed.effectiveOn) return undefined
-  return `Google routes ${model.trim().toLowerCase()} to ${routed.id} since ${routed.effectiveOn} and bills that model's rates (${GEMINI_DEPRECATIONS_PAGE}); /model ${routed.id} names it directly.`
+function activeRoute(pin: GeminiPricePin | undefined, today: string) {
+  const routed = pin?.routedTo
+  return routed !== undefined && today >= routed.effectiveOn ? routed : undefined
+}
+
+export function geminiKeyRoute(model: string): { id: string; notice: string } | undefined {
+  const routed = activeRoute(geminiPricePin(model), new Date(Date.now()).toISOString().slice(0, 10))
+  if (!routed) return undefined
+  return { id: routed.id, notice: `Google routes ${model.trim().toLowerCase()} to ${routed.id} since ${routed.effectiveOn} and bills that model's rates (${GEMINI_DEPRECATIONS_PAGE}); /model ${routed.id} names it directly.` }
 }
 
 const GEMINI_MODEL_GUIDES = 'https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/guides'
@@ -155,9 +160,10 @@ export function refineGeminiEffortVocabulary(model: string, raw: readonly string
 export function geminiPriceTierFor(
   pin: GeminiPricePin,
   promptTokens: number | undefined,
-  today: string = new Date().toISOString().slice(0, 10),
+  today: string = new Date(Date.now()).toISOString().slice(0, 10),
 ): GeminiPriceTier {
-  const routed = pin.routedTo !== undefined && today >= pin.routedTo.effectiveOn ? geminiPricePin(pin.routedTo.id) : undefined
+  const route = activeRoute(pin, today)
+  const routed = route && geminiPricePin(route.id)
   if (routed !== undefined) return geminiPriceTierFor(routed, promptTokens, today)
   const tierOf = (t: GeminiPriceTier): GeminiPriceTier => ({
     costInPerMtok: t.costInPerMtok,
