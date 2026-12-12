@@ -1,0 +1,248 @@
+import { spawn, type ChildProcessByStdio } from 'node:child_process'
+import { createInterface } from 'node:readline'
+import type { Readable, Writable } from 'node:stream'
+import { subprocessEnv } from '../../platform/processes/subprocessEnv.js'
+import { registerCleanup } from '../../platform/processes/cleanupRegistry.js'
+import { logForDebugging } from '../../platform/logs/debugLog.js'
+import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
+import { passedOver } from '../../platform/errors/passedOver.js'
+import { checkMark } from './companionProof.js'
+import { frameOf, readFromBar, type CompanionLine, type CompanionRest, type FromBar, type ToBar } from './companionWire.js'
+import type { DesktopCompanionLaunch, DesktopDriver, DesktopPoint } from './driver.js'
+
+export const COMPANION_GRACE_MS = 3000
+const COMPANION_KILL_MS = 2000
+
+export type CompanionRefusal = 'seen' | 'unchecked'
+
+export interface CompanionHostNeeds {
+  launch: DesktopCompanionLaunch
+  driver: DesktopDriver
+  rest(): CompanionRest
+  shortcut(): string | null
+  keepRest(rest: CompanionRest): void
+  sendLine(text: string): Promise<boolean>
+  stop(): boolean
+  refused(why: CompanionRefusal): void
+  presence(pid: number | null, editing: boolean): void
+}
+
+type Phase = 'checking-open' | 'checking-private' | 'shown'
+type Answer = 'accepted' | 'refused'
+
+interface Live {
+  child: ChildProcessByStdio<Writable, Readable, null>
+  phase: Phase
+  checks: AbortController
+  answers: Map<number, Promise<Answer>>
+  lastId: number
+  editing: boolean
+  linesSent: string | null
+  work: DesktopPoint | null
+}
+
+export class CompanionHost {
+  private live: Live | null = null
+  private grace: ReturnType<typeof setTimeout> | null = null
+  private refusedHere = false
+  private lines: CompanionLine[] = []
+  private work: DesktopPoint | null = null
+  private readonly unregister: () => void
+
+  constructor(private readonly needs: CompanionHostNeeds) {
+    this.unregister = registerCleanup(async () => {
+      this.end('ended')
+    })
+  }
+
+  hold(active: boolean): void {
+    if (this.refusedHere) return
+    if (active) {
+      this.clearGrace()
+      if (this.live === null) this.start()
+      else this.tell({ type: 'held', active: true })
+      return
+    }
+    if (this.live === null || this.grace !== null) return
+    this.tell({ type: 'held', active: false })
+    this.grace = startTimeout(() => {
+      this.grace = null
+      this.end('close')
+    }, COMPANION_GRACE_MS)
+  }
+
+  setLines(lines: CompanionLine[]): void {
+    this.lines = lines
+    this.sendLines()
+  }
+
+  workAt(point: DesktopPoint): void {
+    this.work = point
+    const live = this.live
+    if (live === null) return
+    if (live.phase === 'shown') this.tell({ type: 'avoid', x: point.x, y: point.y })
+    if (live.work === null) {
+      live.work = point
+      return
+    }
+    void this.follow(live, live.work, point)
+  }
+
+  private async follow(live: Live, from: DesktopPoint, to: DesktopPoint): Promise<void> {
+    const displays = await this.needs.driver.displays()
+    if (!displays.ok || this.live !== live) return
+    const on = (at: DesktopPoint): string | null => displays.value.displays.find(d => at.x >= d.originX && at.x < d.originX + d.width && at.y >= d.originY && at.y < d.originY + d.height)?.id ?? null
+    const was = on(from)
+    const now = on(to)
+    if (was === null || now === null || was === now) return
+    this.restart()
+  }
+
+  restart(): void {
+    if (this.live === null) return
+    this.end('close')
+    this.start()
+  }
+
+  dispose(): void {
+    this.end('ended')
+    this.unregister()
+  }
+
+  private clearGrace(): void {
+    if (this.grace === null) return
+    stopTimeout(this.grace)
+    this.grace = null
+  }
+
+  private start(): void {
+    let child: ChildProcessByStdio<Writable, Readable, null>
+    try {
+      child = spawn(this.needs.launch.command, this.needs.launch.args, { stdio: ['pipe', 'pipe', 'ignore'], env: subprocessEnv({ stripProviderCredentials: true }), windowsHide: true })
+    } catch (error) {
+      logForDebugging(`computer companion: it could not start (${error instanceof Error ? error.message : String(error)})`, { level: 'warn' })
+      return
+    }
+    const live: Live = { child, phase: 'checking-open', checks: new AbortController(), answers: new Map(), lastId: 0, editing: false, linesSent: null, work: this.work }
+    this.live = live
+    child.stdin.on('error', passedOver)
+    child.on('error', error => {
+      logForDebugging(`computer companion: ${error.message}`, { level: 'warn' })
+      this.gone(live)
+    })
+    child.on('exit', () => this.gone(live))
+    createInterface({ input: child.stdout }).on('line', row => {
+      if (this.live !== live) return
+      const frame = readFromBar(row)
+      if ('refused' in frame) {
+        logForDebugging(`computer companion: ${frame.refused} — it is closed`, { level: 'warn' })
+        this.end('close')
+        return
+      }
+      void this.take(live, frame)
+    })
+    if (child.pid !== undefined) this.needs.presence(child.pid, false)
+    const rest = this.needs.rest()
+    const shortcut = this.needs.shortcut()
+    this.tell({ type: 'hello', edge: rest.edge, fraction: rest.fraction, ...(this.work === null ? {} : { work: { x: this.work.x, y: this.work.y } }), ...(shortcut === null ? {} : { shortcut }) })
+  }
+
+  private async take(live: Live, frame: FromBar): Promise<void> {
+    switch (frame.type) {
+      case 'ready':
+        return
+      case 'probe':
+        return this.probe(live, frame.protected, { x: frame.x, y: frame.y })
+      case 'editing':
+        live.editing = frame.active
+        if (live.child.pid !== undefined) this.needs.presence(live.child.pid, frame.active)
+        return
+      case 'send':
+        return this.send(live, frame.id, frame.text)
+      case 'stop':
+        this.tell({ type: 'stopped', applied: live.phase === 'shown' && this.needs.stop() })
+        return
+      case 'rest':
+        this.needs.keepRest({ edge: frame.edge as CompanionRest['edge'], fraction: frame.fraction })
+        return
+    }
+  }
+
+  private async probe(live: Live, protectedPane: boolean, at: DesktopPoint): Promise<void> {
+    if (!protectedPane) {
+      live.phase = 'checking-open'
+      live.linesSent = null
+      const reading = await checkMark(this.needs.driver, at, 'seen', live.checks.signal)
+      if (this.live !== live) return
+      if (reading !== 'seen') return this.refuse('unchecked')
+      live.phase = 'checking-private'
+      this.tell({ type: 'protect' })
+      return
+    }
+    if (live.phase !== 'checking-private') return this.refuse('unchecked')
+    const reading = await checkMark(this.needs.driver, at, 'gone', live.checks.signal)
+    if (this.live !== live) return
+    if (reading !== 'gone') return this.refuse(reading === 'seen' ? 'seen' : 'unchecked')
+    live.phase = 'shown'
+    this.tell({ type: 'show' })
+    this.sendLines()
+  }
+
+  private async send(live: Live, id: number, text: string): Promise<void> {
+    const known = live.answers.get(id)
+    if (known !== undefined) {
+      const answer = await known
+      if (this.live === live) this.tell({ type: answer, id })
+      return
+    }
+    const fresh = live.phase === 'shown' && id > live.lastId
+    if (id > live.lastId) live.lastId = id
+    const answer: Promise<Answer> = fresh ? this.needs.sendLine(text).then(taken => (taken ? 'accepted' : 'refused'), () => 'refused') : Promise.resolve('refused')
+    live.answers.set(id, answer)
+    const settled = await answer
+    if (this.live === live) this.tell({ type: settled, id })
+  }
+
+  private sendLines(): void {
+    const live = this.live
+    if (live?.phase !== 'shown') return
+    const stamp = JSON.stringify(this.lines)
+    if (stamp === live.linesSent) return
+    live.linesSent = stamp
+    this.tell({ type: 'lines', items: this.lines })
+  }
+
+  private refuse(why: CompanionRefusal): void {
+    if (this.refusedHere) return
+    this.refusedHere = true
+    this.end('close')
+    this.needs.refused(why)
+  }
+
+  private tell(message: ToBar): void {
+    const live = this.live
+    if (live === null || live.child.stdin.destroyed) return
+    live.child.stdin.write(frameOf(message))
+  }
+
+  private end(last: 'close' | 'ended'): void {
+    this.clearGrace()
+    const live = this.live
+    if (live === null) return
+    this.tell({ type: last })
+    this.gone(live)
+    live.child.stdin.end()
+    const kill = startTimeout(() => {
+      if (live.child.exitCode === null && live.child.signalCode === null) live.child.kill()
+    }, COMPANION_KILL_MS)
+    kill.unref?.()
+    live.child.once('exit', () => stopTimeout(kill))
+  }
+
+  private gone(live: Live): void {
+    if (this.live !== live) return
+    this.live = null
+    live.checks.abort()
+    this.needs.presence(null, false)
+  }
+}
