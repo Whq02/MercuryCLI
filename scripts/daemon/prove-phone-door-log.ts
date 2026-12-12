@@ -21,6 +21,9 @@ import type { ChatId } from '../../src/daemon/phone-door/wire/directory.ts'
 import { machineFrame, type MachineFrame } from '../../src/daemon/phone-door/wire/frames.ts'
 import type { DeviceId } from '../../src/daemon/phone-door/wire/pairing.ts'
 import { faultText, readJson } from '../../src/daemon/phone-door/wire/shape.ts'
+import { SESSION_VERBS } from '../../src/daemon/runner-wire/sessionVerbs.ts'
+import { runnerArmsOf } from '../../src/daemon/runner/runnerArms.ts'
+import type { RunnerPorts } from '../../src/daemon/runner/runnerPorts.ts'
 import { answerPermissionAsk, holdWorkerAsk } from '../../src/daemon/session-seat/permissionAsks.ts'
 import { seatOf } from '../../src/daemon/session-seat/state.ts'
 import { onSeatPartialRow } from '../../src/daemon/session-seat/stream.ts'
@@ -491,6 +494,28 @@ try {
   replies.push({ ok: true, op: 'sessionControl', outcome: 'applied', detail: 'interrupt concourse-w1' })
   await acts.interrupt(actor.phone, { kind: 'interrupt', op: 'i-2', chat: ASKED, turn: T1 })
   check('a stop the session cut its turn for is answered interrupted, and goes once, under an id made of the phone and its op', answeredWith({ action: 'interrupt', sessionId: ASKING, by: 'phone:actor', turnId: T1, clientOpId: asOnce('i-2') }, 'i-2', { to: 'interrupt', result: { interrupted: true } }), acted())
+
+  const atWork = new AbortController()
+  const runner = { live: { inFlightAbort: atWork as AbortController | null, currentTurnId: null as string | null }, holdsReleased: 0 }
+  const runnerStop = runnerArmsOf({ live: runner.live, driver: { releaseHold: () => void (runner.holdsReleased += 1) }, interruptOutcomes: new Map<string, boolean>(), isConcourseWorker: true } as unknown as RunnerPorts)[SESSION_VERBS.interrupt.runner.name]
+  const stop = (params: { turn_id?: string; op_id?: string }): ReturnType<typeof runnerStop> => runnerStop(params, { id: 0 }, new AbortController().signal)
+  const beforeItsId = await stop({ turn_id: T1, op_id: 'stale-1' })
+  const afterEarly = { aborted: atWork.signal.aborted, holdsReleased: runner.holdsReleased }
+  runner.live.currentTurnId = T2
+  const other = await stop({ turn_id: T1 })
+  const afterOther = { aborted: atWork.signal.aborted, holdsReleased: runner.holdsReleased }
+  const named = await stop({ turn_id: T2 })
+  check(
+    'in the runner, a stop that names a turn already over cuts nothing, whether the turn that began after it has its id yet or not: that turn is not aborted and its hold is not released; the stop that names the turn at work cuts it',
+    j([beforeItsId, afterEarly, other, afterOther]) === j([{ interrupted: false }, { aborted: false, holdsReleased: 0 }, { interrupted: false }, { aborted: false, holdsReleased: 0 }]) && named.interrupted && atWork.signal.aborted && runner.holdsReleased === 1,
+    j({ beforeItsId, afterEarly, other, afterOther, named, aborted: atWork.signal.aborted, holdsReleased: runner.holdsReleased }),
+  )
+  const unnamedTurn = new AbortController()
+  runner.live.inFlightAbort = unnamedTurn
+  runner.live.currentTurnId = null
+  const releasedBefore = runner.holdsReleased
+  const unnamed = await stop({})
+  check('a stop that names no turn, as the terminal\'s, cuts the turn at work before it has its id', unnamed.interrupted && unnamedTurn.signal.aborted && runner.holdsReleased === releasedBefore + 1, j({ unnamed, aborted: unnamedTurn.signal.aborted, released: runner.holdsReleased - releasedBefore }))
 
   const suggested: PermissionUpdate = { type: 'addRules', rules: [{ toolName: 'Write', ruleContent: '/tmp/**' }], behavior: 'allow', destination: 'session' }
   const QUESTIONS = { questions: [{ id: 'q-db', question: 'Which database?', header: 'Database', options: [{ label: 'SQLite', description: 'One file' }, { label: 'Postgres', description: 'A server' }], multiSelect: false }, { question: 'Which checks?', header: 'Checks', options: [{ label: 'Lint', description: 'Style' }, { label: 'Tests', description: 'The fast tier' }], multiSelect: true }] }

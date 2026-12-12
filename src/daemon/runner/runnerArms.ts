@@ -46,7 +46,7 @@ export function runnerArmsOf(ports: RunnerPorts): RunnerArms {
     },
     [SESSION_VERBS.interrupt.runner.name]: params => {
       if (params.op_id !== undefined && interruptOutcomes.has(params.op_id)) return { interrupted: interruptOutcomes.get(params.op_id)! }
-      if (params.turn_id !== undefined && live.currentTurnId !== null && params.turn_id !== live.currentTurnId) return { interrupted: false }
+      if (params.turn_id !== undefined && params.turn_id !== live.currentTurnId) return { interrupted: false }
       const interrupted = live.inFlightAbort !== null
       if (params.op_id !== undefined) {
         interruptOutcomes.set(params.op_id, interrupted)
