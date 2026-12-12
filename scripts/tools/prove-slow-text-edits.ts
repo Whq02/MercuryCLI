@@ -132,5 +132,18 @@ function check(label: string, ok: boolean, detail = ''): void {
   check('a whole read still covers Write after two edits', !!first?.said.includes('1 occurrence replaced') && !!second?.said.includes('1 occurrence replaced') && !!allowed && !allowed.refused && disk(whole) === 'done\n', `${first?.said} ${second?.said} ${allowed?.said}`)
 }
 
+{
+  const blank = file('empty-lines.txt', '\r\n\n')
+  const match = file('exact.txt', 'a\r\n\na\r\n')
+  const repeated = file('same.txt', 'a\r\na\n')
+  const hunks = [{ lines: '1', replace: '' }]
+  const [, [edited, preview], [answer]] = await toolVerdicts([
+    { calls: [load, read(blank), read(match), read(repeated)] },
+    { calls: rounds => [edit(blank, { ...member(blank, rounds[0]![1]!), hunks }), change([{ ...member(match, rounds[0]![2]!), edits: [{ old_string: 'a\n', new_string: '', replace_all: true }] }, { ...member(repeated, rounds[0]![3]!), hunks }], 'preview')] },
+    { calls: rounds => [{ name: 'ChangeSet', input: { op: 'apply', plan_id: /cs-[a-f0-9]+/.exec(rounds[1]![1]!.said)?.[0] ?? '' } }] },
+  ], settings)
+  check('mixed line endings stay with the addressed rows through Edit and a reviewed set', !edited?.refused && !!answer?.said.includes('verified by reread') && disk(blank) === '\n' && disk(match) === '\n' && disk(repeated) === 'a\n', `${edited?.said} ${preview?.said} ${answer?.said}`)
+}
+
 console.log(`text edits: ${failures} failed`)
 process.exit(failures ? 1 : 0)

@@ -27,7 +27,6 @@ import {
   formatChangeSetRefusal,
   freeDestination,
   planChangeSet,
-  plannedDiskBytes,
   stillPlannedFile,
 } from '../engines/change-transaction/changeSetPlan.js'
 import { sha256Hex } from '../../platform/primitives/hash.js'
@@ -288,10 +287,7 @@ function rederiveBytes(plan: ChangeSetPlan): { bytes: Map<string, ChangeSetTarge
     bytes.set(t.canonicalPath, {
       canonicalPath: t.canonicalPath,
       originalBytes: raw,
-      plannedBytes:
-        t.fileOp === 'delete'
-          ? Buffer.alloc(0)
-          : plannedDiskBytes(t.plannedContent, t.encoding, t.lineEndings, raw.toString(t.encoding)),
+      plannedBytes: Buffer.from(t.diskContent ?? t.plannedContent, t.encoding),
     })
   }
   if (stalePaths.length > 0) return { stalePaths }

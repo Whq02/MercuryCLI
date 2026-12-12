@@ -81,6 +81,7 @@ export interface ChangeSetTargetPlan {
   mode: number
   hunkSpans: HunkSpan[]
   plannedContent: string
+  diskContent?: string
   diff: BoundedDiff
   changed: boolean
   fileOp?: 'create' | 'delete' | 'move'

@@ -3,6 +3,7 @@ export {
   countLines,
   editHunksEnabled,
   formatHunkOutcomes,
+  hunkEndingChanges,
   hunksToEdits,
   planApplyRegions,
   planHunks,

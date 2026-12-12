@@ -183,14 +183,53 @@ function linesWithEndings(text: string): string[] {
   return lines
 }
 
+export type EndingChange = { start: number; removed: number; added: number }
+
+export function* exactEndingChanges(
+  text: string,
+  placements: Iterable<{ at: number; end: number; replacement: string }>,
+): Generator<EndingChange> {
+  let cursor = 0
+  let start = 0
+  for (const { at, end, replacement } of placements) {
+    const removed = text.slice(at, end).split('\n').length - 1
+    const added = replacement.split('\n').length - 1
+    if (removed === added) continue
+    start += text.slice(cursor, at).split('\n').length - 1
+    yield { start, removed, added }
+    start += removed
+    cursor = end
+  }
+}
 export function preserveUntouchedLineEndings(
   raw: string,
   updated: string,
   majority: LineEndingType,
+  changes?: Iterable<EndingChange>,
 ): string {
   if (majority === 'LF' && !raw.includes('\r\n')) return updated
   const rawLines = linesWithEndings(raw)
   const updatedLines = linesWithEndings(updated)
+  const styled = (line: string, own = ''): string => {
+    const ending = own.endsWith('\r\n') ? 'CRLF' : own.endsWith('\n') ? 'LF' : majority
+    return ending === 'CRLF' ? line.replace(/\n$/, '\r\n') : line
+  }
+  if (changes !== undefined) {
+    let old = 0
+    let next = 0
+    for (const { start, removed, added } of changes) {
+      while (old < start && next < updatedLines.length) {
+        updatedLines[next] = styled(updatedLines[next]!, rawLines[old++])
+        next++
+      }
+      for (let i = 0; i < added && next < updatedLines.length; i++, next++) {
+        updatedLines[next] = styled(updatedLines[next]!, removed === added ? rawLines[old + i] : undefined)
+      }
+      old = start + removed
+    }
+    for (; next < updatedLines.length; next++) updatedLines[next] = styled(updatedLines[next]!, rawLines[old++])
+    return updatedLines.join('')
+  }
   const normalize = (line: string): string => line.replace(/\r\n$/, '\n')
   let top = 0
   while (
@@ -213,11 +252,7 @@ export function preserveUntouchedLineEndings(
   const rawMiddle = rawLines.slice(top, bottomRaw + 1)
   const updatedMiddle = updatedLines.slice(top, bottomUpdated + 1)
   const owner = alignReplacedLines(rawMiddle.map(normalize), updatedMiddle)
-  const middleStyled = updatedMiddle.map((line, index) => {
-    const own = owner[index] === -1 ? '' : (rawMiddle[owner[index] as number] as string)
-    const ending = own.endsWith('\r\n') ? 'CRLF' : own.endsWith('\n') ? 'LF' : majority
-    return ending === 'CRLF' ? line.replace(/\n$/, '\r\n') : line
-  })
+  const middleStyled = updatedMiddle.map((line, index) => styled(line, rawMiddle[owner[index]!]))
   return [
     ...rawLines.slice(0, top),
     ...middleStyled,

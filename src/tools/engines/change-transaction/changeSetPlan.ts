@@ -1,7 +1,7 @@
 
 import { lstatSync, readFileSync, realpathSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
-import { preserveUntouchedLineEndings } from '../../../platform/files/file.js'
+import { exactEndingChanges, preserveUntouchedLineEndings } from '../../../platform/files/file.js'
 import { detectLineEndingsForString, LOSSY_DECODE_MESSAGE } from '../../../platform/files/syncFileRead.js'
 import { sha256Hex } from '../../../platform/primitives/hash.js'
 import { controlCharacterPathRefusal, expandPath } from '../../../platform/files/path.js'
@@ -22,7 +22,7 @@ import {
   type ExactEditOutcome,
 } from './changeSetContracts.js'
 import { buildDiffHunks } from './diffBudget.js'
-import { applyHunks, countLines, planHunks, type EditHunkInput, type HunkSpan } from './hunks.js'
+import { applyHunks, countLines, hunkEndingChanges, planHunks, type EditHunkInput, type HunkSpan } from './hunks.js'
 import { checkAnchor, mintFileAnchor, normalizeForAnchor } from './snapshotAnchor.js'
 import { relocateStaleHunksFromRing } from './stalePatchRecovery.js'
 
@@ -83,22 +83,6 @@ export function freeDestination(requested: string): string | null {
     parent = dirname(parent)
   }
   return join(realpathSync(parent), ...parts)
-}
-
-export function plannedDiskBytes(
-  plannedContent: string,
-  encoding: BufferEncoding,
-  lineEndings: 'CRLF' | 'LF',
-  rawText?: string,
-): Buffer {
-  if (rawText !== undefined) {
-    return Buffer.from(preserveUntouchedLineEndings(rawText, plannedContent, lineEndings), encoding)
-  }
-  let out = plannedContent
-  if (lineEndings === 'CRLF') {
-    out = plannedContent.replaceAll('\r\n', '\n').split('\n').join('\r\n')
-  }
-  return Buffer.from(out, encoding)
 }
 
 function refusal(
@@ -625,8 +609,10 @@ export function planChangeSet(
         continue
       }
     }
-    const plannedBytes =
-      memberOp === 'delete' ? Buffer.alloc(0) : plannedDiskBytes(plannedContent, encoding, lineEndings, rawText)
+    const diskContent = preserveUntouchedLineEndings(rawText, plannedContent, lineEndings,
+      placed === null ? hunkEndingChanges(hunkSpans) : exactEndingChanges(body, placed.placements),
+    )
+    const plannedBytes = Buffer.from(diskContent, encoding)
     stagedBytes += raw.length + plannedBytes.length
     if (stagedBytes > CHANGESET_BOUNDS.maxStagedBytes) return sizeRefusal(member.file_path)
 
@@ -645,6 +631,7 @@ export function planChangeSet(
       mode,
       hunkSpans,
       plannedContent,
+      ...(diskContent !== plannedContent && { diskContent }),
       diff: { hunks: [], omittedHunks: 0, added: 0, removed: 0 },
       changed: memberOp !== 'edit' || plannedContent !== content,
       ...(memberOp !== 'edit' ? { fileOp: memberOp } : {}),

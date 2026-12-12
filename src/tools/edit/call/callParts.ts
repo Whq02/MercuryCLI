@@ -1,5 +1,5 @@
 import type { ToolUseContext } from '../../kit/tool.js'
-import { applyHunks, formatHunkOutcomes, planApplyRegions, planHunks, spanText, type EditHunkInput } from '../../engines/change-transaction/hunks.js'
+import { applyHunks, formatHunkOutcomes, hunkEndingChanges, planApplyRegions, planHunks, spanText, type EditHunkInput } from '../../engines/change-transaction/hunks.js'
 import { fileGeneration } from '../../engines/change-transaction/seenLines.js'
 import {
   recordNoChangeOutcome,
@@ -94,7 +94,7 @@ export function hunksEdit(freshContent: string, effectiveHunks: EditHunkInput[] 
         })
   const hunkTotal = (effectiveHunks as EditHunkInput[]).length
   what = `${hunkTotal} ${plural(hunkTotal, 'hunk')} applied`
-  return { updatedFile, patch, reportedOldString, reportedNewString, freshLineAnchors, what }
+  return { updatedFile, patch, reportedOldString, reportedNewString, freshLineAnchors, what, endingChanges: hunkEndingChanges(plan.spans) }
 }
 
 export function appendSectionEdit(freshContent: string, input: FileEditInput, mode: EditMode, expandedPath: string) {
@@ -131,7 +131,7 @@ export function appendSectionEdit(freshContent: string, input: FileEditInput, mo
       : hasText(input.append)
         ? `appended inside section "${sectionHeadingOf(input.section ?? '')}"`
         : `section "${sectionHeadingOf(input.section ?? '')}" replaced`
-  return { updatedFile, patch, reportedOldString, reportedNewString, what }
+  return { updatedFile, patch, reportedOldString, reportedNewString, what, endingChanges: 'endingChange' in planned ? [planned.endingChange] : undefined }
 }
 
 export function carriageReturnEdit(rawBefore: string, freshContent: string, input: FileEditInput, expandedPath: string) {

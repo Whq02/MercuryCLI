@@ -432,6 +432,12 @@ export function deletionEnd(text: string, at: number, end: number, next: number)
   return /[^ \t]/.test(text.slice(at, end)) ? end + width : end
 }
 
+export function* singleEditPlacements(text: string, match: string, replacement: string, replaceAll = false) {
+  for (const { at, end, next } of exactEditHits(text, match, replaceAll)) {
+    yield { at, end: replacement === '' ? deletionEnd(text, at, end, next) : end, replacement }
+  }
+}
+
 export function applyEditToFile(
   originalContent: string,
   oldString: string,
@@ -441,9 +447,9 @@ export function applyEditToFile(
   if (newString === '') {
     let kept = ''
     let cursor = 0
-    for (const { at, end, next } of exactEditHits(originalContent, oldString, replaceAll)) {
+    for (const { at, end } of singleEditPlacements(originalContent, oldString, newString, replaceAll)) {
       kept += originalContent.slice(cursor, at)
-      cursor = deletionEnd(originalContent, at, end, next)
+      cursor = end
     }
     return kept + originalContent.slice(cursor)
   }

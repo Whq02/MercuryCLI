@@ -183,6 +183,14 @@ function replacementLines(replace: string): string[] {
   return body.split('\n')
 }
 
+export function hunkEndingChanges(spans: readonly HunkSpan[]) {
+  return spans.map(span => ({
+    start: span.insert === 'after' ? span.end : span.start - 1,
+    removed: span.insert ? 0 : span.end - span.start + 1,
+    added: replacementLines(span.replace).length,
+  }))
+}
+
 export function applyHunks(content: string, plan: Extract<HunkPlan, { ok: true }>): string {
   const hadTrailingNL = content.endsWith('\n')
   const lines = content === '' ? [] : content.split('\n')

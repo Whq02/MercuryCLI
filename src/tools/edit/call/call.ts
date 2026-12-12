@@ -13,7 +13,7 @@ import { isRemotePath, markRemoteRead } from '../../../platform/remote-file-targ
 import { countLinesChanged } from '../../../platform/text/diff.js'
 import { isEnvTruthy } from '../../../platform/environment/envUtils.js'
 import { isENOENT } from '../../../platform/errors/errors.js'
-import { getFileModificationTime, preserveUntouchedLineEndings, writeTextContent } from '../../../platform/files/file.js'
+import { exactEndingChanges, getFileModificationTime, preserveUntouchedLineEndings, writeTextContent, type EndingChange } from '../../../platform/files/file.js'
 import { fileHistoryEnabled, fileHistoryTrackEdit } from '../../engines/change-transaction/fileHistory.js'
 import { noteFileTouched } from '../../../sessions/mneme/lineageSession.js'
 import { LOSSY_DECODE_MESSAGE, readFileSyncWithMetadata, type LineEndingType } from '../../../platform/files/syncFileRead.js'
@@ -28,7 +28,7 @@ import { EDIT_TOOL_NAME } from '../../kit/names/edit.js'
 import { modifiedSinceReadMessage } from '../otherSession.js'
 import type { FileEditInput } from '../schema.js'
 import { EditTool } from '../EditTool.js'
-import { findActualString, getPatchForEdit, preserveQuoteStyleForFile } from './editMatching.js'
+import { findActualString, getPatchForEdit, preserveQuoteStyleForFile, singleEditPlacements } from './editMatching.js'
 import { buildEditedLines } from '../editResult.js'
 import type { getPatchFromContents } from '../../../platform/text/diff.js'
 import { ONE_GIB, type FarHeld, type Output, tooLargeToEdit, patchLineCounts, hasText, hunksInUse, editMode, attemptStaleHunkRecovery, splitLeadingBom } from './fileFacts.js'
@@ -186,11 +186,12 @@ export const editCall: ToolCall<FileEditInput, Output> = async (input, context, 
   let freshLineAnchors: string | undefined
   let what: string
   let occurrences: number | undefined
+  let endingChanges: Iterable<EndingChange> | undefined
   let rawUpdated: string | null = null
   if (usingHunks) {
-    ({ updatedFile, patch, reportedOldString, reportedNewString, freshLineAnchors, what } = hunksEdit(freshContent, effectiveHunks, effectiveAnchor, expandedPath))
+    ({ updatedFile, patch, endingChanges, reportedOldString, reportedNewString, freshLineAnchors, what } = hunksEdit(freshContent, effectiveHunks, effectiveAnchor, expandedPath))
   } else if (mode === 'append' || mode === 'section') {
-    ({ updatedFile, patch, reportedOldString, reportedNewString, what } = appendSectionEdit(freshContent, input, mode, expandedPath))
+    ({ updatedFile, patch, endingChanges, reportedOldString, reportedNewString, what } = appendSectionEdit(freshContent, input, mode, expandedPath))
   } else if (fileExists && (input.old_string ?? '') !== '' && input.old_string !== input.new_string && (input.old_string ?? '').replaceAll('\r', '') === (input.new_string ?? '').replaceAll('\r', '') && rawBefore.includes(input.old_string ?? '')) {
     ({ rawUpdated, updatedFile, patch, reportedOldString, reportedNewString, occurrences, what } = carriageReturnEdit(rawBefore, freshContent, input, expandedPath))
   } else {
@@ -205,6 +206,7 @@ export const editCall: ToolCall<FileEditInput, Output> = async (input, context, 
       newString: preserved,
       replaceAll: input.replace_all,
     })
+    endingChanges = exactEndingChanges(freshContent, singleEditPlacements(freshContent, actualOldString, preserved, input.replace_all))
     updatedFile = result.updatedFile
     patch = result.patch
     reportedOldString = oldString
@@ -231,7 +233,7 @@ export const editCall: ToolCall<FileEditInput, Output> = async (input, context, 
   }
 
   const reconciled = rawUpdated ?? (fileExists
-    ? preserveUntouchedLineEndings(rawBefore, updatedFile, lineEndings)
+    ? preserveUntouchedLineEndings(rawBefore, updatedFile, lineEndings, endingChanges)
     : updatedFile)
   const owner = ownerFromToolUseContext(context)
   const cutsBeforeWrite = columnCutsOf(owner, expandedPath, fileGeneration(expandedPath))

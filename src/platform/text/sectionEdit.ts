@@ -1,7 +1,8 @@
+import type { EndingChange } from '../files/file.js'
 import { straightenQuotes } from './curlyQuotes.js'
 
 type SectionPlan =
-  | { ok: true; updated: string; start: number; end: number; sectionText: string }
+  | { ok: true; updated: string; start: number; end: number; sectionText: string; endingChange: EndingChange }
   | { ok: false; message: string }
 
 const HEADING = /^ {0,3}(#{1,6})(?:[\t ]+|$)/
@@ -89,14 +90,18 @@ export function planSectionEdit(
     const body = text.endsWith('\n') ? text.slice(0, -1) : text
     return body.split('\n')
   }
+  const additions = bodyLines('replace' in op ? op.replace : op.append)
+  const endingChange = { start: found.start - 1, removed: found.end - found.start + 1, added: additions.length }
   if ('replace' in op) {
-    lines.splice(found.start - 1, found.end - found.start + 1, ...bodyLines(op.replace))
+    lines.splice(endingChange.start, endingChange.removed, ...additions)
   } else {
     if (op.append === '') return { ok: false, message: 'append is empty — there is nothing to add to the section' }
     let last = found.end
     while (last > found.start && lines[last - 1]!.trim() === '') last--
-    lines.splice(last, 0, ...bodyLines(op.append))
+    endingChange.start = last
+    endingChange.removed = 0
+    lines.splice(last, 0, ...additions)
   }
   const updated = lines.length === 0 ? '' : lines.join('\n') + (hadTrailingNL ? '\n' : '')
-  return { ok: true, updated, start: found.start, end: found.end, sectionText }
+  return { ok: true, updated, start: found.start, end: found.end, sectionText, endingChange }
 }
