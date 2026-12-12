@@ -33,6 +33,7 @@ export type LSPServerInstance = {
   stop(): Promise<LSPStopResult | undefined>
   restart(): Promise<LSPStopResult | undefined>
   isHealthy(): boolean
+  waitForIndex?(): Promise<void>
   sendRequest<T = unknown>(method: string, params: unknown): Promise<T>
   sendNotification(method: string, params: unknown): Promise<void>
   onNotification(method: string, handler: (params: unknown) => void): void
@@ -422,6 +423,7 @@ export function createLSPServerInstance(name: string, config: ScopedLspServerCon
     stop,
     restart,
     isHealthy,
+    waitForIndex: () => rustReady ? waitWithCallerAbort(rustReady) : Promise.resolve(),
     async sendRequest<T>(method: string, params: unknown) {
       if (rustReady && (method === 'textDocument/codeAction' || method === 'textDocument/rename')) {
         await withDeadline(rustReady, config.startupTimeout ?? 30_000, () => {

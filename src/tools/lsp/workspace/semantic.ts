@@ -66,6 +66,14 @@ export async function semanticReach(graph: Graph, files: string[], position: Pos
         if (signal.aborted || symbols >= 24) throw new Error('symbol or time limit')
         if (!server || !manager) throw new Error(remedyForUnclaimedExtension(extname(file), graph.root))
         await syncFileFromDisk(manager, file, context)
+        try {
+          await server.waitForIndex?.()
+        } catch (error) {
+          scope.signal.throwIfAborted()
+          if (!signal.aborted) throw error
+          gaps.add(`${name}: ${server.name} was still indexing; uses were not read`)
+          continue
+        }
         const textDocument = { uri: pathToFileURL(file).href }
         const positions = position ? [position] : declarationPositions(await manager.sendRequest<(DocumentSymbol | SymbolInformation)[]>(file, 'textDocument/documentSymbol', { textDocument }) ?? [])
         if (!positions.length) throw new Error('no declaration positions returned')

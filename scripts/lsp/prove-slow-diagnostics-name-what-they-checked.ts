@@ -313,6 +313,18 @@ try {
   check('a go.work test import without a require selects the consumer package', cross.includes('example.org/client') && cross.includes('client/n_test.go') && cross.includes('go test .'), cross)
   check('uv dependencies and src imports select the exact Python test', cross.includes('py-client') && cross.includes('python -m pytest ./tests/test_invoice.py'), cross)
   check('literal CMake linkage reaches the matching CTest selection and says what it cannot see', cross.includes('invoice') && cross.includes('ctest -R') && cross.includes('totals') && cross.includes('literal CMake'), cross)
+  if (Bun.which('rust-analyzer') && Bun.which('cargo')) {
+    put('crates/service/src/lib.rs', 'pub fn invoice() -> i32 { base::value() }\n')
+    put('rust-analyzer.toml', 'cachePriming.enable = false\n')
+    put('rust-project.json', JSON.stringify({ crates: [
+      { display_name: 'base', root_module: 'crates/base/src/lib.rs', edition: '2021', deps: [], cfg: [] },
+      { display_name: 'service', root_module: 'crates/service/src/lib.rs', edition: '2021', deps: [{ crate: 0, name: 'base' }], cfg: [] },
+    ] }))
+    const question = impact({ filePath: rustSource, line: 1, character: 8 })
+    const [, [cold], [warm]] = await toolVerdicts([{ calls: [search] }, { calls: [question] }, { calls: [question] }], { cwd: repo, argv: ['--sovereign', '--block-tools', 'Bash'], env: checkEnv })
+    const sawCall = (text = ''): boolean => text.includes('caller invoice') && text.includes('crates/service/src/lib.rs:1:') && text.includes('1 dependent package(s), 0 not read')
+    check('the first and next Rust impact reads both reach the caller in another crate', sawCall(cold?.said) && sawCall(warm?.said), `${cold?.said}\n${warm?.said}`)
+  } else noteProofSkip('workspace-diagnostics', 'rust-analyzer or cargo is absent; Rust impact is not driven')
   const marker = join(scratch, 'reader.pid')
   const hold = join(scratch, 'hold')
   const shim = join(scratch, 'observed-typescript.cjs')
