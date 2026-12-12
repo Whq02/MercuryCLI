@@ -129,11 +129,12 @@ export async function readTextLane(
     if (outline !== null) outlineBody = outlineThrough(outline, lineOffset + shown.count)
   }
 
+  const widest = input.lossless ? Infinity : MAX_DISPLAY_LINE_CHARS
+  const rows = shown.content.split('\n').slice(0, shown.count)
   const coveredWholeFile =
-    outlineBody === null &&
-    lineOffset === 0 &&
-    range.lineCount === range.totalLines &&
-    range.readBytes === range.totalBytes
+    outlineBody === null && overCap === undefined && !range.truncatedByBytes &&
+    lineOffset === 0 && shown.count >= totalLines && rows.every(row => row.length <= widest)
+  const readContent = coveredWholeFile && range.endsWithNewline ? `${shown.content}\n` : range.content
   const existingState = context.readFileState.get(keyPath)
   const preserveExistingFullRead =
     outlineBody !== null &&
@@ -142,33 +143,28 @@ export async function readTextLane(
     existingState.timestamp === Math.floor(range.mtimeMs)
   if (!preserveExistingFullRead) {
     context.readFileState.set(keyPath, {
-      content: range.content,
+      content: readContent,
       timestamp: Math.floor(range.mtimeMs),
-      offset: coveredWholeFile ? 0 : overCap !== undefined || (rawOffset !== undefined && rawOffset < 0) ? lineOffset + 1 : (input.offset ?? 0),
-      limit: coveredWholeFile ? undefined : overCap !== undefined ? range.lineCount : (rawOffset !== undefined && rawOffset < 0 ? shown.count : input.limit),
+      offset: coveredWholeFile ? 0 : lineOffset + 1,
+      limit: coveredWholeFile ? undefined : shown.count,
       ...(outlineBody !== null ? { isPartialView: true } : {}),
     })
-    noteRemoteRead(context, keyPath, outlineBody === null && lineOffset === 0 && range.lineCount === range.totalLines)
+    noteRemoteRead(context, keyPath, coveredWholeFile)
   }
   if (!isRemotePath(keyPath)) context.nestedMemoryAttachmentTriggers?.add(keyPath)
   notifyFileReadListeners(resolvedPath, range.content)
 
   const memoryUpdatedAt = isMnemeFile(resolvedPath) ? Math.floor(range.mtimeMs) : undefined
   let anchor: string | undefined
-  let anchoredContent = range.content
+  const anchoredContent = coveredWholeFile ? readContent : shown.content
   if (
     outlineBody === null &&
     changeTransactionEnabled() &&
     (coveredWholeFile || (range.content.length > 0 && shown.count > 0))
   ) {
-    const wholeFile =
-      lineOffset === 0 &&
-      range.lineCount === range.totalLines &&
-      range.readBytes === range.totalBytes
-    if (!wholeFile) anchoredContent = shown.content
-    anchor = wholeFile
-      ? mintFileAnchor(range.content)
-      : mintRangeAnchor(shown.content, lineOffset + 1, shown.count)
+    anchor = coveredWholeFile
+      ? mintFileAnchor(anchoredContent)
+      : mintRangeAnchor(anchoredContent, lineOffset + 1, shown.count)
   }
   const data: Output = {
     type: 'text',
@@ -194,8 +190,7 @@ export async function readTextLane(
   if (outlineBody === null) {
     const owner = ownerFromToolUseContext(context)
     const generation = fileGeneration(resolvedPath)
-    const widest = input.lossless ? Infinity : MAX_DISPLAY_LINE_CHARS
-    noteLinesReadBack(getCwd(), resolvedPath, { generation, start: lineOffset + 1, rows: shown.content.split('\n').slice(0, shown.count), widest, total: totalLines }, owner)
+    noteLinesReadBack(getCwd(), resolvedPath, { generation, start: lineOffset + 1, rows, widest, total: totalLines }, owner)
     if (shown.count > 0) {
       if (generation !== null) recordDisplayedLines(owner, resolvedPath, generation, lineOffset + 1, shown.content, widest)
       if (anchor !== undefined && (anchorPatchEnabled() || staleEditRecoveryEnabled())) rememberAnchoredSnapshot(owner, anchor, anchoredContent, resolvedPath)

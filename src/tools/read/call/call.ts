@@ -183,6 +183,7 @@ export const readCall: (
     entry.offset === (effectiveInput.offset ?? 0) &&
     entry.limit === effectiveInput.limit &&
     effectiveInput.line_anchors !== true &&
+    effectiveInput.lossless !== true &&
     effectiveInput.outline !== true
   ) {
     try {

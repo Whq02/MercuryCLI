@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { readFileSync, realpathSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync, utimesSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { builtWorld } from '../lib/builtProduct.ts'
 import { toolVerdicts, type ToolVerdict } from '../lib/toolVerdicts.ts'
@@ -161,6 +161,30 @@ function check(label: string, ok: boolean, detail = ''): void {
     { calls: [fenced, first, separator].map(section) },
   ], settings)
   check('section replacement keeps a leading byte-order mark and skips fenced headings', disk(fenced) === '\ufeff```\n#\n```\nt\n# next' && disk(first) === '\ufefft' && !!inside?.refused && disk(separator) === '~~~\u2028\n#', `${later?.said} ${top?.said} ${inside?.said}`)
+}
+
+{
+  const encoded = [Buffer.from('a\r\nb\r\n'), Buffer.from('\ufeffa\nb'), Buffer.from('\ufeffa\nb\n', 'utf16le')]
+  const paths = encoded.map((bytes, i) => {
+    const path = join(cwd, `bytes-${i}.txt`)
+    writeFileSync(path, bytes)
+    return path
+  })
+  const destinations = paths.map(path => `${path}.moved`)
+  const later = file('later.txt', 'a\nb')
+  const clipped = file('clipped.txt', 'x'.repeat(2001))
+  let sameBytes = false
+  const [seen, [moved], reread, [deleted]] = await toolVerdicts([
+    { calls: [load, ...paths.map(read), { name: 'Read', input: { file_path: later, offset: 2, limit: 1 } }, read(clipped)] },
+    { calls: rounds => [change(paths.map((path, i) => ({ ...member(path, rounds[0]![i + 1]!), op: 'move', new_path: destinations[i] })))] },
+    { calls: () => {
+      sameBytes = destinations.every((path, i) => existsSync(path) && readFileSync(path).equals(encoded[i]!))
+      return [...destinations.map(read), { name: 'Read', input: { file_path: clipped, offset: 1, limit: 1, lossless: true } }]
+    } },
+    { calls: rounds => [change(destinations.map((path, i) => ({ ...member(path, rounds[2]![i]!), op: 'delete' })))] },
+  ], settings)
+  check('whole Read anchors cover moves and deletions across CRLF, BOM and UTF-16LE', !!seen?.slice(1, 4).every(v => v.said.includes('(anchor: fa:')) && !!moved?.said.includes('verified by reread') && sameBytes && !!deleted?.said.includes('verified by reread') && [...paths, ...destinations].every(path => !existsSync(path)), `${seen?.map(v => v.said.slice(-90))} ${moved?.said} ${deleted?.said}`)
+  check('a later or clipped Read keeps a range anchor, a complete lossless Read gives a file anchor', !!seen?.slice(4).every(v => v.said.includes('(anchor: ra:')) && !!reread?.[3]?.said.includes('(anchor: fa:'), `${seen?.map(v => v.said.slice(-90))} ${reread?.[3]?.said.slice(-90)}`)
 }
 
 console.log(`text edits: ${failures} failed`)
