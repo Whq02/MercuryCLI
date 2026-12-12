@@ -1,9 +1,11 @@
 #!/usr/bin/env bun
+import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { builtWorld, withFixtureRunner } from '../lib/builtProduct.ts'
+import { noteProofSkip } from '../lib/captureDriver.ts'
 import { handoffTurn, type ScriptedTurn } from '../lib/fixtureApi.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { toolVerdicts, type ToolCall, type ToolVerdict } from '../lib/toolVerdicts.ts'
@@ -272,8 +274,15 @@ try {
     console.log('a program a Python cell starts is handed no input of the kernel')
     const check = claim('the Python runner in src/tools/engines/eval-kernels/pyRunnerSource.ts reads its frames from a copy of its standard input and points the standard input itself at the null device, so a program a cell starts reads the end of input and never the pipe the kernel is read through')
     const code = ['import subprocess, sys', 'ran = subprocess.run([sys.executable, "-c", "import sys; print(repr(sys.stdin.read()))"], capture_output=True, text=True, timeout=10)', 'print("CHILD", ran.returncode, ran.stdout.strip())'].join('\n')
-    const [[ran]] = await toolVerdicts([{ calls: [{ name: 'Eval', input: { language: 'py', timeoutSeconds: 30, code } }] }], { cwd: project, argv: ['--sovereign'], world: builtWorld() })
-    check('a program started with no input of its own, which reads its input to the end, ends at once having read nothing', ran !== undefined && !ran.refused && ran.said.startsWith("CHILD 0 ''"), ran?.said)
+    const python = (process.platform === 'win32' ? ['python3', 'python', 'py'] : ['python3'])
+      .map(name => spawnSync(name, ['-c', 'import sys; print(sys.executable if sys.version_info >= (3, 10) else "")'], { encoding: 'utf8' }).stdout?.trim() ?? '')
+      .find(path => path !== '')
+    if (python === undefined) {
+      noteProofSkip('cell-calls', 'no Python 3.10 or later is on this PATH, and a Python cell needs one: the row of a program that a Python cell starts is not driven')
+    } else {
+      const [[ran]] = await toolVerdicts([{ calls: [{ name: 'Eval', input: { language: 'py', timeoutSeconds: 30, code } }] }], { cwd: project, argv: ['--sovereign'], world: builtWorld(), env: { MERCURY_EVAL_PYTHON: python } })
+      check('a program started with no input of its own, which reads its input to the end, ends at once having read nothing', ran !== undefined && !ran.refused && ran.said.startsWith("CHILD 0 ''"), ran?.said)
+    }
   }
 } finally {
   removeScratch(project)
