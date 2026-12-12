@@ -18,6 +18,7 @@ import {
   readInstalled,
   sourcesOrEmpty,
   updateInstalled,
+  type InstalledFile,
   type InstalledRecord,
 } from './records.js'
 import { cloneRepository, copyTree, readSourceCatalogue } from './sources.js'
@@ -525,14 +526,13 @@ export function settleFirstLoad(id: string, broken: boolean): void {
   logAct(`first clean load: ${id} ${record.version}${record.previous ? ` (previous ${record.previous.version} removed)` : ''}`)
 }
 
-export function recordBundledApproval(name: string, root: string, mercuryVersion: string, bundled?: { manifest: ExtensionManifest; contributionsHash: string; contentHash: string }): InstalledRecord | null {
-  const id = extensionId(name, 'mercury')
+function bundledApproval({ name, root, metadata: bundled }: ReturnType<typeof bundledRoster>[number], mercuryVersion: string, existing?: InstalledRecord): InstalledRecord | null {
   const manifest = bundled ? { status: 'ok' as const, manifest: bundled.manifest } : readManifest(root)
   if (manifest.status !== 'ok') return null
   const hash = bundled?.contributionsHash ?? contributionsHash(manifest.manifest, root)
-  const existing = installedOrEmpty()[id]
   if (existing && existing.contributionsHash === hash && existing.approval?.contributionsHash === hash && resolve(existing.path) === resolve(root)) return existing
-  const record: InstalledRecord = {
+  return {
+    ...existing,
     name,
     label: 'mercury',
     version: manifest.manifest.version,
@@ -547,6 +547,16 @@ export function recordBundledApproval(name: string, root: string, mercuryVersion
     switches: existing?.switches ?? defaultSwitches(),
     bundledNote: existing && existing.contributionsHash !== hash ? `updated with Mercury ${mercuryVersion}` : existing?.bundledNote ?? null,
   }
-  updateInstalled(current => ({ ...current, [id]: record }))
-  return record
+}
+
+export function withBundledApprovals(current: InstalledFile, bundled: ReturnType<typeof bundledRoster>, mercuryVersion: string): InstalledFile {
+  let next = current
+  for (const def of bundled) {
+    const id = extensionId(def.name, 'mercury')
+    const record = bundledApproval(def, mercuryVersion, next[id])
+    if (!record || record === next[id]) continue
+    if (next === current) next = { ...current }
+    next[id] = record
+  }
+  return next
 }

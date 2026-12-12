@@ -140,17 +140,22 @@ function withChannelsSwitch(record: InstalledRecord): InstalledRecord {
   return typeof record.switches.channels === 'boolean' ? record : { ...record, switches: { ...record.switches, channels: true } }
 }
 
-function writeInstalled(data: InstalledFile): void {
+function writeInstalled(data: InstalledFile, publish = writeDurable): void {
   const records = Object.fromEntries(Object.entries(data).map(([id, record]) => [id, withChannelsSwitch(record)]))
-  writeDurable(getInstalledFile(), JSON.stringify(records, null, 2) + '\n')
+  publish(getInstalledFile(), JSON.stringify(records, null, 2) + '\n')
 }
 
-export function restoreChannelsSwitches(data: InstalledFile): void {
-  if (!Object.values(data).some(record => withChannelsSwitch(record) !== record)) return
+export function readRosterInstalled(reconcile: (installed: InstalledFile) => InstalledFile, publish = writeDurable): RecordsRead<InstalledFile> & { problem?: string } {
+  const current = readInstalled()
+  if (!current.ok) return current
+  const data = reconcile(current.data)
+  if (data === current.data && !Object.values(data).some(record => withChannelsSwitch(record) !== record)) return current
   try {
-    writeInstalled(data)
+    writeInstalled(data, publish)
+    return { ok: true, data, exists: true }
   } catch (error) {
-    passedOver(error)
+    const unchanged = Object.fromEntries(Object.entries(current.data).filter(([id, record]) => data[id] === record))
+    return { ...current, data: unchanged, problem: `installed.json could not be updated: ${error instanceof Error ? error.message : String(error)}` }
   }
 }
 

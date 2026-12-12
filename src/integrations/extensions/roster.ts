@@ -6,11 +6,11 @@ import { isCheckoutSourceHeldForTrust } from '../../platform/settings/settingSou
 import { getSettingsForSource } from '../../platform/settings/settings.js'
 import { matchBlock } from './blocklist.js'
 import { bundledRoster } from './bundled/index.js'
-import { readSwitch, recordBundledApproval } from './install.js'
+import { readSwitch, withBundledApprovals } from './install.js'
 import { contributionsHash, extensionId, readManifest } from './manifest.js'
 import { PROJECT_EXTENSIONS_DIR } from './paths.js'
 import { MERCURY_PROJECT_DIR } from '../../platform/settings/projectConfig.js'
-import { readInstalled, readSources, restoreChannelsSwitches, type InstalledRecord, type SourceRecord } from './records.js'
+import { readRosterInstalled, readSources, type InstalledRecord, type SourceRecord } from './records.js'
 import { compareWithCatalogue, readSourceCatalogue } from './sources.js'
 import { hashTree } from './tree.js'
 import type { RosterEntry, RosterSummary, TrustState } from './types.js'
@@ -168,10 +168,11 @@ export function computeRoster(input: RosterInput = {}): RosterResult {
   const problems: string[] = []
   const entries: RosterEntry[] = []
 
-  const installedRead = readInstalled()
+  const bundled = bundledRoster()
+  const installedRead = readRosterInstalled(current => withBundledApprovals(current, bundled, MERCURY_VERSION))
   const installed = installedRead.ok ? installedRead.data : {}
   if (!installedRead.ok) problems.push(`installed.json unreadable (${installedRead.error}) — the roster reads empty until it is fixed or removed`)
-  restoreChannelsSwitches(installed)
+  if (installedRead.problem) problems.push(installedRead.problem)
   const sourcesRead = readSources()
   const sources = sourcesRead.ok ? sourcesRead.data : {}
   if (!sourcesRead.ok) problems.push(`sources.json unreadable (${sourcesRead.error}) — sources read empty until it is fixed or removed`)
@@ -292,7 +293,7 @@ export function computeRoster(input: RosterInput = {}): RosterResult {
     entries.push(entry)
   }
 
-  for (const def of bundledRoster()) {
+  for (const def of bundled) {
     const id = extensionId(def.name, 'mercury')
     const entry = blank({ id, name: def.name, label: 'mercury', home: 'bundled' })
     if (def.metadata) {
@@ -302,11 +303,11 @@ export function computeRoster(input: RosterInput = {}): RosterResult {
       entry.description = entry.manifest.description
       entry.contributionsHash = def.metadata.contributionsHash
     } else readFolder(entry, def.root)
-    const record = recordBundledApproval(def.name, def.root, MERCURY_VERSION, def.metadata)
+    const record = installed[id] ?? null
     applyApproval(entry, record)
     applySwitch(entry, def.defaultOn)
     applyBlock(entry, null)
-    if (entry.switchedOn && entry.blockedBy === null) def.materialize?.()
+    if (entry.approved && entry.switchedOn && entry.blockedBy === null) def.materialize?.()
     entry.bundledUpdatedWith = record?.bundledNote ?? null
     entries.push(entry)
   }
