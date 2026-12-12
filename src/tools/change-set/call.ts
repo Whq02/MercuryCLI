@@ -170,7 +170,7 @@ function planContext(
       const touched = target.touched !== undefined ? target.touched : linesOfHunks(target.hunks)
       let refused: string | null = null
       for (const path of new Set([target.canonicalPath, expandPath(target.requestedPath)])) {
-        const verdict = readKnowledgeRefusal(context, path, target.requestedPath, target.content, target.expectedAnchor, touched)
+        const verdict = readKnowledgeRefusal(context, path, target.requestedPath, target.content, target.expectedAnchor, touched, target.touched === undefined ? true : 'current')
         if (verdict === null) return { ok: true as const }
         refused ??= verdict
       }

@@ -13,12 +13,12 @@ import { isRemotePath } from '../../../platform/remote-file-target/target.js'
 import { plural } from '../../../platform/text/strings.js'
 import type { FileState } from '../../../platform/files/fileStateCache.js'
 import { MAX_LINES_TO_READ, READ_TOOL_NAME } from '../../kit/names/read.js'
-import { otherLiveSessionsClause, UNREAD_EXISTING_FILE_NOTE } from '../otherSession.js'
+import { modifiedSinceReadMessage, otherLiveSessionsClause, UNREAD_EXISTING_FILE_NOTE } from '../otherSession.js'
 import { findActualString } from './editMatching.js'
 import { matchRangesOf, noMatchHint } from '../editResult.js'
 import { READ_THROUGH_MARGIN, coalesceLineRanges, linesOutside, planReadThrough, renderCarriedWindows, spellLineRanges, widenLineRanges, type CarriedWindow, type LineRange, type ReadThroughPlan } from '../readThrough.js'
 import type { StructuredPatchHunk } from '../../../platform/text/diff.js'
-import { isFullReadEntry, hasText, splitLeadingBom } from './fileFacts.js'
+import { isFullReadEntry, hasText, readStillMatches, splitLeadingBom } from './fileFacts.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 
 export function linesOfMatches(content: string, oldString: string, replaceAll: boolean): { start: number; end: number }[] | null {
@@ -416,8 +416,22 @@ export function readKnowledgeRefusal(
   currentContent: string,
   expectedAnchor: string | undefined,
   touched: { start: number; end: number }[] | null,
-  includeRead: boolean | 'content' = true,
+  includeRead: boolean | 'content' | 'current' = true,
 ): string | null {
+  let stale = false
+  if (includeRead === 'current') {
+    const window = rangeAnchorWindow(expectedAnchor)
+    if (touched && window && expectedAnchor && checkAnchor(expectedAnchor, currentContent, displayPath).ok) {
+      const clipped = clippedReadRefusal(context, expandedPath, displayPath, currentContent, touched)
+      if (clipped !== null) return clipped
+      touched = linesOutside(touched, [window])
+      if (touched.length === 0) return null
+    }
+    const entry = context.readFileState.get(expandedPath)
+    stale = entry !== undefined && !entry.isPartialView && !readStillMatches(entry, currentContent)
+    includeRead = !stale
+  }
   const knowledge = readKnowledge(context, expandedPath, displayPath, currentContent, expectedAnchor, touched, includeRead)
-  return knowledge.verdict === 'refused' ? knowledge.message : null
+  if (knowledge.verdict !== 'refused') return null
+  return stale ? modifiedSinceReadMessage() : knowledge.message
 }

@@ -392,5 +392,23 @@ const header = (path: string, read: ToolVerdict) => `file ${path} ${member(path,
   check('a patch wrapper must enclose every operation', !!trailing?.said.includes('Nothing was written') && disk(first) === 'a' && !existsSync(second) && !!whole?.said.includes('verified by reread') && disk(control) === 'c', `${trailing?.said} ${whole?.said}`)
 }
 
+{
+  const files = ['drift', 'current', 'in-range'].map(name => file(`${name}.txt`, 'a\nb0'))
+  const [, , [stale, current, inside]] = await toolVerdicts([
+    { calls: [load, ...files.map(file_path => ({ name: 'Read', input: { file_path, offset: 1, limit: 1 } }))] },
+    { calls: files.map(read) },
+    { calls: rounds => files.map((path, i) => {
+      if (i !== 1) {
+        writeFileSync(path, 'a\nb1')
+        utimesSync(path, 1, 1)
+      }
+      return change([{ ...member(path, rounds[0]![i + 1]!), edits: [{ old_string: i === 2 ? 'a' : 'b', new_string: 'X' }] }])
+    }) },
+  ], settings)
+  check('an exact edit outside the anchor needs a current read', !!stale?.said.includes('changed on disk after your last read') && disk(files[0]!) === 'a\nb1', stale?.said)
+  check('a current additional read covers an exact change outside the anchor', !!current?.said.includes('verified by reread') && disk(files[1]!) === 'a\nX0', current?.said)
+  check('the range still covers an exact change inside it', !!inside?.said.includes('verified by reread') && disk(files[2]!) === 'X\nb1', inside?.said)
+}
+
 console.log(`text edits: ${failures} failed`)
 process.exit(failures ? 1 : 0)
