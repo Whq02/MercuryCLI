@@ -1539,7 +1539,11 @@ Run `/accounts` to see every connected account and API key across all providers:
   endpoint under the key header (`x-goog-api-key`), so their signed parts
   are kept the same way, except on the Gemini 4 models (Neon, Hydrogen,
   Carbon and Argon) at Google's own address: those chats use the Interactions
-  API under the same header. There the system instructions stay the same
+  API under the same header. For API keys, Mercury follows [Google’s dated
+  routes](https://aistudio.google.com/docs/deprecations) when showing the model
+  and its rates: 3.5 Flash to 3.6 Flash and 3.7 Flash to 3.8 Flash since October
+  8, 2026; 4 Argon to 4 Carbon from December 15, 2026. A transcription or
+  decision model is not a chat choice. On Interactions the system instructions stay the same
   from turn to turn and what changes with the session rides the latest turn,
   the tools a session has not loaded are declared behind a `tool_search`
   tool, and an image or document of 1 MiB or more is uploaded once through

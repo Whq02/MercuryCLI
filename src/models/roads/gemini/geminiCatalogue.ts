@@ -350,7 +350,7 @@ export function geminiListedModel(
   const snapshot = getCachedGeminiCatalogue(account.kind, env)
   if (!snapshot || snapshot.models.length === 0) return undefined
   const id = model.trim().replace(/\[[^\]]*\]/g, '').toLowerCase()
-  return snapshot.models.find(m => m.id.toLowerCase() === id) ?? (account.kind === 'plan' && geminiGeneration(id)[0] >= 4 ? geminiPlanEffortRow(id, undefined, env) : undefined)
+  return snapshot.models.find(m => m.id.toLowerCase() === id && !geminiMakesNoChat(m)) ?? (account.kind === 'plan' && geminiGeneration(id)[0] >= 4 ? geminiPlanEffortRow(id, undefined, env) : undefined)
 }
 
 export function geminiContextWindowFor(
@@ -416,7 +416,7 @@ type GeminiAvailability =
     }
 
 
-const GEMINI_NO_CHAT_ID = /(?:^|-)(?:image|imagen|veo|tts)(?:-|$)|nano-banana/i
+const GEMINI_NO_CHAT_ID = /(?:^|-)(?:image|imagen|veo|tts|transcribe|decision)(?:-|$)|nano-banana/i
 const GEMINI_NO_CHAT_NAME = /\bimage\b|\bimagen\b|\bveo\b|\btts\b|\bnano banana\b/i
 
 export function geminiMakesNoChat(model: Pick<GeminiLiveModel, 'id' | 'displayName'>): boolean {

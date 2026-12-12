@@ -33,7 +33,8 @@ export const GEMINI_PRICE_PINS: readonly GeminiPricePin[] = [
   },
   {
     id: 'gemini-4-argon',
-    observedAt: '2026-10-31',
+    observedAt: '2026-12-12',
+    routedTo: { effectiveOn: '2026-12-15', id: 'gemini-4-carbon' },
     source: GEMINI_PRICING_PAGE,
     costInPerMtok: 2,
     costOutPerMtok: 10,
@@ -51,7 +52,8 @@ export const GEMINI_PRICE_PINS: readonly GeminiPricePin[] = [
   },
   {
     id: 'gemini-3.7-flash',
-    observedAt: '2026-09-01',
+    observedAt: '2026-12-12',
+    routedTo: { effectiveOn: '2026-10-08', id: 'gemini-3.8-flash' },
     source: GEMINI_PRICING_PAGE,
     costInPerMtok: 0.75,
     costOutPerMtok: 3.75,
@@ -67,7 +69,7 @@ export const GEMINI_PRICE_PINS: readonly GeminiPricePin[] = [
     cachedInPerMtok: 0.075,
     announced: { effectiveOn: '2027-01-01', costInPerMtok: 1.5, costOutPerMtok: 7.5, cachedInPerMtok: 0.15 },
   },
-  { id: 'gemini-3.5-flash', observedAt: '2026-09-01', source: GEMINI_PRICING_PAGE, costInPerMtok: 1.5, costOutPerMtok: 9, cachedInPerMtok: 0.15 },
+  { id: 'gemini-3.5-flash', observedAt: '2026-12-12', routedTo: { effectiveOn: '2026-10-08', id: 'gemini-3.6-flash' }, source: GEMINI_PRICING_PAGE, costInPerMtok: 1.5, costOutPerMtok: 9, cachedInPerMtok: 0.15 },
   { id: 'gemini-3.5-flash-lite', observedAt: '2026-10-31', source: GEMINI_PRICING_PAGE, costInPerMtok: 0.3, costOutPerMtok: 2.5, cachedInPerMtok: 0.03 },
   { id: 'gemini-3.1-flash-lite', observedAt: '2026-10-31', source: GEMINI_PRICING_PAGE, costInPerMtok: 0.25, costOutPerMtok: 1.5, cachedInPerMtok: 0.025 },
   {
