@@ -29,16 +29,23 @@ const ABOUT_TAILSCALE = 'Tailscale, the free app that links your phone and this 
 const GET_TAILSCALE = 'https://tailscale.com/download'
 const MAGIC_DNS = 'https://login.tailscale.com/admin/dns'
 const ASK_FIRST = Symbol('ask first')
+const OLDER_DAEMON = 'Mercury’s daemon is still from the version before, which cannot let your phone reach Mercury: type /daemon restart to move it to this version, then /phone on again.'
 
-type DoorAsk = { do: 'open'; agreed: boolean } | { do: 'close' | 'state' | 'pair' } | { do: 'unpair'; device: string }
+type DoorAsk = { do: 'open'; agreed: boolean } | { do: 'state'; look?: boolean } | { do: 'close' | 'pair' } | { do: 'unpair'; device: string }
 
 const doorFolder = (): string => doorFolderIn(daemonDir())
 const asked = (what: DoorAsk) => daemonControlRpc({ op: SESSION_VERBS.phoneDoor.daemon.op, ...what }, { timeoutMs: ANSWER_WITHIN_MS })
 
-async function askTheDoor(what: DoorAsk): Promise<Awaited<ReturnType<typeof asked>>> {
+async function askTheDoor(what: DoorAsk, start = what.do !== 'close' && what.do !== 'state'): Promise<Awaited<ReturnType<typeof asked>>> {
   const reply = await asked(what)
-  if (reply.ok || reply.code !== 'ENOCONN' || what.do === 'close' || what.do === 'state') return reply
+  if (reply.ok || reply.code !== 'ENOCONN' || !start) return reply
   return (await ensureOwnedDaemon()) ? asked(what) : { ok: false, code: 'ENOCONN', error: NO_DAEMON }
+}
+
+const refusedSaying = (reply: { code: string; error: string }): string => (reply.code === 'EUNKNOWN' ? OLDER_DAEMON : reply.error)
+const agreedOn = (folder: string): boolean => {
+  const record = readDoorRecord(folder)
+  return record?.on === true && record.agreedAt !== null
 }
 
 export function closedWords(door: Extract<PhoneDoorStateV1, { state: 'closed' }>): string {
@@ -75,9 +82,8 @@ export function lackWords(lack: PhoneReachLackV1, shown: boolean): string {
       return `Tailscale is running, but it gives this computer no name your phone can reach. Turn on MagicDNS at ${MAGIC_DNS}, ${AGAIN}`
     case 'busy':
     case 'fenced':
-      return lack.why
     case 'unpublished':
-      return `${lack.why} Type /phone on again in a moment.`
+      return lack.why
   }
 }
 
@@ -101,25 +107,29 @@ const phonesWords = (phones: readonly PairedPhone[]): string =>
 
 async function standing(): Promise<string> {
   const folder = doorFolder()
-  const record = readDoorRecord(folder)
-  const reach = rememberedPhoneReach(folder)
-  const reply = await asked({ do: 'state' })
-  const open = reply.ok && reply.door.state === 'open'
+  const reply = await asked({ do: 'state', look: true })
+  const older = reply.ok ? reply.door.oneSwitch !== true : reply.code === 'EUNKNOWN'
+  const door = reply.ok && !older ? reply.door : undefined
   const where =
-    open && reach !== null
-      ? `The phone’s door is on: your phone can reach Mercury at ${reach}.`
-      : open
-        ? 'The phone’s door is open on this computer but has no Tailscale address, so no phone can reach it: type /phone on.'
-        : record?.on === true
-          ? 'The phone’s door is on, but Mercury’s daemon is not running, so no phone can reach it now; it opens again when the daemon starts.'
-          : 'The phone’s door is off: no phone can reach Mercury.'
-  return [where, phonesWords(pairedPhonesIn(folder)), `${THE_WORDS}.`].join('\n')
+    door?.state === 'open' && door.reach !== undefined
+      ? [`The phone’s door is on: your phone can reach Mercury at ${door.reach}.`]
+      : door?.state === 'open' && door.unreachable !== undefined
+        ? [STANDS_UNREACHED, lackWords(door.unreachable, false)]
+        : reply.ok && reply.door.state === 'open'
+          ? ['The phone’s door is open on this computer but has no Tailscale address, so no phone can reach it: type /phone on.']
+          : agreedOn(folder) && !reply.ok && !older
+            ? ['The phone’s door is on, but Mercury’s daemon is not running, so no phone can reach it now; it opens again when the daemon starts.']
+            : ['The phone’s door is off: no phone can reach Mercury.']
+  return [...where, phonesWords(pairedPhonesIn(folder)), older ? OLDER_DAEMON : `${THE_WORDS}.`].join('\n')
 }
 
 async function turnedOn(agreed: boolean): Promise<string | typeof ASK_FIRST> {
   if (!agreed && readDoorRecord(doorFolder())?.agreedAt == null) return ASK_FIRST
+  const known = await askTheDoor({ do: 'state' }, true)
+  if (!known.ok) return refusedSaying(known)
+  if (known.door.oneSwitch !== true) return OLDER_DAEMON
   const reply = await askTheDoor({ do: 'open', agreed })
-  if (!reply.ok) return reply.error
+  if (!reply.ok) return refusedSaying(reply)
   const lack = reply.door.unreachable
   const said = lack === undefined ? '' : lackWords(lack, lack.lacks === 'consent' && (await openBrowser(lack.link)))
   if (reply.door.state === 'closed') return lack === undefined ? closedWords(reply.door) : [said, NOTHING_TURNED_ON, ...(reply.door.leftBehind ?? [])].join('\n')
@@ -137,13 +147,13 @@ async function turnedOn(agreed: boolean): Promise<string | typeof ASK_FIRST> {
 async function turnedOff(): Promise<string> {
   const reply = await askTheDoor({ do: 'close' })
   if (reply.ok) return reply.door.state === 'closed' ? closedWords(reply.door) : CLOSED
-  return reply.code === 'ENOCONN' || reply.code === 'ETIMEOUT' ? offWithoutTheDaemon(reply.error) : reply.error
+  return reply.code === 'ENOCONN' || reply.code === 'ETIMEOUT' ? offWithoutTheDaemon(reply.error) : refusedSaying(reply)
 }
 
 async function paired(): Promise<string> {
-  if (readDoorRecord(doorFolder())?.on !== true) return 'The phone’s door is off: type /phone on first.'
+  if (!agreedOn(doorFolder())) return 'The phone’s door is off: type /phone on first.'
   const reply = await askTheDoor({ do: 'pair' })
-  if (!reply.ok) return reply.error
+  if (!reply.ok) return refusedSaying(reply)
   if (reply.door.state !== 'open' || reply.door.setUp === undefined) return 'The phone’s door is off: type /phone on first.'
   const reached = new URLSearchParams(new URL(reply.door.setUp).hash.slice(1)).get('address') !== null
   return [
@@ -157,7 +167,7 @@ async function unpaired(device: string): Promise<string> {
   if (device === '') return phones.length === 0 ? 'No phone is paired.' : `${phonesWords(phones)}\nType /phone unpair and a phone’s name to remove it, as in /phone unpair ${phones[0]!.device}.`
   if (!phones.some(phone => phone.device === device)) return `No phone named “${device}” is paired. ${phonesWords(phones)}`
   const reply = await askTheDoor({ do: 'unpair', device })
-  if (!reply.ok) return reply.error
+  if (!reply.ok) return refusedSaying(reply)
   if ((reply.result as { removed?: unknown } | undefined)?.removed !== true) return `No phone named “${device}” is paired. ${phonesWords(pairedPhonesIn(doorFolder()))}`
   return reply.door.state === 'open'
     ? `Unpaired ${device}: it can no longer reach Mercury, and a connection it had open is closed now.`

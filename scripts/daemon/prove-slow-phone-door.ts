@@ -751,6 +751,15 @@ const ofTheCommand = (said: string, at = root, browser = BROWSER): string => {
 }
 const typed = (word: string, at = root, browser = BROWSER): string => ofTheCommand(`await phone.phoneAnswer(${JSON.stringify(word)})`, at, browser)
 const answeredTheCard = (yes: boolean, at: string): string => ofTheCommand(`await phone.afterTheCard('on', ${yes})`, at)
+const typedBeside = async (said: string, at: string): Promise<string> => {
+  const child = spawn(process.execPath, ['-e', `const phone = await import(${JSON.stringify(PHONE_COMMAND)}); console.log(String(${said}))`], { env: { PATH: process.env.PATH, HOME: at, TMPDIR: process.env.TMPDIR, MERCURY_CONFIG_DIR: join(at, 'home'), BROWSER }, stdio: ['ignore', 'pipe', 'pipe'] })
+  let out = ''
+  let err = ''
+  child.stdout.setEncoding('utf8').on('data', text => (out += text))
+  child.stderr.setEncoding('utf8').on('data', text => (err += text))
+  const code = await new Promise<number | null>(done => child.on('close', done))
+  return code === 0 ? out.trim() : `exit ${code}: ${err.slice(-600)}`
+}
 
 if (!otherEndIsNamedHere()) {
   console.log('the door on a system where Mercury cannot name the program on the other end of a connection: it stays closed and says why')
@@ -821,11 +830,15 @@ try {
   const census = join(scratch, 'census')
   mkdirSync(census)
   const unpinned = Object.fromEntries(Object.entries(providers).filter(([name]) => name !== 'MERCURY_TAILSCALE_CMD'))
-  const idler = async (name: string, homeSettings: Record<string, unknown>, more: Record<string, string> = {}, chosen: readonly string[] = [], pinned = true): Promise<GateDaemon & { pid: number; at: string; tailscale: StandInTailscale }> => {
+  const idler = async (name: string, homeSettings: Record<string, unknown>, more: Record<string, string> = {}, chosen: readonly string[] = [], pinned = true, doorRecord?: Record<string, unknown>): Promise<GateDaemon & { pid: number; at: string; tailscale: StandInTailscale }> => {
     const at = join(scratch, name)
     for (const folder of ['work', 'aside']) mkdirSync(join(at, folder), { recursive: true })
     seedFirstRun(join(at, 'home'), [join(at, 'work'), join(at, 'aside')])
     writeFileSync(join(at, 'home', 'settings.json'), JSON.stringify(homeSettings))
+    if (doorRecord !== undefined) {
+      mkdirSync(join(at, 'home', 'daemon', 'phone-door'), { recursive: true })
+      writeFileSync(join(at, 'home', 'daemon', 'phone-door', 'door.json'), `${JSON.stringify(doorRecord)}\n`)
+    }
     if (chosen.length > 0) writeFileSync(join(at, 'home', '.sign-ins.json'), JSON.stringify({ version: 1, signIns: Object.fromEntries(chosen.map(family => [family, { at: Date.now(), kind: 'operator-switch' }])) }))
     const tailscale = standInTailscale(at)
     const made = await startGateDaemon(at, { ...unpinned, ...(pinned ? tailscale.env : {}), ...more, NODE_OPTIONS: `${away.env.NODE_OPTIONS} --require=${CENSUS}`, MERCURY_FS_CENSUS_DIR: census })
@@ -836,14 +849,15 @@ try {
   const attendedAt = `http://127.0.0.1:${await freePort()}`
   const there = `http://127.0.0.1:${await freePort()}`
   const youngAt = `http://127.0.0.1:${await freePort()}`
-  const [wordsPort, absentPort, fencedPort] = [await freePort(), await freePort(), await freePort()]
+  const [wordsPort, absentPort, fencedPort, legacyPort] = [await freePort(), await freePort(), await freePort(), await freePort()]
   const sentinel = join(scratch, 'the-tailscale-on-the-path')
   mkdirSync(sentinel)
   writeFileSync(join(sentinel, 'tailscale'), `#!/bin/sh\necho "$@" >> '${join(sentinel, 'ran')}'\nexit 1\n`, { mode: 0o755 })
-  const [words, absent, fenced] = await Promise.all([
+  const [words, absent, fenced, legacy] = await Promise.all([
     idler('words', { phone: { port: wordsPort, app } }),
     idler('absent', { phone: { port: absentPort, app } }, standInTailscale(join(scratch, 'absent')).absent),
     idler('fenced', { phone: { port: fencedPort, app } }, { PATH: `${sentinel}:${process.env.PATH}` }, [], false),
+    idler('legacy', { phone: { port: legacyPort, app } }, {}, [], true, { on: true, id: 'a-door-of-the-build-before', appTakenAt: null, releases: 0 }),
   ])
   const [never, unattended, attended, quiet, young] = await Promise.all([
     idler('never', {}),
@@ -1109,27 +1123,57 @@ try {
       JSON.stringify({ turnedOn, page }),
     )
 
-    const before = { ...(await standsAt(words.at, words, wordsPort)), record: fileOf(words.at, 'door.json'), reach: fileOf(words.at, 'away', 'serve.json'), phones: fileOf(words.at, 'away', 'phones.json'), calls: words.tailscale.calls() }
+    const snapshot = async () => ({ ...(await standsAt(words.at, words, wordsPort)), record: fileOf(words.at, 'door.json'), reach: fileOf(words.at, 'away', 'serve.json'), phones: fileOf(words.at, 'away', 'phones.json') })
+    const before = await snapshot()
+    const askedBefore = words.tailscale.calls()
     const standing = typed('', words.at)
-    const after = { ...(await standsAt(words.at, words, wordsPort)), record: fileOf(words.at, 'door.json'), reach: fileOf(words.at, 'away', 'serve.json'), phones: fileOf(words.at, 'away', 'phones.json'), calls: words.tailscale.calls() }
+    const after = await snapshot()
+    const lookedWith = words.tailscale.asked().slice(askedBefore)
     check(
-      '/phone alone changes nothing (the door, its record, its address, the paired phones and Tailscale are as they were) and says where things stand and names the four words',
+      '/phone alone changes nothing (the door, its record, its address and the paired phones are as they were, and Tailscale is only read) and says where things stand as Tailscale answers now, and names the four words',
       JSON.stringify(after) === JSON.stringify(before) &&
+        lookedWith.length > 0 && lookedWith.every(call => call === 'status --json' || call === 'serve status --json') &&
         standing === `The phone’s door is on: your phone can reach Mercury at ${words.tailscale.address}.\nNo phone is paired.\n/phone on lets your phone reach Mercury and opens the set-up page · /phone off turns it off · /phone pair shows a new pairing code · /phone unpair removes a phone.`,
-      JSON.stringify({ standing, before, after }),
+      JSON.stringify({ standing, before, after, lookedWith }),
+    )
+    words.tailscale.become('stopped')
+    const standingUnreached = typed('', words.at)
+    const unreachedAfter = await snapshot()
+    words.tailscale.become('running')
+    words.tailscale.become('stopped')
+    const refreshedUnreached = typed('on', words.at)
+    words.tailscale.become('running')
+    const takenNotBack = typed('', words.at)
+    const retaken = typed('on', words.at)
+    const reachedAgain = typed('', words.at)
+    check(
+      'after a /phone on that could not reach Tailscale, Tailscale back: /phone alone does not claim the phone can reach Mercury until /phone on takes the address back, and says so; after it, it does',
+      refreshedUnreached.startsWith('The phone’s door is on, but your phone cannot reach it right now.') &&
+        takenNotBack.split('\n').slice(0, 2).join('\n') === 'The phone’s door is on, but your phone cannot reach it right now.\nTailscale publishes the phone’s address again, and the door takes it back when you type /phone on.' &&
+        retaken.startsWith(`Your phone can reach Mercury now at ${words.tailscale.address}`) &&
+        reachedAgain.startsWith(`The phone’s door is on: your phone can reach Mercury at ${words.tailscale.address}.`),
+      JSON.stringify({ refreshedUnreached, takenNotBack, retaken, reachedAgain }),
+    )
+    check(
+      '/phone alone with the door on and Tailscale stopped never says the phone can reach Mercury: it says the door is on but the phone cannot reach it right now, why and what to do, and changes nothing',
+      !standingUnreached.includes('can reach Mercury at') &&
+        standingUnreached.split('\n').slice(0, 2).join('\n') === `The phone’s door is on, but your phone cannot reach it right now.\n${ABOUT} is not running on this computer. Open it and connect, then type /phone on again.` &&
+        JSON.stringify(unreachedAfter) === JSON.stringify(before),
+      JSON.stringify({ standingUnreached, unreachedAfter }),
     )
 
     const pairedSaid = typed('pair', words.at)
     const secondCode = codeIn(pairedSaid)
     const pairWith = (code: string, device: string) => fetch(wordsAt + PAIRING_PATH, { method: 'POST', headers: { Origin: wordsAt, 'Content-Type': 'application/json' }, body: JSON.stringify({ device, code }) })
-    const stale = await pairWith(firstCode, 'pocket-phone')
+    const codeBefore = codeIn(retaken)
+    const stale = await pairWith(codeBefore, 'pocket-phone')
     const fresh = await pairWith(secondCode, 'pocket-phone')
     const pocketCookie = (fresh.headers.get('set-cookie') ?? '').split(';')[0] ?? ''
     check(
       '/phone pair makes a new code and opens the set-up page again with it; the code from before is refused and the new one pairs',
       pairedSaid.split('\n')[0] === 'A new pairing code is ready, and the one before no longer works.' &&
         pairedSaid.split('\n')[1] === 'The set-up page is open in your browser: follow it on your phone.' &&
-        secondCode.length === 12 && secondCode !== firstCode &&
+        codeBefore.length === 12 && secondCode.length === 12 && secondCode !== codeBefore &&
         new URLSearchParams(new URL(browserSaw()).hash.slice(1)).get('pair') === secondCode &&
         stale.status === 401 && fresh.status === 204,
       JSON.stringify({ pairedSaid, stale: stale.status, fresh: fresh.status }),
@@ -1153,10 +1197,10 @@ try {
       unreached,
     )
     const files = (dir: string): string[] => (existsSync(dir) ? readdirSync(dir, { withFileTypes: true }).flatMap(entry => (entry.isDirectory() ? files(join(dir, entry.name)) : entry.isFile() ? [join(dir, entry.name)] : [])) : [])
-    const codes = [firstCode, secondCode, blindCode, unreachedCode].flatMap(code => [code, code.match(/.{4}/g)!.join(' ')])
+    const codes = [firstCode, codeBefore, secondCode, blindCode, unreachedCode].flatMap(code => [code, code.match(/.{4}/g)!.join(' ')])
     const holding = files(join(words.at, 'home')).filter(path => codes.some(code => readFileSync(path).includes(code)))
     const toModel = fixture.requests.filter(request => codes.some(code => JSON.stringify(request).includes(code)))
-    check('no pairing code is in any file under the home, nor in anything sent to a model', codes.length === 8 && holding.length === 0 && toModel.length === 0, JSON.stringify({ holding, toModel: toModel.length }))
+    check('no pairing code is in any file under the home, nor in anything sent to a model', codes.length === 10 && holding.length === 0 && toModel.length === 0, JSON.stringify({ holding, toModel: toModel.length }))
 
     const listedSaid = typed('unpair', words.at)
     check('/phone unpair alone lists the paired phones and says how to remove one', /^Paired: pocket-phone \(since .+\)\.\nType \/phone unpair and a phone’s name to remove it, as in \/phone unpair pocket-phone\.$/.test(listedSaid), listedSaid)
@@ -1195,6 +1239,21 @@ try {
       )
     }
     words.tailscale.become('running')
+    const reachedFirst = typed('on', words.at)
+    const movedPort = await freePort()
+    await stopGateDaemon(words)
+    writeFileSync(join(words.at, 'home', 'settings.json'), JSON.stringify({ phone: { port: movedPort, app } }))
+    const wordsMoved = await startGateDaemon(words.at, words.env as Record<string, string>)
+    idlers.push(wordsMoved)
+    const reopened = await untilAsync(() => listens(movedPort), WAIT_MS, 100)
+    const movedSaid = typed('', words.at)
+    check(
+      'the door moved to another port while its daemon was away: /phone alone does not say the phone can reach Mercury, it says Tailscale still points at the earlier door and what to do',
+      reachedFirst.startsWith(`Your phone can reach Mercury now at ${words.tailscale.address}`) && reopened &&
+        !movedSaid.includes('can reach Mercury at') &&
+        movedSaid.split('\n').slice(0, 2).join('\n') === 'The phone’s door is on, but your phone cannot reach it right now.\nTailscale still points this computer’s address at an earlier phone door: type /phone off, then /phone on again.',
+      JSON.stringify({ reachedFirst, reopened, movedSaid }),
+    )
     const absentSaid = answeredTheCard(true, absent.at)
     check(
       'Tailscale not on this computer: /phone on says what it is, where to get it, and to type /phone on again, and no door is left open',
@@ -1209,6 +1268,68 @@ try {
         !existsSync(join(sentinel, 'ran')) &&
         JSON.stringify(await standsAt(fenced.at, fenced, fencedPort)) === offEverywhere,
       JSON.stringify({ fencedSaid, ran: existsSync(join(sentinel, 'ran')) ? readFileSync(join(sentinel, 'ran'), 'utf8') : null }),
+    )
+
+    const everListened = await untilAsync(() => listens(legacyPort), 2000, 100)
+    const legacySaid = typed('', legacy.at)
+    check(
+      'a home whose record says on and holds no yes to the question (as the build before wrote it) is off: a daemon of this build starts, nothing listens and no Tailscale is started, and /phone alone says off',
+      !everListened && legacy.tailscale.calls() === 0 && legacySaid.split('\n')[0] === 'The phone’s door is off: no phone can reach Mercury.',
+      JSON.stringify({ everListened, legacySaid, calls: legacy.tailscale.asked() }),
+    )
+    legacy.tailscale.become('stopped')
+    const legacyYes = answeredTheCard(true, legacy.at)
+    await stopGateDaemon(legacy)
+    const legacyAgain = await startGateDaemon(legacy.at, legacy.env as Record<string, string>)
+    idlers.push(legacyAgain)
+    const listenedAgain = await untilAsync(() => listens(legacyPort), 2000, 100)
+    const legacyRecord = JSON.parse(fileOf(legacy.at, 'door.json') ?? '{}') as { on?: boolean; agreedAt?: string | null }
+    check(
+      'that home answers the question yes while Tailscale is stopped: nothing is turned on; the record says off with the yes kept, and after its daemon is started again nothing listens',
+      legacyYes === `${ABOUT} is not running on this computer. Open it and connect, ${AGAIN}` && legacyRecord.on === false && typeof legacyRecord.agreedAt === 'string' && !listenedAgain,
+      JSON.stringify({ legacyYes, legacyRecord, listenedAgain }),
+    )
+    const OLDER = 'Mercury’s daemon is still from the version before, which cannot let your phone reach Mercury: type /daemon restart to move it to this version, then /phone on again.'
+    const olderDaemon = async (name: string, answer: (frame: Record<string, unknown>) => Record<string, unknown>) => {
+      const at = join(scratch, name)
+      const daemonAt = join(at, 'home', 'daemon')
+      mkdirSync(daemonAt, { recursive: true })
+      writeFileSync(join(daemonAt, 'control.key'), 'an-older-daemon\n')
+      const heard: Array<Record<string, unknown>> = []
+      const server = net.createServer(sock => {
+        let got = ''
+        sock.setEncoding('utf8').on('data', text => {
+          got += text
+          const end = got.indexOf('\n')
+          if (end < 0) return
+          const frame = JSON.parse(got.slice(0, end)) as Record<string, unknown>
+          heard.push(frame)
+          sock.end(`${JSON.stringify(answer(frame))}\n`)
+        })
+      })
+      await new Promise<void>(done => server.listen(join(daemonAt, 'control.sock'), () => done()))
+      writeFileSync(join(daemonAt, 'daemon.json'), JSON.stringify({ pid: process.pid, controlSock: join(daemonAt, 'control.sock') }))
+      return { at, heard, close: () => new Promise<void>(done => server.close(() => done())) }
+    }
+    const knowsTheVerb = await olderDaemon('older-knows', frame =>
+      frame.do === 'state' ? { ok: true, op: 'phone-door', door: { state: 'closed' } } : { ok: true, op: 'phone-door', door: { state: 'open', address: 'http://127.0.0.1:9', appTakenAt: null, setUp: 'http://127.0.0.1:9/install.html#pair=0000000000AA' } },
+    )
+    const knowsItSaid = await typedBeside("await phone.afterTheCard('on', true)", knowsTheVerb.at)
+    const knowsItStanding = await typedBeside("await phone.phoneAnswer('')", knowsTheVerb.at)
+    await knowsTheVerb.close()
+    check(
+      'a daemon of the version before that knows the door but turns no address on: /phone on says so in one sentence and what to do, asks it to open nothing and claims no address, and /phone alone says the same',
+      knowsItSaid === OLDER && !knowsTheVerb.heard.some(frame => frame.do !== 'state') && !knowsItSaid.includes('undefined') && knowsItStanding.endsWith(`\n${OLDER}`),
+      JSON.stringify({ knowsItSaid, knowsItStanding, heard: knowsTheVerb.heard.map(frame => frame.do) }),
+    )
+    const knowsNoDoor = await olderDaemon('older-knows-not', () => ({ ok: false, code: 'EUNKNOWN', error: 'unknown op: phone-door' }))
+    const noDoorSaid = await typedBeside("await phone.afterTheCard('on', true)", knowsNoDoor.at)
+    const noDoorOff = await typedBeside("await phone.phoneAnswer('off')", knowsNoDoor.at)
+    await knowsNoDoor.close()
+    check(
+      'a daemon of the version before that does not know the door at all: /phone on says the same sentence and asks it to open nothing, and /phone off, which it cannot answer either, says the same',
+      noDoorSaid === OLDER && noDoorOff === OLDER && !knowsNoDoor.heard.some(frame => frame.do === 'open'),
+      JSON.stringify({ noDoorSaid, noDoorOff, heard: knowsNoDoor.heard.map(frame => frame.do) }),
     )
   }
 

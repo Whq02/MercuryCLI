@@ -95,6 +95,8 @@ async function mapping(address: string, target: string): Promise<'free' | 'match
 
 const flags = ['serve', '--bg', '--https=443']
 const busy: Status = { state: 'busy', reason: 'Another service already uses this computer’s Tailscale address, so Mercury left its settings alone.' }
+const TAILSCALE_UNREAD = 'Check that Tailscale is installed, running and signed in, then type /phone on again.'
+const EARLIER_DOOR: Status = { state: 'busy', reason: 'Tailscale still points this computer’s address at an earlier phone door: type /phone off, then /phone on again.' }
 const savedMapping = (folder: string) => phoneFile(folder, 'serve.json', value => owned.parse(value), null)
 
 async function removeMapping(saved: ReturnType<typeof savedMapping>): Promise<Status> {
@@ -149,7 +151,7 @@ export function serveReach(door: Door, disconnected: () => void) {
     if (previous && previous.address !== node.address) return busy
     const current = await mapping(node.address, target)
     if (current === 'busy' || (current === 'matches' && !previous)) return busy
-    if (current === 'matches' && target !== door.localOrigin) return { state: 'busy', reason: 'Tailscale still points this computer’s address at an earlier phone door: type /phone off, then /phone on again.' }
+    if (current === 'matches' && target !== door.localOrigin) return EARLIER_DOOR
     if (current === 'free') {
       if (previous) saved.set(null)
       if (action === 'status') return { state: 'off', address: node.address }
@@ -157,7 +159,7 @@ export function serveReach(door: Door, disconnected: () => void) {
       if (await mapping(node.address, door.localOrigin) !== 'matches') {
         const consent = /https:\/\/(?:login|console)\.tailscale\.com\/[^\s]+/.exec(`${result.stdout}\n${result.stderr}`)?.[0]
         if (consent) return { state: 'consent', consent }
-        return { state: 'unavailable', reason: 'Tailscale did not publish the phone’s address.' }
+        return { state: 'unavailable', reason: 'Tailscale did not publish the phone’s address: type /phone on again in a moment.' }
       }
       saved.set({ address: node.address, target: door.localOrigin })
     }
@@ -176,14 +178,36 @@ export function serveReach(door: Door, disconnected: () => void) {
         switchTo(null)
         if (error instanceof TailscaleLacking) return { state: 'lacking', lacks: error.lacks, reason: error.message } as const
         passedOver(error)
-        return { state: 'unavailable', reason: 'Check that Tailscale is installed, running and signed in.' } as const
+        return { state: 'unavailable', reason: TAILSCALE_UNREAD } as const
       }
     })
     queue = result.then(() => {})
     return result
   }
+  const look = async (): Promise<Status> => {
+    const previous = saved.get()
+    if (!previous) return { state: 'off' }
+    try {
+      const node = await self()
+      if (node.address !== previous.address) return { state: 'busy', reason: `Tailscale no longer points ${previous.address} at the phone’s door: type /phone off, then /phone on again.` }
+      const current = await mapping(node.address, previous.target)
+      if (current === 'matches' && previous.target !== door.localOrigin) return EARLIER_DOOR
+      if (current === 'matches') return active?.address === node.address && active.login === node.login ? { state: 'on', address: node.address } : { state: 'unavailable', reason: 'Tailscale publishes the phone’s address again, and the door takes it back when you type /phone on.' }
+      return current === 'busy' ? busy : { state: 'unavailable', reason: 'Tailscale no longer publishes the phone’s address: type /phone on again.' }
+    } catch (error) {
+      if (error instanceof TailscaleLacking) return { state: 'lacking', lacks: error.lacks, reason: error.message }
+      passedOver(error)
+      return { state: 'unavailable', reason: TAILSCALE_UNREAD }
+    }
+  }
+  const looked = (): Promise<Status> => {
+    const result = queue.then(look)
+    queue = result.then(() => {})
+    return result
+  }
   door.operatorAct('serve-on', () => request('on'))
   door.operatorAct('serve-status', () => request('status'))
+  door.operatorAct('serve-look', looked)
   door.operatorAct('serve-off', () => request('off'))
   door.onEnd(async why => {
     await queue

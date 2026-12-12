@@ -31,7 +31,8 @@ import type { DaemonRunState } from './state.js'
 
 export type PhoneDoorAsk =
   | { readonly do: 'open'; readonly agreed: boolean }
-  | { readonly do: 'close' | 'state' | 'pair' }
+  | { readonly do: 'state'; readonly look?: boolean }
+  | { readonly do: 'close' | 'pair' }
   | { readonly do: 'unpair'; readonly device: string }
   | { readonly do: 'act'; readonly name: string; readonly params: Readonly<Record<string, unknown>> }
 export type PhoneDoorAnswer = { readonly door: PhoneDoorStateV1; readonly result?: unknown } | { readonly refused: string }
@@ -53,7 +54,7 @@ const NO_APP_FOLDER = 'Set phone.app in your user settings to the folder of the 
 const DOOR_IS_CLOSED = 'The phone’s door is off: type /phone on to turn it on.'
 const NOT_THE_PLANE = 'A newer Mercury daemon serves this home now, and the phone’s door goes with it: type /phone on again.'
 const NOT_AGREED = 'The phone’s door turns on only once its first question is answered in a Mercury window: type /phone on there.'
-const TAILSCALE_SAID_NOTHING = 'Tailscale gave no answer Mercury could read.'
+const TAILSCALE_SAID_NOTHING = 'Tailscale gave no answer Mercury could read: type /phone on again in a moment.'
 
 type Reach = { state?: unknown; address?: unknown; consent?: unknown; reason?: unknown; lacks?: unknown }
 
@@ -267,7 +268,8 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
       if (door !== null) return
       let on = false
       try {
-        on = readDoorRecord(folder)?.on === true
+        const record = readDoorRecord(folder)
+        on = record?.on === true && record.agreedAt !== null
       } catch (error) {
         say(`the phone’s door stays closed: ${errorMessage(error)}`)
         return
@@ -298,30 +300,37 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
     if (!servesThePlane()) return { refused: NOT_THE_PLANE }
     if (readDoorRecord(folder)?.agreedAt == null) {
       if (!agreed) return { refused: NOT_AGREED }
-      writeDoorRecord(folder, { agreedAt: new Date().toISOString() })
+      writeDoorRecord(folder, { agreedAt: new Date().toISOString(), on: false })
+    }
+    const stood = door !== null
+    const leftOff = (answer: PhoneDoorAnswer): PhoneDoorAnswer => {
+      if (stood || door !== null) return answer
+      rest()
+      triesUntil = 0
+      if (readDoorRecord(folder)?.on === true) writeDoorRecord(folder, { on: false })
+      return answer
     }
     const from = phoneSettings().app?.trim() ?? ''
-    if (from === '') return { refused: NO_APP_FOLDER }
+    if (from === '') return leftOff({ refused: NO_APP_FOLDER })
     try {
       const unfit = takeApp(folder, expandPath(from, homedir()))
-      if (unfit !== null) return { refused: unfit }
+      if (unfit !== null) return leftOff({ refused: unfit })
       writeDoorRecord(folder, { appTakenAt: new Date().toISOString() })
     } catch (error) {
-      return { refused: `The phone app’s files could not be copied from ${from}: ${errorMessage(error)}.` }
+      return leftOff({ refused: `The phone app’s files could not be copied from ${from}: ${errorMessage(error)}.` })
     }
     rest()
     triesUntil = 0
-    const stood = door !== null
     let unopened = await start()
     for (const until = Date.now() + PORT_MOVES_WITHIN_MS; unopened?.portTaken === true && state.handover !== null && Date.now() < until; unopened = await start()) await sleep(PORT_POLL_MS)
-    if (unopened !== null || door === null) return { refused: unopened?.why ?? DOOR_IS_CLOSED }
+    if (unopened !== null || door === null) return leftOff({ refused: unopened?.why ?? DOOR_IS_CLOSED })
     const asked = await door.operatorAct('serve-on', {})
     const reach = asked.done ? (asked.result as Reach | undefined) : undefined
     if (reach?.state !== 'on' || typeof reach.address !== 'string') {
       const unreachable = lackOf(reach, asked.done ? undefined : asked.why)
       if (stood) return { door: { ...openAt(door), unreachable } }
       const leftBehind = await stop('off')
-      return { door: { state: 'closed', unreachable, ...(leftBehind.length > 0 ? { leftBehind } : {}) } }
+      return leftOff({ door: { state: 'closed', unreachable, ...(leftBehind.length > 0 ? { leftBehind } : {}) } })
     }
     writeDoorRecord(folder, { on: true })
     return { door: { ...openAt(door), reach: reach.address, setUp: await door.setUpAddress() } }
@@ -352,8 +361,13 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
             return open(request.agreed)
           case 'close':
             return close()
-          case 'state':
-            return { door: standing() }
+          case 'state': {
+            if (!request.look || door === null) return { door: { ...standing(), oneSwitch: true } }
+            const looked = await door.operatorAct('serve-look', {})
+            const reach = looked.done ? (looked.result as Reach | undefined) : undefined
+            if (reach?.state === 'off') return { door: { ...openAt(door), oneSwitch: true } }
+            return { door: { ...openAt(door), oneSwitch: true, ...(reach?.state === 'on' && typeof reach.address === 'string' ? { reach: reach.address } : { unreachable: lackOf(reach, looked.done ? undefined : looked.why) }) } }
+          }
           case 'pair':
             return door === null ? { refused: DOOR_IS_CLOSED } : { door: { ...openAt(door), setUp: await door.setUpAddress() } }
           case 'unpair': {

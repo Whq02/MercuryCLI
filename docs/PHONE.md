@@ -24,9 +24,9 @@ your user settings moves it.
 
 ## The four words
 
-`/phone` alone changes nothing. It says whether the door is on and at which
-address your phone reaches it, lists the phones that are paired and since
-when, and names the four words.
+`/phone` alone changes nothing. It says whether the door is on and, asking
+Tailscale at that moment, whether your phone can reach it; it lists the
+phones that are paired and since when, and names the four words.
 
 **`/phone on`** turns on everything a phone needs in one go: Mercury's
 daemon, the door, and a private https address for this computer in your
@@ -67,9 +67,11 @@ session's history, into any file, or into anything sent to a model.
 
 ## When something is missing
 
-`/phone on` turns the door on only when a phone can reach it. Otherwise it
-says in one sentence what is missing, leaves the door off, and you type
-`/phone on` again once it is fixed.
+A fresh `/phone on` that cannot be reached leaves nothing on: it says in one
+sentence what is missing and what to do, and you type `/phone on` again once
+it is fixed. A door that is already on stays on: `/phone on` and `/phone`
+alone then say that your phone cannot reach it right now, and the same
+sentence.
 
 | What it says | What to do |
 | --- | --- |
