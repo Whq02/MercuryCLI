@@ -9,7 +9,7 @@ import { readProcessTreeUnder, readProcessBirth } from '../process-sweep/process
 import { endProcessTree } from '../../platform/processes/processGroup.js'
 import { pollUntil, withDeadline } from '../../platform/async/deadline.js'
 import { DurablePublishError } from '../../platform/substrate/durablePublish.js'
-import { updateConcourseWorkers, updateConcourseWorkersOrHold, updateConcourseWorkersRidingOut, readSessionWorkers } from './store.js'
+import { subscribeConcourseDelta, updateConcourseWorkers, updateConcourseWorkersOrHold, updateConcourseWorkersRidingOut, readSessionWorkers } from './store.js'
 import { isNewbornRecord, turnInFlightOf, intendPark, stampParked, type ConcourseWorkerRecordV1, withdrawTerminalParkRequest } from './record.js'
 import { terminalsFocusing } from './focus.js'
 import { heldByThePhone } from './windowHold.js'
@@ -19,7 +19,7 @@ import { holderStoppedAs } from '../../engine/message-shapes/turnCut.js'
 export type ConcourseParkOutcome =
   | { outcome: 'applied'; runnerId: string; released: boolean }
   | { outcome: 'draining'; runnerId: string }
-  | { outcome: 'noop'; reason: 'already-parked' }
+  | { outcome: 'noop'; reason: 'already-parked' | 'already-parking' }
   | { outcome: 'refused'; reason: 'unknown-session' | 'no-kill-channel' | 'record-unavailable'; detail?: string }
 
 function keepParked(workers: Record<string, ConcourseWorkerRecordV1>, parked: ConcourseWorkerRecordV1): void {
@@ -47,8 +47,8 @@ export function parkConcourseSession(
       }
       const alive = workerPidAlive(rec)
       const released = isNewbornRecord(rec)
-      if (alive && rec.parkIntent !== undefined && rec.parkIntent.pid === rec.pid) {
-        out = { outcome: 'applied', runnerId: rec.runnerId, released: false }
+      if (alive && parkingThisRunner(rec)) {
+        out = { outcome: 'noop', reason: 'already-parking' }
         return
       }
       if (alive && !released && turnInFlightOf(rec) && opts?.afterTurn !== false) {
@@ -112,8 +112,37 @@ export type ConcourseRetireOutcome =
 
 const retirementFences = new Map<string, RetirementFence>()
 
+export function parkingThisRunner(rec: Pick<ConcourseWorkerRecordV1, 'pid' | 'parkIntent'>): boolean {
+  return rec.parkIntent !== undefined && rec.parkIntent.pid === rec.pid
+}
+
 export function retirementFenced(runnerId: string): boolean {
   return retirementFences.get(runnerId)?.fenced === true
+}
+
+export async function onceParkLands(runnerId: string, dir?: string, withinMs = RETIREMENT_EXIT_WAIT_MS): Promise<boolean> {
+  const clear = (): boolean => !retirementFenced(runnerId) && readSessionWorkers(dir)[runnerId]?.parkIntent === undefined
+  if (clear()) return true
+  let stop: (() => void) | undefined
+  try {
+    const settled = new Promise<boolean>(resolve => {
+      const check = (): void => {
+        if (clear()) resolve(true)
+      }
+      stop = subscribeConcourseDelta(check, dir)
+      check()
+    })
+    return await withDeadline(settled, withinMs, clear)
+  } finally {
+    stop?.()
+  }
+}
+
+export async function parkReply(runnerId: string, dir?: string, withinMs?: number) {
+  if (!await onceParkLands(runnerId, dir, withinMs)) return { outcome: 'draining' as const, detail: `${runnerId} is still leaving the session` }
+  return readSessionWorkers(dir)[runnerId]?.parkedAt !== undefined
+    ? { outcome: 'applied' as const, detail: `parked ${runnerId}` }
+    : { outcome: 'refused' as const, detail: `${runnerId} did not park` }
 }
 
 export function retirementRefusal(rec: Pick<ConcourseWorkerRecordV1, 'lastDeliveryAt' | 'lastTurnSettledAt' | 'pid' | 'procStart' | 'parkedAt' | 'endedAt' | 'stoppedAt' | 'attachedAt' | 'bornBlankAt'>): string | null {

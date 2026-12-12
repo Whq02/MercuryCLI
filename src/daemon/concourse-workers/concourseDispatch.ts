@@ -13,6 +13,7 @@ import { gitInitRefusal } from '../../platform/files/projectBoundary.js'
 import { UUID_REGEX } from '../../platform/primitives/uuid.js'
 import { daemonDir } from '../control/controlSocket.js'
 import { isProcessAlive } from '../control/ownerWatch.js'
+import { onceParkLands } from './park.js'
 import { decideTransition, type ConcourseSessionState } from './concourseLifecycle.js'
 import {
   canonicalWorkspaceId,
@@ -837,7 +838,7 @@ async function attemptRedirectDelivery(
       clientMessageId: rec.clientMessageId,
       state: rec.state,
       stateRevision: rec.stateRevision,
-      runnerId: runnerId,
+      runnerId,
       sessionId: target,
       heldReason: 'session-retiring',
       error: 'the session is parking — once its runner has left, a replay revives it and delivers into the same chat',
@@ -916,7 +917,7 @@ export function makeConcourseDispatchHandler(
   deps: ConcourseDispatchDeps,
 ): ConcourseDispatchHandler {
   let tail: Promise<unknown> = Promise.resolve()
-  const run = async (req: ConcourseDispatchRequest): Promise<DispatchAttempt> => {
+  const run = async (req: ConcourseDispatchRequest, expired: boolean): Promise<DispatchAttempt> => {
     const digest = promptDigestOf(req.prompt)
     const dispatches = readConcourseDispatches(deps.dir)
     const existing = dispatches[req.clientMessageId]
@@ -935,6 +936,11 @@ export function makeConcourseDispatchHandler(
           replay: 'edited-replay',
           error: 'same clientMessageId with different content — a material edit needs a NEW message identity (the draft is preserved)',
         }
+      }
+      if (expired && existing.heldReason === 'session-retiring') {
+        delete existing.heldReason
+        advance(existing, 'failed', { reason: 'the runner is still leaving the session; the line was not delivered' })
+        await publishDispatchesRidingOut(dispatches, deps.dir)
       }
       if (existing.heldReason !== undefined && existing.sessionId !== undefined) {
         return attemptRedirectDelivery(deps, existing, dispatches, existing.sessionId, req.prompt, promptExtrasOf(req))
@@ -1118,16 +1124,22 @@ export function makeConcourseDispatchHandler(
       ...(admitted.presetNote !== undefined ? { presetNote: admitted.presetNote } : {}),
     })
   }
-  const handler = ((req: ConcourseDispatchRequest) => {
+  const enqueue = (req: ConcourseDispatchRequest, expired = false): Promise<DispatchAttempt> => {
     const next = tail.then(
-      () => run(req),
-      () => run(req),
+      () => run(req, expired),
+      () => run(req, expired),
     )
     tail = next.then(
       () => undefined,
       passedOverAs(undefined),
     )
     return next
+  }
+  const handler = (async (req: ConcourseDispatchRequest) => {
+    const sent = await enqueue(req)
+    if (sent.heldReason !== 'session-retiring' || sent.runnerId === undefined) return sent
+    const landed = await onceParkLands(sent.runnerId, deps.dir)
+    return enqueue(req, !landed)
   }) as ConcourseDispatchHandler
   handler.withdraw = clientMessageId => {
     const next = tail.then(

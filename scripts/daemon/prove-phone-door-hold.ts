@@ -1,12 +1,14 @@
 #!/usr/bin/env bun
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 
+import { once } from 'node:events'
 import { spawn, spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { restsWithNothingDue } from '../../src/daemon/concourse-workers/windowHold.ts'
 import { type HoldSeen, phoneHolds } from '../../src/daemon/phone-door/hold.ts'
+import { standInTailscale } from '../lib/standInTailscale.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 
 const HINT = 'what the phone holds is kept by src/daemon/phone-door/hold.ts, a machine the daemon’s keeper (src/daemon/run/phoneDoor.ts) hands its record, its reading of rest, its beat and its settling; restsWithNothingDue is in src/daemon/concourse-workers/windowHold.ts'
@@ -27,6 +29,7 @@ async function theDoorClosesJustAfterATurnSettled(closes: readonly Close[]): Pro
   const { sessionFactsToWire } = await import('../../src/engine/connector/seatWire.ts')
   const { readSessionWorkers, updateConcourseWorkers } = await import('../../src/daemon/concourse-workers/store.ts')
   const { daemonDir } = await import('../../src/daemon/control/controlSocket.ts')
+  const { completeFencedRetirement } = await import('../../src/daemon/concourse-workers/park.ts')
   const { thePhoneLetGo } = await import('../../src/daemon/run/owner.ts')
   const folder = join(process.env.MERCURY_CONFIG_DIR ?? '', 'work')
   mkdirSync(folder, { recursive: true })
@@ -39,6 +42,15 @@ async function theDoorClosesJustAfterATurnSettled(closes: readonly Close[]): Pro
     const runner = (n: number): string => `concourse-${how}-w${n}`
     const named = (id: string): string => id.replace(`concourse-${how}-`, 'concourse-')
     const ours = (id: string): boolean => id.startsWith(`concourse-${how}-`)
+    const children = new Map<string, ReturnType<typeof spawn>>()
+    const exited: Promise<unknown>[] = []
+    const workerPid = (short: string): number => {
+      if (how === 'no-live-worker') return ended
+      const child = spawn(process.execPath, ['-e', 'process.stdin.resume()'], { stdio: ['pipe', 'ignore', 'ignore'] })
+      children.set(short, child)
+      exited.push(once(child, 'exit').then(() => completeFencedRetirement(short)))
+      return child.pid!
+    }
     const recordOf = (n: number): Record<string, unknown> & { runnerId: string; sessionId: string } => ({
       schema: 1,
       runnerId: runner(n),
@@ -48,7 +60,7 @@ async function theDoorClosesJustAfterATurnSettled(closes: readonly Close[]): Pro
       modelKey: 'claude-opus-5-5',
       spawnedAt: n,
       lastLiveAt: n,
-      pid: how === 'no-live-worker' ? ended : process.pid,
+      pid: workerPid(runner(n)),
       lastDeliveryAt: 1,
       lastTurnSettledAt: 2,
       activity: { state: 'idle', subagents: 0, description: 'idle', lastTurnAt: 2 },
@@ -75,14 +87,17 @@ async function theDoorClosesJustAfterATurnSettled(closes: readonly Close[]): Pro
                 return new Promise(told => void held.set(short, told))
               },
             },
-      kill: (short: string): boolean => killed.push(short) > 0,
+      kill: (short: string): boolean => {
+        killed.push(short)
+        return children.get(short)?.kill() ?? false
+      },
     }
     const left: string[] = []
     const lastHolder = how === 'the-last-holder-leaves-two-that-do-not-answer'
     const daemon = { roster, planeServedByOther: lastHolder ? null : { pid: 1 }, persist: false, currentOwnerPid: ended, shuttingDown: false }
     const closing = thePhoneLetGo(daemon as never, { shutdown: signal => void left.push(signal) }, 'door-closed', lastHolder ? [records[0]!.sessionId] : records.map(record => record.sessionId))
     await new Promise<void>(turn => setImmediate(turn))
-    const whileTheyAreAsked = { parked: Object.values(readSessionWorkers()).filter(record => ours(record.runnerId) && record.parkedAt !== undefined).length, ended: killed.length }
+    const whileTheyAreAsked = { parked: Object.values(readSessionWorkers()).filter(record => ours(record.runnerId) && (record.parkedAt !== undefined || record.parkIntent !== undefined)).length, ended: killed.length }
     if (how === 'a-command-runs') held.get(runner(1))?.(says(aCommandRuns))
     if (how === 'nothing-runs') held.get(runner(1))?.(says([]))
     if (how === 'a-turn-settles-meanwhile') {
@@ -91,7 +106,10 @@ async function theDoorClosesJustAfterATurnSettled(closes: readonly Close[]): Pro
       })
       held.get(runner(2))?.(says([]))
     }
-    const stopped = await closing
+    const stopped = await closing.finally(async () => {
+      for (const child of children.values()) if (!child.killed) child.kill()
+      await Promise.all(exited)
+    })
     const reasons = Object.fromEntries(Object.values(readSessionWorkers()).flatMap(record => (ours(record.runnerId) ? [[named(record.runnerId), record.parkedAt === undefined ? 'not parked' : (record.parkReason ?? null)]] : [])))
     return { how, told: { published, whileTheyAreAsked, asked: asked.map(named), ended: killed.map(named), atWork: stopped.atWork.map(record => named(record.runnerId)), unanswered: stopped.unanswered.map(record => named(record.runnerId)), reasons, left } }
   })
@@ -383,7 +401,7 @@ console.log('the door closes in the moment after a turn settles: the facts last 
   const closed = async (closes: readonly Close[], name: string): Promise<Array<readonly [Close, string]>> => {
     const home = join(scratch, name)
     mkdirSync(home, { recursive: true })
-    const child = spawn(process.execPath, [import.meta.path, '--the-door-closes', ...closes], { env: { PATH: process.env.PATH, HOME: home, TMPDIR: process.env.TMPDIR, MERCURY_CONFIG_DIR: home }, stdio: ['ignore', 'pipe', 'pipe'] })
+    const child = spawn(process.execPath, [import.meta.path, '--the-door-closes', ...closes], { env: { PATH: process.env.PATH, HOME: home, TMPDIR: process.env.TMPDIR, MERCURY_CONFIG_DIR: home, ...standInTailscale(home).env }, stdio: ['ignore', 'pipe', 'pipe'] })
     let out = ''
     let err = ''
     child.stdout.setEncoding('utf8').on('data', text => (out += text))

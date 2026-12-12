@@ -305,6 +305,7 @@ function planeTakeRefusal(): string | null {
   }
 }
 
+const finalReplies = new WeakSet<net.Socket>()
 let answering = 0
 
 export async function startControlServer(
@@ -384,7 +385,10 @@ export async function startControlServer(
 
   return {
     close: async () => {
-      for (const c of conns) c.destroy()
+      for (const c of conns) {
+        if (finalReplies.has(c) && !c.writableFinished) c.once('finish', () => c.destroy())
+        else c.destroy()
+      }
       await door.shut()
       if (ownsControlPlaneSync()) void removeStaleSocket(planePath)
     },
@@ -799,6 +803,7 @@ async function routeControlRequest(
                   ? { do: 'act', name: raw.name, params: typeof raw.params === 'object' && raw.params !== null && !Array.isArray(raw.params) ? (raw.params as Record<string, unknown>) : {} }
                   : null
       if (asked === null) return answer(sock, { ok: false, code: 'EUNKNOWN', error: 'phone-door needs do: open, close, state, pair, unpair with a device, or act with a name' })
+      if (asked.do === 'close' || asked.do === 'unpair' || (asked.do === 'act' && asked.name === 'unpair')) finalReplies.add(sock)
       const done = await deps.phoneDoor(asked)
       return answer(sock, 'refused' in done ? { ok: false, code: 'EREFUSED', error: done.refused } : { ok: true, op: SESSION_VERBS.phoneDoor.daemon.op, door: done.door, ...(done.result === undefined ? {} : { result: done.result }) })
     }

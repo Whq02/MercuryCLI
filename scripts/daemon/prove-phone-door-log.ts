@@ -8,11 +8,11 @@ import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { encodeSeedTranscript } from '../lib/seedTranscript.ts'
-import { makeConcourseDispatchHandler } from '../../src/daemon/concourse-workers/concourseDispatch.ts'
-import { parkConcourseSession } from '../../src/daemon/concourse-workers/park.ts'
+import { makeConcourseDispatchHandler, readConcourseDispatches } from '../../src/daemon/concourse-workers/concourseDispatch.ts'
+import { parkConcourseSession, parkReply } from '../../src/daemon/concourse-workers/park.ts'
 import { DaemonBreaker } from '../../src/daemon/control/daemonBreaker.ts'
 import { TaskRoster } from '../../src/daemon/roster/roster.ts'
-import { concourseWorkersPath, readSessionWorkers } from '../../src/daemon/concourse-workers/store.ts'
+import { concourseWorkersPath, readSessionWorkers, updateConcourseWorkers } from '../../src/daemon/concourse-workers/store.ts'
 import { daemonDir as ownDaemonDir } from '../../src/daemon/control/controlSocket.ts'
 import { listObligations } from '../../src/crew/crewmates/obligations.ts'
 import { createActs } from '../../src/daemon/phone-door/chat/acts.ts'
@@ -491,6 +491,23 @@ try {
   const replayed = await dispatch(request)
   const NOT_WRITTEN = 'the runner is not on the roster'
   check('a refused delivery and its replay say why the roster would not take the line', !noDelivery.ok && !replayed.ok && noDelivery.error === NOT_WRITTEN && replayed.error === NOT_WRITTEN, j({ noDelivery, replayed }))
+  updateConcourseWorkers(workers => {
+    workers[runnerId]!.parkIntent = { by: 'operator', token: 'last', pid: process.pid, at: Date.now() }
+  }, daemonDir)
+  const leaving = await parkReply(runnerId, daemonDir, 0)
+  const refusing = makeConcourseDispatchHandler({ dir: daemonDir, admit: async () => { throw new Error('no new chat') }, deliver: async () => { throw new Error('no living runner') }, revive: async () => ({ ok: false, error: 'its transcript is lost' }) })
+  const sending = refusing({ ...request, clientMessageId: uuid(71) })
+  const waiting = await until(() => readConcourseDispatches(daemonDir)[uuid(71)]?.heldReason === 'session-retiring')
+  updateConcourseWorkers(workers => {
+    const rec = workers[runnerId]!
+    delete rec.pid
+    delete rec.parkIntent
+    rec.parkedAt = Date.now()
+  }, daemonDir)
+  const parked = await parkReply(runnerId, daemonDir)
+  const refusedOnWake = await sending
+  check('the park verb says still leaving while a runner remains and parked only after its exit', leaving.outcome === 'draining' && leaving.detail.includes('still leaving') && parked.outcome === 'applied' && parked.detail === `parked ${runnerId}`, j({ leaving, parked }))
+  check('a held line replays without another send and a failed revive tells the phone why', waiting && !refusedOnWake.ok && refusedOnWake.error === NOT_REVIVED && refusedOnWake.heldReason === undefined, j({ waiting, refusedOnWake }))
   const notDelivered = (op: string, words: string): string => j([{ kind: 'receipt', op, receipt: { to: 'not_delivered', words } }])
   const neverTaken = [await refusedWith('op-5', uuid(71), NOT_REVIVED), await refusedWith('op-6', uuid(72), NO_RUNNER), await refusedWith('op-7', uuid(73), NOT_WRITTEN)]
   check('a line the session will never take is answered not delivered, in the daemon\'s own sentence: not revived, no runner, not written to the runner', j(neverTaken) === j([notDelivered('op-5', NOT_REVIVED), notDelivered('op-6', NO_RUNNER), notDelivered('op-7', NOT_WRITTEN)]), j(neverTaken))

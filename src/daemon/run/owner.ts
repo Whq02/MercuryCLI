@@ -8,6 +8,7 @@ import {
   stampedTerminalPid,
 } from '../concourse-workers/concourseWorkers.js'
 import type { ConcourseWorkerRecordV1 } from '../concourse-workers/record.js'
+import { parkingThisRunner } from '../concourse-workers/park.js'
 import { heldByAWindow, heldByThatWindow, openWindows, recordedWindow, sessionRunsWork, type WorkNow, workOfASessionNow } from '../concourse-workers/windowHold.js'
 import { readDaemonState, writeDaemonState } from '../control/controlSocket.js'
 import { armOwnerPipe, getProcessStartTokenAsync, isProcessAlive, parseOwnerFd, startOwnerWatch } from '../control/ownerWatch.js'
@@ -64,7 +65,7 @@ type LetGo = (rec: ConcourseWorkerRecordV1) => boolean
 
 function whatNoWindowHolds(letGo: LetGo, gone: number | undefined): ConcourseWorkerRecordV1[] {
   const windows = openWindows(gone)
-  return Object.values(readSessionWorkers()).filter(rec => rec.endedAt === undefined && rec.parkedAt === undefined && rec.stoppedAt === undefined && letGo(rec) && !heldByAWindow(rec, windows, gone))
+  return Object.values(readSessionWorkers()).filter(rec => rec.endedAt === undefined && rec.parkedAt === undefined && !parkingThisRunner(rec) && rec.stoppedAt === undefined && letGo(rec) && !heldByAWindow(rec, windows, gone))
 }
 
 export type Stopped = { readonly atWork: ConcourseWorkerRecordV1[]; readonly unanswered: ConcourseWorkerRecordV1[] }

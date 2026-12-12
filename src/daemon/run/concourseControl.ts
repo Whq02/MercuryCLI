@@ -2,6 +2,7 @@ import { logForDebugging } from '../../platform/logs/debugLog.js'
 import type { makeConcourseDispatchHandler } from '../concourse-workers/concourseDispatch.js'
 import { readConcourseControlOps, recordConcourseControlOpRidingOut, buildConcoursePromptRow, heldGitLaunchesFor, replayGitBlockedDispatches, denyProceedLaunchesFor, replayDenyProceedDispatches } from '../concourse-workers/concourseDispatch.js'
 import { pauseConcourseWorker, readSessionWorkers, resumeConcourseWorker, attachYieldConcourseSession, blurConcourseSession, detachRespawnConcourseSession, focusConcourseSession, grantConcourseWorkflows, isNewbornRecord, parkAllConcourseSessions, parkConcourseSession, retireConcourseSession, revokeConcourseWorkflows, turnInFlightOf, workerPidAlive, stopConcourseSession, reviveConcourseWorker, setConcourseSessionTitle } from '../concourse-workers/concourseWorkers.js'
+import { parkReply, parkingThisRunner } from '../concourse-workers/park.js'
 import type { ControlServerDeps } from '../control/controlServer.js'
 import { isProcessAlive } from '../control/ownerWatch.js'
 import { answerCloudSeatAsk, answerPermissionAsk } from '../session-seat/permissionAsks.js'
@@ -132,20 +133,17 @@ export function makeConcourseControl(state: DaemonRunState, { concourseDispatchH
     )
     if (!rec) return settle({ outcome: 'refused' as const, detail: 'unknown-session: no live worker record owns this session' })
     if (action === SESSION_VERBS.park.daemon.action) {
-      if (roster && rec.pid !== undefined && !isNewbornRecord(rec) && !turnInFlightOf(rec) && workerPidAlive(rec) && rec.attachedAt === undefined) {
+      if (!parkingThisRunner(rec) && roster && rec.pid !== undefined && !isNewbornRecord(rec) && !turnInFlightOf(rec) && workerPidAlive(rec) && rec.attachedAt === undefined) {
         const retired = await retireConcourseSession(sessionId, by, roster)
-        return retired.outcome === 'parked'
-          ? { outcome: 'applied' as const, detail: `parked ${retired.runnerId}` }
-          : { outcome: 'refused' as const, detail: `${retired.runnerId ?? rec.runnerId}: ${retired.reason}` }
+        if (retired.outcome === 'parked') return { outcome: 'applied' as const, detail: `parked ${retired.runnerId}` }
+        return retired.fenced ? parkReply(rec.runnerId, undefined, 0) : { outcome: 'refused' as const, detail: `${retired.runnerId ?? rec.runnerId}: ${retired.reason}` }
       }
       const out = parkConcourseSession(sessionId, by, roster ?? undefined)
-      return out.outcome === 'refused'
-        ? { outcome: 'refused' as const, detail: out.detail ?? out.reason }
-        : out.outcome === 'noop'
-          ? { outcome: 'noop' as const, detail: out.reason }
-          : out.outcome === 'draining'
-            ? { outcome: 'draining' as const, detail: `${out.runnerId} finishes its turn, then parks` }
-            : { outcome: 'applied' as const, detail: out.released ? `released newborn ${out.runnerId}` : `parked ${out.runnerId}` }
+      if (out.outcome === 'refused') return { outcome: 'refused' as const, detail: out.detail ?? out.reason }
+      if (out.outcome === 'noop' && out.reason === 'already-parked') return { outcome: 'noop' as const, detail: out.reason }
+      if (out.outcome === 'draining') return { outcome: 'draining' as const, detail: `${out.runnerId} finishes its turn, then parks` }
+      if (out.outcome === 'applied' && out.released) return { outcome: 'applied' as const, detail: `released newborn ${out.runnerId}` }
+      return parkReply(rec.runnerId)
     }
     if (action === SESSION_VERBS.setTitle.daemon.action) {
       return settle(setConcourseSessionTitle(sessionId, title ?? '', by, titleSource === 'minted' ? 'minted' : 'operator'))
