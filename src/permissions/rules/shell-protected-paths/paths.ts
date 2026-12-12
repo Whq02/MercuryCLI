@@ -1,7 +1,7 @@
 import { homedir } from 'node:os'
 import { defaultMercuryHome, getAuthScope, getMercuryHome } from '../../../platform/environment/envUtils.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
-import { toolShellStartingEnv } from '../../../platform/shell/shellExec.js'
+import { toolShellStartingEnv } from '../../../platform/shell/startingEnvironment.js'
 import { windowsShellRoadActive } from '../../../platform/shell/windowsShellRoad.js'
 import { UNREAD_PART } from '../decision/command-analysis/reading.js'
 import { protectedPathForms as pathFormsOf, mercurySecretPath as secretPathOf, credentialStorePath as storePathOf, spelling } from '../protectedPaths.js'

@@ -5,7 +5,7 @@ import { isAbsolute, resolve as resolvePath } from 'node:path'
 import { memoize } from 'lodash-es'
 import { getOriginalCwd, setCwdState, subscribeCwdState } from '../../boot/process-state/processState.js'
 import { generateTaskId } from '../../engine/tasks/taskBase.js'
-import { createAndSaveSnapshot, loginExports } from './bash/shellSnapshot.js'
+import { createAndSaveSnapshot } from './bash/shellSnapshot.js'
 import { contextShellCwd, getCwd, getStartingCwd, setContextShellCwd, tellWhereACdLeftTheShell, tellWhereTheShellStands } from '../files/cwd.js'
 import { logForDebugging } from '../logs/debugLog.js'
 import { diagnosticAsksFor, isReadOnlyDiagnostic } from '../logs/diagnosticReadOnly.js'
@@ -18,7 +18,6 @@ import { appendNoFollowFlags } from '../host-os/files.js'
 import { nativeCwdFromRecordedShell, shellPathToNative } from '../host-os/paths.js'
 import { posixExitSignalsCount } from '../host-os/processes.js'
 import { invalidateSessionEnvCache } from '../environment/sessionEnvironment.js'
-import { getSessionEnvVars } from '../environment/sessionEnvVars.js'
 import { createBashShellProvider } from './bashProvider.js'
 import { createEngineCommandProvider, perCommandEngineBinary, resolveShellEngine, runEngineCommand, resolveEngineSessionCeiling } from './engineSession.js'
 import { getInitialSettings } from '../settings/settings.js'
@@ -26,11 +25,11 @@ import { powerShellPath } from './powershellDetection.js'
 import { createPowerShellProvider } from './powershellProvider.js'
 import type { ShellProvider, ShellType } from './shellProvider.js'
 import type { ClosingPlace, FrameHandOver } from './shellProvider.js'
-import { fallbackEngineBinary, settledSystemShell, systemShellRecord } from './shellRecord.js'
+import { fallbackEngineBinary, systemShellRecord } from './shellRecord.js'
 import { wrapSpawn, createAbortedCommand, createFailedCommand, type ExecResult, type ShellCommand } from './shellProcess.js'
 import { noteMsysGroupLeftBehind, noteShellOfThisProcess, tellProcessGroupTheShell, tellWhatProcessGroupEnds } from '../processes/processGroup.js'
-import { toolShellEnv, subprocessEnv, withLoginExports } from '../processes/subprocessEnv.js'
-import { scrubSessionEnvStamps } from '../substrate/envStamps.js'
+import { subprocessEnv } from '../processes/subprocessEnv.js'
+import { startingEnvironment } from './startingEnvironment.js'
 import { getTaskOutputDir } from '../../engine/task-framework/diskOutput.js'
 import { TaskOutput } from '../../engine/task-framework/taskOutput.js'
 import { WINDOWS_STARTS_A_PROGRAM_IN, posixPathToWindowsPath } from '../files/windowsPaths.js'
@@ -81,14 +80,6 @@ async function spawnRoad(shellType: ShellType): Promise<SpawnRoad> {
   return { provider, engineBinary, recordsBash }
 }
 
-function startingEnvironment(overrides: NodeJS.ProcessEnv, loginShell: string | undefined, inheritSessionEnv: boolean): { env: NodeJS.ProcessEnv; scrubbed: string[] } {
-  const base = inheritSessionEnv
-    ? { env: subprocessEnv(), scrubbed: [] as string[] }
-    : scrubSessionEnvStamps(subprocessEnv())
-  const env = toolShellEnv(base.env, overrides)
-  return { env: loginShell === undefined ? env : withLoginExports(env, loginExports(loginShell), base.scrubbed), scrubbed: base.scrubbed }
-}
-
 async function commandEnvironment(
   road: SpawnRoad,
   shellType: ShellType,
@@ -101,10 +92,6 @@ async function commandEnvironment(
     shellType === 'bash' ? road.provider.shellPath : undefined,
     inheritSessionEnv,
   )
-}
-
-export function toolShellStartingEnv(): NodeJS.ProcessEnv {
-  return startingEnvironment(Object.fromEntries(getSessionEnvVars()), settledSystemShell()?.path ?? '', false).env
 }
 
 export async function terminalShellInvocation(
