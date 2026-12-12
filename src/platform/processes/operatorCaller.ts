@@ -105,6 +105,7 @@ function forebears(table: Map<number, ProcessRow>, from = process.pid): number[]
 }
 
 const startedBy = (row: ProcessRow | undefined, recordedAt: number): boolean => row !== undefined && row.startedAt !== null && row.startedAt <= recordedAt + START_CLOCK_SLACK_MS
+const keptBy = (table: Map<number, ProcessRow>, leader: number): readonly number[] => (table.has(leader) ? forebears(table, leader) : [...table.keys()])
 
 function insideOf(table: Map<number, ProcessRow>, pid: number): string | null {
   const chain = forebears(table, pid)
@@ -122,7 +123,7 @@ function insideOf(table: Map<number, ProcessRow>, pid: number): string | null {
   for (const member of family) {
     for (const leader of new Set([own.group, own.session])) {
       if (leader === null) continue
-      const recorded = recordedToolShell(leader, member.home)
+      const recorded = recordedToolShell(leader, member.home, keptBy(table, leader))
       if (recorded === undefined) continue
       const row = table.get(leader)
       if (row === undefined || row.startedAt === null || startedBy(row, recorded.at)) return `it was started from Mercury tool shell ${leader}`
@@ -219,7 +220,7 @@ function sessionIn(table: Map<number, ProcessRow>, pid: number): string | null {
     if (sessionId !== undefined) return sessionId
   }
   for (const leader of new Set([own.group, own.session])) {
-    const recorded = leader === null ? undefined : recordedToolShell(leader)
+    const recorded = leader === null ? undefined : recordedToolShell(leader, undefined, keptBy(table, leader))
     const row = leader === null ? undefined : table.get(leader)
     if (recorded === undefined || (row !== undefined && row.startedAt !== null && !startedBy(row, recorded.at))) continue
     const sessionId = held(recorded.owner)

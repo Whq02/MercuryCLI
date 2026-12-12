@@ -79,7 +79,7 @@ try {
         for (const home of homes) {
           const pid = NO_PROCESS_HAS + kept
           writeFileSync(join(home, 'sessions', `${pid}.json`), JSON.stringify({ pid, sessionId: SESSION, cwd: gate.cwd, startedAt: Date.now() - 86_400_000, kind: 'interactive' }))
-          if (kept % 10 === 0) writeFileSync(join(home, 'sessions', `${pid}.shell`), `${Date.now() - 86_400_000} ${pid}\n`)
+          if (kept % 10 === 0) writeFileSync(join(home, 'sessions', `${pid}.shells`), `${pid} ${Date.now() - 86_400_000} ${pid}\n`)
         }
       }
     }
@@ -105,8 +105,21 @@ try {
     check(`one judgement in a family of three homes that hold 5,000 records each of sessions that ended costs no more than with 20 each, within ${HISTORY_COSTS_AT_MOST_MS} ms: ${few.toFixed(1)} ms with 20, ${many.toFixed(1)} ms with 5,000`, many <= few + HISTORY_COSTS_AT_MOST_MS, JSON.stringify({ few, many }))
     const shell = spawn('/bin/sleep', ['60'], { stdio: 'ignore', detached: true })
     const shellAt = Date.now()
-    writeFileSync(join(homes[1]!, 'sessions', `${shell.pid}.shell`), `${Date.now()} ${NO_PROCESS_HAS}\n`)
+    writeFileSync(join(homes[1]!, 'sessions', `${shell.pid}.shells`), `${shell.pid} ${Date.now()} ${NO_PROCESS_HAS}\n`)
     const ofShell = await judged(shell.pid!, shellAt)
+    const earlier = spawn('/bin/sleep', ['60'], { stdio: 'ignore', detached: true })
+    const earlierAt = Date.now()
+    const cutLoose = spawn('/bin/sh', ['-c', '/bin/sleep 60 >/dev/null 2>&1 & echo $!'], { stdio: ['ignore', 'pipe', 'ignore'], detached: true })
+    const cutLooseAt = Date.now()
+    let loose = ''
+    cutLoose.stdout.setEncoding('utf8').on('data', text => (loose += text))
+    await new Promise(done => cutLoose.once('close', done))
+    const left = Number(loose.trim())
+    writeFileSync(join(homes[1]!, 'sessions', `${process.pid}.shells`), `${earlier.pid} ${Date.now()}\n${cutLoose.pid} ${Date.now()}\n`)
+    const [ofEarlier, ofLeft] = [await judged(earlier.pid!, earlierAt), await judged(left, cutLooseAt)]
+    earlier.kill()
+    process.kill(left)
+    unlinkSync(join(homes[1]!, 'sessions', `${process.pid}.shells`))
     writeFileSync(join(homes[2]!, 'sessions', `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: SESSION, cwd: gate.cwd, startedAt: Date.now(), kind: 'interactive' }))
     const ofSession = await judged(peer.pid!, peerAt)
     shell.kill()
@@ -115,6 +128,8 @@ try {
     else process.env.MERCURY_CONFIG_DIR = asHome
     check('among those 5,000, a tool shell that profile 2 records, whose session has ended, still places the process it leads inside', ofShell.inside === `it was started from Mercury tool shell ${shell.pid}`, JSON.stringify(ofShell))
     check('and a session that profile 3 records still places its child inside', ofSession.inside === `it runs under Mercury session ${process.pid}`, JSON.stringify(ofSession))
+    check('a tool shell that a session of an earlier build recorded under the session’s own name, with that session still running, places the process it leads inside', ofEarlier.inside === `it was started from Mercury tool shell ${earlier.pid}`, JSON.stringify(ofEarlier))
+    check('so does it when that shell has ended and the process it left is cut off from the session, while the session runs', Number.isInteger(left) && ofLeft.inside === `it was started from Mercury tool shell ${cutLoose.pid}`, JSON.stringify({ left, ofLeft }))
   }
 
   const keyless = await ask(plain.sock, { ...frameOf(plain, 'status'), auth: 'not-the-key' })

@@ -1,4 +1,4 @@
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { chmod, mkdir, readFile, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
@@ -31,7 +31,7 @@ const PRIVATE_FILE = 0o600
 
 const sessionsDir = (home: string = getMercuryHome()): string => join(home, 'sessions')
 const recordPathOf = (pid: number, home?: string): string => join(sessionsDir(home), `${pid}.json`)
-const shellPathOf = (leader: number, home?: string): string => join(sessionsDir(home), `${leader}.shell`)
+const shellsPathOf = (named: number, home?: string): string => join(sessionsDir(home), `${named}.shells`)
 
 const note = (what: string, err: unknown): void => logForDebugging(`concurrentSessions: ${what}: ${String(err)}`)
 
@@ -100,9 +100,16 @@ export function recordedSessionStart(pid: number, home?: string): { startedAt: n
   }
 }
 
-export function recordedToolShell(leader: number, home?: string): { at: number; owner: number } | undefined {
-  const [at, owner] = (textOf(shellPathOf(leader, home)) ?? '').trim().split(' ').map(Number)
-  return Number.isFinite(at) && Number.isInteger(owner) ? { at: at!, owner: owner! } : undefined
+export function recordedToolShell(leader: number, home: string | undefined, kept: readonly number[]): { at: number; owner: number } | undefined {
+  for (const named of [leader, ...kept]) {
+    const path = shellsPathOf(named, home)
+    if (named !== leader && !existsSync(path)) continue
+    for (const line of (textOf(path) ?? '').split('\n')) {
+      const [pid, at, owner = named] = line.split(' ').map(Number)
+      if (pid === leader && Number.isFinite(at) && Number.isInteger(owner)) return { at: at!, owner }
+    }
+  }
+  return undefined
 }
 
 function recordedStarts(): Array<Pick<SessionRecord, 'pid' | 'startedAt' | 'sessionId'> & { kind?: SessionKind; cwd?: string }> {
@@ -151,7 +158,7 @@ function groupStillHolds(leader: number): boolean {
 }
 
 async function keepLiveShellGroups(): Promise<void> {
-  await Promise.all([...ownShells].filter(leader => !groupStillHolds(leader)).map(leader => unlinkQuietly(shellPathOf(leader))))
+  await Promise.all([...ownShells].filter(leader => !groupStillHolds(leader)).map(leader => unlinkQuietly(shellsPathOf(leader))))
 }
 
 function noteToolShells(pids: readonly number[]): void {
@@ -163,7 +170,7 @@ function noteToolShells(pids: readonly number[]): void {
     const at = Date.now()
     for (const pid of pids) {
       ownShells.add(pid)
-      writeFileSync(shellPathOf(pid), `${at} ${process.pid}\n`, { mode: PRIVATE_FILE })
+      writeFileSync(shellsPathOf(pid), `${pid} ${at} ${process.pid}\n`, { mode: PRIVATE_FILE })
     }
   } catch (error) {
     note('tool shell not recorded', error)
