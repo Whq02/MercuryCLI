@@ -134,7 +134,7 @@ export function subscribeConcourseDelta(cb: () => void, dir?: string): () => voi
 let concourseDeltaRevision = 0
 
 function sessionRowsDigest(workers: Record<string, ConcourseWorkerRecordV1>): string {
-  const rows = Object.values(workers).map(rec => [rec.runnerId, rec.sessionId, rec.endedAt, rec.attachedAt, rec.pid, rec.procStart, rec.pausedAt, rec.parkedAt, rec.stoppedAt, rec.schedules, rec.heldFires])
+  const rows = Object.values(workers).map(rec => [rec.runnerId, rec.sessionId, rec.endedAt, rec.attachedAt, rec.pid, rec.procStart, rec.pausedAt, rec.parkIntent, rec.parkedAt, rec.stoppedAt, rec.schedules, rec.heldFires])
   return createHash('sha256').update(JSON.stringify(rows)).digest('hex').slice(0, 24)
 }
 

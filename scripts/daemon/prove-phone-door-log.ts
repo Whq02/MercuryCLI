@@ -19,10 +19,10 @@ import { adoptResumedSessionFile, closeAsksLeftStanding, closeCrewmateTranscript
 import { removeScratch } from '../lib/removeScratch.ts'
 import { encodeSeedTranscript } from '../lib/seedTranscript.ts'
 import { makeConcourseDispatchHandler, readConcourseDispatches } from '../../src/daemon/concourse-workers/concourseDispatch.ts'
-import { parkConcourseSession, parkReply } from '../../src/daemon/concourse-workers/park.ts'
+import { onceParkLands, parkConcourseSession, parkReply } from '../../src/daemon/concourse-workers/park.ts'
 import { DaemonBreaker } from '../../src/daemon/control/daemonBreaker.ts'
 import { TaskRoster } from '../../src/daemon/roster/roster.ts'
-import { concourseWorkersPath, readSessionWorkers, updateConcourseWorkers } from '../../src/daemon/concourse-workers/store.ts'
+import { concourseDeltaPath, concourseWorkersPath, readSessionRowsSnapshot, readSessionWorkers, updateConcourseWorkers } from '../../src/daemon/concourse-workers/store.ts'
 import { daemonDir as ownDaemonDir } from '../../src/daemon/control/controlSocket.ts'
 import { listObligations } from '../../src/crew/crewmates/obligations.ts'
 import { createActs } from '../../src/daemon/phone-door/chat/acts.ts'
@@ -503,6 +503,19 @@ try {
   check('a refused delivery and its replay say why the roster would not take the line', !noDelivery.ok && !replayed.ok && noDelivery.error === NOT_WRITTEN && replayed.error === NOT_WRITTEN, j({ noDelivery, replayed }))
   updateConcourseWorkers(workers => {
     workers[runnerId]!.parkIntent = { by: 'operator', token: 'last', pid: process.pid, at: Date.now() }
+  }, daemonDir)
+  const digest = (): string => (JSON.parse(readFileSync(concourseDeltaPath(daemonDir), 'utf8')) as { rows: string }).rows
+  const intending = digest()
+  const intended = readSessionRowsSnapshot(daemonDir)
+  const beganWaiting = Date.now()
+  const cancelled = onceParkLands(runnerId, daemonDir)
+  updateConcourseWorkers(workers => { delete workers[runnerId]!.parkIntent }, daemonDir)
+  const withdrawn = readSessionRowsSnapshot(daemonDir)
+  const woke = await cancelled
+  const elapsed = Date.now() - beganWaiting
+  check('withdrawing only the park intent changes the published rows and wakes an existing dispatch without the exit deadline', intending !== digest() && intended.state === 'known' && intended.workers[runnerId]?.parkIntent !== undefined && withdrawn.state === 'known' && withdrawn.workers[runnerId]?.parkIntent === undefined && woke && elapsed < 5000, j({ intending, after: digest(), woke, elapsed }))
+  updateConcourseWorkers(workers => {
+    workers[runnerId]!.parkIntent = { by: 'operator', token: 'last-again', pid: process.pid, at: Date.now() }
   }, daemonDir)
   const leaving = await parkReply(runnerId, daemonDir, 0)
   const refusing = makeConcourseDispatchHandler({ dir: daemonDir, admit: async () => { throw new Error('no new chat') }, deliver: async () => { throw new Error('no living runner') }, revive: async () => ({ ok: false, error: 'its transcript is lost' }) })

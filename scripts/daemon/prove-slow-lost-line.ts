@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { controlSocketCensus, daemonControlRpc, daemonDir } from '../../src/daemon/control/controlSocket.ts'
 import { readTranscript } from '../../src/daemon/phone-door/chat/records.ts'
 import { otherEndIsNamedHere } from '../../src/daemon/phone-door/otherEnd.ts'
 import { chatNameOf } from '../../src/daemon/phone-door/seam.ts'
@@ -50,6 +51,8 @@ if (!otherEndIsNamedHere()) skipProof('prove-slow-lost-line', 'the phone’s doo
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'lost-line-')))
 const root = join(scratch, 'here')
 const home = join(root, 'home')
+process.env.MERCURY_DAEMON_DIR = join(home, 'daemon')
+if (daemonDir() !== join(home, 'daemon')) throw new Error('the window must address only the fixture daemon')
 const work = join(root, 'work')
 const app = join(scratch, 'app')
 let daemon: GateDaemon | undefined
@@ -143,20 +146,41 @@ try {
     let sentWithin = Infinity
     let sent: Promise<Reply> | undefined
     let parkedAlive: SessionRecord | undefined
-    const exited = await untilAsync(() => {
-      const now = record()
-      if (!now || heldPid === undefined) return false
-      if (now.phoneHold !== undefined) lastHeld = Date.now()
-      else if (lastHeld > 0 && !Number.isFinite(sentWithin)) {
-        sentWithin = Date.now() - lastHeld
-        if (from === 'phone') before.says(AT_RELEASE, atPark)
-        else sent = said(WINDOW_RELEASE, atPark, session)
+    const extended = controlSocketCensus.waitsExtended
+    let suspended = false
+    let exited = false
+    try {
+      if (from === 'window' && heldPid !== undefined) {
+        const settled = await untilAsync(() => {
+          const now = record()
+          return now?.phoneHold !== undefined && now.pid === heldPid && (now.lastTurnSettledAt ?? 0) >= (now.lastDeliveryAt ?? Infinity)
+        }, WAIT_MS, 10)
+        if (!settled || !alive(heldPid)) throw new Error('the held runner did not settle before the window send')
+        process.kill(heldPid, 'SIGSTOP')
+        suspended = true
       }
-      if (now.parkedAt !== undefined && now.pid !== undefined && alive(now.pid)) parkedAlive ??= now
-      return Number.isFinite(sentWithin) && !alive(heldPid)
-    }, WAIT_MS, 10)
+      exited = await untilAsync(() => {
+        const now = record()
+        if (!now || heldPid === undefined) return false
+        if (now.phoneHold !== undefined) lastHeld = Date.now()
+        else if (lastHeld > 0 && !Number.isFinite(sentWithin)) {
+          sentWithin = Date.now() - lastHeld
+          if (from === 'phone') before.says(AT_RELEASE, atPark)
+          else sent = daemonControlRpc({ op: 'sessionDispatch', clientMessageId: atPark, targetSessionId: session, workspaceDir: work, prompt: WINDOW_RELEASE, by: 'operator' }, { timeoutMs: 150 })
+        }
+        if (suspended && controlSocketCensus.waitsExtended > extended) {
+          if (alive(heldPid)) process.kill(heldPid, 'SIGCONT')
+          suspended = false
+        }
+        if (now.parkedAt !== undefined && now.pid !== undefined && alive(now.pid)) parkedAlive ??= now
+        return Number.isFinite(sentWithin) && !alive(heldPid)
+      }, WAIT_MS, 10)
+    } finally {
+      if (suspended && heldPid !== undefined && alive(heldPid)) process.kill(heldPid, 'SIGCONT')
+    }
     const receipts = () => before.glass.frames.flatMap(frame => frame.kind === 'receipt' && frame.op === `say-${atPark}` ? [frame.receipt] : [])
     const delivered = await sent
+    if (from === 'window') check('the window passes its first RPC deadline while the runner is leaving and hears the real delivery, never an unreachable daemon', controlSocketCensus.waitsExtended > extended && delivered?.ok === true, j({ extended, census: controlSocketCensus, delivered }))
     const accepted = from === 'window' ? delivered?.ok === true : await untilAsync(() => receipts().length > 0, 10_000, 25)
     const answered = accepted && (await told(before.glass, from === 'phone' ? 'DELIVERED-AT-THE-PARK' : 'DELIVERED-FROM-THE-WINDOW')) !== undefined
     check(
