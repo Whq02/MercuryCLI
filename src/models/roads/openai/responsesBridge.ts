@@ -354,7 +354,7 @@ interface BuildOpenaiRequestInput {
   imagesSupported?: boolean
   pdfSupported?: boolean
   outputFormat?: JsonOutputFormat
-  nativeWebSearch?: NativeWebSearchRequest
+  nativeWebSearch?: NativeWebSearchRequest & { nativeKey: boolean }
   deferredToolNames?: ReadonlySet<string>
   toolSearch?: boolean
   carriedTools?: readonly ApiShapedTool[]
@@ -363,9 +363,12 @@ interface BuildOpenaiRequestInput {
   toolChoice?: OpenaiResponsesRequest['tool_choice']
 }
 
-function webSearchToolFor(request: NativeWebSearchRequest): OpenaiWebSearchTool {
-  const allowed = (request.allowedDomains ?? []).map(d => d.trim()).filter(d => d !== '').slice(0, 20)
-  return { type: 'web_search', ...(allowed.length > 0 ? { filters: { allowed_domains: allowed } } : {}) }
+function webSearchToolFor(request: NonNullable<BuildOpenaiRequestInput['nativeWebSearch']>): OpenaiWebSearchTool {
+  const domains = (values: string[] = []) => values.map(value => value.trim()).filter(Boolean).slice(0, request.nativeKey ? 100 : 20)
+  const allowed = domains(request.allowedDomains)
+  if (allowed.length) return { type: 'web_search', filters: { allowed_domains: allowed } }
+  const blocked = request.nativeKey ? domains(request.blockedDomains) : []
+  return { type: 'web_search', ...(blocked.length ? { filters: { blocked_domains: blocked } } : {}) }
 }
 
 export function openaiEffortWireFact(request: OpenaiResponsesRequest, supported: boolean): EffortWireFact {

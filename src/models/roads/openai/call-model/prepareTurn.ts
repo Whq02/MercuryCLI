@@ -236,7 +236,7 @@ export function openOpenaiTurn(opening: TurnOpening, prepared: PreparedOpenaiTur
     imagesSupported: imagesRide,
     pdfSupported: imagesRide && modelSupportsPDF(modelId),
     ...(options.outputFormat ? { outputFormat: options.outputFormat } : {}),
-    ...(options.nativeWebSearch ? { nativeWebSearch: options.nativeWebSearch } : {}),
+    ...(options.nativeWebSearch ? { nativeWebSearch: { ...options.nativeWebSearch, nativeKey: auth.account.kind === 'api-key' && nativeOpenaiPromptHost() } } : {}),
     ...(options.nativeWebSearch && auth.account.kind === 'api-key' ? { maxBuiltInToolCalls: options.nativeWebSearch.maxUses } : {}),
     ...(nativeDeferral ? { deferredToolNames: plan.deferredNames, toolSearch: true, carriedTools } : {}),
     ...(toolChoice !== undefined ? { toolChoice } : {}),

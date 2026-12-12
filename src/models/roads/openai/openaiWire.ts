@@ -47,7 +47,7 @@ export interface OpenaiToolSearchOutputItem {
 
 export interface OpenaiWebSearchTool {
   type: 'web_search'
-  filters?: { allowed_domains: string[] }
+  filters?: { allowed_domains: string[] } | { blocked_domains: string[] }
 }
 
 export interface OpenaiAdditionalToolsItem {

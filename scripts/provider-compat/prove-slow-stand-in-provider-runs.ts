@@ -836,6 +836,9 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
     hint: 'the fee is OPENAI_WEB_SEARCH_TOOL_PER_CALL in src/models/usage/modelCost.ts, from the Tools table of https://developers.openai.com/api/docs/pricing; the count of searches is the web_search_call items settleAttemptUsage reads in src/models/roads/openai/call-model/attemptSettle.ts',
     async prove(check) {
       const MODEL = 'gpt-5.5'
+      const astra = 'gpt-6.3-astra'
+      const domains = Array.from({ length: 101 }, (_, i) => `host${i}.example`)
+      const modelFor = (name: string) => name === 'allow' || name === 'block' ? astra : MODEL
       const PAGE_FEE_USD = 10 / 1000
       type Body = { tools?: { type?: string; name?: string }[]; input?: { type?: string }[] }
       const answered: Record<string, number> = {}
@@ -844,7 +847,7 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
       const said = (text: string) => ({ type: 'message', id: 'msg_proof', role: 'assistant', content: [{ type: 'output_text', text }] })
       const base = await standInFetch(async (request: Request) => {
         const [, session = ''] = new URL(request.url).pathname.split('/')
-        if (request.method === 'GET') return Response.json({ data: [{ id: MODEL, supported_reasoning_levels: ['low', 'medium', 'high', 'max'], visibility: 'list', supported_in_api: true, context_window: 200_000 }] })
+        if (request.method === 'GET') return Response.json({ data: [{ id: modelFor(session), supported_reasoning_levels: ['low', 'medium', 'high', 'max'], visibility: 'list', supported_in_api: true, context_window: 200_000 }] })
         const raw = await request.text()
         if (raw.includes(HANDOFF_ASK_MARK)) return Response.json({ error: { message: 'no note in this fixture' } }, { status: 400 })
         const body = JSON.parse(raw) as Body
@@ -856,7 +859,8 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
           return sse([{ type: 'response.created', response: { id: 'resp_proof' } }, { type: 'response.output_item.done', item: { type: 'web_search_call', id: 'ws_1', status: 'completed', action: { type: 'search', query: 'proof' } } }, { type: 'response.output_text.delta', delta: 'Found.' }, { type: 'response.output_item.done', item: said('Found.') }, done])
         }
         if (raw.includes('PROOF:search') && !(body.input ?? []).some(item => item.type === 'function_call_output')) {
-          return sse([{ type: 'response.created', response: { id: 'resp_proof' } }, { type: 'response.output_item.done', item: { type: 'function_call', id: 'fc_1', call_id: 'call_proof_1', name: 'WebSearch', arguments: JSON.stringify({ query: 'proof' }) } }, done])
+          const filters = session === 'allow' ? { allowed_domains: domains } : session === 'block' ? { blocked_domains: domains } : {}
+          return sse([{ type: 'response.created', response: { id: 'resp_proof' } }, { type: 'response.output_item.done', item: { type: 'function_call', id: 'fc_1', call_id: 'call_proof_1', name: 'WebSearch', arguments: JSON.stringify({ query: 'proof', ...filters }) } }, done])
         }
         return sse([{ type: 'response.created', response: { id: 'resp_proof' } }, { type: 'response.output_text.delta', delta: 'Done.' }, { type: 'response.output_item.done', item: said('Done.') }, done])
       })
@@ -868,7 +872,7 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
             await runner.prompt(prompt)
             return (await runner.waitFor(`the ${name} turn ends`, row => row.type === 'outcome', 60_000)) as Outcome
           },
-          { argv: ['--model', MODEL, '--allowed-tools', 'WebSearch', '--mode', 'sovereign'], env },
+          { argv: ['--model', modelFor(name), '--allowed-tools', 'WebSearch', '--mode', 'sovereign'], env },
         )
       }
 
@@ -878,11 +882,17 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
       writeFileSync(join(config, '.openai-auth.json'), JSON.stringify({ version: 1, preferredSource: 'chatgpt-subscription', tokens: { idToken: 'proof-id-token-not-real', accessToken: 'proof-access-token-not-real', refreshToken: 'proof-refresh-token-not-real', planType: 'plus', accessTokenExpiresAtMs: Date.now() + 24 * 3600_000 } }), { mode: 0o600 })
       const onAKey = (name: string): Record<string, string> => ({ OPENAI_API_KEY: 'proof-key-openai-not-real', MERCURY_OPENAI_API_BASE: `${base}/${name}/v1` })
       try {
-        const [plain, searched, signedIn] = await Promise.all([
+        const [plain, searched, signedIn, allow, block] = await Promise.all([
           session('plain', 'Answer Done.', onAKey('plain')),
           session('searched', 'PROOF:search the web for proof.', onAKey('searched')),
           session('signed-in', 'PROOF:search the web for proof.', { HOME: home, MERCURY_CONFIG_DIR: config, MERCURY_OPENAI_CHATGPT_BASE: `${base}/signed-in` }),
+          session('allow', 'PROOF:search with allowed domains.', onAKey('allow')),
+          session('block', 'PROOF:search with excluded domains.', onAKey('block')),
         ])
+        for (const [name, result, field] of [['allow', allow, 'allowed_domains'], ['block', block, 'blocked_domains']] as const) {
+          const expected = [{ type: 'web_search', filters: { [field]: domains.slice(0, 100) } }]
+          check(`OpenAI key: Astra forwards up to 100 ${field} to native search`, result.status === 'completed' && isDeepStrictEqual(searchTools[name], expected), JSON.stringify(searchTools[name]))
+        }
         const aRequest = (plain.cost_usd ?? NaN) / (answered.plain ?? NaN)
         const feeOf = (outcome: Outcome, name: string): number => (outcome.cost_usd ?? NaN) - (answered[name] ?? NaN) * aRequest
         check('a turn on an OpenAI key with no search is priced by its tokens alone', plain.status === 'completed' && aRequest > 0 && plain.models?.[MODEL]?.web_searches === 0, JSON.stringify({ plain, answered }))
