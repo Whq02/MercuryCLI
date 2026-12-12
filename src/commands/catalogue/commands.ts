@@ -69,6 +69,7 @@ import loginFactory from '../logins/index.js'
 import tasks from '../runs/index.js'
 import appearance from '../appearance/index.js'
 import mouse from '../mouse/index.js'
+import phone from '../phone/index.js'
 import capabilities from '../capabilities/index.js'
 import workbench from '../workbench/index.js'
 import daemon from '../daemon/index.js'
@@ -183,6 +184,7 @@ const COMMANDS = memoize((): Command[] => [
   tasks,
   appearance,
   mouse,
+  phone,
   capabilities,
   caching,
   workbench,

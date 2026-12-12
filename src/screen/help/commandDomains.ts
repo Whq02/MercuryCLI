@@ -70,7 +70,7 @@ export const COMMAND_DOMAINS: readonly CommandDomain[] = [
     names: [
       'config', 'jev', 'localsetup', 'llmhost', 'cloud', 'imagesetup', 'bootmenu', 'permissions', 'hooks', 'mcp', 'extensions', 'skills',
       'keysetup', 'keybindings', 'keys',
-      'vim', 'mouse', 'browser',
+      'vim', 'mouse', 'browser', 'phone',
       'orient',
       'voice',
     ],

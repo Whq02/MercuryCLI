@@ -78,6 +78,7 @@ const BUILT_IN_COMMAND_NAMES = new Set([
   'tasks',
   'appearance',
   'mouse',
+  'phone',
   'capabilities',
   'caching',
   'workbench',
