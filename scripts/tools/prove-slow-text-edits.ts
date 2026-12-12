@@ -378,5 +378,19 @@ const header = (path: string, read: ToolVerdict) => `file ${path} ${member(path,
   check('absolute and relative patch sections must agree on the snapshot', !!result?.said.includes('anchor-conflict') && disk(alias) === 'a\nb', result?.said)
 }
 
+{
+  const first = file('wrapped.txt', 'a')
+  const second = join(cwd, 'extra.txt')
+  const control = join(cwd, 'whole.txt.new')
+  const [, [trailing, whole]] = await toolVerdicts([
+    { calls: [load, read(first)] },
+    { calls: rounds => [
+      patch(['```', header(first, rounds[0]![1]!), 'replace 1', '| b', '```', `create ${second}`, '| c'].join('\n')),
+      patch(['```', `create ${control}`, '| c', '```', ''].join('\n')),
+    ] },
+  ], patchSettings)
+  check('a patch wrapper must enclose every operation', !!trailing?.said.includes('Nothing was written') && disk(first) === 'a' && !existsSync(second) && !!whole?.said.includes('verified by reread') && disk(control) === 'c', `${trailing?.said} ${whole?.said}`)
+}
+
 console.log(`text edits: ${failures} failed`)
 process.exit(failures ? 1 : 0)

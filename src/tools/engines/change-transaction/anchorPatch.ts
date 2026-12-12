@@ -169,22 +169,16 @@ function patchBounds(rawLines: string[], warnings: AnchorPatchWarning[]): { star
   while (startIdx <= endIdx && rawLines[startIdx]!.trim() === '') startIdx++
   while (endIdx >= startIdx && rawLines[endIdx]!.trim() === '') endIdx--
   if (startIdx <= endIdx && /^```[a-zA-Z-]*\s*$/.test(rawLines[startIdx]!.trim())) {
-    let closing = -1
-    for (let i = endIdx; i > startIdx; i--) {
-      if (rawLines[i]!.trim() === '```') {
-        closing = i
-        break
-      }
+    if (endIdx === startIdx || rawLines[endIdx]!.trim() !== '```') {
+      return err('bad-header', endIdx + 1, 'a code fence must enclose the entire patch — send all operations as one bare patch')
     }
-    if (closing > startIdx) {
-      warnings.push({
-        code: 'fence-stripped',
-        line: startIdx + 1,
-        message: 'code fence stripped — emit the bare patch, no ``` wrapper',
-      })
-      startIdx++
-      endIdx = closing - 1
-    }
+    warnings.push({
+      code: 'fence-stripped',
+      line: startIdx + 1,
+      message: 'code fence stripped — emit the bare patch, no ``` wrapper',
+    })
+    startIdx++
+    endIdx--
   }
   if (startIdx > endIdx) return err('empty', 0, 'the patch is empty — nothing to parse')
   return { startIdx, endIdx }
