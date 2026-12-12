@@ -128,6 +128,12 @@ try {
   if (existsSync(join(localBin, process.platform === 'win32' ? 'tsc.cmd' : 'tsc'))) {
     const [, [denied]] = await toolVerdicts([{ calls: [search] }, { calls: [checkProject(types)] }], { cwd: project, argv: ['--sovereign', '--block-tools', 'Bash(tsc *)'], env: checkEnv })
     check('a Bash deny rule stops the project compiler even in sovereign mode', !!denied && /not run/i.test(denied.said) && /denied|refused|blocked|not allowed/i.test(denied.said) && !denied.said.includes('TS2322'), denied?.said)
+    const [, [direct], [nested]] = await toolVerdicts([
+      { calls: [search] },
+      { calls: [{ name: 'Bash', input: { command: 'tsc -p tsconfig.json --noEmit --pretty false', cwd: types } }] },
+      { calls: [checkProject(types)] },
+    ], { cwd: project, argv: ['--mode', 'dontAsk'], env: checkEnv })
+    check('an unattended checker cannot do more than the same Bash command', !!direct && !!nested && (!direct.said.includes('TS2322') ? !nested.said.includes('TS2322') && /denied|refused|not run|not allowed/i.test(nested.said) : nested.said.includes('TS2322')), `${direct?.said}\n${nested?.said}`)
     writeFileSync(join(project, 'tsconfig.json'), JSON.stringify({ files: ['ok.ts'] }))
     writeFileSync(join(project, 'ok.ts'), 'export const ok = 1\n')
     const [, , [tsc], [record], [empty]] = await toolVerdicts([
@@ -149,6 +155,46 @@ try {
     const [, [cargo]] = await toolVerdicts([{ calls: [search] }, { calls: [checkProject(rust)] }], { cwd: project, argv: ['--sovereign'], env: checkEnv })
     check('cargo JSON reaches the same file, position, source and code format', !!cargo && /cargo check --workspace --all-targets --message-format\\?=json/.test(cargo.said) && /error: rust\/src\/lib.rs:1:\d+ rustc E0308/.test(cargo.said), cargo?.said)
   } else noteProofSkip('workspace-diagnostics', 'cargo or rustc is absent; the Rust project checker is not driven')
+  const python = join(project, 'python')
+  mkdirSync(python)
+  writeFileSync(join(python, 'pyrightconfig.json'), '{"typeCheckingMode":"standard"}')
+  writeFileSync(join(python, 'wrong.py'), 'number: int = "text"\n')
+  const roots = [python]
+  const go = Bun.which('go') !== null
+  if (go) {
+    const workspace = join(project, 'modules')
+    mkdirSync(workspace)
+    writeFileSync(join(workspace, 'go.work'), 'go 1.20\nuse (\n  ./one\n  ./two\n)\n')
+    for (const name of ['one', 'two']) {
+      mkdirSync(join(workspace, name))
+      writeFileSync(join(workspace, name, 'go.mod'), `module example.org/${name}\n\ngo 1.20\n`)
+      writeFileSync(join(workspace, name, 'value.go'), `package ${name}\nvar Value int = ${name === 'one' ? '1' : '"two"'}\n`)
+    }
+    roots.push(workspace)
+  }
+  const cmake = !!Bun.which('cmake') && !!(Bun.which('c++') || Bun.which('cl'))
+  if (cmake) {
+    const cpp = join(project, 'cpp')
+    mkdirSync(cpp)
+    writeFileSync(join(cpp, 'CMakeLists.txt'), 'cmake_minimum_required(VERSION 3.16)\nproject(example LANGUAGES CXX)\nadd_library(sample wrong.cpp)\n')
+    writeFileSync(join(cpp, 'wrong.cpp'), 'int value = "text";\n')
+    roots.push(cpp)
+  }
+  const [, , [multiple], [checks]] = await toolVerdicts([
+    { calls: [search] },
+    { calls: [{ name: 'Write', input: { file_path: join(project, 'other.txt'), content: 'new' } }, ...(cmake ? [{ name: 'Bash', input: { command: 'cmake -S cpp -B cpp/build' } }] : [])] },
+    { calls: [{ name: 'LspRead', input: { operation: 'check', paths: roots } }] },
+    { calls: [{ name: 'Transaction', input: { op: 'status' } }] },
+  ], { cwd: project, argv: ['--sovereign'], env: { ...checkEnv, GOPROXY: 'off', GOTOOLCHAIN: 'local', GOMAXPROCS: '2' } })
+  const said = multiple?.said ?? ''
+  check('Pyright JSON becomes a one-based diagnostic from a bundled or installed checker', /error: python\/wrong.py:1:\d+ Pyright reportAssignmentType/.test(said), said)
+  check('the transaction records the Python type check', !!checks && /pyright/i.test(checks.said) && /RED|failed/.test(checks.said), checks?.said)
+  if (go) {
+    check('both Go checks reach both modules and report the second module error', (said.split('\n')[0]!.match(/go build /g) ?? []).length === 2 && (said.split('\n')[0]!.match(/go vet /g) ?? []).length === 2 && /error: modules\/two\/value.go:2:\d+ go build/.test(said), said)
+    check('the transaction includes build and vet for Go', !!checks && checks.said.includes('go build') && checks.said.includes('go vet'), checks?.said)
+  } else noteProofSkip('workspace-diagnostics', 'Go is absent; the Go project checker is not driven')
+  if (cmake) check('a configured CMake checker reports a real C++ compile error and records the build', /error: cpp\/wrong.cpp:1:\d+ (cmake|msvc)/.test(said) && checks?.said.includes('cmake --build') === true, `${said}\n${checks?.said}`)
+  else noteProofSkip('workspace-diagnostics', 'CMake or a C++ compiler is absent; the C++ project checker is not driven')
 } finally {
   removeScratch(scratch)
 }

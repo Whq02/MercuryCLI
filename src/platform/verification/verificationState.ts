@@ -19,6 +19,7 @@ import { flagEnabled, flagEnv } from '../substrate/flagRegistry.js'
 import { isReadOnlyDiagnostic } from '../logs/diagnosticReadOnly.js'
 import { loadDeclaredGates, matchDeclaredGate } from './projectGates.js'
 import { scanCeiling } from './scanCeiling.js'
+import { tryParseShellCommand } from '../shell/bash/shellQuote.js'
 import { passedOver } from '../errors/passedOver.js'
 import { startInterval, startTimeout, stopInterval, stopTimeout } from '../async/timers.js'
 
@@ -1086,6 +1087,9 @@ function classifyVerifySegment(
   if (/\bpytest\b/i.test(c)) return { scope: 'test', coverage: 'pytest' }
   if (/(?:^|\s)(?:python(?:3(?:\.\d+)?)?|py)(?:\.exe)?\s+(?:-3(?:\.\d+)?\s+)?-m\s+unittest(?:\s|$)/i.test(c)) return { scope: 'test', coverage: 'python unittest' }
   if (/\bpython3?\s+\S*test/i.test(c)) return { scope: 'test', coverage: 'python test run' }
+  if (/^(?:\S*[\\/])?go(?:\.exe)? build \.\/\.\.\.$/.test(c)) return { scope: 'build', coverage: 'go build' }
+  if (/^(?:\S*[\\/])?go(?:\.exe)? vet \.\/\.\.\.$/.test(c)) return { scope: 'lint', coverage: 'go vet' }
+  if (/^(?:\S*[\\/])?cmake(?:\.exe)? --build (?!-)[^\s]+$/.test(c)) return { scope: 'build', coverage: 'cmake --build' }
   if (/\bgo\s+test\b/i.test(c)) return { scope: 'test', coverage: 'go test' }
   const cargo = c.match(/\bcargo\s+(test|build|check)\b/i)
   if (cargo?.[1]) return { scope: verbScope(cargo[1]), coverage: `cargo ${cargo[1].toLowerCase()}` }
@@ -1144,11 +1148,24 @@ function safeTailSegment(segment: string): boolean {
   return SAFE_TAIL_HEADS.has(leadingShellCommandToken(segment))
 }
 
+function pyrightJsonCheck(command: string): boolean {
+  if (!command.endsWith(' --outputjson')) return false
+  const parsed = tryParseShellCommand(command)
+  if (!parsed.success || !parsed.tokens.every(token => typeof token === 'string')) return false
+  const [bin, ...args] = parsed.tokens.map(token => token.replaceAll('\\', '/'))
+  if (!bin || args.pop() !== '--outputjson') return false
+  if (/(?:^|\/)pyright(?:\.cmd)?$/.test(bin)) return args.length === 0
+  if (!/(?:^|\/)node(?:\.exe)?$/.test(bin)) return false
+  if (args.length === 1) return args[0]!.endsWith('/pyright/index.js')
+  return args.length === 4 && args[0]!.endsWith('/pyright/launch.cjs') && args[1]!.endsWith('/pyright/pyright.pack') && args[3] === 'index.js'
+}
+
 function classifyVerificationCommand(
   command: string,
   cwd?: string,
   outcome?: { code: number; pipelineStatus?: number[] },
 ): VerifyClassification | null {
+  if (pyrightJsonCheck(command)) return { scope: 'typecheck', coverage: 'pyright' }
   const segments = splitShellControlOps(command)
   outer: for (let i = 0; i < segments.length; i++) {
     const cls = classifyVerifySegment(segments[i]!.text, cwd)

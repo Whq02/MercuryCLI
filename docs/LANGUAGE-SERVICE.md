@@ -77,9 +77,14 @@ Positions use the 1-based `line` and `character` that Read shows.
 - `check` runs the project checker for `filePath` or `paths` (project roots or
   manifests, defaulting to the current directory when both are omitted).
   It uses the local `tsc` with `tsconfig.json`
-  and no emit, or build mode for references, and `cargo check --workspace
-  --all-targets` for Rust. It names each command, its directory and any
-  checks it could not run. Builds can run project code and write output.
+  and no emit, or build mode for references; Cargo checks all workspace
+  targets. Go runs `go build ./...` and `go vet ./...` per module. A
+  `go.work` selects the local members; to select just one module, name
+  its `go.mod`. Python uses Pyright's JSON report. C and C++ use
+  `cmake --build` in a configured build directory. Each command needs
+  the same permission as in Bash and is recorded as a check. The first
+  line names what ran and what did not. Builds can run project code and
+  write output; `diagnostics` does not run these commands.
 - `serverStatus` lists each server's state, restarts, last error and capabilities;
   optional `filePath` marks the server that covers it.
 

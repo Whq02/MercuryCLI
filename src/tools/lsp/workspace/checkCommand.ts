@@ -7,8 +7,9 @@ import { unwrapToolUseError } from '../../../engine/message-shapes/rejectionText
 export type CheckResult = { code: number | null; output: string; incomplete?: string }
 
 export async function checkCommand(command: string, cwd: string, context: ToolUseContext, canUseTool: CanUseToolFn): Promise<CheckResult> {
-  const { createAssistantMessage } = await import('../../../engine/messages/messages.js')
+  const { createAssistantMessage } = await import('../../../engine/message-shapes/factories.js')
   const { runToolUse } = await import('../../../engine/tool-dispatch/toolExecution.js')
+  if (typeof canUseTool !== 'function') return { code: null, output: '', incomplete: 'Bash permissions are unavailable.' }
   const id = `project-check-${randomUUID()}`
   const block = { type: 'tool_use' as const, id, name: BASH_TOOL_NAME, input: { command, cwd } }
   const parent = createAssistantMessage({ content: [block], isVirtual: true })
@@ -41,7 +42,9 @@ export async function checkCommand(command: string, cwd: string, context: ToolUs
           else result = { code, output, incomplete: `Full output: ${path}` }
         }
       }
-      result ??= { code, output, ...(code === null ? { incomplete: refusal } : {}) }
+      const saved = /^Full output saved to: [^\r\n]+/m.exec(output)?.[0]
+      const incomplete = code === null ? refusal : saved
+      result ??= { code, output, ...(incomplete ? { incomplete } : {}) }
     }
   }
   context.abortController.signal.throwIfAborted()
