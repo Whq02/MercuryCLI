@@ -191,15 +191,24 @@ export function* exactEndingChanges(
 ): Generator<EndingChange> {
   let cursor = 0
   let start = 0
+  let region: EndingChange | undefined
   for (const { at, end, replacement } of placements) {
     const removed = text.slice(at, end).split('\n').length - 1
     const added = replacement.split('\n').length - 1
     if (removed === added) continue
     start += text.slice(cursor, at).split('\n').length - 1
-    yield { start, removed, added }
+    const tail = text[end - 1] === '\n' ? 0 : 1
+    if (region && start < region.start + region.removed) {
+      region.removed += removed + tail - 1
+      region.added += added + tail - 1
+    } else {
+      if (region) yield region
+      region = { start, removed: removed + tail, added: added + tail }
+    }
     start += removed
     cursor = end
   }
+  if (region) yield region
 }
 export function preserveUntouchedLineEndings(
   raw: string,
@@ -222,8 +231,15 @@ export function preserveUntouchedLineEndings(
         updatedLines[next] = styled(updatedLines[next]!, rawLines[old++])
         next++
       }
+      const owners = removed > 0 && added > 0 && removed !== added
+        ? alignReplacedLines(
+            rawLines.slice(old, old + removed).map((line, i) => (old + i === 0 ? line.replace(/^\uFEFF/, '') : line).replace(/\r?\n$/, '')),
+            updatedLines.slice(next, next + added).map((line, i) => (next + i === 0 ? line.replace(/^\uFEFF/, '') : line).replace(/\n$/, '')),
+          )
+        : undefined
       for (let i = 0; i < added && next < updatedLines.length; i++, next++) {
-        updatedLines[next] = styled(updatedLines[next]!, removed === added ? rawLines[old + i] : undefined)
+        const owner = removed === added ? i : owners?.[i] ?? -1
+        updatedLines[next] = styled(updatedLines[next]!, owner < 0 ? undefined : rawLines[old + owner])
       }
       old = start + removed
     }

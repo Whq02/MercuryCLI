@@ -219,5 +219,26 @@ function check(label: string, ok: boolean, detail = ''): void {
   check('replacement symbols and trailing spaces and tabs stay literal', !!results?.every(answer => !answer.refused) && disk(source) === literal && disk(target) === literal, results?.map(answer => answer.said).join(' '))
 }
 
+{
+  const tie = 'one\r\ntwo\nthree\r\n'
+  const majority = 'one\r\ntwo\r\nthree\r\n'
+  const cases = [
+    ['inserting after a final LF row in a tie', tie + 'last\n', 'last', 'last\nfour', tie + 'last\nfour\n'],
+    ['inserting after a final LF row', majority + 'last\n', 'last', 'last\nfour', majority + 'last\nfour\r\n'],
+    ['inserting before a final LF row', majority + 'last\n', 'last', 'four\nlast', majority + 'four\r\nlast\n'],
+    ['inserting among three lines', tie, 'one\ntwo\nthree', 'one\ntwo\nfour\nthree', 'one\r\ntwo\nfour\r\nthree\r\n'],
+    ['shrinking three lines', tie, 'one\ntwo\nthree', 'one\ntwo', 'one\r\ntwo\n'],
+  ] as const
+  const paths = cases.map(([, before], i) => file(`height-${i}.txt`, before))
+  const [, results] = await toolVerdicts([
+    { calls: paths.map(read) },
+    { calls: cases.map(([, , old_string, new_string], i) => edit(paths[i]!, { old_string, new_string })) },
+  ], settings)
+  cases.forEach(([label, , , , expected], i) => {
+    const actual = disk(paths[i]!)
+    check(`${label} keeps each surviving ending`, !!results?.[i] && !results[i]!.refused && actual === expected, JSON.stringify({ actual, expected }))
+  })
+}
+
 console.log(`text edits: ${failures} failed`)
 process.exit(failures ? 1 : 0)
