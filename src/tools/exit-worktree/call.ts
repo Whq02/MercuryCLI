@@ -59,7 +59,7 @@ export const exitWorktreeCall: ToolCall<z.infer<typeof inputSchema>, Output> = a
           name: session.worktreeName,
           ...(session.originalBranch !== undefined ? { target: session.originalBranch } : {}),
         },
-        { runChecks: combinedRunner(context, canUseTool), reconcile: foldReconcilerOf(context, canUseTool, parentMessage), leases: sessionLeaseDoor(), signal: context.abortController.signal, onWaiting: waiting => context.onSeatWait?.(foldWaitingWords(waiting)) },
+        { recordRoot: session.originalCwd, runChecks: combinedRunner(context, canUseTool), reconcile: foldReconcilerOf(context, canUseTool, parentMessage), leases: sessionLeaseDoor(), signal: context.abortController.signal, onWaiting: waiting => context.onSeatWait?.(foldWaitingWords(waiting)) },
       )
     } finally {
       context.onSeatWait?.(null)

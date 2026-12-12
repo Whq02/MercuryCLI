@@ -78,6 +78,7 @@ export type LeaseDoor = {
 type LaneDiagnosed = { errors: ReadonlyArray<{ path: string }>; checked: readonly string[]; unchecked: readonly string[] }
 
 export type FoldPorts = {
+  recordRoot?: string
   members?: TxContribution[]
   beforeCombined?: () => Promise<TxContribution[]>
   checked?: (result: FoldVerification) => void

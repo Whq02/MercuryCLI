@@ -5,7 +5,7 @@ import { observeToolTerminal } from '../../engine/run-owner/effectObserver.js'
 import { captureStep, currentTx, inTxCaptureLane, txAutoCaptureEnabled } from '../../integrations/ide/txAutoCapture.js'
 import { latestTransaction, resolveRoot, type TxContribution } from '../../integrations/ide/ideTransaction.js'
 import { computeWorkingTreeDigest } from '../../platform/verification/verificationState.js'
-import { sharedFiles } from './combined.js'
+import { describeCheck, sharedFiles, type CombinedRun } from './combined.js'
 import { worktreeFacts } from './git.js'
 import { passedOverAs } from '../../platform/errors/passedOver.js'
 import { readWorktreeTarget } from '../../platform/git/worktree/baseline.js'
@@ -44,7 +44,7 @@ export function foldAsked(mergeBack: boolean | undefined): boolean {
 export async function foldWithSettings(request: Pick<FoldRequest, 'worktreePath' | 'target' | 'leases' | 'name' | 'again'>, ports: FoldPorts = {}): Promise<FoldVerdict> {
   const settings = foldSettings()
   const owner = processMainOwner()
-  const root = resolveRoot(parseOwnerKey(owner).workspace)
+  const root = resolveRoot(ports.recordRoot ?? parseOwnerKey(owner).workspace)
   const laneRoot = resolveRoot(request.worktreePath)
   let members: TxContribution[] = []
   let checked: FoldVerdict['verification']
@@ -57,7 +57,6 @@ export async function foldWithSettings(request: Pick<FoldRequest, 'worktreePath'
       if (paths.length) {
         const id = laneIdOf(request.worktreePath)
         source = { lane: `fold:${id}`, paths, checks: parts.flatMap(c => c.checks) }
-
       }
     }
   }
@@ -67,6 +66,13 @@ export async function foldWithSettings(request: Pick<FoldRequest, 'worktreePath'
     members = [...prior.filter(c => c.paths.length && c.lane !== source!.lane), source]
     return members
   }
+  let covered: string[] | undefined
+  const { runChecks } = ports
+  const rememberChecks: CombinedRun | undefined = runChecks && (async (cwd, plan, limitMs) => {
+    const answer = await runChecks(cwd, plan, limitMs)
+    covered = answer.state === 'verified' ? plan.map(check => describeCheck(cwd, check)) : undefined
+    return answer
+  })
   const verdict = await foldLane(
     {
       ...request,
@@ -75,19 +81,19 @@ export async function foldWithSettings(request: Pick<FoldRequest, 'worktreePath'
       autoReconcile: settings.autoReconcile,
       ...(source && settings.autoReconcile ? { batchSize: 1 } : settings.batchSize !== undefined ? { batchSize: settings.batchSize } : {}),
     },
-    { ...ports, beforeCombined: refresh, checked: result => { checked = result } },
+    { ...ports, ...(rememberChecks ? { runChecks: rememberChecks } : {}), beforeCombined: refresh, checked: result => { checked = result } },
   )
   if (source) {
     const target = await worktreeFacts(root)
     if (target && verdict.target === target.branch) {
       if (!members.length) await refresh()
-      await recordFold(root, source, members, verdict, checked ?? verdict.verification)
+      await recordFold(root, source, members, verdict, checked ?? verdict.verification, covered)
     }
   }
   return verdict
 }
 
-async function recordFold(root: string, source: TxContribution, members: TxContribution[], verdict: FoldVerdict, verification: FoldVerdict['verification']): Promise<void> {
+async function recordFold(root: string, source: TxContribution, members: TxContribution[], verdict: FoldVerdict, verification: FoldVerdict['verification'], covered: string[] | undefined): Promise<void> {
   const landed = verdict.status === 'landed'
   if (!landed && verification?.state !== 'failed' && verification?.state !== 'timed_out') return
   const owner = processMainOwner()
@@ -105,7 +111,7 @@ async function recordFold(root: string, source: TxContribution, members: TxContr
     kind: 'verify', at: now, refs: [], auto: { toolUseId: id }, summary: `[auto] ${names}: ${command} — ${verification?.state}`,
     outcome: !landed ? 'failed' : verification?.state === 'verified' ? 'ok' : 'info',
     ...(landed ? { adopted: source } : {}),
-    check: { scope: source.lane, command, dir: root, tree: computeWorkingTreeDigest(root, { fresh: true }), ...(!landed ? { problem } : {}) },
+    check: { scope: source.lane, command, ...(covered ? { covered } : {}), dir: root, tree: computeWorkingTreeDigest(root, { fresh: true }), ...(!landed ? { problem } : {}) },
   }))
 }
 

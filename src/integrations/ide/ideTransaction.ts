@@ -61,6 +61,7 @@ export interface TxCheck {
   scope?: string
   tool?: string
   problem?: string
+  covered?: string[]
   tests?: ToolCheck['tests']
   gate?: { id: string; minRuns: number }
 }
@@ -166,6 +167,7 @@ function decodeCheck(raw: unknown): TxCheck | undefined {
     dir: c.dir, tree: c.tree, ...(gate ? { gate } : {}),
     ...(typeof c.command === 'string' ? { command: c.command } : {}),
     ...(typeof c.tool === 'string' ? { tool: c.tool } : {}),
+    ...(strings(c.covered) ? { covered: c.covered } : {}),
     ...(typeof c.problem === 'string' ? { problem: c.problem } : {}),
     ...(typeof c.scope === 'string' ? { scope: c.scope } : {}),
     ...(typeof c.startedAt === 'number' ? { startedAt: c.startedAt } : {}),
@@ -551,6 +553,7 @@ function covers(failure: TxStep, pass: TxStep): boolean {
   const next = pass.check
   if (!prior?.command || !next || prior.dir !== next.dir || prior.scope !== next.scope || failure.kind !== pass.kind) return false
   if (prior.gate && (prior.gate.id !== next.gate?.id || prior.gate.minRuns > next.gate.minRuns)) return false
+  if (next.scope?.startsWith('fold:') && next.covered?.includes(prior.command)) return true
   const tests = prior.tests
   const green = next.tests
   if (!tests || !green) return !tests && prior.command === next.command
@@ -614,7 +617,8 @@ export function completionGapsFor(record: TxRecord): string[] {
   if (!anchor.refs.some(ref => ref.startsWith(`${RECEIPT_REF_PREFIX}/`))) {
     gaps.push('the last change carries no mercury://receipt ref (a record from an older build) — finish it with verdict "abandoned"; the next change starts a new record')
   }
-  if ((record.contributors ?? []).filter(c => c.paths.length).length > 1 && !after.some(step => step.outcome === 'ok' && (step.check?.scope === 'combined' || step.check?.scope?.startsWith('fold:')))) {
+  const contributors = (record.contributors ?? []).filter(c => c.paths.length)
+  if (contributors.length > 1 && contributors.some(c => c.checks.length) && !after.some(step => step.outcome === 'ok' && (step.check?.scope === 'combined' || step.check?.scope?.startsWith('fold:')))) {
     gaps.push('run finish with verdict "completed" to check the contributors together')
   }
   const check = after.findLast(isCheckStep)

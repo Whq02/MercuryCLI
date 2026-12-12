@@ -128,7 +128,7 @@ async function captureIntoRecord(root: string, owner: OwnerKey, step: TxStep, pa
   const files = [...journal.paths]
   const landed = journal.record.steps.filter(row => row.kind === 'apply' && row.outcome === 'ok').length
   journal.record.intent = `auto: ${landed} change(s) in ${files.length} file(s) — ${files.slice(0, 3).join(', ')}${files.length > 3 ? ', …' : ''}`.slice(0, 120)
-  if (journal.record.outstanding?.length) return (await saveTxJournal(root, owner)) ?? undefined
+  if (journal.record.outstanding?.length || journal.record.contributors?.some(member => member.paths.length)) return (await saveTxJournal(root, owner)) ?? undefined
   return journal.record
 }
 
