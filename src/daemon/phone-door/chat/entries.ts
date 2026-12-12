@@ -1,0 +1,305 @@
+import { LOCAL_COMMAND_STDERR_TAG, LOCAL_COMMAND_STDOUT_TAG } from '../../../engine/message-shapes/messageTags.js'
+import type { AssistantMessage, RefusedToolCall, ReplyMark } from '../../../engine/message-shapes/message.js'
+import { EMPTY_USAGE, type NonNullableUsage } from '../../../engine/request-parts/emptyUsage.js'
+import {
+  commandOutputRow,
+  commandOutputTextOf,
+  compactionEndedRow,
+  itemRowsOf,
+  modeRow,
+  outcomeRow,
+  refusedCallRowsOf,
+  shellOutputTextOf,
+  stepRow,
+  toolResultRowsOf,
+  type RowScope,
+  type Unstamped,
+} from '../../../engine/rows/project.js'
+import { errorClassOf, OUTCOME_STATUSES, type CompactionRow, type OutcomeError, type Row } from '../../../engine/rows/vocabulary.js'
+import { accumulateUsage, updateUsage } from '../../../models/roads/anthropic/cacheAndUsage.js'
+import { refusalAnsweredBy } from '../../../models/roads/toolCallGate.js'
+import { isOneOf } from '../../../platform/primitives/isOneOf.js'
+import { cutForModel, PERSISTED_PREVIEW_CHARS, PERSISTED_PREVIEW_HEAD_SHARE, PERSISTED_PREVIEW_LINE_CAP_CHARS } from '../../../platform/text/cutOutput.js'
+import type { Entry, SentPrompt, WholeRow } from '../wire/session.ts'
+import { isInstant } from '../wire/shape.ts'
+import type { StoredRecord } from './records.js'
+
+export const LOG_VERSION = '1'
+
+export type Logged = { readonly n: number; readonly at: string; readonly entry: Entry }
+
+export type Projection = {
+  take(record: StoredRecord): readonly Logged[]
+  turn(): string | null
+}
+
+type Stored = Readonly<Record<string, unknown>>
+type Line = { readonly mode: string; readonly words: string | null; readonly spoken: boolean }
+type Cursor = { block: number; stepped: boolean }
+type OpenTurn = { readonly id: string; readonly since: number; steps: number; usage: NonNullableUsage; stop: string | null; said: string | null; error: OutcomeError | null }
+type Block = { readonly type?: unknown; readonly text?: unknown; readonly source?: unknown }
+type Draft<R = Row> = R extends Row ? Unstamped<R> : never
+
+const FIRST_INSTANT = new Date(0).toISOString()
+
+function textOf(value: unknown): string | null {
+  return typeof value === 'string' && value !== '' ? value : null
+}
+
+function recordOf(value: unknown): Stored | null {
+  return typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Stored) : null
+}
+
+function wordsOf(content: unknown): string | null {
+  if (typeof content === 'string') return content
+  if (!Array.isArray(content)) return null
+  const texts = (content as Block[]).flatMap(block => (block.type === 'text' && typeof block.text === 'string' ? [block.text] : []))
+  return texts.length === 0 ? null : texts.join('\n')
+}
+
+function carriesResults(content: unknown): boolean {
+  return Array.isArray(content) && (content as Block[]).some(block => block.type === 'tool_result')
+}
+
+function promptContentOf(content: unknown): SentPrompt['content'] | null {
+  if (typeof content === 'string') return content
+  if (!Array.isArray(content)) return null
+  const blocks: Exclude<SentPrompt['content'], string> = []
+  for (const block of content as Block[]) {
+    if (block.type === 'text' && typeof block.text === 'string') blocks.push({ type: 'text', text: block.text })
+    const source = block.type === 'image' ? recordOf(block.source) : null
+    if (source !== null && typeof source.media_type === 'string' && typeof source.data === 'string') blocks.push({ type: 'image', media_type: source.media_type, data: source.data })
+  }
+  return blocks.length === 0 ? null : blocks
+}
+
+function cut(output: string): string {
+  return cutForModel(output, { maxChars: PERSISTED_PREVIEW_CHARS, headShare: PERSISTED_PREVIEW_HEAD_SHARE, maxLineChars: PERSISTED_PREVIEW_LINE_CAP_CHARS, noun: 'output' }).text
+}
+
+export function createProjection(session: string): Projection {
+  const seen = new Set<string>()
+  const cursors = new Map<string, Cursor>()
+  const lines = new Map<string, Line>()
+  const queued = new Map<string, SentPrompt>()
+  const awaited = new Set<string>()
+  let taken: string[] = []
+  let command: Line | null = null
+  let open: OpenTurn | null = null
+  let model: string | null = null
+  let turns = 0
+  let n = 0
+  let at = FIRST_INSTANT
+  let out: Logged[] = []
+
+  const scope = (): RowScope => (open === null ? { session_id: session } : { session_id: session, turn: turns })
+
+  const log = (entry: Entry): void => {
+    n += 1
+    out.push({ n, at, entry })
+  }
+
+  const row = (draft: Draft): void => {
+    log({ is: 'row', row: { ...draft, seq: n + 1, timestamp: at } as WholeRow })
+  }
+
+  const instantOr = (value: unknown): string => (isInstant(value) ? value : at)
+
+  const queueOperation = (stored: Stored): void => {
+    const id = textOf(stored.commandUuid)
+    if (id === null) return
+    switch (stored.operation) {
+      case 'enqueue': {
+        const mode = typeof stored.mode === 'string' ? stored.mode : 'prompt'
+        const words = typeof stored.content === 'string' ? stored.content : null
+        const spoken = mode === 'prompt' && stored.isMeta !== true
+        lines.set(id, { mode, words, spoken })
+        if (!spoken || words === null || seen.has(id) || queued.has(id)) return
+        const origin = recordOf(stored.origin)
+        const prompt: SentPrompt = {
+          type: 'prompt',
+          id,
+          content: words,
+          sent_at: instantOr(stored.sentAt),
+          ...(origin !== null && typeof origin.kind === 'string' ? { origin: { ...origin, kind: origin.kind } } : {}),
+        }
+        queued.set(id, prompt)
+        log({ is: 'queued', prompt })
+        return
+      }
+      case 'dequeue':
+      case 'remove': {
+        const line = lines.get(id)
+        lines.delete(id)
+        if (line === undefined) return
+        command = line
+        if (!line.spoken) return
+        if (open === null) taken.push(id)
+        const prompt = queued.get(id)
+        if (prompt === undefined) {
+          awaited.add(id)
+          return
+        }
+        queued.delete(id)
+        seen.add(id)
+        log({ is: 'prompt', prompt })
+        return
+      }
+      case 'pop':
+        lines.delete(id)
+        if (queued.delete(id)) log({ is: 'withdrawn', id, why: 'taken_back' })
+        return
+      default:
+        return
+    }
+  }
+
+  const turnStart = (stored: Stored): void => {
+    const id = textOf(stored.turnId)
+    if (id === null || open?.id === id) return
+    turns += 1
+    open = { id, since: Date.parse(at), steps: 0, usage: EMPTY_USAGE, stop: null, said: null, error: null }
+    row({ type: 'turn', state: 'started', turn_id: id, message_ids: taken, ...(model === null ? {} : { model }), session_id: session, turn: turns })
+    taken = []
+  }
+
+  const turnEnd = (stored: Stored): void => {
+    const id = textOf(stored.turnId)
+    if (id === null) return
+    const turn = open?.id === id ? open : null
+    const status = isOneOf(OUTCOME_STATUSES, stored.status) ? stored.status : 'failed'
+    const error: OutcomeError | null = turn === null ? null : status === 'failed' ? turn.error : status === 'refused' && turn.said !== null ? { message: turn.said, class: 'command' } : null
+    row(
+      outcomeRow(
+        { session_id: session, turn: Math.max(1, turns) },
+        {
+          turnId: id,
+          status,
+          steps: turn?.steps ?? 0,
+          wallMs: turn === null ? 0 : Math.max(0, Date.parse(at) - turn.since),
+          usage: turn?.usage ?? EMPTY_USAGE,
+          models: {},
+          denials: [],
+          ...(turn === null || turn.stop === null ? {} : { stopReason: turn.stop }),
+          ...(error === null ? {} : { error }),
+        },
+      ),
+    )
+    if (turn !== null) open = null
+  }
+
+  const assistant = (stored: Stored, fresh: boolean): void => {
+    const message = recordOf(stored.message)
+    if (message === null || stored.isVirtual === true || stored.isSidechain === true) return
+    if (stored.isApiErrorMessage === true) {
+      const words = wordsOf(message.content)
+      if (fresh && open !== null && words !== null) open.error = { message: words, class: errorClassOf(typeof stored.error === 'string' ? stored.error : undefined) }
+      return
+    }
+    const id = textOf(message.id) ?? textOf(stored.uuid)
+    if (id === null) return
+    let cursor = cursors.get(id)
+    if (cursor === undefined) {
+      cursor = { block: 0, stepped: false }
+      cursors.set(id, cursor)
+    }
+    if (fresh) {
+      for (const item of itemRowsOf(scope(), id, message.content, cursor.block, stored.inReplyTo as readonly ReplyMark[] | undefined)) row(item)
+      cursor.block += Array.isArray(message.content) ? message.content.length : 1
+      const refused = ((stored.refusedToolCalls as readonly RefusedToolCall[] | undefined) ?? []).filter(refusal => !refusalAnsweredBy(refusal, [stored as unknown as AssistantMessage]))
+      for (const call of refusedCallRowsOf(scope(), id, refused, cursor.block)) row(call)
+      cursor.block += refused.length
+    }
+    if (cursor.stepped || message.stop_reason === null || message.stop_reason === undefined) return
+    cursor.stepped = true
+    const usage = updateUsage(EMPTY_USAGE, recordOf(message.usage) as Parameters<typeof updateUsage>[1])
+    row(stepRow(scope(), { messageId: id, model: typeof message.model === 'string' ? message.model : '', stopReason: String(message.stop_reason), usage }))
+    if (open === null) return
+    open.steps += 1
+    open.stop = String(message.stop_reason)
+    open.usage = accumulateUsage(open.usage, usage)
+  }
+
+  const commandOutput = (words: string): void => {
+    const shell = command?.mode === 'bash' ? shellOutputTextOf(words) : null
+    if (shell !== null) {
+      row(commandOutputRow(scope(), shell, command?.words ?? undefined))
+      return
+    }
+    if (!words.includes(LOCAL_COMMAND_STDOUT_TAG) && !words.includes(LOCAL_COMMAND_STDERR_TAG)) return
+    row(commandOutputRow(scope(), commandOutputTextOf(words), command?.words?.split(/\s+/)[0]))
+  }
+
+  const user = (stored: Stored, fresh: boolean): void => {
+    const message = recordOf(stored.message)
+    if (!fresh || message === null || stored.isSidechain === true) return
+    const id = textOf(stored.uuid)
+    if (id !== null && awaited.delete(id)) {
+      const content = promptContentOf(message.content)
+      if (content !== null) {
+        log({ is: 'prompt', prompt: { type: 'prompt', id, content, sent_at: instantOr(stored.timestamp) } })
+        return
+      }
+    }
+    if (carriesResults(message.content)) {
+      for (const result of toolResultRowsOf(scope(), message.content)) row({ ...result, output: cut(result.output) })
+      return
+    }
+    const words = wordsOf(message.content)
+    if (words === null || stored.isCompactSummary === true) return
+    if (open !== null && stored.isMeta !== true) open.said = words
+    commandOutput(words)
+  }
+
+  const system = (stored: Stored, fresh: boolean): void => {
+    if (!fresh) return
+    if (stored.subtype === 'compact_boundary') {
+      const meta = recordOf(stored.compactMetadata)
+      const trigger: CompactionRow['trigger'] = meta?.trigger === 'auto' || meta?.trigger === 'overflow' ? meta.trigger : 'manual'
+      row(compactionEndedRow(scope(), { trigger, ...(typeof meta?.preTokens === 'number' ? { tokensBefore: meta.preTokens } : {}) }))
+      return
+    }
+    if (stored.subtype === 'local_command' && typeof stored.content === 'string') commandOutput(stored.content)
+  }
+
+  return {
+    take(record) {
+      out = []
+      if (isInstant(record.at)) at = record.at
+      const stored = record.row
+      const uuid = textOf(stored.uuid)
+      const fresh = uuid === null || !seen.has(uuid)
+      if (uuid !== null) seen.add(uuid)
+      switch (stored.type) {
+        case 'queue-operation':
+          queueOperation(stored)
+          break
+        case 'turn-start':
+          turnStart(stored)
+          break
+        case 'turn-end':
+          turnEnd(stored)
+          break
+        case 'assistant':
+          assistant(stored, fresh)
+          break
+        case 'user':
+          user(stored, fresh)
+          break
+        case 'system':
+          system(stored, fresh)
+          break
+        case 'mode':
+          if (typeof stored.mode === 'string') row(modeRow(scope(), stored.mode))
+          break
+        case 'model':
+          if (typeof stored.model === 'string') model = stored.model
+          break
+        default:
+          break
+      }
+      return out
+    },
+    turn: () => open?.id ?? null,
+  }
+}
