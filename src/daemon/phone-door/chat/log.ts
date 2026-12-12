@@ -6,12 +6,14 @@ import { createProjection, type Logged } from './entries.js'
 import { readTranscript } from './records.js'
 
 const SLICE_BYTES = 1024 * 1024
+const TEXTS_KEPT = 256
 
 export type ChatLog = {
   head(): number
   entry(n: number): Logged | undefined
   facts(): ChatFacts
   turn(): string | null
+  holdsText(message: string, block: number): boolean
   read(): Promise<number>
   watchedBy(count: number): boolean
 }
@@ -30,6 +32,8 @@ export function openChatLog(session: string, transcript: string): ChatLog {
   let caughtUp = false
   let reading: Promise<number> | null = null
   let again = false
+  const texts = new Set<string>()
+  const textKey = (message: string, block: number): string => `${block} ${message}`
 
   const note = (logged: Logged): void => {
     const entry = logged.entry
@@ -39,6 +43,8 @@ export function openChatLog(session: string, transcript: string): ChatLog {
     }
     if (entry.is !== 'row' || entry.row.type !== 'text' || entry.row.parent_call_id !== undefined) return
     last = { from: 'mercury', text: entry.row.text, at: logged.at }
+    texts.add(textKey(entry.row.message_id, entry.row.block))
+    if (texts.size > TEXTS_KEPT) texts.delete(texts.values().next().value!)
     if (caughtUp && watchers === 0) unread += 1
   }
 
@@ -68,6 +74,7 @@ export function openChatLog(session: string, transcript: string): ChatLog {
     entry: n => entries[n - 1],
     facts: () => ({ head: entries.length, last, unread }),
     turn: () => projection.turn(),
+    holdsText: (message, block) => texts.has(textKey(message, block)),
     read() {
       if (reading !== null) {
         again = true

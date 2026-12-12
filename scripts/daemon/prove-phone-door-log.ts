@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 
-import { appendFileSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { removeScratch } from '../lib/removeScratch.ts'
@@ -10,11 +10,14 @@ import { createProjection, type Logged } from '../../src/daemon/phone-door/chat/
 import { openChatLog } from '../../src/daemon/phone-door/chat/log.ts'
 import { readTranscript } from '../../src/daemon/phone-door/chat/records.ts'
 import { createWatches } from '../../src/daemon/phone-door/chat/watch.ts'
-import type { Connection } from '../../src/daemon/phone-door/seam.ts'
+import type { Connection, ServedProfile } from '../../src/daemon/phone-door/seam.ts'
 import type { ChatId } from '../../src/daemon/phone-door/wire/directory.ts'
 import { machineFrame, type MachineFrame } from '../../src/daemon/phone-door/wire/frames.ts'
 import type { DeviceId } from '../../src/daemon/phone-door/wire/pairing.ts'
 import { faultText, readJson } from '../../src/daemon/phone-door/wire/shape.ts'
+import { seatOf } from '../../src/daemon/session-seat/state.ts'
+import { onSeatPartialRow } from '../../src/daemon/session-seat/stream.ts'
+import { readSessionTail } from '../../src/engine/connector/seatProjections.ts'
 
 const HINT = 'a chat\'s log is made in src/daemon/phone-door/chat: records.ts reads the transcript, entries.ts turns each stored record into entries, log.ts numbers them'
 
@@ -144,9 +147,15 @@ try {
   writeFileSync(live, half)
   const changed: string[] = []
   let listed = true
+  const LIVE = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+  const daemonDir = join(scratch, 'daemon')
+  mkdirSync(daemonDir, { recursive: true })
+  const speaking = join(scratch, 'speaking.jsonl')
+  const profile: ServedProfile = { id: 1, home: scratch, daemonDir, rpc: (() => Promise.reject(new Error('this proof has no daemon'))) as unknown as ServedProfile['rpc'] }
   const watches = createWatches({
-    place: chat => (listed && chat.session === SESSION ? { transcript: live, workspace: scratch } : null),
+    place: chat => (listed && chat.session === SESSION ? { transcript: live, workspace: scratch } : chat.session === LIVE ? { transcript: speaking, workspace: scratch } : null),
     chatChanged: chat => void changed.push(chat.session),
+    profile: id => (id === 1 ? profile : null),
   })
   type Told = { frames: MachineFrame[]; close: () => void; phone: Connection }
   const phone = (device: string): Told => {
@@ -197,6 +206,66 @@ try {
   watches.left({ profile: 1, session: SESSION })
   check('a chat that leaves the listing tells its watchers gone, and a phone that had left it nothing', one.frames.at(-1)?.kind === 'gone' && two.frames.length === before && watches.facts({ profile: 1, session: SESSION }) === null, `${j(one.frames.at(-1))} · ${two.frames.length - before} frames to the phone that left`)
   one.close()
+
+  const TALK = `1.${LIVE}` as ChatId
+  const thought = { type: 'assistant', uuid: uuid(40), timestamp: tick(), sessionId: LIVE, message: { id: 'msg_live', model: 'claude-opus-4-8', role: 'assistant', content: [{ type: 'thinking', thinking: 'A thought.', signature: 'sig' }], stop_reason: null, usage: USAGE } }
+  writeFileSync(speaking, encodeSeedTranscript([queue('enqueue', P1, 'say hello'), queue('dequeue', P1), { type: 'turn-start', sessionId: LIVE, turnId: T1, timestamp: tick() }, thought], LIVE))
+  const seat = seatOf('concourse-w-proof')
+  seat.sessionId = LIVE
+  const stream = (row: Record<string, unknown> & { type: string }): void => onSeatPartialRow(seat, row, daemonDir)
+  type Piece = { offset: number; type: string; message: string; block: number | null; text: string | null }
+  const pieces = (told: Told): Piece[] => told.frames.flatMap(frame => (frame.kind === 'partial' ? [{ offset: frame.offset, type: frame.row.type, message: frame.row.message_id, block: 'block' in frame.row ? frame.row.block : null, text: 'text' in frame.row ? frame.row.text : null }] : []))
+  const heard = (told: Told, message: string): string => pieces(told).filter(piece => piece.type === 'text_delta' && piece.message === message).reduce((text, piece) => text.slice(0, piece.offset) + piece.text, '')
+
+  const four = phone('four')
+  watches.watch(four.phone, { kind: 'watch', chat: TALK, after: 0 })
+  await until(() => watching(four).length === 1)
+  stream({ type: 'block_start', message_id: 'msg_live', block: 0, of: 'reasoning' })
+  stream({ type: 'block_start', message_id: 'msg_live', block: 1, of: 'text' })
+  stream({ type: 'text_delta', message_id: 'msg_live', block: 1, text: 'Hello ' })
+  await until(() => heard(four, 'msg_live') === 'Hello ')
+  const tailNow = readSessionTail(LIVE, daemonDir)
+  check('the tail file a daemon publishes names the text block it carries', tailNow?.text === 'Hello ' && tailNow.messageId === 'msg_live' && tailNow.textBlock === 1 && tailNow.textBlockAt === 0, j(tailNow))
+  check('live text reaches a watcher as its block\'s start and then its words, at the offset where they go', j(pieces(four)) === j([{ offset: 0, type: 'block_start', message: 'msg_live', block: 1, text: null }, { offset: 0, type: 'text_delta', message: 'msg_live', block: 1, text: 'Hello ' }]), j(pieces(four)))
+  stream({ type: 'text_delta', message_id: 'msg_live', block: 1, text: 'there.' })
+  await until(() => heard(four, 'msg_live') === 'Hello there.')
+  check('more words come as a delta at the end of what was sent', j(pieces(four).at(-1)) === j({ offset: 6, type: 'text_delta', message: 'msg_live', block: 1, text: 'there.' }), j(pieces(four)))
+
+  const five = phone('five')
+  watches.watch(five.phone, { kind: 'watch', chat: TALK, after: 0 })
+  await until(() => heard(five, 'msg_live') === 'Hello there.')
+  check('a phone that opens the chat in mid-sentence is told, after watching, the block\'s start and its words so far as one delta at 0', five.frames.findIndex(frame => frame.kind === 'watching') < five.frames.findIndex(frame => frame.kind === 'partial') && j(pieces(five)) === j([{ offset: 0, type: 'block_start', message: 'msg_live', block: 1, text: null }, { offset: 0, type: 'text_delta', message: 'msg_live', block: 1, text: 'Hello there.' }]), j(five.frames.map(frame => frame.kind)) + j(pieces(five)))
+
+  appendFileSync(speaking, encodeSeedTranscript([{ type: 'assistant', uuid: uuid(41), timestamp: tick(), sessionId: LIVE, message: { id: 'msg_live', model: 'claude-opus-4-8', role: 'assistant', content: [{ type: 'text', text: 'Hello there.' }], stop_reason: 'end_turn', usage: USAGE } }], LIVE))
+  const committed = (told: Told): number => told.frames.findIndex(frame => frame.kind === 'entry' && frame.entry.is === 'row' && frame.entry.row.type === 'text' && frame.entry.row.message_id === 'msg_live' && frame.entry.row.block === 1)
+  await until(() => committed(four) >= 0 && committed(five) >= 0)
+  stream({ type: 'text_delta', message_id: 'msg_live', block: 1, text: ' Late words.' })
+  stream({ type: 'block_start', message_id: 'msg_two', block: 0, of: 'text' })
+  stream({ type: 'text_delta', message_id: 'msg_two', block: 0, text: 'Oops' })
+  await until(() => heard(four, 'msg_two') === 'Oops')
+  const late = four.frames.slice(committed(four)).filter(frame => frame.kind === 'partial' && frame.row.message_id === 'msg_live')
+  check('the text row that commits a block carries the block the live text named, and no live text of that block follows it', committed(four) >= 0 && late.length === 0 && heard(four, 'msg_two') === 'Oops', `text row at frame ${committed(four)}, then ${j(late)}`)
+  stream({ type: 'retracted', message_id: 'msg_two' })
+  await until(() => pieces(four).at(-1)?.type === 'retracted')
+  check('a reply the session takes back is told as retracted', j(pieces(four).at(-1)) === j({ offset: 0, type: 'retracted', message: 'msg_two', block: null, text: null }), j(pieces(four).at(-1)))
+
+  stream({ type: 'block_start', message_id: 'msg_three', block: 0, of: 'text' })
+  stream({ type: 'text_delta', message_id: 'msg_three', block: 0, text: 'One.' })
+  stream({ type: 'block_start', message_id: 'msg_three', block: 1, of: 'tool_call' })
+  stream({ type: 'block_start', message_id: 'msg_three', block: 2, of: 'text' })
+  stream({ type: 'text_delta', message_id: 'msg_three', block: 2, text: 'Two.' })
+  await until(() => pieces(four).some(piece => piece.message === 'msg_three' && piece.block === 2 && piece.text === 'Two.'))
+  const second = readSessionTail(LIVE, daemonDir)
+  const twoAt = pieces(four).find(piece => piece.message === 'msg_three' && piece.block === 2 && piece.type === 'text_delta')
+  check('a message\'s second text block is its own block: the tail says where its words begin, and its live text starts again at 0', second?.text === 'One.Two.' && second.textBlock === 2 && second.textBlockAt === 4 && j(twoAt) === j({ offset: 0, type: 'text_delta', message: 'msg_three', block: 2, text: 'Two.' }), `${j(second)} · ${j(pieces(four).filter(piece => piece.message === 'msg_three'))}`)
+  const unreadPartials = [...four.frames, ...five.frames].flatMap(frame => {
+    if (frame.kind !== 'partial') return []
+    const read = readJson(machineFrame, j(frame), 'frame')
+    return read.ok ? [] : [faultText(read.fault)]
+  })
+  check('every live frame is read by the wire\'s own reader', unreadPartials.length === 0, unreadPartials.join(' | '))
+  four.close()
+  five.close()
   watches.end()
 } finally {
   removeScratch(scratch)
