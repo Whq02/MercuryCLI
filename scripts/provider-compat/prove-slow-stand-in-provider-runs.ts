@@ -188,10 +188,20 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
   'text-append-replay': {
     hint: 'prepareCompatTurn in src/models/roads/openaicompat/chat-call-model/prepare.ts keeps the tool reference boundary before rendering admissions as text',
     async prove(check) {
-      for (const model of ['deepseek-flash', 'kimi-k3', 'kimi-for-coding', 'deepseek-v4-pro']) {
+      const ollama = 'local/qwen3:4b'
+      for (const model of ['deepseek-flash', 'kimi-k3', 'kimi-for-coding', 'deepseek-v4-pro', ollama]) {
         const deepseek = model.startsWith('deepseek')
         const seen: WireRow[][] = []
         const base = await provider((request, raw, path) => {
+          if (model === ollama) {
+            const tag = { model: 'qwen3:4b', name: 'qwen3:4b', details: { family: 'qwen3' }, context_length: 32768 }
+            if (path === '/api/tags' || path === '/api/ps') return json({ models: [tag] })
+            if (path === '/api/show') return json({ capabilities: ['completion', 'tools'], parameters: 'num_ctx 32768' })
+            if (path !== '/api/chat') return json({}, 404)
+            seen.push(bodyOf(raw).messages as WireRow[])
+            const call = { id: 'call_load', function: { name: 'ToolSearch', arguments: { query: 'select:WebFetch' } } }
+            return json({ model: tag.model, message: { role: 'assistant', ...(seen.length === 1 ? { content: '', tool_calls: [call] } : { content: 'ANSWERED' }) }, done: true, done_reason: 'stop' })
+          }
           if (request.method === 'GET' && path.endsWith('/models')) return json({ object: 'list', data: [{ id: model, object: 'model', owned_by: deepseek ? 'deepseek' : 'moonshot', supports_reasoning: true }] })
           if (request.method !== 'POST' || !path.endsWith('/chat/completions')) return json({}, 404)
           seen.push(bodyOf(raw).messages as WireRow[])
@@ -199,7 +209,7 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
           const delta = { role: 'assistant', tool_calls: [{ index: 0, id: 'call_load', type: 'function', function: { name: 'ToolSearch', arguments: JSON.stringify({ query: 'select:WebFetch' }) } }] }
           return events(sse({ id: 'step', model, choices: [{ index: 0, delta, finish_reason: null }] }), sse({ id: 'step', model, choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] }), 'data: [DONE]\n\n')
         })
-        const env: Env = deepseek ? { DEEPSEEK_API_KEY: 'proof-key-not-real', MERCURY_DEEPSEEK_API_BASE: base } : { MOONSHOT_API_KEY: 'proof-key-not-real', MERCURY_MOONSHOT_API_BASE: `${base}/v1` }
+        const env: Env = model === ollama ? { MERCURY_LOCAL_PROBE_TARGETS: `ollama=${base}` } : deepseek ? { DEEPSEEK_API_KEY: 'proof-key-not-real', MERCURY_DEEPSEEK_API_BASE: base } : { MOONSHOT_API_KEY: 'proof-key-not-real', MERCURY_MOONSHOT_API_BASE: `${base}/v1` }
         await withLiveRunner(async runner => {
           for (const turn of [1, 2]) {
             await runner.prompt(`Answer turn ${turn}.`)
