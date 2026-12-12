@@ -52,12 +52,9 @@ async function typed({ every, lag, ms, his }: Burst): Promise<Typed> {
   const typing = setInterval(() => key(true), every)
   await pause(100)
   const from = performance.now()
-  let answeredAt = Number.NaN
-  let newestUnreported = false
-  const waiting = waitForOperatorPause(driver, new AbortController().signal).then(free => {
-    answeredAt = Date.now()
-    newestUnreported = newest > reported
-    return free
+  const waiting = waitForOperatorPause(driver, new AbortController().signal).then((free): Typed => {
+    const answeredAt = Date.now()
+    return { free, waited: Math.round(performance.now() - from), afterLastKey: answeredAt - newest, afterHis: answeredAt - hisAt, newestUnreported: newest > reported }
   })
   if (his !== undefined) {
     await pause(his)
@@ -74,10 +71,9 @@ async function typed({ every, lag, ms, his }: Burst): Promise<Typed> {
     await pause(ms - (performance.now() - started))
     clearInterval(typing)
   }
-  const lastKey = newest
-  const free = await waiting
+  const answer = await waiting
   for (const report of reports) clearTimeout(report)
-  return { free, waited: Math.round(performance.now() - from), afterLastKey: answeredAt - lastKey, afterHis: answeredAt - hisAt, newestUnreported }
+  return answer
 }
 
 const words = (t: Typed): string => `free ${t.free} · waited ${t.waited} ms · answered ${t.afterLastKey} ms after his last key${Number.isNaN(t.afterHis) ? '' : ` · ${t.afterHis} ms after the key no report claimed`}`
@@ -91,7 +87,7 @@ for (const [every, lag] of [[40, 85], [120, 170]] as const) {
 }
 {
   const t = await typed({ every: 120, lag: 85, ms: 4000 })
-  check('a key every 120 ms for 4 s, each report 85 ms late, faster than his keys: the act goes at a reading whose key is reported, never ahead of an unreported key', t.free && !t.newestUnreported, words(t))
+  check('a key every 120 ms for 4 s, each report 85 ms late, faster than his keys: the act goes at a reading whose key is reported, never ahead of an unreported key', t.free && !t.newestUnreported && t.afterLastKey >= 0, words(t))
 }
 for (const [every, lag] of [[40, 85], [120, 170]] as const) {
   const t = await typed({ every, lag, ms: 5500, his: 600 })

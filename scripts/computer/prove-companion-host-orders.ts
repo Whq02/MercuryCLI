@@ -230,7 +230,19 @@ const alive = (pid: number | undefined): boolean => {
   }
 }
 
+async function silentStart(): Promise<void> {
+  const c = startCase('silent', 'silent')
+  const from = Date.now()
+  c.host.hold(true)
+  await until(() => c.said.length > 0, COMPANION_START_MS + 2000)
+  const elapsed = Date.now() - from
+  const closed = await until(() => kinds(c).includes('close'), 1000)
+  check(`a bar that says nothing after hello is given ${COMPANION_START_MS} ms and then the one line that it could not be checked`, c.said.join(',') === 'unchecked' && elapsed >= COMPANION_START_MS - 50 && closed, `${kinds(c).join(',')} · said ${c.said.join(',')} after ${elapsed} ms`)
+  await c.host.dispose()
+}
+
 console.log('the screen companion host, across the orders of its events')
+const startupEnds = silentStart()
 let graceEnds: Promise<void> = Promise.resolve()
 {
   const c = startCase('let-go-during-check', 'normal')
@@ -696,20 +708,12 @@ rows.push(async check => {
   const disposed = await Promise.race([c.host.dispose().then(() => 'settled'), settle(1000).then(() => 'pending')])
   check('a bar whose program cannot start, disposed in the same turn, is settled at once: its dispose does not wait for an exit that never comes', disposed === 'settled', disposed)
 })
-rows.push(async check => {
-  const c = startCase('silent', 'silent')
-  const from = Date.now()
-  c.host.hold(true)
-  await until(() => c.said.length > 0, COMPANION_START_MS + 2000)
-  check(`a bar that says nothing after hello is given ${COMPANION_START_MS} ms and then the one line that it could not be checked`, c.said.join(',') === 'unchecked' && Date.now() - from >= COMPANION_START_MS - 50 && (await until(() => kinds(c).includes('close'), 1000)), `${kinds(c).join(',')} · said ${c.said.join(',')} after ${Date.now() - from} ms`)
-  c.host.dispose()
-})
 const results = await Promise.all(rows.map(async row => {
   const said: Array<[string, boolean, string]> = []
   await row((label, ok, detail = '') => said.push([label, ok, detail]))
   return said
 }))
-await graceEnds
+await Promise.all([graceEnds, startupEnds])
 for (const [label, ok, detail] of results.flat()) check(label, ok, detail)
 
 function markedDriver(first: number, second: number): DesktopDriver {
