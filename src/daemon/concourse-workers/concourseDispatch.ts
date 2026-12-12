@@ -1,4 +1,4 @@
-import { PendingQueueAck } from '../runner-link/runnerConnection.js'
+import { PendingQueueAck, type QueueAck } from '../runner-link/runnerConnection.js'
 import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
@@ -724,7 +724,7 @@ export type ConcourseDispatchResult = {
 
 export interface ConcourseDispatchDeps {
   admit: (req: ConcourseAdmitRequest) => Promise<ConcourseAdmitResult>
-  deliver: (runnerId: string, row: InputRow) => Promise<boolean>
+  deliver: (runnerId: string, row: InputRow) => Promise<QueueAck>
   revive?: (sessionId: string) => Promise<{ ok: boolean; error?: string; reason?: ConcourseReviveRefusal }>
   dir?: string
 }
@@ -738,33 +738,33 @@ const UNCONFIRMED = { ok: false, unconfirmed: true, error: 'The runner has not c
 
 type DispatchAttempt = ConcourseDispatchResult & { confirmation?: Promise<ConcourseDispatchResult> }
 
-async function deliverDispatch(deps: ConcourseDispatchDeps, dispatches: Record<string, ConcourseDispatchRecordV1>, rec: ConcourseDispatchRecordV1, runnerId: string, row: InputRow, failure: string, extras: Partial<ConcourseDispatchResult> = {}): Promise<DispatchAttempt> {
-  const reply = (current: ConcourseDispatchRecordV1, accepted: boolean | null): ConcourseDispatchResult => ({
-    ok: accepted === true,
+async function deliverDispatch(deps: ConcourseDispatchDeps, dispatches: Record<string, ConcourseDispatchRecordV1>, rec: ConcourseDispatchRecordV1, runnerId: string, row: InputRow, extras: Partial<ConcourseDispatchResult> = {}): Promise<DispatchAttempt> {
+  const reply = (current: ConcourseDispatchRecordV1, answer: QueueAck | null): ConcourseDispatchResult => ({
+    ok: answer?.accepted === true,
     clientMessageId: current.clientMessageId,
     state: current.state,
     stateRevision: current.stateRevision,
     runnerId,
     sessionId: current.sessionId,
     ...extras,
-    ...(accepted === null ? UNCONFIRMED : accepted === false ? { error: failure } : {}),
+    ...(answer === null ? UNCONFIRMED : answer.accepted ? {} : { error: answer.reason }),
   })
-  const settle = (records: Record<string, ConcourseDispatchRecordV1>, current: ConcourseDispatchRecordV1, accepted: boolean): ConcourseDispatchResult => {
-    if (accepted) advance(current, 'working', { deliveredAt: Date.now() })
-    else advance(current, 'failed', { reason: failure })
+  const settle = (records: Record<string, ConcourseDispatchRecordV1>, current: ConcourseDispatchRecordV1, answer: QueueAck): ConcourseDispatchResult => {
+    if (answer.accepted) advance(current, 'working', { deliveredAt: Date.now() })
+    else advance(current, 'failed', { reason: answer.reason })
     publishDispatchesAfterReply(records, deps.dir)
-    return reply(current, accepted)
+    return reply(current, answer)
   }
   try {
     return settle(dispatches, rec, await deps.deliver(runnerId, row))
   } catch (error) {
     if (!(error instanceof PendingQueueAck)) throw error
     const pending = reply(rec, null)
-    return { ...pending, confirmation: error.confirmed.then(accepted => {
+    return { ...pending, confirmation: error.confirmed.then(answer => {
       const records = readConcourseDispatches(deps.dir)
       const current = records[rec.clientMessageId]
       if (current?.state !== 'starting' || current.workerId !== runnerId) return pending
-      return settle(records, current, accepted === true)
+      return settle(records, current, answer ?? { accepted: false, reason: 'the runner closed before confirming the message' })
     }).catch((error: unknown) => {
       logForDebugging(`[concourse/dispatch] could not settle ${rec.clientMessageId}: ${errorMessage(error)}`)
       return pending
@@ -827,25 +827,26 @@ async function attemptRedirectDelivery(
       moves: [{ verb: 'retry', label: 'resume the session — the message delivers on its own' }],
     }
   }
-  const retiring = targetRec !== undefined && (targetRec.parkIntent !== undefined || retirementFenced(targetRec.runnerId))
-  const calledOff = retiring && operatorSpoke && targetRec?.parkIntent === undefined && operatorTookSessionBack(target, deps.dir)
-  if (targetRec && retiring && !calledOff) {
+  const holdForPark = async (runnerId: string): Promise<DispatchAttempt> => {
     rec.heldReason = 'session-retiring'
     rec.sessionId = target
-    rec.workerId = targetRec.runnerId
+    rec.workerId = runnerId
     await publishDispatchesRidingOut(dispatches, deps.dir)
     return {
       ok: false,
       clientMessageId: rec.clientMessageId,
       state: rec.state,
       stateRevision: rec.stateRevision,
-      runnerId: targetRec.runnerId,
+      runnerId: runnerId,
       sessionId: target,
       heldReason: 'session-retiring',
       error: 'the session is parking — once its runner has left, a replay revives it and delivers into the same chat',
       moves: [{ verb: 'retry', label: 'it delivers once the park has landed' }],
     }
   }
+  const retiring = targetRec !== undefined && (targetRec.parkIntent !== undefined || retirementFenced(targetRec.runnerId))
+  const calledOff = retiring && operatorSpoke && targetRec?.parkIntent === undefined && operatorTookSessionBack(target, deps.dir)
+  if (targetRec && retiring && !calledOff) return holdForPark(targetRec.runnerId)
   let reviveRefusal: { error: string; permanent: boolean } | undefined
   if (
     !report && targetRec &&
@@ -905,7 +906,10 @@ async function attemptRedirectDelivery(
   }
   await publishDispatchesRidingOut(dispatches, deps.dir)
   if (operatorSpoke) operatorTookSessionBack(target, deps.dir)
-  return deliverDispatch(deps, dispatches, rec, targetRec.runnerId, await buildConcoursePromptRow(prompt, { ...extras, identity: rec.clientMessageId }), 'instruction delivery failed (stdin unavailable)')
+  const row = await buildConcoursePromptRow(prompt, { ...extras, identity: rec.clientMessageId })
+  const current = readSessionWorkers(deps.dir)[targetRec.runnerId]
+  if (current?.parkIntent !== undefined || current?.parkedAt !== undefined || (!calledOff && retirementFenced(targetRec.runnerId))) return holdForPark(targetRec.runnerId)
+  return deliverDispatch(deps, dispatches, rec, targetRec.runnerId, row)
 }
 
 export function makeConcourseDispatchHandler(
@@ -1103,7 +1107,7 @@ export function makeConcourseDispatchHandler(
             ...(admittedRec.branchName !== undefined ? { branchName: admittedRec.branchName } : {}),
           })
         : undefined
-    return deliverDispatch(deps, dispatches, rec, admitted.runnerId, await buildConcoursePromptRow(prompt, { ...promptExtrasOf(req), identity: rec.clientMessageId }, groundNote), 'worker start delivery failed (stdin unavailable)', {
+    return deliverDispatch(deps, dispatches, rec, admitted.runnerId, await buildConcoursePromptRow(prompt, { ...promptExtrasOf(req), identity: rec.clientMessageId }, groundNote), {
       ...(admitted.branchName !== undefined ? { branchName: admitted.branchName } : {}),
       ...(admitted.mainHolderTitle !== undefined ? { mainHolderTitle: admitted.mainHolderTitle } : {}),
       ...(admitted.modelId !== undefined ? { modelId: admitted.modelId } : {}),

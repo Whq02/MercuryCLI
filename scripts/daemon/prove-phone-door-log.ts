@@ -8,7 +8,11 @@ import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { encodeSeedTranscript } from '../lib/seedTranscript.ts'
-import { concourseWorkersPath } from '../../src/daemon/concourse-workers/store.ts'
+import { makeConcourseDispatchHandler } from '../../src/daemon/concourse-workers/concourseDispatch.ts'
+import { parkConcourseSession } from '../../src/daemon/concourse-workers/park.ts'
+import { DaemonBreaker } from '../../src/daemon/control/daemonBreaker.ts'
+import { TaskRoster } from '../../src/daemon/roster/roster.ts'
+import { concourseWorkersPath, readSessionWorkers } from '../../src/daemon/concourse-workers/store.ts'
 import { daemonDir as ownDaemonDir } from '../../src/daemon/control/controlSocket.ts'
 import { listObligations } from '../../src/crew/crewmates/obligations.ts'
 import { createActs } from '../../src/daemon/phone-door/chat/acts.ts'
@@ -471,7 +475,22 @@ try {
   }
   const NOT_REVIVED = 'the session could not be revived: its transcript is lost'
   const NO_RUNNER = 'the session has no live runner — a replay revives it and delivers into the same chat'
-  const NOT_WRITTEN = 'instruction delivery failed (stdin unavailable)'
+  const runnerId = 'concourse-w1'
+  writeFileSync(concourseWorkersPath(daemonDir), j({ version: 1, workers: { [runnerId]: { runnerId, sessionId: SAID, workspaceId: scratch, spawnedAt: 1, pid: process.pid } } }))
+  let seenAtKill: unknown
+  const noChannel = parkConcourseSession(SAID, 'operator', { kill: short => {
+    seenAtKill = readSessionWorkers(daemonDir)[short]?.parkIntent?.pid
+    return false
+  } }, daemonDir)
+  const afterRefusal = readSessionWorkers(daemonDir)[runnerId]
+  check('the park intent is on disk before the signal, and a missing kill channel leaves a live runner neither parked nor retiring', seenAtKill === process.pid && noChannel.outcome === 'refused' && noChannel.reason === 'no-kill-channel' && afterRefusal?.pid === process.pid && afterRefusal.parkedAt === undefined && afterRefusal.parkIntent === undefined, j({ seenAtKill, noChannel, afterRefusal }))
+  const emptyRoster = new TaskRoster({ dir: daemonDir, breaker: new DaemonBreaker(), maxInflight: 1 })
+  const dispatch = makeConcourseDispatchHandler({ dir: daemonDir, admit: async () => { throw new Error('an existing chat needs no admission') }, deliver: (short, row) => emptyRoster.reply(short, row) })
+  const request = { targetSessionId: SAID, clientMessageId: uuid(73), workspaceDir: scratch, prompt: 'a line the session cannot take' }
+  const noDelivery = await dispatch(request)
+  const replayed = await dispatch(request)
+  const NOT_WRITTEN = 'the runner is not on the roster'
+  check('a refused delivery and its replay say why the roster would not take the line', !noDelivery.ok && !replayed.ok && noDelivery.error === NOT_WRITTEN && replayed.error === NOT_WRITTEN, j({ noDelivery, replayed }))
   const notDelivered = (op: string, words: string): string => j([{ kind: 'receipt', op, receipt: { to: 'not_delivered', words } }])
   const neverTaken = [await refusedWith('op-5', uuid(71), NOT_REVIVED), await refusedWith('op-6', uuid(72), NO_RUNNER), await refusedWith('op-7', uuid(73), NOT_WRITTEN)]
   check('a line the session will never take is answered not delivered, in the daemon\'s own sentence: not revived, no runner, not written to the runner', j(neverTaken) === j([notDelivered('op-5', NOT_REVIVED), notDelivered('op-6', NO_RUNNER), notDelivered('op-7', NOT_WRITTEN)]), j(neverTaken))

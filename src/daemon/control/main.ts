@@ -351,9 +351,9 @@ async function daemonRun(args: string[]): Promise<void> {
           },
         }),
         deliver: async (runnerId, prompt) => {
-          if (!roster) return false
+          if (!roster) return { accepted: false, reason: 'the daemon roster is not ready' }
           const delivered = await roster.reply(runnerId, prompt, 'confirm-written')
-          if (delivered && runnerId.startsWith('concourse-w')) requestSessionFacts(runnerId, roster, { immediate: true })
+          if (delivered.accepted && runnerId.startsWith('concourse-w')) requestSessionFacts(runnerId, roster, { immediate: true })
           return delivered
         },
         revive: async sessionId => {

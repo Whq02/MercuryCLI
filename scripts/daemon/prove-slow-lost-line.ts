@@ -21,14 +21,16 @@ const HINT =
 const PROTO = 22
 const WAIT_MS = 30_000
 const NOWHERE = 'http://127.0.0.1:1'
+const AT_REST = 'HOLD-THIS-SESSION-TO-REST'
+const AT_RELEASE = 'A-LINE-AT-THE-PARK'
 const FIRST_ASK = 'ASK-AND-STAND-UNTIL-THE-MACHINE-IS-LOST'
 const LOST_WORDS = 'RUN-THIS-ONCE'
 const AFTER_THE_CRASH = 'THE-LINE-AFTER-THE-CRASH'
 const SECOND_ASK = 'ASK-AND-STAND-UNTIL-THE-RUNNER-DIES'
 const CARRIED_WORDS = 'CARRIED-ACROSS-THE-CRASH'
 
-type Reply = { ok?: boolean; error?: string; outcome?: string; sessionId?: string; door?: { state: 'open' | 'closed'; setUp?: string } }
-type SessionRecord = { sessionId: string; workspaceId: string; pid?: number; parkedAt?: number; endedAt?: number; lastTurnSettledAt?: number }
+type Reply = { ok?: boolean; heldReason?: string; error?: string; outcome?: string; sessionId?: string; door?: { state: 'open' | 'closed'; setUp?: string } }
+type SessionRecord = { sessionId: string; workspaceId: string; pid?: number; phoneHold?: { at: number }; parkedAt?: number; endedAt?: number; lastTurnSettledAt?: number }
 type Watching = { readonly glass: DoorPhone; says(words: string, id: string): void }
 
 let failures = 0
@@ -57,6 +59,8 @@ try {
   writeFileSync(join(home, 'settings.json'), JSON.stringify({ phone: { port, app } }))
   const fixture = await startFixtureApi(
     [
+      { kind: 'text', text: 'AT-REST', whenSaid: AT_REST },
+      { kind: 'text', text: 'DELIVERED-AT-THE-PARK', whenSaid: AT_RELEASE },
       { kind: 'tool_use', name: 'Write', input: { file_path: join(work, 'asked-first.txt'), content: 'never\n' }, whenSaid: FIRST_ASK },
       { kind: 'text', text: 'RAN-IT-ONCE', whenSaid: LOST_WORDS },
       { kind: 'text', text: 'RAN-THE-LAST', whenSaid: AFTER_THE_CRASH },
@@ -115,7 +119,7 @@ try {
   const shape = (glass: DoorPhone, from: number): string[] =>
     glass.entries().filter(frame => frame.n >= from).map(frame => `${frame.n} ${frame.entry.is === 'row' ? `${frame.entry.row.type}${'state' in frame.entry.row ? `:${frame.entry.row.state}` : ''}${'status' in frame.entry.row ? `:${frame.entry.row.status}` : ''}${frame.entry.row.type === 'text' ? `:${frame.entry.row.text}` : ''}` : frame.entry.is}`)
 
-  console.log('§1 a line waits behind an ask that stands, and the daemon and the runner die where they stand')
+  console.log('§0 a line said as the phone lets an idle session go')
   daemon = await startGateDaemon(root, providers)
   const first = await said('Say ok.', randomUUID())
   session = first.sessionId ?? ''
@@ -123,6 +127,42 @@ try {
   const opened = await verb({ op: 'phone-door', do: 'open', agreed: true })
   const cookie = await pairedCookie(origin, opened.door?.setUp ?? '', 'proof-phone')
   const before = await watching(cookie, 'life-1', session)
+  before.says(AT_REST, randomUUID())
+  const atRest = await told(before.glass, 'AT-REST')
+  const heldPid = record()?.pid
+  const atPark = randomUUID()
+  let lastHeld = 0
+  let sentWithin = Infinity
+  let sent: Promise<Reply> | undefined
+  let parkedAlive: SessionRecord | undefined
+  const exited = await untilAsync(() => {
+    const now = record()
+    if (!now || heldPid === undefined) return false
+    if (now.phoneHold !== undefined) lastHeld = Date.now()
+    else if (lastHeld > 0 && sent === undefined) {
+      sentWithin = Date.now() - lastHeld
+      sent = said(AT_RELEASE, atPark, session)
+    }
+    if (now.parkedAt !== undefined && now.pid !== undefined && alive(now.pid)) parkedAlive ??= now
+    return sent !== undefined && !alive(heldPid)
+  }, WAIT_MS, 10)
+  const delivered = await sent
+  const held = delivered?.heldReason === 'session-retiring' && delivered.error?.includes('once its runner has left, a replay revives it and delivers') === true
+  const landed = held && await untilAsync(() => record()?.parkedAt !== undefined, WAIT_MS, 10)
+  const replay = landed ? await said(AT_RELEASE, atPark, session) : undefined
+  const answered = (replay ?? delivered)?.ok === true && (await told(before.glass, 'DELIVERED-AT-THE-PARK')) !== undefined
+  check(
+    'from the phone letting go to the runner exiting, no read finds the session parked over a live process',
+    atRest !== undefined && exited && parkedAlive === undefined,
+    j({ atRest: atRest?.n, exited, parkedAt: parkedAlive?.parkedAt, livePid: parkedAlive?.pid }),
+  )
+  check(
+    'a line within 50 ms of the phone letting go is taken or held for replay, then answered once in the same chat',
+    sentWithin <= 50 && answered && of(before.glass, atPark).taken.length === 1,
+    j({ sentWithin, delivered, replay, answered }),
+  )
+
+  console.log('§1 a line waits behind an ask that stands, and the daemon and the runner die where they stand')
   before.says(FIRST_ASK, randomUUID())
   const stands = await before.glass.sent(frame => frame.entry.is === 'ask')
   const lost = randomUUID()

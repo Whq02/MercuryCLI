@@ -186,25 +186,13 @@ export function reconcileConcourseWorkers(
         receipt.parked.push(rec.runnerId)
         continue
       }
-      if (rec.parkRequestedAt !== undefined) {
-        const requestedRunnerLive = rosterLiveShorts.has(rec.runnerId) || (workerPidAlive(rec))
-        if (!requestedRunnerLive) {
-          stampParked(rec, rec.parkRequestedBy ?? 'daemon:reconcile')
+      if (rec.parkIntent !== undefined || rec.parkRequestedAt !== undefined) {
+        if (!rosterLiveShorts.has(rec.runnerId) && !workerPidAlive(rec)) {
+          stampParked(rec, rec.parkIntent?.by ?? rec.parkRequestedBy ?? 'daemon:reconcile', rec.parkIntent?.reason ?? rec.parkRequestedReason)
           receipt.parked.push(rec.runnerId)
           continue
         }
-      }
-      if (rec.parkIntent !== undefined) {
-        const intent = rec.parkIntent
-        const intentRunnerLive = rosterLiveShorts.has(rec.runnerId) || workerPidAlive(rec)
-        if (!intentRunnerLive || rec.pid !== intent.pid) {
-          delete rec.parkIntent
-          if (!intentRunnerLive) {
-            stampParked(rec, intent.by)
-            receipt.parked.push(rec.runnerId)
-            continue
-          }
-        }
+        if (rec.parkIntent !== undefined && rec.pid !== rec.parkIntent.pid) delete rec.parkIntent
       }
       if (rec.stopRequestedAt !== undefined && !rosterLiveShorts.has(rec.runnerId) && !workerPidAlive(rec)) {
         stampStopped(rec, rec.stopRequestedBy ?? 'daemon:reconcile', rec.stopRequestedRetired)

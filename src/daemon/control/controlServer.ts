@@ -894,12 +894,12 @@ function readReply(deps: ControlServerDeps, sock: net.Socket, raw: ControlReques
 }
 
 async function answerReply(deps: ControlServerDeps, sock: net.Socket, { short, text }: Exclude<ReturnType<typeof readReply>, void>): Promise<void> {
-  const accepted = await deps.roster.reply(short, { type: 'prompt', content: text })
-  if (!accepted) {
+  const reply = await deps.roster.reply(short, { type: 'prompt', content: text })
+  if (!reply.accepted) {
     return answer(sock, {
       ok: false,
       code: 'ENOREPLY',
-      error: "job isn't accepting replies — headless runs have no interactive stdin",
+      error: reply.reason,
     })
   }
   return answer(sock, { ok: true, op: 'reply' })

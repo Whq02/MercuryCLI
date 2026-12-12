@@ -1,6 +1,6 @@
 
 import type { InputRow } from '../../engine/rows/vocabulary.js'
-import { PendingQueueAck, type QueueAckPolicy, type RunnerDoor } from '../runner-link/runnerConnection.js'
+import { PendingQueueAck, type QueueAck, type QueueAckPolicy, type RunnerDoor } from '../runner-link/runnerConnection.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import type { RunnerChildSpec, SeatPermissionMode } from '../runner-link/headlessRun.js'
 import { lastStderrLine, deriveWireSpec, type LongLivedRespawnConfig } from './longLivedRespawn.js'
@@ -180,11 +180,14 @@ export class TaskRoster {
     return true
   }
 
-  async reply(short: string, row: InputRow, policy: QueueAckPolicy = 'bounded'): Promise<boolean> {
+  async reply(short: string, row: InputRow, policy: QueueAckPolicy = 'bounded'): Promise<QueueAck> {
     const h = this.handles.get(short)
-    if (!h || h.entry.outcome || h.entry.state === 'retiring') return false
-    const door = h.longLived?.connection
-    if (h.longLived === undefined || door === undefined || door.closed) return false
+    if (!h) return { accepted: false, reason: 'the runner is not on the roster' }
+    if (h.entry.outcome) return { accepted: false, reason: `the runner has ended (${h.entry.outcome})` }
+    if (h.entry.state === 'retiring') return { accepted: false, reason: 'the runner is retiring' }
+    if (h.longLived === undefined) return { accepted: false, reason: 'this job does not take replies' }
+    const door = h.longLived.connection
+    if (door === undefined) return { accepted: false, reason: 'the runner is not connected' }
     const ll = h.longLived
     const edgesBefore = ll.turnEdges
     const opensTurn = !ll.turnActive
@@ -198,7 +201,8 @@ export class TaskRoster {
         .then(sup => sup.markConcourseWorkerDelivery(short))
         .catch(passedOver)
     }
-    const finishDelivery = (accepted: boolean | null): void => {
+    const finishDelivery = (answer: QueueAck | null): void => {
+      const accepted = answer?.accepted
       if (accepted) notifyListeners(this.firstLineListeners, short, true)
       if (ll.connection !== door || ll.turnEdges !== edgesBefore) return
       if (accepted && !opensTurn && row.type === 'prompt') ll.lastDeliveredAt = Date.now()
@@ -212,9 +216,9 @@ export class TaskRoster {
       }
     }
     try {
-      const accepted = await door.deliver(row, policy)
-      finishDelivery(accepted)
-      return accepted
+      const answer = await door.deliver(row, policy)
+      finishDelivery(answer)
+      return answer
     } catch (error) {
       if (error instanceof PendingQueueAck) void error.confirmed.then(finishDelivery)
       throw error

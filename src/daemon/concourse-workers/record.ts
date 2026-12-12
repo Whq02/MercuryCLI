@@ -89,7 +89,7 @@ export interface ConcourseWorkerRecordV1 {
   parkRequestedAt?: number
   parkRequestedBy?: string
   parkRequestedReason?: string
-  parkIntent?: { token: string; by: string; at: number; pid: number }
+  parkIntent?: { token: string; by: string; at: number; pid: number; reason?: string }
   parkRefused?: { reason: string; at: number; by: string }
   kit?: import('../session-seat/sessionKit.js').SessionKitV1
   schedules?: import('../saturn/saturn.js').SaturnScheduleV1[]
@@ -130,6 +130,7 @@ export function turnCutStanding(rec: Pick<ConcourseWorkerRecordV1, 'turnCutAt'>)
 }
 
 export function stampStopped(rec: ConcourseWorkerRecordV1, by: string, retired?: ConcourseWorkerRecordV1['retired']): void {
+  delete rec.parkIntent
   rec.stoppedAt = Date.now()
   rec.stoppedBy = by
   if (retired !== undefined) rec.retired = retired
@@ -142,7 +143,13 @@ export function stampStopped(rec: ConcourseWorkerRecordV1, by: string, retired?:
   delete rec.crash
 }
 
+export function intendPark(rec: ConcourseWorkerRecordV1, token: string, by: string, reason?: string): void {
+  rec.parkIntent = { token, by, at: Date.now(), pid: rec.pid ?? 0, ...(reason !== undefined ? { reason } : {}) }
+  delete rec.parkRefused
+}
+
 export function stampParked(rec: ConcourseWorkerRecordV1, by: string, reason?: string): void {
+  delete rec.parkIntent
   rec.parkedAt = Date.now()
   rec.parkedBy = by
   delete rec.parkRefused
@@ -172,6 +179,7 @@ export function stampParked(rec: ConcourseWorkerRecordV1, by: string, reason?: s
 }
 
 export function clearParkedFields(rec: ConcourseWorkerRecordV1): void {
+  delete rec.parkIntent
   delete rec.parkedAt
   delete rec.parkedBy
   delete rec.parkReason

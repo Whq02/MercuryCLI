@@ -20,8 +20,10 @@ function slowBootLine(elapsedMs: number, wait: SlowMarkWait = 'answered initiali
   return `the runner has not ${wait} after ${Math.round(elapsedMs / 1000)} s — waiting while it lives`
 }
 
+export type QueueAck = { accepted: true } | { accepted: false; reason: string }
+
 export class PendingQueueAck extends Error {
-  constructor(readonly confirmed: Promise<boolean | null>) {
+  constructor(readonly confirmed: Promise<QueueAck | null>) {
     super('the runner has not confirmed this message')
   }
 }
@@ -49,7 +51,7 @@ export interface RunnerDoor {
   send<M extends Verb>(method: M, params: ParamsOf<M>, opts?: RequestOptions): { id: number; answer: Promise<ResultOf<M>> }
   request<M extends Verb>(method: M, params: ParamsOf<M>, opts?: RequestOptions): Promise<ResultOf<M>>
   notify<M extends HostNotificationName>(method: M, params: ParamsOf<M>): void
-  deliver(row: InputRow, policy?: QueueAckPolicy): Promise<boolean>
+  deliver(row: InputRow, policy?: QueueAckPolicy): Promise<QueueAck>
 }
 
 export class RunnerConnection implements RunnerDoor {
@@ -151,21 +153,21 @@ export class RunnerConnection implements RunnerDoor {
     this.peer.notify(method, params)
   }
 
-  async deliver(row: InputRow, policy: QueueAckPolicy = 'bounded'): Promise<boolean> {
-    if (this.peer.closed) return false
-    if ((await this.initialized) === null) return false
-    if (!(await this.loaded)) return false
-    return new Promise<boolean>((resolve, reject) => {
+  async deliver(row: InputRow, policy: QueueAckPolicy = 'bounded'): Promise<QueueAck> {
+    if (this.peer.closed) return { accepted: false, reason: 'the runner connection is closed' }
+    if ((await this.initialized) === null) return { accepted: false, reason: 'the runner did not initialize' }
+    if (!(await this.loaded)) return { accepted: false, reason: 'the runner did not load the session' }
+    return new Promise<QueueAck>((resolve, reject) => {
       const onWrittenDeadline = (): void => reject(new PendingQueueAck(confirmed))
-      const confirmed: Promise<boolean | null> = this.peer.request(SESSION_VERBS.sendWords.runner.name, row, policy === 'confirm-written' && row.id !== undefined ? { onWrittenDeadline } : {}).then(answer => {
-        if (!answer.accepted) this.hooks.log(`queue/add was not accepted: ${answer.reason}`)
-        return answer.accepted
-      }, (error: unknown) => {
+      const confirmed: Promise<QueueAck | null> = this.peer.request(SESSION_VERBS.sendWords.runner.name, row, policy === 'confirm-written' && row.id !== undefined ? { onWrittenDeadline } : {}).catch((error: unknown) => {
         if (error instanceof PeerClosed && error.frameWritten) return null
-        this.hooks.log(`queue/add was not accepted: ${error instanceof Error ? error.message : String(error)}`)
-        return false
+        return { accepted: false as const, reason: error instanceof Error ? error.message : String(error) }
       })
-      void confirmed.then(accepted => accepted === null ? onWrittenDeadline() : resolve(accepted))
+      void confirmed.then(answer => {
+        if (answer === null) return onWrittenDeadline()
+        if (!answer.accepted) this.hooks.log(`queue/add was not accepted: ${answer.reason}`)
+        resolve(answer)
+      })
     })
   }
 
