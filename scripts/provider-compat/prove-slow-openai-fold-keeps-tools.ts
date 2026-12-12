@@ -197,7 +197,7 @@ async function drive(mode: 'openai-native' | 'text', live?: { current: number; m
     node: nodeBinPath(),
     cwd,
     home,
-    argv: ['--model', MODEL, '--allowed-tools', 'ToolSearch', 'Read', CARRIED],
+    argv: ['--model', live?.served ? `${MODEL}[served]` : MODEL, '--allowed-tools', 'ToolSearch', 'Read', CARRIED],
     env: {
       HOME: root,
       TERM: 'dumb',
@@ -215,8 +215,7 @@ async function drive(mode: 'openai-native' | 'text', live?: { current: number; m
   })
 
   try {
-    await runner.initialize()
-    if (live?.served) await runner.request('session/set_model', { model: `${MODEL}[served]` })
+    await runner.initialize().catch(error => { throw new Error(runner.stderr() || String(error)) })
     await runner.prompt(`Load ${CARRIED}, call it, read note.txt, then call ${CARRIED} again.`)
     const turn1 = (await runner.waitFor(`${mode} turn 1 ends`, row => row.type === 'outcome' && row.turn === 1, 90_000)) as { status?: string }
     if (live) return { main, summarySeen }

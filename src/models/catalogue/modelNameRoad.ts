@@ -1,3 +1,4 @@
+import { GPT_SERVED_WINDOW_SUFFIX, hasGptServedWindowSuffix, parseGptModelId } from '../facts/pins/gptPins.js'
 import { isModelAlias } from '../facts/aliases.js'
 import { DECLARED_GENERATION_STEMS } from '../facts/builtInModelTable.js'
 import { isModelFamilyWord } from './modelFamilies.js'
@@ -27,8 +28,7 @@ function entriesOnRoadOf(typed: string): ModelNameEntry[] {
 const WINDOW_SUFFIX = /\[1m\]$/i
 const ID_SHAPED = /^[a-z0-9][a-z0-9._:/-]*$/i
 
-function isIdShapedModelWord(typed: string): boolean {
-  const word = typed.trim().replace(WINDOW_SUFFIX, '')
+function isIdShapedModelWord(word: string): boolean {
   return ID_SHAPED.test(word) && /[-./]/.test(word)
 }
 
@@ -36,12 +36,14 @@ export function matchReachableModelName(typed: string, unlistedIds: 'ask' | 'pas
   const lowered = typed.trim().toLowerCase()
   if (lowered === '' || isModelAlias(lowered) || isModelFamilyWord(lowered) || CLASS_WORDS.has(lowered)) return null
   if (/^(compat|huggingface|local|openrouter|nous|zen)\//.test(lowered)) return null
-  const window = WINDOW_SUFFIX.exec(typed.trim())?.[0] ?? ''
-  const bare = typed.trim().replace(WINDOW_SUFFIX, '')
+  const window = hasGptServedWindowSuffix(lowered) && parseGptModelId(lowered)
+    ? GPT_SERVED_WINDOW_SUFFIX
+    : WINDOW_SUFFIX.exec(typed.trim())?.[0] ?? ''
+  const bare = window === '' ? typed.trim() : typed.trim().slice(0, -window.length)
   const matched = matchModelName(bare, entriesOnRoadOf(bare), id => DECLARED_GENERATION_STEMS.has(id))
   if (matched.kind === 'exact') return window === '' ? matched : { ...matched, id: `${matched.id}${window}` }
   if (matched.kind === 'match') return window === '' ? matched : { ...matched, id: `${matched.id}${window}`, said: `${typed.trim()} → ${matched.id}${window}` }
-  if (matched.kind === 'none' && unlistedIds === 'pass' && isIdShapedModelWord(typed)) return null
+  if (matched.kind === 'none' && unlistedIds === 'pass' && isIdShapedModelWord(bare)) return null
   return matched
 }
 
