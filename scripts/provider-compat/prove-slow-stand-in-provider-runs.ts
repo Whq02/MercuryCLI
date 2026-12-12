@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { builtDist, builtRun as startRun, builtWorld, fixtureCli as startFixtureCli, FIXTURE_MODEL, withFixtureRunner as hostFixtureRunner, withLiveRunner as hostLiveRunner } from '../lib/builtProduct.ts'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
-import { HANDOFF_ASK_MARK, type ScriptedTurn } from '../lib/fixtureApi.ts'
+import { HANDOFF_ASK_MARK, handoffTurn, type ScriptedTurn } from '../lib/fixtureApi.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { answerOf } from '../lib/rows.ts'
@@ -1280,6 +1280,31 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
         check('the saved session is priced the same when usage --history reads it back', history.status === 0 && report.totals?.turns === 1 && near(report.totals.costUSD ?? NaN, cost.page!), JSON.stringify({ status: history.status, totals: report.totals ?? null, page: cost.page }))
       } finally {
         removeScratch(root)
+      }
+    },
+  },
+  'history-table': {
+    hint: 'the project column and the final line wrap in usageHistory.ts measure the same terminal cells',
+    async prove(check) {
+      const made = world()
+      const short = 'प्रश्न'
+      const long = `project-${'x'.repeat(48)}`
+      for (const folder of [short, long]) {
+        const cwd = join(made.cwd, folder)
+        mkdirSync(cwd)
+        await withFixtureRunner([{ kind: 'text', text: 'done', whenSaid: 'Say done.' }, handoffTurn()], async runner => {
+          await runner.prompt('Say done.')
+          await runner.waitFor('the project turn ends', row => row.type === 'outcome', 60_000)
+        }, { world: made, cwd })
+      }
+      const figures = /^\s+\d+\s+\d+\s+\d+\.\d%\s+\$\d+\.\d{4}\s+0$/
+      for (const columns of [60, 100]) {
+        const table = await builtRun(['usage', '--history'], { world: made, env: { COLUMNS: String(columns) } })
+        const lines = table.stdout.split(/\r?\n/)
+        const sameRow = lines.find(row => row.startsWith(short))
+        const longRow = lines.indexOf(long)
+        const fits = lines.every(row => row.replaceAll('\u094d', '').length <= columns)
+        check(`at ${columns} columns the figures stay together beside प्रश्न and on one line below the wider label`, table.status === 0 && fits && sameRow !== undefined && figures.test(sameRow.slice(short.length)) && longRow >= 0 && figures.test(lines[longRow + 1] ?? ''), table.stdout.split('By project').at(-1)?.slice(0, 400))
       }
     },
   },
