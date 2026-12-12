@@ -38,13 +38,15 @@ interface Live {
   lastId: number
   editing: boolean
   linesSent: string | null
-  work: DesktopPoint | null
+  mark: DesktopPoint | null
+  ending: boolean
 }
 
 export class CompanionHost {
   private live: Live | null = null
   private grace: ReturnType<typeof setTimeout> | null = null
   private refusedHere = false
+  private held = false
   private lines: CompanionLine[] = []
   private work: DesktopPoint | null = null
   private readonly unregister: () => void
@@ -56,17 +58,19 @@ export class CompanionHost {
   }
 
   hold(active: boolean): void {
-    if (this.refusedHere) return
+    if (this.refusedHere || active === this.held) return
+    this.held = active
     if (active) {
       this.clearGrace()
       if (this.live === null) this.start()
-      else this.tell({ type: 'held', active: true })
+      else this.told({ type: 'held', active: true })
       return
     }
-    if (this.live === null || this.grace !== null) return
-    this.tell({ type: 'held', active: false })
+    if (this.live === null) return
+    this.told({ type: 'held', active: false })
     this.grace = startTimeout(() => {
       this.grace = null
+      this.work = null
       this.end('close')
     }, COMPANION_GRACE_MS)
   }
@@ -79,13 +83,9 @@ export class CompanionHost {
   workAt(point: DesktopPoint): void {
     this.work = point
     const live = this.live
-    if (live === null) return
-    if (live.phase === 'shown') this.tell({ type: 'avoid', x: point.x, y: point.y })
-    if (live.work === null) {
-      live.work = point
-      return
-    }
-    void this.follow(live, live.work, point)
+    if (live?.phase !== 'shown' || live.mark === null) return
+    this.told({ type: 'avoid', x: point.x, y: point.y })
+    void this.follow(live, live.mark, point)
   }
 
   private async follow(live: Live, from: DesktopPoint, to: DesktopPoint): Promise<void> {
@@ -101,7 +101,7 @@ export class CompanionHost {
   restart(): void {
     if (this.live === null) return
     this.end('close')
-    this.start()
+    if (this.held) this.start()
   }
 
   dispose(): void {
@@ -121,9 +121,10 @@ export class CompanionHost {
       child = spawn(this.needs.launch.command, this.needs.launch.args, { stdio: ['pipe', 'pipe', 'ignore'], env: subprocessEnv({ stripProviderCredentials: true }), windowsHide: true })
     } catch (error) {
       logForDebugging(`computer companion: it could not start (${error instanceof Error ? error.message : String(error)})`, { level: 'warn' })
+      this.refuse('unchecked')
       return
     }
-    const live: Live = { child, phase: 'checking-open', checks: new AbortController(), answers: new Map(), lastId: 0, editing: false, linesSent: null, work: this.work }
+    const live: Live = { child, phase: 'checking-open', checks: new AbortController(), answers: new Map(), lastId: 0, editing: false, linesSent: null, mark: null, ending: false }
     this.live = live
     child.stdin.on('error', passedOver)
     child.on('error', error => {
@@ -160,7 +161,7 @@ export class CompanionHost {
       case 'send':
         return this.send(live, frame.id, frame.text)
       case 'stop':
-        this.tell({ type: 'stopped', applied: live.phase === 'shown' && this.needs.stop() })
+        this.told({ type: 'stopped', applied: live.phase === 'shown' && this.needs.stop() })
         return
       case 'rest':
         this.needs.keepRest({ edge: frame.edge as CompanionRest['edge'], fraction: frame.fraction })
@@ -171,6 +172,7 @@ export class CompanionHost {
   private async probe(live: Live, protectedPane: boolean, at: DesktopPoint): Promise<void> {
     if (!protectedPane) {
       live.phase = 'checking-open'
+      live.mark = at
       live.linesSent = null
       const reading = await checkMark(this.needs.driver, at, 'seen', live.checks.signal)
       if (this.live !== live) return
@@ -179,12 +181,13 @@ export class CompanionHost {
       this.tell({ type: 'protect' })
       return
     }
-    if (live.phase !== 'checking-private') return this.refuse('unchecked')
+    if (live.phase !== 'checking-private' || live.mark?.x !== at.x || live.mark.y !== at.y) return this.refuse('unchecked')
     const reading = await checkMark(this.needs.driver, at, 'gone', live.checks.signal)
     if (this.live !== live) return
     if (reading !== 'gone') return this.refuse(reading === 'seen' ? 'seen' : 'unchecked')
     live.phase = 'shown'
     this.tell({ type: 'show' })
+    if (!this.held) this.told({ type: 'held', active: false })
     this.sendLines()
   }
 
@@ -192,7 +195,7 @@ export class CompanionHost {
     const known = live.answers.get(id)
     if (known !== undefined) {
       const answer = await known
-      if (this.live === live) this.tell({ type: answer, id })
+      if (this.live === live) this.told({ type: answer, id })
       return
     }
     const fresh = live.phase === 'shown' && id > live.lastId
@@ -200,7 +203,7 @@ export class CompanionHost {
     const answer: Promise<Answer> = fresh ? this.needs.sendLine(text).then(taken => (taken ? 'accepted' : 'refused'), () => 'refused') : Promise.resolve('refused')
     live.answers.set(id, answer)
     const settled = await answer
-    if (this.live === live) this.tell({ type: settled, id })
+    if (this.live === live) this.told({ type: settled, id })
   }
 
   private sendLines(): void {
@@ -209,7 +212,7 @@ export class CompanionHost {
     const stamp = JSON.stringify(this.lines)
     if (stamp === live.linesSent) return
     live.linesSent = stamp
-    this.tell({ type: 'lines', items: this.lines })
+    this.told({ type: 'lines', items: this.lines })
   }
 
   private refuse(why: CompanionRefusal): void {
@@ -217,6 +220,10 @@ export class CompanionHost {
     this.refusedHere = true
     this.end('close')
     this.needs.refused(why)
+  }
+
+  private told(message: ToBar): void {
+    if (this.live?.phase === 'shown') this.tell(message)
   }
 
   private tell(message: ToBar): void {
@@ -229,6 +236,7 @@ export class CompanionHost {
     this.clearGrace()
     const live = this.live
     if (live === null) return
+    live.ending = true
     this.tell({ type: last })
     this.gone(live)
     live.child.stdin.end()
@@ -244,5 +252,6 @@ export class CompanionHost {
     this.live = null
     live.checks.abort()
     this.needs.presence(null, false)
+    if (!live.ending && live.phase !== 'shown') this.refuse('unchecked')
   }
 }
