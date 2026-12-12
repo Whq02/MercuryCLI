@@ -157,7 +157,7 @@ syncBuiltinESMExports()`)
 } finally {
   removeScratch(project)
 }
-async function combined(mode: 'shared' | 'auto' | 'off' | 'derived' | 'empty'): Promise<void> {
+async function combined(mode: 'shared' | 'auto' | 'off' | 'derived' | 'empty' | 'resume'): Promise<void> {
   const isolated = mode !== 'shared' && mode !== 'empty'
   const world = scratchHome('combined-')
   try {
@@ -167,16 +167,24 @@ async function combined(mode: 'shared' | 'auto' | 'off' | 'derived' | 'empty'): 
     git('init', '-q', '-b', 'main')
     writeFileSync(join(cwd, '.gitignore'), '.mercury/\n')
     writeFileSync(join(cwd, 'values.cjs'), 'exports.left = 0\nexports.right = 0\n')
-    writeFileSync(join(cwd, 'left.test.cjs'), `const v = require('./values.cjs')\nrequire('node:test').test('together', () => require('node:assert').notStrictEqual(v.left + v.right, 2, 'pair is broken'))\n`)
-    writeFileSync(join(cwd, 'right.test.cjs'), `const v = require('./values.cjs')\nrequire('node:test').test('right', () => require('node:assert').ok(v.right >= 0))\n`)
+    const ran = join(world.home, 'observed-checks')
+    const testFile = (side: string, assertion: string) => writeFileSync(join(cwd, `${side}.test.cjs`), [
+      "const v = require('./values.cjs')",
+      `require('node:fs').appendFileSync(${JSON.stringify(ran)}, '${side}:' + v.left + '+' + v.right + '\\n')`,
+      assertion,
+      '',
+    ].join('\n'))
+    const observed = () => existsSync(ran) ? readFileSync(ran, 'utf8').split('\n') : []
+    testFile('left', "require('node:test').test('together', () => require('node:assert').notStrictEqual(v.left + v.right, 2, 'pair is broken'))")
+    testFile('right', "require('node:test').test('right', () => require('node:assert').ok(v.right >= 0))")
     git('add', '.gitignore', 'values.cjs', 'left.test.cjs', 'right.test.cjs')
     git('commit', '-q', '-m', 'start')
-    if (isolated) writeFileSync(join(world.home, '.mercury', 'settings.json'), JSON.stringify({ fold: { ...(mode === 'auto' ? { verifyCmd: 'node --test left.test.cjs' } : {}), autoReconcile: mode !== 'off' } }))
+    if (isolated) writeFileSync(join(world.home, '.mercury', 'settings.json'), JSON.stringify({ fold: { ...(mode === 'auto' ? { verifyCmd: 'node --test left.test.cjs' } : {}), autoReconcile: mode !== 'off' && mode !== 'resume' } }))
     const call = (id: string, name: string, input: Record<string, unknown>): ScriptedTurn => ({ kind: 'tool_use', id, name, input })
     const say = (text: string): ScriptedTurn => ({ kind: 'text', text })
     const editValue = (side: string, before: number): ScriptedTurn => call(`edit-${side}-${before}`, 'Edit', { file_path: 'values.cjs', old_string: `${side} = ${before}`, new_string: `${side} = ${before + 1}` })
     const worker = (side: string): ScriptedTurn[] => [
-      call(`launch-${side}`, 'Crewmate', { name: side, description: `Change ${side}`, prompt: `Edit ${side} and check it.`, run_in_background: false, ...(isolated ? { isolation: 'worktree', merge_back: true } : {}) }),
+      call(`launch-${side}`, 'Crewmate', { name: side, description: `Change ${side}`, prompt: `Edit ${side} and check it.`, run_in_background: false, ...(mode === 'resume' ? { model: 'claude-opus-4-6' } : {}), ...(isolated ? { isolation: 'worktree', merge_back: true } : {}) }),
       call(`read-${side}`, 'Read', { file_path: 'values.cjs' }), editValue(side, 0),
       ...(mode === 'empty' ? [] : [call(`test-${side}`, 'Bash', { command: `node --test ${side}.test.cjs` })]), say(`${side} done`),
     ]
@@ -203,16 +211,34 @@ async function combined(mode: 'shared' | 'auto' | 'off' | 'derived' | 'empty'): 
       ...(isolated ? [...repair.map(item => ({ ...item, whenBody: 'Repair one combined check' })), { ...say('repaired'), whenBody: 'Repair one combined check' }] : [finish('refuse'), ...repair]),
       ...(mode === 'empty' ? [call('lead-check', 'Bash', { command: 'node --test' })] : []),
       ...(mode === 'off' ? [call('smaller', 'Bash', { command: 'node --test right.test.cjs' })] : []),
-      finish('finish'), say('finished'), handoffTurn(),
+      finish('finish'), say('finished'),
+      ...(mode === 'resume' ? [
+        { ...call('load-resume', 'ToolSearch', { query: 'select:ResumeCrewmate' }), whenSaid: 'Resume the right contributor.' },
+        { ...call('restart', 'ResumeCrewmate', { to: 'right', message: 'Repair the right contribution.' }), whenSaid: 'Resume the right contributor.' },
+        { ...say('waiting'), whenSaid: 'Resume the right contributor.' },
+        ...[...repair, say('right repaired')].map(item => ({ ...item, whenModel: 'opus-4-6', whenBody: 'Repair the right contribution.' })),
+        { ...finish('retry-finish'), whenSaid: 'Finish the repaired pair.' },
+        { ...say('rechecked'), whenSaid: 'Finish the repaired pair.' },
+      ] : []), handoffTurn(),
     ], async (runner, api) => {
       await runner.prompt('Combine the left and right changes and finish.')
       await runner.waitFor('combined result', row => row.type === 'outcome', 90_000)
+      if (mode === 'resume') {
+        await runner.prompt('Resume the right contributor.')
+        await runner.waitFor('resumed contributor settles', row => row.type === 'outcome' && Number(row.turn) >= 2 && readFileSync(join(cwd, 'values.cjs'), 'utf8').includes('right = 2'), 25_000).catch(() => undefined)
+        await runner.prompt('Finish the repaired pair.')
+        await runner.waitFor('refold completion', () => {
+          collect(api.messageRequests())
+          return results.has('retry-finish')
+        }, 40_000)
+      }
       collect(api.messageRequests())
       const get = (id: string) => results.get(id) ?? ''
       const detail = () => [...results].map(([k, v]) => `${k}: ${v.slice(0, 135)}`).join(' | ')
       if (mode === 'off') retryLane = /Repair and fold (\S+) again/.exec(get('finish'))?.[1]
       if (mode !== 'empty') check(`both ${isolated ? 'isolated' : 'shared'} contributors pass their own tests`, ['left', 'right'].every(side => /pass 1|passed 1|1 pass/i.test(get(`test-${side}`))), detail())
-      if (mode === 'empty') check('no recorded commands leaves an ordinary check to the lead', get('refuse').includes('no check has run') && get('finish').includes('as completed.'), get('finish') || detail())
+      if (mode === 'resume') check('a resumed contributor reruns both checks and clears the failed combination', get('finish').includes('pair is broken') && get('restart').includes('resumed') && get('retry-finish').includes('as completed.') && observed().includes('left:1+2') && observed().includes('right:1+2') && readFileSync(join(cwd, 'values.cjs'), 'utf8').includes('right = 2'), `${observed().join(', ')} ${get('retry-finish')} ${get('restart')}`)
+      else if (mode === 'empty') check('no recorded commands leaves an ordinary check to the lead', get('refuse').includes('no check has run') && get('finish').includes('as completed.'), get('finish') || detail())
       else if (mode === 'off') check('a failed fold stays on the lead after a green slice with reconciliation off', !!retryLane && !get('edit-right-1') && get('finish').includes('refused') && get('finish').includes('pair is broken') && get('finish').includes('values.cjs') && readFileSync(join(cwd, 'values.cjs'), 'utf8').includes('right = 0'), get('finish') || detail())
       else if (isolated) check(`a leased reconciler repairs the ${mode} combination before it lands`, !!get('edit-right-1') && readFileSync(join(cwd, 'values.cjs'), 'utf8').includes('right = 2') && get('finish').includes('as completed.'), detail())
       else {
@@ -240,6 +266,7 @@ await combined('shared')
 await combined('auto')
 await combined('off')
 await combined('derived')
+await combined('resume')
 await combined('empty')
 console.log(`a red test holds "completed": ${failures} failed`)
 process.exit(failures ? 1 : 0)
