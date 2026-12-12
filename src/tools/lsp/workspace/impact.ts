@@ -75,7 +75,8 @@ export async function projectImpact(input: LspInput, explicit: string[], cwd: st
   for (const row of shown) {
     const owner = graph.owners(row.file).map(item => item.name).join(', ') || 'other workspace files'
     const lines = byPackage.get(owner) ?? []
-    lines.push(`  ${row.caller ? `caller ${row.caller}` : 'use'} — ${display(row.file)}:${row.line}:${row.character}`)
+    const caller = row.caller?.replaceAll('\\', '/') === row.file.replaceAll('\\', '/') ? 'top level' : row.caller
+    lines.push(`  ${caller ? `caller ${caller}` : 'use'} — ${display(row.file)}:${row.line}:${row.character}`)
     byPackage.set(owner, lines)
   }
   const proven = new Set(used.filter(testFile).map(display))

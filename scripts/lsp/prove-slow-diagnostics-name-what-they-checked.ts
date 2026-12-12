@@ -329,6 +329,7 @@ try {
   check('an explicitly empty path list does not silently select transaction changes', invalidPaths?.refused === true && !invalidPaths.said.includes('caller total'), invalidPaths?.said)
   const reach = symbol?.said ?? ''
   check('a symbol reaches an aliased caller and its test in a separate TypeScript program', reach.includes('caller total') && reach.includes('packages/store/src/cart.ts:2:') && reach.includes('Tests with symbol uses: packages/store/src/cart.test.ts'), reach)
+  check('impact names a top-level call once beside its relative location and keeps a named caller', reach.includes('caller top level — packages/store/src/cart.test.ts:2:1') && reach.includes('caller total — packages/store/src/cart.ts:2:') && !reach.includes('cart.test.ts — packages/store/src/cart.test.ts'), reach)
   check('the graph includes a transitive project reference, marks declarations-only and excludes unrelated same-name tests', reach.startsWith('Partial:') && reach.includes('Dependent packages (transitive): store, view') && reach.includes('declarations only') && !reach.includes('unrelated') && !reach.includes('other/src/price'), reach)
   check('a file selects the native related-test command without using Bash', !!file && !file.refused && file.said.includes('vitest related --run') && file.said.includes('packages/api/src/price.ts'), file?.said)
   check('Jest keeps the changed test alongside its related source search', !!jest && jest.said.includes('jest --findRelatedTests ./price.js') && jest.said.includes('jest --runTestsByPath ./instead.test.js'), jest?.said)
