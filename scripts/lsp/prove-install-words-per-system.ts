@@ -24,6 +24,8 @@ const SYSTEMS = [
     clangd: 'winget install LLVM.LLVM',
     ruff: 'winget install astral-sh.ruff',
     compileDb: 'compile_flags.txt',
+    cmakeExport: 'cmake -G Ninja -DCMAKE_EXPORT_COMPILE_COMMANDS=ON',
+    cmakeLists: 'cmake -B build -G Ninja -DCMAKE_EXPORT_COMPILE_COMMANDS=ON',
     cmake: 'winget install Kitware.CMake',
     dart: 'winget install --id Google.DartSDK -e',
   },
@@ -34,6 +36,8 @@ const SYSTEMS = [
     clangd: 'xcode-select --install · brew install llvm',
     ruff: 'brew install ruff',
     compileDb: '`bear -- make`',
+    cmakeExport: 'cmake -DCMAKE_EXPORT_COMPILE_COMMANDS=ON',
+    cmakeLists: 'cmake -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON',
     cmake: 'brew install cmake',
     dart: 'dart.dev/get-dart',
   },
@@ -44,6 +48,8 @@ const SYSTEMS = [
     clangd: 'apt install clangd',
     ruff: 'pipx install ruff · uv tool install ruff',
     compileDb: '`bear -- make`',
+    cmakeExport: 'cmake -DCMAKE_EXPORT_COMPILE_COMMANDS=ON',
+    cmakeLists: 'cmake -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON',
     cmake: 'apt install cmake',
     dart: 'dart.dev/get-dart',
   },
@@ -70,11 +76,13 @@ try {
     Object.defineProperty(process, 'platform', { ...platform, value: system.platform })
     const [clangd, ruff, debuggers, catalogue] = runWithCwdOverride(project, () => withFrozenEnv({ PATH: emptyPath }, () => [probeBuiltinClangd({ skipSystemFallbacks: true }).reason ?? '', probeRuff().reason ?? '', dapLaneRecords(), serverCatalogueRecords()] as const))
     const compileDb = compileDbRemedy({})
+    const cmakeLists = compileDbRemedy({ cmakeLists: join(cmakeProject, 'CMakeLists.txt') })
     check(`${system.name}: a missing clangd is told ${system.clangd}, and nothing of another system`, clangd.includes(system.clangd) && !system.foreign.test(clangd), clangd, LSP_HINT)
     check(`${system.name}: a missing ruff is told ${system.ruff}, and nothing of another system`, ruff.includes(system.ruff) && !system.foreign.test(ruff), ruff, LSP_HINT)
     const dart = catalogue.find(record => record.id === 'catalogue:lsp:dart')?.remedy ?? 'no dart row'
     check(`${system.name}: a missing Dart analysis server is told ${system.dart}, and nothing of another system`, dart.includes(system.dart) && !system.foreign.test(dart), dart, CATALOGUE_HINT)
-    check(`${system.name}: a missing compile_commands.json is told cmake or ${system.compileDb}, and nothing of another system`, compileDb.includes(system.compileDb) && !system.foreign.test(compileDb), compileDb, LSP_HINT)
+    check(`${system.name}: a missing compile_commands.json is told ${system.cmakeExport} or ${system.compileDb}, and nothing of another system`, compileDb.includes(system.cmakeExport) && compileDb.includes(system.compileDb) && !system.foreign.test(compileDb), compileDb, LSP_HINT)
+    check(`${system.name}: a CMake project without compile_commands.json is told ${system.cmakeLists}, whose generator writes one, and nothing of another system`, cmakeLists.includes(system.cmakeLists) && !system.foreign.test(cmakeLists), cmakeLists, LSP_HINT)
     const cmake = (await runWithCwdOverride(project, () => withFrozenEnv({ PATH: emptyPath }, () => configureConventional(cmakeProject)))).detail
     check(`${system.name}: a CMake build op with no cmake on PATH is told ${system.cmake}, and nothing of another system`, cmake.includes(system.cmake) && !system.foreign.test(cmake), cmake, CMAKE_HINT)
     const lldb = debuggers.find(record => record.id === 'lane:dap:lldb')

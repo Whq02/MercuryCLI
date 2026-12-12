@@ -151,9 +151,10 @@ export function probeCompileDb(from: string = getCwd()): CompileDbProbe {
 }
 
 export function compileDbRemedy(probe: CompileDbProbe): string {
-  if (probe.cmakeLists) return 'no compile_commands.json — generate one: cmake -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON (clangd runs on fallback flags until then)'
+  const generator = process.platform === 'win32' ? ' -G Ninja' : ''
+  if (probe.cmakeLists) return `no compile_commands.json — generate one: cmake -B build${generator} -DCMAKE_EXPORT_COMPILE_COMMANDS=ON (clangd runs on fallback flags until then)`
   const generators = process.platform === 'win32'
-    ? 'cmake -DCMAKE_EXPORT_COMPILE_COMMANDS=ON or a compile_flags.txt'
+    ? 'cmake -G Ninja -DCMAKE_EXPORT_COMPILE_COMMANDS=ON or a compile_flags.txt'
     : 'cmake -DCMAKE_EXPORT_COMPILE_COMMANDS=ON, `bear -- make`, or a compile_flags.txt'
   return `no compile_commands.json — clangd runs on fallback flags (${generators} give it real flags)`
 }
