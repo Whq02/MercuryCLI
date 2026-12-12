@@ -163,15 +163,17 @@ function editMetaCounts(
   return { added, removed }
 }
 
+function checkedOutputOf(tool: Tool, rawResult: unknown): unknown {
+  if (rawResult === undefined || !tool.outputSchema) return rawResult
+  const parsed = tool.outputSchema.safeParse(rawResult)
+  return parsed.success ? parsed.data : undefined
+}
+
 function settledHeadOf(tool: Tool, input: unknown, rawResult: unknown): SettledToolUseHead | null {
   const settledToolUseHead = viewMethodOf(tool, 'settledToolUseHead')
   if (typeof settledToolUseHead !== 'function') return null
-  let output: unknown = rawResult
-  if (tool.outputSchema) {
-    const parsed = tool.outputSchema.safeParse(rawResult)
-    if (!parsed.success) return null
-    output = parsed.data
-  }
+  const output = checkedOutputOf(tool, rawResult)
+  if (output === undefined) return null
   try {
     return settledToolUseHead(input, output)
   } catch (error) {
@@ -332,6 +334,7 @@ export function AssistantToolUseMessage({
         toolUseMessage = renderUse(parsedInput, {
           verbose,
           theme: undefined,
+          output: checkedOutputOf(tool, rawResult),
         })
       } catch (error) {
         logError(error)

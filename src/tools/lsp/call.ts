@@ -19,6 +19,7 @@ import { execFileNoThrow } from '../../platform/processes/execFileNoThrow.js'
 import { logError } from '../../platform/logs/errorLog.js'
 import { expandPath } from '../../platform/files/path.js'
 import { runMercuryLspOp, type MercuryLspOpInput } from './mercuryOps.js'
+import { getSymbolAtPosition } from './symbolAtPosition.js'
 import { readLocationSourceLines, boundWorkspaceSymbols, formatDocumentSymbolResult, formatFindReferencesResult, formatGoToDefinitionResult, formatHoverResult, formatIncomingCallsResult, formatOutgoingCallsResult, formatWorkspaceSymbolResult, uriToPath, type DocumentSymbol, type HoverResult, type IncomingCall, type Location, type Locationish, type OutgoingCall, type SymbolInformation } from './formatters.js'
 import type { LspToolName } from '../kit/names/lsp.js'
 import { lspEngineOperation } from '../kit/meta/lsp.js'
@@ -458,6 +459,9 @@ async function runLspOperation(
       ...(input.kind !== undefined ? { kind: input.kind } : {}),
       ...(input.targetPath !== undefined ? { targetPath: input.targetPath } : {}),
     }
+    const oldName = input.operation === 'rename' && input.line !== undefined && input.character !== undefined
+      ? getSymbolAtPosition(filePath, input.line - 1, input.character - 1)
+      : null
     try {
       const opOutput = await runMercuryLspOp({
         input: opInput,
@@ -478,6 +482,7 @@ async function runLspOperation(
           operation: input.operation,
           result: resultText,
           filePath,
+          ...(oldName !== null ? { oldName } : {}),
           ...(opOutput.resultCount !== undefined ? { resultCount: opOutput.resultCount } : {}),
           ...(opOutput.fileCount !== undefined ? { fileCount: opOutput.fileCount } : {}),
           ...(opOutput.applied !== undefined ? { applied: opOutput.applied } : {}),

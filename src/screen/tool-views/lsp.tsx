@@ -1,5 +1,4 @@
 import * as React from 'react'
-import { closeSync, openSync, readSync } from 'node:fs'
 import { FallbackToolUseErrorMessage, ShortErrorLine } from './kit/FallbackToolUseErrorMessage.js'
 import { isDenialResultText } from '../../engine/message-shapes/rejectionText.js'
 import { InlineChangeView } from './kit/InlineChangeView.js'
@@ -11,64 +10,14 @@ import { Box, Text } from '../themedRenderer.js'
 import { LSP_ONE_LINE_MAX } from '../../integrations/lsp/failureWords.js'
 import type { ToolResultBlockParam } from '../../engine/message-shapes/wire.js'
 import { getDisplayPath } from '../../platform/files/file.js'
-import { expandPath } from '../../platform/files/path.js'
-import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { extractTag } from '../../engine/message-shapes/text.js'
 import { collapseAndClip, collapseWhitespace } from '../../platform/text/strings.js'
 import { LSP_TOOL_METAS, lspEngineOperation } from '../../tools/kit/meta/lsp.js'
 import { LSP_TOOL_NAMES, type LspToolName } from '../../tools/kit/names/lsp.js'
 import type { Output } from '../../tools/lsp/lspTools.js'
 import type { LspInput } from '../../tools/lsp/schemas.js'
+import { getSymbolAtPosition } from '../../tools/lsp/symbolAtPosition.js'
 import type { ToolView } from './contract.js'
-
-const MAX_SCAN_BYTES = 64 * 1024
-const MAX_SYMBOL_LENGTH = 30
-
-const TOKEN_PATTERN = /[\w$'!]+|[+\-*/%&|^~<>=]+/g
-
-function getSymbolAtPosition(
-  filePath: string,
-  line0: number,
-  character0: number,
-): string | null {
-  if (line0 < 0 || character0 < 0) return null
-  try {
-    const resolved = expandPath(filePath)
-    const buffer = Buffer.alloc(MAX_SCAN_BYTES)
-    let bytesRead = 0
-    const fd = openSync(resolved, 'r')
-    try {
-      bytesRead = readSync(fd, buffer, 0, MAX_SCAN_BYTES, 0)
-    } finally {
-      closeSync(fd)
-    }
-    const text = buffer.toString('utf8', 0, bytesRead)
-    const lines = text.split('\n')
-    if (line0 >= lines.length) return null
-    if (bytesRead === MAX_SCAN_BYTES && line0 === lines.length - 1) return null
-    const rawLine = lines[line0]!
-    const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine
-    if (character0 >= line.length) return null
-    TOKEN_PATTERN.lastIndex = 0
-    let match: RegExpExecArray | null
-    while ((match = TOKEN_PATTERN.exec(line)) !== null) {
-      const start = match.index
-      const end = start + match[0].length
-      if (character0 >= start && character0 < end) {
-        const token = match[0]
-        return token.length > MAX_SYMBOL_LENGTH ? token.slice(0, MAX_SYMBOL_LENGTH) : token
-      }
-      if (start > character0) break
-    }
-    return null
-  } catch (error) {
-    logForDebugging(
-      `getSymbolAtPosition failed for ${filePath}: ${error instanceof Error ? error.message : String(error)}`,
-      { level: 'warn' },
-    )
-    return null
-  }
-}
 
 type RenderInput = Partial<{
   operation: string
@@ -122,7 +71,7 @@ const SYMBOL_ORIENTED_OPERATIONS = new Set([
 
 function renderToolUseMessage(
   input: RenderInput,
-  { verbose }: { verbose: boolean },
+  { verbose, output }: { verbose: boolean; output?: Output },
 ): React.ReactNode {
   if (!input.operation) return null
   const file = input.filePath
@@ -131,9 +80,10 @@ function renderToolUseMessage(
       : getDisplayPath(input.filePath)
     : undefined
   const symbol =
-    input.filePath && input.line !== undefined && input.character !== undefined
+    output?.oldName ??
+    (input.filePath && input.line !== undefined && input.character !== undefined
       ? getSymbolAtPosition(input.filePath, input.line - 1, input.character - 1)
-      : null
+      : null)
 
   if (SYMBOL_ORIENTED_OPERATIONS.has(input.operation) && file) {
     if (symbol) {
@@ -324,7 +274,7 @@ function lspToolView(name: LspToolName): ToolView<LspInput, Output> {
     userFacingName: meta.userFacingName,
     getToolUseSummary: meta.getToolUseSummary,
     getActivityDescription: meta.getActivityDescription,
-    renderToolUseMessage: (input: LspInput, options: { verbose: boolean }) =>
+    renderToolUseMessage: (input: LspInput, options: { verbose: boolean; output?: Output }) =>
       renderToolUseMessage({ ...input, operation: lspEngineOperation(name, input) }, options),
     renderToolResultMessage,
     renderToolUseRejectedMessage: () => null,

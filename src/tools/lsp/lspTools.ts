@@ -14,6 +14,7 @@ export type Output = {
   operation: string
   result: string
   filePath: string
+  oldName?: string
   resultCount?: number
   fileCount?: number
   applied?: boolean
@@ -25,7 +26,7 @@ export type Output = {
 }
 
 const outputSchema = z.object({
-  operation: z.string(), result: z.string(), filePath: z.string(),
+  operation: z.string(), result: z.string(), filePath: z.string(), oldName: z.string().optional(),
   resultCount: z.number().optional(), fileCount: z.number().optional(), applied: z.boolean().optional(),
   outcome: z.enum(['succeeded', 'failed', 'no-change', 'indeterminate']).optional(),
   changeView: z.object({
