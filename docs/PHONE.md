@@ -37,6 +37,12 @@ four. The code works once, for 10 minutes (2 when a phone is already paired),
 so you can type it on a phone that cannot scan the page. While the door is on
 and a phone is paired, Mercury's daemon stays up after the last window closes.
 
+`/phone on` never turns off a door that is already on. Typed again (to take a
+rebuilt app, say) while Tailscale cannot be reached, it says that your phone
+cannot reach Mercury right now, why, and what to do; the door, its paired
+phones and every chat it holds stay as they were, and the app's files are
+taken anew.
+
 The first time, before anything is turned on, a card asks you. It says what
 turning it on does, and that the name of this computer's Tailscale address
 (it ends in `.ts.net`) will be listed in public certificate records, as the
@@ -48,8 +54,9 @@ chat the phone was holding still had work running and no window is open on
 its project, `/phone off` stops it and names it; what it had done is kept.
 
 **`/phone pair`** makes a new pairing code and opens the set-up page again
-with it. The code from before stops working. With the door off it says to
-type `/phone on` first.
+with it. The code from before stops working. If your phone cannot reach
+Mercury at that moment, it says so and to type `/phone on` to see what is
+missing. With the door off it says to type `/phone on` first.
 
 **`/phone unpair`** lists the paired phones. `/phone unpair <name>` removes
 that phone: it can no longer reach Mercury, and a connection it has open is

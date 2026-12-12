@@ -1143,11 +1143,20 @@ try {
         blindCode.length === 12,
       blind,
     )
+    words.tailscale.become('stopped')
+    const unreached = typed('pair', words.at)
+    const unreachedCode = codeIn(unreached, 2)
+    words.tailscale.become('running')
+    check(
+      '/phone pair while the door cannot be reached: it still makes a new code, and says the phone cannot reach Mercury right now and how to find out why',
+      unreached.split('\n')[0] === 'A new pairing code is ready, and the one before no longer works, but your phone cannot reach Mercury right now: type /phone on to see what is missing.' && unreachedCode.length === 12,
+      unreached,
+    )
     const files = (dir: string): string[] => (existsSync(dir) ? readdirSync(dir, { withFileTypes: true }).flatMap(entry => (entry.isDirectory() ? files(join(dir, entry.name)) : entry.isFile() ? [join(dir, entry.name)] : [])) : [])
-    const codes = [firstCode, secondCode, blindCode].flatMap(code => [code, code.match(/.{4}/g)!.join(' ')])
+    const codes = [firstCode, secondCode, blindCode, unreachedCode].flatMap(code => [code, code.match(/.{4}/g)!.join(' ')])
     const holding = files(join(words.at, 'home')).filter(path => codes.some(code => readFileSync(path).includes(code)))
     const toModel = fixture.requests.filter(request => codes.some(code => JSON.stringify(request).includes(code)))
-    check('no pairing code is in any file under the home, nor in anything sent to a model', codes.length === 6 && holding.length === 0 && toModel.length === 0, JSON.stringify({ holding, toModel: toModel.length }))
+    check('no pairing code is in any file under the home, nor in anything sent to a model', codes.length === 8 && holding.length === 0 && toModel.length === 0, JSON.stringify({ holding, toModel: toModel.length }))
 
     const listedSaid = typed('unpair', words.at)
     check('/phone unpair alone lists the paired phones and says how to remove one', /^Paired: pocket-phone \(since .+\)\.\nType \/phone unpair and a phone’s name to remove it, as in \/phone unpair pocket-phone\.$/.test(listedSaid), listedSaid)
@@ -1529,6 +1538,24 @@ try {
   const phoneAgain = await heldAgain('life-hold-2')
   if (phoneAgain.chat !== undefined) phoneAgain.glass.say(saying('say-3', phoneAgain.chat.id, 'WORK-UNTIL-THE-DOOR-CLOSES'))
   const working = (await untilAsync(() => running(CUT_SLEEP) && heldNow()?.phoneHold?.pid === unattended.pid, WAIT_MS, 50)) && heldNow()?.parkedAt === undefined
+  const releasesThere = (): number => (JSON.parse(readFileSync(join(unattended.home, 'daemon', 'phone-door', 'door.json'), 'utf8')) as { releases?: number }).releases ?? 0
+  const releasedBefore = releasesThere()
+  unattended.tailscale.become('stopped')
+  const refreshSaid = typed('on', unattended.at)
+  const refreshed = {
+    state: (await askThere({ op: 'phone-door', do: 'state' })).door?.state,
+    listens: await listens(Number(new URL(there).port)),
+    working: running(CUT_SLEEP) && heldNow()?.phoneHold?.pid === unattended.pid && heldNow()?.parkedAt === undefined,
+    letGo: releasesThere() - releasedBefore,
+  }
+  unattended.tailscale.become('running')
+  check(
+    '/phone on typed again while a chat the phone holds is at work and Tailscale is stopped: the door stays on, the chat goes on working and nothing is let go, the app is taken anew, and it says the phone cannot reach it right now, why, and what to do',
+    working &&
+      refreshSaid.startsWith('The phone’s door is on, but your phone cannot reach it right now.\nTailscale, the free app that links your phone and this computer privately, is not running on this computer. Open it and connect, then type /phone on again.\nIt serves the phone app as it was at ') &&
+      JSON.stringify(refreshed) === JSON.stringify({ state: 'open', listens: true, working: true, letGo: 0 }),
+    JSON.stringify({ refreshSaid, refreshed }),
+  )
   const offOnACommand = await askThere({ op: 'phone-door', do: 'close' })
   const stoppedByTheDoor = await untilAsync(() => heldNow()?.parkedAt !== undefined && !running(CUT_SLEEP), WAIT_MS, 50)
   check(

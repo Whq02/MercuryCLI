@@ -23,6 +23,8 @@ const NO_SUCH_WORD = `/phone alone says where things stand. ${THE_WORDS}.`
 const NO_DAEMON = 'The phone’s door needs Mercury’s daemon, and it did not start: /health says why.'
 const LEFT_OFF = 'Nothing was turned on: the phone’s door stays off.'
 const AGAIN = 'then type /phone on again.'
+const NOTHING_TURNED_ON = 'Nothing was turned on.'
+const STANDS_UNREACHED = 'The phone’s door is on, but your phone cannot reach it right now.'
 const ABOUT_TAILSCALE = 'Tailscale, the free app that links your phone and this computer privately,'
 const GET_TAILSCALE = 'https://tailscale.com/download'
 const MAGIC_DNS = 'https://login.tailscale.com/admin/dns'
@@ -57,25 +59,25 @@ export function closedWords(door: Extract<PhoneDoorStateV1, { state: 'closed' }>
   ].join('\n')
 }
 
-export function unreachableWords(lack: PhoneReachLackV1, shown: boolean): string {
+export function lackWords(lack: PhoneReachLackV1, shown: boolean): string {
   switch (lack.lacks) {
     case 'consent':
       return shown
-        ? `Tailscale asks you to allow this computer to share a private web address in your Tailscale network. The page is open in your browser: allow it there, ${AGAIN}\nNothing was turned on.`
-        : `Tailscale asks you to allow this computer to share a private web address in your Tailscale network: open ${lack.link} to allow it, ${AGAIN}\nNothing was turned on.`
+        ? `Tailscale asks you to allow this computer to share a private web address in your Tailscale network. The page is open in your browser: allow it there, ${AGAIN}`
+        : `Tailscale asks you to allow this computer to share a private web address in your Tailscale network: open ${lack.link} to allow it, ${AGAIN}`
     case 'app':
-      return `Your phone reaches Mercury through Tailscale, a free app that links your phone and this computer privately, and it is not on this computer. Get it at ${GET_TAILSCALE} for this computer and for your phone, sign in on both, ${AGAIN}\nNothing was turned on.`
+      return `Your phone reaches Mercury through Tailscale, a free app that links your phone and this computer privately, and it is not on this computer. Get it at ${GET_TAILSCALE} for this computer and for your phone, sign in on both, ${AGAIN}`
     case 'running':
-      return `${ABOUT_TAILSCALE} is not running on this computer. Open it and connect, ${AGAIN}\nNothing was turned on.`
+      return `${ABOUT_TAILSCALE} is not running on this computer. Open it and connect, ${AGAIN}`
     case 'sign-in':
-      return `${ABOUT_TAILSCALE} is not signed in on this computer. Open it and sign in, ${AGAIN}\nNothing was turned on.`
+      return `${ABOUT_TAILSCALE} is not signed in on this computer. Open it and sign in, ${AGAIN}`
     case 'names':
-      return `Tailscale is running, but it gives this computer no name your phone can reach. Turn on MagicDNS at ${MAGIC_DNS}, ${AGAIN}\nNothing was turned on.`
+      return `Tailscale is running, but it gives this computer no name your phone can reach. Turn on MagicDNS at ${MAGIC_DNS}, ${AGAIN}`
     case 'busy':
     case 'fenced':
-      return `${lack.why}\nNothing was turned on.`
+      return lack.why
     case 'unpublished':
-      return `${lack.why}\nNothing was turned on: type /phone on again in a moment.`
+      return `${lack.why} Type /phone on again in a moment.`
   }
 }
 
@@ -118,17 +120,16 @@ async function turnedOn(agreed: boolean): Promise<string | typeof ASK_FIRST> {
   if (!agreed && readDoorRecord(doorFolder())?.agreedAt == null) return ASK_FIRST
   const reply = await askTheDoor({ do: 'open', agreed })
   if (!reply.ok) return reply.error
-  if (reply.door.state === 'closed') {
-    const lack = reply.door.unreachable
-    if (lack === undefined) return closedWords(reply.door)
-    const shown = lack.lacks === 'consent' && (await openBrowser(lack.link))
-    return [unreachableWords(lack, shown), ...(reply.door.leftBehind ?? [])].join('\n')
-  }
+  const lack = reply.door.unreachable
+  const said = lack === undefined ? '' : lackWords(lack, lack.lacks === 'consent' && (await openBrowser(lack.link)))
+  if (reply.door.state === 'closed') return lack === undefined ? closedWords(reply.door) : [said, NOTHING_TURNED_ON, ...(reply.door.leftBehind ?? [])].join('\n')
   const door = reply.door
+  const appTaken = door.appTakenAt === null ? [] : [`It serves the phone app as it was at ${new Date(door.appTakenAt).toLocaleTimeString()}; type /phone on again after you rebuild the app.`]
+  if (lack !== undefined) return [STANDS_UNREACHED, said, ...appTaken].join('\n')
   return [
     `Your phone can reach Mercury now at ${door.reach}, a private address that only devices signed in to your Tailscale can open.`,
     ...(door.setUp === undefined ? [] : [await setUpWords(door.setUp, 'The set-up page is open in your browser: follow it on your phone to pair it.')]),
-    ...(door.appTakenAt === null ? [] : [`It serves the phone app as it was at ${new Date(door.appTakenAt).toLocaleTimeString()}; type /phone on again after you rebuild the app.`]),
+    ...appTaken,
     STAYS_UP,
   ].join('\n')
 }
@@ -144,7 +145,11 @@ async function paired(): Promise<string> {
   const reply = await askTheDoor({ do: 'pair' })
   if (!reply.ok) return reply.error
   if (reply.door.state !== 'open' || reply.door.setUp === undefined) return 'The phone’s door is off: type /phone on first.'
-  return `A new pairing code is ready, and the one before no longer works.\n${await setUpWords(reply.door.setUp, 'The set-up page is open in your browser: follow it on your phone.')}`
+  const reached = new URLSearchParams(new URL(reply.door.setUp).hash.slice(1)).get('address') !== null
+  return [
+    reached ? 'A new pairing code is ready, and the one before no longer works.' : 'A new pairing code is ready, and the one before no longer works, but your phone cannot reach Mercury right now: type /phone on to see what is missing.',
+    await setUpWords(reply.door.setUp, 'The set-up page is open in your browser: follow it on your phone.'),
+  ].join('\n')
 }
 
 async function unpaired(device: string): Promise<string> {

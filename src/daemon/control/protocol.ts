@@ -322,7 +322,7 @@ export type PhoneReachLackV1 =
   | { lacks: 'consent'; link: string }
 
 export type PhoneDoorStateV1 =
-  | { state: 'open'; address: string; appTakenAt: string | null; setUp?: string; reach?: string }
+  | { state: 'open'; address: string; appTakenAt: string | null; setUp?: string; reach?: string; unreachable?: PhoneReachLackV1 }
   | { state: 'closed'; leftBehind?: readonly string[]; stopped?: readonly string[]; unanswered?: readonly string[]; heldElsewhere?: number; unreachable?: PhoneReachLackV1 }
 
 export interface SignInFamilyViewV1 {

@@ -311,6 +311,7 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
     }
     rest()
     triesUntil = 0
+    const stood = door !== null
     let unopened = await start()
     for (const until = Date.now() + PORT_MOVES_WITHIN_MS; unopened?.portTaken === true && state.handover !== null && Date.now() < until; unopened = await start()) await sleep(PORT_POLL_MS)
     if (unopened !== null || door === null) return { refused: unopened?.why ?? DOOR_IS_CLOSED }
@@ -318,9 +319,9 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
     const reach = asked.done ? (asked.result as Reach | undefined) : undefined
     if (reach?.state !== 'on' || typeof reach.address !== 'string') {
       const unreachable = lackOf(reach, asked.done ? undefined : asked.why)
-      const closed = await close()
-      if ('refused' in closed) return closed
-      return { door: closed.door.state === 'closed' ? { ...closed.door, unreachable } : { state: 'closed', unreachable } }
+      if (stood) return { door: { ...openAt(door), unreachable } }
+      const leftBehind = await stop('off')
+      return { door: { state: 'closed', unreachable, ...(leftBehind.length > 0 ? { leftBehind } : {}) } }
     }
     writeDoorRecord(folder, { on: true })
     return { door: { ...openAt(door), reach: reach.address, setUp: await door.setUpAddress() } }
