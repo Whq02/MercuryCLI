@@ -205,19 +205,25 @@ async function killOnWindows(): Promise<never> {
       const read = jobHandlesOf(child.pid!)
       return 'unread' in read ? read.unread : read.jobs
     }
-    const finished = async (i: number): Promise<boolean> => {
-      for (const deadline = Date.now() + 60_000; Date.now() < deadline; await Bun.sleep(20)) if (out.includes(`###DONE ${i}.`)) return true
-      return false
+    const finished = async (i: number): Promise<'done' | 'failed' | 'silent'> => {
+      for (const deadline = Date.now() + 60_000; Date.now() < deadline; await Bun.sleep(20)) {
+        if (out.includes(`###DONE ${i}.`)) return 'done'
+        if (out.includes(`###FAILED ${i}.`)) return 'failed'
+      }
+      return 'silent'
     }
     try {
       const before = jobs()
-      let ended = true
-      for (let i = 1; i <= commands && ended; i++) {
+      let ended: 'done' | 'failed' | 'silent' = 'done'
+      let ran = 0
+      for (let i = 1; i <= commands && ended === 'done'; i++) {
         child.stdin.write(`${line(i)}\r\n`)
         ended = await finished(i)
+        ran = i
       }
       const after = jobs()
-      check(`a command that ends by itself leaves no job in the shell that started it (${road}, ${commands} times daemon status): ${before} before, ${after} after`, ended && typeof before === 'number' && after === before, ended ? `${after} jobs in the shell after, ${before} before — ${givesBack}` : `a command did not finish within 60 s: ${out.trim().slice(-300)}`)
+      const stopped = ended === 'failed' ? `command ${ran} of ${commands} did not succeed: ${out.trim().slice(-300)}` : `a command did not finish within 60 s: ${out.trim().slice(-300)}`
+      check(`a command that ends by itself leaves no job in the shell that started it (${road}, ${commands} times daemon status, each succeeding): ${before} before, ${after} after`, ended === 'done' && typeof before === 'number' && after === before, ended === 'done' ? `${after} jobs in the shell after, ${before} before — ${givesBack}` : stopped)
     } finally {
       child.stdin.end('exit\r\n')
       for (const deadline = Date.now() + 10_000; child.exitCode === null && Date.now() < deadline; await Bun.sleep(100)) { }
@@ -308,8 +314,8 @@ async function killOnWindows(): Promise<never> {
     const shells = stage('shells')
     writeFileSync(join(shells.version, 'mercury.ps1'), ps1Launcher(parseEnginesNode(engines?.node)))
     writeFileSync(join(shells.version, 'mercury.cmd'), cmdLauncher(parseEnginesNode(engines?.node)))
-    await shellRoad('a version’s mercury.ps1, in one PowerShell', shells, join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', '-'], i => `& '${join(shells.version, 'mercury.ps1')}' daemon status *> $null; Write-Output "###DONE ${i}."`)
-    await shellRoad('a version’s mercury.cmd, in one cmd.exe', shells, process.env.ComSpec ?? 'C:\\Windows\\System32\\cmd.exe', ['/d', '/q'], i => `call "${join(shells.version, 'mercury.cmd')}" daemon status >nul 2>&1 & echo ###DONE ${i}.`)
+    await shellRoad('a version’s mercury.ps1, in one PowerShell', shells, join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', '-'], i => `& '${join(shells.version, 'mercury.ps1')}' daemon status *> $null; if ($LASTEXITCODE -eq 0) { Write-Output "###DONE ${i}." } else { Write-Output "###FAILED ${i}. exit $LASTEXITCODE" }`)
+    await shellRoad('a version’s mercury.cmd, in one cmd.exe', shells, process.env.ComSpec ?? 'C:\\Windows\\System32\\cmd.exe', ['/d', '/q'], i => `call "${join(shells.version, 'mercury.cmd')}" daemon status >nul 2>&1 && echo ###DONE ${i}. || echo ###FAILED ${i}.`)
 
     await windowRoad()
   } finally {
