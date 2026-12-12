@@ -108,7 +108,11 @@ function familyRows(): FamilyCachingRow[] {
     { route: 'zai', lines: ['no caching mechanism recorded for GLM — nothing to adjust'] },
     {
       route: 'openrouter',
-      lines: ['none of its own recorded — each routed vendor applies its own; nothing to adjust here'],
+      lines: ['GPT-6.3 Astra: Mercury marks shared instructions on Chat and Responses. The provider sets the cache lifetime.'],
+    },
+    {
+      route: 'zen',
+      lines: ['GPT-6.3 Astra: Mercury sends reusable instructions first. Zen decides what to cache.'],
     },
     {
       route: 'openai-compat',
