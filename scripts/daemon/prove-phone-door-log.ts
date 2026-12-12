@@ -152,8 +152,9 @@ try {
   mkdirSync(daemonDir, { recursive: true })
   const speaking = join(scratch, 'speaking.jsonl')
   const profile: ServedProfile = { id: 1, home: scratch, daemonDir, rpc: (() => Promise.reject(new Error('this proof has no daemon'))) as unknown as ServedProfile['rpc'] }
+  const leaving: { session: string; place: { transcript: string; workspace: string } | null } = { session: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', place: { transcript: join(scratch, 'leaving.jsonl'), workspace: scratch } }
   const watches = createWatches({
-    place: chat => (listed && chat.session === SESSION ? { transcript: live, workspace: scratch } : chat.session === LIVE ? { transcript: speaking, workspace: scratch } : null),
+    place: chat => (listed && chat.session === SESSION ? { transcript: live, workspace: scratch } : chat.session === LIVE ? { transcript: speaking, workspace: scratch } : chat.session === 'cccccccc-cccc-4ccc-8ccc-cccccccccccc' ? { transcript: join(scratch, 'joining.jsonl'), workspace: scratch } : chat.session === leaving.session ? leaving.place : null),
     chatChanged: chat => void changed.push(chat.session),
     profile: id => (id === 1 ? profile : null),
   })
@@ -193,6 +194,30 @@ try {
   appendFileSync(live, whole.slice(half.length))
   await until(() => numbers(one).at(-1) === first.length && numbers(two).at(-1) === first.length)
   check('what the session logs next reaches every watcher as the next numbers, and the directory is told the chat moved', j(numbers(one)) === j(first.map(logged => logged.n)) && numbers(two).at(-1) === first.length && j(entries(one).map(told => told.entry)) === j(first.map(logged => logged.entry)) && changed.includes(SESSION), `${j(numbers(one))} · ${j(numbers(two))} · changed ${j(changed)}`)
+
+  const joining = join(scratch, 'joining.jsonl')
+  const JOINED = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
+  writeFileSync(joining, half)
+  const early = phone('early')
+  watches.watch(early.phone, { kind: 'watch', chat: `1.${JOINED}` as ChatId, after: 0 })
+  await until(() => watching(early).length === 1)
+  const joiner = phone('joiner')
+  appendFileSync(joining, whole.slice(half.length))
+  watches.watch(joiner.phone, { kind: 'watch', chat: `1.${JOINED}` as ChatId, after: 0 })
+  await until(() => watching(joiner).length === 1)
+  await until(() => numbers(early).at(-1) === first.length)
+  check('a phone that joins a chat just as it grows does not take the new rows from a phone already watching it', numbers(joiner).at(-1) === first.length && numbers(early).at(-1) === first.length, `the joining phone holds ${numbers(joiner).at(-1)}, the earlier one ${numbers(early).at(-1)}, of ${first.length}`)
+  early.close()
+  joiner.close()
+
+  writeFileSync(join(scratch, 'leaving.jsonl'), encodeSeedTranscript(Array.from({ length: 20 }, (_, at) => said(100 + at, `msg_long_${at}`, 'long words '.repeat(6000), 'end_turn')), leaving.session))
+  const stranded = phone('stranded')
+  watches.watch(stranded.phone, { kind: 'watch', chat: `1.${leaving.session}` as ChatId, after: 0 })
+  await new Promise(resolve => setImmediate(resolve))
+  leaving.place = null
+  watches.left({ profile: 1, session: leaving.session })
+  await until(() => stranded.frames.length > 0)
+  check('a chat that leaves the listing while a phone is still catching up on it answers that phone gone, not a log', j(stranded.frames.map(frame => frame.kind)) === j(['gone']) && watches.facts({ profile: 1, session: leaving.session }) === null, j(stranded.frames.map(frame => frame.kind)))
 
   watches.unwatch(two.phone)
   const three = phone('three')

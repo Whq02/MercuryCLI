@@ -45,6 +45,7 @@ export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profil
   const turns = new WeakMap<Connection, Promise<void>>()
   const known = new WeakSet<Connection>()
   const closed = new WeakSet<Connection>()
+  let ended = false
 
   const stream = (chat: OpenChat, watcher: Watcher): void => {
     if (watcher.left || !watcher.told || watcher.sent < chat.log.head()) return
@@ -164,9 +165,9 @@ export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profil
       return
     }
     const chat = opened(chatIdOf(name), name, place.transcript)
-    await chat.log.read()
-    if (closed.has(from)) return
-    if (frame.after > chat.log.head()) {
+    await refresh(chat)
+    if (ended || closed.has(from)) return
+    if (chats.get(chat.id) !== chat || frame.after > chat.log.head()) {
       from.tell({ kind: 'gone', chat: frame.chat })
       return
     }
@@ -200,6 +201,7 @@ export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profil
       chat.watchers.clear()
     },
     end() {
+      ended = true
       for (const chat of chats.values()) {
         chat.feed.stop()
         chat.tailFeed?.stop()
