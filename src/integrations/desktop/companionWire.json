@@ -4,7 +4,7 @@
   "maxTextBytes": 4096,
   "mark": { "cell": 8, "columns": 4, "rows": 2, "first": "#ff00ff", "second": "#00ff00" },
   "toBar": {
-    "hello": { "edge": "bottom", "fraction": 0.5 },
+    "hello": { "edge": "bottom", "fraction": 0.5, "work?": { "x": 0, "y": 0 } },
     "protect": {},
     "show": {},
     "lines": { "items": [{ "mine": false, "text": "" }] },
