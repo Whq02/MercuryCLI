@@ -6,6 +6,7 @@ if (fs.existsSync(path.join(__dirname, 'proofGuard.cjs'))) require('./proofGuard
 
 const RUN_ROOT_PREFIX = 'mercury-proof-run.'
 const SINGLE_RUN_OWNER = 'MERCURY_SUITE_OF_ONE'
+const PROCESS_LEDGER = 'process-ledger'
 const SIGNAL_EXITS = [['SIGTERM', 143], ['SIGINT', 130], ['SIGHUP', 129]]
 const folders = new Set()
 const kept = new Set()
@@ -53,7 +54,7 @@ function sweepOwnRoot() {
 }
 function holdsNothingToRead() {
   try {
-    return fs.readdirSync(ownRoot).every(name => name.startsWith('mercury-proof-home-') && !kept.has(path.join(ownRoot, name)))
+    return fs.readdirSync(ownRoot).every(name => (name === PROCESS_LEDGER || name.startsWith('mercury-proof-home-')) && !kept.has(path.join(ownRoot, name)))
   } catch {
     return false
   }
@@ -79,14 +80,26 @@ function scratchPrefix(prefix) {
   }
   return prefix
 }
+function systemPowerShell() {
+  return path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+}
+function unreadableStart(pid, detail) {
+  const program = process.platform === 'win32' ? systemPowerShell() : 'ps'
+  process.stderr.write(`proof scratch: could not verify the start of pid ${pid} with ${program} (${detail}); not signalling by pid\n`)
+}
 function processStartedAt(pid, daemon = false) {
   const { execFileSync } = require('node:child_process')
   const options = { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 4000, windowsHide: true }
   if (daemon && process.platform === 'win32') {
+    const query = `$d = (Get-CimInstance Win32_Process -Filter "ProcessId=${pid}" -ErrorAction Stop).CreationDate; if ($d) { $d.ToUniversalTime().ToString('o') }`
     try {
-      const query = `$d = (Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CreationDate; if ($d) { $d.ToUniversalTime().ToString('o') }`
-      return execFileSync(win32PsExe(), ['-NoProfile', '-Command', query], options).trim() || '?'
-    } catch { return '?' }
+      const start = execFileSync(systemPowerShell(), ['-NoProfile', '-NonInteractive', '-Command', query], options).trim()
+      if (start) return start
+      if (pidAlive(pid)) unreadableStart(pid, 'no creation time returned')
+    } catch (error) {
+      unreadableStart(pid, error.code ? `could not run: ${error.code}` : `exit ${error.status}`)
+    }
+    return '?'
   }
   for (const ps of ['ps', '/bin/ps', '/usr/bin/ps']) {
     try {
@@ -94,6 +107,7 @@ function processStartedAt(pid, daemon = false) {
       if (started) return started
     } catch {}
   }
+  if (daemon && pidAlive(pid)) unreadableStart(pid, 'no start time returned')
   return '?'
 }
 function processFolder() {
@@ -110,7 +124,7 @@ function processRun() {
   const root = ownRoot || process.env.MERCURY_TMPDIR
   const single = process.env[SINGLE_RUN_OWNER]
   if (!single || !/^\d+$/.test(single) || !root || !path.basename(root).startsWith(RUN_ROOT_PREFIX)) return null
-  return { ledger: path.join(root, 'process-ledger'), runner: single }
+  return { ledger: path.join(root, PROCESS_LEDGER), runner: single }
 }
 function canonical(folder) {
   try { return fs.realpathSync(folder) } catch { return path.resolve(folder) }
@@ -253,22 +267,6 @@ function pidAlive(pid) {
   }
   return true
 }
-function win32PsExe() {
-  const rawPath = process.env.PATH || ''
-  const sep = rawPath.includes(';') && !rawPath.includes(':') ? ';' : path.delimiter
-  for (const dir of rawPath.split(sep)) {
-    if (!dir) continue
-    const candidate = path.join(dir, 'pwsh.exe')
-    try {
-      if (fs.existsSync(candidate)) return candidate
-    } catch {}
-  }
-  const fixed = path.join(process.env.ProgramFiles || 'C:\\Program Files', 'PowerShell', '7', 'pwsh.exe')
-  try {
-    if (fs.existsSync(fixed)) return fixed
-  } catch {}
-  return 'powershell.exe'
-}
 const launched = new Map()
 function spawnScratchDaemon(node, args, options) {
   const env = { ...options.env }
@@ -303,12 +301,16 @@ function withinRoots(dir, roots) {
   return roots.some(root => dir === root || dir.startsWith(root + path.sep))
 }
 function startedByRun(run, dir, role, pid, start) {
-  if (!Number.isSafeInteger(pid) || pid <= 1 || typeof start !== 'string' || !start || start === '?') return false
+  if (!Number.isSafeInteger(pid) || pid <= 1) return false
   try {
     const file = path.join(run.ledger, `${pid}.entry`)
     if (!fs.lstatSync(file).isFile()) return false
     const [named, runner, started, , command] = fs.readFileSync(file, 'utf8').trimEnd().split('\t')
-    return named === String(pid) && runner === run.runner && started === start && command === JSON.stringify({ role, dir })
+    if (named !== String(pid) || runner !== run.runner || command !== JSON.stringify({ role, dir })) return false
+    if (!started || started === '?') unreadableStart(pid, 'the launch recorded no start time')
+    else if (!start || start === '?') unreadableStart(pid, `the ${role} record has no start time`)
+    else return started === start
+    return false
   } catch { return false }
 }
 function daemonProcesses(dir, run, candidates) {

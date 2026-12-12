@@ -1,11 +1,11 @@
 #!/usr/bin/env bun
 import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
-import { getProcessStartInstant } from '../../src/daemon/control/ownerWatch.ts'
+import { delimiter, dirname, join, resolve } from 'node:path'
+import { getProcessStartInstant, isProcessStartInstant } from '../../src/daemon/control/ownerWatch.ts'
 import { noteProofSkip } from '../lib/captureDriver.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
@@ -22,6 +22,7 @@ const daemon = join(home, 'daemon')
 const work = join(scratch, 'work')
 for (const dir of [daemon, other, work]) mkdirSync(dir, { recursive: true })
 const script = resolve(import.meta.dir, '..', '..', 'dist', 'mercury.mjs')
+const preload = resolve(import.meta.dir, '../lib/proofScratch.cjs')
 const run = Object.fromEntries(Object.entries(process.env).filter(([name]) => ['NODE_OPTIONS', 'MERCURY_TMPDIR', 'MERCURY_SUITE_OF_ONE', 'MERCURY_SUITE_RUNNER_PID', 'MERCURY_PROCESS_LEDGER_DIR', 'MERCURY_SUITE_TMPDIR'].includes(name)))
 function fixture(at: string, kind: 'ordinary' | 'direct' | 'daemon' | 'runner', options: { resist?: boolean; env?: NodeJS.ProcessEnv } = {}) {
   const launch = kind === 'direct' ? spawnScratchDaemon : spawn
@@ -30,7 +31,7 @@ function fixture(at: string, kind: 'ordinary' | 'direct' | 'daemon' | 'runner', 
   const child = launch(nodeBinPath(), ['-e', ready, script, ...args], {
     cwd: work,
     env: {
-      ...run, ...options.env, PATH: process.env.PATH, HOME: at, MERCURY_CONFIG_DIR: at, MERCURY_CREDENTIAL_STORE: 'file', MERCURY_LOCAL_PROBE_TARGETS: 'none', BROWSER: '/usr/bin/false',
+      ...run, ...options.env, PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, HOME: at, MERCURY_CONFIG_DIR: at, MERCURY_CREDENTIAL_STORE: 'file', MERCURY_LOCAL_PROBE_TARGETS: 'none', BROWSER: '/usr/bin/false',
       ...standInTailscale(at).env, ...(kind === 'runner' ? { MERCURY_CONCOURSE_WORKER: '1' } : {}),
     },
     stdio: ['pipe', 'pipe', 'inherit'],
@@ -52,6 +53,67 @@ function fixture(at: string, kind: 'ordinary' | 'direct' | 'daemon' | 'runner', 
 const state = (pid: number, start = getProcessStartInstant(pid)) => writeFileSync(join(daemon, 'daemon.json'), JSON.stringify({ pid, origin: 'transient', controlSock: join(daemon, 'control.sock'), startInstant: start }))
 const row = (pid: number) => ({ pid, sessionId: 'session', runnerId: 'runner', procStart: getProcessStartInstant(pid) })
 const workers = (rows: Record<string, unknown>) => writeFileSync(join(daemon, 'concourse-workers.json'), JSON.stringify({ version: 1, workers: rows }))
+const startProbe = `
+const { readFileSync, writeFileSync } = require('node:fs')
+const { join } = require('node:path')
+const owner = require(process.argv[1])
+const root = process.env.MERCURY_TMPDIR
+const ledger = join(root, 'process-ledger')
+process.env.MERCURY_PROCESS_LEDGER_DIR = ledger
+process.env.MERCURY_SUITE_RUNNER_PID = String(process.pid)
+process.env.MERCURY_SUITE_OF_ONE = String(process.pid)
+process.env.SystemRoot = process.argv[4]
+if (process.platform !== 'win32') Object.defineProperty(process, 'platform', { value: 'win32' })
+owner.installProofScratch()
+const stamp = readFileSync(join(ledger, process.pid + '.entry'), 'utf8').split('\\t')[2]
+process.stdout.write(stamp)
+const dir = join(process.env.MERCURY_CONFIG_DIR, 'daemon')
+writeFileSync(join(dir, 'daemon.json'), JSON.stringify({ pid: process.pid, origin: 'transient', startInstant: process.argv[5] }))
+process.stderr.write('reaping\\n')
+owner.reapDaemonFoldersSync([dir])
+process.exitCode = 37
+`
+function windowsStarts() {
+  const probeHome = join(scratch, 'probe')
+  mkdirSync(join(probeHome, 'daemon'), { recursive: true })
+  const first = join(scratch, 'first on path')
+  mkdirSync(first)
+  writeFileSync(join(first, 'pwsh.exe'), 'not executable', { mode: 0o600 })
+  const system = process.platform === 'win32' ? process.env.SystemRoot || 'C:\\Windows' : join(scratch, 'system root')
+  const instant = '2026-01-02T03:04:05.1234560Z'
+  const program = (root: string) => join(root, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+  if (process.platform !== 'win32') {
+    mkdirSync(dirname(program(system)), { recursive: true })
+    writeFileSync(program(system), `#!/bin/sh\nprintf '%s\\n' '${instant}'\n`, { mode: 0o700 })
+  }
+  const probe = (name: string, systemRoot: string) => {
+    const root = join(scratch, `mercury-proof-run.${name}`)
+    mkdirSync(root)
+    const result = spawnSync(nodeBinPath(), ['-e', startProbe, preload, 'daemon', 'run', systemRoot, instant], {
+      cwd: work,
+      env: {
+        PATH: first + delimiter + process.env.PATH, SystemRoot: process.env.SystemRoot, HOME: probeHome, MERCURY_CONFIG_DIR: probeHome,
+        TMPDIR: root, TMP: root, TEMP: root, MERCURY_TMPDIR: root, MERCURY_CREDENTIAL_STORE: 'file', MERCURY_LOCAL_PROBE_TARGETS: 'none',
+        BROWSER: '/usr/bin/false', ...standInTailscale(probeHome).env,
+      },
+      encoding: 'utf8', timeout: 15_000, windowsHide: true,
+    })
+    if (result.status !== 37) throw new Error(`start probe failed: ${result.error ?? result.stderr}`)
+    return { stamp: result.stdout.trim(), error: result.stderr, left: existsSync(root) }
+  }
+  const found = probe('present', system)
+  const missing = join(scratch, 'missing system')
+  const absent = probe('absent', missing)
+  const failures: string[] = []
+  if (process.platform === 'win32' ? !isProcessStartInstant(found.stamp) : found.stamp !== instant) failures.push(`unstartable first pwsh.exe: got ${found.stamp} ${found.error}`)
+  else console.log('  [PASS] a first pwsh.exe that exists but cannot run does not hide the Windows process start')
+  const duringReap = absent.error.split(/reaping\r?\n/)[1] ?? ''
+  if (absent.stamp !== '?' || !duringReap.includes(program(missing))) failures.push(`missing start reader was not named: ${absent.stamp} ${absent.error}`)
+  else console.log('  [PASS] the reaper refuses an unreadable start and names the program even when launch output is unavailable')
+  if (found.left || absent.left) failures.push(`failed proof left its ledger root: present=${found.left}, absent=${absent.left}`)
+  else console.log('  [PASS] a failed proof leaves no run root for just its process ledger')
+  if (failures.length) throw new Error(failures.join('; '))
+}
 const all: ReturnType<typeof fixture>[] = []
 try {
   const sentinel = fixture(other, 'ordinary')
@@ -98,11 +160,12 @@ try {
   await Promise.all([host.finish('ended'), runner.finish('forced')])
   console.log('  [PASS] a daemon and live runner launched in a separate working folder both end, including a runner that resists TERM where supported')
 
+  windowsStarts()
+
   if (process.platform === 'win32') {
     noteProofSkip('scratch-process-owner', 'the suite shell compares POSIX ps dates; Windows daemon and runner identities use creation instants instead')
   } else {
     const shell = resolve(import.meta.dir, '../lib/process-ledger.sh')
-    const preload = resolve(import.meta.dir, '../lib/proofScratch.cjs')
     for (const locale of ['C', 'en_GB.UTF-8']) {
       const root = join(scratch, locale)
       const ledger = join(root, 'process-ledger')
