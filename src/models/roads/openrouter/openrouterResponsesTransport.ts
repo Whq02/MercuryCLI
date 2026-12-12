@@ -240,9 +240,6 @@ function tapRaw(parsed: unknown, state: TurnRecordState): CompatStreamEvent[] {
     if (item !== undefined) state.items.push(item)
     return []
   }
-  if (type === 'response.reasoning_text.delta' && typeof o.delta === 'string' && o.delta !== '') {
-    return [{ type: 'reasoning-delta', text: o.delta }]
-  }
   const response = asRecord(o.response)
   if (response === undefined) return []
   const out: CompatStreamEvent[] = []

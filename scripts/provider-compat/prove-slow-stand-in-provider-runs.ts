@@ -748,7 +748,13 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
         if (request.method !== 'POST') return Response.json({ data: MODELS.map(id => ({ id, name: id, context_length: 200_000, supported_parameters: ['tools', 'tool_choice', 'reasoning'], architecture: { input_modalities: ['text'] }, pricing: { prompt: '0.000001', completion: '0.000002' }, top_provider: { max_completion_tokens: 32_000 } })) })
         const body = (await request.json()) as Body
         seen.push({ path, body })
-        if (path.endsWith('/responses')) return sse([{ type: 'response.created', response: { id: 'fixture', model: body.model } }, { type: 'response.output_text.delta', delta: 'done' }, { type: 'response.completed', response: { usage: { input_tokens: 20, output_tokens: 1 } } }])
+        if (path.endsWith('/responses')) return sse([
+          { type: 'response.created', response: { id: 'fixture', model: body.model } },
+          { type: 'response.reasoning_text.delta', item_id: 'r1', delta: 'ONE-THOUGHT' },
+          { type: 'response.output_item.done', item: { type: 'reasoning', id: 'r1', content: [{ type: 'reasoning_text', text: 'ONE-THOUGHT' }], summary: [] } },
+          { type: 'response.output_text.delta', delta: 'done' },
+          { type: 'response.completed', response: { usage: { input_tokens: 20, output_tokens: 1 } } },
+        ])
         return sse([{ id: 'fixture', model: body.model, choices: [{ index: 0, delta: { role: 'assistant', content: 'done' }, finish_reason: null }] }, { id: 'fixture', choices: [{ index: 0, delta: {}, finish_reason: 'stop' }], usage: { prompt_tokens: 20, completion_tokens: 1 } }])
       })
 
@@ -761,6 +767,10 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
               if (index > 0) await runner.request('session/set_model', { model: `openrouter/${model}` })
               await runner.prompt(askOf(model, road))
               outcomes.push((await runner.waitFor(`turn ${index + 1} on the ${road} road ends`, row => row.type === 'outcome' && row.turn === index + 1, 60_000)) as { status?: string })
+              if (road === 'responses' && model === 'openai/gpt-6.3-astra') {
+                const thought = runner.rows.filter(row => row.turn === index + 1 && row.type === 'reasoning').map(row => row.text).join('')
+                check('a gateway reasoning delta and its final item reach the turn once', thought === 'ONE-THOUGHT', JSON.stringify(thought))
+              }
             }
             return outcomes
           },
