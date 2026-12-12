@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { inflateSync } from 'node:zlib'
 import type { Message } from '../message-shapes/message.js'
 import { normalizeAttachmentForAPI } from '../messages/attachmentText.js'
@@ -51,11 +52,10 @@ function pdfPageCountOf(bytes: Buffer): number | null {
 function pdfDocumentTokenWeight(source: unknown): number {
   const record = source as { type?: unknown; data?: unknown } | null
   if (record?.type !== 'base64' || typeof record.data !== 'string') return MEDIA_BLOCK_TOKENS
-  const data = record.data
-  const key = `${data.length}:${data.slice(0, 96)}:${data.slice(-96)}`
+  const bytes = Buffer.from(record.data, 'base64')
+  const key = createHash('sha256').update(bytes).digest('hex')
   let pages = pdfPageCountMemo.get(key)
   if (pages === undefined) {
-    const bytes = Buffer.from(data, 'base64')
     pages = pdfPageCountOf(bytes) ?? Math.max(1, Math.min(PDF_FALLBACK_PAGE_CAP, Math.round(bytes.length / PDF_FALLBACK_BYTES_PER_PAGE)))
     if (pdfPageCountMemo.size >= PDF_PAGE_COUNT_MEMO_LIMIT) pdfPageCountMemo.delete(pdfPageCountMemo.keys().next().value as string)
     pdfPageCountMemo.set(key, pages)
