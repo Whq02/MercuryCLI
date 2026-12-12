@@ -9,7 +9,7 @@ import type { ToolUseContext } from '../../kit/tool.js'
 import { type LspRangeLike, type NormalizedFileEdits } from '../../../integrations/lsp/workspaceEditApply.js'
 import { toPosixSeparators } from '../../../platform/host-os/paths.js'
 
-const MAX_LSP_FILE_BYTES = 10_000_000
+export const MAX_LSP_FILE_BYTES = 10_000_000
 
 export const PREPARE_ROUNDS = 3
 

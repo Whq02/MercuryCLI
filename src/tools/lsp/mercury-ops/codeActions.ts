@@ -8,6 +8,7 @@ import { type LspRangeLike, type WorkspaceEditLike, normalizeWorkspaceEdit } fro
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import type { MercuryLspOpInput, MercuryLspOpOutput, OpEnv } from './types.js'
 import { displayPathFor, type LspWireDiagnostic, syncFileFromDisk } from './shared.js'
+import { preparePython } from './pythonRefactor.js'
 import { goFile, goSelection } from './goRefactor.js'
 import { rustModule } from './rustModule.js'
 import { nameExtraction } from './refactorSyntax.js'
@@ -163,12 +164,23 @@ export async function opCodeActions(env: OpEnv, target?: string): Promise<Mercur
     if (input.kind !== undefined || input.actionId !== undefined || input.actionIndex !== undefined) return refuse('choose refactor or an action selector, not both')
     if (!target && intent === 'moveSymbol') return refuse('use LspMoveSymbol with a targetPath')
     if (clang && !['extractFunction', 'extractVariable', 'moveSymbol'].includes(intent)) return refuse('clangd offers function and variable extraction and moves a function body, not call inlining or signature changes; use ChangeSet')
-    if (!clang && language !== 'rust' && language !== 'go') return refuse('named refactors are not available here; omit refactor to list native actions')
-    if (input.value !== undefined || (input.newName !== undefined && !intent.startsWith('extract'))) return refuse('newName is only for extraction; omit value')
+    if (!clang && language !== 'rust' && language !== 'go' && language !== 'python') return refuse('named refactors are not available here; omit refactor to list native actions')
+    const adding = language === 'python' && intent === 'addParameter'
+    if (!adding && (input.value !== undefined || (input.newName !== undefined && !intent.startsWith('extract')))) return refuse('newName is only for extraction or Python addParameter; omit value')
+    if (adding && (!input.value?.trim() || !input.newName)) return refuse('Python addParameter needs newName and a value for existing calls')
+    if (language === 'rust' && intent.endsWith('Parameter')) return refuse('rust-analyzer has no general change signature action; omit refactor to see any unused parameter assist, or use ChangeSet')
+    if (language === 'go' && intent === 'addParameter') return refuse('gopls supports moving and removing parameters, not adding them; use ChangeSet')
     if (input.newName !== undefined && !/^[A-Za-z_][A-Za-z_0-9]*$/.test(input.newName)) return refuse('choose a non-empty identifier for newName')
   }
   const source = await syncFileFromDisk(env.manager, env.absolutePath, env.context)
   let range = inputRange(input)
+  if (intent && language === 'python') {
+    const prepared = await preparePython(env, source, intent, range, target)
+    if (!prepared.ok) return refuse(prepared.reason)
+    const operation = target ? 'moveSymbol' : 'codeActions'
+    if (input.apply !== true) return previewOf(env, operation, prepared.files, prepared.snapshots, 'to apply this Python change')
+    return (await applyPrepared(env, operation, prepared.files, prepared.snapshots, `Python ${intent} (Rope)\n`)).output
+  }
   let move: Awaited<ReturnType<typeof rustModule>> | undefined
   if (target && !clang) {
     try {

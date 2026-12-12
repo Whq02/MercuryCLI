@@ -67,6 +67,10 @@ function requestFailureCause(server: LSPServerInstance, method: string, error: u
 
 export function remedyForUnclaimedExtension(extension: string, cwd?: string): string {
   try {
+    if (/^\.(?:c|cc|cpp|cxx|c\+\+|h|hh|hpp|hxx|h\+\+|inl|ipp)$/.test(extension)) {
+      const command = process.platform === 'darwin' ? 'xcode-select --install' : process.platform === 'win32' ? 'winget install LLVM.LLVM' : 'apt install clangd'
+      return `Install clangd (${command}) and supply compile_commands.json.`
+    }
     if (cwd !== undefined) {
       const typescript = unclaimedCause(extension, cwd)
       if (typescript.remedy !== '') return `${typescript.cause}. What helps: ${typescript.remedy}.`

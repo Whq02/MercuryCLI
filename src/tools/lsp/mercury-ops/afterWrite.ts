@@ -1,4 +1,5 @@
 import { dirname } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import type { ServerCapabilities } from 'vscode-languageserver-protocol'
 import { clearDeliveredDiagnosticsForFile, foldDriveCase, rearmAfterMultiFileSync, snapshotDiagnosticsBeforeWrite, subscribeLSPDiagnosticPublish } from '../../../integrations/lsp/LSPDiagnosticRegistry.js'
 import type { LSPServerManager } from '../../../integrations/lsp/LSPServerManager.js'
@@ -35,6 +36,16 @@ export async function syncServersAfterWrites(
     snapshotDiagnosticsBeforeWrite(w.absolutePath, w.before, w.newText, armed[i]!.docVersion, owner)
     clearDeliveredDiagnosticsForFile(w.absolutePath)
   })
+  const createdModules = writes.filter(w => w.before === null && w.absolutePath.endsWith('.py'))
+  for (const { absolutePath } of createdModules) {
+    const server = manager.getServerForFile(absolutePath)
+    if (server?.state !== 'running') continue
+    try {
+      await server.sendNotification('workspace/didChangeWatchedFiles', { changes: [{ uri: pathToFileURL(absolutePath).href, type: 1 }] })
+    } catch (error) {
+      logForDebugging(`lsp ops: new Python module notification failed: ${String(error)}`)
+    }
+  }
   const syncs: ServerSync[] = []
   for (const w of writes) {
     if (writes.length > 1 && syncs.length === writes.length - 1) {

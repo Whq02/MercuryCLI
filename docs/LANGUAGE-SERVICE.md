@@ -163,6 +163,13 @@ Pass `filePath`, `line` and `character` at the declaration's name, plus
 - Go: `gopls` extracts a declaration to a new `.go` file in the same
   directory and package, keeping the same test-file status. Cross-package
   moves need a separate design for visibility and imports.
+- C++: `clangd` moves a function body between its declaration and its
+  out-of-line definition, not to an arbitrary file. Point at the function
+  name and name the matching source or header. Use a project index with
+  `compile_commands.json` for reliable results.
+- Python: move a top-level function, class or constant to a `.py` module
+  in the same workspace. Rope plans the move and updates Python imports
+  and references. The destination can be a new file in an existing package.
 
 ## `LspMoveFile`: move a file or directory with its imports
 
@@ -186,6 +193,19 @@ Pass `filePath`, `line` and `character`, optionally `endLine` and
   where offered. `extractMethod` uses a receiver. With Go, point at a
   parameter for `removeParameter` (unused), `moveParameterLeft` or
   `moveParameterRight`. Use gopls v0.19 or later for variable inlining.
+- C++: use `extractFunction` or `extractVariable` where offered. `clangd`
+  does not inline a call or change a signature. Moving a body into a header
+  changes the definition, not the calls.
+- Python: give `newName` for `extractFunction`, `extractMethod` or
+  `extractVariable`. Use `inline` at a call or variable. For a simple
+  signature, select a parameter to remove or move it, or point at the
+  function name with `refactor: "addParameter"`, `newName` and a `value`
+  expression for existing calls. For example, `"value":"0"` adds a zero
+  argument. Use ChangeSet for annotated or variadic parameters.
+- Python refactors use the optional Rope pack or Rope installed in the
+  selected Python environment (`python3 -m pip install rope==1.16.0`).
+  Mercury installs nothing. It asks Rope for edits on a temporary copy of
+  readable Python sources and uses the language server for diagnostics.
 - With current read coverage, `apply: true` writes a named change directly.
   Otherwise it returns the preview and plan. The answer names any changed
   file that could not be checked and reports errors and warnings.

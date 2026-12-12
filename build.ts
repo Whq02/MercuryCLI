@@ -8,6 +8,7 @@ import { promisify } from 'node:util';
 import { BUNDLE_ENTRIES, BUNDLE_FILES } from './scripts/build/bundleEntries.ts';
 import { ENTRY_URL_BINDING, beyondAscii, bindingsThroughOneExport, entryUrlBanner, filesOfTheRoles, inFileLazyImports, nameChunksByContent, settledCliSource, staticallyLoadedWith, type CliFile, type RoleLoads } from './scripts/build/cliChunks.ts';
 import { packVendorTree } from './scripts/vendor/vendorPacks.ts';
+import { copyRopePack } from './scripts/vendor/fetch-rope.ts';
 import { BUNDLED_PACKAGES_FILE, bundledInventoryText, bundledPackages, licenceTextOf, shippedModulesOf, type BuildMetafile } from './scripts/distribution/bundledPackages.ts';
 import { VENDOR_PACK_LAUNCHER } from './src/platform/archive/vendorPack.ts';
 
@@ -615,6 +616,7 @@ let debugpyMeta: { version: string; wheel: string; sha256: string } | null = nul
   }
 }
 
+const ropePack = copyRopePack(OUT);
 const pyrightRelPath = 'vendor/pyright';
 let pyrightVendored = false;
 let pyrightMeta: { version: string; tarball: string; sha512: string } | null = null;
@@ -1453,6 +1455,7 @@ const manifest = {
         remedy:
           'prepare the pinned debugpy cache (`bun run scripts/vendor/fetch-debugpy.ts`), then re-run `bun run build.ts` — the runtime falls back to an installed debugpy module meanwhile',
       },
+  ...(ropePack ? { rope: ropePack } : {}),
   pyright: pyrightVendored && pyrightMeta
     ? {
         vendored: true,

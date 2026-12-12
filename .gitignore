@@ -12,6 +12,7 @@ dist/
 
 vendor/debugpy
 vendor/pyright
+vendor/rope
 vendor/pdfjs
 vendor/json-query
 vendor/grammars

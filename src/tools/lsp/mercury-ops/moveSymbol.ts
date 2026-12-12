@@ -41,7 +41,7 @@ export async function opMoveSymbol(env: OpEnv): Promise<MercuryLspOpOutput> {
       effect: { outcome: 'no-change', changedPaths: [], evidence: `no language server claims '${extension}'` },
     }
   }
-  if (['rust', 'go', 'cpp', 'c'].includes(claimant.config.extensionToLanguage[extname(env.absolutePath).toLowerCase()] ?? '')) return opCodeActions(env, target)
+  if (['rust', 'go', 'cpp', 'c', 'python'].includes(claimant.config.extensionToLanguage[extname(env.absolutePath).toLowerCase()] ?? '')) return opCodeActions(env, target)
   await syncFileFromDisk(env.manager, env.absolutePath, env.context)
   const uri = pathToFileURL(resolve(env.absolutePath)).href
   const position = { line: (input.line ?? 1) - 1, character: (input.character ?? 1) - 1 }
@@ -55,7 +55,7 @@ export async function opMoveSymbol(env: OpEnv): Promise<MercuryLspOpOutput> {
   if (!prepared.ok) {
     if (isMethodNotFoundError(prepared.reason)) {
       return {
-        result: `The ${claimant.name} server does not offer a symbol move — the TypeScript and JavaScript lane (mercury-ts) does; for other languages move the declaration with Edit and fix the imports with LspRename or LspMoveFile.`,
+        result: `The ${claimant.name} server does not offer a symbol move — move the declaration and its references together with ChangeSet.`,
         resultCount: 0,
         fileCount: 0,
         effect: { outcome: 'no-change', changedPaths: [], evidence: 'symbol move unsupported by the claimant' },

@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -80,7 +81,8 @@ try {
       { name: 'LspRead', input: { operation: 'goToDefinition', filePath: join(cwd, 'main.ts'), line: 2, character: 22 } },
       { name: 'LspRead', input: { operation: 'serverStatus', filePath: join(cwd, 'main.ts') } },
     ] : []
-    const rust = mode === 'on' && Bun.which('rust-analyzer') && Bun.which('cargo')
+    const available = (command: string, args: string[]) => !!Bun.which(command) && spawnSync(command, args, { cwd, env: { HOME: home, USERPROFILE: home, PATH: process.env.PATH, SYSTEMROOT: process.env.SYSTEMROOT }, stdio: 'ignore', timeout: 5_000, windowsHide: true }).status === 0
+    const rust = mode === 'on' && available('rust-analyzer', ['--version']) && available('cargo', ['--version'])
     const lib = join(cwd, 'src/lib.rs')
     const child = join(cwd, 'src/math.rs')
     const negative = join(cwd, 'src/edits/mod.rs')
@@ -132,7 +134,7 @@ try {
         { name: 'LspMoveSymbol', input: { filePath: mainGo, line: 3, character: 7, targetPath: helperGo, apply: true } },
       )
     } else if (mode === 'rows') noteProofSkip('prove-slow-local-runner-lsp', 'gopls or Go is not installed')
-    const cpp = mode === 'on' && Bun.which('clangd')
+    const cpp = mode === 'on' && available('clangd', ['--version'])
     const sourceCpp = join(cwd, 'sample.cpp')
     const header = join(cwd, 'sample.h')
     const cppStart = calls.length
@@ -150,6 +152,42 @@ try {
         { name: 'LspMoveSymbol', input: { filePath: sourceCpp, line: 2, character: 6, targetPath: header, apply: true } },
       )
     } else if (mode === 'on') noteProofSkip('prove-slow-local-runner-lsp', 'clangd is not installed')
+    const pythonStart = calls.length
+    const py = join(cwd, 'pkg/lib.py')
+    const caller = join(cwd, 'consumer/example.py')
+    const moved = join(cwd, 'pkg/helpers.py')
+    const report = join(cwd, 'report.py')
+    const conflict = join(cwd, 'pkg/occupied.py')
+    const python = mode === 'rows' && (existsSync(join(dirname(dist), 'vendor', 'pyright')) || Bun.which('pyright-langserver'))
+    const rope = python && (existsSync(join(dirname(dist), 'vendor/rope/wheels.json')) || available(Bun.which('python3') ? 'python3' : 'python', ['-I', '-B', '-c', 'import rope.refactor.move']))
+    if (python) {
+      mkdirSync(dirname(py))
+      mkdirSync(dirname(caller))
+      writeFileSync(join(dirname(py), '__init__.py'), '')
+      writeFileSync(join(dirname(caller), '__init__.py'), '')
+      writeFileSync(py, 'def plus(x, unused):\n    return x + 1\n\ndef total(a):\n    n = a + 3\n    return plus(n, 2)\n')
+      writeFileSync(caller, 'from pkg.lib import plus\nvalue = plus(1, 2)\n')
+      writeFileSync(conflict, 'def plus(x): return x - 1\n')
+      writeFileSync(report, 'def square(x):\n    return x * x\n\nresult = square(2)\n')
+      const action = (refactor: string, line: number, character: number, rest: Call['input'] = {}): Call => ({ name: 'LspCodeAction', input: { filePath: py, refactor, line, character, ...rest } })
+      calls.push(
+        { name: 'ToolSearch', input: { query: 'select:LspCodeAction,LspMoveSymbol,LspRename' } },
+        { name: 'Read', input: { file_path: py } },
+        { name: 'Read', input: { file_path: caller } },
+        { name: 'LspRename', input: { filePath: py, line: 1, character: 5, newName: 'compute' } },
+        action('extractVariable', 5, 9, { endCharacter: 14, newName: 'amount' }),
+      )
+      if (rope) calls.push(
+        action('inline', 6, 13),
+        action('addParameter', 1, 5, { newName: 'scale', value: '3' }),
+        action('moveParameterLeft', 1, 13),
+        action('removeParameter', 1, 13, { apply: true }),
+        { name: 'LspMoveSymbol', input: { filePath: py, line: 1, character: 5, targetPath: moved, apply: true } },
+        { name: 'Read', input: { file_path: report } },
+        action('addParameter', 1, 5, { filePath: report, newName: 'factor', value: 'missing_factor', apply: true }),
+        { name: 'LspMoveSymbol', input: { filePath: moved, line: 1, character: 5, targetPath: conflict, apply: true } },
+      )
+    }
     const originalPaths = new Set(readdirSync(cwd))
     requests = []
     const env: NodeJS.ProcessEnv = {
@@ -222,16 +260,40 @@ try {
       check('Go: platform suffix before the first dot cannot change the build', result(12).includes('suffix') && !existsSync(join(cwd, 'target_windows.gen.go')) && readFileSync(mainGo, 'utf8').includes('func Test('), result(12))
       const unexpected = readdirSync(cwd).filter(path => !originalPaths.has(path) && join(cwd, path) !== helperGo)
       check('Go: no generated files outside the edit and no private index left behind', !unexpected.length && !readdirSync(cacheRoot).some(path => path.startsWith('gopls-index-')) && readFileSync(join(cwd, 'go.mod'), 'utf8') === 'module example.com/sample\n\ngo 1.22\n', unexpected.join(', '))
-      check('Go: move to a named file in package', existsSync(helperGo) && readFileSync(helperGo, 'utf8').includes('func Add(x int)') && !readFileSync(mainGo, 'utf8').includes('func Add'), result(13))
+      if (result(13).includes('write confinement unavailable')) {
+        check('Go: a command cannot run without confinement', !existsSync(helperGo) && readFileSync(mainGo, 'utf8').includes('func Add'), result(13))
+        noteProofSkip('prove-slow-local-runner-lsp', 'gopls file extraction needs the read-only command sandbox')
+      } else check('Go: move to a named file in package', existsSync(helperGo) && readFileSync(helperGo, 'utf8').includes('func Add(x int)') && !readFileSync(mainGo, 'utf8').includes('func Add'), result(13))
     }
     if (cpp) {
       const result = (n: number): string => resultOf(`call_${cppStart + n}`)?.output ?? ''
       const text = readFileSync(sourceCpp, 'utf8')
-      check('C++: extract into a named variable', text.includes('amount = a + 3') && text.includes('n = amount') && result(4).includes('Post-apply diagnostics'), result(4))
       check('C++: inline call is not a move', result(5).includes('clangd') && result(5).includes('Nothing was written'), result(5))
       check('C++: rename covers declaration and definition', result(6).includes('sample.cpp') && result(6).includes('sample.h'), result(6))
-      check('C++: move the body to its declaration', readFileSync(header, 'utf8').includes('return x + 1;') && !text.includes('return x + 1;'), result(7))
+      if (result(4).includes('write confinement unavailable')) {
+        check('C++: no command edits without confinement', text.includes('return x + 1;') && !text.includes('amount') && result(7).includes('write confinement unavailable'), result(7))
+        noteProofSkip('prove-slow-local-runner-lsp', 'clangd tweaks need the read-only command sandbox')
+      } else {
+        check('C++: extract into a named variable', text.includes('amount = a + 3') && text.includes('n = amount') && result(4).includes('Post-apply diagnostics'), result(4))
+        check('C++: move the body to its declaration', readFileSync(header, 'utf8').includes('return x + 1;') && !text.includes('return x + 1;'), result(7))
+      }
     }
+    if (python) {
+      const result = (n: number): string => resultOf(`call_${pythonStart + n}`)?.output ?? ''
+      check('Python: Pyright rename reaches another package', result(4).includes('consumer/example.py') && result(4).includes('compute'), result(4))
+      if (rope) {
+        check('Python: named extraction previews without writing', result(5).includes('amount = a + 3') && result(5).includes('Preview only'), result(5))
+        check('Python: inline selects the call', result(6).includes('Preview only') && result(6).includes('n + 1'), result(6))
+        check('Python: add and reorder update calls', result(7).includes('scale') && result(7).includes('plus(1, 2, 3)') && result(8).includes('plus(2, 1)'), `${result(7)} | ${result(8)}`)
+        const client = readFileSync(caller, 'utf8')
+        check('Python: remove a parameter and move across modules', result(9).includes('consumer/example.py') && result(10).includes('Post-apply diagnostics: 0 error(s)') && !result(10).includes('Not fully checked') && existsSync(moved) && readFileSync(moved, 'utf8').includes('def plus(x)') && client.includes('helpers') && client.includes('plus(1)') && !readFileSync(py, 'utf8').includes('def plus('), `${result(9)} | ${result(10)}`)
+        check('Python: a destination binding cannot be overwritten', result(13).includes('already defines plus') && readFileSync(conflict, 'utf8') === 'def plus(x): return x - 1\n', result(13))
+        check('Python: an error after apply leads with undo and a location', result(12).split('\n')[0]?.includes('/rewind') === true && result(12).includes('report.py:') && result(12).includes('missing_factor'), result(12))
+      } else {
+        check('Python: unavailable Rope gives the install command without writing', result(5).includes('pip install rope') && !readFileSync(py, 'utf8').includes('amount'), result(5))
+        noteProofSkip('prove-slow-local-runner-lsp', 'Rope is not installed or packed')
+      }
+    } else if (mode === 'rows') noteProofSkip('prove-slow-local-runner-lsp', 'Pyright is not installed or packed')
     console.log(`[INFO] ${mode}: ${Math.round(performance.now() - started)} ms`)
   }
 } finally {
