@@ -39,6 +39,7 @@ interface LowerFailure {
     | 'block'
     | 'bad-target'
     | 'file-op-conflict'
+    | 'anchor-conflict'
   message: string
 }
 
@@ -80,7 +81,7 @@ interface FileGroup {
   ops: AnchorPatchOp[]
 }
 
-function groupSections(sections: AnchorPatchSection[]): FileGroup[] {
+function groupSections(sections: AnchorPatchSection[]): FileGroup[] | LowerFailure {
   const groups = new Map<string, FileGroup>()
   const order: string[] = []
   for (const s of sections) {
@@ -88,6 +89,9 @@ function groupSections(sections: AnchorPatchSection[]): FileGroup[] {
     const absPath = absoluteSectionPath(s.path)
     const existing = groups.get(absPath)
     if (existing) {
+      if (existing.anchor !== s.anchor) {
+        return { ok: false, code: 'anchor-conflict', message: `${s.path} and ${existing.path} name one file with different anchors — use one snapshot` }
+      }
       existing.ops.push(...s.ops)
     } else {
       groups.set(absPath, { path: s.path, absPath, anchor: s.anchor, ops: [...s.ops] })
@@ -100,6 +104,7 @@ function groupSections(sections: AnchorPatchSection[]): FileGroup[] {
 export function lowerAnchorPatch(parse: AnchorPatchParse, owner: OwnerKey): LowerOutcome {
   const warnings = parse.warnings.map(w => `patch line ${w.line}: ${w.message}`)
   const groups = groupSections(parse.sections)
+  if (!Array.isArray(groups)) return groups
 
   interface Prepared {
     group: FileGroup

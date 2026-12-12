@@ -369,5 +369,14 @@ const header = (path: string, read: ToolVerdict) => `file ${path} ${member(path,
   check('all patch sections for one file share a single file operation', !!results?.every(answer => answer.said.includes('file-op-conflict')) && disk(old) === 'a' && disk(twice) === 'b', results?.map(answer => answer.said).join(' '))
 }
 
+{
+  const alias = file('alias.txt', 'a\nb')
+  const [, [result]] = await toolVerdicts([
+    { calls: [load, read(alias)] },
+    { calls: rounds => [patch(`${header(alias, rounds[0]![1]!)}\nreplace 1\n| A\nfile alias.txt fa:000000000000\nreplace 2\n| B`)] },
+  ], patchSettings)
+  check('absolute and relative patch sections must agree on the snapshot', !!result?.said.includes('anchor-conflict') && disk(alias) === 'a\nb', result?.said)
+}
+
 console.log(`text edits: ${failures} failed`)
 process.exit(failures ? 1 : 0)
