@@ -34,6 +34,7 @@ const SERVE_ORIGIN = 'https://mac.tail.example'
 const CENSUS = join(import.meta.dir, '..', 'ui', 'fsCensusPreload.cjs')
 const CENSUS_WINDOW_MS = 10_000
 const LOGINS_ARE_READ_AGAIN_WITHIN_MS = 41_000
+const NOWHERE = 'http://127.0.0.1:1'
 const PHONE_COMMAND = join(import.meta.dir, '..', '..', 'src', 'commands', 'phone', 'phone.ts')
 
 const KNOCK = `async (port, pairingPath, out) => {
@@ -650,11 +651,12 @@ try {
   daemon = await startGateDaemon(root, providers)
   const census = join(scratch, 'census')
   mkdirSync(census)
-  const idler = async (name: string, phoneSettings: Record<string, unknown>, more: Record<string, string> = {}): Promise<GateDaemon & { pid: number }> => {
+  const idler = async (name: string, phoneSettings: Record<string, unknown>, more: Record<string, string> = {}, chosen: readonly string[] = []): Promise<GateDaemon & { pid: number }> => {
     const at = join(scratch, name)
     mkdirSync(join(at, 'work'), { recursive: true })
     seedFirstRun(join(at, 'home'), [join(at, 'work')])
     writeFileSync(join(at, 'home', 'settings.json'), JSON.stringify({ phone: phoneSettings }))
+    if (chosen.length > 0) writeFileSync(join(at, 'home', '.sign-ins.json'), JSON.stringify({ version: 1, signIns: Object.fromEntries(chosen.map(family => [family, { at: Date.now(), kind: 'operator-switch' }])) }))
     const made = await startGateDaemon(at, { ...providers, ...more, NODE_OPTIONS: `${away.env.NODE_OPTIONS} --require=${CENSUS}`, MERCURY_FS_CENSUS_DIR: census })
     idlers.push(made)
     return { ...made, pid: (JSON.parse(readFileSync(join(made.home, 'daemon', 'daemon.json'), 'utf8')) as { pid: number }).pid }
@@ -671,7 +673,9 @@ try {
       MERCURY_XAI_API_BASE: 'https://xai.invalid',
       ZAI_API_KEY: 'stand-in-key',
       MERCURY_ZAI_API_BASE: 'https://zai.invalid',
-    }),
+      AWS_BEARER_TOKEN_BEDROCK: 'stand-in-key',
+      MERCURY_BEDROCK_API_BASE: NOWHERE,
+    }, ['bedrock']),
   ])
   const neverIdleFrom = Date.now()
   const plane = (): { pid: number; controlSock: string } => JSON.parse(readFileSync(join(home, 'daemon', 'daemon.json'), 'utf8')) as { pid: number; controlSock: string }
@@ -780,7 +784,10 @@ try {
   const quietPhone = phone(quietAt, quietAt, (quietPaired.headers.get('set-cookie') ?? '').split(';')[0] ?? '')
   quietPhone.say(hello('life-quiet'))
   const quietListed = await quietPhone.heard('directory')
-  const quietSince = Date.now()
+  const askedAtFirst = [...quietOut.asked]
+  const modelsOf = (frame: MachineFrame | undefined, family: string): string[] => (frame?.kind === 'directory' ? (frame.directory.profiles[0]?.logins.find(login => login.id === family)?.models ?? []).map(model => model.id) : [])
+  const kept = modelsOf(quietListed, 'deepseek')[0] ?? ''
+  writeFileSync(join(quiet.home, 'settings.json'), JSON.stringify({ phone: { port: Number(new URL(quietAt).port), app }, engine: { roster: [kept] } }))
 
   console.log('§1 /phone’s verb: closed until it is opened, and it says what it lacks')
   check('a daemon that was never asked has its door closed, and nothing listens on the port', (await door('state')).door?.state === 'closed' && !(await listens(port)))
@@ -965,12 +972,19 @@ try {
   check('a daemon of a home that never asked for a door reads nothing of a door while it idles', neverWindow !== undefined && doorsOwnReads(neverWindow).length === 0, neverWindow === undefined ? 'no idle window was read' : JSON.stringify(doorsOwnReads(neverWindow)))
   const unattendedWindow = await idleWindow(census, unattended.pid, unattendedIdleFrom)
   check('a daemon whose door is open with one chat listed and no phone connected reads neither the door’s record nor the chat’s files while it idles', lone.ok === true && unattendedDoor.door?.state === 'open' && unattendedWindow !== undefined && doorsOwnReads(unattendedWindow).length === 0, unattendedWindow === undefined ? JSON.stringify({ lone, unattendedDoor }) : JSON.stringify(doorsOwnReads(unattendedWindow)))
-  await untilAsync(() => Date.now() - quietSince >= LOGINS_ARE_READ_AGAIN_WITHIN_MS, LOGINS_ARE_READ_AGAIN_WITHIN_MS + 5000, 250)
   const quietLogins = quietListed?.directory.profiles[0]?.logins ?? []
   check(
-    'a door asks no provider for anything: a daemon holding three keys whose lists of models were never read, its only way off this computer a listener of this proof, asks that listener for no host while a phone connects and the directory is built, nor when the logins are read again thirty seconds on, and each login offers the models Mercury knows of',
-    quietDoor.door?.state === 'open' && ['deepseek', 'xai', 'zai'].every(family => quietLogins.some(login => login.id === family && login.by === 'api_key' && login.models.length > 0)) && quietOut.asked.length === 0,
-    JSON.stringify({ asked: quietOut.asked, logins: quietLogins.map(login => ({ id: login.id, by: login.by, models: login.models.map(model => model.id) })) }),
+    'a door asks no provider for anything: a daemon holding four keys whose lists of models were never read, its only way off this computer a listener of this proof, has asked that listener for no host when a phone has connected and been sent the directory, and each login in it offers the models Mercury knows of, a family with no list to read among them',
+    quietDoor.door?.state === 'open' && ['deepseek', 'xai', 'zai', 'bedrock'].every(family => quietLogins.some(login => login.id === family && login.by === 'api_key' && login.models.length > 0)) && askedAtFirst.length === 0,
+    JSON.stringify({ asked: askedAtFirst, logins: quietLogins.map(login => ({ id: login.id, by: login.by, models: login.models.map(model => model.id) })) }),
+  )
+  const readAgain = (frame: MachineFrame): boolean => frame !== quietListed && modelsOf(frame, 'deepseek').join() === kept && modelsOf(frame, 'xai').length === 0
+  await untilAsync(() => quietPhone.frames.some(readAgain), LOGINS_ARE_READ_AGAIN_WITHIN_MS, 250)
+  const secondRead = quietPhone.frames.find(readAgain)
+  check(
+    'nor when the logins are read again: the home’s roster cut to one model after that first directory, the same socket is sent a directory whose logins offer that model alone, and the listener has still been asked for no host',
+    kept !== '' && modelsOf(quietListed, 'deepseek').length > 1 && secondRead !== undefined && quietOut.asked.length === 0,
+    JSON.stringify({ kept, first: modelsOf(quietListed, 'deepseek'), secondRead: secondRead === undefined ? null : { deepseek: modelsOf(secondRead, 'deepseek'), xai: modelsOf(secondRead, 'xai'), zai: modelsOf(secondRead, 'zai') }, asked: quietOut.asked }),
   )
   check('and no other daemon of this proof, nor a session of one, asked for a host beyond this computer', out.asked.length === 0, JSON.stringify(out.asked))
   await fixture.close()

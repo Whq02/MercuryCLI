@@ -4,11 +4,15 @@ import { isModelAllowed } from '../../models/catalogue/modelAllowlist.js'
 import { providerFamilyOfSetting } from '../../models/catalogue/modelTransition.js'
 import { PROVIDER_ID_SPACES } from '../../models/roads/idSpaces.js'
 import { buildProviderSnapshot } from '../../models/roads/modelRegistry.js'
+import { resolveOpenrouterAccount } from '../../models/roads/openrouter/openrouterAccounts.js'
+import { getCachedOpenrouterCatalogue } from '../../models/roads/openrouter/openrouterCatalogue.js'
 import { providerDisplayName } from '../../models/roads/routeLaw.js'
 import { readModelListFacts } from '../../models/roads/typedModelIds.js'
 import { isClaudeAISubscriber } from '../../models/sign-in/credentials/auth.js'
 import { refreshSignInReads } from '../session-seat/signInView.js'
 import type { Login, LoginId, Offered } from './wire/directory.ts'
+
+type Known = { readonly id: string; readonly name?: string }
 
 function settingOf(family: string, id: string): string | null {
   if (providerFamilyOfSetting(id) === family) return id
@@ -16,19 +20,28 @@ function settingOf(family: string, id: string): string | null {
   return prefix !== undefined && providerFamilyOfSetting(prefix + id) === family ? prefix + id : null
 }
 
+function listsRead(): Map<string, readonly Known[]> {
+  const read = new Map<string, readonly Known[]>(readModelListFacts().map(fact => [fact.family, (fact.list.kind === 'list' ? fact.list.ids : fact.typed).map(id => ({ id }))]))
+  const openrouter = resolveOpenrouterAccount()
+  const listed = openrouter ? getCachedOpenrouterCatalogue(openrouter.keySource) : null
+  if (listed !== null) read.set('openrouter', listed.models.map(model => ({ id: model.id })))
+  return read
+}
+
 export function loginsOfThisHome(): Login[] {
   refreshSignInReads()
-  const known = new Map<string, readonly string[]>(readModelListFacts().map(fact => [fact.family, fact.list.kind === 'list' ? fact.list.ids : fact.typed]))
-  const signedInWith = new Map<string, string>(buildProviderSnapshot().providers.map(provider => [provider.id, provider.description.account.kind]))
-  const bySignIn = (family: string): boolean => (family === 'anthropic' ? isClaudeAISubscriber() : ['chatgpt-login', 'provider-oauth'].includes(signedInWith.get(family) ?? ''))
+  const read = listsRead()
+  const described = new Map(buildProviderSnapshot().providers.map(provider => [provider.id as string, provider.description] as const))
+  const knownOf = (family: string): readonly Known[] => read.get(family) ?? (described.get(family)?.catalogue ?? []).map(entry => ({ id: entry.id, name: entry.displayLabel }))
+  const bySignIn = (family: string): boolean => (family === 'anthropic' ? isClaudeAISubscriber() : ['chatgpt-login', 'provider-oauth'].includes(described.get(family)?.account.kind ?? ''))
   return recentSignIns().map(signIn => ({
     id: signIn.family as LoginId,
     provider: providerDisplayName(signIn.family),
     by: bySignIn(signIn.family) ? 'oauth' : 'api_key',
     windows: [],
-    models: (known.get(signIn.family) ?? []).flatMap((id): Offered[] => {
+    models: knownOf(signIn.family).flatMap(({ id, name }): Offered[] => {
       const setting = settingOf(signIn.family, id)
-      return setting !== null && isModelAllowed(setting) ? [{ id: setting, name: renderModelName(setting) }] : []
+      return setting !== null && isModelAllowed(setting) ? [{ id: setting, name: name ?? renderModelName(setting) }] : []
     }),
   }))
 }
