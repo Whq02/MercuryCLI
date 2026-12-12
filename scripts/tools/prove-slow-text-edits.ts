@@ -343,5 +343,17 @@ const header = (path: string, read: ToolVerdict) => `file ${path} ${member(path,
   check('the byte-order mark stays on the file when the first row moves', disk(marked) === '\ufeffb\na\n', result?.said)
 }
 
+{
+  const code = 'function f(){\n}x()'
+  const source = file('shared.ts', code)
+  const separate = file('separate.ts', 'function f(){\n\u2028}\ng()')
+  const [, [answer, replaced]] = await toolVerdicts([
+    { calls: [load, read(source), read(separate)] },
+    { calls: rounds => [source, separate].map((path, i) => patch(`${header(path, rounds[0]![i + 1]!)}\nreplace-block 1\n| f()`)) },
+  ], patchSettings)
+  check('a block replacement requires its own lines', !!answer?.said.includes('patch rejected [block]') && disk(source) === code, answer?.said)
+  check('a block follows the same numbered rows as Read', !!replaced?.said.includes('lines 1-2') && disk(separate) === 'f()\ng()', replaced?.said)
+}
+
 console.log(`text edits: ${failures} failed`)
 process.exit(failures ? 1 : 0)

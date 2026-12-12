@@ -47,7 +47,12 @@ export function resolveBlockAt(filePath: string, content: string, line: number):
     }
   }
 
-  const lineOf = (pos: number): number => sourceFile.getLineAndCharacterOfPosition(pos).line + 1
+  let row = 1
+  const rows = sourceFile.getLineStarts().map(start => {
+    if (start > 0 && content[start - 1] === '\n') row++
+    return row
+  })
+  const lineOf = (pos: number): number => rows[sourceFile.getLineAndCharacterOfPosition(pos).line]!
 
   let found: { start: number; end: number; kind: string } | null = null
   const visit = (node: import('typescript').Node): void => {
@@ -78,6 +83,16 @@ export function resolveBlockAt(filePath: string, content: string, line: number):
       ok: false,
       code: 'single-line',
       reason: `the node at line ${line} (${hit.kind}) is single-line — use the explicit-line ops (replace ${line})`,
+    }
+  }
+  const before = content.slice(content.lastIndexOf('\n', hit.start - 1) + 1, hit.start)
+  const next = content.indexOf('\n', hit.end)
+  const after = content.slice(hit.end, next === -1 ? undefined : next)
+  if (before.trim() !== '' || after.trim() !== '') {
+    return {
+      ok: false,
+      code: 'no-block',
+      reason: `the node at line ${line} (${hit.kind}) shares a line with other text — use an exact edit instead`,
     }
   }
   return { ok: true, startLine, endLine, kindLabel: hit.kind }
