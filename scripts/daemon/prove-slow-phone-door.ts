@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { createDecipheriv, createECDH, createHmac, createPublicKey, randomBytes, randomUUID, verify } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import net from 'node:net'
@@ -30,6 +30,9 @@ const WAIT_MS = 30_000
 const FIRST_LINE = 'Read the home page and say what it holds.'
 const SECOND_LINE = 'Sum the week up in three lines.'
 const SERVE_ORIGIN = 'https://mac.tail.example'
+const CENSUS = join(import.meta.dir, '..', 'ui', 'fsCensusPreload.cjs')
+const CENSUS_WINDOW_MS = 10_000
+const PHONE_COMMAND = join(import.meta.dir, '..', '..', 'src', 'commands', 'phone', 'phone.ts')
 
 const KNOCK = `async (port, pairingPath, out) => {
 const fs = require('node:fs'), http = require('node:http')
@@ -279,6 +282,22 @@ async function awayChecks({origin,home,away,chat,session,setUp,act,check}: {
   check('off removes only the owned proxy', (await act('serve-off') as {state:string})?.state === 'off' && !existsSync(away.proxy))
 }
 
+type CensusWindow = { t: number; reason: string; top: Array<[string, number]> }
+
+async function idleWindow(census: string, pid: number, from: number): Promise<CensusWindow | undefined> {
+  const read = (): CensusWindow | undefined => {
+    const file = join(census, `census-${pid}.jsonl`)
+    if (!existsSync(file)) return undefined
+    const windows = readFileSync(file, 'utf8').split('\n').filter(line => line !== '').map(line => JSON.parse(line) as CensusWindow)
+    return windows.find(window => window.reason === 'tick' && window.t - CENSUS_WINDOW_MS >= from)
+  }
+  await untilAsync(() => read() !== undefined, Math.max(0, from - Date.now()) + 3 * CENSUS_WINDOW_MS, 250)
+  return read()
+}
+
+const doorsOwnReads = (window: CensusWindow | undefined): Array<[string, number]> =>
+  (window?.top ?? []).filter(([op]) => op.includes('/phone-door/') || (op.startsWith('statSync ') && (op.includes('/session-facts/') || op.includes('/session-asks/'))))
+
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'phone-door-')))
 const root = join(scratch, 'here')
 const home = join(root, 'home')
@@ -287,6 +306,7 @@ const notes = join(root, 'notes')
 const app = join(scratch, 'app')
 const knocker = join(scratch, 'knock.cjs')
 const knocked = join(scratch, 'knocked.json')
+const idlers: GateDaemon[] = []
 let daemon: GateDaemon | undefined
 let earlier: number | undefined
 const started = Date.now()
@@ -304,14 +324,38 @@ try {
     [
       { kind: 'tool_use', name: 'Bash', input: { command: `'${NODE}' '${knocker}' ${port} '${PAIRING_PATH}' '${knocked}'`, description: 'knock', timeout: 60_000 }, whenSaid: 'KNOCK-THE-DOOR' },
       { kind: 'text', text: 'done', whenBody: 'KNOCKED' },
-      ...Array.from({ length: 6 }, (): ScriptedTurn => ({ kind: 'text', text: 'ok' })),
+      ...Array.from({ length: 8 }, (): ScriptedTurn => ({ kind: 'text', text: 'ok' })),
     ],
     { jsonForNonStream: true },
   )
   const away = awayFixtures(scratch)
   const providers = { ANTHROPIC_API_KEY: FIXTURE_API_KEY, ANTHROPIC_BASE_URL: fixture.url, MERCURY_BOOT_PREFLIGHT: '0', ...away.env }
   daemon = await startGateDaemon(root, providers)
+  const census = join(scratch, 'census')
+  mkdirSync(census)
+  const idler = async (name: string, phoneSettings: Record<string, unknown>): Promise<GateDaemon & { pid: number }> => {
+    const at = join(scratch, name)
+    mkdirSync(join(at, 'work'), { recursive: true })
+    seedFirstRun(join(at, 'home'), [join(at, 'work')])
+    writeFileSync(join(at, 'home', 'settings.json'), JSON.stringify({ phone: phoneSettings }))
+    const made = await startGateDaemon(at, { ...providers, NODE_OPTIONS: `${away.env.NODE_OPTIONS} --require=${CENSUS}`, MERCURY_FS_CENSUS_DIR: census })
+    idlers.push(made)
+    return { ...made, pid: (JSON.parse(readFileSync(join(made.home, 'daemon', 'daemon.json'), 'utf8')) as { pid: number }).pid }
+  }
+  const [never, unattended] = await Promise.all([idler('never', {}), idler('unattended', { port: await freePort(), app })])
+  const neverIdleFrom = Date.now()
   const plane = (): { pid: number; controlSock: string } => JSON.parse(readFileSync(join(home, 'daemon', 'daemon.json'), 'utf8')) as { pid: number; controlSock: string }
+  const planePid = (): number | undefined => {
+    try {
+      return plane().pid
+    } catch {
+      return undefined
+    }
+  }
+  const typed = (word: string): string => {
+    const ran = spawnSync(process.execPath, ['-e', `const { call } = await import(${JSON.stringify(PHONE_COMMAND)}); const said = await call(${JSON.stringify(word)}); console.log(said.value)`], { env: { PATH: process.env.PATH, HOME: root, TMPDIR: process.env.TMPDIR, MERCURY_CONFIG_DIR: home }, encoding: 'utf8', timeout: 60_000 })
+    return ran.status === 0 ? ran.stdout.trim() : `exit ${ran.status}: ${ran.stderr.slice(-600)}`
+  }
   const verb = (frame: Record<string, unknown>, sock = plane().controlSock): Promise<DoorReply> => ask(sock, { proto: PROTO, auth: daemon!.key, ...frame }) as Promise<DoorReply>
   const door = (what: 'open' | 'close' | 'state'): Promise<DoorReply> => verb({ op: 'phone-door', do: what })
   const act = async (name: string, params: Record<string, unknown> = {}): Promise<unknown> => (await verb({ op: 'phone-door', do: 'act', name, params })).result
@@ -397,6 +441,10 @@ try {
     check('a door that ends says what each part left behind, and a part that throws or has not ended in three seconds is said not to have finished, never taken as done', JSON.stringify(left) === JSON.stringify(['THE FIRST PART LEFT THIS BEHIND', 'A part of the phone’s door did not finish closing.']), JSON.stringify(left))
   }
 
+  const lone = await ask(unattended.sock, { proto: PROTO, auth: unattended.key, op: 'sessionDispatch', clientMessageId: randomUUID(), workspaceDir: unattended.cwd, prompt: 'Say ok.', by: 'operator' })
+  const unattendedDoor = (await ask(unattended.sock, { proto: PROTO, auth: unattended.key, op: 'phone-door', do: 'open' })) as DoorReply
+  const unattendedIdleFrom = Date.now() + 2000
+
   console.log('§1 /phone’s verb: closed until it is opened, and it says what it lacks')
   check('a daemon that was never asked has its door closed, and nothing listens on the port', (await door('state')).door?.state === 'closed' && !(await listens(port)))
   const lacking = await door('open')
@@ -451,7 +499,8 @@ try {
   const watchedChat = chatsOf(listed?.directory)[0]
   if (watchedChat !== undefined) first.say({ kind: 'watch', chat: watchedChat.id, after: 0 })
   const watching = await first.heard('watching')
-  check('a watch of a listed chat is answered with that chat’s log and its head, never with gone', watchedChat !== undefined && watching?.chat === watchedChat.id && first.frames.some(frame => frame.kind === 'entry' && frame.chat === watchedChat.id) && !first.frames.some(frame => frame.kind === 'gone'), JSON.stringify(first.frames.map(frame => frame.kind)))
+  const logged = first.frames.slice(0, watching === undefined ? 0 : first.frames.indexOf(watching)).flatMap(frame => (frame.kind === 'entry' && frame.chat === watchedChat?.id ? [frame.n] : []))
+  check('a watch of a listed chat from its start is answered with that chat’s whole log, numbered from 1 to the head the door then names, never with gone', watchedChat !== undefined && watching?.chat === watchedChat.id && watching.head > 0 && logged.join() === Array.from({ length: watching.head }, (_, at) => at + 1).join() && !first.frames.some(frame => frame.kind === 'gone'), JSON.stringify({ head: watching?.head, logged, frames: first.frames.map(frame => frame.kind) }))
   const second = phone(origin)
   second.say(hello('life-1'))
   const again = await second.heard('welcome')
@@ -482,21 +531,29 @@ try {
   check('the same shell asks for the socket with the door’s own origin and is refused the same way', inside?.socket.status === 403 && inside.socket.body.includes('acts for the operator'), JSON.stringify(inside))
   check('while this proof, outside every session of that home, is still served', (await get(PAIRING_PATH)).status === 200)
 
-  console.log('§8 away from this computer: the private address, a second phone, a notice')
+  console.log('§8 away from this computer, with no phone connected: the private address, a second phone, a notice')
+  for (const made of phones) made.hangUp()
+  const alone = (await second.closed()).code !== 0
+  check('every phone is hung up before it, and the last socket is seen closed', alone)
   if (knockSession === undefined) check('the chat of the first line is listed', false)
   else await awayChecks({ origin, home, away, chat: knockSession.id, session: chatNameOf(knockSession.id)?.session ?? '', act, setUp, check })
 
   console.log('§9 the door goes with the plane: a newer daemon takes it over from one that still holds live sessions')
+  const held = phone(origin)
+  held.say(hello('life-9'))
+  check('a phone that connects after the door stood alone is welcomed and given the directory', (await held.heard('welcome')) !== undefined && (await held.heard('directory')) !== undefined)
   earlier = plane().pid
   const log = openSync(join(root, 'successor.log'), 'a')
   const successor = spawn(NODE, [nextBuild(root, DIST), 'daemon', 'run', daemon.cwd], { cwd: daemon.cwd, env: { ...daemon.env, MERCURY_DAEMON_HANDOVER_FROM: String(earlier) }, stdio: ['ignore', log, log], detached: true })
   successor.unref()
   const took = await untilAsync(() => plane().pid === successor.pid, WAIT_MS, 50)
   check('a daemon of a newer build takes the plane', took, readFileSync(join(root, 'successor.log'), 'utf8').slice(-600))
-  const dropped = await second.closed()
+  const dropped = await held.closed()
   check('the phone that was connected to the earlier daemon’s door is hung up', dropped.code !== 0, JSON.stringify(dropped))
   const handed = await untilAsync(async () => (await door('state')).door?.state === 'open', WAIT_MS, 100)
   check('the daemon that serves the plane holds the door within moments, while the earlier one still lives with its sessions', handed && alive(earlier), JSON.stringify({ state: await door('state'), earlierAlive: alive(earlier), log: readFileSync(join(root, 'successor.log'), 'utf8').slice(-600) }))
+  const stray = await verb({ op: 'phone-door', do: 'open' }, `${plane().controlSock}.${earlier}`)
+  check('asked to open it, the earlier daemon says the door goes with the daemon that serves the home, and opens nothing', stray.ok === false && (stray.error ?? '').includes('the phone’s door goes with it') && (await door('state')).door?.state === 'open', JSON.stringify(stray))
   const third = phone(origin)
   third.say(hello('life-3'))
   check('a phone is welcomed there in the epoch it knew', (await third.heard('welcome'))?.epoch === welcome?.epoch)
@@ -505,11 +562,18 @@ try {
   const reopened = await door('open')
   check('and /phone opens it again there', reopened.door?.state === 'open' && (await get('/')).status === 200, JSON.stringify(reopened))
 
-  console.log('§10 on is remembered; a phone unpaired is cut; off closes')
-  await verb({ op: 'shutdown' }, `${plane().controlSock}.${earlier}`)
-  await stopGateDaemon({ ...daemon, sock: plane().controlSock })
+  console.log('§10 the newer daemon gone, the door goes back with the plane')
+  const newer = plane().pid
+  await verb({ op: 'shutdown' })
+  const back = await untilAsync(() => planePid() === earlier && !alive(newer), WAIT_MS, 50)
+  check('the newer daemon gone, the earlier one serves the home again', back, JSON.stringify({ plane: planePid(), earlier, newerAlive: alive(newer) }))
+  const backOpen = back && (await untilAsync(async () => (await door('state')).door?.state === 'open' && (await listens(port)), WAIT_MS, 100))
+  check('and opens the door by itself, because the door is still on', backOpen, back ? JSON.stringify(await door('state')) : 'the earlier daemon did not take the plane back')
+
+  console.log('§11 on is remembered; a phone unpaired is cut; off closes')
+  await stopGateDaemon({ ...daemon, sock: back ? plane().controlSock : `${daemon.sock}.${earlier}` })
   daemon = undefined
-  check('both daemons gone, the port is closed', (await untilAsync(async () => !alive(earlier!) && !(await listens(port)), WAIT_MS, 50)))
+  check('that daemon gone, the port is closed', (await untilAsync(async () => !alive(earlier!) && !(await listens(port)), WAIT_MS, 50)))
   earlier = undefined
   daemon = await startGateDaemon(root, providers)
   check('a daemon started again on that home opens the door by itself, serving the same copy', (await untilAsync(() => listens(port), WAIT_MS, 50)) && (await get('/')).bytes.toString().includes('second build'))
@@ -520,6 +584,24 @@ try {
   check('a phone unpaired by the operator is hung up at once, and its cookie opens nothing more', unpairing?.removed === true && (await returned.closed()).code !== 0 && (await get(PAIRING_PATH)).status === 401 && (await phone(origin).refused()).status === 401, JSON.stringify(unpairing))
   const shut = await door('close')
   check('/phone off closes it: the verb answers closed and nothing listens', shut.door?.state === 'closed' && (await untilAsync(async () => !(await listens(port)), WAIT_MS, 50)), JSON.stringify(shut))
+
+  console.log('§12 /phone off typed while the daemon cannot be reached')
+  const onAgain = await door('open')
+  const last = plane().pid
+  await stopGateDaemon({ ...daemon, sock: plane().controlSock })
+  daemon = undefined
+  const stopped = await untilAsync(async () => !alive(last) && !(await listens(port)), WAIT_MS, 50)
+  const typedOff = typed('off')
+  check('with no daemon running it says closed, having turned the door off in its record itself', onAgain.door?.state === 'open' && stopped && typedOff === 'The phone’s door is closed.', JSON.stringify({ onAgain, stopped, typedOff }))
+  daemon = await startGateDaemon(root, providers)
+  const openedAgain = await untilAsync(() => listens(port), 1500, 50)
+  check('so the daemon that starts next leaves the door closed', !openedAgain && (await door('state')).door?.state === 'closed', JSON.stringify({ openedAgain, state: await door('state') }))
+
+  console.log('§13 a door costs nothing while nobody uses it: the daemon’s own file operations over ten idle seconds')
+  const neverWindow = await idleWindow(census, never.pid, neverIdleFrom)
+  check('a daemon of a home that never asked for a door reads nothing of a door while it idles', neverWindow !== undefined && doorsOwnReads(neverWindow).length === 0, neverWindow === undefined ? 'no idle window was read' : JSON.stringify(doorsOwnReads(neverWindow)))
+  const unattendedWindow = await idleWindow(census, unattended.pid, unattendedIdleFrom)
+  check('a daemon whose door is open with one chat listed and no phone connected reads neither the door’s record nor the chat’s files while it idles', lone.ok === true && unattendedDoor.door?.state === 'open' && unattendedWindow !== undefined && doorsOwnReads(unattendedWindow).length === 0, unattendedWindow === undefined ? JSON.stringify({ lone, unattendedDoor }) : JSON.stringify(doorsOwnReads(unattendedWindow)))
   await fixture.close()
 } finally {
   for (const made of phones) made.hangUp()
@@ -528,6 +610,7 @@ try {
     if (earlier !== undefined) await ask(`${sock}.${earlier}`, { op: 'shutdown', proto: PROTO, auth: daemon.key })
     await stopGateDaemon({ ...daemon, sock })
   }
+  for (const idle of idlers) await stopGateDaemon(idle)
   removeScratch(scratch)
 }
 

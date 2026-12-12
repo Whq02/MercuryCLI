@@ -1,10 +1,12 @@
 import { createHash } from 'node:crypto'
-import { statSync } from 'node:fs'
-import { basename, dirname, join } from 'node:path'
+import { type FSWatcher, statSync, watch as watchPlace } from 'node:fs'
+import { basename, dirname } from 'node:path'
 import {
   readSessionAsks,
   readSessionFacts,
+  sessionAsksDir,
   sessionAsksPath,
+  sessionFactsDir,
   sessionFactsPath,
   type SessionAsksV1,
   type SessionFactsV1,
@@ -12,12 +14,13 @@ import {
 import { providerFamilyOfSetting } from '../../models/catalogue/modelTransition.js'
 import { errorMessage } from '../../platform/errors/errors.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
-import { startInterval, stopInterval } from '../../platform/async/timers.js'
+import { startInterval, startTimeout, stopInterval, stopTimeout } from '../../platform/async/timers.js'
 import { headBriefLabel } from '../../screen/concourse-model/olderChats.js'
 import { sessionTitleOf } from '../../screen/concourse-model/sessionNaming.js'
 import { workerTranscriptPath } from '../../screen/concourse-model/workerTranscript.js'
 import type { ConcourseWorkerRecordV1 } from '../concourse-workers/record.js'
-import { readSessionWorkers } from '../concourse-workers/store.js'
+import { concourseWorkersPath, readSessionWorkers } from '../concourse-workers/store.js'
+import { ensureDirInDaemonHome } from '../control/daemonHome.js'
 import { type ChatLogs, type ChatName, type ChatPlace, chatIdOf, type LiveAsk, liveAskOf, type ServedProfile } from './seam.ts'
 import {
   type Activity,
@@ -37,7 +40,8 @@ import {
 } from './wire/directory.ts'
 import type { MachineFrame } from './wire/frames.ts'
 
-const BEAT_MS = 400
+const LOOKS_AFTER_MS = 250
+const LOOKS_ANYWAY_EVERY_MS = 10_000
 const SUMMARY_CHARS = 80
 const TITLE_CHARS = 48
 const PROJECT_CONFIG_FOLDER = '.mercury'
@@ -69,6 +73,7 @@ export type DoorDirectory = {
   chatLogs(logs: ChatLogs): void
   chatChanged(): void
   loginsChanged(): void
+  attended(phones: number): void
   start(): void
   stop(): void
 }
@@ -152,8 +157,11 @@ export function doorDirectory(needs: DirectoryNeeds): DoorDirectory {
   let body = ''
   let rev = 0
   let primed = false
-  let stale = true
-  let beat: ReturnType<typeof startInterval> | null = null
+  let running = false
+  let asksWatch: FSWatcher | null = null
+  let attendedWatches: FSWatcher[] = []
+  let floor: ReturnType<typeof startInterval> | null = null
+  let soon: ReturnType<typeof startTimeout> | null = null
 
   const fresh = <T>(path: string, read: () => T | null): T | null => {
     let key = 'absent'
@@ -219,7 +227,6 @@ export function doorDirectory(needs: DirectoryNeeds): DoorDirectory {
   }
 
   const settle = (): void => {
-    stale = false
     const chats = listed()
     const next = new Map(chats.map(chat => [chat.id, chat] as const))
     const built = JSON.stringify(directoryOf(chats))
@@ -250,31 +257,43 @@ export function doorDirectory(needs: DirectoryNeeds): DoorDirectory {
 
   const frameOf = (): MachineFrame => ({ kind: 'directory', directory: { rev, ...(JSON.parse(body) as Omit<Directory, 'rev'>) } })
 
-  const watched = (): string => {
-    const paths = [join(dir, 'concourse-workers.json'), ...[...sent.values()].flatMap(chat => [sessionFactsPath(chat.record.sessionId, dir), sessionAsksPath(chat.record.sessionId, dir)])]
-    return paths
-      .map(path => {
-        try {
-          const found = statSync(path)
-          return `${found.mtimeMs}:${found.size}:${found.ino}`
-        } catch {
-          return 'absent'
-        }
-      })
-      .join(' ')
-  }
-
-  let watchedKey = ''
-
-  const tick = (): void => {
-    const key = watched()
-    if (key === watchedKey && !stale) return
-    watchedKey = key
+  const look = (): void => {
     try {
       settle()
     } catch (error) {
       logForDebugging(`[phone-door] the directory could not be built: ${errorMessage(error)}`, { level: 'error' })
     }
+  }
+
+  const lookSoon = (): void => {
+    if (!running || soon !== null) return
+    soon = startTimeout(() => {
+      soon = null
+      look()
+    }, LOOKS_AFTER_MS)
+    soon.unref?.()
+  }
+
+  const watching = (place: string, only: string | null): FSWatcher | null => {
+    try {
+      const watch = watchPlace(place, (_event, name) => {
+        if (only === null || name === null || name === only) lookSoon()
+      })
+      watch.on('error', error => logForDebugging(`[phone-door] the watch on ${place} failed: ${errorMessage(error)}`, { level: 'warn' }))
+      watch.unref()
+      return watch
+    } catch (error) {
+      logForDebugging(`[phone-door] ${place} could not be watched, so a change there is seen only at the next look: ${errorMessage(error)}`, { level: 'warn' })
+      return null
+    }
+  }
+
+  const watchingFolder = (folder: string): FSWatcher | null => (ensureDirInDaemonHome('the phone’s door', folder, dir) ? watching(folder, null) : null)
+
+  const unattended = (): void => {
+    if (floor !== null) stopInterval(floor)
+    floor = null
+    for (const watch of attendedWatches.splice(0)) watch.close()
   }
 
   return {
@@ -286,23 +305,35 @@ export function doorDirectory(needs: DirectoryNeeds): DoorDirectory {
     onChatLeft: heard => void leftHeard.push(heard),
     chatLogs(given) {
       logs = given
-      stale = true
+      if (floor !== null) lookSoon()
     },
     chatChanged() {
-      stale = true
+      if (floor !== null) lookSoon()
     },
     loginsChanged() {
-      stale = true
+      if (floor !== null) lookSoon()
+    },
+    attended(phones) {
+      if (!running) return
+      if (phones === 0) return unattended()
+      if (floor !== null) return
+      look()
+      attendedWatches = [watching(dir, basename(concourseWorkersPath(dir))), watchingFolder(sessionFactsDir(dir))].filter(watch => watch !== null)
+      floor = startInterval(look, LOOKS_ANYWAY_EVERY_MS)
+      floor.unref?.()
     },
     start() {
+      running = true
       settle()
-      watchedKey = watched()
-      beat = startInterval(tick, BEAT_MS)
-      beat.unref?.()
+      asksWatch = watchingFolder(sessionAsksDir(dir))
     },
     stop() {
-      if (beat !== null) stopInterval(beat)
-      beat = null
+      running = false
+      unattended()
+      asksWatch?.close()
+      asksWatch = null
+      if (soon !== null) stopTimeout(soon)
+      soon = null
     },
   }
 }

@@ -5,8 +5,9 @@ import { errorMessage } from '../../platform/errors/errors.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { doorDirectory } from './directory.ts'
 import type { Judge } from './fence.ts'
-import { DOOR_HOST, openListener } from './listener.ts'
+import { openListener } from './listener.ts'
 import { doorMachine } from './machine.ts'
+import { DOOR_HOST } from './place.ts'
 import { DOOR_PATH, doorRequests } from './requests.ts'
 import type { ChatLogs, Door, DoorEnd, DoorPart, OperatorAct, ServedProfile } from './seam.ts'
 import type { Login } from './wire/directory.ts'
@@ -57,6 +58,7 @@ export async function openPhoneDoor(needs: PhoneDoorNeeds): Promise<PhoneDoor> {
   const machine = doorMachine({
     epoch: () => `${needs.id}.${logs?.version ?? '0'}`,
     directory: () => directory.frame(),
+    attended: phones => directory.attended(phones),
   })
   const directory = doorDirectory({
     profile: needs.profile,

@@ -26,6 +26,7 @@ type Phone = {
 type MachineNeeds = {
   readonly epoch: () => string
   readonly directory: () => MachineFrame
+  readonly attended: (phones: number) => void
 }
 
 export type Machine = {
@@ -50,16 +51,20 @@ export function doorMachine(needs: MachineNeeds): Machine {
   const phones = new Set<Phone>()
   const handlers = new Map<HeardKind, (from: Connection, frame: Heard) => void>()
 
+  const greetedPhones = (): number => [...phones].filter(phone => phone.greeted !== null).length
+
   const leave = (phone: Phone): void => {
     const greeted = phone.greeted
+    if (greeted === null) return
     phone.greeted = null
-    for (const closer of greeted?.closers.splice(0) ?? []) {
+    for (const closer of greeted.closers.splice(0)) {
       try {
         closer()
       } catch (error) {
         logForDebugging(`[phone-door] a part failed as a phone left: ${errorMessage(error)}`, { level: 'warn' })
       }
     }
+    needs.attended(greetedPhones())
   }
 
   const drop = (phone: Phone): void => {
@@ -82,6 +87,7 @@ export function doorMachine(needs: MachineNeeds): Machine {
     }
     if (phone.greeted === null || phone.greeted.connection.device !== device || phone.greeted.connection.life !== life) {
       leave(phone)
+      needs.attended(greetedPhones() + 1)
       const closers: Array<() => void> = []
       phone.greeted = {
         closers,

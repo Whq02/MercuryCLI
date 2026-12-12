@@ -4,9 +4,7 @@ import type { Duplex } from 'node:stream'
 import { errorMessage } from '../../platform/errors/errors.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import type { Admitted, Judge, Judged } from './fence.ts'
-
-export const DOOR_HOST = '127.0.0.1'
-export const PHONE_DOOR_PORT = 4126
+import { DOOR_HOST } from './place.ts'
 
 const REFUSED_LINGER_MS = 2000
 const JUDGED_AT_ONCE = 4
