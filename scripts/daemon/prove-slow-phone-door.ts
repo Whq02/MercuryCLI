@@ -503,11 +503,11 @@ async function chatChecks({ origin, home, talk, free, forked, line, control, che
       if (ask !== undefined) glass.say({ kind: 'answer', op, chat, ask, answer: given })
     }
     const operatorAnswers = (ask: string | undefined, allow: boolean): Promise<{ outcome?: string; detail?: string }> => control({ op: 'sessionControl', action: 'answer-permission', sessionId: session, by: 'operator', requestId: ask ?? '', allow })
-    const refusedAnswer = (ask: string | undefined, given: Record<string, unknown>): Promise<{ code: number; words: string }> => {
-      const other = phone(origin)
-      other.say(hello(`life-${randomUUID()}`))
-      other.say({ kind: 'answer', op: randomUUID(), chat, ask: ask ?? '', answer: given })
-      return other.closed()
+    const refusedAnswer = async (ask: string | undefined, given: Record<string, unknown>): Promise<string> => {
+      const op = randomUUID()
+      answer(op, ask, given)
+      const told = await receipt(op)
+      return told?.receipt.to === 'not_answered' ? told.receipt.words : `not refused: ${JSON.stringify(told?.receipt)}`
     }
     const modeOf = (of: string): string | undefined => {
       const file = join(home, 'daemon', 'session-facts', `${of}.json`)
@@ -545,8 +545,8 @@ async function chatChecks({ origin, home, talk, free, forked, line, control, che
     const swapped = await refusedAnswer(ask1?.id, { outcome: 'allow', input: { file_path: heldFile(talk, 'swapped'), content: 'not what was shown\n' } })
     const invented = await refusedAnswer(ask1?.id, { outcome: 'allow', rules: [{ type: 'addRules', rules: [{ toolName: 'Bash' }], behavior: 'allow', destination: 'userSettings' }] })
     check(
-      'an allow that carries another input, or a rule the ask did not suggest, is refused with the words: the ask still stands and nothing is written',
-      swapped.code === 1003 && swapped.words.includes('carries no input') && invented.code === 1003 && invented.words.includes('only the rules the ask itself suggested') && standing().includes(ask1?.id ?? '') && !existsSync(heldFile(talk, 'one')) && !existsSync(heldFile(talk, 'swapped')),
+      'an allow that carries another input, or a rule the ask did not suggest, comes back not answered with the words, on the socket that sent it: the ask still stands and nothing is written',
+      swapped.includes('carries no input') && invented.includes('only the rules the ask itself suggested') && standing().includes(ask1?.id ?? '') && !existsSync(heldFile(talk, 'one')) && !existsSync(heldFile(talk, 'swapped')),
       JSON.stringify({ swapped, invented, standing: standing() }),
     )
     const answer1 = randomUUID()
@@ -587,8 +587,8 @@ async function chatChecks({ origin, home, talk, free, forked, line, control, che
     const reported = await logged(entry => entry.is === 'row' && entry.row.type === 'tool_result' && entry.row.call_id === askQ?.request.tool_use_id, fromQ)
     const choseQ = await text('CHOSE-SQLITE', fromQ)
     check(
-      'a question with choices stands on the phone with its options; an answer under a key that is no question of it is refused, and the answer under its own question is taken and reported by the tool',
-      askQ?.request.tool_name === 'AskUserQuestion' && JSON.stringify(askQ.request.input) === JSON.stringify(QUESTION) && strayKey.code === 1003 && strayKey.words.includes('a question that was not asked') && takenQ?.receipt.to === 'answer' && takenQ.receipt.taken === true && reported?.entry.is === 'row' && reported.entry.row.type === 'tool_result' && reported.entry.row.status === 'ok' && reported.entry.row.output.includes('"Which database?" -> "SQLite"') && choseQ !== undefined,
+      'a question with choices stands on the phone with its options; an answer under a key that is no question of it comes back not answered, and the answer under its own question, sent next on the same socket, is taken and reported by the tool',
+      askQ?.request.tool_name === 'AskUserQuestion' && JSON.stringify(askQ.request.input) === JSON.stringify(QUESTION) && strayKey.includes('a question that was not asked') && takenQ?.receipt.to === 'answer' && takenQ.receipt.taken === true && reported?.entry.is === 'row' && reported.entry.row.type === 'tool_result' && reported.entry.row.status === 'ok' && reported.entry.row.output.includes('"Which database?" -> "SQLite"') && choseQ !== undefined,
       JSON.stringify({ askQ, strayKey, takenQ, reported }),
     )
 
@@ -604,8 +604,8 @@ async function chatChecks({ origin, home, talk, free, forked, line, control, che
     const building = await text('BUILDING', fromP)
     const modeMoved = await untilAsync(() => modeOf(session) === 'default', WAIT_MS, 50)
     check(
-      'a plan to approve stands on the phone; a bare allow is refused and the session stays in Apollo; allowed to build and ask first, it leaves Apollo for the default mode as the terminal’s card moves it',
-      planning.outcome === 'applied' && askP?.request.tool_name === 'ApolloReview' && bare.code === 1003 && bare.words.includes('names its decision') && modeHeld === 'apollo' && takenP?.receipt.to === 'answer' && takenP.receipt.taken === true && building !== undefined && modeMoved,
+      'a plan to approve stands on the phone; a bare allow comes back not answered and the session stays in Apollo; allowed to build and ask first, it leaves Apollo for the default mode as the terminal’s card moves it',
+      planning.outcome === 'applied' && askP?.request.tool_name === 'ApolloReview' && bare.includes('names its decision') && modeHeld === 'apollo' && takenP?.receipt.to === 'answer' && takenP.receipt.taken === true && building !== undefined && modeMoved,
       JSON.stringify({ planning, askP, bare, modeHeld, takenP, mode: modeOf(session) }),
     )
 

@@ -680,7 +680,8 @@ try {
     if (reply !== undefined) replies.push(reply)
     await acts.answer(actor.phone, { kind: 'answer', op, chat: ASKED, ask: ask as LiveAsk['id'], answer: answer as never })
     const receipt = actor.frames[before.frames]
-    return { sent: sent[before.sent] ?? null, refused: actor.refused[before.refused] ?? null, receipt: receipt?.kind === 'receipt' ? receipt.receipt : null }
+    const told = receipt?.kind === 'receipt' && receipt.op === op && actor.refused.length === before.refused ? receipt.receipt : null
+    return { sent: sent[before.sent] ?? null, refused: told?.to === 'not_answered' ? told.words : null, receipt: told }
   }
   const APPLIED = { ok: true, op: 'sessionControl', outcome: 'applied', detail: 'allowed Write for concourse-w1' }
   const asAnswer = (op: string, ask: string, allow: boolean, answer: Record<string, unknown>): string => j({ op: 'sessionControl', action: 'answer-permission', sessionId: ASKING, by: 'phone:actor', requestId: ask, allow, answer, clientOpId: asOnce(op) })
@@ -690,7 +691,7 @@ try {
   const laterAnswer = await answers('a-2', 'ask-9', { outcome: 'deny', message: 'not that file', stop: true }, { ok: true, op: 'sessionControl', outcome: 'refused', detail: 'unknown or already-answered permission request' })
   check('an answer that comes after the ask was settled is told not taken, and a refusal carries its words and its stop', j(laterAnswer.sent) === asAnswer('a-2', 'ask-9', false, { feedback: 'not that file', interrupt: true }) && j(laterAnswer.receipt) === j({ to: 'answer', taken: false }), j(laterAnswer))
   const unreadAnswer = await answers('a-3', 'ask-9', { outcome: 'allow', rules: 'all of them' })
-  check('an answer the session would not read is refused with the words, and nothing is sent', unreadAnswer.sent === null && unreadAnswer.refused?.startsWith('an answer Mercury does not take: rules') === true, j(unreadAnswer))
+  check('an answer the session would not read comes back not answered, with the words, under its own op: the socket stays up and nothing is sent', unreadAnswer.sent === null && unreadAnswer.refused?.startsWith('an answer Mercury does not take: rules') === true, j(unreadAnswer))
   const goneAnswer = await answers('a-4', 'ask-0', { outcome: 'allow' })
   check('an answer to an ask that does not stand is told not taken, and nothing is sent', goneAnswer.sent === null && goneAnswer.refused === null && j(goneAnswer.receipt) === j({ to: 'answer', taken: false }), j(goneAnswer))
 

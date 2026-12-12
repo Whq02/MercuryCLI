@@ -143,12 +143,12 @@ export function createActs(door: Pick<Door, 'place' | 'profile' | 'workspaceOf' 
       const reached = reach(frame.chat)
       if (reached === null) return receipt(from, frame.op, NO_SUCH_CHAT)
       const checked = checkResult(SESSION_VERBS.answerAsk.runner.name, frame.answer)
-      if (!checked.ok) return from.refuse(`an answer Mercury does not take: ${issueWords(checked.issues)}`)
+      if (!checked.ok) return receipt(from, frame.op, { to: 'not_answered', words: `an answer Mercury does not take: ${issueWords(checked.issues)}` })
       const requestId = requestIdOf(frame.ask)
       const asked = readSessionAsks(reached.name.session, reached.profile.daemonDir)?.asks.find(standing => standing.requestId === requestId)
       if (asked === undefined) return receipt(from, frame.op, { to: 'answer', taken: false })
       const built = answerFor(asked, checked.value)
-      if (!built.ok) return from.refuse(built.words)
+      if (!built.ok) return receipt(from, frame.op, { to: 'not_answered', words: built.words })
       const reply = await reached.profile.rpc(
         { op: CONTROL, action: SESSION_VERBS.answerAsk.daemon.action, sessionId: reached.name.session, by: by(from), requestId, allow: checked.value.outcome === 'allow', answer: built.answer, clientOpId: once(from, frame.op) },
         { timeoutMs: ACT_WITHIN_MS },
