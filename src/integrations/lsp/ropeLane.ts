@@ -17,14 +17,15 @@ const root = join(dirname(fileURLToPath(import.meta.url)), 'vendor', 'rope')
 const wheelList = join(root, 'wheels.json')
 const point = z.object({ line: z.number().int().nonnegative(), character: z.number().int().nonnegative() })
 const edit = z.object({ range: z.object({ start: point, end: point }), newText: z.string() })
-const reply = z.union([z.object({ error: z.string() }), z.object({ missing: z.string() }), z.object({ changes: z.record(z.string(), z.array(edit)) })])
+const reply = z.union([z.object({ error: z.string() }), z.object({ missing: z.string(), pip: z.boolean() }), z.object({ changes: z.record(z.string(), z.array(edit)) })])
 
 type RopeRequest = { operation: string; file: string; target?: string; range: LspRangeLike; name?: string; value?: string }
 
-function ropeMissing(requirement: string, command: string, kind: PythonEnvKind | 'pack'): string {
+function ropeMissing(requirement: string, pip: boolean, command: string, kind: PythonEnvKind | 'pack'): string {
   if (kind === 'pack') return 'Rope did not load from the optional Rope pack; rebuild it or use an installed Rope'
   if (kind === 'bundled') return `Rope is not available to the Python Mercury ships, which cannot install packages. Install Python 3, then install ${requirement} into it`
   const program = toPosixSeparators(command)
+  if (!pip) return `Rope is not available to ${program}, the Python Mercury ran for this project, which has no pip. Install pip into it, then install ${requirement} there`
   const runnable = /^[\w./:+=@~-]+$/.test(program) ? program : process.platform === 'win32' ? `& '${escapeForPowershellSingleQuotes(program)}'` : `'${program.replaceAll("'", "'\\''")}'`
   return `Rope is not available to ${program}, the Python Mercury ran for this project. Install it there: ${runnable} -m pip install ${requirement}`
 }
@@ -60,7 +61,7 @@ export async function ropeChanges(cwd: string, folder: string, request: RopeRequ
     child.stdin?.end(JSON.stringify(request))
   })
   const result = reply.parse(JSON.parse(stdout))
-  if ('missing' in result) throw new Error(ropeMissing(result.missing, command, kind))
+  if ('missing' in result) throw new Error(ropeMissing(result.missing, result.pip, command, kind))
   if ('error' in result) throw new Error(result.error.replaceAll(folder, '.'))
   return result.changes
 }
