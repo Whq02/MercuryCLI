@@ -47,7 +47,7 @@ function barLines(messages: readonly Message[]): CompanionLine[] {
 
 function turnStartedHere(messages: readonly Message[]): boolean {
   const last = messages.findLast(isHumanTurn)
-  return last !== undefined && hisLine(last) && getFocusedSessionConnector().tookFromHere(last.uuid)
+  return last !== undefined && getFocusedSessionConnector().tookFromHere(last.uuid)
 }
 
 function computerCalls(messages: readonly Message[]): Set<string> {
