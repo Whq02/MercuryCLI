@@ -30,15 +30,18 @@ function hisLine(message: Message): message is UserMessage {
   return isHumanTurn(message) && (message.origin === undefined || message.origin.kind === 'human')
 }
 
-function barLines(messages: readonly Message[]): CompanionLine[] {
+function barLines(messages: readonly Message[], session: EngineConnectorV1): CompanionLine[] {
   const lines: CompanionLine[] = []
+  let turn: CompanionLine[] = []
   for (let i = messages.length - 1; i >= 0 && lines.length < BAR_LINES; i--) {
     const message = messages[i]!
     const text = message.type === 'assistant' ? getAssistantMessageText(message) : hisLine(message) ? getUserMessageText(message) : null
-    if (text === null || text.trim() === '') continue
-    lines.push({ mine: message.type !== 'assistant', text: text.trim() })
+    if (text !== null && text.trim() !== '') turn.push({ mine: message.type !== 'assistant', text: text.trim() })
+    if (!isHumanTurn(message)) continue
+    if (session.tookFromHere(message.uuid)) lines.push(...turn)
+    turn = []
   }
-  return lines.reverse()
+  return lines.slice(0, BAR_LINES).reverse()
 }
 
 function turnStartedHere(messages: readonly Message[], session: EngineConnectorV1): boolean {
@@ -74,35 +77,25 @@ function actPoints(messages: readonly Message[], seen: Set<string>): DesktopPoin
 export class ComputerPilot {
   private host: CompanionHost | null = null
   private offered = false
+  private held = false
   private driving = false
   private messages: readonly Message[] = []
+  private ended = false
   private readonly pointsSeen = new Set<string>()
 
   constructor(private readonly needs: ComputerPilotNeeds) {}
 
   claimed(driving: boolean): void {
-    if (driving === this.driving) return
     this.driving = driving
-    if (!driving) {
-      this.host?.hold(false)
-      return
-    }
-    if (!turnStartedHere(this.messages, this.needs.session)) return
-    const answer = companionAnswer(this.needs.id)
-    if (answer !== null) {
-      if (companionOn(this.needs.id)) this.open()
-      return
-    }
-    if (this.offered || this.needs.screen() === null) return
-    this.offered = true
-    this.needs.offer(add => this.answered(add))
+    this.settle()
   }
 
   saw(messages: readonly Message[]): void {
     this.messages = messages
+    this.settle()
     const host = this.host
     if (host === null) return
-    host.setLines(barLines(messages))
+    host.setLines(barLines(messages, this.needs.session))
     for (const point of actPoints(messages, this.pointsSeen)) host.workAt(point)
   }
 
@@ -115,7 +108,34 @@ export class ComputerPilot {
   }
 
   dispose(): void {
+    this.ended = true
     this.drop()
+  }
+
+  private wanted(): boolean {
+    return !this.ended && this.driving && turnStartedHere(this.messages, this.needs.session)
+  }
+
+  private settle(): void {
+    const wanted = this.wanted()
+    if (wanted === this.held) return
+    this.held = wanted
+    if (!wanted) {
+      this.host?.hold(false)
+      return
+    }
+    if (this.host !== null) {
+      this.host.hold(true)
+      return
+    }
+    const answer = companionAnswer(this.needs.id)
+    if (answer !== null) {
+      if (companionOn(this.needs.id)) this.open()
+      return
+    }
+    if (this.offered || this.needs.screen() === null) return
+    this.offered = true
+    this.needs.offer(add => this.answered(add))
   }
 
   private answered(add: boolean): void {
@@ -131,7 +151,7 @@ export class ComputerPilot {
       return
     }
     this.say(COMPUTER_PILOT_ANSWERS.added, 'info')
-    if (this.driving) this.open()
+    if (this.wanted()) this.open()
   }
 
   private open(): void {
@@ -147,7 +167,7 @@ export class ComputerPilot {
         shortcut: () => companionShortcut(id),
         keepRest: rest => keepCompanionRest(id, rest),
       })
-      this.host.setLines(barLines(this.messages))
+      this.host.setLines(barLines(this.messages, session))
       actPoints(this.messages, this.pointsSeen)
     }
     this.host.hold(true)

@@ -23,10 +23,10 @@ const { CompanionHost, COMPANION_REFUSALS } = await import('../../src/integratio
 const { checkMark } = await import('../../src/integrations/desktop/companionProof.ts')
 const { COMPANION_MARK } = await import('../../src/integrations/desktop/companionWire.ts')
 const { encodePng } = await import('../../src/platform/images/imageProcessorJs.ts')
-const { ComputerPilot } = await import('../../src/screen/chat/computerPilot.ts')
+const { ComputerPilot, COMPUTER_PILOT_ANSWERS } = await import('../../src/screen/chat/computerPilot.ts')
 const { computerCompanionId, keepCompanionAnswer, switchCompanion } = await import('../../src/integrations/desktop/companionData.ts')
 const { setFocusedSessionConnector } = await import('../../src/engine/connector/focusedConnector.ts')
-const { createUserMessage } = await import('../../src/engine/message-shapes/factories.ts')
+const { createAssistantMessage, createUserMessage } = await import('../../src/engine/message-shapes/factories.ts')
 
 let failures = 0
 let checks = 0
@@ -256,6 +256,8 @@ console.log('the screen companion host, across the orders of its events')
 const companionId = computerCompanionId()
 if (companionId === null) throw new Error('no bundled companion for computer use in this build')
 const human = (uuid: string, text: string): Message => createUserMessage({ uuid, content: text })
+const reply = (text: string): Message => createAssistantMessage({ content: text })
+const linesTold = (bar: Bar): string[] => bar.frames().flatMap(f => (f.in === 'lines' ? [JSON.stringify(f.frame?.items)] : []))
 
 function pilotOf(seat: Seat, bar: Bar): { pilot: InstanceType<typeof ComputerPilot>; offers: Array<(add: boolean) => void> } {
   const offers: Array<(add: boolean) => void> = []
@@ -280,8 +282,55 @@ const seatNamed = (name: string): Seat => {
 }
 
 console.log('\nthe window\'s pilot, across the orders of its events')
+{
+  const a = seatNamed('offer-a')
+  setFocusedSessionConnector(a.session)
+  const bar = barOf('stale-offer', 'normal')
+  const { pilot, offers } = pilotOf(a, bar)
+  a.took.add('local-1')
+  const local = [human('local-1', 'move the layer'), reply('Moving the layer.')]
+  pilot.saw(local)
+  pilot.claimed(true)
+  check('his own turn holding the screen offers the bar once', offers.length === 1, `offers ${offers.length}`)
+  pilot.claimed(false)
+  const outside = [...local, human('outside-1', 'Outside second'), reply('Outside work.')]
+  pilot.saw(outside)
+  pilot.claimed(true)
+  offers[0]!(true)
+  await settle(400)
+  check('the offer left unanswered, answered yes while a turn begun elsewhere holds the screen: his yes is kept and no bar starts for that turn', bar.frames().length === 0 && a.rows.includes(COMPUTER_PILOT_ANSWERS.added), JSON.stringify({ frames: bar.frames().map(f => f.in ?? `started ${f.started}`), rows: a.rows }))
+  a.took.add('local-2')
+  pilot.saw([...outside, human('local-2', 'again from here')])
+  await until(() => linesTold(bar).length > 0)
+  check('and the next turn he begins here while the screen is held starts it', bar.frames().some(f => f.started !== undefined) && linesTold(bar).length > 0, JSON.stringify(bar.frames().map(f => f.in ?? `started ${f.started}`)))
+  pilot.dispose()
+}
 keepCompanionAnswer(companionId, 'added')
 if (switchCompanion(companionId, true) !== null) throw new Error('the companion could not be switched on in the scratch home')
+for (const early of [false, true]) {
+  const a = seatNamed(`grace-${early}`)
+  setFocusedSessionConnector(a.session)
+  const bar = barOf(`grace-${early}`, 'normal')
+  const { pilot } = pilotOf(a, bar)
+  a.took.add('local-1')
+  const local = [human('local-1', 'move the layer'), reply('Moving the layer.')]
+  pilot.saw(local)
+  pilot.claimed(true)
+  if (!early) await until(() => bar.frames().some(f => f.in === 'show'))
+  pilot.claimed(false)
+  if (!early) await until(() => bar.frames().some(f => f.in === 'held'))
+  pilot.saw([...local, human('outside-1', 'Outside second'), reply('Outside work.')])
+  pilot.claimed(true)
+  await until(() => bar.frames().some(f => f.in === 'show'))
+  await settle(300)
+  const outsideTold = linesTold(bar).filter(items => items.includes('Outside'))
+  const heldAgain = bar.frames().filter(f => f.in === 'held').some(f => f.frame?.active === true)
+  check(early
+    ? 'his bar let go while its check still runs, then a turn begun elsewhere takes the screen: the bar, shown when its check ends, holds none of that turn\'s lines and is not held again'
+    : 'his bar in its grace, then a turn begun elsewhere takes the screen before it ends: no line of that turn reaches the bar and it is not held again', outsideTold.length === 0 && !heldAgain && linesTold(bar).some(items => items.includes('Moving the layer.')), JSON.stringify({ lines: linesTold(bar), heldAgain }))
+  check('and the bar closes at the end of its grace', await until(() => bar.frames().some(f => f.in === 'close'), 4000), JSON.stringify(bar.frames().map(f => f.in ?? `started ${f.started}`)))
+  pilot.dispose()
+}
 {
   const a = seatNamed('focus-a')
   const b = seatNamed('focus-b')
