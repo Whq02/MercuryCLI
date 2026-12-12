@@ -493,31 +493,15 @@ export class FrameWriter {
 
   holdingClipPaint(frame: Frame, cols: number, rows: number): Diff {
     frame = terminalBidiFrame(frame, this.caret)
-    const { width, height, cells, charPool, hyperlinkPool } = frame.screen
+    const { width, height } = frame.screen
     if (width === 0 || height === 0 || cols <= 0 || rows <= 0) return []
     const out: Diff = [{ type: 'cursorHide' }, { type: 'styleStr', str: cursorPosition(1, 1) }]
     const clipH = Math.min(height, rows)
-    const clipW = Math.min(width, cols)
     const cursor = new CursorModel({ x: 0, y: 0 }, cols, true)
     const attrs = new AttributeCursor(this.options.stylePool)
     const clipped: Frame = { ...frame, viewport: { width: cols, height: rows } }
-    for (let y = 0; y < clipH; y++) {
-      if (rowHoldsRtl(frame.screen, y)) {
-        overwriteRow(out, cursor, attrs, clipped, y)
-        continue
-      }
-      cursor.moveTo(out, 0, y)
-      let lastStyleOnLine = -1
-      let index = y * width
-      for (let x = 0; x < clipW; x++, index++) {
-        const cell = visibleCellAtIndex(cells, charPool, hyperlinkPool, index, lastStyleOnLine)
-        if (!cell) continue
-        cursor.anchorTo(out, x, y)
-        if (emitCell(out, cursor, attrs, cell, cols)) lastStyleOnLine = cell.styleId
-      }
-      attrs.resetAll(out)
-      out.push({ type: 'stdout', content: eraseToEndOfLine() })
-    }
+    for (let y = 0; y < clipH; y++) overwriteRow(out, cursor, attrs, clipped, y)
+    attrs.resetAll(out)
     if (clipH < rows) {
       cursor.moveTo(out, 0, clipH)
       out.push({ type: 'stdout', content: eraseToEndOfScreen() })

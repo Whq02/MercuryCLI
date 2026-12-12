@@ -10,6 +10,7 @@ import { checker } from '../engine-durability/harness.ts'
 import { posixCaptureDriverOrSkip, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { spawnCaptureSync } from '../lib/spawnCapture.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
+import { runArtifactArena } from '../streaming/artifactArena.ts'
 
 const driver = posixCaptureDriverOrSkip('input-fidelity')
 const t = checker()
@@ -100,6 +101,24 @@ if (!existsSync(BIN)) {
     'the final frame is the post-resize geometry (100 cols)',
     (finalLines[0]?.length ?? 0) === 100,
     `width=${finalLines[0]?.length}`,
+  )
+
+  const narrow = await runArtifactArena({
+    turns: [],
+    cols: 100,
+    rows: 32,
+    sends: ['4400:a'],
+    resizes: ['5200:2:9', '6700:1:9', '8900:100:32'],
+    seconds: 11,
+    extraEnv: { MERCURY_FULLSCREEN: '1' },
+  })
+  const heldPrompt = narrow.teeLines
+    .map(write => write.content?.replace(/\x1b\[[0-9;]*m/g, '') ?? '')
+    .find(bytes => bytes.includes('\x1b[?25l\x1b[1;1H') && bytes.includes('❯'))
+  t.check(
+    'the prompt fills the last cell while the terminal narrows from two columns to one',
+    narrow.outcome.complete && narrow.outcome.report?.unfired.length === 0 && heldPrompt !== undefined && !heldPrompt.includes('❯\x1b[K'),
+    heldPrompt ? JSON.stringify(heldPrompt) : 'no held prompt',
   )
 }
 
