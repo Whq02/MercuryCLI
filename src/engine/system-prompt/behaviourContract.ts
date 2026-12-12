@@ -172,6 +172,15 @@ export function stableBehaviourDigest(contract: BehaviourContract): string {
   return digestOf(contract.sections, section => isSharedPrefixClass(section.cacheClass))
 }
 
+export function withCrewmatePrefix(contract: BehaviourContract): BehaviourContract {
+  if (contract.sections.some(section => section.group !== 'segment')) return contract
+  const environment = contract.sections.findIndex(section => SCRATCHPAD_RE.test(section.text))
+  if (environment <= 0) return contract
+  const rules = contract.sections.slice(0, environment).map(section => ({ ...section, cacheClass: 'project' as const }))
+  if (findSharedPrefixViolations(rules).length > 0) return contract
+  return { ...contract, sections: [...rules, ...contract.sections.slice(environment)] }
+}
+
 export function buildBehaviourContract(parts: PromptParts): BehaviourContract {
   const raw: BehaviourSection[] = []
   const push = (

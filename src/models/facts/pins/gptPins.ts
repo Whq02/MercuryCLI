@@ -110,7 +110,7 @@ export interface GptDisplayPin {
   observedAt: string
   source?: string
   priceSource?: string
-  promptCache?: { instructions: 'after-input'; source: string }
+  promptCache?: { instructions: 'after-input'; key: 'accounting'; source: string }
   defaultEffortSource?: string
   variantKind?: 'specialised' | 'premium'
   status?: 'deprecated'
@@ -154,7 +154,7 @@ export function gptPriceTierFor(
 }
 
 export const GPT_DISPLAY_PINS: readonly GptDisplayPin[] = [
-  { id: 'gpt-6.3-astra', displayName: 'GPT-6.3 Astra', released: '2026-12-11', observedAt: '2026-12-12', source: 'https://developers.openai.com/api/docs/models/gpt-6.3-astra', promptCache: { instructions: 'after-input', source: 'https://developers.openai.com/api/docs/guides/prompt-caching' }, contextWindow: 1_050_000, maxInputTokens: 922_000, outputMax: 128_000, costInPerMtok: 8, costOutPerMtok: 40, cachedInPerMtok: 0.4, cacheWritePerMtok: 10, supportedReasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'], inputModalities: ['text', 'image', 'audio'], knowledgeCutoff: '2026-05-18', longContext: { aboveInputTokens: 272_000, inputMultiplier: 2, outputMultiplier: 1.5 } },
+  { id: 'gpt-6.3-astra', displayName: 'GPT-6.3 Astra', released: '2026-12-11', observedAt: '2026-12-12', source: 'https://developers.openai.com/api/docs/models/gpt-6.3-astra', promptCache: { instructions: 'after-input', key: 'accounting', source: 'https://developers.openai.com/api/docs/guides/prompt-caching' }, contextWindow: 1_050_000, maxInputTokens: 922_000, outputMax: 128_000, costInPerMtok: 8, costOutPerMtok: 40, cachedInPerMtok: 0.4, cacheWritePerMtok: 10, supportedReasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'], inputModalities: ['text', 'image', 'audio'], knowledgeCutoff: '2026-05-18', longContext: { aboveInputTokens: 272_000, inputMultiplier: 2, outputMultiplier: 1.5 } },
   { id: 'gpt-6.2-sol', displayName: 'GPT-6.2 Sol', observedAt: '2026-11-17', source: 'https://developers.openai.com/api/docs/models/gpt-6.2-sol', contextWindow: 1_050_000, maxInputTokens: 922_000, outputMax: 128_000, costInPerMtok: 2, costOutPerMtok: 10, cachedInPerMtok: 0.1, cacheWritePerMtok: 2.5, supportedReasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'], defaultReasoningEffort: 'medium', inputModalities: ['text', 'image'], knowledgeCutoff: '2026-06-01', longContext: { aboveInputTokens: 272_000, inputMultiplier: 2, outputMultiplier: 1.5 } },
   { id: 'gpt-6.2-astra', displayName: 'GPT-6.2 Astra', released: '2026-11-17', observedAt: '2026-11-17', source: 'https://developers.openai.com/api/docs/models/gpt-6.2-astra', contextWindow: 1_050_000, maxInputTokens: 922_000, outputMax: 128_000, costInPerMtok: 8, costOutPerMtok: 40, cachedInPerMtok: 0.4, cacheWritePerMtok: 10, supportedReasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'], defaultReasoningEffort: 'medium', inputModalities: ['text', 'image'], knowledgeCutoff: '2026-05-18', longContext: { aboveInputTokens: 272_000, inputMultiplier: 2, outputMultiplier: 1.5 } },
   {

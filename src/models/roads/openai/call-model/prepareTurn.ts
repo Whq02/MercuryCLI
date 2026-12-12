@@ -1,5 +1,6 @@
 import { processOwnerForLane } from '../../../../engine/run-owner/resolveOwner.js'
 import { createHash } from 'node:crypto'
+import { getAuthConfigHomeDir } from '../../../../platform/environment/envUtils.js'
 import { getStartingCwd } from '../../../../platform/files/cwd.js'
 import { getInitialSettings } from '../../../../platform/settings/settings.js'
 import { mintCacheDomainKey } from '../../../../platform/cache-clock/cacheDomain.js'
@@ -25,9 +26,11 @@ import type { ApiShapedTool } from '../../zai/zaiCodec.js'
 import {
   resolveBehaviourContract,
   stableBehaviourDigest,
+  withCrewmatePrefix,
 } from '../../../../engine/system-prompt/behaviourContract.js'
-import { openaiSystemText } from '../openaiSystemText.js'
+import { nativeOpenaiPromptHost, openaiSystemText } from '../openaiSystemText.js'
 import {
+  openaiSourceIdentity,
   resolveOpenaiAccount,
   resolveOpenaiRequestAuth,
   type OpenaiRequestAuth,
@@ -38,6 +41,7 @@ import {
 } from '../openaiCatalogue.js'
 import { type EffortAdjustedV1 } from '../../../effort/effort.js'
 import { getModelMaxOutputTokens, modelSupportsPDF } from '../../../facts/capabilities.js'
+import { gptDisplayPin } from '../../../facts/pins/gptPins.js'
 import { operatorModelFacts } from '../../../catalogue/modelOverrides.js'
 import {
   buildOpenaiResponsesRequest,
@@ -60,12 +64,18 @@ import { sendOpenaiGatewayProbe } from './gatewayProbe.js'
 import { OPENAI_MAX_ATTEMPTS, apiErrorMessage, openaiRetryDelayMs } from './faults.js'
 import { qualifyRequestedModel } from './qualify.js'
 import type { OpenaiTurn } from './turnState.js'
-import { isOwnerKey, MAIN_LANE, parseOwnerKey } from '../../../../engine/run-owner/ownerKey.js'
+import { agentLane, isOwnerKey, MAIN_LANE, parseOwnerKey } from '../../../../engine/run-owner/ownerKey.js'
 
-function cacheProfileOf(options: Options): { profileId?: string } {
+function promptDomain(segments: readonly string[], options: Options, model: string, source: OpenaiRequestAuth['account']['kind']) {
+  const contract = resolveBehaviourContract(segments)
   const owner = options.ownerKey !== undefined && isOwnerKey(options.ownerKey) ? options.ownerKey : processOwnerForLane(options.agentId ?? null)
-  const lane = parseOwnerKey(owner).lane
-  return lane === MAIN_LANE ? {} : { profileId: lane }
+  const { lane, sessionId } = parseOwnerKey(owner)
+  if (lane === MAIN_LANE) return { contract }
+  if (source === 'api-key' && options.agentId !== undefined && lane === agentLane(options.agentId) && gptDisplayPin(model)?.promptCache?.key === 'accounting' && nativeOpenaiPromptHost()) {
+    const prefix = withCrewmatePrefix(contract)
+    if (prefix !== contract) return { contract: prefix, profileId: JSON.stringify(['crew', sessionId, getAuthConfigHomeDir(), openaiSourceIdentity(source)]) }
+  }
+  return { contract, profileId: lane }
 }
 
 async function buildApiShapedTools(
@@ -192,7 +202,7 @@ export function openOpenaiTurn(opening: TurnOpening, prepared: PreparedOpenaiTur
   const { auth, modelId, candidate, plan, nativeDeferral, apiTools, requestedEffort, effortTruth, profile, receiptOf, effortAdjusted, settlementNotes, fittedImages } = prepared
   const { imagesRide, bridge } = bridgeFittedMessages(fittedImages, options, modelId, candidate, settlementNotes)
 
-  const contract = resolveBehaviourContract([...systemPrompt])
+  const { contract, profileId } = promptDomain(systemPrompt, options, modelId, auth.account.kind)
   const promptCacheTtl = getInitialSettings().routing?.openai?.promptCacheTtl ?? '30m'
   const systemText = () => openaiSystemText(contract, modelId, auth.account.kind, promptCacheTtl)
   const promptCacheKey = mintCacheDomainKey({
@@ -201,7 +211,7 @@ export function openOpenaiTurn(opening: TurnOpening, prepared: PreparedOpenaiTur
     projectPath: getStartingCwd(),
     behaviorContractDigest: stableBehaviourDigest(contract),
     toolSchemaDigest: createHash('sha256').update(JSON.stringify(apiTools)).digest('hex').slice(0, 16),
-    ...cacheProfileOf(options),
+    profileId,
   })
   const statedMaxOut = auth.account.kind === 'api-key' && operatorModelFacts(modelId)?.maxOutputTokens !== undefined ? getModelMaxOutputTokens(modelId).default : undefined
   const wireMaxOut = options.outputAllowance === undefined ? statedMaxOut : Math.min(statedMaxOut ?? options.outputAllowance, options.outputAllowance)

@@ -472,14 +472,14 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
     hint: 'a key-road GPT model whose /v1/models row states no reasoning levels takes its effort words and default from its pin in src/models/facts/pins/gptPins.ts (gpt-5.2: none…xhigh, default none, per developers.openai.com/api/docs/models/gpt-5.2), applied by rowAsWireServes in src/models/roads/openai/openaiCatalogue.ts; rebuild with bun run build.ts after a change',
     async prove(check) {
       const astra = 'gpt-6.3-astra'
-      type Body = { model?: string; reasoning?: { effort?: string } }
+      type Body = { model?: string; reasoning?: { effort?: string }; prompt_cache_key?: string; tools?: unknown[]; input?: Array<{ role?: string; content?: Array<{ prompt_cache_breakpoint?: { mode?: string } }> }> }
       const bodies: Body[] = []
       const base = await standInFetch(async (req: Request) => {
         const path = new URL(req.url).pathname
         if (req.method !== 'POST') return path.endsWith('/v1/models') ? Response.json({ object: 'list', data: ['gpt-5.2', astra].map(id => ({ id, object: 'model', created: 1765411200, owned_by: 'system' })) }) : Response.json({}, { status: 404 })
         const body = await req.json() as Body
         bodies.push(body)
-        const usage = body.model === astra
+        const usage = body.model === astra && !path.startsWith('/crew/')
           ? { input_tokens: path.startsWith('/zen/') ? 272_001 : 272_000, input_tokens_details: { cached_tokens: 100_000, cache_write_tokens: 50_000 }, output_tokens: 1_000 }
           : { input_tokens: 20, output_tokens: 3 }
         const events = [{ type: 'response.created', response: { id: randomUUID(), model: body.model } }, { type: 'response.output_text.delta', delta: 'ANSWERED' }, { type: 'response.completed', response: { usage } }]
@@ -512,6 +512,20 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
         check(`${model} sends max even when the list names no efforts`, ran.exit === 0 && sent?.model === astra && sent.reasoning?.effort === 'max', detail)
         check(`${model} prices fresh, cached, written and output tokens at ${zen ? '272,001' : '272,000'} input tokens`, typeof cost === 'number' && Math.abs(cost - expected) < 1e-9, detail)
       }
+      const parent = 'Ask two identical workers for independent answers.'
+      const before = bodies.length
+      const child = (n: number): ScriptedTurn => ({ kind: 'tool_use', name: 'Crewmate', id: `astra-child-${n}`, input: { description: `child ${n}`, prompt: `ASTRA-CHILD-${n}`, model: astra }, whenSaid: parent })
+      const result = await fixtureCli([child(1), child(2), { kind: 'text', text: 'PARENT-DONE', whenSaid: parent }], ['run', '--allowed-tools', 'Crewmate', '--sovereign', '--format', 'rows', parent], {
+        env: { OPENAI_API_KEY: 'proof-key-openai-not-real', MERCURY_OPENAI_API_BASE: `${base}/crew/v1` },
+      })
+      const [a, b] = [1, 2].map(n => bodies.slice(before).find(body => JSON.stringify(body.input).includes(`ASTRA-CHILD-${n}`)))
+      const prefix = a?.input?.[0]
+      const detail = JSON.stringify({ exit: result.status, sent: bodies.length - before, keys: [a?.prompt_cache_key, b?.prompt_cache_key], marked: prefix?.content?.[0]?.prompt_cache_breakpoint, toolsEqual: isDeepStrictEqual(a?.tools, b?.tools), headEqual: isDeepStrictEqual(prefix, b?.input?.[0]), error: result.stderr.slice(-200) })
+      check('two Astra crewmates share the prompt cache key, tools and explicitly marked developer rules but not the scratchpad',
+        result.status === 0 && typeof a?.prompt_cache_key === 'string' && a.prompt_cache_key === b?.prompt_cache_key &&
+        Boolean(a.tools?.length) && isDeepStrictEqual(a.tools, b.tools) && prefix?.role === 'developer' && prefix.content?.[0]?.prompt_cache_breakpoint?.mode === 'explicit' &&
+        isDeepStrictEqual(prefix, b.input?.[0]) && !JSON.stringify(prefix).includes('Scratchpad directory:') &&
+        [a, b].every(body => JSON.stringify(body.input?.[1] ?? '').includes('Scratchpad directory:')) && !isDeepStrictEqual(a.input?.[1], b.input?.[1]), detail)
     },
   },
   'kimi-for-coding-effort': {

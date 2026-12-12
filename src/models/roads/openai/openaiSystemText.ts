@@ -12,7 +12,7 @@ function isLoopbackHost(host: string | null): boolean {
   return /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i.test(host)
 }
 
-function nativeOpenaiPromptHost(): boolean {
+export function nativeOpenaiPromptHost(): boolean {
   const endpoint = openaiGatewayHost()
   return endpoint.firstParty || isLoopbackHost(endpoint.host)
 }
