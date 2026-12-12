@@ -22,7 +22,6 @@ type ProcessRow = { ppid: number; group: number | null; session: number | null; 
 type Member = { readonly id: number; readonly home: string; readonly key: string; readonly own: boolean }
 
 const UNREADABLE = 'the processes that started it could not be read, so it cannot be told apart from a Mercury session'
-const underCommandOfThisHome = (pid: number): string => `it runs under Mercury command ${pid} of this home`
 const whose = (member: Member): string => (member.own ? 'this home' : `profile ${member.id}`)
 
 function theFamily(): readonly Member[] {
@@ -137,7 +136,7 @@ function insideOf(table: Map<number, ProcessRow>, pid: number): string | null {
 async function insideMercury(): Promise<string | null> {
   if (toolShellStamped()) return 'it runs in a Mercury tool shell or hook'
   if (process.platform === 'win32') {
-    const jobs = sessionJobsHolding(process.pid)
+    const jobs = sessionJobsHolding(process.pid, undefined, theFamily().map(member => member.home))
     if ('reason' in jobs) return `whether it runs under a Mercury session cannot be told (${jobs.reason})`
     const above = await jobsAboveTheAnswerer(jobs.names)
     const unnamed = above.find(job => sessionJobMaker(job) === null)
@@ -145,7 +144,7 @@ async function insideMercury(): Promise<string | null> {
     const makers = above.flatMap(job => sessionJobMaker(job) ?? [])
     const holder = makerOnRecord(makers) ?? (await makerHoldingASession(makers))
     if (typeof holder === 'string') return `whether it runs under a Mercury session cannot be told (${holder})`
-    return holder === null ? null : `it runs under Mercury session ${holder}`
+    return holder === null ? null : `it runs under Mercury session ${holder.pid}`
   }
   const table = await processTable()
   if (table === null) return UNREADABLE
@@ -191,15 +190,15 @@ export type PeerVerdict = { readonly inside: string | null; readonly session: st
 
 export async function judgePeer(peer: PeerProcess, runnerSession: (pid: number) => string | undefined): Promise<PeerVerdict> {
   if (process.platform === 'win32') {
-    const held = heldByJob(peer, runnerSession)
+    const held = heldByJob(peer, runnerSession, theFamily())
     if (held === null) return { inside: null, session: null }
     if ('unread' in held) return { inside: `whether it runs under a Mercury session cannot be told (${held.unread})`, session: null }
     if ('runner' in held) return { inside: `it runs under runner ${held.runner} of this daemon`, session: held.session }
     const command = await makerHoldingASession(held.makers)
     if (typeof command === 'string') return { inside: `whether it runs under a Mercury session cannot be told (${command})`, session: null }
-    if (command !== null) return { inside: underCommandOfThisHome(command), session: null }
+    if (command !== null) return { inside: `it runs under Mercury command ${command.pid} of ${whose(command.of)}`, session: null }
     const session = makerOnRecord(held.makers)
-    return { inside: session === undefined ? null : `it runs under Mercury session ${session}`, session: null }
+    return { inside: session === undefined ? null : `it runs under Mercury session ${session.pid}`, session: null }
   }
   const table = await processTable()
   if (table === null) return { inside: UNREADABLE, session: null }
@@ -347,17 +346,17 @@ export async function hostRefusal(host: PeerProcess): Promise<string | null> {
 const SESSION_COMMANDS: ReadonlySet<string | undefined> = new Set(['run', 'runner', 'daemon'])
 const holdsASession = (words: readonly string[], parentOfAToolShell: boolean): boolean => parentOfAToolShell || SESSION_COMMANDS.has(inspectSessionArgs(words).command)
 
-function makerOnRecord(makers: readonly SessionJobMaker[]): number | undefined {
+function makerOnRecord<M extends SessionJobMaker>(makers: readonly M[]): M | undefined {
   const sessions = theFamily().map(member => recordedSessionStarts(member.home))
   return makers.find(maker =>
     sessions.some(recordedIn => {
       const recorded = recordedIn.get(maker.pid)
       return recorded !== undefined && maker.madeAtMs <= recorded.startedAt + START_CLOCK_SLACK_MS
     }),
-  )?.pid
+  )
 }
 
-async function makerHoldingASession(makers: readonly SessionJobMaker[]): Promise<number | string | null> {
+async function makerHoldingASession<M extends SessionJobMaker>(makers: readonly M[]): Promise<M | string | null> {
   if (makers.length === 0) return null
   if (process.argv[1] === undefined) return 'this process cannot name its own program'
   const program = basename(process.argv[1])
@@ -376,9 +375,9 @@ async function makerHoldingASession(makers: readonly SessionJobMaker[]): Promise
     }
     const at = own.argv.findIndex(word => basename(word) === program)
     const parentOfAToolShell = rows.some(row => row.ppid === maker.pid && row.startedAt >= own.startedAt && row.argv.includes(SHELL_PARENT_GUARD))
-    if (at < 0 || holdsASession(own.argv.slice(at + 1), parentOfAToolShell)) return maker.pid
+    if (at < 0 || holdsASession(own.argv.slice(at + 1), parentOfAToolShell)) return maker
   }
-  return ended === undefined ? null : `Mercury command ${ended} of this home made a job it runs in and has ended`
+  return ended === undefined ? null : `Mercury command ${ended} made a job it runs in and has ended`
 }
 
 async function underTheFamily(table: Map<number, ProcessRow>, pid: number): Promise<string | null> {

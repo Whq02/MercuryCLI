@@ -7,7 +7,7 @@ export const HOLD_SESSION_JOB = '--hold-session-job'
 const OWN_JOB = Symbol.for('mercury.sessionJob')
 const shared = globalThis as { [OWN_JOB]?: string }
 
-export const sessionJobPrefix = (): string => `mercury-session-${createHash('sha256').update(directoryIdentity(getMercuryHome()).key).digest('hex').slice(0, 12)}-`
+export const sessionJobPrefix = (home: string = getMercuryHome()): string => `mercury-session-${createHash('sha256').update(directoryIdentity(home).key).digest('hex').slice(0, 12)}-`
 
 export const newSessionJobName = (): string => `${sessionJobPrefix()}${Date.now()}-${process.pid}-${randomBytes(8).toString('hex')}`
 
