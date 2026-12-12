@@ -16,7 +16,7 @@ import { UNITY_ADAPTER_ARM_HINT, UNITY_DAP_ADAPTER_KEY } from '../unityAdapter.j
 import { BASH_DEBUG_HINT, builtinAdapters, codelldbInstallHint, PHP_DEBUG_HINT } from './builtins.js'
 import {
   ELIXIR_DEBUG_ADAPTER_HINT,
-  findOnPathLocal,
+  adapterPrograms,
   gdbInstallHint,
   gdbProbePending,
   KOTLIN_DEBUG_ADAPTER_HINT,
@@ -71,7 +71,7 @@ export function reachableDapAdapterKeys(): string[] {
       if (key === 'python') {
         if (
           debugpyVendorRoot() !== null &&
-          (bundledPythonInterpreter() !== null || findOnPathLocal('python3') !== undefined || findOnPathLocal('python') !== undefined)
+          (bundledPythonInterpreter() !== null || adapterPrograms.find('python3', 'memo') !== undefined || adapterPrograms.find('python', 'memo') !== undefined)
         ) {
           reachable.push(key)
         }
@@ -93,7 +93,7 @@ export function reachableDapAdapterKeys(): string[] {
   } catch (error) {
     passedOver(error)
   }
-  if (reachable.length === 0) void settleDapAdapterProbes()
+  if (reachable.length === 0 && dapAdapterProbePending()) void settleDapAdapterProbes()
   return reachable.sort()
 }
 
@@ -110,6 +110,7 @@ export function dapAdapterProbePending(): boolean {
 }
 
 export function settleDapAdapterProbes(signal?: AbortSignal): Promise<void> {
+  adapterPrograms.refresh()
   return Promise.all([probeLldbDapAsync(signal), probeGdbDapAsync(signal)]).then(
     () => undefined,
     passedOverAs(undefined),

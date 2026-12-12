@@ -21,7 +21,7 @@ import { buildUnityAttachArgs, resolveUnityDebugAdapter, unityEditorHint, UNITY_
 import {
   ELIXIR_DEBUG_ADAPTER_BINARIES,
   ELIXIR_DEBUG_ADAPTER_HINT,
-  findOnPathLocal,
+  adapterPrograms,
   GDB_DAP_MIN_MAJOR,
   gdbProbeFromMemo,
   KOTLIN_DEBUG_ADAPTER_HINT,
@@ -77,7 +77,7 @@ export const PHP_DEBUG_HINT = 'allow the pinned PHP Debug download at Debug laun
 let phpModulesMemo: { key: string; at: number; error?: string } | undefined
 
 function phpDebugPreflight(): string | undefined {
-  const php = findOnPathLocal('php')
+  const php = adapterPrograms.find('php', 'live')
   if (!php) return 'no php on PATH'
   const key = [php, statSync(php).mtimeMs, hostEnv().PHPRC, hostEnv().PHP_INI_SCAN_DIR].join('|')
   if (phpModulesMemo?.key === key && Date.now() - phpModulesMemo.at < 30_000) return phpModulesMemo.error
@@ -113,9 +113,9 @@ function bashDebugSpec(command: string, args: string[], bash: string, bashdb: st
       pathBash: bash,
       pathBashdb: bashdb,
       pathBashdbLib: library,
-      pathCat: findOnPathLocal('cat') ?? 'cat',
-      pathMkfifo: findOnPathLocal('mkfifo') ?? 'mkfifo',
-      pathPkill: process.platform === 'darwin' ? '/usr/bin/pkill' : findOnPathLocal('pkill') ?? 'pkill',
+      pathCat: adapterPrograms.find('cat', 'live') ?? 'cat',
+      pathMkfifo: adapterPrograms.find('mkfifo', 'live') ?? 'mkfifo',
+      pathPkill: process.platform === 'darwin' ? '/usr/bin/pkill' : adapterPrograms.find('pkill', 'live') ?? 'pkill',
       argsString: '',
       env: {},
       terminalKind: 'debugConsole',
@@ -123,7 +123,8 @@ function bashDebugSpec(command: string, args: string[], bash: string, bashdb: st
   }
 }
 
-export function builtinAdapters(read: 'live' | 'memo' = 'live'): Record<string, () => DapAdapterSpec> {
+export function builtinAdapters(read: 'live' | 'memo' = 'live', programs = adapterPrograms): Record<string, () => DapAdapterSpec> {
+  const findOnPathLocal = (name: string) => programs.find(name, read)
   const table: Record<string, () => DapAdapterSpec> = {
     python: () => ({ ...pythonAdapterSpec(), attachShape: 'connect', fileTypes: ['.py'] }),
     lldb: () => {
@@ -252,7 +253,7 @@ export function builtinAdapters(read: 'live' | 'memo' = 'live'): Record<string, 
       installHint: ELIXIR_DEBUG_ADAPTER_HINT,
     })
   }
-  const gdb = read === 'memo' ? gdbProbeFromMemo() : probeGdbDap()
+  const gdb = read === 'memo' ? gdbProbeFromMemo(programs) : probeGdbDap()
   if (gdb.viable) {
     table.gdb = () => ({
       command: 'gdb',

@@ -18,19 +18,39 @@ interface GdbProbe {
 }
 
 let gdbProbeCache: { at: number; key: string; result: GdbProbe } | null = null
-let gdbProbeRun: Promise<GdbProbe> | null = null
+let gdbProbeRun: { key: string; work: Promise<GdbProbe> } | null = null
 const GDB_PROBE_TTL_MS = 30_000
 
-export function findOnPathLocal(name: string): string | undefined {
-  const dirs = (hostEnv().PATH ?? '').split(path.delimiter).filter(Boolean)
-  for (const dir of dirs) {
-    for (const spelling of spawnableSpellings(name)) {
-      const candidate = path.join(dir, spelling)
-      if (isExecutablePath(candidate)) return candidate
-    }
-  }
-  return undefined
+function searchWorld(): string {
+  return JSON.stringify([process.cwd(), hostEnv().PATH ?? '', process.platform])
 }
+
+export function adapterProgramSearch(available: (file: string) => boolean = isExecutablePath) {
+  let world: string | undefined
+  const paths = new Map<string, string | undefined>()
+  function find(name: string, read: 'live' | 'memo'): string | undefined {
+    const next = searchWorld()
+    if (world !== next) {
+      paths.clear()
+      world = next
+    }
+    if (read === 'memo' && paths.has(name)) return paths.get(name)
+    const spellings = spawnableSpellings(name)
+    for (const dir of (hostEnv().PATH ?? '').split(path.delimiter).filter(Boolean)) {
+      for (const spelling of spellings) {
+        const candidate = path.join(dir, spelling)
+        if (!available(candidate)) continue
+        paths.set(name, candidate)
+        return candidate
+      }
+    }
+    paths.set(name, undefined)
+    return undefined
+  }
+  return { find, refresh: () => paths.clear() }
+}
+
+export const adapterPrograms = adapterProgramSearch()
 
 const NATIVE_ADAPTER_KEYS = new Set(['lldb', 'gdb', 'codelldb'])
 let darwinDebuggerAuthMemo: string | null | undefined
@@ -92,11 +112,11 @@ interface LldbDapResolution {
   source: 'path' | 'xcrun'
 }
 
-let lldbDapMemo: LldbDapResolution | null | undefined
+let xcrunLldbMemo: LldbDapResolution | null | undefined
 let lldbDapProbeRun: Promise<LldbDapResolution | null> | null = null
 
-function lldbDapOnPathLocal(): LldbDapResolution | null {
-  const onPath = findOnPathLocal('lldb-dap')
+function lldbDapOnPathLocal(read: 'live' | 'memo'): LldbDapResolution | null {
+  const onPath = adapterPrograms.find('lldb-dap', read)
   return onPath ? { path: onPath, source: 'path' } : null
 }
 
@@ -106,12 +126,9 @@ function lldbDapOfXcrun(status: number | null, stdout: string): LldbDapResolutio
 }
 
 export function resolveLldbDap(): LldbDapResolution | null {
-  if (lldbDapMemo !== undefined) return lldbDapMemo
-  const onPath = lldbDapOnPathLocal()
-  if (onPath) {
-    lldbDapMemo = onPath
-    return lldbDapMemo
-  }
+  const onPath = lldbDapOnPathLocal('live')
+  if (onPath) return onPath
+  if (xcrunLldbMemo !== undefined) return xcrunLldbMemo
   if (process.platform === 'darwin') {
     try {
       const r = spawnSync('xcrun', ['-f', 'lldb-dap'], {
@@ -122,31 +139,31 @@ export function resolveLldbDap(): LldbDapResolution | null {
       })
       const found = lldbDapOfXcrun(r.status, r.stdout ?? '')
       if (found) {
-        lldbDapMemo = found
-        return lldbDapMemo
+        xcrunLldbMemo = found
+        return xcrunLldbMemo
       }
     } catch (error) {
       passedOver(error)
     }
   }
-  lldbDapMemo = null
-  return lldbDapMemo
+  xcrunLldbMemo = null
+  return xcrunLldbMemo
 }
 
 export function probeLldbDapAsync(signal?: AbortSignal): Promise<LldbDapResolution | null> {
-  if (lldbDapMemo !== undefined) return Promise.resolve(lldbDapMemo)
   if (signal?.aborted) return Promise.resolve(null)
+  const onPath = lldbDapOnPathLocal('live')
+  if (onPath) return Promise.resolve(onPath)
+  if (xcrunLldbMemo !== undefined) return Promise.resolve(xcrunLldbMemo)
   if (lldbDapProbeRun !== null && signal === undefined) return lldbDapProbeRun
   const work = (async (): Promise<LldbDapResolution | null> => {
-    const onPath = lldbDapOnPathLocal()
-    if (onPath) return onPath
     if (process.platform !== 'darwin') return null
     const r = await execFileNoThrow('xcrun', ['-f', 'lldb-dap'], { timeout: 5_000, useCwd: false, ...(signal !== undefined ? { abortSignal: signal, killSignal: 'SIGKILL' as const } : {}) })
     return lldbDapOfXcrun(r.code, r.stdout)
   })()
     .then(found => {
-      if (!signal?.aborted && lldbDapMemo === undefined) lldbDapMemo = found
-      return lldbDapMemo ?? null
+      if (!signal?.aborted && xcrunLldbMemo === undefined) xcrunLldbMemo = found
+      return xcrunLldbMemo ?? null
     })
     .finally(() => {
       if (lldbDapProbeRun === work) lldbDapProbeRun = null
@@ -156,21 +173,15 @@ export function probeLldbDapAsync(signal?: AbortSignal): Promise<LldbDapResoluti
 }
 
 export function lldbDapFromMemo(): LldbDapResolution | null {
-  if (lldbDapMemo !== undefined) return lldbDapMemo
-  const onPath = lldbDapOnPathLocal()
-  if (onPath) {
-    lldbDapMemo = onPath
-    return onPath
-  }
-  if (process.platform !== 'darwin') {
-    lldbDapMemo = null
-    return null
-  }
-  return null
+  return lldbDapOnPathLocal('memo') ?? xcrunLldbMemo ?? null
 }
 
 export function lldbDapProbePending(): boolean {
-  return lldbDapMemo === undefined && process.platform === 'darwin' && lldbDapOnPathLocal() === null
+  return xcrunLldbMemo === undefined && process.platform === 'darwin' && lldbDapOnPathLocal('memo') === null
+}
+
+function gdbKey(bin: string | undefined): string {
+  return JSON.stringify([searchWorld(), bin])
 }
 
 function gdbProbeFresh(key: string): GdbProbe | null {
@@ -197,11 +208,11 @@ function gdbProbeOf(stdout: string, status: number | null, timedOut: boolean): G
 }
 
 export function probeGdbDap(): GdbProbe {
-  const key = hostEnv().PATH ?? ''
+  const bin = adapterPrograms.find('gdb', 'live')
+  const key = gdbKey(bin)
   const fresh = gdbProbeFresh(key)
   if (fresh !== null) return fresh
   let result: GdbProbe
-  const bin = findOnPathLocal('gdb')
   if (!bin) {
     result = { viable: false, reason: 'no gdb on PATH' }
   } else {
@@ -217,13 +228,13 @@ export function probeGdbDap(): GdbProbe {
 }
 
 export function probeGdbDapAsync(signal?: AbortSignal): Promise<GdbProbe> {
-  const key = hostEnv().PATH ?? ''
+  const bin = adapterPrograms.find('gdb', 'live')
+  const key = gdbKey(bin)
   const fresh = gdbProbeFresh(key)
   if (fresh !== null) return Promise.resolve(fresh)
   if (signal?.aborted) return Promise.resolve({ viable: false, reason: 'aborted' })
-  if (gdbProbeRun !== null && signal === undefined) return gdbProbeRun
+  if (gdbProbeRun?.key === key && signal === undefined) return gdbProbeRun.work
   const work = (async (): Promise<GdbProbe> => {
-    const bin = findOnPathLocal('gdb')
     if (!bin) return { viable: false, reason: 'no gdb on PATH' }
     const r = await execFileNoThrow(bin, ['--version'], { timeout: 5_000, useCwd: false, ...(signal !== undefined ? { abortSignal: signal, killSignal: 'SIGKILL' as const } : {}) })
     return gdbProbeOf(r.stdout, r.code, /timed out/i.test(r.error ?? ''))
@@ -233,20 +244,22 @@ export function probeGdbDapAsync(signal?: AbortSignal): Promise<GdbProbe> {
       return result
     })
     .finally(() => {
-      if (gdbProbeRun === work) gdbProbeRun = null
+      if (gdbProbeRun?.work === work) gdbProbeRun = null
     })
-  if (signal === undefined) gdbProbeRun = work
+  if (signal === undefined) gdbProbeRun = { key, work }
   return work
 }
 
-export function gdbProbeFromMemo(): GdbProbe {
-  if (findOnPathLocal('gdb') === undefined) return { viable: false, reason: 'no gdb on PATH' }
+export function gdbProbeFromMemo(programs = adapterPrograms): GdbProbe {
+  const bin = programs.find('gdb', 'memo')
+  if (bin === undefined) return { viable: false, reason: 'no gdb on PATH' }
   const last = gdbProbeCache
-  return last?.result ?? { viable: false, reason: 'gdb --version has not answered yet' }
+  return last?.key === gdbKey(bin) ? last.result : { viable: false, reason: 'gdb --version has not answered yet' }
 }
 
 export function gdbProbePending(): boolean {
-  return gdbProbeCache === null && findOnPathLocal('gdb') !== undefined
+  const bin = adapterPrograms.find('gdb', 'memo')
+  return bin !== undefined && gdbProbeCache?.key !== gdbKey(bin)
 }
 
 export function lldbDapInstallHint(platform: string = process.platform): string {
