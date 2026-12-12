@@ -119,7 +119,7 @@ function decodeOpenaiCredits(raw: unknown, observedAtMs: number, source: 'header
 export function recordOpenaiUsageResponse(raw: unknown, observedAtMs: number): boolean {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false
   const body = raw as Record<string, unknown>
-  const next: OpenaiObservedUsage = { windowsAtMs: observedAtMs }
+  const next: OpenaiObservedUsage = 'rate_limit' in body ? { windowsAtMs: observedAtMs } : {}
   const credits = decodeOpenaiCredits(body.credits, observedAtMs, 'endpoint')
   if (credits !== undefined) next.credits = credits
   const limits = body.rate_limit as Record<string, unknown> | null | undefined

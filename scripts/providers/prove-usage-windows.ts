@@ -92,6 +92,8 @@ try {
   headers(now + 7, 1, 7)
   openai.adoptOpenaiObservedUsage({ primary: { usedPct: 2, windowMinutes: 300, observedAtMs: now + 8 } })
   check('an older runner without a set time updates its figure without dropping others', shown() === '5h:2,wk:7', shown())
+  const credited = openai.recordOpenaiUsageResponse({ credits: { has_credits: true, unlimited: false, balance: '9' } }, now + 9)
+  check('a credits-only response updates the balance without changing either window or the full reading time', credited && observed().credits?.balance === '9' && shown() === '5h:2,wk:7' && observed().windowsAtMs === now + 7, observed())
   const poll = now + 10
   openai.recordOpenaiUsageResponse({ rate_limit: { primary_window: band(3, 300), secondary_window: band(99, 10080) }, credits: { has_credits: true, unlimited: false, balance: '8' } }, poll)
   headers(poll + 1, 8)
@@ -115,6 +117,8 @@ try {
   openai.recordOpenaiUsageLimit(reset * 1000, 'chatgpt-subscription')
   headers(late + 8, 3)
   check('a separately observed refusal is still reported', usable().limit === 'rejected', usable())
+  openai.recordOpenaiUsageResponse({ rate_limit: null }, late + 9)
+  check('an explicit null rate limit states an empty set', shown() === '' && observed().windowsAtMs === late + 9, observed())
 
   const endpoint = (utilization: number) => ({ utilization, resets_at: new Date(reset * 1000).toISOString() })
   const anthropic = () => anthropicWindowViews().map(w => `${w.key}:${Math.round(w.usedPct ?? -1)}`).join(',')
