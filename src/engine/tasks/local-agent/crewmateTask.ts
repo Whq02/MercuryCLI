@@ -135,13 +135,9 @@ export function foldResponseIntoLedger(ledger: CrewmateLedger, assistant: Assist
   const startedAtMs = Number((usage as { request_started_at_ms?: number }).request_started_at_ms) || Date.parse(assistant.timestamp)
   const cost = priced
     ? calculateUSDCost(model, {
+        ...usage,
         input_tokens: usage.input_tokens ?? 0,
-        output_tokens: usage.output_tokens ?? 0,
-        ...(usage.cache_read_input_tokens != null ? { cache_read_input_tokens: usage.cache_read_input_tokens } : {}),
-        ...(usage.cache_creation_input_tokens != null
-          ? { cache_creation_input_tokens: usage.cache_creation_input_tokens }
-          : {}),
-        ...(usage.cache_creation ? { cache_creation: usage.cache_creation } : {}),
+        output_tokens: output,
         ...(Number.isFinite(startedAtMs) ? { request_started_at_ms: startedAtMs } : {}),
       })
     : 0

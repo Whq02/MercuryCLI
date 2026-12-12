@@ -508,10 +508,16 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
         if (req.method !== 'POST') return path.endsWith('/v1/models') ? Response.json({ object: 'list', data: ['gpt-5.2', astra].map(id => ({ id, object: 'model', created: 1765411200, owned_by: 'system' })) }) : Response.json({}, { status: 404 })
         const body = await req.json() as Body
         bodies.push(body)
-        const usage = body.model === astra && !path.startsWith('/crew/')
+        const crew = path.startsWith('/crew/')
+        const usage = body.model === astra && !crew
           ? { input_tokens: path.startsWith('/zen/') ? 272_001 : 272_000, input_tokens_details: { cached_tokens: 100_000, cache_write_tokens: 50_000 }, output_tokens: 1_000 }
           : { input_tokens: 20, output_tokens: 3 }
-        const events = [{ type: 'response.created', response: { id: randomUUID(), model: body.model } }, { type: 'response.output_text.delta', delta: 'ANSWERED' }, { type: 'response.completed', response: { usage } }]
+        const events = [
+          { type: 'response.created', response: { id: randomUUID(), model: body.model } },
+          ...(crew ? [{ type: 'response.output_item.done', item: { type: 'web_search_call', id: 'ws1', action: { type: 'search' }, status: 'completed' } }] : []),
+          { type: 'response.output_text.delta', delta: 'ANSWERED' },
+          { type: 'response.completed', response: { usage, service_tier: crew ? 'fast' : 'default' } },
+        ]
         return new Response(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join(''), { headers: { 'content-type': 'text/event-stream' } })
       })
 
@@ -551,9 +557,15 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
       const parent = 'Ask two identical workers for independent answers.'
       const before = bodies.length
       const child = (n: number): ScriptedTurn => ({ kind: 'tool_use', name: 'Crewmate', id: `astra-child-${n}`, input: { description: `child ${n}`, prompt: `ASTRA-CHILD-${n}`, model: astra }, whenSaid: parent })
-      const result = await fixtureCli([child(1), child(2), { kind: 'text', text: 'PARENT-DONE', whenSaid: parent }], ['run', '--allowed-tools', 'Crewmate', '--sovereign', '--format', 'rows', parent], {
-        env: { OPENAI_API_KEY: 'proof-key-openai-not-real', MERCURY_OPENAI_API_BASE: `${base}/crew/v1` },
-      })
+      const result = await withFixtureRunner([child(1), child(2), { kind: 'text', text: 'PARENT-DONE', whenSaid: parent }], async runner => {
+        await runner.prompt(parent)
+        const outcome = await runner.waitFor('the parent receives the results', row => row.type === 'outcome', 60_000)
+        const facts = await runner.request('session/facts', {}) as { work?: Array<{ model?: string; cost_usd?: number }> }
+        const prices = facts.work?.filter(row => row.model === astra).map(row => row.cost_usd) ?? []
+        const each = (20 * 16 + 3 * 80) / MILLION + 0.01
+        check('each Astra crew row counts the reported Fast tokens and one provider search exactly once', prices.length === 2 && prices.every(price => typeof price === 'number' && Math.abs(price - each) < 1e-9), JSON.stringify({ prices, each }))
+        return { status: outcome.status === 'completed' ? 0 : 1, stderr: runner.stderr() }
+      }, { argv: ['--allowed-tools', 'Crewmate', '--sovereign'], env: { OPENAI_API_KEY: 'proof-key-openai-not-real', MERCURY_OPENAI_API_BASE: `${base}/crew/v1` } })
       const [a, b] = [1, 2].map(n => bodies.slice(before).find(body => JSON.stringify(body.input).includes(`ASTRA-CHILD-${n}`)))
       const prefix = a?.input?.[0]
       const detail = JSON.stringify({ exit: result.status, sent: bodies.length - before, keys: [a?.prompt_cache_key, b?.prompt_cache_key], marked: prefix?.content?.[0]?.prompt_cache_breakpoint, toolsEqual: isDeepStrictEqual(a?.tools, b?.tools), headEqual: isDeepStrictEqual(prefix, b?.input?.[0]), error: result.stderr.slice(-200) })
