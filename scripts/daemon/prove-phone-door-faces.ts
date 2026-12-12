@@ -9,6 +9,7 @@ import { removeScratch } from '../lib/removeScratch.ts'
 const HINT = 'a chat’s face is given by the directory of the phone’s door (src/daemon/phone-door/directory.ts) when it first lists the chat, and kept in the chat’s record as phoneFace (src/daemon/concourse-workers/record.ts)'
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'phone-door-faces-')))
+for (const name of Object.keys(process.env)) if (name.startsWith('MERCURY_')) delete process.env[name]
 process.env.HOME = scratch
 process.env.MERCURY_CONFIG_DIR = scratch
 
