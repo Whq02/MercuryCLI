@@ -1,10 +1,10 @@
-import { basename, dirname } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { createProjectionFeed, HEARTBEAT_MS, type ProjectionFeedHandle } from '../../../engine/connector/projectionFeed.js'
-import { readSessionTail, sessionTailDir, sessionTailPath, type SessionTailV1 } from '../../../engine/connector/seatProjections.js'
+import { readSessionTail, sessionTailDir, sessionTailPath, type SessionAsksV1, type SessionTailV1 } from '../../../engine/connector/seatProjections.js'
 import { sleep } from '../../../platform/async/sleep.js'
 import { startImmediate } from '../../../platform/async/timers.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
-import { chatIdOf, chatNameOf, type ChatFacts, type ChatName, type Connection, type Door, type Heard } from '../seam.js'
+import { chatIdOf, chatNameOf, liveAskOf, type ChatFacts, type ChatName, type Connection, type Door, type Heard } from '../seam.js'
 import type { ChatId } from '../wire/directory.ts'
 import { openChatLog, type ChatLog } from './log.js'
 import type { Lines } from './lines.js'
@@ -32,6 +32,7 @@ export type Watches = {
   watch(from: Connection, frame: Heard<'watch'>): void
   unwatch(from: Connection): void
   facts(chat: ChatName): ChatFacts | null
+  asks(chat: ChatName, read: SessionAsksV1 | null): void
   left(chat: ChatName): void
   end(): void
 }
@@ -40,7 +41,7 @@ function breathe(): Promise<void> {
   return new Promise(resolve => startImmediate(resolve))
 }
 
-export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profile'>, lines: Lines): Watches {
+export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profile' | 'asksOf' | 'folder'>, lines: Lines): Watches {
   const chats = new Map<ChatId, OpenChat>()
   const watching = new Map<Connection, OpenChat>()
   const intents = new WeakMap<Connection, number>()
@@ -89,11 +90,14 @@ export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profil
     }
   }
 
-  const refresh = async (chat: OpenChat): Promise<void> => {
-    const gained = await chat.log.read()
+  const gainedBy = (chat: OpenChat, gained: number): void => {
     if (gained === 0 || chats.get(chat.id) !== chat) return
     for (const watcher of chat.watchers.values()) void pump(chat, watcher).catch(passedOver)
     door.chatChanged(chat.name)
+  }
+
+  const refresh = async (chat: OpenChat): Promise<void> => {
+    gainedBy(chat, await chat.log.read())
   }
 
   const heard = (chat: OpenChat, daemonDir: string): void => {
@@ -104,7 +108,7 @@ export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profil
   const opened = (id: ChatId, name: ChatName, transcript: string): OpenChat => {
     const held = chats.get(id)
     if (held !== undefined) return held
-    const log = openChatLog(name.session, transcript)
+    const log = openChatLog(name.session, transcript, join(door.folder, 'chat', 'asks', `${id}.jsonl`), () => door.asksOf(name))
     const daemonDir = door.profile(name.profile)?.daemonDir
     const tailPath = daemonDir === undefined ? null : sessionTailPath(name.session, daemonDir)
     const chat: OpenChat = {
@@ -192,6 +196,10 @@ export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profil
       intend(from)
     },
     facts: chat => chats.get(chatIdOf(chat))?.log.facts() ?? null,
+    asks(name, read) {
+      const chat = chats.get(chatIdOf(name))
+      if (chat !== undefined) gainedBy(chat, chat.log.asked({ open: (read?.asks ?? []).map(ask => liveAskOf(name, ask)), settled: read?.settled ?? [] }))
+    },
     left(name) {
       const chat = chats.get(chatIdOf(name))
       if (chat === undefined) return

@@ -12,14 +12,14 @@ import { openLines } from '../../src/daemon/phone-door/chat/lines.ts'
 import { openChatLog } from '../../src/daemon/phone-door/chat/log.ts'
 import { readTranscript } from '../../src/daemon/phone-door/chat/records.ts'
 import { createWatches } from '../../src/daemon/phone-door/chat/watch.ts'
-import type { Connection, ServedProfile } from '../../src/daemon/phone-door/seam.ts'
+import type { Connection, LiveAsk, ServedProfile } from '../../src/daemon/phone-door/seam.ts'
 import type { ChatId } from '../../src/daemon/phone-door/wire/directory.ts'
 import { machineFrame, type MachineFrame } from '../../src/daemon/phone-door/wire/frames.ts'
 import type { DeviceId } from '../../src/daemon/phone-door/wire/pairing.ts'
 import { faultText, readJson } from '../../src/daemon/phone-door/wire/shape.ts'
 import { seatOf } from '../../src/daemon/session-seat/state.ts'
 import { onSeatPartialRow } from '../../src/daemon/session-seat/stream.ts'
-import { readSessionTail } from '../../src/engine/connector/seatProjections.ts'
+import { readSessionTail, type SessionAskSettlementV1, type SessionAsksV1 } from '../../src/engine/connector/seatProjections.ts'
 
 const HINT = 'a chat\'s log is made in src/daemon/phone-door/chat: records.ts reads the transcript, entries.ts turns each stored record into entries, log.ts numbers them'
 
@@ -149,7 +149,7 @@ try {
 
   const growing = join(scratch, 'growing.jsonl')
   writeFileSync(growing, '')
-  const log = openChatLog(SESSION, growing)
+  const log = openChatLog(SESSION, growing, join(scratch, 'growing-asks.jsonl'), () => [])
   const bytes = Buffer.from(whole, 'utf8')
   let drifted = ''
   for (let at = 0; at < bytes.length; at += 211) {
@@ -183,14 +183,19 @@ try {
   const JOINED = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
   const LEAVING = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'
   const LEFT = 'ffffffff-ffff-4fff-8fff-ffffffffffff'
+  const ASKING = '99999999-9999-4999-8999-999999999999'
+  const asking = join(scratch, 'asking.jsonl')
+  const folder = join(scratch, 'door')
+  const standing = new Map<string, readonly LiveAsk[]>()
+  const asksOf = (chat: { session: string }): readonly LiveAsk[] => standing.get(chat.session) ?? []
   const joining = join(scratch, 'joining.jsonl')
   const long = join(scratch, 'long.jsonl')
-  const listed = new Map([[SESSION, live], [LIVE, speaking], [JOINED, joining], [LEAVING, long], [LEFT, long], [SAID, spoken]])
+  const listed = new Map([[SESSION, live], [LIVE, speaking], [JOINED, joining], [LEAVING, long], [LEFT, long], [SAID, spoken], [ASKING, asking]])
   const place = (chat: { session: string }): { transcript: string; workspace: string } | null => {
     const transcript = listed.get(chat.session)
     return transcript === undefined ? null : { transcript, workspace: scratch }
   }
-  const watches = createWatches({ place, chatChanged: chat => void changed.push(chat.session), profile: id => (id === 1 ? profile : null) }, lines)
+  const watches = createWatches({ place, chatChanged: chat => void changed.push(chat.session), profile: id => (id === 1 ? profile : null), asksOf, folder }, lines)
   const acts = createActs({ place: chat => (chat.session === SAID ? place(chat) : null), profile: id => (id === 1 ? profile : null) }, lines)
   type Told = { frames: MachineFrame[]; refused: string[]; unsent: number; close: () => void; phone: Connection }
   const phone = (device: string): Told => {
@@ -281,7 +286,7 @@ try {
   quitter.close()
   turning.close()
 
-  const ending = createWatches({ place, chatChanged: () => {}, profile: () => null }, lines)
+  const ending = createWatches({ place, chatChanged: () => {}, profile: () => null, asksOf, folder }, lines)
   const last = phone('last')
   ending.watch(last.phone, { kind: 'watch', chat: CHAT, after: 0 })
   ending.end()
@@ -391,7 +396,91 @@ try {
   check('which phone said a line is kept in the door\'s own folder, across a restart of the door', again.is === 'queued' && j(again.prompt.origin) === j({ kind: 'phone', device: 'sender' }), j(again))
   sender.close()
   reader.close()
+
+  const ASKED = `1.${ASKING}` as ChatId
+  const asker = { profile: 1, session: ASKING }
+  const A1 = '12121212-1212-4212-8212-121212121212'
+  const askedAt = Date.UTC(2026, 11, 12, 6, 20, 0)
+  type Asked = { id: string; call: string; agent?: string }
+  const reading = (open: readonly Asked[], settled: readonly SessionAskSettlementV1[] = []): SessionAsksV1 => ({
+    schema: 1,
+    sessionId: ASKING,
+    asks: open.map(ask => ({ requestId: ask.id, toolUseId: ask.call, toolName: 'Write', input: { file_path: '/tmp/held.txt' }, askedAt, ...(ask.agent === undefined ? {} : { agentId: ask.agent, limitMs: 60_000 }) })),
+    ...(settled.length === 0 ? {} : { settled: [...settled] }),
+  })
+  const logOf = (told: Told): string[] =>
+    entries(told).map(({ entry }) =>
+      entry.is === 'row' ? entry.row.type : entry.is === 'ask' ? `ask ${entry.id}` : entry.is === 'settled' ? `settled ${entry.ask} by ${entry.by.kind === 'phone' ? `phone ${entry.by.device}` : entry.by.kind}: ${entry.answer.outcome}${entry.answer.outcome === 'deny' && entry.answer.message !== undefined ? ` (${entry.answer.message})` : ''}` : entry.is,
+    )
+  writeFileSync(asking, encodeSeedTranscript([queue('enqueue', A1, 'write it'), queue('dequeue', A1), { type: 'turn-start', sessionId: ASKING, turnId: T1, timestamp: tick() }], ASKING))
+  const glass = phone('glass')
+  watches.watch(glass.phone, { kind: 'watch', chat: ASKED, after: 0 })
+  await until(() => watching(glass).length === 1)
+  watches.asks(asker, reading([{ id: 'ask-1', call: 'toolu_a' }]))
+  await Bun.sleep(30)
+  const beforeItsCall = logOf(glass)
+  appendFileSync(asking, encodeSeedTranscript([{ type: 'assistant', uuid: uuid(60), timestamp: tick(), sessionId: ASKING, message: { id: 'msg_ask', model: 'claude-opus-4-8', role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_a', name: 'Write', input: { file_path: '/tmp/held.txt', content: 'held\n' } }], stop_reason: 'tool_use', usage: USAGE } }], ASKING))
+  await until(() => logOf(glass).includes('ask ask-1'))
+  check('an ask is logged once the call it asks about is in the log, and after it', j(beforeItsCall) === j(['queued', 'prompt', 'turn']) && j(logOf(glass)) === j(['queued', 'prompt', 'turn', 'tool_call', 'step', 'ask ask-1']), `${j(beforeItsCall)} then ${j(logOf(glass))}`)
+
+  const atTerminal: SessionAskSettlementV1 = { requestId: 'ask-1', how: 'answered', at: askedAt + 1000, by: 'operator', allow: true }
+  watches.asks(asker, reading([], [atTerminal]))
+  watches.asks(asker, reading([], [atTerminal]))
+  const onPhone: SessionAskSettlementV1 = { requestId: 'ask-2', how: 'answered', at: askedAt + 3000, by: 'phone:glass', allow: false, message: 'not that file' }
+  watches.asks(asker, reading([{ id: 'ask-2', call: 'toolu_a' }], [atTerminal]))
+  watches.asks(asker, reading([], [atTerminal, onPhone]))
+  const ranOut: SessionAskSettlementV1 = { requestId: 'ask-3', how: 'expired', at: askedAt + 61_000 }
+  watches.asks(asker, reading([{ id: 'ask-3', call: 'toolu_of_a_crewmate', agent: 'agent-1' }], [atTerminal, onPhone]))
+  watches.asks(asker, reading([], [atTerminal, onPhone, ranOut]))
+  watches.asks(asker, reading([{ id: 'ask-4', call: 'toolu_a' }], [atTerminal, onPhone, ranOut]))
+  watches.asks(asker, null)
+  const unseen: SessionAskSettlementV1 = { requestId: 'ask-5', how: 'answered', at: askedAt + 70_000, by: 'operator', allow: true }
+  watches.asks(asker, reading([{ id: 'ask-5', call: 'toolu_not_logged' }, { id: 'ask-6', call: 'toolu_not_logged' }]))
+  watches.asks(asker, reading([], [unseen]))
+  await until(() => logOf(glass).some(line => line.startsWith('settled ask-5')))
+  const asksLogged = logOf(glass).slice(5)
+  const wanted = [
+    'ask ask-1',
+    'settled ask-1 by terminal: allow',
+    'ask ask-2',
+    'settled ask-2 by phone glass: deny (not that file)',
+    'ask ask-3',
+    'settled ask-3 by timeout: deny',
+    'ask ask-4',
+    'settled ask-4 by turn_end: deny',
+    'ask ask-5',
+    'settled ask-5 by terminal: allow',
+  ]
+  check('each ask is settled once, by who settled it and with the answer: the terminal, a phone, the clock, or the turn moving on when nothing says how; one that came and went unlogged with no word of how is left out', j(asksLogged) === j(wanted), j(asksLogged))
+  const third = entries(glass).find(told => told.entry.is === 'ask' && told.entry.id === 'ask-3')?.entry
+  check('a crewmate\'s ask is logged without waiting for a call the session\'s log never holds, and carries when it runs out', third?.is === 'ask' && third.expires === new Date(askedAt + 60_000).toISOString() && third.request.agent_id === 'agent-1', j(third))
+  const unreadAsks = glass.frames.flatMap(frame => {
+    const read = readJson(machineFrame, j(frame), 'frame')
+    return read.ok ? [] : [faultText(read.fault)]
+  })
+  check('every ask and settlement, sent as a frame, is read by the wire\'s own reader', unreadAsks.length === 0, unreadAsks.join(' | '))
+
+  standing.set(ASKING, [{ chat: ASKED, id: 'ask-7' as LiveAsk['id'], since: new Date(askedAt).toISOString(), expires: null, request: { kind: 'tool', tool_use_id: 'toolu_a', tool_name: 'Write', input: {} } }])
+  watches.asks(asker, reading([{ id: 'ask-7', call: 'toolu_a' }]))
+  await until(() => logOf(glass).at(-1) === 'ask ask-7')
+  const held = glass.frames.filter(frame => frame.kind === 'entry')
+  glass.close()
   watches.end()
+
+  const stillOpen = createWatches({ place, chatChanged: () => {}, profile: () => null, asksOf, folder }, lines)
+  const back = phone('back')
+  stillOpen.watch(back.phone, { kind: 'watch', chat: ASKED, after: 0 })
+  await until(() => watching(back).length === 1)
+  check('after the door starts again a chat\'s asks stand at the numbers they had, and an ask still open stays open', j(back.frames.filter(frame => frame.kind === 'entry')) === j(held), `${j(logOf(back))} where ${j(held.length)} entries stood`)
+  stillOpen.end()
+
+  standing.delete(ASKING)
+  const moved = createWatches({ place, chatChanged: () => {}, profile: () => null, asksOf, folder }, lines)
+  const later = phone('later')
+  moved.watch(later.phone, { kind: 'watch', chat: ASKED, after: 0 })
+  await until(() => watching(later).length === 1)
+  check('an ask that left while the door was away is settled before the chat is served again', j(logOf(later).slice(-2)) === j(['ask ask-7', 'settled ask-7 by turn_end: deny']) && later.frames.at(-1)?.kind === 'watching' && j(later.frames.filter(frame => frame.kind === 'entry').slice(0, held.length)) === j(held), j(logOf(later).slice(-3)))
+  moved.end()
 } finally {
   removeScratch(scratch)
 }

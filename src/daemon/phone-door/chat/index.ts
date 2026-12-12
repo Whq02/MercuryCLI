@@ -14,6 +14,7 @@ export const chatPart: DoorPart = door => {
   door.hear('watch', watches.watch)
   door.hear('unwatch', watches.unwatch)
   door.hear('say', (from, frame) => void acts.say(from, frame).catch(passedOver))
+  door.onAsksRead(watches.asks)
   door.onChatLeft(watches.left)
   door.onEnd(watches.end)
 }
