@@ -1303,6 +1303,31 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
       }
     },
   },
+  'crew-charge': {
+    hint: 'foldResponseIntoLedger reads the same request price as the session ledger and the saved crewmate transcript',
+    async prove(check) {
+      const made = world()
+      const id = 'anthropic/claude-sonnet-4.6'
+      const model = `openrouter/${id}`
+      const base = await provider(request => request.method === 'GET'
+        ? json({ data: [{ id, context_length: 200_000, supported_parameters: ['tools'] }] })
+        : chat(id, 'done', { prompt_tokens: 1, completion_tokens: 1, cost: 1 }))
+      const env = { OPENROUTER_API_KEY: 'proof-key-openrouter-not-real', MERCURY_OPENROUTER_API_BASE: `${base}/api/v1`, MERCURY_TOOL_SEARCH: 'off' }
+      const parent = 'Ask for one answer.'
+      const live = await withFixtureRunner([
+        { kind: 'tool_use', name: 'Crewmate', input: { description: 'one answer', prompt: 'Say done.', model }, whenSaid: parent },
+        { kind: 'text', text: 'The answer arrived.', whenSaid: parent },
+      ], async runner => {
+        await runner.prompt(parent)
+        const outcome = await runner.waitFor('the answer arrives', row => row.type === 'outcome', 60_000)
+        const facts = await runner.request('session/facts', {}) as { work?: Array<{ model?: string; cost_usd?: number }> }
+        return { child: facts.work?.find(row => row.model === model)?.cost_usd, parent: (outcome.models as Record<string, { cost_usd?: number }> | undefined)?.[model]?.cost_usd }
+      }, { world: made, argv: ['--allowed-tools', 'Crewmate', '--sovereign'], env })
+      const history = await builtRun(['usage', '--history', '--json'], { env, world: made })
+      const saved = JSON.parse(history.stdout || '{}').byModel?.find((row: Row) => row.key === model)
+      check('the crew row, parent and retained crew usage agree on the stated charge', live.child === 1 && live.parent === 1 && saved?.turns === 1 && saved.costUSD === 1 && saved.unpricedTurns === 0, JSON.stringify({ live, saved }))
+    },
+  },
   'wire-charge': {
     hint: 'the compatible stream and its saved usage read one request price in src/models/usage/modelCost.ts',
     async prove(check) {

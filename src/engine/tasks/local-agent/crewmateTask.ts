@@ -24,7 +24,7 @@ import { registerCleanup } from '../../../platform/processes/cleanupRegistry.js'
 import { crewWorktreeLeftoverNoted } from '../../../crew/crewmates/crewWorktreeReminder.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { CREWMATE_RESULT_CAP_CHARS, CREWMATE_RESULT_HEAD_SHARE, cutForModel } from '../../../platform/text/cutOutput.js'
-import { calculateUSDCost, modelPricingBasis } from '../../../models/usage/modelCost.js'
+import { priceRequest, statedChargeUSD } from '../../../models/usage/modelCost.js'
 import { getTokenCountFromUsage } from '../../context-window/contextTokenCount.js'
 import { getSpentTokensFromUsage } from '../../context-window/tokenUsage.js'
 import { enqueuePendingNotification } from '../../../daemon/runner/messageQueueManager.js'
@@ -128,20 +128,18 @@ export function foldResponseIntoLedger(ledger: CrewmateLedger, assistant: Assist
   const context = getTokenCountFromUsage(usage as ApiUsage)
   const output = usage.output_tokens ?? 0
   const input = getSpentTokensFromUsage(usage as ApiUsage) - output
-  if (context <= 0) return
+  const stated = statedChargeUSD(usage.stated_cost_usd)
+  if (context <= 0 && stated === undefined) return
   const rawModel = (assistant.message as { model?: unknown }).model
   const model = typeof rawModel === 'string' && rawModel.trim() !== '' ? rawModel : undefined
-  const priced = model !== undefined && modelPricingBasis(model) !== 'unpriced'
-  const startedAtMs = Number((usage as { request_started_at_ms?: number }).request_started_at_ms) || Date.parse(assistant.timestamp)
-  const cost = priced
-    ? calculateUSDCost(model, {
-        ...usage,
-        input_tokens: usage.input_tokens ?? 0,
-        output_tokens: output,
-        ...(Number.isFinite(startedAtMs) ? { request_started_at_ms: startedAtMs } : {}),
-      })
-    : 0
-  const next = { input, output, cached: usage.cache_read_input_tokens ?? 0, cost, unpriced: priced ? 0 : 1 }
+  const startedAtMs = Number(usage.request_started_at_ms) || Date.parse(assistant.timestamp)
+  const price = model === undefined ? undefined : priceRequest(model, {
+    ...usage,
+    input_tokens: usage.input_tokens ?? 0,
+    output_tokens: output,
+    ...(Number.isFinite(startedAtMs) ? { request_started_at_ms: startedAtMs } : {}),
+  }, stated)
+  const next = { input, output, cached: usage.cache_read_input_tokens ?? 0, cost: price?.costUSD ?? 0, unpriced: !price || price.basis === 'unpriced' ? 1 : 0 }
   const id = typeof assistant.message.id === 'string' ? assistant.message.id : undefined
   if (id !== undefined && ledger.lastResponseId === id && ledger.lastResponse !== undefined) {
     const prev = ledger.lastResponse
