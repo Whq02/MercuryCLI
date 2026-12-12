@@ -18,12 +18,6 @@ const PROBE_TTL_MS = 30_000
 const PROBE_TIMEOUT_MS = 4_000
 
 type ProbeResult = { ok: true; version: string } | { ok: false; whyNot: string }
-interface ProbeEntry {
-  at: number
-  result: ProbeResult | null
-  inflight: Promise<ProbeResult> | null
-}
-const probeCache = new Map<string, ProbeEntry>()
 
 function runProbe(path: string, versionArgs: string[], signal?: AbortSignal): Promise<ProbeResult> {
   if (signal?.aborted) return Promise.resolve({ ok: false, whyNot: 'aborted' })
@@ -49,31 +43,6 @@ function runProbe(path: string, versionArgs: string[], signal?: AbortSignal): Pr
   })
 }
 
-let activeProbeSignal: AbortSignal | undefined
-
-function readProbe(path: string, versionArgs: string[]): ProbeResult | null {
-  const key = `${path} ${versionArgs.join(' ')}`
-  let entry = probeCache.get(key)
-  if (!entry) {
-    entry = { at: 0, result: null, inflight: null }
-    probeCache.set(key, entry)
-  }
-  const stale = entry.result === null || Date.now() - entry.at >= PROBE_TTL_MS
-  if (stale && entry.inflight === null) {
-    const owner = entry
-    const signal = activeProbeSignal
-    owner.inflight = runProbe(path, versionArgs, signal).then(result => {
-      if (!signal?.aborted) {
-        owner.result = result
-        owner.at = Date.now()
-      }
-      owner.inflight = null
-      return result
-    })
-  }
-  return entry.result
-}
-
 function pythonVersionTuple(version: string): [number, number] | null {
   const match = /Python\s+(\d+)\.(\d+)/.exec(version)
   if (!match) return null
@@ -96,92 +65,72 @@ function pythonCandidates(cwd: string, env: NodeJS.ProcessEnv = hostEnv(), platf
   return candidates
 }
 
-function discoverPython(cwd: string): EvalLanguageAvailability {
-  let lastWhy = 'no python3 found on PATH'
-  for (const candidate of pythonCandidates(cwd)) {
-    const probe = readProbe(candidate, ['--version'])
-    if (probe === null) {
-      return { language: 'py', available: false, probing: true, whyNot: `probing ${candidate} (the first answer is pending)` }
+type Choice = { current: EvalLanguageAvailability; ready?: Promise<EvalLanguageAvailability> }
+
+export function evalInterpreterDiscovery(probeVersion = runProbe, candidates = pythonCandidates) {
+  const recent = new Map<EvalLanguage, { key: string; at: number; row: EvalLanguageAvailability }>()
+  const running = new Map<string, { ready: Promise<EvalLanguageAvailability>; signal?: AbortSignal }>()
+
+  async function resolve(language: EvalLanguage, paths: string[], signal?: AbortSignal): Promise<EvalLanguageAvailability> {
+    let whyNot = 'no python3 found on PATH'
+    for (const path of paths) {
+      const answer = await probeVersion(path, ['--version'], signal)
+      if (signal?.aborted) return { language, available: false, probing: true, whyNot: 'aborted' }
+      if (!answer.ok) {
+        whyNot = language === 'py' ? `${path}: ${answer.whyNot}` : `no node binary reachable (host: ${process.execPath}; PATH probe failed: ${answer.whyNot})`
+        continue
+      }
+      if (language === 'py') {
+        const version = pythonVersionTuple(answer.version)
+        if (!version || version[0] < 3 || (version[0] === 3 && version[1] < 10)) {
+          whyNot = `${path} is ${answer.version} — Python 3.10+ is required`
+          continue
+        }
+      }
+      return { language, available: true, interpreterPath: path, version: answer.version }
     }
-    if (!probe.ok) {
-      lastWhy = `${candidate}: ${probe.whyNot}`
-      continue
-    }
-    const version = pythonVersionTuple(probe.version)
-    if (!version || version[0] < 3 || (version[0] === 3 && version[1] < 10)) {
-      lastWhy = `${candidate} is ${probe.version} — Python 3.10+ is required`
-      continue
-    }
-    return { language: 'py', available: true, interpreterPath: candidate, version: probe.version }
+    return { language, available: false, whyNot }
   }
-  return { language: 'py', available: false, whyNot: lastWhy }
-}
 
-function nodeBinaryForKernels(): { path: string; version: string } | { whyNot: string } | { probing: true } {
-  const own = process.execPath
-  if (/node/i.test(basename(own))) return { path: own, version: process.version }
-  const probe = readProbe('node', ['--version'])
-  if (probe === null) return { probing: true }
-  if (probe.ok) return { path: 'node', version: probe.version }
-  return { whyNot: `no node binary reachable (host: ${own}; PATH probe failed: ${probe.whyNot})` }
-}
-
-function discoverJs(): EvalLanguageAvailability {
-  const node = nodeBinaryForKernels()
-  if ('probing' in node) return { language: 'js', available: false, probing: true, whyNot: 'probing node (the first answer is pending)' }
-  if ('whyNot' in node) return { language: 'js', available: false, whyNot: node.whyNot }
-  return { language: 'js', available: true, interpreterPath: node.path, version: node.version }
-}
-
-export function evalAvailability(cwd: string): EvalLanguageAvailability[] {
-  const rows: EvalLanguageAvailability[] = []
-  for (const language of ['py', 'js'] as EvalLanguage[]) {
-    if (!evalEnabled()) {
-      rows.push({ language, available: false, whyNot: 'MERCURY_EVAL is off' })
-      continue
+  function choice(language: EvalLanguage, cwd: string, signal?: AbortSignal): Choice {
+    if (language === 'js' && /node/i.test(basename(process.execPath))) {
+      return { current: { language, available: true, interpreterPath: process.execPath, version: process.version } }
     }
-    if (!evalLanguageEnabled(language)) {
-      rows.push({
-        language,
-        available: false,
-        whyNot: language === 'py' ? 'MERCURY_EVAL_PY is off' : 'MERCURY_EVAL_JS is off',
-      })
-      continue
+    const paths = language === 'py' ? [...new Set(candidates(cwd))] : ['node']
+    const key = JSON.stringify([language, cwd, process.cwd(), hostEnv().PATH, paths])
+    const last = recent.get(language)
+    if (last?.key === key && Date.now() - last.at < PROBE_TTL_MS) return { current: last.row }
+    const current: EvalLanguageAvailability = last?.key === key ? last.row : { language, available: false, probing: true, whyNot: `probing ${paths[0]} (the first answer is pending)` }
+    if (signal?.aborted) return { current }
+    const active = running.get(key)
+    if (active && !active.signal?.aborted) {
+      if (!active.signal || active.signal === signal) return { current, ready: active.ready }
+      return { current, ready: active.ready.then(row => row.probing && !signal?.aborted ? settle(choice(language, cwd, signal)) : row) }
     }
-    rows.push(language === 'py' ? discoverPython(cwd) : discoverJs())
+    const ready = resolve(language, paths, signal).then(row => {
+      if (!signal?.aborted) recent.set(language, { key, at: Date.now(), row })
+      return row
+    }).finally(() => {
+      if (running.get(key)?.ready === ready) running.delete(key)
+    })
+    running.set(key, { ready, signal })
+    return { current, ready }
   }
-  return rows
-}
 
-export async function primeEvalAvailability(cwd: string, signal?: AbortSignal): Promise<EvalLanguageAvailability[]> {
-  const prevSignal = activeProbeSignal
-  activeProbeSignal = signal
-  try {
-    for (let pass = 0; pass < 8; pass++) {
-      if (signal?.aborted) return evalAvailability(cwd)
-      const rows = evalAvailability(cwd)
-      if (!rows.some(row => row.probing)) return rows
-      const inflight = [...probeCache.values()]
-        .map(entry => entry.inflight)
-        .filter((probe): probe is Promise<ProbeResult> => probe !== null)
-      if (inflight.length === 0) return rows
-      await Promise.all(inflight)
-    }
-    return evalAvailability(cwd)
-  } finally {
-    activeProbeSignal = prevSignal
+  function catalogue(cwd: string, signal?: AbortSignal): Choice[] {
+    return (['py', 'js'] as const).map(language => {
+      if (!evalEnabled()) return { current: { language, available: false, whyNot: 'MERCURY_EVAL is off' } }
+      if (!evalLanguageEnabled(language)) return { current: { language, available: false, whyNot: language === 'py' ? 'MERCURY_EVAL_PY is off' : 'MERCURY_EVAL_JS is off' } }
+      return choice(language, cwd, signal)
+    })
+  }
+
+  const settle = (answer: Choice): Promise<EvalLanguageAvailability> => answer.ready ?? Promise.resolve(answer.current)
+  return {
+    evalAvailability: (cwd: string) => catalogue(cwd).map(answer => answer.current),
+    primeEvalAvailability: (cwd: string, signal?: AbortSignal) => Promise.all(catalogue(cwd, signal).map(settle)),
+    settledPython: (cwd: string) => settle(choice('py', cwd)),
   }
 }
 
-export async function settledPython(cwd: string): Promise<EvalLanguageAvailability> {
-  for (let pass = 0; pass < 8; pass++) {
-    const row = discoverPython(cwd)
-    if (row.probing !== true) return row
-    const inflight = [...probeCache.values()]
-      .map(entry => entry.inflight)
-      .filter((probe): probe is Promise<ProbeResult> => probe !== null)
-    if (inflight.length === 0) return row
-    await Promise.all(inflight)
-  }
-  return discoverPython(cwd)
-}
+export const { evalAvailability, primeEvalAvailability, settledPython } = evalInterpreterDiscovery()
