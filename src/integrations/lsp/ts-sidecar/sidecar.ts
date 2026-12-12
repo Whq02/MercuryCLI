@@ -16,7 +16,7 @@ import { type TsModule, type LspPosition, offsetAt, fromUri } from './sidecar/ls
 import { type Project, SidecarState } from './sidecar/state.js'
 import { type DiagnosticsDesk, openDiagnosticsDesk } from './sidecar/diagnostics.js'
 import { type WorkspaceCompiler, openCompilerDoor, resolveWorkspaceCompiler } from './sidecar/workspaceCompiler.js'
-import { definitionRequest, implementationRequest, typeDefinitionRequest, referencesRequest, hoverRequest, documentSymbolRequest, workspaceSymbolRequest, projectUsesRequest } from './sidecar/requests/navigation.js'
+import { definitionRequest, implementationRequest, typeDefinitionRequest, referencesRequest, hoverRequest, documentSymbolRequest, workspaceSymbolRequest, projectUseInput, type ProjectUseInput, type ProjectUseReport } from './sidecar/requests/navigation.js'
 import { prepareCallHierarchyRequest, incomingCallsRequest, outgoingCallsRequest } from './sidecar/requests/callHierarchy.js'
 import { formattingRequest, rangeFormattingRequest } from './sidecar/requests/formatting.js'
 import { willRenameFilesRequest, prepareRenameRequest, renameRequest } from './sidecar/requests/rename.js'
@@ -37,7 +37,7 @@ export function resolveWorkspaceTypescript(root: string): string | undefined {
   return undefined
 }
 
-function loadTypescript(tsPath: string): TsModule {
+export function loadTypescript(tsPath: string): TsModule {
   const req = createRequire(tsPath)
   const target: string = tsPath
   return req(target) as TsModule
@@ -46,6 +46,7 @@ function loadTypescript(tsPath: string): TsModule {
 interface SidecarOptions {
   typescriptPath?: string
   workspaceCompiler?: WorkspaceCompiler
+  readProjects?: (input: ProjectUseInput, signal: AbortSignal) => Promise<ProjectUseReport[]>
   log?: (line: string) => void
 }
 
@@ -57,6 +58,8 @@ export function runTsLspSidecar(
   const log = opts.log ?? (() => {})
   const write = createFrameWriter(output)
 
+  let typescriptPath: string | undefined
+  let reading: { id: JsonRpcId; controller: AbortController } | undefined
   let state: SidecarState | undefined
   let desk: DiagnosticsDesk | undefined
   let shutdownRequested = false
@@ -66,6 +69,7 @@ export function runTsLspSidecar(
     const finish = (code: number) => {
       if (settled) return
       settled = true
+      reading?.controller.abort()
       desk?.stop()
       resolve(code)
     }
@@ -111,7 +115,7 @@ export function runTsLspSidecar(
       return { st, file, text, project, offset }
     }
 
-    function handleRequest(method: string, params: unknown): unknown {
+    function handleRequest(id: JsonRpcId, method: string, params: unknown): unknown {
       switch (method) {
         case 'initialize': {
           const p = params as {
@@ -141,6 +145,7 @@ export function runTsLspSidecar(
             )
           }
           const ts = loadTypescript(tsPath)
+          typescriptPath = tsPath
           const st = new SidecarState(ts, root)
           desk?.stop()
           state = st
@@ -241,8 +246,13 @@ export function runTsLspSidecar(
           return codeActionResolveRequest(params, requireState)
         case 'mercury/moveToFile':
           return moveToFileRequest(params, docContext)
-        case 'mercury/projectUses':
-          return projectUsesRequest(params, docContext)
+        case 'mercury/projectUses': {
+          if (!typescriptPath || !opts.readProjects) throw new Error('no TypeScript project reader available')
+          if (reading) throw new Error('a dependent project read is already in progress')
+          const input = projectUseInput(params, docContext, typescriptPath)
+          reading = { id, controller: new AbortController() }
+          return opts.readProjects(input, reading.controller.signal).finally(() => { reading = undefined })
+        }
         case 'mercury/batchDiagnostics': {
           const files = (params as { files?: unknown }).files
           return Array.isArray(files) && files.every(file => typeof file === 'string') ? desk?.batch(files) ?? [] : []
@@ -263,7 +273,7 @@ export function runTsLspSidecar(
           if (msg.id !== undefined && msg.id !== null) {
             const id = msg.id
             try {
-              const result = handleRequest(msg.method, msg.params)
+              const result = handleRequest(id, msg.method, msg.params)
               if (result instanceof Promise) result.then(value => respond(id, value), e => refuse(id, e))
               else respond(id, result)
             } catch (e) {
@@ -271,6 +281,10 @@ export function runTsLspSidecar(
             }
           } else {
             try {
+              if (msg.method === '$/cancelRequest' && reading && (msg.params as { id?: JsonRpcId })?.id === reading.id) {
+                reading.controller.abort()
+                return
+              }
               handleNotification(msg.method, msg.params, requireState, file => desk?.schedulePublish(file), finish, shutdownRequested)
             } catch (e) {
               log(`notification ${msg.method} failed: ${String(e)}`)

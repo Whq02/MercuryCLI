@@ -1,8 +1,17 @@
 #!/usr/bin/env bun
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { basename, delimiter, dirname, isAbsolute, join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { CancellationTokenSource } from 'vscode-jsonrpc'
+import { createLSPClient } from '../../src/integrations/lsp/LSPClient.ts'
+import type { ProjectUseReport } from '../../src/integrations/lsp/ts-sidecar/sidecar/requests/navigation.ts'
+import { withDeadline } from '../../src/platform/async/deadline.ts'
+import { builtDist } from '../lib/builtProduct.ts'
+import { nodeBinPath } from '../lib/nodeBin.ts'
+import { listedCommandLine, processGone } from '../lib/seatForensics.ts'
+import { untilAsync } from '../lib/untilAsync.ts'
 import { noteProofSkip } from '../lib/captureDriver.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { toolVerdicts, type ToolCall } from '../lib/toolVerdicts.ts'
@@ -301,6 +310,45 @@ try {
   check('a go.work test import without a require selects the consumer package', cross.includes('example.org/client') && cross.includes('client/n_test.go') && cross.includes('go test .'), cross)
   check('uv dependencies and src imports select the exact Python test', cross.includes('py-client') && cross.includes('python -m pytest ./tests/test_invoice.py'), cross)
   check('literal CMake linkage reaches the matching CTest selection and says what it cannot see', cross.includes('invoice') && cross.includes('ctest -R') && cross.includes('totals') && cross.includes('literal CMake'), cross)
+  const marker = join(scratch, 'reader.pid')
+  const hold = join(scratch, 'hold')
+  const shim = join(scratch, 'observed-typescript.cjs')
+  writeFileSync(shim, [
+    `const fs = require('node:fs')`,
+    `if (process.argv.includes('--project-uses')) {`,
+    `  fs.writeFileSync(${JSON.stringify(marker)}, String(process.pid))`,
+    `  if (fs.existsSync(${JSON.stringify(hold)})) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30_000)`,
+    `}`,
+    `module.exports = require(${JSON.stringify(require.resolve('typescript'))})`,
+  ].join('\n'))
+  const client = createLSPClient('mercury-ts')
+  try {
+    await client.start(nodeBinPath(), [builtDist(), '--lsp-ts-sidecar'], { cwd: repo, env: { ...process.env, MERCURY_CONFIG_DIR: join(scratch, 'sidecar') } })
+    await client.initialize({ processId: process.pid, rootUri: pathToFileURL(repo).href, capabilities: {}, initializationOptions: { typescriptPath: shim } })
+    const textDocument = { uri: pathToFileURL(api).href }
+    const position = { line: 0, character: 16 }
+    const configs = [join(repo, 'packages/store/tsconfig.json')]
+    for (const mode of ['answer', 'cancellation', 'deadline']) {
+      rmSync(marker, { force: true })
+      if (mode !== 'answer') writeFileSync(hold, mode)
+      const source = new CancellationTokenSource()
+      let settled = false
+      const result = client.sendRequest<ProjectUseReport[]>('mercury/projectUses', { textDocument, positions: [position], configs }, source.token).finally(() => { settled = true })
+      await untilAsync(() => settled || existsSync(marker) && !!readFileSync(marker, 'utf8'), 10_000, 20)
+      const pid = existsSync(marker) ? Number(readFileSync(marker, 'utf8')) : 0
+      if (mode === 'cancellation' && pid) {
+        const hover = await client.sendRequest('textDocument/hover', { textDocument, position })
+        check('the sidecar answers hover while the project read is held', !!hover && !settled && listedCommandLine(pid).includes('--project-uses'), `reader ${pid}, hover ${JSON.stringify(hover)}`)
+        source.cancel()
+      }
+      const [report] = await withDeadline(result, 12_000, () => { throw new Error(`project read did not end after ${mode}`) })
+      source.dispose()
+      const answered = mode === 'answer' ? report?.status === 'read' : report?.status === 'not read' && report.reason === (mode === 'cancellation' ? 'cancelled' : 'time limit')
+      check(`the dependent TypeScript reader is gone after ${mode}`, answered && pid > 0 && pid !== client.pid && processGone(pid) && !listedCommandLine(pid), `reader ${pid}, sidecar ${client.pid}, ${JSON.stringify(report)}`)
+    }
+  } finally {
+    await client.stop()
+  }
 } finally {
   removeScratch(scratch)
 }

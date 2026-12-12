@@ -1,5 +1,5 @@
 import type * as TS from 'typescript'
-import { type LspLocation, type LspPosition, offsetAt, spanToRange, toUri, symbolKindOf } from '../lsp.js'
+import { type TsModule, type LspLocation, type LspPosition, offsetAt, spanToRange, toUri, symbolKindOf } from '../lsp.js'
 import { spansToLocations, navTreeToSymbols } from '../convert.js'
 import { SidecarState } from '../state.js'
 import type { DocContext, RequireState } from '../needs.js'
@@ -123,10 +123,20 @@ export type ProjectUseReport = {
   uses: (LspLocation & { caller?: string })[]
 }
 
-export function projectUsesRequest(params: unknown, docContext: DocContext): ProjectUseReport[] {
+export type ProjectUseInput = {
+  root: string
+  typescriptPath: string
+  file: string
+  text: string
+  outputs: readonly string[]
+  configs: string[]
+  positions: LspPosition[]
+}
+
+export function projectUseInput(params: unknown, docContext: DocContext, typescriptPath: string): ProjectUseInput {
   const { st, file, text, project } = docContext(params)
-  const { configs, positions } = params as { configs: string[]; positions: LspPosition[] }
-  const deadline = performance.now() + 8_000
+  const { configs, positions } = params as Pick<ProjectUseInput, 'configs' | 'positions'>
+  if (!Array.isArray(configs) || configs.length > 8 || !configs.every(path => typeof path === 'string') || !Array.isArray(positions) || positions.length > 24) throw new Error('invalid project read')
   const options = project.service.getProgram()?.getCompilerOptions()
   let outputs: readonly string[] = []
   if (options?.configFilePath && project.fileNames.has(file)) {
@@ -136,39 +146,39 @@ export function projectUsesRequest(params: unknown, docContext: DocContext): Pro
       passedOver(error)
     }
   }
-  return configs.map((config, index): ProjectUseReport => {
-    const uses: ProjectUseReport['uses'] = []
-    const missed = (reason: string): ProjectUseReport => ({ config, status: 'not read', reason, uses })
-    if (index >= 8 || performance.now() >= deadline) return missed('project or time limit')
-    const local = new SidecarState(st.ts, st.workspaceRoot)
-    try {
-      const consumer = local.loadConfiguredProject(config)
-      if (!consumer) return missed('configuration could not be loaded')
-      const service = consumer.service
-      const program = service.getProgram()
-      if (!program) return missed('no program')
-      const source = program.getSourceFile(file)
-      if (!source) {
-        if (outputs.some(output => program.getSourceFile(output)?.isDeclarationFile)) return { config, status: 'declarations only', uses }
-        return missed('the source is not in this program')
-      }
-      if (source.text !== text) return missed('the source changed during the read')
-      for (const position of positions) {
-        if (performance.now() >= deadline) return missed('time limit during symbol reads')
-        const offset = offsetAt(text, position)
-        const refs = service.getReferencesAtPosition(file, offset) ?? []
-        uses.push(...spansToLocations(local, refs))
-        for (const call of service.provideCallHierarchyIncomingCalls(file, offset)) {
-          const body = program.getSourceFile(call.from.file)?.text
-          if (body === undefined) continue
-          for (const span of call.fromSpans) uses.push({ caller: call.from.name, uri: toUri(call.from.file), range: spanToRange(body, span.start, span.length) })
-        }
-      }
-      return { config, status: 'read', uses }
-    } catch (error) {
-      return missed(error instanceof Error ? error.message : 'project lookup failed')
-    } finally {
-      for (const held of local.allProjects()) held.service.dispose()
+  return { root: st.workspaceRoot, typescriptPath, file, text, outputs, configs, positions }
+}
+
+export function readProjectUses(ts: TsModule, { root, file, text, outputs, positions }: ProjectUseInput, config: string): ProjectUseReport {
+  const uses: ProjectUseReport['uses'] = []
+  const missed = (reason: string): ProjectUseReport => ({ config, status: 'not read', reason, uses })
+  const local = new SidecarState(ts, root)
+  try {
+    const consumer = local.loadConfiguredProject(config)
+    if (!consumer) return missed('configuration could not be loaded')
+    const service = consumer.service
+    const program = service.getProgram()
+    if (!program) return missed('no program')
+    const source = program.getSourceFile(file)
+    if (!source) {
+      if (outputs.some(output => program.getSourceFile(output)?.isDeclarationFile)) return { config, status: 'declarations only', uses }
+      return missed('the source is not in this program')
     }
-  })
+    if (source.text !== text) return missed('the source changed during the read')
+    for (const position of positions) {
+      const offset = offsetAt(text, position)
+      const refs = service.getReferencesAtPosition(file, offset) ?? []
+      uses.push(...spansToLocations(local, refs))
+      for (const call of service.provideCallHierarchyIncomingCalls(file, offset)) {
+        const body = program.getSourceFile(call.from.file)?.text
+        if (body === undefined) continue
+        for (const span of call.fromSpans) uses.push({ caller: call.from.name, uri: toUri(call.from.file), range: spanToRange(body, span.start, span.length) })
+      }
+    }
+    return { config, status: 'read', uses }
+  } catch (error) {
+    return missed(error instanceof Error ? error.message : 'project lookup failed')
+  } finally {
+    for (const held of local.allProjects()) held.service.dispose()
+  }
 }
