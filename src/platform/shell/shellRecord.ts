@@ -87,6 +87,9 @@ export function startedBashVersion(path: string, limitMs: number = START_PROBE_T
         if (ownGroup) strikeProcessGroupNow(asked)
         else asked.kill()
       }
+      const unregisterExit = registerSyncExit(endWithThisProcess)
+      const abortProbe = (): void => unanswered('probe cancelled')
+      activeProbeEnders.add(abortProbe)
       const answer = (version: string | null, why: string): void => {
         if (!open) return
         open = false
@@ -96,14 +99,11 @@ export function startedBashVersion(path: string, limitMs: number = START_PROBE_T
         unregisterExit()
         resolve(version)
       }
-      const unanswered = (why: string): void => {
+      function unanswered(why: string): void {
         if (!open) return
         end()
         answer(null, why)
       }
-      const abortProbe = (): void => unanswered('probe cancelled')
-      activeProbeEnders.add(abortProbe)
-      const unregisterExit = registerSyncExit(endWithThisProcess)
       asked.stdout.setEncoding('utf8').on('data', (chunk: string) => {
         said += chunk
         if (said.length > VERSION_ANSWER_LIMIT) unanswered('it printed more than 1 MiB')
