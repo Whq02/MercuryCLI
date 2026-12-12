@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { nodeBinPath } from './nodeBin.ts'
 
-export type TailscaleShape = 'running' | 'stopped' | 'signed-out' | 'no-names' | 'consent' | 'busy'
+export type TailscaleShape = 'running' | 'stopped' | 'signed-out' | 'other-login' | 'no-names' | 'consent' | 'busy'
 
 export type StandInTailscale = {
   readonly address: string
@@ -33,7 +33,7 @@ const out = value => console.log(JSON.stringify(value))
 if (args.join(' ') === 'status --json') {
   if (shape === 'stopped') { console.error('failed to connect to local tailscaled; it doesn’t appear to be running'); process.exit(1) }
   if (shape === 'signed-out') out({ BackendState:'NeedsLogin', Self:{ DNSName:'', UserID:0, TailscaleIPs:[] }, User:null })
-  else out({ BackendState:'Running', Self:{ DNSName:shape === 'no-names' ? '' : host+'.', UserID:1, TailscaleIPs:['100.64.0.1'] }, User:{1:{LoginName:'owner@example.test'}} })
+  else out({ BackendState:'Running', Self:{ DNSName:shape === 'no-names' ? '' : host+'.', UserID:1, TailscaleIPs:['100.64.0.1'] }, User:{1:{LoginName:shape === 'other-login' ? 'other@example.test' : 'owner@example.test'}} })
 }
 else if (args.join(' ') === 'serve status --json') {
   if (fs.existsSync(path + '.started') && !fs.existsSync(path + '.resume')) fs.writeFileSync(path + '.verified', 'yes')

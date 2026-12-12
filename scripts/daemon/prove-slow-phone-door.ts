@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { spawn, spawnSync } from 'node:child_process'
-import { createDecipheriv, createECDH, createHmac, createPublicKey, randomBytes, randomUUID, verify } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { createDecipheriv, createECDH, createHash, createHmac, createPublicKey, randomBytes, randomUUID, verify } from 'node:crypto'
+import { existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs'
 import net from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -1064,8 +1064,11 @@ try {
   const aside = await askThere({ op: 'sessionDispatch', clientMessageId: randomUUID(), workspaceDir: join(scratch, 'unattended', 'aside'), prompt: 'Say ok.', by: 'operator' })
   const unattendedDoor = await askThere({ op: 'phone-door', do: 'open', agreed: true })
   const unattendedIdleFrom = Date.now() + 2000
+  const quietOpened = Date.now()
   const quietDoor = (await ask(quiet.sock, { proto: PROTO, auth: quiet.key, op: 'phone-door', do: 'open', agreed: true })) as DoorReply
   const quietPaired = await fetch(quietAt + PAIRING_PATH, { method: 'POST', headers: { Origin: quietAt, 'Content-Type': 'application/json' }, body: JSON.stringify({ device: 'proof-phone', code: new URLSearchParams(new URL(quietDoor.door?.setUp ?? quietAt).hash.slice(1)).get('pair') }) })
+  const quietStarted = quiet.tailscale.calls()
+  const firstIdleLook = untilAsync(() => quiet.tailscale.calls() >= quietStarted + 2, 75_000, 200)
   const quietPhone = phone(quietAt, quietAt, (quietPaired.headers.get('set-cookie') ?? '').split(';')[0] ?? '')
   quietPhone.say(hello('life-quiet'))
   const quietListed = await quietPhone.heard('directory')
@@ -1139,21 +1142,37 @@ try {
     words.tailscale.become('stopped')
     const standingUnreached = typed('', words.at)
     const unreachedAfter = await snapshot()
-    words.tailscale.become('running')
-    words.tailscale.become('stopped')
     const refreshedUnreached = typed('on', words.at)
     words.tailscale.become('running')
-    const takenNotBack = typed('', words.at)
-    const retaken = typed('on', words.at)
+    const refreshed = await snapshot()
+    const lookedFrom = words.tailscale.calls()
     const reachedAgain = typed('', words.at)
-    check(
-      'after a /phone on that could not reach Tailscale, Tailscale back: /phone alone does not claim the phone can reach Mercury until /phone on takes the address back, and says so; after it, it does',
-      refreshedUnreached.startsWith('The phone’s door is on, but your phone cannot reach it right now.') &&
-        takenNotBack.split('\n').slice(0, 2).join('\n') === 'The phone’s door is on, but your phone cannot reach it right now.\nTailscale publishes the phone’s address again, and the door takes it back when you type /phone on.' &&
-        retaken.startsWith(`Your phone can reach Mercury now at ${words.tailscale.address}`) &&
-        reachedAgain.startsWith(`The phone’s door is on: your phone can reach Mercury at ${words.tailscale.address}.`),
-      JSON.stringify({ refreshedUnreached, takenNotBack, retaken, reachedAgain }),
-    )
+    const overServe = () => fetch(wordsAt + PAIRING_PATH, { headers: { Host: new URL(words.tailscale.address).host } })
+    const admittedAgain = await overServe()
+    const glance = async (who = words as GateDaemon) => (await ask(who.sock, { proto: PROTO, auth: who.key, op: 'phone-door', do: 'act', name: 'serve-glance' }) as DoorReply).result as { at: number; reach: string } | undefined
+    const readOnly = () => words.tailscale.asked().slice(lookedFrom).every(call => call === 'status --json' || call === 'serve status --json')
+    check('after a repeated /phone on with Tailscale stopped, /phone takes the exact published address back before saying it is reachable', refreshedUnreached.startsWith('The phone’s door is on, but your phone cannot reach it right now.') && reachedAgain === standing && admittedAgain.status === 401 && readOnly(), `${reachedAgain} · ${admittedAgain.status}`)
+    const recovered = await glance()
+    const callsAfterLook = words.tailscale.calls()
+    const same = await Promise.all(Array.from({ length: 5 }, () => glance()))
+    check('all windows share that reading without extra processes', recovered?.reach === 'ready' && same.every(seen => seen?.at === recovered.at) && words.tailscale.calls() === callsAfterLook)
+    words.tailscale.become('signed-out')
+    const lost = await untilAsync(async () => (await glance())?.reach === 'unreachable', WAIT_MS, 200)
+    const afterLoss = words.tailscale.calls()
+    words.tailscale.become('running')
+    const back = await untilAsync(async () => (await glance())?.reach === 'ready', WAIT_MS, 200)
+    check('the rail follows sign-out and return with one then two status calls without a command, publication or record change', lost && back && afterLoss === callsAfterLook + 1 && words.tailscale.calls() === afterLoss + 2 && readOnly() && JSON.stringify(await snapshot()) === JSON.stringify(refreshed), JSON.stringify(words.tailscale.asked().slice(lookedFrom)))
+    words.tailscale.become('stopped')
+    typed('on', words.at)
+    words.tailscale.become('running')
+    const fromPhone = words.tailscale.calls()
+    const answeredAgain = await untilAsync(async () => (await overServe()).status === 401, WAIT_MS, 250)
+    check('a phone returning without a window takes its published address back with one shared look', answeredAgain && words.tailscale.calls() === fromPhone + 2 && readOnly())
+    const retook = await snapshot()
+    unlinkSync(words.tailscale.proxy)
+    const gone = typed('', words.at)
+    check('a removed publication stays removed and /phone names the one way to put it back', gone.includes('Tailscale no longer publishes the phone’s address: type /phone on again.') && !existsSync(words.tailscale.proxy) && readOnly() && JSON.stringify(await snapshot()) === JSON.stringify(retook), gone)
+    const retaken = typed('on', words.at)
     check(
       '/phone alone with the door on and Tailscale stopped never says the phone can reach Mercury: it says the door is on but the phone cannot reach it right now, why and what to do, and changes nothing',
       !standingUnreached.includes('can reach Mercury at') &&
@@ -1242,6 +1261,21 @@ try {
     const reachedFirst = typed('on', words.at)
     const movedPort = await freePort()
     await stopGateDaemon(words)
+    const oldFile = join(words.home, 'daemon', 'phone-door', 'away', 'serve.json')
+    const old = JSON.stringify({ address: words.tailscale.address, target: wordsAt })
+    writeFileSync(oldFile, old)
+    const restarted = await startGateDaemon(words.at, words.env as Record<string, string>)
+    idlers.push(restarted)
+    const green = await untilAsync(async () => (await glance(restarted))?.reach === 'ready', WAIT_MS, 100)
+    words.tailscale.become('other-login')
+    const wrongUser = typed('', words.at)
+    const wrongSeen = await glance(restarted)
+    check('a two-field home reopens green, remembers the login without writing it and never accepts a different one on a look', green && wrongSeen?.reach === 'unreachable' && wrongUser.includes('different account') && !wrongUser.includes('can reach Mercury at') && readFileSync(oldFile, 'utf8') === old, wrongUser)
+    words.tailscale.become('running')
+    const newOn = typed('on', words.at)
+    const upgraded = readFileSync(oldFile, 'utf8')
+    check('the next explicit /phone on adds just the login digest to the mapping', newOn.startsWith('Your phone can reach Mercury now') && upgraded.includes(createHash('sha256').update('owner@example.test').digest('hex')) && !upgraded.includes('owner@example.test'))
+    await stopGateDaemon(restarted)
     writeFileSync(join(words.at, 'home', 'settings.json'), JSON.stringify({ phone: { port: movedPort, app } }))
     const wordsMoved = await startGateDaemon(words.at, words.env as Record<string, string>)
     idlers.push(wordsMoved)
@@ -1738,6 +1772,9 @@ try {
       recordIn(young.home, rec => rec.sessionId === youngSession)?.phoneHold === undefined,
     JSON.stringify({ tooEarly, stood, itLeft, refused: refusal !== undefined, wentOn: wentOn?.n, asks: asksIn(young.home, youngSession), record: recordIn(young.home, rec => rec.sessionId === youngSession) }),
   )
+  const sawIdle = await firstIdleLook
+  const idleCalls = quiet.tailscale.asked().slice(quietStarted)
+  check('without a window the door looks once a minute and an off door starts nothing', sawIdle && idleCalls.length <= 2 * Math.floor((Date.now() - quietOpened) / 60_000) && idleCalls.every((call, i) => call === (i % 2 ? 'serve status --json' : 'status --json')) && never.tailscale.calls() === 0, JSON.stringify(idleCalls))
   await fixture.close()
 } finally {
   for (const made of phones) made.hangUp()

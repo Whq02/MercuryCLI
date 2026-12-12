@@ -1,10 +1,12 @@
+import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { isProofShapeRun, proofShapeReason } from '../../../models/roads/privacyLevel.js'
+import { startTimeout, stopTimeout } from '../../../platform/async/timers.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { execFileNoThrowWithCwd } from '../../../platform/processes/execFileNoThrow.js'
 import { resolveExecutable } from '../../../platform/processes/which.js'
 import { flagEnv } from '../../../platform/substrate/flagRegistry.js'
-import { PHONE_GLANCE_MS, type PhoneGlance } from '../glance.ts'
+import { PHONE_GLANCE_MS, PHONE_IDLE_MS, type PhoneGlance } from '../glance.ts'
 import type { Door } from '../seam.ts'
 import { phoneFile } from './state.ts'
 
@@ -25,7 +27,7 @@ class TailscaleLacking extends Error {
 }
 
 const MAC_APP_CLI = '/Applications/Tailscale.app/Contents/MacOS/Tailscale'
-const owned = z.object({ address: z.string().regex(/^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.ts\.net$/), target: z.string().regex(/^http:\/\/127\.0\.0\.1:\d+$/) }).nullable()
+const owned = z.object({ login: z.string().regex(/^[a-f0-9]{64}$/).optional(), address: z.string().regex(/^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.ts\.net$/), target: z.string().regex(/^http:\/\/127\.0\.0\.1:\d+$/) }).nullable()
 const machine = z.object({
   BackendState: z.literal('Running'),
   Self: z.object({ DNSName: z.string(), UserID: z.int().positive(), TailscaleIPs: z.array(z.string()) }),
@@ -136,13 +138,15 @@ export async function closePhoneReach(folder: string): Promise<string | void> {
   return `The door is closed on this computer. ${reason}`
 }
 
+export const loginDigest = (login: string): string => createHash('sha256').update(login).digest('hex')
+
 export function serveReach(door: Door, disconnected: () => void) {
   const saved = savedMapping(door.folder)
   let active: Serve | null = null
   let removeOrigin: (() => void) | undefined
   const switchTo = (next: Serve | null) => {
     if (active?.address === next?.address && active?.login === next?.login) {
-      active = next
+      if (active && next) active.addresses = next.addresses
       return
     }
     removeOrigin?.()
@@ -150,90 +154,102 @@ export function serveReach(door: Door, disconnected: () => void) {
     active = next
     removeOrigin = next ? door.ownOrigin(next.address) : undefined
   }
-  const update = async (action: 'on' | 'off' | 'status'): Promise<Status> => {
+  let owner = saved.get()?.login
+  let enabled = saved.get() !== null
+  let ended = false
+  let idle: ReturnType<typeof startTimeout> | undefined
+  let last: PhoneGlance | undefined
+  let queue = Promise.resolve()
+  type Action = 'on' | 'off' | 'look'
+  const update = async (action: Action): Promise<Status> => {
     if (action === 'off') return removeMapping(saved)
     const previous = saved.get()
+    if (action === 'look' && (!enabled || !previous)) return { state: 'off' }
     const node = await self()
+    const login = loginDigest(node.login)
+    if (previous && previous.address !== node.address) return { state: 'busy', reason: `Tailscale no longer points ${previous.address} at the phone’s door: type /phone off, then /phone on again.` }
+    if (owner && owner !== login) return { state: 'busy', reason: 'Tailscale is signed in to a different account: sign back in to the account you used for the phone.' }
     const target = previous?.target ?? door.localOrigin
-    if (previous && previous.address !== node.address) return busy
     const current = await mapping(node.address, target)
     if (current === 'busy' || (current === 'matches' && !previous)) return busy
     if (current === 'matches' && target !== door.localOrigin) return EARLIER_DOOR
     if (current === 'free') {
-      if (previous) saved.set(null)
-      if (action === 'status') return { state: 'off', address: node.address }
+      if (action === 'look') return { state: 'unavailable', reason: 'Tailscale no longer publishes the phone’s address: type /phone on again.' }
       const result = await run([...flags, door.localOrigin], 5000)
       if (await mapping(node.address, door.localOrigin) !== 'matches') {
         const consent = /https:\/\/(?:login|console)\.tailscale\.com\/[^\s]+/.exec(`${result.stdout}\n${result.stderr}`)?.[0]
         if (consent) return { state: 'consent', consent }
         return { state: 'unavailable', reason: 'Tailscale did not publish the phone’s address: type /phone on again in a moment.' }
       }
-      saved.set({ address: node.address, target: door.localOrigin })
     }
+    if (action === 'on' && (current === 'free' || !previous?.login)) saved.set({ address: node.address, target: door.localOrigin, login })
+    owner = login
+    if (ended) return { state: 'off' }
     switchTo(node)
     return { state: 'on', address: node.address }
   }
-  let last: PhoneGlance | null = null
-  const note = (status: Status): Status => {
-    last = { at: Date.now(), reach: reachAtGlance(status) }
-    return status
-  }
-  let queue = Promise.resolve()
-  function request(action: 'on' | 'off' | 'status'): Promise<Status> {
-    const result = queue.then(async () => {
-      if (action === 'off') switchTo(null)
-      try {
-        const state = await update(action)
-        if (state.state !== 'on') switchTo(null)
-        return state
-      } catch (error) {
+
+  function request(action: Action): Promise<Status> {
+    const result = queue.then(async (): Promise<Status> => {
+      if (ended) return { state: 'off' }
+      if (idle) stopTimeout(idle)
+      if (action === 'off') {
+        enabled = false
         switchTo(null)
-        if (error instanceof TailscaleLacking) return { state: 'lacking', lacks: error.lacks, reason: error.message } as const
-        passedOver(error)
-        return { state: 'unavailable', reason: TAILSCALE_UNREAD } as const
       }
-    }).then(note)
+      let state: Status
+      try {
+        state = await update(action)
+      } catch (error) {
+        if (error instanceof TailscaleLacking) state = { state: 'lacking', lacks: error.lacks, reason: error.message }
+        else {
+          passedOver(error)
+          state = { state: 'unavailable', reason: TAILSCALE_UNREAD }
+        }
+      }
+      if (action === 'on') {
+        enabled = saved.get() !== null
+        if (state.state !== 'on') switchTo(null)
+      }
+      if (action === 'off' && !saved.get()) owner = undefined
+      last = { at: Date.now(), reach: reachAtGlance(state) }
+      if (!ended && enabled) idle = startTimeout(() => void glance(), PHONE_IDLE_MS).unref()
+      return state
+    })
     queue = result.then(() => {})
     return result
   }
-  const look = async (): Promise<Status> => {
-    const previous = saved.get()
-    if (!previous) return { state: 'off' }
-    try {
-      const node = await self()
-      if (node.address !== previous.address) return { state: 'busy', reason: `Tailscale no longer points ${previous.address} at the phone’s door: type /phone off, then /phone on again.` }
-      const current = await mapping(node.address, previous.target)
-      if (current === 'matches' && previous.target !== door.localOrigin) return EARLIER_DOOR
-      if (current === 'matches') return active?.address === node.address && active.login === node.login ? { state: 'on', address: node.address } : { state: 'unavailable', reason: 'Tailscale publishes the phone’s address again, and the door takes it back when you type /phone on.' }
-      return current === 'busy' ? busy : { state: 'unavailable', reason: 'Tailscale no longer publishes the phone’s address: type /phone on again.' }
-    } catch (error) {
-      if (error instanceof TailscaleLacking) return { state: 'lacking', lacks: error.lacks, reason: error.message }
-      passedOver(error)
-      return { state: 'unavailable', reason: TAILSCALE_UNREAD }
+
+  let reading: Promise<void> | undefined
+  const glance = async (): Promise<PhoneGlance | undefined> => {
+    await queue
+    if (last === undefined || Date.now() < last.at || Date.now() - last.at >= PHONE_GLANCE_MS) {
+      reading ??= request('look').then(() => { reading = undefined })
+      await reading
     }
-  }
-  const looked = (): Promise<Status> => {
-    const result = queue.then(look).then(note)
-    queue = result.then(() => {})
-    return result
+    return last
   }
   door.operatorAct('serve-on', () => request('on'))
-  door.operatorAct('serve-status', () => request('status'))
-  door.operatorAct('serve-look', looked)
-  door.operatorAct('serve-glance', async () => {
-    await queue
-    if (last === null || Date.now() - last.at >= PHONE_GLANCE_MS) await looked()
-    return last
-  })
+  door.operatorAct('serve-status', () => request('look'))
+  door.operatorAct('serve-look', () => request('look'))
+  door.operatorAct('serve-glance', glance)
   door.operatorAct('serve-off', () => request('off'))
+  door.onApproach(async host => {
+    const previous = saved.get()
+    if (!enabled || previous?.target !== door.localOrigin || new URL(previous.address).host !== host) return
+    await glance()
+  })
   door.onEnd(async why => {
+    ended = true
+    if (idle) stopTimeout(idle)
     await queue
     switchTo(null)
     if (why === 'off') return closePhoneReach(door.folder)
   })
   const refresh = async () => {
-    if (saved.get()) await request('status')
-    return active
+    if (!enabled) return null
+    const state = await request('look')
+    return state.state === 'on' ? active : null
   }
   let checking: Promise<boolean> | undefined
   async function confirm(expected: Serve): Promise<boolean> {
@@ -241,7 +257,7 @@ export function serveReach(door: Door, disconnected: () => void) {
       const node = await self()
       const same = node.address === expected.address && node.login === expected.login && await mapping(node.address, door.localOrigin) === 'matches'
       if (active !== expected) return false
-      switchTo(same ? node : null)
+      if (same) switchTo(node)
       return same
     } catch (error) {
       passedOver(error)

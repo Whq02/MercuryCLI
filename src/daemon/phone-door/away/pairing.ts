@@ -4,7 +4,7 @@ import type { Answer, Asked, Door, Via } from '../seam.ts'
 import { pairByCode, PAIRING_PATH, type DeviceId } from '../wire/pairing.ts'
 import { REACH_PATH } from '../wire/reach.ts'
 import { readJson } from '../wire/shape.ts'
-import { serveReach } from './reach.ts'
+import { loginDigest, serveReach } from './reach.ts'
 import { phoneFile } from './state.ts'
 import { subscription } from './webPush.ts'
 
@@ -73,7 +73,7 @@ export function pairPhones(door: Door) {
     const login = asked.header('tailscale-user-login')
     if (login === null) return { origin, login: null }
     if (asked.via !== 'serve' || login !== serve?.login) return null
-    return { origin, login: hash(login).toString('hex') }
+    return { origin, login: loginDigest(login) }
   }
 
   function missing(): Answer {

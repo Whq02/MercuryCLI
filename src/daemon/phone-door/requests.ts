@@ -51,6 +51,7 @@ type RequestsNeeds = {
 export type Requests = {
   setGate(gate: Gate): void
   route(method: RouteMethod, path: string, route: Route): void
+  onApproach(look: (host: string) => Promise<void>): void
   ownOrigin(origin: string): () => void
   serve(request: IncomingMessage, response: ServerResponse, admitted: Admitted): void
   admitUpgrade(request: IncomingMessage, socket: Duplex, admitted: Admitted): Promise<{ readonly paired: DeviceId | null } | null>
@@ -120,9 +121,11 @@ export function doorRequests(needs: RequestsNeeds): Requests {
   const localHost = new URL(needs.localOrigin).host
   const elsewhere = `The phone’s door answers only at ${needs.localOrigin}.`
 
-  const roadOf = (request: IncomingMessage): Via | null => {
+  let approach: ((host: string) => Promise<void>) | undefined
+  const roadOf = async (request: IncomingMessage): Promise<Via | null> => {
     const host = one(request, 'host')
     if (host === localHost) return 'local'
+    if (host !== null && request.method === 'GET') await approach?.(host)
     return host !== null && [...origins].some(origin => new URL(origin).host === host) ? 'serve' : null
   }
 
@@ -186,7 +189,7 @@ export function doorRequests(needs: RequestsNeeds): Requests {
   }
 
   const answer = async (request: IncomingMessage, response: ServerResponse, admitted: Admitted): Promise<void> => {
-    const via = roadOf(request)
+    const via = await roadOf(request)
     if (via === null) return words(response, 403, elsewhere)
     const asked = askedOf(request, via, new URL(request.url ?? '/', needs.localOrigin).pathname)
     const reads = asked.method === 'GET' || asked.method === 'HEAD'
@@ -213,6 +216,9 @@ export function doorRequests(needs: RequestsNeeds): Requests {
     route(method, path, route) {
       routes.set(`${method} ${path}`, route)
     },
+    onApproach(look) {
+      approach = look
+    },
     ownOrigin(origin) {
       const own = new URL(origin).origin
       origins.add(own)
@@ -234,7 +240,7 @@ export function doorRequests(needs: RequestsNeeds): Requests {
         return null
       }
       try {
-        const via = roadOf(request)
+        const via = await roadOf(request)
         if (via === null) return refuse(403, elsewhere)
         const asked = askedOf(request, via, new URL(request.url ?? '/', needs.localOrigin).pathname)
         const refusal = refusalOf(asked, admitted, false)

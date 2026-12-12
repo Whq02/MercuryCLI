@@ -104,6 +104,7 @@ export async function openPhoneDoor(needs: PhoneDoorNeeds): Promise<PhoneDoor> {
     onAsk: heard => directory.onAsk(heard),
     gate: gate => requests.setGate(gate),
     route: (method, path, route) => requests.route(method, path, route),
+    onApproach: look => requests.onApproach(look),
     ownOrigin: origin => requests.ownOrigin(origin),
     setUpFragment(make) {
       setUpFragment = make

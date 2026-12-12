@@ -140,6 +140,7 @@ export type Door = {
   onAsk(heard: (ask: LiveAsk) => void): void
   gate(gate: Gate): void
   route(method: 'GET' | 'POST' | 'DELETE', path: string, route: Route): void
+  onApproach(look: (host: string) => Promise<void>): void
   ownOrigin(origin: string): () => void
   setUpFragment(make: () => string | null | Promise<string | null>): void
   operatorAct(name: string, act: OperatorAct): void
