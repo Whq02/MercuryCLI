@@ -395,6 +395,18 @@ function shellScript(args: Word[]): { script: Word } | { file: string } | 'stdin
   return 'stdin'
 }
 
+function shellOptions(args: Word[]): string[] {
+  const options: string[] = []
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]
+    if (arg === null || arg === undefined || arg === '--' || !(arg.startsWith('-') || arg.startsWith('+'))) break
+    options.push(arg)
+    if (arg === '-o' || arg === '-O' || arg === '+o' || arg === '+O' || arg === '--rcfile' || arg === '--init-file') i++
+    else if (/^-[A-Za-z]*c[A-Za-z]*$/.test(arg)) break
+  }
+  return options
+}
+
 const programNamed = (word: string): string => programComparedName(posixPath.basename(word))
 
 const INTERACTIVE_SHELLS: ReadonlySet<string> = new Set([...SHELLS, 'fish', 'csh', 'tcsh'])
@@ -973,7 +985,7 @@ async function reachOf(
       if (denied !== null) return { denied, hidden: null }
     }
     if (SHELLS.has(base)) {
-      const interactive = args.some(arg => arg !== null && /^-[A-Za-z]*i[A-Za-z]*$/.test(arg))
+      const interactive = shellOptions(args).some(option => /^-[A-Za-z]*i[A-Za-z]*$/.test(option))
       const startupFiles = [...bashStartupFiles, ...(interactive ? interactiveStartupFiles : [])]
       if (startupFiles.some(file => file.includes('$') || file.includes('`') || unreadScript(file, view.cwds))) hide(bashRule, `${base} starts with a file this command writes or that is not yet on disk`)
       const run = shellScript(args)
