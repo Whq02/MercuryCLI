@@ -7,8 +7,6 @@ export const COMPANION_OFFER_WORDS = {
   title: 'Computer Pilot',
   question: 'Add a small message bar for when Mercury uses your screen?',
   body: 'It lets you type to Mercury or stop it without coming back to this window. Mercury cannot see it or click it.',
-  added: 'Added. The bar appears while Mercury uses your screen.',
-  notNow: 'Not added. Computer use goes on as before; /computerpilot adds it later.',
 } as const
 
 export function CompanionOffer({ onAnswer }: { readonly onAnswer: (add: boolean) => void }): React.ReactNode {

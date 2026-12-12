@@ -6,6 +6,8 @@ import { registerCleanup } from '../../platform/processes/cleanupRegistry.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
+import type { EngineConnectorV1 } from '../../engine/connector/types.js'
+import { createSeatReceiptMessage } from '../../engine/message-shapes/systemMessages.js'
 import { checkMark } from './companionProof.js'
 import { frameOf, readFromBar, type CompanionLine, type CompanionRest, type FromBar, type ToBar } from './companionWire.js'
 import type { DesktopCompanionLaunch, DesktopDriver, DesktopPoint } from './driver.js'
@@ -13,18 +15,24 @@ import type { DesktopCompanionLaunch, DesktopDriver, DesktopPoint } from './driv
 export const COMPANION_GRACE_MS = 3000
 const COMPANION_KILL_MS = 2000
 
-export type CompanionRefusal = 'seen' | 'unchecked'
+export const COMPANION_REFUSALS = {
+  seen: 'Computer Pilot is not shown in this session: Mercury could see it in its screenshots here.',
+  unchecked: 'Computer Pilot is not shown in this session: Mercury could not check that its screenshots leave it out.',
+} as const
 
-export interface CompanionHostNeeds {
+type CompanionRefusal = keyof typeof COMPANION_REFUSALS
+
+export interface CompanionScreen {
   launch: DesktopCompanionLaunch
   driver: DesktopDriver
+}
+
+export interface CompanionHostNeeds extends CompanionScreen {
+  session: EngineConnectorV1
+  interrupt(session: EngineConnectorV1): boolean
   rest(): CompanionRest
   shortcut(): string | null
   keepRest(rest: CompanionRest): void
-  sendLine(text: string): Promise<boolean>
-  stop(): boolean
-  refused(why: CompanionRefusal): void
-  presence(pid: number | null, editing: boolean): void
 }
 
 type Phase = 'checking-open' | 'checking-private' | 'shown'
@@ -143,7 +151,7 @@ export class CompanionHost {
       }
       void this.take(live, frame)
     })
-    if (child.pid !== undefined) this.needs.presence(child.pid, false)
+    if (child.pid !== undefined) this.presence(child.pid, false)
     const rest = this.needs.rest()
     const shortcut = this.needs.shortcut()
     this.tell({ type: 'hello', edge: rest.edge, fraction: rest.fraction, ...(this.work === null ? {} : { work: { x: this.work.x, y: this.work.y } }), ...(shortcut === null ? {} : { shortcut }) })
@@ -157,12 +165,12 @@ export class CompanionHost {
         return this.probe(live, frame.protected, { x: frame.x, y: frame.y })
       case 'editing':
         live.editing = frame.active
-        if (live.child.pid !== undefined) this.needs.presence(live.child.pid, frame.active)
+        if (live.child.pid !== undefined) this.presence(live.child.pid, frame.active)
         return
       case 'send':
         return this.send(live, frame.id, frame.text)
       case 'stop':
-        this.told({ type: 'stopped', applied: live.phase === 'shown' && this.needs.stop() })
+        this.told({ type: 'stopped', applied: live.phase === 'shown' && this.needs.interrupt(this.needs.session) })
         return
       case 'rest':
         this.needs.keepRest({ edge: frame.edge as CompanionRest['edge'], fraction: frame.fraction })
@@ -207,7 +215,7 @@ export class CompanionHost {
     }
     const fresh = live.phase === 'shown' && id > live.lastId
     if (id > live.lastId) live.lastId = id
-    const answer: Promise<Answer> = fresh ? this.needs.sendLine(text).then(taken => (taken ? 'accepted' : 'refused'), () => 'refused') : Promise.resolve('refused')
+    const answer: Promise<Answer> = fresh ? this.needs.session.sendWords(text).then(receipt => (receipt.state === 'accepted' ? 'accepted' : 'refused'), () => 'refused') : Promise.resolve('refused')
     live.answers.set(id, answer)
     const settled = await answer
     if (this.live === live) this.told({ type: settled, id })
@@ -226,7 +234,11 @@ export class CompanionHost {
     if (this.refusedHere) return
     this.refusedHere = true
     this.end('close')
-    this.needs.refused(why)
+    this.needs.session.addDisplayRow?.(createSeatReceiptMessage(COMPANION_REFUSALS[why], 'warning'))
+  }
+
+  private presence(pid: number | null, editing: boolean): void {
+    void this.needs.session.screenCompanion(pid, editing)
   }
 
   private told(message: ToBar): void {
@@ -258,7 +270,7 @@ export class CompanionHost {
     if (this.live !== live) return
     this.live = null
     live.checks.abort()
-    this.needs.presence(null, false)
+    this.presence(null, false)
     if (!live.ending && live.phase !== 'shown') this.refuse('unchecked')
   }
 }

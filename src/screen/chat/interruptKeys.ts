@@ -17,7 +17,7 @@ import { settingsChangeDetector } from '../../platform/settings/changeDetector.j
 import { getSettingsSnapshot, settingsRevision } from '../../platform/settings/snapshot.js'
 import { getFocusedSessionConnector } from '../../engine/connector/focusedConnector.js'
 import { hasSeatLive } from '../../engine/connector/seatLive.js'
-import type { CrewmateControlReceiptV1 } from '../../engine/connector/types.js'
+import type { CrewmateControlReceiptV1, EngineConnectorV1 } from '../../engine/connector/types.js'
 import { crewStillRunningLine, interruptReceiptLine } from '../../engine/connector/crewFacts.js'
 import { workCounts } from '../../engine/connector/workCounts.js'
 import { createSystemMessage } from '../../engine/message-shapes/systemMessages.js'
@@ -45,7 +45,10 @@ function backgroundShellNotice(receipt: CrewmateControlReceiptV1): Notification 
 }
 
 export function interruptFocusedTurn(): boolean {
-  const focused = getFocusedSessionConnector()
+  return interruptTurnOf(getFocusedSessionConnector())
+}
+
+export function interruptTurnOf(focused: EngineConnectorV1): boolean {
   const running = workCounts(focused.workRoster().rows)
   const press = hasSeatLive(focused) ? focused.status() : null
   if (!focused.interrupt()) return false

@@ -1,12 +1,32 @@
 #!/usr/bin/env bun
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { CompanionHost, type CompanionHostNeeds, type CompanionRefusal } from '../../src/integrations/desktop/companionHost.ts'
-import { checkMark } from '../../src/integrations/desktop/companionProof.ts'
-import { COMPANION_MARK } from '../../src/integrations/desktop/companionWire.ts'
+import type { EngineConnectorV1 } from '../../src/engine/connector/types.ts'
+import type { Message } from '../../src/engine/message-shapes/message.ts'
 import type { DesktopDriver } from '../../src/integrations/desktop/driver.ts'
-import { encodePng } from '../../src/platform/images/imageProcessorJs.ts'
+import { seedFirstRun } from '../lib/firstRunSeed.ts'
+
+const scratch = mkdtempSync(join(tmpdir(), 'companion-host-'))
+const home = join(scratch, 'home')
+const project = join(scratch, 'project')
+mkdirSync(home, { recursive: true })
+mkdirSync(project, { recursive: true })
+seedFirstRun(home, [project])
+process.env.HOME = scratch
+process.env.USERPROFILE = scratch
+process.env.MERCURY_CONFIG_DIR = home
+process.chdir(project)
+const { enableConfigs } = await import('../../src/platform/settings/config.ts')
+enableConfigs()
+const { CompanionHost, COMPANION_REFUSALS } = await import('../../src/integrations/desktop/companionHost.ts')
+const { checkMark } = await import('../../src/integrations/desktop/companionProof.ts')
+const { COMPANION_MARK } = await import('../../src/integrations/desktop/companionWire.ts')
+const { encodePng } = await import('../../src/platform/images/imageProcessorJs.ts')
+const { ComputerPilot } = await import('../../src/screen/chat/computerPilot.ts')
+const { computerCompanionId, keepCompanionAnswer, switchCompanion } = await import('../../src/integrations/desktop/companionData.ts')
+const { setFocusedSessionConnector } = await import('../../src/engine/connector/focusedConnector.ts')
+const { createUserMessage } = await import('../../src/engine/message-shapes/factories.ts')
 
 let failures = 0
 let checks = 0
@@ -16,7 +36,6 @@ const check = (label: string, ok: boolean, detail = ''): void => {
   console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${!ok && detail ? ` — ${detail.slice(0, 600)}` : ''}`)
 }
 
-const scratch = mkdtempSync(join(tmpdir(), 'companion-host-'))
 const standIn = join(scratch, 'bar.cjs')
 writeFileSync(standIn, String.raw`const fs = require('node:fs')
 const [state, log, plan] = process.argv.slice(2)
@@ -42,6 +61,12 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', ro
   }
   if (frame.type === 'close' || frame.type === 'ended') process.exit(0)
 }).on('close', () => process.exit(0))
+const talk = setInterval(() => {
+  if (!fs.existsSync(state + '.talk')) return
+  clearInterval(talk)
+  send('send', { id: 1, text: 'from the bar' })
+  send('stop')
+}, 20)
 `)
 
 const DISPLAYS = [
@@ -63,22 +88,59 @@ function picture(state: string, display: (typeof DISPLAYS)[number]): Buffer {
   return encodePng({ width: display.width, height: display.height, data })
 }
 
-interface Case {
-  log: string
-  said: CompanionRefusal[]
-  sent: string[]
+type Refusal = keyof typeof COMPANION_REFUSALS
+
+interface Seat {
+  acts: string[]
+  said: Refusal[]
+  rows: string[]
   spawned: number[]
+  took: Set<string>
+  session: EngineConnectorV1
+}
+
+function seatOf(name: string): Seat {
+  const seat: Seat = { acts: [], said: [], rows: [], spawned: [], took: new Set(), session: null as unknown as EngineConnectorV1 }
+  seat.session = {
+    sessionId: () => `session-${name}`,
+    tookFromHere: (id: string) => seat.took.has(id),
+    sendWords: async (text: string) => {
+      seat.acts.push(`send ${text}`)
+      return { state: 'accepted' as const }
+    },
+    screenCompanion: async (pid: number | null, editing: boolean) => {
+      seat.acts.push(pid === null ? 'presence gone' : `presence ${editing ? 'editing' : 'shown'}`)
+      if (pid !== null) seat.spawned.push(pid)
+      return { outcome: 'applied' as const }
+    },
+    addDisplayRow: (row: Message) => {
+      const text = (row as { content?: string }).content ?? ''
+      seat.rows.push(text)
+      const refusal = (Object.keys(COMPANION_REFUSALS) as Refusal[]).find(why => COMPANION_REFUSALS[why] === text)
+      if (refusal !== undefined) seat.said.push(refusal)
+    },
+  } as unknown as EngineConnectorV1
+  return seat
+}
+
+interface Bar {
+  state: string
+  log: string
+  driver: DesktopDriver
   displayReads: () => number
-  host: CompanionHost
+  launch: { command: string; args: string[] }
   frames: () => Array<{ in?: string; started?: number; frame?: Record<string, unknown> }>
 }
 
-function startCase(name: string, plan: string, answer: boolean = true): Case {
+interface Case extends Bar {
+  said: Refusal[]
+  spawned: number[]
+  host: InstanceType<typeof CompanionHost>
+}
+
+function barOf(name: string, plan: string): Bar {
   const state = join(scratch, `${name}.json`)
   const log = join(scratch, `${name}.jsonl`)
-  const said: CompanionRefusal[] = []
-  const sent: string[] = []
-  const spawned: number[] = []
   let reads = 0
   const rearranged = (): boolean => plan === 'rearranged' && existsSync(state) && (JSON.parse(readFileSync(state, 'utf8')) as { private: boolean }).private
   const driver = {
@@ -91,24 +153,15 @@ function startCase(name: string, plan: string, answer: boolean = true): Case {
       return { ok: true as const, value: { png: picture(state, display), width: display.width, height: display.height, scale: 1, display: index, displayId: rearranged() ? `${display.id}-again` : display.id, originX: display.originX, originY: display.originY, capturedAt: Date.now() } }
     },
   } as unknown as DesktopDriver
-  const needs: CompanionHostNeeds = {
-    launch: { command: process.execPath, args: [standIn, state, log, plan] },
-    driver,
-    rest: () => ({ edge: 'bottom', fraction: 0.5 }),
-    shortcut: () => null,
-    keepRest: () => {},
-    sendLine: async text => {
-      sent.push(text)
-      return answer
-    },
-    stop: () => true,
-    refused: why => said.push(why),
-    presence: pid => {
-      if (pid !== null) spawned.push(pid)
-    },
-  }
   const frames = (): Array<{ in?: string; started?: number; frame?: Record<string, unknown> }> => (existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line)) : [])
-  return { log, said, sent, spawned, displayReads: () => reads, host: new CompanionHost(needs), frames }
+  return { state, log, driver, displayReads: () => reads, launch: { command: process.execPath, args: [standIn, state, log, plan] }, frames }
+}
+
+function startCase(name: string, plan: string): Case {
+  const bar = barOf(name, plan)
+  const seat = seatOf(name)
+  const host = new CompanionHost({ launch: bar.launch, driver: bar.driver, session: seat.session, interrupt: () => true, rest: () => ({ edge: 'bottom', fraction: 0.5 }), shortcut: () => null, keepRest: () => {} })
+  return { ...bar, said: seat.said, spawned: seat.spawned, host }
 }
 
 const settle = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms))
@@ -198,6 +251,53 @@ console.log('the screen companion host, across the orders of its events')
   await until(() => kinds(c).includes('hello'))
   check('a point from an act while nothing held the screen is not the next bar\'s hint', c.frames().find(f => f.in === 'hello')?.frame?.work === undefined, JSON.stringify(c.frames().find(f => f.in === 'hello')))
   c.host.dispose()
+}
+
+const companionId = computerCompanionId()
+if (companionId === null) throw new Error('no bundled companion for computer use in this build')
+const human = (uuid: string, text: string): Message => createUserMessage({ uuid, content: text })
+
+function pilotOf(seat: Seat, bar: Bar): { pilot: InstanceType<typeof ComputerPilot>; offers: Array<(add: boolean) => void> } {
+  const offers: Array<(add: boolean) => void> = []
+  const pilot = new ComputerPilot({
+    id: companionId!,
+    session: seat.session,
+    screen: () => ({ launch: bar.launch, driver: bar.driver }),
+    interrupt: session => {
+      seatOfSession.get(session)?.acts.push('stop')
+      return true
+    },
+    offer: answer => offers.push(answer),
+    closeOffer: () => {},
+  })
+  return { pilot, offers }
+}
+const seatOfSession = new Map<EngineConnectorV1, Seat>()
+const seatNamed = (name: string): Seat => {
+  const seat = seatOf(name)
+  seatOfSession.set(seat.session, seat)
+  return seat
+}
+
+console.log('\nthe window\'s pilot, across the orders of its events')
+keepCompanionAnswer(companionId, 'added')
+if (switchCompanion(companionId, true) !== null) throw new Error('the companion could not be switched on in the scratch home')
+{
+  const a = seatNamed('focus-a')
+  const b = seatNamed('focus-b')
+  const bar = barOf('focus', 'normal')
+  setFocusedSessionConnector(a.session)
+  const { pilot } = pilotOf(a, bar)
+  a.took.add('local-1')
+  pilot.saw([human('local-1', 'move the layer')])
+  pilot.claimed(true)
+  await until(() => bar.frames().some(f => f.in === 'show'))
+  setFocusedSessionConnector(b.session)
+  writeFileSync(`${bar.state}.talk`, '')
+  await until(() => a.acts.includes('stop') && a.acts.includes('send from the bar'))
+  pilot.dispose()
+  await until(() => a.acts.at(-1) === 'presence gone')
+  check('the window turns to another session before the bar sends a line and stops the turn, and before its bar is torn down: the line, the stop and the closing presence go to the session the bar was made for, and the other session gets nothing', a.acts.filter(act => act !== 'presence shown').join(',') === 'send from the bar,stop,presence gone' && b.acts.length === 0, JSON.stringify({ a: a.acts, b: b.acts }))
 }
 
 function markedDriver(first: number, second: number): DesktopDriver {
