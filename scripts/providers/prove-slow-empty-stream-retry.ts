@@ -75,7 +75,8 @@ async function startFixture(emptyTries: number, mode: Mode): Promise<Fixture> {
       const path = (req.url ?? '').split('?')[0] ?? ''
       if (req.method === 'GET' && path.endsWith('/models')) {
         res.writeHead(200, { 'content-type': 'application/json' })
-        res.end(JSON.stringify({ object: 'list', data: [] }))
+        const id = path === '/deepseek/models' ? 'deepseek-flash' : 'claude-sonnet-5'
+        res.end(JSON.stringify({ object: 'list', data: [{ id }] }))
         return
       }
       const anthropic = req.method === 'POST' && path.endsWith('/v1/messages')

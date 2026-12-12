@@ -15,6 +15,7 @@ mkdirSync(work)
 writeFileSync(join(work, 'package.json'), '{"scripts":{"test":"node --test"}}\n')
 writeFileSync(join(work, 'note.txt'), 'alpha\n')
 const requests: Array<{ bytes: number; body: any }> = []
+let emptyCodingListBeforeChat = false
 const turns = [
   { name: 'Read', arguments: { file_path: join(work, 'note.txt') } },
   { name: 'Edit', arguments: { file_path: join(work, 'note.txt'), old_string: 'alpha', new_string: 'beta' } },
@@ -24,7 +25,12 @@ const api = createServer(async (request, response) => {
   const chunks: Buffer[] = []
   for await (const chunk of request) chunks.push(Buffer.from(chunk))
   const raw = Buffer.concat(chunks)
-  if (!raw.length) { response.writeHead(200, { 'content-type': 'application/json' }); response.end('{"data":[]}'); return }
+  if (!raw.length) {
+    if (request.method === 'GET' && request.url === '/api/coding/paas/v4/models' && requests.length === 0) emptyCodingListBeforeChat = true
+    response.writeHead(200, { 'content-type': 'application/json' })
+    response.end('{"data":[]}')
+    return
+  }
   const body = JSON.parse(raw.toString('utf8'))
   const turn = turns[requests.length]
   requests.push({ bytes: raw.length, body })
@@ -43,6 +49,7 @@ try {
   child.stderr.on('data', data => { output += data })
   const code = await new Promise<number | null>((resolve, reject) => { child.on('error', reject); child.on('exit', resolve) })
   assert.equal(code, 0, output)
+  assert.ok(emptyCodingListBeforeChat && requests[0]?.body.model === 'glm-5.3', 'an empty Coding Plan models reply must leave the selected GLM available on the coding endpoint')
   assert.equal(readFileSync(join(work, 'note.txt'), 'utf8'), 'beta\n')
   assert.ok(requests.length >= 4, `headless wire run sent ${requests.length} requests (< 4 expected) in src/daemon/runner/`)
   const first = requests[0]!.body

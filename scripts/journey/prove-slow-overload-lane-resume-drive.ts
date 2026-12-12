@@ -223,7 +223,8 @@ async function startFixture(port: number, laneCwd?: string): Promise<{ base: str
       if (req.method !== 'POST' || !url.includes('/v1/messages')) {
         hits.push({ lane: 'other', atMs: Date.now(), answer: url })
         res.writeHead(200, { 'content-type': 'application/json' })
-        res.end(url.endsWith('/models') ? JSON.stringify({ data: [] }) : '{}')
+        const data = url === '/zai/models' && FAMILY === 'zai' ? [{ id: FAMILY_MODEL }] : []
+        res.end(url.endsWith('/models') ? JSON.stringify({ data }) : '{}')
         return
       }
       const model = typeof (body as { model?: unknown })?.model === 'string' ? (body as { model: string }).model : 'fixture'

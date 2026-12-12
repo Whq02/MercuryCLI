@@ -225,7 +225,7 @@ export async function startCrossfamilyFixture(opts: CrossfamilyFixtureOpts): Pro
           return
         }
         res.writeHead(200, { 'content-type': 'application/json' })
-        res.end(JSON.stringify({ object: 'list', data: [], models: [] }))
+        res.end(JSON.stringify({ object: 'list', data: path === '/zai/v4/models' ? [{ id: 'glm-5.3' }] : [], models: [] }))
         return
       }
       if (req.method === 'POST' && path.endsWith('/v1/messages')) {

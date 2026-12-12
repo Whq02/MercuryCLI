@@ -192,7 +192,12 @@ export function refreshZaiCatalogue(opts?: {
   const work = (async (): Promise<ZaiCatalogueSnapshot | null> => {
     try {
       const result = await listForDispatch(dispatch, env, opts?.fetchImpl ? { fetchImpl: opts.fetchImpl } : {})
-      const snapshot: ZaiCatalogueSnapshot = { keySource: dispatch.source, plan: result.plan, models: result.models, fetchedAtMs: now() }
+      const readAt = now()
+      const noPlanRoster = result.plan === 'coding' && result.models.length === 0
+      const snapshot: ZaiCatalogueSnapshot = {
+        keySource: dispatch.source, plan: result.plan, models: result.models,
+        fetchedAtMs: noPlanRoster ? 0 : readAt, lastAttemptAtMs: readAt,
+      }
       catalogueCache.set(catalogueIdentity(env), snapshot)
       return snapshot
     } catch (error) {
