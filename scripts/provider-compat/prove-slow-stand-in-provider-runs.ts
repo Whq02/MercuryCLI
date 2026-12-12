@@ -895,6 +895,15 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
       check('Mistral Small 4, which takes none and high, is sent high for medium', body('mistral-small-2603', 'medium')?.reasoning_effort === 'high', JSON.stringify(body('mistral-small-2603', 'medium')?.reasoning_effort))
       const outcome = (cliRuns[0]?.stdout ?? '').split('\n').filter(line => line.includes('"type":"outcome"')).map(line => JSON.parse(line) as { cost_usd?: number }).at(-1)
       check('a million cached input tokens on GLM-5.4 cost Mistral\'s $0.14, not Z.ai\'s $0.26', outcome?.cost_usd !== undefined && Math.abs(outcome.cost_usd - 0.14) < 1e-9, JSON.stringify(outcome?.cost_usd))
+      const retiring = 'codestral-2508'
+      const served: string[] = []
+      const retiringBase = await provider((request, raw) => {
+        if (request.method !== 'POST') return json({ data: [{ id: retiring, aliases: ['codestral-latest'], deprecation: '2026-11-30', capabilities: { completion_chat: true } }] })
+        served.push(String(bodyOf(raw).model))
+        return chat(retiring, 'done')
+      })
+      const stillListed = await run('mistral', ['say done'], { MISTRAL_API_KEY: 'proof-key-mistral-not-real', MERCURY_MISTRAL_API_BASE: `${retiringBase}/v1` })
+      check('a deprecated Mistral chat id still listed is served with its retirement date', stillListed.exit === 0 && served[0] === retiring && stillListed.rows.some(row => String(row.text).includes('2026-12-31')), JSON.stringify(served))
     },
   },
   'openai-cache-retention': {

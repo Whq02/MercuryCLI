@@ -261,7 +261,10 @@ or `MISTRAL_API_KEY`; keys are made at
 [console.mistral.ai/api-keys](https://console.mistral.ai/api-keys), and the
 key is proven on the model list and the identity endpoint before it is
 stored. `/accounts` manages the stored key. The family word `mistral`
-selects the first served recorded row. A successful empty list stays empty;
+prefers a current row before a deprecated one. If the account still serves a
+model, Mercury can send it and name its [retirement date](https://docs.mistral.ai/models):
+December 31, 2026 for Codestral or April 30, 2027 for Medium 3.5 and Large 3.
+A successful empty list stays empty;
 an id missing from a fetched list, a retired id or a non-chat id (embedding,
 OCR, moderation, audio) is refused before chat like any unknown input.
 
@@ -279,13 +282,13 @@ word. An explicit output ceiling rides
 replays the conversation and tool results. Recorded list prices per million
 tokens: Large 4 $0.70 input, $0.07 cached input, $2.10 output; Medium 3.5 $1.50 and $7.50; Small 4
 $0.15 and $0.60; Large 3 $0.50 and $1.50; Ministral 3 14B $0.20, 8B $0.15,
-3B $0.10 each way; Codestral $0.30 and $0.90. Cached input for those models
-costs 10% of input. GLM 5.3 is $1.40 input, $0.14 cached and $4.40 output;
+3B $0.10 each way; Codestral $0.30 and $0.90. The recorded cached input rate
+for Large 4, Medium 3.5, Large 3 and Codestral is 10% of input. GLM 5.4 and
+GLM 5.3 are $1.40 input, $0.14 cached and $4.40 output;
 GLM 5.3 Flash is $0.15, $0.03 and $0.50 respectively; DeepSeek V4.1 Flash 1017
 is $0.30, $0.007 and $1.20
-([Mistral pricing](https://docs.mistral.ai/inference/pricing), read 2026-11-22;
-Medium 3.5 and Large 3, deprecated since 2026-10-31, as last listed on
-2026-10-25).
+([Mistral pricing](https://docs.mistral.ai/inference/pricing), read 2026-12-12;
+Medium 3.5, Large 3 and Codestral retain their last recorded prices).
 
 Mistral provides no OAuth to third-party clients: no client registration,
 device flow or token endpoint is documented. Its open-source Vibe CLI signs in

@@ -10,7 +10,7 @@ import type { LaneExtrasArgs } from '../openaicompat/compatWire.js'
 import { mistralChatCompletionsUrl, resolveMistralAccount, resolveMistralApiKey } from './mistralAccounts.js'
 import { configuredProviderKeyCommand, providerKeyCommandFailure, recoverProviderKeyCommand } from '../providerKeyCommand.js'
 import { getCachedMistralCatalogue, mistralListedModel, mistralModelFacts, newestMistralModel } from './mistralCatalogue.js'
-import { isMistralChatModelId } from '../../facts/pins/mistralPins.js'
+import { isMistralChatModelId, mistralDisplayPin } from '../../facts/pins/mistralPins.js'
 import { nearestSupportedWireEffort } from '../../facts/pins/gptPins.js'
 
 function buildMistralExtras(args: LaneExtrasArgs, outputFormat?: CallModelParams['options']['outputFormat']): Record<string, unknown> {
@@ -53,6 +53,8 @@ const mistralLaneProfile: CompatLaneProfile = {
   reasoningAs: 'thinking-chunks',
 }
 
+const retirementNotices = new Set<string>()
+
 export async function* mistralCallModel(params: CallModelParams): CallModelStream {
   if (params.signal.aborted) return
   const account = resolveMistralAccount()
@@ -77,9 +79,15 @@ export async function* mistralCallModel(params: CallModelParams): CallModelStrea
     yield createAssistantAPIErrorMessage({ content: `${API_ERROR_MESSAGE_PREFIX}: ${refusal}`, error: credentialRefused ? 'authentication_failed' : 'invalid_request' })
     return
   }
-  const notes = snapshot?.lastError || !snapshot?.fetchedAtMs ? [`Mistral model list unavailable — the named id '${model}' is sent for the provider to decide.`] : undefined
+  const pin = mistralDisplayPin(model!)
+  const notes: string[] = []
+  if (snapshot?.lastError || !snapshot?.fetchedAtMs) notes.push(`Mistral model list unavailable — the named id '${model}' is sent for the provider to decide.`)
+  if (pin?.retirement && !retirementNotices.has(pin.id)) {
+    notes.push(`Mistral lists ${pin.retirement} for retirement of ${pin.id}. Use /model to choose a newer model.`)
+    retirementNotices.add(pin.id)
+  }
   yield* compatChatCallModel({
-    ...mistralLaneProfile, ...(notes ? { leadingNotes: notes } : {}), wireModelId: () => model!,
+    ...mistralLaneProfile, ...(notes.length ? { leadingNotes: notes } : {}), wireModelId: () => model!,
     buildExtras: args => buildMistralExtras(args, params.options.outputFormat),
   }, { ...params, options: { ...params.options, model: model! } })
 }

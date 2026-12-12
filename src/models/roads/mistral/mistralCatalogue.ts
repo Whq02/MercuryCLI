@@ -54,7 +54,8 @@ export async function fetchMistralLiveModels(opts: { baseUrl: string; key: strin
     const index = MISTRAL_DISPLAY_PINS.findIndex(pin => pin.id === id.toLowerCase() || pin.aliases.includes(id.toLowerCase()))
     return index === -1 ? MISTRAL_DISPLAY_PINS.length : index
   }
-  models.sort((a, b) => pinRank(a.id) - pinRank(b.id) || b.created - a.created || a.id.localeCompare(b.id))
+  const deprecated = (model: MistralLiveModel) => Number(model.deprecation !== undefined || mistralDisplayPin(model.id)?.retirement !== undefined)
+  models.sort((a, b) => deprecated(a) - deprecated(b) || pinRank(a.id) - pinRank(b.id) || b.created - a.created || a.id.localeCompare(b.id))
   return { models, fetchedAtMs: Date.now() }
 }
 
@@ -87,7 +88,7 @@ export type MistralCatalogueSource = { kind: 'live'; count: number; fetchedAtMs:
 export function mistralCatalogueRows(env: NodeJS.ProcessEnv = hostEnv()): { rows: MistralCatalogueRow[]; source: MistralCatalogueSource } {
   const snapshot = getCachedMistralCatalogue(env)
   if (!snapshot?.fetchedAtMs) return { rows: [], source: { kind: 'unread' } }
-  const rows = snapshot.models.filter(model => model.deprecation === undefined).map(model => {
+  const rows = snapshot.models.map(model => {
     const pin = mistralDisplayPin(model.id)
     const contextWindow = model.contextWindow ?? pin?.contextWindow
     return { id: model.id, displayName: mistralDisplayName(model.id), observedAt: pin?.observedAt ?? new Date(snapshot.fetchedAtMs).toISOString().slice(0, 10),

@@ -20,6 +20,7 @@ export interface MistralDisplayPin {
   displayName: string
   observedAt: string
   source?: string
+  retirement?: string
   contextWindow: number
   costInPerMtok: number
   cachedInPerMtok?: number
@@ -40,11 +41,11 @@ const plain = { reasoning: false, efforts: [] as readonly string[] }
 export const MISTRAL_DISPLAY_PINS: readonly MistralDisplayPin[] = [
   { ...facts, id: 'mistral-large-4', aliases: ['mistral-large-4-0', 'mistral-large-latest'], displayName: 'Mistral Large 4 (Le Chonk)', contextWindow: 1_048_576, efforts: ['low', 'medium', 'high'],
     observedAt: '2026-10-30', source: 'https://docs.mistral.ai/inference/pricing', costInPerMtok: 0.7, cachedInPerMtok: 0.07, costOutPerMtok: 2.1 },
-  { ...facts, id: 'mistral-medium-3-5', aliases: ['mistral-medium-latest', 'mistral-medium-3'], displayName: 'Mistral Medium 3.5',
+  { ...facts, id: 'mistral-medium-3-5', retirement: '2027-04-30', aliases: ['mistral-medium-latest', 'mistral-medium-3'], displayName: 'Mistral Medium 3.5',
     observedAt: '2026-10-25', source: 'https://docs.mistral.ai/inference/pricing', costInPerMtok: 1.5, cachedInPerMtok: 0.15, costOutPerMtok: 7.5 },
   { ...facts, id: 'mistral-small-2603', aliases: ['mistral-small-latest'], displayName: 'Mistral Small 4',
     observedAt: '2026-12-09', source: 'https://docs.mistral.ai/inference/pricing', costInPerMtok: 0.15, costOutPerMtok: 0.6 },
-  { ...facts, ...plain, id: 'mistral-large-2512', aliases: [], displayName: 'Mistral Large 3',
+  { ...facts, ...plain, id: 'mistral-large-2512', retirement: '2027-04-30', aliases: [], displayName: 'Mistral Large 3',
     observedAt: '2026-10-25', source: 'https://docs.mistral.ai/inference/pricing', costInPerMtok: 0.5, cachedInPerMtok: 0.05, costOutPerMtok: 1.5 },
   { ...facts, ...plain, id: 'ministral-14b-2512', aliases: ['ministral-14b-latest'], displayName: 'Ministral 3 14B',
     observedAt: '2026-12-09', source: 'https://docs.mistral.ai/inference/pricing', costInPerMtok: 0.2, costOutPerMtok: 0.2 },
@@ -52,7 +53,7 @@ export const MISTRAL_DISPLAY_PINS: readonly MistralDisplayPin[] = [
     observedAt: '2026-12-09', source: 'https://docs.mistral.ai/inference/pricing', costInPerMtok: 0.15, costOutPerMtok: 0.15 },
   { ...facts, ...plain, id: 'ministral-3b-2512', aliases: ['ministral-3b-latest'], displayName: 'Ministral 3 3B',
     observedAt: '2026-12-09', source: 'https://docs.mistral.ai/inference/pricing', costInPerMtok: 0.1, costOutPerMtok: 0.1 },
-  { ...facts, ...plain, id: 'codestral-2508', aliases: ['codestral-latest'], displayName: 'Codestral', contextWindow: 131_072, images: false,
+  { ...facts, ...plain, id: 'codestral-2508', retirement: '2026-12-31', aliases: ['codestral-latest'], displayName: 'Codestral', contextWindow: 131_072, images: false,
     observedAt: '2026-10-25', source: 'https://docs.mistral.ai/inference/pricing', costInPerMtok: 0.3, cachedInPerMtok: 0.03, costOutPerMtok: 0.9 },
   { ...facts, id: 'zai-glm-5-4', aliases: [], displayName: 'Z.ai GLM 5.4', observedAt: '2026-12-09', source: 'https://docs.mistral.ai/models/zai-glm-5-4', contextWindow: 1_000_000, efforts: ['low', 'high', 'max'], costInPerMtok: 1.4, cachedInPerMtok: 0.14, costOutPerMtok: 4.4 },
   { ...facts, id: 'zai-glm-5-3', aliases: ['zai-glm-5', 'zai-glm-latest'], displayName: 'Z.ai GLM 5.3', observedAt: '2026-12-09', source: 'https://docs.mistral.ai/models/zai-glm-5-3', contextWindow: 1_000_000, images: false, efforts: ['low', 'high', 'max'], costInPerMtok: 1.4, cachedInPerMtok: 0.14, costOutPerMtok: 4.4 },
