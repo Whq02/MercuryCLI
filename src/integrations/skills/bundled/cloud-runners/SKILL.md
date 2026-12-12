@@ -70,4 +70,4 @@ While `cloudRunners.mode` is `ask` or `auto`, the `Crewmate` tool takes a `cloud
 | `folder … is gone` | The time limit passed or it was taken down. The fetched ref holds what came back. |
 | `ended without leaving its exit status` | The machine restarted or killed the command with Mercury's own process around it. That part has no verdict: start the run again. |
 | `this process runs from source` | Run an installed Mercury, or `dist/mercury.mjs` after a build. |
-| `Connect a Modal token` | The operator attaches it in `/cloud`, under MODAL. |
+| `No Modal token is connected` | The operator attaches it in `/cloud`, under MODAL. |

@@ -32,7 +32,7 @@ try {
   check('cloud ci --target vast with --image is refused in words before a key is asked for or anything is rented, for the default pick and for a named offer, in a row and in a line', picked.status === 1 && named.status === 1 && refusedAs(picked.stdout) && refusedAs(named.stdout) && !existsSync(join(config, 'host', 'runners')), { picked: picked.stdout + picked.stderr, named: named.stdout + named.stderr })
 
   const without = ci('--target', 'vast')
-  check('without --image the same start goes on to the rental, which here stops at the missing Vast.ai key', without.status === 1 && !without.stdout.includes('--image') && /Vast\.ai/.test(without.stdout) && /key/i.test(without.stdout), { out: without.stdout + without.stderr })
+  check('without --image the same start goes on to the rental, which here stops at the missing Vast.ai key and names the row of /cloud that attaches one', without.status === 1 && !without.stdout.includes('--image') && without.stdout.includes('No Vast.ai API key is connected') && without.stdout.includes('/cloud, VAST.AI'), { out: without.stdout + without.stderr })
 } finally {
   rmSync(work, { recursive: true, force: true })
 }

@@ -173,7 +173,6 @@ export function LlmHostDialog({ width, rowBudget, road = runLlmHost, face = LLM_
   const wrapRow = (text: string, columns: number): string[] => modelDoor || question?.step === 'pod-logs' ? wrapText(text, Math.max(1, columns), 'wrap').split('\n') : wrapPlain(text, columns)
   const baseDetails = !question ? [] : [...wrapRow(question.found, width), ...wrapRow(question.willRun, width)].filter(Boolean)
   const disclosure = question?.step !== 'rent-confirm' ? [] : (question.lines ?? []).flatMap(text => wrapPlain(text, width))
-  const choiceHint = question?.rows ? cursor !== null && rows[cursor] ? words.suggested : words.choose : words.input
   const hours = host ? Math.max(0, now - Date.parse(host.startedAt)) / 3600_000 : 0
   const meter = !host ? '' : host.stateWords ?? (host.status === 'TERMINATED' ? words.terminatedPod : host.status === 'EXITED' ? words.stoppedDisk : host.status === 'WATCHING' ? 'Watching ≤ $' + host.price.toFixed(2) + '/hr · $0.00 while watching' : '$' + host.price.toFixed(2) + '/hr · ' + (Number.isFinite(hours) ? formatDuration(hours * 3600_000) + ' elapsed · ~$' + (host.price * hours).toFixed(2) + ' so far + storage' : 'elapsed time unknown'))
   const hostLines = compact || result && host?.status === 'TERMINATED' ? [] : [...wrapPlain(meter, width), ...(host?.step && host.status !== 'TERMINATED' ? wrapPlain(host.step, width) : [])].filter(Boolean)
@@ -206,7 +205,8 @@ export function LlmHostDialog({ width, rowBudget, road = runLlmHost, face = LLM_
   const exit = activeHost ? host.status === 'WATCHING' ? 'esc closes · watch continues' : 'esc closes · billing continues' : 'esc closes'
   const choicesPage = Boolean(question?.rows) && detailsFit && !scrollDetails && window.end - window.start < rows.length
   const keyActions = question?.rows && !question.search && question.keys?.length ? question.keys : []
-  const hint = question?.list ? listLegend : (question?.rows?.length ? '↑↓ choose · ' + (choicesPage ? POPUP_PAGE_HINT + ' · ' : '') + '↵ continue · ' : '') + keyActions.map(action => action.key + ' ' + (action.label ?? action.value) + ' · ').join('') + (question?.search ? 'type to search · ' : '') + (question?.search && query ? 'esc clears the search' : exit) + (scrollDetails ? ' · pgup/pgdn details' : !choicesPage && maxLogOffset > 0 && historyBudget ? ' · pgup/pgdn log' : '')
+  const typedCard = question !== null && !question.rows && question.step !== 'huggingface-login'
+  const hint = question?.list ? listLegend : (question?.rows?.length ? '↑↓ choose · ' + (choicesPage ? POPUP_PAGE_HINT + ' · ' : '') + '↵ continue · ' : typedCard ? '↵ continue · ' : '') + keyActions.map(action => action.key + ' ' + (action.label ?? action.value) + ' · ').join('') + (question?.search ? 'type to search · ' : '') + (question?.search && query ? 'esc clears the search' : exit) + (scrollDetails ? ' · pgup/pgdn details' : !choicesPage && maxLogOffset > 0 && historyBudget ? ' · pgup/pgdn log' : '')
   useLayoutClaim(() => { onHint?.(hint); return () => onHint?.(null) }, [hint, onHint])
   useInput((input, key, event) => {
     if (question?.list || question?.step === 'huggingface-login') return
@@ -269,7 +269,6 @@ export function LlmHostDialog({ width, rowBudget, road = runLlmHost, face = LLM_
       {detailMarker ? <Text color={tokens.textMuted}>Details {detailOffset + 1}–{detailOffset + detailLines.length} of {allDetails.length} · pgup/pgdn</Text> : null}
       {!detailsFit ? <Text color={tokens.warning} wrap="wrap">Enlarge the terminal to see the full setup plan before confirming · esc closes</Text> : null}
       {question.search ? <MenuFilterLine focused text={truncateToWidth(query, Math.max(1, width - 2))} placeholder={question.search.placeholder} accent={tokens.accent} muted={tokens.textMuted} primary={tokens.textPrimary} /> : null}
-      {!compact && detailsFit ? <Text color={tokens.textMuted}>{choiceHint}</Text> : null}
       {!detailsFit ? null : question.rows ? <PopupListViewport above={window.above} below={window.below} rows={rowLines.slice(window.start, window.end).reduce((sum, lines) => sum + lines.length, 0)}>
         {rowLines.slice(window.start, window.end).map((lines, index) => { const at = window.start + index; const first = rowDividers[at] ? 1 : 0; return <Box key={rows[at]!.value} flexDirection="column">{lines.map((text, part) => part < first ? <Text key={part} color={rowDividers[at] === rows[at]!.section ? tokens.textInstruction : tokens.textMuted}>{text}</Text> : <Text key={part} color={cursor === at ? tokens.textPrimary : tokens.textSecondary} bold={cursor === at}>{part === first && cursor === at ? '› ' : '  '}{text}</Text>)}</Box> })}
       </PopupListViewport> : <TextInput key={question.step} value={value} onChange={setValue} cursorOffset={offset} onChangeCursorOffset={setOffset} columns={Math.max(1, width - 2)} maxVisibleLines={1} mask={question.secret ? '*' : undefined} multiline={false} onSubmit={text => { if (pastOpenEvent()) answer(text) }} onEscape={stop} disableEscapeDoublePress />}

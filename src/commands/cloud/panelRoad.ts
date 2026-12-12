@@ -10,7 +10,7 @@ import { VAST_DEFAULT_MAX_NETWORK_USD } from '../../models/hosting/compute/vastN
 import { runnerNeeds } from '../../models/hosting/compute/workspace.js'
 import { modalComputeRate } from '../../models/hosting/costs.js'
 import { hostRunner, localKeyPath } from '../../models/hosting/ssh.js'
-import { askVendorKey, checkVendorKey, manageVendorKey, setupVendorTool } from '../../models/hosting/vendorKeys.js'
+import { askVendorKey, checkVendorKey, manageVendorKey, setupVendorTool } from './vendorKeys.js'
 import { saveVendorKey, vendorKey } from '../../models/hosting/vendors/client.js'
 import type { LlmHostList, LlmHostListGroup, LlmHostListRow, LlmHostResult, LlmHostRoad } from '../../models/llm-host/index.js'
 import { modelPricingBasis } from '../../models/usage/modelCost.js'
@@ -162,7 +162,7 @@ export const runCloudPanel: LlmHostRoad = async (ask, emit, signal) => {
   const connect = async (id: Rented): Promise<boolean> => {
     if (!await setupVendorTool(id, question, emit, signal)) return false
     if (vendorKey(id)) return true
-    const entered = await askVendorKey(id, question, signal, { willRun: words.keyGoes, failed: ' · nothing was saved' })
+    const entered = await askVendorKey(id, question, signal)
     if (!entered) return false
     saveVendorKey(id, entered.key)
     return true
@@ -430,7 +430,7 @@ export const runCloudPanel: LlmHostRoad = async (ask, emit, signal) => {
       else if (choice === 'add-box') next = await addBox()
       else if (choice.startsWith('runner:')) next = await openRunner(choice.slice(7))
       else if (choice.startsWith('box:')) next = await openBox(choice.slice(4))
-      else if (choice.startsWith('connect:')) next = await connect(choice.slice(8) as Rented) ? 'Saved · it is the key /llmhost uses too' : ''
+      else if (choice.startsWith('connect:')) next = await connect(choice.slice(8) as Rented) ? words.keySaved : ''
       else if (choice.startsWith('key:')) next = await manageVendorKey(choice.slice(4) as Rented, question, emit, signal) ? 'The saved key changed' : ''
     } catch (error) {
       next = errorMessage(error)

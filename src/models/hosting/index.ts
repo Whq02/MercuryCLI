@@ -5,7 +5,7 @@ import { hostHuggingfaceScopeWords, hostPaidPodWords, LLM_HOST_WORDS as words } 
 import { runLlmHost, type LlmHostRoad, type LlmHostResult } from '../llm-host/index.js'
 import { HOST_VENDORS, vendorClient, vendorKey, vendorLabel, saveVendorKey, vendorNoneWords, vendorResourceWord, vendorStorage, vendorKeyNotice, runpodOnly, type HostVendorId } from './vendors/client.js'
 import type { HostSpend, HostVendor } from './vendors/vendor.js'
-import { askVendorKey, checkVendorKey, manageVendorKey, setupVendorTool } from './vendorKeys.js'
+import { askVendorKey, checkVendorKey, manageVendorKey, setupVendorTool } from '../../commands/cloud/vendorKeys.js'
 import { formatHostOfferLabel, hostRecipeVerificationWord, type HostRecipe } from './recipes.js'
 import { currentHostRecipes } from './recipesFile.js'
 import { choosePrivateRecipesFile, privateRecipesRow, PRIVATE_RECIPES_ROW } from './privateRecipes.js'
@@ -529,7 +529,7 @@ function hostRoadControls(run: HostRoadRun, { options, ask, emit, lifetimeSignal
     const saved = vendorKey(id)
     const held = saved ? await checkVendorKey(id, saved, baseFor(id), signal) : undefined
     if (held !== undefined && typeof held !== 'string') return true
-    const entered = await askVendorKey(id, question, signal, { ...(baseFor(id) ? { apiBaseUrl: baseFor(id) } : {}), willRun: '', failed: ' · nothing was saved', ...(held ? { found: held + ' · nothing was saved' } : {}) })
+    const entered = await askVendorKey(id, question, signal, { ...(baseFor(id) ? { apiBaseUrl: baseFor(id) } : {}), ...(held ? { refused: held } : {}) })
     if (!entered) return saved !== undefined
     saveVendorKey(id, entered.key); clients.set(id, entered.client)
     if (id === run.vendor) { run.key = entered.key; run.api = entered.client }

@@ -1,7 +1,8 @@
-import type { LlmHostRoad } from '../llm-host/index.js'
-import { HOST_VENDORS, saveVendorKey, vendorClient, vendorKey, vendorLabel, vendorSetup, type HostVendorId } from './vendors/client.js'
-import { HOST_VENDOR_INFO, type HostVendor } from './vendors/vendor.js'
+import type { LlmHostRoad } from '../../models/llm-host/index.js'
+import { HOST_VENDORS, saveVendorKey, vendorClient, vendorKey, vendorLabel, vendorSetup, type HostVendorId } from '../../models/hosting/vendors/client.js'
+import { HOST_VENDOR_INFO, type HostVendor } from '../../models/hosting/vendors/vendor.js'
 import { errorMessage } from '../../platform/errors/errors.js'
+import { CLOUD_WORDS } from './words.js'
 
 type Ask = Parameters<LlmHostRoad>[0]
 type Emit = Parameters<LlmHostRoad>[1]
@@ -16,12 +17,14 @@ export async function checkVendorKey(vendor: HostVendorId, key: string, apiBaseU
   } catch (error) { return errorMessage(error).split(key).join('[redacted]') }
   return client
 }
-export async function askVendorKey(vendor: HostVendorId, ask: Ask, signal: AbortSignal, card: { apiBaseUrl?: string; willRun: string; failed: string; found?: string }): Promise<{ key: string; client: HostVendor } | undefined> {
+export async function askVendorKey(vendor: HostVendorId, ask: Ask, signal: AbortSignal, card: { apiBaseUrl?: string; replaces?: boolean; refused?: string } = {}): Promise<{ key: string; client: HostVendor } | undefined> {
   const info = HOST_VENDOR_INFO[vendor]
-  let found = card.found ?? info.keyHelp
+  const title = CLOUD_WORDS.keyTitle(vendorLabel(vendor), info.keyWord, card.replaces === true)
+  const unsaved = card.replaces ? CLOUD_WORDS.keyKept : CLOUD_WORDS.keyUnsaved
+  let found = card.refused === undefined ? info.keyHelp : card.refused + CLOUD_WORDS.keyUnsaved
   let kept: string | undefined
   for (;;) {
-    const entered = await ask({ step: vendor + '-key', title: vendorLabel(vendor) + ' ' + info.keyWord, found, willRun: card.willRun, secret: true })
+    const entered = await ask({ step: vendor + '-key', title, found, willRun: card.replaces ? CLOUD_WORDS.keyReplaces : CLOUD_WORDS.keyGoes, secret: true })
     if (signal.aborted || entered === null || !entered.trim() && found === info.keyHelp) return undefined
     if (!entered.trim()) continue
     const joined = info.joinKey?.(entered.trim(), kept) ?? { key: entered.trim() }
@@ -29,7 +32,7 @@ export async function askVendorKey(vendor: HostVendorId, ask: Ask, signal: Abort
     kept = undefined
     const checked = await checkVendorKey(vendor, joined.key, card.apiBaseUrl, signal)
     if (typeof checked !== 'string') return { key: joined.key, client: checked }
-    found = checked + card.failed
+    found = checked + unsaved
   }
 }
 export async function setupVendorTool(vendor: HostVendorId, ask: Ask, emit: Emit, signal: AbortSignal): Promise<boolean> {
@@ -62,7 +65,7 @@ export async function manageVendorKey(vendor: HostVendorId, ask: Ask, emit: Emit
     return true
   }
   if (choice !== 'replace') return false
-  const entered = await askVendorKey(vendor, ask, signal, { ...(options.apiBaseUrl ? { apiBaseUrl: options.apiBaseUrl } : {}), willRun: 'The new key is checked before replacing the saved key. Nothing is rented.', failed: ' · the saved key was kept' })
+  const entered = await askVendorKey(vendor, ask, signal, { ...(options.apiBaseUrl ? { apiBaseUrl: options.apiBaseUrl } : {}), replaces: true })
   if (!entered) return false
   signal.throwIfAborted()
   saveVendorKey(vendor, entered.key)

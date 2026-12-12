@@ -335,9 +335,10 @@ you to `/cloud`.
 | `MODAL`, `VAST.AI` | The two vendors `mercury cloud` rents on. Enter attaches, replaces or removes the key. |
 | `MODE` | `off`, `ask` or `auto`. Enter changes it; turning runners on asks for your yes in the panel. |
 
-**Keys.** A key is typed into the panel, masked, checked with a request that
-rents nothing, and saved in the store `/llmhost` uses, so a key attached in
-either panel serves both. It is never part of the conversation. The other
+**Keys.** A key is pasted into the panel, masked, checked with a request that
+rents nothing, and kept on this computer in a file only you can read; a key
+attached here or in `/llmhost` serves both. It is never part of the
+conversation. The other
 vendors' keys in `/llmhost` rent machines that serve models; to run on one of
 their machines, add it under `MY COMPUTERS`.
 
@@ -471,4 +472,4 @@ A session that never opens `/cloud` carries nothing for it.
 | `folder … is gone` | The time limit passed or it was taken down. The fetched ref holds what came back. |
 | `ended without leaving its exit status` | The machine restarted, or something on it killed the command together with Mercury's own process around it. That part has no verdict. Start the run again. |
 | `this process runs from source` | Run an installed Mercury, or `dist/mercury.mjs` after a build. |
-| `Connect a Modal token` | Attach it in `/cloud`, under `MODAL`. |
+| `No Modal token is connected` | Attach it in `/cloud`, under `MODAL`. |

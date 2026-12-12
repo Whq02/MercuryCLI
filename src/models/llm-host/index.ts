@@ -138,7 +138,7 @@ export const runLlmHost: LlmHostRoad = async (ask, emit, signal) => {
     let action = 'add'
     const endpoints = configuredCompatEndpoints().filter(endpoint => !endpoint.builtIn)
     if (endpoints.length) {
-      const choice = await question({ step: 'servers', title: words.servers, found: words.choose, willRun: '', rows: [{ value: '__add__', label: words.add }, ...endpoints.map(endpoint => ({ value: endpoint.name, label: `${endpoint.label} · ${endpoint.baseUrl}` }))] })
+      const choice = await question({ step: 'servers', title: words.servers, found: '', willRun: '', rows: [{ value: '__add__', label: words.add }, ...endpoints.map(endpoint => ({ value: endpoint.name, label: `${endpoint.label} · ${endpoint.baseUrl}` }))] })
       if (choice === null) return stop()
       existing = endpoints.find(endpoint => endpoint.name === choice)
       if (existing) {

@@ -142,8 +142,8 @@ const unconfirmedVastSchema = z.object({
   recordedAt: z.string(),
 })
 
-const NO_MODAL_TOKEN = 'No Modal token is connected, so nothing was rented. In a Mercury session: /llmhost, MORE, Vendor keys, Connect Modal.'
-const NO_VAST_KEY = 'No Vast.ai API key is connected, so nothing was rented. In a Mercury session: /llmhost, MORE, Vendor keys, Connect Vast.ai.'
+const NO_MODAL_TOKEN = 'No Modal token is connected, so nothing was rented. In a Mercury session: /cloud, MODAL.'
+const NO_VAST_KEY = 'No Vast.ai API key is connected, so nothing was rented. In a Mercury session: /cloud, VAST.AI.'
 
 function modalTokenIdHash(rawToken: string): string | undefined {
   try {

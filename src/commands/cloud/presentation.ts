@@ -286,7 +286,6 @@ function presentSharedError(action: 'ci' | 'agent', target: string, id: string, 
     const out = lines.map((line, i) => i < 2 && !line.startsWith(target + ' · ') ? `${target} · ${line}` : line)
     return out
   }
-  if (text === 'Connect a Modal token in /llmhost before renting a sandbox.') return ['No Modal token is connected, so nothing was rented. In a Mercury session: /llmhost, MORE, Vendor keys, Connect Modal.']
   if (text === 'Give --cap-usd for the Modal compute rental.') return ['Give --cap-usd USD: the most Modal may bill for this sandbox’s compute. Nothing was rented.']
   if (text.startsWith('Choose box:NAME')) return ['Give --target box:NAME (a Linux machine saved with mercury host add), modal (a Modal sandbox) or vast (a Vast.ai machine). Nothing was started.']
   if (text.startsWith('cloudRunners.mode is ask,')) return [`Cloud runners are set to ask, and there is no terminal here to ask at, so mercury cloud ${action} started nothing. Run it in a terminal of your own.`]
