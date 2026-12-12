@@ -943,7 +943,7 @@ async function* runForegroundCommand(args: ForegroundRunArgs): AsyncGenerator<Ba
         const elapsedTimeSeconds = Math.floor(elapsedMs / 1000)
         let displayOutput = latestNow.recent
         if (elapsedMs >= SOFT_TIMEOUT_MS) {
-          const timeoutPart = requestedTimeout ? `, timing out at ${Math.round(effectiveTimeout / 1000)}s` : ''
+          const timeoutPart = requestedTimeout ? `, timing out at ${formatTimeLimit(effectiveTimeout)}` : ''
           displayOutput = `[still running after ${elapsedTimeSeconds}s${timeoutPart}]\n${displayOutput}`
         }
         yield {

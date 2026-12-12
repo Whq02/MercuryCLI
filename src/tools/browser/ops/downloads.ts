@@ -1,3 +1,4 @@
+import { formatTimeLimit } from '../../../platform/text/format.js'
 import type { Transfer } from '../../../integrations/browser/browserTransfers.js'
 import { type Input, WAIT_CAP_MS, WAIT_DEFAULT_MS } from './schema.js'
 import { type LiveSession, bytesWords } from './page.js'
@@ -61,7 +62,7 @@ export async function downloadSought(s: LiveSession, before: number, timeoutMs: 
   })
   const began = s.downloads.last
   if (s.downloads.count === before || began === null) {
-    return `\n  note: ${interrupted ? 'the wait for a download was interrupted' : `no download has begun in ${budget >= 1000 ? `${Math.round(budget / 1000)} s` : `${budget} ms`}`} — this tab stays followed: one that begins later is saved and named in the next answer on it`
+    return `\n  note: ${interrupted ? 'the wait for a download was interrupted' : `no download has begun in ${budget >= 1000 ? formatTimeLimit(budget, { space: true }) : `${budget} ms`}`} — this tab stays followed: one that begins later is saved and named in the next answer on it`
   }
   await withDeadline(began.transfer?.done ?? began.done, 1000, () => {}, { signal, onAbort: () => {}, unref: true })
   return `\n  note: the page started ${downloadWords(began)}`

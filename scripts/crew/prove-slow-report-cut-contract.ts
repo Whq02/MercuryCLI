@@ -132,6 +132,8 @@ async function testShellAndReadAndMonitor(): Promise<void> {
     { kind: 'text', text: 'fg-fail done', whenBody: 'fg-fail' },
     { kind: 'tool_use', id: 'mon-60', name: 'Monitor', input: { description: 'burst60', command: 'seq -f "mon-row-%03g" 1 60', timeout_ms: 10000 }, whenSaid: 'STEP_MON' },
     { kind: 'text', text: 'mon armed', whenBody: 'mon-60' },
+    { kind: 'tool_use', id: 'mon-limit', name: 'Monitor', input: { description: 'brief watch', command: 'sleep 5', timeout_ms: 1150 }, whenSaid: 'STEP_WATCH_LIMIT' },
+    { kind: 'text', text: 'watch armed', whenBody: 'mon-limit' },
     { kind: 'tool_use', id: 'eval-preview', name: 'Eval', input: { language: 'js', code: `console.log((await tool.Read(${JSON.stringify({ file_path: previewFile })})).length)` }, whenSaid: 'STEP_PREVIEW' },
     { kind: 'text', text: 'preview done', whenBody: 'eval-preview' },
     { kind: 'tool_use', id: 'rd-long', name: 'Read', input: { file_path: longLineFile }, whenSaid: 'STEP_RD_LONG' },
@@ -170,6 +172,7 @@ async function testShellAndReadAndMonitor(): Promise<void> {
       await doStep('STEP_TAIL')
       await doStep('STEP_FG_FAIL')
       await doStep('STEP_MON')
+      await doStep('STEP_WATCH_LIMIT')
       await new Promise(r => setTimeout(r, 2000))
       await doStep('STEP_PREVIEW')
       await doStep('STEP_RD_LONG')
@@ -215,6 +218,8 @@ async function testShellAndReadAndMonitor(): Promise<void> {
       const monBlock = userTexts.map(t => /<monitor[\s\S]*?<\/monitor>/.exec(t)?.[0]).find(Boolean) ?? ''
       const monRead = parseReadCall(monBlock)
       check('Monitor 60-line burst states unlisted line count in canonical marker with runnable Read(offset, limit)', monBlock.includes('mon-row-040') && monBlock.includes('[… 20 lines omitted') && monRead !== null && monRead.offset === 41, monBlock.slice(-300))
+      const expiry = userTexts.filter(text => text.includes('brief watch')).map(text => /expired after [^\n]+/.exec(text)?.[0]).find(Boolean) ?? ''
+      check('Monitor states the exact watch limit in its expiry notice', expiry.startsWith('expired after 1.15s with 0 events'), expiry)
 
       const rdLong = results.get('rd-long') ?? ''
       const losslessRead = parseReadCall(rdLong)

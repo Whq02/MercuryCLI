@@ -1,3 +1,4 @@
+import { formatTimeLimit } from '../../platform/text/format.js'
 import type { z } from 'zod/v4'
 import type { ToolCall, ToolChecks, ToolPermissionContext } from '../kit/tool.js'
 import { assertShownShellLeases } from '../shell/leaseTargets.js'
@@ -21,7 +22,7 @@ const RATE_REFILL_PER_SEC = 10
 const OVERFLOW_STOP_MS = 10_000
 
 function monitorExpiryNotice(description: string, taskId: string, timeoutMs: number, events: number): string {
-  return `[Monitor "${description}" (task ${taskId}) expired after ${Math.round(timeoutMs / 1000)}s with ${events} event${events === 1 ? '' : 's'}. Re-arm it by calling Monitor again with the same command if the watch is still wanted; set persistent: true for a watch that must outlive the deadline.]`
+  return `[Monitor "${description}" (task ${taskId}) expired after ${formatTimeLimit(timeoutMs)} with ${events} event${events === 1 ? '' : 's'}. Re-arm it by calling Monitor again with the same command if the watch is still wanted; set persistent: true for a watch that must outlive the deadline.]`
 }
 
 function monitorDeadline(timeoutMs: number | undefined, persistent: boolean | undefined): { timeoutMs: number; clamped: string | null } {

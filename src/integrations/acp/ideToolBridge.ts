@@ -1,3 +1,4 @@
+import { formatTimeLimit } from '../../platform/text/format.js'
 import { constants as fsConstants, existsSync, readFileSync, statSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
@@ -499,7 +500,7 @@ export async function execViaIdeTerminal(
       await taskOutput.flush()
       if (status === 'running' || status === 'backgrounded') status = 'completed'
       const code = typeof exit.exit_code === 'number' ? exit.exit_code : killedByUs ? 137 : 1
-      const stderr = [...(killedByTimeout ? [`Command timed out after ${Math.round(options.timeout / 1000)}s`] : []), ...notes].join('\n')
+      const stderr = [...(killedByTimeout ? [`Command timed out after ${formatTimeLimit(options.timeout)}`] : []), ...notes].join('\n')
       return {
         ...(backgroundTaskId === undefined ? await settleCapturedOutput(finalSnap) : { stdout: finalSnap }),
         stderr,

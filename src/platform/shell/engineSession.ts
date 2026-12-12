@@ -1,3 +1,4 @@
+import { formatTimeLimit } from '../text/format.js'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { flagEnv } from '../substrate/flagRegistry.js'
 import { spawnOwnedShell } from './parentGuard.js'
@@ -238,7 +239,7 @@ async function admitCrewmateSession(
       if (woke === 'aborted') return 'aborted'
       if (woke === 'timed out') {
         return {
-          refused: `no shell engine session was free within ${Math.round(options.timeout / 1000)}s: ${liveCrewmateSessions()} of ${share} crewmate sessions stayed in use (the ceiling is ${ceiling}, ${CEILING_WORDS}); the command did not run`,
+          refused: `no shell engine session was free within ${formatTimeLimit(options.timeout)}: ${liveCrewmateSessions()} of ${share} crewmate sessions stayed in use (the ceiling is ${ceiling}, ${CEILING_WORDS}); the command did not run`,
         }
       }
       if (liveCrewmateSessions() < share) {
@@ -600,7 +601,7 @@ export function runEngineCommand(binaryPath: string, command: string, options: E
         owned.live = null
         owned.pendingResetNote =
           'the shell engine session was reset after the command hit its timeout; earlier variables, functions and options were lost (the working directory is preserved).'
-        void done({ stderr: `Command timed out after ${Math.round(options.timeout / 1000)}s.`, code: 143, interrupted: false })
+        void done({ stderr: `Command timed out after ${formatTimeLimit(options.timeout)}.`, code: 143, interrupted: false })
       }, options.timeout)
 
       onAbort = () => {

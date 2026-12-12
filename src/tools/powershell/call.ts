@@ -1,3 +1,4 @@
+import { formatTimeLimit } from '../../platform/text/format.js'
 import type { ToolCall, ToolUseContext, ToolChecks } from '../kit/tool.js'
 import { exec, resolveShellCwd } from '../../platform/shell/shellExec.js'
 import { sessionEnvNoticeForResult } from '../kit/sessionEnvNotice.js'
@@ -481,7 +482,7 @@ async function* executePowerShell(
       const elapsedTimeSeconds = Math.floor(elapsedMs / 1000)
       let output = latest.recent
       if (elapsedMs >= SOFT_TIMEOUT_MS) {
-        const timeoutPart = requestedTimeout ? `, timing out at ${Math.round(effectiveTimeout / 1000)}s` : ''
+        const timeoutPart = requestedTimeout ? `, timing out at ${formatTimeLimit(effectiveTimeout)}` : ''
         const banner = `[still running after ${elapsedTimeSeconds}s${timeoutPart}]`
         output = `${banner}\n${output}`
       }
