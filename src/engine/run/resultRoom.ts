@@ -1,3 +1,5 @@
+import { estimateContentTokens } from '../context-window/roughTokenEstimation.js'
+
 const RESULT_ROOM_LINE_SHARE = 0.8
 const RESULT_ROOM_TURN_CEILING_TOKENS = 60_000
 const RESULT_ROOM_FLOOR_MAX_TOKENS = 4_000
@@ -97,5 +99,5 @@ export function resultRoomForRound(roundID: string): ResultRoom | null {
 }
 
 export function tokensOfResultText(text: string): number {
-  return Math.ceil(text.length / 4)
+  return estimateContentTokens(text)
 }

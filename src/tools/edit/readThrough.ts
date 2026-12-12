@@ -1,5 +1,5 @@
 import { mintRangeAnchor } from '../engines/change-transaction/snapshotAnchor.js'
-import { bytesPerTokenForFileType } from '../../models/facts/tokenEstimation.js'
+import { bytesPerTokenForFileType, textTokenWeight } from '../../engine/context-window/roughTokenEstimation.js'
 import { addLineNumbers } from '../../platform/files/file.js'
 import { getDefaultFileReadingLimits } from '../read/call/fileReadLimits.js'
 import { MAX_LINES_TO_READ } from '../kit/names/read.js'
@@ -81,7 +81,7 @@ export function planReadThrough(
   const bytesPerToken = bytesPerTokenForFileType(extensionOf(path))
   const windows: CarriedWindow[] = []
   let lineCount = 0
-  let rawChars = 0
+  let rawTokens = 0
   let renderedChars = 0
   let cut = false
   for (const range of coalesceLineRanges(ranges)) {
@@ -92,18 +92,18 @@ export function planReadThrough(
     let taken = 0
     for (let n = start; n <= end; n++) {
       const line = lines[n - firstLine] ?? ''
-      const rawCost = line.length + (rawChars > 0 ? 1 : 0)
+      const rawCost = textTokenWeight(line, bytesPerToken) + (lineCount > 0 ? 1 / bytesPerToken : 0)
       const renderedCost = String(n).length + 1 + line.length + 1
       if (
         lineCount + 1 > bound.maxLines ||
-        Math.round((rawChars + rawCost) / bytesPerToken) > bound.maxTokens ||
+        Math.round(rawTokens + rawCost) > bound.maxTokens ||
         (bound.maxRenderedChars !== undefined && renderedChars + renderedCost > bound.maxRenderedChars)
       ) {
         cut = true
         break
       }
       lineCount++
-      rawChars += rawCost
+      rawTokens += rawCost
       renderedChars += renderedCost
       taken++
     }

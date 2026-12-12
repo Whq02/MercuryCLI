@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import type { AssistantMessage, Message } from '../message-shapes/message.js'
-import { roughTokenCountEstimationForMessages } from '../context-window/roughTokenEstimation.js'
+import { estimateContentTokens, roughTokenCountEstimationForMessages } from '../context-window/roughTokenEstimation.js'
 import { normalizeAttachmentForAPI } from '../messages/attachmentText.js'
 import { messageContextFill } from '../context-window/messageContextFill.js'
 import { getContextInputFromUsage, getTokenCountFromUsage } from '../context-window/tokenUsage.js'
@@ -52,7 +52,7 @@ export function estimateRequestGauge(messages: readonly Message[], fixed: Reques
 
 export function requestGaugeFixed(material: unknown): RequestGaugeFixed {
   const text = JSON.stringify(material) ?? ''
-  return { digest: createHash('sha256').update(text).digest('hex'), tokens: Math.ceil(text.length / 4) }
+  return { digest: createHash('sha256').update(text).digest('hex'), tokens: estimateContentTokens(text) }
 }
 
 export function requestGaugeDigest(messages: readonly Message[]): string {

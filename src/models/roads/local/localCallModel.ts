@@ -127,20 +127,19 @@ export function localPromptFits(model: string, params: LocalEstimateParams): boo
   return localWindowFits(guard.tokens, localPreComposeEstimate({ ...params, toolWire, model }))
 }
 
-const LOCAL_WIRE_BYTES_PER_TOKEN = 3.9
 const LOCAL_FIT_TOLERANCE = 4 / 3
 const LOCAL_UNRENDERED_DESCRIPTION_BYTES = 2048
 
 interface LocalToolWire {
   schemas: number
-  schemaBytes: number
+  schemaTokens: number
   named: number
 }
 
 export type LocalEstimateParams = Pick<LocalCallParams, 'messages' | 'systemPrompt' | 'tools'> & { toolWire?: LocalToolWire; model?: string; options?: Pick<LocalCallParams['options'], 'model'> }
 
-function wireBytesOf(apiTools: readonly ApiShapedTool[]): number {
-  return apiTools.length === 0 ? 0 : Buffer.byteLength(JSON.stringify(mapToolsToZai(apiTools)), 'utf8')
+function wireTokensOf(apiTools: readonly ApiShapedTool[], model?: string): number {
+  return apiTools.length === 0 ? 0 : estimateRequestTokens({ messages: [], tools: mapToolsToZai(apiTools) }, model)
 }
 
 function unrenderedApiTool(tool: Tool): ApiShapedTool {
@@ -171,7 +170,7 @@ function localToolWireGuess(tools: Tools, messages: readonly Message[], model?: 
   for (const built of getToolSchemaCache().values()) rendered.set(built.name, { name: built.name, ...(built.description ? { description: built.description } : {}), input_schema: built.input_schema })
   const apiTools = roster.map(tool => (profileModel !== undefined ? profileApiTool(tool, profileModel, rendered) : rendered.get(tool.name) ?? unrenderedApiTool(tool)))
   const named = deferring ? [...deferred].filter(name => !admitted.has(name)).length : 0
-  return { schemas: apiTools.length, schemaBytes: wireBytesOf(apiTools), named }
+  return { schemas: apiTools.length, schemaTokens: wireTokensOf(apiTools, model), named }
 }
 
 async function localToolWireOf(params: CompatCallModelParams): Promise<LocalToolWire> {
@@ -208,13 +207,13 @@ async function localToolWireOf(params: CompatCallModelParams): Promise<LocalTool
     }
   }
   const named = [...plan.deferredNames].filter(name => !plan.admittedNames.has(name) && !declared.some(tool => tool.name === name)).length
-  return { schemas: plan.roster.length, schemaBytes: wireBytesOf(apiTools), named }
+  return { schemas: plan.roster.length, schemaTokens: wireTokensOf(apiTools, model), named }
 }
 
 export function localPreComposeEstimate(params: LocalEstimateParams): number {
   const tokens = estimateRequestTokens({ messages: params.messages, system: params.systemPrompt }, params.model ?? params.options?.model)
   const wire = params.toolWire ?? localToolWireGuess(params.tools, params.messages, params.model ?? params.options?.model)
-  return tokens + Math.ceil(wire.schemaBytes / LOCAL_WIRE_BYTES_PER_TOKEN)
+  return tokens + wire.schemaTokens
 }
 
 function ollamaThinkingValue(record: LocalModelRecord, effortValue: string | undefined, thinkingEnabled: boolean): boolean | string | undefined {

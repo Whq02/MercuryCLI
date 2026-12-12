@@ -18,11 +18,9 @@ const PDF_PAGE_COUNT_MEMO_LIMIT = 64
 const NON_ASCII_RE = /[^\x00-\x7f]/
 const NON_ASCII_ALL_RE = /[^\x00-\x7f]/g
 
-function textTokenWeight(text: string): number {
-  const base = text.length / DEFAULT_BYTES_PER_TOKEN
-  if (!NON_ASCII_RE.test(text)) return base
-  const wide = text.match(NON_ASCII_ALL_RE)?.length ?? 0
-  return base + wide * (1 - 1 / DEFAULT_BYTES_PER_TOKEN)
+export function textTokenWeight(text: string, bytesPerToken = DEFAULT_BYTES_PER_TOKEN): number {
+  const wide = NON_ASCII_RE.test(text) ? text.match(NON_ASCII_ALL_RE)?.length ?? 0 : 0
+  return (text.length - wide) / bytesPerToken + wide
 }
 
 const pdfPageCountMemo = new Map<string, number>()
@@ -66,7 +64,7 @@ function pdfDocumentTokenWeight(source: unknown): number {
 }
 
 export function roughTokenCountEstimation(content: string, bytesPerToken?: number): number {
-  return Math.round(content.length / (bytesPerToken ?? DEFAULT_BYTES_PER_TOKEN))
+  return Math.round(textTokenWeight(content, bytesPerToken))
 }
 
 export function bytesPerTokenForFileType(ext: string): number {
@@ -148,6 +146,6 @@ export function estimateRequestTokens(body: unknown, model?: string): number {
       ? messageTokenWeight(row as Message, model)
       : contentTokenWeight(row, model)
   }
-  if (request.tools?.length) total += (JSON.stringify(request.tools).length / (model !== undefined && declaredRouteOf(model) === 'local' ? 3.9 : DEFAULT_BYTES_PER_TOKEN))
+  if (request.tools?.length) total += textTokenWeight(JSON.stringify(request.tools), model !== undefined && declaredRouteOf(model) === 'local' ? 3.9 : DEFAULT_BYTES_PER_TOKEN)
   return Math.ceil(total)
 }

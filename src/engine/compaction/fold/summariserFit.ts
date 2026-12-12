@@ -4,7 +4,7 @@ import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { cutForModel } from '../../../platform/text/cutOutput.js'
 import type { CacheSafeParams } from '../../../crew/agents/forkedAgent.js'
 import { appendSystemContext, toolToAPISchema } from '../../messages/apiSystemAndToolSchema.js'
-import { roughTokenCountEstimation } from '../../../models/facts/tokenEstimation.js'
+import { estimateContentTokens, roughTokenCountEstimation } from '../../../models/facts/tokenEstimation.js'
 import { estimateRequestGauge, readRequestGauge } from '../../run/requestGauge.js'
 import { windowHolding } from '../../compaction-window/autoFoldWindow.js'
 import { PERSISTED_OUTPUT_TAG, TOOL_RESULT_CLEARED_MESSAGE } from '../../tool-dispatch/toolResultStorage.js'
@@ -31,9 +31,8 @@ type SummariserFit = {
 export async function estimateFixedRequestTokens(context: ToolUseContext, cacheSafeParams: CacheSafeParams): Promise<number> {
   const model = context.options.engineModel
   const system = appendSystemContext(cacheSafeParams.systemPrompt ?? [], cacheSafeParams.systemContext ?? {}, model)
-  const systemLength = JSON.stringify(system).length
+  const systemText = JSON.stringify(system)
   const tools = context.options.tools
-  let toolsLength: number
   try {
     const getToolPermissionContext = async () => context.getAppState().toolPermissionContext
     const agents = context.options.agentDefinitions?.activeAgents ?? []
@@ -49,11 +48,10 @@ export async function estimateFixedRequestTokens(context: ToolUseContext, cacheS
         }),
       ),
     )
-    toolsLength = JSON.stringify(schemas).length
+    return estimateContentTokens([systemText, JSON.stringify(schemas)])
   } catch {
-    toolsLength = tools.length * SHAPED_RESULT_PREVIEW_CHARS
+    return estimateContentTokens(systemText) + Math.ceil(tools.length * SHAPED_RESULT_PREVIEW_CHARS / 4)
   }
-  return Math.ceil((systemLength + toolsLength) / 4)
 }
 
 export async function summariserFitFor(
@@ -161,7 +159,7 @@ function capOlderToolResults(messages: Message[]): Message[] {
       ) {
         continue
       }
-      const estTokens = Math.ceil(text.length / 4)
+      const estTokens = estimateContentTokens(text)
       if (!overflowing && keptTokens + estTokens <= SHAPED_RESULTS_KEEP_TOKENS) {
         keptTokens += estTokens
         continue
