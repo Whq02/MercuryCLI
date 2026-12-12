@@ -697,9 +697,9 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
   'openrouter-cache-policy': {
     hint: 'the cache_control breakpoints per model family are placed by openrouterChatCache and openrouterResponsesCache in src/models/roads/openrouter/openrouterCache.ts; the Responses body is built in src/models/roads/openrouter/openrouterResponsesTransport.ts',
     async prove(check) {
-      const MODELS = ['anthropic/claude-fable-5-1', 'qwen/qwen3-coder-plus', 'deepseek/deepseek-v3.2', 'qwen/qwen3.5-plus-02-15', 'google/gemini-4-argon-high', 'openai/gpt-6-astra']
-      type Part = { type?: string; text?: string; cache_control?: unknown }
-      type Body = { model: string; messages?: Array<{ role: string; content: string | Part[] }>; tools?: Array<{ type?: string; name?: string; cache_control?: unknown }>; input?: unknown; instructions?: unknown; cache_control?: unknown }
+      const MODELS = ['anthropic/claude-fable-5-1', 'qwen/qwen3-coder-plus', 'deepseek/deepseek-v3.2', 'qwen/qwen3.5-plus-02-15', 'google/gemini-4-argon-high', 'openai/gpt-6-astra', 'openai/gpt-6.3-astra']
+      type Part = { type?: string; text?: string; cache_control?: unknown; prompt_cache_breakpoint?: { mode?: string } }
+      type Body = { model: string; messages?: Array<{ role: string; content: string | Part[] }>; tools?: Array<{ type?: string; name?: string; cache_control?: unknown }>; input?: { role: string; content?: Part[] }[]; instructions?: unknown; cache_control?: unknown }
       const seen: Array<{ path: string; body: Body }> = []
       const sse = (events: unknown[]): Response => new Response(`${events.map(event => `data: ${JSON.stringify(event)}\n\n`).join('')}data: [DONE]\n\n`, { headers: { 'content-type': 'text/event-stream' } })
       const base = await standInFetch(async (request: Request) => {
@@ -747,7 +747,16 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
         const responses = seen.find(entry => entry.path.endsWith('/responses') && entry.body.model === model)?.body
         check(`${model} on the Responses road carries ${model.startsWith('anthropic/') ? 'only the top-level automatic control' : 'no cache control'}`, responses !== undefined && (model.startsWith('anthropic/') ? JSON.stringify(responses.cache_control) === '{"type":"ephemeral"}' : responses.cache_control === undefined), JSON.stringify(responses?.cache_control))
         check(`${model} on the Responses road puts no cache_control inside the input`, responses !== undefined && !JSON.stringify(responses.input).includes('cache_control'))
-        check(`${model} on the Responses road keeps its instructions and the tool search`, typeof responses?.instructions === 'string' && (responses?.tools ?? []).some(tool => tool.type === 'openrouter:tool_search'), JSON.stringify(responses?.tools?.map(tool => tool.type ?? tool.name)).slice(0, 300))
+        check(`${model} keeps the Responses tool search`, responses?.tools?.[0]?.type === 'openrouter:tool_search')
+        if (model === 'openai/gpt-6.3-astra') {
+          const [head, facts] = responses?.input ?? []
+          const marked = (part?: Part) => JSON.stringify(part?.prompt_cache_breakpoint) === '{"mode":"explicit"}' && Boolean(part?.text) && !part?.text?.includes('Scratchpad directory:')
+          check('Astra Chat marks the shared system text, then carries the unmarked session', system?.role === 'system' && Array.isArray(system.content) && marked(system.content[0]) && JSON.stringify(messages[1] ?? '').includes('Scratchpad directory:') && !JSON.stringify(messages.slice(1)).includes('prompt_cache_breakpoint'), detail)
+          check('Astra Responses marks shared developer input, keeps the session facts and appends the exact user ask',
+            responses?.instructions === undefined && head?.role === 'developer' && marked(head.content?.[0]) && facts?.role === 'developer' &&
+            JSON.stringify(facts).includes('Scratchpad directory:') && !JSON.stringify(responses?.input?.slice(1) ?? []).includes('prompt_cache_breakpoint') &&
+            JSON.stringify(responses?.input ?? []).includes(askOf(model, 'responses')), JSON.stringify({ roles: responses?.input?.map(item => item.role), instructions: Boolean(responses?.instructions) }))
+        } else check(`${model} keeps its Responses instructions and sends no OpenAI breakpoint on either road`, typeof responses?.instructions === 'string' && !JSON.stringify([chat, responses]).includes('prompt_cache_breakpoint'))
       }
     },
   },

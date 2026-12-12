@@ -1,3 +1,5 @@
+import { gptDisplayPin } from '../../facts/pins/gptPins.js'
+import type { CompatPromptSections } from '../openaicompat/chat-call-model/lane.js'
 import type { CompatChatRequest, CompatMessage, CompatWireMessage } from '../openaicompat/compatChatClient.js'
 
 const ALIBABA_EXPLICIT = new Set(['deepseek/deepseek-v3.2', 'qwen/qwen3-max', 'qwen/qwen-plus', 'qwen/qwen3.6-plus', 'qwen/qwen3-coder-plus', 'qwen/qwen3-coder-flash'])
@@ -21,7 +23,17 @@ function cacheContent(content: CompatMessage['content'], both: boolean): CompatM
   return content.map((part, i) => i === first || i === last ? { ...part, cache_control: CONTROL } : part)
 }
 
-export function openrouterChatCache(request: CompatChatRequest): CompatChatRequest {
+export function openrouterCachesDeveloperInput(model: string): boolean {
+  return model.startsWith('openai/') && gptDisplayPin(model.slice('openai/'.length))?.promptCache?.instructions === 'after-input'
+}
+
+export function openrouterChatCache(request: CompatChatRequest, sections: CompatPromptSections): CompatChatRequest {
+  if (openrouterCachesDeveloperInput(request.model) && sections.shared !== '') {
+    const [system, ...rest] = request.messages
+    if (system?.role !== 'system' || !('content' in system) || system.content !== sections.shared) return request
+    const part = { type: 'text' as const, text: sections.shared, prompt_cache_breakpoint: { mode: 'explicit' as const } }
+    return { ...request, messages: [{ ...system, content: [part] }, ...rest] }
+  }
   const anthropic = request.model.startsWith('anthropic/')
   if (!anthropic && !ALIBABA_EXPLICIT.has(request.model)) return request
   const firstSystem = request.messages.findIndex(message => message.role === 'system' && 'content' in message && hasCacheableText(message.content))

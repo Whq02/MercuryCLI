@@ -1273,19 +1273,25 @@ keeps a marked prefix for at least 30 minutes, or for 12 hours when
 bills tokens written for 30 minutes at 1.25 times the model's input rate and
 tokens written for 12 hours at 2.5 times; a cached read costs a tenth of the
 input rate, and a twentieth on GPT-6.3 Astra, GPT-6.2 Astra, GPT-6.2 Sol,
-GPT-6.1 Sol and GPT-6.1 Terra. The cost ledger prices each kind of write at its own rate. A
-request OpenAI answers with an HTTP 400 that names the breakpoint is sent once
+GPT-6.1 Sol and GPT-6.1 Terra. The cost ledger prices each kind of write at
+its own rate. A request OpenAI answers with HTTP 400 naming the mark is sent once
 more without it, and that model is sent no breakpoint again until Mercury
 restarts.
 
-On a model before GPT-5.6, on a ChatGPT sign-in and at any other address,
-Mercury marks nothing and sends no cache-lifetime field, so OpenAI's own rule
+On the OpenAI road before GPT-5.6, with a ChatGPT sign-in or at a custom
+address, Mercury sends no breakpoint or lifetime field, so the provider's rule
 decides: for a model before GPT-5.6 that is the organization's default, which
 is 24 hours without Zero Data Retention and in memory with it where the model
 takes both. `/caching` shows which of these the session sends. These are
 OpenAI's [prompt caching guide](https://developers.openai.com/api/docs/guides/prompt-caching)
 and [prices](https://developers.openai.com/api/docs/pricing) as read on
 2026-12-12.
+
+On [OpenRouter](https://openrouter.ai/docs/guides/best-practices/prompt-caching),
+Mercury marks the shared instructions for GPT-6.3 Astra on both Chat
+Completions and Responses. Session details follow the mark. On OpenCode Zen,
+Astra receives the reusable instructions in developer input and uses the
+provider's automatic caching. Neither gateway is asked for longer retention.
 
 ## Typed refusals
 

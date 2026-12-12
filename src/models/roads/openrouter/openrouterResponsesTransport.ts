@@ -6,7 +6,8 @@ import { wrapFetchWithWireDump } from '../../../engine/requests/dumpPrompts.js'
 import { outageCauseOfFetchFailure } from '../../../engine/requests/reconnectLadder.js'
 import { isPermanentFetchFailure } from '../streamFaultPolicy.js'
 import { assistantMessageToMessageParam, userMessageToMessageParam } from '../anthropic/messageParams.js'
-import { mapMessagesToOpenaiInput, type BridgeMessage, type OpenaiTurnRecord } from '../openai/responsesBridge.js'
+import type { CompatPromptSections } from '../openaicompat/chat-call-model/lane.js'
+import { mapMessagesToOpenaiInput, responsesPrefix, type BridgeMessage, type OpenaiTurnRecord } from '../openai/responsesBridge.js'
 import { mapOpenaiHttpFailure, ResponsesStreamFold, type OpenaiFault, type OpenaiInputItem, type OpenaiStreamEvent } from '../openai/openaiWire.js'
 import { SseDecoder } from '../sseDecoder.js'
 import {
@@ -32,7 +33,7 @@ import {
   type CompatStreamOptions,
   type CompatTool,
 } from '../openaicompat/compatChatClient.js'
-import { openrouterResponsesCache } from './openrouterCache.js'
+import { openrouterCachesDeveloperInput, openrouterResponsesCache } from './openrouterCache.js'
 import { responsesNamedToolChoice } from '../toolRules.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { startTimeout, stopTimeout } from '../../../platform/async/timers.js'
@@ -108,10 +109,15 @@ export function openrouterResponsesInput(messages: readonly Message[], wireModel
   return mapMessagesToOpenaiInput(bridge, { imagesSupported })
 }
 
-function buildOpenrouterResponsesBody(options: CompatStreamOptions, facts: CompatDeferralFacts, messages: readonly Message[]): Record_ {
+function buildOpenrouterResponsesBody(options: CompatStreamOptions, facts: CompatDeferralFacts, messages: readonly Message[], sections: CompatPromptSections): Record_ {
   const request = options.request
   const system = request.messages.find(m => m.role === 'system' && 'content' in m)
-  const instructions = system !== undefined && 'content' in system && typeof system.content === 'string' && system.content.trim() !== '' ? system.content : undefined
+  const inInput = openrouterCachesDeveloperInput(request.model)
+  const prefix = inInput ? responsesPrefix({
+    developer: sections.shared || sections.session,
+    ...(sections.shared ? { developerCacheBreakpoint: { mode: 'explicit' }, sessionText: sections.session, sessionRole: 'developer' } : {}),
+  }) : []
+  const instructions = inInput ? sections.turn || undefined : system !== undefined && 'content' in system && typeof system.content === 'string' && system.content.trim() !== '' ? system.content : undefined
   const extra = request.extra ?? {}
   const reasoning = asRecord(extra.reasoning)
   return {
@@ -120,7 +126,7 @@ function buildOpenrouterResponsesBody(options: CompatStreamOptions, facts: Compa
     ...(extra.provider !== undefined ? { provider: extra.provider } : {}),
     ...(typeof extra.session_id === 'string' ? { session_id: extra.session_id } : {}),
     ...(instructions !== undefined ? { instructions } : {}),
-    input: openrouterResponsesInput(messages, request.model, facts.imagesSupported),
+    input: [...prefix, ...openrouterResponsesInput(messages, request.model, facts.imagesSupported)],
     tools: openrouterNativeTools(request.tools ?? [], facts.deferredNames),
     ...(typeof request.tool_choice === 'object' ? { tool_choice: responsesNamedToolChoice(request.tool_choice.named, true) } : {}),
     ...(reasoning !== undefined ? { reasoning: { ...reasoning, ...(reasoning.summary === undefined ? { summary: 'auto' } : {}) } } : {}),
@@ -466,11 +472,12 @@ async function* streamWithMixedUpstreamRetry(options: CompatStreamOptions, bodyO
 export function openrouterResponsesTransport(
   options: CompatStreamOptions,
   messages: readonly Message[],
+  sections: CompatPromptSections,
 ): { events: AsyncGenerator<CompatStreamEvent>; settle(minted: readonly AssistantMessage[]): void } | undefined {
   const facts = options.deferral
   if (facts === undefined || facts.form !== 'openrouter-native') return undefined
   const state: TurnRecordState = { model: options.request.model, items: [] }
-  const bodyObject = buildOpenrouterResponsesBody(options, facts, messages)
+  const bodyObject = buildOpenrouterResponsesBody(options, facts, messages, sections)
   return {
     events: streamWithMixedUpstreamRetry(options, bodyObject, state),
     settle: minted => {

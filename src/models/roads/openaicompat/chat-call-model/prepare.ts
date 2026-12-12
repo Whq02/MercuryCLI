@@ -1,6 +1,7 @@
 import { processOwnerForLane } from '../../../../engine/run-owner/resolveOwner.js'
 import { createHash } from 'crypto'
 import { sortKeysDeep } from '../../../../platform/primitives/hash.js'
+import { openrouterCachesDeveloperInput } from '../../openrouter/openrouterCache.js'
 import { compatToolSchemaRefusal } from '../compatToolSchemas.js'
 import { getStartingCwd } from '../../../../platform/files/cwd.js'
 import { mintCacheDomainKey } from '../../../../platform/cache-clock/cacheDomain.js'
@@ -210,13 +211,14 @@ export async function prepareCompatTurn(
   const contract = resolveBehaviourContract([...systemPrompt])
   const split = renderGenericInstructionsByLifetime(contract)
   const systemText = split.shared !== '' ? split.shared : renderGenericInstructions(contract)
+  const latestTurn = discipline?.volatileSystem === 'latest-turn' || (profile.lane === 'openrouter' && openrouterCachesDeveloperInput(wireModel))
   const sessionSystemText =
     split.shared === ''
       ? ''
-      : discipline?.volatileSystem === 'latest-turn'
+      : latestTurn
         ? split.session
         : [split.session, split.turn].filter(Boolean).join('\n\n')
-  const volatileSystemText = split.shared !== '' && discipline?.volatileSystem === 'latest-turn' ? split.turn : ''
+  const volatileSystemText = split.shared !== '' && latestTurn ? split.turn : ''
   const cacheDomainKey = mintCacheDomainKey({
     providerScope: profile.lane,
     servedModel: wireModel,

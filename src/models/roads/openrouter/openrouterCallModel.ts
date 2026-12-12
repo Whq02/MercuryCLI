@@ -88,7 +88,7 @@ const openrouterLaneProfile: CompatLaneProfile = {
   }),
   replaysReasoningDetails: true,
   extraHeaders: () => ({ 'user-agent': getProductUserAgent(), 'HTTP-Referer': 'https://mercury-cli.ai', 'X-Title': 'Mercury CLI' }),
-  streamTransport: (options, messages) => openrouterResponsesTransport(options, messages) ?? { events: streamCompatChat({ ...options, request: openrouterChatCache(options.request) }) },
+  streamTransport: (options, messages, sections) => openrouterResponsesTransport(options, messages, sections) ?? { events: streamCompatChat({ ...options, request: openrouterChatCache(options.request, sections) }) },
   policyFaultNote: (fault, extra) =>
     fault.status === 503 && /no available (model )?provider/i.test(fault.message) && extra?.provider !== undefined
       ? ' — no OpenRouter endpoint met your routing policy; /config → OpenRouter routing policy widens it'
