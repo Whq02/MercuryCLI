@@ -193,6 +193,7 @@ export declare namespace tty {
     gone: boolean
     reason?: string
   }
+  export function jobGiveBack(): void
   export interface JobNamesAnswer {
     names: Array<string>
     reason?: string

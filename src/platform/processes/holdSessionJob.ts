@@ -37,12 +37,17 @@ export async function endWithWaiters(waitedBy: string): Promise<boolean> {
   const tty = jobCalls()
   const waiters = new Set(waitedBy.split(';').map(entry => (entry === 'parent' ? process.ppid : Number(entry))).filter(pid => Number.isSafeInteger(pid) && pid > 0))
   const unbound: string[] = []
+  let givesBack = false
   for (const waiter of waiters) {
-    if (typeof tty === 'string' || typeof tty.jobEndWith !== 'function') {
+    if (typeof tty === 'string' || typeof tty.jobEndWith !== 'function' || typeof tty.jobGiveBack !== 'function') {
       unbound.push(`process ${waiter}: ${typeof tty === 'string' ? tty : 'the native pack makes no job that ends with another process'}`)
       continue
     }
     const answer = tty.jobEndWith(waiter)
+    if (answer.bound && !givesBack) {
+      process.once('exit', () => tty.jobGiveBack())
+      givesBack = true
+    }
     if (answer.gone) return false
     if (!answer.bound) unbound.push(`process ${waiter}: ${answer.reason ?? 'not bound'}`)
   }

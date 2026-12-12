@@ -87,6 +87,11 @@ pub fn job_end_with(waiter: u32) -> JobEndWithAnswer {
     }
 }
 
+#[export(namespace = "tty")]
+pub fn job_give_back() {
+    imp::give_back()
+}
+
 #[cfg(windows)]
 mod imp {
     use std::ffi::c_void;
@@ -106,6 +111,7 @@ mod imp {
     const JOB_OBJECT_EXTENDED_LIMIT_INFORMATION: i32 = 9;
     const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: u32 = 0x2000;
     const JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK: u32 = 0x1000;
+    const DUPLICATE_CLOSE_SOURCE: u32 = 0x0001;
     const DUPLICATE_SAME_ACCESS: u32 = 0x0002;
     const WAIT_OBJECT_0: u32 = 0;
     const ERROR_FILE_NOT_FOUND: u32 = 2;
@@ -225,7 +231,14 @@ mod imp {
         fn NtClose(handle: Handle) -> i32;
     }
 
+    struct Handed {
+        pid: u32,
+        began: f64,
+        value: usize,
+    }
+
     static JOBS: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+    static HANDED: Mutex<Vec<Handed>> = Mutex::new(Vec::new());
 
     fn wide(text: &str) -> Vec<u16> {
         text.encode_utf16().chain(std::iter::once(0)).collect()
@@ -303,7 +316,8 @@ mod imp {
             return Err(Gone(format!("process {pid} has already ended")));
         }
         let own = unsafe { GetCurrentProcess() };
-        if began_ms(waiter).map_err(Refused)? > began_ms(own).map_err(Refused)? {
+        let began = began_ms(waiter).map_err(Refused)?;
+        if began > began_ms(own).map_err(Refused)? {
             return Err(Gone(format!("process {pid} started after this one: its number now names another process")));
         }
         let job = unsafe { CreateJobObjectW(std::ptr::null_mut(), std::ptr::null()) };
@@ -329,7 +343,50 @@ mod imp {
             return Err(if ended() { Gone(format!("process {pid} ended before the job reached it")) } else { Refused(reason) });
         }
         unsafe { CloseHandle(job) };
+        if let Ok(mut handed_over) = HANDED.lock() {
+            handed_over.push(Handed { pid, began, value: handed as usize });
+        }
         Ok(())
+    }
+
+    pub fn give_back() {
+        let handed_over = match HANDED.lock() {
+            Ok(mut handed_over) => std::mem::take(&mut *handed_over),
+            Err(_) => return,
+        };
+        let own = unsafe { GetCurrentProcess() };
+        for one in handed_over {
+            let waiter = unsafe { OpenProcess(PROCESS_DUP_HANDLE | PROCESS_QUERY_LIMITED_INFORMATION, 0, one.pid) };
+            if waiter.is_null() {
+                continue;
+            }
+            if created_at(waiter, one.pid, one.began).is_ok() {
+                take_back(own, waiter, one.value as Handle);
+            }
+            unsafe { CloseHandle(waiter) };
+        }
+    }
+
+    fn take_back(own: Handle, waiter: Handle, value: Handle) {
+        let mut job: Handle = std::ptr::null_mut();
+        if unsafe { DuplicateHandle(waiter, value, own, &mut job, 0, 0, DUPLICATE_SAME_ACCESS) } == 0 {
+            return;
+        }
+        if handed_from_here(own, job) && limit(job, JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK) {
+            unsafe { DuplicateHandle(waiter, value, std::ptr::null_mut(), std::ptr::null_mut(), 0, 0, DUPLICATE_CLOSE_SOURCE) };
+        }
+        unsafe { CloseHandle(job) };
+    }
+
+    fn handed_from_here(own: Handle, job: Handle) -> bool {
+        let mut inside = 0;
+        if unsafe { IsProcessInJob(own, job, &mut inside) } == 0 || inside == 0 {
+            return false;
+        }
+        let mut limits = ExtendedLimits::default();
+        let read = unsafe { QueryInformationJobObject(job, JOB_OBJECT_EXTENDED_LIMIT_INFORMATION, (&mut limits as *mut ExtendedLimits).cast(), std::mem::size_of::<ExtendedLimits>() as u32, std::ptr::null_mut()) };
+        let handed = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK;
+        read != 0 && limits.flags & handed == handed
     }
 
     pub fn open(name: &str) -> Result<u32, String> {
@@ -561,4 +618,6 @@ mod imp {
     pub fn end_with(_waiter: u32) -> Result<(), super::Unbound> {
         Err(super::Unbound::Refused(UNSUPPORTED.to_string()))
     }
+
+    pub fn give_back() {}
 }
