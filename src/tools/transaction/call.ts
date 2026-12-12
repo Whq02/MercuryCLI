@@ -100,7 +100,7 @@ async function runFinish(input: Input, from: string, owner: OwnerKey, context: T
   }
 }
 
-async function checkTogether(from: string, owner: OwnerKey, run: ReturnType<typeof combinedRunner>): Promise<string[]> {
+async function checkTogether(from: string, owner: OwnerKey, context: ToolUseContext, run: ReturnType<typeof combinedRunner>): Promise<string[]> {
   const root = resolveRoot(from)
   const record = await inTxCaptureLane(root, async () => (await saveTxJournal(root, owner)) ?? currentTx(root))
   if (!record || record.outstanding?.some(row => row.check?.scope?.startsWith('fold:'))) return []
@@ -110,7 +110,10 @@ async function checkTogether(from: string, owner: OwnerKey, run: ReturnType<type
   const last = newestCheckSinceLastChange(record)
   if (last?.outcome === 'ok' && last.check?.scope?.startsWith('fold:')) return []
   const settings = getInitialSettings().fold
-  const plan = combinedPlan(members, settings?.verifyCmd)
+  const plan = await combinedPlan(members, settings?.verifyCmd, {
+    root,
+    select: async (...args) => (await import('../lsp/workspace/affected.js')).foldTests(context, ...args),
+  })
   if (!plan.length) return []
   const label = `Combined ${members.map(member => member.lane).join(' + ')}`
   const commands = [label, ...plan.map(check => describeCheck(root, check))]
@@ -138,7 +141,7 @@ export const transactionCall: ToolCall<Input, Output> = async (input, context, c
   const owner = ownerFromToolUseContext(context)
   let output: Output
   try {
-    const commands = input.op === 'finish' && input.verdict === 'completed' ? await checkTogether(from, owner, combinedRunner(context, canUseTool, progress)) : []
+    const commands = input.op === 'finish' && input.verdict === 'completed' ? await checkTogether(from, owner, context, combinedRunner(context, canUseTool, progress)) : []
     output = await inTxCaptureLane(from, () => input.op === 'status'
       ? runStatus(from, owner, context) : runFinish(input, from, owner, context))
     if (commands.length) output.result = `${commands.join('\n')}\n${output.result}`

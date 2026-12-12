@@ -59,7 +59,15 @@ export const exitWorktreeCall: ToolCall<z.infer<typeof inputSchema>, Output> = a
           name: session.worktreeName,
           ...(session.originalBranch !== undefined ? { target: session.originalBranch } : {}),
         },
-        { recordRoot: session.originalCwd, runChecks: combinedRunner(context, canUseTool), reconcile: foldReconcilerOf(context, canUseTool, parentMessage), leases: sessionLeaseDoor(), signal: context.abortController.signal, onWaiting: waiting => context.onSeatWait?.(foldWaitingWords(waiting)) },
+        {
+          recordRoot: session.originalCwd,
+          runChecks: combinedRunner(context, canUseTool),
+          selectTests: async (...args) => (await import('../lsp/workspace/affected.js')).foldTests(context, ...args),
+          reconcile: foldReconcilerOf(context, canUseTool, parentMessage),
+          leases: sessionLeaseDoor(),
+          signal: context.abortController.signal,
+          onWaiting: waiting => context.onSeatWait?.(foldWaitingWords(waiting)),
+        },
       )
     } finally {
       context.onSeatWait?.(null)

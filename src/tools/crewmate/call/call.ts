@@ -311,7 +311,11 @@ export const crewmateCall: ToolCall<CrewmateToolInput, CrewmateToolOutput, Progr
       const lane = laneAskOf(input)
       const folded = await foldLaneAtSettle(
         { agentId: earlyAgentId, worktreePath: worktreeInfo.worktreePath, completed: settledAs === 'completed', name: input.name ?? input.description, ...(lane !== undefined ? { ask: lane } : {}) },
-        { runChecks: combinedRunner(context, canUseTool), reconcile: foldReconcilerOf(context, canUseTool, parentAssistantMessage) },
+        {
+          runChecks: combinedRunner(context, canUseTool),
+          selectTests: async (...args) => (await import('../../lsp/workspace/affected.js')).foldTests(context, ...args),
+          reconcile: foldReconcilerOf(context, canUseTool, parentAssistantMessage),
+        },
       )
       if (!folded) {
         const leftover = await crewWorktreeLeftoverOf(

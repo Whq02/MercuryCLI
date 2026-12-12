@@ -424,7 +424,7 @@ async function verifyLink(run: Run, facts: WorktreeFacts, whole: string, link: L
   }
   const logPath = join(foldStoreFolder(record.commonDir), 'verify', `${link.laneId}.log`)
   if (!record.request.verifyCmd && ports.members?.length) {
-    const checks = combinedPlan(ports.members)
+    const checks = await combinedPlan(ports.members, undefined, { root: facts.root, select: ports.selectTests })
     if (checks.length > 0 && ports.members.length > 1) {
       if (!ports.runChecks) return { state: 'failed', command: checks[0]!.command, outputTail: 'Combined check incomplete: no permissioned runner is available.' }
       started()

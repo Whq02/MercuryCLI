@@ -1,9 +1,11 @@
 #!/usr/bin/env bun
 import { execFileSync } from 'node:child_process'
-import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { combinedPlan } from '../../src/crew/fold/combined.ts'
+import { affectedByFiles } from '../../src/tools/lsp/workspace/affected.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { withFixtureRunner } from '../lib/builtProduct.ts'
 import { handoffTurn, type ScriptedTurn } from '../lib/fixtureApi.ts'
@@ -201,6 +203,42 @@ syncBuiltinESMExports()`)
 } finally {
   removeScratch(project)
 }
+async function relatedFiles(): Promise<void> {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'related-tests-')))
+  try {
+    writeFileSync(join(root, 'values.cjs'), 'exports.value = 1\n')
+    writeFileSync(join(root, 'values.test.cjs'), "const v = require('./values.cjs')\n")
+    const left = { lane: 'left', paths: ['values.cjs', 'values.test.cjs'], checks: [] }
+    const right = { lane: 'right', paths: ['values.cjs'], checks: [] }
+    const prior = await combinedPlan([left, right])
+    const impact = await affectedByFiles(root, right.paths)
+    check('a same-stem test without a package manifest is found by impact and by a fold without a selector', impact.tests.join() === 'values.test.cjs' && prior.length === 1 && prior[0]?.command.includes('values.test.cjs') === true, JSON.stringify({ impact, prior }))
+    const discover = async (dir: string, files: readonly string[], paired: readonly string[]) => (await affectedByFiles(dir, files, {}, paired)).selections
+    const bare = await combinedPlan([left, right], undefined, { root, select: discover })
+    check('a fold with the selector keeps a contributed test without a manifest', JSON.stringify(bare) === JSON.stringify(prior), JSON.stringify(bare))
+    let asked = 0
+    const select = async () => { asked++; return [] }
+    const separate = await combinedPlan([left, { ...right, paths: ['other.cjs'] }], undefined, { root, select })
+    const configured = await combinedPlan([left, right], 'node --test fixed.cjs', { root, select })
+    check('disjoint contributions and a configured override never ask for test discovery', asked === 0 && !separate.length && configured.length === 1 && configured[0]?.command === 'node --test fixed.cjs', JSON.stringify({ asked, separate, configured }))
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'values', scripts: { test: 'node --test' } }))
+    writeFileSync(join(root, 'text.test.cjs'), `const sample = "require('./values.cjs')"\n`)
+    writeFileSync(join(root, 'denied.test.cjs'), "require('./values.cjs')\n")
+    writeFileSync(join(root, 'other.test.cjs'), "require('values')\n")
+    const allowed = { allow: (file: string) => file !== join(root, 'denied.test.cjs') }
+    const scoped = await affectedByFiles(root, right.paths, allowed)
+    check('read refusal, a string containing an import and a package name never select a test to run', !scoped.tests.includes('denied.test.cjs') && scoped.selections.map(row => row.path).join() === 'values.test.cjs', JSON.stringify(scoped))
+    const replay = { tool: 'Test', dir: '', command: 'Test {"op":"run","framework":"node-test","path":"values.test.cjs"}' }
+    const recorded = { tool: 'Bash', dir: '', command: 'node --test' }
+    const plan = await combinedPlan([{ ...left, checks: [replay] }, { ...right, checks: [recorded] }], undefined, { root, select: async () => scoped.selections })
+    check('the same file selected twice runs once and recorded checks keep their order', plan.length === 2 && plan[0] === replay && plan[1] === recorded, JSON.stringify(plan))
+  } finally {
+    removeScratch(root)
+  }
+}
+
+await relatedFiles()
+
 async function combined(mode: 'shared' | 'auto' | 'off' | 'derived' | 'empty' | 'resume' | 'selections' | 'files'): Promise<void> {
   const isolated = mode !== 'shared' && mode !== 'empty'
   const world = scratchHome('combined-')
@@ -210,11 +248,17 @@ async function combined(mode: 'shared' | 'auto' | 'off' | 'derived' | 'empty' | 
     const git = (...args: string[]) => execFileSync('git', args, { cwd, env: { ...process.env, ...env } })
     git('init', '-q', '-b', 'main')
     writeFileSync(join(cwd, '.gitignore'), '.mercury/\n')
-    writeFileSync(join(cwd, 'values.cjs'), 'exports.left = 0\nexports.right = 0\n')
+    const dependent = mode === 'derived' || mode === 'shared'
+    const shared = dependent ? 'packages/api/price.cjs' : 'values.cjs'
+    if (dependent) {
+      mkdirSync(join(cwd, 'packages/api'), { recursive: true })
+      mkdirSync(join(cwd, 'packages/cart'))
+    }
+    writeFileSync(join(cwd, shared), 'exports.left = 0\nexports.right = 0\n')
     const ran = join(world.home, 'observed-checks')
     const selecting = mode === 'selections' || mode === 'files'
     const testFile = (side: string, title: string, assertion: string) => writeFileSync(join(cwd, `${side}.test.cjs`), [
-      "const v = require('./values.cjs')",
+      `const v = require('./${shared}')`,
       `const observe = name => require('node:fs').appendFileSync(${JSON.stringify(ran)}, name + ':' + v.left + '+' + v.right + '\\n')`,
       ...(selecting ? [`require('node:test').test('setup ${side}', () => { observe('setup-${side}'); require('node:assert').ok(v.left > 0) })`] : []),
       `require('node:test').test('${title}', () => { observe('${side}'); require('node:assert').${assertion} })`,
@@ -224,12 +268,23 @@ async function combined(mode: 'shared' | 'auto' | 'off' | 'derived' | 'empty' | 
     testFile('left', 'together', "notStrictEqual(v.left + v.right, 2, 'pair is broken')")
     testFile('right', 'right', 'ok(v.right >= 0)')
     if (selecting) writeFileSync(join(cwd, 'package.json'), JSON.stringify({ name: 'selection', private: true, scripts: { test: 'node --test' } }))
-    git('add', '.gitignore', 'values.cjs', 'left.test.cjs', 'right.test.cjs', ...(selecting ? ['package.json'] : []))
+    if (dependent) {
+      writeFileSync(join(cwd, 'package.json'), JSON.stringify({ name: 'root', private: true, workspaces: ['packages/*'] }))
+      writeFileSync(join(cwd, 'packages/api/package.json'), '{"name":"api"}')
+      writeFileSync(join(cwd, 'packages/cart/package.json'), JSON.stringify({ name: 'cart', dependencies: { api: 'workspace:*' }, scripts: { test: 'node --test' } }))
+      writeFileSync(join(cwd, 'packages/cart/basket.test.cjs'), [
+        "const v = require('../api/price.cjs')",
+        `require('node:test').test('basket', () => require('node:fs').appendFileSync(${JSON.stringify(ran)}, 'basket:' + v.left + '+' + v.right + '\\n'))`,
+      ].join('\n'))
+      writeFileSync(join(cwd, 'packages/cart/denied.test.cjs'), `require('../api/price.cjs'); require('node:fs').appendFileSync(${JSON.stringify(ran)}, 'denied\\n')`)
+      writeFileSync(join(cwd, 'packages/cart/price.test.cjs'), `require('node:fs').appendFileSync(${JSON.stringify(ran)}, 'unrelated\\n')`)
+    }
+    git('add', '.gitignore', 'left.test.cjs', 'right.test.cjs', ...(dependent ? ['package.json', 'packages'] : [shared]), ...(selecting ? ['package.json'] : []))
     git('commit', '-q', '-m', 'start')
     if (isolated) writeFileSync(join(world.home, '.mercury', 'settings.json'), JSON.stringify({ fold: { ...(mode === 'auto' ? { verifyCmd: 'node --test left.test.cjs' } : {}), autoReconcile: mode !== 'off' && mode !== 'resume' } }))
     const call = (id: string, name: string, input: Record<string, unknown>): ScriptedTurn => ({ kind: 'tool_use', id, name, input })
     const say = (text: string): ScriptedTurn => ({ kind: 'text', text })
-    const editValue = (side: string, before: number): ScriptedTurn => call(`edit-${side}-${before}`, 'Edit', { file_path: 'values.cjs', old_string: `${side} = ${before}`, new_string: `${side} = ${before + 1}` })
+    const editValue = (side: string, before: number): ScriptedTurn => call(`edit-${side}-${before}`, 'Edit', { file_path: shared, old_string: `${side} = ${before}`, new_string: `${side} = ${before + 1}` })
     const individual = (side: string): ScriptedTurn[] => {
       if (mode === 'empty') return []
       if (!selecting) return [call(`test-${side}`, 'Bash', { command: `node --test ${side}.test.cjs` })]
@@ -247,9 +302,9 @@ async function combined(mode: 'shared' | 'auto' | 'off' | 'derived' | 'empty' | 
       call(`launch-${side}`, 'Crewmate', { name: side, description: `Change ${side}`, prompt: `Edit ${side} and check it.`, run_in_background: false, ...(mode === 'resume' ? { model: 'claude-opus-4-6' } : {}), ...(isolated ? { isolation: 'worktree', merge_back: true } : {}) }),
       ...(selecting ? [call(`load-${side}`, 'ToolSearch', { query: 'select:Test,Eval' })] : []),
       ...(mode === 'selections' && side === 'left' ? [call('initial-red', 'Test', { op: 'run' })] : []),
-      call(`read-${side}`, 'Read', { file_path: 'values.cjs' }), editValue(side, 0), ...individual(side), say(`${side} done`),
+      call(`read-${side}`, 'Read', { file_path: shared }), editValue(side, 0), ...individual(side), say(`${side} done`),
     ]
-    const repair = [call('read-repair', 'Read', { file_path: 'values.cjs' }), editValue('right', 1)]
+    const repair = [call('read-repair', 'Read', { file_path: shared }), editValue('right', 1)]
     const finish = (id: string) => call(id, 'Transaction', completed.input)
     const launch = [call('load-record', 'ToolSearch', { query: selecting ? 'select:Crewmate,Transaction,Test' : 'select:Crewmate,Transaction' }), ...worker('left'), ...worker('right')]
     let retryLane: string | undefined
@@ -286,7 +341,7 @@ async function combined(mode: 'shared' | 'auto' | 'off' | 'derived' | 'empty' | 
       await runner.waitFor('combined result', row => row.type === 'outcome', 90_000)
       if (mode === 'resume') {
         await runner.prompt('Resume the right contributor.')
-        await runner.waitFor('resumed contributor settles', row => row.type === 'outcome' && Number(row.turn) >= 2 && readFileSync(join(cwd, 'values.cjs'), 'utf8').includes('right = 2'), 25_000).catch(() => undefined)
+        await runner.waitFor('resumed contributor settles', row => row.type === 'outcome' && Number(row.turn) >= 2 && readFileSync(join(cwd, shared), 'utf8').includes('right = 2'), 25_000).catch(() => undefined)
         await runner.prompt('Finish the repaired pair.')
         await runner.waitFor('refold completion', () => {
           collect(api.messageRequests())
@@ -296,6 +351,7 @@ async function combined(mode: 'shared' | 'auto' | 'off' | 'derived' | 'empty' | 
       collect(api.messageRequests())
       const get = (id: string) => results.get(id) ?? ''
       const detail = () => [...results].map(([k, v]) => `${k}: ${v.slice(0, 135)}`).join(' | ')
+      if (dependent) check(`only the importing test in the dependent package sees both edits in the ${isolated ? 'staged repair' : 'reopened transaction'}`, observed().filter(row => row.startsWith('basket:')).join() === 'basket:1+2' && !observed().includes('unrelated') && !observed().includes('denied'), observed().join(', '))
       if (mode === 'off') retryLane = /Repair and fold (\S+) again/.exec(get('finish'))?.[1]
       if (mode !== 'empty' && !selecting) check(`both ${isolated ? 'isolated' : 'shared'} contributors pass their own tests`, ['left', 'right'].every(side => /pass 1|passed 1|1 pass/i.test(get(`test-${side}`))), detail())
       if (selecting) {
@@ -309,24 +365,24 @@ async function combined(mode: 'shared' | 'auto' | 'off' | 'derived' | 'empty' | 
           check('the old absolute file is rechecked on the new pair, not in the first worktree', seen.includes('left:1+1') && seen.filter(name => name === 'left:1+0').length === 1, `${seen} ${get('finish')}`)
           check('the changed file runs again on the clean staged repair', seen.includes('right:1+2') && !!get('edit-right-1') && get('finish').includes('as completed.'), `${seen} ${get('finish')}`)
         }
-      } else if (mode === 'resume') check('a resumed contributor reruns both checks and clears the failed combination', get('finish').includes('pair is broken') && get('restart').includes('resumed') && get('retry-finish').includes('as completed.') && observed().includes('left:1+2') && observed().includes('right:1+2') && readFileSync(join(cwd, 'values.cjs'), 'utf8').includes('right = 2'), `${observed().join(', ')} ${get('retry-finish')} ${get('restart')}`)
+      } else if (mode === 'resume') check('a resumed contributor reruns both checks and clears the failed combination', get('finish').includes('pair is broken') && get('restart').includes('resumed') && get('retry-finish').includes('as completed.') && observed().includes('left:1+2') && observed().includes('right:1+2') && readFileSync(join(cwd, shared), 'utf8').includes('right = 2'), `${observed().join(', ')} ${get('retry-finish')} ${get('restart')}`)
       else if (mode === 'empty') check('no recorded commands leaves an ordinary check to the lead', get('refuse').includes('no check has run') && get('finish').includes('as completed.'), get('finish') || detail())
-      else if (mode === 'off') check('a failed fold stays on the lead after a green slice with reconciliation off', !!retryLane && !get('edit-right-1') && get('finish').includes('refused') && get('finish').includes('pair is broken') && get('finish').includes('values.cjs') && readFileSync(join(cwd, 'values.cjs'), 'utf8').includes('right = 0'), get('finish') || detail())
-      else if (isolated) check(`a leased reconciler repairs the ${mode} combination before it lands`, !!get('edit-right-1') && readFileSync(join(cwd, 'values.cjs'), 'utf8').includes('right = 2') && get('finish').includes('as completed.'), detail())
+      else if (mode === 'off') check('a failed fold stays on the lead after a green slice with reconciliation off', !!retryLane && !get('edit-right-1') && get('finish').includes('refused') && get('finish').includes('pair is broken') && get('finish').includes('values.cjs') && readFileSync(join(cwd, shared), 'utf8').includes('right = 0'), get('finish') || detail())
+      else if (isolated) check(`a leased reconciler repairs the ${mode} combination before it lands`, !!get('edit-right-1') && readFileSync(join(cwd, shared), 'utf8').includes('right = 2') && get('finish').includes('as completed.'), detail())
       else {
-        check('combined completion after restart names the failed command, contributors and their shared file', ['refused', 'left.test.cjs', 'pair is broken', 'values.cjs'].every(word => get('refuse').includes(word)), get('refuse') || detail())
+        check('combined completion after restart names the failed command, contributors and their shared file', ['refused', 'left.test.cjs', 'pair is broken', 'price.cjs'].every(word => get('refuse').includes(word)), get('refuse') || detail())
         check('repair is checked again before combined completion', get('finish').includes('as completed.') && get('finish').includes('right.test.cjs'), get('finish') || detail())
       }
-    }, { cwd, world, env, argv: ['--sovereign'] })
+    }, { cwd, world, env, argv: dependent ? ['--sovereign', '--block-tools', 'Read(**/denied.test.cjs)'] : ['--sovereign'] })
     if (mode === 'off' && retryLane) {
       const [, [entered], [, corrected], [folded], [closed]] = await toolVerdicts([
         { calls: [{ name: 'ToolSearch', input: { query: 'select:EnterWorktree,ExitWorktree,Transaction' } }] },
         { calls: [{ name: 'EnterWorktree', input: { name: retryLane } }] },
-        { calls: [{ name: 'Read', input: { file_path: 'values.cjs' } }, edit('values.cjs', 'right = 1', 'right = 2')] },
+        { calls: [{ name: 'Read', input: { file_path: shared } }, edit('values.cjs', 'right = 1', 'right = 2')] },
         { calls: [{ name: 'ExitWorktree', input: { action: 'merge' } }] },
         { calls: [completed] },
       ], { cwd, world, env, argv: ['--sovereign'] })
-      check('a green refold clears the failed command inside its combined plan', !!folded?.said.includes('left.test.cjs') && folded.said.includes('right.test.cjs') && !!closed?.said.includes('as completed.') && readFileSync(join(cwd, 'values.cjs'), 'utf8').includes('right = 2'), `${entered?.said} ${corrected?.said} ${folded?.said} ${closed?.said}`)
+      check('a green refold clears the failed command inside its combined plan', !!folded?.said.includes('left.test.cjs') && folded.said.includes('right.test.cjs') && !!closed?.said.includes('as completed.') && readFileSync(join(cwd, shared), 'utf8').includes('right = 2'), `${entered?.said} ${corrected?.said} ${folded?.said} ${closed?.said}`)
     }
   } finally {
     removeScratch(world.home)

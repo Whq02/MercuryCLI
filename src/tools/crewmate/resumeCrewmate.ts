@@ -563,7 +563,10 @@ function startResumedLifecycle(input: {
         replyTarget,
         getWorktreeResult: async () => {
           if (worktreePath === undefined) return {}
-          await foldResumedLane({ agentId: typedAgentId, worktreePath, name: meta?.name ?? description, ...(meta?.lane !== undefined ? { ask: meta.lane } : {}) }, rootSetAppState, canUseTool ? { runChecks: combinedRunner(toolUseContext, canUseTool) } : {})
+          await foldResumedLane({ agentId: typedAgentId, worktreePath, name: meta?.name ?? description, ...(meta?.lane !== undefined ? { ask: meta.lane } : {}) }, rootSetAppState, canUseTool ? {
+            runChecks: combinedRunner(toolUseContext, canUseTool),
+            selectTests: async (...args) => (await import('../lsp/workspace/affected.js')).foldTests(toolUseContext, ...args),
+          } : {})
           return { worktreePath }
         },
         canUseTool,

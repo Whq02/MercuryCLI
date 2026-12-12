@@ -6,7 +6,7 @@ import { computeWorkingTreeDigest } from '../../platform/verification/verificati
 import { errorMessage } from '../../platform/errors/errors.js'
 import type { TxContribution, TxReplay } from '../../integrations/ide/ideTransaction.js'
 import type { CanUseToolFn, ToolCallProgress, ToolUseContext } from '../../tools/kit/tool.js'
-import type { FoldVerification } from './contracts.js'
+import type { CombinedTest, FoldVerification, SelectTests } from './contracts.js'
 
 export function sharedFiles(members: readonly TxContribution[]): string[] {
   const seen = new Set<string>()
@@ -33,7 +33,7 @@ export function repairFiles(root: string, members: readonly TxContribution[], fa
   return [...paths]
 }
 
-function relatedTests(files: string[], members: readonly TxContribution[]): TxReplay[] {
+function pairedTests(files: string[], members: readonly TxContribution[]): string[] {
   const known = new Set(members.flatMap(member => member.paths))
   const found = new Set<string>()
   for (const file of files) {
@@ -42,14 +42,24 @@ function relatedTests(files: string[], members: readonly TxContribution[]): TxRe
       if (/(?:\.test|\.spec|_test)\.[^./\\]+$/.test(test) && (test === file || test.replace(/(?:\.test|\.spec|_test)\.[^./\\]+$/, '') === name)) found.add(test)
     }
   }
-  return [...found].map(path => ({ tool: 'Test', command: `Test ${JSON.stringify({ op: 'run', path })}`, dir: '' }))
+  return [...found]
 }
 
-export function combinedPlan(members: readonly TxContribution[], configured?: string): TxReplay[] {
+export async function combinedPlan(members: readonly TxContribution[], configured?: string, discovery?: { root: string; select?: SelectTests | undefined }): Promise<TxReplay[]> {
   if (configured?.trim()) return [{ tool: 'Bash', command: configured, dir: '' }]
   const union = new Map<string, TxReplay>()
-  for (const check of [...members.flatMap(member => member.checks), ...relatedTests(sharedFiles(members), members)]) {
-    union.set(JSON.stringify([check.tool, check.dir, check.command]), check)
+  const add = (check: TxReplay): void => {
+    const key = JSON.stringify([check.tool, check.dir, check.command])
+    if (!union.has(key)) union.set(key, check)
+  }
+  for (const member of members) for (const check of member.checks) add(check)
+  const shared = sharedFiles(members)
+  if (shared.length) {
+    const paired = pairedTests(shared, members)
+    const tests: readonly CombinedTest[] = discovery?.select
+      ? await discovery.select(discovery.root, shared, paired)
+      : paired.map(path => ({ path, dir: '' }))
+    for (const { path, dir, framework } of tests) add({ tool: 'Test', command: `Test ${JSON.stringify({ op: 'run', framework, path })}`, dir })
   }
   return [...union.values()]
 }

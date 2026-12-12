@@ -77,12 +77,16 @@ export type LeaseDoor = {
 
 type LaneDiagnosed = { errors: ReadonlyArray<{ path: string }>; checked: readonly string[]; unchecked: readonly string[] }
 
+export type CombinedTest = { dir: string; path: string; framework?: string }
+export type SelectTests = (root: string, shared: readonly string[], paired: readonly string[]) => Promise<readonly CombinedTest[]>
+
 export type FoldPorts = {
   recordRoot?: string
   members?: TxContribution[]
   beforeCombined?: () => Promise<TxContribution[]>
   checked?: (result: FoldVerification) => void
   runChecks?: CombinedRun
+  selectTests?: SelectTests
   onWaiting?: (waiting: FoldWaiting) => void
   reconcile?: (request: ReconcileRequest) => Promise<void>
   structuralMerge?: (file: StructuralFile) => Promise<StructuralAnswer | null>
