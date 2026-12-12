@@ -466,8 +466,10 @@ checked on the account's `GET /v1/models` list before it is stored. Only the
 list's chat rows are offered (its image, video, audio and moderation rows are
 set aside and refused for chat); a typed `together/<org>/<model>` id is refused
 before chat when a fetched list lacks it, and the recorded pins (display name,
-window, prices; observed **2026-12-09** from the vendor's serverless-models
-and pricing pages) stand in, labelled as pins, when the list cannot be read. The free
+window, prices) stand in, labelled as pins, when the list cannot be read.
+The [serverless catalogue](https://docs.together.ai/docs/serverless/models)
+includes `deepseek-ai/DeepSeek-V4.1-Flash-1017-spot` and
+`ricursive-ai/Ripple-65B-Preview` (read **2026-12-12**). The free
 `Prism-ML/Ternary-Bonsai-27B` row is labelled `(free)`.
 
 Mercury uses the gateway's Chat Completions endpoint at

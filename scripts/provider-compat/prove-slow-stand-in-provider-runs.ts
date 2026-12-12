@@ -505,6 +505,8 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
     hint: "the Together AI price of a model is the row of src/models/facts/pins/togetherPins.ts that Together's serverless models page gives for it, and src/models/usage/modelCost.ts reads it",
     async prove(check) {
       const PRICED = [
+        { id: 'deepseek-ai/DeepSeek-V4.1-Flash-1017-spot', fresh: 0.2, cached: 0.004, out: 0.8 },
+        { id: 'ricursive-ai/Ripple-65B-Preview', fresh: 0.2, cached: 0.02, out: 0.6 },
         { id: 'zai-org/GLM-5.3', fresh: 1.26, cached: 0.234, out: 3.96 },
         { id: 'zai-org/GLM-5.2', fresh: 1.4, cached: 0.26, out: 4.4 },
       ]
