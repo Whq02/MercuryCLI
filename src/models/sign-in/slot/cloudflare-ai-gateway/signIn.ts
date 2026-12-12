@@ -47,7 +47,7 @@ export const signIn: SignIn = {
   start: async (ui, io) => {
     ui.open({ url: AI_GATEWAY_PAGE })
     ui.say('Third-party models spend the credits this page shows. The token needs Workers AI Read: Use REST API on the Workers AI page makes one and shows the Account ID.')
-    const accessToken = (await ui.ask({ name: 'token', label: 'Cloudflare API token', hint: 'with Workers AI Read', secret: true })).trim()
+    const accessToken = (await ui.ask({ name: 'token', label: 'Cloudflare API token', hint: 'with Workers AI Read', secret: 'masked' })).trim()
     const account = (await ui.ask({ name: 'account', label: 'Cloudflare Account ID', hint: 'Use REST API › Get Account ID' })).trim()
     if (!ACCOUNT_ID.test(account)) throw new Error(`${account} is not a Cloudflare Account ID: copy it from Use REST API on the Workers AI page and sign in again.`)
     const gateway = (await ui.ask({ name: 'gateway', label: 'Gateway ID', hint: `empty for ${DEFAULT_GATEWAY}, which Cloudflare makes on the first request`, optional: true })).trim() || DEFAULT_GATEWAY

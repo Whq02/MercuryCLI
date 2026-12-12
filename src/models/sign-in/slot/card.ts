@@ -7,7 +7,7 @@ export interface SignInCardView {
   note?: string
   said: readonly string[]
   page?: { url: string; code?: string; waits: boolean }
-  asking?: { label: string; hint?: string; secret: boolean; optional: boolean; choices?: readonly { value: string; label: string }[] }
+  asking?: { label: string; hint?: string; masked: boolean; optional: boolean; choices?: readonly { value: string; label: string }[] }
   done?: { ok: boolean; stopped: boolean; receipt: string }
 }
 
@@ -56,7 +56,7 @@ export function signInCard(signIn: SignIn, open: (url: string) => void, changed:
         saidBeforeAsking = view.said.length
         show({
           ...unasked(beside),
-          asking: { label: field.label, ...(field.hint !== undefined ? { hint: field.hint } : {}), secret: field.secret === true, optional: field.optional === true, ...(field.choices !== undefined ? { choices: field.choices } : {}) },
+          asking: { label: field.label, ...(field.hint !== undefined ? { hint: field.hint } : {}), masked: field.secret === 'masked', optional: field.optional === true, ...(field.choices !== undefined ? { choices: field.choices } : {}) },
         })
       }),
   }).then(outcome => show({ ...unasked(undefined), done: { ok: outcome.ok, stopped: !outcome.ok && outcome.stopped, receipt: [...view.said.slice(saidBeforeAsking), outcome.words].join(' ') } }))

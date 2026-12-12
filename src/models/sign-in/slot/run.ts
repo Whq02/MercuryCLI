@@ -56,7 +56,7 @@ export async function runSignIn(signIn: SignIn, surface: SignInUi): Promise<Sign
     },
     ask: async (field, withdrawn) => {
       const answer = await asked(field, withdrawn)
-      if (field.secret === true) secrets.hold(answer)
+      if (field.secret !== undefined) secrets.hold(answer)
       else answers[field.name] = answer
       return answer
     },

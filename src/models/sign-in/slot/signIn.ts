@@ -18,7 +18,7 @@ export interface SignInField {
   name: string
   label: string
   hint?: string
-  secret?: boolean
+  secret?: 'masked' | 'one-time-code'
   optional?: boolean
   choices?: readonly { value: string; label: string }[]
   unasked?: string

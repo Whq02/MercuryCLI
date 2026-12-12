@@ -109,7 +109,7 @@ export const signIn: SignIn = {
       } else fields = { region: where }
     }
     if (fields.baseUrl === undefined) ui.open({ url: DASHBOARD })
-    const key = await ui.ask({ name: 'key', label: 'Otari workspace API key', hint: "otk_…, made on your workspace's API keys page", secret: true })
+    const key = await ui.ask({ name: 'key', label: 'Otari workspace API key', hint: "otk_…, made on your workspace's API keys page", secret: 'masked' })
     const regionOf = (): Region => (fields.region === 'eu' ? 'eu' : 'us')
     let checked = await keyCheck(io, fields.baseUrl ?? BASE[regionOf()], key)
     if (checked.status === 421 && fields.region !== undefined) {

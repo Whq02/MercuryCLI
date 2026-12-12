@@ -62,7 +62,7 @@ export const signIn: SignIn = {
   ],
   start: async (ui, io) => {
     ui.open({ url: KEYS_PAGE })
-    const key = await ui.ask({ name: 'key', label: 'Xiaomi MiMo API key', hint: 'sk-… pay-as-you-go, or tp-… / ttp-… from your Token Plan page', secret: true })
+    const key = await ui.ask({ name: 'key', label: 'Xiaomi MiMo API key', hint: 'sk-… pay-as-you-go, or tp-… / ttp-… from your Token Plan page', secret: 'masked' })
     if (tokenPlanKey(key)) {
       const cluster = await tokenPlanCluster(io, key)
       if (cluster !== 'sgp') ui.say(`This Token Plan key belongs to Xiaomi's ${CLUSTER_WORDS[cluster]} cluster, so Xiaomi MiMo is signed in there.`)

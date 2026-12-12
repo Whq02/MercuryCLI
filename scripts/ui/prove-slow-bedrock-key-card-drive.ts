@@ -30,6 +30,9 @@ const click = `${ESC}[<0;{X};{Y}M${ESC}[<0;{X};{Y}m`
 const BEDROCK_ROW = 'Amazon Bedrock — API key'
 const CARD_KEY = 'proof-key-bedrock-card-fixture-not-a-real-key'
 const ENV_KEY = 'proof-key-bedrock-env-fixture-not-a-real-key'
+const SIGN_IN_TOKEN = 'proof-token-sign-in-card-not-a-real-token'
+const MASKED_TOKEN = '*'.repeat(SIGN_IN_TOKEN.length - 4) + SIGN_IN_TOKEN.slice(-4)
+const ONE_TIME_CODE = '902416'
 const BAD_REGION = 'us-west-2.fixture.example/x'
 const GLOBAL = 'bedrock/global.amazon.ergo-1.0'
 const GATEWAY_ID = 'bedrock/us.anthropic.claude-sonnet-4-6'
@@ -117,7 +120,10 @@ const amazonRefusal = (status: number, name: string, message: string): Response 
 const standIn = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(req: Request) {
   const body = req.method === 'POST' ? await req.json().catch(() => ({})) as Record<string, unknown> : {}
   const authorization = req.headers.get('authorization')
-  hits.push({ path: new URL(req.url).pathname, authorization, body })
+  const path = new URL(req.url).pathname
+  if (path === '/www.perplexity.ai/api/auth/csrf') return Response.json({ csrfToken: 'proof-csrf-not-a-real-token' })
+  if (path === '/www.perplexity.ai/api/auth/signin-email') return Response.json({})
+  hits.push({ path, authorization, body })
   if (answer === 'access') return amazonRefusal(403, 'AccessDeniedException', 'fixture: access denied')
   if (answer === 'throttle') return amazonRefusal(429, 'ThrottlingException', 'fixture: too many tokens')
   if (answer === 'key') return amazonRefusal(403, 'UnrecognizedClientException', `fixture: the security token ${(authorization ?? '').replace(/^Bearer /, '')} included in the request is invalid`)
@@ -200,6 +206,30 @@ try {
     check(`${id}: the made-up key is stored, and the receipt says it was not checked and ${leg === 'region' ? 'names the Region' : 'says the Region refusal'}, with nothing cut`, squeeze(receipt).includes(squeeze(RECEIPT_WORDS(region))) && (leg === 'region' || !receipt.includes('Requests go to')) && !receipt.includes('…') && !receipt.includes(CARD_KEY), `${excerpt(receipt)} · the receipt is storeBedrockApiKeyLogin in src/models/roads/bedrock/bedrockLogin.ts`)
     check(`${id}: storing the key sent nothing to Amazon Bedrock`, hits.length === before, JSON.stringify(hits.slice(before).map(hit => hit.path)))
   }
+
+  const signInHome = join(ROOT, 'sign-in-card-120x50')
+  seedFirstRun(signInHome, [CWD])
+  writeFileSync(join(signInHome, 'settings.json'), JSON.stringify({ view: { reducedMotion: true }, activity: { tips: { enabled: false } } }))
+  const composer = (data: string): Send => ({ ...gate('? for shortcuts', data), awaitPattern: '(?s)\\A(?!.*Mercury · logins)' })
+  const signInCard = await ptyLeg('sign-in-card-120x50', signInHome, { ...ptyEnv(signInHome), MERCURY_SIGN_IN_STAND_IN: `http://127.0.0.1:${standIn.port}` }, [
+    faceGate('\r', 'face'),
+    composer('/logins compat/cloudflare-workers-ai\r'),
+    gate('↵ sign in · tab to search', '\r'),
+    gate('Cloudflare API token', SIGN_IN_TOKEN),
+    gate(MASKED_TOKEN, ESC, 'token'),
+    gate('↵ sign in · tab to search', ESC),
+    composer('/logins compat/perplexity\r'),
+    gate('↵ sign in · tab to search', '\r'),
+    gate('Your Perplexity email address', 'proof@fixture.example\r'),
+    gate('The code Perplexity emailed you', ONE_TIME_CODE),
+    witness(ONE_TIME_CODE, 'code'),
+  ], ONE_TIME_CODE, 120, 50)
+  const cardOf = (mark: string): string => (signInCard.marks.get(mark) ?? '').replace(/^[\s\S]*?(?=Mercury · logins)/, '')
+  const typedToken = cardOf('token')
+  const typedCode = cardOf('code')
+  check('sign-in-card: every send delivered', signInCard.result.status === 0, `${signInCard.result.stderr.slice(-800)} · a gate text never painted; rerun with --frames <dir> and read the marks`)
+  check('a token typed into a sign-in card is masked in its field but for its last four characters, and is nowhere on the screen', squeeze(typedToken).includes(squeeze('Cloudflare API token') + MASKED_TOKEN) && !squeeze(typedToken).includes(SIGN_IN_TOKEN), excerpt(typedToken))
+  check('a one-time code typed into a sign-in card stands in its field as it was typed', squeeze(typedCode).includes(squeeze('The code Perplexity emailed you') + ONE_TIME_CODE), excerpt(typedCode))
 
   const alone = await headless('variable-alone', { AWS_BEARER_TOKEN_BEDROCK: ENV_KEY }, [])
   check('AWS_BEARER_TOKEN_BEDROCK alone makes no default: the run asks for a model, as with no sign-in, and sends nothing', alone.code !== 0 && alone.said.includes('choose a model') && alone.hits.length === 0, `${alone.said.slice(-600)} · the default's candidates read presenceSignedIn and userWordStands in src/models/roads/providerUsage.ts`)

@@ -79,12 +79,12 @@ export const signIn: SignIn = {
     io.secret(csrfToken)
     const sent = await site.send('/api/auth/signin-email', { email, csrfToken })
     if (!sent.ok) throw new Error(`Perplexity did not send a code to ${email} (HTTP ${sent.status}); nothing was stored.`)
-    const code = (await ui.ask({ name: 'code', label: 'The code Perplexity emailed you', secret: true })).trim()
+    const code = (await ui.ask({ name: 'code', label: 'The code Perplexity emailed you', secret: 'one-time-code' })).trim()
     let verified = await site.send('/api/auth/signin-otp', { email, otp: code, csrfToken })
     if (!verified.ok) throw new Error(`Perplexity did not take the code (HTTP ${verified.status}, ${words(verified.data)}); nothing was stored.`)
     if (verified.data.status === 'totp_challenge_required' && typeof verified.data.challenge_token === 'string') {
       io.secret(verified.data.challenge_token)
-      const second = (await ui.ask({ name: 'authenticator', label: 'The code from your authenticator app', secret: true })).trim()
+      const second = (await ui.ask({ name: 'authenticator', label: 'The code from your authenticator app', secret: 'one-time-code' })).trim()
       verified = await site.send('/api/auth/totp/challenge-verify', { token: verified.data.challenge_token, code: second })
       if (!verified.ok) throw new Error(`Perplexity did not take the authenticator code (HTTP ${verified.status}, ${words(verified.data)}); nothing was stored.`)
       if (typeof verified.data.token !== 'string') {

@@ -115,7 +115,7 @@ async function socialLogin(ui: SignInUi, io: SignInIo, flows: SignInFlows, metho
 }
 
 async function keyLogin(ui: SignInUi, io: SignInIo): Promise<Login> {
-  const key = await ui.ask({ name: 'key', label: 'Kiro API key', hint: 'ksk_…, made on app.kiro.dev under API Keys', secret: true })
+  const key = await ui.ask({ name: 'key', label: 'Kiro API key', hint: 'ksk_…, made on app.kiro.dev under API Keys', secret: 'masked' })
   if (!key.startsWith(API_KEY_PREFIX)) throw new Error('A Kiro API key starts with ksk_; nothing was stored.')
   const pinned = io.env.KIRO_API_REGION?.trim()
   if (pinned && !isRegion(pinned)) throw new Error(`KIRO_API_REGION is ${pinned}, which is not an AWS Region; nothing was stored.`)

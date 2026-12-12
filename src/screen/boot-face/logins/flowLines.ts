@@ -194,7 +194,7 @@ interface SignInCardStateV1 {
 const closed = (words: string, mark: string): string => (/[.:?!…]$/.test(words) ? words : `${words}${mark}`);
 
 function signInCardTyped({ view }: SignInCardStateV1, draft: string): string {
-  return `${view.asking?.secret === true ? '•'.repeat(Math.min(draft.length, 24)) : draft}▌`;
+  return `${view.asking?.masked === true ? '•'.repeat(Math.min(draft.length, 24)) : draft}▌`;
 }
 
 function signInCardCopyWords({ copied, copyNote }: SignInCardStateV1): string[] {

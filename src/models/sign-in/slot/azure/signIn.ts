@@ -56,7 +56,7 @@ export const signIn: SignIn = {
   start: async (ui, io) => {
     const endpoint = azureEndpoint(await ui.ask({ name: 'endpoint', label: 'Azure OpenAI endpoint', hint: 'https://<resource>.openai.azure.com, from the resource in the Azure portal' }))
     if ('refused' in endpoint) throw new Error(endpoint.refused)
-    const accessToken = await ui.ask({ name: 'key', label: 'API key of that resource', secret: true })
+    const accessToken = await ui.ask({ name: 'key', label: 'API key of that resource', secret: 'masked' })
     const deployments = azureDeployments(await ui.ask({ name: 'deployments', label: 'Deployment names, separated by commas', hint: 'as the Deployments page names them' }))
     if ('refused' in deployments) throw new Error(deployments.refused)
     const checked = await io.fetch(`https://${endpoint.found}/openai/v1/models`, { headers: { authorization: `Bearer ${accessToken}` } })

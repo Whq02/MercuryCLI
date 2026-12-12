@@ -151,7 +151,7 @@ async function browserCode<T>(run: Flow, grant: CodeGrant, redeem: (taken: Grant
   try {
     ui.open({ url: page.href })
     ui
-      .ask({ name: 'redirected', label: listener === undefined ? 'Paste the address the browser ended on, or its code' : 'If the browser cannot return here, paste the address it ended on', secret: true, optional: listener !== undefined }, withdrawn.signal)
+      .ask({ name: 'redirected', label: listener === undefined ? 'Paste the address the browser ended on, or its code' : 'If the browser cannot return here, paste the address it ended on', secret: 'masked', optional: listener !== undefined }, withdrawn.signal)
       .then(text => {
         if (text.trim() !== '') arrives.take(codeOf(text, state, label, verifier !== undefined))
       })

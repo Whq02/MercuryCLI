@@ -59,7 +59,7 @@ export async function signInAuthLogin(
         stopper.abort()
         return
       }
-      hidden = field.secret === true
+      hidden = field.secret === 'masked'
       waiting = take
       withdrawn?.addEventListener('abort', () => {
         if (waiting !== take) return

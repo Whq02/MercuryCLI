@@ -58,7 +58,7 @@ async function keyLogin(ui: SignInUi, io: SignInIo): Promise<Login> {
   const typed = await ui.ask({ name: 'region', label: 'AWS Region', hint: 'the Region the key was made in, such as us-east-1' })
   const region = regionOf(typed)
   if (region === undefined) throw new Error(notARegion(typed))
-  const accessToken = (await ui.ask({ name: 'key', label: 'Amazon Bedrock API key', secret: true })).trim()
+  const accessToken = (await ui.ask({ name: 'key', label: 'Amazon Bedrock API key', secret: 'masked' })).trim()
   await checkedList(io, region, { authorization: `Bearer ${accessToken}` }, status => `Amazon Bedrock refused this key in ${region} (HTTP ${status}): a short-term key works only in the Region it was made in, and the key's IAM principal needs bedrock-mantle:CallWithBearerToken to use a key on bedrock-mantle and bedrock-mantle:CreateInference to run a model; make a key in the console's API keys and sign in again.`)
   return { accessToken, fields: { region } }
 }

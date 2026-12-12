@@ -46,7 +46,7 @@ export const signIn: SignIn = {
   start: async (ui, io) => {
     ui.open({ url: WORKERS_AI_PAGE })
     ui.say('On the Workers AI page, Use REST API makes a token and shows the Account ID.')
-    const accessToken = (await ui.ask({ name: 'token', label: 'Cloudflare API token', hint: 'Use REST API › Create a Workers AI API Token', secret: true })).trim()
+    const accessToken = (await ui.ask({ name: 'token', label: 'Cloudflare API token', hint: 'Use REST API › Create a Workers AI API Token', secret: 'masked' })).trim()
     const account = (await ui.ask({ name: 'account', label: 'Cloudflare Account ID', hint: 'Use REST API › Get Account ID' })).trim()
     if (!ACCOUNT_ID.test(account)) throw new Error(`${account} is not a Cloudflare Account ID: copy it from Use REST API on the Workers AI page and sign in again.`)
     const checked = await io.fetch(`${accountApi(account)}/models/search?per_page=1`, { headers: { authorization: `Bearer ${accessToken}` } })

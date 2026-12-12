@@ -89,7 +89,7 @@ export const signIn: SignIn = {
       return project
     }
     if (road === 'key') {
-      const accessToken = (await ui.ask({ name: 'key', label: 'Vertex AI API key', hint: 'APIs & Services › Credentials', secret: true })).trim()
+      const accessToken = (await ui.ask({ name: 'key', label: 'Vertex AI API key', hint: 'APIs & Services › Credentials', secret: 'masked' })).trim()
       const project = await typedProject('empty for an express-mode key', undefined)
       const location = await typedLocation()
       return { accessToken, fields: { road: 'key', location, ...(project === undefined ? {} : { project }) } }
