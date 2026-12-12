@@ -15,19 +15,18 @@ export function formatPrivateVersion(v: PrivateVersion): string {
   return v.label === '' ? core : `${core}-${v.label}.${v.counter}`
 }
 
-const TAG_RE = /^v(\d+)\.(\d+)\.(\d+)(?:-([a-z]+)\.([1-9]\d*))?$/
 const VERSION_RE = /^(\d+)\.(\d+)\.(\d+)(?:-([a-z]+)\.([1-9]\d*))?$/
 
 function parsePrivateTag(tag: string): PrivateVersion | null {
-  const m = TAG_RE.exec(tag)
-  if (!m) return null
-  return { major: Number(m[1]), minor: Number(m[2]), patch: Number(m[3]), label: m[4] ?? '', counter: m[5] === undefined ? 0 : Number(m[5]) }
+  return tag.startsWith('v') ? parsePrivateVersion(tag.slice(1)) : null
 }
 
 export function parsePrivateVersion(version: string): PrivateVersion | null {
   const m = VERSION_RE.exec(version)
   if (!m) return null
-  return { major: Number(m[1]), minor: Number(m[2]), patch: Number(m[3]), label: m[4] ?? '', counter: m[5] === undefined ? 0 : Number(m[5]) }
+  const parsed = { major: Number(m[1]), minor: Number(m[2]), patch: Number(m[3]), label: m[4] ?? '', counter: m[5] === undefined ? 0 : Number(m[5]) }
+  if (![parsed.major, parsed.minor, parsed.patch, parsed.counter].every(Number.isSafeInteger)) return null
+  return formatPrivateVersion(parsed) === version ? parsed : null
 }
 
 export function comparePrivateVersions(a: PrivateVersion, b: PrivateVersion): number {
