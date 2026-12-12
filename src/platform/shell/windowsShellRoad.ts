@@ -8,7 +8,7 @@ import { logForDebugging } from '../logs/debugLog.js'
 import { getPlatform } from '../environment/platform.js'
 import { subprocessEnv } from '../processes/subprocessEnv.js'
 import { resolveExecutable } from '../processes/which.js'
-import { GIT_BASH_REMEDY, installedGitBashes, locateGitBash, pinnedGitBash, type GitBashLocation } from '../files/windowsPaths.js'
+import { GIT_BASH_REMEDY, checkGitBashPinAtBoot, installedGitBashes, locateGitBash, pinnedGitBash, type GitBashLocation } from '../files/windowsPaths.js'
 import type { ShellEngineResolution } from './engineSession.js'
 import { shellEngineArmWords, type ShellEngineArm } from './shellEngineArm.js'
 import type { ShellOrigin, ShellRecord } from './shellRecord.js'
@@ -404,6 +404,7 @@ function exportShell(shell: string): void {
 
 export function armWindowsShellRoad(): void {
   if (!windowsShellRoadActive()) return
+  if (!installedBashHidden()) checkGitBashPinAtBoot()
   const road = firstWindowsBashRoad()
   const shell = shellEnvForRoad(road, locatedWindowsBash())
   if (shell !== null) {

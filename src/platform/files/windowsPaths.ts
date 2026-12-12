@@ -3,7 +3,7 @@ import { flagEnv } from '../substrate/flagRegistry.js'
 import { subprocessEnv } from '../processes/subprocessEnv.js'
 import { writeSync } from 'node:fs'
 import { resolve, sep, win32 as pathWin32 } from 'node:path'
-import { hostEnv } from '../environment/hostEnv.js'
+import once from 'lodash-es/once.js'
 import { releaseLauncherAltHoldNow } from '../../screen/renderer/launcherAltHold.js'
 
 import { logForDebugging } from '../logs/debugLog.js'
@@ -27,13 +27,13 @@ const CLASSIC_BASH_PATHS = [
   'C:\\Program Files (x86)\\Git\\bin\\bash.exe',
 ] as const
 
-function whereGit(): string {
+function whereGit(env: NodeJS.ProcessEnv): string {
   try {
     const result = spawnSync('where.exe', ['git'], {
       encoding: 'utf8',
       timeout: 5000,
       windowsHide: true,
-      env: subprocessEnv(),
+      env,
     })
     if (result.status === 0 && !result.error && typeof result.stdout === 'string') return result.stdout
   } catch (error) {
@@ -98,45 +98,44 @@ export const GIT_BASH_REMEDY =
   '(for example C:\\Program Files\\Git\\bin\\bash.exe) if one is already installed, or turn the shell engine on.'
 
 export function gitBashDiscovery({ search = whereGit, exists = pathExists } = {}) {
-  function namedGitBash(): string | undefined {
+  const pin = once(() => {
     const named = flagEnv('MERCURY_GIT_BASH_PATH')?.trim().replace(/^"(.*)"$/, '$1').trim()
-    return named !== undefined && named !== '' && !exists(named) && exists(`${named}.exe`) ? `${named}.exe` : named
-  }
+    if (!named) return { path: null }
+    if (exists(named)) return { path: named }
+    if (exists(`${named}.exe`)) return { path: `${named}.exe` }
+    return { path: null, missing: named }
+  })
 
-  const installedGitBashes = memoizeWithLRU(
-    (): readonly string[] => gitBashCandidatePaths(gitPaths(search(), exists)).filter(exists),
-    () => {
-      const env = hostEnv()
-      return JSON.stringify([process.cwd(), env.PATH ?? env.Path, env.PATHEXT])
-    },
+  const discover = memoizeWithLRU(
+    (env: NodeJS.ProcessEnv): readonly string[] => gitBashCandidatePaths(gitPaths(search(env), exists)).filter(exists),
+    (env: NodeJS.ProcessEnv) => JSON.stringify([process.cwd(), env.PATH ?? env.Path, env.PATHEXT]),
     1,
   )
+  const installedGitBashes = (): readonly string[] => discover(subprocessEnv())
+  const pinnedGitBash = (): string | null => pin().path
 
   function locateGitBash(): GitBashLocation {
-    const override = namedGitBash()
-    if (override !== undefined && override !== '') {
-      if (exists(override)) return { path: override }
-      releaseLauncherAltHoldNow()
-      try {
-        writeSync(2, `Error: unable to find MERCURY_GIT_BASH_PATH at ${override} — the path does not exist.\n`)
-      } catch (error) {
-        passedOver(error)
-      }
-      process.exit(1)
-    }
-    const first = installedGitBashes()[0]
+    const first = pinnedGitBash() ?? installedGitBashes()[0]
     return first === undefined ? { absent: true } : { path: first }
   }
 
-  function pinnedGitBash(): string | null {
-    const override = namedGitBash()
-    return override !== undefined && override !== '' && exists(override) ? override : null
-  }
-
-  return { locateGitBash, installedGitBashes, pinnedGitBash }
+  return { locateGitBash, installedGitBashes, pinnedGitBash, missingPin: () => pin().missing }
 }
 
-export const { locateGitBash, installedGitBashes, pinnedGitBash } = gitBashDiscovery()
+const discovery = gitBashDiscovery()
+export const { locateGitBash, installedGitBashes, pinnedGitBash } = discovery
+
+export function checkGitBashPinAtBoot(): void {
+  const missing = discovery.missingPin()
+  if (missing === undefined) return
+  releaseLauncherAltHoldNow()
+  try {
+    writeSync(2, `Error: unable to find MERCURY_GIT_BASH_PATH at ${missing} — the path does not exist.\n`)
+  } catch (error) {
+    passedOver(error)
+  }
+  process.exit(1)
+}
 
 export const windowsPathToPosixPath = memoizeWithLRU(
   win32ToPosixPath,
