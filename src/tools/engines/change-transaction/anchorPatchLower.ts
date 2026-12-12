@@ -61,7 +61,7 @@ function readNormalized(absPath: string): { content: string } | { error: string 
 }
 
 function sliceLines(content: string, start: number, end: number): string {
-  const lines = content.split('\n')
+  const lines = content.replace(/^\uFEFF/, '').split('\n')
   return lines.slice(start - 1, end).join('\n')
 }
 

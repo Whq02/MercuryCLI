@@ -334,5 +334,14 @@ const header = (path: string, read: ToolVerdict) => `file ${path} ${member(path,
   check('a uniquely placed text hunk can still relocate', !!relocated?.said.includes('stale anchor recovered') && disk(plain) === 'q\nB\nb\nc\nd', relocated?.said)
 }
 
+{
+  const marked = file('marked.txt', '\ufeffa\nb\n')
+  const [, [result]] = await toolVerdicts([
+    { calls: [load, read(marked)] },
+    { calls: rounds => [patch(`${header(marked, rounds[0]![1]!)}\ncut 1\npaste after 2`)] },
+  ], patchSettings)
+  check('the byte-order mark stays on the file when the first row moves', disk(marked) === '\ufeffb\na\n', result?.said)
+}
+
 console.log(`text edits: ${failures} failed`)
 process.exit(failures ? 1 : 0)
