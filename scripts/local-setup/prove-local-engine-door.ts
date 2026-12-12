@@ -136,7 +136,8 @@ function cacheOf(dir: string, bytes: number): { root: string; blob: string; snap
   return { root, blob, snapshot: join(base, 'snapshots', QWEN2B.revision, QWEN2B.file) }
 }
 
-function standIn(made: World, root: string, more: Record<string, string>, machine: StandInMachineSpec = MAC_8GB): { capture: string; env: Record<string, string> } {
+function standIn(root: string, machine: StandInMachineSpec = MAC_8GB, more: Record<string, string> = {}): { world: World; capture: string; env: Record<string, string> } {
+  const made = builtWorld()
   const bin = join(made.home, 'bin')
   const capture = join(made.home, 'asked.jsonl')
   mkdirSync(bin, { recursive: true })
@@ -144,12 +145,14 @@ function standIn(made: World, root: string, more: Record<string, string>, machin
   writeFileSync(script, STAND_IN)
   writeLlamaServerStandIn(bin, script)
   return {
+    world: made,
     capture,
     env: {
       USERPROFILE: made.home,
       HF_HUB_CACHE: root,
       HF_ENDPOINT: 'http://127.0.0.1:1',
       STAND_IN_CAPTURE: capture,
+      STAND_IN_DEVICES: 'answer',
       PATH: [bin, dirname(nodeBinPath()), ...(process.platform === 'win32' ? [process.env.PATH ?? ''] : ['/usr/bin', '/bin'])].join(delimiter),
       ...standInMachineEnv(machine),
       ...more,
@@ -161,19 +164,16 @@ function asked<T>(capture: string): T[] {
   return existsSync(capture) ? readFileSync(capture, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line) as T) : []
 }
 
-async function engine(root: string, argv: string[], opts: { world?: World; machine?: StandInMachineSpec; devices?: 'never' | 'answer' } = {}): Promise<Ran> {
-  const made = opts.world ?? builtWorld()
-  const { capture, env } = standIn(made, root, { STAND_IN_DEVICES: opts.devices ?? 'answer' }, opts.machine)
-  const ran = await builtRun(['--local-engine', ...argv], { world: made, timeoutMs: WAIT_MS, env })
+async function engine({ world, env, capture }: ReturnType<typeof standIn>, argv: string[]): Promise<Ran> {
+  const ran = await builtRun(['--local-engine', ...argv], { world, timeoutMs: WAIT_MS, env })
   const rows = asked<Row>(capture)
   return { status: ran.status, out: `${ran.stdout}${ran.stderr}`, rows, starts: rows.filter((row): row is Start => row.asked === 'start') }
 }
 
 async function startEngine(root: string): Promise<Engine> {
-  const made = builtWorld()
-  const { capture, env } = standIn(made, root, { STAND_IN_STREAM_BYTES: String(STREAM_BYTES) })
+  const { world, capture, env } = standIn(root, MAC_8GB, { STAND_IN_STREAM_BYTES: String(STREAM_BYTES) })
   const port = await freePort()
-  const child: ChildProcess = spawn(nodeBinPath(), [builtDist(), '--local-engine', 'serve', QWEN2B.repo, '--context', '32768', '--port', String(port), '--drain-seconds', '1.15'], { env: { ...made.env, MERCURY_CREDENTIAL_STORE: 'file', ...env }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+  const child: ChildProcess = spawn(nodeBinPath(), [builtDist(), '--local-engine', 'serve', QWEN2B.repo, '--context', '32768', '--port', String(port), '--drain-seconds', '1.15'], { env: { ...world.env, MERCURY_CREDENTIAL_STORE: 'file', ...env }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
   let said = ''
   child.stdout!.on('data', chunk => (said += String(chunk)))
   child.stderr!.on('data', chunk => (said += String(chunk)))
@@ -248,9 +248,9 @@ try {
   {
     const check = claim('admitLocalEngineStart in src/models/local-fit/gate.ts admits or refuses a start before runServe (src/models/local-engine/server/serve.ts) spawns llama.cpp')
     const [short, critical, warning] = await Promise.all([
-      engine(cached.root, await serveArgs(), { machine: { ...MAC_8GB, freeRamGib: 0.8, memoryPressureLevel: 1 } }),
-      engine(cached.root, await serveArgs(), { machine: { ...MAC_8GB, memoryPressureLevel: 4 } }),
-      engine(cached.root, await serveArgs(), { machine: { ...MAC_8GB, memoryPressureLevel: 2 } }),
+      engine(standIn(cached.root, { ...MAC_8GB, freeRamGib: 0.8, memoryPressureLevel: 1 }), await serveArgs()),
+      engine(standIn(cached.root, { ...MAC_8GB, memoryPressureLevel: 4 }), await serveArgs()),
+      engine(standIn(cached.root, { ...MAC_8GB, memoryPressureLevel: 2 }), await serveArgs()),
     ])
     check('on an 8 GB Mac with 0.8 GiB free, mercury --local-engine serve of Qwen3.5 2B at 32k says what is short and that the start is refused, and starts no llama-server', short.status === 1 && short.starts.length === 0 && short.out.includes('free 0.9 GiB more') && short.out.includes('the start is refused until that much is free'), `status=${short.status} starts=${short.starts.length} out=${short.out.slice(0, 300)}`)
     check('with 6.0 GiB free and macOS at critical memory pressure (level 4), it refuses and starts no llama-server', critical.status === 1 && critical.starts.length === 0 && critical.out.includes('macOS reports critical memory pressure right now'), `status=${critical.status} starts=${critical.starts.length} out=${critical.out.slice(0, 300)}`)
@@ -259,21 +259,21 @@ try {
   {
     const check = claim('runServe (src/models/local-engine/server/serve.ts) hands its --backend to resolveLlamaServer (src/models/local-engine/server/llama.ts), which reads --list-devices only for a start that may use a GPU')
     const asks = (rows: Row[]): string => rows.map(row => row.asked).join(' → ') || 'nothing'
-    const cpu = await engine(cached.root, await serveArgs('--backend', 'cpu'), { devices: 'never' })
+    const cpu = await engine(standIn(cached.root, MAC_8GB, { STAND_IN_DEVICES: 'never' }), await serveArgs('--backend', 'cpu'))
     const cpuStart = cpu.rows.find(row => row.asked === 'start')
     check('--backend cpu starts llama.cpp on the CPU without asking it for its devices, though that question would never be answered', cpuStart !== undefined && cpuStart.asked === 'start' && cpuStart.args.join(' ').includes('--device none') && !cpu.rows.some(row => row.asked === 'list-devices'), `llama-server was asked: ${asks(cpu.rows)} · ${cpu.out.slice(-200)}`)
-    const auto = await engine(cached.root, await serveArgs('--backend', 'auto'))
+    const auto = await engine(standIn(cached.root), await serveArgs('--backend', 'auto'))
     const autoStart = auto.rows.find(row => row.asked === 'start')
     check('--backend auto still asks for the devices first and starts on the GPU they name', auto.rows[0]?.asked === 'list-devices' && autoStart !== undefined && autoStart.asked === 'start' && autoStart.args.join(' ').includes('--n-gpu-layers all'), `llama-server was asked: ${asks(auto.rows)} · ${auto.out.slice(-200)}`)
   }
   {
     const check = claim('runServe in src/models/local-engine/server/serve.ts places the snapshot path through ggufLaunchFile of src/models/local-engine/server/pull.ts before llama.cpp is started')
     const whole = cacheOf(join(scratch, 'whole'), QWEN2B.bytes)
-    const world = builtWorld()
-    const listed = await engine(whole.root, ['models'], { world })
+    const installed = standIn(whole.root)
+    const listed = await engine(installed, ['models'])
     check('a whole blob with no snapshot folder is listed as on disk', listed.status === 0 && listed.out.includes(`${QWEN2B.repo}:`) && listed.out.split('\n').find(line => line.startsWith(QWEN2B.repo))!.endsWith('on disk'), listed.out.slice(0, 300))
     const blobBefore = statSync(whole.blob)
-    const served = await engine(whole.root, await serveArgs(), { world })
+    const served = await engine(installed, await serveArgs())
     const start = served.starts.at(-1)
     check('serve starts llama.cpp on a model file that is there, with every byte of the blob', start !== undefined && start.model === whole.snapshot && start.bytes === QWEN2B.bytes, `llama.cpp was started ${served.starts.length} time(s)${start !== undefined ? ` on ${start.model} (${start.bytes === null ? 'no such file' : `${start.bytes} bytes`})` : ''} · ${served.out.slice(-300)}`)
     check('nothing was downloaded or rewritten: the blob is the file it was', statSync(whole.blob).ino === blobBefore.ino && statSync(whole.blob).mtimeMs === blobBefore.mtimeMs && statSync(whole.snapshot, { throwIfNoEntry: false })?.size === QWEN2B.bytes, `blob inode ${blobBefore.ino} → ${statSync(whole.blob).ino} · snapshot ${statSync(whole.snapshot, { throwIfNoEntry: false })?.size ?? 'absent'}`)
@@ -281,11 +281,11 @@ try {
       const dangling = cacheOf(join(scratch, 'dangling'), QWEN2B.bytes)
       mkdirSync(dirname(dangling.snapshot), { recursive: true })
       symlinkSync('../../blobs/gone', dangling.snapshot)
-      const relinked = await engine(dangling.root, await serveArgs())
+      const relinked = await engine(standIn(dangling.root), await serveArgs())
       check('a snapshot link that points at nothing is replaced before llama.cpp is started', relinked.starts.at(-1)?.bytes === QWEN2B.bytes && !existsSync(join(dirname(dangling.blob), 'gone')), `started on ${relinked.starts.at(-1)?.model} (${relinked.starts.at(-1)?.bytes ?? 'no such file'}) · ${relinked.out.slice(-300)}`)
     }
     const part = cacheOf(join(scratch, 'part'), QWEN2B.bytes - 1)
-    const refused = await engine(part.root, await serveArgs())
+    const refused = await engine(standIn(part.root), await serveArgs())
     check('a blob one byte short is still refused as not in the cache, and llama.cpp is not started', refused.status === 1 && refused.starts.length === 0 && refused.out.includes('is not in the Hugging Face cache'), `status ${refused.status} · starts ${refused.starts.length} · ${refused.out.slice(0, 300)}`)
   }
   {
