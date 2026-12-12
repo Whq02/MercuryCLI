@@ -30,6 +30,7 @@ type ModelCosts = {
   promptCacheWriteTokens: number
   promptCacheReadTokens: number
   longWritePerInput?: number
+  fastMultiplier?: number
   webSearchRequests: number
 }
 
@@ -104,6 +105,7 @@ const MODEL_COSTS: Record<ModelShortName, ModelCosts> = {
 }
 
 type UsageLike = {
+  service_tier?: string | null
   input_tokens: number
   output_tokens: number
   request_started_at_ms?: number
@@ -258,7 +260,7 @@ const PRICING_OWNERS: Record<CallModelRoute, PricingOwner> = {
     const pin = gptDisplayPin(model)
     const price = pin === undefined ? undefined : gptPriceTierFor(pin, promptTokens, utcDayOf(startedAtMs))
     const tier = engineTier(price)
-    return recorded(tier === undefined ? undefined : { ...tier, ...(price?.cacheWritePerMtok !== undefined ? { longWritePerInput: OPENAI_12H_WRITE_PER_INPUT } : {}), webSearchRequests: OPENAI_WEB_SEARCH_TOOL_PER_CALL })
+    return recorded(tier === undefined ? undefined : { ...tier, ...(pin?.fastMultiplier === undefined ? {} : { fastMultiplier: pin.fastMultiplier }), ...(price?.cacheWritePerMtok !== undefined ? { longWritePerInput: OPENAI_12H_WRITE_PER_INPUT } : {}), webSearchRequests: OPENAI_WEB_SEARCH_TOOL_PER_CALL })
   },
   zai: model => recorded(engineTier(glmPricePin(model))),
   moonshot: model => recorded(engineTier(kimiDisplayPin(model))),
@@ -345,9 +347,11 @@ export function calculateUSDCost(resolvedModel: string, usage: UsageLike): numbe
   const searches = usageCount(usage.server_tool_use?.web_search_requests)
   const costs = getModelCosts(resolvedModel, { promptTokens: input + reads + writes, startedAtMs: usage.request_started_at_ms })
   const longWritePrice = operatorModelFacts(resolvedModel)?.prices?.cacheWrite ?? (costs.longWritePerInput ?? 2) * costs.inputTokens
-  return input * costs.inputTokens / 1_000_000 +
+  const tokens = input * costs.inputTokens / 1_000_000 +
     output * costs.outputTokens / 1_000_000 +
     reads * costs.promptCacheReadTokens / 1_000_000 +
     (writes - longWrites) * costs.promptCacheWriteTokens / 1_000_000 +
-    longWrites * longWritePrice / 1_000_000 + searches * costs.webSearchRequests
+    longWrites * longWritePrice / 1_000_000
+  const multiplier = usage.service_tier === 'priority' ? costs.fastMultiplier ?? 1 : 1
+  return tokens * multiplier + searches * costs.webSearchRequests
 }

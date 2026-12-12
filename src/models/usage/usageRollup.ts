@@ -28,6 +28,7 @@ export type TranscriptUsageRollup = {
 }
 
 type CountedUsage = {
+  service_tier?: 'priority'
   input_tokens: number
   output_tokens: number
   request_started_at_ms?: number
@@ -50,6 +51,7 @@ function countedUsageOf(raw: unknown, timestamp: string): CountedUsage | null {
   const searches = count((u.server_tool_use as Record<string, unknown> | null | undefined)?.web_search_requests)
   const oneHour = count((u.cache_creation as Record<string, unknown> | null | undefined)?.ephemeral_1h_input_tokens)
   const usage: CountedUsage = {
+    ...(u.service_tier === 'priority' ? { service_tier: 'priority' } : {}),
     input_tokens: count(u.input_tokens),
     output_tokens: count(u.output_tokens),
     ...(startedAtMs > 0 ? { request_started_at_ms: startedAtMs } : {}),

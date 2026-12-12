@@ -28,6 +28,7 @@ function mapOpenaiUsageToAnthropic(usage: OpenaiUsage | undefined, webSearchRequ
   const written12h = Math.min(usage?.cacheWrite12hInputTokens ?? 0, written)
   return {
     ...EMPTY_USAGE,
+    ...(usage?.serviceTier ? { service_tier: 'priority' as const, speed: 'fast' as const } : {}),
     input_tokens: Math.max(0, total - cached - written),
     output_tokens: usage?.outputTokens ?? 0,
     output_tokens_details: usage?.reasoningOutputTokens === undefined ? null : { thinking_tokens: usage.reasoningOutputTokens },

@@ -196,6 +196,7 @@ function scanFile(file: { path: string; session: string; project: string }): Cac
     const raw = entry.message.usage
     if (!raw) return
     const usage = {
+      service_tier: raw.service_tier,
       input_tokens: finite(raw.input_tokens), output_tokens: finite(raw.output_tokens),
       cache_read_input_tokens: finite(raw.cache_read_input_tokens), cache_creation_input_tokens: finite(raw.cache_creation_input_tokens),
       cache_creation: { ephemeral_1h_input_tokens: finite(raw.cache_creation?.ephemeral_1h_input_tokens) },

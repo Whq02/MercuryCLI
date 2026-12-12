@@ -136,6 +136,7 @@ export interface OpenaiResponsesRequest {
 
 
 export interface OpenaiUsage {
+  serviceTier?: 'fast' | 'priority'
   inputTokens: number
   outputTokens: number
   cachedInputTokens?: number
@@ -605,7 +606,7 @@ function parseReasoningItem(item: Record<string, unknown>): OpenaiReasoningItem 
   }
 }
 
-function parseUsage(usage: Record<string, unknown>): OpenaiUsage {
+function parseUsage(usage: Record<string, unknown>, tier: unknown): OpenaiUsage {
   const inputDetails = asRecord(usage.input_tokens_details)
   const outputDetails = asRecord(usage.output_tokens_details)
   const writeDetails = asRecord(inputDetails?.cache_write_tokens_details)
@@ -618,6 +619,7 @@ function parseUsage(usage: Record<string, unknown>): OpenaiUsage {
         ? (written30m ?? 0) + (written12h ?? 0)
         : undefined
   return {
+    ...(tier === 'fast' || tier === 'priority' ? { serviceTier: tier } : {}),
     inputTokens: typeof usage.input_tokens === 'number' ? usage.input_tokens : 0,
     outputTokens: typeof usage.output_tokens === 'number' ? usage.output_tokens : 0,
     ...(typeof inputDetails?.cached_tokens === 'number'
@@ -872,7 +874,7 @@ export class ResponsesStreamFold {
         const response = asRecord(o.response)
         const usage = asRecord(response?.usage)
         if (usage) {
-          this.usage = parseUsage(usage)
+          this.usage = parseUsage(usage, response?.service_tier)
           out.push({ type: 'usage', usage: this.usage })
         }
         if (eventType === 'response.failed') {

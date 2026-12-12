@@ -853,7 +853,7 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
   'openai-12h-write-cost': {
     hint: 'parseUsage in src/models/roads/openai/openaiWire.ts reads input_tokens_details.cache_write_tokens_details, mapOpenaiUsageToAnthropic in src/models/roads/openai/call-model/attemptSettle.ts carries ttl_12h_tokens as the write kept longest, and calculateUSDCost in src/models/usage/modelCost.ts prices it; https://developers.openai.com/api/docs/guides/prompt-caching (read 2026-12-10): "multiply ordinary input tokens by the model\'s input price, `cached_tokens` by its cached-input price, `ttl_30m_tokens` by 1.25× its input price, and `ttl_12h_tokens` by 2.5× its input price"',
     async prove(check) {
-      const MODEL = 'gpt-6-sol'
+      const modelOf = (scene: string) => scene === 'fast' || scene === 'priority' ? 'gpt-6.3-astra' : 'gpt-6-sol'
       type Details = { cached_tokens?: number; cache_write_tokens?: number; cache_write_tokens_details?: { ttl_30m_tokens: number; ttl_12h_tokens: number } }
       const N = 100_000
       const SCENES: Record<string, { input_tokens: number; input_tokens_details: Details }> = {
@@ -864,9 +864,13 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
         page: { input_tokens: 12_000, input_tokens_details: { cached_tokens: 4_000, cache_write_tokens: 7_000, cache_write_tokens_details: { ttl_30m_tokens: 3_000, ttl_12h_tokens: 4_000 } } },
       }
 
+      const mixed = { cached_tokens: 100_000, cache_write_tokens: 50_000, cache_write_tokens_details: { ttl_30m_tokens: 30_000, ttl_12h_tokens: 20_000 } }
+      SCENES.fast = { input_tokens: 272_000, input_tokens_details: mixed }
+      SCENES.priority = { input_tokens: 272_001, input_tokens_details: mixed }
       const answered: Record<string, number> = {}
       const base = await standInFetch(async (request: Request) => {
         const [, scene = ''] = new URL(request.url).pathname.split('/')
+        const MODEL = modelOf(scene)
         if (request.method === 'GET') {
           return Response.json({ data: [{ id: MODEL, supported_reasoning_levels: ['low', 'medium', 'high'], visibility: 'list', supported_in_api: true, context_window: 1_050_000 }] })
         }
@@ -878,7 +882,7 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
           { type: 'response.created', response: { id, model: MODEL } },
           { type: 'response.output_text.delta', delta: 'OK' },
           { type: 'response.output_item.done', item: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'OK' }] } },
-          { type: 'response.completed', response: { id, model: MODEL, usage: { ...SCENES[scene], output_tokens: 0 } } },
+          { type: 'response.completed', response: { id, model: MODEL, service_tier: MODEL === 'gpt-6.3-astra' ? scene : 'default', usage: { ...SCENES[scene], output_tokens: MODEL === 'gpt-6.3-astra' ? 1_000 : 0 } } },
         ]
         return new Response(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join(''), { headers: { 'content-type': 'text/event-stream' } })
       })
@@ -916,7 +920,7 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
       }
 
       async function turnCost(scene: string): Promise<number> {
-        const run = await started(() => mercury(scene, ['run', '--model', MODEL, '--format', 'rows', 'Say OK.']))
+        const run = await started(() => mercury(scene, ['run', '--model', modelOf(scene), '--format', 'rows', 'Say OK.']))
         const outcome = run.stdout.split('\n').filter(line => line.includes('"type":"outcome"')).map(line => JSON.parse(line) as { cost_usd?: number }).at(-1)
         return run.status === 0 && answered[scene] === 1 && typeof outcome?.cost_usd === 'number' ? outcome.cost_usd : NaN
       }
@@ -932,6 +936,13 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
         check('tokens written for 12 hours cost 2.5× the input price, twice the 30-minute write', near(cost.long!, 2.5 * cost.plain!) && near(cost.long!, 2 * cost.short!), told)
         const byThePage = (1_000 * cost.plain! + 4_000 * cost.read! + 3_000 * 1.25 * cost.plain! + 4_000 * 2.5 * cost.plain!) / N
         check("the page's own usage example (12,000 in: 4,000 read, 3,000 written for 30 minutes, 4,000 for 12 hours) costs what its rule says", near(cost.page!, byThePage), JSON.stringify({ page: cost.page, byThePage }))
+        const fast = (122_000 * 16 + 100_000 * 0.80 + 30_000 * 20 + 20_000 * 40 + 1_000 * 80) / MILLION
+        const priority = (122_001 * 32 + 100_000 * 1.60 + 30_000 * 40 + 20_000 * 80 + 1_000 * 120) / MILLION
+        check('Astra prices the returned Fast tier for fresh, cached, 30m, 12h and output tokens', near(cost.fast!, fast), told)
+        check('Astra prices the priority spelling at the long Fast rate above 272k input', near(cost.priority!, priority), told)
+        const saved = await started(() => mercury('priority', ['usage', '--history', '--json']))
+        const totals = JSON.parse(saved.stdout || '{}').totals
+        check('usage history keeps the served tier and counts cache reads and writes once', saved.status === 0 && totals?.inputTokens === 272_001 && totals.cacheReadTokens === 100_000 && totals.cacheWriteTokens === 50_000 && near(totals.costUSD, priority), JSON.stringify(totals))
         const history = await started(() => mercury('page', ['usage', '--history', '--json']))
         const report = JSON.parse(history.stdout || '{}') as { totals?: { turns?: number; costUSD?: number } }
         check('the saved session is priced the same when usage --history reads it back', history.status === 0 && report.totals?.turns === 1 && near(report.totals.costUSD ?? NaN, cost.page!), JSON.stringify({ status: history.status, totals: report.totals ?? null, page: cost.page }))
