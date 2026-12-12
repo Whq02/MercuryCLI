@@ -38,5 +38,23 @@ const MOUSE_TRACKING_MODES = [DEC.MOUSE_NORMAL, DEC.MOUSE_BUTTON, DEC.MOUSE_ANY,
 export const ENABLE_MOUSE_TRACKING = MOUSE_TRACKING_MODES.map(set).join('')
 export const DISABLE_MOUSE_TRACKING = MOUSE_TRACKING_MODES.toReversed().map(reset).join('')
 
-export const ENABLE_ALTERNATE_SCROLL = set(DEC.ALTERNATE_SCROLL)
 export const DISABLE_ALTERNATE_SCROLL = reset(DEC.ALTERNATE_SCROLL)
+
+function scrollInputModes(mouseTracking: boolean): readonly number[] {
+  if (!mouseTracking) return [DEC.ALTERNATE_SCROLL]
+  return process.platform === 'win32' ? MOUSE_TRACKING_MODES : [...MOUSE_TRACKING_MODES, DEC.ALTERNATE_SCROLL]
+}
+
+export function armScrollInput(mouseTracking: boolean): string {
+  const modes = scrollInputModes(mouseTracking)
+  return (modes.includes(DEC.ALTERNATE_SCROLL) ? '' : DISABLE_ALTERNATE_SCROLL) + modes.map(set).join('')
+}
+
+export function switchScrollInput(mouseTracking: boolean): string {
+  const from = scrollInputModes(!mouseTracking)
+  const to = scrollInputModes(mouseTracking)
+  return (
+    from.filter(mode => !to.includes(mode)).toReversed().map(reset).join('') +
+    to.filter(mode => !from.includes(mode)).map(set).join('')
+  )
+}

@@ -36,7 +36,7 @@ import { DEFAULT_COLUMNS, DEFAULT_ROWS, buildParkPatch, newEmptyFrame, resetLine
 import { handleResize, handleWinch, applySettledResize, reconcileSize } from './instance/resize.js'
 import { calculateLayout, layoutAfterCommit, subscribeLayout } from './instance/layout.js'
 import { onRender, subscribeFrame, setCursorDeclaration } from './instance/frame-loop.js'
-import { setAltScreenActive, registerTranscriptScrollTarget, registerArrowKeyOwner, arrowKeysOwned, setMouseTrackingEnabled, awaitTerminalQueries, enterAlternateScreen, exitAlternateScreen, reassertScreenState, armScreenWatchdog, reassertTerminalModes, repaintAfterNestedAltScreenClose, armAltScreenTakeover, armAltScreenEntry, forceRedraw, repaintAltScreen, overwriteScreen, repaint, pause, resume } from './instance/alt-screen.js'
+import { setAltScreenActive, registerArrowKeyOwner, arrowKeysOwned, setMouseTrackingEnabled, awaitTerminalQueries, enterAlternateScreen, exitAlternateScreen, reassertScreenState, armScreenWatchdog, reassertTerminalModes, repaintAfterNestedAltScreenClose, armAltScreenTakeover, armAltScreenEntry, forceRedraw, repaintAltScreen, overwriteScreen, repaint, pause, resume } from './instance/alt-screen.js'
 import { attachStopListeners, detachStopListeners, stopForSignal, resumeAfterContinue } from './instance/stop-continue.js'
 import { notifySelectionChange, subscribeToSelectionChange, handleSelectionStart, handleMultiClick, handleSelectionDrag, handleSelectionRelease, moveSelectionFocus, copySelectionNoClear, copySelection, copyText, clearTextSelection, setSelectionBgColor } from './instance/selection.js'
 import { setSearchHighlight, setSearchPositions, scanElementSubtree } from './instance/search.js'
@@ -94,8 +94,6 @@ export default class ScreenInstance {
   altScreenActive: boolean = false
   mouseTracking: boolean
   mouseTrackingPref: boolean
-  wheelReportingConfirmed: boolean = false
-  transcriptScrollTarget: (() => boolean) | null = null
   readonly arrowKeyOwners: Set<() => boolean> = new Set()
   displayCursor: CursorPoint | null = null
   wholeFrameDue: boolean = false
@@ -220,10 +218,6 @@ export default class ScreenInstance {
     setAltScreenActive.call(this, active, mouseTracking)
   }
   isMouseTrackingEnabled(): boolean { return this.mouseTracking }
-  confirmWheelReporting(): void { if (this.altScreenActive && this.mouseTracking) this.wheelReportingConfirmed = true }
-  isWheelReportingConfirmed(): boolean { return this.wheelReportingConfirmed }
-  registerTranscriptScrollTarget(target: () => boolean): () => void { return registerTranscriptScrollTarget.call(this, target) }
-  hasScrollableTranscriptTarget(): boolean { return this.transcriptScrollTarget?.() === true }
   registerArrowKeyOwner(owns: () => boolean): () => void { return registerArrowKeyOwner.call(this, owns) }
   arrowKeysOwned(): boolean { return arrowKeysOwned.call(this) }
   isMouseTrackingPreferred(): boolean { return this.mouseTrackingPref }

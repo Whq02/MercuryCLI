@@ -6,9 +6,6 @@ interface AlternateScrollState {
   mouseTrackingEnabled: boolean
   elevatedSurfaceActive: boolean
   arrowKeysOwned?: boolean
-  platform?: string
-  wheelReportingConfirmed?: boolean
-  scrollableTranscript?: boolean
 }
 
 const isPlainArrow = (i: ParsedInput): i is ParsedKey =>
@@ -26,12 +23,8 @@ export function resolveAlternateScrollIntent(
   items: readonly ParsedInput[],
   state: AlternateScrollState,
 ): ParsedInput[] {
-  const unconfirmedWindowsWheel =
-    (state.platform ?? process.platform) === 'win32' &&
-    !state.wheelReportingConfirmed && state.scrollableTranscript === true
   const engaged =
-    state.altScreenActive && !state.elevatedSurfaceActive && state.arrowKeysOwned !== true &&
-    (!state.mouseTrackingEnabled || unconfirmedWindowsWheel)
+    state.altScreenActive && !state.elevatedSurfaceActive && state.arrowKeysOwned !== true && !state.mouseTrackingEnabled
   if (!engaged) return [...items]
   return items.map(i =>
     isPlainArrow(i) ? { ...i, name: i.name === 'up' ? 'wheelup' : 'wheeldown' } : i,

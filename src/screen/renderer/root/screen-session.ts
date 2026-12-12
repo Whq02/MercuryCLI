@@ -11,13 +11,13 @@ import {
   RESET_SCROLL_REGION,
 } from '../termio/csi.js'
 import {
+  armScrollInput,
   DBP,
   DFE,
   DISABLE_ALTERNATE_SCROLL,
   DISABLE_MOUSE_TRACKING,
   EBP,
   EFE,
-  ENABLE_ALTERNATE_SCROLL,
   ENABLE_MOUSE_TRACKING,
   ENTER_ALT_SCREEN,
   EXIT_ALT_SCREEN,
@@ -50,8 +50,7 @@ export function exitEditorBytes(opts: { altActive: boolean; mouseTracking: boole
   return (
     (opts.altActive ? ENTER_ALT_SCREEN : '') +
     (opts.altActive ? '' : ERASE_SCREEN + CURSOR_HOME) +
-    (opts.mouseTracking ? ENABLE_MOUSE_TRACKING : '') +
-    (opts.altActive ? ENABLE_ALTERNATE_SCROLL : '') +
+    (opts.altActive ? armScrollInput(opts.mouseTracking) : opts.mouseTracking ? ENABLE_MOUSE_TRACKING : '') +
     (opts.altActive ? '' : EXIT_ALT_SCREEN) +
     CURSOR_HIDE
   )
@@ -67,8 +66,7 @@ export function reenterAltBytes(mouseTracking: boolean): string {
     RESET_SCROLL_REGION +
     ERASE_SCREEN +
     CURSOR_HOME +
-    (mouseTracking ? ENABLE_MOUSE_TRACKING : '') +
-    ENABLE_ALTERNATE_SCROLL
+    armScrollInput(mouseTracking)
   )
 }
 
@@ -77,7 +75,7 @@ export function wakeReenterAltBytes(mouseTracking: boolean): string {
 }
 
 export function resizeReassertBytes(mouseTracking: boolean): string {
-  return (mouseTracking ? ENABLE_MOUSE_TRACKING : '') + ENABLE_ALTERNATE_SCROLL
+  return armScrollInput(mouseTracking)
 }
 
 export function rawModeArmBytes(extendedKeys: boolean): string {
@@ -97,7 +95,6 @@ export function reassertModesBytes(opts: {
     extendedKeysReenable(opts.extendedKeys) +
     EBP +
     EFE +
-    (opts.altActive && opts.mouseTracking ? ENABLE_MOUSE_TRACKING : '') +
-    (opts.altActive ? ENABLE_ALTERNATE_SCROLL : '')
+    (opts.altActive ? armScrollInput(opts.mouseTracking) : '')
   )
 }

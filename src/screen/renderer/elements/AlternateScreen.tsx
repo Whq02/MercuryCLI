@@ -1,7 +1,7 @@
 import React, { createContext, type PropsWithChildren, useContext, useInsertionEffect, useRef } from 'react';
 import { ScreenInstanceContext } from './ScreenInstanceContext.js';
 import { consumeLauncherAltHold } from '../launcherAltHold.js';
-import { DISABLE_ALTERNATE_SCROLL, DISABLE_MOUSE_TRACKING, ENABLE_ALTERNATE_SCROLL, ENABLE_MOUSE_TRACKING, ENTER_ALT_SCREEN, EXIT_ALT_SCREEN } from '../termio/dec.js';
+import { armScrollInput, DISABLE_ALTERNATE_SCROLL, DISABLE_MOUSE_TRACKING, ENTER_ALT_SCREEN, EXIT_ALT_SCREEN } from '../termio/dec.js';
 import { noteModeAcquired, noteModeReleased } from '../root/terminalModeLedger.js';
 import { TerminalWriteContext } from '../terminalWrite.js';
 import { RESET_SCROLL_REGION } from '../termio/csi.js';
@@ -36,7 +36,7 @@ export function AlternateScreen({ children, mouseTracking = true }: Props): Reac
     entry.n += 1
     if (wasZero) {
       const held = consumeLauncherAltHold()
-      const arm = (wantMouse ? ENABLE_MOUSE_TRACKING : '') + ENABLE_ALTERNATE_SCROLL
+      const arm = armScrollInput(wantMouse)
       if (held) {
         write(RESET_SCROLL_REGION + '\x1b[0m' + arm)
       } else {

@@ -4,7 +4,6 @@ import { WHEEL_ROWS_PER_NOTCH } from '../widgets/composerFloor.js'
 import type { ScrollBoxHandle } from '../renderer/elements/ScrollBox.js'
 import { ScreenInstanceContext } from '../renderer/elements/ScreenInstanceContext.js'
 import { isMessageCursorActive } from '../messages/messageCursorStore.js'
-import { getHelmFocus } from '../cockpit/helmFocus.js'
 import { settingsPopupRequest } from '../cockpit/settingsPopup.js'
 import { isCrewViewOpen } from '../cockpit/crewView.js'
 import useInput from '../renderer/bindings/use-input.js'
@@ -264,14 +263,12 @@ export function ScrollKeybindingHandler({
   scrollRef,
   isActive,
   onScroll,
-  isModal = false,
   modalScrollRef,
   modalUp = false,
 }: {
   scrollRef: React.RefObject<ScrollBoxHandle | null>
   isActive: boolean
   onScroll?: (sticky: boolean, handle: ScrollBoxHandle) => void
-  isModal?: boolean
   modalScrollRef?: React.RefObject<ScrollBoxHandle | null>
   modalUp?: boolean
 }): React.ReactNode {
@@ -299,19 +296,6 @@ export function ScrollKeybindingHandler({
     },
     [modalUp],
   )
-
-  useClaim(() => {
-    if (!instance) return
-    return instance.registerTranscriptScrollTarget(() => {
-      if (!isActive || isModal || modalUp) return false
-      if (topOverlay() !== null) return false
-      if (settingsPopupRequest() !== null) return false
-      if (isCrewViewOpen()) return false
-      if (getHelmFocus() !== 'prompt') return false
-      const handle = scrollRef.current
-      return handle !== null && handle.getScrollHeight() > handle.getViewportHeight()
-    })
-  }, [instance, isActive, isModal, modalUp, scrollRef])
 
   useClaim(() => {
     if (!instance) return

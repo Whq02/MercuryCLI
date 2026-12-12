@@ -287,15 +287,10 @@ export class AppInputLoop {
   private dispatchBatch(rawAtoms: ParsedInput[], read: number): void {
     const instance = instances.get(this.host.stdout())
     const unseen = instance !== undefined && (instance.keysHeld() || read <= instance.keysUnseenThrough)
-    if (rawAtoms.some(atom => isReportedWheel(atom) && atom.sequence?.startsWith('\x1b[<'))) {
-      instance?.confirmWheelReporting()
-    }
     const atoms = instance
       ? resolveAlternateScrollIntent(rawAtoms, {
           altScreenActive: instance.isAltScreenActive,
           mouseTrackingEnabled: instance.isMouseTrackingEnabled(),
-          wheelReportingConfirmed: instance.isWheelReportingConfirmed(),
-          scrollableTranscript: instance.hasScrollableTranscriptTarget(),
           elevatedSurfaceActive: hasElevatedSurface(),
           arrowKeysOwned: instance.arrowKeysOwned(),
         })

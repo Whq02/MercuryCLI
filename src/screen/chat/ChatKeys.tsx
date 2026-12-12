@@ -193,7 +193,6 @@ export function ChatKeys({
         scrollRef={scrollRef}
         isActive={scrollActive}
         onScroll={scrollCallback}
-        isModal={inVirtualTranscript ? !searchBarOpen : false}
         modalScrollRef={modalScrollRef}
         modalUp={modalUp}
       />

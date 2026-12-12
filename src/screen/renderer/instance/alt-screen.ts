@@ -8,7 +8,7 @@ import { extendedKeysSupportedNow } from '../terminal-session/capabilities.js'
 import { terminalQuerierFor, terminalQuerySettleMs } from '../terminal-session/terminalQuerier.js'
 import { streamTakesWrites } from '../terminal-session/frameDelivery.js'
 import { ERASE_SCREEN, CURSOR_HOME } from '../termio/csi.js'
-import { ENABLE_MOUSE_TRACKING, DISABLE_MOUSE_TRACKING, ENTER_ALT_SCREEN } from '../termio/dec.js'
+import { ENTER_ALT_SCREEN, switchScrollInput } from '../termio/dec.js'
 import { resetFramesForAltScreen, repaintMainScreen } from './frames.js'
 import { drainStdin } from './stdin.js'
 import type ScreenInstance from '../screenInstance.js'
@@ -23,14 +23,13 @@ const ALT_SCREEN_SESSION_OWNER = 'alt-screen-session'
 type SetAltScreenActiveReads = Pick<
   ScreenInstance,
   | 'options' | 'stylePool' | 'charPool' | 'hyperlinkPool' | 'frontFrame' | 'backFrame' | 'cachedColumns' | 'cachedRows' | 'pendingAltEntry' | 'ledger'
-  | 'altScreenActive' | 'mouseTracking' | 'wheelReportingConfirmed' | 'displayCursor' | 'glassOverlay'
+  | 'altScreenActive' | 'mouseTracking' | 'displayCursor' | 'glassOverlay'
 >
 
 export function setAltScreenActive(this: SetAltScreenActiveReads, active: boolean, mouseTracking: boolean): void {
   if (active === this.altScreenActive) return
   this.altScreenActive = active
   this.mouseTracking = active && mouseTracking
-  this.wheelReportingConfirmed = false
   if (active) {
     resetFramesForAltScreen.call(this)
   } else {
@@ -38,13 +37,6 @@ export function setAltScreenActive(this: SetAltScreenActiveReads, active: boolea
     resetPointerShape(s => termWrite(this.options.stdout, s))
     repaintMainScreen.call(this)
     this.ledger.contaminate('blank-reset')
-  }
-}
-
-export function registerTranscriptScrollTarget(this: Pick<ScreenInstance, 'transcriptScrollTarget'>, target: () => boolean): () => void {
-  this.transcriptScrollTarget = target
-  return () => {
-    if (this.transcriptScrollTarget === target) this.transcriptScrollTarget = null
   }
 }
 
@@ -60,14 +52,13 @@ export function arrowKeysOwned(this: Pick<ScreenInstance, 'arrowKeyOwners'>): bo
   return false
 }
 
-export function setMouseTrackingEnabled(this: Pick<ScreenInstance, 'options' | 'altScreenActive' | 'mouseTracking' | 'mouseTrackingPref' | 'wheelReportingConfirmed'>, on: boolean): void {
+export function setMouseTrackingEnabled(this: Pick<ScreenInstance, 'options' | 'altScreenActive' | 'mouseTracking' | 'mouseTrackingPref'>, on: boolean): void {
   this.mouseTrackingPref = on
   if (on === this.mouseTracking) return
   this.mouseTracking = on
-  this.wheelReportingConfirmed = false
   if (!this.altScreenActive) return
   if (!on) resetPointerShape(s => termWrite(this.options.stdout, s))
-  termWrite(this.options.stdout, on ? ENABLE_MOUSE_TRACKING : DISABLE_MOUSE_TRACKING)
+  termWrite(this.options.stdout, switchScrollInput(on))
   if (on) noteModeAcquired(ALT_SCREEN_SESSION_OWNER, 'mouse-tracking')
   else noteModeReleased(ALT_SCREEN_SESSION_OWNER, 'mouse-tracking')
 }
