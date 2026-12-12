@@ -1267,13 +1267,13 @@ On an API key at OpenAI's own address, with GPT-5.6 or later, Mercury sends
 the shared tool-and-prompt prefix as the first developer message of the
 request and marks its end with an explicit cache breakpoint
 (`prompt_cache_breakpoint`). A second session in the same project, and the
-request after a compaction, then read that prefix from OpenAI's cache. OpenAI
+request after a compaction, can then reuse that prefix from OpenAI's cache. OpenAI
 keeps a marked prefix for at least 30 minutes, or for 12 hours when
 `routing.openai.promptCacheTtl` is `12h` ([SETTINGS.md](SETTINGS.md)). It
 bills tokens written for 30 minutes at 1.25 times the model's input rate and
 tokens written for 12 hours at 2.5 times; a cached read costs a tenth of the
-input rate, and a twentieth on GPT-6.2 Astra, GPT-6.2 Sol, GPT-6.1 Sol and
-GPT-6.1 Terra. The cost ledger prices each kind of write at its own rate. A
+input rate, and a twentieth on GPT-6.3 Astra, GPT-6.2 Astra, GPT-6.2 Sol,
+GPT-6.1 Sol and GPT-6.1 Terra. The cost ledger prices each kind of write at its own rate. A
 request OpenAI answers with an HTTP 400 that names the breakpoint is sent once
 more without it, and that model is sent no breakpoint again until Mercury
 restarts.
@@ -1285,7 +1285,7 @@ is 24 hours without Zero Data Retention and in memory with it where the model
 takes both. `/caching` shows which of these the session sends. These are
 OpenAI's [prompt caching guide](https://developers.openai.com/api/docs/guides/prompt-caching)
 and [prices](https://developers.openai.com/api/docs/pricing) as read on
-2026-12-10.
+2026-12-12.
 
 ## Typed refusals
 

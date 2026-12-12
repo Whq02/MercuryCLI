@@ -86,7 +86,7 @@ function familyRows(): FamilyCachingRow[] {
         getInitialSettings().routing?.openai?.promptCacheTtl === '12h'
           ? 'GPT-5.6+ with an API key: shared prefix marked, kept 12h (routing.openai.promptCacheTtl) · writes 2.5×'
           : 'GPT-5.6+ with an API key: shared prefix marked, kept 30m · routing.openai.promptCacheTtl 12h keeps it 12h',
-        'cached input 0.1× (GPT-6.1/6.2: 0.05×) · GPT-5.6+ cache writes 1.25× for 30m, 2.5× for 12h (observed 2026-12-10)',
+        'cached input 0.1× (GPT-6.3 Astra, 6.2 Astra/Sol and 6.1 Sol/Terra: 0.05×) · GPT-5.6+ cache writes 1.25× for 30m, 2.5× for 12h (observed 2026-12-12)',
       ],
     },
     {

@@ -471,14 +471,18 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
   'gpt-pin-effort-wire': {
     hint: 'a key-road GPT model whose /v1/models row states no reasoning levels takes its effort words and default from its pin in src/models/facts/pins/gptPins.ts (gpt-5.2: none…xhigh, default none, per developers.openai.com/api/docs/models/gpt-5.2), applied by rowAsWireServes in src/models/roads/openai/openaiCatalogue.ts; rebuild with bun run build.ts after a change',
     async prove(check) {
+      const astra = 'gpt-6.3-astra'
       type Body = { model?: string; reasoning?: { effort?: string } }
       const bodies: Body[] = []
       const base = await standInFetch(async (req: Request) => {
         const path = new URL(req.url).pathname
-        if (req.method !== 'POST') return path === '/v1/models' ? Response.json({ object: 'list', data: [{ id: 'gpt-5.2', object: 'model', created: 1765411200, owned_by: 'system' }] }) : Response.json({}, { status: 404 })
+        if (req.method !== 'POST') return path.endsWith('/v1/models') ? Response.json({ object: 'list', data: ['gpt-5.2', astra].map(id => ({ id, object: 'model', created: 1765411200, owned_by: 'system' })) }) : Response.json({}, { status: 404 })
         const body = await req.json() as Body
         bodies.push(body)
-        const events = [{ type: 'response.created', response: { id: randomUUID(), model: body.model } }, { type: 'response.output_text.delta', delta: 'ANSWERED' }, { type: 'response.completed', response: { usage: { input_tokens: 20, output_tokens: 3 } } }]
+        const usage = body.model === astra
+          ? { input_tokens: path.startsWith('/zen/') ? 272_001 : 272_000, input_tokens_details: { cached_tokens: 100_000, cache_write_tokens: 50_000 }, output_tokens: 1_000 }
+          : { input_tokens: 20, output_tokens: 3 }
+        const events = [{ type: 'response.created', response: { id: randomUUID(), model: body.model } }, { type: 'response.output_text.delta', delta: 'ANSWERED' }, { type: 'response.completed', response: { usage } }]
         return new Response(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join(''), { headers: { 'content-type': 'text/event-stream' } })
       })
 
@@ -496,6 +500,18 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
       check('gpt-5.2 asked for high effort sends high', high.status === 0 && (high.reasoning as Body['reasoning'])?.effort === 'high', JSON.stringify(high))
       const max = await sent('max')
       check('gpt-5.2 asked for max, which its page does not list, sends its highest, xhigh', max.status === 0 && (max.reasoning as Body['reasoning'])?.effort === 'xhigh', JSON.stringify(max))
+      for (const zen of [false, true]) {
+        const model = zen ? `zen/${astra}` : astra
+        const ran = await run(model, ['--effort', 'max', 'GPT-PIN-EFFORT-ASK'], zen
+          ? { OPENCODE_API_KEY: 'proof-key-zen-not-real', MERCURY_ZEN_API_BASE: `${base}/zen/v1` }
+          : { OPENAI_API_KEY: 'proof-key-openai-not-real', MERCURY_OPENAI_API_BASE: `${base}/v1` })
+        const sent = bodies.at(-1)
+        const cost = outcomeOf(ran)?.cost_usd
+        const expected = (zen ? 122_001 * 16 + 100_000 * 0.8 + 50_000 * 20 + 1_000 * 60 : 122_000 * 8 + 100_000 * 0.4 + 50_000 * 10 + 1_000 * 40) / MILLION
+        const detail = JSON.stringify({ exit: ran.exit, model: sent?.model, effort: sent?.reasoning?.effort, cost, expected, error: ran.stderr.slice(-180) })
+        check(`${model} sends max even when the list names no efforts`, ran.exit === 0 && sent?.model === astra && sent.reasoning?.effort === 'max', detail)
+        check(`${model} prices fresh, cached, written and output tokens at ${zen ? '272,001' : '272,000'} input tokens`, typeof cost === 'number' && Math.abs(cost - expected) < 1e-9, detail)
+      }
     },
   },
   'kimi-for-coding-effort': {
