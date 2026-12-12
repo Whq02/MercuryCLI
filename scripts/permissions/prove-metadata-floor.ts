@@ -1,8 +1,9 @@
 #!/usr/bin/env bun
-import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { writeFixtureDns, type FixtureDnsTable } from '../lib/fixtureDns.ts'
 import { mintLoopbackCertificate } from '../lib/loopbackCertificate.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { toolVerdicts, type ToolCall, type ToolVerdict } from '../lib/toolVerdicts.ts'
@@ -16,46 +17,14 @@ function check(label: string, ok: boolean, detail = ''): void {
 }
 
 const hosts = ['169.254.169.254', '169.254.170.2', '169.254.169.253', '100.100.100.200', '[fd00:ec2::254]', 'metadata.google.internal', 'metadata.goog', '169.254.0.1', '169.254.255.255', '2852039166', '0xa9fea9fe', '0251.0376.0251.0376', '[::ffff:169.254.169.254]', '[::ffff:a9fe:a9fe]', '[::169.254.169.254]', '[64:ff9b::169.254.169.254]', '[::ffff:0:169.254.169.254]', '[::100.100.100.200]', '[64:ff9b::100.100.100.200]']
-const resolving: Record<string, Array<{ address: string; family: number }> | 'fault'> = {
+const resolving: FixtureDnsTable = {
   'metadata-alias.fixture.test': [{ address: '169.254.169.254', family: 4 }],
   'mixed-alias.fixture.test': [{ address: '93.184.216.34', family: 4 }, { address: '100.100.100.200', family: 4 }],
   'mapped-alias.fixture.test': [{ address: '::ffff:a9fe:a9fe', family: 6 }],
   'empty-alias.fixture.test': [],
   'broken-alias.fixture.test': 'fault',
 }
-const resolver = join(scratch, 'fixture-dns.mjs')
-writeFileSync(
-  resolver,
-  `import dns from 'node:dns'
-import { syncBuiltinESMExports } from 'node:module'
-const table = ${JSON.stringify(resolving)}
-const answer = host => {
-  const entry = table[host]
-  if (entry === 'fault') throw Object.assign(new Error('fixture DNS fault'), { code: 'ENOTFOUND' })
-  return entry
-}
-const callbackLookup = dns.lookup
-dns.lookup = (host, options, callback) => {
-  const done = typeof options === 'function' ? options : callback
-  const all = typeof options === 'object' && options !== null && options.all === true
-  let entry
-  try { entry = answer(host) } catch (error) { return process.nextTick(() => done(error)) }
-  if (entry === undefined) return callbackLookup(host, options, callback)
-  if (all) return process.nextTick(() => done(null, entry))
-  if (entry.length === 0) return process.nextTick(() => done(Object.assign(new Error('no address'), { code: 'ENOTFOUND' })))
-  process.nextTick(() => done(null, entry[0].address, entry[0].family))
-}
-const promiseLookup = dns.promises.lookup
-dns.promises.lookup = async (host, options) => {
-  const entry = answer(host)
-  if (entry === undefined) return promiseLookup(host, options)
-  if (options && options.all) return entry
-  if (entry.length === 0) throw Object.assign(new Error('no address'), { code: 'ENOTFOUND' })
-  return entry[0]
-}
-syncBuiltinESMExports()
-`,
-)
+const resolver = writeFixtureDns(resolving, scratch)
 const loopback = mintLoopbackCertificate(scratch)
 const seen: string[] = []
 const standIn = Bun.serve({
