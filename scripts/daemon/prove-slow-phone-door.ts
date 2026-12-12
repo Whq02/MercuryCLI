@@ -1462,6 +1462,15 @@ try {
     typed('', words.at)
     check('no request goes through a closed address', words.tailscale.probes() === beforeAnswer + 1)
     {
+      for (const shape of ['stopped', 'signed-out', 'running'] as const) {
+        words.tailscale.become(shape)
+        const before = words.tailscale.calls()
+        const said = typed('off', words.at)
+        const calls = words.tailscale.asked().slice(before)
+        check(`off with no record and Tailscale ${shape} gives no extra step with one read`, said === 'The phone’s door is closed.' && JSON.stringify(calls) === '["serve status --json"]', JSON.stringify({ said, calls }))
+      }
+      const absentOff = typed('off', absent.at)
+      check('off with no record and no Tailscale asks for nothing', absentOff === 'The phone’s door is closed.', absentOff)
       const target = new URL(wordsAt).host
       const hostname = new URL(words.tailscale.address).hostname
       const exact = { TCP: { 443: { TerminateTLS: hostname, TCPForward: target } } }
@@ -1469,7 +1478,7 @@ try {
       put(exact)
       const reclaimed = typed('off', words.at)
       const twice = typed('off', words.at)
-      check('without an ownership record off takes the exact abandoned publication down once and says so', reclaimed.includes('earlier Mercury home') && reclaimed.includes('taken down') && !existsSync(words.tailscale.proxy) && twice.includes('No phone address is published'), `${reclaimed} / ${twice}`)
+      check('without an ownership record off takes the exact abandoned publication down once and says so', reclaimed.includes('earlier Mercury home') && reclaimed.includes('taken down') && !existsSync(words.tailscale.proxy) && twice === 'The phone’s door is closed.', `${reclaimed} / ${twice}`)
       const other = net.createServer(socket => socket.destroy())
       await new Promise<void>(ready => other.listen(wordsPort, '127.0.0.1', ready))
       try {
