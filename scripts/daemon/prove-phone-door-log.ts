@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 
+import { createHash } from 'node:crypto'
 import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -196,7 +197,7 @@ try {
     return transcript === undefined ? null : { transcript, workspace: scratch }
   }
   const watches = createWatches({ place, chatChanged: chat => void changed.push(chat.session), profile: id => (id === 1 ? profile : null), asksOf, folder }, lines)
-  const acts = createActs({ place: chat => (chat.session === SAID ? place(chat) : null), profile: id => (id === 1 ? profile : null) }, lines)
+  const acts = createActs({ place, profile: id => (id === 1 ? profile : null) }, lines, chat => watches.turn(chat))
   type Told = { frames: MachineFrame[]; refused: string[]; unsent: number; close: () => void; phone: Connection }
   const phone = (device: string): Told => {
     const closing: Array<() => void> = []
@@ -459,6 +460,58 @@ try {
     return read.ok ? [] : [faultText(read.fault)]
   })
   check('every ask and settlement, sent as a frame, is read by the wire\'s own reader', unreadAsks.length === 0, unreadAsks.join(' | '))
+
+  const actor = phone('actor')
+  const asOnce = (op: string): string => createHash('sha256').update(`actor\n${op}`).digest('hex')
+  const acted = (): string => `${j(sent.at(-1))} · ${j(actor.frames.at(-1))}`
+  const answeredWith = (request: Record<string, unknown>, op: string, receipt: Record<string, unknown>): boolean => j(sent.at(-1)) === j({ op: 'sessionControl', ...request }) && j(actor.frames.at(-1)) === j({ kind: 'receipt', op, receipt })
+  replies.push({ ok: true, op: 'sessionControl', outcome: 'applied', withdrawn: true, text: 'a line taken back' })
+  await acts.withdraw(actor.phone, { kind: 'withdraw', op: 'w-1', chat: ASKED, id: L2 })
+  check('a take-back goes to the session as the terminal\'s does and is answered with the words that came back', answeredWith({ action: 'withdraw-send', sessionId: ASKING, by: 'phone:actor', clientMessageId: L2 }, 'w-1', { to: 'withdraw', result: { withdrawn: true, text: 'a line taken back' } }), acted())
+  replies.push({ ok: true, op: 'sessionControl', outcome: 'refused', withdrawn: false, reason: 'taken', detail: 'the runner already took the line' })
+  await acts.withdraw(actor.phone, { kind: 'withdraw', op: 'w-2', chat: ASKED, id: L2 })
+  check('a take-back of a line a turn already took is answered taken', j(actor.frames.at(-1)) === j({ kind: 'receipt', op: 'w-2', receipt: { to: 'withdraw', result: { withdrawn: false, reason: 'taken' } } }), acted())
+
+  const asksBefore = sent.length
+  await acts.interrupt(actor.phone, { kind: 'interrupt', op: 'i-1', chat: ASKED, turn: T2 })
+  check('a stop that names a turn other than the one running stops nothing and sends the session nothing', sent.length === asksBefore && j(actor.frames.at(-1)) === j({ kind: 'receipt', op: 'i-1', receipt: { to: 'interrupt', result: { interrupted: false } } }), acted())
+  replies.push({ ok: true, op: 'sessionControl', outcome: 'applied', detail: 'interrupt concourse-w1' })
+  await acts.interrupt(actor.phone, { kind: 'interrupt', op: 'i-2', chat: ASKED, turn: T1 })
+  check('a stop that names the running turn goes to the session once, under an id made of the phone and its op, and is answered interrupted', answeredWith({ action: 'interrupt', sessionId: ASKING, by: 'phone:actor', clientOpId: asOnce('i-2') }, 'i-2', { to: 'interrupt', result: { interrupted: true } }), acted())
+
+  replies.push({ ok: true, op: 'sessionControl', outcome: 'applied', detail: 'allowed Write for concourse-w1' })
+  await acts.answer(actor.phone, { kind: 'answer', op: 'a-1', chat: ASKED, ask: 'ask-9' as LiveAsk['id'], answer: { outcome: 'allow' } })
+  check('an answer goes to the session\'s ask as the terminal\'s does, and the one that settles it is told taken', answeredWith({ action: 'answer-permission', sessionId: ASKING, by: 'phone:actor', requestId: 'ask-9', allow: true, answer: {}, clientOpId: asOnce('a-1') }, 'a-1', { to: 'answer', taken: true }), acted())
+  replies.push({ ok: true, op: 'sessionControl', outcome: 'refused', detail: 'unknown or already-answered permission request' })
+  await acts.answer(actor.phone, { kind: 'answer', op: 'a-2', chat: ASKED, ask: 'ask-9' as LiveAsk['id'], answer: { outcome: 'deny', message: 'not that file', stop: true } })
+  check('an answer that comes after the ask was settled is told not taken, and a refusal carries its words and its stop', answeredWith({ action: 'answer-permission', sessionId: ASKING, by: 'phone:actor', requestId: 'ask-9', allow: false, answer: { feedback: 'not that file', interrupt: true }, clientOpId: asOnce('a-2') }, 'a-2', { to: 'answer', taken: false }), acted())
+  const answersBefore = sent.length
+  await acts.answer(actor.phone, { kind: 'answer', op: 'a-3', chat: ASKED, ask: 'ask-9' as LiveAsk['id'], answer: { outcome: 'allow', rules: 'all of them' } as never })
+  check('an answer the session would not read is refused with the words, and nothing is sent', sent.length === answersBefore && actor.refused.length === 1 && actor.refused[0]!.startsWith('an answer Mercury does not take: rules'), `${j(actor.refused)} · ${sent.length - answersBefore} sent`)
+
+  replies.push({ ok: true, op: 'sessionControl', outcome: 'applied', detail: 'switched' })
+  await acts.setModel(actor.phone, { kind: 'set_model', op: 'm-1', chat: ASKED, model: 'claude-opus-4-8' })
+  const switchedNow = answeredWith({ action: 'set-model', sessionId: ASKING, by: 'phone:actor', model: 'claude-opus-4-8' }, 'm-1', { to: 'set_model', result: { model: 'claude-opus-4-8', at: 'now' } })
+  replies.push({ ok: true, op: 'sessionControl', outcome: 'queued', detail: 'claude-opus-4-8 applies when this turn ends' })
+  await acts.setModel(actor.phone, { kind: 'set_model', op: 'm-2', chat: ASKED, model: 'claude-opus-4-8' })
+  check('a model is set through the session\'s own switch: at once when it is idle, at the turn\'s end when it is at work', switchedNow && j(actor.frames.at(-1)) === j({ kind: 'receipt', op: 'm-2', receipt: { to: 'set_model', result: { model: 'claude-opus-4-8', at: 'turn_end' } } }), acted())
+  replies.push({ ok: true, op: 'sessionControl', outcome: 'refused', detail: 'no model is known as gpt-0' })
+  await acts.setModel(actor.phone, { kind: 'set_model', op: 'm-3', chat: ASKED, model: 'gpt-0' })
+  check('a model the session refuses is answered no such model', j(actor.frames.at(-1)) === j({ kind: 'receipt', op: 'm-3', receipt: { to: 'no_such_model' } }), acted())
+
+  const nowhere = `1.${P1}` as ChatId
+  const unlisted = sent.length
+  const stray = phone('stray')
+  await acts.withdraw(stray.phone, { kind: 'withdraw', op: 'n-1', chat: nowhere, id: L2 })
+  await acts.interrupt(stray.phone, { kind: 'interrupt', op: 'n-2', chat: nowhere, turn: T1 })
+  await acts.answer(stray.phone, { kind: 'answer', op: 'n-3', chat: nowhere, ask: 'ask-9' as LiveAsk['id'], answer: { outcome: 'allow' } })
+  await acts.setModel(stray.phone, { kind: 'set_model', op: 'n-4', chat: nowhere, model: 'claude-opus-4-8' })
+  check('each act on a chat that is not listed is refused as no such chat, and nothing is sent', sent.length === unlisted && j(stray.frames) === j(['n-1', 'n-2', 'n-3', 'n-4'].map(op => ({ kind: 'receipt', op, receipt: { to: 'refused', why: 'no_such_chat' } }))), j(stray.frames))
+  const unreadReceipts = [...actor.frames, ...stray.frames].flatMap(frame => {
+    const read = readJson(machineFrame, j(frame), 'frame')
+    return read.ok ? [] : [faultText(read.fault)]
+  })
+  check('every receipt, sent as a frame, is read by the wire\'s own reader', unreadReceipts.length === 0, unreadReceipts.join(' | '))
 
   standing.set(ASKING, [{ chat: ASKED, id: 'ask-7' as LiveAsk['id'], since: new Date(askedAt).toISOString(), expires: null, request: { kind: 'tool', tool_use_id: 'toolu_a', tool_name: 'Write', input: {} } }])
   watches.asks(asker, reading([{ id: 'ask-7', call: 'toolu_a' }]))
