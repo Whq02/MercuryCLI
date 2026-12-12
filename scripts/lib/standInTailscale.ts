@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { nodeBinPath } from './nodeBin.ts'
 
-export type TailscaleShape = 'running' | 'stopped' | 'signed-out' | 'approval' | 'other-login' | 'no-names' | 'consent' | 'busy' | 'silent' | 'wrong-answer'
+export type TailscaleShape = 'running' | 'stopped' | 'signed-out' | 'approval' | 'no-https' | 'other-login' | 'no-names' | 'consent' | 'busy' | 'silent' | 'wrong-answer'
 
 export type StandInPeer = 'none' | 'one' | 'two' | 'guest' | 'self' | 'tagged' | 'unreadable' | 'timeout' | 'rejoined'
 
@@ -67,6 +67,7 @@ else if (args.at(-1) === 'off') {
   fs.unlinkSync(path)
 }
 else if (!['serve --bg --https=443','serve --bg --tls-terminated-tcp=443'].includes(args.slice(0,3).join(' '))) process.exit(2)
+else if (shape === 'no-https') { console.error('HTTPS certificates are not enabled on this tailnet'); process.exit(1) }
 else if (shape === 'consent') { console.log('Serve is not enabled on your tailnet.\\nTo enable, visit:\\n\\n         ${CONSENT}\\n'); process.exit(1) }
 else if (args[2] === '--tls-terminated-tcp=443') {
   if (!args[3].startsWith('tcp://127.0.0.1:') || fs.existsSync(path+'.no-tcp')) process.exit(1)

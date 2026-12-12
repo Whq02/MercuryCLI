@@ -316,8 +316,12 @@ export function serveReach(door: Door, disconnected: () => void, port: number) {
           await run(serveCommand('web', address, local, 'publish'), 5000)
           if (await mapping(address, local) === 'web') return webRemains()
         }
-        const consent = /https:\/\/(?:login|console)\.tailscale\.com\/[^\s]+/.exec(`${result.stdout}\n${result.stderr}`)?.[0]
+        const message = `${result.stdout}\n${result.stderr}`
+        const consent = /https:\/\/(?:login|console)\.tailscale\.com\/[^\s]+/.exec(message)?.[0]
         if (consent) return { state: 'consent', consent }
+        if (/\bhttps(?: cert(?:ificate)?s?)? (?:is |are )?(?:disabled|off|not enabled)\b/i.test(message)) {
+          return { state: 'unavailable', reason: 'HTTPS certificates are off for this Tailscale network. On the DNS page of the Tailscale admin console, under HTTPS Certificates, select Enable HTTPS, then type /phone on again.' }
+        }
         return typeof published === 'object' ? published : { state: 'unavailable', reason: 'Tailscale did not publish the phone’s address: type /phone on again in a moment.' }
       }
       kind = 'tcp'

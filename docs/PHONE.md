@@ -125,6 +125,7 @@ sentence.
 | Tailscale is not signed in | Open the Tailscale app and sign in. |
 | This computer needs approval | Ask a Tailscale network administrator to approve this computer. |
 | Tailscale gives this computer no name your phone can reach | Turn on MagicDNS at <https://login.tailscale.com/admin/dns>. |
+| HTTPS certificates are off | On the DNS page of the Tailscale admin console, under **HTTPS Certificates**, select **Enable HTTPS**. |
 | Tailscale asks you to allow this computer to share a private web address | The page is open in your browser (or its link is shown); allow it there. |
 | Another service uses this computer's Tailscale address | Mercury leaves it alone and says what to stop if you want to use the address for your phone instead. |
 | Tailscale did not publish the phone's address | Wait a moment and type `/phone on` again. |

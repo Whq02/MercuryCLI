@@ -1511,6 +1511,7 @@ try {
       ['stopped', `${ABOUT} is not running on this computer. Open it and connect, ${AGAIN}`],
       ['signed-out', `${ABOUT} is not signed in on this computer. Open it and sign in, ${AGAIN}`],
       ['approval', `This computer is signed in to Tailscale and needs approval from a network administrator. Ask them to approve it, ${AGAIN}`],
+      ['no-https', `HTTPS certificates are off for this Tailscale network. On the DNS page of the Tailscale admin console, under HTTPS Certificates, select Enable HTTPS, ${AGAIN}`],
       ['no-names', `Tailscale is running, but it gives this computer no name your phone can reach. Turn on MagicDNS at https://login.tailscale.com/admin/dns, ${AGAIN}`],
       ['consent', `Tailscale asks you to allow this computer to share a private web address in your Tailscale network. The page is open in your browser: allow it there, ${AGAIN}`],
       ['busy', `Tailscale forwards ${words.tailscale.address} to 127.0.0.1:3000. Mercury left it alone. If you no longer need that service, run tailscale serve --https=443 off, then type /phone on.\nNothing was turned on.`],
