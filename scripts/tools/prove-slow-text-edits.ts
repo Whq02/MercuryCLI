@@ -55,5 +55,14 @@ function check(label: string, ok: boolean, detail = ''): void {
   check('relocation requires unique context in the original snapshot too', !!answer?.said.includes('stale-anchor') && disk(repeated) === shorter, answer?.said)
 }
 
+{
+  const blank = file('blank.txt', '\n')
+  const [, [same, tail]] = await toolVerdicts([
+    { calls: [{ name: 'Read', input: { file_path: blank, line_anchors: true } }] },
+    { calls: rounds => [1, 2].map(end => edit(blank, { hunks: [{ lines: `${rounds[0]![0]!.said.split('\t')[0]}-${end}#0000`, replace: 'x' }] })) },
+  ], settings)
+  check('both content anchors must name the addressed lines', !!same?.said.includes('stale line anchor') && !!tail?.said.includes('stale line anchor') && disk(blank) === '\n', `${same?.said} ${tail?.said}`)
+}
+
 console.log(`text edits: ${failures} failed`)
 process.exit(failures ? 1 : 0)

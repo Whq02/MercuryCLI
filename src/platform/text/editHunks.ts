@@ -93,7 +93,7 @@ export function planHunks(
         continue
       }
       range = { start: hashed.start.line, end: hashed.end.line }
-      refs = hashed.start.line === hashed.end.line ? [hashed.start] : [hashed.start, hashed.end]
+      refs = hashed.start === hashed.end ? [hashed.start] : [hashed.start, hashed.end]
     } else {
       range = parseHunkRange(h.lines)
     }
@@ -117,13 +117,12 @@ export function planHunks(
       refuse(i + 1, h.lines, `hunk ${i + 1}: insert with an empty body does nothing — drop the hunk`)
       continue
     }
-    if (content.endsWith('\n') && range.end === totalLines + 1) {
+    if (refs === null && content.endsWith('\n') && range.end === totalLines + 1) {
       if (range.start > totalLines) {
         refuse(i + 1, h.lines, `hunk ${i + 1}: line ${range.end} is the empty tail after the final newline, not a line — the file has ${totalLines} line(s); to add at the end, insert after line ${totalLines}`)
         continue
       }
       range = { start: range.start, end: totalLines }
-      if (refs !== null && refs.length === 2) refs = [refs[0]!]
     }
     let drifted = false
     if (refs) {
