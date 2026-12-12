@@ -226,7 +226,7 @@ try {
   }
   {
     console.log('a cell that is cut says what it had done')
-    const check = claim('runCellOnce in src/tools/engines/eval-kernels/kernelManager.ts adds nestedCallsLine to the result of every cell that did not end well or was run once more, the one whose kernel left while it was being interrupted among them, and the line names each run of the cell with the calls it made and the count of its reads by read_file')
+    const check = claim('runCellOnce in src/tools/engines/eval-kernels/kernelManager.ts adds nestedCallsLine to the result of every cell that did not end well, was run once more or made a call that failed, the one whose kernel left while it was being interrupted among them, and the line names each run of the cell with the calls it made and the count of its reads by read_file')
     const world = builtWorld()
     const [spun, held] = ['spun.txt', 'held.txt'].map(name => join(project, name))
     for (const path of [spun, held]) writeFileSync(path, 'old words\n')
@@ -261,6 +261,37 @@ try {
       'a cell whose kernel leaves after an edit, and that ends well when it is run once more, still says what each run did',
       ended !== undefined && !ended.refused && ended.said.startsWith('RUN-AGAIN-READ new words') && listedIn(ended.said) === `[note] nested calls (3, 0 failed): first attempt: 1 Edit ${mended} ok · and 1 read_file read; run once more: 1 read_file read`,
       `${listedIn(ended?.said) || 'no line of nested calls'} · the result: ${ended?.said.slice(0, 420)}`,
+    )
+
+    const absent = join(project, 'never-written.txt')
+    const [[caught]] = await toolVerdicts([{ calls: [{ name: 'Eval', input: { language: 'js', code: `{ try { await read_file(${JSON.stringify(absent)}) } catch { console.log('READ-FAILED-AND-WENT-ON') } }` } }] }], { cwd: project, argv: ['--sovereign'], world })
+    check(
+      'a cell that catches a read_file that failed, and ends well, still says that a call in it failed',
+      caught !== undefined && !caught.refused && caught.said.startsWith('READ-FAILED-AND-WENT-ON') && listedIn(caught.said) === '[note] nested calls (1, 1 failed): 1 read_file read, 1 failed' && caught.said.includes('[Bridge tools: 1 calls.]'),
+      `${listedIn(caught?.said) || 'no line of nested calls'} · the result: ${caught?.said.slice(0, 420)}`,
+    )
+
+    const clock = claim('onCellStarted in src/tools/eval/call.ts keeps one running clock a cell: when a cell is started once more the clock of its first run is stopped, where it went on ticking beside the new one and after the cell had ended')
+    const ranOnce = join(project, 'ran-once')
+    const twoRuns = `{ const fs = require('node:fs'); const again = fs.existsSync(${JSON.stringify(ranOnce)}); fs.writeFileSync(${JSON.stringify(ranOnce)}, 'ran'); await new Promise(resolve => setTimeout(resolve, 2200)); if (!again) process.exit(3); console.log('RAN-TWICE') }`
+    const told = await withFixtureRunner(
+      [{ kind: 'tool_use', id: 'cell-clock', name: 'Eval', input: { language: 'js', code: twoRuns }, whenSaid: 'CLOCK: run it.' }, { kind: 'text', text: 'CLOCK-DONE', whenBody: 'cell-clock' }, handoffTurn()],
+      async runner => {
+        await runner.prompt('CLOCK: run it.')
+        await runner.waitFor('the turn of the two runs ends', row => row.type === 'outcome', 60_000)
+        return {
+          seconds: runner.rows.filter(row => row.type === 'tool_update' && row.call_id === 'cell-clock' && typeof row.elapsed_s === 'number').map(row => Number(row.elapsed_s)),
+          said: String(runner.rows.find(row => row.type === 'tool_result' && row.call_id === 'cell-clock')?.output ?? ''),
+        }
+      },
+      { cwd: project, argv: ['--sovereign'], world },
+    )
+    const wentBack = told.seconds.filter((second, at) => at > 0 && second < told.seconds[at - 1]!).length
+    const longest = Math.max(0, ...told.seconds)
+    clock(
+      'a cell that is run once more has one running clock: it starts again with the second run, so the seconds it reports go back at most once and never count on from the first run to the end',
+      told.said.startsWith('RAN-TWICE') && told.seconds.length >= 3 && wentBack <= 1 && longest <= 3,
+      `each run lasts 2.2 s · the seconds reported, in order: ${told.seconds.join(', ')} · they went back ${wentBack} times and reached ${longest} · the result: ${told.said.slice(0, 200)}`,
     )
 
     const cut = await withFixtureRunner(

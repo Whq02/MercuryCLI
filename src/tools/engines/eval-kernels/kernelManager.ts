@@ -684,7 +684,7 @@ async function runCellOnceOf(
     annotations.push(...stateAfterFailure(input.language, cellError?.declared ?? [], cellError))
     annotations.push(...jsEnvironmentNotes(input.language, cellError))
   }
-  if (status !== 'ok' || attempts.length > 1 || attempt.calls.some(r => !r.ok)) listNestedCalls()
+  if (status !== 'ok' || attempts.length > 1 || attempt.readsFailed > 0 || attempt.calls.some(r => !r.ok)) listNestedCalls()
   return this.composeOutcome(status, stdout, stderr, displays, displaysDropped, resultRepr, cellError, annotations, runtimeMs, bridgeMs, entry, cellId, samples)
 }
 

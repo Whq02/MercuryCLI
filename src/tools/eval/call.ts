@@ -88,6 +88,7 @@ export const evalCall: ToolCall<EvalToolInput, EvalToolOutput, EvalToolProgress>
   }
   let runningTimer: ReturnType<typeof setInterval> | null = null
   const onCellStarted = ({ budgetMs }: { budgetMs: number | null }): void => {
+    if (runningTimer) stopInterval(runningTimer)
     const startedAt = Date.now()
     const tick = (): void =>
       emit({
