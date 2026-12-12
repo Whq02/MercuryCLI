@@ -4,7 +4,7 @@ import { subprocessEnv } from '../processes/subprocessEnv.js'
 import { writeSync } from 'node:fs'
 import { resolve, sep, win32 as pathWin32 } from 'node:path'
 
-import memoize from 'lodash-es/memoize.js'
+import { hostEnv } from '../environment/hostEnv.js'
 
 import { releaseLauncherAltHoldNow } from '../../screen/renderer/launcherAltHold.js'
 
@@ -108,7 +108,16 @@ function namedGitBash(): string | undefined {
   return named !== undefined && named !== '' && !pathExists(named) && pathExists(`${named}.exe`) ? `${named}.exe` : named
 }
 
-export const locateGitBash = memoize((): GitBashLocation => {
+export const installedGitBashes = memoizeWithLRU(
+  (): readonly string[] => gitBashCandidatePaths(findExecutableCandidates('git')).filter(pathExists),
+  () => {
+    const env = hostEnv()
+    return JSON.stringify([process.cwd(), env.PATH ?? env.Path, env.PATHEXT])
+  },
+  1,
+)
+
+export function locateGitBash(): GitBashLocation {
   const override = namedGitBash()
   if (override !== undefined && override !== '') {
     if (pathExists(override)) return { path: override }
@@ -120,18 +129,14 @@ export const locateGitBash = memoize((): GitBashLocation => {
     }
     process.exit(1)
   }
-  for (const candidate of gitBashCandidatePaths(findExecutableCandidates('git'))) {
-    if (pathExists(candidate)) return { path: candidate }
-  }
-  return { absent: true }
-})
+  const first = installedGitBashes()[0]
+  return first === undefined ? { absent: true } : { path: first }
+}
 
 export function pinnedGitBash(): string | null {
   const override = namedGitBash()
   return override !== undefined && override !== '' && pathExists(override) ? override : null
 }
-
-export const installedGitBashes = memoize((): string[] => gitBashCandidatePaths(findExecutableCandidates('git')).filter(pathExists))
 
 export const windowsPathToPosixPath = memoizeWithLRU(
   win32ToPosixPath,

@@ -60,7 +60,7 @@ function composeWindowsBashRoad(gitBash: GitBashLocation, shipped: ShippedBash |
 
 const installedBashHidden = (): boolean => roadProbe() === 'no-bash' || roadProbe() === 'pack'
 
-const locatedWindowsBash = memoize((): GitBashLocation => (installedBashHidden() ? { absent: true } : locateGitBash()))
+const locatedWindowsBash = (): GitBashLocation => installedBashHidden() ? { absent: true } : locateGitBash()
 
 function shellRecordDoor(): typeof import('./shellRecord.js') {
   return require('./shellRecord.js') as typeof import('./shellRecord.js')
@@ -269,7 +269,8 @@ export function engineMayServe(): boolean {
   return !(engine.engine === 'system' && engine.requested === 'system' && engine.arm !== 'default')
 }
 
-const firstWindowsBashRoad = memoize((): WindowsBashRoad => composeWindowsBashRoad(locatedWindowsBash(), shippedWindowsBash(), armedShellEngine()))
+const initialShellEngine = memoize(armedShellEngine)
+const firstWindowsBashRoad = (): WindowsBashRoad => composeWindowsBashRoad(locatedWindowsBash(), shippedWindowsBash(), initialShellEngine())
 
 function roadOfRecord(first: WindowsBashRoad, settled: ShellRecord | null, noneStarts = false): WindowsBashRoad {
   if (first.kind === 'engine' || first.kind === 'absent') return first
