@@ -17,6 +17,7 @@ mkdirSync(join(project, 'secret'), { recursive: true })
 writeFileSync(join(project, 'notes.txt'), 'alpha line\nbeta line\n')
 writeFileSync(join(project, 'secret', 'keys.txt'), 'SECRET-WORD\n')
 writeFileSync(join(project, 'huge.txt'), Array.from({ length: 5000 }, (_, line) => `huge ${line} ${'x'.repeat(80)}`).join('\n'))
+writeFileSync(join(project, 'rounded.txt'), 'a'.repeat(1_048_525))
 writeFileSync(join(project, 'long.txt'), Array.from({ length: 2500 }, (_, line) => `long line ${line} ${'y'.repeat(80)}`).join('\n'))
 const count = (text: string, needle: string): number => text.split(needle).length - 1
 
@@ -38,8 +39,9 @@ try {
       writeFileSync(join(project, 'notes.txt'), 'alpha line\nbeta changed\n')
       await turn(3, 'carry on')
       check('a file that changed on disk after it was read comes back as its changed lines', count(sent[2]!, 'beta changed') === 1, sent[2]!.slice(-600))
-      await turn(4, 'look at @huge.txt and @long.txt')
+      await turn(4, 'look at @huge.txt and @rounded.txt and @long.txt')
       check('a mentioned file over the size limit is dropped with words that say why and point to Read', /huge\.txt was mentioned, but it could not be read and was dropped from this turn: The file is [\d.]+KB, over the 256KB limit for a mentioned file/.test(sent[3]!) && !sent[3]!.includes('huge 1 '), sent[3]!.slice(-800))
+      check('a file that rounds to one megabyte is named in megabytes', sent[3]!.includes('rounded.txt was mentioned, but it could not be read and was dropped from this turn: The file is 1MB,'), sent[3]!.match(/rounded\.txt was mentioned.{0,120}/)?.[0])
       check('a mentioned file longer than one read is attached from its start, cut where the window fits, and says so', sent[3]!.includes('long line 0 ') && !sent[3]!.includes('long line 2499 ') && /long\.txt was too large — only its first \d+ lines are shown above/.test(sent[3]!), sent[3]!.slice(sent[3]!.lastIndexOf('long line') - 50, sent[3]!.lastIndexOf('long line') + 400))
     },
     { cwd: project, argv: ['--block-tools', 'Read(secret/**)'] },

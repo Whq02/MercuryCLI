@@ -11,8 +11,9 @@ export {
 export function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} bytes`
   const power = bytes < 1024 ** 2 ? 1 : bytes < 1024 ** 3 ? 2 : 3
-  const n = (bytes / 1024 ** power).toFixed(1).replace(/\.0$/, '')
-  return `${n}${['KB', 'MB', 'GB'][power - 1]}`
+  const n = Math.round(bytes * 10 / 1024 ** power) / 10
+  const carry = n === 1024 && power < 3
+  return `${carry ? 1 : n}${['KB', 'MB', 'GB'][carry ? power : power - 1]}`
 }
 
 
