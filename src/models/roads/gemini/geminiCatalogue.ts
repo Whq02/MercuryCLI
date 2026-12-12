@@ -22,7 +22,7 @@ import {
   type GeminiSourceKind,
 } from './geminiAccounts.js'
 import { fetchGeminiPlanRoster, GeminiPlanHttpError, geminiPlanTierWords, type GeminiPlanRoster } from './geminiPlanAccess.js'
-import { GEMINI_TIER_ROW, geminiRequestPin } from '../../facts/pins/geminiPins.js'
+import { GEMINI_TIER_ROW, geminiKeyRoute, geminiRequestPin } from '../../facts/pins/geminiPins.js'
 import { GEMINI_AI_PLAN_LABEL } from './geminiAiPlan.js'
 import { GEMINI_AI_PLAN_CONTEXT_TOKENS, GEMINI_AI_PLAN_MODELS, GEMINI_AI_PLAN_OUTPUT_TOKENS, geminiAiPlanModel } from './geminiAiPlanModels.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
@@ -350,7 +350,9 @@ export function geminiListedModel(
   const snapshot = getCachedGeminiCatalogue(account.kind, env)
   if (!snapshot || snapshot.models.length === 0) return undefined
   const id = model.trim().replace(/\[[^\]]*\]/g, '').toLowerCase()
-  return snapshot.models.find(m => m.id.toLowerCase() === id && !geminiMakesNoChat(m)) ?? (account.kind === 'plan' && geminiGeneration(id)[0] >= 4 ? geminiPlanEffortRow(id, undefined, env) : undefined)
+  const target = account.kind === 'api-key' ? geminiKeyRoute(id)?.id : undefined
+  const find = (name: string) => snapshot.models.find(m => m.id.toLowerCase() === name && !geminiMakesNoChat(m))
+  return (target ? find(target) : undefined) ?? find(id) ?? (account.kind === 'plan' && geminiGeneration(id)[0] >= 4 ? geminiPlanEffortRow(id, undefined, env) : undefined)
 }
 
 export function geminiContextWindowFor(

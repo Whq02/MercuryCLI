@@ -498,7 +498,8 @@ export async function* geminiCallModel(params: CallModelParams): CallModelStream
       }
     },
   }
-  for await (const item of compatChatCallModel(profile, params)) {
+  const effective = routed ? { ...params, options: { ...params.options, model } } : params
+  for await (const item of compatChatCallModel(profile, effective)) {
     if (kind === 'oauth' && item.type === 'assistant' && item.isApiErrorMessage && item.error === 'authentication_failed') {
       const refreshed = recovery === 'retried'
         ? ' The stored token was refreshed and the call retried once before this refusal.'

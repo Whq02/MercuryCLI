@@ -1,3 +1,4 @@
+import { geminiKeyRoute } from '../../facts/pins/geminiPins.js'
 import { getApiFetch, getProxyFetchOptions } from '../../../platform/network/proxy.js'
 import { COUNT_TIMEOUT_MS, CountAnswered, type DocumentCounter } from '../documentCount.js'
 import { compatDispatchModelId } from '../openaicompat/chat-call-model/lane.js'
@@ -9,8 +10,10 @@ export const countGeminiDocuments: DocumentCounter = async (model, documents, si
   if (files.length < documents.length) return { uncounted: 'Mercury asks Gemini to count a PDF alone' }
   const auth = await resolveGeminiRequestAuth({ signal })
   if (auth?.account.kind !== 'api-key' && auth?.account.kind !== 'oauth') return { uncounted: 'Gemini has no call that counts one for this sign-in' }
+  const id = compatDispatchModelId(model)
+  const effective = auth.account.kind === 'api-key' ? geminiKeyRoute(id)?.id ?? id : id
   asking()
-  const response = await getApiFetch()(`${auth.baseUrl}/models/${encodeURIComponent(compatDispatchModelId(model))}:countTokens`, {
+  const response = await getApiFetch()(`${auth.baseUrl}/models/${encodeURIComponent(effective)}:countTokens`, {
     method: 'POST',
     headers: { ...auth.headers, 'content-type': 'application/json' },
     body: JSON.stringify({ contents: [{ role: 'user', parts: files.map(data => ({ inlineData: { mimeType: 'application/pdf', data } })) }] }),

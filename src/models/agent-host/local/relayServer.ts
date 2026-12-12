@@ -22,6 +22,7 @@ import { runningBuildTree } from '../../../platform/product/artifactIdentity.js'
 import { getEmptyToolPermissionContext } from '../../../tools/kit/tool.js'
 import { MAX_SEARCH_USES, type NativeWebSearchRequest } from '../../../tools/engines/web-search/nativeSearchRequest.js'
 import type { CallModel } from '../../roads/callModelContract.js'
+import { geminiKeyRoute } from '../../facts/pins/geminiPins.js'
 import { countDocuments } from '../../roads/documentCount.js'
 import type { RequestFate, RequestGate } from '../../roads/requestGate.js'
 import type { CloudDoor } from '../../../crew/board/contracts.js'
@@ -309,10 +310,15 @@ export async function startModelRelay(policy: RelayPolicy, callModel: CallModel,
     let asked = false
     try {
       const body = await bodyOf(request, bodyLimitBytes)
-      const call = callOf(body)
+      let call = callOf(body)
       const build = runningBuildTree()
       if (call.build !== build) throw new Refusal(409, `The cloud runner runs Mercury build ${call.build ?? 'from source'} and this computer runs ${build ?? 'from source'}; mercury cloud agent installs this computer’s build on the runner.`)
       if (!policy.models.includes(call.options.model)) throw new Refusal(403, `${call.options.model} is outside this cloud runner’s models (${policy.models.join(', ')}); name it with --model or --also-model when starting the runner.`)
+      const route = geminiKeyRoute(call.options.model)
+      if (route) {
+        const { activeGeminiSource } = await import('../../roads/gemini/geminiAccounts.js')
+        if (activeGeminiSource()?.kind === 'api-key') call = { ...call, options: { ...call.options, model: route.id } }
+      }
       const quote = await quoted(call, Buffer.byteLength(body), signal, () => { asked = true })
       return { call, quote, hold: await place(call, quote, signal) }
     } catch (error) {
