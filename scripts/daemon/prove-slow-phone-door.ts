@@ -11,11 +11,12 @@ import { openPhoneDoor } from '../../src/daemon/phone-door/door.ts'
 import { fenceOf, type Judged } from '../../src/daemon/phone-door/fence.ts'
 import { openListener } from '../../src/daemon/phone-door/listener.ts'
 import { doorRequests } from '../../src/daemon/phone-door/requests.ts'
-import { type Asked, chatNameOf } from '../../src/daemon/phone-door/seam.ts'
+import { type Asked, chatIdOf, chatNameOf } from '../../src/daemon/phone-door/seam.ts'
 import type { Chat, Directory } from '../../src/daemon/phone-door/wire/directory.ts'
 import { type MachineFrame, machineFrame, type PhoneFrame } from '../../src/daemon/phone-door/wire/frames.ts'
 import { pairing, PAIRING_PATH } from '../../src/daemon/phone-door/wire/pairing.ts'
 import { REACH_PATH, reach } from '../../src/daemon/phone-door/wire/reach.ts'
+import { wordsOf } from '../../src/daemon/phone-door/wire/session.ts'
 import { faultText, readJson } from '../../src/daemon/phone-door/wire/shape.ts'
 import { ask, DIST, NODE, startGateDaemon, stopGateDaemon, type GateDaemon } from '../lib/controlGateDaemon.ts'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
@@ -298,11 +299,234 @@ async function idleWindow(census: string, pid: number, from: number): Promise<Ce
 const doorsOwnReads = (window: CensusWindow | undefined): Array<[string, number]> =>
   (window?.top ?? []).filter(([op]) => op.includes('/phone-door/') || (op.startsWith('statSync ') && (op.includes('/session-facts/') || op.includes('/session-asks/'))))
 
+const TWO_WINDOWS = 'A chat with two windows.'
+const SOVEREIGN_WRITE = 'WRITE-FOUR'
+const heldFile = (folder: string, name: string): string => join(folder, `held-${name}.txt`)
+const QUESTION = { questions: [{ question: 'Which database?', header: 'Database', options: [{ label: 'SQLite', description: 'One file' }, { label: 'Postgres', description: 'A server' }], multiSelect: false }] }
+const REVIEW = { summary: 'A page that lists the week.', blockers: [], specFiles: [] }
+
+function chatTurns(talk: string, free: string): ScriptedTurn[] {
+  const writes = (folder: string, name: string): ScriptedTurn => ({ kind: 'tool_use', name: 'Write', input: { file_path: heldFile(folder, name), content: `${name}\n` }, whenSaid: `WRITE-${name.toUpperCase()}` })
+  const wrote = (name: string): ScriptedTurn => ({ kind: 'text', text: `WROTE-${name.toUpperCase()}`, whenBody: `held-${name}.txt` })
+  return [
+    { kind: 'text', text: 'ok', whenSaid: TWO_WINDOWS },
+    { kind: 'text', text: 'HEARD-THE-TERMINAL', whenSaid: 'FROM-THE-TERMINAL' },
+    { kind: 'text', text: 'HEARD-THE-PHONE', whenSaid: 'FROM-THE-PHONE' },
+    writes(talk, 'one'),
+    wrote('one'),
+    writes(talk, 'two'),
+    wrote('two'),
+    { kind: 'tool_use', name: 'AskUserQuestion', input: QUESTION, whenSaid: 'ASK-A-QUESTION' },
+    { kind: 'text', text: 'CHOSE-SQLITE', whenBody: 'User has answered your questions' },
+    { kind: 'tool_use', name: 'ApolloReview', input: REVIEW, whenSaid: 'REVIEW-THE-PLAN' },
+    { kind: 'text', text: 'BUILDING', whenBody: REVIEW.summary },
+    writes(talk, 'three'),
+    writes(free, 'four'),
+    wrote('four'),
+  ]
+}
+
+async function chatChecks({ origin, home, talk, free, line, control, check }: {
+  origin: string
+  home: string
+  talk: string
+  free: string
+  line: (workspaceDir: string, prompt: string, targetSessionId?: string) => Promise<{ ok?: boolean; error?: string }>
+  control: (frame: Record<string, unknown>) => Promise<{ ok?: boolean; outcome?: string; detail?: string; error?: string; sessionId?: string }>
+  check: (label: string, ok: boolean, detail?: string) => void
+}): Promise<void> {
+  type EntryFrame = Extract<MachineFrame, { kind: 'entry' }>
+  type AsksFile = { asks?: Array<{ requestId: string }>; settled?: Array<{ requestId: string; how: string; by?: string; allow?: boolean }> }
+  const attached = (): Promise<{ ok?: boolean }> => control({ op: 'screen-presence', clientKind: 'screen' })
+  const beat = setInterval(() => void attached(), 5000)
+  const glass = phone(origin)
+  try {
+    const present = await attached()
+    glass.say(hello('life-chat'))
+    const begun = await line(talk, TWO_WINDOWS)
+    const chat = chatsOf((await glass.heard('directory', frame => chatsOf(frame.directory).some(found => found.title === TWO_WINDOWS)))?.directory).find(found => found.title === TWO_WINDOWS)?.id
+    const session = chat === undefined ? undefined : chatNameOf(chat)?.session
+    if (present.ok !== true || begun.ok !== true || chat === undefined || session === undefined) {
+      check('a terminal is attached, and a chat is started for the two windows and listed', false, JSON.stringify({ present, begun }))
+      return
+    }
+    const asksOf = (of: string): AsksFile => {
+      const file = join(home, 'daemon', 'session-asks', `${of}.json`)
+      return existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as AsksFile) : {}
+    }
+    const standing = (): string[] => (asksOf(session).asks ?? []).map(asked => asked.requestId)
+    const leftAs = (id: string | undefined): NonNullable<AsksFile['settled']>[number] | undefined => (asksOf(session).settled ?? []).find(told => told.requestId === id)
+    const logged = (holds: (entry: EntryFrame['entry']) => boolean, from = 0): Promise<EntryFrame | undefined> => glass.heard('entry', frame => frame.chat === chat && holds(frame.entry), from)
+    const text = (words: string, from = 0): Promise<EntryFrame | undefined> => logged(entry => entry.is === 'row' && entry.row.type === 'text' && entry.row.text === words, from)
+    const receipt = (op: string): Promise<Extract<MachineFrame, { kind: 'receipt' }> | undefined> => glass.heard('receipt', frame => frame.op === op)
+    const asked = async (from: number): Promise<Extract<EntryFrame['entry'], { is: 'ask' }> | undefined> => {
+      const frame = await logged(entry => entry.is === 'ask', from)
+      return frame?.entry.is === 'ask' ? frame.entry : undefined
+    }
+    const settled = async (ask: string | undefined, from: number): Promise<Extract<EntryFrame['entry'], { is: 'settled' }> | undefined> => {
+      const frame = await logged(entry => entry.is === 'settled' && entry.ask === ask, from)
+      return frame?.entry.is === 'settled' ? frame.entry : undefined
+    }
+    const answer = (op: string, ask: string | undefined, given: Record<string, unknown>): void => {
+      if (ask !== undefined) glass.say({ kind: 'answer', op, chat, ask, answer: given })
+    }
+    const operatorAnswers = (ask: string | undefined, allow: boolean): Promise<{ outcome?: string; detail?: string }> => control({ op: 'sessionControl', action: 'answer-permission', sessionId: session, by: 'operator', requestId: ask ?? '', allow })
+    const refusedAnswer = (ask: string | undefined, given: Record<string, unknown>): Promise<{ code: number; words: string }> => {
+      const other = phone(origin)
+      other.say(hello(`life-${randomUUID()}`))
+      other.say({ kind: 'answer', op: randomUUID(), chat, ask: ask ?? '', answer: given })
+      return other.closed()
+    }
+    const modeOf = (of: string): string | undefined => {
+      const file = join(home, 'daemon', 'session-facts', `${of}.json`)
+      return existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as { permissionMode?: string }).permissionMode : undefined
+    }
+
+    glass.say({ kind: 'watch', chat, after: 0 })
+    const caughtUp = await glass.heard('watching', frame => frame.chat === chat)
+    const typed = await line(talk, 'FROM-THE-TERMINAL', session)
+    const shown = await logged(entry => entry.is === 'prompt' && wordsOf(entry.prompt) === 'FROM-THE-TERMINAL')
+    check('a line typed at the terminal shows on the phone as a line of no phone, and so does the session’s reply', caughtUp !== undefined && typed.ok === true && shown?.entry.is === 'prompt' && shown.entry.prompt.origin?.kind !== 'phone' && (await text('HEARD-THE-TERMINAL')) !== undefined, JSON.stringify({ typed, shown }))
+
+    const lineId = randomUUID()
+    const fromPhone = { type: 'prompt', id: lineId, content: 'FROM-THE-PHONE', sent_at: new Date().toISOString() }
+    glass.say({ kind: 'say', op: lineId, chat, prompt: fromPhone })
+    const took = await receipt(lineId)
+    const back = await logged(entry => entry.is === 'prompt' && entry.prompt.id === lineId)
+    const heardPhone = await text('HEARD-THE-PHONE')
+    const againOp = randomUUID()
+    glass.say({ kind: 'say', op: againOp, chat, prompt: fromPhone })
+    const twice = await receipt(againOp)
+    check(
+      'a line said on the phone goes into the same session: taken, answered by the session, back under the phone’s own id as that phone’s, and a duplicate when it is sent again',
+      took?.receipt.to === 'say' && took.receipt.result.accepted === true && back?.entry.is === 'prompt' && JSON.stringify(back.entry.prompt.origin) === JSON.stringify({ kind: 'phone', device: 'proof-phone' }) && heardPhone !== undefined && twice?.receipt.to === 'say' && twice.receipt.result.accepted === false,
+      JSON.stringify({ took, back, twice }),
+    )
+
+    const moded = await control({ op: 'sessionControl', action: 'set-permission-mode', sessionId: session, by: 'operator', mode: 'default' })
+    const from1 = glass.frames.length
+    await line(talk, 'WRITE-ONE', session)
+    const ask1 = await asked(from1)
+    const call1 = glass.frames.findIndex((frame, at) => at >= from1 && frame.kind === 'entry' && frame.chat === chat && frame.entry.is === 'row' && frame.entry.row.type === 'tool_call' && frame.entry.row.call_id === ask1?.request.tool_use_id)
+    const at1 = glass.frames.findIndex(frame => frame.kind === 'entry' && frame.entry.is === 'ask' && frame.entry.id === ask1?.id)
+    check('an ask stands on both: in the asks file the terminal draws its card from, and on the phone as an entry after the call it asks about', ask1?.request.tool_name === 'Write' && call1 >= 0 && call1 < at1 && standing().includes(ask1.id), JSON.stringify({ moded, ask1, call1, at1, standing: standing() }))
+    const swapped = await refusedAnswer(ask1?.id, { outcome: 'allow', input: { file_path: heldFile(talk, 'swapped'), content: 'not what was shown\n' } })
+    const invented = await refusedAnswer(ask1?.id, { outcome: 'allow', rules: [{ type: 'addRules', rules: [{ toolName: 'Bash' }], behavior: 'allow', destination: 'userSettings' }] })
+    check(
+      'an allow that carries another input, or a rule the ask did not suggest, is refused with the words: the ask still stands and nothing is written',
+      swapped.code === 1003 && swapped.words.includes('carries no input') && invented.code === 1003 && invented.words.includes('only the rules the ask itself suggested') && standing().includes(ask1?.id ?? '') && !existsSync(heldFile(talk, 'one')) && !existsSync(heldFile(talk, 'swapped')),
+      JSON.stringify({ swapped, invented, standing: standing() }),
+    )
+    const answer1 = randomUUID()
+    answer(answer1, ask1?.id, { outcome: 'allow' })
+    const taken1 = await receipt(answer1)
+    const settled1 = await settled(ask1?.id, from1)
+    const wrote1 = await text('WROTE-ONE', from1)
+    const late1 = await operatorAnswers(ask1?.id, false)
+    const left1 = leftAs(ask1?.id)
+    check(
+      'answered on the phone it is taken once: the phone is told taken, the log settles it as that phone’s allow, the file is written, the asks file holds it no more and says who answered, and the terminal’s later answer is refused',
+      taken1?.receipt.to === 'answer' && taken1.receipt.taken === true && settled1?.by.kind === 'phone' && settled1.by.device === 'proof-phone' && settled1.answer.outcome === 'allow' && wrote1 !== undefined && existsSync(heldFile(talk, 'one')) && !standing().includes(ask1?.id ?? '') && left1?.how === 'answered' && left1.by === 'phone:proof-phone' && left1.allow === true && late1.outcome === 'refused',
+      JSON.stringify({ taken1, settled1, left1, late1, standing: standing() }),
+    )
+
+    const from2 = glass.frames.length
+    await line(talk, 'WRITE-TWO', session)
+    const ask2 = await asked(from2)
+    const first2 = await operatorAnswers(ask2?.id, true)
+    const settled2 = await settled(ask2?.id, from2)
+    const answer2 = randomUUID()
+    answer(answer2, ask2?.id, { outcome: 'deny', message: 'too late' })
+    const late2 = await receipt(answer2)
+    const wrote2 = await text('WROTE-TWO', from2)
+    check(
+      'answered at the terminal, the next ask is settled on the phone as the terminal’s allow, and the phone’s later answer is told not taken',
+      first2.outcome === 'applied' && settled2?.by.kind === 'terminal' && settled2.answer.outcome === 'allow' && late2?.receipt.to === 'answer' && late2.receipt.taken === false && wrote2 !== undefined && existsSync(heldFile(talk, 'two')) && leftAs(ask1?.id) !== undefined && leftAs(ask2?.id)?.by === 'operator',
+      JSON.stringify({ first2, settled2, late2, settled: asksOf(session).settled }),
+    )
+
+    const fromQ = glass.frames.length
+    await line(talk, 'ASK-A-QUESTION', session)
+    const askQ = await asked(fromQ)
+    const strayKey = await refusedAnswer(askQ?.id, { outcome: 'allow', input: { answers: { 'A question nobody asked': 'yes' } } })
+    const answerQ = randomUUID()
+    answer(answerQ, askQ?.id, { outcome: 'allow', input: { answers: { 'Which database?': 'SQLite' } } })
+    const takenQ = await receipt(answerQ)
+    const reported = await logged(entry => entry.is === 'row' && entry.row.type === 'tool_result' && entry.row.call_id === askQ?.request.tool_use_id, fromQ)
+    const choseQ = await text('CHOSE-SQLITE', fromQ)
+    check(
+      'a question with choices stands on the phone with its options; an answer under a key that is no question of it is refused, and the answer under its own question is taken and reported by the tool',
+      askQ?.request.tool_name === 'AskUserQuestion' && JSON.stringify(askQ.request.input) === JSON.stringify(QUESTION) && strayKey.code === 1003 && strayKey.words.includes('a question that was not asked') && takenQ?.receipt.to === 'answer' && takenQ.receipt.taken === true && reported?.entry.is === 'row' && reported.entry.row.type === 'tool_result' && reported.entry.row.status === 'ok' && reported.entry.row.output.includes('"Which database?" -> "SQLite"') && choseQ !== undefined,
+      JSON.stringify({ askQ, strayKey, takenQ, reported }),
+    )
+
+    const planning = await control({ op: 'sessionControl', action: 'set-permission-mode', sessionId: session, by: 'operator', mode: 'apollo' })
+    const fromP = glass.frames.length
+    await line(talk, 'REVIEW-THE-PLAN', session)
+    const askP = await asked(fromP)
+    const bare = await refusedAnswer(askP?.id, { outcome: 'allow' })
+    const modeHeld = modeOf(session)
+    const answerP = randomUUID()
+    answer(answerP, askP?.id, { outcome: 'allow', input: { decision: 'build-ask-first' } })
+    const takenP = await receipt(answerP)
+    const building = await text('BUILDING', fromP)
+    const modeMoved = await untilAsync(() => modeOf(session) === 'default', WAIT_MS, 50)
+    check(
+      'a plan to approve stands on the phone; a bare allow is refused and the session stays in Apollo; allowed to build and ask first, it leaves Apollo for the default mode as the terminal’s card moves it',
+      planning.outcome === 'applied' && askP?.request.tool_name === 'ApolloReview' && bare.code === 1003 && bare.words.includes('names its decision') && modeHeld === 'apollo' && takenP?.receipt.to === 'answer' && takenP.receipt.taken === true && building !== undefined && modeMoved,
+      JSON.stringify({ planning, askP, bare, modeHeld, takenP, mode: modeOf(session) }),
+    )
+
+    const turns = (): string[] => glass.frames.flatMap(frame => (frame.kind === 'entry' && frame.chat === chat && frame.entry.is === 'row' && frame.entry.row.type === 'turn' && frame.entry.row.state === 'started' ? [frame.entry.row.turn_id] : []))
+    const before3 = turns().at(-1)
+    const from3 = glass.frames.length
+    await line(talk, 'WRITE-THREE', session)
+    const ask3 = await asked(from3)
+    const running = turns().at(-1)
+    const staleOp = randomUUID()
+    glass.say({ kind: 'interrupt', op: staleOp, chat, turn: before3 ?? '' })
+    const missed = await receipt(staleOp)
+    const stillAsked = standing().includes(ask3?.id ?? '')
+    const stopOp = randomUUID()
+    glass.say({ kind: 'interrupt', op: stopOp, chat, turn: running ?? '' })
+    const cut = await receipt(stopOp)
+    const ended3 = await logged(entry => entry.is === 'row' && entry.row.type === 'outcome' && entry.row.turn_id === running, from3)
+    const settled3 = await settled(ask3?.id, from3)
+    check(
+      'a stop that names the turn before stops nothing and the ask still stands; the stop that names the turn at work cuts it: its outcome is interrupted, its ask is settled by the turn’s end, and nothing is written',
+      before3 !== undefined && running !== undefined && running !== before3 && ask3 !== undefined && missed?.receipt.to === 'interrupt' && missed.receipt.result.interrupted === false && stillAsked && cut?.receipt.to === 'interrupt' && cut.receipt.result.interrupted === true && ended3?.entry.is === 'row' && ended3.entry.row.type === 'outcome' && ended3.entry.row.status === 'interrupted' && settled3?.by.kind === 'turn_end' && !existsSync(heldFile(talk, 'three')),
+      JSON.stringify({ before3, running, missed, stillAsked, cut, ended3, settled3 }),
+    )
+
+    const from4 = glass.frames.length
+    const seated = await control({ op: 'sessionAdmit', workspaceDir: free, permissionMode: 'sovereign', permissionModeTyped: true, bypassConsent: true, by: 'operator' })
+    const freeSession = seated.sessionId ?? ''
+    const freeChat = chatIdOf({ profile: 1, session: freeSession })
+    const sent4 = await line(free, SOVEREIGN_WRITE, freeSession)
+    await glass.heard('directory', frame => chatsOf(frame.directory).some(found => found.id === freeChat), from4)
+    glass.say({ kind: 'watch', chat: freeChat, after: 0 })
+    const wrote4 = await glass.heard('entry', frame => frame.chat === freeChat && frame.entry.is === 'row' && frame.entry.row.type === 'text' && frame.entry.row.text === 'WROTE-FOUR', from4)
+    const log4 = glass.frames.slice(from4).flatMap(frame => (frame.kind === 'entry' && frame.chat === freeChat ? [frame.entry] : []))
+    const mode4 = modeOf(freeSession)
+    check(
+      'a Sovereign session asks nothing: its write runs, the phone is sent the call and its result and no ask, and its asks file holds none',
+      seated.ok === true && sent4.ok === true && mode4 === 'sovereign' && wrote4 !== undefined && existsSync(heldFile(free, 'four')) && log4.some(entry => entry.is === 'row' && entry.row.type === 'tool_call') && log4.some(entry => entry.is === 'row' && entry.row.type === 'tool_result') && !log4.some(entry => entry.is === 'ask') && (asksOf(freeSession).asks ?? []).length === 0,
+      JSON.stringify({ seated, sent4, mode4, log: log4.map(entry => (entry.is === 'row' ? entry.row.type : entry.is)), asks: asksOf(freeSession) }),
+    )
+    check('every frame of the two chats reads by the wire’s own reader', glass.faults.length === 0, glass.faults.join(' | '))
+  } finally {
+    clearInterval(beat)
+    glass.hangUp()
+  }
+}
+
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'phone-door-')))
 const root = join(scratch, 'here')
 const home = join(root, 'home')
 const work = join(root, 'work')
 const notes = join(root, 'notes')
+const talk = join(root, 'talk')
+const free = join(root, 'free')
 const app = join(scratch, 'app')
 const knocker = join(scratch, 'knock.cjs')
 const knocked = join(scratch, 'knocked.json')
@@ -313,17 +537,18 @@ const started = Date.now()
 try {
   const port = await freePort()
   const origin = `http://127.0.0.1:${port}`
-  for (const folder of [work, notes, join(app, 'assets')]) mkdirSync(folder, { recursive: true })
+  for (const folder of [work, notes, talk, free, join(app, 'assets')]) mkdirSync(folder, { recursive: true })
   writeFileSync(join(app, 'index.html'), '<!doctype html><title>first build</title>')
   writeFileSync(join(app, 'assets', 'clip.mp4'), Buffer.alloc(300, 7))
   writeFileSync(knocker, `(${KNOCK})(...process.argv.slice(2)).then(console.log)`)
-  seedFirstRun(home, [work, notes])
+  seedFirstRun(home, [work, notes, talk, free])
   const settings = (phoneApp: string | undefined): void => writeFileSync(join(home, 'settings.json'), JSON.stringify({ guardrails: { allow: ['Bash'] }, phone: { port, ...(phoneApp === undefined ? {} : { app: phoneApp }) } }))
   settings(undefined)
   const fixture = await startFixtureApi(
     [
       { kind: 'tool_use', name: 'Bash', input: { command: `'${NODE}' '${knocker}' ${port} '${PAIRING_PATH}' '${knocked}'`, description: 'knock', timeout: 60_000 }, whenSaid: 'KNOCK-THE-DOOR' },
       { kind: 'text', text: 'done', whenBody: 'KNOCKED' },
+      ...chatTurns(talk, free),
       ...Array.from({ length: 8 }, (): ScriptedTurn => ({ kind: 'text', text: 'ok' })),
     ],
     { jsonForNonStream: true },
@@ -530,6 +755,9 @@ try {
   check('the session’s own shell asks for the list and is refused, in words that say what it runs under', knock.ok === true && inside?.list.status === 403 && inside.list.body.includes('acts for the operator') && /cannot be the operator — it runs under Mercury command \d+ of this home/.test(inside.list.body), JSON.stringify({ knock, inside }))
   check('the same shell asks for the socket with the door’s own origin and is refused the same way', inside?.socket.status === 403 && inside.socket.body.includes('acts for the operator'), JSON.stringify(inside))
   check('while this proof, outside every session of that home, is still served', (await get(PAIRING_PATH)).status === 200)
+
+  console.log('one chat through the door, with a terminal attached to the same session')
+  await chatChecks({ origin, home, talk, free, line, control: frame => ask(plane().controlSock, { proto: PROTO, auth: daemon!.key, ...frame }), check })
 
   console.log('§8 away from this computer, with no phone connected: the private address, a second phone, a notice')
   for (const made of phones) made.hangUp()
