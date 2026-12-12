@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { z } from 'zod'
-import type { Answer, Asked, Door } from '../seam.ts'
+import type { Answer, Asked, Door, Via } from '../seam.ts'
 import { PAIRING_PATH, type DeviceId } from '../wire/pairing.ts'
 import { REACH_PATH } from '../wire/reach.ts'
 import { id, readJson, record, text } from '../wire/shape.ts'
@@ -8,7 +8,7 @@ import { serveReach } from './reach.ts'
 import { phoneFile } from './state.ts'
 import { subscription } from './webPush.ts'
 
-const COOKIE = '__Host-mercury-phone'
+const cookieName = (via: Via) => via === 'serve' ? '__Host-mercury-phone' : 'mercury-phone-local'
 const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 const hash = (value: string) => createHash('sha256').update(value).digest()
 const pairByCode = record({ device: id<DeviceId>(), code: text })
@@ -90,13 +90,13 @@ export function pairPhones(door: Door) {
     const secret = randomBytes(32).toString('base64url')
     saved.set([...saved.get(), { device: paired, ...who, pairedAt: new Date().toISOString(), digest: hash(secret).toString('hex') }])
     opening = null
-    return { status: 204, headers: { 'Set-Cookie': `${COOKIE}=${secret}; Path=/; Max-Age=31536000; Secure; HttpOnly; SameSite=Strict` } }
+    return { status: 204, headers: { 'Set-Cookie': `${cookieName(asked.via)}=${secret}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict${asked.via === 'serve' ? '; Secure' : ''}` } }
   })
 
   function authenticated(asked: Asked): Phone | Answer {
     const who = identity(asked)
     if (!who) return refused
-    const secret = asked.cookie(COOKIE)
+    const secret = asked.cookie(cookieName(asked.via))
     if (!secret) return missing()
     const digest = hash(secret)
     return saved.get().find(phone => phone.origin === who.origin && phone.login === who.login && timingSafeEqual(digest, Buffer.from(phone.digest, 'hex'))) ?? missing()

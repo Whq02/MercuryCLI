@@ -253,7 +253,7 @@ async function pairFirst(origin: string, setUp: string) {
   const response = await pair(code.toLowerCase())
   const set = response.headers.get('set-cookie') ?? ''
   const repeated = await pair(code)
-  check('the code is single-use and the persistent cookie stays with the host and out of scripts', response.status === 204 && set.startsWith('__Host-') && ['Secure','HttpOnly','SameSite=Strict','Path=/'].every(part => set.includes(part)) && repeated.status === 401 && (await repeated.json() as {pair?:string}).pair === 'closed')
+  check('the code is single-use and the persistent cookie stays with the host and out of scripts', response.status === 204 && set.startsWith('mercury-phone-local=') && !set.includes('Secure') && !set.includes('Domain=') && ['HttpOnly','SameSite=Strict','Path=/'].every(part => set.includes(part)) && repeated.status === 401 && (await repeated.json() as {pair?:string}).pair === 'closed')
   return set.split(';')[0]!
 }
 
@@ -286,10 +286,15 @@ async function awayChecks({origin,home,away,chat,session,setUp,act,check}: {
   await publishing
   check(`pairing reads back the private mapping within 2 s despite a pending serve-on (${ms} ms)`, waiting && verified && redeemed.status === 204 && ms < 2000)
   check('the owner with the code pairs through Serve once', invitation.get('address') === away.address && redeemed.status === 204 && (await remote('owner@example.test','100.64.0.2')).status === 401)
-  const cookie = redeemed.headers.get('set-cookie')?.split(';')[0] ?? ''
-  const headers = { Host:host,Origin:away.address,Cookie:cookie,'Tailscale-User-Login':'owner@example.test' }
+  const set = redeemed.headers.get('set-cookie') ?? ''
+  check('Serve keeps a host-only secure cookie', set.startsWith('__Host-mercury-phone=') && !set.includes('Domain=') && ['Secure', 'HttpOnly', 'SameSite=Strict', 'Path=/'].every(part => set.includes(part)))
+  const remoteCookie = set.split(';')[0]!
+  check('only the local name admits its cookie on loopback', (await fetch(origin + PAIRING_PATH, { headers: { Cookie: (cookie ?? '').replace('mercury-phone-local=', '__Host-mercury-phone=') } })).status === 401)
+  const headers = { Host:host,Origin:away.address,Cookie:remoteCookie,'Tailscale-User-Login':'owner@example.test' }
+  const wrongName = remoteCookie.replace('__Host-mercury-phone=', 'mercury-phone-local=')
+  check('only the Serve name admits its cookie over Serve', (await fetch(origin + PAIRING_PATH, { headers: { ...headers, Cookie: wrongName } })).status === 401)
   const paired = await fetch(origin + PAIRING_PATH,{headers})
-  check('a copied cookie names its device without storage and stays bound to Serve', paired.status === 200 && (await paired.json() as {device:string}).device === 'second' && (await fetch(origin + PAIRING_PATH,{headers:{Cookie:cookie}})).status === 401)
+  check('a copied cookie names its device without storage and stays bound to Serve', paired.status === 200 && (await paired.json() as {device:string}).device === 'second' && (await fetch(origin + PAIRING_PATH,{headers:{Cookie:remoteCookie}})).status === 401)
   const reached = readJson(reach, await (await fetch(origin + REACH_PATH, {headers})).text(), 'reach')
   check('the remote page is told only the verified secure origin', reached.ok && reached.value.addresses.join() === away.address)
   if (!existsSync(away.report + '.ready')) throw new Error('The push stand-in did not start')
@@ -297,7 +302,7 @@ async function awayChecks({origin,home,away,chat,session,setUp,act,check}: {
   const auth = randomBytes(16)
   const registration = { endpoint:'https://fixture.push.apple.com/test', keys:{p256dh:key.generateKeys().toString('base64url'),auth:auth.toString('base64url')} }
   const push = (method: string, body?: unknown) => fetch(origin + '/phone/push',{method,headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify(body)})
-  for (const method of ['POST', 'DELETE']) check(`notification ${method} requires the origin`, (await fetch(origin + '/phone/push', { method, headers: { Host:host, Cookie:cookie, 'Tailscale-User-Login':'owner@example.test' } })).status === 403)
+  for (const method of ['POST', 'DELETE']) check(`notification ${method} requires the origin`, (await fetch(origin + '/phone/push', { method, headers: { Host:host, Cookie:remoteCookie, 'Tailscale-User-Login':'owner@example.test' } })).status === 403)
   const applicationKey = (await (await push('GET')).json() as {key:string}).key
   check('an unrecognized endpoint is refused and an Apple subscription is accepted', (await push('POST',{...registration,endpoint:'https://example.invalid/test'})).status === 400 && (await push('POST',registration)).status === 204)
   const first = randomUUID()
