@@ -5,10 +5,13 @@ import { join } from 'node:path'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { withFrozenEnv } from '../../src/platform/environment/hostEnv.ts'
 import { runWithCwdOverride } from '../../src/platform/files/cwd.ts'
+import { dapLaneRecords } from '../../src/platform/health/readiness.ts'
+import { lldbDapInstallHint, netcoredbgInstallHint } from '../../src/integrations/debugger/client/probes.ts'
 import { compileDbRemedy, probeBuiltinClangd } from '../../src/integrations/lsp/clangdLane.ts'
 import { probeRuff } from '../../src/integrations/lsp/ruffLane.ts'
 
-const HINT = 'clangdInstallWords and compileDbRemedy in src/integrations/lsp/clangdLane.ts and ruffInstallWords in src/integrations/lsp/ruffLane.ts choose the words by process.platform'
+const LSP_HINT = 'clangdInstallWords and compileDbRemedy in src/integrations/lsp/clangdLane.ts and ruffInstallWords in src/integrations/lsp/ruffLane.ts choose the words by process.platform'
+const DAP_HINT = 'dapLaneRecords in src/platform/health/readiness.ts takes the debuggers\' words from lldbDapInstallHint and netcoredbgInstallHint in src/integrations/debugger/client/probes.ts, and names the darwin toolchain on macOS alone'
 const SYSTEMS = [
   {
     platform: 'win32',
@@ -41,10 +44,10 @@ const emptyPath = join(scratch, 'empty')
 const platform = Object.getOwnPropertyDescriptor(process, 'platform')!
 let failures = 0
 let checks = 0
-const check = (label: string, ok: boolean, detail: string): void => {
+const check = (label: string, ok: boolean, detail: string, hint: string): void => {
   checks++
   if (!ok) failures++
-  console.log(`[${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ` — the words: ${detail}; ${HINT}`}`)
+  console.log(`[${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ` — the words: ${detail}; ${hint}`}`)
 }
 
 try {
@@ -52,11 +55,19 @@ try {
   mkdirSync(emptyPath)
   for (const system of SYSTEMS) {
     Object.defineProperty(process, 'platform', { ...platform, value: system.platform })
-    const [clangd, ruff] = runWithCwdOverride(project, () => withFrozenEnv({ PATH: emptyPath }, () => [probeBuiltinClangd({ skipSystemFallbacks: true }).reason ?? '', probeRuff().reason ?? '']))
+    const [clangd, ruff, debuggers] = runWithCwdOverride(project, () => withFrozenEnv({ PATH: emptyPath }, () => [probeBuiltinClangd({ skipSystemFallbacks: true }).reason ?? '', probeRuff().reason ?? '', dapLaneRecords()] as const))
     const compileDb = compileDbRemedy({})
-    check(`${system.name}: a missing clangd is told ${system.clangd}, and nothing of another system`, clangd.includes(system.clangd) && !system.foreign.test(clangd), clangd)
-    check(`${system.name}: a missing ruff is told ${system.ruff}, and nothing of another system`, ruff.includes(system.ruff) && !system.foreign.test(ruff), ruff)
-    check(`${system.name}: a missing compile_commands.json is told cmake or ${system.compileDb}, and nothing of another system`, compileDb.includes(system.compileDb) && !system.foreign.test(compileDb), compileDb)
+    check(`${system.name}: a missing clangd is told ${system.clangd}, and nothing of another system`, clangd.includes(system.clangd) && !system.foreign.test(clangd), clangd, LSP_HINT)
+    check(`${system.name}: a missing ruff is told ${system.ruff}, and nothing of another system`, ruff.includes(system.ruff) && !system.foreign.test(ruff), ruff, LSP_HINT)
+    check(`${system.name}: a missing compile_commands.json is told cmake or ${system.compileDb}, and nothing of another system`, compileDb.includes(system.compileDb) && !system.foreign.test(compileDb), compileDb, LSP_HINT)
+    const lldb = debuggers.find(record => record.id === 'lane:dap:lldb')
+    const dotnet = debuggers.find(record => record.id === 'lane:dap:dotnet')
+    const lldbWords = lldb?.remedy ?? 'no lldb-dap row'
+    const dotnetWords = dotnet?.remedy ?? 'no netcoredbg row'
+    const lldbSaid = `${lldb?.detail ?? 'no lldb-dap row'} · source: ${lldb?.source ?? ''}`
+    check(`${system.name}: the readiness row for a missing lldb-dap is told the debugger probe's own words for ${system.name}, and nothing of another system`, lldbWords === lldbDapInstallHint(system.platform) && !system.foreign.test(lldbWords), lldbWords, DAP_HINT)
+    check(`${system.name}: the readiness row for a missing netcoredbg is told the debugger probe's own words for ${system.name}, and nothing of another system`, dotnetWords === netcoredbgInstallHint(system.platform) && !system.foreign.test(dotnetWords), dotnetWords, DAP_HINT)
+    check(`${system.name}: the readiness row for a missing lldb-dap names the darwin toolchain ${system.platform === 'darwin' ? 'it asked' : 'nowhere, since it is not asked here'}`, lldb !== undefined && (system.platform === 'darwin' ? lldb.detail.includes('the darwin toolchain resolver found none') && lldb.source.includes('xcrun') : !/darwin|xcrun/.test(lldbSaid)), lldbSaid, DAP_HINT)
   }
 } finally {
   Object.defineProperty(process, 'platform', platform)

@@ -9,7 +9,9 @@ import { desktopSnapshot } from '../../integrations/desktop/desktopSession.js'
 import {
   ELIXIR_DEBUG_ADAPTER_HINT,
   KOTLIN_DEBUG_ADAPTER_HINT,
+  lldbDapInstallHint,
   mercuryDapEnabled,
+  netcoredbgInstallHint,
   probeGdbDap,
   jsDebugSourceLabel,
   resolveJsDebugServer,
@@ -580,7 +582,7 @@ function cppLaneRecord(): ReadinessRecord {
   }
 }
 
-function dapLaneRecords(): ReadinessRecord[] {
+export function dapLaneRecords(): ReadinessRecord[] {
   const records: ReadinessRecord[] = []
   if (!mercuryDapEnabled()) {
     records.push({
@@ -651,6 +653,7 @@ function dapLaneRecords(): ReadinessRecord[] {
   }
 
   const lldb = resolveLldbDap()
+  const askedXcrun = process.platform === 'darwin'
   records.push(
     lldb !== null
       ? {
@@ -667,9 +670,9 @@ function dapLaneRecords(): ReadinessRecord[] {
           kind: 'lane',
           label: 'lldb-dap adapter',
           state: 'unavailable',
-          detail: 'no lldb-dap on PATH and the darwin toolchain resolver found none',
-          remedy: 'install the Xcode CommandLineTools (xcode-select --install) — they ship lldb-dap; older toolchains name it lldb-vscode',
-          source: 'shared lldb-dap resolver (PATH + xcrun)',
+          detail: askedXcrun ? 'no lldb-dap on PATH and the darwin toolchain resolver found none' : 'no lldb-dap on PATH',
+          remedy: lldbDapInstallHint(),
+          source: askedXcrun ? 'shared lldb-dap resolver (PATH + xcrun)' : 'shared lldb-dap resolver (PATH)',
           lastCheckedAt: Date.now(),
         },
   )
@@ -745,7 +748,7 @@ function dapLaneRecords(): ReadinessRecord[] {
       id: 'lane:dap:dotnet',
       label: 'netcoredbg adapter (.NET)',
       binary: 'netcoredbg',
-      remedy: 'brew install netcoredbg (or the Samsung/netcoredbg releases)',
+      remedy: netcoredbgInstallHint(),
     },
     {
       id: 'lane:dap:ruby',

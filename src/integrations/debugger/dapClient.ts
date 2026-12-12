@@ -47,6 +47,7 @@ export {
   gdbProbeFromMemo,
   KOTLIN_DEBUG_ADAPTER_HINT,
   lldbDapInstallHint,
+  netcoredbgInstallHint,
   probeGdbDap,
   resolveLldbDap,
 } from './client/probes.js'
