@@ -5,7 +5,7 @@ const statePath = process.argv[2]
 const plan = process.env.PROOF_BAR_PLAN ?? 'quiet'
 const text = process.env.PROOF_BAR_TEXT ?? ''
 const sendAfter = process.env.PROOF_BAR_SEND_AFTER ?? ''
-const [every, lag, burstMs] = (process.env.PROOF_BAR_BURST ?? '0:0:0').split(':').map(Number)
+const [every, lag, keyCount] = (process.env.PROOF_BAR_BURST ?? '0:0:0').split(':').map(Number)
 const state = { pid: process.pid, frame: { x: 500, y: 800, width: 440, height: 44 }, mark: { x: 700, y: 812 }, shown: false, private: false, keyAt: null }
 const keep = () => {
   writeFileSync(`${statePath}.tmp`, JSON.stringify(state))
@@ -13,7 +13,7 @@ const keep = () => {
 }
 const note = entry => appendFileSync(process.env.PROOF_BAR_LOG, `${JSON.stringify({ at: Date.now(), ...entry })}\n`)
 const send = (type, fields = {}) => {
-  note({ out: type, ...fields })
+  note({ out: type, ...fields, sentAt: Date.now() })
   process.stdout.write(`${JSON.stringify({ v: 2, type, ...fields })}\n`)
 }
 let typing = null
@@ -50,15 +50,16 @@ createInterface({ input: process.stdin }).on('line', row => {
   }
   if (frame.type === 'lines' && plan === 'burst' && !burst && frame.items.some(item => item.text.includes(sendAfter))) {
     burst = true
-    const end = Date.now() + burstMs
+    let remaining = keyCount
     const press = () => {
       const at = Date.now()
       state.keyAt = at
       keep()
       setTimeout(() => send('took', { at }), lag)
+      if (--remaining === 0) quiet()
     }
+    typing = setInterval(press, every)
     press()
-    typing = setInterval(() => (Date.now() >= end ? quiet() : press()), every)
   }
   if (frame.type === 'lines' && plan === 'add' && !sent && frame.items.some(item => item.text.includes(sendAfter))) {
     sent = true

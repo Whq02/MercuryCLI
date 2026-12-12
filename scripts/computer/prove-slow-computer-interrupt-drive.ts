@@ -55,7 +55,7 @@ const NOT_ADDED = 'Not added. Computer use goes on as before; /computerpilot add
 const SEEN = 'Computer Pilot is not shown in this session: Mercury could see it in its screenshots here.'
 const LINE = 'make the glass blue instead'
 
-interface BarEvent { at: number; started?: number; exited?: number; in?: string; out?: string; frame?: { type: string; items?: Array<{ mine: boolean; text: string }>; id?: number; applied?: boolean }; id?: number }
+interface BarEvent { at: number; sentAt?: number; started?: number; exited?: number; in?: string; out?: string; frame?: { type: string; items?: Array<{ mine: boolean; text: string }>; id?: number; applied?: boolean }; id?: number }
 
 function barLeg(tag: string, turns: Parameters<typeof startLeg>[1], answered: boolean, cwd = ROOT): Promise<Leg & { bar: string; barState: string }> {
   const barState = join(scratch, `${tag}-bar-state.json`)
@@ -205,6 +205,7 @@ if (process.platform === 'darwin') {
   }
   for (const [every, lag, ms] of [[40, 85, 1000], [40, 85, 4100], [120, 170, 1000], [120, 170, 4100]] as const) {
     const tag = `pilot-typing-${every}-${ms}`
+    const keyCount = Math.ceil(ms / every)
     const leg = await barLeg(tag, [
       { kind: 'tool_use', preText: 'Looking at the canvas.\n', name: 'Computer', input: { action: 'screenshot' } },
       { kind: 'tool_use', preText: 'Attempt one.\n', name: 'Computer', input: { action: 'click', x: 400, y: 200 } },
@@ -216,7 +217,7 @@ if (process.platform === 'darwin') {
     const res = await drive(driver, leg, size, [
       ...OPENING('move the layer'),
       { requireAwait: true, awaitText: 'Typed through.', awaitStableTicks: 2, data: '' },
-    ], 240, { ...barEnv(leg, 'burst'), PROOF_BAR_SEND_AFTER: 'Attempt two.', PROOF_BAR_BURST: `${every}:${lag}:${ms}` }, 'Typed through.').finally(() => road.stop())
+    ], 240, { ...barEnv(leg, 'burst'), PROOF_BAR_SEND_AFTER: 'Attempt two.', PROOF_BAR_BURST: `${every}:${lag}:${keyCount}` }, 'Typed through.').finally(() => road.stop())
     await endLeg(leg)
     const times = await road.times
     if (times.length > 0) roads.push(...times)
@@ -227,10 +228,10 @@ if (process.platform === 'darwin') {
     const done = parts.find(p => p.part.kind === 'tool-result' && p.part.callId === asked?.part.callId)
     const clicks = actLog(leg.log).filter(a => a.act === 'click').map(a => a.outcome)
     const typedFrom = took[0]?.at ?? Number.NaN
-    const lastReport = (took.at(-1)?.at ?? Number.NaN) + lag
-    const why = `${res.endReason} · ${took.length} keys every ${every} ms, reports ${lag} ms late · the act asked ${(asked?.at ?? Number.NaN) - typedFrom} ms into the typing, done ${(done?.at ?? Number.NaN) - lastReport} ms after the last report · clicks ${clicks.join(',')}`
+    const lastReport = took.at(-1)?.sentAt ?? Number.NaN
+    const why = `${res.endReason} · ${took.length}/${keyCount} keys every ${every} ms, reports ${lag} ms late · the act asked ${(asked?.at ?? Number.NaN) - typedFrom} ms into the typing, done ${(done?.at ?? Number.NaN) - lastReport} ms after the last report · clicks ${clicks.join(',')}`
     console.log(`  ${why}`)
-    check(`pilot: an act asked while he types into the bar for ${ms / 1000} s, a key every ${every} ms and each report ${lag} ms late, is done after the last report, never refused`, res.status === 0 && took.length >= Math.floor(ms / every) - 1 && asked !== undefined && asked.at > typedFrom && asked.at < (took.at(-1)?.at ?? Number.NaN) && done !== undefined && done.at >= lastReport && clicks.join(',') === 'done,done' && !joined(res.final).includes('the operator is typing'), why)
+    check(`pilot: an act asked while he types into the bar for ${ms / 1000} s, a key every ${every} ms and each report ${lag} ms late, is done after the last report, never refused`, res.status === 0 && took.length === keyCount && asked !== undefined && asked.at > typedFrom && asked.at < (took.at(-1)?.at ?? Number.NaN) && done !== undefined && done.at >= lastReport && clicks.join(',') === 'done,done' && !joined(res.final).includes('the operator is typing'), why)
   }
   {
     const sorted = [...roads].sort((a, b) => a - b)
