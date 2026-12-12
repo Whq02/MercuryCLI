@@ -1,0 +1,258 @@
+import * as React from 'react'
+import { daemonControlRpc, daemonDir } from '../../daemon/control/controlSocket.js'
+import type { PhoneDoorStateV1, PhoneReachLackV1 } from '../../daemon/control/protocol.js'
+import { pairedPhonesIn, rememberedPhoneReach, type PairedPhone } from '../../daemon/phone-door/away/index.ts'
+import { otherEndIsNamedHere, STAYS_CLOSED_HERE } from '../../daemon/phone-door/otherEnd.ts'
+import { doorPort, listensAt } from '../../daemon/phone-door/place.ts'
+import { doorFolderIn, readDoorRecord, writeDoorRecord } from '../../daemon/phone-door/record.ts'
+import { SESSION_VERBS } from '../../daemon/runner-wire/sessionVerbs.js'
+import { ensureOwnedDaemon } from '../../daemon/switchboard/ensureDaemon.js'
+import { errorMessage } from '../../platform/errors/errors.js'
+import { openBrowser } from '../../platform/host-os/browser.js'
+import { Box, Text, useInput } from '../../screen/themedRenderer.js'
+import { SessionMark } from '../../screen/widgets/assets.js'
+import { useMercuryTokens } from '../../screen/widgets/useMercuryTokens.js'
+import { useOpenEventGate } from '../../screen/widgets/useOpenEventGate.js'
+import type { LocalJSXCommandCall } from '../catalogue/command.js'
+
+const ANSWER_WITHIN_MS = 20_000
+const CLOSED = 'The phone’s door is closed.'
+const STAYS_UP = 'While the door is open and a phone is paired, Mercury’s daemon stays up after the last window closes.'
+const THE_WORDS = '/phone on lets your phone reach Mercury and opens the set-up page · /phone off turns it off · /phone pair shows a new pairing code · /phone unpair removes a phone'
+const NO_SUCH_WORD = `/phone alone says where things stand. ${THE_WORDS}.`
+const NO_DAEMON = 'The phone’s door needs Mercury’s daemon, and it did not start: /health says why.'
+const LEFT_OFF = 'Nothing was turned on: the phone’s door stays off.'
+const AGAIN = 'then type /phone on again.'
+const ABOUT_TAILSCALE = 'Tailscale, the free app that links your phone and this computer privately,'
+const GET_TAILSCALE = 'https://tailscale.com/download'
+const MAGIC_DNS = 'https://login.tailscale.com/admin/dns'
+const ASK_FIRST = Symbol('ask first')
+
+type DoorAsk = { do: 'open'; agreed: boolean } | { do: 'close' | 'state' | 'pair' } | { do: 'unpair'; device: string }
+
+const doorFolder = (): string => doorFolderIn(daemonDir())
+const asked = (what: DoorAsk) => daemonControlRpc({ op: SESSION_VERBS.phoneDoor.daemon.op, ...what }, { timeoutMs: ANSWER_WITHIN_MS })
+
+async function askTheDoor(what: DoorAsk): Promise<Awaited<ReturnType<typeof asked>>> {
+  const reply = await asked(what)
+  if (reply.ok || reply.code !== 'ENOCONN' || what.do === 'close' || what.do === 'state') return reply
+  return (await ensureOwnedDaemon()) ? asked(what) : { ok: false, code: 'ENOCONN', error: NO_DAEMON }
+}
+
+export function closedWords(door: Extract<PhoneDoorStateV1, { state: 'closed' }>): string {
+  const stopped = door.stopped ?? []
+  const unanswered = door.unanswered ?? []
+  const named = stopped.map(title => `“${title}”`).join(', ')
+  const unknown = unanswered.map(title => `“${title}”`).join(', ')
+  return [
+    CLOSED,
+    ...(stopped.length === 1 ? [`Stopped one chat that still had work running and no window open on its project: ${named}. What it had done is kept; open it to go on.`] : []),
+    ...(stopped.length > 1 ? [`Stopped ${stopped.length} chats that still had work running and no window open on their projects: ${named}. What each had done is kept; open one to go on.`] : []),
+    ...(unanswered.length === 1 ? [`Stopped one chat without knowing whether work was running in it, because its session did not answer in time: ${unknown}. What it had done is kept; open it to go on.`] : []),
+    ...(unanswered.length > 1 ? [`Stopped ${unanswered.length} chats without knowing whether work was running in them, because their sessions did not answer in time: ${unknown}. What each had done is kept; open one to go on.`] : []),
+    ...(door.heldElsewhere === undefined
+      ? []
+      : [`An earlier Mercury daemon of this home holds ${door.heldElsewhere === 1 ? 'one more chat' : `${door.heldElsewhere} more chats`} for the phone and lets ${door.heldElsewhere === 1 ? 'it' : 'them'} go within moments: one with work running is stopped, unless a window is open on its project.`]),
+    ...(door.leftBehind ?? []),
+  ].join('\n')
+}
+
+export function unreachableWords(lack: PhoneReachLackV1, shown: boolean): string {
+  switch (lack.lacks) {
+    case 'consent':
+      return shown
+        ? `Tailscale asks you to allow this computer to share a private web address in your Tailscale network. The page is open in your browser: allow it there, ${AGAIN}\nNothing was turned on.`
+        : `Tailscale asks you to allow this computer to share a private web address in your Tailscale network: open ${lack.link} to allow it, ${AGAIN}\nNothing was turned on.`
+    case 'app':
+      return `Your phone reaches Mercury through Tailscale, a free app that links your phone and this computer privately, and it is not on this computer. Get it at ${GET_TAILSCALE} for this computer and for your phone, sign in on both, ${AGAIN}\nNothing was turned on.`
+    case 'running':
+      return `${ABOUT_TAILSCALE} is not running on this computer. Open it and connect, ${AGAIN}\nNothing was turned on.`
+    case 'sign-in':
+      return `${ABOUT_TAILSCALE} is not signed in on this computer. Open it and sign in, ${AGAIN}\nNothing was turned on.`
+    case 'names':
+      return `Tailscale is running, but it gives this computer no name your phone can reach. Turn on MagicDNS at ${MAGIC_DNS}, ${AGAIN}\nNothing was turned on.`
+    case 'busy':
+    case 'fenced':
+      return `${lack.why}\nNothing was turned on.`
+    case 'unpublished':
+      return `${lack.why}\nNothing was turned on: type /phone on again in a moment.`
+  }
+}
+
+export function codeWords(setUp: string, now: number = Date.now()): string {
+  const opening = new URLSearchParams(new URL(setUp).hash.slice(1))
+  const code = opening.get('pair') ?? ''
+  const expires = Date.parse(opening.get('expires') ?? '')
+  if (code === '' || Number.isNaN(expires)) return ''
+  const minutes = Math.max(1, Math.round((expires - now) / 60_000))
+  return `Pairing code: ${code.match(/.{1,4}/g)!.join(' ')} — it works once, for the next ${minutes === 1 ? 'minute' : `${minutes} minutes`}.`
+}
+
+async function setUpWords(setUp: string, opened: string): Promise<string> {
+  const shown = await openBrowser(setUp)
+  return [shown ? opened : `Open this link in a browser on this computer to pair a phone: ${setUp}`, codeWords(setUp)].filter(line => line !== '').join('\n')
+}
+
+const when = (at: string): string => new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+const phonesWords = (phones: readonly PairedPhone[]): string =>
+  phones.length === 0 ? 'No phone is paired.' : `Paired: ${phones.map(phone => `${phone.device} (since ${when(phone.pairedAt)})`).join(', ')}.`
+
+async function standing(): Promise<string> {
+  const folder = doorFolder()
+  const record = readDoorRecord(folder)
+  const reach = rememberedPhoneReach(folder)
+  const reply = await asked({ do: 'state' })
+  const open = reply.ok && reply.door.state === 'open'
+  const where =
+    open && reach !== null
+      ? `The phone’s door is on: your phone can reach Mercury at ${reach}.`
+      : open
+        ? 'The phone’s door is open on this computer but has no Tailscale address, so no phone can reach it: type /phone on.'
+        : record?.on === true
+          ? 'The phone’s door is on, but Mercury’s daemon is not running, so no phone can reach it now; it opens again when the daemon starts.'
+          : 'The phone’s door is off: no phone can reach Mercury.'
+  return [where, phonesWords(pairedPhonesIn(folder)), `${THE_WORDS}.`].join('\n')
+}
+
+async function turnedOn(agreed: boolean): Promise<string | typeof ASK_FIRST> {
+  if (!agreed && readDoorRecord(doorFolder())?.agreedAt == null) return ASK_FIRST
+  const reply = await askTheDoor({ do: 'open', agreed })
+  if (!reply.ok) return reply.error
+  if (reply.door.state === 'closed') {
+    const lack = reply.door.unreachable
+    if (lack === undefined) return closedWords(reply.door)
+    const shown = lack.lacks === 'consent' && (await openBrowser(lack.link))
+    return [unreachableWords(lack, shown), ...(reply.door.leftBehind ?? [])].join('\n')
+  }
+  const door = reply.door
+  return [
+    `Your phone can reach Mercury now at ${door.reach}, a private address that only devices signed in to your Tailscale can open.`,
+    ...(door.setUp === undefined ? [] : [await setUpWords(door.setUp, 'The set-up page is open in your browser: follow it on your phone to pair it.')]),
+    ...(door.appTakenAt === null ? [] : [`It serves the phone app as it was at ${new Date(door.appTakenAt).toLocaleTimeString()}; type /phone on again after you rebuild the app.`]),
+    STAYS_UP,
+  ].join('\n')
+}
+
+async function turnedOff(): Promise<string> {
+  const reply = await askTheDoor({ do: 'close' })
+  if (reply.ok) return reply.door.state === 'closed' ? closedWords(reply.door) : CLOSED
+  return reply.code === 'ENOCONN' || reply.code === 'ETIMEOUT' ? offWithoutTheDaemon(reply.error) : reply.error
+}
+
+async function paired(): Promise<string> {
+  if (readDoorRecord(doorFolder())?.on !== true) return 'The phone’s door is off: type /phone on first.'
+  const reply = await askTheDoor({ do: 'pair' })
+  if (!reply.ok) return reply.error
+  if (reply.door.state !== 'open' || reply.door.setUp === undefined) return 'The phone’s door is off: type /phone on first.'
+  return `A new pairing code is ready, and the one before no longer works.\n${await setUpWords(reply.door.setUp, 'The set-up page is open in your browser: follow it on your phone.')}`
+}
+
+async function unpaired(device: string): Promise<string> {
+  const phones = pairedPhonesIn(doorFolder())
+  if (device === '') return phones.length === 0 ? 'No phone is paired.' : `${phonesWords(phones)}\nType /phone unpair and a phone’s name to remove it, as in /phone unpair ${phones[0]!.device}.`
+  if (!phones.some(phone => phone.device === device)) return `No phone named “${device}” is paired. ${phonesWords(phones)}`
+  const reply = await askTheDoor({ do: 'unpair', device })
+  if (!reply.ok) return reply.error
+  if ((reply.result as { removed?: unknown } | undefined)?.removed !== true) return `No phone named “${device}” is paired. ${phonesWords(pairedPhonesIn(doorFolder()))}`
+  return reply.door.state === 'open'
+    ? `Unpaired ${device}: it can no longer reach Mercury, and a connection it had open is closed now.`
+    : `Unpaired ${device}: it can no longer reach Mercury.`
+}
+
+function reachLeftFor(folder: string): string {
+  try {
+    const address = rememberedPhoneReach(folder)
+    return address === null ? '' : `\nIts Tailscale address ${address} will be checked when Mercury’s daemon next starts.`
+  } catch (error) {
+    return `\nWhether the door still has a Tailscale address could not be read (${errorMessage(error)}): it will be checked when Mercury’s daemon next starts.`
+  }
+}
+
+async function offWithoutTheDaemon(why: string): Promise<string> {
+  const folder = doorFolder()
+  try {
+    if (readDoorRecord(folder)?.on === true) writeDoorRecord(folder, { on: false })
+  } catch (error) {
+    return `Mercury’s daemon did not answer (${why}), and the door could not be turned off in its record (${errorMessage(error)}): it may open again when the daemon next starts. Type /phone off again.`
+  }
+  const port = doorPort()
+  const reach = reachLeftFor(folder)
+  if (!(await listensAt(port))) return `${CLOSED}${reach}`
+  return `The phone’s door is turned off and stays closed when Mercury’s daemon next starts, but that daemon did not answer (${why}) and something still listens on port ${port}: /health says why.${reach}`
+}
+
+export async function phoneAnswer(rawArg: string, agreed = false): Promise<string | typeof ASK_FIRST> {
+  const [word = '', ...rest] = rawArg.trim().split(/\s+/)
+  if (!otherEndIsNamedHere()) return STAYS_CLOSED_HERE
+  switch (word.toLowerCase()) {
+    case '':
+      return standing()
+    case 'on':
+      return turnedOn(agreed)
+    case 'off':
+      return turnedOff()
+    case 'pair':
+      return paired()
+    case 'unpair':
+      return unpaired(rest.join(' '))
+    default:
+      return NO_SUCH_WORD
+  }
+}
+
+function TurnOnFirst({ onAnswer }: { onAnswer: (yes: boolean) => void }): React.ReactNode {
+  const t = useMercuryTokens()
+  const pastBuffer = useOpenEventGate()
+  const [turning, setTurning] = React.useState(false)
+  useInput((input, key) => {
+    if (turning) return
+    if (key.escape || input === 'n' || input === 'N') {
+      onAnswer(false)
+      return
+    }
+    if (!pastBuffer()) return
+    if (key.return || input === 'y' || input === 'Y') {
+      setTurning(true)
+      onAnswer(true)
+    }
+  })
+  return (
+    <Box flexDirection="column" borderStyle="round" borderColor={t.warning} paddingX={1} marginTop={1}>
+      <Text>
+        <SessionMark />{' '}
+        <Text bold color={t.textPrimary}>
+          Let your phone reach Mercury?
+        </Text>
+      </Text>
+      <Text color={t.textSecondary}>
+        This turns on a private https address for this computer in your Tailscale network and points it at Mercury, so a phone you pair can reach your sessions from anywhere. Only devices signed in to your Tailscale can open it.
+      </Text>
+      <Text color={t.textMuted}>The address’s name, this computer’s name in Tailscale ending in .ts.net, will be listed in public certificate records, as the name of every https address is.</Text>
+      {turning ? (
+        <Text color={t.textMuted}>Turning it on…</Text>
+      ) : (
+        <Text>
+          <Text color={t.success}>[y]</Text> <Text color={t.textSecondary}>turn on</Text>
+          <Text color={t.textMuted}> · ↵ turn on</Text>
+          {'   '}
+          <Text color={t.failure}>[n]</Text> <Text color={t.textSecondary}>leave it off</Text>
+          <Text color={t.textMuted}> · esc leave it off</Text>
+        </Text>
+      )}
+    </Box>
+  )
+}
+
+export async function afterTheCard(rawArg: string, yes: boolean): Promise<string> {
+  const answered = yes ? await phoneAnswer(rawArg, true) : LEFT_OFF
+  return answered === ASK_FIRST ? LEFT_OFF : answered
+}
+
+export const call: LocalJSXCommandCall = async (onDone, _context, rawArg) => {
+  const said = await phoneAnswer(rawArg)
+  if (said !== ASK_FIRST) {
+    onDone(said)
+    return null
+  }
+  return <TurnOnFirst onAnswer={yes => void afterTheCard(rawArg, yes).then(answered => onDone(answered))} />
+}

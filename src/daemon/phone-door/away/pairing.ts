@@ -22,13 +22,28 @@ const phones = z.array(z.object({
 }))
 
 type Phone = z.infer<typeof phones>[number]
+export type PairedPhone = { readonly device: DeviceId; readonly pairedAt: string; readonly by: 'code' | 'tailscale' }
+const listed = ({ device, pairedAt, login }: Phone): PairedPhone => ({ device, pairedAt, by: login === null ? 'code' : 'tailscale' })
+const phonesIn = (folder: string) => phoneFile(folder, 'phones.json', value => phones.parse(value), [])
+
+export function pairedPhonesIn(folder: string): readonly PairedPhone[] {
+  return phonesIn(folder).get().map(listed)
+}
+
+export function unpairIn(folder: string, device: string): boolean {
+  const saved = phonesIn(folder)
+  const kept = saved.get().filter(phone => phone.device !== device)
+  if (kept.length === saved.get().length) return false
+  saved.set(kept)
+  return true
+}
 type Identity = Pick<Phone, 'origin' | 'login'>
 type Opening = { expires: number; digest: Buffer; wrong: number }
 const refused: Answer = { status: 403 }
 const challenge = (pair: 'code' | 'closed'): Answer => ({ status: 401, json: { pair } })
 
 export function pairPhones(door: Door) {
-  const saved = phoneFile(door.folder, 'phones.json', value => phones.parse(value), [])
+  const saved = phonesIn(door.folder)
   door.paired(saved.get().length)
   const serving = serveReach(door, () => {
     for (const phone of saved.get()) if (phone.origin !== door.localOrigin) door.cut(phone.device)
@@ -115,7 +130,7 @@ export function pairPhones(door: Door) {
     if (asked.via === 'local') addresses.push(door.localOrigin)
     return { status: 200, json: { addresses } }
   })
-  door.operatorAct('phones', () => ({ phones: saved.get().map(({ device, pairedAt, login }) => ({ device, pairedAt, by: login === null ? 'code' : 'tailscale' })) }))
+  door.operatorAct('phones', () => ({ phones: saved.get().map(listed) }))
   door.operatorAct('unpair', ({ device }) => {
     const found = saved.get().find(phone => phone.device === device)
     if (!found) return { removed: false }

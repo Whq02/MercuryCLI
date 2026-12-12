@@ -26,6 +26,7 @@ import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
 import { startFixtureApi, type ScriptedTurn } from '../lib/fixtureApi.ts'
 import { nextBuild } from '../lib/nextBuild.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
+import { type StandInTailscale, standInTailscale, type TailscaleShape } from '../lib/standInTailscale.ts'
 import { untilAsync } from '../lib/untilAsync.ts'
 
 const HINT = 'the phone’s door is src/daemon/phone-door/: the listener, the judge of each connection (fence.ts over controlGate.ts standingOfPeer), the requests, the machine and the directory; the daemon keeps it in src/daemon/run/phoneDoor.ts, and /phone reaches it through the verb phone-door'
@@ -48,9 +49,9 @@ const DOOR_CUT_LINE = '[Request cut off during tool use: the phone’s door clos
 const UNPAIRED_NOT_ANSWERED = 'Cut off: the phone was unpaired before this was answered. It did not run; ask again if you still want it.'
 const NO_CLIENT = 'no operator client is attached'
 const SEATS_OF_A_SEEDED_HOME = 5
-const PHONE_COMMAND = join(import.meta.dir, '..', '..', 'src', 'commands', 'phone', 'phone.ts')
+const PHONE_COMMAND = join(import.meta.dir, '..', '..', 'src', 'commands', 'phone', 'phone.tsx')
 const NOT_NAMED_HERE = 'The phone’s door stays closed on Windows for now: Mercury cannot yet tell there which program is on the other end of a connection.'
-const LEFT_OUT_WHERE_IT_STAYS_CLOSED = 'the door stays closed on this system, so everything that needs it open is left out: the judge of a connection (§0), pairing (§2), the app’s files and the list (§3), who may ask (§4), chats, asks and lines through the door (§5, §6, §14 to §16), the fence (§7), the away road (§8), the door going with the plane (§9, §10), on and off (§11, §12) and the idle census (§13)'
+const LEFT_OUT_WHERE_IT_STAYS_CLOSED = 'the door stays closed on this system, so everything that needs it open is left out: the judge of a connection (§0), the words /phone answers to (§0b), pairing (§2), the app’s files and the list (§3), who may ask (§4), chats, asks and lines through the door (§5, §6, §14 to §16), the fence (§7), the away road (§8), the door going with the plane (§9, §10), on and off (§11, §12) and the idle census (§13)'
 
 const KNOCK = `async (port, pairingPath, out) => {
 const fs = require('node:fs'), http = require('node:http')
@@ -255,36 +256,9 @@ const alive = (pid: number): boolean => {
 }
 
 function awayFixtures(scratch: string) {
-  const proxy = join(scratch, 'serve.json')
   const report = join(scratch, 'push.json')
   const push = join(scratch, 'push.mjs')
-  const address = 'https://example.tail0000.ts.net'
-  const install = join(scratch, 'tailscale')
-  writeFileSync(install, `#!/usr/bin/env node
-const fs = require('node:fs')
-const path = ${JSON.stringify(proxy)}
-const args = process.argv.slice(2)
-fs.appendFileSync(path + '.calls', '1')
-const host = 'example.tail0000.ts.net'
-const out = value => console.log(JSON.stringify(value))
-if (args.join(' ') === 'status --json') out({ BackendState:'Running', Self:{ DNSName:host+'.', UserID:1, TailscaleIPs:['100.64.0.1'] }, User:{1:{LoginName:'owner@example.test'}} })
-else if (args.join(' ') === 'serve status --json') {
-  if (fs.existsSync(path + '.started') && !fs.existsSync(path + '.resume')) fs.writeFileSync(path + '.verified', 'yes')
-  out(fs.existsSync(path) ? JSON.parse(fs.readFileSync(path)) : null)
-}
-else if (args.slice(0,3).join(' ') !== 'serve --bg --https=443') process.exit(2)
-else if (args[4] === 'off') {
-  if (fs.existsSync(path + '.hold') && fs.readFileSync(path + '.hold', 'utf8')) process.exit(1)
-  fs.unlinkSync(path)
-}
-else fs.writeFileSync(path, JSON.stringify({ TCP:{443:{HTTPS:true}}, Web:{[host+':443']:{ Handlers:{'/':{Proxy:args[3]}} }} }))
-if (args[1] === '--bg' && !args[4] && fs.existsSync(path + '.slow') && !fs.existsSync(path + '.resume')) {
-  const watcher = fs.watch(require('node:path').dirname(path), () => {
-    if (fs.existsSync(path + '.resume')) watcher.close()
-  })
-  fs.writeFileSync(path + '.started', 'waiting')
-}
-`, { mode: 0o700 })
+  const tailscale = standInTailscale(scratch)
   writeFileSync(push, `import { writeFileSync } from 'node:fs'
 writeFileSync(${JSON.stringify(report + '.ready')}, 'ready')
 let posts = 0
@@ -299,7 +273,7 @@ globalThis.fetch = async (url, init) => {
   return new Response(null,{status:201})
 }
 `)
-  return { proxy, report, address, env: { PATH: `${scratch}:${process.env.PATH}`, NODE_OPTIONS: `--import=${pathToFileURL(push).href}` } }
+  return { tailscale, proxy: tailscale.proxy, report, address: tailscale.address, env: { ...tailscale.env, NODE_OPTIONS: `--import=${pathToFileURL(push).href}` } }
 }
 
 function readNotice(path: string, applicationKey: string, key: ReturnType<typeof createECDH>, auth: Buffer): unknown {
@@ -371,7 +345,7 @@ async function awayChecks({origin,home,away,chat,session,setUp,act,check}: {
   if (serve?.state !== 'on') return
   const remote = (login: string, ip: string, code = invitation.get('pair')) => fetch(origin + PAIRING_PATH, { method:'POST',headers:{Host:host, Origin:away.address, 'Content-Type':'application/json','Tailscale-User-Login':login,'X-Forwarded-For':ip},body:JSON.stringify({device:'second',code}) })
   check('another login and this machine coming back through Serve cannot redeem the code', (await remote('guest@example.test','100.64.0.2')).status === 403 && (await remote('owner@example.test','100.64.0.1')).status === 403)
-  const calls = () => readFileSync(away.proxy + '.calls').length
+  const calls = () => away.tailscale.calls()
   const before = calls()
   const wrong = await remote('owner@example.test', '100.64.0.2', 'wrong')
   check('a wrong code starts no Tailscale command', wrong.status === 401 && calls() === before)
@@ -766,11 +740,17 @@ const idlers: GateDaemon[] = []
 let daemon: GateDaemon | undefined
 let earlier: number | undefined
 const started = Date.now()
-const ofTheCommand = (said: string): string => {
-  const ran = spawnSync(process.execPath, ['-e', `const phone = await import(${JSON.stringify(PHONE_COMMAND)}); console.log(${said})`], { env: { PATH: process.env.PATH, HOME: root, TMPDIR: process.env.TMPDIR, MERCURY_CONFIG_DIR: home }, encoding: 'utf8', timeout: 60_000 })
+const BROWSER_SAW = join(scratch, 'browser.txt')
+const BROWSER = join(scratch, 'browser.sh')
+writeFileSync(BROWSER, `#!/bin/sh\nprintf '%s\\n' "$1" >> '${BROWSER_SAW}'\n`, { mode: 0o755 })
+const NO_BROWSER = '/usr/bin/false'
+const browserSaw = (): string => (existsSync(BROWSER_SAW) ? readFileSync(BROWSER_SAW, 'utf8').trim().split('\n').at(-1) ?? '' : '')
+const ofTheCommand = (said: string, at = root, browser = BROWSER): string => {
+  const ran = spawnSync(process.execPath, ['-e', `const phone = await import(${JSON.stringify(PHONE_COMMAND)}); console.log(String(${said}))`], { env: { PATH: process.env.PATH, HOME: at, TMPDIR: process.env.TMPDIR, MERCURY_CONFIG_DIR: join(at, 'home'), BROWSER: browser }, encoding: 'utf8', timeout: 60_000 })
   return ran.status === 0 ? ran.stdout.trim() : `exit ${ran.status}: ${ran.stderr.slice(-600)}`
 }
-const typed = (word: string): string => ofTheCommand(`(await phone.call(${JSON.stringify(word)})).value`)
+const typed = (word: string, at = root, browser = BROWSER): string => ofTheCommand(`await phone.phoneAnswer(${JSON.stringify(word)})`, at, browser)
+const answeredTheCard = (yes: boolean, at: string): string => ofTheCommand(`await phone.afterTheCard('on', ${yes})`, at)
 
 if (!otherEndIsNamedHere()) {
   console.log('the door on a system where Mercury cannot name the program on the other end of a connection: it stays closed and says why')
@@ -783,14 +763,14 @@ if (!otherEndIsNamedHere()) {
     const here = await startGateDaemon(root, { ANTHROPIC_API_KEY: FIXTURE_API_KEY, ANTHROPIC_BASE_URL: NOWHERE, MERCURY_BOOT_PREFLIGHT: '0', HTTPS_PROXY: NOWHERE, HTTP_PROXY: NOWHERE, NO_PROXY: '127.0.0.1,localhost' })
     daemon = here
     const doorVerb = (what: 'open' | 'state'): Promise<DoorReply> => ask(here.sock, { proto: PROTO, auth: here.key, op: 'phone-door', do: what }) as Promise<DoorReply>
-    const typedOn = typed('')
+    const typedOn = typed('on')
     const opened = await doorVerb('open')
-    check('/phone, with the app’s folder set and the port free, answers that the door stays closed on this system and why, and the verb it sends is refused in the same words', typedOn === NOT_NAMED_HERE && opened.ok === false && opened.error === NOT_NAMED_HERE, JSON.stringify({ typedOn, opened }))
+    check('/phone on, with the app’s folder set and the port free, answers that the door stays closed on this system and why, before any question, and the verb it sends is refused in the same words', typedOn === NOT_NAMED_HERE && opened.ok === false && opened.error === NOT_NAMED_HERE, JSON.stringify({ typedOn, opened }))
     const record = join(home, 'daemon', 'phone-door', 'door.json')
     const stood = { state: (await doorVerb('state')).door?.state, listens: await listens(port), rememberedOn: existsSync(record) && (JSON.parse(readFileSync(record, 'utf8')) as { on?: boolean }).on === true }
     check('the door asked for stays closed: its state is closed, nothing listens on its port, and it is not remembered as on for the next daemon', JSON.stringify(stood) === JSON.stringify({ state: 'closed', listens: false, rememberedOn: false }), JSON.stringify(stood))
-    const typedOff = typed('off')
-    check('/phone off says the door is closed', typedOff === 'The phone’s door is closed.', typedOff)
+    const everyWord = Object.fromEntries(['', 'off', 'pair', 'unpair', 'unpair a-phone'].map(word => [word, typed(word)]))
+    check('/phone alone, /phone off, /phone pair, /phone unpair and /phone unpair with a name each answer as /phone on does here', Object.values(everyWord).every(said => said === NOT_NAMED_HERE), JSON.stringify(everyWord))
   } finally {
     if (daemon !== undefined) await stopGateDaemon(daemon)
     removeScratch(scratch)
@@ -840,20 +820,31 @@ try {
   daemon = await startGateDaemon(root, providers)
   const census = join(scratch, 'census')
   mkdirSync(census)
-  const idler = async (name: string, homeSettings: Record<string, unknown>, more: Record<string, string> = {}, chosen: readonly string[] = []): Promise<GateDaemon & { pid: number }> => {
+  const unpinned = Object.fromEntries(Object.entries(providers).filter(([name]) => name !== 'MERCURY_TAILSCALE_CMD'))
+  const idler = async (name: string, homeSettings: Record<string, unknown>, more: Record<string, string> = {}, chosen: readonly string[] = [], pinned = true): Promise<GateDaemon & { pid: number; at: string; tailscale: StandInTailscale }> => {
     const at = join(scratch, name)
     for (const folder of ['work', 'aside']) mkdirSync(join(at, folder), { recursive: true })
     seedFirstRun(join(at, 'home'), [join(at, 'work'), join(at, 'aside')])
     writeFileSync(join(at, 'home', 'settings.json'), JSON.stringify(homeSettings))
     if (chosen.length > 0) writeFileSync(join(at, 'home', '.sign-ins.json'), JSON.stringify({ version: 1, signIns: Object.fromEntries(chosen.map(family => [family, { at: Date.now(), kind: 'operator-switch' }])) }))
-    const made = await startGateDaemon(at, { ...providers, ...more, NODE_OPTIONS: `${away.env.NODE_OPTIONS} --require=${CENSUS}`, MERCURY_FS_CENSUS_DIR: census })
+    const tailscale = standInTailscale(at)
+    const made = await startGateDaemon(at, { ...unpinned, ...(pinned ? tailscale.env : {}), ...more, NODE_OPTIONS: `${away.env.NODE_OPTIONS} --require=${CENSUS}`, MERCURY_FS_CENSUS_DIR: census })
     idlers.push(made)
-    return { ...made, pid: (JSON.parse(readFileSync(join(made.home, 'daemon', 'daemon.json'), 'utf8')) as { pid: number }).pid }
+    return { ...made, at, tailscale, pid: (JSON.parse(readFileSync(join(made.home, 'daemon', 'daemon.json'), 'utf8')) as { pid: number }).pid }
   }
   const quietAt = `http://127.0.0.1:${await freePort()}`
   const attendedAt = `http://127.0.0.1:${await freePort()}`
   const there = `http://127.0.0.1:${await freePort()}`
   const youngAt = `http://127.0.0.1:${await freePort()}`
+  const [wordsPort, absentPort, fencedPort] = [await freePort(), await freePort(), await freePort()]
+  const sentinel = join(scratch, 'the-tailscale-on-the-path')
+  mkdirSync(sentinel)
+  writeFileSync(join(sentinel, 'tailscale'), `#!/bin/sh\necho "$@" >> '${join(sentinel, 'ran')}'\nexit 1\n`, { mode: 0o755 })
+  const [words, absent, fenced] = await Promise.all([
+    idler('words', { phone: { port: wordsPort, app } }),
+    idler('absent', { phone: { port: absentPort, app } }, standInTailscale(join(scratch, 'absent')).absent),
+    idler('fenced', { phone: { port: fencedPort, app } }, { PATH: `${sentinel}:${process.env.PATH}` }, [], false),
+  ])
   const [never, unattended, attended, quiet, young] = await Promise.all([
     idler('never', {}),
     idler('unattended', { guardrails: { allow: ['Bash'] }, phone: { port: Number(new URL(there).port), app } }),
@@ -873,7 +864,7 @@ try {
   ])
   const askYoung = (frame: Record<string, unknown>): Promise<DoorReply> => ask(young.sock, { proto: PROTO, auth: young.key, ...frame }) as Promise<DoorReply>
   const tooEarly = await askYoung({ op: 'sessionDispatch', clientMessageId: randomUUID(), workspaceDir: young.cwd, prompt: 'ASK-TOO-EARLY', by: 'operator' })
-  const youngCode = new URLSearchParams(new URL((await askYoung({ op: 'phone-door', do: 'open' })).door?.setUp ?? youngAt).hash.slice(1)).get('pair')
+  const youngCode = new URLSearchParams(new URL((await askYoung({ op: 'phone-door', do: 'open', agreed: true })).door?.setUp ?? youngAt).hash.slice(1)).get('pair')
   const youngPaired = await fetch(youngAt + PAIRING_PATH, { method: 'POST', headers: { Origin: youngAt, 'Content-Type': 'application/json' }, body: JSON.stringify({ device: 'watching-phone', code: youngCode }) })
   const onlooker = phone(youngAt, youngAt, (youngPaired.headers.get('set-cookie') ?? '').split(';')[0] ?? '')
   onlooker.say(hello('life-young', 'watching-phone'))
@@ -891,7 +882,7 @@ try {
   }
   const saidOfClosed = (closed: NonNullable<DoorReply['door']>): string => ofTheCommand(`phone.closedWords(${JSON.stringify(closed)})`)
   const verb = (frame: Record<string, unknown>, sock = plane().controlSock): Promise<DoorReply> => ask(sock, { proto: PROTO, auth: daemon!.key, ...frame }) as Promise<DoorReply>
-  const door = (what: 'open' | 'close' | 'state'): Promise<DoorReply> => verb({ op: 'phone-door', do: what })
+  const door = (what: 'open' | 'close' | 'state'): Promise<DoorReply> => verb({ op: 'phone-door', do: what, ...(what === 'open' ? { agreed: true } : {}) })
   const act = async (name: string, params: Record<string, unknown> = {}): Promise<unknown> => (await verb({ op: 'phone-door', do: 'act', name, params })).result
   const setUp = async (): Promise<string> => (await door('open')).door?.setUp ?? ''
   const line = (workspaceDir: string, prompt: string, targetSessionId?: string): Promise<DoorReply> => verb({ op: 'sessionDispatch', clientMessageId: randomUUID(), workspaceDir, prompt, by: 'operator', ...(targetSessionId === undefined ? {} : { targetSessionId }) })
@@ -1057,9 +1048,9 @@ try {
 
   const lone = await askThere({ op: 'sessionDispatch', clientMessageId: randomUUID(), workspaceDir: unattended.cwd, prompt: 'Say ok.', by: 'operator' })
   const aside = await askThere({ op: 'sessionDispatch', clientMessageId: randomUUID(), workspaceDir: join(scratch, 'unattended', 'aside'), prompt: 'Say ok.', by: 'operator' })
-  const unattendedDoor = await askThere({ op: 'phone-door', do: 'open' })
+  const unattendedDoor = await askThere({ op: 'phone-door', do: 'open', agreed: true })
   const unattendedIdleFrom = Date.now() + 2000
-  const quietDoor = (await ask(quiet.sock, { proto: PROTO, auth: quiet.key, op: 'phone-door', do: 'open' })) as DoorReply
+  const quietDoor = (await ask(quiet.sock, { proto: PROTO, auth: quiet.key, op: 'phone-door', do: 'open', agreed: true })) as DoorReply
   const quietPaired = await fetch(quietAt + PAIRING_PATH, { method: 'POST', headers: { Origin: quietAt, 'Content-Type': 'application/json' }, body: JSON.stringify({ device: 'proof-phone', code: new URLSearchParams(new URL(quietDoor.door?.setUp ?? quietAt).hash.slice(1)).get('pair') }) })
   const quietPhone = phone(quietAt, quietAt, (quietPaired.headers.get('set-cookie') ?? '').split(';')[0] ?? '')
   quietPhone.say(hello('life-quiet'))
@@ -1069,7 +1060,7 @@ try {
   const kept = modelsOf(quietListed, 'deepseek')[0] ?? ''
   writeFileSync(join(quiet.home, 'settings.json'), JSON.stringify({ phone: { port: Number(new URL(quietAt).port), app }, engine: { roster: [kept] } }))
   const rested = await ask(attended.sock, { proto: PROTO, auth: attended.key, op: 'sessionDispatch', clientMessageId: randomUUID(), workspaceDir: attended.cwd, prompt: 'Say ok.', by: 'operator' })
-  const attendedDoor = (await ask(attended.sock, { proto: PROTO, auth: attended.key, op: 'phone-door', do: 'open' })) as DoorReply
+  const attendedDoor = (await ask(attended.sock, { proto: PROTO, auth: attended.key, op: 'phone-door', do: 'open', agreed: true })) as DoorReply
   const attendedPaired = await fetch(attendedAt + PAIRING_PATH, { method: 'POST', headers: { Origin: attendedAt, 'Content-Type': 'application/json' }, body: JSON.stringify({ device: 'proof-phone', code: new URLSearchParams(new URL(attendedDoor.door?.setUp ?? attendedAt).hash.slice(1)).get('pair') }) })
   const attendedPhone = phone(attendedAt, attendedAt, (attendedPaired.headers.get('set-cookie') ?? '').split(';')[0] ?? '')
   attendedPhone.say(hello('life-attended'))
@@ -1077,6 +1068,140 @@ try {
   attendedPhone.say({ kind: 'watch', chat: restedChat ?? '', after: 0 })
   const atRest = await attendedPhone.heard('entry', frame => frame.chat === restedChat && frame.entry.is === 'row' && frame.entry.row.type === 'outcome')
   const attendedIdleFrom = Date.now() + 2000
+
+  console.log('§0b the words /phone answers to, typed in a home of their own against the stand-in Tailscale')
+  {
+    const wordsAt = `http://127.0.0.1:${wordsPort}`
+    const wordsVerb = (frame: Record<string, unknown>): Promise<DoorReply> => ask(words.sock, { proto: PROTO, auth: words.key, ...frame }) as Promise<DoorReply>
+    const fileOf = (at: string, ...path: string[]): string | null => (existsSync(join(at, 'home', 'daemon', 'phone-door', ...path)) ? readFileSync(join(at, 'home', 'daemon', 'phone-door', ...path), 'utf8') : null)
+    const standsAt = async (at: string, sock: GateDaemon, port: number) => ({
+      state: ((await ask(sock.sock, { proto: PROTO, auth: sock.key, op: 'phone-door', do: 'state' })) as DoorReply).door?.state,
+      listens: await listens(port),
+      on: (JSON.parse(fileOf(at, 'door.json') ?? '{}') as { on?: boolean }).on === true,
+    })
+    const offEverywhere = JSON.stringify({ state: 'closed', listens: false, on: false })
+    const CODE = /Pairing code: ([0-9A-Z]{4}) ([0-9A-Z]{4}) ([0-9A-Z]{4}) — it works once, for the next (\d+) minutes\./
+    const codeIn = (said: string, minutes = 10): string => (CODE.exec(said)?.[4] === String(minutes) ? (CODE.exec(said)?.slice(1, 4) ?? []) : []).join('')
+    const AGAIN = 'then type /phone on again.\nNothing was turned on.'
+    const ABOUT = 'Tailscale, the free app that links your phone and this computer privately,'
+
+    const asked = typed('on', words.at)
+    check('/phone on in a home that never answered its question asks first, and nothing is turned on: no Tailscale is started and the door stays off', asked === 'Symbol(ask first)' && words.tailscale.calls() === 0 && JSON.stringify(await standsAt(words.at, words, wordsPort)) === offEverywhere, JSON.stringify({ asked, calls: words.tailscale.asked() }))
+    const leftOff = answeredTheCard(false, words.at)
+    check('the question answered no: it says nothing was turned on, starts no Tailscale, leaves the door off and remembers no yes', leftOff === 'Nothing was turned on: the phone’s door stays off.' && words.tailscale.calls() === 0 && JSON.stringify(await standsAt(words.at, words, wordsPort)) === offEverywhere && !(fileOf(words.at, 'door.json') ?? '').includes('agreedAt":"'), JSON.stringify({ leftOff, record: fileOf(words.at, 'door.json') }))
+    const turnedOn = answeredTheCard(true, words.at)
+    const firstCode = codeIn(turnedOn)
+    const page = browserSaw()
+    const onLines = turnedOn.split('\n')
+    check(
+      'the question answered yes: the door is on and reached through Tailscale; it says the https address, opens the set-up page with the address and a fresh code in its link, shows that code in groups of four with how long it is good for, and says the daemon stays up',
+      onLines[0] === `Your phone can reach Mercury now at ${words.tailscale.address}, a private address that only devices signed in to your Tailscale can open.` &&
+        onLines[1] === 'The set-up page is open in your browser: follow it on your phone to pair it.' &&
+        firstCode.length === 12 &&
+        /^It serves the phone app as it was at .+; type \/phone on again after you rebuild the app\.$/.test(onLines[3] ?? '') &&
+        onLines[4] === 'While the door is open and a phone is paired, Mercury’s daemon stays up after the last window closes.' &&
+        page.startsWith(`${wordsAt}/install.html#`) &&
+        new URLSearchParams(new URL(page).hash.slice(1)).get('pair') === firstCode &&
+        new URLSearchParams(new URL(page).hash.slice(1)).get('address') === words.tailscale.address &&
+        JSON.stringify(await standsAt(words.at, words, wordsPort)) === JSON.stringify({ state: 'open', listens: true, on: true }) &&
+        (readFileSync(words.tailscale.proxy, 'utf8').includes(wordsAt)) &&
+        (fileOf(words.at, 'door.json') ?? '').includes('agreedAt":"'),
+      JSON.stringify({ turnedOn, page }),
+    )
+
+    const before = { ...(await standsAt(words.at, words, wordsPort)), record: fileOf(words.at, 'door.json'), reach: fileOf(words.at, 'away', 'serve.json'), phones: fileOf(words.at, 'away', 'phones.json'), calls: words.tailscale.calls() }
+    const standing = typed('', words.at)
+    const after = { ...(await standsAt(words.at, words, wordsPort)), record: fileOf(words.at, 'door.json'), reach: fileOf(words.at, 'away', 'serve.json'), phones: fileOf(words.at, 'away', 'phones.json'), calls: words.tailscale.calls() }
+    check(
+      '/phone alone changes nothing (the door, its record, its address, the paired phones and Tailscale are as they were) and says where things stand and names the four words',
+      JSON.stringify(after) === JSON.stringify(before) &&
+        standing === `The phone’s door is on: your phone can reach Mercury at ${words.tailscale.address}.\nNo phone is paired.\n/phone on lets your phone reach Mercury and opens the set-up page · /phone off turns it off · /phone pair shows a new pairing code · /phone unpair removes a phone.`,
+      JSON.stringify({ standing, before, after }),
+    )
+
+    const pairedSaid = typed('pair', words.at)
+    const secondCode = codeIn(pairedSaid)
+    const pairWith = (code: string, device: string) => fetch(wordsAt + PAIRING_PATH, { method: 'POST', headers: { Origin: wordsAt, 'Content-Type': 'application/json' }, body: JSON.stringify({ device, code }) })
+    const stale = await pairWith(firstCode, 'pocket-phone')
+    const fresh = await pairWith(secondCode, 'pocket-phone')
+    const pocketCookie = (fresh.headers.get('set-cookie') ?? '').split(';')[0] ?? ''
+    check(
+      '/phone pair makes a new code and opens the set-up page again with it; the code from before is refused and the new one pairs',
+      pairedSaid.split('\n')[0] === 'A new pairing code is ready, and the one before no longer works.' &&
+        pairedSaid.split('\n')[1] === 'The set-up page is open in your browser: follow it on your phone.' &&
+        secondCode.length === 12 && secondCode !== firstCode &&
+        new URLSearchParams(new URL(browserSaw()).hash.slice(1)).get('pair') === secondCode &&
+        stale.status === 401 && fresh.status === 204,
+      JSON.stringify({ pairedSaid, stale: stale.status, fresh: fresh.status }),
+    )
+    const blind = typed('pair', words.at, NO_BROWSER)
+    const blindCode = codeIn(blind, 2)
+    check(
+      'with no browser to open, /phone pair gives the set-up link with its code in it, and the code in groups of four, good for 2 minutes now that a phone is paired',
+      blind.split('\n')[0] === 'A new pairing code is ready, and the one before no longer works.' &&
+        (blind.split('\n')[1] ?? '').startsWith(`Open this link in a browser on this computer to pair a phone: ${wordsAt}/install.html#pair=${blindCode}&`) &&
+        blindCode.length === 12,
+      blind,
+    )
+    const files = (dir: string): string[] => (existsSync(dir) ? readdirSync(dir, { withFileTypes: true }).flatMap(entry => (entry.isDirectory() ? files(join(dir, entry.name)) : entry.isFile() ? [join(dir, entry.name)] : [])) : [])
+    const codes = [firstCode, secondCode, blindCode].flatMap(code => [code, code.match(/.{4}/g)!.join(' ')])
+    const holding = files(join(words.at, 'home')).filter(path => codes.some(code => readFileSync(path).includes(code)))
+    const toModel = fixture.requests.filter(request => codes.some(code => JSON.stringify(request).includes(code)))
+    check('no pairing code is in any file under the home, nor in anything sent to a model', codes.length === 6 && holding.length === 0 && toModel.length === 0, JSON.stringify({ holding, toModel: toModel.length }))
+
+    const listedSaid = typed('unpair', words.at)
+    check('/phone unpair alone lists the paired phones and says how to remove one', /^Paired: pocket-phone \(since .+\)\.\nType \/phone unpair and a phone’s name to remove it, as in \/phone unpair pocket-phone\.$/.test(listedSaid), listedSaid)
+    const pocket = phone(wordsAt, wordsAt, pocketCookie)
+    pocket.say(hello('life-pocket', 'pocket-phone'))
+    const connected = await pocket.heard('directory')
+    const unpairedSaid = typed('unpair pocket-phone', words.at)
+    const cut = await pocket.closed()
+    check(
+      '/phone unpair with its name removes the phone, cuts its live connection at once, and says so',
+      connected !== undefined && cut.code !== 0 &&
+        unpairedSaid === 'Unpaired pocket-phone: it can no longer reach Mercury, and a connection it had open is closed now.' &&
+        !(fileOf(words.at, 'away', 'phones.json') ?? '').includes('pocket-phone') &&
+        typed('unpair', words.at) === 'No phone is paired.',
+      JSON.stringify({ connected: connected !== undefined, cut, unpairedSaid }),
+    )
+
+    const offSaid = typed('off', words.at)
+    check('/phone off as before: closed, and the Tailscale address it set up is taken off', offSaid === 'The phone’s door is closed.' && !existsSync(words.tailscale.proxy) && JSON.stringify(await standsAt(words.at, words, wordsPort)) === offEverywhere, offSaid)
+    const lacking: Array<[TailscaleShape, string]> = [
+      ['stopped', `${ABOUT} is not running on this computer. Open it and connect, ${AGAIN}`],
+      ['signed-out', `${ABOUT} is not signed in on this computer. Open it and sign in, ${AGAIN}`],
+      ['no-names', `Tailscale is running, but it gives this computer no name your phone can reach. Turn on MagicDNS at https://login.tailscale.com/admin/dns, ${AGAIN}`],
+      ['consent', `Tailscale asks you to allow this computer to share a private web address in your Tailscale network. The page is open in your browser: allow it there, ${AGAIN}`],
+      ['busy', 'Another service already uses this computer’s Tailscale address, so Mercury left its settings alone.\nNothing was turned on.'],
+    ]
+    for (const [shape, expected] of lacking) {
+      words.tailscale.become(shape)
+      const callsBefore = words.tailscale.calls()
+      const said = typed('on', words.at)
+      const removals = words.tailscale.asked().slice(callsBefore).filter(call => call.endsWith(' off'))
+      check(
+        `Tailscale ${shape}: /phone on says so in one plain sentence and what to do, ${shape === 'consent' ? 'opens the page that asks for the click, ' : shape === 'busy' ? 'leaves the other service’s settings alone, ' : ''}and no door is left open`,
+        said === expected && JSON.stringify(await standsAt(words.at, words, wordsPort)) === offEverywhere && (shape !== 'consent' || browserSaw() === words.tailscale.consent) && removals.length === 0,
+        JSON.stringify({ said, removals }),
+      )
+    }
+    words.tailscale.become('running')
+    const absentSaid = answeredTheCard(true, absent.at)
+    check(
+      'Tailscale not on this computer: /phone on says what it is, where to get it, and to type /phone on again, and no door is left open',
+      absentSaid === `Your phone reaches Mercury through Tailscale, a free app that links your phone and this computer privately, and it is not on this computer. Get it at https://tailscale.com/download for this computer and for your phone, sign in on both, ${AGAIN}` &&
+        JSON.stringify(await standsAt(absent.at, absent, absentPort)) === offEverywhere,
+      absentSaid,
+    )
+    const fencedSaid = answeredTheCard(true, fenced.at)
+    check(
+      'a run in the shape of a proof with no stand-in named starts no Tailscale, not even the one first on its PATH to ask its status, says so in words, and no door is left open',
+      fencedSaid === 'No Tailscale was started: MERCURY_LOCAL_PROBE_TARGETS is set — a proof run reaches no host off the box, and MERCURY_TAILSCALE_CMD names no stand-in for it.\nNothing was turned on.' &&
+        !existsSync(join(sentinel, 'ran')) &&
+        JSON.stringify(await standsAt(fenced.at, fenced, fencedPort)) === offEverywhere,
+      JSON.stringify({ fencedSaid, ran: existsSync(join(sentinel, 'ran')) ? readFileSync(join(sentinel, 'ran'), 'utf8') : null }),
+    )
+  }
 
   console.log('§1 /phone’s verb: closed until it is opened, and it says what it lacks')
   check('a daemon that was never asked has its door closed, and nothing listens on the port', (await door('state')).door?.state === 'closed' && !(await listens(port)))
@@ -1229,7 +1354,7 @@ try {
   check('the phone that was connected to the earlier daemon’s door is hung up', dropped.code !== 0, JSON.stringify(dropped))
   const handed = await untilAsync(async () => (await door('state')).door?.state === 'open', WAIT_MS, 100)
   check('the daemon that serves the plane holds the door within moments, while the earlier one still lives with its sessions', handed && alive(earlier), JSON.stringify({ state: await door('state'), earlierAlive: alive(earlier), log: readFileSync(join(root, 'successor.log'), 'utf8').slice(-600) }))
-  const stray = await verb({ op: 'phone-door', do: 'open' }, `${plane().controlSock}.${earlier}`)
+  const stray = await verb({ op: 'phone-door', do: 'open', agreed: true }, `${plane().controlSock}.${earlier}`)
   check('asked to open it, the earlier daemon says the door goes with the daemon that serves the home, and opens nothing', stray.ok === false && (stray.error ?? '').includes('the phone’s door goes with it') && (await door('state')).door?.state === 'open', JSON.stringify(stray))
   const third = phone(origin)
   third.say(hello('life-3'))
@@ -1320,7 +1445,7 @@ try {
   check('and no other daemon of this proof, nor a session of one, asked for a host beyond this computer', out.asked.length === 0, JSON.stringify(out.asked))
 
   console.log('§14 what the phone starts, the phone holds: a session with no window and no client attached')
-  const code = new URLSearchParams(new URL((await askThere({ op: 'phone-door', do: 'open' })).door?.setUp ?? there).hash.slice(1)).get('pair')
+  const code = new URLSearchParams(new URL((await askThere({ op: 'phone-door', do: 'open', agreed: true })).door?.setUp ?? there).hash.slice(1)).get('pair')
   const pairedThere = await fetch(there + PAIRING_PATH, { method: 'POST', headers: { Origin: there, 'Content-Type': 'application/json' }, body: JSON.stringify({ device: 'hold-phone', code }) })
   const holdCookie = (pairedThere.headers.get('set-cookie') ?? '').split(';')[0] ?? ''
   const holder = phone(there, there, holdCookie)
@@ -1412,7 +1537,7 @@ try {
     JSON.stringify({ working, offOnACommand, stoppedByTheDoor, record: heldNow(), title: phoneAgain.chat?.title }),
   )
 
-  const reopenedOnce = await askThere({ op: 'phone-door', do: 'open' })
+  const reopenedOnce = await askThere({ op: 'phone-door', do: 'open', agreed: true })
   const phoneThird = await heldAgain('life-hold-3')
   const stayingSaidAt = Date.now()
   if (phoneThird.chat !== undefined) phoneThird.glass.say(saying('say-4', phoneThird.chat.id, 'START-AND-STAY'))
@@ -1425,7 +1550,7 @@ try {
     JSON.stringify({ reopenedOnce: reopenedOnce.door?.state, turnOverCommandRunning, offOverACommand, commandGone, running: running(STAYING_SLEEP), record: heldNow() }),
   )
 
-  const reopenedTwice = await askThere({ op: 'phone-door', do: 'open' })
+  const reopenedTwice = await askThere({ op: 'phone-door', do: 'open', agreed: true })
   const phoneFourth = await heldAgain('life-hold-4')
   if (phoneFourth.chat !== undefined) phoneFourth.glass.say(saying('say-5', phoneFourth.chat.id, 'ASK-THEN-UNPAIR'))
   const askStands = (await untilAsync(() => asksIn(unattended.home, heldSession).length === 1, WAIT_MS, 50)) && heldNow()?.phoneHold?.pid === unattended.pid && heldNow()?.parkedAt === undefined

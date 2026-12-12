@@ -787,12 +787,16 @@ async function routeControlRequest(
     case SESSION_VERBS.phoneDoor.daemon.op: {
       if (!deps.phoneDoor) return answer(sock, { ok: false, code: 'ENOTSUP', error: 'this daemon has no door for the phone' })
       const asked: PhoneDoorAsk | null =
-        raw.do === 'open' || raw.do === 'close' || raw.do === 'state'
-          ? { do: raw.do }
-          : raw.do === 'act' && typeof raw.name === 'string'
-            ? { do: 'act', name: raw.name, params: typeof raw.params === 'object' && raw.params !== null && !Array.isArray(raw.params) ? (raw.params as Record<string, unknown>) : {} }
-            : null
-      if (asked === null) return answer(sock, { ok: false, code: 'EUNKNOWN', error: 'phone-door needs do: open, close, state, or act with a name' })
+        raw.do === 'open'
+          ? { do: 'open', agreed: raw.agreed === true }
+          : raw.do === 'close' || raw.do === 'state' || raw.do === 'pair'
+            ? { do: raw.do }
+            : raw.do === 'unpair' && typeof raw.device === 'string'
+              ? { do: 'unpair', device: raw.device }
+              : raw.do === 'act' && typeof raw.name === 'string'
+                ? { do: 'act', name: raw.name, params: typeof raw.params === 'object' && raw.params !== null && !Array.isArray(raw.params) ? (raw.params as Record<string, unknown>) : {} }
+                : null
+      if (asked === null) return answer(sock, { ok: false, code: 'EUNKNOWN', error: 'phone-door needs do: open, close, state, pair, unpair with a device, or act with a name' })
       const done = await deps.phoneDoor(asked)
       return answer(sock, 'refused' in done ? { ok: false, code: 'EREFUSED', error: done.refused } : { ok: true, op: SESSION_VERBS.phoneDoor.daemon.op, door: done.door, ...(done.result === undefined ? {} : { result: done.result }) })
     }

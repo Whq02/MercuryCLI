@@ -13,6 +13,7 @@ import { alive, chatsOf, doorPhone, freePort, hangUpEveryPhone, listens, pairedC
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
 import { startFixtureApi, type ScriptedTurn } from '../lib/fixtureApi.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
+import { standInTailscale } from '../lib/standInTailscale.ts'
 import { untilAsync } from '../lib/untilAsync.ts'
 
 const HINT =
@@ -65,7 +66,7 @@ try {
     ],
     { jsonForNonStream: true },
   )
-  const providers = { ANTHROPIC_API_KEY: FIXTURE_API_KEY, ANTHROPIC_BASE_URL: fixture.url, MERCURY_BOOT_PREFLIGHT: '0', HTTPS_PROXY: NOWHERE, HTTP_PROXY: NOWHERE, NO_PROXY: '127.0.0.1,localhost' }
+  const providers = { ANTHROPIC_API_KEY: FIXTURE_API_KEY, ANTHROPIC_BASE_URL: fixture.url, MERCURY_BOOT_PREFLIGHT: '0', HTTPS_PROXY: NOWHERE, HTTP_PROXY: NOWHERE, NO_PROXY: '127.0.0.1,localhost', ...standInTailscale(scratch).env }
   const plane = (): { pid: number; controlSock: string } => JSON.parse(readFileSync(join(home, 'daemon', 'daemon.json'), 'utf8')) as { pid: number; controlSock: string }
   const verb = (frame: Record<string, unknown>): Promise<Reply> => ask(plane().controlSock, { proto: PROTO, auth: daemon!.key, ...frame }) as Promise<Reply>
   const record = (): SessionRecord | undefined => {
@@ -119,7 +120,7 @@ try {
   const first = await said('Say ok.', randomUUID())
   session = first.sessionId ?? ''
   const begun = await untilAsync(() => record()?.lastTurnSettledAt !== undefined, WAIT_MS, 50)
-  const opened = await verb({ op: 'phone-door', do: 'open' })
+  const opened = await verb({ op: 'phone-door', do: 'open', agreed: true })
   const cookie = await pairedCookie(origin, opened.door?.setUp ?? '', 'proof-phone')
   const before = await watching(cookie, 'life-1', session)
   before.says(FIRST_ASK, randomUUID())

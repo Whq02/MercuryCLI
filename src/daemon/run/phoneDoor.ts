@@ -13,15 +13,15 @@ import type { ConcourseWorkerRecordV1 } from '../concourse-workers/record.js'
 import { sessionRests } from '../concourse-workers/windowHold.js'
 import { workerPidAlive } from '../concourse-workers/workerIdentity.js'
 import { daemonControlRpc, daemonDir } from '../control/controlSocket.js'
-import type { PhoneDoorStateV1 } from '../control/protocol.js'
-import { awayPart, closePhoneReach } from '../phone-door/away/index.ts'
+import type { PhoneDoorStateV1, PhoneReachLackV1 } from '../control/protocol.js'
+import { awayPart, closePhoneReach, unpairIn } from '../phone-door/away/index.ts'
 import { chatPart } from '../phone-door/chat/index.ts'
 import { chatTitleOf } from '../phone-door/directory.ts'
 import { leftBehindBy, openPhoneDoor, type PhoneDoor } from '../phone-door/door.ts'
 import { fenceOf } from '../phone-door/fence.ts'
 import { type HoldSeen, phoneHolds } from '../phone-door/hold.ts'
 import { loginsOfThisHome } from '../phone-door/logins.ts'
-import { otherEndIsNamedHere } from '../phone-door/otherEnd.ts'
+import { otherEndIsNamedHere, STAYS_CLOSED_HERE } from '../phone-door/otherEnd.ts'
 import { doorPort, listensAt, phoneSettings } from '../phone-door/place.ts'
 import { doorFolderIn, readDoorRecord, servedAppIn, takeApp, writeDoorRecord } from '../phone-door/record.ts'
 import type { ChatName, DoorEnd, PhoneLine, PhoneStart, ServedProfile } from '../phone-door/seam.ts'
@@ -29,7 +29,11 @@ import { inTurns } from '../phone-door/turns.ts'
 import { thePhoneLetGo, type PhoneLetGo, type Stopped } from './owner.js'
 import type { DaemonRunState } from './state.js'
 
-export type PhoneDoorAsk = { readonly do: 'open' | 'close' | 'state' } | { readonly do: 'act'; readonly name: string; readonly params: Readonly<Record<string, unknown>> }
+export type PhoneDoorAsk =
+  | { readonly do: 'open'; readonly agreed: boolean }
+  | { readonly do: 'close' | 'state' | 'pair' }
+  | { readonly do: 'unpair'; readonly device: string }
+  | { readonly do: 'act'; readonly name: string; readonly params: Readonly<Record<string, unknown>> }
 export type PhoneDoorAnswer = { readonly door: PhoneDoorStateV1; readonly result?: unknown } | { readonly refused: string }
 
 export interface PhoneDoorHost {
@@ -45,10 +49,21 @@ const TRIES_AGAIN_EVERY_MS = 1000
 const TRIES_AGAIN_FOR_MS = 90_000
 const LOOKS_AT_WHAT_IT_HOLDS_EVERY_MS = 1000
 const DOOR_CALLS_AT_ONCE = 8
-const NOT_ON_WINDOWS = 'The phone’s door stays closed on Windows for now: Mercury cannot yet tell there which program is on the other end of a connection.'
-const NO_APP_FOLDER = 'Set phone.app in your user settings to the folder of the phone app’s built files, then type /phone again.'
-const DOOR_IS_CLOSED = 'The phone’s door is closed: type /phone to open it.'
-const NOT_THE_PLANE = 'A newer Mercury daemon serves this home now, and the phone’s door goes with it: type /phone again.'
+const NO_APP_FOLDER = 'Set phone.app in your user settings to the folder of the phone app’s built files, then type /phone on again.'
+const DOOR_IS_CLOSED = 'The phone’s door is off: type /phone on to turn it on.'
+const NOT_THE_PLANE = 'A newer Mercury daemon serves this home now, and the phone’s door goes with it: type /phone on again.'
+const NOT_AGREED = 'The phone’s door turns on only once its first question is answered in a Mercury window: type /phone on there.'
+const TAILSCALE_SAID_NOTHING = 'Tailscale gave no answer Mercury could read.'
+
+type Reach = { state?: unknown; address?: unknown; consent?: unknown; reason?: unknown; lacks?: unknown }
+
+function lackOf(reach: Reach | undefined, why: string | undefined): PhoneReachLackV1 {
+  if (reach?.state === 'consent' && typeof reach.consent === 'string') return { lacks: 'consent', link: reach.consent }
+  const said = typeof reach?.reason === 'string' ? reach.reason : (why ?? TAILSCALE_SAID_NOTHING)
+  if (reach?.state === 'lacking' && (reach.lacks === 'app' || reach.lacks === 'running' || reach.lacks === 'sign-in' || reach.lacks === 'names' || reach.lacks === 'fenced')) return { lacks: reach.lacks, why: said }
+  if (reach?.state === 'busy') return { lacks: 'busy', why: said }
+  return { lacks: 'unpublished', why: said }
+}
 
 type Unopened = { readonly why: string; readonly portTaken: boolean }
 
@@ -219,7 +234,7 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
 
   const start = async (): Promise<Unopened | null> => {
     if (door !== null) return null
-    if (!otherEndIsNamedHere()) return { why: NOT_ON_WINDOWS, portTaken: false }
+    if (!otherEndIsNamedHere()) return { why: STAYS_CLOSED_HERE, portTaken: false }
     const port = doorPort()
     try {
       const record = readDoorRecord(folder) ?? writeDoorRecord(folder, {})
@@ -227,7 +242,7 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
       return null
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE') return { why: `The phone’s door could not open: ${errorMessage(error)}.`, portTaken: false }
-      return { why: `Port ${port} on this computer is taken by another program, so the phone’s door could not open there: end that program or set phone.port in your user settings, then type /phone again.`, portTaken: true }
+      return { why: `Port ${port} on this computer is taken by another program, so the phone’s door could not open there: end that program or set phone.port in your user settings, then type /phone on again.`, portTaken: true }
     }
   }
 
@@ -278,9 +293,13 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
       again.unref?.()
     })
 
-  const open = async (): Promise<PhoneDoorAnswer> => {
-    if (!otherEndIsNamedHere()) return { refused: NOT_ON_WINDOWS }
+  const open = async (agreed: boolean): Promise<PhoneDoorAnswer> => {
+    if (!otherEndIsNamedHere()) return { refused: STAYS_CLOSED_HERE }
     if (!servesThePlane()) return { refused: NOT_THE_PLANE }
+    if (readDoorRecord(folder)?.agreedAt == null) {
+      if (!agreed) return { refused: NOT_AGREED }
+      writeDoorRecord(folder, { agreedAt: new Date().toISOString() })
+    }
     const from = phoneSettings().app?.trim() ?? ''
     if (from === '') return { refused: NO_APP_FOLDER }
     try {
@@ -295,8 +314,16 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
     let unopened = await start()
     for (const until = Date.now() + PORT_MOVES_WITHIN_MS; unopened?.portTaken === true && state.handover !== null && Date.now() < until; unopened = await start()) await sleep(PORT_POLL_MS)
     if (unopened !== null || door === null) return { refused: unopened?.why ?? DOOR_IS_CLOSED }
+    const asked = await door.operatorAct('serve-on', {})
+    const reach = asked.done ? (asked.result as Reach | undefined) : undefined
+    if (reach?.state !== 'on' || typeof reach.address !== 'string') {
+      const unreachable = lackOf(reach, asked.done ? undefined : asked.why)
+      const closed = await close()
+      if ('refused' in closed) return closed
+      return { door: closed.door.state === 'closed' ? { ...closed.door, unreachable } : { state: 'closed', unreachable } }
+    }
     writeDoorRecord(folder, { on: true })
-    return { door: { ...openAt(door), setUp: await door.setUpAddress() } }
+    return { door: { ...openAt(door), reach: reach.address, setUp: await door.setUpAddress() } }
   }
 
   const close = async (): Promise<PhoneDoorAnswer> => {
@@ -321,11 +348,18 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
       inTurn(async (): Promise<PhoneDoorAnswer> => {
         switch (request.do) {
           case 'open':
-            return open()
+            return open(request.agreed)
           case 'close':
             return close()
           case 'state':
             return { door: standing() }
+          case 'pair':
+            return door === null ? { refused: DOOR_IS_CLOSED } : { door: { ...openAt(door), setUp: await door.setUpAddress() } }
+          case 'unpair': {
+            if (door === null) return { door: standing(), result: { removed: unpairIn(folder, request.device) } }
+            const answer = await door.operatorAct('unpair', { device: request.device })
+            return answer.done ? { door: standing(), result: answer.result } : { refused: answer.why }
+          }
           case 'act': {
             if (door === null) return { refused: DOOR_IS_CLOSED }
             const answer = await door.operatorAct(request.name, request.params)

@@ -15,6 +15,7 @@ import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
 import { runGit } from '../lib/git.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
+import { standInTailscale } from '../lib/standInTailscale.ts'
 import { hermeticGitEnv } from '../lib/treeIgnore.ts'
 import { untilAsync } from '../lib/untilAsync.ts'
 
@@ -99,6 +100,7 @@ if (otherMade.state !== 'ok') throw new Error(`git init in the other scratch pro
 seedFirstRun(HOME, [WORK, WORKTREE, FOLDER_ABOVE, OTHER])
 writeFileSync(join(HOME, 'settings.json'), JSON.stringify({ guardrails: { allow: ['Bash(sleep *)', 'Eval', 'CronCreate'] } }))
 const HANGING_GH = join(SCRATCH, 'hanging-gh.mjs')
+const TAILSCALE = standInTailscale(SCRATCH)
 writeFileSync(HANGING_GH, "if (process.argv[2] === 'auth') process.exit(0)\nsetInterval(() => {}, 1 << 30)\n")
 const api = await startFixtureApi(turns)
 
@@ -117,6 +119,7 @@ function windowEnv(): NodeJS.ProcessEnv {
     MERCURY_UPDATE_NOTICE: '1',
     MERCURY_UPDATE_CHANNEL_REPO: 'Whq02/MercuryCLI',
     MERCURY_GH_CMD: JSON.stringify([NODE, HANGING_GH]),
+    ...TAILSCALE.env,
     MERCURY_NPM_REGISTRY_BASE: 'http://127.0.0.1:9',
     MERCURY_BOOT_PREFLIGHT: '0',
     MERCURY_TERMINAL_TITLE: '0',
@@ -486,7 +489,7 @@ try {
   const keptDaemon = (await until(() => alive(daemonPid()), 60_000)) ? daemonPid() : null
   const verb = (frame: Record<string, unknown>): Promise<{ ok?: boolean; error?: string; door?: { state?: string; setUp?: string }; result?: { removed?: boolean } }> =>
     ask(readJson<{ controlSock?: string }>(join(HOME, 'daemon', 'daemon.json'), {}).controlSock ?? '', { proto: MERCURY_DAEMON_PROTO, auth: readFileSync(join(HOME, 'daemon', 'control.key'), 'utf8').trim(), ...frame })
-  const doorOpened = await verb({ op: 'phone-door', do: 'open' })
+  const doorOpened = await verb({ op: 'phone-door', do: 'open', agreed: true })
   const pairedPhone = await fetch(doorAt + PAIRING_PATH, { method: 'POST', headers: { Origin: doorAt, 'Content-Type': 'application/json' }, body: JSON.stringify({ device: 'close-drive-phone', code: new URLSearchParams(new URL(doorOpened.door?.setUp ?? doorAt).hash.slice(1)).get('pair') }) })
   check('a window opens, the door is opened and a phone pairs', kept !== null && keptDaemon !== null && doorOpened.door?.state === 'open' && pairedPhone.status === 204, JSON.stringify({ window: kept?.pid, daemon: keptDaemon, door: doorOpened.door?.state ?? doorOpened.error, paired: pairedPhone.status }))
   kept?.close()

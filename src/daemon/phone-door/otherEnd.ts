@@ -99,6 +99,8 @@ async function holdersOnLinux(doorPort: number, remotePort: number): Promise<Oth
   return { holders }
 }
 
+export const STAYS_CLOSED_HERE = 'The phone’s door stays closed on Windows for now: Mercury cannot yet tell there which program is on the other end of a connection.'
+
 export function otherEndIsNamedHere(platform: NodeJS.Platform = process.platform): boolean {
   return platform === 'darwin' || platform === 'linux'
 }

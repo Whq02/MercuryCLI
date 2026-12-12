@@ -255,7 +255,15 @@ export type DaemonRequest =
       op: DaemonOpFor<'phoneDoor'>
       proto?: number
       auth?: string
-      do: 'open' | 'close' | 'state'
+      do: 'open' | 'close' | 'state' | 'pair'
+      agreed?: boolean
+    }
+  | {
+      op: DaemonOpFor<'phoneDoor'>
+      proto?: number
+      auth?: string
+      do: 'unpair'
+      device: string
     }
   | {
       op: DaemonOpFor<'phoneDoor'>
@@ -309,9 +317,13 @@ export type DaemonRequest =
       startedAtMs: number
       sessionId: string
     }
+export type PhoneReachLackV1 =
+  | { lacks: 'app' | 'running' | 'sign-in' | 'names' | 'fenced' | 'busy' | 'unpublished'; why: string }
+  | { lacks: 'consent'; link: string }
+
 export type PhoneDoorStateV1 =
-  | { state: 'open'; address: string; appTakenAt: string | null; setUp?: string }
-  | { state: 'closed'; leftBehind?: readonly string[]; stopped?: readonly string[]; unanswered?: readonly string[]; heldElsewhere?: number }
+  | { state: 'open'; address: string; appTakenAt: string | null; setUp?: string; reach?: string }
+  | { state: 'closed'; leftBehind?: readonly string[]; stopped?: readonly string[]; unanswered?: readonly string[]; heldElsewhere?: number; unreachable?: PhoneReachLackV1 }
 
 export interface SignInFamilyViewV1 {
   family: string
