@@ -135,6 +135,24 @@ export function serveReach(door: Door, disconnected: () => void) {
     if (saved.get()) await request('status')
     return active
   }
+  let checking: Promise<boolean> | undefined
+  async function confirm(expected: Serve): Promise<boolean> {
+    try {
+      const node = await self()
+      const same = node.address === expected.address && node.login === expected.login && await mapping(node.address, door.localOrigin) === 'matches'
+      if (active !== expected) return false
+      switchTo(same ? node : null)
+      return same
+    } catch (error) {
+      passedOver(error)
+      return false
+    }
+  }
+  function confirmPairing() {
+    if (!active) return false
+    checking ??= confirm(active).finally(() => { checking = undefined })
+    return checking
+  }
   void refresh()
-  return { refresh, current: () => active }
+  return { refresh, confirmPairing, current: () => active }
 }

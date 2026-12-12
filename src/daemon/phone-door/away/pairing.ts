@@ -80,7 +80,7 @@ export function pairPhones(door: Door) {
       return missing()
     }
     if (asked.via === 'serve') {
-      await serving.refresh()
+      if (!await serving.confirmPairing()) return refused
       const fresh = identity(asked)
       if (!fresh || fresh.login !== who.login || fresh.origin !== who.origin) return refused
       if (attempt !== opening || Date.now() >= attempt.expires) return missing()

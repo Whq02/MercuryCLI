@@ -183,13 +183,23 @@ function awayFixtures(scratch: string) {
 const fs = require('node:fs')
 const path = ${JSON.stringify(proxy)}
 const args = process.argv.slice(2)
+fs.appendFileSync(path + '.calls', '1')
 const host = 'example.tail0000.ts.net'
 const out = value => console.log(JSON.stringify(value))
 if (args.join(' ') === 'status --json') out({ BackendState:'Running', Self:{ DNSName:host+'.', UserID:1, TailscaleIPs:['100.64.0.1'] }, User:{1:{LoginName:'owner@example.test'}} })
-else if (args.join(' ') === 'serve status --json') out(fs.existsSync(path) ? JSON.parse(fs.readFileSync(path)) : null)
+else if (args.join(' ') === 'serve status --json') {
+  if (fs.existsSync(path + '.started') && !fs.existsSync(path + '.resume')) fs.writeFileSync(path + '.verified', 'yes')
+  out(fs.existsSync(path) ? JSON.parse(fs.readFileSync(path)) : null)
+}
 else if (args.slice(0,3).join(' ') !== 'serve --bg --https=443') process.exit(2)
 else if (args[4] === 'off') fs.unlinkSync(path)
 else fs.writeFileSync(path, JSON.stringify({ TCP:{443:{HTTPS:true}}, Web:{[host+':443']:{ Handlers:{'/':{Proxy:args[3]}} }} }))
+if (args[1] === '--bg' && !args[4] && fs.existsSync(path + '.slow') && !fs.existsSync(path + '.resume')) {
+  const watcher = fs.watch(require('node:path').dirname(path), () => {
+    if (fs.existsSync(path + '.resume')) watcher.close()
+  })
+  fs.writeFileSync(path + '.started', 'waiting')
+}
 `, { mode: 0o700 })
   writeFileSync(push, `import { writeFileSync } from 'node:fs'
 writeFileSync(${JSON.stringify(report + '.ready')}, 'ready')
@@ -258,9 +268,23 @@ async function awayChecks({origin,home,away,chat,session,setUp,act,check}: {
   const invitation = new URLSearchParams(new URL(await setUp()).hash.slice(1))
   const host = new URL(away.address).host
   if (serve?.state !== 'on') return
-  const remote = (login: string, ip: string) => fetch(origin + PAIRING_PATH, { method:'POST',headers:{Host:host, Origin:away.address, 'Content-Type':'application/json','Tailscale-User-Login':login,'X-Forwarded-For':ip},body:JSON.stringify({device:'second',code:invitation.get('pair')}) })
+  const remote = (login: string, ip: string, code = invitation.get('pair')) => fetch(origin + PAIRING_PATH, { method:'POST',headers:{Host:host, Origin:away.address, 'Content-Type':'application/json','Tailscale-User-Login':login,'X-Forwarded-For':ip},body:JSON.stringify({device:'second',code}) })
   check('another login and this machine coming back through Serve cannot redeem the code', (await remote('guest@example.test','100.64.0.2')).status === 403 && (await remote('owner@example.test','100.64.0.1')).status === 403)
+  const calls = () => readFileSync(away.proxy + '.calls').length
+  const before = calls()
+  const wrong = await remote('owner@example.test', '100.64.0.2', 'wrong')
+  check('a wrong code starts no Tailscale command', wrong.status === 401 && calls() === before)
+  writeFileSync(away.proxy, 'null')
+  writeFileSync(away.proxy + '.slow', 'yes')
+  const publishing = act('serve-on')
+  const waiting = await untilAsync(() => existsSync(away.proxy + '.started'), WAIT_MS, 25)
+  const start = performance.now()
   const redeemed = await remote('owner@example.test','100.64.0.2')
+  const ms = Math.round(performance.now() - start)
+  const verified = existsSync(away.proxy + '.verified')
+  writeFileSync(away.proxy + '.resume', 'go')
+  await publishing
+  check(`pairing reads back the private mapping within 2 s despite a pending serve-on (${ms} ms)`, waiting && verified && redeemed.status === 204 && ms < 2000)
   check('the owner with the code pairs through Serve once', invitation.get('address') === away.address && redeemed.status === 204 && (await remote('owner@example.test','100.64.0.2')).status === 401)
   const cookie = redeemed.headers.get('set-cookie')?.split(';')[0] ?? ''
   const headers = { Host:host,Origin:away.address,Cookie:cookie,'Tailscale-User-Login':'owner@example.test' }
