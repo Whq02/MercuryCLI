@@ -176,6 +176,7 @@ const MODEL_NAMES = {
   "groq/llama-3.1-8b-instant": "Llama 3.1 8B",
   "cerebras/gpt-oss-120b": "GPT OSS 120B",
   "cerebras/qwen-3.8-27b": "Qwen 3.8 27B",
+  "cerebras/inkling-2-small": "Inkling 2 Small (Preview)",
   "fireworks/accounts/fireworks/models/kimi-k3": "Kimi K3",
   "fireworks/accounts/fireworks/models/kimi-k3p1-pro": "Kimi K3.1 Pro",
   "fireworks/accounts/fireworks/models/ember-1": "Ember-1",

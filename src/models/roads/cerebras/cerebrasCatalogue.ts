@@ -17,7 +17,15 @@ function decodeCerebrasModel(raw: unknown): CerebrasLiveModel | undefined {
   const row = raw as Record<string, unknown>
   if (typeof row.id !== 'string' || !isCerebrasTextModelId(row.id)) return undefined
   const created = typeof row.created === 'number' && Number.isFinite(row.created) && row.created >= 0 ? row.created : 0
-  return { id: row.id.trim(), created, ...(typeof row.owned_by === 'string' ? { ownedBy: row.owned_by } : {}) }
+  const limits = row.limits && typeof row.limits === 'object' ? row.limits as Record<string, unknown> : undefined
+  const contextWindow = limits?.max_context_length
+  const outputMax = limits?.max_completion_tokens
+  return {
+    id: row.id.trim(), created,
+    ...(typeof row.owned_by === 'string' ? { ownedBy: row.owned_by } : {}),
+    ...(typeof contextWindow === 'number' && Number.isSafeInteger(contextWindow) && contextWindow > 0 ? { contextWindow } : {}),
+    ...(typeof outputMax === 'number' && Number.isSafeInteger(outputMax) && outputMax > 0 ? { outputMax } : {}),
+  }
 }
 
 export class CerebrasCatalogueHttpError extends Error {

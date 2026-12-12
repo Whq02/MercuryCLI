@@ -93,6 +93,17 @@ async function replayed(model: string, call: string, listed: unknown, thought: u
   return { ran, asked, continuation, replied: continuation.find(row => row.role === 'assistant' && Array.isArray(row.tool_calls)) }
 }
 
+async function listedModels(env: Env): Promise<string> {
+  const listed = await fixtureCli([
+    { kind: 'tool_use', name: 'Inspect', id: 'list', input: { ref: 'mercury://models' } },
+    { kind: 'text', text: 'done' },
+  ], ['run', '--model', FIXTURE_MODEL, '--allowed-tools', 'Inspect', '--sovereign', '--format', 'rows', 'list models'], { env })
+  const body = listed.api.messageRequests().at(-1)?.body as { messages?: Array<{ content?: Row[] }> } | undefined
+  const result = body?.messages?.flatMap(row => Array.isArray(row.content) ? row.content : []).find(row => row.tool_use_id === 'list')
+  if (listed.status !== 0 || !result) throw new Error(`missing model list result: ${listed.stderr.slice(-250)}`)
+  return JSON.stringify(result.content)
+}
+
 async function priced(listed: unknown, model: (id: string) => string, env: (base: string) => Env): Promise<(id: string) => Promise<{ exit: number | null; cost: unknown; stderr: string }>> {
   const base = await provider((request, raw) => (request.method !== 'POST' ? json(listed) : chat(String(bodyOf(raw).model ?? ''), 'done', { prompt_tokens: 2 * MILLION, completion_tokens: MILLION, total_tokens: 3 * MILLION, prompt_tokens_details: { cached_tokens: MILLION } })))
   return async id => {
@@ -116,14 +127,8 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
       })
       const read = async (apiKey: string, bound?: string) => {
         requests.length = 0
-        const ran = await fixtureCli([
-          { kind: 'tool_use', name: 'Inspect', id: 'list', input: { ref: 'mercury://models' } },
-          { kind: 'text', text: 'done' },
-        ], ['run', '--allowed-tools', 'Inspect', '--sovereign', '--format', 'rows', 'list models'], {
-          env: { MERCURY_QWEN_API_BASE: base, DASHSCOPE_API_KEY: apiKey, ...(bound ? { DASHSCOPE_BASE_URL: `${base}/${bound}` } : {}) },
-        })
-        const words = ran.api.messageRequests().at(-1)?.raw ?? ''
-        check('a model listing reached the stand-in without generation', ran.status === 0 && requests.length > 0 && requests.every(request => request.startsWith('GET ')), requests.join(', '))
+        const words = await listedModels({ MERCURY_QWEN_API_BASE: base, DASHSCOPE_API_KEY: apiKey, ...(bound ? { DASHSCOPE_BASE_URL: `${base}/${bound}` } : {}) })
+        check('a model listing reached the stand-in without generation', requests.length > 0 && requests.every(request => request.startsWith('GET ')), requests.join(', '))
         return words
       }
       const unbound = await read(key)
@@ -276,11 +281,7 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
           check(`${label} tells the person only when Google routes the id`, offset < 0 ? !ran.said.includes('Google routes') : ran.said.includes(`Google routes ${row.id} to ${row.to} since ${row.since}`), ran.said.slice(0, 250))
         }
       }
-      const listed = await fixtureCli([
-        { kind: 'tool_use', name: 'Inspect', id: 'list', input: { ref: 'mercury://models' } },
-        { kind: 'text', text: 'done' },
-      ], ['run', '--allowed-tools', 'Inspect', '--sovereign', '--format', 'rows', 'list models'], { env: { GEMINI_API_KEY: 'AIza-proof-key-gemini-not-real-0000', MERCURY_GEMINI_API_BASE: `${base}/v1beta` } })
-      const page = listed.api.messageRequests().at(-1)?.raw ?? ''
+      const page = await listedModels({ GEMINI_API_KEY: 'AIza-proof-key-gemini-not-real-0000', MERCURY_GEMINI_API_BASE: `${base}/v1beta` })
       check('generateContent does not turn a transcription model into a chat model', page.includes('gemini-3.8-flash') && !page.includes('gemini-transcribe-1'))
       const direct = await asked('gemini-3.8-flash', Date.parse('2026-12-16T12:00:00Z'))
       check('gemini-3.8-flash named directly carries no such sentence', direct.exit === 0 && !direct.said.includes('Google routes'), direct.said.slice(0, 300))
@@ -420,6 +421,24 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
       check('the continuation carries the assistant message with its tool call', replied !== undefined, JSON.stringify(continuation.map(row => row.role)))
       check('that message carries the reasoning_details it was given, joined from the stream and in their order', isDeepStrictEqual(replied?.reasoning_details, WHOLE), `sent: ${JSON.stringify(replied?.reasoning_details)}`)
       check('no other row of the continuation carries any', continuation.filter(row => row.reasoning_details !== undefined).length <= 1)
+    },
+  },
+  'cerebras-inkling': {
+    hint: 'Inkling 2 Small accepts named efforts on Cerebras and reports a price even if a public list gives zero placeholders',
+    async prove(check) {
+      const sent: Row[] = []
+      const id = 'inkling-2-small'
+      const base = await provider((request, raw) => {
+        if (request.method === 'GET') return json({ data: [{ id, limits: { max_context_length: 65_536, max_completion_tokens: 32_768 }, pricing: { prompt: '0', completion: '0' } }] })
+        sent.push(bodyOf(raw))
+        return chat(id, 'done', { prompt_tokens: 10_000, completion_tokens: 10_000 })
+      })
+      const env = { CEREBRAS_API_KEY: 'proof-key-cerebras-not-real', MERCURY_CEREBRAS_API_BASE: `${base}/v1` }
+      const page = await listedModels(env)
+      check('a lower Cerebras account limit wins over the Developer window', /inkling-2-small[^\\]*66k window/.test(page), page.match(/inkling-2-small.{0,130}/)?.[0])
+      const ran = await run(`cerebras/${id}`, ['--effort', 'max', 'say done'], env)
+      const cost = outcomeOf(ran)?.cost_usd
+      check('Inkling sends max and 10k in and out cost $0.0169 at Developer rates', ran.exit === 0 && sent[0]?.reasoning_effort === 'max' && typeof cost === 'number' && Math.abs(cost - 0.0169) < 0.000001, JSON.stringify({ effort: sent[0]?.reasoning_effort, cost }))
     },
   },
   'provider-stated-window': {
@@ -741,11 +760,7 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
       writeFileSync(join(config, '.sign-ins.json'), JSON.stringify({ version: 1, signIns: { moonshot: { kind: 'oauth', at: Date.now() } } }))
       writeFileSync(join(config, '.moonshot-auth.json'), JSON.stringify({ version: 1, region: 'global', tokens: { accessToken: 'fixture-access', refreshToken: 'fixture-refresh', accessTokenExpiresAtMs: Date.now() + 86_400_000 } }), { mode: 0o600 })
       const env = { MERCURY_MOONSHOT_CODING_BASE: `${base}/code` }
-      const listed = await fixtureCli([
-        { kind: 'tool_use', name: 'Inspect', id: 'list', input: { ref: 'mercury://models' } },
-        { kind: 'text', text: 'done' },
-      ], ['run', '--model', FIXTURE_MODEL, '--allowed-tools', 'Inspect', '--sovereign', '--format', 'rows', 'list models'], { env: { ...env, MERCURY_CONFIG_DIR: config } })
-      const page = listed.api.messageRequests().at(-1)?.raw ?? ''
+      const page = await listedModels({ ...env, MERCURY_CONFIG_DIR: config })
       check('the smaller window the Coding Plan offers wins', /  k3  K3[^\\]*128k window/.test(page), page.match(/  k3  K3.{0,110}/)?.[0])
       const code = await run('kimi-k3', ['say done'], env, { world: made })
       check('the Code K3 row still runs under its own id and names its retirement date', code.exit === 0 && sent.at(-1) === 'k3' && code.rows.some(row => String(row.text).includes('2026-12-18')), sent.join())

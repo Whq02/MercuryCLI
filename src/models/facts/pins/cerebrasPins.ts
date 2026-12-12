@@ -1,11 +1,13 @@
 import { deriveLiveModelName } from '../liveModelName.js'
 
-export const CEREBRAS_OBSERVED_AT = '2026-12-09'
+export const CEREBRAS_OBSERVED_AT = '2026-12-12'
 const CEREBRAS_MODEL_PREFIX = 'cerebras/'
 
 interface CerebrasDisplayPin {
   id: string
   displayName: string
+  source?: string
+  defaultEffort?: string
   contextWindow: number
   outputMax: number
   costInPerMtok: number
@@ -20,6 +22,7 @@ const shared = { contextWindow: 131_072, outputMax: 40_960, reasoning: 'parsed' 
 export const CEREBRAS_DISPLAY_PINS: readonly CerebrasDisplayPin[] = [
   { ...shared, id: 'gpt-oss-120b', displayName: 'GPT OSS 120B', costInPerMtok: 0.35, costOutPerMtok: 0.75, cachedInPerMtok: 0.35, efforts: ['low', 'medium', 'high'], images: false },
   { ...shared, id: 'qwen-3.8-27b', displayName: 'Qwen 3.8 27B', costInPerMtok: 0.99, costOutPerMtok: 1.49, cachedInPerMtok: 0.99, efforts: ['none', 'low', 'medium', 'high'], images: true },
+  { ...shared, id: 'inkling-2-small', displayName: 'Inkling 2 Small (Preview)', source: 'https://inference-docs.cerebras.ai/models/inkling-2-small', contextWindow: 262_144, costInPerMtok: 0.19, costOutPerMtok: 1.5, cachedInPerMtok: 0.19, efforts: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'], defaultEffort: 'high', images: true },
 ]
 
 export function isCerebrasModelId(model: string): boolean {

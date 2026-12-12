@@ -575,8 +575,13 @@ estimate before the turn runs. Cached input has the same price as fresh
 input. `/usage` counts session tokens and spend and reports observed retry
 waits; account credits and limits are shown in the cloud console. Trial
 and paid accounts have different context and rate limits, and the API does
-not say which a key is on: Mercury starts from the paid tier's context window
-(131,072 tokens; the Free Trial serves 65,536). On any provider, when a
+not say which a key is on. Mercury uses the limits stated by the account's
+model list when available, otherwise the Developer window: 131,072 tokens
+for GPT OSS and Qwen 3.8 27B, 262,144 for the
+[Inkling 2 Small preview](https://inference-docs.cerebras.ai/models/inkling-2-small)
+(`cerebras/inkling-2-small`, read **2026-12-12**). Inkling accepts images
+and text; the Developer output limit is 40,960. The Free Trial has a 64K
+window and 32K output limit. On any provider, when a
 request is refused for length and the refusal states a limit, Mercury folds
 the conversation, sends the turn again, works within that limit on that model
 and credential until it restarts, and says so once. Sources read

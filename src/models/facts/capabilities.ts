@@ -485,7 +485,7 @@ function baseEffortVocabularyFor(model: string): EffortVocabularyView {
   if (route === 'cerebras') {
     const vocabulary = cerebrasEffortVocabulary(model)
     return vocabulary.length > 0
-      ? { kind: 'provider', source: 'cerebras', vocabulary, thinkingGated: true, thinkingOffWire: thinkingOffWireEffort(vocabulary) }
+      ? { kind: 'provider', source: 'cerebras', vocabulary, defaultEffort: cerebrasDisplayPin(model)?.defaultEffort, thinkingGated: true, thinkingOffWire: thinkingOffWireEffort(vocabulary) }
       : { kind: 'none', source: 'cerebras' }
   }
   if (route === 'devin') return { kind: 'none', source: 'devin' }
