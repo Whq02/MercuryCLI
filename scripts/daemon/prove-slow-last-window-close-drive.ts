@@ -2,11 +2,15 @@
 import '../lib/hermetic.ts'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import net from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { MERCURY_DAEMON_PROTO } from '../../src/daemon/control/protocol.ts'
+import { PAIRING_PATH } from '../../src/daemon/phone-door/wire/pairing.ts'
 import { builtDist } from '../lib/builtProduct.ts'
 import { captureDriverOrExit, captureEngineEntry, resolveCaptureArgv0, vshotBudgetMs, vshotBudgetScale } from '../lib/captureDriver.ts'
 import { HANDOFF_ASK_MARK, handoffTurn, isHandoffRequest, startFixtureApi, TITLE_ASK_MARK, type ScriptedTurn } from '../lib/fixtureApi.ts'
+import { ask } from '../lib/controlGateDaemon.ts'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
 import { runGit } from '../lib/git.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
@@ -436,6 +440,34 @@ try {
   check('and it is told of that session: how it ended and what it was last asked', /The last session \(\d+\) ended [^,]+, (done|stopped by the person)\./.test(afterWork) && afterWork.includes('Its last request was \\"after note\\".'), lineageOf(afterWork))
   check('the session that left the note and the one born of it are both in the ledger as sessions that asked the model', typeof ledgerRow(cellSession)?.askedAt === 'string' && typeof ledgerRow(bornSession)?.askedAt === 'string', JSON.stringify([ledgerRow(cellSession)?.askedAt ?? null, ledgerRow(bornSession)?.askedAt ?? null]))
   check('it leaves by /exit, and within fifteen seconds nothing of it lives', later.endReason === 'eof' && (await nothingOfItLives([recordOf(sessionSaid('later words'))?.pid, daemonPid()])), `endReason ${later.endReason}`)
+
+  console.log('§10 the phone’s door open with a phone paired: the last window closes and the daemon stays; the phone unpaired, it leaves')
+  const doorPort = await new Promise<number>(found => {
+    const probe = net.createServer()
+    probe.listen(0, '127.0.0.1', () => {
+      const { port } = probe.address() as net.AddressInfo
+      probe.close(() => found(port))
+    })
+  })
+  const doorAt = `http://127.0.0.1:${doorPort}`
+  const phoneApp = join(SCRATCH, 'phone-app')
+  mkdirSync(phoneApp)
+  writeFileSync(join(phoneApp, 'index.html'), '<!doctype html><title>the close drive</title>')
+  writeFileSync(join(HOME, 'settings.json'), JSON.stringify({ guardrails: { allow: ['Bash(sleep *)', 'Eval', 'CronCreate'] }, phone: { port: doorPort, app: phoneApp } }))
+  const kept = await openWindow()
+  const keptDaemon = (await until(() => alive(daemonPid()), 60_000)) ? daemonPid() : null
+  const verb = (frame: Record<string, unknown>): Promise<{ ok?: boolean; error?: string; door?: { state?: string; setUp?: string }; result?: { removed?: boolean } }> =>
+    ask(readJson<{ controlSock?: string }>(join(HOME, 'daemon', 'daemon.json'), {}).controlSock ?? '', { proto: MERCURY_DAEMON_PROTO, auth: readFileSync(join(HOME, 'daemon', 'control.key'), 'utf8').trim(), ...frame })
+  const doorOpened = await verb({ op: 'phone-door', do: 'open' })
+  const pairedPhone = await fetch(doorAt + PAIRING_PATH, { method: 'POST', headers: { Origin: doorAt, 'Content-Type': 'application/json' }, body: JSON.stringify({ device: 'close-drive-phone', code: new URLSearchParams(new URL(doorOpened.door?.setUp ?? doorAt).hash.slice(1)).get('pair') }) })
+  check('a window opens, the door is opened and a phone pairs', kept !== null && keptDaemon !== null && doorOpened.door?.state === 'open' && pairedPhone.status === 204, JSON.stringify({ window: kept?.pid, daemon: keptDaemon, door: doorOpened.door?.state ?? doorOpened.error, paired: pairedPhone.status }))
+  kept?.close()
+  const windowGone = await until(() => !alive(kept?.pid), 15_000)
+  const left = await until(() => !alive(keptDaemon), 12_000)
+  const answers = left ? 0 : (await fetch(`${doorAt}/`).catch(() => null))?.status ?? 0
+  check('the last window closed, the daemon is still there twelve seconds on and the door still answers', windowGone && !left && answers === 200, JSON.stringify({ windowGone, daemonLeft: left, answers }))
+  const unpaired = left ? null : await verb({ op: 'phone-door', do: 'act', name: 'unpair', params: { device: 'close-drive-phone' } })
+  check('the phone unpaired with no window open, the daemon leaves within fifteen seconds', unpaired?.result?.removed === true && (await until(() => !alive(keptDaemon), 15_000)), JSON.stringify({ unpaired, daemonAlive: alive(keptDaemon) }))
 } finally {
   await api.close()
   for (const holder of holders) {
