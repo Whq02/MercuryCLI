@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { startFixtureApi } from '../lib/fixtureApi.ts'
 import { dist, quote } from './lib/runDoor.ts'
 
@@ -28,9 +29,7 @@ async function run(trusted: boolean): Promise<{ code: number | null; stderr: str
   writeFileSync(join(cwd, '.mercury', 'settings.local.json'), JSON.stringify({ events: { hooks: { 'turn.start': [{ name: 'local-start', run: `echo local >> ${quote(marks)}` }] } } }))
   writeFileSync(join(home, 'settings.json'), JSON.stringify({ events: { hooks: { 'turn.start': [{ name: 'user-start', run: `echo user >> ${quote(marks)}` }] } } }))
   writeFileSync(join(cwd, '.mercury', 'mcp.json'), JSON.stringify({ mcpServers: { held: { command: 'node', args: ['-e', 'setTimeout(()=>{},100)'] } } }))
-  if (trusted) {
-    writeFileSync(join(home, '.mercury.json'), JSON.stringify({ theme: 'dark', hasCompletedOnboarding: true, showCritter: true, projects: { [cwd]: { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true } } }))
-  }
+  if (trusted) seedFirstRun(home, [cwd])
   const api = await startFixtureApi([{ kind: 'text', text: 'ok' }])
   const child = spawn('node', [dist, 'run', '--format', 'rows', 'say ok'], {
     cwd,
