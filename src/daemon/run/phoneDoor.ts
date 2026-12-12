@@ -12,6 +12,7 @@ import { awayPart, closePhoneReach } from '../phone-door/away/index.ts'
 import { chatPart } from '../phone-door/chat/index.ts'
 import { leftBehindBy, openPhoneDoor, type PhoneDoor } from '../phone-door/door.ts'
 import { fenceOf } from '../phone-door/fence.ts'
+import { loginsOfThisHome } from '../phone-door/logins.ts'
 import { otherEndIsNamedHere } from '../phone-door/otherEnd.ts'
 import { doorPort, listensAt, phoneSettings } from '../phone-door/place.ts'
 import { doorFolderIn, readDoorRecord, servedAppIn, takeApp, writeDoorRecord } from '../phone-door/record.ts'
@@ -92,7 +93,7 @@ export function phoneDoorHost(state: DaemonRunState): PhoneDoorHost {
     const port = doorPort()
     try {
       const record = readDoorRecord(folder) ?? writeDoorRecord(folder, {})
-      door = await openPhoneDoor({ port, appDir: servedAppIn(folder), folder, id: record.id, judge, profile, profileName: profileName(profile.id), parts: [chatPart, awayPart] })
+      door = await openPhoneDoor({ port, appDir: servedAppIn(folder), folder, id: record.id, judge, profile, profileName: profileName(profile.id), parts: [chatPart, awayPart], logins: loginsOfThisHome })
       return null
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE') return { why: `The phone’s door could not open: ${errorMessage(error)}.`, portTaken: false }

@@ -712,6 +712,7 @@ try {
       judge: async () => ({ admit: true, admitted: { holders: [], unnamed: null } }),
       profile: { id: 1, home: lone, daemonDir: join(lone, 'daemon'), rpc: (() => Promise.reject(new Error('no daemon'))) as never },
       profileName: 'lone',
+      logins: () => [],
       parts: [
         door => {
           door.onEnd(() => 'THE FIRST PART LEFT THIS BEHIND')
@@ -781,6 +782,12 @@ try {
   check('hello is answered by welcome, then the directory, and every frame reads by the wire’s own reader', welcome?.wire === 1 && first.frames[0]?.kind === 'welcome' && first.frames[1]?.kind === 'directory' && first.faults.length === 0, JSON.stringify({ frames: first.frames.map(frame => frame.kind), faults: first.faults }))
   check('the directory lists the profile, its two folders by name, and each chat under the line it was started with', listed?.directory.profiles.length === 1 && listed.directory.profiles[0]!.folders.map(folder => folder.name).sort().join() === 'notes,work' && chatsOf(listed.directory).map(chat => chat.title).sort().join('|') === [FIRST_LINE, SECOND_LINE].sort().join('|'), JSON.stringify(listed?.directory))
   check('each chat’s id names its profile and its session', chatsOf(listed?.directory).every(chat => chatNameOf(chat.id)?.profile === 1 && (chatNameOf(chat.id)?.session.length ?? 0) > 0))
+  const logins = listed?.directory.profiles[0]?.logins ?? []
+  check(
+    'the directory names the home’s one sign-in as a key, with the models a chat there may be set to, and every chat runs on a login it names',
+    logins.length === 1 && logins[0]!.by === 'api_key' && logins[0]!.models.length > 0 && chatsOf(listed?.directory).length > 0 && chatsOf(listed?.directory).every(chat => chat.login === logins[0]!.id),
+    JSON.stringify({ logins: logins.map(login => ({ ...login, models: login.models.slice(0, 3) })), chats: chatsOf(listed?.directory).map(chat => ({ model: chat.model, login: chat.login })) }),
+  )
   const pong = await first.heard('pong')
   check('ping is answered by pong with its number and the machine’s clock', pong?.n === 7 && Math.abs(Date.parse(pong.at) - Date.now()) < 60_000, JSON.stringify(pong))
   const watchedChat = chatsOf(listed?.directory)[0]

@@ -16,6 +16,7 @@ import type { MachineId } from './wire/pairing.ts'
 const SET_UP_PAGE = '/install.html'
 const FRAME_CAP_BYTES = 16 * 1024 * 1024
 const END_WAIT_MS = 3000
+const LOGINS_HOLD_MS = 30_000
 const NOT_FINISHED = 'A part of the phone’s door did not finish closing.'
 
 export type OperatorActAnswer = { readonly done: true; readonly result: unknown } | { readonly done: false; readonly why: string }
@@ -37,6 +38,7 @@ type PhoneDoorNeeds = {
   readonly profile: ServedProfile
   readonly profileName: string
   readonly parts: readonly DoorPart[]
+  readonly logins: () => readonly Login[]
 }
 
 export async function leftBehindBy(closers: ReadonlyArray<() => string | void | Promise<string | void>>): Promise<readonly string[]> {
@@ -58,7 +60,7 @@ export async function openPhoneDoor(needs: PhoneDoorNeeds): Promise<PhoneDoor> {
   const localOrigin = `http://${DOOR_HOST}:${needs.port}`
   const acts = new Map<string, OperatorAct>()
   const enders: Array<(why: DoorEnd) => string | void | Promise<string | void>> = []
-  const logins: readonly Login[] = []
+  let loginsRead: { readonly at: number; readonly logins: readonly Login[] } | null = null
   let logs: ChatLogs | null = null
   let setUpFragment: () => string | null | Promise<string | null> = () => null
 
@@ -75,7 +77,10 @@ export async function openPhoneDoor(needs: PhoneDoorNeeds): Promise<PhoneDoor> {
   const directory = doorDirectory({
     profile: needs.profile,
     profileName: needs.profileName,
-    logins: () => logins,
+    logins: () => {
+      if (loginsRead === null || Date.now() - loginsRead.at >= LOGINS_HOLD_MS) loginsRead = { at: Date.now(), logins: needs.logins() }
+      return loginsRead.logins
+    },
     tell: frame => machine.tellEveryPhone(frame),
   })
 

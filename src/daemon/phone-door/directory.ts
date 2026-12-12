@@ -72,7 +72,6 @@ export type DoorDirectory = {
   onChatLeft(heard: (chat: ChatName) => void): void
   chatLogs(logs: ChatLogs): void
   chatChanged(): void
-  loginsChanged(): void
   attended(phones: number): void
   start(): void
   stop(): void
@@ -330,9 +329,6 @@ export function doorDirectory(needs: DirectoryNeeds): DoorDirectory {
       if (attendedNow) lookSoon()
     },
     chatChanged() {
-      if (attendedNow) lookSoon()
-    },
-    loginsChanged() {
       if (attendedNow) lookSoon()
     },
     attended(phones) {
