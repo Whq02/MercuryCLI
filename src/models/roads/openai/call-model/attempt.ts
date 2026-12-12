@@ -280,7 +280,6 @@ export async function* streamOneOpenaiAttempt(ctx: OpenaiAttemptCtx): AsyncGener
     }
     yield* emitSettledBlock(resultBlock, [], resultBlock)
   }
-  if (finish?.refusalText && !refusalStreamed) yield* emitNoteBlock(finish.refusalText)
   if (finish?.reason === 'content_filter' && !refusalStreamed && !finish.refusalText) {
     yield* emitNoteBlock(
       '[openai] the provider ended this response under its content filter — the turn is incomplete by provider policy.',

@@ -224,10 +224,7 @@ function translate(event: OpenaiStreamEvent, state: TurnRecordState, slots: Map<
         ...(call.malformed ? {} : { arguments: call.arguments }),
         malformed: call.malformed,
       }))
-      if (event.refusalText || state.refusalStreamed) {
-        const finish = { type: 'finish', reason: 'refusal', rawReason: 'refusal', toolCalls } as const
-        return state.refusalStreamed ? [finish] : [{ type: 'text-delta', text: event.refusalText }, finish]
-      }
+      if (state.refusalStreamed) return [{ type: 'finish', reason: 'refusal', rawReason: 'refusal', toolCalls }]
       const reason = FINISH_OF[event.reason] ?? 'other'
       return [{ type: 'finish', reason, rawReason: event.reason === 'other-incomplete' ? (event.incompleteDetail ?? 'incomplete') : event.reason, toolCalls }]
     }

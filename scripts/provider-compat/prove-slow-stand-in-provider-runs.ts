@@ -759,7 +759,7 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
           const refusal = 'The provider declined.'
           return sse([
             { type: 'response.created', response: { id: 'declined', model: body.model } },
-            ...(last.includes('WITH-DELTA') ? [{ type: 'response.refusal.delta', delta: refusal }] : []),
+            ...(last.includes('ITEM-ONLY') ? [] : [{ type: 'response.refusal.delta', delta: last.includes('PARTIAL') ? 'The provider ' : refusal }]),
             { type: 'response.output_item.done', item: { type: 'message', role: 'assistant', content: [{ type: 'refusal', refusal }] } },
             { type: 'response.completed', response: { usage: { input_tokens: 20, output_tokens: 1 } } },
           ])
@@ -789,7 +789,7 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
               }
             }
             if (road === 'responses') {
-              for (const [i, form] of ['ITEM-ONLY', 'WITH-DELTA'].entries()) {
+              for (const [i, form] of ['ITEM-ONLY', 'WITH-DELTA', 'PARTIAL'].entries()) {
                 const turn = MODELS.length + i + 1
                 await runner.prompt(`REFUSAL-CHECK ${form}`)
                 await runner.waitFor(`refusal ${form}`, row => row.type === 'outcome' && row.turn === turn, 60_000)

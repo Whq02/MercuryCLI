@@ -688,6 +688,7 @@ export class ResponsesStreamFold {
   private orderedItems: OpenaiInputItem[] = []
   private textParts: string[] = []
   private refusalParts: string[] = []
+  private pendingRefusalChars = 0
   private unknownItemTypes = new Set<string>()
   private webSearchCalls: Array<{ id: string; query?: string }> = []
   private citations: Array<{ url: string; title: string }> = []
@@ -735,6 +736,7 @@ export class ResponsesStreamFold {
       }
       case 'response.refusal.delta': {
         if (typeof o.delta === 'string' && o.delta !== '') {
+          this.pendingRefusalChars += o.delta.length
           out.push({ type: 'refusal-delta', text: o.delta })
         }
         break
@@ -822,6 +824,9 @@ export class ResponsesStreamFold {
               }
             } else if (rec?.type === 'refusal' && typeof rec.refusal === 'string') {
               this.refusalParts.push(rec.refusal)
+              const suffix = rec.refusal.slice(this.pendingRefusalChars)
+              this.pendingRefusalChars = Math.max(0, this.pendingRefusalChars - rec.refusal.length)
+              if (suffix !== '') out.push({ type: 'refusal-delta', text: suffix })
             }
           }
           const joinedItemText = itemTexts.join('')
