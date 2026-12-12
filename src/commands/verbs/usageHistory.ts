@@ -8,7 +8,7 @@ import { stringWidth } from '../../screen/renderer/stringWidth.js'
 const clean = (value: string): string => value.replace(/[\u0000-\u001f\u007f-\u009f]/g, '?')
 const count = (value: number): string => value.toLocaleString('en-US')
 const hitRate = (row: UsageTotals): string => row.inputTokens > 0 ? `${(100 * row.cacheReadTokens / row.inputTokens).toFixed(1)}%` : '—'
-const usd = (row: UsageTotals): string => row.turns === row.unpricedTurns && row.turns > 0 ? '—' : `$${row.costUSD.toFixed(4)}`
+const usd = (row: UsageTotals): string => row.costUSD === 0 && row.turns === row.unpricedTurns && row.turns > 0 ? '—' : `$${row.costUSD.toFixed(4)}`
 
 function projectLabels(paths: string[]): Map<string, string> {
   const parts = paths.map(path => path.split(/[\\/]+/).filter(Boolean))
@@ -51,7 +51,7 @@ function formatUsageHistory(report: UsageHistoryReport, columns = 80): string {
     const labels = projectLabels(report.byProject.map(row => row.key))
     table('By project', report.byProject.map(row => ({ ...row, key: labels.get(row.key)! })))
     lines.push('Input includes cache reads and writes. Cache hit = reads / input.',
-      'Unpriced = turns without a rate; their tokens count, their USD does not.',
+      'Unpriced = turns missing a rate. USD includes the known part.',
       'Estimates use current local rates; older turns use their recorded time.',
       `Hourly provider observations retained: ${count(report.observations.length)}`,
       `Transcript files: ${report.filesCached} cached, ${report.filesRead} read.`)

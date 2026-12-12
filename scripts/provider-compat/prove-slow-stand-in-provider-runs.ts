@@ -1312,11 +1312,18 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
     hint: 'a turn counts a missing cache rate only where it uses those tokens, in live and retained spend',
     async prove(check) {
       const model = 'qwen4-max'
-      for (const cached of [0, 1]) {
+      for (const [cached, output] of [[0, 1], [1, 1], [1, MILLION], [1, 0]] as const) {
         const made = world()
-        const base = await provider(request => request.method === 'GET' ? json({ data: [{ id: model }] }) : chat(model, 'done', { prompt_tokens: 1, completion_tokens: 1, prompt_tokens_details: { cached_tokens: cached } }))
+        const base = await provider(request => request.method === 'GET' ? json({ data: [{ id: model }] }) : chat(model, 'done', { prompt_tokens: 1, completion_tokens: output, prompt_tokens_details: { cached_tokens: cached } }))
         const env = { DASHSCOPE_API_KEY: 'sk-fixture', MERCURY_QWEN_API_BASE: base, DASHSCOPE_BASE_URL: `${base}/beijing` }
         const ran = await run(model, ['say done'], env, { world: made })
+        if (output !== 1) {
+          const table = await builtRun(['usage', '--history'], { env: { ...env, COLUMNS: '100' }, world: made })
+          const line = table.stdout.split(/\r?\n/).find(row => row.startsWith(model)) ?? ''
+          const expected = output === 0 ? /—\s+1$/ : /\$4\.2400\s+1$/
+          check(output === 0 ? 'an entirely unpriced turn shows a dash' : 'a partially priced turn shows its known output cost and one unpriced turn', ran.exit === 0 && table.status === 0 && expected.test(line), line)
+          continue
+        }
         const history = await builtRun(['usage', '--history', '--json'], { env, world: made })
         const totals = JSON.parse(history.stdout || '{}').totals
         const outcome = outcomeOf(ran)
