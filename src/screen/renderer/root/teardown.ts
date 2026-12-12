@@ -1,8 +1,6 @@
-import { isExtendedCsiSafe } from '../terminal-session/capabilities.js'
 import { DBP, DFE, DISABLE_ALTERNATE_SCROLL, DISABLE_MOUSE_TRACKING, ESU, EXIT_ALT_SCREEN, SHOW_CURSOR } from '../termio/dec.js'
-import { terminalTextCells } from '../terminal-session/terminalTextCells.js'
 import { BIDI_IMPLICIT, DISABLE_KITTY_KEYBOARD, DISABLE_MODIFY_OTHER_KEYS } from '../termio/csi.js'
-import { CLEAR_ITERM2_PROGRESS, CLEAR_TAB_STATUS, wrapForMultiplexer } from '../termio/osc.js'
+import { CLEAR_ITERM2_PROGRESS } from '../termio/oscCodes.js'
 
 type TeardownStep =
   | { kind: 'bytes'; when: 'alt-only' | 'always' | 'tab-status' | 'extended-csi' | 'explicit-bidi'; bytes: string; why: string }
@@ -45,34 +43,3 @@ export const TEARDOWN_SUITE: readonly TeardownStep[] = Object.freeze([
     why: "tab status (OSC 21337) clear so a stale dot doesn't linger",
   },
 ])
-
-export type TeardownHost = {
-  altScreenActive: boolean
-  tabStatusSupported: boolean
-  write: (bytes: string) => void
-  drainStdin: () => void
-  resetPointer: (write: (s: string) => void) => void
-}
-
-export function runTeardownSuite(host: TeardownHost): void {
-  for (const step of TEARDOWN_SUITE) {
-    switch (step.kind) {
-      case 'bytes':
-        if (step.when === 'extended-csi' && !isExtendedCsiSafe()) break
-        if (step.when === 'alt-only' && !host.altScreenActive) break
-        if (step.when === 'explicit-bidi' && !terminalTextCells().explicitBidi) break
-        if (step.when === 'tab-status') {
-          if (host.tabStatusSupported) host.write(wrapForMultiplexer(CLEAR_TAB_STATUS))
-          break
-        }
-        host.write(step.bytes)
-        break
-      case 'pointer-reset':
-        host.resetPointer(host.write)
-        break
-      case 'drain-stdin':
-        host.drainStdin()
-        break
-    }
-  }
-}

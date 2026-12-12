@@ -1,4 +1,4 @@
-import { runTeardownSuite, type TeardownHost } from './teardown.js'
+import { runTeardownSuite, type TeardownHost } from './runTeardown.js'
 import { reassertModesBytes } from './screen-session.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { terminalSupportsJobControl } from '../../../platform/host-os/terminal.js'

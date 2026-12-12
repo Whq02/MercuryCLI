@@ -1,7 +1,7 @@
 import { resetPointerShape } from '../../cockpit/pointerShape.js'
 import { emptyFrame } from '../frame.js'
 import { termWrite } from '../terminalOut.js'
-import type { TeardownHost } from '../root/teardown.js'
+import type { TeardownHost } from '../root/runTeardown.js'
 import { stopSignalsSupported, POSIX_STOP_SIGNALS, isStopSignal, restoreTerminalForStop, continueRearmBytes } from '../root/stop-continue.js'
 import { shutdownReleaseObligations } from '../root/terminalModeLedger.js'
 import { extendedKeysSupportedNow } from '../terminal-session/capabilities.js'

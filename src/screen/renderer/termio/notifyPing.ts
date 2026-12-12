@@ -1,7 +1,8 @@
 import { termWrite } from '../terminalOut.js'
 import { env } from '../../../platform/environment/env.js'
 import { BEL } from './ansi.js'
-import { osc, OSC, wrapForMultiplexer } from './osc.js'
+import { osc, wrapForMultiplexer } from './osc.js'
+import { OSC } from './oscCodes.js'
 
 type PingMethod = 'osc9' | 'bell'
 

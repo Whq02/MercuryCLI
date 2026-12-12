@@ -1,7 +1,7 @@
 import instances from '../instances.js'
 import { optimizePatches } from '../patch-stream.js'
 import reconciler from '../reconciler.js'
-import { runTeardownSuite } from '../root/teardown.js'
+import { runTeardownSuite } from '../root/runTeardown.js'
 import { writeDiffToTerminal } from '../terminal-session/frameDelivery.js'
 import { clearResizeSettle } from './resize.js'
 import { teardownHost } from './stop-continue.js'

@@ -3,7 +3,8 @@ import { createContext, useContext, useRef } from 'react'
 import { useClaim, usePublish } from '../effects/effects.js'
 import { noteModeAcquired, noteModeReleased } from './root/terminalModeLedger.js'
 import { isProgressReportingAvailable } from './terminal-session/capabilities.js'
-import { ITERM2, osc, OSC, PROGRESS, wrapForMultiplexer } from './termio/osc.js'
+import { osc, wrapForMultiplexer } from './termio/osc.js'
+import { ITERM2, OSC, PROGRESS } from './termio/oscCodes.js'
 
 type TerminalWrite = (data: string) => void
 
