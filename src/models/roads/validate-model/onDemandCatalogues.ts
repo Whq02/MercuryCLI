@@ -100,13 +100,14 @@ export async function validateQwenModel(trimmed: string): Promise<ValidateModelR
   const { isQwenTextModelId, qwenDisplayPin } = await import('../../facts/pins/qwenPins.js')
   const snapshot = getCachedQwenCatalogue()
   if (snapshot?.needsBinding) return { valid: false, error: QWEN_BINDING_NOTICE }
+  const scope = qwenPinScope(hostEnv(), snapshot)
+  if (scope !== 'coding-plan' && catalogueState(snapshot) === 'empty') return { valid: false, error: EMPTY_CATALOGUE }
   const id = trimmed.toLowerCase()
   if (snapshot?.lastError?.includes('refused the credential')) return { valid: false, error: `${snapshot.lastError} — /logins qwen re-binds the key.` }
   if (id === 'qwen') return newestQwenModel() ? { valid: true } : { valid: false, error: "Qwen's list has not served a text model for 'qwen' yet — /model refreshes it." }
   if (!isQwenTextModelId(id)) return { valid: false, error: 'This Qwen model is not on the text road; the speech, image, video, embedding and rerank lines are not supported here.' }
-  if (qwenPinScope(hostEnv(), snapshot) === 'coding-plan' || qwenDisplayPin(id)) return { valid: true }
+  if (scope === 'coding-plan' || (scope === 'token-plan' && qwenDisplayPin(id)?.codingPlanOnly)) return { valid: true }
   if (snapshot?.models.length && !qwenListedModel(snapshot, id)) return { valid: false, error: `Model "${trimmed}" is not listed by the ${snapshot.endpointLabel ?? 'bound'} endpoint's live catalogue.` }
-  if (snapshot && snapshot.fetchedAtMs > 0 && snapshot.models.length === 0) return { valid: false, error: `Model "${trimmed}" is not listed by the ${snapshot.endpointLabel ?? 'bound'} endpoint's live catalogue.` }
   return { valid: true }
 }
 

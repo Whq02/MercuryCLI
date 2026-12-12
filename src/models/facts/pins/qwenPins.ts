@@ -14,6 +14,8 @@ interface QwenDisplayPin {
   longPrompt?: readonly { aboveInputTokens: number; costInPerMtok: number; costOutPerMtok: number; cachedInPerMtok: number; cacheWritePerMtok: number }[]
   contextWindow?: number
   outputMax?: number
+  maxInputTokens?: number
+  thinkingLimits?: { maxInputTokens: number; outputMax: number }
   costInPerMtok?: number
   costOutPerMtok?: number
   cachedInPerMtok?: number
@@ -28,7 +30,7 @@ interface QwenDisplayPin {
   codingPlanOnly?: boolean
 }
 
-export type QwenPinScope = 'pay-as-you-go' | 'coding-plan' | 'qwencloud-token-plan'
+export type QwenPinScope = 'pay-as-you-go' | 'coding-plan' | 'token-plan'
 
 const flagship = { contextWindow: 1_000_000, outputMax: 131_072, thinking: 'hybrid' as const, preservesThinking: true, efforts: [] as readonly string[], images: true }
 
@@ -36,7 +38,8 @@ const QWEN_CODING_PLAN_ROUTER_ID = 'qwen-auto'
 
 export const QWEN_DISPLAY_PINS: readonly QwenDisplayPin[] = [
   { ...flagship, id: 'qwen3.8-max', displayName: 'Qwen3.8 Max', efforts: QWEN_TEMPLATE_EFFORTS, costInPerMtok: 2, costOutPerMtok: 6, cachedInPerMtok: 0.25, cacheWritePerMtok: 2.5, codingPlan: true },
-  { ...flagship, id: 'qwen4-max', displayName: 'Qwen4 Max', observedAt: '2026-11-20', source: 'https://www.alibabacloud.com/help/en/model-studio/qwen4-max', efforts: ['low', 'high', 'xhigh'], effortSteps: { none: 'low', minimal: 'low', medium: 'high', max: 'xhigh' }, defaultEffort: 'high', costInPerMtok: 1.5, costOutPerMtok: 4.5, cachedInPerMtok: 0.075, cacheWritePerMtok: 1.875 },
+  { ...flagship, id: 'qwen4-max', displayName: 'Qwen4 Max', observedAt: '2026-12-12', maxInputTokens: 991_808, thinkingLimits: { maxInputTokens: 983_616, outputMax: 262_144 }, source: 'https://www.alibabacloud.com/help/en/model-studio/qwen4-max', efforts: ['low', 'high', 'xhigh'], effortSteps: { none: 'low', minimal: 'low', medium: 'high', max: 'xhigh' }, defaultEffort: 'high', costInPerMtok: 1.5, costOutPerMtok: 4.5, cachedInPerMtok: 0.075, cacheWritePerMtok: 1.875 },
+  { id: 'qwen4-35b-a3b', displayName: 'Qwen4 35B A3B', observedAt: '2026-12-12', source: 'https://www.alibabacloud.com/help/en/model-studio/qwen4-35b-a3b', contextWindow: 1_000_000, thinking: 'hybrid', preservesThinking: true, efforts: [], images: true, costInPerMtok: 0.06, costOutPerMtok: 0.36, cachedInPerMtok: 0.003, cacheWritePerMtok: 0.075 },
   { ...flagship, id: 'qwen3.7-max', displayName: 'Qwen3.7 Max', images: false, costInPerMtok: 2.5, costOutPerMtok: 7.5, cachedInPerMtok: 0.25, cacheWritePerMtok: 3.125, codingPlan: true },
   { ...flagship, id: 'qwen3.7-plus', displayName: 'Qwen3.7 Plus', observedAt: '2026-10-25', source: 'https://www.alibabacloud.com/help/en/model-studio/model-pricing', costInPerMtok: 0.4, costOutPerMtok: 1.6, cachedInPerMtok: 0.08, cacheWritePerMtok: 0.5, codingPlan: true, longPrompt: [{ aboveInputTokens: 256_000, costInPerMtok: 1.2, costOutPerMtok: 4.8, cachedInPerMtok: 0.24, cacheWritePerMtok: 1.5 }] },
   { ...flagship, id: 'qwen3.8-flash', displayName: 'Qwen3.8 Flash', efforts: QWEN_TEMPLATE_EFFORTS, costInPerMtok: 0.15, costOutPerMtok: 0.47, cachedInPerMtok: 0.016, cacheWritePerMtok: 0.2, codingPlan: true },
@@ -48,7 +51,7 @@ export const QWEN_DISPLAY_PINS: readonly QwenDisplayPin[] = [
 ]
 
 export function qwenPinsFor(scope: QwenPinScope): readonly QwenDisplayPin[] {
-  if (scope === 'coding-plan' || scope === 'qwencloud-token-plan') return QWEN_DISPLAY_PINS.filter(pin => pin.codingPlan === true)
+  if (scope !== 'pay-as-you-go') return QWEN_DISPLAY_PINS.filter(pin => pin.codingPlan === true)
   return QWEN_DISPLAY_PINS.filter(pin => pin.codingPlanOnly !== true)
 }
 

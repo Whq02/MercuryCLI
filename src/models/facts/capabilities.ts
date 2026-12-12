@@ -48,6 +48,7 @@ import { isCerebrasModelId, cerebrasDisplayPin, cerebrasEffortVocabulary } from 
 import { isDevinModelId } from './pins/devinPins.js'
 import { isBedrockModelId, bedrockDisplayPin, bedrockEffortVocabulary } from './pins/bedrockPins.js'
 import { isFireworksModelId, fireworksDisplayPin, fireworksEffortVocabulary } from './pins/fireworksPins.js'
+import { sessionThinkingEnabled } from '../effort/thinking.js'
 import { isQwenModelId, qwenDefaultEffort, qwenDisplayPin, qwenEffortSteps } from './pins/qwenPins.js'
 import {
   deepseekDisplayPin,
@@ -945,6 +946,10 @@ export function getContextWindowForModel(
 
 function rowInputMaximum(model: string): number | undefined {
   const id = normalizeForEnginePins(model)
+  if (isQwenModelId(id)) {
+    const pin = qwenDisplayPin(id)
+    return sessionThinkingEnabled() ? pin?.thinkingLimits?.maxInputTokens ?? pin?.maxInputTokens : pin?.maxInputTokens
+  }
   if (declaredRouteOf(model) === 'nous') {
     const openaiId = /^nous\/openai\/(.+)$/.exec(id)?.[1]
     return openaiId === undefined ? undefined : gptDisplayPin(openaiId)?.maxInputTokens
@@ -990,8 +995,11 @@ function baseGetModelMaxOutputTokens(model: string): {
   if (devinOut !== undefined) return statedOutputTokens(devinOut)
   const bedrockPin = isBedrockModelId(model) ? bedrockDisplayPin(model) : undefined
   if (bedrockPin !== undefined) return { default: bedrockPin.outputDefault, upperLimit: bedrockPin.outputMax, statedAskFloor: bedrockPin.outputFloor }
-  const qwenOut = isQwenModelId(model) ? qwenModelFacts(model).outputMax : undefined
-  if (qwenOut !== undefined) return statedOutputTokens(qwenOut)
+  if (isQwenModelId(model)) {
+    const limits = sessionThinkingEnabled() ? qwenDisplayPin(model)?.thinkingLimits : undefined
+    const qwenOut = limits?.outputMax ?? qwenModelFacts(model).outputMax
+    if (qwenOut !== undefined) return statedOutputTokens(qwenOut)
+  }
   let upperLimit: number | undefined
 
   const gptPinOut = gptDisplayPin(model)?.outputMax

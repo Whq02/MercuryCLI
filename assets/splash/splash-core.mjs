@@ -199,6 +199,7 @@ const MODEL_NAMES = {
   "bedrock/us.amazon.ergo-1.0": "Amazon Ergo-1.0 (US)",
   "qwen3.8-max": "Qwen3.8 Max",
   "qwen4-max": "Qwen4 Max",
+  "qwen4-35b-a3b": "Qwen4 35B A3B",
   "qwen3.7-max": "Qwen3.7 Max",
   "qwen3.7-plus": "Qwen3.7 Plus",
   "qwen3.8-flash": "Qwen3.8 Flash",

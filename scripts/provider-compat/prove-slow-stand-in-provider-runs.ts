@@ -137,6 +137,35 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
       check('explicit login still verifies the key on the Coding Plan endpoint', login.status === 0 && requests.filter(request => request.startsWith('POST ')).join() === 'POST /coding-intl/chat/completions', `${requests.join(', ')} ${login.stderr.slice(-220)}`)
     },
   },
+  'qwen-offered-default': {
+    hint: 'the key chooses the highest ranked live Qwen row, never an absent pin, and the plan has its own default',
+    async prove(check) {
+      const ask = async (ids: string[] | undefined, endpoint: string, thinking = true) => {
+        const bodies: Row[] = []
+        const base = await provider((req, raw) => {
+          if (req.method === 'GET') return ids ? json({ data: ids.map(id => ({ id })) }) : json({}, 503)
+          const body = bodyOf(raw)
+          bodies.push(body)
+          return chat(body.model, 'done', { prompt_tokens: 100_000, completion_tokens: 100_000, total_tokens: 200_000 })
+        })
+        const ran = await run('qwen', ['name the endpoint model'], { DASHSCOPE_API_KEY: 'sk-fixture', MERCURY_QWEN_API_BASE: base, DASHSCOPE_BASE_URL: `${base}/${endpoint}`, ...(thinking ? {} : { MERCURY_THINKING_BUDGET: '0' }) })
+        return { exit: ran.exit, model: bodies[0]?.model, enabled: bodies[0]?.enable_thinking, cost: outcomeOf(ran)?.cost_usd }
+      }
+      const both = ['qwen3.8-max', 'qwen4-max']
+      const max = await ask(both, 'singapore')
+      check('a pay-as-you-go list offering both selects Qwen4 Max', max.exit === 0 && max.model === 'qwen4-max' && max.enabled === true, JSON.stringify(max))
+      const small = await ask(['qwen4-35b-a3b'], 'singapore')
+      check('the only live row beats absent Max pins at the Qwen4 35B price', small.exit === 0 && small.model === 'qwen4-35b-a3b' && typeof small.cost === 'number' && Math.abs(small.cost - 0.042) < 0.000001, JSON.stringify(small))
+      const prior = await ask(['qwen3.8-max'], 'singapore', false)
+      check('no 4 Max is invented and the thinking switch stays off', prior.model === 'qwen3.8-max' && prior.enabled === false, JSON.stringify(prior))
+      for (const endpoint of ['coding-intl', 'qwencloud-token-plan']) {
+        const plan = await ask(undefined, endpoint)
+        check(`${endpoint}: unread list keeps the plan default`, plan.exit === 0 && plan.model === 'qwen3.8-max', JSON.stringify(plan))
+      }
+      const empty = await ask([], 'singapore')
+      check('a read but empty list never calls the model', empty.model === undefined, JSON.stringify(empty))
+    },
+  },
   'deepseek-retired-names': {
     hint: 'a saved DeepSeek name that DeepSeek has discontinued runs as the model DeepSeek routes it to: read DEEPSEEK_RETIRED_ALIASES in src/models/facts/pins/deepseekPins.ts',
     async prove(check) {

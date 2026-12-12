@@ -621,22 +621,20 @@ both consoles and the service's words named, and nothing is stored.
 workspace-dedicated domain such as
 `https://<workspace>.us-east-1.maas.aliyuncs.com/compatible-mode/v1`), and
 `DASHSCOPE_WORKSPACE_ID` adds the six workspace-dedicated domains to the probe.
-On a pay-as-you-go endpoint the picker lists the text models the endpoint
-serves live together with the dated pins this build knows (Qwen3.8 Max,
-Qwen4 Max, Qwen3.7 Max, Qwen3.7 Plus, Qwen3.8 Flash, Qwen3.8 Omni Flash,
-Qwen3.7 Flash, Qwen3.6 Flash and Qwen3 Coder Flash, with their context windows
-and prices): a
-live row wins on a shared id, a pinned id the list does not name still shows
-from the pin and is sent for the bound endpoint's console to decide, and the pins alone stand,
-labelled as pins, when the list cannot be read. On the QwenCloud Token Plan
-endpoint the picker unites the live Qwen text rows with the plan's documented
-pins (Qwen3.8 Max first, Qwen3.7 Max, Qwen3.7 Plus, Qwen3.8 Flash, Qwen3.6
-Flash and the plan's Auto row, `qwen-auto`, sent as `auto`) while setting the
-gateway's non-Qwen and non-text rows aside. On a Model Studio Coding Plan
-endpoint the rows are those six plan pins alone, because that endpoint's model
-list answers every caller and is not the plan's list; on both plans the account
-and `/usage` rows name the plan. The family word `qwen` runs Qwen3.8 Max
-wherever it is a row. Requests carry Qwen's own `enable_thinking` switch and
+On a pay-as-you-go endpoint the picker lists the text models the account serves.
+`qwen` prefers Qwen4 Max when listed, otherwise the first served choice.
+When a list cannot be read, the dated pins are labelled as such. A list that
+answers with no models is not a reason to offer those pins. Token and Coding
+Plans keep Qwen3.8 Max first among the plan choices. The Coding Plan uses its
+own rows because its public list is not an account roster. `qwen-auto` asks
+the plan for `auto`.
+
+[Qwen4 Max](https://www.alibabacloud.com/help/en/model-studio/qwen4-max)
+has a 1M-token window. With thinking on, input is limited to 983,616 tokens
+and thinking plus output to 262,144; with thinking off, input is limited to
+991,808 and output to 131,072. [Qwen4 35B A3B](https://www.alibabacloud.com/help/en/model-studio/qwen4-35b-a3b)
+is also a 1M-token model, with image input. Both cards read **2026-12-12**.
+Requests carry Qwen's own `enable_thinking` switch and
 `preserve_thinking` on the rows that take them, the effort dial as
 `reasoning_effort` in Qwen's vocabulary (`low`, `medium`, `xhigh`) on the Qwen3.8
 rows that document it and on a Qwen 4 id of a known tier that this build does

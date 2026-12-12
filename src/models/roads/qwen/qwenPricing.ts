@@ -35,6 +35,8 @@ function qwenRegionalPrice(model: string, promptTokens?: number, env: NodeJS.Pro
     const price = pin === undefined ? undefined : qwenPriceTierFor(pin, promptTokens)
     return price?.costInPerMtok !== undefined && price.costOutPerMtok !== undefined ? { ...price, costInPerMtok: price.costInPerMtok, costOutPerMtok: price.costOutPerMtok } : undefined
   }
+  if (id === 'qwen4-35b-a3b') return { costInPerMtok: 0.057, costOutPerMtok: 0.339, cachedInPerMtok: 0.003, cacheWritePerMtok: 0.071 }
+  if (id === 'qwen4-max' && region !== 'virginia') return { costInPerMtok: 1.413, costOutPerMtok: 4.24 }
   if (region === 'virginia'
     || region === 'tokyo' && (id === 'qwen3.7-plus' || raw === 'qwen3.7-max-2026-06-08')
     || region !== 'beijing' && id === 'qwen3.8-flash'

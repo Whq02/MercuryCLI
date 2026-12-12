@@ -74,7 +74,7 @@ export function qwenProbeLane(key: string, env: NodeJS.ProcessEnv = hostEnv()): 
   return qwenProbeEndpoints(env).filter(endpoint => (endpoint.id === 'qwencloud-token-plan' || endpoint.plan === 'coding-plan') === coding)
 }
 
-function qwenEndpointForBase(baseUrl: string, env: NodeJS.ProcessEnv = hostEnv()): QwenEndpoint | undefined {
+export function qwenEndpointForBase(baseUrl: string, env: NodeJS.ProcessEnv = hostEnv()): QwenEndpoint | undefined {
   const wanted = baseUrl.replace(/\/+$/, '')
   const listed = qwenProbeEndpoints(env).find(endpoint => qwenEndpointBase(endpoint, env) === wanted)
   if (listed) return listed

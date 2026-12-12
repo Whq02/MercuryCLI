@@ -4,8 +4,8 @@ import { credentialFingerprint } from '../../sign-in/account-ledger/credentialId
 import { fetchWithProviderDeadline } from '../fetchDeadline.js'
 import { bumpCatalogueEpoch } from '../catalogueEpoch.js'
 import { catalogueTrafficVerdict } from '../catalogueGate.js'
-import { catalogueBodyJson, modelsEndpointUnreachable, quietBodyJson, serviceWordsOf, wordsNameTheKey, type ServiceWords } from '../catalogueBody.js'
-import { QWEN_CONSOLES, qwenBaseOverride, qwenBoundBase, qwenEndpointBase, qwenEndpointLabelOf, qwenEndpointWhere, qwenListAnswersEveryCaller, qwenProbeLane, qwenUnboundKeyRefusal, rememberQwenBoundBase, resolveQwenCredentialSnapshot, type QwenCredentialSource, type QwenEndpoint } from './qwenAccounts.js'
+import { catalogueState, checkCatalogueRows, catalogueBodyJson, modelsEndpointUnreachable, quietBodyJson, serviceWordsOf, wordsNameTheKey, type ServiceWords } from '../catalogueBody.js'
+import { QWEN_CONSOLES, qwenBaseOverride, qwenBoundBase, qwenEndpointBase, qwenEndpointForBase, qwenEndpointLabelOf, qwenEndpointWhere, qwenListAnswersEveryCaller, qwenProbeLane, qwenUnboundKeyRefusal, rememberQwenBoundBase, resolveQwenCredentialSnapshot, type QwenCredentialSource, type QwenEndpoint } from './qwenAccounts.js'
 import { QWEN_DISPLAY_PINS, QWEN_OBSERVED_AT, isQwenTextModelId, qwenDisplayName, qwenDisplayPin, qwenEffortVocabulary, qwenPinWireId, qwenPinsFor, qwenPreservesThinking, qwenThinkingDial, type QwenPinScope, type QwenThinkingDial } from '../../facts/pins/qwenPins.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
@@ -66,7 +66,9 @@ export async function fetchQwenLiveModels(opts: { baseUrl: string; key: string; 
     seen.add(model.id.toLowerCase())
     models.push(model)
   }
-  models.sort((a, b) => pinRank(a.id) - pinRank(b.id) || b.created - a.created || a.id.localeCompare(b.id))
+  const payg = (qwenEndpointForBase(opts.baseUrl, env)?.plan ?? 'pay-as-you-go') === 'pay-as-you-go'
+  if (!qwenListAnswersEveryCaller(opts.baseUrl, env)) checkCatalogueRows('Qwen', parsed.data, models)
+  models.sort((a, b) => pinRank(a.id, payg) - pinRank(b.id, payg) || b.created - a.created || a.id.localeCompare(b.id))
   return { models, otherLines, fetchedAtMs: Date.now() }
 }
 
@@ -219,19 +221,19 @@ export type QwenCatalogueSource = { kind: 'live'; count: number; otherLines: num
 export function qwenPinScope(env: NodeJS.ProcessEnv = hostEnv(), snapshot: QwenCatalogueSnapshot | null = getCachedQwenCatalogue(env)): QwenPinScope {
   const base = snapshot?.baseUrl ?? qwenBoundBase(env)
   if (base === undefined) return 'pay-as-you-go'
-  if (qwenListAnswersEveryCaller(base, env)) return 'coding-plan'
-  return qwenEndpointLabelOf(base, env) === 'QwenCloud Token Plan' ? 'qwencloud-token-plan' : 'pay-as-you-go'
+  return qwenEndpointForBase(base, env)?.plan ?? 'pay-as-you-go'
 }
 
 function pinRow(pin: (typeof QWEN_DISPLAY_PINS)[number], listedLive: boolean): QwenCatalogueRow {
-  return { id: pin.id, displayName: pin.displayName, observedAt: QWEN_OBSERVED_AT, ...(pin.contextWindow !== undefined ? { contextWindow: pin.contextWindow } : {}), listedLive }
+  return { id: pin.id, displayName: pin.displayName, observedAt: pin.observedAt ?? QWEN_OBSERVED_AT, ...(pin.contextWindow !== undefined ? { contextWindow: pin.contextWindow } : {}), listedLive }
 }
 
 export function qwenPinRows(env: NodeJS.ProcessEnv = hostEnv(), scope: QwenPinScope = qwenPinScope(env)): QwenCatalogueRow[] {
   return qwenPinsFor(scope).map(pin => pinRow(pin, false))
 }
 
-const pinRank = (id: string): number => {
+const pinRank = (id: string, payg: boolean): number => {
+  if (payg && id.toLowerCase() === 'qwen4-max') return -1
   const index = QWEN_DISPLAY_PINS.findIndex(pin => pin.id === id.toLowerCase())
   return index === -1 ? QWEN_DISPLAY_PINS.length : index
 }
@@ -244,14 +246,14 @@ export function qwenCatalogueRows(env: NodeJS.ProcessEnv = hostEnv()): { rows: Q
     const rows = qwenPinRows(env, scope)
     return { rows, source: { kind: 'plan', count: rows.length, fetchedAtMs: snapshot.fetchedAtMs } }
   }
-  if (snapshot.models.length === 0) return !snapshot.lastError?.includes('refused the credential') && (snapshot.fetchedAtMs > 0 || Boolean(snapshot.lastError)) ? { rows: qwenPinRows(env, scope), source: { kind: 'pins' } } : { rows: [], source: { kind: 'unread' } }
-  const created = new Map(snapshot.models.map(model => [model.id.toLowerCase(), model.created]))
+  const state = catalogueState(snapshot)
+  if (state === 'unread') return { rows: [], source: { kind: 'unread' } }
+  if (state === 'pins') return { rows: qwenPinRows(env, scope), source: { kind: 'pins' } }
   const live = snapshot.models.map(model => {
     const pin = qwenDisplayPin(model.id)
     return pin ? pinRow(pin, true) : { id: model.id, displayName: qwenDisplayName(model.id), observedAt: new Date(snapshot.fetchedAtMs).toISOString().slice(0, 10), listedLive: true }
   })
-  const unlisted = qwenPinsFor(scope).filter(pin => !created.has(pin.id)).map(pin => pinRow(pin, false))
-  const rows = [...live, ...unlisted].sort((a, b) => pinRank(a.id) - pinRank(b.id) || (created.get(b.id.toLowerCase()) ?? 0) - (created.get(a.id.toLowerCase()) ?? 0) || a.id.localeCompare(b.id))
+  const rows = scope === 'pay-as-you-go' ? live : [...live, ...qwenPinsFor(scope).filter(pin => pin.codingPlanOnly && !live.some(row => row.id === pin.id) && live.length > 0).map(pin => pinRow(pin, false))]
   return { rows, source: { kind: 'live', count: live.length, otherLines: snapshot.otherLines, fetchedAtMs: snapshot.fetchedAtMs } }
 }
 
