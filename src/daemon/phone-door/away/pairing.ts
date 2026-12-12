@@ -6,6 +6,7 @@ import { REACH_PATH } from '../wire/reach.ts'
 import { id, readJson, record, text } from '../wire/shape.ts'
 import { serveReach } from './reach.ts'
 import { phoneFile } from './state.ts'
+import { subscription } from './webPush.ts'
 
 const COOKIE = '__Host-mercury-phone'
 const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
@@ -15,6 +16,7 @@ const device = z.custom<DeviceId>(value => typeof value === 'string' && /^[a-zA-
 const phones = z.array(z.object({
   device,
   pairedAt: z.string(),
+  push: subscription.optional(),
   origin: z.string(),
   login: z.string().nullable(),
   digest: z.string().regex(/^[a-f0-9]{64}$/),
