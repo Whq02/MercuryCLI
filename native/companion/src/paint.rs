@@ -144,7 +144,9 @@ impl Painting {
         let text = &scene.field.text;
         let selection = scene.field.selection();
         let left = x + 12.;
-        let right = if scene.field.over_limit { x + 286. } else { x + 310. };
+        let hint = scene.field.needs_edit().then_some("Edit to send");
+        let end = if scene.field.over_limit { x + 286. } else { x + 310. };
+        let right = end - hint.map_or(0., |words| 8. + Letters::measure(words, Face::Failure));
         let pos = |i| Letters::measure(&text[..i], Face::Body);
         let cursor = pos(scene.field.caret);
         let origin = left - (cursor - (right - left - 3.)).max(0.);
@@ -155,12 +157,15 @@ impl Painting {
         }
         Letters::draw(&mut self.frame, self.scale, Label { text, face: Face::Body, x: origin, center: cy, left, right, alpha });
         self.fill([origin + cursor + 1., cy - 9.5, 1.5, 19.], 0., CREAM, alpha);
+        if let Some(words) = hint {
+            self.label(words, Face::Failure, right + 8., cy, alpha);
+        }
         if scene.field.over_limit {
             self.fill([PAD + 307., cy - 7., 3., 9.], 1., RED, alpha);
             self.fill([PAD + 307., cy + 4., 3., 3.], 1., RED, alpha);
         }
         let cx = PAD + 336.;
-        self.fill([cx - 15., cy - 15., 30., 30.], 15., CREAM, alpha * if text.trim().is_empty() { 0.42 } else { 1. });
+        self.fill([cx - 15., cy - 15., 30., 30.], 15., CREAM, alpha * if text.trim().is_empty() || hint.is_some() { 0.42 } else { 1. });
         self.fill([cx - 0.75, cy - 5.5, 1.5, 11.], 0.75, 0, alpha);
         for i in -9i32..=9 {
             self.fill([cx + i as f64 * 0.5 - 0.75, cy - 5.75 + i.abs() as f64 * 0.5, 1.5, 1.5], 0.75, 0, alpha);

@@ -65,16 +65,29 @@ pub enum Input {
     Up(Point),
 }
 
+#[derive(Default, Clone, Copy, PartialEq)]
+enum Intent {
+    #[default]
+    Draft,
+    Retry(u64),
+    Confirmed,
+    Retired,
+}
+
 #[derive(Default)]
 pub struct Field {
     pub text: String,
     pub caret: usize,
     anchor: usize,
-    recovery: Option<u64>,
+    intent: Intent,
     pub over_limit: bool,
 }
 
 impl Field {
+    pub fn needs_edit(&self) -> bool {
+        self.intent == Intent::Retired
+    }
+
     pub fn selection(&self) -> std::ops::Range<usize> {
         self.anchor.min(self.caret)..self.anchor.max(self.caret)
     }
@@ -133,7 +146,7 @@ impl Field {
         if range.is_empty() && text.is_empty() {
             return;
         }
-        self.recovery = None;
+        self.intent = Intent::Draft;
         self.caret = range.start + text.len();
         self.anchor = self.caret;
         self.text.replace_range(range, &text);
@@ -233,14 +246,22 @@ pub struct Outbox {
 }
 
 impl Outbox {
-    fn send(&mut self, field: Field, now: f64) -> Option<Event> {
-        let id = match field.recovery {
-            Some(id) => {
-                let line = self.lines.iter_mut().flatten().find(|line| line.id == id && line.stage == Stage::Recovered)?;
+    fn send(&mut self, field: &mut Field, now: f64) -> Option<Event> {
+        let id = match field.intent {
+            Intent::Confirmed => {
+                *field = Field::default();
+                return None;
+            }
+            Intent::Retired => return None,
+            Intent::Retry(id) => {
+                let Some(line) = self.lines.iter_mut().flatten().find(|line| line.id == id && line.stage == Stage::Recovered) else {
+                    field.intent = Intent::Retired;
+                    return None;
+                };
                 line.stage = Stage::Sending;
                 id
             }
-            None => {
+            Intent::Draft => {
                 let previous = self.lines.iter_mut().find(|slot| slot.as_ref().is_some_and(|line| line.id == self.newest)).and_then(Option::take);
                 self.newest += 1;
                 self.lines = [previous, Some(Submission { id: self.newest, text: field.text.clone(), stage: Stage::Sending })];
@@ -249,11 +270,16 @@ impl Outbox {
         };
         self.latest = id;
         self.until = now + 2.2;
-        Some(Event::Send { id, text: field.text })
+        Some(Event::Send { id, text: std::mem::take(field).text })
     }
 
-    fn accept(&mut self, id: u64, now: f64) {
+    fn accept<'a>(&mut self, id: u64, now: f64, drafts: impl Iterator<Item = &'a mut Field>) {
         let Some(line) = self.lines.iter_mut().flatten().find(|line| line.id == id) else { return };
+        if line.stage == Stage::Recovered {
+            for draft in drafts.filter(|field| field.intent == Intent::Retry(id)) {
+                draft.intent = Intent::Confirmed;
+            }
+        }
         match line.stage {
             Stage::Accepted | Stage::Late(_) => return,
             Stage::Sending | Stage::Pending if id == self.latest => {
@@ -346,7 +372,7 @@ impl Outbox {
     fn retry(&mut self) -> Option<Field> {
         let line = self.lines.iter_mut().flatten().find(|line| line.stage == Stage::Refused)?;
         line.stage = Stage::Recovered;
-        Some(Field { recovery: Some(line.id), caret: line.text.len(), anchor: line.text.len(), text: line.text.clone(), over_limit: false })
+        Some(Field { intent: Intent::Retry(line.id), caret: line.text.len(), anchor: line.text.len(), text: line.text.clone(), over_limit: false })
     }
 }
 
@@ -473,11 +499,13 @@ impl Scene {
         if self.field.text.trim().is_empty() {
             return;
         }
-        if let Some(event) = self.outbox.send(std::mem::take(&mut self.field), now) {
+        if let Some(event) = self.outbox.send(&mut self.field, now) {
             self.events.push(event);
             self.sent = Glide::at(0.);
         }
-        self.close_field();
+        if !self.field.needs_edit() {
+            self.close_field();
+        }
     }
 
     fn hit(&self, point: Point) -> Option<Target> {
@@ -660,7 +688,7 @@ impl Scene {
                 self.stop_ink.target = if applied { 1. } else { 0. };
             }
             Request::Pending { id } => self.outbox.pending(id),
-            Request::Accepted { id } => self.outbox.accept(id, now),
+            Request::Accepted { id } => self.outbox.accept(id, now, std::iter::once(&mut self.field).chain(&mut self.drafts)),
             Request::Refused { id } => self.outbox.refuse(id),
             _ => return false,
         }

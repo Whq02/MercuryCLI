@@ -691,3 +691,43 @@ fn a_second_notice_cannot_hide_the_first_lines_late_tick() {
         assert_eq!(s.outbox.notice(), Some(("second", next)));
     }
 }
+
+#[test]
+fn a_displaced_recovery_never_loses_the_words_or_resends_a_confirmed_line() {
+    for confirmed in [false, true] {
+        let mut s = scene();
+        submit(&mut s, "first", 0.1);
+        submit(&mut s, "second", 0.2);
+        for id in [1, 2] {
+            s.request(Request::Refused { id }, 0.3);
+        }
+        enter(&mut s, "", 0.4);
+        assert_eq!(s.field.text, "first");
+        s.input(true, Input::Key(Key::Move(Action::Left, true)), 0.5);
+        s.input(true, Input::Key(Key::Close), 0.6);
+        enter(&mut s, "!", 0.7);
+        assert_eq!(s.field.text, "second!");
+        if confirmed {
+            s.request(Request::Accepted { id: 1 }, 0.8);
+            for i in 0..100 {
+                s.advance(0.81 + f64::from(i) * 0.03, 0.);
+            }
+        }
+        s.input(true, Input::Key(Key::Send), 4.);
+        assert!(matches!(s.events.last(), Some(Event::Send { id: 3, .. })));
+        enter(&mut s, "", 4.1);
+        assert_eq!(s.field.text, "first");
+        s.events.clear();
+        s.input(true, Input::Key(Key::Send), 4.2);
+        assert!(s.events.is_empty());
+        if confirmed {
+            assert!(!s.open);
+        } else {
+            assert!(s.open && s.field.text == "first" && s.field.selection() == (4..5));
+            assert!(s.field.needs_edit());
+            s.input(true, Input::Key(Key::Text("t!".into())), 4.3);
+            s.input(true, Input::Key(Key::Send), 4.4);
+            assert!(matches!(&s.events[..], [Event::Send { id: 4, text }] if text == "first!"));
+        }
+    }
+}
