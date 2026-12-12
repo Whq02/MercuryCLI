@@ -160,8 +160,8 @@ function placeEdits(
       failures.push(`edit ${i + 1}: ${outcome.message}`)
       return
     }
-    for (let at = body.indexOf(outcome.search); at !== -1; at = body.indexOf(outcome.search, at + outcome.search.length)) {
-      placements.push({ edit: i + 1, at, end: at + outcome.search.length, replacement: outcome.replacement })
+    for (let at = body.indexOf(outcome.actual); at !== -1; at = body.indexOf(outcome.actual, at + outcome.actual.length)) {
+      placements.push({ edit: i + 1, at, end: at + outcome.actual.length, replacement: outcome.replacement })
       if (edit.replace_all !== true) break
     }
   })

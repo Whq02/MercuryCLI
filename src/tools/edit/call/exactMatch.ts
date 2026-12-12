@@ -2,7 +2,7 @@ import type { ChangeSetMemberEdit, ExactEditOutcome } from '../../engines/change
 import type { EditHunkInput } from '../../engines/change-transaction/hunks.js'
 import { lineCountOfText as lineCountOf } from '../../engines/change-transaction/seenLines.js'
 import type { FileEditInput } from '../schema.js'
-import { editSearchString, locateActualString, preserveQuoteStyleCandidates, stripSequentialReadPrefixes, type ActualMatchOutcome } from './editMatching.js'
+import { locateActualString, preserveQuoteStyleCandidates, stripSequentialReadPrefixes, type ActualMatchOutcome } from './editMatching.js'
 import { matchRangesOf, notUniqueMessage, spellNamedRanges } from '../editResult.js'
 import { coalesceLineRanges, type LineRange } from '../readThrough.js'
 
@@ -69,7 +69,7 @@ export function matchExactEdit(
   if (located.kind !== 'found') return { ok: false, message: notFoundMessage(content, oldString, newString, noMatchWords) }
   const { exact, styled } = preserveQuoteStyleCandidates(oldString, located.actual, newString)
   const replacement = exact !== styled && prose?.(content.split('\n', 1)[0] ?? '') === true ? styled : exact
-  return { ok: true, actual: located.actual, replacement, search: editSearchString(content, located.actual, replacement) }
+  return { ok: true, actual: located.actual, replacement }
 }
 
 export function withoutReadPrefixes(input: FileEditInput, referenceText: string): FileEditInput {

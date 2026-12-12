@@ -420,16 +420,9 @@ export function applyEditToFile(
   newString: string,
   replaceAll: boolean = false,
 ): string {
-  const searchString = editSearchString(originalContent, oldString, newString)
   return replaceAll
-    ? originalContent.replaceAll(searchString, () => newString)
-    : originalContent.replace(searchString, () => newString)
-}
-
-export function editSearchString(originalContent: string, oldString: string, newString: string): string {
-  return newString === '' && !oldString.endsWith('\n') && originalContent.includes(`${oldString}\n`)
-    ? `${oldString}\n`
-    : oldString
+    ? originalContent.replaceAll(oldString, () => newString)
+    : originalContent.replace(oldString, () => newString)
 }
 
 function stripTrailingNewlines(s: string): string {

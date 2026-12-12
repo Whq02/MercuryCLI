@@ -49,7 +49,7 @@ export interface ChangeSetMemberEdit {
 }
 
 export type ExactEditOutcome =
-  | { ok: true; actual: string; replacement: string; search: string }
+  | { ok: true; actual: string; replacement: string }
   | { ok: false; message: string }
 
 export type ChangeSetMemberInput =

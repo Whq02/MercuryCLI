@@ -1,0 +1,46 @@
+#!/usr/bin/env bun
+import { readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { builtWorld } from '../lib/builtProduct.ts'
+import { toolVerdicts, type ToolVerdict } from '../lib/toolVerdicts.ts'
+
+const distAt = process.argv.indexOf('--dist')
+if (distAt !== -1) process.env.MERCURY_PROOF_DIST = resolve(process.argv[distAt + 1] ?? '')
+
+const world = builtWorld()
+const cwd = realpathSync(world.cwd)
+const settings = { cwd, world, argv: ['--sovereign'] }
+const file = (name: string, text: string) => {
+  const path = join(cwd, name)
+  writeFileSync(path, text)
+  return path
+}
+const read = (file_path: string) => ({ name: 'Read', input: { file_path } })
+const edit = (file_path: string, input: Record<string, unknown>) => ({ name: 'Edit', input: { file_path, ...input } })
+const load = { name: 'ToolSearch', input: { query: 'select:ChangeSet' } }
+const member = (file_path: string, read: ToolVerdict) => ({ file_path, expected_anchor: /\(anchor: ([^)]*)\)/.exec(read.said)?.[1] ?? '' })
+const change = (changes: unknown[], op = 'apply') => ({ name: 'ChangeSet', input: { op, changes } })
+const disk = (path: string) => readFileSync(path, 'utf8')
+let failures = 0
+function check(label: string, ok: boolean, detail = ''): void {
+  if (!ok) failures++
+  console.log(`[${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ` — ${detail.slice(0, 700)}`}`)
+}
+
+{
+  const one = file('one.txt', 'x\n')
+  const every = file('every.txt', 'x\nx')
+  const both = file('both.txt', 'x\nx')
+  const drop = { old_string: 'x', new_string: '' }
+  const all = { ...drop, replace_all: true }
+  const [, [single, repeated, set]] = await toolVerdicts([
+    { calls: [load, read(one), read(every), read(both)] },
+    { calls: rounds => [edit(one, drop), edit(every, all), change([{ ...member(both, rounds[0]![3]!), edits: [all] }])] },
+  ], settings)
+  check('deleting one character leaves its line ending', !!single && !single.refused && disk(one) === '\n', single?.said)
+  check('replace_all removes both occurrences and reports both', !!repeated?.said.includes('2 occurrences removed') && disk(every) === '\n', repeated?.said)
+  check('ChangeSet deletes the same text as Edit', !!set?.said.includes('anchor: fa:') && disk(both) === '\n', set?.said)
+}
+
+console.log(`text edits: ${failures} failed`)
+process.exit(failures ? 1 : 0)
