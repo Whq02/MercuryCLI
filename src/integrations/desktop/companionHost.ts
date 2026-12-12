@@ -39,6 +39,8 @@ interface Live {
   editing: boolean
   linesSent: string | null
   mark: DesktopPoint | null
+  display: string | null
+  hint: DesktopPoint | null
   ending: boolean
 }
 
@@ -81,6 +83,7 @@ export class CompanionHost {
   }
 
   workAt(point: DesktopPoint): void {
+    if (!this.held) return
     this.work = point
     const live = this.live
     if (live?.phase !== 'shown' || live.mark === null) return
@@ -92,9 +95,8 @@ export class CompanionHost {
     const displays = await this.needs.driver.displays()
     if (!displays.ok || this.live !== live) return
     const on = (at: DesktopPoint): string | null => displays.value.displays.find(d => at.x >= d.originX && at.x < d.originX + d.width && at.y >= d.originY && at.y < d.originY + d.height)?.id ?? null
-    const was = on(from)
     const now = on(to)
-    if (was === null || now === null || was === now) return
+    if (now === null || (on(from) === live.display && now === live.display)) return
     this.restart()
   }
 
@@ -124,7 +126,7 @@ export class CompanionHost {
       this.refuse('unchecked')
       return
     }
-    const live: Live = { child, phase: 'checking-open', checks: new AbortController(), answers: new Map(), lastId: 0, editing: false, linesSent: null, mark: null, ending: false }
+    const live: Live = { child, phase: 'checking-open', checks: new AbortController(), answers: new Map(), lastId: 0, editing: false, linesSent: null, mark: null, display: null, hint: this.work, ending: false }
     this.live = live
     child.stdin.on('error', passedOver)
     child.on('error', error => {
@@ -174,21 +176,27 @@ export class CompanionHost {
       live.phase = 'checking-open'
       live.mark = at
       live.linesSent = null
-      const reading = await checkMark(this.needs.driver, at, 'seen', live.checks.signal)
+      const open = await checkMark(this.needs.driver, at, 'seen', live.checks.signal)
       if (this.live !== live) return
-      if (reading !== 'seen') return this.refuse('unchecked')
+      if (open.reading !== 'seen') return this.refuse('unchecked')
+      live.display = open.display
       live.phase = 'checking-private'
       this.tell({ type: 'protect' })
       return
     }
     if (live.phase !== 'checking-private' || live.mark?.x !== at.x || live.mark.y !== at.y) return this.refuse('unchecked')
-    const reading = await checkMark(this.needs.driver, at, 'gone', live.checks.signal)
+    const hidden = await checkMark(this.needs.driver, at, 'gone', live.checks.signal)
     if (this.live !== live) return
-    if (reading !== 'gone') return this.refuse(reading === 'seen' ? 'seen' : 'unchecked')
+    if (hidden.reading === 'seen' && hidden.display === live.display) return this.refuse('seen')
+    if (hidden.reading !== 'gone' || hidden.display !== live.display) return this.refuse('unchecked')
     live.phase = 'shown'
     this.tell({ type: 'show' })
     if (!this.held) this.told({ type: 'held', active: false })
     this.sendLines()
+    if (this.work !== null && this.work !== live.hint) {
+      this.told({ type: 'avoid', x: this.work.x, y: this.work.y })
+      void this.follow(live, at, this.work)
+    }
   }
 
   private async send(live: Live, id: number, text: string): Promise<void> {
