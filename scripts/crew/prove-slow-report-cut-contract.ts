@@ -122,6 +122,8 @@ async function testShellAndReadAndMonitor(): Promise<void> {
     { kind: 'text', text: 'fg-space done', whenBody: 'fg-space' },
     { kind: 'tool_use', id: 'fg-fence', name: 'Bash', input: { command: `printf '%s' '~~~${'x'.repeat(510)}'`, max_output_chars: 512 }, whenSaid: 'STEP_FG_FENCE' },
     { kind: 'text', text: 'fg-fence done', whenBody: 'fg-fence' },
+    { kind: 'tool_use', id: 'fg-link', name: 'Bash', input: { command: `printf '\\033]8;;u\\007%s\\033]8;;\\007' ${'x'.repeat(500)}`, max_output_chars: 512 }, whenSaid: 'STEP_FG_LINK' },
+    { kind: 'text', text: 'fg-link done', whenBody: 'fg-link' },
     { kind: 'tool_use', id: 'fg-fail', name: 'Bash', input: { command: 'seq -f "err-row-%05g-failure-trace-payload-data" 1 400 >&2; exit 1', description: 'fg fail' }, whenSaid: 'STEP_FG_FAIL' },
     { kind: 'text', text: 'fg-fail done', whenBody: 'fg-fail' },
     { kind: 'tool_use', id: 'mon-60', name: 'Monitor', input: { description: 'burst60', command: 'seq -f "mon-row-%03g" 1 60', timeout_ms: 10000 }, whenSaid: 'STEP_MON' },
@@ -160,6 +162,7 @@ async function testShellAndReadAndMonitor(): Promise<void> {
       await doStep('STEP_FG_OVER30K')
       await doStep('STEP_FG_SPACE')
       await doStep('STEP_FG_FENCE')
+      await doStep('STEP_FG_LINK')
       await doStep('STEP_FG_FAIL')
       await doStep('STEP_MON')
       await new Promise(r => setTimeout(r, 2000))
@@ -193,6 +196,9 @@ async function testShellAndReadAndMonitor(): Promise<void> {
       check('the shell cut counts just the source shown on either side of the notice', shown > 0 && spaced.includes(`[… ${513 - shown} chars omitted (${shown} of 513 shown)]`), spaced)
       const fenced = results.get('fg-fence') ?? ''
       check('the shell fits both ends, fences and the cut notice inside 512 characters', fenced.startsWith('~~~x') && fenced.endsWith('x') && fenced.includes('[… ') && fenced.length <= 512, `len=${fenced.length} ${fenced.slice(0, 80)}`)
+      const wide = results.get('fg-link') ?? ''
+      const kept = wide.match(/x/g)?.length ?? 0
+      check('the shell keeps both plain ends of a linked label across the block cut', wide.startsWith('x') && wide.includes(`[… ${513 - kept} chars omitted (${kept} of 513 shown)]\nx`), wide)
 
       const fgFail = results.get('fg-fail') ?? ''
       const fgFailRead = parseReadCall(fgFail)

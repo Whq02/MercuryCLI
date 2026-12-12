@@ -141,7 +141,7 @@ function lineCountOf(text: string): number {
 
 const LINK_CONTROL = /^(?:\u001b\]|\u009d)8;[^;]*;([\s\S]*?)(?:\u0007|\u001b\\|\u009c)$/
 
-function safeEdge(text: string, index: number, side: 'head' | 'tail'): number {
+function safeEdge(text: string, index: number, side: 'head' | 'tail', raw = false): number {
   const snap = (at: number): number => side === 'head'
     ? sliceHeadAtGrapheme(text, at).length
     : text.length - sliceTailAtGrapheme(text, text.length - at).length
@@ -151,7 +151,7 @@ function safeEdge(text: string, index: number, side: 'head' | 'tail'): number {
   for (const match of text.matchAll(ansiRegex())) {
     const start: number = linkStart ?? match.index
     if (start >= edge) break
-    const link = LINK_CONTROL.exec(match[0])
+    const link = raw ? LINK_CONTROL.exec(match[0]) : null
     if (link?.[1]) {
       linkStart = start
       continue
@@ -310,9 +310,23 @@ export function cutLinesForModel(lines: string[], maxChars: number, road: (index
   })
 }
 
-function clampLinesInBlock(text: string, maxLineChars: number | undefined) {
-  let omittedChars = 0
-  let omittedBytes = 0
+function cutLinkControl(text: string, side: 'head' | 'tail'): RegExpExecArray | undefined {
+  if (!/[\u001b\u009d]/.test(text)) return undefined
+  let open: RegExpExecArray | undefined
+  for (const match of text.matchAll(ansiRegex())) {
+    const link = LINK_CONTROL.exec(match[0])
+    if (!link) continue
+    if (side === 'tail') return link[1] ? undefined : match
+    open = link[1] ? match : undefined
+  }
+  return open
+}
+
+function clampLinesInBlock(text: string, maxLineChars: number | undefined, side?: 'head' | 'tail') {
+  const control = side === undefined ? undefined : cutLinkControl(text, side)
+  let omittedChars = control?.[0].length ?? 0
+  let omittedBytes = control ? Buffer.byteLength(control[0]) : 0
+  if (control) text = text.slice(0, control.index) + text.slice(control.index + omittedChars)
   let firstClampedLine: number | undefined
   if (maxLineChars !== undefined && maxLineChars > 0 && text.length > maxLineChars) {
     const raw = text.split('\n')
@@ -471,8 +485,8 @@ function fileWindow(headChunk: string, tailChunk: string, totalBytes: number, op
 
   const headTrimmed = headChunk.slice(0, safeEdge(headChunk, headRaw.trimEnd().length, 'head'))
   const tailTrimmed = tailRaw.replace(/^\n+/, '')
-  const head = clampLinesInBlock(headTrimmed, options.maxLineChars)
-  const tail = clampLinesInBlock(tailTrimmed, options.maxLineChars)
+  const head = clampLinesInBlock(headTrimmed, options.maxLineChars, 'head')
+  const tail = clampLinesInBlock(tailTrimmed, options.maxLineChars, 'tail')
   const headLines = lineCountOf(headTrimmed)
   const tailLines = lineCountOf(tailTrimmed)
   const headBytes = Buffer.byteLength(headTrimmed) - head.omittedBytes
@@ -592,12 +606,12 @@ function blockWindow(text: string, options: CutForModelOptions, totalLines: numb
     }
   }
 
-  headEnd = safeEdge(text, options.preserveHeadRaw ? headEnd : headRaw.trimEnd().length, 'head')
+  headEnd = safeEdge(text, options.preserveHeadRaw ? headEnd : headRaw.trimEnd().length, 'head', options.preserveHeadRaw)
   headRaw = text.slice(0, headEnd)
   tailRaw = tailRaw.replace(/^\n+/, '')
   tailStart = text.length - tailRaw.length
-  const head = clampLinesInBlock(headRaw, options.maxLineChars)
-  const tail = clampLinesInBlock(tailRaw, options.maxLineChars)
+  const head = clampLinesInBlock(headRaw, options.maxLineChars, options.preserveHeadRaw ? undefined : 'head')
+  const tail = clampLinesInBlock(tailRaw, options.maxLineChars, 'tail')
   const headLines = lineCountOf(headRaw)
   const tailLines = lineCountOf(tailRaw)
   const shownChars = headRaw.length + tailRaw.length - head.omittedChars - tail.omittedChars
