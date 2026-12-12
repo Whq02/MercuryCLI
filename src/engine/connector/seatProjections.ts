@@ -161,11 +161,21 @@ export interface SessionCloudSeatAskProjectionV1 {
   }
 }
 
+export interface SessionAskSettlementV1 {
+  requestId: string
+  how: 'answered' | 'expired' | 'withdrawn'
+  at: number
+  by?: string
+  allow?: boolean
+  message?: string
+}
+
 export interface SessionAsksV1 {
   schema: 1
   sessionId: string
   asks: SessionAskProjectionV1[]
   cloudSeatAsks?: SessionCloudSeatAskProjectionV1[]
+  settled?: SessionAskSettlementV1[]
 }
 
 export interface SessionTailV1 {

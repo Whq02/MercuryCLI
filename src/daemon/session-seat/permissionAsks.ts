@@ -13,6 +13,7 @@ import {
   readSessionAsks,
   sessionAsksDir,
   type SessionAskProjectionV1,
+  type SessionAskSettlementV1,
   type SessionCloudSeatAskProjectionV1,
 } from '../../engine/connector/seatProjections.js'
 import { CLOUD_SEAT_NO_SCREEN_REFUSAL } from '../../commands/cloud/seatAsk.js'
@@ -157,7 +158,10 @@ function holdGitOffer(requestId: string, ask: PendingAsk): void {
   gitOfferGeneration.set(requestId, generationOfGitOffer(requestId) + 1)
   pending.set(requestId, ask)
 }
+const settlements: Array<{ readonly sessionId: string; readonly told: SessionAskSettlementV1 }> = []
 const MAX_RETIRED = 200
+const MAX_SETTLEMENTS = 200
+const SETTLEMENTS_SHOWN = 16
 
 export const RUNNER_RESTARTED_ASK_CAUSE = "the session's runner restarted before this ask was answered — nothing was run"
 export const WINDOW_CLOSED_ASK_CAUSE = 'the window closed before this ask was answered — nothing was run'
@@ -172,6 +176,11 @@ function rememberRetired(requestId: string, cause: string): void {
   }
 }
 
+function noteSettled(sessionId: string, told: SessionAskSettlementV1): void {
+  settlements.push({ sessionId, told })
+  if (settlements.length > MAX_SETTLEMENTS) settlements.shift()
+}
+
 export function retireWorkerAsks(short: string, cause: string, dir?: string): string[] {
   const retiredIds: string[] = []
   const sessions = new Set<string>()
@@ -180,6 +189,7 @@ export function retireWorkerAsks(short: string, cause: string, dir?: string): st
     pending.delete(requestId)
     ask.deadline?.cancel()
     rememberRetired(requestId, cause)
+    noteSettled(ask.sessionId, { requestId, how: 'withdrawn', at: Date.now() })
     retiredIds.push(requestId)
     sessions.add(ask.sessionId)
     console.error(`[daemon] permission ask ${requestId} (${ask.toolName} for ${short}) withdrawn — ${cause}`)
@@ -260,8 +270,9 @@ function publishAsksFor(sessionId: string, dir?: string): void {
       },
     })
   }
+  const settled = settlements.filter(settlement => settlement.sessionId === sessionId).slice(-SETTLEMENTS_SHOWN).map(settlement => settlement.told)
   try {
-    publishSessionAsks({ schema: 1, sessionId, asks, ...(cloudSeatAsks.length > 0 ? { cloudSeatAsks } : {}) }, dir)
+    publishSessionAsks({ schema: 1, sessionId, asks, ...(cloudSeatAsks.length > 0 ? { cloudSeatAsks } : {}), ...(settled.length > 0 ? { settled } : {}) }, dir)
   } catch (err) {
     logForDebugging(`[daemon] session asks publish failed for ${sessionId}: ${err}`)
   }
@@ -283,6 +294,7 @@ function settleUnanswered(
 ): void {
   pending.delete(requestId)
   ask.deadline?.cancel()
+  noteSettled(ask.sessionId, { requestId, how: 'expired', at: Date.now() })
   publishAsksFor(ask.sessionId)
   ask.settle?.({ outcome: 'deny', message: expiredAskDenialMessage(ask.toolName, limitMs, cause) })
   const waited = ask.askedAt !== undefined ? formatLimit(Date.now() - ask.askedAt) : 'an unknown time'
@@ -477,8 +489,9 @@ function onWorkerAskWithdrawn(requestId: string, dir?: string, cause?: string): 
   if (!ask || ask.local !== undefined) return
   pending.delete(requestId)
   ask.deadline?.cancel()
-  publishAsksFor(ask.sessionId, dir)
   const expired = cause !== undefined && isAskExpiredCause(cause)
+  noteSettled(ask.sessionId, { requestId, how: expired ? 'expired' : 'withdrawn', at: Date.now() })
+  publishAsksFor(ask.sessionId, dir)
   if (expired) {
     const waited = ask.askedAt !== undefined ? formatLimit(Date.now() - ask.askedAt) : 'an unknown time'
     console.error(`[daemon] permission ask ${requestId} (${ask.toolName} for ${ask.workerId}) ${cause} (after ${waited}) — the runner refused it`)
@@ -573,6 +586,7 @@ export function answerPermissionAsk(
       ? { outcome: 'allow', ...(updatedInput !== undefined ? { input: updatedInput } : {}), ...(updatedPermissions !== undefined ? { rules: updatedPermissions } : {}) }
       : { outcome: 'deny', message: denial, ...(answer?.interrupt === true ? { stop: true } : {}) },
   )
+  noteSettled(ask.sessionId, { requestId, how: 'answered', at: Date.now(), by, allow, ...(feedback ? { message: feedback } : {}) })
   publishAsksFor(ask.sessionId)
   void settleAskObligation(ask, { kind: 'answered', by })
   return {
