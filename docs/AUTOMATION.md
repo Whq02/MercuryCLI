@@ -526,19 +526,20 @@ The host sends `initialize` first and waits for the answer before sending work:
   `description`, `suggestions`, `cwd`, `reason`, `agent_id`, `mode`,
   `request_id`, `virtual`); that is the one kind of ask. `request_id` is the
   ask's own id, a UUID that the session's rows for the ask carry, sent for an
-  ask of the main thread about a call the session records; `virtual: true`
+  ask about a recorded call of the main thread or a crewmate; `virtual: true`
   marks an ask about a call the session records nowhere, such as a tool an
   Eval cell calls or a project check. Reply with the request's `id` and
   `{"outcome":"allow"}` (with optional modified `input` and `rules`) or
   `{"outcome":"deny"}` (with optional `message` and `stop`). Either answer may
   carry `by`, who answered: `phone:<device>` for a paired phone, `timeout`
   when nobody answered in time, `nobody` when the ask was withdrawn
-  unanswered; any other value, or none, is an answer at the terminal. The
-  runner writes it into the session's row for the ask's leaving. When the runner
-  withdraws a pending ask, it sends a `$/cancel_request` notification with
-  `request_id`. `holds_asks` gives the host ownership of the ask's clock. An MCP
-  question uses `elicitation/request` only when the host declares `elicitation`;
-  otherwise it is answered `cancel`.
+  unanswered; any other value, or none, is an answer at the terminal. Only a
+  named ask has a leaving row, which records `timeout` as `expired` and
+  `nobody` as `withdrawn`. When the runner withdraws a pending ask, the
+  `request_id` in `$/cancel_request` is the numeric `id` of the runner's
+  request, not the ask's UUID. `holds_asks` gives the host ownership of the
+  ask's clock. An MCP question uses `elicitation/request` only when the host
+  declares `elicitation`; otherwise it is answered `cancel`.
 - **Interrupt and leave:** Send `turn/interrupt` (`{"hard":true}` also stops
   running background shells) to abort an active turn; the runner answers
   `{"interrupted":true}` and flushes an `outcome` row with
