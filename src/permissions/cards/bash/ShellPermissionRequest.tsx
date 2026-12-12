@@ -1,7 +1,6 @@
 import { resolve } from 'node:path'
 import * as React from 'react'
-import { useMemo, useRef, useState } from 'react'
-import { useLoad } from '../../../screen/effects/effects.js'
+import { useMemo, useState } from 'react'
 import { Box, Text } from '../../../screen/themedRenderer.js'
 import { viewMethodOf } from '../../../screen/tool-views/registry.js'
 import { ConsentBodyText } from '../ConsentBodyText.js'
@@ -12,10 +11,9 @@ import { Select } from '../../../screen/select/Select.js'
 import { useKeybinding } from '../../../screen/keys/useKeybinding.js'
 import { resolveThemeName } from '../resolveThemeName.js'
 import { BASH_TOOL_NAME } from '../../../tools/kit/names/bash.js'
-import { BASH_TOOL_META } from '../../../tools/kit/meta/bash.js'
 import { getDestructiveCommandWarning } from '../../rules/shell-commands/destructiveCommandWarning.js'
 import { parseSedEditCommand } from '../../../platform/shell/bash/sedEditParser.js'
-import { getCompoundCommandPrefixesStatic, suggestedCommandPrefix } from '../../../platform/shell/bash/prefix.js'
+import { suggestedCommandPrefix } from '../../../platform/shell/bash/prefix.js'
 import { shouldShowAlwaysAllowOptions } from '../../rules/permissionsLoader.js'
 import { expandPath, toTildePath } from '../../../platform/files/path.js'
 import { getFocusedWorkspaceCwd, getFocusedWorkspaceOriginalCwd, useFocusedWorkspaceCwd, useFocusedWorkspaceOriginalCwd } from '../../../screen/focused-session/useFocusedWorkspaceCwd.js'
@@ -33,7 +31,6 @@ import { usePermissionRequestLogging } from '../cardArrival.js'
 import { useShellPermissionFeedback } from '../useShellPermissionFeedback.js'
 import type { PermissionRequestProps } from '../PermissionRequest.js'
 import { shellAskOptions, type ShellAskOption } from './shellAskOptions.js'
-import { passedOver } from '../../../platform/errors/passedOver.js'
 
 type BashCardInput = { command: string; cwd?: string }
 function suggestedBashRuleContents(suggestions: PermissionUpdate[]): string[] {
@@ -132,37 +129,7 @@ function ShellPermissionRequest(
     [command, suggestions, decisionReason?.type],
   )
   const [editablePrefix, setEditablePrefix] = useState<string | undefined>(initialSeed.prefix)
-  const hadWildcardRef = useRef(initialSeed.hadWildcard)
-  const userEditedRef = useRef(false)
-
-  const handleEditablePrefixChange = useMemo(
-    () => (next: string) => {
-      userEditedRef.current = true
-      setEditablePrefix(next)
-    },
-    [],
-  )
-
-  useLoad(signal => {
-    if (decisionReason?.type === 'subcommandResults') return
-    const isReadOnly = (subcommand: string): boolean => {
-      const schema = toolUseConfirm.tool.inputSchema as { safeParse: (v: unknown) => { success: boolean; data?: Record<string, unknown> } }
-      const parsed = schema.safeParse({ command: subcommand })
-      return parsed.success ? BASH_TOOL_META.isReadOnly(parsed.data) : false
-    }
-    return getCompoundCommandPrefixesStatic(command, isReadOnly)
-      .then(prefixes => {
-        if (signal.aborted || userEditedRef.current) return
-        if (prefixes.length === 1) {
-          const first = prefixes[0]
-          if (first) {
-            hadWildcardRef.current = true
-            setEditablePrefix(first.endsWith(' *') ? first.slice(0, -2) : first)
-          }
-        }
-      })
-      .catch(passedOver)
-  }, [command, decisionReason?.type])
+  const [hadWildcard] = useState(initialSeed.hadWildcard)
 
   const options = useMemo(
     () =>
@@ -174,7 +141,7 @@ function ShellPermissionRequest(
         yesInputMode: feedback.yesInputMode,
         noInputMode: feedback.noInputMode,
         editablePrefix,
-        onEditablePrefixChange: handleEditablePrefixChange,
+        onEditablePrefixChange: setEditablePrefix,
       }),
     [
       suggestions,
@@ -184,7 +151,6 @@ function ShellPermissionRequest(
       feedback.yesInputMode,
       feedback.noInputMode,
       editablePrefix,
-      handleEditablePrefixChange,
     ],
   )
 
@@ -206,7 +172,7 @@ function ShellPermissionRequest(
         if (trimmed === '') {
           toolUseConfirm.onAllow(toolUseConfirm.input, [])
         } else {
-          const ruleContent = hadWildcardRef.current && !trimmed.includes('*') ? `${trimmed} *` : trimmed
+          const ruleContent = hadWildcard && !trimmed.includes('*') ? `${trimmed} *` : trimmed
           const updates: PermissionUpdate[] = [
             {
               type: 'addRules',

@@ -95,17 +95,20 @@ section('§2 a rule a tool call wrote into the file beside a granted one: the ne
   }
 }
 
-section('§3 the card offers a prefix only for a program known to take subcommands; any other program, one that runs its arguments among them, is offered the exact command')
+section('§3 the card offers a prefix only for a program known to take subcommands, and never for a subcommand that runs whatever follows it; any other command is offered whole')
 {
   const RUNNER = 'find . -maxdepth 0 -exec true {} +'
+  const RUNNING_SUBCOMMAND = 'npm exec --no --offline -- true'
   const SUBCOMMAND = 'git init -q made'
-  const first = await start([shell(RUNNER, 'Run true through find'), shell(SUBCOMMAND, 'Make a repository')], [...ask, 'after:Run true through find:1800:2', 'after:Make a repository:1800:2', ...leave])
+  const first = await start([shell(RUNNER, 'Run true through find'), shell(RUNNING_SUBCOMMAND, 'Run true through npm'), shell(SUBCOMMAND, 'Make a repository')], [...ask, 'after:Run true through find:1800:2', 'after:Run true through npm:1800:2', 'after:Make a repository:1800:2', ...leave])
   try {
     const cards = first.sendLog.filter(send => Buffer.from(send.b64, 'base64').toString('latin1') === '2').map(send => flat(grabScreens(first, COLS, ROWS, [sendStamp(first, send) - 200])[0]!.rows))
-    const [runnerCard = '', subcommandCard = ''] = cards
+    const [runnerCard = '', runningSubcommandCard = '', subcommandCard = ''] = cards
     const file = settingsOf(first.paths.cwd)
     check('the card for a program that runs its arguments offers the exact command', runnerCard.includes(`2. Yes, and don't ask again for commands starting with: ${RUNNER}`), `knownShellCommandPrefix in src/permissions/rules/shellRuleMatching.ts offers a prefix only for a program in COMMAND_PREFIX_ARITY · ${runnerCard.slice(-500)}`)
     check('the answer wrote that exact command as the rule, and no find wildcard', file.includes(`Bash(${RUNNER})`) && !file.includes('Bash(find *)'), file)
+    check('the card for npm exec, a subcommand that runs whatever follows it, offers the exact command', runningSubcommandCard.includes(`2. Yes, and don't ask again for commands starting with: ${RUNNING_SUBCOMMAND}`), `COMMAND_PREFIX_ARITY in src/permissions/rules/shellRuleMatching.ts gives npm exec no prefix · ${runningSubcommandCard.slice(-500)}`)
+    check('the answer wrote that exact command as the rule, and no npm exec wildcard', file.includes(`Bash(${RUNNING_SUBCOMMAND})`) && !file.includes('Bash(npm exec *)'), file)
     check('the card for git, a program known to take subcommands, offers its subcommand as a prefix', subcommandCard.includes("2. Yes, and don't ask again for commands starting with: git init") && !subcommandCard.includes(`starting with: ${SUBCOMMAND}`), subcommandCard.slice(-500))
     check('the answer wrote the git init prefix as the rule', file.includes('Bash(git init *)'), file)
   } finally {

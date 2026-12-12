@@ -11,6 +11,16 @@ const COMMAND_PREFIX_ARITY: Readonly<Record<string, number>> = {
   'gh pr': 3, 'gh issue': 3, 'gh repo': 3, 'gh release': 3, 'gh run': 3,
   aws: 3, az: 3, gcloud: 3, 'gcloud compute instances': 4,
   vssadmin: 2, wbadmin: 2, reg: 2, sc: 2, bcdedit: 2,
+  'npm exec': 0, 'npm x': 0, 'npm explore': 0, 'npm init': 0, 'npm create': 0,
+  'pnpm dlx': 0, 'pnpm exec': 0, 'pnpm create': 0,
+  'yarn dlx': 0, 'yarn exec': 0, 'yarn create': 0, 'yarn node': 0,
+  'bun x': 0, 'bun exec': 0, 'bun create': 0,
+  'docker run': 0, 'docker exec': 0, 'docker container run': 0, 'docker container exec': 0, 'docker compose run': 0, 'docker compose exec': 0,
+  'kubectl exec': 0, 'kubectl run': 0, 'kubectl debug': 0,
+  'go run': 0, 'go tool': 0, 'dotnet run': 0, 'dotnet exec': 0, 'dotnet tool': 0, 'dotnet dnx': 0,
+  'gh api': 0, 'gh extension': 0, 'gh alias': 0, 'gh codespace': 0,
+  'gcloud compute ssh': 0, 'az vm run-command': 0, 'az ssh': 0, 'aws ssm send-command': 0,
+  'sc create': 0, 'sc config': 0,
 }
 
 export function knownShellCommandPrefix(command: string): string | null {
