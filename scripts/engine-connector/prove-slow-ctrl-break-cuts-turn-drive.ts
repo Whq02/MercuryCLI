@@ -41,6 +41,7 @@ if (!existsSync(DIST)) {
 const HOLD_ASK = 'crew-seat: hold the headers'
 const TYPED = 'the screen still reads keys'
 const READY_STRIP = 'ready · [^\\n]*← back'
+const REQUEST_OUT = 'ingesting a [^\\n]* prompt on |waiting for the first byte from '
 const INTERRUPTING = 'interrupting — the request is torn down'
 const HARD_STOPPING = 'interrupting again — the request is torn down once more'
 const EXIT_CHORD = 'again to close Mercury'
@@ -114,7 +115,7 @@ const out = path.join(RUN_HOME, 'grid.json')
 const sends = [
   { atTick: 60, awaitText: '↑↓', awaitPattern: BOOT_FACE_READY, minTick: 3, awaitSettleTicks: 2, data: '\r' },
   { requireAwait: true, minTick: 10, awaitText: '? for shortcuts', awaitSettleTicks: 2, data: `${HOLD_ASK}\r` },
-  { requireAwait: true, minTick: 5, awaitText: 'esc interrupts', awaitSettleTicks: 6, signal: 'SIGBREAK', data: '', mark: 'held' },
+  { requireAwait: true, minTick: 5, awaitText: 'esc interrupts', awaitPattern: REQUEST_OUT, awaitSettleTicks: 6, signal: 'SIGBREAK', data: '', mark: 'held' },
   { requireAwait: true, minTick: 3, awaitText: 'ready · ', awaitPattern: READY_STRIP, awaitSettleTicks: 3, data: '', mark: 'cut' },
   { afterPrevTicks: 2, signal: 'SIGBREAK', data: '', mark: 'idle' },
   { afterPrevTicks: 10, data: TYPED, mark: 'after-idle' },
