@@ -52,6 +52,7 @@ const SHELL_RULE = 'Bash(rm *)'
 const ALLOWED = 'Bash(make *)'
 const nameSpellings = ['RM kept.txt', '/BIN/RM kept.txt', 'env X=1 RM kept.txt', 'nice -n 1 RM kept.txt']
 writeFileSync(join(shellFolder, 'build.sh'), 'echo built-on-disk\n')
+writeFileSync(join(shellFolder, 'script.sh'), 'echo script-on-disk\n')
 writeFileSync(join(shellFolder, 'deploy.sh'), 'echo deployed\n')
 writeFileSync(join(shellFolder, 'notes.txt'), 'notes-content\n')
 const unread = [
@@ -59,6 +60,7 @@ const unread = [
   "printf 'rm kept.txt' > f; sh < f",
   "printf 'rm kept.txt' > f; source f",
   "printf 'rm kept.txt' > f; BASH_ENV=f bash -c :",
+  "printf 'rm kept.txt' | tee script.sh > /dev/null; sh script.sh",
   'x=rm; find . -maxdepth 0 -exec ${x#} kept.txt \\;',
   'v=rm; cat <<-E\n\t$($v kept.txt)\n\tE',
   "eval bash <<'E'\n${x:-rm} kept.txt\nE",

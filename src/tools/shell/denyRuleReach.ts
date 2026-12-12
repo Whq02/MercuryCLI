@@ -624,6 +624,16 @@ function operandGroups(base: PathCommand, words: string[]): { operands: string[]
   return { operands, reads, kind: edits ? 'edit' : 'read' }
 }
 
+function writtenOperands(argv: string[]): string[] {
+  const base = programNamed(argv[0] ?? '')
+  const written = optionNamedWrites(argv)
+  if (pathCommand(base) && Object.hasOwn(PATH_EXTRACTORS, base) && COMMAND_OPERATION_TYPE[base] !== 'read') {
+    const { kind, operands, reads } = operandGroups(base, argv.slice(1))
+    if (kind === 'edit') written.push(...(base === 'cp' ? operands.slice(reads.length) : operands))
+  }
+  return written
+}
+
 function pathCommand(name: string): name is PathCommand {
   return name in COMMAND_OPERATION_TYPE
 }
@@ -684,12 +694,7 @@ function msysWriteDenial(root: Parameters<typeof commandViews>[0], cwd: string, 
     const argv = peelWrappers(v.argv)
     if (!Array.isArray(argv)) continue
     const base = programNamed(argv[0] ?? '')
-    const written = optionNamedWrites(argv)
-    if (pathCommand(base) && Object.hasOwn(PATH_EXTRACTORS, base) && COMMAND_OPERATION_TYPE[base] !== 'read') {
-      const { kind, operands, reads } = operandGroups(base, argv.slice(1))
-      if (kind === 'edit') written.push(...(base === 'cp' ? operands.slice(reads.length) : operands))
-    }
-    for (const word of written) {
+    for (const word of writtenOperands(argv)) {
       const denied = check(word, v, v.cwdKnown, `The ${base} write to`)
       if (denied !== null) return denied
     }
@@ -909,6 +914,11 @@ async function reachOf(
   const writtenHere = new Set<string>()
   for (const one of [...loose, ...views.flatMap(view => view.redirects.map(redirect => ({ ...redirect, cwds: view.cwds })))]) {
     if (OUTPUT_OPERATORS.has(one.op) && one.target !== null) for (const folder of one.cwds) writtenHere.add(resolve(folder, expandTilde(one.target)))
+  }
+  for (const view of views) {
+    const argv = view.argv.every(word => word !== null) ? peelWrappers(view.argv as string[]) : null
+    if (!Array.isArray(argv)) continue
+    for (const word of writtenOperands(argv)) for (const folder of view.cwds) writtenHere.add(resolve(folder, expandTilde(word)))
   }
   const fs = getFsImplementation()
   const unreadScript = (file: Word, cwds: readonly string[]): boolean => file === null || cwds.some(folder => {
