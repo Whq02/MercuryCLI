@@ -299,5 +299,40 @@ const header = (path: string, read: ToolVerdict) => `file ${path} ${member(path,
   check('hunk preview and direct apply both require verified prefixes', !!wrong?.said.includes('cannot be verified') && !!plain?.said.includes('cannot be verified') && disk(bad) === 'a', `${wrong?.said} ${plain?.said}`)
 }
 
+{
+  const before = 'a\nb\nc\nd'
+  const after = `q\n${before}`
+  const direct = file('direct.txt', before)
+  const moved = file('move.txt', before)
+  const plain = file('plain.txt', before)
+  const range = file('range-cut.txt', `p\n${before}`)
+  const block = 'p()\nfunction f(){\nfunction g(){\n}\n}\nx()'
+  const nested = file('nested.ts', block)
+  const atEnd = file('at-end.txt', before)
+  const atStart = file('at-start.txt', before)
+  const [, [json, compact, cut, node, relocated, end, start]] = await toolVerdicts([
+    { calls: [load, read(direct), read(moved), read(plain), { name: 'Read', input: { file_path: range, offset: 2, limit: 3 } }, { name: 'Read', input: { file_path: nested, offset: 2, limit: 4 } }, read(atEnd), read(atStart)] },
+    { calls: rounds => {
+      for (const path of [direct, moved, plain, range, nested]) writeFileSync(path, `q\n${disk(path)}`)
+      writeFileSync(atEnd, `${before}\nr`)
+      writeFileSync(atStart, after)
+      const seen = rounds[0]!
+      return [
+        change([{ ...member(direct, seen[1]!), op: 'move', new_path: `${direct}.moved`, hunks: [{ lines: '1', replace: 'B' }] }]),
+        patch(`${header(moved, seen[2]!)}\nreplace 1\n| B\nmove-to ${moved}.moved`),
+        patch(`${header(range, seen[4]!)}\ncut 2\npaste after 4`),
+        patch(`${header(nested, seen[5]!)}\nreplace-block 2\n| f()`),
+        patch(`${header(plain, seen[3]!)}\nreplace 1\n| B`),
+        patch(`${header(atEnd, seen[6]!)}\ninsert end\n| E`),
+        patch(`${header(atStart, seen[7]!)}\nprepend start\n| S`),
+      ]
+    } },
+  ], patchSettings)
+  check('a move needs a current file even when its hunk can relocate', [json, compact].every(v => v?.said.includes('re-read')) && [direct, moved].every(path => !existsSync(`${path}.moved`) && disk(path) === after), `${json?.said} ${compact?.said}`)
+  check('cuts and blocks require current coordinates', [cut, node].every(v => v?.said.includes('stale-anchor')) && disk(range) === `q\np\n${before}` && disk(nested) === `q\n${block}`, `${cut?.said} ${node?.said}`)
+  check('the start and end of a file need current coordinates', [end, start].every(v => v?.said.includes('stale-anchor')) && disk(atEnd) === `${before}\nr` && disk(atStart) === after, `${end?.said} ${start?.said}`)
+  check('a uniquely placed text hunk can still relocate', !!relocated?.said.includes('stale anchor recovered') && disk(plain) === 'q\nB\nb\nc\nd', relocated?.said)
+}
+
 console.log(`text edits: ${failures} failed`)
 process.exit(failures ? 1 : 0)

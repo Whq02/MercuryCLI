@@ -122,10 +122,11 @@ export function lowerAnchorPatch(parse: AnchorPatchParse, owner: OwnerKey): Lowe
     let memberAnchor = group.anchor
     let recovered = false
     if (!check.ok) {
-      if (check.reason === 'malformed') {
-        return { ok: false, code: 'stale-anchor', message: formatAnchorFailure(check, group.anchor) }
-      }
-      const recalled = recallAnchoredSnapshot(owner, group.anchor)
+      const lineEdits = group.ops.every(op =>
+        op.kind === 'replace' || op.kind === 'delete' || op.kind === 'paste' ||
+        (op.kind === 'insert' && op.after !== 'end') || (op.kind === 'prepend' && op.before !== 'start'),
+      )
+      const recalled = lineEdits && check.reason !== 'malformed' && recallAnchoredSnapshot(owner, group.anchor)
       if (!recalled) {
         return { ok: false, code: 'stale-anchor', message: formatAnchorFailure(check, group.anchor) }
       }
@@ -296,13 +297,6 @@ export function lowerAnchorPatch(parse: AnchorPatchParse, owner: OwnerKey): Lowe
       }
       memberHunks = outcome.hunks
       warnings.push(...outcome.warnings)
-    } else if (prep.recovered && fileOp !== undefined) {
-      const check = checkAnchor(group.anchor, prep.current, group.path)
-      return {
-        ok: false,
-        code: 'stale-anchor',
-        message: check.ok ? `stale anchor on ${group.path}` : formatAnchorFailure(check, group.anchor),
-      }
     }
 
     members.push({

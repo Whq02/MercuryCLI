@@ -569,7 +569,7 @@ export function planChangeSet(
     const anchorCheck = checkAnchor(member.expected_anchor, content, member.file_path)
     if (!anchorCheck.ok) {
       const recovery =
-        anchorCheck.reason !== 'malformed' && memberHunks.length > 0
+        memberOp === 'edit' && anchorCheck.reason !== 'malformed' && memberHunks.length > 0
           ? relocateStaleHunksFromRing(ctx.ownerKey as OwnerKey, member.expected_anchor, body, memberHunks, member.file_path)
           : null
       if (recovery === null) {
@@ -582,7 +582,7 @@ export function planChangeSet(
             ? `expected_anchor '${member.expected_anchor}' is not the anchor of ${member.file_path} as read this session; the file is unchanged since that read and its anchor is ${mintFileAnchor(content)} — pass that value`
             : anchorCheck.reason === 'malformed'
               ? anchorCheck.rereadHint
-              : `stale anchor — ${anchorCheck.rereadHint}`,
+              : `stale anchor — the file no longer matches the read; ${anchorCheck.rereadHint}`,
         })
         continue
       }
