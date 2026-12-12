@@ -1,4 +1,7 @@
 import { createHash } from 'node:crypto'
+import { mapWithConcurrency } from '../../../platform/async/concurrency.js'
+import { passedOver } from '../../../platform/errors/passedOver.js'
+import type { LspWireDiagnostic } from './shared.js'
 import type { Dirent } from 'node:fs'
 import { readdir, realpath, stat } from 'node:fs/promises'
 import { basename, extname, resolve } from 'node:path'
@@ -142,7 +145,11 @@ export async function opWorkspaceDiagnostics(env: OpEnv): Promise<MercuryLspOpOu
     for (const failure of words.servers) failedServers.set(failure.server, failure.cause)
     if (words.remedy !== '') remedies.add(words.remedy)
   }
-  const inspect = async (abs: string) => {
+  const inspect = async (abs: string, items?: LspWireDiagnostic[] | null) => {
+    if (items) {
+      const pulled: Awaited<ReturnType<typeof pullFileDiagnostics>> = { kind: 'fresh', items, docVersion: undefined }
+      return { abs, pulled, failure: undefined }
+    }
     try {
       await syncFileFromDisk(env.manager, abs, env.context)
       return { abs, pulled: await pullFileDiagnostics(env.manager, abs) }
@@ -154,11 +161,29 @@ export async function opWorkspaceDiagnostics(env: OpEnv): Promise<MercuryLspOpOu
       return { abs, failure }
     }
   }
+  const batchable = (abs: string): boolean => {
+    const servers = env.manager.getServersForFile(abs)
+    return servers.length === 1 && servers[0]?.name === 'mercury-ts' && servers[0].config.source === 'mercury-builtin' && !env.manager.isFileOpen(abs)
+  }
+  let batched = 0
   const until = performance.now() + WORKSPACE_SLICE_MS
   let next = start
   do {
     signal.throwIfAborted()
-    const reports = await Promise.all(included.slice(next, next + DIAGNOSTIC_BATCH_SIZE).map(inspect))
+    let end = next
+    while (end < Math.min(included.length, next + 128) && batchable(included[end]!)) end++
+    let batch: (LspWireDiagnostic[] | null)[] | undefined
+    if (end > next + 1) {
+      try {
+        batch = await env.manager.sendRequest(included[next]!, 'mercury/batchDiagnostics', { files: included.slice(next, end) })
+      } catch (error) {
+        signal.throwIfAborted()
+        passedOver(error)
+      }
+    }
+    batched += batch?.filter(items => items !== null).length ?? 0
+    const files = included.slice(next, batch?.length ? end : next + DIAGNOSTIC_BATCH_SIZE)
+    const reports = await mapWithConcurrency(files, DIAGNOSTIC_BATCH_SIZE, (abs, index) => inspect(abs, batch?.[index]))
     next += reports.length
     for (const { abs, pulled, failure } of reports) {
       const display = displayPathFor(env.cwd, abs)
@@ -217,6 +242,7 @@ export async function opWorkspaceDiagnostics(env: OpEnv): Promise<MercuryLspOpOu
   const prefix = complete ? '' : `Partial: ${answered - partly} checked, ${notSeen} not checked${partly ? `, ${partly} partly checked` : ''}${start ? `, ${start} earlier files not repeated` : ''}. `
   let summary = `${prefix}${answered} of ${attempted} file(s) checked${partlyNote} — ${errors} error(s), ${warnings} warning(s) in ${filesWithFindings} file(s)${indeterminateNote}${notCheckedNote}`
   if (lines.length === 0) summary += complete ? ' — all clean.' : ' — no diagnostics in the files checked.'
+  if (batched) summary += `\nTypeScript project: ${batched} file(s) checked in batches.`
   if (leftOut.length > 0) summary += `\nNot checked: ${leftOut.join('; ')}.`
   const helps = remedies.size > 0 ? `\nWhat helps: ${[...remedies].join('; ')}.` : ''
   const noneAnswered = answered === 0 && failedFiles > 0

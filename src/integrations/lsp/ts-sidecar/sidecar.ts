@@ -241,6 +241,10 @@ export function runTsLspSidecar(
           return codeActionResolveRequest(params, requireState)
         case 'mercury/moveToFile':
           return moveToFileRequest(params, docContext)
+        case 'mercury/batchDiagnostics': {
+          const files = (params as { files?: unknown }).files
+          return Array.isArray(files) && files.every(file => typeof file === 'string') ? desk?.batch(files) ?? [] : []
+        }
         case 'textDocument/diagnostic':
           return diagnosticRequest(params, docContext, file => desk?.of(file) ?? [])
 

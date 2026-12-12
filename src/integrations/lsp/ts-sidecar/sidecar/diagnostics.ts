@@ -1,3 +1,4 @@
+import type { Diagnostic, Program } from 'typescript'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { startTimeout, stopTimeout } from '../../../../platform/async/timers.js'
@@ -12,6 +13,7 @@ const PUBLISH_DELAY_MS = 150
 
 export interface DiagnosticsDesk {
   of(file: string): LspDiagnostic[] | Promise<LspDiagnostic[]>
+  batch(files: string[]): (LspDiagnostic[] | null)[]
   schedulePublish(file: string): void
   stop(): void
 }
@@ -44,11 +46,13 @@ export function openDiagnosticsDesk(state: SidecarState, door: CompilerDoor | un
 
   function compute(norm: string): LspDiagnostic[] {
     const project = state.projectFor(norm)
-    const text = state.textOf(norm) ?? ''
-    const all = [
+    return format(state.textOf(norm) ?? '', [
       ...project.service.getSyntacticDiagnostics(norm),
       ...project.service.getSemanticDiagnostics(norm),
-    ]
+    ])
+  }
+
+  function format(text: string, all: readonly Diagnostic[]): LspDiagnostic[] {
     const out: LspDiagnostic[] = []
     for (const d of all.slice(0, DIAGNOSTIC_CAP_PER_FILE)) {
       const start = d.start ?? 0
@@ -78,6 +82,25 @@ export function openDiagnosticsDesk(state: SidecarState, door: CompilerDoor | un
 
   return {
     of,
+    batch(files) {
+      if (door) return []
+      const programs = new Map<Project, Program | undefined>()
+      return files.map(file => {
+        const norm = state.normalize(file)
+        const project = state.configuredProjectFor(norm)
+        if (!project?.fileNames.has(norm)) return null
+        if (!programs.has(project)) programs.set(project, project.service.getProgram())
+        const program = programs.get(project)
+        const source = program?.getSourceFile(norm)
+        if (!program || !source || source.text !== state.textOf(norm) || source.text.length > 10_000_000) return null
+        const options = program.getCompilerOptions()
+        return format(source.text, [
+          ...program.getSyntacticDiagnostics(source),
+          ...program.getSemanticDiagnostics(source),
+          ...((options.declaration ?? options.composite) ? program.getDeclarationDiagnostics(source) : []),
+        ])
+      })
+    },
     schedulePublish(file) {
       const norm = state.normalize(file)
       const existing = pendingPublishes.get(norm)

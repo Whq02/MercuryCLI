@@ -53,6 +53,13 @@ for (const name of ['a.zz', 'b.zz', 'c.zz']) writeFileSync(join(few, name), 'pla
 writeFileSync(join(few, 'README.md'), '# not a claimed file\n')
 writeFileSync(join(dirty, 'bad.zz'), 'FLAG here\n')
 
+const types = join(project, 'types')
+mkdirSync(types)
+writeFileSync(join(types, 'tsconfig.json'), JSON.stringify({ compilerOptions: { strict: true, declaration: true } }))
+const sample = join(types, 'a.ts')
+writeFileSync(sample, 'export const value: number = "text"\nexport const missing = unknownName\n')
+writeFileSync(join(types, 'b.ts'), 'export const good = 1\n')
+
 let failures = 0
 function check(label: string, ok: boolean, detail: string | undefined): void {
   if (!ok) failures++
@@ -64,7 +71,7 @@ const standIn = (extensions: string[], manner?: string): Record<string, unknown>
 const servers = { 'stand-in': standIn(['.zz', '.yy', '.xx']), 'stand-in-refuses': standIn(['.yy'], 'refuses'), 'stand-in-publishes-nothing': standIn(['.xx'], 'publishes-nothing') }
 
 try {
-  const [, [capped], [mixed], [absent], [whole], [found], [refused, unheard, one], [both]] = await toolVerdicts(
+  const [, [capped], [mixed], [absent], [whole], [found], [refused, unheard, one], [both], [batch], [single]] = await toolVerdicts(
     [
       { calls: [{ name: 'ToolSearch', input: { query: 'select:LspRead' } }] },
       { calls: [diagnostics(many)] },
@@ -74,9 +81,13 @@ try {
       { calls: [diagnostics(dirty)] },
       { calls: [diagnosticsOf(join(shared, 'refused.yy')), diagnosticsOf(join(shared, 'unheard.xx')), diagnosticsOf(join(few, 'a.zz'))] },
       { calls: [diagnostics(shared)] },
+      { calls: [diagnostics(types)] },
+      { calls: [diagnosticsOf(sample)] },
     ],
     { cwd: project, argv: ['--sovereign'], env: { MERCURY_LSP_SERVERS: JSON.stringify(servers) } },
   )
+  const diagnosticLines = (text: string | undefined): string => (text ?? '').split('\n').filter(line => /^  (error|warning): types\/a.ts:/.test(line)).join('\n')
+  check('the TS batch reports the same errors, warnings, codes and positions as a document pull', batch?.said.includes('TypeScript project: 2 file(s) checked in batches') === true && diagnosticLines(batch.said).includes('mercury-ts 2322') && diagnosticLines(batch?.said) === diagnosticLines(single?.said), `${batch?.said}\n${single?.said}`)
   check('diagnostics reaches a finding beyond 500 in the same call', capped !== undefined && !capped.refused && capped.said.includes('501 of 501 file(s) checked') && capped.said.includes('error: many/n501.zz:1:1') && !capped.said.includes('clean'), capped?.said)
   check('the first line counts files missed as well as checked', mixed !== undefined && /^Partial: 3 checked, 1 not checked/.test(mixed.said), mixed?.said)
   check('a folder with a file no server claims: the three claimed files are checked, the fourth is named as not checked, and nothing says all clean', mixed !== undefined && mixed.said.includes('3 of 3 file(s) checked') && !mixed.said.includes('all clean') && mixed.said.includes('1 not claimed by any language server') && mixed.said.includes('README.md'), mixed?.said)
