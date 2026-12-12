@@ -169,7 +169,6 @@ try {
   const half = whole.split('\n').slice(0, 14).join('\n') + '\n'
   writeFileSync(live, half)
   const changed: string[] = []
-  let listed = true
   const LIVE = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
   const daemonDir = join(scratch, 'daemon')
   mkdirSync(daemonDir, { recursive: true })
@@ -181,24 +180,29 @@ try {
   const profile: ServedProfile = { id: 1, home: scratch, daemonDir, rpc: ((request: Record<string, unknown>) => (sent.push(request), Promise.resolve(replies.shift() ?? { ok: false, code: 'ENOCONN', error: 'no reply was scripted' }))) as unknown as ServedProfile['rpc'] }
   const linesFile = join(scratch, 'door', 'chat', 'lines.jsonl')
   const lines = openLines(linesFile)
-  const leaving: { session: string; place: { transcript: string; workspace: string } | null } = { session: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', place: { transcript: join(scratch, 'leaving.jsonl'), workspace: scratch } }
-  const watches = createWatches({
-    place: chat => (listed && chat.session === SESSION ? { transcript: live, workspace: scratch } : chat.session === LIVE ? { transcript: speaking, workspace: scratch } : chat.session === 'cccccccc-cccc-4ccc-8ccc-cccccccccccc' ? { transcript: join(scratch, 'joining.jsonl'), workspace: scratch } : chat.session === leaving.session ? leaving.place : chat.session === SAID ? { transcript: spoken, workspace: scratch } : null),
-    chatChanged: chat => void changed.push(chat.session),
-    profile: id => (id === 1 ? profile : null),
-  }, lines)
-  const acts = createActs({ place: chat => (chat.session === SAID ? { transcript: spoken, workspace: scratch } : null), profile: id => (id === 1 ? profile : null) }, lines)
-  type Told = { frames: MachineFrame[]; refused: string[]; close: () => void; phone: Connection }
+  const JOINED = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
+  const LEAVING = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'
+  const LEFT = 'ffffffff-ffff-4fff-8fff-ffffffffffff'
+  const joining = join(scratch, 'joining.jsonl')
+  const long = join(scratch, 'long.jsonl')
+  const listed = new Map([[SESSION, live], [LIVE, speaking], [JOINED, joining], [LEAVING, long], [LEFT, long], [SAID, spoken]])
+  const place = (chat: { session: string }): { transcript: string; workspace: string } | null => {
+    const transcript = listed.get(chat.session)
+    return transcript === undefined ? null : { transcript, workspace: scratch }
+  }
+  const watches = createWatches({ place, chatChanged: chat => void changed.push(chat.session), profile: id => (id === 1 ? profile : null) }, lines)
+  const acts = createActs({ place: chat => (chat.session === SAID ? place(chat) : null), profile: id => (id === 1 ? profile : null) }, lines)
+  type Told = { frames: MachineFrame[]; refused: string[]; unsent: number; close: () => void; phone: Connection }
   const phone = (device: string): Told => {
-    const frames: MachineFrame[] = []
-    const refused: string[] = []
     const closing: Array<() => void> = []
-    return {
-      frames,
-      refused,
+    const told: Told = {
+      frames: [],
+      refused: [],
+      unsent: 0,
       close: () => closing.forEach(then => then()),
-      phone: { device: device as DeviceId, life: device, tell: frame => void frames.push(frame), backlog: () => 0, refuse: words => void refused.push(words), onClose: then => void closing.push(then) },
+      phone: { device: device as DeviceId, life: device, tell: frame => void told.frames.push(frame), backlog: () => told.unsent, refuse: words => void told.refused.push(words), onClose: then => void closing.push(then) },
     }
+    return told
   }
   const until = async (held: () => boolean): Promise<boolean> => {
     const deadline = Date.now() + 10_000
@@ -227,8 +231,6 @@ try {
   await until(() => numbers(one).at(-1) === first.length && numbers(two).at(-1) === first.length)
   check('what the session logs next reaches every watcher as the next numbers, and the directory is told the chat moved', j(numbers(one)) === j(first.map(logged => logged.n)) && numbers(two).at(-1) === first.length && j(entries(one).map(told => told.entry)) === j(first.map(logged => logged.entry)) && changed.includes(SESSION), `${j(numbers(one))} · ${j(numbers(two))} · changed ${j(changed)}`)
 
-  const joining = join(scratch, 'joining.jsonl')
-  const JOINED = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
   writeFileSync(joining, half)
   const early = phone('early')
   watches.watch(early.phone, { kind: 'watch', chat: `1.${JOINED}` as ChatId, after: 0 })
@@ -242,14 +244,49 @@ try {
   early.close()
   joiner.close()
 
-  writeFileSync(join(scratch, 'leaving.jsonl'), encodeSeedTranscript(Array.from({ length: 20 }, (_, at) => said(100 + at, `msg_long_${at}`, 'long words '.repeat(6000), 'end_turn')), leaving.session))
+  writeFileSync(long, encodeSeedTranscript(Array.from({ length: 20 }, (_, at) => said(100 + at, `msg_long_${at}`, 'long words '.repeat(6000), 'end_turn')), LEAVING))
   const stranded = phone('stranded')
-  watches.watch(stranded.phone, { kind: 'watch', chat: `1.${leaving.session}` as ChatId, after: 0 })
-  await new Promise(resolve => setImmediate(resolve))
-  leaving.place = null
-  watches.left({ profile: 1, session: leaving.session })
+  watches.watch(stranded.phone, { kind: 'watch', chat: `1.${LEAVING}` as ChatId, after: 0 })
+  listed.delete(LEAVING)
+  watches.left({ profile: 1, session: LEAVING })
   await until(() => stranded.frames.length > 0)
-  check('a chat that leaves the listing while a phone is still catching up on it answers that phone gone, not a log', j(stranded.frames.map(frame => frame.kind)) === j(['gone']) && watches.facts({ profile: 1, session: leaving.session }) === null, j(stranded.frames.map(frame => frame.kind)))
+  const told = (phone: Told): string => {
+    const counts = new Map<string, number>()
+    for (const frame of phone.frames) {
+      const named = `${frame.kind}${'chat' in frame ? ` of ${frame.chat}` : ''}`
+      counts.set(named, (counts.get(named) ?? 0) + 1)
+    }
+    return counts.size === 0 ? 'nothing' : [...counts].map(([named, count]) => `${count} ${named}`).join(', ')
+  }
+  check('a chat that leaves the listing while it is still being read for a phone answers that phone gone, not a log', j(stranded.frames.map(frame => frame.kind)) === j(['gone']) && watches.facts({ profile: 1, session: LEAVING }) === null, told(stranded))
+
+  const longHead = project(long, Infinity).length
+  const quitter = phone('quitter')
+  watches.watch(quitter.phone, { kind: 'watch', chat: `1.${LEFT}` as ChatId, after: 0 })
+  watches.unwatch(quitter.phone)
+  await until(() => watches.facts({ profile: 1, session: LEFT })?.head === longHead)
+  await Bun.sleep(50)
+  check('a phone that stops watching while the chat is still being read for it is sent nothing of that chat', quitter.frames.length === 0, told(quitter))
+
+  const turning = phone('turning')
+  turning.unsent = 2 * 1024 * 1024
+  watches.watch(turning.phone, { kind: 'watch', chat: CHAT, after: 0 })
+  await Bun.sleep(50)
+  watches.watch(turning.phone, { kind: 'watch', chat: `1.${JOINED}` as ChatId, after: 0 })
+  await Bun.sleep(50)
+  turning.unsent = 0
+  await until(() => watching(turning).length > 0)
+  await Bun.sleep(50)
+  check('a phone that turns to another chat while its link is slow is sent the chat it turned to and nothing of the one it left', turning.frames.every(frame => 'chat' in frame && frame.chat === `1.${JOINED}`) && j(watching(turning)) === j([first.length]), told(turning))
+  quitter.close()
+  turning.close()
+
+  const ending = createWatches({ place, chatChanged: () => {}, profile: () => null }, lines)
+  const last = phone('last')
+  ending.watch(last.phone, { kind: 'watch', chat: CHAT, after: 0 })
+  ending.end()
+  await Bun.sleep(100)
+  check('a watch that arrives as the door ends is told nothing and leaves no chat open behind it', last.frames.length === 0 && ending.facts({ profile: 1, session: SESSION }) === null, `${told(last)} · ${j(ending.facts({ profile: 1, session: SESSION }))}`)
 
   watches.unwatch(two.phone)
   const three = phone('three')
@@ -259,7 +296,7 @@ try {
   check('a chat that is not listed, and a number the log never reached, are answered gone and nothing else', j(three.frames) === j([{ kind: 'gone', chat: `1.${P1}` }, { kind: 'gone', chat: CHAT }]), j(three.frames))
 
   const before = two.frames.length
-  listed = false
+  listed.delete(SESSION)
   watches.left({ profile: 1, session: SESSION })
   check('a chat that leaves the listing tells its watchers gone, and a phone that had left it nothing', one.frames.at(-1)?.kind === 'gone' && two.frames.length === before && watches.facts({ profile: 1, session: SESSION }) === null, `${j(one.frames.at(-1))} · ${two.frames.length - before} frames to the phone that left`)
   one.close()

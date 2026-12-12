@@ -43,8 +43,7 @@ function breathe(): Promise<void> {
 export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profile'>, lines: Lines): Watches {
   const chats = new Map<ChatId, OpenChat>()
   const watching = new Map<Connection, OpenChat>()
-  const turns = new WeakMap<Connection, Promise<void>>()
-  const known = new WeakSet<Connection>()
+  const intents = new WeakMap<Connection, number>()
   const closed = new WeakSet<Connection>()
   let ended = false
 
@@ -92,7 +91,7 @@ export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profil
 
   const refresh = async (chat: OpenChat): Promise<void> => {
     const gained = await chat.log.read()
-    if (gained === 0) return
+    if (gained === 0 || chats.get(chat.id) !== chat) return
     for (const watcher of chat.watchers.values()) void pump(chat, watcher).catch(passedOver)
     door.chatChanged(chat.name)
   }
@@ -146,19 +145,22 @@ export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profil
     followTail(chat)
   }
 
-  const inTurn = (from: Connection, act: () => void | Promise<void>): void => {
-    if (!known.has(from)) {
-      known.add(from)
+  const intend = (from: Connection): number => {
+    const before = intents.get(from)
+    if (before === undefined) {
       from.onClose(() => {
         closed.add(from)
         leave(from)
       })
     }
-    turns.set(from, (turns.get(from) ?? Promise.resolve()).then(act).catch(passedOver))
+    const intent = (before ?? 0) + 1
+    intents.set(from, intent)
+    leave(from)
+    return intent
   }
 
   const enter = async (from: Connection, frame: Heard<'watch'>): Promise<void> => {
-    leave(from)
+    const intent = intend(from)
     const name = chatNameOf(frame.chat)
     const place = name === null ? null : door.place(name)
     if (name === null || place === null) {
@@ -167,7 +169,7 @@ export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profil
     }
     const chat = opened(chatIdOf(name), name, place.transcript)
     await refresh(chat)
-    if (ended || closed.has(from)) return
+    if (ended || closed.has(from) || intents.get(from) !== intent) return
     if (chats.get(chat.id) !== chat || frame.after > chat.log.head()) {
       from.tell({ kind: 'gone', chat: frame.chat })
       return
@@ -182,10 +184,12 @@ export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profil
 
   return {
     watch(from, frame) {
-      inTurn(from, () => enter(from, frame))
+      if (ended || closed.has(from)) return
+      void enter(from, frame).catch(passedOver)
     },
     unwatch(from) {
-      inTurn(from, () => leave(from))
+      if (ended || closed.has(from)) return
+      intend(from)
     },
     facts: chat => chats.get(chatIdOf(chat))?.log.facts() ?? null,
     left(name) {
