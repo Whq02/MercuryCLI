@@ -38,7 +38,7 @@ reply to the clipboard (`/copy`).
 - [MNEME.md](MNEME.md): Mneme is Mercury's project memory, on by default, storing facts in plain markdown topic pages under the config home, managed through four tools and the `/memory` centre.
 - [MEMORY-FINDINGS.md](MEMORY-FINDINGS.md): what the handoff note does and what it costs, measured on 1.0.0-beta.32 over 250 sessions in chains of five, with a control.
 - [VOICE.md](VOICE.md): on-device Whisper dictation with `/voice on` and `/voice off`, hold-to-talk capture, model selection and microphone setup.
-- [COMPUTER-USE.md](COMPUTER-USE.md): screen and input tools, application consent, desktop ownership and platform requirements.
+- [COMPUTER-USE.md](COMPUTER-USE.md): screen and input tools, the message bar, application consent, desktop ownership and platform requirements.
 - [BROWSER.md](BROWSER.md): the `Browser` tool: a browser session per agent with named tabs, origin approvals, the idle lease and the session cap, device and network emulation, downloads and uploads, frames and covered targets, and attaching to a browser you started.
 - [WEBFETCH.md](WEBFETCH.md): the `WebFetch` tool: public pages as Markdown, failures and retries, robots rules, host back-off and batch fetches.
 - [REMOTE-FILES.md](REMOTE-FILES.md): files on another machine in Read, Edit, Write, Grep and Glob through `ssh://host/path`: the path forms, what each tool does, the change check and the permission rules.

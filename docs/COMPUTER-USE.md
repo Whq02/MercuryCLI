@@ -257,16 +257,23 @@ work identically for individual acts and sequences.
 
 ## Operator typing and human verification
 
-Before acting, Mercury waits for 1400 ms without recent keyboard activity,
-for at most 3000 ms. Continued typing refuses the act with
-“the operator is typing — nothing done; try again in a moment”. A final check
-also refuses if typing resumes while the target is being checked. This typing
-pause is a safety check that applies in every access type, including sovereign
-mode, and is separate from permission prompts. It checks composer activity in
-the current process and, on macOS, HID keyboard activity reported by the desktop
-driver. Other platforms and older packs without the optional idle read use the
-local composer signal and do not detect typing in another process or
-application.
+Before acting, Mercury waits for 1400 ms without recent keyboard activity.
+Typing that goes on through 3000 ms of that wait refuses the act with
+“the operator is typing — nothing done; try again in a moment”. Just before
+the act, after its target is checked, Mercury waits again by the same rule.
+This typing pause is a safety check that applies in every access type,
+including sovereign mode, and is separate from permission prompts. It checks
+composer activity in the current process and, on macOS, HID keyboard activity
+reported by the desktop driver. Other platforms and older packs without the
+optional idle read use the local composer signal and do not detect typing in
+another process or application.
+
+Keys you type in the message bar (below) do not hold an act. The bar tells
+Mercury the time of each key it takes, and a key the bar has reported is not
+counted as typing; an act waits only until the report of a key it read has
+arrived, then goes on. A key no report has claimed within one second counts
+as yours: if the bar's reports stop arriving, the act waits for your typing
+as it does without the bar.
 
 Inside a `sequence`, a key that one of its own `key` steps sent is not counted,
 so the step after a `key` step does not wait 1400 ms for Mercury's own key.
@@ -453,6 +460,75 @@ click the terminal first. While a turn drives, the footer says
 `● hands off — Mercury is driving <application> · esc stops it`. Your own
 mouse and keyboard keep working throughout; a drag the model is stepping
 ends where the last hand left it.
+
+## The message bar (Computer Pilot)
+
+On macOS, a small bar can float at an edge of your screen while Mercury
+drives it, so that you can type to Mercury or stop it without coming back to
+the terminal. Mercury cannot see it or click it.
+
+The first time Mercury takes your screen in a turn you began in a window, that
+window asks once, on a card titled `Computer Pilot`: “Add a small message bar
+for when Mercury uses your screen?” `y` or `↵` adds it; `n` or `esc` answers
+not now, and computer use goes on as before. The answer is kept in your
+Mercury home (`extensions/data/computerpilot@mercury/answer.json`), so the
+card does not come again. `/computerpilot` adds the bar later and
+`/computerpilot off` removes it. The bar is the bundled extension
+`computerpilot@mercury`: adding it sets
+`extensions.enabled["computerpilot@mercury"]` in your user settings, and a
+project's `.mercury/settings.local.json` that sets it the other way decides in
+that project; the command then names that file.
+
+The bar is shown while Mercury holds your screen in a turn begun in that
+window, and leaves three seconds after Mercury lets go of the screen. A turn
+begun from your phone, another window or a schedule shows no bar. It carries
+the last four lines of the turns begun there, yours and Mercury's. Before it
+appears, Mercury checks with its own screenshots that the bar is left out of
+them: the bar draws a mark, Mercury finds the mark, the bar asks the system to
+keep it out of screen capture, and Mercury finds the mark gone. If the mark is
+still there, the terminal says “Computer Pilot is not shown in this session:
+Mercury could see it in its screenshots here.”; if the check cannot be made,
+“Computer Pilot is not shown in this session: Mercury could not check that its
+screenshots leave it out.” The session then goes on without the bar. When
+Mercury acts at a point under the bar, the bar moves out of the way. Drag it
+along any edge and it comes back there.
+
+Click the bar, or press Option twice, to open its field; type a line and press
+`↵`. The line goes into the session as yours while Mercury works, as a line
+typed in the terminal does, and shows a tick once the session has it.
+`/computerpilot shortcut ctrl` opens the field with Left Ctrl pressed twice,
+`/computerpilot shortcut none` by a click only, and `/computerpilot shortcut
+option` with Option again. Beside a line the bar may say:
+
+- **Not sent**: the session did not take the line. Click it and the words come
+  back into the field; `↵` sends them again as the same line, so the session
+  never holds them twice. Any edit makes them a new line.
+- **Not confirmed**: the line went out but the session has not said it has
+  it. Click it to ask again; the bar turns it to a tick as soon as the
+  session's record of the line arrives, whatever the answer to the send was.
+- **Edit to send**: shown in the field when you press `↵` on words brought
+  back from a Not sent line after two newer lines were sent. The bar keeps
+  the receipts of its two newest lines only, so it no longer knows whether
+  the session took that line; it sends those words after a change, as a new
+  line. If the session confirms the line meanwhile, `↵` closes the field and
+  sends nothing.
+
+The bar's `Stop` takes the road the stop key takes: it ends the act in
+flight, releases every key and button, and ends the turn. Unlike the stop
+key, it works with any application in front, while Mercury holds the screen.
+
+The bar is offered on macOS only; on Windows and Linux there is no card, and
+`/computerpilot` answers “Computer Pilot is offered on macOS only.” It needs a
+desktop pack that draws it (with an older pack, `/computerpilot` says the
+install cannot show the bar yet and how to update) and the Screen Recording
+grant that computer use already needs. To take your keys and clicks, your
+terminal application also needs Input Monitoring and Accessibility under
+System Settings → Privacy & Security; without them the bar shows Mercury's
+last line and says “Type to Mercury in the terminal.”
+
+`/computerpilot off` removes the bar: it answers “Removed. Computer use goes on
+as before.”, and a bar on the screen leaves, in every window of that Mercury
+home.
 
 ## What the model sees and what is kept
 
