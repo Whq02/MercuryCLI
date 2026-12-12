@@ -185,8 +185,12 @@ try {
   const SAID = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'
   const spoken = join(scratch, 'spoken.jsonl')
   const sent: Array<Record<string, unknown>> = []
-  const replies: Array<Record<string, unknown>> = []
-  const profile: ServedProfile = { id: 1, home: scratch, daemonDir, rpc: ((request: Record<string, unknown>) => (sent.push(request), Promise.resolve(replies.shift() ?? { ok: false, code: 'ENOCONN', error: 'no reply was scripted' }))) as unknown as ServedProfile['rpc'] }
+  const replies: Array<Record<string, unknown> | Error> = []
+  const answered = (): Promise<Record<string, unknown>> => {
+    const reply = replies.shift() ?? { ok: false, code: 'ENOCONN', error: 'no reply was scripted' }
+    return reply instanceof Error ? Promise.reject(reply) : Promise.resolve(reply)
+  }
+  const profile: ServedProfile = { id: 1, home: scratch, daemonDir, rpc: ((request: Record<string, unknown>) => (sent.push(request), answered())) as unknown as ServedProfile['rpc'] }
   const linesFile = join(scratch, 'door', 'chat', 'lines.jsonl')
   const lines = openLines(linesFile)
   const JOINED = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
@@ -205,7 +209,7 @@ try {
   const watches = createWatches({ place, chatChanged: chat => void changed.push(chat.session), profile: id => (id === 1 ? profile : null), folder }, lines)
   const FOLDER = '1.0123456789ab' as FolderId
   const begunChats: string[] = []
-  const acts = createActs({ place, profile: id => (id === 1 ? profile : null), workspaceOf: folder => (folder === FOLDER ? { profile: 1, workspace: scratch } : null), chatChanged: chat => void begunChats.push(chat.session) }, lines)
+  const acts = createActs({ place, profile: id => (id === 1 ? profile : null), workspaceOf: folder => (folder === FOLDER ? { profile: 1, workspace: scratch } : null), chatChanged: chat => void begunChats.push(chat.session) }, lines, 150)
   type Told = { frames: MachineFrame[]; refused: string[]; unsent: number; weighed: number; close: () => void; phone: Connection }
   const phone = (device: string): Told => {
     const closing: Array<() => void> = []
@@ -459,6 +463,21 @@ try {
     `${notBegun} · ${j(heldStart)} · ${j(starter.frames.slice(5))}`,
   )
   replies.length = 0
+  const UNLISTED = 'cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcdcd'
+  const sentBeforeSilence = sent.length
+  replies.push({ ok: true, op: 'sessionDispatch', clientMessageId: uuid(86), state: 'starting', stateRevision: 1, sessionId: UNLISTED })
+  await begin('s-6', FOLDER, uuid(86))
+  replies.push({ ok: true, op: 'sessionDispatch', clientMessageId: uuid(87), state: 'queued', stateRevision: 1 })
+  await begin('s-7', FOLDER, uuid(87))
+  replies.push({ ok: false, code: 'EUNCONFIRMED', error: 'The runner has not confirmed this message.' })
+  await begin('s-8', FOLDER, uuid(88))
+  replies.push(new Error('the daemon did not answer'))
+  const unansweredStart = await begin('s-9', FOLDER, uuid(89)).then(() => 'answered', () => 'thrown')
+  check(
+    'a chat begun on the phone gets no receipt, and nothing is taken back, while what became of it is not known: its session is named and the list does not hold it yet, no session is named, the runner has not confirmed, or the daemon does not answer',
+    starter.frames.length === 5 && unansweredStart === 'thrown' && j(sent.slice(sentBeforeSilence).map(request => request.op)) === j(['sessionDispatch', 'sessionDispatch', 'sessionDispatch', 'sessionDispatch']) && begunChats.at(-1) === UNLISTED,
+    `${j(starter.frames.slice(5))} · ${unansweredStart} · ${j(sent.slice(sentBeforeSilence).map(request => request.op))} · ${j(begunChats)}`,
+  )
 
   writeFileSync(spoken, encodeSeedTranscript([queue('enqueue', L1, 'hello from the phone'), queue('enqueue', P3, 'typed at the terminal')], SAID))
   const reader = phone('reader')

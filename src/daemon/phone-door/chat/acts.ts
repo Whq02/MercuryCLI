@@ -33,7 +33,7 @@ function issueWords(issues: ReadonlyArray<{ path: string; message: string }>): s
   return issues.map(issue => `${issue.path || 'the value'} ${issue.message}`).join('; ')
 }
 
-export function createActs(door: Pick<Door, 'place' | 'profile' | 'workspaceOf' | 'chatChanged'>, lines: Lines): Acts {
+export function createActs(door: Pick<Door, 'place' | 'profile' | 'workspaceOf' | 'chatChanged'>, lines: Lines, listedWithinMs = LISTED_WITHIN_MS): Acts {
   const reach = (chat: ChatId): Reached | null => {
     const name = chatNameOf(chat)
     const profile = name === null ? null : door.profile(name.profile)
@@ -50,7 +50,7 @@ export function createActs(door: Pick<Door, 'place' | 'profile' | 'workspaceOf' 
   const by = (from: Connection): string => `phone:${from.device}`
   const once = (from: Connection, op: string): string => createHash('sha256').update(`${from.device}\n${op}`).digest('hex')
 
-  const dispatched = (from: Connection, profile: ServedProfile, prompt: SentPrompt, to: { readonly workspaceDir: string } | { readonly targetSessionId: string }) => {
+  const dispatched = async (from: Connection, profile: ServedProfile, prompt: SentPrompt, to: { readonly workspaceDir: string } | { readonly targetSessionId: string }) => {
     const words = typeof prompt.content === 'string' ? prompt.content : prompt.content.flatMap(block => (block.type === 'text' ? [block.text] : [])).join('\n')
     lines.said(prompt.id, from.device)
     return profile.rpc(
@@ -70,9 +70,10 @@ export function createActs(door: Pick<Door, 'place' | 'profile' | 'workspaceOf' 
     )
   }
 
-  const listed = async (name: ChatName): Promise<void> => {
-    const until = Date.now() + LISTED_WITHIN_MS
+  const listed = async (name: ChatName): Promise<boolean> => {
+    const until = Date.now() + listedWithinMs
     while (door.place(name) === null && Date.now() < until) await sleep(LISTED_LOOK_MS)
+    return door.place(name) !== null
   }
 
   return {
@@ -86,8 +87,8 @@ export function createActs(door: Pick<Door, 'place' | 'profile' | 'workspaceOf' 
       if (reply.ok && reply.sessionId !== undefined) {
         const name = { profile: placed.profile, session: reply.sessionId }
         door.chatChanged(name)
-        await listed(name)
-        return receipt(from, frame.op, { to: 'start', chat: chatIdOf(name) })
+        if (await listed(name)) return receipt(from, frame.op, { to: 'start', chat: chatIdOf(name) })
+        return logForDebugging(`[phone-door] the chat begun in ${placed.workspace} is ${reply.sessionId} and the list does not hold it yet: no receipt`)
       }
       if (reply.ok || reply.code !== 'EREFUSED') return logForDebugging(`[phone-door] a chat begun in ${placed.workspace} was not confirmed: ${reply.ok ? 'no session was named' : reply.error}`)
       if (reply.heldReason !== undefined) {
