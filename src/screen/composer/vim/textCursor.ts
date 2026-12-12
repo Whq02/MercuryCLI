@@ -144,10 +144,11 @@ export class MeasuredText {
     return starts[sortedIndex(starts, offset) - 1] ?? 0
   }
 
-  snapToGraphemeBoundary(offset: number): number {
+  snapToGraphemeBoundary(offset: number, edge: 'start' | 'end' = 'start'): number {
     const at = clamp(offset, 0, this.text.length)
-    if (at === this.text.length) return at
+    if (at === 0 || at === this.text.length) return at
     const starts = this.graphemes()
+    if (edge === 'end') return starts[sortedIndex(starts, at)] ?? this.text.length
     return starts[sortedLastIndex(starts, at) - 1] ?? 0
   }
 
@@ -260,7 +261,7 @@ export class Cursor {
 
   constructor(measuredText: MeasuredText, offset = 0, selection = 0) {
     this.measuredText = measuredText
-    this.offset = clamp(offset, 0, measuredText.text.length)
+    this.offset = measuredText.snapToGraphemeBoundary(offset)
     this.selection = selection
   }
 
@@ -491,7 +492,7 @@ function modifyTextOf(this: Cursor, end: Cursor, insertString: string = ''): Cur
   const prefixWithInsert = this.text.slice(0, start) + insertString
   const next = prefixWithInsert + this.text.slice(stop)
   const doc = new MeasuredText(next, this.measuredText.columns)
-  return new Cursor(doc, prefixWithInsert.normalize('NFC').length)
+  return new Cursor(doc, doc.snapToGraphemeBoundary(prefixWithInsert.normalize('NFC').length, 'end'))
 }
 
 function downOf(this: Cursor): Cursor {
