@@ -44,6 +44,11 @@ check('a 03:00 cron in the Chatham spring gap takes the first valid minute', gap
 const fold = await schedule('Pacific/Chatham', '2026-04-04T14:00:00Z', { cron: '45 3 * * *', recurring: false })
 check('the first unrepeated minute after the autumn fold still matches', fold.includes('5 Apr 2026 03:45'), fold)
 
+const repeated = await schedule('Europe/London', '2026-10-25T01:00:00Z', { at: '2026-10-25T01:30' })
+check('a one-shot at 01:30 can still take the second 01:30 in London', repeated.includes('25 Oct 2026 01:30 GMT'), repeated)
+const skipped = await schedule('Europe/London', '2026-03-29T00:00:00Z', { at: '2026-03-29T01:00' })
+check('a one-shot in the spring gap asks for a real time', skipped.includes('the clocks skip that time'), skipped)
+
 const scratch = mkdtempSync(join(tmpdir(), 'schedule-times-'))
 const daemon = await startGateDaemon(scratch, { TZ: 'UTC' })
 try {

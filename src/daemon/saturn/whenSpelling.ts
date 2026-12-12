@@ -1,4 +1,4 @@
-import { cronHasCalendarDate, parseCronExpression } from './cron.js'
+import { cronHasCalendarDate, nextLocalInstant, parseCronExpression } from './cron.js'
 import { SATURN_SPELLING_CAP, type SaturnWhenV1 } from './saturn.js'
 
 type WhenSpellingCompile =
@@ -51,10 +51,11 @@ function parseTimeOfDay(raw: string): { hour: number; minute: number } | null {
 function nextLocalOccurrence(fromMs: number, hour: number, minute: number, dayOffset: 0 | 1): number {
   const base = new Date(fromMs)
   const candidate = new Date(base.getFullYear(), base.getMonth(), base.getDate() + dayOffset, hour, minute, 0, 0)
-  if (dayOffset === 0 && candidate.getTime() <= fromMs) {
+  const at = nextLocalInstant(candidate, fromMs + 1)
+  if (dayOffset === 0 && at <= fromMs) {
     return new Date(base.getFullYear(), base.getMonth(), base.getDate() + 1, hour, minute, 0, 0).getTime()
   }
-  return candidate.getTime()
+  return at
 }
 
 function ok(when: SaturnWhenV1): WhenSpellingCompile {

@@ -103,6 +103,13 @@ function repeatsEarlierWallClock(at: number): boolean {
   return earlier > offset && utcOffsetMs(at - (earlier - offset)) === earlier
 }
 
+export function nextLocalInstant(local: Date, now: number): number {
+  const first = local.getTime()
+  if (first >= now) return first
+  const repeated = first + utcOffsetMs(first) - utcOffsetMs(first + 3 * HOUR_MS)
+  return repeated >= now && repeatsEarlierWallClock(repeated) ? repeated : first
+}
+
 function forwardFrom(at: number, candidate: number): number {
   return candidate > at ? candidate : at + HOUR_MS
 }

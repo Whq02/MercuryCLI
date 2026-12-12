@@ -1,5 +1,5 @@
 import type { SaturnWhenV1 } from '../../daemon/saturn/saturn.js'
-import { computeNextCronRun, cronFieldProblem, cronToHuman, parseCronExpression } from '../../daemon/saturn/cron.js'
+import { computeNextCronRun, cronFieldProblem, cronToHuman, nextLocalInstant, parseCronExpression } from '../../daemon/saturn/cron.js'
 
 type CreateWhenInput = { cron?: string; at?: string; delayMinutes?: number; recurring?: boolean }
 type CreateTime = { when: SaturnWhenV1; recurring: boolean; humanSchedule: string }
@@ -108,7 +108,7 @@ export function resolveCreateTime(input: CreateWhenInput, now: number): CreateTi
       const local = new Date(y, mo - 1, d, h, mi, s)
       if (y < 100) local.setFullYear(y)
       if (local.getFullYear() !== y || local.getMonth() !== mo - 1 || local.getDate() !== d || local.getHours() !== h || local.getMinutes() !== mi) return `at "${at}" does not exist in ${timeZone}: the clocks skip that time that night. Pass a time outside the skipped hour, or delayMinutes. Nothing was scheduled.`
-      atMs = local.getTime()
+      atMs = nextLocalInstant(local, now)
     }
     if (atMs < now - MINUTE) return `at "${at}" is ${ago(now - atMs)} in the past (it is now ${nowWords(now, timeZone)}). Pass a future time, or delayMinutes for a run N minutes from now. Nothing was scheduled.`
     if (atMs - now > 366 * DAY) return `at "${at}" is ${Math.floor((atMs - now) / DAY)} days ahead; a single run can be at most 366 days out. Check the year. Nothing was scheduled.`
