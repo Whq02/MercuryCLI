@@ -4,13 +4,11 @@ import { isOneOf } from '../../platform/primitives/isOneOf.js'
 
 const LSP_READ_OPERATIONS = ['goToDefinition', 'findReferences', 'hover', 'goToImplementation', 'typeDefinition', 'incomingCalls', 'outgoingCalls', 'documentSymbol', 'workspaceSymbol', 'diagnostics', 'serverStatus'] as const
 
-export const WORKSPACE_DIAG_FILE_CAP = 500
-
 const PLAN_DESC = 'Preview token (lsp-…); refuses if touched files changed. Omitted, apply requires current read coverage of touched lines'
 const APPLY_DESC = 'Write edits (default false previews)'
 
 export const LSP_INPUT_JSON_SCHEMAS = {
-  LspRead: {"type":"object","properties":{"operation":{"type":"string","enum":["goToDefinition","findReferences","hover","goToImplementation","typeDefinition","incomingCalls","outgoingCalls","documentSymbol","workspaceSymbol","diagnostics","serverStatus"],"description":"documentSymbol uses filePath; workspaceSymbol uses query/limit (filePath selects server); diagnostics uses paths or filePath; serverStatus uses optional filePath; all others use filePath + line + character. Unused args are ignored"},"filePath":{"type":"string","description":"Absolute file path"},"line":{"type":"integer","minimum":1,"description":"1-based symbol line"},"character":{"type":"integer","minimum":1,"description":"1-based character"},"query":{"type":"string","description":"workspaceSymbol: symbol name or substring"},"limit":{"type":"integer","minimum":1,"maximum":200,"description":"workspaceSymbol: max results (default 50)"},"paths":{"type":"array","items":{"type":"string"},"maxItems":WORKSPACE_DIAG_FILE_CAP,"description":`diagnostics: files or directories; checks up to ${WORKSPACE_DIAG_FILE_CAP} claimed files`}},"required":["operation"],"additionalProperties":false},
+  LspRead: {"type":"object","properties":{"operation":{"type":"string","enum":["goToDefinition","findReferences","hover","goToImplementation","typeDefinition","incomingCalls","outgoingCalls","documentSymbol","workspaceSymbol","diagnostics","serverStatus"],"description":"documentSymbol uses filePath; workspaceSymbol uses query/limit (filePath selects server); diagnostics uses paths or filePath; serverStatus uses optional filePath; all others use filePath + line + character. Unused args are ignored"},"filePath":{"type":"string","description":"Absolute file path"},"line":{"type":"integer","minimum":1,"description":"1-based symbol line"},"character":{"type":"integer","minimum":1,"description":"1-based character"},"query":{"type":"string","description":"workspaceSymbol: symbol name or substring"},"limit":{"type":"integer","minimum":1,"maximum":200,"description":"workspaceSymbol: max results (default 50)"},"paths":{"type":"array","items":{"type":"string"},"description":"diagnostics: files or directories"},"cursor":{"type":"string","description":"diagnostics: continue the same paths"}},"required":["operation"],"additionalProperties":false},
   LspRename: {"type":"object","properties":{"filePath":{"type":"string","description":"Absolute file path"},"line":{"type":"integer","minimum":1,"description":"1-based symbol line"},"character":{"type":"integer","minimum":1,"description":"1-based character"},"newName":{"type":"string","description":"New symbol name"},"apply":{"type":"boolean","description":APPLY_DESC},"plan":{"type":"string","description":PLAN_DESC}},"required":["filePath","line","character","newName"],"additionalProperties":false},
   LspMoveSymbol: {"type":"object","properties":{"filePath":{"type":"string","description":"Absolute source file path"},"line":{"type":"integer","minimum":1,"description":"1-based declaration line"},"character":{"type":"integer","minimum":1,"description":"1-based declaration character"},"targetPath":{"type":"string","description":"Destination file (created or appended)"},"apply":{"type":"boolean","description":APPLY_DESC},"plan":{"type":"string","description":PLAN_DESC}},"required":["filePath","line","character","targetPath"],"additionalProperties":false},
   LspMoveFile: {"type":"object","properties":{"filePath":{"type":"string","description":"Absolute path of file or directory"},"newPath":{"type":"string","description":"Destination path (must not exist)"},"apply":{"type":"boolean","description":"Move and write import edits (default false previews)"},"plan":{"type":"string","description":"Preview token; refuses if touched files changed"}},"required":["filePath","newPath"],"additionalProperties":false},
@@ -19,7 +17,7 @@ export const LSP_INPUT_JSON_SCHEMAS = {
   LspRequest: {"type":"object","properties":{"filePath":{"type":"string","description":"Absolute file path"},"method":{"type":"string","description":"Read-only LSP method (editing methods refused: textDocument/rename, codeAction, codeAction/resolve, formatting, rangeFormatting; workspace/executeCommand, willRenameFiles, applyEdit)"},"params":{"type":"string","description":"Verbatim JSON params string (textDocument/position not auto-filled)"}},"required":["filePath","method"],"additionalProperties":false},
 } as const
 
-type Property = { type: string; minimum?: number; maximum?: number; maxItems?: number; description: string }
+type Property = { type: string; minimum?: number; maximum?: number; description: string }
 
 export function lspInputSchema(name: LspToolName): z.ZodObject {
   const wire = LSP_INPUT_JSON_SCHEMAS[name]
@@ -34,7 +32,7 @@ export function lspInputSchema(name: LspToolName): z.ZodObject {
     } else if (property.type === 'boolean') {
       field = z.boolean()
     } else if (property.type === 'array') {
-      field = z.array(z.string()).max(property.maxItems!)
+      field = z.array(z.string())
     } else {
       field = z.string()
     }
@@ -52,6 +50,7 @@ export type LspInput = Partial<{
   query: string
   limit: number
   paths: string[]
+  cursor: string
   newName: string
   newPath: string
   targetPath: string
@@ -76,7 +75,7 @@ export function readArguments(input: LspInput): LspInput {
     : operation === 'workspaceSymbol'
       ? ['query', 'limit', 'filePath']
       : operation === 'diagnostics'
-        ? ['filePath', 'paths']
+        ? ['filePath', 'paths', 'cursor']
         : ['filePath']
   return Object.fromEntries([['operation', operation], ...keys.filter(key => input[key] !== undefined && (key !== 'paths' || input.paths!.length > 0)).map(key => [key, input[key]])])
 }
@@ -91,7 +90,8 @@ export function readArgumentError(input: LspInput): string | undefined {
   } else if (op === 'workspaceSymbol') {
     if (!input.query?.trim()) return 'workspaceSymbol requires a non-empty query (a symbol name or substring). Example: {"operation":"workspaceSymbol","query":"parseConfig"}. Nothing was sent to a language server.'
   } else if (op === 'diagnostics') {
-    if (!input.paths?.length && !input.filePath) return `diagnostics requires paths (up to ${WORKSPACE_DIAG_FILE_CAP} files or directories) or filePath for one file; neither was given. Example: {"operation":"diagnostics","paths":["/absolute/path/a.ts","/absolute/path/src"]}. Nothing was sent to a language server.`
+    if (input.cursor && !input.paths?.length) return 'A diagnostics cursor needs the same paths as the earlier call.'
+    if (!input.paths?.length && !input.filePath) return `diagnostics requires paths (files or directories) or filePath for one file; neither was given. Example: {"operation":"diagnostics","paths":["/absolute/path/a.ts","/absolute/path/src"]}. Nothing was sent to a language server.`
   } else if (op !== 'serverStatus') {
     return `${op} is not an LspRead operation. LspRead answers goToDefinition, findReferences, hover, goToImplementation, typeDefinition, incomingCalls, outgoingCalls, documentSymbol, workspaceSymbol, diagnostics and serverStatus; renaming, moving, code actions, formatting and raw requests are LspRename, LspMoveSymbol, LspMoveFile, LspCodeAction, LspFormat and LspRequest.`
   }

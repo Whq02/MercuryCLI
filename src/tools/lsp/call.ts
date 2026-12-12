@@ -448,6 +448,7 @@ async function runLspOperation(
       ...(input.actionId !== undefined ? { actionId: input.actionId } : {}),
       ...(input.actionIndex !== undefined ? { actionIndex: input.actionIndex } : {}),
       ...(input.paths !== undefined ? { paths: input.paths } : {}),
+      ...(input.cursor !== undefined ? { cursor: input.cursor } : {}),
       ...(input.method !== undefined ? { method: input.method } : {}),
       ...(input.params !== undefined ? { params: input.params } : {}),
       ...(input.plan !== undefined ? { plan: input.plan } : {}),

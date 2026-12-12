@@ -33,6 +33,7 @@ export type MercuryLspOpInput = {
   actionId?: string
   actionIndex?: number
   paths?: string[]
+  cursor?: string
   method?: string
   params?: string
   plan?: string

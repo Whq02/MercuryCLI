@@ -67,9 +67,11 @@ Positions use the 1-based `line` and `character` that Read shows.
 - `documentSymbol` takes `filePath`.
 - `workspaceSymbol` takes `query`, optionally `limit` (default 50, at most 200)
   and `filePath` to choose a language server.
-- `diagnostics` takes `filePath` for one file, or `paths` for up to 500 files or
-  directories. A scan checks up to 500 distinct files covered by configured
-  servers and reports when it reaches that limit.
+- `diagnostics` takes `filePath` for one file, or `paths` for files or
+  directories. It checks distinct files in batches. On scans over 500 files
+  it finishes the current batch after 30 seconds and gives a `cursor` if more
+  remain. Repeat the same paths with that cursor. A partial result starts
+  with counts of checked and missed files; earlier batches are not repeated.
 - `serverStatus` lists each server's state, restarts, last error and capabilities;
   optional `filePath` marks the server that covers it.
 
