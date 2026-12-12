@@ -29,7 +29,7 @@ type Check = (label: string, ok: boolean, detail?: string) => void
 
 const chord = (cardText: string, key: 'c' | 'd'): Send[] => [
   { awaitText: cardText, requireAwait: true, awaitSettleTicks: 4, data: KEY[key], mark: 'card' },
-  { afterPrevTicks: 3, data: '', mark: 'after-first' },
+  { awaitText: AGAIN[key], awaitSettleTicks: 1, afterPrevTicks: 8, data: '', mark: 'after-first' },
   { afterPrevTicks: 1, data: KEY[key], mark: 'second' },
 ]
 
