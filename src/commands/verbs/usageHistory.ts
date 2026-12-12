@@ -1,9 +1,9 @@
 import { writeSync } from 'node:fs'
-import stringWidth from 'string-width'
 import { getOriginalCwd } from '../../boot/process-state/processState.js'
 import { readUsageHistory, type UsageHistoryReport, type UsageTotals } from '../../models/usage/sessionCost.js'
 import { DEEPSEEK_PRICING_SOURCE, DEEPSEEK_PRICING_OBSERVED_AT } from '../../models/facts/pins/deepseekPins.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
+import { stringWidth } from '../../screen/renderer/stringWidth.js'
 
 const clean = (value: string): string => value.replace(/[\u0000-\u001f\u007f-\u009f]/g, '?')
 const count = (value: number): string => value.toLocaleString('en-US')
