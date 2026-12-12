@@ -5,6 +5,7 @@ import { mkdtempSync, mkdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { noteProofSkip } from '../lib/captureDriver.ts'
+import { machineJsonText } from '../../src/platform/text/machineJson.ts'
 
 const REPO = join(import.meta.dir, '..', '..')
 const BIN = join(REPO, 'dist', 'mercury.mjs')
@@ -92,7 +93,7 @@ function ptyRun(cwd: string, args: string[], env: Record<string, string | undefi
   }
 }
 
-function pipedRun(cwd: string, args: string[], env: Record<string, string | undefined>): Cert | null {
+function pipedRun(cwd: string, args: string[], env: Record<string, string | undefined>): { out: string; cert: Cert | null } {
   let out = ''
   try {
     out = execFileSync('node', [BIN, ...args], {
@@ -105,16 +106,18 @@ function pipedRun(cwd: string, args: string[], env: Record<string, string | unde
   } catch (error) {
     out = String((error as { stdout?: unknown }).stdout ?? '')
   }
-  return firstJsonObject(out)
+  return { out, cert: firstJsonObject(out) }
 }
 
 console.log('health --json under a real pseudo-terminal')
+let piped: { out: string; cert: Cert | null } = { out: '', cert: null }
 try {
   console.log('\n§1 the piped verdict equals the TTY verdict (the profile row never flips it)')
   {
     const dir = join(scratch, 'piped-vs-tty')
     mkdirSync(dir, { recursive: true })
-    const pipedCert = pipedRun(dir, ['health', '--json'], NO_CREDENTIAL)
+    piped = pipedRun(dir, ['health', '--json'], NO_CREDENTIAL)
+    const pipedCert = piped.cert
     check('the piped run produced a record', pipedCert !== null, 'run node dist/mercury.mjs health --json piped (build first with bun run build.ts) and make src/commands/verbs/healthJson.ts print one balanced JSON object on stdout')
     if (POSIX_PTY_ONLY) noteProofSkip('health-json-tty', 'the tty legs drive a POSIX python pty (pty.fork needs fork and termios); on win32 the piped leg runs alone')
     const tty = POSIX_PTY_ONLY ? null : ptyRun(dir, ['health', '--json'], NO_CREDENTIAL)
@@ -143,6 +146,39 @@ try {
       const out = r.out.replace(/\r/g, '')
       check('PTY --only exits unaided (no parked interactive view)', !r.threw, `threw; tail: ${JSON.stringify(out.slice(-200))} — health --only must print its row and exit without opening an interactive view: see the only handling in src/commands/verbs/healthJson.ts`)
       check('…printing the one check, not the panel', out.includes('Mercury build'), `${out.slice(0, 200)} — health --only build-identity must print the Mercury build row alone: see the only handling in src/commands/verbs/healthJson.ts`)
+    }
+  }
+
+  console.log('\n§3 machine JSON reads the same through any code page')
+  {
+    const aboveTilde = (text: string): number => [...text].filter(ch => ch.charCodeAt(0) > 0x7e).length
+    const sample = { remedy: 'install it — then retry · → é 😀 \u2028', plain: 'ascii' }
+    const own = JSON.stringify(sample, null, 2)
+    const toPipe = machineJsonText(sample, 2, { isTTY: false }, 'win32')
+    check(
+      'on Windows, to an output that is not a console, the one writer gives every character above U+007E as a \\u escape, and the text reads back as the same value',
+      aboveTilde(toPipe) === 0 && JSON.stringify(JSON.parse(toPipe), null, 2) === own,
+      `${toPipe} — machine JSON leaves through machineJsonText in src/platform/text/machineJson.ts, which on win32 escapes every character above U+007E when the output is not a console`,
+    )
+    const asIs = [machineJsonText(sample, 2, { isTTY: true }, 'win32'), machineJsonText(sample, 2, { isTTY: false }, 'darwin'), machineJsonText(sample, 2, { isTTY: false }, 'linux')]
+    check(
+      'on a Windows console, and on macOS and Linux to any output, the one writer gives the text JSON.stringify gives',
+      asIs.every(text => text === own),
+      `${JSON.stringify(asIs)} — machineJsonText in src/platform/text/machineJson.ts changes nothing but a win32 output that is not a console`,
+    )
+    const record = piped.out.replace(/\r/g, '').trimEnd()
+    if (process.platform === 'win32') {
+      check(
+        'health --json piped on Windows holds no character above U+007E, and the value read from it still holds its characters above U+007E',
+        record !== '' && aboveTilde(record) === 0 && piped.cert !== null && aboveTilde(JSON.stringify(piped.cert)) > 0,
+        `${aboveTilde(record)} character(s) above U+007E in ${record.length} — src/commands/verbs/healthJson.ts must write its record through machineJsonText (src/platform/text/machineJson.ts)`,
+      )
+    } else {
+      check(
+        'health --json piped off Windows is the text JSON.stringify writes',
+        piped.cert !== null && record === JSON.stringify(piped.cert, null, 2),
+        'the piped record differs from JSON.stringify of its own value — machineJsonText in src/platform/text/machineJson.ts must leave a non-Windows output as JSON.stringify writes it',
+      )
     }
   }
 } finally {

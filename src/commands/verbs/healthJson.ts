@@ -1,5 +1,5 @@
 
-import { jsonStringify } from '../../platform/logs/slowOperations.js'
+import { machineJsonText } from '../../platform/text/machineJson.js'
 import { writeOutAndExit } from './healthPresentation.js'
 import { beginReadOnlyDiagnostic } from '../../platform/logs/diagnosticReadOnly.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
@@ -7,10 +7,10 @@ import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 
 function emitAndExit(value: unknown, code: number): Promise<never> {
   try {
-    return writeOutAndExit(jsonStringify(value, null, 2) + '\n', code)
+    return writeOutAndExit(machineJsonText(value, 2) + '\n', code)
   } catch (error) {
     const message = error instanceof Error && error.message ? error.message : 'the certificate run threw'
-    return writeOutAndExit(JSON.stringify({ error: message, code: 'cert-failed' }, null, 2) + '\n', 1)
+    return writeOutAndExit(machineJsonText({ error: message, code: 'cert-failed' }, 2) + '\n', 1)
   }
 }
 
