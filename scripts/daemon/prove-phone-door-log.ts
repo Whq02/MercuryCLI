@@ -770,10 +770,27 @@ try {
   const missingRefusal = unreadPhone.frames.at(-1)
   check('the phone can still deny the call without seeing its missing input', sent.length === sentBefore + 1 && sent.at(-1)?.allow === false && missingRefusal?.kind === 'receipt' && missingRefusal.receipt.to === 'answer' && missingRefusal.receipt.taken, j(missingRefusal))
   replies.length = 0
-  unreadPhone.close()
-  watches.left({ profile: 1, session: parentId })
   writeFileSync(concourseWorkersPath(daemonDir), j({ version: 1, workers: { [runnerId]: { runnerId, sessionId: parentId, workspaceId: scratch, spawnedAt: 1, pid: process.pid } } }))
   publishSessionAsks({ schema: 1, sessionId: parentId, asks: [{ requestId: unreadId, toolUseId: 'shared', toolName: 'Read', agentId: firstChild, named: true, input: { file_path: 'runner-input' }, askedAt }] }, daemonDir)
+  const sameDevice = phone('missing')
+  watches.watch(sameDevice.phone, { kind: 'watch', chat: childChat, after: 0 })
+  await until(() => watching(sameDevice).length === 1)
+  const firstView = entries(unreadPhone).find(frame => frame.n === 10)?.entry
+  const secondView = entries(sameDevice).find(frame => frame.n === 10)?.entry
+  const beforeBlind = sent.length
+  replies.push({ ok: true, op: 'sessionControl', outcome: 'applied' })
+  await answerMissing('allow', 'blind-after-other-saw')
+  const stillBlind = unreadPhone.frames.at(-1)
+  check('a connection shown a child ask without input cannot borrow a yes from another connection of its own device', firstView?.is === 'ask' && firstView.request.description?.includes('not on this computer') === true && sent.length === beforeBlind && stillBlind?.kind === 'receipt' && stillBlind.receipt.to === 'not_answered', j({ firstView, stillBlind }))
+  replies.length = 0
+  replies.push({ ok: true, op: 'sessionControl', outcome: 'applied' })
+  await acts.answer(sameDevice.phone, { kind: 'answer', chat: childChat, op: 'other-saw', ask: askIdOf(unreadId), answer: { outcome: 'allow' } })
+  const fullAnswer = sameDevice.frames.at(-1)
+  check('a second connection of that device is sent the exact recovered input and can allow it', secondView?.is === 'ask' && secondView.request.input.file_path === 'runner-input' && fullAnswer?.kind === 'receipt' && fullAnswer.receipt.to === 'answer' && fullAnswer.receipt.taken, j({ secondView, fullAnswer }))
+  replies.length = 0
+  sameDevice.close()
+  unreadPhone.close()
+  watches.left({ profile: 1, session: parentId })
   const liveChild = phone('runner-held')
   watches.watch(liveChild.phone, { kind: 'watch', chat: childChat, after: 0 })
   await until(() => watching(liveChild).length === 1)

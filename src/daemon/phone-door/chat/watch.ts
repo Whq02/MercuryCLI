@@ -8,7 +8,7 @@ import { chatIdOf, chatNameOf, liveAskOf, type ChatFacts, type ChatName, type Co
 import type { PermissionAsk } from '../wire/session.ts'
 import type { ChatId } from '../wire/directory.ts'
 import { readSessionWorkers, workerPidAlive } from '../../concourse-workers/concourseWorkers.js'
-import { lineIdOf, type HeldInput, type Logged } from './entries.js'
+import { lineIdOf, type Logged } from './entries.js'
 import { openChatLog, type AsksHeard, type ChatLog, type WindowStart } from './log.js'
 import type { Lines } from './lines.js'
 import { liveTextOf, partialsOf, retractionOf, type LivePartial, type Told } from './tail.js'
@@ -21,11 +21,16 @@ const IDLE_BEAT_MS = 2000
 type Page = { next: number; readonly last: number; readonly before: number; readonly start: WindowStart }
 type Watcher = { readonly from: Connection; readonly start: WindowStart; readonly pages: Page[]; sent: number; told: boolean; pumping: boolean; left: boolean; live: Told | null }
 
+type HeldInput = (requestId: string, agentId: string, callId: string, tool: string) => Record<string, unknown> | undefined
+
+type ChildSight = { full?: PermissionAsk; devices: Set<Connection['device']>; blind: WeakSet<Connection> }
+
 type OpenChat = {
   readonly id: ChatId
   readonly name: ChatName
   readonly daemonDir: string | undefined
   readonly log: ChatLog
+  readonly heldInput: HeldInput
   readonly feed: ProjectionFeedHandle
   readonly tailFeed: ProjectionFeedHandle | null
   readonly watchers: Map<Connection, Watcher>
@@ -54,7 +59,7 @@ export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profil
   const watching = new Map<Connection, OpenChat>()
   const intents = new WeakMap<Connection, number>()
   const closed = new WeakSet<Connection>()
-  const shown = new WeakMap<Connection, WeakSet<Logged>>()
+  const shown = new WeakMap<Logged, ChildSight>()
   let ended = false
 
   const stream = (chat: OpenChat, watcher: Watcher): void => {
@@ -71,17 +76,36 @@ export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profil
     watcher.live = next.told
   }
 
+  const tellEntry = (chat: OpenChat, from: Connection, logged: Logged): void => {
+    const entry = lines.dressed(logged.entry)
+    const frame = { kind: 'entry' as const, chat: chat.id, n: logged.n, at: logged.at, entry }
+    if (entry.is !== 'ask' || entry.request.agent_id === undefined || chat.log.openAsk(entry.id) !== logged) return from.tell(frame)
+    let sight = shown.get(logged)
+    if (!sight) shown.set(logged, (sight = { devices: new Set(), blind: new WeakSet() }))
+    if (sight.blind.has(from)) return from.tell(frame)
+    if (sight.full === undefined) {
+      if (chat.log.missingInput(entry.id) === undefined) sight.full = entry.request
+      else {
+        const { agent_id, tool_name, tool_use_id } = entry.request
+        const input = chat.heldInput(entry.id, agent_id, tool_use_id, tool_name)
+        if (input !== undefined) sight.full = { kind: 'tool', agent_id, tool_name, tool_use_id, input }
+      }
+    }
+    if (sight.full === undefined) {
+      from.tell(frame)
+      sight.blind.add(from)
+    } else {
+      from.tell({ ...frame, entry: { ...entry, request: sight.full } })
+      sight.devices.add(from.device)
+    }
+  }
+
   const burst = (chat: OpenChat, watcher: Watcher, from: number, to: number): number => {
     let next = from
     for (let told = 0; told < BURST_ENTRIES && next <= to; told++) {
       const logged = chat.log.entry(next)
       if (logged === undefined) break
-      watcher.from.tell({ kind: 'entry', chat: chat.id, n: logged.n, at: logged.at, entry: lines.dressed(logged.entry) })
-      if (logged.entry.is === 'ask' && logged.entry.request.agent_id !== undefined && chat.log.missingInput(logged.entry.id) === undefined) {
-        let calls = shown.get(watcher.from)
-        if (!calls) shown.set(watcher.from, (calls = new WeakSet()))
-        calls.add(logged)
-      }
+      tellEntry(chat, watcher.from, logged)
       next += 1
     }
     return next
@@ -164,7 +188,7 @@ export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profil
       if (!ask || !Object.values(readSessionWorkers(daemonDir)).some(rec => rec.sessionId === name.session && rec.endedAt === undefined && workerPidAlive(rec))) return undefined
       return ask.input !== null && typeof ask.input === 'object' && !Array.isArray(ask.input) ? ask.input : undefined
     }
-    const log = openChatLog(name.session, transcript, join(door.folder, 'chat', 'asks', `${id}.jsonl`), () => asksHeard(name, readAsks()), heldInput)
+    const log = openChatLog(name.session, transcript, join(door.folder, 'chat', 'asks', `${id}.jsonl`), () => asksHeard(name, readAsks()))
     const tailPath = daemonDir === undefined ? null : sessionTailPath(name.session, daemonDir)
     const beat = (): number => (log.turn() === null ? IDLE_BEAT_MS : HEARTBEAT_MS)
     const chat: OpenChat = {
@@ -172,6 +196,7 @@ export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profil
       name,
       daemonDir,
       log,
+      heldInput,
       feed: createProjectionFeed(dirname(transcript), transcript, () => void refresh(chat).catch(passedOver), beat, { createDir: false, filename: basename(transcript) }),
       tailFeed: daemonDir === undefined || tailPath === null ? null : createProjectionFeed(sessionTailDir(daemonDir), tailPath, () => heard(chat, daemonDir), beat, { createDir: false, filename: basename(tailPath) }),
       watchers: new Map(),
@@ -261,10 +286,15 @@ export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profil
       intend(from)
     },
     facts: chat => chats.get(chatIdOf(chat))?.log.facts() ?? null,
-    missingInput: (chat, requestId) => chats.get(chat)?.log.missingInput(requestId),
+    missingInput(chat, requestId) {
+      const log = chats.get(chat)?.log
+      const logged = log?.openAsk(requestId)
+      return logged && shown.get(logged)?.full ? undefined : log?.missingInput(requestId)
+    },
     shownChildCall(from, chat, requestId) {
       const logged = chats.get(chat)?.log.openAsk(requestId)
-      return logged?.entry.is === 'ask' && shown.get(from)?.has(logged) ? logged.entry.request : undefined
+      const sight = logged && shown.get(logged)
+      return sight?.devices.has(from.device) && !sight.blind.has(from) ? sight.full : undefined
     },
     asks(name, read) {
       const chat = chats.get(chatIdOf(name))

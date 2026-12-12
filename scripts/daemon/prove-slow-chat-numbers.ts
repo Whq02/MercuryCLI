@@ -235,13 +235,20 @@ try {
   const entry = await glass.sent(row => row.entry.is === 'ask' && row.entry.id === open.requestId)
   const seenAfter = Date.now() - open.askedAt
   console.log(`early Read: ${onDisk} ms from ask to child write, seen by phone within ${seenAfter} ms`)
-  if (entry !== undefined) glass.say({ kind: 'answer', op: 'answer-early', chat: chat?.id, ask: open.requestId, answer: { outcome: 'allow' } })
-  const answered = await untilAsync(() => glass.frames.some(frame => frame.kind === 'receipt' && frame.op === 'answer-early' && frame.receipt.to === 'answer' && frame.receipt.taken), WAIT_MS, 25)
-  const departure = await glass.sent(row => row.entry.is === 'settled' && row.entry.ask === open.requestId)
+  glass.hangUp()
+  const reconnected = await phoneIn(early, 'life-after-read')
+  const followed = entry !== undefined && await watch(reconnected.glass, reconnected.chat, entry.n)
+  const notRepeated = !reconnected.glass.entries().some(row => row.entry.is === 'ask' && row.entry.id === open.requestId)
+  if (followed) reconnected.glass.say({ kind: 'answer', op: 'answer-early', chat: reconnected.chat?.id, ask: open.requestId, answer: { outcome: 'allow' } })
+  const receipts = () => reconnected.glass.frames.flatMap(frame => frame.kind === 'receipt' && frame.op === 'answer-early' ? [frame.receipt] : [])
+  await untilAsync(() => receipts().length > 0, WAIT_MS, 25)
+  const answer = receipts()[0]
+  const answered = answer?.to === 'answer' && answer.taken
+  const departure = answered ? await reconnected.glass.sent(row => row.entry.is === 'settled' && row.entry.ask === open.requestId) : undefined
   check(
-    'an early ask remains answerable on the phone when the exact child record lands, and leaves by that phone',
-    beforeWrite && landed && open.named === true && entry?.entry.is === 'ask' && entry.entry.request.kind === 'tool' && entry.entry.request.agent_id === open.agentId && entry.entry.request.input.file_path === join(early.root, 'read.txt') && answered && departure?.entry.is === 'settled' && departure.entry.by.kind === 'phone' && departure.entry.by.device === 'proof-phone' && departure.entry.answer.outcome === 'allow',
-    j({ beforeWrite, landed, open, answered, log: numbered(glass) }),
+    'an early ask shown with its input is still answerable after the same paired phone reconnects after N, without repeating the entry',
+    beforeWrite && landed && open.named === true && entry?.entry.is === 'ask' && entry.entry.request.kind === 'tool' && entry.entry.request.agent_id === open.agentId && entry.entry.request.input.file_path === join(early.root, 'read.txt') && followed && notRepeated && answered && departure?.entry.is === 'settled' && departure.entry.by.kind === 'phone' && departure.entry.by.device === 'proof-phone' && departure.entry.answer.outcome === 'allow',
+    j({ beforeWrite, landed, followed, notRepeated, answer, log: numbered(reconnected.glass) }),
   )
 } finally {
   hangUpEveryPhone()

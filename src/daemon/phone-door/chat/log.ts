@@ -8,7 +8,7 @@ import type { LastLine } from '../wire/directory.ts'
 import type { Within } from '../wire/frames.ts'
 import type { DeviceId } from '../wire/pairing.ts'
 import { entry as entryShape, wordsOf, type AskId, type Entry, type Settler, type WholeRow } from '../wire/session.ts'
-import { createProjection, type HeldInput, type Logged } from './entries.js'
+import { createProjection, type Logged } from './entries.js'
 import { readTranscript } from './records.js'
 
 const SLICE_BYTES = 1024 * 1024
@@ -91,8 +91,8 @@ function settledEntry(ask: string, how: SessionAskSettlementV1 | undefined): Ent
   }
 }
 
-export function openChatLog(session: string, transcript: string, order: string, heardNow: () => AsksHeard, heldInput?: HeldInput): ChatLog {
-  const projection = createProjection(session, heldInput)
+export function openChatLog(session: string, transcript: string, order: string, heardNow: () => AsksHeard): ChatLog {
+  const projection = createProjection(session)
   const entries: Logged[] = []
   const journal = placedIn(order)
   const openAsks = new Map<string, number>()

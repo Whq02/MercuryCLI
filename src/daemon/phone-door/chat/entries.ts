@@ -104,11 +104,9 @@ function settlerOf(how: unknown, by: unknown): Settler {
 
 type Call = { readonly tool: string; readonly input: Record<string, unknown> }
 
-export type HeldInput = (requestId: string, agentId: string, callId: string, tool: string) => Record<string, unknown> | undefined
-
 export const MISSING_INPUT = 'The input for this call is not on this computer. You can deny it, but cannot allow it from the phone.'
 
-export function createProjection(session: string, heldInput?: HeldInput): Projection {
+export function createProjection(session: string): Projection {
   const seen = new Set<string>()
   const cursors = new Map<string, Cursor>()
   const lines = new Map<string, Line>()
@@ -320,7 +318,7 @@ export function createProjection(session: string, heldInput?: HeldInput): Projec
       if (early.size > CALLS_KEPT) early.delete(early.keys().next().value!)
       return
     }
-    const input = call.input ?? (childCall && heldInput?.(requestId, childCall.agentId, callId, call.tool))
+    const input = call.input ?? undefined
     asked.set(requestId, input === undefined ? call.tool : undefined)
     const expires = stored.expires
     log({
