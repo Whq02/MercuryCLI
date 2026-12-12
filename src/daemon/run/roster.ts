@@ -5,6 +5,7 @@ import { settleConcourseWorker, completeRequestedPark, retireRequestedPark } fro
 import { holdCloudSeatAsk, holdWorkerAsk } from '../session-seat/permissionAsks.js'
 import { TaskRoster } from '../roster/roster.js'
 import { onSeatIdle, onSeatApplied, answerSeatScheduleEdit, onSeatRow, onSeatSpawned, publishSeatFacts, requestSessionFacts } from '../session-seat/sessionSeat.js'
+import { recoverRunnerAsks } from './sweep.js'
 import type { DaemonRunState } from './state.js'
 
 export function makeDaemonRoster(state: DaemonRunState): TaskRoster {
@@ -45,6 +46,7 @@ export function makeDaemonRoster(state: DaemonRunState): TaskRoster {
       if (short !== undefined && short.startsWith('concourse-w')) {
         try {
           settleConcourseWorker(short)
+          recoverRunnerAsks(state, [short])
         } catch (error) {
           console.error(`[daemon] ${short}: its session record was not settled after the degrade, so it reads working until the next daemon boot: ${errorMessage(error)}`)
         }

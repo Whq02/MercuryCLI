@@ -14,6 +14,10 @@ import type {
 import type { Message } from '../../engine/message-shapes/message.js'
 import { isFoldBoundaryMessage } from '../../engine/message-shapes/systemMessages.js'
 import { storageRowPolicy, type AskRowFields } from '../../engine/rows/storage.js'
+import { tryRecoveryWriter } from './sessionWriter.js'
+import { historyLines } from './historyParts.js'
+import { recordToEntry } from '../fabric/entryCodec.js'
+import { bodyShapeIssue, validateRecord } from '../fabric/validate.js'
 import { SessionMeta, SESSION_META_COMPAT_FIELDS } from './sessionMeta.js'
 import { readTranscriptRecordIds, readTranscriptTailSync } from './transcriptReader.js'
 import type { QueueOperationMessage } from '../../screen/composer/input-core/messageQueueTypes.js'
@@ -284,6 +288,42 @@ export async function recordAskRow(row: AskRowFields): Promise<void> {
   await recordSessionRow(sessionId => ({ type: 'ask', sessionId, ...row }))
 }
 
+type Withdrawal = Extract<AskRowFields, { step: 'left' }>
+
+function withdrawalsFor(path: string, sessionId: string): Withdrawal[] {
+  const standing = new Map<string, Withdrawal>()
+  for (const line of historyLines(path)) {
+    if (!line.includes('"metaKind":"ask"')) continue
+    try {
+      const checked = validateRecord(JSON.parse(line.toString('utf8')))
+      if (!checked.ok || checked.record.sessionId !== sessionId || bodyShapeIssue(checked.record) !== null) continue
+      const row = recordToEntry(checked.record)
+      if (row.type !== 'ask' || typeof row.requestId !== 'string' || typeof row.callId !== 'string') continue
+      if (row.step === 'raised') standing.set(row.requestId, { step: 'left', requestId: row.requestId, callId: row.callId, how: 'withdrawn', allow: false })
+      if (row.step === 'left') standing.delete(row.requestId)
+    } catch (error) {
+      passedOver(error)
+    }
+  }
+  return [...standing.values()]
+}
+
+export async function closeAsksLeftStanding(): Promise<number> {
+  const withdrawals = withdrawalsFor(getTranscriptPath(), getSessionId())
+  await Promise.all(withdrawals.map(recordAskRow))
+  return withdrawals.length
+}
+
+export function recoverStandingAsks(path: string, sessionId: string, ifStillGone: (write: () => void) => boolean): Promise<boolean> {
+  return tryRecoveryWriter(path, () => {
+    const withdrawals = withdrawalsFor(path, sessionId)
+    if (withdrawals.length === 0) return true
+    return ifStillGone(() => {
+      for (const row of withdrawals) appendEntryToFile(path, { type: 'ask', sessionId, ...row }, { recovery: true })
+    })
+  })
+}
+
 export async function recordFileHistorySnapshot(
   messageId: UUID,
   snapshot: FileHistorySnapshot,
@@ -528,8 +568,9 @@ class Project {
 function appendEntryToFile(
   fullPath: string,
   entry: Record<string, unknown>,
+  options?: { recovery: true },
 ): void {
-  const { line } = encodeTranscriptLine(fullPath, entry)
+  const { line } = encodeTranscriptLine(fullPath, entry, options)
   const fs = getFsImplementation()
   try {
     fs.appendFileSync(fullPath, line, { mode: 0o600 })

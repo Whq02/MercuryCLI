@@ -34,8 +34,8 @@ export async function hydrateResumedRun(ports: RunnerPorts): Promise<void> {
     logError(error)
   }
   try {
-    const { closeAsksLeftStanding } = await import('./restartCarry.js')
-    const closed = closeAsksLeftStanding()
+    const { closeAsksLeftStanding } = await import('../../sessions/transcripts/writer.js')
+    const closed = await closeAsksLeftStanding()
     if (closed > 0) logForDebugging(`[session-runner] resume: ${closed} ask(s) the session's log showed standing died with their runner and are written as withdrawn`)
   } catch (error) {
     logError(error)

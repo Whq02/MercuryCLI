@@ -226,19 +226,22 @@ function settleAskObligation(ask: PendingAsk, outcome: { kind: 'withdrawn' | 'an
 }
 const MAX_PENDING = 200
 
-export function withdrawAsksNoRunnerHolds(heldByAnEarlierDaemon: (sessionId: string) => boolean, dir?: string): void {
+export function withdrawAsksNoRunnerHolds(heldByAnEarlierDaemon: (sessionId: string) => boolean, dir?: string): string[] {
+  const named: string[] = []
   let names: string[]
   try {
     names = readdirSync(sessionAsksDir(dir))
   } catch (error) {
     passedOver(error)
-    return
+    return named
   }
   for (const name of names) {
     const shown = readSessionAsks(name.replace(/\.json$/, ''), dir)
     if (shown === null || shown.asks.length + (shown.cloudSeatAsks?.length ?? 0) === 0 || heldByAnEarlierDaemon(shown.sessionId)) continue
+    if (shown.asks.some(ask => ask.named)) named.push(shown.sessionId)
     publishAsksFor(shown.sessionId, dir)
   }
+  return named
 }
 
 function publishAsksFor(sessionId: string, dir?: string, left: readonly SessionAskSettlementV1[] = []): void {

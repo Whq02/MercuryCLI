@@ -41,6 +41,7 @@ export interface DaemonRunState extends Readonly<DaemonRunBootFacts> {
   restartArmed: boolean
   restartAfterTeardown: boolean
   planeServedByOther: PlaneOwnerV1 | null
+  readonly asksToWithdraw: Set<string>
   birthsInFlight: number
   sessionless: ReturnType<typeof initialSessionlessState>
   currentOwnerPid: number | null
@@ -83,6 +84,7 @@ export function makeDaemonRunState(boot: DaemonRunBootFacts): DaemonRunState {
     restartArmed: false,
     restartAfterTeardown: false,
     planeServedByOther: null,
+    asksToWithdraw: new Set(),
     birthsInFlight: 0,
     sessionless,
     currentOwnerPid,

@@ -28,9 +28,6 @@ import { enqueueCarried, enqueuePendingNotification, recordLostLine } from '../.
 import { emitTaskEnded } from './sdkEventQueue.js'
 import { MAX_TRANSCRIPT_READ_BYTES, getTranscriptPath, readCrewmateMetadata } from '../../sessions/transcripts/paths.js'
 import { historyTail } from '../../sessions/transcripts/historyParts.js'
-import { recordAskRow } from '../../sessions/transcripts/writer.js'
-import type { AskRowFields } from '../../engine/rows/storage.js'
-import { passedOver } from '../../platform/errors/passedOver.js'
 import { notifyTasksUpdated } from '../../engine/task-framework/tasks.js'
 
 type RestartCarryPorts = {
@@ -104,30 +101,6 @@ export function loseUndeliveredLines(): number {
   const lost = undeliveredLines(queueLogRows(transcriptTailLines(getTranscriptPath())))
   for (const row of lost) recordLostLine({ mode: row.mode === 'bash' ? 'bash' : 'prompt', ...(row.uuid === undefined ? {} : { uuid: row.uuid as UUID }) })
   return lost.length
-}
-
-type RaisedAsk = Extract<AskRowFields, { step: 'raised' }>
-
-function asksLeftStanding(lines: Iterable<string>): RaisedAsk[] {
-  const standing = new Map<string, RaisedAsk>()
-  for (const line of lines) {
-    if (!line.includes('"metaKind":"ask"')) continue
-    try {
-      const fields = (JSON.parse(line) as { payload?: { metaKind?: unknown; fields?: Partial<AskRowFields> } }).payload
-      const row = fields?.metaKind === 'ask' ? fields.fields : undefined
-      if (row?.step === 'raised' && typeof row.requestId === 'string') standing.set(row.requestId, row as RaisedAsk)
-      if (row?.step === 'left' && typeof row.requestId === 'string') standing.delete(row.requestId)
-    } catch (error) {
-      passedOver(error)
-    }
-  }
-  return [...standing.values()]
-}
-
-export function closeAsksLeftStanding(): number {
-  const standing = asksLeftStanding(transcriptTailLines(getTranscriptPath()))
-  for (const ask of standing) void recordAskRow({ step: 'left', requestId: ask.requestId, callId: ask.callId, how: 'withdrawn', allow: false })
-  return standing.length
 }
 
 export async function carryRunnerAcrossRestart(ports: RestartCarryPorts): Promise<RestartCarryOutcome> {

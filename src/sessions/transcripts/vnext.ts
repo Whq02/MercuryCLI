@@ -35,8 +35,8 @@ function recoverTailOrdinalFloor(fd: number, size: number): number {
   return 1
 }
 
-function stateFor(fullPath: string): FileState {
-  const cached = fileStates.get(fullPath)
+function stateFor(fullPath: string, recovery = false): FileState {
+  const cached = recovery ? undefined : fileStates.get(fullPath)
   if (cached) return cached
   let resolved: FileState
   let fd: number | null = null
@@ -55,6 +55,7 @@ function stateFor(fullPath: string): FileState {
       }
     }
   } catch (error) {
+    if (recovery) throw error
     const code = getErrnoCode(error)
     resolved = { nextValue: 1, headerPending: true, unterminatedTail: false }
     if (code !== 'ENOENT' && code !== 'ENOTDIR') {
@@ -73,7 +74,7 @@ function stateFor(fullPath: string): FileState {
   } finally {
     if (fd !== null) closeSync(fd)
   }
-  fileStates.set(fullPath, resolved)
+  if (!recovery) fileStates.set(fullPath, resolved)
   return resolved
 }
 
@@ -102,10 +103,12 @@ export function encodeTranscriptLine(
   entry: Record<string, unknown>,
   opts?: {
     settleCreationOrdinal?: string
+    recovery?: true
   },
 ): EncodedTranscriptLine {
-  const state = stateFor(fullPath)
+  const state = stateFor(fullPath, opts?.recovery)
   const ctx = encodeContext(state)
+  if (opts?.recovery) ctx.source = { channel: 'recovery' }
   let prefix = ''
   if (state.unterminatedTail) {
     state.unterminatedTail = false

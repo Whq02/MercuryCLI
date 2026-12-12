@@ -1,6 +1,8 @@
+import { existsSync } from 'node:fs'
+import { UUID_REGEX } from '../../platform/primitives/uuid.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { errorMessage, getErrnoCode } from '../../platform/errors/errors.js'
-import { concourseWorkersPath, readSessionWorkersSnapshot, reconcileConcourseWorkers, unreadSessionRecordsRefusal } from '../concourse-workers/concourseWorkers.js'
+import { concourseTranscriptPath, concourseWorkersPath, readSessionWorkersSnapshot, reconcileConcourseWorkers, unreadSessionRecordsRefusal, withDaemonStoreLock, workerPidAlive } from '../concourse-workers/concourseWorkers.js'
 import type { ControlServerDeps } from '../control/controlServer.js'
 import { daemonHomeStands } from '../control/daemonHome.js'
 import { sweepIdleEmptyConcourseSessions } from '../control/idleRetirement.js'
@@ -26,12 +28,54 @@ interface ProcessSweepNeeds {
   bootStartInstant: string | null
 }
 
+export async function withdrawAfterExit(session: string, hosted: (short: string) => boolean, dir?: string): Promise<boolean> {
+  const snapshot = readSessionWorkersSnapshot(dir)
+  if (snapshot.state !== 'known') return false
+  const gone = Object.values(snapshot.workers).find(rec => rec.sessionId === session)
+  if (gone === undefined || !UUID_REGEX.test(session)) return true
+  const transcript = concourseTranscriptPath(gone)
+  if (!existsSync(transcript)) return true
+  const { recoverStandingAsks } = await import('../../sessions/transcripts/writer.js')
+  return recoverStandingAsks(transcript, session, write => withDaemonStoreLock('the session records', concourseWorkersPath(dir), dir, lock => {
+    if (lock.homeGone) return false
+    const now = readSessionWorkersSnapshot(dir)
+    if (now.state !== 'known') return false
+    const records = Object.values(now.workers).filter(rec => rec.sessionId === session)
+    if (records.some(rec => hosted(rec.runnerId) || workerPidAlive(rec) || (rec.endedAt === undefined && (rec.attachedAt !== undefined || rec.crash?.respawning)))) return false
+    if (!records.some(rec => rec.runnerId === gone.runnerId && rec.pid === gone.pid && rec.procStart === gone.procStart && concourseTranscriptPath(rec) === transcript)) return false
+    lock.assertStillHeld()
+    write()
+    return true
+  }))
+}
+
+export function recoverRunnerAsks(state: DaemonRunState, lost: readonly string[]): void {
+  if (lost.length > 0) {
+    const records = readSessionWorkersSnapshot()
+    if (records.state === 'known') for (const short of lost) {
+      const rec = records.workers[short]
+      if (rec) state.asksToWithdraw.add(rec.sessionId)
+    }
+  }
+  const hosted = (short: string): boolean => state.shuttingDown || state.handover?.holds(short) === true || state.roster?.list().some(job => job.short === short && !job.outcome) === true
+  for (const session of state.asksToWithdraw) {
+    state.asksToWithdraw.delete(session)
+    void withdrawAfterExit(session, hosted).then(done => {
+      if (!done) state.asksToWithdraw.add(session)
+    }, error => {
+      state.asksToWithdraw.add(session)
+      logForDebugging(`[daemon] ${session}: ask withdrawal waits for reconciliation: ${errorMessage(error)}`, { level: 'warn' })
+    })
+  }
+}
+
 export function armReconcile(state: DaemonRunState, { warmDeps, armPeriodic }: ReconcileNeeds): void {
   state.bootStep = 'the boot reconcile'
   const rosteredOrHeld = (): Set<string> =>
     new Set([...(state.roster ? state.roster.list().filter(j => !j.outcome).map(j => j.short) : []), ...(state.handover?.heldRunners() ?? [])])
   const liveShorts = rosteredOrHeld()
   const bootReconcile = unreadSessionRecordsRefusal() === null ? reconcileConcourseWorkers(liveShorts) : null
+  recoverRunnerAsks(state, bootReconcile?.settled ?? [])
   void recordProcessCensusAtBoot({ rpc: async () => ({ ok: false, code: 'ENOTSUP', error: 'the daemon reads its own facts in-process' }) })
     .then(census => logForDebugging(`[daemon] boot process census: ${census.entries.length} Mercury process(es) read, ${census.entries.filter(entry => entry.classification === 'stale').length} stale — nothing ended at boot`))
     .catch(error => logForDebugging(`[daemon] boot process census failed: ${error}`))
@@ -46,9 +90,11 @@ export function armReconcile(state: DaemonRunState, { warmDeps, armPeriodic }: R
       const live = rosteredOrHeld()
       const rosterSig = [...live].sort().join(' ')
       const stamp = fileMoveStamp(concourseWorkersPath())
+      let lost: string[] = []
       if (rosterSig !== reconcileRosterSig || stamp !== reconcileRecordsStamp || reconcileHadLive) {
         reconcileRosterSig = rosterSig
         const receipt = reconcileConcourseWorkers(live)
+        lost = receipt.settled
         reconcileHadLive = receipt.live.length > 0
         try {
           sweepIdleEmptyConcourseSessions(roster ?? undefined)
@@ -57,6 +103,7 @@ export function armReconcile(state: DaemonRunState, { warmDeps, armPeriodic }: R
         }
         reconcileRecordsStamp = fileMoveStamp(concourseWorkersPath())
       }
+      recoverRunnerAsks(state, lost)
     } catch (e) {
       const words = errorMessage(e)
       const key = getErrnoCode(e) ?? words

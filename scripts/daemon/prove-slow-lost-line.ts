@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { readTranscript } from '../../src/daemon/phone-door/chat/records.ts'
 import { otherEndIsNamedHere } from '../../src/daemon/phone-door/otherEnd.ts'
 import { chatNameOf } from '../../src/daemon/phone-door/seam.ts'
 import type { Chat } from '../../src/daemon/phone-door/wire/directory.ts'
@@ -86,11 +87,12 @@ try {
     }
   }
   let session = ''
-  const operationsOn = (line: string): string[] => {
+  const transcript = (): string => {
     const projects = join(home, 'projects')
-    const file = (existsSync(projects) ? readdirSync(projects) : []).map(project => join(projects, project, `${session}.jsonl`)).find(path => existsSync(path))
-    return file === undefined ? [] : queueLogRows(readFileSync(file, 'utf8').split('\n')).flatMap(row => (row.uuid === line ? [row.operation] : []))
+    return (existsSync(projects) ? readdirSync(projects) : []).map(project => join(projects, project, `${session}.jsonl`)).find(path => existsSync(path)) ?? ''
   }
+  const operationsOn = (line: string): string[] => queueLogRows(readFileSync(transcript(), 'utf8').split('\n')).flatMap(row => (row.uuid === line ? [row.operation] : []))
+  const stepsOf = (id: string): unknown[] => readTranscript(transcript(), 0, Infinity).records.flatMap(({ row }) => row.type === 'ask' && row.requestId === id ? [row.step === 'left' ? [row.step, row.how, row.allow] : row.step] : [])
   const said = (words: string, id: string, session?: string): Promise<Reply> => verb({ op: 'sessionDispatch', clientMessageId: id, workspaceDir: work, prompt: words, by: 'operator', ...(session === undefined ? {} : { targetSessionId: session }) })
   const runnerDiesAndReturns = async (): Promise<boolean> => {
     const before = record()?.pid
@@ -190,16 +192,42 @@ try {
     j({ first: first.ok, begun, stands: stands?.n, shownWaiting: shownWaiting?.n, died, operations: operationsOn(lost) }),
   )
 
+  console.log('§1a the daemon returns, but nothing wakes the session')
+  const orphan = stands?.entry.is === 'ask' ? stands.entry.id : ''
+  const settlements = (glass: DoorPhone, id: string): EntryFrame[] => glass.entries().filter(frame => frame.entry.is === 'settled' && frame.entry.ask === id)
+  const closedOnce = j(['raised', ['left', 'withdrawn', false]])
+  daemon = await startGateDaemon(root, providers)
+  const listening = await untilAsync(() => listens(port), WAIT_MS, 50)
+  const { glass: quiet } = await watching(cookie, 'life-quiet', session)
+  const withdrawn = await untilAsync(() => settlements(quiet, orphan).length > 0, 20_000, 50)
+  const left = settlements(quiet, orphan)[0]
+  const asleep = record()?.pid
+  check(
+    'the daemon alone records one withdrawal of the orphan ask; the phone sees a denial by turn end without any line waking the session',
+    listening && withdrawn && (asleep === undefined || !alive(asleep)) && left?.entry.is === 'settled' && left.entry.by.kind === 'turn_end' && left.entry.answer.outcome === 'deny' && settlements(quiet, orphan).length === 1 && j(stepsOf(orphan)) === closedOnce,
+    j({ listening, withdrawn, asleep, log: shape(quiet, stands?.n ?? 1), steps: stepsOf(orphan) }),
+  )
+  const park = await verb({ op: 'sessionControl', action: 'park', sessionId: session, by: 'operator' })
+  const quietPid = plane().pid
+  await verb({ op: 'shutdown' })
+  const quietGone = await untilAsync(async () => !alive(quietPid) && !(await listens(port)), WAIT_MS, 50)
+  quiet.hangUp()
+
   console.log('§2 the session is parked, then woken by a runner that does not carry the line')
   daemon = await startGateDaemon(root, providers)
   const doorBack = await untilAsync(() => listens(port), WAIT_MS, 50)
-  const park = await verb({ op: 'sessionControl', action: 'park', sessionId: session, by: 'operator' })
   const parked = await untilAsync(() => record()?.parkedAt !== undefined, WAIT_MS, 50)
   const { glass, says } = await watching(cookie, 'life-2', session)
+  const reread = settlements(glass, orphan)
   const stillShown = of(glass, lost)
   const again = randomUUID()
   const saidAgain = await said(LOST_WORDS, again, session)
   const ranOnce = await told(glass, 'RAN-IT-ONCE')
+  check(
+    'a fresh door reads that withdrawal at the same number before a wake and the new runner never writes it again',
+    quietGone && left !== undefined && j(reread) === j([left]) && ranOnce !== undefined && j(settlements(glass, orphan)) === j([left]) && j(stepsOf(orphan)) === closedOnce,
+    j({ quietGone, left, reread, woke: ranOnce?.n, steps: stepsOf(orphan) }),
+  )
   const ended = of(glass, lost).withdrawn
   const takenAgain = of(glass, again).taken[0]
   check(
@@ -230,7 +258,7 @@ try {
   const ofTheCarried = of(glass, carried)
   check(
     'a line that waits when its runner dies is carried by the runner started after the crash: the phone is shown it waiting once, is never told it ended, and is sent it as taken when the runner is back; the session’s log holds it enqueued once and taken once',
-    standsAgain !== undefined && carriedShown !== undefined && diedAsking && ranCarried !== undefined && ofTheCarried.queued.length === 1 && ofTheCarried.withdrawn.length === 0 && ofTheCarried.taken.length === 1 && ofTheCarried.queued[0]!.n < ofTheCarried.taken[0]!.n && count(operationsOn(carried), 'enqueue') === 1 && count(operationsOn(carried), 'dequeue', 'remove') === 1,
+    standsAgain?.entry.is === 'ask' && j(stepsOf(standsAgain.entry.id)) === closedOnce && settlements(glass, standsAgain.entry.id).length === 1 && carriedShown !== undefined && diedAsking && ranCarried !== undefined && ofTheCarried.queued.length === 1 && ofTheCarried.withdrawn.length === 0 && ofTheCarried.taken.length === 1 && ofTheCarried.queued[0]!.n < ofTheCarried.taken[0]!.n && count(operationsOn(carried), 'enqueue') === 1 && count(operationsOn(carried), 'dequeue', 'remove') === 1,
     j({ standsAgain: standsAgain?.n, carriedShown: carriedShown?.n, diedAsking, ranCarried: ranCarried?.n, queued: ofTheCarried.queued.map(frame => frame.n), taken: ofTheCarried.taken.map(frame => frame.n), withdrawn: ofTheCarried.withdrawn.map(frame => frame.n), operations: operationsOn(carried), log: shape(glass, carriedShown?.n ?? 1) }),
   )
 

@@ -216,6 +216,7 @@ export function reconcileConcourseWorkers(
       }
       if (rec.crash !== undefined) {
         if (rec.crash.respawning) {
+          receipt.settled.push(rec.runnerId)
           rec.crash = {
             at: rec.crash.at,
             reason: 'crashed — ended unexpectedly; enter to resume, or x x releases it',

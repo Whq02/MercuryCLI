@@ -2,10 +2,16 @@
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 
 import { createHash } from 'node:crypto'
-import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
+import { getSessionId, getSessionProjectDir, switchSession } from '../../src/boot/process-state/processState.ts'
+import { withdrawAfterExit } from '../../src/daemon/run/sweep.ts'
+import { getProjectDir } from '../../src/sessions/transcripts/paths.ts'
+import { asSessionId } from '../../src/sessions/transcripts/ids.ts'
+import { claimSessionWriter } from '../../src/sessions/transcripts/sessionWriter.ts'
+import { adoptResumedSessionFile, closeAsksLeftStanding, flushSessionStorage, resetProjectForTesting } from '../../src/sessions/transcripts/writer.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { encodeSeedTranscript } from '../lib/seedTranscript.ts'
 import { makeConcourseDispatchHandler, readConcourseDispatches } from '../../src/daemon/concourse-workers/concourseDispatch.ts'
@@ -625,6 +631,55 @@ try {
   const logOf = (phoneTold: Told): string[] => entries(phoneTold).map(({ entry }) => asLine(entry))
   const raised = (id: string, call: string, more: Record<string, unknown> = {}): Record<string, unknown> => ({ type: 'ask', sessionId: ASKING, step: 'raised', requestId: id, callId: call, tool: 'Write', ...more })
   const left = (id: string, call: string, how: string, allow: boolean, more: Record<string, unknown> = {}): Record<string, unknown> => ({ type: 'ask', sessionId: ASKING, step: 'left', requestId: id, callId: call, how, allow, ...more })
+  const originalSession = getSessionId()
+  const originalProject = getSessionProjectDir()
+  const recoveryStore = join(scratch, 'recovery')
+  const projectDir = getProjectDir(recoveryStore)
+  mkdirSync(recoveryStore, { recursive: true })
+  mkdirSync(projectDir, { recursive: true })
+  for (const runnerFirst of [false, true]) {
+    const sessionId = asSessionId(uuid(runnerFirst ? 981 : 982))
+    const transcript = join(projectDir, `${sessionId}.jsonl`)
+    const id = uuid(983)
+    const call = 'toolu_race'
+    const initial = encodeSeedTranscript([
+      { type: 'assistant', uuid: uuid(984), sessionId, message: { id: 'msg_race', role: 'assistant', model: 'fixture', content: [{ type: 'tool_use', id: call, name: 'Write', input: { file_path: 'note' } }], stop_reason: 'tool_use', usage: USAGE } },
+      { ...raised(id, call), sessionId },
+    ], sessionId)
+    writeFileSync(transcript, initial)
+    const stamp = (more: Record<string, unknown>): void => writeFileSync(concourseWorkersPath(recoveryStore), j({ version: 1, workers: { [runnerId]: { runnerId, workspaceId: recoveryStore, sessionId, spawnedAt: 1, ...more } } }))
+    const absent = (): boolean => false
+    stamp({ crash: { respawning: true } })
+    const restarting = await withdrawAfterExit(sessionId, absent, recoveryStore)
+    stamp({})
+    const heldOver = await withdrawAfterExit(sessionId, () => true, recoveryStore)
+    const deciding = withdrawAfterExit(sessionId, absent, recoveryStore)
+    stamp({ pid: process.pid })
+    const returned = await deciding
+    check('a scheduled respawn, a runner held by a predecessor and a replacement appearing during the decision each prevent a daemon withdrawal', !restarting && !heldOver && !returned && readFileSync(transcript, 'utf8') === initial, j({ restarting, heldOver, returned }))
+    stamp({})
+    let replacement: Promise<void> | undefined
+    if (runnerFirst) await claimSessionWriter(transcript)
+    const done = await withdrawAfterExit(sessionId, () => {
+      replacement = claimSessionWriter(transcript)
+      return false
+    }, recoveryStore)
+    await replacement
+    switchSession(sessionId, projectDir)
+    adoptResumedSessionFile()
+    const closed = await closeAsksLeftStanding()
+    await flushSessionStorage()
+    const disk = readTranscript(transcript, 0, Infinity).records.filter(r => r.row.type === 'ask' && r.row.step === 'left')
+    const log = project(transcript, 1, sessionId).map(r => `${r.n} ${asLine(r.entry)}`)
+    const ordinals = readFileSync(transcript, 'utf8').trim().split('\n').map(line => Number(JSON.parse(line).creationOrdinal))
+    check(
+      `${runnerFirst ? 'a replacement already holding the writer' : 'the daemon as the replacement starts'} writes the one withdrawal and the door numbers it once`,
+      done === !runnerFirst && closed === Number(runnerFirst) && disk.length === 1 && disk[0]?.row.how === 'withdrawn' && disk[0].row.allow === false && ordinals.every((n, at) => n === at + 1) && j(log) === j(['1 tool_call', '2 step', `3 ask ${id}`, `4 settled ${id} by turn_end: deny`]),
+      j({ done, closed, disk, ordinals, log }),
+    )
+    resetProjectForTesting()
+  }
+  switchSession(originalSession, originalProject)
   const asksRows = (rows: Array<Record<string, unknown>>): void => appendFileSync(asking, encodeSeedTranscript(rows, ASKING))
   writeFileSync(asking, encodeSeedTranscript([queue('enqueue', A1, 'write it'), queue('dequeue', A1), { type: 'turn-start', sessionId: ASKING, turnId: T1, timestamp: tick() }], ASKING))
   const glass = phone('glass')
