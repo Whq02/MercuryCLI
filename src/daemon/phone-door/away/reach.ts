@@ -5,12 +5,12 @@ import { resolveExecutable } from '../../../platform/processes/which.js'
 import type { Door } from '../seam.ts'
 import { phoneFile } from './state.ts'
 
-type Serve = { address: string; login: string }
+type Serve = { address: string; login: string; addresses: readonly string[] }
 type Status = { state: 'off' | 'on' | 'busy' | 'unavailable' | 'consent'; address?: string; reason?: string; consent?: string }
 const owned = z.object({ address: z.string(), target: z.string() }).nullable()
 const machine = z.object({
   BackendState: z.literal('Running'),
-  Self: z.object({ DNSName: z.string(), UserID: z.int().positive() }),
+  Self: z.object({ DNSName: z.string(), UserID: z.int().positive(), TailscaleIPs: z.array(z.string()) }),
   User: z.record(z.string(), z.object({ LoginName: z.string() })),
 })
 const ports = z.object({
@@ -37,7 +37,7 @@ async function self(): Promise<Serve> {
   const dns = Self.DNSName.replace(/\.$/, '').toLowerCase()
   const login = User[Self.UserID]?.LoginName
   if (!login || !/^[a-z0-9-]+\.[a-z0-9-]+\.ts\.net$/.test(dns)) throw new Error('Sign in to Tailscale and turn on MagicDNS.')
-  return { address: `https://${dns}`, login }
+  return { address: `https://${dns}`, login, addresses: Self.TailscaleIPs }
 }
 
 async function mapping(address: string, target: string): Promise<'free' | 'matches' | 'busy'> {
@@ -61,7 +61,10 @@ export function serveReach(door: Door, disconnected: () => void) {
   let active: Serve | null = null
   let removeOrigin: (() => void) | undefined
   const switchTo = (next: Serve | null) => {
-    if (active?.address === next?.address && active?.login === next?.login) return
+    if (active?.address === next?.address && active?.login === next?.login) {
+      active = next
+      return
+    }
     removeOrigin?.()
     if (active) disconnected()
     active = next
@@ -128,6 +131,10 @@ export function serveReach(door: Door, disconnected: () => void) {
     else await queue
     switchTo(null)
   })
-  if (saved.get()) void request('status')
-  return () => active
+  const refresh = async () => {
+    if (saved.get()) await request('status')
+    return active
+  }
+  void refresh()
+  return { refresh, current: () => active }
 }
