@@ -1,6 +1,5 @@
 import * as React from 'react'
-import { useMemo, useRef, useState } from 'react'
-import { useLoad } from '../../../screen/effects/effects.js'
+import { useMemo, useState } from 'react'
 import { Box, Text } from '../../../screen/themedRenderer.js'
 import { viewMethodOf } from '../../../screen/tool-views/registry.js'
 import { ConsentBodyText } from '../ConsentBodyText.js'
@@ -11,8 +10,7 @@ import { Select } from '../../../screen/select/Select.js'
 import { useKeybinding } from '../../../screen/keys/useKeybinding.js'
 import { resolveThemeName } from '../resolveThemeName.js'
 import { POWERSHELL_TOOL_NAME } from '../../../tools/kit/names/powershell.js'
-import { isAllowlistedCommand } from '../../../platform/shell/powershell/readOnlyValidation.js'
-import { getCompoundCommandPrefixesStatic } from '../../rules/shell-commands/staticPrefix.js'
+import { knownShellCommandPrefix } from '../../rules/shellRuleMatching.js'
 import { shouldShowAlwaysAllowOptions } from '../../rules/permissionsLoader.js'
 import type { Message } from '../../../engine/message-shapes/message.js'
 import { PermissionDialog } from '../PermissionDialog.js'
@@ -29,7 +27,6 @@ import {
   powershellAskOptions,
   type PowerShellAskOption,
 } from './powershellAskOptions.js'
-import { passedOver } from '../../../platform/errors/passedOver.js'
 
 type PowerShellCardInput = { command: string }
 export function PowerShellPermissionRequest({
@@ -66,31 +63,12 @@ export function PowerShellPermissionRequest({
     [toolUseConfirm.permissionResult],
   )
 
-  const isSingleLine = !command.includes('\n') && !command.includes('\r')
-  const [editablePrefix, setEditablePrefix] = useState<string | undefined>(() =>
-    isSingleLine ? command : undefined,
-  )
-  const [isWildcard, setIsWildcard] = useState(false)
-  const userEditedRef = useRef(false)
-
-  useLoad(signal => {
-    if (!isSingleLine) return
-    return getCompoundCommandPrefixesStatic(command, element => isAllowlistedCommand(element, command))
-      .then(prefixes => {
-        if (signal.aborted || userEditedRef.current) return
-        const prefix = prefixes.length === 1 ? prefixes[0] : undefined
-        if (prefix) {
-          setEditablePrefix(prefix.includes('*') ? prefix : `${prefix} *`)
-          setIsWildcard(true)
-        }
-      })
-      .catch(passedOver)
-  }, [command, isSingleLine])
-
-  const handleEditablePrefixChange = React.useCallback((next: string): void => {
-    userEditedRef.current = true
-    setEditablePrefix(next)
-  }, [])
+  const [seed] = useState(() => {
+    if (command.includes('\n') || command.includes('\r')) return { text: undefined, isWildcard: false }
+    const prefix = knownShellCommandPrefix(command)
+    return prefix === null ? { text: command, isWildcard: false } : { text: `${prefix} *`, isWildcard: true }
+  })
+  const [editablePrefix, setEditablePrefix] = useState<string | undefined>(seed.text)
 
   const options = useMemo(
     () =>
@@ -101,8 +79,8 @@ export function PowerShellPermissionRequest({
         yesInputMode: feedback.yesInputMode,
         noInputMode: feedback.noInputMode,
         editablePrefix,
-        editableIsPrefix: isWildcard,
-        onEditablePrefixChange: handleEditablePrefixChange,
+        editableIsPrefix: seed.isWildcard,
+        onEditablePrefixChange: setEditablePrefix,
       }),
     [
       suggestions,
@@ -111,8 +89,7 @@ export function PowerShellPermissionRequest({
       feedback.yesInputMode,
       feedback.noInputMode,
       editablePrefix,
-      isWildcard,
-      handleEditablePrefixChange,
+      seed.isWildcard,
     ],
   )
 
@@ -137,7 +114,7 @@ export function PowerShellPermissionRequest({
           onDone()
           return
         }
-        const ruleContent = isWildcard && !trimmed.includes('*') ? `${trimmed} *` : trimmed
+        const ruleContent = seed.isWildcard && !trimmed.includes('*') ? `${trimmed} *` : trimmed
         toolUseConfirm.onAllow(toolUseConfirm.input, [
           {
             type: 'addRules',
