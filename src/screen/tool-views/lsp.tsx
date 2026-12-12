@@ -14,7 +14,7 @@ import { getDisplayPath } from '../../platform/files/file.js'
 import { expandPath } from '../../platform/files/path.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { extractTag } from '../../engine/message-shapes/text.js'
-import { collapseAndClip } from '../../platform/text/strings.js'
+import { collapseAndClip, collapseWhitespace } from '../../platform/text/strings.js'
 import { LSP_TOOL_METAS, lspEngineOperation } from '../../tools/kit/meta/lsp.js'
 import { LSP_TOOL_NAMES, type LspToolName } from '../../tools/kit/names/lsp.js'
 import type { Output } from '../../tools/lsp/lspTools.js'
@@ -244,14 +244,20 @@ function LspResultSummary({
   verbose: boolean
 }): React.ReactNode {
   const tokens = useMercuryTokens()
-  if (output.resultCount === undefined || output.outcome === 'failed') {
-    const firstLine = output.result.split('\n')[0] ?? ''
-    const text = verbose ? output.result : collapseAndClip(firstLine, LSP_ONE_LINE_MAX)
+  const whole = collapseWhitespace(output.result)
+  if (output.resultCount === undefined || output.outcome === 'failed' || output.outcome === 'indeterminate') {
+    const firstLine = collapseAndClip(output.result.split('\n')[0] ?? '', LSP_ONE_LINE_MAX)
     return (
       <MessageResponse>
         <Text>
           <OutcomeBadge output={output} />
-          <Text color={tokens.textMuted}>{text}</Text>
+          <Text color={tokens.textMuted}>{verbose ? output.result : firstLine}</Text>
+          {!verbose && whole !== firstLine ? (
+            <Text color={tokens.textMuted}>
+              {' '}
+              <CtrlOToExpand />
+            </Text>
+          ) : null}
         </Text>
       </MessageResponse>
     )
@@ -276,7 +282,7 @@ function LspResultSummary({
           ) : null}
         </>
       )}
-      {count > 0 && !verbose ? (
+      {whole !== '' && !verbose ? (
         <Text color={tokens.textMuted}>
           {' '}
           <CtrlOToExpand />

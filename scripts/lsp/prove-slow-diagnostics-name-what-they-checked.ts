@@ -3,6 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os'
 import { basename, delimiter, dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import React from 'react'
+import stripAnsi from 'strip-ansi'
 import ts from 'typescript'
 import { CancellationTokenSource } from 'vscode-jsonrpc'
 import { createLSPClient } from '../../src/integrations/lsp/LSPClient.ts'
@@ -116,6 +118,25 @@ const diagnosticsOf = (filePath: string): ToolCall => ({ name: 'LspRead', input:
 const standIn = (extensions: string[], manner?: string): Record<string, unknown> => ({ command: 'node', args: manner === undefined ? [server] : [server, manner], extensionToLanguage: Object.fromEntries(extensions.map(extension => [extension, extension.slice(1)])) })
 const servers = { 'stand-in': standIn(['.zz', '.yy', '.xx']), 'stand-in-refuses': standIn(['.yy'], 'refuses'), 'stand-in-publishes-nothing': standIn(['.xx'], 'publishes-nothing') }
 
+async function checkRow(path: string): Promise<string> {
+  const { enableConfigs } = await import('../../src/platform/settings/config.ts')
+  enableConfigs()
+  const { runWithCwdOverride } = await import('../../src/platform/files/cwd.ts')
+  const { getEmptyToolPermissionContext } = await import('../../src/tools/kit/tool.ts')
+  const { projectCheck } = await import('../../src/tools/lsp/workspace/check.ts')
+  const { lspToolViews } = await import('../../src/screen/tool-views/lsp.tsx')
+  const { renderToAnsiStringSettled } = await import('../../src/screen/renderer/staticRender.tsx')
+  const { ThemeProvider } = await import('../../src/screen/theme/ThemeProvider.tsx')
+  const { AppStateProvider } = await import('../../src/screen/app-state/AppState.tsx')
+  const { getDefaultAppState } = await import('../../src/screen/app-state/AppStateStore.ts')
+  const context = { getAppState: () => ({ toolPermissionContext: getEmptyToolPermissionContext() }), abortController: new AbortController() }
+  const runs = () => { throw new Error('a check that cannot run asked to run a command') }
+  const checked = await runWithCwdOverride(project, () => projectCheck([path], project, context as never, runs as never))
+  const row = lspToolViews.find(view => view.name === 'LspRead')!.renderToolResultMessage!({ operation: 'check', filePath: '', ...checked }, [], { verbose: false })
+  const page = React.createElement(AppStateProvider, { initialState: getDefaultAppState(), children: React.createElement(ThemeProvider, { initialState: 'dark', children: row as React.ReactElement }) })
+  return stripAnsi(await renderToAnsiStringSettled(page, 100)).replace(/\s+/g, ' ').trim()
+}
+
 try {
   declarationPaths()
   let cursor = ''
@@ -217,6 +238,11 @@ try {
   const sources = recent?.said.split('\n').find(line => line.startsWith('Sources:')) ?? ''
   check('impact reads every landed path since the last check, not the three-name summary or the earlier write', !!written && !written.refused && changed.every(row => sources.includes(`types/${basename(row.file_path)}`)) && !sources.includes('changed.txt'), `${recent?.said}\n${written?.said}`)
   check('closing the transaction leaves no earlier paths for impact', !!closed && !closed.refused && closed.said.includes('No open transaction') && !closed.said.includes('delta.ts'), closed?.said)
+  const unconfigured = join(project, 'cmake-unconfigured')
+  mkdirSync(unconfigured)
+  writeFileSync(join(unconfigured, 'CMakeLists.txt'), 'cmake_minimum_required(VERSION 3.20)\nproject(demo C)\nadd_executable(demo main.c)\n')
+  const notRun = await checkRow(unconfigured)
+  check('a check that could not run never says Found 0 results: its row leads with what did not run and offers the detail', !notRun.includes('Found 0') && notRun.includes('Partial: 0 ran, 1 not run') && notRun.includes('to expand'), `${notRun} — LspResultSummary in src/screen/tool-views/lsp.tsx leads an outcome that is not known with its own first line and offers the detail whenever the result holds more than the row`)
   if (toolchain.rust) {
     const rust = join(project, 'rust')
     for (const name of ['one', 'two']) {
