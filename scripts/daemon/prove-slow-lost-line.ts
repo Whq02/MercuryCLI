@@ -3,9 +3,11 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { otherEndIsNamedHere } from '../../src/daemon/phone-door/otherEnd.ts'
 import { chatNameOf } from '../../src/daemon/phone-door/seam.ts'
 import type { Chat } from '../../src/daemon/phone-door/wire/directory.ts'
 import { queueLogRows } from '../../src/engine/tasks/local-agent/launchReceipts.ts'
+import { skipProof } from '../lib/captureDriver.ts'
 import { ask, startGateDaemon, stopGateDaemon, type GateDaemon } from '../lib/controlGateDaemon.ts'
 import { alive, chatsOf, doorPhone, freePort, hangUpEveryPhone, listens, pairedCookie, type DoorPhone, type EntryFrame } from '../lib/doorPhone.ts'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
@@ -35,6 +37,8 @@ const check = (label: string, ok: boolean, detail = ''): void => {
 }
 
 const j = (value: unknown): string => JSON.stringify(value)
+
+if (!otherEndIsNamedHere()) skipProof('prove-slow-lost-line', 'the phone’s door stays closed on this system, because Mercury cannot yet tell here which program is on the other end of a connection; every row of this proof is read by a phone at an open door, and the closed door itself is held by prove-slow-phone-door')
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'lost-line-')))
 const root = join(scratch, 'here')
