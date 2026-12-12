@@ -277,17 +277,25 @@ try {
   put('CMakeLists.txt', 'add_library(amount amount.cpp)\nadd_executable(invoice invoice.cpp)\ntarget_link_libraries(invoice PRIVATE amount)\nadd_test(NAME totals COMMAND invoice)\n')
   put('build/CMakeCache.txt', '')
   const cppSource = put('amount.cpp', 'int amount() { return 1; }\n')
+  put('packages/standalone/package.json', '{"name":"standalone","devDependencies":{"jest":"1"}}')
+  const jestSource = put('packages/standalone/price.js', 'export const price = 1\n')
+  const jestTest = put('packages/standalone/instead.test.js', 'test("unrelated", () => {})\n')
+  const vitestTest = put('packages/api/src/instead.test.ts', 'test("unrelated", () => {})\n')
   const impact = (input: Record<string, unknown>): ToolCall => ({ name: 'LspRead', input: { operation: 'impact', ...input } })
-  const [, [symbol], [file], [other]] = await toolVerdicts([
+  const [, [symbol], [file], [other], [jest], [vitest]] = await toolVerdicts([
     { calls: [search] },
     { calls: [impact({ filePath: api, line: 1, character: 17 })] },
     { calls: [impact({ paths: [api] })] },
     { calls: [impact({ paths: [rustSource, goSource, pythonSource, cppSource] })] },
+    { calls: [impact({ paths: [jestSource, jestTest] })] },
+    { calls: [impact({ paths: [api, vitestTest] })] },
   ], { cwd: repo, argv: ['--sovereign', '--block-tools', 'Bash'], env: { MERCURY_LSP_SERVERS: JSON.stringify({ native: standIn(['.rs', '.go', '.cpp', '.py']) }) } })
   const reach = symbol?.said ?? ''
   check('a symbol reaches an aliased caller and its test in a separate TypeScript program', reach.includes('caller total') && reach.includes('packages/store/src/cart.ts:2:') && reach.includes('Tests with symbol uses: packages/store/src/cart.test.ts'), reach)
   check('the graph includes a transitive project reference, marks declarations-only and excludes unrelated same-name tests', reach.startsWith('Partial:') && reach.includes('Dependent packages (transitive): store, view') && reach.includes('declarations only') && !reach.includes('unrelated') && !reach.includes('other/src/price'), reach)
   check('a file selects the native related-test command without using Bash', !!file && !file.refused && file.said.includes('vitest related --run') && file.said.includes('packages/api/src/price.ts'), file?.said)
+  check('Jest keeps the changed test alongside its related source search', !!jest && jest.said.includes('jest --findRelatedTests ./price.js') && jest.said.includes('jest --runTestsByPath ./instead.test.js'), jest?.said)
+  check('Vitest keeps the changed test alongside its related source search from the workspace root', !!vitest && vitest.said.includes('vitest related --run ./packages/api/src/price.ts') && vitest.said.includes('vitest run ./packages/api/src/instead.test.ts'), vitest?.said)
   const cross = other?.said ?? ''
   check('an inherited Cargo dependency selects the dependent package and its integration test', cross.includes('cargo test -p base -p service') && cross.includes('crates/service/tests/amount.rs'), cross)
   check('a go.work test import without a require selects the consumer package', cross.includes('example.org/client') && cross.includes('client/n_test.go') && cross.includes('go test .'), cross)

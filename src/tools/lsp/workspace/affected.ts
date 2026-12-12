@@ -117,8 +117,9 @@ export async function selectAffected(graph: Graph, changed: string[], uses: stri
         const sources = related.get(runner) ?? new Set<string>()
         for (const file of inputs) if (family(file) === 'node' && !testFile(file) && !file.endsWith('.json')) sources.add(pathArg(runner.dir, file))
         related.set(runner, sources)
-        if (args.length && !sources.size) {
-          const selected = files.map(file => pathArg(runner.dir, file))
+        const direct = sources.size ? files.filter(file => changed.includes(file)) : files
+        if (direct.length) {
+          const selected = direct.map(file => pathArg(runner.dir, file))
           add(runner.dir, runner.runner === 'jest' ? ['./node_modules/.bin/jest', '--runTestsByPath', ...selected] : ['./node_modules/.bin/vitest', 'run', ...selected])
         }
       } else if (args.length) {
