@@ -267,10 +267,14 @@ async function awayClose(away: ReturnType<typeof awayFixtures>, enable: () => Pr
     const result = await close()
     const words = result.door?.leftBehind?.join(' ') ?? ''
     check(`off with the local door ${state} reports the Tailscale address it could not remove`,
-      result.door?.state === 'closed' && existsSync(away.proxy) && words.includes(away.address) && words.includes('/phone off'))
+      result.door?.state === 'closed' && existsSync(away.proxy) && words.includes(away.address) && words.includes('Start Tailscale, then type /phone off.'))
   }
   await warning('open')
+  await warning('already closed')
   writeFileSync(away.proxy + '.hold', '')
+  const retried = await close()
+  check('after Tailscale recovers a cold off removes the remembered proxy and reports nothing left behind',
+    retried.door?.state === 'closed' && !retried.door.leftBehind?.length && !existsSync(away.proxy))
 }
 
 async function awayChecks({origin,home,away,chat,session,setUp,act,check}: {
@@ -874,15 +878,19 @@ try {
 
   console.log('§12 /phone off typed while the daemon cannot be reached')
   const onAgain = await door('open')
+  const reached = (await act('serve-on')) as { state?: string } | undefined
   const last = plane().pid
   await stopGateDaemon({ ...daemon, sock: plane().controlSock })
   daemon = undefined
   const stopped = await untilAsync(async () => !alive(last) && !(await listens(port)), WAIT_MS, 50)
   const typedOff = typed('off')
   check('with no daemon running it says closed, having turned the door off in its record itself', onAgain.door?.state === 'open' && stopped && typedOff === 'The phone’s door is closed.', JSON.stringify({ onAgain, stopped, typedOff }))
+  const mapped = reached?.state === 'on' && existsSync(away.proxy)
   daemon = await startGateDaemon(root, providers)
   const openedAgain = await untilAsync(() => listens(port), 1500, 50)
   check('so the daemon that starts next leaves the door closed', !openedAgain && (await door('state')).door?.state === 'closed', JSON.stringify({ openedAgain, state: await door('state') }))
+  const unmapped = await untilAsync(() => !existsSync(away.proxy), WAIT_MS, 50)
+  check('and takes away the private address the door still had, which /phone off could not do with no daemon', mapped && unmapped, JSON.stringify({ reached, mapped, unmapped }))
 
   console.log('§13 a door costs nothing while nobody uses it: the daemon’s own file operations over ten idle seconds')
   const neverWindow = await idleWindow(census, never.pid, neverIdleFrom)

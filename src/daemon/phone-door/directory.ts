@@ -66,7 +66,6 @@ type DirectoryNeeds = {
 export type DoorDirectory = {
   frame(): MachineFrame
   place(chat: ChatName): ChatPlace | null
-  asksOf(chat: ChatName): readonly LiveAsk[]
   onAsksRead(heard: (chat: ChatName, read: SessionAsksV1 | null) => void): void
   onAsk(heard: (ask: LiveAsk) => void): void
   onChatLeft(heard: (chat: ChatName) => void): void
@@ -158,6 +157,7 @@ export function doorDirectory(needs: DirectoryNeeds): DoorDirectory {
   let rev = 0
   let primed = false
   let running = false
+  let attendedNow = false
   let asksWatch: FSWatcher | null = null
   let attendedWatches: FSWatcher[] = []
   let floor: ReturnType<typeof startInterval> | null = null
@@ -274,12 +274,28 @@ export function doorDirectory(needs: DirectoryNeeds): DoorDirectory {
     soon.unref?.()
   }
 
-  const watching = (place: string, only: string | null): FSWatcher | null => {
+  const keepFloor = (): void => {
+    const wanted = running && (attendedNow || asksWatch === null)
+    if (wanted && floor === null) {
+      floor = startInterval(look, LOOKS_ANYWAY_EVERY_MS)
+      floor.unref?.()
+    }
+    if (!wanted && floor !== null) {
+      stopInterval(floor)
+      floor = null
+    }
+  }
+
+  const watching = (place: string, only: string | null, lost?: () => void): FSWatcher | null => {
     try {
       const watch = watchPlace(place, (_event, name) => {
         if (only === null || name === null || name === only) lookSoon()
       })
-      watch.on('error', error => logForDebugging(`[phone-door] the watch on ${place} failed: ${errorMessage(error)}`, { level: 'warn' }))
+      watch.on('error', error => {
+        logForDebugging(`[phone-door] the watch on ${place} failed, so a change there is seen only at the next look: ${errorMessage(error)}`, { level: 'warn' })
+        watch.close()
+        lost?.()
+      })
       watch.unref()
       return watch
     } catch (error) {
@@ -288,44 +304,47 @@ export function doorDirectory(needs: DirectoryNeeds): DoorDirectory {
     }
   }
 
-  const watchingFolder = (folder: string): FSWatcher | null => (ensureDirInDaemonHome('the phone’s door', folder, dir) ? watching(folder, null) : null)
+  const watchingFolder = (folder: string, lost?: () => void): FSWatcher | null => (ensureDirInDaemonHome('the phone’s door', folder, dir) ? watching(folder, null, lost) : null)
 
   const unattended = (): void => {
-    if (floor !== null) stopInterval(floor)
-    floor = null
+    attendedNow = false
     for (const watch of attendedWatches.splice(0)) watch.close()
+    keepFloor()
   }
 
   return {
     frame: frameOf,
     place: chat => sent.get(chatIdOf(chat))?.place ?? null,
-    asksOf: chat => sent.get(chatIdOf(chat))?.asks ?? [],
     onAsksRead: heard => void asksHeard.push(heard),
     onAsk: heard => void askHeard.push(heard),
     onChatLeft: heard => void leftHeard.push(heard),
     chatLogs(given) {
       logs = given
-      if (floor !== null) lookSoon()
+      if (attendedNow) lookSoon()
     },
     chatChanged() {
-      if (floor !== null) lookSoon()
+      if (attendedNow) lookSoon()
     },
     loginsChanged() {
-      if (floor !== null) lookSoon()
+      if (attendedNow) lookSoon()
     },
     attended(phones) {
       if (!running) return
       if (phones === 0) return unattended()
-      if (floor !== null) return
-      look()
+      if (attendedNow) return
+      attendedNow = true
       attendedWatches = [watching(dir, basename(concourseWorkersPath(dir))), watchingFolder(sessionFactsDir(dir))].filter(watch => watch !== null)
-      floor = startInterval(look, LOOKS_ANYWAY_EVERY_MS)
-      floor.unref?.()
+      keepFloor()
+      look()
     },
     start() {
       running = true
+      asksWatch = watchingFolder(sessionAsksDir(dir), () => {
+        asksWatch = null
+        keepFloor()
+      })
+      keepFloor()
       settle()
-      asksWatch = watchingFolder(sessionAsksDir(dir))
     },
     stop() {
       running = false

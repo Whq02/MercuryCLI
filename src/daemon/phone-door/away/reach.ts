@@ -82,7 +82,7 @@ async function removeMapping(saved: ReturnType<typeof savedMapping>): Promise<St
 export async function closePhoneReach(folder: string): Promise<string | void> {
   const result = await removeMapping(savedMapping(folder))
   if (result.state === 'off') return
-  const reason = result.reason ?? `Its Tailscale address ${result.address} could not be removed. Start Tailscale, then type /phone and /phone off.`
+  const reason = result.reason ?? `Its Tailscale address ${result.address} could not be removed. Start Tailscale, then type /phone off.`
   return `The door is closed on this computer. ${reason}`
 }
 

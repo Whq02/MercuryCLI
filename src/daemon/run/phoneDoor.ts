@@ -8,9 +8,9 @@ import { currentProfileId, listProfiles } from '../../platform/profiles/profiles
 import { serviceChildNamed } from '../../tools/engines/project-services/serviceManager.js'
 import { daemonControlRpc, daemonDir } from '../control/controlSocket.js'
 import type { PhoneDoorStateV1 } from '../control/protocol.js'
-import { awayPart } from '../phone-door/away/index.ts'
+import { awayPart, closePhoneReach } from '../phone-door/away/index.ts'
 import { chatPart } from '../phone-door/chat/index.ts'
-import { openPhoneDoor, type PhoneDoor } from '../phone-door/door.ts'
+import { leftBehindBy, openPhoneDoor, type PhoneDoor } from '../phone-door/door.ts'
 import { fenceOf } from '../phone-door/fence.ts'
 import { otherEndIsNamedHere } from '../phone-door/otherEnd.ts'
 import { doorPort, listensAt, phoneSettings } from '../phone-door/place.ts'
@@ -106,6 +106,8 @@ export function phoneDoorHost(state: DaemonRunState): PhoneDoorHost {
     return was === null ? [] : was.end(why)
   }
 
+  const reachGone = (): Promise<readonly string[]> => leftBehindBy([() => closePhoneReach(folder)])
+
   const follow = (): Promise<void> =>
     inTurn(async () => {
       rest()
@@ -124,7 +126,10 @@ export function phoneDoorHost(state: DaemonRunState): PhoneDoorHost {
         say(`the phone’s door stays closed: ${errorMessage(error)}`)
         return
       }
-      if (!on) return
+      if (!on) {
+        for (const sentence of await reachGone()) say(sentence)
+        return
+      }
       const unopened = await start()
       if (unopened === null) {
         triesUntil = 0
@@ -168,11 +173,13 @@ export function phoneDoorHost(state: DaemonRunState): PhoneDoorHost {
     triesUntil = 0
     const port = doorPort()
     const record = readDoorRecord(folder)
-    const heldElsewhere = door === null && record?.on === true && (await listensAt(port))
+    const heldHere = door !== null
+    const heldElsewhere = !heldHere && record?.on === true && (await listensAt(port))
     if (record?.on === true) writeDoorRecord(folder, { on: false })
-    const leftBehind = await stop('off')
+    const ended = await stop('off')
     for (const until = Date.now() + PORT_MOVES_WITHIN_MS; heldElsewhere && Date.now() < until && (await listensAt(port)); ) await sleep(PORT_POLL_MS)
     if (heldElsewhere && (await listensAt(port))) return { refused: `The phone’s door is turned off, and something still listens on port ${port}: an earlier Mercury daemon of this home closes it within moments, anything else is another program’s.` }
+    const leftBehind = heldHere ? ended : await reachGone()
     return { door: leftBehind.length === 0 ? { state: 'closed' } : { state: 'closed', leftBehind } }
   }
 

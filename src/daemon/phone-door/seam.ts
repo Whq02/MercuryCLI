@@ -129,7 +129,6 @@ export type Door = {
   onChatLeft(heard: (chat: ChatName) => void): void
   chatLogs(logs: ChatLogs): void
   chatChanged(chat: ChatName): void
-  asksOf(chat: ChatName): readonly LiveAsk[]
   onAsksRead(heard: (chat: ChatName, read: SessionAsksV1 | null) => void): void
   onAsk(heard: (ask: LiveAsk) => void): void
   gate(gate: Gate): void

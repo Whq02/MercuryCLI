@@ -39,6 +39,18 @@ type PhoneDoorNeeds = {
   readonly parts: readonly DoorPart[]
 }
 
+export async function leftBehindBy(closers: ReadonlyArray<() => string | void | Promise<string | void>>): Promise<readonly string[]> {
+  const left = await Promise.all(
+    closers.map(close =>
+      Promise.race([Promise.resolve().then(close), new Promise<string>(resolve => startTimeout(() => resolve(NOT_FINISHED), END_WAIT_MS).unref())]).catch(error => {
+        logForDebugging(`[phone-door] a part did not finish closing: ${errorMessage(error)}`, { level: 'warn' })
+        return NOT_FINISHED
+      }),
+    ),
+  )
+  return [...new Set(left.filter((sentence): sentence is string => typeof sentence === 'string' && sentence !== ''))]
+}
+
 export async function openPhoneDoor(needs: PhoneDoorNeeds): Promise<PhoneDoor> {
   mkdirSync(needs.folder, { recursive: true, mode: 0o700 })
   const { WebSocketServer } = await import('ws')
@@ -79,7 +91,6 @@ export async function openPhoneDoor(needs: PhoneDoorNeeds): Promise<PhoneDoor> {
       directory.chatLogs(given)
     },
     chatChanged: () => directory.chatChanged(),
-    asksOf: chat => directory.asksOf(chat),
     onAsksRead: heard => directory.onAsksRead(heard),
     onAsk: heard => directory.onAsk(heard),
     gate: gate => requests.setGate(gate),
@@ -136,15 +147,7 @@ export async function openPhoneDoor(needs: PhoneDoorNeeds): Promise<PhoneDoor> {
       machine.close()
       sockets.close()
       await listener.close()
-      const left = await Promise.all(
-        enders.map(then =>
-          Promise.race([Promise.resolve().then(() => then(why)), new Promise<string>(resolve => startTimeout(() => resolve(NOT_FINISHED), END_WAIT_MS).unref())]).catch(error => {
-            logForDebugging(`[phone-door] a part failed as the door ended: ${errorMessage(error)}`, { level: 'warn' })
-            return NOT_FINISHED
-          }),
-        ),
-      )
-      return [...new Set(left.filter((sentence): sentence is string => typeof sentence === 'string' && sentence !== ''))]
+      return leftBehindBy(enders.map(then => () => then(why)))
     },
   }
 }
