@@ -16,6 +16,7 @@ import { createPermissionRequestMessage } from '../../permissions/rules/decision
 import { getRuleByContentsForToolName } from '../../permissions/rules/decision/rules.js'
 import { permissionRuleValueFromString, permissionRuleValueToString } from '../../permissions/rules/permissionRuleParser.js'
 import {
+  programComparedName,
   suggestionForExactCommand,
   suggestionForPrefix,
 } from '../../permissions/rules/shellRuleMatching.js'
@@ -950,7 +951,7 @@ function restrictedCommandCandidates(command: SimpleCommand, depth = 0): string[
     const argv = queue.shift() as string[]
     const head = argv[0]!
     const normalizedHead = head.replace(/\\/g, '/')
-    const name = posixPath.basename(normalizedHead)
+    const name = programComparedName(posixPath.basename(normalizedHead))
     if (name !== head && name !== '') {
       enqueue([name, ...argv.slice(1)])
     }

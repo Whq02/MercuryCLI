@@ -22,6 +22,7 @@ import { gitSubcommandIndex } from '../../platform/git/spawnArgs.js'
 import { LISTED_WORDS } from '../../permissions/rules/shell-commands/readOnlyCommandValidation.js'
 import { scanCeiling } from '../../platform/verification/scanCeiling.js'
 import { BASH_TOOL_NAME } from '../kit/names/bash.js'
+import { programComparedName } from '../../permissions/rules/shellRuleMatching.js'
 import { gitLeavingOut, gitNamesPrinted, gitPatchQuestion, gitVariableSet } from './gitPrintedNames.js'
 import { COMMAND_OPERATION_TYPE, PATH_EXTRACTORS, type PathCommand } from './pathValidation.js'
 import { errorMessage, getErrnoCode, isFsInaccessible } from '../../platform/errors/errors.js'
@@ -393,6 +394,8 @@ function shellScript(args: Word[]): { script: Word } | { file: string } | 'stdin
   return 'stdin'
 }
 
+const programNamed = (word: string): string => programComparedName(posixPath.basename(word))
+
 const INTERACTIVE_SHELLS: ReadonlySet<string> = new Set([...SHELLS, 'fish', 'csh', 'tcsh'])
 const SHELL_IN_SCRIPT = /(?:^|[\s;&|(])(?:exec\s+)?(?:\S*\/)?(?:sh|bash|zsh|dash|ksh|mksh|ash|fish|csh|tcsh)(?=$|[\s;&|)])/
 
@@ -402,7 +405,7 @@ export function startedProgramIsShell(command: string | undefined, args: readonl
   for (let rounds = 0; rounds < 8; rounds++) {
     const head = argv[0]
     if (head === null || head === undefined) return false
-    const base = posixPath.basename(head)
+    const base = programNamed(head)
     const rest = argv.slice(1)
     if (INTERACTIVE_SHELLS.has(base)) {
       const run = shellScript(rest)
@@ -679,7 +682,7 @@ function msysWriteDenial(root: Parameters<typeof commandViews>[0], cwd: string, 
     if (!v.argv.every(word => word !== null)) continue
     const argv = peelWrappers(v.argv)
     if (!Array.isArray(argv)) continue
-    const base = posixPath.basename(argv[0] ?? '')
+    const base = programNamed(argv[0] ?? '')
     const written = optionNamedWrites(argv)
     if (pathCommand(base) && Object.hasOwn(PATH_EXTRACTORS, base) && COMMAND_OPERATION_TYPE[base] !== 'read') {
       const { kind, operands, reads } = operandGroups(base, argv.slice(1))
@@ -693,7 +696,7 @@ function msysWriteDenial(root: Parameters<typeof commandViews>[0], cwd: string, 
   return null
 }
 function feedOf(name: string, words: string[]): Feed {
-  const base = posixPath.basename(name)
+  const base = programNamed(name)
   if (base === 'echo' || base === 'printf') {
     const text = words.filter(word => base !== 'echo' || !/^-[neE]+$/.test(word)).join(' ')
     return { said: [base === 'printf' ? text.replace(/\\n/g, '\n').replace(/\\t/g, '\t') : text] }
@@ -715,13 +718,13 @@ function viewChecksOf(reach: Reach, denials: Denials, ports: DenyRuleReachPorts)
     for (let rounds = 0; rounds < 8; rounds++) {
       const head = argv[0]
       if (head === null || head === undefined) break
-      const base = posixPath.basename(head)
+      const base = programNamed(head)
       const known = base in COMMAND_OPERATION_TYPE || SHELLS.has(base) || QUIET_COMMANDS.has(base) || LISTED_WORDS.has(base) || peelOnce(base, []) !== null
       if (head.includes('/') && known) {
         argv = [base, ...argv.slice(1)]
         changed = true
       }
-      const wrapper = posixPath.basename(argv[0] as string)
+      const wrapper = programNamed(argv[0] as string)
       const peeled = peelOnce(wrapper, argv.slice(1))
       if (peeled === null || peeled === 'stands') break
       if ('scripts' in peeled) {
@@ -736,7 +739,7 @@ function viewChecksOf(reach: Reach, denials: Denials, ports: DenyRuleReachPorts)
       if (fed !== null && fed !== undefined && 'said' in fed) argv = [...argv, ...fed.said.flatMap(text => text.split(/\s+/).filter(word => word !== ''))]
       else if (kinds.length > 0 && (fed === null || fed === undefined)) hide(fileRule, 'xargs takes its operands from a pipe')
       else if (kinds.length > 0 && fed !== null && fed !== undefined) {
-        const ran = posixPath.basename(argv[0] ?? '')
+        const ran = programNamed(argv[0] ?? '')
         const reader = ran in COMMAND_OPERATION_TYPE && COMMAND_OPERATION_TYPE[ran as PathCommand] === 'read'
         const found = treeDenial(fed.roots, view, reader ? ['read'] : ['read', 'edit'], fed.names)
         if (found === 'unread') hide(fileRule, 'xargs takes its operands from a tree larger than Mercury reads')
@@ -892,7 +895,7 @@ async function reachOf(
     if (view.redirects.some(one => OUTPUT_OPERATORS.has(one.op) && one.target !== '/dev/null')) return false
     const head = view.argv[0]
     if (head === null || head === undefined) return false
-    return QUIET_COMMANDS.has(posixPath.basename(head)) || (await ports.readOnly?.(view.text, view.cwds[0] ?? cwd)) === true
+    return QUIET_COMMANDS.has(programNamed(head)) || (await ports.readOnly?.(view.text, view.cwds[0] ?? cwd)) === true
   }
   if (readRule !== undefined && budget.unsettled !== true && /(?<![&>|<])&(?![&>])/.test(command)) {
     for (const view of views) {
@@ -923,7 +926,7 @@ async function reachOf(
       hide(anyRule, 'the command it runs is named at run time')
       continue
     }
-    const base = posixPath.basename(name)
+    const base = programNamed(name)
     const args = argv.slice(1)
     const literal = args.every(arg => arg !== null)
     const words = args.filter((arg): arg is string => arg !== null)

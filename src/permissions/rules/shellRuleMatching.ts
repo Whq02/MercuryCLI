@@ -38,6 +38,14 @@ export type ShellPermissionRule =
   | { type: 'exact'; command: string }
   | { type: 'wildcard'; pattern: string }
 
+export function programComparedName(name: string): string {
+  return name.normalize('NFC').toLowerCase()
+}
+
+export function withProgramComparedName(command: string): string {
+  const head = /^\S+/.exec(command)?.[0]
+  return head === undefined ? command : programComparedName(head) + command.slice(head.length)
+}
 
 export function hasWildcards(pattern: string): boolean {
   for (let i = 0; i < pattern.length; i++) {

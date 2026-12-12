@@ -11,6 +11,7 @@ import { stripComments, stripSafeWrappers } from './safeWrappers.js'
 import {
   matchWildcardPattern,
   parsePermissionRule,
+  withProgramComparedName,
   type ShellPermissionRule,
 } from './shellRuleMatching.js'
 
@@ -158,15 +159,16 @@ function walkRules(
   if (rulesByContent.size === 0) return found
   const candidates = generateCandidates(command, mode, behavior)
   const alwaysSkip = behavior === 'deny' || behavior === 'ask' || skipCompoundGuard
+  const compared = (text: string): string => (behavior === 'allow' ? text : withProgramComparedName(text))
   const compoundOf = new Map<string, boolean>()
   for (const candidate of candidates) {
     if (!alwaysSkip) compoundOf.set(candidate, isCompoundCandidate(candidate))
   }
   for (const [ruleContent] of rulesByContent) {
-    const parsed = parsePermissionRule(ruleContent)
+    const parsed = parsePermissionRule(compared(ruleContent))
     for (const candidate of candidates) {
       const isCompound = alwaysSkip ? false : compoundOf.get(candidate) ?? false
-      if (ruleMatches(parsed, candidate, mode, isCompound, alwaysSkip)) {
+      if (ruleMatches(parsed, compared(candidate), mode, isCompound, alwaysSkip)) {
         found.push(ruleContent)
         if (!all) return found
         break
