@@ -32,7 +32,7 @@ export const HUGGINGFACE_STATIC_CATALOGUE: readonly ProviderCatalogueEntry[] = H
 
 export function huggingfaceLiveCatalogue(): { entries: ProviderCatalogueEntry[]; fetchedAtMs: number } | undefined {
   const snapshot = getCachedHuggingfaceCatalogue()
-  if (!snapshot || snapshot.models.length === 0) return undefined
+  if (!snapshot?.fetchedAtMs) return undefined
   return {
     fetchedAtMs: snapshot.fetchedAtMs,
     entries: snapshot.models.map(model => {

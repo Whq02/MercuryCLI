@@ -423,6 +423,33 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
       check('no other row of the continuation carries any', continuation.filter(row => row.reasoning_details !== undefined).length <= 1)
     },
   },
+  'huggingface-live-windows': {
+    hint: 'a routed model may land on any live provider, so only the smallest reported window is safe for the unqualified id',
+    async prove(check) {
+      const id = 'fixture/Unpinned'
+      let empty = false
+      const calls: string[] = []
+      const base = await provider((req, raw) => {
+        if (req.method === 'GET') return json({ data: empty ? [] : [{ id, providers: [
+          { provider: 'one', status: 'live', context_length: 1_048_576, supports_tools: true },
+          { provider: 'two', status: 'live', context_length: 262_144, supports_tools: true },
+          { provider: 'offline', status: 'staging', context_length: 65_536, supports_tools: true },
+        ] }] })
+        calls.push(String(bodyOf(raw).model))
+        return chat(id, 'done')
+      })
+      const env = { HF_TOKEN: 'hf_fixture', MERCURY_HUGGINGFACE_API_BASE: `${base}/v1` }
+      const page = await listedModels(env)
+      check('the router offers a new model at the smallest live context', /fixture\/Unpinned[^\\]*262k window/.test(page), page.match(/fixture\/Unpinned.{0,125}/)?.[0])
+      const ran = await run(`huggingface/${id}`, ['say done'], env)
+      check('an unknown router model runs without an invented charge', ran.exit === 0 && calls[0] === id && outcomeOf(ran)?.cost_usd === undefined, JSON.stringify({ calls, cost: outcomeOf(ran)?.cost_usd }))
+      empty = true
+      const blank = await listedModels(env)
+      check('a successfully read empty router list never offers the dated fallback', blank.includes('no model row') && !blank.includes('huggingface/moonshotai/Kimi-K3'), blank.slice(0, 290))
+      const missing = await run('huggingface/moonshotai/Kimi-K3', ['say done'], env)
+      check('an empty router list prevents a known model request', missing.exit !== 0 && calls.length === 1, JSON.stringify(calls))
+    },
+  },
   'cerebras-inkling': {
     hint: 'Inkling 2 Small accepts named efforts on Cerebras and reports a price even if a public list gives zero placeholders',
     async prove(check) {

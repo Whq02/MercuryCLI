@@ -181,7 +181,7 @@ async function listFactsOf(route: string, env: NodeJS.ProcessEnv = hostEnv()): P
     case 'huggingface': {
       const { getCachedHuggingfaceCatalogue } = await import('../../../models/roads/huggingface/huggingfaceCatalogue.js')
       const snapshot = getCachedHuggingfaceCatalogue(env)
-      if (snapshot && snapshot.fetchedAtMs > 0 && snapshot.models.length > 0) return { kind: 'live', count: snapshot.models.length, readAt: stamp(snapshot.fetchedAtMs) }
+      if (snapshot && snapshot.fetchedAtMs > 0) return { kind: 'live', count: snapshot.models.length, readAt: stamp(snapshot.fetchedAtMs) }
       return { kind: 'unread', ...(snapshot?.lastError !== undefined ? { error: snapshot.lastError } : {}) }
     }
     case 'nous': {

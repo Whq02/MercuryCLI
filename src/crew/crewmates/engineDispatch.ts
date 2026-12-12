@@ -307,11 +307,13 @@ async function resolveGptExactModel(id: string): Promise<EngineDispatch> {
 }
 
 async function resolveHuggingfaceClassDispatch(): Promise<EngineDispatch> {
+  const { catalogueState, EMPTY_CATALOGUE } = await import('../../models/roads/catalogueBody.js')
+  const snapshot = await refreshHuggingfaceCatalogue().catch(passedOverAs(null))
+  if (catalogueState(snapshot) === 'empty') throw new Error(`Hugging Face: ${EMPTY_CATALOGUE}`)
   const main = getEngineModel()
   if (declaredRouteOf(main) === 'huggingface') {
     return { backend: 'huggingface', model: main, displayLabel: main.slice(HUGGINGFACE_MODEL_PREFIX.length) }
   }
-  await refreshHuggingfaceCatalogue().catch(passedOverAs(null))
   const head = huggingfaceLiveCatalogue()?.entries[0] ?? HUGGINGFACE_STATIC_CATALOGUE[0]
   if (!head) throw new Error("The 'huggingface' class cannot resolve — the router's model list could not be read and this build pins no Hugging Face row. Name an exact huggingface/<org>/<model> id from mercury://models/known, or ask the operator for the model id; never switch to another provider on your own.")
   return { backend: 'huggingface', model: head.id, displayLabel: head.displayLabel }
@@ -320,7 +322,9 @@ async function resolveHuggingfaceClassDispatch(): Promise<EngineDispatch> {
 async function resolveHuggingfaceExactModel(id: string): Promise<EngineDispatch> {
   const slug = id.slice(HUGGINGFACE_MODEL_PREFIX.length)
   const snapshot = await refreshHuggingfaceCatalogue().catch(passedOverAs(null))
-  if (snapshot && snapshot.models.length > 0) {
+  const { catalogueState, EMPTY_CATALOGUE } = await import('../../models/roads/catalogueBody.js')
+  if (catalogueState(snapshot) === 'empty') throw new Error(`Hugging Face: ${EMPTY_CATALOGUE}`)
+  if (snapshot?.fetchedAtMs) {
     const live = huggingfaceLiveModel(slug)
     if (!live) {
       throw new Error(

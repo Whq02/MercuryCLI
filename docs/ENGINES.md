@@ -1754,8 +1754,10 @@ A context window can come from a dated pin while the account's live list has
 not answered yet (the GPT pin table and the Hugging Face pins). The rail's
 context figure then carries the word `pin` after the size (`ctx 12% · 1050k
 pin`), so a pin reads apart from a fact; when the list answers, the mark goes
-and the figure is the list's. A pin no live list ever replaces (the
-first-party rows, the GLM, Kimi and DeepSeek pins) carries no mark, and `~`
+and the figure is the list's. On Hugging Face the window is the smallest one
+stated by an eligible live provider. A `:provider` suffix narrows that choice
+to the provider named. A model with no recorded router price is unpriced.
+A fixed pin with no live replacement carries no mark, and `~`
 keeps its one meaning: the conservative default no source has stated.
 
 A chat hosted by the daemon makes its requests in its own runner, and the

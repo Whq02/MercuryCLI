@@ -12,7 +12,11 @@ import {
   refreshHuggingfaceTokens,
   resolveHuggingfaceDispatchCredential,
 } from './huggingfaceAccounts.js'
-import { huggingfaceLiveSupportsTools, refreshHuggingfaceCatalogue } from './huggingfaceCatalogue.js'
+import { catalogueState, EMPTY_CATALOGUE } from '../catalogueBody.js'
+import { readCatalogueIfPending } from '../catalogueOnDemand.js'
+import { API_ERROR_MESSAGE_PREFIX } from '../../../engine/requests/apiErrorRows.js'
+import { apiErrorMessage } from '../openaicompat/chat-call-model/faults.js'
+import { getCachedHuggingfaceCatalogue, huggingfaceLiveSupportsTools, refreshHuggingfaceCatalogue } from './huggingfaceCatalogue.js'
 import { clearHuggingfaceUsageLimit, huggingfaceLimitWindow, recordHuggingfaceBillingStatus, recordHuggingfaceRateHeaders } from './huggingfaceUsageState.js'
 
 import { refreshProviderUsage } from '../providerUsage.js'
@@ -71,6 +75,12 @@ export const huggingfaceLaneProfile: CompatLaneProfile = {
 }
 
 export async function* huggingfaceCallModel(params: CallModelParams): CallModelStream {
+  await readCatalogueIfPending('huggingface', { signal: params.signal })
+  if (params.signal.aborted) return
+  if (catalogueState(getCachedHuggingfaceCatalogue()) === 'empty') {
+    yield apiErrorMessage(`${API_ERROR_MESSAGE_PREFIX}: ${EMPTY_CATALOGUE}`)
+    return
+  }
   if (huggingfaceLimitWindow().state === 'limited') await refreshProviderUsage('huggingface', { force: true, reason: 'operator' })
   yield* compatChatCallModel(huggingfaceLaneProfile, params)
 }

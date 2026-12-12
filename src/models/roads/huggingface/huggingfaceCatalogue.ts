@@ -1,3 +1,4 @@
+import { catalogueState, checkCatalogueRows, EMPTY_CATALOGUE } from '../catalogueBody.js'
 import { isDeepStrictEqual } from 'node:util'
 import type { ModelOption } from '../../catalogue/modelOptions.js'
 import { fetchWithProviderDeadline } from '../fetchDeadline.js'
@@ -139,12 +140,13 @@ export async function fetchHuggingfaceLiveModels(opts: {
     )
   }
   const parsed = (await response.json()) as Record<string, unknown>
-  const data = Array.isArray(parsed.data) ? parsed.data : []
+  const data = Array.isArray(parsed?.data) ? parsed.data : []
   const models: HuggingfaceLiveModel[] = []
   for (const raw of data) {
     const model = decodeHuggingfaceModel(raw)
     if (model) models.push(model)
   }
+  checkCatalogueRows('Hugging Face', parsed?.data, models)
   return { models, fetchedAtMs: Date.now() }
 }
 
@@ -257,10 +259,13 @@ export function huggingfaceLiveContextWindow(
   const model = huggingfaceLiveModel(wireSlug, env)
   if (!model) return undefined
   const { suffix } = splitHuggingfaceSlug(wireSlug)
-  const lengths = reachableProviders(model, suffix)
-    .map(p => p.contextLength)
-    .filter((n): n is number => typeof n === 'number' && n > 0)
-  return lengths.length > 0 ? Math.max(...lengths) : undefined
+  return smallestWindow(reachableProviders(model, suffix))
+}
+
+function smallestWindow(providers: readonly HuggingfaceLiveProvider[]): number | undefined {
+  const lengths = providers.map(row => row.contextLength)
+    .filter((n): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n > 0)
+  return lengths.length > 0 ? Math.min(...lengths) : undefined
 }
 
 export function huggingfaceLiveSupportsTools(
@@ -320,6 +325,7 @@ export function getHuggingfaceAvailability(env: NodeJS.ProcessEnv = hostEnv()): 
     }
   }
   const snapshot = getCachedHuggingfaceCatalogue(env)
+  if (catalogueState(snapshot) === 'empty') return { state: 'disabled', why: 'no-models', reason: EMPTY_CATALOGUE, liveIds: [] }
   const verdict = catalogueTrafficVerdict('huggingface', env)
   if (!verdict.allowed) {
     return {
@@ -373,9 +379,7 @@ function huggingfaceCatalogueRows(models: HuggingfaceLiveModel[], source: string
   const rows: ModelOption[] = []
   for (const model of models.slice(0, bound)) {
     const verdict = canonicalWireModelId(`${HUGGINGFACE_MODEL_PREFIX}${model.id}`)
-    const widest = liveProviders(model)
-      .map(p => p.contextLength ?? 0)
-      .reduce((a, b) => Math.max(a, b), 0)
+    const window = smallestWindow(liveProviders(model))
     rows.push({
       value: `${HUGGINGFACE_MODEL_PREFIX}${model.id}`,
       label: huggingfaceSlugModelName(model.id),
@@ -385,7 +389,7 @@ function huggingfaceCatalogueRows(models: HuggingfaceLiveModel[], source: string
       ...(verdict.ok && verdict.healed !== true
         ? {}
         : { unavailable: 'not a dispatchable id — the row carries display words, not a catalogue id' }),
-      ...(widest > 0 ? { statedContextWindow: widest } : {}),
+      ...(window !== undefined ? { statedContextWindow: window } : {}),
     })
   }
   return rows
@@ -402,6 +406,10 @@ export function getHuggingfaceModelOptions(env: NodeJS.ProcessEnv = hostEnv()): 
   const availability = getHuggingfaceAvailability(env)
   const rows: ModelOption[] = []
   if (availability.state === 'disabled') {
+    if (availability.why === 'no-models') return [{
+      value: HUGGINGFACE_CONNECT_OPTION_VALUE, group: HUGGINGFACE_MODEL_GROUP,
+      label: 'Hugging Face — no models listed', description: availability.reason, descriptionForModel: availability.reason,
+    }]
     return [
       {
         value: HUGGINGFACE_CONNECT_OPTION_VALUE,

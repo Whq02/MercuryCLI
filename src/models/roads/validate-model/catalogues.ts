@@ -1,3 +1,4 @@
+import { catalogueState, EMPTY_CATALOGUE } from '../catalogueBody.js'
 import type { ValidateModelResult } from './result.js'
 import { passedOverAs } from '../../../platform/errors/passedOver.js'
 import { capitalize } from '../../../platform/text/strings.js'
@@ -17,7 +18,8 @@ export async function validateHuggingfaceModel(trimmed: string): Promise<Validat
   )
   await refreshHuggingfaceCatalogue().catch(passedOverAs(null))
   const snapshot = getCachedHuggingfaceCatalogue()
-  if (!snapshot || snapshot.models.length === 0) return { valid: true }
+  if (catalogueState(snapshot) === 'empty') return { valid: false, error: EMPTY_CATALOGUE }
+  if (!snapshot?.fetchedAtMs) return { valid: true }
   const { qualifiedWireId } = await import('../routeLaw.js')
   if (!huggingfaceLiveModel(qualifiedWireId(trimmed))) {
     return {
