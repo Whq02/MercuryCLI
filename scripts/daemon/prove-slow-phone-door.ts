@@ -9,6 +9,7 @@ import { pathToFileURL } from 'node:url'
 import WebSocket from 'ws'
 import { openPhoneDoor } from '../../src/daemon/phone-door/door.ts'
 import { fenceOf, type Judged } from '../../src/daemon/phone-door/fence.ts'
+import { otherEndIsNamedHere } from '../../src/daemon/phone-door/otherEnd.ts'
 import { openListener } from '../../src/daemon/phone-door/listener.ts'
 import { doorRequests } from '../../src/daemon/phone-door/requests.ts'
 import { withLocalModelsInUse } from '../../src/daemon/phone-door/logins.ts'
@@ -19,6 +20,7 @@ import { pairing, PAIRING_PATH } from '../../src/daemon/phone-door/wire/pairing.
 import { REACH_PATH, reach } from '../../src/daemon/phone-door/wire/reach.ts'
 import { wordsOf } from '../../src/daemon/phone-door/wire/session.ts'
 import { faultText, readJson } from '../../src/daemon/phone-door/wire/shape.ts'
+import { noteProofSkip } from '../lib/captureDriver.ts'
 import { ask, DIST, NODE, startGateDaemon, stopGateDaemon, type GateDaemon } from '../lib/controlGateDaemon.ts'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
 import { startFixtureApi, type ScriptedTurn } from '../lib/fixtureApi.ts'
@@ -47,6 +49,8 @@ const UNPAIRED_NOT_ANSWERED = 'Cut off: the phone was unpaired before this was a
 const NO_CLIENT = 'no operator client is attached'
 const SEATS_OF_A_SEEDED_HOME = 5
 const PHONE_COMMAND = join(import.meta.dir, '..', '..', 'src', 'commands', 'phone', 'phone.ts')
+const NOT_NAMED_HERE = 'The phone’s door stays closed on Windows for now: Mercury cannot yet tell there which program is on the other end of a connection.'
+const LEFT_OUT_WHERE_IT_STAYS_CLOSED = 'the door stays closed on this system, so everything that needs it open is left out: the judge of a connection (§0), pairing (§2), the app’s files and the list (§3), who may ask (§4), chats, asks and lines through the door (§5, §6, §14 to §16), the fence (§7), the away road (§8), the door going with the plane (§9, §10), on and off (§11, §12) and the idle census (§13)'
 
 const KNOCK = `async (port, pairingPath, out) => {
 const fs = require('node:fs'), http = require('node:http')
@@ -762,6 +766,40 @@ const idlers: GateDaemon[] = []
 let daemon: GateDaemon | undefined
 let earlier: number | undefined
 const started = Date.now()
+const ofTheCommand = (said: string): string => {
+  const ran = spawnSync(process.execPath, ['-e', `const phone = await import(${JSON.stringify(PHONE_COMMAND)}); console.log(${said})`], { env: { PATH: process.env.PATH, HOME: root, TMPDIR: process.env.TMPDIR, MERCURY_CONFIG_DIR: home }, encoding: 'utf8', timeout: 60_000 })
+  return ran.status === 0 ? ran.stdout.trim() : `exit ${ran.status}: ${ran.stderr.slice(-600)}`
+}
+const typed = (word: string): string => ofTheCommand(`(await phone.call(${JSON.stringify(word)})).value`)
+
+if (!otherEndIsNamedHere()) {
+  console.log('the door on a system where Mercury cannot name the program on the other end of a connection: it stays closed and says why')
+  try {
+    const port = await freePort()
+    for (const folder of [work, app]) mkdirSync(folder, { recursive: true })
+    writeFileSync(join(app, 'index.html'), '<!doctype html><title>first build</title>')
+    seedFirstRun(home, [work])
+    writeFileSync(join(home, 'settings.json'), JSON.stringify({ phone: { port, app } }))
+    const here = await startGateDaemon(root, { ANTHROPIC_API_KEY: FIXTURE_API_KEY, ANTHROPIC_BASE_URL: NOWHERE, MERCURY_BOOT_PREFLIGHT: '0', HTTPS_PROXY: NOWHERE, HTTP_PROXY: NOWHERE, NO_PROXY: '127.0.0.1,localhost' })
+    daemon = here
+    const doorVerb = (what: 'open' | 'state'): Promise<DoorReply> => ask(here.sock, { proto: PROTO, auth: here.key, op: 'phone-door', do: what }) as Promise<DoorReply>
+    const typedOn = typed('')
+    const opened = await doorVerb('open')
+    check('/phone, with the app’s folder set and the port free, answers that the door stays closed on this system and why, and the verb it sends is refused in the same words', typedOn === NOT_NAMED_HERE && opened.ok === false && opened.error === NOT_NAMED_HERE, JSON.stringify({ typedOn, opened }))
+    const record = join(home, 'daemon', 'phone-door', 'door.json')
+    const stood = { state: (await doorVerb('state')).door?.state, listens: await listens(port), rememberedOn: existsSync(record) && (JSON.parse(readFileSync(record, 'utf8')) as { on?: boolean }).on === true }
+    check('the door asked for stays closed: its state is closed, nothing listens on its port, and it is not remembered as on for the next daemon', JSON.stringify(stood) === JSON.stringify({ state: 'closed', listens: false, rememberedOn: false }), JSON.stringify(stood))
+    const typedOff = typed('off')
+    check('/phone off says the door is closed', typedOff === 'The phone’s door is closed.', typedOff)
+  } finally {
+    if (daemon !== undefined) await stopGateDaemon(daemon)
+    removeScratch(scratch)
+  }
+  noteProofSkip('prove-slow-phone-door', LEFT_OUT_WHERE_IT_STAYS_CLOSED)
+  console.log(`\nprove-slow-phone-door: ${failures === 0 ? 'ALL LAWS HOLD' : `${failures} FAILURE(S)`} in ${((Date.now() - started) / 1000).toFixed(1)} s`)
+  process.exit(failures === 0 ? 0 : 1)
+}
+
 try {
   const port = await freePort()
   const origin = `http://127.0.0.1:${port}`
@@ -851,11 +889,6 @@ try {
       return undefined
     }
   }
-  const ofTheCommand = (said: string): string => {
-    const ran = spawnSync(process.execPath, ['-e', `const phone = await import(${JSON.stringify(PHONE_COMMAND)}); console.log(${said})`], { env: { PATH: process.env.PATH, HOME: root, TMPDIR: process.env.TMPDIR, MERCURY_CONFIG_DIR: home }, encoding: 'utf8', timeout: 60_000 })
-    return ran.status === 0 ? ran.stdout.trim() : `exit ${ran.status}: ${ran.stderr.slice(-600)}`
-  }
-  const typed = (word: string): string => ofTheCommand(`(await phone.call(${JSON.stringify(word)})).value`)
   const saidOfClosed = (closed: NonNullable<DoorReply['door']>): string => ofTheCommand(`phone.closedWords(${JSON.stringify(closed)})`)
   const verb = (frame: Record<string, unknown>, sock = plane().controlSock): Promise<DoorReply> => ask(sock, { proto: PROTO, auth: daemon!.key, ...frame }) as Promise<DoorReply>
   const door = (what: 'open' | 'close' | 'state'): Promise<DoorReply> => verb({ op: 'phone-door', do: what })
