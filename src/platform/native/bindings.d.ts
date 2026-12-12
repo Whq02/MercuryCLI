@@ -187,6 +187,12 @@ export declare namespace tty {
   export function jobAssign(job: number, pid: number): string | null
   export function jobAwaitAlone(job: number): string | null
   export function jobCreate(name: string | undefined | null, killOnClose: boolean): tty.JobAnswer
+  export function jobEndWith(waiter: number): tty.JobEndWithAnswer
+  export interface JobEndWithAnswer {
+    bound: boolean
+    gone: boolean
+    reason?: string
+  }
   export interface JobNamesAnswer {
     names: Array<string>
     reason?: string

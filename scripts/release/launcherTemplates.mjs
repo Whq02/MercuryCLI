@@ -212,6 +212,7 @@ export function cmdLauncher(p) {
   return `@echo off\r
 setlocal\r
 set "NoDefaultCurrentDirectoryInExePath=1"\r
+set "MERCURY_WAITED_BY=%MERCURY_WAITED_BY%;parent"\r
 set "DIR=%~dp0"\r
 if not exist "%DIR%mercury.exe" goto :script_road\r
 if not defined TEMP goto :script_road\r
@@ -324,12 +325,13 @@ exit /b 1\r
 
 export function ps1Launcher(p) {
   return `$dir = $PSScriptRoot
-$mercuryOwnedEnv = @('MERCURY_SPLASH_HANDOFF','MERCURY_ALT_HELD','MERCURY_LAUNCH_ID','MERCURY_WIN32_UTF8_PRESET','MERCURY_LAUNCHER','NODE_COMPILE_CACHE','NODE_DISABLE_COMPILE_CACHE','NoDefaultCurrentDirectoryInExePath','MERCURY_SA_STARTED')
+$mercuryOwnedEnv = @('MERCURY_SPLASH_HANDOFF','MERCURY_ALT_HELD','MERCURY_LAUNCH_ID','MERCURY_WIN32_UTF8_PRESET','MERCURY_LAUNCHER','NODE_COMPILE_CACHE','NODE_DISABLE_COMPILE_CACHE','NoDefaultCurrentDirectoryInExePath','MERCURY_SA_STARTED','MERCURY_WAITED_BY')
 $mercuryEnvSnapshot = @{}
 foreach ($k in $mercuryOwnedEnv) { $mercuryEnvSnapshot[$k] = [Environment]::GetEnvironmentVariable($k) }
 try {
 $env:NoDefaultCurrentDirectoryInExePath = '1'
 $env:MERCURY_LAUNCHER = 'ps1'
+$env:MERCURY_WAITED_BY = (@($env:MERCURY_WAITED_BY, $PID) | Where-Object { $_ }) -join ';'
 try {
   [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
   [Console]::InputEncoding = New-Object System.Text.UTF8Encoding $false

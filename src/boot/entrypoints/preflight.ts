@@ -9,6 +9,7 @@ import { MISSING_CWD_LINE, cwdIsMissing } from '../../platform/node-runtime/node
 import type { SplashLeft } from '../../platform/substrate/directSplash.js'
 
 const STARTS_NOTHING = new Set(['auth', 'cloud', 'health', 'help', 'host', 'install', 'models', 'roster', 'sessions', 'trust', 'usage', 'version'])
+const OUTLIVES_ITS_CALLER = new Set(['update', 'upgrade'])
 const OWN_DOOR_VERBS = new Set(['acp', 'cloud', 'daemon', 'host'])
 
 function sessionJobEntry(): Promise<typeof import('./sessionJobHold.js')> {
@@ -35,10 +36,18 @@ export async function preflight(): Promise<void> {
   if (process.platform === 'win32' && args[0] === '--hold-session-job') return (await sessionJobEntry()).keepSessionJob(args[1])
   const { inspectSessionArgs, isInstallDryRunArgv, processDoorFlag, startsASession } = await import('../sessionArgs.js')
   const invocation = inspectSessionArgs(args)
+  const { deleteFlagEnv, flagEnv } = await import('../../platform/substrate/flagRegistry.js')
+  const waitedBy = flagEnv('MERCURY_WAITED_BY')
+  deleteFlagEnv('MERCURY_WAITED_BY')
   if (process.platform === 'win32' && !invocation.outputRequest && !STARTS_NOTHING.has(invocation.command ?? '')) {
-    const refused = (await sessionJobEntry()).holdSessionJob()
+    const sessionJob = await sessionJobEntry()
+    const refused = sessionJob.holdSessionJob()
     if (refused !== null) {
       writeSync(2, `Mercury did not start: it could not put itself in a process job of its own (${refused}). On Windows that job is how mercury trust and the cloud's yes tell this session's tool shells from your own terminal.\n`)
+      process.exitCode = 1
+      return
+    }
+    if (waitedBy !== undefined && !OUTLIVES_ITS_CALLER.has(invocation.command ?? '') && !(await sessionJob.endWithWaiters(waitedBy))) {
       process.exitCode = 1
       return
     }
@@ -71,7 +80,6 @@ export async function preflight(): Promise<void> {
   }
   await import('../../platform/environment/agyLaunchRoots.js')
 
-  const { deleteFlagEnv, flagEnv } = await import('../../platform/substrate/flagRegistry.js')
   const env = hostEnv()
   const userHome = env.HOME || env.USERPROFILE
   const home = flagEnv('MERCURY_CONFIG_DIR', env) || flagEnv('MERCURY_HOME', env) || (userHome ? join(userHome, '.mercury') : null)

@@ -1,5 +1,5 @@
 use std::env;
-use std::ffi::OsString;
+use std::ffi::{c_void, OsString};
 use std::io::{self, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -11,6 +11,8 @@ use super::{
 
 const STABLE_FOLDER: [&str; 2] = ["Mercury", "bin"];
 const VERSION_ENTRIES: [&str; 2] = ["mercury.exe", "mercury.cmd"];
+const WAITED_BY: &str = "MERCURY_WAITED_BY";
+const WAITING_PARENT: &str = "parent";
 
 const RESET: &str = "\x1b[?2026l\x1b[0m\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1004l\x1b[?2004l\x1b[?1007l\x1b[?1049l\x1b[?1004l\x1b[?25h\x1b]111\x07";
 
@@ -20,6 +22,68 @@ extern "system" {
         -> i32;
     fn SetConsoleCP(code_page: u32) -> i32;
     fn SetConsoleOutputCP(code_page: u32) -> i32;
+    fn GetCurrentProcess() -> *mut c_void;
+}
+
+#[repr(C)]
+struct BasicInformation {
+    exit_status: i32,
+    peb: *mut c_void,
+    affinity: usize,
+    base_priority: i32,
+    process: usize,
+    parent: usize,
+}
+
+#[link(name = "ntdll")]
+extern "system" {
+    fn NtQueryInformationProcess(
+        process: *mut c_void,
+        class: u32,
+        information: *mut c_void,
+        length: u32,
+        returned: *mut u32,
+    ) -> i32;
+}
+
+fn parent_process() -> Option<u32> {
+    let mut information = BasicInformation {
+        exit_status: 0,
+        peb: std::ptr::null_mut(),
+        affinity: 0,
+        base_priority: 0,
+        process: 0,
+        parent: 0,
+    };
+    let status = unsafe {
+        NtQueryInformationProcess(
+            GetCurrentProcess(),
+            0,
+            (&mut information as *mut BasicInformation).cast(),
+            std::mem::size_of::<BasicInformation>() as u32,
+            std::ptr::null_mut(),
+        )
+    };
+    u32::try_from(information.parent)
+        .ok()
+        .filter(|parent| status >= 0 && *parent != 0)
+}
+
+fn name_the_waiter() {
+    let named = env::var(WAITED_BY).unwrap_or_default();
+    let waiters = named
+        .split(';')
+        .filter(|entry| !entry.is_empty())
+        .filter_map(|entry| {
+            if entry == WAITING_PARENT {
+                parent_process().map(|parent| parent.to_string())
+            } else {
+                Some(entry.to_owned())
+            }
+        })
+        .chain(std::iter::once(std::process::id().to_string()))
+        .collect::<Vec<_>>();
+    env::set_var(WAITED_BY, waiters.join(";"));
 }
 
 unsafe extern "system" fn control(event: u32) -> i32 {
@@ -126,6 +190,7 @@ pub fn prepare() -> Result<(), String> {
             env::set_var("MERCURY_WIN32_UTF8_PRESET", "1");
         }
     }
+    name_the_waiter();
     Ok(())
 }
 

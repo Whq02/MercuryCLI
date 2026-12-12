@@ -33,6 +33,23 @@ export function holdSessionJob(): string | null {
   return null
 }
 
+export async function endWithWaiters(waitedBy: string): Promise<boolean> {
+  const tty = jobCalls()
+  const waiters = new Set(waitedBy.split(';').map(entry => (entry === 'parent' ? process.ppid : Number(entry))).filter(pid => Number.isSafeInteger(pid) && pid > 0))
+  const unbound: string[] = []
+  for (const waiter of waiters) {
+    if (typeof tty === 'string' || typeof tty.jobEndWith !== 'function') {
+      unbound.push(`process ${waiter}: ${typeof tty === 'string' ? tty : 'the native pack makes no job that ends with another process'}`)
+      continue
+    }
+    const answer = tty.jobEndWith(waiter)
+    if (answer.gone) return false
+    if (!answer.bound) unbound.push(`process ${waiter}: ${answer.reason ?? 'not bound'}`)
+  }
+  if (unbound.length > 0) (await import('../logs/debugLog.js')).logForDebugging(`this run does not end with the process that waits on it — ${unbound.join('; ')}`)
+  return true
+}
+
 export function keepSessionJob(name: string | undefined): void {
   const tty = jobCalls()
   const opened = name !== undefined && sessionOfJob(name) !== null && typeof tty !== 'string' ? tty.jobOpen(name).job : undefined

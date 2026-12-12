@@ -66,6 +66,27 @@ pub fn jobs_holding(pid: u32, prefix: String, created_ms: Option<f64>) -> JobNam
     }
 }
 
+#[export(object, namespace = "tty")]
+pub struct JobEndWithAnswer {
+    pub bound: bool,
+    pub gone: bool,
+    pub reason: Option<String>,
+}
+
+pub enum Unbound {
+    Gone(String),
+    Refused(String),
+}
+
+#[export(namespace = "tty")]
+pub fn job_end_with(waiter: u32) -> JobEndWithAnswer {
+    match imp::end_with(waiter) {
+        Ok(()) => JobEndWithAnswer { bound: true, gone: false, reason: None },
+        Err(Unbound::Gone(reason)) => JobEndWithAnswer { bound: false, gone: true, reason: Some(reason) },
+        Err(Unbound::Refused(reason)) => JobEndWithAnswer { bound: false, gone: false, reason: Some(reason) },
+    }
+}
+
 #[cfg(windows)]
 mod imp {
     use std::ffi::c_void;
@@ -79,11 +100,16 @@ mod imp {
     const PROCESS_SET_QUOTA: u32 = 0x0100;
     const PROCESS_TERMINATE: u32 = 0x0001;
     const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+    const PROCESS_DUP_HANDLE: u32 = 0x0040;
     const JOB_OBJECT_BASIC_ACCOUNTING_INFORMATION: i32 = 1;
     const JOB_OBJECT_BASIC_PROCESS_ID_LIST: i32 = 3;
     const JOB_OBJECT_EXTENDED_LIMIT_INFORMATION: i32 = 9;
     const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: u32 = 0x2000;
+    const JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK: u32 = 0x1000;
+    const DUPLICATE_SAME_ACCESS: u32 = 0x0002;
+    const WAIT_OBJECT_0: u32 = 0;
     const ERROR_FILE_NOT_FOUND: u32 = 2;
+    const ERROR_INVALID_PARAMETER: u32 = 87;
     const ERROR_ALREADY_EXISTS: u32 = 183;
     const STATUS_NO_MORE_ENTRIES: i32 = 0x8000_001A_u32 as i32;
     const STATUS_BUFFER_TOO_SMALL: i32 = 0xC000_0023_u32 as i32;
@@ -176,6 +202,7 @@ mod imp {
         fn GetCurrentProcess() -> Handle;
         fn DuplicateHandle(source_process: Handle, source: Handle, target_process: Handle, target: *mut Handle, access: u32, inherit: i32, options: u32) -> i32;
         fn WaitForMultipleObjects(count: u32, handles: *const Handle, all: i32, milliseconds: u32) -> u32;
+        fn WaitForSingleObject(handle: Handle, milliseconds: u32) -> u32;
         fn Sleep(milliseconds: u32);
         fn GetCurrentProcessId() -> u32;
         fn OpenProcess(access: u32, inherit: i32, pid: u32) -> Handle;
@@ -246,13 +273,63 @@ mod imp {
         if name.is_some() && error == ERROR_ALREADY_EXISTS {
             return close_failing(job, format!("a job named {} was already there", name.unwrap_or_default()));
         }
-        if kill_on_close {
-            let mut limits = ExtendedLimits { flags: JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, ..ExtendedLimits::default() };
-            if unsafe { SetInformationJobObject(job, JOB_OBJECT_EXTENDED_LIMIT_INFORMATION, (&mut limits as *mut ExtendedLimits).cast(), std::mem::size_of::<ExtendedLimits>() as u32) } == 0 {
-                return close_failing(job, failed("SetInformationJobObject"));
-            }
+        if kill_on_close && !limit(job, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE) {
+            return close_failing(job, failed("SetInformationJobObject"));
         }
         keep(job).or_else(|reason| close_failing(job, reason))
+    }
+
+    fn limit(job: Handle, flags: u32) -> bool {
+        let mut limits = ExtendedLimits { flags, ..ExtendedLimits::default() };
+        let set = unsafe { SetInformationJobObject(job, JOB_OBJECT_EXTENDED_LIMIT_INFORMATION, (&mut limits as *mut ExtendedLimits).cast(), std::mem::size_of::<ExtendedLimits>() as u32) };
+        set != 0
+    }
+
+    pub fn end_with(waiter: u32) -> Result<(), super::Unbound> {
+        let process = unsafe { OpenProcess(PROCESS_DUP_HANDLE | PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, 0, waiter) };
+        if process.is_null() {
+            let error = unsafe { GetLastError() };
+            return Err(if error == ERROR_INVALID_PARAMETER { super::Unbound::Gone(format!("process {waiter} has already ended")) } else { super::Unbound::Refused(failed(&format!("opening process {waiter}"))) });
+        }
+        let outcome = hand_over(process, waiter);
+        unsafe { CloseHandle(process) };
+        outcome
+    }
+
+    fn hand_over(waiter: Handle, pid: u32) -> Result<(), super::Unbound> {
+        use super::Unbound::{Gone, Refused};
+        let ended = || unsafe { WaitForSingleObject(waiter, 0) } == WAIT_OBJECT_0;
+        if ended() {
+            return Err(Gone(format!("process {pid} has already ended")));
+        }
+        let own = unsafe { GetCurrentProcess() };
+        if began_ms(waiter).map_err(Refused)? > began_ms(own).map_err(Refused)? {
+            return Err(Gone(format!("process {pid} started after this one: its number now names another process")));
+        }
+        let job = unsafe { CreateJobObjectW(std::ptr::null_mut(), std::ptr::null()) };
+        if job.is_null() {
+            return Err(Refused(failed("CreateJobObjectW")));
+        }
+        if !limit(job, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK) {
+            let reason = failed("SetInformationJobObject");
+            unsafe { CloseHandle(job) };
+            return Err(Refused(reason));
+        }
+        if unsafe { AssignProcessToJobObject(job, own) } == 0 {
+            let reason = failed("AssignProcessToJobObject");
+            unsafe { CloseHandle(job) };
+            return Err(Refused(reason));
+        }
+        let mut handed: Handle = std::ptr::null_mut();
+        if unsafe { DuplicateHandle(own, job, waiter, &mut handed, 0, 0, DUPLICATE_SAME_ACCESS) } == 0 {
+            let reason = failed("DuplicateHandle");
+            if limit(job, JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK) {
+                unsafe { CloseHandle(job) };
+            }
+            return Err(if ended() { Gone(format!("process {pid} ended before the job reached it")) } else { Refused(reason) });
+        }
+        unsafe { CloseHandle(job) };
+        Ok(())
     }
 
     pub fn open(name: &str) -> Result<u32, String> {
@@ -400,13 +477,17 @@ mod imp {
         outcome
     }
 
-    fn created_at(process: Handle, pid: u32, created_ms: f64) -> Result<(), String> {
+    fn began_ms(process: Handle) -> Result<f64, String> {
         let (mut created, mut exited, mut kernel, mut user) = (FileTime::default(), FileTime::default(), FileTime::default(), FileTime::default());
         if unsafe { GetProcessTimes(process, &mut created, &mut exited, &mut kernel, &mut user) } == 0 {
             return Err(failed("GetProcessTimes"));
         }
         let ticks = (u64::from(created.high) << 32) | u64::from(created.low);
-        let began = ticks.saturating_sub(FILETIME_AT_UNIX_EPOCH) as f64 / 10_000.0;
+        Ok(ticks.saturating_sub(FILETIME_AT_UNIX_EPOCH) as f64 / 10_000.0)
+    }
+
+    fn created_at(process: Handle, pid: u32, created_ms: f64) -> Result<(), String> {
+        let began = began_ms(process)?;
         if (began - created_ms).abs() < 1.0 { Ok(()) } else { Err(format!("process {pid} is not the process that was asked about: its number now names another process")) }
     }
 
@@ -475,5 +556,9 @@ mod imp {
 
     pub fn holding(_pid: u32, _prefix: &str, _created_ms: Option<f64>) -> Result<Vec<String>, String> {
         Err(UNSUPPORTED.to_string())
+    }
+
+    pub fn end_with(_waiter: u32) -> Result<(), super::Unbound> {
+        Err(super::Unbound::Refused(UNSUPPORTED.to_string()))
     }
 }
