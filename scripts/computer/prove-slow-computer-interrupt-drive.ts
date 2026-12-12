@@ -220,6 +220,35 @@ if (process.platform === 'darwin') {
     check('pilot: and computer use goes on without it', actLog(leg.log).filter(a => a.act === 'click' && a.outcome === 'done').length === 2 && !events.some(e => e.in === 'avoid' && e.at >= entered), why)
   }
   {
+    const leg = await barLeg('pilot-two-windows', [
+      { kind: 'tool_use', preText: 'Looking at the canvas.\n', name: 'Computer', input: { action: 'screenshot' } },
+      { kind: 'tool_use', preText: 'Moving the layer.\n', name: 'Computer', input: { action: 'click', x: 400, y: 200 } },
+      { kind: 'tool_use', preText: 'Letting it settle.\n', name: 'Computer', input: { action: 'wait', settleMs: 12000 } },
+      { kind: 'tool_use', preText: 'After disable.\n', name: 'Computer', input: { action: 'click', x: 420, y: 220 } },
+      { kind: 'text', text: 'Layer done.' },
+    ], true)
+    const second = drive(driver, { ...leg, tag: `${leg.tag}-second` }, size, [
+      ...OPENING('move the layer'),
+      { requireAwait: true, awaitText: 'Layer done.', awaitStableTicks: 2, data: '' },
+    ], 220, barEnv(leg, 'quiet'), 'Layer done.')
+    await Bun.sleep(2500)
+    const first = drive(driver, { ...leg, tag: `${leg.tag}-first` }, size, [
+      { atTick: 40, awaitText: 'New Session', minTick: 3, awaitSettleTicks: 2, data: '\r' },
+      { atTick: 60, awaitText: 'Type a prompt', minTick: 5, awaitStableTicks: 2, awaitSettleTicks: 20, data: '/computerpilot off' },
+      { afterPrevTicks: 3, data: '\r' },
+      { requireAwait: true, awaitText: 'Removed.', awaitStableTicks: 1, data: '' },
+    ], 120, barEnv(leg, 'quiet'), 'Removed.')
+    const [one, two] = await Promise.all([first, second]).finally(() => endLeg(leg))
+    const events = await barSettled(leg.bar)
+    const receipts = (JSON.parse(readFileSync(join(scratch, `${leg.tag}-first-${size.cols}x${size.rows}-grid.json`), 'utf8')) as { sendReceipts?: Array<{ ts: number }> }).sendReceipts ?? []
+    const entered = receipts[2]?.ts ?? Number.NaN
+    const ended = events.find(e => e.exited !== undefined)
+    const took = ended === undefined ? Number.NaN : ended.at - entered
+    const why = `${one.endReason}/${two.endReason} · ${events.map(e => `${e.in ?? e.out ?? (e.started === undefined ? 'exit' : 'start')}@${e.at - entered}`).join(' ')}`
+    console.log(`  the second window's bar ended ${took} ms after /computerpilot off in the first`)
+    check('pilot: /computerpilot off in one window ends the bar of another window of the same home by its settings watcher, within the watcher\'s own time', one.status === 0 && two.status === 0 && events.some(e => e.in === 'show' && e.at < entered) && events.some(e => e.in === 'ended' && e.at >= entered) && took >= 0 && took <= 2500 && !alive(events.find(e => e.started !== undefined)?.started), why)
+  }
+  {
     const leg = await startLeg('pilot-old-pack', [{ kind: 'text', text: 'Nothing to do.' }], { holdMs: 800, keyLagMs: 0 })
     writeFileSync(join(leg.home, 'settings.json'), JSON.stringify({ guardrails: { sovereignConsentSeen: true } }))
     const older = 'This install cannot show the bar yet: its desktop pack is older than the bar.'
