@@ -1,3 +1,4 @@
+import { registerSyncExit } from './syncExit.js'
 import { spawn } from 'node:child_process'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
@@ -45,7 +46,7 @@ export async function endWithWaiters(waitedBy: string): Promise<boolean> {
     }
     const answer = tty.jobEndWith(waiter)
     if (answer.bound && !givesBack) {
-      process.once('exit', () => tty.jobGiveBack())
+      registerSyncExit(() => tty.jobGiveBack())
       givesBack = true
     }
     if (answer.gone) return false

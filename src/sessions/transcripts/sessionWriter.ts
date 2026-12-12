@@ -1,3 +1,4 @@
+import { registerSyncExit } from '../../platform/processes/syncExit.js'
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, realpathSync, unlinkSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
@@ -41,7 +42,7 @@ export async function claimSessionWriter(transcriptPath: string): Promise<void> 
   held.add(path)
   if (exitHook) return
   exitHook = true
-  process.once('exit', () => {
+  registerSyncExit(() => {
     for (const lock of held) {
       try {
         const holder = JSON.parse(readFileSync(lock, 'utf8'))

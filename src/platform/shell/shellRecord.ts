@@ -1,3 +1,4 @@
+import { registerSyncExit } from '../processes/syncExit.js'
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -92,7 +93,7 @@ export function startedBashVersion(path: string, limitMs: number = START_PROBE_T
         if (askedNow === path) askedNow = null
         if (version === null) whyNoAnswer.set(path, why)
         activeProbeEnders.delete(abortProbe)
-        process.removeListener('exit', endWithThisProcess)
+        unregisterExit()
         resolve(version)
       }
       const unanswered = (why: string): void => {
@@ -102,7 +103,7 @@ export function startedBashVersion(path: string, limitMs: number = START_PROBE_T
       }
       const abortProbe = (): void => unanswered('probe cancelled')
       activeProbeEnders.add(abortProbe)
-      process.once('exit', endWithThisProcess)
+      const unregisterExit = registerSyncExit(endWithThisProcess)
       asked.stdout.setEncoding('utf8').on('data', (chunk: string) => {
         said += chunk
         if (said.length > VERSION_ANSWER_LIMIT) unanswered('it printed more than 1 MiB')

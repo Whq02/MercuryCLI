@@ -1,3 +1,4 @@
+import { registerSyncExit } from '../../platform/processes/syncExit.js'
 import { stampAgyGeneration } from '../../platform/environment/agyRunGeneration.js'
 import { stampAgyLaunchRoots } from '../../platform/environment/agyLaunchRoots.js'
 import { daemonDir } from './controlSocket.js'
@@ -152,7 +153,7 @@ function reapDaemonOnSessionExit(pid: number): void {
   }
   registerCleanup(leave)
   process.once('SIGHUP', () => void leave().then(reap))
-  process.once('exit', reap)
+  registerSyncExit(reap)
 }
 
 export function adoptOwnedDaemonPid(pid: number): void {

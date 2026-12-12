@@ -1,3 +1,4 @@
+import { registerSyncExit } from '../processes/syncExit.js'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, realpathSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
@@ -181,6 +182,6 @@ export function armScratchpadSweep(): boolean {
   registerCleanup(async () => {
     sweepOwnScratchpad()
   })
-  process.once('exit', removeOwnEmptyTempDirectories)
+  registerSyncExit(removeOwnEmptyTempDirectories)
   return true
 }

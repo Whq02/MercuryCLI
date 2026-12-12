@@ -1,3 +1,4 @@
+import { registerSyncExit } from './syncExit.js'
 import { execFile, spawnSync } from 'child_process'
 import type { ChildProcess } from 'child_process'
 import { appendFileSync, existsSync, readFileSync, rmSync } from 'node:fs'
@@ -433,7 +434,7 @@ function recordOf(winpid: number): LeftBehind[] {
 
 function keepRecordHere(entry: LeftBehind): void {
   appendFileSync(leftBehindFile(process.pid), `${JSON.stringify(entry)}\n`)
-  if (!recordKeptHere) process.once('exit', endLeftBehindHereNow)
+  if (!recordKeptHere) registerSyncExit(endLeftBehindHereNow)
   recordKeptHere = true
 }
 

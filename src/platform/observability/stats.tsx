@@ -1,3 +1,4 @@
+import { registerSyncExit } from '../processes/syncExit.js'
 import React, { createContext } from 'react'
 import { useClaim } from '../../screen/effects/effects.js'
 import { sessionSawUsage } from '../../models/usage/sessionCost.js'
@@ -96,8 +97,7 @@ export function StatsProvider({ store, children }: { store?: StatsStore; childre
         passedOver(error)
       }
     }
-    process.on('exit', save)
-    return () => { process.off('exit', save) }
+    return registerSyncExit(save)
   }, [live])
   return <StatsContext.Provider value={live}>{children}</StatsContext.Provider>
 }

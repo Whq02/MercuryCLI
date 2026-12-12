@@ -1,3 +1,4 @@
+import { registerSyncExit } from '../../../platform/processes/syncExit.js'
 import { withDeadline } from '../../../platform/async/deadline.js'
 import { gracefulShutdown, TERMINAL_GONE_EXIT_CODE, markRunModeSignalsOwned } from '../../../platform/processes/gracefulShutdown.js'
 import { hostCutWords } from '../hostCut.js'
@@ -59,7 +60,7 @@ function run(ports: RunnerPorts): BootMade<never> {
     void settleOnSignal(TERMINAL_GONE_EXIT_CODE)
   })
   markRunModeSignalsOwned()
-  process.on('exit', () => saveCurrentSessionCosts())
+  registerSyncExit(() => saveCurrentSessionCosts())
   return {}
 }
 

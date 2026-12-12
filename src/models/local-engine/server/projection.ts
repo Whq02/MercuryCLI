@@ -1,3 +1,4 @@
+import { registerSyncExit } from '../../../platform/processes/syncExit.js'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { readFileSync, statSync } from 'node:fs'
@@ -143,7 +144,7 @@ let askingEndsWithProcess = false
 function endWithProcess(child: ChildProcess): void {
   if (!askingEndsWithProcess) {
     askingEndsWithProcess = true
-    process.on('exit', () => {
+    registerSyncExit(() => {
       for (const live of asking) live.kill('SIGKILL')
     })
   }

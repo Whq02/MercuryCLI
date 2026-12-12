@@ -1,4 +1,5 @@
 
+import { registerSyncExit } from '../../platform/processes/syncExit.js'
 import { DapCancelledError, throwIfDapAborted } from './dapCancellation.js'
 import {
   registerOwnerDisposer,
@@ -540,7 +541,7 @@ export async function removeDapSession(owner: OwnerKey, id: string, signal?: Abo
   return true
 }
 
-process.on('exit', () => {
+registerSyncExit(() => {
   for (const [, session] of sessions) {
     try {
       session.killSync()

@@ -1,3 +1,4 @@
+import { registerSyncExit } from '../platform/processes/syncExit.js'
 import { existsSync, writeFileSync } from 'node:fs'
 import { featureReached } from '../platform/substrate/featureReached.js'
 import { Command as CommanderCommand } from 'commander'
@@ -87,7 +88,7 @@ export async function main(): Promise<void> {
 
   const { initializeWarningHandler } = await import('./warningHandler.js')
   initializeWarningHandler()
-  process.on('exit', () => {
+  registerSyncExit(() => {
     if (!process.stderr.isTTY) return
     process.stderr.write('\x1b[?25h')
     process.stderr.write('\x1b]111\x07')

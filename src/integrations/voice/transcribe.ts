@@ -1,3 +1,4 @@
+import { registerSyncExit } from '../../platform/processes/syncExit.js'
 import { readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -333,6 +334,6 @@ function unloadLocalModels(): void {
 registerCleanup(async () => {
   unloadLocalModels()
 })
-process.once('exit', () => {
+registerSyncExit(() => {
   unloadLocalModels()
 })

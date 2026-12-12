@@ -1,3 +1,4 @@
+import { registerSyncExit } from '../../../platform/processes/syncExit.js'
 import { spawn, spawnSync } from 'node:child_process'
 import { readdirSync, rmSync } from 'node:fs'
 import * as path from 'node:path'
@@ -78,7 +79,7 @@ function killLiveEnginesSync(): void {
 function armExitHook(): void {
   if (exitHookArmed) return
   exitHookArmed = true
-  process.once('exit', killLiveEnginesSync)
+  registerSyncExit(killLiveEnginesSync)
 }
 
 function tenths(ms: number): number {

@@ -1,4 +1,5 @@
 
+import { registerSyncExit } from '../../../platform/processes/syncExit.js'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
@@ -237,7 +238,7 @@ class EvalKernelManager {
   private installExitHook(): void {
     if (this.exitHookInstalled) return
     this.exitHookInstalled = true
-    process.on('exit', () => {
+    registerSyncExit(() => {
       for (const entry of this.kernels.values()) entry.kernel.killNow()
     })
   }

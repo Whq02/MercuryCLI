@@ -1,3 +1,4 @@
+import { registerSyncExit } from '../../platform/processes/syncExit.js'
 import { formatTimeLimit } from '../../platform/text/format.js'
 
 import { randomUUID } from 'crypto'
@@ -311,7 +312,7 @@ async function daemonRun(args: string[]): Promise<void> {
     } else {
       return refuse(decision.why)
     }
-    process.once('exit', code => {
+    registerSyncExit(code => {
       if (!state.teardownComplete) daemonExitTeardownSync('exit-before-teardown', code)
     })
     const unadopted = adoptOrphans()

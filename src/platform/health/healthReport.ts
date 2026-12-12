@@ -1,4 +1,5 @@
 
+import { registerSyncExit } from '../processes/syncExit.js'
 import { isReadOnlyDiagnostic } from '../logs/diagnosticReadOnly.js'
 import { isPathAbsentError } from '../errors/errors.js'
 import { projectHomeLeftovers, projectHomeStore } from '../storage/projectHomeStores.js'
@@ -113,7 +114,7 @@ export async function computeWorkingTreeSha(cwdDir: string, opts?: { signal?: Ab
   treeScratchDirs.add(idxDir)
   if (!treeScratchSweepArmed) {
     treeScratchSweepArmed = true
-    process.once('exit', sweepTreeScratch)
+    registerSyncExit(sweepTreeScratch)
   }
   const idx = join(idxDir, 'index')
   const objects = join(idxDir, 'objects')

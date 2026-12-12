@@ -1,3 +1,4 @@
+import { registerSyncExit } from '../processes/syncExit.js'
 import { spawn, execFile, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { flagEnabled } from '../substrate/flagRegistry.js'
@@ -305,7 +306,7 @@ function endLiveRipgrepChildren(): number {
 registerCleanup(async () => {
   endLiveRipgrepChildren()
 })
-process.once('exit', () => {
+registerSyncExit(() => {
   endLiveRipgrepChildren()
 })
 

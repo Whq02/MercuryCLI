@@ -1,3 +1,4 @@
+import { registerSyncExit } from '../../processes/syncExit.js'
 import { spawn } from 'node:child_process'
 import { appendFile, mkdtemp, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir, userInfo } from 'node:os'
@@ -231,17 +232,15 @@ function runBounded(
       }
     }
 
-    if (ownGroup) {
-      process.once('exit', onProcessExit)
-      process.once('SIGQUIT', onProcessSigquit)
-    }
+    const unregisterExit = ownGroup ? registerSyncExit(onProcessExit) : undefined
+    if (ownGroup) process.once('SIGQUIT', onProcessSigquit)
 
     const settle = (result: BoundedRun, waitForWindowsCleanup: boolean): void => {
       if (settled) return
       settled = true
       stopTimeout(guard)
       if (ownGroup) {
-        process.removeListener('exit', onProcessExit)
+        unregisterExit?.()
         process.removeListener('SIGQUIT', onProcessSigquit)
         try {
           strikeProcessGroupNow(child)

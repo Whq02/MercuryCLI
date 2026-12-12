@@ -1,3 +1,4 @@
+import { registerSyncExit } from '../processes/syncExit.js'
 import { spawnSync } from 'node:child_process'
 import { flagEnv } from '../substrate/flagRegistry.js'
 import { flagReadsOff } from '../substrate/flagOff.js'
@@ -100,7 +101,7 @@ export function ensureWin32ConsoleUtf8(
   const changed = parseChcpCodepage(set) === UTF8_CODEPAGE
   const restoreArmed = changed && previous !== null
   if (restoreArmed) {
-    const registerExit = probe.registerExit ?? ((fn: () => void) => process.once('exit', fn))
+    const registerExit = probe.registerExit ?? registerSyncExit
     registerExit(() => restoreWin32ConsoleNow(syscalls))
   }
   outcome = { engaged: true, previous, changed, restoreArmed }

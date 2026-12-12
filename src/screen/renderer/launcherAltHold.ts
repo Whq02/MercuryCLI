@@ -1,3 +1,4 @@
+import { registerSyncExit } from '../../platform/processes/syncExit.js'
 import { deleteFlagEnv, flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { noteModesImported, noteModeReleased } from './root/terminalModeLedger.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
@@ -14,7 +15,7 @@ export function adoptLauncherAltHold(): void {
   heldPending = true
   heldAtBoot = true
   noteModesImported('launcher-splash', TRANSFERRED_MODES)
-  process.on('exit', () => {
+  registerSyncExit(() => {
     releaseLauncherAltHoldNow()
   })
 }

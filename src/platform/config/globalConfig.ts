@@ -1,3 +1,4 @@
+import { registerSyncExit } from '../processes/syncExit.js'
 import { copyFileSync, mkdirSync, unwatchFile, watchFile } from 'fs'
 import pickBy from 'lodash-es/pickBy.js'
 import { basename, dirname, join } from 'path'
@@ -73,7 +74,7 @@ function exitFlushRefusalLine(refusal: GlobalConfigSaveRefusal): string {
 function armDeferredExitFlush(): void {
   if (deferredExitFlushArmed) return
   deferredExitFlushArmed = true
-  process.once('exit', () => {
+  registerSyncExit(() => {
     const alreadyReported = globalConfigRefusalSaid
     try {
       if (hasPendingDeferredGlobalConfigSaves()) {

@@ -1,3 +1,4 @@
+import { registerSyncExit } from '../../../platform/processes/syncExit.js'
 import { formatSecondsShort } from '../../../platform/text/format.js'
 import { execFile, type ChildProcess } from 'node:child_process'
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -527,7 +528,7 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
   process.on('SIGINT', () => stop('SIGINT'))
   const started = new Set<number>()
   let recorded: Promise<void> = Promise.resolve()
-  process.on('exit', () => {
+  registerSyncExit(() => {
     const running = child !== undefined && child.exitCode === null && child.signalCode === null ? child : undefined
     running?.kill()
     if (holdsPort) forgetChildren(args.port, record => started.has(record.pid) && record.pid !== running?.pid)

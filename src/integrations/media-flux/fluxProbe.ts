@@ -1,4 +1,5 @@
 
+import { registerSyncExit } from '../../platform/processes/syncExit.js'
 import { writeFileSync } from 'node:fs'
 import { isEnvTruthy } from '../../platform/environment/envUtils.js'
 import { registerCleanup } from '../../platform/processes/cleanupRegistry.js'
@@ -35,7 +36,7 @@ function armProbeTee(): void {
   process.once('SIGTERM', () => writeProbeTee(path))
   process.once('SIGHUP', () => writeProbeTee(path))
   registerCleanup(async () => writeProbeTee(path))
-  process.on('exit', () => writeProbeTee(path))
+  registerSyncExit(() => writeProbeTee(path))
 }
 
 const RING_CAP = 8192

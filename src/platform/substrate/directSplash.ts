@@ -1,4 +1,5 @@
 
+import { registerSyncExit } from '../processes/syncExit.js'
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { constants as osConstants } from 'node:os'
@@ -192,7 +193,7 @@ export function runSplashBeside(driver: string, delegated: boolean): SplashBesid
     writeToTerminal(SPLASH_ABNORMAL_HEAL)
   }
   for (const signal of PASSED_SIGNALS) process.on(signal, pass)
-  process.on('exit', stop)
+  const unregisterExit = registerSyncExit(stop)
   splashPlaysBeside(stop)
   const readiness = child.stdio[READINESS_FD] as Writable | null | undefined
   readiness?.on('error', passedOver)
@@ -215,7 +216,7 @@ export function runSplashBeside(driver: string, delegated: boolean): SplashBesid
       if (left) return
       left = true
       for (const signal of PASSED_SIGNALS) process.removeListener(signal, pass)
-      process.removeListener('exit', stop)
+      unregisterExit()
       splashPlaysBeside(null)
       const code = shellExitCodeOf(r)
       if (received !== null && (received !== 'SIGINT' || r.status !== SPLASH_EXIT.CANCEL)) {

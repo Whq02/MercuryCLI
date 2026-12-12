@@ -1,4 +1,5 @@
 
+import { registerSyncExit } from '../../../platform/processes/syncExit.js'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { registerCleanup } from '../../../platform/processes/cleanupRegistry.js'
 import { encodePtyFrame, ptyHostLaunch } from './ptyHost.js'
@@ -162,7 +163,7 @@ registerCleanup(async () => {
   await Promise.all(children.map(([, child]) => endProcessTree(child, 'SIGTERM').catch(passedOverAs(undefined))))
 })
 
-process.once('exit', () => {
+registerSyncExit(() => {
   for (const [key, child] of liveChildren) {
     if (projectChildren.has(key)) continue
     try {

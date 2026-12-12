@@ -1,3 +1,4 @@
+import { registerSyncExit } from '../../../platform/processes/syncExit.js'
 import { fork } from 'node:child_process'
 import { once } from 'node:events'
 import { parentPort, Worker, workerData } from 'node:worker_threads'
@@ -25,7 +26,7 @@ async function readProjects(input: ProjectUseInput, signal: AbortSignal): Promis
   }
   const abort = (): void => { reason = 'cancelled'; kill() }
   const timer = startTimeout(() => { reason = 'time limit'; kill() }, 8_000)
-  process.once('exit', kill)
+  const unregisterExit = registerSyncExit(kill)
   signal.addEventListener('abort', abort, { once: true })
   try {
     await new Promise<void>(resolve => {
@@ -38,7 +39,7 @@ async function readProjects(input: ProjectUseInput, signal: AbortSignal): Promis
   } finally {
     stopTimeout(timer)
     signal.removeEventListener('abort', abort)
-    process.removeListener('exit', kill)
+    unregisterExit()
     kill()
   }
 }

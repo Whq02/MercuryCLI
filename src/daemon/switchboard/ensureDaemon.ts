@@ -1,3 +1,4 @@
+import { registerSyncExit } from '../../platform/processes/syncExit.js'
 import { randomUUID } from 'node:crypto'
 import { readFileSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
@@ -539,6 +540,7 @@ async function ensureOwnedDaemonInner(options: EnsureDaemonOptions, reentered: b
       const sPath = startLockPath()
       const owner = `start-${process.pid}-${randomUUID().slice(0, 8)}`
       let lockHeld = false
+      let unregisterExit: (() => void) | undefined
       const cleanupLockSync = (): void => {
         if (!lockHeld) return
         const current = readStartLockMeta(sPath)
@@ -586,7 +588,7 @@ async function ensureOwnedDaemonInner(options: EnsureDaemonOptions, reentered: b
           })
         }
         lockHeld = true
-        process.once('exit', cleanupLockSync)
+        unregisterExit = registerSyncExit(cleanupLockSync)
         const recheck = await hs.handshakeDaemon({ timeoutMs: 500 })
         if (usable(hs, recheck)) {
           adoptIfOurs(recheck)
@@ -596,7 +598,7 @@ async function ensureOwnedDaemonInner(options: EnsureDaemonOptions, reentered: b
         const existingDaemonLock = await probePidLock(join(daemonDir(), 'daemon.lock'), { liveness: 'assume-alive', cachedLiveness: true })
         if ((existingRecord !== null && isProcessAlive(existingRecord.pid)) || existingDaemonLock !== null) {
           lockHeld = false
-          process.off('exit', cleanupLockSync)
+          unregisterExit?.()
           await releasePidLock(sPath, owner)
           const waited = await awaitUsableOrGone(hs, pause, limitMs, onWait)
           if (waited.outcome === 'usable') return { ok: true, pid: waited.pid }
@@ -649,7 +651,7 @@ async function ensureOwnedDaemonInner(options: EnsureDaemonOptions, reentered: b
         })
       } finally {
         publishWait(null)
-        process.off('exit', cleanupLockSync)
+        unregisterExit?.()
         if (lockHeld) {
           lockHeld = false
           await releasePidLock(sPath, owner).catch(passedOver)

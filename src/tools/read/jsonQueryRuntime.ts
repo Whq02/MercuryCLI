@@ -1,3 +1,4 @@
+import { registerSyncExit } from '../../platform/processes/syncExit.js'
 import { fork } from 'node:child_process'
 import { existsSync, read } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -69,7 +70,7 @@ export async function runJsonQuery(
     env: withNodeLibraries({ HOME: request.directory, USERPROFILE: request.directory, TMPDIR: request.directory, LANG: 'C.UTF-8', ...(hostEnv().SystemRoot ? { SystemRoot: hostEnv().SystemRoot! } : {}), ...(hostEnv().WINDIR ? { WINDIR: hostEnv().WINDIR! } : {}) }),
   })
   const kill = (): void => { if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL') }
-  process.once('exit', kill)
+  const unregisterExit = registerSyncExit(kill)
   let stopInput = false, sourceReadBytes = 0, diagnostics = ''
   let pumping: Promise<void> | undefined
   let sourceFailure: Error | undefined
@@ -135,7 +136,7 @@ export async function runJsonQuery(
     kill()
     await closed
     await pumping
-    process.removeListener('exit', kill)
+    unregisterExit()
   }
   return { ...result, sourceReadBytes }
 }

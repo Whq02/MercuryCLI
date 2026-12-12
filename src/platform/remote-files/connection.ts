@@ -1,3 +1,4 @@
+import { registerSyncExit } from '../processes/syncExit.js'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { registerCleanup } from '../processes/cleanupRegistry.js'
@@ -392,7 +393,7 @@ function closeRemoteConnections(): number {
 registerCleanup(async () => {
   closeRemoteConnections()
 })
-process.once('exit', () => {
+registerSyncExit(() => {
   closeRemoteConnections()
 })
 

@@ -1,3 +1,4 @@
+import { registerSyncExit } from '../../platform/processes/syncExit.js'
 import { useRef } from 'react'
 import { useClaim } from '../../screen/effects/effects.js'
 import { formatTotalCost, saveCurrentSessionCosts } from './sessionCost.js'
@@ -17,9 +18,6 @@ export function useCostSummary(
       }
       saveCurrentSessionCosts(getFpsMetricsRef.current?.())
     }
-    process.on('exit', onExit)
-    return () => {
-      process.off('exit', onExit)
-    }
+    return registerSyncExit(onExit)
   }, [])
 }

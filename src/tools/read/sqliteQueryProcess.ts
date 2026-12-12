@@ -1,3 +1,4 @@
+import { registerSyncExit } from '../../platform/processes/syncExit.js'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -168,7 +169,7 @@ export async function runSqliteQuery(job: SqliteQueryJob, signal: AbortSignal): 
   const kill = () => { child.kill('SIGKILL') }
   const bound = queryBoundMs()
   const timer = startTimeout(() => { late = true; kill() }, bound)
-  process.once('exit', kill)
+  const unregisterExit = registerSyncExit(kill)
   signal.addEventListener('abort', kill, { once: true })
   try {
     return await new Promise<SqliteQueryPage>((resolve, reject) => {
@@ -194,7 +195,7 @@ export async function runSqliteQuery(job: SqliteQueryJob, signal: AbortSignal): 
     if (child.exitCode === null && child.signalCode === null) kill()
     await closed
     signal.removeEventListener('abort', kill)
-    process.removeListener('exit', kill)
+    unregisterExit()
     if (!completed || readdirSync(artifactDirectory).length === 0) rmSync(artifactDirectory, { recursive: true, force: true })
   }
 }

@@ -1,3 +1,4 @@
+import { registerSyncExit } from '../../platform/processes/syncExit.js'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -75,7 +76,7 @@ export function sshProgram(name: string): string {
 }
 export const SSH_SAID_NOTHING = 'the connection to the machine was lost, and ssh gave no reason'
 export const sshSaidNothing = (command: string, code: number | null, said: string): boolean => command === 'ssh' && code === 255 && said.trim() === ''
-process.once('exit', () => { for (const child of children) child.kill() })
+registerSyncExit(() => { for (const child of children) child.kill() })
 export const hostRunner: HostRunner = {
   run(command, args, signal, timeoutMs = 30_000, env, onStop, outputChars = 12000, stdin) {
     return new Promise((resolve, reject) => {

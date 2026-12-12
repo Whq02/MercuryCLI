@@ -1,3 +1,4 @@
+import { registerSyncExit } from '../../platform/processes/syncExit.js'
 import { getIsInteractive } from '../process-state/processState.js'
 import { armBackgroundDiscovery, registerBackgroundNode } from '../launchGraph.js'
 import { launchChat } from '../chatLauncher.js'
@@ -63,7 +64,7 @@ let abandonAnnounced = false
 function announceAbandonedLaunch(): void {
   if (abandonAnnounced) return
   abandonAnnounced = true
-  process.once('exit', code => {
+  registerSyncExit(code => {
     if (code === 0) return
     try {
       process.stderr.write(

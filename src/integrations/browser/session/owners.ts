@@ -1,3 +1,4 @@
+import { registerSyncExit } from '../../../platform/processes/syncExit.js'
 import { ChildProcess, spawnSync } from 'node:child_process'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
@@ -245,7 +246,7 @@ let exitHookInstalled = false
 export function installExitHook(): void {
   if (exitHookInstalled) return
   exitHookInstalled = true
-  process.on('exit', () => {
+  registerSyncExit(() => {
     for (const browser of tempProfiles.values()) endTempTree(browser)
     for (const key of ownerStates.owners()) {
       for (const hold of ownerStates.peek(key)?.holds ?? []) {
