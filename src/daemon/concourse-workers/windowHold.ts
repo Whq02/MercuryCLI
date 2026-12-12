@@ -1,5 +1,7 @@
 import { readSessionAsks, readSessionFacts, type SessionFactsV1 } from '../../engine/connector/seatProjections.js'
+import { sessionFactsFromWire } from '../../engine/connector/seatWire.js'
 import { workRowRuns } from '../../engine/connector/workCounts.js'
+import { withDeadline } from '../../platform/async/deadline.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { findCanonicalGitRoot } from '../../platform/git/git.js'
 import { sessionJobsHolding } from '../../platform/processes/sessionJob.js'
@@ -7,6 +9,8 @@ import { sessionJobMaker } from '../../platform/processes/sessionJobName.js'
 import { recordedWindows } from '../../sessions/transcripts/concurrentSessions.js'
 import { getProjectDir } from '../../sessions/transcripts/sessionStoragePortable.js'
 import { getProcessStartInstant, isProcessAlive } from '../control/ownerWatch.js'
+import type { RunnerDoor } from '../runner-link/runnerConnection.js'
+import { SESSION_VERBS } from '../runner-wire/sessionVerbs.js'
 import { stampedTerminalPid, terminalStampsOf, turnInFlightOf, type ConcourseWorkerRecordV1 } from './record.js'
 import { readSessionWorkers } from './store.js'
 import { workerPidAlive } from './workerIdentity.js'
@@ -81,6 +85,22 @@ export function sessionRests(rec: Parameters<typeof restsWithNothingDue>[0] & Pi
 
 export function sessionRunsWork(rec: Working & Pick<ConcourseWorkerRecordV1, 'sessionId'>): boolean {
   return runsWork(rec, readSessionFacts(rec.sessionId))
+}
+
+export type WorkNow = 'runs' | 'nothing' | 'unanswered'
+
+export async function workOfASessionNow(rec: Working & Pick<ConcourseWorkerRecordV1, 'sessionId' | 'pid' | 'procStart'>, session: Pick<RunnerDoor, 'request' | 'closed'> | undefined, withinMs: number): Promise<WorkNow> {
+  if (sessionRunsWork(rec)) return 'runs'
+  if (session === undefined || session.closed) return workerPidAlive(rec) ? 'unanswered' : 'nothing'
+  try {
+    const answered = await withDeadline(session.request(SESSION_VERBS.sessionFacts.runner.name, {}), withinMs, () => null)
+    const told = answered === null ? null : sessionFactsFromWire(answered)
+    if (told === null) return 'unanswered'
+    return (told.work ?? []).some(workRowRuns) ? 'runs' : 'nothing'
+  } catch (error) {
+    passedOver(error)
+    return 'unanswered'
+  }
 }
 
 export function heldByAWindow(rec: Held, windows: readonly OpenWindow[], gone: number | undefined): boolean {

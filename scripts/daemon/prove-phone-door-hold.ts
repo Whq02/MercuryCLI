@@ -1,8 +1,13 @@
 #!/usr/bin/env bun
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 
+import { spawn, spawnSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { restsWithNothingDue } from '../../src/daemon/concourse-workers/windowHold.ts'
 import { type HoldSeen, phoneHolds } from '../../src/daemon/phone-door/hold.ts'
+import { removeScratch } from '../lib/removeScratch.ts'
 
 const HINT = 'what the phone holds is kept by src/daemon/phone-door/hold.ts, a machine the daemon’s keeper (src/daemon/run/phoneDoor.ts) hands its record, its reading of rest, its beat and its settling; restsWithNothingDue is in src/daemon/concourse-workers/windowHold.ts'
 
@@ -12,6 +17,82 @@ const check = (label: string, ok: boolean, detail = ''): void => {
   console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ` — ${detail.slice(0, 1500)} — ${HINT}`}`)
 }
 const j = (value: unknown): string => JSON.stringify(value)
+
+const CLOSES = ['a-command-runs', 'nothing-runs', 'no-word-in-time', 'a-turn-settles-meanwhile', 'a-live-session-whose-channel-is-closed', 'no-live-worker', 'the-last-holder-leaves-two-that-do-not-answer'] as const
+type Close = (typeof CLOSES)[number]
+
+async function theDoorClosesJustAfterATurnSettled(how: Close): Promise<void> {
+  const { publishSessionFacts, readSessionFacts } = await import('../../src/engine/connector/seatProjections.ts')
+  const { sessionFactsToWire } = await import('../../src/engine/connector/seatWire.ts')
+  const { readSessionWorkers } = await import('../../src/daemon/concourse-workers/store.ts')
+  const { daemonDir } = await import('../../src/daemon/control/controlSocket.ts')
+  const { thePhoneLetGo } = await import('../../src/daemon/run/owner.ts')
+  const folder = join(process.env.MERCURY_CONFIG_DIR ?? '', 'work')
+  mkdirSync(folder, { recursive: true })
+  mkdirSync(daemonDir(), { recursive: true })
+  const ended = spawnSync(process.execPath, ['-e', '']).pid
+  const recordOf = (n: number, over: object = {}): Record<string, unknown> & { runnerId: string; sessionId: string } => ({
+    schema: 1,
+    runnerId: `concourse-w${n}`,
+    sessionId: `session-${n}`,
+    workspaceId: folder,
+    title: `Chat ${n}`,
+    modelKey: 'claude-opus-5-5',
+    spawnedAt: n,
+    lastLiveAt: n,
+    pid: how === 'no-live-worker' ? ended : process.pid,
+    lastDeliveryAt: 1,
+    lastTurnSettledAt: 2,
+    activity: { state: 'idle', subagents: 0, description: 'idle', lastTurnAt: 2 },
+    ...over,
+  })
+  const lists = (records: ReadonlyArray<{ runnerId: string }>): void => writeFileSync(join(daemonDir(), 'concourse-workers.json'), JSON.stringify({ version: 1, workers: Object.fromEntries(records.map(record => [record.runnerId, record])) }))
+  const two = how === 'a-turn-settles-meanwhile' || how === 'the-last-holder-leaves-two-that-do-not-answer'
+  const records = two ? [recordOf(1), recordOf(2)] : [recordOf(1)]
+  lists(records)
+  const answered = { model: { effective: 'claude-opus-5-5', setting: null }, usage: { totalCostUSD: 0 }, identity: {}, skills: [], mcp: [], permissionMode: 'default', workspace: {}, queue: [] }
+  for (const record of records) publishSessionFacts({ schema: 1, sessionId: record.sessionId, atMs: Date.now(), ...answered, busy: false, work: [] } as never)
+  const published = records.map(record => readSessionFacts(record.sessionId)).map(facts => (facts === null ? null : { busy: facts.busy, work: facts.work?.length }))
+  const aCommandRuns = [{ kind: 'shell', id: 'b1', name: 'the command', status: 'running', startTime: 1 }]
+  const says = (work: readonly object[]): unknown => sessionFactsToWire({ ...answered, work } as never)
+  const held = new Map<string, (told: unknown) => void>()
+  const asked: string[] = []
+  const killed: string[] = []
+  const roster = {
+    door: (short: string) =>
+      how === 'no-live-worker'
+        ? undefined
+        : {
+            closed: how === 'a-live-session-whose-channel-is-closed',
+            request: (): Promise<unknown> => {
+              asked.push(short)
+              if (how === 'a-turn-settles-meanwhile' && short === 'concourse-w1') return Promise.resolve(says(asked.filter(one => one === short).length === 1 ? [] : aCommandRuns))
+              return new Promise(told => void held.set(short, told))
+            },
+          },
+    kill: (short: string): boolean => killed.push(short) > 0,
+  }
+  const left: string[] = []
+  const lastHolder = how === 'the-last-holder-leaves-two-that-do-not-answer'
+  const daemon = { roster, planeServedByOther: lastHolder ? null : { pid: 1 }, persist: false, currentOwnerPid: ended, shuttingDown: false }
+  const closing = thePhoneLetGo(daemon as never, { shutdown: signal => void left.push(signal) }, 'door-closed', lastHolder ? ['session-1'] : records.map(record => record.sessionId))
+  await new Promise<void>(turn => setImmediate(turn))
+  const whileTheyAreAsked = { parked: Object.values(readSessionWorkers()).filter(record => record.parkedAt !== undefined).length, ended: killed.length }
+  if (how === 'a-command-runs') held.get('concourse-w1')?.(says(aCommandRuns))
+  if (how === 'nothing-runs') held.get('concourse-w1')?.(says([]))
+  if (how === 'a-turn-settles-meanwhile') {
+    lists([recordOf(1, { lastDeliveryAt: 3, lastTurnSettledAt: 4, effort: 'high' }), recordOf(2)])
+    held.get('concourse-w2')?.(says([]))
+  }
+  const stopped = await closing
+  const reasons = Object.fromEntries(Object.values(readSessionWorkers()).map(record => [record.runnerId, record.parkedAt === undefined ? 'not parked' : (record.parkReason ?? null)]))
+  console.log(j({ published, whileTheyAreAsked, asked, ended: killed, atWork: stopped.atWork.map(record => record.runnerId), unanswered: stopped.unanswered.map(record => record.runnerId), reasons, left }))
+}
+
+if (process.argv[2] === '--the-door-closes') {
+  await theDoorClosesJustAfterATurnSettled(process.argv[3] as Close)
+  process.exit(0)
+}
 
 function world() {
   const marks = new Map<string, number>()
@@ -69,7 +150,7 @@ function world() {
       settle: async (why, sessions) => {
         await settling()
         settled.push({ by: pid, why, sessions: [...sessions] })
-        return sessions.map(session => `stopped ${session}`)
+        return { stopped: sessions.map(session => `stopped ${session}`), unanswered: [] }
       },
     })
     const looks = async (session: string, reading: HoldSeen, times: number): Promise<void> => {
@@ -117,7 +198,7 @@ console.log('a line said on a phone, from its mark to its rest')
   const stoppedByNothing = await mac.holds.release('door-closed')
   check(
     'a line the daemon did not take leaves no mark; the last phone unpaired, what is held is let go at once with that reason, no beat runs, and the release hands back what the settling says it stopped; a release with nothing held is still settled, so a daemon nothing keeps may leave',
-    j(afterDrop) === j({ beats: 0 }) && j(afterUnpair) === j({ beats: 0, settled: [{ by: 11, why: 'unpaired', sessions: ['s'] }] }) && j(stopped) === j({ stopped: ['stopped s'], heldElsewhere: 0 }) && j(settled[1]) === j({ by: 11, why: 'door-closed', sessions: [] }) && j(stoppedByNothing) === j({ stopped: [], heldElsewhere: 0 }),
+    j(afterDrop) === j({ beats: 0 }) && j(afterUnpair) === j({ beats: 0, settled: [{ by: 11, why: 'unpaired', sessions: ['s'] }] }) && j(stopped) === j({ stopped: ['stopped s'], unanswered: [], heldElsewhere: 0 }) && j(settled[1]) === j({ by: 11, why: 'door-closed', sessions: [] }) && j(stoppedByNothing) === j({ stopped: [], unanswered: [], heldElsewhere: 0 }),
     j({ afterDrop, afterUnpair, stopped, stoppedByNothing, settled }),
   )
 }
@@ -145,7 +226,7 @@ console.log('the last phone unpaired while a session that came to rest is still 
   const stopped = await unpaired
   check(
     'the unpairing waits its turn behind the settling in flight; then each session is let go once, the rested one as idle and the working one as unpaired, no mark is left and no beat runs',
-    j(whileItSettles) === j({ working: 11, settled: 0 }) && j(unpairedMeanwhile) === j({ working: 11, settled: 0 }) && j(settled) === j([{ by: 11, why: 'idle', sessions: ['rested'] }, { by: 11, why: 'unpaired', sessions: ['working'] }]) && j(stopped) === j({ stopped: ['stopped working'], heldElsewhere: 0 }) && marks.size === 0 && mac.beats() === 0,
+    j(whileItSettles) === j({ working: 11, settled: 0 }) && j(unpairedMeanwhile) === j({ working: 11, settled: 0 }) && j(settled) === j([{ by: 11, why: 'idle', sessions: ['rested'] }, { by: 11, why: 'unpaired', sessions: ['working'] }]) && j(stopped) === j({ stopped: ['stopped working'], unanswered: [], heldElsewhere: 0 }) && marks.size === 0 && mac.beats() === 0,
     j({ whileItSettles, unpairedMeanwhile, settled, stopped, marks: [...marks], beats: mac.beats() }),
   )
 }
@@ -284,6 +365,62 @@ console.log('at rest with nothing due')
     'a session rests when nothing runs and nothing is due, and each of these alone keeps it from rest: a turn in flight, an activity that is not idle, a schedule, a held fire, an ask, missing facts, a busy session, a queued line, work that runs or waits to run, a notice unread or nudged',
     Object.values(keeps).every(resting => !resting) && Object.values(atRest).every(resting => resting),
     j({ keeps, atRest }),
+  )
+}
+
+console.log('the door closes in the moment after a turn settles: the facts last published say nothing runs, and the session itself is asked')
+{
+  const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'phone-door-hold-')))
+  const closed = (how: Close): Promise<string> => {
+    const home = join(scratch, how)
+    mkdirSync(home, { recursive: true })
+    const child = spawn(process.execPath, [import.meta.path, '--the-door-closes', how], { env: { PATH: process.env.PATH, HOME: home, TMPDIR: process.env.TMPDIR, MERCURY_CONFIG_DIR: home }, stdio: ['ignore', 'pipe', 'pipe'] })
+    let out = ''
+    let err = ''
+    child.stdout.setEncoding('utf8').on('data', text => (out += text))
+    child.stderr.setEncoding('utf8').on('data', text => (err += text))
+    const limit = setTimeout(() => child.kill('SIGKILL'), 60_000)
+    return new Promise(done =>
+      child.on('close', status => {
+        clearTimeout(limit)
+        done(status === 0 ? (out.trim().split('\n').at(-1) ?? '') : `exit ${status}: ${err.slice(-800)}`)
+      }),
+    )
+  }
+  const told = Object.fromEntries(await Promise.all(CLOSES.map(async how => [how, await closed(how)] as const))) as Record<Close, string>
+  removeScratch(scratch)
+  const STALE = { busy: false, work: 0 }
+  const NONE_YET = { parked: 0, ended: 0 }
+  const BY_THE_DOOR = 'stopped: phone’s door closed'
+  const one = { published: [STALE], whileTheyAreAsked: NONE_YET, asked: ['concourse-w1'], ended: ['concourse-w1'] }
+  check(
+    'the turn has settled and the facts published at its edge are the session’s answer from before its command began; /phone off arrives then: nothing is parked while the session is asked, and when it answers that a command runs the chat is stopped as work, named, its record reading that the phone’s door closed',
+    told['a-command-runs'] === j({ ...one, atWork: ['concourse-w1'], unanswered: [], reasons: { 'concourse-w1': BY_THE_DOOR }, left: [] }),
+    told['a-command-runs'],
+  )
+  check('when the session answers that nothing runs it is parked without a word, as a session at rest is', told['nothing-runs'] === j({ ...one, atWork: [], unanswered: [], reasons: { 'concourse-w1': null }, left: [] }), told['nothing-runs'])
+  check(
+    'when the session does not answer in time it is stopped all the same, and said to have been stopped without knowing whether work was running: never in silence',
+    told['no-word-in-time'] === j({ ...one, atWork: [], unanswered: ['concourse-w1'], reasons: { 'concourse-w1': BY_THE_DOOR }, left: [] }),
+    told['no-word-in-time'],
+  )
+  check(
+    'an answer establishes that nothing runs only for the settlement it was taken after: of two sessions asked at once, the first answers nothing and the second’s answer is held; the first settles a turn anew meanwhile; the second answers; the first is asked again, says a command runs, and is stopped as work, the second parked without a word',
+    told['a-turn-settles-meanwhile'] ===
+      j({ published: [STALE, STALE], whileTheyAreAsked: NONE_YET, asked: ['concourse-w1', 'concourse-w2', 'concourse-w1'], ended: ['concourse-w1', 'concourse-w2'], atWork: ['concourse-w1'], unanswered: [], reasons: { 'concourse-w1': BY_THE_DOOR, 'concourse-w2': null }, left: [] }),
+    told['a-turn-settles-meanwhile'],
+  )
+  check(
+    'a live session whose channel is closed cannot say, so it is stopped and said to have been stopped without knowing; a session with no live worker has nothing to stop and is parked without a word',
+    told['a-live-session-whose-channel-is-closed'] === j({ published: [STALE], whileTheyAreAsked: { parked: 1, ended: 1 }, asked: [], ended: ['concourse-w1'], atWork: [], unanswered: ['concourse-w1'], reasons: { 'concourse-w1': BY_THE_DOOR }, left: [] }) &&
+      told['no-live-worker'] === j({ published: [STALE], whileTheyAreAsked: { parked: 1, ended: 1 }, asked: [], ended: ['concourse-w1'], atWork: [], unanswered: [], reasons: { 'concourse-w1': null }, left: [] }),
+    j([told['a-live-session-whose-channel-is-closed'], told['no-live-worker']]),
+  )
+  check(
+    'the bound on asking is one for the whole close: the last holder lets go of a session that does not answer, and with no window left the sweep of everything else finds another that would not either; the first is waited for, the second is not asked at all, both are stopped and said to be so without knowing, and the daemon leaves once',
+    told['the-last-holder-leaves-two-that-do-not-answer'] ===
+      j({ published: [STALE, STALE], whileTheyAreAsked: NONE_YET, asked: ['concourse-w1'], ended: ['concourse-w1', 'concourse-w2'], atWork: [], unanswered: ['concourse-w1', 'concourse-w2'], reasons: { 'concourse-w1': BY_THE_DOOR, 'concourse-w2': BY_THE_DOOR }, left: ['phone-door-closed'] }),
+    told['the-last-holder-leaves-two-that-do-not-answer'],
   )
 }
 

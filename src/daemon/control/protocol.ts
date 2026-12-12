@@ -311,7 +311,7 @@ export type DaemonRequest =
     }
 export type PhoneDoorStateV1 =
   | { state: 'open'; address: string; appTakenAt: string | null; setUp?: string }
-  | { state: 'closed'; leftBehind?: readonly string[]; stopped?: readonly string[]; heldElsewhere?: number }
+  | { state: 'closed'; leftBehind?: readonly string[]; stopped?: readonly string[]; unanswered?: readonly string[]; heldElsewhere?: number }
 
 export interface SignInFamilyViewV1 {
   family: string

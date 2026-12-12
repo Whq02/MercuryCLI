@@ -8,7 +8,7 @@ import {
   stampedTerminalPid,
 } from '../concourse-workers/concourseWorkers.js'
 import type { ConcourseWorkerRecordV1 } from '../concourse-workers/record.js'
-import { heldByAWindow, heldByThatWindow, openWindows, recordedWindow, sessionRunsWork } from '../concourse-workers/windowHold.js'
+import { heldByAWindow, heldByThatWindow, openWindows, recordedWindow, sessionRunsWork, type WorkNow, workOfASessionNow } from '../concourse-workers/windowHold.js'
 import { readDaemonState, writeDaemonState } from '../control/controlSocket.js'
 import { armOwnerPipe, getProcessStartTokenAsync, isProcessAlive, parseOwnerFd, startOwnerWatch } from '../control/ownerWatch.js'
 import { decideSessionlessExit } from '../control/sessionlessExit.js'
@@ -20,6 +20,8 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 import { type HolderThatLeft, PHONE_DOOR_CLOSED, PHONE_UNPAIRED, WINDOW_CLOSED } from '../../engine/message-shapes/turnCut.js'
 
 const TURN_CUT_SETTLE_MS = 8_000
+const SESSIONS_SAY_WHAT_RUNS_WITHIN_MS = 3_000
+const NO_ASK_BEGINS_WITH_LESS_THAN_MS = 50
 
 interface OwnerNeeds {
   shutdown: (signal: string) => void
@@ -65,14 +67,41 @@ function whatNoWindowHolds(letGo: LetGo, gone: number | undefined): ConcourseWor
   return Object.values(readSessionWorkers()).filter(rec => rec.endedAt === undefined && rec.parkedAt === undefined && rec.stoppedAt === undefined && letGo(rec) && !heldByAWindow(rec, windows, gone))
 }
 
-async function stopWhatNoWindowHolds(state: DaemonRunState, by: string, letGo: LetGo, gone: number | undefined, left: HolderThatLeft): Promise<ConcourseWorkerRecordV1[]> {
+export type Stopped = { readonly atWork: ConcourseWorkerRecordV1[]; readonly unanswered: ConcourseWorkerRecordV1[] }
+
+function settlementOf(rec: ConcourseWorkerRecordV1): string {
+  return `${rec.sessionId}:${rec.pid ?? 'none'}:${rec.procStart ?? 'none'}:${rec.lastDeliveryAt ?? 'never'}:${rec.lastTurnSettledAt ?? 'never'}`
+}
+
+type SaidOfItself = ReadonlyMap<string, { readonly work: WorkNow; readonly asOf: string }>
+type Asking = { leftMs: number }
+
+const aCloseAsks = (): Asking => ({ leftMs: SESSIONS_SAY_WHAT_RUNS_WITHIN_MS })
+
+async function whatEachSaysRuns(roster: DaemonRunState['roster'], letGo: LetGo, gone: number | undefined, asking: Asking): Promise<SaidOfItself> {
+  const said = new Map<string, { readonly work: WorkNow; readonly asOf: string }>()
+  for (;;) {
+    const toAsk = whatNoWindowHolds(letGo, gone).filter(rec => said.get(rec.runnerId)?.asOf !== settlementOf(rec))
+    const within = asking.leftMs
+    if (toAsk.length === 0 || within < NO_ASK_BEGINS_WITH_LESS_THAN_MS) return said
+    const began = Date.now()
+    await Promise.all(toAsk.map(async rec => void said.set(rec.runnerId, { work: await workOfASessionNow(rec, roster?.door(rec.runnerId), within), asOf: settlementOf(rec) })))
+    asking.leftMs -= Date.now() - began
+  }
+}
+
+async function stopWhatNoWindowHolds(state: DaemonRunState, by: string, letGo: LetGo, gone: number | undefined, left: HolderThatLeft, asking: Asking): Promise<Stopped> {
   const roster = state.roster
+  const saidOfItself = await whatEachSaysRuns(roster, letGo, gone, asking)
   const cut: ConcourseWorkerRecordV1[] = []
   const endedAtWork: ConcourseWorkerRecordV1[] = []
+  const unanswered: ConcourseWorkerRecordV1[] = []
   for (const rec of whatNoWindowHolds(letGo, gone)) {
-    const atWork = sessionRunsWork(rec)
-    const parked = parkConcourseSession(rec.sessionId, by, roster ?? undefined, undefined, atWork ? { reason: left.stopped } : undefined)
-    if (parked.outcome === 'applied' && atWork) endedAtWork.push(rec)
+    const said = saidOfItself.get(rec.runnerId)
+    const work = said !== undefined && said.asOf === settlementOf(rec) ? said.work : sessionRunsWork(rec) ? 'runs' : 'unanswered'
+    const parked = parkConcourseSession(rec.sessionId, by, roster ?? undefined, undefined, work === 'nothing' ? undefined : { reason: left.stopped })
+    if (parked.outcome === 'applied' && work === 'runs') endedAtWork.push(rec)
+    if (parked.outcome === 'applied' && work === 'unanswered') unanswered.push(rec)
     if (parked.outcome !== 'draining') continue
     if (nameParkRequestReason(rec.runnerId, left.stopped)) roster?.door(rec.runnerId)?.request(SESSION_VERBS.interrupt.runner.name, { hard: true }).catch(passedOver)
     cut.push(rec)
@@ -81,12 +110,12 @@ async function stopWhatNoWindowHolds(state: DaemonRunState, by: string, letGo: L
   await parkedWithin(shorts, TURN_CUT_SETTLE_MS)
   endWhatStillStands(shorts, by, roster, left)
   for (const short of shorts) retireWorkerAsks(short, holderLeftAskCause(left))
-  return [...endedAtWork, ...cut]
+  return { atWork: [...endedAtWork, ...cut], unanswered }
 }
 
-const goings = new Map<number | undefined, Promise<ConcourseWorkerRecordV1[]>>()
+const goings = new Map<number | undefined, Promise<Stopped>>()
 
-function aWindowWent(state: DaemonRunState, needs: OwnerNeeds, gone: number | undefined, signal: string, by = `daemon:${signal}`): Promise<ConcourseWorkerRecordV1[]> {
+function aWindowWent(state: DaemonRunState, needs: OwnerNeeds, gone: number | undefined, signal: string, by = `daemon:${signal}`): Promise<Stopped> {
   const standing = goings.get(gone)
   if (standing !== undefined) return standing
   const left = recordedWindow(gone)
@@ -95,12 +124,17 @@ function aWindowWent(state: DaemonRunState, needs: OwnerNeeds, gone: number | un
   return going
 }
 
-async function settleAfterAWindow(state: DaemonRunState, needs: OwnerNeeds, gone: number | undefined, letGo: LetGo, signal: string, by: string, left: HolderThatLeft): Promise<ConcourseWorkerRecordV1[]> {
-  const stopped = await stopWhatNoWindowHolds(state, by, letGo, gone, left)
+async function settleAfterAWindow(state: DaemonRunState, needs: OwnerNeeds, gone: number | undefined, letGo: LetGo, signal: string, by: string, left: HolderThatLeft): Promise<Stopped> {
+  const asking = aCloseAsks()
+  const stopped = await stopWhatNoWindowHolds(state, by, letGo, gone, left, asking)
   if (state.shuttingDown) return stopped
   const owner = state.currentOwnerPid
   if (state.persist || owner === null || (owner !== gone && isProcessAlive(owner))) return stopped
-  if (openWindows(gone).length === 0) stopped.push(...(await stopWhatNoWindowHolds(state, by, () => true, gone, left)))
+  if (openWindows(gone).length === 0) {
+    const others = await stopWhatNoWindowHolds(state, by, () => true, gone, left, asking)
+    stopped.atWork.push(...others.atWork)
+    stopped.unanswered.push(...others.unanswered)
+  }
   if (state.shuttingDown) return stopped
   const next = nextLiveCockpitOwner(gone ?? null) ?? openWindows(gone)[0]?.pid
   if (next !== undefined) {
@@ -119,17 +153,17 @@ async function settleAfterAWindow(state: DaemonRunState, needs: OwnerNeeds, gone
 
 export type PhoneLetGo = 'idle' | 'door-closed' | 'unpaired'
 
-export async function thePhoneLetGo(state: DaemonRunState, needs: OwnerNeeds, why: PhoneLetGo, sessions: readonly string[]): Promise<ConcourseWorkerRecordV1[]> {
+export async function thePhoneLetGo(state: DaemonRunState, needs: OwnerNeeds, why: PhoneLetGo, sessions: readonly string[]): Promise<Stopped> {
   await goings.get(undefined)?.catch(passedOver)
   const signal = `phone-${why}`
   const by = `daemon:${signal}`
   const letGo: LetGo = rec => sessions.includes(rec.sessionId)
   if (why === 'idle') {
     for (const rec of whatNoWindowHolds(letGo, undefined)) parkConcourseSession(rec.sessionId, by, state.roster ?? undefined)
-    return []
+    return { atWork: [], unanswered: [] }
   }
   const left = why === 'unpaired' ? PHONE_UNPAIRED : PHONE_DOOR_CLOSED
-  return state.planeServedByOther !== null ? stopWhatNoWindowHolds(state, by, letGo, undefined, left) : settleAfterAWindow(state, needs, undefined, letGo, signal, by, left)
+  return state.planeServedByOther !== null ? stopWhatNoWindowHolds(state, by, letGo, undefined, left, aCloseAsks()) : settleAfterAWindow(state, needs, undefined, letGo, signal, by, left)
 }
 
 export function windowLeaves(state: DaemonRunState, needs: OwnerNeeds, by: string): void {

@@ -21,11 +21,15 @@ function appAge(door: Extract<PhoneDoorStateV1, { state: 'open' }>): string {
 
 export function closedWords(door: Extract<PhoneDoorStateV1, { state: 'closed' }>): string {
   const stopped = door.stopped ?? []
+  const unanswered = door.unanswered ?? []
   const named = stopped.map(title => `“${title}”`).join(', ')
+  const unknown = unanswered.map(title => `“${title}”`).join(', ')
   return [
     CLOSED,
     ...(stopped.length === 1 ? [`Stopped one chat that still had work running and no window open on its project: ${named}. What it had done is kept; open it to go on.`] : []),
     ...(stopped.length > 1 ? [`Stopped ${stopped.length} chats that still had work running and no window open on their projects: ${named}. What each had done is kept; open one to go on.`] : []),
+    ...(unanswered.length === 1 ? [`Stopped one chat without knowing whether work was running in it, because its session did not answer in time: ${unknown}. What it had done is kept; open it to go on.`] : []),
+    ...(unanswered.length > 1 ? [`Stopped ${unanswered.length} chats without knowing whether work was running in them, because their sessions did not answer in time: ${unknown}. What each had done is kept; open one to go on.`] : []),
     ...(door.heldElsewhere === undefined
       ? []
       : [`An earlier Mercury daemon of this home holds ${door.heldElsewhere === 1 ? 'one more chat' : `${door.heldElsewhere} more chats`} for the phone and lets ${door.heldElsewhere === 1 ? 'it' : 'them'} go within moments: one with work running is stopped, unless a window is open on its project.`]),

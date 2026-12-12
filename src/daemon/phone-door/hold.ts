@@ -5,19 +5,21 @@ const RESTS_AFTER_LOOKS = 3
 export type HoldEnd = 'idle' | 'door-closed' | 'unpaired'
 export type HoldSeen = 'works' | 'rests' | 'gone' | Exclude<HoldEnd, 'idle'>
 
+export type Settled = { readonly stopped: readonly string[]; readonly unanswered: readonly string[] }
+
 export type HoldNeeds = {
   readonly markAsOurs: (session: string, unlessHeldElsewhere: boolean, asOfRelease: number) => boolean
   readonly unmark: (session: string) => void
   readonly seen: (session: string) => HoldSeen
   readonly beat: (look: () => void) => () => void
   readonly serially: (run: () => Promise<void>) => Promise<void>
-  readonly settle: (why: HoldEnd, sessions: readonly string[]) => Promise<readonly string[]>
+  readonly settle: (why: HoldEnd, sessions: readonly string[]) => Promise<Settled>
   readonly releasesOfTheHome: () => number | null
   readonly countRelease: () => void
   readonly tellTheOthers: (why: Exclude<HoldEnd, 'idle'>) => number
 }
 
-export type Released = { readonly stopped: readonly string[]; readonly heldElsewhere: number }
+export type Released = Settled & { readonly heldElsewhere: number }
 
 export type PhoneHolds = {
   line(session: string): PhoneLine
@@ -53,7 +55,7 @@ export function phoneHolds(needs: HoldNeeds): PhoneHolds {
     }
   }
 
-  const letGo = (why: HoldEnd, sessions: readonly string[]): Promise<readonly string[]> => {
+  const letGo = (why: HoldEnd, sessions: readonly string[]): Promise<Settled> => {
     for (const session of sessions) {
       held.delete(session)
       needs.unmark(session)
@@ -121,7 +123,7 @@ export function phoneHolds(needs: HoldNeeds): PhoneHolds {
       const heldElsewhere = needs.tellTheOthers(why)
       const sessions = [...new Set([...held.keys(), ...provisional])]
       provisional.clear()
-      return { stopped: await letGo(why, sessions), heldElsewhere }
+      return { ...(await letGo(why, sessions)), heldElsewhere }
     },
     end() {
       ended = true

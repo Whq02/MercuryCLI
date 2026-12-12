@@ -25,7 +25,7 @@ import { otherEndIsNamedHere } from '../phone-door/otherEnd.ts'
 import { doorPort, listensAt, phoneSettings } from '../phone-door/place.ts'
 import { doorFolderIn, readDoorRecord, servedAppIn, takeApp, writeDoorRecord } from '../phone-door/record.ts'
 import type { ChatName, DoorEnd, PhoneLine, PhoneStart, ServedProfile } from '../phone-door/seam.ts'
-import { thePhoneLetGo, type PhoneLetGo } from './owner.js'
+import { thePhoneLetGo, type PhoneLetGo, type Stopped } from './owner.js'
 import type { DaemonRunState } from './state.js'
 
 export type PhoneDoorAsk = { readonly do: 'open' | 'close' | 'state' } | { readonly do: 'act'; readonly name: string; readonly params: Readonly<Record<string, unknown>> }
@@ -62,7 +62,7 @@ export function phoneDoorOf(state: DaemonRunState, shutdown: (signal: string) =>
   return (state.phoneDoor ??= phoneDoorHost(state, (why, sessions) => thePhoneLetGo(state, { shutdown }, why, sessions)))
 }
 
-function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions: readonly string[]) => Promise<ConcourseWorkerRecordV1[]>): PhoneDoorHost {
+function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions: readonly string[]) => Promise<Stopped>): PhoneDoorHost {
   const folder = doorFolderIn(daemonDir())
   const profile: ServedProfile = { id: currentProfileId(), home: getMercuryHome(), daemonDir: daemonDir(), rpc: daemonControlRpc }
   const judge = fenceOf({
@@ -151,6 +151,8 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
     return told
   }
 
+  const titled = (rec: ConcourseWorkerRecordV1): string => sanitizeLabel(chatTitleOf(rec))
+
   const holds = phoneHolds({
     markAsOurs: (session, unlessHeldElsewhere, asOfRelease) =>
       written(session, 'written to', rec => {
@@ -184,10 +186,11 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
     },
     settle: async (why, sessions) => {
       try {
-        return (await letGo(why, sessions)).map(stopped => sanitizeLabel(chatTitleOf(stopped)))
+        const { atWork, unanswered } = await letGo(why, sessions)
+        return { stopped: atWork.map(titled), unanswered: unanswered.map(titled) }
       } catch (error) {
         say(`what the phone no longer holds was not settled: ${errorMessage(error)}`)
-        return []
+        return { stopped: [], unanswered: [] }
       }
     },
   })
@@ -304,11 +307,11 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
     if (record?.on === true) writeDoorRecord(folder, { on: false })
     const ended = await stop('off')
     paired = 0
-    const { stopped, heldElsewhere: othersHold } = await holds.release('door-closed')
+    const { stopped, unanswered, heldElsewhere: othersHold } = await holds.release('door-closed')
     for (const until = Date.now() + PORT_MOVES_WITHIN_MS; heldElsewhere && Date.now() < until && (await listensAt(port)); ) await sleep(PORT_POLL_MS)
     if (heldElsewhere && (await listensAt(port))) return { refused: `The phone’s door is turned off, and something still listens on port ${port}: an earlier Mercury daemon of this home closes it within moments, anything else is another program’s.` }
     const leftBehind = heldHere ? ended : await reachGone()
-    return { door: { state: 'closed', ...(leftBehind.length > 0 ? { leftBehind } : {}), ...(stopped.length > 0 ? { stopped } : {}), ...(othersHold > 0 ? { heldElsewhere: othersHold } : {}) } }
+    return { door: { state: 'closed', ...(leftBehind.length > 0 ? { leftBehind } : {}), ...(stopped.length > 0 ? { stopped } : {}), ...(unanswered.length > 0 ? { unanswered } : {}), ...(othersHold > 0 ? { heldElsewhere: othersHold } : {}) } }
   }
 
   return {

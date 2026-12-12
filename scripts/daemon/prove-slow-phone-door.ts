@@ -69,7 +69,7 @@ return 'KNOCKED'
 
 type Answered = { status: number; body: string }
 type Knocked = { list: Answered; socket: Answered }
-type DoorReply = { ok?: boolean; error?: string; result?: unknown; door?: { state: 'open' | 'closed'; address?: string; appTakenAt?: string | null; setUp?: string; leftBehind?: string[]; stopped?: string[]; heldElsewhere?: number } }
+type DoorReply = { ok?: boolean; error?: string; result?: unknown; door?: { state: 'open' | 'closed'; address?: string; appTakenAt?: string | null; setUp?: string; leftBehind?: string[]; stopped?: string[]; unanswered?: string[]; heldElsewhere?: number } }
 
 let failures = 0
 const check = (label: string, ok: boolean, detail = ''): void => {
@@ -1052,16 +1052,16 @@ try {
   const closedSaid = {
     nothing: saidOfClosed({ state: 'closed' }),
     one: saidOfClosed({ state: 'closed', stopped: ['Fix the login'] }),
-    all: saidOfClosed({ state: 'closed', stopped: ['Fix the login', 'Sum the week up'], heldElsewhere: 2, leftBehind: ['WHAT A PART LEFT BEHIND'] }),
+    all: saidOfClosed({ state: 'closed', stopped: ['Fix the login', 'Sum the week up'], unanswered: ['Read the page'], heldElsewhere: 2, leftBehind: ['WHAT A PART LEFT BEHIND'] }),
     oneElsewhere: saidOfClosed({ state: 'closed', heldElsewhere: 1 }),
   }
   check(
-    '/phone off says closed and no more when it stopped nothing; a chat it stopped is named with what became of it, several are counted and named, sessions an earlier daemon holds for the phone are counted, and what a part left behind comes last',
+    '/phone off says closed and no more when it stopped nothing; a chat it stopped is named with what became of it, several are counted and named, one it stopped without an answer from its session is said to be so, sessions an earlier daemon holds for the phone are counted, and what a part left behind comes last',
     JSON.stringify(closedSaid) ===
       JSON.stringify({
         nothing: 'The phone’s door is closed.',
         one: 'The phone’s door is closed.\nStopped one chat that still had work running and no window open on its project: “Fix the login”. What it had done is kept; open it to go on.',
-        all: 'The phone’s door is closed.\nStopped 2 chats that still had work running and no window open on their projects: “Fix the login”, “Sum the week up”. What each had done is kept; open one to go on.\nAn earlier Mercury daemon of this home holds 2 more chats for the phone and lets them go within moments: one with work running is stopped, unless a window is open on its project.\nWHAT A PART LEFT BEHIND',
+        all: 'The phone’s door is closed.\nStopped 2 chats that still had work running and no window open on their projects: “Fix the login”, “Sum the week up”. What each had done is kept; open one to go on.\nStopped one chat without knowing whether work was running in it, because its session did not answer in time: “Read the page”. What it had done is kept; open it to go on.\nAn earlier Mercury daemon of this home holds 2 more chats for the phone and lets them go within moments: one with work running is stopped, unless a window is open on its project.\nWHAT A PART LEFT BEHIND',
         oneElsewhere: 'The phone’s door is closed.\nAn earlier Mercury daemon of this home holds one more chat for the phone and lets it go within moments: one with work running is stopped, unless a window is open on its project.',
       }),
     JSON.stringify(closedSaid),
