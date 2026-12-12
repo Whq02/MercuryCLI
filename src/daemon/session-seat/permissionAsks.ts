@@ -158,10 +158,8 @@ function holdGitOffer(requestId: string, ask: PendingAsk): void {
   gitOfferGeneration.set(requestId, generationOfGitOffer(requestId) + 1)
   pending.set(requestId, ask)
 }
-const settlements: Array<{ readonly sessionId: string; readonly told: SessionAskSettlementV1 }> = []
 const MAX_RETIRED = 200
-const MAX_SETTLEMENTS = 200
-const SETTLEMENTS_SHOWN = 16
+const SETTLEMENTS_KEPT = 16
 
 export const RUNNER_RESTARTED_ASK_CAUSE = "the session's runner restarted before this ask was answered — nothing was run"
 export const WINDOW_CLOSED_ASK_CAUSE = 'the window closed before this ask was answered — nothing was run'
@@ -176,22 +174,21 @@ function rememberRetired(requestId: string, cause: string): void {
   }
 }
 
-function noteSettled(sessionId: string, told: SessionAskSettlementV1): void {
-  settlements.push({ sessionId, told })
-  if (settlements.length > MAX_SETTLEMENTS) settlements.shift()
-}
-
 export function retireWorkerAsks(short: string, cause: string, dir?: string): string[] {
   const retiredIds: string[] = []
-  const sessions = new Set<string>()
+  const sessions = new Map<string, SessionAskSettlementV1[]>()
+  const leftOf = (sessionId: string): SessionAskSettlementV1[] => {
+    const left = sessions.get(sessionId) ?? []
+    sessions.set(sessionId, left)
+    return left
+  }
   for (const [requestId, ask] of pending) {
     if (ask.local !== undefined || ask.workerId !== short) continue
     pending.delete(requestId)
     ask.deadline?.cancel()
     rememberRetired(requestId, cause)
-    noteSettled(ask.sessionId, { requestId, how: 'withdrawn', at: Date.now() })
+    leftOf(ask.sessionId).push({ requestId, how: 'withdrawn', at: Date.now() })
     retiredIds.push(requestId)
-    sessions.add(ask.sessionId)
     console.error(`[daemon] permission ask ${requestId} (${ask.toolName} for ${short}) withdrawn — ${cause}`)
     void settleAskObligation(ask, { kind: 'withdrawn', by: `daemon: ${cause}` })
   }
@@ -199,10 +196,10 @@ export function retireWorkerAsks(short: string, cause: string, dir?: string): st
     if (ask.workerId !== short) continue
     pendingCloudSeat.delete(requestId)
     ask.cleanup()
-    sessions.add(ask.sessionId)
+    leftOf(ask.sessionId)
     ask.resolve({ outcome: 'no-screen', reason: CLOUD_SEAT_NO_SCREEN_REFUSAL })
   }
-  for (const sessionId of sessions) publishAsksFor(sessionId, dir)
+  for (const [sessionId, left] of sessions) publishAsksFor(sessionId, dir, left)
   return retiredIds
 }
 
@@ -233,7 +230,7 @@ export function withdrawAsksNoRunnerHolds(heldByAnEarlierDaemon: (sessionId: str
   }
 }
 
-function publishAsksFor(sessionId: string, dir?: string): void {
+function publishAsksFor(sessionId: string, dir?: string, left: readonly SessionAskSettlementV1[] = []): void {
   if (sessionId.startsWith('folder:')) return
   const asks: SessionAskProjectionV1[] = []
   for (const [requestId, a] of pending) {
@@ -270,7 +267,7 @@ function publishAsksFor(sessionId: string, dir?: string): void {
       },
     })
   }
-  const settled = settlements.filter(settlement => settlement.sessionId === sessionId).slice(-SETTLEMENTS_SHOWN).map(settlement => settlement.told)
+  const settled = [...(readSessionAsks(sessionId, dir)?.settled ?? []), ...left].slice(-SETTLEMENTS_KEPT)
   try {
     publishSessionAsks({ schema: 1, sessionId, asks, ...(cloudSeatAsks.length > 0 ? { cloudSeatAsks } : {}), ...(settled.length > 0 ? { settled } : {}) }, dir)
   } catch (err) {
@@ -294,8 +291,7 @@ function settleUnanswered(
 ): void {
   pending.delete(requestId)
   ask.deadline?.cancel()
-  noteSettled(ask.sessionId, { requestId, how: 'expired', at: Date.now() })
-  publishAsksFor(ask.sessionId)
+  publishAsksFor(ask.sessionId, undefined, [{ requestId, how: 'expired', at: Date.now() }])
   ask.settle?.({ outcome: 'deny', message: expiredAskDenialMessage(ask.toolName, limitMs, cause) })
   const waited = ask.askedAt !== undefined ? formatLimit(Date.now() - ask.askedAt) : 'an unknown time'
   console.error(`[daemon] permission ask ${requestId} (${ask.toolName} for ${ask.workerId}) ${cause} after ${waited} — the runner was told`)
@@ -490,8 +486,7 @@ function onWorkerAskWithdrawn(requestId: string, dir?: string, cause?: string): 
   pending.delete(requestId)
   ask.deadline?.cancel()
   const expired = cause !== undefined && isAskExpiredCause(cause)
-  noteSettled(ask.sessionId, { requestId, how: expired ? 'expired' : 'withdrawn', at: Date.now() })
-  publishAsksFor(ask.sessionId, dir)
+  publishAsksFor(ask.sessionId, dir, [{ requestId, how: expired ? 'expired' : 'withdrawn', at: Date.now() }])
   if (expired) {
     const waited = ask.askedAt !== undefined ? formatLimit(Date.now() - ask.askedAt) : 'an unknown time'
     console.error(`[daemon] permission ask ${requestId} (${ask.toolName} for ${ask.workerId}) ${cause} (after ${waited}) — the runner refused it`)
@@ -586,8 +581,7 @@ export function answerPermissionAsk(
       ? { outcome: 'allow', ...(updatedInput !== undefined ? { input: updatedInput } : {}), ...(updatedPermissions !== undefined ? { rules: updatedPermissions } : {}) }
       : { outcome: 'deny', message: denial, ...(answer?.interrupt === true ? { stop: true } : {}) },
   )
-  noteSettled(ask.sessionId, { requestId, how: 'answered', at: Date.now(), by, allow, ...(feedback ? { message: feedback } : {}) })
-  publishAsksFor(ask.sessionId)
+  publishAsksFor(ask.sessionId, undefined, [{ requestId, how: 'answered', at: Date.now(), by, allow, ...(feedback ? { message: feedback } : {}) }])
   void settleAskObligation(ask, { kind: 'answered', by })
   return {
     outcome: 'applied',

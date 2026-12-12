@@ -7,6 +7,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { encodeSeedTranscript } from '../lib/seedTranscript.ts'
+import { concourseWorkersPath } from '../../src/daemon/concourse-workers/store.ts'
+import { daemonDir as ownDaemonDir } from '../../src/daemon/control/controlSocket.ts'
 import { createActs } from '../../src/daemon/phone-door/chat/acts.ts'
 import { createProjection, type Logged } from '../../src/daemon/phone-door/chat/entries.ts'
 import { openLines } from '../../src/daemon/phone-door/chat/lines.ts'
@@ -18,9 +20,10 @@ import type { ChatId } from '../../src/daemon/phone-door/wire/directory.ts'
 import { machineFrame, type MachineFrame } from '../../src/daemon/phone-door/wire/frames.ts'
 import type { DeviceId } from '../../src/daemon/phone-door/wire/pairing.ts'
 import { faultText, readJson } from '../../src/daemon/phone-door/wire/shape.ts'
+import { answerPermissionAsk, holdWorkerAsk } from '../../src/daemon/session-seat/permissionAsks.ts'
 import { seatOf } from '../../src/daemon/session-seat/state.ts'
 import { onSeatPartialRow } from '../../src/daemon/session-seat/stream.ts'
-import { publishSessionAsks, readSessionTail, type SessionAskSettlementV1, type SessionAsksV1 } from '../../src/engine/connector/seatProjections.ts'
+import { publishSessionAsks, readSessionAsks, readSessionTail, type SessionAskSettlementV1, type SessionAsksV1 } from '../../src/engine/connector/seatProjections.ts'
 
 const HINT = 'a chat\'s log is made in src/daemon/phone-door/chat: records.ts reads the transcript, entries.ts turns each stored record into entries, log.ts numbers them'
 
@@ -544,6 +547,26 @@ try {
   await until(() => watching(later).length === 1)
   check('an ask that left while the door was away is settled before the chat is served again: as the terminal\'s, with its answer, when the asks file still says so, and by the turn moving on when its record is gone', j(logOf(later).slice(-4)) === j(['ask ask-7', 'ask ask-8', 'settled ask-7 by terminal: allow', 'settled ask-8 by turn_end: deny']) && later.frames.at(-1)?.kind === 'watching' && j(later.frames.filter(frame => frame.kind === 'entry').slice(0, held.length)) === j(held), j(logOf(later).slice(-5)))
   moved.end()
+
+  const KEPT = '77777777-7777-4777-8777-777777777777'
+  mkdirSync(ownDaemonDir(), { recursive: true })
+  writeFileSync(concourseWorkersPath(), j({ version: 1, workers: { 'concourse-w7': { schema: 1, runnerId: 'concourse-w7', sessionId: KEPT, workspaceId: scratch, isolation: 'shared', modelKey: 'stand-in', spawnedAt: askedAt, lastLiveAt: askedAt } } }))
+  publishSessionAsks({ schema: 1, sessionId: KEPT, asks: [], settled: [{ requestId: 'ask-earlier', how: 'answered', at: askedAt, by: 'operator', allow: true }] })
+  const leftSoFar = (): SessionAskSettlementV1[] => readSessionAsks(KEPT)?.settled ?? []
+  const heldThenDenied = (by: string): { stood: number; outcome: string } => {
+    holdWorkerAsk('concourse-w7', { kind: 'tool', tool_use_id: 'toolu_k', tool_name: 'Write', input: { file_path: '/tmp/held.txt' } }, undefined, undefined, () => 'attached')
+    const stood = readSessionAsks(KEPT)?.asks ?? []
+    return { stood: stood.length, outcome: answerPermissionAsk(stood[0]?.requestId ?? '', KEPT, false, by, undefined, { feedback: 'not now' }).outcome }
+  }
+  const firstHeld = heldThenDenied('phone:actor')
+  const afterOne = leftSoFar().map(told => `${told.requestId === 'ask-earlier' ? 'the earlier daemon\'s' : 'this daemon\'s'} ${told.how} by ${told.by}: ${told.allow === true ? 'allow' : `deny, ${told.message}`}`)
+  for (let more = 0; more < 16; more++) heldThenDenied('operator')
+  const afterMany = leftSoFar()
+  check(
+    'the asks file keeps how an ask left when the daemon starts again: what an earlier daemon wrote stays beside what this one settles, and a session keeps its last sixteen',
+    firstHeld.stood === 1 && firstHeld.outcome === 'applied' && j(afterOne) === j(['the earlier daemon\'s answered by operator: allow', 'this daemon\'s answered by phone:actor: deny, not now']) && afterMany.length === 16 && afterMany.every(told => told.requestId !== 'ask-earlier' && told.by === 'operator'),
+    j({ firstHeld, afterOne, kept: afterMany.map(told => told.by) }),
+  )
 } finally {
   removeScratch(scratch)
 }
