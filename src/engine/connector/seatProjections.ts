@@ -179,6 +179,8 @@ export interface SessionTailV1 {
   turnThinkingBlocks?: number
   firstByteAtMs?: number
   messageId?: string
+  textBlock?: number
+  textBlockAt?: number
   phase?: TextPhase
   withdrawn?: string
   stateWord?: 'compacting' | 'waiting-on-agents'

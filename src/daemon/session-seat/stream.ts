@@ -24,6 +24,7 @@ export function publishTailNow(seat: SeatState, dir?: string): void {
         ...(seat.turnThinkingBlocks > 0 ? { turnThinkingBlocks: seat.turnThinkingBlocks } : {}),
         ...(seat.firstByteAtMs !== null ? { firstByteAtMs: seat.firstByteAtMs } : {}),
         ...(seat.tailMessageId !== null ? { messageId: seat.tailMessageId } : {}),
+        ...(seat.tail !== null && seat.tailBlock !== null ? { textBlock: seat.tailBlock, textBlockAt: seat.tailBlockAt } : {}),
         ...(seat.tailPhase !== null ? { phase: seat.tailPhase } : {}),
         ...(seat.tailWithdrawn !== null ? { withdrawn: seat.tailWithdrawn } : {}),
         ...(seat.stateWord !== null ? { stateWord: seat.stateWord } : {}),
@@ -45,6 +46,8 @@ export function setSeatTail(seat: SeatState, text: string | null, dir?: string):
   seat.tail = text
   if (text !== null) seat.tailWithdrawn = null
   if (text === null) {
+    seat.tailBlock = null
+    seat.tailBlockAt = 0
     if (seat.tailTimer !== null) {
       stopTimeout(seat.tailTimer)
       seat.tailTimer = null
@@ -126,6 +129,10 @@ export function onSeatPartialRow(seat: SeatState, row: SeatRow, dir?: string): v
   if (row.type === 'text_delta' && typeof row.text === 'string') {
     seat.streamedThisTurn = true
     seat.turnChars += row.text.length
+    if (typeof row.block === 'number' && row.block !== seat.tailBlock) {
+      seat.tailBlock = row.block
+      seat.tailBlockAt = seat.tail?.length ?? 0
+    }
     setSeatTail(seat, (seat.tail ?? '') + row.text, dir)
     return
   }
@@ -260,6 +267,8 @@ export function onSeatTextRow(seat: SeatState, row: SeatRow, dir?: string): void
   const id = row.message_id
   seat.tailMessageId = typeof id === 'string' && id !== '' ? id : null
   seat.tailPhase = textPhaseOf(row.phase)
+  seat.tailBlock = typeof row.block === 'number' ? row.block : null
+  seat.tailBlockAt = 0
   seat.turnChars += text.length
   setSeatTail(seat, text, dir)
 }
