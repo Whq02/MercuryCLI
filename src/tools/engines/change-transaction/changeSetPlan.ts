@@ -242,7 +242,7 @@ function memberBoundsRefusal(members: ChangeSetMemberInput[]): ChangeSetRefusal 
     if (invalid !== null) return refusal('schema', invalid, 'Use a regular file path.')
     if (m.op === 'create') {
       if (m.content.includes('\0')) return refusal('binary', `${m.file_path}: content contains NUL bytes`, 'Create only text files.')
-      if (Buffer.from(m.content).toString() !== m.content) return refusal('encoding', `${m.file_path}: content cannot be encoded as UTF-8`, 'Supply valid text.')
+      if (!m.content.isWellFormed()) return refusal('encoding', `${m.file_path}: content cannot be encoded as UTF-8`, 'Supply valid text.')
       continue
     }
     const op = m.op ?? 'edit'
@@ -615,6 +615,10 @@ export function planChangeSet(
     const diskContent = preserveUntouchedLineEndings(rawText, plannedContent, lineEndings,
       placed === null ? hunkEndingChanges(hunkSpans) : exactEndingChanges(body, placed.placements),
     )
+    if (encoding === 'utf8' && !diskContent.isWellFormed()) {
+      failures.push({ path: member.file_path, code: 'encoding', message: 'The result cannot be encoded as UTF-8. Supply valid text.' })
+      continue
+    }
     const plannedBytes = Buffer.from(diskContent, encoding)
     stagedBytes += raw.length + plannedBytes.length
     if (stagedBytes > CHANGESET_BOUNDS.maxStagedBytes) return sizeRefusal(member.file_path)

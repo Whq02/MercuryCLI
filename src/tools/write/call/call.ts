@@ -190,6 +190,7 @@ export const writeCall: ToolCall<Input, Output> = async (input, context, canUseT
     wantsBom && shaped.charCodeAt(0) !== 0xfeff
       ? String.fromCharCode(0xfeff) + shaped
       : shaped
+  if (encoding === 'utf8' && !producedContent.isWellFormed()) throw new Error('The result cannot be encoded as UTF-8. Supply valid text. Nothing was written.')
   const suppliedBytes = Buffer.byteLength(input.content, 'utf8')
   const producedBytes = Buffer.byteLength(producedContent, 'utf8')
 

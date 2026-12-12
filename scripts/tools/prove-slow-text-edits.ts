@@ -198,5 +198,15 @@ function check(label: string, ok: boolean, detail = ''): void {
   check('moves and deletions require a full-file anchor even after another Read', !!results?.every(answer => answer.said.includes('full-file anchor')) && disk(source) === 'a\nb' && disk(clipped).length === 2001, results?.map(answer => answer.said).join(' '))
 }
 
+{
+  const files = ['edit.txt', 'write.txt', 'set.txt'].map(name => file(name, 'a'))
+  const text = '\ud800'
+  const [, results] = await toolVerdicts([
+    { calls: [load, ...files.map(read)] },
+    { calls: rounds => [edit(files[0]!, { old_string: 'a', new_string: text }), { name: 'Write', input: { file_path: files[1], content: text } }, change([{ ...member(files[2]!, rounds[0]![3]!), hunks: [{ lines: '1', replace: text }] }])] },
+  ], settings)
+  check('all three text tools require a lossless UTF-8 result', !!results?.every(answer => answer.said.includes('UTF-8')) && files.every(path => disk(path) === 'a'), results?.map(answer => answer.said).join(' '))
+}
+
 console.log(`text edits: ${failures} failed`)
 process.exit(failures ? 1 : 0)

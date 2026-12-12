@@ -235,6 +235,7 @@ export const editCall: ToolCall<FileEditInput, Output> = async (input, context, 
   const reconciled = rawUpdated ?? (fileExists
     ? preserveUntouchedLineEndings(rawBefore, updatedFile, lineEndings, endingChanges)
     : updatedFile)
+  if (encoding === 'utf8' && !reconciled.isWellFormed()) throw new Error('The result cannot be encoded as UTF-8. Supply valid text. Nothing was written.')
   const owner = ownerFromToolUseContext(context)
   const cutsBeforeWrite = columnCutsOf(owner, expandedPath, fileGeneration(expandedPath))
   const knownBeforeWrite = fileExists
