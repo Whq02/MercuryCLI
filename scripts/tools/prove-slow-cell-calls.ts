@@ -268,6 +268,13 @@ try {
     )
     check("resumed, the session's next cell starts a new kernel and its result says that earlier cells' variables are gone", again.startsWith('NOT-KEPT') && again.includes(FRESH_NOTE), again)
   }
+  {
+    console.log('a program a Python cell starts is handed no input of the kernel')
+    const check = claim('the Python runner in src/tools/engines/eval-kernels/pyRunnerSource.ts reads its frames from a copy of its standard input and points the standard input itself at the null device, so a program a cell starts reads the end of input and never the pipe the kernel is read through')
+    const code = ['import subprocess, sys', 'ran = subprocess.run([sys.executable, "-c", "import sys; print(repr(sys.stdin.read()))"], capture_output=True, text=True, timeout=10)', 'print("CHILD", ran.returncode, ran.stdout.strip())'].join('\n')
+    const [[ran]] = await toolVerdicts([{ calls: [{ name: 'Eval', input: { language: 'py', timeoutSeconds: 30, code } }] }], { cwd: project, argv: ['--sovereign'], world: builtWorld() })
+    check('a program started with no input of its own, which reads its input to the end, ends at once having read nothing', ran !== undefined && !ran.refused && ran.said.startsWith("CHILD 0 ''"), ran?.said)
+  }
 } finally {
   removeScratch(project)
 }

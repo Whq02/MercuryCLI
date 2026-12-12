@@ -28,6 +28,9 @@ _BRIDGE_SEQ = [0]
 _BRIDGE_WAITS = {}
 _QUEUE = queue.Queue()
 _STDIN_FD = os.dup(sys.stdin.fileno())
+_NO_INPUT = os.open(os.devnull, os.O_RDONLY)
+os.dup2(_NO_INPUT, sys.stdin.fileno())
+os.close(_NO_INPUT)
 
 
 def _check_floor_path(raw_path, writing=False):
