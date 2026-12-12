@@ -19,6 +19,7 @@
     "types": ["node", "react"],
     "paths": {
       "src/*": ["./src/*"],
+      "mercury-cli-sdk": ["./sdk/src/index.ts"],
       "color-diff-napi": ["./src/platform/native/color-diff/index.ts"]
     }
   },
