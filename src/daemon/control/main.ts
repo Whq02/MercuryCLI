@@ -470,7 +470,7 @@ async function daemonRun(args: string[]): Promise<void> {
       markDaemonReady(state)
       console.error('[daemon] control socket up — RPC: list/has/status/dispatch/reply/kill/shutdown')
       armSaturn(state, { concourseDispatchHandler, warmAdmitDoors })
-      void (state.phoneDoor ??= phoneDoorHost(state)).reopen()
+      state.phoneDoor ??= phoneDoorHost(state)
       if (parseOwnerPid() !== null && flagEnv('MERCURY_DAEMON_NO_SELF_WARM') !== '1') {
         void ensureWarmRunner({ workspaceDir: dir, ...(flagEnv('MERCURY_DAEMON_SELF_WARM_CONSENT') === '1' ? { bypassConsent: true } : {}) }, warmDeps)
           .then(w => {

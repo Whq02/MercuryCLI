@@ -21,7 +21,7 @@ export type OperatorActAnswer = { readonly done: true; readonly result: unknown 
 export type PhoneDoor = {
   readonly port: number
   readonly localOrigin: string
-  setUpAddress(): string
+  setUpAddress(): Promise<string>
   operatorAct(name: string, params: Readonly<Record<string, unknown>>): Promise<OperatorActAnswer>
   end(why: DoorEnd): Promise<void>
 }
@@ -46,7 +46,7 @@ export async function openPhoneDoor(needs: PhoneDoorNeeds): Promise<PhoneDoor> {
   const enders: Array<(why: DoorEnd) => void | Promise<void>> = []
   const logins: readonly Login[] = []
   let logs: ChatLogs | null = null
-  let setUpFragment: () => string | null = () => null
+  let setUpFragment: () => string | null | Promise<string | null> = () => null
 
   const requests = doorRequests({
     appDir: needs.appDir,
@@ -115,8 +115,8 @@ export async function openPhoneDoor(needs: PhoneDoorNeeds): Promise<PhoneDoor> {
   return {
     port: listener.port,
     localOrigin,
-    setUpAddress() {
-      const fragment = setUpFragment()
+    async setUpAddress() {
+      const fragment = await setUpFragment()
       return `${localOrigin}${SET_UP_PAGE}${fragment === null ? '' : `#${fragment}`}`
     },
     async operatorAct(name, params) {

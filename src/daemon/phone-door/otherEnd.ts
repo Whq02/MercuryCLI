@@ -14,8 +14,6 @@ const LOOPBACK = '127.0.0.1'
 const PROC_LOOPBACK = '0100007F'
 const PROC_TICKS_PER_SECOND = 100
 
-const NO_HOLDER = 'no process of this user holds the other end of the connection'
-
 const unnamed = (fault: string): string => `the process on the other end of the connection could not be named (${fault})`
 
 type Ran = { readonly said: string; readonly fault: string | null }
@@ -41,7 +39,7 @@ async function holdersOnDarwin(doorPort: number, remotePort: number, reader: Oth
     if (line.startsWith('p')) pid = Number(line.slice(1))
     else if (line === theirs && pid !== undefined && Number.isInteger(pid) && pid > 0) pids.add(pid)
   }
-  if (pids.size === 0) return { unread: listed.fault === null ? NO_HOLDER : unnamed(listed.fault) }
+  if (pids.size === 0) return listed.fault === null ? { holders: [] } : { unread: unnamed(listed.fault) }
   const started = await run(PS, ['-o', 'pid=,lstart=', '-p', [...pids].join(',')], reader.limitMs, { LC_ALL: 'C', TZ: 'UTC' })
   const holders: PeerProcess[] = []
   for (const line of started.said.split('\n')) {
@@ -85,7 +83,7 @@ async function holdersOnLinux(doorPort: number, remotePort: number): Promise<Oth
   } catch (error) {
     return { unread: `the system's list of open connections could not be read (${error instanceof Error ? error.message : String(error)})` }
   }
-  if (inode === null) return { unread: NO_HOLDER }
+  if (inode === null) return { holders: [] }
   const held = `socket:[${inode}]`
   const holders: PeerProcess[] = []
   for (const name of names) {
@@ -98,7 +96,7 @@ async function holdersOnLinux(doorPort: number, remotePort: number): Promise<Oth
     if (startedAtMs === null) return { unread: `process ${pid} ended before it could be read` }
     holders.push({ pid, startedAtMs })
   }
-  return holders.length === 0 ? { unread: NO_HOLDER } : { holders }
+  return { holders }
 }
 
 export function otherEndIsNamedHere(platform: NodeJS.Platform = process.platform): boolean {

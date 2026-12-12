@@ -1,15 +1,16 @@
 #!/usr/bin/env bun
 import { spawn, spawnSync } from 'node:child_process'
-import { constants, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import net from 'node:net'
 import { tmpdir } from 'node:os'
-import { basename, dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
 import { builtDist } from '../lib/builtProduct.ts'
 import { captureDriverOrExit, captureEngineEntry, noteProofSkip, resolveCaptureArgv0, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { startFixtureApi, type ScriptedTurn } from '../lib/fixtureApi.ts'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
+import { nextBuild } from '../lib/nextBuild.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 
@@ -270,18 +271,6 @@ function answerFromOutside(home: string, command: string): Promise<{ elsewhere: 
   })
 }
 
-function nextBuild(root: string): string {
-  const next = join(root, 'next')
-  mkdirSync(next)
-  for (const name of readdirSync(dirname(DIST))) {
-    if (name === 'vendor') symlinkSync(join(dirname(DIST), name), join(next, name), 'junction')
-    else copyFileSync(join(dirname(DIST), name), join(next, name), constants.COPYFILE_FICLONE)
-  }
-  const manifest = JSON.parse(readFileSync(join(next, 'manifest.json'), 'utf8')) as { buildTree: string }
-  writeFileSync(join(next, 'manifest.json'), JSON.stringify({ ...manifest, buildTree: `b2b2b2b2b2b2${manifest.buildTree.slice(12)}` }))
-  return join(next, basename(DIST))
-}
-
 async function handOver(root: string, home: string, cwd: string, env: NodeJS.ProcessEnv, handed: Handed): Promise<void> {
   const daemon = join(home, 'daemon')
   const until = (seconds: number, ready: () => boolean): Promise<boolean> => (async () => {
@@ -303,7 +292,7 @@ async function handOver(root: string, home: string, cwd: string, env: NodeJS.Pro
   handed.workers = Object.values((JSON.parse(readFileSync(join(daemon, 'concourse-workers.json'), 'utf8')) as { workers: Record<string, { pid?: number; endedAt?: number }> }).workers).flatMap(record => (record.pid !== undefined && record.endedAt === undefined ? [record.pid] : []))
   const log = join(root, 'successor.log')
   const out = openSync(log, 'a')
-  const successor = spawn(NODE, [nextBuild(root), 'daemon', 'run', cwd], { cwd, env: { ...env, MERCURY_DAEMON_HANDOVER_FROM: String(handed.predecessor) }, stdio: ['ignore', out, out], detached: true })
+  const successor = spawn(NODE, [nextBuild(root, DIST), 'daemon', 'run', cwd], { cwd, env: { ...env, MERCURY_DAEMON_HANDOVER_FROM: String(handed.predecessor) }, stdio: ['ignore', out, out], detached: true })
   successor.unref()
   handed.successor = successor.pid
   const took = await until(60, () => state().pid === successor.pid)

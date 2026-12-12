@@ -135,7 +135,7 @@ export type Door = {
   gate(gate: Gate): void
   route(method: 'GET' | 'POST' | 'DELETE', path: string, route: Route): void
   ownOrigin(origin: string): () => void
-  setUpFragment(make: () => string | null): void
+  setUpFragment(make: () => string | null | Promise<string | null>): void
   operatorAct(name: string, act: OperatorAct): void
   cut(device: DeviceId): void
   onEnd(then: (why: DoorEnd) => void | Promise<void>): void

@@ -6,7 +6,7 @@ import type { Duplex } from 'node:stream'
 import { errorMessage } from '../../platform/errors/errors.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import type { Admitted } from './fence.ts'
-import type { Admission, Answer, Asked, Gate, Route } from './seam.ts'
+import type { Admission, Answer, Asked, Gate, Route, Via } from './seam.ts'
 import { PAIRING_PATH, type DeviceId, type Pairing } from './wire/pairing.ts'
 
 export const DOOR_PATH = '/door'
@@ -61,9 +61,9 @@ function one(request: IncomingMessage, name: string): string | null {
   return sent !== undefined && sent.length === 1 ? sent[0]! : null
 }
 
-function askedOf(request: IncomingMessage, admitted: Admitted, path: string): Asked {
+function askedOf(request: IncomingMessage, via: Via, path: string): Asked {
   return {
-    via: admitted.via,
+    via,
     method: request.method ?? 'GET',
     path,
     host: one(request, 'host') ?? '',
@@ -117,9 +117,17 @@ export function doorRequests(needs: RequestsNeeds): Requests {
 
   const admit = async (asked: Asked): Promise<Admission> => (gate === null ? { admit: true, paired: null } : gate(asked))
 
-  const refusalOf = (asked: Asked, reads: boolean): string | null => {
-    const hosts = new Set([...origins].map(origin => new URL(origin).host))
-    if (!hosts.has(asked.host)) return `The phone’s door answers only at ${needs.localOrigin}.`
+  const localHost = new URL(needs.localOrigin).host
+  const elsewhere = `The phone’s door answers only at ${needs.localOrigin}.`
+
+  const roadOf = (request: IncomingMessage): Via | null => {
+    const host = one(request, 'host')
+    if (host === localHost) return 'local'
+    return host !== null && [...origins].some(origin => new URL(origin).host === host) ? 'serve' : null
+  }
+
+  const refusalOf = (asked: Asked, admitted: Admitted, reads: boolean): string | null => {
+    if (asked.via === 'local' && admitted.unnamed !== null) return admitted.unnamed
     if (reads) return null
     if (asked.origin !== null && origins.has(asked.origin) && new URL(asked.origin).host === asked.host) return null
     return `The phone’s door takes this only from its own pages at ${needs.localOrigin}.`
@@ -178,9 +186,11 @@ export function doorRequests(needs: RequestsNeeds): Requests {
   }
 
   const answer = async (request: IncomingMessage, response: ServerResponse, admitted: Admitted): Promise<void> => {
-    const asked = askedOf(request, admitted, new URL(request.url ?? '/', needs.localOrigin).pathname)
+    const via = roadOf(request)
+    if (via === null) return words(response, 403, elsewhere)
+    const asked = askedOf(request, via, new URL(request.url ?? '/', needs.localOrigin).pathname)
     const reads = asked.method === 'GET' || asked.method === 'HEAD'
-    const refusal = refusalOf(asked, reads)
+    const refusal = refusalOf(asked, admitted, reads)
     if (refusal !== null) return words(response, 403, refusal)
     const route = routes.get(`${asked.method} ${asked.path}`)
     if (route !== undefined) {
@@ -224,8 +234,10 @@ export function doorRequests(needs: RequestsNeeds): Requests {
         return null
       }
       try {
-        const asked = askedOf(request, admitted, new URL(request.url ?? '/', needs.localOrigin).pathname)
-        const refusal = refusalOf(asked, false)
+        const via = roadOf(request)
+        if (via === null) return refuse(403, elsewhere)
+        const asked = askedOf(request, via, new URL(request.url ?? '/', needs.localOrigin).pathname)
+        const refusal = refusalOf(asked, admitted, false)
         if (refusal !== null) return refuse(403, refusal)
         if (asked.path !== DOOR_PATH) return refuse(404, `The phone’s door has its socket at ${DOOR_PATH}.`)
         const admission = await admit(asked)

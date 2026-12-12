@@ -3,12 +3,15 @@ import net from 'node:net'
 import type { Duplex } from 'node:stream'
 import { errorMessage } from '../../platform/errors/errors.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
-import type { Admitted, Judge } from './fence.ts'
+import type { Admitted, Judge, Judged } from './fence.ts'
 
 export const DOOR_HOST = '127.0.0.1'
 export const PHONE_DOOR_PORT = 4126
 
 const REFUSED_LINGER_MS = 2000
+const JUDGED_AT_ONCE = 4
+const WAITING_AT_MOST = 32
+const BUSY = 'The phone’s door is busy judging other connections, so it did not take this one: try again in a moment.'
 
 export type Listener = {
   readonly port: number
@@ -43,19 +46,37 @@ export function openListener(needs: ListenerNeeds): Promise<Listener> {
   })
   http.on('clientError', (_error, socket) => socket.destroy())
 
+  const waiting: Array<() => void> = []
+  let judging = 0
+
+  const refuse = (socket: net.Socket, status: string, words: string): void => {
+    logForDebugging(`[phone-door] refused a connection from port ${socket.remotePort}: ${words}`)
+    socket.setTimeout(REFUSED_LINGER_MS, () => socket.destroy())
+    socket.end(refusalBytes(status, words))
+    socket.resume()
+  }
+
+  const judgedInTurn = async (port: number, remotePort: number): Promise<Judged> => {
+    if (judging >= JUDGED_AT_ONCE) await new Promise<void>(resume => waiting.push(resume))
+    judging++
+    try {
+      return await needs.judge(port, remotePort)
+    } catch (error) {
+      return { admit: false, words: `The phone’s door did not take this connection: the process on its other end could not be judged (${errorMessage(error)}).` }
+    } finally {
+      judging--
+      waiting.shift()?.()
+    }
+  }
+
   const take = async (socket: net.Socket, port: number): Promise<void> => {
     open.add(socket)
     socket.once('close', () => open.delete(socket))
     socket.on('error', () => socket.destroy())
-    const judged = await needs.judge(port, socket.remotePort ?? 0).catch(error => ({ admit: false as const, words: `The phone’s door did not take this connection: the process on its other end could not be judged (${errorMessage(error)}).` }))
+    if (judging >= JUDGED_AT_ONCE && waiting.length >= WAITING_AT_MOST) return refuse(socket, '503 Service Unavailable', BUSY)
+    const judged = await judgedInTurn(port, socket.remotePort ?? 0)
     if (socket.destroyed) return
-    if (!judged.admit) {
-      logForDebugging(`[phone-door] refused a connection from port ${socket.remotePort}: ${judged.words}`)
-      socket.setTimeout(REFUSED_LINGER_MS, () => socket.destroy())
-      socket.end(refusalBytes('403 Forbidden', judged.words))
-      socket.resume()
-      return
-    }
+    if (!judged.admit) return refuse(socket, '403 Forbidden', judged.words)
     admittedOf.set(socket, judged.admitted)
     http.emit('connection', socket)
     socket.resume()

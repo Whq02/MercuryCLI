@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import net from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { MERCURY_DAEMON_PROTO } from '../../src/daemon/control/protocol.ts'
 import { builtDist } from '../lib/builtProduct.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
@@ -52,17 +53,19 @@ async function stopAgainst(name: string, answers: (stand: number) => Array<[stri
   return { dials, plane, said }
 }
 
-const hello = (stand: number): Record<string, unknown> => ({ ok: true, op: 'hello', proto: 21, minProto: 1, ready: true, pid: stand, predecessorPids: [] })
+const NOW = MERCURY_DAEMON_PROTO
+const BEHIND = NOW - 1
+const hello = (stand: number): Record<string, unknown> => ({ ok: true, op: 'hello', proto: NOW, minProto: 1, ready: true, pid: stand, predecessorPids: [] })
 const redirect = (host: number): Answer => () => ({ ok: false, code: 'EREDIRECT', host, error: 'redirected' })
 const ops = (heard: Array<{ op?: string; proto?: number }> | undefined): string => JSON.stringify((heard ?? []).filter(frame => frame.op === 'shutdown').map(frame => frame.proto))
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'redirect-once-')))
 try {
   const twice = await stopAgainst('twice', stand => [['', frame => (frame.op === 'hello' ? hello(stand) : redirect(4242)(frame))], ['.4242', redirect(4343)], ['.4343', redirect(4444)]])
-  check('a redirect is followed once and never twice: the stop reaches the daemon the plane names, and not the one that daemon names in turn', ops(twice.dials.get('')) === '[21]' && ops(twice.dials.get('.4242')) === '[21]' && twice.dials.get('.4343')?.length === 0, `${JSON.stringify(Object.fromEntries(twice.dials))} · ${twice.said.slice(-400)}`)
+  check('a redirect is followed once and never twice: the stop reaches the daemon the plane names, and not the one that daemon names in turn', ops(twice.dials.get('')) === `[${NOW}]` && ops(twice.dials.get('.4242')) === `[${NOW}]` && twice.dials.get('.4343')?.length === 0, `${JSON.stringify(Object.fromEntries(twice.dials))} · ${twice.said.slice(-400)}`)
 
-  const behind = await stopAgainst('behind', stand => [['', frame => (frame.op === 'hello' ? hello(stand) : redirect(5252)(frame))], ['.5252', frame => ((frame.proto ?? 0) > 20 ? { ok: false, code: 'EPROTO', error: 'proto mismatch', serverProto: 20, serverVersion: '1.1.5' } : { ok: true, op: 'shutdown', reaped: 0, workers: [] })]])
-  check('after a redirect, the protocol step is taken with the daemon redirected to: a daemon one protocol behind is asked again in its own dialect at its own socket, and the plane is not asked again', ops(behind.dials.get('')) === '[21]' && ops(behind.dials.get('.5252')) === '[21,20]', `${JSON.stringify(Object.fromEntries(behind.dials))} · ${behind.said.slice(-400)}`)
+  const behind = await stopAgainst('behind', stand => [['', frame => (frame.op === 'hello' ? hello(stand) : redirect(5252)(frame))], ['.5252', frame => ((frame.proto ?? 0) > BEHIND ? { ok: false, code: 'EPROTO', error: 'proto mismatch', serverProto: BEHIND, serverVersion: '1.1.5' } : { ok: true, op: 'shutdown', reaped: 0, workers: [] })]])
+  check('after a redirect, the protocol step is taken with the daemon redirected to: a daemon one protocol behind is asked again in its own dialect at its own socket, and the plane is not asked again', ops(behind.dials.get('')) === `[${NOW}]` && ops(behind.dials.get('.5252')) === `[${NOW},${BEHIND}]`, `${JSON.stringify(Object.fromEntries(behind.dials))} · ${behind.said.slice(-400)}`)
 } finally {
   removeScratch(scratch)
 }
