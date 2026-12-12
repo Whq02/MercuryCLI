@@ -19,6 +19,8 @@ import type { LspInput } from '../../tools/lsp/schemas.js'
 import { getSymbolAtPosition } from '../../tools/lsp/symbolAtPosition.js'
 import type { ToolView } from './contract.js'
 
+const MAX_SYMBOL_LENGTH = 30
+
 type RenderInput = Partial<{
   operation: string
   filePath: string
@@ -79,11 +81,12 @@ function renderToolUseMessage(
       ? input.filePath
       : getDisplayPath(input.filePath)
     : undefined
-  const symbol =
+  const named =
     output?.oldName ??
     (input.filePath && input.line !== undefined && input.character !== undefined
       ? getSymbolAtPosition(input.filePath, input.line - 1, input.character - 1)
       : null)
+  const symbol = named === null ? null : named.slice(0, MAX_SYMBOL_LENGTH)
 
   if (SYMBOL_ORIENTED_OPERATIONS.has(input.operation) && file) {
     if (symbol) {

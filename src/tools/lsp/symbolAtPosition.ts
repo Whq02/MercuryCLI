@@ -3,7 +3,6 @@ import { expandPath } from '../../platform/files/path.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 
 const MAX_SCAN_BYTES = 64 * 1024
-const MAX_SYMBOL_LENGTH = 30
 
 const TOKEN_PATTERN = /[\w$'!]+|[+\-*/%&|^~<>=]+/g
 
@@ -35,10 +34,7 @@ export function getSymbolAtPosition(
     while ((match = TOKEN_PATTERN.exec(line)) !== null) {
       const start = match.index
       const end = start + match[0].length
-      if (character0 >= start && character0 < end) {
-        const token = match[0]
-        return token.length > MAX_SYMBOL_LENGTH ? token.slice(0, MAX_SYMBOL_LENGTH) : token
-      }
+      if (character0 >= start && character0 < end) return match[0]
       if (start > character0) break
     }
     return null
