@@ -744,6 +744,62 @@ try {
   await acts.setModel(actor.phone, { kind: 'set_model', op: 'm-3', chat: ASKED, model: 'gpt-0' })
   check('a model the session will not switch to is answered not switched, in the session\'s own words', j(actor.frames.at(-1)) === j({ kind: 'receipt', op: 'm-3', receipt: { to: 'not_switched', words: 'no model is known as gpt-0' } }), acted())
 
+  const UNREACHED = 'daemon unreachable (ECONNREFUSED)'
+  const throughRoad = async (op: string, reply: Record<string, unknown>): Promise<string> => {
+    const before = sender.frames.length
+    replies.push(reply)
+    await acts.say(sender.phone, { kind: 'say', op, chat: TALKED, prompt: line(uuid(120 + Number(op.slice(2))), 'a line its daemon may not have heard') })
+    return j(sender.frames.slice(before))
+  }
+  const reachedNothing: Array<[string, Record<string, unknown>]> = [
+    ['r-1', { ok: false, code: 'ENOCONN', error: UNREACHED, frameWritten: false }],
+    ['r-2', { ok: false, code: 'ETIMEOUT', error: 'daemon did not answer within 20000ms (ETIMEOUT)', frameWritten: false }],
+    ['r-3', { ok: false, code: 'ETOOLARGE', error: 'request exceeds 1MB — shorten the prompt or send in parts' }],
+    ['r-4', { ok: false, code: 'ESTARTING', error: 'daemon starting (adoption / lock acquisition in progress)' }],
+    ['r-5', { ok: false, code: 'EPROTO', error: 'proto mismatch (server=21, client=22) — daemon and CLI versions differ; restart Mercury' }],
+    ['r-6', { ok: false, code: 'EAUTH', error: 'sessionDispatch rejected: this client didn\'t present the daemon control key' }],
+    ['r-7', { ok: false, code: 'EOPERATOR', error: 'sessionDispatch acts for the operator, so the daemon did not take it' }],
+  ]
+  const toldNotDelivered: string[] = []
+  for (const [op, reply] of reachedNothing) toldNotDelivered.push(await throughRoad(op, reply))
+  check(
+    'a line whose call certainly reached nothing is answered not delivered, in the road\'s own words: the daemon not reached, or not reached in time, before a byte was written; or a frame the daemon refused before reading it (too large, another protocol, still starting, no key, not the operator\'s)',
+    j(toldNotDelivered) === j(reachedNothing.map(([op, reply]) => notDelivered(op, String(reply.error)))),
+    j(toldNotDelivered),
+  )
+  const mayHaveReached: Array<[string, Record<string, unknown>]> = [
+    ['r-8', { ok: false, code: 'ENOCONN', error: 'daemon closed without a reply (ENOCONN)', frameWritten: true }],
+    ['r-9', { ok: false, code: 'ETIMEOUT', error: 'daemon did not answer within 20000ms (ETIMEOUT)', frameWritten: true }],
+    ['r-10', { ok: false, code: 'EBADMSG', error: 'malformed daemon reply', frameWritten: true }],
+    ['r-11', { ok: false, code: 'ENOCONN', error: 'the daemon that holds this session is unreachable' }],
+    ['r-12', { ok: false, code: 'EUNKNOWN', error: 'daemon error — the records could not be read' }],
+  ]
+  const toldOfMaybe: string[] = []
+  for (const [op, reply] of mayHaveReached) toldOfMaybe.push(await throughRoad(op, reply))
+  check(
+    'a line whose call may have reached the session is not said to be undelivered: the frame written and no reply, a reply that cannot be read, a daemon that holds the session out of reach of the one that was asked, a fault inside the daemon',
+    toldOfMaybe.every(told => told === '[]'),
+    j(toldOfMaybe),
+  )
+  replies.push({ ok: false, code: 'ENOCONN', error: UNREACHED, frameWritten: false })
+  await begin('s-20', FOLDER, uuid(140))
+  replies.push({ ok: false, code: 'ENOCONN', error: UNREACHED, frameWritten: false })
+  await acts.withdraw(actor.phone, { kind: 'withdraw', op: 'w-20', chat: ASKED, id: L2 })
+  const tookBack = actor.frames.at(-1)
+  replies.push({ ok: false, code: 'ENOCONN', error: UNREACHED, frameWritten: false })
+  await acts.setModel(actor.phone, { kind: 'set_model', op: 'm-20', chat: ASKED, model: 'claude-opus-4-8' })
+  const switched = actor.frames.at(-1)
+  replies.push({ ok: false, code: 'ENOCONN', error: UNREACHED, frameWritten: false })
+  await acts.interrupt(actor.phone, { kind: 'interrupt', op: 'i-20', chat: ASKED, turn: T1 })
+  check(
+    'every other act whose call certainly reached nothing is answered: a chat begun and a take-back not delivered, a model not switched, each in the road\'s own words; a stop not interrupted, as before',
+    j(starter.frames.at(-1)) === j({ kind: 'receipt', op: 's-20', receipt: { to: 'not_delivered', words: UNREACHED } }) &&
+      j(tookBack) === j({ kind: 'receipt', op: 'w-20', receipt: { to: 'not_delivered', words: UNREACHED } }) &&
+      j(switched) === j({ kind: 'receipt', op: 'm-20', receipt: { to: 'not_switched', words: UNREACHED } }) &&
+      j(actor.frames.at(-1)) === j({ kind: 'receipt', op: 'i-20', receipt: { to: 'interrupt', result: { interrupted: false } } }),
+    j({ started: starter.frames.at(-1), tookBack, switched, stopped: actor.frames.at(-1) }),
+  )
+
   const nowhere = `1.${P1}` as ChatId
   const unlisted = sent.length
   const stray = phone('stray')

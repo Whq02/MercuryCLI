@@ -17,8 +17,14 @@ const LISTED_WITHIN_MS = 10_000
 const LISTED_LOOK_MS = 25
 const CONTROL = SESSION_VERBS.sessionControl.daemon.op
 const NO_SUCH_CHAT: Receipt = { to: 'refused', why: 'no_such_chat' }
+const REFUSED_BEFORE_READ: ReadonlySet<string> = new Set(['ETOOLARGE', 'EPROTO', 'ESTARTING', 'EAUTH', 'EOPERATOR'])
 
 type Reached = { readonly name: ChatName; readonly profile: ServedProfile }
+type Reply = Awaited<ReturnType<ServedProfile['rpc']>>
+
+function nothingReached(reply: Reply): string | null {
+  return !reply.ok && (reply.frameWritten === false || REFUSED_BEFORE_READ.has(reply.code)) ? reply.error : null
+}
 
 export type Acts = {
   start(from: Connection, frame: Heard<'start'>): Promise<void>
@@ -92,6 +98,8 @@ export function createActs(door: Pick<Door, 'place' | 'profile' | 'workspaceOf' 
         if (await listed(name)) return receipt(from, frame.op, { to: 'start', chat: chatIdOf(name) })
         return logForDebugging(`[phone-door] the chat begun in ${placed.workspace} is ${reply.sessionId} and the list does not hold it yet: no receipt`)
       }
+      const unreached = nothingReached(reply)
+      if (unreached !== null) return receipt(from, frame.op, { to: 'not_delivered', words: unreached })
       if (reply.ok || reply.code !== 'EREFUSED') return logForDebugging(`[phone-door] a chat begun in ${placed.workspace} was not confirmed: ${reply.ok ? 'no session was named' : reply.error}`)
       if (reply.heldReason !== undefined) {
         const back = await profile.rpc({ op: SESSION_VERBS.concourseWithdraw.daemon.op, clientMessageId: frame.prompt.id }, { timeoutMs: ACT_WITHIN_MS })
@@ -113,6 +121,8 @@ export function createActs(door: Pick<Door, 'place' | 'profile' | 'workspaceOf' 
       if (reply.ok ? reply.replay === undefined : reply.code === 'EUNCONFIRMED') line.taken()
       else line.dropped()
       if (reply.ok) return receipt(from, frame.op, { to: 'say', result: reply.replay === undefined ? { accepted: true } : { accepted: false, reason: 'duplicate' } })
+      const unreached = nothingReached(reply)
+      if (unreached !== null) return receipt(from, frame.op, { to: 'not_delivered', words: unreached })
       if (reply.code !== 'EREFUSED' || reply.heldReason !== undefined) return logForDebugging(`[phone-door] a line for ${reached.name.session} waits or did not reach the session: ${reply.error}`)
       receipt(from, frame.op, stopped(reached) ? { to: 'refused', why: 'ended' } : { to: 'not_delivered', words: reply.error })
     },
@@ -126,6 +136,8 @@ export function createActs(door: Pick<Door, 'place' | 'profile' | 'workspaceOf' 
       )
       if (reply.ok && reply.withdrawn === true) return receipt(from, frame.op, { to: 'withdraw', result: { withdrawn: true, text: reply.text ?? '' } })
       if (reply.ok && reply.withdrawn === false && reply.reason !== undefined) return receipt(from, frame.op, { to: 'withdraw', result: { withdrawn: false, reason: reply.reason } })
+      const unreached = nothingReached(reply)
+      if (unreached !== null) return receipt(from, frame.op, { to: 'not_delivered', words: unreached })
       logForDebugging(`[phone-door] a take-back in ${reached.name.session} was not answered: ${reply.ok ? reply.detail : reply.error}`)
     },
 
@@ -163,6 +175,8 @@ export function createActs(door: Pick<Door, 'place' | 'profile' | 'workspaceOf' 
         { op: CONTROL, action: SESSION_VERBS.setModel.daemon.action, sessionId: reached.name.session, by: by(from), model: frame.model },
         { timeoutMs: ACT_WITHIN_MS },
       )
+      const unreached = nothingReached(reply)
+      if (unreached !== null) return receipt(from, frame.op, { to: 'not_switched', words: unreached })
       if (!reply.ok) return logForDebugging(`[phone-door] a model switch in ${reached.name.session} was not answered: ${reply.error}`)
       if (reply.outcome === 'refused') return receipt(from, frame.op, { to: 'not_switched', words: reply.detail ?? '' })
       receipt(from, frame.op, { to: 'set_model', result: { model: frame.model, at: reply.outcome === 'queued' ? 'turn_end' : 'now' } })
