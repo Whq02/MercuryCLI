@@ -364,6 +364,10 @@ async function awayChecks({origin,home,away,chat,session,setUp,act,check}: {
     return fetch(origin + PAIRING_PATH, { keepalive: false, headers: { Host: host, Origin: away.address, Connection: 'close', ...sent } })
   }
   check('another login cannot redeem the code', (await remote('guest')).status === 403)
+  for (const peer of ['guest', 'unreadable'] as const) {
+    const refused = await browser(peer)
+    check(`a phone with ${peer} identity gets a way back on the phone`, refused.status === 403 && (await refused.text()).trim() === 'This address is for the computer owner’s devices. Sign this device in to the same Tailscale account as the computer, then open the address again.')
+  }
   const own = await remote('self')
   check('this computer identified by its own stable ID is told only to open the address on the phone', own.status === 403 && (await own.text()).trim() === 'Open this address on your phone.')
   const delayed = await browser('timeout')

@@ -139,7 +139,11 @@ export function doorRequests(needs: RequestsNeeds): Requests {
   const elsewhere = `The phone’s door answers only at ${needs.localOrigin}.`
 
   let approach: ((host: string) => Promise<void>) | undefined
-  const refusedRoad = (peer: Forwarder) => peer === 'self' ? OPEN_ON_PHONE : elsewhere
+  const refusedRoad = (peer: Forwarder) => {
+    if (peer === 'self') return OPEN_ON_PHONE
+    if (peer === 'refused' || typeof peer === 'object') return 'This address is for the computer owner’s devices. Sign this device in to the same Tailscale account as the computer, then open the address again.'
+    return elsewhere
+  }
   const roadOf = async (request: IncomingMessage, admitted: Admitted): Promise<Via | null> => {
     if (admitted.forwarder === 'self') return null
     const host = one(request, 'host')
