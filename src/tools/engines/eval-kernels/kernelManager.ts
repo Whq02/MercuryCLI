@@ -411,7 +411,7 @@ class EvalKernelManager {
         annotations.push(`the ${input.language} kernel was reset before this cell (other languages keep their state)`)
       }
       try {
-        return await this.runCellOnce(request, key, interpreter, annotations,  1)
+        return await this.runCellOnce(request, key, interpreter, annotations, 1, [])
       } finally {
         const entry = this.kernels.get(key)
         if (entry) entry.lastUsedAt = Date.now()
@@ -425,8 +425,9 @@ class EvalKernelManager {
     interpreter: string,
     annotations: string[],
     retriesLeft: number,
+    attempts: CellAttempt[],
   ): Promise<EvalCellOutcome> {
-    return runCellOnceOf.call(this, request, key, interpreter, annotations, retriesLeft)
+    return runCellOnceOf.call(this, request, key, interpreter, annotations, retriesLeft, attempts)
   }
 
   composeOutcome(
@@ -477,11 +478,21 @@ async function runCellOnceOf(
   interpreter: string,
   annotations: string[],
   retriesLeft: number,
+  attempts: CellAttempt[],
 ): Promise<EvalCellOutcome> {
   const { owner, cwd, input, abortSignal, serveBridge } = request
+  const listNestedCalls = (): void => {
+    const line = nestedCallsLine(attempts)
+    if (line !== null) annotations.push(line)
+  }
   const spawned = await this.getOrSpawn(owner, input.language, cwd, interpreter, annotations, request.ranEarlier && input.reset !== true)
-  if ('spawnError' in spawned) return refusalOutcome(spawned.spawnError, annotations)
+  if ('spawnError' in spawned) {
+    listNestedCalls()
+    return refusalOutcome(spawned.spawnError, annotations)
+  }
   const entry = spawned
+  const attempt: CellAttempt = { calls: [], reads: 0, readsFailed: 0 }
+  attempts.push(attempt)
 
   const timeoutSeconds =
     input.timeoutSeconds === 0
@@ -511,7 +522,6 @@ async function runCellOnceOf(
   let displaysDropped = 0
   let resultRepr: string | undefined
   let cellError: { name: string; value: string; traceback: string; survived?: string[]; declared?: string[] } | undefined
-  const nested: NestedCall[] = []
 
   const cellId = `cell-${entry.kernel.executionCount + 1}-${Date.now().toString(36)}`
   const code = input.code
@@ -556,14 +566,16 @@ async function runCellOnceOf(
     onBridge: frame => {
       const startedAt = Date.now()
       budget.bridgeBegin()
-      const seq = nested.length + 1
+      const seq = attempt.calls.length + 1
       const called = nestedCallName(frame)
-      if (called !== null) nested.push({ seq, name: called, ok: true, settled: false })
+      if (called !== null) attempt.calls.push({ seq, name: called, ok: true, settled: false })
+      else if (frame.kind === 'read_file') attempt.reads += 1
       void serveBridge(frame, budget)
         .then(result => {
           if (frame.kind === 'sample' && result.ok) samples.push(result.value as SampleItem)
+          if (frame.kind === 'read_file' && !result.ok) attempt.readsFailed += 1
           if (called !== null) {
-            const row = nested.find(r => r.seq === seq)
+            const row = attempt.calls.find(r => r.seq === seq)
             if (row !== undefined) {
               row.settled = true
               row.target = result.target
@@ -626,11 +638,6 @@ async function runCellOnceOf(
   wall.pause()
 
   const runtimeMs = runtime.consumed()
-  const listNestedCalls = (): void => {
-    const line = nestedCallsLine(nested)
-    if (line !== null) annotations.push(line)
-  }
-
   if (end.kind === 'kernel-exit') {
     if (interruptRequested !== null) {
       this.interruptedKernels.set(key, owner)
@@ -647,7 +654,7 @@ async function runCellOnceOf(
       annotations.push(
         `the kernel died mid-cell (${end.signal ?? `exit ${end.code}`}) — replaced and the cell retried once on a fresh kernel`,
       )
-      return this.runCellOnce(request, key, interpreter, annotations, retriesLeft - 1)
+      return this.runCellOnce(request, key, interpreter, annotations, retriesLeft - 1, attempts)
     }
     annotations.push(
       abortSignal.aborted
@@ -677,7 +684,7 @@ async function runCellOnceOf(
     annotations.push(...stateAfterFailure(input.language, cellError?.declared ?? [], cellError))
     annotations.push(...jsEnvironmentNotes(input.language, cellError))
   }
-  if (status !== 'ok' || nested.some(r => !r.ok)) listNestedCalls()
+  if (status !== 'ok' || attempts.length > 1 || attempt.calls.some(r => !r.ok)) listNestedCalls()
   return this.composeOutcome(status, stdout, stderr, displays, displaysDropped, resultRepr, cellError, annotations, runtimeMs, bridgeMs, entry, cellId, samples)
 }
 
@@ -691,17 +698,25 @@ function nestedCallName(frame: { kind: string; payload?: unknown }): string | nu
 }
 
 type NestedCall = { seq: number; name: string; target?: string; ok: boolean; settled: boolean; error?: string; code?: number }
+type CellAttempt = { calls: NestedCall[]; reads: number; readsFailed: number }
 
-function nestedCallsLine(rows: readonly NestedCall[]): string | null {
-  if (rows.length === 0) return null
+function attemptCallsWords({ calls, reads, readsFailed }: CellAttempt): string {
   const outcome = (r: NestedCall): string =>
     !r.settled ? 'cut while running' : !r.ok ? `failed (${r.error ?? 'failed'})` : typeof r.code === 'number' && r.code !== 0 ? `exit ${r.code}` : 'ok'
   const finished = (r: NestedCall): boolean => r.settled && r.ok
-  const kept = new Set([...rows.filter(finished).slice(0, 20), ...rows.filter(r => !finished(r)).slice(0, 20)])
-  const shown = rows.filter(r => kept.has(r)).map(r => `${r.seq} ${r.name}${r.target ? ` ${r.target}` : ''} ${outcome(r)}`)
-  const more = rows.length > shown.length ? ` · +${rows.length - shown.length} more` : ''
-  const failed = rows.filter(r => r.settled && !r.ok).length
-  return `nested calls (${rows.length}, ${failed} failed): ${shown.join(' · ')}${more}`
+  const kept = new Set([...calls.filter(finished).slice(0, 20), ...calls.filter(r => !finished(r)).slice(0, 20)])
+  const said = calls.filter(r => kept.has(r)).map(r => `${r.seq} ${r.name}${r.target ? ` ${r.target}` : ''} ${outcome(r)}`)
+  if (calls.length > said.length) said.push(`+${calls.length - said.length} more`)
+  if (reads > 0) said.push(`${said.length > 0 ? 'and ' : ''}${reads} read_file read${reads === 1 ? '' : 's'}${readsFailed > 0 ? `, ${readsFailed} failed` : ''}`)
+  return said.length > 0 ? said.join(' · ') : 'no call'
+}
+
+function nestedCallsLine(attempts: readonly CellAttempt[]): string | null {
+  const made = attempts.reduce((sum, attempt) => sum + attempt.calls.length + attempt.reads, 0)
+  if (made === 0) return null
+  const failed = attempts.reduce((sum, attempt) => sum + attempt.calls.filter(r => r.settled && !r.ok).length + attempt.readsFailed, 0)
+  const words = attempts.length === 1 ? attemptCallsWords(attempts[0]!) : attempts.map((attempt, at) => `${at === 0 ? 'first attempt' : 'run once more'}: ${attemptCallsWords(attempt)}`).join('; ')
+  return `nested calls (${made}, ${failed} failed): ${words}`
 }
 
 function stateAfterFailure(

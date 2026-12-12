@@ -19,6 +19,14 @@ writeFileSync(notes, `${Array.from({ length: 60 }, (_, i) => `needle on line ${i
 const grepInput = { pattern: 'needle', output_mode: 'content', path: notes }
 const grep: ToolCall = { name: 'Grep', input: grepInput }
 
+type Made = Array<{ tool: string; target: string; outcome: string; ms: number }>
+const madeIn = (home: string): Made[] =>
+  readdirSync(home, { recursive: true, encoding: 'utf8' })
+    .filter(name => name.endsWith('.jsonl'))
+    .flatMap(name => readFileSync(join(home, name), 'utf8').split('\n'))
+    .map(line => (line.includes('"bridgeTools"') ? /"made":(\[[^\]]*\])/.exec(line)?.[1] : undefined))
+    .filter((made): made is string => made !== undefined)
+    .map(made => JSON.parse(made) as Made)
 let failures = 0
 const claim = (fix: string) => (label: string, ok: boolean, detail: string | undefined): void => {
   if (!ok) failures++
@@ -190,7 +198,7 @@ try {
   }
   {
     console.log('the calls a cell made are kept')
-    const check = claim('evalCall in src/tools/eval/call.ts keeps each call a cell makes (tool, target, outcome, ms) in the result under bridgeTools.made, and nestedCallsLine in src/tools/engines/eval-kernels/kernelManager.ts lists them, each with its target, only for a cell that did not end well')
+    const check = claim('evalCall in src/tools/eval/call.ts keeps each call a cell makes (tool, target, outcome, ms) in the result under bridgeTools.made, and nestedCallsLine in src/tools/engines/eval-kernels/kernelManager.ts lists them, each with its target, and counts the reads made by read_file, only for a cell that did not end well or was run once more')
     const world = builtWorld()
     const [fine, gone, unlike] = ['fine.txt', 'gone.txt', 'unlike.txt'].map(name => join(project, name))
     const [first, second] = ['first.txt', 'second.txt'].map(name => join(project, name))
@@ -210,16 +218,15 @@ try {
     }
     check('a cell that makes two edits and ends well adds nothing to its result but its own print and the count', well !== undefined && !well.refused && well.said.startsWith('EDITED-ALL') && !well.said.includes('nested calls') && text(first) === 'new words\n' && text(second) === 'new words\n', well?.said)
     const listed = failed?.said.split('\n').find(line => line.startsWith('[note] nested calls (')) ?? ''
-    check('a cell that fails after two edits lists the two it finished, each as tool and target, and the one that failed', failed !== undefined && failed.refused && listed.startsWith('[note] nested calls (3, 1 failed): ') && listed.includes(`1 Edit ${fine} ok · 2 Edit ${gone} ok · 3 Edit ${unlike} failed (`), listed || failed?.said.slice(-600))
+    check('a cell that fails after two edits lists the two it finished, each as tool and target, and the one that failed, and counts its three reads', failed !== undefined && failed.refused && listed.startsWith('[note] nested calls (6, 1 failed): ') && listed.includes(`1 Edit ${fine} ok · 2 Edit ${gone} ok · 3 Edit ${unlike} failed (`) && failed.said.includes(' · and 3 read_file reads\n') && failed.said.includes('[Bridge tools: 6 calls.]'), listed || failed?.said.slice(-600))
     check('…and the two edits it finished are on disk', text(fine) === 'new words\n' && text(gone) === 'new words\n' && text(unlike) === 'other words\n', JSON.stringify([text(fine), text(gone), text(unlike)]))
-    const recorded = readdirSync(world.home, { recursive: true, encoding: 'utf8' }).filter(name => name.endsWith('.jsonl')).flatMap(name => readFileSync(join(world.home, name), 'utf8').split('\n').filter(line => line.includes('"bridgeTools"')))
-    const kept = recorded.map(line => /"made":(\[[^\]]*\])/.exec(line)?.[1]).filter((made): made is string => made !== undefined).map(made => JSON.parse(made) as Array<{ tool: string; target: string; outcome: string; ms: number }>)
+    const kept = madeIn(world.home)
     const ofFailed = kept.find(made => made.some(call => call.target === unlike))
     check("the session's record keeps every call of both cells with its tool, target, outcome and time, which the model is not sent", kept.length === 2 && ofFailed !== undefined && ofFailed.map(call => `${call.tool} ${call.outcome}`).join(', ') === 'Read ok, Edit ok, Read ok, Edit ok, Read ok, Edit error' && ofFailed.every(call => Number.isInteger(call.ms) && call.ms >= 0) && !(failed?.said ?? '').includes('"ms"'), JSON.stringify(kept))
   }
   {
     console.log('a cell that is cut says what it had done')
-    const check = claim('runCellOnce in src/tools/engines/eval-kernels/kernelManager.ts adds nestedCallsLine to the result of every cell that did not end well, the one whose kernel left while it was being interrupted among them')
+    const check = claim('runCellOnce in src/tools/engines/eval-kernels/kernelManager.ts adds nestedCallsLine to the result of every cell that did not end well or was run once more, the one whose kernel left while it was being interrupted among them, and the line names each run of the cell with the calls it made and the count of its reads by read_file')
     const world = builtWorld()
     const [spun, held] = ['spun.txt', 'held.txt'].map(name => join(project, name))
     for (const path of [spun, held]) writeFileSync(path, 'old words\n')
@@ -227,10 +234,34 @@ try {
     const listedIn = (said: string | undefined): string => said?.split('\n').find(line => line.startsWith('[note] nested calls (')) ?? ''
 
     const [[limit]] = await toolVerdicts([{ calls: [{ name: 'Eval', input: { language: 'js', timeoutSeconds: 1, code: editThen(spun, 'for (;;) {}') } }] }], { cwd: project, argv: ['--sovereign'], world })
-    check('a cell that makes an edit and then never yields is ended at its time limit, and its result lists the edit', limit !== undefined && limit.refused && listedIn(limit.said) === `[note] nested calls (1, 0 failed): 1 Edit ${spun} ok`, listedIn(limit?.said) || limit?.said.slice(0, 600))
+    check('a cell that makes an edit and then never yields is ended at its time limit, and its result lists the edit', limit !== undefined && limit.refused && listedIn(limit.said) === `[note] nested calls (2, 0 failed): 1 Edit ${spun} ok · and 1 read_file read`, listedIn(limit?.said) || limit?.said.slice(0, 600))
 
     const [[died]] = await toolVerdicts([{ calls: [{ name: 'Eval', input: { language: 'js', code: `{ await tool.Read(${JSON.stringify({ file_path: notes })}); process.exit(3) }` } }] }], { cwd: project, argv: ['--sovereign'], world })
-    check('a cell whose kernel leaves in the middle of it, and again when it is run once more, lists the call it made', died !== undefined && died.refused && listedIn(died.said) === '[note] nested calls (1, 0 failed): 1 Read notes.txt ok', listedIn(died?.said) || died?.said.slice(0, 600))
+    check('a cell whose kernel leaves in the middle of it, and again when it is run once more, lists the call each run made', died !== undefined && died.refused && listedIn(died.said) === '[note] nested calls (2, 0 failed): first attempt: 1 Read notes.txt ok; run once more: 1 Read notes.txt ok', listedIn(died?.said) || died?.said.slice(0, 600))
+
+    const rerun = join(project, 'rerun.txt')
+    writeFileSync(rerun, 'old words\n')
+    const editOnce = `{ const file_path = ${JSON.stringify(rerun)}; const text = await read_file(file_path); if (String(text).includes('old words')) await tool.Edit({ file_path, old_string: 'old', new_string: 'new' }); process.exit(3) }`
+    const [[differed]] = await toolVerdicts([{ calls: [{ name: 'Eval', input: { language: 'js', code: editOnce } }] }], { cwd: project, argv: ['--sovereign'], world })
+    const onDisk = readFileSync(rerun, 'utf8')
+    check(
+      'a cell that edits a file before its kernel leaves, and finds the file edited when it is run once more, says what each run did: the edit stands under the first attempt',
+      differed !== undefined && differed.refused && onDisk === 'new words\n' && listedIn(differed.said) === `[note] nested calls (3, 0 failed): first attempt: 1 Edit ${rerun} ok · and 1 read_file read; run once more: 1 read_file read`,
+      `${listedIn(differed?.said) || 'no line of nested calls'} · the file holds ${JSON.stringify(onDisk)} · the result: ${differed?.said.slice(0, 420)}`,
+    )
+    check('…and the count of its calls is the count that line gives', differed?.said.includes('[Bridge tools: 3 calls.]') === true, differed?.said.slice(-300))
+    const ofBoth = madeIn(world.home).find(made => made.some(call => call.tool === 'Edit' && call.target === rerun))
+    check("…and the session's record keeps the calls of both runs", ofBoth?.map(call => `${call.tool} ${call.outcome}`).join(', ') === 'Read ok, Edit ok, Read ok', JSON.stringify(ofBoth))
+
+    const mended = join(project, 'mended.txt')
+    writeFileSync(mended, 'old words\n')
+    const editThenLeave = `{ const file_path = ${JSON.stringify(mended)}; const text = String(await read_file(file_path)); if (text.includes('old words')) { await tool.Edit({ file_path, old_string: 'old', new_string: 'new' }); process.exit(3) } console.log('RUN-AGAIN-READ', text.trim()) }`
+    const [[ended]] = await toolVerdicts([{ calls: [{ name: 'Eval', input: { language: 'js', code: editThenLeave } }] }], { cwd: project, argv: ['--sovereign'], world })
+    check(
+      'a cell whose kernel leaves after an edit, and that ends well when it is run once more, still says what each run did',
+      ended !== undefined && !ended.refused && ended.said.startsWith('RUN-AGAIN-READ new words') && listedIn(ended.said) === `[note] nested calls (3, 0 failed): first attempt: 1 Edit ${mended} ok · and 1 read_file read; run once more: 1 read_file read`,
+      `${listedIn(ended?.said) || 'no line of nested calls'} · the result: ${ended?.said.slice(0, 420)}`,
+    )
 
     const cut = await withFixtureRunner(
       [{ kind: 'tool_use', id: 'cell-cut', name: 'Eval', input: { language: 'js', code: editThen(held, 'await new Promise(resolve => setTimeout(resolve, 30_000))') }, whenSaid: 'CUT: run it.' }],
@@ -244,7 +275,7 @@ try {
       },
       { cwd: project, argv: ['--sovereign'], world },
     )
-    check('a cell that makes an edit and is interrupted while it waits lists the edit', listedIn(cut) === `[note] nested calls (1, 0 failed): 1 Edit ${held} ok`, listedIn(cut) || cut.slice(0, 600))
+    check('a cell that makes an edit and is interrupted while it waits lists the edit', listedIn(cut) === `[note] nested calls (2, 0 failed): 1 Edit ${held} ok · and 1 read_file read`, listedIn(cut) || cut.slice(0, 600))
   }
   {
     console.log('a new kernel says it is new')

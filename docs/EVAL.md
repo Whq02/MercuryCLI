@@ -159,10 +159,15 @@ Each call a cell makes is kept with the cell's result in the session's
 record: the tool, what it was aimed at, how it ended and how long it took.
 
 - **The model** is sent the list when a cell fails, is cut, or a call in it
-  failed: a `[note] nested calls (…)` line names each call but a `read_file`
-  read, with its target and how it ended, and says which call was running
-  when a cell was cut. A cell that ends well sends its own print and the
-  count of its calls.
+  failed: a `[note] nested calls (…)` line names each call with its target
+  and how it ended, counts the reads made by `read_file`, and says which
+  call was running when a cell was cut. Its count is the count
+  `[Bridge tools: …]` gives, plus any `completion()` and `sample()` the
+  line names. When a kernel leaves in the middle of a cell, the cell is run
+  once more on a new kernel, and the line then says what each run did, under
+  `first attempt` and `run once more`, whether or not the second run ends
+  well: a call the first run made is not undone. A cell that ends well on
+  its first run sends its own print and the count of its calls.
 - **In the window** the `Eval` row stays as it is. Opened with the key that
   opens any folded row (`ctrl+o`), it lists the calls, one line each.
 - **On the `rows` stream and in the SDKs** each call is a `tool_call` row, a
