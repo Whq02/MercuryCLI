@@ -99,8 +99,8 @@ export async function driveWindow(at: WindowHome, argv: string[], steps: WindowS
 
 const EXIT_KEEPER = [
   "const { spawnSync } = require('node:child_process')",
-  'const [exitFile, ...argv] = process.argv.slice(2)',
-  "const ran = spawnSync(process.execPath, argv, { stdio: 'inherit' })",
+  'const [exitFile, program, ...argv] = process.argv.slice(2)',
+  "const ran = spawnSync(program, argv, { stdio: 'inherit' })",
   "require('node:fs').writeFileSync(exitFile, String(ran.status))",
   '',
 ].join('\n')
@@ -141,14 +141,15 @@ export function personEnv(home: string, extra: Record<string, string> = {}): Nod
   }
 }
 
-export async function driveKept(at: Place, name: string, sends: KeptSend[], opts: { argv?: string[]; env?: Record<string, string>; hostProfile?: string; total: number; budgetMs: number }): Promise<Kept> {
+export async function driveKept(at: Place, name: string, sends: KeptSend[], opts: { argv?: string[]; env?: Record<string, string>; hostProfile?: string; command?: string; total: number; budgetMs: number }): Promise<Kept> {
   const driver = captureDriverOrExit()
+  const node = resolveCaptureArgv0(nodeBinPath(), driver)
   const out = join(at.dir, `${name}-capture.json`)
   const config = join(at.dir, `${name}-config.json`)
   const keeper = join(at.dir, 'exit-keeper.cjs')
   const exitFile = join(at.dir, `${name}-exit.txt`)
   writeFileSync(keeper, EXIT_KEEPER)
-  writeFileSync(config, JSON.stringify({ argv: [resolveCaptureArgv0(nodeBinPath(), driver), keeper, exitFile, builtDist(), ...(opts.argv ?? [])], cwd: at.work, cols: 120, rows: 40, out, total: opts.total, ...(opts.hostProfile === undefined ? {} : { hostProfile: opts.hostProfile }), sends }))
+  writeFileSync(config, JSON.stringify({ argv: [node, keeper, exitFile, ...(opts.command === undefined ? [node, builtDist()] : [opts.command]), ...(opts.argv ?? [])], cwd: at.work, cols: 120, rows: 40, out, total: opts.total, ...(opts.hostProfile === undefined ? {} : { hostProfile: opts.hostProfile }), sends }))
   const ran = await new Promise<{ code: number | null; text: string }>(done => {
     const child = spawn(driver.python, [captureEngineEntry(driver, ROOT), config], { cwd: ROOT, env: personEnv(at.home, opts.env), windowsHide: true })
     let said = ''

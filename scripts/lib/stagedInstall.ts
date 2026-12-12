@@ -23,14 +23,17 @@ export type StagedInstall = {
   env: NodeJS.ProcessEnv
 }
 
-function stageBuild(dir: string): void {
-  if (!existsSync(join(DIST, 'mercury.mjs'))) throw new Error(`${join(DIST, 'mercury.mjs')} is absent: run \`bun run build.ts\` in ${TREE}, then run this proof again`)
-  const inputs = distBuildInputs(TREE)
-  if (inputs.stale) throw new Error(`${inputs.line}: build first (\`bun run build.ts\` in ${TREE}), then run this proof again`)
+function stageBuild(dir: string, built: string | undefined): void {
+  if (built === undefined) {
+    if (!existsSync(join(DIST, 'mercury.mjs'))) throw new Error(`${join(DIST, 'mercury.mjs')} is absent: run \`bun run build.ts\` in ${TREE}, then run this proof again`)
+    const inputs = distBuildInputs(TREE)
+    if (inputs.stale) throw new Error(`${inputs.line}: build first (\`bun run build.ts\` in ${TREE}), then run this proof again`)
+  }
+  const dist = built ?? DIST
   mkdirSync(dir, { recursive: true })
-  for (const name of readdirSync(DIST)) {
-    if (statSync(join(DIST, name)).isDirectory()) symlinkSync(join(DIST, name), join(dir, name))
-    else copyFileSync(join(DIST, name), join(dir, name), constants.COPYFILE_FICLONE)
+  for (const name of readdirSync(dist)) {
+    if (statSync(join(dist, name)).isDirectory()) symlinkSync(join(dist, name), join(dir, name), 'junction')
+    else copyFileSync(join(dist, name), join(dir, name), constants.COPYFILE_FICLONE)
   }
 }
 
@@ -39,8 +42,9 @@ function executable(path: string, text: string): void {
   chmodSync(path, 0o755)
 }
 
-export function stageInstall(kind: 'source' | 'release', userHome: string): StagedInstall {
-  if (process.platform === 'win32') throw new Error('stageInstall stages the POSIX source deploy and the POSIX release install; on Windows the release install is walked by hand')
+export function stageInstall(kind: 'source' | 'release', userHome: string, built?: string): StagedInstall {
+  const windows = process.platform === 'win32'
+  if (windows && kind === 'source') throw new Error('stageInstall stages the source deploy for macOS and Linux only; on Windows it stages the release install')
   const home = join(userHome, '.mercury')
   const envWith = (bin: string): NodeJS.ProcessEnv => ({
     PATH: `${bin}${delimiter}${process.env.PATH ?? '/usr/bin:/bin'}`,
@@ -57,7 +61,7 @@ export function stageInstall(kind: 'source' | 'release', userHome: string): Stag
   if (kind === 'source') {
     const runtime = join(home, 'runtime')
     const bin = join(home, 'bin')
-    stageBuild(join(runtime, 'builds', 'staged'))
+    stageBuild(join(runtime, 'builds', 'staged'), built)
     writeFileSync(join(runtime, 'builds', 'staged', 'runtime-manifest.json'), `${JSON.stringify({ schema: 1, dirty: false })}\n`)
     copyFileSync(launcher.path, join(runtime, 'builds', 'staged', 'mercury'))
     symlinkSync(join('builds', 'staged'), join(runtime, 'current'))
@@ -65,11 +69,20 @@ export function stageInstall(kind: 'source' | 'release', userHome: string): Stag
     symlinkSync(join('..', 'runtime', 'current', 'mercury'), join(bin, 'mercury'))
     return { kind, userHome, home, bin, command: join(bin, 'mercury'), bundle: join(runtime, 'current', 'mercury.mjs'), env: envWith(bin) }
   }
-  const { version } = JSON.parse(readFileSync(join(DIST, 'manifest.json'), 'utf8')) as { version: string }
+  const { version } = JSON.parse(readFileSync(join(built ?? DIST, 'manifest.json'), 'utf8')) as { version: string }
   const { engines } = JSON.parse(readFileSync(join(TREE, 'package.json'), 'utf8')) as { engines?: { node?: string } }
   const versionsDir = join(home, 'versions')
+  stageBuild(join(versionsDir, version), built)
+  if (windows) {
+    const local = join(userHome, 'AppData', 'Local')
+    const bin = join(local, 'Mercury', 'bin')
+    copyFileSync(launcher.path, join(versionsDir, version, 'mercury.exe'))
+    writeFileSync(join(versionsDir, 'current.txt'), `${version}\n`)
+    mkdirSync(bin, { recursive: true })
+    copyFileSync(launcher.path, join(bin, 'mercury.exe'))
+    return { kind, userHome, home, bin, command: join(bin, 'mercury.exe'), bundle: join(versionsDir, version, 'mercury.mjs'), env: { ...envWith(bin), USERPROFILE: userHome, LOCALAPPDATA: local } }
+  }
   const bin = join(userHome, '.local', 'bin')
-  stageBuild(join(versionsDir, version))
   if (process.platform === 'darwin') {
     executable(join(versionsDir, version, 'mercury'), posixLauncher(parseEnginesNode(engines?.node)))
     copyFileSync(launcher.path, join(versionsDir, version, 'mercury-native'))
