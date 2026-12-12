@@ -1,5 +1,6 @@
 import { formatResetTime } from '../../platform/text/format.js'
-import { anthropicWindowsRead, currentLimits, type AnthropicLimits } from './anthropic/anthropicLimits.js'
+import { anthropicWarningWithdrawn, anthropicWindowFact, currentLimits, type AnthropicLimits } from './anthropic/anthropicLimits.js'
+import type { LimitWarningFactV1 } from '../../engine/connector/types.js'
 import { openaiWindowsRead } from './openai/openaiLimitState.js'
 import { rateLimitWindowName } from './anthropic/rateLimitMessages.js'
 import { providerDisplayName } from './routeLaw.js'
@@ -9,11 +10,7 @@ import { getEngineModel } from '../catalogue/engineModel.js'
 import { FIRST_WARNING_PCT, SECOND_WARNING_PCT, usageWarningTier, type UsageWarningTier } from './usageTiers.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
-export interface ProviderLimitWarningView {
-  provider: string
-  text: string
-  key?: string
-}
+export type ProviderLimitWarningView = LimitWarningFactV1
 
 interface ProviderLimitWarningFacts {
   view: ProviderLimitWarningView
@@ -106,11 +103,12 @@ export function providerLimitWarningFacts(opts?: {
   if (view.provider !== 'anthropic') return fromMeter
   if (view.shape !== 'subscription-windows') return null
   const limits = reads?.anthropicLimits?.() ?? currentLimits
-  if (limits.isUsingOverage) return anthropicWarning(limits)
-  if (limits.status === 'rejected' && (limits.resetsAt === undefined || limits.resetsAt * 1000 > now)) return null
+  if (!limits.isUsingOverage && limits.status === 'rejected' && (limits.resetsAt === undefined || limits.resetsAt * 1000 > now)) return null
   const fromHeaders = withCarry(anthropicWarning(limits))
-  if (fromMeter === null) return fromHeaders
-  return fromHeaders !== null && fromHeaders.pct > fromMeter.pct ? fromHeaders : fromMeter
+  const warning = limits.isUsingOverage || fromMeter === null || (fromHeaders !== null && fromHeaders.pct > fromMeter.pct) ? fromHeaders : fromMeter
+  if (warning === null) return null
+  const observedAtMs = warning === fromMeter ? binding?.window.observedAtMs : anthropicWindowFact()?.observedAtMs
+  return { ...warning, view: { ...warning.view, claim: warning.windowKey, ...(observedAtMs !== undefined ? { observedAtMs } : {}) } }
 }
 
 export function providerLimitWarning(opts?: {
@@ -142,7 +140,7 @@ export function preferSessionLimitWarning(
   local: ProviderLimitWarningView | null,
 ): ProviderLimitWarningView | null {
   if (fromSession?.provider === 'openai' && openaiWindowsRead()) return local
-  if (fromSession?.provider === 'anthropic' && anthropicWindowsRead()) return local
+  if (fromSession?.provider === 'anthropic' && anthropicWarningWithdrawn(fromSession.claim, fromSession.observedAtMs)) return local
   return fromSession ?? local
 }
 

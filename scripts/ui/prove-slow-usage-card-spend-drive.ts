@@ -9,7 +9,7 @@ import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
 import { startFixtureApi } from '../lib/fixtureApi.ts'
 import { closeStandInProviders, events, json, sse, standInProvider } from '../lib/standInProvider.ts'
-import { builtDist } from '../lib/builtProduct.ts'
+import { builtDist, FIXTURE_MODEL } from '../lib/builtProduct.ts'
 import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const REPO = join(import.meta.dir, '..', '..')
@@ -101,7 +101,7 @@ async function ptyLeg(id: string, env: NodeJS.ProcessEnv, cols: number, sends: S
   const marks = new Map(captured?.marks?.map(m => [m.label, textOf(m.grid)]) ?? [])
   if (FRAMES) {
     mkdirSync(FRAMES, { recursive: true })
-    if (id === 'windows' && existsSync(out)) writeFileSync(join(FRAMES, `${id}.json`), readFileSync(out))
+    if ((id === 'windows' || id === 'relay') && existsSync(out)) writeFileSync(join(FRAMES, `${id}.json`), readFileSync(out))
     for (const [mark, text] of marks) writeFileSync(join(FRAMES, `${id}-${mark}.txt`), text + '\n')
   }
   return { result, marks }
@@ -201,6 +201,36 @@ async function usageWindows(env: NodeJS.ProcessEnv): Promise<void> {
     closeStandInProviders()
   }
 }
+
+async function runnerWindows(env: NodeJS.ProcessEnv): Promise<void> {
+  const home = join(ROOT, 'relay')
+  seedFirstRun(home, [CWD])
+  for (const name of ['.credentials.json', 'settings.json']) writeFileSync(join(home, name), readFileSync(join(HOME, name)))
+  const ask = 'sample the pools'
+  const reply = 'Pools sampled.'
+  const api = await startFixtureApi([
+    { kind: 'error', status: 500, errorType: 'api_error', message: 'Retry this fixture.', whenSaid: ask },
+    { kind: 'text', text: reply, whenSaid: ask },
+  ], { jsonForNonStream: true })
+  try {
+    const attempts = () => api.messageRequests().filter(r => r.raw.includes(ask)).length
+    const window = (utilization: number) => ({ utilization, resets_at: new Date(Date.now() + 243_000_000).toISOString() })
+    api.usage.status = 503
+    api.usage.next = () => { api.usage.mode = attempts() === 1 ? 'ok' : 'error' }
+    api.usage.payload = () => ({ five_hour: window(12), seven_day: window(34), seven_day_fable: window(43), seven_day_opus: window(92), seven_day_sonnet: window(81) })
+    const leg = await ptyLeg('relay', { ...env, HOME: home, MERCURY_CONFIG_DIR: home, MERCURY_HOME: join(home, 'home'), MERCURY_DAEMON_DIR: join(home, 'daemon'), MERCURY_HEALTH_STATE_DIR: join(home, 'health'),
+      ANTHROPIC_BASE_URL: api.url, MERCURY_ANTHROPIC_OAUTH_BASE: api.url, MERCURY_MODEL: FIXTURE_MODEL,
+    }, WIDE, [faceGate('\r'), { ...gate('? for shortcuts', `${ask}\r`), awaitPattern: 'HTTP 503' },
+      { ...gate(reply, '', 'rail'), awaitPattern: 'Fable[^\\n]*43%' },
+    ], reply)
+    const card = usageCard(leg.marks.get('rail') ?? '')
+    const reads = api.usageRequests.map(r => r.status).join()
+    check('Anthropic: only the runner read the limits, before retrying the turn', leg.result.status === 0 && attempts() === 2 && reads === '503,200', `${attempts()} attempts, reads ${reads} ${leg.result.stderr.slice(-350)}`)
+    check('the watching window shows both limits and all three weekly pools from the runner', [/^5h .*12%/m, /^7d .*34%/m, /^Fable .*43%/m, /^Opus .*92%/m, /^Sonnet .*81%/m].every(row => row.test(card)), card)
+  } finally {
+    await api.close()
+  }
+}
 let sendHeldReply = (): void => {}
 const slotMovedWhileHeld = new Promise<void>(resolve => {
   sendHeldReply = resolve
@@ -228,6 +258,7 @@ try {
   const env: NodeJS.ProcessEnv = { ...process.env, ANTHROPIC_BASE_URL: fixture.url, MERCURY_ANTHROPIC_OAUTH_BASE: fixture.url, MERCURY_DISABLE_NONESSENTIAL_TRAFFIC: '1', MERCURY_CONFIG_DIR: HOME, MERCURY_CREDENTIAL_STORE: 'file', BROWSER: '/usr/bin/true', MERCURY_DAEMON_DIR: join(HOME, 'daemon'), MERCURY_HOME: join(HOME, 'home'), MERCURY_HEALTH_STATE_DIR: join(HOME, 'health'), MERCURY_BOOT_PREFLIGHT: '0', MERCURY_LOCAL_PROBE_TARGETS: 'none', MERCURY_LIVE_GLYPHS: '0', MERCURY_LIVE_CLOCK: '0', MERCURY_CRITTER_GAZE: '0', MERCURY_CRITTER_IDLE: '0', MERCURY_CRITTER_SLEEP: '0', TERM_PROGRAM: 'vscode' }
   for (const name of WITHHELD) delete env[name]
   await usageWindows(env)
+  await runnerWindows(env)
   const heldWatch = setInterval(() => {
     const sent = fixture.messageRequests().some(request => (request.raw ?? '').includes(HELD_ASK))
     let onKey = true

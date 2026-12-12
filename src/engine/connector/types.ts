@@ -109,9 +109,12 @@ export type ModelSwitchReceiptV1 =
   | { state: 'refused'; detail: string }
 
 
-type LimitWarningFactV1 = {
+export type LimitWarningFactV1 = {
   provider: string
   text: string
+  key?: string
+  claim?: string
+  observedAtMs?: number
 }
 
 interface ContextFactsV1 extends ContextFillView {
@@ -211,12 +214,16 @@ export type AnthropicWindowFactV1 = {
   owner: string
   resetsAtMs?: number
   claim?: string
+  utilization?: number
+  onExtraUsage?: boolean
+  overageStatus?: 'allowed' | 'allowed_warning' | 'rejected'
 }
 
 type AnthropicObservedWindowV1 = {
   utilization: number
   resetsAt: number
   observedAtMs: number
+  source?: 'headers' | 'endpoint'
 }
 
 export type AnthropicObservedUsageV1 = {
@@ -225,6 +232,8 @@ export type AnthropicObservedUsageV1 = {
   fiveHour?: AnthropicObservedWindowV1
   sevenDay?: AnthropicObservedWindowV1
   sevenDayFable?: AnthropicObservedWindowV1
+  sevenDayOpus?: AnthropicObservedWindowV1
+  sevenDaySonnet?: AnthropicObservedWindowV1
 }
 
 export type OpenaiWindowFactV1 = {

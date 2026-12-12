@@ -59,6 +59,9 @@ export type SessionFactsResult = {
     limit_warning?: null | {
       provider: string
       text: string
+      key?: string
+      claim?: string
+      observedAtMs?: number
     }
     openai_observed?: {
       windowsAtMs?: number
@@ -90,6 +93,9 @@ export type SessionFactsResult = {
       owner: string
       resets_at_ms?: number
       claim?: string
+      utilization?: number
+      onExtraUsage?: boolean
+      overageStatus?: 'allowed' | 'allowed_warning' | 'rejected'
     }
     anthropicObserved?: {
       owner: string
@@ -98,16 +104,31 @@ export type SessionFactsResult = {
         utilization: number
         resetsAt: number
         observedAtMs: number
+        source?: 'headers' | 'endpoint'
       }
       sevenDay?: {
         utilization: number
         resetsAt: number
         observedAtMs: number
+        source?: 'headers' | 'endpoint'
       }
       sevenDayFable?: {
         utilization: number
         resetsAt: number
         observedAtMs: number
+        source?: 'headers' | 'endpoint'
+      }
+      sevenDayOpus?: {
+        utilization: number
+        resetsAt: number
+        observedAtMs: number
+        source?: 'headers' | 'endpoint'
+      }
+      sevenDaySonnet?: {
+        utilization: number
+        resetsAt: number
+        observedAtMs: number
+        source?: 'headers' | 'endpoint'
       }
     }
     openai_window?: {

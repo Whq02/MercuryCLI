@@ -19,6 +19,7 @@ Built and tested with Mercury 1.1.7.
 ### Added
 
 - In `session/facts`, `usage.openai_observed` and `usage.anthropicObserved` may include `windowsAtMs`, the time in milliseconds since the Unix epoch when the provider stated the set of usage windows. A stamped set with no windows means none were stated; an older runner can omit the timestamp.
+- `usage.anthropicObserved` can include `sevenDayOpus` and `sevenDaySonnet`. Each window can name its `source` (`endpoint` or `headers`). `usage.anthropic_window` can report `utilization`, `onExtraUsage` and `overageStatus`. `usage.limit_warning` can include a `key` for grouping notices and, for Anthropic, the `claim` and `observedAtMs` of the warning.
 - `code_mode` starts a run or a hosted session in code mode when the session starts in Flow or Sovereign mode (`mode='flow'` or `sovereign`); in another mode the session starts without it and a `notice` row says so (Mercury 1.1.7 and later; an older Mercury refuses the flag).
 - With Mercury 1.1.7 each call a cell makes appears as a `tool_call` row and a `tool_result` row under the Eval call (`parent_call_id` is the Eval call's `call_id`); the result row's `output` is cut to the first and last of its text around a mark when it is long, and `input` is whole.
 - `nullable: true` beside `type` in a caller's schema takes `None`, as Mercury does.

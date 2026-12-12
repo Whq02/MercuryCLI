@@ -1,9 +1,11 @@
 #!/usr/bin/env bun
+import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-const home = mkdtempSync(join(tmpdir(), 'usage-windows-'))
+const runner = process.argv[2] === '--runner'
+const home = runner ? process.env.MERCURY_CONFIG_DIR! : mkdtempSync(join(tmpdir(), 'usage-windows-'))
 const base = 'http://127.0.0.1:9'
 delete process.env.MERCURY_HOME
 for (const name of Object.keys(process.env)) if (/_API_KEY$|^ANTHROPIC_|^MERCURY_(USAGE_SEED|USAGE_POLL_MS|OAUTH_TOKEN|MOCK_LIMITS)$/.test(name)) delete process.env[name]
@@ -18,12 +20,12 @@ function check(label: string, ok: boolean, detail: unknown): void {
 }
 
 try {
-  writeFileSync(join(home, '.credentials.json'), JSON.stringify({ claudeAiOauth: { accessToken: 'fixture-only', expiresAt: Date.now() + 3600000, scopes: ['user:inference', 'user:profile'], subscriptionType: 'max' } }))
+  if (!runner) writeFileSync(join(home, '.credentials.json'), JSON.stringify({ claudeAiOauth: { accessToken: 'fixture-only', expiresAt: Date.now() + 3600000, scopes: ['user:inference', 'user:profile'], subscriptionType: 'max' } }))
   const openai = await import('../../src/models/roads/openai/openaiLimitState.ts')
   const claude = await import('../../src/models/roads/anthropic/anthropicLimits.ts')
   const { openaiObservedWindowViews, anthropicWindowViews, anthropicPoolWindowViews, usageForProvider, usageSummaryWords } = await import('../../src/models/roads/providerUsage.ts')
   const { providerLimitWarning, preferSessionLimitWarning } = await import('../../src/models/roads/limitWarning.ts')
-  const { sessionFactsFromWire } = await import('../../src/engine/connector/seatWire.ts')
+  const { sessionFactsFromWire, sessionFactsToWire } = await import('../../src/engine/connector/seatWire.ts')
   const { observedFamilyWindow } = await import('../../src/models/roads/capFailover.ts')
   const { resolveProviderUsability } = await import('../../src/models/roads/providerUsability.ts')
   const { usageAgeTail } = await import('../../src/models/roads/usageFreshness.ts')
@@ -48,6 +50,39 @@ try {
   const reads = {
     activeEntry: (provider: 'openai' | 'anthropic') => ({ id: 'sample', kind: 'subscription-oauth' as const, provider, label: 'subscription', custodian: 'openai-accounts' as const }),
     spend: () => ({ inputTokens: 0, outputTokens: 0, costUSD: 0, models: 0 }), openaiObserved: observed,
+  }
+  const endpoint = (utilization: number) => ({ utilization, resets_at: new Date(reset * 1000).toISOString() })
+  const cases = [
+    ['overage', 'claude-fable-5-2', 'extra usage spending limit'],
+    ['five_hour', 'claude-fable-5-2', 'session limit'],
+    ['seven_day_opus', 'claude-opus-4-1', 'Opus limit'],
+    ['seven_day_sonnet', 'claude-sonnet-4-5', 'Sonnet limit'],
+  ] as const
+  if (runner) {
+    const sent = cases.map(([claim, model]) => {
+      claude.resetLimitsForCredentialSwitch()
+      if (claim === 'overage' || claim === 'five_hour') {
+        claude.extractQuotaStatusFromHeaders(new Headers({
+          'anthropic-ratelimit-unified-status': claim === 'overage' ? 'rejected' : 'allowed_warning',
+          'anthropic-ratelimit-unified-representative-claim': 'five_hour',
+          'anthropic-ratelimit-unified-reset': String(reset),
+          ...(claim === 'overage' ? { 'anthropic-ratelimit-unified-overage-status': 'allowed_warning' } : {}),
+          'anthropic-ratelimit-unified-5h-utilization': claim === 'overage' ? '1' : '0.92',
+          'anthropic-ratelimit-unified-5h-reset': String(reset),
+          'anthropic-ratelimit-unified-7d-utilization': '0.3',
+          'anthropic-ratelimit-unified-7d-reset': String(reset),
+        }))
+      } else {
+        claude.foldUtilizationFromEndpoint({ five_hour: endpoint(10), seven_day: endpoint(20), [claim]: endpoint(92) }, undefined, now)
+      }
+      const session = sessionFactsFromWire({ model: { effective: model }, usage: { total_cost_usd: 0 }, skills: [], mcp: [], permission_mode: 'default', workspace: {}, queue: [] })!
+      session.usage.limitWarning = providerLimitWarning({ model, reads })
+      session.usage.anthropicWindow = claude.anthropicWindowFact()
+      session.usage.anthropicObserved = claude.anthropicObservedUsage()
+      return sessionFactsToWire(session)
+    })
+    process.stdout.write(JSON.stringify(sent))
+    process.exit(0)
   }
   const shown = () => openaiObservedWindowViews(reads).map(w => `${w.label}:${w.usedPct}`).join(',')
   const warns = () => providerLimitWarning({ model: 'gpt-6.3-astra', reads }) !== null
@@ -120,7 +155,6 @@ try {
   openai.recordOpenaiUsageResponse({ rate_limit: null }, late + 9)
   check('an explicit null rate limit states an empty set', shown() === '' && observed().windowsAtMs === late + 9, observed())
 
-  const endpoint = (utilization: number) => ({ utilization, resets_at: new Date(reset * 1000).toISOString() })
   const anthropic = () => anthropicWindowViews().map(w => `${w.key}:${Math.round(w.usedPct ?? -1)}`).join(',')
   claude.extractQuotaStatusFromHeaders(new Headers({ 'anthropic-ratelimit-unified-7d-utilization': '0.95', 'anthropic-ratelimit-unified-7d-reset': String(reset) }))
   const fact = claude.anthropicObservedUsage()
@@ -172,8 +206,17 @@ try {
   check('five minutes of reply headers leave the last scoped pools visible and stale', pools.length === 3 && pools.every(pool => pool.observedAtMs === polled && usageAgeTail(pool, later) === 'stale ↻5m') && anthropic() === '7d:10', pools)
   claude.extractQuotaStatusFromHeaders(new Headers({ 'anthropic-ratelimit-unified-7d_oi-utilization': '0.5', 'anthropic-ratelimit-unified-7d_oi-reset': String(reset) }))
   check('a Fable header refreshes that pool alone', anthropicPoolWindowViews().map(w => w.usedPct).join() === '50,30,40' && claude.anthropicObservedUsage()?.windowsAtMs === polled, claude.getRawUtilization())
+  const mixed = claude.anthropicObservedUsage()
   claude.foldUtilizationFromEndpoint({ seven_day: endpoint(12) }, undefined, Date.now() + 1)
   check('the next endpoint reading can withdraw all scoped pools', anthropicPoolWindowViews().length === 0 && anthropic() === '7d:12', claude.getRawUtilization())
+  const withdrawn = claude.anthropicObservedUsage()
+  claude.resetLimitsForCredentialSwitch()
+  claude.adoptAnthropicObservedUsage(mixed)
+  const adopted = anthropicPoolWindowViews()
+  check('one relayed set keeps a Fable reply beside the older Opus and Sonnet endpoint figures', adopted.map(w => `${w.source}:${w.usedPct}`).join() === 'headers:50,endpoint:30,endpoint:40' && adopted.slice(1).every(w => w.observedAtMs === polled), adopted)
+  claude.adoptAnthropicObservedUsage(withdrawn)
+  claude.adoptAnthropicObservedUsage(mixed)
+  check('a full reading from the runner also withdraws the pools, even on a delayed replay', anthropicPoolWindowViews().length === 0 && anthropic() === '7d:12', claude.getRawUtilization())
 
   claude.resetLimitsForCredentialSwitch()
   const sentAt = Date.now()
@@ -187,6 +230,67 @@ try {
   claude.extractQuotaStatusFromHeaders(new Headers({ 'anthropic-ratelimit-unified-5h-utilization': '0.05', 'anthropic-ratelimit-unified-5h-reset': String(reset) }), sentAt + 1)
   claude.statusListeners.delete(note)
   check('a reply about five hours alone cannot clear the weekly warning', notices.join() === 'allowed_warning' && claude.currentLimits.rateLimitType === 'seven_day', notices)
+
+  const sent = JSON.parse(execFileSync(process.execPath, [process.argv[1]!, '--runner'], { encoding: 'utf8', timeout: 30_000 })) as unknown[]
+  for (const [i, [claim, model, label]] of cases.entries()) {
+    const usage = sessionFactsFromWire(sent[i])!.usage
+    const session = usage.limitWarning
+    const adopt = (): void => {
+      claude.adoptAnthropicWindowFact(usage.anthropicWindow)
+      claude.adoptAnthropicObservedUsage(usage.anthropicObserved)
+    }
+    const local = () => providerLimitWarning({ model, reads: { ...reads, anthropicLimits: () => claude.currentLimits } })
+    const visible = () => preferSessionLimitWarning(session, local())
+    claude.resetLimitsForCredentialSwitch()
+    adopt()
+    check(`${label}: the window shows the runner's warning`, !!session?.text.includes(label) && visible()?.text === session.text, { session, shown: visible() })
+    check(`${label}: the same warning is computed from the relayed reading`, !!session && local()?.text === session.text, { session, local: local() })
+    const source = claim === 'overage' || claim === 'five_hour' ? 'headers' : 'endpoint'
+    const rows = [...anthropicWindowViews(), ...anthropicPoolWindowViews()]
+    check(`${label}: the window keeps the ${source} source of each figure`, rows.length === (source === 'headers' ? 2 : 3) && rows.every(w => w.source === source), rows)
+    const later = Date.now() + 1000
+    claude.adoptAnthropicObservedUsage({ owner, windowsAtMs: later })
+    check(`${label}: a full reading adopted from the runner is not the window's own`, !!session && preferSessionLimitWarning(session, null)?.text === session.text, session)
+    const other = { seven_day: endpoint(15) }
+    claude.foldUtilizationFromEndpoint(other, undefined, later)
+    check(`${label}: the window's own omission counts even in the same millisecond as the adopted set`, visible() === null, visible())
+    claude.resetLimitsForCredentialSwitch()
+    claude.foldUtilizationFromEndpoint(other, undefined, now - 1000)
+    adopt()
+    check(`${label}: an older local reading leaves the runner's warning standing`, !!session && preferSessionLimitWarning(session, null)?.text === session.text, session)
+    const confirms = claim === 'overage' ? { extra_usage: { is_enabled: true } } : { [claim]: { utilization: null, resets_at: null } }
+    claude.foldUtilizationFromEndpoint(confirms, undefined, later)
+    check(`${label}: a newer local reading that states the claim keeps the warning`, !!session && visible()?.text === session.text, visible())
+    notices.length = 0
+    claude.statusListeners.add(note)
+    let changes = 0
+    const unsubscribe = claude.subscribeUsageRecord(() => { changes++ })
+    claude.foldUtilizationFromEndpoint(other, undefined, later + 1)
+    claude.foldUtilizationFromEndpoint(other, undefined, later + 1)
+    adopt()
+    unsubscribe()
+    claude.statusListeners.delete(note)
+    check(`${label}: a newer local omission retires the warning once, including on replay`, visible() === null && changes === 1 && (claim !== 'five_hour' || notices.join() === 'allowed'), { shown: visible(), changes, notices })
+    claude.foldUtilizationFromEndpoint(confirms, undefined, later + 2)
+    check(`${label}: stating the claim again does not revive an earlier warning`, visible() === null, visible())
+    claude.resetLimitsForCredentialSwitch()
+    claude.foldUtilizationFromEndpoint(other, undefined, later + 1)
+    adopt()
+    check(`${label}: a delayed warning cannot overtake a newer local omission`, visible() === null, visible())
+  }
+
+  for (const status of ['allowed', 'rejected'] as const) {
+    claude.resetLimitsForCredentialSwitch()
+    claude.extractQuotaStatusFromHeaders(new Headers({ 'anthropic-ratelimit-unified-status': 'rejected', 'anthropic-ratelimit-unified-overage-status': status }))
+    const verdict = claude.anthropicWindowFact()
+    claude.resetLimitsForCredentialSwitch()
+    claude.adoptAnthropicWindowFact(verdict)
+    check(`the runner reports extra usage ${status} and whether it is in use`, claude.currentLimits.overageStatus === status && claude.currentLimits.isUsingOverage === (status === 'allowed'), claude.currentLimits)
+  }
+  claude.resetLimitsForCredentialSwitch()
+  claude.adoptAnthropicWindowFact({ owner, status: 'rejected', onExtraUsage: true, observedAtMs: now })
+  check('an older runner can report using extra usage without stating its status', claude.currentLimits.isUsingOverage && claude.currentLimits.overageStatus === undefined, claude.currentLimits)
+
   const { fetchKimiManagedUsage, kimiObservedManagedUsage } = await import('../../src/models/roads/moonshot/moonshotUsageState.ts')
   const response = (body: unknown): typeof fetch => Object.assign(async () => Response.json(body), { preconnect: fetch.preconnect })
   const kimi = (limits: unknown[]) => fetchKimiManagedUsage('fixture', 'global', { fetchImpl: response({ limits }) })
@@ -209,7 +313,7 @@ try {
   const malformed = await sample('invalid')
   check('a malformed Meta payload does not clear the last reading', malformed.join() === '6', malformed)
 } finally {
-  rmSync(home, { recursive: true, force: true })
+  if (!runner) rmSync(home, { recursive: true, force: true })
 }
 console.log(`usage windows: ${checks} checks, ${failed} failed`)
 process.exitCode = failed === 0 ? 0 : 1

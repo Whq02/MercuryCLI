@@ -5,7 +5,7 @@ import { logError } from '../../../platform/logs/errorLog.js'
 import { anthropicRefusalFactsOf, classifyAnthropicRefusal } from '../anthropicRefusal.js'
 import { accountIdentityShown } from '../../wallet/identityWords.js'
 import type { UsageFeed } from '../usageFreshness.js'
-import type { AnthropicObservedUsageV1 } from '../../../engine/connector/types.js'
+import type { AnthropicObservedUsageV1, AnthropicWindowFactV1 } from '../../../engine/connector/types.js'
 import { providerAskedWaitMs, providerWaitIsWindow } from '../../../engine/requests/recoveryBudget.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { isOneOf } from '../../../platform/primitives/isOneOf.js'
@@ -101,7 +101,15 @@ export function weeklyPoolClaimForModel(model: string): WeeklyPoolClaim | undefi
 
 let rawUtilization: RawUtilization = {}
 let windowsAtMs: number | undefined
-const WINDOW_CLAIMS = ['five_hour', 'seven_day', ...WEEKLY_POOL_CLAIMS] as const
+const WINDOW_FIELDS = {
+  five_hour: 'fiveHour',
+  seven_day: 'sevenDay',
+  seven_day_fable: 'sevenDayFable',
+  seven_day_opus: 'sevenDayOpus',
+  seven_day_sonnet: 'sevenDaySonnet',
+} as const satisfies Record<keyof RawUtilization, keyof AnthropicObservedUsageV1>
+const WINDOW_CLAIMS = Object.keys(WINDOW_FIELDS) as (keyof RawUtilization)[]
+const localOmissions = new Map<string, number>()
 
 let usageRecordVersion = 0
 const usageRecordListeners = new Set<() => void>()
@@ -190,11 +198,11 @@ function recomputeRawUtilization(headers: Headers): RawUtilization | undefined {
 
 const SEED_DEFAULT_TTL_SECONDS = 2820
 
-function mergeUsageWindows(stated: RawUtilization, fullAtMs?: number, keys: readonly (keyof RawUtilization)[] = WINDOW_CLAIMS): boolean {
+function mergeUsageWindows(stated: RawUtilization, fullAtMs?: number): boolean {
   const previous = windowsAtMs ?? -Infinity
   const next = { ...rawUtilization }
   let moved = fullAtMs !== undefined && fullAtMs > previous
-  for (const key of keys) {
+  for (const key of WINDOW_CLAIMS) {
     const incoming = stated[key]
     const at = incoming?.observedAtMs ?? fullAtMs
     if (at === undefined || at <= Math.max(previous, next[key]?.observedAtMs ?? -Infinity)) continue
@@ -210,6 +218,22 @@ function mergeUsageWindows(stated: RawUtilization, fullAtMs?: number, keys: read
 
 export function anthropicWindowsRead(): boolean {
   return observedOwner === resolveOwner() && (windowsAtMs !== undefined || Object.keys(rawUtilization).length > 0)
+}
+
+export function anthropicWarningWithdrawn(claim: string | undefined, observedAtMs: number | undefined): boolean {
+  if (claim === undefined || observedAtMs === undefined) return false
+  const omittedAtMs = localOmissions.get(claim)
+  return omittedAtMs !== undefined && omittedAtMs > observedAtMs && observedOwner === resolveOwner()
+}
+
+function remainingVerdict(limits: AnthropicLimits, at: number): AnthropicLimits {
+  if (limits.isUsingOverage) {
+    if (limits.overageStatus !== 'allowed_warning' || !anthropicWarningWithdrawn('overage', at)) return limits
+    const next = { ...limits }
+    delete next.overageStatus
+    return next
+  }
+  return limits.status === 'allowed_warning' && anthropicWarningWithdrawn(limits.rateLimitType, at) ? { ...DEFAULT_LIMITS } : limits
 }
 
 export type AnthropicMoney = { amount: number; currency: string; exponent: number }
@@ -368,7 +392,8 @@ export function foldUtilizationFromEndpoint(
   observedAtMs: number = Date.now(),
 ): void {
   if (issuedEpoch !== undefined && issuedEpoch !== usageCredentialEpoch) return
-  if (!u || typeof u !== 'object' || Array.isArray(u) || !Number.isFinite(observedAtMs) || observedAtMs <= (windowsAtMs ?? -Infinity)) return
+  if (!u || typeof u !== 'object' || Array.isArray(u) || !Number.isFinite(observedAtMs)) return
+  if (endpointExtraUsage !== null && observedAtMs <= endpointExtraUsage.observedAtMs) return
   const next: RawUtilization = {}
   const stamp = (w: RawWindow): RawWindow => ({ ...w, source: 'endpoint', observedAtMs })
   const fiveHour = normalizeEndpointWindow(u.five_hour)
@@ -382,13 +407,17 @@ export function foldUtilizationFromEndpoint(
   }
   if (WINDOW_CLAIMS.some(key => u[key] != null && !next[key] && !(u[key].utilization === null && u[key].resets_at === null))) return
   mergeUsageWindows(next, observedAtMs)
-  const claim = currentLimits.rateLimitType
-  if (currentLimits.status === 'allowed_warning' && !currentLimits.isUsingOverage && claim && claim !== 'overage' && !next[claim] && !u[claim] && observedAtMs > (verdictObservedAtMs ?? 0)) {
-    stampVerdictOwner(observedAtMs)
-    emitStatusChange({ ...DEFAULT_LIMITS })
-  }
   endpointExtraUsage = decodeAnthropicExtraUsage(u, observedAtMs)
   observedOwner = resolveOwner()
+  for (const key of WINDOW_CLAIMS) {
+    if (!next[key] && !u[key]) localOmissions.set(key, observedAtMs)
+  }
+  if (!endpointExtraUsage.stated) localOmissions.set('overage', observedAtMs)
+  const remaining = remainingVerdict(currentLimits, verdictObservedAtMs ?? 0)
+  if (remaining !== currentLimits) {
+    if (!currentLimits.isUsingOverage) stampVerdictOwner(observedAtMs)
+    emitStatusChange(remaining)
+  }
   noteUsageRecordChanged()
 }
 
@@ -571,14 +600,7 @@ export function clearAnthropicUsageLimit(startedAtMs: number = Date.now()): void
   emitStatusChange({ ...currentLimits, status: 'allowed', resetsAt: undefined })
 }
 
-export type AnthropicWindowFact = {
-  status: QuotaStatus
-  observedAtMs: number
-  owner: string
-  resetsAtMs?: number
-  claim?: RateLimitType
-  onExtraUsage?: boolean
-}
+export type AnthropicWindowFact = AnthropicWindowFactV1 & { claim?: RateLimitType }
 
 export function anthropicWindowFact(): AnthropicWindowFact | undefined {
   if (!windowObserved || verdictOwner === null || verdictObservedAtMs === null || !verdictOwnerStands()) return undefined
@@ -589,7 +611,9 @@ export function anthropicWindowFact(): AnthropicWindowFact | undefined {
     owner: verdictOwner,
     ...(resetsAtMs !== undefined ? { resetsAtMs } : {}),
     ...(currentLimits.rateLimitType !== undefined ? { claim: currentLimits.rateLimitType } : {}),
+    ...(currentLimits.utilization !== undefined ? { utilization: currentLimits.utilization } : {}),
     ...(currentLimits.isUsingOverage ? { onExtraUsage: true } : {}),
+    ...(currentLimits.overageStatus !== undefined ? { overageStatus: currentLimits.overageStatus } : {}),
   }
 }
 
@@ -602,40 +626,34 @@ export function anthropicWindowClosedUntil(fact: { status: string; observedAtMs:
 
 export function adoptAnthropicWindowFact(fact: unknown): boolean {
   if (typeof fact !== 'object' || fact === null || Array.isArray(fact)) return false
-  const f = fact as Partial<AnthropicWindowFact>
+  const f = fact as Partial<AnthropicWindowFactV1>
   if (f.status !== 'allowed' && f.status !== 'allowed_warning' && f.status !== 'rejected') return false
   if (typeof f.observedAtMs !== 'number' || !Number.isFinite(f.observedAtMs) || f.observedAtMs <= 0) return false
   if (typeof f.owner !== 'string' || f.owner === '' || f.owner === 'none') return false
   if (f.owner !== resolveOwner()) return false
   if (verdictObservedAtMs !== null && f.observedAtMs <= verdictObservedAtMs) return false
   const resetsAtMs = typeof f.resetsAtMs === 'number' && Number.isFinite(f.resetsAtMs) && f.resetsAtMs > 0 ? f.resetsAtMs : undefined
-  const onExtraUsage = f.status === 'rejected' && (fact as { onExtraUsage?: unknown }).onExtraUsage === true
+  if (f.overageStatus !== undefined && !isOneOf(['allowed', 'allowed_warning', 'rejected'], f.overageStatus)) return false
+  if (f.utilization !== undefined && (!Number.isFinite(f.utilization) || f.utilization < 0)) return false
   const next: AnthropicLimits = {
     status: f.status,
     unifiedRateLimitFallbackAvailable: false,
     resetsAt: resetsAtMs !== undefined ? resetsAtMs / 1000 : undefined,
-    isUsingOverage: onExtraUsage,
-    ...(onExtraUsage ? { overageStatus: 'allowed' as const } : {}),
+    isUsingOverage: f.onExtraUsage === true,
+    ...(f.overageStatus !== undefined ? { overageStatus: f.overageStatus } : {}),
+    ...(f.utilization !== undefined ? { utilization: f.utilization } : {}),
   }
-  const claim = (fact as { claim?: unknown }).claim
-  if (typeof claim === 'string' && claim !== '') next.rateLimitType = rateLimitTypeOfClaim(claim)
+  if (typeof f.claim === 'string' && f.claim !== '') next.rateLimitType = rateLimitTypeOfClaim(f.claim)
   windowObserved = true
   verdictOwner = f.owner
   verdictObservedAtMs = f.observedAtMs
   logForDebugging(`[limits] window observed · ${next.status} · owner ${verdictOwner} · relayed from the session's runner`)
-  if (!limitsEqual(next, currentLimits)) {
-    emitStatusChange(next)
-  }
+  const remaining = remainingVerdict(next, f.observedAtMs)
+  if (!limitsEqual(remaining, currentLimits)) emitStatusChange(remaining)
   return true
 }
 
-const OBSERVED_WINDOW_KEYS = [
-  ['fiveHour', 'five_hour'],
-  ['sevenDay', 'seven_day'],
-  ['sevenDayFable', 'seven_day_fable'],
-] as const
-
-function observedWindowOf(window: unknown): { utilization: number; resetsAt: number; observedAtMs: number } | undefined {
+function observedWindowOf(window: unknown): RawWindow | undefined {
   if (typeof window !== 'object' || window === null) return undefined
   const w = window as Record<string, unknown>
   const utilization = w.utilization
@@ -644,17 +662,22 @@ function observedWindowOf(window: unknown): { utilization: number; resetsAt: num
   if (typeof utilization !== 'number' || !Number.isFinite(utilization) || utilization < 0) return undefined
   if (typeof resetsAt !== 'number' || !Number.isFinite(resetsAt) || resetsAt < 0) return undefined
   if (typeof observedAtMs !== 'number' || !Number.isFinite(observedAtMs) || observedAtMs <= 0) return undefined
-  return { utilization, resetsAt, observedAtMs }
+  const source = w.source
+  if (source !== undefined && source !== 'headers' && source !== 'endpoint') return undefined
+  return { utilization, resets_at: resetsAt, observedAtMs, ...(source !== undefined ? { source } : {}) }
 }
 
 export function anthropicObservedUsage(): AnthropicObservedUsageV1 | undefined {
   if (observedOwner === null || observedOwner !== resolveOwner()) return undefined
   const fact: AnthropicObservedUsageV1 = { owner: observedOwner, ...(windowsAtMs !== undefined ? { windowsAtMs } : {}) }
   let stated = windowsAtMs !== undefined
-  for (const [field, key] of OBSERVED_WINDOW_KEYS) {
+  for (const key of WINDOW_CLAIMS) {
     const window = rawUtilization[key]
     if (window?.observedAtMs === undefined) continue
-    fact[field] = { utilization: window.utilization, resetsAt: window.resets_at, observedAtMs: window.observedAtMs }
+    fact[WINDOW_FIELDS[key]] = {
+      utilization: window.utilization, resetsAt: window.resets_at, observedAtMs: window.observedAtMs,
+      ...(window.source === 'headers' || window.source === 'endpoint' ? { source: window.source } : {}),
+    }
     stated = true
   }
   return stated ? fact : undefined
@@ -668,15 +691,14 @@ export function adoptAnthropicObservedUsage(fact: unknown): boolean {
   const stamp = f.windowsAtMs
   if (stamp !== undefined && (!Number.isFinite(stamp) || stamp <= 0)) return false
   const next: RawUtilization = {}
-  for (const [field, key] of OBSERVED_WINDOW_KEYS) {
-    const window = observedWindowOf(f[field])
-    if (window === undefined) {
-      if (f[field] !== undefined) return false
-      continue
-    }
-    next[key] = { utilization: window.utilization, resets_at: window.resetsAt, source: 'headers', observedAtMs: window.observedAtMs }
+  for (const key of WINDOW_CLAIMS) {
+    const raw = f[WINDOW_FIELDS[key]]
+    if (raw === undefined) continue
+    const window = observedWindowOf(raw)
+    if (window === undefined) return false
+    next[key] = window
   }
-  if (!mergeUsageWindows(next, stamp, OBSERVED_WINDOW_KEYS.map(([, key]) => key))) return false
+  if (!mergeUsageWindows(next, stamp)) return false
   observedOwner = f.owner
   logForDebugging(`[limits] window usage adopted from the session's runner · owner ${f.owner}`)
   noteUsageRecordChanged()
@@ -686,6 +708,7 @@ export function adoptAnthropicObservedUsage(fact: unknown): boolean {
 function handleGateClosed(): void {
   logForDebugging(`[limits] gate closed · the subscriber gate read false · the window record clears (${windowObserved ? `it was observed · owner ${verdictOwner}` : 'it was unobserved'})`)
   usageCredentialEpoch++
+  localOmissions.clear()
   windowsAtMs = undefined
   rawUtilization = {}
   endpointExtraUsage = null
@@ -749,6 +772,7 @@ export function extractQuotaStatusFromError(error: unknown): void {
 
 export function resetLimitsForCredentialSwitch(): void {
   usageCredentialEpoch++
+  localOmissions.clear()
   windowsAtMs = undefined
   rawUtilization = {}
   observedOwner = null
