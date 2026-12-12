@@ -112,6 +112,9 @@ export function lowerAnchorPatch(parse: AnchorPatchParse, owner: OwnerKey): Lowe
   const cutContents = new Map<string, { content: string; fromPath: string }>()
 
   for (const group of groups) {
+    if (group.ops.filter(op => op.kind === 'move-to' || op.kind === 'delete-file').length > 1) {
+      return { ok: false, code: 'file-op-conflict', message: `${group.path}: use one move-to or delete-file across all sections of the file` }
+    }
     const read = readNormalized(group.absPath)
     if ('error' in read) {
       return { ok: false, code: 'bad-target', message: `${group.path}: unreadable — ${read.error}` }

@@ -355,5 +355,19 @@ const header = (path: string, read: ToolVerdict) => `file ${path} ${member(path,
   check('a block follows the same numbered rows as Read', !!replaced?.said.includes('lines 1-2') && disk(separate) === 'f()\ng()', replaced?.said)
 }
 
+{
+  const old = file('old.txt', 'a')
+  const twice = file('twice.txt', 'b')
+  const [, results] = await toolVerdicts([
+    { calls: [load, read(old), read(twice)] },
+    { calls: rounds => [old, twice].map((path, i) => {
+      const section = header(path, rounds[0]![i + 1]!)
+      const first = i === 0 ? 'delete-file' : `move-to ${path}.other`
+      return patch(`${section}\n${first}\n${section}\nmove-to ${path}.new`)
+    }) },
+  ], patchSettings)
+  check('all patch sections for one file share a single file operation', !!results?.every(answer => answer.said.includes('file-op-conflict')) && disk(old) === 'a' && disk(twice) === 'b', results?.map(answer => answer.said).join(' '))
+}
+
 console.log(`text edits: ${failures} failed`)
 process.exit(failures ? 1 : 0)
