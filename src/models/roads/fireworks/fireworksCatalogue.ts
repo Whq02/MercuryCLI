@@ -1,3 +1,4 @@
+import { catalogueState, checkCatalogueRows } from '../catalogueBody.js'
 import { compatRoadCatalogue, fetchRoadModelsBody, type CompatRoadSnapshot } from '../openaicompat/compatRoadCatalogue.js'
 import { fireworksApiBase, resolveFireworksApiKey } from './fireworksAccounts.js'
 import { FIREWORKS_DISPLAY_PINS, FIREWORKS_OBSERVED_AT, isFireworksTextModelId, fireworksDisplayName, fireworksDisplayPin, fireworksWireId, fireworksQualifiedId } from '../../facts/pins/fireworksPins.js'
@@ -44,6 +45,7 @@ export async function fetchFireworksLiveModels(opts: { baseUrl: string; key: str
     return index === -1 ? FIREWORKS_DISPLAY_PINS.length : index
   }
   models.sort((a, b) => pinRank(a.id) - pinRank(b.id) || b.created - a.created || a.id.localeCompare(b.id))
+  checkCatalogueRows('fireworks', parsed?.data, models)
   return { models, otherLines, fetchedAtMs: Date.now() }
 }
 
@@ -76,8 +78,9 @@ function fireworksPinRows(): FireworksCatalogueRow[] {
 
 export function fireworksCatalogueRows(env: NodeJS.ProcessEnv = hostEnv()): { rows: FireworksCatalogueRow[]; source: FireworksCatalogueSource } {
   const snapshot = getCachedFireworksCatalogue(env)
-  if (!snapshot) return { rows: [], source: { kind: 'unread' } }
-  if (snapshot.models.length === 0) return !snapshot.lastError?.includes('refused the credential') && (snapshot.fetchedAtMs > 0 || Boolean(snapshot.lastError)) ? { rows: fireworksPinRows(), source: { kind: 'pins' } } : { rows: [], source: { kind: 'unread' } }
+  const state = catalogueState(snapshot)
+  if (!snapshot || state === 'unread') return { rows: [], source: { kind: 'unread' } }
+  if (state === 'pins') return { rows: fireworksPinRows(), source: { kind: 'pins' } }
   const rows = snapshot.models.map(model => {
     const pin = fireworksDisplayPin(model.id)
     return { id: fireworksQualifiedId(model.id), displayName: fireworksDisplayName(model.id), observedAt: (pin ? pin.observedAt ?? FIREWORKS_OBSERVED_AT : undefined) ?? new Date(snapshot.fetchedAtMs).toISOString().slice(0, 10),

@@ -4,7 +4,7 @@ import { credentialFingerprint } from '../../sign-in/account-ledger/credentialId
 import { fetchWithProviderDeadline } from '../fetchDeadline.js'
 import { bumpCatalogueEpoch } from '../catalogueEpoch.js'
 import { catalogueTrafficVerdict } from '../catalogueGate.js'
-import { catalogueBodyJson, modelsEndpointUnreachable, quietBodyJson, serviceWordsOf, wordsNameTheKey, type ServiceWords } from '../catalogueBody.js'
+import { catalogueState, checkCatalogueRows, catalogueBodyJson, modelsEndpointUnreachable, quietBodyJson, serviceWordsOf, wordsNameTheKey, type ServiceWords } from '../catalogueBody.js'
 import { resolveZaiDispatch, type ZaiDispatch } from './zaiAccounts.js'
 import { zaiApiBase, type ZaiApiPlan } from './zaiClient.js'
 import { rememberZaiKeyPlan, type ZaiKeyPlanWord } from './zaiKeyPlan.js'
@@ -94,7 +94,7 @@ async function fetchZaiLiveModels(opts: {
     taken.add(model.id.toLowerCase())
     models.push(model)
   }
-  if (parsed.data.length > 0 && models.length === 0) throw new Error('the models endpoint answered a non-catalogue view (no listed row carries a model id)')
+  checkCatalogueRows('zai', parsed?.data, models)
   return { models, fetchedAtMs: Date.now() }
 }
 
@@ -249,7 +249,8 @@ function floorRows(): ZaiCatalogueRow[] {
 
 export function zaiCatalogueRows(env: NodeJS.ProcessEnv = hostEnv()): { rows: ZaiCatalogueRow[]; source: ZaiCatalogueSource } {
   const snapshot = getCachedZaiCatalogue(env)
-  if (!snapshot || snapshot.models.length === 0) {
+  const state = catalogueState(snapshot)
+  if (!snapshot || state === 'pins' || state === 'unread') {
     const rows = floorRows()
     return { rows, source: { kind: 'pin', observedAt: rows[0]?.observedAt ?? '' } }
   }

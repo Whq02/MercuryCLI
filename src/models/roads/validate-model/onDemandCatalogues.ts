@@ -1,3 +1,4 @@
+import { catalogueState, EMPTY_CATALOGUE } from '../catalogueBody.js'
 import type { ValidateModelResult } from './result.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
@@ -78,14 +79,14 @@ export async function validateMinimaxModel(trimmed: string): Promise<ValidateMod
   const { readCatalogueIfPending } = await import('../catalogueOnDemand.js')
   await readCatalogueIfPending('minimax')
   const { getCachedMinimaxCatalogue, minimaxListedModel, newestMinimaxModel } = await import('../minimax/minimaxCatalogue.js')
-  const { isMinimaxTextModelId, minimaxDisplayPin } = await import('../../facts/pins/minimaxPins.js')
+  const { isMinimaxTextModelId } = await import('../../facts/pins/minimaxPins.js')
   const snapshot = getCachedMinimaxCatalogue()
+  if (catalogueState(snapshot) === 'empty') return { valid: false, error: EMPTY_CATALOGUE }
   const id = trimmed.toLowerCase()
   if (snapshot?.lastError?.includes('refused the credential')) return { valid: false, error: `${snapshot.lastError} — /logins minimax replaces the key.` }
   if (id === 'minimax') return newestMinimaxModel() ? { valid: true } : { valid: false, error: "MiniMax's live list has not served a text model for 'minimax' yet — /model refreshes it." }
   if (!isMinimaxTextModelId(id)) return { valid: false, error: 'This MiniMax model is not on the text road; the video, speech, music and image lines are not supported here.' }
   if (snapshot?.models.length && !minimaxListedModel(snapshot, id)) return { valid: false, error: `Model "${trimmed}" is not listed by the MiniMax account's live catalogue.` }
-  if (snapshot && snapshot.fetchedAtMs > 0 && snapshot.models.length === 0 && !minimaxDisplayPin(id)) return { valid: false, error: `Model "${trimmed}" is not listed by the MiniMax account's live catalogue.` }
   return { valid: true }
 }
 
@@ -112,16 +113,16 @@ export async function validateQwenModel(trimmed: string): Promise<ValidateModelR
 export async function validateTogetherModel(trimmed: string): Promise<ValidateModelResult> {
   const { resolveTogetherAccount } = await import('../together/togetherAccounts.js')
   if (!resolveTogetherAccount()) return { valid: false, error: 'Together AI is unavailable — no API key (/logins together, or set TOGETHER_API_KEY).' }
-  const { togetherDisplayPin, togetherWireId } = await import('../../facts/pins/togetherPins.js')
+  const { togetherWireId } = await import('../../facts/pins/togetherPins.js')
   const wire = togetherWireId(trimmed)
   if (wire === '') return { valid: false, error: `'${trimmed}' names no model inside the together/ namespace — /model lists the live Together AI rows.` }
   const { readCatalogueIfPending } = await import('../catalogueOnDemand.js')
   await readCatalogueIfPending('together')
   const { getCachedTogetherCatalogue, cachedLiveIds } = await import('../together/togetherCatalogue.js')
   const snapshot = getCachedTogetherCatalogue()
+  if (catalogueState(snapshot) === 'empty') return { valid: false, error: EMPTY_CATALOGUE }
   if (snapshot?.lastError?.includes('refused the credential')) return { valid: false, error: `${snapshot.lastError} — /logins together replaces the key.` }
   if (snapshot?.models.length && !cachedLiveIds().has(wire.toLowerCase())) return { valid: false, error: `Model "${trimmed}" is not listed by the Together AI chat catalogue.` }
-  if (snapshot && snapshot.fetchedAtMs > 0 && snapshot.models.length === 0 && !togetherDisplayPin(wire)) return { valid: false, error: `Model "${trimmed}" is not listed by the Together AI chat catalogue.` }
   return { valid: true }
 }
 
@@ -131,14 +132,14 @@ export async function validateCohereModel(trimmed: string): Promise<ValidateMode
   const { readCatalogueIfPending } = await import('../catalogueOnDemand.js')
   await readCatalogueIfPending('cohere')
   const { getCachedCohereCatalogue, cohereListedModel, newestCohereModel } = await import('../cohere/cohereCatalogue.js')
-  const { cohereDisplayPin, isCohereChatModelId } = await import('../../facts/pins/coherePins.js')
+  const { isCohereChatModelId } = await import('../../facts/pins/coherePins.js')
   const snapshot = getCachedCohereCatalogue()
+  if (catalogueState(snapshot) === 'empty') return { valid: false, error: EMPTY_CATALOGUE }
   const id = trimmed.toLowerCase()
   if (snapshot?.lastError?.includes('refused the credential')) return { valid: false, error: `${snapshot.lastError} — /logins cohere replaces the key.` }
   if (id === 'cohere') return newestCohereModel() ? { valid: true } : { valid: false, error: "Cohere's live list has not served a chat model for 'cohere' yet — /model refreshes it." }
   if (!isCohereChatModelId(id)) return { valid: false, error: 'This Cohere model is not on the chat-completions road.' }
   if (snapshot?.models.length && !cohereListedModel(snapshot, id)) return { valid: false, error: `Model "${trimmed}" is not listed by the Cohere account's live catalogue.` }
-  if (snapshot && snapshot.fetchedAtMs > 0 && snapshot.models.length === 0 && !cohereDisplayPin(id)) return { valid: false, error: `Model "${trimmed}" is not listed by the Cohere account's live catalogue.` }
   return { valid: true }
 }
 
@@ -152,6 +153,7 @@ export async function validateGroqModel(trimmed: string): Promise<ValidateModelR
   await readCatalogueIfPending('groq')
   const { getCachedGroqCatalogue, groqListedModel } = await import('../groq/groqCatalogue.js')
   const snapshot = getCachedGroqCatalogue()
+  if (catalogueState(snapshot) === 'empty') return { valid: false, error: EMPTY_CATALOGUE }
   if (snapshot?.lastError?.includes('refused the credential')) return { valid: false, error: snapshot.lastError + ' — /logins groq replaces the key.' }
   if (snapshot?.models.length ? !groqListedModel(snapshot, wire) : !groqUnlistedPin(wire)) return { valid: false, error: 'Model "' + trimmed + '" is not listed by the available Groq text catalogue.' }
   return { valid: true }
@@ -179,6 +181,7 @@ export async function validateCerebrasModel(trimmed: string): Promise<ValidateMo
   await readCatalogueIfPending('cerebras')
   const { getCachedCerebrasCatalogue, cerebrasListedModel } = await import('../cerebras/cerebrasCatalogue.js')
   const snapshot = getCachedCerebrasCatalogue()
+  if (catalogueState(snapshot) === 'empty') return { valid: false, error: EMPTY_CATALOGUE }
   if (snapshot?.lastError?.includes('refused the credential')) return { valid: false, error: snapshot.lastError + ' — /logins cerebras replaces the key.' }
   if (snapshot?.models.length ? !cerebrasListedModel(snapshot, wire) : !cerebrasDisplayPin(wire)) return { valid: false, error: 'Model "' + trimmed + '" is not listed by the available Cerebras text catalogue.' }
   return { valid: true }
@@ -206,6 +209,7 @@ export async function validateFireworksModel(trimmed: string): Promise<ValidateM
   await readCatalogueIfPending('fireworks')
   const { getCachedFireworksCatalogue, fireworksListedModel } = await import('../fireworks/fireworksCatalogue.js')
   const snapshot = getCachedFireworksCatalogue()
+  if (catalogueState(snapshot) === 'empty') return { valid: false, error: EMPTY_CATALOGUE }
   if (snapshot?.lastError?.includes('refused the credential')) return { valid: false, error: snapshot.lastError + ' — /logins fireworks replaces the key.' }
   if (snapshot?.models.length ? !fireworksListedModel(snapshot, wire) : !fireworksDisplayPin(wire)) return { valid: false, error: 'Model "' + trimmed + '" is not listed by the available Fireworks text catalogue.' }
   return { valid: true }

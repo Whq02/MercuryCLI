@@ -1,3 +1,4 @@
+import { catalogueState, EMPTY_CATALOGUE } from '../catalogueBody.js'
 import type { CallModelParams, CallModelStream } from '../callModelContract.js'
 import { mintConversationCacheKey } from '../../../platform/cache-clock/cacheDomain.js'
 import { createAssistantAPIErrorMessage } from '../../../engine/messages/messages.js'
@@ -9,7 +10,7 @@ import type { LaneExtrasArgs } from '../openaicompat/compatWire.js'
 import { configuredProviderKeyCommand, providerKeyCommandFailure, recoverProviderKeyCommand } from '../providerKeyCommand.js'
 import { TOGETHER_ENV_KEY, resolveTogetherAccount, resolveTogetherApiKey, togetherChatCompletionsUrl } from './togetherAccounts.js'
 import { cachedLiveIds, getCachedTogetherCatalogue, togetherListedModel } from './togetherCatalogue.js'
-import { TOGETHER_DISPLAY_PINS, togetherDisplayPin, togetherThinkingDial, togetherWireId } from '../../facts/pins/togetherPins.js'
+import { togetherThinkingDial, togetherWireId } from '../../facts/pins/togetherPins.js'
 
 function buildTogetherExtras(args: LaneExtrasArgs): Record<string, unknown> {
   return {
@@ -57,12 +58,11 @@ export async function* togetherCallModel(params: CallModelParams): CallModelStre
   const wire = togetherListedModel(snapshot, asked)?.id ?? asked
   let refusal: string | undefined
   const credentialRefused = snapshot?.lastError?.includes('refused the credential') === true
-  if (credentialRefused) refusal = `${snapshot!.lastError} — /logins together replaces the key.`
+  if (catalogueState(snapshot) === 'empty') refusal = EMPTY_CATALOGUE
+  else if (credentialRefused) refusal = `${snapshot!.lastError} — /logins together replaces the key.`
   else if (wire === '') refusal = `'${params.options.model.trim()}' names no model inside the together/ namespace — /model lists the live Together AI rows.`
   else if (snapshot && snapshot.models.length > 0 && !cachedLiveIds().has(wire.toLowerCase())) {
     refusal = modelNotOfferedByCatalogue(wire, account.label, [...cachedLiveIds()])
-  } else if (snapshot && snapshot.fetchedAtMs > 0 && snapshot.models.length === 0 && !togetherDisplayPin(wire)) {
-    refusal = modelNotOfferedByCatalogue(wire, account.label, TOGETHER_DISPLAY_PINS.map(pin => pin.id))
   }
   if (refusal) {
     yield createAssistantAPIErrorMessage({ content: `${API_ERROR_MESSAGE_PREFIX}: ${refusal}`, error: credentialRefused ? 'authentication_failed' : 'invalid_request' })

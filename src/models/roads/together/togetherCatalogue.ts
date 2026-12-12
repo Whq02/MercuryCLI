@@ -1,3 +1,4 @@
+import { catalogueState, checkCatalogueRows } from '../catalogueBody.js'
 import { compatRoadCatalogue, fetchRoadModelsBody, type CompatRoadSnapshot } from '../openaicompat/compatRoadCatalogue.js'
 import { resolveTogetherApiKey, togetherApiBase } from './togetherAccounts.js'
 import { TOGETHER_DISPLAY_PINS, TOGETHER_OBSERVED_AT, togetherDisplayPin, togetherQualifiedId, togetherWireId } from '../../facts/pins/togetherPins.js'
@@ -56,6 +57,7 @@ export async function fetchTogetherLiveModels(opts: { baseUrl: string; key: stri
     return index === -1 ? TOGETHER_DISPLAY_PINS.length : index
   }
   models.sort((a, b) => pinRank(a.id) - pinRank(b.id) || a.id.localeCompare(b.id))
+  checkCatalogueRows('together', list, models)
   return { models, otherKinds, fetchedAtMs: Date.now() }
 }
 
@@ -90,8 +92,9 @@ function togetherPinRows(): TogetherCatalogueRow[] {
 
 export function togetherCatalogueRows(env: NodeJS.ProcessEnv = hostEnv()): { rows: TogetherCatalogueRow[]; source: TogetherCatalogueSource } {
   const snapshot = getCachedTogetherCatalogue(env)
-  if (!snapshot) return { rows: [], source: { kind: 'unread' } }
-  if (snapshot.models.length === 0) return !snapshot.lastError?.includes('refused the credential') && (snapshot.fetchedAtMs > 0 || Boolean(snapshot.lastError)) ? { rows: togetherPinRows(), source: { kind: 'pins' } } : { rows: [], source: { kind: 'unread' } }
+  const state = catalogueState(snapshot)
+  if (!snapshot || state === 'unread') return { rows: [], source: { kind: 'unread' } }
+  if (state === 'pins') return { rows: togetherPinRows(), source: { kind: 'pins' } }
   const rows = snapshot.models.map(model => {
     const pin = togetherDisplayPin(model.id)
     const contextWindow = model.contextLength ?? pin?.contextWindow

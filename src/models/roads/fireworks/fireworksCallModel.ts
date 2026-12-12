@@ -1,3 +1,4 @@
+import { catalogueState, EMPTY_CATALOGUE } from '../catalogueBody.js'
 import type { CallModelParams, CallModelStream } from '../callModelContract.js'
 import { createAssistantAPIErrorMessage } from '../../../engine/messages/messages.js'
 import { API_ERROR_MESSAGE_PREFIX } from '../../../engine/requests/apiErrorRows.js'
@@ -61,9 +62,10 @@ export async function* fireworksCallModel(params: CallModelParams): CallModelStr
   const snapshot = getCachedFireworksCatalogue()
   const listed = fireworksListedModel(snapshot, verdict.wireId)
   const refused = snapshot?.lastError?.includes('refused the credential') === true
-  const known = snapshot?.models.length ? listed !== undefined : fireworksDisplayPin(verdict.wireId) !== undefined
+  const empty = catalogueState(snapshot) === 'empty'
+  const known = snapshot?.fetchedAtMs ? listed !== undefined : fireworksDisplayPin(verdict.wireId) !== undefined
   if (refused || !known) {
-    yield createAssistantAPIErrorMessage({ content: `${API_ERROR_MESSAGE_PREFIX}: ${refused ? `${snapshot!.lastError} — /logins fireworks replaces the key.` : `Fireworks model '${verdict.wireId}' is not on the available text list; /model refreshes it.`}`, error: refused ? 'authentication_failed' : 'invalid_request' })
+    yield createAssistantAPIErrorMessage({ content: `${API_ERROR_MESSAGE_PREFIX}: ${empty ? EMPTY_CATALOGUE : refused ? `${snapshot!.lastError} — /logins fireworks replaces the key.` : `Fireworks model '${verdict.wireId}' is not on the available text list; /model refreshes it.`}`, error: refused ? 'authentication_failed' : 'invalid_request' })
     return
   }
   const wire = listed?.id ?? fireworksDisplayPin(verdict.wireId)!.id

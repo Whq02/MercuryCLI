@@ -1,3 +1,4 @@
+import { catalogueState, checkCatalogueRows } from '../catalogueBody.js'
 import { compatRoadCatalogue, fetchRoadModelsBody, type CompatRoadSnapshot } from '../openaicompat/compatRoadCatalogue.js'
 import { groqApiBase, resolveGroqApiKey } from './groqAccounts.js'
 import { GROQ_DISPLAY_PINS, GROQ_UNLISTED_PINS, GROQ_OBSERVED_AT, isGroqTextModelId, groqDisplayName, groqDisplayPin, groqWireId, groqQualifiedId } from '../../facts/pins/groqPins.js'
@@ -45,6 +46,7 @@ export async function fetchGroqLiveModels(opts: { baseUrl: string; key: string; 
     return index === -1 ? GROQ_DISPLAY_PINS.length : index
   }
   models.sort((a, b) => pinRank(a.id) - pinRank(b.id) || b.created - a.created || a.id.localeCompare(b.id))
+  checkCatalogueRows('groq', parsed?.data, models)
   return { models, otherLines, fetchedAtMs: Date.now() }
 }
 
@@ -77,8 +79,9 @@ function groqPinRows(): GroqCatalogueRow[] {
 
 export function groqCatalogueRows(env: NodeJS.ProcessEnv = hostEnv()): { rows: GroqCatalogueRow[]; source: GroqCatalogueSource } {
   const snapshot = getCachedGroqCatalogue(env)
-  if (!snapshot) return { rows: [], source: { kind: 'unread' } }
-  if (snapshot.models.length === 0) return !snapshot.lastError?.includes('refused the credential') && (snapshot.fetchedAtMs > 0 || Boolean(snapshot.lastError)) ? { rows: groqPinRows(), source: { kind: 'pins' } } : { rows: [], source: { kind: 'unread' } }
+  const state = catalogueState(snapshot)
+  if (!snapshot || state === 'unread') return { rows: [], source: { kind: 'unread' } }
+  if (state === 'pins') return { rows: groqPinRows(), source: { kind: 'pins' } }
   const rows = snapshot.models.map(model => {
     const pin = groqDisplayPin(model.id)
     return { id: groqQualifiedId(model.id), displayName: groqDisplayName(model.id), observedAt: (pin ? GROQ_OBSERVED_AT : undefined) ?? new Date(snapshot.fetchedAtMs).toISOString().slice(0, 10),

@@ -1,3 +1,4 @@
+import { catalogueState, EMPTY_CATALOGUE } from '../catalogueBody.js'
 import type { CallModelParams, CallModelStream } from '../callModelContract.js'
 import { normalizeModelStringForAPI } from '../../catalogue/engineModel.js'
 import { createAssistantAPIErrorMessage } from '../../../engine/messages/messages.js'
@@ -9,7 +10,7 @@ import type { LaneExtrasArgs } from '../openaicompat/compatWire.js'
 import { configuredProviderKeyCommand, providerKeyCommandFailure, recoverProviderKeyCommand } from '../providerKeyCommand.js'
 import { COHERE_ENV_KEY, cohereChatCompletionsUrl, resolveCohereAccount, resolveCohereApiKey } from './cohereAccounts.js'
 import { cohereListedModel, cohereModelFacts, getCachedCohereCatalogue, newestCohereModel } from './cohereCatalogue.js'
-import { COHERE_DISPLAY_PINS, cohereDisplayPin, isCohereChatModelId } from '../../facts/pins/coherePins.js'
+import { isCohereChatModelId } from '../../facts/pins/coherePins.js'
 
 function buildCohereExtras(args: LaneExtrasArgs, outputFormat?: CallModelParams['options']['outputFormat']): Record<string, unknown> {
   const facts = cohereModelFacts(args.wireModel)
@@ -57,13 +58,12 @@ export async function* cohereCallModel(params: CallModelParams): CallModelStream
   const model = asked.trim().toLowerCase() === 'cohere' ? newestCohereModel() : cohereListedModel(snapshot, asked)?.id ?? asked
   let refusal: string | undefined
   const credentialRefused = snapshot?.lastError?.includes('refused the credential') === true
-  if (credentialRefused) refusal = `${snapshot!.lastError} — /logins cohere replaces the key.`
+  if (catalogueState(snapshot) === 'empty') refusal = EMPTY_CATALOGUE
+  else if (credentialRefused) refusal = `${snapshot!.lastError} — /logins cohere replaces the key.`
   else if (!model) refusal = "Cohere cannot resolve 'cohere' until the account's live list serves a chat model; /model refreshes the list."
   else if (!isCohereChatModelId(model)) refusal = `Cohere model '${model}' is not on the chat-completions road; the embed, rerank and classify endpoints are not supported here.`
   else if (snapshot && snapshot.models.length > 0 && !cohereListedModel(snapshot, model)) {
     refusal = modelNotOfferedByCatalogue(model, account.label, snapshot.models.map(row => row.id))
-  } else if (snapshot && snapshot.fetchedAtMs > 0 && snapshot.models.length === 0 && !cohereDisplayPin(model)) {
-    refusal = modelNotOfferedByCatalogue(model, account.label, COHERE_DISPLAY_PINS.map(pin => pin.id))
   }
   if (refusal) {
     yield createAssistantAPIErrorMessage({ content: `${API_ERROR_MESSAGE_PREFIX}: ${refusal}`, error: credentialRefused ? 'authentication_failed' : 'invalid_request' })

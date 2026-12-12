@@ -564,6 +564,8 @@ export async function resolveEngineDispatch(
       const head = familyWord.headRow()
       if (head) return { backend: familyWord.route, model: head.id, displayLabel: head.displayName }
       const providerName = providerDisplayName(familyWord.route)
+      const { catalogueState, EMPTY_CATALOGUE } = await import('../../models/roads/catalogueBody.js')
+      if (catalogueState(familyWord.listState()) === 'empty') throw new Error(`${providerName}: ${EMPTY_CATALOGUE}`)
       const pinned = familyWord.pinnedDefault()
       if (!pinned) {
         throw new Error(

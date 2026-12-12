@@ -1,3 +1,4 @@
+import { catalogueState, checkCatalogueRows } from '../catalogueBody.js'
 import { compatRoadCatalogue, fetchRoadModelsBody, type CompatRoadSnapshot } from '../openaicompat/compatRoadCatalogue.js'
 import { cerebrasApiBase, resolveCerebrasApiKey } from './cerebrasAccounts.js'
 import { CEREBRAS_DISPLAY_PINS, CEREBRAS_OBSERVED_AT, isCerebrasTextModelId, cerebrasDisplayName, cerebrasDisplayPin, cerebrasWireId, cerebrasQualifiedId } from '../../facts/pins/cerebrasPins.js'
@@ -43,6 +44,7 @@ export async function fetchCerebrasLiveModels(opts: { baseUrl: string; key: stri
     return index === -1 ? CEREBRAS_DISPLAY_PINS.length : index
   }
   models.sort((a, b) => pinRank(a.id) - pinRank(b.id) || b.created - a.created || a.id.localeCompare(b.id))
+  checkCatalogueRows('cerebras', parsed?.data, models)
   return { models, otherLines, fetchedAtMs: Date.now() }
 }
 
@@ -75,8 +77,9 @@ function cerebrasPinRows(): CerebrasCatalogueRow[] {
 
 export function cerebrasCatalogueRows(env: NodeJS.ProcessEnv = hostEnv()): { rows: CerebrasCatalogueRow[]; source: CerebrasCatalogueSource } {
   const snapshot = getCachedCerebrasCatalogue(env)
-  if (!snapshot) return { rows: [], source: { kind: 'unread' } }
-  if (snapshot.models.length === 0) return !snapshot.lastError?.includes('refused the credential') && (snapshot.fetchedAtMs > 0 || Boolean(snapshot.lastError)) ? { rows: cerebrasPinRows(), source: { kind: 'pins' } } : { rows: [], source: { kind: 'unread' } }
+  const state = catalogueState(snapshot)
+  if (!snapshot || state === 'unread') return { rows: [], source: { kind: 'unread' } }
+  if (state === 'pins') return { rows: cerebrasPinRows(), source: { kind: 'pins' } }
   const rows = snapshot.models.map(model => {
     const pin = cerebrasDisplayPin(model.id)
     return { id: cerebrasQualifiedId(model.id), displayName: cerebrasDisplayName(model.id), observedAt: (pin ? CEREBRAS_OBSERVED_AT : undefined) ?? new Date(snapshot.fetchedAtMs).toISOString().slice(0, 10),

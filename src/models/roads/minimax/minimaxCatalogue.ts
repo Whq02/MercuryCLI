@@ -1,3 +1,4 @@
+import { catalogueState, checkCatalogueRows } from '../catalogueBody.js'
 import { compatRoadCatalogue, fetchRoadModelsBody, type CompatRoadSnapshot } from '../openaicompat/compatRoadCatalogue.js'
 import { minimaxApiBase, resolveMinimaxApiKey } from './minimaxAccounts.js'
 import { MINIMAX_DISPLAY_PINS, isMinimaxTextModelId, minimaxDisplayName, minimaxDisplayPin, type MinimaxThinkingDial } from '../../facts/pins/minimaxPins.js'
@@ -61,6 +62,7 @@ export async function fetchMinimaxLiveModels(opts: { baseUrl: string; key: strin
     return index === -1 ? MINIMAX_DISPLAY_PINS.length : index
   }
   models.sort((a, b) => pinRank(a.id) - pinRank(b.id) || b.created - a.created || a.id.localeCompare(b.id))
+  checkCatalogueRows('minimax', parsed?.data, models)
   return { models, otherLines, fetchedAtMs: Date.now() }
 }
 
@@ -95,8 +97,9 @@ export function minimaxPinRows(): MinimaxCatalogueRow[] {
 
 export function minimaxCatalogueRows(env: NodeJS.ProcessEnv = hostEnv()): { rows: MinimaxCatalogueRow[]; source: MinimaxCatalogueSource } {
   const snapshot = getCachedMinimaxCatalogue(env)
-  if (!snapshot) return { rows: [], source: { kind: 'unread' } }
-  if (snapshot.models.length === 0) return !snapshot.lastError?.includes('refused the credential') && (snapshot.fetchedAtMs > 0 || Boolean(snapshot.lastError)) ? { rows: minimaxPinRows(), source: { kind: 'pins' } } : { rows: [], source: { kind: 'unread' } }
+  const state = catalogueState(snapshot)
+  if (!snapshot || state === 'unread') return { rows: [], source: { kind: 'unread' } }
+  if (state === 'pins') return { rows: minimaxPinRows(), source: { kind: 'pins' } }
   const rows = snapshot.models.map(model => {
     const pin = minimaxDisplayPin(model.id)
     return { id: model.id, displayName: minimaxDisplayName(model.id), observedAt: pin?.observedAt ?? new Date(snapshot.fetchedAtMs).toISOString().slice(0, 10),

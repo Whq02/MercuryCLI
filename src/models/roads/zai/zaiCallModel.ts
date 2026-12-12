@@ -1,3 +1,5 @@
+import { readCatalogueIfPending } from '../catalogueOnDemand.js'
+import { catalogueState, EMPTY_CATALOGUE } from '../catalogueBody.js'
 import { settleTranscriptMessage } from '../../../sessions/transcripts/writer.js'
 import { processOwnerForLane } from '../../../engine/run-owner/resolveOwner.js'
 import { randomUUID } from 'crypto'
@@ -46,7 +48,7 @@ import { addToTotalSessionCost } from '../../usage/sessionCost.js'
 import { calculateUSDCost } from '../../usage/modelCost.js'
 import { estimateFaultedRequestUsage } from '../faultUsageEstimate.js'
 import { resolveZaiDispatch } from './zaiAccounts.js'
-import { learnZaiKeyPlan } from './zaiCatalogue.js'
+import { getCachedZaiCatalogue, learnZaiKeyPlan } from './zaiCatalogue.js'
 import { otherZaiKeyPlan, rememberZaiKeyPlan, zaiKeyPlanUnknownWord, type ZaiKeyPlanWord } from './zaiKeyPlan.js'
 import { configuredProviderKeyCommand, providerKeyCommandFailure, recoverProviderKeyCommand } from '../providerKeyCommand.js'
 import { emptyReplyChatText, emptyReplyNote, markEmptyReply, type EmptyReplyKind } from '../emptyReply.js'
@@ -178,6 +180,12 @@ export async function* zaiCallModel(params: CallModelParams): CallModelStream {
   const { messages, systemPrompt, thinkingConfig, tools, signal, options } = params
   const modelId = normalizeModelStringForAPI(options.model)
 
+  await readCatalogueIfPending('zai', { signal: params.signal })
+  if (params.signal.aborted) return
+  if (catalogueState(getCachedZaiCatalogue()) === 'empty') {
+    yield apiErrorMessage(`${API_ERROR_MESSAGE_PREFIX}: ${EMPTY_CATALOGUE}`)
+    return
+  }
   let dispatch = resolveZaiDispatch()
   if (!dispatch) {
     const failure = providerKeyCommandFailure('zai')

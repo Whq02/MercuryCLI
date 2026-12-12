@@ -1,3 +1,8 @@
+import { getCachedDeepseekCatalogue } from './deepseekCatalogue.js'
+import { apiErrorMessage } from '../openaicompat/chat-call-model/faults.js'
+import { API_ERROR_MESSAGE_PREFIX } from '../../../engine/requests/apiErrorRows.js'
+import { readCatalogueIfPending } from '../catalogueOnDemand.js'
+import { catalogueState, EMPTY_CATALOGUE } from '../catalogueBody.js'
 import type { CallModelParams, CallModelStream } from '../callModelContract.js'
 import {
   compatChatCallModel,
@@ -35,5 +40,11 @@ const deepseekLaneProfile: CompatLaneProfile = {
 }
 
 export async function* deepseekCallModel(params: CallModelParams): CallModelStream {
+  await readCatalogueIfPending('deepseek', { signal: params.signal })
+  if (params.signal.aborted) return
+  if (catalogueState(getCachedDeepseekCatalogue()) === 'empty') {
+    yield apiErrorMessage(`${API_ERROR_MESSAGE_PREFIX}: ${EMPTY_CATALOGUE}`)
+    return
+  }
   yield* compatChatCallModel(deepseekLaneProfile, params)
 }

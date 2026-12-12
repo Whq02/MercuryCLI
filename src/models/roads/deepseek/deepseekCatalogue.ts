@@ -4,7 +4,7 @@ import { credentialFingerprint } from '../../sign-in/account-ledger/credentialId
 import { fetchWithProviderDeadline } from '../fetchDeadline.js'
 import { bumpCatalogueEpoch } from '../catalogueEpoch.js'
 import { catalogueTrafficVerdict } from '../catalogueGate.js'
-import { catalogueBodyJson, modelsEndpointUnreachable } from '../catalogueBody.js'
+import { catalogueState, checkCatalogueRows, catalogueBodyJson, modelsEndpointUnreachable } from '../catalogueBody.js'
 import { deepseekApiBase, resolveDeepseekApiKey } from './deepseekAccounts.js'
 import {
   DEEPSEEK_DISPLAY_PINS,
@@ -86,12 +86,13 @@ export async function fetchDeepseekLiveModels(opts: {
     )
   }
   const parsed = (await catalogueBodyJson(response)) as Record<string, unknown>
-  const data = Array.isArray(parsed.data) ? parsed.data : []
+  const data = Array.isArray(parsed?.data) ? parsed.data : []
   const models: DeepseekLiveModel[] = []
   for (const raw of data) {
     const model = decodeDeepseekModel(raw)
     if (model) models.push(model)
   }
+  checkCatalogueRows('deepseek', parsed?.data, models)
   return { models, fetchedAtMs: Date.now() }
 }
 
@@ -232,7 +233,8 @@ export function deepseekCatalogueRows(env: NodeJS.ProcessEnv = hostEnv()): {
   source: DeepseekCatalogueSource
 } {
   const snapshot = getCachedDeepseekCatalogue(env)
-  if (!snapshot || snapshot.models.length === 0) {
+  const state = catalogueState(snapshot)
+  if (!snapshot || state === 'pins' || state === 'unread') {
     return {
       rows: DEEPSEEK_DISPLAY_PINS.map(pin => pinRow(pin, false)),
       source: { kind: 'pin', observedAt: DEEPSEEK_DISPLAY_PINS[0]?.observedAt ?? '' },

@@ -1,3 +1,4 @@
+import { catalogueState, EMPTY_CATALOGUE } from '../catalogueBody.js'
 import type { CallModelParams, CallModelStream } from '../callModelContract.js'
 import { normalizeModelStringForAPI } from '../../catalogue/engineModel.js'
 import { createAssistantAPIErrorMessage } from '../../../engine/messages/messages.js'
@@ -11,7 +12,7 @@ import { refreshProviderUsage } from '../providerUsage.js'
 import { configuredProviderKeyCommand, providerKeyCommandFailure, recoverProviderKeyCommand } from '../providerKeyCommand.js'
 import { MINIMAX_ENV_KEY, minimaxChatCompletionsUrl, resolveMinimaxAccount, resolveMinimaxApiKey } from './minimaxAccounts.js'
 import { getCachedMinimaxCatalogue, minimaxListedModel, minimaxModelFacts, minimaxWireId, newestMinimaxModel } from './minimaxCatalogue.js'
-import { MINIMAX_DISPLAY_PINS, isMinimaxTextModelId, minimaxDisplayPin } from '../../facts/pins/minimaxPins.js'
+import { isMinimaxTextModelId } from '../../facts/pins/minimaxPins.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 
 function buildMinimaxExtras(args: LaneExtrasArgs): Record<string, unknown> {
@@ -70,13 +71,12 @@ export async function* minimaxCallModel(params: CallModelParams): CallModelStrea
   const model = asked.trim().toLowerCase() === 'minimax' ? newestMinimaxModel() : minimaxListedModel(snapshot, asked)?.id ?? minimaxWireId(asked)
   let refusal: string | undefined
   const credentialRefused = snapshot?.lastError?.includes('refused the credential') === true
-  if (credentialRefused) refusal = `${snapshot!.lastError} — /logins minimax replaces the key.`
+  if (catalogueState(snapshot) === 'empty') refusal = EMPTY_CATALOGUE
+  else if (credentialRefused) refusal = `${snapshot!.lastError} — /logins minimax replaces the key.`
   else if (!model) refusal = "MiniMax cannot resolve 'minimax' until the account's live list serves a text model; /model refreshes the list."
   else if (!isMinimaxTextModelId(model)) refusal = `MiniMax model '${model}' is not on the text road; the video, speech, music and image lines are not supported here.`
   else if (snapshot && snapshot.models.length > 0 && !minimaxListedModel(snapshot, model)) {
     refusal = modelNotOfferedByCatalogue(model, account.label, snapshot.models.map(row => row.id))
-  } else if (snapshot && snapshot.fetchedAtMs > 0 && snapshot.models.length === 0 && !minimaxDisplayPin(model)) {
-    refusal = modelNotOfferedByCatalogue(model, account.label, MINIMAX_DISPLAY_PINS.map(pin => pin.wireId))
   }
   if (refusal) {
     yield createAssistantAPIErrorMessage({ content: `${API_ERROR_MESSAGE_PREFIX}: ${refusal}`, error: credentialRefused ? 'authentication_failed' : 'invalid_request' })

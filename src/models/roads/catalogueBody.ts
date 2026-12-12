@@ -1,3 +1,4 @@
+import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
 const MODELS_ENDPOINT_NOT_JSON = 'the models endpoint answered a body that is not JSON'
@@ -80,4 +81,27 @@ export function modelsEndpointUnreachable(error: unknown): Error | undefined {
   const code = causeCode(error)
   if (!(error instanceof TypeError) && code === undefined) return undefined
   return new Error(`the models endpoint could not be reached (${code ?? deepestMessage(error)})`)
+}
+
+type CatalogueReading = { fetchedAtMs: number; models: readonly unknown[]; lastError?: string }
+type CatalogueSummary = { kind: 'live'; count: number } | { kind: 'pin' | 'unread' }
+
+export function catalogueState(reading: CatalogueReading | CatalogueSummary | null): 'unread' | 'pins' | 'live' | 'empty' {
+  if (!reading) return 'unread'
+  if ('kind' in reading) {
+    if (reading.kind !== 'live') return reading.kind === 'pin' ? 'pins' : 'unread'
+    return reading.count === 0 ? 'empty' : 'live'
+  }
+  if (reading.fetchedAtMs > 0) return reading.models.length === 0 ? 'empty' : 'live'
+  return reading.lastError && !reading.lastError.includes('refused the credential') ? 'pins' : 'unread'
+}
+
+export const EMPTY_CATALOGUE = "This account's model list is empty. Use /model to refresh it."
+
+export function checkCatalogueRows(family: string, raw: unknown, decoded: readonly unknown[]): void {
+  if (Array.isArray(raw) && (raw.length === 0 || decoded.length > 0)) return
+  const problem = Array.isArray(raw) ? 'no listed row could be read' : 'no model array was returned'
+  const words = `${family} model list could not be read: ${problem}`
+  logForDebugging(words, { level: 'warn' })
+  throw new Error(words)
 }

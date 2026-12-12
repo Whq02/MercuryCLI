@@ -84,7 +84,7 @@ async function world(family: string, cols: number, rows: number): Promise<string
         res.end(JSON.stringify({ error: { code: 'resource_not_found_error', message: `fixture refuses retired model ${body.model ?? path}` } }))
       } else if (isList) {
         res.writeHead(200, { 'content-type': 'application/json' })
-        res.end(JSON.stringify(listMode === 'empty' ? { object: 'list', data: [] } : live))
+        res.end(JSON.stringify(listMode === 'empty' ? { object: 'list', data: [] } : listMode === 'changed' ? { data: [{ renamed_id: next }] } : live))
       } else {
         res.writeHead(200, { 'content-type': 'text/event-stream' })
         const chunk = (delta: unknown, finish_reason: string | null, usage?: unknown): string => `data: ${JSON.stringify({ id: 'fixture-chat', object: 'chat.completion.chunk', created: 200, model: body.model, choices: [{ index: 0, delta, finish_reason }], ...(usage ? { usage } : {}) })}\n\n`
@@ -133,13 +133,32 @@ async function world(family: string, cols: number, rows: number): Promise<string
       return lines
     }
     const runPrintMatrix = async (): Promise<void> => {
+      if (family === 'zai') {
+        const rows = [
+          ['DEEPSEEK', 'deepseek-v4-pro'], ['MINIMAX', 'MiniMax-M4'], ['COHERE', 'command-a-plus-05-2026'],
+          ['TOGETHER', 'together/moonshotai/Kimi-K3'], ['GROQ', 'groq/openai/gpt-oss-120b'],
+          ['CEREBRAS', 'cerebras/gpt-oss-120b'], ['FIREWORKS', 'fireworks/accounts/fireworks/models/kimi-k3'],
+        ] as const
+        for (const [name, model] of rows) {
+          const path = `/${name.toLowerCase()}`
+          wire.length = 0
+          listMode = 'empty'
+          const childEnv = { ...env, [`${name}_API_KEY`]: KEY, [`MERCURY_${name}_API_BASE`]: `${base}${path}` }
+          const words = await new Promise<string>(done => {
+            execFile(NODE, [DIST, 'run', '--model', model, '--format', 'rows', 'hello'], { env: childEnv, cwd, windowsHide: true, timeout: vshotBudgetMs(60000) }, (_error, stdout, stderr) => done(stdout + stderr))
+          })
+          check(`${name}: the account's empty list leaves even a known model unavailable`, wire.some(hit => hit.url === `${path}/models` && hit.status === 200) && !wire.some(hit => hit.url.endsWith('/chat/completions')) && words.includes('model list is empty'), JSON.stringify({ wire, said: words.slice(-250) }), catalogueHint)
+        }
+        listMode = 'live'
+      }
       const cases = family === 'zai' ? [
         { name: 'default', expected: next },
         { name: 'explicit', model: kept, expected: kept },
         { name: 'saved', saved: kept, expected: kept },
         { name: 'environment', envModel: kept, expected: kept },
         { name: 'retired', model: retired, providerReason: true },
-        { name: 'empty', model: next, list: 'empty', expected: next },
+        { name: 'empty', model: next, list: 'empty', refused: true },
+        { name: 'schema change', list: 'changed', oldServed: true, expected: pinned },
         { name: 'unreachable', model: next, list: 'unreachable', expected: next },
         { name: 'unread-default', list: 'unreachable', oldServed: true, expected: pinned },
         { name: 'traffic-off', model: next, dark: true, expected: next },
@@ -171,7 +190,7 @@ async function world(family: string, cols: number, rows: number): Promise<string
         } else if (test.unreadDefault) {
           check(`${tag} ${test.name}: a signed-in account whose list cannot be read never defaults onto a typed id (no chat on ${retired}, no fixture answer)`, !chats.some(hit => hit.model === retired) && !result.stdout.includes('fixture catalogue answer'), JSON.stringify({ chats, stdout: result.stdout }), catalogueHint)
         } else if (test.refused) {
-          check(`${tag} ${test.name}: refusal precedes every chat request`, chats.length === 0 && result.stdout.includes('is not offered by the') && result.stdout.includes('live catalogue'), JSON.stringify({ chats, stdout: result.stdout }), catalogueHint)
+          check(`${tag} ${test.name}: refusal precedes every chat request`, chats.length === 0 && (test.list === 'empty' && family === 'zai' ? result.stdout.includes('model list is empty') : result.stdout.includes('is not offered by the') && result.stdout.includes('live catalogue')), JSON.stringify({ chats, stdout: result.stdout }), catalogueHint)
         } else {
           check(`${tag} ${test.name}: the chosen id reaches its own wire and answers`, chats.some(hit => hit.model === test.expected && hit.status === 200) && result.stdout.includes('fixture catalogue answer'), JSON.stringify({ chats, stdout: result.stdout }), catalogueHint)
         }

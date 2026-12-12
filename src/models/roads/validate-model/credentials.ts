@@ -1,3 +1,5 @@
+import { catalogueState, EMPTY_CATALOGUE } from '../catalogueBody.js'
+import { readCatalogueIfPending } from '../catalogueOnDemand.js'
 import type { ValidateModelResult } from './result.js'
 
 export async function validateGeminiModel(trimmed: string): Promise<ValidateModelResult> {
@@ -11,7 +13,6 @@ export async function validateGeminiModel(trimmed: string): Promise<ValidateMode
       error: 'Gemini is unavailable — no account (/logins adds Gemini: API key, or Google OAuth with your own client).',
     }
   }
-  const { readCatalogueIfPending } = await import('../catalogueOnDemand.js')
   await readCatalogueIfPending('gemini')
   const { getCachedGeminiCatalogue, geminiGenerateModels, geminiListedModel } = await import('../gemini/geminiCatalogue.js')
   const { qualifiedWireId } = await import('../routeLaw.js')
@@ -27,6 +28,9 @@ export async function validateZaiModel(): Promise<ValidateModelResult> {
   if (!resolveZaiApiKey()) {
     return { valid: false, error: 'Z.AI is unavailable — no API key (/logins zai, or set ZAI_API_KEY).' }
   }
+  await readCatalogueIfPending('zai')
+  const { getCachedZaiCatalogue } = await import('../zai/zaiCatalogue.js')
+  if (catalogueState(getCachedZaiCatalogue()) === 'empty') return { valid: false, error: EMPTY_CATALOGUE }
   return { valid: true }
 }
 
@@ -45,6 +49,9 @@ export async function validateDeepseekModel(): Promise<ValidateModelResult> {
       error: 'DeepSeek is unavailable — no API key (/logins deepseek, or set DEEPSEEK_API_KEY).',
     }
   }
+  await readCatalogueIfPending('deepseek')
+  const { getCachedDeepseekCatalogue } = await import('../deepseek/deepseekCatalogue.js')
+  if (catalogueState(getCachedDeepseekCatalogue()) === 'empty') return { valid: false, error: EMPTY_CATALOGUE }
   return { valid: true }
 }
 
