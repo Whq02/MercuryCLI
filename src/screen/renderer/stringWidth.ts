@@ -48,15 +48,21 @@ function isHangulOrSelector(codePoint: number): boolean {
   return within(codePoint, 0x1160, 0x11ff) || within(codePoint, 0xfe00, 0xfe0f) || within(codePoint, 0xe0100, 0xe01ef)
 }
 
+const COMBINING_MARK = /[\p{Mn}\p{Me}\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]/u
+const combiningPages: Uint8Array[] = []
+
 function isCombining(codePoint: number): boolean {
-  return (
-    within(codePoint, 0x0300, 0x036f) ||
-    within(codePoint, 0x1ab0, 0x1aff) ||
-    within(codePoint, 0x1dc0, 0x1dff) ||
-    within(codePoint, 0x20d0, 0x20ff) ||
-    within(codePoint, 0xfe20, 0xfe2f) ||
-    isHebrewArabicCombiningMark(codePoint)
-  )
+  if (codePoint < 0x0300) return false
+  const index = codePoint >>> 8
+  let page = combiningPages[index]
+  if (!page) {
+    page = new Uint8Array(256)
+    for (let i = 0; i < page.length; i++) {
+      if (COMBINING_MARK.test(String.fromCodePoint(index * 256 + i))) page[i] = 1
+    }
+    combiningPages[index] = page
+  }
+  return page[codePoint & 0xff] === 1
 }
 
 function isIndicSign(codePoint: number): boolean {
