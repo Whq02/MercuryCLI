@@ -52,7 +52,7 @@ export function openCompatEvents(
     const law = localStreamLawFor({ wireModel: request.model, cold: streamOptions.firstByte!.cold, promptTokens: streamOptions.firstByte!.promptTokens })
     if (law !== undefined) streamOptions.local = law
   }
-  const transport = profile.streamTransport?.(streamOptions, ctx.preparedMessages)
+  const transport = profile.streamTransport?.(streamOptions, ctx.preparedMessages, ctx.sections)
   const events = transport?.events ?? streamCompatChat(streamOptions)
   return { transport, events }
 }

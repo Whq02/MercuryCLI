@@ -113,6 +113,7 @@ export async function* compatChatCallModel(
     const notes = [...leadingNotes, ...credentialNotes(credential, messages, options.querySource)]
     const outcome = yield* streamOneCompatAttempt({
       profile,
+      sections: fitted.sections,
       request,
       apiKey: credential.apiKey,
       requestUrl: credential.requestUrl ?? profile.requestUrl(),

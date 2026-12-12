@@ -374,18 +374,7 @@ export function openaiEffortWireFact(request: OpenaiResponsesRequest, supported:
   return supported ? { kind: 'omitted' } : { kind: 'unsupported' }
 }
 
-export function buildOpenaiResponsesRequest(
-  i: BuildOpenaiRequestInput,
-): OpenaiResponsesRequest {
-  const functionTools = i.tools && i.tools.length > 0 ? mapToolsToOpenai(i.tools, i.deferredToolNames) : []
-  const hostedTools = i.nativeWebSearch ? [webSearchToolFor(i.nativeWebSearch)] : []
-  const searchTools = i.toolSearch ? [OPENAI_TOOL_SEARCH_TOOL] : []
-  const composed = [...functionTools, ...hostedTools, ...searchTools]
-  const tools = composed.length > 0 ? composed : undefined
-  const turns = mapMessagesToOpenaiInput(i.messages, {
-    imagesSupported: i.imagesSupported !== false,
-    pdfSupported: i.pdfSupported === true,
-  })
+export function responsesPrefix(i: Pick<BuildOpenaiRequestInput, 'developer' | 'developerCacheBreakpoint' | 'sessionText' | 'sessionRole'>): OpenaiInputItem[] {
   const leading: OpenaiInputItem[] = []
   if (i.developer && i.developer.trim() !== '') {
     leading.push({
@@ -407,6 +396,22 @@ export function buildOpenaiResponsesRequest(
       leading.push({ type: 'message', role: 'user', content: [{ type: 'input_text', text: wrapInSystemReminder(wellFormed(i.sessionText)) }] })
     }
   }
+  return leading
+}
+
+export function buildOpenaiResponsesRequest(
+  i: BuildOpenaiRequestInput,
+): OpenaiResponsesRequest {
+  const functionTools = i.tools && i.tools.length > 0 ? mapToolsToOpenai(i.tools, i.deferredToolNames) : []
+  const hostedTools = i.nativeWebSearch ? [webSearchToolFor(i.nativeWebSearch)] : []
+  const searchTools = i.toolSearch ? [OPENAI_TOOL_SEARCH_TOOL] : []
+  const composed = [...functionTools, ...hostedTools, ...searchTools]
+  const tools = composed.length > 0 ? composed : undefined
+  const turns = mapMessagesToOpenaiInput(i.messages, {
+    imagesSupported: i.imagesSupported !== false,
+    pdfSupported: i.pdfSupported === true,
+  })
+  const leading = responsesPrefix(i)
   if (i.carriedTools && i.carriedTools.length > 0) {
     leading.push({ type: 'additional_tools', role: 'developer', tools: mapToolsToOpenai(i.carriedTools) })
   }

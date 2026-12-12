@@ -30,7 +30,7 @@ import {
 import { refusedCallInput } from '../../toolCallGate.js'
 import { isLocalLivenessCut } from '../../localLiveness.js'
 import { extractToolCallMarkup } from '../../local/toolCallMarkup.js'
-import type { CompatLaneProfile } from './lane.js'
+import type { CompatLaneProfile, CompatPromptSections } from './lane.js'
 import { apiErrorMessage, compatFaultToTypedError, overflowOf } from './faults.js'
 import { openCompatBlocks, streamEvent } from './attemptBlocks.js'
 import { openCompatEvents } from './attemptEvents.js'
@@ -42,6 +42,7 @@ type AttemptOutcome =
   | { kind: 'fault'; fault: CompatFault; retryEligible: boolean; discardPartial?: boolean }
 
 export type CompatAttemptCtx = {
+  sections: CompatPromptSections
   profile: CompatLaneProfile
   request: CompatChatRequest
   apiKey: string | undefined

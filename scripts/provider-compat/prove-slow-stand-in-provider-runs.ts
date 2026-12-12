@@ -472,7 +472,7 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
     hint: 'a key-road GPT model whose /v1/models row states no reasoning levels takes its effort words and default from its pin in src/models/facts/pins/gptPins.ts (gpt-5.2: none…xhigh, default none, per developers.openai.com/api/docs/models/gpt-5.2), applied by rowAsWireServes in src/models/roads/openai/openaiCatalogue.ts; rebuild with bun run build.ts after a change',
     async prove(check) {
       const astra = 'gpt-6.3-astra'
-      type Body = { model?: string; reasoning?: { effort?: string }; prompt_cache_key?: string; tools?: unknown[]; input?: Array<{ role?: string; content?: Array<{ prompt_cache_breakpoint?: { mode?: string } }> }> }
+      type Body = { model?: string; reasoning?: { effort?: string }; prompt_cache_key?: string; tools?: unknown[]; instructions?: string; input?: Array<{ role?: string; content?: Array<{ text?: string; prompt_cache_breakpoint?: { mode?: string } }> }> }
       const bodies: Body[] = []
       const base = await standInFetch(async (req: Request) => {
         const path = new URL(req.url).pathname
@@ -509,6 +509,13 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
         const cost = outcomeOf(ran)?.cost_usd
         const expected = (zen ? 122_001 * 16 + 100_000 * 0.8 + 50_000 * 20 + 1_000 * 60 : 122_000 * 8 + 100_000 * 0.4 + 50_000 * 10 + 1_000 * 40) / MILLION
         const detail = JSON.stringify({ exit: ran.exit, model: sent?.model, effort: sent?.reasoning?.effort, cost, expected, error: ran.stderr.slice(-180) })
+        if (zen) {
+          const [head, facts] = sent?.input ?? []
+          check('Zen puts Astra rules before the private session reminder and the exact user ask, without imposing a cache lifetime',
+            sent?.instructions === undefined && head?.role === 'developer' && Boolean(head.content?.[0]?.text) && !JSON.stringify(head).includes('Scratchpad directory:') &&
+            facts?.role === 'user' && JSON.stringify(facts).includes('Scratchpad directory:') && JSON.stringify(sent?.input?.slice(2) ?? []).includes('GPT-PIN-EFFORT-ASK') &&
+            !JSON.stringify(sent ?? {}).includes('prompt_cache_'), JSON.stringify({ roles: sent?.input?.map(item => item.role), instructions: Boolean(sent?.instructions) }))
+        }
         check(`${model} sends max even when the list names no efforts`, ran.exit === 0 && sent?.model === astra && sent.reasoning?.effort === 'max', detail)
         check(`${model} prices fresh, cached, written and output tokens at ${zen ? '272,001' : '272,000'} input tokens`, typeof cost === 'number' && Math.abs(cost - expected) < 1e-9, detail)
       }

@@ -145,6 +145,7 @@ type PreparedCompatTurn = {
 }
 
 type FittedCompatTurn = {
+  sections: ReturnType<typeof renderGenericInstructionsByLifetime>
   credential: CompatCredential
   plan: ToolPayloadPlan
   apiTools: ApiShapedTool[]
@@ -266,7 +267,7 @@ export async function prepareCompatTurn(
       ? retiredScreenshots.messages
       : stripThinkingFromIndex(retiredScreenshots.messages, retiredScreenshots.firstEdited)
   const fittedImages = await fitImagesToRequestCap(retiredMessages, { model: modelId, owner: options.ownerKey ?? String(processOwnerForLane(options.agentId ?? null)) })
-  return { credential, plan, apiTools, callableTools, toolDeclarations, systemText, sessionSystemText, volatileSystemText, discipline, wireModel, cacheDomainKey, imagesSupported, leadingNotes, deferral, effortView, effortValue, effortTruth, thinkingEnabled, toolsInPrompt, fittedImages }
+  return { sections: split, credential, plan, apiTools, callableTools, toolDeclarations, systemText, sessionSystemText, volatileSystemText, discipline, wireModel, cacheDomainKey, imagesSupported, leadingNotes, deferral, effortView, effortValue, effortTruth, thinkingEnabled, toolsInPrompt, fittedImages }
 }
 
 export function withLeadingSessionReminder(messages: ZaiWireMessage[], sessionText: string): ZaiWireMessage[] {

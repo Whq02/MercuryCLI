@@ -9,6 +9,7 @@ import { isTurnOwningQuerySource } from '../../../effort/effort.js'
 import { thinkingOffWireEffort } from '../compatWire.js'
 import { nearestSupportedWireEffort } from '../../../facts/pins/gptPins.js'
 import { normalizeModelStringForAPI } from '../../../catalogue/engineModel.js'
+import type { renderGenericInstructionsByLifetime } from '../../../../engine/system-prompt/behaviourContract.js'
 import type { SystemPrompt } from '../../../../engine/system-prompt/systemPromptType.js'
 import type { ThinkingConfig } from '../../../effort/thinking.js'
 import { type ToolDeclarationRowBuilder } from '../../zai/zaiCodec.js'
@@ -85,13 +86,15 @@ export interface CompatPrefixDiscipline {
   wirePrompt(request: CompatChatRequest, deferral: CompatDeferralFacts | undefined): CompatWirePrompt
 }
 
+export type CompatPromptSections = ReturnType<typeof renderGenericInstructionsByLifetime>
+
 export interface CompatLaneProfile {
   lane: CompatLaneId
   dialect?: string
   prefixDiscipline?(wire: { model: string; url: string }): CompatPrefixDiscipline | undefined
   prefillTokensPerSecond?(): Promise<number | undefined>
   liveness?(pinnedSlot: number | undefined): Promise<CompatLivenessReading>
-  streamTransport?(options: CompatStreamOptions, messages: readonly Message[]): {
+  streamTransport?(options: CompatStreamOptions, messages: readonly Message[], sections: CompatPromptSections): {
     events: AsyncGenerator<CompatStreamEvent>
     settle?(messages: readonly AssistantMessage[]): void
   } | undefined
