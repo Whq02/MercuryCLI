@@ -142,6 +142,24 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
       check('explicit login still verifies the key on the Coding Plan endpoint', login.status === 0 && requests.filter(request => request.startsWith('POST ')).join() === 'POST /coding-intl/chat/completions', `${requests.join(', ')} ${login.stderr.slice(-220)}`)
     },
   },
+  'qwen-omni-implicit-cache': {
+    hint: 'Singapore International: https://www.alibabacloud.com/help/en/model-studio/qwen3-8-omni-flash and https://www.alibabacloud.com/help/en/model-studio/context-cache (read 2026-12-12): implicit cache creation costs 100% of input, only hits get the discount',
+    async prove(check) {
+      const model = 'qwen3.8-omni-flash'
+      for (const writes of [0, 30_000]) {
+        const base = await provider((req, raw) => req.method === 'GET'
+          ? json({ data: [{ id: model }] })
+          : chat(bodyOf(raw).model, 'done', { prompt_tokens: 100_000, completion_tokens: 100_000, total_tokens: 200_000, prompt_tokens_details: { cached_tokens: 20_000, ...(writes ? { cache_write_tokens: writes } : {}) } }))
+        const ran = await run(model, ['report the price'], { DASHSCOPE_API_KEY: 'sk-fixture', MERCURY_QWEN_API_BASE: base, DASHSCOPE_BASE_URL: `${base}/singapore` })
+        const outcome = outcomeOf(ran)
+        const row = (outcome?.models as Record<string, Row> | undefined)?.[model]
+        const expected = (80_000 * 0.15 + 20_000 * 0.016 + 100_000 * 0.47) / MILLION
+        check(`Omni Flash prices 80k fresh input, 20k hits and 100k output in full when the stand-in splits out ${writes} fresh tokens as writes`,
+          ran.exit === 0 && row?.cache_write_input_tokens === writes && row.cached_input_tokens === 20_000 && typeof row.cost_usd === 'number' && Math.abs(row.cost_usd - expected) < 1e-9 && row.cost_usd === outcome?.cost_usd,
+          JSON.stringify({ row, cost: outcome?.cost_usd, stderr: ran.stderr.slice(-150) }))
+      }
+    },
+  },
   'qwen-offered-default': {
     hint: 'the key chooses the highest ranked live Qwen row, never an absent pin, and the plan has its own default',
     async prove(check) {
