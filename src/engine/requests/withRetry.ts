@@ -31,7 +31,7 @@ import { healClientContractRefusal, noteClientContractHeal, type ClientContractH
 import { REPEATED_529_ERROR_MESSAGE } from './apiErrorRows.js'
 import { isSdkConnectionError as isConnectionErrorLike, NetworkOutageError, nextReconnect, openReconnectLadder, outageCauseOf, ReconnectBudgetSpentError, reconnectScale, type OutageCause, type ReconnectLadder } from './reconnectLadder.js'
 import { isSpentUsageWindowAnswer, providerAskedWaitMs, providerWaitIsWindow, retrySeconds } from './recoveryBudget.js'
-import { errorHeaders, headerValue, providerRetryMs } from './retryAfter.js'
+import { errorHeaders, headerValue, providerRetryMs, retryBeyondClock } from './retryAfter.js'
 import { jitterRetryDelay } from './retryJitter.js'
 import { APIError, APIUserAbortError } from '../request-parts/sdkErrors.js'
 import { deepestErrorDetail, isStaleSocketCode, transportCutOf, transportCutWords } from '../request-parts/transportEvidence.js'
@@ -140,7 +140,7 @@ export function isRetryableError(error: unknown): boolean {
     return false
   }
   if (isRevokedTokenError(error)) return false
-  if (providerWaitIsWindow(providerAskedWaitMs(error))) return false
+  if (retryBeyondClock(errorHeaders(error)) !== undefined || providerWaitIsWindow(providerAskedWaitMs(error))) return false
   const shouldRetry = headerValue(errorHeaders(error), 'x-should-retry')
   if (shouldRetry === 'false') return false
   if (errorMessage(error).includes(OVERLOADED_TYPE_MARKER)) return true

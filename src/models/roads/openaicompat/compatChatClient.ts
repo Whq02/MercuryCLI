@@ -10,7 +10,7 @@ import { toolCallSlot, toolCallId, type ToolCallAccumulator } from '../chatToolC
 import { outageCauseOfFetchFailure, type OutageCause } from '../../../engine/requests/reconnectLadder.js'
 import { isPermanentFetchFailure } from '../streamFaultPolicy.js'
 import { providerWaitWords } from '../../../engine/requests/recoveryBudget.js'
-import { compatRetryHeaderMs } from '../../../engine/requests/retryAfter.js'
+import { compatRetryHeaderMs, retryBeyondClock } from '../../../engine/requests/retryAfter.js'
 import { isTemporaryStreamError } from '../temporaryStreamError.js'
 import {
   createStreamActivityRelay,
@@ -237,8 +237,9 @@ export function mapCompatHttpFailure(status: number, body: unknown, headers?: { 
   const message = String(err?.message ?? stringError ?? o?.message ?? vendor?.message ?? `HTTP ${status}`)
   const throttled = isBedrockThrottle({ ...o, status, headers, message })
   const word = throttled ? 'ThrottlingException' : vendorErrorWord(err)
+  const beyond = retryBeyondClock(headers)
   let retryAfterMs = compatRetryHeaderMs(headers, false)
-  if (status === 429 && retryAfterMs === undefined) {
+  if (status === 429 && retryAfterMs === undefined && !beyond) {
     const details = Array.isArray(err?.details) ? err.details : []
     const retry = details.find(value => value && typeof value === 'object' && (value as Record<string, unknown>)['@type'] === 'type.googleapis.com/google.rpc.RetryInfo') as Record<string, unknown> | undefined
     const delay = typeof retry?.retryDelay === 'string' && /^\d+(?:\.\d+)?s$/.test(retry.retryDelay) ? Number.parseFloat(retry.retryDelay) : err?.resets_in_seconds ?? o?.resets_in_seconds
@@ -247,7 +248,7 @@ export function mapCompatHttpFailure(status: number, body: unknown, headers?: { 
   }
   const billing = status === 402 || [word, err?.type].some(value => typeof value === 'string' && /^(?:insufficient_quota|exceeded_current_quota_error|billing_hard_limit_reached|billing_error|payment_required|insufficient_(?:credits?|balance|funds))$/i.test(value))
   if (billing) retryAfterMs = undefined
-  const refusalWords = status === 429 && retryAfterMs !== undefined ? `rate limited (provider asks for ${providerWaitWords(retryAfterMs)}): ${message}` : message
+  const refusalWords = beyond && !billing ? `${beyond}: ${message}` : status === 429 && retryAfterMs !== undefined ? `rate limited (provider asks for ${providerWaitWords(retryAfterMs)}): ${message}` : message
   return {
     kind: word !== undefined || vendor !== undefined ? 'api-error' : 'http-error',
     code: word !== undefined ? `api-${word}` : vendor?.code ?? `http-${status}`,
@@ -255,7 +256,7 @@ export function mapCompatHttpFailure(status: number, body: unknown, headers?: { 
     ...(billing ? { classification: 'billing_error' as const } : throttled ? { classification: 'rate_limit' as const } : {}),
     ...(typeof err?.param === 'string' ? { parameter: err.param } : {}),
     ...(typeof err?.type === 'string' ? { errorType: err.type } : {}),
-    retryable: !billing && (throttled || status === 429 || status === 408 || status === 409 || status >= 500 || vendor?.retryable === true),
+    retryable: !billing && !beyond && (throttled || status === 429 || status === 408 || status === 409 || status >= 500 || vendor?.retryable === true),
     status,
     ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
   }

@@ -6,7 +6,7 @@ import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { captureRejectedOpenaiRequest } from '../../../engine/requests/dumpPrompts.js'
 import { getOwnerContext } from '../../../engine/run-owner/ownerContext.js'
 import type { OutageCause } from '../../../engine/requests/reconnectLadder.js'
-import { retryAfterHeaderMs, retryAfterSaysNow } from '../../../engine/requests/retryAfter.js'
+import { retryAfterHeaderMs, retryAfterSaysNow, retryBeyondClock } from '../../../engine/requests/retryAfter.js'
 import { providerWaitWords } from '../../../engine/requests/recoveryBudget.js'
 import { isTemporaryStreamError } from '../temporaryStreamError.js'
 import type { TextPhase } from '../../../engine/message-shapes/wire.js'
@@ -329,6 +329,16 @@ export function mapOpenaiHttpFailure(
   }
   const wireMessage = extraParts.length > 0 ? `${primary} — ${extraParts.join('; ')}` : primary
   const retryable = isTemporaryStreamError({ code, type: errType, error_type: o?.error_type ?? err?.error_type ?? asRecord(err?.metadata)?.error_type, message: wireMessage, status })
+  const beyond = retryBeyondClock(headers)
+  if (beyond && (status === 429 || retryable)) {
+    return {
+      kind: status === 429 ? 'usage-limit' : 'http-error',
+      code: code || errType ? `openai-${code ?? errType}` : `http-${status}`,
+      message: `${status === 429 ? 'rate limited — ' : ''}${beyond} — ${wireMessage}`,
+      retryable: false,
+      status,
+    }
+  }
   if (status === 429) {
     const now = Date.now()
     const retryAfterHeader = headers?.get('retry-after') ?? undefined

@@ -5,7 +5,7 @@ export function recoveryBudgetMs(): number {
   const raw = flagEnv('MERCURY_RECOVERY_BUDGET_MINUTES')
   const pinned = raw === undefined || raw.trim() === '' ? Number.NaN : Number.parseFloat(raw)
   const minutes = Number.isFinite(pinned) && pinned >= 0 ? pinned : recoveryBudgetMinutesSetting()
-  return minutes === 0 ? Infinity : minutes * 60_000
+  return minutes === 0 ? Infinity : Math.min(Number.MAX_SAFE_INTEGER, minutes * 60_000)
 }
 
 export function providerWaitIsWindow(waitMs: number | undefined, capMs: number = recoveryBudgetMs()): boolean {

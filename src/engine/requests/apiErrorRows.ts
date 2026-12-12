@@ -24,7 +24,7 @@ import { composeAnthropicWallRemedies } from '../../models/roads/anthropic/rateL
 import {
   formatAPIError as formatConnectionFallback,
 } from './apiErrorDetails.js'
-import { retryAfterHeaderMs, errorHeaders } from './retryAfter.js'
+import { retryAfterHeaderMs, errorHeaders, retryBeyondClock } from './retryAfter.js'
 import { providerWaitWords, stampProviderWait } from './recoveryBudget.js'
 import { ImageResizeError, statedManyImageLimit } from '../../platform/images/imageResizer.js'
 import { ImageSizeError } from './imageValidation.js'
@@ -480,6 +480,15 @@ function composeAssistantMessageFromError(
     return createAssistantAPIErrorMessage({ content: CUSTOM_OFF_SWITCH_MESSAGE, error: 'rate_limit' })
   }
 
+  const beyond = retryBeyondClock(errorHeaders(error))
+  if (beyond && (statusOf(error) === 429 || (statusOf(error) ?? 0) >= 500)) {
+    const limited = statusOf(error) === 429
+    return createAssistantAPIErrorMessage({
+      content: `${API_ERROR_MESSAGE_PREFIX}: ${limited ? 'rate limited — ' : ''}${beyond}: ${extract429Detail(message)?.text ?? message}`,
+      error: limited ? 'rate_limit' : 'unknown',
+      errorDetails: message,
+    })
+  }
   if (isBedrockThrottle(error)) {
     const waitMs = retryAfterHeaderMs(headerValue(errorHeaders(error), 'retry-after'))
     const row = createAssistantAPIErrorMessage({

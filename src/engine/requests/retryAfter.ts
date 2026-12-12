@@ -16,8 +16,26 @@ export function errorHeaders(error: unknown): unknown {
   return (error as { headers?: unknown } | null)?.headers
 }
 
+function waitBeyondClock(value: string | null | undefined, unit: 'seconds' | 'milliseconds', nowMs: number): string | undefined {
+  const text = typeof value === 'string' ? value.trim() : ''
+  if (!/^\+?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(text)) return undefined
+  const delay = Number(text) * (unit === 'seconds' ? 1000 : 1)
+  if (Number.isFinite(new Date(nowMs + delay).getTime())) return undefined
+  const shown = text.length > 60 ? `${text.slice(0, 59)}…` : text
+  return `the provider asked to wait \`${shown}\` ${unit}, past the retry budget`
+}
+
+export function retryBeyondClock(headers: unknown, nowMs = Date.now()): string | undefined {
+  const ms = headerValue(headers, 'retry-after-ms')
+  const long = waitBeyondClock(ms, 'milliseconds', nowMs)
+  if (long !== undefined || positiveMilliseconds(ms) !== undefined) return long
+  return waitBeyondClock(headerValue(headers, 'retry-after'), 'seconds', nowMs)
+}
+
 function askedRetryMs(read: (name: string) => string | null | undefined, nowMs: number): number | undefined {
-  const askedMs = positiveMilliseconds(read('retry-after-ms'))
+  const raw = read('retry-after-ms')
+  if (waitBeyondClock(raw, 'milliseconds', nowMs) !== undefined) return undefined
+  const askedMs = positiveMilliseconds(raw)
   if (askedMs !== undefined) return askedMs
   const header = read('retry-after')
   if (retryAfterSaysNow(header, nowMs)) return 0
@@ -40,7 +58,7 @@ function positiveMilliseconds(header: unknown): number | undefined {
 export function retryAfterHeaderMs(header: string | null | undefined, nowMs: number = Date.now()): number | undefined {
   if (header === undefined || header === null) return undefined
   const text = String(header).trim()
-  if (text === '') return undefined
+  if (text === '' || waitBeyondClock(text, 'seconds', nowMs) !== undefined) return undefined
   const seconds = Number(text)
   if (Number.isFinite(seconds)) {
     const ms = Math.round(seconds * 1000)

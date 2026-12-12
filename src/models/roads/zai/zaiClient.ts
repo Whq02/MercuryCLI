@@ -5,7 +5,7 @@ import { SseDecoder } from '../sseDecoder.js'
 import { toolCallSlot, toolCallId, type ToolCallAccumulator } from '../chatToolCallSlots.js'
 import { outageCauseOfFetchFailure, type OutageCause } from '../../../engine/requests/reconnectLadder.js'
 import { isPermanentFetchFailure } from '../streamFaultPolicy.js'
-import { retryAfterHeaderMs } from '../../../engine/requests/retryAfter.js'
+import { retryAfterHeaderMs, retryBeyondClock } from '../../../engine/requests/retryAfter.js'
 import {
   createStreamActivityRelay,
   createStreamIdleWatchdog,
@@ -173,6 +173,8 @@ function mapZaiHttpFailure(status: number, body: unknown, headers?: { get(name: 
   const err = typeof o?.error === 'object' && o.error !== null ? (o.error as Record<string, unknown>) : undefined
   const codeNum = Number(err?.code ?? o?.code)
   const message = String(err?.message ?? o?.message ?? `HTTP ${status}`)
+  const beyond = retryBeyondClock(headers, nowMs)
+  if (beyond) return { kind: 'http-error', code: `http-${status}`, message: `${beyond}: ${message}`, retryable: false, status }
   const statedMs = zaiStatedResetWaitMs(message, nowMs)
   const headerMs = retryAfterHeaderMs(headers?.get('retry-after') ?? undefined)
   const retryAfterMs = headerMs ?? statedMs

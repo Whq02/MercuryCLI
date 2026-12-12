@@ -40,7 +40,7 @@ interface Patience {
 const STREAM_IDLE_FLOOR_SECONDS = 1
 
 function positiveNumber(value: unknown): number | undefined {
-  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.min(value, Number.MAX_SAFE_INTEGER / 1000) : undefined
 }
 
 export function patienceOf(setting: unknown): Patience {
@@ -54,7 +54,7 @@ export function patienceOf(setting: unknown): Patience {
   const ceilingSeconds = positiveNumber(custom.fallbackCeilingSeconds)
   const budgetMinutes =
     typeof custom.recoveryBudgetMinutes === 'number' && Number.isFinite(custom.recoveryBudgetMinutes) && custom.recoveryBudgetMinutes >= 0
-      ? custom.recoveryBudgetMinutes
+      ? Math.min(custom.recoveryBudgetMinutes, Number.MAX_SAFE_INTEGER / 60_000)
       : undefined
   return {
     mode: 'custom',

@@ -1,5 +1,6 @@
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { fixtureCli } from '../lib/builtProduct.ts'
 import { ASK, MODEL, REPO, argAfter, authWorld, nodeFor, proofRoot, runChild, type Arm } from './authRetryFixture.ts'
 
 const dist = resolve(argAfter('--dist') ?? join(REPO, 'dist/mercury.mjs'))
@@ -50,6 +51,18 @@ for (const arm of arms.filter(arm => !only || arm === only)) {
     check(`${arm}: authentication never schedules a wait`, arm === 'burst' || retries.length === 0, retries, 'an authentication failure must not record an api_error wait notice; change the 401 branch in src/engine/requests/withRetry.ts')
   } finally {
     world.close()
+  }
+}
+if (!only || only === 'rate-limit') {
+  if (argAfter('--dist')) process.env.MERCURY_PROOF_DIST = dist
+  for (const [seconds, words] of [['1e308', '`1e308` seconds'], ['9'.repeat(310), `\`${'9'.repeat(59)}…\` seconds`], ['1000000000000000', '`1000000000000000` seconds'], ['3600', '1 h 0 min wait']] as const) {
+    const result = await fixtureCli([
+      { kind: 'error', status: 429, errorType: 'rate_limit_error', message: 'Try later', headers: { 'retry-after': seconds } },
+      { kind: 'text', text: 'second request' },
+    ], ['run', '--format', 'rows', '--model', MODEL, ASK], { env: { MERCURY_RECOVERY_BUDGET_MINUTES: '0.01' }, timeoutMs: 15_000 })
+    const requests = result.api.messageRequests().filter(row => !row.path.includes('count_tokens')).length
+    const terminal = result.stdout.split('\n').filter(line => line.startsWith('{')).map(line => JSON.parse(line)).find(row => row.type === 'outcome')
+    check(`rate-limit: one request and a stated wait of ${words}`, requests === 1 && terminal?.error?.class === 'rate_limit' && terminal.error.message.includes(words), { requests, terminal }, 'check the header reading in src/engine/requests/retryAfter.ts and the rate limit words in apiErrorRows.ts')
   }
 }
 console.log(`prove-slow-authentication-retry: ${checks} checks, ${failures} failed; records ${root}`)
