@@ -15,6 +15,7 @@ import {
   type CppProjectProfile,
 } from './cppProjectProfile.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
+import { compileDbRemedy } from '../lsp/clangdLane.js'
 
 type CppBuildOp = 'configure-preset' | 'configure-conventional' | 'build' | 'clean'
 
@@ -260,7 +261,7 @@ export async function configureConventional(
   }
   const cmakePath = probeCmake()
   if (!cmakePath) return refusal('configure-conventional', cmakeRemedy())
-  return runCmake({
+  const run = await runCmake({
     op: 'configure-conventional',
     cmakePath,
     args: ['-B', 'build', '-DCMAKE_EXPORT_COMPILE_COMMANDS=ON'],
@@ -269,6 +270,9 @@ export async function configureConventional(
     expectDbDir: path.join(profile.projectRoot, 'build'),
     ...(opts?.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),
   })
+  return process.platform === 'win32' && run.ok && run.compileDb === undefined
+    ? { ...run, detail: `${run.detail} — ${compileDbRemedy({ cmakeLists: profile.cmake.lists })}` }
+    : run
 }
 
 function firstConfiguredBuildDir(profile: CppProjectProfile): string | undefined {

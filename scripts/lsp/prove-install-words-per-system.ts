@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { removeScratch } from '../lib/removeScratch.ts'
@@ -15,6 +15,7 @@ import { serverCatalogueRecords } from '../../src/integrations/lsp/serverCatalog
 const LSP_HINT = 'clangdInstallWords and compileDbRemedy in src/integrations/lsp/clangdLane.ts and ruffInstallWords in src/integrations/lsp/ruffLane.ts choose the words by process.platform'
 const DAP_HINT = 'dapLaneRecords in src/platform/health/readiness.ts takes the debuggers\' words from lldbDapInstallHint, netcoredbgInstallHint and elixirDebugAdapterHint in src/integrations/debugger/client/probes.ts, and names the darwin toolchain on macOS alone'
 const CMAKE_HINT = 'cmakeRemedy in src/integrations/ide/cppBuild.ts chooses the words by process.platform'
+const CONFIGURE_HINT = 'configureConventional in src/integrations/ide/cppBuild.ts adds compileDbRemedy\'s words on Windows when its configure ends well and writes no compile_commands.json'
 const CATALOGUE_HINT = 'the dart entry of SERVER_CATALOGUE in src/integrations/lsp/serverCatalogue.ts gives its Windows words in remedyWin32'
 const SYSTEMS = [
   {
@@ -61,6 +62,7 @@ const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'install-words-')))
 const project = join(scratch, 'project')
 const cmakeProject = join(scratch, 'cmake-project')
 const emptyPath = join(scratch, 'empty')
+const standIn = join(scratch, 'stand-in')
 const platform = Object.getOwnPropertyDescriptor(process, 'platform')!
 let failures = 0
 let checks = 0
@@ -75,6 +77,13 @@ try {
   mkdirSync(emptyPath)
   mkdirSync(cmakeProject)
   writeFileSync(join(cmakeProject, 'CMakeLists.txt'), 'cmake_minimum_required(VERSION 3.20)\nproject(words)\n')
+  mkdirSync(standIn)
+  if (platform.value === 'win32') {
+    copyFileSync(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'cmd.exe'), join(standIn, 'cmake.exe'))
+  } else {
+    writeFileSync(join(standIn, 'cmake'), '#!/bin/sh\nexit 0\n')
+    chmodSync(join(standIn, 'cmake'), 0o755)
+  }
   for (const system of SYSTEMS) {
     Object.defineProperty(process, 'platform', { ...platform, value: system.platform })
     const [clangd, ruff, debuggers, catalogue] = runWithCwdOverride(project, () => withFrozenEnv({ PATH: emptyPath }, () => [probeBuiltinClangd({ skipSystemFallbacks: true }).reason ?? '', probeRuff().reason ?? '', dapLaneRecords(), serverCatalogueRecords()] as const))
@@ -88,6 +97,9 @@ try {
     check(`${system.name}: a CMake project without compile_commands.json is told ${system.cmakeLists}, whose generator writes one, and nothing of another system`, cmakeLists.includes(system.cmakeLists) && !system.foreign.test(cmakeLists), cmakeLists, LSP_HINT)
     const cmake = (await runWithCwdOverride(project, () => withFrozenEnv({ PATH: emptyPath }, () => configureConventional(cmakeProject)))).detail
     check(`${system.name}: a CMake build op with no cmake on PATH is told ${system.cmake}, and nothing of another system`, cmake.includes(system.cmake) && !system.foreign.test(cmake), cmake, CMAKE_HINT)
+    const configured = await runWithCwdOverride(project, () => withFrozenEnv({ PATH: standIn }, () => configureConventional(cmakeProject)))
+    const configuredWords = system.platform === 'win32' ? `cmake exited 0 — ${cmakeLists}` : 'cmake exited 0'
+    check(`${system.name}: a conventional configure that ends well and writes no compile_commands.json ${system.platform === 'win32' ? 'says so, in compileDbRemedy\'s words' : 'says only that it ended well'}`, configured.ok && configured.compileDb === undefined && configured.detail === configuredWords, configured.detail, CONFIGURE_HINT)
     const lldb = debuggers.find(record => record.id === 'lane:dap:lldb')
     const dotnet = debuggers.find(record => record.id === 'lane:dap:dotnet')
     const lldbWords = lldb?.remedy ?? 'no lldb-dap row'
