@@ -1,0 +1,170 @@
+import type { WebSocket } from 'ws'
+import { errorMessage } from '../../platform/errors/errors.js'
+import { logForDebugging } from '../../platform/logs/debugLog.js'
+import type { Connection, Hear, Heard, HeardKind } from './seam.ts'
+import { type MachineFrame, phoneFrame, WIRE } from './wire/frames.ts'
+import type { DeviceId } from './wire/pairing.ts'
+import { faultText, readJson } from './wire/shape.ts'
+
+const OUT_OF_TURN = 1002
+const UNREADABLE = 1003
+const NOT_THIS_PHONE = 1008
+const FAILED = 1011
+const REASON_BYTES = 123
+
+type Greeted = {
+  readonly connection: Connection
+  readonly closers: Array<() => void>
+}
+
+type Phone = {
+  readonly socket: WebSocket
+  readonly paired: DeviceId | null
+  greeted: Greeted | null
+}
+
+type MachineNeeds = {
+  readonly epoch: () => string
+  readonly directory: () => MachineFrame
+}
+
+export type Machine = {
+  hear<K extends HeardKind>(kind: K, handler: Hear<K>): void
+  take(socket: WebSocket, paired: DeviceId | null): void
+  tellEveryPhone(frame: MachineFrame): void
+  cut(device: DeviceId): void
+  close(): void
+}
+
+function isOfKind<K extends HeardKind>(frame: Heard, kind: K): frame is Heard<K> {
+  return frame.kind === kind
+}
+
+function reasonOf(words: string): string {
+  let reason = words
+  while (Buffer.byteLength(reason) > REASON_BYTES) reason = reason.slice(0, -1)
+  return reason
+}
+
+export function doorMachine(needs: MachineNeeds): Machine {
+  const phones = new Set<Phone>()
+  const handlers = new Map<HeardKind, (from: Connection, frame: Heard) => void>()
+
+  const leave = (phone: Phone): void => {
+    const greeted = phone.greeted
+    phone.greeted = null
+    for (const closer of greeted?.closers.splice(0) ?? []) {
+      try {
+        closer()
+      } catch (error) {
+        logForDebugging(`[phone-door] a part failed as a phone left: ${errorMessage(error)}`, { level: 'warn' })
+      }
+    }
+  }
+
+  const drop = (phone: Phone): void => {
+    phones.delete(phone)
+    leave(phone)
+    phone.socket.terminate()
+  }
+
+  const tell = (phone: Phone, frame: MachineFrame): void => {
+    if (phone.socket.readyState === phone.socket.OPEN) phone.socket.send(JSON.stringify(frame))
+  }
+
+  const greet = (phone: Phone, device: DeviceId, life: string): void => {
+    if (phone.paired !== null && phone.paired !== device) {
+      phone.socket.close(NOT_THIS_PHONE, 'this phone is paired as another device')
+      return
+    }
+    for (const earlier of [...phones]) {
+      if (earlier !== phone && earlier.greeted?.connection.life === life) drop(earlier)
+    }
+    if (phone.greeted === null || phone.greeted.connection.device !== device || phone.greeted.connection.life !== life) {
+      leave(phone)
+      const closers: Array<() => void> = []
+      phone.greeted = {
+        closers,
+        connection: {
+          device,
+          life,
+          tell: frame => tell(phone, frame),
+          backlog: () => phone.socket.bufferedAmount,
+          refuse: words => phone.socket.close(UNREADABLE, reasonOf(words)),
+          onClose: then => {
+            if (phone.greeted?.closers === closers) closers.push(then)
+            else then()
+          },
+        },
+      }
+    }
+    tell(phone, { kind: 'welcome', wire: WIRE, epoch: needs.epoch() })
+    tell(phone, needs.directory())
+  }
+
+  const unheard = (connection: Connection, frame: Heard): void => {
+    if (frame.kind === 'watch') connection.tell({ kind: 'gone', chat: frame.chat })
+    else if (frame.kind !== 'unwatch') connection.tell({ kind: 'receipt', op: frame.op, receipt: { to: 'refused', why: 'no_such_chat' } })
+  }
+
+  const heard = (phone: Phone, data: string): void => {
+    if (!phones.has(phone)) return
+    const read = readJson(phoneFrame, data, 'frame')
+    if (!read.ok) {
+      phone.socket.close(UNREADABLE, reasonOf(faultText(read.fault)))
+      return
+    }
+    const frame = read.value
+    if (frame.kind === 'hello') return greet(phone, frame.device, frame.life)
+    if (frame.kind === 'ping') return tell(phone, { kind: 'pong', n: frame.n })
+    const connection = phone.greeted?.connection
+    if (connection === undefined) {
+      phone.socket.close(OUT_OF_TURN, 'hello comes first')
+      return
+    }
+    try {
+      const handler = handlers.get(frame.kind)
+      if (handler === undefined) unheard(connection, frame)
+      else handler(connection, frame)
+    } catch (error) {
+      logForDebugging(`[phone-door] the handler of ${frame.kind} failed: ${errorMessage(error)}`, { level: 'error' })
+      phone.socket.close(FAILED, reasonOf(`the door failed on ${frame.kind}`))
+    }
+  }
+
+  return {
+    hear(kind, handler) {
+      if (handlers.has(kind)) throw new Error(`the phone's door already has a handler for ${kind}`)
+      handlers.set(kind, (from, frame) => {
+        if (isOfKind(frame, kind)) handler(from, frame)
+      })
+    },
+    take(socket, paired) {
+      const phone: Phone = { socket, paired, greeted: null }
+      phones.add(phone)
+      socket.on('message', (data, isBinary) => {
+        if (isBinary) socket.close(UNREADABLE, 'the door reads text frames')
+        else heard(phone, data.toString())
+      })
+      socket.on('error', () => socket.terminate())
+      socket.on('close', () => {
+        phones.delete(phone)
+        leave(phone)
+      })
+    },
+    tellEveryPhone(frame) {
+      const data = JSON.stringify(frame)
+      for (const phone of phones) {
+        if (phone.greeted !== null && phone.socket.readyState === phone.socket.OPEN) phone.socket.send(data)
+      }
+    },
+    cut(device) {
+      for (const phone of [...phones]) {
+        if (phone.paired === device || phone.greeted?.connection.device === device) drop(phone)
+      }
+    },
+    close() {
+      for (const phone of [...phones]) drop(phone)
+    },
+  }
+}

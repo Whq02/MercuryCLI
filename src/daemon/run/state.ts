@@ -8,6 +8,7 @@ import { parseOwnerPid, type OwnerPipeHandleV1, type OwnerWatchHandleV1 } from '
 import type { PlaneOwnerV1 } from '../control/planeRecords.js'
 import type { TaskRoster } from '../roster/roster.js'
 import { initialSessionlessState } from '../control/sessionlessExit.js'
+import type { PhoneDoorHost } from './phoneDoor.js'
 
 interface DaemonRunBootFacts {
   dir: string
@@ -36,6 +37,7 @@ export interface DaemonRunState extends Readonly<DaemonRunBootFacts> {
   stopSessionlessBeat: (() => void) | null
   stopSaturnTicker: (() => void) | null
   stopHostJobs: (() => void) | null
+  phoneDoor: PhoneDoorHost | null
   restartArmed: boolean
   restartAfterTeardown: boolean
   planeServedByOther: PlaneOwnerV1 | null
@@ -77,6 +79,7 @@ export function makeDaemonRunState(boot: DaemonRunBootFacts): DaemonRunState {
     stopSessionlessBeat: null,
     stopSaturnTicker: null,
     stopHostJobs: null,
+    phoneDoor: null,
     restartArmed: false,
     restartAfterTeardown: false,
     planeServedByOther: null,

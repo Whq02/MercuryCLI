@@ -1,0 +1,242 @@
+import { createReadStream } from 'node:fs'
+import { realpath, stat } from 'node:fs/promises'
+import { STATUS_CODES, type IncomingMessage, type ServerResponse } from 'node:http'
+import { extname, join, sep } from 'node:path'
+import type { Duplex } from 'node:stream'
+import { errorMessage } from '../../platform/errors/errors.js'
+import { logForDebugging } from '../../platform/logs/debugLog.js'
+import type { Admitted } from './fence.ts'
+import type { Admission, Answer, Asked, Gate, Route } from './seam.ts'
+import { PAIRING_PATH, type DeviceId, type Pairing } from './wire/pairing.ts'
+
+export const DOOR_PATH = '/door'
+
+const DOORS_OWN_PATHS = '/phone/'
+const APP_PAGE = '/index.html'
+const BODY_CAP_BYTES = 64 * 1024
+
+type BuiltFile = { readonly path: string; readonly size: number; readonly mtimeMs: number }
+
+const FILE_TYPES: Readonly<Record<string, string>> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.map': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
+  '.txt': 'text/plain; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.ico': 'image/x-icon',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
+  '.wasm': 'application/wasm',
+  '.mp4': 'video/mp4',
+}
+
+const EVERY_ANSWER = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' } as const
+
+type RouteMethod = 'GET' | 'POST' | 'DELETE'
+
+type RequestsNeeds = {
+  readonly appDir: string
+  readonly localOrigin: string
+  readonly pairing: () => Pairing
+}
+
+export type Requests = {
+  setGate(gate: Gate): void
+  route(method: RouteMethod, path: string, route: Route): void
+  ownOrigin(origin: string): () => void
+  serve(request: IncomingMessage, response: ServerResponse, admitted: Admitted): void
+  admitUpgrade(request: IncomingMessage, socket: Duplex, admitted: Admitted): Promise<{ readonly paired: DeviceId | null } | null>
+}
+
+function one(request: IncomingMessage, name: string): string | null {
+  const sent = request.headersDistinct[name]
+  return sent !== undefined && sent.length === 1 ? sent[0]! : null
+}
+
+function askedOf(request: IncomingMessage, admitted: Admitted, path: string): Asked {
+  return {
+    via: admitted.via,
+    method: request.method ?? 'GET',
+    path,
+    host: one(request, 'host') ?? '',
+    origin: one(request, 'origin'),
+    header: name => one(request, name.toLowerCase()),
+    cookie: name => {
+      const sent = one(request, 'cookie')
+      if (sent === null) return null
+      const found = sent.split(';').flatMap(pair => (pair.trim().startsWith(`${name}=`) ? [pair.trim().slice(name.length + 1)] : []))
+      return found.length === 1 ? found[0]! : null
+    },
+  }
+}
+
+type Part = { readonly start: number; readonly end: number } | 'whole' | 'unmet'
+
+function partOf(range: string | null, size: number): Part {
+  const asked = range === null ? null : /^bytes=(\d*)-(\d*)$/.exec(range.trim())
+  if (asked === null || (asked[1] === '' && asked[2] === '')) return 'whole'
+  if (asked[1] === '') {
+    const last = Number(asked[2])
+    return last === 0 || size === 0 ? 'unmet' : { start: Math.max(0, size - last), end: size - 1 }
+  }
+  const start = Number(asked[1])
+  const end = asked[2] === '' ? size - 1 : Math.min(Number(asked[2]), size - 1)
+  return start >= size || start > end ? 'unmet' : { start, end }
+}
+
+function headOf(status: number, headers: Readonly<Record<string, string | number>>): string {
+  const lines = Object.entries({ ...EVERY_ANSWER, 'Cache-Control': 'no-store', Connection: 'close', ...headers }).map(([name, value]) => `${name}: ${value}`)
+  return `HTTP/1.1 ${status} ${STATUS_CODES[status] ?? ''}\r\n${lines.join('\r\n')}\r\n\r\n`
+}
+
+function bodyOf(request: IncomingMessage): Promise<string | null> {
+  return new Promise(resolve => {
+    const chunks: Buffer[] = []
+    let size = 0
+    request.on('data', (chunk: Buffer) => {
+      size += chunk.length
+      if (size <= BODY_CAP_BYTES) chunks.push(chunk)
+    })
+    request.on('end', () => resolve(size > BODY_CAP_BYTES ? null : Buffer.concat(chunks).toString('utf8')))
+    request.on('error', () => resolve(null))
+  })
+}
+
+export function doorRequests(needs: RequestsNeeds): Requests {
+  const origins = new Set<string>([needs.localOrigin])
+  const routes = new Map<string, Route>()
+  let gate: Gate | null = null
+
+  const admit = async (asked: Asked): Promise<Admission> => (gate === null ? { admit: true, paired: null } : gate(asked))
+
+  const refusalOf = (asked: Asked, reads: boolean): string | null => {
+    const hosts = new Set([...origins].map(origin => new URL(origin).host))
+    if (!hosts.has(asked.host)) return `The phone’s door answers only at ${needs.localOrigin}.`
+    if (reads) return null
+    if (asked.origin !== null && origins.has(asked.origin) && new URL(asked.origin).host === asked.host) return null
+    return `The phone’s door takes this only from its own pages at ${needs.localOrigin}.`
+  }
+
+  const words = (response: ServerResponse, status: number, said: string, headers: Readonly<Record<string, string>> = {}): void => {
+    response.writeHead(status, { ...EVERY_ANSWER, 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', ...headers })
+    response.end(`${said}\n`)
+  }
+
+  const send = (response: ServerResponse, answer: Answer): void => {
+    response.writeHead(answer.status, { ...EVERY_ANSWER, 'Cache-Control': 'no-store', ...(answer.json === undefined ? {} : { 'Content-Type': 'application/json; charset=utf-8' }), ...answer.headers })
+    response.end(answer.json === undefined ? '' : JSON.stringify(answer.json))
+  }
+
+  const builtFile = async (path: string): Promise<BuiltFile | null> => {
+    try {
+      const wanted = decodeURIComponent(path)
+      if (wanted.includes('\0')) return null
+      const root = await realpath(needs.appDir)
+      const real = await realpath(join(root, wanted.endsWith('/') ? `${wanted}index.html` : wanted))
+      if (!real.startsWith(root + sep)) return null
+      const read = await stat(real)
+      return read.isFile() ? { path: real, size: read.size, mtimeMs: read.mtimeMs } : null
+    } catch {
+      return null
+    }
+  }
+
+  const file = async (request: IncomingMessage, response: ServerResponse, path: string): Promise<void> => {
+    const doorsOwn = path === DOOR_PATH || path.startsWith(DOORS_OWN_PATHS)
+    const found = (await builtFile(path)) ?? (doorsOwn ? null : await builtFile(APP_PAGE))
+    if (found === null) return words(response, 404, doorsOwn ? 'The phone’s door has nothing at this path.' : `The phone app’s files are not in ${needs.appDir}.`)
+    const tag = `W/"${found.size.toString(16)}-${Math.round(found.mtimeMs).toString(16)}"`
+    const headers = { ...EVERY_ANSWER, 'Content-Type': FILE_TYPES[extname(found.path).toLowerCase()] ?? 'application/octet-stream', 'Cache-Control': 'no-cache', 'Accept-Ranges': 'bytes', ETag: tag }
+    if (one(request, 'if-none-match') === tag) {
+      response.writeHead(304, headers)
+      response.end()
+      return
+    }
+    const part = partOf(one(request, 'range'), found.size)
+    if (part === 'unmet') {
+      response.writeHead(416, { ...headers, 'Content-Range': `bytes */${found.size}` })
+      response.end()
+      return
+    }
+    const span = part === 'whole' ? { start: 0, end: found.size - 1 } : part
+    response.writeHead(part === 'whole' ? 200 : 206, { ...headers, 'Content-Length': span.end - span.start + 1, ...(part === 'whole' ? {} : { 'Content-Range': `bytes ${span.start}-${span.end}/${found.size}` }) })
+    if (request.method === 'HEAD' || found.size === 0) {
+      response.end()
+      return
+    }
+    createReadStream(found.path, span)
+      .on('error', () => response.destroy())
+      .pipe(response)
+  }
+
+  const answer = async (request: IncomingMessage, response: ServerResponse, admitted: Admitted): Promise<void> => {
+    const asked = askedOf(request, admitted, new URL(request.url ?? '/', needs.localOrigin).pathname)
+    const reads = asked.method === 'GET' || asked.method === 'HEAD'
+    const refusal = refusalOf(asked, reads)
+    if (refusal !== null) return words(response, 403, refusal)
+    const route = routes.get(`${asked.method} ${asked.path}`)
+    if (route !== undefined) {
+      const body = reads ? '' : await bodyOf(request)
+      if (body === null) return words(response, 413, `The phone’s door takes at most ${BODY_CAP_BYTES / 1024} KB in a request.`, { Connection: 'close' })
+      return send(response, await route(asked, body))
+    }
+    if (!reads) return words(response, 405, 'The phone’s door has nothing to do with this request.', { Allow: 'GET, HEAD' })
+    if (asked.path === PAIRING_PATH) {
+      const admission = await admit(asked)
+      return send(response, admission.admit ? { status: 200, json: { device: admission.paired, ...needs.pairing() } } : admission.answer)
+    }
+    return file(request, response, asked.path)
+  }
+
+  return {
+    setGate(next) {
+      gate = next
+    },
+    route(method, path, route) {
+      routes.set(`${method} ${path}`, route)
+    },
+    ownOrigin(origin) {
+      const own = new URL(origin).origin
+      origins.add(own)
+      return () => {
+        if (own !== needs.localOrigin) origins.delete(own)
+      }
+    },
+    serve(request, response, admitted) {
+      answer(request, response, admitted).catch(error => {
+        logForDebugging(`[phone-door] a request failed: ${errorMessage(error)}`, { level: 'warn' })
+        if (response.headersSent) response.destroy()
+        else words(response, 500, 'The phone’s door failed on this request.')
+      })
+    },
+    async admitUpgrade(request, socket, admitted) {
+      const refuse = (status: number, said: string): null => {
+        const body = `${said}\n`
+        socket.end(`${headOf(status, { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Length': Buffer.byteLength(body) })}${body}`)
+        return null
+      }
+      try {
+        const asked = askedOf(request, admitted, new URL(request.url ?? '/', needs.localOrigin).pathname)
+        const refusal = refusalOf(asked, false)
+        if (refusal !== null) return refuse(403, refusal)
+        if (asked.path !== DOOR_PATH) return refuse(404, `The phone’s door has its socket at ${DOOR_PATH}.`)
+        const admission = await admit(asked)
+        if (admission.admit) return { paired: admission.paired }
+        const body = admission.answer.json === undefined ? '' : JSON.stringify(admission.answer.json)
+        socket.end(`${headOf(admission.answer.status, { ...(admission.answer.json === undefined ? {} : { 'Content-Type': 'application/json; charset=utf-8' }), ...admission.answer.headers, 'Content-Length': Buffer.byteLength(body) })}${body}`)
+        return null
+      } catch (error) {
+        logForDebugging(`[phone-door] an upgrade failed: ${errorMessage(error)}`, { level: 'warn' })
+        return refuse(500, 'The phone’s door failed on this request.')
+      }
+    },
+  }
+}

@@ -139,6 +139,10 @@ export const SettingsSchema = lazySchema(() => {
       videoModel: z.string().min(1).optional().describe('Default video model catalogue id'),
       serverPath: z.string().min(1).optional().describe('Development server.js path; user settings only'),
     }).optional(),
+    phone: z.object({
+      app: z.string().min(1).optional().describe("The folder of the phone app's built files, which /phone copies and the phone's door then serves; user settings only"),
+      port: z.number().int().min(1024).max(65_535).optional().describe("The port on this computer the phone's door listens on (default 4126); user settings only"),
+    }).optional(),
     credentials: z.object({
       keyCommand: z.string().optional(),
       keyCommands: z.record(z.string().min(1), z.string()).optional(),

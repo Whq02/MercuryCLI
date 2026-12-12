@@ -1,0 +1,145 @@
+import { mkdirSync } from 'node:fs'
+import { hostname } from 'node:os'
+import { startTimeout } from '../../platform/async/timers.js'
+import { errorMessage } from '../../platform/errors/errors.js'
+import { logForDebugging } from '../../platform/logs/debugLog.js'
+import { doorDirectory } from './directory.ts'
+import type { Judge } from './fence.ts'
+import { DOOR_HOST, openListener } from './listener.ts'
+import { doorMachine } from './machine.ts'
+import { DOOR_PATH, doorRequests } from './requests.ts'
+import type { ChatLogs, Door, DoorEnd, DoorPart, OperatorAct, ServedProfile } from './seam.ts'
+import type { Login } from './wire/directory.ts'
+import type { MachineId } from './wire/pairing.ts'
+
+const SET_UP_PAGE = '/install.html'
+const FRAME_CAP_BYTES = 16 * 1024 * 1024
+const END_WAIT_MS = 3000
+
+export type OperatorActAnswer = { readonly done: true; readonly result: unknown } | { readonly done: false; readonly why: string }
+
+export type PhoneDoor = {
+  readonly port: number
+  readonly localOrigin: string
+  setUpAddress(): string
+  operatorAct(name: string, params: Readonly<Record<string, unknown>>): Promise<OperatorActAnswer>
+  end(why: DoorEnd): Promise<void>
+}
+
+type PhoneDoorNeeds = {
+  readonly port: number
+  readonly appDir: string
+  readonly folder: string
+  readonly id: string
+  readonly judge: Judge
+  readonly profile: ServedProfile
+  readonly profileName: string
+  readonly parts: readonly DoorPart[]
+}
+
+export async function openPhoneDoor(needs: PhoneDoorNeeds): Promise<PhoneDoor> {
+  mkdirSync(needs.folder, { recursive: true, mode: 0o700 })
+  const { WebSocketServer } = await import('ws')
+  const sockets = new WebSocketServer({ noServer: true, maxPayload: FRAME_CAP_BYTES })
+  const localOrigin = `http://${DOOR_HOST}:${needs.port}`
+  const acts = new Map<string, OperatorAct>()
+  const enders: Array<(why: DoorEnd) => void | Promise<void>> = []
+  const logins: readonly Login[] = []
+  let logs: ChatLogs | null = null
+  let setUpFragment: () => string | null = () => null
+
+  const requests = doorRequests({
+    appDir: needs.appDir,
+    localOrigin,
+    pairing: () => ({ machines: [{ id: needs.id as MachineId, name: hostname().split('.')[0] ?? 'This computer', door: DOOR_PATH }] }),
+  })
+  const machine = doorMachine({
+    epoch: () => `${needs.id}.${logs?.version ?? '0'}`,
+    directory: () => directory.frame(),
+  })
+  const directory = doorDirectory({
+    profile: needs.profile,
+    profileName: needs.profileName,
+    logins: () => logins,
+    tell: frame => machine.tellEveryPhone(frame),
+  })
+
+  const door: Door = {
+    localOrigin,
+    folder: needs.folder,
+    hear: (kind, handler) => machine.hear(kind, handler),
+    profile: id => (id === needs.profile.id ? needs.profile : null),
+    place: chat => directory.place(chat),
+    onChatLeft: heard => directory.onChatLeft(heard),
+    chatLogs(given) {
+      logs = given
+      directory.chatLogs(given)
+    },
+    chatChanged: () => directory.chatChanged(),
+    asksOf: chat => directory.asksOf(chat),
+    onAsksRead: heard => directory.onAsksRead(heard),
+    onAsk: heard => directory.onAsk(heard),
+    gate: gate => requests.setGate(gate),
+    route: (method, path, route) => requests.route(method, path, route),
+    ownOrigin: origin => requests.ownOrigin(origin),
+    setUpFragment(make) {
+      setUpFragment = make
+    },
+    operatorAct(name, act) {
+      if (acts.has(name)) throw new Error(`the phone's door already has an operator act named ${name}`)
+      acts.set(name, act)
+    },
+    cut: device => machine.cut(device),
+    onEnd: then => void enders.push(then),
+  }
+  const listener = await openListener({
+    port: needs.port,
+    judge: needs.judge,
+    onRequest: (request, response, admitted) => requests.serve(request, response, admitted),
+    onUpgrade: (request, socket, head, admitted) => {
+      void requests.admitUpgrade(request, socket, admitted).then(taken => {
+        if (taken !== null) sockets.handleUpgrade(request, socket, head, opened => machine.take(opened, taken.paired))
+      })
+    },
+  })
+  try {
+    for (const part of needs.parts) part(door)
+    directory.start()
+  } catch (error) {
+    directory.stop()
+    sockets.close()
+    await listener.close()
+    throw error
+  }
+
+  return {
+    port: listener.port,
+    localOrigin,
+    setUpAddress() {
+      const fragment = setUpFragment()
+      return `${localOrigin}${SET_UP_PAGE}${fragment === null ? '' : `#${fragment}`}`
+    },
+    async operatorAct(name, params) {
+      const act = acts.get(name)
+      if (act === undefined) return { done: false, why: `the phone's door has no act named ${name}` }
+      try {
+        return { done: true, result: await act(params) }
+      } catch (error) {
+        return { done: false, why: errorMessage(error) }
+      }
+    },
+    async end(why) {
+      directory.stop()
+      machine.close()
+      sockets.close()
+      await listener.close()
+      await Promise.all(
+        enders.map(then =>
+          Promise.race([Promise.resolve().then(() => then(why)), new Promise<void>(resolve => startTimeout(resolve, END_WAIT_MS).unref())]).catch(error => {
+            logForDebugging(`[phone-door] a part failed as the door ended: ${errorMessage(error)}`, { level: 'warn' })
+          }),
+        ),
+      )
+    },
+  }
+}

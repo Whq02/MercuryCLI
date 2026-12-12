@@ -40,6 +40,7 @@ import { serviceChildNamed } from '../../tools/engines/project-services/serviceM
 import { gateControlRequest, isServedOp, sessionOfProcess, stampedReport, type GateNeeds } from './controlGate.js'
 import type { PeerRead } from '../../platform/processes/peerProcess.js'
 import { peerDoor } from '../../platform/processes/peerDoor.js'
+import type { PhoneDoorAnswer, PhoneDoorAsk } from '../run/phoneDoor.js'
 import { isProcessAlive } from './ownerWatch.js'
 import { clientPresenceKindOf, noteClientPresence } from './clientPresence.js'
 import { validateSessionKit, validateSessionKitEdit, type SessionKitEditV1, type SessionKitV1 } from '../session-seat/sessionKit.js'
@@ -80,6 +81,7 @@ export interface ControlServerDeps {
   hello?: () => DaemonHelloFacts
   restartWhenIdle?: (by: string) => { state: 'restarting' | 'armed' | 'refused'; live: number; detail?: string }
   signIns?: (opts: { refresh: boolean; forwarded: boolean; readOnly: boolean }) => DaemonSignInViewV1
+  phoneDoor?: (request: PhoneDoorAsk) => Promise<PhoneDoorAnswer>
   extensionsChanged?: (forwarded: boolean) => Promise<number>
   processSweep?: (request: { action: 'facts' | 'end'; expected?: ProcessSweepEntry }) => Promise<Extract<DaemonReply, { op: DaemonOpFor<'processSweep'> }>>
   handover?: {
@@ -779,6 +781,19 @@ async function routeControlRequest(
       if (kind === undefined || pid === undefined) return answer(sock, { ok: false, code: 'EUNKNOWN', error: 'screen-presence needs clientKind screen or client' })
       noteClientPresence(pid, kind)
       return answer(sock, { ok: true, op: SESSION_VERBS.screenPresence.daemon.op })
+    }
+
+    case SESSION_VERBS.phoneDoor.daemon.op: {
+      if (!deps.phoneDoor) return answer(sock, { ok: false, code: 'ENOTSUP', error: 'this daemon has no door for the phone' })
+      const asked: PhoneDoorAsk | null =
+        raw.do === 'open' || raw.do === 'close' || raw.do === 'state'
+          ? { do: raw.do }
+          : raw.do === 'act' && typeof raw.name === 'string'
+            ? { do: 'act', name: raw.name, params: typeof raw.params === 'object' && raw.params !== null && !Array.isArray(raw.params) ? (raw.params as Record<string, unknown>) : {} }
+            : null
+      if (asked === null) return answer(sock, { ok: false, code: 'EUNKNOWN', error: 'phone-door needs do: open, close, state, or act with a name' })
+      const done = await deps.phoneDoor(asked)
+      return answer(sock, 'refused' in done ? { ok: false, code: 'EREFUSED', error: done.refused } : { ok: true, op: SESSION_VERBS.phoneDoor.daemon.op, door: done.door, ...(done.result === undefined ? {} : { result: done.result }) })
     }
 
     case SESSION_VERBS.processSession.daemon.op: {

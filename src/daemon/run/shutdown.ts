@@ -77,6 +77,10 @@ const WAY_OUT_AT_ONCE: readonly WayOutStep[] = [
     },
   },
   {
+    name: 'close the phone’s door',
+    run: state => state.phoneDoor?.end(),
+  },
+  {
     name: 'yield the restart to a daemon that already serves',
     run: state => {
       const supersededBy = state.controlEnabled ? supersededByLivePlaneOwnerSync() : null

@@ -464,6 +464,7 @@ export const SESSION_VERBS = {
   shutdown: { daemon: { op: 'shutdown', caller: 'operator' } },
   processSession: { daemon: { op: 'process-session', bornAt: 21, caller: 'keyholder' } },
   screenPresence: { daemon: { op: 'screen-presence', bornAt: 21, caller: 'operator' } },
+  phoneDoor: { daemon: { op: 'phone-door', bornAt: 22, caller: 'operator' } },
   rosterList: { daemon: { op: 'list', caller: 'keyholder' } },
   rosterHas: { daemon: { op: 'has', caller: 'keyholder' } },
   status: { daemon: { op: 'status', caller: 'keyholder' } },

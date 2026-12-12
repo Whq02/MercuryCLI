@@ -4,7 +4,7 @@ import type { SessionKitEditV1, SessionKitV1 } from '../session-seat/sessionKit.
 import type { DurablePublishHealth } from '../../platform/substrate/fileStore.js'
 import { DAEMON_VERB_BORN_AT, type DaemonOpFor, type SESSION_VERBS, type SessionControlAction } from '../runner-wire/sessionVerbs.js'
 
-export const MERCURY_DAEMON_PROTO = 21
+export const MERCURY_DAEMON_PROTO = 22
 
 export const OPERATOR_GATE_PROTO = 21
 
@@ -251,6 +251,20 @@ export type DaemonRequest =
       clientKind: 'screen' | 'client'
     }
   | {
+      op: DaemonOpFor<'phoneDoor'>
+      proto?: number
+      auth?: string
+      do: 'open' | 'close' | 'state'
+    }
+  | {
+      op: DaemonOpFor<'phoneDoor'>
+      proto?: number
+      auth?: string
+      do: 'act'
+      name: string
+      params?: Record<string, unknown>
+    }
+  | {
       op: DaemonOpFor<'restartWhenIdle'>
       proto?: number
       auth?: string
@@ -294,6 +308,8 @@ export type DaemonRequest =
       startedAtMs: number
       sessionId: string
     }
+export type PhoneDoorStateV1 = { state: 'open'; address: string; appTakenAt: string | null; setUp?: string } | { state: 'closed' }
+
 export interface SignInFamilyViewV1 {
   family: string
   credentialed: boolean
@@ -434,6 +450,7 @@ export type DaemonReply =
   | { ok: true; op: typeof SESSION_VERBS.extensionsChanged.daemon.op; told: number }
   | { ok: true; op: DaemonOpFor<'processSession'>; session: string | null }
   | { ok: true; op: DaemonOpFor<'screenPresence'> }
+  | { ok: true; op: DaemonOpFor<'phoneDoor'>; door: PhoneDoorStateV1; result?: unknown }
   | { ok: true; op: DaemonOpFor<'processSweep'>; action: 'facts'; facts: ProcessSweepDaemonAnswer }
   | { ok: true; op: DaemonOpFor<'processSweep'>; action: 'end'; ended: boolean; road: 'daemon' | 'none'; reason: string }
   | {
