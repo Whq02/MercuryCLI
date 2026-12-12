@@ -181,12 +181,15 @@ interface TurnRecordState {
   items: unknown[]
   responseId?: string
   statedCostUSD?: number
+  refusalStreamed?: boolean
 }
 
 function translate(event: OpenaiStreamEvent, state: TurnRecordState, slots: Map<string, number>): CompatStreamEvent[] {
   switch (event.type) {
-    case 'text-delta':
     case 'refusal-delta':
+      state.refusalStreamed = true
+      return [{ type: 'text-delta', text: event.text }]
+    case 'text-delta':
       return [{ type: 'text-delta', text: event.text }]
     case 'reasoning-delta':
       return [{ type: 'reasoning-delta', text: event.text }]
@@ -221,6 +224,10 @@ function translate(event: OpenaiStreamEvent, state: TurnRecordState, slots: Map<
         ...(call.malformed ? {} : { arguments: call.arguments }),
         malformed: call.malformed,
       }))
+      if (event.refusalText || state.refusalStreamed) {
+        const finish = { type: 'finish', reason: 'refusal', rawReason: 'refusal', toolCalls } as const
+        return state.refusalStreamed ? [finish] : [{ type: 'text-delta', text: event.refusalText }, finish]
+      }
       const reason = FINISH_OF[event.reason] ?? 'other'
       return [{ type: 'finish', reason, rawReason: event.reason === 'other-incomplete' ? (event.incompleteDetail ?? 'incomplete') : event.reason, toolCalls }]
     }

@@ -33,8 +33,9 @@ export function mapCompatUsageToAnthropic(usage: CompatUsage | undefined): typeo
   }
 }
 
-const FINISH_TO_STOP: Record<CompatFinishReason, 'end_turn' | 'tool_use' | 'max_tokens'> = {
+const FINISH_TO_STOP: Record<CompatFinishReason, 'end_turn' | 'tool_use' | 'max_tokens' | 'refusal'> = {
   stop: 'end_turn',
+  refusal: 'refusal',
   tool_calls: 'tool_use',
   length: 'max_tokens',
   content_filter: 'end_turn',

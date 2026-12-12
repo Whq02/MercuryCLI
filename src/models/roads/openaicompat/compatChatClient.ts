@@ -103,6 +103,7 @@ export interface CompatDeferralFacts {
 
 export type CompatFinishReason =
   | 'stop'
+  | 'refusal'
   | 'tool_calls'
   | 'length'
   | 'content_filter'
