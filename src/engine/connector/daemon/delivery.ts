@@ -44,6 +44,7 @@ interface DeliveryNeeds {
   sendOf(clientMessageId: string): SeatSend | undefined
   markWithdrawing(clientMessageId: string, on: boolean): void
   retireUnknown(clientMessageId: string): void
+  sessionCarries(clientMessageId: string): boolean
 }
 
 type DeliveryOptions = { mode?: 'prompt' | 'bash'; pastedContents?: Record<number, PastedContent>; extraBlocks?: ContentBlockParam[]; metaFrom?: { command: string }; notesUnreadQuestion?: boolean; clientMessageId?: string }
@@ -204,6 +205,13 @@ export class DeliveryPart {
 
   tookFromHere(clientMessageId: string): boolean {
     return this.taken.includes(clientMessageId)
+  }
+
+  tookSentLine(clientMessageId: string): boolean {
+    if (this.taken.includes(clientMessageId)) return true
+    if (!this.needs.sessionCarries(clientMessageId)) return false
+    this.noteLanded(clientMessageId)
+    return true
   }
 
   noteLanded(clientMessageId: string): void {

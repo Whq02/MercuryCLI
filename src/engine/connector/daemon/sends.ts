@@ -55,6 +55,13 @@ interface SendsNeeds {
   lostWithRunnerLine(lines: readonly string[]): string
 }
 
+function rowIdentities(row: Message): string[] {
+  if (row.type === 'user') return [row.uuid, ...((row as { batchUuids?: string[] }).batchUuids ?? [])]
+  if (row.type === 'attachment' && row.attachment.type === 'queued_command') return row.attachment.source_uuid === undefined ? [] : [row.attachment.source_uuid]
+  if (row.type === 'system') return [row.uuid]
+  return []
+}
+
 export class SendsPart {
   private echoRows = new Map<string, Message>()
   private deliveredNotices = new Map<string, { row: Message; text: string; sentAtMs: number; seq: number }>()
@@ -191,6 +198,10 @@ export class SendsPart {
     return this.lostLineNotice
   }
 
+  carries(clientMessageId: string): boolean {
+    return this.needs.rows().findLast(row => rowIdentities(row).includes(clientMessageId)) !== undefined
+  }
+
   reconcileSends(): boolean {
     if (this.sends.length === 0) return false
     const now = Date.now()
@@ -198,18 +209,10 @@ export class SendsPart {
     const identityKeys = new Set(this.sends.filter(s => UUID_SHAPE.test(s.clientMessageId)).map(s => s.clientMessageId))
     for (let i = this.needs.rows().length - 1; i >= 0 && landed.size < identityKeys.size; i--) {
       const row = this.needs.rows()[i]!
-      if (row.type === 'user') {
-        const ids = [row.uuid, ...((row as { batchUuids?: string[] }).batchUuids ?? [])]
-        if (ids.some(id => identityKeys.has(id))) {
-          for (const id of ids) if (identityKeys.has(id)) landed.add(id)
-          this.textRetiredRowUuids.add(row.uuid)
-        }
-      } else if (row.type === 'attachment' && row.attachment.type === 'queued_command') {
-        const id = row.attachment.source_uuid
-        if (id !== undefined && identityKeys.has(id)) landed.add(id)
-      } else if (row.type === 'system' && identityKeys.has(row.uuid)) {
-        landed.add(row.uuid)
-      }
+      const ids = rowIdentities(row).filter(id => identityKeys.has(id))
+      if (ids.length === 0) continue
+      for (const id of ids) landed.add(id)
+      if (row.type === 'user') this.textRetiredRowUuids.add(row.uuid)
     }
     for (const s of this.sends) {
       if (landed.has(s.clientMessageId)) continue

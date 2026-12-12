@@ -9,7 +9,7 @@ import {
 import { claimDesktop, desktopClaimBusyNote } from '../../../integrations/desktop/desktopClaim.js'
 import type { DesktopApplication } from '../../../integrations/desktop/driver.js'
 import { sameWindow, settledObservation, stateWord, treeObservation, verificationWords } from '../fastRoad.js'
-import { OPERATOR_TYPING_REFUSAL, type OwnKeys, operatorIsTyping, postOwnKeys, waitForOperatorPause } from '../operatorPause.js'
+import { OPERATOR_TYPING_REFUSAL, type OwnKeys, postOwnKeys, waitForOperatorPause } from '../operatorPause.js'
 import { ACT_ACTIONS, type Input, SETTLE_CAP_MS, SETTLE_DEFAULT_MS, clamp } from '../call/schema.js'
 import {
   type ActPlan,
@@ -88,8 +88,9 @@ export async function actRoad({ run, input, context, owner, signal, toolUseId, d
     }
     break
   }
-  if (await operatorIsTyping(driver, ownKeys)) {
-    run.result = `${input.action} refused: ${OPERATOR_TYPING_REFUSAL}`
+  if (!(await waitForOperatorPause(driver, signal, ownKeys))) {
+    if (signal.aborted) await driver.releaseAll()
+    run.result = signal.aborted ? interruptedText(input.action) : `${input.action} refused: ${OPERATOR_TYPING_REFUSAL}`
     run.outcome = 'failed'
     return finish()
   }

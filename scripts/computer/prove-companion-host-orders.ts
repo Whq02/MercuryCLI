@@ -19,7 +19,7 @@ process.env.MERCURY_CONFIG_DIR = home
 process.chdir(project)
 const { enableConfigs } = await import('../../src/platform/settings/config.ts')
 enableConfigs()
-const { CompanionHost, COMPANION_REFUSALS, COMPANION_START_MS } = await import('../../src/integrations/desktop/companionHost.ts')
+const { CompanionHost, COMPANION_END_MS, COMPANION_RECEIPTS, COMPANION_REFUSALS, COMPANION_START_MS } = await import('../../src/integrations/desktop/companionHost.ts')
 const { checkMark } = await import('../../src/integrations/desktop/companionProof.ts')
 const { COMPANION_MARK } = await import('../../src/integrations/desktop/companionWire.ts')
 const { encodePng } = await import('../../src/platform/images/imageProcessorJs.ts')
@@ -28,6 +28,8 @@ const { keepCompanionAnswer, switchCompanion } = await import('../../src/integra
 const { extensionId } = await import('../../src/integrations/extensions/manifest.ts')
 const { setFocusedSessionConnector } = await import('../../src/engine/connector/focusedConnector.ts')
 const { createAssistantMessage, createUserMessage } = await import('../../src/engine/message-shapes/factories.ts')
+const { SendsPart } = await import('../../src/engine/connector/daemon/sends.ts')
+const { DeliveryPart } = await import('../../src/engine/connector/daemon/delivery.ts')
 
 let failures = 0
 let checks = 0
@@ -66,8 +68,11 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', ro
     keep(pane)
     send('probe', { protected: true, x: plan === 'moved' ? 120 : 40, y: 40 })
   }
-  if (frame.type === 'close' || frame.type === 'ended') process.exit(0)
-}).on('close', () => process.exit(0))
+  if (plan !== 'stubborn' && (frame.type === 'close' || frame.type === 'ended')) process.exit(0)
+}).on('close', () => {
+  if (plan !== 'stubborn') process.exit(0)
+})
+if (plan === 'stubborn') process.on('SIGTERM', () => fs.appendFileSync(log, JSON.stringify({ term: process.pid }) + '\n'))
 let said = 0
 setInterval(() => {
   if (!fs.existsSync(state + '.say')) return
@@ -98,6 +103,8 @@ function picture(state: string, display: (typeof DISPLAYS)[number]): Buffer {
 
 type Refusal = keyof typeof COMPANION_REFUSALS
 
+type Receipt = 'accepted' | 'pending' | 'refused'
+
 interface Seat {
   acts: string[]
   said: Refusal[]
@@ -105,7 +112,7 @@ interface Seat {
   keys: number[]
   took: Set<string>
   lines: string[]
-  receipts: Array<'accepted' | 'pending' | 'refused'>
+  receipts: Array<Receipt | { state: Receipt; after: Promise<void> }>
   session: EngineConnectorV1
   show(rows: Message[]): void
 }
@@ -135,10 +142,12 @@ function seatOf(name: string): Seat {
       return () => listeners.delete(listener)
     },
     tookFromHere: (id: string) => seat.took.has(id),
+    tookSentLine: (id: string) => seat.took.has(id) || transcript.some(row => row.uuid === id),
     sendWords: async (text: string, opts?: { clientMessageId?: string }) => {
       seat.acts.push(`send ${text}`)
       seat.lines.push(opts?.clientMessageId ?? '')
-      const state = seat.receipts.shift() ?? 'accepted'
+      const next = seat.receipts.shift() ?? 'accepted'
+      const state = typeof next === 'string' ? next : (await next.after, next.state)
       if (state === 'accepted' && opts?.clientMessageId !== undefined) seat.took.add(opts.clientMessageId)
       return state === 'accepted' ? { state } : { state, detail: state }
     },
@@ -442,6 +451,12 @@ rows.push(async check => {
   check('the times of the keys the shown bar took reach its session, all of them and in order, and nothing of the keys themselves', JSON.stringify(c.seat.keys) === JSON.stringify([1000, 1001.5, 1003, 1004]), JSON.stringify(c.seat.keys))
   c.host.dispose()
 })
+const answers = (c: Case): string[] => c.frames().flatMap(f => (f.in === 'pending' || f.in === 'accepted' || f.in === 'refused' ? [`${f.in}:${String(f.frame?.id)}`] : []))
+const gate = (): { after: Promise<void>; open(): void } => {
+  let open = (): void => {}
+  const after = new Promise<void>(resolve => (open = resolve))
+  return { after, open }
+}
 rows.push(async check => {
   const c = startCase('pending', 'normal')
   c.seat.receipts.push('pending')
@@ -449,11 +464,132 @@ rows.push(async check => {
   await until(() => kinds(c).includes('show'))
   c.say({ type: 'send', id: 1, text: 'make it blue' })
   await until(() => kinds(c).includes('pending'), 1000)
-  const id = c.seat.lines[0]!
-  c.seat.took.add(id)
-  c.seat.show([human(id, 'make it blue')])
+  c.seat.show([human(c.seat.lines[0]!, 'make it blue')])
   await until(() => kinds(c).includes('accepted'), 1000)
-  check('a line the session has not confirmed is answered pending, not refused; when the session takes it, the same id is answered accepted', JSON.stringify(c.frames().flatMap(f => (f.in === 'pending' || f.in === 'accepted' || f.in === 'refused' ? [`${f.in}:${String(f.frame?.id)}`] : []))) === JSON.stringify(['pending:1', 'accepted:1']) && c.seat.lines.length === 1, JSON.stringify({ frames: kinds(c), lines: c.seat.lines }))
+  check('a line the session has not confirmed is answered pending; when its id is in the session\'s kept rows, the same id is answered accepted', answers(c).join(',') === 'pending:1,accepted:1' && c.seat.lines.length === 1, JSON.stringify({ answers: answers(c), lines: c.seat.lines }))
+  c.host.dispose()
+})
+rows.push(async check => {
+  const c = startCase('landed-first', 'normal')
+  const call = gate()
+  c.seat.receipts.push({ state: 'pending', after: call.after })
+  c.host.hold(true)
+  await until(() => kinds(c).includes('show'))
+  c.say({ type: 'send', id: 1, text: 'make it blue' })
+  await until(() => c.seat.lines.length === 1, 1000)
+  c.seat.show([human(c.seat.lines[0]!, 'make it blue')])
+  await until(() => kinds(c).includes('accepted'), 1000)
+  call.open()
+  await settle(150)
+  c.seat.show([human(c.seat.lines[0]!, 'make it blue'), reply('Blue.')])
+  await settle(100)
+  check('the session keeps the line before its call answers pending: the tick, once, and nothing after it', answers(c).join(',') === 'accepted:1', JSON.stringify(answers(c)))
+  c.host.dispose()
+})
+rows.push(async check => {
+  const c = startCase('landed-in-retry', 'normal')
+  const retry = gate()
+  c.seat.receipts.push('pending', { state: 'refused', after: retry.after })
+  c.host.hold(true)
+  await until(() => kinds(c).includes('show'))
+  c.say({ type: 'send', id: 1, text: 'make it blue' })
+  await until(() => kinds(c).includes('pending'), 1000)
+  c.say({ type: 'send', id: 1, text: 'make it blue' })
+  await until(() => c.seat.lines.length === 2, 1000)
+  c.seat.show([human(c.seat.lines[0]!, 'make it blue')])
+  await until(() => kinds(c).includes('accepted'), 1000)
+  retry.open()
+  await settle(150)
+  check('pending, then a retry under the same id, the line kept while the retry is out, then the retry refused: the tick, once, never Not sent', answers(c).join(',') === 'pending:1,accepted:1' && c.seat.lines[0] === c.seat.lines[1], JSON.stringify({ answers: answers(c), lines: c.seat.lines }))
+  c.host.dispose()
+})
+rows.push(async check => {
+  const c = startCase('landed-after-refusal', 'normal')
+  c.seat.receipts.push('refused')
+  c.host.hold(true)
+  await until(() => kinds(c).includes('show'))
+  c.say({ type: 'send', id: 1, text: 'make it blue' })
+  await until(() => kinds(c).includes('refused'), 1000)
+  c.seat.show([human(c.seat.lines[0]!, 'make it blue')])
+  await until(() => kinds(c).includes('accepted'), 1000)
+  c.seat.show([human(c.seat.lines[0]!, 'make it blue'), reply('Blue.')])
+  await settle(100)
+  check('a line shown Not sent that the session keeps afterwards turns to the tick, once', answers(c).join(',') === 'refused:1,accepted:1', JSON.stringify(answers(c)))
+  c.host.dispose()
+})
+rows.push(async check => {
+  const seat = seatOf('kept')
+  let reconciled = 0
+  const sends: InstanceType<typeof SendsPart> = new SendsPart({
+    sessionId: () => 'session-kept',
+    rows: () => seat.session.sessionRows(),
+    paint: () => undefined,
+    factsBusy: () => false,
+    folding: () => false,
+    wakeLive: () => undefined,
+    arrivalSeqFor: () => 0,
+    noticeSeqAt: () => 0,
+    retireTextRowsWithRunner: () => undefined,
+    noteSendDemoted: () => undefined,
+    noteSendTaken: () => undefined,
+    noteLanded: id => {
+      reconciled++
+      delivery.noteLanded(id)
+    },
+    lostWithRunnerLine: lines => lines.join(' · '),
+  })
+  const delivery: InstanceType<typeof DeliveryPart> = new DeliveryPart({
+    sessionId: () => 'session-kept',
+    factsBusy: () => false,
+    folding: () => false,
+    paint: () => undefined,
+    wakeLive: () => undefined,
+    openQuestion: async () => null,
+    admissionPending: () => Promise.resolve('the runner has gone'),
+    sendDelivered: () => undefined,
+    assertSeat: () => undefined,
+    rpc: async () => ({ ok: false, error: 'no daemon in this proof' }),
+    chainRpc: async () => ({ ok: false, error: 'no daemon in this proof' }),
+    imageBlocks: () => [],
+    lostLine: words => words,
+    recallTakenLine: 'taken',
+    recallUnknownLine: 'unknown',
+    echo: (id, row) => sends.echo(id, row),
+    rekeyEcho: (from, to) => sends.rekeyEcho(from, to),
+    enlist: send => sends.enlist(send),
+    drop: id => sends.drop(id),
+    withdrawn: id => sends.withdrawn(id),
+    dress: (id, state) => sends.dressSend(id, state),
+    unconfirmedDraft: key => sends.unconfirmedDraft(key),
+    sendOf: id => sends.sendOf(id),
+    markWithdrawing: (id, on) => sends.markWithdrawing(id, on),
+    retireUnknown: id => sends.retireSendUnknownToRunner(id),
+    sessionCarries: id => sends.carries(id),
+  })
+  const session = seat.session as unknown as Record<string, unknown>
+  session.sendWords = async (text: string, opts: { clientMessageId: string }) => {
+    seat.lines.push(opts.clientMessageId)
+    if (seat.lines.length > 1) return delivery.sendWords(text, opts)
+    sends.enlist({ clientMessageId: opts.clientMessageId, text, sentAtMs: Date.now(), state: 'unconfirmed', mode: 'prompt', source: { text, mode: 'prompt', pastedContents: {} } })
+    return { state: 'pending', detail: 'unconfirmed' }
+  }
+  session.tookSentLine = (id: string) => delivery.tookSentLine(id)
+  const c = startCase('kept', 'normal', seat)
+  c.host.hold(true)
+  await until(() => kinds(c).includes('show'))
+  c.say({ type: 'send', id: 1, text: 'make it blue' })
+  await until(() => kinds(c).includes('pending'), 1000)
+  c.say({ type: 'send', id: 1, text: 'make it blue' })
+  await until(() => kinds(c).includes('refused'), 1000)
+  const id = c.seat.lines[0]!
+  const before = delivery.tookFromHere(id)
+  c.seat.show([human(id, 'make it blue')])
+  sends.reconcileSends()
+  await until(() => kinds(c).includes('accepted'), 1000)
+  c.seat.show([human(id, 'make it blue'), reply('Blue.')])
+  sends.reconcileSends()
+  await settle(100)
+  check('by the connector\'s own parts: a line pending, retried under its id and refused, then first seen in the session\'s kept rows: the receipt turns to the tick, once, and the window counts the line as its own', answers(c).join(',') === 'pending:1,refused:1,accepted:1' && c.seat.lines[1] === id && !before && delivery.tookFromHere(id) && reconciled === 0, JSON.stringify({ answers: answers(c), lines: c.seat.lines, before, after: delivery.tookFromHere(id), reconciled }))
   c.host.dispose()
 })
 rows.push(async check => {
@@ -469,10 +605,47 @@ rows.push(async check => {
   await until(() => kinds(c).filter(k => k === 'pending').length === 2, 1000)
   c.say({ type: 'send', id: 2, text: 'make it blue' })
   await until(() => kinds(c).includes('refused'), 1000)
-  const answers = c.frames().flatMap(f => (f.in === 'pending' || f.in === 'accepted' || f.in === 'refused' ? [`${f.in}:${String(f.frame?.id)}`] : []))
-  check('he sends a pending line again: it goes with its first id and is answered once taken; sent again after that it is answered again and not delivered', new Set(c.seat.lines.slice(0, 2)).size === 1 && answers.slice(0, 3).join(',') === 'pending:1,accepted:1,accepted:1', JSON.stringify({ answers, lines: c.seat.lines }))
-  check('the same words sent as a new line are a second line with an id of its own, and a retry of it the session refuses is answered refused', c.seat.lines.length === 4 && c.seat.lines[2] !== c.seat.lines[0] && c.seat.lines[3] === c.seat.lines[2] && answers.slice(3).join(',') === 'pending:2,refused:2', JSON.stringify({ answers, lines: c.seat.lines }))
+  check('he sends a pending line again: it goes with its first id and is answered once taken; sent again after that it is neither delivered nor ticked twice', new Set(c.seat.lines.slice(0, 2)).size === 1 && answers(c).slice(0, 2).join(',') === 'pending:1,accepted:1' && answers(c).filter(a => a === 'accepted:1').length === 1, JSON.stringify({ answers: answers(c), lines: c.seat.lines }))
+  check('the same words sent as a new line are a second line with an id of its own, and a retry of it the session refuses is answered refused', c.seat.lines.length === 4 && c.seat.lines[2] !== c.seat.lines[0] && c.seat.lines[3] === c.seat.lines[2] && answers(c).slice(2).join(',') === 'pending:2,refused:2', JSON.stringify({ answers: answers(c), lines: c.seat.lines }))
   c.host.dispose()
+})
+rows.push(async check => {
+  const c = startCase('recovered', 'normal')
+  c.seat.receipts.push('refused', 'accepted')
+  c.host.hold(true)
+  await until(() => kinds(c).includes('show'))
+  c.say({ type: 'send', id: 1, text: 'make it blue' })
+  await until(() => kinds(c).includes('refused'), 1000)
+  c.say({ type: 'send', id: 1, text: 'make it blue' })
+  await until(() => kinds(c).includes('accepted'), 1000)
+  check('a line refused and sent again untouched goes under its first id, so the session can never hold it twice', answers(c).join(',') === 'refused:1,accepted:1' && c.seat.lines.length === 2 && c.seat.lines[0] === c.seat.lines[1], JSON.stringify({ answers: answers(c), lines: c.seat.lines }))
+  c.host.dispose()
+})
+rows.push(async check => {
+  const c = startCase('receipts', 'normal')
+  c.seat.receipts.push('pending', 'pending', 'pending')
+  c.host.hold(true)
+  await until(() => kinds(c).includes('show'))
+  c.say({ type: 'send', id: 1, text: 'one' }, { type: 'send', id: 2, text: 'two' })
+  await until(() => answers(c).length === 2, 1000)
+  c.say({ type: 'send', id: 3, text: 'three' })
+  await until(() => answers(c).length === 3, 1000)
+  c.seat.show([human(c.seat.lines[0]!, 'one'), human(c.seat.lines[1]!, 'two')])
+  await until(() => answers(c).includes('accepted:2'), 1000)
+  c.say({ type: 'send', id: 1, text: 'one' })
+  await until(() => answers(c).includes('refused:1'), 1000)
+  check(`the host knows the ids of the bar's last ${COMPANION_RECEIPTS} lines: the third line's id takes the first's place, so the first's landing is not told and its retry is refused, while the second's is ticked`, answers(c).join(',') === 'pending:1,pending:2,pending:3,accepted:2,refused:1' && c.seat.lines.length === 3, JSON.stringify({ answers: answers(c), lines: c.seat.lines }))
+  c.host.dispose()
+})
+rows.push(async check => {
+  const c = startCase('stubborn', 'stubborn')
+  c.host.hold(true)
+  await until(() => kinds(c).includes('show'))
+  const pid = c.frames().find(f => f.started !== undefined)?.started
+  const from = performance.now()
+  await c.host.dispose()
+  const took = performance.now() - from
+  check(`a bar that ignores its end and TERM is killed: dispose settles within ${COMPANION_END_MS} ms and a reading, and no process is left`, took < COMPANION_END_MS + 250 && !alive(pid) && c.frames().some(f => (f as { term?: number }).term === pid), `settled after ${Math.round(took)} ms · alive ${alive(pid)} · term ${c.frames().some(f => (f as { term?: number }).term === pid)}`)
 })
 rows.push(async check => {
   const c = startCase('invalidated', 'normal')

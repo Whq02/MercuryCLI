@@ -143,6 +143,9 @@ export class NoSessionConnector implements EngineConnectorV1 {
   tookFromHere(): boolean {
     return false
   }
+  tookSentLine(): boolean {
+    return false
+  }
   async postBoard(): Promise<BoardPostReceiptV1> {
     return { ok: false, reason: NO_CHAT_OPEN }
   }

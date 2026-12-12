@@ -1,5 +1,5 @@
 import type { DesktopDriver } from '../../integrations/desktop/driver.js'
-import { barTookKeyAt } from '../../integrations/desktop/companionPresence.js'
+import { BAR_REPORT_MS, barTookKeyAt } from '../../integrations/desktop/companionPresence.js'
 import { isTypingActive, TYPING_HOLD_MS } from '../../boot/process-state/typingActivity.js'
 import { pollUntil } from '../../platform/async/deadline.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
@@ -48,21 +48,44 @@ function operatorQuietMs({ idle, before, after }: IdleReading, own: OwnKeyPost |
   return own.quietBefore + (before - own.readAt)
 }
 
-export async function operatorIsTyping(driver: DesktopDriver, ownKeys?: OwnKeys): Promise<boolean> {
+interface TypingReading {
+  typing: boolean
+  key: number | null
+}
+
+async function readTyping(driver: DesktopDriver, ownKeys?: OwnKeys): Promise<TypingReading> {
   const reading = await readIdle(driver)
-  const barKeys = reading.idle !== null && barTookKeyAt(reading.at - reading.idle)
-  const quiet = barKeys ? null : operatorQuietMs(reading, ownKeys?.last ?? null)
-  return isTypingActive() || (quiet !== null && quiet < OPERATOR_QUIET_MS)
+  if (isTypingActive()) return { typing: true, key: null }
+  const key = reading.idle === null ? null : reading.at - reading.idle
+  if (key === null || barTookKeyAt(key, reading.at)) return { typing: false, key: null }
+  const quiet = operatorQuietMs(reading, ownKeys?.last ?? null)
+  if (quiet === null || quiet >= OPERATOR_QUIET_MS) return { typing: false, key: null }
+  return { typing: true, key: quiet === reading.idle ? key : null }
 }
 
 export async function waitForOperatorPause(driver: DesktopDriver, signal: AbortSignal, ownKeys?: OwnKeys): Promise<boolean> {
+  const asked = Date.now()
+  let unclaimed: number[] = []
+  let operatorFrom: number | null = null
+  let operatorLast = Number.NEGATIVE_INFINITY
   return pollUntil(
     async () => {
-      const typing = await operatorIsTyping(driver, ownKeys)
-      return signal.aborted ? false : typing ? undefined : true
+      const reading = await readTyping(driver, ownKeys)
+      if (signal.aborted) return false
+      const now = Date.now()
+      if (reading.typing && reading.key === null) operatorFrom ??= now
+      if (reading.key !== null) unclaimed.push(reading.key)
+      unclaimed = unclaimed.filter(key => !barTookKeyAt(key, now))
+      for (const key of unclaimed.filter(key => now - key > BAR_REPORT_MS)) {
+        operatorFrom = Math.min(operatorFrom ?? now, Math.max(key, asked))
+        operatorLast = Math.max(operatorLast, key)
+      }
+      unclaimed = unclaimed.filter(key => now - key <= BAR_REPORT_MS)
+      if (!reading.typing && unclaimed.length === 0 && now - operatorLast >= OPERATOR_QUIET_MS) return true
+      return operatorFrom !== null && now - operatorFrom >= OPERATOR_PAUSE_CAP_MS ? false : undefined
     },
-    left => Math.min(100, left),
-    OPERATOR_PAUSE_CAP_MS,
+    100,
+    Number.POSITIVE_INFINITY,
     () => false,
     { signal, onAbort: () => false },
   )

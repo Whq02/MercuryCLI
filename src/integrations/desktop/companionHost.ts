@@ -15,7 +15,8 @@ import type { DesktopCompanionLaunch, DesktopDriver, DesktopPoint } from './driv
 
 export const COMPANION_GRACE_MS = 3000
 export const COMPANION_START_MS = 6000
-const COMPANION_KILL_MS = 2000
+export const COMPANION_END_MS = 1000
+export const COMPANION_RECEIPTS = 2
 const KEYS_PER_CALL = 64
 
 export const COMPANION_REFUSALS = {
@@ -44,8 +45,10 @@ type Answer = 'accepted' | 'pending' | 'refused'
 interface Line {
   clientMessageId: string
   text: string
-  answer: Promise<Answer>
-  settled: Answer | null
+  calling: boolean
+  answered: Answer | null
+  asked: boolean
+  told: Answer | null
 }
 
 interface Live {
@@ -62,8 +65,12 @@ interface Live {
   ending: boolean
 }
 
+function alive(child: ChildProcessByStdio<Writable, Readable, null>): boolean {
+  return child.exitCode === null && child.signalCode === null
+}
+
 function childGone(child: ChildProcessByStdio<Writable, Readable, null>): Promise<void> {
-  if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve()
+  if (!alive(child)) return Promise.resolve()
   return new Promise(resolve => {
     child.once('exit', () => resolve())
     child.once('close', () => resolve())
@@ -84,9 +91,7 @@ export class CompanionHost {
   private readonly unwatch: () => void
 
   constructor(private readonly needs: CompanionHostNeeds) {
-    this.unregister = registerCleanup(async () => {
-      this.end('ended')
-    })
+    this.unregister = registerCleanup(() => this.dispose())
     this.unwatch = needs.session.subscribeRecords(() => this.landed())
   }
 
@@ -261,46 +266,55 @@ export class CompanionHost {
     this.keysInFlight = false
   }
 
-  private async send(live: Live, id: number, text: string): Promise<void> {
+  private send(live: Live, id: number, text: string): void {
     const known = live.lines.get(id)
     if (known !== undefined) {
-      if (known.settled === 'pending') this.deliver(known)
-      const answer = await known.answer
-      if (this.live === live) this.told({ type: answer, id })
-      return
+      known.asked = true
+      if (known.calling) return
+      if (this.receiptOf(known) === 'accepted') return this.settle(id, known)
+      return this.deliver(live, id, known)
     }
     if (id <= live.lastId) {
       this.told({ type: 'refused', id })
       return
     }
     live.lastId = id
-    const line: Line = { clientMessageId: randomUUID(), text, answer: Promise.resolve('refused'), settled: null }
+    const line: Line = { clientMessageId: randomUUID(), text, calling: false, answered: null, asked: true, told: null }
     live.lines.set(id, line)
-    this.deliver(line)
-    const answer = await line.answer
-    if (this.live === live) this.told({ type: answer, id })
+    for (const old of [...live.lines.keys()].sort((a, b) => b - a).slice(COMPANION_RECEIPTS)) live.lines.delete(old)
+    this.deliver(live, id, line)
   }
 
-  private deliver(line: Line): void {
-    line.settled = null
-    line.answer = this.needs.session
+  private deliver(live: Live, id: number, line: Line): void {
+    line.calling = true
+    void this.needs.session
       .sendWords(line.text, { clientMessageId: line.clientMessageId })
       .then(receipt => receipt.state, (): Answer => 'refused')
       .then(answer => {
-        line.settled = line.settled ?? answer
-        return line.settled
+        line.calling = false
+        line.answered = answer
+        if (this.live === live && live.lines.get(id) === line) this.settle(id, line)
       })
+  }
+
+  private receiptOf(line: Line): Answer | null {
+    return this.needs.session.tookSentLine(line.clientMessageId) ? 'accepted' : line.answered
+  }
+
+  private settle(id: number, line: Line): void {
+    const receipt = this.receiptOf(line)
+    if (receipt === null || line.told === 'accepted') return
+    const answering = line.asked && !line.calling
+    if (receipt === line.told && !answering) return
+    if (answering) line.asked = false
+    line.told = receipt
+    this.told({ type: receipt, id })
   }
 
   private landed(): void {
     const live = this.live
     if (live === null) return
-    for (const [id, line] of live.lines) {
-      if (line.settled !== 'pending' || !this.needs.session.tookFromHere(line.clientMessageId)) continue
-      line.settled = 'accepted'
-      line.answer = Promise.resolve('accepted')
-      this.told({ type: 'accepted', id })
-    }
+    for (const [id, line] of live.lines) this.settle(id, line)
   }
 
   private sendLines(): void {
@@ -337,11 +351,18 @@ export class CompanionHost {
     live.ending = true
     this.gone(live)
     live.child.stdin.end()
+    const term = startTimeout(() => {
+      if (alive(live.child)) live.child.kill('SIGTERM')
+    }, COMPANION_END_MS / 2)
     const kill = startTimeout(() => {
-      if (live.child.exitCode === null && live.child.signalCode === null) live.child.kill()
-    }, COMPANION_KILL_MS)
+      if (alive(live.child)) live.child.kill('SIGKILL')
+    }, COMPANION_END_MS)
+    term.unref?.()
     kill.unref?.()
-    void childGone(live.child).then(() => stopTimeout(kill))
+    void childGone(live.child).then(() => {
+      stopTimeout(term)
+      stopTimeout(kill)
+    })
   }
 
   private gone(live: Live): void {

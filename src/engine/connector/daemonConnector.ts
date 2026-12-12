@@ -368,6 +368,10 @@ abstract class ConnectorHandOffs {
     return this.deliveryPart.tookFromHere(clientMessageId)
   }
 
+  tookSentLine(clientMessageId: string): boolean {
+    return this.deliveryPart.tookSentLine(clientMessageId)
+  }
+
   postBoard(post: BoardPostRequestV1): Promise<BoardPostReceiptV1> {
     return this.verbsPart.postBoard(post)
   }
@@ -744,6 +748,7 @@ export class DaemonSessionConnector extends ConnectorOwnWork implements EngineCo
     sendOf: clientMessageId => this.sendsPart.sendOf(clientMessageId),
     markWithdrawing: (clientMessageId, on) => this.sendsPart.markWithdrawing(clientMessageId, on),
     retireUnknown: clientMessageId => this.sendsPart.retireSendUnknownToRunner(clientMessageId),
+    sessionCarries: clientMessageId => this.sendsPart.carries(clientMessageId),
   })
   protected readonly factsPart: FactsPart
   protected readonly completionPart: CompletionPart

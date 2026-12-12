@@ -3,6 +3,8 @@ import { randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { MERCURY_DAEMON_PROTO } from '../../src/daemon/control/protocol.ts'
+import { controlFrame } from '../../src/engine/connector/daemon/controlCarrier.ts'
+import { BAR_REPORT_MS } from '../../src/integrations/desktop/companionPresence.ts'
 import { actLog, check, daemonOf, drive, endLeg, finish, joined, netlines, nonLoopback, OPENING, PAST_CARD_HOLD_TICKS, printFrame, requireCaptureDriver, ROOT, rowsHaving, scratch, section, sessionFiles, SIZES, startLeg, type Leg } from './computerDriveKit.ts'
 
 const driver = requireCaptureDriver('computer-drives')
@@ -83,6 +85,28 @@ const alive = (pid: number | undefined): boolean => {
 }
 const barEnv = (leg: Leg & { bar: string }, plan: string): Record<string, string> => ({ MERCURY_SKIP_PERMISSIONS: '1', PROOF_BAR_LOG: leg.bar, PROOF_BAR_PLAN: plan, PROOF_BAR_TEXT: LINE, PROOF_BAR_SEND_AFTER: 'Third move.' })
 const modelHeard = (leg: Leg): string => leg.fixture.requests.map(r => r.raw).join('\n')
+const roads: number[] = []
+const roadMisses: string[] = []
+function roadTimes(leg: Leg): { times: Promise<number[]>; stop(): void } {
+  let stopped = false
+  const times = (async (): Promise<number[]> => {
+    const timed: number[] = []
+    while (!stopped && timed.length < 20) {
+      const session = sessionFiles(join(leg.home, 'projects')).find(path => !path.endsWith('.receipts.jsonl'))
+      const from = performance.now()
+      const reply = session === undefined
+        ? null
+        : await Promise.resolve()
+            .then(() => daemonOf(leg, { ...controlFrame('screenCompanion', basename(session, '.jsonl'), { companion: { took: [1] } }), proto: MERCURY_DAEMON_PROTO }))
+            .catch((error: unknown) => ({ ok: false, error: String(error) }))
+      if (reply?.ok === true) timed.push(performance.now() - from)
+      else if (reply !== null) roadMisses.push(String(reply.error ?? JSON.stringify(reply)).slice(0, 160))
+      await Bun.sleep(reply?.ok === true ? 50 : 100)
+    }
+    return timed
+  })()
+  return { times, stop: () => (stopped = true) }
+}
 const COMMAND = (line: string): unknown[] => [
   { atTick: 40, awaitText: 'New Session', minTick: 3, awaitSettleTicks: 2, data: '\r' },
   { requireAwait: true, awaitText: '1 session on', awaitStableTicks: 2, data: line },
@@ -171,12 +195,49 @@ if (process.platform === 'darwin') {
     check('pilot: his keys to the bar hold no act: the second move ran while he typed in it', typedFrom < secondAt && acts.filter(a => a === 'click:done').length >= 2 && !joined(res.final).includes('the operator is typing'), `${acts.join(',')} · ${why}`)
     const transcript = sessionFiles(join(leg.home, 'projects')).flatMap(path => netlines(path)).map(line => JSON.parse(line) as { actor?: { role?: string }; payload?: { kind?: string; content?: unknown } })
     const delivered = transcript.filter(row => row.payload?.kind === 'input' && JSON.stringify(row.payload.content ?? '').includes(LINE))
-    check('pilot: a send repeated with its id reached the session once and the same words sent again as a new line reached it again: two lines, each his own, and every send answered', delivered.length === 2 && delivered.every(row => row.actor?.role === 'operator') && events.filter(e => e.in === 'accepted' && e.frame?.id === 1).length === 2 && events.filter(e => e.in === 'accepted' && e.frame?.id === 2).length === 1, `${delivered.length} delivered as ${delivered.map(row => row.actor?.role).join(',')} · ${why}`)
-    const third = actLog(leg.log).filter(a => a.act === 'click' && JSON.stringify(a.detail).includes('"x":440'))
-    check('pilot: Stop took the road esc takes: the turn was interrupted, the act in flight ended and nothing further was done', joined(res.marks.end ?? []).includes('interrupted') && acts.at(-1)?.endsWith(':aborted') === true && !third.some(a => a.outcome === 'done') && events.some(e => e.in === 'stopped' && e.frame?.applied === true), `${acts.join(',')} · ${why}`)
+    check('pilot: a send repeated with its id reached the session once and the same words sent again as a new line reached it again: two lines, each his own, and each ticked once', delivered.length === 2 && delivered.every(row => row.actor?.role === 'operator') && events.filter(e => e.in === 'accepted' && e.frame?.id === 1).length === 1 && events.filter(e => e.in === 'accepted' && e.frame?.id === 2).length === 1, `${delivered.length} delivered as ${delivered.map(row => row.actor?.role).join(',')} · ${why}`)
+    const clicks = actLog(leg.log).filter(a => a.act === 'click').map(a => a.outcome)
+    const afterSecond = acts.slice(acts.indexOf('click:done', acts.indexOf('click:done') + 1) + 1)
+    check('pilot: Stop took the road esc takes: the turn was interrupted, the first two clicks done, the third aborted or never begun, and after the second nothing done but reads and the release', joined(res.marks.end ?? []).includes('interrupted') && clicks.length <= 3 && clicks.slice(0, 2).join(',') === 'done,done' && (clicks[2] === undefined || clicks[2] === 'aborted') && afterSecond.every(a => !a.endsWith(':done') || /^(accessibilityTree|capture|releaseAll):/.test(a)) && events.some(e => e.in === 'stopped' && e.frame?.applied === true), `${acts.join(',')} · ${why}`)
     const pid = events.find(e => e.started !== undefined)?.started
     check('pilot: the bar lived only while the session held the screen, and no process of it is left', pid !== undefined && events.at(-1)?.exited === pid && !alive(pid), why)
     check('pilot: no word of the bar reaches the model', !/computer ?pilot|message bar/i.test(modelHeard(leg)), modelHeard(leg).slice(-400))
+  }
+  for (const [every, lag, ms] of [[40, 85, 1000], [40, 85, 4100], [120, 170, 1000], [120, 170, 4100]] as const) {
+    const tag = `pilot-typing-${every}-${ms}`
+    const leg = await barLeg(tag, [
+      { kind: 'tool_use', preText: 'Looking at the canvas.\n', name: 'Computer', input: { action: 'screenshot' } },
+      { kind: 'tool_use', preText: 'Attempt one.\n', name: 'Computer', input: { action: 'click', x: 400, y: 200 } },
+      { kind: 'tool_use', preText: 'Attempt two.\n', name: 'Computer', input: { action: 'wait', durationMs: 1200 } },
+      { kind: 'tool_use', preText: 'Moving it while he types.\n', name: 'Computer', input: { action: 'click', x: 420, y: 220 } },
+      { kind: 'text', text: 'Typed through.' },
+    ], true)
+    const road = roadTimes(leg)
+    const res = await drive(driver, leg, size, [
+      ...OPENING('move the layer'),
+      { requireAwait: true, awaitText: 'Typed through.', awaitStableTicks: 2, data: '' },
+    ], 240, { ...barEnv(leg, 'burst'), PROOF_BAR_SEND_AFTER: 'Attempt two.', PROOF_BAR_BURST: `${every}:${lag}:${ms}` }, 'Typed through.').finally(() => road.stop())
+    await endLeg(leg)
+    const times = await road.times
+    if (times.length > 0) roads.push(...times)
+    const took = (await barSettled(leg.bar)).filter(e => e.out === 'took')
+    const rows = sessionFiles(join(leg.home, 'projects')).filter(path => !path.endsWith('.receipts.jsonl')).flatMap(path => netlines(path)).map(line => JSON.parse(line) as { occurredAt?: string; payload?: { content?: unknown } })
+    const parts = rows.flatMap(row => (Array.isArray(row.payload?.content) ? (row.payload.content as Array<{ kind?: string; callId?: string; input?: { x?: number } }>).map(part => ({ at: Date.parse(row.occurredAt ?? ''), part })) : []))
+    const asked = parts.find(p => p.part.kind === 'tool-use' && p.part.input?.x === 420)
+    const done = parts.find(p => p.part.kind === 'tool-result' && p.part.callId === asked?.part.callId)
+    const clicks = actLog(leg.log).filter(a => a.act === 'click').map(a => a.outcome)
+    const typedFrom = took[0]?.at ?? Number.NaN
+    const lastReport = (took.at(-1)?.at ?? Number.NaN) + lag
+    const why = `${res.endReason} · ${took.length} keys every ${every} ms, reports ${lag} ms late · the act asked ${(asked?.at ?? Number.NaN) - typedFrom} ms into the typing, done ${(done?.at ?? Number.NaN) - lastReport} ms after the last report · clicks ${clicks.join(',')}`
+    console.log(`  ${why}`)
+    check(`pilot: an act asked while he types into the bar for ${ms / 1000} s, a key every ${every} ms and each report ${lag} ms late, is done after the last report, never refused`, res.status === 0 && took.length >= Math.floor(ms / every) - 1 && asked !== undefined && asked.at > typedFrom && asked.at < (took.at(-1)?.at ?? Number.NaN) && done !== undefined && done.at >= lastReport && clicks.join(',') === 'done,done' && !joined(res.final).includes('the operator is typing'), why)
+  }
+  {
+    const sorted = [...roads].sort((a, b) => a - b)
+    const median = sorted[Math.floor(sorted.length / 2)] ?? Number.NaN
+    const worst = sorted.at(-1) ?? Number.NaN
+    console.log(`  the road from this window's daemon to the session's runner and back, ${sorted.length} times during live turns: median ${median.toFixed(1)} ms, worst ${worst.toFixed(1)} ms; a reading no report claims within ${BAR_REPORT_MS} ms is his`)
+    check(`pilot: the report's road was timed during the turns, and its worst is well inside the ${BAR_REPORT_MS} ms after which a key no report claims is his`, sorted.length >= 40 && worst * 4 < BAR_REPORT_MS, `${sorted.length} round trips, median ${median.toFixed(1)} ms, worst ${worst.toFixed(1)} ms · ${[...new Set(roadMisses)].slice(0, 3).join(' · ')}`)
   }
   {
     const leg = await barLeg('pilot-seen', [
