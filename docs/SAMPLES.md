@@ -60,8 +60,9 @@ one red, square corners, a field of dim glyphs in the flanks and the pixel
 helmet at the top. Headings and labels are set in JetBrains Mono and prose in
 Source Sans 3 where the machine has them, and in its own monospace and
 sans-serif faces where it has not. Code, diff and terminal blocks are
-terminal windows, cream on near-black. The page prints as it looks. It loads
-no remote font, script or image.
+terminal windows, cream on near-black. On paper the page is black ink on
+white with the red kept, and the glyphs and the buttons are left out. It
+loads no remote font, script or image.
 
 Inside the page `j` and `k` scroll, `1`–`9` jump to the first nine headed
 blocks in order, and the viewer's own keys (`m`, `s`, `c`, `?`, `←`, `→`)
