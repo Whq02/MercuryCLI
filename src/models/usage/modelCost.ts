@@ -39,6 +39,7 @@ export type PricingBasis = 'recorded' | 'floor' | 'family-estimate' | 'unpriced'
 export interface ResolvedModelPricing {
   costs: ModelCosts
   basis: PricingBasis
+  missingCache?: { read: boolean; write: boolean }
 }
 
 const WEB_SEARCH_PER_REQUEST = 0.01
@@ -323,9 +324,15 @@ export function resolveModelPricing(model: string, opts?: { promptTokens?: numbe
   const base: ResolvedModelPricing = resolved ?? { costs: COST_UNPRICED, basis: 'unpriced' }
   const prices = operatorModelFacts(model)?.prices
   if (!prices) return base
+  const missingCache = {
+    read: base.missingCache?.read === true && prices.cacheRead === undefined,
+    write: base.missingCache?.write === true && prices.cacheWrite === undefined,
+  }
   return { costs: { ...base.costs, inputTokens: prices.input ?? base.costs.inputTokens, outputTokens: prices.output ?? base.costs.outputTokens,
     promptCacheReadTokens: prices.cacheRead ?? base.costs.promptCacheReadTokens, promptCacheWriteTokens: prices.cacheWrite ?? base.costs.promptCacheWriteTokens },
-    basis: prices.input !== undefined && prices.output !== undefined ? 'recorded' : base.basis }
+    ...(missingCache.read || missingCache.write ? { basis: 'unpriced', missingCache } : {
+      basis: base.missingCache || (prices.input !== undefined && prices.output !== undefined) ? 'recorded' : base.basis,
+    }) }
 }
 
 export function modelPricingBasis(model: string): PricingBasis {
@@ -345,9 +352,11 @@ export function priceRequest(resolvedModel: string, usage: UsageLike, stated?: n
   const writes = usageCount(usage.cache_creation_input_tokens)
   const longWrites = Math.min(writes, usageCount(usage.cache_creation?.ephemeral_1h_input_tokens))
   const searches = usageCount(usage.server_tool_use?.web_search_requests)
-  const { costs, basis } = resolveModelPricing(resolvedModel, { promptTokens: input + reads + writes, startedAtMs: usage.request_started_at_ms })
+  const pricing = resolveModelPricing(resolvedModel, { promptTokens: input + reads + writes, startedAtMs: usage.request_started_at_ms })
+  const { costs, missingCache } = pricing
+  const basis = missingCache && !(missingCache.read && reads > 0) && !(missingCache.write && writes > 0) ? 'recorded' : pricing.basis
   if (basis !== 'recorded') setHasUnknownModelCost()
-  const longWritePrice = operatorModelFacts(resolvedModel)?.prices?.cacheWrite ?? (costs.longWritePerInput ?? 2) * costs.inputTokens
+  const longWritePrice = missingCache?.write ? 0 : operatorModelFacts(resolvedModel)?.prices?.cacheWrite ?? (costs.longWritePerInput ?? 2) * costs.inputTokens
   const tokens = input * costs.inputTokens / 1_000_000 +
     output * costs.outputTokens / 1_000_000 +
     reads * costs.promptCacheReadTokens / 1_000_000 +

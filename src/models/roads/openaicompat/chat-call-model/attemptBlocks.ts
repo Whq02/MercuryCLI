@@ -123,9 +123,8 @@ export function openCompatBlocks(ctx: CompatAttemptCtx, requestStartedAtMs: numb
     Object.assign(settledUsage, { request_started_at_ms: requestStartedAtMs })
     if (usageSeen !== undefined || estimate) {
       const price = priceRequest(modelId, settledUsage, usageSeen?.statedCostUSD)
-      const stated = price.basis === 'wire-stated'
-      const recorded = addToTotalSessionCost(price.costUSD, settledUsage, modelId, stated ? { basis: 'wire-stated' } : undefined)
-      if (stated && recorded === price.costUSD) Object.assign(settledUsage, { stated_cost_usd: recorded })
+      const recorded = addToTotalSessionCost(price.costUSD, settledUsage, modelId, price)
+      if (price.basis === 'wire-stated' && recorded === price.costUSD) Object.assign(settledUsage, { stated_cost_usd: recorded })
     }
     return settledUsage
   }

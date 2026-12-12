@@ -212,7 +212,7 @@ function scanFile(file: { path: string; session: string; project: string }): Cac
       hour: hourOf(usage.request_started_at_ms), model, project: entry.cwd || file.project,
       turns: 1, inputTokens, outputTokens: usage.output_tokens,
       cacheReadTokens: usage.cache_read_input_tokens, cacheWriteTokens: usage.cache_creation_input_tokens,
-      costUSD: basis === 'unpriced' ? 0 : costUSD, unpricedTurns: basis === 'unpriced' ? 1 : 0,
+      costUSD, unpricedTurns: basis === 'unpriced' ? 1 : 0,
     }
     byUuid.set(entry.uuid, { sequence, response: entry.message.id || entry.uuid, row })
   })

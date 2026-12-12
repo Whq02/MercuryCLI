@@ -1283,6 +1283,26 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check, say: (line: s
       }
     },
   },
+  'partial-price': {
+    hint: 'a turn counts a missing cache rate only where it uses those tokens, in live and retained spend',
+    async prove(check) {
+      const model = 'qwen4-max'
+      for (const cached of [0, 1]) {
+        const made = world()
+        const base = await provider(request => request.method === 'GET' ? json({ data: [{ id: model }] }) : chat(model, 'done', { prompt_tokens: 1, completion_tokens: 1, prompt_tokens_details: { cached_tokens: cached } }))
+        const env = { DASHSCOPE_API_KEY: 'sk-fixture', MERCURY_QWEN_API_BASE: base, DASHSCOPE_BASE_URL: `${base}/beijing` }
+        const ran = await run(model, ['say done'], env, { world: made })
+        const history = await builtRun(['usage', '--history', '--json'], { env, world: made })
+        const totals = JSON.parse(history.stdout || '{}').totals
+        const outcome = outcomeOf(ran)
+        const cost = outcome?.cost_usd
+        const perModel = (outcome?.models as Record<string, { cost_usd?: number }> | undefined)?.[model]?.cost_usd
+        const expected = (4.24 + (cached ? 0 : 1.413)) / MILLION
+        const matches = (v: unknown): boolean => typeof v === 'number' && Math.abs(v - expected) < 1e-12
+        check(cached ? 'a missing cache-read rate leaves the priced output in the subtotal' : 'a fresh request uses only its stated input and output prices', ran.exit === 0 && matches(cost) && (cached ? perModel === undefined : matches(perModel)) && history.status === 0 && totals?.turns === 1 && totals.unpricedTurns === cached && matches(totals.costUSD), JSON.stringify({ outcome, totals, stderr: ran.stderr.slice(-300) }))
+      }
+    },
+  },
   'wire-charge': {
     hint: 'the compatible stream and its saved usage read one request price in src/models/usage/modelCost.ts',
     async prove(check) {

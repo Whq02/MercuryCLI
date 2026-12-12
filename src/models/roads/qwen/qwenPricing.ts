@@ -47,6 +47,7 @@ function qwenRegionalPrice(model: string, promptTokens?: number, env: NodeJS.Pro
 export function qwenResolvedPricing(model: string, promptTokens?: number): ResolvedModelPricing | undefined {
   const price = qwenRegionalPrice(model, promptTokens)
   if (price === undefined) return undefined
+  const missingCache = { read: price.cachedInPerMtok === undefined, write: price.cacheWritePerMtok === undefined }
   return {
     costs: {
       inputTokens: price.costInPerMtok,
@@ -55,6 +56,6 @@ export function qwenResolvedPricing(model: string, promptTokens?: number): Resol
       promptCacheWriteTokens: price.cacheWritePerMtok ?? 0,
       webSearchRequests: 0,
     },
-    basis: price.cachedInPerMtok === undefined || price.cacheWritePerMtok === undefined ? 'unpriced' : 'recorded',
+    ...(missingCache.read || missingCache.write ? { basis: 'unpriced', missingCache } : { basis: 'recorded' }),
   }
 }

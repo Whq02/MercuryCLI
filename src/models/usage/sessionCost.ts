@@ -48,7 +48,7 @@ import { formatDuration, formatNumber } from '../../platform/text/format.js'
 import { getTranscriptPathForSession } from '../../sessions/transcripts/paths.js'
 import type { TranscriptUsageRollup } from './usageRollup.js'
 import type { FpsMetrics } from '../../screen/frame-rate/fpsTracker.js'
-import { modelPricingBasis } from './modelCost.js'
+import { modelPricingBasis, type PricingBasis } from './modelCost.js'
 import { parseFirstPartyGeneration } from '../facts/builtInModelTable.js'
 import { getCanonicalName } from '../catalogue/engineModel.js'
 import {
@@ -77,7 +77,7 @@ type StoredCostState = {
 }
 
 export type LedgerCostBasis = {
-  basis: 'wire-stated' | 'same-attempt'
+  basis: 'wire-stated' | 'same-attempt' | PricingBasis
 }
 
 export function addToTotalSessionCost(
@@ -127,16 +127,13 @@ export function addToTotalSessionCost(
     cacheCreationInputTokens,
     webSearchRequests,
     costUSD: recordedCost,
-    ...(pricing === undefined ? {} : { basis: pricing.basis }),
+    ...(pricing?.basis === 'wire-stated' || pricing?.basis === 'same-attempt' ? { basis: pricing.basis } : {}),
     ...((usage as { usage_source?: unknown }).usage_source === 'estimated' ? { estimated: true as const } : {}),
   })
 
   const workload = getWorkload()
   const credential = costCredential(model)
-  if (
-    costInvalid ||
-    (pricing === undefined && modelPricingBasis(model) === 'unpriced')
-  ) {
+  if (costInvalid || (pricing?.basis ?? modelPricingBasis(model)) === 'unpriced') {
     recordUnpricedTurn(model)
     if (workload !== undefined) {
       recordWorkloadUnpricedTurn(workload, model)
