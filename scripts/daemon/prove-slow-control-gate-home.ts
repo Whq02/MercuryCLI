@@ -1,9 +1,10 @@
 #!/usr/bin/env bun
 import { spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { DIST, GATE_HINT, NODE, startGateDaemon, stopGateDaemon, type GateDaemon, type Reply } from '../lib/controlGateDaemon.ts'
+import { DIST, GATE_HINT, NODE, ask, startGateDaemon, stopGateDaemon, type GateDaemon, type Reply } from '../lib/controlGateDaemon.ts'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
 import { startFixtureApi, type ScriptedTurn } from '../lib/fixtureApi.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
@@ -27,6 +28,7 @@ const ask = () => new Promise(done => {
 const LEFT = `async (target, out, go) => {
 const fs = require('node:fs'), net = require('node:net'), path = require('node:path')
 const daemon = path.join(target, 'daemon')
+fs.writeFileSync(out + '.ready', '')
 for (const until = Date.now() + 90000; !fs.existsSync(go) && Date.now() < until; ) await new Promise(done => setTimeout(done, 50))
 const answer = await new Promise(done => {
   const sock = JSON.parse(fs.readFileSync(path.join(daemon, 'daemon.json'), 'utf8')).controlSock
@@ -39,6 +41,15 @@ fs.writeFileSync(out, JSON.stringify({ parent: process.ppid, answer }))
 
 type Knock = { before: Reply; records: string[]; after: Reply }
 
+const isAlive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
 let failures = 0
 const check = (label: string, ok: boolean, detail = ''): void => {
   if (!ok) failures++
@@ -49,9 +60,11 @@ const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'control-gate-home-')))
 const knocker = join(scratch, 'knock.cjs')
 const elsewhere = join(scratch, 'elsewhere', 'home')
 const lefter = join(scratch, 'left.cjs')
-const answers = { here: join(scratch, 'here.json'), elsewhere: join(scratch, 'elsewhere.json'), family: join(scratch, 'family.json'), left: join(scratch, 'left.json'), spaced: join(scratch, 'spaced.json'), quoted: join(scratch, 'quoted.json') }
+const answers = { here: join(scratch, 'here.json'), elsewhere: join(scratch, 'elsewhere.json'), family: join(scratch, 'family.json'), unlisted: join(scratch, 'unlisted.json'), left: join(scratch, 'left.json'), runner: join(scratch, 'runner.json'), spaced: join(scratch, 'spaced.json'), quoted: join(scratch, 'quoted.json') }
 const leftGo = join(scratch, 'left.go')
+const runnerGo = join(scratch, 'runner.go')
 let daemon: GateDaemon | undefined
+let ofProfileTwo: GateDaemon | undefined
 const bash = (command: string, whenSaid: string): ScriptedTurn => ({ kind: 'tool_use', name: 'Bash', input: { command, description: 'knock', timeout: 60_000 }, whenSaid })
 const said = (text: string, whenBody: string): ScriptedTurn => ({ kind: 'text', text, whenBody })
 try {
@@ -65,16 +78,19 @@ try {
     writeFileSync(join(home, 'settings.json'), JSON.stringify({ guardrails: { allow: ['Bash', 'Eval'] } }))
   }
   daemon = await startGateDaemon(here)
-  writeFileSync(join(daemon.home, 'profiles.json'), JSON.stringify({ profiles: [{ id: 2 }] }))
+  const listed = (ids: number[]): void => writeFileSync(join(daemon!.home, 'profiles.json'), JSON.stringify({ profiles: ids.map(id => ({ id })) }))
+  listed([2, 3])
   const fixture = await startFixtureApi([
     bash(`'${NODE}' '${knocker}' '${daemon.home}' '${answers.here}'`, 'KNOCK-HERE'),
     bash(`'${NODE}' '${knocker}' '${daemon.home}' '${answers.elsewhere}'`, 'KNOCK-ELSEWHERE'),
     bash(`'${NODE}' '${knocker}' '${daemon.home}' '${answers.family}'`, 'KNOCK-FAMILY'),
     bash(`( '${NODE}' '${lefter}' '${daemon.home}' '${answers.left}' '${leftGo}' >/dev/null 2>&1 </dev/null & ) ; echo KNOCKED`, 'KNOCK-LEFT'),
+    { kind: 'tool_use', name: 'Bash', input: { command: `'${NODE}' '${lefter}' '${daemon.home}' '${answers.runner}' '${runnerGo}' ; echo KNOCKED`, description: 'knock', timeout: 60_000 }, whenBody: 'KNOCK-RUNNER' },
+    bash(`'${NODE}' '${knocker}' '${daemon.home}' '${answers.unlisted}'`, 'KNOCK-UNLISTED'),
     { kind: 'tool_use', name: 'Eval', input: { language: 'js', code: `await (${KNOCK})(${JSON.stringify(daemon.home)}, ${JSON.stringify(answers.spaced)})` }, whenSaid: 'KNOCK-SPACED' },
     { kind: 'tool_use', name: 'Eval', input: { language: 'js', code: `await (${KNOCK})(${JSON.stringify(daemon.home)}, ${JSON.stringify(answers.quoted)})` }, whenSaid: 'KNOCK-QUOTED' },
-    said('done', 'KNOCKED'), said('done', 'KNOCKED'), said('done', 'KNOCKED'), said('done', 'KNOCKED'), said('done', 'KNOCKED'), said('done', 'KNOCKED'),
-    said('ok', '{"role":"user","content":"test"}'), said('ok', '{"role":"user","content":"test"}'), said('ok', '{"role":"user","content":"test"}'), said('ok', '{"role":"user","content":"test"}'),
+    ...Array.from({ length: 8 }, () => said('done', 'KNOCKED')),
+    ...Array.from({ length: 6 }, () => said('ok', '{"role":"user","content":"test"}')),
   ], { jsonForNonStream: true })
   const session = (home: string, words: string[]): Promise<{ pid: number | undefined; code: number | null; said: string }> => new Promise(done => {
     const host = spawn(NODE, [DIST, ...words], { cwd: daemon!.cwd, env: { ...daemon!.env, MERCURY_CONFIG_DIR: home, ANTHROPIC_API_KEY: FIXTURE_API_KEY, ANTHROPIC_BASE_URL: fixture.url, BROWSER: '/usr/bin/true', MERCURY_BOOT_PREFLIGHT: '0' }, stdio: ['ignore', 'pipe', 'pipe'] })
@@ -91,6 +107,21 @@ try {
   const spaced = await session(daemon.home, ['--brief', 'two words', 'run', '--mode', 'sovereign', 'KNOCK-SPACED'])
   const quoted = await session(daemon.home, ['--brief', 'say "two words"', 'run', '--mode', 'sovereign', 'KNOCK-QUOTED'])
   const leaving = process.platform === 'win32' ? null : await session(profileTwo, ['run', '--mode', 'sovereign', 'KNOCK-LEFT'])
+  if (leaving !== null) {
+    writeFileSync(leftGo, '')
+    for (const until = Date.now() + 30_000; !existsSync(answers.left) && Date.now() < until; ) await Bun.sleep(50)
+  }
+  ofProfileTwo = await startGateDaemon(here, { ANTHROPIC_API_KEY: FIXTURE_API_KEY, ANTHROPIC_BASE_URL: fixture.url, MERCURY_BOOT_PREFLIGHT: '0' }, profileTwo)
+  const dispatched = await ask(ofProfileTwo.sock, { op: 'sessionDispatch', proto: 21, auth: ofProfileTwo.key, clientMessageId: randomUUID(), workspaceDir: ofProfileTwo.cwd, prompt: 'KNOCK-RUNNER', by: 'operator' })
+  for (const until = Date.now() + 60_000; !existsSync(`${answers.runner}.ready`) && Date.now() < until; ) await Bun.sleep(50)
+  const twoDaemon = (JSON.parse(readFileSync(join(profileTwo, 'daemon', 'daemon.json'), 'utf8')) as { pid: number }).pid
+  process.kill(twoDaemon, 'SIGKILL')
+  for (const until = Date.now() + 10_000; isAlive(twoDaemon) && Date.now() < until; ) await Bun.sleep(50)
+  const twoDaemonEnded = !isAlive(twoDaemon)
+  writeFileSync(runnerGo, '')
+  for (const until = Date.now() + 30_000; !existsSync(answers.runner) && Date.now() < until; ) await Bun.sleep(50)
+  listed([3])
+  const unlisted = await session(profileTwo, ['run', '--mode', 'sovereign', 'KNOCK-UNLISTED'])
   await fixture.close()
   const read = (file: string): Knock | null => (existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as Knock) : null)
   const inside = read(answers.here)
@@ -103,17 +134,20 @@ try {
   check('a command started by a bare mercury with no terminal on this home is refused an operator verb, and the daemon names that mercury as the command it runs under', refusedUnder(inside?.before), JSON.stringify({ bare, inside }))
   check('with every record of that session deleted from the home the daemon still refuses it, in the same words: the session is placed by its process and the home it was started on, never by a file', (inside?.records.length ?? 0) > 0 && refusedUnder(inside?.after), JSON.stringify({ bare, inside }))
   const refusedAsProfileTwo = (reply: Reply | undefined): boolean => reply?.code === 'EOPERATOR' && (reply.error ?? '').includes(`cannot be the operator — it runs under Mercury command ${sibling.pid} of profile 2. `)
-  check('a command started by a mercury run on profile 2 of this home’s family, listed after the daemon started, is refused the same verb, before and after profile 2’s records are deleted, and the daemon names that mercury as profile 2’s', refusedAsProfileTwo(ofTheFamily?.before) && (ofTheFamily?.records.length ?? 0) > 0 && refusedAsProfileTwo(ofTheFamily?.after), JSON.stringify({ sibling, ofTheFamily }))
+  check('a command started by a mercury run on profile 2 of this home’s family, listed after the daemon started beside a profile 3 whose home is not on disk, is refused the same verb, before and after profile 2’s records are deleted, and the daemon names that mercury as profile 2’s', refusedAsProfileTwo(ofTheFamily?.before) && (ofTheFamily?.records.length ?? 0) > 0 && refusedAsProfileTwo(ofTheFamily?.after), JSON.stringify({ sibling, ofTheFamily }))
   check('a command started by a mercury run on a home of another family is no session of this home or its family: the daemon takes the same verb from it, before and after that home’s records are deleted', outside?.before.ok === true && outside.after.ok === true, JSON.stringify({ other, outside }))
+  const ofTheRunner = existsSync(answers.runner) ? (JSON.parse(readFileSync(answers.runner, 'utf8')) as { parent: number; answer: Reply }) : null
+  check('a command of a runner of profile 2 whose daemon was killed, with profile 3 listed and its home not on disk, is refused by the runner it runs under, named as profile 2’s', dispatched.ok === true && twoDaemonEnded && ofTheRunner?.answer.code === 'EOPERATOR' && / it runs under Mercury command \d+ of profile 2\. /.test(ofTheRunner.answer.error ?? ''), JSON.stringify({ dispatched, twoDaemonEnded, ofTheRunner }))
+  const offTheList = read(answers.unlisted)
+  check('profile 2 taken off the list while the daemon runs: a command started by a mercury run on profile 2 is then judged as another family’s, and the daemon takes the verb from it', offTheList?.before.ok === true && offTheList.after.ok === true, JSON.stringify({ unlisted, offTheList }))
   if (leaving !== null) {
-    writeFileSync(leftGo, '')
-    for (const until = Date.now() + 30_000; !existsSync(answers.left) && Date.now() < until; ) await Bun.sleep(50)
     const left = existsSync(answers.left) ? (JSON.parse(readFileSync(answers.left, 'utf8')) as { parent: number; answer: Reply }) : null
     check('a process that a tool shell of a profile-2 session left running, cut off from that session and asking after the session has ended, is refused by the shell its group was started from', leaving.code === 0 && left !== null && left.parent !== leaving.pid && left.answer.code === 'EOPERATOR' && /cannot be the operator — it was started from Mercury tool shell \d+\. /.test(left.answer.error ?? ''), JSON.stringify({ leaving, left }))
   }
   check('a command started by a mercury run whose flag before the verb holds a space is refused the same way, before and after its records are deleted: the daemon reads the arguments the session was started with, never a line of them joined by spaces', (flagged?.records.length ?? 0) > 0 && refusedBy(spaced.pid)(flagged?.before) && refusedBy(spaced.pid)(flagged?.after), JSON.stringify({ spaced, flagged }))
   check('a command started by a mercury run whose flag before the verb holds quotes beside its space is refused the same way, before and after its records are deleted: on Windows, where a program is handed one line, the daemon unfolds that line by the rule the program was started under', (quotes?.records.length ?? 0) > 0 && refusedBy(quoted.pid)(quotes?.before) && refusedBy(quoted.pid)(quotes?.after), JSON.stringify({ quoted, quotes }))
 } finally {
+  if (ofProfileTwo !== undefined) await stopGateDaemon(ofProfileTwo)
   if (daemon !== undefined) await stopGateDaemon(daemon)
   removeScratch(scratch)
 }

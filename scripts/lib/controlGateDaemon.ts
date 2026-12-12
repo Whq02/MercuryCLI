@@ -69,8 +69,7 @@ export function askFromChild(sock: string, frames: Array<Record<string, unknown>
   return ran.status === 0 ? (JSON.parse(ran.stdout) as Reply[]) : frames.map(() => ({ ok: false, code: 'ECHILD', error: ran.stderr }))
 }
 
-export async function startGateDaemon(root: string, extra: Record<string, string> = {}): Promise<GateDaemon> {
-  const home = join(root, 'home')
+export async function startGateDaemon(root: string, extra: Record<string, string> = {}, home: string = join(root, 'home')): Promise<GateDaemon> {
   const cwd = join(root, 'work')
   mkdirSync(home, { recursive: true })
   mkdirSync(cwd, { recursive: true })
