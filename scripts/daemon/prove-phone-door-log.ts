@@ -24,7 +24,8 @@ import { faultText, readJson } from '../../src/daemon/phone-door/wire/shape.ts'
 import { SESSION_VERBS } from '../../src/daemon/runner-wire/sessionVerbs.ts'
 import { runnerArmsOf } from '../../src/daemon/runner/runnerArms.ts'
 import type { RunnerPorts } from '../../src/daemon/runner/runnerPorts.ts'
-import { answerPermissionAsk, holdWorkerAsk } from '../../src/daemon/session-seat/permissionAsks.ts'
+import { clientPresenceLooksAgain, clientPresenceVerdict, noteClientPresence } from '../../src/daemon/control/clientPresence.ts'
+import { answerPermissionAsk, holdCloudSeatAsk, holdWorkerAsk } from '../../src/daemon/session-seat/permissionAsks.ts'
 import { seatOf } from '../../src/daemon/session-seat/state.ts'
 import { onSeatPartialRow } from '../../src/daemon/session-seat/stream.ts'
 import { isolationAwarenessNote } from '../../src/sessions/transcripts/isolationNote.ts'
@@ -782,6 +783,93 @@ try {
     'the asks file keeps how an ask left when the daemon starts again: what an earlier daemon wrote stays beside what this one settles, and a session keeps its last sixteen',
     firstHeld.stood === 1 && firstHeld.outcome === 'applied' && j(afterOne) === j(['the earlier daemon\'s answered by operator: allow', 'this daemon\'s answered by phone:actor: deny, not now']) && afterMany.length === 16 && afterMany.every(told => told.requestId !== 'ask-earlier' && told.by === 'operator'),
     j({ firstHeld, afterOne, kept: afterMany.map(told => told.by) }),
+  )
+
+  let knownIn = 0
+  while (clientPresenceVerdict(Date.now() + knownIn, () => true) === 'unknown') knownIn += 100
+  const tableBorn = Date.now() + knownIn - 30_000
+  const table = { now: tableBorn, unreadable: false }
+  const atSecond = (second: number): void => {
+    table.now = tableBorn + second * 1000
+  }
+  const verdict = (): ReturnType<typeof clientPresenceVerdict> => (table.unreadable ? 'unknown' : clientPresenceVerdict(table.now, () => true))
+  const standing = (): string[] => (readSessionAsks(KEPT)?.asks ?? []).map(ask => ask.toolUseId)
+  const asks = (call: string): ReturnType<typeof holdWorkerAsk> => holdWorkerAsk('concourse-w7', { kind: 'tool', tool_use_id: call, tool_name: 'Write', input: { file_path: '/tmp/held.txt' } }, undefined, undefined, verdict)
+  const toldSoFar = (held: ReturnType<typeof holdWorkerAsk>): Promise<Awaited<ReturnType<typeof holdWorkerAsk>['answer']> | null> => Promise.race([held.answer, new Promise<null>(done => setImmediate(() => done(null)))])
+  const seated = (phoneHold?: { pid: number; at: number }): void =>
+    writeFileSync(concourseWorkersPath(), j({ version: 1, workers: { 'concourse-w7': { schema: 1, runnerId: 'concourse-w7', sessionId: KEPT, workspaceId: scratch, isolation: 'shared', modelKey: 'stand-in', spawnedAt: askedAt, lastLiveAt: askedAt, ...(phoneHold === undefined ? {} : { phoneHold }) } } }))
+
+  atSecond(5)
+  const alone = asks('toolu_alone')
+  const aloneStood = { verdict: verdict(), standing: standing() }
+  atSecond(29)
+  clientPresenceLooksAgain(table.now)
+  const aloneAt29 = { verdict: verdict(), standing: standing(), told: await toldSoFar(alone) }
+  atSecond(31)
+  clientPresenceLooksAgain(table.now)
+  const aloneTold = await toldSoFar(alone)
+  const atOnce = await asks('toolu_at_once').answer
+  check(
+    'an ask raised in a daemon\'s first seconds, before it knows whether a window is attached, stands; at the moment thirty seconds have passed with none, the daemon judges it once more and refuses it as unattended, in the words of an ask refused at once, and the asks file says it left',
+    j(aloneStood) === j({ verdict: 'unknown', standing: ['toolu_alone'] }) && j(aloneAt29) === j({ verdict: 'unknown', standing: ['toolu_alone'], told: null }) && aloneTold?.outcome === 'deny' && j(aloneTold) === j(atOnce) && standing().length === 0 && leftSoFar().at(-1)?.how === 'withdrawn',
+    j({ aloneStood, aloneAt29, aloneTold, atOnce, standing: standing(), left: leftSoFar().at(-1) }),
+  )
+
+  atSecond(5)
+  asks('toolu_phone')
+  seated({ pid: process.pid, at: table.now })
+  atSecond(31)
+  clientPresenceLooksAgain(table.now)
+  const phoneStands = standing()
+  seated()
+  answerPermissionAsk(readSessionAsks(KEPT)?.asks[0]?.requestId ?? '', KEPT, false, 'phone:actor')
+  atSecond(5)
+  const undecided = asks('toolu_unread')
+  atSecond(31)
+  table.unreadable = true
+  clientPresenceLooksAgain(table.now)
+  const unreadAt31 = { standing: standing(), told: await toldSoFar(undecided) }
+  table.unreadable = false
+  atSecond(41)
+  clientPresenceLooksAgain(table.now)
+  const unreadAt41 = { standing: standing(), told: (await toldSoFar(undecided))?.outcome }
+  check(
+    'the same ask stands when the phone has taken the session by then; and when the daemon still cannot tell at thirty seconds, the judgement waits and is made at the next look that can',
+    j(phoneStands) === j(['toolu_phone']) && j(unreadAt31) === j({ standing: ['toolu_unread'], told: null }) && j(unreadAt41) === j({ standing: [], told: 'deny' }),
+    j({ phoneStands, unreadAt31, unreadAt41 }),
+  )
+
+  atSecond(5)
+  const beforeWindow = asks('toolu_window')
+  atSecond(10)
+  noteClientPresence(process.pid, 'screen', table.now)
+  const withWindow = { verdict: verdict(), standing: standing() }
+  atSecond(45)
+  table.unreadable = true
+  const afterWindow = asks('toolu_after')
+  table.unreadable = false
+  clientPresenceLooksAgain(table.now)
+  check(
+    'a window that reports itself before the thirty seconds are out settles it the other way: the ask stands as an ask with a window attached, and a later judgement, made for another ask after that window has gone, does not refuse it',
+    j(withWindow) === j({ verdict: 'attached', standing: ['toolu_window'] }) && verdict() === 'absent' && (await toldSoFar(afterWindow))?.outcome === 'deny' && (await toldSoFar(beforeWindow)) === null && j(standing()) === j(['toolu_window']),
+    j({ withWindow, verdictAt45: verdict(), after: await toldSoFar(afterWindow), before: await toldSoFar(beforeWindow), standing: standing() }),
+  )
+
+  const confirms = (): ReturnType<typeof holdCloudSeatAsk> => holdCloudSeatAsk('concourse-w7', { card: { title: 'Start a cloud crewmate?', subtitle: 'one machine', lines: [], yesLabel: 'Start', cancelLabel: 'Cancel' } } as never, new AbortController().signal, undefined, verdict)
+  const confirmedSoFar = (asked: ReturnType<typeof holdCloudSeatAsk>): Promise<Awaited<ReturnType<typeof holdCloudSeatAsk>> | null> => Promise.race([asked, new Promise<null>(done => setImmediate(() => done(null)))])
+  const cardsStanding = (): number => (readSessionAsks(KEPT)?.cloudSeatAsks ?? []).length
+  atSecond(50)
+  const refusedAtOnce = await confirms()
+  table.unreadable = true
+  const confirming = confirms()
+  const confirmingStood = { cards: cardsStanding(), told: await confirmedSoFar(confirming) }
+  table.unreadable = false
+  clientPresenceLooksAgain(table.now)
+  const confirmingTold = await confirmedSoFar(confirming)
+  check(
+    'a cloud crewmate\'s confirmation raised while the daemon cannot tell stands the same way; judged with nobody attached it is refused as one refused at once, its card leaves the asks file, and the ask that a window settled still stands',
+    refusedAtOnce.outcome === 'no-screen' && j(confirmingStood) === j({ cards: 1, told: null }) && j(confirmingTold) === j(refusedAtOnce) && cardsStanding() === 0 && j(standing()) === j(['toolu_window']),
+    j({ refusedAtOnce, confirmingStood, confirmingTold, cards: cardsStanding(), standing: standing() }),
   )
 } finally {
   removeScratch(scratch)

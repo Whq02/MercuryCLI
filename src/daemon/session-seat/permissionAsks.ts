@@ -30,7 +30,7 @@ import {
   decodeDecisionReasonFromWire,
   type DecisionReasonWireV1,
 } from '../../permissions/rules/decisionReasonWire.js'
-import { clientPresenceVerdict } from '../control/clientPresence.js'
+import { clientPresenceVerdict, whenClientPresenceIsKnown } from '../control/clientPresence.js'
 import { daemonDir, daemonStatePath } from '../control/controlSocket.js'
 import { nextLiveCockpitOwner, readSessionWorkers } from '../concourse-workers/concourseWorkers.js'
 import { heldByThePhone } from '../concourse-workers/windowHold.js'
@@ -135,6 +135,7 @@ interface PendingAsk {
   deadline?: InactivityDeadline
   settle?: (answer: PermissionAnswer) => void
   local?: 'git-init'
+  heldUnknown?: true
 }
 
 interface PendingCloudSeatAsk {
@@ -144,6 +145,7 @@ interface PendingCloudSeatAsk {
   card: CloudSeatAskParams['card']
   resolve: (result: CloudSeatAskResult) => void
   cleanup: () => void
+  heldUnknown?: true
 }
 
 const pending = new Map<string, PendingAsk>()
@@ -326,6 +328,40 @@ function denyUnattended(
   return { outcome: 'deny', message: unattendedAskDenialMessage(toolName) }
 }
 
+function judgeAsksHeldUnknown(verdict: OperatorClientPresence, dir?: string): boolean {
+  if (verdict === 'unknown') return false
+  const workers = readSessionWorkers(dir)
+  const sessions = new Map<string, SessionAskSettlementV1[]>()
+  const leftOf = (sessionId: string): SessionAskSettlementV1[] => {
+    const left = sessions.get(sessionId) ?? []
+    sessions.set(sessionId, left)
+    return left
+  }
+  for (const [requestId, ask] of pending) {
+    if (ask.heldUnknown !== true) continue
+    delete ask.heldUnknown
+    const rec = workers[ask.workerId]
+    if (verdict === 'attached' || (rec !== undefined && heldByThePhone(rec))) continue
+    pending.delete(requestId)
+    ask.deadline?.cancel()
+    console.error(`[daemon] permission ask ${requestId} (${ask.toolName} for ${ask.workerId}) denied — ${NO_CLIENT_ATTACHED_CAUSE}, known only after it was asked`)
+    ask.settle?.({ outcome: 'deny', message: unattendedAskDenialMessage(ask.toolName) })
+    void settleAskObligation(ask, { kind: 'withdrawn', by: `daemon: denied — ${NO_CLIENT_ATTACHED_CAUSE}` })
+    leftOf(ask.sessionId).push({ requestId, how: 'withdrawn', at: Date.now() })
+  }
+  for (const [requestId, ask] of pendingCloudSeat) {
+    if (ask.heldUnknown !== true) continue
+    delete ask.heldUnknown
+    if (verdict === 'attached') continue
+    pendingCloudSeat.delete(requestId)
+    ask.cleanup()
+    leftOf(ask.sessionId)
+    ask.resolve({ outcome: 'no-screen', reason: CLOUD_SEAT_NO_SCREEN_REFUSAL })
+  }
+  for (const [sessionId, left] of sessions) publishAsksFor(sessionId, dir, left)
+  return true
+}
+
 const NO_SEAT_OWNER_CAUSE = 'no operator holds this seat'
 
 const answered = (answer: PermissionAnswer): HeldAsk => ({ answer: Promise.resolve(answer), withdraw: () => {} })
@@ -335,7 +371,7 @@ export function holdWorkerAsk(
   params: PermissionRequestParams,
   dir?: string,
   expiryMs?: number,
-  presence: (dir?: string) => OperatorClientPresence = operatorClientPresence,
+  presence: (dir?: string, now?: number) => OperatorClientPresence = operatorClientPresence,
 ): HeldAsk {
   const toolName = params.tool_name
   if (!short.startsWith('concourse-w')) {
@@ -347,7 +383,8 @@ export function holdWorkerAsk(
     return answered({ outcome: 'deny', message: UNANSWERED_ASK_REJECT_MESSAGE(toolName, 'the session this seat served has ended') })
   }
   const requestId = randomUUID()
-  if (!heldByThePhone(rec) && presence(dir) === 'absent') return answered(denyUnattended(requestId, short, rec, toolName))
+  const stood = heldByThePhone(rec) ? 'held' : presence(dir)
+  if (stood === 'absent') return answered(denyUnattended(requestId, short, rec, toolName))
   if (pending.size >= MAX_PENDING) {
     for (const [oldestId, oldest] of pending) {
       if (oldest.local !== undefined) continue
@@ -377,12 +414,14 @@ export function holdWorkerAsk(
     ...(params.description !== undefined ? { description: params.description } : {}),
     askedAt: Date.now(),
     limitMs,
+    ...(stood === 'unknown' ? { heldUnknown: true as const } : {}),
   }
   const answer = new Promise<PermissionAnswer>(resolve => {
     ask.settle = resolve
   })
   pending.set(requestId, ask)
   publishAsksFor(rec.sessionId, dir)
+  if (stood === 'unknown') whenClientPresenceIsKnown(now => judgeAsksHeldUnknown(presence(dir, now), dir))
   if (ask.agentId !== undefined) {
     ask.deadline = armInactivityDeadline({
       seam: `permission ask ${requestId} (${toolName} for ${short})`,
@@ -599,11 +638,13 @@ export function holdCloudSeatAsk(
   params: CloudSeatAskParams,
   signal: AbortSignal,
   dir?: string,
+  presence: (dir?: string, now?: number) => OperatorClientPresence = operatorClientPresence,
 ): Promise<CloudSeatAskResult> {
   const worker = readSessionWorkers(dir)[short]
   const sessionId = worker?.sessionId
   if (!sessionId) return Promise.resolve({ outcome: 'no-screen', reason: CLOUD_SEAT_NO_SCREEN_REFUSAL })
-  if (operatorClientPresence(dir) === 'absent') {
+  const stood = presence(dir)
+  if (stood === 'absent') {
     return Promise.resolve({ outcome: 'no-screen', reason: CLOUD_SEAT_NO_SCREEN_REFUSAL })
   }
   if (signal.aborted) {
@@ -627,8 +668,10 @@ export function holdCloudSeatAsk(
       card: params.card,
       resolve,
       cleanup: () => signal.removeEventListener('abort', onAbort),
+      ...(stood === 'unknown' ? { heldUnknown: true as const } : {}),
     })
     publishAsksFor(sessionId, dir)
+    if (stood === 'unknown') whenClientPresenceIsKnown(now => judgeAsksHeldUnknown(presence(dir, now), dir))
   })
 }
 

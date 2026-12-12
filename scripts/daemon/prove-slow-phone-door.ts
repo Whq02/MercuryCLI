@@ -7,7 +7,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import WebSocket from 'ws'
-import { CLIENT_PRESENCE_BEAT_MS } from '../../src/daemon/control/clientPresence.ts'
 import { openPhoneDoor } from '../../src/daemon/phone-door/door.ts'
 import { fenceOf, type Judged } from '../../src/daemon/phone-door/fence.ts'
 import { openListener } from '../../src/daemon/phone-door/listener.ts'
@@ -45,7 +44,6 @@ const STOPPED_BY_THE_UNPAIRING = 'stopped: phone unpaired'
 const DOOR_CUT_RESULT = 'Cut off: the phone’s door closed before this command finished. Check before running it again.'
 const DOOR_CUT_LINE = '[Request cut off during tool use: the phone’s door closed]'
 const UNPAIRED_NOT_ANSWERED = 'Cut off: the phone was unpaired before this was answered. It did not run; ask again if you still want it.'
-const CLIENTS_ARE_KNOWN_ABSENT_AFTER_MS = 3 * CLIENT_PRESENCE_BEAT_MS + 1000
 const NO_CLIENT = 'no operator client is attached'
 const SEATS_OF_A_SEEDED_HOME = 5
 const PHONE_COMMAND = join(import.meta.dir, '..', '..', 'src', 'commands', 'phone', 'phone.ts')
@@ -714,6 +712,7 @@ const app = join(scratch, 'app')
 const knocker = join(scratch, 'knock.cjs')
 const knocked = join(scratch, 'knocked.json')
 const unattendedWork = join(scratch, 'unattended', 'work')
+const youngWork = join(scratch, 'young', 'work')
 const idlers: GateDaemon[] = []
 let daemon: GateDaemon | undefined
 let earlier: number | undefined
@@ -737,6 +736,8 @@ try {
       { kind: 'tool_use', name: 'Write', input: { file_path: join(notes, 'asked-before-the-takeover.txt'), content: 'never\n' }, whenSaid: 'ASK-BEFORE-THE-TAKEOVER' },
       { kind: 'tool_use', name: 'Write', input: { file_path: join(unattendedWork, 'asked-with-nobody-there.txt'), content: 'never\n' }, whenSaid: 'ASK-WITH-NOBODY-THERE' },
       { kind: 'text', text: 'DENIED-AND-WENT-ON', whenBody: 'asked-with-nobody-there.txt' },
+      { kind: 'tool_use', name: 'Write', input: { file_path: join(youngWork, 'asked-too-early.txt'), content: 'never\n' }, whenBody: 'ASK-TOO-EARLY' },
+      { kind: 'text', text: 'REFUSED-AND-WENT-ON', whenBody: 'asked-too-early.txt' },
       { kind: 'tool_use', name: 'Write', input: { file_path: join(unattendedWork, 'asked-from-the-phone.txt'), content: 'held\n' }, whenSaid: 'ASK-FROM-THE-PHONE' },
       { kind: 'text', text: 'WRITTEN-FOR-THE-PHONE', whenBody: 'asked-from-the-phone.txt' },
       { kind: 'tool_use', name: 'Bash', input: { command: LONG_SLEEP, description: 'the long command', run_in_background: true }, whenSaid: 'START-AND-LEAVE' },
@@ -769,7 +770,8 @@ try {
   const quietAt = `http://127.0.0.1:${await freePort()}`
   const attendedAt = `http://127.0.0.1:${await freePort()}`
   const there = `http://127.0.0.1:${await freePort()}`
-  const [never, unattended, attended, quiet] = await Promise.all([
+  const youngAt = `http://127.0.0.1:${await freePort()}`
+  const [never, unattended, attended, quiet, young] = await Promise.all([
     idler('never', {}),
     idler('unattended', { guardrails: { allow: ['Bash'] }, phone: { port: Number(new URL(there).port), app } }),
     idler('attended', { phone: { port: Number(new URL(attendedAt).port), app } }),
@@ -784,8 +786,16 @@ try {
       AWS_BEARER_TOKEN_BEDROCK: 'stand-in-key',
       MERCURY_BEDROCK_API_BASE: NOWHERE,
     }, ['bedrock']),
+    idler('young', { phone: { port: Number(new URL(youngAt).port), app } }),
   ])
-  const unattendedBorn = Date.now()
+  const askYoung = (frame: Record<string, unknown>): Promise<DoorReply> => ask(young.sock, { proto: PROTO, auth: young.key, ...frame }) as Promise<DoorReply>
+  const tooEarly = await askYoung({ op: 'sessionDispatch', clientMessageId: randomUUID(), workspaceDir: young.cwd, prompt: 'ASK-TOO-EARLY', by: 'operator' })
+  const youngCode = new URLSearchParams(new URL((await askYoung({ op: 'phone-door', do: 'open' })).door?.setUp ?? youngAt).hash.slice(1)).get('pair')
+  const youngPaired = await fetch(youngAt + PAIRING_PATH, { method: 'POST', headers: { Origin: youngAt, 'Content-Type': 'application/json' }, body: JSON.stringify({ device: 'watching-phone', code: youngCode }) })
+  const onlooker = phone(youngAt, youngAt, (youngPaired.headers.get('set-cookie') ?? '').split(';')[0] ?? '')
+  onlooker.say(hello('life-young', 'watching-phone'))
+  const youngChat = chatsOf((await onlooker.heard('directory', frame => chatsOf(frame.directory).length > 0))?.directory)[0]
+  if (youngChat !== undefined) onlooker.say({ kind: 'watch', chat: youngChat.id, after: 0 })
   const askThere = (frame: Record<string, unknown>): Promise<DoorReply> => ask(unattended.sock, { proto: PROTO, auth: unattended.key, ...frame }) as Promise<DoorReply>
   const neverIdleFrom = Date.now()
   const plane = (): { pid: number; controlSock: string } => JSON.parse(readFileSync(join(home, 'daemon', 'daemon.json'), 'utf8')) as { pid: number; controlSock: string }
@@ -1111,7 +1121,7 @@ try {
   await chatChecks({ origin, home, talk, free, forked, line, control: frame => ask(plane().controlSock, { proto: PROTO, auth: daemon!.key, ...frame }), check })
 
   console.log('§8 away from this computer, with no phone connected: the private address, a second phone, a notice')
-  for (const made of phones) if (made !== quietPhone && made !== attendedPhone) made.hangUp()
+  for (const made of phones) if (made !== quietPhone && made !== attendedPhone && made !== onlooker) made.hangUp()
   const alone = (await second.closed()).code !== 0
   check('every phone is hung up before it, and the last socket is seen closed', alone)
   if (knockSession === undefined) check('the chat of the first line is listed', false)
@@ -1242,10 +1252,9 @@ try {
     const told = (words: string): Promise<unknown> => holder.heard('entry', frame => JSON.stringify(frame).includes(words))
     holder.say({ kind: 'watch', chat: heldChat.id, after: 0 })
     await holder.heard('watching')
-    await untilAsync(() => Date.now() - unattendedBorn > CLIENTS_ARE_KNOWN_ABSENT_AFTER_MS, CLIENTS_ARE_KNOWN_ABSENT_AFTER_MS + 5000, 250)
     const typed = await askThere({ op: 'sessionDispatch', clientMessageId: randomUUID(), workspaceDir: unattended.cwd, prompt: 'ASK-WITH-NOBODY-THERE', by: 'operator', targetSessionId: heldSession })
     const denied = (await told(NO_CLIENT)) !== undefined && (await told('DENIED-AND-WENT-ON')) !== undefined
-    check('a line that was not the phone’s, in a session nobody is attached to, more than thirty seconds into the daemon’s life, has its ask denied at once, as before the door', typed.ok === true && denied && !existsSync(join(unattendedWork, 'asked-with-nobody-there.txt')) && heldNow()?.phoneHold === undefined, JSON.stringify({ typed, denied, record: heldNow() }))
+    check('a line that was not the phone’s, in a session nobody is attached to, has its ask refused for want of anyone attached, as before the door', typed.ok === true && denied && !existsSync(join(unattendedWork, 'asked-with-nobody-there.txt')) && heldNow()?.phoneHold === undefined, JSON.stringify({ typed, denied, record: heldNow() }))
 
     holder.say(saying('say-1', heldChat.id, 'ASK-FROM-THE-PHONE'))
     const taken = await holder.heard('receipt', frame => frame.op === 'say-1')
@@ -1323,6 +1332,31 @@ try {
     'the last phone unpaired while an ask stands in a session it holds: the ask is withdrawn and what it asked for never runs, the session’s record reads that the phone was unpaired, and the model will read that the phone was unpaired before the ask was answered',
     reopenedTwice.door?.state === 'open' && askStands && unpairedThere?.removed === true && stoppedByTheUnpairing && heldNow()?.parkReason === STOPPED_BY_THE_UNPAIRING && heldNow()?.phoneHold === undefined && asksIn(unattended.home, heldSession).length === 0 && !existsSync(join(unattendedWork, 'asked-then-unpaired.txt')) && (await readsOfIt(UNPAIRED_NOT_ANSWERED)),
     JSON.stringify({ reopenedTwice: reopenedTwice.door?.state, askStands, unpairedThere, stoppedByTheUnpairing, record: heldNow(), asks: asksIn(unattended.home, heldSession).length }),
+  )
+
+  console.log('§16 an ask raised before the daemon knows whether anyone is attached')
+  const youngSession = youngChat === undefined ? '' : (chatNameOf(youngChat.id)?.session ?? '')
+  const sentTheOnlooker = (holds: (frame: Extract<MachineFrame, { kind: 'entry' }>) => boolean): Extract<MachineFrame, { kind: 'entry' }> | undefined => onlooker.frames.find((frame): frame is Extract<MachineFrame, { kind: 'entry' }> => frame.kind === 'entry' && holds(frame))
+  const leftAndWentOn = (): Array<Extract<MachineFrame, { kind: 'entry' }> | undefined> => [sentTheOnlooker(frame => frame.entry.is === 'settled'), sentTheOnlooker(frame => JSON.stringify(frame).includes(NO_CLIENT)), sentTheOnlooker(frame => JSON.stringify(frame).includes('REFUSED-AND-WENT-ON'))]
+  await untilAsync(() => leftAndWentOn().every(sent => sent !== undefined), WAIT_MS, 50)
+  const stood = sentTheOnlooker(frame => frame.entry.is === 'ask')
+  const [itLeft, refusal, wentOn] = leftAndWentOn()
+  check(
+    'an ask raised in a daemon’s first seconds, before it knows whether anyone is attached, stands, and a phone that only watches is sent it; when the daemon knows nobody is attached it refuses the ask in the words of an ask refused at once, the phone is told the ask left by no one’s answer, the turn goes on, and the session was never the phone’s',
+    tooEarly.ok === true &&
+      stood?.entry.is === 'ask' &&
+      itLeft?.entry.is === 'settled' &&
+      itLeft.entry.ask === stood.entry.id &&
+      itLeft.entry.by.kind === 'turn_end' &&
+      itLeft.entry.answer.outcome === 'deny' &&
+      stood.n < itLeft.n &&
+      refusal !== undefined &&
+      wentOn !== undefined &&
+      stood.n < wentOn.n &&
+      !existsSync(join(youngWork, 'asked-too-early.txt')) &&
+      asksIn(young.home, youngSession).length === 0 &&
+      recordIn(young.home, rec => rec.sessionId === youngSession)?.phoneHold === undefined,
+    JSON.stringify({ tooEarly, stood, itLeft, refused: refusal !== undefined, wentOn: wentOn?.n, asks: asksIn(young.home, youngSession), record: recordIn(young.home, rec => rec.sessionId === youngSession) }),
   )
   await fixture.close()
 } finally {
