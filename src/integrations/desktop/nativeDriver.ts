@@ -21,6 +21,7 @@ import {
   type DesktopActReceipt,
   type DesktopAnswer,
   type DesktopApplication,
+  type DesktopCompanionLaunch,
   type DesktopBounds,
   type DesktopButton,
   type DesktopCapture,
@@ -325,6 +326,10 @@ class NativeDesktopDriver implements DesktopDriver {
 
   describe(): DesktopDriverFacts {
     return { ...this.facts }
+  }
+
+  companion(): DesktopCompanionLaunch | null {
+    return typeof (this.addon as unknown as Record<string, unknown>).runCompanion === 'function' ? { command: process.execPath, args: ['-e', `${OPEN_DESKTOP}.runCompanion()`, this.addonPath] } : null
   }
 
   closedRefusal<T>(): DesktopAnswer<T> | null {

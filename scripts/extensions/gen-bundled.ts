@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import { executableBit, indexedExecutables, registerOnlyRequested } from '../lib/generated-assets-map.mjs'
-import { canonicalJson } from '../../src/integrations/extensions/manifest.js'
+import { bundledManifestOf, canonicalJson } from '../../src/integrations/extensions/manifest.js'
 import { payloadFromSource, type BundledPayload } from '../../src/integrations/extensions/bundled/payload.js'
 import { bootstrapManifest } from '../../src/integrations/extensions/bundled/shared/bootstrap.mjs'
 
@@ -17,7 +17,7 @@ if (registerOnlyRequested(ROW)) process.exit(0)
 const rootFlag = process.argv.indexOf('--root')
 const root = rootFlag === -1 ? resolve(import.meta.dir, '../../src/integrations/extensions/bundled') : resolve(process.argv[rootFlag + 1]!)
 const target = join(root, 'content.generated.ts')
-const METADATA = 'export const bundledMetadata: Record<string, { digest: string; contentHash: string; contributionsHash: string; manifest: ExtensionManifest; bootstrap?: McpBootstrapManifest; executables?: string[] }> = '
+const METADATA = 'export const bundledMetadata: Record<string, { digest: string; contentHash: string; contributionsHash: string; manifest: BundledManifest; bootstrap?: McpBootstrapManifest; executables?: string[] }> = '
 const current = existsSync(target) ? readFileSync(target, 'utf8') : null
 function committedExecutables(): Set<string> {
   const out = new Set<string>()
@@ -53,8 +53,10 @@ payloads['mercury-media'] = payloadFromSource(root, 'mercury-media', undefined, 
 if (existsSync(join(root, 'paraphrase', 'mercury-extension.json'))) {
   payloads['paraphrase'] = payloadFromSource(root, 'paraphrase', undefined, executable)
 }
+payloads['computerpilot'] = payloadFromSource(root, 'computerpilot', undefined, executable)
 const metadata = Object.fromEntries(Object.entries(payloads).map(([name, files]) => {
   const manifest = JSON.parse(files['mercury-extension.json'] as string)
+  bundledManifestOf(name, manifest)
   const digests: Record<string, string> = {}
   const tree = createHash('sha256')
   for (const path of Object.keys(files).sort()) {
@@ -73,7 +75,7 @@ const metadata = Object.fromEntries(Object.entries(payloads).map(([name, files])
     ...(executables.length > 0 ? { executables } : {}),
   }]
 }))
-const content = 'import type { ExtensionManifest } from "../manifest.js"\nimport type { McpBootstrapManifest } from "../../mcp-shapes/mcpServerRecords.js"\n\n' + METADATA + JSON.stringify(metadata, null, 2) + '\n'
+const content = 'import type { BundledManifest } from "../manifest.js"\nimport type { McpBootstrapManifest } from "../../mcp-shapes/mcpServerRecords.js"\n\n' + METADATA + JSON.stringify(metadata, null, 2) + '\n'
 if (process.argv.includes('--check')) {
   if (current !== content) throw new Error('Bundled extensions changed; run bun scripts/extensions/gen-bundled.ts')
 } else writeFileSync(target, content)

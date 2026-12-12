@@ -182,6 +182,11 @@ export interface DesktopDriverFacts {
   source: 'override' | 'vendored' | 'workspace' | 'fake'
 }
 
+export interface DesktopCompanionLaunch {
+  command: string
+  args: string[]
+}
+
 export interface DesktopTypeOptions {
   gapMs?: number
 }
@@ -219,5 +224,6 @@ export interface DesktopDriver {
   typeText(text: string, options: DesktopTypeOptions, signal: AbortSignal): Promise<DesktopAnswer<DesktopActReceipt>>
   held(): Promise<DesktopAnswer<DesktopHeld>>
   releaseAll(): Promise<DesktopAnswer<DesktopHeld>>
+  companion?(): DesktopCompanionLaunch | null
   close(): Promise<void>
 }

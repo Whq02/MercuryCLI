@@ -11,6 +11,7 @@ import { payloadFromSource, type BundledPayload } from './payload.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { vendorPlatformTag } from '../../../platform/host-os/programs.js'
 import type { ShippedFiles } from '../load/contributions.js'
+import type { CompanionKind } from '../manifest.js'
 
 type BundledExtensionDefinition = {
   name: string
@@ -57,8 +58,18 @@ function payloadRoot(name: string): string {
   return join(getBundledDir(), name, `${MERCURY_VERSION}-${bundledMetadata[name]!.digest}`)
 }
 
+const COMPANION_PLATFORMS: readonly string[] = ['darwin', 'win32']
+
 function shipped(): BundledExtensionDefinition[] {
-  return Object.entries(bundledMetadata).map(([name, metadata]) => ({ name, root: payloadRoot(name), defaultOn: name !== 'mercury-media' && name !== 'paraphrase', metadata, materialize: () => materialize(name, payloadOf(name)) }))
+  return Object.entries(bundledMetadata).map(([name, metadata]) => {
+    const companion = metadata.manifest.contributes?.companion !== undefined
+    return { name, root: payloadRoot(name), defaultOn: !companion && name !== 'mercury-media' && name !== 'paraphrase', ...(companion ? { isAvailable: () => COMPANION_PLATFORMS.includes(process.platform) } : {}), metadata, materialize: () => materialize(name, payloadOf(name)) }
+  })
+}
+
+export function bundledCompanion(kind: CompanionKind): string | null {
+  if (!COMPANION_PLATFORMS.includes(process.platform)) return null
+  return Object.entries(bundledMetadata).find(([, metadata]) => metadata.manifest.contributes?.companion === kind)?.[0] ?? null
 }
 
 function craftPlatform(): string {

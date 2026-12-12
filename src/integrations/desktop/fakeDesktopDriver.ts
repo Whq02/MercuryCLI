@@ -34,7 +34,9 @@ import {
   type DesktopTypeOptions,
   type DesktopValueReceipt,
   type DesktopClickablePoint,
+  type DesktopCompanionLaunch,
 } from './driver.js'
+import { COMPANION_MARK } from './companionWire.js'
 import { GRANTS, SESSION_KINDS } from './nativeDriver.js'
 import { bundleWebEngine } from './webEngine.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
@@ -77,6 +79,31 @@ interface FakeScene {
   permissions: DesktopPermissions
   tree: FakeTreeNode[]
   keyLagMs?: number
+  companion?: FakeCompanion
+}
+
+interface FakeCompanion {
+  script: string
+  state: string
+}
+
+interface FakeCompanionState {
+  mark: DesktopPoint | null
+  shown: boolean
+  private: boolean
+  keyAt: number | null
+}
+
+function readCompanionState(path: string): FakeCompanionState | null {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(readFileSync(path, 'utf8'))
+  } catch {
+    return null
+  }
+  if (!isRecord(parsed)) return null
+  const mark = isRecord(parsed.mark) && finiteNumber(parsed.mark.x) && finiteNumber(parsed.mark.y) ? { x: parsed.mark.x, y: parsed.mark.y } : null
+  return { mark, shown: parsed.shown === true, private: parsed.private === true, keyAt: finiteNumber(parsed.keyAt) ? parsed.keyAt : null }
 }
 
 const FAKE_DRIVER_VERSION = 'fixture'
@@ -248,6 +275,7 @@ function fakeSceneProblem(value: unknown): string | null {
   if (value.noise !== undefined && typeof value.noise !== 'boolean') return 'noise must be true or false'
   if (value.spanning !== undefined && typeof value.spanning !== 'boolean') return 'spanning must be true or false'
   if (value.keyLagMs !== undefined && (!finiteNumber(value.keyLagMs) || value.keyLagMs < 0)) return 'keyLagMs must be a number of milliseconds, zero or more'
+  if (value.companion !== undefined && !(isRecord(value.companion) && isText(value.companion.script) && value.companion.script !== '' && isText(value.companion.state) && value.companion.state !== '')) return 'companion must be a record with script (the stand-in bar to run) and state (the file it writes its pane to)'
   if (value.switches !== undefined) {
     if (!Array.isArray(value.switches)) return 'switches must be a list'
     for (let i = 0; i < value.switches.length; i++) {
@@ -315,6 +343,7 @@ function sceneFrom(value: Record<string, unknown>): FakeScene {
   if (typeof value.noise === 'boolean') base.noise = value.noise
   if (typeof value.spanning === 'boolean') base.spanning = value.spanning
   if (finiteNumber(value.keyLagMs)) base.keyLagMs = value.keyLagMs
+  if (isRecord(value.companion)) base.companion = { script: value.companion.script as string, state: value.companion.state as string }
   if (Array.isArray(value.switches)) {
     base.switches = (value.switches as Array<Record<string, unknown>>).map(s => ({ afterActs: s.afterActs as number, frontmost: applicationFrom(s.frontmost as Record<string, unknown>) }))
   }
@@ -435,7 +464,28 @@ function decodePng(png: Buffer): DecodedPng {
   return { width: size.width, height: size.height, pixels }
 }
 
-function composeCapture(text: string, width: number, height: number, scale: number, noise = false): Buffer {
+function paintMark(canvas: Buffer, width: number, height: number, origin: DesktopPoint, scale: number, at: DesktopPoint): void {
+  const cell = COMPANION_MARK.cell * scale
+  const colours = [COMPANION_MARK.first, COMPANION_MARK.second].map(hex => [Number.parseInt(hex.slice(1, 3), 16), Number.parseInt(hex.slice(3, 5), 16), Number.parseInt(hex.slice(5, 7), 16)])
+  for (let row = 0; row < COMPANION_MARK.rows; row++) {
+    for (let column = 0; column < COMPANION_MARK.columns; column++) {
+      const colour = colours[(row + column) % 2]!
+      const left = Math.round((at.x - origin.x) * scale + column * cell)
+      const top = Math.round((at.y - origin.y) * scale + row * cell)
+      for (let y = Math.max(0, top); y < Math.min(height, top + cell); y++) {
+        for (let x = Math.max(0, left); x < Math.min(width, left + cell); x++) {
+          const at4 = (y * width + x) * 4
+          canvas[at4] = colour[0]!
+          canvas[at4 + 1] = colour[1]!
+          canvas[at4 + 2] = colour[2]!
+          canvas[at4 + 3] = 255
+        }
+      }
+    }
+  }
+}
+
+function composeCapture(text: string, width: number, height: number, scale: number, noise = false, mark: { origin: DesktopPoint; at: DesktopPoint } | null = null): Buffer {
   const glyphs = decodePng(ansiToPng(text, { scale: Math.max(1, Math.round(scale)) }))
   const canvas = Buffer.alloc(width * height * 4)
   canvas.fill(CANVAS_BACKGROUND)
@@ -452,6 +502,7 @@ function composeCapture(text: string, width: number, height: number, scale: numb
   const rows = Math.min(glyphs.height, height)
   const rowBytes = Math.min(glyphs.width, width) * 4
   for (let y = 0; y < rows; y++) glyphs.pixels.copy(canvas, y * width * 4, y * glyphs.width * 4, y * glyphs.width * 4 + rowBytes)
+  if (mark !== null) paintMark(canvas, width, height, mark.origin, scale, mark.at)
   return encodePng(canvas, width, height)
 }
 
@@ -531,7 +582,14 @@ class FakeDesktopDriver implements DesktopDriver {
   }
 
   async keyboardIdleMs(): Promise<number | null> {
-    return this.keyboard.idleMs()
+    const idle = this.keyboard.idleMs()
+    const keyAt = this.scene.companion === undefined ? null : readCompanionState(this.scene.companion.state)?.keyAt ?? null
+    return idle === null || keyAt === null ? idle : Math.min(idle, Math.max(0, Date.now() - keyAt))
+  }
+
+  companion(): DesktopCompanionLaunch | null {
+    const companion = this.scene.companion
+    return companion === undefined ? null : { command: process.execPath, args: [companion.script, companion.state] }
   }
   async permissions(): Promise<DesktopAnswer<DesktopPermissions>> {
     return answer({ ...this.scene.permissions })
@@ -852,7 +910,9 @@ async function fakeCapture(this: FakeDesktopDriver, display: number, signal: Abo
   const height = Math.round(record.height * record.scale)
   let png: Buffer
   try {
-    png = composeCapture([...this.scene.lines, `acts ${this.sceneActs} · captures ${this.captures}`].join('\n'), width, height, record.scale, this.scene.noise === true)
+    const bar = this.scene.companion === undefined ? null : readCompanionState(this.scene.companion.state)
+    const mark = bar !== null && bar.shown && !bar.private && bar.mark !== null ? { origin: { x: record.originX, y: record.originY }, at: bar.mark } : null
+    png = composeCapture([...this.scene.lines, `acts ${this.sceneActs} · captures ${this.captures}`].join('\n'), width, height, record.scale, this.scene.noise === true, mark)
   } catch (error) {
     return refusal({ kind: 'defect', note: `the fake driver could not paint the capture: ${(error as Error).message}` })
   }

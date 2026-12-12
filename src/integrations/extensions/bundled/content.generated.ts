@@ -1,7 +1,7 @@
-import type { ExtensionManifest } from "../manifest.js"
+import type { BundledManifest } from "../manifest.js"
 import type { McpBootstrapManifest } from "../../mcp-shapes/mcpServerRecords.js"
 
-export const bundledMetadata: Record<string, { digest: string; contentHash: string; contributionsHash: string; manifest: ExtensionManifest; bootstrap?: McpBootstrapManifest; executables?: string[] }> = {
+export const bundledMetadata: Record<string, { digest: string; contentHash: string; contributionsHash: string; manifest: BundledManifest; bootstrap?: McpBootstrapManifest; executables?: string[] }> = {
   "filmcraft": {
     "digest": "cb621470b555e269",
     "contentHash": "sha256:65e5892122aaf4d225a3d87f419fd4dd5068ca2c8e13ee1e787f579bbb47e05e",
@@ -427,6 +427,19 @@ export const bundledMetadata: Record<string, { digest: string; contentHash: stri
           "www.scribbr.co.uk",
           "quillbot.scribbr.co.uk"
         ]
+      }
+    }
+  },
+  "computerpilot": {
+    "digest": "14bd9be8caf7d616",
+    "contentHash": "sha256:976ce129b33a244daaf8300b261020f5f5f790247f43b22309e2f08eb89c9cfb",
+    "contributionsHash": "sha256:ba825e5f9aaf328b12614071e4ce865af60880946b5a361c473978b81903e3ff",
+    "manifest": {
+      "name": "computerpilot",
+      "version": "1.0.0",
+      "description": "A small message bar while Mercury uses your screen: type to Mercury or stop it without coming back to the terminal. Mercury cannot see it or click it.",
+      "contributes": {
+        "companion": "computer"
       }
     }
   }

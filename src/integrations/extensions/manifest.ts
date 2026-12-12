@@ -161,6 +161,22 @@ export const ExtensionManifestSchema = lazySchema(() =>
 )
 
 export type ExtensionManifest = z.infer<ReturnType<typeof ExtensionManifestSchema>>
+
+export const COMPANION_KINDS = ['computer'] as const
+export type CompanionKind = (typeof COMPANION_KINDS)[number]
+const COMPANION_REFUSAL = 'contributes.companion: a companion for computer use comes only with an extension that ships inside Mercury, never with one that is installed'
+
+export type BundledManifest = ExtensionManifest & { contributes?: NonNullable<ExtensionManifest['contributes']> & { companion?: CompanionKind } }
+
+export function bundledManifestOf(name: string, raw: Record<string, unknown>): BundledManifest {
+  const contributes = raw.contributes !== null && typeof raw.contributes === 'object' ? (raw.contributes as Record<string, unknown>) : null
+  const { companion, ...rest } = contributes ?? {}
+  if (companion !== undefined && !isOneOf(COMPANION_KINDS, companion)) throw new Error(`${name}: contributes.companion is ${JSON.stringify(companion)}; it is one of ${COMPANION_KINDS.join(', ')}`)
+  const parsed = parseManifestValue(contributes === null ? raw : { ...raw, contributes: rest }, { strict: true })
+  if (!parsed.ok) throw new Error(`${name}: ${parsed.errors.join('; ')}`)
+  return companion === undefined ? parsed.manifest : { ...parsed.manifest, contributes: { ...parsed.manifest.contributes, companion } }
+}
+
 export type ManifestNeeds = NonNullable<ExtensionManifest['needs']>
 export type ManifestOption = z.infer<ReturnType<typeof optionSchema>>
 export type ManifestHook = z.infer<ReturnType<typeof extensionHookSchema>>
@@ -212,7 +228,11 @@ export function parseManifestValue(raw: unknown, options: { strict?: boolean } =
       else warnings.push(line)
     }
   }
-  const parsed = ExtensionManifestSchema().safeParse(record)
+  const contributes = record['contributes']
+  const companion = contributes !== null && typeof contributes === 'object' && !Array.isArray(contributes) && Object.hasOwn(contributes, 'companion')
+  if (companion) errors.push(COMPANION_REFUSAL)
+  const { companion: _companion, ...declared } = companion ? (contributes as Record<string, unknown>) : {}
+  const parsed = ExtensionManifestSchema().safeParse(companion ? { ...record, contributes: declared } : record)
   if (!parsed.success) {
     for (const issue of parsed.error.issues) {
       errors.push(`${issuePath(issue.path) || '<root>'}: ${issue.message}`)
