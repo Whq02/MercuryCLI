@@ -67,7 +67,8 @@ export function resolveCreateTime(input: CreateWhenInput, now: number): CreateTi
     if (problem?.kind === 'field') return `cron "${cron}": the ${FIELD_NAMES[problem.index]} field "${problem.part}" is not supported. Fields take numbers (${FIELD_NAMES[problem.index]} ${FIELD_RANGES[problem.index]}), *, ranges (1-5), lists (1,15) and steps (*/10, 0-30/5); no names (MON, JAN) and no L, W, # or ?. Nothing was scheduled.`
     const fields = parseCronExpression(cron)!
     const next = computeNextCronRun(fields, new Date(now))
-    if (next === null) return `cron "${cron}" matches no date in the next 366 days; check the day-of-month and month fields. Nothing was scheduled.`
+    if (next === null) return `cron "${cron}" matches no calendar date; check the day-of-month and month fields. Nothing was scheduled.`
+    if (input.recurring === false && next.getTime() - now > 366 * DAY) return `cron "${cron}" matches no date in the next 366 days; a single run can be at most 366 days out. Nothing was scheduled.`
     if (input.recurring !== false) {
       const humanSchedule = cronToHuman(cron)
       return { recurring: true, humanSchedule, when: { kind: 'every', cron, spelling: humanSchedule } }

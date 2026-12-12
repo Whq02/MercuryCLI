@@ -119,7 +119,7 @@ export function computeNextCronRun(fields: CronFields, from: Date): Date | null 
   const hourFixed = fields.hour.length < 24
   let previousOffset = utcOffsetMs(from.getTime())
   let at = Math.floor(from.getTime() / MINUTE_MS) * MINUTE_MS + MINUTE_MS
-  const bound = at + 366 * 24 * HOUR_MS
+  const bound = from.getTime() + 8 * 366 * 24 * HOUR_MS
   while (at <= bound) {
     const offset = utcOffsetMs(at)
     if (hourFixed && offset > previousOffset) {
