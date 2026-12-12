@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto'
 import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { encodeSeedTranscript } from '../lib/seedTranscript.ts'
 import { concourseWorkersPath } from '../../src/daemon/concourse-workers/store.ts'
@@ -24,6 +25,7 @@ import { answerPermissionAsk, holdWorkerAsk } from '../../src/daemon/session-sea
 import { seatOf } from '../../src/daemon/session-seat/state.ts'
 import { onSeatPartialRow } from '../../src/daemon/session-seat/stream.ts'
 import { publishSessionAsks, readSessionAsks, readSessionTail, type SessionAskSettlementV1, type SessionAsksV1 } from '../../src/engine/connector/seatProjections.ts'
+import type { PermissionUpdate } from '../../src/permissions/rules/permissions.ts'
 
 const HINT = 'a chat\'s log is made in src/daemon/phone-door/chat: records.ts reads the transcript, entries.ts turns each stored record into entries, log.ts numbers them'
 
@@ -490,15 +492,63 @@ try {
   await acts.interrupt(actor.phone, { kind: 'interrupt', op: 'i-2', chat: ASKED, turn: T1 })
   check('a stop the session cut its turn for is answered interrupted, and goes once, under an id made of the phone and its op', answeredWith({ action: 'interrupt', sessionId: ASKING, by: 'phone:actor', turnId: T1, clientOpId: asOnce('i-2') }, 'i-2', { to: 'interrupt', result: { interrupted: true } }), acted())
 
-  replies.push({ ok: true, op: 'sessionControl', outcome: 'applied', detail: 'allowed Write for concourse-w1' })
-  await acts.answer(actor.phone, { kind: 'answer', op: 'a-1', chat: ASKED, ask: 'ask-9' as LiveAsk['id'], answer: { outcome: 'allow' } })
-  check('an answer goes to the session\'s ask as the terminal\'s does, and the one that settles it is told taken', answeredWith({ action: 'answer-permission', sessionId: ASKING, by: 'phone:actor', requestId: 'ask-9', allow: true, answer: {}, clientOpId: asOnce('a-1') }, 'a-1', { to: 'answer', taken: true }), acted())
-  replies.push({ ok: true, op: 'sessionControl', outcome: 'refused', detail: 'unknown or already-answered permission request' })
-  await acts.answer(actor.phone, { kind: 'answer', op: 'a-2', chat: ASKED, ask: 'ask-9' as LiveAsk['id'], answer: { outcome: 'deny', message: 'not that file', stop: true } })
-  check('an answer that comes after the ask was settled is told not taken, and a refusal carries its words and its stop', answeredWith({ action: 'answer-permission', sessionId: ASKING, by: 'phone:actor', requestId: 'ask-9', allow: false, answer: { feedback: 'not that file', interrupt: true }, clientOpId: asOnce('a-2') }, 'a-2', { to: 'answer', taken: false }), acted())
-  const answersBefore = sent.length
-  await acts.answer(actor.phone, { kind: 'answer', op: 'a-3', chat: ASKED, ask: 'ask-9' as LiveAsk['id'], answer: { outcome: 'allow', rules: 'all of them' } as never })
-  check('an answer the session would not read is refused with the words, and nothing is sent', sent.length === answersBefore && actor.refused.length === 1 && actor.refused[0]!.startsWith('an answer Mercury does not take: rules'), `${j(actor.refused)} · ${sent.length - answersBefore} sent`)
+  const suggested: PermissionUpdate = { type: 'addRules', rules: [{ toolName: 'Write', ruleContent: '/tmp/**' }], behavior: 'allow', destination: 'session' }
+  const QUESTIONS = { questions: [{ id: 'q-db', question: 'Which database?', header: 'Database', options: [{ label: 'SQLite', description: 'One file' }, { label: 'Postgres', description: 'A server' }], multiSelect: false }, { question: 'Which checks?', header: 'Checks', options: [{ label: 'Lint', description: 'Style' }, { label: 'Tests', description: 'The fast tier' }], multiSelect: true }] }
+  const REVIEW = { summary: 'A page that lists the week.', blockers: [], specFiles: ['/tmp/spec.md'] }
+  const SHOWN = { file_path: '/tmp/held.txt', content: 'held\n' }
+  publishSessionAsks(
+    {
+      schema: 1,
+      sessionId: ASKING,
+      asks: [
+        { requestId: 'ask-9', toolUseId: 'toolu_a', toolName: 'Write', input: SHOWN, suggestions: [suggested], askedAt },
+        { requestId: 'ask-q', toolUseId: 'toolu_q', toolName: 'AskUserQuestion', input: QUESTIONS, askedAt },
+        { requestId: 'ask-p', toolUseId: 'toolu_p', toolName: 'ApolloReview', input: REVIEW, askedAt },
+      ],
+    },
+    daemonDir,
+  )
+  const answers = async (op: string, ask: string, answer: Record<string, unknown>, reply?: Record<string, unknown>): Promise<{ sent: Record<string, unknown> | null; refused: string | null; receipt: unknown }> => {
+    const before = { sent: sent.length, refused: actor.refused.length, frames: actor.frames.length }
+    if (reply !== undefined) replies.push(reply)
+    await acts.answer(actor.phone, { kind: 'answer', op, chat: ASKED, ask: ask as LiveAsk['id'], answer: answer as never })
+    const receipt = actor.frames[before.frames]
+    return { sent: sent[before.sent] ?? null, refused: actor.refused[before.refused] ?? null, receipt: receipt?.kind === 'receipt' ? receipt.receipt : null }
+  }
+  const APPLIED = { ok: true, op: 'sessionControl', outcome: 'applied', detail: 'allowed Write for concourse-w1' }
+  const asAnswer = (op: string, ask: string, allow: boolean, answer: Record<string, unknown>): string => j({ op: 'sessionControl', action: 'answer-permission', sessionId: ASKING, by: 'phone:actor', requestId: ask, allow, answer, clientOpId: asOnce(op) })
+
+  const plainAnswer = await answers('a-1', 'ask-9', { outcome: 'allow' }, APPLIED)
+  check('an answer goes to the session\'s ask as the terminal\'s does, and the one that settles it is told taken', j(plainAnswer.sent) === asAnswer('a-1', 'ask-9', true, {}) && j(plainAnswer.receipt) === j({ to: 'answer', taken: true }), j(plainAnswer))
+  const laterAnswer = await answers('a-2', 'ask-9', { outcome: 'deny', message: 'not that file', stop: true }, { ok: true, op: 'sessionControl', outcome: 'refused', detail: 'unknown or already-answered permission request' })
+  check('an answer that comes after the ask was settled is told not taken, and a refusal carries its words and its stop', j(laterAnswer.sent) === asAnswer('a-2', 'ask-9', false, { feedback: 'not that file', interrupt: true }) && j(laterAnswer.receipt) === j({ to: 'answer', taken: false }), j(laterAnswer))
+  const unreadAnswer = await answers('a-3', 'ask-9', { outcome: 'allow', rules: 'all of them' })
+  check('an answer the session would not read is refused with the words, and nothing is sent', unreadAnswer.sent === null && unreadAnswer.refused?.startsWith('an answer Mercury does not take: rules') === true, j(unreadAnswer))
+  const goneAnswer = await answers('a-4', 'ask-0', { outcome: 'allow' })
+  check('an answer to an ask that does not stand is told not taken, and nothing is sent', goneAnswer.sent === null && goneAnswer.refused === null && j(goneAnswer.receipt) === j({ to: 'answer', taken: false }), j(goneAnswer))
+
+  const rewrittenAnswer = await answers('a-5', 'ask-9', { outcome: 'allow', input: { file_path: '/tmp/another.txt', content: 'other\n' } })
+  check('an allow that carries an input for a tool that collects none is refused with the words, and nothing reaches the session', rewrittenAnswer.sent === null && rewrittenAnswer.refused === 'an allow for Write carries no input: the tool runs with what the ask showed', j(rewrittenAnswer))
+  const ruledAnswer = await answers('a-6', 'ask-9', { outcome: 'allow', rules: [{ destination: 'session', behavior: 'allow', rules: [{ ruleContent: '/tmp/**', toolName: 'Write' }], type: 'addRules' }] }, APPLIED)
+  const inventedAnswer = await answers('a-7', 'ask-9', { outcome: 'allow', rules: [{ type: 'addRules', rules: [{ toolName: 'Bash' }], behavior: 'allow', destination: 'userSettings' }] })
+  check('an answer may carry the rule the ask suggested, by its value, and no rule of its own', isDeepStrictEqual(ruledAnswer.sent, JSON.parse(asAnswer('a-6', 'ask-9', true, { permissionUpdates: [suggested] }))) && inventedAnswer.sent === null && inventedAnswer.refused === 'an answer may carry only the rules the ask itself suggested', j({ ruledAnswer, inventedAnswer }))
+
+  const chosen = { 'q-db': 'SQLite', 'Which checks?': '"Lint", "Tests"' }
+  const questionAnswered = await answers('a-8', 'ask-q', { outcome: 'allow', input: { questions: [{ question: 'A question the phone made up', header: 'X', options: [] }], answers: chosen } }, APPLIED)
+  check('a question is answered with its answers alone: the door joins them to the questions the ask carried, and questions the phone sends are not read', j(questionAnswered.sent) === asAnswer('a-8', 'ask-q', true, { updatedInput: { ...QUESTIONS, answers: chosen, outcome: { kind: 'answers-submitted' } } }), j(questionAnswered))
+  const strayKey = await answers('a-9', 'ask-q', { outcome: 'allow', input: { answers: { ...chosen, 'A question the phone made up': 'yes' } } })
+  const partialAnswer = await answers('a-10', 'ask-q', { outcome: 'allow', input: { answers: { 'q-db': 'SQLite' } } })
+  const emptyAnswer = await answers('a-11', 'ask-q', { outcome: 'allow' })
+  const extraField = await answers('a-12', 'ask-q', { outcome: 'allow', input: { answers: chosen, metadata: { source: 'phone' } } })
+  check('an answer that names a question that was not asked, leaves one unanswered, or carries a field of its own is refused with the words', [strayKey, partialAnswer, emptyAnswer, extraField].every(told => told.sent === null) && strayKey.refused === 'an answer names a question that was not asked: A question the phone made up' && partialAnswer.refused === 'a question was left without an answer: Which checks?' && emptyAnswer.refused === 'a question was left without an answer: q-db' && extraField.refused === 'an answer to a question carries answers, annotations and outcome, and it carries metadata', j([strayKey.refused, partialAnswer.refused, emptyAnswer.refused, extraField.refused]))
+  const talkOver = await answers('a-13', 'ask-q', { outcome: 'allow', input: { outcome: { kind: 'discussion-requested', questionId: 'q-db' } } }, APPLIED)
+  check('a wish to talk a question over is taken with the answers so far', j(talkOver.sent) === asAnswer('a-13', 'ask-q', true, { updatedInput: { ...QUESTIONS, answers: {}, outcome: { kind: 'discussion-requested', questionId: 'q-db' } } }), j(talkOver))
+
+  const bareReview = await answers('a-14', 'ask-p', { outcome: 'allow' })
+  const wholeReview = await answers('a-15', 'ask-p', { outcome: 'allow', input: { ...REVIEW, summary: 'Another plan altogether.', decision: 'build-ask-first' } }, APPLIED)
+  const moreQuestions = await answers('a-16', 'ask-p', { outcome: 'allow', input: { decision: 'more-questions', refineNote: ' ask about sign-in ' } }, APPLIED)
+  const notedBuild = await answers('a-17', 'ask-p', { outcome: 'allow', input: { decision: 'build', refineNote: 'and hurry' } })
+  check('a review allowed with no decision is refused; with one it goes as the ask\'s own input and that decision, and words go only with more questions', bareReview.sent === null && bareReview.refused === 'an allowed review names its decision, one of build, build-ask-first, more-questions' && j(wholeReview.sent) === asAnswer('a-15', 'ask-p', true, { updatedInput: { ...REVIEW, decision: 'build-ask-first' } }) && j(moreQuestions.sent) === asAnswer('a-16', 'ask-p', true, { updatedInput: { ...REVIEW, decision: 'more-questions', refineNote: 'ask about sign-in' } }) && notedBuild.sent === null && notedBuild.refused === `refineNote goes with more-questions and is a string of at most 4000 characters`, j({ bareReview, wholeReview, moreQuestions, notedBuild }))
 
   replies.push({ ok: true, op: 'sessionControl', outcome: 'applied', detail: 'switched' })
   await acts.setModel(actor.phone, { kind: 'set_model', op: 'm-1', chat: ASKED, model: 'claude-opus-4-8' })

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { readSessionAsks } from '../../../engine/connector/seatProjections.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { UUID_REGEX } from '../../../platform/primitives/uuid.js'
 import { readSessionWorkers } from '../../concourse-workers/concourseWorkers.js'
@@ -7,6 +8,7 @@ import { SESSION_VERBS } from '../../runner-wire/sessionVerbs.js'
 import { chatNameOf, requestIdOf, type ChatName, type Connection, type Door, type Heard, type ServedProfile } from '../seam.js'
 import type { ChatId } from '../wire/directory.ts'
 import type { Receipt } from '../wire/session.ts'
+import { answerFor } from './answers.js'
 import type { Lines } from './lines.js'
 
 const SAY_WITHIN_MS = 20_000
@@ -102,21 +104,13 @@ export function createActs(door: Pick<Door, 'place' | 'profile'>, lines: Lines):
       if (reached === null) return receipt(from, frame.op, NO_SUCH_CHAT)
       const checked = checkResult(SESSION_VERBS.answerAsk.runner.name, frame.answer)
       if (!checked.ok) return from.refuse(`an answer Mercury does not take: ${issueWords(checked.issues)}`)
-      const answer = checked.value
+      const requestId = requestIdOf(frame.ask)
+      const asked = readSessionAsks(reached.name.session, reached.profile.daemonDir)?.asks.find(standing => standing.requestId === requestId)
+      if (asked === undefined) return receipt(from, frame.op, { to: 'answer', taken: false })
+      const built = answerFor(asked, checked.value)
+      if (!built.ok) return from.refuse(built.words)
       const reply = await reached.profile.rpc(
-        {
-          op: CONTROL,
-          action: SESSION_VERBS.answerAsk.daemon.action,
-          sessionId: reached.name.session,
-          by: by(from),
-          requestId: requestIdOf(frame.ask),
-          allow: answer.outcome === 'allow',
-          answer:
-            answer.outcome === 'allow'
-              ? { ...(answer.input === undefined ? {} : { updatedInput: answer.input }), ...(answer.rules === undefined ? {} : { permissionUpdates: answer.rules }) }
-              : { ...(answer.message === undefined ? {} : { feedback: answer.message }), ...(answer.stop === true ? { interrupt: true } : {}) },
-          clientOpId: once(from, frame.op),
-        },
+        { op: CONTROL, action: SESSION_VERBS.answerAsk.daemon.action, sessionId: reached.name.session, by: by(from), requestId, allow: checked.value.outcome === 'allow', answer: built.answer, clientOpId: once(from, frame.op) },
         { timeoutMs: ACT_WITHIN_MS },
       )
       receipt(from, frame.op, { to: 'answer', taken: reply.ok && reply.outcome === 'applied' })
