@@ -187,7 +187,7 @@ if (process.platform === 'darwin' || process.platform === 'win32') {
       const found = transcript()
       if (found === undefined) return 'the first turn never ended'
       await Bun.sleep(800)
-      const reply = await daemonOf(leg, { op: 'sessionDispatch', proto: MERCURY_DAEMON_PROTO, clientMessageId: randomUUID(), workspaceDir: leg.cwd, prompt: 'move the layer from afar', by: 'operator', targetSessionId: basename(found, '.jsonl') })
+      const reply = await daemonOf(leg, { op: 'sessionDispatch', proto: MERCURY_DAEMON_PROTO, clientMessageId: randomUUID(), workspaceDir: leg.cwd, prompt: 'get ready', by: 'operator', targetSessionId: basename(found, '.jsonl') })
       return reply.ok === true ? 'sent' : JSON.stringify(reply)
     })()
     const res = await drive(driver, leg, size, [
@@ -200,7 +200,7 @@ if (process.platform === 'darwin' || process.platform === 'win32') {
     const events = await barSettled(leg.bar)
     const text = joined(res.marks.end ?? res.final)
     printFrame('pilot: a turn started from elsewhere', res.marks.end ?? res.final)
-    check('pilot: a line from outside the window started the second turn', sent === 'sent' && res.status === 0, `${sent} · ${res.endReason} · ${text.slice(-400)}`)
+    check('pilot: a line from outside the window, the same words as this window\'s first, started the second turn', sent === 'sent' && res.status === 0, `${sent} · ${res.endReason} · ${text.slice(-400)}`)
     check('pilot: the screen taken in a turn started from elsewhere shows no bar and asks nothing, though a line of this window was taken in the turn before', events.length === 0 && actLog(leg.log).some(a => a.act === 'click' && a.outcome === 'done') && !text.includes(OFFER[0]), `${events.map(e => e.in ?? e.out ?? e.started ?? '').join(' ')} · ${text.slice(-400)}`)
   }
 }

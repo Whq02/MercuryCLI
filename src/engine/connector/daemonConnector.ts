@@ -360,6 +360,10 @@ abstract class ConnectorHandOffs {
     return this.verbsPart.screenCompanion(pid, editing)
   }
 
+  tookFromHere(clientMessageId: string): boolean {
+    return this.deliveryPart.tookFromHere(clientMessageId)
+  }
+
   postBoard(post: BoardPostRequestV1): Promise<BoardPostReceiptV1> {
     return this.verbsPart.postBoard(post)
   }

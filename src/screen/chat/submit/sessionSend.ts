@@ -5,7 +5,6 @@ import { hasFocusedSession, landingInFlight } from '../../../engine/connector/fo
 import type { SendReceiptV1 } from '../../../engine/connector/types.js';
 import { RECEIPT_TIMEOUT_MS } from '../limits.js';
 import { armForLanding, takeComposer, type SubmitDeps, type SubmitLine } from './submitLine.js';
-import { noteOwnLine } from './ownLines.js';
 
 export function holdForLanding(deps: SubmitDeps, line: SubmitLine): boolean {
   const { addNotification } = deps;
@@ -47,10 +46,7 @@ export function sendToSession(deps: SubmitDeps, line: SubmitLine): Promise<void>
       pastedContents: seatPastes,
       ...(options?.fromKeybinding ? { fromKeybinding: true } : {}),
     })
-    .then(receipt => {
-      if (receipt.state !== 'refused') void import('../../../sessions/promptHistory.js').then(({ expandPastedTextRefs }) => noteOwnLine(focusedNow.sessionId(), expandPastedTextRefs(text, seatPastes).trim()));
-      handBackRefusedLine(deps, line, receipt);
-    });
+    .then(receipt => handBackRefusedLine(deps, line, receipt));
   return sent;
 }
 

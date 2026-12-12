@@ -18,7 +18,6 @@ import { COMPUTER_TOOL_NAME } from '../../tools/kit/names/computer.js'
 import { pointsInWords } from '../../tools/computer/call/act.js'
 import { COMPANION_OFFER_WORDS, CompanionOffer } from '../../permissions/cards/computer-pilot/CompanionOffer.js'
 import { interruptFocusedTurn } from './interruptKeys.js'
-import { noteOwnLine, sentHere } from './submit/ownLines.js'
 
 const BAR_LINES = 4
 
@@ -42,13 +41,13 @@ function barLines(messages: readonly Message[]): CompanionLine[] {
   return lines.reverse()
 }
 
-function turnStartedHere(sessionId: string, messages: readonly Message[]): boolean {
+function turnStartedHere(messages: readonly Message[]): boolean {
   for (let i = messages.length - 1; i >= 0; i--) {
     const message = messages[i]!
     if (!isHumanTurn(message)) continue
     const text = getUserMessageText(message)
     if (text === null || text.trimStart().startsWith('<')) continue
-    return sentHere(sessionId, text.trim())
+    return getFocusedSessionConnector().tookFromHere(message.uuid)
   }
   return false
 }
@@ -119,7 +118,7 @@ export function useComputerPilot({ conversationId, messages, setToolJSX }: { con
       host.current?.hold(false)
       return
     }
-    if (!turnStartedHere(conversationId, latest.current.messages)) return
+    if (!turnStartedHere(latest.current.messages)) return
     const open = (): void => {
       if (host.current === null) {
         const screen = companionOfScreen()
@@ -128,11 +127,7 @@ export function useComputerPilot({ conversationId, messages, setToolJSX }: { con
           rest: () => companionRest(id),
           shortcut: () => companionShortcut(id),
           keepRest: rest => keepCompanionRest(id, rest),
-          sendLine: async text => {
-            const accepted = (await getFocusedSessionConnector().sendWords(text)).state === 'accepted'
-            if (accepted) noteOwnLine(conversationId, text.trim())
-            return accepted
-          },
+          sendLine: async text => (await getFocusedSessionConnector().sendWords(text)).state === 'accepted',
           stop: () => interruptFocusedTurn(),
           refused: why => say(REFUSALS[why], 'warning'),
           presence: (pid, editing) => {

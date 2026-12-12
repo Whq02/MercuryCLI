@@ -48,10 +48,13 @@ interface DeliveryNeeds {
 
 type DeliveryOptions = { mode?: 'prompt' | 'bash'; pastedContents?: Record<number, PastedContent>; extraBlocks?: ContentBlockParam[]; metaFrom?: { command: string }; notesUnreadQuestion?: boolean }
 
+const TAKEN_KEPT = 64
+
 export class DeliveryPart {
   private readonly inFlightDrafts = new Map<string, Promise<SendReceiptV1>>()
   private retainedSend: { draftKey: string; id: string; sentAtMs: number } | null = null
   private settleWaiters = new Map<string, Array<() => void>>()
+  private readonly taken: string[] = []
   private unreadQuestion: string | null = null
   private unreadQuestionNoted = false
 
@@ -127,6 +130,8 @@ export class DeliveryPart {
       if (state === 'delivered') this.needs.sendDelivered()
       else this.needs.wakeLive()
       if (state === 'delivered') {
+        this.taken.push(clientMessageId)
+        this.taken.splice(0, Math.max(0, this.taken.length - TAKEN_KEPT))
         return this.accepted(opts.notesUnreadQuestion === true)
       }
       if (opts.notesUnreadQuestion === true) this.unreadQuestion = null
@@ -193,6 +198,10 @@ export class DeliveryPart {
       ...(opts?.metaFrom !== undefined ? { metaFrom: opts.metaFrom } : {}),
       notesUnreadQuestion: true,
     })
+  }
+
+  tookFromHere(clientMessageId: string): boolean {
+    return this.taken.includes(clientMessageId)
   }
 
   dispatchSlash(line: string): Promise<SendReceiptV1> {

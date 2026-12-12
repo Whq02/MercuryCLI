@@ -490,6 +490,7 @@ export interface EngineConnectorV1 extends EmptyDetailControlMethods {
   queuedSendCount(): number
   pauseGate(paused: boolean): Promise<CrewmateControlReceiptV1>
   screenCompanion(pid: number | null, editing: boolean): Promise<CrewmateControlReceiptV1>
+  tookFromHere(clientMessageId: string): boolean
   postBoard(post: BoardPostRequestV1): Promise<BoardPostReceiptV1>
 
   modelFacts(): ModelFactsV1

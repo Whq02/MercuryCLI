@@ -137,6 +137,9 @@ export class NoSessionConnector implements EngineConnectorV1 {
   async screenCompanion(): Promise<CrewmateControlReceiptV1> {
     return { outcome: 'refused', detail: NO_CHAT_OPEN }
   }
+  tookFromHere(): boolean {
+    return false
+  }
   async postBoard(): Promise<BoardPostReceiptV1> {
     return { ok: false, reason: NO_CHAT_OPEN }
   }
