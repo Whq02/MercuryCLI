@@ -1928,6 +1928,14 @@ try {
     noise.aside.length === 1 && noise.asideHolds[0] === 'what no door wrote' && !Number.isNaN(Date.parse(noise.found.since)) && noise.foundNext.since === noise.found.since && noise.lines.length === 1 && noise.lines[0]!.includes('counts what it holds now as read'),
     j({ aside: noise.aside, since: noise.found.since, next: noise.foundNext.since, lines: noise.lines }),
   )
+  const NTFS_CHAT = '1.00000010-0000-4000-8000-000000000000' as ChatId
+  const readOnNtfs = { size: 2048, ino: 2 ** 60 + 2 ** 12, mtime: 1765584000000.25, journal: 0, before: 0, first: null, last: null }
+  const onNtfs = saidOf(j({ since: WHEN_FIRST_ON, chats: { [NTFS_CHAT]: { version: '3', mark: 2, seen: null, head: 2, unread: 0, read: readOnNtfs } } }), join(scratch, 'ntfs-door'))
+  check(
+    'what a keeper kept of how far a chat’s transcript was read is kept for the next keeper also when the transcript’s file id is beyond the whole numbers a double holds exactly, as Windows numbers most files: the next keeper need not read that transcript again',
+    j(onNtfs.found.of(NTFS_CHAT)?.read) === j(readOnNtfs) && onNtfs.aside.length === 0,
+    j({ read: onNtfs.found.of(NTFS_CHAT)?.read ?? null, aside: onNtfs.aside }),
+  )
 } finally {
   removeScratch(scratch)
 }
