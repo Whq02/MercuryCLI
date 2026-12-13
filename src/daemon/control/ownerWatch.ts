@@ -22,17 +22,22 @@ export function isProcessStartInstant(token: string | null | undefined): boolean
 
 function windowsStart(pid: number, like?: string | null): string | null {
   if (!Number.isSafeInteger(pid) || pid <= 0 || pid > 0xffffffff) return null
+  const legacy = !!like && !isProcessStartInstant(like)
+  if (pid === process.pid && !legacy) {
+    const known = startTokenCache.get(pid)
+    if (known !== undefined) return known.token
+  }
   try {
     const pack = loadNativePack('tty')
     if (pack.state !== 'ok') return null
-    const legacy = !!like && !isProcessStartInstant(like)
     const { gone, start, reason } = pack.addon.processStart(pid, legacy)
     if (reason !== undefined) return null
     if (gone === true && start === undefined) return ''
     if (gone !== false || typeof start !== 'string' || !start.trim()) return null
     if (legacy) return start.trim().replace(/\s+/g, ' ') === like.trim().replace(/\s+/g, ' ') ? like : start.trim()
     if (!isProcessStartInstant(start) || !/\.\d{7}Z$/.test(start) || !Number.isFinite(Date.parse(start))) return null
-    return `${start.slice(0, -2)}0Z`
+    const atCimPrecision = `${start.slice(0, -2)}0Z`
+    return ownStartTokenNoted(pid, atCimPrecision)
   } catch (error) {
     passedOver(error)
     return null
