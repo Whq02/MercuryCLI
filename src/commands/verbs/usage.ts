@@ -21,6 +21,7 @@ import { usageFreshness, usageSourceWords, type UsageFreshnessFacts } from '../.
 import { getEngineModel } from '../../models/catalogue/engineModel.js'
 import type { ProviderFamilyId } from '../../models/roads/providerAdapter.js'
 import { passedOverAs } from '../../platform/errors/passedOver.js'
+import { machineJsonText } from '../../platform/text/machineJson.js'
 
 const USAGE_READING_SCHEMA = 1
 
@@ -146,6 +147,6 @@ async function composeUsageReading(now: number = Date.now()): Promise<Record<str
 
 export async function usageCli(opts: { json?: boolean }): Promise<void> {
   const reading = await composeUsageReading()
-  const text = opts.json === true ? `${JSON.stringify(reading, null, 2)}\n` : `${String(reading.line)}\n`
+  const text = opts.json === true ? `${machineJsonText(reading, 2)}\n` : `${String(reading.line)}\n`
   writeSync(1, text)
 }

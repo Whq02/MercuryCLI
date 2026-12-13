@@ -55,11 +55,10 @@ export async function startDispatch(
   const { setRunPreflightSignalWriter, setupGracefulShutdown } = await import('../../platform/processes/gracefulShutdown.js')
   setupGracefulShutdown()
   if (answersInRows(invocation)) {
-    const { refusedOutcome } = await import('../../daemon/runner/refusalEnvelope.js')
+    const { refusedOutcomeLine } = await import('../../daemon/runner/refusalEnvelope.js')
     setRunPreflightSignalWriter(code => {
       const signal = code === 130 ? 'SIGINT' : code === 129 ? 'SIGHUP' : code === 149 ? 'SIGBREAK' : 'SIGTERM'
-      const outcome = refusedOutcome([`mercury run stopped before the turn (${signal})`], 'interrupt', 'interrupted')
-      writeSync(1, `${JSON.stringify(outcome)}\n`)
+      writeSync(1, refusedOutcomeLine([`mercury run stopped before the turn (${signal})`], 'interrupt', 'interrupted'))
     })
   }
   const { fluxProbeEnabled } = await import('../../integrations/media-flux/fluxProbe.js')

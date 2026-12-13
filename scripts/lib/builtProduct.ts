@@ -144,11 +144,11 @@ function fixtureEnv(api: FixtureApi, extra: Env = {}): Env {
 
 type BuiltCliAnswer = { status: number | null; stdout: string; stderr: string }
 
-export function builtCli(args: readonly string[], opts: Drive & { timeoutMs?: number } = {}): BuiltCliAnswer {
+export function builtCli(args: readonly string[], opts: Drive & { timeoutMs?: number; input?: string } = {}): BuiltCliAnswer {
   const dist = builtDist(opts.tree)
   const made = scratch('cli')
   try {
-    const ran = spawnSync(nodeBinPath(), [dist, ...args], { cwd: made.cwd, env: cliEnv(made, opts.env), input: '', encoding: 'utf8', timeout: opts.timeoutMs ?? 120_000, windowsHide: true })
+    const ran = spawnSync(nodeBinPath(), [dist, ...args], { cwd: made.cwd, env: cliEnv(made, opts.env), input: opts.input ?? '', encoding: 'utf8', timeout: opts.timeoutMs ?? 120_000, windowsHide: true })
     return { status: ran.status, stdout: ran.stdout ?? '', stderr: ran.stderr ?? '' }
   } finally {
     dropScratch(made)

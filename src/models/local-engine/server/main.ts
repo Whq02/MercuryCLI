@@ -6,6 +6,7 @@ import { ENGINE_CHECKPOINTS, engineGgufOf, type EngineGpu } from './models.js'
 import { GgufPullError, pullGguf } from './pull.js'
 import { ENGINE_LINE_NEEDS, ServeRefusal, parseServeArgs, runServe } from './serve.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
+import { machineJsonText } from '../../../platform/text/machineJson.js'
 
 type EngineServerIo = {
   env?: NodeJS.ProcessEnv
@@ -70,7 +71,7 @@ export async function runLocalEngine(argv: readonly string[], io: EngineServerIo
         err(`${USAGE}\n`)
         return 2
       }
-      out(rest[0] === '--json' ? `${JSON.stringify(modelsJson(root))}\n` : modelsText(root))
+      out(rest[0] === '--json' ? `${machineJsonText(modelsJson(root))}\n` : modelsText(root))
       return 0
     }
     if (verb === 'pull') {

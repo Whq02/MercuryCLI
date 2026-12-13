@@ -61,8 +61,8 @@ export async function preflight(): Promise<void> {
       const message = `Project root: ${error instanceof Error ? error.message : String(error)}`
       console.error(message)
       if (invocation.command === 'run' && (invocation.format === 'rows' || invocation.format === 'json')) {
-        const { refusedOutcome } = await import('../../daemon/runner/refusalEnvelope.js')
-        writeSync(1, `${JSON.stringify(refusedOutcome([message], 'load'))}\n`)
+        const { refusedOutcomeLine } = await import('../../daemon/runner/refusalEnvelope.js')
+        writeSync(1, refusedOutcomeLine([message], 'load'))
       }
       process.exitCode = 1
       return

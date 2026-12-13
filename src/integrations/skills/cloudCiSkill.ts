@@ -11,6 +11,7 @@ import { projectLocalPath } from '../../platform/settings/projectConfig.js'
 import { parseYaml } from '../../platform/storage/yaml.js'
 import { publishAtomicSync } from '../../platform/substrate/fileStore.js'
 import { escapeRegExp, stripTerminalControls } from '../../platform/text/strings.js'
+import { machineJsonText } from '../../platform/text/machineJson.js'
 
 export const CLOUD_CI_PROFILE_REL = '.mercury/cloud-ci.json'
 
@@ -1714,7 +1715,7 @@ export async function cloudProfileCommand(
     const result = await prepareProjectCiSkill(io.cwd, { save, regenerate })
     if (json) {
       io.print(
-        JSON.stringify({
+        machineJsonText({
           status: result.status,
           needsApproval: result.needsApproval,
           path: result.path,

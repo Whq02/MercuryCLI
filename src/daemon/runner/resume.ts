@@ -25,7 +25,7 @@ import {
   restoreSessionMetadata,
 } from 'src/sessions/transcripts/sessionStorage.js'
 import { resolveSessionIdentifier } from 'src/sessions/resume/sessionIdentifier.js'
-import { formatPrintsOutcomeRow, refusedOutcome } from './refusalEnvelope.js'
+import { formatPrintsOutcomeRow, refusedOutcomeLine } from './refusalEnvelope.js'
 import { jsonStringify } from '../../platform/logs/slowOperations.js'
 import type { ContentReplacementRecord } from '../../engine/tool-dispatch/toolResultStorage.js'
 import { recordContentReplacement, sessionToContinue, sessionIdOfListing } from '../../sessions/transcripts/sessionStorage.js'
@@ -39,7 +39,7 @@ export function emitLoadError(
   outputFormat: string | undefined,
 ): void {
   if (formatPrintsOutcomeRow(outputFormat)) {
-    process.stdout.write(`${jsonStringify(refusedOutcome([message], 'load'))}\n`)
+    process.stdout.write(refusedOutcomeLine([message], 'load'))
   } else {
     process.stderr.write(`${message}\n`)
   }

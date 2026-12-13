@@ -3,12 +3,13 @@ import { getSessionId } from '../../boot/process-state/processState.js'
 import { EMPTY_USAGE } from '../../engine/request-parts/emptyUsage.js'
 import { createRowStamper, outcomeRow } from '../../engine/rows/project.js'
 import type { ErrorClass, OutcomeRow, OutcomeStatus } from '../../engine/rows/vocabulary.js'
+import { machineJsonText } from '../../platform/text/machineJson.js'
 
 export function formatPrintsOutcomeRow(format: string | undefined): boolean {
   return format === 'rows' || format === 'json'
 }
 
-export function refusedOutcome(messages: string[], errorClass: ErrorClass = 'option', status: OutcomeStatus = 'refused'): OutcomeRow {
+function refusedOutcome(messages: string[], errorClass: ErrorClass = 'option', status: OutcomeStatus = 'refused'): OutcomeRow {
   const [message = 'The request was refused', ...detail] = messages
   return createRowStamper().stamp(
     outcomeRow(
@@ -25,4 +26,8 @@ export function refusedOutcome(messages: string[], errorClass: ErrorClass = 'opt
       },
     ),
   )
+}
+
+export function refusedOutcomeLine(messages: string[], errorClass: ErrorClass = 'option', status: OutcomeStatus = 'refused'): string {
+  return `${machineJsonText(refusedOutcome(messages, errorClass, status))}\n`
 }

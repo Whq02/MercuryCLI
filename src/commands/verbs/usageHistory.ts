@@ -4,6 +4,7 @@ import { readUsageHistory, type UsageHistoryReport, type UsageTotals } from '../
 import { DEEPSEEK_PRICING_SOURCE, DEEPSEEK_PRICING_OBSERVED_AT } from '../../models/facts/pins/deepseekPins.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 import { stringWidth } from '../../screen/renderer/stringWidth.js'
+import { machineJsonText } from '../../platform/text/machineJson.js'
 
 const clean = (value: string): string => value.replace(/[\u0000-\u001f\u007f-\u009f]/g, '?')
 const count = (value: number): string => value.toLocaleString('en-US')
@@ -80,5 +81,5 @@ function formatUsageHistory(report: UsageHistoryReport, columns = 80): string {
 export async function usageHistoryCli(opts: { json?: boolean; days?: number; project?: boolean }): Promise<void> {
   const report = await readUsageHistory({ ...(opts.days === undefined ? {} : { days: opts.days }), ...(opts.project ? { project: getOriginalCwd() } : {}) })
   const columns = process.stdout.columns || Number(hostEnv().COLUMNS) || 80
-  writeSync(1, opts.json ? JSON.stringify(report, null, 2) + '\n' : formatUsageHistory(report, columns))
+  writeSync(1, opts.json ? machineJsonText(report, 2) + '\n' : formatUsageHistory(report, columns))
 }

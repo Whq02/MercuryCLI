@@ -39,7 +39,7 @@ import {
   propertyValueToText,
 } from './status.js'
 import { maybeMarkProjectOnboardingComplete } from '../../boot/projectOnboarding.js'
-import { jsonStringify } from '../../platform/logs/slowOperations.js'
+import { machineJsonText } from '../../platform/text/machineJson.js'
 
 function logoutPreservingOnboarding(): void {
   saveGlobalConfig(current => ({ ...current, oauthAccount: undefined }))
@@ -318,7 +318,7 @@ export async function authStatus(opts: { json?: boolean }): Promise<void> {
     payload.routedProvider = routed.family
     payload.providers = routed.rows
     try {
-      writeSync(1, `${jsonStringify(payload, undefined, 2)}\n`)
+      writeSync(1, `${machineJsonText(payload, 2)}\n`)
     } catch (error) {
       passedOver(error)
     }

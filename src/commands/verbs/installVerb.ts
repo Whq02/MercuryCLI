@@ -5,7 +5,7 @@ import { formatUninstallReport, resolveLayoutRoots, uninstallLayout } from 'src/
 import { describePathTarget, removeBinDirFromPath, type PathEntryOutcome, type PathRemovalOutcome } from 'src/platform/update-channel/installPath.js'
 import { listProfiles, profileCommands } from 'src/platform/profiles/profiles.js'
 import { describeInstall, pathEntryIo, performInstall, type Progress } from 'src/platform/update-channel/updateService.js'
-import { jsonStringify } from 'src/platform/logs/slowOperations.js'
+import { machineJsonText } from 'src/platform/text/machineJson.js'
 import { cliError, cliJsonError, cliOk } from './exit.js'
 
 interface InstallCliOptions {
@@ -20,8 +20,8 @@ const progressToStderr: Progress = (state, detail) => {
   console.error(detail ? `${state}: ${detail}` : state)
 }
 
-const emitJson = (value: unknown): never => cliOk(jsonStringify(value, null, 1) ?? '{}')
-const failJson = (value: unknown): never => cliJsonError(jsonStringify(value, null, 1) ?? '{}')
+const emitJson = (value: unknown): never => cliOk(machineJsonText(value, 1))
+const failJson = (value: unknown): never => cliJsonError(machineJsonText(value, 1))
 
 function describePathOutcome(path: PathEntryOutcome, isWindows: boolean, home: string = homedir(), repeat = false): string {
   const targets = (list: string[]): string => list.map(t => describePathTarget(t, home)).join(' and ')

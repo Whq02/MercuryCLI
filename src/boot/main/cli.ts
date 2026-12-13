@@ -5,7 +5,7 @@ import { releaseLauncherAltHoldNow } from '../../screen/renderer/launcherAltHold
 import { binaryName } from '../../platform/settings/config.js'
 import { settingsEnvironmentValues } from '../../platform/environment/settingsEnv.js'
 import chalk from 'chalk'
-import { formatPrintsOutcomeRow, refusedOutcome } from '../../daemon/runner/refusalEnvelope.js'
+import { formatPrintsOutcomeRow, refusedOutcomeLine } from '../../daemon/runner/refusalEnvelope.js'
 import { inspectSessionArgs as inspectRunArgs } from '../sessionArgs.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
@@ -68,8 +68,7 @@ export function exitForCommanderError(error: { code?: string; exitCode?: number;
 export function failCli(message: string, code: 1 | 2 = 2): never {
   if (wantsOutcomeEnvelope()) {
     try {
-      const envelope = refusedOutcome([message])
-      writeSync(1, `${JSON.stringify(envelope)}\n`)
+      writeSync(1, refusedOutcomeLine([message]))
       process.exit(code)
     } catch (error) {
       passedOver(error)

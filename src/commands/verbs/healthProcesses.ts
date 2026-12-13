@@ -1,5 +1,6 @@
 import { PROCESS_SWEEP_WORDS, processSweepCounts, processSweepLine, type ProcessSweepCensus } from '../../daemon/process-sweep/processSweep.js'
 import { endStaleProcesses, processSweepOutcomeLine, readMercuryProcesses } from '../../daemon/process-sweep/processSweepRun.js'
+import { machineJsonText } from '../../platform/text/machineJson.js'
 
 interface HealthProcessesReport {
   row: string
@@ -34,12 +35,12 @@ function healthProcessesReport(census: ProcessSweepCensus, ended: boolean): Heal
 export async function runHealthProcessesCli(options: { endStale: boolean }): Promise<number> {
   const listing = await readMercuryProcesses()
   if (!options.endStale) {
-    process.stdout.write(`${JSON.stringify(healthProcessesReport(listing, false), null, 2)}\n`)
+    process.stdout.write(`${machineJsonText(healthProcessesReport(listing, false), 2)}\n`)
     return listing.complete ? 0 : 1
   }
   const reviewed = listing.entries.filter(entry => entry.classification === 'stale')
   const after = await endStaleProcesses(reviewed)
   const report = healthProcessesReport(after, true)
-  process.stdout.write(`${JSON.stringify({ ...report, reviewed: reviewed.map(entry => processSweepLine(entry, listing.readAt)) }, null, 2)}\n`)
+  process.stdout.write(`${machineJsonText({ ...report, reviewed: reviewed.map(entry => processSweepLine(entry, listing.readAt)) }, 2)}\n`)
   return after.endings.every(ending => ending.outcome === 'ended') && after.complete ? 0 : 2
 }

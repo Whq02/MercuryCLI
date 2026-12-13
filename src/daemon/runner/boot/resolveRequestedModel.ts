@@ -1,8 +1,7 @@
 import { resolveHeadlessModel, bootModelRefusalLine, requestedModelSignOuts } from '../model.js'
 import { setEngineModelOverride } from '../../../boot/process-state/processState.js'
 import { errorMessage } from '../../../platform/errors/errors.js'
-import { formatPrintsOutcomeRow, refusedOutcome } from '../refusalEnvelope.js'
-import { jsonStringify } from '../../../platform/logs/slowOperations.js'
+import { formatPrintsOutcomeRow, refusedOutcomeLine } from '../refusalEnvelope.js'
 import { gracefulShutdownSync } from '../../../platform/processes/gracefulShutdown.js'
 import { parseUserSpecifiedModel } from '../../../models/catalogue/engineModel.js'
 import { BOOT_ENDS, type BootMade, type BootStep, type RunnerPorts } from '../runnerPorts.js'
@@ -17,7 +16,7 @@ async function run(ports: RunnerPorts): Promise<BootMade<never>> {
     } catch (error) {
       const message = errorMessage(error)
       if (options.door !== 'wire') {
-        if (formatPrintsOutcomeRow(options.outputFormat)) process.stdout.write(jsonStringify(refusedOutcome([message])) + '\n')
+        if (formatPrintsOutcomeRow(options.outputFormat)) process.stdout.write(refusedOutcomeLine([message]))
         else process.stderr.write(`${message}\n`)
         gracefulShutdownSync(1)
         return BOOT_ENDS

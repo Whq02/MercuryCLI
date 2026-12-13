@@ -1,7 +1,7 @@
 import { writeSync } from 'node:fs'
 import type { LiveModelsReference } from '../../integrations/resources/adapters/models.js'
 import { getEngineModel } from '../../models/catalogue/engineModel.js'
-import { jsonStringify } from '../../platform/logs/slowOperations.js'
+import { machineJsonText } from '../../platform/text/machineJson.js'
 import { getErrnoCode } from '../../platform/errors/errors.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
@@ -23,7 +23,7 @@ export async function modelsCli(
     }
   })
   const reference = await liveModelsReference({ engineModel: getEngineModel() }, { boundMs: opts.boundMs, env: opts.env })
-  const text = opts.json === true ? `${jsonStringify(reference, undefined, 2)}\n` : `${liveModelsReferenceText(reference)}\n`
+  const text = opts.json === true ? `${machineJsonText(reference, 2)}\n` : `${liveModelsReferenceText(reference)}\n`
   out(text)
   return reference
 }

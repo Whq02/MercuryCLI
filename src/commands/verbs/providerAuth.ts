@@ -34,7 +34,7 @@ import { storeZaiApiKeyLogin } from '../../models/roads/zai/zaiLogin.js'
 import { storeZenApiKeyLogin } from '../../models/roads/zen/zenLogin.js'
 import { readSignInRefusal, signInRefusalWords } from '../../models/roads/signInRefusal.js'
 import { saveApiKey } from '../../models/sign-in/credentials/auth.js'
-import { jsonStringify } from '../../platform/logs/slowOperations.js'
+import { machineJsonText } from '../../platform/text/machineJson.js'
 import { authLogin, authLogout, authStatus } from './auth.js'
 import { signInAuthLogin } from './signInAuth.js'
 import { offeredSignIn, signInRows, signInRowsInto } from '../../models/sign-in/slot/rows.js'
@@ -354,7 +354,7 @@ export async function providerAuthList(opts: { json?: boolean } = {}, io: Provid
   }).filter((row, index, all) => all.findIndex(other => other.id === row.id) === index && (row.signedIn || !listedOnceSignedIn.has(row.id)))
 
   if (opts.json) {
-    out(`${jsonStringify({ families: rows }, undefined, 2)}\n`)
+    out(`${machineJsonText({ families: rows }, 2)}\n`)
   } else {
     for (const row of rows) {
       out(`${row.id}: ${row.signedIn ? `signed in — ${row.refused ?? row.source}` : 'not signed in'}\n`)
@@ -388,7 +388,7 @@ export async function providerAuthStatus(familyRaw?: string, opts: { json?: bool
   const noteOf = (slot: AccountSlot): string | undefined => slot.stateNote ?? (slot.active ? refused : undefined)
   if (opts.json) {
     out(
-      `${jsonStringify(
+      `${machineJsonText(
         {
           family: normalized,
           signedIn,
@@ -403,7 +403,6 @@ export async function providerAuthStatus(familyRaw?: string, opts: { json?: bool
             ...(noteOf(slot) ? { stateNote: noteOf(slot) } : {}),
           })),
         },
-        undefined,
         2,
       )}\n`,
     )

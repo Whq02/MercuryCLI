@@ -27,6 +27,7 @@ import { formatBytes } from './tree.js'
 import type { RosterEntry } from './types.js'
 import { validatePath } from './validate.js'
 import readmeTemplateText from '../../../docs/templates/extension-source-README.md'
+import { machineJsonText } from '../../platform/text/machineJson.js'
 
 type CliIo = {
   out: (line: string) => void
@@ -179,7 +180,7 @@ export async function listVerb(options: { json?: boolean; source?: string }, io:
       return { exit: 1 }
     }
     if (options.json) {
-      io.out(JSON.stringify(rows, null, 2))
+      io.out(machineJsonText(rows, 2))
       return { exit: 0 }
     }
     if (rows.extensions.length === 0) io.out('this source offers nothing yet')
@@ -188,7 +189,7 @@ export async function listVerb(options: { json?: boolean; source?: string }, io:
   }
   const { rows, problems } = listRows()
   if (options.json) {
-    io.out(JSON.stringify({ extensions: rows, problems }, null, 2))
+    io.out(machineJsonText({ extensions: rows, problems }, 2))
     return { exit: 0 }
   }
   for (const problem of problems) io.err(problem)
@@ -203,7 +204,7 @@ export async function listVerb(options: { json?: boolean; source?: string }, io:
 export async function sourcesVerb(options: { json?: boolean }, io: CliIo = defaultIo): Promise<CliResult> {
   const rows = sourceRows()
   if (options.json) {
-    io.out(JSON.stringify({ sources: rows }, null, 2))
+    io.out(machineJsonText({ sources: rows }, 2))
     return { exit: 0 }
   }
   if (rows.length === 0) {
@@ -224,7 +225,7 @@ export async function addVerb(text: string, options: { label?: string; json?: bo
     return { exit: 1 }
   }
   const row = sourceRows().find(r => r.label === outcome.label)
-  if (options.json) io.out(JSON.stringify(row, null, 2))
+  if (options.json) io.out(machineJsonText(row, 2))
   else {
     io.out(`added ${outcome.label} (${outcome.record.kind}) — ${outcome.catalogue.extensions.length} extension${outcome.catalogue.extensions.length === 1 ? '' : 's'} offered; nothing installed`)
     for (const e of outcome.catalogue.extensions) io.out(`  ${pad(e.name, 24)} ${pad(e.version, 10)} ${e.description}`)
@@ -281,7 +282,7 @@ export async function checkVerb(label: string | undefined, options: { json?: boo
       for (const d of outcome.delisted) io.out(`  ${d}: no longer offered by ${l}`)
     }
   }
-  if (options.json) io.out(JSON.stringify({ checked: results }, null, 2))
+  if (options.json) io.out(machineJsonText({ checked: results }, 2))
   return { exit }
 }
 
@@ -540,7 +541,7 @@ export async function unblockVerb(entry: string, io: CliIo = defaultIo): Promise
 export async function validateVerb(path: string, options: { json?: boolean }, io: CliIo = defaultIo): Promise<CliResult> {
   const report = validatePath(resolve(path))
   if (options.json) {
-    io.out(JSON.stringify(report, null, 2))
+    io.out(machineJsonText(report, 2))
     return { exit: report.ok ? 0 : 1 }
   }
   io.out(`${report.kind === 'none' ? 'nothing' : report.kind} at ${report.path}: ${report.ok ? 'valid' : 'invalid'}`)

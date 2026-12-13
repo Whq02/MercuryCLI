@@ -15,6 +15,7 @@ import { CLOUD_RUNNER_MODE_DEFAULT, type CloudRunnerMode } from '../../platform/
 import { withFrozenSettings } from '../../platform/settings/readOnce.js'
 import { getSettingsForSource, updateSettingsForSource } from '../../platform/settings/settings.js'
 import { askYesNo } from '../../platform/update-channel/installerUpgrade.js'
+import { machineJsonFromText } from '../../platform/text/machineJson.js'
 
 type CloudOptions = { cwd?: string; signal?: AbortSignal; print?: (text: string) => void; write?: (line: string) => void; mode?: CloudRunnerMode; confirm?: (question: string) => Promise<boolean>; screen?: { out: CloudStream; tell(words: string): void } }
 
@@ -116,7 +117,7 @@ export async function cloudCommand(args: string[], options: CloudOptions = {}): 
   const ui = options.screen ? createCloudSession(args[0], args.slice(1), options.screen.out, options.screen.tell) : output.readable ? createCloudSession(args[0], args.slice(1)) : undefined
   const print = ui?.print ?? options.print ?? console.log
   const heard = options.write
-  const write = ui === undefined ? heard ?? ((line: string) => { process.stdout.write(line) }) : heard === undefined ? ui.write : (line: string) => { heard(line); ui.write(line) }
+  const write = ui === undefined ? heard ?? ((line: string) => { process.stdout.write(machineJsonFromText(line)) }) : heard === undefined ? ui.write : (line: string) => { heard(line); ui.write(line) }
   if (ui === undefined && !options.print) for (const notice of unconfirmedVastRentalNotices()) process.stderr.write(notice + '\n')
   const cwd = options.cwd ?? process.cwd()
   const stop = new AbortController()

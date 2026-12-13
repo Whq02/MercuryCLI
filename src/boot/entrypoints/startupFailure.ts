@@ -8,9 +8,8 @@ export async function reportStartupFailure(error: unknown): Promise<void> {
   try {
     const { inspectRunArgs } = await import('../../daemon/runner/runArgs.js')
     if (answersInRows(inspectRunArgs(process.argv.slice(2)))) {
-      const { refusedOutcome } = await import('../../daemon/runner/refusalEnvelope.js')
-      const outcome = refusedOutcome([error instanceof Error ? error.message : String(error)], 'internal', 'failed')
-      writeSync(1, `${JSON.stringify(outcome)}\n`)
+      const { refusedOutcomeLine } = await import('../../daemon/runner/refusalEnvelope.js')
+      writeSync(1, refusedOutcomeLine([error instanceof Error ? error.message : String(error)], 'internal', 'failed'))
     }
   } catch (failure) {
     passedOver(failure)

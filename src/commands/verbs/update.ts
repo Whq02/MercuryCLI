@@ -28,7 +28,7 @@ import { describeChannelRoad } from 'src/platform/update-channel/channelTranspor
 import { consumeSkippedGhCmdNotice } from 'src/platform/update-channel/ghRelease.js'
 import { updateReinstallCommand } from 'src/platform/update-channel/updateRemedy.js'
 import { formatBootResidueWarning, readBootAttemptResidue } from 'src/platform/substrate/bootBeacon.js'
-import { jsonStringify } from 'src/platform/logs/slowOperations.js'
+import { machineJsonText } from 'src/platform/text/machineJson.js'
 import { cliError, cliJsonError, cliOk } from './exit.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
@@ -45,8 +45,8 @@ const progressToStderr: Progress = (state, detail) => {
   console.error(detail ? `${state}: ${detail}` : state)
 }
 
-const emitJson = (value: unknown): never => cliOk(jsonStringify(value, null, 1) ?? '{}')
-const failJson = (value: unknown): never => cliJsonError(jsonStringify(value, null, 1) ?? '{}')
+const emitJson = (value: unknown): never => cliOk(machineJsonText(value, 1))
+const failJson = (value: unknown): never => cliJsonError(machineJsonText(value, 1))
 
 function refusalExits(reinstallCommand: string): {
   cliError: (message: string) => never
