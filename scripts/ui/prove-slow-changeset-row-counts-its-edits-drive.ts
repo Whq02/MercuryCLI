@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path'
 import { posixPtyDriverOrSkip } from '../lib/captureDriver.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { toolVerdicts } from '../lib/toolVerdicts.ts'
-import { DIST, grabScreens, runArtifactArena } from '../streaming/artifactArena.ts'
+import { DIST, grabScreens, runArtifactArena, sendStamp } from '../streaming/artifactArena.ts'
 
 posixPtyDriverOrSkip('changeset-row-counts-its-edits-drive')
 
@@ -102,7 +102,7 @@ const cell = await runArtifactArena({
 })
 try {
   const opened = cell.sendLog.find(send => Buffer.from(send.b64, 'base64').toString() === OPEN_ROW)
-  const [folded, open] = opened === undefined ? [] : grabScreens(cell, 120, 50, [Math.round(opened.atMs) - 150, -1])
+  const [folded, open] = opened === undefined ? [] : grabScreens(cell, 120, 50, [sendStamp(cell, opened) - 150, -1])
   const lines = (screen: typeof folded): string[] => (screen?.rows ?? []).map(row => row.replace(/\s+$/, ''))
   if (CAPTURE_DIR) writeFileSync(join(CAPTURE_DIR, 'cell-row.txt'), `${lines(folded).join('\n')}\n\n${lines(open).join('\n')}\n`)
   const calls = lines(open).map(line => /(Read|Edit) (one|two)\.txt · \d+m?s/.exec(line)?.[0].replace(/ · .*$/, '')).filter(Boolean)
