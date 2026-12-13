@@ -1,4 +1,4 @@
-import { chmodSync, closeSync, copyFileSync, fsyncSync, mkdirSync, openSync, readFileSync, unlinkSync, writeSync } from 'node:fs'
+import { chmodSync, closeSync, fsyncSync, mkdirSync, readFileSync, unlinkSync, writeSync } from 'node:fs'
 import { join } from 'node:path'
 
 import {
@@ -8,6 +8,7 @@ import {
   fsyncEnabled,
   renameWithWin32RetrySync,
 } from '../substrate/durablePublish.js'
+import { openPublishTempSync } from '../host-os/publishTemp.js'
 import { logForDebugging } from '../logs/debugLog.js'
 import { getAuthConfigHomeDir } from '../environment/envUtils.js'
 import { getErrnoCode } from '../errors/errors.js'
@@ -75,7 +76,7 @@ export function credentialStoreUnread(): CredentialStoreUnread | null {
 function quarantineUnparseable(path: string): void {
   const copy = `${path}.corrupt.${Date.now()}`
   try {
-    copyFileSync(path, copy)
+    durableAtomicPublishSync(copy, readFileSync(path), { mode: 0o600, parent: 'must-stand' })
     try {
       chmodSync(copy, 0o600)
     } catch (error) {
@@ -191,7 +192,7 @@ export const plainTextStorage: SecureStorage = {
           passedOver(error)
         }
       }
-      descriptor = openSync(temporary, 'wx', 0o600)
+      descriptor = openPublishTempSync(temporary, 0o600)
       const bytes = Buffer.from(JSON.stringify(data), 'utf8')
       let written = 0
       while (written < bytes.length) written += writeSync(descriptor, bytes, written, bytes.length - written)
