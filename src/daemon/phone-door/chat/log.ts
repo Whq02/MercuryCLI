@@ -1,5 +1,4 @@
-import { appendFileSync, mkdirSync, readFileSync, statSync } from 'node:fs'
-import { dirname } from 'node:path'
+import { statSync } from 'node:fs'
 import type { SessionAskSettlementV1 } from '../../../engine/connector/seatProjections.js'
 import { startImmediate } from '../../../platform/async/timers.js'
 import { isENOENT } from '../../../platform/errors/errors.js'
@@ -10,6 +9,7 @@ import type { Within } from '../wire/frames.ts'
 import type { DeviceId } from '../wire/pairing.ts'
 import { entry as entryShape, wordsOf, type AskId, type Entry, type SentPrompt, type Settler, type WholeRow } from '../wire/session.ts'
 import { createProjection, type Logged, MISSING_INPUT, promptAgain, type PromptPlace, replyAgain, type ReplyPlace, type Said } from './entries.js'
+import { addWholeLine, wholeLinesOf } from './journal.js'
 import type { Known, LastPlace, ReadThrough } from './known.js'
 import { readTranscript, recordAt } from './records.js'
 
@@ -128,14 +128,14 @@ function placedOf(line: string): Placed | null {
 }
 
 function placedIn(order: string): Placed[] {
-  let text = ''
+  let lines: string[] = []
   try {
-    text = readFileSync(order, 'utf8')
+    lines = wholeLinesOf(order)
   } catch (error) {
     passedOver(error)
   }
-  return text.split('\n').flatMap(line => {
-    const placed = line === '' ? null : placedOf(line)
+  return lines.flatMap(line => {
+    const placed = placedOf(line)
     return placed === null ? [] : [placed]
   })
 }
@@ -300,8 +300,7 @@ export function openChatLog(session: string, transcript: string, order: string, 
     const read = placedOf(line)
     if (read === null) return false
     try {
-      mkdirSync(dirname(order), { recursive: true, mode: 0o700 })
-      appendFileSync(order, `${line}\n`, { mode: 0o600 })
+      addWholeLine(order, line)
     } catch (error) {
       passedOver(error)
       return false
