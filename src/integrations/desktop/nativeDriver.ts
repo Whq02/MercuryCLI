@@ -30,6 +30,7 @@ import {
   type DesktopDisplays,
   type DesktopDriver,
   type DesktopDriverFacts,
+  type DesktopKeyReading,
   type DesktopError,
   type DesktopGrant,
   type DesktopHeld,
@@ -364,10 +365,10 @@ class NativeDesktopDriver implements DesktopDriver {
     return nativeAct.call(this, kind, at, signal, run)
   }
 
-  async keyboardIdleMs(): Promise<number | null> {
+  async keyboardIdleMs(): Promise<DesktopKeyReading | null> {
     try {
       const value = this.addon.keyboardIdleMs?.()
-      return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null
+      return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? { operatorIdleMs: value } : null
     } catch (error) {
       logForDebugging(`desktop driver: the keyboard idle read threw: ${error instanceof Error ? error.message : String(error)}`)
       return null

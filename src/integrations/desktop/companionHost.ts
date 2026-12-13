@@ -9,7 +9,7 @@ import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import type { EngineConnectorV1 } from '../../engine/connector/types.js'
 import { createSeatReceiptMessage } from '../../engine/message-shapes/systemMessages.js'
-import { checkMark } from './companionProof.js'
+import { checkMark, sampleMark, type MarkSample } from './companionProof.js'
 import { frameOf, readFromBar, type CompanionLine, type CompanionRest, type FromBar, type ToBar } from './companionWire.js'
 import type { DesktopCompanionLaunch, DesktopDriver, DesktopPoint } from './driver.js'
 
@@ -40,7 +40,7 @@ export interface CompanionHostNeeds extends CompanionScreen {
   keepRest(rest: CompanionRest): void
 }
 
-type Phase = 'checking-open' | 'checking-private' | 'shown'
+type Phase = 'starting' | 'sampling' | 'checking-open' | 'checking-private' | 'shown'
 type Answer = 'accepted' | 'pending' | 'refused'
 
 interface Line {
@@ -60,8 +60,7 @@ interface Live {
   lines: Map<number, Line>
   lastId: number
   linesSent: string | null
-  mark: DesktopPoint | null
-  display: string | null
+  mark: MarkSample | null
   hint: DesktopPoint | null
   ending: boolean
 }
@@ -125,6 +124,11 @@ export class CompanionHost {
       return
     }
     if (this.live === null) return
+    if (this.live.phase !== 'shown') {
+      this.work = null
+      this.end('close')
+      return
+    }
     this.told({ type: 'held', active: false })
     this.grace = startTimeout(() => {
       this.grace = null
@@ -150,12 +154,12 @@ export class CompanionHost {
   private async follow(live: Live, to: DesktopPoint): Promise<void> {
     const displays = await this.needs.driver.displays()
     if (!displays.ok || this.live !== live) return
-    if (!displays.value.displays.some(d => d.id === live.display)) {
+    if (!displays.value.displays.some(d => d.id === live.mark?.display)) {
       this.end('close')
       return
     }
     const now = displays.value.displays.find(d => to.x >= d.originX && to.x < d.originX + d.width && to.y >= d.originY && to.y < d.originY + d.height)?.id
-    if (now === undefined || now === live.display) return
+    if (now === undefined || now === live.mark?.display) return
     this.restart()
   }
 
@@ -195,7 +199,7 @@ export class CompanionHost {
       logForDebugging(`computer companion: it was not shown within ${COMPANION_START_MS} ms`, { level: 'warn' })
       this.refuse('unchecked')
     }, COMPANION_START_MS)
-    const live: Live = { child, phase: 'checking-open', checks: new AbortController(), start, lines: new Map(), lastId: 0, linesSent: null, mark: null, display: null, hint: this.work, ending: false }
+    const live: Live = { child, phase: 'starting', checks: new AbortController(), start, lines: new Map(), lastId: 0, linesSent: null, mark: null, hint: this.work, ending: false }
     this.live = live
     child.stdin.on('error', passedOver)
     child.on('error', error => {
@@ -212,7 +216,9 @@ export class CompanionHost {
         else this.refuse('unchecked')
         return
       }
-      void this.take(live, frame)
+      void this.take(live, frame).catch(() => {
+        if (this.live === live) this.refuse('unchecked')
+      })
     })
     const rest = this.needs.rest()
     const shortcut = this.needs.shortcut()
@@ -225,7 +231,18 @@ export class CompanionHost {
       return this.refuse('unchecked')
     }
     switch (frame.type) {
-      case 'ready':
+      case 'ready': {
+        if (live.phase !== 'starting') return this.refuse('unchecked')
+        live.phase = 'sampling'
+        const mark = await sampleMark(this.needs.driver, { x: frame.x, y: frame.y }, live.checks.signal)
+        if (this.live !== live) return
+        if (mark === null) return this.refuse('unchecked')
+        live.mark = mark
+        live.phase = 'checking-open'
+        this.tell({ type: 'mark' })
+        return
+      }
+      case 'visible':
         return
       case 'probe':
         return this.probe(live, frame.protected, { x: frame.x, y: frame.y })
@@ -248,27 +265,22 @@ export class CompanionHost {
   }
 
   private async probe(live: Live, protectedPane: boolean, at: DesktopPoint): Promise<void> {
+    const mark = live.mark
+    if (live.phase !== (protectedPane ? 'checking-private' : 'checking-open') || mark === null || mark.at.x !== at.x || mark.at.y !== at.y) return this.refuse('unchecked')
+    live.phase = 'sampling'
+    const { reading } = await checkMark(this.needs.driver, mark, protectedPane ? 'gone' : 'seen', live.checks.signal)
+    if (this.live !== live) return
     if (!protectedPane) {
-      live.phase = 'checking-open'
-      live.mark = at
-      live.linesSent = null
-      const open = await checkMark(this.needs.driver, at, 'seen', live.checks.signal)
-      if (this.live !== live) return
-      if (open.reading !== 'seen') return this.refuse('unchecked')
-      live.display = open.display
+      if (reading !== 'seen') return this.refuse('unchecked')
       live.phase = 'checking-private'
       this.tell({ type: 'protect' })
       return
     }
-    if (live.phase !== 'checking-private' || live.mark?.x !== at.x || live.mark.y !== at.y) return this.refuse('unchecked')
-    const hidden = await checkMark(this.needs.driver, at, 'gone', live.checks.signal)
-    if (this.live !== live) return
-    if (hidden.reading === 'seen' && hidden.display === live.display) return this.refuse('seen')
-    if (hidden.reading !== 'gone' || hidden.display !== live.display) return this.refuse('unchecked')
+    if (reading === 'seen') return this.refuse('seen')
+    if (reading !== 'gone') return this.refuse('unchecked')
     live.phase = 'shown'
     stopTimeout(live.start)
     this.tell({ type: 'show' })
-    if (!this.held) this.told({ type: 'held', active: false })
     this.sendLines()
     if (this.work !== null && this.work !== live.hint) {
       this.told({ type: 'avoid', x: this.work.x, y: this.work.y })

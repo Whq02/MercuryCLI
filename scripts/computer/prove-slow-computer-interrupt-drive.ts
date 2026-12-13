@@ -60,7 +60,7 @@ interface BarEvent { at: number; sentAt?: number; started?: number; exited?: num
 
 function barLeg(tag: string, turns: Parameters<typeof startLeg>[1], { cwd = ROOT, holdClickUntilAbort }: { cwd?: string; holdClickUntilAbort?: number } = {}): Promise<Leg & { bar: string; barState: string }> {
   const barState = join(scratch, `${tag}-bar-state.jsonl`)
-  return startLeg(tag, turns, { holdMs: 800, holdClickUntilAbort, keyLagMs: 0, companion: { script: join(ROOT, 'scripts', 'computer', 'companionStandIn.mjs'), state: barState } }, cwd).then(leg => {
+  return startLeg(tag, turns, { holdMs: 800, captureMs: 0, holdClickUntilAbort, keyLagMs: 0, companion: { script: join(ROOT, 'scripts', 'computer', 'companionStandIn.mjs'), state: barState } }, cwd).then(leg => {
     writeFileSync(join(leg.home, 'settings.json'), JSON.stringify({ guardrails: { sovereignConsentSeen: true } }))
     return { ...leg, bar: join(scratch, `${tag}-bar.jsonl`), barState }
   })
@@ -155,9 +155,12 @@ if (process.platform === 'darwin' || process.platform === 'win32') {
       { requireAwait: true, awaitText: '❯ /computerpilot off', awaitStableTicks: 1, data: '\r' },
       { requireAwait: true, awaitText: 'Removed. Computer use goes on as before.', awaitStableTicks: 1, mark: 'off', data: '' },
     ], 320, barEnv(leg, 'off'), 'Removed. Computer use goes on as before.').finally(() => endLeg(leg))
-    const events = await barSettled(leg.bar)
+    const { sendReceipts } = JSON.parse(readFileSync(join(scratch, `${leg.tag}-${size.cols}x${size.rows}-grid.json`), 'utf8')) as { sendReceipts: Array<{ ts: number }> }
+    const enabledAt = sendReceipts?.[OPENING('').length + 4]?.ts ?? Number.NaN
+    const allEvents = await barSettled(leg.bar)
+    const events = allEvents.filter(event => event.at < enabledAt)
     const frame = (mark: string): string => joined(res.marks[mark] ?? [])
-    const why = `${res.endReason} · ${events.map(e => e.in ?? e.out ?? '').join(' ')} · ${joined(res.final).slice(-500)}`
+    const why = `${res.endReason} · ${allEvents.map(e => `${e.in ?? e.out ?? (e.started ? 'start' : 'exit')}@${e.at - enabledAt}`).join(' ')} relative to re-enable · ${joined(res.final).slice(-500)}`
     check('pilot: the drive delivered every send', res.status === 0, why)
     check('pilot: Off on the bar ends it and says once how to bring it back', events.some(e => e.out === 'off') && events.some(e => e.in === 'ended') && events.at(-1)?.exited !== undefined && frame('removed').split(OFF).length === 2, why)
     check('pilot: Off persists on the next use while both acts still run', events.filter(e => e.started !== undefined).length === 1 && actLog(leg.log).filter(a => a.act === 'click' && a.outcome === 'done').length === 2 && frame('again').includes('Moved again.'), why)
@@ -186,7 +189,7 @@ if (process.platform === 'darwin' || process.platform === 'win32') {
     const acts = actLog(leg.log).map(a => `${a.act}:${a.outcome}`)
     printFrame('pilot added and stopped', res.marks.end ?? res.final)
     check('pilot: the bar is available without an answer', noQuestion(joined(res.final)) && first('in:show') > 0, why)
-    check('pilot: the bar starts with the screen taken and shows nothing before the second step of its check', first('in:hello') === 0 && first('out:probe') < first('in:protect') && first('in:protect') < first('in:show') && order.indexOf('in:lines') > first('in:show') && !order.slice(0, Math.max(0, first('in:show'))).some(step => step === 'in:lines' || step === 'in:accepted'), why)
+    check('pilot: the bar starts with the screen taken and shows nothing before the second step of its check', first('in:hello') === 0 && first('out:ready') < first('in:mark') && first('in:mark') < first('out:probe') && first('out:probe') < first('in:protect') && first('in:protect') < first('in:show') && order.indexOf('in:lines') > first('in:show') && !order.slice(0, Math.max(0, first('in:show'))).some(step => step === 'in:lines' || step === 'in:accepted'), why)
     const before = (items: Array<{ text: string }> | undefined, a: string, b: string): boolean => (items ?? []).findIndex(item => item.text.includes(a)) >= 0 && (items ?? []).findIndex(item => item.text.includes(a)) < (items ?? []).findIndex(item => item.text.includes(b))
     check('pilot: the lines are the last four, oldest first, his and Mercury\'s', events.filter(e => e.in === 'lines').every(e => (e.frame?.items?.length ?? 0) <= 4) && events.some(e => e.in === 'lines' && before(e.frame?.items, 'Moving the layer.', 'Second move.')) && events.some(e => e.in === 'lines' && e.frame?.items?.some(item => item.mine && item.text.includes(LINE))), why)
     check('pilot: his own line in markup started the bar and is among its lines as he typed it', events.some(e => e.in === 'lines' && e.frame?.items?.some(item => item.mine && item.text === '<b>move the layer</b>')), why)
@@ -203,14 +206,15 @@ if (process.platform === 'darwin' || process.platform === 'win32') {
     check('pilot: the bar lived only while the session held the screen, and no process of it is left', pid !== undefined && events.at(-1)?.exited === pid && !alive(pid), why)
     check('pilot: no word of the bar reaches the model', !/computer ?pilot|message bar/i.test(modelHeard(leg)), modelHeard(leg).slice(-400))
   }
-  for (const [every, lag, ms] of [[40, 85, 1000], [40, 85, 4100], [120, 170, 1000], [120, 170, 4100]] as const) {
+  for (const [every, lag, ms] of [[40, 85, 1000], [40, 85, 4100], [120, 170, 1000], [120, 170, 4100], [33, 300, 4100]] as const) {
     const tag = `pilot-typing-${every}-${ms}`
     const keyCount = Math.ceil(ms / every)
     const leg = await barLeg(tag, [
       { kind: 'tool_use', preText: 'Looking at the canvas.\n', name: 'Computer', input: { action: 'screenshot' } },
       { kind: 'tool_use', preText: 'Attempt one.\n', name: 'Computer', input: { action: 'click', x: 400, y: 200 } },
-      { kind: 'tool_use', preText: 'Attempt two.\n', name: 'Computer', input: { action: 'wait', durationMs: 1200 } },
+      { kind: 'tool_use', preText: 'Attempt two.\n', name: 'Computer', input: { action: 'wait', durationMs: 600 } },
       { kind: 'tool_use', preText: 'Moving it while he types.\n', name: 'Computer', input: { action: 'click', x: 420, y: 220 } },
+      { kind: 'tool_use', preText: 'Observing the result.\n', name: 'Computer', input: { action: 'wait', durationMs: ms } },
       { kind: 'text', text: 'Typed through.' },
     ])
     const road = roadTimes(leg)
@@ -236,14 +240,14 @@ if (process.platform === 'darwin' || process.platform === 'win32') {
     const lastReport = took.at(-1)?.sentAt ?? Number.NaN
     const why = `${res.endReason} · driver ${pressed.length}/${keyCount} keys every ${every} ms, bar ${took.length} reports ${lag} ms late, matching times ${sameKeys}, exit ${events.at(-1)?.code ?? 'unseen'} · the act asked ${(asked?.at ?? Number.NaN) - typedFrom} ms into the typing, answered ${(reply?.at ?? Number.NaN) - lastReport} ms after the last report · clicks ${clicks.join(',')}`
     console.log(`  ${why}`)
-    check(`pilot: an act asked while he types into the bar for ${ms / 1000} s, a key every ${every} ms and each report ${lag} ms late, is done after the last report, never refused`, res.status === 0 && sameKeys && took.length === keyCount && asked !== undefined && asked.at > typedFrom && asked.at < (took.at(-1)?.at ?? Number.NaN) && reply !== undefined && reply.at >= lastReport && clicks.join(',') === 'done,done' && !joined(res.final).includes('the operator is typing'), `${why} · second click: ${result ?? 'no text result'}`)
+    check(`pilot: an act asked while he types into the bar for ${ms / 1000} s, a key every ${every} ms and each report ${lag} ms late, runs without waiting out the burst or being refused`, res.status === 0 && sameKeys && took.length === keyCount && asked !== undefined && asked.at > typedFrom && asked.at < (took.at(-1)?.at ?? Number.NaN) && reply !== undefined && (ms === 1000 || reply.at < lastReport) && clicks.join(',') === 'done,done' && !joined(res.final).includes('the operator is typing'), `${why} · second click: ${result ?? 'no text result'}`)
   }
   {
     const sorted = [...roads].sort((a, b) => a - b)
     const median = sorted[Math.floor(sorted.length / 2)] ?? Number.NaN
     const worst = sorted.at(-1) ?? Number.NaN
-    console.log(`  the road from this window's daemon to the session's runner and back, ${sorted.length} times during live turns: median ${median.toFixed(1)} ms, worst ${worst.toFixed(1)} ms; a reading no report claims within ${BAR_REPORT_MS} ms is his`)
-    check(`pilot: the report's road was timed during the turns, and its worst is well inside the ${BAR_REPORT_MS} ms after which a key no report claims is his`, sorted.length >= 40 && worst * 4 < BAR_REPORT_MS, `${sorted.length} round trips, median ${median.toFixed(1)} ms, worst ${worst.toFixed(1)} ms · ${[...new Set(roadMisses)].slice(0, 3).join(' · ')}`)
+    console.log(`  the road from this window's daemon to the session's runner and back, ${sorted.length} times during live turns: median ${median.toFixed(1)} ms, worst ${worst.toFixed(1)} ms; reports do not gate the delivered-key clock`)
+    check(`pilot: the report's road was timed during the turns, and its worst is well inside the ${BAR_REPORT_MS} ms reporting bound`, sorted.length >= 40 && worst * 4 < BAR_REPORT_MS, `${sorted.length} round trips, median ${median.toFixed(1)} ms, worst ${worst.toFixed(1)} ms · ${[...new Set(roadMisses)].slice(0, 3).join(' · ')}`)
   }
   {
     const leg = await barLeg('pilot-seen', [

@@ -89,10 +89,10 @@ fn editor_keeps_a_valid_selection_through_unicode_edits() {
 
 #[test]
 fn the_wire_has_one_version_and_bounded_complete_frames() {
-    assert!(matches!(receive(&b"{\"v\":3,\"type\":\"protect\"}\n"[..]), Some(Request::Protect {})));
+    assert!(matches!(receive(&b"{\"v\":4,\"type\":\"protect\"}\n"[..]), Some(Request::Protect {})));
     assert!(receive(&b"{\"v\":0,\"type\":\"protect\"}\n"[..]).is_none());
-    assert!(receive(&b"{\"v\":3,\"type\":\"show\"}"[..]).is_none());
-    assert!(receive(&b"{\"v\":3,\"type\":\"send\",\"text\":\"x\",\"id\":1}\n"[..]).is_none());
+    assert!(receive(&b"{\"v\":4,\"type\":\"show\"}"[..]).is_none());
+    assert!(receive(&b"{\"v\":4,\"type\":\"send\",\"text\":\"x\",\"id\":1}\n"[..]).is_none());
     assert!(receive(&vec![b'a'; FRAME_LIMIT + 1][..]).is_none());
 }
 
@@ -365,6 +365,34 @@ fn a_rejected_long_edit_preserves_the_selection_and_shows_its_mark() {
         assert_eq!(s.field.text.len(), TEXT_LIMIT);
         assert!(!warned(&mut s, 0.7));
     });
+}
+
+#[test]
+fn the_shortcut_first_key_and_repeats_keep_their_owners_across_open_and_close() {
+    use ui::{Edge::*, Keys, Trigger};
+    for (code, trigger) in [(58, Trigger::Option), (59, Trigger::Control), (162, Trigger::Control)] {
+        let mut s = scene();
+        s.trigger = trigger;
+        let mut keys = Keys::new();
+        let typed = || Input::Key(Key::Text("x".into()));
+        for (i, edge) in [Down, Up, Down, Up].into_iter().enumerate() {
+            assert!(!keys.key(&mut s, code, edge, Some(trigger), i as f64 * 0.05, || 1., typed));
+        }
+        assert!(s.open);
+        assert!(keys.key(&mut s, 8, Down, None, 0.151, || 151., typed));
+        for i in 0..120 {
+            let at = 180. + i as f64 * 33.;
+            assert!(keys.key(&mut s, 8, Repeat, None, at / 1000., || at, typed));
+        }
+        assert_eq!(s.field.text.len(), 121);
+        assert!(keys.key(&mut s, 53, Down, None, 4.2, || 4200., || Input::Key(Key::Close)));
+        assert!(!s.open);
+        assert!(keys.key(&mut s, 8, Repeat, None, 4.21, || 4210., typed));
+        assert!(keys.key(&mut s, 53, Up, None, 4.22, || 4220., typed));
+        assert!(keys.key(&mut s, 8, Up, None, 4.23, || 4230., typed));
+        assert!(!keys.key(&mut s, 8, Down, None, 4.231, || 4231., typed));
+        assert_eq!(times(&s).len(), 125);
+    }
 }
 
 #[test]
@@ -747,9 +775,13 @@ fn only_a_physical_click_on_off_disables_the_panel() {
 }
 
 #[test]
-fn the_probe_is_faint_and_the_panel_fades_in_place() {
-    let probe = Frame::probe();
-    assert!(probe.pixels.len() <= 8 && probe.pixels.iter().all(|p| p >> 24 <= 6));
+fn the_probe_owns_eight_points_and_the_panel_fades_in_place() {
+    for scale in [1, 2] {
+        let probe = Frame::probe(scale);
+        assert_eq!((probe.width, probe.height), (4 * scale, 2 * scale));
+        assert!(probe.pixels.iter().all(|p| p >> 24 == 255));
+        assert_ne!(probe.pixels[0], probe.pixels[scale]);
+    }
     platform::frame(|| {
         let mut s = scene();
         let mut last = None;

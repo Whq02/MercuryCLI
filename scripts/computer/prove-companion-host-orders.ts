@@ -20,7 +20,7 @@ process.chdir(project)
 const { enableConfigs } = await import('../../src/platform/settings/config.ts')
 enableConfigs()
 const { CompanionHost, COMPANION_END_MS, COMPANION_RECEIPTS, COMPANION_REFUSALS, COMPANION_START_MS } = await import('../../src/integrations/desktop/companionHost.ts')
-const { checkMark } = await import('../../src/integrations/desktop/companionProof.ts')
+const { readMark, sampleMark } = await import('../../src/integrations/desktop/companionProof.ts')
 const { COMPANION_MARK } = await import('../../src/integrations/desktop/companionWire.ts')
 const { encodePng } = await import('../../src/platform/images/imageProcessorJs.ts')
 const { ComputerPilot } = await import('../../src/screen/chat/computerPilot.ts')
@@ -43,7 +43,7 @@ const standIn = join(scratch, 'bar.cjs')
 writeFileSync(standIn, String.raw`const fs = require('node:fs')
 const [state, log, plan] = process.argv.slice(2)
 const keep = fields => fs.writeFileSync(state, JSON.stringify(fields))
-const send = (type, fields = {}) => process.stdout.write(JSON.stringify({ v: 3, type, ...fields }) + '\n')
+const send = (type, fields = {}) => process.stdout.write(JSON.stringify({ v: 4, type, ...fields }) + '\n')
 let pane = { shown: false, private: false }
 keep(pane)
 const inbox = state + '.' + process.pid + '.say'
@@ -60,7 +60,9 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', ro
       return
     }
     if (plan === 'early') send('took', { at: Date.now() })
-    send('ready', { input: true })
+    send('ready', { input: true, x: 40, y: 40 })
+  }
+  if (frame.type === 'mark') {
     pane = { shown: true, private: false }
     keep(pane)
     send('probe', { protected: false, x: 40, y: 40 })
@@ -98,7 +100,7 @@ function picture(state: string, display: (typeof DISPLAYS)[number]): Buffer {
     for (let y = 40; y < 40 + COMPANION_MARK.rows * COMPANION_MARK.cell; y++) {
       for (let x = 40; x < 40 + COMPANION_MARK.columns * COMPANION_MARK.cell; x++) {
         const first = (Math.floor((x - 40) / COMPANION_MARK.cell) + Math.floor((y - 40) / COMPANION_MARK.cell)) % 2 === 0
-        data.set(first ? [46, 40, 46, 255] : [40, 46, 40, 255], (y * display.width + x) * 4)
+        data.set(first ? [160, 84, 160, 255] : [52, 131, 52, 255], (y * display.width + x) * 4)
       }
     }
   }
@@ -206,7 +208,7 @@ function barOf(name: string, plan: string, command = process.execPath): Bar & { 
   const say: Bar['say'] = (...messages) => {
     const inbox = frames().findLast(f => f.started !== undefined)?.inbox
     if (inbox === undefined) throw new Error(`${name}: no bar started to receive ${messages.map(m => m.type).join(', ')}`)
-    appendFileSync(inbox, messages.map(message => JSON.stringify({ v: 3, ...message }) + '\n').join(''))
+    appendFileSync(inbox, messages.map(message => JSON.stringify({ v: 4, ...message }) + '\n').join(''))
   }
   return { say, log, driver, displayReads: () => reads, launch: { command, args: [standIn, state, log, plan] }, frames, unplug: () => { unplugged = true } }
 }
@@ -254,11 +256,15 @@ let graceEnds: Promise<void> = Promise.resolve()
   const c = startCase('let-go-during-check', 'normal')
   c.host.hold(true)
   c.host.hold(false)
+  await c.host.dispose()
+  check('a screen let go during the check closes the pane without ever showing it', kinds(c).join(',') === 'hello,close', kinds(c).join(','))
+  check('no line or active frame reaches the cancelled pane', !kinds(c).some(k => ['held', 'lines', 'show'].includes(k)) && c.said.length === 0, kinds(c).join(','))
+}
+{
+  const c = startCase('let-go-after-show', 'normal')
+  c.host.hold(true)
   await until(() => kinds(c).includes('show'))
-  const before = kinds(c).slice(0, kinds(c).indexOf('show') + 1)
-  check('a screen let go during the check: the bar is told only hello, protect and show until it is shown', before.join(',') === 'hello,protect,show', kinds(c).join(','))
-  await until(() => kinds(c).includes('held'), 500)
-  check('then it is told it is let go', kinds(c)[kinds(c).indexOf('show') + 1] === 'held', kinds(c).join(','))
+  c.host.hold(false)
   graceEnds = until(() => kinds(c).includes('close'), 4000).then(closed => {
     check('and it is closed at the end of the grace', closed, kinds(c).join(','))
     c.host.dispose()
@@ -407,13 +413,15 @@ for (const early of [false, true]) {
   if (!early) await until(() => bar.frames().some(f => f.in === 'held'))
   a.show([...local, human('outside-1', 'Outside second'), reply('Outside work.')])
   pilot.claimed(true)
-  await until(() => bar.frames().some(f => f.in === 'show'))
+  await until(() => bar.frames().some(f => f.in === (early ? 'close' : 'show')))
   await settle(300)
   const outsideTold = linesTold(bar).filter(items => items.includes('Outside'))
   const letGo = bar.frames().findLast(f => f.in === 'held')?.frame?.active === false
-  check(early
-    ? 'his bar let go while its check still runs, then a turn begun elsewhere takes the screen: the bar, shown when its check ends, holds none of that turn\'s lines and is told it is let go'
-    : 'his bar in its grace, then a turn begun elsewhere takes the screen before it ends: no line of that turn reaches the bar and it stays let go', outsideTold.length === 0 && letGo && linesTold(bar).some(items => items.includes('Moving the layer.')), JSON.stringify({ lines: linesTold(bar), frames: bar.frames().map(f => f.in ?? `started ${f.started}`) }))
+  if (early) {
+    check('a remote claim cannot revive a bar released during its check', bar.frames().some(f => f.in === 'close') && !bar.frames().some(f => f.in === 'show') && linesTold(bar).length === 0, JSON.stringify(bar.frames()))
+  } else {
+    check('a turn begun elsewhere during grace cannot take the local bar or send it lines', outsideTold.length === 0 && letGo && linesTold(bar).some(items => items.includes('Moving the layer.')), JSON.stringify({ lines: linesTold(bar), frames: bar.frames() }))
+  }
   pilot.dispose()
 }
 {
@@ -453,7 +461,7 @@ for (const early of [false, true]) {
   check('the window turns to another session before the bar sends a line and stops the turn: the line and the stop go to the session the bar was made for, and the other session gets nothing', a.acts.join(',') === 'send from the bar,stop' && b.acts.length === 0, JSON.stringify({ a: a.acts, b: b.acts }))
 }
 
-console.log('\nversion 3: the start, a line that is not confirmed, keys and a display that goes')
+console.log('\nversion 4: the start, a line that is not confirmed, keys and a display that goes')
 const rows: Array<(check: (label: string, ok: boolean, detail?: string) => void) => Promise<void>> = []
 rows.push(async check => {
   const c = startCase('older', 'older')
@@ -753,11 +761,28 @@ console.log('\nthe mark read through the driver\'s capture, at the contract\'s m
 {
   const signal = new AbortController().signal
   const at = { x: 40, y: 40 }
-  check('colour conversion that leaves the alternating red, green and blue differences at 1, 4 and 4 is seen', (await checkMark(markedDriver(1, 4, 4), at, 'seen', signal)).reading === 'seen')
-  check('an ambiguous residual pattern never counts as hidden', (await checkMark(markedDriver(2, 2), at, 'gone', signal)).reading === 'unclear')
-  check('the faint mark over a tinted background is seen', (await checkMark(markedDriver(COMPANION_MARK.alpha, COMPANION_MARK.alpha), at, 'seen', signal)).reading === 'seen')
-  check(`a mark just above the minimum (${COMPANION_MARK.minimum + 1}) is seen`, (await checkMark(markedDriver(COMPANION_MARK.minimum + 1, COMPANION_MARK.minimum + 1), at, 'seen', signal)).reading === 'seen')
-  check(`a mark just below it (${COMPANION_MARK.minimum - 1}) is not, and the bar is not shown on it`, (await checkMark(markedDriver(COMPANION_MARK.minimum - 1, COMPANION_MARK.minimum - 1), at, 'seen', signal)).reading !== 'seen')
+  const sample = async (red: number, green: number, blue = red) => {
+    const result = await sampleMark(markedDriver(red, green, blue), at, signal)
+    if (result === null) throw new Error('no sample')
+    return result
+  }
+  const background = await sample(0, 0)
+  const busy = { ...background, pixels: background.pixels.map((_, i) => i * 179 % 256) }
+  const mark = await sample(84, 36, 78)
+  check('a one-level signal after colour conversion cannot open the bar', readMark(background, await sample(1, 4, 4)) === 'unclear')
+  check('an ambiguous residual pattern never counts as hidden', readMark(background, await sample(2, 2)) === 'unclear')
+  check('a colour-converted opaque signal is seen against a busy background and only the original pixels count as gone', readMark(busy, mark) === 'seen' && readMark(busy, busy) === 'gone' && readMark(busy, background) === 'unclear')
+  const min = COMPANION_MARK.minimum
+  check('a mark above the minimum in all channels is seen', readMark(background, await sample(min + 1, min + 1)) === 'seen')
+  check('one channel below the minimum is not evidence of either sharing state', readMark(background, await sample(83, min - 1)) === 'unclear')
+  check('a changed scale, shifted origin, different display or lost cell cannot count as gone', [{ geometry: 'rescaled' }, { at: { x: 41, y: 40 } }, { display: 'right' }, { pixels: busy.pixels.slice(3) }].every(change => readMark(busy, { ...busy, ...change }) === 'unclear'))
+  check('one missing pair or one pair that is still visible cannot pass either side', [0, 6, 12, 18].every(i => {
+    const pixels = [...mark.pixels]
+    pixels.splice(i, 6, ...background.pixels.slice(i, i + 6))
+    const residual = [...background.pixels]
+    residual.splice(i, 6, ...mark.pixels.slice(i, i + 6))
+    return readMark(background, { ...mark, pixels }) === 'unclear' && readMark(background, { ...mark, pixels: residual }) === 'unclear'
+  }))
 }
 
 console.log('\nwhere the bar is offered, and what its command says there')

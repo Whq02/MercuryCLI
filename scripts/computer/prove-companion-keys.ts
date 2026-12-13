@@ -42,7 +42,7 @@ const keyAt = async (): Promise<number> => {
   return Date.now() - 50
 }
 
-console.log('the Computer tool waits for every reading no report of the bar claims, judged by the one wait both checks before an act use')
+console.log('the compatibility clock for drivers that report unfiltered keyboard activity')
 {
   const key = await keyAt()
   lastKeyAt = key
@@ -163,6 +163,33 @@ console.log('the Computer tool waits for every reading no report of the bar clai
       Date.now = wall
     }
   }
+}
+
+console.log('delivered keys, not the arrival of reports, decide a native act')
+for (const [description, age] of [['first key 1 ms after the shortcut', 1], ['held key', 35], ['release after closing', 2], ['burst with no report', 270], ['repeated key', 16]] as const) {
+  const at = Date.now() - age
+  let reads = 0
+  const abort = new AbortController()
+  const source = {
+    keyboardIdleMs: async () => {
+      if (++reads > 1) abort.abort()
+      return { idleMs: age, keyAt: at, operatorIdleMs: 60_000 }
+    },
+  } as unknown as DesktopDriver
+  const free = await waitForOperatorPause(source, abort.signal)
+  noteBarKeys([at], at + 300)
+  check(`${description}: an act goes on its first reading, before a report 300 ms late`, free && reads === 1, `${reads} reads`)
+}
+for (const delta of [-1, 0, 1]) {
+  const at = Date.now() - 50
+  noteBarKeys([at + delta])
+  const source = { keyboardIdleMs: async () => ({ idleMs: 50, keyAt: at, operatorIdleMs: 50 }) } as unknown as DesktopDriver
+  const abort = new AbortController()
+  const pending = waitForOperatorPause(source, abort.signal)
+  const held = await Promise.race([pending.then(() => false), pause(120).then(() => true)])
+  abort.abort()
+  await pending
+  check(`an outside key ${delta} ms from a reported bar key still holds the act`, held)
 }
 
 console.log(`\nprove-companion-keys: ${checks} checks, ${failures} failed`)

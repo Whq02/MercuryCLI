@@ -55,67 +55,90 @@ if (process.platform === 'darwin' || process.platform === 'win32') {
   const node = join(bundle, 'vendor', 'node', process.platform === 'win32' ? 'node.exe' : 'bin/node')
   const addon = join(bundle, 'vendor', 'native', platform, 'mercury_native_desktop.' + platform + '.node')
   const contract = join(ROOT, 'src', 'integrations', 'desktop', 'companionWire.json')
+  const helper = mkdtempSync(join(tmpdir(), 'desktop-pane-'))
+  const reader = join(helper, 'reader.cjs')
+  const built = await Bun.build({ entrypoints: [join(ROOT, 'src/integrations/desktop/companionProof.ts')], target: 'node', format: 'cjs' })
+  if (!built.success) throw new AggregateError(built.logs, 'could not build the product mark reader')
+  writeFileSync(reader, await built.outputs[0]!.text())
   const run = spawnSync(node, ['-e', String.raw`const { spawn } = require('node:child_process')
 const { createInterface } = require('node:readline')
-const sharp = require('sharp')
 const desktop = require(process.argv[1]).desktop
-const { version: v, mark } = require(process.argv[2])
+const { version: v } = require(process.argv[2])
+const { sampleMark, checkMark } = require(process.argv[3])
 const permissions = desktop.permissions()
 if (permissions.session !== 'desktop' || !['granted', 'not-required'].includes(permissions.screenCapture)) {
   console.log('no shared display: ' + permissions.session + ', capture ' + permissions.screenCapture)
   process.exit(77)
 }
-const displays = desktop.displays().displays
-const front = desktop.frontmostApplication().pid
-const child = spawn(process.execPath, ['-e', 'require(process.argv[1]).desktop.runCompanion()', process.argv[1]], { stdio: ['pipe','pipe','inherit'], timeout: 8000 })
-const send = frame => child.stdin.write(JSON.stringify({ v, ...frame }) + '\n')
-const position = { edge: 'bottom', fraction: 0.5 }
-let scores = []
-async function matches(x, y, hidden) {
-  const { cell, columns, rows } = mark
-  const region = { x, y, width: cell * columns, height: cell * rows }
-  const display = displays.find(d => x >= d.originX && y >= d.originY && x < d.originX + d.width && y < d.originY + d.height)
-  if (!display) throw Error('no display under the mark')
-  const shot = desktop.captureRegion ? await desktop.captureRegion(display.index, region) : await desktop.capture(display.index)
-  const scale = shot.scale
-  const pixels = await sharp(shot.png).extract({ left: Math.round((x - shot.originX) * scale), top: Math.round((y - shot.originY) * scale), width: Math.round(region.width * scale), height: Math.round(region.height * scale) }).removeAlpha().raw().toBuffer()
-  scores = []
-  for (let row = 0; row < rows; row++) for (let col = 0; col < columns; col++) {
-    const pixel = (Math.floor((row + .5) * cell * scale) * Math.round(region.width * scale) + Math.floor((col + .5) * cell * scale)) * 3
-    const red = pixels[pixel], green = pixels[pixel + 1], blue = pixels[pixel + 2]
-    const dominance = (row + col) % 2 === 0 ? Math.min(red, blue) - green : green - Math.max(red, blue)
-    scores.push(dominance)
-  }
-  const count = scores.filter(value => value >= mark.minimum).length
-  return hidden ? count <= 1 : count === rows * columns
+const driver = {
+  displays: async () => ({ ok: true, value: desktop.displays() }),
+  capture: async index => ({ ok: true, value: await desktop.capture(index) }),
 }
+const signal = AbortSignal.timeout(8000)
+const front = desktop.frontmostApplication()
+if (!front.pid || !front.identity || !front.windowId) throw Error('no real foreground application and key window for the appearance check')
+let samples = 0, changed = false
+function observe() {
+  const current = desktop.frontmostApplication()
+  samples++
+  changed ||= current.pid !== front.pid || current.identity !== front.identity || current.windowId !== front.windowId
+}
+const idle = desktop.keyboardIdleMs()
+if (!Number.isFinite(idle) || idle < 0) throw Error('no keyboard clock')
+const timer = setInterval(observe, 12)
+const child = spawn(process.execPath, ['-e', 'require(process.argv[1]).desktop.runCompanion()', process.argv[1]], { stdio: ['pipe','pipe','inherit'], windowsHide: true, signal })
+const send = frame => child.stdin.write(JSON.stringify({ v, ...frame }) + '\n')
 async function probe() {
-  let state = 'ready'
-  let first
-  const exited = new Promise(resolve => child.once('close', resolve))
-  send({ type: 'hello', ...position })
+  const exited = new Promise((resolve, reject) => { child.once('close', resolve); child.once('error', reject) })
+  let state = 'ready', before, fadeSamples
+  send({ type: 'hello', edge: 'bottom', fraction: 0.5 })
   for await (const line of createInterface({ input: child.stdout })) {
     const frame = JSON.parse(line)
-    if (frame.v !== v || frame.type !== (state === 'ready' ? 'ready' : 'probe')) throw Error('unexpected: ' + line)
-    if (state === 'ready') { state = 'public'; continue }
-    if (frame.protected !== (state === 'private')) throw Error('out of order: ' + line)
-    const { x, y } = frame
-    if (first && (first.x !== x || first.y !== y)) throw Error('checker moved between captures')
-    const limit = performance.now() + 2000
-    while (!await matches(x, y, frame.protected)) {
-      if (performance.now() >= limit) throw Error('wrong pixels for ' + state + ' pane: ' + scores.join(','))
-    }
-    if (desktop.frontmostApplication().pid !== front) throw Error('focus changed')
-    if (state === 'public') { console.log('public checker scores: ' + scores.join(',')); first = { x, y }; state = 'private'; send({ type: 'protect' }) }
-    else { state = 'done'; child.stdin.end() }
+    observe()
+    if (frame.v !== v) throw Error('wrong protocol')
+    if (state === 'ready' && frame.type === 'ready') {
+      before = await sampleMark(driver, { x: frame.x, y: frame.y }, signal)
+      if (!before) throw Error('no reference capture')
+      state = 'public'
+      send({ type: 'mark' })
+    } else if (state === 'fade' && frame.type === 'visible') {
+      if (samples <= fadeSamples + 1) throw Error('no focus reading during fade')
+      const after = await checkMark(driver, before, 'gone', signal)
+      if (after.reading !== 'gone') throw Error('the painted bar was not excluded')
+      observe()
+      state = 'done'
+      child.stdin.end()
+    } else if (frame.type === 'probe' && (state === 'public' || state === 'private')) {
+      if (frame.protected !== (state === 'private') || frame.x !== before.at.x || frame.y !== before.at.y) throw Error('probe order or position changed')
+      const wanted = frame.protected ? 'gone' : 'seen'
+      const answer = await checkMark(driver, before, wanted, signal)
+      if (answer.reading !== wanted) throw Error(state + ' was ' + answer.reading)
+      if (state === 'public') {
+        const rgb = answer.sample.pixels
+        console.log('public probe pair differences: ' + rgb.flatMap((value, i) => i % 6 < 3 ? [value - rgb[i + 3]] : []).join(','))
+        state = 'private'
+        send({ type: 'protect' })
+      } else {
+        console.log('protected: original pixels restored')
+        state = 'fade'
+        fadeSamples = samples
+        send({ type: 'show' })
+      }
+    } else throw Error('unexpected ' + frame.type + ' while ' + state)
   }
   if (await exited !== 0 || state !== 'done') throw Error('pane stopped at ' + state)
+  observe()
+  if (changed) throw Error('foreground application or key window changed')
+  console.log('focus unchanged through check, fade and exit: ' + samples + ' samples; keyboard clock before and after: ' + idle + ', ' + desktop.keyboardIdleMs())
 }
-probe().catch(error => { child.kill(); console.error(error); process.exitCode = 1 })`, addon, contract], { cwd: ROOT, encoding: 'utf8', timeout: 12000 })
+probe().catch(error => { child.kill(); console.error(error); process.exitCode = 1 }).finally(() => clearInterval(timer))`, addon, contract, reader], { cwd: ROOT, encoding: 'utf8', timeout: 12000 })
+  rmSync(helper, { recursive: true, force: true })
   if (run.status === 77) noteProofSkip('native-input-lifecycle: companion pane', run.stdout.trim())
   else {
     process.stdout.write(run.stdout ?? '')
-    check('The built pane shows a public checker, masks it on the same capture, keeps focus and exits on EOF', run.status === 0, run.error?.message ?? run.stderr)
+    const why = run.error?.message ?? run.stderr
+    check('the built pane shows an opaque probe and returns the original pixels on the same capture', run.stdout.includes('protected: original pixels restored'), why)
+    check('the same real application and key window stay in front before, during and after the first fade, through EOF', run.status === 0 && run.stdout.includes('focus unchanged'), why)
   }
 }
 console.log(`native input lifecycle: ${failures} failures`)

@@ -3,7 +3,7 @@ use std::{io, mem::size_of, ptr};
 use windows::{
     Win32::{
         Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, SIZE, WPARAM},
-        Graphics::Gdi::*,
+        Graphics::{Dwm::DwmFlush, Gdi::*},
         System::{LibraryLoader::GetModuleHandleW, Threading::GetCurrentThreadId},
         UI::{HiDpi::*, WindowsAndMessaging::*},
     },
@@ -136,7 +136,8 @@ impl Pane {
     pub fn check(&mut self, frame: &Frame, x: f64, y: f64, protected: bool) -> io::Result<()> {
         unsafe {
             let affinity = if protected { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE };
-            let _ = ShowWindow(self.handle, SW_HIDE);
+            let stationary = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
+            SetWindowPos(self.handle, None, 0, 0, 0, 0, stationary | SWP_NOZORDER | SWP_HIDEWINDOW).map_err(failure)?;
             let style = GetWindowLongPtrW(self.handle, GWL_EXSTYLE);
             SetWindowLongPtrW(self.handle, GWL_EXSTYLE, style & !(WS_EX_LAYERED.0 as isize));
             let set = SetWindowDisplayAffinity(self.handle, affinity);
@@ -148,12 +149,18 @@ impl Pane {
                 return Err(io::Error::other("the system did not change window sharing"));
             }
             self.present(frame, x, y)?;
-            let _ = ShowWindow(self.handle, SW_SHOWNOACTIVATE);
+            SetWindowPos(self.handle, Some(HWND_TOPMOST), 0, 0, 0, 0, stationary | SWP_SHOWWINDOW).map_err(failure)?;
+            DwmFlush().map_err(failure)?;
             Ok(())
         }
     }
 
     pub fn present_bar(&self, painting: &Painting) -> io::Result<()> {
+        let mut affinity = 0;
+        unsafe { GetWindowDisplayAffinity(self.handle, &mut affinity) }.map_err(failure)?;
+        if affinity != WDA_EXCLUDEFROMCAPTURE.0 {
+            return Err(io::Error::other("the bar is no longer excluded from capture"));
+        }
         self.present(&painting.frame, self.origin.0 + painting.x * self.unit(), self.origin.1 + painting.y * self.unit())
     }
 

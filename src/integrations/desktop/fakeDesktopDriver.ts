@@ -76,6 +76,7 @@ interface FakeScene {
   noise?: boolean
   switches: FakeSceneSwitch[]
   holdMs: number
+  captureMs?: number
   holdClickUntilAbort?: number
   ownTerminal: DesktopApplication | null
   permissions: DesktopPermissions
@@ -94,6 +95,7 @@ interface FakeCompanionState {
   shown: boolean
   private: boolean
   keyAt: number | null
+  taken: boolean
 }
 
 function readCompanionState(path: string): FakeCompanionState | null {
@@ -110,7 +112,7 @@ function readCompanionState(path: string): FakeCompanionState | null {
   }
   if (!isRecord(parsed)) return null
   const mark = isRecord(parsed.mark) && finiteNumber(parsed.mark.x) && finiteNumber(parsed.mark.y) ? { x: parsed.mark.x, y: parsed.mark.y } : null
-  return { mark, shown: parsed.shown === true, private: parsed.private === true, keyAt: finiteNumber(parsed.keyAt) ? parsed.keyAt : null }
+  return { mark, taken: parsed.taken === true, shown: parsed.shown === true, private: parsed.private === true, keyAt: finiteNumber(parsed.keyAt) ? parsed.keyAt : null }
 }
 
 const FAKE_DRIVER_VERSION = 'fixture'
@@ -293,6 +295,7 @@ function fakeSceneProblem(value: unknown): string | null {
       if (problem !== null) return problem
     }
   }
+  if (value.captureMs !== undefined && (!finiteNumber(value.captureMs) || value.captureMs < 0)) return 'captureMs must be a number of milliseconds, zero or more'
   if (value.holdMs !== undefined) {
     if (!finiteNumber(value.holdMs) || value.holdMs < 0) return 'holdMs must be a number of milliseconds, zero or more'
   }
@@ -356,6 +359,7 @@ function sceneFrom(value: Record<string, unknown>): FakeScene {
     base.switches = (value.switches as Array<Record<string, unknown>>).map(s => ({ afterActs: s.afterActs as number, frontmost: applicationFrom(s.frontmost as Record<string, unknown>) }))
   }
   if (finiteNumber(value.holdMs)) base.holdMs = value.holdMs
+  if (finiteNumber(value.captureMs)) base.captureMs = value.captureMs
   if (finiteNumber(value.holdClickUntilAbort)) base.holdClickUntilAbort = value.holdClickUntilAbort
   if (value.ownTerminal === null) base.ownTerminal = null
   else if (isRecord(value.ownTerminal)) base.ownTerminal = applicationFrom(value.ownTerminal)
@@ -484,7 +488,7 @@ function paintMark(canvas: Buffer, width: number, height: number, origin: Deskto
       for (let y = Math.max(0, top); y < Math.min(height, top + cell); y++) {
         for (let x = Math.max(0, left); x < Math.min(width, left + cell); x++) {
           const at4 = (y * width + x) * 4
-          for (let c = 0; c < 3; c++) canvas[at4 + c] = colour[c]! + Math.round(canvas[at4 + c]! * (255 - COMPANION_MARK.alpha) / 255)
+          canvas.set(colour, at4)
           canvas[at4 + 3] = 255
         }
       }
@@ -590,7 +594,12 @@ class FakeDesktopDriver implements DesktopDriver {
 
   async keyboardIdleMs(): Promise<DesktopKeyReading | null> {
     const idle = this.keyboard.idleMs()
-    const keyAt = this.scene.companion === undefined ? null : readCompanionState(this.scene.companion.state)?.keyAt ?? null
+    const state = this.scene.companion === undefined ? null : readCompanionState(this.scene.companion.state)
+    if (state?.taken) {
+      const last = this.keyboard.operatorKeyTimes.at(-1)
+      return { operatorIdleMs: last === undefined ? 60_000 : performance.now() - last }
+    }
+    const keyAt = state?.keyAt ?? null
     if (idle === null || keyAt === null) return idle
     const idleMs = Math.max(0, Date.now() - keyAt)
     return idleMs < idle ? { idleMs, keyAt } : idle
@@ -840,9 +849,9 @@ class FakeDesktopDriver implements DesktopDriver {
     return answer(receipt)
   }
 
-  hold(signal: AbortSignal, untilAbort = false): Promise<FakeActOutcome> {
+  hold(signal: AbortSignal, untilAbort = false, ms = this.scene.holdMs): Promise<FakeActOutcome> {
     if (signal.aborted) return Promise.resolve('aborted')
-    if (!untilAbort && this.scene.holdMs <= 0) return Promise.resolve('done')
+    if (!untilAbort && ms <= 0) return Promise.resolve('done')
     return new Promise(resolve => {
       let timer: ReturnType<typeof setTimeout> | null = null
       const onAbort = (): void => {
@@ -853,7 +862,7 @@ class FakeDesktopDriver implements DesktopDriver {
         timer = startTimeout(() => {
           signal.removeEventListener('abort', onAbort)
           resolve('done')
-        }, this.scene.holdMs)
+        }, ms)
       }
       signal.addEventListener('abort', onAbort, { once: true })
     })
@@ -915,7 +924,7 @@ async function fakeCapture(this: FakeDesktopDriver, display: number, signal: Abo
   if (!grantHolds(permissions.screenCapture)) return refusal({ kind: 'permission', note: `screen capture is not granted — ${permissions.reason ?? permissions.screenCapture}`, remedy: GRANT_REMEDY })
   const record = Number.isInteger(display) ? this.scene.displays[display] : undefined
   if (record === undefined) return refusal({ kind: 'display', note: `no display ${display} — the scene has ${this.scene.displays.length}` })
-  if ((await this.hold(signal)) === 'aborted') {
+  if ((await this.hold(signal, false, this.scene.captureMs)) === 'aborted') {
     this.record('capture', 'aborted', { display })
     return desktopAbortedAnswer()
   }

@@ -42,6 +42,38 @@ const CLICKABLE_SCAN_STEP: f64 = 2.0;
 const CLICKABLE_SCAN_ROWS: i32 = 40;
 const OBSERVATION_COUNT: u32 = 200;
 
+pub fn initial_idle_ms() -> Option<f64> {
+    None
+}
+
+pub fn observe_keys(tx: std::sync::mpsc::Sender<()>) {
+    use windows::Win32::{
+        Foundation::{LPARAM, LRESULT, WPARAM},
+        UI::{Input::KeyboardAndMouse::VK_LCONTROL, WindowsAndMessaging::*},
+    };
+    unsafe extern "system" fn observe(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
+        if code == 0 && l.0 != 0 {
+            let key = unsafe { &*(l.0 as *const KBDLLHOOKSTRUCT) };
+            if !key.flags.contains(LLKHF_INJECTED) && !key.flags.contains(LLKHF_LOWER_IL_INJECTED) && key.vkCode != u32::from(VK_LCONTROL.0) {
+                crate::operator::delivered();
+            }
+        }
+        unsafe { CallNextHookEx(None, code, w, l) }
+    }
+    unsafe {
+        let Ok(hook) = SetWindowsHookExW(WH_KEYBOARD_LL, Some(observe), None, 0) else { return };
+        crate::operator::ready(tx);
+        while crate::operator::running() {
+            MsgWaitForMultipleObjectsEx(None, 1000, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+            let mut message = MSG::default();
+            while PeekMessageW(&mut message, None, 0, 0, PM_REMOVE).as_bool() {
+                DispatchMessageW(&message);
+            }
+        }
+        let _ = UnhookWindowsHookEx(hook);
+    }
+}
+
 struct DpiScope {
     previous: DPI_AWARENESS_CONTEXT,
 }
@@ -259,6 +291,7 @@ fn application_of(window: HWND) -> ApplicationAnswer {
     };
     let (identity, name) = identity_of(&image);
     let mut answer = ApplicationAnswer::found(identity, Some(name), Some(pid), window_title(window), window_bounds(window));
+    answer.window_id = Some((window.0 as usize).to_string());
     answer.bundle_path = image.rsplit_once(['\\', '/']).map(|(folder, _)| folder.to_string());
     answer
 }

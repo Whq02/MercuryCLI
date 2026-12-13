@@ -7,12 +7,12 @@ const plan = process.env.PROOF_BAR_PLAN ?? 'quiet'
 const text = process.env.PROOF_BAR_TEXT ?? ''
 const sendAfter = process.env.PROOF_BAR_SEND_AFTER ?? ''
 const [every, lag, keyCount] = (process.env.PROOF_BAR_BURST ?? '0:0:0').split(':').map(Number)
-const state = { pid: process.pid, frame: { x: 500, y: 800, width: 440, height: 44 }, mark: { x: 700, y: 812 }, shown: false, private: false, keyAt: null }
+const state = { pid: process.pid, frame: { x: 500, y: 800, width: 440, height: 44 }, mark: { x: 700, y: 812 }, shown: false, private: false, keyAt: null, taken: true }
 const keep = () => appendFileSync(statePath, `${JSON.stringify(state)}\n`)
 const note = entry => appendFileSync(process.env.PROOF_BAR_LOG, `${JSON.stringify({ at: Date.now(), ...entry })}\n`)
 const send = (type, fields = {}) => {
   note({ out: type, ...fields, sentAt: Date.now() })
-  process.stdout.write(`${JSON.stringify({ v: 3, type, ...fields })}\n`)
+  process.stdout.write(`${JSON.stringify({ v: 4, type, ...fields })}\n`)
 }
 let typing = null
 let burst = false
@@ -29,7 +29,9 @@ createInterface({ input: process.stdin }).on('line', row => {
   const frame = JSON.parse(row)
   note({ in: frame.type, frame })
   if (frame.type === 'hello') {
-    send('ready', { input: true })
+    send('ready', { input: true, ...state.mark })
+  }
+  if (frame.type === 'mark') {
     state.shown = true
     keep()
     send('probe', { protected: false, x: state.mark.x, y: state.mark.y })

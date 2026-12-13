@@ -109,7 +109,62 @@ unsafe extern "C" {
     static kAXTrustedCheckOptionPrompt: CFTypeRef;
 }
 
-pub fn keyboard_idle_ms() -> Option<f64> {
+pub fn observe_keys(tx: std::sync::mpsc::Sender<()>) {
+    unsafe extern "C" {
+        fn CGPreflightListenEventAccess() -> bool;
+        fn CGEventTapCreate(tap: u32, place: u32, options: u32, mask: u64, callback: extern "C" fn(CFTypeRef, u32, CGEventRef, CFTypeRef) -> CGEventRef, context: CFTypeRef) -> CFTypeRef;
+        fn CGEventGetIntegerValueField(event: CGEventRef, field: u32) -> i64;
+        fn CGEventTapEnable(port: CFTypeRef, enabled: bool);
+        fn CGEventTapIsEnabled(port: CFTypeRef) -> bool;
+        fn CFMachPortCreateRunLoopSource(allocator: CFTypeRef, port: CFTypeRef, order: isize) -> CFTypeRef;
+        fn CFMachPortInvalidate(port: CFTypeRef);
+        fn CFRunLoopGetCurrent() -> CFTypeRef;
+        fn CFRunLoopAddSource(run: CFTypeRef, source: CFTypeRef, mode: CFTypeRef);
+        fn CFRunLoopSourceInvalidate(source: CFTypeRef);
+        fn CFRunLoopRunInMode(mode: CFTypeRef, seconds: f64, once: u8) -> i32;
+        static kCFRunLoopDefaultMode: CFTypeRef;
+    }
+    extern "C" fn observe(_: CFTypeRef, kind: u32, event: CGEventRef, _: CFTypeRef) -> CGEventRef {
+        if !event.is_null() && matches!(kind, 10..=12) {
+            let own = unsafe { CGEventGetIntegerValueField(event, 41) } == std::process::id() as i64;
+            let shortcut = kind == 12 && matches!(unsafe { CGEventGetIntegerValueField(event, 9) }, 58 | 59 | 61);
+            if !own && !shortcut {
+                crate::operator::delivered();
+            }
+        }
+        event
+    }
+    unsafe {
+        if !CGPreflightListenEventAccess() {
+            return;
+        }
+        let annotated_session = 2;
+        let tail = 1;
+        let listen_only = 1;
+        let port = CGEventTapCreate(annotated_session, tail, listen_only, (1 << 10) | (1 << 11) | (1 << 12), observe, ptr::null());
+        if port.is_null() { return; }
+        let source = CFMachPortCreateRunLoopSource(ptr::null(), port, 0);
+        if !source.is_null() {
+            CFRunLoopAddSource(CFRunLoopGetCurrent(), source, kCFRunLoopDefaultMode);
+            CGEventTapEnable(port, true);
+            if CGEventTapIsEnabled(port) {
+                crate::operator::ready(tx);
+                while crate::operator::running() {
+                    CFRunLoopRunInMode(kCFRunLoopDefaultMode, 1., 1);
+                    if !CGEventTapIsEnabled(port) {
+                        CGEventTapEnable(port, true);
+                    }
+                }
+            }
+            CFRunLoopSourceInvalidate(source);
+            CFRelease(source);
+        }
+        CFMachPortInvalidate(port);
+        CFRelease(port);
+    }
+}
+
+pub fn initial_idle_ms() -> Option<f64> {
     let seconds = unsafe {
         [10, 11, 12].into_iter()
             .map(|kind| CGEventSourceSecondsSinceLastEventType(EVENT_SOURCE_HID_SYSTEM_STATE, kind))

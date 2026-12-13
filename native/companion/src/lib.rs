@@ -52,18 +52,19 @@ struct Frame {
 }
 
 impl Frame {
-    fn probe() -> Self {
+    fn probe(scale: usize) -> Self {
         const {
             let first = if FIRST >> 16 < FIRST & 255 { FIRST >> 16 } else { FIRST & 255 };
             let second = if SECOND >> 16 > SECOND & 255 { SECOND >> 16 } else { SECOND & 255 };
             assert!(first >= ((FIRST >> 8) & 255) + MINIMUM && ((SECOND >> 8) & 255) >= second + MINIMUM);
         }
-        let width = CELL * COLUMNS;
-        let height = CELL * ROWS;
+        let cell = CELL * scale;
+        let width = cell * COLUMNS;
+        let height = cell * ROWS;
         let pixels = (0..width * height)
             .map(|index| {
-                let parity = (index / width / CELL + index % width / CELL) % 2;
-                (ALPHA as u32) << 24 | if parity == 0 { FIRST as u32 } else { SECOND as u32 }
+                let parity = (index / width / cell + index % width / cell) % 2;
+                0xff000000 | if parity == 0 { FIRST as u32 } else { SECOND as u32 }
             })
             .collect();
         Self { width, height, pixels }
@@ -163,10 +164,18 @@ fn start() -> io::Result<()> {
 
 fn present(pane: &mut platform::Pane, scene: Scene, wake: &platform::Wake, rx: &Requests) -> io::Result<()> {
     let (left, top) = pane.origin();
-    let probe = Frame::probe();
-    let x = left + ((scene.x.value + 220.) * pane.unit() - probe.width as f64 / 2.).round();
-    let y = top + ((scene.y.value + 22.) * pane.unit() - probe.height as f64 / 2.).round();
-    send(Event::Ready { input: scene.access })?;
+    let scale = (pane.display().2 / pane.unit()).round().max(1.) as usize;
+    let probe = Frame::probe(scale);
+    let x = left + ((scene.x.value + 220.) * pane.unit() - (probe.width / scale) as f64 / 2.).round();
+    let y = top + ((scene.y.value + 22.) * pane.unit() - (probe.height / scale) as f64 / 2.).round();
+    send(Event::Ready { input: scene.access, x, y })?;
+    while scene.life.valid() {
+        match rx.try_recv() {
+            Ok(Request::Mark {}) => break,
+            Err(std::sync::mpsc::TryRecvError::Empty) => wake.wait(None),
+            _ => return Ok(()),
+        }
+    }
     for protected in [false, true] {
         if !scene.life.valid() {
             return Ok(());
@@ -217,6 +226,7 @@ fn live(pane: &mut platform::Pane, scene: Scene, wake: &platform::Wake, rx: &Req
         state.borrow_mut().input_lost();
     }
     let mut due = Some(0.);
+    let mut visible = false;
     loop {
         let now = clock.elapsed().as_secs_f64();
         let mut scene = state.borrow_mut();
@@ -246,12 +256,17 @@ fn live(pane: &mut platform::Pane, scene: Scene, wake: &platform::Wake, rx: &Req
         if scene.changed || due.is_some_and(|deadline| deadline <= now) {
             scene.changed = false;
             let (mut picture, next) = platform::frame(|| paint::draw(&mut scene, now));
-            due = if picture.fade_in(now) { Some(now + 1. / 60.) } else { next.map(|interval| now + interval) };
+            let fading = picture.fade_in(now);
+            due = if fading { Some(now + 1. / 60.) } else { next.map(|interval| now + interval) };
             if !scene.life.valid() {
                 return Ok(());
             }
             drop(scene);
             platform::frame(|| pane.present_bar(&picture))?;
+            if !visible && !fading {
+                send(Event::Visible {})?;
+                visible = true;
+            }
         } else {
             drop(scene);
         }

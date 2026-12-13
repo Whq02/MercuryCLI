@@ -263,27 +263,19 @@ Typing that goes on through 3000 ms of that wait refuses the act with
 the act, after its target is checked, Mercury waits again by the same rule.
 This typing pause is a safety check that applies in every access type,
 including sovereign mode, and is separate from permission prompts. It checks
-composer activity in the current process and, on macOS, HID keyboard activity
-reported by the desktop driver. Other platforms and older packs without the
-optional idle read use the local composer signal and do not detect typing in
-another process or application.
+composer activity in the current process. On macOS and Windows the current
+native driver also checks for typing delivered to other applications. Where
+that check is unavailable, Mercury uses the keyboard activity the system can
+report, or just the composer if the system reports none.
 
-Keys you type in the message bar (below) do not hold an act. The bar tells
-Mercury the time of each key it takes, and a key the bar has reported is not
-counted as typing; an act waits only until the report of a key it read has
-arrived, then goes on. A key no report has claimed within one second counts
-as yours: if the bar's reports stop arriving, the act waits for your typing
-as it does without the bar.
-
-Inside a `sequence`, a key that one of its own `key` steps sent is not counted,
-so the step after a `key` step does not wait 1400 ms for Mercury's own key.
-Everything else is counted:
-the first input of every call, and any input after typed text, a held key or a
-click with a modifier. macOS reports one idle time for the whole keyboard, so a
-key the operator presses while Mercury's own key is being sent, or within the
-time that send took after it, cannot be told from Mercury's key and does not
-hold the next step (a few tens of milliseconds around that key). A key pressed
-any later holds the next input for the full 1400 ms.
+Opening the message bar (below) with its shortcut and typing in it do not
+hold an act, even if you hold a key down or keep typing through a sequence.
+Mercury checks typing after the bar has taken its keys. It does not wait for
+a message from the bar to decide whether you typed somewhere else. A key
+typed in another application still holds the next input, even if you start
+typing into the bar right afterwards. The driver's typing check uses elapsed
+time, not the words you type. Mercury's own posted keys do not count as your
+typing.
 
 A human-verification challenge asks you; it does not refuse. A reCAPTCHA,
 hCaptcha or Turnstile widget named in the accessibility tree is a note on
@@ -467,7 +459,8 @@ On macOS and Windows, a small panel fades in at the edge of your screen
 when Mercury takes the screen in a turn you began in this window. The bar
 appears automatically, including in sovereign mode. It lets you type to Mercury
 or stop it without coming back to the terminal. Mercury cannot see it or
-click it. Computer use keeps its usual permission checks.
+click it. The bar does not take focus from the application or window in
+front. Computer use keeps its usual permission checks.
 
 Click **Off** on the bar or type `/computerpilot off` to turn it off without
 stopping the current turn. It stays off until you type `/computerpilot` to
@@ -481,9 +474,10 @@ window, and leaves three seconds after Mercury lets go of the screen. A turn
 begun from your phone, another window or a schedule shows no bar. It carries
 the last four lines of the turns begun there, yours and Mercury's. Before it
 appears, Mercury checks with its own screenshots that the bar is left out of
-them: the bar draws a mark, Mercury finds the mark, the bar asks the system to
-keep it out of screen capture, and Mercury finds the mark gone. If the mark is
-still there, the terminal says “Computer Pilot is not shown in this session:
+them. Mercury samples a few pixels where the bar will appear, checks for a
+tiny mark there, then asks the system to exclude the panel and checks that
+the original pixels are back. If the mark is still there, the terminal
+says “Computer Pilot is not shown in this session:
 Mercury could see it in its screenshots here.”; if the check cannot be made,
 “Computer Pilot is not shown in this session: Mercury could not check that its
 screenshots leave it out.” The session then goes on without the bar. When

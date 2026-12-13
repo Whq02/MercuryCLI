@@ -9,6 +9,8 @@ use napi::Task;
 use mercury_boundary::{Guarded, export};
 
 mod keys;
+#[cfg(any(target_os = "macos", windows))]
+mod operator;
 mod png;
 #[cfg(target_os = "macos")]
 mod ocr_mac;
@@ -513,9 +515,9 @@ pub fn run_companion() -> Result<()> {
 
 #[export]
 pub fn keyboard_idle_ms() -> Option<f64> {
-    #[cfg(target_os = "macos")]
-    { imp::keyboard_idle_ms() }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(any(target_os = "macos", windows))]
+    { operator::idle_ms().or_else(imp::initial_idle_ms) }
+    #[cfg(not(any(target_os = "macos", windows)))]
     { None }
 }
 #[export]

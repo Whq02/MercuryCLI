@@ -1,5 +1,5 @@
 use crate::Frame;
-use objc2::{class, msg_send, rc::Retained, runtime::AnyObject};
+use objc2::{class, msg_send, rc::Retained, runtime::{AnyClass, AnyObject, Bool, ClassBuilder, Sel}, sel};
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use std::{ffi::c_void, io, ptr};
 
@@ -56,6 +56,17 @@ impl Drop for Owned {
     }
 }
 
+fn passive_panel() -> &'static AnyClass {
+    static CLASS: std::sync::OnceLock<&AnyClass> = std::sync::OnceLock::new();
+    CLASS.get_or_init(|| unsafe {
+        extern "C-unwind" fn never(_: &AnyObject, _: Sel) -> Bool { Bool::NO }
+        let mut class = ClassBuilder::new(c"MercuryPassivePanel", class!(NSPanel)).unwrap();
+        class.add_method(sel!(canBecomeKeyWindow), never as extern "C-unwind" fn(_, _) -> _);
+        class.add_method(sel!(canBecomeMainWindow), never as extern "C-unwind" fn(_, _) -> _);
+        class.register()
+    })
+}
+
 pub struct Pane {
     window: Retained<AnyObject>,
     view: Retained<AnyObject>,
@@ -70,7 +81,10 @@ impl Pane {
         unsafe {
             let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
             let _: bool = msg_send![app, setActivationPolicy: 2isize];
-            let _: () = msg_send![app, finishLaunching];
+            let policy: isize = msg_send![app, activationPolicy];
+            if policy != 2 {
+                return Err(io::Error::other("the bar cannot run without activation"));
+            }
             let screens: *mut AnyObject = msg_send![class!(NSScreen), screens];
             let main: *mut AnyObject = msg_send![screens, firstObject];
             if main.is_null() {
@@ -96,7 +110,7 @@ impl Pane {
             let screen: CGRect = msg_send![work, visibleFrame];
             let origin = (screen.origin.x, primary.size.height - screen.origin.y - screen.size.height);
             let scale: f64 = msg_send![work, backingScaleFactor];
-            let allocated: *mut AnyObject = msg_send![class!(NSPanel), alloc];
+            let allocated: *mut AnyObject = msg_send![passive_panel(), alloc];
             let initial = CGRect::new(CGPoint::new(0., 0.), CGSize::new(1., 1.));
             let panel: *mut AnyObject = msg_send![allocated, initWithContentRect: initial, styleMask: 128usize, backing: 2usize, defer: false];
             let window = Retained::from_raw(panel).ok_or_else(|| io::Error::other("the panel could not be created"))?;
@@ -105,6 +119,8 @@ impl Pane {
             let clear: *mut AnyObject = msg_send![class!(NSColor), clearColor];
             let _: () = msg_send![panel, setReleasedWhenClosed: false];
             let _: () = msg_send![panel, setHidesOnDeactivate: false];
+            let _: () = msg_send![panel, setBecomesKeyOnlyIfNeeded: true];
+            let _: () = msg_send![panel, setAnimationBehavior: 2isize];
             let _: () = msg_send![panel, setOpaque: false];
             let _: () = msg_send![panel, setHasShadow: false];
             let _: () = msg_send![panel, setBackgroundColor: clear];
@@ -145,8 +161,8 @@ impl Pane {
                 return Err(io::Error::other("the system did not change window sharing"));
             }
             if !protected {
-                self.present(frame, x, y, 1.)?;
-                let _: () = msg_send![panel, orderFrontRegardless];
+                self.present(frame, x, y, self.display.2)?;
+                let _: () = msg_send![panel, orderWindow: 1isize, relativeTo: 0isize];
             }
             let _: () = msg_send![panel, display];
             let _: () = msg_send![class!(CATransaction), flush];
@@ -155,6 +171,10 @@ impl Pane {
     }
 
     pub fn present_bar(&self, image: &crate::paint::Painting) -> io::Result<()> {
+        let sharing: usize = unsafe { msg_send![&*self.window, sharingType] };
+        if sharing != 0 {
+            return Err(io::Error::other("the bar is no longer excluded from capture"));
+        }
         self.present(&image.frame, image.x + self.origin.0, image.y + self.origin.1, image.scale)?;
         unsafe {
             let _: () = msg_send![class!(CATransaction), flush];

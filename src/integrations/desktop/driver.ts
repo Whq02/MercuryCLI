@@ -191,7 +191,7 @@ export interface DesktopTypeOptions {
   gapMs?: number
 }
 
-export type DesktopKeyReading = number | { idleMs: number; keyAt: number }
+export type DesktopKeyReading = number | { idleMs: number; keyAt: number } | { operatorIdleMs: number }
 export interface DesktopDriver {
   describe(): DesktopDriverFacts
   permissions(): Promise<DesktopAnswer<DesktopPermissions>>
