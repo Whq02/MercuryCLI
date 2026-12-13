@@ -41,6 +41,7 @@ const refused = (reason: string): ProfileRefusal => ({ ok: false, reason })
 const notDone = (did: string, again: string) => (error: unknown): ProfileRefusal => refused(`The profile was not ${did} (${errorMessage(error)}): mend that, then ${again} it again.`)
 export const homeOf = (first: string, id: number): string => (id === 1 ? first : `${first}${id}`)
 const wordOf = (id: number): string => (id === 1 ? 'mercury' : `mercury${id}`)
+const labelOf = (labels: Labels, id: number): string => labels.find(row => row.id === id)?.name ?? `Profile ${id}`
 const markerLine = (path: string, id: number): string =>
   `${path.toLowerCase().endsWith('.cmd') ? 'rem' : '#'} ${COMMAND_MARKER} ${id}`
 const carries = (file: CommandFile, text: string | undefined, id: number): boolean => {
@@ -125,15 +126,15 @@ export function currentProfileId(): number {
   return standsAs().id
 }
 
-export function familyHomes(): readonly { readonly id: number; readonly home: string }[] {
+export function familyHomes(): readonly { readonly id: number; readonly home: string; readonly name: string }[] {
   const { first, id } = standsAs()
-  let listed: readonly number[] = []
+  let labels: Labels = []
   try {
-    listed = (stored(join(first, RECORD), recordShape)?.profiles ?? []).map(row => row.id)
+    labels = stored(join(first, RECORD), recordShape)?.profiles ?? []
   } catch (error) {
     passedOver(error)
   }
-  return [...new Set([id, 1, ...listed])].map(each => ({ id: each, home: each === id ? getMercuryHome() : homeOf(first, each) }))
+  return [...new Set([id, 1, ...labels.map(row => row.id)])].map(each => ({ id: each, home: each === id ? getMercuryHome() : homeOf(first, each), name: labelOf(labels, each) }))
 }
 
 function mark(home: string, claim: Claim): void {
@@ -243,7 +244,7 @@ function rowOf(known: Family, found: Install | null, id: number): ProfileRow {
   const off = stands && id !== 1 && !envPathDirs().some(entry => pathEntryEquals(entry, found.bin, found.isWindows))
   return {
     id,
-    name: known.labels.find(row => row.id === id)?.name ?? `Profile ${id}`,
+    name: labelOf(known.labels, id),
     home: homeOf(known.first, id),
     command: stands ? wordOf(id) : null,
     ...(off ? { offPath: join(found.bin, wordOf(id)) } : {}),

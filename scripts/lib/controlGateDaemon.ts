@@ -15,7 +15,7 @@ export const DIST = builtDist()
 export const GATE_HINT = 'every daemon op and session-control action declares its caller (anyone, keyholder, operator, operator-or-own-runner, operator-or-own-session-report) on its SESSION_VERBS row in src/daemon/runner-wire/sessionVerbs.ts, and src/daemon/control/controlGate.ts refuses an operator verb to a process the kernel names as running inside a Mercury session of this home; rebuild with bun run build.ts'
 export const SESSION = '00000000-0000-4000-8000-000000000000'
 
-export type Reply = { ok?: boolean; ready?: boolean; pid?: number; code?: string; error?: string; outcome?: string; detail?: string; session?: unknown }
+export type Reply = { ok?: boolean; ready?: boolean; pid?: number; code?: string; error?: string; outcome?: string; detail?: string; session?: unknown; sessionId?: string }
 export type GateDaemon = { home: string; cwd: string; env: NodeJS.ProcessEnv; key: string; sock: string }
 
 export function ask(sock: string, frame: Record<string, unknown>): Promise<Reply> {

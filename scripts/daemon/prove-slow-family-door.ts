@@ -1,13 +1,18 @@
 #!/usr/bin/env bun
 import { spawn, spawnSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, watch, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { otherEndIsNamedHere } from '../../src/daemon/phone-door/otherEnd.ts'
+import { chatNameOf } from '../../src/daemon/phone-door/seam.ts'
+import type { Directory } from '../../src/daemon/phone-door/wire/directory.ts'
 import { PAIRING_PATH } from '../../src/daemon/phone-door/wire/pairing.ts'
 import { skipProof } from '../lib/captureDriver.ts'
-import { startGateDaemon, stopGateDaemon, type GateDaemon } from '../lib/controlGateDaemon.ts'
-import { freePort, listens, writePhoneApp } from '../lib/doorPhone.ts'
+import { ask, startGateDaemon, stopGateDaemon, type GateDaemon } from '../lib/controlGateDaemon.ts'
+import { chatsOf, doorPhone, freePort, hangUpEveryPhone, listens, writePhoneApp } from '../lib/doorPhone.ts'
+import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
+import { startFixtureApi } from '../lib/fixtureApi.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { standInTailscale } from '../lib/standInTailscale.ts'
 import { untilAsync } from '../lib/untilAsync.ts'
@@ -17,6 +22,9 @@ const WAIT_MS = 30_000
 const TAKES_THE_DOOR_WITHIN_MS = 1_000
 const LOOKS = 11
 const A_LOOK_GROWS_AT_MOST_MS = 25
+const NOWHERE = 'http://127.0.0.1:1'
+const SAY_OK = 'Say ok.'
+const LINE_FOR_ANOTHER = 'THE-LINE-FOR-ANOTHER-PROFILE'
 const PHONE_COMMAND = join(import.meta.dir, '..', '..', 'src', 'commands', 'phone', 'phone.tsx')
 const KEEPER = join(import.meta.dir, '..', '..', 'src', 'daemon', 'phone-door', 'keeper.ts')
 const CODE = /Pairing code: ([0-9A-Z]{4}) ([0-9A-Z]{4}) ([0-9A-Z]{4})/
@@ -82,6 +90,10 @@ const hold = join(scratch, 'holds-the-listen')
 const tailscale = standInTailscale(scratch)
 const daemons = new Map<number, GateDaemon>()
 const started: GateDaemon[] = []
+const fixture = await startFixtureApi(
+  Array.from({ length: 24 }, () => ({ kind: 'text' as const, text: 'ok' })),
+  { jsonForNonStream: true },
+)
 
 const alive = (pid: number | undefined): boolean => {
   if (pid === undefined) return false
@@ -136,9 +148,24 @@ try {
     mkdirSync(join(rootOf(id), 'work'), { recursive: true })
     mkdirSync(join(homeOf(id), 'sessions'), { recursive: true })
   }
-  for (const id of [1, 2, 4]) writeFileSync(join(homeOf(id), 'settings.json'), JSON.stringify({ phone: { port, app } }))
+  for (const id of [1, 2, 4]) {
+    writeFileSync(join(homeOf(id), 'settings.json'), JSON.stringify({ phone: { port, app } }))
+    seedFirstRun(homeOf(id), [join(rootOf(id), 'work')])
+  }
   listed([2, 4])
-  const env = { ...tailscale.env, BROWSER: '/usr/bin/false', MERCURY_BOOT_PREFLIGHT: '0', FAMILY_DOOR_PORT: String(port), FAMILY_DOOR_HOLD: hold, NODE_OPTIONS: `--require=${preload} ${tailscale.withHttps()}` }
+  const env = {
+    ...tailscale.env,
+    ANTHROPIC_API_KEY: FIXTURE_API_KEY,
+    ANTHROPIC_BASE_URL: fixture.url,
+    HTTPS_PROXY: NOWHERE,
+    HTTP_PROXY: NOWHERE,
+    NO_PROXY: '127.0.0.1,localhost',
+    BROWSER: '/usr/bin/false',
+    MERCURY_BOOT_PREFLIGHT: '0',
+    FAMILY_DOOR_PORT: String(port),
+    FAMILY_DOOR_HOLD: hold,
+    NODE_OPTIONS: `--require=${preload} ${tailscale.withHttps()}`,
+  }
   const start = async (id: number): Promise<void> => {
     const made = await startGateDaemon(rootOf(id), env, homeOf(id))
     daemons.set(id, made)
@@ -331,8 +358,67 @@ try {
     hostBefore !== undefined && takingOver && offArrived && offWords.startsWith('The phone’s door is closed') && holds && tailscale.asked().slice(callsBefore).includes('serve --tls-terminated-tcp=443 off'),
     JSON.stringify({ hostBefore, opening: heldBy(), saidWhileOpening, offWords, kept: kept(), listens: await listens(port), asked: tailscale.asked().slice(callsBefore) }),
   )
+
+  console.log('§10 a phone paired to the family’s door sees every profile and reaches each one’s chats')
+  writeFileSync(join(first, 'profiles.json'), JSON.stringify({ profiles: [{ id: 2, name: 'Work' }, { id: 4, name: 'Home' }] }))
+  for (const id of [1, 2, 4]) if (!daemons.has(id)) await start(id)
+  const onForTheFamily = typed(2, 'on')
+  const sessions = new Map<number, string>()
+  for (const id of [1, 2, 4]) {
+    const made = daemons.get(id)
+    const begun = made === undefined ? undefined : await ask(made.sock, { op: 'sessionDispatch', proto: 21, auth: made.key, clientMessageId: randomUUID(), workspaceDir: join(rootOf(id), 'work'), prompt: SAY_OK, by: 'operator' })
+    sessions.set(id, begun?.sessionId ?? '')
+  }
+  const host = keeperOf()
+  const familyCode = (CODE.exec(typed(host ?? 1, 'pair'))?.slice(1, 4) ?? []).join('')
+  const pairedHere = await viaServe({ method: 'POST', body: JSON.stringify({ device: 'pocket-phone', code: familyCode }) })
+  const phone = doorPhone(`http://127.0.0.1:${port}`, (pairedHere.headers.get('set-cookie') ?? '').split(';')[0] ?? '', tailscale.address)
+  phone.say({ kind: 'hello', wire: 1, device: 'pocket-phone', life: 'one' })
+  const directoryNow = (): Directory | undefined => phone.frames.flatMap(frame => (frame.kind === 'directory' ? [frame.directory] : [])).at(-1)
+  const chatOfProfile = (id: number) => chatsOf(directoryNow()).find(chat => chatNameOf(chat.id)?.profile === id && chatNameOf(chat.id)?.session === sessions.get(id))
+  const seesEvery = await untilAsync(async () => [1, 2, 4].every(id => chatOfProfile(id) !== undefined), WAIT_MS, 25)
+  const named = (directoryNow()?.profiles ?? []).map(profile => `${profile.id} ${profile.name} ${profile.folders.flatMap(folder => folder.chats).length}`)
+  check(
+    'the phone sees every profile of the family by its name, each with the chat begun in it',
+    [...sessions.values()].every(session => session !== '') && seesEvery && onForTheFamily.startsWith('Your phone can reach Mercury now') && JSON.stringify(named) === JSON.stringify(['1 Profile 1 1', '2 Work 1', '4 Home 1']),
+    JSON.stringify({ onForTheFamily, host, sessions: [...sessions], named, paired: pairedHere.status, frames: phone.frames.map(frame => frame.kind) }),
+  )
+  const [reading, saying] = [1, 2, 4].filter(id => id !== host)
+  const readChat = chatOfProfile(reading ?? 0)
+  if (readChat !== undefined) phone.say({ kind: 'watch', chat: readChat.id, after: 0 })
+  const readsIt = await untilAsync(async () => phone.entries().some(frame => frame.chat === readChat?.id && frame.entry.is === 'row' && frame.entry.row.type === 'text' && frame.entry.row.text === 'ok'), WAIT_MS, 25)
+  check(
+    `the chat of a profile whose daemon does not keep the door (profile ${reading}, the door kept by profile ${host}’s daemon) is read from that profile’s own home: the phone that watches it gets its answer`,
+    readChat !== undefined && readsIt,
+    JSON.stringify({ host, read: readChat?.id, entries: phone.entries().filter(frame => frame.chat === readChat?.id).map(frame => frame.entry.is) }),
+  )
+  const saidChat = chatOfProfile(saying ?? 0)
+  const op = `say-${randomUUID()}`
+  if (saidChat !== undefined) phone.say({ kind: 'say', op, chat: saidChat.id, prompt: { type: 'prompt', id: randomUUID(), content: LINE_FOR_ANOTHER, sent_at: new Date().toISOString() } })
+  const transcriptOf = (id: number): string => {
+    const projects = join(homeOf(id), 'projects')
+    const path = (existsSync(projects) ? readdirSync(projects) : []).map(project => join(projects, project, `${sessions.get(id)}.jsonl`)).find(existsSync)
+    return path === undefined ? '' : readFileSync(path, 'utf8')
+  }
+  const reachesIt = await untilAsync(async () => transcriptOf(saying ?? 0).includes(LINE_FOR_ANOTHER), WAIT_MS, 25)
+  const receipt = phone.frames.find(frame => frame.kind === 'receipt' && frame.op === op)
+  check(
+    `a line the phone says to a chat of another profile (profile ${saying}) is taken there: one receipt that it was accepted, and the line is in that chat’s transcript in that profile’s home`,
+    saidChat !== undefined && reachesIt && receipt?.kind === 'receipt' && receipt.receipt.to === 'say' && receipt.receipt.result.accepted,
+    JSON.stringify({ host, said: saidChat?.id, receipt, transcript: transcriptOf(saying ?? 0).length }),
+  )
+  const facesWrittenElsewhere = [1, 2, 4]
+    .filter(id => id !== host)
+    .flatMap(id => Object.values((JSON.parse(readFileSync(join(homeOf(id), 'daemon', 'concourse-workers.json'), 'utf8')) as { workers: Record<string, { phoneFace?: string }> }).workers).filter(record => record.phoneFace !== undefined))
+  check(
+    'the daemon that keeps the door writes nothing into the session records of another profile: the faces it gives their chats are kept in the family’s door folder',
+    host !== undefined && facesWrittenElsewhere.length === 0 && [1, 2, 4].every(id => chatOfProfile(id)?.face !== undefined),
+    JSON.stringify({ host, facesWrittenElsewhere }),
+  )
 } finally {
+  hangUpEveryPhone()
   for (const made of started) await stopGateDaemon(made)
+  await fixture.close()
   removeScratch(scratch)
 }
 

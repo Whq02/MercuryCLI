@@ -35,10 +35,9 @@ type PhoneDoorNeeds = {
   readonly folder: string
   readonly id: string
   readonly judge: Judge
-  readonly profile: ServedProfile
-  readonly profileName: string
+  readonly profiles: () => readonly ServedProfile[]
   readonly parts: readonly DoorPart[]
-  readonly logins: () => readonly Login[]
+  readonly logins: (profile: ServedProfile) => readonly Login[]
   readonly phoneLine: (chat: ChatName) => PhoneLine
   readonly phoneStart: () => PhoneStart
   readonly paired: (phones: number) => void
@@ -64,7 +63,7 @@ export async function openPhoneDoor(needs: PhoneDoorNeeds): Promise<PhoneDoor> {
   const localOrigin = `http://${DOOR_HOST}:${needs.port}`
   const acts = new Map<string, OperatorAct>()
   const enders: Array<(why: DoorEnd) => string | void | Promise<string | void>> = []
-  let loginsRead: { readonly at: number; readonly logins: readonly Login[] } | null = null
+  const loginsRead = new Map<number, { readonly at: number; readonly logins: readonly Login[] }>()
   let logs: ChatLogs | null = null
   let identify: IdentifyForwarder | undefined
   let setUpFragment: () => string | null | Promise<string | null> = () => null
@@ -80,11 +79,14 @@ export async function openPhoneDoor(needs: PhoneDoorNeeds): Promise<PhoneDoor> {
     attended: phones => directory.attended(phones),
   })
   const directory = doorDirectory({
-    profile: needs.profile,
-    profileName: needs.profileName,
-    logins: () => {
-      if (loginsRead === null || Date.now() - loginsRead.at >= LOGINS_HOLD_MS) loginsRead = { at: Date.now(), logins: needs.logins() }
-      return loginsRead.logins
+    profiles: needs.profiles,
+    folder: needs.folder,
+    logins: profile => {
+      const held = loginsRead.get(profile.id)
+      if (held !== undefined && Date.now() - held.at < LOGINS_HOLD_MS) return held.logins
+      const read = { at: Date.now(), logins: needs.logins(profile) }
+      loginsRead.set(profile.id, read)
+      return read.logins
     },
     tell: frame => machine.tellEveryPhone(frame),
   })
@@ -93,7 +95,7 @@ export async function openPhoneDoor(needs: PhoneDoorNeeds): Promise<PhoneDoor> {
     localOrigin,
     folder: needs.folder,
     hear: (kind, handler) => machine.hear(kind, handler),
-    profile: id => (id === needs.profile.id ? needs.profile : null),
+    profile: id => needs.profiles().find(profile => profile.id === id) ?? null,
     place: chat => directory.place(chat),
     workspaceOf: folder => directory.workspaceOf(folder),
     onChatLeft: heard => directory.onChatLeft(heard),

@@ -64,9 +64,9 @@ export async function pairedCookie(origin: string, setUp: string, device: string
   return (paired.headers.get('set-cookie') ?? '').split(';')[0] ?? ''
 }
 
-export function doorPhone(origin: string, cookie: string): DoorPhone {
+export function doorPhone(origin: string, cookie: string, published?: string): DoorPhone {
   const frames: MachineFrame[] = []
-  const socket = new WebSocket(`${origin.replace(/^http/, 'ws')}/door`, { origin, headers: { Cookie: cookie } })
+  const socket = new WebSocket(`${origin.replace(/^http/, 'ws')}/door`, published === undefined ? { origin, headers: { Cookie: cookie } } : { origin: published, headers: { Cookie: cookie, Host: new URL(published).host } })
   const waiting: string[] = []
   socket.on('open', () => {
     for (const data of waiting.splice(0)) socket.send(data)

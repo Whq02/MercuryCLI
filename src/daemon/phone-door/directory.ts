@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
-import { type FSWatcher, statSync, watch as watchPlace } from 'node:fs'
-import { basename, dirname } from 'node:path'
+import { existsSync, type FSWatcher, mkdirSync, readFileSync, statSync, watch as watchPlace } from 'node:fs'
+import { basename, dirname, join } from 'node:path'
 import {
   readSessionAsks,
   readSessionFacts,
@@ -15,6 +15,7 @@ import { providerFamilyOfSetting } from '../../models/catalogue/modelTransition.
 import { errorMessage } from '../../platform/errors/errors.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { startInterval, startTimeout, stopInterval, stopTimeout } from '../../platform/async/timers.js'
+import { publishAtomicSync } from '../../platform/substrate/fileStore.js'
 import { headBriefLabel } from '../../screen/concourse-model/olderChats.js'
 import { sessionTitleOf } from '../../screen/concourse-model/sessionNaming.js'
 import { workerTranscriptPath } from '../../screen/concourse-model/workerTranscript.js'
@@ -46,6 +47,7 @@ const LOOKS_ANYWAY_EVERY_MS = 10_000
 const SUMMARY_CHARS = 80
 const TITLE_CHARS = 48
 const PROJECT_CONFIG_FOLDER = '.mercury'
+const FACES_OF_OTHER_HOMES = 'faces.json'
 
 type Faced = { readonly record: ConcourseWorkerRecordV1; readonly face: Deity }
 
@@ -59,11 +61,14 @@ type Listed = Faced & {
 }
 
 type DirectoryNeeds = {
-  readonly profile: ServedProfile
-  readonly profileName: string
-  readonly logins: () => readonly Login[]
+  readonly profiles: () => readonly ServedProfile[]
+  readonly folder: string
+  readonly logins: (profile: ServedProfile) => readonly Login[]
   readonly tell: (frame: MachineFrame) => void
 }
+
+type Faces = Readonly<Record<string, Deity>>
+type Watched = { asks: FSWatcher | null; attended: FSWatcher[] }
 
 export type DoorDirectory = {
   frame(): MachineFrame
@@ -81,8 +86,8 @@ export type DoorDirectory = {
 
 const iso = (ms: number): string => new Date(ms).toISOString()
 
-function faceKept(record: ConcourseWorkerRecordV1): Deity | undefined {
-  return DEITIES.find(deity => deity === record.phoneFace)
+function deityOf(face: unknown): Deity | undefined {
+  return DEITIES.find(deity => deity === face)
 }
 
 function leastUsed(taken: readonly Deity[]): Deity {
@@ -90,10 +95,10 @@ function leastUsed(taken: readonly Deity[]): Deity {
   return DEITIES.reduce((least, deity) => (uses(deity) < uses(least) ? deity : least))
 }
 
-function faced(listed: readonly ConcourseWorkerRecordV1[]): Faced[] {
-  const taken = listed.flatMap(record => faceKept(record) ?? [])
+function faced(listed: readonly ConcourseWorkerRecordV1[], keptOf: (record: ConcourseWorkerRecordV1) => Deity | undefined): Faced[] {
+  const taken = listed.flatMap(record => keptOf(record) ?? [])
   return listed.map(record => {
-    const kept = faceKept(record)
+    const kept = keptOf(record)
     if (kept !== undefined) return { record, face: kept }
     const face = leastUsed(taken)
     taken.push(face)
@@ -172,13 +177,13 @@ function chatOf(chat: Listed, logs: ChatLogs | null): Chat {
 }
 
 export function doorDirectory(needs: DirectoryNeeds): DoorDirectory {
-  const dir = needs.profile.daemonDir
-  const profile = needs.profile.id
+  const facesPath = join(needs.folder, 'chat', FACES_OF_OTHER_HOMES)
   const reads = new Map<string, { readonly key: string; readonly value: unknown }>()
   const asksHeard: Array<(chat: ChatName, read: SessionAsksV1 | null) => void> = []
   const askHeard: Array<(ask: LiveAsk) => void> = []
   const leftHeard: Array<(chat: ChatName) => void> = []
   const seenAsks = new Set<string>()
+  const watched = new Map<string, Watched>()
   let logs: ChatLogs | null = null
   let sent = new Map<ChatId, Listed>()
   let body = ''
@@ -186,8 +191,6 @@ export function doorDirectory(needs: DirectoryNeeds): DoorDirectory {
   let primed = false
   let running = false
   let attendedNow = false
-  let asksWatch: FSWatcher | null = null
-  let attendedWatches: FSWatcher[] = []
   let floor: ReturnType<typeof startInterval> | null = null
   let soon: ReturnType<typeof startTimeout> | null = null
 
@@ -207,53 +210,81 @@ export function doorDirectory(needs: DirectoryNeeds): DoorDirectory {
     return value
   }
 
-  const withFacesKept = (): Faced[] => {
-    const seen = faced(listedOf(readSessionWorkers(dir)))
-    if (seen.every(({ record, face }) => record.phoneFace === face)) return seen
+  const facesOfOtherHomes = (): Faces => fresh(facesPath, () => JSON.parse(readFileSync(facesPath, 'utf8')) as Faces) ?? {}
+
+  const facedIn = (profile: ServedProfile, remembered: Faces): Faced[] => {
+    const keptOf = (record: ConcourseWorkerRecordV1): Deity | undefined => deityOf(record.phoneFace) ?? deityOf(remembered[chatIdOf({ profile: profile.id, session: record.sessionId })])
+    const seen = faced(listedOf(readSessionWorkers(profile.daemonDir)), keptOf)
+    if (!profile.own || seen.every(({ record, face }) => record.phoneFace === face)) return seen
     const kept = updateConcourseWorkers(workers => {
-      for (const { record, face } of faced(listedOf(workers))) record.phoneFace = face
-    }, dir)
-    return faced(listedOf(kept))
+      for (const { record, face } of faced(listedOf(workers), keptOf)) record.phoneFace = face
+    }, profile.daemonDir)
+    return faced(listedOf(kept), keptOf)
   }
 
-  const listed = (): Listed[] =>
-    withFacesKept().map(({ record, face }) => {
-      const name = { profile, session: record.sessionId }
-      const asksRead = fresh(sessionAsksPath(record.sessionId, dir), () => readSessionAsks(record.sessionId, dir))
+  const listedIn = (profile: ServedProfile, remembered: Faces): Listed[] =>
+    facedIn(profile, remembered).map(({ record, face }) => {
+      const name = { profile: profile.id, session: record.sessionId }
+      const asksRead = fresh(sessionAsksPath(record.sessionId, profile.daemonDir), () => readSessionAsks(record.sessionId, profile.daemonDir))
       return {
         name,
         id: chatIdOf(name),
         record,
         face,
-        facts: fresh(sessionFactsPath(record.sessionId, dir), () => readSessionFacts(record.sessionId, dir)),
+        facts: fresh(sessionFactsPath(record.sessionId, profile.daemonDir), () => readSessionFacts(record.sessionId, profile.daemonDir)),
         asksRead,
         asks: (asksRead?.asks ?? []).map(ask => liveAskOf(name, ask)),
-        place: { transcript: workerTranscriptPath(record), workspace: record.workspaceId },
+        place: { transcript: workerTranscriptPath(record, profile.home), workspace: record.workspaceId },
       }
     })
 
-  const folderIdOf = (workspace: string): FolderId => `${profile}.${createHash('sha256').update(workspace).digest('hex').slice(0, 12)}` as FolderId
-
-  const directoryOf = (chats: readonly Listed[]): Omit<Directory, 'rev'> => {
-    const folders = new Map<string, Chat[]>()
-    for (const chat of chats) folders.set(chat.record.workspaceId, [...(folders.get(chat.record.workspaceId) ?? []), chatOf(chat, logs)])
-    return {
-      profiles: [
-        {
-          id: String(profile) as ProfileId,
-          name: needs.profileName,
-          logins: withLocalModelsInUse(needs.logins(), [...folders.values()].flat()),
-          folders: [...folders].map(
-            ([workspace, held]): Folder => ({
-              id: folderIdOf(workspace),
-              name: folderNameOf(workspace),
-              chats: held,
-            }),
-          ),
-        },
-      ],
+  const listed = (served: readonly ServedProfile[]): Listed[] => {
+    let remembered: Faces = {}
+    try {
+      remembered = facesOfOtherHomes()
+    } catch (error) {
+      logForDebugging(`[phone-door] ${facesPath} could not be read, so the chats of other profiles are given their faces anew: ${errorMessage(error)}`, { level: 'warn' })
     }
+    const chats = served.flatMap(profile => {
+      try {
+        return listedIn(profile, remembered)
+      } catch (error) {
+        logForDebugging(`[phone-door] the chats of profile ${profile.id} could not be listed: ${errorMessage(error)}`, { level: 'warn' })
+        return []
+      }
+    })
+    const others = Object.fromEntries(chats.flatMap(chat => (served.some(profile => profile.own && profile.id === chat.name.profile) ? [] : [[chat.id, chat.face] as const])))
+    if (Object.entries(others).some(([id, face]) => remembered[id] !== face)) {
+      try {
+        mkdirSync(dirname(facesPath), { recursive: true, mode: 0o700 })
+        publishAtomicSync(facesPath, `${JSON.stringify(others)}\n`, { mode: 0o600 })
+      } catch (error) {
+        logForDebugging(`[phone-door] the faces of other profiles’ chats could not be kept in ${facesPath}: ${errorMessage(error)}`, { level: 'warn' })
+      }
+    }
+    return chats
   }
+
+  const folderIdOf = (profile: number, workspace: string): FolderId => `${profile}.${createHash('sha256').update(workspace).digest('hex').slice(0, 12)}` as FolderId
+
+  const directoryOf = (served: readonly ServedProfile[], chats: readonly Listed[]): Omit<Directory, 'rev'> => ({
+    profiles: served.map(profile => {
+      const folders = new Map<string, Chat[]>()
+      for (const chat of chats) if (chat.name.profile === profile.id) folders.set(chat.record.workspaceId, [...(folders.get(chat.record.workspaceId) ?? []), chatOf(chat, logs)])
+      return {
+        id: String(profile.id) as ProfileId,
+        name: profile.name,
+        logins: withLocalModelsInUse(needs.logins(profile), [...folders.values()].flat()),
+        folders: [...folders].map(
+          ([workspace, held]): Folder => ({
+            id: folderIdOf(profile.id, workspace),
+            name: folderNameOf(workspace),
+            chats: held,
+          }),
+        ),
+      }
+    }),
+  })
 
   const hearing = (what: string, each: () => void): void => {
     try {
@@ -263,10 +294,78 @@ export function doorDirectory(needs: DirectoryNeeds): DoorDirectory {
     }
   }
 
+  const keepFloor = (): void => {
+    const wanted = running && (attendedNow || [...watched.values()].some(held => held.asks === null))
+    if (wanted && floor === null) {
+      floor = startInterval(look, LOOKS_ANYWAY_EVERY_MS)
+      floor.unref?.()
+    }
+    if (!wanted && floor !== null) {
+      stopInterval(floor)
+      floor = null
+    }
+  }
+
+  const watching = (place: string, only: string | null, lost?: () => void): FSWatcher | null => {
+    try {
+      const watch = watchPlace(place, (_event, name) => {
+        if (only === null || name === null || name === only) lookSoon()
+      })
+      watch.on('error', error => {
+        logForDebugging(`[phone-door] the watch on ${place} failed, so a change there is seen only at the next look: ${errorMessage(error)}`, { level: 'warn' })
+        watch.close()
+        lost?.()
+      })
+      watch.unref()
+      return watch
+    } catch (error) {
+      logForDebugging(`[phone-door] ${place} could not be watched, so a change there is seen only at the next look: ${errorMessage(error)}`, { level: 'warn' })
+      return null
+    }
+  }
+
+  const watchingFolder = (profile: ServedProfile, folder: string, lost?: () => void): FSWatcher | null => {
+    const stands = profile.own ? ensureDirInDaemonHome('the phone’s door', folder, profile.daemonDir) : existsSync(folder)
+    return stands ? watching(folder, null, lost) : null
+  }
+
+  const closed = (held: Watched): void => {
+    held.asks?.close()
+    held.asks = null
+    for (const watch of held.attended.splice(0)) watch.close()
+  }
+
+  const keepWatches = (served: readonly ServedProfile[]): void => {
+    const wanted = new Set(running ? served.map(profile => profile.daemonDir) : [])
+    for (const [dir, held] of watched) {
+      if (wanted.has(dir)) continue
+      closed(held)
+      watched.delete(dir)
+    }
+    for (const profile of running ? served : []) {
+      const dir = profile.daemonDir
+      const held = watched.get(dir) ?? { asks: null, attended: [] }
+      watched.set(dir, held)
+      if (held.asks === null) {
+        held.asks = watchingFolder(profile, sessionAsksDir(dir), () => {
+          held.asks = null
+          keepFloor()
+        })
+      }
+      if (attendedNow && held.attended.length === 0 && (profile.own || existsSync(dir))) {
+        held.attended = [watching(dir, basename(concourseWorkersPath(dir))), watchingFolder(profile, sessionFactsDir(dir))].filter(watch => watch !== null)
+      }
+      if (!attendedNow) for (const watch of held.attended.splice(0)) watch.close()
+    }
+    keepFloor()
+  }
+
   const settle = (): void => {
-    const chats = listed()
+    const served = needs.profiles()
+    keepWatches(served)
+    const chats = listed(served)
     const next = new Map(chats.map(chat => [chat.id, chat] as const))
-    const built = JSON.stringify(directoryOf(chats))
+    const built = JSON.stringify(directoryOf(served, chats))
     const before = sent
     const changed = built !== body || !primed
     if (changed) {
@@ -311,50 +410,12 @@ export function doorDirectory(needs: DirectoryNeeds): DoorDirectory {
     soon.unref?.()
   }
 
-  const keepFloor = (): void => {
-    const wanted = running && (attendedNow || asksWatch === null)
-    if (wanted && floor === null) {
-      floor = startInterval(look, LOOKS_ANYWAY_EVERY_MS)
-      floor.unref?.()
-    }
-    if (!wanted && floor !== null) {
-      stopInterval(floor)
-      floor = null
-    }
-  }
-
-  const watching = (place: string, only: string | null, lost?: () => void): FSWatcher | null => {
-    try {
-      const watch = watchPlace(place, (_event, name) => {
-        if (only === null || name === null || name === only) lookSoon()
-      })
-      watch.on('error', error => {
-        logForDebugging(`[phone-door] the watch on ${place} failed, so a change there is seen only at the next look: ${errorMessage(error)}`, { level: 'warn' })
-        watch.close()
-        lost?.()
-      })
-      watch.unref()
-      return watch
-    } catch (error) {
-      logForDebugging(`[phone-door] ${place} could not be watched, so a change there is seen only at the next look: ${errorMessage(error)}`, { level: 'warn' })
-      return null
-    }
-  }
-
-  const watchingFolder = (folder: string, lost?: () => void): FSWatcher | null => (ensureDirInDaemonHome('the phone’s door', folder, dir) ? watching(folder, null, lost) : null)
-
-  const unattended = (): void => {
-    attendedNow = false
-    for (const watch of attendedWatches.splice(0)) watch.close()
-    keepFloor()
-  }
-
   return {
     frame: frameOf,
     place: chat => sent.get(chatIdOf(chat))?.place ?? null,
     workspaceOf(folder) {
-      const workspace = [...sent.values()].find(chat => folderIdOf(chat.place.workspace) === folder)?.place.workspace
-      return workspace === undefined ? null : { profile, workspace }
+      const chat = [...sent.values()].find(listed => folderIdOf(listed.name.profile, listed.place.workspace) === folder)
+      return chat === undefined ? null : { profile: chat.name.profile, workspace: chat.place.workspace }
     },
     onAsksRead: heard => void asksHeard.push(heard),
     onAsk: heard => void askHeard.push(heard),
@@ -368,27 +429,22 @@ export function doorDirectory(needs: DirectoryNeeds): DoorDirectory {
     },
     attended(phones) {
       if (!running) return
-      if (phones === 0) return unattended()
+      if (phones === 0) {
+        attendedNow = false
+        return keepWatches(needs.profiles())
+      }
       if (attendedNow) return
       attendedNow = true
-      attendedWatches = [watching(dir, basename(concourseWorkersPath(dir))), watchingFolder(sessionFactsDir(dir))].filter(watch => watch !== null)
-      keepFloor()
+      keepWatches(needs.profiles())
       look()
     },
     start() {
       running = true
-      asksWatch = watchingFolder(sessionAsksDir(dir), () => {
-        asksWatch = null
-        keepFloor()
-      })
-      keepFloor()
       settle()
     },
     stop() {
       running = false
-      unattended()
-      asksWatch?.close()
-      asksWatch = null
+      keepWatches([])
       if (soon !== null) stopTimeout(soon)
       soon = null
     },

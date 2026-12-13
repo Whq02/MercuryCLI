@@ -45,7 +45,7 @@ const ended = (n: number): void =>
 
 type Faces = Record<string, string>
 const aDoorOpened = (): { shown: () => Faces; closed: () => void } => {
-  const directory = doorDirectory({ profile: { id: 1, home: scratch, daemonDir: dir, rpc: undefined as never }, profileName: 'Proof', logins: () => [], tell: () => undefined })
+  const directory = doorDirectory({ profiles: () => [{ id: 1, name: 'Proof', home: scratch, daemonDir: dir, own: true, rpc: undefined as never }], folder: join(scratch, 'door'), logins: () => [], tell: () => undefined })
   directory.start()
   return {
     shown: () => {

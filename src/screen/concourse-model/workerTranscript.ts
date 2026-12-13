@@ -5,8 +5,8 @@ import { join } from 'node:path'
 import { historyHead, historyLines, sealedExtents, historyIndex } from '../../sessions/transcripts/historyParts.js'
 import { getProjectDir } from '../../sessions/transcripts/paths.js'
 
-export function workerTranscriptPath(rec: { sessionId: string; workspaceId: string }): string {
-  return join(getProjectDir(rec.workspaceId), `${rec.sessionId}.jsonl`)
+export function workerTranscriptPath(rec: { sessionId: string; workspaceId: string }, home?: string): string {
+  return join(getProjectDir(rec.workspaceId, home), `${rec.sessionId}.jsonl`)
 }
 
 export interface TranscriptCursor {

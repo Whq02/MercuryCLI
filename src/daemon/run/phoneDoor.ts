@@ -8,7 +8,7 @@ import { getMercuryHome } from '../../platform/environment/envUtils.js'
 import { errorMessage } from '../../platform/errors/errors.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { expandPath } from '../../platform/files/path.js'
-import { currentProfileId, familyHomes, listProfiles } from '../../platform/profiles/profiles.js'
+import { currentProfileId, familyHomes } from '../../platform/profiles/profiles.js'
 import { subscribeStorageFile } from '../../sessions/transcripts/fileWatch.js'
 import { sanitizeLabel } from '../../screen/concourse-model/olderChats.js'
 import { serviceChildNamed } from '../../tools/engines/project-services/serviceManager.js'
@@ -27,12 +27,12 @@ import { chatTitleOf } from '../phone-door/directory.ts'
 import { leftBehindBy, openPhoneDoor, type PhoneDoor } from '../phone-door/door.ts'
 import { fenceOf } from '../phone-door/fence.ts'
 import { type HoldSeen, phoneHolds } from '../phone-door/hold.ts'
-import { loginsOfThisHome } from '../phone-door/logins.ts'
+import { loginsOf } from '../phone-door/logins.ts'
 import { otherEndIsNamedHere, STAYS_CLOSED_HERE } from '../phone-door/otherEnd.ts'
 import { doorPortOf, listensAt, phoneSettings } from '../phone-door/place.ts'
 import { type DoorHost, type DoorRecord, doorRecordPath, familyDoorFolder, familyDoorLock, readDoorRecord, recoverApp, servedAppIn, takeApp, writeDoorRecord } from '../phone-door/record.ts'
 import type { ChatName, DoorEnd, PhoneLine, PhoneStart, ServedProfile } from '../phone-door/seam.ts'
-import { inTurns } from '../phone-door/turns.ts'
+import { aimedAt, inTurns } from '../phone-door/turns.ts'
 import { thePhoneLetGo, type PhoneLetGo, type Stopped } from './owner.js'
 import type { DaemonRunState } from './state.js'
 
@@ -86,12 +86,6 @@ function whose(host: DoorHost): string {
 
 const keptElsewhere = (host: DoorHost): PhoneDoorAnswer => ({ refused: `The phone’s door is kept by ${whose(host)} now: type /phone again.`, elsewhere: host })
 
-function profileName(id: number): string {
-  const listed = listProfiles()
-  const named = 'profiles' in listed ? listed.profiles.find(profile => profile.id === id)?.name : undefined
-  return named ?? (id === 1 ? 'mercury' : `mercury${id}`)
-}
-
 export function phoneDoorOf(state: DaemonRunState, shutdown: (signal: string) => void): PhoneDoorHost {
   return (state.phoneDoor ??= phoneDoorHost(state, (why, sessions) => thePhoneLetGo(state, { shutdown }, why, sessions)))
 }
@@ -99,7 +93,14 @@ export function phoneDoorOf(state: DaemonRunState, shutdown: (signal: string) =>
 function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions: readonly string[]) => Promise<Stopped>): PhoneDoorHost {
   const folder = familyDoorFolder()
   const keeper: DoorHost = { home: getMercuryHome(), pid: process.pid, sock: ownControlSockPath() }
-  const profile: ServedProfile = { id: currentProfileId(), home: getMercuryHome(), daemonDir: daemonDir(), rpc: inTurns(daemonControlRpc, DOOR_CALLS_AT_ONCE) }
+  const own = currentProfileId()
+  const calls = inTurns(daemonControlRpc, DOOR_CALLS_AT_ONCE)
+  const served = (): readonly ServedProfile[] =>
+    familyHomes()
+      .map(({ id, home, name }): ServedProfile =>
+        id === own ? { id, name, home, daemonDir: daemonDir(), own: true, rpc: calls } : { id, name, home, daemonDir: join(home, 'daemon'), own: false, rpc: aimedAt(calls, join(home, 'daemon')) },
+      )
+      .sort((one, other) => one.id - other.id)
   const judge = fenceOf({
     runnerOf: pid => {
       const short = state.roster?.runnerOf(pid)
@@ -244,12 +245,12 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
     void resettle()
   })
 
-  const phoneLine = (chat: ChatName): PhoneLine => (chat.profile === profile.id ? holds.line(chat.session) : OF_ANOTHER_PROFILE)
+  const phoneLine = (chat: ChatName): PhoneLine => (chat.profile === own ? holds.line(chat.session) : OF_ANOTHER_PROFILE)
 
   const phoneStart = (): PhoneStart => {
     const begun = holds.begin()
     return chat => {
-      if (chat.profile === profile.id) begun(chat.session)
+      if (chat.profile === own) begun(chat.session)
     }
   }
 
@@ -312,7 +313,7 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
     const port = doorPortOf(record)
     try {
       if (!recoverApp(folder)) return { why: 'The phone app is incomplete. Type /phone on to copy it again.', portTaken: false }
-      door = await openPhoneDoor({ port, appDir: servedAppIn(folder), folder, id: record.id, judge, profile, profileName: profileName(profile.id), parts: [chatPart, awayPart], logins: loginsOfThisHome, phoneLine, phoneStart, paired: phonesPaired, lost })
+      door = await openPhoneDoor({ port, appDir: servedAppIn(folder), folder, id: record.id, judge, profiles: served, parts: [chatPart, awayPart], logins: loginsOf, phoneLine, phoneStart, paired: phonesPaired, lost })
       named({ host: keeper }, 'this daemon keeps the door')
       unheard = null
       return null

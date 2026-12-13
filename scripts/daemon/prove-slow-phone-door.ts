@@ -1016,8 +1016,7 @@ try {
       folder: join(lone, 'daemon', 'phone-door'),
       id: 'lone',
       judge: async () => ({ admit: true, admitted: { holders: [], unnamed: null } }),
-      profile: { id: 1, home: lone, daemonDir: join(lone, 'daemon'), rpc: (() => Promise.reject(new Error('no daemon'))) as never },
-      profileName: 'lone',
+      profiles: () => [{ id: 1, name: 'lone', home: lone, daemonDir: join(lone, 'daemon'), own: true, rpc: (() => Promise.reject(new Error('no daemon'))) as never }],
       parts: [
         door => {
           pairPhones(door, 443, () => now)
@@ -1102,8 +1101,7 @@ try {
       folder: join(litDaemon, 'phone-door'),
       id: 'lit',
       judge: async () => ({ admit: true, admitted: { holders: [], unnamed: null } }),
-      profile: { id: 1, home: lit, daemonDir: litDaemon, rpc: (() => Promise.reject(new Error('no daemon'))) as never },
-      profileName: 'lit',
+      profiles: () => [{ id: 1, name: 'lit', home: lit, daemonDir: litDaemon, own: true, rpc: (() => Promise.reject(new Error('no daemon'))) as never }],
       parts: [],
       logins: () => {
         loginsRead += 1

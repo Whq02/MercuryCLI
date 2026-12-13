@@ -10,6 +10,7 @@ import { providerDisplayName } from '../../models/roads/routeLaw.js'
 import { readModelListFacts } from '../../models/roads/typedModelIds.js'
 import { isClaudeAISubscriber } from '../../models/sign-in/credentials/auth.js'
 import { refreshSignInReads } from '../session-seat/signInView.js'
+import type { ServedProfile } from './seam.ts'
 import type { Chat, Login, LoginId, Offered } from './wire/directory.ts'
 
 type Known = { readonly id: string; readonly name?: string }
@@ -41,7 +42,11 @@ export function withLocalModelsInUse(logins: readonly Login[], chats: readonly P
   return known === undefined ? [...logins, local] : logins.map(login => (login === known ? local : login))
 }
 
-export function loginsOfThisHome(): Login[] {
+export function loginsOf(profile: Pick<ServedProfile, 'own'>): readonly Login[] {
+  return profile.own ? loginsOfThisHome() : []
+}
+
+function loginsOfThisHome(): Login[] {
   refreshSignInReads()
   const read = listsRead()
   const described = new Map(buildProviderSnapshot().providers.map(provider => [provider.id as string, provider.description] as const))

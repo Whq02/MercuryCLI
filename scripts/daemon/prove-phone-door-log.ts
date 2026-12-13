@@ -248,7 +248,7 @@ try {
     const reply = replies.shift() ?? { ok: false, code: 'ENOCONN', error: 'no reply was scripted' }
     return reply instanceof Error ? Promise.reject(reply) : Promise.resolve(reply)
   }
-  const profile: ServedProfile = { id: 1, home: scratch, daemonDir, rpc: ((request: Record<string, unknown>) => (sent.push(request), answered())) as unknown as ServedProfile['rpc'] }
+  const profile: ServedProfile = { id: 1, name: 'Proof', home: scratch, daemonDir, own: true, rpc: ((request: Record<string, unknown>) => (sent.push(request), answered())) as unknown as ServedProfile['rpc'] }
   const linesFile = join(scratch, 'door', 'chat', 'lines.jsonl')
   const lines = openLines(linesFile)
   const JOINED = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'

@@ -54,3 +54,7 @@ export function inTurns(rpc: ProfileRpc, atOnce: number): ProfileRpc {
 
   return inItsChatsTurn as ProfileRpc
 }
+
+export function aimedAt(rpc: ProfileRpc, daemonDir: string): ProfileRpc {
+  return ((req: DaemonRpcRequest, opts?: Asked) => rpc(req, { ...opts, daemonDir })) as ProfileRpc
+}

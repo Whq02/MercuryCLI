@@ -20,7 +20,7 @@ import type { ThinkingConfig } from '../../models/effort/thinking.js'
 
 export const MAX_TRANSCRIPT_READ_BYTES: number = 50 * 1024 * 1024
 
-export const getProjectDir = (projectDir: string): string => resolveProjectDir(projectDir)
+export const getProjectDir = (projectDir: string, home?: string): string => resolveProjectDir(projectDir, home)
 
 export function getProjectsDir(): string {
   return join(getMercuryHome(), 'projects')

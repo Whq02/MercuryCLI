@@ -279,8 +279,8 @@ export function capSanitizedName(sanitized: string, original: string): string {
   return `${sanitized.slice(0, MAX_SANITIZED_LENGTH)}-${hash.toString(36)}`
 }
 
-export function getProjectsDir(): string {
-  return join(getMercuryHome(), 'projects')
+export function getProjectsDir(home: string = getMercuryHome()): string {
+  return join(home, 'projects')
 }
 
 export function shortProjectHash(canonical: string): string {
@@ -318,8 +318,8 @@ const storeSpellingRules: StoreSpellingRules = {
 
 const reportedStoreReadFailures = new Set<string>()
 
-export function getProjectDir(projectDir: string): string {
-  const projects = getProjectsDir()
+export function getProjectDir(projectDir: string, home?: string): string {
+  const projects = getProjectsDir(home)
   const spelled = `${projects}\0${projectDir}`
   const memoised = projectDirMemo.get(spelled)
   if (memoised !== undefined) return memoised

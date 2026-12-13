@@ -60,8 +60,10 @@ export type ProfileRpc = typeof daemonControlRpc
 
 export type ServedProfile = {
   readonly id: number
+  readonly name: string
   readonly home: string
   readonly daemonDir: string
+  readonly own: boolean
   readonly rpc: ProfileRpc
 }
 
