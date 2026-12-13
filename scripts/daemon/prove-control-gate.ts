@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 import { spawn } from 'node:child_process'
+import { createHash, randomUUID } from 'node:crypto'
 import { mkdirSync, mkdtempSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -43,6 +44,24 @@ try {
     const leakedActions = OPERATOR_ACTIONS.filter((_, at) => !refusedAsInside(insideActions[at]!))
     check(`a child of a recorded session is refused every one of the ${OPERATOR_ACTIONS.length} operator session-control actions`, leakedActions.length === 0, leakedActions.map(action => `${action}: ${JSON.stringify(insideActions[OPERATOR_ACTIONS.indexOf(action)])}`).join(' | '))
     check('the same child still reads: every keyholder op and action passes the gate, processSweep facts among them', insideReads.length === reads.length && insideReads.every(passedTheGate), JSON.stringify(insideReads))
+    const fromThePhone = 'phone:pocket-phone'
+    const theDoorsOpId = createHash('sha256').update(`pocket-phone\n${randomUUID()}`).digest('hex')
+    const phoneShaped = [
+      { op: 'sessionDispatch', clientMessageId: randomUUID(), prompt: 'A line in the phone’s own shape.', workspaceDir: '', targetSessionId: SESSION, by: `operator:${fromThePhone}`, sentAt: new Date().toISOString() },
+      { op: 'sessionDispatch', clientMessageId: randomUUID(), prompt: 'A chat in the phone’s own shape.', workspaceDir: plain.cwd, by: `operator:${fromThePhone}`, sentAt: new Date().toISOString() },
+      { op: 'concourseWithdraw', clientMessageId: randomUUID() },
+      { op: 'sessionControl', action: 'withdraw-send', sessionId: SESSION, by: fromThePhone, clientMessageId: randomUUID() },
+      { op: 'sessionControl', action: 'interrupt', sessionId: SESSION, by: fromThePhone, turnId: randomUUID(), clientOpId: theDoorsOpId },
+      { op: 'sessionControl', action: 'answer-permission', sessionId: SESSION, by: fromThePhone, requestId: randomUUID(), allow: false, answer: { outcome: 'deny' }, clientOpId: theDoorsOpId },
+      { op: 'sessionControl', action: 'set-model', sessionId: SESSION, by: fromThePhone, model: 'claude-haiku-4-5', clientOpId: theDoorsOpId },
+      { op: 'sessionControl', action: 'archive-idle', sessionId: SESSION, by: fromThePhone, clientOpId: theDoorsOpId },
+    ].map(frame => ({ ...frame, proto: 21, auth: plain!.key }))
+    const asThePhone = askFromChild(plain.sock, phoneShaped)
+    check(
+      `a child of a recorded session that sends the ${phoneShaped.length} frames the phone’s door sends, each with the phone’s own by and ids, is refused every one of them: who a frame says sent it grants nothing`,
+      asThePhone.length === phoneShaped.length && asThePhone.every(refusedAsInside),
+      JSON.stringify(asThePhone),
+    )
 
     unlinkSync(join(plain.home, 'sessions', `${process.pid}.json`))
     const gate = plain

@@ -27,6 +27,7 @@ import { chatTitleOf } from '../phone-door/directory.ts'
 import { leftBehindBy, openPhoneDoor, type PhoneDoor } from '../phone-door/door.ts'
 import { fenceOf } from '../phone-door/fence.ts'
 import { type HoldSeen, phoneHolds } from '../phone-door/hold.ts'
+import type { KeeperEpoch } from '../phone-door/keeperDispatch.js'
 import { type PortKeeper, stillOpenWords, whoKeepsThePort } from '../phone-door/keeper.ts'
 import { keepLoginsOfThisHome, loginsOf } from '../phone-door/logins.ts'
 import { doorPortOf, listensAt, phoneSettings } from '../phone-door/place.ts'
@@ -51,6 +52,7 @@ export interface PhoneDoorHost {
   ask(request: PhoneDoorAsk): Promise<PhoneDoorAnswer>
   follow(): Promise<void>
   standby(): Promise<void>
+  siblingLine(session: string, keeper: KeeperEpoch): PhoneLine
   keepsTheDaemon(): boolean
   end(): Promise<void>
 }
@@ -82,7 +84,7 @@ function lackOf(reach: Reach | undefined, why: string | undefined): PhoneReachLa
 
 type Unopened = { readonly why: string; readonly portTaken: boolean }
 
-const OF_ANOTHER_PROFILE: PhoneLine = { taken: () => undefined, dropped: () => undefined }
+const NO_LOCAL_HOLD: PhoneLine = { taken: () => undefined, dropped: () => undefined }
 
 function whose(host: DoorHost): string {
   const id = familyHomes().find(member => member.home === host.home)?.id
@@ -281,7 +283,7 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
     void resettle()
   })
 
-  const phoneLine = (chat: ChatName): PhoneLine => (chat.profile === own ? holds.line(chat.session) : OF_ANOTHER_PROFILE)
+  const phoneLine = (chat: ChatName): PhoneLine => (chat.profile === own ? holds.line(chat.session) : NO_LOCAL_HOLD)
 
   const phoneStart = (): PhoneStart => {
     const begun = holds.begin()
@@ -399,7 +401,7 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
       if (!recoverApp(folder)) return { why: 'The phone app is incomplete. Type /phone on to copy it again.', portTaken: false }
       door = await openPhoneDoor({ port, appDir: servedAppIn(folder), folder, id: record.id, revs: familyRevs(held), judge, profiles: served, parts: [chatPart, awayPart], logins: loginsOf, phoneLine, phoneStart, paired: phonesPaired, lost, onLook: () => void resettle() })
       named(held, { host: keeper }, 'this daemon keeps the door')
-      tellTheFamily()
+      if (record.on) tellTheFamily()
       unheard = null
       return null
     } catch (error) {
@@ -644,6 +646,7 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
       return { door: { state: 'closed', unreachable, ...(leftBehind.length > 0 ? { leftBehind } : {}) } }
     }
     writeDoorRecord(held, { on: true })
+    if (!record.on) tellTheFamily()
     keepLoginsSoon()
     return { door: { ...openAt(door), reach: reach.address, answered: reach.answered === true, setUp: await door.setUpAddress() }, ...(typeof reach.reason === 'string' ? { result: reach.reason } : {}) }
   }
@@ -752,7 +755,16 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
     },
     follow,
     standby: () => (door === null || ended ? unclaim() : new Promise<void>(release => waiting.push(release))),
-    keepsTheDaemon: () => door !== null && paired > 0,
+    siblingLine(session, keeper) {
+      const now = knownRecord()
+      if (!servesThePlane() || !now?.on || now.host?.pid !== keeper.pid || now.id !== keeper.id || now.releases !== keeper.releases) return NO_LOCAL_HOLD
+      return holds.line(session, () => {
+        const current = knownRecord()
+        if (!current?.on || current.id !== keeper.id) return 'door-closed'
+        return current.releases === keeper.releases ? null : 'unpaired'
+      })
+    },
+    keepsTheDaemon: () => (door !== null && paired > 0) || holds.servingKeeper(),
     end: () => {
       ended = true
       rest()

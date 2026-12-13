@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import WebSocket from 'ws'
+import { predecessorSockPath } from '../../src/daemon/control/controlSocket.ts'
 import { pairPhones } from '../../src/daemon/phone-door/away/pairing.ts'
 import { openPhoneDoor } from '../../src/daemon/phone-door/door.ts'
 import { fenceOf, type Judged } from '../../src/daemon/phone-door/fence.ts'
@@ -19,7 +20,7 @@ import type { Chat, Directory, Login } from '../../src/daemon/phone-door/wire/di
 import { type MachineFrame, machineFrame, type PhoneFrame } from '../../src/daemon/phone-door/wire/frames.ts'
 import { pairing, PAIRING_PATH } from '../../src/daemon/phone-door/wire/pairing.ts'
 import { REACH_PATH, reach } from '../../src/daemon/phone-door/wire/reach.ts'
-import { wordsOf } from '../../src/daemon/phone-door/wire/session.ts'
+import { type Receipt, wordsOf } from '../../src/daemon/phone-door/wire/session.ts'
 import { faultText, readJson } from '../../src/daemon/phone-door/wire/shape.ts'
 import { skipProof } from '../lib/captureDriver.ts'
 import { writePhoneApp } from '../lib/doorPhone.ts'
@@ -37,6 +38,7 @@ const UNBOUNDED_REVS = { begin: () => ({ floor: 0, through: Number.MAX_SAFE_INTE
 const WAIT_MS = 30_000
 const FIRST_LINE = 'Read the home page and say what it holds.'
 const SECOND_LINE = 'Sum the week up in three lines.'
+const TO_THE_EARLIER_DAEMON = 'A-LINE-FOR-THE-CHAT-THE-EARLIER-DAEMON-HOLDS'
 const SERVE_ORIGIN = 'https://mac.tail.example'
 const CENSUS = join(import.meta.dir, '..', 'ui', 'fsCensusPreload.cjs')
 const CENSUS_WINDOW_MS = 10_000
@@ -830,6 +832,7 @@ try {
       { kind: 'text', text: 'done', whenBody: 'KNOCKED' },
       ...chatTurns(talk, free),
       { kind: 'tool_use', name: 'Write', input: { file_path: join(notes, 'asked-before-the-takeover.txt'), content: 'never\n' }, whenSaid: 'ASK-BEFORE-THE-TAKEOVER' },
+      { kind: 'text', text: 'ok', whenSaid: TO_THE_EARLIER_DAEMON },
       { kind: 'tool_use', name: 'Write', input: { file_path: join(unattendedWork, 'asked-with-nobody-there.txt'), content: 'never\n' }, whenSaid: 'ASK-WITH-NOBODY-THERE' },
       { kind: 'text', text: 'DENIED-AND-WENT-ON', whenBody: 'asked-with-nobody-there.txt' },
       { kind: 'tool_use', name: 'Write', input: { file_path: join(youngWork, 'asked-too-early.txt'), content: 'never\n' }, whenBody: 'ASK-TOO-EARLY' },
@@ -1900,6 +1903,9 @@ try {
   const heldBefore = await untilAsync(() => recordIn(home, rec => rec.sessionId === linedSession)?.phoneHold?.pid === earlier && asksIn(home, linedSession).length === 1, WAIT_MS, 50)
   check('a line the phone says before the takeover is held by the daemon that hosts its session, with its ask standing', heldBefore, JSON.stringify({ record: recordIn(home, rec => rec.sessionId === linedSession), asks: asksIn(home, linedSession).length }))
   const log = openSync(join(root, 'successor.log'), 'a')
+  const windowOfTheSuccessor = join(home, 'sessions', `${process.pid}.json`)
+  mkdirSync(join(home, 'sessions'), { recursive: true })
+  writeFileSync(windowOfTheSuccessor, JSON.stringify({ pid: process.pid, sessionId: randomUUID(), cwd: root, startedAt: Date.now(), kind: 'interactive' }), { mode: 0o600 })
   const successor = spawn(NODE, [nextBuild(root, DIST), 'daemon', 'run', daemon.cwd], { cwd: daemon.cwd, env: { ...daemon.env, MERCURY_DAEMON_HANDOVER_FROM: String(earlier) }, stdio: ['ignore', log, log], detached: true })
   successor.unref()
   const took = await untilAsync(() => plane().pid === successor.pid, WAIT_MS, 50)
@@ -1908,11 +1914,38 @@ try {
   check('the phone that was connected to the earlier daemon’s door is hung up', dropped.code !== 0, JSON.stringify(dropped))
   const handed = await untilAsync(async () => (await door('state')).door?.state === 'open', WAIT_MS, 100)
   check('the daemon that serves the plane holds the door within moments, while the earlier one still lives with its sessions', handed && alive(earlier), JSON.stringify({ state: await door('state'), earlierAlive: alive(earlier), log: readFileSync(join(root, 'successor.log'), 'utf8').slice(-600) }))
-  const stray = await verb({ op: 'phone-door', do: 'open', agreed: true }, `${plane().controlSock}.${earlier}`)
+  const stray = await verb({ op: 'phone-door', do: 'open', agreed: true }, predecessorSockPath(earlier, plane().controlSock))
   check('asked to open it, the earlier daemon says the door goes with the daemon that serves the home, and opens nothing', stray.ok === false && (stray.error ?? '').includes('the phone’s door goes with it') && (await door('state')).door?.state === 'open', JSON.stringify(stray))
   const third = phone(origin)
   third.say(hello('life-3'))
   check('a phone is welcomed there in the epoch it knew', (await third.heard('welcome'))?.epoch === welcome?.epoch)
+  const sessionsIn = (): number => {
+    try {
+      return Object.keys((JSON.parse(readFileSync(join(home, 'daemon', 'concourse-workers.json'), 'utf8')) as { workers: Record<string, unknown> }).workers).length
+    } catch {
+      return -1
+    }
+  }
+  const sessionsBefore = sessionsIn()
+  const earlierLineId = randomUUID()
+  const toTheEarlier = { kind: 'say', op: earlierLineId, chat: lined?.id, prompt: { type: 'prompt', id: earlierLineId, content: TO_THE_EARLIER_DAEMON, sent_at: new Date().toISOString(), origin: { kind: 'phone', device: 'proof-phone' } } }
+  if (lined !== undefined) third.say(toTheEarlier)
+  const toldFirst = lined === undefined ? undefined : await third.heard('receipt', frame => frame.op === toTheEarlier.op)
+  if (lined !== undefined && toldFirst === undefined) {
+    third.say(toTheEarlier)
+    await third.heard('receipt', frame => frame.op === toTheEarlier.op)
+  }
+  const receiptsForTheEarlier = (): Receipt[] => third.frames.flatMap(frame => (frame.kind === 'receipt' && frame.op === toTheEarlier.op ? [frame.receipt] : []))
+  const tookTheLine = (receipt: Receipt): boolean => receipt.to === 'say' && (receipt.result.accepted || receipt.result.reason === 'duplicate')
+  const copiesThere = (): number => transcriptIn(home, linedSession).split(TO_THE_EARLIER_DAEMON).length - 1
+  await untilAsync(() => copiesThere() > 0, receiptsForTheEarlier().some(tookTheLine) ? WAIT_MS : 0, 50)
+  const truthful = (receipt: Receipt): boolean => (tookTheLine(receipt) ? copiesThere() === 1 : receipt.to === 'not_delivered' && copiesThere() === 0)
+  check(
+    'while the window that started the newer daemon is open, a line the phone says through that daemon to the chat the earlier daemon of another build still holds is answered truly, sent again under the same op and id only when no receipt came: each receipt says taken while the line is in that chat once, or not delivered while it is in no chat, and no other session is begun',
+    lined !== undefined && receiptsForTheEarlier().length >= 1 && receiptsForTheEarlier().length <= (toldFirst === undefined ? 2 : 1) && receiptsForTheEarlier().every(truthful) && sessionsIn() === sessionsBefore,
+    JSON.stringify({ receipts: receiptsForTheEarlier(), sentAgain: toldFirst === undefined, copies: copiesThere(), sessions: [sessionsBefore, sessionsIn()] }),
+  )
+  unlinkSync(windowOfTheSuccessor)
   const off = await door('close')
   check('/phone off, typed where the plane is, closes it for good: the phone is hung up and nothing listens', off.door?.state === 'closed' && (await third.closed()).code !== 0 && !(await listens(port)) && alive(earlier), JSON.stringify({ off, listens: await listens(port) }))
   const letGoThere = await untilAsync(() => {
@@ -1932,7 +1965,7 @@ try {
   check('and opens the door by itself, because the door is still on', backOpen, back ? JSON.stringify(await door('state')) : 'the earlier daemon did not take the plane back')
 
   console.log('§11 on is remembered; a phone unpaired is cut; off closes')
-  await stopGateDaemon({ ...daemon, sock: back ? plane().controlSock : `${daemon.sock}.${earlier}` })
+  await stopGateDaemon({ ...daemon, sock: back ? plane().controlSock : predecessorSockPath(earlier!, daemon.sock) })
   daemon = undefined
   check('that daemon gone, the port is closed', (await untilAsync(async () => !alive(earlier!) && !(await listens(port)), WAIT_MS, 50)))
   earlier = undefined
@@ -2170,7 +2203,7 @@ try {
   for (const made of phones) made.hangUp()
   if (daemon !== undefined) {
     const sock = existsSync(join(home, 'daemon', 'daemon.json')) ? (JSON.parse(readFileSync(join(home, 'daemon', 'daemon.json'), 'utf8')) as { controlSock: string }).controlSock : daemon.sock
-    if (earlier !== undefined) await ask(`${sock}.${earlier}`, { op: 'shutdown', proto: PROTO, auth: daemon.key })
+    if (earlier !== undefined) await ask(predecessorSockPath(earlier, sock), { op: 'shutdown', proto: PROTO, auth: daemon.key })
     await stopGateDaemon({ ...daemon, sock })
   }
   for (const idle of idlers) await stopGateDaemon(idle)

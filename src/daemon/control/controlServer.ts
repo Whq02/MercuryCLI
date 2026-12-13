@@ -40,6 +40,7 @@ import { serviceChildNamed } from '../../tools/engines/project-services/serviceM
 import { gateControlRequest, isServedOp, sessionOfProcess, stampedReport, type GateNeeds } from './controlGate.js'
 import type { PeerRead } from '../../platform/processes/peerProcess.js'
 import { peerDoor } from '../../platform/processes/peerDoor.js'
+import type { KeeperEpoch } from '../phone-door/keeperDispatch.js'
 import type { PhoneDoorAnswer, PhoneDoorAsk } from '../run/phoneDoor.js'
 import { isProcessAlive } from './ownerWatch.js'
 import { clientPresenceKindOf, noteClientPresence } from './clientPresence.js'
@@ -141,7 +142,7 @@ export interface ControlServerDeps {
     origin?: OutsideReportOrigin | ScreenCommandOrigin
     by?: string
     kitPreset?: string
-  }) => Promise<{
+  }, phone?: KeeperEpoch) => Promise<{
     ok: boolean
     clientMessageId: string
     state: string
@@ -597,6 +598,7 @@ async function routeControlRequest(
   }
 
   const gateNeeds: GateNeeds = {
+    startedAt: deps.startedAt,
     controlKey: deps.controlKey,
     runnerOf: pid => {
       const short = deps.roster.runnerOf(pid)
@@ -725,7 +727,7 @@ async function routeControlRequest(
     case SESSION_VERBS.sendWords.daemon.op: {
       const read = readSessionDispatch(deps, sock, raw)
       if (read === undefined) return
-      return await answerSessionDispatch(deps as DepsWith<'concourseDispatch'>, sock, raw, requestedOp, read)
+      return await answerSessionDispatch(deps as DepsWith<'concourseDispatch'>, sock, raw, requestedOp, read, verdict.phone)
     }
 
     case SESSION_VERBS.sessionControl.daemon.op: {
@@ -1104,7 +1106,7 @@ function readSessionDispatch(deps: ControlServerDeps, sock: net.Socket, raw: Con
   return { clientMessageId, prompt, workspaceDir, targetSessionId, isolation, named } as const
 }
 
-async function answerSessionDispatch(deps: DepsWith<'concourseDispatch'>, sock: net.Socket, raw: ControlRequestRaw, requestedOp: string | undefined, { clientMessageId, prompt, workspaceDir, targetSessionId, isolation, named }: Exclude<ReturnType<typeof readSessionDispatch>, void>): Promise<void> {
+async function answerSessionDispatch(deps: DepsWith<'concourseDispatch'>, sock: net.Socket, raw: ControlRequestRaw, requestedOp: string | undefined, { clientMessageId, prompt, workspaceDir, targetSessionId, isolation, named }: Exclude<ReturnType<typeof readSessionDispatch>, void>, phone?: KeeperEpoch): Promise<void> {
   const attempt = await deps.concourseDispatch({
     clientMessageId,
     prompt,
@@ -1127,7 +1129,7 @@ async function answerSessionDispatch(deps: DepsWith<'concourseDispatch'>, sock: 
     ...(Array.isArray(raw.content) && raw.content.length > 0 ? { content: raw.content } : {}),
     ...(typeof raw.sentAt === 'string' && Number.isFinite(Date.parse(raw.sentAt)) ? { sentAt: raw.sentAt } : {}),
     ...(typeof raw.kitPreset === 'string' && raw.kitPreset !== '' ? { kitPreset: raw.kitPreset } : {}),
-  })
+  }, phone)
   const r = await (attempt.confirmation ?? attempt)
   if (!r.ok) {
     return answer(sock, {

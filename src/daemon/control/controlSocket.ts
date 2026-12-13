@@ -43,17 +43,21 @@ declare const MACRO: { VERSION: string }
 export { daemonDir, daemonStatePath, readDaemonState, type DaemonState }
 
 const SUN_PATH_SAFE_MAX = 100
-export function controlSockPath(hostPlatform: string = platform()): string {
+function controlPathIn(dir: string, hostPlatform: string): string {
   if (hostPlatform === 'win32') {
-    const dir = daemonDir()
-    mkdirSync(dir, { recursive: true })
     const h = createHash('sha1').update(directoryIdentity(dir).key).digest('hex').slice(0, 12)
     return `\\\\.\\pipe\\hermes-daemon-${h}`
   }
-  const preferred = join(daemonDir(), 'control.sock')
+  const preferred = join(dir, 'control.sock')
   if (Buffer.byteLength(preferred, 'utf8') <= SUN_PATH_SAFE_MAX) return preferred
-  const h = createHash('sha1').update(daemonDir()).digest('hex').slice(0, 12)
+  const h = createHash('sha1').update(dir).digest('hex').slice(0, 12)
   return join(tmpdir(), `hermes-daemon-${h}.sock`)
+}
+
+export function controlSockPath(hostPlatform: string = platform()): string {
+  const dir = daemonDir()
+  if (hostPlatform === 'win32') mkdirSync(dir, { recursive: true })
+  return controlPathIn(dir, hostPlatform)
 }
 
 const PLANE_HOME_HASH = /^hermes-daemon-([0-9a-f]+)\.sock$/
@@ -69,8 +73,8 @@ export function predecessorSockPath(pid: number, plane: string = controlSockPath
   return join(dirname(plane), hash === null ? `${pid}.sock` : `${hash}.${pid}.sock`)
 }
 
-function daemonSockPath(pid: number): string {
-  return localIpcDoorKind() === 'named-pipe' ? controlSockPath() : predecessorSockPath(pid)
+function daemonSockPath(pid: number, plane: string = controlSockPath()): string {
+  return localIpcDoorKind() === 'named-pipe' ? plane : predecessorSockPath(pid, plane)
 }
 
 export function ownControlSockPath(): string {
@@ -463,6 +467,15 @@ function speakProtoGap(req: DaemonRpcRequest, reply: DaemonReply): DaemonReply {
   if (negotiated !== null && negotiated.proto >= needs) return reply
   const verb = action !== undefined ? `${req.op} ${action}` : req.op
   return { ...reply, error: olderDaemonRefusalLine(verb, needs, negotiated), refusal: 'daemon-older' }
+}
+
+export async function confirmsDaemonHost(dir: string, path: string, host: PeerProcess, state: DaemonState): Promise<boolean> {
+  const plane = controlPathIn(dir, platform())
+  if (state.pid !== host.pid || state.controlSock !== plane || path !== daemonSockPath(host.pid, plane)) return false
+  const op = SESSION_VERBS.hello.daemon.op
+  const reply = await rpcOnce({ op, proto: MERCURY_DAEMON_PROTO }, 2000, { path, host, probe: true })
+  return reply.ok === true && reply.op === op && reply.ready === true && reply.proto === state.proto && reply.proto >= SESSION_VERBS.phoneDoorStandby.daemon.bornAt &&
+    reply.pid === host.pid && reply.startedAt === state.startedAt && reply.buildTree === state.buildTree && reply.version === state.version
 }
 
 function daemonServes(timeoutMs: number, path: string | undefined): Promise<{ serves: boolean; working: number | null }> {

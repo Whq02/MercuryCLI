@@ -32,6 +32,28 @@ const A_LOOK_GROWS_AT_MOST_MS = 25
 const NOWHERE = 'http://127.0.0.1:1'
 const SAY_OK = 'Say ok.'
 const LINE_FOR_ANOTHER = 'THE-LINE-FOR-ANOTHER-PROFILE'
+const THROUGH_THE_KEEPER = 'A line the phone says to another profile while the keeper’s window is open.'
+const HEARD_THROUGH_THE_KEEPER = 'Heard through the keeper.'
+const BEGUN_THROUGH_THE_KEEPER = 'A chat the phone begins in another profile while the keeper’s window is open.'
+const ANSWERED_THROUGH_THE_KEEPER = 'Begun through the keeper.'
+const SAID_WHILE_COLD = 'A line the phone says to another profile while its daemon is down.'
+const HEARD_AFTER_COLD = 'Heard once its daemon was back.'
+const OWN_WHILE_THE_WINDOW_IS_OPEN = 'A line the phone says to the keeper’s own profile while its window is open.'
+const HEARD_IN_THE_KEEPER = 'Heard in the keeper’s own profile.'
+const SAY_OK_IN_THE_IDLE_FOLDER = 'Say ok in the folder that is idle next.'
+const OK_IN_THE_IDLE_FOLDER = 'Ok in the folder that is idle next.'
+const ASK_THROUGH_THE_KEEPER = 'Write a file the phone will refuse, while the keeper’s window is open.'
+const DENIED_THROUGH_THE_KEEPER = 'Not written, as the phone said.'
+const QUEUED_THROUGH_THE_KEEPER = 'A line the phone takes back before it runs.'
+const ASK_TO_INTERRUPT = 'Write a file while the phone stops this turn.'
+const HELD_THROUGH_THE_KEEPER = 'A chat the phone begins in a folder that is busy and has no git.'
+const NEEDS_GIT = 'two sessions here need git — say yes to the git offer and this one forks on its own'
+const BEGUN_WHILE_COLD = 'A chat the phone begins in another profile once its daemon is back.'
+const ANSWERED_AFTER_COLD = 'Begun once its daemon was back.'
+const ASK_ONCE_LET_GO = 'Write a file once the phone has let this chat go.'
+const DENIED_ONCE_LET_GO = 'Not written, with nobody there to ask.'
+const ASK_BEFORE_OFF = 'Write a file the phone has not answered when its door is turned off.'
+const WENT_ON_AFTER_OFF = 'Went on after the door was turned off.'
 const PHONE_COMMAND = join(import.meta.dir, '..', '..', 'src', 'commands', 'phone', 'phone.tsx')
 const KEEPER = join(import.meta.dir, '..', '..', 'src', 'daemon', 'phone-door', 'keeper.ts')
 const CODE = /Pairing code: ([0-9A-Z]{4}) ([0-9A-Z]{4}) ([0-9A-Z]{4})/
@@ -188,7 +210,23 @@ const strangers: ChildProcess[] = []
 const LINE_FOR = (id: number): string => `Line for profile ${id}.`
 const ANSWER_FOR = (id: number): string => `Answer for profile ${id}.`
 const fixture = await startFixtureApi(
-  [...[1, 2, 4].map(id => ({ kind: 'text' as const, text: ANSWER_FOR(id), whenSaid: LINE_FOR(id) })), ...Array.from({ length: 48 }, () => ({ kind: 'text' as const, text: 'ok' }))],
+  [
+    ...[1, 2, 4].map(id => ({ kind: 'text' as const, text: ANSWER_FOR(id), whenSaid: LINE_FOR(id) })),
+    { kind: 'text' as const, text: HEARD_THROUGH_THE_KEEPER, whenSaid: THROUGH_THE_KEEPER },
+    { kind: 'text' as const, text: ANSWERED_THROUGH_THE_KEEPER, whenBody: BEGUN_THROUGH_THE_KEEPER },
+    { kind: 'text' as const, text: HEARD_AFTER_COLD, whenSaid: SAID_WHILE_COLD },
+    { kind: 'text' as const, text: HEARD_IN_THE_KEEPER, whenSaid: OWN_WHILE_THE_WINDOW_IS_OPEN },
+    { kind: 'text' as const, text: OK_IN_THE_IDLE_FOLDER, whenBody: SAY_OK_IN_THE_IDLE_FOLDER },
+    { kind: 'tool_use' as const, name: 'Write', input: { file_path: join(scratch, 'written-through-the-keeper.txt'), content: 'never\n' }, whenSaid: ASK_THROUGH_THE_KEEPER },
+    { kind: 'text' as const, text: DENIED_THROUGH_THE_KEEPER, whenSaid: ASK_THROUGH_THE_KEEPER },
+    { kind: 'tool_use' as const, name: 'Write', input: { file_path: join(scratch, 'written-while-stopped.txt'), content: 'never\n' }, whenSaid: ASK_TO_INTERRUPT },
+    { kind: 'text' as const, text: ANSWERED_AFTER_COLD, whenBody: BEGUN_WHILE_COLD },
+    { kind: 'tool_use' as const, name: 'Write', input: { file_path: join(scratch, 'written-once-let-go.txt'), content: 'never\n' }, whenSaid: ASK_ONCE_LET_GO },
+    { kind: 'text' as const, text: DENIED_ONCE_LET_GO, whenSaid: ASK_ONCE_LET_GO },
+    { kind: 'tool_use' as const, name: 'Write', input: { file_path: join(scratch, 'written-before-off.txt'), content: 'never\n' }, whenSaid: ASK_BEFORE_OFF },
+    { kind: 'text' as const, text: WENT_ON_AFTER_OFF, whenSaid: ASK_BEFORE_OFF },
+    ...Array.from({ length: 48 }, () => ({ kind: 'text' as const, text: 'ok' })),
+  ],
   { jsonForNonStream: true },
 )
 
@@ -310,7 +348,13 @@ try {
     JSON.stringify({ fromTwo, fromFour, kept: kept(), asked: tailscale.asked() }),
   )
   const offersPath = join(homeOf(firstKeeper ?? 2), 'daemon', 'phone-logins.json')
-  const offersWritten = await untilAsync(async () => existsSync(offersPath), LOGINS_FOLLOW_WITHIN_MS, 25)
+  const standingOffer = join(homeOf(1), 'daemon', 'phone-logins.json')
+  const [offersWritten, stoodBy] = await Promise.all([offersPath, standingOffer].map(path => untilAsync(async () => existsSync(path), LOGINS_FOLLOW_WITHIN_MS, 25)))
+  check(
+    `profile 1, which no window asked to turn the door on, publishes its own offer within ${LOGINS_FOLLOW_WITHIN_MS} ms of the first opening${EVERY_DAEMON_DEAF ? ', even without a single record event' : ''}`,
+    firstKeeper !== 1 && stoodBy && (JSON.parse(readFileSync(standingOffer, 'utf8')) as Array<{ models: unknown[] }>).some(login => login.models.length > 0),
+    JSON.stringify({ firstKeeper, stoodBy, recordEvents: !EVERY_DAEMON_DEAF }),
+  )
   check(
     `within ${LOGINS_FOLLOW_WITHIN_MS} ms of the door turning on, the daemon that keeps it has written what its own profile offers a phone, so a daemon that takes the door a moment later says the same logins`,
     offersWritten && (JSON.parse(readFileSync(offersPath, 'utf8')) as Array<{ models: unknown[] }>).some(login => login.models.length > 0),
@@ -513,7 +557,7 @@ try {
     const path = (existsSync(projects) ? readdirSync(projects) : []).map(project => join(projects, project, `${sessions.get(id)}.jsonl`)).find(existsSync)
     return path === undefined ? '' : readFileSync(path, 'utf8')
   }
-  const reachesIt = await untilAsync(async () => transcriptOf(saying ?? 0).includes(LINE_FOR_ANOTHER), WAIT_MS, 25)
+  const reachesIt = await untilAsync(async () => phone.frames.some(frame => frame.kind === 'receipt' && frame.op === op) && transcriptOf(saying ?? 0).includes(LINE_FOR_ANOTHER), WAIT_MS, 25)
   const receipt = phone.frames.find(frame => frame.kind === 'receipt' && frame.op === op)
   check(
     `a line the phone says to a chat of another profile (profile ${saying}) is taken there: one receipt that it was accepted, and the line is in that chat’s transcript in that profile’s home`,
@@ -528,7 +572,297 @@ try {
     host !== undefined && facesWrittenElsewhere.length === 0 && [1, 2, 4].every(id => chatOfProfile(id)?.face !== undefined),
     JSON.stringify({ host, facesWrittenElsewhere }),
   )
+
+  console.log('§10b while the window that started the daemon keeping the door is open, a phone acts in another profile whose daemon has just started')
+  const settled = async (on: DoorPhone): Promise<void> => {
+    let seen = -1
+    await untilAsync(async () => {
+      const quiet = on.frames.length === seen
+      seen = on.frames.length
+      return quiet
+    }, WAIT_MS, 600)
+  }
+  const doorKeeper = host ?? 1
+  const other = reading ?? 0
+  const heardChat = chatOfProfile(other)
+  const holdersOf = (words: string): string[] =>
+    [1, 2, 4].flatMap(id => {
+      const projects = join(homeOf(id), 'projects')
+      return (existsSync(projects) ? readdirSync(projects, { withFileTypes: true }) : [])
+        .filter(entry => entry.isDirectory())
+        .flatMap(entry => readdirSync(join(projects, entry.name)).filter(name => name.endsWith('.jsonl') && readFileSync(join(projects, entry.name, name), 'utf8').includes(words)).map(name => `${id}:${name.slice(0, -'.jsonl'.length)}`))
+    })
+  const onlyIn = (words: string, id: number, session: string | undefined): boolean => JSON.stringify(holdersOf(words)) === JSON.stringify([`${id}:${session}`])
+  const idleFolder = join(rootOf(other), 'idle')
+  mkdirSync(idleFolder, { recursive: true })
+  const beforeTheRestart = daemons.get(other)
+  const idleBegun = beforeTheRestart === undefined ? undefined : await ask(beforeTheRestart.sock, { op: 'sessionDispatch', proto: 21, auth: beforeTheRestart.key, clientMessageId: randomUUID(), workspaceDir: idleFolder, prompt: SAY_OK_IN_THE_IDLE_FOLDER, by: 'operator' })
+  await untilAsync(async () => holdersOf(OK_IN_THE_IDLE_FOLDER).length > 0, WAIT_MS, 25)
+  const windowOfTheKeeper = join(homeOf(doorKeeper), 'sessions', `${process.pid}.json`)
+  writeFileSync(windowOfTheKeeper, JSON.stringify({ pid: process.pid, sessionId: randomUUID(), cwd: rootOf(doorKeeper), startedAt: Date.now(), kind: 'interactive' }), { mode: 0o600 })
+  await stop(other)
+  await start(other)
+  const sentFromThePhone = (id: string, words: string) => ({ type: 'prompt', id, content: words, sent_at: new Date().toISOString(), origin: { kind: 'phone', device: 'pocket-phone' } })
+  const aLine = (chat: string | undefined, words: string) => {
+    const id = randomUUID()
+    return { kind: 'say', op: id, chat, prompt: sentFromThePhone(id, words) }
+  }
+  const aStart = (folder: string | undefined, words: string) => {
+    const id = randomUUID()
+    return { kind: 'start', op: id, profile: String(other), folder, prompt: sentFromThePhone(id, words) }
+  }
+  const receiptsOf = (on: DoorPhone, op: string) => on.frames.flatMap(frame => (frame.kind === 'receipt' && frame.op === op ? [frame.receipt] : []))
+  const receiptOf = async (on: DoorPhone, op: string, count = 1) => {
+    await untilAsync(async () => receiptsOf(on, op).length >= count, WAIT_MS, 25)
+    return receiptsOf(on, op)[count - 1]
+  }
+  type Told = ReturnType<typeof receiptsOf>[number] | undefined
+  const accepted = (told: Told): boolean => told?.to === 'say' && told.result.accepted
+  const saidBefore = (told: Told): boolean => told?.to === 'say' && told.result.accepted === false && told.result.reason === 'duplicate'
+  const begunAs = (told: Told) => (told?.to === 'start' ? told.chat : undefined)
+  const entriesIn = (on: DoorPhone, chat: string | undefined) => on.entries().filter(frame => frame.chat === chat).map(frame => frame.entry)
+  const takenIn = (on: DoorPhone, chat: string | undefined, id: string): number => new Set(on.entries().filter(frame => frame.chat === chat && frame.entry.is === 'prompt' && frame.entry.prompt.id === id).map(frame => frame.n)).size
+  const answeredIn = (on: DoorPhone, chat: string | undefined, words: string): boolean => entriesIn(on, chat).some(entry => entry.is === 'row' && entry.row.type === 'text' && entry.row.text === words)
+  const askIn = (on: DoorPhone, chat: string | undefined) => entriesIn(on, chat).flatMap(entry => (entry.is === 'ask' ? [entry] : [])).at(-1)
+  const startedTurnsIn = (on: DoorPhone, chat: string | undefined): string[] => entriesIn(on, chat).flatMap(entry => (entry.is === 'row' && entry.row.type === 'turn' && entry.row.state === 'started' ? [entry.row.turn_id] : []))
+  const recordOf = (id: number, session: string | undefined) => {
+    try {
+      return Object.values((JSON.parse(readFileSync(join(homeOf(id), 'daemon', 'concourse-workers.json'), 'utf8')) as { workers: Record<string, { sessionId?: string; endedAt?: number; parkedAt?: number; phoneHold?: { pid: number; letGo?: string } }> }).workers).find(rec => rec.sessionId === session && rec.endedAt === undefined)
+    } catch {
+      return undefined
+    }
+  }
+  const asksStandingIn = (id: number, session: string | undefined): number => {
+    try {
+      return (JSON.parse(readFileSync(join(homeOf(id), 'daemon', 'session-asks', `${session}.json`), 'utf8')) as { asks: unknown[] }).asks.length
+    } catch {
+      return 0
+    }
+  }
+
+  const through = aLine(heardChat?.id, THROUGH_THE_KEEPER)
+  if (heardChat !== undefined) phone.say(through)
+  await untilAsync(async () => receiptsOf(phone, through.op).length > 0 && (!accepted(receiptsOf(phone, through.op)[0]) || answeredIn(phone, heardChat?.id, HEARD_THROUGH_THE_KEEPER)), WAIT_MS, 25)
+  await settled(phone)
+  const toldThrough = receiptsOf(phone, through.op)
+  check(
+    `while the window that started profile ${doorKeeper}’s daemon, which keeps the door, is open, the first line the phone says to profile ${other}’s chat after that profile’s daemon started again is delivered there: one receipt that it was accepted, the line taken in that chat once and in no other, and the chat’s answer reaches the phone`,
+    heardChat !== undefined && toldThrough.length === 1 && accepted(toldThrough[0]) && takenIn(phone, heardChat.id, through.prompt.id) === 1 && answeredIn(phone, heardChat.id, HEARD_THROUGH_THE_KEEPER) && onlyIn(THROUGH_THE_KEEPER, other, sessions.get(other)),
+    JSON.stringify({ doorKeeper, other, receipts: toldThrough, taken: takenIn(phone, heardChat?.id, through.prompt.id), holders: holdersOf(THROUGH_THE_KEEPER) }),
+  )
+  if (heardChat !== undefined) phone.say(through)
+  const toldAgain = heardChat === undefined ? undefined : await receiptOf(phone, through.op, 2)
+  await settled(phone)
+  check(
+    'the same line sent again under the same op and id, as the phone sends it again when no receipt came, is answered as said before and is taken no second time',
+    receiptsOf(phone, through.op).length === 2 && accepted(receiptsOf(phone, through.op)[0]) && saidBefore(toldAgain) && takenIn(phone, heardChat?.id, through.prompt.id) === 1 && onlyIn(THROUGH_THE_KEEPER, other, sessions.get(other)),
+    JSON.stringify({ receipts: receiptsOf(phone, through.op), taken: takenIn(phone, heardChat?.id, through.prompt.id), holders: holdersOf(THROUGH_THE_KEEPER) }),
+  )
+  const receiptFrames = phone.frames.filter(frame => frame.kind === 'receipt' && frame.op === through.op)
+  saveFrames({
+    'sibling-say': through,
+    'sibling-receipt': receiptFrames[0],
+    'sibling-prompt': phone.entries().find(frame => frame.chat === heardChat?.id && frame.entry.is === 'prompt' && frame.entry.prompt.id === through.prompt.id),
+    'sibling-reply': phone.entries().find(frame => frame.chat === heardChat?.id && frame.entry.is === 'row' && frame.entry.row.type === 'text' && frame.entry.row.text === HEARD_THROUGH_THE_KEEPER),
+    'sibling-retry': receiptFrames[1],
+  })
+
+  const switchOp = `keeper-${randomUUID()}`
+  if (heardChat !== undefined) phone.say({ kind: 'set_model', op: switchOp, chat: heardChat.id, model: 'claude-haiku-4-5' })
+  const toldSwitch = await receiptOf(phone, switchOp)
+  const switched = toldSwitch?.to === 'set_model' && (await untilAsync(async () => chatOfProfile(other)?.model === 'claude-haiku-4-5', WAIT_MS, 25))
+  check(
+    `the model the phone picks for profile ${other}’s chat is switched there: the receipt says set and the directory shows the chat on that model`,
+    toldSwitch?.to === 'set_model' && toldSwitch.result.model === 'claude-haiku-4-5' && switched,
+    JSON.stringify({ receipt: toldSwitch, model: chatOfProfile(other)?.model }),
+  )
+
+  const busyFolder = directoryNow()?.profiles.find(profile => profile.id === String(other))?.folders.find(folder => folder.chats.some(chat => chat.id === heardChat?.id))?.id
+  const held = aStart(busyFolder, HELD_THROUGH_THE_KEEPER)
+  if (busyFolder !== undefined) phone.say(held)
+  const toldHeld = await receiptOf(phone, held.op)
+  await settled(phone)
+  check(
+    `a chat the phone begins in profile ${other}’s folder while that folder is busy and has no git is held there and taken back: one receipt that it was not delivered, saying the folder needs git, and no session is begun with it`,
+    toldHeld?.to === 'not_delivered' && toldHeld.words === NEEDS_GIT && receiptsOf(phone, held.op).length === 1 && holdersOf(HELD_THROUGH_THE_KEEPER).length === 0,
+    JSON.stringify({ folder: busyFolder, receipts: receiptsOf(phone, held.op), holders: holdersOf(HELD_THROUGH_THE_KEEPER) }),
+  )
+
+  const idleFolderId = (): string | undefined => directoryNow()?.profiles.find(profile => profile.id === String(other))?.folders.find(folder => folder.chats.some(chat => chatNameOf(chat.id)?.session === idleBegun?.sessionId))?.id
+  await untilAsync(async () => idleFolderId() !== undefined, WAIT_MS, 25)
+  const begin = aStart(idleFolderId(), BEGUN_THROUGH_THE_KEEPER)
+  if (begin.folder !== undefined) phone.say(begin)
+  const begunChat = begunAs(await receiptOf(phone, begin.op))
+  if (begunChat !== undefined) {
+    phone.say({ kind: 'watch', chat: begunChat, after: 0 })
+    await untilAsync(async () => answeredIn(phone, begunChat, ANSWERED_THROUGH_THE_KEEPER), WAIT_MS, 25)
+  }
+  await settled(phone)
+  const begun = begunChat === undefined ? null : chatNameOf(begunChat)
+  check(
+    `a chat the phone begins in profile ${other}’s idle folder is begun there once: the receipt names a new chat of that profile, its first line is taken in it once and in no other chat, and its answer reaches the phone`,
+    begun?.profile === other && begun.session !== idleBegun?.sessionId && receiptsOf(phone, begin.op).length === 1 && takenIn(phone, begunChat, begin.prompt.id) === 1 && answeredIn(phone, begunChat, ANSWERED_THROUGH_THE_KEEPER) && onlyIn(BEGUN_THROUGH_THE_KEEPER, other, begun.session),
+    JSON.stringify({ folder: begin.folder, receipts: receiptsOf(phone, begin.op), begun, taken: takenIn(phone, begunChat, begin.prompt.id), holders: holdersOf(BEGUN_THROUGH_THE_KEEPER) }),
+  )
+  if (begin.folder !== undefined) phone.say(begin)
+  const toldBegunAgain = begin.folder === undefined ? undefined : await receiptOf(phone, begin.op, 2)
+  await settled(phone)
+  check(
+    'the same beginning sent again under the same op and id names the same chat, and no second chat is begun',
+    begunChat !== undefined && receiptsOf(phone, begin.op).length === 2 && begunAs(toldBegunAgain) === begunChat && takenIn(phone, begunChat, begin.prompt.id) === 1 && onlyIn(BEGUN_THROUGH_THE_KEEPER, other, begun?.session),
+    JSON.stringify({ receipts: receiptsOf(phone, begin.op), holders: holdersOf(BEGUN_THROUGH_THE_KEEPER) }),
+  )
+
+  const turnsBefore = startedTurnsIn(phone, begunChat).length
+  const toStop = aLine(begunChat, ASK_TO_INTERRUPT)
+  if (begunChat !== undefined) phone.say(toStop)
+  await untilAsync(async () => receiptsOf(phone, toStop.op).length > 0 && (!accepted(receiptsOf(phone, toStop.op)[0]) || askIn(phone, begunChat) !== undefined), begunChat === undefined ? 0 : WAIT_MS, 25)
+  const running = startedTurnsIn(phone, begunChat).length > turnsBefore ? startedTurnsIn(phone, begunChat).at(-1) : undefined
+  const stopOp = `keeper-${randomUUID()}`
+  if (running !== undefined) phone.say({ kind: 'interrupt', op: stopOp, chat: begunChat, turn: running })
+  const toldStop = running === undefined ? undefined : await receiptOf(phone, stopOp)
+  const interruptedTurnEnded = await untilAsync(async () => entriesIn(phone, begunChat).some(entry => entry.is === 'row' && entry.row.type === 'outcome' && entry.row.turn_id === running && entry.row.status === 'interrupted'), running === undefined ? 0 : WAIT_MS, 25)
+  check(
+    `the phone stops the turn at work in that new chat while its ask stands: the receipt says interrupted, the turn ends as interrupted, and nothing is written`,
+    accepted(receiptsOf(phone, toStop.op)[0]) && running !== undefined && toldStop?.to === 'interrupt' && toldStop.result.interrupted === true && interruptedTurnEnded && !existsSync(join(scratch, 'written-while-stopped.txt')),
+    JSON.stringify({ said: receiptsOf(phone, toStop.op), running, receipt: toldStop, interruptedTurnEnded }),
+  )
+
+  if (heardChat !== undefined) phone.say({ kind: 'watch', chat: heardChat.id, after: 0 })
+  const asking = aLine(heardChat?.id, ASK_THROUGH_THE_KEEPER)
+  if (heardChat !== undefined) phone.say(asking)
+  await untilAsync(async () => receiptsOf(phone, asking.op).length > 0 && (!accepted(receiptsOf(phone, asking.op)[0]) || askIn(phone, heardChat?.id) !== undefined), WAIT_MS, 25)
+  const standing = askIn(phone, heardChat?.id)
+  const queued = aLine(heardChat?.id, QUEUED_THROUGH_THE_KEEPER)
+  if (standing !== undefined) phone.say(queued)
+  const queuedSeen = (): boolean => entriesIn(phone, heardChat?.id).some(entry => entry.is === 'queued' && entry.prompt.id === queued.prompt.id)
+  await untilAsync(async () => receiptsOf(phone, queued.op).length > 0 && (!accepted(receiptsOf(phone, queued.op)[0]) || queuedSeen() || takenIn(phone, heardChat?.id, queued.prompt.id) > 0), standing === undefined ? 0 : WAIT_MS, 25)
+  const heldSession = sessions.get(other)
+  const heldWhileAsking = recordOf(other, heldSession)?.phoneHold
+  const asksWhileAsking = asksStandingIn(other, heldSession)
+  check(
+    `the ask the phone sees in profile ${other}’s chat, where no window is open, stands open for it: it asks to write the file the turn named, profile ${other}’s own daemon holds that chat for the phone, and a line the phone says meanwhile waits behind the ask`,
+    standing?.request.kind === 'tool' && standing.request.tool_name === 'Write' && standing.request.input.file_path === join(scratch, 'written-through-the-keeper.txt') && heldWhileAsking?.pid === pidOf(other) && heldWhileAsking.letGo === undefined && asksWhileAsking === 1 && queuedSeen(),
+    JSON.stringify({ ask: standing?.request ?? null, hold: heldWhileAsking ?? null, asks: asksWhileAsking, queued: queuedSeen(), taken: takenIn(phone, heardChat?.id, queued.prompt.id) }),
+  )
+  const takeBackOp = `keeper-${randomUUID()}`
+  if (heardChat !== undefined) phone.say({ kind: 'withdraw', op: takeBackOp, chat: heardChat.id, id: queued.prompt.id })
+  const toldTakeBack = await receiptOf(phone, takeBackOp)
+  await settled(phone)
+  check(
+    'the phone takes that waiting line back: the receipt says withdrawn with its words, and the line is never taken',
+    accepted(receiptsOf(phone, queued.op)[0]) && toldTakeBack?.to === 'withdraw' && toldTakeBack.result.withdrawn === true && toldTakeBack.result.text === QUEUED_THROUGH_THE_KEEPER && takenIn(phone, heardChat?.id, queued.prompt.id) === 0,
+    JSON.stringify({ asked: receiptsOf(phone, asking.op), said: receiptsOf(phone, queued.op), receipt: toldTakeBack, taken: takenIn(phone, heardChat?.id, queued.prompt.id) }),
+  )
+  const denyOp = `keeper-${randomUUID()}`
+  if (standing !== undefined) phone.say({ kind: 'answer', op: denyOp, chat: heardChat?.id, ask: standing.id, answer: { outcome: 'deny' } })
+  const toldDeny = standing === undefined ? undefined : await receiptOf(phone, denyOp)
+  const settledBy = () => entriesIn(phone, heardChat?.id).flatMap(entry => (entry.is === 'settled' && entry.ask === standing?.id ? [entry.by] : []))
+  await untilAsync(async () => settledBy().length > 0, toldDeny?.to === 'answer' ? WAIT_MS : 0, 25)
+  await settled(phone)
+  const byThisPhone = settledBy()[0]
+  check(
+    'the phone denies that ask: the answer is taken, the ask is settled once and by this phone, and nothing is written',
+    standing !== undefined && toldDeny?.to === 'answer' && toldDeny.taken === true && settledBy().length === 1 && byThisPhone?.kind === 'phone' && byThisPhone.device === 'pocket-phone' && !existsSync(join(scratch, 'written-through-the-keeper.txt')),
+    JSON.stringify({ asked: receiptsOf(phone, asking.op), receipt: toldDeny, settledBy: settledBy() }),
+  )
+  const letGoAtRest = await untilAsync(async () => {
+    const hold = recordOf(other, heldSession)?.phoneHold
+    return hold === undefined || hold.letGo !== undefined
+  }, WAIT_MS, 25)
+  const otherNow = daemons.get(other)
+  const askedOnceLetGo = otherNow === undefined || heldSession === undefined ? undefined : await ask(otherNow.sock, { op: 'sessionDispatch', proto: 21, auth: otherNow.key, clientMessageId: randomUUID(), workspaceDir: join(rootOf(other), 'work'), targetSessionId: heldSession, prompt: ASK_ONCE_LET_GO, by: 'operator' })
+  const deniedAtOnce = await untilAsync(async () => holdersOf(DENIED_ONCE_LET_GO).length > 0, askedOnceLetGo?.ok === true ? WAIT_MS : 0, 25)
+  check(
+    `once that chat rests, profile ${other}’s daemon lets it go as it lets go of any chat with nobody there: the phone’s hold on it ends, and an ask that a line from the computer raises there is denied at once, so nothing is written`,
+    letGoAtRest && askedOnceLetGo?.ok === true && deniedAtOnce && onlyIn(DENIED_ONCE_LET_GO, other, heldSession) && !existsSync(join(scratch, 'written-once-let-go.txt')),
+    JSON.stringify({ hold: recordOf(other, heldSession)?.phoneHold ?? null, asked: askedOnceLetGo ?? null, deniedAtOnce }),
+  )
+
+  const idleChat = chatsOf(directoryNow()).find(chat => chatNameOf(chat.id)?.session === idleBegun?.sessionId)?.id
+  const archiveOp = `keeper-${randomUUID()}`
+  if (idleChat !== undefined) phone.say({ kind: 'archive', op: archiveOp, chat: idleChat })
+  const toldArchive = idleChat === undefined ? undefined : await receiptOf(phone, archiveOp)
+  const archived = toldArchive?.to === 'archive' && (await untilAsync(async () => !chatsOf(directoryNow()).some(chat => chat.id === idleChat), WAIT_MS, 25))
+  check(
+    `the phone archives profile ${other}’s idle chat: the receipt names that chat, and it leaves the directory`,
+    idleChat !== undefined && toldArchive?.to === 'archive' && toldArchive.chat === idleChat && archived,
+    JSON.stringify({ chat: idleChat, receipt: toldArchive, archived }),
+  )
+
+  const ownChat = chatOfProfile(doorKeeper)
+  const own = aLine(ownChat?.id, OWN_WHILE_THE_WINDOW_IS_OPEN)
+  if (ownChat !== undefined) phone.say(own)
+  await untilAsync(async () => receiptsOf(phone, own.op).length > 0 && (!accepted(receiptsOf(phone, own.op)[0]) || holdersOf(HEARD_IN_THE_KEEPER).length > 0), WAIT_MS, 25)
+  check(
+    `a line the phone says meanwhile to the chat of profile ${doorKeeper}, whose daemon keeps the door, is taken there as before`,
+    ownChat !== undefined && receiptsOf(phone, own.op).length === 1 && accepted(receiptsOf(phone, own.op)[0]) && onlyIn(OWN_WHILE_THE_WINDOW_IS_OPEN, doorKeeper, sessions.get(doorKeeper)) && onlyIn(HEARD_IN_THE_KEEPER, doorKeeper, sessions.get(doorKeeper)),
+    JSON.stringify({ receipts: receiptsOf(phone, own.op), holders: holdersOf(OWN_WHILE_THE_WINDOW_IS_OPEN), answered: holdersOf(HEARD_IN_THE_KEEPER) }),
+  )
+
+  await stop(other)
+  const cold = aLine(heardChat?.id, SAID_WHILE_COLD)
+  if (heardChat !== undefined) phone.say(cold)
+  const coldStart = aStart(begin.folder, BEGUN_WHILE_COLD)
+  if (coldStart.folder !== undefined) phone.say(coldStart)
+  const toldCold = await receiptOf(phone, cold.op)
+  const toldColdStart = coldStart.folder === undefined ? undefined : await receiptOf(phone, coldStart.op)
+  const absentWhileCold = holdersOf(SAID_WHILE_COLD).length === 0 && holdersOf(BEGUN_WHILE_COLD).length === 0
+  const nameOfOther = directoryNow()?.profiles.find(profile => profile.id === String(other))?.name
   phone.hangUp()
+  await start(other)
+  const back = doorPhone(`http://127.0.0.1:${port}`, familyCookie, tailscale.address)
+  back.say({ kind: 'hello', wire: 1, device: 'pocket-phone', life: 'ten-b' })
+  const warm = aLine(heardChat?.id, SAID_WHILE_COLD)
+  const warmStart = aStart(begin.folder, BEGUN_WHILE_COLD)
+  if (heardChat !== undefined) {
+    back.say({ kind: 'watch', chat: heardChat.id, after: 0 })
+    back.say(warm)
+  }
+  if (warmStart.folder !== undefined) back.say(warmStart)
+  await untilAsync(async () => receiptsOf(back, warm.op).length > 0 && (!accepted(receiptsOf(back, warm.op)[0]) || answeredIn(back, heardChat?.id, HEARD_AFTER_COLD)), heardChat === undefined ? 0 : WAIT_MS, 25)
+  const warmBegun = warmStart.folder === undefined ? undefined : begunAs(await receiptOf(back, warmStart.op))
+  if (warmBegun !== undefined) {
+    back.say({ kind: 'watch', chat: warmBegun, after: 0 })
+    await untilAsync(async () => answeredIn(back, warmBegun, ANSWERED_AFTER_COLD), WAIT_MS, 25)
+  }
+  await settled(back)
+  const toldWarm = receiptsOf(back, warm.op)
+  check(
+    `while profile ${other}’s daemon is down, a line the phone says to its chat is answered truly, as not delivered because Mercury is not running for that profile, and is not taken; once that daemon has started again, the phone comes back with a new life and sends those words again as a new line, as the phone sends again after a line was not delivered: it is accepted and taken there once, and the line that was not delivered never is`,
+    toldCold?.to === 'not_delivered' && toldCold.words === `Mercury is not running for ${nameOfOther} on the computer, so the line was not delivered.` && absentWhileCold && toldWarm.length === 1 && accepted(toldWarm[0]) && takenIn(back, heardChat?.id, warm.prompt.id) === 1 && takenIn(back, heardChat?.id, cold.prompt.id) === 0 && answeredIn(back, heardChat?.id, HEARD_AFTER_COLD) && onlyIn(SAID_WHILE_COLD, other, sessions.get(other)),
+    JSON.stringify({ told: toldCold, nameOfOther, receipts: toldWarm, absentWhileCold, taken: [takenIn(back, heardChat?.id, cold.prompt.id), takenIn(back, heardChat?.id, warm.prompt.id)], holders: holdersOf(SAID_WHILE_COLD) }),
+  )
+  const warmName = warmBegun === undefined ? null : chatNameOf(warmBegun)
+  check(
+    `while profile ${other}’s daemon is down, a chat the phone begins in its folder where no window is open is answered truly, as not begun because Mercury is not running for that profile; once that daemon has started again, the phone begins it again as a new chat: one chat of that profile is begun, its first line is taken there once, and its first answer reaches the phone`,
+    toldColdStart?.to === 'not_delivered' && toldColdStart.words === `Mercury is not running for ${nameOfOther} on the computer, so the chat was not begun.` && warmName?.profile === other && receiptsOf(back, warmStart.op).length === 1 && takenIn(back, warmBegun, warmStart.prompt.id) === 1 && answeredIn(back, warmBegun, ANSWERED_AFTER_COLD) && onlyIn(BEGUN_WHILE_COLD, other, warmName.session),
+    JSON.stringify({ told: toldColdStart, receipts: receiptsOf(back, warmStart.op), begun: warmName, taken: takenIn(back, warmBegun, warmStart.prompt.id), holders: holdersOf(BEGUN_WHILE_COLD) }),
+  )
+  const offAsk = () => entriesIn(back, heardChat?.id).flatMap(entry => (entry.is === 'ask' && entry.request.kind === 'tool' && entry.request.input.file_path === join(scratch, 'written-before-off.txt') ? [entry] : []))[0]
+  const beforeOff = aLine(heardChat?.id, ASK_BEFORE_OFF)
+  if (heardChat !== undefined) {
+    const after = back.entries().filter(frame => frame.chat === heardChat.id).at(-1)?.n ?? 0
+    back.say({ kind: 'watch', chat: heardChat.id, after })
+    back.say(beforeOff)
+  }
+  await untilAsync(async () => receiptsOf(back, beforeOff.op).length > 0 && (!accepted(receiptsOf(back, beforeOff.op)[0]) || offAsk() !== undefined), heardChat === undefined ? 0 : WAIT_MS, 25)
+  const openBeforeOff = await untilAsync(async () => asksStandingIn(other, heldSession) === 1 && recordOf(other, heldSession)?.phoneHold?.pid === pidOf(other), offAsk() === undefined ? 0 : WAIT_MS, 25)
+  rmSync(windowOfTheKeeper, { force: true })
+  typed(doorKeeper, 'off')
+  await untilAsync(async () => !(await listens(port)), WAIT_MS, 5)
+  const abandoned = await untilAsync(async () => {
+    const rec = recordOf(other, heldSession)
+    return rec?.phoneHold === undefined && rec?.parkedAt !== undefined && asksStandingIn(other, heldSession) === 0
+  }, WAIT_MS, 25)
+  check(
+    `a paired ask that stands open in profile ${other}’s chat, where no window is open, is abandoned once the family’s door is turned off: that profile’s daemon lets the chat go, the ask is withdrawn, the session is parked, and what was asked is never written`,
+    accepted(receiptsOf(back, beforeOff.op)[0]) && offAsk() !== undefined && openBeforeOff && abandoned && !existsSync(join(scratch, 'written-before-off.txt')) && holdersOf(WENT_ON_AFTER_OFF).length === 0,
+    JSON.stringify({ said: receiptsOf(back, beforeOff.op), ask: offAsk()?.id ?? null, openBeforeOff, abandoned, parked: recordOf(other, heldSession)?.parkedAt !== undefined, held: recordOf(other, heldSession)?.phoneHold !== undefined, asks: asksStandingIn(other, heldSession) }),
+  )
+  back.hangUp()
+  typed(doorKeeper, 'on')
+  await untilAsync(async () => (await listens(port)) && keeperOf() !== undefined, WAIT_MS, 25)
 
   console.log('§11 the family’s record stops naming the daemon that keeps the door, as a hand edit of it would leave it')
   const keepingStill = keeperOf()
@@ -936,14 +1270,6 @@ try {
   const xOf = (on: DoorPhone) => deskOf(latest(on), ofX)
   const unreadIn = (on: DoorPhone): number | undefined => xOf(on)?.unread
   const headIn = (on: DoorPhone): number => xOf(on)?.head ?? 0
-  const settled = async (on: DoorPhone): Promise<void> => {
-    let seen = -1
-    await untilAsync(async () => {
-      const quiet = on.frames.length === seen
-      seen = on.frames.length
-      return quiet
-    }, WAIT_MS, 600)
-  }
   const phoneOf = (cookie: string, device: string, life: string): DoorPhone => {
     const made = doorPhone(`http://127.0.0.1:${port}`, cookie, tailscale.address)
     made.say({ kind: 'hello', wire: 1, device, life })
@@ -1181,7 +1507,7 @@ try {
   if (keeper19 !== undefined) await start(keeper19)
 
   console.log('§20 what the family’s folder holds of the chats')
-  const wordsOfTheChats = [...[1, 2, 4].flatMap(id => [LINE_FOR(id), ANSWER_FOR(id), `Say ok from profile ${id}.`]), 'Line one of eighteen.', 'Line four of eighteen.', 'Say ok, fresh.', appendedWords, 'Line of nineteen.']
+  const wordsOfTheChats = [...[1, 2, 4].flatMap(id => [LINE_FOR(id), ANSWER_FOR(id), `Say ok from profile ${id}.`]), 'Line one of eighteen.', 'Line four of eighteen.', 'Say ok, fresh.', appendedWords, 'Line of nineteen.', THROUGH_THE_KEEPER, HEARD_THROUGH_THE_KEEPER, BEGUN_THROUGH_THE_KEEPER, ANSWERED_THROUGH_THE_KEEPER, SAID_WHILE_COLD, HEARD_AFTER_COLD, OWN_WHILE_THE_WINDOW_IS_OPEN, HEARD_IN_THE_KEEPER, SAY_OK_IN_THE_IDLE_FOLDER, OK_IN_THE_IDLE_FOLDER, ASK_THROUGH_THE_KEEPER, DENIED_THROUGH_THE_KEEPER, QUEUED_THROUGH_THE_KEEPER, ASK_TO_INTERRUPT, HELD_THROUGH_THE_KEEPER, BEGUN_WHILE_COLD, ANSWERED_AFTER_COLD, ASK_ONCE_LET_GO, DENIED_ONCE_LET_GO, ASK_BEFORE_OFF, WENT_ON_AFTER_OFF]
   const folderFiles = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap(found => (found.isDirectory() ? (found.name === 'app' ? [] : folderFiles(join(dir, found.name))) : [join(dir, found.name)]))
   const holding = folderFiles(join(first, 'phone-door')).filter(file => wordsOfTheChats.some(words => readFileSync(file, 'utf8').includes(words)))
   check(

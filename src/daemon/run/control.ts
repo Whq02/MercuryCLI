@@ -63,7 +63,7 @@ export function controlServerDeps(state: DaemonRunState, { roster, handover, han
     isReady: () => state.ready,
     whenReady: () => readyPromise,
     concourseAdmit: (...args) => countBirth(() => concourseAdmitHandler(...args)),
-    concourseDispatch: (...args) => countBirth(() => concourseDispatchHandler(...args)),
+    concourseDispatch: (request, phone) => countBirth(() => concourseDispatchHandler(request, phone === undefined ? undefined : session => phoneDoorOf(state, requestShutdown).siblingLine(session, phone))),
     concourseWithdraw: clientMessageId => concourseDispatchHandler.withdraw(clientMessageId),
     concourseWarm: req => ensureWarmRunner(req, warmDeps),
     warmRunnerCount: () => warmRunnerCount(),

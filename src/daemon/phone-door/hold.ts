@@ -21,8 +21,11 @@ export type HoldNeeds = {
 
 export type Released = Settled & { readonly heldElsewhere: number }
 
+type ReleasedByKeeper = () => Exclude<HoldEnd, 'idle'> | null
+
 export type PhoneHolds = {
-  line(session: string): PhoneLine
+  line(session: string, releasedByKeeper?: ReleasedByKeeper): PhoneLine
+  servingKeeper(): boolean
   begin(): (session: string) => void
   look(): Promise<void>
   release(why: Exclude<HoldEnd, 'idle'>): Promise<Released>
@@ -32,9 +35,8 @@ export type PhoneHolds = {
 type Token = { readonly live: () => boolean; readonly mark: (session: string, unlessHeldElsewhere: boolean) => boolean }
 
 export function phoneHolds(needs: HoldNeeds): PhoneHolds {
-  const held = new Map<string, { rested: number }>()
+  const held = new Map<string, { rested: number; provisional?: true; releasedByKeeper?: ReleasedByKeeper }>()
   const inFlight = new Map<string, number>()
-  const provisional = new Set<string>()
   let releases = 0
   let ended = false
   let stopBeat: (() => void) | null = null
@@ -67,7 +69,8 @@ export function phoneHolds(needs: HoldNeeds): PhoneHolds {
   const look = async (): Promise<void> => {
     const ends = new Map<HoldEnd, string[]>()
     for (const [session, looks] of held) {
-      if (inFlight.has(session)) {
+      const release = looks.releasedByKeeper?.() ?? null
+      if (release === null && inFlight.has(session)) {
         looks.rested = 0
         continue
       }
@@ -77,7 +80,7 @@ export function phoneHolds(needs: HoldNeeds): PhoneHolds {
         continue
       }
       looks.rested = seen === 'rests' ? looks.rested + 1 : 0
-      const why: HoldEnd | null = seen === 'works' ? null : seen === 'rests' ? (looks.rested >= RESTS_AFTER_LOOKS ? 'idle' : null) : seen
+      const why = release ?? (seen === 'works' ? null : seen === 'rests' ? (looks.rested >= RESTS_AFTER_LOOKS ? 'idle' : null) : seen)
       if (why !== null) ends.set(why, [...(ends.get(why) ?? []), session])
     }
     for (const [why, sessions] of ends) await letGo(why, sessions)
@@ -85,12 +88,16 @@ export function phoneHolds(needs: HoldNeeds): PhoneHolds {
   }
 
   return {
-    line(session) {
+    servingKeeper: () => !ended && [...held.values()].some(hold => hold.releasedByKeeper !== undefined),
+    line(session, releasedByKeeper) {
       const mine = token()
       let open = mine.live()
       if (open) {
         inFlight.set(session, (inFlight.get(session) ?? 0) + 1)
-        if (!held.has(session) && !provisional.has(session) && mine.mark(session, true)) provisional.add(session)
+        if (!held.has(session) && mine.mark(session, true)) {
+          held.set(session, { rested: 0, provisional: true, releasedByKeeper })
+          if (releasedByKeeper) beats()
+        }
       }
       const close = (taken: boolean): void => {
         if (!open) return
@@ -98,12 +105,15 @@ export function phoneHolds(needs: HoldNeeds): PhoneHolds {
         const others = (inFlight.get(session) ?? 1) - 1
         if (others > 0) inFlight.set(session, others)
         else inFlight.delete(session)
-        if (taken && mine.mark(session, false)) {
-          provisional.delete(session)
-          held.set(session, { rested: 0 })
+        if (taken && mine.live() && releasedByKeeper?.()) {
+          void needs.serially(look)
+        } else if (taken && mine.mark(session, false)) {
+          held.set(session, { rested: 0, releasedByKeeper })
           beats()
-        } else if (others === 0 && provisional.delete(session)) {
+        } else if (others === 0 && held.get(session)?.provisional) {
+          held.delete(session)
           needs.unmark(session)
+          beats()
         }
       }
       return { taken: () => close(true), dropped: () => close(false) }
@@ -121,8 +131,7 @@ export function phoneHolds(needs: HoldNeeds): PhoneHolds {
       releases += 1
       needs.countRelease()
       const heldElsewhere = needs.tellTheOthers(why)
-      const sessions = [...new Set([...held.keys(), ...provisional])]
-      provisional.clear()
+      const sessions = [...held.keys()]
       return { ...(await letGo(why, sessions)), heldElsewhere }
     },
     end() {

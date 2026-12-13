@@ -34,6 +34,14 @@ function nothingReached(reply: Reply, profile: ServedProfile, so: string): strin
   return reply.frameWritten === false || REFUSED_BEFORE_READ.has(reply.code) ? reply.error : null
 }
 
+function failedSend(reply: Reply, profile: ServedProfile, act: 'start' | 'say'): string | null {
+  if (!reply.ok && reply.code === 'EOPERATOR') {
+    const result = act === 'start' ? 'Chat not started.' : 'Not delivered.'
+    return `${result} Mercury could not verify the request from this phone for ${profile.name}.`
+  }
+  return nothingReached(reply, profile, act === 'start' ? 'the chat was not begun' : 'the line was not delivered')
+}
+
 export type Acts = {
   start(from: Connection, frame: Heard<'start'>): Promise<void>
   say(from: Connection, frame: Heard<'say'>): Promise<void>
@@ -130,7 +138,7 @@ export function createActs(door: Pick<Door, 'place' | 'profile' | 'workspaceOf' 
       const begun = door.phoneStart()
       const reply = await dispatched(from, profile, frame.prompt, { workspaceDir: placed.workspace })
       if (reply.ok && reply.sessionId !== undefined) return shown(reply.sessionId, reply.replay === undefined ? begun : undefined)
-      const unreached = nothingReached(reply, profile, 'the chat was not begun')
+      const unreached = failedSend(reply, profile, 'start')
       if (unreached !== null) {
         const taken = takenByTheOwner(profile, frame.prompt.id)
         if (taken === undefined) return leftUnanswered(`a chat begun in ${profile.name}`, 'its daemon was not reached and that daemon’s record of lines cannot be read')
@@ -167,7 +175,7 @@ export function createActs(door: Pick<Door, 'place' | 'profile' | 'workspaceOf' 
       if (reply.ok ? reply.replay === undefined : reply.code === 'EUNCONFIRMED') line.taken()
       else line.dropped()
       if (reply.ok) return receipt(from, frame.op, reply.replay === undefined ? { to: 'say', result: { accepted: true } } : SAID_BEFORE)
-      const unreached = nothingReached(reply, reached.profile, 'the line was not delivered')
+      const unreached = failedSend(reply, reached.profile, 'say')
       if (unreached !== null) {
         if (taken === undefined) return leftUnanswered(`a line for session ${reached.name.session}`, 'its daemon was not reached and that daemon’s record of lines cannot be read')
         return receipt(from, frame.op, taken === null || taken.state === 'failed' ? { to: 'not_delivered', words: unreached } : SAID_BEFORE)
