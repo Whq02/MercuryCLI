@@ -1,8 +1,7 @@
-import { appendFileSync, mkdirSync, readFileSync } from 'node:fs'
-import { dirname } from 'node:path'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import type { DeviceId } from '../wire/pairing.ts'
 import type { Entry } from '../wire/session.ts'
+import { addWholeLine, wholeLinesOf } from './journal.js'
 
 export type Lines = {
   said(id: string, device: DeviceId): void
@@ -11,14 +10,13 @@ export type Lines = {
 
 function heldIn(file: string): Map<string, DeviceId> {
   const devices = new Map<string, DeviceId>()
-  let text = ''
+  let lines: string[] = []
   try {
-    text = readFileSync(file, 'utf8')
+    lines = wholeLinesOf(file)
   } catch (error) {
     passedOver(error)
   }
-  for (const line of text.split('\n')) {
-    if (line === '') continue
+  for (const line of lines) {
     try {
       const row = JSON.parse(line) as { id?: unknown; device?: unknown }
       if (typeof row.id === 'string' && typeof row.device === 'string' && row.device !== '') devices.set(row.id, row.device as DeviceId)
@@ -34,9 +32,8 @@ export function openLines(file: string): Lines {
   return {
     said(id, device) {
       if (devices.get(id) === device) return
+      addWholeLine(file, JSON.stringify({ id, device }))
       devices.set(id, device)
-      mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
-      appendFileSync(file, `${JSON.stringify({ id, device })}\n`, { mode: 0o600 })
     },
     dressed(entry) {
       if (entry.is !== 'queued' && entry.is !== 'prompt') return entry
