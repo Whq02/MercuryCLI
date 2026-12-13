@@ -195,7 +195,7 @@ try {
     gate('› Save it and go on', '\r'),
     gate('Which machine?', DOWN),
     gate('› box:proof', '\r'),
-    gate('How many runs may this session start?', '\x7f2\r'),
+    gate('How many runs may this session start?', '\x7f2\r', 'runs'),
     gate('Grant this session CI runs', DOWN, 'grant'),
     gate('› Grant 2 runs on box:proof', '\r'),
     gate('CI is set up for this session on box:proof', ESC, 'set-up'),
@@ -233,7 +233,7 @@ try {
     gate('RUNNERS', ESC),
     gate('AGENT-ENDED-LINE', '/cloud\r'),
     { ...gate('RUNNERS', '\r', 'agent-after'), awaitPattern: 'agent run-[0-9a-f]{8}\\s+completed' },
-    gate('CI for this session', DOWN),
+    gate('CI for this session', DOWN, 'standing'),
     gate('› Set it up again', '\r'),
     gate('Which machine?', '\r'),
     gate('How many runs may this session start?', '\x7f1\r'),
@@ -287,13 +287,16 @@ try {
   const refusedFirst = resultHolding('no cloud CI grant')
   check('before any grant, mercury cloud ci from the session’s own shell is refused in words that name /cloud', refusedFirst.includes('The operator opens /cloud and chooses the CI row'), toolResults())
   const everywhere = [JSON.stringify(fixture.messageRequests().map(request => request.body)), spawnSync('grep', ['-rl', CANARY, config, home, repo], { encoding: 'utf8' }).stdout.trim()].join('')
-  check('the key card says what to paste, where to make one, where it is kept and that it stays out of the conversation; it names no other command and says how to leave once, in the foot', ['Paste your Vast.ai API key', 'Create one at https://cloud.vast.ai/manage-keys/', 'kept on this computer in a file only you can read', 'It never enters the conversation', '↵ continue · esc closes'].every(words => frame('key-card').replace(/[│\s]+/g, ' ').includes(words)) && !frame('key-card').includes('/llmhost') && frame('key-card').split('esc closes').length === 2, frame('key-card'))
+  check('the key card says what to paste, where to make one, where it is kept and that it stays out of the conversation; it names no other command and says how to leave once, in the foot', ['Paste your Vast.ai API key', 'Create one at https://cloud.vast.ai/manage-keys/', 'kept on this computer in a file only you can read', 'It never enters the conversation', 'Linking it rents nothing and grants no session anything', '↵ continue · esc closes'].every(words => frame('key-card').replace(/[│\s]+/g, ' ').includes(words)) && !frame('key-card').includes('/llmhost') && frame('key-card').split('esc closes').length === 2, frame('key-card'))
   check('nineteen characters typed into the panel’s key card show as nineteen stars and nothing of them', frame('key-short').includes('*'.repeat(SHORT.length)) && !frame('key-short').includes(SHORT), frame('key-short'))
   check('a key typed into the panel’s key card is masked on screen but for its last four characters, and is in no request to the model and no file of the home or the project', frame('key-typed').includes(MASKED) && !frame('key-typed').includes(CANARY) && !everywhere.includes(CANARY), frame('key-typed'))
   check('choosing the CI row turns runners on by his keypress: the user setting reads ask', settings().cloudRunners?.mode === 'ask', settings())
   const saved = existsSync(join(repo, '.mercury', 'cloud-ci.json')) ? JSON.parse(readFileSync(join(repo, '.mercury', 'cloud-ci.json'), 'utf8')) as { command?: string; shards?: { total?: number } } : {}
   check('the project’s CI is shown for a yes and saved in the project as data: the command from the workflow, its shard flag mapped onto CI_SHARD_INDEX', frame('profile').includes('COMMAND · sh ci.sh $((CI_SHARD_INDEX + 1)) 2') && frame('profile').includes('SHARDS · 2') && saved.command === 'sh ci.sh $((CI_SHARD_INDEX + 1)) 2' && saved.shards?.total === 2, { frame: frame('profile'), saved })
   check('the grant card is the card mercury cloud ci shows for that start, what is sent, who sees it, what it bills and what ends it, with what the session may do and how to stop a run after it', ['Run on box:proof · sh -ec', '2 parts, 2 at a time', 'SENDS · every file of this commit', 'SEEN BY · whoever runs box:proof', 'BILLS · nothing new', 'ENDS · when the command ends', 'GRANTS · this session may start it 2 times', 'STOP · a run under RUNNERS here', 'Nothing is rented now'].every(words => frame('grant').replace(/\s+/g, ' ').includes(words)), frame('grant'))
+  const worded = (mark: string): string => frame(mark).replace(/[│\s]+/g, ' ')
+  check('the card that asks for the count says what a run is and which asks use one, and the grant card says that a failed start counts, that no key goes to the session, and that starts are counted and dollars are not', ['A run is one start of the saved command on box:proof', 'A start that fails uses one; an ask that is refused uses none'].every(words => worded('runs').includes(words)) && ['a start that fails counts, an ask that is refused does not', 'KEYS · none goes to the session · it asks this window with mercury cloud ci', 'DOLLARS · this grant counts starts, not dollars', 'there is no total budget'].every(words => worded('grant').includes(words)), { runs: frame('runs'), grant: frame('grant') })
+  check('the card of a grant that stands shows the machine, what bounds each start, the starts left, how the session asks, and that an ask from another chat, window or terminal starts nothing', ['box:proof · 0 of 2 runs left', 'EACH START · 2 parts · up to 60 min · rents nothing', 'USE · ask for a run in this chat · the session runs mercury cloud ci with nothing after it', 'ELSEWHERE · a grant serves the chat it was given in', 'open /cloud in the chat that should run CI', 'Take the grant back'].every(words => worded('standing').includes(words)), frame('standing'))
   const note = fixture.messageRequests().map(request => JSON.stringify(request.body)).find(body => body.includes(READY_ASK)) ?? ''
   const noteText = /Action: run [^"]*?start nothing now\./.exec(note.replaceAll('\\n', '\n'))?.[0] ?? ''
   check(`the machine is checked over SSH before the grant and its first connection names the host key saved, then the session is told once, in ${tokens(noteText)} tokens: the one action, what it runs and what comes back; and the model answers that CI is ready`, noteText.includes('mercury cloud ci') && noteText.includes('box:proof, 2 runs') && tokens(noteText) < 200 && /First connection to 127\.0\.0\.1 port \d+ · its host key is saved · ED25519/.test(frame('set-up')) && frame('set-up').includes('box:proof answers · it is Linux and has') && frame('set-up').includes('CI is set up for this session on box:proof'), { note: noteText || note.slice(0, 600), frame: frame('set-up') })
