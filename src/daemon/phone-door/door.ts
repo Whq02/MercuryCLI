@@ -92,6 +92,7 @@ export async function openPhoneDoor(needs: PhoneDoorNeeds): Promise<PhoneDoor> {
     folder: needs.folder,
     revs: needs.revs,
     logins: profile => {
+      if (!profile.own) return needs.logins(profile)
       const held = loginsRead.get(profile.id)
       if (held !== undefined && Date.now() - held.at < LOGINS_HOLD_MS) return held.logins
       const read = { at: Date.now(), logins: needs.logins(profile) }

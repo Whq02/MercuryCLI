@@ -28,12 +28,13 @@ import { leftBehindBy, openPhoneDoor, type PhoneDoor } from '../phone-door/door.
 import { fenceOf } from '../phone-door/fence.ts'
 import { type HoldSeen, phoneHolds } from '../phone-door/hold.ts'
 import { type PortKeeper, stillOpenWords, whoKeepsThePort } from '../phone-door/keeper.ts'
-import { loginsOf } from '../phone-door/logins.ts'
+import { keepLoginsOfThisHome, loginsOf } from '../phone-door/logins.ts'
 import { otherEndIsNamedHere, STAYS_CLOSED_HERE } from '../phone-door/otherEnd.ts'
 import { doorPortOf, listensAt, phoneSettings } from '../phone-door/place.ts'
-import { type DoorHost, type DoorRecord, doorRecordPath, familyDoorFolder, familyDoorLock, familyRevs, familyWithoutThisHome, type HeldDoorLock, notOnTheListWords, OPENING_ELSEWHERE, readDoorRecord, recoverApp, servedAppIn, takeApp, underFamilyDoorLock, writeDoorRecord } from '../phone-door/record.ts'
+import { agreedOn, type DoorHost, type DoorRecord, doorRecordPath, familyDoorFolder, familyDoorLock, familyRevs, familyWithoutThisHome, type HeldDoorLock, notOnTheListWords, OPENING_ELSEWHERE, readDoorRecord, recoverApp, servedAppIn, takeApp, underFamilyDoorLock, writeDoorRecord } from '../phone-door/record.ts'
 import type { ChatName, DoorEnd, PhoneLine, PhoneStart, ServedProfile } from '../phone-door/seam.ts'
 import { aimedAt, inTurns } from '../phone-door/turns.ts'
+import { onSignInReadsRefreshed } from '../session-seat/signInView.js'
 import { thePhoneLetGo, type PhoneLetGo, type Stopped } from './owner.js'
 import type { DaemonRunState } from './state.js'
 
@@ -57,6 +58,7 @@ const PORT_MOVES_WITHIN_MS = 6000
 const PORT_POLL_MS = 100
 const TRIES_AGAIN_EVERY_MS = 1000
 const FAMILY_TOLD_WITHIN_MS = 3000
+const LOGINS_KEPT_EVERY_MS = 30_000
 const OF_THIS_VERSION = { oneSwitch: true, family: true } as const
 const TRIES_AGAIN_FOR_MS = 90_000
 const LOOKS_AT_WHAT_IT_HOLDS_EVERY_MS = 1000
@@ -119,6 +121,9 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
   let paired = 0
   let turn = Promise.resolve()
   let resettling: Promise<void> | null = null
+  let loginsDue: ReturnType<typeof startTimeout> | null = null
+  let loginsKeptAt = 0
+  let keepingLogins = false
   let writing: Promise<unknown> | null = null
   let standingBy: { readonly host: DoorHost; readonly conn: net.Socket } | null = null
   let unheard: number | null = null
@@ -147,6 +152,24 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
     if (again !== null) stopTimeout(again)
     again = null
   }
+
+  const keepLoginsSoon = (): void => {
+    if (ended || loginsDue !== null || keepingLogins) return
+    loginsDue = startTimeout(() => {
+      loginsDue = null
+      keepingLogins = true
+      loginsKeptAt = Date.now()
+      try {
+        if (agreedOn(folder)) keepLoginsOfThisHome(daemonDir())
+      } catch (error) {
+        say(`the logins this profile offers a phone were not written: ${errorMessage(error)}`)
+      } finally {
+        keepingLogins = false
+      }
+    }, Math.max(0, loginsKeptAt + LOGINS_KEPT_EVERY_MS - Date.now()))
+    loginsDue.unref?.()
+  }
+  const signInsUnheard = onSignInReadsRefreshed(keepLoginsSoon)
 
   const sessionOf = (workers: Record<string, ConcourseWorkerRecordV1>, session: string): ConcourseWorkerRecordV1 | undefined =>
     Object.values(workers).find(found => found.sessionId === session && found.endedAt === undefined)
@@ -452,6 +475,7 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
   const settle = async (startsServing: boolean): Promise<void> => {
     rest()
     if (ended || state.shuttingDown) return
+    keepLoginsSoon()
     if (!servesThePlane()) {
       triesUntil = 0
       stopStandingBy()
@@ -723,6 +747,8 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
     end: () => {
       ended = true
       rest()
+      signInsUnheard()
+      if (loginsDue !== null) stopTimeout(loginsDue)
       holds.end()
       stopStandingBy()
       unwatch()

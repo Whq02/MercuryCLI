@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { recentSignIns } from '../../models/catalogue/computedDefault.js'
 import { renderModelName } from '../../models/catalogue/engineModel.js'
 import { isModelAllowed } from '../../models/catalogue/modelAllowlist.js'
@@ -9,11 +11,16 @@ import { getCachedOpenrouterCatalogue } from '../../models/roads/openrouter/open
 import { providerDisplayName } from '../../models/roads/routeLaw.js'
 import { readModelListFacts } from '../../models/roads/typedModelIds.js'
 import { isClaudeAISubscriber } from '../../models/sign-in/credentials/auth.js'
+import { isENOENT } from '../../platform/errors/errors.js'
+import { passedOver } from '../../platform/errors/passedOver.js'
+import { publishInDaemonHome } from '../control/daemonHome.js'
 import { refreshSignInReads } from '../session-seat/signInView.js'
 import type { ServedProfile } from './seam.ts'
-import type { Chat, Login, LoginId, Offered } from './wire/directory.ts'
+import { type Chat, directory, type Login, type LoginId, type Offered } from './wire/directory.ts'
 
 type Known = { readonly id: string; readonly name?: string }
+
+export const LOGINS_KEPT = 'phone-logins.json'
 
 function settingOf(family: string, id: string): string | null {
   if (providerFamilyOfSetting(id) === family) return id
@@ -42,8 +49,36 @@ export function withLocalModelsInUse(logins: readonly Login[], chats: readonly P
   return known === undefined ? [...logins, local] : logins.map(login => (login === known ? local : login))
 }
 
-export function loginsOf(profile: Pick<ServedProfile, 'own'>): readonly Login[] {
-  return profile.own ? loginsOfThisHome() : []
+export function loginsOf(profile: Pick<ServedProfile, 'own' | 'daemonDir'>): readonly Login[] {
+  return profile.own ? loginsOfThisHome() : loginsKeptIn(profile.daemonDir)
+}
+
+function keptText(path: string): string | null {
+  try {
+    return readFileSync(path, 'utf8')
+  } catch (error) {
+    if (!isENOENT(error)) passedOver(error)
+    return null
+  }
+}
+
+export function keepLoginsOfThisHome(daemonDir: string): void {
+  const path = join(daemonDir, LOGINS_KEPT)
+  const text = `${JSON.stringify(loginsOfThisHome())}\n`
+  if (keptText(path) !== text) publishInDaemonHome('the logins kept for the phone', path, text, { dir: daemonDir })
+}
+
+function loginsKeptIn(daemonDir: string): readonly Login[] {
+  const path = join(daemonDir, LOGINS_KEPT)
+  const text = keptText(path)
+  if (text === null) return []
+  try {
+    const read = directory({ rev: 0, profiles: [{ id: 'kept', name: 'kept', logins: JSON.parse(text), folders: [] }] }, path)
+    return read.ok ? (read.value.profiles[0]?.logins ?? []) : []
+  } catch (error) {
+    passedOver(error)
+    return []
+  }
 }
 
 function loginsOfThisHome(): Login[] {

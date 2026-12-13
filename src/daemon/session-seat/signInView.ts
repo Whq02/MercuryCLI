@@ -9,6 +9,12 @@ import type { DaemonSignInViewV1, SignInFamilyViewV1 } from '../control/protocol
 
 const LIVE_READ_TTL_MS = 2_000
 let lastLiveReadAt = 0
+const refreshedHeard = new Set<() => void>()
+
+export function onSignInReadsRefreshed(heard: () => void): () => void {
+  refreshedHeard.add(heard)
+  return () => void refreshedHeard.delete(heard)
+}
 
 export async function signInStoreOpened(): Promise<void> {
   if (!keychainReachable()) await getSecureStorage().readAsync().catch(passedOver)
@@ -20,6 +26,7 @@ export function refreshSignInReads(force = false): boolean {
   lastLiveReadAt = now
   dropCredentialMemos()
   resetComputedDefaultMemo()
+  for (const heard of refreshedHeard) heard()
   return true
 }
 

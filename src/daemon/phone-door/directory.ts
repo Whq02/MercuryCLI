@@ -23,7 +23,7 @@ import type { ConcourseWorkerRecordV1 } from '../concourse-workers/record.js'
 import { concourseWorkersPath, readSessionWorkers, updateConcourseWorkers } from '../concourse-workers/store.js'
 import { ensureDirInDaemonHome } from '../control/daemonHome.js'
 import { REVS_RESERVED_AHEAD, type Revs } from './record.ts'
-import { withLocalModelsInUse } from './logins.ts'
+import { LOGINS_KEPT, withLocalModelsInUse } from './logins.ts'
 import { type ChatLogs, type ChatName, type ChatPlace, chatIdOf, type ListedFolder, type LiveAsk, liveAskOf, type ServedProfile } from './seam.ts'
 import {
   type Activity,
@@ -317,10 +317,10 @@ export function doorDirectory(needs: DirectoryNeeds): DoorDirectory {
     }
   }
 
-  const watching = (place: string, only: string | null, lost?: () => void): FSWatcher | null => {
+  const watching = (place: string, only: readonly string[] | null, lost?: () => void): FSWatcher | null => {
     try {
       const watch = watchPlace(place, (_event, name) => {
-        if (only === null || name === null || name === only) lookSoon()
+        if (only === null || name === null || only.includes(name)) lookSoon()
       })
       watch.on('error', error => {
         logForDebugging(`[phone-door] the watch on ${place} failed, so a change there is seen only at the next look: ${errorMessage(error)}`, { level: 'warn' })
@@ -364,7 +364,7 @@ export function doorDirectory(needs: DirectoryNeeds): DoorDirectory {
         })
       }
       if (attendedNow && held.attended.length === 0 && (profile.own || existsSync(dir))) {
-        held.attended = [watching(dir, basename(concourseWorkersPath(dir))), watchingFolder(profile, sessionFactsDir(dir))].filter(watch => watch !== null)
+        held.attended = [watching(dir, [basename(concourseWorkersPath(dir)), LOGINS_KEPT]), watchingFolder(profile, sessionFactsDir(dir))].filter(watch => watch !== null)
       }
       if (!attendedNow) for (const watch of held.attended.splice(0)) watch.close()
     }

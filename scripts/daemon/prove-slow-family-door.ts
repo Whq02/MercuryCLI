@@ -28,6 +28,7 @@ const READERS_HELD_BYTES = 400_000_000
 const CLOSES_WITHOUT_ITS_RECORD_WITHIN_MS = 12_000
 const LOOKS = 11
 const STOPPED_OFF_WITHIN_MS = 10_000
+const LOGINS_FOLLOW_WITHIN_MS = 2000
 const A_LOOK_GROWS_AT_MOST_MS = 25
 const NOWHERE = 'http://127.0.0.1:1'
 const SAY_OK = 'Say ok.'
@@ -748,18 +749,19 @@ try {
   again.say({ kind: 'hello', wire: 1, device: 'pocket-phone', life: 'again' })
   await untilAsync(async () => [1, 2, 4].every(id => deskOf(latest(again), id) !== undefined), WAIT_MS, 25)
   const firstAfter = again.frames.flatMap(frame => (frame.kind === 'directory' ? [frame.directory] : [])).find(directory => [1, 2, 4].every(id => deskOf(directory, id) !== undefined))
-  const withoutWhatMayDiffer = (directory: Directory | undefined): unknown => directory?.profiles.map(({ logins: _logins, ...profile }) => profile)
+  const loginsIn = (directory: Directory | undefined, id: number | undefined) => directory?.profiles.find(profile => profile.id === String(id))?.logins ?? []
+  const everyOneLoggedIn = [1, 2, 4].every(id => loginsIn(frameBefore, id).some(login => login.models.length > 0))
   const unlike = (one: unknown, other: unknown, at: string): string[] => {
     if (JSON.stringify(one) === JSON.stringify(other)) return []
     if (typeof one !== 'object' || typeof other !== 'object' || one === null || other === null) return [`${at}: ${JSON.stringify(one)} then ${JSON.stringify(other)}`]
     const keys = [...new Set([...Object.keys(one), ...Object.keys(other)])]
     return keys.flatMap(key => unlike((one as Record<string, unknown>)[key], (other as Record<string, unknown>)[key], `${at}.${key}`))
   }
-  const differences = unlike(withoutWhatMayDiffer(frameBefore), withoutWhatMayDiffer(firstAfter), 'profiles')
+  const differences = unlike(frameBefore?.profiles, firstAfter?.profiles, 'profiles')
   check(
-    `with each profile’s chat made different (its own title, a line and its answer, one unread answer, profile 4’s on another model), the first directory a phone gets after profile ${keptBefore}’s daemon is killed and profile ${keeperOf()}’s takes the door is the one it had before, field by field, but for its rev and each profile’s logins`,
-    onAtFifteen.startsWith('Your phone can reach Mercury now') && [...desks.values()].every(session => session !== '') && differs && movedTo && firstAfter !== undefined && differences.length === 0,
-    JSON.stringify({ differs, movedTo, differences: differences.slice(0, 12), before: [1, 2, 4].map(id => deskOf(frameBefore, id)) }),
+    `with each profile’s chat made different (its own title, a line and its answer, one unread answer, profile 4’s on another model), the first directory a phone gets after profile ${keptBefore}’s daemon is killed and profile ${keeperOf()}’s takes the door is the one it had before, field by field but for its rev, each profile with the logins and models its own daemon wrote`,
+    onAtFifteen.startsWith('Your phone can reach Mercury now') && [...desks.values()].every(session => session !== '') && differs && movedTo && firstAfter !== undefined && differences.length === 0 && everyOneLoggedIn,
+    JSON.stringify({ differs, movedTo, everyOneLoggedIn, differences: differences.slice(0, 12), before: [1, 2, 4].map(id => deskOf(frameBefore, id)) }),
   )
   let againSeen = -1
   await untilAsync(async () => {
@@ -774,6 +776,34 @@ try {
     'after-first-directory': again.frames.find(frame => frame.kind === 'directory'),
     'after-caught-up-directory': again.frames.findLast(frame => frame.kind === 'directory'),
   })
+  const offering = [1, 2, 4].find(id => id !== keeperOf() && daemons.has(id))
+  const offeringDaemon = offering === undefined ? undefined : daemons.get(offering)
+  const settingsPath = join(homeOf(offering ?? 1), 'settings.json')
+  const settingsWere = readFileSync(settingsPath, 'utf8')
+  const loginsPath = join(homeOf(offering ?? 1), 'daemon', 'phone-logins.json')
+  const beforeTheRoster = latest(again)
+  const heardBeforeTheRoster = again.frames.length
+  writeFileSync(settingsPath, JSON.stringify({ ...(JSON.parse(settingsWere) as object), engine: { roster: ['claude-opus-5-5', 'claude-haiku-5-5', 'claude-haiku-4-5'] } }))
+  if (offeringDaemon !== undefined) await ask(offeringDaemon.sock, { op: 'signIns', proto: 21, auth: offeringDaemon.key, refresh: true })
+  const toldAt = (): number => again.frames.findIndex((frame, at) => at >= heardBeforeTheRoster && frame.kind === 'directory' && JSON.stringify(loginsIn(frame.directory, offering)) !== JSON.stringify(loginsIn(beforeTheRoster, offering)))
+  const rosterFollowed = await untilAsync(async () => toldAt() >= 0, 45_000, 5)
+  const rosterFrame = again.frames[toldAt()]
+  const afterTheRoster = rosterFrame?.kind === 'directory' ? rosterFrame.directory : undefined
+  const followedMs = Math.round(performance.timeOrigin + (again.heardAt[toldAt()] ?? Number.NaN) - (existsSync(loginsPath) ? statSync(loginsPath).mtimeMs : Number.NaN))
+  const offeredNow = loginsIn(afterTheRoster, offering).flatMap(login => login.models.map(model => model.id))
+  const offeredByTheKeeper = loginsIn(afterTheRoster, keeperOf()).flatMap(login => login.models)
+  const changedElsewhere = unlike(
+    beforeTheRoster?.profiles.map(profile => (profile.id === String(offering) ? { ...profile, logins: [] } : profile)),
+    afterTheRoster?.profiles.map(profile => (profile.id === String(offering) ? { ...profile, logins: [] } : profile)),
+    'profiles',
+  )
+  writeFileSync(settingsPath, settingsWere)
+  if (offeringDaemon !== undefined) await ask(offeringDaemon.sock, { op: 'signIns', proto: 21, auth: offeringDaemon.key, refresh: true })
+  check(
+    `when profile ${offering}, which does not keep the door, comes to offer fewer models (its settings name a shorter roster and its daemon writes its logins anew), the phone is sent one directory ${followedMs} ms after that file was written, with a higher rev, in which only that profile’s logins differ: ${offeredNow.length} models there, ${offeredByTheKeeper.length} still in the keeper’s own profile`,
+    offering !== undefined && rosterFollowed && afterTheRoster !== undefined && afterTheRoster.rev > (beforeTheRoster?.rev ?? Number.POSITIVE_INFINITY) && JSON.stringify(offeredNow) === JSON.stringify(['claude-opus-5-5', 'claude-haiku-5-5']) && offeredByTheKeeper.length > offeredNow.length && changedElsewhere.length === 0 && followedMs >= 0 && followedMs <= LOGINS_FOLLOW_WITHIN_MS,
+    JSON.stringify({ offering, rosterFollowed, followedMs, offeredNow, revs: [beforeTheRoster?.rev, afterTheRoster?.rev], changedElsewhere: changedElsewhere.slice(0, 6) }),
+  )
   again.hangUp()
   if (keptBefore !== undefined) await start(keptBefore)
 
