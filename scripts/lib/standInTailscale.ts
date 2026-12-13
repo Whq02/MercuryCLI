@@ -1,4 +1,6 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { once } from 'node:events'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { connect } from 'node:net'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { nodeBinPath } from './nodeBin.ts'
@@ -17,7 +19,7 @@ export type StandInTailscale = {
   withHttps(): string
   probes(): number
   probePending(): boolean
-  answerProbe(): void
+  answerProbe(): Promise<void>
   statusRuns(): readonly { command: string; ms: number; delivered: boolean; killed: boolean }[]
   peers(): readonly string[]
   calls(): number
@@ -97,7 +99,7 @@ if (args[1] === '--bg' && !args[4] && fs.existsSync(path + '.slow') && !fs.exist
       const loader = join(dir, 'https.mjs')
       writeFileSync(loader, `import https from 'node:https'
 import childProcess from 'node:child_process'
-import { dirname } from 'node:path'
+import { createServer } from 'node:net'
 import { Readable } from 'node:stream'
 import { syncBuiltinESMExports } from 'node:module'
 import { EventEmitter } from 'node:events'
@@ -131,19 +133,27 @@ https.get = (opts, receive) => {
   if (shape === 'silent') {
     const pending = new EventEmitter()
     const marker = path+'.pending'
-    const watcher = fs.watch(dirname(path), () => {
-      if (opts.signal.aborted || fs.existsSync(marker)) return
-      watcher.close()
+    const gate = createServer(socket => {
+      socket.end()
+      if (opts.signal.aborted) return
       opts.signal.removeEventListener('abort', abort)
+      close()
       reply()
     })
-    const abort = () => {
-      watcher.close()
+    const close = () => {
+      gate.close()
       fs.rmSync(marker, { force:true })
+    }
+    const abort = () => {
+      close()
       pending.emit('error', opts.signal.reason)
     }
     opts.signal.addEventListener('abort', abort, { once:true })
-    fs.writeFileSync(marker, 'silent')
+    gate.listen(0, '127.0.0.1', () => {
+      if (opts.signal.aborted) return
+      fs.writeFileSync(marker+'.opening', String(gate.address().port))
+      fs.renameSync(marker+'.opening', marker)
+    })
     return pending
   }
   queueMicrotask(reply)
@@ -156,7 +166,11 @@ fs.writeFileSync(path+'.https', 'ready')
     },
     probes: () => existsSync(`${proxy}.probes`) ? readFileSync(`${proxy}.probes`).length : 0,
     probePending: () => existsSync(`${proxy}.pending`),
-    answerProbe: () => rmSync(`${proxy}.pending`, { force: true }),
+    async answerProbe() {
+      const socket = connect(Number(readFileSync(`${proxy}.pending`, 'utf8')), '127.0.0.1')
+      socket.resume()
+      await once(socket, 'end')
+    },
     statusRuns: () => existsSync(`${proxy}.runs`) ? readFileSync(`${proxy}.runs`, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : [],
     peers: () => existsSync(`${proxy}.peers`) ? readFileSync(`${proxy}.peers`, 'utf8').trim().split('\n') : [],
     calls: () => asked().length,

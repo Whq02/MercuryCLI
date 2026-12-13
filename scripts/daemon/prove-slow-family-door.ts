@@ -431,7 +431,7 @@ try {
   })()`)
   const ms = Date.now() - at
   const waiting = tailscale.probePending() && !finished
-  tailscale.answerProbe()
+  await tailscale.answerProbe()
   const onInFour = await opening
   const gets = tailscale.probes() - before
   tailscale.become('running')

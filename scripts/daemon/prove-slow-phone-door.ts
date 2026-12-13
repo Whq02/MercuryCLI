@@ -1443,7 +1443,7 @@ try {
         waiting: words.tailscale.probePending() && !finished,
         shared: words.tailscale.probes() === before + 1,
       }
-      words.tailscale.answerProbe()
+      await words.tailscale.answerProbe()
       const opened = await opening
       const next = await state()
       const gets = words.tailscale.probes() - before
