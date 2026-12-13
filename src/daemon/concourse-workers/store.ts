@@ -55,13 +55,17 @@ function readMutableSessionWorkersFromDisk(
     if (!raw || raw.version !== 1 || typeof raw.workers !== 'object' || raw.workers === null || Array.isArray(raw.workers) || Object.values(raw.workers).some(rec => typeof rec !== 'object' || rec === null)) {
       return { kind: 'unusable', why: 'it is not a version 1 session file' }
     }
+    const canonical = new Map<string, string>()
     for (const rec of Object.values(raw.workers)) {
       const legacy = rec as ConcourseWorkerRecordV1 & { workerId?: string }
       if (legacy.runnerId === undefined && typeof legacy.workerId === 'string') {
         legacy.runnerId = legacy.workerId
       }
       delete legacy.workerId
-      if (typeof rec.workspaceId === 'string') rec.workspaceId = canonicalWorkspaceId(rec.workspaceId)
+      if (typeof rec.workspaceId !== 'string') continue
+      const known = canonical.get(rec.workspaceId) ?? canonicalWorkspaceId(rec.workspaceId)
+      canonical.set(rec.workspaceId, known)
+      rec.workspaceId = known
     }
     return { kind: 'known', workers: raw.workers }
   } catch (error) {

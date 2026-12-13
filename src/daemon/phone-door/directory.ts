@@ -53,6 +53,7 @@ type Faced = { readonly record: ConcourseWorkerRecordV1; readonly face: Deity }
 
 type Listed = Faced & {
   readonly name: ChatName
+  readonly home: string
   readonly id: ChatId
   readonly facts: SessionFactsV1 | null
   readonly asksRead: SessionAsksV1 | null
@@ -149,8 +150,8 @@ function crewOf(facts: SessionFactsV1 | null): Crewmate[] {
   })
 }
 
-export function chatTitleOf(record: ConcourseWorkerRecordV1): string {
-  return sessionTitleOf(record, () => headBriefLabel(record, TITLE_CHARS))
+export function chatTitleOf(record: ConcourseWorkerRecordV1, home: string): string {
+  return sessionTitleOf(record, () => headBriefLabel(record, TITLE_CHARS, { home }))
 }
 
 function chatOf(chat: Listed, logs: ChatLogs | null): Chat {
@@ -158,10 +159,10 @@ function chatOf(chat: Listed, logs: ChatLogs | null): Chat {
   const model = facts?.model.effective ?? record.modelKey
   const next = facts?.pendingModel ?? record.pendingModelKey ?? null
   const context = facts?.usage.context
-  const log = logs?.facts(chat.name) ?? null
+  const log = logs?.facts(chat.name, chat.place) ?? null
   return {
     id: chat.id,
-    title: chatTitleOf(record),
+    title: chatTitleOf(record, chat.home),
     face: chat.face,
     mode: facts?.permissionMode ?? record.permissionMode ?? 'default',
     model,
@@ -229,6 +230,7 @@ export function doorDirectory(needs: DirectoryNeeds): DoorDirectory {
       const asksRead = fresh(sessionAsksPath(record.sessionId, profile.daemonDir), () => readSessionAsks(record.sessionId, profile.daemonDir))
       return {
         name,
+        home: profile.home,
         id: chatIdOf(name),
         record,
         face,

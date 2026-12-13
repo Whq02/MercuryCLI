@@ -216,7 +216,7 @@ try {
 
   const growing = join(scratch, 'growing.jsonl')
   writeFileSync(growing, '')
-  const log = openChatLog(SESSION, growing, join(scratch, 'growing-asks.jsonl'), () => ({ open: [], settled: [], unwaited: new Set<string>() }))
+  const log = openChatLog(SESSION, growing, join(scratch, 'growing-asks.jsonl'), () => ({ open: [], settled: [], unwaited: new Set<string>() }), null)
   const bytes = Buffer.from(whole, 'utf8')
   let drifted = ''
   for (let at = 0; at < bytes.length; at += 211) {
@@ -228,8 +228,8 @@ try {
   }
   check('followed as it grows, cut anywhere in a line, the log never renumbers an entry and ends as the whole read does', drifted === '' && log.head() === first.length, drifted || `${log.head()} entries where ${first.length} stand`)
   const facts = log.facts()
-  check('a log knows its head, its last line and who said it, and counts what Mercury said while nobody watched', facts.head === first.length && facts.last?.from === 'you' && facts.last.text === 'a line a host program named itself' && facts.unread === 2, j(facts))
-  check('a watcher\'s arrival clears what was unread', log.watchedBy(1) && log.facts().unread === 0, j(log.facts()))
+  check('a log knows its head, its last line and who said it, and counts what Mercury said while nobody watched', facts?.head === first.length && facts.last?.from === 'you' && facts.last.text === 'a line a host program named itself' && facts.unread === 2, j(facts))
+  check('a watcher\'s arrival clears what was unread', log.watchedBy(1) && log.facts()?.unread === 0, j(log.facts()))
 
   const CHAT = `1.${SESSION}` as ChatId
   const live = join(scratch, 'live.jsonl')
@@ -264,6 +264,7 @@ try {
     const transcript = listed.get(chat.session)
     return transcript === undefined ? null : { transcript, workspace: scratch }
   }
+  const placeOf = (session: string): { transcript: string; workspace: string } => place({ session }) ?? { transcript: '', workspace: scratch }
   const watches = createWatches({ place, chatChanged: chat => void changed.push(chat.session), profile: id => (id === 1 ? profile : null), folder }, lines)
   const FOLDER = '1.0123456789ab' as FolderId
   const begunChats: string[] = []
@@ -314,7 +315,7 @@ try {
   watches.watch(one.phone, { kind: 'watch', chat: CHAT, after: 0 })
   await until(() => watching(one).length === 1)
   check('a watch from 0 is answered with every entry in order and then watching, whose head is the last number', j(numbers(one)) === j(Array.from({ length: halfHead }, (_, at) => at + 1)) && j(watching(one)) === j([halfHead]) && one.frames.at(-1)?.kind === 'watching', `${j(numbers(one))} then watching ${j(watching(one))}, head ${halfHead}`)
-  check('what a chat\'s log holds is what the directory is told of it', j(watches.facts({ profile: 1, session: SESSION })?.head) === j(halfHead), j(watches.facts({ profile: 1, session: SESSION })))
+  check('what a chat\'s log holds is what the directory is told of it', j(watches.facts({ profile: 1, session: SESSION }, placeOf(SESSION))?.head) === j(halfHead), j(watches.facts({ profile: 1, session: SESSION }, placeOf(SESSION))))
 
   const two = phone('two')
   watches.watch(two.phone, { kind: 'watch', chat: CHAT, after: halfHead - 3 })
@@ -354,7 +355,7 @@ try {
     }
     return counts.size === 0 ? 'nothing' : [...counts].map(([named, count]) => `${count} ${named}`).join(', ')
   }
-  check('a chat that leaves the listing while it is still being read for a phone answers that phone gone, not a log', j(stranded.frames.map(frame => frame.kind)) === j(['gone']) && watches.facts({ profile: 1, session: LEAVING }) === null, told(stranded))
+  check('a chat that leaves the listing while it is still being read for a phone answers that phone gone, not a log', j(stranded.frames.map(frame => frame.kind)) === j(['gone']) && watches.facts({ profile: 1, session: LEAVING }, placeOf(LEAVING)) === null, told(stranded))
 
   const longHead = project(long, Infinity).length
   const quitter = phone('quitter')
@@ -377,12 +378,12 @@ try {
   staying.close()
   turning.close()
 
-  const ending = createWatches({ place, chatChanged: () => {}, profile: () => null, folder }, lines)
+  const ending = createWatches({ place, chatChanged: () => {}, profile: () => null, folder: join(scratch, 'ending-door') }, lines)
   const last = phone('last')
   ending.watch(last.phone, { kind: 'watch', chat: CHAT, after: 0 })
   ending.end()
   await new Promise(resolve => setImmediate(resolve))
-  check('a watch that arrives as the door ends is told nothing and leaves no chat open behind it', last.frames.length === 0 && ending.facts({ profile: 1, session: SESSION }) === null, `${told(last)} · ${j(ending.facts({ profile: 1, session: SESSION }))}`)
+  check('a watch that arrives as the door ends is told nothing and leaves no chat open behind it', last.frames.length === 0 && ending.facts({ profile: 1, session: SESSION }, placeOf(SESSION)) === null, `${told(last)} · ${j(ending.facts({ profile: 1, session: SESSION }, placeOf(SESSION)))}`)
 
   watches.unwatch(two.phone)
   const three = phone('three')
@@ -394,7 +395,7 @@ try {
   const before = two.frames.length
   listed.delete(SESSION)
   watches.left({ profile: 1, session: SESSION })
-  check('a chat that leaves the listing tells its watchers gone, and a phone that had left it nothing', one.frames.at(-1)?.kind === 'gone' && two.frames.length === before && watches.facts({ profile: 1, session: SESSION }) === null, `${j(one.frames.at(-1))} · ${two.frames.length - before} frames to the phone that left`)
+  check('a chat that leaves the listing tells its watchers gone, and a phone that had left it nothing', one.frames.at(-1)?.kind === 'gone' && two.frames.length === before && watches.facts({ profile: 1, session: SESSION }, placeOf(SESSION)) === null, `${j(one.frames.at(-1))} · ${two.frames.length - before} frames to the phone that left`)
   one.close()
 
   const TALK = `1.${LIVE}` as ChatId
@@ -1310,7 +1311,7 @@ try {
   mixed.unsent = 2 * 1024 * 1024
   paging.earlier(mixed.phone, { kind: 'earlier', chat: PAGED_CHAT, before: toldWatching(mixed)?.first ?? 0, least: 300 })
   appendFileSync(paged, encodeSeedTranscript(work(3, 50), PAGED))
-  await until(() => paging.facts({ profile: 1, session: PAGED })?.head === head + 12)
+  await until(() => paging.facts({ profile: 1, session: PAGED }, placeOf(PAGED))?.head === head + 12)
   mixed.unsent = 0
   await until(() => pagesOf(mixed).length === 1 && sentTo(mixed).at(-1)?.n === head + 12)
   const afterWatching = mixed.frames.slice(mixedHeld).flatMap((frame): Array<number | string> => (frame.kind === 'entry' ? [frame.n] : frame.kind === 'page' ? ['page'] : []))

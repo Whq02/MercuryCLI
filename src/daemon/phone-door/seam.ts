@@ -93,7 +93,7 @@ export type ChatFacts = {
 
 export type ChatLogs = {
   readonly version: string
-  facts(chat: ChatName): ChatFacts | null
+  facts(chat: ChatName, place: ChatPlace): ChatFacts | null
 }
 
 export type Via = 'local' | 'serve'

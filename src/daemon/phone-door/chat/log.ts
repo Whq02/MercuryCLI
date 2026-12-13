@@ -23,7 +23,8 @@ export type WindowStart = { readonly first: number; readonly within?: Within }
 export type ChatLog = {
   head(): number
   entry(n: number): Logged | undefined
-  facts(): ChatFacts
+  facts(): ChatFacts | null
+  seen(): number | null
   turn(): string | null
   openAsk(requestId: string): Logged | undefined
   missingInput(requestId: string): string | undefined
@@ -91,7 +92,7 @@ function settledEntry(ask: string, how: SessionAskSettlementV1 | undefined): Ent
   }
 }
 
-export function openChatLog(session: string, transcript: string, order: string, heardNow: () => AsksHeard): ChatLog {
+export function openChatLog(session: string, transcript: string, order: string, heardNow: () => AsksHeard, seenBefore: number | null): ChatLog {
   const projection = createProjection(session)
   const entries: Logged[] = []
   const journal = placedIn(order)
@@ -103,6 +104,7 @@ export function openChatLog(session: string, transcript: string, order: string, 
   const outcomes: number[] = []
   const rested: number[] = []
   const callsOpen = new Set<string>()
+  const answers: number[] = []
   const waiting = new Map<string, LiveAsk>()
   const unnamedOpen = new Set<string>()
   const unnamedKnown = new Set<string>()
@@ -112,7 +114,7 @@ export function openChatLog(session: string, transcript: string, order: string, 
   let fromTranscript = 0
   let offset = 0
   let last: LastLine | null = null
-  let unread = 0
+  let seen = seenBefore
   let watchers = 0
   let caughtUp = false
   let reading: Promise<number> | null = null
@@ -151,8 +153,10 @@ export function openChatLog(session: string, transcript: string, order: string, 
     last = { from: 'mercury', text: entry.row.text, at }
     texts.add(textKey(entry.row.message_id, entry.row.block))
     if (texts.size > TEXTS_KEPT) texts.delete(texts.values().next().value!)
-    if (caughtUp && watchers === 0) unread += 1
+    answers.push(n)
   }
+
+  const unread = (): number => (seen === null ? 0 : answers.length - countAtMost(answers, seen))
 
   const place = (): void => {
     for (let line = journal[placed]; line !== undefined && line.after <= fromTranscript; line = journal[placed]) {
@@ -241,6 +245,7 @@ export function openChatLog(session: string, transcript: string, order: string, 
       heardEarly = null
       asked(heard)
     }
+    if (seen === null || watchers > 0) seen = entries.length
     return entries.length - before
   }
 
@@ -271,7 +276,8 @@ export function openChatLog(session: string, transcript: string, order: string, 
     page: (before, least) => startAt(before <= 1 ? 1 : firstOf(before - 1, least)),
     head: () => entries.length,
     entry: n => entries[n - 1],
-    facts: () => ({ head: entries.length, last, unread }),
+    facts: () => (caughtUp ? { head: entries.length, last, unread: unread() } : null),
+    seen: () => seen,
     turn: () => projection.turn(),
     openAsk: requestId => {
       const n = openAsks.get(requestId)
@@ -292,10 +298,10 @@ export function openChatLog(session: string, transcript: string, order: string, 
     },
     asked,
     watchedBy(count) {
+      const before = unread()
       watchers = count
-      if (count === 0 || unread === 0) return false
-      unread = 0
-      return true
+      if (caughtUp) seen = entries.length
+      return unread() !== before
     },
   }
 }

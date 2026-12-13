@@ -199,7 +199,7 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
     return told
   }
 
-  const titled = (rec: ConcourseWorkerRecordV1): string => sanitizeLabel(chatTitleOf(rec))
+  const titled = (rec: ConcourseWorkerRecordV1): string => sanitizeLabel(chatTitleOf(rec, getMercuryHome()))
 
   const holds = phoneHolds({
     markAsOurs: (session, unlessHeldElsewhere, asOfRelease) =>

@@ -11,7 +11,7 @@ import type { Directory } from '../../src/daemon/phone-door/wire/directory.ts'
 import { PAIRING_PATH } from '../../src/daemon/phone-door/wire/pairing.ts'
 import { skipProof } from '../lib/captureDriver.ts'
 import { ask, startGateDaemon, stopGateDaemon, type GateDaemon } from '../lib/controlGateDaemon.ts'
-import { chatsOf, doorPhone, freePort, hangUpEveryPhone, listens, writePhoneApp } from '../lib/doorPhone.ts'
+import { chatsOf, doorPhone, type DoorPhone, freePort, hangUpEveryPhone, listens, writePhoneApp } from '../lib/doorPhone.ts'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
 import { startFixtureApi } from '../lib/fixtureApi.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
@@ -150,8 +150,10 @@ const tailscale = standInTailscale(scratch)
 const daemons = new Map<number, GateDaemon>()
 const started: GateDaemon[] = []
 const strangers: ChildProcess[] = []
+const LINE_FOR = (id: number): string => `Line for profile ${id}.`
+const ANSWER_FOR = (id: number): string => `Answer for profile ${id}.`
 const fixture = await startFixtureApi(
-  Array.from({ length: 24 }, () => ({ kind: 'text' as const, text: 'ok' })),
+  [...[1, 2, 4].map(id => ({ kind: 'text' as const, text: ANSWER_FOR(id), whenSaid: LINE_FOR(id) })), ...Array.from({ length: 24 }, () => ({ kind: 'text' as const, text: 'ok' }))],
   { jsonForNonStream: true },
 )
 
@@ -627,6 +629,103 @@ try {
     reopened.startsWith('Your phone can reach Mercury now') && keeperOf() !== undefined && (await viaServe()).status === 200,
     JSON.stringify({ reopened: reopened.split('\n')[0], kept: kept() }),
   )
+  console.log('§15 what the phone is told of each chat is the same whichever daemon keeps the door')
+  for (const id of [1, 2, 4]) if (!daemons.has(id)) await start(id)
+  const onAtFifteen = typed(1, 'on')
+  const desks = new Map<number, string>()
+  for (const id of [1, 2, 4]) {
+    const made = daemons.get(id)
+    mkdirSync(join(rootOf(id), `desk-${id}`), { recursive: true })
+    const begun = made === undefined ? undefined : await ask(made.sock, { op: 'sessionDispatch', proto: 21, auth: made.key, clientMessageId: randomUUID(), workspaceDir: join(rootOf(id), `desk-${id}`), prompt: `Say ok from profile ${id}.`, by: 'operator' })
+    desks.set(id, begun?.sessionId ?? '')
+  }
+  const looking = doorPhone(`http://127.0.0.1:${port}`, familyCookie, tailscale.address)
+  looking.say({ kind: 'hello', wire: 1, device: 'pocket-phone', life: 'looking' })
+  const latest = (on: DoorPhone): Directory | undefined => on.frames.flatMap(frame => (frame.kind === 'directory' ? [frame.directory] : [])).at(-1)
+  const deskOf = (directory: Directory | undefined, id: number) => chatsOf(directory).find(chat => chatNameOf(chat.id)?.session === desks.get(id))
+  await untilAsync(async () => [1, 2, 4].every(id => deskOf(latest(looking), id) !== undefined), WAIT_MS, 25)
+  for (const id of [1, 2, 4]) {
+    const chat = deskOf(latest(looking), id)
+    if (chat === undefined) continue
+    looking.say({ kind: 'watch', chat: chat.id, after: 0 })
+    await untilAsync(async () => looking.entries().some(frame => frame.chat === chat.id && frame.entry.is === 'row' && frame.entry.row.type === 'text' && frame.entry.row.text === 'ok'), WAIT_MS, 25)
+    looking.say({ kind: 'unwatch' })
+    looking.say({ kind: 'say', op: `line-${id}`, chat: chat.id, prompt: { type: 'prompt', id: randomUUID(), content: LINE_FOR(id), sent_at: new Date().toISOString() } })
+  }
+  const pickedFor = deskOf(latest(looking), 4)
+  if (pickedFor !== undefined) looking.say({ kind: 'set_model', op: 'pick-4', chat: pickedFor.id, model: 'claude-haiku-4-5' })
+  const differs = await untilAsync(
+    async () => [1, 2, 4].every(id => deskOf(latest(looking), id)?.title === `Say ok from profile ${id}.` && deskOf(latest(looking), id)?.last?.text === ANSWER_FOR(id) && deskOf(latest(looking), id)?.unread === 1) && deskOf(latest(looking), 4)?.model === 'claude-haiku-4-5',
+    WAIT_MS,
+    25,
+  )
+  let framesSeen = -1
+  await untilAsync(async () => {
+    const quiet = looking.frames.length === framesSeen
+    framesSeen = looking.frames.length
+    return quiet
+  }, WAIT_MS, 1000)
+  const frameBefore = latest(looking)
+  looking.hangUp()
+  const keptBefore = keeperOf()
+  if (keptBefore !== undefined) {
+    const killedKeeper = pidOf(keptBefore)
+    daemons.delete(keptBefore)
+    process.kill(killedKeeper, 'SIGKILL')
+  }
+  const movedTo = await untilAsync(async () => keeperOf() !== undefined && keeperOf() !== keptBefore && (await listens(port)), WAIT_MS, 5)
+  const again = doorPhone(`http://127.0.0.1:${port}`, familyCookie, tailscale.address)
+  again.say({ kind: 'hello', wire: 1, device: 'pocket-phone', life: 'again' })
+  await untilAsync(async () => [1, 2, 4].every(id => deskOf(latest(again), id) !== undefined), WAIT_MS, 25)
+  const firstAfter = again.frames.flatMap(frame => (frame.kind === 'directory' ? [frame.directory] : [])).find(directory => [1, 2, 4].every(id => deskOf(directory, id) !== undefined))
+  const withoutWhatMayDiffer = (directory: Directory | undefined): unknown => directory?.profiles.map(({ logins: _logins, ...profile }) => profile)
+  const unlike = (one: unknown, other: unknown, at: string): string[] => {
+    if (JSON.stringify(one) === JSON.stringify(other)) return []
+    if (typeof one !== 'object' || typeof other !== 'object' || one === null || other === null) return [`${at}: ${JSON.stringify(one)} then ${JSON.stringify(other)}`]
+    const keys = [...new Set([...Object.keys(one), ...Object.keys(other)])]
+    return keys.flatMap(key => unlike((one as Record<string, unknown>)[key], (other as Record<string, unknown>)[key], `${at}.${key}`))
+  }
+  const differences = unlike(withoutWhatMayDiffer(frameBefore), withoutWhatMayDiffer(firstAfter), 'profiles')
+  check(
+    `with each profile’s chat made different (its own title, a line and its answer, one unread answer, profile 4’s on another model), the first directory a phone gets after profile ${keptBefore}’s daemon is killed and profile ${keeperOf()}’s takes the door is the one it had before, field by field, but for its rev and each profile’s logins`,
+    onAtFifteen.startsWith('Your phone can reach Mercury now') && [...desks.values()].every(session => session !== '') && differs && movedTo && firstAfter !== undefined && differences.length === 0,
+    JSON.stringify({ differs, movedTo, differences: differences.slice(0, 12), before: [1, 2, 4].map(id => deskOf(frameBefore, id)) }),
+  )
+  again.hangUp()
+  if (keptBefore !== undefined) await start(keptBefore)
+
+  console.log('§16 a profile whose records cannot be read')
+  mkdirSync(join(homeOf(3), 'daemon'), { recursive: true })
+  writeFileSync(join(homeOf(3), 'daemon', 'concourse-workers.json'), '{ these are not records')
+  writeFileSync(join(first, 'profiles.json'), JSON.stringify({ profiles: [{ id: 2, name: 'Work' }, { id: 3, name: 'Broken' }, { id: 4, name: 'Home' }] }))
+  const watcher = doorPhone(`http://127.0.0.1:${port}`, familyCookie, tailscale.address)
+  watcher.say({ kind: 'hello', wire: 1, device: 'pocket-phone', life: 'beside' })
+  const listsTheRest = await untilAsync(async () => (latest(watcher)?.profiles ?? []).some(profile => profile.id === '3') && [1, 2, 4].every(id => deskOf(latest(watcher), id) !== undefined), WAIT_MS, 25)
+  const broken = latest(watcher)?.profiles.find(profile => profile.id === '3')
+  const keepsAnswering = (await viaServe()).status
+  check(
+    'the phone still sees every other profile with its chats, the unreadable profile is listed by its name with no chats, and the door goes on answering',
+    listsTheRest && broken?.name === 'Broken' && broken.folders.length === 0 && keepsAnswering === 200,
+    JSON.stringify({ profiles: (latest(watcher)?.profiles ?? []).map(profile => `${profile.id} ${profile.name} ${profile.folders.length}`), keepsAnswering }),
+  )
+
+  console.log('§17 a profile is taken off the list while the phone watches one of its chats')
+  const leaving = [1, 2, 4].find(id => id !== 1 && id !== keeperOf()) ?? 2
+  const watchedChat = deskOf(latest(watcher), leaving)
+  if (watchedChat !== undefined) watcher.say({ kind: 'watch', chat: watchedChat.id, after: 0 })
+  await untilAsync(async () => watcher.frames.some(frame => frame.kind === 'watching' && frame.chat === watchedChat?.id), WAIT_MS, 25)
+  writeFileSync(join(first, 'profiles.json'), JSON.stringify({ profiles: [2, 3, 4].filter(id => id !== leaving).map(id => ({ id })) }))
+  const toldGone = await untilAsync(async () => watcher.frames.some(frame => frame.kind === 'gone' && frame.chat === watchedChat?.id), WAIT_MS, 25)
+  const stayingChat = deskOf(latest(watcher), 1)
+  const stillSaid = `still-${randomUUID()}`
+  if (stayingChat !== undefined) watcher.say({ kind: 'say', op: stillSaid, chat: stayingChat.id, prompt: { type: 'prompt', id: randomUUID(), content: 'Still here.', sent_at: new Date().toISOString() } })
+  const stillTaken = await untilAsync(async () => watcher.frames.some(frame => frame.kind === 'receipt' && frame.op === stillSaid && frame.receipt.to === 'say' && frame.receipt.result.accepted), WAIT_MS, 25)
+  check(
+    `the phone that watched profile ${leaving}’s chat is told it is gone, that profile leaves the directory, and a line said to profile 1’s chat is still taken`,
+    watchedChat !== undefined && toldGone && !(latest(watcher)?.profiles ?? []).some(profile => profile.id === String(leaving)) && stillTaken && (await viaServe()).status === 200,
+    JSON.stringify({ leaving, toldGone, stillTaken, profiles: (latest(watcher)?.profiles ?? []).map(profile => profile.id) }),
+  )
+  watcher.hangUp()
 } finally {
   hangUpEveryPhone()
   for (const stranger of strangers) stranger.kill('SIGKILL')

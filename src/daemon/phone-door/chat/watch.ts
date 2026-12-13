@@ -4,11 +4,12 @@ import { readSessionAsks, readSessionFacts, readSessionTail, sessionTailDir, ses
 import { sleep } from '../../../platform/async/sleep.js'
 import { startImmediate } from '../../../platform/async/timers.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
-import { chatIdOf, chatNameOf, liveAskOf, type ChatFacts, type ChatName, type Connection, type Door, type Heard } from '../seam.js'
+import { chatIdOf, chatNameOf, liveAskOf, type ChatFacts, type ChatName, type ChatPlace, type Connection, type Door, type Heard } from '../seam.js'
 import type { PermissionAsk } from '../wire/session.ts'
 import type { ChatId } from '../wire/directory.ts'
 import { readSessionWorkers, workerPidAlive } from '../../concourse-workers/concourseWorkers.js'
 import { lineIdOf, type Logged } from './entries.js'
+import { knownFacts } from './known.js'
 import { openChatLog, type AsksHeard, type ChatLog, type WindowStart } from './log.js'
 import type { Lines } from './lines.js'
 import { liveTextOf, partialsOf, retractionOf, type LivePartial, type Told } from './tail.js'
@@ -42,7 +43,7 @@ export type Watches = {
   watch(from: Connection, frame: Heard<'watch'>): void
   earlier(from: Connection, frame: Heard<'earlier'>): void
   unwatch(from: Connection): void
-  facts(chat: ChatName): ChatFacts | null
+  facts(chat: ChatName, place: ChatPlace): ChatFacts | null
   missingInput(chat: ChatId, requestId: string): string | undefined
   shownChildCall(from: Connection, chat: ChatId, requestId: string): PermissionAsk | undefined
   asks(chat: ChatName, read: SessionAsksV1 | null): void
@@ -60,7 +61,14 @@ export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profil
   const intents = new WeakMap<Connection, number>()
   const closed = new WeakSet<Connection>()
   const shown = new WeakMap<Logged, ChildSight>()
+  const known = knownFacts(door.folder)
   let ended = false
+
+  const remembered = (chat: OpenChat): void => {
+    const facts = chat.log.facts()
+    const seen = chat.log.seen()
+    if (facts !== null && seen !== null && chats.get(chat.id) === chat) known.keep(chat.id, { ...facts, seen })
+  }
 
   const stream = (chat: OpenChat, watcher: Watcher): void => {
     if (watcher.left || !watcher.told || watcher.sent < chat.log.head()) return
@@ -145,6 +153,7 @@ export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profil
   }
 
   const gainedBy = (chat: OpenChat, gained: number): void => {
+    remembered(chat)
     if (gained === 0 || chats.get(chat.id) !== chat) return
     for (const watcher of chat.watchers.values()) void pump(chat, watcher).catch(passedOver)
     door.chatChanged(chat.name)
@@ -188,7 +197,7 @@ export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profil
       if (!ask || !Object.values(readSessionWorkers(daemonDir)).some(rec => rec.sessionId === name.session && rec.endedAt === undefined && workerPidAlive(rec))) return undefined
       return ask.input !== null && typeof ask.input === 'object' && !Array.isArray(ask.input) ? ask.input : undefined
     }
-    const log = openChatLog(name.session, transcript, join(door.folder, 'chat', 'asks', `${id}.jsonl`), () => asksHeard(name, readAsks()))
+    const log = openChatLog(name.session, transcript, join(door.folder, 'chat', 'asks', `${id}.jsonl`), () => asksHeard(name, readAsks()), known.of(id)?.seen ?? null)
     const tailPath = daemonDir === undefined ? null : sessionTailPath(name.session, daemonDir)
     const beat = (): number => (log.turn() === null ? IDLE_BEAT_MS : HEARTBEAT_MS)
     const chat: OpenChat = {
@@ -222,6 +231,7 @@ export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profil
     if (watcher !== undefined) watcher.left = true
     chat.watchers.delete(from)
     chat.log.watchedBy(chat.watchers.size)
+    remembered(chat)
     followTail(chat)
   }
 
@@ -259,7 +269,9 @@ export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profil
     chat.watchers.set(from, watcher)
     watching.set(from, chat)
     followTail(chat)
-    if (chat.log.watchedBy(chat.watchers.size)) door.chatChanged(chat.name)
+    const changed = chat.log.watchedBy(chat.watchers.size)
+    remembered(chat)
+    if (changed) door.chatChanged(chat.name)
     await pump(chat, watcher)
   }
 
@@ -285,7 +297,13 @@ export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profil
       if (ended || closed.has(from)) return
       intend(from)
     },
-    facts: chat => chats.get(chatIdOf(chat))?.log.facts() ?? null,
+    facts(name, place) {
+      const id = chatIdOf(name)
+      const open = chats.get(id)
+      const before = known.of(id)
+      if (open === undefined && before !== undefined && !ended) void refresh(opened(id, name, place.transcript)).catch(passedOver)
+      return open?.log.facts() ?? (before === undefined ? null : { head: before.head, last: before.last, unread: before.unread })
+    },
     missingInput(chat, requestId) {
       const log = chats.get(chat)?.log
       const logged = log?.openAsk(requestId)
@@ -304,6 +322,7 @@ export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profil
       const chat = chats.get(chatIdOf(name))
       if (chat === undefined) return
       chats.delete(chat.id)
+      known.drop(chat.id)
       chat.feed.stop()
       chat.tailFeed?.stop()
       for (const watcher of chat.watchers.values()) {

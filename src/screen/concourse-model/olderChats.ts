@@ -36,8 +36,9 @@ export function transcriptWindowLines(
   rec: { sessionId: string; workspaceId: string },
   span: number,
   from: 'head' | 'tail',
+  home?: string,
 ): string[] | null {
-  const path = workerTranscriptPath(rec)
+  const path = workerTranscriptPath(rec, home)
   const extent = historyHead(path)
   const size = extent.before + extent.end - extent.start
   if (size === 0) return null
@@ -49,12 +50,12 @@ export function transcriptWindowLines(
 export function headBriefLabel(
   rec: { sessionId: string; workspaceId: string },
   maxChars = 200,
-  opts: { promptsOnly?: boolean } = {},
+  opts: { promptsOnly?: boolean; home?: string } = {},
 ): string | null {
   try {
-    const lines = transcriptWindowLines(rec, LITE_READ_BUF_SIZE, 'head')
+    const lines = transcriptWindowLines(rec, LITE_READ_BUF_SIZE, 'head', opts.home)
     if (lines === null) return null
-    const flat = (missionGoalBeside(workerTranscriptPath(rec)) ?? extractFirstPromptFromHead(lines.join('\n'), opts))
+    const flat = (missionGoalBeside(workerTranscriptPath(rec, opts.home)) ?? extractFirstPromptFromHead(lines.join('\n'), opts))
       .replace(/\s+/g, ' ')
       .trim()
     if (flat.length === 0) return null
