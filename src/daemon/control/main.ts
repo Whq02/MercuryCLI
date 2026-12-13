@@ -10,7 +10,6 @@ import { MERCURY_DAEMON_PROTO } from './protocol.js'
 import { DaemonBreaker } from './daemonBreaker.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { localIpcDoorKind } from '../../platform/host-os/files.js'
-import { processInstantStartForm } from '../../platform/host-os/processes.js'
 import { sendPassedOverToDebugLog } from '../../platform/errors/passedOverSink.js'
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { installStampedDaemonLog, stampDaemonLogLine } from './daemonLogStamp.js'
@@ -44,7 +43,6 @@ import {
   parseOwnerPid,
   isProcessAlive,
   getProcessStartInstant,
-  getProcessStartInstantAsync,
   getProcessStartToken,
   getProcessStartTokenAsync,
 } from './ownerWatch.js'
@@ -265,7 +263,6 @@ async function daemonRun(args: string[]): Promise<void> {
 
   if (controlEnabled) {
     const ownStartToken = getProcessStartTokenAsync(process.pid)
-    const ownStartInstant = processInstantStartForm() === 'instant' ? getProcessStartInstantAsync(process.pid) : ownStartToken
     void signInStoreOpened()
     const seatCeiling = seatCeilingFactsAsync()
     const successorOf = parseHandoverFrom(flagEnv('MERCURY_DAEMON_SUCCESSOR_OF'))
@@ -391,8 +388,7 @@ async function daemonRun(args: string[]): Promise<void> {
         return asked
       }
       const restartNeeds = { liveWorkers, askLiveSessionsForFacts, requestShutdown: (signal: string) => requestShutdown(signal) }
-      const bootStartToken = await atBootStep(state, 'the start token')(ownStartToken)
-      const bootStartInstant = await ownStartInstant
+      const bootStartInstant = await atBootStep(state, 'the start token')(ownStartToken)
       const persistDaemonRecord = (owner: number | null): Promise<void> =>
         writeDaemonState({
           pid: process.pid,
@@ -406,8 +402,7 @@ async function daemonRun(args: string[]): Promise<void> {
           script: invokedScriptPath(),
           ownerPid: owner,
           foreground,
-          startToken: bootStartToken,
-          ...(bootStartInstant && bootStartInstant !== bootStartToken ? { startInstant: bootStartInstant } : {}),
+          startToken: bootStartInstant,
           persist,
         })
       if (handoverPredecessor !== null) {
