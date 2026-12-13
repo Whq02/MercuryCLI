@@ -13,7 +13,6 @@ import { registerSkillForgeSkill } from './skill-forge.js'
 import { registerLoopSkill } from './loop.js'
 import { registerScheduleSkill } from './schedule.js'
 import { registerResearchSkill } from './research.js'
-import { registerCloudRunnersSkill } from './cloud-runners.js'
 
 export function initBundledSkills(): void {
   registerUpdateConfigSkill()
@@ -31,5 +30,4 @@ export function initBundledSkills(): void {
   registerLoopSkill()
   registerScheduleSkill()
   registerResearchSkill()
-  registerCloudRunnersSkill()
 }

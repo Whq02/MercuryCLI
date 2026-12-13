@@ -323,9 +323,7 @@ project cannot opt in.
 
 In a Mercury session, `/cloud` opens a panel for cloud runners. It is built
 like `/llmhost`: `←` and `→` fold a heading, Enter acts on the focused row, Tab
-searches, Esc closes. `/cloud-runners` is not the panel: it is the skill the
-model reads for `mercury cloud`, and typed on its own it has the model point
-you to `/cloud`.
+searches, Esc closes.
 
 | Heading | What it holds |
 |---|---|

@@ -5,6 +5,7 @@ import ref_references_chat_completions_md from './provider-apis/references/chat-
 import ref_references_chat_hosted_md from './provider-apis/references/chat-hosted.md'
 import ref_references_chat_local_md from './provider-apis/references/chat-local.md'
 import ref_references_chat_native_md from './provider-apis/references/chat-native.md'
+import ref_references_compute_hosts_md from './provider-apis/references/compute-hosts.md'
 import ref_references_live_sources_md from './provider-apis/references/live-sources.md'
 import ref_references_models_md from './provider-apis/references/models.md'
 import ref_references_openai_responses_md from './provider-apis/references/openai-responses.md'
@@ -18,6 +19,7 @@ export const SKILL_FILES: Record<string, string> = {
   "references/chat-hosted.md": ref_references_chat_hosted_md,
   "references/chat-local.md": ref_references_chat_local_md,
   "references/chat-native.md": ref_references_chat_native_md,
+  "references/compute-hosts.md": ref_references_compute_hosts_md,
   "references/live-sources.md": ref_references_live_sources_md,
   "references/models.md": ref_references_models_md,
   "references/openai-responses.md": ref_references_openai_responses_md,

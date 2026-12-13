@@ -4,7 +4,6 @@ This folder holds the source of nine of the skills Mercury bundles. Each skill i
 
 | Skill | Use |
 |---|---|
-| `cloud-runners` | running a command, CI shards or a Mercury agent on a rented or owned Linux machine with `mercury cloud` |
 | `code-review` | reviewing local changes, a commit, a branch or a pull request with mechanical checks, parallel finders and cross-family verification |
 | `deep-research` | multi-source research with angle fan-out, source extraction, independent verification and cited synthesis |
 | `extension-maker` | building or repairing a Mercury extension or catalogue |
