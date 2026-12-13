@@ -149,8 +149,36 @@ async function cell(): Promise<void> {
   held("the ask for the cell's edit names the call id its call row carries", edited !== undefined && asked.includes(`Edit ${String(edited.call_id)}`), `asked ${JSON.stringify(asked)} · the edit's row ${String(edited?.call_id)}`)
 }
 
+async function shellOnly(): Promise<void> {
+  const first = 'Start one background command.'
+  const next = 'Answer while it runs.'
+  await withFixtureRunner(
+    [
+      { kind: 'tool_use', id: 'shell-only', name: 'Bash', input: { command: 'sleep 40.0177', description: 'one background command', run_in_background: true }, whenSaid: first },
+      { kind: 'text', text: 'ANSWERED', whenSaid: next },
+      { kind: 'text', text: 'STARTED', whenSaid: first },
+    ],
+    async runner => {
+      await runner.prompt(first)
+      const launch = await runner.waitFor('the launching turn ends', ended, BOUND_MS)
+      await runner.prompt(next)
+      const followUp = await runner.waitFor('the follow-up turn ends', row => ended(row) && row.turn_id !== launch.turn_id, BOUND_MS)
+      const shell = runner.rows.find(row => row.type === 'task' && row.task_type === 'local_bash' && row.state === 'started')
+      const running = shell !== undefined && !runner.rows.some(row => row.type === 'task' && row.task_id === shell.task_id && row.state === 'ended')
+      check('both turns end while the shell still runs', running && launch.answer === 'STARTED' && followUp.answer === 'ANSWERED', spine(runner.rows).join(', '))
+      runner.end()
+      const code = await Promise.race([runner.exited, sleep(BOUND_MS).then(() => 'still running' as const)])
+      const agents = runner.rows.filter(heldFor).map(row => row.agents)
+      check('a background command is not a crewmate: neither turn reports waiting on an agent', agents.length === 0, `agents: ${JSON.stringify(agents)}`)
+      check('the runner leaves with 0 when the host closes its end with a background command', code === 0, `exit ${code}`)
+    },
+    { argv: ['--allowed-tools', 'Bash(sleep *)'] },
+  )
+}
+
 await drive('the follow-up ends first')
 await drive('the helper ends first')
+await shellOnly()
 await cell()
 console.log(`background crewmate outcomes: ${failures} failed`)
 process.exit(failures ? 1 : 0)

@@ -54,6 +54,7 @@ export function advisorRoadOf(ports: RunnerPorts): AdvisorRoad {
 
 export function runnerDriverPorts(ports: RunnerPorts): TurnDriverPorts {
   const { advisorRoad, bootReady, disarmAgentFreshness, enqueueRow, executeTurn, getAppState, idleTimeout, io, isConcourseWorker, isLocalShellTask, isMainThreadCommand, live, liveScope, maxTime, messages, rateLimitListener, settleIdle, stopDrainedNotificationFrames, takeMainThread, writeLine } = ports
+  const runningAgents = (): number => getRunningTasks(getAppState()).filter(task => task.type === 'local_agent').length
   return {
     dequeue: takeMainThread,
     dequeueCommand: command => dequeue(queued => queued === command),
@@ -91,12 +92,8 @@ export function runnerDriverPorts(ports: RunnerPorts): TurnDriverPorts {
     },
     hasWaitableBackgroundTasks: () =>
       getRunningTasks(getAppState()).some(task => !(live.inputClosed && isLocalShellTask(task))) || (live.inputClosed && (ports.swarmResumes.hasPending() || crewmateNoticeOwed())),
-    hasHoldableBackgroundAgents: () =>
-      getRunningTasks(getAppState()).some(
-        task => task.type === 'local_agent',
-      ),
-    waitableBackgroundTaskCount: () =>
-      getRunningTasks(getAppState()).filter(task => !(live.inputClosed && isLocalShellTask(task))).length + (live.inputClosed ? ports.swarmResumes.waitingSeats() : 0),
+    hasHoldableBackgroundAgents: () => runningAgents() > 0,
+    waitingAgentCount: () => runningAgents() + (live.inputClosed ? ports.swarmResumes.waitingSeats() : 0),
     onAgentWait: (count, turnId) => {
       enqueueRow(turnWaitingRow({ session_id: getSessionId(), turn: live.turnsRun }, { turnId, agents: count }))
     },
