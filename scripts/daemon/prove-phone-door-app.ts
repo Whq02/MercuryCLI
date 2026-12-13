@@ -1,13 +1,13 @@
 #!/usr/bin/env bun
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { noteProofSkip } from '../lib/captureDriver.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 
-const HINT = 'the family’s folder keeps its own copy of the phone app (src/daemon/phone-door/record.ts takeApp): every folder of the copy is the owner’s to write and every file the owner’s to read and write whatever the modes of the folder it was copied from, a copy an earlier Mercury left read-only is unlocked before it is removed, the folder copied from is never changed, and a copy that fails throws what failed and leaves the app that was served'
+const HINT = 'the family’s folder keeps its own copy of the phone app (src/daemon/phone-door/record.ts takeApp): every folder of the copy is the owner’s to write and every file the owner’s to read and write whatever the modes of the folder it was copied from, a copy an earlier Mercury left read-only is unlocked before it is removed, the folder copied from is never changed, a copy that fails throws what failed and leaves the app that was served, and a folder that is one of the copies the door removes, that holds the door’s folder, or that leads through a link into it or back to itself is refused before anything of it is removed or copied into itself'
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'phone-door-app-')))
 for (const name of Object.keys(process.env)) if (name.startsWith('MERCURY_')) delete process.env[name]
@@ -133,6 +133,47 @@ try {
   } else {
     noteProofSkip('prove-phone-door-app', 'file modes do not keep this user from reading a file, so the page that cannot be read is left out')
   }
+
+  console.log('§5 a folder that is one of the door’s own copies, holds the door’s folder, or leads into it or back to itself')
+  const own = join(scratch, 'own-door')
+  const ownServed = servedAppIn(own)
+  const ownBefore = taken(own, delivered('eighth', 'eight'))
+  for (const copy of ['taking', 'leaving']) {
+    const left = built(`${ownServed}.${copy}`, `left ${copy}`)
+    const leftBefore = textsOf(left)
+    const from = taken(own, left)
+    check(
+      `the copy the door left ${copy} is refused as the folder to take the app from, and is left as it was beside the app that is served`,
+      ownBefore === 'taken' && from.startsWith('unfit: ') && from.includes(left) && textsOf(left) === leftBefore && readFileSync(join(ownServed, APP_PAGE), 'utf8') === 'page eight',
+      `${from} ${textsOf(left)}`,
+    )
+    unlock(left)
+    removeScratch(left)
+  }
+  const holder = built(join(scratch, 'holder'), 'holder')
+  const held = join(holder, 'door')
+  const fromItsHolder = taken(held, holder)
+  check('a folder that holds the door’s folder is refused, and nothing of it is copied into itself', fromItsHolder.startsWith('unfit: ') && fromItsHolder.includes(holder) && JSON.stringify(readdirSync(held)) === '[]', `${fromItsHolder} ${JSON.stringify(readdirSync(held))}`)
+  const looped = built(join(scratch, 'looped'), 'looped')
+  symlinkSync(looped, join(looped, 'assets', 'up'), 'junction')
+  const fromALoop = taken(own, looped)
+  check('a folder with a link that leads back to a folder above it is not taken: what is thrown names the link, the app that was served stays, and no half copy is left', fromALoop.startsWith('thrown: ') && fromALoop.includes(join(looped, 'assets', 'up')) && fromALoop.includes('leads back to') && readFileSync(join(ownServed, APP_PAGE), 'utf8') === 'page eight' && JSON.stringify(leftovers(own)) === '[]', `${fromALoop} ${JSON.stringify(leftovers(own))}`)
+  const linked = built(join(scratch, 'linked'), 'linked')
+  symlinkSync(own, join(linked, 'assets', 'door'), 'junction')
+  const fromALinkIn = taken(own, linked)
+  check('a folder with a link that leads into the door’s folder is not taken either, and the copy is never copied into itself', fromALinkIn.startsWith('thrown: ') && fromALinkIn.includes(join(linked, 'assets', 'door')) && fromALinkIn.includes('leads into the folder the phone’s door keeps') && readFileSync(join(ownServed, APP_PAGE), 'utf8') === 'page eight' && JSON.stringify(leftovers(own)) === '[]', `${fromALinkIn} ${JSON.stringify(leftovers(own))}`)
+  const shared = join(scratch, 'shared')
+  mkdirSync(shared)
+  writeFileSync(join(shared, 'mark.svg'), 'a mark kept beside the delivery')
+  const withALink = built(join(scratch, 'with-a-link'), 'nine')
+  symlinkSync(shared, join(withALink, 'assets', 'shared'), 'junction')
+  lock(shared)
+  const fromALinkOut = taken(own, withALink)
+  check(
+    'a link that leads to a folder beside the delivery is taken as the folder it leads to, in a folder of the copy’s own',
+    fromALinkOut === 'taken' && readFileSync(join(ownServed, APP_PAGE), 'utf8') === 'page nine' && lstatSync(join(ownServed, 'assets', 'shared')).isDirectory() && readFileSync(join(ownServed, 'assets', 'shared', 'mark.svg'), 'utf8') === 'a mark kept beside the delivery',
+    `${fromALinkOut} ${textsOf(ownServed)}`,
+  )
 } finally {
   unlock(scratch)
   removeScratch(scratch)
