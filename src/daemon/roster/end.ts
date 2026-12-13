@@ -10,11 +10,14 @@ const RUNNER_ASK_BOUND_MS = 5_000
 function decideRunnerEnd(facts: {
   platform: NodeJS.Platform
   signal: NodeJS.Signals
+  longLived: boolean
   turnActive: boolean
   waitingOnAgents: number
   inputOpen: boolean
-}): 'ask' | 'kill' {
-  return !supportsGracefulSigterm(facts.platform) && facts.signal === 'SIGTERM' && !facts.turnActive && facts.waitingOnAgents === 0 && facts.inputOpen ? 'ask' : 'kill'
+}): 'close-input' | 'term' | 'kill' {
+  if (!facts.longLived || facts.signal !== 'SIGTERM') return 'kill'
+  if (supportsGracefulSigterm(facts.platform)) return 'term'
+  return !facts.turnActive && facts.waitingOnAgents === 0 && facts.inputOpen ? 'close-input' : 'kill'
 }
 
 export class EndPart {
@@ -40,19 +43,16 @@ export class EndPart {
     const input = child.stdin
     const verdict = decideRunnerEnd({
       platform: this.opts.platform ?? process.platform,
+      longLived: h.longLived !== undefined,
       signal,
       turnActive: h.longLived?.turnActive === true,
       waitingOnAgents: h.longLived?.waitingOnAgents ?? 0,
-      inputOpen: h.longLived !== undefined && standing === undefined && input !== null && input !== undefined && !input.destroyed && !input.writableEnded,
+      inputOpen: input !== null && input !== undefined && !input.destroyed && !input.writableEnded,
     })
-    if (verdict === 'kill' || input === null || input === undefined) {
-      killProcessGroup(child, signal)
-      return
-    }
-    logForDebugging(`[daemon] kill(${short}): the runner is idle, so its input is ended and it ends itself; its tree is killed if it stands after the bound`)
+    if (verdict === 'kill') return killProcessGroup(child, signal)
     const bound = startTimeout(() => {
       this.dropAsked(child)
-      killProcessGroup(child, signal)
+      if (child.exitCode === null && child.signalCode === null) killProcessGroup(child, 'SIGKILL')
     }, this.opts.runnerAskBoundMs ?? RUNNER_ASK_BOUND_MS)
     bound.unref?.()
     this.asked.set(child, bound)
@@ -60,7 +60,11 @@ export class EndPart {
       stopTimeout(bound)
       this.dropAsked(child)
     })
-    input.end()
+    if (verdict === 'term') killProcessGroup(child, signal)
+    else {
+      logForDebugging(`[daemon] kill(${short}): the runner is idle, so its input is ended and it ends itself; its tree is killed if it stands after the bound`)
+      input?.end()
+    }
   }
 
   async askedSettled(): Promise<void> {

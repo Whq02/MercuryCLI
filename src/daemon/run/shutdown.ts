@@ -4,8 +4,9 @@ import { basename } from 'path'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { localIpcDoorKind } from '../../platform/host-os/files.js'
 import { treeEndsSettled } from '../../platform/processes/processGroup.js'
+import { registerSyncExit } from '../../platform/processes/syncExit.js'
 import { recordSpawnExit } from '../roster/spawnLedger.js'
-import { clearControlKey, clearDaemonState, controlKeyPath, controlSockPath, daemonDir, markDaemonStoppingSync, predecessorSockPath } from '../control/controlSocket.js'
+import { clearControlKey, clearDaemonState, controlKeyPath, controlSockPath, daemonDir, daemonExitTeardownSync, markDaemonStoppingSync, predecessorSockPath } from '../control/controlSocket.js'
 import { armDaemonHomeWatch } from '../control/daemonHome.js'
 import { supersededByLivePlaneOwnerSync } from '../control/planeRecords.js'
 import type { DaemonRunState } from './state.js'
@@ -79,16 +80,6 @@ const WAY_OUT_AT_ONCE: readonly WayOutStep[] = [
   {
     name: 'close the phone’s door',
     run: state => state.phoneDoor?.end(),
-  },
-  {
-    name: 'yield the restart to a daemon that already serves',
-    run: state => {
-      const supersededBy = state.controlEnabled ? supersededByLivePlaneOwnerSync() : null
-      if (supersededBy !== null && state.restartAfterTeardown) {
-        state.restartAfterTeardown = false
-        console.error(`[daemon] pid ${supersededBy.pid} (build ${supersededBy.buildTree ?? 'unstamped'}) is already serving; exiting without spawning a successor`)
-      }
-    },
   },
   {
     name: 'mark the record stopping',
@@ -170,61 +161,33 @@ const WAY_OUT_THEN: readonly WayOutStep[] = [
     run: state => (state.controlEnabled ? clearDaemonState().catch(passedOver) : undefined),
   },
   {
-    name: 'write the exit in the spawn ledger',
-    run: (_state, _needs, signal) => {
-      recordSpawnExit({
-        kind: 'daemon',
-        event: 'exit',
-        id: 'daemon',
-        pid: process.pid,
-        reason: `shutdown:${signal}`,
-      })
-    },
-  },
-  {
-    name: 'mark the teardown complete',
-    run: state => {
-      state.teardownComplete = true
-    },
-  },
-  {
-    name: 'release the held reading',
-    run: state => {
-      state.releaseHeldReading()
-    },
-  },
-  {
     name: 'release the daemon lock',
     run: async state => {
       await state.daemonLock?.release().catch(passedOver)
-      state.daemonLock = null
-    },
-  },
-  {
-    name: 'spawn the successor when the restart stands',
-    run: (state, needs) => {
-      if (state.restartAfterTeardown) needs.spawnSuccessorDaemon()
-    },
-  },
-  {
-    name: 'let the event loop go',
-    run: (_state, needs) => {
-      stopInterval(needs.keepAlive)
-    },
-  },
-  {
-    name: 'resolve the run',
-    run: (_state, needs) => {
-      needs.resolveShutdown()
-    },
-  },
-  {
-    name: 'exit in 250 ms',
-    run: () => {
-      startTimeout(() => process.exit(0), 250)
     },
   },
 ]
+
+function finishShutdown(state: DaemonRunState, needs: ShutdownNeeds, signal: string, forced: boolean): void {
+  if (state.teardownComplete) return
+  if (forced) {
+    console.error(`[daemon] ${signal}: exiting before the runners and control plane finished shutting down`)
+    state.roster?.endRemainingNow()
+  }
+  const reason = `shutdown:${signal}${forced ? ':forced' : ''}`
+  if (forced && state.controlEnabled) daemonExitTeardownSync(reason)
+  else recordSpawnExit({ kind: 'daemon', event: 'exit', id: 'daemon', pid: process.pid, reason })
+  state.daemonLock = null
+  state.releaseHeldReading()
+  state.teardownComplete = true
+  if (state.restartAfterTeardown) {
+    const supersededBy = state.controlEnabled ? supersededByLivePlaneOwnerSync() : null
+    if (supersededBy === null) needs.spawnSuccessorDaemon()
+    else console.error(`[daemon] pid ${supersededBy.pid} (build ${supersededBy.buildTree ?? 'unstamped'}) is already serving; exiting without spawning a successor`)
+  }
+  stopInterval(needs.keepAlive)
+  needs.resolveShutdown()
+}
 
 export function bindWayOut(state: DaemonRunState, shutdown: (signal: string) => void): (signal: string) => void {
   if (state.askedToLeave !== null) shutdown(state.askedToLeave)
@@ -248,6 +211,9 @@ function leaveWatchesToProcessEnd(): void {
 export function shutdownDaemon(state: DaemonRunState, needs: ShutdownNeeds, signal: string): void {
   if (state.shuttingDown) return
   state.shuttingDown = true
+  registerSyncExit(() => finishShutdown(state, needs, signal, true))
+  const bail = startTimeout(() => process.exit(1), 15_000)
+  bail.unref?.()
   leaveWatchesToProcessEnd()
   for (const step of WAY_OUT_AT_ONCE) {
     try {
@@ -265,9 +231,9 @@ export function shutdownDaemon(state: DaemonRunState, needs: ShutdownNeeds, sign
         failedAt(step, e)
       }
     }
+    finishShutdown(state, needs, signal, false)
+    startTimeout(() => process.exit(0), 250)
   })()
-  const bail = startTimeout(() => process.exit(1), 15_000)
-  bail.unref?.()
 }
 
 export async function stopVerb(state: DaemonRunState, { requestShutdown }: StopNeeds, reapWorkers: boolean): Promise<{ reaped: number; workers: ReturnType<NonNullable<DaemonRunState['roster']>['liveWorkerFacts']> }> {

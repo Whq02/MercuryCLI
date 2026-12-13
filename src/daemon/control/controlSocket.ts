@@ -16,6 +16,7 @@ import { acquirePidLock, noteLockRelease, releasePidLock } from '../../platform/
 import { daemonDir, daemonStatePath, readDaemonState, type DaemonState } from './daemonState.js'
 import { directoryIdentity } from './directoryIdentity.js'
 import { isProcessAlive } from './ownerWatch.js'
+import { lockHeldByLivePidSync } from './planeRecords.js'
 import { availableCores } from '../../platform/processes/availableCores.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { localIpcDoorKind, posixFileModesApply } from '../../platform/host-os/files.js'
@@ -181,14 +182,14 @@ export async function clearControlKey(): Promise<void> {
 
 export function daemonExitTeardownSync(reason: string, exitCode?: number): void {
   const keptFiles: string[] = []
-  if (ownsControlPlaneSync()) {
-    for (const p of [daemonStatePath(), join(daemonDir(), 'daemon.lock'), controlKeyPath()]) {
-      try {
-        unlinkSync(p)
-      } catch (e) {
-        if ((e as NodeJS.ErrnoException).code !== 'ENOENT') {
-          keptFiles.push(`${p.split(/[\\/]/).pop() ?? p}:${(e as NodeJS.ErrnoException).code ?? 'EUNKNOWN'}`)
-        }
+  const files = ownsControlPlaneSync() ? [controlKeyPath(), daemonStatePath()] : []
+  if (lockHeldByLivePidSync() === process.pid) files.push(daemonLockPath())
+  for (const p of files) {
+    try {
+      unlinkSync(p)
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'ENOENT') {
+        keptFiles.push(`${basename(p)}:${(e as NodeJS.ErrnoException).code ?? 'EUNKNOWN'}`)
       }
     }
   }

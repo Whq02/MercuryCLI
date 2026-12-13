@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { daemonDir, daemonStatePath } from './controlSocket.js'
+import { daemonDir, daemonStatePath } from './daemonState.js'
 import { isProcessAlive } from './ownerWatch.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 

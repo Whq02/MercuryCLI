@@ -278,6 +278,17 @@ export class TaskRoster {
     return true
   }
 
+  endRemainingNow(): void {
+    for (const { child, entry } of this.handles.values()) {
+      if (!child || entry.outcome || child.exitCode !== null || child.signalCode !== null) continue
+      try {
+        child.kill('SIGKILL')
+      } catch (e) {
+        logForDebugging(`[daemon] final kill(${entry.short}) error: ${e}`)
+      }
+    }
+  }
+
   async askedSettled(): Promise<void> {
     await this.endPart.askedSettled()
     await Promise.all(this.stopping)

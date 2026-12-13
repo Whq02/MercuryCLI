@@ -56,7 +56,7 @@ try {
     }
     check('the window keeps the transcript and leaves no draft, writer, daemon lock or half-write', finished(state), state)
     const sessions = Object.values(readSessionWorkers(join(at.home, 'daemon'))).map(record => ({ parked: record.parkedAt !== undefined, pending: record.parkIntent !== undefined }))
-    check('the answered session is parked on disk when the daemon releases its home', sessions.length === 1 && sessions[0]!.parked && !sessions[0]!.pending, sessions)
+    check('the final disk snapshot holds a parked session with no pending intent (not an ordering witness)', sessions.length === 1 && sessions[0]!.parked && !sessions[0]!.pending, sessions)
   } finally { await api.close() }
 
   const run = place(scratch, 'runner')

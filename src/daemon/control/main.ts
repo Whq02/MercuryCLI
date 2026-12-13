@@ -313,7 +313,7 @@ async function daemonRun(args: string[]): Promise<void> {
       return refuse(decision.why)
     }
     registerSyncExit(code => {
-      if (!state.teardownComplete) daemonExitTeardownSync('exit-before-teardown', code)
+      if (!state.shuttingDown && !state.teardownComplete) daemonExitTeardownSync('exit-before-teardown', code)
     })
     const unadopted = adoptOrphans()
     if (unadopted !== null) console.error(`[daemon] processes its sessions leave behind are not adopted, so on leaving its tree they can no longer be told apart from the operator's: ${unadopted}`)
