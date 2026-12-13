@@ -1,4 +1,4 @@
-import { execFileSync, spawn } from 'node:child_process'
+import { execFile, execFileSync, spawn } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import { subprocessEnv } from '../processes/subprocessEnv.js'
 import { pidAlive } from '../processes/pidAlive.js'
@@ -66,16 +66,46 @@ export type WindowsScriptPolicy = {
   effective: string
 }
 
+const SCRIPT_POLICY_SHELLS = [['pwsh.exe', 'PowerShell 7'], ['powershell.exe', 'Windows PowerShell']] as const
+const SCRIPT_POLICY_ARGS = ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', '[string](Get-ExecutionPolicy)']
+
+function scriptPolicyEnv(): NodeJS.ProcessEnv {
+  return Object.fromEntries(Object.entries(subprocessEnv()).filter(([name]) => name.toLowerCase() !== 'psmodulepath'))
+}
+
 export function readWindowsScriptPolicies(): WindowsScriptPolicy[] {
   if (process.platform !== 'win32') return []
   const readings: WindowsScriptPolicy[] = []
-  for (const [command, shell] of [['pwsh.exe', 'PowerShell 7'], ['powershell.exe', 'Windows PowerShell']] as const) {
+  for (const [command, shell] of SCRIPT_POLICY_SHELLS) {
     try {
-      const effective = execFileSync(command, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', '[string](Get-ExecutionPolicy)'], { encoding: 'utf8', windowsHide: true, timeout: 5_000, stdio: ['ignore', 'pipe', 'ignore'], env: subprocessEnv() }).trim()
+      const effective = execFileSync(command, SCRIPT_POLICY_ARGS, { encoding: 'utf8', windowsHide: true, timeout: 5_000, stdio: ['ignore', 'pipe', 'ignore'], env: scriptPolicyEnv() }).trim()
       if (effective !== '') readings.push({ shell, effective })
     } catch (error) { passedOver(error) }
   }
   return readings
+}
+
+export async function readWindowsScriptPoliciesAsync(): Promise<WindowsScriptPolicy[]> {
+  if (process.platform !== 'win32') return []
+  const readings = await Promise.all(
+    SCRIPT_POLICY_SHELLS.map(
+      ([command, shell]) =>
+        new Promise<WindowsScriptPolicy | null>(resolve => {
+          try {
+            const child = execFile(command, SCRIPT_POLICY_ARGS, { encoding: 'utf8', windowsHide: true, timeout: 5_000, env: scriptPolicyEnv() }, (error, stdout) => {
+              if (error) passedOver(error)
+              const effective = error ? '' : stdout.trim()
+              resolve(effective === '' ? null : { shell, effective })
+            })
+            child.stdin?.end()
+          } catch (error) {
+            passedOver(error)
+            resolve(null)
+          }
+        }),
+    ),
+  )
+  return readings.filter(reading => reading !== null)
 }
 
 export function windowsScriptPolicyNotice(readings: readonly WindowsScriptPolicy[]): string[] {

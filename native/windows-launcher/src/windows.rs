@@ -13,6 +13,7 @@ const STABLE_FOLDER: [&str; 2] = ["Mercury", "bin"];
 const VERSION_ENTRIES: [&str; 2] = ["mercury.exe", "mercury.cmd"];
 const WAITED_BY: &str = "MERCURY_WAITED_BY";
 const WAITING_PARENT: &str = "parent";
+const PAGE_FOUND: &str = "MERCURY_WIN32_CONSOLE_PAGE";
 
 const RESET: &str = "\x1b[?2026l\x1b[0m\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1004l\x1b[?2004l\x1b[?1007l\x1b[?1049l\x1b[?1004l\x1b[?25h\x1b]111\x07";
 
@@ -22,6 +23,7 @@ extern "system" {
         -> i32;
     fn SetConsoleCP(code_page: u32) -> i32;
     fn SetConsoleOutputCP(code_page: u32) -> i32;
+    fn GetConsoleOutputCP() -> u32;
     fn GetCurrentProcess() -> *mut c_void;
 }
 
@@ -185,6 +187,10 @@ pub fn prepare() -> Result<(), String> {
                 "mercury: could not listen for console events: {}\n",
                 io::Error::last_os_error()
             ));
+        }
+        let found = GetConsoleOutputCP();
+        if found != 0 && env::var_os(PAGE_FOUND).is_none() {
+            env::set_var(PAGE_FOUND, found.to_string());
         }
         if SetConsoleCP(65001) != 0 && SetConsoleOutputCP(65001) != 0 {
             env::set_var("MERCURY_WIN32_UTF8_PRESET", "1");

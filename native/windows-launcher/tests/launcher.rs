@@ -667,6 +667,28 @@ impl Stable {
         cmd.output().unwrap()
     }
 
+    fn in_a_console(&self, script: &str, more: &[(&str, &Path)]) {
+        let batch = self.root.0.join("in a console.cmd");
+        fs::write(&batch, format!("@echo off\r\n{script}\r\n")).unwrap();
+        let mut cmd = Command::new("powershell.exe");
+        cmd.args(["-NoProfile", "-NonInteractive", "-Command", "$ErrorActionPreference='Stop'; Start-Process -FilePath $env:STUB_BATCH -WindowStyle Hidden -Wait"])
+            .current_dir(&self.root.0)
+            .env("STUB_BATCH", &batch)
+            .env("LOCALAPPDATA", self.root.0.join("local"))
+            .env("MERCURY_VERSIONS_DIR", &self.versions)
+            .env("MERCURY_CONFIG_DIR", self.root.0.join("home"))
+            .env("STUB_NODE_VERSION", &self.node_version)
+            .env("STUB_NODE_EXIT", "0");
+        for (name, value) in more {
+            cmd.env(name, value);
+        }
+        for name in ["MERCURY_NODE", "MERCURY_HOME", "MERCURY_FEATURE_TRACE", "MERCURY_SA_STARTED", "MERCURY_WIN32_CONSOLE_PAGE", "MERCURY_WIN32_UTF8_PRESET", "NODE_COMPILE_CACHE", "NODE_DISABLE_COMPILE_CACHE", "STUB_STARTS", "STUB_CONSOLE_STATE"] {
+            cmd.env_remove(name);
+        }
+        let got = cmd.output().unwrap();
+        assert!(got.status.success(), "{got:?}");
+    }
+
     fn refusal(&self, launcher: &Path) -> String {
         let refused = self.run(launcher, &["run", "it"]);
         assert_eq!(refused.status.code(), Some(1));
@@ -788,5 +810,18 @@ fn a_launcher_inside_a_version_folder_with_no_bundle_never_follows_the_pointer()
         assert_eq!(refused.status.code(), Some(1), "{}", launcher.display());
         assert!(String::from_utf8(refused.stderr).unwrap().contains("mercury.mjs is missing beside this launcher"), "{}", launcher.display());
         assert!(starts(&stable.log).iter().all(|line| !line.contains("mercury.mjs")), "{:?}", starts(&stable.log));
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn the_page_the_console_had_reaches_the_runtime_through_both_launchers() {
+    let stable = Stable::new("mercury console page");
+    stable.point("9.8.7");
+    let found = stable.root.0.join("found.txt");
+    for launcher in [stable.bin.join("mercury.exe"), stable.versions.join("9.8.7").join("mercury.exe")] {
+        let _ = fs::remove_file(&found);
+        stable.in_a_console(&format!("chcp 437 >nul\r\n\"{}\" run it <nul >nul", launcher.display()), &[("STUB_PAGE", &found)]);
+        assert_eq!(fs::read_to_string(&found).unwrap(), "found=437\n", "{}", launcher.display());
     }
 }

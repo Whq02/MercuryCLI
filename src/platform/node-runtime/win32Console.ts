@@ -108,6 +108,17 @@ export function ensureWin32ConsoleUtf8(
   return outcome
 }
 
+export function consolePageFound(
+  env: Record<string, string | undefined> = hostEnv(),
+  syscalls: Win32ConsoleSyscalls = defaultSyscalls,
+): number | null {
+  const handed = parseChcpCodepage(flagEnv('MERCURY_WIN32_CONSOLE_PAGE', env) ?? null)
+  if (handed !== null) return handed
+  if (flagEnv('MERCURY_WIN32_UTF8_PRESET', env) === '1') return null
+  if (outcome?.engaged) return outcome.previous
+  return parseChcpCodepage(syscalls.chcp())
+}
+
 function restoreWin32ConsoleNow(syscalls: Win32ConsoleSyscalls = defaultSyscalls): void {
   if (restored) return
   if (!outcome || !outcome.restoreArmed || outcome.previous === null) return

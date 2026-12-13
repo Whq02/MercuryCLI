@@ -36,6 +36,13 @@ fn main() {
         }
         return;
     }
+    #[cfg(windows)]
+    if let Some(file) = std::env::var_os("STUB_PAGE") {
+        if std::path::Path::new(&args[0]).ends_with("mercury.mjs") {
+            std::fs::write(file, format!("found={}\n", std::env::var("MERCURY_WIN32_CONSOLE_PAGE").unwrap_or_default())).unwrap();
+        }
+        return;
+    }
     assert_eq!(std::path::Path::new(&args[0]).file_name().unwrap(), "mercury.mjs");
     for arg in &args[1..] {
         println!("arg={}", arg.as_bytes().iter().map(|b| format!("{b:02x}")).collect::<String>());

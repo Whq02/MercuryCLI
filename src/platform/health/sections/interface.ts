@@ -2,6 +2,26 @@ import chalk from 'chalk'
 import { flagEnv } from '../../substrate/flagRegistry.js'
 import { browserReadinessCheck, ocrReadinessCheck, SHELL_READS, type CheckSpec } from '../healthReport.js'
 import { brushPackRemedyWords, systemBashLabel } from '../../host-os/words.js'
+import { pipePageDue, pipePageRow } from '../pipePage.js'
+
+function pipePageChecks(): CheckSpec[] {
+  if (process.platform !== 'win32') return []
+  const { consolePageFound } = require('../../node-runtime/win32Console.js') as typeof import('../../node-runtime/win32Console.js')
+  const page = consolePageFound()
+  if (!pipePageDue(process.platform, page, Boolean(process.stdin.isTTY || process.stdout.isTTY || process.stderr.isTTY))) return []
+  return [
+    {
+      id: 'iface-pipe-page',
+      label: 'PowerShell pipes',
+      timeoutMs: 15_000,
+      run: async () => {
+        const { readWindowsScriptPoliciesAsync } = await import('../../update-channel/installLayout.js')
+        const row = pipePageRow(page, await readWindowsScriptPoliciesAsync())
+        return { status: 'info' as const, evidence: row.evidence, fix: row.fix }
+      },
+    },
+  ]
+}
 
 export function interfaceChecks(): CheckSpec[] {
   return [
@@ -39,6 +59,7 @@ export function interfaceChecks(): CheckSpec[] {
         }
       },
     },
+    ...pipePageChecks(),
     {
       id: 'iface-tokens',
       label: 'Theme tokens',
