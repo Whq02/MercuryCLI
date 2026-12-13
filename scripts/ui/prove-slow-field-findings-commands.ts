@@ -469,9 +469,19 @@ async function phoneLeg(cols: number, shape: 'app' | 'stopped' | 'ready'): Promi
     if (shape === 'ready') {
       const code = /Pairingcode:([0-9A-Z]{12})/.exec(shown('held'))?.[1] ?? ''
       const spellings = [code, code.match(/.{4}/g)?.join(' ') ?? '']
-      const files = readdirSync(home, { recursive: true, withFileTypes: true }).filter(file => file.isFile())
       const clean = (text: string) => spellings.every(spelling => !text.includes(spelling))
-      check(`${tag}: the code stays in the window, out of the trace, the home and the model request`, code.length === 12 && clean(traced) && files.every(file => clean(readFileSync(join(file.parentPath, file.name), 'utf8'))) && fixture.requests.length > 0 && fixture.requests.every(request => clean(JSON.stringify(request))))
+      const heldInTheHome = (): boolean | null => {
+        for (let reading = 0; reading < 5; reading++) {
+          try {
+            return readdirSync(home, { recursive: true, withFileTypes: true }).some(file => file.isFile() && !clean(readFileSync(join(file.parentPath, file.name), 'utf8')))
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+          }
+        }
+        return null
+      }
+      const inTheHome = heldInTheHome()
+      check(`${tag}: the code stays in the window, out of the trace, the home and the model request`, code.length === 12 && clean(traced) && inTheHome === false && fixture.requests.length > 0 && fixture.requests.every(request => clean(JSON.stringify(request))), inTheHome === null ? 'the home changed under five readings of it in a row' : '')
     }
   } finally {
     await fixture.close()
