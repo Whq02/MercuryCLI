@@ -399,7 +399,9 @@ const read = options => new Promise(done => {
     const query = `ProcessId=${pidOf(2)}").CommandLine`
     writeFileSync(measure, `require('node:diagnostics_channel').subscribe('child_process', ({ process: child }) => {
   child.once('spawn', () => {
-    if (child.spawnargs.at(-1)?.endsWith(${j(query)})) require('node:fs').appendFileSync(${j(keeperReads)} + process.pid, '1')
+    const command = child.spawnargs.at(-1) ?? ''
+    const kind = command.endsWith(${j(query)}) ? 'k' : command.includes('Get-CimInstance') && command.includes('ParentProcessId=${keeperWindow.pid}') ? 'm' : ''
+    if (kind) require('node:fs').appendFileSync(${j(keeperReads)} + process.pid, kind)
   })
 })
 `)
@@ -453,6 +455,15 @@ const read = options => new Promise(done => {
     standing?.request.kind === 'tool' && standing.request.tool_name === 'Write' && standing.request.input.file_path === refusedFile && waits && heldFor(sessionOne)?.letGo === undefined && !existsSync(refusedFile),
     j({ askedBack, ask: standing?.request ?? null, hold: heldFor(sessionOne) ?? null, asks: asksIn(sessionOne) }),
   )
+  const waiting = { kind: 'say', op: `say-${randomUUID()}`, chat: chatBack?.id, prompt: promptOf('A line to take back while the chat waits for the phone.') }
+  const live = waits ? await timed(phone, waiting) : undefined
+  const queued = live?.receipt?.to === 'say' && live.receipt.result.accepted && (await untilAsync(() => phone.entries().some(frame => frame.chat === chatBack?.id && frame.entry.is === 'queued' && frame.entry.prompt.id === waiting.prompt.id), WAIT_MS, 25))
+  const takenBack = queued ? await timed(phone, { kind: 'withdraw', op: `withdraw-${randomUUID()}`, chat: chatBack?.id, id: waiting.prompt.id }) : undefined
+  check(
+    `while the ask stands a line to the live runner queues (${live?.ms ?? 'no receipt'} ms) and the phone takes it back (${takenBack?.ms ?? 'no receipt'} ms)`,
+    queued && takenBack?.receipt?.to === 'withdraw' && takenBack.receipt.result.withdrawn && takenBack.receipt.result.text === waiting.prompt.content && asksIn(sessionOne) === 1 && !existsSync(refusedFile),
+    j({ live, queued, takenBack, asks: asksIn(sessionOne) }),
+  )
   const denied = standing === undefined ? undefined : await timed(phone, { kind: 'answer', op: `answer-${randomUUID()}`, chat: chatBack?.id, ask: standing.id, answer: { outcome: 'deny' } })
   const wentOn = denied?.receipt?.to === 'answer' && denied.receipt.taken && (await told(phone, NOT_WRITTEN)) !== undefined
   const settledBy = phone.entries().flatMap(frame => (frame.entry.is === 'settled' && frame.entry.ask === standing?.id ? [frame.entry.by] : []))
@@ -464,8 +475,11 @@ const read = options => new Promise(done => {
   )
   if (process.platform === 'win32') {
     const path = keeperReads + pidOf(1)
-    const reads = existsSync(path) ? readFileSync(path).length : 0
+    const seen = existsSync(path) ? readFileSync(path, 'utf8') : ''
+    const reads = [...seen].filter(kind => kind === 'k').length
+    const queries = [...seen].filter(kind => kind === 'm').length
     check(`the receiving daemon asked Windows for the keeper’s own command line once across those sends and actions (reads: ${reads})`, reads === 1)
+    check(`while the window that started the keeper is on record its job needs no process-list query (queries: ${queries})`, queries === 0 && alive(keeperWindow.pid))
   }
   process.env.MERCURY_CONFIG_DIR = first
   const { holdersOfOtherEnd } = await import('../../src/daemon/phone-door/otherEnd.ts')

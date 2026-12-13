@@ -193,7 +193,7 @@ export async function judgePeer(peer: PeerProcess, runnerSession: (pid: number) 
     if (held === null) return { inside: null, session: null }
     if ('unread' in held) return { inside: `whether it runs under a Mercury session cannot be told (${held.unread})`, session: null }
     if ('runner' in held) return { inside: `it runs under runner ${held.runner} of this daemon`, session: held.session }
-    const command = await makerHoldingASession(held.makers)
+    const command = makerOnRecord(held.makers) ?? (await makerHoldingASession(held.makers))
     if (typeof command === 'string') return { inside: `whether it runs under a Mercury session cannot be told (${command})`, session: null }
     if (command !== null) return { inside: `it runs under Mercury command ${command.pid} of ${whose(command.of)}`, session: null }
     const session = makerOnRecord(held.makers)
