@@ -31,7 +31,7 @@ import { type PortKeeper, stillOpenWords, whoKeepsThePort } from '../phone-door/
 import { loginsOf } from '../phone-door/logins.ts'
 import { otherEndIsNamedHere, STAYS_CLOSED_HERE } from '../phone-door/otherEnd.ts'
 import { doorPortOf, listensAt, phoneSettings } from '../phone-door/place.ts'
-import { type DoorHost, type DoorRecord, doorRecordPath, familyDoorFolder, familyDoorLock, type HeldDoorLock, OPENING_ELSEWHERE, readDoorRecord, recoverApp, servedAppIn, takeApp, underFamilyDoorLock, writeDoorRecord } from '../phone-door/record.ts'
+import { type DoorHost, type DoorRecord, doorRecordPath, familyDoorFolder, familyDoorLock, familyRevs, type HeldDoorLock, OPENING_ELSEWHERE, readDoorRecord, recoverApp, servedAppIn, takeApp, underFamilyDoorLock, writeDoorRecord } from '../phone-door/record.ts'
 import type { ChatName, DoorEnd, PhoneLine, PhoneStart, ServedProfile } from '../phone-door/seam.ts'
 import { aimedAt, inTurns } from '../phone-door/turns.ts'
 import { thePhoneLetGo, type PhoneLetGo, type Stopped } from './owner.js'
@@ -368,7 +368,7 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
     const port = doorPortOf(record)
     try {
       if (!recoverApp(folder)) return { why: 'The phone app is incomplete. Type /phone on to copy it again.', portTaken: false }
-      door = await openPhoneDoor({ port, appDir: servedAppIn(folder), folder, id: record.id, judge, profiles: served, parts: [chatPart, awayPart], logins: loginsOf, phoneLine, phoneStart, paired: phonesPaired, lost, onLook: () => void resettle() })
+      door = await openPhoneDoor({ port, appDir: servedAppIn(folder), folder, id: record.id, revs: familyRevs(held), judge, profiles: served, parts: [chatPart, awayPart], logins: loginsOf, phoneLine, phoneStart, paired: phonesPaired, lost, onLook: () => void resettle() })
       named(held, { host: keeper }, 'this daemon keeps the door')
       tellTheFamily()
       unheard = null

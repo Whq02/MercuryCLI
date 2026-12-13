@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { isENOENT } from '../../platform/errors/errors.js'
+import { passedOver } from '../../platform/errors/passedOver.js'
 import { firstProfileHome } from '../../platform/profiles/profiles.js'
 import { publishAtomicSync } from '../../platform/substrate/fileStore.js'
 import { acquirePidLockWithRetry, PidLockBusyError } from '../../platform/substrate/pidLock.js'
@@ -11,6 +12,8 @@ export type DoorRecord = { readonly on: boolean; readonly offRequested?: true; r
 
 const RECORD = 'door.json'
 const LOCK = 'host.lock'
+const REVS = 'revs.json'
+export const REVS_RESERVED_AHEAD = 10 * 60_000
 const APP = 'app'
 export const APP_PAGE = 'index.html'
 export const SET_UP_PAGE = 'install.html'
@@ -99,6 +102,34 @@ export function writeDoorRecord({ folder }: HeldDoorLock, change: DoorChange): D
   }
   publishAtomicSync(doorRecordPath(folder), `${JSON.stringify(record)}\n`, { mode: 0o600 })
   return record
+}
+
+function revsReservedIn(folder: string): number {
+  try {
+    const through = (JSON.parse(readFileSync(join(folder, REVS), 'utf8')) as { through?: unknown }).through
+    return Number.isSafeInteger(through) && (through as number) > 0 ? (through as number) : 0
+  } catch (error) {
+    if (!isENOENT(error)) passedOver(error)
+    return 0
+  }
+}
+
+function reserveRevs({ folder }: HeldDoorLock, from: number): number {
+  const through = Math.max(revsReservedIn(folder), from + REVS_RESERVED_AHEAD)
+  publishAtomicSync(join(folder, REVS), `${JSON.stringify({ through })}\n`, { mode: 0o600 })
+  return through
+}
+
+export type Revs = { begin(): { readonly floor: number; readonly through: number }; reserve(from: number): Promise<number | null> }
+
+export function familyRevs(held: HeldDoorLock): Revs {
+  return {
+    begin: () => {
+      const floor = revsReservedIn(held.folder)
+      return { floor, through: reserveRevs(held, Math.max(Date.now(), floor)) }
+    },
+    reserve: from => underFamilyDoorLock(held.folder, lock => reserveRevs(lock, from)).then(reserved => reserved?.done ?? null),
+  }
 }
 
 function missingPage(dir: string): string | undefined {

@@ -34,6 +34,7 @@ import { untilAsync } from '../lib/untilAsync.ts'
 
 const HINT = 'the phone’s door is src/daemon/phone-door/: the listener, the judge of each connection (fence.ts over controlGate.ts standingOfPeer), the requests, the machine and the directory; the daemon keeps it in src/daemon/run/phoneDoor.ts, and /phone reaches it through the verb phone-door'
 const PROTO = 22
+const UNBOUNDED_REVS = { begin: () => ({ floor: 0, through: Number.MAX_SAFE_INTEGER }), reserve: async () => null }
 const WAIT_MS = 30_000
 const FIRST_LINE = 'Read the home page and say what it holds.'
 const SECOND_LINE = 'Sum the week up in three lines.'
@@ -1015,6 +1016,7 @@ try {
       appDir: app,
       folder: join(lone, 'daemon', 'phone-door'),
       id: 'lone',
+      revs: UNBOUNDED_REVS,
       judge: async () => ({ admit: true, admitted: { holders: [], unnamed: null } }),
       profiles: () => [{ id: 1, name: 'lone', home: lone, daemonDir: join(lone, 'daemon'), own: true, rpc: (() => Promise.reject(new Error('no daemon'))) as never }],
       parts: [
@@ -1101,6 +1103,7 @@ try {
       appDir: app,
       folder: join(litDaemon, 'phone-door'),
       id: 'lit',
+      revs: UNBOUNDED_REVS,
       judge: async () => ({ admit: true, admitted: { holders: [], unnamed: null } }),
       profiles: () => [{ id: 1, name: 'lit', home: lit, daemonDir: litDaemon, own: true, rpc: (() => Promise.reject(new Error('no daemon'))) as never }],
       parts: [],

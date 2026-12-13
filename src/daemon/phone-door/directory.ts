@@ -22,6 +22,7 @@ import { workerTranscriptPath } from '../../screen/concourse-model/workerTranscr
 import type { ConcourseWorkerRecordV1 } from '../concourse-workers/record.js'
 import { concourseWorkersPath, readSessionWorkers, updateConcourseWorkers } from '../concourse-workers/store.js'
 import { ensureDirInDaemonHome } from '../control/daemonHome.js'
+import { REVS_RESERVED_AHEAD, type Revs } from './record.ts'
 import { withLocalModelsInUse } from './logins.ts'
 import { type ChatLogs, type ChatName, type ChatPlace, chatIdOf, type ListedFolder, type LiveAsk, liveAskOf, type ServedProfile } from './seam.ts'
 import {
@@ -64,6 +65,7 @@ type Listed = Faced & {
 type DirectoryNeeds = {
   readonly profiles: () => readonly ServedProfile[]
   readonly folder: string
+  readonly revs: Revs
   readonly logins: (profile: ServedProfile) => readonly Login[]
   readonly tell: (frame: MachineFrame) => void
   readonly onLook: () => void
@@ -191,6 +193,8 @@ export function doorDirectory(needs: DirectoryNeeds): DoorDirectory {
   let sent = new Map<ChatId, Listed>()
   let body = ''
   let rev = 0
+  let revsThrough = 0
+  let reserving = false
   let primed = false
   let running = false
   let attendedNow = false
@@ -376,9 +380,12 @@ export function doorDirectory(needs: DirectoryNeeds): DoorDirectory {
     const built = JSON.stringify(directoryOf(served, chats))
     const before = sent
     const changed = built !== body || !primed
-    if (changed) {
+    const nextRev = Math.max(Date.now(), rev + 1)
+    if (changed && nextRev > revsThrough) reserveAhead()
+    else if (changed) {
+      if (revsThrough - nextRev < REVS_RESERVED_AHEAD / 2) reserveAhead()
       body = built
-      rev = Math.max(Date.now(), rev + 1)
+      rev = nextRev
       sent = next
       needs.tell(frameOf())
       for (const [id, chat] of before) {
@@ -400,6 +407,23 @@ export function doorDirectory(needs: DirectoryNeeds): DoorDirectory {
   }
 
   const frameOf = (): MachineFrame => ({ kind: 'directory', directory: { rev, ...(JSON.parse(body) as Omit<Directory, 'rev'>) } })
+
+  const reserveAhead = (): void => {
+    if (reserving) return
+    reserving = true
+    needs.revs
+      .reserve(Math.max(Date.now(), rev))
+      .then(
+        through => {
+          if (through !== null) revsThrough = Math.max(revsThrough, through)
+        },
+        error => logForDebugging(`[phone-door] the directory’s revisions could not be reserved ahead: ${errorMessage(error)}`, { level: 'warn' }),
+      )
+      .finally(() => {
+        reserving = false
+        lookSoon()
+      })
+  }
 
   const look = (): void => {
     try {
@@ -451,6 +475,9 @@ export function doorDirectory(needs: DirectoryNeeds): DoorDirectory {
       if (running) look()
     },
     start() {
+      const begun = needs.revs.begin()
+      rev = begun.floor
+      revsThrough = begun.through
       running = true
       settle()
     },

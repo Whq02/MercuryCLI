@@ -9,7 +9,7 @@ import type { Judge } from './fence.ts'
 import { openListener } from './listener.ts'
 import { doorMachine } from './machine.ts'
 import { DOOR_HOST } from './place.ts'
-import { SET_UP_PAGE } from './record.ts'
+import { type Revs, SET_UP_PAGE } from './record.ts'
 import { DOOR_PATH, doorRequests } from './requests.ts'
 import type { ChatLogs, ChatName, Door, DoorEnd, DoorPart, IdentifyForwarder, OperatorAct, PhoneLine, PhoneStart, ServedProfile } from './seam.ts'
 import type { Login } from './wire/directory.ts'
@@ -36,6 +36,7 @@ type PhoneDoorNeeds = {
   readonly appDir: string
   readonly folder: string
   readonly id: string
+  readonly revs: Revs
   readonly judge: Judge
   readonly profiles: () => readonly ServedProfile[]
   readonly parts: readonly DoorPart[]
@@ -89,6 +90,7 @@ export async function openPhoneDoor(needs: PhoneDoorNeeds): Promise<PhoneDoor> {
   const directory = doorDirectory({
     profiles: needs.profiles,
     folder: needs.folder,
+    revs: needs.revs,
     logins: profile => {
       const held = loginsRead.get(profile.id)
       if (held !== undefined && Date.now() - held.at < LOGINS_HOLD_MS) return held.logins
