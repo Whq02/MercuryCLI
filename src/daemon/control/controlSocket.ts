@@ -5,13 +5,13 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { lstatSync, mkdirSync, readFileSync, unlinkSync } from 'node:fs'
 import {
   readFile,
-  writeFile,
   unlink,
   chmod,
   stat,
 } from 'node:fs/promises'
 import { loadavg, platform } from 'node:os'
 import { basename, dirname, join } from 'node:path'
+import { durableAtomicPublish } from '../../platform/substrate/durablePublish.js'
 import { acquirePidLock, noteLockRelease, releasePidLock } from '../../platform/substrate/pidLock.js'
 import { daemonDir, daemonStatePath, readDaemonState, type DaemonState } from './daemonState.js'
 import { directoryIdentity } from './directoryIdentity.js'
@@ -254,7 +254,7 @@ export function daemonExitTeardownSync(reason: string, exitCode?: number): void 
 export async function mintControlKey(): Promise<string> {
   const key = randomBytes(32).toString('hex')
   ensureDaemonHomeDir(daemonDir())
-  await writeFile(controlKeyPath(), key, { mode: 0o600 })
+  await durableAtomicPublish(controlKeyPath(), key, { mode: 0o600, parent: 'must-stand' })
   await chmod(controlKeyPath(), 0o600).catch(async (err: unknown) => {
     if (!posixFileModesApply()) return
     const path = controlKeyPath()
