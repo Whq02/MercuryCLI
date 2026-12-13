@@ -264,7 +264,8 @@ the act, after its target is checked, Mercury waits again by the same rule.
 This typing pause is a safety check that applies in every access type,
 including sovereign mode, and is separate from permission prompts. It checks
 composer activity in the current process. On macOS and Windows the current
-native driver also checks for typing delivered to other applications. Where
+native driver also checks for typing delivered to other applications. A
+host's own text field counts as typing in another application. Where
 that check is unavailable, Mercury uses the keyboard activity the system can
 report, or just the composer if the system reports none.
 
