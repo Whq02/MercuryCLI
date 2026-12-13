@@ -1,6 +1,6 @@
 ---
 name: provider-apis
-description: Use when building or changing a Mercury provider road, checking model IDs, limits or prices, tracing requests, streaming, tools, caching or usage, or checking Vast.ai or Modal billing. Not for sign-in, UI model selection or unrelated SDKs.
+description: Use when building or changing a Mercury model-provider road, its request shapes, streaming, tools, caching or usage reader, or reading what a compute host (Vast.ai, Modal) bills. Not for account sign-in, choosing a model in the UI or unrelated SDKs.
 argument-hint: "[provider road or task]"
 ---
 # Provider APIs
