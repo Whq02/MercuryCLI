@@ -158,9 +158,10 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
     loginsDue = startTimeout(() => {
       loginsDue = null
       keepingLogins = true
-      loginsKeptAt = Date.now()
       try {
-        if (agreedOn(folder)) keepLoginsOfThisHome(daemonDir())
+        if (!agreedOn(folder)) return
+        loginsKeptAt = Date.now()
+        keepLoginsOfThisHome(daemonDir())
       } catch (error) {
         say(`the logins this profile offers a phone were not written: ${errorMessage(error)}`)
       } finally {
@@ -639,6 +640,7 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
       return { door: { state: 'closed', unreachable, ...(leftBehind.length > 0 ? { leftBehind } : {}) } }
     }
     writeDoorRecord(held, { on: true })
+    keepLoginsSoon()
     return { door: { ...openAt(door), reach: reach.address, answered: reach.answered === true, setUp: await door.setUpAddress() }, ...(typeof reach.reason === 'string' ? { result: reach.reason } : {}) }
   }
 
@@ -705,7 +707,10 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
         if (door === null || alongside) {
           const record = knownRecord()
           const host = hostOf(record)
-          if (host !== null && door === null && !alongside) standBy(host)
+          if (host !== null && door === null && !alongside) {
+            standBy(host)
+            keepLoginsSoon()
+          }
           if (host !== null) return keptElsewhere(host)
           if (!alongside && record?.on === true && record.agreedAt !== null) {
             await settle(false)

@@ -301,6 +301,13 @@ try {
     firstKeeper !== undefined && [fromTwo, fromFour].every(words => words.startsWith(`Your phone can reach Mercury now at ${tailscale.address}`)) && (await listens(port)) && published() === 1,
     JSON.stringify({ fromTwo, fromFour, kept: kept(), asked: tailscale.asked() }),
   )
+  const offersPath = join(homeOf(firstKeeper ?? 2), 'daemon', 'phone-logins.json')
+  const offersWritten = await untilAsync(async () => existsSync(offersPath), LOGINS_FOLLOW_WITHIN_MS, 25)
+  check(
+    `within ${LOGINS_FOLLOW_WITHIN_MS} ms of the door turning on, the daemon that keeps it has written what its own profile offers a phone, so a daemon that takes the door a moment later says the same logins`,
+    offersWritten && (JSON.parse(readFileSync(offersPath, 'utf8')) as Array<{ models: unknown[] }>).some(login => login.models.length > 0),
+    JSON.stringify({ firstKeeper, offersWritten }),
+  )
 
   console.log('§3 the daemon that keeps the door is killed')
   const pairSaid = typed(1, 'pair')
