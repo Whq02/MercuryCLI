@@ -58,7 +58,7 @@ function payloadRoot(name: string): string {
   return join(getBundledDir(), name, `${MERCURY_VERSION}-${bundledMetadata[name]!.digest}`)
 }
 
-const COMPANION_PLATFORMS: readonly string[] = ['darwin']
+const COMPANION_PLATFORMS: readonly string[] = ['darwin', 'win32']
 
 function shipped(): BundledExtensionDefinition[] {
   return Object.entries(bundledMetadata).map(([name, metadata]) => {

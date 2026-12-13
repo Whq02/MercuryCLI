@@ -73,6 +73,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', ro
   if (plan !== 'stubborn' && (frame.type === 'close' || frame.type === 'ended')) process.exit(0)
 }).on('close', () => {
   if (plan !== 'stubborn') process.exit(0)
+  fs.appendFileSync(log, JSON.stringify({ eof: process.pid }) + '\n')
 })
 if (plan === 'stubborn') process.on('SIGTERM', () => fs.appendFileSync(log, JSON.stringify({ term: process.pid }) + '\n'))
 let said = 0
@@ -175,7 +176,7 @@ interface Bar {
   driver: DesktopDriver
   displayReads: () => number
   launch: { command: string; args: string[] }
-  frames: () => Array<{ in?: string; started?: number; inbox?: string; frame?: Record<string, unknown> }>
+  frames: () => Array<{ in?: string; started?: number; inbox?: string; frame?: Record<string, unknown>; eof?: number; term?: number }>
 }
 
 interface Case extends Bar {
@@ -662,7 +663,9 @@ rows.push(async check => {
   const from = performance.now()
   await c.host.dispose()
   const took = performance.now() - from
-  check(`a bar that ignores its end and TERM is killed: dispose settles within ${COMPANION_END_MS} ms and a reading, and no process is left`, took < COMPANION_END_MS + 250 && !alive(pid) && c.frames().some(f => (f as { term?: number }).term === pid), `settled after ${Math.round(took)} ms · alive ${alive(pid)} · term ${c.frames().some(f => (f as { term?: number }).term === pid)}`)
+  const stayed = kinds(c).includes('ended') && c.frames().some(f => f.eof === pid)
+  const term = c.frames().some(f => f.term === pid)
+  check(`a bar that ignores its end, and TERM where a process can catch it, is killed: dispose settles within ${COMPANION_END_MS} ms and a reading, and no process is left`, took < COMPANION_END_MS + 250 && !alive(pid) && stayed && (term || process.platform === 'win32'), `settled after ${Math.round(took)} ms · alive ${alive(pid)} · stayed after its end ${stayed} · term ${term}`)
 })
 rows.push(async check => {
   const c = startCase('already-closing', 'stubborn')
@@ -744,6 +747,39 @@ console.log('\nthe mark read through the driver\'s capture, at the contract\'s m
   check('the mark as this Mac drew it (134 and 91 by the channel test) is seen', (await checkMark(markedDriver(134, 91), at, 'seen', signal)).reading === 'seen')
   check(`a mark just above the minimum (${COMPANION_MARK.minimum + 1}) is seen`, (await checkMark(markedDriver(COMPANION_MARK.minimum + 1, COMPANION_MARK.minimum + 1), at, 'seen', signal)).reading === 'seen')
   check(`a mark just below it (${COMPANION_MARK.minimum - 1}) is not, and the bar is not shown on it`, (await checkMark(markedDriver(COMPANION_MARK.minimum - 1, COMPANION_MARK.minimum - 1), at, 'seen', signal)).reading !== 'seen')
+}
+
+console.log('\nwhere the bar is offered, and what its command says there')
+{
+  const { computerCompanionId } = await import('../../src/integrations/desktop/companionData.ts')
+  const { call } = await import('../../src/commands/computerpilot/computerpilot.ts')
+  const { default: command } = await import('../../src/commands/computerpilot/index.ts')
+  const real = process.platform
+  const on = <T>(platform: NodeJS.Platform, read: () => T): T => {
+    Object.defineProperty(process, 'platform', { value: platform, configurable: true })
+    try {
+      return read()
+    } finally {
+      Object.defineProperty(process, 'platform', { value: real, configurable: true })
+    }
+  }
+  const said = async (platform: NodeJS.Platform, words: string): Promise<string> => {
+    const answer = await on(platform, () => call(words, {} as Parameters<typeof call>[1]))
+    return answer.type === 'text' ? answer.value : JSON.stringify(answer)
+  }
+  const offered = { darwin: on('darwin', computerCompanionId), win32: on('win32', computerCompanionId), linux: on('linux', computerCompanionId) }
+  check('the bar is offered on macOS and on Windows, as the same bundled extension, and nowhere else', offered.darwin === companionId && offered.win32 === companionId && offered.linux === null, JSON.stringify(offered))
+  const mac = await said('darwin', 'shortcut')
+  check('on macOS /computerpilot shortcut says the bar opens with Option twice until he chooses', mac === 'The bar opens when you press Option twice. Choose with /computerpilot shortcut option, ctrl or none.', mac)
+  const windows = [await said('win32', 'shortcut'), await said('win32', 'shortcut none'), await said('win32', 'shortcut option'), await said('win32', 'shortcut')]
+  check('on Windows it says the bar opens with Left Ctrl twice until he chooses; he can choose a click only, and Option is refused as a Mac key without changing that choice', JSON.stringify(windows) === JSON.stringify([
+    'The bar opens when you press Left Ctrl twice. Choose with /computerpilot shortcut option, ctrl or none.',
+    'The bar now opens by a click only.',
+    'Option is a Mac key: choose ctrl or none.',
+    'The bar opens by a click only. Choose with /computerpilot shortcut option, ctrl or none.',
+  ]), JSON.stringify(windows))
+  const elsewhere = { enabled: on('linux', command.isEnabled), words: on('linux', command.offWords) }
+  check('elsewhere the command is not offered, and typed anyway it says where the bar is', !elsewhere.enabled && elsewhere.words === 'Computer Pilot is offered on macOS and Windows only.', JSON.stringify(elsewhere))
 }
 
 console.log(`\nprove-companion-host-orders: ${checks} checks, ${failures} failed`)
