@@ -18,7 +18,7 @@ function refusal(rec: ConcourseWorkerRecordV1) {
   const facts = readSessionFacts(rec.sessionId)
   if (asks === null ? existsSync(sessionAsksPath(rec.sessionId)) : asks.sessionId !== rec.sessionId) return unavailable
   if (facts === null ? existsSync(sessionFactsPath(rec.sessionId)) : facts.sessionId !== rec.sessionId) return unavailable
-  if (asks?.asks.length || facts?.busy || facts?.queue.length || facts?.work?.some(workRowRuns)) return busy
+  if (asks?.asks.length || asks?.cloudSeatAsks?.length || facts?.busy || facts?.queue.length || facts?.work?.some(workRowRuns)) return busy
   return null
 }
 

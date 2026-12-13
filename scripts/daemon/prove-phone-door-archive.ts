@@ -32,7 +32,7 @@ const check = (label: string, good: boolean) => {
 
 try {
   mkdirSync(dir, { recursive: true })
-  const ids = ['idle', 'busy', 'ask', 'queued', 'crew', 'other', 'turn', 'held']
+  const ids = ['idle', 'busy', 'ask', 'cloud-ask', 'queued', 'crew', 'other', 'turn', 'held']
   const records = ids.map(sessionId => [sessionId, { schema: 1, sessionId, runnerId: sessionId, workspaceId: home, modelKey: 'claude-opus-5-5', spawnedAt: 1, lastLiveAt: 2, parkedAt: 3, title: sessionId }])
   writeFileSync(concourseWorkersPath(dir), JSON.stringify({ version: 1, workers: Object.fromEntries(records) }))
   const control = makeConcourseControl({ roster: null } as never, { requestShutdown: () => { throw Error('unexpected shutdown') }, concourseDispatchHandler: undefined as never })
@@ -74,8 +74,9 @@ try {
   const asks = sessionAsksPath('ask', dir)
   mkdirSync(dirname(asks), { recursive: true })
   writeFileSync(asks, JSON.stringify({ schema: 1, sessionId: 'ask', asks: [{ requestId: 'question', askedAt: 2000, toolName: 'AskUserQuestion', toolUseId: 'q', input: {} }] }))
+  writeFileSync(sessionAsksPath('cloud-ask', dir), JSON.stringify({ schema: 1, sessionId: 'cloud-ask', asks: [], cloudSeatAsks: [{ requestId: 'cloud', askedAt: 2000 }] }))
   updateConcourseWorkers(rows => { rows.turn!.lastDeliveryAt = 5; rows.held!.attachedAt = 6 }, dir)
-  for (const session of ['busy', 'ask', 'queued', 'crew', 'turn', 'held']) {
+  for (const session of ['busy', 'ask', 'cloud-ask', 'queued', 'crew', 'turn', 'held']) {
     const result = await send(`2.${session}`)
     check(`the owning service refuses ${session} work arriving after the directory was read`, result.to === 'not_delivered' && shown(session))
   }
