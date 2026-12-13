@@ -21,7 +21,8 @@ const { projectWorkRoster } = await import('../../src/engine/connector/workRoste
 const { contextFillView } = await import('../../src/engine/context-window/contextFill.ts')
 const { createAssistantMessage } = await import('../../src/engine/message-shapes/factories.ts')
 const { createProgressTracker, getProgressUpdate, updateProgressFromMessage } = await import('../../src/engine/tasks/local-agent/crewmateTask.ts')
-const { loginsNow } = await import('../../src/daemon/phone-door/usage.ts')
+const { loginsNow, readingsOfThisHome } = await import('../../src/daemon/phone-door/usage.ts')
+const { anthropicUsageOwner } = await import('../../src/models/roads/anthropic/anthropicLimits.ts')
 const { concourseWorkersPath } = await import('../../src/daemon/concourse-workers/store.ts')
 const { daemonDir } = await import('../../src/daemon/control/controlSocket.ts')
 const { doorDirectory } = await import('../../src/daemon/phone-door/directory.ts')
@@ -207,6 +208,29 @@ try {
       (later?.meters ?? []).length === 4 && (later?.meters ?? []).every(meter => meter.stale === true && meter.value.kind === 'percent') && later?.windows.length === 0 &&
       meterOf(afterTheReset, 'window:5h')?.value.kind === 'unknown' && meterOf(afterTheReset, 'window:5h')?.resets === undefined && meterOf(afterTheReset, 'pool:seven_day_opus')?.value.kind === 'percent',
     JSON.stringify({ fresh, later, afterTheReset }),
+  )
+
+  const CHATGPT = 'account-of-chatgpt'
+  const signedInAt = NOW - 3_600_000
+  const keptIdsOf = { openai: { 'sign-in': { account_id: CHATGPT, since: signedInAt } } } as never
+  const sessionSaid = (session: string, usage: Record<string, unknown>) => ({ schema: 1, sessionId: session, atMs: NOW, model: { effective: 'gpt-5.2', setting: null }, usage, queue: [], pendingModel: null, busy: false }) as never
+  const sentOnChatgpt = (lastUsedAtMs: number) => ({ model: 'gpt-5.2', sentOn: 'sign-in', inputTokens: 1, outputTokens: 1, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, costUSD: 0, unpricedTurns: 0, lastUsedAtMs })
+  const band = (usedPct: number, windowMinutes: number, observedAtMs: number) => ({ usedPct, windowMinutes, resetsAtMs: NOW + 9_000_000, observedAtMs, source: 'headers' })
+  const chatgpt = readingsOfThisHome(
+    { family: 'openai', by: 'oauth', source: null, accounts: keptIdsOf, account: CHATGPT as never, since: signedInAt },
+    [
+      sessionSaid('sent-under-this-sign-in', { modelSpend: [sentOnChatgpt(at)], openaiObserved: { primary: band(30, 300, at), secondary: band(70, 10_080, at), credits: { hasCredits: true, unlimited: false, balance: '1234.5', observedAtMs: at, source: 'headers' } }, openaiWindow: { source: 'chatgpt-subscription', resetsAtMs: NOW + 600_000, observedAtMs: at } }),
+      sessionSaid('sent-under-the-sign-in-before', { modelSpend: [sentOnChatgpt(signedInAt - 1000)], openaiObserved: { primary: band(99, 300, NOW - 1000) }, openaiWindow: { source: 'chatgpt-subscription', resetsAtMs: NOW + 9_000_000, observedAtMs: NOW - 1000 } }),
+    ],
+    NOW,
+  )
+  const closed = (claim: string) => readingsOfThisHome({ family: 'anthropic', by: 'oauth', source: null, accounts: {}, account: undefined, since: undefined }, [sessionSaid('closed', { anthropicWindow: { status: 'rejected', observedAtMs: at, owner: anthropicUsageOwner(), resetsAtMs: NOW + 600_000, claim } })], NOW)
+  check(
+    'a ChatGPT sign-in carries its two bands and its credits as meters and the instant until which it is limited, from the facts of a session whose last send was under this sign-in; a session that last sent under the sign-in before gives nothing, however new its reading; and Claude is said to be limited until an instant when the window that closed is the whole login’s, and not when it is one model pool’s',
+    JSON.stringify(chatgpt.meters.map(meter => [meter.key, meter.label, meter.value])) === JSON.stringify([['window:5h', '5 hours', { kind: 'percent', used_pct: 30 }], ['window:wk', 'Weekly', { kind: 'percent', used_pct: 70 }], ['credits', 'Credits', { kind: 'figure', display: '1,234.5' }]]) &&
+      chatgpt.meters.every(meter => meter.as_of === new Date(at).toISOString() && meter.fresh_until === new Date(at + 300_000).toISOString()) && chatgpt.limited_until === new Date(NOW + 600_000).toISOString() &&
+      closed('five_hour').limited_until === new Date(NOW + 600_000).toISOString() && closed('seven_day_opus').limited_until === undefined,
+    JSON.stringify({ chatgpt, wholeLogin: closed('five_hour'), onePool: closed('seven_day_opus') }),
   )
 
   console.log('§4 the account that served a chat, and the meter that binds its model')
