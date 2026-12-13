@@ -26,7 +26,7 @@ function seatPostureWords(permissionMode: string | null): string {
         ? OCULUS_SEAT_WORDS
         : canAnswerAsks()
           ? 'headless, a host holds the asks: a permission ask or a question travels to the connected client, which answers allow or deny'
-          : 'headless, non-interactive: no host answers an ask, so a call that would need an interactive approval is denied; a denial is policy, not tool failure'
+          : 'headless, non-interactive: no host answers an ask, so a call that would need an interactive approval is denied; that denial is policy, not tool failure'
   return permissionMode === null ? asks : `${asks}; permission mode ${permissionMode}`
 }
 
