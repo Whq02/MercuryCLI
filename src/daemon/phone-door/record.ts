@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
-import { join } from 'node:path'
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync } from 'node:fs'
+import { isAbsolute, join, relative, sep } from 'node:path'
 import { isENOENT } from '../../platform/errors/errors.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { familyHomes, firstProfileHome } from '../../platform/profiles/profiles.js'
@@ -163,13 +163,23 @@ function copyFile(from: string, to: string): void {
   chmodSync(to, 0o600)
 }
 
-function copyFolder(from: string, to: string, leaveOut?: string): void {
+function liesIn(inner: string, outer: string): boolean {
+  const from = relative(outer, inner)
+  return from === '' || (from !== '..' && !from.startsWith(`..${sep}`) && !isAbsolute(from))
+}
+
+type CopyInto = { readonly door: string; readonly taking: string }
+
+function copyFolder(from: string, to: string, into: CopyInto, above: readonly string[], leaveOut?: string): void {
+  const real = realpathSync.native(from)
+  if (above.includes(real)) throw new Error(`${from} leads back to ${real}, a folder it lies in`)
+  if (liesIn(real, into.taking) || liesIn(into.door, real)) throw new Error(`${from} leads into the folder the phone’s door keeps its own copy of the app in`)
   mkdirSync(to, { mode: 0o700 })
   for (const name of readdirSync(from)) {
     if (name === leaveOut) continue
     const source = join(from, name)
     const at = statSync(source)
-    if (at.isDirectory()) copyFolder(source, join(to, name))
+    if (at.isDirectory()) copyFolder(source, join(to, name), into, [...above, real])
     else if (at.isFile()) copyFile(source, join(to, name))
     else throw new Error(`${source} is neither a file nor a folder`)
   }
@@ -190,18 +200,24 @@ function removeCopy(dir: string): void {
   rmSync(dir, { recursive: true, force: true })
 }
 
+const POINT_AT_THE_BUILT_FILES = "point phone.app at the folder of the phone app's built files."
+
 export function takeApp(folder: string, from: string): string | null {
   const missing = missingPage(from)
-  if (missing) return `${from} holds no ${missing}: point phone.app at the folder of the phone app's built files.`
+  if (missing) return `${from} holds no ${missing}: ${POINT_AT_THE_BUILT_FILES}`
   mkdirSync(folder, { recursive: true, mode: 0o700 })
-  const served = servedAppIn(folder)
+  const door = realpathSync.native(folder)
+  const source = realpathSync.native(from)
+  const served = servedAppIn(door)
   const taking = `${served}.taking`
   const leaving = `${served}.leaving`
+  if (liesIn(source, taking) || liesIn(source, leaving)) return `${from} is a copy the phone’s door removes before it takes the app: ${POINT_AT_THE_BUILT_FILES}`
+  if (liesIn(door, source)) return `${from} holds the folder the phone’s door keeps its own copy of the app in: ${POINT_AT_THE_BUILT_FILES}`
   recoverApp(folder)
   removeCopy(taking)
   removeCopy(leaving)
   try {
-    copyFolder(from, taking, APP_PAGE)
+    copyFolder(from, taking, { door, taking }, [], APP_PAGE)
     copyFile(join(from, APP_PAGE), join(taking, APP_PAGE))
     const lost = missingPage(taking)
     if (lost) throw new Error(`${lost} disappeared during the copy`)
