@@ -125,7 +125,7 @@ async function drive(scene: Scene): Promise<void> {
     scene === 'race'
       ? [
           { afterPrevTicks: 8, data: ESC, mark: 'queued' },
-          { afterPrevTicks: 4, data: UP, mark: 'esc-landed' },
+          { requireAwait: true, awaitText: TOOL_ROW, awaitPattern: `Interrupted 1 bash command[\\s\\S]*${TOOL_ROW}`, data: UP, mark: 'esc-landed' },
           { afterPrevTicks: 5, data: '', mark: 'after-up' },
           { afterPrevTicks: 10, data: ESC, mark: 'next-turn' },
           { afterPrevTicks: 20, data: '', mark: 'settled' },
@@ -260,7 +260,7 @@ async function drive(scene: Scene): Promise<void> {
     console.log(`  [record] ↑ after the take met: ${refused ? 'the refusal line (taken, still tracked)' : history ? 'history (taken and retired)' : 'neither'}`)
     check(`${scene}: after ↑ the line stays taken — the refusal line with the composer empty, or history once the seat retired it; never the words withdrawn`, refused || history, tail(at('after-up')))
     check(`${scene}: the seat's record holds no withdrawn answer`, !trace.some(e => e.ev === 'withdrawn' && e.withdrawn === true), JSON.stringify(trace.filter(e => e.ev === 'withdrawn')))
-    check(`${scene}: the drained turn is running its own sleep at the press (the words were taken)`, at('after-up').includes('Running 1 bash command') || at('next-turn').includes('Running 1 bash command'), tail(at('next-turn')))
+    check(`${scene}: the drained turn is running its own sleep at the press (the words were taken)`, at('esc-landed').includes(TOOL_ROW) && (at('after-up').includes(TOOL_ROW) || at('next-turn').includes(TOOL_ROW)), tail(at('esc-landed'), 24))
     section(`${scene} — R3: the wire: the words went once, as the drained turn`)
     check(`${scene}: the fixture served the sleep twice — the ask and the drained turn, never a third`, sleepSteps.length === 2, JSON.stringify(conversation.map(c => [c.n, c.arm, c.step])))
     check(`${scene}: the applied-ops ledger holds two plain interrupts`, interrupts.length === 2 && interrupts.every(r => r.outcome === 'applied' && (r.detail ?? '').startsWith('interrupt ')), JSON.stringify(interrupts))
