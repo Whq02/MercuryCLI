@@ -20,6 +20,7 @@ export function hostNotice(record: HostRecord, kind: string, words: string): voi
   const notice = '<task-notification>\n<task-id>host-' + id + '</task-id>\n<status>' + status + '</status>\n<summary>' + escapeXml(words.split('\n')[0] ?? words) + '</summary>\n<result>' + escapeXml(words) + '</result>\n</task-notification>'
   if (!existsSync(path)) publishAtomicSync(path, JSON.stringify({ id, sessionId: record.sessionId, words: notice }), { mode: 0o600 })
 }
+const LOOK_EVERY_MS = 10_000
 const queuedNotices = new Map<string, string>()
 const damagedNotices = new Set<string>()
 let observingConsumption = false
@@ -64,7 +65,7 @@ export function watchHostNotices(sessionId: () => string): () => void {
   const stopWatch = watchHostDirectory(join(hostDirectory(), 'notices'), filename => {
     if (filename === null || filename.endsWith('.json') || filename.endsWith('.tmp')) tick()
   }, 0)
-  const timer = startInterval(tick, 1000)
+  const timer = startInterval(tick, LOOK_EVERY_MS)
   timer.unref()
   tick()
   return () => {

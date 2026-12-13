@@ -90,13 +90,16 @@ try {
   Module.syncBuiltinESMExports()
 } catch {}
 
+let flushedAt = Date.now()
 function flush(reason) {
   const w = win
   win = fresh()
+  const now = Date.now()
   const top = Object.entries(w.top)
     .sort((a, b) => b[1] - a[1])
     .slice(0, 40)
-  const line = JSON.stringify({ t: Date.now(), pid: PID, reason, fs: w.fs, top, spawns: w.spawns })
+  const line = JSON.stringify({ t: now, ms: now - flushedAt, pid: PID, reason, fs: w.fs, top, spawns: w.spawns })
+  flushedAt = now
   try {
     origAppend.call(fs, OUT, line + '\n')
   } catch {}

@@ -126,7 +126,7 @@ const finalFrame = (payload.grid ?? []).map(row => row.map(cell => cell.c ?? ' '
 check('the chat was on screen (the composer placeholder painted)', chatReady !== undefined, JSON.stringify(marks.map(m => m.label)), 'the chat never reached the composer, so no idle window exists; check the boot face and first-run seed in the capture')
 check('the chat started: no "could not start" receipt is on the final frame', finalFrame.length > 0 && !finalFrame.some(row => row.includes('could not start')), finalFrame.filter(row => row.includes('could not start')).join(' | '), 'the idle window must be of a session whose chat started; the receipt names why it did not')
 
-type Window = { t: number; pid: number; fs: Record<string, number>; top: Array<[string, number]>; spawns: Array<{ kind: string; cmd: string }> }
+type Window = { t: number; ms: number; pid: number; reason: string; fs: Record<string, number>; top: Array<[string, number]>; spawns: Array<{ kind: string; cmd: string }> }
 const procs = new Map<number, string>()
 for (const f of readdirSync(CENSUS)) {
   if (!f.startsWith('proc-')) continue
@@ -139,7 +139,7 @@ for (const f of readdirSync(CENSUS)) {
 }
 const idleStart = t0 + (chatReady?.atMs ?? 40_000) + SETTLE_S * 1000
 const idleEnd = t1 - 1000
-const idleMin = Math.max(0.001, (idleEnd - idleStart) / 60_000)
+const counted = new Map<number, number>()
 const perProc = new Map<string, number>()
 const durable = new Map<string, number>()
 const top = new Map<string, number>()
@@ -153,7 +153,8 @@ for (const f of readdirSync(CENSUS)) {
     } catch {
       continue
     }
-    if (w.t - 10_000 < idleStart || w.t > idleEnd + 10_000) continue
+    if (w.reason !== 'tick' || w.t - w.ms < idleStart || w.t > idleEnd) continue
+    counted.set(w.pid, (counted.get(w.pid) ?? 0) + w.ms)
     const role = procs.get(w.pid) ?? 'unknown'
     for (const [k, v] of Object.entries(w.fs)) {
       const [fn, fam] = k.split(':')
@@ -166,13 +167,18 @@ for (const f of readdirSync(CENSUS)) {
     for (const [k, v] of w.top) top.set(`${role}: ${k}`, (top.get(`${role}: ${k}`) ?? 0) + v)
   }
 }
-const perMin = (n: number): number => Math.round(n / idleMin)
-console.log(`  idle window ${Math.round(idleMin * 60)} s · ops/min per process: ${[...perProc].map(([r, n]) => `${r}=${perMin(n)}`).join(' · ')}`)
+const spansOf = (role: string): number[] => [...counted].filter(([pid]) => (procs.get(pid) ?? 'unknown') === role).map(([, ms]) => ms)
+const minutesOf = (role: string): number => {
+  const spans = spansOf(role)
+  return spans.length === 0 ? 0.001 : spans.reduce((sum, ms) => sum + ms, 0) / spans.length / 60_000
+}
+const perMin = (n: number, role: string): number => Math.round(n / minutesOf(role))
+console.log(`  idle window ${Math.round((idleEnd - idleStart) / 1000)} s, counted in whole census windows that end before the capture does · ops/min by role: ${[...perProc].map(([r, n]) => `${r}=${perMin(n, r)} over ${spansOf(r).length} process(es)`).join(' · ')}`)
 const shown = [...top].sort((a, b) => b[1] - a[1]).slice(0, 12)
-for (const [k, v] of shown) console.log(`    ${String(perMin(v)).padStart(5)}/min  ${k.replace(CFG, '<cfg>').replace(FOLDER, '<folder>').slice(0, 120)}`)
+for (const [k, v] of shown) console.log(`    ${String(perMin(v, k.slice(0, k.indexOf(':')))).padStart(5)}/min  ${k.replace(CFG, '<cfg>').replace(FOLDER, '<folder>').slice(0, 120)}`)
 
 for (const role of ['tui', 'daemon', 'runner']) {
-  const n = perMin(perProc.get(role) ?? 0)
+  const n = perMin(perProc.get(role) ?? 0, role)
   check(`§1 ${role}: ≤ ${BUDGET_PER_MIN[role]} file operations a minute at idle against the config home and the project`, n <= (BUDGET_PER_MIN[role] ?? 300), `${n}/min`, `the ${role} process polls files too often at idle; find the hot paths in the top list printed above and stop or slow that poll`)
 }
 const tuiDurable = [...durable].filter(([k]) => k.startsWith('tui '))
@@ -181,13 +187,13 @@ const connectorStats = [...top]
   .filter(([k]) => k.startsWith('tui: statSync') && (k.includes('/daemon/session-') || (k.includes('/projects/') && k.endsWith('.jsonl'))))
   .reduce((n, [, v]) => n + v, 0)
 const attached = new Set([...top].filter(([k]) => k.startsWith('tui: statSync') && k.includes('/projects/') && k.endsWith('.jsonl')).map(([k]) => k)).size || 1
-check(`§3 the connector stats ≤ ${CONNECTOR_STATS_PER_MIN} a minute per attached connector at idle`, perMin(connectorStats) <= CONNECTOR_STATS_PER_MIN * 2 * attached, `${perMin(connectorStats)}/min over ${attached} transcript(s)`, 'the connector stats its session or transcript files too often at idle; slow that poll')
+check(`§3 the connector stats ≤ ${CONNECTOR_STATS_PER_MIN} a minute per attached connector at idle`, perMin(connectorStats, 'tui') <= CONNECTOR_STATS_PER_MIN * 2 * attached, `${perMin(connectorStats, 'tui')}/min over ${attached} transcript(s)`, 'the connector stats its session or transcript files too often at idle; slow that poll')
 const storeReads = [...top].filter(([k]) => /tui: readFile\((p|cb)\) .*obligations-/.test(k)).reduce((n, [, v]) => n + v, 0)
-check('§4 the crew obligations are never read by the floor at rest (stats only)', perMin(storeReads) <= 6, `${perMin(storeReads)}/min`, 'the TUI reads the crew obligations at rest; it may only stat them')
+check('§4 the crew obligations are never read by the floor at rest (stats only)', perMin(storeReads, 'tui') <= 6, `${perMin(storeReads, 'tui')}/min`, 'the TUI reads the crew obligations at rest; it may only stat them')
 const homeSweep = [...top].filter(([k]) => k.startsWith('tui: lstat') && k.includes(CFG)).reduce((n, [, v]) => n + v, 0)
-check('§5 no lstat sweep of the config home in the TUI at idle beyond a root-level write (the settings watcher ignores by path)', perMin(homeSweep) <= 60, `${perMin(homeSweep)}/min`, 'something lstat-sweeps the config home in the TUI at idle; look for lstat paths in the top list above')
+check('§5 no lstat sweep of the config home in the TUI at idle beyond a root-level write (the settings watcher ignores by path)', perMin(homeSweep, 'tui') <= 60, `${perMin(homeSweep, 'tui')}/min`, 'something lstat-sweeps the config home in the TUI at idle; look for lstat paths in the top list above')
 const presenceRenames = [...top].filter(([k]) => k.startsWith('tui: renameSync') && k.includes('/presence/')).reduce((n, [, v]) => n + v, 0)
-check('§6 the retired presence estate writes nothing (no rename under a presence/ dir)', perMin(presenceRenames) === 0, `${perMin(presenceRenames)}/min`, 'a rename under a presence/ directory means the retired presence estate is written again; find that writer and remove it')
+check('§6 the retired presence estate writes nothing (no rename under a presence/ dir)', perMin(presenceRenames, 'tui') === 0, `${perMin(presenceRenames, 'tui')}/min`, 'a rename under a presence/ directory means the retired presence estate is written again; find that writer and remove it')
 const OTHER_TOOL_DIR = ['.cla', 'ude'].join('')
 const otherToolProbes = [...top].filter(([k]) => k.includes(`${FOLDER}/${OTHER_TOOL_DIR}`)).reduce((n, [, v]) => n + v, 0)
 check('§7 no file operation at idle names another tool\'s folder under the project (every probe is of Mercury\'s own home)', otherToolProbes === 0, `${otherToolProbes} over the idle window`, 'an idle file operation probes another tools folder under the project; find it in the top list above and remove the probe')
