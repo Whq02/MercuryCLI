@@ -114,6 +114,42 @@ try {
   const free = await freePort()
   const silent = await listenerOf(free)
   check('and a port nobody listens on has no listener', silent === 'none', j({ port: free, silent }))
+
+  console.log('§5 the command line of the keeper named by the pipe')
+  const { pipeKeeperArguments } = await import('../../src/daemon/phone-door/keeperDispatch.ts')
+  const peer = { pid: 41, startedAtMs: 1000 }
+  const reads: number[] = []
+  const first = Promise.withResolvers<readonly string[]>()
+  const argsOf = pipeKeeperArguments(async pid => {
+    reads.push(pid)
+    return reads.length === 1 ? first.promise : [`read-${reads.length}`]
+  })
+  const concurrent = Promise.all([argsOf(peer), argsOf({ ...peer })])
+  first.resolve(['read-1'])
+  const lines = [...(await concurrent), await argsOf(peer)]
+  check(`two simultaneous lines and a later one from the same keeper take a single command-line read (reads: ${reads.length})`, reads.length === 1 && lines.every(words => words?.[0] === 'read-1'), j({ reads, lines }))
+  const reused = await argsOf({ ...peer, startedAtMs: 1001 })
+  const moved = await argsOf({ pid: 42, startedAtMs: 1001 })
+  check('a new start under the same number and a new number with the same start each require their own read', reused?.[0] === 'read-2' && moved?.[0] === 'read-3' && j(reads) === '[41,41,42]', j({ reads, reused, moved }))
+
+  const late = Promise.withResolvers<readonly string[]>()
+  let attempts = 0
+  const retry = pipeKeeperArguments(async () => {
+    attempts++
+    if (attempts === 1) return late.promise
+    if (attempts === 2) return null
+    if (attempts === 3) throw new Error('unread')
+    return ['new']
+  })
+  const old = retry(peer)
+  const next = { ...peer, startedAtMs: 1002 }
+  const missing = retry(next)
+  late.resolve(['old'])
+  const [missed, stale] = await Promise.all([missing, old])
+  const failed = await retry(next).catch(() => null)
+  const fresh = await retry(next)
+  const again = await retry(next)
+  check('a missing or failed read is retried; an old keeper’s late answer is discarded without displacing its successor', missed === null && failed === null && fresh?.[0] === 'new' && stale === null && again?.[0] === 'new' && attempts === 4, j({ missed, failed, fresh, stale, again, attempts }))
 } finally {
   for (const made of callers) if (made.child.exitCode === null && made.child.signalCode === null) made.child.kill()
   for (const socket of taken) socket.destroy()

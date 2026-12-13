@@ -91,6 +91,23 @@ async function sameInstallation(local: Serving, keeper: Serving, argv: readonly 
   return sameManagedInstallation(ours, { script, node, tree: keeper.buildTree, version: keeper.version })
 }
 
+export function pipeKeeperArguments(read: typeof processArgv) {
+  let held: (PeerProcess & { reading: ReturnType<typeof processArgv> }) | undefined
+  return async ({ pid, startedAtMs }: PeerProcess): ReturnType<typeof processArgv> => {
+    if (held?.pid !== pid || held.startedAtMs !== startedAtMs) held = { pid, startedAtMs, reading: read(pid) }
+    const entry = held
+    let argv: readonly string[] | null = null
+    try {
+      argv = await entry.reading
+      return held === entry && argv?.length ? argv : null
+    } finally {
+      if (held === entry && !argv?.length) held = undefined
+    }
+  }
+}
+
+const pipeArguments = pipeKeeperArguments(processArgv)
+
 export type KeeperEpoch = { readonly id: string; readonly releases: number; readonly pid: number }
 
 export async function verifiedKeeper(peer: PeerProcess, raw: Record<string, unknown>, startedAt: number): Promise<KeeperEpoch | null> {
@@ -108,7 +125,7 @@ export async function verifiedKeeper(peer: PeerProcess, raw: Record<string, unkn
     const dir = join(home, 'daemon')
     const keeper = currentDaemon(dir, peer.pid)
     if (!keeper) return null
-    const argv = process.platform === 'darwin' ? processArguments(peer.pid) : await processArgv(peer.pid)
+    const argv = road === 'pipe' ? await pipeArguments(peer) : process.platform === 'darwin' ? processArguments(peer.pid) : await processArgv(peer.pid)
     if (!argv || (await listenerOf(doorPortOf(door))) !== peer.pid) return null
     if (!(await confirmsDaemonHost(dir, sock, peer, keeper))) return null
     if (!(await sameInstallation(local, keeper, argv)) || !(await stillApplies(act.data))) return null
