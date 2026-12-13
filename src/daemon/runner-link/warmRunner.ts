@@ -44,7 +44,6 @@ interface WarmRunnerEntry {
   pid?: number
   spawnedAt: number
   lastKeptAt: number
-  bootModelKey: string
   snapshotId: string
   kit: SessionKitV1
   bypassConsent: boolean
@@ -84,6 +83,7 @@ interface WarmRosterPort {
 
 export interface WarmRunnerDeps {
   availableMemory?: () => number
+  spareDefault?: string
   roster: () => WarmRosterPort | undefined
   dir?: string
   onWarmSpawned?: (short: string, workspaceId: string, pid: number | undefined) => void
@@ -275,16 +275,16 @@ async function ensureWarmRunnerFlight(
   if (liveSeats > 0 && deps.availableMemory !== undefined && deps.availableMemory() < 2 ** 30) {
     return { state: 'refused', detail: 'under 1 GiB available — the next session starts on demand' }
   }
-  const signIn = await import('../session-seat/signInView.js')
-  await signIn.signInStoreOpened()
-  signIn.refreshSignInReads(true)
-  const { validateWorkerModelChoice } = await import('../../screen/concourse-model/workerModels.js')
-  const validated = await validateWorkerModelChoice(undefined, 'session')
-  if (!validated.ok) {
-    return { state: 'refused', detail: `registry default unavailable (${validated.reason}) — the next dispatch spawns cold` }
-  }
-  if (validated.keyless === true) {
-    return { state: 'refused', detail: 'keyless home — nothing to warm; the next birth spawns cold on no model' }
+  let modelKey = deps.spareDefault
+  if (modelKey === undefined) {
+    const signIn = await import('../session-seat/signInView.js')
+    await signIn.signInStoreOpened()
+    signIn.refreshSignInReads(true)
+    const { validateWorkerModelChoice } = await import('../../screen/concourse-model/workerModels.js')
+    const validated = await validateWorkerModelChoice(undefined, 'session')
+    if (!validated.ok) return { state: 'refused', detail: `registry default unavailable (${validated.reason}) — the next dispatch spawns cold` }
+    if (validated.keyless === true) return { state: 'refused', detail: 'keyless home — nothing to warm; the next birth spawns cold on no model' }
+    modelKey = validated.entry.modelId
   }
   const appeared = pool.get(workspaceId)
   if (appeared !== undefined) {
@@ -301,7 +301,7 @@ async function ensureWarmRunnerFlight(
   const spec = buildConcourseWorkerSpec({
     runnerId: short,
     workspaceId,
-    modelKey: validated.entry.modelId,
+    modelKey,
     effort: 'high',
     warm: true,
     ...(bypassConsent ? { bypassConsent: true as const } : {}),
@@ -316,7 +316,6 @@ async function ensureWarmRunnerFlight(
     ...(reg.pid !== undefined ? { pid: reg.pid } : {}),
     spawnedAt: Date.now(),
     lastKeptAt: Date.now(),
-    bootModelKey: validated.entry.modelId,
     snapshotId,
     kit,
     bypassConsent,

@@ -1,4 +1,8 @@
 #!/usr/bin/env bun
+import { proofHome } from '../lib/hermetic.ts'
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { fakeDesktopDriverFromEnvironment } from '../../src/integrations/desktop/fakeDesktopDriver.ts'
 import type { DesktopDriver } from '../../src/integrations/desktop/driver.ts'
 import { BAR_REPORT_MS, barTookKeyAt, noteBarKeys } from '../../src/integrations/desktop/companionPresence.ts'
 import { COMPANION_KEY_MATCH_MS } from '../../src/integrations/desktop/companionWire.ts'
@@ -124,6 +128,41 @@ console.log('the Computer tool waits for every reading no report of the bar clai
   }
   const answer = await wait().done
   check(`a reading at the fifth report, with keys every ${every} ms and reports ${lag} ms late, lets the act go within a report and a reading`, answer.free && answer.after < lag + 250, JSON.stringify(answer))
+}
+{
+  const state = join(proofHome, 'bar.jsonl')
+  const scene = join(proofHome, 'scene.json')
+  writeFileSync(scene, JSON.stringify({ keyLagMs: 0, companion: { script: 'unused', state } }))
+  process.env.MERCURY_DESKTOP_FAKE_SCENE = scene
+  const wall = Date.now
+  let key = wall()
+  for (const [offset, newer] of [[0, false], [COMPANION_KEY_MATCH_MS + 1, false], [0, true]] as const) {
+    const fake = fakeDesktopDriverFromEnvironment()
+    if (fake.state !== 'ok') throw new Error(fake.note)
+    key += 60_000
+    writeFileSync(state, `${JSON.stringify({ keyAt: key })}\n`)
+    const abort = new AbortController()
+    const read = fake.driver.keyboardIdleMs.bind(fake.driver)
+    let reads = 0
+    let now = key - 11
+    fake.driver.keyboardIdleMs = async () => {
+      if (++reads === 2) {
+        now = key + 100
+        noteBarKeys([key - offset], now)
+        if (newer) fake.driver.keyboard.pressOperatorKey()
+      }
+      if (reads === 3) abort.abort()
+      return read()
+    }
+    Date.now = () => now
+    try {
+      const released = await waitForOperatorPause(fake.driver, abort.signal)
+      const exact = offset === 0 && !newer
+      check(`the simulated key read 11 ms ahead of the clock ${exact ? 'clears at its report' : newer ? 'cannot claim a newer operator key' : 'stays held for a report outside the match'}`, released === exact && reads === (exact ? 2 : 3), `released ${released} after ${reads} readings`)
+    } finally {
+      Date.now = wall
+    }
+  }
 }
 
 console.log(`\nprove-companion-keys: ${checks} checks, ${failures} failed`)

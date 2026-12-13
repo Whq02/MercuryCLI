@@ -71,6 +71,7 @@ export function buildConcourseWorkerSpec(args: {
   const runnerArgv = args.runnerArgv ?? []
   const permissionMode = seatInitialPermissionMode(args.permissionMode)
   return {
+    ...(args.warm ? { unclaimed: true as const } : {}),
     model: foldLegacyWorkerModelKey(args.modelKey),
     ...(args.modelSignOuts !== undefined ? { modelSignOuts: args.modelSignOuts } : {}),
     ...(args.keyless ? { keyless: true } : {}),

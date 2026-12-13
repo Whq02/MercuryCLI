@@ -151,7 +151,7 @@ export function removeSession({ noteControl, refresh, snapshotRef }: RouteContro
           gone = reply.withdrawn === true
         } catch {
           const { withdrawConcourseDispatch } = await import('../../../daemon/concourse-workers/concourseDispatch.js')
-          gone = withdrawConcourseDispatch(clientMessageId)
+          gone = await withdrawConcourseDispatch(clientMessageId)
         }
         noteControl(
           'strip:composer',

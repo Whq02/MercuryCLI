@@ -130,7 +130,7 @@ export class RetargetPart {
     const h = this.handles.get(short)
     if (!h?.longLived) return null
     const ll = h.longLived
-    const { modelSignOuts: _replaced, ...spec } = ll.spec
+    const { unclaimed: _spare, modelSignOuts: _replaced, ...spec } = ll.spec
     ll.spec = {
       ...spec,
       agyGeneration: patch.agyGeneration ?? spec.agyGeneration,

@@ -7,6 +7,7 @@ import { treeEndsSettled } from '../../platform/processes/processGroup.js'
 import { registerSyncExit } from '../../platform/processes/syncExit.js'
 import { recordSpawnExit } from '../roster/spawnLedger.js'
 import { drainActivityTimes } from '../concourse-workers/store.js'
+import { drainDispatchWrites } from '../concourse-workers/concourseDispatch.js'
 import { clearControlKey, clearDaemonState, controlKeyPath, controlSockPath, daemonDir, daemonExitTeardownSync, markDaemonStoppingSync, predecessorSockPath } from '../control/controlSocket.js'
 import { armDaemonHomeWatch } from '../control/daemonHome.js'
 import { supersededByLivePlaneOwnerSync } from '../control/planeRecords.js'
@@ -159,6 +160,10 @@ const WAY_OUT_THEN: readonly WayOutStep[] = [
     run: withdrawAsksAtShutdown,
   },
   {
+    name: 'finish publishing dispatch receipts',
+    run: () => drainDispatchWrites(),
+  },
+  {
     name: 'finish publishing session activity',
     run: () => drainActivityTimes(),
   },
@@ -305,6 +310,7 @@ export async function giveHomeBack(state: DaemonRunState, { planeAnswer, planeHe
   try {
     writeSync(2, `[daemon] ${planeHeldLine(holder)}\n`)
   } catch (error) { passedOver(error) }
+  await drainDispatchWrites()
   await unlink(controlKeyPath()).catch(passedOver)
   await clearDaemonState()
   if (localIpcDoorKind() === 'unix-socket') {

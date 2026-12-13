@@ -152,6 +152,7 @@ function runnerHeapArgv(
 
 
 export interface RunnerChildSpec {
+  unclaimed?: true
   agyGeneration?: string
   model: string
   modelSignOuts?: number

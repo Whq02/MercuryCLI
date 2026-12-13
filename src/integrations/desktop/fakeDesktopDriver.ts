@@ -23,6 +23,7 @@ import {
   type DesktopError,
   type DesktopGrant,
   type DesktopHeld,
+  type DesktopKeyReading,
   type DesktopModifier,
   type DesktopPermissions,
   type DesktopPoint,
@@ -586,10 +587,12 @@ class FakeDesktopDriver implements DesktopDriver {
     return { kind: 'fake', version: FAKE_DRIVER_VERSION, platform: `${process.platform}-${process.arch}`, source: 'fake' }
   }
 
-  async keyboardIdleMs(): Promise<number | null> {
+  async keyboardIdleMs(): Promise<DesktopKeyReading | null> {
     const idle = this.keyboard.idleMs()
     const keyAt = this.scene.companion === undefined ? null : readCompanionState(this.scene.companion.state)?.keyAt ?? null
-    return idle === null || keyAt === null ? idle : Math.min(idle, Math.max(0, Date.now() - keyAt))
+    if (idle === null || keyAt === null) return idle
+    const idleMs = Math.max(0, Date.now() - keyAt)
+    return idleMs < idle ? { idleMs, keyAt } : idle
   }
 
   companion(): DesktopCompanionLaunch | null {

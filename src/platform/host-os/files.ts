@@ -128,7 +128,7 @@ export function heldFileRetryDelayMs(
 }
 
 export async function rideOutHeldFile<T>(
-  attempt: () => T,
+  attempt: () => T | Promise<T>,
   isHeld: (error: unknown) => boolean,
   initialFailure?: { error: unknown },
 ): Promise<T> {
@@ -137,7 +137,7 @@ export async function rideOutHeldFile<T>(
     last = initialFailure.error
   } else {
     try {
-      return attempt()
+      return await attempt()
     } catch (error) {
       if (!isHeld(error)) throw error
       last = error
@@ -146,7 +146,7 @@ export async function rideOutHeldFile<T>(
   for (const wait of HELD_FILE_PATIENT_RETRY_DELAYS_MS.slice(HELD_FILE_RETRY_DELAYS_MS.length)) {
     await sleep(wait)
     try {
-      return attempt()
+      return await attempt()
     } catch (error) {
       if (!isHeld(error)) throw error
       last = error

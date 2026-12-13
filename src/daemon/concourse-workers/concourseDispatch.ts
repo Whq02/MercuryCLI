@@ -42,8 +42,7 @@ import type { InputBlock, InputRow } from '../../engine/rows/vocabulary.js'
 import { isStoredImageRef, readStoredImageRef } from '../../platform/images/imageStore.js'
 import { passedOver, passedOverAs } from '../../platform/errors/passedOver.js'
 import { rideOutHeldFile } from '../../platform/host-os/files.js'
-import { DurablePublishError } from '../../platform/substrate/durablePublish.js'
-import { startImmediate } from '../../platform/async/timers.js'
+import { DurablePublishError, prepareDurablePublish } from '../../platform/substrate/durablePublish.js'
 
 export interface ConcourseDispatchRecordV1 {
   schema: 1
@@ -155,10 +154,13 @@ interface LedgerMemo {
 }
 const ledgerMemo = new LRUCache<string, LedgerMemo>({ max: 16 })
 
+function strictLedgerStamp(path: string): string {
+  const st = statSync(path, { bigint: true })
+  return `${st.dev}:${st.ino}:${st.size}:${st.mtimeNs}:${st.ctimeNs}`
+}
 function ledgerStamp(path: string): string | null {
   try {
-    const st = statSync(path)
-    return `${st.ino}:${st.mtimeMs}:${st.size}`
+    return strictLedgerStamp(path)
   } catch (error) {
     passedOver(error)
     return null
@@ -169,8 +171,7 @@ export function readConcourseDispatchesStrict(dir?: string): Record<string, Conc
   const path = concourseDispatchesPath(dir)
   let stamp: string
   try {
-    const st = statSync(path)
-    stamp = `${st.ino}:${st.mtimeMs}:${st.size}`
+    stamp = strictLedgerStamp(path)
   } catch (error) {
     ledgerMemo.delete(path)
     if (isENOENT(error)) return {}
@@ -207,11 +208,25 @@ export function readConcourseDispatches(dir?: string): Record<string, ConcourseD
   }
 }
 
-interface DeferredPublish {
-  map: Record<string, ConcourseDispatchRecordV1>
-  done: Promise<void>
+function dispatchDraft(dir?: string): DispatchFileV1['dispatches'] {
+  return structuredClone(readConcourseDispatches(dir))
 }
-const deferredPublish = new Map<string, DeferredPublish>()
+
+const dispatchWrites = new Map<string, Promise<void>>()
+
+function orderDispatchWrite<T>(path: string, write: () => Promise<T>): Promise<T> {
+  const next = (dispatchWrites.get(path) ?? Promise.resolve()).then(write)
+  const done = (): void => {
+    if (dispatchWrites.get(path) === tail) dispatchWrites.delete(path)
+  }
+  const tail = next.then(done, done)
+  dispatchWrites.set(path, tail)
+  return next
+}
+
+export async function drainDispatchWrites(): Promise<void> {
+  while (dispatchWrites.size > 0) await Promise.all(dispatchWrites.values())
+}
 
 const isDurablePublishError = (error: unknown): boolean => error instanceof DurablePublishError
 
@@ -224,30 +239,10 @@ function publishDispatchesOrHold(dispatches: Record<string, ConcourseDispatchRec
     publishDispatches(dispatches, dir)
   } catch (error) {
     if (!isDurablePublishError(error)) throw error
-    void rideOutHeldFile(() => publishDispatches(dispatches, dir), isDurablePublishError, { error }).catch(lost => {
+    void orderDispatchWrite(concourseDispatchesPath(dir), () => rideOutHeldFile(() => publishDispatches(dispatches, dir), isDurablePublishError, { error })).catch(lost => {
       console.error(`[daemon] ${concourseDispatchesPath(dir)}: a change to the dispatch ledger was held in memory and never saved: ${errorMessage(lost)}`)
     })
   }
-}
-
-function publishDispatchesAfterReply(dispatches: Record<string, ConcourseDispatchRecordV1>, dir?: string): void {
-  const path = concourseDispatchesPath(dir)
-  const pending = deferredPublish.get(path)
-  if (pending !== undefined && pending.map === dispatches) return
-  const entry: DeferredPublish = { map: dispatches, done: Promise.resolve() }
-  entry.done = new Promise<void>(resolve => {
-    startImmediate(() => {
-      if (deferredPublish.get(path) !== entry) {
-        resolve()
-        return
-      }
-      deferredPublish.delete(path)
-      void publishDispatchesRidingOut(dispatches, dir)
-        .catch(err => logForDebugging(`[concourse/dispatch] deferred ledger publish failed for ${path}: ${err}`))
-        .finally(resolve)
-    })
-  })
-  deferredPublish.set(path, entry)
 }
 
 function keepUnusedLedgerAside(path: string, why: string, asBefore: string): void {
@@ -263,10 +258,9 @@ function mergeForeignDispatches(path: string, dispatches: Record<string, Concour
   const diskStamp = ledgerStamp(path)
   if (diskStamp === null) return
   const memo = ledgerMemo.get(path)
-  if (memo !== undefined && memo.stamp === diskStamp && memo.map === dispatches) return
   let raw: DispatchFileV1
   try {
-    raw = JSON.parse(readFileSync(path, 'utf8')) as DispatchFileV1
+    raw = memo?.stamp === diskStamp ? { version: 1, dispatches: memo.map } : JSON.parse(readFileSync(path, 'utf8')) as DispatchFileV1
   } catch (err) {
     if (isENOENT(err)) return
     const notJson = err instanceof SyntaxError
@@ -286,47 +280,47 @@ function mergeForeignDispatches(path: string, dispatches: Record<string, Concour
       (diskRec.stateRevision ?? 0) > (local.stateRevision ?? 0) ||
       (diskRec.state === 'failed' && local.state !== 'failed')
     ) {
-      dispatches[id] = diskRec
+      dispatches[id] = { ...diskRec }
     }
   }
 }
 
-function publishDispatches(dispatches: Record<string, ConcourseDispatchRecordV1>, dir?: string): void {
+function dispatchContents(dispatches: DispatchFileV1['dispatches'], receipt?: string): string {
+  const settled = Object.values(dispatches)
+    .filter(r => (r.state === 'failed' || r.state === 'working') && r.heldReason === undefined)
+    .sort((a, b) => Number(b.clientMessageId === receipt) - Number(a.clientMessageId === receipt) || b.acceptedAt - a.acceptedAt)
+  for (const stale of settled.slice(200)) delete dispatches[stale.clientMessageId]
+  return `${JSON.stringify({ version: 1, dispatches } satisfies DispatchFileV1, null, 1)}\n`
+}
+
+function rememberDispatches(path: string, dispatches: DispatchFileV1['dispatches']): void {
+  const stamp = ledgerStamp(path)
+  if (stamp !== null) ledgerMemo.set(path, { stamp, map: structuredClone(dispatches) })
+  else ledgerMemo.delete(path)
+}
+
+function publishDispatches(dispatches: DispatchFileV1['dispatches'], dir?: string): void {
   if (!daemonHomeStands('the dispatch ledger', dir)) return
   const path = concourseDispatchesPath(dir)
   withDaemonStoreLock('the dispatch ledger', path, dir, ({ homeGone, assertStillHeld }) => {
     if (homeGone || !daemonHomeStands('the dispatch ledger', dir)) return
     mergeForeignDispatches(path, dispatches)
-    const settled = Object.values(dispatches)
-      .filter(r => (r.state === 'failed' || r.state === 'working') && r.heldReason === undefined)
-      .sort((a, b) => b.acceptedAt - a.acceptedAt)
-    for (const stale of settled.slice(200)) delete dispatches[stale.clientMessageId]
+    const contents = dispatchContents(dispatches)
     assertStillHeld()
     try {
-      if (
-        publishInDaemonHome(
-          'the dispatch ledger',
-          path,
-          `${JSON.stringify({ version: 1, dispatches } satisfies DispatchFileV1, null, 1)}\n`,
-          { dir },
-        ) === 'home-gone'
-      )
-        return
+      if (publishInDaemonHome('the dispatch ledger', path, contents, { dir }) === 'home-gone') return
     } catch (err) {
       ledgerMemo.delete(path)
       throw err
     }
-    const stamp = ledgerStamp(path)
-    if (stamp !== null) ledgerMemo.set(path, { stamp, map: dispatches })
-    else ledgerMemo.delete(path)
-    const pending = deferredPublish.get(path)
-    if (pending !== undefined && pending.map === dispatches) deferredPublish.delete(path)
+    rememberDispatches(path, dispatches)
   })
 }
 
-export function withdrawConcourseDispatch(clientMessageId: string, dir?: string): boolean {
-  return withDaemonStoreLock('the dispatch ledger', concourseDispatchesPath(dir), dir, () => {
-    const dispatches = readConcourseDispatches(dir)
+export function withdrawConcourseDispatch(clientMessageId: string, dir?: string): Promise<boolean> {
+  return rideOutHeldFile(() => withDaemonStoreLock('the dispatch ledger', concourseDispatchesPath(dir), dir, ({ homeGone }) => {
+    if (homeGone) return false
+    const dispatches = dispatchDraft(dir)
     const rec = dispatches[clientMessageId]
     if (!rec || rec.sessionId !== undefined) return false
     if (rec.state !== 'queued' && rec.heldReason === undefined) return false
@@ -334,17 +328,18 @@ export function withdrawConcourseDispatch(clientMessageId: string, dir?: string)
     delete rec.heldReason
     delete rec.heldOp
     rec.reason = 'withdrawn by the operator (x on the queued row)'
-    publishDispatchesOrHold(dispatches, dir)
+    publishDispatches(dispatches, dir)
     return true
-  })
+  }), isDurablePublishError)
 }
 
 export function failWorkingDispatchesForRunner(runnerId: string, reason: string, dir?: string): number {
   return withDaemonStoreLock('the dispatch ledger', concourseDispatchesPath(dir), dir, () => {
-    const dispatches = readConcourseDispatches(dir)
+    const dispatches = dispatchDraft(dir)
     let moved = 0
     for (const rec of Object.values(dispatches)) {
-      if (rec.state !== 'working' || rec.workerId !== runnerId) continue
+      if (rec.workerId !== runnerId || rec.heldReason !== undefined) continue
+      if (rec.state !== 'starting' && rec.state !== 'working') continue
       advance(rec, 'failed', { reason })
       if (settledFailed(rec)) moved++
     }
@@ -362,7 +357,7 @@ export function reconcileWorkingDispatches(
   workersRead: (d?: string) => Record<string, { endedAt?: number }> = readSessionWorkers,
 ): number {
   return withDaemonStoreLock('the dispatch ledger', concourseDispatchesPath(dir), dir, () => {
-    const dispatches = readConcourseDispatches(dir)
+    const dispatches = dispatchDraft(dir)
     const workers = workersRead(dir)
     let moved = 0
     for (const rec of Object.values(dispatches)) {
@@ -747,7 +742,57 @@ const UNCONFIRMED = { ok: false, unconfirmed: true, error: 'The runner has not c
 
 type DispatchAttempt = ConcourseDispatchResult & { confirmation?: Promise<ConcourseDispatchResult> }
 
-async function deliverDispatch(deps: Delivery, dispatches: Record<string, ConcourseDispatchRecordV1>, rec: ConcourseDispatchRecordV1, runnerId: string, row: InputRow, extras: Partial<ConcourseDispatchResult> = {}): Promise<DispatchAttempt> {
+function sameStart(current: ConcourseDispatchRecordV1 | undefined, start: ConcourseDispatchRecordV1): boolean {
+  return current?.state === 'starting' && current.heldReason === undefined && current.stateRevision === start.stateRevision &&
+    current.clientMessageId === start.clientMessageId && current.workerId === start.workerId && current.sessionId === start.sessionId &&
+    current.acceptedAt === start.acceptedAt && current.envelopeDigest === start.envelopeDigest && current.promptDigest === start.promptDigest
+}
+
+function commitDispatchAnswer(start: ConcourseDispatchRecordV1, answer: QueueAck, dir?: string): Promise<ConcourseDispatchRecordV1 | undefined> {
+  const path = concourseDispatchesPath(dir)
+  const id = start.clientMessageId
+  const at = Date.now()
+  let renamed: string | undefined
+  return orderDispatchWrite(path, () => rideOutHeldFile(async () => {
+    while (daemonHomeStands('the dispatch ledger', dir)) {
+      const before = ledgerStamp(path)
+      if (before === null) return undefined
+      const records = readConcourseDispatchesStrict(dir)
+      const current = records[id]
+      if (!current) return undefined
+      const receipt = { ...current }
+      if (sameStart(current, start)) {
+        if (answer.accepted) advance(receipt, 'working', { deliveredAt: at })
+        else advance(receipt, 'failed', { reason: answer.reason })
+      } else if (renamed !== JSON.stringify(current)) {
+        return current.state === 'failed' ? current : undefined
+      }
+      const next = { ...records, [id]: receipt }
+      const prepared = await prepareDurablePublish(path, dispatchContents(next, id), { mode: 0o600, parent: 'must-stand' })
+      try {
+        const committed = withDaemonStoreLock('the dispatch ledger', path, dir, ({ homeGone, assertStillHeld }) => {
+          if (homeGone || ledgerStamp(path) !== before) return false
+          assertStillHeld()
+          try {
+            prepared.publish()
+          } catch (error) {
+            ledgerMemo.delete(path)
+            if (error instanceof DurablePublishError && error.tempCleanup === 'renamed') renamed = JSON.stringify(receipt)
+            throw error
+          }
+          rememberDispatches(path, next)
+          return true
+        })
+        if (committed) return receipt
+      } finally {
+        prepared.discard()
+      }
+    }
+    return undefined
+  }, isDurablePublishError))
+}
+
+async function deliverDispatch(deps: Delivery, rec: ConcourseDispatchRecordV1, runnerId: string, row: InputRow, extras: Partial<ConcourseDispatchResult> = {}): Promise<DispatchAttempt> {
   const reply = (current: ConcourseDispatchRecordV1, answer: QueueAck | null): ConcourseDispatchResult => ({
     ok: answer?.accepted === true,
     clientMessageId: current.clientMessageId,
@@ -758,11 +803,19 @@ async function deliverDispatch(deps: Delivery, dispatches: Record<string, Concou
     ...extras,
     ...(answer === null ? UNCONFIRMED : answer.accepted ? {} : { error: answer.reason }),
   })
-  const settle = (records: Record<string, ConcourseDispatchRecordV1>, current: ConcourseDispatchRecordV1, answer: QueueAck): ConcourseDispatchResult => {
-    if (answer.accepted) advance(current, 'working', { deliveredAt: Date.now() })
-    else advance(current, 'failed', { reason: answer.reason })
-    publishDispatchesAfterReply(records, deps.dir)
-    return reply(current, answer)
+  const pending = reply(rec, null)
+  const latest = readConcourseDispatchesStrict(deps.dir)[rec.clientMessageId]
+  const failed = (current: ConcourseDispatchRecordV1) => reply(current, { accepted: false, reason: current.reason ?? 'the dispatch failed' })
+  if (!sameStart(latest, rec)) return latest?.state === 'failed' ? failed(latest) : pending
+  const settle = async (answer: QueueAck): Promise<ConcourseDispatchResult> => {
+    try {
+      const current = await commitDispatchAnswer(rec, answer, deps.dir)
+      if (!current) return pending
+      return current.state === 'failed' ? failed(current) : reply(current, answer)
+    } catch (error) {
+      logForDebugging(`[concourse/dispatch] could not commit ${rec.clientMessageId}: ${errorMessage(error)}`)
+      return { ...pending, error: `The runner's answer could not be recorded: ${errorMessage(error)}` }
+    }
   }
   const line = rec.sessionId === undefined ? undefined : deps.attending?.(rec.sessionId)
   const confirmed = (result: ConcourseDispatchResult): ConcourseDispatchResult => {
@@ -771,19 +824,16 @@ async function deliverDispatch(deps: Delivery, dispatches: Record<string, Concou
     return result
   }
   try {
-    return confirmed(settle(dispatches, rec, await deps.deliver(runnerId, row)))
+    const answer = await deps.deliver(runnerId, row)
+    return confirmed(await settle(answer))
   } catch (error) {
     if (!(error instanceof PendingQueueAck)) {
       line?.dropped()
       throw error
     }
-    const pending = reply(rec, null)
-    return { ...pending, confirmation: error.confirmed.then(answer => {
-      const records = readConcourseDispatches(deps.dir)
-      const current = records[rec.clientMessageId]
-      if (current?.state !== 'starting' || current.workerId !== runnerId) return pending
-      return settle(records, current, answer ?? { accepted: false, reason: 'the runner closed before confirming the message' })
-    }).catch((error: unknown) => {
+    return { ...pending, confirmation: error.confirmed.then(answer =>
+      settle(answer ?? { accepted: false, reason: 'the runner closed before confirming the message' }),
+    ).catch((error: unknown) => {
       logForDebugging(`[concourse/dispatch] could not settle ${rec.clientMessageId}: ${errorMessage(error)}`)
       return pending
     }).then(confirmed) }
@@ -927,7 +977,7 @@ async function attemptRedirectDelivery(
   const row = await buildConcoursePromptRow(prompt, { ...extras, identity: rec.clientMessageId })
   const current = readSessionWorkers(deps.dir)[targetRec.runnerId]
   if (current?.parkIntent !== undefined || current?.parkedAt !== undefined || (!calledOff && retirementFenced(targetRec.runnerId))) return holdForPark(targetRec.runnerId)
-  return deliverDispatch(deps, dispatches, rec, targetRec.runnerId, row)
+  return deliverDispatch(deps, rec, targetRec.runnerId, row)
 }
 
 export function makeConcourseDispatchHandler(
@@ -937,7 +987,7 @@ export function makeConcourseDispatchHandler(
   const run = async (req: ConcourseDispatchRequest, expired: boolean, attending?: Attending): Promise<DispatchAttempt> => {
     const delivery = attending === undefined ? deps : { ...deps, attending }
     const digest = promptDigestOf(req.prompt)
-    const dispatches = readConcourseDispatches(deps.dir)
+    const dispatches = dispatchDraft(deps.dir)
     const existing = dispatches[req.clientMessageId]
     const envDigest = envelopeDigestOf(req, existing ? existing.envelopeVersion ?? 1 : 2)
     if (existing) {
@@ -1131,7 +1181,7 @@ export function makeConcourseDispatchHandler(
             ...(admittedRec.branchName !== undefined ? { branchName: admittedRec.branchName } : {}),
           })
         : undefined
-    return deliverDispatch(delivery, dispatches, rec, admitted.runnerId, await buildConcoursePromptRow(prompt, { ...promptExtrasOf(req), identity: rec.clientMessageId }, groundNote), {
+    return deliverDispatch(delivery, rec, admitted.runnerId, await buildConcoursePromptRow(prompt, { ...promptExtrasOf(req), identity: rec.clientMessageId }, groundNote), {
       ...(admitted.branchName !== undefined ? { branchName: admitted.branchName } : {}),
       ...(admitted.mainHolderTitle !== undefined ? { mainHolderTitle: admitted.mainHolderTitle } : {}),
       ...(admitted.modelId !== undefined ? { modelId: admitted.modelId } : {}),
@@ -1160,10 +1210,8 @@ export function makeConcourseDispatchHandler(
     return enqueue(req, attending, !landed)
   }) as ConcourseDispatchHandler
   handler.withdraw = clientMessageId => {
-    const next = tail.then(
-      () => withdrawConcourseDispatch(clientMessageId, deps.dir),
-      () => withdrawConcourseDispatch(clientMessageId, deps.dir),
-    )
+    const withdraw = () => withdrawConcourseDispatch(clientMessageId, deps.dir)
+    const next = tail.then(withdraw, withdraw)
     tail = next.then(
       () => undefined,
       passedOverAs(undefined),
