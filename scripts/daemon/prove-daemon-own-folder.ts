@@ -3,8 +3,10 @@ import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, 
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { isProcessAlive } from '../../src/daemon/control/ownerWatch.ts'
 import { MERCURY_DAEMON_PROTO } from '../../src/daemon/control/protocol.ts'
 import { sameCommandFor } from '../../src/daemon/run/restart.ts'
+import { HOLD_SESSION_JOB } from '../../src/platform/processes/sessionJobName.ts'
 import { DIST, NODE, ask, type Reply } from '../lib/controlGateDaemon.ts'
 import { folderOfProcess } from '../lib/processFolder.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
@@ -24,7 +26,7 @@ function check(label: string, ok: boolean, detail: unknown = ''): void {
 }
 
 type Kept = { pid: number; dir: string; controlSock: string }
-type Daemon = Kept & { home: string; key: string }
+type Daemon = Kept & { home: string; key: string; generations: number[] }
 
 function recordOf(home: string): Kept | null {
   try {
@@ -50,17 +52,28 @@ async function answering(home: string, not: number | undefined): Promise<Daemon>
     const record = recordOf(home)
     if (record !== null && record.pid !== not && existsSync(join(home, 'daemon', 'control.key'))) {
       const hello = await ask(record.controlSock, { op: 'hello' })
-      if (hello.ready === true && hello.pid === record.pid) return { ...record, home, key: readFileSync(join(home, 'daemon', 'control.key'), 'utf8').trim() }
+      if (hello.ready === true && hello.pid === record.pid) {
+        const generations = not === undefined ? [record.pid] : [not, record.pid]
+        return { ...record, home, key: readFileSync(join(home, 'daemon', 'control.key'), 'utf8').trim(), generations }
+      }
     }
     if (Date.now() > until) throw new Error(`no daemon came up in ${home}${not === undefined ? '' : ` after process ${not}`}: ${JSON.stringify(record)}`)
     await Bun.sleep(100)
   }
 }
 
-function start(home: string, bornIn: string, words: string[], preload?: string): Promise<Daemon> {
+const NOTE_KEEPER = `if (process.argv[2] === '${HOLD_SESSION_JOB}') {
+  require('node:fs').writeFileSync(require('node:path').join(process.env.MERCURY_CONFIG_DIR, 'keeper-' + process.ppid), String(process.pid))
+}`
+
+function start(home: string, bornIn: string, words: string[], fixture = ''): Promise<Daemon> {
   mkdirSync(join(home, 'daemon'), { recursive: true })
   const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: join(home, '..'), USERPROFILE: join(home, '..'), SystemRoot: process.env.SystemRoot, TMPDIR: process.env.TMPDIR, MERCURY_CONFIG_DIR: home, MERCURY_CREDENTIAL_STORE: 'file', MERCURY_LOCAL_PROBE_TARGETS: 'none' }
-  if (preload) env.NODE_OPTIONS = `--require="${preload.replaceAll('\\', '/')}"`
+  if (process.platform === 'win32' || fixture) {
+    const preload = join(home, 'observe.cjs')
+    writeFileSync(preload, `${NOTE_KEEPER}\n${fixture}`)
+    env.NODE_OPTIONS = `--require="${preload.replaceAll('\\', '/')}"`
+  }
   const log = openSync(daemonLog(home), 'a', 0o600)
   try {
     spawnScratchDaemon(NODE, [DIST, 'daemon', 'run', ...words], { cwd: bornIn, env, stdio: ['ignore', log, log], detached: true, windowsHide: true }).unref()
@@ -73,18 +86,15 @@ function start(home: string, bornIn: string, words: string[], preload?: string):
   })
 }
 
-const alive = (pid: number): boolean => {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch {
-    return false
-  }
-}
-
 async function stopped(daemon: Daemon): Promise<boolean> {
   await says(daemon, { op: 'shutdown' })
-  return untilAsync(() => !alive(daemon.pid), 15_000, 100)
+  const gone = (pid: number): boolean => {
+    if (isProcessAlive(pid)) return false
+    if (process.platform !== 'win32') return true
+    const keeper = Number(readFileSync(join(daemon.home, `keeper-${pid}`), 'utf8'))
+    return Number.isSafeInteger(keeper) && keeper > 0 && !isProcessAlive(keeper)
+  }
+  return untilAsync(() => daemon.generations.every(gone), 15_000, 100)
 }
 
 const says = (daemon: Daemon, frame: Record<string, unknown>): Promise<Reply> => ask(daemon.controlSock, { proto: MERCURY_DAEMON_PROTO, auth: daemon.key, by: 'operator', ...frame })
@@ -164,24 +174,23 @@ try {
       gone = String(error)
     }
     check('the folder is removed while the successor runs', gone === '' && !existsSync(work), gone)
-    check('asked to stop, the successor is gone within fifteen seconds', await stopped(successor), successor.pid)
+    check('asked to stop, the successor and its predecessor are both gone within fifteen seconds', await stopped(successor), successor.generations)
   }
 
   const third = join(scratch, 'three', 'work')
   mkdirSync(third, { recursive: true })
-  const preload = join(scratch, 'busy-claim.cjs')
-  writeFileSync(preload, BUSY_CLAIM)
   homes.push(join(scratch, 'three', 'home'))
-  const bare = await start(homes[2]!, third, [], preload)
+  const bare = await start(homes[2]!, third, [], BUSY_CLAIM)
   const again = await restarted(bare)
   const lock = join(bare.home, 'daemon', 'daemon.lock')
   const tried = existsSync(`${lock}.busy`) ? Number(readFileSync(`${lock}.busy`, 'utf8')) : null
   const holder = existsSync(lock) ? JSON.parse(readFileSync(lock, 'utf8')).pid : null
   check('the same successor that found the lock file busy takes it and answers for the original folder', again !== null && tried === again.pid && holder === tried && again.dir === third, { tried, holder, pid: again?.pid, dir: again?.dir })
-  if (again !== null) check('asked to stop after taking the lock, it is gone within fifteen seconds', await stopped(again), again.pid)
+  if (again !== null) check('asked to stop after taking the lock, both generations are gone within fifteen seconds', await stopped(again), again.generations)
 } finally {
   reapDaemonFoldersSync(homes)
   removeScratch(scratch)
+  check('the proof leaves none of its daemon homes behind', !existsSync(scratch), scratch)
 }
 
 console.log(failures === 0 ? '\nALL HOLD' : `\n${failures} FAILED`)
