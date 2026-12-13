@@ -9,7 +9,7 @@ fail=0
 echo "############################################################"
 echo "# extensions — proof suite"
 echo "############################################################"
-drive_members extensions 'scripts/extensions/$name' - || fail=1
+MERCURY_SUITE_JOBS=1 drive_members extensions 'scripts/extensions/$name' - || fail=1
 echo "############################################################"
 if [ "$fail" = "0" ]; then echo "# ✅ ALL EXTENSIONS PROOFS PASS"; else echo "# ❌ SOME EXTENSIONS PROOFS FAILED"; fi
 echo "############################################################"
