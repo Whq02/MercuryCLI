@@ -3,15 +3,17 @@ import { useSyncExternalStore } from 'react'
 import { subscribeCwdState } from '../../boot/process-state/processState.js'
 import {
   getFocusedSessionConnector,
-  subscribeFocusedSessionConnector,
+  subscribeThroughFocused,
 } from '../../engine/connector/focusedConnector.js'
+
+const subscribeSessionFacts = subscribeThroughFocused((connector, listener) => connector.subscribeModel(listener))
 
 function subscribeFocusedWorkspace(listener: () => void): () => void {
   const offGround = subscribeCwdState(listener)
-  const offSlot = subscribeFocusedSessionConnector(listener)
+  const offFacts = subscribeSessionFacts(listener)
   return () => {
     offGround()
-    offSlot()
+    offFacts()
   }
 }
 
