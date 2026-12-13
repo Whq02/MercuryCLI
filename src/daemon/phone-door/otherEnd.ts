@@ -3,6 +3,7 @@ import { readFile, readdir, readlink } from 'node:fs/promises'
 import { basename } from 'node:path'
 import type { PeerProcess } from '../../platform/processes/operatorCaller.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
+import { loadNativePack } from '../../platform/native/loader.js'
 import { subprocessEnv } from '../../platform/processes/subprocessEnv.js'
 
 export type OtherEnd = { readonly holders: readonly PeerProcess[] } | { readonly unread: string }
@@ -100,6 +101,14 @@ async function holdersOnLinux(doorPort: number, remotePort: number): Promise<Oth
   return { holders }
 }
 
+function holdersOnWindows(doorPort: number, remotePort: number): OtherEnd {
+  const tty = loadNativePack('tty')
+  if (tty.state !== 'ok') return { unread: unnamed(tty.note) }
+  const made = tty.addon.tcpPeer(doorPort, remotePort)
+  if (made.reason !== undefined) return { unread: made.reason }
+  return { holders: made.pid === undefined || made.createdMs === undefined ? [] : [{ pid: made.pid, startedAtMs: made.createdMs }] }
+}
+
 async function listenerOnDarwin(port: number, reader: OtherEndReader): Promise<number | 'none' | null> {
   const listed = await run(reader.lsof, ['-nP', `-iTCP@${LOOPBACK}:${port}`, '-sTCP:LISTEN', '-Fp'], reader.limitMs)
   const pid = Number(/^p(\d+)$/m.exec(listed.said)?.[1])
@@ -127,20 +136,23 @@ async function listenerOnLinux(port: number): Promise<number | 'none' | null> {
   }
 }
 
+function listenerOnWindows(port: number): number | 'none' | null {
+  const tty = loadNativePack('tty')
+  if (tty.state !== 'ok') return null
+  const listening = tty.addon.tcpListener(port)
+  return listening.pid ?? (listening.reason === undefined ? 'none' : null)
+}
+
 export function listenerOf(port: number, reader: OtherEndReader = SYSTEM_READER): Promise<number | 'none' | null> {
   if (process.platform === 'darwin') return listenerOnDarwin(port, reader)
   if (process.platform === 'linux') return listenerOnLinux(port)
+  if (process.platform === 'win32') return Promise.resolve(listenerOnWindows(port))
   return Promise.resolve(null)
-}
-
-export const STAYS_CLOSED_HERE = 'The phone’s door stays closed on Windows for now: Mercury cannot yet tell there which program is on the other end of a connection.'
-
-export function otherEndIsNamedHere(platform: NodeJS.Platform = process.platform): boolean {
-  return platform === 'darwin' || platform === 'linux'
 }
 
 export async function holdersOfOtherEnd(doorPort: number, remotePort: number, reader: OtherEndReader = SYSTEM_READER): Promise<OtherEnd> {
   if (process.platform === 'darwin') return holdersOnDarwin(doorPort, remotePort, reader)
   if (process.platform === 'linux') return holdersOnLinux(doorPort, remotePort)
-  return { unread: `Mercury names the process on the other end of a TCP connection only on macOS and Linux, and this is ${process.platform}` }
+  if (process.platform === 'win32') return holdersOnWindows(doorPort, remotePort)
+  return { unread: `Mercury names the process on the other end of a TCP connection only on macOS, Linux and Windows, and this is ${process.platform}` }
 }

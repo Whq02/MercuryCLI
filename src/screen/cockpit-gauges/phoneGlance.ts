@@ -1,6 +1,5 @@
 import { subscribeDaemonHandshake } from '../../daemon/control/handshake.js'
 import { PHONE_GLANCE_MS, phoneGlance, type PhoneGlance } from '../../daemon/phone-door/glance.js'
-import { otherEndIsNamedHere } from '../../daemon/phone-door/otherEnd.js'
 import { askTheDoorKeeper } from '../../daemon/phone-door/keeper.js'
 import { agreedOn, doorRecordPath, familyDoorFolder } from '../../daemon/phone-door/record.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
@@ -31,8 +30,7 @@ export async function readPhoneGlance(paint: Paint): Promise<number> {
   return PHONE_GLANCE_MS
 }
 
-export function followPhoneGlance(visible: boolean, show: Paint): (() => void) | undefined {
-  if (!otherEndIsNamedHere()) return
+export function followPhoneGlance(visible: boolean, show: Paint): () => void {
   const folder = familyDoorFolder()
   let timer: ReturnType<typeof startTimeout> | undefined
   let generation = 0

@@ -3,7 +3,6 @@ import * as React from 'react'
 import { isProcessAlive } from '../../daemon/control/ownerWatch.js'
 import type { PhoneDoorStateV1, PhoneReachLackV1 } from '../../daemon/control/protocol.js'
 import { pairedPhonesIn, rememberedPhoneReach, type PairedPhone } from '../../daemon/phone-door/away/index.ts'
-import { otherEndIsNamedHere, STAYS_CLOSED_HERE } from '../../daemon/phone-door/otherEnd.ts'
 import { askTheDaemonOf, askTheDoorKeeper, type DoorAsk, type PortKeeper, stillOpenWords, whoKeepsThePort } from '../../daemon/phone-door/keeper.ts'
 import { doorPortOf, listensAt, phoneSettings } from '../../daemon/phone-door/place.ts'
 import { agreedOn, familyDoorFolder, familyWithoutThisHome, notOnTheListWords, OPENING_ELSEWHERE, readDoorRecord, underFamilyDoorLock, writeDoorRecord } from '../../daemon/phone-door/record.ts'
@@ -280,7 +279,6 @@ async function offWithoutTheDaemon(why: string): Promise<string> {
 
 export async function phoneAnswer(rawArg: string, agreed = false): Promise<string | typeof ASK_FIRST> {
   const [word = '', ...rest] = rawArg.trim().split(/\s+/)
-  if (!otherEndIsNamedHere()) return STAYS_CLOSED_HERE
   const members = familyWithoutThisHome()
   switch (word.toLowerCase()) {
     case '':

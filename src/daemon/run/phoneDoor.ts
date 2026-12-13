@@ -29,7 +29,6 @@ import { fenceOf } from '../phone-door/fence.ts'
 import { type HoldSeen, phoneHolds } from '../phone-door/hold.ts'
 import { type PortKeeper, stillOpenWords, whoKeepsThePort } from '../phone-door/keeper.ts'
 import { keepLoginsOfThisHome, loginsOf } from '../phone-door/logins.ts'
-import { otherEndIsNamedHere, STAYS_CLOSED_HERE } from '../phone-door/otherEnd.ts'
 import { doorPortOf, listensAt, phoneSettings } from '../phone-door/place.ts'
 import { agreedOn, type DoorHost, type DoorRecord, doorRecordPath, familyDoorFolder, familyDoorLock, familyRevs, familyWithoutThisHome, type HeldDoorLock, notOnTheListWords, OPENING_ELSEWHERE, readDoorRecord, recoverApp, servedAppIn, takeApp, underFamilyDoorLock, writeDoorRecord } from '../phone-door/record.ts'
 import type { ChatName, DoorEnd, PhoneLine, PhoneStart, ServedProfile } from '../phone-door/seam.ts'
@@ -395,7 +394,6 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
 
   const unopenedBecause = async (record: DoorRecord, held: HeldDoorLock): Promise<Unopened | null> => {
     if (door !== null) return null
-    if (!otherEndIsNamedHere()) return { why: STAYS_CLOSED_HERE, portTaken: false }
     const port = doorPortOf(record)
     try {
       if (!recoverApp(folder)) return { why: 'The phone app is incomplete. Type /phone on to copy it again.', portTaken: false }
@@ -587,7 +585,6 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
   }
 
   const open = async (agreed: boolean, app: string | undefined, port: number | undefined): Promise<PhoneDoorAnswer> => {
-    if (!otherEndIsNamedHere()) return { refused: STAYS_CLOSED_HERE }
     if (!servesThePlane()) return { refused: NOT_THE_PLANE }
     const members = familyWithoutThisHome()
     if (members !== null) return { refused: notOnTheListWords(members) }

@@ -24,6 +24,8 @@ export const NATIVE_EXPORTS = {
       'processEnvironment',
       'reapChild',
       'reclaimTerminal',
+      'tcpListener',
+      'tcpPeer',
       'ttyForegroundGroup',
     ],
     embed: [
@@ -120,6 +122,8 @@ export const NATIVE_EXPORTS = {
       'processEnvironment',
       'reapChild',
       'reclaimTerminal',
+      'tcpListener',
+      'tcpPeer',
       'ttyForegroundGroup',
     ],
     embed: [
@@ -203,6 +207,8 @@ export const NATIVE_EXPORTS = {
       'pipeConnect',
       'pipeServe',
       'reclaimTerminal',
+      'tcpListener',
+      'tcpPeer',
       'ttyForegroundGroup',
     ],
     embed: [

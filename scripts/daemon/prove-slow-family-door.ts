@@ -4,7 +4,6 @@ import { randomUUID } from 'node:crypto'
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, watch, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { otherEndIsNamedHere } from '../../src/daemon/phone-door/otherEnd.ts'
 import { familyDoorLock } from '../../src/daemon/phone-door/record.ts'
 import { chatNameOf } from '../../src/daemon/phone-door/seam.ts'
 import type { Directory } from '../../src/daemon/phone-door/wire/directory.ts'
@@ -162,7 +161,7 @@ const check = (label: string, ok: boolean, detail = ''): void => {
   console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ` — ${detail.slice(0, 1500)} — ${HINT}`}`)
 }
 
-if (!otherEndIsNamedHere()) skipProof('prove-slow-family-door', 'the phone’s door stays closed on this system, because Mercury cannot yet tell here which program is on the other end of a connection, so there is no door for the family to keep')
+if (process.platform === 'win32') skipProof('prove-slow-family-door', 'it takes a daemon’s listener away with SIGUSR2, holds daemons still with SIGSTOP and stands an earlier daemon in on a socket file, which Windows has not; the family’s one door on Windows is held by prove-slow-phone-door-roads')
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'family-door-')))
 const first = join(scratch, 'm')

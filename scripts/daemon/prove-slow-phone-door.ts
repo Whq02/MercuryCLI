@@ -10,7 +10,6 @@ import WebSocket from 'ws'
 import { pairPhones } from '../../src/daemon/phone-door/away/pairing.ts'
 import { openPhoneDoor } from '../../src/daemon/phone-door/door.ts'
 import { fenceOf, type Judged } from '../../src/daemon/phone-door/fence.ts'
-import { otherEndIsNamedHere } from '../../src/daemon/phone-door/otherEnd.ts'
 import { underFamilyDoorLock, writeDoorRecord } from '../../src/daemon/phone-door/record.ts'
 import { openListener } from '../../src/daemon/phone-door/listener.ts'
 import { doorRequests } from '../../src/daemon/phone-door/requests.ts'
@@ -22,7 +21,7 @@ import { pairing, PAIRING_PATH } from '../../src/daemon/phone-door/wire/pairing.
 import { REACH_PATH, reach } from '../../src/daemon/phone-door/wire/reach.ts'
 import { wordsOf } from '../../src/daemon/phone-door/wire/session.ts'
 import { faultText, readJson } from '../../src/daemon/phone-door/wire/shape.ts'
-import { noteProofSkip } from '../lib/captureDriver.ts'
+import { skipProof } from '../lib/captureDriver.ts'
 import { writePhoneApp } from '../lib/doorPhone.ts'
 import { ask, DIST, NODE, runUnder, startGateDaemon, stopGateDaemon, type GateDaemon } from '../lib/controlGateDaemon.ts'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
@@ -54,8 +53,6 @@ const UNPAIRED_NOT_ANSWERED = 'Cut off: the phone was unpaired before this was a
 const NO_CLIENT = 'no operator client is attached'
 const SEATS_OF_A_SEEDED_HOME = 5
 const PHONE_COMMAND = join(import.meta.dir, '..', '..', 'src', 'commands', 'phone', 'phone.tsx')
-const NOT_NAMED_HERE = 'The phone’s door stays closed on Windows for now: Mercury cannot yet tell there which program is on the other end of a connection.'
-const LEFT_OUT_WHERE_IT_STAYS_CLOSED = 'the door stays closed on this system, so everything that needs it open is left out: the judge of a connection (§0), the words /phone answers to (§0b), pairing (§2), the app’s files and the list (§3), who may ask (§4), chats, asks and lines through the door (§5, §6, §14 to §16), the fence (§7), the away road (§8), the door going with the plane (§9, §10), on and off (§11, §12) and the idle census (§13)'
 
 const KNOCK = `async (port, pairingPath, out) => {
 const fs = require('node:fs'), http = require('node:http')
@@ -776,6 +773,8 @@ async function chatChecks({ origin, home, talk, free, forked, line, control, che
   }
 }
 
+if (process.platform === 'win32') skipProof('prove-slow-phone-door', 'it stands a browser and a Tailscale in with sh scripts and finds and ends the commands it starts with pgrep and pkill, which Windows has not; the door on Windows is held by prove-slow-phone-door-other-end and prove-slow-phone-door-roads')
+
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'phone-door-')))
 const root = join(scratch, 'here')
 const home = join(root, 'home')
@@ -812,34 +811,6 @@ const typedBeside = async (said: string, at: string): Promise<string> => {
   child.stderr.setEncoding('utf8').on('data', text => (err += text))
   const code = await new Promise<number | null>(done => child.on('close', done))
   return code === 0 ? out.trim() : `exit ${code}: ${err.slice(-600)}`
-}
-
-if (!otherEndIsNamedHere()) {
-  console.log('the door on a system where Mercury cannot name the program on the other end of a connection: it stays closed and says why')
-  try {
-    const port = await freePort()
-    for (const folder of [work, app]) mkdirSync(folder, { recursive: true })
-    writePhoneApp(app, '<!doctype html><title>first build</title>')
-    seedFirstRun(home, [work])
-    writeFileSync(join(home, 'settings.json'), JSON.stringify({ phone: { port, app } }))
-    const here = await startGateDaemon(root, { ANTHROPIC_API_KEY: FIXTURE_API_KEY, ANTHROPIC_BASE_URL: NOWHERE, MERCURY_BOOT_PREFLIGHT: '0', HTTPS_PROXY: NOWHERE, HTTP_PROXY: NOWHERE, NO_PROXY: '127.0.0.1,localhost' })
-    daemon = here
-    const doorVerb = (what: 'open' | 'state'): Promise<DoorReply> => ask(here.sock, { proto: PROTO, auth: here.key, op: 'phone-door', do: what }) as Promise<DoorReply>
-    const typedOn = typed('on')
-    const opened = await doorVerb('open')
-    check('/phone on, with the app’s folder set and the port free, answers that the door stays closed on this system and why, before any question, and the verb it sends is refused in the same words', typedOn === NOT_NAMED_HERE && opened.ok === false && opened.error === NOT_NAMED_HERE, JSON.stringify({ typedOn, opened }))
-    const record = join(home, 'phone-door', 'door.json')
-    const stood = { state: (await doorVerb('state')).door?.state, listens: await listens(port), rememberedOn: existsSync(record) && (JSON.parse(readFileSync(record, 'utf8')) as { on?: boolean }).on === true }
-    check('the door asked for stays closed: its state is closed, nothing listens on its port, and it is not remembered as on for the next daemon', JSON.stringify(stood) === JSON.stringify({ state: 'closed', listens: false, rememberedOn: false }), JSON.stringify(stood))
-    const everyWord = Object.fromEntries(['', 'off', 'pair', 'unpair', 'unpair a-phone'].map(word => [word, typed(word)]))
-    check('/phone alone, /phone off, /phone pair, /phone unpair and /phone unpair with a name each answer as /phone on does here', Object.values(everyWord).every(said => said === NOT_NAMED_HERE), JSON.stringify(everyWord))
-  } finally {
-    if (daemon !== undefined) await stopGateDaemon(daemon)
-    removeScratch(scratch)
-  }
-  noteProofSkip('prove-slow-phone-door', LEFT_OUT_WHERE_IT_STAYS_CLOSED)
-  console.log(`\nprove-slow-phone-door: ${failures === 0 ? 'ALL LAWS HOLD' : `${failures} FAILURE(S)`} in ${((Date.now() - started) / 1000).toFixed(1)} s`)
-  process.exit(failures === 0 ? 0 : 1)
 }
 
 try {
@@ -1198,7 +1169,10 @@ try {
       const recovered = await idler(`interrupted-${copy}`, { phone: { port, app: source } }, {}, [], true, { id: randomUUID(), on: true, agreedAt: new Date().toISOString(), appTakenAt: null })
       const host = `127.0.0.1:${port}`
       const opened = await untilAsync(() => listens(port), WAIT_MS, 50)
-      check(`a complete app.${copy} is back in place before the door reopens`, opened && (await asked(port, host)).body.includes(`complete ${copy}`) && (await asked(port, host, '/install.html')).status === 200)
+      const page = opened ? await asked(port, host) : undefined
+      const served = page?.body.includes(`complete ${copy}`) === true
+      const installer = served ? await asked(port, host, '/install.html') : undefined
+      check(`a complete app.${copy} is back in place before the door reopens`, opened && served && installer?.status === 200, JSON.stringify({ opened, page: page === undefined ? null : { status: page.status, served, body: page.body.slice(0, 300) }, installer: installer?.status ?? null }))
       mkdirSync(source)
       writeFileSync(join(source, 'index.html'), 'not complete')
       const refused = typed('on', at)

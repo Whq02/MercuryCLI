@@ -4,12 +4,10 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { readTranscript } from '../../src/daemon/phone-door/chat/records.ts'
-import { otherEndIsNamedHere } from '../../src/daemon/phone-door/otherEnd.ts'
 import { chatNameOf } from '../../src/daemon/phone-door/seam.ts'
 import type { Chat } from '../../src/daemon/phone-door/wire/directory.ts'
 import { wordsOf, type Entry } from '../../src/daemon/phone-door/wire/session.ts'
 import { queueLogRows } from '../../src/engine/tasks/local-agent/launchReceipts.ts'
-import { skipProof } from '../lib/captureDriver.ts'
 import { ask, startGateDaemon, stopGateDaemon, type GateDaemon } from '../lib/controlGateDaemon.ts'
 import { alive, chatsOf, doorPhone, freePort, hangUpEveryPhone, listens, pairedCookie, type DoorPhone, type EntryFrame, writePhoneApp } from '../lib/doorPhone.ts'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
@@ -66,8 +64,6 @@ const told = (entry: Entry): string => {
   }
 }
 const numbered = (glass: DoorPhone): string[] => glass.entries().map(frame => `${frame.n} ${told(frame.entry)}`)
-
-if (!otherEndIsNamedHere()) skipProof('prove-slow-chat-numbers', 'the phone’s door stays closed on this system, because Mercury cannot yet tell here which program is on the other end of a connection; every row of this proof is read by a phone at an open door, and the closed door itself is held by prove-slow-phone-door')
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'chat-numbers-')))
 const app = join(scratch, 'app')

@@ -7,7 +7,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { controlSocketCensus, daemonControlRpc, daemonDir } from '../../src/daemon/control/controlSocket.ts'
 import { readTranscript } from '../../src/daemon/phone-door/chat/records.ts'
-import { otherEndIsNamedHere } from '../../src/daemon/phone-door/otherEnd.ts'
 import { chatNameOf } from '../../src/daemon/phone-door/seam.ts'
 import type { Chat } from '../../src/daemon/phone-door/wire/directory.ts'
 import { queueLogRows } from '../../src/engine/tasks/local-agent/launchReceipts.ts'
@@ -46,7 +45,7 @@ const check = (label: string, ok: boolean, detail = ''): void => {
 
 const j = (value: unknown): string => JSON.stringify(value)
 
-if (!otherEndIsNamedHere()) skipProof('prove-slow-lost-line', 'the phone’s door stays closed on this system, because Mercury cannot yet tell here which program is on the other end of a connection; every row of this proof is read by a phone at an open door, and the closed door itself is held by prove-slow-phone-door')
+if (process.platform === 'win32') skipProof('prove-slow-lost-line', 'it holds a runner and a daemon still with SIGSTOP and lets them go on with SIGCONT, which Windows has not; a line said at the door on Windows is held by prove-slow-phone-door-roads')
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'lost-line-')))
 const root = join(scratch, 'here')

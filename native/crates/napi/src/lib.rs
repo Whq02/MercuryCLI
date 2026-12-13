@@ -19,6 +19,8 @@ mod stamp;
 #[cfg(all(feature = "tty", any(target_os = "macos", target_os = "linux")))]
 mod peer;
 #[cfg(feature = "tty")]
+mod tcp;
+#[cfg(feature = "tty")]
 mod tty;
 
 const PACKS: [(&str, bool); 5] = [
