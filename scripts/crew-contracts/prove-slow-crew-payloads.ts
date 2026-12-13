@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
+import { getProjectDir } from '../../src/sessions/transcripts/sessionStoragePortable.ts'
 import { distBuildInputs } from '../lib/distProvenance.ts'
 import { bootLead, closeWorld, findFiles, LEAD_MODEL, makeWorld, ROOT, toolResultOf } from '../crew/crew-world.ts'
 import type { ScriptedTurn } from '../lib/fixtureApi.ts'
@@ -199,13 +200,14 @@ try {
   const test = toolResultOf(world, 'c4-maker-test')
   const ledgerNow = readFileSync(join(world.project, 'src', 'ledger.ts'))
   check('the helper really edited the file and really ran the tests (1 passed, 1 failed)', edit !== null && !edit.isError && ledgerNow.toString().includes('memo: string') && test !== null && /1 passed/.test(test.text) && /1 failed/.test(test.text), `Edit: ${JSON.stringify(edit)?.slice(0, 200)}; Test: ${JSON.stringify(test)?.slice(0, 300)}`)
-  const runRecord = findFiles(projects, 'latest.json').map(file => JSON.parse(readFileSync(file, 'utf8')) as { id?: string; runId?: string }).map(latest => latest.id ?? latest.runId).find(id => typeof id === 'string') ?? ''
+  const runPath = join(getProjectDir(world.project, world.config), 'test-runs', 'latest.json')
+  const runRecord = existsSync(runPath) ? (JSON.parse(readFileSync(runPath, 'utf8')) as { id: string }).id : ''
   const makerPayloads = resultPayloadsOf(MAKER)
   const changed = makerPayloads.find(payload => payload.kind === 'changed_symbols' && payload.origin === 'observed')
   const changedFile = (changed?.files as Array<{ path?: string; sha256?: string; symbols?: Array<{ name?: string }> }> | undefined)?.find(file => typeof file.path === 'string' && file.path.endsWith('ledger.ts'))
   check('changed_symbols, stamped observed: the edited file, the sha256 of its bytes on disk, and the symbol the edit touched', changedFile !== undefined && changedFile.sha256 === sha256(ledgerNow) && (changedFile.symbols ?? []).some(symbol => symbol.name === 'postEntry'), `payloads in the helper's <agentId>.json: ${JSON.stringify(makerPayloads)}; the file's sha256 is ${sha256(ledgerNow)}`)
   const results = makerPayloads.find(payload => payload.kind === 'test_results' && payload.origin === 'observed')
-  check('test_results, stamped observed: the run\'s id, framework and counts, and the failing test by node', results !== undefined && results.framework === 'unittest' && results.passed === 1 && results.failed === 1 && Array.isArray(results.failures) && results.failures.length === 1 && String((results.failures[0] as { node?: unknown }).node).includes('test_overdraft') && runRecord !== '' && typeof results.runId === 'string' && results.runId === runRecord, `payloads in the helper's <agentId>.json: ${JSON.stringify(makerPayloads)}; the run record on disk is ${runRecord || '(none found)'}`)
+  check('test_results, stamped observed: the run\'s id, framework and counts, and the failing test by node', results !== undefined && results.framework === 'unittest' && results.passed === 1 && results.failed === 1 && Array.isArray(results.failures) && results.failures.length === 1 && String((results.failures[0] as { node?: unknown }).node).includes('test_overdraft') && runRecord !== '' && typeof results.runId === 'string' && results.runId === runRecord, `test-runs/latest.json names ${runRecord || '(none found)'}; the helper's observed result is ${JSON.stringify(results)}`)
 
   console.log('\n── no words a model writes can produce observed ──')
   const forged = resultPayloadsOf(FORGER)
