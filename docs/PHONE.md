@@ -1,10 +1,9 @@
 # Your phone
 
-`/phone on` makes your phone a second window onto the sessions on this
-computer. From the Mercury app on your phone you can see your chats, read what
-each one is doing, say a line into one, start a new one and answer what a
-session asks, while this computer does the work. A chat you begin or speak
-into from the phone keeps working with no window open here.
+`/phone on` lets you use your chats in every profile from a phone paired
+through Tailscale. Read a reply, send a line, start a chat or answer a
+request in the Mercury app. This computer does the work, even when no
+window is open here.
 
 ## What you need
 
@@ -18,8 +17,9 @@ into from the phone keeps working with no window open here.
 - **The phone app's built files**, named in your user settings:
   `"phone": { "app": "<the folder of the phone app's built files>" }`.
   The folder must contain `index.html` and `install.html`. `/phone on` copies
-  it and serves the copy. After a rebuild, type `/phone on` again. If either
-  page is missing, Mercury keeps the previous copy.
+  it and serves the copy. After a rebuild, type `/phone on` again. Mercury
+  copies the app only if it changed. If either page is missing, it keeps
+  the previous copy.
 
 The door listens on this computer at port 4126; `"phone": { "port": … }` in
 your user settings moves it.
@@ -127,9 +127,16 @@ This computer has one phone's door, shared by every Mercury profile on it.
 of any profile act on that one door, and a phone paired once stays paired
 whichever profile you are in.
 
-On the phone, each profile is listed by name with its own chats. A chat's
-title, last line and unread count are the same whichever profile's daemon
-serves the door at the moment.
+On the phone, each profile is listed by name with its own chats. You can
+start a chat, send a line or answer a question in one profile while another
+profile keeps the door open. The chat's title, last line and unread count
+stay the same whichever profile serves the door.
+
+When you start a chat or send it a line, its own profile's daemon holds it
+for the phone while it works. Even with no window open on the project,
+requests for approval wait for you on the phone. Turning the door off or
+unpairing the last phone releases those chats. Without a window on the
+project, pending requests are withdrawn and the work stops.
 
 The door is kept open by the Mercury daemon of one profile. When that daemon
 ends, the running daemon of another profile takes the door over by itself.
@@ -152,15 +159,26 @@ If you type `/phone off` and another profile's daemon does not close the
 door, Mercury names the profile and tells you to type `/daemon restart` in a
 window of it.
 
-If a profile's Mercury daemon is not running, the phone still lists that
-profile's chats. A line you say into one of them is not delivered, and the
-phone says that Mercury is not running for that profile.
+If a profile's daemon is not running, the phone still lists its chats but
+cannot start one or deliver a line. The phone names the profile. Open
+Mercury in that profile and send the line again.
+
+If Mercury cannot verify a send, the phone names the profile. The reply
+starts with `Not delivered.` or, for a new chat, `Chat not started.`
 
 A Mercury home that is not on the list of profiles neither opens nor keeps
 the door. `/phone` typed in a window of it says so and names the profiles the
 door belongs to. `/phone off` typed there still turns the door off.
 
 ## Chat actions and usage
+
+You can take back a queued line until the chat takes it, or stop the current
+turn. A model change takes effect at once in an idle chat or at the end of
+the running turn. A chat on a local engine keeps its model. You cannot
+choose another local model from the phone.
+
+If the phone cannot show the input for a call, you can deny the request
+there or answer it at the computer.
 
 In a phone app that supports these actions, swipe left on a chat to reveal
 its controls. Swiping alone changes nothing.
@@ -174,10 +192,17 @@ its controls. Swiping alone changes nothing.
   resume it. If it is still working or waiting for an answer, finish that
   first. Archiving from the phone never interrupts a turn.
 
+If older messages are missing from the computer, you can still send a new
+line from the phone. Mercury checks the available history and its record of
+what the phone sent. If it cannot tell whether the chat already took the
+line, it leaves the send unanswered rather than send it twice. Check the
+chat on the computer before trying again.
+
 The chat and its crewmates can show different accounts. The phone shows
-usage and reset times when the account reports them. A subscription shows
-its usage limits rather than an estimated charge. A missing reading is not
-zero. Opening the phone does not make a new request to your model provider.
+usage and reset times when the account reports them. Only metered accounts
+show spend. A subscription shows its usage limits instead. A missing
+reading is not zero. Opening the phone makes no request to your model
+provider.
 
 ## When something is missing
 
@@ -202,12 +227,3 @@ This is different from a published address waiting for its first answer.
 | Tailscale asks you to allow this computer to share a private web address | The page is open in your browser (or its link is shown); allow it there. |
 | Another service uses the address | `/phone on` tells you what uses it. Keep that service and leave the door off, or follow the instructions to free the address. |
 | Tailscale did not publish the phone's address | Wait a moment and type `/phone on` again. |
-
-## What is not there
-
-- **A local model on the phone:** a chat on a local engine keeps the model it
-  is on; another local model cannot be chosen from the phone.
-- **A chat whose earlier history is not on this computer:** a line you say
-  into it from the phone gets no answer. Mercury cannot tell there whether the
-  line was already taken, and it does not send a line twice. Say it at the
-  computer.
