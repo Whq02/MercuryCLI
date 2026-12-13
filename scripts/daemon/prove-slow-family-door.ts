@@ -135,6 +135,8 @@ const saveFrames = (named: Record<string, unknown>): void => {
   for (const [name, frame] of Object.entries(named)) writeFileSync(join(FRAMES, `${name}.json`), `${JSON.stringify(frame, null, 1)}\n`)
 }
 const KEPT_BY_THE_VERSION_BEFORE = 'The phone’s door is open on this computer, kept by a Mercury daemon of the version before: it moves to this version when that daemon restarts.'
+const DOOR_IS_OFF = 'The phone’s door is off: no phone can reach Mercury.'
+const stillKeptBy = (profile: number): string => `The phone’s door is turned off, but profile ${profile}’s Mercury daemon still keeps it open and did not close it: type /daemon restart in a window of profile ${profile}, and the door closes.`
 const OPENING_ELSEWHERE = 'Another Mercury daemon of this computer is opening the phone’s door right now: type /phone off again in a moment.'
 const GLANCED = `const { askTheDoorKeeper } = await import(process.argv[1])
 let answered = 0
@@ -651,13 +653,71 @@ try {
   const stoppedOffMs = Date.now() - offAt
   check(
     `when that daemon is stopped and answers nothing, the off says within ${STOPPED_OFF_WITHIN_MS} ms (${stoppedOffMs} ms) which profile’s daemon still keeps the door open and the one thing that closes it, never that it closes by itself, and the record says off`,
-    stoppedOffMs <= STOPPED_OFF_WITHIN_MS && offUnanswered === 'The phone’s door is turned off, but profile 4’s Mercury daemon still keeps it open and did not close it: type /daemon restart in a window of profile 4, and the door closes.' && kept()?.on === false && (await listens(port)),
+    stoppedOffMs <= STOPPED_OFF_WITHIN_MS && offUnanswered === stillKeptBy(4) && kept()?.on === false && (await listens(port)),
     JSON.stringify({ offUnanswered, stoppedOffMs, kept: kept() }),
+  )
+  const lookedBesideStopped = typed(2, '').split('\n')[0]
+  check(
+    'after that off, /phone typed in a window of another profile says the same for as long as that daemon keeps the door open, never that no phone can reach Mercury',
+    lookedBesideStopped === stillKeptBy(4) && (await listens(port)),
+    JSON.stringify({ lookedBesideStopped, listens: await listens(port) }),
   )
   stopped.kill('SIGCONT')
   stopped.kill('SIGKILL')
   await untilAsync(async () => !(await listens(port)), WAIT_MS, 5)
   await start(4)
+
+  console.log('§12c /phone off, typed in a window of another profile while the daemon of this version that keeps the door is stopped and answers nothing')
+  const hangs = async (): Promise<{ readonly keeper: number | undefined; readonly from: number; readonly on: string; readonly off: string; readonly offMs: number; readonly after: Kept | null; readonly look: string; readonly listened: boolean }> => {
+    const on = typed(2, 'on')
+    await untilAsync(async () => keeperOf() !== undefined && (await listens(port)), WAIT_MS, 5)
+    const keeper = keeperOf()
+    const from = keeper === 1 ? 2 : 1
+    if (keeper !== undefined) process.kill(pidOf(keeper), 'SIGSTOP')
+    const offAt = Date.now()
+    const off = typed(from, 'off')
+    const offMs = Date.now() - offAt
+    const after = kept()
+    const look = typed(from, '').split('\n')[0] ?? ''
+    return { keeper, from, on, off, offMs, after, look, listened: await listens(port) }
+  }
+  const offForAll = async (from: number): Promise<void> => {
+    if (!(await listens(port)) && kept()?.on !== true) return
+    typed(from, 'off')
+    await untilAsync(async () => !(await listens(port)), WAIT_MS, 5)
+  }
+  const hung = await hangs()
+  check(
+    `the off (${hung.offMs} ms) turns the door off in the family’s record itself and says which profile’s daemon still keeps it open and the one thing that closes it; /phone then says the same, never that no phone can reach Mercury or that Mercury’s daemon is not running`,
+    hung.keeper !== undefined && hung.on.startsWith('Your phone can reach Mercury now') && hung.off === stillKeptBy(hung.keeper) && hung.after?.on === false && hung.look === stillKeptBy(hung.keeper) && hung.listened,
+    JSON.stringify(hung),
+  )
+  if (hung.keeper !== undefined) process.kill(pidOf(hung.keeper), 'SIGCONT')
+  const closedByItself = await untilAsync(async () => !(await listens(port)), WAIT_MS, 25)
+  const lookedOnceItWentOn = typed(hung.from, '').split('\n')[0]
+  check(
+    'when that daemon goes on again it reads the record and closes the door by itself, and /phone says the door is off',
+    closedByItself && kept()?.on === false && lookedOnceItWentOn === DOOR_IS_OFF && !(await listens(port)),
+    JSON.stringify({ closedByItself, kept: kept(), lookedOnceItWentOn }),
+  )
+  await offForAll(hung.from)
+  const ended = await hangs()
+  const endedPid = ended.keeper === undefined ? undefined : pidOf(ended.keeper)
+  if (ended.keeper !== undefined) daemons.delete(ended.keeper)
+  if (endedPid !== undefined) process.kill(endedPid, 'SIGKILL')
+  await untilAsync(async () => !alive(endedPid), WAIT_MS, 5)
+  await Bun.sleep(3000)
+  const afterItEnded = { listens: await listens(port), kept: kept() }
+  if (ended.keeper !== undefined) await start(ended.keeper)
+  await Bun.sleep(3000)
+  const afterItStarted = { listens: await listens(port), kept: kept() }
+  const lookedOnceItEnded = typed(ended.from, '').split('\n')[0]
+  check(
+    `when that daemon is ended instead, as /daemon restart ends it (the off took ${ended.offMs} ms), no daemon that stood by opens the door, and neither does that profile’s daemon when it starts again: the record says off, nothing listens, and /phone says the door is off`,
+    ended.keeper !== undefined && ended.off === stillKeptBy(ended.keeper) && ended.after?.on === false && !afterItEnded.listens && afterItEnded.kept?.on === false && !afterItStarted.listens && afterItStarted.kept?.on === false && lookedOnceItEnded === DOOR_IS_OFF,
+    JSON.stringify({ ended, afterItEnded, afterItStarted, lookedOnceItEnded }),
+  )
+  await offForAll(ended.from)
 
   console.log('§13 /phone off, typed in a window whose profile runs no daemon, while a daemon that stood by is opening the door and never lets go')
   for (const name of readdirSync(scratch)) if (name.startsWith('holds-the-listen.')) rmSync(join(scratch, name))

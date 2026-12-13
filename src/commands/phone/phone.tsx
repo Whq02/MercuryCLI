@@ -128,13 +128,22 @@ const when = (at: string): string => new Date(at).toLocaleString(undefined, { da
 const phonesWords = (phones: readonly PairedPhone[]): string =>
   phones.length === 0 ? 'No phone is paired.' : `Paired: ${phones.map(phone => `${phone.name} (${phone.earlierBrowser ? 'earlier browser, ' : ''}since ${when(phone.pairedAt)})`).join('\n')}.`
 
+const unremovedWords = (folder: string): string[] => {
+  const pending = rememberedPhoneReach(folder)
+  return pending ? [`Mercury could not confirm whether Tailscale removed ${pending}. Type /phone off again to remove it.`] : []
+}
+
 async function standing(): Promise<string> {
   const folder = doorFolder()
+  const on = agreedOn(folder)
+  const port = doorPortOf(readDoorRecord(folder))
+  const keeper = on ? null : await whoKeepsThePort(port)
+  const stillOpen = keeper === null || keeper.by === 'this version' || keeper.by === 'another program' ? null : stillOpenWords(keeper, port)
+  if (stillOpen !== null) return [stillOpen, ...unremovedWords(folder), phonesWords(pairedPhonesIn(folder)), `${THE_WORDS}.`].join('\n')
   const reply = await asked({ do: 'state', look: true })
   const older = reply.ok ? reply.door.oneSwitch !== true : reply.code === 'EUNKNOWN'
   const beforeTheFamily = reply.ok && !older && reply.door.family !== true
   const door = reply.ok && !older ? reply.door : undefined
-  const on = agreedOn(folder)
   const where: string[] = []
   if (door?.state === 'open' && door.reach !== undefined) {
     where.push(`The phone’s door is on: Tailscale publishes ${door.reach}${door.answered ? ', and Mercury answered there' : ''}.`)
@@ -151,8 +160,7 @@ async function standing(): Promise<string> {
     where.push('The phone’s door is on, but Mercury’s daemon is not running, so no phone can reach it now; it opens again when the daemon starts.')
   } else {
     where.push('The phone’s door is off: no phone can reach Mercury.')
-    const pending = !on && !older ? rememberedPhoneReach(folder) : null
-    if (pending) where.push(`Mercury could not confirm whether Tailscale removed ${pending}. Type /phone off again to remove it.`)
+    if (!on && !older) where.push(...unremovedWords(folder))
   }
   return [...where, phonesWords(pairedPhonesIn(folder)), older ? OLDER_DAEMON : beforeTheFamily ? BEFORE_THE_FAMILY : `${THE_WORDS}.`].join('\n')
 }
@@ -183,17 +191,27 @@ async function turnedOn(agreed: boolean): Promise<string | typeof ASK_FIRST> {
   ].join('\n')
 }
 
+async function offBesideItsKeeper(folder: string, keeper: PortKeeper, port: number): Promise<string> {
+  let turned: Awaited<ReturnType<typeof turnedOffInTheRecord>>
+  try {
+    turned = await turnedOffInTheRecord(folder)
+  } catch (error) {
+    return `The phone’s door could not be turned off: ${errorMessage(error)}. Type /phone off again.`
+  }
+  return turned === null ? OPENING_ELSEWHERE : (stillOpenWords(keeper, port) ?? CLOSED)
+}
+
 async function turnedOff(): Promise<string> {
-  const port = doorPortOf(readDoorRecord(doorFolder()))
-  const closingThere = whoKeepsThePort(port).then(async keeper => {
-    if (!('daemonDir' in keeper) || keeper.profile === currentProfileId()) return { keeper, there: null }
-    if (keeper.by === 'a daemon of the family') return { keeper, there: false as const }
-    const asked = await askTheDaemonOf(keeper.daemonDir, { do: 'close' }, ANSWER_WITHIN_MS)
-    return { keeper, there: asked.ok ? asked.door : (false as const) }
-  })
-  const [{ keeper, there }, reply] = await Promise.all([closingThere, askTheDoor({ do: 'close' })])
-  const stillOpen = there === false && (await listensAt(port)) ? stillOpenWords(keeper, port) : null
-  if (stillOpen !== null) return stillOpen
+  const folder = doorFolder()
+  const port = doorPortOf(readDoorRecord(folder))
+  const keeper = await whoKeepsThePort(port)
+  if (keeper.by === 'a daemon of the family') return offBesideItsKeeper(folder, keeper, port)
+  const elsewhere = 'daemonDir' in keeper && keeper.profile !== currentProfileId() ? keeper : null
+  const [there, reply] = await Promise.all([
+    elsewhere === null ? null : askTheDaemonOf(elsewhere.daemonDir, { do: 'close' }, ANSWER_WITHIN_MS).then(asked => (asked.ok ? asked.door : (false as const))),
+    askTheDoor({ do: 'close' }),
+  ])
+  if (there === false && (await listensAt(port))) return offBesideItsKeeper(folder, keeper, port)
   if (keeper.by === 'this version' && there) return there.state === 'closed' ? closedWords(there) : CLOSED
   if (reply.ok) return reply.door.state === 'closed' ? closedWords(reply.door) : CLOSED
   return reply.code === 'ENOCONN' || reply.code === 'ETIMEOUT' ? offWithoutTheDaemon(reply.error) : refusedSaying(reply)
