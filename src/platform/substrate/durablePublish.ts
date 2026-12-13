@@ -88,7 +88,7 @@ export interface DurablePublishOptions {
   platform?: NodeJS.Platform
 }
 
-const TEMP_PATTERN = /^\..+\.\d+\.[0-9a-f]{8}\.tmp$/
+const TEMP_PATTERN = /^\.(.+)\.(\d+)\.[0-9a-f]{8}\.tmp$/
 
 const ORPHAN_TEMP_MIN_AGE_MS = 10 * 60_000
 
@@ -101,6 +101,13 @@ export function durableTempName(path: string): string {
 
 export function isDurableTempName(name: string): boolean {
   return TEMP_PATTERN.test(name)
+}
+
+export function durableTempWriter(name: string, target: string): number | null {
+  const match = TEMP_PATTERN.exec(name)
+  if (!match || match[1] !== basename(target)) return null
+  const pid = Number(match[2])
+  return String(pid) === match[2] ? pid : null
 }
 
 

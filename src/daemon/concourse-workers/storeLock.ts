@@ -1,6 +1,7 @@
-import { statSync, readFileSync, rmdirSync, existsSync, unlinkSync, mkdirSync, realpathSync, utimesSync } from 'node:fs'
-import { dirname } from 'node:path'
+import { statSync, readdirSync, readFileSync, rmdirSync, existsSync, unlinkSync, mkdirSync, realpathSync, utimesSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
+import { durableTempWriter } from '../../platform/substrate/durablePublish.js'
 import { STORE_LOCK_OPTIONS } from '../../platform/substrate/fileStore.js'
 import { lockSync } from '../../platform/storage/lockfile.js'
 import { publishTransientInDaemonHome, daemonHomeStands, ensureDirInDaemonHome } from '../control/daemonHome.js'
@@ -29,7 +30,7 @@ function lockIdentityOf(lockDir: string): string | null {
 
 type SessionRecordsLock = { release: () => void; stillHeld: () => boolean }
 
-function abandonedLockReading(lockDir: string, ownerPath: string): string | null {
+function abandonedLockReading(lockDir: string, ownerPath: string): { identity: string; pid: number } | null {
   let owner: string
   try {
     owner = readFileSync(ownerPath, 'utf8')
@@ -40,26 +41,43 @@ function abandonedLockReading(lockDir: string, ownerPath: string): string | null
   const pid = Number(owner.trim())
   if (!Number.isInteger(pid) || pid <= 0 || isProcessAlive(pid)) return null
   const identity = lockIdentityOf(lockDir)
-  return identity === null ? null : `${identity}|${pid}`
+  return identity === null ? null : { identity, pid }
 }
 
-function reclaimAbandonedLock(lockDir: string, ownerPath: string): boolean {
+function reclaimAbandonedLock(lockDir: string, ownerPath: string, reclaimed: Set<number>): boolean {
   const judged = abandonedLockReading(lockDir, ownerPath)
   if (judged === null) return false
   sleepSync(50)
-  if (abandonedLockReading(lockDir, ownerPath) !== judged) return false
-  if (lockIdentityOf(lockDir) !== judged.split('|')[0]) return false
+  const again = abandonedLockReading(lockDir, ownerPath)
+  if (again?.pid !== judged.pid || again.identity !== judged.identity) return false
+  if (lockIdentityOf(lockDir) !== judged.identity) return false
   try {
     rmdirSync(lockDir)
   } catch (err) {
     return (err as NodeJS.ErrnoException).code === 'ENOENT'
   }
+  reclaimed.add(judged.pid)
   if (!existsSync(lockDir)) {
     try {
       unlinkSync(ownerPath)
     } catch (error) { passedOver(error) }
   }
   return true
+}
+
+function sweepReclaimedTemps(path: string, reclaimed: ReadonlySet<number>, stillHeld: () => boolean): void {
+  const dir = dirname(path)
+  try {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (!entry.isFile()) continue
+      const pid = durableTempWriter(entry.name, path)
+      if (pid === null || !reclaimed.has(pid) || isProcessAlive(pid)) continue
+      if (!stillHeld()) return
+      try {
+        unlinkSync(join(dir, entry.name))
+      } catch (error) { passedOver(error) }
+    }
+  } catch (error) { passedOver(error) }
 }
 
 function acquireSessionRecordsLock(
@@ -72,6 +90,7 @@ function acquireSessionRecordsLock(
   const deadline = Date.now() + SESSION_RECORDS_LOCK_WAIT_MS
   let backoffMs = 2
   let parentCreated = false
+  let reclaimed: Set<number> | undefined
   for (;;) {
     try {
       let acquired = false
@@ -82,7 +101,14 @@ function acquireSessionRecordsLock(
         realpath: false,
         stale: STORE_LOCK_OPTIONS.stale,
         fs: {
-          mkdirSync,
+          mkdirSync: ((target: string) => {
+            try {
+              mkdirSync(target)
+            } catch (err) {
+              if ((err as NodeJS.ErrnoException).code !== 'EEXIST' || !reclaimAbandonedLock(lockDir, ownerPath, reclaimed ??= new Set())) throw err
+              mkdirSync(target)
+            }
+          }) as typeof mkdirSync,
           realpathSync,
           statSync,
           utimesSync,
@@ -100,6 +126,7 @@ function acquireSessionRecordsLock(
       } catch (error) { passedOver(error) }
       identity = lockIdentityOf(lockDir)
       acquired = true
+      if (reclaimed?.size) sweepReclaimedTemps(path, reclaimed, stillHeld)
       return {
         stillHeld,
         release: () => {
@@ -121,7 +148,6 @@ function acquireSessionRecordsLock(
         continue
       }
       if (code !== 'ELOCKED') throw err
-      if (reclaimAbandonedLock(lockDir, ownerPath)) continue
       if (Date.now() >= deadline) {
         const raw = `${where} at ${path} were not updated: another writer held its lock for ${SESSION_RECORDS_LOCK_WAIT_MS} ms`
         if (where === 'the session records') {
