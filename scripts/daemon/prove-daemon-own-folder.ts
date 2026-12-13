@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync } from 'node:fs'
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -15,7 +15,7 @@ const { reapDaemonFoldersSync, spawnScratchDaemon } = createRequire(import.meta.
   spawnScratchDaemon: typeof import('node:child_process').spawn
 }
 
-const HINT = 'a daemon enters its own folder as it starts (standInDaemonHome in src/daemon/control/daemonHome.ts, called by daemonRun in src/daemon/control/main.ts) and its successor is given the folder it serves whole (sameCommandFor in src/daemon/run/restart.ts); rebuild with bun run build.ts'
+const HINT = 'a daemon enters its own folder as it starts (standInDaemonHome in src/daemon/control/daemonHome.ts), its successor is given the folder it serves whole (sameCommandFor in src/daemon/run/restart.ts), and it takes the lock within the wait for its predecessor (daemonRun in src/daemon/control/main.ts); rebuild with bun run build.ts'
 
 let failures = 0
 function check(label: string, ok: boolean, detail: unknown = ''): void {
@@ -34,6 +34,16 @@ function recordOf(home: string): Kept | null {
   }
 }
 
+const daemonLog = (home: string): string => join(home, 'daemon', 'daemon.log')
+
+function showDaemonLog(home: string): void {
+  try {
+    console.error(`daemon.log in ${home}:\n${readFileSync(daemonLog(home), 'utf8').trimEnd()}`)
+  } catch (error) {
+    console.error(`could not read ${daemonLog(home)}: ${error}`)
+  }
+}
+
 async function answering(home: string, not: number | undefined): Promise<Daemon> {
   const until = Date.now() + 60_000
   for (;;) {
@@ -47,11 +57,20 @@ async function answering(home: string, not: number | undefined): Promise<Daemon>
   }
 }
 
-function start(home: string, bornIn: string, words: string[]): Promise<Daemon> {
-  mkdirSync(home, { recursive: true })
+function start(home: string, bornIn: string, words: string[], preload?: string): Promise<Daemon> {
+  mkdirSync(join(home, 'daemon'), { recursive: true })
   const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: join(home, '..'), USERPROFILE: join(home, '..'), SystemRoot: process.env.SystemRoot, TMPDIR: process.env.TMPDIR, MERCURY_CONFIG_DIR: home, MERCURY_CREDENTIAL_STORE: 'file', MERCURY_LOCAL_PROBE_TARGETS: 'none' }
-  spawnScratchDaemon(NODE, [DIST, 'daemon', 'run', ...words], { cwd: bornIn, env, stdio: 'ignore', detached: true, windowsHide: true }).unref()
-  return answering(home, undefined)
+  if (preload) env.NODE_OPTIONS = `--require="${preload.replaceAll('\\', '/')}"`
+  const log = openSync(daemonLog(home), 'a', 0o600)
+  try {
+    spawnScratchDaemon(NODE, [DIST, 'daemon', 'run', ...words], { cwd: bornIn, env, stdio: ['ignore', log, log], detached: true, windowsHide: true }).unref()
+  } finally {
+    closeSync(log)
+  }
+  return answering(home, undefined).catch(error => {
+    showDaemonLog(home)
+    throw error
+  })
 }
 
 const alive = (pid: number): boolean => {
@@ -70,11 +89,35 @@ async function stopped(daemon: Daemon): Promise<boolean> {
 
 const says = (daemon: Daemon, frame: Record<string, unknown>): Promise<Reply> => ask(daemon.controlSock, { proto: MERCURY_DAEMON_PROTO, auth: daemon.key, by: 'operator', ...frame })
 
+async function restarted(daemon: Daemon): Promise<Daemon | null> {
+  const restart = await says(daemon, { op: 'restart-when-idle' })
+  try {
+    return await answering(daemon.home, daemon.pid)
+  } catch (error) {
+    showDaemonLog(daemon.home)
+    check('a restart brings a successor', false, { restart, successor: String(error) })
+    return null
+  }
+}
+
 function outsideOf(folder: string, daemon: Daemon): { holds: boolean; detail: unknown } {
   const stands = folderOfProcess(daemon.pid)
   const own = realpathSync(join(daemon.home, 'daemon'))
   return { holds: stands === null || stands === own, detail: { stands, folder, own } }
 }
+
+const BUSY_CLAIM = `if (process.argv[2] === 'daemon' && process.env.MERCURY_DAEMON_SUCCESSOR_OF) {
+  const fs = require('node:fs/promises')
+  const link = fs.link
+  let first = true
+  fs.link = async (from, to) => {
+    if (!first || require('node:path').basename(to) !== 'daemon.lock') return link(from, to)
+    first = false
+    await fs.writeFile(to + '.busy', String(process.pid))
+    throw Object.assign(new Error('the lock file is busy'), { code: 'EBUSY' })
+  }
+  require('node:module').syncBuiltinESMExports()
+}`
 
 const words = ['daemon', 'run']
 check('a successor of a daemon started with no folder named is given the folder whole', JSON.stringify(sameCommandFor(words, undefined, '/at/work')) === JSON.stringify(['daemon', 'run', '/at/work']), sameCommandFor(words, undefined, '/at/work'))
@@ -109,10 +152,8 @@ try {
   homes.push(join(above, 'home'))
   const named = await start(homes[1]!, above, ['work'])
   check('a daemon started with its folder named from where it stood serves that folder whole', named.dir === work, named.dir)
-  const restart = await says(named, { op: 'restart-when-idle' })
-  const successor = await answering(homes[1]!, named.pid).catch(error => String(error))
-  if (typeof successor === 'string') check('a restart brings a successor', false, { restart, successor })
-  else {
+  const successor = await restarted(named)
+  if (successor !== null) {
     check('the daemon that follows a restart serves the same folder', successor.dir === work && successor.pid !== named.pid, { before: named.dir, after: successor.dir })
     const stands = outsideOf(work, successor)
     check('and it does not stand in that folder either', stands.holds, stands.detail)
@@ -125,6 +166,19 @@ try {
     check('the folder is removed while the successor runs', gone === '' && !existsSync(work), gone)
     check('asked to stop, the successor is gone within fifteen seconds', await stopped(successor), successor.pid)
   }
+
+  const third = join(scratch, 'three', 'work')
+  mkdirSync(third, { recursive: true })
+  const preload = join(scratch, 'busy-claim.cjs')
+  writeFileSync(preload, BUSY_CLAIM)
+  homes.push(join(scratch, 'three', 'home'))
+  const bare = await start(homes[2]!, third, [], preload)
+  const again = await restarted(bare)
+  const lock = join(bare.home, 'daemon', 'daemon.lock')
+  const tried = existsSync(`${lock}.busy`) ? Number(readFileSync(`${lock}.busy`, 'utf8')) : null
+  const holder = existsSync(lock) ? JSON.parse(readFileSync(lock, 'utf8')).pid : null
+  check('the same successor that found the lock file busy takes it and answers for the original folder', again !== null && tried === again.pid && holder === tried && again.dir === third, { tried, holder, pid: again?.pid, dir: again?.dir })
+  if (again !== null) check('asked to stop after taking the lock, it is gone within fifteen seconds', await stopped(again), again.pid)
 } finally {
   reapDaemonFoldersSync(homes)
   removeScratch(scratch)

@@ -276,27 +276,30 @@ async function daemonRun(args: string[]): Promise<void> {
       process.exitCode = 1
       console.error(`[daemon] ${stamp}: ${why} (${daemonDir()}) — refusing to start so the live one is not clobbered · ${FREE_THE_PLANE_WORDS}`)
     }
-    let lastWait: Extract<ReturnType<typeof decidePlaneBoot>, { road: 'wait-lock' }> | undefined
-    let decision: ReturnType<typeof decidePlaneBoot> = await pollUntil(
+    let waitingFor = ''
+    const decision = await pollUntil(
       async () => {
-        const next = decidePlaneBoot(await planeBootFacts(stamps))
-        if (next.road === 'wait-lock') {
-          lastWait = next
-          return undefined
+        let next = decidePlaneBoot(await planeBootFacts(stamps))
+        if (next.road === 'serve') {
+          state.daemonLock = await acquireDaemonLock()
+          if (state.daemonLock !== null) return next
+          next = decidePlaneBoot(await planeBootFacts(stamps))
+          if (next.road === 'serve') {
+            const why = 'the daemon lock could not be taken though no live holder was found'
+            if (successorOf === null) return { road: 'refuse' as const, why }
+            if (waitingFor !== why) console.error(`[daemon] ${stamp}: ${why} — checking the home again`)
+            waitingFor = why
+            return undefined
+          }
         }
-        return next
+        if (next.road !== 'wait-lock') return next
+        waitingFor = next.why
+        return undefined
       },
       100,
       SUCCESSOR_LOCK_WAIT_MS,
-      () => ({ road: 'refuse' as const, why: `the predecessor pid ${lastWait!.for} did not release the daemon lock within ${SUCCESSOR_LOCK_WAIT_MS / 1000}s` }),
+      () => ({ road: 'refuse' as const, why: `after ${SUCCESSOR_LOCK_WAIT_MS / 1000}s: ${waitingFor}` }),
     )
-    if (decision.road === 'serve') {
-      state.daemonLock = await acquireDaemonLock()
-      if (!state.daemonLock) {
-        decision = decidePlaneBoot(await planeBootFacts(stamps))
-        if (decision.road !== 'handover') return refuse('the daemon lock was taken while this daemon booted')
-      }
-    }
     if (decision.road === 'handover') {
       handoverPredecessor = decision.from
       state.daemonLock = await acquireDaemonLock()
