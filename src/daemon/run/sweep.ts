@@ -11,6 +11,7 @@ import { tokenBinding, type ProcessSweepDaemonAnswer, type ProcessSweepRunnerRec
 import { recordProcessCensusAtBoot, sweepRunnerRecord } from '../process-sweep/processSweepRun.js'
 import { fileMoveStamp } from '../saturn/saturnTicker.js'
 import { sweepIdleWarmRunners, warmRunnerShorts, type WarmRunnerDeps } from '../runner-link/warmRunner.js'
+import { sessionsWithNamedAsks } from '../session-seat/permissionAsks.js'
 import type { periodicArmer } from './periodic.js'
 import type { DaemonRunState } from './state.js'
 import { startImmediate } from '../../platform/async/timers.js'
@@ -51,6 +52,22 @@ export async function withdrawAfterExit(session: string, hosted: (short: string)
   }))
 }
 
+function stillHosted(state: DaemonRunState, short: string): boolean {
+  return state.handover?.holds(short) === true || state.roster?.has(short).alive === true
+}
+
+export async function withdrawAsksAtShutdown(state: DaemonRunState): Promise<void> {
+  const sessions = sessionsWithNamedAsks()
+  if (sessions.size === 0 || !daemonHomeStands('withdrawing asks at shutdown')) return
+  await Promise.all([...sessions].map(async session => {
+    try {
+      await withdrawAfterExit(session, short => stillHosted(state, short))
+    } catch (error) {
+      logForDebugging(`[daemon] ${session}: ask withdrawal waits for the next daemon: ${errorMessage(error)}`, { level: 'warn' })
+    }
+  }))
+}
+
 export function recoverRunnerAsks(state: DaemonRunState, lost: readonly string[]): void {
   if (lost.length > 0) {
     const records = readSessionWorkersSnapshot()
@@ -59,7 +76,7 @@ export function recoverRunnerAsks(state: DaemonRunState, lost: readonly string[]
       if (rec) state.asksToWithdraw.add(rec.sessionId)
     }
   }
-  const hosted = (short: string): boolean => state.shuttingDown || state.handover?.holds(short) === true || state.roster?.list().some(job => job.short === short && !job.outcome) === true
+  const hosted = (short: string): boolean => state.shuttingDown || stillHosted(state, short)
   for (const session of state.asksToWithdraw) {
     state.asksToWithdraw.delete(session)
     void withdrawAfterExit(session, hosted).then(done => {

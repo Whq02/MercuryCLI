@@ -10,6 +10,7 @@ import { clearControlKey, clearDaemonState, controlKeyPath, controlSockPath, dae
 import { armDaemonHomeWatch } from '../control/daemonHome.js'
 import { supersededByLivePlaneOwnerSync } from '../control/planeRecords.js'
 import type { DaemonRunState } from './state.js'
+import { withdrawAsksAtShutdown } from './sweep.js'
 import { passedOver, passedOverAs } from '../../platform/errors/passedOver.js'
 import { startImmediate, startTimeout, stopInterval } from '../../platform/async/timers.js'
 
@@ -151,6 +152,10 @@ const WAY_OUT_THEN: readonly WayOutStep[] = [
     run: async () => {
       await treeEndsSettled(KILLED_TREES_BOUND_MS)
     },
+  },
+  {
+    name: 'withdraw the asks left by the stopped runners',
+    run: withdrawAsksAtShutdown,
   },
   {
     name: 'clear the control key',

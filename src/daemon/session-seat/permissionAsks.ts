@@ -226,6 +226,12 @@ function settleAskObligation(ask: PendingAsk, outcome: { kind: 'withdrawn' | 'an
 }
 const MAX_PENDING = 200
 
+export function sessionsWithNamedAsks(): Set<string> {
+  const sessions = new Set<string>()
+  for (const ask of pending.values()) if (ask.named) sessions.add(ask.sessionId)
+  return sessions
+}
+
 export function withdrawAsksNoRunnerHolds(heldByAnEarlierDaemon: (sessionId: string) => boolean, dir?: string): string[] {
   const named: string[] = []
   let names: string[]
