@@ -12,7 +12,7 @@ the guides by task; each page describes the installed product.
 - [INSTALL-WINDOWS-FROM-SOURCE.md](INSTALL-WINDOWS-FROM-SOURCE.md): the release route on Windows is one line in PowerShell 7 (`irm … | iex` in the README's Install section) and needs Git and nothing else; this guide builds Mercury from source on Windows with a check after each step.
 - [WINDOWS-GLYPH-FIELD-CHECK.md](WINDOWS-GLYPH-FIELD-CHECK.md): what to look at on Windows after updating, and what to report if a mark looks wrong.
 - [SESSIONS.md](SESSIONS.md): a session owns its conversation, model, permission mode, workspace and running work, hosted by the background daemon across the home screen, chat and Session Manager.
-- [PHONE.md](PHONE.md): `/phone on`, `off`, `pair` and `unpair` make your phone a second window onto this computer's sessions through Tailscale: what you need, what each word says, and what to do when something is missing.
+- [PHONE.md](PHONE.md): pair your phone through Tailscale with `/phone on`, send a line or answer a request in any profile, and mute or archive chats.
 - [SETTINGS.md](SETTINGS.md): Mercury stores settings in JSON files, edited in `/config` or through `/model`, `/effort`, `/permissions`, `/memory` and the MCPs & Skills menu.
 - [TRUST.md](TRUST.md): workspace trust gates project hooks, credential helpers and project MCP servers until you trust the folder, alongside permission modes, built-in command safety rules and the safety floors.
 - [AUTOMATION.md](AUTOMATION.md): drive Mercury from a program through the `mercury run --format rows` one-shot stream or the `mercury runner` JSON-RPC session protocol over standard input and output; every flag `mercury run` takes, what a run keeps on disk (`--ephemeral` keeps nothing) and the trust grant a headless run needs to read project instructions.
@@ -38,14 +38,14 @@ reply to the clipboard (`/copy`).
 - [MNEME.md](MNEME.md): Mneme is Mercury's project memory, on by default, storing facts in plain markdown topic pages under the config home, managed through four tools and the `/memory` centre.
 - [MEMORY-FINDINGS.md](MEMORY-FINDINGS.md): what the handoff note does and what it costs, measured on 1.0.0-beta.32 over 250 sessions in chains of five, with a control.
 - [VOICE.md](VOICE.md): on-device Whisper dictation with `/voice on` and `/voice off`, hold-to-talk capture, model selection and microphone setup.
-- [COMPUTER-USE.md](COMPUTER-USE.md): screen and input tools, the message bar, application consent, desktop ownership and platform requirements.
+- [COMPUTER-USE.md](COMPUTER-USE.md): screen and input tools, the `/computerpilot` message bar, application consent, desktop ownership and platform requirements.
 - [BROWSER.md](BROWSER.md): the `Browser` tool: a browser session per agent with named tabs, origin approvals, the idle lease and the session cap, device and network emulation, downloads and uploads, frames and covered targets, and attaching to a browser you started.
 - [WEBFETCH.md](WEBFETCH.md): the `WebFetch` tool: public pages as Markdown, failures and retries, robots rules, host back-off and batch fetches.
 - [REMOTE-FILES.md](REMOTE-FILES.md): files on another machine in Read, Edit, Write, Grep and Glob through `ssh://host/path`: the path forms, what each tool does, the change check and the permission rules.
 
 ## Loading, extending and delegating
 
-- [KIT.md](KIT.md): the MCPs & Skills menu, per-repository choices, presets and a running session's toggles.
+- [KIT.md](KIT.md): the MCPs & Skills menu, per-repository choices, presets, session toggles, `/mcp reconnect` and the bundled `/mercury-docs` skill.
 - [EXTENSIONS.md](EXTENSIONS.md): extension manifests, sources, contributions, approval and the author's commands.
 - [CREW.md](CREW.md): every Mercury session can delegate work to its crew of crewmates through the `Crewmate` tool, tracked live in `/crewmates` and `/runs` and reachable by id or name.
 - [SATURN.md](SATURN.md): schedules that send a prompt or start a session, the scheduler board and held or late fires.
@@ -56,7 +56,7 @@ reply to the clipboard (`/copy`).
 - [ENGINES.md](ENGINES.md): Mercury runs models across its sign-in provider families plus local servers and custom endpoints, with per-family credentials, model lists, usage meters and web tools.
 - [LOCAL-SETUP.md](LOCAL-SETUP.md): `/localsetup` pulls a GGUF from Hugging Face into the Bank or starts one from the Bank on `llama-server`, or finds or installs Ollama, picks a model that fits your memory, sets its context window and checks a reply; the page also covers Mercury's engine in `/model`, the helper model and the local prompt profile.
 - [LLM-HOST.md](LLM-HOST.md): `/llmhost` and `mercury host` search Hugging Face or pick a shipped recipe, open the Bank to store weights locally and mirror Runpod fast-load volumes, rent a GPU (Runpod, Vast.ai, Lambda, Hugging Face, Hyperstack, Verda or DigitalOcean), run a model on your own computer, or connect an existing server and add it to `/model`.
-- [CLOUD-RUNNERS.md](CLOUD-RUNNERS.md): `mercury cloud` runs a command, CI shards or a Mercury agent on a Linux machine you rent or own, keeps model keys on this computer, caps the spend and brings commits back; `/cloud` is its panel, where you attach a key and grant a session runs of the project's CI.
+- [CLOUD-RUNNERS.md](CLOUD-RUNNERS.md): run CI or an agent on Linux with `mercury cloud`, keep model keys here and bring commits back. In `/cloud`, give a chat a CI budget per provider or approve a fixed number of runs.
 - [ADVISOR.md](ADVISOR.md): a second model's notes for the working chat, the per-chat switch, model choice, interval and spend.
 
 ## Health and the runtime

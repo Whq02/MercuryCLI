@@ -9,8 +9,8 @@ and output.
 `mercury usage --history` prints tokens, cache-hit rate and estimated USD
 across saved sessions, grouped by UTC day, model and project. Add `--days 30`
 for today and the preceding 29 UTC days, `--project` for the current project,
-or `--json` for the full report. Unpriced turns are counted separately;
-their tokens are included but no dollar amount is invented.
+or `--json` for the full report. `Unpriced` counts turns missing a rate.
+Their tokens still count and `Est. USD` includes the known part of the cost.
 
 The report reads local transcripts, including delegated work, without
 contacting providers or changing transcripts. A bounded local cache reuses
@@ -19,7 +19,8 @@ Evicted summaries are rebuilt when needed; eviction does not truncate totals.
 Provider meter readings are retained separately, one latest observation per
 hour, account and window, up to 4,096 rows. Neither cache stores message text.
 
-Costs are estimates at current local rates; they are not invoices. DeepSeek rates
+The report uses the charge the provider returned for a request, or estimates
+it at current local rates. It is not an invoice. DeepSeek rates
 were checked against its [pricing page](https://api-docs.deepseek.com/quick_start/pricing/)
 on 2026-10-23: peak hours are Monday–Friday 01:00–04:00 and 06:00–10:00 UTC,
 excluding Chinese public holidays; other hours cost half as much. Requests
@@ -79,7 +80,8 @@ The output row types, by their `type` field:
   when a deny rule withholds a tool by its bare name: each entry's `tool`,
   `rule` and `source`).
 - `turn`: a turn `started` or `waiting`, with its `turn_id`; `model`,
-  `message_ids` and the `agents` count when known.
+  `message_ids` and the `agents` count when known. A background shell is not
+  counted as a crewmate.
 - `text`: a settled text block: `message_id`, `block`, `text`, and its
   `phase` (`commentary` or `final_answer`).
 - `reasoning`: a settled reasoning block: `message_id`, `block`, `text`, or
@@ -543,12 +545,18 @@ The host sends `initialize` first and waits for the answer before sending work:
 - **Interrupt and leave:** Send `turn/interrupt` (`{"hard":true}` also stops
   running background shells) to abort an active turn; the runner answers
   `{"interrupted":true}` and flushes an `outcome` row with
-  `status: "interrupted"`. When no turn is running, send `session/leave` (`{}`)
-  to close the session's entry in the lineage ledger
-  (`{"ledger":"closed"|"absent"}`), then close `stdin` to exit the runner. A
-  runner writes no note at its end. A host that wants one sends `/handoff` as a
-  prompt before it leaves: that turn's `outcome` carries the note's text as its
-  `answer`, and the session stays as it is.
+  `status: "interrupted"`. Wait for the turn to end, then send `session/leave`
+  (`{}`). The runner answers `{"ledger":"closed","note":"none"}` if it closed
+  the session's lineage entry, or `{"ledger":"absent","note":"none"}` if it
+  did not. Close `stdin` to exit. Neither step asks the model for a note or
+  sends a `close` row.
+  The `note` field lets hosts on version 0.3.0 of the TypeScript or Python
+  SDK use `leave()` unchanged.
+- **Leave a note:** Before `session/leave`, send `/handoff` as a `prompt` with
+  `queue/add` and wait for its `outcome`. The `answer` holds the note's text
+  or says why no note was kept. Unlike `/handoff` in the terminal, this does
+  not clear the chat. If you send more work, the next session does not start
+  from that note ([MNEME.md](MNEME.md#the-journal)).
 - **Errors:** Unknown methods answer `-32601`, invalid parameters `-32602`, an
   `id` that is not a positive integer `-32600`, a request before initialization
   `-32002`, cancelled requests `-32800`, and rule refusals `-32010` with a
@@ -715,8 +723,8 @@ Available commands include:
   or a confirmed download. See [LLM-HOST.md](LLM-HOST.md).
 - **`mercury cloud [mode|ci|agent|profile|ls|logs|attach|down]`**: run a
   command, CI shards or a Mercury agent on a Linux machine you rent or own,
-  and bring the result back; off until `mercury cloud mode ask`. See
-  [CLOUD-RUNNERS.md](CLOUD-RUNNERS.md).
+  and bring the result back. Turn it on with `mercury cloud mode ask` or
+  in `/cloud`. See [CLOUD-RUNNERS.md](CLOUD-RUNNERS.md).
 - **`mercury trust`**: show what changed in this project's settings since you
   approved them, and approve it; `--yes` approves without asking, for a
   terminal with no one at it. It refuses when a Mercury session started it.

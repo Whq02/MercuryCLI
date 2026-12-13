@@ -18,6 +18,12 @@ click on the chat outside the Crew view closes it; from an opened row, either
 returns to the list first. The same keys close the `/runs` board. Closing a
 view does not stop its work.
 
+A [cloud crewmate](CLOUD-RUNNERS.md#cloud-seats-on-a-sessions-crew-board)
+shows its model usage beside the local crewmates. Each reply updates the
+context size and the running totals for input, output and cached tokens.
+The row keeps the figures and elapsed time when the work ends. Where the
+view shows a cost, it is the model cost, not the rental.
+
 With a crewmate opened in its view, the slash commands that are about one
 agent act on that crewmate (when none is opened but one is pinned as the
 main chat, on the pinned one); the status row says `viewing <name>` while a
@@ -902,7 +908,8 @@ line; a Crewmate launch with `isolation: "worktree"`, `worktree_at` and
 one permitted write is the receipt's `## Review` section, ending with
 `REVIEW: CLEAN` or `REVIEW: FINDINGS <count>`; and the `mercury-docs` skill
 answers how to use Mercury from the documentation that ships with the
-install, with `https://mercury-cli.ai/llms.txt` as its map.
+install. It consults `https://mercury-cli.ai/` only if the local pages do
+not answer the question.
 
 The crew directory (`/crew`) binds agent principals, seat and crew forms,
 provider identities and external adapter seats into stable crew agent ids
@@ -916,9 +923,9 @@ session's crewmates live; each crewmate row carries the count of notices
 delivered to it that no turn of its own has read yet ([SESSIONS.md](SESSIONS.md),
 "A notice an agent has not read"). A command a crewmate runs in the
 background is a shell task of the session like any other: it has its row on
-the `/runs` board while it runs, the session's waiting line counts it, and
-when it finishes the notice goes to the agent that launched it, read at that
-agent's next turn. A crewmate with nothing to do until then waits with the
+the `/runs` board while it runs. The waiting line counts it as a shell,
+not a crewmate. When it finishes, the agent that launched it reads the
+notice on its next turn. A crewmate with nothing to do until then waits with the
 Sleep tool, which every crewmate's roster carries, in a foreground and a
 background run alike: the wait names a ceiling (at most an hour, the same as
 the session's own) and ends the moment the shells that crewmate launched

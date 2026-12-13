@@ -248,18 +248,22 @@ runners and named crewmates as `mercury runner` children from its own build.
 It sends their prompts, reads their rows and holds their permission asks,
 and it outlives whichever window started it. Close that window and the daemon passes to
 another that is still open, so the sessions your other windows hold keep
-their runners and lose nothing; it shuts down when the last window closes.
+their runners and lose nothing. A window's daemon normally shuts down when
+the last window closes. It stays up if started as a persistent daemon,
+if it keeps the [phone door](PHONE.md) open with a phone paired or if it
+holds a working chat for the phone.
 
 A session runs while a Mercury window is open on its project: a window started
 in the same repository (its checkout, a folder inside it or a worktree of it;
 where there is no repository, the same folder), or a window that has the
 session open. A window on a folder above the project holds nothing in it. When
 the last such window closes (its close button, `/exit`, ctrl+c twice, or its
-terminal gone), the project's working sessions stop at once. The running
-command and everything it started are ended, and the
-result the model reads on return says the window closed before the command
+terminal gone), the project's window-dependent sessions stop at once. A
+chat held for a phone keeps working and waiting for answers on the phone.
+In a session that stops, the running command and everything it started end.
+The result the model reads on return says the window closed before the command
 finished. A card that was waiting is withdrawn and its call is recorded as not
-run. Every session of the project then parks, and a session that was doing
+run. Each stopped session then parks, and a session that was doing
 nothing parks as it always did. With a session at work, the second ctrl+c is
 asked for with `press ctrl+c again to close Mercury and stop 1 working
 session`, and `/exit` ends on `1 working session stopped. Reopen it any time
@@ -275,10 +279,14 @@ names its launch with one key that both the first admission and the retry
 carry, and a daemon that admitted the session but whose answer was lost in
 transit answers the retry with the session it already holds, so `Enter` lands
 in that one session and does not create a duplicate. One active daemon owns the config home's
-control socket. During an update, a draining helper can keep the sessions
+control socket. If the path is too long for a socket, the daemon and all
+its windows use the same short address, even with different temporary
+folders. During an update, a draining helper can keep the sessions
 it already hosts while the installed build takes new sessions; it leaves
-when its own last session finishes. A daemon whose directory is removed
-while it runs writes nothing more there and exits. Moving the installed
+when its own last session finishes. The daemon works from its own folder,
+not the project. A restart keeps the original project path, even if the
+folder has been moved or removed. If the daemon's own folder disappears,
+it writes nothing more there and exits. Moving the installed
 build does not cut a live runner short; [TERMINAL-RUNTIME.md](TERMINAL-RUNTIME.md)
 describes the update's handover and open-window notices.
 
@@ -339,8 +347,15 @@ has run, its exit code once it has ended, and the last lines of its output,
 read from the output file the session's runner writes, under a
 count of the lines shown against the lines it has written. On a short window
 the command yields rows to the output, so at least one line of it always
-shows. In `/help`, pressing `PageDown` or `PageUp` from the tab header enters
-the command list and pages immediately. Tool calls appear as they run, either as
+shows.
+
+Type `/` and part of a command name, an alias or a word in its description.
+For example, `/clipboard` finds `/copy`. In `/help`, pressing `PageDown` or
+`PageUp` from the tab header enters the command list and pages immediately.
+In `/config`, `/model`, `/memory` and `/capabilities`, `/` starts a search
+within that screen. You can type the slash and the search term together.
+
+Tool calls appear as they run, either as
 compact cards or with full output (choose the display in `/config` under Tool
 output). Review changes with `/diff`, by source, file and hunk; `! <command>`
 runs a shell command in chat with a live output tail; `/mouse off` returns the
@@ -476,7 +491,8 @@ or is stopped the row reads `ready` again on the next beat, and the finished
 rows keep their own elapsed time in the `crew` panel, `/crewmates` and `/runs`. At its
 right end, before the way back, the row names the folder and the branch the
 session works on (`mercury ⌥ main`; the folder alone where there is no
-branch). When the row is too narrow for everything, the state words
+branch). It follows the checkout in view, including a switch into a
+worktree. When the row is too narrow for everything, the state words
 shorten first, then the folder leaves, then the branch, while the model and its
 effort stay. The row wears no glyph and paints no session name. In the compact
 layout (terminals narrower than 100 columns or shorter than 26 rows), the line
@@ -489,7 +505,8 @@ then the resting words return with the new effort; where the row is not
 painted (the compact layout) the notice appears under the composer.
 Pressing `Esc` in the main chat stops the current turn immediately while your
 crewmates keep running, and any reply already written before you pressed `Esc`
-stays on screen and in the transcript. When you view a crewmate, the bottom
+stays on screen and in the transcript. On Windows, `Ctrl+Break` interrupts
+the running turn and leaves the chat open. When you view a crewmate, the bottom
 model chip shows that crewmate's model, and returns to the session's model when
 you switch back to the main chat. The interrupt ends the tool call in flight as well as the
 request: a tool that answers the interrupt within its grace period (three quarters
@@ -768,9 +785,14 @@ released, its row on the board reading `"parked · <age>"`, `Enter` there brings
 back, and its transcript is kept) and a fresh session opens in the same folder on
 the same model and in the same permission mode, blank and listed on the board immediately. With no chat open
 there is nothing to clear, and `/clear` on a session mid-turn is refused with
-the action that unblocks it (`Esc` to interrupt, then `/clear`). When leaving Mercury (`/exit` or
-`ctrl+c`/`ctrl+d`) after a session in which a tool call failed or a turn ended
-on an error, once per session the exit confirmation card (if live work is
+the action that unblocks it (`Esc` to interrupt, then `/clear`). To leave a
+note for the new chat, use [`/handoff`](MNEME.md#the-journal) instead. It
+starts the new chat only if Mercury kept the note. Leaving Mercury does not
+ask the model for one.
+
+When leaving Mercury (`/exit` or `ctrl+c`/`ctrl+d`) after a session in which
+a tool call failed or a turn ended on an error, once per session the exit
+confirmation card (if live work is
 running) or the farewell line prints `Something broke?
 https://mercury-cli.ai/report`; a clean session ends on the farewell alone.
 Inside a session, `/bug --short <what you tried>` files the same short tester
@@ -778,8 +800,13 @@ report (OS, what you tried, what broke, no health dump).
 
 ## Bringing a chat back
 
-Continue Last Session, `/sessions` (or `/resume`), `-c`/`--continue`, `-r`/`--resume <id|title>`, and `Enter` on a parked or older chat in Session Manager all resume through one path. A
-session live on the board is entered directly. Otherwise its transcript paints
+Continue Last Session and `-c`/`--continue` choose the most recent chat in
+this project that no other window has open. If all are open elsewhere, you
+join a live chat as a second view. To choose a chat yourself, use `/sessions`
+(or `/resume`), `-r`/`--resume <id|title>`, or `Enter` on a parked or older
+chat in Session Manager.
+
+A session live on the board is entered directly. Otherwise its transcript paints
 at once from its file and the daemon starts a runner for that session behind
 the paint; a session whose runner the daemon still holds (one mid-respawn
 after a crash, or one the records read as gone) is entered the same way with
@@ -794,6 +821,10 @@ the launch passed `--model` or `--effort`: then the command-line flag wins and
 the recap card says so. Whichever
 way you resume, the daemon, the board and
 every other running session keep running undisturbed.
+
+If part of the transcript is missing, Mercury names the missing history file.
+You can continue from the last fold (the summary of earlier turns), but you
+cannot reopen the messages in the missing part.
 
 A runner that stopped mid-work (from a crash, or a user stop followed by a
 resume) comes back with its queued work. The session's record keeps
@@ -839,20 +870,30 @@ On a hosted model, a conversation starts with the file tools (`Read`, `Edit`,
 `Write`, `Glob`, `Grep` and `ChangeSet`), the shell and code tools (`Bash` and
 `Eval`), `ScheduleWakeup` and `ToolSearch` loaded with their full descriptions
 when their settings and dependencies admit them.
-Routes that support deferral announce the remaining tools (among them `Crewmate`,
+
+On OpenAI from GPT-5.4 onward, the first request includes every available
+tool's full definition. Only tools that arrive later, such as those added
+by an MCP server, need Mercury's `ToolSearch`. A match is callable on the
+next request, even within the same turn.
+
+On earlier GPT models and other routes that defer tools at the start,
+Mercury announces the remaining tools (among them `Crewmate`,
 `Skill`, `Test`, `LspRead`, `AstSearch`, `JevEval`, `Debug`, `Git`, `AstEdit`, `LspRename`,
 `LspMoveSymbol`, `LspMoveFile`, `LspCodeAction`, `LspFormat`, `LspRequest`, `Monitor`,
-`Checkpoint` and `Rewind`) and load their schemas on demand through `ToolSearch`;
+`Checkpoint` and `Rewind`) and loads their schemas on demand through `ToolSearch`;
 the announcement carries a one-line summary of each tool in an interactive session,
 and in an unattended run the names alone except for `Crewmate`, `Skill`, `Test`,
-`LspRead`, `AstSearch`, `Eval` and `ChangeSet`, which keep their summary in every posture. Under the
-local prompt profile (`MERCURY_LOCAL_PROMPT_PROFILE`, on by default; [LOCAL-SETUP.md](LOCAL-SETUP.md#the-local-prompt-profile)), a local model
-loads the core tools in full (`Bash` or `PowerShell`, `Read`, `Edit`, `Write`, `Glob`, `Grep`, `ToolSearch`, and `StructuredOutput` when requested) and announces the
-remaining tools behind `ToolSearch` with the same seven summaries (`MERCURY_LOCAL_PROMPT_PROFILE=0` sends the cloud composition and loads `Eval`, `Crewmate`, `Skill`, and `Test` when a test runner profile or Python test signal is detected, in full). A deferrable tool discovered after the first request (such as a debug adapter)
-is announced and loadable at once; a tool that loads in full and is
-discovered after the first request joins at the next compaction or `/clear`,
-without changing the current conversation's prefix. Nothing is trimmed,
-dropped or deferred to fit a size limit.
+`LspRead`, `AstSearch`, `Eval` and `ChangeSet`, which keep their summary in
+every posture.
+
+The [local prompt profile](LOCAL-SETUP.md#the-local-prompt-profile) is on
+by default. It loads `Bash` or `PowerShell`, `Read`, `Edit`, `Write`, `Glob`,
+`Grep`, `ToolSearch` and, when requested, `StructuredOutput` in full. It
+announces the other tools behind `ToolSearch` with the same seven summaries.
+`MERCURY_LOCAL_PROMPT_PROFILE=0` sends the cloud composition and loads `Eval`,
+`Crewmate` and `Skill` in full, along with `Test` when a test runner profile
+or Python test signal is detected. Nothing is trimmed, dropped or deferred
+to fit a size limit.
 
 The tool list a conversation starts with is kept for its life. A restart or resume onto a new build
 replays the recorded tool roster (unless a bound tool is no longer in the

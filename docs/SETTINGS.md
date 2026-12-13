@@ -192,6 +192,15 @@ edit `imageModel` and `videoModel` in `<media.root>/config.json`, never in
 | `media.serverPath` | Optional absolute path to a development `server.js`, honoured in user settings only. |
 | `media.host` | The rented machine that runs image and video generation, chosen on the runtime row of `/imagesetup`; empty or absent runs them on this computer. |
 
+## Phone
+
+[Pair a phone](PHONE.md) with `/phone on`. Only user settings supply these values.
+
+| Key | What it sets |
+| --- | --- |
+| `phone.app` | Folder containing the built phone app, including `index.html` and `install.html`. Run `/phone on` again after a rebuild. |
+| `phone.port` | Local port for the phone door, 1024 to 65535. Default: 4126. |
+
 ## Swarm
 
 The live [crew board](CREW.md#live-crew-board) is always on. This key, read from user settings only, shows or hides Crew chat messages, the board's messages in the chat. They are shown in new sessions by default; `/swarm off` hides them for a session and `/swarm on` shows them again. Resumed sessions keep their choice. The Swarm row in `/config` sets this key. The board costs context in every session, whichever way the key is set.
@@ -206,7 +215,7 @@ The live [crew board](CREW.md#live-crew-board) is always on. This key, read from
 
 | Key | What it sets |
 | --- | --- |
-| `cloudRunners.mode` | Who may start a runner with `mercury cloud ci` or `mercury cloud agent`: `off`, the default, refuses; `ask` asks you at the terminal before each start and refuses where there is no terminal; `auto` starts without asking. |
+| `cloudRunners.mode` | Who may start a runner with `mercury cloud ci` or `mercury cloud agent`: `off`, the default, refuses; `ask` requires your confirmation at a terminal and refuses without one, except for CI covered by a budget or manual grant in `/cloud`; `auto` allows starts without asking, even outside those grants. |
 | `cloudRunners.seat.targets` | The targets a [cloud crewmate](CLOUD-RUNNERS.md#cloud-seats-on-a-sessions-crew-board) may be launched on in `auto` mode: a list, each target written as the launch names it (`box:NAME`, `modal`, `vast`). |
 | `cloudRunners.seat.modelBudgetUsd` | In `auto` mode, the most a cloud crewmate's launch may ask for as its model budget, in US dollars, and the budget of a launch that names none. |
 | `cloudRunners.seat.maxCalls` | The same for the number of model calls, a whole number. |

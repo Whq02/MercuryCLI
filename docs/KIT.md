@@ -34,6 +34,11 @@ p save as preset… · w presets… · esc back`). The rows enumerate through th
 same resolvers the runner reads, so the
 menu lists the exact items the session sees.
 
+For help with Mercury itself, ask a question with the bundled
+`/mercury-docs` skill, for example `/mercury-docs How do I set a CI budget?`.
+It looks first in the README and guides that came with your install. For
+release notes, use `/update-notes`.
+
 ## The record and the kit
 
 The record is the workspace's slice of the project config (`skillStates`,
@@ -79,7 +84,14 @@ repository does not have are counted in the receipt.
 ## In-session toggles
 
 Inside a running session, `/mcp` and `/skills` toggle servers and skills for that
-session only, without writing to any config file. `/mcp` labels its list
+session only, without writing to any config file. To inspect a server's
+tools and parameters, choose **tools** in `/mcp`. Choose **reconnect** or
+type `/mcp reconnect <server-name>` to reconnect and refresh the list.
+When a connected server announces new tools during a turn, models that
+support [tool lookup](SESSIONS.md#the-preserved-thinking-record) can use
+them in that turn.
+
+`/mcp` labels its list
 `<N> servers · this session` (with `enable for this session` / `disable for this
 session` actions and receipts stating `"this session only; the boot menu sets
 the next session's"`), and `/skills` states `"this session's skills — the boot

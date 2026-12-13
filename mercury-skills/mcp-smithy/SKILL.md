@@ -22,10 +22,12 @@ argument-hint: "<purpose> [stdio|http] [python]"
 
 Test with the SDK client (`tools/list` + real calls), covering malformed input, handler failure, cancellation, and partial results as relevant. Validate `structuredContent` against `outputSchema`, separate `isError` from protocol or transport faults, and reserve raw framing probes for transport debugging.
 
+If tools appear after a call, advertise `tools.listChanged`, send `notifications/tools/list_changed` when the list changes, and check that the client can list and call the new tool without reconnecting.
+
 ## Session registration (only when asked)
 
 Register in the agreed scope:
 - stdio: `mercury mcp add <name> --scope project -- <command> [args]`
 - Streamable HTTP: `mercury mcp add <name> <url> --transport http --scope project`
 
-After operator approval, verify Mercury's discovered schema and one harmless call, reporting session integration separately from SDK tests and noting any unsupported era.
+After operator approval, inspect **tools** under the server in `/mcp` and verify one harmless call. To reconnect, use `/mcp reconnect <name>`. Report session integration separately from SDK tests and note any unsupported era.

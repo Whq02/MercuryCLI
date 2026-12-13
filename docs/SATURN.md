@@ -72,6 +72,17 @@ raw 5-field cron passed through verbatim. The spelling you typed is stored
 and echoed on every surface as you wrote it; a phrase the compiler
 cannot read is refused with a working example.
 
+Times are local. For a one-off time the clock skips, the form asks for a
+different time or a delay such as `in 20m`. If the clock repeats the time,
+Mercury takes the next occurrence. A daily schedule at a fixed time runs
+once: at the first minute after a gap, or at the first occurrence of a
+repeated time.
+
+A recurrence must match a calendar date. `0 9 29 2 *` waits for the next
+leap day; `0 9 31 2 *` is refused. Use `every 15 minutes` for even spacing.
+A cron step such as `*/25 * * * *` restarts each hour, at minutes 0, 25 and
+50.
+
 ## In-session schedules
 
 Inside a session, the model schedules through four tools: `CronCreate` (a
@@ -145,6 +156,9 @@ the away recap with the worst verdict across its unpaused schedules and
 `/logins` named; it is shown only to you and does not enter the model's conversation.
 
 ## Late fires
+
+Pausing a session schedule keeps a held fire. It can run after you resume,
+never before its due time, even if the clock moved back.
 
 A fire that comes due while the daemon is down (when the machine is asleep or Mercury
 is closed) runs when it can: inside the catch-up window (6 hours by

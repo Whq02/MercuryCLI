@@ -15,6 +15,10 @@ old-complete or new-complete, never torn; a failed publication removes its
 own temp and preserves the prior committed destination; failures are typed
 with the failing phase.
 
+On Windows, Mercury creates an owner-only file (`0600`) with access for the
+current user, SYSTEM and Administrators. These permissions apply before the
+first byte is written and are not inherited from the parent folder.
+
 On Windows only, transient rename errors from the
 antivirus/indexer/open-handle class retry briefly on the same prepared
 temp. `MERCURY_DURABLE_FSYNC=0` opts out of the flush barriers for slow

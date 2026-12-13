@@ -28,10 +28,9 @@ review-tools/
     └── index.mjs                 whatever the extension's own servers need
 ```
 
-Every contribution kind uses the same file shapes as a project's
-`.mercury/` directory (skills, agents, hooks and servers use the same
-format; commands are specific to extensions), so authors use one format and nothing is
-reserved to built-ins:
+Skills, agents, hooks and servers use the same formats as a project's
+`.mercury/` directory. Commands are specific to extensions. An extension
+you install can contribute:
 
 - **skills**: directories whose child folders each hold a `SKILL.md`; registered as
   `/<name>:<skill>`, user-invocable and model-invocable per the skill's own frontmatter.
@@ -50,6 +49,10 @@ reserved to built-ins:
   `ext:<name>:<server>`.
 - **keybindings**: default chords for the extension's own commands and skills, applied
   only when your keybindings leave the chord free.
+
+Only bundled extensions can declare `contributes.companion`. [Computer
+Pilot](COMPUTER-USE.md#the-message-bar-computer-pilot) uses it for the
+optional message bar on macOS and Windows.
 
 The `needs` block declares binaries, env vars, network hosts (informative, shown on the
 approval card) and user-configured `options`. A `sensitive` option lives in the

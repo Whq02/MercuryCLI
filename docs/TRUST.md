@@ -204,6 +204,10 @@ own permission checks. A hosted runner puts a permission ask to its host;
 without an answer, it is not approval. A hostless `mercury run` denies a
 call that still needs approval after its rules and mode are applied.
 
+When you remember a Bash or PowerShell approval, the card says what it saves:
+`this command` for an exact match or `commands starting with` for the prefix
+shown. A command such as `npm exec` that runs what follows is offered whole.
+
 ## Bash command permissions
 
 Bash reads a command with a shell parser before deciding whether it may run.
@@ -416,8 +420,9 @@ naming the expiry. `MERCURY_PERMISSION_ASK_EXPIRY_MINUTES` replaces every
 clock that exists (0 disables them). An oculus session is one you started
 from the screen ([SESSIONS.md](SESSIONS.md), Oculus). Its asks have no expiry
 in any mode and wait until you answer or end the session.
-The daemon declines an ask when no user is connected; the absence of a user
-never grants permission.
+A chat held for a [paired phone](PHONE.md) can wait for your answer there
+without a terminal window. When no one can answer, the daemon declines the
+ask. Absence never grants permission.
 
 A push is one of the five Flow asks about: it goes to the host as "Flow
 asks before git push: it publishes history." and needs a present user unless
