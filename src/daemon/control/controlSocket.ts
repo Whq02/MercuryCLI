@@ -10,7 +10,7 @@ import {
   chmod,
   stat,
 } from 'node:fs/promises'
-import { loadavg, platform, tmpdir } from 'node:os'
+import { loadavg, platform } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { acquirePidLock, noteLockRelease, releasePidLock } from '../../platform/substrate/pidLock.js'
 import { daemonDir, daemonStatePath, readDaemonState, type DaemonState } from './daemonState.js'
@@ -19,7 +19,7 @@ import { isProcessAlive } from './ownerWatch.js'
 import { lockHeldByLivePidSync } from './planeRecords.js'
 import { availableCores } from '../../platform/processes/availableCores.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
-import { localIpcDoorKind, posixFileModesApply } from '../../platform/host-os/files.js'
+import { defaultMercuryTempBase as tmpdir, localIpcDoorKind, posixFileModesApply } from '../../platform/host-os/files.js'
 import { errorMessage, getErrnoCode } from '../../platform/errors/errors.js'
 import { recordSpawnExit } from '../roster/spawnLedger.js'
 import { daemonHomeStands, ensureDaemonHomeDir, publishInDaemonHome } from './daemonHome.js'
