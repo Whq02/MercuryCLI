@@ -65,6 +65,7 @@ type DirectoryNeeds = {
   readonly folder: string
   readonly logins: (profile: ServedProfile) => readonly Login[]
   readonly tell: (frame: MachineFrame) => void
+  readonly onLook: () => void
 }
 
 type Faces = Readonly<Record<string, Deity>>
@@ -297,7 +298,10 @@ export function doorDirectory(needs: DirectoryNeeds): DoorDirectory {
   const keepFloor = (): void => {
     const wanted = running && (attendedNow || [...watched.values()].some(held => held.asks === null))
     if (wanted && floor === null) {
-      floor = startInterval(look, LOOKS_ANYWAY_EVERY_MS)
+      floor = startInterval(() => {
+        look()
+        needs.onLook()
+      }, LOOKS_ANYWAY_EVERY_MS)
       floor.unref?.()
     }
     if (!wanted && floor !== null) {
@@ -437,6 +441,7 @@ export function doorDirectory(needs: DirectoryNeeds): DoorDirectory {
       attendedNow = true
       keepWatches(needs.profiles())
       look()
+      needs.onLook()
     },
     start() {
       running = true

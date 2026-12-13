@@ -42,6 +42,7 @@ type PhoneDoorNeeds = {
   readonly phoneStart: () => PhoneStart
   readonly paired: (phones: number) => void
   readonly lost: (why: string) => void
+  readonly onLook: () => void
 }
 
 export async function leftBehindBy(closers: ReadonlyArray<() => string | void | Promise<string | void>>): Promise<readonly string[]> {
@@ -89,6 +90,7 @@ export async function openPhoneDoor(needs: PhoneDoorNeeds): Promise<PhoneDoor> {
       return read.logins
     },
     tell: frame => machine.tellEveryPhone(frame),
+    onLook: needs.onLook,
   })
 
   const door: Door = {

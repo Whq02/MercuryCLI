@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process'
 import { readFile, readdir, readlink } from 'node:fs/promises'
 import { basename } from 'node:path'
 import type { PeerProcess } from '../../platform/processes/operatorCaller.js'
+import { passedOver } from '../../platform/errors/passedOver.js'
 import { subprocessEnv } from '../../platform/processes/subprocessEnv.js'
 
 export type OtherEnd = { readonly holders: readonly PeerProcess[] } | { readonly unread: string }
@@ -97,6 +98,39 @@ async function holdersOnLinux(doorPort: number, remotePort: number): Promise<Oth
     holders.push({ pid, startedAtMs })
   }
   return { holders }
+}
+
+async function listenerOnDarwin(port: number, reader: OtherEndReader): Promise<number | 'none' | null> {
+  const listed = await run(reader.lsof, ['-nP', `-iTCP@${LOOPBACK}:${port}`, '-sTCP:LISTEN', '-Fp'], reader.limitMs)
+  const pid = Number(/^p(\d+)$/m.exec(listed.said)?.[1])
+  if (Number.isInteger(pid) && pid > 0) return pid
+  return listed.fault === null ? 'none' : null
+}
+
+async function listenerOnLinux(port: number): Promise<number | 'none' | null> {
+  const local = `${PROC_LOOPBACK}:${port.toString(16).toUpperCase().padStart(4, '0')}`
+  const uid = String(process.getuid?.())
+  try {
+    const inode = (await readFile('/proc/net/tcp', 'utf8')).split('\n').map(line => line.trim().split(/\s+/)).find(fields => fields[1] === local && fields[3] === '0A' && fields[7] === uid)?.[9]
+    if (inode === undefined || inode === '0') return 'none'
+    for (const name of await readdir('/proc')) {
+      const pid = Number(name)
+      if (!Number.isInteger(pid)) continue
+      const descriptors = await readdir(`/proc/${pid}/fd`).catch(() => [] as string[])
+      const links = await Promise.all(descriptors.map(descriptor => readlink(`/proc/${pid}/fd/${descriptor}`).catch(() => null)))
+      if (links.includes(`socket:[${inode}]`)) return pid
+    }
+    return null
+  } catch (error) {
+    passedOver(error)
+    return null
+  }
+}
+
+export function listenerOf(port: number, reader: OtherEndReader = SYSTEM_READER): Promise<number | 'none' | null> {
+  if (process.platform === 'darwin') return listenerOnDarwin(port, reader)
+  if (process.platform === 'linux') return listenerOnLinux(port)
+  return Promise.resolve(null)
 }
 
 export const STAYS_CLOSED_HERE = 'The phone’s door stays closed on Windows for now: Mercury cannot yet tell there which program is on the other end of a connection.'

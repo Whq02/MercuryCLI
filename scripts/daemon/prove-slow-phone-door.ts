@@ -1033,6 +1033,7 @@ try {
       phoneStart: () => () => undefined,
       paired: () => undefined,
       lost: () => undefined,
+      onLook: () => undefined,
     })
     const local = parted.localOrigin
     const unused = setupOf(await parted.setUpAddress())
@@ -1111,6 +1112,7 @@ try {
       phoneStart: () => () => undefined,
       paired: () => undefined,
       lost: () => undefined,
+      onLook: () => undefined,
     })
     const glass = phone(litAt, litAt, null)
     glass.say(hello('life-lit'))

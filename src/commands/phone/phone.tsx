@@ -4,11 +4,12 @@ import { isProcessAlive } from '../../daemon/control/ownerWatch.js'
 import type { PhoneDoorStateV1, PhoneReachLackV1 } from '../../daemon/control/protocol.js'
 import { pairedPhonesIn, rememberedPhoneReach, type PairedPhone } from '../../daemon/phone-door/away/index.ts'
 import { otherEndIsNamedHere, STAYS_CLOSED_HERE } from '../../daemon/phone-door/otherEnd.ts'
-import { askTheDoorKeeper, type DoorAsk } from '../../daemon/phone-door/keeper.ts'
-import { aMercuryDoorAt, doorPortOf, KEPT_BY_THE_VERSION_BEFORE, listensAt, phoneSettings } from '../../daemon/phone-door/place.ts'
+import { askTheDaemonOf, askTheDoorKeeper, type DoorAsk, type PortKeeper, whoKeepsThePort } from '../../daemon/phone-door/keeper.ts'
+import { doorPortOf, listensAt, phoneSettings } from '../../daemon/phone-door/place.ts'
 import { agreedOn, familyDoorFolder, OPENING_ELSEWHERE, readDoorRecord, underFamilyDoorLock, writeDoorRecord } from '../../daemon/phone-door/record.ts'
 import { ensureOwnedDaemon } from '../../daemon/switchboard/ensureDaemon.js'
 import { errorMessage } from '../../platform/errors/errors.js'
+import { currentProfileId } from '../../platform/profiles/profiles.js'
 import { openBrowser } from '../../platform/host-os/browser.js'
 import { Box, Text, useInput } from '../../screen/themedRenderer.js'
 import { SessionMark } from '../../screen/widgets/assets.js'
@@ -31,6 +32,7 @@ const GET_TAILSCALE = 'https://tailscale.com/download'
 const MAGIC_DNS = 'https://login.tailscale.com/admin/dns'
 const ASK_FIRST = Symbol('ask first')
 const OLDER_DAEMON = 'Mercury’s daemon is still from the version before, which cannot let your phone reach Mercury: type /daemon restart to move it to this version, then /phone on again.'
+const KEPT_BY_THE_VERSION_BEFORE = 'The phone’s door is open on this computer, kept by a Mercury daemon of the version before: it moves to this version when that daemon restarts.'
 
 const doorFolder = (): string => familyDoorFolder()
 const asked = (what: DoorAsk) => askTheDoorKeeper(what, ANSWER_WITHIN_MS)
@@ -42,6 +44,29 @@ async function askTheDoor(what: DoorAsk, start = what.do !== 'close' && what.do 
 }
 
 const refusedSaying = (reply: { code: string; error: string }): string => (reply.code === 'EUNKNOWN' ? OLDER_DAEMON : reply.error)
+
+function keptWords(keeper: PortKeeper, port: number): string | null {
+  switch (keeper.by) {
+    case 'the version before':
+      return KEPT_BY_THE_VERSION_BEFORE
+    case 'this version':
+      return keeper.profile === currentProfileId() ? null : `The phone’s door is open on this computer, kept by profile ${keeper.profile}’s Mercury daemon: type /phone in a moment to see where it stands.`
+    case 'a daemon of the family':
+      return `The phone’s door is open on this computer, kept by profile ${keeper.profile}’s Mercury daemon, which did not answer: type /phone in a moment to see where it stands.`
+    case 'a program not named':
+      return `Port ${port} on this computer is held by a program Mercury could not name, so the phone’s door could not open there: if it is not Mercury, end that program or set phone.port in your user settings, then type /phone on again.`
+    case 'nobody':
+    case 'another program':
+      return null
+  }
+}
+
+async function keptElsewhereWords(): Promise<string | null> {
+  const record = readDoorRecord(doorFolder())
+  if (record?.on !== true || record.agreedAt === null || (record.host !== null && isProcessAlive(record.host.pid))) return null
+  const port = doorPortOf(record)
+  return keptWords(await whoKeepsThePort(port), port)
+}
 
 export function closedWords(door: Extract<PhoneDoorStateV1, { state: 'closed' }>): string {
   const stopped = door.stopped ?? []
@@ -115,12 +140,11 @@ async function standing(): Promise<string> {
     where.push(STANDS_UNREACHED, lackWords(door.unreachable, false))
   } else if (reply.ok && reply.door.state === 'open') {
     where.push('The phone’s door is open on this computer but has no Tailscale address, so no phone can reach it: type /phone on.')
-  } else if (on && door?.state === 'closed' && (await aMercuryDoorAt(doorPortOf(readDoorRecord(folder))))) {
-    where.push(KEPT_BY_THE_VERSION_BEFORE)
   } else if (on && door?.state === 'closed') {
     const port = doorPortOf(readDoorRecord(folder))
-    const remedy = await listensAt(port) ? `port ${port} is in use. Wait a moment; if it stays in use, free the port or change phone.port in your user settings, then type /phone on.` : 'wait a moment, then type /phone on if it has not opened.'
-    where.push(`The phone’s door is on, but Mercury’s daemon could not open it: ${remedy}`)
+    const keeper = await whoKeepsThePort(port)
+    const remedy = keeper.by === 'nobody' ? 'wait a moment, then type /phone on if it has not opened.' : `port ${port} is in use. Wait a moment; if it stays in use, free the port or change phone.port in your user settings, then type /phone on.`
+    where.push(keptWords(keeper, port) ?? `The phone’s door is on, but Mercury’s daemon could not open it: ${remedy}`)
   } else if (on && !reply.ok && !older) {
     where.push('The phone’s door is on, but Mercury’s daemon is not running, so no phone can reach it now; it opens again when the daemon starts.')
   } else {
@@ -138,7 +162,7 @@ async function turnedOn(agreed: boolean): Promise<string | typeof ASK_FIRST> {
   if (known.door.oneSwitch !== true) return OLDER_DAEMON
   const settings = phoneSettings()
   const reply = await askTheDoor({ do: 'open', agreed, ...(settings.app === undefined ? {} : { app: settings.app }), ...(settings.port === undefined ? {} : { port: settings.port }) })
-  if (!reply.ok) return refusedSaying(reply)
+  if (!reply.ok) return (await keptElsewhereWords()) ?? refusedSaying(reply)
   const lack = reply.door.unreachable
   const said = lack === undefined ? '' : lackWords(lack, lack.lacks === 'consent' && (await openBrowser(lack.link)))
   if (reply.door.state === 'closed') return lack === undefined ? closedWords(reply.door) : [said, NOTHING_TURNED_ON, ...(reply.door.leftBehind ?? [])].join('\n')
@@ -157,7 +181,11 @@ async function turnedOn(agreed: boolean): Promise<string | typeof ASK_FIRST> {
 }
 
 async function turnedOff(): Promise<string> {
+  const keeper = await whoKeepsThePort(doorPortOf(readDoorRecord(doorFolder())))
+  const there = keeper.by === 'the version before' || keeper.by === 'this version' ? await askTheDaemonOf(keeper.daemonDir, { do: 'close' }, ANSWER_WITHIN_MS) : null
   const reply = await askTheDoor({ do: 'close' })
+  if (keeper.by === 'the version before' && there?.ok !== true) return `The phone’s door is turned off for this version of Mercury, but profile ${keeper.profile}’s Mercury daemon of the version before still keeps it open and did not answer: type /daemon restart in a window of profile ${keeper.profile}, and the door closes.`
+  if (keeper.by === 'this version' && there?.ok === true) return there.door.state === 'closed' ? closedWords(there.door) : CLOSED
   if (reply.ok) return reply.door.state === 'closed' ? closedWords(reply.door) : CLOSED
   return reply.code === 'ENOCONN' || reply.code === 'ETIMEOUT' ? offWithoutTheDaemon(reply.error) : refusedSaying(reply)
 }
@@ -165,7 +193,7 @@ async function turnedOff(): Promise<string> {
 async function paired(): Promise<string> {
   if (!agreedOn(doorFolder())) return 'The phone’s door is off: type /phone on first.'
   const reply = await askTheDoor({ do: 'pair' })
-  if (!reply.ok) return refusedSaying(reply)
+  if (!reply.ok) return (await keptElsewhereWords()) ?? refusedSaying(reply)
   if (reply.door.state !== 'open' || reply.door.setUp === undefined) return 'The phone’s door is off: type /phone on first.'
   const reached = new URLSearchParams(new URL(reply.door.setUp).hash.slice(1)).get('address') !== null
   return [
