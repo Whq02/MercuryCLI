@@ -4,7 +4,7 @@ import { readSessionFacts, sessionFactsDir, type SessionFactsV1 } from '../../en
 import { anthropicUsageOwner, anthropicWindowClosedUntil, rateLimitTypeOfClaim, WEEKLY_POOL_CLAIMS } from '../../models/roads/anthropic/anthropicLimits.js'
 import { API_BILLING_TIER, usageWindowLabel } from '../../models/roads/provider-usage/shared.js'
 import type { ProviderFamilyId } from '../../models/roads/providerAdapter.js'
-import { type ActiveSourceUsage, openaiSubscriptionCredits, type ProviderSessionSpend, usageForProvider, usageObservationAccount } from '../../models/roads/providerUsage.js'
+import { type ActiveSourceUsage, bindingWindowOf, openaiSubscriptionCredits, type ProviderSessionSpend, usageForProvider, usageObservationAccount, type UsageWindowView } from '../../models/roads/providerUsage.js'
 import { type UsageFeed, usageFreshHorizonMs, usageStaleAfterMs } from '../../models/roads/usageFreshness.js'
 import { usageObservationAccountOf, usageObservationsKept, type UsageObservation } from '../../models/usage/usageHistory.js'
 import { isENOENT } from '../../platform/errors/errors.js'
@@ -218,6 +218,15 @@ export function readingsOfThisHome(asked: Asked, facts: readonly SessionFactsV1[
     meters: [...[...newest.values()].sort((one, other) => (one.group === other.group ? 0 : one.group === 'window' ? -1 : 1)).map(each => meterOf(asked.family, each)), ...(asked.family === 'openai' ? creditsOf(counting) : [])],
     ...(limited === undefined ? {} : { limited_until: limited }),
   }
+}
+
+export function bindingOf(login: Login, model: string): string | undefined {
+  const percents = (prefix: string): UsageWindowView[] =>
+    (login.meters ?? []).flatMap((meter): UsageWindowView[] => (meter.key.startsWith(prefix) && meter.value.kind === 'percent' ? [{ key: meter.key.slice(prefix.length), label: meter.label, state: 'live', usedPct: meter.value.used_pct }] : []))
+  const windows = percents(WINDOW)
+  const pools = percents(POOL)
+  const bound = bindingWindowOf({ provider: login.id as string as ProviderFamilyId, shape: login.billing === 'plan' ? 'subscription-windows' : 'api-spend', windows, pools }, model)?.window
+  return bound === undefined ? undefined : `${pools.includes(bound) ? POOL : WINDOW}${bound.key}`
 }
 
 function meterNow(meter: UsageMeter, now: number): UsageMeter {

@@ -23,8 +23,9 @@ import type { ConcourseWorkerRecordV1 } from '../concourse-workers/record.js'
 import { concourseWorkersPath, readSessionWorkers, updateConcourseWorkers } from '../concourse-workers/store.js'
 import { ensureDirInDaemonHome } from '../control/daemonHome.js'
 import { REVS_RESERVED_AHEAD, type Revs } from './record.ts'
+import { ACCOUNTS_KEPT, accountsKeptIn, accountThatSent, type KeptAccounts } from './accounts.ts'
 import { LOGINS_KEPT, withLocalModelsInUse } from './logins.ts'
-import { loginsNow } from './usage.ts'
+import { bindingOf, loginsNow } from './usage.ts'
 import { type ChatLogs, type ChatName, type ChatPlace, chatIdOf, type ListedFolder, type LiveAsk, liveAskOf, type ServedProfile } from './seam.ts'
 import {
   type Activity,
@@ -158,10 +159,20 @@ export function chatTitleOf(record: ConcourseWorkerRecordV1, home: string): stri
   return sessionTitleOf(record, () => headBriefLabel(record, TITLE_CHARS, { home }))
 }
 
-function chatOf(chat: Listed, logs: ChatLogs | null): Chat {
-  const { record, facts } = chat
+type Offered = { readonly accounts: KeptAccounts; readonly logins: readonly Login[] }
+
+function runsOf({ record, facts }: Listed): Pick<Chat, 'model' | 'login' | 'next'> {
   const model = facts?.model.effective ?? record.modelKey
   const next = facts?.pendingModel ?? record.pendingModelKey ?? null
+  return { model, login: providerFamilyOfSetting(model) as LoginId, next: next === null || next === model ? null : { model: next, login: providerFamilyOfSetting(next) as LoginId } }
+}
+
+function chatOf(chat: Listed, logs: ChatLogs | null, offered: Offered): Chat {
+  const { record, facts } = chat
+  const { model, login, next } = runsOf(chat)
+  const account = accountThatSent(offered.accounts, facts?.usage.modelSpend, login)
+  const served = account === undefined ? undefined : offered.logins.find(each => each.id === login && each.account_id === account)
+  const binding = served === undefined ? undefined : bindingOf(served, model)
   const context = facts?.usage.context
   const log = logs?.facts(chat.name) ?? null
   return {
@@ -170,8 +181,10 @@ function chatOf(chat: Listed, logs: ChatLogs | null): Chat {
     face: chat.face,
     mode: facts?.permissionMode ?? record.permissionMode ?? 'default',
     model,
-    login: providerFamilyOfSetting(model) as LoginId,
-    next: next === null || next === model ? null : { model: next, login: providerFamilyOfSetting(next) as LoginId },
+    login,
+    ...(account === undefined ? {} : { account_id: account }),
+    ...(binding === undefined ? {} : { binding }),
+    next,
     context: context === undefined || context.usedTokens === null ? null : { used: Math.max(0, Math.round(context.usedTokens)), window: Math.max(0, Math.round(context.window)) },
     spent_usd: facts === null || (facts.usage.hasUnknownModelCost && facts.usage.totalCostUSD === 0) ? null : Math.max(0, facts.usage.totalCostUSD),
     activity: activityOf(chat),
@@ -278,12 +291,15 @@ export function doorDirectory(needs: DirectoryNeeds): DoorDirectory {
 
   const directoryOf = (served: readonly ServedProfile[], chats: readonly Listed[]): Omit<Directory, 'rev'> => ({
     profiles: served.map(profile => {
+      const held = chats.filter(chat => chat.name.profile === profile.id)
+      const logins = loginsNow(withLocalModelsInUse(needs.logins(profile), held.map(runsOf)), Date.now())
+      const accounts = fresh(join(profile.daemonDir, ACCOUNTS_KEPT), () => accountsKeptIn(profile.daemonDir)) ?? {}
       const folders = new Map<string, Chat[]>()
-      for (const chat of chats) if (chat.name.profile === profile.id) folders.set(chat.record.workspaceId, [...(folders.get(chat.record.workspaceId) ?? []), chatOf(chat, logs)])
+      for (const chat of held) folders.set(chat.record.workspaceId, [...(folders.get(chat.record.workspaceId) ?? []), chatOf(chat, logs, { accounts, logins })])
       return {
         id: String(profile.id) as ProfileId,
         name: profile.name,
-        logins: loginsNow(withLocalModelsInUse(needs.logins(profile), [...folders.values()].flat()), Date.now()),
+        logins,
         folders: [...folders].map(
           ([workspace, held]): Folder => ({
             id: folderIdOf(profile.id, workspace),
@@ -365,7 +381,7 @@ export function doorDirectory(needs: DirectoryNeeds): DoorDirectory {
         })
       }
       if (attendedNow && held.attended.length === 0 && (profile.own || existsSync(dir))) {
-        held.attended = [watching(dir, [basename(concourseWorkersPath(dir)), LOGINS_KEPT]), watchingFolder(profile, sessionFactsDir(dir))].filter(watch => watch !== null)
+        held.attended = [watching(dir, [basename(concourseWorkersPath(dir)), LOGINS_KEPT, ACCOUNTS_KEPT]), watchingFolder(profile, sessionFactsDir(dir))].filter(watch => watch !== null)
       }
       if (!attendedNow) for (const watch of held.attended.splice(0)) watch.close()
     }

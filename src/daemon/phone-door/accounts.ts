@@ -6,13 +6,15 @@ import type { ModelSpendRowV1 } from '../../engine/connector/types.js'
 import { familySpendCredential } from '../../models/roads/providerIdentityLine.js'
 import { declaredRouteOf } from '../../models/roads/routeLaw.js'
 import { readSignInRecord } from '../../models/sign-in/account-ledger/signInLedger.js'
-import type { SpendCredential } from '../../models/usage/spendCredential.js'
+import { recordedCredential, type SpendCredential } from '../../models/usage/spendCredential.js'
 import { activeWalletEntry, type WalletProvider } from '../../models/wallet/wallet.js'
 import { isENOENT } from '../../platform/errors/errors.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
+import { isRecord } from '../../platform/primitives/isRecord.js'
 import { publishInDaemonHome } from '../control/daemonHome.js'
 import type { AccountId } from './wire/directory.ts'
 
+export const ACCOUNTS_KEPT = 'phone-accounts.json'
 const SECRET_KEPT = 'phone-account.key'
 const SECRET = /^[0-9a-f]{64}$/
 const SIGN_IN: SpendCredential = 'sign-in'
@@ -75,6 +77,36 @@ export function accountsOfThisHome(daemonDir: string, families: readonly string[
 export function sendingAccountOf(accounts: KeptAccounts, family: string): AccountId | undefined {
   const sentOn = familySpendCredential(family)
   return sentOn === undefined ? undefined : accounts[family]?.[sentOn]?.account_id
+}
+
+export function keepAccountsOfThisHome(daemonDir: string, accounts: KeptAccounts): void {
+  const path = join(daemonDir, ACCOUNTS_KEPT)
+  const text = `${JSON.stringify(accounts)}\n`
+  if (textIn(path) !== text) publishInDaemonHome('the account ids kept for the phone', path, text, { dir: daemonDir })
+}
+
+export function accountsKeptIn(daemonDir: string): KeptAccounts {
+  const text = textIn(join(daemonDir, ACCOUNTS_KEPT))
+  if (text === null) return {}
+  try {
+    const read: unknown = JSON.parse(text)
+    if (!isRecord(read)) return {}
+    const kept: Record<string, Record<string, KeptAccount>> = {}
+    for (const [family, of] of Object.entries(read)) {
+      if (!isRecord(of)) continue
+      const known: Record<string, KeptAccount> = {}
+      for (const [sentOn, account] of Object.entries(of)) {
+        if (recordedCredential({ sentOn }) === undefined || !isRecord(account) || typeof account.account_id !== 'string' || account.account_id === '') continue
+        const since = typeof account.since === 'number' && Number.isFinite(account.since) && account.since > 0 ? account.since : undefined
+        known[sentOn] = { account_id: account.account_id as AccountId, ...(since === undefined ? {} : { since }) }
+      }
+      kept[family] = known
+    }
+    return kept
+  } catch (error) {
+    passedOver(error)
+    return {}
+  }
 }
 
 function accountSentOn(accounts: KeptAccounts, family: string, sentOn: string, sentAt: number | undefined): AccountId | undefined {

@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { removeScratch } from '../lib/removeScratch.ts'
-import type { Login } from '../../src/daemon/phone-door/wire/directory.ts'
+import type { Chat, Directory, Login } from '../../src/daemon/phone-door/wire/directory.ts'
 
 const HINT =
   'what a phone is told of usage and of a chat’s crew: a crewmate’s published row is written by src/engine/connector/workRoster.ts from the ledger of src/engine/tasks/local-agent/crewmateTask.ts, and each reply is stamped with the credential it was sent on by src/models/usage/spendCredential.ts; a profile’s logins are made by src/daemon/phone-door/logins.ts, the id of an account by src/daemon/phone-door/accounts.ts under a secret kept in that profile’s own daemon folder, and its billing by src/daemon/phone-door/usage.ts from the terminal’s own view of the source'
@@ -22,6 +22,10 @@ const { contextFillView } = await import('../../src/engine/context-window/contex
 const { createAssistantMessage } = await import('../../src/engine/message-shapes/factories.ts')
 const { createProgressTracker, getProgressUpdate, updateProgressFromMessage } = await import('../../src/engine/tasks/local-agent/crewmateTask.ts')
 const { loginsNow } = await import('../../src/daemon/phone-door/usage.ts')
+const { concourseWorkersPath } = await import('../../src/daemon/concourse-workers/store.ts')
+const { daemonDir } = await import('../../src/daemon/control/controlSocket.ts')
+const { doorDirectory } = await import('../../src/daemon/phone-door/directory.ts')
+const { familyDoorLock, familyRevs } = await import('../../src/daemon/phone-door/record.ts')
 
 let failures = 0
 const check = (label: string, ok: boolean, detail = ''): void => {
@@ -35,6 +39,11 @@ const LOGINS = resolve(import.meta.dir, '../../src/daemon/phone-door/logins.ts')
 const OFFERED = `;(globalThis).MACRO = { VERSION: '1.0.0' }
 const { loginsOf } = await import(process.argv[1])
 console.log(JSON.stringify(loginsOf({ own: true, daemonDir: process.argv[2] })))`
+
+const KEPT = `;(globalThis).MACRO = { VERSION: '1.0.0' }
+const { keepLoginsOfThisHome } = await import(process.argv[1])
+keepLoginsOfThisHome(process.argv[2])
+console.log('null')`
 
 const NAMED = `;(globalThis).MACRO = { VERSION: '1.0.0' }
 const { anthropicUsageOwner } = await import(process.argv[1])
@@ -56,6 +65,7 @@ const inHome = <T>(home: string, keys: Record<string, string>, script: string, a
   return JSON.parse(ran.stdout.trim().split('\n').at(-1) ?? 'null') as T
 }
 const offeredBy = (home: string, keys: Record<string, string>): Login[] => inHome<Login[]>(home, keys, OFFERED, [LOGINS, daemonDirOf(home)])
+const keptBy = (home: string, keys: Record<string, string>): void => void inHome<null>(home, keys, KEPT, [LOGINS, daemonDirOf(home)])
 const namedIn = (home: string, keys: Record<string, string>): { owner: string | null; zai: string | null } => inHome(home, keys, NAMED, SOURCES)
 const signedInAs = (home: string, email: string, uuid: string): void => {
   mkdirSync(home, { recursive: true })
@@ -67,6 +77,26 @@ const factsSaid = (home: string, session: string, usage: Record<string, unknown>
   writeFileSync(join(dir, `${session}.json`), JSON.stringify({ schema: 1, sessionId: session, atMs: Date.now(), model: { effective: 'claude-opus-5-5', setting: null }, usage, queue: [], pendingModel: null, busy: false }))
 }
 const meterOf = (login: Login | undefined, key: string) => login?.meters?.find(meter => meter.key === key)
+const directorySaid = async (home: string, logins: readonly Login[]): Promise<Directory | undefined> => {
+  let said: Directory | undefined
+  const held = await familyDoorLock(join(home, 'door'))
+  if (held === null) throw new Error('the family’s lock was not taken')
+  const directory = doorDirectory({
+    profiles: () => [{ id: 1, name: 'Proof', home, daemonDir: daemonDirOf(home), own: true, rpc: undefined as never }],
+    folder: join(home, 'door'),
+    revs: familyRevs(held),
+    logins: () => logins,
+    tell: frame => {
+      if (frame.kind === 'directory') said = frame.directory
+    },
+    onLook: () => undefined,
+  })
+  directory.start()
+  await held.release()
+  directory.look()
+  directory.stop()
+  return said
+}
 const everyFileUnder = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap(entry => (entry.isDirectory() ? everyFileUnder(join(dir, entry.name)) : [join(dir, entry.name)]))
 const fingerprintOf = (key: string): string => createHash('sha256').update(key).digest('hex').slice(0, 12)
 
@@ -177,6 +207,49 @@ try {
       (later?.meters ?? []).length === 4 && (later?.meters ?? []).every(meter => meter.stale === true && meter.value.kind === 'percent') && later?.windows.length === 0 &&
       meterOf(afterTheReset, 'window:5h')?.value.kind === 'unknown' && meterOf(afterTheReset, 'window:5h')?.resets === undefined && meterOf(afterTheReset, 'pool:seven_day_opus')?.value.kind === 'percent',
     JSON.stringify({ fresh, later, afterTheReset }),
+  )
+
+  console.log('§4 the account that served a chat, and the meter that binds its model')
+  const dir = daemonDir()
+  const SENT_AT = NOW - 60_000
+  const percent = (key: string, label: string, used: number) => ({ key, label, value: { kind: 'percent' as const, used_pct: used } })
+  const claude = { id: 'anthropic', provider: 'Anthropic', by: 'oauth', account_id: 'account-of-the-sign-in', billing: 'plan', meters: [percent('window:5h', '5 hours', 10), percent('window:7d', 'Weekly', 60), percent('pool:seven_day_opus', 'Opus weekly', 80), percent('pool:seven_day_sonnet', 'Sonnet weekly', 90)], windows: [], models: [] } as unknown as Login
+  const spent = (model: string, sentOn: string, lastUsedAtMs: number) => ({ model, sentOn, inputTokens: 10, outputTokens: 10, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, costUSD: 0.01, unpricedTurns: 0, lastUsedAtMs })
+  const sessions: Array<[string, string, Record<string, unknown>]> = [
+    ['on-opus', 'claude-opus-5-5', { modelSpend: [spent('claude-opus-5-5', 'sign-in', SENT_AT)] }],
+    ['on-sonnet', 'claude-sonnet-5-5', { modelSpend: [spent('claude-sonnet-5-5', 'sign-in', SENT_AT)] }],
+    ['before-the-sign-in', 'claude-opus-5-5', { modelSpend: [spent('claude-opus-5-5', 'sign-in', SENT_AT - 600_000)] }],
+    ['on-another-key', 'claude-opus-5-5', { modelSpend: [spent('claude-opus-5-5', 'sign-in', SENT_AT - 5000), spent('claude-opus-5-5', 'key:0123456789ab', SENT_AT)] }],
+    ['on-a-key-not-kept', 'claude-opus-5-5', { modelSpend: [spent('claude-opus-5-5', 'key:ffffffffffff', SENT_AT)] }],
+    ['never-sent', 'claude-opus-5-5', {}],
+  ]
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(concourseWorkersPath(dir), JSON.stringify({ version: 1, workers: Object.fromEntries(sessions.map(([session, model], at) => [`runner-${at}`, { schema: 1, runnerId: `runner-${at}`, sessionId: session, workspaceId: join(scratch, 'work'), title: session, modelKey: model, spawnedAt: at + 1, lastLiveAt: at + 1, pid: process.pid }])) }))
+  for (const [session, model, usage] of sessions) {
+    mkdirSync(join(dir, 'session-facts'), { recursive: true })
+    writeFileSync(join(dir, 'session-facts', `${session}.json`), JSON.stringify({ schema: 1, sessionId: session, atMs: NOW, model: { effective: model, setting: null }, usage: { totalCostUSD: 0, hasUnknownModelCost: false, ...usage }, queue: [], pendingModel: null, busy: false }))
+  }
+  writeFileSync(join(dir, 'phone-accounts.json'), JSON.stringify({ anthropic: { 'sign-in': { account_id: 'account-of-the-sign-in', since: SENT_AT - 60_000 }, 'key:0123456789ab': { account_id: 'account-of-the-key' } } }))
+  const told = await directorySaid(scratch, [claude])
+  const chats = new Map((told?.profiles[0]?.folders ?? []).flatMap(folder => folder.chats).map((chat): [string, Chat] => [chat.title, chat]))
+  const servedBy = (title: string): [string | undefined, string | undefined] => [chats.get(title)?.account_id, chats.get(title)?.binding]
+  check(
+    'a chat names the account its model’s family was last sent on, read from the session’s own spend by credential and the profile’s own kept ids, and the meter that binds its model on that login: under one login the chat on Opus is bound by the pool of Opus and the chat on Sonnet by the pool of Sonnet; a chat that last sent before the present sign-in was made, or on a key the profile does not keep, or that never sent, names no account; and a chat sent on another account of the profile names that account and no meter of this login',
+    chats.size === sessions.length &&
+      JSON.stringify(servedBy('on-opus')) === JSON.stringify(['account-of-the-sign-in', 'pool:seven_day_opus']) &&
+      JSON.stringify(servedBy('on-sonnet')) === JSON.stringify(['account-of-the-sign-in', 'pool:seven_day_sonnet']) &&
+      JSON.stringify(servedBy('on-another-key')) === JSON.stringify(['account-of-the-key', undefined]) &&
+      ['before-the-sign-in', 'on-a-key-not-kept', 'never-sent'].every(title => chats.has(title) && chats.get(title)?.account_id === undefined && chats.get(title)?.binding === undefined),
+    JSON.stringify({ chats: [...chats].map(([title, chat]) => [title, chat.model, chat.login, chat.account_id, chat.binding]) }),
+  )
+  keptBy(planByKey, CODING)
+  const keptPath = join(daemonDirOf(planByKey), 'phone-accounts.json')
+  const keptIds = existsSync(keptPath) ? readFileSync(keptPath, 'utf8') : ''
+  const keptLogins = JSON.parse(readFileSync(join(daemonDirOf(planByKey), 'phone-logins.json'), 'utf8')) as Login[]
+  check(
+    'a profile’s daemon keeps, in its own daemon folder beside its logins, which credential is which account id: a key by its fingerprint, with the id its login carries, and nothing of the key itself',
+    coding?.account_id !== undefined && keptIds === `${JSON.stringify({ zai: { [`key:${fingerprintOf(CODING.ZAI_API_KEY)}`]: { account_id: coding.account_id } } })}\n` && keptLogins.find(login => login.id === 'zai')?.account_id === coding.account_id && !keptIds.includes(CODING.ZAI_API_KEY),
+    JSON.stringify({ keptIds, coding }),
   )
 } finally {
   removeScratch(scratch)

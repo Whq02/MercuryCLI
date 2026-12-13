@@ -16,7 +16,7 @@ import { isENOENT } from '../../platform/errors/errors.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { publishInDaemonHome } from '../control/daemonHome.js'
 import { refreshSignInReads } from '../session-seat/signInView.js'
-import { accountsOfThisHome, sendingAccountOf } from './accounts.ts'
+import { accountsOfThisHome, keepAccountsOfThisHome, type KeptAccounts, sendingAccountOf } from './accounts.ts'
 import type { ServedProfile } from './seam.ts'
 import { billingOf, factsOfThisHome, readingsOfThisHome, sourceOf } from './usage.ts'
 import { type Chat, directory, type Login, type LoginId, type Offered } from './wire/directory.ts'
@@ -53,7 +53,7 @@ export function withLocalModelsInUse(logins: readonly Login[], chats: readonly P
 }
 
 export function loginsOf(profile: Pick<ServedProfile, 'own' | 'daemonDir'>): readonly Login[] {
-  return profile.own ? loginsOfThisHome(profile.daemonDir) : loginsKeptIn(profile.daemonDir)
+  return profile.own ? offeredByThisHome(profile.daemonDir).logins : loginsKeptIn(profile.daemonDir)
 }
 
 function keptText(path: string): string | null {
@@ -67,7 +67,9 @@ function keptText(path: string): string | null {
 
 export function keepLoginsOfThisHome(daemonDir: string): void {
   const path = join(daemonDir, LOGINS_KEPT)
-  const text = `${JSON.stringify(loginsOfThisHome(daemonDir))}\n`
+  const offered = offeredByThisHome(daemonDir)
+  const text = `${JSON.stringify(offered.logins)}\n`
+  keepAccountsOfThisHome(daemonDir, offered.accounts)
   if (keptText(path) !== text) publishInDaemonHome('the logins kept for the phone', path, text, { dir: daemonDir })
 }
 
@@ -84,7 +86,7 @@ function loginsKeptIn(daemonDir: string): readonly Login[] {
   }
 }
 
-function loginsOfThisHome(daemonDir: string): Login[] {
+function offeredByThisHome(daemonDir: string): { readonly logins: Login[]; readonly accounts: KeptAccounts } {
   refreshSignInReads()
   const read = listsRead()
   const described = new Map(buildProviderSnapshot().providers.map(provider => [provider.id as string, provider.description] as const))
@@ -94,7 +96,7 @@ function loginsOfThisHome(daemonDir: string): Login[] {
   const accounts = accountsOfThisHome(daemonDir, signIns.map(signIn => signIn.family))
   const facts = factsOfThisHome(daemonDir)
   const now = Date.now()
-  return signIns.map((signIn): Login => {
+  const logins = signIns.map((signIn): Login => {
     const family = signIn.family
     const by = bySignIn(family) ? 'oauth' : 'api_key'
     const identity = providerIdentityLine(family)
@@ -119,4 +121,5 @@ function loginsOfThisHome(daemonDir: string): Login[] {
       }),
     }
   })
+  return { logins, accounts }
 }
