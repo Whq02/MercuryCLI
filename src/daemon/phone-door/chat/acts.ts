@@ -14,7 +14,7 @@ import type { Receipt, SentPrompt } from '../wire/session.ts'
 import { MISSING_INPUT } from './entries.js'
 import type { Watches } from './watch.js'
 import { answerFor } from './answers.js'
-import type { Lines, ReadTo } from './lines.js'
+import type { Lines, ReadTo, SwitchedAt } from './lines.js'
 
 const SAY_WITHIN_MS = 20_000
 const ACT_WITHIN_MS = 10_000
@@ -236,14 +236,27 @@ export function createActs(door: Pick<Door, 'place' | 'profile' | 'workspaceOf' 
       const reached = reach(frame.chat)
       if (reached === null) return receipt(from, frame.op, NO_SUCH_CHAT)
       const action = SESSION_VERBS.setModel.daemon.action
-      const reply = await reached.profile.rpc({ op: CONTROL, action, sessionId: reached.name.session, by: by(from), model: frame.model, clientOpId: once(from, frame.op) }, { timeoutMs: ACT_WITHIN_MS })
-      const done = reply.ok ? null : doneBefore(reached, action, once(from, frame.op))
-      if (done !== null) return receipt(from, frame.op, done.outcome === 'refused' ? { to: 'not_switched', words: done.detail ?? '' } : { to: 'set_model', result: { model: frame.model, at: done.outcome === 'queued' ? 'turn_end' : 'now' } })
+      const op = once(from, frame.op)
+      const switched = (at: SwitchedAt): void => receipt(from, frame.op, { to: 'set_model', result: { model: frame.model, at } })
+      const before = lines.switchedBefore(op, frame.chat, frame.model)
+      if (before !== null) return switched(before)
+      const kept = (outcome: string): void => {
+        const at = outcome === 'queued' ? 'turn_end' : 'now'
+        try {
+          lines.switched(op, frame.chat, frame.model, at)
+        } catch (error) {
+          passedOver(error)
+        }
+        switched(at)
+      }
+      const reply = await reached.profile.rpc({ op: CONTROL, action, sessionId: reached.name.session, by: by(from), model: frame.model, clientOpId: op }, { timeoutMs: ACT_WITHIN_MS })
+      const done = reply.ok ? null : doneBefore(reached, action, op)
+      if (done !== null) return done.outcome === 'refused' ? receipt(from, frame.op, { to: 'not_switched', words: done.detail ?? '' }) : kept(done.outcome)
       const unreached = nothingReached(reply, reached.profile, 'the model was not switched')
       if (unreached !== null) return receipt(from, frame.op, { to: 'not_switched', words: unreached })
       if (!reply.ok) return logForDebugging(`[phone-door] a model switch in ${reached.name.session} was not answered: ${reply.error}`)
       if (reply.outcome === 'refused') return receipt(from, frame.op, { to: 'not_switched', words: reply.detail ?? '' })
-      receipt(from, frame.op, { to: 'set_model', result: { model: frame.model, at: reply.outcome === 'queued' ? 'turn_end' : 'now' } })
+      kept(reply.outcome)
     },
   }
 }
