@@ -3,9 +3,9 @@ import { type ChildProcess, spawn, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, watch, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { familyDoorLock } from '../../src/daemon/phone-door/record.ts'
-import { chatNameOf } from '../../src/daemon/phone-door/seam.ts'
+import { chatNameOf, type ProfileRpc } from '../../src/daemon/phone-door/seam.ts'
 import type { Directory } from '../../src/daemon/phone-door/wire/directory.ts'
 import { PAIRING_PATH } from '../../src/daemon/phone-door/wire/pairing.ts'
 import { skipProof } from '../lib/captureDriver.ts'
@@ -23,7 +23,6 @@ const WAIT_MS = 30_000
 const TAKES_THE_DOOR_WITHIN_MS = 1_000
 const WELCOME_WITHIN_MS = 250
 const FIRST_DIRECTORY_WITHIN_MS = 3000
-const READERS_HELD_BYTES = 400_000_000
 const CLOSES_WITHOUT_ITS_RECORD_WITHIN_MS = 12_000
 const LOOKS = 11
 const STOPPED_OFF_WITHIN_MS = 10_000
@@ -1423,7 +1422,140 @@ try {
   )
   hangUpEveryPhone()
 
-  console.log('§19 the first directory after a daemon takes the door: the welcome at once, the directory once the chats are read')
+  console.log('§19 the first directory: the welcome and the line do not wait for the chats')
+  const openingOrder = async (first: 'reader' | 'ceiling'): Promise<void> => {
+    const { spyOn } = await import('bun:test')
+    const time = await import('../../src/platform/async/sleep.ts')
+    const logs = await import('../../src/daemon/phone-door/chat/log.ts')
+    const { chatPart } = await import('../../src/daemon/phone-door/chat/index.ts')
+    const { knownFacts } = await import('../../src/daemon/phone-door/chat/known.ts')
+    const { openPhoneDoor } = await import('../../src/daemon/phone-door/door.ts')
+    const { chatIdOf } = await import('../../src/daemon/phone-door/seam.ts')
+    const { workerTranscriptPath } = await import('../../src/screen/concourse-model/workerTranscript.ts')
+    const home = join(scratch, `first-${first}`)
+    const daemonDir = join(home, 'daemon')
+    const folder = join(home, 'phone-door')
+    const worker = (n: number) => ({ schema: 1, runnerId: `w${n}`, sessionId: randomUUID(), workspaceId: home, title: `chat ${n}`, modelKey: 'claude-opus-5-5', spawnedAt: n, lastLiveAt: n, parkedAt: n })
+    const slow = worker(1)
+    const live = worker(2)
+    const held = chatIdOf({ profile: 1, session: slow.sessionId })
+    const path = workerTranscriptPath(slow, home)
+    const append = (text: string) => appendFileSync(path, encodeSeedTranscript([{ type: 'assistant', uuid: randomUUID(), timestamp: new Date().toISOString(), sessionId: slow.sessionId, message: { id: `msg_${randomUUID()}`, model: slow.modelKey, role: 'assistant', content: [{ type: 'text', text }], stop_reason: 'end_turn', usage: { input_tokens: 1, output_tokens: 1 } } }], slow.sessionId))
+    mkdirSync(daemonDir, { recursive: true })
+    mkdirSync(dirname(path), { recursive: true })
+    writeFileSync(join(daemonDir, 'concourse-workers.json'), JSON.stringify({ version: 1, workers: { w1: slow, w2: live } }))
+    writeFileSync(workerTranscriptPath(live, home), '')
+    append('Before the door opened.')
+    const facts = knownFacts(folder)
+    const seed = logs.openChatLog(slow.sessionId, path, join(folder, 'chat', 'asks', `${held}.jsonl`), () => ({ open: [], settled: [], unwaited: new Set() }), { whole: false, since: facts.since })
+    await seed.read()
+    const kept = seed.kept(0)
+    if (!kept || kept.head === 0 || kept.unread !== 1) throw new Error('the opening chat had no reply to keep')
+    facts.keep(held, kept)
+    const localPort = await freePort()
+    const release = Promise.withResolvers<void>()
+    const ceiling = Promise.withResolvers<void>()
+    const open = logs.openChatLog
+    let reading = false
+    let delay = 0
+    const reader = spyOn(logs, 'openChatLog').mockImplementation((...args) => {
+      const log = open(...args)
+      if (args[0] !== slow.sessionId) return log
+      return {
+        ...log,
+        async read() {
+          reading = true
+          await release.promise
+          return log.read()
+        },
+      }
+    })
+    const clock = spyOn(time, 'sleep').mockImplementationOnce(ms => {
+      delay = ms
+      return ceiling.promise
+    })
+    const line = randomUUID()
+    let calls = 0
+    const rpc = async (frame: { op: string; targetSessionId?: string; clientMessageId?: string }) => {
+      if (frame.op !== 'sessionDispatch' || frame.targetSessionId !== live.sessionId || frame.clientMessageId !== line) throw new Error('unexpected dispatch')
+      calls++
+      return { ok: true as const, op: frame.op, sessionId: live.sessionId, frameWritten: true }
+    }
+    const noop = () => undefined
+    const opened = await openPhoneDoor({
+      port: localPort, appDir: app, folder, id: first,
+      revs: { begin: () => ({ floor: 0, through: Number.MAX_SAFE_INTEGER }), reserve: async () => null },
+      judge: async () => ({ admit: true, admitted: { holders: [], unnamed: null } }),
+      profiles: () => [{ id: 1, name: 'First', home, daemonDir, own: true, rpc: rpc as ProfileRpc }],
+      parts: [chatPart], logins: () => [], phoneLine: () => ({ taken: noop, dropped: noop }), phoneStart: () => noop,
+      paired: noop, lost: noop, onLook: noop,
+    }).finally(() => {
+      reader.mockRestore()
+      clock.mockRestore()
+    })
+    try {
+      const waitingAtOpen = reading && delay === FIRST_DIRECTORY_WITHIN_MS
+      const connect = (life: string) => {
+        const phone = doorPhone(opened.localOrigin, '')
+        phone.say({ kind: 'hello', wire: 1, device: 'pocket-phone', life })
+        phone.say({ kind: 'ping', n: 19 })
+        return phone
+      }
+      const early = connect('early')
+      early.say({ kind: 'say', op: line, chat: chatIdOf({ profile: 1, session: live.sessionId }), prompt: sentFromThePhone(line, 'A line before the directory.') })
+      const said = await receiptOf(early, line)
+      const kinds = (on: DoorPhone) => on.frames.map(frame => frame.kind).join(',')
+      const before = kinds(early)
+      const welcome = early.heardAt[0]! - (early.openedAt() ?? 0)
+      check(
+        `${first} first: welcome, pong and an accepted line while the opening read is held; the keeper armed its ${delay} ms ceiling before the phone connected`,
+        waitingAtOpen && welcome <= WELCOME_WITHIN_MS && before === 'welcome,pong,receipt' && accepted(said) && calls === 1,
+        JSON.stringify({ reading, delay, before, welcome, said, calls }),
+      )
+      const slowChat = (directory?: Directory) => chatsOf(directory).find(chat => chat.id === held)
+      const newer = 'Appended while the reader read.'
+      let late: DoorPhone | undefined
+      if (first === 'ceiling') {
+        ceiling.resolve()
+        await untilAsync(() => latest(early) !== undefined, WAIT_MS, 5)
+        late = connect('late')
+        const frames = late.frames
+        await untilAsync(() => frames.some(frame => frame.kind === 'pong'), WAIT_MS, 5)
+        const fallback = [early, late].map(on => slowChat(latest(on)))
+        check(
+          'on expiry both phones get the kept head and unread count without a last line; a later hello gets that directory before its pong, without a second wait',
+          kinds(late) === 'welcome,directory,pong' && fallback.every(chat => chat?.head === kept.head && chat.unread === kept.unread && chat.last === null),
+          JSON.stringify({ fallback, kinds: kinds(late) }),
+        )
+      }
+      append(newer)
+      await seed.read()
+      const expected = seed.kept(0)
+      release.resolve()
+      const phones = late ? [early, late] : [early]
+      const complete = await untilAsync(() => phones.every(on => slowChat(latest(on))?.last?.text === newer), WAIT_MS, 5)
+      const whole = complete && phones.every(on => {
+        const seen = on.frames.flatMap(frame => frame.kind === 'directory' ? [frame.directory] : [])
+        const current = slowChat(latest(on))
+        if (!current || current.head !== expected?.head || current.head <= kept.head || current.unread !== kept.unread + 1) return false
+        if (first === 'reader' ? slowChat(seen[0])?.last?.text !== newer : seen.at(-1)!.rev <= seen[0]!.rev) return false
+        return seen.every(d => (slowChat(d)?.head ?? 0) < current.head || slowChat(d)?.last?.text === newer)
+      })
+      check(
+        `${first} first: the reply appended during the read has its own number ${first === 'reader' ? 'in the first directory' : 'in a newer directory on both phones'}, never the older line with the newer number`,
+        whole,
+        JSON.stringify(phones.map(on => [kinds(on), slowChat(latest(on))])),
+      )
+    } finally {
+      release.resolve()
+      ceiling.resolve()
+      await opened.end('off')
+    }
+  }
+  await openingOrder('reader')
+  await openingOrder('ceiling')
+
+  console.log('§19b a daemon takes the door while the transcript of one of the chats it knew is gone')
   const lookingOn = phoneOf(familyCookie, 'pocket-phone', 'nineteen-before')
   await untilAsync(async () => freshOf(lookingOn) !== undefined && xOf(lookingOn) !== undefined, WAIT_MS, 25)
   await settled(lookingOn)
@@ -1436,13 +1568,8 @@ try {
     const project = readdirSync(projects).find(name => existsSync(join(projects, name, `${session}.jsonl`)))
     return project === undefined ? undefined : join(projects, project, `${session}.jsonl`)
   }
-  const bigPath = begunFresh?.sessionId === undefined ? undefined : transcriptPathOf(ofX, begunFresh.sessionId)
+  const freshPath = begunFresh?.sessionId === undefined ? undefined : transcriptPathOf(ofX, begunFresh.sessionId)
   const absentPath = absent === undefined || keeper19 === undefined ? undefined : transcriptPathOf(keeper19, chatNameOf(absent.id)?.session ?? '')
-  const filler = bigPath === undefined ? '' : (readFileSync(bigPath, 'utf8').split('\n').find(line => line.includes('"assistant"')) ?? '')
-  if (bigPath !== undefined && filler !== '') {
-    const slab = `${filler}\n`.repeat(Math.ceil(8_000_000 / (filler.length + 1)))
-    for (let written = 0; written < READERS_HELD_BYTES; written += slab.length) appendFileSync(bigPath, slab)
-  }
   const held19 = await familyDoorLock(join(first, 'phone-door'))
   if (keeper19 !== undefined) {
     const killed = pidOf(keeper19)
@@ -1458,54 +1585,53 @@ try {
   const saidOp = `op-${randomUUID()}`
   const sayIn = [ofX, 1, remaining].find(id => id !== keeper19 && daemons.has(id)) ?? ofX
   arriving.say({ kind: 'say', op: saidOp, chat: deskOf(before19, sayIn)?.id ?? xId, prompt: { type: 'prompt', id: randomUUID(), content: 'Line of nineteen.', sent_at: new Date().toISOString() } })
-  const appendedWords = 'Appended while the reader read.'
-  if (bigPath !== undefined && begunFresh?.sessionId !== undefined) {
-    appendFileSync(bigPath, encodeSeedTranscript([{ type: 'assistant', uuid: randomUUID(), timestamp: new Date().toISOString(), sessionId: begunFresh.sessionId, message: { id: `msg_${randomUUID()}`, model: 'claude-opus-4-8', role: 'assistant', content: [{ type: 'text', text: appendedWords }], stop_reason: 'end_turn', usage: { input_tokens: 1, output_tokens: 1 } } }], begunFresh.sessionId, new Date().toISOString()))
+  const appendedWords = 'Appended once another daemon kept the door.'
+  if (freshPath !== undefined && begunFresh?.sessionId !== undefined) {
+    appendFileSync(freshPath, encodeSeedTranscript([{ type: 'assistant', uuid: randomUUID(), timestamp: new Date().toISOString(), sessionId: begunFresh.sessionId, message: { id: `msg_${randomUUID()}`, model: 'claude-opus-4-8', role: 'assistant', content: [{ type: 'text', text: appendedWords }], stop_reason: 'end_turn', usage: { input_tokens: 1, output_tokens: 1 } } }], begunFresh.sessionId, new Date().toISOString()))
   }
-  const directed = await untilAsync(async () => arriving.frames.some(frame => frame.kind === 'directory'), WAIT_MS, 2)
-  await untilAsync(async () => arriving.frames.some(frame => frame.kind === 'receipt' && frame.op === saidOp), WAIT_MS, 5)
-  const arrivedAt = (kind: string, holds: (frame: (typeof arriving.frames)[number]) => boolean = () => true): number => {
-    const index = arriving.frames.findIndex(frame => frame.kind === kind && holds(frame))
-    return index < 0 ? Number.NaN : Math.round(arriving.heardAt[index]! - (arriving.openedAt() ?? 0))
+  const directed = await untilAsync(() => arriving.frames.some(frame => frame.kind === 'directory') && arriving.frames.some(frame => frame.kind === 'pong' && frame.n === 19), WAIT_MS, 2)
+  const toldLine = await receiptOf(arriving, saidOp)
+  const arrivedAt = (kind: string): number => {
+    const index = arriving.frames.findIndex(frame => frame.kind === kind)
+    return index < 0 ? Number.NaN : Math.ceil(arriving.heardAt[index]! - (arriving.openedAt() ?? 0))
   }
   const welcomeMs = arrivedAt('welcome')
   const directoryMs = arrivedAt('directory')
-  const pongMs = arrivedAt('pong')
-  const receiptMs = arrivedAt('receipt', frame => frame.kind === 'receipt' && frame.op === saidOp)
   check(
-    `the welcome comes at once while the new keeper is still reading the chats it knew: ${welcomeMs} ms after the socket opened, and the first directory only after the reading, at ${directoryMs} ms`,
-    directed && welcomeMs <= WELCOME_WITHIN_MS && directoryMs > welcomeMs && arriving.frames[0]?.kind === 'welcome',
-    JSON.stringify({ welcomeMs, directoryMs, kinds: arriving.frames.slice(0, 4).map(frame => frame.kind) }),
+    `profile ${keeperOf()} takes the door from profile ${keeper19}: welcome first (${welcomeMs} ms), first directory within ${FIRST_DIRECTORY_WITHIN_MS} ms (${directoryMs} ms), a pong and an accepted line to profile ${sayIn}`,
+    directed && arriving.frames[0]?.kind === 'welcome' && welcomeMs <= WELCOME_WITHIN_MS && directoryMs <= FIRST_DIRECTORY_WITHIN_MS && accepted(toldLine),
+    JSON.stringify({ welcomeMs, directoryMs, kinds: arriving.frames.slice(0, 4).map(frame => frame.kind), toldLine }),
   )
-  check(
-    `a ping and a line said before the first directory are not held behind the reading: the pong at ${pongMs} ms and the line’s receipt at ${receiptMs} ms, both before the directory at ${directoryMs} ms`,
-    pongMs < directoryMs && receiptMs < directoryMs,
-    JSON.stringify({ pongMs, receiptMs, directoryMs }),
-  )
-  const firstAfter19 = arriving.frames.find(frame => frame.kind === 'directory')
-  const firstDirectory19 = firstAfter19?.kind === 'directory' ? firstAfter19.directory : undefined
-  const absentAfter = absent === undefined ? undefined : chatsOf(firstDirectory19).find(chat => chat.id === absent.id)
-  const othersWhole = chatsOf(before19).filter(chat => chat.id !== absent?.id && chat.id !== freshOf(lookingOn)?.id && chat.id !== deskOf(before19, sayIn)?.id).every(chat => {
-    const now = chatsOf(firstDirectory19).find(found => found.id === chat.id)
+  const changed19 = [absent?.id, freshOf(lookingOn)?.id, deskOf(before19, sayIn)?.id]
+  const unchanged = chatsOf(before19).filter(chat => !changed19.includes(chat.id))
+  const wholeIn = (directory: Directory | undefined) => unchanged.length > 0 && unchanged.every(chat => {
+    const now = chatsOf(directory).find(found => found.id === chat.id)
     return now !== undefined && JSON.stringify([now.head, now.last, now.unread]) === JSON.stringify([chat.head, chat.last, chat.unread])
   })
+  await untilAsync(() => wholeIn(latest(arriving)) && freshOf(arriving)?.last?.text === appendedWords, WAIT_MS, 25)
+  const othersWhole = wholeIn(latest(arriving))
+  const namesTheNewer = freshOf(arriving)?.last?.text === appendedWords
+  const directories19 = arriving.frames.flatMap(frame => frame.kind === 'directory' ? [frame.directory] : [])
+  const absentIn = (directory: Directory) => chatsOf(directory).find(chat => chat.id === absent?.id)
+  const keptOfAbsent = (directory: Directory): boolean => {
+    const now = absentIn(directory)
+    return now !== undefined && now.head === absent?.head && now.unread === absent?.unread && now.last === null
+  }
   check(
-    `a chat whose transcript is gone holds no other chat and is sent what was kept of it (its head ${absent?.head} and unread ${absent?.unread}, no last line), every other chat is whole, and the first directory came within the ${FIRST_DIRECTORY_WITHIN_MS} ms ceiling (${directoryMs} ms)`,
-    absent !== undefined && absentAfter !== undefined && absentAfter.head === absent.head && absentAfter.unread === absent.unread && absentAfter.last === null && othersWhole && directoryMs <= FIRST_DIRECTORY_WITHIN_MS,
-    JSON.stringify({ absent: absent === undefined ? null : [absent.head, absent.last, absent.unread], absentAfter: absentAfter === undefined ? null : [absentAfter.head, absentAfter.last, absentAfter.unread], othersWhole, before: chatsOf(before19).map(chat => [chat.id.slice(0, 10), chat.head, chat.last?.text ?? null, chat.unread]), after: chatsOf(firstDirectory19).map(chat => [chat.id.slice(0, 10), chat.head, chat.last?.text ?? null, chat.unread]) }),
+    `a chat whose transcript is gone is sent what was kept of it in every directory, its head ${absent?.head} and unread ${absent?.unread} with no last line, and once the new keeper has read the rest every other chat is whole`,
+    absentPath !== undefined && absent !== undefined && directories19.length > 0 && directories19.every(keptOfAbsent) && othersWhole,
+    JSON.stringify({ absent: absent === undefined ? null : [absent.head, absent.unread], absentIn: directories19.map(directory => [absentIn(directory)?.head, absentIn(directory)?.last?.text ?? null, absentIn(directory)?.unread]), othersWhole, before: chatsOf(before19).map(chat => [chat.id.slice(0, 10), chat.head, chat.last?.text ?? null, chat.unread]), after: chatsOf(latest(arriving)).map(chat => [chat.id.slice(0, 10), chat.head, chat.last?.text ?? null, chat.unread]) }),
   )
-  const namesTheNewer = await untilAsync(async () => freshOf(arriving)?.last?.text === appendedWords, WAIT_MS, 25)
-  const neverMixed = arriving.frames.every(frame => {
-    if (frame.kind !== 'directory') return true
-    const fresh = chatsOf(frame.directory).find(chat => chat.id === freshOf(arriving)?.id)
+  const neverMixed = directories19.every(directory => {
+    const fresh = chatsOf(directory).find(chat => chat.id === freshOf(arriving)?.id)
     return fresh === undefined || fresh.last?.text === appendedWords || fresh.head < (freshOf(arriving)?.head ?? 0)
   })
   check(
-    'a reply that lands while the reader of its chat is still reading is named by the directory that follows, with its own number: no directory pairs the newer number with the older line',
-    namesTheNewer && neverMixed,
+    'a reply appended to a chat once another daemon keeps the door is named by the directory that follows, with its own number: no directory pairs the newer number with the older line',
+    namesTheNewer && neverMixed && (freshOf(arriving)?.head ?? 0) > (freshOf(lookingOn)?.head ?? 0),
     JSON.stringify({ last: freshOf(arriving)?.last, head: freshOf(arriving)?.head }),
   )
-  saveFrames({ 'transcript-gone-welcome': arriving.frames.find(frame => frame.kind === 'welcome'), 'transcript-gone-first-directory': firstAfter19 })
+  saveFrames({ 'transcript-gone-welcome': arriving.frames.find(frame => frame.kind === 'welcome'), 'transcript-gone-first-directory': arriving.frames.find(frame => frame.kind === 'directory') })
   if (absentPath !== undefined) renameSync(`${absentPath}.away`, absentPath)
   if (keeper19 !== undefined) await start(keeper19)
 
