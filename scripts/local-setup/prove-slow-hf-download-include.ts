@@ -106,6 +106,12 @@ try {
   const pipCache = process.env.PIP_CACHE_DIR || [join(hostHome, 'Library', 'Caches', 'pip'), join(hostHome, '.cache', 'pip')].find(p => hostHome !== '' && existsSync(p))
   const env: Record<string, string> = {
     PATH: process.env.PATH ?? '',
+    ...(process.platform === 'win32' ? {
+      PATHEXT: process.env.PATHEXT ?? '.COM;.EXE;.BAT;.CMD',
+      SystemRoot: process.env.SystemRoot ?? 'C:\\Windows',
+      TEMP: tmpdir(),
+      TMP: tmpdir(),
+    } : {}),
     HOME: home,
     USERPROFILE: home,
     APPDATA: join(home, 'AppData', 'Roaming'),
