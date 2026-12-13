@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
-import { spawn, spawnSync } from 'node:child_process'
+import { type ChildProcess, spawn, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, watch, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, watch, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { otherEndIsNamedHere } from '../../src/daemon/phone-door/otherEnd.ts'
@@ -58,6 +58,13 @@ process.on('SIGUSR2', () => {
   }
 })
 `
+const AN_EARLIER_DOOR = `require('node:http').createServer((asked, answer) => {
+  answer.writeHead(asked.url === '/phone/pairing' ? 401 : 404, { 'Content-Type': 'application/json' })
+  answer.end(asked.url === '/phone/pairing' ? JSON.stringify({ pair: 'code' }) : '{}')
+}).listen(Number(process.argv[1]), '127.0.0.1')
+`
+const KEPT_BY_THE_VERSION_BEFORE = 'The phone’s door is open on this computer, kept by a Mercury daemon of the version before: it moves to this version when that daemon restarts.'
+const OPENING_ELSEWHERE = 'Another Mercury daemon of this computer is opening the phone’s door right now: type /phone off again in a moment.'
 const LOOKED = `const { askTheDoorKeeper } = await import(process.argv[1])
 const took = []
 for (let look = 0; look < Number(process.argv[2]); look++) {
@@ -90,6 +97,7 @@ const hold = join(scratch, 'holds-the-listen')
 const tailscale = standInTailscale(scratch)
 const daemons = new Map<number, GateDaemon>()
 const started: GateDaemon[] = []
+const strangers: ChildProcess[] = []
 const fixture = await startFixtureApi(
   Array.from({ length: 24 }, () => ({ kind: 'text' as const, text: 'ok' })),
   { jsonForNonStream: true },
@@ -107,6 +115,11 @@ const alive = (pid: number | undefined): boolean => {
 const pidOf = (id: number): number => (JSON.parse(readFileSync(join(homeOf(id), 'daemon', 'daemon.json'), 'utf8')) as { pid: number }).pid
 const listed = (ids: readonly number[]): void => writeFileSync(join(first, 'profiles.json'), JSON.stringify({ profiles: ids.map(id => ({ id })) }))
 const kept = (): Kept | null => (existsSync(recordPath) ? (JSON.parse(readFileSync(recordPath, 'utf8')) as Kept) : null)
+const staged = (change: Record<string, unknown>): void => {
+  const temp = `${recordPath}.staged`
+  writeFileSync(temp, JSON.stringify({ ...(JSON.parse(readFileSync(recordPath, 'utf8')) as Record<string, unknown>), ...change }))
+  renameSync(temp, recordPath)
+}
 const keeperOf = (): number | undefined => [...daemons.keys()].find(id => kept()?.host?.pid === pidOf(id) && kept()?.host?.home === homeOf(id))
 const published = (): number => tailscale.asked().filter(call => call.startsWith('serve --bg')).length
 const windowEnv = (id: number): NodeJS.ProcessEnv => ({ PATH: process.env.PATH, HOME: rootOf(id), TMPDIR: process.env.TMPDIR, MERCURY_CONFIG_DIR: homeOf(id), ...tailscale.env, BROWSER: '/usr/bin/false' })
@@ -415,8 +428,77 @@ try {
     host !== undefined && facesWrittenElsewhere.length === 0 && [1, 2, 4].every(id => chatOfProfile(id)?.face !== undefined),
     JSON.stringify({ host, facesWrittenElsewhere }),
   )
+  phone.hangUp()
+
+  console.log('§11 the family’s record stops naming the daemon that keeps the door, as a hand edit of it would leave it')
+  const keepingStill = keeperOf()
+  const unnamedAt = Date.now()
+  staged({ host: null })
+  const namedAgain = await untilAsync(() => keeperOf() === keepingStill, WAIT_MS, 5)
+  const namedMs = Date.now() - unnamedAt
+  const typedIn = [1, 2, 4].find(id => id !== keepingStill && daemons.has(id)) ?? 1
+  const onElsewhere = typed(typedIn, 'on')
+  check(
+    `the daemon that keeps the door names itself in the record again within ${TAKES_THE_DOOR_WITHIN_MS} ms (it took ${namedMs} ms); /phone on typed in profile ${typedIn} then says the phone can reach Mercury, the record stays on, the same daemon keeps the door, and the paired phone gets in`,
+    keepingStill !== undefined && namedAgain && namedMs <= TAKES_THE_DOOR_WITHIN_MS && onElsewhere.startsWith('Your phone can reach Mercury now') && kept()?.on === true && keeperOf() === keepingStill && (await viaServe()).status === 200,
+    JSON.stringify({ keepingStill, namedMs, onElsewhere, kept: kept() }),
+  )
+
+  console.log('§12 a Mercury daemon of the version before keeps the door on the family’s port, and the family’s record is the copy of its own')
+  const lastKeeper = keeperOf()
+  for (const id of [...daemons.keys()].filter(id => id !== lastKeeper)) await stop(id)
+  if (lastKeeper !== undefined) await stop(lastKeeper)
+  await untilAsync(async () => !(await listens(port)), WAIT_MS, 5)
+  const versionBefore = spawn(process.execPath, ['-e', AN_EARLIER_DOOR, String(port)], { stdio: 'ignore' })
+  strangers.push(versionBefore)
+  await untilAsync(() => listens(port), WAIT_MS, 5)
+  staged({ on: true, offRequested: undefined, host: null })
+  await Promise.all([start(1), start(2)])
+  const publishedBeforeEarlier = published()
+  const pairBefore = typed(2, 'pair')
+  const onBefore = typed(2, 'on')
+  const whileEarlier = kept()
+  check(
+    '/phone pair and /phone on, typed in a window of this version while that daemon keeps the door, say the door is kept by a Mercury daemon of the version before, and write nothing: the record still says on and names no host, and Tailscale is asked to publish nothing',
+    pairBefore === KEPT_BY_THE_VERSION_BEFORE && onBefore === KEPT_BY_THE_VERSION_BEFORE && whileEarlier?.on === true && (whileEarlier.host ?? null) === null && published() === publishedBeforeEarlier,
+    JSON.stringify({ pairBefore, onBefore, whileEarlier }),
+  )
+  versionBefore.kill('SIGKILL')
+  await untilAsync(async () => !(await listens(port)), WAIT_MS, 5)
+  await start(4)
+  const movedOver = await untilAsync(async () => keeperOf() !== undefined && (await listens(port)), WAIT_MS, 5)
+  check(
+    `when that daemon ends, a daemon of this version opens the door from the family’s record (profile ${keeperOf()}’s, with profile 4’s daemon of this version started then), and the phone paired before gets in with no code`,
+    movedOver && keeperOf() !== undefined && kept()?.on === true && (await viaServe()).status === 200,
+    JSON.stringify({ kept: kept(), listens: await listens(port) }),
+  )
+
+  console.log('§13 /phone off, typed in a window whose profile runs no daemon, while a daemon that stood by is opening the door and never lets go')
+  for (const name of readdirSync(scratch)) if (name.startsWith('holds-the-listen.')) rmSync(join(scratch, name))
+  const onAtThirteen = typed(1, 'on')
+  const hostAtThirteen = keeperOf()
+  writeFileSync(hold, '')
+  if (hostAtThirteen !== undefined) {
+    const killedHost = pidOf(hostAtThirteen)
+    daemons.delete(hostAtThirteen)
+    process.kill(killedHost, 'SIGKILL')
+  }
+  const stuck = await untilAsync(() => heldBy() !== undefined, WAIT_MS, 5)
+  const refusedAt = Date.now()
+  const refusedOff = typed(5, 'off')
+  const refusedMs = Date.now() - refusedAt
+  const recordWhileStuck = kept()
+  rmSync(hold)
+  const opensAfter = await untilAsync(async () => keeperOf() !== undefined && (await listens(port)), WAIT_MS, 5)
+  const getsIn = opensAfter ? (await viaServe()).status : 0
+  check(
+    `the off says another Mercury daemon is opening the door right now (it answered after ${refusedMs} ms), names no path or process, and writes nothing: the record stays on, and the door opens once that daemon goes on`,
+    onAtThirteen.startsWith('Your phone can reach Mercury now') && hostAtThirteen !== undefined && stuck && refusedOff === OPENING_ELSEWHERE && recordWhileStuck?.on === true && opensAfter && getsIn === 200,
+    JSON.stringify({ onAtThirteen, hostAtThirteen, stuck, refusedOff, recordWhileStuck, opensAfter, getsIn, kept: kept() }),
+  )
 } finally {
   hangUpEveryPhone()
+  for (const stranger of strangers) stranger.kill('SIGKILL')
   for (const made of started) await stopGateDaemon(made)
   await fixture.close()
   removeScratch(scratch)

@@ -15,7 +15,7 @@ export type HoldNeeds = {
   readonly serially: (run: () => Promise<void>) => Promise<void>
   readonly settle: (why: HoldEnd, sessions: readonly string[]) => Promise<Settled>
   readonly releasesOfTheHome: () => number | null
-  readonly countRelease: () => void
+  readonly countRelease: () => Promise<void>
   readonly tellTheOthers: (why: Exclude<HoldEnd, 'idle'>) => number
 }
 
@@ -119,7 +119,7 @@ export function phoneHolds(needs: HoldNeeds): PhoneHolds {
     look,
     async release(why) {
       releases += 1
-      needs.countRelease()
+      await needs.countRelease()
       const heldElsewhere = needs.tellTheOthers(why)
       const sessions = [...new Set([...held.keys(), ...provisional])]
       provisional.clear()

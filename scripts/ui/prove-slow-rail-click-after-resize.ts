@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process'
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { servedAppIn, writeDoorRecord } from '../../src/daemon/phone-door/record.ts'
+import { servedAppIn, underFamilyDoorLock, writeDoorRecord } from '../../src/daemon/phone-door/record.ts'
 import { FAINT, SECOND, TEAL } from '../../src/screen/theme/mercuryPalette.ts'
 import { freePort, writePhoneApp } from '../lib/doorPhone.ts'
 import { standInTailscale } from '../lib/standInTailscale.ts'
@@ -188,7 +188,7 @@ for (const ready of [true, false]) {
   mkdirSync(join(folder, 'away'), { recursive: true })
   writePhoneApp(app, 'Phone')
   writeFileSync(join(home, 'settings.json'), JSON.stringify({ phone: { port } }))
-  writeDoorRecord(folder, { on: true, agreedAt: new Date().toISOString(), port })
+  await underFamilyDoorLock(folder, held => writeDoorRecord(held, { on: true, agreedAt: new Date().toISOString(), port }))
   writeFileSync(join(folder, 'away', 'serve.json'), JSON.stringify({ address, target }))
   writeFileSync(tailscale.proxy, JSON.stringify({ TCP: { 443: { HTTPS: true } }, Web: { [`${new URL(address).host}:443`]: { Handlers: { '/': { Proxy: target } } } } }))
   if (!ready) tailscale.become('stopped')

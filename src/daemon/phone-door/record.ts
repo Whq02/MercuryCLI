@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { isENOENT } from '../../platform/errors/errors.js'
 import { firstProfileHome } from '../../platform/profiles/profiles.js'
 import { publishAtomicSync } from '../../platform/substrate/fileStore.js'
-import { acquirePidLockWithRetry } from '../../platform/substrate/pidLock.js'
+import { acquirePidLockWithRetry, PidLockBusyError } from '../../platform/substrate/pidLock.js'
 
 export type DoorHost = { readonly home: string; readonly pid: number; readonly sock: string }
 export type DoorRecord = { readonly on: boolean; readonly offRequested?: true; readonly id: string; readonly appTakenAt: string | null; readonly releases: number; readonly agreedAt: string | null; readonly port: number | null; readonly app: string | null; readonly host: DoorHost | null }
@@ -23,8 +23,30 @@ export function doorRecordPath(folder: string): string {
   return join(folder, RECORD)
 }
 
-export function familyDoorLock(folder: string): Promise<{ release: () => Promise<unknown> }> {
-  return acquirePidLockWithRetry(join(folder, LOCK), randomUUID(), { liveness: 'assume-alive', retries: 40, maxTimeoutMs: 250 })
+declare const held: unique symbol
+export type HeldDoorLock = { readonly folder: string; readonly release: () => Promise<unknown>; readonly [held]: true }
+
+export const OPENING_ELSEWHERE = 'Another Mercury daemon of this computer is opening the phone’s door right now: type /phone off again in a moment.'
+
+export async function familyDoorLock(folder: string): Promise<HeldDoorLock | null> {
+  mkdirSync(folder, { recursive: true, mode: 0o700 })
+  try {
+    const { release } = await acquirePidLockWithRetry(join(folder, LOCK), randomUUID(), { liveness: 'assume-alive', retries: 40, maxTimeoutMs: 250 })
+    return { folder, release } as HeldDoorLock
+  } catch (error) {
+    if (error instanceof PidLockBusyError) return null
+    throw error
+  }
+}
+
+export async function underFamilyDoorLock<T>(folder: string, run: (held: HeldDoorLock) => T | Promise<T>): Promise<{ readonly done: T } | null> {
+  const held = await familyDoorLock(folder)
+  if (held === null) return null
+  try {
+    return { done: await run(held) }
+  } finally {
+    await held.release()
+  }
 }
 
 export function agreedOn(folder: string): boolean {
@@ -70,8 +92,7 @@ export function readDoorRecord(folder: string): DoorRecord | null {
 
 type DoorChange = Partial<Pick<DoorRecord, 'appTakenAt' | 'releases' | 'agreedAt' | 'port' | 'app' | 'host'>> & { on?: boolean | 'off-requested' }
 
-export function writeDoorRecord(folder: string, change: DoorChange): DoorRecord {
-  mkdirSync(folder, { recursive: true, mode: 0o700 })
+export function writeDoorRecord({ folder }: HeldDoorLock, change: DoorChange): DoorRecord {
   const { on, ...rest } = change
   const record: DoorRecord = { on: false, id: randomUUID(), appTakenAt: null, releases: 0, agreedAt: null, port: null, app: null, host: null, ...readDoorRecord(folder), ...rest,
     ...(on === undefined ? {} : { on: on === true, offRequested: on === 'off-requested' ? true : undefined }),

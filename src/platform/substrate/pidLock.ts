@@ -333,7 +333,7 @@ export async function restampPidLock(path: string, owner: string, extra: Record<
   }
 }
 
-class PidLockBusyError extends Error {
+export class PidLockBusyError extends Error {
   constructor(
     public readonly lockPath: string,
     public readonly holderPid: number | null,

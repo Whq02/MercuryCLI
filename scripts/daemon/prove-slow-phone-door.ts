@@ -11,7 +11,7 @@ import { pairPhones } from '../../src/daemon/phone-door/away/pairing.ts'
 import { openPhoneDoor } from '../../src/daemon/phone-door/door.ts'
 import { fenceOf, type Judged } from '../../src/daemon/phone-door/fence.ts'
 import { otherEndIsNamedHere } from '../../src/daemon/phone-door/otherEnd.ts'
-import { writeDoorRecord } from '../../src/daemon/phone-door/record.ts'
+import { underFamilyDoorLock, writeDoorRecord } from '../../src/daemon/phone-door/record.ts'
 import { openListener } from '../../src/daemon/phone-door/listener.ts'
 import { doorRequests } from '../../src/daemon/phone-door/requests.ts'
 import { withLocalModelsInUse } from '../../src/daemon/phone-door/logins.ts'
@@ -1664,7 +1664,7 @@ try {
     check('the old cookie binds its node only once and then another browser is paired', unknown.status === 401 && bound.status === 200 && secondBrowser.status === 200 && rebound.status === 401 && readFileSync(words.tailscale.proxy, 'utf8').includes('TerminateTLS'))
     check('the list gives the Tailscale name once and that name unpairs the node', typed('unpair', words.at).split('phone-one').length === 3 && typed('unpair phone-one', words.at).startsWith('Unpaired phone-one:'))
     await stopGateDaemon(restarted)
-    writeDoorRecord(join(words.at, 'home', 'phone-door'), { port: movedPort })
+    await underFamilyDoorLock(join(words.at, 'home', 'phone-door'), held => writeDoorRecord(held, { port: movedPort }))
     const wordsMoved = await startGateDaemon(words.at, words.env as Record<string, string>)
     idlers.push(wordsMoved)
     const reopened = await untilAsync(() => listens(movedPort), WAIT_MS, 100)

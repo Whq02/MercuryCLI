@@ -159,7 +159,7 @@ function world() {
       },
       seen: session => (marks.get(session) === pid ? (toldToLetGo.get(session) ?? reads.get(session) ?? 'works') : 'gone'),
       releasesOfTheHome: () => releasesOfTheHome,
-      countRelease: () => {
+      countRelease: async () => {
         releasesOfTheHome += 1
         oneWordIsOut()
       },

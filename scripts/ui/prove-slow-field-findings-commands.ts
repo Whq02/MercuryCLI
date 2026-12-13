@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { resolveCaptureDriver, skipProof, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
-import { writeDoorRecord } from '../../src/daemon/phone-door/record.ts'
+import { underFamilyDoorLock, writeDoorRecord } from '../../src/daemon/phone-door/record.ts'
 import { freePort, writePhoneApp } from '../lib/doorPhone.ts'
 import { standInTailscale } from '../lib/standInTailscale.ts'
 import { startFixtureApi } from '../lib/fixtureApi.ts'
@@ -436,7 +436,7 @@ async function phoneLeg(cols: number, shape: 'app' | 'stopped' | 'ready'): Promi
   try {
     const port = await freePort()
     writeFileSync(join(home, 'settings.json'), JSON.stringify({ phone: { port, app } }))
-    if (shape !== 'ready') writeDoorRecord(join(home, 'phone-door'), { agreedAt: new Date().toISOString(), port })
+    if (shape !== 'ready') await underFamilyDoorLock(join(home, 'phone-door'), held => writeDoorRecord(held, { agreedAt: new Date().toISOString(), port }))
     if (shape !== 'app') {
       mkdirSync(app)
       writePhoneApp(app, 'Phone')

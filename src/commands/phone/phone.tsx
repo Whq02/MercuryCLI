@@ -5,13 +5,10 @@ import type { PhoneDoorStateV1, PhoneReachLackV1 } from '../../daemon/control/pr
 import { pairedPhonesIn, rememberedPhoneReach, type PairedPhone } from '../../daemon/phone-door/away/index.ts'
 import { otherEndIsNamedHere, STAYS_CLOSED_HERE } from '../../daemon/phone-door/otherEnd.ts'
 import { askTheDoorKeeper, type DoorAsk } from '../../daemon/phone-door/keeper.ts'
-import { DOOR_HOST, doorPortOf, listensAt, phoneSettings } from '../../daemon/phone-door/place.ts'
-import { agreedOn, familyDoorFolder, familyDoorLock, readDoorRecord, writeDoorRecord } from '../../daemon/phone-door/record.ts'
-import { challenge, pairing, PAIRING_PATH } from '../../daemon/phone-door/wire/pairing.ts'
-import { readJson } from '../../daemon/phone-door/wire/shape.ts'
+import { aMercuryDoorAt, doorPortOf, KEPT_BY_THE_VERSION_BEFORE, listensAt, phoneSettings } from '../../daemon/phone-door/place.ts'
+import { agreedOn, familyDoorFolder, OPENING_ELSEWHERE, readDoorRecord, underFamilyDoorLock, writeDoorRecord } from '../../daemon/phone-door/record.ts'
 import { ensureOwnedDaemon } from '../../daemon/switchboard/ensureDaemon.js'
 import { errorMessage } from '../../platform/errors/errors.js'
-import { passedOver } from '../../platform/errors/passedOver.js'
 import { openBrowser } from '../../platform/host-os/browser.js'
 import { Box, Text, useInput } from '../../screen/themedRenderer.js'
 import { SessionMark } from '../../screen/widgets/assets.js'
@@ -35,23 +32,8 @@ const MAGIC_DNS = 'https://login.tailscale.com/admin/dns'
 const ASK_FIRST = Symbol('ask first')
 const OLDER_DAEMON = 'Mercury’s daemon is still from the version before, which cannot let your phone reach Mercury: type /daemon restart to move it to this version, then /phone on again.'
 
-const KEPT_BY_THE_VERSION_BEFORE = 'The phone’s door is open on this computer, kept by a Mercury daemon of the version before: it moves to this version when that daemon restarts.'
-const DOOR_ANSWERS_WITHIN_MS = 1500
-
 const doorFolder = (): string => familyDoorFolder()
 const asked = (what: DoorAsk) => askTheDoorKeeper(what, ANSWER_WITHIN_MS)
-
-async function aMercuryDoorAt(port: number): Promise<boolean> {
-  try {
-    const answer = await fetch(`http://${DOOR_HOST}:${port}${PAIRING_PATH}`, { signal: AbortSignal.timeout(DOOR_ANSWERS_WITHIN_MS) })
-    const text = await answer.text()
-    if (answer.status === 200) return readJson(pairing, text, 'pairing').ok
-    return answer.status === 401 && readJson(challenge, text, 'pairing').ok
-  } catch (error) {
-    passedOver(error)
-    return false
-  }
-}
 
 async function askTheDoor(what: DoorAsk, start = what.do !== 'close' && what.do !== 'state'): Promise<Awaited<ReturnType<typeof asked>>> {
   const reply = await asked(what)
@@ -214,23 +196,23 @@ function reachLeftFor(folder: string): string {
   }
 }
 
+const turnedOffInTheRecord = (folder: string) =>
+  underFamilyDoorLock(folder, held => {
+    const record = readDoorRecord(folder)
+    if (record?.on === true) writeDoorRecord(held, { on: 'off-requested' })
+    return { kept: record?.host !== null && record?.host !== undefined && isProcessAlive(record.host.pid), port: doorPortOf(record) }
+  })
+
 async function offWithoutTheDaemon(why: string): Promise<string> {
   const folder = doorFolder()
-  let port: number
-  let kept = false
+  let turned: Awaited<ReturnType<typeof turnedOffInTheRecord>>
   try {
-    const lock = await familyDoorLock(folder)
-    try {
-      const record = readDoorRecord(folder)
-      if (record?.on === true) writeDoorRecord(folder, { on: 'off-requested' })
-      kept = record?.host !== null && record?.host !== undefined && isProcessAlive(record.host.pid)
-      port = doorPortOf(record)
-    } finally {
-      await lock.release()
-    }
+    turned = await turnedOffInTheRecord(folder)
   } catch (error) {
     return `Mercury’s daemon did not answer (${why}), and the door could not be turned off in its record (${errorMessage(error)}): it may open again when the daemon next starts. Type /phone off again.`
   }
+  if (turned === null) return OPENING_ELSEWHERE
+  const { kept, port } = turned.done
   if (kept) {
     const reply = await askTheDoor({ do: 'close' })
     if (reply.ok) return reply.door.state === 'closed' ? closedWords(reply.door) : CLOSED
