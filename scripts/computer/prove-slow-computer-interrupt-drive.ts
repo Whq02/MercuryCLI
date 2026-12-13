@@ -5,6 +5,7 @@ import { basename, join } from 'node:path'
 import { MERCURY_DAEMON_PROTO } from '../../src/daemon/control/protocol.ts'
 import { controlFrame } from '../../src/engine/connector/daemon/controlCarrier.ts'
 import { BAR_REPORT_MS } from '../../src/integrations/desktop/companionPresence.ts'
+import { validateUuid } from '../../src/platform/primitives/uuid.ts'
 import { actLog, check, daemonOf, drive, endLeg, finish, joined, netlines, nonLoopback, OPENING, PAST_CARD_HOLD_TICKS, printFrame, requireCaptureDriver, ROOT, rowsHaving, scratch, section, sessionFiles, SIZES, startLeg, type Leg } from './computerDriveKit.ts'
 
 const driver = requireCaptureDriver('computer-drives', ['posix-pty', 'windows-conpty'])
@@ -92,15 +93,15 @@ function roadTimes(leg: Leg): { times: Promise<number[]>; stop(): void } {
   const times = (async (): Promise<number[]> => {
     const timed: number[] = []
     while (!stopped && timed.length < 20) {
-      const session = sessionFiles(join(leg.home, 'projects')).find(path => !path.endsWith('.receipts.jsonl'))
+      const session = sessionFiles(join(leg.home, 'projects')).find(path => validateUuid(basename(path, '.jsonl')) !== null)
       const from = performance.now()
       const reply = session === undefined
         ? null
         : await Promise.resolve()
             .then(() => daemonOf(leg, { ...controlFrame('screenCompanion', basename(session, '.jsonl'), { companion: { took: [1] } }), proto: MERCURY_DAEMON_PROTO }))
-            .catch((error: unknown) => ({ ok: false, error: String(error) }))
-      if (reply?.ok === true) timed.push(performance.now() - from)
-      else if (reply !== null) roadMisses.push(String(reply.error ?? JSON.stringify(reply)).slice(0, 160))
+            .catch((error: unknown): Record<string, unknown> => ({ ok: false, error: String(error) }))
+      if (reply?.ok === true && reply.outcome === 'applied') timed.push(performance.now() - from)
+      else if (reply !== null) roadMisses.push(String(reply.error ?? reply.detail ?? JSON.stringify(reply)).slice(0, 160))
       await Bun.sleep(reply?.ok === true ? 50 : 100)
     }
     return timed
