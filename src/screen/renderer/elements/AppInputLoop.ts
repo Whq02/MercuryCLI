@@ -87,6 +87,10 @@ function isActingNamedKey(atom: ParsedInput): boolean {
   return name !== 'wheelup' && name !== 'wheeldown' && name !== 'mouse'
 }
 
+function isLoneSlash(atom: ParsedInput): boolean {
+  return atom.kind === 'key' && atom.sequence === '/' && !atom.isPasted
+}
+
 function leavesMercury(key: ParsedKey): boolean {
   return key.ctrl && !key.meta && (key.name === 'c' || key.name === 'd')
 }
@@ -184,7 +188,7 @@ export class AppInputLoop {
     let start = 0
     for (let i = 0; i < atoms.length; i++) {
       const wheel = isReportedWheel(atoms[i]!)
-      if (!wheel && !isActingNamedKey(atoms[i]!)) continue
+      if (!wheel && !isActingNamedKey(atoms[i]!) && !isLoneSlash(atoms[i]!)) continue
       if (i > start) this.inputBatches.push({ atoms: atoms.slice(start, i), flush: true, read })
       if (wheel) {
         const gesture = coalesceWheelRun(atoms, i, this.host.rows() - 1)

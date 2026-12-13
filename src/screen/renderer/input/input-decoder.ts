@@ -50,6 +50,10 @@ function splitTextRuns(text: string): string[] {
   if (text.length === 1 || text.charCodeAt(0) === 0x1b) return [text]
   const multiline = text.length > 1 && text.includes('\n')
   const runs: string[] = []
+  const pushRun = (run: string): void => {
+    if (!multiline && run.length > 1 && run.startsWith('/')) runs.push('/', run.slice(1))
+    else runs.push(run)
+  }
   let start = 0
   for (let i = 0; i < text.length; i++) {
     const code = text.charCodeAt(i)
@@ -58,12 +62,12 @@ function splitTextRuns(text: string): string[] {
       code !== 0x0a &&
       !(multiline && code === 0x09)
     if (isSeparateControl) {
-      if (i > start) runs.push(text.slice(start, i))
+      if (i > start) pushRun(text.slice(start, i))
       runs.push(text[i]!)
       start = i + 1
     }
   }
-  if (start < text.length) runs.push(text.slice(start))
+  if (start < text.length) pushRun(text.slice(start))
   return runs
 }
 
