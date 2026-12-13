@@ -320,6 +320,7 @@ export function bankDownloadPlan(recipe: HostRecipe): { revision?: string; inclu
   return { include: [] }
 }
 const sh = (value: string): string => "'" + value.replaceAll("'", "'\\''") + "'"
+const ps = (value: string): string => "'" + value.replaceAll("'", "''") + "'"
 export const hfVenvSteps = (own: string, venv: string): string[] => [
   'mkdir -p ' + sh(own),
   'cd ' + sh(own),
@@ -328,15 +329,26 @@ export const hfVenvSteps = (own: string, venv: string): string[] => [
   'dirs=$IFS; IFS=:; for dir in $PATH; do IFS=$dirs; [ -z "$made" ] || break; py=$("$dir/python3" -I -c ' + sh('import os, sys; print(os.path.realpath(sys.executable) + "|" + sys.executable)') + ' 2>/dev/null | tail -n 1); real=${py%%|*}; py=${py#*|}; [ -f "$py" ] && [ -x "$py" ] || continue; case "$tried" in *"|$real|"*) continue;; esac; tried="$tried|$real|"; if said=$("$py" -I -m venv --clear ' + sh(venv) + ' 2>&1); then made=$py; else failed="$failed $py"; printf ' + sh('%s\n%s\n') + ' "$py -I -m venv failed:" "$said" >&2; fi; done; IFS=$dirs',
   '[ -n "$made" ] || { if [ -n "$failed" ]; then echo "The Hugging Face downloader needs a Python that can make a virtual environment, and -m venv failed with every python3 on PATH:$failed" >&2; else echo "The Hugging Face downloader needs python3 to make its environment, and none was found on PATH" >&2; fi; exit 1; }',
 ]
+const hfVenvPowershellSteps = (own: string, venv: string): string[] => {
+  const kept = join(venv, 'Scripts', 'python.exe')
+  return [
+    '[IO.Directory]::CreateDirectory(' + ps(own) + ') | Out-Null',
+    'Set-Location -LiteralPath ' + ps(own),
+    "$made = $null; $tried = @{}; $failed = @(); $ErrorActionPreference = 'Continue'",
+    'if ([IO.File]::Exists(' + ps(kept) + ')) { try { & ' + ps(kept) + " -I -m pip --version *> $null; if ($LASTEXITCODE -eq 0) { $made = 'kept' } } catch { } }",
+    'if (-not $made) { :search foreach ($name in ' + ['python', 'python3', 'py'].map(ps).join(', ') + ') { foreach ($command in @(Get-Command -Name $name -CommandType Application -All -ErrorAction SilentlyContinue)) { $answer = $null; try { $answer = @(& $command.Source -I -c ' + ps('import base64, os, sys; print(base64.b64encode(os.path.realpath(sys.executable).encode()).decode(), base64.b64encode(sys.executable.encode()).decode())') + ' 2>$null) | Select-Object -Last 1 } catch { continue }; if ($LASTEXITCODE -ne 0 -or -not $answer) { continue }; $parts = "$answer".Trim().Split(" "); if ($parts.Count -ne 2) { continue }; try { $real = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($parts[0])); $py = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($parts[1])) } catch { continue }; if (-not $py -or -not [IO.File]::Exists($py) -or $tried.ContainsKey($real)) { continue }; $tried[$real] = $true; $ok = $false; $said = @(try { & $py -I -m venv --clear ' + ps(venv) + ' 2>&1 | ForEach-Object { "$_" }; $ok = $LASTEXITCODE -eq 0 } catch { "$_" }); if ($ok) { $made = $py; break search }; $failed += $py; [Console]::Error.WriteLine($py + " -I -m venv failed:"); foreach ($line in $said) { [Console]::Error.WriteLine($line) } } } }',
+    "$ErrorActionPreference = 'Stop'",
+    'if (-not $made) { if ($failed.Count -gt 0) { throw ("The Hugging Face downloader needs a Python that can make a virtual environment, and -m venv failed with every Python on PATH: " + ($failed -join " ")) }; throw "The Hugging Face downloader needs Python to make its environment, and none was found on PATH (python, python3 or py)" }',
+  ]
+}
 export function bankDownloadScript(recipe: HostRecipe, path: string, windows = hostScriptDialect() === 'powershell'): string {
   const plan = bankDownloadPlan(recipe)
   const home = homeDirectory()
   if (windows) {
-    const ps = (value: string): string => "'" + value.replaceAll("'", "''") + "'"
     const own = join(home, '.local', 'share', 'mercury-host')
     const venv = join(own, 'hf')
     const args = hfDownloadArgs({ model: recipe.model, revision: plan.revision, include: plan.include, localDir: path }).map(ps).join(' ')
-    return '[IO.Directory]::CreateDirectory(' + ps(own) + ') | Out-Null\n$py = ' + ps('python') + '\ntry { $found = & python -I -c ' + ps('import base64, sys; print(base64.b64encode(sys.executable.encode()).decode())') + ' | Select-Object -Last 1; if ($LASTEXITCODE -eq 0 -and $found) { $py = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($found)) } } catch { }\nSet-Location -LiteralPath ' + ps(own) + '\n& $py -I -m venv ' + ps(venv) + '\nif ($LASTEXITCODE -ne 0) { throw "python -m venv failed" }\n& ' + ps(join(venv, 'Scripts', 'pip.exe')) + ' install ' + HF_HUB_PIP_SPECS.map(ps).join(' ') + '\nif ($LASTEXITCODE -ne 0) { throw "pip install failed" }\n& ' + ps(join(venv, 'Scripts', 'hf.exe')) + ' download ' + args + '\nif ($LASTEXITCODE -ne 0) { throw "download failed" }\n'
+    return [...hfVenvPowershellSteps(own, venv), '& ' + ps(join(venv, 'Scripts', 'pip.exe')) + ' install ' + HF_HUB_PIP_SPECS.map(ps).join(' '), 'if ($LASTEXITCODE -ne 0) { throw "pip install failed" }', '& ' + ps(join(venv, 'Scripts', 'hf.exe')) + ' download ' + args, 'if ($LASTEXITCODE -ne 0) { throw "download failed" }'].join('\n') + '\n'
   }
   const own = resolve(home, '.local/share/mercury-host')
   const venv = join(own, 'hf')
