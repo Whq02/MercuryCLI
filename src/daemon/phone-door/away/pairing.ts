@@ -16,6 +16,8 @@ const phones = z.array(z.object({
   device,
   pairedAt: z.string(),
   push: subscription.optional(),
+  muted: z.array(z.string()).optional(),
+  muteRequests: z.array(z.object({ id: z.string(), chat: z.string(), muted: z.boolean() })).optional(),
   origin: z.string(),
   login: z.string().nullable(),
   node: z.object({ id: z.string().regex(/^[a-f0-9]{64}$/), name: z.string().regex(/^[a-z0-9-]{1,63}$/) }).optional(),

@@ -159,6 +159,7 @@ export type Door = {
   cut(device: DeviceId): void
   phoneLine(chat: ChatName): PhoneLine
   phoneStart(): PhoneStart
+  phoneMutes(read: (device: DeviceId) => readonly string[] | undefined): () => void
   paired(phones: number): void
   onEnd(then: (why: DoorEnd) => string | void | Promise<string | void>): void
 }

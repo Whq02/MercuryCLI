@@ -1,9 +1,11 @@
 import { passedOver } from '../../../platform/errors/passedOver.js'
-import type { Door } from '../seam.ts'
+import { chatIdOf, chatNameOf, type Door } from '../seam.ts'
+import { createHash } from 'node:crypto'
 import type { pairPhones } from './pairing.ts'
 import { type Notice, subscription, webPush } from './webPush.ts'
 
 const PATH = '/phone/push'
+const RECENT_MUTE_REQUESTS = 200
 
 export function sendNotices(door: Door, { saved, authenticated }: ReturnType<typeof pairPhones>) {
   let sender: ReturnType<typeof webPush> | undefined
@@ -38,6 +40,34 @@ export function sendNotices(door: Door, { saved, authenticated }: ReturnType<typ
       return { status: 204 }
     })
   }
+  const changed = door.phoneMutes(device => saved.get().find(row => row.device === device)?.muted)
+  door.hear('set_mute', (from, { op, chat, muted }) => {
+    const phone = saved.get().find(row => row.device === from.device)
+    const name = chatNameOf(chat)
+    if (!phone || name === null || chatIdOf(name) !== chat || !door.place(name)) {
+      return from.tell({ kind: 'receipt', op, receipt: { to: 'refused', why: 'no_such_chat' } })
+    }
+    const id = createHash('sha256').update(op).digest('hex')
+    const prior = phone.muteRequests?.find(item => item.id === id)
+    if (prior && (prior.chat !== chat || prior.muted !== muted)) {
+      return from.tell({ kind: 'receipt', op, receipt: { to: 'not_delivered', words: 'This request already changed a notification setting.' } })
+    }
+    if (!prior) {
+      const ids = new Set(phone.muted)
+      if (muted) ids.add(chat)
+      else ids.delete(chat)
+      const muteRequests = [...(phone.muteRequests ?? []), { id, chat, muted }].slice(-RECENT_MUTE_REQUESTS)
+      try {
+        saved.set(saved.get().map(row => row === phone ? { ...row, muted: [...ids], muteRequests } : row))
+      } catch (error) {
+        passedOver(error)
+        return from.tell({ kind: 'receipt', op, receipt: { to: 'not_delivered', words: 'Mercury could not save the notification setting.' } })
+      }
+    }
+    from.tell({ kind: 'receipt', op, receipt: { to: 'set_mute', chat, muted } })
+    if (!prior) changed()
+  })
+
   type Pending = { device: Phone['device']; notice: Notice }
   const sending = new Map<string, { next?: Pending }>()
   async function deliver(first: Pending) {
@@ -54,7 +84,7 @@ export function sendNotices(door: Door, { saved, authenticated }: ReturnType<typ
         const { device, notice } = slot.next
         slot.next = undefined
         const phone = saved.get().find(row => row.device === device)
-        if (!phone?.push) continue
+        if (!phone?.push || phone.muted?.includes(notice.chat)) continue
         try {
           const outcome = await push().send(phone.push, notice, closing.signal)
           if (outcome === 'gone') replace(phone)
@@ -69,7 +99,7 @@ export function sendNotices(door: Door, { saved, authenticated }: ReturnType<typ
   }
   door.onAsk(({ chat, id, expires }) => {
     for (const phone of saved.get()) {
-      if (phone.push) void deliver({ device: phone.device, notice: { chat, ask: id, expires } })
+      if (phone.push && !phone.muted?.includes(chat)) void deliver({ device: phone.device, notice: { chat, ask: id, expires } })
     }
   })
 }

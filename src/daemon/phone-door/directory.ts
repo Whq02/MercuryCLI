@@ -87,6 +87,7 @@ export type DoorDirectory = {
   onChatLeft(heard: (chat: ChatName) => void): void
   chatLogs(logs: ChatLogs): void
   chatChanged(): void
+  mutesChanged(): void
   attended(phones: number): void
   look(): void
   start(): void
@@ -232,6 +233,7 @@ export function doorDirectory(needs: DirectoryNeeds): DoorDirectory {
   let revsThrough = 0
   let reserving = false
   let primed = false
+  let mutesChanged = false
   let running = false
   let attendedNow = false
   let floor: ReturnType<typeof startInterval> | null = null
@@ -418,11 +420,12 @@ export function doorDirectory(needs: DirectoryNeeds): DoorDirectory {
     const next = new Map(chats.map(chat => [chat.id, chat] as const))
     const built = JSON.stringify(soundDirectory(directoryOf(served, chats)))
     const before = sent
-    const changed = built !== body || !primed
+    const changed = built !== body || !primed || mutesChanged
     const nextRev = Math.max(Date.now(), rev + 1)
     if (changed && nextRev > revsThrough) reserveAhead()
     else if (changed) {
       if (revsThrough - nextRev < REVS_RESERVED_AHEAD / 2) reserveAhead()
+      mutesChanged = false
       body = built
       rev = nextRev
       sent = next
@@ -494,6 +497,10 @@ export function doorDirectory(needs: DirectoryNeeds): DoorDirectory {
     chatLogs(given) {
       logs = given
       if (attendedNow) lookSoon()
+    },
+    mutesChanged() {
+      mutesChanged = true
+      if (running) look()
     },
     chatChanged() {
       if (attendedNow) lookSoon()

@@ -28,6 +28,7 @@ type Phone = {
 type MachineNeeds = {
   readonly epoch: () => string
   readonly directory: () => MachineFrame
+  readonly muted: (device: DeviceId) => readonly string[] | undefined
   readonly firstDirectory: Promise<void>
   readonly attended: (phones: number) => void
 }
@@ -55,9 +56,24 @@ export function doorMachine(needs: MachineNeeds): Machine {
   const handlers = new Map<HeardKind, (from: Connection, frame: Heard) => void>()
   let directoryOut = false
 
+  const forPhone = (phone: Phone, frame: MachineFrame): MachineFrame => {
+    if (frame.kind !== 'directory' || phone.paired === null) return frame
+    const ids = needs.muted(phone.paired)
+    if (!ids?.length) return frame
+    const muted = new Set(ids)
+    const profiles = frame.directory.profiles.map(profile => ({
+      ...profile,
+      folders: profile.folders.map(folder => ({
+        ...folder,
+        chats: folder.chats.map(chat => muted.has(chat.id) ? { ...chat, muted: true } : chat),
+      })),
+    }))
+    return { kind: 'directory', directory: { ...frame.directory, profiles } }
+  }
+
   const direct = (phone: Phone): void => {
     phone.directed = true
-    tell(phone, needs.directory())
+    tell(phone, forPhone(phone, needs.directory()))
   }
 
   void needs.firstDirectory.then(() => {
@@ -118,7 +134,9 @@ export function doorMachine(needs: MachineNeeds): Machine {
         },
       }
     }
-    tell(phone, { kind: 'welcome', wire: WIRE, epoch: needs.epoch() })
+    const archive = handlers.has('archive')
+    const mute = handlers.has('set_mute') && phone.paired !== null
+    tell(phone, { kind: 'welcome', wire: WIRE, epoch: needs.epoch(), ...(archive || mute ? { features: { archive, mute } } : {}) })
     if (directoryOut) direct(phone)
   }
 
@@ -181,7 +199,9 @@ export function doorMachine(needs: MachineNeeds): Machine {
     tellEveryPhone(frame) {
       const data = JSON.stringify(frame)
       for (const phone of phones) {
-        if (phone.greeted !== null && phone.directed && phone.socket.readyState === phone.socket.OPEN) phone.socket.send(data)
+        if (phone.greeted === null || !phone.directed || phone.socket.readyState !== phone.socket.OPEN) continue
+        const personal = forPhone(phone, frame)
+        phone.socket.send(personal === frame ? data : JSON.stringify(personal))
       }
     },
     cut(device) {

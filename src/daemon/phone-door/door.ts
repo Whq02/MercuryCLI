@@ -13,7 +13,7 @@ import { type Revs, SET_UP_PAGE } from './record.ts'
 import { DOOR_PATH, doorRequests } from './requests.ts'
 import type { ChatLogs, ChatName, Door, DoorEnd, DoorPart, IdentifyForwarder, OperatorAct, PhoneLine, PhoneStart, ServedProfile } from './seam.ts'
 import type { Login } from './wire/directory.ts'
-import type { MachineId } from './wire/pairing.ts'
+import type { DeviceId, MachineId } from './wire/pairing.ts'
 
 const FRAME_CAP_BYTES = 16 * 1024 * 1024
 const END_WAIT_MS = 3000
@@ -79,7 +79,9 @@ export async function openPhoneDoor(needs: PhoneDoorNeeds): Promise<PhoneDoor> {
     machines: () => [{ id: needs.id as MachineId, name: hostname().split('.')[0] ?? 'This computer', door: DOOR_PATH }],
   })
   let firstDirectoryReady = (): void => undefined
+  let muted: ((device: DeviceId) => readonly string[] | undefined) | undefined
   const machine = doorMachine({
+    muted: device => muted?.(device),
     epoch: () => `${needs.id}.${logs?.version ?? '0'}`,
     directory: () => directory.frame(),
     firstDirectory: new Promise<void>(ready => {
@@ -133,6 +135,10 @@ export async function openPhoneDoor(needs: PhoneDoorNeeds): Promise<PhoneDoor> {
     cut: device => machine.cut(device),
     phoneLine: chat => needs.phoneLine(chat),
     phoneStart: () => needs.phoneStart(),
+    phoneMutes(read) {
+      muted = read
+      return directory.mutesChanged
+    },
     paired: phones => needs.paired(phones),
     onEnd: then => void enders.push(then),
   }
