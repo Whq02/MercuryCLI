@@ -1,5 +1,6 @@
 import { appendFileSync, chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
-import { dirname, resolve } from 'node:path'
+import { dirname, isAbsolute, resolve } from 'node:path'
+import { errorMessage } from '../../platform/errors/errors.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { posixFileModesApply } from '../../platform/host-os/files.js'
 import { publishAtomicSync, renameWithWin32RetrySync } from '../../platform/substrate/fileStore.js'
@@ -29,6 +30,17 @@ export function ensureDaemonHomeDir(dir: string): void {
     chmodSync(dir, DAEMON_DIR_MODE)
   } catch (error) {
     passedOver(error)
+  }
+}
+
+export function standInDaemonHome(dir: string): string | null {
+  if (!isAbsolute(dir)) return `its own folder ${dir} is named from the folder it was started in`
+  try {
+    ensureDaemonHomeDir(dir)
+    process.chdir(dir)
+    return null
+  } catch (error) {
+    return `its own folder ${dir} could not be entered (${errorMessage(error)})`
   }
 }
 

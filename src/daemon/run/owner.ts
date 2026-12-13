@@ -9,10 +9,11 @@ import {
 } from '../concourse-workers/concourseWorkers.js'
 import type { ConcourseWorkerRecordV1 } from '../concourse-workers/record.js'
 import { parkingThisRunner } from '../concourse-workers/park.js'
-import { heldByAWindow, heldByThatWindow, openWindows, recordedWindow, sessionRunsWork, type WorkNow, workOfASessionNow } from '../concourse-workers/windowHold.js'
+import { aWindowIsOn, heldByAWindow, heldByThatWindow, openWindows, recordedWindow, sessionRunsWork, type WorkNow, workOfASessionNow } from '../concourse-workers/windowHold.js'
 import { readDaemonState, writeDaemonState } from '../control/controlSocket.js'
 import { armOwnerPipe, getProcessStartTokenAsync, isProcessAlive, parseOwnerFd, startOwnerWatch } from '../control/ownerWatch.js'
 import { decideSessionlessExit } from '../control/sessionlessExit.js'
+import { retireWarmRunnersWhere } from '../runner-link/warmRunner.js'
 import { SESSION_VERBS } from '../runner-wire/sessionVerbs.js'
 import { holderLeftAskCause, retireWorkerAsks } from '../session-seat/permissionAsks.js'
 import type { DaemonRunState } from './state.js'
@@ -120,6 +121,8 @@ function aWindowWent(state: DaemonRunState, needs: OwnerNeeds, gone: number | un
   const standing = goings.get(gone)
   if (standing !== undefined) return standing
   const left = recordedWindow(gone)
+  const windows = openWindows(gone)
+  retireWarmRunnersWhere(workspace => (left === undefined || aWindowIsOn(workspace, [left])) && !aWindowIsOn(workspace, windows), 'no window is open on its folder', { roster: () => state.roster ?? undefined })
   const going = settleAfterAWindow(state, needs, gone, rec => heldByThatWindow(rec, left), signal, by, WINDOW_CLOSED).finally(() => goings.delete(gone))
   goings.set(gone, going)
   return going

@@ -67,7 +67,7 @@ export class SpawnPart {
       startedAt: Date.now(),
       cliVersion: currentVersion(),
       via: 'runner',
-      ...(start !== undefined ? { cwd: start.cwd } : spec.cwd !== undefined ? { cwd: spec.cwd } : {}),
+      cwd: start?.cwd ?? spec.cwd,
       ...(start?.worktree !== undefined ? { worktree: start.worktree } : {}),
     }
     this.handles.set(short, { entry, done: Promise.resolve(), longLived: ll })
@@ -97,7 +97,7 @@ export class SpawnPart {
       recordSpawn({
         kind: 'long-lived-refused',
         id: ll.spec.agentId,
-        cwd: ll.spec.cwd ?? '',
+        cwd: ll.spec.cwd,
         reason: cwdGate.reason,
         role: ll.spec.role,
       })
