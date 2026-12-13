@@ -341,7 +341,7 @@ export const SESSION_VERBS = {
     runner: { name: 'session/quiesce', from: 'host', kind: 'request', scope: 'session', deadlineMs: 10_000, params: k => k.z.object({ action: k.z.enum(['prepare', 'commit', 'cancel']), token: k.z.string() }), result: k => k.z.object({ token: k.z.string(), phase: k.z.string() }) },
   },
   leave: {
-    runner: { name: 'session/leave', from: 'host', kind: 'request', scope: 'none', deadlineMs: null, params: k => k.empty(), result: k => k.z.object({ ledger: k.z.enum(['closed', 'absent']) }) },
+    runner: { name: 'session/leave', from: 'host', kind: 'request', scope: 'none', deadlineMs: null, params: k => k.empty(), result: k => k.z.object({ ledger: k.z.enum(['closed', 'absent']), note: k.z.enum(['stored', 'skipped', 'none']).optional() }) },
   },
   sendWords: {
     connector: 'sendWords',

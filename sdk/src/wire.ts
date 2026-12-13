@@ -1249,6 +1249,7 @@ export interface MethodResults {
 }
   "session/leave": {
   ledger: 'closed' | 'absent'
+  note?: 'stored' | 'skipped' | 'none'
 }
   "queue/add": {
   accepted: true
@@ -2369,6 +2370,14 @@ export const METHODS: Record<MethodName, MethodSchema> = {
           "enum": [
             "closed",
             "absent"
+          ]
+        },
+        "note": {
+          "type": "string",
+          "enum": [
+            "stored",
+            "skipped",
+            "none"
           ]
         }
       },
