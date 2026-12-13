@@ -1,8 +1,8 @@
 # Run work on a machine you rent or own: `mercury cloud`
 
-<!-- answers: Run a command, CI shards or a Mercury agent on a Linux machine you rent or own with `mercury cloud`, keep model keys and sign-ins on this computer, cap the spend, follow, reattach and stop a runner, and take its commits back; or open the `/cloud` panel in a session, attach a Modal or Vast.ai key there, and grant the session runs of the project's CI. -->
+`mercury cloud` runs CI or an agent on Linux. In `/cloud`, give a chat a
+CI budget per provider or approve a fixed number of runs.
 
-`mercury cloud` sends work to a Linux machine and brings the result back.
 `mercury cloud ci` runs a command there, and can start it several times in
 parallel as shards. `mercury cloud agent` runs a Mercury agent there whose model
 calls are made by this computer, so no key and no sign-in reaches the other
@@ -18,8 +18,9 @@ mercury cloud attach <runner>
 mercury cloud down <runner>
 ```
 
-In a Mercury session, `/cloud` opens a panel for all of it; see
-[The panel](#the-panel-cloud).
+In a chat, open [the `/cloud` panel](#the-panel-cloud) and choose **CI**.
+Use **Let the agent handle it** for a budget on Vast.ai or Modal. Choose
+**Manual setup** for one command on one target, including a computer you own.
 
 ## Turn it on
 
@@ -340,13 +341,17 @@ conversation. The other
 vendors' keys in `/llmhost` rent machines that serve models; to run on one of
 their machines, add it under `MY COMPUTERS`.
 
-**CI → Let the agent handle it.** Choose Vast.ai or Modal, attach its key if
-needed, enter one total in USD and confirm. This turns runners on in `ask`
-mode if they were off. The agent in this chat can now choose commands and
-start this project's CI without asking again. The machine gets the current
-commit and tracked changes. The provider key stays with this window.
+**CI → Let the agent handle it.** With no budget yet, this is the first
+choice. Choose Vast.ai or Modal, attach its key if needed, enter one total
+in USD and confirm. If runners were off, this turns them on in `ask` mode.
+The agent in this chat can now choose commands and start this project's CI
+without asking again. The runner gets the current commit and tracked
+changes. The provider key stays with this window.
 
-The chat gets the provider, the amount left and the two commands. For example:
+The chat gets the provider, the amount left and two commands to run in
+its own shell, not in a separate terminal. `status` shows the chat's
+budgets. `run` starts CI against the budget for `--target vast` or
+`--target modal`. For example:
 
 ```sh
 mercury cloud ci status
@@ -358,8 +363,9 @@ mercury cloud ci run --target vast --max-seconds 1800 --max-network-usd 0.50 -- 
 the sandbox lifetime, so a separate `--cap-usd` is optional.
 
 Choose **CI** again to see the total, spent, reserved and left for each
-provider. Each has its own budget. A start reserves the full price for its
-time limit plus the network limit on a Vast.ai machine with priced traffic.
+provider. **Add a provider** gives the other provider a separate budget.
+A start reserves the full price for its time limit, plus the network limit
+on Vast.ai when traffic is priced.
 If that would leave less than zero, Mercury rents nothing. For example, a
 $0.50/hour machine for one hour with a $0.50 network limit needs $1 left.
 
@@ -373,10 +379,10 @@ $0.50/hour machine for one hour with a $0.50 network limit needs $1 left.
 - A missing stop or unknown lifetime keeps the reservation. A detached run
   stays reserved. Check **RUNNERS** to stop or clear one.
 
-**Change budget** changes the total without resetting spend. **Take it back**
-ends that budget's runs and prevents new ones under it. Closing the window
-also ends its budgets. A manual grant, another provider's budget and starts
-allowed by `auto` are independent.
+**Change budget** sets a new total without resetting spend or reservations.
+**Take it back** ends that budget's runs and prevents new ones under it.
+Closing the window also ends its budgets. A manual grant, another provider's
+budget and starts allowed by `auto` are independent.
 
 **CI → Manual setup.** Choose this to give the session a specific command,
 machine and number of starts instead:
@@ -415,11 +421,13 @@ failing tests with their last lines, and the path of the full log. The log
 itself stays out of the conversation.
 
 Both kinds of grant are held by the Mercury window you gave them in and end
-with it. Only your keypress in `/cloud` makes or changes one; choose CI again to change the
-machine, the bound or the count, or to take the grant back. The grant belongs to the daemon
-hosting that session. When the daemon ends or is replaced, the grant ends
-with it. On Windows the window checks the identity of the service answering
-the connection each time the session uses a grant.
+with it. Only your keypress in `/cloud` makes or changes one. Return to
+**CI → Manual setup** to change the target, limits or count, or to take a
+manual grant back. **Take the grant back** stops new starts but leaves a
+manual run in progress. Stop it under **RUNNERS**. Both kinds of grant end
+when the daemon hosting that session ends or is replaced. On Windows the
+window checks the identity of the service answering the connection each
+time the session uses a grant.
 
 On macOS and Linux, the window also checks which command started the daemon.
 It can grant access to a daemon it started itself or one with no Mercury
@@ -430,8 +438,8 @@ own daemon, then choose CI again. A window started with
 `MERCURY_TERMINAL_TITLE=0` appears as a command in the process list, so only
 that window can make a grant for the daemon it started.
 
-Under Manual setup, each start the session attempts uses one of its runs, a
-start that fails included. A run that is not covered says why:
+Under Manual setup, a start that fails uses a run. A request refused before
+the start uses none. A run that is not covered says why:
 
 | It says | What to do |
 |---|---|
