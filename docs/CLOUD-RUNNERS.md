@@ -379,16 +379,21 @@ itself stays out of the conversation.
 
 The grant is held by the Mercury window you gave it in and ends with it. Only
 your keypress in `/cloud` makes or changes one; choose CI again to change the
-machine, the bound or the count, or to take the grant back. The window binds
-the grant to the daemon that hosts the session at that moment: a daemon the
-window started itself, or one with no Mercury command above it in the system's
-list of processes other than a Mercury window. When that daemon runs under
-another Mercury command (a `mercury run`, a session's runner, a command a
-session started), nothing is granted: stop it from a terminal of your own with
-`mercury daemon stop`, send the session a prompt so the window starts its own
-daemon, then choose CI again. A window started with `MERCURY_TERMINAL_TITLE=0`
-shows in that list as a command, so a daemon it started is bound by that window
-alone. When the daemon ends or is replaced, the grant ends with it. Each start
+machine, the bound or the count, or to take the grant back. The grant belongs to the daemon
+hosting that session. When the daemon ends or is replaced, the grant ends
+with it. On Windows the window checks the identity of the service answering
+the connection each time the session uses a grant.
+
+On macOS and Linux, the window also checks which command started the daemon.
+It can grant access to a daemon it started itself or one with no Mercury
+command above it in the process list other than a Mercury window. If another
+Mercury command started it, use a terminal of your own to run
+`mercury daemon stop`, send the session a prompt so the window starts its
+own daemon, then choose CI again. A window started with
+`MERCURY_TERMINAL_TITLE=0` appears as a command in the process list, so only
+that window can make a grant for the daemon it started.
+
+Each start
 the session attempts uses one of its runs, a start that fails included. A run
 that is not covered says why:
 
