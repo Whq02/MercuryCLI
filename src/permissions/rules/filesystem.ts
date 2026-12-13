@@ -9,7 +9,7 @@ import { permissionRuleValueFromString } from './permissionRuleParser.js'
 import { expandRuleBraces } from './ruleBraces.js'
 import { getMercuryHome } from '../../platform/environment/envUtils.js'
 import { firstProfileHome } from '../../platform/profiles/profiles.js'
-import { getPathsForPermissionCheck } from '../../platform/files/fsOperations.js'
+import { getPathsForPermissionCheck, withEachPathResolvedOnce } from '../../platform/files/fsOperations.js'
 import { getMercuryTempDir } from '../../platform/files/mercuryTempDir.js'
 import {
   expandPath,
@@ -1071,6 +1071,14 @@ export function checkReadPermissionForTool(
   input: Record<string, unknown> | undefined,
   context: ToolPermissionContext,
 ): PermissionDecision {
+  return withEachPathResolvedOnce<PermissionDecision>(() => readRuleDecision(tool, input, context))
+}
+
+function readRuleDecision(
+  tool: ToolLike,
+  input: Record<string, unknown> | undefined,
+  context: ToolPermissionContext,
+): PermissionDecision {
   const path = tool.getPath?.(input)
   if (path === undefined) {
     return ask(`Permission to use ${tool.name} has not been granted.`, { type: 'other', reason: 'no path accessor' })
@@ -1184,11 +1192,13 @@ export function checkWritePermissionForTool(
   context: ToolPermissionContext,
   precomputedPathsToCheck?: readonly string[],
 ): PermissionDecision {
-  const decision = writeRuleDecision(tool, input, context, precomputedPathsToCheck)
-  if (decision.behavior === 'deny') return decision
-  const path = tool.getPath?.(input)
-  if (path === undefined || (isRemotePath(path) && REMOTE_FILE_TOOLS.has(tool.name))) return decision
-  return leaseDenialForWrite([...new Set([path, ...(precomputedPathsToCheck ?? []), ...getPathsForPermissionCheck(path, getCwd())])]) ?? decision
+  return withEachPathResolvedOnce<PermissionDecision>(() => {
+    const decision = writeRuleDecision(tool, input, context, precomputedPathsToCheck)
+    if (decision.behavior === 'deny') return decision
+    const path = tool.getPath?.(input)
+    if (path === undefined || (isRemotePath(path) && REMOTE_FILE_TOOLS.has(tool.name))) return decision
+    return leaseDenialForWrite([...new Set([path, ...(precomputedPathsToCheck ?? []), ...getPathsForPermissionCheck(path, getCwd())])]) ?? decision
+  })
 }
 
 function writeRuleDecision(

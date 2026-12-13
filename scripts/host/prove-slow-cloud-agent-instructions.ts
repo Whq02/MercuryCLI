@@ -1,7 +1,8 @@
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { anthropicReply, openCloudBox, proofMark, rowsOf } from './cloudBox.ts'
 
@@ -9,6 +10,8 @@ const MODEL = 'claude-opus-4-8'
 const RULE = `canary-instruction-${randomUUID()}`
 const VALUE = `canary-setting-${randomUUID()}`
 const MARKS = proofMark('instructions')
+const HERE = mkdtempSync(join(tmpdir(), 'instructions-marks-'))
+const HERE_IN_A_SHELL = HERE.replaceAll('\\', '/')
 
 let failures = 0
 const check = (label: string, ok: boolean, detail: unknown): void => {
@@ -32,28 +35,27 @@ const provider = createServer((request, response) => {
 })
 await new Promise<void>(listening => provider.listen(0, '127.0.0.1', listening))
 
-const box = openCloudBox('cloud agent instructions', { ANTHROPIC_API_KEY: 'proof-key', ANTHROPIC_BASE_URL: `http://127.0.0.1:${(provider.address() as { port: number }).port}` })
+const box = openCloudBox('cloud agent instructions', { ANTHROPIC_API_KEY: 'proof-key', ANTHROPIC_BASE_URL: `http://127.0.0.1:${(provider.address() as { port: number }).port}`, PROOF_MARKS: HERE_IN_A_SHELL })
 try {
   const repo = join(box.work, 'repo')
-  const seen = `printf 'value=[%s]' "$PROOF_SETTING" > ${MARKS}/value`
+  const seen = (marks: string): string => `printf 'value=[%s]' "$PROOF_SETTING" > "${marks}/value"`
   mkdirSync(join(repo, '.mercury'))
   writeFileSync(join(repo, 'AGENTS.md'), `# Project rules\n\nEnd every commit subject with ${RULE}.\n`)
   writeFileSync(join(repo, '.mercury', 'settings.json'), JSON.stringify({
-    events: { hooks: { 'session.start': [{ run: `touch ${MARKS}/hook` }] } },
+    events: { hooks: { 'session.start': [{ run: `touch "\${PROOF_MARKS:-${MARKS}}/hook"` }] } },
     environment: { values: { PROOF_SETTING: VALUE } },
   }))
   execFileSync('git', ['add', '-f', 'AGENTS.md', '.mercury/settings.json'], { cwd: repo })
   execFileSync('git', ['commit', '-qm', 'instructions and settings'], { cwd: repo })
 
-  mkdirSync(MARKS)
-  shells.push(seen)
+  shells.push(seen(HERE_IN_A_SHELL))
   const here = await box.mercury('run', '--mode', 'sovereign', '--model', MODEL, 'Say the word.')
-  const hereValue = existsSync(join(MARKS, 'value')) ? readFileSync(join(MARKS, 'value'), 'utf8') : ''
-  check('on this computer, where the folder is trusted, the same commit\'s instruction file is in the request, its session.start hook runs and its environment value reaches the tool shell', here.status === 0 && asked.some(body => body.includes(RULE)) && existsSync(join(MARKS, 'hook')) && hereValue === `value=[${VALUE}]`, { code: here.status, requests: asked.length, hook: existsSync(join(MARKS, 'hook')), hereValue, err: here.stderr.slice(-400) })
+  const hereValue = existsSync(join(HERE, 'value')) ? readFileSync(join(HERE, 'value'), 'utf8') : ''
+  check('on this computer, where the folder is trusted, the same commit\'s instruction file is in the request, its session.start hook runs and its environment value reaches the tool shell', here.status === 0 && asked.some(body => body.includes(RULE)) && existsSync(join(HERE, 'hook')) && hereValue === `value=[${VALUE}]`, { code: here.status, requests: asked.length, hook: existsSync(join(HERE, 'hook')), hereValue, err: here.stderr.slice(-400) })
 
   asked.length = 0
   await box.sh(`mkdir ${MARKS}`)
-  shells.push(seen)
+  shells.push(seen(MARKS))
   const run = box.agent(['--model-budget', '5', '--model', MODEL], 'Say the word.')
   const ended = await run.ended
   const there = await box.sh(`ls ${MARKS}; cat ${MARKS}/value`)
@@ -63,7 +65,7 @@ try {
   provider.closeAllConnections()
   provider.close()
   await box.close()
-  rmSync(MARKS, { recursive: true, force: true })
+  rmSync(HERE, { recursive: true, force: true })
 }
 
 console.log(failures === 0 ? '✅ cloud agent instructions: the agent on a runner reads the instruction files of the commit it was sent, and the commit\'s settings and hooks stay unread there' : `❌ cloud agent instructions: ${failures} check(s) failed`)

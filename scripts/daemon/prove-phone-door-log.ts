@@ -41,8 +41,7 @@ import { machineFrame, type MachineFrame, phoneFrame } from '../../src/daemon/ph
 import type { DeviceId } from '../../src/daemon/phone-door/wire/pairing.ts'
 import { faultText, readJson } from '../../src/daemon/phone-door/wire/shape.ts'
 import { SESSION_VERBS } from '../../src/daemon/runner-wire/sessionVerbs.ts'
-import { runnerArmsOf } from '../../src/daemon/runner/runnerArms.ts'
-import type { RunnerPorts } from '../../src/daemon/runner/runnerPorts.ts'
+import { interruptArm, type InterruptPorts } from '../../src/daemon/runner/interruptArm.ts'
 import { clientPresenceLooksAgain, clientPresenceVerdict, noteClientPresence } from '../../src/daemon/control/clientPresence.ts'
 import { answerPermissionAsk, holdCloudSeatAsk, holdWorkerAsk } from '../../src/daemon/session-seat/permissionAsks.ts'
 import { seatOf } from '../../src/daemon/session-seat/state.ts'
@@ -984,7 +983,7 @@ try {
 
   const atWork = new AbortController()
   const runner = { live: { inFlightAbort: atWork as AbortController | null, currentTurnId: null as string | null }, holdsReleased: 0 }
-  const runnerStop = runnerArmsOf({ live: runner.live, driver: { releaseHold: () => void (runner.holdsReleased += 1) }, interruptOutcomes: new Map<string, boolean>(), isConcourseWorker: true } as unknown as RunnerPorts)[SESSION_VERBS.interrupt.runner.name]
+  const runnerStop = interruptArm({ live: runner.live, driver: { releaseHold: () => void (runner.holdsReleased += 1) }, interruptOutcomes: new Map<string, boolean>(), isConcourseWorker: true } as unknown as InterruptPorts)
   const stop = (params: { turn_id?: string; op_id?: string }): ReturnType<typeof runnerStop> => runnerStop(params, { id: 0 }, new AbortController().signal)
   const beforeItsId = await stop({ turn_id: T1, op_id: 'stale-1' })
   const afterEarly = { aborted: atWork.signal.aborted, holdsReleased: runner.holdsReleased }
@@ -1928,6 +1927,14 @@ try {
     'a file of kept facts with nothing of the door’s in it is kept aside as it stood, and the daemon says once that the time the door was first on is lost and every chat counts what it holds now as read',
     noise.aside.length === 1 && noise.asideHolds[0] === 'what no door wrote' && !Number.isNaN(Date.parse(noise.found.since)) && noise.foundNext.since === noise.found.since && noise.lines.length === 1 && noise.lines[0]!.includes('counts what it holds now as read'),
     j({ aside: noise.aside, since: noise.found.since, next: noise.foundNext.since, lines: noise.lines }),
+  )
+  const NTFS_CHAT = '1.00000010-0000-4000-8000-000000000000' as ChatId
+  const readOnNtfs = { size: 2048, ino: 2 ** 60 + 2 ** 12, mtime: 1765584000000.25, journal: 0, before: 0, first: null, last: null }
+  const onNtfs = saidOf(j({ since: WHEN_FIRST_ON, chats: { [NTFS_CHAT]: { version: '3', mark: 2, seen: null, head: 2, unread: 0, read: readOnNtfs } } }), join(scratch, 'ntfs-door'))
+  check(
+    'what a keeper kept of how far a chat’s transcript was read is kept for the next keeper also when the transcript’s file id is beyond the whole numbers a double holds exactly, as Windows numbers most files: the next keeper need not read that transcript again',
+    j(onNtfs.found.of(NTFS_CHAT)?.read) === j(readOnNtfs) && onNtfs.aside.length === 0,
+    j({ read: onNtfs.found.of(NTFS_CHAT)?.read ?? null, aside: onNtfs.aside }),
   )
 } finally {
   removeScratch(scratch)

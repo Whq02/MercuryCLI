@@ -1,5 +1,5 @@
 import { claimSession } from './claimSession.js'
-import { hostCutWords } from './hostCut.js'
+import { interruptArm } from './interruptArm.js'
 import { answerSessionFacts } from './sessionFactsArm.js'
 import { mcpAction, mcpTools, reloadSessionExtensions, setSessionKit } from './mcpArms.js'
 import { popById, holdQueuedWordsForTurnEnd } from './messageQueueManager.js'
@@ -34,34 +34,16 @@ import type { RunnerArms } from './runnerMethods.js'
 import { SESSION_VERBS } from '../runner-wire/sessionVerbs.js'
 import { startTimeout } from '../../platform/async/timers.js'
 
-const INTERRUPT_DEDUPE_CAP = 200
-
 const SEAT_VERB_AT = (held: boolean): 'now' | 'turn_end' => (held ? 'turn_end' : 'now')
 
 export function runnerArmsOf(ports: RunnerPorts): RunnerArms {
-  const { acceptInputRow, applySeatEffort, applySeatModel, asks, canUseTool, driver, enqueueRow, getAppState, getReadFileCache, interruptOutcomes, io, isConcourseWorker, isLocalShellTask, killTask, landSpawnSwitch, live, liveScope, messages, options, quiescence, relaunchContext, requestShellBackground, setAppState } = ports
+  const { acceptInputRow, applySeatEffort, applySeatModel, asks, canUseTool, enqueueRow, getAppState, getReadFileCache, io, landSpawnSwitch, live, liveScope, messages, options, quiescence, relaunchContext, requestShellBackground, setAppState } = ports
   return {
     [SESSION_VERBS.projectQuery.runner.name]: async params => {
       const { projectQuery } = await import('./projectQuery.js')
       return projectQuery(params, getAppState().toolPermissionContext)
     },
-    [SESSION_VERBS.interrupt.runner.name]: params => {
-      if (params.op_id !== undefined && interruptOutcomes.has(params.op_id)) return { interrupted: interruptOutcomes.get(params.op_id)! }
-      if (params.turn_id !== undefined && params.turn_id !== live.currentTurnId) return { interrupted: false }
-      const interrupted = live.inFlightAbort !== null
-      if (params.op_id !== undefined) {
-        interruptOutcomes.set(params.op_id, interrupted)
-        if (interruptOutcomes.size > INTERRUPT_DEDUPE_CAP) interruptOutcomes.delete(interruptOutcomes.keys().next().value!)
-      }
-      live.inFlightAbort?.abort(hostCutWords(isConcourseWorker))
-      driver.releaseHold()
-      if (params.hard === true) {
-        for (const task of Object.values(getAppState().tasks)) {
-          if (isLocalShellTask(task) && task.status === 'running') void killTask(task.id, setAppState)
-        }
-      }
-      return { interrupted }
-    },
+    [SESSION_VERBS.interrupt.runner.name]: interruptArm(ports),
     [SESSION_VERBS.sendWords.runner.name]: params => acceptInputRow(params),
     [SESSION_VERBS.withdrawSend.runner.name]: params => {
       const popped = popById(params.id)

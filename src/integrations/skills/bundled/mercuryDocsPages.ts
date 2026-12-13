@@ -3,8 +3,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { gitArgs } from '../../../platform/git/spawnArgs.js'
-
-export const isPackedDocPage = (path: string): boolean => path === 'README.md' || /^docs\/[^/]+\.md$/.test(path)
+import { isPackedDocPage } from './packedDocPage.js'
 
 function trackedDocs(root: string): Set<string> | undefined {
   if (!existsSync(join(root, '.git'))) return undefined

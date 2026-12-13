@@ -37,6 +37,7 @@ type Answer = { status: number; text: string; frames: Row[] }
 
 type CloudBox = {
   readonly work: string
+  readonly env: Readonly<Record<string, string | undefined>>
   readonly container: string
   mercury(...args: string[]): Promise<Ran>
   mercuryIn(cwd: string, ...args: string[]): Promise<Ran>
@@ -199,6 +200,7 @@ export function openCloudBox(label: string, providers: Record<string, string>, s
   }
   return {
     work,
+    env,
     container: remote === null ? box : '',
     close,
     mercury: (...args) => ran(node, [dist, ...args], { cwd: repo, env }, ''),

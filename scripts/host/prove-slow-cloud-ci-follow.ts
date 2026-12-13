@@ -1,7 +1,6 @@
 import { spawn } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { connect, createServer, type Socket } from 'node:net'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { builtDist } from '../lib/builtProduct.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
@@ -18,7 +17,7 @@ const check = (label: string, ok: boolean, detail: unknown): void => {
 }
 
 const box = openCloudBox('cloud ci follow', {})
-const config = join(box.work, 'config'), home = join(box.work, 'home'), repo = join(box.work, 'repo')
+const config = join(box.work, 'config'), repo = join(box.work, 'repo')
 const machine = (JSON.parse(readFileSync(join(config, 'host', 'boxes', 'proof.json'), 'utf8')) as { target: { host: string; port: number; user: string; key: string } }).target
 
 let doorOpen = true
@@ -54,7 +53,7 @@ done | sort -u | while read -r session; do kill -KILL "$session" 2>/dev/null || 
 const mercury = (args: string[], env: Record<string, string> = {}): Run => {
   const rows: Row[] = []
   let pending = '', said = ''
-  const child = spawn(nodeBinPath(), [builtDist(), ...args], { cwd: repo, stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: process.env.PATH, HOME: home, USERPROFILE: home, TMPDIR: tmpdir(), MERCURY_CONFIG_DIR: config, MERCURY_CREDENTIAL_STORE: 'file', MERCURY_LOCAL_PROBE_TARGETS: 'none', BROWSER: '/usr/bin/true', TERM: 'dumb', MERCURY_RECONNECT_SCALE: '0.02', ...env } })
+  const child = spawn(nodeBinPath(), [builtDist(), ...args], { cwd: repo, stdio: ['ignore', 'pipe', 'pipe'], env: { ...box.env, MERCURY_RECONNECT_SCALE: '0.02', ...env } })
   const take = (line: string): void => {
     if (line.startsWith('{')) rows.push(JSON.parse(line) as Row)
     else said += line + '\n'

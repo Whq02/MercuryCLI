@@ -224,7 +224,27 @@ function resolveDeepestExistingAncestorSync(fsImpl: FsOperations, absolutePath: 
 
 const MAX_SYMLINK_HOPS = 40
 
+let resolvedInDecision: Map<string, readonly string[]> | null = null
+
+export function withEachPathResolvedOnce<T>(decide: () => T & (T extends PromiseLike<unknown> ? never : unknown)): T {
+  if (resolvedInDecision !== null) return decide()
+  resolvedInDecision = new Map()
+  try {
+    return decide()
+  } finally {
+    resolvedInDecision = null
+  }
+}
+
 export function getPathsForPermissionCheck(inputPath: string, baseDir?: string): string[] {
+  if (resolvedInDecision === null) return pathsForPermissionCheck(inputPath, baseDir)
+  const key = `${baseDir ?? ''}\0${inputPath}`
+  const known = resolvedInDecision.get(key) ?? pathsForPermissionCheck(inputPath, baseDir)
+  resolvedInDecision.set(key, known)
+  return [...known]
+}
+
+function pathsForPermissionCheck(inputPath: string, baseDir: string | undefined): string[] {
   const fsImpl = getFsImplementation()
   let start = inputPath
   if (inputPath === '~') start = homedir().normalize('NFC')

@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, posix } from 'node:path'
-import { isPackedDocPage } from '../../src/integrations/skills/bundled/mercuryDocsPages.ts'
+import { isPackedDocPage } from '../../src/integrations/skills/bundled/packedDocPage.ts'
 import { runGit, type GitResult } from './git.ts'
 
 type DistProvenance =

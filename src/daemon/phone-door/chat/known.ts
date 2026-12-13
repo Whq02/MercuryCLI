@@ -38,6 +38,7 @@ type Kept = { readonly since: string | null; readonly chats: ReadonlyMap<string,
 type Fields<T> = Partial<Record<keyof T, unknown>> | null
 
 const count = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0
+const fileId = (value: unknown): value is number => Number.isInteger(value) && (value as number) >= 0
 
 function placeOf(value: unknown): ReplyPlace | null | undefined {
   if (value === null) return null
@@ -62,7 +63,7 @@ function lastOf(value: unknown): LastPlace | null | undefined {
 
 function readThroughOf(value: unknown): ReadThrough | null {
   const read = value as Fields<ReadThrough>
-  if (typeof read !== 'object' || read === null || !count(read.size) || !count(read.ino) || typeof read.mtime !== 'number' || !count(read.journal) || !count(read.before)) return null
+  if (typeof read !== 'object' || read === null || !count(read.size) || !fileId(read.ino) || typeof read.mtime !== 'number' || !count(read.journal) || !count(read.before)) return null
   if (read.first !== null && typeof read.first !== 'string') return null
   const last = lastOf(read.last)
   return last === undefined ? null : { size: read.size, ino: read.ino, mtime: read.mtime, journal: read.journal, before: read.before, first: read.first, last }
