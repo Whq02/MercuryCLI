@@ -116,6 +116,8 @@ export const receipt = variants('to', {
     ),
   },
   answer: { taken: flag },
+  archive: { chat: id<ChatId>() },
+  set_mute: { chat: id<ChatId>(), muted: flag },
   set_model: {
     result: foreign<ResultOf<'session/set_model'>>(
       'the answer to session/set_model',

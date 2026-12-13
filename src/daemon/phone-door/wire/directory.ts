@@ -197,6 +197,7 @@ const chat = record({
   last: orNull(lastLine),
   head: count,
   unread: count,
+  muted: maybe(flag),
   crew: listOf(crewmate),
 })
 

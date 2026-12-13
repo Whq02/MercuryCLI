@@ -1,7 +1,7 @@
 import { type ChatId, directory, type FolderId, type ProfileId } from './directory.ts'
 import type { DeviceId } from './pairing.ts'
 import { type AskId, entry, partialRow, permissionAnswer, receipt, sentPrompt } from './session.ts'
-import { count, id, type Infer, instant, maybe, record, text, variants } from './shape.ts'
+import { count, flag, id, type Infer, instant, maybe, record, text, variants } from './shape.ts'
 
 export const WIRE = 1
 
@@ -20,11 +20,17 @@ export const phoneFrame = variants('kind', {
   withdraw: { op: text, chat, id: text },
   interrupt: { op: text, chat, turn: text },
   answer: { op: text, chat, ask: id<AskId>(), answer: permissionAnswer },
+  archive: { op: text, chat },
+  set_mute: { op: text, chat, muted: flag },
   set_model: { op: text, chat, model: text },
 })
 
 export const machineFrame = variants('kind', {
-  welcome: { wire: count, epoch: text },
+  welcome: {
+    wire: count,
+    epoch: text,
+    features: maybe(record({ archive: maybe(flag), mute: maybe(flag) })),
+  },
   directory: { directory },
   pong: { n: count, at: instant },
   watching: { chat, head: count, first: maybe(count), within: maybe(within) },
