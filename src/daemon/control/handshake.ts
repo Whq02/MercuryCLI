@@ -542,7 +542,7 @@ export function handoverInFlightFor(pid: number | null): boolean {
 export async function handoverDaemonVersion(
   v: DaemonHandshakeVerdict,
   heal: { state: HealState; live: number },
-  opts: { runtime?: () => import('./handover.js').DeployedRuntimeV1 | null; spawn?: (script: string, dir: string, env: Record<string, string | undefined>, ownerPipe: boolean, persist: boolean, node?: string | null) => number | undefined } = {},
+  opts: { runtime?: () => import('./handover.js').DeployedRuntimeV1 | null; spawn?: (script: string, dir: string, env: Record<string, string | undefined>, ownerPipe: boolean, node?: string | null) => number | undefined } = {},
 ): Promise<string | null> {
   const d = v.daemon
   if (d === null || d.pid === null) return null
@@ -567,11 +567,11 @@ export async function handoverDaemonVersion(
   }
   const spawn =
     opts.spawn ??
-    (async (script: string, projectDir: string, extraEnv: Record<string, string | undefined>, ownerPipe: boolean, persist: boolean, node?: string | null) => {
+    (async (script: string, projectDir: string, extraEnv: Record<string, string | undefined>, ownerPipe: boolean, node?: string | null) => {
       const { spawnOwnedDaemon } = await import('./ownedDaemon.js')
-      return spawnOwnedDaemon(projectDir, { label: 'daemon-handover', script, extraEnv, ownerPipe, persist, ...(node ? { node } : {}) })
+      return spawnOwnedDaemon(projectDir, { label: 'daemon-handover', script, extraEnv, ownerPipe, ...(node ? { node } : {}) })
     })
-  const pid = await spawn(runtime.script, dir, env, ownsIt, !ownsIt, runtime.node)
+  const pid = await spawn(runtime.script, dir, env, ownsIt, runtime.node)
   if (pid === undefined) return null
   handoverAsked.set(d.pid, pid)
   logForDebugging(`[daemon] handover: ${decision.why} — successor pid ${pid} from ${runtime.script}`)
@@ -669,7 +669,7 @@ export async function moveDaemonToDeployedBuild(opts: {
   by: string
   runtime?: import('./handover.js').DeployedRuntimeV1 | null
   hosted?: boolean
-  spawn?: (script: string, dir: string, env: Record<string, string | undefined>, ownerPipe: boolean, persist: boolean, node?: string | null) => number | undefined
+  spawn?: (script: string, dir: string, env: Record<string, string | undefined>, ownerPipe: boolean, node?: string | null) => number | undefined
   pollMs?: number
   tries?: number
 }): Promise<DaemonMoveReceipt> {
@@ -767,7 +767,6 @@ async function spawnSuccessorHere(dir: string, posture: DaemonPosture): Promise<
   const { spawnOwnedDaemon } = await import('./ownedDaemon.js')
   return spawnOwnedDaemon(dir, {
     label: 'daemon-restart',
-    persist: posture === 'persistent',
     ...(posture === 'persistent' ? { extraEnv: { [OWNER_PID_ENV]: undefined } } : {}),
   })
 }

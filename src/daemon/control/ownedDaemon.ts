@@ -1,36 +1,27 @@
-import { registerSyncExit } from '../../platform/processes/syncExit.js'
 import { stampAgyGeneration } from '../../platform/environment/agyRunGeneration.js'
 import { stampAgyLaunchRoots } from '../../platform/environment/agyLaunchRoots.js'
 import { daemonDir } from './controlSocket.js'
 import { nodeForBuild, resolveScriptPath } from './daemonBuild.js'
 import { spawn } from 'node:child_process'
-import { closeSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, statSync } from 'node:fs'
+import { closeSync, fstatSync, mkdirSync, openSync, readSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { renameWithWin32RetrySync } from '../../platform/substrate/durablePublish.js'
-import { registerCleanup } from '../../platform/processes/cleanupRegistry.js'
-import { pidAlive } from '../../platform/processes/pidAlive.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
-import { errorMessage, isENOENT } from '../../platform/errors/errors.js'
+import { errorMessage } from '../../platform/errors/errors.js'
 import { canonicalHomeSpelling, getMercuryHome } from '../../platform/environment/envUtils.js'
 import { hasStoredOAuthToken } from '../../models/sign-in/credentials/auth.js'
 import { subscribeSignInEpoch } from '../../models/sign-in/account-ledger/signInLedger.js'
 import { STORED_TOKEN_SCRUB_VARS } from '../../platform/processes/subprocessEnv.js'
-import { isProcessAlive, OWNER_FD_ENV, OWNER_PID_ENV } from './ownerWatch.js'
-import { stampedTerminalPid, terminalStampsOf } from '../concourse-workers/record.js'
+import { OWNER_FD_ENV, OWNER_PID_ENV } from './ownerWatch.js'
 import { flagEnv, flagPair, flagSpellings, stampFlagOnEnv } from '../../platform/substrate/flagRegistry.js'
 import { stampSpawnReceipt } from '../../platform/substrate/envStamps.js'
 import type { Socket } from 'node:net'
 import { passedOver, passedOverAs } from '../../platform/errors/passedOver.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 import { SESSION_VERBS } from '../runner-wire/sessionVerbs.js'
-import { supportsGracefulSigterm } from '../../platform/host-os/processes.js'
 
 const OWNER_PIPE_STDIO_INDEX = 3
 const ownerPipeEnds = new Set<Socket>()
-
-function shouldReapAutoStartedDaemon(persistEnv: string | undefined): boolean {
-  return persistEnv !== '1'
-}
 
 const OWNED_SPAWN_COOLDOWN_MS = 30_000
 const OWNED_SPAWN_SESSION_CAP = 5
@@ -53,113 +44,6 @@ function decideOwnedSpawn(
 }
 
 const spawnHistory = new Map<string, OwnedSpawnHistory>()
-
-function decideDaemonReap(facts: {
-  platform: NodeJS.Platform
-  gracefulAsked: boolean
-  stillAlive: boolean
-}): 'already-down' | 'signal' | 'hard-kill' | 'asked' {
-  if (!facts.stillAlive) return 'already-down'
-  if (supportsGracefulSigterm(facts.platform)) return 'signal'
-  return facts.gracefulAsked ? 'asked' : 'hard-kill'
-}
-
-async function shutdownOwnedDaemonGracefully(
-  pid: number,
-  opts?: {
-    rpc?: (timeoutMs: number) => Promise<{ reply: { ok?: unknown; op?: unknown }; stayed: readonly string[] }>
-    alive?: (pid: number) => boolean
-    waitMs?: number
-  },
-): Promise<'settled' | 'unsettled' | 'asked'> {
-  const alive = opts?.alive ?? pidAlive
-  const waitMs = opts?.waitMs ?? DAEMON_GRACEFUL_WAIT_MS
-  const rpc =
-    opts?.rpc ??
-    (async timeoutMs => {
-      const { stopEveryDaemon } = await import('./stopDaemons.js')
-      return stopEveryDaemon(timeoutMs)
-    })
-  try {
-    const { reply, stayed } = await rpc(Math.min(waitMs, 2000))
-    for (const line of stayed) console.error(`[daemon] ${line}`)
-    if (reply.ok === true && reply.op === 'shutdown') return 'asked'
-  } catch (error) {
-    passedOver(error)
-  }
-  return alive(pid) ? 'unsettled' : 'settled'
-}
-
-const DAEMON_GRACEFUL_WAIT_MS = 1_500
-
-function anotherLiveCockpitHoldsDaemon(
-  exceptPid: number,
-  workersPath: string = join(daemonDir(), 'concourse-workers.json'),
-): boolean {
-  let parsed: { workers?: Record<string, { endedAt?: number; parkedAt?: number; focusedBy?: string; attachedBy?: string; focusedAlso?: Array<{ by: string }> }> }
-  try {
-    parsed = JSON.parse(readFileSync(workersPath, 'utf8'))
-  } catch (err) {
-    if (isENOENT(err)) return false
-    logForDebugging(`[daemon] ${workersPath} could not be read (${err instanceof SyntaxError ? 'it is not valid JSON' : errorMessage(err)}), so the daemon is left running for any other window that may still use it`)
-    return true
-  }
-  for (const rec of Object.values(parsed.workers ?? {})) {
-    if (rec.endedAt !== undefined || rec.parkedAt !== undefined) continue
-    for (const by of terminalStampsOf(rec)) {
-      const pid = stampedTerminalPid(by)
-      if (pid !== undefined && pid !== exceptPid && isProcessAlive(pid)) return true
-    }
-  }
-  return false
-}
-
-const reapedPids = new Set<number>()
-function reapDaemonOnSessionExit(pid: number): void {
-  if (reapedPids.has(pid)) return
-  reapedPids.add(pid)
-  let daemonLeftAlone = true
-  let gracefulAsked = false
-  let answered = false
-  let leaving: Promise<void> | null = null
-  const reap = (): void => {
-    if (daemonLeftAlone || anotherLiveCockpitHoldsDaemon(process.pid)) return
-    const verdict = decideDaemonReap({
-      platform: process.platform,
-      gracefulAsked: gracefulAsked && answered,
-      stillAlive: pidAlive(pid),
-    })
-    if (verdict === 'already-down' || verdict === 'asked') return
-    try {
-      process.kill(pid, 'SIGTERM')
-    } catch (error) {
-      passedOver(error)
-    }
-  }
-  const leave = (): Promise<void> => {
-    leaving ??= (async () => {
-      if (!pidAlive(pid)) return
-      const { tellDaemonTheWindowLeaves } = await import('../switchboard/windowLeaves.js')
-      if ((await tellDaemonTheWindowLeaves()) === 'daemon-decides') return
-      daemonLeftAlone = false
-      if (supportsGracefulSigterm() || anotherLiveCockpitHoldsDaemon(process.pid)) return
-      gracefulAsked = true
-      const outcome = await shutdownOwnedDaemonGracefully(pid)
-      logForDebugging(`[daemon] the owned daemon (pid ${pid}) was asked to shut down: ${outcome}`)
-      answered = outcome === 'asked'
-      if (outcome === 'unsettled') reap()
-    })()
-    return leaving
-  }
-  registerCleanup(leave)
-  process.once('SIGHUP', () => void leave().then(reap))
-  registerSyncExit(reap)
-}
-
-export function adoptOwnedDaemonPid(pid: number): void {
-  if (!shouldReapAutoStartedDaemon(flagEnv('MERCURY_DAEMON_PERSIST'))) return
-  reapDaemonOnSessionExit(pid)
-}
 
 let ownedSpawnLabelThisProcess: string | null = null
 const livingSpawned = new Set<number>()
@@ -314,7 +198,6 @@ export function readDaemonLogTail(logPath: string, offset = 0): string {
 export interface SpawnOwnedDaemonOptions {
   label?: string
   extraEnv?: Record<string, string | undefined>
-  persist?: boolean
   script?: string
   node?: string
   ownerPipe?: boolean
@@ -440,9 +323,6 @@ export function spawnOwnedDaemonHandle(
     child.once('exit', () => livingSpawned.delete(pid))
     logForDebugging(`[${label}] spawnOwnedDaemon: spawned detached daemon (pid ${pid}) for ${projectDir}`)
     ownedSpawnLabelThisProcess = label
-    if (!opts?.persist && shouldReapAutoStartedDaemon(flagEnv('MERCURY_DAEMON_PERSIST'))) {
-      reapDaemonOnSessionExit(pid)
-    }
     return {
       ok: true,
       handle: {

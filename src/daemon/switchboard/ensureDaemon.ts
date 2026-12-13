@@ -194,15 +194,6 @@ function usableNow(pid: number | null): EnsureDaemonOutcome {
   return { ok: true, pid }
 }
 
-function adoptIfOurs(v: DaemonHandshakeVerdict): void {
-  const d = v.daemon
-  if (d === null || d.ownerPid !== process.pid || d.pid === null) return
-  const pid = d.pid
-  void import('../control/ownedDaemon.js')
-    .then(m => m.adoptOwnedDaemonPid(pid))
-    .catch(passedOver)
-}
-
 interface StartLockMeta {
   owner: string
   pid: number
@@ -300,7 +291,6 @@ async function awaitSpawnedUsable(
     }
     const v = await hs.handshakeDaemon({ timeoutMs: 500 })
     if (usable(hs, v)) {
-      adoptIfOurs(v)
       return usableNow(v.daemon?.pid ?? spawned.pid)
     }
     const afterProbeExit = spawned.exitNow()
@@ -336,7 +326,6 @@ async function awaitSpawnedUsable(
   }
   const finalCheck = await hs.handshakeDaemon({ timeoutMs: 500 })
   if (usable(hs, finalCheck)) {
-    adoptIfOurs(finalCheck)
     return usableNow(finalCheck.daemon?.pid ?? spawned.pid)
   }
   await stopStalledDaemon(spawned, pause)
@@ -364,7 +353,6 @@ async function awaitUsableOrGone(
     const v = await hs.handshakeDaemon({ timeoutMs: 500 })
     if (usable(hs, v)) {
       const pid = v.daemon?.pid ?? null
-      adoptIfOurs(v)
       usableNow(pid)
       return { outcome: 'usable', pid }
     }
@@ -402,7 +390,6 @@ async function awaitDeparture(
       const v = await hs.handshakeDaemon({ timeoutMs: 500 })
       if (usable(hs, v)) {
         const pid = v.daemon?.pid ?? null
-        adoptIfOurs(v)
         usableNow(pid)
         return { outcome: 'usable', pid }
       }
@@ -427,7 +414,6 @@ async function awaitSuccessor(
     const v = await hs.handshakeDaemon({ timeoutMs: 500 })
     if (usable(hs, v) && (v.daemon?.pid ?? null) !== oldPid) {
       const pid = v.daemon?.pid ?? null
-      adoptIfOurs(v)
       return usableNow(pid)
     }
     if (v.state === 'absent' && (await planeHold()).state === 'clear') return null
@@ -518,7 +504,6 @@ async function ensureOwnedDaemonInner(options: EnsureDaemonOptions, reentered: b
   }
   if (usable(hs, first)) {
     const pid = first.daemon?.pid ?? null
-    adoptIfOurs(first)
     if (first.state === 'matched') return usableNow(pid)
     const heal = await hs.healDaemonVersion(first, { by: `screen ${process.pid}` })
     if (heal.state !== 'restarting') return usableNow(pid)
@@ -591,7 +576,6 @@ async function ensureOwnedDaemonInner(options: EnsureDaemonOptions, reentered: b
         unregisterExit = registerSyncExit(cleanupLockSync)
         const recheck = await hs.handshakeDaemon({ timeoutMs: 500 })
         if (usable(hs, recheck)) {
-          adoptIfOurs(recheck)
           return usableNow(recheck.daemon?.pid ?? null)
         }
         const existingRecord = await readDaemonState()
