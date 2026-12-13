@@ -342,7 +342,13 @@ try {
     JSON.stringify({ fromTwo, fromFour, kept: kept(), asked: tailscale.asked() }),
   )
   const offersPath = join(homeOf(firstKeeper ?? 2), 'daemon', 'phone-logins.json')
-  const offersWritten = await untilAsync(async () => existsSync(offersPath), LOGINS_FOLLOW_WITHIN_MS, 25)
+  const standingOffer = join(homeOf(1), 'daemon', 'phone-logins.json')
+  const [offersWritten, stoodBy] = await Promise.all([offersPath, standingOffer].map(path => untilAsync(async () => existsSync(path), LOGINS_FOLLOW_WITHIN_MS, 25)))
+  check(
+    `profile 1, which no window asked to turn the door on, publishes its own offer within ${LOGINS_FOLLOW_WITHIN_MS} ms of the first opening${EVERY_DAEMON_DEAF ? ', even without a single record event' : ''}`,
+    firstKeeper !== 1 && stoodBy && (JSON.parse(readFileSync(standingOffer, 'utf8')) as Array<{ models: unknown[] }>).some(login => login.models.length > 0),
+    JSON.stringify({ firstKeeper, stoodBy, recordEvents: !EVERY_DAEMON_DEAF }),
+  )
   check(
     `within ${LOGINS_FOLLOW_WITHIN_MS} ms of the door turning on, the daemon that keeps it has written what its own profile offers a phone, so a daemon that takes the door a moment later says the same logins`,
     offersWritten && (JSON.parse(readFileSync(offersPath, 'utf8')) as Array<{ models: unknown[] }>).some(login => login.models.length > 0),

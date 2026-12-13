@@ -399,7 +399,7 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
       if (!recoverApp(folder)) return { why: 'The phone app is incomplete. Type /phone on to copy it again.', portTaken: false }
       door = await openPhoneDoor({ port, appDir: servedAppIn(folder), folder, id: record.id, revs: familyRevs(held), judge, profiles: served, parts: [chatPart, awayPart], logins: loginsOf, phoneLine, phoneStart, paired: phonesPaired, lost, onLook: () => void resettle() })
       named(held, { host: keeper }, 'this daemon keeps the door')
-      tellTheFamily()
+      if (record.on) tellTheFamily()
       unheard = null
       return null
     } catch (error) {
@@ -644,6 +644,7 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
       return { door: { state: 'closed', unreachable, ...(leftBehind.length > 0 ? { leftBehind } : {}) } }
     }
     writeDoorRecord(held, { on: true })
+    if (!record.on) tellTheFamily()
     keepLoginsSoon()
     return { door: { ...openAt(door), reach: reach.address, answered: reach.answered === true, setUp: await door.setUpAddress() }, ...(typeof reach.reason === 'string' ? { result: reach.reason } : {}) }
   }
