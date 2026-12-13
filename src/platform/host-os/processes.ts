@@ -2,24 +2,10 @@ export function childGetsOwnProcessGroup(platform: NodeJS.Platform = process.pla
   return platform !== 'win32'
 }
 
-export type ProcessStartForm = 'token' | 'instant'
-
-export function processStartFormFor(likeIsInstant: boolean, platform: NodeJS.Platform = process.platform): ProcessStartForm {
-  return platform === 'win32' && likeIsInstant ? 'instant' : 'token'
-}
-
-export function processInstantStartForm(platform: NodeJS.Platform = process.platform): ProcessStartForm {
-  return platform === 'win32' ? 'instant' : 'token'
-}
-
-type ProcessStartProbeKind = 'win32-cim' | 'linux-proc' | 'posix-ps'
+type ProcessStartProbeKind = 'win32-native' | 'linux-proc' | 'posix-ps'
 
 export function processStartProbeKind(platform: NodeJS.Platform = process.platform): ProcessStartProbeKind {
-  return platform === 'win32' ? 'win32-cim' : platform === 'linux' ? 'linux-proc' : 'posix-ps'
-}
-
-export function processStartWaitPatienceMs(platform: NodeJS.Platform = process.platform): number | undefined {
-  return platform === 'win32' ? 5000 : undefined
+  return platform === 'win32' ? 'win32-native' : platform === 'linux' ? 'linux-proc' : 'posix-ps'
 }
 
 export type AvailableMemoryReader = 'vm_stat' | 'meminfo' | 'counter' | 'free'
@@ -95,10 +81,6 @@ export function processTreeEndMethod(platform: NodeJS.Platform = process.platfor
 }
 
 export function posixProcessTableSupported(platform: NodeJS.Platform = process.platform): boolean {
-  return platform !== 'win32'
-}
-
-export function syncStartTokenSupported(platform: NodeJS.Platform = process.platform): boolean {
   return platform !== 'win32'
 }
 

@@ -106,7 +106,7 @@ function processTreeMembers(rows: readonly ProcessTreeRow[], rootPid: number, no
 export function readProcessTreeUnder(rootPid: number): Promise<ProcessTreeMember[] | null> {
   if (rootPid <= 1 || rootPid === process.pid) return Promise.resolve(null)
   const probe = processStartProbeKind()
-  if (probe === 'win32-cim') return Promise.resolve(process.ppid === rootPid ? null : [])
+  if (probe === 'win32-native') return Promise.resolve(process.ppid === rootPid ? null : [])
   if (probe === 'linux-proc') {
     const table = readLinuxProcessTree()
     return Promise.resolve(table === null ? null : processTreeMembers(table.rows, rootPid, table.notedSecond))

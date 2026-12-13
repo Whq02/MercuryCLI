@@ -23,7 +23,7 @@ import { registerOwnerScopedStore } from '../../../engine/run-owner/ownerLifecyc
 import { durableAtomicPublishSync } from '../../../platform/substrate/durablePublish.js'
 import { getMercuryHome } from '../../../platform/environment/envUtils.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
-import { killSignalForChild, posixProcessTableSupported, supportsGracefulSigterm, syncStartTokenSupported } from '../../../platform/host-os/processes.js'
+import { killSignalForChild, posixProcessTableSupported, supportsGracefulSigterm } from '../../../platform/host-os/processes.js'
 import {
   describeCondition,
   projectOfService,
@@ -611,7 +611,7 @@ export async function startService(
     spec,
     state: 'starting',
     pid: child.pid,
-    startToken: syncStartTokenSupported() ? getProcessStartToken(child.pid) : null,
+    startToken: getProcessStartToken(child.pid),
     startedAt: Date.now(),
     stoppedAt: null,
     lastExitCode: null,

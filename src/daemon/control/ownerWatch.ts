@@ -7,30 +7,12 @@ import { Socket } from 'node:net'
 import { passedOver, passedOverAs } from '../../platform/errors/passedOver.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 import { startInterval, startTimeout, stopInterval, stopTimeout } from '../../platform/async/timers.js'
-import { processInstantStartForm, processStartFormFor, processStartProbeKind, type ProcessStartForm } from '../../platform/host-os/processes.js'
-import { powerShellPath, systemPowerShell, type LaunchAttempt } from '../../platform/shell/powershellDetection.js'
+import { processStartProbeKind } from '../../platform/host-os/processes.js'
+import { loadNativePack } from '../../platform/native/loader.js'
 
 export const OWNER_PID_ENV = 'MERCURY_DAEMON_OWNER_PID'
 
 export const OWNER_FD_ENV = 'MERCURY_DAEMON_OWNER_FD'
-
-function startProbeCwd(): string | undefined {
-  return processStartProbeKind() === 'win32-cim' ? hostEnv().SystemRoot ?? 'C:\\Windows' : undefined
-}
-
-const startTokenArgs = (pid: number): string[] => [
-  '-NoProfile',
-  '-Command',
-  `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CreationDate`,
-]
-
-const startInstantArgs = (pid: number): string[] => [
-  '-NoProfile',
-  '-Command',
-  `$d = (Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CreationDate; if ($d) { $d.ToUniversalTime().ToString('o') }`,
-]
-
-type StartForm = ProcessStartForm
 
 const START_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,7})?Z$/
 
@@ -38,27 +20,23 @@ export function isProcessStartInstant(token: string | null | undefined): boolean
   return typeof token === 'string' && START_INSTANT.test(token.trim())
 }
 
-function startFormLike(like: string | null | undefined): StartForm {
-  return processStartFormFor(isProcessStartInstant(like))
-}
-
-function startInstantForm(): StartForm {
-  return processInstantStartForm()
-}
-
-const win32StartArgs = (pid: number, form: StartForm): string[] => (form === 'instant' ? startInstantArgs(pid) : startTokenArgs(pid))
-
-function win32StartTokenVerdict(probe: {
-  ran: boolean
-  exitCode: number | null
-  stdout: string | null | undefined
-  stderr: string | null | undefined
-}): string | null {
-  if (!probe.ran) return null
-  if (probe.exitCode !== 0) return null
-  const out = (probe.stdout ?? '').trim()
-  if (out.length > 0) return out
-  return (probe.stderr ?? '').trim().length > 0 ? null : ''
+function windowsStart(pid: number, like?: string | null): string | null {
+  if (!Number.isSafeInteger(pid) || pid <= 0 || pid > 0xffffffff) return null
+  try {
+    const pack = loadNativePack('tty')
+    if (pack.state !== 'ok') return null
+    const legacy = !!like && !isProcessStartInstant(like)
+    const { gone, start, reason } = pack.addon.processStart(pid, legacy)
+    if (reason !== undefined) return null
+    if (gone === true && start === undefined) return ''
+    if (gone !== false || typeof start !== 'string' || !start.trim()) return null
+    if (legacy) return start.trim().replace(/\s+/g, ' ') === like.trim().replace(/\s+/g, ' ') ? like : start.trim()
+    if (!isProcessStartInstant(start) || !/\.\d{7}Z$/.test(start) || !Number.isFinite(Date.parse(start))) return null
+    return `${start.slice(0, -2)}0Z`
+  } catch (error) {
+    passedOver(error)
+    return null
+  }
 }
 
 const LINUX_CLOCK_TICKS_PER_SECOND = 100
@@ -102,31 +80,17 @@ function linuxProcessStartToken(pid: number, read: (path: string) => string = pa
 }
 
 export function getProcessStartToken(pid: number, like?: string | null): string | null {
-  return startTokenOf(pid, startFormLike(like))
+  if (processStartProbeKind() === 'win32-native') return windowsStart(pid, like)
+  return ownStartTokenNoted(pid, readStartToken(pid))
 }
 
 export function getProcessStartInstant(pid: number): string | null {
-  return startTokenOf(pid, startInstantForm())
+  return getProcessStartToken(pid)
 }
 
-function startTokenOf(pid: number, form: StartForm): string | null {
-  return ownStartTokenNoted(pid, form, readStartToken(pid, form))
-}
-
-function readStartToken(pid: number, form: StartForm): string | null {
+function readStartToken(pid: number): string | null {
   try {
     const probe = processStartProbeKind()
-    if (probe === 'win32-cim') {
-      const exe = powerShellPath()
-      if (exe === null) return null
-      const r = spawnSync(exe, win32StartArgs(pid, form), {
-        encoding: 'utf-8',
-        timeout: 2000,
-        windowsHide: true,
-        env: { ...subprocessEnv() },
-      })
-      return invalidateDeadStartToken(pid, win32StartTokenVerdict({ ran: !r.error, exitCode: r.status, stdout: r.stdout, stderr: r.stderr }))
-    }
     if (probe === 'linux-proc') return invalidateDeadStartToken(pid, linuxProcessStartToken(pid))
     const r = spawnSync('ps', ['-o', 'lstart=', '-p', String(pid)], {
       windowsHide: true,
@@ -145,68 +109,26 @@ function readStartToken(pid: number, form: StartForm): string | null {
 }
 
 export function getProcessStartTokenAsync(pid: number, like?: string | null): Promise<string | null> {
-  return startTokenOfAsync(pid, startFormLike(like))
-}
-
-export function getProcessStartInstantAsync(pid: number): Promise<string | null> {
-  return startTokenOfAsync(pid, startInstantForm())
-}
-
-function startTokenOfAsync(pid: number, form: StartForm): Promise<string | null> {
-  if (pid !== process.pid) return probeStartToken(pid, form)
-  const key = startKey(form, pid)
-  const known = startTokenCache.get(key)
+  if (processStartProbeKind() === 'win32-native') return Promise.resolve(windowsStart(pid, like))
+  if (pid !== process.pid) return probeStartToken(pid)
+  const known = startTokenCache.get(pid)
   if (known !== undefined) return Promise.resolve(known.token)
-  const flying = startTokenInflight.get(key)
+  const flying = startTokenInflight.get(pid)
   if (flying !== undefined) return flying
-  if (processStartProbeKind() === 'win32-cim') return ownStartFormsAsked(pid)[form]
-  const asked: Promise<string | null> = probeStartToken(pid, form).then(token => {
-    if (startTokenInflight.get(key) === asked) startTokenInflight.delete(key)
-    return ownStartTokenNoted(pid, form, token)
+  const asked: Promise<string | null> = probeStartToken(pid).then(token => {
+    if (startTokenInflight.get(pid) === asked) startTokenInflight.delete(pid)
+    return ownStartTokenNoted(pid, token)
   })
-  startTokenInflight.set(key, asked)
+  startTokenInflight.set(pid, asked)
   return asked
 }
 
-function ownStartFormsAsked(pid: number): Record<StartForm, Promise<string | null>> {
-  const both = probeOwnStartForms(pid)
-  const asked = (form: StartForm): Promise<string | null> => {
-    const key = startKey(form, pid)
-    const flight: Promise<string | null> = both.then(forms => {
-      if (startTokenInflight.get(key) === flight) startTokenInflight.delete(key)
-      return ownStartTokenNoted(pid, form, forms[form])
-    })
-    startTokenInflight.set(key, flight)
-    return flight
-  }
-  return { token: asked('token'), instant: asked('instant') }
+export function getProcessStartInstantAsync(pid: number): Promise<string | null> {
+  return getProcessStartTokenAsync(pid)
 }
 
-export async function probeOwnStartForms(pid: number, shell = systemPowerShell, start = launchStartProbe): Promise<Record<StartForm, string | null>> {
-  const reply = await runWin32StartProbe([
-    '-NoProfile', '-NonInteractive', '-Command',
-    `$ErrorActionPreference='Stop'; ConvertTo-Json -Compress -InputObject @(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}" -ErrorAction Stop | ForEach-Object { [pscustomobject]@{ token=${WIN32_BATCH_TOKEN.token}; instant=${WIN32_BATCH_TOKEN.instant} } })`,
-  ], performance.now() + OWN_START_PROBE_TIMEOUT_MS, shell, start)
-  const unread = { token: null, instant: null }
-  if (reply.kind !== 'reply' || reply.code !== 0) return unread
-  try {
-    const rows: unknown = JSON.parse(reply.stdout)
-    if (!Array.isArray(rows) || rows.length !== 1) return unread
-    const read = (value: unknown): string | null => (typeof value === 'string' && value.trim() ? value.trim() : null)
-    return { token: read(rows[0]?.token), instant: read(rows[0]?.instant) }
-  } catch (error) {
-    passedOver(error)
-    return unread
-  }
-}
-
-function probeStartToken(pid: number, form: StartForm): Promise<string | null> {
+function probeStartToken(pid: number): Promise<string | null> {
   const probe = processStartProbeKind()
-  if (probe === 'win32-cim') {
-    return runWin32StartProbe(win32StartArgs(pid, form), performance.now() + OWN_START_PROBE_TIMEOUT_MS).then(reply =>
-      invalidateDeadStartToken(pid, reply.kind === 'reply' ? win32StartTokenVerdict({ ran: true, exitCode: reply.code, stdout: reply.stdout, stderr: reply.stderr }) : null),
-    )
-  }
   return new Promise<string | null>(resolve => {
     const unknownErr = (err: unknown): boolean => {
       const e = err as NodeJS.ErrnoException & { killed?: boolean }
@@ -240,16 +162,12 @@ function probeStartToken(pid: number, form: StartForm): Promise<string | null> {
   }).then(token => invalidateDeadStartToken(pid, token))
 }
 
-const START_FORMS: readonly StartForm[] = ['token', 'instant']
-const startTokenCache = new Map<string, { token: string; at: number }>()
-const startTokenInflight = new Map<string, Promise<string | null>>()
-const startKey = (form: StartForm, pid: number): string => `${form}:${pid}`
+const startTokenCache = new Map<number, { token: string; at: number }>()
+const startTokenInflight = new Map<number, Promise<string | null>>()
 
 function forgetStartTokens(pid: number): void {
-  for (const form of START_FORMS) {
-    startTokenCache.delete(startKey(form, pid))
-    startTokenInflight.delete(startKey(form, pid))
-  }
+  startTokenCache.delete(pid)
+  startTokenInflight.delete(pid)
 }
 
 function invalidateDeadStartToken(pid: number, token: string | null): string | null {
@@ -257,24 +175,22 @@ function invalidateDeadStartToken(pid: number, token: string | null): string | n
   return token
 }
 
-function ownStartTokenNoted(pid: number, form: StartForm, token: string | null): string | null {
+function ownStartTokenNoted(pid: number, token: string | null): string | null {
   if (pid !== process.pid) return token
-  if (token) startTokenCache.set(startKey(form, pid), { token, at: Date.now() })
+  if (token) startTokenCache.set(pid, { token, at: Date.now() })
   else forgetStartTokens(pid)
   return token
 }
 
 const PROCESS_START_CACHE_MS = 3000
 const PROCESS_START_PROBE_TIMEOUT_MS = 1500
-const OWN_START_PROBE_TIMEOUT_MS = 3000
 
 type StartProbeResult = { kind: 'reply'; code: number; stdout: string; stderr: string } | { kind: 'unstarted' | 'failed' | 'timeout' }
 
-function launchStartProbe(file: string, args: string[], deadline: number): LaunchAttempt<Promise<StartProbeResult>> {
+async function runStartProbe(args: string[], deadline: number): Promise<StartProbeResult> {
   const remaining = Math.ceil(deadline - performance.now())
   if (remaining <= 0) return { kind: 'timeout' }
-  let started = false
-  const answer = new Promise<StartProbeResult>(resolve => {
+  return new Promise<StartProbeResult>(resolve => {
     let settled = false
     let child: ReturnType<typeof execFile> | undefined
     const finish = (result: StartProbeResult): void => {
@@ -288,8 +204,8 @@ function launchStartProbe(file: string, args: string[], deadline: number): Launc
       try { child?.kill('SIGKILL') } catch (error) { passedOver(error) }
     }, remaining)
     try {
-      child = execFile(file, args, {
-        encoding: 'utf-8', timeout: remaining, killSignal: 'SIGKILL', windowsHide: true, cwd: startProbeCwd(),
+      child = execFile('ps', args, {
+        encoding: 'utf-8', timeout: remaining, killSignal: 'SIGKILL', windowsHide: true,
         env: { ...subprocessEnv(), LC_ALL: 'C' },
       }, (error, stdout, stderr) => {
         if (error && (error.killed || typeof error.code !== 'number')) {
@@ -298,82 +214,46 @@ function launchStartProbe(file: string, args: string[], deadline: number): Launc
         }
         finish({ kind: 'reply', code: typeof error?.code === 'number' ? error.code : 0, stdout, stderr })
       })
-      started = child.pid !== undefined
-      if (!started) finish({ kind: 'unstarted' })
+      if (child.pid === undefined) finish({ kind: 'unstarted' })
     } catch {
       finish({ kind: 'unstarted' })
     }
   })
-  return started ? { kind: 'started', answer } : { kind: 'unstarted' }
 }
 
-async function runStartProbe(file: string, args: string[], deadline: number): Promise<StartProbeResult> {
-  const launch = launchStartProbe(file, args, deadline)
-  return launch.kind === 'started' ? launch.answer : launch
-}
-
-async function runWin32StartProbe(args: string[], deadline: number, shell = systemPowerShell, start = launchStartProbe): Promise<StartProbeResult> {
-  const launch = shell.launch(file => start(file, args, deadline))
-  return launch.kind === 'started' ? launch.answer : launch
-}
-
-function parseStartBatch(pids: readonly number[], reply: StartProbeResult, windows: boolean): Map<number, string | null> | null {
-  if (reply.kind !== 'reply' || (!windows && reply.stderr.trim()) || (reply.code !== 0 && (windows || reply.code !== 1 || reply.stdout.trim()))) return null
+function parseStartBatch(pids: readonly number[], reply: StartProbeResult): Map<number, string | null> | null {
+  if (reply.kind !== 'reply' || reply.stderr.trim() || (reply.code !== 0 && (reply.code !== 1 || reply.stdout.trim()))) return null
   const tokens = new Map<number, string | null>(pids.map(pid => [pid, '']))
-  try {
-    const rows: unknown = windows ? JSON.parse(reply.stdout) : reply.stdout.split('\n').filter(line => line.trim()).map(line => {
-      const match = /^\s*(\d+)\s+(.+?)\s*$/.exec(line)
-      return match ? { pid: Number(match[1]), token: match[2] } : null
-    })
-    if (!Array.isArray(rows)) return null
-    const seen = new Set<number>()
-    for (const row of rows) {
-      if (!row || !tokens.has(row.pid) || seen.has(row.pid) || typeof row.token !== 'string') return null
-      seen.add(row.pid)
-      tokens.set(row.pid, row.token.trim() || null)
-    }
-    return tokens
-  } catch (error) {
-    passedOver(error)
-    return null
+  const seen = new Set<number>()
+  for (const line of reply.stdout.split('\n')) {
+    if (!line.trim()) continue
+    const match = /^\s*(\d+)\s+(.+?)\s*$/.exec(line)
+    if (!match) return null
+    const pid = Number(match[1])
+    if (!tokens.has(pid) || seen.has(pid)) return null
+    seen.add(pid)
+    tokens.set(pid, match[2]!.trim() || null)
   }
+  return tokens
 }
 
-const WIN32_BATCH_TOKEN: Record<StartForm, string> = {
-  token: '($_.CreationDate | Out-String).Trim()',
-  instant: "$(if ($_.CreationDate) { $_.CreationDate.ToUniversalTime().ToString('o') } else { '' })",
-}
-
-async function probeStartTokens(pids: readonly number[], form: StartForm, patienceMs: number): Promise<Map<number, string | null>> {
-  const probe = processStartProbeKind()
-  if (probe === 'linux-proc') return new Map(pids.map(pid => [pid, linuxProcessStartToken(pid)]))
+async function probeStartTokens(pids: readonly number[], patienceMs: number): Promise<Map<number, string | null>> {
+  if (processStartProbeKind() === 'linux-proc') return new Map(pids.map(pid => [pid, linuxProcessStartToken(pid)]))
   const deadline = performance.now() + patienceMs
-  const cim = probe === 'win32-cim'
-  const run = (asked: string[]): Promise<StartProbeResult> => (cim ? runWin32StartProbe(asked, deadline) : runStartProbe('ps', asked, deadline))
-  const args = cim ? [
-    '-NoProfile', '-NonInteractive', '-Command',
-    `$ErrorActionPreference='Stop'; ConvertTo-Json -Compress -InputObject @(Get-CimInstance Win32_Process -Filter "${pids.map(pid => `ProcessId=${pid}`).join(' OR ')}" -ErrorAction Stop | ForEach-Object { [pscustomobject]@{ pid=[int]$_.ProcessId; token=${WIN32_BATCH_TOKEN[form]} } })`,
-  ] : ['-o', 'pid=', '-o', 'lstart=', '-p', pids.join(',')]
-  const reply = await run(args)
-  const batch = parseStartBatch(pids, reply, cim)
+  const reply = await runStartProbe(['-o', 'pid=', '-o', 'lstart=', '-p', pids.join(',')], deadline)
+  const batch = parseStartBatch(pids, reply)
   if (batch) return batch
   if (reply.kind === 'timeout' || performance.now() >= deadline) return new Map(pids.map(pid => [pid, null]))
   const tokens = new Map<number, string | null>()
   for (const pid of pids) {
-    const single = await run(cim ? win32StartArgs(pid, form) : ['-o', 'lstart=', '-p', String(pid)])
-    const token = single.kind !== 'reply' ? null : cim
-      ? win32StartTokenVerdict({ ran: true, exitCode: single.code, stdout: single.stdout, stderr: single.stderr })
-      : single.code === 0 ? single.stdout.trim() : single.code === 1 && !single.stderr.trim() ? '' : null
+    const single = await runStartProbe(['-o', 'lstart=', '-p', String(pid)], deadline)
+    const token = single.kind !== 'reply' ? null : single.code === 0 ? single.stdout.trim() : single.code === 1 && !single.stderr.trim() ? '' : null
     tokens.set(pid, token)
   }
   return tokens
 }
 
 export async function getProcessStartTokensAsync(holders: readonly { pid: number; procStart?: string }[], maxAgeMs = PROCESS_START_CACHE_MS, patienceMs = PROCESS_START_PROBE_TIMEOUT_MS): Promise<Map<number, string | null>> {
-  return startTokensOf(holders, maxAgeMs, null, patienceMs)
-}
-
-async function startTokensOf(holders: readonly { pid: number; procStart?: string }[], maxAgeMs: number, asked: StartForm | null, patienceMs = PROCESS_START_PROBE_TIMEOUT_MS): Promise<Map<number, string | null>> {
   const expected = new Map<number, Set<string>>()
   for (const holder of holders) {
     if (!Number.isSafeInteger(holder.pid) || holder.pid <= 1) continue
@@ -383,7 +263,7 @@ async function startTokensOf(holders: readonly { pid: number; procStart?: string
   }
   const result = new Map<number, string | null>()
   const pending: Promise<void>[] = []
-  const missing: Record<StartForm, number[]> = { token: [], instant: [] }
+  const missing: number[] = []
   const wait = (pid: number, probe: Promise<string | null>): void => { pending.push(probe.then(token => { result.set(pid, token) })) }
   for (const [pid, tokens] of expected) {
     if (!isProcessAlive(pid)) {
@@ -391,29 +271,33 @@ async function startTokensOf(holders: readonly { pid: number; procStart?: string
       result.set(pid, '')
       continue
     }
-    const form = asked ?? ([...tokens].some(token => startFormLike(token) === 'instant') ? 'instant' : 'token')
-    const hit = startTokenCache.get(startKey(form, pid))
+    if (processStartProbeKind() === 'win32-native') {
+      const stamps = [...tokens]
+      const mixed = stamps.some(isProcessStartInstant) && !stamps.every(isProcessStartInstant)
+      result.set(pid, mixed ? null : windowsStart(pid, stamps[0]))
+      continue
+    }
+    const hit = startTokenCache.get(pid)
     if (hit && (pid === process.pid || Date.now() - hit.at < maxAgeMs) && [...tokens].every(token => token === hit.token)) {
       result.set(pid, hit.token)
       continue
     }
-    const inflight = startTokenInflight.get(startKey(form, pid))
+    const inflight = startTokenInflight.get(pid)
     if (inflight) wait(pid, inflight)
-    else missing[form].push(pid)
+    else missing.push(pid)
   }
-  for (const form of START_FORMS) {
-    if (missing[form].length === 0) continue
-    const batch = probeStartTokens(missing[form], form, patienceMs)
-    for (const pid of missing[form]) {
+  if (missing.length > 0) {
+    const batch = probeStartTokens(missing, patienceMs)
+    for (const pid of missing) {
       const probe = batch.then(tokens => tokens.get(pid) ?? null, passedOverAs(null)).then(token => {
-        if (startTokenInflight.get(startKey(form, pid)) === probe) {
-          startTokenInflight.delete(startKey(form, pid))
-          if (token) startTokenCache.set(startKey(form, pid), { token, at: Date.now() })
-          else startTokenCache.delete(startKey(form, pid))
+        if (startTokenInflight.get(pid) === probe) {
+          startTokenInflight.delete(pid)
+          if (token) startTokenCache.set(pid, { token, at: Date.now() })
+          else startTokenCache.delete(pid)
         }
         return token
       })
-      startTokenInflight.set(startKey(form, pid), probe)
+      startTokenInflight.set(pid, probe)
       wait(pid, probe)
     }
   }
@@ -422,28 +306,22 @@ async function startTokensOf(holders: readonly { pid: number; procStart?: string
 }
 
 export function refreshProcessStartTokens(holders: readonly { pid: number; procStart?: string }[], maxAgeMs = 10_000): void {
-  for (const form of START_FORMS) {
-    const asked = holders.filter(holder => startFormLike(holder.procStart) === form).map(holder => ({ pid: holder.pid }))
-    if (asked.length > 0) void startTokensOf(asked, maxAgeMs, form)
-  }
-}
-
-export function getProcessStartTokenCachedOrRefresh(pid: number, maxAgeMs = 10_000, like?: string | null): string | null {
-  return startTokenCachedOrRefresh(pid, maxAgeMs, startFormLike(like))
+  if (processStartProbeKind() !== 'win32-native' && holders.length > 0) void getProcessStartTokensAsync(holders.map(({ pid }) => ({ pid })), maxAgeMs)
 }
 
 export function getProcessStartInstantCachedOrRefresh(pid: number, maxAgeMs = 10_000): string | null {
-  return startTokenCachedOrRefresh(pid, maxAgeMs, startInstantForm())
+  return getProcessStartTokenCachedOrRefresh(pid, maxAgeMs)
 }
 
-function startTokenCachedOrRefresh(pid: number, maxAgeMs: number, form: StartForm): string | null {
+export function getProcessStartTokenCachedOrRefresh(pid: number, maxAgeMs = 10_000, like?: string | null): string | null {
+  if (processStartProbeKind() === 'win32-native') return windowsStart(pid, like)
   if (!isProcessAlive(pid)) {
     forgetStartTokens(pid)
     return ''
   }
-  const hit = startTokenCache.get(startKey(form, pid))
+  const hit = startTokenCache.get(pid)
   if (hit && (pid === process.pid || Date.now() - hit.at < maxAgeMs)) return hit.token
-  void startTokensOf([{ pid }], maxAgeMs, form)
+  void getProcessStartTokensAsync([{ pid }], maxAgeMs)
   return hit ? hit.token : null
 }
 

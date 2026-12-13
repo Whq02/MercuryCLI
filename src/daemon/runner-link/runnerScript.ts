@@ -4,12 +4,11 @@ import { resolve } from 'node:path'
 import { subprocessEnv } from '../../platform/processes/subprocessEnv.js'
 import { powerShellPath } from '../../platform/shell/powershellDetection.js'
 import { foldPathCase } from '../../platform/host-os/paths.js'
-import { processStartProbeKind } from '../../platform/host-os/processes.js'
 
 const READ_WAIT_MS = 4_000
 
 async function commandLineOf(pid: number, platform: NodeJS.Platform): Promise<string | null> {
-  const cim = processStartProbeKind(platform) === 'win32-cim'
+  const cim = platform === 'win32'
   const file = cim ? powerShellPath() ?? 'powershell.exe' : 'ps'
   return new Promise(done => {
     const args = cim

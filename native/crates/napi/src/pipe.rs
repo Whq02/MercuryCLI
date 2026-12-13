@@ -39,6 +39,7 @@ pub fn pipe_connect(name: String, wait_ms: u32, #[napi(ts_arg_type = "(peer: tty
 mod imp {
     use super::{OnPeer, PipePeer};
     use napi::threadsafe_function::ThreadsafeFunctionCallMode;
+    use crate::process_start::FileTime;
     use std::ffi::c_void;
     use std::sync::Mutex;
     use std::thread::JoinHandle;
@@ -69,7 +70,6 @@ mod imp {
     const TOKEN_USER: i32 = 1;
     const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
     const STILL_ACTIVE: u32 = 259;
-    const FILETIME_AT_UNIX_EPOCH: u64 = 116_444_736_000_000_000;
 
     #[repr(C)]
     struct SecurityAttributes {
@@ -87,19 +87,6 @@ mod imp {
         event: Handle,
     }
 
-    #[repr(C)]
-    #[derive(Default, Clone, Copy)]
-    struct FileTime {
-        low: u32,
-        high: u32,
-    }
-
-    impl FileTime {
-        fn ticks(self) -> u64 {
-            (u64::from(self.high) << 32) | u64::from(self.low)
-        }
-    }
-
     #[link(name = "kernel32")]
     unsafe extern "system" {
         fn CreateNamedPipeW(name: *const u16, open_mode: u32, pipe_mode: u32, instances: u32, out_size: u32, in_size: u32, timeout: u32, attributes: *mut SecurityAttributes) -> Handle;
@@ -115,7 +102,6 @@ mod imp {
         fn SetEvent(event: Handle) -> i32;
         fn WaitForMultipleObjects(count: u32, handles: *const Handle, all: i32, milliseconds: u32) -> u32;
         fn OpenProcess(access: u32, inherit: i32, pid: u32) -> Handle;
-        fn GetProcessTimes(process: Handle, creation: *mut FileTime, exit: *mut FileTime, kernel: *mut FileTime, user: *mut FileTime) -> i32;
         fn GetExitCodeProcess(process: Handle, code: *mut u32) -> i32;
         fn GetSystemTimePreciseAsFileTime(now: *mut FileTime);
         fn GetCurrentProcess() -> Handle;
@@ -217,9 +203,9 @@ mod imp {
             return Err(failed(&format!("OpenProcess({pid})")));
         }
         let process = Process(process);
-        let (mut created, mut exited, mut kernel, mut user) = (FileTime::default(), FileTime::default(), FileTime::default(), FileTime::default());
+        let created = FileTime::created(process.0)?;
         let mut code = 0u32;
-        if unsafe { GetProcessTimes(process.0, &mut created, &mut exited, &mut kernel, &mut user) } == 0 || unsafe { GetExitCodeProcess(process.0, &mut code) } == 0 {
+        if unsafe { GetExitCodeProcess(process.0, &mut code) } == 0 {
             return Err(failed(&format!("reading process {pid}")));
         }
         if code != STILL_ACTIVE {
@@ -237,7 +223,7 @@ mod imp {
             return refused(pipe, pid, "uv_open_osfhandle gave no descriptor".to_string());
         }
         match named {
-            Ok(created) => PipePeer { fd: Some(fd), pid, created_ms: Some(created.ticks().saturating_sub(FILETIME_AT_UNIX_EPOCH) as f64 / 10_000.0), reason: None },
+            Ok(created) => PipePeer { fd: Some(fd), pid, created_ms: Some(created.unix_ms()), reason: None },
             Err(reason) => PipePeer { fd: Some(fd), pid, created_ms: None, reason: Some(reason) },
         }
     }

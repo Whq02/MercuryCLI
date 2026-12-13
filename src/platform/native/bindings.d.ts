@@ -242,6 +242,12 @@ export declare namespace tty {
     pgid?: number
     reason?: string
   }
+  export function processStart(pid: number, legacy: boolean): tty.ProcessStartAnswer
+  export interface ProcessStartAnswer {
+    start?: string
+    gone: boolean
+    reason?: string
+  }
   export function reapChild(pid: number): boolean
   export function reclaimTerminal(fd: number): tty.TerminalReclaimAnswer
   export function tcpListener(port: number): tty.TcpListenerAnswer

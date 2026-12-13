@@ -13,6 +13,8 @@ extern crate mercury_whisper;
 mod job;
 #[cfg(feature = "tty")]
 mod pipe;
+#[cfg(feature = "tty")]
+mod process_start;
 #[cfg(feature = "probe")]
 mod probe;
 mod stamp;

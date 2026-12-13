@@ -94,6 +94,7 @@ pub fn job_give_back() {
 
 #[cfg(windows)]
 mod imp {
+    use crate::process_start::FileTime;
     use std::ffi::c_void;
     use std::sync::Mutex;
 
@@ -125,7 +126,6 @@ mod imp {
     const WAIT_FAILED: u32 = 0xFFFF_FFFF;
     const INFINITE: u32 = 0xFFFF_FFFF;
     const LISTING_RETRY_MS: u32 = 100;
-    const FILETIME_AT_UNIX_EPOCH: u64 = 116_444_736_000_000_000;
     const OWNER_QUERY_ONLY: &str = "D:P(A;;0x100004;;;OW)";
 
     #[repr(C)]
@@ -190,13 +190,6 @@ mod imp {
         peak_job_memory: usize,
     }
 
-    #[repr(C)]
-    #[derive(Default)]
-    struct FileTime {
-        low: u32,
-        high: u32,
-    }
-
     #[link(name = "kernel32")]
     unsafe extern "system" {
         fn CreateJobObjectW(attributes: *mut SecurityAttributes, name: *const u16) -> Handle;
@@ -212,7 +205,6 @@ mod imp {
         fn Sleep(milliseconds: u32);
         fn GetCurrentProcessId() -> u32;
         fn OpenProcess(access: u32, inherit: i32, pid: u32) -> Handle;
-        fn GetProcessTimes(process: Handle, creation: *mut FileTime, exit: *mut FileTime, kernel: *mut FileTime, user: *mut FileTime) -> i32;
         fn CloseHandle(handle: Handle) -> i32;
         fn GetLastError() -> u32;
         fn ProcessIdToSessionId(pid: u32, session: *mut u32) -> i32;
@@ -316,8 +308,8 @@ mod imp {
             return Err(Gone(format!("process {pid} has already ended")));
         }
         let own = unsafe { GetCurrentProcess() };
-        let began = began_ms(waiter).map_err(Refused)?;
-        if began > began_ms(own).map_err(Refused)? {
+        let began = FileTime::created(waiter).map_err(Refused)?.unix_ms();
+        if began > FileTime::created(own).map_err(Refused)?.unix_ms() {
             return Err(Gone(format!("process {pid} started after this one: its number now names another process")));
         }
         let job = unsafe { CreateJobObjectW(std::ptr::null_mut(), std::ptr::null()) };
@@ -534,17 +526,8 @@ mod imp {
         outcome
     }
 
-    fn began_ms(process: Handle) -> Result<f64, String> {
-        let (mut created, mut exited, mut kernel, mut user) = (FileTime::default(), FileTime::default(), FileTime::default(), FileTime::default());
-        if unsafe { GetProcessTimes(process, &mut created, &mut exited, &mut kernel, &mut user) } == 0 {
-            return Err(failed("GetProcessTimes"));
-        }
-        let ticks = (u64::from(created.high) << 32) | u64::from(created.low);
-        Ok(ticks.saturating_sub(FILETIME_AT_UNIX_EPOCH) as f64 / 10_000.0)
-    }
-
     fn created_at(process: Handle, pid: u32, created_ms: f64) -> Result<(), String> {
-        let began = began_ms(process)?;
+        let began = FileTime::created(process)?.unix_ms();
         if (began - created_ms).abs() < 1.0 { Ok(()) } else { Err(format!("process {pid} is not the process that was asked about: its number now names another process")) }
     }
 
