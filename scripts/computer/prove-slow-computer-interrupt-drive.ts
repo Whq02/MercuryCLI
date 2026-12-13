@@ -224,15 +224,17 @@ if (process.platform === 'darwin' || process.platform === 'win32') {
     if (times.length > 0) roads.push(...times)
     const took = (await barSettled(leg.bar)).filter(e => e.out === 'took')
     const rows = sessionFiles(join(leg.home, 'projects')).filter(path => !path.endsWith('.receipts.jsonl')).flatMap(path => netlines(path)).map(line => JSON.parse(line) as { occurredAt?: string; payload?: { content?: unknown } })
-    const parts = rows.flatMap(row => (Array.isArray(row.payload?.content) ? (row.payload.content as Array<{ kind?: string; callId?: string; input?: { x?: number } }>).map(part => ({ at: Date.parse(row.occurredAt ?? ''), part })) : []))
+    const parts = rows.flatMap(row => (Array.isArray(row.payload?.content) ? (row.payload.content as Array<{ kind?: string; callId?: string; input?: { x?: number }; body?: string | Array<{ kind: string; text?: string }> }>).map(part => ({ at: Date.parse(row.occurredAt ?? ''), part })) : []))
     const asked = parts.find(p => p.part.kind === 'tool-use' && p.part.input?.x === 420)
-    const done = parts.find(p => p.part.kind === 'tool-result' && p.part.callId === asked?.part.callId)
+    const reply = parts.find(p => p.part.kind === 'tool-result' && p.part.callId === asked?.part.callId)
+    const body = reply?.part.body
+    const result = typeof body === 'string' ? body : body?.find(part => part.kind === 'text')?.text
     const clicks = actLog(leg.log).filter(a => a.act === 'click').map(a => a.outcome)
     const typedFrom = took[0]?.at ?? Number.NaN
     const lastReport = took.at(-1)?.sentAt ?? Number.NaN
-    const why = `${res.endReason} · ${took.length}/${keyCount} keys every ${every} ms, reports ${lag} ms late · the act asked ${(asked?.at ?? Number.NaN) - typedFrom} ms into the typing, done ${(done?.at ?? Number.NaN) - lastReport} ms after the last report · clicks ${clicks.join(',')}`
+    const why = `${res.endReason} · ${took.length}/${keyCount} keys every ${every} ms, reports ${lag} ms late · the act asked ${(asked?.at ?? Number.NaN) - typedFrom} ms into the typing, answered ${(reply?.at ?? Number.NaN) - lastReport} ms after the last report · clicks ${clicks.join(',')}`
     console.log(`  ${why}`)
-    check(`pilot: an act asked while he types into the bar for ${ms / 1000} s, a key every ${every} ms and each report ${lag} ms late, is done after the last report, never refused`, res.status === 0 && took.length === keyCount && asked !== undefined && asked.at > typedFrom && asked.at < (took.at(-1)?.at ?? Number.NaN) && done !== undefined && done.at >= lastReport && clicks.join(',') === 'done,done' && !joined(res.final).includes('the operator is typing'), why)
+    check(`pilot: an act asked while he types into the bar for ${ms / 1000} s, a key every ${every} ms and each report ${lag} ms late, is done after the last report, never refused`, res.status === 0 && took.length === keyCount && asked !== undefined && asked.at > typedFrom && asked.at < (took.at(-1)?.at ?? Number.NaN) && reply !== undefined && reply.at >= lastReport && clicks.join(',') === 'done,done' && !joined(res.final).includes('the operator is typing'), `${why} · second click: ${result ?? 'no text result'}`)
   }
   {
     const sorted = [...roads].sort((a, b) => a - b)
