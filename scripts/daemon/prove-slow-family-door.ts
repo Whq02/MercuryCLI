@@ -1142,7 +1142,7 @@ try {
   writeFileSync(join(first, 'profiles.json'), listBefore22)
   check(
     'a daemon of a profile not on the family’s list never opens the door, and its window says in one sentence whose door it is; a daemon of a listed profile opens it and lists no profile that is off the list; a list that cannot be read changes nothing, the keeper keeps; a keeper taken off the list while a phone is in gives the door up to a daemon of a listed profile, the paired phone gets in again with no code, the removed profile and its chats are listed no more, and a line a phone still sends to one of its chats is refused and reaches no session',
-    !fiveOpened && fiveSays === 'This profile is no longer on the list of profiles, so the phone’s door is not its to open: it is the door of profile 1, profile 2 (Work), profile 3 (Broken) and profile 4 (Home), and /phone off typed here still turns it off.' && twoKeeps && !fiveListed && keptThroughUnreadable && movedOn && gotIn && twoGone && chatOfTwo !== undefined && staleRefused && reachedNobody,
+    !fiveOpened && fiveSays === 'This profile is not on the list of profiles, so the phone’s door is not its to open: it is the door of profile 1, profile 2 (Work), profile 3 (Broken) and profile 4 (Home), and /phone off typed here still turns it off.' && twoKeeps && !fiveListed && keptThroughUnreadable && movedOn && gotIn && twoGone && chatOfTwo !== undefined && staleRefused && reachedNobody,
     JSON.stringify({ fiveOpened, fiveSays, twoKeeps, fiveListed, keptThroughUnreadable, movedOn, gotIn, twoGone, chatOfTwo, staleRefused, reachedNobody, keeper: keeperOf() }),
   )
 } finally {

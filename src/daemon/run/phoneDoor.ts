@@ -489,7 +489,7 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
       triesUntil = 0
       stopStandingBy()
       if (door === null) return
-      say('this profile is no longer on the family’s list of profiles, so this daemon gives the phone’s door up to a daemon of a profile on it')
+      say('this profile is not on the family’s list of profiles, so this daemon gives the phone’s door up to a daemon of a profile on it')
       for (const sentence of await stop('daemon-leaves')) say(sentence)
       return
     }
