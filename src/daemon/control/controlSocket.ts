@@ -19,7 +19,7 @@ import { isProcessAlive } from './ownerWatch.js'
 import { lockHeldByLivePidSync } from './planeRecords.js'
 import { availableCores } from '../../platform/processes/availableCores.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
-import { defaultMercuryTempBase as tmpdir, localIpcDoorKind, posixFileModesApply } from '../../platform/host-os/files.js'
+import { defaultMercuryTempBase, localIpcDoorKind, posixFileModesApply } from '../../platform/host-os/files.js'
 import { errorMessage, getErrnoCode } from '../../platform/errors/errors.js'
 import { recordSpawnExit } from '../roster/spawnLedger.js'
 import { daemonHomeStands, ensureDaemonHomeDir, publishInDaemonHome } from './daemonHome.js'
@@ -51,7 +51,7 @@ function controlPathIn(dir: string, hostPlatform: string): string {
   const preferred = join(dir, 'control.sock')
   if (Buffer.byteLength(preferred, 'utf8') <= SUN_PATH_SAFE_MAX) return preferred
   const h = createHash('sha1').update(dir).digest('hex').slice(0, 12)
-  return join(tmpdir(), `hermes-daemon-${h}.sock`)
+  return join(defaultMercuryTempBase(), `hermes-daemon-${h}.sock`)
 }
 
 export function controlSockPath(hostPlatform: string = platform()): string {
