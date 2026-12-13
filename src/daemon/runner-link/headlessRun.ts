@@ -161,7 +161,7 @@ export interface RunnerChildSpec {
   role: 'MERCURY_CONCOURSE_WORKER'
   agentName: string
   agentId: string
-  cwd?: string
+  cwd: string
   extraEnv?: Readonly<Record<string, string>>
   permissionMode?: SeatPermissionMode
   permissionModeTyped?: true
@@ -189,7 +189,7 @@ function sessionPinArgv(pin: { sessionId: string; cwd: string } | undefined): st
 
 export function runnerSessionHome(spec: Pick<RunnerChildSpec, 'cwd' | 'extraEnv'>): string {
   const pinned = flagEnv('MERCURY_SESSION_HOME', spec.extraEnv ?? {})
-  return typeof pinned === 'string' && pinned !== '' ? pinned : getProjectDir(spec.cwd ?? process.cwd())
+  return typeof pinned === 'string' && pinned !== '' ? pinned : getProjectDir(spec.cwd)
 }
 
 function identityArgvOf(spec: Pick<RunnerChildSpec, 'cwd' | 'extraEnv'>, argv: readonly string[], transcriptExists: (path: string) => boolean = existsSync): readonly string[] {
@@ -275,7 +275,7 @@ export function spawnRunnerChild(
   recordSpawn({
     kind: 'long-lived',
     id: spec.agentId,
-    cwd: spec.cwd ?? process.cwd(),
+    cwd: spec.cwd,
     role: spec.role,
   })
   const heapArgv = runnerHeapArgv(env.NODE_OPTIONS)
@@ -283,7 +283,7 @@ export function spawnRunnerChild(
     `[daemon] spawning long-lived child role=${spec.role} model=${spec.model} effort=${spec.effort} heap=${heapArgv[0] ?? 'default'}`,
   )
   const child = spawn(node, [...heapArgv, ...argv], {
-    cwd: spec.cwd ?? process.cwd(),
+    cwd: spec.cwd,
     stdio: ['pipe', 'pipe', 'pipe'],
     windowsHide: true,
     env,

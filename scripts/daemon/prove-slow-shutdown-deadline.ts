@@ -61,7 +61,7 @@ if (role === 'runner') {
     resolveShutdown: () => { resolved++ },
     spawnSuccessorDaemon: () => {
       if (!state.teardownComplete || !free()) throw new Error('The successor was called before teardown')
-      const pid = spawnSuccessorDaemon()
+      const pid = spawnSuccessorDaemon(undefined, dir)
       successors.push(pid ?? 0)
       return pid
     },

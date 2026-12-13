@@ -56,6 +56,10 @@ function onItsProject(window: OpenWindow, workspaceDir: string): boolean {
   }
 }
 
+export function aWindowIsOn(workspaceDir: string, windows: readonly OpenWindow[]): boolean {
+  return windows.some(window => onItsProject(window, workspaceDir))
+}
+
 type Held = Pick<ConcourseWorkerRecordV1, 'workspaceId' | 'attachedBy' | 'focusedBy' | 'focusedAlso' | 'phoneHold'>
 
 export function heldByThePhone(rec: Pick<ConcourseWorkerRecordV1, 'phoneHold'>): boolean {
@@ -105,7 +109,7 @@ export async function workOfASessionNow(rec: Working & Pick<ConcourseWorkerRecor
 
 export function heldByAWindow(rec: Held, windows: readonly OpenWindow[], gone: number | undefined): boolean {
   if (heldByThePhone(rec)) return true
-  if (windows.some(window => onItsProject(window, rec.workspaceId))) return true
+  if (aWindowIsOn(rec.workspaceId, windows)) return true
   return terminalStampsOf(rec).some(stamp => {
     const pid = stampedTerminalPid(stamp)
     return pid !== undefined && pid !== gone && isProcessAlive(pid)

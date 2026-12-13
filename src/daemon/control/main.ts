@@ -70,6 +70,7 @@ import { stopEveryDaemon } from './stopDaemons.js'
 import { adoptOrphans } from '../../platform/processes/adoptOrphans.js'
 import { handoverState, parseHandoverFrom, readHandoverHosts, renameSocketForPredecessor, type HandoverStateV1 } from './handover.js'
 import { holdBuild, invokedScriptPath, selfScriptPath } from './daemonBuild.js'
+import { standInDaemonHome } from './daemonHome.js'
 import { decidePlaneBoot, type PlaneBootFactsV1 } from './planeBoot.js'
 import { lockHeldByLivePidSync, readPlaneOwnerSync } from './planeRecords.js'
 import { getMercuryDaemonStatus, formatMercuryDaemonStatus, helperPidsOfHome } from './status.js'
@@ -88,11 +89,6 @@ import { controlServerDeps } from '../run/control.js'
 import { phoneDoorOf } from '../run/phoneDoor.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { registerBootDoors } from '../../boot/doors/registerDoors.js'
-
-function resolveDir(args: string[]): string {
-  const arg = args.find(a => !a.startsWith('-'))
-  return arg ? resolve(arg) : process.cwd()
-}
 
 function persistDaemonCrash(err: unknown, label: string): void {
   try {
@@ -204,7 +200,8 @@ async function daemonRestartCmd(): Promise<void> {
 
 
 async function daemonRun(args: string[]): Promise<void> {
-  const dir = resolveDir(args)
+  const named = args.find(a => !a.startsWith('-'))
+  const dir = named ? resolve(named) : process.cwd()
   const bootBuildTree = describeArtifactIdentity(currentVersion()).buildTree
   const bootScript = selfScriptPath()
   const buildHold = holdBuild()
@@ -215,6 +212,8 @@ async function daemonRun(args: string[]): Promise<void> {
   )
   if (!foreground) installStampedDaemonLog()
   console.error(`[daemon] build ${bootBuildTree ?? 'unstamped'} at ${bootScript || '?'} (${buildHold === 'held' ? 'the build folder is held open for the installer' : typeof buildHold === 'object' ? `the build folder could not be held open for the installer (${buildHold.unheld}), so it may be replaced while this daemon runs` : 'no manifest beside the bundle'})`)
+  const staysWhereStarted = standInDaemonHome(daemonDir())
+  if (staysWhereStarted !== null) console.error(`[daemon] this daemon stays in ${process.cwd()}, the folder it was started in, and holds it for as long as it runs: ${staysWhereStarted}`)
 
   const scrubbed = scrubDaemonRoleEnv()
   if (scrubbed.length > 0) {
@@ -492,7 +491,7 @@ async function daemonRun(args: string[]): Promise<void> {
 
   return new Promise<void>(resolveShutdown => {
     const keepAlive = armPeriodic('the keep-alive', () => {})
-    const wayOut = { keepAlive, resolveShutdown, spawnSuccessorDaemon }
+    const wayOut = { keepAlive, resolveShutdown, spawnSuccessorDaemon: () => spawnSuccessorDaemon(named, dir) }
     const shutdown = (signal: string): void => shutdownDaemon(state, wayOut, signal)
     const ownerNeeds = { shutdown }
     requestShutdown = bindWayOut(state, shutdown)

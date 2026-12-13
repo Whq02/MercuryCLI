@@ -139,7 +139,12 @@ function unchangedSuccessorDetail(ageSeconds: number): string {
   return `${still}: the deployed build is still this one — deploy a new build first`
 }
 
-export function spawnSuccessorDaemon(): number | undefined {
+export function sameCommandFor(words: readonly string[], named: string | undefined, workspace: string): string[] {
+  const at = named === undefined ? -1 : words.lastIndexOf(named)
+  return at < 0 ? [...words, workspace] : words.map((word, i) => (i === at ? workspace : word))
+}
+
+export function spawnSuccessorDaemon(named: string | undefined, workspace: string): number | undefined {
   try {
     const env: NodeJS.ProcessEnv = { ...hostEnv(), ...flagPair('MERCURY_DAEMON_SUCCESSOR_OF', String(process.pid)) }
     for (const spelling of flagSpellings('MERCURY_DAEMON_HANDOVER_FROM')) delete env[spelling]
@@ -156,7 +161,8 @@ export function spawnSuccessorDaemon(): number | undefined {
     }
     const script = selfScriptPath()
     const node = nodeForBuild(script ? dirname(script) : '')
-    const args = script ? [...process.execArgv, script, ...process.argv.slice(2)] : [...process.execArgv, ...process.argv.slice(1)]
+    const again = sameCommandFor(process.argv.slice(script ? 2 : 1), named, workspace)
+    const args = script ? [...process.execArgv, script, ...again] : [...process.execArgv, ...again]
     const child = spawn(node, args, {
       cwd: process.cwd(),
       env,
