@@ -3,11 +3,13 @@ import { type AskId, permissionAsk } from './session.ts'
 import {
   amount,
   count,
+  flag,
   id,
   type Id,
   type Infer,
   instant,
   listOf,
+  maybe,
   oneOf,
   orNull,
   record,
@@ -20,6 +22,7 @@ export type FolderId = Id<'folder'>
 export type ChatId = Id<'chat'>
 export type CrewmateId = Id<'crewmate'>
 export type LoginId = Id<'login'>
+export type AccountId = Id<'account'>
 
 export const DEITIES = [
   'jupiter',
@@ -106,10 +109,21 @@ const activity = variants('state', {
   ended: { since: instant },
 })
 
+const context = record({
+  used: count,
+  window: count,
+})
+
 const crewmate = record({
   id: id<CrewmateId>(),
   name: text,
   model: text,
+  login: maybe(id<LoginId>()),
+  account_id: maybe(id<AccountId>()),
+  binding: maybe(id<string>()),
+  context: maybe(context),
+  spent_usd: maybe(amount),
+  tokens: maybe(count),
   status: oneOf(CREW_STATUSES),
   doing: text,
 })
@@ -126,6 +140,20 @@ const usageWindow = record({
   resets: orNull(instant),
 })
 
+const usageMeter = record({
+  key: id<string>(),
+  label: text,
+  value: variants('kind', {
+    percent: { used_pct: amount },
+    figure: { display: text },
+    unknown: {},
+  }),
+  resets: maybe(instant),
+  fresh_until: maybe(instant),
+  stale: maybe(flag),
+  as_of: maybe(instant),
+})
+
 const offered = record({
   id: text,
   name: text,
@@ -135,6 +163,14 @@ const login = record({
   id: id<LoginId>(),
   provider: text,
   by: oneOf(['api_key', 'oauth']),
+  account: maybe(text),
+  account_id: maybe(id<AccountId>()),
+  billing: maybe(oneOf(['plan', 'metered', 'free'])),
+  local: maybe(flag),
+  limited_until: maybe(instant),
+  meters: maybe(listOf(usageMeter)),
+  stale: maybe(flag),
+  as_of: maybe(instant),
   windows: listOf(usageWindow),
   models: listOf(offered),
 })
@@ -144,11 +180,6 @@ const runsOn = record({
   login: id<LoginId>(),
 })
 
-const context = record({
-  used: count,
-  window: count,
-})
-
 const chat = record({
   id: id<ChatId>(),
   title: text,
@@ -156,9 +187,12 @@ const chat = record({
   mode: text,
   model: text,
   login: id<LoginId>(),
+  account_id: maybe(id<AccountId>()),
+  binding: maybe(id<string>()),
   next: orNull(runsOn),
   context: orNull(context),
   spent_usd: orNull(amount),
+  main_spent_usd: maybe(amount),
   activity,
   last: orNull(lastLine),
   head: count,
@@ -176,6 +210,7 @@ const profile = record({
   id: id<ProfileId>(),
   name: text,
   logins: listOf(login),
+  accounts: maybe(listOf(login)),
   folders: listOf(folder),
 })
 
@@ -189,6 +224,7 @@ export type Waiting = Infer<typeof waiting>
 export type Activity = Infer<typeof activity>
 export type Crewmate = Infer<typeof crewmate>
 export type LastLine = Infer<typeof lastLine>
+export type UsageMeter = Infer<typeof usageMeter>
 export type UsageWindow = Infer<typeof usageWindow>
 export type Offered = Infer<typeof offered>
 export type Login = Infer<typeof login>
