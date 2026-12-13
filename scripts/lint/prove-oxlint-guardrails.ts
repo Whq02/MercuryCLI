@@ -1,29 +1,14 @@
 #!/usr/bin/env bun
 import '../lib/hermetic.ts'
-import { spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { removeScratch } from '../lib/removeScratch.ts'
+import { CONFIG_PATH, runOxlint, sourceLint } from './oxlint.ts'
 
-const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
-const OXLINT_BIN = join(REPO, 'node_modules', '.bin', 'oxlint')
-const CONFIG_PATH = join(REPO, 'scripts', 'lint', 'oxlint.json')
-const RATCHET_PATH = join(REPO, 'scripts', 'lint', 'ratchet.json')
+const RATCHET_PATH = join(import.meta.dirname, 'ratchet.json')
 const MAX_TERMINAL_CHECK_FILES = 16
 const MAX_BARE_CREATE_REQUIRE_FILES = 1
-
-type OxlintDiag = {
-  code?: string
-  filename?: string
-  message?: string
-  severity?: string
-}
-
-type OxlintJson = {
-  diagnostics?: OxlintDiag[]
-}
 
 type Ratchet = {
   noTerminalNameCheck: string[]
@@ -47,30 +32,6 @@ let failures = 0
 function check(label: string, cond: boolean, detail = ''): void {
   if (!cond) failures++
   console.log(`  [${cond ? 'PASS' : 'FAIL'}] ${label}${!cond && detail ? ` — ${detail}` : ''}`)
-}
-
-function runOxlint(configPath: string, targets: string[]): { status: number; diagnostics: OxlintDiag[]; raw: string; ms: number } {
-  const t0 = performance.now()
-  const r = spawnSync(
-    OXLINT_BIN,
-    ['-c', configPath, '--disable-nested-config', '--ignore-pattern', 'src/integrations/extensions/bundled/**', '--format', 'json', ...targets],
-    {
-      cwd: REPO,
-      encoding: 'utf8',
-      timeout: 60_000,
-    },
-  )
-  const ms = Math.round(performance.now() - t0)
-  const stdout = r.stdout ?? ''
-  const stderr = r.stderr ?? ''
-  let diagnostics: OxlintDiag[] = []
-  try {
-    const parsed = JSON.parse(stdout) as OxlintJson
-    diagnostics = parsed.diagnostics ?? []
-  } catch {
-    diagnostics = []
-  }
-  return { status: r.status ?? 1, diagnostics, raw: `${stdout}\n${stderr}`.trim(), ms }
 }
 
 check('oxlint config exists at scripts/lint/oxlint.json', existsSync(CONFIG_PATH), CONFIG_PATH)
@@ -199,40 +160,31 @@ try {
       }),
     )
 
-    if (ratchet.noTerminalNameCheck.length > 0) {
-      const termProbe = runOxlint(strictCfgPath, ratchet.noTerminalNameCheck)
-      const hitFiles = new Set(
-        termProbe.diagnostics
-          .filter(d => d.code === 'mercury(no-terminal-name-check)' && d.filename)
-          .map(d => d.filename!.replace(/\\/g, '/')),
-      )
-      const stale = ratchet.noTerminalNameCheck.filter(f => !hitFiles.has(f))
-      check(
-        'every file in noTerminalNameCheck ratchet still violates (no stale exceptions)',
-        stale.length === 0,
-        `remove cured files from ratchet.json and oxlint.json: ${stale.join(', ')}`,
-      )
+    const targets = [...new Set([...ratchet.noTerminalNameCheck, ...ratchet.noBareCreateRequire])]
+    if (targets.length > 0) {
+      const strictRun = runOxlint(strictCfgPath, targets)
+      for (const [files, key, rule] of [
+        [ratchet.noTerminalNameCheck, 'noTerminalNameCheck', 'mercury(no-terminal-name-check)'],
+        [ratchet.noBareCreateRequire, 'noBareCreateRequire', 'mercury(no-bare-create-require)'],
+      ] as const) {
+        const hitFiles = new Set(
+          strictRun.diagnostics
+            .filter(d => d.code === rule && d.filename)
+            .map(d => d.filename!.replace(/\\/g, '/')),
+        )
+        const stale = files.filter(f => !hitFiles.has(f))
+        check(
+          `every file in ${key} ratchet still violates (no stale exceptions)`,
+          stale.length === 0,
+          `remove cured files from ratchet.json and oxlint.json: ${stale.join(', ')}`,
+        )
+      }
     }
 
-    if (ratchet.noBareCreateRequire.length > 0) {
-      const reqProbe = runOxlint(strictCfgPath, ratchet.noBareCreateRequire)
-      const hitFiles = new Set(
-        reqProbe.diagnostics
-          .filter(d => d.code === 'mercury(no-bare-create-require)' && d.filename)
-          .map(d => d.filename!.replace(/\\/g, '/')),
-      )
-      const stale = ratchet.noBareCreateRequire.filter(f => !hitFiles.has(f))
-      check(
-        'every file in noBareCreateRequire ratchet still violates (no stale exceptions)',
-        stale.length === 0,
-        `remove cured files from ratchet.json and oxlint.json: ${stale.join(', ')}`,
-      )
-    }
-
-    const treeRun = runOxlint(CONFIG_PATH, ['src'])
+    const treeRun = sourceLint()
     check(
-      `full src/ lint passes with 0 violations (${treeRun.ms} ms)`,
-      treeRun.status === 0 && treeRun.diagnostics.length === 0,
+      `full src/ lint passes with 0 violations (${treeRun.files} files, ${treeRun.ms} ms)`,
+      treeRun.status === 0 && treeRun.diagnostics.length === 0 && treeRun.files > 0,
       `rc=${treeRun.status} violations=${treeRun.diagnostics.length} sample=${JSON.stringify(treeRun.diagnostics.slice(0, 3)).slice(0, 240)}`,
     )
   }

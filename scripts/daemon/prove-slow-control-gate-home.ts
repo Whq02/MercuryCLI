@@ -100,6 +100,7 @@ try {
   const judged = (pid: number, startedAtMs: number) => judgePeer({ pid, startedAtMs }, () => undefined)
   const touched: string[] = []
   let counting = false
+  let processSnapshot: string[] | undefined
   const realList = fileSystem.readdirSync
   const namesIn = (path: string): number | string => {
     try {
@@ -116,7 +117,8 @@ try {
         const read = (...args: unknown[]): unknown => {
           if (!counting) return real(...args)
           const at = touched.push(`${name} ${String(args[0])}`) - 1
-          const answer = real(...args)
+          const result = real(...args)
+          const answer = name === 'readdirSync' && args[0] === '/proc' ? (processSnapshot ??= result).slice() : result
           if (name === 'readdirSync') touched[at] += ` → ${(answer as unknown[]).length}`
           if (name === 'readdir') void (answer as Promise<unknown[]>).then(names => (touched[at] += ` → ${names.length}`), () => undefined)
           if (name === 'opendirSync' || name === 'opendir') touched[at] += ` → ${namesIn(String(args[0]))}`
