@@ -1,11 +1,12 @@
 import { deliberateAnswerKey } from '../../permissions/cards/deliberateAnswerKey.js'
 import * as React from 'react'
+import { isProcessAlive } from '../../daemon/control/ownerWatch.js'
 import type { PhoneDoorStateV1, PhoneReachLackV1 } from '../../daemon/control/protocol.js'
 import { pairedPhonesIn, rememberedPhoneReach, type PairedPhone } from '../../daemon/phone-door/away/index.ts'
 import { otherEndIsNamedHere, STAYS_CLOSED_HERE } from '../../daemon/phone-door/otherEnd.ts'
 import { askTheDoorKeeper, type DoorAsk } from '../../daemon/phone-door/keeper.ts'
 import { DOOR_HOST, doorPortOf, listensAt, phoneSettings } from '../../daemon/phone-door/place.ts'
-import { agreedOn, familyDoorFolder, readDoorRecord, writeDoorRecord } from '../../daemon/phone-door/record.ts'
+import { agreedOn, familyDoorFolder, familyDoorLock, readDoorRecord, writeDoorRecord } from '../../daemon/phone-door/record.ts'
 import { challenge, pairing, PAIRING_PATH } from '../../daemon/phone-door/wire/pairing.ts'
 import { readJson } from '../../daemon/phone-door/wire/shape.ts'
 import { ensureOwnedDaemon } from '../../daemon/switchboard/ensureDaemon.js'
@@ -216,12 +217,24 @@ function reachLeftFor(folder: string): string {
 async function offWithoutTheDaemon(why: string): Promise<string> {
   const folder = doorFolder()
   let port: number
+  let kept = false
   try {
-    const record = readDoorRecord(folder)
-    if (record?.on === true) writeDoorRecord(folder, { on: 'off-requested' })
-    port = doorPortOf(record)
+    const lock = await familyDoorLock(folder)
+    try {
+      const record = readDoorRecord(folder)
+      if (record?.on === true) writeDoorRecord(folder, { on: 'off-requested' })
+      kept = record?.host !== null && record?.host !== undefined && isProcessAlive(record.host.pid)
+      port = doorPortOf(record)
+    } finally {
+      await lock.release()
+    }
   } catch (error) {
     return `Mercury’s daemon did not answer (${why}), and the door could not be turned off in its record (${errorMessage(error)}): it may open again when the daemon next starts. Type /phone off again.`
+  }
+  if (kept) {
+    const reply = await askTheDoor({ do: 'close' })
+    if (reply.ok) return reply.door.state === 'closed' ? closedWords(reply.door) : CLOSED
+    return `The phone’s door is turned off in its record, and the Mercury daemon that keeps it did not answer (${reply.error}): that daemon closes the door when it reads the record. /health says why.`
   }
   const reach = reachLeftFor(folder)
   if (!(await listensAt(port))) return `${CLOSED}${reach}`

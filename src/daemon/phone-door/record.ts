@@ -4,11 +4,13 @@ import { join } from 'node:path'
 import { isENOENT } from '../../platform/errors/errors.js'
 import { firstProfileHome } from '../../platform/profiles/profiles.js'
 import { publishAtomicSync } from '../../platform/substrate/fileStore.js'
+import { acquirePidLockWithRetry } from '../../platform/substrate/pidLock.js'
 
 export type DoorHost = { readonly home: string; readonly pid: number; readonly sock: string }
 export type DoorRecord = { readonly on: boolean; readonly offRequested?: true; readonly id: string; readonly appTakenAt: string | null; readonly releases: number; readonly agreedAt: string | null; readonly port: number | null; readonly app: string | null; readonly host: DoorHost | null }
 
 const RECORD = 'door.json'
+const LOCK = 'host.lock'
 const APP = 'app'
 export const APP_PAGE = 'index.html'
 export const SET_UP_PAGE = 'install.html'
@@ -19,6 +21,10 @@ export function familyDoorFolder(): string {
 
 export function doorRecordPath(folder: string): string {
   return join(folder, RECORD)
+}
+
+export function familyDoorLock(folder: string): Promise<{ release: () => Promise<unknown> }> {
+  return acquirePidLockWithRetry(join(folder, LOCK), randomUUID(), { liveness: 'assume-alive', retries: 40, maxTimeoutMs: 250 })
 }
 
 export function agreedOn(folder: string): boolean {

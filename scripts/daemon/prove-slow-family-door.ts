@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, watch, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { otherEndIsNamedHere } from '../../src/daemon/phone-door/otherEnd.ts'
@@ -20,7 +20,8 @@ const A_LOOK_GROWS_AT_MOST_MS = 25
 const PHONE_COMMAND = join(import.meta.dir, '..', '..', 'src', 'commands', 'phone', 'phone.tsx')
 const KEEPER = join(import.meta.dir, '..', '..', 'src', 'daemon', 'phone-door', 'keeper.ts')
 const CODE = /Pairing code: ([0-9A-Z]{4}) ([0-9A-Z]{4}) ([0-9A-Z]{4})/
-const LOSES_ITS_LISTENER = `const net = require('node:net')
+const LOSES_ITS_LISTENER = `const fs = require('node:fs')
+const net = require('node:net')
 const servers = []
 const listen = net.Server.prototype.listen
 net.Server.prototype.listen = function (...args) {
@@ -30,7 +31,15 @@ net.Server.prototype.listen = function (...args) {
     socket.once('close', () => held.delete(socket))
   })
   servers.push({ server: this, held })
-  return listen.apply(this, args)
+  const hold = process.env.FAMILY_DOOR_HOLD
+  if (args[0] !== Number(process.env.FAMILY_DOOR_PORT) || !fs.existsSync(hold)) return listen.apply(this, args)
+  fs.writeFileSync(hold + '.' + process.pid, '')
+  const holding = setInterval(() => {
+    if (fs.existsSync(hold)) return
+    clearInterval(holding)
+    listen.apply(this, args)
+  }, 5)
+  return this
 }
 process.on('SIGUSR2', () => {
   for (const { server, held } of servers) {
@@ -69,6 +78,7 @@ const rootOf = (id: number): string => join(scratch, `root-${id}`)
 const recordPath = join(first, 'phone-door', 'door.json')
 const app = join(scratch, 'app')
 const preload = join(scratch, 'loses-its-listener.cjs')
+const hold = join(scratch, 'holds-the-listen')
 const tailscale = standInTailscale(scratch)
 const daemons = new Map<number, GateDaemon>()
 const started: GateDaemon[] = []
@@ -93,15 +103,20 @@ const said = (id: number, words: string): string => {
   const ran = spawnSync(process.execPath, ofTheCommand(words), { env: windowEnv(id), encoding: 'utf8', timeout: 60_000 })
   return ran.status === 0 ? ran.stdout.trim() : `exit ${ran.status}: ${ran.stderr.slice(-600)}`
 }
-const saidBeside = (id: number, words: string): Promise<string> =>
-  new Promise(done => {
-    const child = spawn(process.execPath, ofTheCommand(words), { env: windowEnv(id), stdio: ['ignore', 'pipe', 'pipe'] })
-    let out = ''
-    let err = ''
-    child.stdout.setEncoding('utf8').on('data', text => (out += text))
-    child.stderr.setEncoding('utf8').on('data', text => (err += text))
-    child.on('close', code => done(code === 0 ? out.trim() : `exit ${code}: ${err.slice(-600)}`))
-  })
+const beside = (id: number, words: string): { readonly pid: number | undefined; readonly said: Promise<string> } => {
+  const child = spawn(process.execPath, ofTheCommand(words), { env: windowEnv(id), stdio: ['ignore', 'pipe', 'pipe'] })
+  return {
+    pid: child.pid,
+    said: new Promise(done => {
+      let out = ''
+      let err = ''
+      child.stdout.setEncoding('utf8').on('data', text => (out += text))
+      child.stderr.setEncoding('utf8').on('data', text => (err += text))
+      child.on('close', code => done(code === 0 ? out.trim() : `exit ${code}: ${err.slice(-600)}`))
+    }),
+  }
+}
+const saidBeside = (id: number, words: string): Promise<string> => beside(id, words).said
 const typed = (id: number, word: string): string => said(id, `await phone.phoneAnswer(${JSON.stringify(word)})`)
 const looked = (id: number): number => {
   const ran = spawnSync(process.execPath, ['-e', LOOKED, KEEPER, String(LOOKS)], { env: windowEnv(id), encoding: 'utf8', timeout: 120_000 })
@@ -123,7 +138,7 @@ try {
   }
   for (const id of [1, 2, 4]) writeFileSync(join(homeOf(id), 'settings.json'), JSON.stringify({ phone: { port, app } }))
   listed([2, 4])
-  const env = { ...tailscale.env, BROWSER: '/usr/bin/false', MERCURY_BOOT_PREFLIGHT: '0', FAMILY_DOOR_PORT: String(port), NODE_OPTIONS: `--require=${preload} ${tailscale.withHttps()}` }
+  const env = { ...tailscale.env, BROWSER: '/usr/bin/false', MERCURY_BOOT_PREFLIGHT: '0', FAMILY_DOOR_PORT: String(port), FAMILY_DOOR_HOLD: hold, NODE_OPTIONS: `--require=${preload} ${tailscale.withHttps()}` }
   const start = async (id: number): Promise<void> => {
     const made = await startGateDaemon(rootOf(id), env, homeOf(id))
     daemons.set(id, made)
@@ -282,6 +297,39 @@ try {
     `a look from a window of the family, kept by profile 1’s daemon, costs no more with 6 profiles than with 1 within ${A_LOOK_GROWS_AT_MOST_MS} ms, from the host’s own profile or another (median of ${LOOKS}): ${words}`,
     onInOne.startsWith('Your phone can reach Mercury now') && Object.values(costs).every(Number.isFinite) && median('6 from profile 1') <= median('1 from profile 1') + A_LOOK_GROWS_AT_MOST_MS && median('6 from profile 2') <= median('1 from profile 1') + A_LOOK_GROWS_AT_MOST_MS,
     JSON.stringify({ onInOne, costs }),
+  )
+
+  console.log('§9 /phone off, typed in a window whose profile runs no daemon, while a daemon that stood by is opening the door')
+  await start(2)
+  const hostBefore = keeperOf()
+  const callsBefore = tailscale.calls()
+  const claimsOf = new Set<string>()
+  const claims = watch(join(first, 'phone-door'), (_event, name) => {
+    if (name !== null && String(name).startsWith('host.lock.claim-')) claimsOf.add(String(name).split('-')[1] ?? '')
+  })
+  writeFileSync(hold, '')
+  if (hostBefore !== undefined) {
+    const killedHost = pidOf(hostBefore)
+    daemons.delete(hostBefore)
+    process.kill(killedHost, 'SIGKILL')
+  }
+  const heldBy = (): number | undefined => readdirSync(scratch).flatMap(name => (name.startsWith('holds-the-listen.') ? [Number(name.split('.').at(-1))] : [])).at(0)
+  const takingOver = await untilAsync(() => heldBy() !== undefined, WAIT_MS, 5)
+  const off = beside(5, "await phone.phoneAnswer('off')")
+  let offAnswered: string | undefined
+  void off.said.then(words => (offAnswered = words))
+  const offArrived = await untilAsync(() => offAnswered !== undefined || claimsOf.has(String(off.pid)), WAIT_MS, 5)
+  const saidWhileOpening = offAnswered
+  const releasedAt = Date.now()
+  rmSync(hold)
+  const offWords = await off.said
+  const offMs = Date.now() - releasedAt
+  const holds = await untilAsync(async () => kept()?.on === false && kept()?.host === null && !(await listens(port)), WAIT_MS, 5)
+  claims.close()
+  check(
+    `once /phone off says the door is closed, it stays closed: typed in a window whose profile runs no daemon while a daemon that stood by is opening the door (held there by this proof, with the family’s lock), the off ${saidWhileOpening === undefined ? `waited for that daemon and answered ${offMs} ms after this proof let it open` : 'answered before that daemon opened'}; nothing listens afterwards, the record says off and names no host, and the address is taken off Tailscale`,
+    hostBefore !== undefined && takingOver && offArrived && offWords.startsWith('The phone’s door is closed') && holds && tailscale.asked().slice(callsBefore).includes('serve --tls-terminated-tcp=443 off'),
+    JSON.stringify({ hostBefore, opening: heldBy(), saidWhileOpening, offWords, kept: kept(), listens: await listens(port), asked: tailscale.asked().slice(callsBefore) }),
   )
 } finally {
   for (const made of started) await stopGateDaemon(made)
