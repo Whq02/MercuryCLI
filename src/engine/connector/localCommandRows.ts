@@ -7,6 +7,12 @@ function textOf(row: Message | undefined): string {
   return ''
 }
 
+export function isAnsweredLocalCommand(echo: Message | undefined, output: Message | undefined): boolean {
+  const text = textOf(echo)
+  const answer = textOf(output)
+  return (text.startsWith(`<${COMMAND_MESSAGE_TAG}>`) || text.startsWith(`<${COMMAND_NAME_TAG}>`)) && (answer.startsWith(`<${LOCAL_COMMAND_STDOUT_TAG}>`) || answer.startsWith(`<${LOCAL_COMMAND_STDERR_TAG}>`))
+}
+
 type FoldHead = 'line' | 'summary' | null
 
 function foldHeadAfter(head: FoldHead, row: Message): FoldHead {
@@ -23,11 +29,9 @@ export function placeLocalCommandRows(rows: readonly Message[]): readonly Messag
   for (let i = 0; i < rows.length; i++) {
     const first = rows[i]!
     const caveat = textOf(first).startsWith(`<${LOCAL_COMMAND_CAVEAT_TAG}>`)
-    const echo = rows[i + (caveat ? 1 : 0)]
-    const text = textOf(echo)
-    const answer = textOf(rows[i + (caveat ? 2 : 1)])
+    const echoAt = i + (caveat ? 1 : 0)
     const at = Date.parse(first.timestamp)
-    if ((text.startsWith(`<${COMMAND_MESSAGE_TAG}>`) || text.startsWith(`<${COMMAND_NAME_TAG}>`)) && (answer.startsWith(`<${LOCAL_COMMAND_STDOUT_TAG}>`) || answer.startsWith(`<${LOCAL_COMMAND_STDERR_TAG}>`))) {
+    if (isAnsweredLocalCommand(rows[echoAt], rows[echoAt + 1])) {
       const count = caveat ? 3 : 2
       const group = { at, rows: rows.slice(i, i + count) }
       const before = placed.findIndex((entry, index) => index >= floor && entry.at > at)

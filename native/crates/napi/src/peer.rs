@@ -192,14 +192,21 @@ mod imp {
     pub fn started_at_ms(pid: i32) -> Result<f64, String> {
         let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).map_err(|error| format!("process {pid} could not be read: {error}"))?;
         let after = stat.rfind(')').map(|at| &stat[at + 1..]).ok_or_else(|| format!("/proc/{pid}/stat has no command field"))?;
-        let ticks: f64 = after.split_whitespace().nth(19).and_then(|field| field.parse().ok()).ok_or_else(|| format!("/proc/{pid}/stat has no start time"))?;
-        let uptime = std::fs::read_to_string("/proc/uptime").map_err(|error| format!("/proc/uptime could not be read: {error}"))?;
-        let up: f64 = uptime.split_whitespace().next().and_then(|field| field.parse().ok()).ok_or_else(|| "/proc/uptime has no uptime".to_string())?;
+        let ticks: u64 = after.split_whitespace().nth(19).and_then(|field| field.parse().ok()).ok_or_else(|| format!("/proc/{pid}/stat has no start time"))?;
         let hz = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
         if hz <= 0 {
             return Err("the clock tick rate could not be read".to_string());
         }
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|error| error.to_string())?.as_secs_f64();
-        Ok((now - up + ticks / hz as f64) * 1000.0)
+        Ok(boot_seconds()? as f64 * 1000.0 + ticks as f64 * 1000.0 / hz as f64)
+    }
+
+    fn boot_seconds() -> Result<u64, String> {
+        static BOOT: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+        if let Some(&seconds) = BOOT.get() {
+            return Ok(seconds);
+        }
+        let stat = std::fs::read_to_string("/proc/stat").map_err(|error| format!("/proc/stat could not be read: {error}"))?;
+        let seconds = stat.lines().find_map(|line| line.strip_prefix("btime ")).and_then(|field| field.trim().parse().ok()).ok_or_else(|| "/proc/stat has no boot time".to_string())?;
+        Ok(*BOOT.get_or_init(|| seconds))
     }
 }

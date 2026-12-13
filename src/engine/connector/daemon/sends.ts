@@ -1,4 +1,5 @@
 import type { Message } from '../../message-shapes/message.js'
+import { isAnsweredLocalCommand } from '../localCommandRows.js'
 import { createNoticeRow, deliveredNoticeRow, foldClockOf, isNoticeFact, isNoticeKey, noticeKeyOf, noticeRowLanded, placeDeliveredNotices, queueOrderedSends } from '../queuedNotices.js'
 import type { LostLineV1 } from '../seatLive.js'
 import type { SessionFactsV1 } from '../seatProjections.js'
@@ -205,24 +206,28 @@ export class SendsPart {
   reconcileSends(): boolean {
     if (this.sends.length === 0) return false
     const now = Date.now()
-    const landed = new Set<string>(), expired = new Set<string>()
+    const rows = this.needs.rows()
+    const landed = new Set<string>(), finished = new Set<string>()
     const identityKeys = new Set(this.sends.filter(s => UUID_SHAPE.test(s.clientMessageId)).map(s => s.clientMessageId))
-    for (let i = this.needs.rows().length - 1; i >= 0 && landed.size < identityKeys.size; i--) {
-      const row = this.needs.rows()[i]!
+    for (let i = rows.length - 1; i >= 0 && landed.size < identityKeys.size; i--) {
+      const row = rows[i]!
       const ids = rowIdentities(row).filter(id => identityKeys.has(id))
       if (ids.length === 0) continue
       for (const id of ids) landed.add(id)
-      if (row.type === 'user') this.textRetiredRowUuids.add(row.uuid)
+      if (row.type === 'user') {
+        this.textRetiredRowUuids.add(row.uuid)
+        if (isAnsweredLocalCommand(row, rows[i + 1])) finished.add(row.uuid)
+      }
     }
     for (const s of this.sends) {
       if (landed.has(s.clientMessageId)) continue
       if (now - s.sentAtMs > ECHO_RETIRE_MS && (s.state === 'delivered' || s.state === 'taken')) {
-        expired.add(s.clientMessageId)
+        finished.add(s.clientMessageId)
         continue
       }
       if (isNoticeKey(s.clientMessageId)) {
-        for (let i = this.needs.rows().length - 1; i >= 0; i--) {
-          if (noticeRowLanded(this.needs.rows()[i]!, s.text, s.sentAtMs)) {
+        for (let i = rows.length - 1; i >= 0; i--) {
+          if (noticeRowLanded(rows[i]!, s.text, s.sentAtMs)) {
             landed.add(s.clientMessageId)
             break
           }
@@ -231,8 +236,8 @@ export class SendsPart {
       }
       const idKeyed = UUID_SHAPE.test(s.clientMessageId)
       if (idKeyed && s.crossedRunner !== true) continue
-      for (let i = this.needs.rows().length - 1; i >= 0; i--) {
-        const m = this.needs.rows()[i]!
+      for (let i = rows.length - 1; i >= 0; i--) {
+        const m = rows[i]!
         if (m.type !== 'user') continue
         const rowUuid = (m as { uuid?: string }).uuid
         if (rowUuid !== undefined && this.textRetiredRowUuids.has(rowUuid)) continue
@@ -250,9 +255,13 @@ export class SendsPart {
     }
     let retired = 0
     for (const id of landed) this.needs.noteLanded(id)
-    for (const id of [...landed, ...expired]) if (this.echoRows.delete(id)) retired++
+    for (const id of [...landed, ...finished]) if (this.echoRows.delete(id)) retired++
     const before = this.sends.length
-    this.sends = this.sends.filter(s => !expired.has(s.clientMessageId) && !(landed.has(s.clientMessageId) && (this.needs.factsBusy() || (s.state !== 'pending' && s.state !== 'delivered'))))
+    this.sends = this.sends.filter(s => {
+      if (finished.has(s.clientMessageId)) return false
+      if (!landed.has(s.clientMessageId)) return true
+      return !this.needs.factsBusy() && (s.state === 'pending' || s.state === 'delivered')
+    })
     if (retired === 0 && this.sends.length === before) return false
     connectorTrace({ ev: 'send-landed', sid: this.needs.sessionId(), count: Math.max(retired, before - this.sends.length) })
     if (this.sends.length === 0) this.textRetiredRowUuids.clear()

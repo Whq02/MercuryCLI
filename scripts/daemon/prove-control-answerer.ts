@@ -164,6 +164,13 @@ try {
   const afterStale = await reader.ask(reading)
   check('a pin whose process number is right and whose start time is another process’s is refused, and not a word reaches the daemon', stale.ok === false && stale.code === 'EHOST' && afterStale.heard === 3, { stale, afterStale })
 
+  const repeated: Reply[] = []
+  for (let i = 0; i < 12; i++) repeated.push(await reader.ask(reading))
+  check(
+    'twelve fresh connections to one process give exactly one start time, so an idle peer keeps its identity',
+    repeated.every((reply, i) => reply.ok === true && reply.heard === i + 4 && reply.answeredBy?.pid === pinned.pid && reply.answeredBy.startedAtMs === pinned.startedAtMs),
+    { pinned, repeated },
+  )
   await end(daemon)
   if (!WINDOWS) rmSync(door, { force: true })
   const gone = await reader.ask({ path: door, timeoutMs: PATIENCE_MS, host: pinned })
@@ -191,7 +198,7 @@ try {
   )
 
   if (WINDOWS) {
-    noteProofSkip('control-answerer', 'the Windows road with a stand-in for the native pack, eight checks: on Windows the six checks above already ran that road with the native pack itself, against a pipe a child process serves')
+    noteProofSkip('control-answerer', 'the Windows road with a stand-in for the native pack, eight checks: on Windows the checks above already ran that road with the native pack itself, against a pipe a child process serves')
   } else {
     const standIn = nativeStandInPack({ tty: STAND_IN }, join(scratch, 'stand-in'))
     writeNativeManifest(standIn, { ...readNativeManifest(standIn)!, platform: nativePlatform('win32') })

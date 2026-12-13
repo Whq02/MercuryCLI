@@ -3,6 +3,9 @@
 
 import { SendsPart } from '../../src/engine/connector/daemon/sends.ts'
 import type { SessionFactsV1 } from '../../src/engine/connector/seatProjections.ts'
+import { createUserMessage } from '../../src/engine/message-shapes/factories.ts'
+import { createCommandInputMessage } from '../../src/engine/message-shapes/systemMessages.ts'
+import type { Message } from '../../src/engine/message-shapes/message.ts'
 import { queueLogRows, undeliveredLines } from '../../src/engine/tasks/local-agent/launchReceipts.ts'
 import { encodeSeedTranscript } from '../lib/seedTranscript.ts'
 
@@ -43,9 +46,9 @@ check('a line taken no longer waits, and one said after it does', j(takenThenSai
 
 console.log('§2 the window is told of a line its runner did not carry')
 const told: string[][] = []
-const sends = new SendsPart({
+const windowSends = (rows: Message[]): SendsPart => new SendsPart({
   sessionId: () => SESSION,
-  rows: () => [],
+  rows: () => rows,
   paint: () => undefined,
   factsBusy: () => false,
   folding: () => false,
@@ -61,6 +64,7 @@ const sends = new SendsPart({
     return `lost: ${lines.join(' · ')}`
   },
 })
+const sends = windowSends([])
 const sent = (id: string, text: string): void => sends.enlist({ clientMessageId: id, text, sentAtMs: clock, state: 'queued', mode: 'prompt', source: { text, mode: 'prompt', pastedContents: {} } })
 const facts = (generation: number, queued: string[], recovered: string[] = []): SessionFactsV1 =>
   ({ schema: 1, sessionId: SESSION, atMs: (clock += 5), queueReady: true, runnerGeneration: generation, queue: queued.map(uuid => ({ uuid, value: 'words', mode: 'prompt' })), recoveredCommandIds: recovered }) as unknown as SessionFactsV1
@@ -75,5 +79,37 @@ check(
   j({ before, told, lostLine: sends.lostLine(), lostSend: sends.sendOf(A) ?? null, carriedSend: sends.sendOf(B) ?? null }),
 )
 
+console.log('§3 a completed local command stays complete when its delivery receipt arrives late')
+clock = Date.now()
+const command = createUserMessage({ uuid: A, content: '<command-message>codemode</command-message><command-name>/codemode</command-name>' })
+const answer = createCommandInputMessage('<local-command-stdout>Code mode is on for this session.</local-command-stdout>')
+type Event = 'receipt' | 'idle' | 'output'
+const delivery = (order: readonly Event[], transcript: Message[]): SendsPart => {
+  const rows: Message[] = []
+  const window = windowSends(rows)
+  window.enlist({ clientMessageId: A, text: '/codemode', sentAtMs: clock, state: 'pending', mode: 'prompt' })
+  for (const event of order) {
+    if (event === 'receipt') window.dressSend(A, 'delivered')
+    if (event === 'idle') window.reconcileQueuedSends(facts(1, []))
+    if (event === 'output') rows.push(...transcript)
+    if (event !== 'receipt') window.reconcileSends()
+  }
+  return window
+}
+const orders: Event[][] = [
+  ['idle', 'output', 'receipt'], ['output', 'idle', 'receipt'],
+  ['idle', 'receipt', 'output'], ['output', 'receipt', 'idle'],
+  ['receipt', 'output', 'idle'], ['receipt', 'idle', 'output'],
+]
+for (const order of orders) {
+  const window = delivery(order, [command, answer])
+  check(`the completed command leaves no active send after ${order.join(' → ')}`, window.sendOf(A) === undefined, window.states())
+}
+const unanswered = delivery(['output', 'receipt'], [command])
+check('the input echo alone cannot clear a delivered turn', unanswered.deliveredSinceMs() !== null, unanswered.states())
+const different = delivery(['receipt', 'output'], [{ ...command, uuid: B }, answer])
+check('a different command’s result cannot clear the outstanding turn', different.deliveredSinceMs() !== null, different.states())
+const rejected = delivery(['output', 'receipt'], [command, createCommandInputMessage('<local-command-stderr>refused</local-command-stderr>')])
+check('a command that answered with an error is also complete', rejected.sendOf(A) === undefined, rejected.states())
 console.log(`\nprove-lost-line: ${failures === 0 ? 'ALL LAWS HOLD' : `${failures} FAILURE(S)`}`)
 process.exit(failures === 0 ? 0 : 1)
