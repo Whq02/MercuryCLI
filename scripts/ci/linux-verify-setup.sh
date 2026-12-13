@@ -124,7 +124,7 @@ run_system_steps() {
     fi
     link_system_bin "$installed_bun" bun
     mkdir -p "$HOME/.bun/bin"
-    ln -sf "$installed_bun" "$HOME/.bun/bin/bun"
+    [ "$installed_bun" -ef "$HOME/.bun/bin/bun" ] || ln -sf "$installed_bun" "$HOME/.bun/bin/bun"
     [ "$(bun --version)" = "$want_bun" ] || die "step 4/10 (verify bun $want_bun)"
   fi
 
