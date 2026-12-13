@@ -129,7 +129,7 @@ try {
 
     section("§ The ledger is not blinded: a wake request whose billing tag moved and whose next system block differs by one character is named by that block, not block 0")
     const { judgeAndRecordPrefix } = await import('../../src/models/roads/anthropic/prefixLedger.ts')
-    const tag = (workload: string): string => `${BILLING}: cc_version=2.1.341.c3e;cc_entrypoint=headless;${workload}`
+    const tag = (workload: string): string => `${BILLING}: cc_version=2.1.346.c3e;cc_entrypoint=headless;${workload}`
     const after = 'You are Mercury, a terminal coding agent.\n\n# Environment\nThe prompt that follows the tag.'
     const history = [
       { role: 'user', content: 'Say one thing by hand.' },
