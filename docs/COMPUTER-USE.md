@@ -463,9 +463,9 @@ ends where the last hand left it.
 
 ## The message bar (Computer Pilot)
 
-On macOS, a small bar can float at an edge of your screen while Mercury
-drives it, so that you can type to Mercury or stop it without coming back to
-the terminal. Mercury cannot see it or click it.
+On macOS and Windows, a small bar can float at an edge of your screen while
+Mercury drives it, so that you can type to Mercury or stop it without coming
+back to the terminal. Mercury cannot see it or click it.
 
 The first time Mercury takes your screen in a turn you began in a window, that
 window asks once, on a card titled `Computer Pilot`: “Add a small message bar
@@ -493,12 +493,13 @@ screenshots leave it out.” The session then goes on without the bar. When
 Mercury acts at a point under the bar, the bar moves out of the way. Drag it
 along any edge and it comes back there.
 
-Click the bar, or press Option twice, to open its field; type a line and press
-`↵`. The line goes into the session as yours while Mercury works, as a line
-typed in the terminal does, and shows a tick once the session has it.
-`/computerpilot shortcut ctrl` opens the field with Left Ctrl pressed twice,
-`/computerpilot shortcut none` by a click only, and `/computerpilot shortcut
-option` with Option again. Beside a line the bar may say:
+Click the bar, or press Option twice (Left Ctrl twice on Windows), to open its
+field; type a line and press `↵`. The line goes into the session as yours
+while Mercury works, as a line typed in the terminal does, and shows a tick
+once the session has it. `/computerpilot shortcut ctrl` opens the field with
+Left Ctrl pressed twice, `/computerpilot shortcut none` by a click only, and
+`/computerpilot shortcut option` with Option again; on Windows it answers
+“Option is a Mac key: choose ctrl or none.” Beside a line the bar may say:
 
 - **Not sent**: the session did not take the line. Click it and the words come
   back into the field; `↵` sends them again as the same line, so the session
@@ -517,14 +518,16 @@ The bar's `Stop` takes the road the stop key takes: it ends the act in
 flight, releases every key and button, and ends the turn. Unlike the stop
 key, it works with any application in front, while Mercury holds the screen.
 
-The bar is offered on macOS only; on Windows and Linux there is no card, and
-`/computerpilot` answers “Computer Pilot is offered on macOS only.” It needs a
-desktop pack that draws it (with an older pack, `/computerpilot` says the
-install cannot show the bar yet and how to update) and the Screen Recording
-grant that computer use already needs. To take your keys and clicks, your
-terminal application also needs Input Monitoring and Accessibility under
-System Settings → Privacy & Security; without them the bar shows Mercury's
-last line and says “Type to Mercury in the terminal.”
+The bar is offered on macOS and Windows; on Linux there is no card, and
+`/computerpilot` answers “Computer Pilot is offered on macOS and Windows
+only.” It needs a desktop pack that draws it (with an older pack,
+`/computerpilot` says the install cannot show the bar yet and how to update).
+On macOS it needs the Screen Recording grant that computer use already needs,
+and to take your keys and clicks your terminal application also needs Input
+Monitoring and Accessibility under System Settings → Privacy & Security. On
+Windows it needs no grant: the interactive desktop session that computer use
+needs is enough. Where the bar cannot take your keys and clicks, it shows
+Mercury's last line and says “Type to Mercury in the terminal.”
 
 `/computerpilot off` removes the bar: it answers “Removed. Computer use goes on
 as before.”, and a bar on the screen leaves, in every window of that Mercury

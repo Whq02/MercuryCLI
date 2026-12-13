@@ -113,7 +113,7 @@ const COMMAND = (line: string): unknown[] => [
   { afterPrevTicks: 3, data: '\r' },
 ]
 
-if (process.platform === 'darwin') {
+if (process.platform === 'darwin' || process.platform === 'win32') {
   const size = SIZES[0]!
   section('Computer Pilot: one offer, a line and a Stop from the bar, and a bar the screenshots can still see')
   {

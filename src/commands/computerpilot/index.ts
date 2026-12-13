@@ -13,7 +13,7 @@ const computerpilot = {
   isEnabled: () => computerCompanionId() !== null && companionScreen().ok,
   offWords: () => {
     const screen = computerCompanionId() === null ? null : companionScreen()
-    return screen === null || screen.ok ? 'Computer Pilot is offered on macOS only.' : screen.why
+    return screen === null || screen.ok ? 'Computer Pilot is offered on macOS and Windows only.' : screen.why
   },
   load: () => import('./computerpilot.js'),
 } satisfies Command
