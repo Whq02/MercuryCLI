@@ -14,7 +14,7 @@ import type { Receipt, SentPrompt } from '../wire/session.ts'
 import { MISSING_INPUT } from './entries.js'
 import type { Watches } from './watch.js'
 import { answerFor } from './answers.js'
-import type { Lines } from './lines.js'
+import type { Lines, ReadTo } from './lines.js'
 
 const SAY_WITHIN_MS = 20_000
 const ACT_WITHIN_MS = 10_000
@@ -85,9 +85,9 @@ export function createActs(door: Pick<Door, 'place' | 'profile' | 'workspaceOf' 
     console.error(`[daemon] the phone’s door left ${what} unanswered and sent nothing on: ${why}, so it cannot know whether this was delivered before. The phone gets no answer and sends the same again.`)
   }
 
-  const dispatched = async (from: Connection, profile: ServedProfile, prompt: SentPrompt, to: { readonly workspaceDir: string } | { readonly targetSessionId: string }) => {
+  const dispatched = async (from: Connection, profile: ServedProfile, prompt: SentPrompt, to: { readonly workspaceDir: string } | { readonly targetSessionId: string }, readTo?: ReadTo) => {
     const words = typeof prompt.content === 'string' ? prompt.content : prompt.content.flatMap(block => (block.type === 'text' ? [block.text] : [])).join('\n')
-    lines.said(prompt.id, from.device)
+    lines.said(prompt.id, from.device, readTo)
     return profile.rpc(
       {
         op: SESSION_VERBS.sendWords.daemon.op,
@@ -152,13 +152,15 @@ export function createActs(door: Pick<Door, 'place' | 'profile' | 'workspaceOf' 
       const checked = checkParams(SESSION_VERBS.sendWords.runner.name, frame.prompt)
       if (!checked.ok) return receipt(from, frame.op, { to: 'not_delivered', words: `a prompt Mercury does not take: ${issueWords(checked.issues)}` })
       const spoke = await watches.spoke(frame.chat, frame.prompt.id)
-      if (spoke !== null && spoke !== undefined) return receipt(from, frame.op, SAID_BEFORE)
+      if (spoke !== undefined && spoke.held !== null) return receipt(from, frame.op, SAID_BEFORE)
       const taken = takenByTheOwner(reached.profile, frame.prompt.id)
-      if (spoke === undefined && (taken === null || taken === undefined)) {
-        return leftUnanswered(`a line for session ${reached.name.session}`, `the session’s transcript cannot be read whole and its daemon’s record of lines ${taken === null ? 'does not hold this line' : 'cannot be read'}`)
+      const notHeld = spoke !== undefined && (spoke.from === 0 || lines.notSentBefore(frame.prompt.id, frame.chat, spoke.from))
+      if (!notHeld && (taken === null || taken === undefined)) {
+        const unread = spoke === undefined ? 'the session’s transcript cannot be read whole' : 'the session’s older history is not on this computer, the door’s own record of the lines it sent on does not show that this one was first sent after what is here begins,'
+        return leftUnanswered(`a line for session ${reached.name.session}`, `${unread} and its daemon’s record of lines ${taken === null ? 'does not hold this line' : 'cannot be read'}`)
       }
       const line = door.phoneLine(reached.name)
-      const reply = await dispatched(from, reached.profile, frame.prompt, { targetSessionId: reached.name.session }).catch((error: unknown) => {
+      const reply = await dispatched(from, reached.profile, frame.prompt, { targetSessionId: reached.name.session }, spoke === undefined ? undefined : { chat: frame.chat, readTo: spoke.to }).catch((error: unknown) => {
         line.dropped()
         throw error
       })
@@ -177,7 +179,7 @@ export function createActs(door: Pick<Door, 'place' | 'profile' | 'workspaceOf' 
     async withdraw(from, frame) {
       const reached = reach(frame.chat)
       if (reached === null) return receipt(from, frame.op, NO_SUCH_CHAT)
-      const spoke = await watches.spoke(frame.chat, frame.id)
+      const spoke = (await watches.spoke(frame.chat, frame.id))?.held
       if (spoke?.fate === 'taken_back') return receipt(from, frame.op, { to: 'withdraw', result: { withdrawn: true, text: spoke.text } })
       if (spoke?.fate === 'taken') return receipt(from, frame.op, { to: 'withdraw', result: { withdrawn: false, reason: 'taken' } })
       const reply = await reached.profile.rpc(
