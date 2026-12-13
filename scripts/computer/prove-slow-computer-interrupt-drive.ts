@@ -22,7 +22,7 @@ for (const size of SIZES) {
       { kind: 'tool_use', preText: 'Pressing enter.\n', name: 'Computer', input: { action: 'key', key: 'Enter' } },
       { kind: 'text', text: 'Done.' },
     ],
-    { holdMs: 1500 },
+    { holdClickUntilAbort: 1 },
   )
   const res = await drive(driver, leg, size, [
     ...OPENING('click and type'),
@@ -58,9 +58,9 @@ const LINE = 'make the glass blue instead'
 
 interface BarEvent { at: number; sentAt?: number; started?: number; exited?: number; code?: number; in?: string; out?: string; frame?: { type: string; items?: Array<{ mine: boolean; text: string }>; id?: number; applied?: boolean }; id?: number }
 
-function barLeg(tag: string, turns: Parameters<typeof startLeg>[1], cwd = ROOT): Promise<Leg & { bar: string; barState: string }> {
+function barLeg(tag: string, turns: Parameters<typeof startLeg>[1], { cwd = ROOT, holdClickUntilAbort }: { cwd?: string; holdClickUntilAbort?: number } = {}): Promise<Leg & { bar: string; barState: string }> {
   const barState = join(scratch, `${tag}-bar-state.jsonl`)
-  return startLeg(tag, turns, { holdMs: 800, keyLagMs: 0, companion: { script: join(ROOT, 'scripts', 'computer', 'companionStandIn.mjs'), state: barState } }, cwd).then(leg => {
+  return startLeg(tag, turns, { holdMs: 800, holdClickUntilAbort, keyLagMs: 0, companion: { script: join(ROOT, 'scripts', 'computer', 'companionStandIn.mjs'), state: barState } }, cwd).then(leg => {
     writeFileSync(join(leg.home, 'settings.json'), JSON.stringify({ guardrails: { sovereignConsentSeen: true } }))
     return { ...leg, bar: join(scratch, `${tag}-bar.jsonl`), barState }
   })
@@ -174,7 +174,7 @@ if (process.platform === 'darwin' || process.platform === 'win32') {
       { kind: 'tool_use', preText: 'Third move.\n', name: 'Computer', input: { action: 'click', x: 440, y: 240 } },
       { kind: 'text', text: 'Layer settled.' },
       { kind: 'text', text: 'The glass turns blue.' },
-    ])
+    ], { holdClickUntilAbort: 3 })
     const res = await drive(driver, leg, size, [
       ...OPENING('<b>move the layer</b>'),
       { requireAwait: true, awaitText: 'interrupted', awaitStableTicks: 3, mark: 'end', data: '' },
@@ -182,7 +182,7 @@ if (process.platform === 'darwin' || process.platform === 'win32') {
     const events = await barSettled(leg.bar)
     const order = events.flatMap(e => (e.in !== undefined ? [`in:${e.in}`] : e.out !== undefined ? [`out:${e.out}`] : []))
     const first = (name: string): number => order.indexOf(name)
-    const why = `${res.endReason} · ${order.join(' ')} · ${joined(res.marks.end ?? res.final).slice(-500)}`
+    const why = `${res.endReason} · ${order.filter(step => step !== 'out:took').join(' ')} · ${joined(res.marks.end ?? res.final).slice(-500)}`
     const acts = actLog(leg.log).map(a => `${a.act}:${a.outcome}`)
     printFrame('pilot added and stopped', res.marks.end ?? res.final)
     check('pilot: the bar is available without an answer', noQuestion(joined(res.final)) && first('in:show') > 0, why)
@@ -336,7 +336,7 @@ if (process.platform === 'darwin' || process.platform === 'win32') {
     const project = join(scratch, `project-${local ? 'on' : 'off'}`)
     mkdirSync(join(project, '.mercury'), { recursive: true })
     writeFileSync(join(project, '.mercury', 'settings.local.json'), JSON.stringify({ extensions: { enabled: { [PILOT]: local } } }))
-    const leg = await barLeg(`pilot-project-${local ? 'on' : 'off'}`, [{ kind: 'text', text: 'Nothing to do.' }], project)
+    const leg = await barLeg(`pilot-project-${local ? 'on' : 'off'}`, [{ kind: 'text', text: 'Nothing to do.' }], { cwd: project })
     const stays = `Computer Pilot stays ${local ? 'on' : 'off'} in this project:`
     const res = await drive(driver, leg, size, [
       ...COMMAND(local ? '/computerpilot off' : '/computerpilot on'),

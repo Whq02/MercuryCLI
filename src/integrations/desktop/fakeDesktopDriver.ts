@@ -76,6 +76,7 @@ interface FakeScene {
   noise?: boolean
   switches: FakeSceneSwitch[]
   holdMs: number
+  holdClickUntilAbort?: number
   ownTerminal: DesktopApplication | null
   permissions: DesktopPermissions
   tree: FakeTreeNode[]
@@ -295,6 +296,7 @@ function fakeSceneProblem(value: unknown): string | null {
   if (value.holdMs !== undefined) {
     if (!finiteNumber(value.holdMs) || value.holdMs < 0) return 'holdMs must be a number of milliseconds, zero or more'
   }
+  if (value.holdClickUntilAbort !== undefined && (!finiteNumber(value.holdClickUntilAbort) || !Number.isSafeInteger(value.holdClickUntilAbort) || value.holdClickUntilAbort < 1)) return 'holdClickUntilAbort must be a positive click number'
   if (value.ownTerminal !== undefined && value.ownTerminal !== null) {
     const problem = applicationProblem(value.ownTerminal, 'ownTerminal')
     if (problem !== null) return problem
@@ -354,6 +356,7 @@ function sceneFrom(value: Record<string, unknown>): FakeScene {
     base.switches = (value.switches as Array<Record<string, unknown>>).map(s => ({ afterActs: s.afterActs as number, frontmost: applicationFrom(s.frontmost as Record<string, unknown>) }))
   }
   if (finiteNumber(value.holdMs)) base.holdMs = value.holdMs
+  if (finiteNumber(value.holdClickUntilAbort)) base.holdClickUntilAbort = value.holdClickUntilAbort
   if (value.ownTerminal === null) base.ownTerminal = null
   else if (isRecord(value.ownTerminal)) base.ownTerminal = applicationFrom(value.ownTerminal)
   if (isRecord(value.permissions)) {
@@ -824,7 +827,9 @@ class FakeDesktopDriver implements DesktopDriver {
   private async act(kind: FakeActKind, detail: Record<string, unknown>, signal: AbortSignal, body: () => DesktopActReceipt, during?: () => Promise<void>): Promise<DesktopAnswer<DesktopActReceipt>> {
     const gate = this.actGate()
     if (gate !== null) return refusal(gate)
-    if ((await this.hold(signal)) === 'aborted') {
+    const heldClick = this.scene.holdClickUntilAbort
+    const untilAbort = kind === 'click' && heldClick !== undefined && this.acts.filter(a => a.act === 'click').length + 1 === heldClick
+    if ((await this.hold(signal, untilAbort)) === 'aborted') {
       this.record(kind, 'aborted', detail)
       return desktopAbortedAnswer()
     }
@@ -835,19 +840,21 @@ class FakeDesktopDriver implements DesktopDriver {
     return answer(receipt)
   }
 
-  hold(signal: AbortSignal): Promise<FakeActOutcome> {
+  hold(signal: AbortSignal, untilAbort = false): Promise<FakeActOutcome> {
     if (signal.aborted) return Promise.resolve('aborted')
-    if (this.scene.holdMs <= 0) return Promise.resolve('done')
+    if (!untilAbort && this.scene.holdMs <= 0) return Promise.resolve('done')
     return new Promise(resolve => {
       let timer: ReturnType<typeof setTimeout> | null = null
       const onAbort = (): void => {
         if (timer !== null) stopTimeout(timer)
         resolve('aborted')
       }
-      timer = startTimeout(() => {
-        signal.removeEventListener('abort', onAbort)
-        resolve('done')
-      }, this.scene.holdMs)
+      if (!untilAbort) {
+        timer = startTimeout(() => {
+          signal.removeEventListener('abort', onAbort)
+          resolve('done')
+        }, this.scene.holdMs)
+      }
       signal.addEventListener('abort', onAbort, { once: true })
     })
   }
