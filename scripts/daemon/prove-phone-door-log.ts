@@ -269,7 +269,8 @@ try {
   )
 
   const crowded = join(scratch, 'crowded.jsonl')
-  writeFileSync(crowded, encodeSeedTranscript(Array.from({ length: 9000 }, (_, at) => said(20_000 + at, `msg_crowded_${at}`, `A reply among many, the ${at}th, ${'and some words '.repeat(16)}`, 'end_turn')), SESSION))
+  const crowdedRows = Array.from({ length: 9000 }, (_, at) => said(20_000 + at, `msg_crowded_${at}`, `A reply among many, the ${at}th, ${'and some words '.repeat(16)}`, 'end_turn'))
+  writeFileSync(crowded, encodeSeedTranscript(crowdedRows, SESSION))
   const crowd = Array.from({ length: 40 }, (_, at) => {
     const path = join(scratch, `crowd-${at}.jsonl`)
     linkSync(crowded, path)
@@ -1561,6 +1562,114 @@ try {
     looks === 2 && crossingTold?.outcome === 'deny' && j(crossingTold) === j(atOnce) && crossingLeft?.how === 'withdrawn' && !standing().includes('toolu_crossing') && (await itsObligation()) === 'withdrawn',
     j({ looks, crossingTold, crossingLeft, standing: standing(), obligation: await itsObligation() }),
   )
+  const acquired = join(scratch, 'acquired-door')
+  mkdirSync(join(acquired, 'chat'), { recursive: true })
+  writeFileSync(join(acquired, 'chat', 'facts.json'), `${j({ since: BEFORE_EVERY_LINE, chats: {} })}\n`)
+  const grows = join(scratch, 'acquired-grows.jsonl')
+  writeFileSync(grows, readFileSync(crowded))
+  const acquiredChats = new Map<string, string>([grows, ...Array.from({ length: 8 }, (_, at) => join(scratch, `crowd-${at}.jsonl`)), file].map((transcript, at) => [`0000000${at}-0000-4000-8000-000000000000`, transcript]))
+  const acquiredPlaced = [...acquiredChats].map(([session, transcript]) => ({ name: { profile: 1, session }, place: { transcript, workspace: scratch } }))
+  const acquiredDoor = {
+    place: (chat: { session: string }) => {
+      const transcript = acquiredChats.get(chat.session)
+      return transcript === undefined ? null : { transcript, workspace: scratch }
+    },
+    chatChanged: () => {},
+    profile: (id: number) => (id === 1 ? profile : null),
+    folder: acquired,
+  }
+  const factsOf = (keeper: ReturnType<typeof createWatches>) => acquiredPlaced.map(({ name }) => keeper.facts(name))
+  const firstKeeper = createWatches(acquiredDoor, lines)
+  firstKeeper.listed(acquiredPlaced)
+  await firstKeeper.ready()
+  const firstFacts = factsOf(firstKeeper)
+  firstKeeper.end()
+  const keptAtRest = readFileSync(join(acquired, 'chat', 'facts.json'), 'utf8')
+  const readBeforeTakeover = transcriptReaderCensus.bytesRead
+  const nextKeeper = createWatches(acquiredDoor, lines)
+  nextKeeper.listed(acquiredPlaced)
+  await nextKeeper.ready()
+  const readAtTakeover = transcriptReaderCensus.bytesRead - readBeforeTakeover
+  const allBytes = acquiredPlaced.reduce((sum, { place }) => sum + statSync(place.transcript).size, 0)
+  check(
+    `a keeper that takes the door after another, with no transcript changed, reads only the place of each chat's last line (${readAtTakeover} bytes of ${allBytes}) and shows each chat as the keeper before it did`,
+    readAtTakeover * 100 < allBytes && j(factsOf(nextKeeper)) === j(firstFacts) && firstFacts.slice(0, 9).every(facts => facts?.unread === 9000 && facts.last?.text.startsWith('A reply among many, the 8999th') === true) && j(firstFacts[9]) === j(facts),
+    j({ readAtTakeover, allBytes, first: firstFacts[0], next: factsOf(nextKeeper)[0], aLineOfYours: factsOf(nextKeeper)[9] }),
+  )
+  check(
+    'what is kept of each chat between keepers is numbers and places in its transcript, a line of yours and a reply of Mercury’s alike, and none of their words',
+    !keptAtRest.includes('A reply among many') && !keptAtRest.includes(facts?.last?.text ?? 'no last line') && keptAtRest.includes('"first":') && keptAtRest.includes('"reply":'),
+    keptAtRest.slice(0, 600),
+  )
+  appendFileSync(grows, encodeSeedTranscript([...crowdedRows, said(29_999, 'msg_after_takeover', 'One more reply after the takeover.', 'end_turn')], SESSION).slice(encodeSeedTranscript(crowdedRows, SESSION).length))
+  nextKeeper.listed(acquiredPlaced)
+  const grownName = acquiredPlaced[0]!.name
+  const grown = await until(() => nextKeeper.facts(grownName)?.unread === 9001)
+  check(
+    'a transcript that grew after the keeper before read it is read again, and its chat counts the new reply and shows it as its last line, while the others stay as they were',
+    grown && nextKeeper.facts(grownName)?.last?.text === 'One more reply after the takeover.' && j(factsOf(nextKeeper).slice(1)) === j(firstFacts.slice(1)),
+    j({ grown: nextKeeper.facts(grownName), others: factsOf(nextKeeper)[1] }),
+  )
+  const quietName = acquiredPlaced[1]!.name
+  const quietJournal = join(acquired, 'chat', 'asks', `1.${quietName.session}.jsonl`)
+  nextKeeper.asks(quietName, reading([{ id: 'ask-after-takeover', call: 'toolu_of_a_check', virtual: true }]))
+  const askKept = await until(() => existsSync(quietJournal) && readFileSync(quietJournal, 'utf8').includes('ask-after-takeover'))
+  check(
+    'an ask raised in a chat whose transcript the keeper has not read is kept in that chat’s log at its head, after the transcript is read',
+    askKept && nextKeeper.facts(quietName)?.head === (firstFacts[1]?.head ?? 0) + 1 && nextKeeper.facts(quietName)?.unread === 9000,
+    j({ askKept, now: nextKeeper.facts(quietName), was: firstFacts[1]?.head }),
+  )
+  nextKeeper.end()
+
+  const VERSIONED = '0000000a-0000-4000-8000-000000000000'
+  const versionedRows = [
+    queue('enqueue', P1, 'a line before a new version of the log'),
+    queue('dequeue', P1),
+    { type: 'turn-start', sessionId: SESSION, turnId: T1, timestamp: tick() },
+    { type: 'user', uuid: P1, timestamp: tick(), sessionId: SESSION, message: { role: 'user', content: 'a line before a new version of the log' } },
+    said(31_000, 'msg_seen_before', 'The reply the phone saw.', 'end_turn'),
+    { type: 'turn-end', sessionId: SESSION, turnId: T1, status: 'completed', timestamp: tick() },
+    { ...createAssistantMessage({ content: NO_RESPONSE_REQUESTED }), timestamp: tick(), sessionId: SESSION },
+    { ...createAssistantMessage({ content: NO_RESPONSE_REQUESTED }), timestamp: tick(), sessionId: SESSION },
+  ]
+  const versioned = join(scratch, 'versioned.jsonl')
+  const versionedBytes = encodeSeedTranscript(versionedRows, SESSION)
+  writeFileSync(versioned, versionedBytes)
+  const versionedLines = versionedBytes.split('\n')
+  const seenReplyLine = versionedLines.findIndex(line => line.includes('msg_seen_before'))
+  const seenReply = { record: Buffer.byteLength(versionedLines.slice(0, seenReplyLine).map(line => `${line}\n`).join('')), bytes: Buffer.byteLength(`${versionedLines[seenReplyLine]}\n`), reply: 0 }
+  const headNow = project(versioned, Infinity).length
+  const versionedDoorFolder = join(scratch, 'versioned-door')
+  mkdirSync(join(versionedDoorFolder, 'chat'), { recursive: true })
+  const UNNAMED = '0000000b-0000-4000-8000-000000000000'
+  const unnamedMark = project(file, Infinity).findIndex(logged => logged.entry.is === 'row' && logged.entry.row.type === 'text') + 1
+  writeFileSync(
+    join(versionedDoorFolder, 'chat', 'facts.json'),
+    `${j({ since: BEFORE_EVERY_LINE, chats: { [`1.${VERSIONED}`]: { version: '2', mark: headNow + 4, seen: seenReply, head: headNow + 4, unread: 0 }, [`1.${UNNAMED}`]: { mark: unnamedMark, head: first.length, unread: 1 } } })}\n`,
+  )
+  const versionedName = { profile: 1, session: VERSIONED }
+  const unnamedName = { profile: 1, session: UNNAMED }
+  const versionedPlaced = [{ name: versionedName, place: { transcript: versioned, workspace: scratch } }, { name: unnamedName, place: { transcript: file, workspace: scratch } }]
+  const afterVersion = createWatches({ place: (chat: { session: string }) => versionedPlaced.find(placed => placed.name.session === chat.session)?.place ?? null, chatChanged: () => {}, profile: (id: number) => (id === 1 ? profile : null), folder: versionedDoorFolder }, lines)
+  afterVersion.listed(versionedPlaced)
+  await afterVersion.ready()
+  const seenStaysSeen = afterVersion.facts(versionedName)?.unread
+  const nextRows = [...versionedRows, { type: 'turn-start', sessionId: SESSION, turnId: T2, timestamp: tick() }, said(31_001, 'msg_next_real', 'The next real reply.', 'end_turn'), { type: 'turn-end', sessionId: SESSION, turnId: T2, status: 'completed', timestamp: tick() }]
+  appendFileSync(versioned, encodeSeedTranscript(nextRows, SESSION).slice(versionedBytes.length))
+  afterVersion.listed(versionedPlaced)
+  const nextCounted = await until(() => afterVersion.facts(versionedName)?.unread === 1)
+  check(
+    'a mark kept by the version of the log before, past two replies this version no longer shows, is moved through the place of the last reply it had seen: that reply stays read and the next real reply is unread 1',
+    seenStaysSeen === 0 && nextCounted && afterVersion.facts(versionedName)?.last?.text === 'The next real reply.',
+    j({ seenStaysSeen, now: afterVersion.facts(versionedName), headNow }),
+  )
+  const keptAfter = (JSON.parse(readFileSync(join(versionedDoorFolder, 'chat', 'facts.json'), 'utf8')) as { chats: Record<string, { version?: string; mark?: number; seen?: unknown }> }).chats[`1.${UNNAMED}`]
+  check(
+    'a mark kept before the file named a version is in this version’s numbering and is used as it stands: the one reply after it stays unread, and the file then names the version and the place of the last reply seen',
+    afterVersion.facts(unnamedName)?.unread === 1 && keptAfter?.version === '3' && keptAfter.mark === unnamedMark && keptAfter.seen !== null && keptAfter.seen !== undefined,
+    j({ now: afterVersion.facts(unnamedName), keptAfter, unnamedMark }),
+  )
+  afterVersion.end()
 } finally {
   removeScratch(scratch)
 }

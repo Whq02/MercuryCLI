@@ -71,18 +71,19 @@ export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profil
 
   const remembered = (chat: OpenChat): void => {
     if (chats.get(chat.id) !== chat) return
-    const mark = markOf(chat) ?? chat.log.baseline()
-    const facts = chat.log.facts(mark)
-    if (facts !== null && facts.head >= (known.of(chat.id)?.head ?? 0)) known.keep(chat.id, { mark, head: facts.head, unread: facts.unread })
+    const moved = known.moved(chat.id)
+    const mark = markOf(chat) ?? (moved === undefined ? chat.log.baseline() : chat.log.rebased(moved.seen))
+    const kept = chat.log.kept(mark)
+    if (kept !== null && kept.head >= (known.of(chat.id)?.head ?? 0)) known.keep(chat.id, kept)
   }
 
   const coveredTo = (chat: OpenChat, n: number): void => {
     if (chats.get(chat.id) !== chat || n <= (markOf(chat) ?? chat.log.baseline())) return
-    const facts = chat.log.facts(n)
-    if (facts === null) return
+    const kept = chat.log.kept(n)
+    if (kept === null) return
     const before = known.of(chat.id)?.unread
-    known.keep(chat.id, { mark: n, head: facts.head, unread: facts.unread })
-    if (before !== facts.unread) door.chatChanged(chat.name)
+    known.keep(chat.id, kept)
+    if (before !== kept.unread) door.chatChanged(chat.name)
   }
 
   const stream = (chat: OpenChat, watcher: Watcher): void => {
@@ -204,17 +205,18 @@ export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profil
     for (const watcher of chat.watchers.values()) stream(chat, watcher)
   }
 
-  const opened = (id: ChatId, name: ChatName, transcript: string, whole: boolean): OpenChat => {
+  const opened = (id: ChatId, name: ChatName, transcript: string, whole: boolean, daemonDirOf = (profile: number) => door.profile(profile)?.daemonDir): OpenChat => {
     const held = chats.get(id)
     if (held !== undefined && (held.feed !== null || !whole)) return held
-    const daemonDir = door.profile(name.profile)?.daemonDir
+    const daemonDir = daemonDirOf(name.profile)
     const readAsks = () => daemonDir === undefined ? null : readSessionAsks(name.session, daemonDir)
     const heldInput: HeldInput = (requestId, agentId, callId, tool) => {
       const ask = readAsks()?.asks.find(row => row.named && row.requestId === requestId && row.agentId === agentId && row.toolUseId === callId && row.toolName === tool)
       if (!ask || !Object.values(readSessionWorkers(daemonDir)).some(rec => rec.sessionId === name.session && rec.endedAt === undefined && workerPidAlive(rec))) return undefined
       return ask.input !== null && typeof ask.input === 'object' && !Array.isArray(ask.input) ? ask.input : undefined
     }
-    const log = openChatLog(name.session, transcript, join(door.folder, 'chat', 'asks', `${id}.jsonl`), () => asksHeard(name, readAsks()), { whole, since: known.since })
+    const stored = known.of(id)
+    const log = openChatLog(name.session, transcript, join(door.folder, 'chat', 'asks', `${id}.jsonl`), () => asksHeard(name, readAsks()), { whole, since: known.since, ...(whole || stored === undefined ? {} : { known: stored }) })
     const tailPath = daemonDir === undefined ? null : sessionTailPath(name.session, daemonDir)
     const beat = (): number => (log.turn() === null ? IDLE_BEAT_MS : HEARTBEAT_MS)
     const chat: OpenChat = {
@@ -312,10 +314,15 @@ export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profil
     },
     listed(placed) {
       if (ended) return
+      const daemonDirs = new Map<number, string | undefined>()
+      const daemonDirOf = (profile: number): string | undefined => {
+        if (!daemonDirs.has(profile)) daemonDirs.set(profile, door.profile(profile)?.daemonDir)
+        return daemonDirs.get(profile)
+      }
       for (const { name, place } of placed) {
         const id = chatIdOf(name)
         const held = chats.get(id)
-        if (held === undefined) opened(id, name, place.transcript, false)
+        if (held === undefined) opened(id, name, place.transcript, false, daemonDirOf)
         else void refresh(held).catch(passedOver)
       }
     },
@@ -342,7 +349,9 @@ export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profil
     },
     asks(name, read) {
       const chat = chats.get(chatIdOf(name))
-      if (chat !== undefined) gainedBy(chat, chat.log.asked(asksHeard(name, read)))
+      if (chat === undefined) return
+      gainedBy(chat, chat.log.asked(asksHeard(name, read)))
+      if (chat.feed === null) void refresh(chat).catch(passedOver)
     },
     left(name) {
       const chat = chats.get(chatIdOf(name))

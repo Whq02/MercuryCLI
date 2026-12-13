@@ -8,17 +8,17 @@ import { bodyShapeIssue, validateRecord } from '../../../sessions/fabric/validat
 import { passedOver } from '../../../platform/errors/passedOver.js'
 
 type ChildCall = { readonly agentId: string; readonly tool: string; readonly input: Record<string, unknown> | null }
-export type StoredRecord = { readonly at: string; readonly row: Readonly<Record<string, unknown>>; readonly childCall?: ChildCall }
+export type StoredRecord = { readonly at: string; readonly row: Readonly<Record<string, unknown>>; readonly start: number; readonly bytes: number; readonly childCall?: ChildCall }
 
 export type TranscriptRead = { readonly records: readonly StoredRecord[]; readonly next: number; readonly more: boolean }
 
 const NEWLINE = 0x0a
 
-function recordOf(line: Buffer): StoredRecord | null {
+function recordOf(line: Buffer, start: number): StoredRecord | null {
   try {
     const checked = validateRecord(JSON.parse(line.toString('utf8')))
     if (!checked.ok || bodyShapeIssue(checked.record) !== null) return null
-    return { at: checked.record.occurredAt, row: recordToEntry(checked.record) }
+    return { at: checked.record.occurredAt, row: recordToEntry(checked.record), start, bytes: line.length }
   } catch (error) {
     passedOver(error)
     return null
@@ -45,7 +45,7 @@ export function readTranscript(file: string, from: number, budgetBytes: number):
   let next = start
   for (const line of historyLines(file, start, Infinity, head)) {
     if (line[line.length - 1] !== NEWLINE) break
-    const record = recordOf(line)
+    const record = recordOf(line, next)
     if (record?.row.type === 'ask' && record.row.step === 'raised' && record.row.child !== undefined) {
       const childCall = childCallOf(file, record.row)
       if (childCall) records.push({ ...record, childCall })
@@ -54,4 +54,14 @@ export function readTranscript(file: string, from: number, budgetBytes: number):
     if (next - start >= budgetBytes) return { records, next, more: true }
   }
   return { records, next, more: false }
+}
+
+export function recordAt(file: string, start: number, bytes: number): StoredRecord | null {
+  try {
+    const [line] = historyLines(file, start, start + bytes)
+    return line !== undefined && line.length === bytes && line[bytes - 1] === NEWLINE ? recordOf(line, start) : null
+  } catch (error) {
+    passedOver(error)
+    return null
+  }
 }

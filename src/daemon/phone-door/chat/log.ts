@@ -1,15 +1,17 @@
-import { appendFileSync, mkdirSync, readFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname } from 'node:path'
 import type { SessionAskSettlementV1 } from '../../../engine/connector/seatProjections.js'
 import { startImmediate } from '../../../platform/async/timers.js'
+import { isENOENT } from '../../../platform/errors/errors.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import type { ChatFacts, LiveAsk } from '../seam.js'
 import type { LastLine } from '../wire/directory.ts'
 import type { Within } from '../wire/frames.ts'
 import type { DeviceId } from '../wire/pairing.ts'
-import { entry as entryShape, wordsOf, type AskId, type Entry, type Settler, type WholeRow } from '../wire/session.ts'
-import { createProjection, type Logged, MISSING_INPUT } from './entries.js'
-import { readTranscript } from './records.js'
+import { entry as entryShape, wordsOf, type AskId, type Entry, type SentPrompt, type Settler, type WholeRow } from '../wire/session.ts'
+import { createProjection, type Logged, MISSING_INPUT, promptAgain, type PromptPlace, replyAgain, type ReplyPlace, type Said } from './entries.js'
+import type { Known, LastPlace, ReadThrough } from './known.js'
+import { readTranscript, recordAt } from './records.js'
 
 const SLICE_BYTES = 1024 * 1024
 const TEXTS_KEPT = 256
@@ -24,7 +26,9 @@ export type ChatLog = {
   head(): number
   entry(n: number): Logged | undefined
   facts(mark: number): ChatFacts | null
+  kept(mark: number): Known | null
   baseline(): number
+  rebased(seen: ReplyPlace | null): number
   turn(): string | null
   openAsk(requestId: string): Logged | undefined
   missingInput(requestId: string): string | undefined
@@ -35,15 +39,19 @@ export type ChatLog = {
   asked(heard: AsksHeard): number
 }
 
-export type Reading = { readonly whole: boolean; readonly since: string }
+export type Reading = { readonly whole: boolean; readonly since: string; readonly known?: Known }
 
 type Placed = { readonly after: number; readonly at: string; readonly entry: Entry }
 
-const turnsAsked = { whole: [] as Array<() => void>, light: [] as Array<() => void> }
+type Stat = { readonly size: number; readonly ino: number; readonly mtime: number }
+
+type Spoken = { readonly line: LastLine; readonly said: Said }
+
+const turnsAsked = { followed: [] as Array<() => void>, firstReads: [] as Array<() => void> }
 let turnsRunning = false
 
 function nextTurn(): void {
-  const next = turnsAsked.whole.shift() ?? turnsAsked.light.shift()
+  const next = turnsAsked.followed.shift() ?? turnsAsked.firstReads.shift()
   if (next === undefined) {
     turnsRunning = false
     return
@@ -52,13 +60,41 @@ function nextTurn(): void {
   next()
 }
 
-function sliceTurn(whole: boolean): Promise<void> {
+function sliceTurn(followed: boolean, goesOn: boolean): Promise<void> {
   return new Promise(resolve => {
-    ;(whole ? turnsAsked.whole : turnsAsked.light).push(resolve)
+    if (followed) turnsAsked.followed.push(resolve)
+    else if (goesOn) turnsAsked.firstReads.unshift(resolve)
+    else turnsAsked.firstReads.push(resolve)
     if (turnsRunning) return
     turnsRunning = true
     startImmediate(nextTurn)
   })
+}
+
+function statOf(path: string): Stat | null {
+  try {
+    const { size, ino, mtimeMs } = statSync(path)
+    return { size, ino, mtime: mtimeMs }
+  } catch (error) {
+    if (!isENOENT(error)) passedOver(error)
+    return null
+  }
+}
+
+function sameStat(one: Stat | null, other: Stat | null): boolean {
+  return one !== null && other !== null && one.size === other.size && one.ino === other.ino && one.mtime === other.mtime
+}
+
+function youSaid(prompt: SentPrompt, said: PromptPlace): Spoken {
+  return { line: { from: 'you', text: wordsOf(prompt), at: prompt.sent_at }, said }
+}
+
+function mercurySaid(text: string, at: string, said: ReplyPlace): Spoken {
+  return { line: { from: 'mercury', text, at }, said }
+}
+
+function later(place: ReplyPlace, than: ReplyPlace): boolean {
+  return place.record > than.record || (place.record === than.record && place.reply > than.reply)
 }
 
 function placedOf(line: string): Placed | null {
@@ -129,7 +165,8 @@ export function openChatLog(session: string, transcript: string, order: string, 
   const projection = createProjection(session)
   const since = Date.parse(readAs.since)
   const entries: Logged[] = []
-  const journal = placedIn(order)
+  let journalRead: Placed[] | null = null
+  const journal = (): Placed[] => (journalRead ??= placedIn(order))
   const openAsks = new Map<string, number>()
   const waitingLines = new Map<string, number>()
   const leadIns: number[] = []
@@ -139,6 +176,7 @@ export function openChatLog(session: string, transcript: string, order: string, 
   const rested: number[] = []
   const callsOpen = new Set<string>()
   const answers: number[] = []
+  const answerSaid: ReplyPlace[] = []
   const inputMissing = new Map<string, string>()
   const waiting = new Map<string, LiveAsk>()
   const unnamedOpen = new Set<string>()
@@ -150,7 +188,10 @@ export function openChatLog(session: string, transcript: string, order: string, 
   let offset = 0
   let count = 0
   let before = 0
-  let last: LastLine | null = null
+  let last: Spoken | null = null
+  let stat: Stat | null = null
+  let standing: Known | null = null
+  let stale = false
   let caughtUp = false
   let reading: Promise<number> | null = null
   let again = false
@@ -171,15 +212,16 @@ export function openChatLog(session: string, transcript: string, order: string, 
     if (row.type === 'outcome' || row.type === 'turn') callsOpen.clear()
   }
 
-  const append = (at: string, entry: Entry): void => {
+  const append = (at: string, entry: Entry, said?: Said): void => {
     count += 1
     const n = count
     if (Date.parse(at) <= since) before = n
-    if (entry.is === 'prompt') last = { from: 'you', text: wordsOf(entry.prompt), at: entry.prompt.sent_at }
-    const answer = entry.is === 'row' && entry.row.type === 'text' && entry.row.parent_call_id === undefined
+    if (entry.is === 'prompt' && said !== undefined && 'first' in said) last = youSaid(entry.prompt, said)
+    const answer = said !== undefined && 'reply' in said && entry.is === 'row' && entry.row.type === 'text' && entry.row.parent_call_id === undefined
     if (answer) {
-      last = { from: 'mercury', text: entry.row.text, at }
+      last = mercurySaid(entry.row.text, at, said)
       answers.push(n)
+      answerSaid.push(said)
     }
     if (!readAs.whole) return
     entries.push({ n, at, entry })
@@ -213,7 +255,7 @@ export function openChatLog(session: string, transcript: string, order: string, 
   }
 
   const place = (): void => {
-    for (let line = journal[placed]; line !== undefined && line.after <= fromTranscript; line = journal[placed]) {
+    for (let line = journal()[placed]; line !== undefined && line.after <= fromTranscript; line = journal()[placed]) {
       placed += 1
       append(line.at, fromTheOwner(line.entry))
       if (line.entry.is === 'ask') {
@@ -235,7 +277,7 @@ export function openChatLog(session: string, transcript: string, order: string, 
       passedOver(error)
       return false
     }
-    journal.push(read)
+    journal().push(read)
     place()
     return true
   }
@@ -249,8 +291,9 @@ export function openChatLog(session: string, transcript: string, order: string, 
   }
 
   const asked = (heard: AsksHeard): number => {
-    if (!caughtUp) {
+    if (!caughtUp || standing !== null) {
       heardEarly = heard
+      stale ||= standing !== null && heard.open.length > 0
       return 0
     }
     const was = count
@@ -275,24 +318,81 @@ export function openChatLog(session: string, transcript: string, order: string, 
     return count - was
   }
 
+  const spokenAgain = ({ at, said }: LastPlace): Spoken | null => {
+    const record = recordAt(transcript, said.record, said.bytes)
+    if (record === null) return null
+    if ('first' in said) {
+      const prompt = promptAgain(session, record, said, at)
+      return prompt === null ? null : youSaid(prompt, said)
+    }
+    const text = replyAgain(record, said)
+    return text === null ? null : mercurySaid(text, at, said)
+  }
+
+  const standIn = (): boolean => {
+    const known = readAs.known
+    const kept = known?.read ?? null
+    if (known === undefined || kept === null) return false
+    const now = statOf(transcript)
+    if (!sameStat(now, kept) || journal().length !== kept.journal || (heardEarly ?? heardNow()).open.length > 0) return false
+    const spoken = kept.last === null ? null : spokenAgain(kept.last)
+    if (kept.last !== null && spoken === null) return false
+    standing = known
+    heardEarly = null
+    stat = now
+    count = known.head
+    before = kept.before
+    last = spoken
+    return true
+  }
+
+  const through = (): ReadThrough | null => {
+    if (standing !== null) return standing.read
+    if (!caughtUp || stat === null || unnamedOpen.size > 0 || waiting.size > 0 || projection.asking()) return null
+    return { ...stat, journal: journal().length, before, last: last === null ? null : { at: last.line.at, said: last.said } }
+  }
+
+  const factsAt = (mark: number): ChatFacts | null => {
+    if (standing === null) return caughtUp ? { head: count, last: last?.line ?? null, unread: answers.length - countAtMost(answers, mark) } : null
+    if (mark === standing.mark) return { head: count, last: last?.line ?? null, unread: standing.unread }
+    stale = true
+    return null
+  }
+
   const readAll = async (): Promise<number> => {
+    if (standing !== null) {
+      if (!stale && sameStat(statOf(transcript), stat)) return 0
+      standing = null
+      stale = false
+      caughtUp = false
+      count = 0
+      before = 0
+      last = null
+    }
+    const followed = readAs.whole || caughtUp
+    await sliceTurn(followed, false)
+    if (!caughtUp && !readAs.whole && standIn()) {
+      caughtUp = true
+      return count
+    }
     const was = count
     heardHere = null
     do {
       again = false
+      stat = statOf(transcript)
       place()
       for (;;) {
-        await sliceTurn(readAs.whole)
         const read = readTranscript(transcript, offset, SLICE_BYTES)
         offset = read.next
         for (const record of read.records) {
           for (const entered of projection.take(record)) {
             fromTranscript += 1
-            append(entered.at, entered.entry)
+            append(entered.at, entered.entry, entered.said)
             place()
           }
         }
         if (!read.more) break
+        await sliceTurn(followed, true)
       }
     } while (again)
     if (caughtUp) admit()
@@ -333,8 +433,22 @@ export function openChatLog(session: string, transcript: string, order: string, 
     page: (until, least) => startAt(until <= 1 ? 1 : firstOf(until - 1, least)),
     head: () => count,
     entry: n => entries[n - 1],
-    facts: mark => (caughtUp ? { head: count, last, unread: answers.length - countAtMost(answers, mark) } : null),
+    facts: factsAt,
+    kept(mark) {
+      const facts = factsAt(mark)
+      return facts === null ? null : { mark, seen: standing !== null ? standing.seen : (answerSaid[countAtMost(answers, mark) - 1] ?? null), head: facts.head, unread: facts.unread, read: through() }
+    },
     baseline: () => before,
+    rebased(seen) {
+      let low = 0
+      let high = answerSaid.length
+      while (low < high) {
+        const middle = (low + high) >> 1
+        if (seen === null || later(answerSaid[middle]!, seen)) high = middle
+        else low = middle + 1
+      }
+      return low < answers.length ? answers[low]! - 1 : count
+    },
     turn: () => projection.turn(),
     openAsk: requestId => {
       const n = openAsks.get(requestId)

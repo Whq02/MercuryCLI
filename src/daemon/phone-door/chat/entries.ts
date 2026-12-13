@@ -34,7 +34,11 @@ import type { StoredRecord } from './records.js'
 export const LOG_VERSION = '3'
 
 export type Logged = { readonly n: number; readonly at: string; readonly entry: Entry }
-export type Entered = { readonly at: string; readonly entry: Entry }
+type RecordPlace = { readonly record: number; readonly bytes: number }
+export type ReplyPlace = RecordPlace & { readonly reply: number }
+export type PromptPlace = RecordPlace & { readonly first: boolean }
+export type Said = ReplyPlace | PromptPlace
+export type Entered = { readonly at: string; readonly entry: Entry; readonly said?: Said }
 
 export type Projection = {
   take(record: StoredRecord): readonly Entered[]
@@ -42,6 +46,7 @@ export type Projection = {
   holdsCall(call: string): boolean
   inputOf(call: string): Record<string, unknown> | undefined
   missingInput(requestId: string): string | undefined
+  asking(): boolean
 }
 
 type Stored = Readonly<Record<string, unknown>>
@@ -86,6 +91,31 @@ function promptContentOf(content: unknown, first: boolean): SentPrompt['content'
   return blocks.length === 0 ? null : blocks
 }
 
+function promptIn(stored: Stored, first: boolean): SentPrompt['content'] | null {
+  if (stored.type === 'queue-operation') return typeof stored.content === 'string' ? promptContentOf(stored.content, first) : null
+  if (stored.type === 'user') return promptContentOf(recordOf(stored.message)?.content, first)
+  if (stored.type === 'attachment') return promptContentOf(recordOf(stored.attachment)?.prompt, first)
+  return null
+}
+
+function lineIn(stored: Stored): string | null {
+  if (stored.type === 'queue-operation') return textOf(stored.commandUuid)
+  if (stored.type === 'user') return textOf(stored.uuid)
+  const held = stored.type === 'attachment' ? recordOf(stored.attachment) : null
+  return held?.type === 'queued_command' ? textOf(held.source_uuid) : null
+}
+
+export function promptAgain(session: string, record: StoredRecord, said: PromptPlace, sentAt: string): SentPrompt | null {
+  const own = lineIn(record.row)
+  const content = promptIn(record.row, said.first)
+  return own === null || content === null ? null : { type: 'prompt', id: lineIdOf(session, own), content, sent_at: sentAt }
+}
+
+export function replyAgain(record: StoredRecord, said: ReplyPlace): string | null {
+  const message = recordOf(record.row.message)
+  return message === null ? null : (itemRowsOf({ session_id: '' }, '', message.content).flatMap(row => (row.type === 'text' ? [row.text] : []))[said.reply] ?? null)
+}
+
 export function lineIdOf(session: string, id: string): string {
   if (UUID_REGEX.test(id)) return id
   const hex = createHash('sha1').update(`${session}\n${id}`).digest('hex')
@@ -113,7 +143,7 @@ export function createProjection(session: string): Projection {
   const seen = new Set<string>()
   const cursors = new Map<string, Cursor>()
   const lines = new Map<string, Line>()
-  const queued = new Map<string, SentPrompt>()
+  const queued = new Map<string, { readonly prompt: SentPrompt; readonly said: PromptPlace }>()
   const awaited = new Set<string>()
   const calls = new Map<string, Call>()
   const asked = new Map<string, string | undefined>()
@@ -127,12 +157,14 @@ export function createProjection(session: string): Projection {
   let turns = 0
   let rows = 0
   let at = FIRST_INSTANT
+  let here: RecordPlace = { record: 0, bytes: 0 }
+  let replies = 0
   let out: Entered[] = []
 
   const scope = (): RowScope => (open === null ? { session_id: session } : { session_id: session, turn: turns })
 
-  const log = (entry: Entry): void => {
-    out.push({ at, entry })
+  const log = (entry: Entry, said?: Said): void => {
+    out.push(said === undefined ? { at, entry } : { at, entry, said })
   }
 
   const row = (draft: Draft): void => {
@@ -142,7 +174,7 @@ export function createProjection(session: string): Projection {
       if (calls.size > CALLS_KEPT) calls.delete(calls.keys().next().value!)
       reached.push(draft.call_id)
     }
-    log({ is: 'row', row: { ...draft, seq: rows, timestamp: at } as WholeRow })
+    log({ is: 'row', row: { ...draft, seq: rows, timestamp: at } as WholeRow }, draft.type === 'text' ? { ...here, reply: replies++ } : undefined)
   }
 
   const instantOr = (value: unknown): string => (isInstant(value) ? value : at)
@@ -156,7 +188,9 @@ export function createProjection(session: string): Projection {
         const mode = typeof stored.mode === 'string' ? stored.mode : 'prompt'
         const spoken = mode === 'prompt' && stored.isMeta !== true
         if (spoken) firstLine ??= id
-        const words = typeof stored.content !== 'string' ? null : id === firstLine ? stripGroundNote(stored.content) : stored.content
+        const first = id === firstLine
+        const content = promptIn(stored, first)
+        const words = typeof content === 'string' ? content : null
         lines.set(id, { mode, words, spoken })
         if (!spoken || words === null || seen.has(own) || queued.has(id)) return
         const origin = recordOf(stored.origin)
@@ -167,7 +201,7 @@ export function createProjection(session: string): Projection {
           sent_at: instantOr(stored.sentAt),
           ...(origin !== null && typeof origin.kind === 'string' ? { origin: { ...origin, kind: origin.kind } } : {}),
         }
-        queued.set(id, prompt)
+        queued.set(id, { prompt, said: { ...here, first } })
         log({ is: 'queued', prompt })
         return
       }
@@ -179,14 +213,14 @@ export function createProjection(session: string): Projection {
         command = line
         if (!line.spoken) return
         if (open === null) taken.push(id)
-        const prompt = queued.get(id)
-        if (prompt === undefined) {
+        const held = queued.get(id)
+        if (held === undefined) {
           awaited.add(id)
           return
         }
         queued.delete(id)
         seen.add(own)
-        log({ is: 'prompt', prompt })
+        log({ is: 'prompt', prompt: held.prompt }, held.said)
         return
       }
       case 'pop':
@@ -281,9 +315,10 @@ export function createProjection(session: string): Projection {
     const own = textOf(stored.uuid)
     const id = own === null ? null : lineIdOf(session, own)
     if (id !== null && awaited.delete(id)) {
-      const content = promptContentOf(message.content, id === firstLine)
+      const first = id === firstLine
+      const content = promptIn(stored, first)
       if (content !== null) {
-        log({ is: 'prompt', prompt: { type: 'prompt', id, content, sent_at: instantOr(stored.timestamp) } })
+        log({ is: 'prompt', prompt: { type: 'prompt', id, content, sent_at: instantOr(stored.timestamp) } }, { ...here, first })
         return
       }
     }
@@ -302,8 +337,9 @@ export function createProjection(session: string): Projection {
     const own = held?.type === 'queued_command' ? textOf(held.source_uuid) : null
     if (!fresh || held === null || own === null) return
     const id = lineIdOf(session, own)
-    const content = promptContentOf(held.prompt, id === firstLine)
-    if (content !== null && awaited.delete(id)) log({ is: 'prompt', prompt: { type: 'prompt', id, content, sent_at: instantOr(held.sentAt) } })
+    const first = id === firstLine
+    const content = promptIn(stored, first)
+    if (content !== null && awaited.delete(id)) log({ is: 'prompt', prompt: { type: 'prompt', id, content, sent_at: instantOr(held.sentAt) } }, { ...here, first })
   }
 
   const ask = (stored: Stored, childCall?: StoredRecord['childCall']): void => {
@@ -352,6 +388,8 @@ export function createProjection(session: string): Projection {
     take(record) {
       out = []
       reached = []
+      here = { record: record.start, bytes: record.bytes }
+      replies = 0
       if (isInstant(record.at)) at = record.at
       const stored = record.row
       const uuid = textOf(stored.uuid)
@@ -402,5 +440,6 @@ export function createProjection(session: string): Projection {
     holdsCall: call => calls.has(call),
     inputOf: call => calls.get(call)?.input ?? undefined,
     missingInput: requestId => asked.get(requestId),
+    asking: () => asked.size > 0,
   }
 }
