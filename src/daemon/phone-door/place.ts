@@ -4,6 +4,7 @@ import { getSettingsFilePathForSource, readSettingsFileUncached } from '../../pl
 export const DOOR_HOST = '127.0.0.1'
 
 const PHONE_DOOR_PORT = 4126
+const HELD_UNANSWERED_MS = 1000
 
 export function phoneSettings(): { readonly app?: string; readonly port?: number } {
   const path = getSettingsFilePathForSource('userSettings')
@@ -17,6 +18,10 @@ export function doorPortOf(record: { readonly port: number | null } | null): num
 export function listensAt(port: number): Promise<boolean> {
   return new Promise(resolve => {
     const probe = net.connect(port, DOOR_HOST)
+    probe.setTimeout(HELD_UNANSWERED_MS, () => {
+      probe.destroy()
+      resolve(true)
+    })
     probe.once('connect', () => {
       probe.destroy()
       resolve(true)

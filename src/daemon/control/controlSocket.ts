@@ -461,8 +461,8 @@ function speakProtoGap(req: DaemonRpcRequest, reply: DaemonReply): DaemonReply {
   return { ...reply, error: olderDaemonRefusalLine(verb, needs, negotiated), refusal: 'daemon-older' }
 }
 
-function daemonServes(timeoutMs: number): Promise<{ serves: boolean; working: number | null }> {
-  return rpcOnce({ op: 'ping', proto: protoToStamp() } as DaemonRequest & { proto?: number }, timeoutMs, { probe: true }).then(reply => {
+function daemonServes(timeoutMs: number, path: string | undefined): Promise<{ serves: boolean; working: number | null }> {
+  return rpcOnce({ op: 'ping', proto: protoToStamp() } as DaemonRequest & { proto?: number }, timeoutMs, { probe: true, ...(path === undefined ? {} : { path }) }).then(reply => {
     const working = (reply as { working?: unknown }).working
     return { serves: reply.ok === true, working: typeof working === 'number' && Number.isFinite(working) ? working : null }
   })
@@ -502,7 +502,7 @@ function rpcOnce(outbound: DaemonRpcRequest & { proto?: number; auth?: string },
           expired()
           return
         }
-        void daemonServes(timeoutMs).then(pong => {
+        void daemonServes(timeoutMs, opts.path).then(pong => {
           if (settled) return
           if (!pong.serves) {
             controlSocketCensus.waitsEndedDead++

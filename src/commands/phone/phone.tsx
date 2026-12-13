@@ -4,7 +4,7 @@ import { isProcessAlive } from '../../daemon/control/ownerWatch.js'
 import type { PhoneDoorStateV1, PhoneReachLackV1 } from '../../daemon/control/protocol.js'
 import { pairedPhonesIn, rememberedPhoneReach, type PairedPhone } from '../../daemon/phone-door/away/index.ts'
 import { otherEndIsNamedHere, STAYS_CLOSED_HERE } from '../../daemon/phone-door/otherEnd.ts'
-import { askTheDaemonOf, askTheDoorKeeper, type DoorAsk, type PortKeeper, whoKeepsThePort } from '../../daemon/phone-door/keeper.ts'
+import { askTheDaemonOf, askTheDoorKeeper, type DoorAsk, type PortKeeper, stillOpenWords, whoKeepsThePort } from '../../daemon/phone-door/keeper.ts'
 import { doorPortOf, listensAt, phoneSettings } from '../../daemon/phone-door/place.ts'
 import { agreedOn, familyDoorFolder, OPENING_ELSEWHERE, readDoorRecord, underFamilyDoorLock, writeDoorRecord } from '../../daemon/phone-door/record.ts'
 import { ensureOwnedDaemon } from '../../daemon/switchboard/ensureDaemon.js'
@@ -33,6 +33,7 @@ const MAGIC_DNS = 'https://login.tailscale.com/admin/dns'
 const ASK_FIRST = Symbol('ask first')
 const OLDER_DAEMON = 'Mercury’s daemon is still from the version before, which cannot let your phone reach Mercury: type /daemon restart to move it to this version, then /phone on again.'
 const KEPT_BY_THE_VERSION_BEFORE = 'The phone’s door is open on this computer, kept by a Mercury daemon of the version before: it moves to this version when that daemon restarts.'
+const BEFORE_THE_FAMILY = 'This profile’s Mercury daemon is from the version before: type /daemon restart to move it to this version, then /phone on again.'
 
 const doorFolder = (): string => familyDoorFolder()
 const asked = (what: DoorAsk) => askTheDoorKeeper(what, ANSWER_WITHIN_MS)
@@ -131,6 +132,7 @@ async function standing(): Promise<string> {
   const folder = doorFolder()
   const reply = await asked({ do: 'state', look: true })
   const older = reply.ok ? reply.door.oneSwitch !== true : reply.code === 'EUNKNOWN'
+  const beforeTheFamily = reply.ok && !older && reply.door.family !== true
   const door = reply.ok && !older ? reply.door : undefined
   const on = agreedOn(folder)
   const where: string[] = []
@@ -152,7 +154,7 @@ async function standing(): Promise<string> {
     const pending = !on && !older ? rememberedPhoneReach(folder) : null
     if (pending) where.push(`Mercury could not confirm whether Tailscale removed ${pending}. Type /phone off again to remove it.`)
   }
-  return [...where, phonesWords(pairedPhonesIn(folder)), older ? OLDER_DAEMON : `${THE_WORDS}.`].join('\n')
+  return [...where, phonesWords(pairedPhonesIn(folder)), older ? OLDER_DAEMON : beforeTheFamily ? BEFORE_THE_FAMILY : `${THE_WORDS}.`].join('\n')
 }
 
 async function turnedOn(agreed: boolean): Promise<string | typeof ASK_FIRST> {
@@ -160,6 +162,7 @@ async function turnedOn(agreed: boolean): Promise<string | typeof ASK_FIRST> {
   const known = await askTheDoor({ do: 'state' }, true)
   if (!known.ok) return refusedSaying(known)
   if (known.door.oneSwitch !== true) return OLDER_DAEMON
+  if (known.door.family !== true) return known.door.state === 'open' ? KEPT_BY_THE_VERSION_BEFORE : BEFORE_THE_FAMILY
   const settings = phoneSettings()
   const reply = await askTheDoor({ do: 'open', agreed, ...(settings.app === undefined ? {} : { app: settings.app }), ...(settings.port === undefined ? {} : { port: settings.port }) })
   if (!reply.ok) return (await keptElsewhereWords()) ?? refusedSaying(reply)
@@ -181,11 +184,17 @@ async function turnedOn(agreed: boolean): Promise<string | typeof ASK_FIRST> {
 }
 
 async function turnedOff(): Promise<string> {
-  const keeper = await whoKeepsThePort(doorPortOf(readDoorRecord(doorFolder())))
-  const there = keeper.by === 'the version before' || keeper.by === 'this version' ? await askTheDaemonOf(keeper.daemonDir, { do: 'close' }, ANSWER_WITHIN_MS) : null
-  const reply = await askTheDoor({ do: 'close' })
-  if (keeper.by === 'the version before' && there?.ok !== true) return `The phone’s door is turned off for this version of Mercury, but profile ${keeper.profile}’s Mercury daemon of the version before still keeps it open and did not answer: type /daemon restart in a window of profile ${keeper.profile}, and the door closes.`
-  if (keeper.by === 'this version' && there?.ok === true) return there.door.state === 'closed' ? closedWords(there.door) : CLOSED
+  const port = doorPortOf(readDoorRecord(doorFolder()))
+  const closingThere = whoKeepsThePort(port).then(async keeper => {
+    if (!('daemonDir' in keeper) || keeper.profile === currentProfileId()) return { keeper, there: null }
+    if (keeper.by === 'a daemon of the family') return { keeper, there: false as const }
+    const asked = await askTheDaemonOf(keeper.daemonDir, { do: 'close' }, ANSWER_WITHIN_MS)
+    return { keeper, there: asked.ok ? asked.door : (false as const) }
+  })
+  const [{ keeper, there }, reply] = await Promise.all([closingThere, askTheDoor({ do: 'close' })])
+  const stillOpen = there === false && (await listensAt(port)) ? stillOpenWords(keeper, port) : null
+  if (stillOpen !== null) return stillOpen
+  if (keeper.by === 'this version' && there) return there.state === 'closed' ? closedWords(there) : CLOSED
   if (reply.ok) return reply.door.state === 'closed' ? closedWords(reply.door) : CLOSED
   return reply.code === 'ENOCONN' || reply.code === 'ETIMEOUT' ? offWithoutTheDaemon(reply.error) : refusedSaying(reply)
 }

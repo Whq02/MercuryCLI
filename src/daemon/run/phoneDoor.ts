@@ -27,7 +27,7 @@ import { chatTitleOf } from '../phone-door/directory.ts'
 import { leftBehindBy, openPhoneDoor, type PhoneDoor } from '../phone-door/door.ts'
 import { fenceOf } from '../phone-door/fence.ts'
 import { type HoldSeen, phoneHolds } from '../phone-door/hold.ts'
-import { whoKeepsThePort } from '../phone-door/keeper.ts'
+import { type PortKeeper, stillOpenWords, whoKeepsThePort } from '../phone-door/keeper.ts'
 import { loginsOf } from '../phone-door/logins.ts'
 import { otherEndIsNamedHere, STAYS_CLOSED_HERE } from '../phone-door/otherEnd.ts'
 import { doorPortOf, listensAt, phoneSettings } from '../phone-door/place.ts'
@@ -57,6 +57,7 @@ const PORT_MOVES_WITHIN_MS = 6000
 const PORT_POLL_MS = 100
 const TRIES_AGAIN_EVERY_MS = 1000
 const FAMILY_TOLD_WITHIN_MS = 3000
+const OF_THIS_VERSION = { oneSwitch: true, family: true } as const
 const TRIES_AGAIN_FOR_MS = 90_000
 const LOOKS_AT_WHAT_IT_HOLDS_EVERY_MS = 1000
 const DOOR_CALLS_AT_ONCE = 8
@@ -116,6 +117,7 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
   let triesUntil = 0
   let paired = 0
   let turn = Promise.resolve()
+  let resettling: Promise<void> | null = null
   let writing: Promise<unknown> | null = null
   let standingBy: { readonly host: DoorHost; readonly conn: net.Socket } | null = null
   let unheard: number | null = null
@@ -534,7 +536,15 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
   }
 
   const follow = (): Promise<void> => inTurn(() => settle(true))
-  const resettle = (): Promise<void> => inTurn(() => settle(false))
+  const resettle = (): Promise<void> => {
+    if (resettling !== null) return resettling
+    const queued = inTurn(() => {
+      resettling = null
+      return settle(false)
+    }).catch(error => say(`the phone’s door was not settled again, and stands as it was: ${errorMessage(error)}`))
+    resettling = queued
+    return queued
+  }
 
   const open = async (agreed: boolean, app: string | undefined, port: number | undefined): Promise<PhoneDoorAnswer> => {
     if (!otherEndIsNamedHere()) return { refused: STAYS_CLOSED_HERE }
@@ -625,8 +635,13 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
     const ended = await stop('off')
     paired = 0
     const { stopped, unanswered, heldElsewhere: othersHold } = await holds.release('door-closed')
-    for (const until = Date.now() + PORT_MOVES_WITHIN_MS; heldElsewhere && Date.now() < until && (await listensAt(port)); ) await sleep(PORT_POLL_MS)
-    if (heldElsewhere && (await listensAt(port))) return { refused: `The phone’s door is turned off, and something still listens on port ${port}: an earlier Mercury daemon of this home closes it within moments, anything else is another program’s.` }
+    let holder: PortKeeper | null = null
+    const lookedUp = heldElsewhere ? whoKeepsThePort(port).then(found => (holder = found)) : null
+    const lettingGo = (found: PortKeeper | null): boolean => found === null || found.by === 'this version' || found.by === 'the version before'
+    for (const until = Date.now() + PORT_MOVES_WITHIN_MS; heldElsewhere && lettingGo(holder) && Date.now() < until && (await listensAt(port)); ) await sleep(PORT_POLL_MS)
+    const found = lookedUp === null || !(await listensAt(port)) ? null : await lookedUp
+    const stillOpen = found === null ? null : stillOpenWords(lettingGo(found) ? await whoKeepsThePort(port) : found, port)
+    if (stillOpen !== null) return { refused: stillOpen }
     const leftBehind = heldHere ? ended : await reachGone(port)
     return { door: { state: 'closed', ...(leftBehind.length > 0 ? { leftBehind } : {}), ...(stopped.length > 0 ? { stopped } : {}), ...(unanswered.length > 0 ? { unanswered } : {}), ...(othersHold > 0 ? { heldElsewhere: othersHold } : {}) } }
   }
@@ -674,18 +689,18 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
           case 'state':
           case 'act': {
             const held = door
-            if (request.do === 'state' && (!request.look || held === null)) return { door: { ...standing(), oneSwitch: true } }
+            if (request.do === 'state' && (!request.look || held === null)) return { door: { ...standing(), ...OF_THIS_VERSION } }
             if (held === null) return { refused: DOOR_IS_CLOSED }
             const looked = request.do === 'state' ? await held.operatorAct('serve-look', {}) : await held.operatorAct(request.name, request.params)
             if (alongside) {
               const host = hostOf(knownRecord())
               if (host !== null) return keptElsewhere(host)
-              if (held !== door) return { door: { ...standing(), oneSwitch: true } }
+              if (held !== door) return { door: { ...standing(), ...OF_THIS_VERSION } }
             }
             if (request.do === 'act') return looked.done ? { door: standing(), result: looked.result } : { refused: looked.why }
             const reach = looked.done ? (looked.result as Reach | undefined) : undefined
-            if (reach?.state === 'off') return { door: { ...openAt(held), oneSwitch: true } }
-            return { door: { ...openAt(held), oneSwitch: true, ...(reach?.state === 'on' && typeof reach.address === 'string' ? { reach: reach.address, answered: reach.answered === true } : { unreachable: lackOf(reach, looked.done ? undefined : looked.why) }) } }
+            if (reach?.state === 'off') return { door: { ...openAt(held), ...OF_THIS_VERSION } }
+            return { door: { ...openAt(held), ...OF_THIS_VERSION, ...(reach?.state === 'on' && typeof reach.address === 'string' ? { reach: reach.address, answered: reach.answered === true } : { unreachable: lackOf(reach, looked.done ? undefined : looked.why) }) } }
           }
         }
       }

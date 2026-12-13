@@ -27,6 +27,7 @@ const FIRST_DIRECTORY_WITHIN_MS = 3000
 const READERS_HELD_BYTES = 400_000_000
 const CLOSES_WITHOUT_ITS_RECORD_WITHIN_MS = 12_000
 const LOOKS = 11
+const STOPPED_OFF_WITHIN_MS = 10_000
 const A_LOOK_GROWS_AT_MOST_MS = 25
 const NOWHERE = 'http://127.0.0.1:1'
 const SAY_OK = 'Say ok.'
@@ -67,7 +68,7 @@ process.on('SIGUSR2', () => {
 const AN_EARLIER_DAEMON = `const fs = require('node:fs')
 const net = require('node:net')
 const path = require('node:path')
-const [port, daemonDir, answersClose] = [Number(process.argv[1]), process.argv[2], process.argv[3] === 'answers']
+const [port, daemonDir] = [Number(process.argv[1]), process.argv[2]]
 const door = require('node:http').createServer((asked, answer) => {
   answer.writeHead(asked.url === '/phone/pairing' ? 401 : 404, { 'Content-Type': 'application/json' })
   answer.end(asked.url === '/phone/pairing' ? JSON.stringify({ pair: 'code' }) : '{}')
@@ -84,15 +85,23 @@ net.createServer(conn => {
     const reply = frame => conn.end(JSON.stringify(frame) + '\\n')
     if (asked.op !== 'phone-door') return reply({ ok: false, code: 'EUNKNOWN', error: 'unknown op' })
     if (asked.do === 'close') {
-      if (!answersClose) return conn.destroy()
       door.close()
       door.closeAllConnections()
       fs.writeFileSync(path.join(daemonDir, 'closed-by-a-window'), '')
       return reply({ ok: true, op: 'phone-door', door: { state: 'closed' } })
     }
-    reply({ ok: true, op: 'phone-door', door: door.listening ? { state: 'open', address: 'http://127.0.0.1:' + port, appTakenAt: null } : { state: 'closed' } })
+    reply({ ok: true, op: 'phone-door', door: door.listening ? { state: 'open', address: 'http://127.0.0.1:' + port, appTakenAt: null, oneSwitch: true } : { state: 'closed', oneSwitch: true } })
   })
 }).listen(sock, () => fs.writeFileSync(path.join(daemonDir, 'daemon.json'), JSON.stringify({ pid: process.pid, controlSock: sock })))
+`
+const countsTheListenerLooks = (log: string): string => `const fs = require('node:fs')
+const children = require('node:child_process')
+const execFile = children.execFile
+children.execFile = function (file, ...rest) {
+  if (String(file).endsWith('lsof')) fs.appendFileSync(${JSON.stringify(log)}, process.pid + '\\n')
+  return execFile.call(this, file, ...rest)
+}
+require('node:module').syncBuiltinESMExports()
 `
 const dropsTheRecordEvents = (everyDaemon: boolean): string => `const fs = require('node:fs')
 const path = require('node:path')
@@ -126,6 +135,11 @@ const saveFrames = (named: Record<string, unknown>): void => {
 }
 const KEPT_BY_THE_VERSION_BEFORE = 'The phone’s door is open on this computer, kept by a Mercury daemon of the version before: it moves to this version when that daemon restarts.'
 const OPENING_ELSEWHERE = 'Another Mercury daemon of this computer is opening the phone’s door right now: type /phone off again in a moment.'
+const GLANCED = `const { askTheDoorKeeper } = await import(process.argv[1])
+let answered = 0
+for (let look = 0; look < Number(process.argv[2]); look++) if ((await askTheDoorKeeper({ do: 'state', look: true }, 10000)).ok) answered += 1
+console.log(answered)
+`
 const LOOKED = `const { askTheDoorKeeper } = await import(process.argv[1])
 const took = []
 for (let look = 0; look < Number(process.argv[2]); look++) {
@@ -154,6 +168,8 @@ const rootOf = (id: number): string => join(scratch, `root-${id}`)
 const recordPath = join(first, 'phone-door', 'door.json')
 const app = join(scratch, 'app')
 const preload = join(scratch, 'loses-its-listener.cjs')
+const counting = join(scratch, 'counts-the-listener-looks.cjs')
+const listenerLooks = join(scratch, 'listener-looks.log')
 const dropping = join(scratch, 'drops-the-record-events.cjs')
 const hold = join(scratch, 'holds-the-listen')
 const tailscale = standInTailscale(scratch)
@@ -212,6 +228,11 @@ const looked = (id: number): number => {
   return ran.status === 0 ? Number(ran.stdout.trim()) : Number.NaN
 }
 
+const glanced = (id: number): number => {
+  const ran = spawnSync(process.execPath, ['-e', GLANCED, KEEPER, String(LOOKS)], { env: windowEnv(id), encoding: 'utf8', timeout: 120_000 })
+  return ran.status === 0 ? Number(ran.stdout.trim()) : Number.NaN
+}
+
 let port = 0
 const viaServe = (init: RequestInit = {}): Promise<Response> =>
   fetch(`http://127.0.0.1:${port}${PAIRING_PATH}`, { ...init, keepalive: false, headers: { Host: new URL(tailscale.address).host, Origin: tailscale.address, Connection: 'close', 'Content-Type': 'application/json', ...(init.headers ?? {}) } })
@@ -220,6 +241,7 @@ try {
   port = await freePort()
   writePhoneApp(app)
   writeFileSync(preload, LOSES_ITS_LISTENER)
+  writeFileSync(counting, countsTheListenerLooks(listenerLooks))
   writeFileSync(dropping, dropsTheRecordEvents(EVERY_DAEMON_DEAF))
   tailscale.present('one')
   for (const id of [1, 2, 3, 4, 5, 6]) {
@@ -242,7 +264,7 @@ try {
     MERCURY_BOOT_PREFLIGHT: '0',
     FAMILY_DOOR_PORT: String(port),
     FAMILY_DOOR_HOLD: hold,
-    NODE_OPTIONS: `--require=${preload} ${DROPPING ? `--require=${dropping} ` : ''}${tailscale.withHttps()}`,
+    NODE_OPTIONS: `--require=${preload} --require=${counting} ${DROPPING ? `--require=${dropping} ` : ''}${tailscale.withHttps()}`,
   }
   const start = async (id: number): Promise<void> => {
     const made = await startGateDaemon(rootOf(id), env, homeOf(id))
@@ -528,6 +550,28 @@ try {
     JSON.stringify({ keeperNow, toldWhileUnnamed, kept: kept() }),
   )
 
+  console.log('§11b the family’s record turns unreadable between two reads of a daemon that is opening the door')
+  const keeperGarbled = keeperOf()
+  const recordWhole = readFileSync(recordPath, 'utf8')
+  const pidsBefore = [...daemons.keys()].map(id => [id, pidOf(id)] as const)
+  const lockedForIt = await familyDoorLock(join(first, 'phone-door'))
+  staged({ host: null })
+  await new Promise(resolve => setTimeout(resolve, 1000))
+  writeFileSync(`${recordPath}.garbled`, '{ "on": true, "host"')
+  renameSync(`${recordPath}.garbled`, recordPath)
+  await lockedForIt?.release()
+  await new Promise(resolve => setTimeout(resolve, 3000))
+  const livedThrough = pidsBefore.filter(([, pid]) => alive(pid)).map(([id]) => id)
+  const stillListens = await listens(port)
+  writeFileSync(`${recordPath}.whole`, recordWhole)
+  renameSync(`${recordPath}.whole`, recordPath)
+  const namedAgainAfter = await untilAsync(async () => keeperOf() === keeperGarbled, WAIT_MS, 25)
+  check(
+    'every daemon of the family lives through the record turning unreadable while it waits to open the door, the door stays open, and once the record reads again the daemon that keeps it is named there',
+    lockedForIt !== null && livedThrough.length === pidsBefore.length && stillListens && namedAgainAfter,
+    JSON.stringify({ livedThrough, before: pidsBefore.map(([id]) => id), stillListens, kept: kept() }),
+  )
+
   console.log('§12 a Mercury daemon of the version before keeps the door on the family’s port, the family’s record is the copy of its own, and only profile 4’s settings name the phone app')
   for (const id of [1, 2]) writeFileSync(join(homeOf(id), 'settings.json'), JSON.stringify({ phone: { port } }))
   const stopEvery = async (): Promise<void> => {
@@ -536,26 +580,42 @@ try {
     if (keeping !== undefined) await stop(keeping)
     await untilAsync(async () => !(await listens(port)), WAIT_MS, 5)
   }
-  const earlierDaemon = async (answersClose: boolean): Promise<ChildProcess> => {
-    const made = spawn(process.execPath, ['-e', AN_EARLIER_DAEMON, String(port), join(homeOf(4), 'daemon'), answersClose ? 'answers' : 'silent'], { stdio: 'ignore' })
+  const earlierDaemon = async (): Promise<ChildProcess> => {
+    const made = spawn(process.execPath, ['-e', AN_EARLIER_DAEMON, String(port), join(homeOf(4), 'daemon')], { stdio: 'ignore' })
     strangers.push(made)
     await untilAsync(async () => (await listens(port)) && existsSync(join(homeOf(4), 'daemon', 'daemon.json')) && (JSON.parse(readFileSync(join(homeOf(4), 'daemon', 'daemon.json'), 'utf8')) as { pid?: number }).pid === made.pid, WAIT_MS, 5)
     return made
   }
   await stopEvery()
-  const versionBefore = await earlierDaemon(true)
+  const versionBefore = await earlierDaemon()
   staged({ on: true, offRequested: undefined, host: null, app: null })
   await Promise.all([start(1), start(2)])
   const publishedBeforeEarlier = published()
   const pairBefore = typed(2, 'pair')
   const onBefore = typed(2, 'on')
+  const lookedBefore = typed(1, '').split('\n')[0]
   const whileEarlier = kept()
   check(
-    '/phone pair and /phone on, typed in a window of this version whose settings name no phone app while that daemon keeps the door, say the door is kept by a Mercury daemon of the version before, and write nothing: the record still says on and names no host, and Tailscale is asked to publish nothing',
-    pairBefore === KEPT_BY_THE_VERSION_BEFORE && onBefore === KEPT_BY_THE_VERSION_BEFORE && whileEarlier?.on === true && (whileEarlier.host ?? null) === null && published() === publishedBeforeEarlier,
-    JSON.stringify({ pairBefore, onBefore, whileEarlier }),
+    '/phone, /phone pair and /phone on, typed in windows of this version whose settings name no phone app while that daemon keeps the door (it answers as the version before answers, one switch and all), say the door is kept by a Mercury daemon of the version before, and write nothing: the record still says on and names no host, and Tailscale is asked to publish nothing',
+    pairBefore === KEPT_BY_THE_VERSION_BEFORE && onBefore === KEPT_BY_THE_VERSION_BEFORE && lookedBefore === KEPT_BY_THE_VERSION_BEFORE && whileEarlier?.on === true && (whileEarlier.host ?? null) === null && published() === publishedBeforeEarlier,
+    JSON.stringify({ pairBefore, onBefore, lookedBefore, whileEarlier }),
   )
+  const looksBy = (id: number): number => (existsSync(listenerLooks) ? readFileSync(listenerLooks, 'utf8').split('\n').filter(line => line === String(pidOf(id))).length : 0)
+  const beforeGlances = looksBy(1)
+  const firstAnswered = glanced(1)
+  const firstGlances = looksBy(1) - beforeGlances
   versionBefore.kill('SIGKILL')
+  await untilAsync(async () => !(await listens(port)), WAIT_MS, 5)
+  const beforeChange = looksBy(1)
+  const anotherBefore = await earlierDaemon()
+  const nextAnswered = glanced(1)
+  const sinceChange = looksBy(1) - beforeChange
+  check(
+    `${LOOKS} glances of a window’s rail at the door, more than a minute of them at one each 10 s, while that daemon keeps the port start lsof in profile 1’s daemon ${firstGlances} time(s); once another daemon of the version before holds the port, it and the next ${LOOKS} glances start it ${sinceChange} time(s)`,
+    firstAnswered === LOOKS && nextAnswered === LOOKS && firstGlances <= 1 && sinceChange === 1,
+    JSON.stringify({ firstAnswered, nextAnswered, firstGlances, sinceChange }),
+  )
+  anotherBefore.kill('SIGKILL')
   await untilAsync(async () => !(await listens(port)), WAIT_MS, 5)
   const onWithTheFamilysApp = typed(2, 'on')
   const movedOver = await untilAsync(async () => keeperOf() !== undefined && (await listens(port)), WAIT_MS, 5)
@@ -568,7 +628,7 @@ try {
 
   console.log('§12b /phone off, typed in a window of this version while the daemon of the version before keeps the door')
   await stopEvery()
-  const closing = await earlierDaemon(true)
+  const closing = await earlierDaemon()
   staged({ on: true, offRequested: undefined, host: null, app: null })
   await Promise.all([start(1), start(2)])
   const offBeside = typed(1, 'off')
@@ -579,15 +639,19 @@ try {
     JSON.stringify({ offBeside, closedThere, listens: await listens(port), kept: kept() }),
   )
   closing.kill('SIGKILL')
-  const silent = await earlierDaemon(false)
+  const stopped = await earlierDaemon()
+  stopped.kill('SIGSTOP')
   staged({ on: true, offRequested: undefined, host: null, app: null })
+  const offAt = Date.now()
   const offUnanswered = typed(1, 'off')
+  const stoppedOffMs = Date.now() - offAt
   check(
-    'when that daemon does not answer, the off says which profile’s daemon of the version before still keeps the door open and the one thing that closes it, and the record says off',
-    offUnanswered === 'The phone’s door is turned off for this version of Mercury, but profile 4’s Mercury daemon of the version before still keeps it open and did not answer: type /daemon restart in a window of profile 4, and the door closes.' && kept()?.on === false,
-    JSON.stringify({ offUnanswered, kept: kept() }),
+    `when that daemon is stopped and answers nothing, the off says within ${STOPPED_OFF_WITHIN_MS} ms (${stoppedOffMs} ms) which profile’s daemon still keeps the door open and the one thing that closes it, never that it closes by itself, and the record says off`,
+    stoppedOffMs <= STOPPED_OFF_WITHIN_MS && offUnanswered === 'The phone’s door is turned off, but profile 4’s Mercury daemon still keeps it open and did not close it: type /daemon restart in a window of profile 4, and the door closes.' && kept()?.on === false && (await listens(port)),
+    JSON.stringify({ offUnanswered, stoppedOffMs, kept: kept() }),
   )
-  silent.kill('SIGKILL')
+  stopped.kill('SIGCONT')
+  stopped.kill('SIGKILL')
   await untilAsync(async () => !(await listens(port)), WAIT_MS, 5)
   await start(4)
 
