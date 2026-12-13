@@ -4,7 +4,7 @@ import { once } from 'node:events'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
-import { delimiter, dirname, join, resolve } from 'node:path'
+import { delimiter, join, resolve } from 'node:path'
 import { getProcessStartInstant, isProcessStartInstant } from '../../src/daemon/control/ownerWatch.ts'
 import { noteProofSkip } from '../lib/captureDriver.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
@@ -62,8 +62,22 @@ const ledger = join(root, 'process-ledger')
 process.env.MERCURY_PROCESS_LEDGER_DIR = ledger
 process.env.MERCURY_SUITE_RUNNER_PID = String(process.pid)
 process.env.MERCURY_SUITE_OF_ONE = String(process.pid)
-process.env.SystemRoot = process.argv[4]
-if (process.platform !== 'win32') Object.defineProperty(process, 'platform', { value: 'win32' })
+const children = require('node:child_process')
+for (const method of ['execFileSync', 'execFile', 'spawnSync', 'spawn']) {
+  children[method] = () => {
+    process.stderr.write('child started: ' + method + '\\n')
+    throw new Error('the preload must not start a child')
+  }
+}
+const real = process.platform === 'win32'
+if (!real) Object.defineProperty(process, 'platform', { value: 'win32' })
+if (!real || process.argv[4] !== 'present') {
+  process.dlopen = module => {
+    if (process.argv[4] === 'absent') throw new Error('missing native pack')
+    const start = process.argv[4] === 'malformed' ? 'not a timestamp' : '2026-01-02T03:04:05.1234567Z'
+    module.exports.tty = { processStart: (pid, legacy) => ({ gone: false, start: pid === process.pid && !legacy ? start : undefined }) }
+  }
+}
 owner.installProofScratch()
 const stamp = readFileSync(join(ledger, process.pid + '.entry'), 'utf8').split('\\t')[2]
 process.stdout.write(stamp)
@@ -79,17 +93,11 @@ function windowsStarts() {
   const first = join(scratch, 'first on path')
   mkdirSync(first)
   writeFileSync(join(first, 'pwsh.exe'), 'not executable', { mode: 0o600 })
-  const system = process.platform === 'win32' ? process.env.SystemRoot || 'C:\\Windows' : join(scratch, 'system root')
   const instant = '2026-01-02T03:04:05.1234560Z'
-  const program = (root: string) => join(root, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
-  if (process.platform !== 'win32') {
-    mkdirSync(dirname(program(system)), { recursive: true })
-    writeFileSync(program(system), `#!/bin/sh\nprintf '%s\\n' '${instant}'\n`, { mode: 0o700 })
-  }
-  const probe = (name: string, systemRoot: string) => {
+  const probe = (name: string) => {
     const root = join(scratch, `mercury-proof-run.${name}`)
     mkdirSync(root)
-    const result = spawnSync(nodeBinPath(), ['-e', startProbe, preload, 'daemon', 'run', systemRoot, instant], {
+    const result = spawnSync(nodeBinPath(), ['-e', startProbe, preload, 'daemon', 'run', name, instant], {
       cwd: work,
       env: {
         PATH: first + delimiter + process.env.PATH, SystemRoot: process.env.SystemRoot, HOME: probeHome, MERCURY_CONFIG_DIR: probeHome,
@@ -101,16 +109,20 @@ function windowsStarts() {
     if (result.status !== 37) throw new Error(`start probe failed: ${result.error ?? result.stderr}`)
     return { stamp: result.stdout.trim(), error: result.stderr, left: existsSync(root) }
   }
-  const found = probe('present', system)
-  const missing = join(scratch, 'missing system')
-  const absent = probe('absent', missing)
+  const found = probe('present')
+  const absent = probe('absent')
+  const malformed = probe('malformed')
   const failures: string[] = []
   if (process.platform === 'win32' ? !isProcessStartInstant(found.stamp) : found.stamp !== instant) failures.push(`unstartable first pwsh.exe: got ${found.stamp} ${found.error}`)
   else console.log('  [PASS] a first pwsh.exe that exists but cannot run does not hide the Windows process start')
-  const duringReap = absent.error.split(/reaping\r?\n/)[1] ?? ''
-  if (absent.stamp !== '?' || !duringReap.includes(program(missing))) failures.push(`missing start reader was not named: ${absent.stamp} ${absent.error}`)
-  else console.log('  [PASS] the reaper refuses an unreadable start and names the program even when launch output is unavailable')
-  if (found.left || absent.left) failures.push(`failed proof left its ledger root: present=${found.left}, absent=${absent.left}`)
+  if ([found, absent, malformed].some(read => read.error.includes('child started:'))) failures.push('the Windows process clock started a child before the session job')
+  else console.log('  [PASS] the Windows scratch preload reads the start without starting any child before the session job')
+  for (const read of [absent, malformed]) {
+    const duringReap = read.error.split(/reaping\r?\n/)[1] ?? ''
+    if (read.stamp !== '?' || !duringReap.includes('tty.processStart')) failures.push(`missing or malformed start was not named: ${read.stamp} ${read.error}`)
+    else console.log('  [PASS] the reaper refuses an unreadable start and names the native clock even when launch output is unavailable')
+  }
+  if (found.left || absent.left || malformed.left) failures.push(`failed proof left its ledger root: present=${found.left}, absent=${absent.left}, malformed=${malformed.left}`)
   else console.log('  [PASS] a failed proof leaves no run root for just its process ledger')
   if (failures.length) throw new Error(failures.join('; '))
 }

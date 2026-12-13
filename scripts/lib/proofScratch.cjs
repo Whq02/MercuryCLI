@@ -80,27 +80,36 @@ function scratchPrefix(prefix) {
   }
   return prefix
 }
-function systemPowerShell() {
-  return path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+let nativeProcessStart
+function windowsStartedAt(pid) {
+  if (!nativeProcessStart) {
+    const platform = `win32-${process.arch}`
+    const file = path.resolve(__dirname, '..', '..', 'vendor', 'native', platform, `mercury_native.${platform}.node`)
+    const pack = { exports: {} }
+    process.dlopen(pack, path.toNamespacedPath(file))
+    nativeProcessStart = pack.exports.tty.processStart
+  }
+  const { gone, start, reason } = nativeProcessStart(pid, false)
+  if (reason !== undefined) throw new Error(reason)
+  if (gone === true && start === undefined) return '?'
+  if (gone !== false || typeof start !== 'string' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{7}Z$/.test(start) || !Number.isFinite(Date.parse(start))) throw new Error('no valid creation time returned')
+  return `${start.slice(0, -2)}0Z`
 }
 function unreadableStart(pid, detail) {
-  const program = process.platform === 'win32' ? systemPowerShell() : 'ps'
+  const program = process.platform === 'win32' ? 'tty.processStart' : 'ps'
   process.stderr.write(`proof scratch: could not verify the start of pid ${pid} with ${program} (${detail}); not signalling by pid\n`)
 }
 function processStartedAt(pid, daemon = false) {
+  if (process.platform === 'win32') {
+    try {
+      return windowsStartedAt(pid)
+    } catch (error) {
+      if (daemon) unreadableStart(pid, error.message)
+      return '?'
+    }
+  }
   const { execFileSync } = require('node:child_process')
   const options = { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 4000, windowsHide: true }
-  if (daemon && process.platform === 'win32') {
-    const query = `$d = (Get-CimInstance Win32_Process -Filter "ProcessId=${pid}" -ErrorAction Stop).CreationDate; if ($d) { $d.ToUniversalTime().ToString('o') }`
-    try {
-      const start = execFileSync(systemPowerShell(), ['-NoProfile', '-NonInteractive', '-Command', query], options).trim()
-      if (start) return start
-      if (pidAlive(pid)) unreadableStart(pid, 'no creation time returned')
-    } catch (error) {
-      unreadableStart(pid, error.code ? `could not run: ${error.code}` : `exit ${error.status}`)
-    }
-    return '?'
-  }
   for (const ps of ['ps', '/bin/ps', '/usr/bin/ps']) {
     try {
       const started = execFileSync(ps, ['-o', 'lstart=', '-p', String(pid)], { ...options, env: { ...process.env, LC_ALL: 'C' } }).trim()
