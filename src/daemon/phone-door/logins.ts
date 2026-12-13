@@ -18,7 +18,7 @@ import { publishInDaemonHome } from '../control/daemonHome.js'
 import { refreshSignInReads } from '../session-seat/signInView.js'
 import { accountsOfThisHome, sendingAccountOf } from './accounts.ts'
 import type { ServedProfile } from './seam.ts'
-import { billingOf, sourceOf } from './usage.ts'
+import { billingOf, factsOfThisHome, readingsOfThisHome, sourceOf } from './usage.ts'
 import { type Chat, directory, type Login, type LoginId, type Offered } from './wire/directory.ts'
 
 type Known = { readonly id: string; readonly name?: string }
@@ -92,22 +92,29 @@ function loginsOfThisHome(daemonDir: string): Login[] {
   const bySignIn = (family: string): boolean => (family === 'anthropic' ? isClaudeAISubscriber() : ['chatgpt-login', 'provider-oauth'].includes(described.get(family)?.account.kind ?? ''))
   const signIns = recentSignIns()
   const accounts = accountsOfThisHome(daemonDir, signIns.map(signIn => signIn.family))
+  const facts = factsOfThisHome(daemonDir)
+  const now = Date.now()
   return signIns.map((signIn): Login => {
-    const identity = providerIdentityLine(signIn.family)
-    const account = sendingAccountOf(accounts, signIn.family)
-    const source = sourceOf(signIn.family)
-    const billing = source === null ? undefined : billingOf(source)
+    const family = signIn.family
+    const by = bySignIn(family) ? 'oauth' : 'api_key'
+    const identity = providerIdentityLine(family)
+    const account = sendingAccountOf(accounts, family)
+    const source = sourceOf(family)
+    const read = readingsOfThisHome({ family, by, source, accounts, account, since: by === 'oauth' ? accounts[family]?.['sign-in']?.since : undefined }, facts, now)
+    const billing = source === null ? undefined : billingOf(source, read.meters.some(meter => meter.value.kind === 'percent'))
     return {
-      id: signIn.family as LoginId,
-      provider: providerDisplayName(signIn.family),
-      by: bySignIn(signIn.family) ? 'oauth' : 'api_key',
+      id: family as LoginId,
+      provider: providerDisplayName(family),
+      by,
       ...(identity.kind === 'account' ? { account: identity.text } : {}),
       ...(account === undefined ? {} : { account_id: account }),
       ...(billing === undefined ? {} : { billing }),
-      ...(ofLocalEngines(signIn.family) ? { local: true } : {}),
+      ...(ofLocalEngines(family) ? { local: true } : {}),
+      ...(read.limited_until === undefined ? {} : { limited_until: read.limited_until }),
+      ...(read.meters.length > 0 ? { meters: read.meters } : {}),
       windows: [],
-      models: knownOf(signIn.family).flatMap(({ id, name }): Offered[] => {
-        const setting = settingOf(signIn.family, id)
+      models: knownOf(family).flatMap(({ id, name }): Offered[] => {
+        const setting = settingOf(family, id)
         return setting !== null && isModelAllowed(setting) ? [{ id: setting, name: name ?? renderModelName(setting) }] : []
       }),
     }

@@ -34,6 +34,7 @@ import { doorPortOf, listensAt, phoneSettings } from '../phone-door/place.ts'
 import { agreedOn, type DoorHost, type DoorRecord, doorRecordPath, familyDoorFolder, familyDoorLock, familyRevs, familyWithoutThisHome, type HeldDoorLock, notOnTheListWords, OPENING_ELSEWHERE, readDoorRecord, recoverApp, servedAppIn, takeApp, underFamilyDoorLock, writeDoorRecord } from '../phone-door/record.ts'
 import type { ChatName, DoorEnd, PhoneLine, PhoneStart, ServedProfile } from '../phone-door/seam.ts'
 import { aimedAt, inTurns } from '../phone-door/turns.ts'
+import { onSeatFactsPublished } from '../session-seat/facts.js'
 import { onSignInReadsRefreshed } from '../session-seat/signInView.js'
 import { thePhoneLetGo, type PhoneLetGo, type Stopped } from './owner.js'
 import type { DaemonRunState } from './state.js'
@@ -171,6 +172,7 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
     loginsDue.unref?.()
   }
   const signInsUnheard = onSignInReadsRefreshed(keepLoginsSoon)
+  const factsUnheard = onSeatFactsPublished(keepLoginsSoon)
 
   const sessionOf = (workers: Record<string, ConcourseWorkerRecordV1>, session: string): ConcourseWorkerRecordV1 | undefined =>
     Object.values(workers).find(found => found.sessionId === session && found.endedAt === undefined)
@@ -753,6 +755,7 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
       ended = true
       rest()
       signInsUnheard()
+      factsUnheard()
       if (loginsDue !== null) stopTimeout(loginsDue)
       holds.end()
       stopStandingBy()

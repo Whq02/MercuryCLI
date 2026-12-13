@@ -24,6 +24,7 @@ import { concourseWorkersPath, readSessionWorkers, updateConcourseWorkers } from
 import { ensureDirInDaemonHome } from '../control/daemonHome.js'
 import { REVS_RESERVED_AHEAD, type Revs } from './record.ts'
 import { LOGINS_KEPT, withLocalModelsInUse } from './logins.ts'
+import { loginsNow } from './usage.ts'
 import { type ChatLogs, type ChatName, type ChatPlace, chatIdOf, type ListedFolder, type LiveAsk, liveAskOf, type ServedProfile } from './seam.ts'
 import {
   type Activity,
@@ -282,7 +283,7 @@ export function doorDirectory(needs: DirectoryNeeds): DoorDirectory {
       return {
         id: String(profile.id) as ProfileId,
         name: profile.name,
-        logins: withLocalModelsInUse(needs.logins(profile), [...folders.values()].flat()),
+        logins: loginsNow(withLocalModelsInUse(needs.logins(profile), [...folders.values()].flat()), Date.now()),
         folders: [...folders].map(
           ([workspace, held]): Folder => ({
             id: folderIdOf(profile.id, workspace),

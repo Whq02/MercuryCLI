@@ -3,7 +3,7 @@
 
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { removeScratch } from '../lib/removeScratch.ts'
@@ -21,6 +21,7 @@ const { projectWorkRoster } = await import('../../src/engine/connector/workRoste
 const { contextFillView } = await import('../../src/engine/context-window/contextFill.ts')
 const { createAssistantMessage } = await import('../../src/engine/message-shapes/factories.ts')
 const { createProgressTracker, getProgressUpdate, updateProgressFromMessage } = await import('../../src/engine/tasks/local-agent/crewmateTask.ts')
+const { loginsNow } = await import('../../src/daemon/phone-door/usage.ts')
 
 let failures = 0
 const check = (label: string, ok: boolean, detail = ''): void => {
@@ -35,17 +36,37 @@ const OFFERED = `;(globalThis).MACRO = { VERSION: '1.0.0' }
 const { loginsOf } = await import(process.argv[1])
 console.log(JSON.stringify(loginsOf({ own: true, daemonDir: process.argv[2] })))`
 
+const NAMED = `;(globalThis).MACRO = { VERSION: '1.0.0' }
+const { anthropicUsageOwner } = await import(process.argv[1])
+const { usageObservationAccount } = await import(process.argv[2])
+const { usageObservationAccountOf } = await import(process.argv[3])
+const kept = family => { try { return usageObservationAccountOf(family, usageObservationAccount(family, 'api-key')) } catch { return null } }
+console.log(JSON.stringify({ owner: typeof anthropicUsageOwner === 'function' ? anthropicUsageOwner() : null, zai: kept('zai') }))`
+const SOURCES = ['models/roads/anthropic/anthropicLimits.ts', 'models/roads/providerUsage.ts', 'models/usage/usageHistory.ts'].map(path => resolve(import.meta.dir, '../../src', path))
+
 const daemonDirOf = (home: string): string => join(home, 'daemon')
-const offeredBy = (home: string, keys: Record<string, string>): Login[] => {
+const inHome = <T>(home: string, keys: Record<string, string>, script: string, args: readonly string[]): T => {
   mkdirSync(daemonDirOf(home), { recursive: true })
-  const ran = spawnSync(process.execPath, ['-e', OFFERED, LOGINS, daemonDirOf(home)], {
+  const ran = spawnSync(process.execPath, ['-e', script, ...args], {
     env: { PATH: process.env.PATH, HOME: home, TMPDIR: process.env.TMPDIR, MERCURY_CONFIG_DIR: home, MERCURY_CREDENTIAL_STORE: 'file', MERCURY_LOCAL_PROBE_TARGETS: 'none', ...keys },
     encoding: 'utf8',
     timeout: 120_000,
   })
-  if (ran.status !== 0) throw new Error(`the logins of ${home} were not read: ${ran.stderr.slice(-800)}`)
-  return JSON.parse(ran.stdout.trim().split('\n').at(-1) ?? '[]') as Login[]
+  if (ran.status !== 0) throw new Error(`the child in ${home} failed: ${ran.stderr.slice(-800)}`)
+  return JSON.parse(ran.stdout.trim().split('\n').at(-1) ?? 'null') as T
 }
+const offeredBy = (home: string, keys: Record<string, string>): Login[] => inHome<Login[]>(home, keys, OFFERED, [LOGINS, daemonDirOf(home)])
+const namedIn = (home: string, keys: Record<string, string>): { owner: string | null; zai: string | null } => inHome(home, keys, NAMED, SOURCES)
+const signedInAs = (home: string, email: string, uuid: string): void => {
+  mkdirSync(home, { recursive: true })
+  writeFileSync(join(home, '.credentials.json'), JSON.stringify({ claudeAiOauth: { accessToken: 'proof-subscriber-not-a-real-token', refreshToken: null, expiresAt: Date.now() + 3_600_000, scopes: ['user:inference', 'user:profile'], subscriptionType: 'max', tokenAccount: { uuid, emailAddress: email } } }))
+}
+const factsSaid = (home: string, session: string, usage: Record<string, unknown>): void => {
+  const dir = join(daemonDirOf(home), 'session-facts')
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, `${session}.json`), JSON.stringify({ schema: 1, sessionId: session, atMs: Date.now(), model: { effective: 'claude-opus-5-5', setting: null }, usage, queue: [], pendingModel: null, busy: false }))
+}
+const meterOf = (login: Login | undefined, key: string) => login?.meters?.find(meter => meter.key === key)
 const everyFileUnder = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap(entry => (entry.isDirectory() ? everyFileUnder(join(dir, entry.name)) : [join(dir, entry.name)]))
 const fingerprintOf = (key: string): string => createHash('sha256').update(key).digest('hex').slice(0, 12)
 
@@ -92,6 +113,70 @@ try {
       /^[0-9a-f]{64}$/.test(secret) && secretMode === 0o600 && holdingTheSecret.length === 0 && ![FIRST_KEY, SECOND_KEY, fingerprintOf(FIRST_KEY), fingerprintOf(SECOND_KEY), secret].some(held => said.includes(held)) &&
       first.billing === 'metered' && first.by === 'api_key' && first.account === undefined && first.local === undefined,
     JSON.stringify({ first, again, replaced, elsewhere, secretMode, holdingTheSecret }),
+  )
+
+  console.log('§3 the usage a login carries, read from what its own home holds')
+  const NOW = Date.now()
+  const at = NOW - 20_000
+  const window = (utilization: number, resetsInS: number) => ({ utilization, resetsAt: Math.floor(NOW / 1000) + resetsInS, observedAtMs: at, source: 'headers' })
+  const subscriber = join(scratch, 'subscriber')
+  signedInAs(subscriber, 'one@example.test', '11111111-1111-4111-8111-111111111111')
+  const ownerOne = namedIn(subscriber, {}).owner
+  factsSaid(subscriber, 'aaaaaaaa-0000-4000-8000-000000000001', { anthropicObserved: { owner: ownerOne, fiveHour: window(0.125, 9000), sevenDay: window(0.5, 400_000), sevenDayOpus: window(0.75, 400_000), sevenDaySonnet: window(0.25, 400_000) } })
+  factsSaid(subscriber, 'aaaaaaaa-0000-4000-8000-000000000002', { anthropicObserved: { owner: 'another-account', fiveHour: { ...window(0.99, 9000), observedAtMs: NOW - 1000 } } })
+  const subscribed = loginOf(offeredBy(subscriber, {}))
+  const pools = ['pool:seven_day_opus', 'pool:seven_day_sonnet'].map(key => meterOf(subscribed, key))
+  check(
+    'a sign-in to a plan carries its two windows and each model pool as its own meter, with what is used, the reset, when it was read and until when the reading is fresh, taken from the session’s own published facts; one login carries the pool of Opus and the pool of Sonnet side by side; a reading published under another account’s name is not taken, however new',
+    subscribed?.by === 'oauth' && subscribed.billing === 'plan' && subscribed.account === 'one@example.test' && subscribed.account_id !== undefined &&
+      JSON.stringify(subscribed.meters?.map(meter => [meter.key, meter.label, meter.value])) === JSON.stringify([['window:5h', '5 hours', { kind: 'percent', used_pct: 12.5 }], ['window:7d', 'Weekly', { kind: 'percent', used_pct: 50 }], ['pool:seven_day_opus', 'Opus weekly', { kind: 'percent', used_pct: 75 }], ['pool:seven_day_sonnet', 'Sonnet weekly', { kind: 'percent', used_pct: 25 }]]) &&
+      (subscribed.meters ?? []).every(meter => meter.as_of === new Date(at).toISOString() && meter.fresh_until === new Date(at + 120_000).toISOString() && meter.resets !== undefined && meter.stale === undefined) && pools.every(pool => pool !== undefined) && subscribed.limited_until === undefined,
+    JSON.stringify({ ownerOne, subscribed }),
+  )
+  signedInAs(subscriber, 'two@example.test', '22222222-2222-4222-8222-222222222222')
+  const replacedBy = loginOf(offeredBy(subscriber, {}))
+  writeFileSync(join(subscriber, 'settings.json'), JSON.stringify({ view: { accountIdentity: false } }))
+  const unnamed = loginOf(offeredBy(subscriber, {}))
+  check(
+    'once another account is signed in where that one was, the login has another id and carries none of the usage read under the account before; and where the terminal is set to show no account identity, the login carries no account label',
+    replacedBy?.account_id !== undefined && replacedBy.account_id !== subscribed?.account_id && replacedBy.account === 'two@example.test' && replacedBy.meters === undefined && replacedBy.billing === 'plan' && unnamed !== undefined && unnamed.account === undefined && unnamed.account_id === replacedBy.account_id,
+    JSON.stringify({ replacedBy, unnamed }),
+  )
+
+  const planByKey = join(scratch, 'plan-by-key')
+  const CODING = { ZAI_API_KEY: 'proof-key-of-a-coding-plan', ZAI_KEY_PLAN: 'coding' }
+  const keptAs = namedIn(planByKey, CODING).zai
+  const observation = (account: string | null, usedPct: number) => ({ hour: new Date(Math.floor(at / 3_600_000) * 3_600_000).toISOString(), provider: 'zai', account, window: '5h', observedAtMs: at, usedPct, resetsAtMs: NOW + 9_000_000, source: 'endpoint', state: 'live' })
+  writeFileSync(join(planByKey, 'usage-history.json'), JSON.stringify({ revision: 1, files: {}, observations: [observation(keptAs, 40), { ...observation('0000000000000000', 90), window: 'wk' }] }))
+  const coding = offeredBy(planByKey, CODING).find(login => login.id === 'zai')
+  const otherKey = offeredBy(planByKey, { ...CODING, ZAI_API_KEY: 'proof-key-of-another-coding-plan' }).find(login => login.id === 'zai')
+  check(
+    'a plan held through an API key is said to be a plan by a key, and carries the window the terminal last read for that key, from the home’s own record of readings; a reading kept under another account is not taken, and the same home under another key carries none of it',
+    keptAs !== null && coding?.by === 'api_key' && coding.billing === 'plan' && JSON.stringify(coding.meters) === JSON.stringify([{ key: 'window:5h', label: '5 hours', value: { kind: 'percent', used_pct: 40 }, resets: new Date(NOW + 9_000_000).toISOString(), fresh_until: new Date(at + 120_000).toISOString(), as_of: new Date(at).toISOString() }]) &&
+      otherKey?.billing === 'plan' && otherKey.meters === undefined && otherKey.account_id !== coding.account_id,
+    JSON.stringify({ keptAs, coding, otherKey }),
+  )
+
+  const byCredits = join(scratch, 'by-credits')
+  mkdirSync(byCredits, { recursive: true })
+  writeFileSync(join(byCredits, '.nous-auth.json'), JSON.stringify({ version: 1, tokens: { accessToken: 'proof-not-a-real-token', refreshToken: 'proof-not-a-real-refresh-token' } }))
+  const byCreditsLogin = offeredBy(byCredits, {}).find(login => login.id === 'nous')
+  check(
+    'a sign-in that spends credits is said to be a sign-in and is not said to be a plan: how one signed in does not decide how one is billed, and where the terminal’s view of the source states neither a plan nor API billing, the login states no billing',
+    byCreditsLogin?.by === 'oauth' && byCreditsLogin.billing === undefined && byCreditsLogin.meters === undefined,
+    JSON.stringify({ byCreditsLogin }),
+  )
+
+  const sentAt = (now: number): Login | undefined => (subscribed === undefined || typeof loginsNow !== 'function' ? undefined : loginsNow([subscribed], now)[0])
+  const fresh = sentAt(at + 60_000)
+  const later = sentAt(at + 121_000)
+  const afterTheReset = sentAt(NOW + 9_001_000)
+  check(
+    'when the door sends a login, a reading still fresh fills the two windows of the earlier shape; one past its freshness is marked stale and leaves those windows; and one whose reset has passed says nothing is known of it, never the percent it had',
+    JSON.stringify(fresh?.windows.map(each => [each.minutes, each.used_pct])) === JSON.stringify([[300, 12.5], [10_080, 50]]) && (fresh?.meters ?? []).every(meter => meter.stale === undefined) &&
+      (later?.meters ?? []).length === 4 && (later?.meters ?? []).every(meter => meter.stale === true && meter.value.kind === 'percent') && later?.windows.length === 0 &&
+      meterOf(afterTheReset, 'window:5h')?.value.kind === 'unknown' && meterOf(afterTheReset, 'window:5h')?.resets === undefined && meterOf(afterTheReset, 'pool:seven_day_opus')?.value.kind === 'percent',
+    JSON.stringify({ fresh, later, afterTheReset }),
   )
 } finally {
   removeScratch(scratch)

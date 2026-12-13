@@ -2,7 +2,9 @@ import { createHmac, randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { deriveFamilySlotGroups } from '../../models/roads/accountSlots.js'
+import type { ModelSpendRowV1 } from '../../engine/connector/types.js'
 import { familySpendCredential } from '../../models/roads/providerIdentityLine.js'
+import { declaredRouteOf } from '../../models/roads/routeLaw.js'
 import { readSignInRecord } from '../../models/sign-in/account-ledger/signInLedger.js'
 import type { SpendCredential } from '../../models/usage/spendCredential.js'
 import { activeWalletEntry, type WalletProvider } from '../../models/wallet/wallet.js'
@@ -73,4 +75,20 @@ export function accountsOfThisHome(daemonDir: string, families: readonly string[
 export function sendingAccountOf(accounts: KeptAccounts, family: string): AccountId | undefined {
   const sentOn = familySpendCredential(family)
   return sentOn === undefined ? undefined : accounts[family]?.[sentOn]?.account_id
+}
+
+function accountSentOn(accounts: KeptAccounts, family: string, sentOn: string, sentAt: number | undefined): AccountId | undefined {
+  const known = accounts[family]?.[sentOn]
+  if (known === undefined) return undefined
+  if (sentOn !== SIGN_IN) return known.account_id
+  return known.since !== undefined && sentAt !== undefined && sentAt >= known.since ? known.account_id : undefined
+}
+
+export function accountThatSent(accounts: KeptAccounts, spend: readonly ModelSpendRowV1[] | undefined, family: string): AccountId | undefined {
+  let last: ModelSpendRowV1 | undefined
+  for (const row of spend ?? []) {
+    if (row.sentOn === undefined || row.workload !== undefined || declaredRouteOf(row.model) !== family) continue
+    if (last === undefined || (row.lastUsedAtMs ?? 0) > (last.lastUsedAtMs ?? 0)) last = row
+  }
+  return last?.sentOn === undefined ? undefined : accountSentOn(accounts, family, last.sentOn, last.lastUsedAtMs)
 }

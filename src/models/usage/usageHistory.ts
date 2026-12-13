@@ -30,7 +30,7 @@ export type UsageTotals = {
   unpricedTurns: number
 }
 type UsageHour = UsageTotals & { hour: string; model: string; project: string }
-type UsageObservation = {
+export type UsageObservation = {
   hour: string
   provider: string
   account: string
@@ -67,6 +67,26 @@ const finite = (value: unknown): number => typeof value === 'number' && Number.i
 const hourOf = (at: number): string => new Date(Math.floor(at / HOUR_MS) * HOUR_MS).toISOString()
 const storePath = (): string => join(getMercuryHome(), 'usage-history.json')
 
+function isObservation(row: unknown): row is UsageObservation {
+  const read = row as Partial<UsageObservation> | null
+  return !!read && typeof read.hour === 'string' && Number.isFinite(Date.parse(read.hour)) && typeof read.provider === 'string' && typeof read.account === 'string' && typeof read.window === 'string' && Number.isFinite(read.observedAtMs)
+}
+export function usageObservationAccountOf(provider: string, account: string): string {
+  return createHash('sha256').update(`${provider}:${account}`).digest('hex').slice(0, 16)
+}
+
+export function usageObservationsKept(): UsageObservation[] {
+  try {
+    const path = storePath()
+    if (lstatSync(path).size > MAX_CACHE_BYTES) return []
+    const stored = JSON.parse(readFileSync(path, 'utf8')) as Partial<HistoryStore>
+    return stored.revision === REVISION && Array.isArray(stored.observations) ? stored.observations.filter(isObservation) : []
+  } catch (error) {
+    passedOver(error)
+    return []
+  }
+}
+
 function readStore(): HistoryStore {
   try {
     const path = storePath()
@@ -80,8 +100,7 @@ function readStore(): HistoryStore {
         && keysOf(emptyTotals()).every(key => typeof row[key] === 'number' && Number.isFinite(row[key]) && row[key] >= 0))) continue
       files[name] = file
     }
-    const observations = stored.observations.filter(row => row && typeof row.hour === 'string' && Number.isFinite(Date.parse(row.hour)) && typeof row.provider === 'string' && typeof row.account === 'string' && typeof row.window === 'string' && Number.isFinite(row.observedAtMs))
-    return boundUsageHistory({ revision: REVISION, files, observations })
+    return boundUsageHistory({ revision: REVISION, files, observations: stored.observations.filter(isObservation) })
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code
     if (code === 'ENOENT' || error instanceof SyntaxError) return emptyStore()
@@ -122,7 +141,7 @@ export async function recordUsageObservations(provider: string, account: string,
 }>): Promise<boolean> {
   const rows = windows.filter(window => window.observedAtMs !== undefined && Number.isFinite(window.observedAtMs)).map(window => ({
     hour: hourOf(window.observedAtMs!), provider,
-    account: createHash('sha256').update(`${provider}:${account}`).digest('hex').slice(0, 16),
+    account: usageObservationAccountOf(provider, account),
     window: window.key, state: window.state, observedAtMs: window.observedAtMs!,
     ...(window.usedPct === undefined ? {} : { usedPct: window.usedPct }),
     ...(window.resetsAtMs === undefined ? {} : { resetsAtMs: window.resetsAtMs }),

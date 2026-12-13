@@ -159,6 +159,9 @@ let accountNameOverrideForTest: (() => string) | null = null
 function resolveOwner(): string {
   return ownerOverrideForTest !== null ? ownerOverrideForTest() : currentAnthropicOwner()
 }
+export function anthropicUsageOwner(): string {
+  return resolveOwner()
+}
 function currentAnthropicAccountName(): string {
   if (!accountIdentityShown()) return 'the signed-in account'
   if (accountNameOverrideForTest !== null) return accountNameOverrideForTest()

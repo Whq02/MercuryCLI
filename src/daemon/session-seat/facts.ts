@@ -53,6 +53,13 @@ function queueReadinessFacts(seat: Pick<SeatState, 'lastAnswer'>): { queueReady:
   return { queueReady: seat.lastAnswer !== null }
 }
 
+const publishedHeard = new Set<() => void>()
+
+export function onSeatFactsPublished(heard: () => void): () => void {
+  publishedHeard.add(heard)
+  return () => void publishedHeard.delete(heard)
+}
+
 export function publishSeatFacts(short: string, dir?: string, roster?: SeatRosterPort): void {
   const rec = liveRecordByShort(short, dir)
   if (!rec) return
@@ -94,6 +101,7 @@ export function publishSeatFacts(short: string, dir?: string, roster?: SeatRoste
   } catch (e) {
     logForDebugging(`[daemon] session facts publish failed for ${short}: ${e}`)
   }
+  for (const heard of publishedHeard) heard()
 }
 
 export function requestSessionFacts(

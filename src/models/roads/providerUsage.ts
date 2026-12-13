@@ -565,6 +565,12 @@ export interface UsageRefreshIo {
   reason?: 'open' | 'operator' | 'sign-in'
 }
 
+export function usageObservationAccount(provider: ProviderFamilyId, sourceKind: ActiveSourceUsage['sourceKind']): string {
+  const account = provider === 'anthropic' || provider === 'openai' ? activeWalletEntry(provider)?.id : engineIdentityLive(provider)
+  const envIdentity = credentialFingerprint(PROVIDER_CREDENTIAL_ENV_VARS[provider].map(name => hostEnv()[name] ?? '').join('\0'))
+  return `${sourceKind}:${account ?? 'unidentified'}:${readSignInRecord(provider)?.at ?? 'untimed'}:${envIdentity}`
+}
+
 export async function refreshProviderUsage(provider: ProviderFamilyId, io?: UsageRefreshIo): Promise<void> {
   try {
     switch (provider) {
@@ -678,10 +684,7 @@ export async function refreshProviderUsage(provider: ProviderFamilyId, io?: Usag
   } finally {
     try {
       const view = usageForProvider(provider)
-      const account = provider === 'anthropic' || provider === 'openai' ? activeWalletEntry(provider)?.id : engineIdentityLive(provider)
-      const envIdentity = credentialFingerprint(PROVIDER_CREDENTIAL_ENV_VARS[provider].map(name => hostEnv()[name] ?? '').join('\0'))
-      const key = `${view.sourceKind}:${account ?? 'unidentified'}:${readSignInRecord(provider)?.at ?? 'untimed'}:${envIdentity}`
-      await recordUsageObservations(provider, key, [...view.windows, ...view.pools])
+      await recordUsageObservations(provider, usageObservationAccount(provider, view.sourceKind), [...view.windows, ...view.pools])
     } catch (error) {
       passedOver(error)
     }
