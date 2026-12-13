@@ -329,6 +329,7 @@ async function above(table: Map<number, ProcessRow>, pid: number): Promise<reado
 }
 
 export async function hostRefusal(host: PeerProcess): Promise<string | null> {
+  if (process.platform === 'win32') return null
   const table = await processTable()
   if (table === null) return 'the system’s list of processes could not be read'
   const row = table.get(host.pid)

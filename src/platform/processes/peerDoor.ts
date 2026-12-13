@@ -7,7 +7,9 @@ import { loadNativePack } from '../native/loader.js'
 import { peerRoad, readPeerProcess, type PeerRead } from './peerProcess.js'
 
 export type PeerDoor = { readonly open: () => Promise<void>; readonly shut: () => Promise<void> }
+export type PeerKnock = { readonly destroy: () => void }
 type Taken = (sock: net.Socket, peer: PeerRead) => void
+type Unanswered = (error: Error) => void
 
 function socketDoor(path: string, taken: Taken): PeerDoor {
   const server = net.createServer(sock => taken(sock, readPeerProcess(sock)))
@@ -41,6 +43,11 @@ function socketOf(fd: number): net.Socket | null {
   return null
 }
 
+function otherEndOf(name: string, peer: bindings.tty.PipePeer): PeerRead {
+  if (peer.pid !== undefined && peer.createdMs !== undefined) return { pid: peer.pid, startedAtMs: peer.createdMs }
+  return { unread: `the pipe ${name} did not name the process on its other end${peer.reason === undefined ? '' : ` (${peer.reason})`}` }
+}
+
 function pipeDoor(name: string, taken: Taken): PeerDoor {
   const taking = new Set<net.Socket>()
   let opening = 0
@@ -61,7 +68,7 @@ function pipeDoor(name: string, taken: Taken): PeerDoor {
     }
     taking.add(sock)
     sock.once('close', () => taking.delete(sock))
-    taken(sock, peer.pid === undefined || peer.createdMs === undefined ? { unread: `the pipe ${name} did not name the process that connected` } : { pid: peer.pid, startedAtMs: peer.createdMs })
+    taken(sock, otherEndOf(name, peer))
   }
   return {
     open: async () => {
@@ -85,4 +92,45 @@ function pipeDoor(name: string, taken: Taken): PeerDoor {
 
 export function peerDoor(path: string, taken: Taken): PeerDoor {
   return peerRoad() === 'pipe' ? pipeDoor(path, taken) : socketDoor(path, taken)
+}
+
+function socketKnock(path: string, otherEnd: (sock: net.Socket) => PeerRead, taken: Taken, unanswered: Unanswered): PeerKnock {
+  const sock = net.connect(path)
+  sock.once('error', unanswered)
+  sock.once('connect', () => {
+    sock.removeListener('error', unanswered)
+    taken(sock, otherEnd(sock))
+  })
+  return sock
+}
+
+function pipeKnock(name: string, waitMs: number, taken: Taken, unanswered: Unanswered): PeerKnock {
+  const load = loadNativePack('tty')
+  if (load.state !== 'ok') return socketKnock(name, () => ({ unread: `the pipe ${name} is opened by Mercury's native pack, which could not be loaded: ${load.note}` }), taken, unanswered)
+  let left = false
+  let made: net.Socket | undefined
+  const unopened = load.addon.pipeConnect(name, waitMs, peer => {
+    const sock = peer.fd === undefined ? null : socketOf(peer.fd)
+    if (left) {
+      sock?.destroy()
+      return
+    }
+    if (sock === null) {
+      unanswered(new Error(`the pipe ${name} took no connection: ${peer.fd === undefined ? (peer.reason ?? 'no reason given') : 'it could not be handed to Node'}`))
+      return
+    }
+    made = sock
+    taken(sock, otherEndOf(name, peer))
+  })
+  if (unopened !== null) return socketKnock(name, () => ({ unread: `the pipe ${name} was not opened by Mercury's native pack: ${unopened}` }), taken, unanswered)
+  return {
+    destroy: () => {
+      left = true
+      made?.destroy()
+    },
+  }
+}
+
+export function peerKnock(path: string, waitMs: number, taken: Taken, unanswered: Unanswered): PeerKnock {
+  return peerRoad() === 'pipe' ? pipeKnock(path, waitMs, taken, unanswered) : socketKnock(path, readPeerProcess, taken, unanswered)
 }

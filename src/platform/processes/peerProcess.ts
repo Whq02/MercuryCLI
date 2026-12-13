@@ -34,7 +34,6 @@ export function peerReadingFault(): { status: 'ok' | 'fail'; words: string } {
 }
 
 export function readPeerProcess(sock: net.Socket): PeerRead {
-  if (peerRoad() === 'pipe') return { unread: 'on Windows a connection Node took itself does not name the process on its other end' }
   const read = peerReader()
   if (typeof read === 'string') return { unread: read }
   const fd = (sock as unknown as { _handle?: { fd?: unknown } })._handle?.fd

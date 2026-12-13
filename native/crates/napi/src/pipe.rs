@@ -30,6 +30,11 @@ pub fn pipe_close(server: u32) -> Option<String> {
     imp::close(server).err()
 }
 
+#[export(namespace = "tty")]
+pub fn pipe_connect(name: String, wait_ms: u32, #[napi(ts_arg_type = "(peer: tty.PipePeer) => void")] on_peer: OnPeer) -> Option<String> {
+    imp::knock(name, wait_ms, on_peer).err()
+}
+
 #[cfg(windows)]
 mod imp {
     use super::{OnPeer, PipePeer};
@@ -48,6 +53,14 @@ mod imp {
     const PIPE_REJECT_REMOTE_CLIENTS: u32 = 0x0000_0008;
     const PIPE_UNLIMITED_INSTANCES: u32 = 255;
     const PIPE_BUFFER: u32 = 65536;
+    const LOCAL_PIPES: &str = r"\\.\pipe\";
+    const GENERIC_READ: u32 = 0x8000_0000;
+    const GENERIC_WRITE: u32 = 0x4000_0000;
+    const OPEN_EXISTING: u32 = 3;
+    const SECURITY_SQOS_PRESENT: u32 = 0x0010_0000;
+    const SECURITY_IDENTIFICATION: u32 = 0x0001_0000;
+    const NMPWAIT_WAIT_FOREVER: u32 = 0xFFFF_FFFF;
+    const ERROR_PIPE_BUSY: u32 = 231;
     const ERROR_IO_PENDING: u32 = 997;
     const ERROR_PIPE_CONNECTED: u32 = 535;
     const WAIT_OBJECT_0: u32 = 0;
@@ -92,6 +105,10 @@ mod imp {
         fn CreateNamedPipeW(name: *const u16, open_mode: u32, pipe_mode: u32, instances: u32, out_size: u32, in_size: u32, timeout: u32, attributes: *mut SecurityAttributes) -> Handle;
         fn ConnectNamedPipe(pipe: Handle, overlapped: *mut Overlapped) -> i32;
         fn GetNamedPipeClientProcessId(pipe: Handle, pid: *mut u32) -> i32;
+        fn GetNamedPipeServerProcessId(pipe: Handle, pid: *mut u32) -> i32;
+        fn CreateFileW(name: *const u16, access: u32, share: u32, attributes: *mut SecurityAttributes, disposition: u32, flags: u32, template: Handle) -> Handle;
+        fn WaitNamedPipeW(name: *const u16, timeout: u32) -> i32;
+        fn GetTickCount64() -> u64;
         fn GetOverlappedResult(file: Handle, overlapped: *mut Overlapped, transferred: *mut u32, wait: i32) -> i32;
         fn CancelIoEx(file: Handle, overlapped: *mut Overlapped) -> i32;
         fn CreateEventW(attributes: *mut SecurityAttributes, manual_reset: i32, initial: i32, name: *const u16) -> Handle;
@@ -132,9 +149,9 @@ mod imp {
         format!("{what} failed: {}", std::io::Error::from_raw_os_error(unsafe { GetLastError() } as i32))
     }
 
-    fn own_sid() -> Result<String, String> {
+    fn sid_of(process: Handle) -> Result<String, String> {
         let mut token: Handle = std::ptr::null_mut();
-        if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) } == 0 {
+        if unsafe { OpenProcessToken(process, TOKEN_QUERY, &mut token) } == 0 {
             return Err(failed("OpenProcessToken"));
         }
         let mut length = 0u32;
@@ -152,6 +169,10 @@ mod imp {
         let sid = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(text, length) });
         unsafe { LocalFree(text.cast()) };
         Ok(sid)
+    }
+
+    fn own_sid() -> Result<String, String> {
+        sid_of(unsafe { GetCurrentProcess() })
     }
 
     fn owner_only() -> Result<usize, String> {
@@ -182,34 +203,90 @@ mod imp {
         PipePeer { fd: None, pid, created_ms: None, reason: Some(reason) }
     }
 
+    struct Process(Handle);
+
+    impl Drop for Process {
+        fn drop(&mut self) {
+            unsafe { CloseHandle(self.0) };
+        }
+    }
+
+    fn living(pid: u32, connected: FileTime) -> Result<(Process, FileTime), String> {
+        let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+        if process.is_null() {
+            return Err(failed(&format!("OpenProcess({pid})")));
+        }
+        let process = Process(process);
+        let (mut created, mut exited, mut kernel, mut user) = (FileTime::default(), FileTime::default(), FileTime::default(), FileTime::default());
+        let mut code = 0u32;
+        if unsafe { GetProcessTimes(process.0, &mut created, &mut exited, &mut kernel, &mut user) } == 0 || unsafe { GetExitCodeProcess(process.0, &mut code) } == 0 {
+            return Err(failed(&format!("reading process {pid}")));
+        }
+        if code != STILL_ACTIVE {
+            return Err(format!("process {pid} ended before its connection was read"));
+        }
+        if created.ticks() > connected.ticks() {
+            return Err(format!("process {pid} began after the connection was made, so it is not the process on its other end"));
+        }
+        Ok((process, created))
+    }
+
+    fn handed(pipe: Handle, pid: Option<u32>, named: Result<FileTime, String>, open_fd: OpenOsfhandle) -> PipePeer {
+        let fd = unsafe { open_fd(pipe) };
+        if fd < 0 {
+            return refused(pipe, pid, "uv_open_osfhandle gave no descriptor".to_string());
+        }
+        match named {
+            Ok(created) => PipePeer { fd: Some(fd), pid, created_ms: Some(created.ticks().saturating_sub(FILETIME_AT_UNIX_EPOCH) as f64 / 10_000.0), reason: None },
+            Err(reason) => PipePeer { fd: Some(fd), pid, created_ms: None, reason: Some(reason) },
+        }
+    }
+
     fn peer(pipe: Handle, connected: FileTime, open_fd: OpenOsfhandle) -> PipePeer {
         let mut pid = 0u32;
         if unsafe { GetNamedPipeClientProcessId(pipe, &mut pid) } == 0 {
             return refused(pipe, None, failed("GetNamedPipeClientProcessId"));
         }
-        let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
-        if process.is_null() {
-            return refused(pipe, Some(pid), failed(&format!("OpenProcess({pid})")));
+        match living(pid, connected) {
+            Ok((_, created)) => handed(pipe, Some(pid), Ok(created), open_fd),
+            Err(reason) => refused(pipe, Some(pid), reason),
         }
-        let (mut created, mut exited, mut kernel, mut user) = (FileTime::default(), FileTime::default(), FileTime::default(), FileTime::default());
-        let mut code = 0u32;
-        let timed = unsafe { GetProcessTimes(process, &mut created, &mut exited, &mut kernel, &mut user) } != 0;
-        let coded = unsafe { GetExitCodeProcess(process, &mut code) } != 0;
-        unsafe { CloseHandle(process) };
-        if !timed || !coded {
-            return refused(pipe, Some(pid), failed(&format!("reading process {pid}")));
+    }
+
+    fn opened(name: &str, wait_ms: u32) -> Result<Handle, String> {
+        if !name.starts_with(LOCAL_PIPES) {
+            return Err(format!("{name} names no pipe of this machine"));
         }
-        if code != STILL_ACTIVE {
-            return refused(pipe, Some(pid), format!("process {pid} ended before its connection was read"));
+        let name = wide(name);
+        let until = unsafe { GetTickCount64() }.saturating_add(u64::from(wait_ms));
+        loop {
+            let pipe = unsafe { CreateFileW(name.as_ptr(), GENERIC_READ | GENERIC_WRITE, 0, std::ptr::null_mut(), OPEN_EXISTING, FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, std::ptr::null_mut()) };
+            if pipe != INVALID_HANDLE {
+                return Ok(pipe);
+            }
+            if unsafe { GetLastError() } != ERROR_PIPE_BUSY {
+                return Err(failed("CreateFileW"));
+            }
+            let left = until.saturating_sub(unsafe { GetTickCount64() }).min(u64::from(NMPWAIT_WAIT_FOREVER - 1)) as u32;
+            if left == 0 {
+                return Err(format!("every instance of the pipe stayed busy for {wait_ms} ms"));
+            }
+            if unsafe { WaitNamedPipeW(name.as_ptr(), left) } == 0 {
+                return Err(failed("WaitNamedPipeW"));
+            }
         }
-        if created.ticks() > connected.ticks() {
-            return refused(pipe, Some(pid), format!("process {pid} began after the connection was made, so it is not the process that made it"));
+    }
+
+    fn server(pipe: Handle, connected: FileTime, open_fd: OpenOsfhandle) -> PipePeer {
+        let mut pid = 0u32;
+        if unsafe { GetNamedPipeServerProcessId(pipe, &mut pid) } == 0 {
+            return handed(pipe, None, Err(failed("GetNamedPipeServerProcessId")), open_fd);
         }
-        let fd = unsafe { open_fd(pipe) };
-        if fd < 0 {
-            return refused(pipe, Some(pid), "uv_open_osfhandle gave no descriptor".to_string());
-        }
-        PipePeer { fd: Some(fd), pid: Some(pid), created_ms: Some(created.ticks().saturating_sub(FILETIME_AT_UNIX_EPOCH) as f64 / 10_000.0), reason: None }
+        let named = living(pid, connected).and_then(|(process, created)| {
+            let user = sid_of(process.0).map_err(|reason| format!("the user process {pid} runs as could not be read: {reason}"))?;
+            if user == own_sid()? { Ok(created) } else { Err(format!("process {pid} runs as another user")) }
+        });
+        handed(pipe, Some(pid), named, open_fd)
     }
 
     enum Connect {
@@ -273,12 +350,28 @@ mod imp {
         }
     }
 
-    pub fn serve(name: &str, on_peer: OnPeer) -> Result<u32, String> {
+    fn hand_to_host() -> Result<OpenOsfhandle, String> {
         let open_fd = unsafe { GetProcAddress(GetModuleHandleW(std::ptr::null()), c"uv_open_osfhandle".as_ptr().cast()) };
         if open_fd.is_null() {
             return Err("this host offers no uv_open_osfhandle to hand a pipe to".to_string());
         }
-        let open_fd: OpenOsfhandle = unsafe { std::mem::transmute::<*mut c_void, OpenOsfhandle>(open_fd) };
+        Ok(unsafe { std::mem::transmute::<*mut c_void, OpenOsfhandle>(open_fd) })
+    }
+
+    pub fn knock(name: String, wait_ms: u32, on_peer: OnPeer) -> Result<(), String> {
+        let open_fd = hand_to_host()?;
+        let open = move || {
+            let peer = match opened(&name, wait_ms) {
+                Ok(pipe) => server(pipe, now(), open_fd),
+                Err(reason) => PipePeer { fd: None, pid: None, created_ms: None, reason: Some(reason) },
+            };
+            on_peer.call(peer, ThreadsafeFunctionCallMode::NonBlocking);
+        };
+        std::thread::Builder::new().spawn(open).map(drop).map_err(|error| format!("the thread that opens the pipe did not start: {error}"))
+    }
+
+    pub fn serve(name: &str, on_peer: OnPeer) -> Result<u32, String> {
+        let open_fd = hand_to_host()?;
         let descriptor = owner_only()?;
         let name = wide(name);
         let first = match instance(&name, descriptor, true) {
@@ -327,6 +420,10 @@ mod imp {
     }
 
     pub fn close(_server: u32) -> Result<(), String> {
+        Err(UNSUPPORTED.to_string())
+    }
+
+    pub fn knock(_name: String, _wait_ms: u32, _on_peer: OnPeer) -> Result<(), String> {
         Err(UNSUPPORTED.to_string())
     }
 }
