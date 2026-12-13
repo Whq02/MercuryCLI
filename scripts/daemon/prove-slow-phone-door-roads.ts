@@ -218,7 +218,22 @@ const read = options => new Promise(done => {
   const listedPhones = ((await verb(1, { op: 'phone-door', do: 'act', name: 'phones', params: {} })).result as { phones?: Array<{ name: string; by: string }> } | undefined)?.phones ?? []
   check('the operator’s list holds the one phone, by its Tailscale name', listedPhones.length === 1 && listedPhones[0]!.name === 'phone-one' && listedPhones[0]!.by === 'tailscale', j(listedPhones))
 
-  console.log('§4 a chat through the door, and what each act is answered')
+  console.log('§4 what the door serves at a path')
+  const phonesFile = join(first, 'phone-door', 'away', 'phones.json')
+  const at = (path: string): Promise<Answered> => answered(fetch(local() + path, { keepalive: false, headers: { Connection: 'close' } }))
+  tailscale.present('none')
+  const page = await at('/install.html')
+  const climbs = ['/..%2Faway%2Fphones.json', '/..%5Caway%5Cphones.json', `/${encodeURIComponent(phonesFile)}`, '/NUL', '/CON.html']
+  const climbed: Answered[] = []
+  for (const path of climbs) climbed.push(await at(path))
+  tailscale.present('one')
+  check(
+    'the set-up page is served at the local address, and no path leaves the app’s folder for the file that holds the paired phones: not with .., not with the other slash, not as a whole path, nor is a device’s name a file of the app',
+    existsSync(phonesFile) && page.status === 200 && page.body.includes('setup') && climbed.every(answer => answer.status === 404 && !answer.body.includes('pocket-phone')),
+    j({ kept: existsSync(phonesFile), page, climbed: climbed.map((answer, index) => ({ path: climbs[index], ...answer, body: answer.body.slice(0, 160) })) }),
+  )
+
+  console.log('§5 a chat through the door, and what each act is answered')
   const glass = pocket('life-1')
   const chatOne = await chatIn(glass, 1, sessionOne)
   if (chatOne !== undefined) glass.say({ kind: 'watch', chat: chatOne.id, after: 0 })
@@ -243,7 +258,7 @@ const read = options => new Promise(done => {
   const heardBegun = (await told(glass, ANSWER_BEGUN)) !== undefined
   check('a chat begun from the phone in a folder that holds one already is answered with the chat it became, the list holds it, and its reply is read', firstThere.ok === true && folder !== undefined && begunChat !== undefined && begunChat !== chatThere?.id && begunListed && heardBegun, j({ firstThere: firstThere.ok, folder: folder?.id, startReceipt, begunListed, heardBegun, log: glass.entries().filter(frame => frame.chat === begunChat).map(frame => (frame.entry.is === 'row' ? `${frame.n} row ${frame.entry.row.type}${frame.entry.row.type === 'text' ? ` ${frame.entry.row.text}` : ''}` : `${frame.n} ${frame.entry.is}`)) }))
 
-  console.log('§5 a second profile behind the same door')
+  console.log('§6 a second profile behind the same door')
   await start(2)
   const begunTwo = await line(2, SAY_OK)
   const sessionTwo = begunTwo.sessionId ?? ''
@@ -261,7 +276,7 @@ const read = options => new Promise(done => {
   const typedInTwo = typed(2, '')
   check('/phone typed in a window of profile 2 says where the one door stands', typedInTwo.startsWith(`The phone’s door is on: Tailscale publishes ${tailscale.address}`) && typedInTwo.includes('Paired: phone-one'), typedInTwo)
 
-  console.log('§6 the daemon that keeps the door ends, and the phone comes back')
+  console.log('§7 the daemon that keeps the door ends, and the phone comes back')
   const headBefore = glass.entries().filter(frame => frame.chat === chatTwo?.id).reduce((most, frame) => Math.max(most, frame.n), 0)
   const publishedBefore = tailscale.asked().filter(call => call.startsWith('serve --bg')).length
   const before = pidOf(1)
@@ -293,7 +308,7 @@ const read = options => new Promise(done => {
     j(sayToTheStopped),
   )
 
-  console.log('§7 the door is turned off')
+  console.log('§8 the door is turned off')
   const closed = await door(2, 'close')
   check(
     'the keeper closes the door, takes its private address down, and the record says off: nothing listens, and the phone’s connection is ended',
@@ -301,7 +316,7 @@ const read = options => new Promise(done => {
     j({ closed, kept: kept(), asked: tailscale.asked() }),
   )
 
-  console.log('§8 another program on the door’s port')
+  console.log('§9 another program on the door’s port')
   const stranger = net.createServer(socket => socket.destroy())
   strangers.push(stranger)
   await new Promise<void>(listening => stranger.listen(port, '127.0.0.1', () => listening()))
