@@ -7,14 +7,14 @@ argument-hint: "[target]"
 
 Review uncommitted local changes (staged, unstaged, untracked) when present; otherwise review the current branch against its base (user or PR base, else a different `main`/`master`, else `git show HEAD` — never a feature's own tracking upstream). State the chosen scope. Leave repository files, git refs, and the index untouched unless authorized.
 
-Prioritize deterministic checks and architectural boundaries first, real runtime verification second, and prose judgment last — skip linter-owned style and reject comment-justified hacks. Every finder and verifier runs in the foreground straight to the lead, identically whether the swarm is on or off.
+Prioritize deterministic checks and architectural boundaries first, real runtime verification second, and prose judgment last — skip linter-owned style and reject comment-justified hacks. Every finder and verifier reports directly to the lead in the foreground, whether Crew chat messages are shown or hidden.
 
 ## 1. Scope, identity, and mechanical baseline
 
 - Leading effort (`low`, `medium`, `high`, `xhigh`, `max`) sets `<effort>`. Read `mercury://seat` via `Inspect` (`ref: "mercury://seat"`) for unspecified model/effort, honoring operator choices; on every `Crewmate` launch pass `model: "<worker_model>"` and `effort: "<effort>"` (omission uses configured defaults, not parent; if unset, omit and disclose; if unsupported by schema, review directly rather than lowering).
 - Remaining text is `<target>`: PR (`#123`, `123`, URL), SHA, `A..B`/`A...B`, branch, paths, or focus/exclusions (carry user instructions verbatim into every brief).
 - Inspect repo state with `Git` (`op: "status"`, `op: "diff"`, `op: "show"`, `op: "mergebase"`, or `op: "reviewContext"`/`op: "prDiff"` for PRs), commit/PR intent, and nearby `MERCURY.md`, `AGENTS.md`, or `REVIEW.md`.
-- When reviewing the current checkout, run available deterministic checks first without mutating files: `LspRead` (`diagnostics`, `findReferences`, `incomingCalls`), repo typecheck/lint/boundary gates, and targeted `Test`, `Journey`, or `Browser` checks where runtime or UI behavior is in scope. When reviewing a past commit, different branch, or PR whose head differs from the working tree, defer checks to the frozen worktree so you never check the wrong tree. Record exact commands and outcomes; mechanical failures outrank prose debate.
+- When reviewing the current checkout, run available deterministic checks first without mutating files: `LspRead` (`impact` on the changed paths for callers, dependent packages and suggested tests; `diagnostics`, `findReferences`, `incomingCalls`), repo typecheck/lint/boundary gates, and targeted `Test`, `Journey`, or `Browser` checks where runtime or UI behavior is in scope. When reviewing a past commit, different branch, or PR whose head differs from the working tree, defer checks to the frozen worktree so you never check the wrong tree. Record exact commands and outcomes; distinguish skipped or unmatched tests from passes. Mechanical failures outrank prose debate.
 
 ## 2. Target capture and execution road
 
