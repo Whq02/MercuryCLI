@@ -383,21 +383,17 @@ try {
   )
   const fourKeeps = keeperOf() === 4
   const publishedOn = published()
-  listed([2])
+  listed([2, 5])
+  const askedAt = Date.now()
   const stillOn = typed(1, '')
+  const givenUp = await untilAsync(async () => [1, 2].includes(keeperOf() ?? 0) && (await listens(port)), WAIT_MS, 5)
+  const gaveUpMs = Date.now() - askedAt
   check(
-    'the door stays open on profile 4’s daemon after profile 4 is taken off the list: the phone gets in, and /phone in profile 1 says the door is on',
-    onInFour.startsWith('Your phone can reach Mercury now') && fourKeeps && (await viaServe()).status === 200 && stillOn.startsWith('The phone’s door is on'),
-    JSON.stringify({ onInFour, kept: kept(), stillOn }),
+    `once profile 4, whose daemon keeps the door, is taken off the list, that daemon lives on and gives the door up, and a daemon of a listed profile takes it (profile ${keeperOf()}’s, ${gaveUpMs} ms after a window next asked): the paired phone gets in with no code, nothing is published again, and /phone in profile 1 says the door is on`,
+    onInFour.startsWith('Your phone can reach Mercury now') && fourKeeps && givenUp && alive(pidOf(4)) && (await viaServe()).status === 200 && published() === publishedOn && stillOn.startsWith('The phone’s door is on'),
+    JSON.stringify({ onInFour, kept: kept(), stillOn, gaveUpMs, asked: tailscale.asked() }),
   )
-  const endedAt = Date.now()
   await stop(4)
-  const afterFour = await untilAsync(async () => keeperOf() !== undefined && (await listens(port)), WAIT_MS, 5)
-  check(
-    'when that daemon ends, a daemon of the listed profiles that stood by takes the door, the paired phone gets in with no code, and nothing is published again',
-    afterFour && [1, 2].includes(keeperOf() ?? 0) && (await viaServe()).status === 200 && published() === publishedOn,
-    JSON.stringify({ kept: kept(), tookMs: Date.now() - endedAt, asked: tailscale.asked() }),
-  )
 
   console.log('§7 /phone on, typed in a profile whose settings name no phone app or port')
   const publishedBefore = published()
@@ -1077,6 +1073,40 @@ try {
     'no chat’s words are kept in the family’s folder: none of the lines said or answered in this proof is in any file there',
     holding.length === 0,
     JSON.stringify(holding.map(file => file.slice(first.length))),
+  )
+
+  console.log('§22 a profile that is not on the family’s list of profiles')
+  for (const id of [...daemons.keys()]) await stop(id)
+  await untilAsync(async () => !(await listens(port)), WAIT_MS, 25)
+  const listBefore22 = readFileSync(join(first, 'profiles.json'), 'utf8')
+  await start(5)
+  await new Promise(resolve => setTimeout(resolve, 4000))
+  const fiveOpened = await listens(port)
+  const fiveSays = typed(5, '')
+  await start(2)
+  const twoKeeps = await untilAsync(async () => keeperOf() === 2 && (await listens(port)), WAIT_MS, 25)
+  const watching22 = phoneOf(familyCookie, 'pocket-phone', 'twenty-two')
+  await untilAsync(async () => latest(watching22) !== undefined, WAIT_MS, 25)
+  const fiveListed = (latest(watching22)?.profiles ?? []).some(profile => profile.id === '5')
+  const chatOfTwo = deskOf(latest(watching22), 2)?.id
+  writeFileSync(join(first, 'profiles.json'), '{ "profiles": [')
+  await new Promise(resolve => setTimeout(resolve, 11_000))
+  const keptThroughUnreadable = keeperOf() === 2 && (await listens(port))
+  await start(1)
+  writeFileSync(join(first, 'profiles.json'), JSON.stringify({ profiles: [{ id: 4, name: 'Home' }] }))
+  const movedOn = await untilAsync(async () => keeperOf() === 1 && (await listens(port)), WAIT_MS, 25)
+  const after22 = phoneOf(familyCookie, 'pocket-phone', 'twenty-two-after')
+  const gotIn = await untilAsync(async () => latest(after22) !== undefined, WAIT_MS, 25)
+  const twoGone = !(latest(after22)?.profiles ?? []).some(profile => profile.id === '2')
+  const staleOp = `op-${randomUUID()}`
+  if (chatOfTwo !== undefined) after22.say({ kind: 'say', op: staleOp, chat: chatOfTwo, prompt: { type: 'prompt', id: randomUUID(), content: 'A line for a profile that left.', sent_at: new Date().toISOString() } })
+  const staleRefused = await untilAsync(async () => after22.frames.some(frame => frame.kind === 'receipt' && frame.op === staleOp && frame.receipt.to === 'refused' && frame.receipt.why === 'no_such_chat'), WAIT_MS, 25)
+  const reachedNobody = [1, 2, 4].every(id => !transcriptOf(id).includes('A line for a profile that left.'))
+  writeFileSync(join(first, 'profiles.json'), listBefore22)
+  check(
+    'a daemon of a profile not on the family’s list never opens the door, and its window says in one sentence whose door it is; a daemon of a listed profile opens it and lists no profile that is off the list; a list that cannot be read changes nothing, the keeper keeps; a keeper taken off the list while a phone is in gives the door up to a daemon of a listed profile, the paired phone gets in again with no code, the removed profile and its chats are listed no more, and a line a phone still sends to one of its chats is refused and reaches no session',
+    !fiveOpened && fiveSays === 'This profile is no longer on the list of profiles, so the phone’s door is not its to open: it is the door of profile 1, profile 2 (Work), profile 3 (Broken) and profile 4 (Home), and /phone off typed here still turns it off.' && twoKeeps && !fiveListed && keptThroughUnreadable && movedOn && gotIn && twoGone && chatOfTwo !== undefined && staleRefused && reachedNobody,
+    JSON.stringify({ fiveOpened, fiveSays, twoKeeps, fiveListed, keptThroughUnreadable, movedOn, gotIn, twoGone, chatOfTwo, staleRefused, reachedNobody, keeper: keeperOf() }),
   )
 } finally {
   hangUpEveryPhone()

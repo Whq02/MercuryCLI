@@ -3,7 +3,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSy
 import { join } from 'node:path'
 import { isENOENT } from '../../platform/errors/errors.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
-import { firstProfileHome } from '../../platform/profiles/profiles.js'
+import { familyHomes, firstProfileHome } from '../../platform/profiles/profiles.js'
 import { publishAtomicSync } from '../../platform/substrate/fileStore.js'
 import { acquirePidLockWithRetry, PidLockBusyError } from '../../platform/substrate/pidLock.js'
 
@@ -50,6 +50,17 @@ export async function underFamilyDoorLock<T>(folder: string, run: (held: HeldDoo
   } finally {
     await held.release()
   }
+}
+
+export function familyWithoutThisHome(): readonly { readonly id: number; readonly name: string }[] | null {
+  const homes = familyHomes()
+  return homes.some(home => home.offTheList) ? homes.filter(home => !home.offTheList).sort((one, other) => one.id - other.id) : null
+}
+
+export function notOnTheListWords(members: readonly { readonly id: number; readonly name: string }[]): string {
+  const named = members.map(row => (row.name === `Profile ${row.id}` ? `profile ${row.id}` : `profile ${row.id} (${row.name})`))
+  const whose = named.length < 2 ? named.join('') : `${named.slice(0, -1).join(', ')} and ${named.at(-1)}`
+  return `This profile is no longer on the list of profiles, so the phone’s door is not its to open: it is the door of ${whose}, and /phone off typed here still turns it off.`
 }
 
 export function agreedOn(folder: string): boolean {

@@ -31,7 +31,7 @@ import { type PortKeeper, stillOpenWords, whoKeepsThePort } from '../phone-door/
 import { loginsOf } from '../phone-door/logins.ts'
 import { otherEndIsNamedHere, STAYS_CLOSED_HERE } from '../phone-door/otherEnd.ts'
 import { doorPortOf, listensAt, phoneSettings } from '../phone-door/place.ts'
-import { type DoorHost, type DoorRecord, doorRecordPath, familyDoorFolder, familyDoorLock, familyRevs, type HeldDoorLock, OPENING_ELSEWHERE, readDoorRecord, recoverApp, servedAppIn, takeApp, underFamilyDoorLock, writeDoorRecord } from '../phone-door/record.ts'
+import { type DoorHost, type DoorRecord, doorRecordPath, familyDoorFolder, familyDoorLock, familyRevs, familyWithoutThisHome, type HeldDoorLock, notOnTheListWords, OPENING_ELSEWHERE, readDoorRecord, recoverApp, servedAppIn, takeApp, underFamilyDoorLock, writeDoorRecord } from '../phone-door/record.ts'
 import type { ChatName, DoorEnd, PhoneLine, PhoneStart, ServedProfile } from '../phone-door/seam.ts'
 import { aimedAt, inTurns } from '../phone-door/turns.ts'
 import { thePhoneLetGo, type PhoneLetGo, type Stopped } from './owner.js'
@@ -99,6 +99,7 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
   const calls = inTurns(daemonControlRpc, DOOR_CALLS_AT_ONCE)
   const served = (): readonly ServedProfile[] =>
     familyHomes()
+      .filter(member => member.offTheList !== true)
       .map(({ id, home, name }): ServedProfile =>
         id === own ? { id, name, home, daemonDir: daemonDir(), own: true, rpc: calls } : { id, name, home, daemonDir: join(home, 'daemon'), own: false, rpc: aimedAt(calls, join(home, 'daemon')) },
       )
@@ -459,6 +460,14 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
       for (const sentence of await stop('daemon-leaves')) say(sentence)
       return
     }
+    if (familyWithoutThisHome() !== null) {
+      triesUntil = 0
+      stopStandingBy()
+      if (door === null) return
+      say('this profile is no longer on the family’s list of profiles, so this daemon gives the phone’s door up to a daemon of a profile on it')
+      for (const sentence of await stop('daemon-leaves')) say(sentence)
+      return
+    }
     if (door !== null) {
       if (!saysOff()) return knownRecord()?.host?.pid === process.pid ? undefined : namesItselfAgain()
       say('the family’s door record says the phone’s door is off, so this daemon closes it')
@@ -549,6 +558,8 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
   const open = async (agreed: boolean, app: string | undefined, port: number | undefined): Promise<PhoneDoorAnswer> => {
     if (!otherEndIsNamedHere()) return { refused: STAYS_CLOSED_HERE }
     if (!servesThePlane()) return { refused: NOT_THE_PLANE }
+    const members = familyWithoutThisHome()
+    if (members !== null) return { refused: notOnTheListWords(members) }
     let lock: HeldDoorLock | null
     try {
       lock = await familyDoorLock(folder)

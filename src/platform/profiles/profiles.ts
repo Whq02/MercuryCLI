@@ -126,15 +126,23 @@ export function currentProfileId(): number {
   return standsAs().id
 }
 
-export function familyHomes(): readonly { readonly id: number; readonly home: string; readonly name: string }[] {
+export function familyHomes(): readonly { readonly id: number; readonly home: string; readonly name: string; readonly offTheList?: true }[] {
   const { first, id } = standsAs()
   let labels: Labels = []
+  let read = true
   try {
     labels = stored(join(first, RECORD), recordShape)?.profiles ?? []
   } catch (error) {
     passedOver(error)
+    read = false
   }
-  return [...new Set([id, 1, ...labels.map(row => row.id)])].map(each => ({ id: each, home: each === id ? getMercuryHome() : homeOf(first, each), name: labelOf(labels, each) }))
+  const listed = !read || id === 1 || labels.some(row => row.id === id)
+  return [...new Set([id, 1, ...labels.map(row => row.id)])].map(each => ({
+    id: each,
+    home: each === id ? getMercuryHome() : homeOf(first, each),
+    name: labelOf(labels, each),
+    ...(each === id && !listed ? { offTheList: true as const } : {}),
+  }))
 }
 
 function mark(home: string, claim: Claim): void {

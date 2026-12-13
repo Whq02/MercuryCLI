@@ -6,7 +6,7 @@ import { pairedPhonesIn, rememberedPhoneReach, type PairedPhone } from '../../da
 import { otherEndIsNamedHere, STAYS_CLOSED_HERE } from '../../daemon/phone-door/otherEnd.ts'
 import { askTheDaemonOf, askTheDoorKeeper, type DoorAsk, type PortKeeper, stillOpenWords, whoKeepsThePort } from '../../daemon/phone-door/keeper.ts'
 import { doorPortOf, listensAt, phoneSettings } from '../../daemon/phone-door/place.ts'
-import { agreedOn, familyDoorFolder, OPENING_ELSEWHERE, readDoorRecord, underFamilyDoorLock, writeDoorRecord } from '../../daemon/phone-door/record.ts'
+import { agreedOn, familyDoorFolder, familyWithoutThisHome, notOnTheListWords, OPENING_ELSEWHERE, readDoorRecord, underFamilyDoorLock, writeDoorRecord } from '../../daemon/phone-door/record.ts'
 import { ensureOwnedDaemon } from '../../daemon/switchboard/ensureDaemon.js'
 import { errorMessage } from '../../platform/errors/errors.js'
 import { currentProfileId } from '../../platform/profiles/profiles.js'
@@ -263,15 +263,16 @@ async function offWithoutTheDaemon(why: string): Promise<string> {
 export async function phoneAnswer(rawArg: string, agreed = false): Promise<string | typeof ASK_FIRST> {
   const [word = '', ...rest] = rawArg.trim().split(/\s+/)
   if (!otherEndIsNamedHere()) return STAYS_CLOSED_HERE
+  const members = familyWithoutThisHome()
   switch (word.toLowerCase()) {
     case '':
-      return standing()
+      return members === null ? standing() : notOnTheListWords(members)
     case 'on':
-      return turnedOn(agreed)
+      return members === null ? turnedOn(agreed) : notOnTheListWords(members)
     case 'off':
       return turnedOff()
     case 'pair':
-      return paired()
+      return members === null ? paired() : notOnTheListWords(members)
     case 'unpair':
       return unpaired(rest.join(' '))
     default:
