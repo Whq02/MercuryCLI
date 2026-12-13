@@ -597,6 +597,7 @@ async function routeControlRequest(
   }
 
   const gateNeeds: GateNeeds = {
+    startedAt: deps.startedAt,
     controlKey: deps.controlKey,
     runnerOf: pid => {
       const short = deps.roster.runnerOf(pid)

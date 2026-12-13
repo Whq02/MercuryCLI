@@ -149,13 +149,13 @@ function mark(home: string, claim: Claim): void {
   publishAtomicSync(join(home, HOME_MARKER), `${JSON.stringify({ first: claim.first, id: claim.id })}\n`, { mode: 0o600 })
 }
 
-function family(): Family | ProfileRefusal {
+function family(mode: 'read' | 'remember' = 'remember'): Family | ProfileRefusal {
   const home = getMercuryHome()
   const stands = standingOf(home, 'strict')
   if (stands.kind === 'estranged') return refused(stands.reason)
   const labels = stored(join(stands.first, RECORD), recordShape)?.profiles ?? []
   const listed = stands.id === 1 || labels.some(row => row.id === stands.id)
-  if (listed && stands.id !== 1 && !stands.marked) {
+  if (mode === 'remember' && listed && stands.id !== 1 && !stands.marked) {
     try {
       mark(home, stands)
     } catch (error) {
@@ -163,6 +163,17 @@ function family(): Family | ProfileRefusal {
     }
   }
   return { first: stands.first, currentId: stands.id, labels, listed }
+}
+
+export function isListedSibling(home: string): boolean {
+  try {
+    const known = family('read')
+    if ('ok' in known || !known.listed || home === getMercuryHome()) return false
+    return [1, ...known.labels.map(row => row.id)].some(id => id !== known.currentId && homeOf(known.first, id) === home)
+  } catch (error) {
+    passedOver(error)
+    return false
+  }
 }
 
 export function keepProfileMarker(): void {

@@ -1,10 +1,12 @@
 import type { PeerRead } from '../../platform/processes/peerProcess.js'
 import { judgePeer, processCommand, type PeerProcess } from '../../platform/processes/operatorCaller.js'
 import { isOutsideReportOrigin, type OutsideReportOrigin } from '../../engine/message-shapes/outsideReport.js'
+import { isKeeperDispatch } from '../phone-door/keeperDispatch.js'
 import { SESSION_VERBS, type DaemonCaller, type DaemonOp, type SessionVerbRow } from '../runner-wire/sessionVerbs.js'
 import { verifyControlAuth } from './controlSocket.js'
 
 export type GateNeeds = {
+  readonly startedAt: number
   readonly controlKey: string
   readonly runnerOf: (pid: number) => { readonly short: string; readonly session: string | undefined } | undefined
   readonly serviceOf: (pid: number) => { readonly name: string; readonly session: string | undefined } | undefined
@@ -103,6 +105,9 @@ export async function gateControlRequest(needs: GateNeeds, peer: PeerRead, op: s
     case 'inside':
       if (caller === 'operator-or-own-session-report' && standing.session !== null && isOutsideReportOrigin(raw.origin) && raw.targetSessionId === standing.session) {
         return { admit: true, passage: { pid: standing.pid, session: standing.session } }
+      }
+      if (standing.session === null && !('unread' in peer) && raw.op === op && (await isKeeperDispatch(peer, raw, needs.startedAt))) {
+        return { admit: true, passage: null }
       }
       return refusal(verb, `process ${standing.pid} cannot be the operator — ${standing.why}`, remedy)
   }
