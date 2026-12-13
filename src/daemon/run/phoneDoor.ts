@@ -22,7 +22,7 @@ import { isProcessAlive } from '../control/ownerWatch.js'
 import { MERCURY_DAEMON_PROTO, type PhoneDoorStateV1, type PhoneReachLackV1 } from '../control/protocol.js'
 import { SESSION_VERBS } from '../runner-wire/sessionVerbs.js'
 import { awayPart, closePhoneReach, unpairIn } from '../phone-door/away/index.ts'
-import { chatPart } from '../phone-door/chat/index.ts'
+import { chatPart, linesBornWith } from '../phone-door/chat/index.ts'
 import { chatTitleOf } from '../phone-door/directory.ts'
 import { leftBehindBy, openPhoneDoor, type PhoneDoor } from '../phone-door/door.ts'
 import { fenceOf } from '../phone-door/fence.ts'
@@ -607,7 +607,8 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
     const before = readDoorRecord(folder)
     if (before?.agreedAt == null) {
       if (!agreed) return { refused: NOT_AGREED }
-      writeDoorRecord(held, { agreedAt: new Date().toISOString(), on: false })
+      const made = writeDoorRecord(held, { agreedAt: new Date().toISOString(), on: false })
+      if (before === null) linesBornWith(folder, made.id)
     }
     const stood = door !== null || (before?.on === true && before.agreedAt !== null)
     const settings = phoneSettings()

@@ -85,9 +85,9 @@ export function createActs(door: Pick<Door, 'place' | 'profile' | 'workspaceOf' 
     console.error(`[daemon] the phone’s door left ${what} unanswered and sent nothing on: ${why}, so it cannot know whether this was delivered before. The phone gets no answer and sends the same again.`)
   }
 
-  const dispatched = async (from: Connection, profile: ServedProfile, prompt: SentPrompt, to: { readonly workspaceDir: string } | { readonly targetSessionId: string }, readTo?: ReadTo) => {
+  const dispatched = async (from: Connection, profile: ServedProfile, prompt: SentPrompt, to: { readonly workspaceDir: string } | { readonly targetSessionId: string }, proved?: ReadTo) => {
     const words = typeof prompt.content === 'string' ? prompt.content : prompt.content.flatMap(block => (block.type === 'text' ? [block.text] : [])).join('\n')
-    lines.said(prompt.id, from.device, readTo)
+    lines.said(prompt.id, from.device, proved)
     return profile.rpc(
       {
         op: SESSION_VERBS.sendWords.daemon.op,
@@ -154,13 +154,13 @@ export function createActs(door: Pick<Door, 'place' | 'profile' | 'workspaceOf' 
       const spoke = await watches.spoke(frame.chat, frame.prompt.id)
       if (spoke !== undefined && spoke.held !== null) return receipt(from, frame.op, SAID_BEFORE)
       const taken = takenByTheOwner(reached.profile, frame.prompt.id)
-      const notHeld = spoke !== undefined && (spoke.from === 0 || lines.notSentBefore(frame.prompt.id, frame.chat, spoke.from))
-      if (!notHeld && (taken === null || taken === undefined)) {
-        const unread = spoke === undefined ? 'the session’s transcript cannot be read whole' : 'the session’s older history is not on this computer, the door’s own record of the lines it sent on does not show that this one was first sent after what is here begins,'
+      const proved = spoke !== undefined && spoke.held === null && (spoke.from === 0 || lines.notSentBefore(frame.prompt.id, frame.chat, spoke.from)) ? { chat: frame.chat, readTo: spoke.to } : undefined
+      if (proved === undefined && (taken === null || taken === undefined)) {
+        const unread = spoke === undefined ? 'the session’s transcript cannot be read whole' : 'the session’s older history is not on this computer, the door’s own record of the lines it sent on cannot show that this one was not sent before what is here begins,'
         return leftUnanswered(`a line for session ${reached.name.session}`, `${unread} and its daemon’s record of lines ${taken === null ? 'does not hold this line' : 'cannot be read'}`)
       }
       const line = door.phoneLine(reached.name)
-      const reply = await dispatched(from, reached.profile, frame.prompt, { targetSessionId: reached.name.session }, spoke === undefined ? undefined : { chat: frame.chat, readTo: spoke.to }).catch((error: unknown) => {
+      const reply = await dispatched(from, reached.profile, frame.prompt, { targetSessionId: reached.name.session }, proved).catch((error: unknown) => {
         line.dropped()
         throw error
       })

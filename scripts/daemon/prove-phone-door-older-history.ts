@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Connection, ServedProfile } from '../../src/daemon/phone-door/seam.ts'
@@ -11,7 +11,7 @@ import type { DeviceId } from '../../src/daemon/phone-door/wire/pairing.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { encodeSeedTranscript } from '../lib/seedTranscript.ts'
 
-const HINT = 'a line from a phone is sent on only when the door knows its session does not hold it (src/daemon/phone-door/chat/acts.ts say): the session’s transcript read whole and not holding it, or, where the older history is not on this computer, the transcript read from the first byte that is here to its last (chat/log.ts readThrough) and the door’s own journal of the lines it sent on (chat/lines.ts notSentBefore) showing that this line was never sent on before what is here begins; anything else is left unanswered and nothing is sent'
+const HINT = 'a line from a phone is sent on only when the door knows its session does not hold it (src/daemon/phone-door/chat/acts.ts say): the session’s transcript read whole and not holding it, or, where the older history is not on this computer, the transcript read from the first byte that is here to its last (chat/log.ts readThrough) and the door’s own journal of the lines it sent on (chat/lines.ts notSentBefore) vouching for it: either the journal holds the line as first sent, on the door’s own proof, no earlier than where what is here begins, or it holds no such line and is as old as its door, begun when the door’s record was first made (linesBornWith) and still that file in that place; anything else is left unanswered and nothing is sent'
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'phone-door-older-history-')))
 for (const name of Object.keys(process.env)) if (name.startsWith('MERCURY_')) delete process.env[name]
@@ -19,7 +19,8 @@ process.env.HOME = scratch
 process.env.MERCURY_CONFIG_DIR = scratch
 
 const { createActs } = await import('../../src/daemon/phone-door/chat/acts.ts')
-const { openLines } = await import('../../src/daemon/phone-door/chat/lines.ts')
+const { linesBornWith, linesOf } = await import('../../src/daemon/phone-door/chat/lines.ts')
+const { readDoorRecord, underFamilyDoorLock, writeDoorRecord } = await import('../../src/daemon/phone-door/record.ts')
 const { createWatches } = await import('../../src/daemon/phone-door/chat/watch.ts')
 const { historyPartDir, sealedFile } = await import('../../src/sessions/transcripts/historyParts.ts')
 
@@ -36,7 +37,7 @@ const CHAT = `1.${PARTED}` as ChatId
 const PLAIN_CHAT = `1.${PLAIN}` as ChatId
 const AT = '2026-12-12T06:00:00.000Z'
 const id = (n: number): string => `aaaaaaaa-aaaa-4aaa-8aaa-${String(n).padStart(12, '0')}`
-const [LONG_AGO, STILL_HERE, NEW, NEVER_ARRIVED, NOT_RUNNING_THEN, UNPLACED, BEFORE_WHAT_IS_HERE, HELD_BY_ITS_DAEMON, UNDER_A_BAD_JOURNAL, TO_THE_PLAIN_CHAT, WHILE_IT_CAME_BACK] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(id) as [string, string, string, string, string, string, string, string, string, string, string]
+const [LONG_AGO, STILL_HERE, NEW, NEVER_ARRIVED, NOT_RUNNING_THEN, UNPLACED, BEFORE_WHAT_IS_HERE, HELD_BY_ITS_DAEMON, UNDER_A_BAD_JOURNAL, TO_THE_PLAIN_CHAT, WHILE_IT_CAME_BACK, TO_A_DOOR_BEFORE, TO_A_COPY, AFTER_THE_JOURNAL_WENT, TO_MAKE_IT_AGAIN] = Array.from({ length: 15 }, (_, at) => id(at + 1)) as [string, string, string, string, string, string, string, string, string, string, string, string, string, string, string]
 const SAID_BEFORE = { to: 'say', result: { accepted: false, reason: 'duplicate' } }
 const ACCEPTED = { to: 'say', result: { accepted: true } }
 
@@ -45,10 +46,8 @@ const taken = (session: string, line: string, words: string): string => encodeSe
 
 try {
   const daemonDir = join(scratch, 'daemon')
-  const folder = join(scratch, 'door')
   mkdirSync(daemonDir, { recursive: true })
-  mkdirSync(join(folder, 'chat'), { recursive: true })
-  const linesFile = join(folder, 'chat', 'lines.jsonl')
+  const ledger = join(daemonDir, 'concourse-dispatches.json')
 
   const older = taken(PARTED, LONG_AGO, 'a line said long ago')
   const olderBytes = Buffer.byteLength(older)
@@ -78,8 +77,14 @@ try {
   const toldOf = (op: string): unknown[] => frames.flatMap(frame => (frame.kind === 'receipt' && frame.op === op ? [frame.receipt] : []))
   const sentOf = (line: string): number => sent.filter(request => request.clientMessageId === line).length
   const keepers: Array<ReturnType<typeof createWatches>> = []
-  const keeper = () => {
-    const lines = openLines(linesFile)
+  const doorMade = async (name: string, born: boolean): Promise<string> => {
+    const folder = join(scratch, name)
+    await underFamilyDoorLock(folder, held => writeDoorRecord(held, { agreedAt: AT, on: false }))
+    if (born) linesBornWith(folder, readDoorRecord(folder)!.id)
+    return folder
+  }
+  const keeper = (folder: string) => {
+    const lines = linesOf(folder)
     const watches = createWatches({ place, chatChanged: () => {}, profile: at => (at === 1 ? profile : null), folder }, lines, 150)
     keepers.push(watches)
     return createActs({ place, profile: at => (at === 1 ? profile : null), workspaceOf: () => null, chatChanged: () => {}, phoneLine: () => ({ taken: () => {}, dropped: () => {} }), phoneStart: () => () => {} }, lines, watches, 150)
@@ -89,29 +94,31 @@ try {
     replies.splice(0)
   }
   const took = (line: string): Record<string, unknown> => ({ ok: true, op: 'sessionDispatch', clientMessageId: line, state: 'working', stateRevision: 2 })
-  const journal = (): string => (existsSync(linesFile) ? readFileSync(linesFile, 'utf8') : '')
-  const journalOf = (line: string): Array<Record<string, unknown>> => journal().split('\n').flatMap(row => (row.includes(line) ? [JSON.parse(row) as Record<string, unknown>] : []))
+  const journalIn = (folder: string): string => join(folder, 'chat', 'lines.jsonl')
+  const journal = (folder: string): string => (existsSync(journalIn(folder)) ? readFileSync(journalIn(folder), 'utf8') : '')
+  const journalOf = (folder: string, line: string): Array<Record<string, unknown>> => journal(folder).split('\n').flatMap(row => (row.includes(line) ? [JSON.parse(row) as Record<string, unknown>] : []))
   const daemonSaid: string[] = []
   const daemonSays = console.error
   console.error = (...words: unknown[]) => void daemonSaid.push(words.join(' '))
 
-  console.log('§1 a chat whose older history is not on this computer')
-  const first = keeper()
+  console.log('§1 a chat whose older history is not on this computer, behind a door whose journal began with it')
+  const door = await doorMade('door', true)
+  const first = keeper(door)
   replies.push(took(NEW))
   await say(first, 'a-1', NEW)
   check('a line never sent before is sent on once and the phone is told it was taken', j(toldOf('a-1')) === j([ACCEPTED]) && sentOf(NEW) === 1 && daemonSaid.length === 0, j({ told: toldOf('a-1'), sent: sentOf(NEW), daemonSaid }))
-  check('the door’s journal holds the line with its chat and how far that chat’s transcript had been read, which is past what is not here', j(journalOf(NEW).map(row => [row.chat, typeof row.readTo === 'number' && row.readTo >= olderBytes])) === j([[CHAT, true]]), j(journalOf(NEW)))
+  check('the door’s journal holds the line with its chat and how far that chat’s transcript had been read, which is past what is not here', j(journalOf(door, NEW).map(row => [row.chat, typeof row.readTo === 'number' && row.readTo >= olderBytes])) === j([[CHAT, true]]), j(journalOf(door, NEW)))
   appendFileSync(parted, taken(PARTED, NEW, 'words said on the phone'))
-  await say(keeper(), 'a-2', NEW)
+  await say(keeper(door), 'a-2', NEW)
   await say(first, 'a-3', STILL_HERE)
   check('sent again under the next keeper it is the duplicate the transcript shows, and so is a line said since the history went: nothing is sent', j([toldOf('a-2'), toldOf('a-3')]) === j([[SAID_BEFORE], [SAID_BEFORE]]) && sentOf(NEW) === 1 && sentOf(STILL_HERE) === 0, j({ told: [toldOf('a-2'), toldOf('a-3')], sent }))
 
   replies.push({ ok: false, code: 'ETIMEDOUT', error: 'the daemon did not answer', frameWritten: true })
   await say(first, 'b-1', NEVER_ARRIVED)
   replies.push(took(NEVER_ARRIVED))
-  await say(keeper(), 'b-2', NEVER_ARRIVED)
+  await say(keeper(door), 'b-2', NEVER_ARRIVED)
   check(
-    'a line whose first sending was never answered, that the transcript read since does not hold, is sent on again by the next keeper and taken: the door first sent it after what is here begins',
+    'a line whose first sending was never answered, that the transcript read since does not hold, is sent on again by the next keeper and taken: the door first sent it, on its own proof, after what is here begins',
     j([toldOf('b-1'), toldOf('b-2')]) === j([[], [ACCEPTED]]) && sentOf(NEVER_ARRIVED) === 2,
     j({ told: [toldOf('b-1'), toldOf('b-2')], sent: sentOf(NEVER_ARRIVED) }),
   )
@@ -124,10 +131,9 @@ try {
     j({ told: [toldOf('c-1'), toldOf('c-2')], sent: sentOf(NOT_RUNNING_THEN) }),
   )
 
-  console.log('§2 what the door cannot know stays unanswered')
-  appendFileSync(linesFile, `${j({ id: UNPLACED, device: 'phone-a' })}\n${j({ id: BEFORE_WHAT_IS_HERE, device: 'phone-a', chat: CHAT, readTo: olderBytes - 1 })}\n${j({ id: HELD_BY_ITS_DAEMON, device: 'phone-a' })}\n`)
-  writeFileSync(join(daemonDir, 'concourse-dispatches.json'), j({ version: 1, dispatches: { [HELD_BY_ITS_DAEMON]: { schema: 1, clientMessageId: HELD_BY_ITS_DAEMON, promptDigest: 'd', state: 'working', stateRevision: 2, acceptedAt: 1, sessionId: PARTED } } }))
-  const unsure = keeper()
+  console.log('§2 what that door cannot know stays unanswered')
+  appendFileSync(journalIn(door), `${j({ id: UNPLACED, device: 'phone-a' })}\n${j({ id: BEFORE_WHAT_IS_HERE, device: 'phone-a', chat: CHAT, readTo: olderBytes - 1 })}\n`)
+  const unsure = keeper(door)
   const sentBeforeUnsure = sent.length
   await say(unsure, 'd-1', UNPLACED)
   await say(unsure, 'd-2', BEFORE_WHAT_IS_HERE)
@@ -137,25 +143,58 @@ try {
     j([toldOf('d-1'), toldOf('d-2'), toldOf('d-3')]) === j([[], [], []]) && sent.length === sentBeforeUnsure && daemonSaid.length === 1 && daemonSaid[0]!.includes(PARTED) && daemonSaid[0]!.includes('older history is not on this computer') && !daemonSaid[0]!.includes('words said on the phone'),
     j({ told: [toldOf('d-1'), toldOf('d-2'), toldOf('d-3')], sent: sent.slice(sentBeforeUnsure), daemonSaid }),
   )
-  replies.push({ ...took(HELD_BY_ITS_DAEMON), replay: 'replayed' })
-  await say(unsure, 'd-4', HELD_BY_ITS_DAEMON)
-  check('a line its daemon’s record holds is sent to that daemon and answered by it', j(toldOf('d-4')) === j([SAID_BEFORE]) && sentOf(HELD_BY_ITS_DAEMON) === 1, j({ told: toldOf('d-4'), sent: sentOf(HELD_BY_ITS_DAEMON) }))
-
-  const journalAsItStood = journal()
-  appendFileSync(linesFile, 'not a line of the journal\n')
-  const underABadJournal = keeper()
+  const journalAsItStood = journal(door)
+  appendFileSync(journalIn(door), 'not a line of the journal\n')
+  const underABadJournal = keeper(door)
   await say(underABadJournal, 'e-1', UNDER_A_BAD_JOURNAL)
+  await say(underABadJournal, 'e-2', NEVER_ARRIVED)
   replies.push(took(TO_THE_PLAIN_CHAT))
-  await say(underABadJournal, 'e-2', TO_THE_PLAIN_CHAT, PLAIN_CHAT)
+  await say(underABadJournal, 'e-3', TO_THE_PLAIN_CHAT, PLAIN_CHAT)
   check(
-    'under a journal that holds a line that does not read, a new line for that chat is left unanswered and nothing is sent, while a chat whose transcript reads whole takes its line as before',
-    j([toldOf('e-1'), toldOf('e-2')]) === j([[], [ACCEPTED]]) && sentOf(UNDER_A_BAD_JOURNAL) === 0 && sentOf(TO_THE_PLAIN_CHAT) === 1,
-    j({ told: [toldOf('e-1'), toldOf('e-2')], sent: [sentOf(UNDER_A_BAD_JOURNAL), sentOf(TO_THE_PLAIN_CHAT)] }),
+    'under a journal that holds a line that does not read, neither a new line for that chat nor one the journal holds with its place is sent on, while a chat whose transcript reads whole takes its line as before',
+    j([toldOf('e-1'), toldOf('e-2'), toldOf('e-3')]) === j([[], [], [ACCEPTED]]) && sentOf(UNDER_A_BAD_JOURNAL) === 0 && sentOf(NEVER_ARRIVED) === 2 && sentOf(TO_THE_PLAIN_CHAT) === 1,
+    j({ told: [toldOf('e-1'), toldOf('e-2'), toldOf('e-3')], sent: [sentOf(UNDER_A_BAD_JOURNAL), sentOf(NEVER_ARRIVED), sentOf(TO_THE_PLAIN_CHAT)] }),
   )
-  writeFileSync(linesFile, journalAsItStood)
+  rmSync(journalIn(door))
+  linesBornWith(door, readDoorRecord(door)!.id)
+  appendFileSync(journalIn(door), journalAsItStood.split('\n').slice(1).join('\n'))
 
-  console.log('§3 the older history comes back while a keeper lives')
-  const lived = keeper()
+  console.log('§3 a door whose journal cannot vouch for a line it does not hold')
+  const before = await doorMade('door-made-before', false)
+  const sentBeforeTheDoors = sent.length
+  await say(keeper(before), 'g-1', TO_A_DOOR_BEFORE)
+  const copied = join(scratch, 'door-copied')
+  cpSync(door, copied, { recursive: true })
+  await say(keeper(copied), 'g-2', TO_A_COPY)
+  check(
+    'a door made before its journal, and a copy of a door’s folder in another place, leave a line they do not hold unanswered and send nothing: neither journal is as old as its door',
+    j([toldOf('g-1'), toldOf('g-2')]) === j([[], []]) && sent.length === sentBeforeTheDoors,
+    j({ told: [toldOf('g-1'), toldOf('g-2')], sent: sent.slice(sentBeforeTheDoors) }),
+  )
+  const remade = await doorMade('door-whose-journal-went', true)
+  rmSync(journalIn(remade))
+  replies.push(took(TO_MAKE_IT_AGAIN))
+  await say(keeper(remade), 'g-3', TO_MAKE_IT_AGAIN, PLAIN_CHAT)
+  const sentBeforeItWasRemade = sent.length
+  await say(keeper(remade), 'g-4', AFTER_THE_JOURNAL_WENT)
+  check(
+    'a journal removed by hand and begun again by the next line no longer vouches for a line it does not hold',
+    j([toldOf('g-3'), toldOf('g-4')]) === j([[ACCEPTED], []]) && sent.length === sentBeforeItWasRemade && journal(remade).includes(TO_MAKE_IT_AGAIN),
+    j({ told: [toldOf('g-3'), toldOf('g-4')], sent: sent.slice(sentBeforeItWasRemade), journal: journal(remade) }),
+  )
+  writeFileSync(ledger, j({ version: 1, dispatches: { [HELD_BY_ITS_DAEMON]: { schema: 1, clientMessageId: HELD_BY_ITS_DAEMON, promptDigest: 'd', state: 'working', stateRevision: 2, acceptedAt: 1, sessionId: PARTED } } }))
+  replies.push({ ...took(HELD_BY_ITS_DAEMON), replay: 'replayed' })
+  await say(keeper(before), 'h-1', HELD_BY_ITS_DAEMON)
+  rmSync(ledger)
+  await say(keeper(before), 'h-2', HELD_BY_ITS_DAEMON)
+  check(
+    'a line its daemon’s record holds is sent to that daemon and answered by it, and the journal keeps no place for a sending the door did not prove: once that record no longer holds the line it is left unanswered, not sent on',
+    j([toldOf('h-1'), toldOf('h-2')]) === j([[SAID_BEFORE], []]) && sentOf(HELD_BY_ITS_DAEMON) === 1 && j(journalOf(before, HELD_BY_ITS_DAEMON).map(row => Object.keys(row).sort())) === j([['device', 'id']]),
+    j({ told: [toldOf('h-1'), toldOf('h-2')], sent: sentOf(HELD_BY_ITS_DAEMON), journal: journalOf(before, HELD_BY_ITS_DAEMON) }),
+  )
+
+  console.log('§4 the older history comes back while a keeper lives')
+  const lived = keeper(door)
   await say(lived, 'f-0', STILL_HERE)
   mkdirSync(historyPartDir(parted), { recursive: true })
   writeFileSync(sealedFile(parted, olderBytes), older)
@@ -164,7 +203,7 @@ try {
   await say(lived, 'f-1', LONG_AGO)
   await say(lived, 'f-2', WHILE_IT_CAME_BACK)
   const whileItLived = { told: [toldOf('f-1'), toldOf('f-2')], sent: sent.length - sentBeforeItCameBack }
-  const afterIt = keeper()
+  const afterIt = keeper(door)
   await say(afterIt, 'f-3', LONG_AGO)
   replies.push(took(WHILE_IT_CAME_BACK))
   await say(afterIt, 'f-4', WHILE_IT_CAME_BACK)

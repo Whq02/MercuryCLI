@@ -1,10 +1,40 @@
-import { closeSync, fstatSync, fsyncSync, ftruncateSync, mkdirSync, openSync, readFileSync, readSync, writeSync } from 'node:fs'
+import { closeSync, fstatSync, fsyncSync, ftruncateSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, statSync, writeSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { isENOENT } from '../../../platform/errors/errors.js'
+import { passedOver } from '../../../platform/errors/passedOver.js'
 import { fsyncEnabled } from '../../../platform/substrate/durablePublish.js'
 
 const NEWLINE = 0x0a
 const LOOK_BACK_BYTES = 4096
+
+export type JournalFile = { readonly id: string; readonly at: string }
+
+export function journalFileOf(file: string): JournalFile | null {
+  try {
+    return { id: String(statSync(file, { bigint: true }).ino), at: realpathSync.native(file) }
+  } catch (error) {
+    if (!isENOENT(error)) passedOver(error)
+    return null
+  }
+}
+
+export function beginJournal(file: string, firstLine: (made: JournalFile) => string): boolean {
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
+  let fd: number
+  try {
+    fd = openSync(file, 'wx', 0o600)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false
+    throw error
+  }
+  try {
+    writeSync(fd, `${firstLine({ id: String(fstatSync(fd, { bigint: true }).ino), at: realpathSync.native(file) })}\n`)
+    if (fsyncEnabled()) fsyncSync(fd)
+  } finally {
+    closeSync(fd)
+  }
+  return true
+}
 
 export function wholeLinesOf(file: string): string[] {
   let bytes: Buffer
