@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { isENOENT } from '../../platform/errors/errors.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
@@ -158,6 +158,38 @@ export function recoverApp(folder: string): boolean {
   return false
 }
 
+function copyFile(from: string, to: string): void {
+  copyFileSync(from, to)
+  chmodSync(to, 0o600)
+}
+
+function copyFolder(from: string, to: string, leaveOut?: string): void {
+  mkdirSync(to, { mode: 0o700 })
+  for (const name of readdirSync(from)) {
+    if (name === leaveOut) continue
+    const source = join(from, name)
+    const at = statSync(source)
+    if (at.isDirectory()) copyFolder(source, join(to, name))
+    else if (at.isFile()) copyFile(source, join(to, name))
+    else throw new Error(`${source} is neither a file nor a folder`)
+  }
+}
+
+function unlockCopy(path: string): void {
+  const at = lstatSync(path, { throwIfNoEntry: false })
+  if (at?.isDirectory()) {
+    chmodSync(path, 0o700)
+    for (const name of readdirSync(path)) unlockCopy(join(path, name))
+  } else if (at?.isFile()) {
+    chmodSync(path, 0o600)
+  }
+}
+
+function removeCopy(dir: string): void {
+  unlockCopy(dir)
+  rmSync(dir, { recursive: true, force: true })
+}
+
 export function takeApp(folder: string, from: string): string | null {
   const missing = missingPage(from)
   if (missing) return `${from} holds no ${missing}: point phone.app at the folder of the phone app's built files.`
@@ -166,22 +198,28 @@ export function takeApp(folder: string, from: string): string | null {
   const taking = `${served}.taking`
   const leaving = `${served}.leaving`
   recoverApp(folder)
-  rmSync(taking, { recursive: true, force: true })
-  rmSync(leaving, { recursive: true, force: true })
+  removeCopy(taking)
+  removeCopy(leaving)
   try {
-    const entry = join(from, APP_PAGE)
-    cpSync(from, taking, { recursive: true, dereference: true, filter: path => path !== entry })
-    cpSync(entry, join(taking, APP_PAGE), { dereference: true })
+    copyFolder(from, taking, APP_PAGE)
+    copyFile(join(from, APP_PAGE), join(taking, APP_PAGE))
     const lost = missingPage(taking)
     if (lost) throw new Error(`${lost} disappeared during the copy`)
     if (existsSync(served)) renameSync(served, leaving)
     renameSync(taking, served)
   } catch (error) {
-    if (!existsSync(served) && existsSync(leaving)) renameSync(leaving, served)
+    try {
+      if (!existsSync(served) && existsSync(leaving)) renameSync(leaving, served)
+      removeCopy(taking)
+    } catch (untidied) {
+      passedOver(untidied)
+    }
     throw error
-  } finally {
-    rmSync(taking, { recursive: true, force: true })
   }
-  rmSync(leaving, { recursive: true, force: true })
+  try {
+    removeCopy(leaving)
+  } catch (error) {
+    passedOver(error)
+  }
   return null
 }
