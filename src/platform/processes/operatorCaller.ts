@@ -294,7 +294,7 @@ async function argvsOf(pids: readonly number[]): Promise<Map<number, readonly st
   if (process.platform === 'win32') {
     for (const pid of pids) {
       const read = await cim(`(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CommandLine`)
-      if (read.code === 0 && read.stdout.trim() !== '') argvs.set(pid, wordsOf(read.stdout))
+      if (read.code === 0 && read.stdout.trim() !== '') argvs.set(pid, windowsArguments(read.stdout.trimEnd()))
     }
     return argvs
   }

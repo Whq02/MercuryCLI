@@ -112,7 +112,7 @@ const instanceSchema = z.object({
 })
 const instanceListSchema = z.object({ success: z.literal(true), instances: z.array(instanceSchema), instances_found: z.number().int().nonnegative(), total_instances: z.number().int().nonnegative(), next_token: z.string().min(1).nullable() })
 const chargeItemSchema = z.object({ type: z.string(), amount: z.number().finite() })
-const chargeRowSchema = z.object({ source: z.string().nullable().optional(), items: z.array(chargeItemSchema).optional() })
+const chargeRowSchema = z.object({ start: z.unknown().optional(), end: z.unknown().optional(), amount: z.unknown().optional(), source: z.string().nullable().optional(), items: z.array(chargeItemSchema).optional() })
 const chargesPageSchema = z.object({ success: z.literal(true), results: z.array(chargeRowSchema), next_token: z.string().min(1).nullable().optional() })
 const keyRowSchema = z.object({ key: z.string().optional(), public_key: z.string().optional(), deleted_at: z.string().nullable().optional() })
 const keyRows = z.array(keyRowSchema)
@@ -376,6 +376,13 @@ export class VastClient implements HostVendor {
     return this.pod(instances)
   }
   async instanceNetworkCharges(id: string, sinceEpochSec: number, signal?: AbortSignal): Promise<{ readonly inUsd: number; readonly outUsd: number; readonly totalUsd: number }> {
+    const charges = await this.instanceCharges(id, sinceEpochSec, signal)
+    return { inUsd: charges.inUsd, outUsd: charges.outUsd, totalUsd: charges.inUsd + charges.outUsd }
+  }
+  async instanceBill(id: string, sinceEpochSec: number, signal: AbortSignal): Promise<number | undefined> {
+    return (await this.instanceCharges(id, sinceEpochSec, signal)).bill
+  }
+  private async instanceCharges(id: string, sinceEpochSec: number, signal?: AbortSignal): Promise<{ inUsd: number; outUsd: number; bill?: number }> {
     if (!/^[1-9][0-9]*$/.test(id)) throw new Error('Vast.ai requires a numeric instance ID.')
     const target = 'instance-' + id
     const dayStart = Math.floor(sinceEpochSec / 86400) * 86400
@@ -386,23 +393,26 @@ export class VastClient implements HostVendor {
       latest_first: 'true',
       limit: '100',
     })
-    let inUsd = 0
-    let outUsd = 0
+    let inUsd = 0, outUsd = 0, bill = 0, found = false, complete = true
     const tokens = new Set<string>()
     for (let pageCount = 0; pageCount < 20; pageCount++) {
       const page = await this.api.request('/api/v0/charges/?' + query, chargesPageSchema, 'GET', undefined, signal)
       for (const row of page.results) {
         if (row.source !== target) continue
+        found = true
+        if (typeof row.amount === 'number' && Number.isFinite(row.amount) && row.amount >= 0 && typeof row.start === 'number' && typeof row.end === 'number' && row.end >= row.start && row.end >= sinceEpochSec && row.end <= dayEnd) bill += row.amount
+        else complete = false
         for (const item of row.items ?? []) {
           if (item.type === 'bwd') inUsd += Math.max(0, item.amount)
           else if (item.type === 'bwu') outUsd += Math.max(0, item.amount)
         }
       }
-      if (!page.next_token || tokens.has(page.next_token)) break
+      if (!page.next_token) return { inUsd, outUsd, ...(found && complete ? { bill } : {}) }
+      if (tokens.has(page.next_token)) break
       tokens.add(page.next_token)
       query.set('after_token', page.next_token)
     }
-    return { inUsd, outUsd, totalUsd: inUsd + outUsd }
+    return { inUsd, outUsd }
   }
   async attachSshKey(id: string, publicKey: string, signal?: AbortSignal): Promise<void> {
     if (!/^[1-9][0-9]*$/.test(id)) throw new Error('Vast.ai requires a numeric instance ID.')

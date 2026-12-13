@@ -2,6 +2,7 @@ import { getFocusedSessionConnector } from '../../engine/connector/focusedConnec
 import { CLOUD_CI_PROFILE_REL, composeCloudCiArgs, loadSavedCiProfile, prepareProjectCiSkill, renderCloudCiSkill, type CloudCiProfile } from '../../integrations/skills/cloudCiSkill.js'
 import { parseUserSpecifiedModel } from '../../models/catalogue/engineModel.js'
 import { boxTargetSummary, discoverBox, listBoxes, readBox, removeBox, type HostBox } from '../../models/hosting/boxes.js'
+import { CiBudget, ciProviderName, type CiProvider } from '../../models/hosting/compute/ciBudget.js'
 import { hostKeySavedWords, reachBox } from '../../models/hosting/compute/firstContact.js'
 import { listRunnerRecords, readRunnerRecord, type RunnerRecord } from '../../models/hosting/compute/lease.js'
 import { prepareVastRental } from '../../models/hosting/compute/rental.js'
@@ -21,14 +22,14 @@ import { callerInsideMercury } from '../../platform/processes/operatorCaller.js'
 import { CLOUD_RUNNER_MODE_DEFAULT, type CloudRunnerMode } from '../../platform/settings/cloudRunnerModes.js'
 import { getSettingsForSource } from '../../platform/settings/settings.js'
 import { formatDuration } from '../../platform/text/format.js'
-import { ciGrantOf, grantCi, grantHost, vastOffer, withdrawCiGrant, type CiGrant } from './grant.js'
+import { ciBudgetsOf, ciGrantOf, grantCi, grantCiBudget, grantHost, vastOffer, withdrawCiBudget, withdrawCiGrant, type CiGrant } from './grant.js'
 import { cloudCommand } from './index.js'
 import { approxMoney, cloudLogLines, inferRunnerKind, readRelayLedger, reasonWords, resolveTarget, shortCause, type CloudStream } from './presentation.js'
 import { CLOUD_WORDS as words } from './words.js'
 
 type Ask = Parameters<LlmHostRoad>[0]
 type Emit = Parameters<LlmHostRoad>[1]
-type Rented = 'modal' | 'vast'
+type Rented = CiProvider
 type Machine = { target: string; capUsd?: number; vast?: { askId?: number; maxHourlyUsd?: number; maxNetworkUsd?: number } }
 type Standing = 'running' | 'clear' | 'ended'
 
@@ -85,13 +86,18 @@ function runnersGroup(now: number): LlmHostListGroup {
 function cloudList(session: string, now: number, landing: string | undefined): LlmHostList {
   const mode = userMode()
   const grant = ciGrantOf(session)
+  const budgets = ciBudgetsOf(session)
   const boxes = linuxBoxes()
   const bound = grant === undefined ? '' : grant.capUsd !== undefined ? `≤ ${money(grant.capUsd)}/run` : grant.vast !== undefined ? `≤ ${money(grant.vast.maxHourlyUsd)}/hr` : '$0 new'
   const start: LlmHostListGroup = {
     id: 'cloud:start', name: 'START',
     status: mode === 'off' ? 'mode off · choosing a row turns runners on' : mode === 'ask' ? 'mode ask · a row you choose here is your yes' : 'mode auto · starts are not asked',
     rows: [
-      row('ci', 'CI', grant ? `CI is set up for this session on ${grant.target} · ${grant.runsLeft} of ${plural(grant.runs, 'run')} left · ${grant.runsLeft > 0 ? 'ask for a run in the chat' : 'choose this row to grant more'}` : 'Run this project’s CI on a machine · you choose the machine and its bounds once, then ask for runs in the chat', grant ? 'change it or take it back' : 'set it up', { needs: grant?.target ?? 'no machine yet', weights: grant ? `${grant.runsLeft} of ${plural(grant.runs, 'run')} left` : 'not set up', price: bound }),
+      budgets.length
+        ? row('ci', 'CI', budgets.map(budget => budget.status()).join(' · '), 'change it or take it back', { needs: budgets.map(budget => budget.name).join(', '), weights: 'agent budget', price: budgets.map(budget => budget.left).join(' / ') + ' left' })
+        : grant
+          ? row('ci', 'CI', `CI is set up for this session on ${grant.target} · ${grant.runsLeft} of ${plural(grant.runs, 'run')} left · ${grant.runsLeft > 0 ? 'ask for a run in the chat' : 'choose this row to grant more'}`, 'change it or take it back', { needs: grant.target, weights: `${grant.runsLeft} of ${plural(grant.runs, 'run')} left`, price: bound })
+          : row('ci', 'CI', 'Give the agent a budget for this project’s CI, or choose the machine and command yourself', 'set it up', { needs: 'agent budget', weights: 'or manual setup' }),
       row('agent', 'Agent', 'Start a Mercury agent on a machine with a task you type · this computer makes its model calls, so no key goes there · its commits come back as a ref, never merged', 'start one', { needs: 'a task you type', weights: 'committed work only', price: 'a budget' }),
     ],
   }
@@ -142,6 +148,12 @@ function profileLines(profile: CloudCiProfile): string[] {
 export const runCloudPanel: LlmHostRoad = async (ask, emit, signal) => {
   const closed: LlmHostResult = { ok: false, words: 'Nothing was changed.' }
   const question: Ask = plan => signal.aborted ? Promise.resolve(null) : ask(plan)
+  const liveQuestion = async (plan: Parameters<Ask>[0], live = true): Promise<string | null | undefined> => {
+    if (!live) return question(plan)
+    const tick = new AbortController()
+    try { return await Promise.race([question(plan), sleep(REREAD_MS, tick.signal).then(() => undefined)]) }
+    finally { tick.abort() }
+  }
   const say = (title: string, said: string): void => { emit({ title, words: said }) }
   const yes = async (said: string, label: string): Promise<boolean> => (await question({ step: 'cloud-yes', title: 'Your yes', found: said, willRun: '', rows: [{ value: 'yes', label }, { value: 'no', label: 'No · change nothing' }] })) === 'yes'
   const typed = async (step: string, title: string, found: string, initial: string): Promise<string | null> => question({ step, title, found, willRun: '', initial })
@@ -254,6 +266,68 @@ export const runCloudPanel: LlmHostRoad = async (ask, emit, signal) => {
     return card.length ? { card } : { refused: sink.lines.join(' · ') }
   }
 
+  const startCi: Parameters<typeof grantCi>[1] = (args, io) => cloudCommand(args, { ...io, mode: 'auto' })
+
+  const giveBudget = async (session: string, current?: CiBudget): Promise<LlmHostResult | string> => {
+    const connector = getFocusedSessionConnector()
+    const workspace = connector.workspace()
+    const repo = await repoOf(workspace.cwd)
+    if (!repo) return words.notARepo
+    const picked = current?.vendor ?? await question({ step: 'ci-provider', title: words.ciProvider, found: '', willRun: '', rows: [
+      { value: 'vast', label: 'Vast.ai · rent machines' + (vendorKey('vast') ? '' : ' · attach a key →') },
+      { value: 'modal', label: 'Modal · rent sandboxes' + (vendorKey('modal') ? '' : ' · attach a token →') },
+    ].filter(row => !ciBudgetsOf(session).some(budget => budget.vendor === row.value)) })
+    if (picked !== 'vast' && picked !== 'modal') return ''
+    if (!await connect(picked)) return ''
+    const name = ciProviderName(picked)
+    const amount = await typed('ci-total', words.ciAmount(name), current ? `${current.status()} · Changing the total keeps what was spent and reserved.` : words.ciScope(name), current ? String(current.amount) : '')
+    if (amount === null || amount.trim() === '') return ''
+    const proposed = new CiBudget(picked, Number(amount.trim().replace(/^\$/, '')))
+    const mode = userMode()
+    const yes = await question({ step: 'rent-confirm', title: words.ciGrant(name, proposed.amountText), found: words.ciSends, lines: [
+      picked === 'vast' ? words.ciVast : words.ciModal,
+      ...(mode === 'off' ? ['This also turns cloud runners on in ask mode.'] : mode === 'auto' ? ['Mode auto also permits starts outside this budget.'] : []),
+      ...(current ? [current.status()] : []),
+    ], willRun: 'Take it back under CI. Closing this window ends the budget.', rows: [
+      { value: 'give', label: current ? `Change budget to ${proposed.amountText}` : `Give ${proposed.amountText} and start CI` },
+      { value: 'cancel', label: 'Cancel' },
+    ] })
+    if (yes !== 'give' || signal.aborted) return ''
+    const pinned = await grantHost(session)
+    if ('refused' in pinned) return `${pinned.refused} · nothing was granted`
+    if (connector.sessionId() !== session || signal.aborted) return 'The chat changed · nothing was granted'
+    if (mode === 'off' && userMode() === 'off') {
+      const turned = await told(['mode', 'ask'], { confirm: async () => true })
+      if (turned !== 'ask') return turned
+    }
+    const budget = await grantCiBudget({ ...pinned, session, repo, logDir: scratchpadDirFor(workspace.originalCwd, session) }, proposed, startCi)
+    const receipt = await connector.sendWords(words.budgetNote(name, budget.left, picked), { metaFrom: { command: 'cloud' } })
+    return { ok: true, words: `Gave this chat ${budget.amountText} for CI on ${name} · ${receipt.state === 'refused' ? 'the chat did not take the note (' + receipt.detail + '): tell it to run mercury cloud ci status' : 'see spending or take it back under CI'}` }
+  }
+
+  const chooseCi = async (session: string, standing?: CiGrant): Promise<string | null> => {
+    for (const budget of ciBudgetsOf(session)) void budget.refresh()
+    for (;;) {
+      const budgets = ciBudgetsOf(session)
+      const active = budgets.length > 0
+      const choice = await liveQuestion({
+        step: 'rent-confirm', title: 'CI for this chat',
+        found: active ? budgets.map(budget => budget.status()).join('\n') : 'Give this chat a total dollar budget for CI, or choose the command and machine yourself.',
+        ...(active ? { lines: [words.ciReserve] } : { initial: 'agent' }),
+        willRun: active ? words.ciWithdraw : '',
+        rows: [
+          ...budgets.flatMap(budget => [
+            { value: 'take:' + budget.vendor, label: 'Take it back · ' + budget.name },
+            { value: 'change:' + budget.vendor, label: 'Change budget · ' + budget.name },
+          ]),
+          ...(budgets.length < 2 ? [{ value: 'agent', label: active ? 'Add a provider' : words.ciChoice }] : []),
+          { value: 'manual', label: words.ciManual + (standing ? ' · ' + standing.target : '') },
+        ],
+      }, active)
+      if (choice !== undefined) return choice
+    }
+  }
+
   const setUpCi = async (): Promise<LlmHostResult | string> => {
     const connector = getFocusedSessionConnector()
     const session = connector.sessionId()
@@ -261,6 +335,15 @@ export const runCloudPanel: LlmHostRoad = async (ask, emit, signal) => {
     const inside = await callerInsideMercury()
     if (inside !== null) return words.inside(inside)
     const standing = ciGrantOf(session)
+    const choice = await chooseCi(session, standing)
+    if (choice === 'agent') return giveBudget(session)
+    const selected = ciBudgetsOf(session).find(budget => choice?.split(':')[1] === budget.vendor)
+    if (selected && choice?.startsWith('change:')) return giveBudget(session, selected)
+    if (selected && choice?.startsWith('take:')) {
+      await withdrawCiBudget(session, selected)
+      return `${selected.name} budget taken back · ${selected.status()}`
+    }
+    if (choice !== 'manual') return ''
     if (standing !== undefined) {
       const next = await question({ step: 'rent-confirm', title: 'CI for this session', found: `${standing.target} · ${standing.runsLeft} of ${plural(standing.runs, 'run')} left`, lines: [`EACH START · ${startBounds(standing)}`, words.grantUse, words.grantElsewhere, words.grantKeys, words.grantDollars], willRun: 'Taking it back stops new runs. A run already started goes on; stop it under RUNNERS.', rows: [{ value: 'again', label: 'Set it up again' }, { value: 'withdraw', label: 'Take the grant back' }, { value: 'back', label: 'Back' }] })
       if (next === 'withdraw') { withdrawCiGrant(session); return 'The grant is taken back · this session starts no more runs' }
@@ -319,7 +402,7 @@ export const runCloudPanel: LlmHostRoad = async (ask, emit, signal) => {
     const pinned = await grantHost(session)
     if ('refused' in pinned) return `${pinned.refused} · nothing was granted`
     const grant: CiGrant = { ...pinned, session, repo, logDir: scratchpadDirFor(workspace.originalCwd, session), digest: saved.digest, target: machine.target, ...(machine.capUsd === undefined ? {} : { capUsd: machine.capUsd }), ...(machine.vast?.maxHourlyUsd === undefined ? {} : { vast: { ...(machine.vast.askId === undefined ? {} : { askId: machine.vast.askId }), maxHourlyUsd: machine.vast.maxHourlyUsd, ...(machine.vast.maxNetworkUsd === undefined ? {} : { maxNetworkUsd: machine.vast.maxNetworkUsd }) } }), maxSeconds: composed.maxSeconds, maxShards: composed.shards, runs, runsLeft: runs }
-    await grantCi(grant, (args, io) => cloudCommand(args, { ...io, mode: 'auto' }))
+    await grantCi(grant, startCi)
     const receipt = await connector.sendWords(`${renderCloudCiSkill(saved.profile, { target: machine.target })}\n${words.ready(machine.target, runs)}`, { metaFrom: { command: 'cloud' } })
     return { ok: true, words: `CI is set up for this session on ${machine.target} · ${plural(runs, 'run')} · ${receipt.state === 'refused' ? 'the session did not take the note (' + receipt.detail + '): tell it to run mercury cloud ci' : 'ask for a run in the chat'}` }
   }
@@ -401,9 +484,7 @@ export const runCloudPanel: LlmHostRoad = async (ask, emit, signal) => {
       for (;;) {
         const lines = cloudLogLines(id, 160)
         const following = standingOf(readRunnerRecord(id), Date.now()) === 'running'
-        const tick = new AbortController()
-        const left = await Promise.race([question({ step: 'pod-logs', tail: true, title: `${target} · ${id.slice(0, 12)} · log`, found: lines.join('\n') || 'No lines yet.', willRun: '', rows: [] }), ...(following ? [sleep(REREAD_MS, tick.signal).then(() => undefined)] : [])])
-        tick.abort()
+        const left = await liveQuestion({ step: 'pod-logs', tail: true, title: `${target} · ${id.slice(0, 12)} · log`, found: lines.join('\n') || 'No lines yet.', willRun: '', rows: [] }, following)
         if (left !== undefined) break
       }
       if (signal.aborted) return ''
@@ -427,9 +508,7 @@ export const runCloudPanel: LlmHostRoad = async (ask, emit, signal) => {
     if (signal.aborted) return closed
     const session = getFocusedSessionConnector().sessionId()
     const list = cloudList(session, Date.now(), landing)
-    const tick = new AbortController()
-    const choice = await Promise.race([question({ step: 'cloud', title: words.opening, found: note, willRun: '', search: { placeholder: words.search, query }, list }), sleep(REREAD_MS, tick.signal).then(() => undefined)])
-    tick.abort()
+    const choice = await liveQuestion({ step: 'cloud', title: words.opening, found: note, willRun: '', search: { placeholder: words.search, query }, list })
     if (choice === undefined || choice === 'refresh') continue
     if (choice === null) return closed
     if (choice.startsWith('search:')) { query = choice.slice(7); continue }

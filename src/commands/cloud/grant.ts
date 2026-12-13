@@ -4,6 +4,8 @@ import { connect, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
 import { composeCloudCiArgs, loadSavedCiProfile, summarizeCloudCiRun } from '../../integrations/skills/cloudCiSkill.js'
+import { CiBudget, ciProviderName, type CiProvider } from '../../models/hosting/compute/ciBudget.js'
+import { modalComputeRate } from '../../models/hosting/costs.js'
 import { prepareVastRental, type VastRentSpec } from '../../models/hosting/compute/rental.js'
 import { hostDirectory } from '../../models/hosting/store.js'
 import { errorMessage } from '../../platform/errors/errors.js'
@@ -19,10 +21,14 @@ import { getSettingsForSource } from '../../platform/settings/settings.js'
 import { stripTerminalControls } from '../../platform/text/strings.js'
 import { CLOUD_WORDS as words } from './words.js'
 
-export type CiGrant = {
+type CiWindow = {
   readonly session: string
   readonly repo: string
   readonly logDir: string
+  readonly host: PeerProcess
+}
+
+export type CiGrant = CiWindow & {
   readonly digest: string
   readonly target: string
   readonly capUsd?: number
@@ -30,12 +36,17 @@ export type CiGrant = {
   readonly maxSeconds: number
   readonly maxShards: number
   readonly runs: number
-  readonly host: PeerProcess
   runsLeft: number
 }
 
-type StartCi = (args: string[], io: { cwd: string; signal: AbortSignal; write(line: string): void; print(text: string): void }) => Promise<number>
-type Held = { grant: CiGrant; door: PeerDoor; folder?: string }
+type StartCi = (args: string[], io: { budget?: CiBudget; cwd: string; signal: AbortSignal; write(line: string): void; print(text: string): void }) => Promise<number>
+type Held = CiWindow & {
+  start: StartCi
+  manual?: CiGrant
+  budgets: Map<CiProvider, CiBudget>
+  door: PeerDoor
+  folder?: string
+}
 type Frame = { say: string } | { exit: number }
 
 const SAID_MAX = 1500
@@ -50,22 +61,61 @@ function addressFile(session: string): string {
   return join(hostDirectory(), 'grants', session)
 }
 
-export const ciGrantOf = (session: string): CiGrant | undefined => held.get(session)?.grant
+export const ciGrantOf = (session: string): CiGrant | undefined => held.get(session)?.manual
+export const ciBudgetsOf = (session: string): CiBudget[] => [...(held.get(session)?.budgets.values() ?? [])]
 
-export function withdrawCiGrant(session: string): void {
-  const entry = held.get(session)
-  if (entry === undefined) return
+function close(entry: Held): Promise<void>[] {
+  const { session } = entry
+  if (held.get(session) !== entry) return []
   held.delete(session)
+  const stopping = [...entry.budgets.values()].map(budget => budget.withdraw())
   void entry.door.shut()
   rmSync(addressFile(session), { force: true })
   if (entry.folder !== undefined) rmSync(entry.folder, { recursive: true, force: true })
+  return stopping
+}
+
+export function withdrawCiGrant(session: string): void {
+  const entry = held.get(session)
+  if (!entry) return
+  delete entry.manual
+  if (!entry.budgets.size) close(entry)
+}
+
+export async function withdrawCiBudget(session: string, budget: CiBudget): Promise<void> {
+  const entry = held.get(session)
+  if (entry?.budgets.get(budget.vendor) !== budget) return
+  entry.budgets.delete(budget.vendor)
+  if (!entry.budgets.size && !entry.manual) close(entry)
+  await budget.withdraw()
 }
 
 export async function grantCi(grant: CiGrant, start: StartCi): Promise<void> {
-  withdrawCiGrant(grant.session)
+  const entry = await open(grant, start)
+  entry.manual = grant
+}
+
+export async function grantCiBudget(grant: CiWindow, budget: CiBudget, start: StartCi): Promise<CiBudget> {
+  const entry = await open(grant, start)
+  const existing = entry.budgets.get(budget.vendor)
+  if (existing) {
+    existing.change(budget.amount)
+    return existing
+  }
+  entry.budgets.set(budget.vendor, budget)
+  return budget
+}
+
+async function open(grant: CiWindow, start: StartCi): Promise<Held> {
+  const prior = held.get(grant.session)
+  if (prior) {
+    if (prior.host.pid === grant.host.pid && prior.host.startedAtMs === grant.host.startedAtMs && prior.repo === grant.repo) return prior
+    close(prior)
+  }
   const folder = process.platform === 'win32' ? undefined : mkdtempSync(join(tmpdir(), 'mercury-cloud-'))
   const address = folder === undefined ? `\\\\.\\pipe\\mercury-cloud-${randomUUID()}` : join(folder, 'grant.sock')
-  const door = peerDoor(address, (socket, peer) => { void answer(grant, start, socket, peer) })
+  const door = peerDoor(address, (socket, peer) => { void answer(entry, socket, peer) })
+  const entry: Held = { ...grant, start, door, folder, budgets: new Map() }
   try {
     await door.open()
     mkdirSync(dirname(addressFile(grant.session)), { recursive: true, mode: 0o700 })
@@ -75,17 +125,12 @@ export async function grantCi(grant: CiGrant, start: StartCi): Promise<void> {
     if (folder !== undefined) rmSync(folder, { recursive: true, force: true })
     throw error
   }
-  held.set(grant.session, { grant, door, ...(folder === undefined ? {} : { folder }) })
-  if (swept) return
-  swept = true
-  registerCleanup(async () => { for (const session of [...held.keys()]) withdrawCiGrant(session) })
-}
-
-function refusal(grant: CiGrant): string | undefined {
-  if (held.get(grant.session)?.grant !== grant) return words.noGrant
-  if ((getSettingsForSource('userSettings')?.cloudRunners?.mode ?? CLOUD_RUNNER_MODE_DEFAULT) === 'off') return words.offForGrant
-  if (grant.runsLeft < 1) return words.grantUsed(grant.runs)
-  return undefined
+  held.set(grant.session, entry)
+  if (!swept) {
+    swept = true
+    registerCleanup(async () => { await Promise.all([...held.values()].flatMap(close)) })
+  }
+  return entry
 }
 
 async function composed(grant: CiGrant, signal: AbortSignal): Promise<string[] | { refused: string }> {
@@ -117,13 +162,13 @@ const realPath = (path: string | undefined): string | undefined => {
 
 const HEAP_SIZE_OPTION = /^--max-(?:semi|old)-space-size=\d+$/
 
-function looksLikeBareCi(argv: readonly string[] | null): boolean {
-  if (argv === null) return false
+function ciArguments(argv: readonly string[] | null): string[] | undefined {
+  if (argv === null) return undefined
   const [runtime = '', ...rest] = argv
   const at = rest.findIndex(word => !HEAP_SIZE_OPTION.test(word))
   const [entry, ...verb] = at < 0 ? [] : rest.slice(at)
   const ownEntry = realPath(process.argv[1])
-  return /(?:^|[\\/])node(?:\.exe)?$/.test(runtime) && ownEntry !== undefined && realPath(entry) === ownEntry && verb[0] === 'cloud' && verb[1] === 'ci' && (verb.length === 2 || (verb.length === 3 && verb[2] === '--json'))
+  return /(?:^|[\\/])node(?:\.exe)?$/.test(runtime) && ownEntry !== undefined && realPath(entry) === ownEntry && verb[0] === 'cloud' && verb[1] === 'ci' ? verb.slice(2) : undefined
 }
 
 export async function grantHost(session: string): Promise<{ host: PeerProcess } | { refused: string }> {
@@ -135,17 +180,30 @@ export async function grantHost(session: string): Promise<{ host: PeerProcess } 
   return refused === null ? { host } : { refused: words.hostUntold(refused) }
 }
 
-async function asksForSession(asker: PeerProcess, grant: CiGrant): Promise<string | undefined> {
+async function asksForSession(asker: PeerProcess, grant: Held): Promise<string | string[]> {
   const placed = await daemonControlRpc({ op: 'process-session', pid: asker.pid, startedAtMs: asker.startedAtMs, sessionId: grant.session }, { timeoutMs: 10_000, host: grant.host })
   if (!placed.ok && (placed.code === 'EHOST' || placed.code === 'ENOCONN')) {
-    withdrawCiGrant(grant.session)
+    close(grant)
     return words.hostGone
   }
   if (!placed.ok || placed.op !== 'process-session' || placed.session !== grant.session) return words.notThisSession
-  return looksLikeBareCi(await processArgv(asker.pid)) ? undefined : words.notPlainCi
+  return ciArguments(await processArgv(asker.pid)) ?? words.notPlainCi
 }
 
-async function answer(grant: CiGrant, start: StartCi, socket: Socket, peer: PeerRead): Promise<void> {
+function budgetRequest(entry: Held, args: string[]): { args: string[]; budget: CiBudget; target: string } | string {
+  const end = args.indexOf('--')
+  const flags = args.slice(0, end < 0 ? args.length : end)
+  const at = flags.indexOf('--target')
+  const target = at < 0 ? undefined : flags[at + 1]
+  const vendor = target?.split(':')[0]
+  if (!target || (vendor !== 'vast' && vendor !== 'modal')) return words.budgetUsage
+  const budget = entry.budgets.get(vendor)
+  if (!budget) return words.noBudget(ciProviderName(vendor))
+  if (vendor === 'modal' && !flags.includes('--cap-usd')) args.unshift('--cap-usd', String(modalComputeRate * 24))
+  return { args, budget, target }
+}
+
+async function answer(entry: Held, socket: Socket, peer: PeerRead): Promise<void> {
   const send = (frame: Frame): void => { if (!socket.destroyed) socket.write(JSON.stringify(frame) + '\n') }
   const stop = new AbortController()
   socket.on('error', () => stop.abort(new Error('cancelled')))
@@ -153,23 +211,48 @@ async function answer(grant: CiGrant, start: StartCi, socket: Socket, peer: Peer
   socket.resume()
   let code = 1
   try {
-    const placement = 'unread' in peer ? words.notThisSession : await asksForSession(peer, grant)
-    if (placement !== undefined) { send({ say: placement }); return }
-    const refused = refusal(grant)
-    if (refused !== undefined) { send({ say: refused }); return }
-    grant.runsLeft -= 1
-    const args = await composed(grant, stop.signal)
-    if (!Array.isArray(args)) { grant.runsLeft += 1; send({ say: args.refused }); return }
+    const request = 'unread' in peer ? words.notThisSession : await asksForSession(peer, entry)
+    if (typeof request === 'string') { send({ say: request }); return }
+    if (held.get(entry.session) !== entry) { send({ say: words.noGrant }); return }
+    if (request[0] === 'status' && (request.length === 1 || request.length === 2 && request[1] === '--json')) {
+      const budgets = ciBudgetsOf(entry.session)
+      await Promise.all(budgets.map(budget => budget.refresh()))
+      send({ say: budgets.map(budget => budget.status()).join('\n') || words.noBudget() })
+      code = 0
+      return
+    }
+    if ((getSettingsForSource('userSettings')?.cloudRunners?.mode ?? CLOUD_RUNNER_MODE_DEFAULT) === 'off') { send({ say: words.offForGrant }); return }
+    const grant = entry.manual
+    let args: string[], target: string, budget: CiBudget | undefined
+    if (request[0] === 'run') {
+      const run = budgetRequest(entry, request.slice(1))
+      if (typeof run === 'string') { send({ say: run }); return }
+      args = run.args
+      target = run.target
+      budget = run.budget
+    } else {
+      if (request.length && (request.length !== 1 || request[0] !== '--json')) { send({ say: words.notPlainCi }); return }
+      if (!grant) { send({ say: words.budgetUsage }); return }
+      if (grant.runsLeft < 1) { send({ say: words.grantUsed(grant.runs) }); return }
+      grant.runsLeft -= 1
+      const plan = await composed(grant, stop.signal)
+      if (!Array.isArray(plan)) { grant.runsLeft += 1; send({ say: plan.refused }); return }
+      if (held.get(entry.session)?.manual !== grant) { send({ say: words.noGrant }); return }
+      args = plan
+      target = grant.target
+    }
+    const signal = budget ? AbortSignal.any([stop.signal, budget.signal]) : stop.signal
+    signal.throwIfAborted()
     const rows: Record<string, unknown>[] = []
     const said: string[] = []
     let log = ''
-    mkdirSync(grant.logDir, { recursive: true, mode: 0o700 })
+    mkdirSync(entry.logDir, { recursive: true, mode: 0o700 })
     const keep = (row: Record<string, unknown>): void => {
       rows.push(row)
       if (row.type === 'lease' && typeof row.runner === 'string') {
-        log = join(grant.logDir, row.runner + '.log')
+        log = join(entry.logDir, row.runner + '.log')
         writeFileSync(log, '', { mode: 0o600 })
-        send({ say: words.started(row.runner, grant.target, grant.runsLeft) })
+        send({ say: budget ? words.budgetStarted(row.runner, target, budget.status()) : words.started(row.runner, target, grant!.runsLeft) })
       }
       if (log === '') return
       const text = typeof row.text === 'string' ? stripTerminalControls(row.text) : ''
@@ -177,11 +260,12 @@ async function answer(grant: CiGrant, start: StartCi, socket: Socket, peer: Peer
       if (row.type === 'setup-verdict') appendFileSync(log, `[setup] exit ${String(row.code)} after ${String(row.wallMs)} ms\n`, { mode: 0o600 })
       if (row.type === 'verdict') appendFileSync(log, `[shard ${String(row.shard)}] exit ${String(row.code)} after ${String(row.wallMs)} ms\n`, { mode: 0o600 })
     }
-    code = await start(['ci', ...args], { cwd: grant.repo, signal: stop.signal, write: line => keep(JSON.parse(line) as Record<string, unknown>), print: text => { said.push(text) } })
+    code = await entry.start(['ci', ...args], { cwd: entry.repo, signal, budget, write: line => keep(JSON.parse(line) as Record<string, unknown>), print: text => { said.push(text) } })
     const leased = rows.find(row => row.type === 'lease')
     const ended = rows.find(row => row.type === 'finished' || row.type === 'detached')
     const told = said.join('\n')
-    send({ say: [...(ended === undefined ? [] : [summarizeCloudCiRun(rows, log)]), ...(ended?.reason === 'operator' ? [words.stopped(leased?.vendor)] : []), told.length > SAID_MAX ? told.slice(0, SAID_MAX) + '…' : told].filter(Boolean).join('\n') })
+    const balance = budget?.status()
+    send({ say: [...(ended === undefined ? [] : [summarizeCloudCiRun(rows, log)]), ...(ended?.reason === 'operator' ? [words.stopped(leased?.vendor)] : []), told.length > SAID_MAX ? told.slice(0, SAID_MAX) + '…' : told, balance && !told.includes(balance) ? balance : undefined].filter(Boolean).join('\n') })
   } catch (error) {
     send({ say: errorMessage(error) })
   } finally {

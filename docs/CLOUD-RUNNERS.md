@@ -32,7 +32,7 @@ In a session, MODE in the `/cloud` panel changes it by your keypress.
 | `cloudRunners.mode` | `mercury cloud ci` and `mercury cloud agent` |
 |---|---|
 | `off` (the default) | Refuse, and contact no machine. |
-| `ask` | Ask you once at the terminal before each start. With no terminal, as when an agent runs the command, they refuse. |
+| `ask` | Ask you at the terminal before each start. A chat can also use a CI budget or manual grant you gave it in `/cloud`. |
 | `auto` | Start without asking. |
 
 `mercury cloud ls`, `logs`, `attach` and `down` work in every mode, so you can
@@ -93,9 +93,9 @@ and that wait is billed. A status read that Vast.ai leaves unanswered during
 that wait (this computer's network gone for a minute, HTTP 429 or a 5xx) does
 not end the start: a `vast-not-answering` row says so and Mercury asks again
 until the machine answers or the ten minutes it waits for a machine have
-passed. If this computer is gone mid-run, the machine bills
-until Mercury next runs here and destroys it, or until your Vast.ai balance
-runs out.
+passed. Mercury also sets a timer on the rented machine to destroy it at the
+time limit. If this computer cannot reach it and the timer fails, billing can
+continue until the machine is destroyed.
 
 Of the two, only Modal enforces the stop itself: its limits are in
 [the Sandbox reference](https://modal.com/docs/reference/modal.Sandbox) and its
@@ -340,7 +340,46 @@ conversation. The other
 vendors' keys in `/llmhost` rent machines that serve models; to run on one of
 their machines, add it under `MY COMPUTERS`.
 
-**CI.** Choosing CI sets it up for this session, in one pass:
+**CI → Let the agent handle it.** Choose Vast.ai or Modal, attach its key if
+needed, enter one total in USD and confirm. This turns runners on in `ask`
+mode if they were off. The agent in this chat can now choose commands and
+start this project's CI without asking again. The machine gets the current
+commit and tracked changes. The provider key stays with this window.
+
+The chat gets the provider, the amount left and the two commands. For example:
+
+```sh
+mercury cloud ci status
+mercury cloud ci run --target vast --max-seconds 1800 --max-network-usd 0.50 -- bun test
+```
+
+`run` takes the usual CI options, including a named offer or image. Omit
+`-- COMMAND` to use a saved CI profile. For Modal the budget already covers
+the sandbox lifetime, so a separate `--cap-usd` is optional.
+
+Choose **CI** again to see the total, spent, reserved and left for each
+provider. Each has its own budget. A start reserves the full price for its
+time limit plus the network limit on a Vast.ai machine with priced traffic.
+If that would leave less than zero, Mercury rents nothing. For example, a
+$0.50/hour machine for one hour with a $0.50 network limit needs $1 left.
+
+- **Billed** is the charge Vast.ai reports for the ended machine, including
+  disk and network. Until then, after a confirmed stop, Mercury estimates
+  compute from the hourly rate and elapsed time, keeps priced network reserved
+  and checks again on `status`. Vast.ai has no hard stop: delayed charges or
+  an unsuccessful teardown can put the bill over budget.
+- **Estimated** on Modal uses the sandbox rate until the confirmed stop,
+  at most the lifetime Modal enforces. Network and volumes are outside it.
+- A missing stop or unknown lifetime keeps the reservation. A detached run
+  stays reserved. Check **RUNNERS** to stop or clear one.
+
+**Change budget** changes the total without resetting spend. **Take it back**
+ends that budget's runs and prevents new ones under it. Closing the window
+also ends its budgets. A manual grant, another provider's budget and starts
+allowed by `auto` are independent.
+
+**CI → Manual setup.** Choose this to give the session a specific command,
+machine and number of starts instead:
 
 1. Turn runners on, if the mode is `off`.
 2. Read the project's CI. Mercury reads it from the repository's workflow
@@ -369,14 +408,14 @@ their machines, add it under `MY COMPUTERS`.
 
 Your Enter on that card grants this session that command, on that machine,
 within that bound, that many times. The model then says CI is ready, and you
-ask for runs in the chat. The model has one action, `mercury cloud ci` with no
+ask for runs in the chat. This grant has one action, `mercury cloud ci` with no
 arguments: Mercury composes the start from the saved file and the grant, and
 gives the model one line for each shard with its verdict, time and cost, the
 failing tests with their last lines, and the path of the full log. The log
 itself stays out of the conversation.
 
-The grant is held by the Mercury window you gave it in and ends with it. Only
-your keypress in `/cloud` makes or changes one; choose CI again to change the
+Both kinds of grant are held by the Mercury window you gave them in and end
+with it. Only your keypress in `/cloud` makes or changes one; choose CI again to change the
 machine, the bound or the count, or to take the grant back. The grant belongs to the daemon
 hosting that session. When the daemon ends or is replaced, the grant ends
 with it. On Windows the window checks the identity of the service answering
@@ -391,9 +430,8 @@ own daemon, then choose CI again. A window started with
 `MERCURY_TERMINAL_TITLE=0` appears as a command in the process list, so only
 that window can make a grant for the daemon it started.
 
-Each start
-the session attempts uses one of its runs, a start that fails included. A run
-that is not covered says why:
+Under Manual setup, each start the session attempts uses one of its runs, a
+start that fails included. A run that is not covered says why:
 
 | It says | What to do |
 |---|---|

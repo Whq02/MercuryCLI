@@ -32,6 +32,10 @@ result back. Off until you turn it on: mercury cloud mode ask
   ci                        In a Mercury session you set up in /cloud: run the
                             project's saved CI on the machine you granted and
                             print each part's verdict.
+  ci status                 Show this chat's CI budgets in /cloud.
+  ci run --target T [CI options] [-- COMMAND [ARG …]]
+                            Run CI on this chat's budget for vast or modal.
+                            Omit the command to use the saved CI profile.
   agent --target T --model-budget USD -- TASK
                             Run a Mercury agent there on this commit. This
                             computer makes its model calls, so no key goes

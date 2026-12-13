@@ -1,4 +1,5 @@
 import { askGrantedCi } from './grant.js'
+import type { CiBudget } from '../../models/hosting/compute/ciBudget.js'
 import { CLOUD_HELP_TEXT, cloudOutputArgs, createCloudSession, type CloudStream } from './presentation.js'
 import { CLOUD_CI_PROFILE_REL, cloudProfileCommand, composeCloudCiArgs, loadSavedCiProfile } from '../../integrations/skills/cloudCiSkill.js'
 import { attachCloudAgent, forgetCloudAgent, runCloudAgent, type AgentIo, type AgentPlan } from '../../models/agent-host/local/cloudAgent.js'
@@ -17,7 +18,7 @@ import { getSettingsForSource, updateSettingsForSource } from '../../platform/se
 import { askYesNo } from '../../platform/update-channel/installerUpgrade.js'
 import { machineJsonFromText } from '../../platform/text/machineJson.js'
 
-type CloudOptions = { cwd?: string; signal?: AbortSignal; print?: (text: string) => void; write?: (line: string) => void; mode?: CloudRunnerMode; confirm?: (question: string) => Promise<boolean>; screen?: { out: CloudStream; tell(words: string): void } }
+type CloudOptions = { budget?: CiBudget; cwd?: string; signal?: AbortSignal; print?: (text: string) => void; write?: (line: string) => void; mode?: CloudRunnerMode; confirm?: (question: string) => Promise<boolean>; screen?: { out: CloudStream; tell(words: string): void } }
 
 type CiPlan = { target: string; vendor: 'box' | 'modal' | 'vast'; capUsd?: number; ratePerHourUsd?: number; shards: number; command: string[] }
 
@@ -149,7 +150,7 @@ export async function cloudCommand(args: string[], options: CloudOptions = {}): 
           throw error
         }
       }
-      const io: Parameters<typeof runCloudCi>[1] = { cwd, signal, write }
+      const io: Parameters<typeof runCloudCi>[1] = { cwd, signal, write, budget: options.budget }
       if (ui?.onProgress) io.onProgress = ui.onProgress
       if (ui?.confirmCi) io.confirm = plan => ui.confirmCi!(plan, asked)
       else if (asked !== undefined) io.confirm = plan => asked(ciQuestion(plan))
@@ -169,7 +170,9 @@ export async function cloudCommand(args: string[], options: CloudOptions = {}): 
   }
   const actions: Record<string, (rest: string[]) => Promise<number>> = {
     ci: async rest => {
-      const session = rest.length === 0 ? await callerSessionId() : null
+      const delegated = rest[0] === 'run' || rest[0] === 'status'
+      const session = rest.length === 0 || delegated ? await callerSessionId() : null
+      if (delegated && session === null) throw new Error('A CI budget belongs to a chat. Open /cloud in that chat and choose CI.')
       return session === null ? start('ci', rest) : askGrantedCi(session, print)
     },
     agent: rest => start('agent', rest),
