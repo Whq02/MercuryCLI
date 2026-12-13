@@ -79,12 +79,16 @@ async function held<T>(send: () => Promise<T>, during: () => Promise<void>): Pro
 {
   const req = request()
   const id = req.clientMessageId
+  const before = deliveries
   const answer = await held(() => dispatch(req), async () => {
     const records = disk()
     records[id] = { ...records[id]!, stateRevision: 5, state: 'failed', reason: 'newer decision' }
     replace(records)
   })
-  check('a newer failure wins on disk and cannot get a stale successful receipt', !answer.ok && disk()[id]?.stateRevision === 5 && disk()[id]?.reason === 'newer decision' && !readConcourseDispatchesStrict(dir)[id]?.deliveredAt)
+  const kept = readConcourseDispatchesStrict(dir)[id]
+  check('a newer failure wins on disk and gets no stale successful receipt; the runner had accepted, so the answer is unconfirmed, not a refusal, and the failed record says the line was taken', !answer.ok && answer.unconfirmed === true && answer.state === 'failed' && kept?.state === 'failed' && kept.reason === 'newer decision' && kept.stateRevision === 6 && kept.deliveredAt !== undefined)
+  const again = await dispatch(req)
+  check('the same line sent again is unconfirmed again and is not delivered a second time', !again.ok && again.unconfirmed === true && again.replay === 'replayed' && deliveries === before + 1)
 }
 {
   const req = request()
@@ -92,7 +96,20 @@ async function held<T>(send: () => Promise<T>, during: () => Promise<void>): Pro
   const answer = await held(() => dispatch(req), async () => {
     failWorkingDispatchesForRunner(runnerId, 'lost runner', dir)
   })
-  check('losing the runner during its receipt cannot put the dead runner back to work', !answer.ok && disk()[id]?.state === 'failed' && disk()[id]?.reason === 'lost runner')
+  check('losing the runner during its receipt cannot put the dead runner back to work, and a line it had accepted is answered unconfirmed', !answer.ok && answer.unconfirmed === true && disk()[id]?.state === 'failed' && disk()[id]?.reason === 'lost runner')
+}
+{
+  const req = request()
+  const id = req.clientMessageId
+  ack = async () => ({ accepted: false, reason: 'the runner refused' })
+  const answer = await held(() => dispatch(req), async () => {
+    const records = disk()
+    records[id] = { ...records[id]!, stateRevision: 5, state: 'failed', reason: 'newer decision' }
+    replace(records)
+  })
+  ack = async () => ({ accepted: true })
+  const again = await dispatch(req)
+  check('a runner’s refusal crossed by a newer failure stays a refusal, at once and when the line is sent again', !answer.ok && answer.unconfirmed !== true && answer.error === 'newer decision' && disk()[id]?.stateRevision === 5 && disk()[id]?.deliveredAt === undefined && !again.ok && again.unconfirmed !== true && again.replay === 'replayed')
 }
 for (const accepted of [true, false]) {
   const req = request()

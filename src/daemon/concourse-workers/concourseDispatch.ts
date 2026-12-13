@@ -740,6 +740,10 @@ export interface ConcourseDispatchHandler {
 
 const UNCONFIRMED = { ok: false, unconfirmed: true, error: 'The runner has not confirmed this message.' } as const
 
+function tookThenFailed(rec: ConcourseDispatchRecordV1) {
+  return { ...UNCONFIRMED, error: `The runner took this message and its record then failed: ${rec.reason ?? 'the dispatch failed'}` } as const
+}
+
 type DispatchAttempt = ConcourseDispatchResult & { confirmation?: Promise<ConcourseDispatchResult> }
 
 function sameStart(current: ConcourseDispatchRecordV1 | undefined, start: ConcourseDispatchRecordV1): boolean {
@@ -765,7 +769,10 @@ function commitDispatchAnswer(start: ConcourseDispatchRecordV1, answer: QueueAck
         if (answer.accepted) advance(receipt, 'working', { deliveredAt: at })
         else advance(receipt, 'failed', { reason: answer.reason })
       } else if (renamed !== JSON.stringify(current)) {
-        return current.state === 'failed' ? current : undefined
+        if (current.state !== 'failed') return undefined
+        if (!answer.accepted || current.deliveredAt !== undefined) return current
+        receipt.deliveredAt = at
+        receipt.stateRevision += 1
       }
       const next = { ...records, [id]: receipt }
       const prepared = await prepareDurablePublish(path, dispatchContents(next, id), { mode: 0o600, parent: 'must-stand' })
@@ -811,7 +818,8 @@ async function deliverDispatch(deps: Delivery, rec: ConcourseDispatchRecordV1, r
     try {
       const current = await commitDispatchAnswer(rec, answer, deps.dir)
       if (!current) return pending
-      return current.state === 'failed' ? failed(current) : reply(current, answer)
+      if (current.state !== 'failed') return reply(current, answer)
+      return current.deliveredAt === undefined ? failed(current) : { ...reply(current, null), ...tookThenFailed(current) }
     } catch (error) {
       logForDebugging(`[concourse/dispatch] could not commit ${rec.clientMessageId}: ${errorMessage(error)}`)
       return { ...pending, error: `The runner's answer could not be recorded: ${errorMessage(error)}` }
@@ -1022,6 +1030,7 @@ export function makeConcourseDispatchHandler(
         ...(existing.workerId !== undefined ? { runnerId: existing.workerId } : {}),
         ...(existing.sessionId !== undefined ? { sessionId: existing.sessionId } : {}),
         ...(existing.reason !== undefined ? { error: existing.reason } : {}),
+        ...(existing.state === 'failed' && existing.deliveredAt !== undefined ? tookThenFailed(existing) : {}),
         replay: 'replayed',
       }
     }
