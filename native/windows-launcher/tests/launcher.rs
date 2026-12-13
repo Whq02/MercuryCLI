@@ -825,3 +825,24 @@ fn the_page_the_console_had_reaches_the_runtime_through_both_launchers() {
         assert_eq!(fs::read_to_string(&found).unwrap(), "found=437\n", "{}", launcher.display());
     }
 }
+
+#[cfg(windows)]
+#[test]
+fn the_console_has_the_pages_it_had_when_mercury_ends() {
+    let stable = Stable::new("mercury console pages kept");
+    stable.point("9.8.7");
+    let pages = stable.root.0.join("pages.txt");
+    let command = stable.bin.join("mercury.exe");
+    for args in ["--version", "run it"] {
+        let _ = fs::remove_file(&pages);
+        stable.in_a_console(
+            &format!(
+                "chcp 437 >nul\r\n\"{}\" {args} <nul >nul\r\npowershell.exe -NoProfile -NonInteractive -Command \"[Console]::InputEncoding.CodePage; [Console]::OutputEncoding.CodePage\" >\"{}\"",
+                command.display(),
+                pages.display()
+            ),
+            &[],
+        );
+        assert_eq!(fs::read_to_string(&pages).unwrap().split_whitespace().collect::<Vec<_>>(), ["437", "437"], "{args}");
+    }
+}

@@ -3,6 +3,7 @@ use std::ffi::{c_void, OsString};
 use std::io::{self, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::OnceLock;
 
 use super::{
     child, config_home, mint_launch_id, nonempty_env, prepare_cache, probe, read_payload,
@@ -15,6 +16,8 @@ const WAITED_BY: &str = "MERCURY_WAITED_BY";
 const WAITING_PARENT: &str = "parent";
 const PAGE_FOUND: &str = "MERCURY_WIN32_CONSOLE_PAGE";
 
+static PAGES_FOUND: OnceLock<(u32, u32)> = OnceLock::new();
+
 const RESET: &str = "\x1b[?2026l\x1b[0m\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1004l\x1b[?2004l\x1b[?1007l\x1b[?1049l\x1b[?1004l\x1b[?25h\x1b]111\x07";
 
 #[link(name = "kernel32")]
@@ -23,6 +26,7 @@ extern "system" {
         -> i32;
     fn SetConsoleCP(code_page: u32) -> i32;
     fn SetConsoleOutputCP(code_page: u32) -> i32;
+    fn GetConsoleCP() -> u32;
     fn GetConsoleOutputCP() -> u32;
     fn GetCurrentProcess() -> *mut c_void;
 }
@@ -192,12 +196,25 @@ pub fn prepare() -> Result<(), String> {
         if found != 0 && env::var_os(PAGE_FOUND).is_none() {
             env::set_var(PAGE_FOUND, found.to_string());
         }
+        let found_input = GetConsoleCP();
+        if found != 0 && found_input != 0 {
+            let _ = PAGES_FOUND.set((found_input, found));
+        }
         if SetConsoleCP(65001) != 0 && SetConsoleOutputCP(65001) != 0 {
             env::set_var("MERCURY_WIN32_UTF8_PRESET", "1");
         }
     }
     name_the_waiter();
     Ok(())
+}
+
+pub fn give_back() {
+    if let Some(&(input, output)) = PAGES_FOUND.get() {
+        unsafe {
+            SetConsoleCP(input);
+            SetConsoleOutputCP(output);
+        }
+    }
 }
 
 pub fn node_missing(_dir: &Path) -> String {

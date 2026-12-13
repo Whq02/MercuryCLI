@@ -210,7 +210,10 @@ fn main() {
             process::exit(1);
         }
     }
-    match launch() {
+    let launched = launch();
+    #[cfg(windows)]
+    host::give_back();
+    match launched {
         Ok(code) => process::exit(code),
         Err(refusal) => {
             eprint!("{refusal}");
