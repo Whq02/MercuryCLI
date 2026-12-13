@@ -2,7 +2,7 @@ import { agyExemptGeneration } from '../../platform/environment/agyRunGeneration
 
 import net from 'node:net'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
-import { mkdirSync, readFileSync, unlinkSync } from 'node:fs'
+import { lstatSync, mkdirSync, readFileSync, unlinkSync } from 'node:fs'
 import {
   readFile,
   writeFile,
@@ -19,7 +19,7 @@ import { isProcessAlive } from './ownerWatch.js'
 import { lockHeldByLivePidSync } from './planeRecords.js'
 import { availableCores } from '../../platform/processes/availableCores.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
-import { defaultMercuryTempBase, localIpcDoorKind, posixFileModesApply } from '../../platform/host-os/files.js'
+import { defaultMercuryTempBase, localIpcDoorKind, mercuryTempDirName, posixFileModesApply } from '../../platform/host-os/files.js'
 import { errorMessage, getErrnoCode } from '../../platform/errors/errors.js'
 import { recordSpawnExit } from '../roster/spawnLedger.js'
 import { daemonHomeStands, ensureDaemonHomeDir, publishInDaemonHome } from './daemonHome.js'
@@ -43,6 +43,29 @@ declare const MACRO: { VERSION: string }
 export { daemonDir, daemonStatePath, readDaemonState, type DaemonState }
 
 const SUN_PATH_SAFE_MAX = 100
+
+function controlTempFolder(): string {
+  const folder = join(defaultMercuryTempBase(), mercuryTempDirName())
+  let entry
+  try {
+    entry = lstatSync(folder, { throwIfNoEntry: false })
+    if (!entry) {
+      try {
+        mkdirSync(folder, { mode: 0o700 })
+      } catch (error) {
+        if (getErrnoCode(error) !== 'EEXIST') throw error
+      }
+      entry = lstatSync(folder)
+    }
+  } catch (error) {
+    throw new Error(`Cannot prepare the control socket folder ${folder}: ${errorMessage(error)}`)
+  }
+  if (!entry.isDirectory()) throw new Error(`Cannot use the control socket folder ${folder}: it must be a real directory, not a link or a file.`)
+  if (entry.uid !== process.getuid?.()) throw new Error(`Cannot use the control socket folder ${folder}: it belongs to another user.`)
+  if ((entry.mode & 0o022) !== 0) throw new Error(`Cannot use the control socket folder ${folder}: other users can write to it.`)
+  return folder
+}
+
 function controlPathIn(dir: string, hostPlatform: string): string {
   if (hostPlatform === 'win32') {
     const h = createHash('sha1').update(directoryIdentity(dir).key).digest('hex').slice(0, 12)
@@ -51,7 +74,7 @@ function controlPathIn(dir: string, hostPlatform: string): string {
   const preferred = join(dir, 'control.sock')
   if (Buffer.byteLength(preferred, 'utf8') <= SUN_PATH_SAFE_MAX) return preferred
   const h = createHash('sha1').update(dir).digest('hex').slice(0, 12)
-  return join(defaultMercuryTempBase(), `hermes-daemon-${h}.sock`)
+  return join(controlTempFolder(), `hermes-daemon-${h}.sock`)
 }
 
 export function controlSockPath(hostPlatform: string = platform()): string {
@@ -68,7 +91,7 @@ function planeHomeHash(plane: string): string | null {
 
 export function predecessorSockPath(pid: number, plane: string = controlSockPath()): string {
   const path = `${plane}.${pid}`
-  if (localIpcDoorKind() === 'named-pipe' || Buffer.byteLength(path) <= 100) return path
+  if (localIpcDoorKind() === 'named-pipe' || Buffer.byteLength(path) <= SUN_PATH_SAFE_MAX) return path
   const hash = planeHomeHash(plane)
   return join(dirname(plane), hash === null ? `${pid}.sock` : `${hash}.${pid}.sock`)
 }
@@ -81,16 +104,23 @@ export function ownControlSockPath(): string {
   return daemonSockPath(process.pid)
 }
 
+function recordedControlPath(dir: string, path: string, hostPlatform: string): string {
+  return hostPlatform !== 'win32' && planeHomeHash(path) !== null ? controlPathIn(dir, hostPlatform) : path
+}
+
 function reachIn(dir: string): { path: string; key: string } | null {
+  let path: string
+  let key: string
   try {
     const state = JSON.parse(readFileSync(join(dir, 'daemon.json'), 'utf8')) as DaemonState
     if (typeof state.controlSock !== 'string' || !Number.isInteger(state.pid) || state.pid <= 0 || !isProcessAlive(state.pid)) return null
-    const key = readFileSync(join(dir, 'control.key'), 'utf8').trim()
-    return key === '' ? null : { path: state.controlSock, key }
+    path = state.controlSock
+    key = readFileSync(join(dir, 'control.key'), 'utf8').trim()
   } catch (error) {
     passedOver(error)
     return null
   }
+  return key === '' ? null : { path: recordedControlPath(dir, path, platform()), key }
 }
 
 export function predecessorSockPidOf(entry: string, plane: string = controlSockPath()): number | null {
@@ -105,16 +135,17 @@ export function predecessorSockPidOf(entry: string, plane: string = controlSockP
 }
 
 export function controlConnectPath(hostPlatform: string = platform()): string {
+  let recorded: string | undefined
   try {
     const state = JSON.parse(readFileSync(daemonStatePath(), 'utf8')) as DaemonState
     const local = typeof state.controlSock === 'string' && (hostPlatform === 'win32'
       ? state.controlSock.startsWith('\\\\.\\pipe\\hermes-daemon-') && /^[0-9a-f]{12}$/.test(state.controlSock.slice('\\\\.\\pipe\\hermes-daemon-'.length))
       : state.controlSock.startsWith('/'))
-    if (local && Number.isInteger(state.pid) && state.pid > 0 && isProcessAlive(state.pid)) return state.controlSock
+    if (local && Number.isInteger(state.pid) && state.pid > 0 && isProcessAlive(state.pid)) recorded = state.controlSock
   } catch (error) {
     passedOver(error)
   }
-  return controlSockPath(hostPlatform)
+  return recorded === undefined ? controlSockPath(hostPlatform) : recordedControlPath(daemonDir(), recorded, hostPlatform)
 }
 
 export function controlKeyPath(): string {
