@@ -5,7 +5,8 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { connect, createServer as createTcpServer, type Socket } from 'node:net'
 import { join } from 'node:path'
-import { builtDist } from '../lib/builtProduct.ts'
+import { crewCostLabel, crewElapsedLabel, crewmateFactsOf, crewModelLabel, crewStateLabel, crewTokensSummary } from '../../src/engine/connector/crewFacts.ts'
+import { builtDist, liveFactsOf, withFixtureRunner } from '../lib/builtProduct.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { anthropicReply, openCloudBox, until } from './cloudBox.ts'
 
@@ -412,7 +413,7 @@ const proxyPort = (tcpProxy.address() as { port: number }).port
 const env = {
   PATH: process.env.PATH,
   HOME: join(box.work, 'home'),
-  TMPDIR: box.work,
+  TMPDIR: box.env.TMPDIR,
   MERCURY_CONFIG_DIR: configDir,
   MERCURY_CREDENTIAL_STORE: 'file',
   MERCURY_LOCAL_PROBE_TARGETS: 'none',
@@ -518,6 +519,39 @@ try {
   check('F8-HTTP64K: >64 KB HTTP body on /v1/board/post is refused by relay server', allRemoteBodies.includes('at most 65536') || allRemoteBodies.includes('64 KB'), allRemoteBodies.slice(-1200))
 
   check('F5 & F8-Resume: ResumeCrewmate on finished cloud seat carries remaining budget (< $2.00) and ResumeCrewmate(interrupt: true) stops and resumes running cloud seat without transcript error', allLeadBodies.includes('RESUMED-FOLLOWUP-DONE') && /of \$1\.\d\d/.test(allLeadBodies) && allRemoteBodies.includes('INTERRUPTED-STOP-TASK') && !allLeadBodies.includes('no transcript on disk'), { hasResumed: allLeadBodies.includes('RESUMED-FOLLOWUP-DONE'), hasInterrupt: allRemoteBodies.includes('INTERRUPTED-STOP-TASK') })
+  const receipts = liveRun.stdout.trim().split('\n').map(line => JSON.parse(line) as { type: string; state?: string; task_id?: string; usage?: { tokens: number } })
+    .filter(row => row.type === 'task' && row.state === 'ended' && row.task_id === firstSeatId)
+  check('the background receipt counts the relayed calls once across reconnect and a resumed run reports only its own calls', receipts[0]?.usage?.tokens === remoteStep * 940 && receipts[1]?.usage?.tokens === 940, { receipts, remoteStep })
+  const finish = Promise.withResolvers<void>()
+  const seat = 'as a cloud seat, with the lead (main)'
+  await withFixtureRunner([
+    { kind: 'tool_use', name: 'Crewmate', input: { name: 'meter', description: 'Count the work', prompt: 'Read then report.', run_in_background: false, cloud: { target: 'box:flaky' } } },
+    { whenBody: seat, kind: 'tool_use', preText: 'Reading.', name: 'Read', input: { file_path: 'README.md' }, usage: { input_tokens: 400, output_tokens: 40, cache_read_input_tokens: 200, cache_creation_input_tokens: 80 } },
+    { whenBody: seat, kind: 'paced', gate: finish.promise, deltas: ['METER-DONE'], gapMs: 1, usage: { input_tokens: 300, output_tokens: 60, cache_read_input_tokens: 100, cache_creation_input_tokens: 40 } },
+    { kind: 'text', text: 'METER-RECEIVED' },
+  ], async (runner, api) => {
+    const meter = async () => {
+      const row = (await liveFactsOf(runner)).work?.find(r => r.name.startsWith('meter ·'))
+      assert.ok(row, 'the cloud crewmate must be on the roster')
+      const facts = crewmateFactsOf(row, null)!
+      console.log('  Crew:', row.name, crewModelLabel(facts), crewStateLabel(facts), crewTokensSummary(facts), crewElapsedLabel(facts, Date.now()), crewCostLabel(facts) ?? '')
+      return row
+    }
+    const calls = () => api.messageRequests().filter(r => r.raw.includes(seat))
+    await runner.prompt('Launch the meter.')
+    await until('the cloud seat to make its second call', () => calls().length >= 2 || runner.rows.some(row => row.type === 'outcome'))
+    assert.equal(calls().length, 2, JSON.stringify(runner.rows.filter(row => row.type === 'tool_result')).slice(-1000))
+    const live = await meter()
+    check('a live cloud row counts one settled reply, not its blocks or the next call’s hold', live.status === 'running' && live.model === MODEL && live.startTime > 0 && live.endTime === undefined && live.contextTokens === 720 && live.inputTokens === 400 && live.outputTokens === 40 && live.cacheReadTokens === 200 && live.totalTokens === 440 && Math.abs((live.costUSD ?? NaN) - 0.0036) < 1e-9, live)
+    finish.resolve()
+    const ended = await runner.waitFor('cloud seat ended', row => row.type === 'task' && row.state === 'ended')
+    await runner.waitFor('lead received the foreground result', row => row.type === 'outcome')
+    const done = await meter()
+    check('the settled row carries the last context, cumulative tokens, model spend and time, with no extra model call', done.status === 'completed' && done.model === MODEL && done.startTime === live.startTime && (done.endTime ?? 0) > done.startTime && done.contextTokens === 500 && done.inputTokens === 700 && done.outputTokens === 100 && done.cacheReadTokens === 300 && done.totalTokens === 800 && Math.abs((done.costUSD ?? NaN) - 0.0069) < 1e-9 && calls().length === 2, done)
+    check('the roster supplies the phone with the serving key’s stamp and the model window', done.sentOn?.startsWith('key:') === true && (done.contextWindow ?? 0) > 0, done)
+    const receipt = api.messageRequests().find(r => r.raw.includes('METER-DONE'))?.raw ?? ''
+    check('the task and foreground receipts count the same tokens and tool uses', (ended.usage as { tokens?: number })?.tokens === 800 && receipt.includes('total_tokens: 800') && receipt.includes('tool_uses: 1'), { ended, receipt: receipt.slice(-700) })
+  }, { model: MODEL, argv: ['--mode', 'sovereign', '--allowed-tools', 'Crewmate'], cwd: repoDir, env: { HOME: env.HOME, TMPDIR: env.TMPDIR, MERCURY_CONFIG_DIR: configDir, ANTHROPIC_API_KEY: CANARY } })
   const canaryFound = execFileSync('docker', ['exec', '-i', box.container, 'sh', '-c', 'umask 077; cat > /root/.canary; grep -rl -s -F -f /root/.canary / --exclude-dir=proc --exclude-dir=sys --exclude=.canary; rm -f /root/.canary'], { input: CANARY, encoding: 'utf8' }).trim()
   check('no provider API key ever reached the remote box', canaryFound === '', canaryFound)
 
@@ -525,25 +559,26 @@ try {
     const dir = join(configDir, 'host', 'runners')
     if (!existsSync(dir)) return false
     const records = readdirSync(dir).filter(f => f.endsWith('.json')).map(f => JSON.parse(readFileSync(join(dir, f), 'utf8')) as { status: string; reason?: string })
-    return records.length >= 4 && records.every(r => r.status === 'released')
+    return records.length >= 5 && records.every(r => r.status === 'released')
   }, 30_000)
 
   const runnerRecords = readdirSync(join(configDir, 'host', 'runners'))
     .filter(f => f.endsWith('.json'))
     .map(f => JSON.parse(readFileSync(join(configDir, 'host', 'runners', f), 'utf8')) as { id: string; status: string; reason?: string })
-  check('Stop ended the interrupted cloud seat and released its runner lease', runnerRecords.length >= 4 && runnerRecords.some(r => r.status === 'released' && r.reason === 'operator'), runnerRecords)
+  check('Stop ended the interrupted cloud seat and released its runner lease', runnerRecords.length >= 5 && runnerRecords.some(r => r.status === 'released' && r.reason === 'operator'), runnerRecords)
   const leftoverDirs = (await box.sh('ls -d /tmp/mercury-run-* 2>/dev/null; true')).trim()
   check('no runner workspace folders remain on the remote box after completion and Stop', leftoverDirs === '', leftoverDirs)
 
   if (failures > 0) {
     console.error(`FAIL prove-slow-cloud-seat-loopback: ${failures} failure(s)`)
-    process.exit(1)
+    process.exitCode = 1
+  } else {
+    console.log('PASS prove-slow-cloud-seat-loopback: in-session cloud seat launch, usage, two-way board Q&A, reconnect exact-once delivery, ref pullback and Stop all passed')
   }
-  console.log('PASS prove-slow-cloud-seat-loopback: in-session cloud seat launch, two-way board Q&A, reconnect exact-once delivery, ref pullback and Stop all passed')
 } finally {
   dropSockets()
   tcpProxy.close()
   provider.closeAllConnections()
   provider.close()
-  box.close()
+  await box.close()
 }

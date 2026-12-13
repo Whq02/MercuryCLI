@@ -125,6 +125,24 @@ try {
     onAKey?.sentOn === KEY && thenTheSignIn?.sentOn === 'sign-in' && unstamped !== undefined && !('sentOn' in unstamped) && mainWindow > 0 && onAKey.contextWindow === mainWindow && thenTheSignIn.contextTokens === 9020 && thenTheSignIn.contextWindow === mainWindow,
     JSON.stringify({ onAKey, thenTheSignIn, unstamped, mainWindow }),
   )
+  const { crewmateFactsOf, crewTokensSummary } = await import('../../src/engine/connector/crewFacts.ts')
+  const missing = reply('missing', 400, KEY)
+  missing.message.usage.cache_read_input_tokens = null
+  const unstated = rowAfter(missing)!
+  const charged = reply('priced', 0, KEY)
+  charged.message.usage = { ...charged.message.usage, output_tokens: 0, stated_cost_usd: 0.12 }
+  const priceOnly = rowAfter(charged)!
+  check('missing cache or token counters stay unknown even when the model reports its charge',
+    unstated.cacheReadTokens === undefined && priceOnly.costUSD === 0.12 && priceOnly.totalTokens === undefined && priceOnly.contextTokens === undefined && crewTokensSummary(crewmateFactsOf(priceOnly, null)!) === 'usage not reported',
+    JSON.stringify({ unstated, priceOnly }))
+  const last = reply('last', 300, KEY)
+  last.message.usage = { ...last.message.usage, output_tokens: 60, cache_read_input_tokens: 100, cache_creation_input_tokens: 40 }
+  const opening = reply('first', 400, KEY)
+  opening.message.usage = { ...opening.message.usage, output_tokens: 40, cache_read_input_tokens: 200, cache_creation_input_tokens: 80 }
+  const meter = rowAfter(opening, opening, last)!
+  check('a crew row shows the last context with cache writes, and cumulative input, output and reads, once per response',
+    crewTokensSummary(crewmateFactsOf(meter, null)!) === '500 context · 700 in · 100 out · 300 cached' && meter.totalTokens === 800,
+    JSON.stringify(meter))
 
   console.log('§2 the id of an account, and how it is billed')
   const FIRST_KEY = 'proof-key-of-the-first-account'
@@ -253,6 +271,7 @@ try {
   ]
   const mate = (id: string, over: Record<string, unknown>) => ({ id, kind: 'agent', name: id, status: 'running', startTime: SENT_AT, model: 'claude-sonnet-5-5', inputTokens: 4000, outputTokens: 20, totalTokens: 4020, contextTokens: 4020, contextWindow: 200_000, costUSD: 0.0082, ...over })
   const work = [
+    { ...meter, name: 'meter', startTime: SENT_AT },
     mate('on-the-sign-in', { sentOn: 'sign-in' }),
     mate('on-the-key', { sentOn: 'key:0123456789ab' }),
     mate('on-the-key-unpriced', { sentOn: 'key:0123456789ab', unpricedTurns: 1 }),
@@ -292,7 +311,8 @@ try {
   }
   check(
     'a crewmate carries the family and the account its last reply was sent on, the meter that binds its own model there, its own context and its own tokens; its spend goes out only under a login that is metered and only when every turn was priced, never under a plan; one that began before the present sign-in was made names its family and no account; one that has had no reply carries none of it; and a shell is no crewmate',
-    underThePlan.size === 5 && underTheKey.size === 5 &&
+    underThePlan.size === 6 && underTheKey.size === 6 &&
+      JSON.stringify(own(underTheKey, 'meter')) === JSON.stringify(['anthropic', 'account-of-the-key', undefined, { used: 500, window: mainWindow }, meter.costUSD, 800]) &&
       JSON.stringify(own(underThePlan, 'on-the-sign-in')) === JSON.stringify(['anthropic', 'account-of-the-sign-in', 'pool:seven_day_sonnet', { used: 4020, window: 200_000 }, undefined, 4020]) &&
       JSON.stringify(own(underThePlan, 'on-the-key')) === JSON.stringify(['anthropic', 'account-of-the-key', undefined, { used: 4020, window: 200_000 }, undefined, 4020]) &&
       JSON.stringify(own(underTheKey, 'on-the-key')) === JSON.stringify(['anthropic', 'account-of-the-key', undefined, { used: 4020, window: 200_000 }, 0.0082, 4020]) &&

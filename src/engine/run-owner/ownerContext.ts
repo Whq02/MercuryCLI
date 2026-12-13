@@ -1,4 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
+import type { SpendCredential } from '../../models/usage/spendCredential.js'
+import type { ApiUsage } from '../message-shapes/wire.js'
 import type { OwnerKey } from './ownerKey.js'
 
 export type InvocationKind = 'spawn' | 'resume'
@@ -42,11 +44,17 @@ export type OwnerSpend = {
   estimated?: true
 }
 
+export type LocalUsage = {
+  readonly usage: ApiUsage
+  readonly sentOn?: SpendCredential
+  readonly unpriced: boolean
+}
+
 type OwnerContext = {
   agent?: CrewmateContext
   directory?: OwnerDirectoryContext
   workload?: string | undefined
-  spendSink?: (spend: OwnerSpend) => void
+  spendSink?: (spend: OwnerSpend, local: LocalUsage) => void
   sent?: { requestHeaders(headers: Headers): void }
   relay?: { requestHeaders(headers: Headers): void }
   authHome?: string

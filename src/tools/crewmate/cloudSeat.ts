@@ -7,16 +7,21 @@ import { askOperatorForCloudSeat, buildCloudSeatCard } from '../../commands/clou
 import type { CloudDoor } from '../../crew/board/contracts.js'
 import { openSwarmCloudDoor, reserveSwarmLaunch, swarmStore } from '../../crew/board/seam.js'
 import { proseForCaller } from '../../engine/message-shapes/crewFrames.js'
+import type { ApiUsage } from '../../engine/message-shapes/wire.js'
 import { getTaskOutputPath } from '../../engine/task-framework/diskOutput.js'
 import {
   completeCrewmateTask,
+  createProgressTracker,
   enqueueCrewmateNotification,
   failCrewmateTask,
+  foldCrewmateUsage,
+  getProgressUpdate,
   killAsyncCrewmate,
   registerAsyncCrewmate,
   registerCrewmateName,
   registerCrewmateStopHook,
   setCrewmateWaitLine,
+  updateCrewmateProgress,
 } from '../../engine/tasks/local-agent/crewmateTask.js'
 import { pullBack, pullBackRef, type PulledAdvisories, type PulledCommit } from '../../models/agent-host/local/pullBack.js'
 import { stageRunnerPayload } from '../../models/agent-host/local/payload.js'
@@ -31,6 +36,7 @@ import { syncCommit } from '../../models/hosting/compute/sync.js'
 import { checked } from '../../models/hosting/compute/transport.js'
 import { hostRunner } from '../../models/hosting/ssh.js'
 import { callModelForRunner, modelRefusalBeforeAnyRequest } from '../../models/roads/callModelRouter.js'
+import { formatSessionCost } from '../../models/roads/spendSpelling.js'
 import { modelPricingBasis } from '../../models/usage/modelCost.js'
 import { errorMessage } from '../../platform/errors/errors.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
@@ -303,8 +309,8 @@ async function startCloudSeatRun(args: {
     }
   }
 
-  let settledCalls = 0
-  let settledSpentUsd = 0
+  const tracker = createProgressTracker()
+  let lastUsage: ApiUsage | undefined
   let pulledHead = ''
   let pulledRef: string | undefined
   let pulledCommits = 0
@@ -354,9 +360,10 @@ async function startCloudSeatRun(args: {
       callModelForRunner,
       { calls: 0, spentUsd: 0 },
       {
-        settled: ledger => {
-          settledCalls = ledger.calls
-          settledSpentUsd = ledger.spentUsd
+        usage: report => {
+          foldCrewmateUsage(tracker.ledger, report)
+          lastUsage = report.reply
+          publishProgress()
         },
         waiting: state => {
           setCrewmateWaitLine(agentId, `a model call waits for room in the $${admitted.modelBudgetUsd.toFixed(2)} budget (${state.calls} waiting)`, rootSetAppState)
@@ -414,8 +421,12 @@ async function startCloudSeatRun(args: {
       setAppState: rootSetAppState,
       toolUseId,
       model,
+      startTime,
     })
     const taskController = registered.abortController
+    function publishProgress(): void {
+      updateCrewmateProgress(agentId, getProgressUpdate(tracker), rootSetAppState, taskController)
+    }
     let stopping: Promise<void> | undefined
     const stopAndRelease = (): Promise<void> => {
       if (stopping !== undefined) return stopping
@@ -487,7 +498,11 @@ async function startCloudSeatRun(args: {
                 try { row = JSON.parse(line) as Record<string, unknown> } catch { continue }
                 writeEvent({ type: 'agent', row })
                 const callId = typeof row.call_id === 'string' ? row.call_id : ''
-                if (row.type === 'tool_call' && (row.tool === 'Bash' || row.tool === 'Git')) committing.add(callId)
+                if (row.type === 'tool_call') {
+                  tracker.toolUseCount += 1
+                  publishProgress()
+                  if (row.tool === 'Bash' || row.tool === 'Git') committing.add(callId)
+                }
                 if ((row.type === 'tool_result' && committing.delete(callId)) || row.type === 'outcome') triggerPull()
                 const extracted = extractOutcomeText(row)
                 if (extracted !== undefined) lastAssistantText = extracted
@@ -508,8 +523,6 @@ async function startCloudSeatRun(args: {
         unregisterStopHook()
         activeDoor.close()
         await activeRelay.close().catch(passedOver)
-        settledCalls = activeRelay.calls()
-        settledSpentUsd = activeRelay.spentUsd()
         if (lostError !== undefined) {
           activeLease.detach()
         } else {
@@ -519,8 +532,19 @@ async function startCloudSeatRun(args: {
         writer?.close()
       }
 
-      const elapsed = formatDuration(Date.now() - startTime)
-      const costLine = `${admitted.target} · ${elapsed} · ${settledCalls} model calls, ~$${settledSpentUsd.toFixed(2)} of $${admitted.modelBudgetUsd.toFixed(2)}`
+      const settledCalls = activeRelay.calls()
+      const settledSpentUsd = activeRelay.spentUsd()
+      const durationMs = Date.now() - startTime
+      const { costUSD, unpricedTurns, totalTokens, toolUseCount } = getProgressUpdate(tracker)
+      const usage = totalTokens > 0 ? { totalTokens, toolUses: toolUseCount, durationMs } : undefined
+      const settlement = {
+        settleFrame: !runInBackground,
+        ...(usage !== undefined ? { usage: { tokens: totalTokens, toolUses: toolUseCount, durationMs } } : {}),
+      }
+      const price = costUSD !== undefined || unpricedTurns !== undefined ? formatSessionCost(costUSD ?? 0, unpricedTurns ?? 0) : 'spend not reported'
+      const budget = settledSpentUsd > (costUSD ?? 0) ? ` · model budget used ~${formatSessionCost(settledSpentUsd, 0)}` : ''
+      const rental = activeLease.vendor === 'box' ? '' : ` · machine rental at $${activeLease.pricePerHour.toFixed(4)}/hr`
+      const costLine = `${admitted.target} · ${formatDuration(durationMs)} · ${settledCalls} model calls, ${price}${budget} of $${admitted.modelBudgetUsd.toFixed(2)}${rental}`
       cloudSeatRecords.set(agentId, {
         agentId,
         name: seatName,
@@ -560,6 +584,7 @@ async function startCloudSeatRun(args: {
             status: 'killed',
             stopReason: 'stopped',
             finalMessage: report,
+            usage,
             setAppState: rootSetAppState,
             toolUseId,
             controller: taskController,
@@ -576,13 +601,14 @@ async function startCloudSeatRun(args: {
             : 'No commits were fetched before the loss. Uncommitted work on the machine is lost.',
           costLine,
         ].join('\n')
-        failCrewmateTask(agentId, lostMsg, rootSetAppState, taskController)
+        failCrewmateTask(agentId, lostMsg, rootSetAppState, taskController, settlement)
         if (runInBackground) {
           enqueueCrewmateNotification({
             taskId: agentId,
             description: `${seatName} · ${admitted.target}`,
             status: 'failed',
             error: lostError.message,
+            usage,
             finalMessage: lostMsg,
             setAppState: rootSetAppState,
             toolUseId,
@@ -602,12 +628,13 @@ async function startCloudSeatRun(args: {
       ].join('\n')
 
       if (exitCode === 0) {
-        completeCrewmateTask({ agentId, status: 'completed', content: [{ type: 'text', text: report }] }, rootSetAppState, taskController)
+        completeCrewmateTask({ agentId, status: 'completed', content: [{ type: 'text', text: report }] }, rootSetAppState, taskController, settlement)
         if (runInBackground) {
           enqueueCrewmateNotification({
             taskId: agentId,
             description: `${seatName} · ${admitted.target}`,
             status: 'completed',
+            usage,
             finalMessage: report,
             setAppState: rootSetAppState,
             toolUseId,
@@ -618,13 +645,14 @@ async function startCloudSeatRun(args: {
       }
 
       const failWords = `Cloud seat ${seatName} exited with code ${exitCode}.`
-      failCrewmateTask(agentId, failWords, rootSetAppState, taskController)
+      failCrewmateTask(agentId, failWords, rootSetAppState, taskController, settlement)
       if (runInBackground) {
         enqueueCrewmateNotification({
           taskId: agentId,
           description: `${seatName} · ${admitted.target}`,
           status: 'failed',
           error: failWords,
+          usage,
           finalMessage: report,
           setAppState: rootSetAppState,
           toolUseId,
@@ -657,35 +685,22 @@ async function startCloudSeatRun(args: {
     }
 
     const finished = await runningPromise
-    if (finished.status === 'completed') {
-      return {
-        data: {
-          status: 'completed',
-          agentId,
-          agentName: seatName,
-          content: [{ type: 'text', text: finished.report }],
-          totalDurationMs: Date.now() - startTime,
-          totalTokens: 0,
-          totalToolUseCount: settledCalls,
-          usage: { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: null, cache_read_input_tokens: null, server_tool_use: null, service_tier: null, cache_creation: null },
-          prompt: taskPrompt,
-        },
-      }
+    const { totalTokens, toolUseCount, costUSD, unpricedTurns } = getProgressUpdate(tracker)
+    const receipt = {
+      agentId,
+      agentName: seatName,
+      content: [{ type: 'text' as const, text: finished.report }],
+      totalDurationMs: Date.now() - startTime,
+      totalToolUseCount: toolUseCount,
+      ...(totalTokens > 0 ? { totalTokens } : {}),
+      ...(lastUsage !== undefined && tracker.ledger.contextTokens > 0 ? { usage: lastUsage } : {}),
+      ...(costUSD === undefined ? {} : { costUSD }),
+      ...(unpricedTurns === undefined ? {} : { unpricedTurns }),
+      prompt: taskPrompt,
     }
-    return {
-      data: {
-        status: 'failed',
-        agentId,
-        agentName: seatName,
-        error: finished.error ?? 'Cloud seat did not complete.',
-        content: [{ type: 'text', text: finished.report }],
-        totalDurationMs: Date.now() - startTime,
-        totalTokens: 0,
-        totalToolUseCount: settledCalls,
-        usage: { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: null, cache_read_input_tokens: null, server_tool_use: null, service_tier: null, cache_creation: null },
-        prompt: taskPrompt,
-      },
-    }
+    return finished.status === 'completed'
+      ? { data: { ...receipt, status: 'completed' } }
+      : { data: { ...receipt, status: 'failed', error: finished.error ?? 'Cloud seat did not complete.' } }
   } catch (error) {
     rmSync(scratch, { recursive: true, force: true })
     door?.close()

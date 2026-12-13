@@ -16,6 +16,7 @@ import type { AgentDefinition } from '../../../crew/agents/agentDefinition.js'
 import type { AssistantMessage, Message } from '../../message-shapes/message.js'
 import { evalNestedToolIds } from '../../../tools/engines/eval-kernels/bridgeProgress.js'
 import type { ApiUsage } from '../../message-shapes/wire.js'
+import type { LocalUsage } from '../../run-owner/ownerContext.js'
 import { isRecord } from '../../../platform/primitives/isRecord.js'
 import type { Tools } from '../../../tools/kit/tool.js'
 import { findToolByName, safeSearchOrReadClassification } from '../../../tools/kit/tool.js'
@@ -94,14 +95,14 @@ type CrewmateProgress = {
 type CrewmateLedger = {
   inputTokens: number
   outputTokens: number
-  cacheReadTokens: number
+  cacheReadTokens?: number
   contextTokens: number
   costUSD: number
   unpricedTurns: number
   servedModel?: string
   sentOn?: SpendCredential
   lastResponseId?: string
-  lastResponse?: { input: number; output: number; cached: number; cost: number; unpriced: number }
+  lastResponse?: { input: number; output: number; cacheBefore?: number; cost: number; unpriced: number }
 }
 
 export type ProgressTracker = {
@@ -115,7 +116,7 @@ export type ProgressTracker = {
 }
 
 export function createCrewmateLedger(): CrewmateLedger {
-  return { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, contextTokens: 0, costUSD: 0, unpricedTurns: 0 }
+  return { inputTokens: 0, outputTokens: 0, contextTokens: 0, costUSD: 0, unpricedTurns: 0 }
 }
 
 function foldTurnProgressIntoTracker(tracker: ProgressTracker, event: unknown, nowMs: number = Date.now()): boolean {
@@ -128,40 +129,52 @@ function foldTurnProgressIntoTracker(tracker: ProgressTracker, event: unknown, n
 export function foldResponseIntoLedger(ledger: CrewmateLedger, assistant: AssistantMessage): void {
   const usage = assistant.message.usage
   if (!usage) return
-  const context = getTokenCountFromUsage(usage as ApiUsage)
-  const output = usage.output_tokens ?? 0
-  const input = getSpentTokensFromUsage(usage as ApiUsage) - output
   const stated = statedChargeUSD(usage.stated_cost_usd)
-  if (context <= 0 && stated === undefined) return
+  if (stated === undefined && getTokenCountFromUsage(usage) <= 0) return
   const rawModel = (assistant.message as { model?: unknown }).model
   const model = typeof rawModel === 'string' && rawModel.trim() !== '' ? rawModel : undefined
   const startedAtMs = Number(usage.request_started_at_ms) || Date.parse(assistant.timestamp)
   const price = model === undefined ? undefined : priceRequest(model, {
     ...usage,
     input_tokens: usage.input_tokens ?? 0,
-    output_tokens: output,
+    output_tokens: usage.output_tokens ?? 0,
     ...(Number.isFinite(startedAtMs) ? { request_started_at_ms: startedAtMs } : {}),
   }, stated)
-  const next = { input, output, cached: usage.cache_read_input_tokens ?? 0, cost: price?.costUSD ?? 0, unpriced: !price || price.basis === 'unpriced' ? 1 : 0 }
-  const id = typeof assistant.message.id === 'string' ? assistant.message.id : undefined
+  foldCrewmateUsage(ledger, {
+    usage,
+    model,
+    sentOn: assistant.sentOn,
+    costUSD: price?.costUSD ?? 0,
+    unpriced: !price || price.basis === 'unpriced',
+  }, typeof assistant.message.id === 'string' ? assistant.message.id : undefined)
+}
+
+export function foldCrewmateUsage(
+  ledger: CrewmateLedger,
+  report: LocalUsage & { model?: string; costUSD: number; reply?: ApiUsage },
+  id?: string,
+): void {
+  const { usage, model, sentOn } = report
   if (id !== undefined && ledger.lastResponseId === id && ledger.lastResponse !== undefined) {
     const prev = ledger.lastResponse
     ledger.inputTokens -= prev.input
     ledger.outputTokens -= prev.output
-    ledger.cacheReadTokens -= prev.cached
+    ledger.cacheReadTokens = prev.cacheBefore
     ledger.costUSD -= prev.cost
     ledger.unpricedTurns -= prev.unpriced
   }
+  const output = usage.output_tokens ?? 0
+  const next = { input: getSpentTokensFromUsage(usage) - output, output, cacheBefore: ledger.cacheReadTokens, cost: report.costUSD, unpriced: report.unpriced ? 1 : 0 }
   ledger.inputTokens += next.input
   ledger.outputTokens += next.output
-  ledger.cacheReadTokens += next.cached
-  ledger.contextTokens = context
+  if (usage.cache_read_input_tokens != null) ledger.cacheReadTokens = (ledger.cacheReadTokens ?? 0) + usage.cache_read_input_tokens
+  ledger.contextTokens = getTokenCountFromUsage(report.reply ?? usage)
   ledger.costUSD += next.cost
   ledger.unpricedTurns += next.unpriced
   ledger.lastResponseId = id
   ledger.lastResponse = next
   if (model !== undefined) ledger.servedModel = model
-  if (assistant.sentOn !== undefined) ledger.sentOn = assistant.sentOn
+  ledger.sentOn = sentOn
 }
 
 type ActivityDescriptionResolver = (toolName: string, input: unknown) => string | null
@@ -260,16 +273,16 @@ export function getProgressUpdate(tracker: ProgressTracker): CrewmateProgress {
     totalToolUseCount: tracker.toolUseCount,
     ...(lastActivity !== undefined ? { lastActivity } : {}),
     recentActivities,
-    ...(ledger.contextTokens > 0
+    ...(ledger.contextTokens > 0 || tokenCount > 0
       ? {
           inputTokens: ledger.inputTokens,
           outputTokens: ledger.outputTokens,
-          cacheReadTokens: ledger.cacheReadTokens,
+          ...(ledger.cacheReadTokens !== undefined ? { cacheReadTokens: ledger.cacheReadTokens } : {}),
           contextTokens: ledger.contextTokens,
-          costUSD: ledger.costUSD,
-          unpricedTurns: ledger.unpricedTurns,
         }
       : {}),
+    ...(ledger.costUSD > 0 ? { costUSD: ledger.costUSD } : {}),
+    ...(ledger.unpricedTurns > 0 ? { unpricedTurns: ledger.unpricedTurns } : {}),
     ...(ledger.servedModel !== undefined ? { model: ledger.servedModel } : {}),
     ...(ledger.sentOn !== undefined ? { sentOn: ledger.sentOn } : {}),
     ...(tracker.phase !== null ? { phase: tracker.phase } : {}),
@@ -557,6 +570,7 @@ type AsyncCrewmateRegistration = {
   setAppState: SetAppState
   selectedAgent?: AgentDefinition
   model?: string
+  startTime?: number
   toolUseId?: string
   replyTarget?: 'parent' | 'operator'
   foldRequested?: true
@@ -572,6 +586,7 @@ export function registerAsyncCrewmate(args: AsyncCrewmateRegistration): Crewmate
   const state: CrewmateTaskState = {
     ...createTaskStateBase({ task_id: taskId, task_type: 'local_agent', description: args.description, call_id: args.toolUseId }),
     type: 'local_agent',
+    ...(args.startTime !== undefined ? { startTime: args.startTime } : {}),
     status: 'running',
     agentId: args.agentId,
     prompt: args.prompt,
@@ -783,7 +798,7 @@ export function failCrewmateTask(
   error: string,
   setAppState: SetAppState,
   registration?: AbortController,
-  options: { settleFrame?: boolean } = {},
+  options: { usage?: TaskUsage; settleFrame?: boolean } = {},
 ): void {
   let successorHolds = false
   let settled: CrewmateTaskState | undefined
@@ -798,7 +813,7 @@ export function failCrewmateTask(
   })
   if (!successorHolds) void evictTaskOutput(taskId)
   if (settled !== undefined) {
-    if (options.settleFrame !== false) emitSettleFrame(settled, 'failed')
+    if (options.settleFrame !== false) emitSettleFrame(settled, 'failed', options.usage)
     releaseForegroundSiblings({ taskId, description: settled.description, status: 'failed', error }, setAppState)
   }
 }
@@ -862,13 +877,14 @@ function markCrewmatesNotified(taskId: string, setAppState: SetAppState): void {
 }
 
 
-function updateCrewmateProgress(
+export function updateCrewmateProgress(
   taskId: string,
   progress: CrewmateProgress,
   setAppState: SetAppState,
+  registration?: AbortController,
 ): void {
   updateTaskState<CrewmateTaskState>(taskId, setAppState, task => {
-    if (task.status !== 'running') return task
+    if (task.status !== 'running' || heldByAnotherRegistration(task, registration)) return task
     return {
       ...task,
       progress,
