@@ -1,6 +1,7 @@
 import Fuse from 'fuse.js'
 
 import type { Command } from '../../commands/catalogue/commands.js'
+import type { SuggestionItem } from '../composer/suggestions.js'
 import { formatDescriptionWithSource, getCommandName } from '../../commands/catalogue/commands.js'
 import { requiresArgument } from '../../integrations/skills/argumentHint.js'
 import { isRecord } from '../../platform/primitives/isRecord.js'
@@ -13,12 +14,10 @@ type MidInputSlashCommand = {
   partialCommand: string
 }
 
-type CommandSuggestionItem = {
-  id: string
-  displayText: string
-  value?: string
-  description?: string
-  metadata?: unknown
+type CommandSuggestionItem = SuggestionItem & { commandInput: string }
+
+export function isCommandForInput(suggestion: SuggestionItem, input: string): suggestion is CommandSuggestionItem {
+  return 'commandInput' in suggestion && suggestion.commandInput === input
 }
 
 function isCommandInput(input: string): boolean {
@@ -57,6 +56,7 @@ function suggestionIdentifier(command: CommandLike): string {
 function toSuggestionItem(
   command: CommandLike,
   typedQuery: string,
+  commandInput: string,
 ): CommandSuggestionItem {
   const name = getCommandName(command)
   let value: string | undefined
@@ -80,6 +80,7 @@ function toSuggestionItem(
   }
   return {
     id: suggestionIdentifier(command),
+    commandInput,
     displayText: `/${name}${aliasSuffix}`,
     ...(value !== undefined && value !== '' ? { value } : {}),
     description,
@@ -202,7 +203,7 @@ export function generateCommandSuggestions(
     take(sortByName(remaining().filter(cmd => cmd.type === 'prompt' && cmd.source === 'policySettings')))
     take(sortByName(remaining()))
 
-    return ordered.map(cmd => toSuggestionItem(cmd, ''))
+    return ordered.map(cmd => toSuggestionItem(cmd, '', input))
   }
 
   const index = getCommandIndex(commands)
@@ -217,7 +218,7 @@ export function generateCommandSuggestions(
       ranked.unshift(hiddenExact)
     }
   }
-  return ranked.map(cmd => toSuggestionItem(cmd, query))
+  return ranked.map(cmd => toSuggestionItem(cmd, query, input))
 }
 
 export function findMidInputSlashCommand(input: string, cursorOffset: number): MidInputSlashCommand | null {
@@ -342,7 +343,7 @@ export function channelTargetCandidates(kind: ChannelTargetQuery['kind'], seats:
   })
 }
 
-export function rankChannelTargets(query: string, candidates: readonly ChannelTargetCandidate[]): CommandSuggestionItem[] {
+export function rankChannelTargets(query: string, candidates: readonly ChannelTargetCandidate[]): SuggestionItem[] {
   const lowered = query.toLowerCase()
   const parts = (key: string): string[] => key.toLowerCase().split(/[\s:_.()-]+/).filter(Boolean)
   const tierOf = (key: string): number => {

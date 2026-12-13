@@ -17,7 +17,7 @@ const check = (label: string, ok: boolean, detail = ''): void => {
 }
 
 let lastKeyAt = 0
-const driver = { keyboardIdleMs: async () => Date.now() - lastKeyAt } as unknown as DesktopDriver
+const driver = { keyboardIdleMs: async () => ({ idleMs: Date.now() - lastKeyAt, keyAt: lastKeyAt }) } as unknown as DesktopDriver
 const pause = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms))
 const wait = (): { done: Promise<{ free: boolean; after: number }>; stop(): void } => {
   const abort = new AbortController()

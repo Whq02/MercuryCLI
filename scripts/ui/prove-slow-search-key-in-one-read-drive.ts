@@ -47,6 +47,10 @@ writeFileSync(
     argv: ['node', DIST, '--chat'],
     sends: [
       { awaitText: '↑↓', awaitPattern: BOOT_FACE_READY, minTick: 20, awaitSettleTicks: 2, requireAwait: true, data: ENTER },
+      { requireAwait: true, awaitText: 'Type a prompt', awaitSettleTicks: 3, data: '/help' + ENTER },
+      { requireAwait: true, awaitText: 'custom-commands', awaitStableTicks: 2, mark: 'help-one', data: ESC },
+      { requireAwait: true, awaitText: 'Type a prompt', awaitPattern: '\\A(?![\\s\\S]*custom-commands)', data: '/help', enterAfterMs: 2 },
+      { requireAwait: true, awaitText: 'custom-commands', awaitStableTicks: 2, mark: 'help-split', data: ESC },
       ...view('/capabilities', 'capability center', '/elixir' + ENTER, 'capabilities'),
       ...view('/config', 'Mercury · config', '/them', 'config'),
       ...view('/memory', 'Mercury · memory', '/abc', 'memory'),
@@ -96,6 +100,10 @@ if (existsSync(grid)) {
 }
 const shown = (label: string): string => (marks[label] ?? 'never reached').split('\n').filter(row => row.trim() !== '').slice(0, 14).join('\n')
 check('the drive delivered: every screen opened and its keys were sent', res.status === 0 && ['capabilities', 'config', 'memory', 'model'].every(label => marks[label] !== undefined), `status=${res.status} end=${endReason} ${(res.stderr ?? '').slice(-300)}`)
+for (const [mark, how] of [['help-one', 'in one write'], ['help-split', 'with Return 2 ms later']] as const) {
+  const rows = marks[mark] ?? ''
+  check(`/help ${how} opens Help, not the first suggestion for a bare slash`, rows.includes('custom-commands') && !rows.includes('OpenAI accounts'), shown(mark))
+}
 check('/capabilities: "/elixir" and Enter in one read filter the list to the elixir rows and keep the filter', (marks.capabilities ?? '').includes('/ elixir · esc clears') && (marks.capabilities ?? '').includes('Elixir LS'), `${HINT}\n${shown('capabilities')}`)
 check('/config: "/them" in one read searches for "them", not "/them"', (marks.config ?? '').includes('/ them') && (marks.config ?? '').includes('Theme') && !(marks.config ?? '').includes('/them'), `${HINT}\n${shown('config')}`)
 check('/memory: "/abc" in one read searches for "abc", not "/abc"', (marks.memory ?? '').includes('matches for “abc”') && !(marks.memory ?? '').includes('/abc'), `${HINT}\n${shown('memory')}`)

@@ -3,12 +3,14 @@ import type { Command } from '../../../commands/catalogue/commands.js'
 import type { SuggestionItem as Suggestion } from '../ComposerFooterSuggestions.js'
 import { findLongestCommonPrefix } from './fileSuggestions.js'
 import type { InlineGhostText, InputMode } from '../input-core/textInput.js'
+import * as pendingInput from '../input-core/pending-input.js'
 import { getShellCompletions } from '../../../platform/shell/bash/shellCompletion.js'
 import { logError } from '../../../platform/logs/errorLog.js'
 import {
   applyCommandSuggestion,
   findChannelTargetQuery,
   findMidInputSlashCommand,
+  isCommandForInput,
   isNameAnchoredSuggestion,
 } from '../../suggestions/commandSuggestions.js'
 import type { Publish } from './state.js'
@@ -74,15 +76,11 @@ export function acceptGhost({ mode, promptGhost, asyncGhostText, viaEnter, curre
   return false
 }
 
-export function acceptCommand({ viaEnter, atIndex, userNavigatedRef, currentInput, clearSuggestions, onSubmit, commands, setInput, setCursorOffset }: AcceptContext, suggestion: Suggestion): void {
-  if (
-    viaEnter &&
-    atIndex === undefined &&
-    !userNavigatedRef.current &&
-    !isNameAnchoredSuggestion(currentInput, suggestion)
-  ) {
+export function acceptCommand({ viaEnter, atIndex, userNavigatedRef, clearSuggestions, onSubmit, commands, setInput, setCursorOffset }: AcceptContext, suggestion: Suggestion): void {
+  const live = pendingInput.text()
+  if (!isCommandForInput(suggestion, live) || (viaEnter && atIndex === undefined && !userNavigatedRef.current && !isNameAnchoredSuggestion(live, suggestion))) {
     clearSuggestions()
-    onSubmit?.(currentInput, true)
+    if (viaEnter && live.trim() !== '') onSubmit?.(live, true)
     return
   }
   applyCommandSuggestion(

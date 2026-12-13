@@ -631,6 +631,9 @@ else:
                     os.kill(pid, getattr(_signal, nxt["signal"]))
                 if send_payload:
                     os.write(fd, send_payload.encode())
+                    if "enterAfterMs" in nxt:
+                        time.sleep(nxt["enterAfterMs"] / 1000)
+                        os.write(fd, b"\r")
                 send_receipts.append({"atTick": tick, "ts": int(time.time() * 1000)})
                 if progress_budget > 0 and nxt.get("requireAwait"):
                     total = max(total, tick + progress_budget)
