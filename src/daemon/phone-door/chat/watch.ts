@@ -18,6 +18,8 @@ const BURST_ENTRIES = 200
 const HELD_BYTES = 1024 * 1024
 const HELD_WAIT_MS = 5
 const IDLE_BEAT_MS = 2000
+const KNOWN_WITHIN_MS = 10_000
+const KNOWN_LOOK_MS = 100
 
 type Page = { next: number; readonly last: number; readonly before: number; readonly start: WindowStart }
 type Watcher = { readonly from: Connection; readonly start: WindowStart; readonly pages: Page[]; sent: number; told: boolean; pumping: boolean; left: boolean; live: Told | null }
@@ -50,7 +52,7 @@ export type Watches = {
   missingInput(chat: ChatId, requestId: string): string | undefined
   shownChildCall(from: Connection, chat: ChatId, requestId: string): PermissionAsk | undefined
   read(chat: ChatId): Promise<void>
-  spoke(chat: ChatId, line: string): Promise<LineFate | null>
+  spoke(chat: ChatId, line: string): Promise<LineFate | null | undefined>
   begunBy(profile: number, line: string): ChatId | null
   asks(chat: ChatName, read: SessionAsksV1 | null): void
   left(chat: ChatName): void
@@ -61,7 +63,7 @@ function breathe(): Promise<void> {
   return new Promise(resolve => startImmediate(resolve))
 }
 
-export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profile' | 'folder'>, lines: Lines): Watches {
+export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profile' | 'folder'>, lines: Lines, knownWithinMs = KNOWN_WITHIN_MS): Watches {
   const chats = new Map<ChatId, OpenChat>()
   const watching = new Map<Connection, OpenChat>()
   const intents = new WeakMap<Connection, number>()
@@ -219,7 +221,7 @@ export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profil
       return ask.input !== null && typeof ask.input === 'object' && !Array.isArray(ask.input) ? ask.input : undefined
     }
     const stored = known.of(id)
-    const log = openChatLog(name.session, transcript, join(door.folder, 'chat', 'asks', `${id}.jsonl`), () => asksHeard(name, readAsks()), { whole, since: known.since, ...(whole || stored === undefined ? {} : { known: stored }) })
+    const log = openChatLog(name.session, transcript, join(door.folder, 'chat', 'asks', `${id}.jsonl`), () => asksHeard(name, readAsks()), { whole, since: known.since, ...(stored === undefined ? {} : { known: stored }) })
     const tailPath = daemonDir === undefined ? null : sessionTailPath(name.session, daemonDir)
     const beat = (): number => (log.turn() === null ? IDLE_BEAT_MS : HEARTBEAT_MS)
     const chat: OpenChat = {
@@ -371,7 +373,15 @@ export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profil
       await readFromItsTranscript(id)
     },
     async spoke(id, line) {
-      return (await readFromItsTranscript(id))?.log.line(line) ?? null
+      const until = Date.now() + knownWithinMs
+      for (;;) {
+        const chat = await Promise.race([readFromItsTranscript(id), sleep(Math.max(0, until - Date.now())).then(() => undefined)])
+        const fate = chat?.log.line(line) ?? null
+        if (fate !== null) return fate
+        if (chat?.log.whole() === true) return null
+        if (Date.now() >= until) return undefined
+        await sleep(KNOWN_LOOK_MS)
+      }
     },
     begunBy(profile, line) {
       for (const chat of chats.values()) {

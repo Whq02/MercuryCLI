@@ -2,8 +2,9 @@ import { createHash } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { readSessionAsks } from '../../../engine/connector/seatProjections.js'
 import { sleep } from '../../../platform/async/sleep.js'
+import { passedOver } from '../../../platform/errors/passedOver.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
-import { readConcourseControlOps, readConcourseDispatches } from '../../concourse-workers/concourseDispatch.js'
+import { readConcourseControlOps, readConcourseDispatchesStrict } from '../../concourse-workers/concourseDispatch.js'
 import { readSessionWorkers } from '../../concourse-workers/concourseWorkers.js'
 import { checkParams, checkResult } from '../../runner-wire/methods.js'
 import { SESSION_VERBS } from '../../runner-wire/sessionVerbs.js'
@@ -68,9 +69,20 @@ export function createActs(door: Pick<Door, 'place' | 'profile' | 'workspaceOf' 
     return done !== undefined && done.action === action && done.sessionId === name.session ? done : null
   }
 
-  const heldByTheOwner = (profile: ServedProfile, line: string) => {
-    const held = readConcourseDispatches(profile.daemonDir)[line]
-    return held === undefined || held.state === 'failed' ? null : held
+  const takenByTheOwner = (profile: ServedProfile, line: string) => {
+    try {
+      return readConcourseDispatchesStrict(profile.daemonDir)[line] ?? null
+    } catch (error) {
+      passedOver(error)
+      return undefined
+    }
+  }
+
+  const saidOfUnknown = new Set<string>()
+  const leftUnanswered = (what: string, why: string): void => {
+    if (saidOfUnknown.has(what)) return
+    saidOfUnknown.add(what)
+    console.error(`[daemon] the phone’s door left ${what} unanswered and sent nothing on: ${why}, so it cannot know whether this was delivered before. The phone gets no answer and sends the same again.`)
   }
 
   const dispatched = async (from: Connection, profile: ServedProfile, prompt: SentPrompt, to: { readonly workspaceDir: string } | { readonly targetSessionId: string }) => {
@@ -120,9 +132,10 @@ export function createActs(door: Pick<Door, 'place' | 'profile' | 'workspaceOf' 
       if (reply.ok && reply.sessionId !== undefined) return shown(reply.sessionId, reply.replay === undefined ? begun : undefined)
       const unreached = nothingReached(reply, profile, 'the chat was not begun')
       if (unreached !== null) {
-        const held = heldByTheOwner(profile, frame.prompt.id)
-        if (held === null) return receipt(from, frame.op, { to: 'not_delivered', words: unreached })
-        if (held.sessionId !== undefined) return shown(held.sessionId)
+        const taken = takenByTheOwner(profile, frame.prompt.id)
+        if (taken === undefined) return leftUnanswered(`a chat begun in ${profile.name}`, 'its daemon was not reached and that daemon’s record of lines cannot be read')
+        if (taken === null || taken.state === 'failed') return receipt(from, frame.op, { to: 'not_delivered', words: unreached })
+        if (taken.sessionId !== undefined) return shown(taken.sessionId)
         return logForDebugging(`[phone-door] a chat begun in ${placed.workspace} is held by its daemon, which did not take this sending of it: no receipt`)
       }
       if (reply.ok || reply.code !== 'EREFUSED') return logForDebugging(`[phone-door] a chat begun in ${placed.workspace} was not confirmed: ${reply.ok ? 'no session was named' : reply.error}`)
@@ -138,7 +151,12 @@ export function createActs(door: Pick<Door, 'place' | 'profile' | 'workspaceOf' 
       if (reached === null) return receipt(from, frame.op, NO_SUCH_CHAT)
       const checked = checkParams(SESSION_VERBS.sendWords.runner.name, frame.prompt)
       if (!checked.ok) return receipt(from, frame.op, { to: 'not_delivered', words: `a prompt Mercury does not take: ${issueWords(checked.issues)}` })
-      if ((await watches.spoke(frame.chat, frame.prompt.id)) !== null) return receipt(from, frame.op, SAID_BEFORE)
+      const spoke = await watches.spoke(frame.chat, frame.prompt.id)
+      if (spoke !== null && spoke !== undefined) return receipt(from, frame.op, SAID_BEFORE)
+      const taken = takenByTheOwner(reached.profile, frame.prompt.id)
+      if (spoke === undefined && (taken === null || taken === undefined)) {
+        return leftUnanswered(`a line for session ${reached.name.session}`, `the session’s transcript cannot be read whole and its daemon’s record of lines ${taken === null ? 'does not hold this line' : 'cannot be read'}`)
+      }
       const line = door.phoneLine(reached.name)
       const reply = await dispatched(from, reached.profile, frame.prompt, { targetSessionId: reached.name.session }).catch((error: unknown) => {
         line.dropped()
@@ -148,7 +166,10 @@ export function createActs(door: Pick<Door, 'place' | 'profile' | 'workspaceOf' 
       else line.dropped()
       if (reply.ok) return receipt(from, frame.op, reply.replay === undefined ? { to: 'say', result: { accepted: true } } : SAID_BEFORE)
       const unreached = nothingReached(reply, reached.profile, 'the line was not delivered')
-      if (unreached !== null) return receipt(from, frame.op, heldByTheOwner(reached.profile, frame.prompt.id) === null ? { to: 'not_delivered', words: unreached } : SAID_BEFORE)
+      if (unreached !== null) {
+        if (taken === undefined) return leftUnanswered(`a line for session ${reached.name.session}`, 'its daemon was not reached and that daemon’s record of lines cannot be read')
+        return receipt(from, frame.op, taken === null || taken.state === 'failed' ? { to: 'not_delivered', words: unreached } : SAID_BEFORE)
+      }
       if (reply.code !== 'EREFUSED' || reply.heldReason !== undefined) return logForDebugging(`[phone-door] a line for ${reached.name.session} waits or did not reach the session: ${reply.error}`)
       receipt(from, frame.op, stopped(reached) ? { to: 'refused', why: 'ended' } : { to: 'not_delivered', words: reply.error })
     },

@@ -2,7 +2,7 @@
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 
 import { createHash } from 'node:crypto'
-import { appendFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
@@ -1207,6 +1207,66 @@ try {
       askedOfTheDaemon === 5 &&
       !j(stoppedTold).includes(daemonDir),
     j({ stoppedTold, begunAgain, askedOfTheDaemon }),
+  )
+
+  const hasty = createWatches({ place, chatChanged: () => {}, profile: id => (id === 1 ? profile : null), folder }, lines, 150)
+  const actsInHaste = createActs({ place, profile: id => (id === 1 ? profile : null), workspaceOf: () => null, chatChanged: () => {}, phoneLine, phoneStart }, lines, hasty)
+  const unsure = phone('unsure')
+  const toldUnsure = (op: string): unknown[] => unsure.frames.flatMap(frame => (frame.kind === 'receipt' && frame.op === op ? [frame.receipt] : []))
+  const daemonSaid: string[] = []
+  const daemonSays = console.error
+  console.error = (...words: unknown[]) => void daemonSaid.push(words.join(' '))
+  const setAside = `${repeated}.aside`
+  const agedLine = { kind: 'say' as const, op: 'k-1', chat: AGAIN, prompt: line(saidLongAgo, 'a line said long ago') }
+  const sentBeforeUnsure = sent.length
+  renameSync(repeated, setAside)
+  mkdirSync(repeated)
+  await actsInHaste.say(unsure.phone, agedLine)
+  await actsInHaste.say(unsure.phone, agedLine)
+  const whileUnreadable = { told: toldUnsure('k-1').length, sent: sent.length - sentBeforeUnsure, said: daemonSaid.length }
+  rmdirSync(repeated)
+  renameSync(setAside, repeated)
+  await acts.say(unsure.phone, agedLine)
+  const onceItReads = { told: toldUnsure('k-1'), sent: sent.length - sentBeforeUnsure }
+  replies.push({ ok: true, op: 'sessionDispatch', clientMessageId: uuid(156), state: 'working', stateRevision: 2 })
+  await acts.say(unsure.phone, { kind: 'say', op: 'k-2', chat: AGAIN, prompt: line(uuid(156), 'a line never said before') })
+  check(
+    'a line for a chat whose transcript cannot be read, under an id its daemon’s record does not hold, is neither sent on nor answered, and the daemon says why once in its log without the line’s words; when the transcript reads again the same id is answered once, as the duplicate it is; and a line that chat does not hold is delivered once',
+    j(whileUnreadable) === j({ told: 0, sent: 0, said: 1 }) && daemonSaid[0]!.includes(REPEATED) && !daemonSaid[0]!.includes('a line said long ago') && j(onceItReads) === j({ told: [SAID_BEFORE], sent: 0 }) && j(toldUnsure('k-2')) === j([{ to: 'say', result: { accepted: true } }]) && sent.length - sentBeforeUnsure === 1,
+    j({ whileUnreadable, daemonSaid, onceItReads, fresh: toldUnsure('k-2'), sent: sent.slice(sentBeforeUnsure) }),
+  )
+  const sentBeforeTheCut = sent.length
+  const neverRead = { kind: 'say' as const, op: 'k-3', chat: AGAIN, prompt: line(uuid(157), 'a line the cut may hide') }
+  appendFileSync(repeated, '{"a line cut sho')
+  await actsInHaste.say(unsure.phone, neverRead)
+  await actsInHaste.say(unsure.phone, { ...agedLine, op: 'k-4' })
+  const whileCutShort = { told: toldUnsure('k-3').length, sent: sent.length - sentBeforeTheCut, heldInWhatWasRead: toldUnsure('k-4') }
+  replies.push({ ok: true, op: 'sessionDispatch', clientMessageId: heldByItsDaemon, state: 'working', stateRevision: 2, replay: 'replayed' })
+  await actsInHaste.say(unsure.phone, { kind: 'say', op: 'k-5', chat: AGAIN, prompt: line(heldByItsDaemon, 'a line its daemon took before it stopped') })
+  const sentToItsDaemon = sent.slice(sentBeforeTheCut).map(request => (request as { clientMessageId?: string }).clientMessageId)
+  appendFileSync(repeated, 'rt"}\n')
+  replies.push({ ok: true, op: 'sessionDispatch', clientMessageId: uuid(157), state: 'working', stateRevision: 2 })
+  await acts.say(unsure.phone, neverRead)
+  check(
+    'a transcript that ends in a line cut short is not read whole either: a line whose id is not in what could be read, and not in its daemon’s record, is left unanswered until the transcript reads whole, then delivered once; a line whose id is in what could be read is the duplicate it is; a line that daemon’s record holds is sent to it and answered by it',
+    j(whileCutShort) === j({ told: 0, sent: 0, heldInWhatWasRead: [SAID_BEFORE] }) && j(toldUnsure('k-5')) === j([SAID_BEFORE]) && j(sentToItsDaemon) === j([heldByItsDaemon]) && j(toldUnsure('k-3')) === j([{ to: 'say', result: { accepted: true } }]) && sent.length - sentBeforeTheCut === 2,
+    j({ whileCutShort, held: toldUnsure('k-5'), sentToItsDaemon, then: toldUnsure('k-3'), sent: sent.length - sentBeforeTheCut }),
+  )
+  hasty.end()
+  const sentBeforeItWasGone = sent.length
+  const saidBeforeItWasGone = daemonSaid.length
+  renameSync(repeated, setAside)
+  const keeperAfterItWasGone = createWatches({ place, chatChanged: () => {}, profile: id => (id === 1 ? profile : null), folder }, lines, 150)
+  replies.push(NOT_RUNNING)
+  await createActs({ place, profile: id => (id === 1 ? profile : null), workspaceOf: () => null, chatChanged: () => {}, phoneLine, phoneStart }, lines, keeperAfterItWasGone).say(unsure.phone, { ...agedLine, op: 'k-6' })
+  replies.splice(0)
+  keeperAfterItWasGone.end()
+  renameSync(setAside, repeated)
+  console.error = daemonSays
+  check(
+    'with the chat’s daemon not running, its transcript gone and the line’s id older than that daemon’s record reaches, a keeper that never read that transcript does not say the line was undelivered: it leaves it unanswered, sends nothing and says why in its log',
+    toldUnsure('k-6').length === 0 && sent.length === sentBeforeItWasGone && daemonSaid.length === saidBeforeItWasGone + 1,
+    j({ told: toldUnsure('k-6'), sent: sent.slice(sentBeforeItWasGone), daemonSaid: daemonSaid.slice(saidBeforeItWasGone) }),
   )
 
   const nowhere = `1.${P1}` as ChatId

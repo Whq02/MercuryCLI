@@ -40,6 +40,7 @@ export type ChatLog = {
   read(): Promise<number>
   asked(heard: AsksHeard): number
   fromItsTranscript(): boolean
+  whole(): boolean
   line(id: string): LineFate | null
   begunBy(): string | null | undefined
 }
@@ -211,6 +212,7 @@ export function openChatLog(session: string, transcript: string, order: string, 
   let stat: Stat | null = null
   let standing: Known | null = null
   let stale = false
+  let readWhole = false
   let active = false
   let waitsFor: Turn | null = null
   let caughtUp = false
@@ -375,7 +377,7 @@ export function openChatLog(session: string, transcript: string, order: string, 
 
   const through = (): ReadThrough | null => {
     if (standing !== null) return standing.read
-    if (!caughtUp || stat === null || unnamedOpen.size > 0 || waiting.size > 0 || projection.asking()) return null
+    if (!caughtUp || !readWhole || stat === null || unnamedOpen.size > 0 || waiting.size > 0 || projection.asking()) return null
     return { ...stat, journal: journal().length, before, first: projection.firstLine(), last: last === null ? null : { at: last.line.at, said: last.said } }
   }
 
@@ -423,7 +425,10 @@ export function openChatLog(session: string, transcript: string, order: string, 
             place()
           }
         }
-        if (!read.more) break
+        if (!read.more) {
+          readWhole = read.whole || (!read.there && (readAs.known?.head ?? 0) === 0 && journal().length === 0)
+          break
+        }
         await turn(true)
       }
     } while (again)
@@ -507,7 +512,8 @@ export function openChatLog(session: string, transcript: string, order: string, 
       if (waitsFor !== null) ahead(waitsFor)
       return false
     },
+    whole: () => caughtUp && standing === null && readWhole,
     line: id => lines.get(id) ?? null,
-    begunBy: () => (!caughtUp ? undefined : standing !== null ? (standing.read?.first ?? null) : projection.firstLine()),
+    begunBy: () => (caughtUp && standing === null && readWhole ? projection.firstLine() : readAs.known?.read?.first),
   }
 }

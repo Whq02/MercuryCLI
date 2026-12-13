@@ -10,7 +10,7 @@ import { passedOver } from '../../../platform/errors/passedOver.js'
 type ChildCall = { readonly agentId: string; readonly tool: string; readonly input: Record<string, unknown> | null }
 export type StoredRecord = { readonly at: string; readonly row: Readonly<Record<string, unknown>>; readonly start: number; readonly bytes: number; readonly childCall?: ChildCall }
 
-export type TranscriptRead = { readonly records: readonly StoredRecord[]; readonly next: number; readonly more: boolean }
+export type TranscriptRead = { readonly records: readonly StoredRecord[]; readonly next: number; readonly more: boolean; readonly there: boolean; readonly whole: boolean }
 
 const NEWLINE = 0x0a
 
@@ -39,6 +39,7 @@ function childCallOf(parent: string, row: StoredRecord['row']): ChildCall | unde
 
 export function readTranscript(file: string, from: number, budgetBytes: number): TranscriptRead {
   const head = historyHead(file)
+  const there = head.ino !== undefined
   const first = sealedExtents(head)[0]?.before ?? head.before
   const start = Math.max(from, first)
   const records: StoredRecord[] = []
@@ -51,9 +52,9 @@ export function readTranscript(file: string, from: number, budgetBytes: number):
       if (childCall) records.push({ ...record, childCall })
     } else if (record !== null) records.push(record)
     next += line.length
-    if (next - start >= budgetBytes) return { records, next, more: true }
+    if (next - start >= budgetBytes) return { records, next, more: true, there, whole: false }
   }
-  return { records, next, more: false }
+  return { records, next, more: false, there, whole: there && first === 0 && next === head.before + head.end - head.start }
 }
 
 export function recordAt(file: string, start: number, bytes: number): StoredRecord | null {
