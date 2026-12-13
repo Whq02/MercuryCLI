@@ -1,7 +1,6 @@
 #!/usr/bin/env bun
-import { childEnded } from '../lib/processGroup.ts'
 import '../lib/hermetic.ts'
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import net from 'node:net'
 import { tmpdir } from 'node:os'
@@ -15,6 +14,7 @@ import { HANDOFF_ASK_MARK, handoffTurn, isHandoffRequest, startFixtureApi, TITLE
 import { ask } from '../lib/controlGateDaemon.ts'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
 import { runGit } from '../lib/git.ts'
+import { windowHolder, type HeldWindow } from '../lib/heldWindow.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { standInTailscale } from '../lib/standInTailscale.ts'
@@ -215,72 +215,8 @@ const parkOf = (sessionId: string | null): string => {
   return rec === undefined ? 'no record' : `parked at ${rec.parkedAt ?? 'never'} by ${rec.parkedBy ?? 'nobody'}, reason ${rec.parkReason ?? 'none'}`
 }
 
-function windowPids(): number[] {
-  const dir = join(HOME, 'sessions')
-  return (existsSync(dir) ? readdirSync(dir) : [])
-    .filter(name => /^\d+\.json$/.test(name))
-    .filter(name => readJson<{ kind?: string }>(join(dir, name), {}).kind === 'interactive')
-    .map(name => Number(name.slice(0, -5)))
-}
-
-const PTY_HOLDER = [
-  'import fcntl, os, pty, select, struct, sys, termios',
-  'pid, master = pty.fork()',
-  'if pid == 0:',
-  '    os.execv(sys.argv[1], sys.argv[1:])',
-  "fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack('HHHH', 40, 120, 0, 0))",
-  'while True:',
-  '    ready, _, _ = select.select([master, sys.stdin], [], [], 0.2)',
-  '    if master in ready:',
-  '        try:',
-  '            if not os.read(master, 65536):',
-  '                break',
-  '        except OSError:',
-  '            break',
-  '    if sys.stdin in ready:',
-  '        os.close(master)',
-  '        break',
-  'os.waitpid(pid, 0)',
-  '',
-].join('\n')
-
-const CLOSE_BUTTON = (pid: number): string =>
-  [
-    "$api = Add-Type -Name Console -Namespace CloseButton -PassThru -MemberDefinition '[DllImport(\"kernel32.dll\")] public static extern bool FreeConsole(); [DllImport(\"kernel32.dll\")] public static extern bool AttachConsole(uint pid); [DllImport(\"kernel32.dll\")] public static extern System.IntPtr GetConsoleWindow(); [DllImport(\"user32.dll\")] public static extern bool PostMessage(System.IntPtr window, uint message, System.IntPtr w, System.IntPtr l);'",
-    '[void]$api::FreeConsole()',
-    `if (-not $api::AttachConsole(${pid})) { exit 2 }`,
-    '$window = $api::GetConsoleWindow()',
-    '[void]$api::FreeConsole()',
-    'if ($window -eq [IntPtr]::Zero) { exit 3 }',
-    'if ($api::PostMessage($window, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)) { exit 0 } else { exit 4 }',
-  ].join('; ')
-
-type Window = { pid: number; close(): void }
-const holders: ChildProcess[] = []
-
-async function openWindow(prompt?: string, cwd = WORK): Promise<Window | null> {
-  const known = new Set(windowPids())
-  const argv = [NODE, DIST, ...(prompt === undefined ? [] : [prompt])]
-  const holder = WINDOWS
-    ? spawn(join(SYSTEM32, 'conhost.exe'), argv, { cwd, env: windowEnv(), windowsHide: true, stdio: 'ignore' })
-    : spawn(driver.python, ['-c', PTY_HOLDER, ...argv], { cwd, env: windowEnv(), stdio: ['pipe', 'ignore', 'inherit'] })
-  holders.push(holder)
-  let pid: number | undefined
-  await until(() => (pid = windowPids().find(candidate => !known.has(candidate) && alive(candidate))) !== undefined, 60_000)
-  if (pid === undefined) return null
-  const opened = pid
-  return {
-    pid: opened,
-    close: () => {
-      if (!WINDOWS) {
-        holder.stdin?.end('close\n')
-        return
-      }
-      const pressed = spawnSync(join(SYSTEM32, 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command', CLOSE_BUTTON(opened)], { windowsHide: true, encoding: 'utf8' })
-      if (pressed.status !== 0) console.log(`  the close button was not pressed: status ${pressed.status} ${pressed.stderr ?? ''}`)
-    },
-  }
-}
+const windows = windowHolder({ home: HOME, command: [NODE, DIST], python: driver.python, env: windowEnv })
+const openWindow = (prompt?: string, cwd = WORK): Promise<HeldWindow | null> => windows.open(cwd, prompt)
 
 type Grid = Array<Array<{ c?: string }>>
 type Send = { awaitText?: string; requireAwait?: boolean; awaitSettleTicks?: number; afterPrevTicks?: number; data: string; mark?: string }
@@ -503,11 +439,7 @@ try {
   check('the phone unpaired with no window open, the daemon leaves within fifteen seconds', unpaired?.result?.removed === true && (await until(() => !alive(keptDaemon), 15_000)), JSON.stringify({ unpaired, daemonAlive: alive(keptDaemon) }))
 } finally {
   await api.close()
-  for (const holder of holders) {
-    if (childEnded(holder)) continue
-    if (WINDOWS && holder.pid !== undefined) spawnSync(join(SYSTEM32, 'taskkill.exe'), ['/T', '/F', '/PID', String(holder.pid)], { stdio: 'ignore', windowsHide: true })
-    else holder.kill('SIGKILL')
-  }
+  windows.end()
   for (const pid of [daemonPid(), ...workers().map(rec => rec.pid)]) {
     if (!alive(pid)) continue
     try {

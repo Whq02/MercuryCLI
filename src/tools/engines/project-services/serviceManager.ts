@@ -26,6 +26,7 @@ import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { killSignalForChild, posixProcessTableSupported, supportsGracefulSigterm, syncStartTokenSupported } from '../../../platform/host-os/processes.js'
 import {
   describeCondition,
+  projectOfService,
   SERVICE_NAME_RE,
   type ReadinessCondition,
   type ReadinessStatus,
@@ -54,7 +55,7 @@ function projectSlug(cwd: string): string {
   return path.resolve(cwd).replace(/[^a-zA-Z0-9]/g, '-').slice(-80)
 }
 
-function servicesDir(cwd: string): string {
+export function servicesDir(cwd: string): string {
   return path.join(getMercuryHome(), 'services', projectSlug(cwd))
 }
 
@@ -144,8 +145,6 @@ export function serviceChildNamed(pid: number): { readonly name: string; readonl
 const projectChildren = new Set<string>()
 const restartTimers = new Map<string, ReturnType<typeof setTimeout>>()
 const startedBy = new Map<string, { cwd: string; name: string; owner: OwnerKey }>()
-
-const projectKeyOf = (spec: ServiceSpec): string => spec.project ?? spec.cwd
 
 function childKey(cwd: string, name: string): string {
   return `${path.resolve(cwd)}::${name}`
@@ -554,7 +553,7 @@ export async function startService(
   const { spec, sessionId, owner } = opts
   const invalid = validateSpec(spec)
   if (invalid) return { error: invalid }
-  const project = projectKeyOf(spec)
+  const project = projectOfService(spec)
   const loaded = reconcileRecordStrict(project, spec.name)
   if (!loaded.ok) return { error: loaded.error }
   const existing = loaded.record

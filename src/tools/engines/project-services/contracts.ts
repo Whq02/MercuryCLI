@@ -26,6 +26,10 @@ export interface ServiceSpec {
   pty?: boolean
 }
 
+export function projectOfService(spec: Pick<ServiceSpec, 'project' | 'cwd'>): string {
+  return spec.project ?? spec.cwd
+}
+
 export type ServiceInputMode = 'write' | 'submit' | 'eof'
 
 type ServiceState =

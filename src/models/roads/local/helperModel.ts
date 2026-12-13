@@ -6,7 +6,7 @@ import { getEngineModel } from '../../catalogue/engineModel.js'
 import { bankedHostRecipes, bankFolder } from '../../hosting/bank.js'
 import { evaluateLocalFit, localMachineFrom, PROMPT_CACHE_MAX_MIB, unifiedGpuOf, type LocalMachine } from '../../local-fit/index.js'
 import { gibWords, tokensWords } from '../../local-server/localServerMemory.js'
-import type { ServiceSpec } from '../../../tools/engines/project-services/contracts.js'
+import { projectOfService, type ServiceSpec } from '../../../tools/engines/project-services/contracts.js'
 import { registerOwnerDisposer, unregisterOwnerDisposer } from '../../../engine/run-owner/ownerLifecycle.js'
 import { processMainOwner } from '../../../engine/run-owner/resolveOwner.js'
 import type { EngineServeRequest, EngineServeRole, EngineServed, HelperModelSize, HelperModelState } from '../../local-engine/contracts.js'
@@ -476,7 +476,7 @@ async function start4b(): Promise<void> {
   const { spec: plan, gate } = await ggufServerPlan(model, folder, { port })
   const spec: ServiceSpec = { ...plan, name: HELPER_SERVICE_NAME, lifecycle: 'session' }
   const started = await startGgufServer(model, { spec, gate }, { port, owner: processMainOwner() })
-  const pid = (await import('../../../tools/engines/project-services/serviceManager.js')).readRecord(spec.cwd, HELPER_SERVICE_NAME)?.pid
+  const pid = (await import('../../../tools/engines/project-services/serviceManager.js')).readRecord(projectOfService(spec), HELPER_SERVICE_NAME)?.pid
   helperProcess = { size: '4b', port, modelId: `${LOCAL_MODEL_PREFIX}${ggufModelName(model.recipe)}`, ...(typeof pid === 'number' ? { pid } : {}), stop: started.stop }
 }
 

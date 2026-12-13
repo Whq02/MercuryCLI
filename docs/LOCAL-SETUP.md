@@ -113,7 +113,9 @@ there is a real choice:
   `local/<GGUF filename without .gguf>`.
 
 The server remains running as the `local-gguf` project service, for later
-Mercury sessions too; the **Service** tool shows its logs or stops it. Escape
+Mercury sessions too; the **Service** tool shows its logs or stops it. It runs
+from Mercury's own folder and not the project's, so the project folder can be
+renamed or removed while it serves. Escape
 before the end stops only the server this screen started and goes back to the
 list. If a later turn meets "Compute error", Mercury stops the server it
 started, starts it again after 20 seconds and sends the turn once more. Where
@@ -254,7 +256,9 @@ and `thinking_budget_tokens`, and the chat feed names who serves
 The served model is recorded in `<config home>/local-engine/served.json`; the
 window a model was last served at is kept in
 `<config home>/local-engine/remembered.json`, so a stopped model opens at that
-window.
+window. The engine stays up as a project service after the session that
+started it has ended. It runs from Mercury's own folder and not the project's,
+so the project folder can be renamed or removed while it serves.
 
 ## The helper model
 
