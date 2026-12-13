@@ -12,6 +12,7 @@ import {
   type SessionFactsV1,
 } from '../../engine/connector/seatProjections.js'
 import { providerFamilyOfSetting } from '../../models/catalogue/modelTransition.js'
+import { declaredRouteOf } from '../../models/roads/routeLaw.js'
 import { errorMessage } from '../../platform/errors/errors.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { startInterval, startTimeout, stopInterval, stopTimeout } from '../../platform/async/timers.js'
@@ -23,7 +24,7 @@ import type { ConcourseWorkerRecordV1 } from '../concourse-workers/record.js'
 import { concourseWorkersPath, readSessionWorkers, updateConcourseWorkers } from '../concourse-workers/store.js'
 import { ensureDirInDaemonHome } from '../control/daemonHome.js'
 import { REVS_RESERVED_AHEAD, type Revs } from './record.ts'
-import { ACCOUNTS_KEPT, accountsKeptIn, accountThatSent, type KeptAccounts } from './accounts.ts'
+import { ACCOUNTS_KEPT, accountSentOn, accountsKeptIn, accountThatSent, type KeptAccounts } from './accounts.ts'
 import { LOGINS_KEPT, withLocalModelsInUse } from './logins.ts'
 import { bindingOf, loginsNow } from './usage.ts'
 import { type ChatLogs, type ChatName, type ChatPlace, chatIdOf, type ListedFolder, type LiveAsk, liveAskOf, type ServedProfile } from './seam.ts'
@@ -147,11 +148,31 @@ function activityOf(chat: Listed): Activity {
   return { state: 'idle', since: iso(record.lastTurnSettledAt ?? record.parkedAt ?? record.stoppedAt ?? record.lastLiveAt), turn: null }
 }
 
-function crewOf(facts: SessionFactsV1 | null): Crewmate[] {
+const counted = (value: number | undefined): value is number => value !== undefined && Number.isFinite(value) && value >= 0
+
+function crewOf(facts: SessionFactsV1 | null, offered: Offered): Crewmate[] {
   return (facts?.work ?? []).flatMap(row => {
     if (row.kind !== 'agent') return []
     const status: Crewmate['status'] = row.status === 'running' ? 'running' : row.status === 'completed' ? 'completed' : row.status === 'failed' ? 'failed' : 'stopped'
-    return [{ id: row.id as CrewmateId, name: row.name, model: row.model ?? '', status, doing: row.activity ?? row.description ?? '' }]
+    const family = row.sentOn === undefined || row.model === undefined ? null : declaredRouteOf(row.model)
+    const account = family === null || row.sentOn === undefined ? undefined : accountSentOn(offered.accounts, family, row.sentOn, row.startTime)
+    const served = account === undefined ? undefined : offered.logins.find(each => each.id === family && each.account_id === account)
+    const binding = served === undefined || row.model === undefined ? undefined : bindingOf(served, row.model)
+    return [
+      {
+        id: row.id as CrewmateId,
+        name: row.name,
+        model: row.model ?? '',
+        ...(family === null ? {} : { login: family as string as LoginId }),
+        ...(account === undefined ? {} : { account_id: account }),
+        ...(binding === undefined ? {} : { binding }),
+        ...(counted(row.contextTokens) && counted(row.contextWindow) && row.contextWindow > 0 ? { context: { used: Math.round(row.contextTokens), window: Math.round(row.contextWindow) } } : {}),
+        ...(served?.billing === 'metered' && counted(row.costUSD) && (row.unpricedTurns ?? 0) === 0 ? { spent_usd: row.costUSD } : {}),
+        ...(counted(row.totalTokens) ? { tokens: Math.round(row.totalTokens) } : {}),
+        status,
+        doing: row.activity ?? row.description ?? '',
+      },
+    ]
   })
 }
 
@@ -191,7 +212,7 @@ function chatOf(chat: Listed, logs: ChatLogs | null, offered: Offered): Chat {
     last: log?.last ?? null,
     head: log?.head ?? 0,
     unread: log?.unread ?? 0,
-    crew: crewOf(facts),
+    crew: crewOf(facts, offered),
   }
 }
 

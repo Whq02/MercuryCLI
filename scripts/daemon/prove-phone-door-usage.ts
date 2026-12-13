@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { removeScratch } from '../lib/removeScratch.ts'
-import type { Chat, Directory, Login } from '../../src/daemon/phone-door/wire/directory.ts'
+import type { Chat, Crewmate, Directory, Login } from '../../src/daemon/phone-door/wire/directory.ts'
 
 const HINT =
   'what a phone is told of usage and of a chat’s crew: a crewmate’s published row is written by src/engine/connector/workRoster.ts from the ledger of src/engine/tasks/local-agent/crewmateTask.ts, and each reply is stamped with the credential it was sent on by src/models/usage/spendCredential.ts; a profile’s logins are made by src/daemon/phone-door/logins.ts, the id of an account by src/daemon/phone-door/accounts.ts under a secret kept in that profile’s own daemon folder, and its billing by src/daemon/phone-door/usage.ts from the terminal’s own view of the source'
@@ -222,12 +222,22 @@ try {
     ['on-another-key', 'claude-opus-5-5', { modelSpend: [spent('claude-opus-5-5', 'sign-in', SENT_AT - 5000), spent('claude-opus-5-5', 'key:0123456789ab', SENT_AT)] }],
     ['on-a-key-not-kept', 'claude-opus-5-5', { modelSpend: [spent('claude-opus-5-5', 'key:ffffffffffff', SENT_AT)] }],
     ['never-sent', 'claude-opus-5-5', {}],
+    ['with-a-crew', 'claude-opus-5-5', { modelSpend: [spent('claude-opus-5-5', 'sign-in', SENT_AT)] }],
+  ]
+  const mate = (id: string, over: Record<string, unknown>) => ({ id, kind: 'agent', name: id, status: 'running', startTime: SENT_AT, model: 'claude-sonnet-5-5', inputTokens: 4000, outputTokens: 20, totalTokens: 4020, contextTokens: 4020, contextWindow: 200_000, costUSD: 0.0082, ...over })
+  const work = [
+    mate('on-the-sign-in', { sentOn: 'sign-in' }),
+    mate('on-the-key', { sentOn: 'key:0123456789ab' }),
+    mate('on-the-key-unpriced', { sentOn: 'key:0123456789ab', unpricedTurns: 1 }),
+    mate('began-before-the-sign-in', { sentOn: 'sign-in', startTime: SENT_AT - 600_000 }),
+    { id: 'no-reply-yet', kind: 'agent', name: 'no-reply-yet', status: 'running', startTime: SENT_AT },
+    { id: 'a-shell', kind: 'shell', name: 'a-shell', status: 'running', startTime: SENT_AT, command: 'true', outputFile: '' },
   ]
   mkdirSync(dir, { recursive: true })
   writeFileSync(concourseWorkersPath(dir), JSON.stringify({ version: 1, workers: Object.fromEntries(sessions.map(([session, model], at) => [`runner-${at}`, { schema: 1, runnerId: `runner-${at}`, sessionId: session, workspaceId: join(scratch, 'work'), title: session, modelKey: model, spawnedAt: at + 1, lastLiveAt: at + 1, pid: process.pid }])) }))
   for (const [session, model, usage] of sessions) {
     mkdirSync(join(dir, 'session-facts'), { recursive: true })
-    writeFileSync(join(dir, 'session-facts', `${session}.json`), JSON.stringify({ schema: 1, sessionId: session, atMs: NOW, model: { effective: model, setting: null }, usage: { totalCostUSD: 0, hasUnknownModelCost: false, ...usage }, queue: [], pendingModel: null, busy: false }))
+    writeFileSync(join(dir, 'session-facts', `${session}.json`), JSON.stringify({ schema: 1, sessionId: session, atMs: NOW, model: { effective: model, setting: null }, usage: { totalCostUSD: 0, hasUnknownModelCost: false, ...usage }, queue: [], pendingModel: null, busy: false, ...(session === 'with-a-crew' ? { work } : {}) }))
   }
   writeFileSync(join(dir, 'phone-accounts.json'), JSON.stringify({ anthropic: { 'sign-in': { account_id: 'account-of-the-sign-in', since: SENT_AT - 60_000 }, 'key:0123456789ab': { account_id: 'account-of-the-key' } } }))
   const told = await directorySaid(scratch, [claude])
@@ -242,6 +252,29 @@ try {
       ['before-the-sign-in', 'on-a-key-not-kept', 'never-sent'].every(title => chats.has(title) && chats.get(title)?.account_id === undefined && chats.get(title)?.binding === undefined),
     JSON.stringify({ chats: [...chats].map(([title, chat]) => [title, chat.model, chat.login, chat.account_id, chat.binding]) }),
   )
+
+  console.log('§5 what a crewmate carries of its own')
+  const claudeByKey = { id: 'anthropic', provider: 'Anthropic', by: 'api_key', account_id: 'account-of-the-key', billing: 'metered', windows: [], models: [] } as unknown as Login
+  const crewUnder = async (logins: readonly Login[]): Promise<Map<string, Crewmate>> =>
+    new Map(((await directorySaid(scratch, logins))?.profiles[0]?.folders ?? []).flatMap(folder => folder.chats).flatMap(chat => chat.crew).map((each): [string, Crewmate] => [each.name, each]))
+  const underThePlan = await crewUnder([claude])
+  const underTheKey = await crewUnder([claudeByKey])
+  const own = (crew: Map<string, Crewmate>, name: string) => {
+    const each = crew.get(name)
+    return each === undefined ? null : [each.login, each.account_id, each.binding, each.context, each.spent_usd, each.tokens]
+  }
+  check(
+    'a crewmate carries the family and the account its last reply was sent on, the meter that binds its own model there, its own context and its own tokens; its spend goes out only under a login that is metered and only when every turn was priced, never under a plan; one that began before the present sign-in was made names its family and no account; one that has had no reply carries none of it; and a shell is no crewmate',
+    underThePlan.size === 5 && underTheKey.size === 5 &&
+      JSON.stringify(own(underThePlan, 'on-the-sign-in')) === JSON.stringify(['anthropic', 'account-of-the-sign-in', 'pool:seven_day_sonnet', { used: 4020, window: 200_000 }, undefined, 4020]) &&
+      JSON.stringify(own(underThePlan, 'on-the-key')) === JSON.stringify(['anthropic', 'account-of-the-key', undefined, { used: 4020, window: 200_000 }, undefined, 4020]) &&
+      JSON.stringify(own(underTheKey, 'on-the-key')) === JSON.stringify(['anthropic', 'account-of-the-key', undefined, { used: 4020, window: 200_000 }, 0.0082, 4020]) &&
+      JSON.stringify(own(underTheKey, 'on-the-key-unpriced')) === JSON.stringify(['anthropic', 'account-of-the-key', undefined, { used: 4020, window: 200_000 }, undefined, 4020]) &&
+      JSON.stringify(own(underThePlan, 'began-before-the-sign-in')) === JSON.stringify(['anthropic', undefined, undefined, { used: 4020, window: 200_000 }, undefined, 4020]) &&
+      JSON.stringify(own(underThePlan, 'no-reply-yet')) === JSON.stringify([undefined, undefined, undefined, undefined, undefined, undefined]),
+    JSON.stringify({ underThePlan: [...underThePlan.values()], underTheKey: [...underTheKey.values()] }),
+  )
+
   keptBy(planByKey, CODING)
   const keptPath = join(daemonDirOf(planByKey), 'phone-accounts.json')
   const keptIds = existsSync(keptPath) ? readFileSync(keptPath, 'utf8') : ''

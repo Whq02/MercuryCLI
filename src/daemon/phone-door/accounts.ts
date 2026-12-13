@@ -109,7 +109,7 @@ export function accountsKeptIn(daemonDir: string): KeptAccounts {
   }
 }
 
-function accountSentOn(accounts: KeptAccounts, family: string, sentOn: string, sentAt: number | undefined): AccountId | undefined {
+export function accountSentOn(accounts: KeptAccounts, family: string, sentOn: string, sentAt: number | undefined): AccountId | undefined {
   const known = accounts[family]?.[sentOn]
   if (known === undefined) return undefined
   if (sentOn !== SIGN_IN) return known.account_id
