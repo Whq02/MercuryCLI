@@ -1,9 +1,9 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { nodeBinPath } from './nodeBin.ts'
 
-export type TailscaleShape = 'running' | 'stopped' | 'signed-out' | 'approval' | 'no-https' | 'other-login' | 'no-names' | 'consent' | 'busy' | 'silent' | 'wrong-answer'
+export type TailscaleShape = 'running' | 'stopped' | 'signed-out' | 'approval' | 'no-https' | 'other-login' | 'no-names' | 'consent' | 'busy' | 'silent' | 'status-timeout' | 'wrong-answer'
 
 export type StandInPeer = 'none' | 'one' | 'two' | 'guest' | 'self' | 'tagged' | 'unreadable' | 'timeout' | 'rejoined'
 
@@ -16,6 +16,9 @@ export type StandInTailscale = {
   present(peer: StandInPeer): void
   withHttps(): string
   probes(): number
+  probePending(): boolean
+  answerProbe(): void
+  statusRuns(): readonly { command: string; ms: number; delivered: boolean; killed: boolean }[]
   peers(): readonly string[]
   calls(): number
   asked(): readonly string[]
@@ -54,7 +57,8 @@ else if (args.join(' ') === 'status --json') {
 else if (args.join(' ') === 'serve status --json') {
   if (shape === 'stopped') { console.error('failed to connect to local tailscaled'); process.exit(1) }
   if (fs.existsSync(path + '.started') && !fs.existsSync(path + '.resume')) fs.writeFileSync(path + '.verified', 'yes')
-  if (shape === 'busy') out({ TCP:{443:{HTTPS:true}}, Web:{[host+':443']:{ Handlers:{'/':{Proxy:'http://127.0.0.1:3000'}} }} })
+  if (shape === 'status-timeout') fs.watch(require('node:path').dirname(path), () => {})
+  else if (shape === 'busy') out({ TCP:{443:{HTTPS:true}}, Web:{[host+':443']:{ Handlers:{'/':{Proxy:'http://127.0.0.1:3000'}} }} })
   else out(fs.existsSync(path) ? JSON.parse(fs.readFileSync(path)) : null)
 }
 else if (args.at(-1) === 'off') {
@@ -92,12 +96,27 @@ if (args[1] === '--bg' && !args[4] && fs.existsSync(path + '.slow') && !fs.exist
     withHttps() {
       const loader = join(dir, 'https.mjs')
       writeFileSync(loader, `import https from 'node:https'
+import childProcess from 'node:child_process'
+import { dirname } from 'node:path'
 import { Readable } from 'node:stream'
 import { syncBuiltinESMExports } from 'node:module'
 import { EventEmitter } from 'node:events'
 import fs from 'node:fs'
 const path = ${JSON.stringify(proxy)}
 const name = ${JSON.stringify(HOST)}
+const spawn = childProcess.spawn
+childProcess.spawn = (file, args, opts) => {
+  const start = Date.now()
+  const child = spawn(file, args, opts)
+  if (Array.isArray(args) && args[0] === ${JSON.stringify(script)} && args.at(-2) === 'status') {
+    const command = args.slice(1).join(' ')
+    child.once('exit', code => {
+      const run = { command, ms: Date.now() - start, delivered: code === 0, killed: child.killed }
+      fs.appendFileSync(path+'.runs', JSON.stringify(run)+'\\n')
+    })
+  }
+  return child
+}
 const get = https.get
 https.get = (opts, receive) => {
   if (opts.hostname !== '100.64.0.1' && opts.servername !== name) return get(opts, receive)
@@ -105,13 +124,29 @@ https.get = (opts, receive) => {
   if (opts.hostname !== '100.64.0.1' || opts.servername !== name || opts.headers.Host !== name || Number(opts.port) !== 443 || opts.rejectUnauthorized === false || !opts.signal || !port) throw Error('wrong private address')
   fs.appendFileSync(path+'.probes', '1')
   const shape = fs.existsSync(path+'.shape') ? fs.readFileSync(path+'.shape','utf8') : 'running'
+  const reply = () => {
+    const response = Readable.from([shape === 'wrong-answer' ? 'Something else' : 'Open this address on your phone.\\n'])
+    receive(Object.assign(response, { statusCode:403, complete:true }))
+  }
   if (shape === 'silent') {
     const pending = new EventEmitter()
-    opts.signal.addEventListener('abort', () => pending.emit('error', opts.signal.reason), { once:true })
+    const marker = path+'.pending'
+    const watcher = fs.watch(dirname(path), () => {
+      if (opts.signal.aborted || fs.existsSync(marker)) return
+      watcher.close()
+      opts.signal.removeEventListener('abort', abort)
+      reply()
+    })
+    const abort = () => {
+      watcher.close()
+      fs.rmSync(marker, { force:true })
+      pending.emit('error', opts.signal.reason)
+    }
+    opts.signal.addEventListener('abort', abort, { once:true })
+    fs.writeFileSync(marker, 'silent')
     return pending
   }
-  const response = Readable.from([shape === 'wrong-answer' ? 'Something else' : 'Open this address on your phone.\\n'])
-  queueMicrotask(() => receive(Object.assign(response, { statusCode:403, complete:true })))
+  queueMicrotask(reply)
   return new EventEmitter()
 }
 syncBuiltinESMExports()
@@ -120,6 +155,9 @@ fs.writeFileSync(path+'.https', 'ready')
       return `--import=${pathToFileURL(loader).href}`
     },
     probes: () => existsSync(`${proxy}.probes`) ? readFileSync(`${proxy}.probes`).length : 0,
+    probePending: () => existsSync(`${proxy}.pending`),
+    answerProbe: () => rmSync(`${proxy}.pending`, { force: true }),
+    statusRuns: () => existsSync(`${proxy}.runs`) ? readFileSync(`${proxy}.runs`, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : [],
     peers: () => existsSync(`${proxy}.peers`) ? readFileSync(`${proxy}.peers`, 'utf8').trim().split('\n') : [],
     calls: () => asked().length,
     asked,

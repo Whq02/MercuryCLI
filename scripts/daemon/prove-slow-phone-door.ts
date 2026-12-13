@@ -12,7 +12,6 @@ import { openPhoneDoor } from '../../src/daemon/phone-door/door.ts'
 import { fenceOf, type Judged } from '../../src/daemon/phone-door/fence.ts'
 import { otherEndIsNamedHere } from '../../src/daemon/phone-door/otherEnd.ts'
 import { writeDoorRecord } from '../../src/daemon/phone-door/record.ts'
-import { PHONE_GLANCE_MS } from '../../src/daemon/phone-door/glance.ts'
 import { openListener } from '../../src/daemon/phone-door/listener.ts'
 import { doorRequests } from '../../src/daemon/phone-door/requests.ts'
 import { withLocalModelsInUse } from '../../src/daemon/phone-door/logins.ts'
@@ -78,7 +77,7 @@ return 'KNOCKED'
 
 type Answered = { status: number; body: string; retry?: boolean }
 type Knocked = { list: Answered; socket: Answered }
-type DoorReply = { ok?: boolean; error?: string; result?: unknown; door?: { state: 'open' | 'closed'; address?: string; appTakenAt?: string | null; setUp?: string; leftBehind?: string[]; stopped?: string[]; unanswered?: string[]; heldElsewhere?: number } }
+type DoorReply = { ok?: boolean; error?: string; result?: unknown; door?: { state: 'open' | 'closed'; address?: string; reach?: string; answered?: boolean; appTakenAt?: string | null; setUp?: string; leftBehind?: string[]; stopped?: string[]; unanswered?: string[]; heldElsewhere?: number } }
 
 let failures = 0
 const check = (label: string, ok: boolean, detail = ''): void => {
@@ -1435,6 +1434,45 @@ try {
     check('off uses the TLS port alone, never the target followed by off', words.tailscale.asked().includes('serve --tls-terminated-tcp=443 off') && !words.tailscale.asked().some(call => call.includes('tcp://') && call.endsWith(' off')))
 
     check('/phone off as before: closed, and the Tailscale address it set up is taken off', offSaid === 'The phone’s door is closed.' && !existsSync(words.tailscale.proxy) && JSON.stringify(await standsAt(words.at, words, wordsPort)) === offEverywhere, offSaid)
+    const lookWithinMs = 2000
+    {
+      words.tailscale.become('silent')
+      const before = words.tailscale.probes()
+      let finished = false
+      const opening = wordsVerb({ op: 'phone-door', do: 'open', agreed: true, port: wordsPort, app }).finally(() => { finished = true })
+      await untilAsync(() => words.tailscale.probePending() || finished, WAIT_MS, 5)
+      const pending = words.tailscale.probePending() && !finished
+      const start = Date.now()
+      const timed = async <T>(answer: Promise<T>) => ({ value: await answer, ms: Date.now() - start })
+      const state = () => wordsVerb({ op: 'phone-door', do: 'state', look: true })
+      const [rail, status, plain, direct] = await Promise.all([
+        timed(glance()),
+        timed(state()),
+        timed(wordsVerb({ op: 'phone-door', do: 'state' })),
+        timed(wordsVerb({ op: 'phone-door', do: 'act', name: 'serve-look' })),
+      ])
+      const times = [rail.ms, status.ms, plain.ms, direct.ms]
+      const raw = direct.value.result as { state?: string; address?: string; answered?: boolean } | undefined
+      const facts = {
+        pending,
+        within: times.every(ms => ms < lookWithinMs),
+        rail: rail.value?.reach === 'ready' && rail.value.answered === false,
+        status: status.value.door?.state === 'open' && status.value.door.reach === words.tailscale.address && status.value.door.answered === false,
+        plain: plain.value.door?.state === 'open' && plain.value.door.address === wordsAt,
+        direct: raw?.state === 'on' && raw.address === words.tailscale.address && raw.answered === false,
+        waiting: words.tailscale.probePending() && !finished,
+        shared: words.tailscale.probes() === before + 1,
+      }
+      words.tailscale.answerProbe()
+      const opened = await opening
+      const next = await state()
+      const gets = words.tailscale.probes() - before
+      check(`during /phone on, the rail, /phone, state and a direct look report what is known within ${lookWithinMs} ms (${times.join('/')} ms), before the one GET answers; the next look sees its answer`,
+        Object.values(facts).every(Boolean) && opened.door?.reach === words.tailscale.address && opened.door.answered === true &&
+        next.door?.reach === words.tailscale.address && next.door.answered === true && gets === 1,
+        JSON.stringify({ facts, times, rail: rail.value, status: status.value, plain: plain.value, direct: direct.value, opened: opened.door?.answered, next, gets }))
+      typed('off', words.at)
+    }
     for (const shape of ['wrong-answer', 'silent'] as const) {
       words.tailscale.become(shape)
       const probes = words.tailscale.probes()
@@ -1446,20 +1484,48 @@ try {
         said.startsWith(`Tailscale published ${words.tailscale.address}. Mercury has not answered there yet. The first time can take a minute. Type /phone to check again.`) &&
         !said.includes('can reach Mercury now') && codeIn(said).length === 12 && await listens(wordsPort) && existsSync(words.tailscale.proxy), said.split('\n')[0])
     }
-    let seenAt = (await glance())!.at
-    const firstProbe = words.tailscale.probes()
-    const times: number[] = []
-    const lookWithinMs = 2000
-    for (let period = 1; period <= 3; period++) {
-      const due = await untilAsync(() => Date.now() - seenAt >= PHONE_GLANCE_MS, WAIT_MS, 50)
-      const start = Date.now()
-      const next = await glance()
-      times.push(Date.now() - start)
-      const same = await glance()
-      check(`silent address, period ${period}: a look and a repeat share one GET and return within ${lookWithinMs} ms (${times.at(-1)} ms)`,
-        due && next !== undefined && next.at > seenAt && next.reach === 'ready' && next.answered === false && same?.at === next.at && times.at(-1)! < lookWithinMs && words.tailscale.probes() === firstProbe + period)
-      seenAt = next?.at ?? seenAt
+    let seenAt = (await glance())?.at
+    let period = 0
+    for (const expected of ['delivered', 'timeout', 'delivered', 'delivered'] as const) {
+      words.tailscale.become(expected === 'timeout' ? 'status-timeout' : 'silent')
+      const met = await untilAsync(async () => {
+        if (words.tailscale.probePending()) return false
+        const before = words.tailscale.probes()
+        const from = words.tailscale.statusRuns().length
+        const start = Date.now()
+        const next = await glance()
+        const ms = Date.now() - start
+        if (next && next.at === seenAt) return false
+        const same = await glance()
+        const repeatMs = Date.now() - start - ms
+        const runs = words.tailscale.statusRuns().slice(from)
+        const gets = words.tailscale.probes() - before
+        const delivered = runs.length === 2 && runs[0]?.command === 'status --json' && runs[1]?.command === 'serve status --json' && runs.every(run => run.delivered)
+        const last = runs.at(-1)
+        const missed = last?.killed === true && !last.delivered && last.ms >= 900
+        const facts = {
+          status: missed || (expected === 'delivered' && delivered),
+          fresh: next !== undefined && seenAt !== undefined && next.at > seenAt,
+          reach: next?.reach === (missed ? 'unreachable' : 'ready'),
+          answered: next?.answered === (missed ? undefined : false),
+          shared: same?.at === next?.at && same?.reach === next?.reach && same?.answered === next?.answered,
+          within: ms < lookWithinMs && repeatMs < lookWithinMs,
+          checks: gets === (missed ? 0 : 1),
+        }
+        const ok = Object.values(facts).every(Boolean)
+        const timing = runs.map(run => `${run.command} ${run.ms} ms`).join(', ')
+        check(`silent address, period ${++period}: ${missed ? 'status timed out, no GET' : delivered ? 'one shared GET' : 'status ended early'} inside ${lookWithinMs} ms (${ms}/${repeatMs} ms; ${timing})`, ok,
+          JSON.stringify({ expected, facts, seenAt, next, same, ms, repeatMs, runs, gets }))
+        seenAt = next?.at
+        return !ok || delivered || expected === 'timeout'
+      }, WAIT_MS, 200)
+      if (!met) {
+        check(`no ${expected} period inside ${WAIT_MS} ms`, false, JSON.stringify({ period, seenAt, pending: words.tailscale.probePending(), last: words.tailscale.statusRuns().slice(-2) }))
+        break
+      }
     }
+    const settled = await untilAsync(() => !words.tailscale.probePending(), WAIT_MS, 50)
+    check('the last silent GET ended before the address starts answering', settled, JSON.stringify({ period, seenAt, pending: words.tailscale.probePending() }))
     words.tailscale.become('running')
     const beforeAnswer = words.tailscale.probes()
     const answered = await untilAsync(() => typed('', words.at).includes('Mercury answered there.'), WAIT_MS, 250)

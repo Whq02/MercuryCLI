@@ -87,7 +87,7 @@ const listed = (ids: readonly number[]): void => writeFileSync(join(first, 'prof
 const kept = (): Kept | null => (existsSync(recordPath) ? (JSON.parse(readFileSync(recordPath, 'utf8')) as Kept) : null)
 const keeperOf = (): number | undefined => [...daemons.keys()].find(id => kept()?.host?.pid === pidOf(id) && kept()?.host?.home === homeOf(id))
 const published = (): number => tailscale.asked().filter(call => call.startsWith('serve --bg')).length
-const windowEnv = (id: number): NodeJS.ProcessEnv => ({ PATH: process.env.PATH, HOME: rootOf(id), TMPDIR: process.env.TMPDIR, MERCURY_CONFIG_DIR: homeOf(id), BROWSER: '/usr/bin/true' })
+const windowEnv = (id: number): NodeJS.ProcessEnv => ({ PATH: process.env.PATH, HOME: rootOf(id), TMPDIR: process.env.TMPDIR, MERCURY_CONFIG_DIR: homeOf(id), ...tailscale.env, BROWSER: '/usr/bin/false' })
 const ofTheCommand = (said: string): string[] => ['-e', `const phone = await import(${JSON.stringify(PHONE_COMMAND)}); console.log(String(${said}))`]
 const said = (id: number, words: string): string => {
   const ran = spawnSync(process.execPath, ofTheCommand(words), { env: windowEnv(id), encoding: 'utf8', timeout: 60_000 })
@@ -123,7 +123,7 @@ try {
   }
   for (const id of [1, 2, 4]) writeFileSync(join(homeOf(id), 'settings.json'), JSON.stringify({ phone: { port, app } }))
   listed([2, 4])
-  const env = { ...tailscale.env, MERCURY_BOOT_PREFLIGHT: '0', FAMILY_DOOR_PORT: String(port), NODE_OPTIONS: `--require=${preload} ${tailscale.withHttps()}` }
+  const env = { ...tailscale.env, BROWSER: '/usr/bin/false', MERCURY_BOOT_PREFLIGHT: '0', FAMILY_DOOR_PORT: String(port), NODE_OPTIONS: `--require=${preload} ${tailscale.withHttps()}` }
   const start = async (id: number): Promise<void> => {
     const made = await startGateDaemon(rootOf(id), env, homeOf(id))
     daemons.set(id, made)
@@ -138,7 +138,7 @@ try {
   console.log('§1 a record an earlier build kept in a profile’s own daemon folder is not the family’s')
   const earlier = join(first, 'daemon', 'phone-door')
   writePhoneApp(join(earlier, 'app'))
-  writeFileSync(join(earlier, 'door.json'), `${JSON.stringify({ on: true, id: 'earlier', appTakenAt: new Date().toISOString(), releases: 0, agreedAt: new Date().toISOString() })}\n`)
+  writeFileSync(join(earlier, 'door.json'), `${JSON.stringify({ port, on: true, id: 'earlier', appTakenAt: new Date().toISOString(), releases: 0, agreedAt: new Date().toISOString() })}\n`)
   await start(1)
   await Bun.sleep(1500)
   const offAtFirst = typed(1, '')
@@ -216,7 +216,29 @@ try {
   )
 
   console.log('§6 profile 4 is removed while its daemon keeps the door')
-  const onInFour = typed(4, 'on')
+  tailscale.become('silent')
+  const before = tailscale.probes()
+  let finished = false
+  const opening = saidBeside(4, "await phone.afterTheCard('on', true)").finally(() => { finished = true })
+  await untilAsync(() => tailscale.probePending() || finished, WAIT_MS, 5)
+  const pending = tailscale.probePending() && !finished && keeperOf() === 4
+  const at = Date.now()
+  const glance = said(2, `await (async () => {
+    const { askTheDoorKeeper } = await import(${JSON.stringify(KEEPER)})
+    const reply = await askTheDoorKeeper({ do: 'act', name: 'serve-glance' }, 3000)
+    return reply.ok ? JSON.stringify([reply.door.state, reply.result?.reach, reply.result?.answered]) : JSON.stringify(reply)
+  })()`)
+  const ms = Date.now() - at
+  const waiting = tailscale.probePending() && !finished
+  tailscale.answerProbe()
+  const onInFour = await opening
+  const gets = tailscale.probes() - before
+  tailscale.become('running')
+  check(
+    `while profile 4 turns the door on, profile 2’s window sees the publication before the one GET answers, within 2000 ms (${ms} ms)`,
+    pending && ms < 2000 && glance === JSON.stringify(['open', 'ready', false]) && waiting && gets === 1 && onInFour.startsWith('Your phone can reach Mercury now'),
+    JSON.stringify({ pending, glance, ms, waiting, gets, opened: onInFour.split('\n')[0], kept: kept() }),
+  )
   const fourKeeps = keeperOf() === 4
   const publishedOn = published()
   listed([2])

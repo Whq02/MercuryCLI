@@ -115,14 +115,19 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
   let again: ReturnType<typeof startTimeout> | null = null
   let triesUntil = 0
   let paired = 0
-  let turn: Promise<unknown> = Promise.resolve()
+  let turn = Promise.resolve()
+  let writing: Promise<unknown> | null = null
   let standingBy: { readonly host: DoorHost; readonly conn: net.Socket } | null = null
   let unheard: number | null = null
   const waiting: Array<() => void> = []
 
-  const inTurn = <T>(run: () => Promise<T>): Promise<T> => {
-    const next = turn.then(run, run)
-    turn = next.catch(() => undefined)
+  const inTurn = <T>(run: () => Promise<T>, kind: 'read' | 'write' = 'write'): Promise<T> => {
+    const next = turn.then(run)
+    if (kind === 'write') writing = next
+    const release = () => {
+      if (writing === next) writing = null
+    }
+    turn = next.then(release, release)
     return next
   }
 
@@ -526,34 +531,37 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
     return { door: { state: 'closed', ...(leftBehind.length > 0 ? { leftBehind } : {}), ...(stopped.length > 0 ? { stopped } : {}), ...(unanswered.length > 0 ? { unanswered } : {}), ...(othersHold > 0 ? { heldElsewhere: othersHold } : {}) } }
   }
 
+  const knownRecord = (): DoorRecord | null => {
+    try {
+      return readDoorRecord(folder)
+    } catch (error) {
+      passedOver(error)
+      return null
+    }
+  }
+
   return {
-    ask: request =>
-      inTurn(async (): Promise<PhoneDoorAnswer> => {
+    ask: request => {
+      const read = request.do === 'state' || (request.do === 'act' && (request.name === 'serve-glance' || request.name === 'serve-look'))
+      const alongside = read && writing !== null
+      const respond = async (): Promise<PhoneDoorAnswer> => {
         switch (request.do) {
           case 'open':
             return open(request.agreed, request.app, request.port)
           case 'close':
             return close()
         }
-        if (door === null) {
-          let record: DoorRecord | null = null
-          try {
-            record = readDoorRecord(folder)
-          } catch (error) {
-            passedOver(error)
-          }
+        if (door === null || alongside) {
+          const record = knownRecord()
           const host = hostOf(record)
           if (host !== null) return keptElsewhere(host)
-          if (record?.on === true && record.agreedAt !== null) await settle(false)
+          if (!alongside && record?.on === true && record.agreedAt !== null) {
+            await settle(false)
+            const kept = hostOf(knownRecord())
+            if (kept !== null) return keptElsewhere(kept)
+          }
         }
         switch (request.do) {
-          case 'state': {
-            if (!request.look || door === null) return { door: { ...standing(), oneSwitch: true } }
-            const looked = await door.operatorAct('serve-look', {})
-            const reach = looked.done ? (looked.result as Reach | undefined) : undefined
-            if (reach?.state === 'off') return { door: { ...openAt(door), oneSwitch: true } }
-            return { door: { ...openAt(door), oneSwitch: true, ...(reach?.state === 'on' && typeof reach.address === 'string' ? { reach: reach.address, answered: reach.answered === true } : { unreachable: lackOf(reach, looked.done ? undefined : looked.why) }) } }
-          }
           case 'pair':
             return door === null ? { refused: DOOR_IS_CLOSED } : { door: { ...openAt(door), setUp: await door.setUpAddress() } }
           case 'unpair': {
@@ -561,13 +569,26 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
             const answer = await door.operatorAct('unpair', { device: request.device })
             return answer.done ? { door: standing(), result: answer.result } : { refused: answer.why }
           }
+          case 'state':
           case 'act': {
-            if (door === null) return { refused: DOOR_IS_CLOSED }
-            const answer = await door.operatorAct(request.name, request.params)
-            return answer.done ? { door: standing(), result: answer.result } : { refused: answer.why }
+            const held = door
+            if (request.do === 'state' && (!request.look || held === null)) return { door: { ...standing(), oneSwitch: true } }
+            if (held === null) return { refused: DOOR_IS_CLOSED }
+            const looked = request.do === 'state' ? await held.operatorAct('serve-look', {}) : await held.operatorAct(request.name, request.params)
+            if (alongside) {
+              const host = hostOf(knownRecord())
+              if (host !== null) return keptElsewhere(host)
+              if (held !== door) return { door: { ...standing(), oneSwitch: true } }
+            }
+            if (request.do === 'act') return looked.done ? { door: standing(), result: looked.result } : { refused: looked.why }
+            const reach = looked.done ? (looked.result as Reach | undefined) : undefined
+            if (reach?.state === 'off') return { door: { ...openAt(held), oneSwitch: true } }
+            return { door: { ...openAt(held), oneSwitch: true, ...(reach?.state === 'on' && typeof reach.address === 'string' ? { reach: reach.address, answered: reach.answered === true } : { unreachable: lackOf(reach, looked.done ? undefined : looked.why) }) } }
           }
         }
-      }),
+      }
+      return alongside ? respond() : inTurn(respond, read && door !== null ? 'read' : 'write')
+    },
     follow,
     standby: () =>
       new Promise<void>(release => {
