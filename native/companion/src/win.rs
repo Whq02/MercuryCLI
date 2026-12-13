@@ -136,7 +136,12 @@ impl Pane {
     pub fn check(&mut self, frame: &Frame, x: f64, y: f64, protected: bool) -> io::Result<()> {
         unsafe {
             let affinity = if protected { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE };
-            SetWindowDisplayAffinity(self.handle, affinity).map_err(failure)?;
+            let _ = ShowWindow(self.handle, SW_HIDE);
+            let style = GetWindowLongPtrW(self.handle, GWL_EXSTYLE);
+            SetWindowLongPtrW(self.handle, GWL_EXSTYLE, style & !(WS_EX_LAYERED.0 as isize));
+            let set = SetWindowDisplayAffinity(self.handle, affinity);
+            SetWindowLongPtrW(self.handle, GWL_EXSTYLE, style);
+            set.map_err(failure)?;
             let mut held = 0;
             GetWindowDisplayAffinity(self.handle, &mut held).map_err(failure)?;
             if held != affinity.0 {
