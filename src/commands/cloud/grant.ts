@@ -13,7 +13,7 @@ import { daemonControlRpc } from '../../daemon/control/controlSocket.js'
 import { spawnedDaemonLives } from '../../daemon/control/ownedDaemon.js'
 import { hostRefusal, processArgv, type PeerProcess } from '../../platform/processes/operatorCaller.js'
 import { peerDoor, type PeerDoor } from '../../platform/processes/peerDoor.js'
-import { peerRoad, type PeerRead } from '../../platform/processes/peerProcess.js'
+import type { PeerRead } from '../../platform/processes/peerProcess.js'
 import { CLOUD_RUNNER_MODE_DEFAULT } from '../../platform/settings/cloudRunnerModes.js'
 import { getSettingsForSource } from '../../platform/settings/settings.js'
 import { stripTerminalControls } from '../../platform/text/strings.js'
@@ -30,7 +30,7 @@ export type CiGrant = {
   readonly maxSeconds: number
   readonly maxShards: number
   readonly runs: number
-  readonly host?: PeerProcess
+  readonly host: PeerProcess
   runsLeft: number
 }
 
@@ -122,8 +122,7 @@ function looksLikeBareCi(argv: readonly string[] | null): boolean {
   return /(?:^|[\\/])node(?:\.exe)?$/.test(runtime) && ownEntry !== undefined && realPath(entry) === ownEntry && verb[0] === 'cloud' && verb[1] === 'ci' && (verb[2] === undefined || verb[2] === '--json')
 }
 
-export async function grantHost(session: string): Promise<{ host?: PeerProcess } | { refused: string }> {
-  if (peerRoad() === 'pipe') return {}
+export async function grantHost(session: string): Promise<{ host: PeerProcess } | { refused: string }> {
   const focused = await daemonControlRpc({ op: 'sessionControl', action: 'focus', sessionId: session, by: `operator:${process.pid}` }, { timeoutMs: 10_000, knowHost: true })
   const host = focused.answeredBy
   if (!focused.ok || host === undefined) return { refused: words.hostUnknown }
@@ -133,9 +132,7 @@ export async function grantHost(session: string): Promise<{ host?: PeerProcess }
 }
 
 async function asksForSession(asker: PeerProcess, grant: CiGrant): Promise<string | undefined> {
-  const host = grant.host
-  if (host === undefined && peerRoad() !== 'pipe') return words.hostUnknown
-  const placed = await daemonControlRpc({ op: 'process-session', pid: asker.pid, startedAtMs: asker.startedAtMs, sessionId: grant.session }, { timeoutMs: 10_000, ...(host === undefined ? {} : { host }) })
+  const placed = await daemonControlRpc({ op: 'process-session', pid: asker.pid, startedAtMs: asker.startedAtMs, sessionId: grant.session }, { timeoutMs: 10_000, host: grant.host })
   if (!placed.ok && (placed.code === 'EHOST' || placed.code === 'ENOCONN')) {
     withdrawCiGrant(grant.session)
     return words.hostGone

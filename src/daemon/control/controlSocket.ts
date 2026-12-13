@@ -34,7 +34,7 @@ import {
 } from './protocol.js'
 import { SESSION_VERBS, type SessionVerbRow } from '../runner-wire/sessionVerbs.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
-import { readPeerProcess } from '../../platform/processes/peerProcess.js'
+import { peerKnock, type PeerKnock } from '../../platform/processes/peerDoor.js'
 import type { PeerProcess } from '../../platform/processes/operatorCaller.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 
@@ -69,8 +69,12 @@ export function predecessorSockPath(pid: number, plane: string = controlSockPath
   return join(dirname(plane), hash === null ? `${pid}.sock` : `${hash}.${pid}.sock`)
 }
 
+function daemonSockPath(pid: number): string {
+  return localIpcDoorKind() === 'named-pipe' ? controlSockPath() : predecessorSockPath(pid)
+}
+
 export function ownControlSockPath(): string {
-  return localIpcDoorKind() === 'named-pipe' ? controlSockPath() : predecessorSockPath(process.pid)
+  return daemonSockPath(process.pid)
 }
 
 function reachIn(dir: string): { path: string; key: string } | null {
@@ -384,7 +388,7 @@ export async function daemonControlRpc(
   const elsewhere = opts.daemonDir === undefined ? undefined : reachIn(opts.daemonDir)
   if (elsewhere === null) return { ok: false, code: 'ENOCONN', error: `no Mercury daemon answers for ${opts.daemonDir}`, frameWritten: false }
   const asking = { ...(opts.host === undefined ? {} : { host: opts.host }), ...(opts.knowHost === true ? { knowHost: true } : {}) }
-  const path = elsewhere?.path ?? opts.path ?? (opts.host === undefined ? undefined : predecessorSockPath(opts.host.pid))
+  const path = elsewhere?.path ?? opts.path ?? (opts.host === undefined ? undefined : daemonSockPath(opts.host.pid))
   let door: { path?: string; host?: PeerProcess; knowHost?: boolean } = { ...(path === undefined ? {} : { path }), ...asking }
   const outbound: DaemonRpcRequest & { proto?: number; auth?: string } = { ...req }
   if (outbound.op === SESSION_VERBS.sessionAdmit.daemon.op) outbound.agyGeneration = agyExemptGeneration()
@@ -481,12 +485,13 @@ function rpcOnce(outbound: DaemonRpcRequest & { proto?: number; auth?: string },
     let timer: ReturnType<typeof setTimeout> | undefined
     const startedAt = Date.now()
     const ceilingMs = opts.probe === true ? timeoutMs : answerCeilingMs(timeoutMs)
+    let line: PeerKnock | undefined
     const finish = (reply: DaemonReply, transportFailure = false) => {
       if (settled) return
       settled = true
       if (timer !== undefined) stopTimeout(timer)
       try {
-        sock.destroy()
+        line?.destroy()
       } catch (error) {
         passedOver(error)
       }
@@ -531,48 +536,65 @@ function rpcOnce(outbound: DaemonRpcRequest & { proto?: number; auth?: string },
       timer.unref?.()
     }
 
-    const sock = net.connect(opts.path ?? controlConnectPath())
     const collected: Buffer[] = []
-
-    arm(timeoutMs)
-
-    sock.on('connect', () => {
-      if (settled) return
-      if (opts.host !== undefined || opts.knowHost === true) {
-        const read = readPeerProcess(sock)
-        const named = 'unread' in read ? undefined : read
-        if (opts.host !== undefined && (named === undefined || named.pid !== opts.host.pid || Math.abs(named.startedAtMs - opts.host.startedAtMs) > HOST_START_SLACK_MS)) {
-          finish({ ok: false, code: 'EHOST', error: 'the daemon that answered is not the one that hosts this session' })
-          return
-        }
-        answeredBy = named
-      }
-      frameWritten = true
-      sock.write(encodeFrame(outbound))
-    })
-    sock.on('data', (chunk: Buffer) => {
-      collected.push(chunk)
-      const joined = Buffer.concat(collected)
-      const nl = joined.indexOf(10)
-      if (nl < 0) return
-      const line = joined.subarray(0, nl).toString('utf8')
-      try {
-        finish({ ...(JSON.parse(line) as DaemonReply), ...(answeredBy === undefined ? {} : { answeredBy }) } as DaemonReply)
-      } catch {
-        finish({ ok: false, code: 'EBADMSG', error: 'malformed daemon reply' }, true)
-      }
-    })
-    sock.on('error', err => {
+    const unreachable = (err: Error): void => {
       logForDebugging(`[daemon] control RPC transport error: ${err}`)
       finish({
         ok: false,
         code: 'ENOCONN',
         error: `daemon unreachable (${(err as NodeJS.ErrnoException).code ?? 'ENOCONN'})`,
       }, true)
-    })
-    sock.on('close', () => {
-      finish({ ok: false, code: 'ENOCONN', error: 'daemon closed without a reply (ENOCONN)' }, true)
-    })
+    }
+    const hear = (sock: net.Socket): void => {
+      sock.on('data', (chunk: Buffer) => {
+        collected.push(chunk)
+        const joined = Buffer.concat(collected)
+        const nl = joined.indexOf(10)
+        if (nl < 0) return
+        const reply = joined.subarray(0, nl).toString('utf8')
+        try {
+          finish({ ...(JSON.parse(reply) as DaemonReply), ...(answeredBy === undefined ? {} : { answeredBy }) } as DaemonReply)
+        } catch {
+          finish({ ok: false, code: 'EBADMSG', error: 'malformed daemon reply' }, true)
+        }
+      })
+      sock.on('error', unreachable)
+      sock.on('close', () => {
+        finish({ ok: false, code: 'ENOCONN', error: 'daemon closed without a reply (ENOCONN)' }, true)
+      })
+    }
+    const send = (sock: net.Socket): void => {
+      frameWritten = true
+      sock.write(encodeFrame(outbound))
+    }
+    const path = opts.path ?? controlConnectPath()
+
+    arm(timeoutMs)
+
+    const host = opts.host
+    if (host === undefined && opts.knowHost !== true) {
+      const sock = net.connect(path)
+      line = sock
+      hear(sock)
+      sock.on('connect', () => {
+        if (!settled) send(sock)
+      })
+    } else {
+      line = peerKnock(path, timeoutMs, (sock, read) => {
+        if (settled) {
+          sock.destroy()
+          return
+        }
+        hear(sock)
+        const named = 'unread' in read ? undefined : read
+        if (host !== undefined && (named === undefined || named.pid !== host.pid || Math.abs(named.startedAtMs - host.startedAtMs) > HOST_START_SLACK_MS)) {
+          finish({ ok: false, code: 'EHOST', error: 'the daemon that answered is not the one that hosts this session' })
+          return
+        }
+        answeredBy = named
+        send(sock)
+      }, unreachable)
+    }
   })
 }
 

@@ -216,6 +216,7 @@ export declare namespace tty {
     reason?: string
   }
   export function pipeClose(server: number): string | null
+  export function pipeConnect(name: string, waitMs: number, onPeer: (peer: tty.PipePeer) => void): string | null
   export interface PipePeer {
     fd?: number
     pid?: number
