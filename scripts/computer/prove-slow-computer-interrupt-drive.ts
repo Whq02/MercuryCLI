@@ -7,7 +7,7 @@ import { controlFrame } from '../../src/engine/connector/daemon/controlCarrier.t
 import { BAR_REPORT_MS } from '../../src/integrations/desktop/companionPresence.ts'
 import { actLog, check, daemonOf, drive, endLeg, finish, joined, netlines, nonLoopback, OPENING, PAST_CARD_HOLD_TICKS, printFrame, requireCaptureDriver, ROOT, rowsHaving, scratch, section, sessionFiles, SIZES, startLeg, type Leg } from './computerDriveKit.ts'
 
-const driver = requireCaptureDriver('computer-drives')
+const driver = requireCaptureDriver('computer-drives', ['posix-pty', 'windows-conpty'])
 const CARD_NEEDLE = 'the first act this session'
 
 for (const size of SIZES) {

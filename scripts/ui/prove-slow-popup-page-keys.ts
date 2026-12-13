@@ -22,7 +22,7 @@ const gate = { requireAwait: true, minTick: 2, awaitSettleTicks: 3 }
 type Grid = Array<Array<{ c: string }>>
 const rowsOf = (g: Grid): string[] => g.map(r => r.map(c => c.c).join('').replace(/\s+$/, ''))
 
-const driver = requireCaptureDriver('popup-page-keys')
+const driver = requireCaptureDriver('popup-page-keys', ['posix-pty', 'windows-conpty'])
 const cwd = join(scratch, 'popup-page-keys-cwd')
 mkdirSync(cwd, { recursive: true })
 const leg = await startLeg('popup-page-keys', [{ kind: 'text', text: 'Finished.' }], null, cwd)

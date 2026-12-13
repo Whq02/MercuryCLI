@@ -2,7 +2,7 @@ import { mkdirSync, realpathSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { actLog, check, drive, endLeg, finish, netlines, nonLoopback, OPENING, printFrame, requireCaptureDriver, scratch, section, SIZES, startLeg } from './computerDriveKit.ts'
 
-const driver = requireCaptureDriver('computer-drives')
+const driver = requireCaptureDriver('computer-drives', ['posix-pty', 'windows-conpty'])
 const framesArg = process.argv.indexOf('--frames')
 const frames = framesArg < 0 ? undefined : resolve(process.argv[framesArg + 1]!)
 if (frames) mkdirSync(frames, { recursive: true })

@@ -109,7 +109,7 @@ function readCompanionState(path: string): FakeCompanionState | null {
 const FAKE_DRIVER_VERSION = 'fixture'
 
 const FAKE_SCENE_DEFAULT: FakeScene = {
-  displays: [{ index: 0, id: 'fixture-1', originX: 0, originY: 0, width: 1440, height: 900, scale: 2, primary: true }],
+  displays: [{ index: 0, id: 'fixture-1', originX: 0, originY: 0, width: 1440, height: 900, scale: process.platform === 'win32' ? 1 : 2, primary: true }],
   frontmost: { identity: 'com.example.TextEdit', name: 'TextEdit', pid: 4200, title: 'Untitled', bounds: { x: 100, y: 100, width: 800, height: 600 } },
   cursor: { x: 720, y: 450 },
   lines: ['Untitled — TextEdit', 'The quick brown fox jumps over the lazy dog.', 'A second line of the document.'],

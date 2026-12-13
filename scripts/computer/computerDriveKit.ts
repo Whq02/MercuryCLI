@@ -38,7 +38,7 @@ export function finish(name: string): never {
   process.exit(failures === 0 ? 0 : 1)
 }
 
-export function requireCaptureDriver(suite: string): AvailableCaptureDriver {
+export function requireCaptureDriver(suite: string, kinds: ReadonlyArray<AvailableCaptureDriver['kind']> = ['posix-pty']): AvailableCaptureDriver {
   const driver = resolveCaptureDriver()
   const hosted = resolveExecutionProfile(ROOT).kind === 'hosted-gate'
   const refuse = (reason: string): never => {
@@ -49,7 +49,7 @@ export function requireCaptureDriver(suite: string): AvailableCaptureDriver {
     return skipProof(suite, reason)
   }
   if (driver.kind === 'unavailable') return refuse(`${driver.reason} (${driver.remedy})`)
-  if (driver.kind !== 'posix-pty') return refuse(`the ${driver.kind} capture driver is not driven by this suite`)
+  if (!kinds.includes(driver.kind)) return refuse(`the ${driver.kind} capture driver is not driven by this suite`)
   const preflight = preflightCaptureDriver(driver, ROOT)
   if (!preflight.ok) return refuse(describeCapturePreflight(preflight))
   if (!existsSync(DIST)) {
@@ -62,11 +62,14 @@ export function requireCaptureDriver(suite: string): AvailableCaptureDriver {
 export const scratch = mkdtempSync(join(tmpdir(), 'computer-drive-'))
 const shimDir = join(scratch, 'bin')
 mkdirSync(shimDir, { recursive: true })
-for (const exe of ['git', 'ssh']) {
-  const path = join(shimDir, exe)
-  writeFileSync(path, '#!/bin/sh\nexit 128\n')
+const SHIMMED = ['git', 'ssh']
+for (const exe of SHIMMED) {
+  const path = join(shimDir, process.platform === 'win32' ? `${exe}.cmd` : exe)
+  writeFileSync(path, process.platform === 'win32' ? '@exit /b 128\r\n' : '#!/bin/sh\nexit 128\n')
   chmodSync(path, 0o755)
 }
+const bypassesShims = (dir: string): boolean => process.platform === 'win32' && SHIMMED.some(exe => existsSync(join(dir, `${exe}.exe`)) || existsSync(join(dir, `${exe}.com`)))
+const shimmedPath = [shimDir, ...(process.env.PATH ?? '').split(delimiter).filter(dir => !bypassesShims(dir))].join(delimiter)
 
 const preload = join(scratch, 'tripwire.cjs')
 writeFileSync(
@@ -152,7 +155,7 @@ export async function endLeg(leg: Leg): Promise<void> {
 export function childEnv(leg: Leg, extra: Record<string, string | undefined> = {}): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {
     ...process.env,
-    PATH: `${shimDir}${delimiter}${process.env.PATH ?? ''}`,
+    PATH: shimmedPath,
     PROOF_NETLOG: leg.netlog,
     NODE_OPTIONS: `--require ${preload}`,
     MERCURY_CONFIG_DIR: leg.home,
