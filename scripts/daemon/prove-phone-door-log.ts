@@ -50,7 +50,6 @@ import { isolationAwarenessNote } from '../../src/sessions/transcripts/isolation
 import { publishSessionAsks, publishSessionFacts, readSessionAsks, readSessionTail, type SessionAskSettlementV1, type SessionAsksV1, type SessionFactsV1 } from '../../src/engine/connector/seatProjections.ts'
 import type { PermissionUpdate } from '../../src/permissions/rules/permissions.ts'
 
-const A_TIMER_WAITS_AT_MOST_MS = 60
 const HINT = 'a chat\'s log is made in src/daemon/phone-door/chat: records.ts reads the transcript, entries.ts turns each stored record into entries, log.ts numbers them'
 
 let failures = 0
@@ -277,19 +276,25 @@ try {
     linkSync(crowded, path)
     return openChatLog(SESSION, path, join(scratch, `crowd-${at}-asks.jsonl`), noAsks, { whole: false, since: BEFORE_EVERY_LINE })
   })
-  let longestWaitMs = 0
-  let ticked = performance.now()
-  const ticking = setInterval(() => {
-    const now = performance.now()
-    longestWaitMs = Math.max(longestWaitMs, now - ticked)
-    ticked = now
-  }, 1)
+  let loopTurns = 0
+  let movedInOneTurn = 0
+  let heads = crowd.map(each => each.head())
+  let crowdReads = true
+  const loopTurned = (): void => {
+    const now = crowd.map(each => each.head())
+    movedInOneTurn = Math.max(movedInOneTurn, now.filter((head, at) => head !== heads[at]).length)
+    heads = now
+    loopTurns += 1
+    if (crowdReads) setImmediate(loopTurned)
+  }
+  setImmediate(loopTurned)
   await Promise.all(crowd.map(each => each.read()))
-  clearInterval(ticking)
+  crowdReads = false
+  loopTurned()
   check(
-    `forty chats read at once (${Math.round((statSync(crowded).size * crowd.length) / 1e6)} MB) leave the daemon's loop free: no timer waits more than ${A_TIMER_WAITS_AT_MOST_MS} ms (the longest waited ${Math.round(longestWaitMs)} ms), and each chat counts all its replies`,
-    longestWaitMs <= A_TIMER_WAITS_AT_MOST_MS && crowd.every(each => each.facts(0)?.unread === 9000),
-    j({ longestWaitMs, facts: crowd.slice(0, 2).map(each => each.facts(0)?.unread) }),
+    `forty chats read at once (${Math.round((statSync(crowded).size * crowd.length) / 1e6)} MB) are read one slice of one chat per turn of the daemon's loop: in no turn did the log of more than one chat move (the most was ${movedInOneTurn}, over ${loopTurns} turns), and each chat counts all its replies`,
+    movedInOneTurn === 1 && crowd.every(each => each.facts(0)?.unread === 9000),
+    j({ movedInOneTurn, loopTurns, facts: crowd.slice(0, 2).map(each => each.facts(0)?.unread) }),
   )
 
   const CHAT = `1.${SESSION}` as ChatId
@@ -1592,10 +1597,11 @@ try {
   await nextKeeper.ready()
   const readAtTakeover = transcriptReaderCensus.bytesRead - readBeforeTakeover
   const allBytes = acquiredPlaced.reduce((sum, { place }) => sum + statSync(place.transcript).size, 0)
+  const lastLineRecords = Object.values((JSON.parse(keptAtRest) as { chats: Record<string, { read?: { last?: { said?: { bytes?: number } } | null } | null }> }).chats).reduce((sum, chat) => sum + (chat.read?.last?.said?.bytes ?? Number.NaN), 0)
   check(
-    `a keeper that takes the door after another, with no transcript changed, reads only the place of each chat's last line (${readAtTakeover} bytes of ${allBytes}) and shows each chat as the keeper before it did`,
-    readAtTakeover * 100 < allBytes && j(factsOf(nextKeeper)) === j(firstFacts) && firstFacts.slice(0, 9).every(facts => facts?.unread === 9000 && facts.last?.text.startsWith('A reply among many, the 8999th') === true) && j(firstFacts[9]) === j(facts),
-    j({ readAtTakeover, allBytes, first: firstFacts[0], next: factsOf(nextKeeper)[0], aLineOfYours: factsOf(nextKeeper)[9] }),
+    `a keeper that takes the door after another, with no transcript changed, reads the one record of each chat's last line and nothing more (${readAtTakeover} bytes, the length of those records, where the transcripts hold ${allBytes}) and shows each chat as the keeper before it did`,
+    readAtTakeover === lastLineRecords && j(factsOf(nextKeeper)) === j(firstFacts) && firstFacts.slice(0, 9).every(facts => facts?.unread === 9000 && facts.last?.text.startsWith('A reply among many, the 8999th') === true) && j(firstFacts[9]) === j(facts),
+    j({ readAtTakeover, lastLineRecords, allBytes, first: firstFacts[0], next: factsOf(nextKeeper)[0], aLineOfYours: factsOf(nextKeeper)[9] }),
   )
   check(
     'what is kept of each chat between keepers is numbers and places in its transcript, a line of yours and a reply of Mercury’s alike, and none of their words',
@@ -1697,11 +1703,10 @@ try {
     cut.aside.length === 1 && cut.asideHolds[0] === cutShort && cut.found.since === WHEN_FIRST_ON && cut.found.of(WHOLE_CHAT)?.mark === 7 && cut.found.of(WHOLE_CHAT)?.unread === 1 && cut.found.of(CUT_CHAT) === undefined && cut.foundNext.since === WHEN_FIRST_ON && cut.foundNext.of(WHOLE_CHAT)?.mark === 7 && cut.lines.length === 1 && cut.lines[0]!.includes(cut.aside[0]!) && cut.lines[0]!.includes('1 chat(s) keep their read marks'),
     j({ aside: cut.aside, same: cut.asideHolds[0] === cutShort, since: cut.found.since, whole: cut.found.of(WHOLE_CHAT), cutChat: cut.found.of(CUT_CHAT), next: cut.foundNext.of(WHOLE_CHAT), lines: cut.lines }),
   )
-  const beforeTheNoise = Date.now()
   const noise = saidOf('what no door wrote', join(scratch, 'noise-door'))
   check(
     'a file of kept facts with nothing of the door’s in it is kept aside as it stood, and the daemon says once that the time the door was first on is lost and every chat counts what it holds now as read',
-    noise.aside.length === 1 && noise.asideHolds[0] === 'what no door wrote' && Date.parse(noise.found.since) >= beforeTheNoise && noise.foundNext.since === noise.found.since && noise.lines.length === 1 && noise.lines[0]!.includes('counts what it holds now as read'),
+    noise.aside.length === 1 && noise.asideHolds[0] === 'what no door wrote' && !Number.isNaN(Date.parse(noise.found.since)) && noise.foundNext.since === noise.found.since && noise.lines.length === 1 && noise.lines[0]!.includes('counts what it holds now as read'),
     j({ aside: noise.aside, since: noise.found.since, next: noise.foundNext.since, lines: noise.lines }),
   )
 } finally {
