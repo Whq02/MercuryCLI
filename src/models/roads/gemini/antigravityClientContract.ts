@@ -22,9 +22,9 @@ export const ANTIGRAVITY_OAUTH_SCOPE = [
   'https://www.googleapis.com/auth/cclog',
   'https://www.googleapis.com/auth/experimentsandconfigs',
 ].join(' ')
-const ANTIGRAVITY_CLIENT_CONTRACT_VERSION = '2.39.0'
-const ANTIGRAVITY_CLIENT_CONTRACT_CHANGELIST = '1038497264'
-const ANTIGRAVITY_CLIENT_CONTRACT_AS_OF = '2026-12-10'
+const ANTIGRAVITY_CLIENT_CONTRACT_VERSION = '2.40.0'
+const ANTIGRAVITY_CLIENT_CONTRACT_CHANGELIST = '1042482837'
+const ANTIGRAVITY_CLIENT_CONTRACT_AS_OF = '2026-12-13'
 const ANTIGRAVITY_CLIENT_OS = 'darwin'
 const ANTIGRAVITY_CLIENT_ARCH = 'arm64'
 const ANTIGRAVITY_MANIFEST_DEFAULT_BASE = 'https://antigravity-hub-auto-updater-974169037036.us-central1.run.app'
