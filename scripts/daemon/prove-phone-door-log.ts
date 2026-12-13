@@ -41,8 +41,7 @@ import { machineFrame, type MachineFrame, phoneFrame } from '../../src/daemon/ph
 import type { DeviceId } from '../../src/daemon/phone-door/wire/pairing.ts'
 import { faultText, readJson } from '../../src/daemon/phone-door/wire/shape.ts'
 import { SESSION_VERBS } from '../../src/daemon/runner-wire/sessionVerbs.ts'
-import { runnerArmsOf } from '../../src/daemon/runner/runnerArms.ts'
-import type { RunnerPorts } from '../../src/daemon/runner/runnerPorts.ts'
+import { interruptArm, type InterruptPorts } from '../../src/daemon/runner/interruptArm.ts'
 import { clientPresenceLooksAgain, clientPresenceVerdict, noteClientPresence } from '../../src/daemon/control/clientPresence.ts'
 import { answerPermissionAsk, holdCloudSeatAsk, holdWorkerAsk } from '../../src/daemon/session-seat/permissionAsks.ts'
 import { seatOf } from '../../src/daemon/session-seat/state.ts'
@@ -984,7 +983,7 @@ try {
 
   const atWork = new AbortController()
   const runner = { live: { inFlightAbort: atWork as AbortController | null, currentTurnId: null as string | null }, holdsReleased: 0 }
-  const runnerStop = runnerArmsOf({ live: runner.live, driver: { releaseHold: () => void (runner.holdsReleased += 1) }, interruptOutcomes: new Map<string, boolean>(), isConcourseWorker: true } as unknown as RunnerPorts)[SESSION_VERBS.interrupt.runner.name]
+  const runnerStop = interruptArm({ live: runner.live, driver: { releaseHold: () => void (runner.holdsReleased += 1) }, interruptOutcomes: new Map<string, boolean>(), isConcourseWorker: true } as unknown as InterruptPorts)
   const stop = (params: { turn_id?: string; op_id?: string }): ReturnType<typeof runnerStop> => runnerStop(params, { id: 0 }, new AbortController().signal)
   const beforeItsId = await stop({ turn_id: T1, op_id: 'stale-1' })
   const afterEarly = { aborted: atWork.signal.aborted, holdsReleased: runner.holdsReleased }
