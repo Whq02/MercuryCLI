@@ -361,6 +361,7 @@ type WorkerModelValidation =
       ok: true
       entry: WorkerModelEntryV1
       keyless?: true
+      spareDefault?: string
       note?: string
     }
   | {
@@ -456,6 +457,7 @@ export async function validateWorkerModelChoice(
   const defaultId = await canonicalWorkerModelId(defaultWorkerModelId(registry, arm))
   const id = idOrKey === undefined ? defaultId : await canonicalWorkerModelId(idOrKey)
   const defaultDispatches = registry.entries.find(e => e.modelId === defaultId)?.[arm].availability === 'available'
+  const spare = arm === 'session' && defaultDispatches ? { spareDefault: defaultId } : {}
   const unnamed = idOrKey === undefined || (id === defaultId && defaultDispatches)
   let entry = registry.entries.find(e => e.modelId === id)
   if (!entry) {
@@ -507,7 +509,7 @@ export async function validateWorkerModelChoice(
         ...arms,
         ...(arms.session.availability === 'available' ? ({ effort: 'high' } as const) : {}),
       }
-      return { ok: true, entry: synthesized }
+      return { ok: true, entry: synthesized, ...spare }
     }
   }
   const verdict = entry[arm]
@@ -535,7 +537,7 @@ export async function validateWorkerModelChoice(
       ...(drift ?? {}),
     }
   }
-  return { ok: true, entry }
+  return { ok: true, entry, ...spare }
 }
 
 async function unnamedLaunchNoAccount(

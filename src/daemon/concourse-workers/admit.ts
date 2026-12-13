@@ -64,7 +64,7 @@ export interface ConcourseAdmitDeps {
   }) => Promise<
     { claimed: true; short: string; pid?: number; spec: RunnerChildSpec; startInstant?: Promise<string | null> } | { claimed: false; reason: string }
   >
-  ensureWarm?: (workspaceDir: string, kit?: SessionKitV1, bypassConsent?: boolean) => void
+  ensureWarm?: (workspaceDir: string, kit: SessionKitV1, bypassConsent: boolean, spareDefault?: string) => void
 }
 
 export interface ConcourseAdmitRequest {
@@ -137,6 +137,7 @@ export interface AdmitSeat {
   effectiveIsolation: WorkspaceIsolation
   kind: SessionKind
   modelKey: string
+  spareDefault?: string
   modelSignOuts: number | undefined
   modelDisplayName: string
   keyless: boolean
@@ -278,6 +279,7 @@ export function makeConcourseAdmitHandler(
           {
             agyGeneration: req.agyGeneration,
             modelKey,
+            spareDefault: admission.spareDefault,
             ...(modelSignOuts !== undefined ? { modelSignOuts } : {}),
             modelDisplayName,
             ...(keyless ? { keyless: true } : {}),
@@ -342,7 +344,7 @@ export function makeConcourseAdmitHandler(
       const facts = readSessionFacts(previous.sessionId, deps.dir)
       carryClearModel(home, sessionId, previous.sessionId, facts?.model.setting ?? previous.modelKey)
     }
-    const seat: AdmitSeat = { req, deps, records, workspaceId, effectiveIsolation, kind, modelKey, modelSignOuts, modelDisplayName, keyless, kit, preset, retainedNote, carryBuildNotices }
+    const seat: AdmitSeat = { req, deps, records, workspaceId, effectiveIsolation, kind, modelKey, modelSignOuts, modelDisplayName, keyless, kit, preset, retainedNote, carryBuildNotices, spareDefault: admission.spareDefault }
     if (
       deps.claimWarm !== undefined &&
       kind === 'oculus' &&
@@ -377,7 +379,7 @@ export function makeConcourseAdmitHandler(
         return warmSeatAnswer({ ...seat, runnerId, claimSessionId, claimEffort, claimPosture, snapshot, pidFields, claimed })
       }
       logForDebugging(`[daemon] warm claim declined (${claimed.reason}) — spawning cold`)
-      rewarmAfterFirstLine(deps, coldRunnerIdOf(records, roster) ?? undefined, workspaceId, kit, req.bypassConsent === true)
+      rewarmAfterFirstLine(deps, coldRunnerIdOf(records, roster) ?? undefined, workspaceId, kit, req.bypassConsent === true, admission.spareDefault)
     }
 
     const runnerId = coldRunnerIdOf(records, roster)

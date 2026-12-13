@@ -23,6 +23,7 @@ export interface OwnKeys {
 
 interface IdleReading {
   idle: number | null
+  keyAt?: number
   before: number
   after: number
   at: number
@@ -31,16 +32,19 @@ interface IdleReading {
 async function readIdle(driver: DesktopDriver): Promise<IdleReading> {
   const before = performance.now()
   let idle: number | null = null
+  let keyAt: number | undefined
   try {
     const value = await driver.keyboardIdleMs?.() ?? null
-    idle = value !== null && Number.isFinite(value) && value >= 0 ? value : null
+    const ms = value === null || typeof value === 'number' ? value : value.idleMs
+    idle = ms !== null && Number.isFinite(ms) && ms >= 0 ? ms : null
+    if (value !== null && typeof value === 'object' && Number.isFinite(value.keyAt)) keyAt = value.keyAt
     idleUnread = null
   } catch (error) {
     const reason = errorMessage(error)
     if (idleUnread !== reason) logForDebugging(`computer: the keyboard's idle time could not be read (${reason}), so only typing in this window holds an act`, { level: 'warn' })
     idleUnread = reason
   }
-  return { idle, before, after: performance.now(), at: Date.now() }
+  return { idle, keyAt, before, after: performance.now(), at: Date.now() }
 }
 
 function operatorQuietMs({ idle, before, after }: IdleReading, own: OwnKeyPost | null): number | null {
@@ -56,7 +60,7 @@ interface TypingReading {
 async function readTyping(driver: DesktopDriver, ownKeys?: OwnKeys): Promise<TypingReading> {
   const reading = await readIdle(driver)
   if (isTypingActive()) return { typing: true, key: null }
-  const key = reading.idle === null ? null : reading.at - reading.idle
+  const key = reading.idle === null ? null : reading.keyAt ?? reading.at - reading.idle
   if (key === null || barTookKeyAt(key, reading.at)) return { typing: false, key: null }
   const quiet = operatorQuietMs(reading, ownKeys?.last ?? null)
   if (quiet === null || quiet >= OPERATOR_QUIET_MS) return { typing: false, key: null }

@@ -64,6 +64,7 @@ export async function reactivateConcourseSession(
   args: {
     agyGeneration?: string
     modelKey: string
+    spareDefault?: string
     modelSignOuts?: number
     modelDisplayName?: string
     keyless?: true
@@ -184,7 +185,7 @@ export async function reactivateConcourseSession(
         return recordsTakeNoWrite(error)
       }
       deps.onSpawned?.(short, claimed.spec, claimed.pid)
-      rewarmAfterFirstLine(deps, short, rec.workspaceId, kit, args.bypassConsent === true)
+      rewarmAfterFirstLine(deps, short, rec.workspaceId, kit, args.bypassConsent === true, args.spareDefault)
       return {
         ok: true,
         ...(kitNote !== undefined ? { note: kitNote } : {}),
@@ -200,7 +201,7 @@ export async function reactivateConcourseSession(
       }
     }
     logForDebugging(`[daemon] warm claim declined for the reactivate of ${rec.sessionId} (${claimed.reason}) — respawning cold`)
-    rewarmAfterFirstLine(deps, rec.runnerId, rec.workspaceId, kit, args.bypassConsent === true)
+    rewarmAfterFirstLine(deps, rec.runnerId, rec.workspaceId, kit, args.bypassConsent === true, args.spareDefault)
   }
   const keylessDrift = (args.keyless === true) !== (rec.keyless === true)
   const runnerArgvDrift = args.runnerArgv !== undefined && args.runnerArgv.length > 0 && JSON.stringify(args.runnerArgv) !== JSON.stringify(rec.runnerArgv)

@@ -10,20 +10,20 @@ import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 
 const FIRST_LINE_PATIENCE_MS = 3_000
 
-export function rewarmAfterFirstLine(deps: ConcourseAdmitDeps, runnerId: string | undefined, workspaceId: string, kit: SessionKitV1, bypassConsent: boolean): void {
+export function rewarmAfterFirstLine(deps: ConcourseAdmitDeps, runnerId: string | undefined, workspaceId: string, kit: SessionKitV1, bypassConsent: boolean, spareDefault: string | undefined): void {
   const ensureWarm = deps.ensureWarm
   if (ensureWarm === undefined) return
-  const rewarm = (): void => {
+  const rewarm = (model?: string): void => {
     stopTimeout(patience)
     unheard?.()
-    ensureWarm(workspaceId, kit, bypassConsent)
+    ensureWarm(workspaceId, kit, bypassConsent, model)
   }
   const patience = startTimeout(rewarm, FIRST_LINE_PATIENCE_MS)
   patience.unref?.()
-  const unheard = runnerId === undefined ? undefined : deps.roster()?.afterFirstLine?.(runnerId, rewarm)
+  const unheard = runnerId === undefined ? undefined : deps.roster()?.afterFirstLine?.(runnerId, () => rewarm(spareDefault))
 }
 
-export async function warmSeatAnswer({ req, deps, workspaceId, effectiveIsolation, kind, modelKey, modelSignOuts, modelDisplayName, kit, preset, retainedNote, runnerId, claimSessionId, claimEffort, claimPosture, snapshot, pidFields, claimed }: AdmitSeat & { runnerId: string; claimSessionId: string; claimEffort: string; claimPosture: ReturnType<typeof seatInitialPermissionMode>; snapshot: ReturnType<typeof resolveEffectiveSettingsSnapshot>; pidFields: ReturnType<typeof pidFieldsOf>; claimed: Extract<Awaited<ReturnType<NonNullable<ConcourseAdmitDeps['claimWarm']>>>, { claimed: true }> }): Promise<ConcourseAdmitResult> {
+export async function warmSeatAnswer({ req, deps, workspaceId, spareDefault, effectiveIsolation, kind, modelKey, modelSignOuts, modelDisplayName, kit, preset, retainedNote, runnerId, claimSessionId, claimEffort, claimPosture, snapshot, pidFields, claimed }: AdmitSeat & { runnerId: string; claimSessionId: string; claimEffort: string; claimPosture: ReturnType<typeof seatInitialPermissionMode>; snapshot: ReturnType<typeof resolveEffectiveSettingsSnapshot>; pidFields: ReturnType<typeof pidFieldsOf>; claimed: Extract<Awaited<ReturnType<NonNullable<ConcourseAdmitDeps['claimWarm']>>>, { claimed: true }> }): Promise<ConcourseAdmitResult> {
   const inspectedKind = inspectWorkspaceKind(workspaceId)
   let note = retainedNote
   if (inspectedKind.kind === 'plain-folder' && inspectedKind.gitCheckError !== undefined) {
@@ -68,7 +68,7 @@ export async function warmSeatAnswer({ req, deps, workspaceId, effectiveIsolatio
     return { ok: false, code: 'not-ready', error: `no session was started: ${error instanceof Error ? error.message : String(error)}` }
   }
   deps.onSpawned?.(runnerId, claimed.spec, claimed.pid)
-  rewarmAfterFirstLine(deps, runnerId, workspaceId, kit, req.bypassConsent === true)
+  rewarmAfterFirstLine(deps, runnerId, workspaceId, kit, req.bypassConsent === true, spareDefault)
   return {
     ok: true,
     ...(note !== undefined ? { note } : {}),

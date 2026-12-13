@@ -334,8 +334,8 @@ async function daemonRun(args: string[]): Promise<void> {
       }
       const warmAdmitDoors = {
         claimWarm: (args: Parameters<typeof claimWarmRunner>[0]) => claimWarmRunner(args, warmDeps),
-        ensureWarm: (workspaceDir: string, kit?: Parameters<typeof ensureWarmRunner>[0]['kit'], bypassConsent?: boolean) => {
-          void ensureWarmRunner({ workspaceDir, ...(kit !== undefined ? { kit } : {}), ...(bypassConsent === true ? { bypassConsent: true } : {}) }, warmDeps).catch(passedOver)
+        ensureWarm: (workspaceDir: string, kit: NonNullable<Parameters<typeof ensureWarmRunner>[0]['kit']>, bypassConsent: boolean, spareDefault?: string) => {
+          void ensureWarmRunner({ workspaceDir, kit, bypassConsent }, { ...warmDeps, spareDefault }).catch(passedOver)
         },
       }
       const concourseDispatchHandler = makeConcourseDispatchHandler({

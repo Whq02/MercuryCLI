@@ -120,11 +120,13 @@ export class SpawnPart {
       const livePid = child.pid
       const startInstant = getProcessStartInstantAsync(livePid)
       ll.startInstant = startInstant
-      void Promise.all([import('../concourse-workers/concourseWorkers.js'), startInstant])
-        .then(([sup, startInstant]) => {
-          if (this.handles.get(short)?.entry.pid === livePid) sup.markConcourseWorkerRespawn(short, livePid, undefined, startInstant)
-        })
-        .catch(passedOver)
+      if (!ll.spec.unclaimed) {
+        void Promise.all([import('../concourse-workers/concourseWorkers.js'), startInstant])
+          .then(([sup, startInstant]) => {
+            if (this.handles.get(short)?.entry.pid === livePid) sup.markConcourseWorkerRespawn(short, livePid, undefined, startInstant)
+          })
+          .catch(passedOver)
+      }
     }
     h.entry.state = 'running'
     h.entry.outcome = undefined

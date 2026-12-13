@@ -1,7 +1,9 @@
 #!/usr/bin/env bun
 import { proofHome } from '../lib/hermetic.ts'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
+import { open, type FileHandle } from 'node:fs/promises'
 import { join } from 'node:path'
+import { makeConcourseDispatchHandler } from '../../src/daemon/concourse-workers/concourseDispatch.ts'
 import { completeFencedRetirement } from '../../src/daemon/concourse-workers/park.ts'
 import { intendPark } from '../../src/daemon/concourse-workers/record.ts'
 import { markConcourseWorkerActivity } from '../../src/daemon/concourse-workers/marks.ts'
@@ -35,6 +37,28 @@ const parked = (): boolean => {
   const record = readSessionWorkers()[short]
   return record?.parkedAt !== undefined && record.parkIntent === undefined
 }
+process.env.MERCURY_DURABLE_FSYNC = '1'
+const clientMessageId = crypto.randomUUID()
+const receipt = (): string => JSON.parse(readFileSync(join(home, 'concourse-dispatches.json'), 'utf8')).dispatches[clientMessageId].state
+const dispatch = makeConcourseDispatchHandler({
+  admit: async () => ({ ok: true, runnerId: other, sessionId: readSessionWorkers()[other]!.sessionId, workspaceId: proofHome }),
+  deliver: async () => ({ accepted: true }),
+})
+const probe = await open(join(proofHome, 'probe'), 'wx')
+const handle = Object.getPrototypeOf(probe) as FileHandle
+await probe.close()
+const sync = handle.sync
+const flushing = Promise.withResolvers<void>()
+const release = Promise.withResolvers<void>()
+handle.sync = async function () {
+  handle.sync = sync
+  flushing.resolve()
+  await release.promise
+  return sync.call(this)
+}
+const sent = dispatch({ clientMessageId, workspaceDir: proofHome, prompt: 'last line' })
+const reached = await Promise.race([flushing.promise.then(() => true), sent.then(() => false)])
+const settled = Promise.withResolvers<void>()
 const writing = Promise.withResolvers<void>()
 const finish = Promise.withResolvers<void>()
 const ended = Promise.withResolvers<void>()
@@ -45,6 +69,7 @@ class ParkingRoster extends TaskRoster {
     await finish.promise
     await completeFencedRetirement(short)
     markConcourseWorkerActivity(other, { turnActive: true, lastTurnAt: state.startedAt + 1 })
+    settled.resolve()
   }
 }
 state.roster = new ParkingRoster(state)
@@ -52,12 +77,12 @@ const arm = periodicArmer(state)
 let reconcileStopped = false
 arm('the reconcile tick', () => {}, () => { reconcileStopped = true })
 state.restartAfterTeardown = true
-let successor: { parked: boolean; locked: boolean; lastTurnAt: number | null | undefined } | undefined
+let successor: { parked: boolean; locked: boolean; lastTurnAt: number | null | undefined; receipt: string } | undefined
 shutdownDaemon(state, {
   keepAlive: arm('the keep-alive', () => {}),
   resolveShutdown: ended.resolve,
   spawnSuccessorDaemon: () => {
-    successor = { parked: parked(), locked: existsSync(lock), lastTurnAt: readSessionWorkers()[other]?.activity?.lastTurnAt }
+    successor = { parked: parked(), locked: existsSync(lock), lastTurnAt: readSessionWorkers()[other]?.activity?.lastTurnAt, receipt: receipt() }
     return undefined
   },
 }, 'window-left')
@@ -67,6 +92,10 @@ const during = {
   complete: state.teardownComplete, parked: parked(), successor, reconcileStopped,
 }
 finish.resolve()
+await Promise.race([settled.promise, ended.promise])
+const heldReceipt = reached && !state.teardownComplete && existsSync(lock) && receipt() === 'starting'
+release.resolve()
+const answer = await sent
 await ended.promise
 const held = during.stopping && during.locked && !during.complete && !during.parked && during.successor === undefined
 const handed = successor?.parked === true && !successor.locked && state.teardownComplete && !existsSync(lock) && parked()
@@ -75,4 +104,6 @@ console.log(`[${held ? 'PASS' : 'FAIL'}] a stopping daemon still owns its home w
 console.log(`[${handed ? 'PASS' : 'FAIL'}] the successor receives an unlocked home with the final park already published — ${JSON.stringify(successor)}`)
 const drained = successor?.lastTurnAt === state.startedAt + 1
 console.log(`[${drained ? 'PASS' : 'FAIL'}] orderly shutdown drains the final output time before handing the home to the successor`)
-process.exit(during.reconcileStopped && held && handed && drained ? 0 : 1)
+const receiptDrained = heldReceipt && answer.ok && successor?.receipt === 'working'
+console.log(`[${receiptDrained ? 'PASS' : 'FAIL'}] the daemon owns its home through the suspended receipt and hands the successor a committed dispatch`)
+process.exit(during.reconcileStopped && held && handed && drained && receiptDrained ? 0 : 1)
