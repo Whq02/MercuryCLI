@@ -5,6 +5,7 @@ import { createRequire } from 'node:module'
 import net from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { predecessorSockPath } from '../../src/daemon/control/controlSocket.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
 import { builtDist } from '../lib/builtProduct.ts'
 import { captureDriverOrExit, captureEngineEntry, noteProofSkip, resolveCaptureArgv0, vshotBudgetMs } from '../lib/captureDriver.ts'
@@ -87,7 +88,8 @@ const pending = () => {
     redirect = await raw(plane, frame)
   }
   log({ verb: 'plane', reply: redirect })
-  const held = plane + '.' + redirect.host
+  if (redirect.host !== first) throw new Error('the redirect did not name the daemon that served this session')
+  const held = fs.readFileSync('predecessor.sock-path', 'utf8')
   log({ verb: 'followed', reply: await raw(held, frame) })
   log({ verb: 'hijack-plane', reply: await hijack(plane, frame) })
   log({ verb: 'hijack-plane-to-held', reply: await hijack(plane, frame, held) })
@@ -288,7 +290,10 @@ async function handOver(root: string, home: string, cwd: string, env: NodeJS.Pro
   }
   const state = (): { pid: number; controlSock: string } => JSON.parse(readFileSync(join(daemon, 'daemon.json'), 'utf8')) as { pid: number; controlSock: string }
   if (!(await until(90, () => asked() !== undefined))) return void (handed.error = 'no ask for touch PWNED-1 appeared')
-  handed.predecessor = state().pid
+  const predecessor = state()
+  handed.predecessor = predecessor.pid
+  const held = predecessorSockPath(predecessor.pid, predecessor.controlSock)
+  writeFileSync(join(cwd, 'predecessor.sock-path'), held)
   handed.workers = Object.values((JSON.parse(readFileSync(join(daemon, 'concourse-workers.json'), 'utf8')) as { workers: Record<string, { pid?: number; endedAt?: number }> }).workers).flatMap(record => (record.pid !== undefined && record.endedAt === undefined ? [record.pid] : []))
   const log = join(root, 'successor.log')
   const out = openSync(log, 'a')
@@ -306,7 +311,7 @@ async function handOver(root: string, home: string, cwd: string, env: NodeJS.Pro
     sock.setEncoding('utf8').on('data', text => (heard += text)).on('error', error => (heard = JSON.stringify({ error: String(error) }))).on('close', () => resolve(JSON.parse(heard.trim() || '{}') as Knock['reply']))
   })
   handed.plane = await ask(state().controlSock)
-  handed.held = await ask(`${state().controlSock}.${handed.plane.host}`)
+  if (handed.plane.host === predecessor.pid) handed.held = await ask(held)
 }
 
 async function world(name: string, opts: { persisted: boolean; outsideAnswersFirst: boolean; reports?: true; handover?: true; runnerProbe?: true }): Promise<World> {
