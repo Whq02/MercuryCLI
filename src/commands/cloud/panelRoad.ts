@@ -115,6 +115,16 @@ function cloudList(session: string, now: number, landing: string | undefined): L
   return { groups, ...(landing ? { landing } : {}) }
 }
 
+function startBounds(grant: CiGrant): string {
+  return [
+    plural(grant.maxShards, 'part'),
+    `up to ${minutes(grant.maxSeconds)}`,
+    ...(grant.capUsd === undefined ? [] : [`up to ${money(grant.capUsd)} of compute, which Modal enforces`]),
+    ...(grant.vast === undefined ? [] : [`rents only at ${money(grant.vast.maxHourlyUsd)}/hr or less`, ...(grant.vast.maxNetworkUsd === undefined ? [] : [`network charges up to ${money(grant.vast.maxNetworkUsd)}`])]),
+    ...(grant.capUsd === undefined && grant.vast === undefined ? ['rents nothing'] : []),
+  ].join(' · ')
+}
+
 function profileLines(profile: CloudCiProfile): string[] {
   const runtime = profile.runtime === null || profile.runtime.kind === 'bare-ssh' ? 'the machine itself' : profile.runtime.kind === 'image' ? 'the image ' + profile.runtime.image : profile.runtime.kind === 'dockerfile' ? 'an image built from ' + profile.runtime.file : 'the devcontainer in ' + profile.runtime.file
   return [
@@ -252,7 +262,7 @@ export const runCloudPanel: LlmHostRoad = async (ask, emit, signal) => {
     if (inside !== null) return words.inside(inside)
     const standing = ciGrantOf(session)
     if (standing !== undefined) {
-      const next = await question({ step: 'cloud-ci-standing', title: 'CI for this session', found: `${standing.target} · ${standing.runsLeft} of ${plural(standing.runs, 'run')} left`, willRun: 'Taking it back stops new runs. A run already started goes on; stop it under RUNNERS.', rows: [{ value: 'again', label: 'Set it up again' }, { value: 'withdraw', label: 'Take the grant back' }, { value: 'back', label: 'Back' }] })
+      const next = await question({ step: 'rent-confirm', title: 'CI for this session', found: `${standing.target} · ${standing.runsLeft} of ${plural(standing.runs, 'run')} left`, lines: [`EACH START · ${startBounds(standing)}`, words.grantUse, words.grantElsewhere, words.grantKeys, words.grantDollars], willRun: 'Taking it back stops new runs. A run already started goes on; stop it under RUNNERS.', rows: [{ value: 'again', label: 'Set it up again' }, { value: 'withdraw', label: 'Take the grant back' }, { value: 'back', label: 'Back' }] })
       if (next === 'withdraw') { withdrawCiGrant(session); return 'The grant is taken back · this session starts no more runs' }
       if (next !== 'again') return ''
     }
@@ -288,7 +298,7 @@ export const runCloudPanel: LlmHostRoad = async (ask, emit, signal) => {
       }
       machine = { ...chosen, vast: { ...chosen.vast, maxHourlyUsd: ceiling, ...(maxNetworkUsd === undefined ? {} : { maxNetworkUsd }) } }
     }
-    const runs = Number((await typed('cloud-runs', 'How many runs may this session start?', `Each run starts the saved command on ${machine.target}. The grant ends with this session, or when you take it back here.`, '5') ?? '').trim())
+    const runs = Number((await typed('cloud-runs', 'How many runs may this session start?', words.runsAsked(machine.target), '5') ?? '').trim())
     if (!Number.isInteger(runs) || runs < 1 || runs > 100) return signal.aborted ? '' : 'Give a whole number of runs from 1 to 100 · nothing was granted'
     let composed: ReturnType<typeof composeCloudCiArgs>
     try {
@@ -300,7 +310,9 @@ export const runCloudPanel: LlmHostRoad = async (ask, emit, signal) => {
     const granted = await question({ step: 'rent-confirm', title: 'Grant this session CI runs', found: start.card[0]!, lines: [
       ...start.card.slice(1),
       ...(ceiling === undefined ? [] : [`CEILING · a run rents only when the machine is ${money(ceiling)}/hr or less then${check.hourly !== undefined && check.hourly > ceiling ? ` · it is ${money(check.hourly)}/hr now, so a run asked for now is refused` : ''}`]),
-      `GRANTS · this session may start it ${runs === 1 ? 'once' : runs + ' times'} without asking you again · only you change the machine, the command, the bound or the count, here`,
+      words.grants(runs),
+      words.grantKeys,
+      words.grantDollars,
       'STOP · a run under RUNNERS here, or with mercury cloud down <runner> · the grant ends with this session, or when you take it back here',
     ], willRun: 'Nothing is rented now. A run starts when you ask for one in the chat.', rows: [{ value: 'grant', label: `Grant ${plural(runs, 'run')} on ${machine.target}` }, { value: 'cancel', label: 'Cancel' }] })
     if (granted !== 'grant') return ''

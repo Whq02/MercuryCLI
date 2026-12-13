@@ -115,11 +115,15 @@ const realPath = (path: string | undefined): string | undefined => {
   }
 }
 
+const HEAP_SIZE_OPTION = /^--max-(?:semi|old)-space-size=\d+$/
+
 function looksLikeBareCi(argv: readonly string[] | null): boolean {
-  if (argv === null || argv.length < 4 || argv.length > 5) return false
-  const [runtime, entry, ...verb] = argv as [string, string, ...string[]]
+  if (argv === null) return false
+  const [runtime = '', ...rest] = argv
+  const at = rest.findIndex(word => !HEAP_SIZE_OPTION.test(word))
+  const [entry, ...verb] = at < 0 ? [] : rest.slice(at)
   const ownEntry = realPath(process.argv[1])
-  return /(?:^|[\\/])node(?:\.exe)?$/.test(runtime) && ownEntry !== undefined && realPath(entry) === ownEntry && verb[0] === 'cloud' && verb[1] === 'ci' && (verb[2] === undefined || verb[2] === '--json')
+  return /(?:^|[\\/])node(?:\.exe)?$/.test(runtime) && ownEntry !== undefined && realPath(entry) === ownEntry && verb[0] === 'cloud' && verb[1] === 'ci' && (verb.length === 2 || (verb.length === 3 && verb[2] === '--json'))
 }
 
 export async function grantHost(session: string): Promise<{ host: PeerProcess } | { refused: string }> {
@@ -137,7 +141,8 @@ async function asksForSession(asker: PeerProcess, grant: CiGrant): Promise<strin
     withdrawCiGrant(grant.session)
     return words.hostGone
   }
-  return placed.ok && placed.op === 'process-session' && placed.session === grant.session && looksLikeBareCi(await processArgv(asker.pid)) ? undefined : words.notThisSession
+  if (!placed.ok || placed.op !== 'process-session' || placed.session !== grant.session) return words.notThisSession
+  return looksLikeBareCi(await processArgv(asker.pid)) ? undefined : words.notPlainCi
 }
 
 async function answer(grant: CiGrant, start: StartCi, socket: Socket, peer: PeerRead): Promise<void> {

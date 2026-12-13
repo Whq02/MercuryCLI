@@ -403,6 +403,7 @@ that is not covered says why:
 | `grant is used up` | Choose CI again to grant more runs. |
 | `changed after the operator granted` | `.mercury/cloud-ci.json` is no longer the file you read. Read it, then choose CI again. |
 | `is another Mercury session’s` | A grant serves the session it was given to. Choose CI in this one. |
+| `starts only the plain command` | The ask came from the right session with more on its line, or from another Mercury install. Run `mercury cloud ci` with nothing after it; no run was used. |
 | `is not the one that hosts this session` | The daemon the grant was bound to ended or was replaced, and the grant is void. Choose CI again. |
 | `above the $…/hr the operator granted` | Vast.ai's price rose past your ceiling. Choose CI again, or try later. |
 | `Cloud runners are off` | Turn them on under `MODE`. |
