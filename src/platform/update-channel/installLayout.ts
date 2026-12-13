@@ -260,12 +260,9 @@ export const readPreviousVersion = (roots: LayoutRoots): string | null =>
 
 const POINTER_SWAP_RETRY_DELAYS_MS: readonly number[] = [500, 1000, 2000, 4000]
 
-const POINTER_HELD_REMEDY = 'close the program that holds the version file open (often the PowerShell window this ran from), or run `mercury update` once from Command Prompt'
-
 export class PointerHeldError extends Error {
-  readonly remedy = POINTER_HELD_REMEDY
   constructor(path: string, readonly code: string | undefined) {
-    super(`the version file ${path} is held open by another program (often the PowerShell window this ran from) — close it, or run \`mercury update\` once from Command Prompt`)
+    super(`the version file ${path} is held open by another program (often the PowerShell window this ran from)`)
     this.name = 'PointerHeldError'
   }
 }
@@ -595,12 +592,14 @@ export function installPayload(roots: LayoutRoots, payloadDir: string, version: 
       rmSync(staging, { recursive: true, force: true })
       const promoteNote = promoteErr instanceof Error ? promoteErr.message.slice(0, 200) : String(promoteErr)
       const retryable = isHeldFileErrnoCode((promoteErr as NodeJS.ErrnoException).code)
+      let restored = false
       if (displaced && !existsSync(versionDir)) {
         try {
           if (injectFault('restore-rename')) {
             throw new Error('injected restore-rename failure')
           }
           renameSync(displaced, versionDir)
+          restored = true
         } catch (restoreErr) {
           return {
             state: 'failed',
@@ -615,7 +614,7 @@ export function installPayload(roots: LayoutRoots, payloadDir: string, version: 
       return {
         state: 'failed',
         retryable,
-        note: `promote rename failed (${promoteNote}); the previous working copy was restored${retryable ? ' — retry `mercury update`' : ''}`,
+        note: `promote rename failed (${promoteNote})${restored ? '; the previous working copy was restored' : ''}`,
       }
     }
     if (displaced) {

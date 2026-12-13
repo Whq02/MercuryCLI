@@ -295,6 +295,34 @@ type UpdateStage =
   | 'pointer'
   | 'post-switch-smoke'
 
+type StageRefusal = { stage: UpdateStage; reason: string; remedy: string; retryable?: boolean }
+
+function stagingRefusal(failed: { note: string; retryable?: boolean }, rerun: string): StageRefusal {
+  return {
+    stage: 'staging',
+    reason: `staging into the versions directory failed: ${failed.note}`,
+    remedy: `${NOTHING_ACTIVATED_WORDS}; ${failed.retryable ? '' : 'free disk space and '}rerun \`${rerun}\``,
+    retryable: failed.retryable,
+  }
+}
+
+function pointerRefusal(error: unknown, rerun: string): StageRefusal {
+  if (error instanceof PointerHeldError) {
+    return {
+      stage: 'pointer',
+      reason: `pointer selection failed: ${error.message}`,
+      remedy: `the active installation is unchanged; close the program that holds the version file open (often the PowerShell window this ran from), or run \`${rerun}\` once from Command Prompt`,
+      retryable: true,
+    }
+  }
+  return {
+    stage: 'pointer',
+    reason: `pointer selection failed: ${error instanceof Error ? error.message.slice(0, 200) : String(error)}`,
+    remedy: `the active installation is unchanged; rerun \`${rerun}\``,
+    retryable: true,
+  }
+}
+
 type UpdateOutcome =
   | {
       state: 'updated'
@@ -624,15 +652,7 @@ async function acquireAndActivate(
       return { state: 'refused', stage: 'staged-smoke', reason: `staged smoke failed: ${staged.note}`, remedy: `${NOTHING_ACTIVATED_WORDS}; report this build` }
     }
     const installed = installPayload(roots, payloadDir, check.version)
-    if (installed.state === 'failed') {
-      return {
-        state: 'refused',
-        stage: 'staging',
-        reason: `staging into the versions directory failed: ${installed.note}`,
-        remedy: installed.retryable ? `${NOTHING_ACTIVATED_WORDS}; rerun \`mercury update\`` : `${NOTHING_ACTIVATED_WORDS}; free disk space and retry`,
-        retryable: installed.retryable,
-      }
-    }
+    if (installed.state === 'failed') return { state: 'refused', ...stagingRefusal(installed, 'mercury update') }
 
     const compileCache = await prewarmInstalledBundle(installed.versionDir, payload.bundle)
     progress('activating', check.version)
@@ -641,16 +661,7 @@ async function acquireAndActivate(
     try {
       switched = switchCurrent(roots, check.version)
     } catch (e) {
-      if (e instanceof PointerHeldError) {
-        return { state: 'refused', stage: 'pointer', reason: `pointer selection failed: ${e.message}`, remedy: `the active installation is unchanged; ${e.remedy}`, retryable: true }
-      }
-      return {
-        state: 'refused',
-        stage: 'pointer',
-        reason: `pointer selection failed: ${e instanceof Error ? e.message.slice(0, 200) : String(e)}`,
-        remedy: 'the active installation is unchanged; rerun `mercury update`',
-        retryable: true,
-      }
+      return { state: 'refused', ...pointerRefusal(e, 'mercury update') }
     }
     const previous = switched.previous
     const post = smokeVersion(join(roots.versionsDir, check.version), check.version, payload.bundle)
@@ -735,7 +746,12 @@ export async function performRollback(roots: LayoutRoots, progress: Progress): P
     if (smoke.state !== 'ok') {
       return { state: 'refused', reason: `the previous version fails its start smoke: ${smoke.note}`, remedy: 'the active version was left unchanged' }
     }
-    switchCurrent(roots, previous)
+    try {
+      switchCurrent(roots, previous)
+    } catch (e) {
+      const { reason, remedy } = pointerRefusal(e, 'mercury update --rollback')
+      return { state: 'refused', reason, remedy }
+    }
     progress('complete', previous)
     return { state: 'rolled-back', from: current, to: previous }
   } finally {
@@ -762,7 +778,7 @@ type InstallVerbOutcome =
       unsignedOverride: boolean
       receiptPath?: string
     }
-  | { state: 'refused'; stage?: UpdateStage; reason: string; remedy: string; signature?: SignatureVerdict['state']; unsignedOverride?: boolean; receiptPath?: string }
+  | { state: 'refused'; stage?: UpdateStage; reason: string; remedy: string; retryable?: boolean; signature?: SignatureVerdict['state']; unsignedOverride?: boolean; receiptPath?: string }
   | { state: 'dry-run'; version: string | null; wouldInstallTo: string; shimPath: string; nativePath?: string; runtime: string; note: string; path: PathEntryOutcome }
 
 export const pathEntryIo = (): PathEntryIo => realPathEntryIo({ powershell: resolveWindowsShell })
@@ -830,14 +846,17 @@ async function performInstallTransaction(roots: LayoutRoots, progress: Progress,
       return { state: 'refused', reason: `staged smoke failed: ${staged.note}`, remedy: 're-extract the archive and rerun `mercury install`' }
     }
     const installed = installPayload(roots, payloadDir, payload.version, () => progress('staging', payload.version))
-    if (installed.state === 'failed') {
-      return { state: 'refused', reason: installed.note, remedy: 'free disk space and rerun `mercury install`' }
-    }
+    if (installed.state === 'failed') return { state: 'refused', ...stagingRefusal(installed, 'mercury install') }
     const before = readCurrentVersion(roots)
     const pointerMoves = before !== payload.version
     const compileCache = await prewarmInstalledBundle(installed.versionDir, payload.bundle)
     if (pointerMoves) progress('activating', payload.version)
-    const switched = switchCurrent(roots, payload.version)
+    let switched: ReturnType<typeof switchCurrent>
+    try {
+      switched = switchCurrent(roots, payload.version)
+    } catch (e) {
+      return { state: 'refused', ...pointerRefusal(e, 'mercury install') }
+    }
     const post = smokeVersion(join(roots.versionsDir, payload.version), payload.version, payload.bundle)
     if (post.state !== 'ok') {
       restoreCurrent(roots, switched)
