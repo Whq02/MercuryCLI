@@ -151,6 +151,14 @@ If you type `/phone off` and another profile's daemon does not close the
 door, Mercury names the profile and tells you to type `/daemon restart` in a
 window of it.
 
+If a profile's Mercury daemon is not running, the phone still lists that
+profile's chats. A line you say into one of them is not delivered, and the
+phone says that Mercury is not running for that profile.
+
+A Mercury home that is not on the list of profiles neither opens nor keeps
+the door. `/phone` typed in a window of it says so and names the profiles the
+door belongs to. `/phone off` typed there still turns the door off.
+
 ## When something is missing
 
 If Tailscale stops or signs out while the door is on, connect or sign in
@@ -182,3 +190,7 @@ This is different from a published address waiting for its first answer.
   the other end of a connection.
 - **A local model on the phone:** a chat on a local engine keeps the model it
   is on; another local model cannot be chosen from the phone.
+- **A chat whose earlier history is not on this computer:** a line you say
+  into it from the phone gets no answer. Mercury cannot tell there whether the
+  line was already taken, and it does not send a line twice. Say it at the
+  computer.
