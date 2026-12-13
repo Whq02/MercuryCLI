@@ -1175,6 +1175,10 @@ try {
   const dispatchesFile = join(daemonDir, 'concourse-dispatches.json')
   const dispatchesNow = existsSync(dispatchesFile) ? (JSON.parse(readFileSync(dispatchesFile, 'utf8')) as { dispatches: Record<string, unknown> }).dispatches : {}
   const heldRecord = (id: string, more: Record<string, unknown>): Record<string, unknown> => ({ schema: 1, clientMessageId: id, promptDigest: 'd', state: 'working', stateRevision: 2, acceptedAt: 1, ...more })
+  const offline = [{ state: 'starting' }, { state: 'failed', deliveredAt: 2 }, { state: 'failed' }]
+  for (const [i, fields] of offline.entries()) {
+    for (const id of [uuid(160 + i), uuid(170 + i)]) dispatchesNow[id] = heldRecord(id, { sessionId: REPEATED, ...fields })
+  }
   writeFileSync(dispatchesFile, j({ version: 1, dispatches: { ...dispatchesNow, [heldByItsDaemon]: heldRecord(heldByItsDaemon, { sessionId: REPEATED }), [begunByItsDaemon]: heldRecord(begunByItsDaemon, { sessionId: REPEATED }) } }))
   const repeaterOnce = (op: string): string => createHash('sha256').update(`repeater\n${op}`).digest('hex')
   const answerAsk = SESSION_VERBS.answerAsk.daemon.action
@@ -1217,6 +1221,20 @@ try {
     j({ stoppedTold, begunAgain, askedOfTheDaemon }),
   )
 
+  const beforeOffline = starter.frames.length
+  const beforeCalls = sent.length
+  for (const i of offline.keys()) {
+    replies.push(NOT_RUNNING, NOT_RUNNING)
+    await acts.say(repeater.phone, { kind: 'say', op: `offline-${i}`, chat: AGAIN, prompt: line(uuid(160 + i), 'a line sent again') })
+    await begin(`offline-start-${i}`, FOLDER, uuid(170 + i))
+  }
+  const saidOffline = receiptsOf(['offline-0', 'offline-1', 'offline-2'])
+  const begunOffline = starter.frames.slice(beforeOffline)
+  check(
+    'an unreachable owner cannot settle a retry while the line or start is unconfirmed, even after the runner took it and failed; a definite refusal still says not delivered',
+    sent.length - beforeCalls === 6 && j(saidOffline) === j([[], [], [{ to: 'not_delivered', words: notRunningSo('the line was not delivered') }]]) && j(begunOffline) === notDelivered('offline-start-2', notRunningSo('the chat was not begun')),
+    j({ calls: sent.length - beforeCalls, saidOffline, begunOffline }),
+  )
   const hasty = createWatches({ place, chatChanged: () => {}, profile: id => (id === 1 ? profile : null), folder }, lines, 150)
   const actsInHaste = createActs({ place, profile: id => (id === 1 ? profile : null), workspaceOf: () => null, chatChanged: () => {}, phoneLine, phoneStart }, lines, hasty)
   const unsure = phone('unsure')

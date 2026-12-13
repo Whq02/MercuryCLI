@@ -86,6 +86,8 @@ export function createActs(door: Pick<Door, 'place' | 'profile' | 'workspaceOf' 
     }
   }
 
+  const unconfirmed = (record: ReturnType<typeof takenByTheOwner>): boolean =>
+    record?.state === 'starting' || (record?.state === 'failed' && record.deliveredAt !== undefined)
   const saidOfUnknown = new Set<string>()
   const leftUnanswered = (what: string, why: string): void => {
     if (saidOfUnknown.has(what)) return
@@ -142,6 +144,7 @@ export function createActs(door: Pick<Door, 'place' | 'profile' | 'workspaceOf' 
       if (unreached !== null) {
         const taken = takenByTheOwner(profile, frame.prompt.id)
         if (taken === undefined) return leftUnanswered(`a chat begun in ${profile.name}`, 'its daemon was not reached and that daemon’s record of lines cannot be read')
+        if (unconfirmed(taken)) return leftUnanswered(`a chat begun in ${profile.name}`, 'its daemon was not reached and the earlier start is unconfirmed')
         if (taken === null || taken.state === 'failed') return receipt(from, frame.op, { to: 'not_delivered', words: unreached })
         if (taken.sessionId !== undefined) return shown(taken.sessionId)
         return logForDebugging(`[phone-door] a chat begun in ${placed.workspace} is held by its daemon, which did not take this sending of it: no receipt`)
@@ -178,6 +181,7 @@ export function createActs(door: Pick<Door, 'place' | 'profile' | 'workspaceOf' 
       const unreached = failedSend(reply, reached.profile, 'say')
       if (unreached !== null) {
         if (taken === undefined) return leftUnanswered(`a line for session ${reached.name.session}`, 'its daemon was not reached and that daemon’s record of lines cannot be read')
+        if (unconfirmed(taken)) return leftUnanswered(`a line for session ${reached.name.session}`, 'its daemon was not reached and the earlier send is unconfirmed')
         return receipt(from, frame.op, taken === null || taken.state === 'failed' ? { to: 'not_delivered', words: unreached } : SAID_BEFORE)
       }
       if (reply.code !== 'EREFUSED' || reply.heldReason !== undefined) return logForDebugging(`[phone-door] a line for ${reached.name.session} waits or did not reach the session: ${reply.error}`)
