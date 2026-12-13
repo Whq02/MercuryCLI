@@ -40,10 +40,12 @@ export type ChatLog = {
   read(): Promise<number>
   asked(heard: AsksHeard): number
   fromItsTranscript(): boolean
-  whole(): boolean
+  readThrough(): ReadSpan | null
   line(id: string): LineFate | null
   begunBy(): string | null | undefined
 }
+
+export type ReadSpan = { readonly from: number; readonly to: number }
 
 export type Reading = { readonly whole: boolean; readonly since: string; readonly known?: Known }
 
@@ -213,6 +215,8 @@ export function openChatLog(session: string, transcript: string, order: string, 
   let standing: Known | null = null
   let stale = false
   let readWhole = false
+  let runFrom: number | null = null
+  let readFrom: number | null = null
   let active = false
   let waitsFor: Turn | null = null
   let caughtUp = false
@@ -416,6 +420,7 @@ export function openChatLog(session: string, transcript: string, order: string, 
       place()
       for (;;) {
         const read = readTranscript(transcript, offset, SLICE_BYTES)
+        if (runFrom === null || read.first > offset) runFrom = Math.max(offset, read.first)
         offset = read.next
         for (const record of read.records) {
           for (const entered of projection.take(record)) {
@@ -425,7 +430,8 @@ export function openChatLog(session: string, transcript: string, order: string, 
           }
         }
         if (!read.more) {
-          readWhole = read.whole || (!read.there && (readAs.known?.head ?? 0) === 0 && journal().length === 0)
+          readWhole = (read.whole && runFrom === 0) || (!read.there && (readAs.known?.head ?? 0) === 0 && journal().length === 0)
+          readFrom = read.ended && read.first >= runFrom ? runFrom : readWhole ? 0 : null
           break
         }
         await turn(true)
@@ -511,7 +517,7 @@ export function openChatLog(session: string, transcript: string, order: string, 
       if (waitsFor !== null) ahead(waitsFor)
       return false
     },
-    whole: () => caughtUp && standing === null && readWhole,
+    readThrough: () => (caughtUp && standing === null && readFrom !== null ? { from: readFrom, to: offset } : null),
     line: id => lines.get(id) ?? null,
     begunBy: () => (caughtUp && standing === null && readWhole ? projection.firstLine() : readAs.known?.read?.first),
   }

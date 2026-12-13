@@ -52,13 +52,19 @@ function keptWords(keeper: PortKeeper, port: number): string | null {
     case 'this version':
       return keeper.profile === currentProfileId() ? null : `The phone’s door is open on this computer, kept by profile ${keeper.profile}’s Mercury daemon: type /phone in a moment to see where it stands.`
     case 'a daemon of the family':
-      return `The phone’s door is open on this computer, kept by profile ${keeper.profile}’s Mercury daemon, which did not answer: type /phone in a moment to see where it stands.`
+      return `The phone’s door is open on this computer, kept by profile ${keeper.profile}’s Mercury daemon, which did not answer: type /phone in a moment to see where it stands, and if it still does not answer, /daemon restart in a window of profile ${keeper.profile}.`
     case 'a program not named':
       return `Port ${port} on this computer is held by a program Mercury could not name, so the phone’s door could not open there: if it is not Mercury, end that program or set phone.port in your user settings, then type /phone on again.`
     case 'nobody':
     case 'another program':
       return null
   }
+}
+
+async function unansweredWords(): Promise<string | null> {
+  const port = doorPortOf(readDoorRecord(doorFolder()))
+  const keeper = await whoKeepsThePort(port)
+  return keeper.by === 'a daemon of the family' ? keptWords(keeper, port) : null
 }
 
 async function keptElsewhereWords(): Promise<string | null> {
@@ -136,9 +142,11 @@ async function standing(): Promise<string> {
   const folder = doorFolder()
   const on = agreedOn(folder)
   const port = doorPortOf(readDoorRecord(folder))
-  const keeper = on ? null : await whoKeepsThePort(port)
-  const stillOpen = keeper === null || keeper.by === 'this version' || keeper.by === 'another program' ? null : stillOpenWords(keeper, port)
+  const keeper = await whoKeepsThePort(port)
+  const stillOpen = on || keeper.by === 'this version' || keeper.by === 'another program' ? null : stillOpenWords(keeper, port)
   if (stillOpen !== null) return [stillOpen, ...unremovedWords(folder), phonesWords(pairedPhonesIn(folder)), `${THE_WORDS}.`].join('\n')
+  const unanswered = on && keeper.by === 'a daemon of the family' ? keptWords(keeper, port) : null
+  if (unanswered !== null) return [unanswered, phonesWords(pairedPhonesIn(folder)), `${THE_WORDS}.`].join('\n')
   const reply = await asked({ do: 'state', look: true })
   const older = reply.ok ? reply.door.oneSwitch !== true : reply.code === 'EUNKNOWN'
   const beforeTheFamily = reply.ok && !older && reply.door.family !== true
@@ -166,6 +174,8 @@ async function standing(): Promise<string> {
 
 async function turnedOn(agreed: boolean): Promise<string | typeof ASK_FIRST> {
   if (!agreed && readDoorRecord(doorFolder())?.agreedAt == null) return ASK_FIRST
+  const unanswered = await unansweredWords()
+  if (unanswered !== null) return unanswered
   const known = await askTheDoor({ do: 'state' }, true)
   if (!known.ok) return refusedSaying(known)
   if (known.door.oneSwitch !== true) return OLDER_DAEMON
@@ -218,6 +228,8 @@ async function turnedOff(): Promise<string> {
 
 async function paired(): Promise<string> {
   if (!agreedOn(doorFolder())) return 'The phone’s door is off: type /phone on first.'
+  const unanswered = await unansweredWords()
+  if (unanswered !== null) return unanswered
   const reply = await askTheDoor({ do: 'pair' })
   if (!reply.ok) return (await keptElsewhereWords()) ?? refusedSaying(reply)
   if (reply.door.state !== 'open' || reply.door.setUp === undefined) return 'The phone’s door is off: type /phone on first.'
@@ -233,6 +245,8 @@ async function unpaired(device: string): Promise<string> {
   if (device === '') return phones.length === 0 ? 'No phone is paired.' : `${phonesWords(phones)}\nType /phone unpair and a phone’s name to remove it, as in /phone unpair ${phones[0]!.name}.`
   const selected = phones.find(phone => phone.name === device)
   if (!selected) return `No phone named “${device}” is paired. ${phonesWords(phones)}`
+  const unanswered = await unansweredWords()
+  if (unanswered !== null) return unanswered
   const reply = await askTheDoor({ do: 'unpair', device: selected.device })
   if (!reply.ok) return refusedSaying(reply)
   if ((reply.result as { removed?: unknown } | undefined)?.removed !== true) return `No phone named “${device}” is paired. ${phonesWords(pairedPhonesIn(doorFolder()))}`

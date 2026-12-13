@@ -6,21 +6,24 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { SessionAskSettlementV1 } from '../../src/engine/connector/seatProjections.ts'
 import type { AsksHeard, ChatLog } from '../../src/daemon/phone-door/chat/log.ts'
-import type { LiveAsk } from '../../src/daemon/phone-door/seam.ts'
+import type { Connection, LiveAsk, ServedProfile } from '../../src/daemon/phone-door/seam.ts'
 import type { ChatId } from '../../src/daemon/phone-door/wire/directory.ts'
+import type { MachineFrame } from '../../src/daemon/phone-door/wire/frames.ts'
 import type { DeviceId } from '../../src/daemon/phone-door/wire/pairing.ts'
 import type { AskId, Entry } from '../../src/daemon/phone-door/wire/session.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { encodeSeedTranscript } from '../lib/seedTranscript.ts'
 
-const HINT = 'the door’s two journals, the asks a runner names none for (chat/asks/<chat>.jsonl, written in src/daemon/phone-door/chat/log.ts) and the lines phones sent (chat/lines.jsonl, src/daemon/phone-door/chat/lines.ts), are files of whole lines kept by src/daemon/phone-door/chat/journal.ts: a line an interruption cut short is cut away before the next is added, and is read by no keeper'
+const HINT = 'the door’s two journals, the asks a runner names none for (chat/asks/<chat>.jsonl, written in src/daemon/phone-door/chat/log.ts) and the lines phones sent (chat/lines.jsonl, src/daemon/phone-door/chat/lines.ts), are files of whole lines kept by src/daemon/phone-door/chat/journal.ts: a line an interruption cut short is cut away before the next is added, and is read by no keeper; the journal of lines also keeps each model switch the door passed on and was told was made, under the phone’s own op, so the same op sent again is answered from it (chat/acts.ts setModel) and its daemon is not asked to switch a second time'
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'phone-door-journals-')))
 for (const name of Object.keys(process.env)) if (name.startsWith('MERCURY_')) delete process.env[name]
 process.env.HOME = scratch
 process.env.MERCURY_CONFIG_DIR = scratch
 
+const { createActs } = await import('../../src/daemon/phone-door/chat/acts.ts')
 const { openLines } = await import('../../src/daemon/phone-door/chat/lines.ts')
+const { createWatches } = await import('../../src/daemon/phone-door/chat/watch.ts')
 const { openChatLog } = await import('../../src/daemon/phone-door/chat/log.ts')
 
 let failures = 0
@@ -112,6 +115,68 @@ try {
     j([originOf(later, L1), originOf(later, L2), originOf(later, CUT)]),
   )
   check('the journal holds whole lines only, and nothing of the line cut short', wholeLines(linesFile) && !readFileSync(linesFile, 'utf8').includes(CUT), readFileSync(linesFile, 'utf8'))
+
+  console.log('§3 a model switch a phone sends again under the same op')
+  const transcriptOfTheSwitched = join(scratch, 'switched.jsonl')
+  writeFileSync(transcriptOfTheSwitched, readFileSync(transcript))
+  const daemonDir = join(scratch, 'daemon')
+  mkdirSync(daemonDir, { recursive: true })
+  const sent: Array<Record<string, unknown>> = []
+  const replies: Array<Record<string, unknown>> = []
+  const profile: ServedProfile = {
+    id: 1,
+    name: 'Proof',
+    home: scratch,
+    daemonDir,
+    own: true,
+    rpc: ((request: Record<string, unknown>) => (sent.push(request), Promise.resolve(replies.shift() ?? { ok: false, code: 'ENOCONN', error: 'no reply was scripted', frameWritten: false }))) as unknown as ServedProfile['rpc'],
+  }
+  const place = (chat: { session: string }): { transcript: string; workspace: string } | null => (chat.session === SESSION ? { transcript: transcriptOfTheSwitched, workspace: scratch } : null)
+  const frames: MachineFrame[] = []
+  const phone: Connection = { device: 'phone-a' as DeviceId, life: 'phone-a', tell: frame => void frames.push(frame), backlog: () => 0, refuse: () => {}, onClose: () => {} }
+  const toldOf = (op: string): unknown[] => frames.flatMap(frame => (frame.kind === 'receipt' && frame.op === op ? [frame.receipt] : []))
+  const folder = join(scratch, 'door')
+  const watched: Array<ReturnType<typeof createWatches>> = []
+  const keeperOfTheDoor = () => {
+    const journal = openLines(linesFile)
+    const watches = createWatches({ place, chatChanged: () => {}, profile: at => (at === 1 ? profile : null), folder }, journal)
+    watched.push(watches)
+    return createActs({ place, profile: at => (at === 1 ? profile : null), workspaceOf: () => null, chatChanged: () => {}, phoneLine: () => ({ taken: () => {}, dropped: () => {} }), phoneStart: () => () => {} }, journal, watches)
+  }
+  const switchTo = async (acts: ReturnType<typeof keeperOfTheDoor>, op: string, model: string, reply?: Record<string, unknown>): Promise<void> => {
+    if (reply !== undefined) replies.push(reply)
+    await acts.setModel(phone, { kind: 'set_model', op, chat: CHAT, model })
+    replies.splice(0)
+  }
+  const made = { ok: true, op: 'sessionControl', outcome: 'applied' }
+  const atOnce = (model: string): unknown => ({ to: 'set_model', result: { model, at: 'now' } })
+  const one = keeperOfTheDoor()
+  await switchTo(one, 's-1', 'the-model-asked-for', made)
+  await switchTo(one, 's-2', 'a-model-chosen-since', made)
+  const sentByTheFirst = sent.length
+  const keeperAfter = keeperOfTheDoor()
+  await switchTo(keeperAfter, 's-1', 'the-model-asked-for', made)
+  check(
+    'the first switch sent again under its own op, to the keeper after, after a later choice of model, is answered as it was the first time and its daemon is not asked to switch again',
+    j([toldOf('s-1'), toldOf('s-2')]) === j([[atOnce('the-model-asked-for'), atOnce('the-model-asked-for')], [atOnce('a-model-chosen-since')]]) && sentByTheFirst === 2 && sent.length === 2,
+    j({ told: [toldOf('s-1'), toldOf('s-2')], sent: sent.map(request => [request.model, request.clientOpId]) }),
+  )
+  await switchTo(keeperAfter, 's-3', 'the-model-asked-for', made)
+  await switchTo(keeperAfter, 's-1', 'another-model', { ok: true, op: 'sessionControl', outcome: 'queued' })
+  check(
+    'a new op for the same model is sent to its daemon, and so is that op naming another model: only the same op for the same chat and model is answered from the journal',
+    sent.length === 4 && j(toldOf('s-3')) === j([atOnce('the-model-asked-for')]) && j(toldOf('s-1').at(-1)) === j({ to: 'set_model', result: { model: 'another-model', at: 'turn_end' } }),
+    j({ sent: sent.map(request => [request.model, request.clientOpId]), told: [toldOf('s-3'), toldOf('s-1')] }),
+  )
+  await switchTo(keeperAfter, 's-4', 'a-model-not-reached')
+  await switchTo(keeperOfTheDoor(), 's-4', 'a-model-not-reached', made)
+  check(
+    'a switch its daemon was not reached for is told as not made and is not kept: sent again it goes to that daemon and is made',
+    j(toldOf('s-4')) === j([{ to: 'not_switched', words: 'Mercury is not running for Proof on the computer, so the model was not switched.' }, atOnce('a-model-not-reached')]) && sent.length === 6,
+    j({ told: toldOf('s-4'), sent: sent.length }),
+  )
+  check('the journal still holds whole lines only, and the lines and the switches both read', wholeLines(linesFile) && originOf(openLines(linesFile), L2) !== null, readFileSync(linesFile, 'utf8'))
+  for (const watches of watched) watches.end()
 } finally {
   removeScratch(scratch)
 }

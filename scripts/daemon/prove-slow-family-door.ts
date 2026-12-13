@@ -136,6 +136,7 @@ const saveFrames = (named: Record<string, unknown>): void => {
 const KEPT_BY_THE_VERSION_BEFORE = 'The phone’s door is open on this computer, kept by a Mercury daemon of the version before: it moves to this version when that daemon restarts.'
 const DOOR_IS_OFF = 'The phone’s door is off: no phone can reach Mercury.'
 const stillKeptBy = (profile: number): string => `The phone’s door is turned off, but profile ${profile}’s Mercury daemon still keeps it open and did not close it: type /daemon restart in a window of profile ${profile}, and the door closes.`
+const keptUnanswering = (profile: number): string => `The phone’s door is open on this computer, kept by profile ${profile}’s Mercury daemon, which did not answer: type /phone in a moment to see where it stands, and if it still does not answer, /daemon restart in a window of profile ${profile}.`
 const OPENING_ELSEWHERE = 'Another Mercury daemon of this computer is opening the phone’s door right now: type /phone off again in a moment.'
 const GLANCED = `const { askTheDoorKeeper } = await import(process.argv[1])
 let answered = 0
@@ -667,25 +668,37 @@ try {
   await start(4)
 
   console.log('§12c /phone off, typed in a window of another profile while the daemon of this version that keeps the door is stopped and answers nothing')
-  const hangs = async (): Promise<{ readonly keeper: number | undefined; readonly from: number; readonly on: string; readonly off: string; readonly offMs: number; readonly after: Kept | null; readonly look: string; readonly listened: boolean }> => {
+  type SaidIn = { readonly said: string; readonly ms: number }
+  const timed = (say: () => string): SaidIn => {
+    const at = Date.now()
+    const said = say()
+    return { said, ms: Date.now() - at }
+  }
+  const hangs = async (whileOn: boolean): Promise<{ readonly keeper: number | undefined; readonly from: number; readonly on: string; readonly whileOn: readonly SaidIn[]; readonly off: string; readonly offMs: number; readonly after: Kept | null; readonly look: string; readonly listened: boolean }> => {
     const on = typed(2, 'on')
     await untilAsync(async () => keeperOf() !== undefined && (await listens(port)), WAIT_MS, 5)
     const keeper = keeperOf()
     const from = keeper === 1 ? 2 : 1
     if (keeper !== undefined) process.kill(pidOf(keeper), 'SIGSTOP')
+    const saidWhileOn = whileOn ? [timed(() => typed(from, '').split('\n')[0] ?? ''), timed(() => typed(from, 'pair')), timed(() => typed(from, 'on'))] : []
     const offAt = Date.now()
     const off = typed(from, 'off')
     const offMs = Date.now() - offAt
     const after = kept()
     const look = typed(from, '').split('\n')[0] ?? ''
-    return { keeper, from, on, off, offMs, after, look, listened: await listens(port) }
+    return { keeper, from, on, whileOn: saidWhileOn, off, offMs, after, look, listened: await listens(port) }
   }
   const offForAll = async (from: number): Promise<void> => {
     if (!(await listens(port)) && kept()?.on !== true) return
     typed(from, 'off')
     await untilAsync(async () => !(await listens(port)), WAIT_MS, 5)
   }
-  const hung = await hangs()
+  const hung = await hangs(true)
+  check(
+    `while the record still says on, /phone, /phone pair and /phone on typed in a window of another profile each say within ${STOPPED_OFF_WITHIN_MS} ms (${hung.whileOn.map(each => each.ms).join(', ')} ms) which profile’s daemon keeps the door and does not answer, and what to type if it stays so, never that Mercury’s daemon is not running and never that a daemon did not answer in so many milliseconds`,
+    hung.keeper !== undefined && hung.whileOn.length === 3 && hung.whileOn.every(each => each.ms <= STOPPED_OFF_WITHIN_MS && each.said === keptUnanswering(hung.keeper!)),
+    JSON.stringify(hung.whileOn),
+  )
   check(
     `the off (${hung.offMs} ms) turns the door off in the family’s record itself and says which profile’s daemon still keeps it open and the one thing that closes it; /phone then says the same, never that no phone can reach Mercury or that Mercury’s daemon is not running`,
     hung.keeper !== undefined && hung.on.startsWith('Your phone can reach Mercury now') && hung.off === stillKeptBy(hung.keeper) && hung.after?.on === false && hung.look === stillKeptBy(hung.keeper) && hung.listened,
@@ -700,7 +713,7 @@ try {
     JSON.stringify({ closedByItself, kept: kept(), lookedOnceItWentOn }),
   )
   await offForAll(hung.from)
-  const ended = await hangs()
+  const ended = await hangs(false)
   const endedPid = ended.keeper === undefined ? undefined : pidOf(ended.keeper)
   if (ended.keeper !== undefined) daemons.delete(ended.keeper)
   if (endedPid !== undefined) process.kill(endedPid, 'SIGKILL')

@@ -1,14 +1,15 @@
-import { join } from 'node:path'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import type { DoorPart } from '../seam.js'
 import { archiveChat } from './archive.js'
 import { createActs } from './acts.js'
 import { LOG_VERSION } from './entries.js'
-import { openLines } from './lines.js'
+import { linesOf } from './lines.js'
 import { createWatches } from './watch.js'
 
+export { linesBornWith } from './lines.js'
+
 export const chatPart: DoorPart = door => {
-  const lines = openLines(join(door.folder, 'chat', 'lines.jsonl'))
+  const lines = linesOf(door.folder)
   const watches = createWatches(door, lines)
   const acts = createActs(door, lines, watches)
   door.chatLogs({ version: LOG_VERSION, listed: watches.listed, facts: watches.facts, ready: watches.ready })

@@ -22,7 +22,7 @@ import { isProcessAlive } from '../control/ownerWatch.js'
 import { MERCURY_DAEMON_PROTO, type PhoneDoorStateV1, type PhoneReachLackV1 } from '../control/protocol.js'
 import { SESSION_VERBS } from '../runner-wire/sessionVerbs.js'
 import { awayPart, closePhoneReach, unpairIn } from '../phone-door/away/index.ts'
-import { chatPart } from '../phone-door/chat/index.ts'
+import { chatPart, linesBornWith } from '../phone-door/chat/index.ts'
 import { chatTitleOf } from '../phone-door/directory.ts'
 import { leftBehindBy, openPhoneDoor, type PhoneDoor } from '../phone-door/door.ts'
 import { fenceOf } from '../phone-door/fence.ts'
@@ -608,7 +608,8 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
     const before = readDoorRecord(folder)
     if (before?.agreedAt == null) {
       if (!agreed) return { refused: NOT_AGREED }
-      writeDoorRecord(held, { agreedAt: new Date().toISOString(), on: false })
+      const made = writeDoorRecord(held, { agreedAt: new Date().toISOString(), on: false })
+      if (before === null) linesBornWith(folder, made.id)
     }
     const stood = door !== null || (before?.on === true && before.agreedAt !== null)
     const settings = phoneSettings()
@@ -621,9 +622,9 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
         if (!recoverApp(folder)) return { refused: NO_APP_FOLDER }
         record = writeDoorRecord(held, { port: toPort })
       } else {
-        const unfit = takeApp(folder, expandPath(from, homedir()))
-        if (unfit !== null) return { refused: unfit }
-        record = writeDoorRecord(held, { appTakenAt: new Date().toISOString(), app: from, port: toPort })
+        const took = takeApp(folder, expandPath(from, homedir()))
+        if ('unfit' in took) return { refused: took.unfit }
+        record = writeDoorRecord(held, { ...(took.taken || known?.appTakenAt == null ? { appTakenAt: new Date().toISOString() } : {}), app: from, port: toPort })
       }
     } catch (error) {
       return { refused: `The phone app’s files could not be copied from ${from}: ${errorMessage(error)}.` }

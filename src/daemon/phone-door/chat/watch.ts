@@ -10,7 +10,7 @@ import type { ChatId } from '../wire/directory.ts'
 import { readSessionWorkers, workerPidAlive } from '../../concourse-workers/concourseWorkers.js'
 import { lineIdOf, type Logged } from './entries.js'
 import { knownFacts } from './known.js'
-import { openChatLog, type AsksHeard, type ChatLog, type LineFate, type WindowStart } from './log.js'
+import { openChatLog, type AsksHeard, type ChatLog, type LineFate, type ReadSpan, type WindowStart } from './log.js'
 import type { Lines } from './lines.js'
 import { liveTextOf, partialsOf, retractionOf, type LivePartial, type Told } from './tail.js'
 
@@ -42,6 +42,8 @@ type OpenChat = {
   partials: number
 }
 
+export type Spoke = { readonly held: LineFate } | ({ readonly held: null } & ReadSpan)
+
 export type Watches = {
   watch(from: Connection, frame: Heard<'watch'>): void
   earlier(from: Connection, frame: Heard<'earlier'>): void
@@ -52,7 +54,7 @@ export type Watches = {
   missingInput(chat: ChatId, requestId: string): string | undefined
   shownChildCall(from: Connection, chat: ChatId, requestId: string): PermissionAsk | undefined
   read(chat: ChatId): Promise<void>
-  spoke(chat: ChatId, line: string): Promise<LineFate | null | undefined>
+  spoke(chat: ChatId, line: string): Promise<Spoke | undefined>
   begunBy(profile: number, line: string): ChatId | null
   asks(chat: ChatName, read: SessionAsksV1 | null): void
   left(chat: ChatName): void
@@ -377,8 +379,9 @@ export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profil
       for (;;) {
         const chat = await Promise.race([readFromItsTranscript(id), sleep(Math.max(0, until - Date.now())).then(() => undefined)])
         const fate = chat?.log.line(line) ?? null
-        if (fate !== null) return fate
-        if (chat?.log.whole() === true) return null
+        if (fate !== null) return { held: fate }
+        const read = chat?.log.readThrough() ?? null
+        if (read !== null) return { held: null, ...read }
         if (Date.now() >= until) return undefined
         await sleep(KNOWN_LOOK_MS)
       }
