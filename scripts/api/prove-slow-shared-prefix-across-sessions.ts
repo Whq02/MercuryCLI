@@ -4,6 +4,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { builtDist } from '../lib/builtProduct.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { HANDOFF_ASK_MARK } from '../lib/fixtureApi.ts'
@@ -282,7 +283,7 @@ async function runCli(road: string, tag: string, home: string, model: string, ex
       MERCURY_STRICT_PREFIX_CHECK: '1',
       TMPDIR: tmpdir(),
       ...extraEnv,
-      ...(shiftMs !== 0 ? { SHIFT_MS: String(shiftMs), NODE_OPTIONS: `--import ${preload}` } : {}),
+      ...(shiftMs !== 0 ? { SHIFT_MS: String(shiftMs), NODE_OPTIONS: `--import ${pathToFileURL(preload).href}` } : {}),
     },
     stdout: 'pipe',
     stderr: 'pipe',
