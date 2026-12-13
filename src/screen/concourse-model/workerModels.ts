@@ -145,18 +145,13 @@ function noAccountRefusal(
 }
 
 type CredentialReads = ReadonlyMap<string, boolean>
-async function readCredentialPresences(): Promise<CredentialReads> {
-  const { providerFamilyPresences } = await import('../../models/roads/providerUsage.js')
+function readCredentialPresences(): CredentialReads {
+  const { providerFamilyPresences } = require('../../models/roads/providerUsage.js') as typeof import('../../models/roads/providerUsage.js')
   const map = new Map<string, boolean>()
   for (const presence of providerFamilyPresences()) {
     map.set(presence.id, presence.credentialed)
   }
   return map
-}
-
-async function readNamedOnlyFamilies(): Promise<ReadonlySet<string>> {
-  const { namedOnlyFamilies } = await import('../../models/roads/providerUsage.js')
-  return namedOnlyFamilies()
 }
 
 type CompatCredentialReader = ReturnType<typeof import('../../models/roads/openaicompat/compatAccounts.js').compatCredentialReader>
@@ -272,9 +267,13 @@ export async function canonicalWorkerModelId(idOrKey: string): Promise<string> {
 export async function composeWorkerModelRegistry(reads: WorkerRegistryReads = {}): Promise<WorkerModelRegistryV1> {
   const { getModelOptions } = await import('../../models/catalogue/modelOptions.js')
   const { declaredRouteOf } = await import('../../models/roads/routeLaw.js')
-  const options = reads.modelOptions !== undefined ? reads.modelOptions() : getModelOptions()
-  const credentials = await readCredentialPresences()
-  const namedOnly = await readNamedOnlyFamilies()
+  const { namedOnlyFamilies } = await import('../../models/roads/providerUsage.js')
+  const { withProviderKeysForModelList } = await import('../../models/sign-in/account-ledger/providerSecrets.js')
+  const { options, credentials, namedOnly } = withProviderKeysForModelList(() => ({
+    options: reads.modelOptions !== undefined ? reads.modelOptions() : getModelOptions(),
+    credentials: readCredentialPresences(),
+    namedOnly: namedOnlyFamilies(),
+  }))
   const namedOnlyMark = (route: string): { namedOnly?: true } => (namedOnly.has(route) ? { namedOnly: true } : {})
   const entries: WorkerModelEntryV1[] = []
   const seen = new Set<string>()
@@ -491,7 +490,7 @@ export async function validateWorkerModelChoice(
           action: unrecognisedRefusalAction(),
         }
       }
-      const credentials = await readCredentialPresences()
+      const credentials = readCredentialPresences()
       const arms = composeArms(id, credentials, route)
       const verdict = arms[arm]
       if (verdict.availability !== 'available') {

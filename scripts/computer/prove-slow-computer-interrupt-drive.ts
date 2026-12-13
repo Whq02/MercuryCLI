@@ -56,10 +56,10 @@ const NOT_ADDED = 'Not added. Computer use goes on as before; /computerpilot add
 const SEEN = 'Computer Pilot is not shown in this session: Mercury could see it in its screenshots here.'
 const LINE = 'make the glass blue instead'
 
-interface BarEvent { at: number; sentAt?: number; started?: number; exited?: number; in?: string; out?: string; frame?: { type: string; items?: Array<{ mine: boolean; text: string }>; id?: number; applied?: boolean }; id?: number }
+interface BarEvent { at: number; sentAt?: number; started?: number; exited?: number; code?: number; in?: string; out?: string; frame?: { type: string; items?: Array<{ mine: boolean; text: string }>; id?: number; applied?: boolean }; id?: number }
 
 function barLeg(tag: string, turns: Parameters<typeof startLeg>[1], answered: boolean, cwd = ROOT): Promise<Leg & { bar: string; barState: string }> {
-  const barState = join(scratch, `${tag}-bar-state.json`)
+  const barState = join(scratch, `${tag}-bar-state.jsonl`)
   return startLeg(tag, turns, { holdMs: 800, keyLagMs: 0, companion: { script: join(ROOT, 'scripts', 'computer', 'companionStandIn.mjs'), state: barState } }, cwd).then(leg => {
     writeFileSync(join(leg.home, 'settings.json'), JSON.stringify({ guardrails: { sovereignConsentSeen: true }, ...(answered ? { extensions: { enabled: { [PILOT]: true } } } : {}) }))
     if (answered) {
@@ -222,7 +222,10 @@ if (process.platform === 'darwin' || process.platform === 'win32') {
     await endLeg(leg)
     const times = await road.times
     if (times.length > 0) roads.push(...times)
-    const took = (await barSettled(leg.bar)).filter(e => e.out === 'took')
+    const events = await barSettled(leg.bar)
+    const took = events.filter(e => e.out === 'took')
+    const pressed = netlines(leg.barState).map(line => (JSON.parse(line) as { keyAt: number | null }).keyAt).filter(at => at !== null)
+    const sameKeys = pressed.length === keyCount && pressed.every((at, index) => took[index]?.at === at)
     const rows = sessionFiles(join(leg.home, 'projects')).filter(path => !path.endsWith('.receipts.jsonl')).flatMap(path => netlines(path)).map(line => JSON.parse(line) as { occurredAt?: string; payload?: { content?: unknown } })
     const parts = rows.flatMap(row => (Array.isArray(row.payload?.content) ? (row.payload.content as Array<{ kind?: string; callId?: string; input?: { x?: number }; body?: string | Array<{ kind: string; text?: string }> }>).map(part => ({ at: Date.parse(row.occurredAt ?? ''), part })) : []))
     const asked = parts.find(p => p.part.kind === 'tool-use' && p.part.input?.x === 420)
@@ -232,9 +235,9 @@ if (process.platform === 'darwin' || process.platform === 'win32') {
     const clicks = actLog(leg.log).filter(a => a.act === 'click').map(a => a.outcome)
     const typedFrom = took[0]?.at ?? Number.NaN
     const lastReport = took.at(-1)?.sentAt ?? Number.NaN
-    const why = `${res.endReason} · ${took.length}/${keyCount} keys every ${every} ms, reports ${lag} ms late · the act asked ${(asked?.at ?? Number.NaN) - typedFrom} ms into the typing, answered ${(reply?.at ?? Number.NaN) - lastReport} ms after the last report · clicks ${clicks.join(',')}`
+    const why = `${res.endReason} · driver ${pressed.length}/${keyCount} keys every ${every} ms, bar ${took.length} reports ${lag} ms late, matching times ${sameKeys}, exit ${events.at(-1)?.code ?? 'unseen'} · the act asked ${(asked?.at ?? Number.NaN) - typedFrom} ms into the typing, answered ${(reply?.at ?? Number.NaN) - lastReport} ms after the last report · clicks ${clicks.join(',')}`
     console.log(`  ${why}`)
-    check(`pilot: an act asked while he types into the bar for ${ms / 1000} s, a key every ${every} ms and each report ${lag} ms late, is done after the last report, never refused`, res.status === 0 && took.length === keyCount && asked !== undefined && asked.at > typedFrom && asked.at < (took.at(-1)?.at ?? Number.NaN) && reply !== undefined && reply.at >= lastReport && clicks.join(',') === 'done,done' && !joined(res.final).includes('the operator is typing'), `${why} · second click: ${result ?? 'no text result'}`)
+    check(`pilot: an act asked while he types into the bar for ${ms / 1000} s, a key every ${every} ms and each report ${lag} ms late, is done after the last report, never refused`, res.status === 0 && sameKeys && took.length === keyCount && asked !== undefined && asked.at > typedFrom && asked.at < (took.at(-1)?.at ?? Number.NaN) && reply !== undefined && reply.at >= lastReport && clicks.join(',') === 'done,done' && !joined(res.final).includes('the operator is typing'), `${why} · second click: ${result ?? 'no text result'}`)
   }
   {
     const sorted = [...roads].sort((a, b) => a - b)

@@ -47,7 +47,7 @@ import { CANONICAL_ID_TO_KEY, DECLARED_GENERATION_STEMS, familyDefaultsModel, mi
 import { isModelAllowed } from './modelAllowlist.js'
 import { getAgyModelOptions } from './agyModel.js'
 import { isClaudeAISubscriber, isMaxSubscriber, isCrewPremiumSubscriber } from '../sign-in/credentials/auth.js'
-import { modelRefusalWords } from '../roads/anthropic/modelRefusal.js'
+import { modelRefusalLookup } from '../roads/anthropic/modelRefusal.js'
 import type { AnthropicLiveRow } from '../roads/anthropic/anthropicCatalogue.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
@@ -162,6 +162,7 @@ function mergeAnthropicLiveRows(options: ModelOption[], live: readonly Anthropic
 }
 
 function withRefusalWords(options: ModelOption[]): ModelOption[] {
+  const modelRefusalWords = modelRefusalLookup()
   return options.map(option => {
     if (option.group !== undefined || isSentinelValue(option.value) || option.unavailable !== undefined) return option
     const words = modelRefusalWords(stripContext1m(resolveWithSuffix(stripContext1m(option.value))))

@@ -1,4 +1,4 @@
-import { appendFileSync, renameSync, writeFileSync } from 'node:fs'
+import { appendFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { registerSyncExit } from '../../src/platform/processes/syncExit.ts'
 
@@ -8,10 +8,7 @@ const text = process.env.PROOF_BAR_TEXT ?? ''
 const sendAfter = process.env.PROOF_BAR_SEND_AFTER ?? ''
 const [every, lag, keyCount] = (process.env.PROOF_BAR_BURST ?? '0:0:0').split(':').map(Number)
 const state = { pid: process.pid, frame: { x: 500, y: 800, width: 440, height: 44 }, mark: { x: 700, y: 812 }, shown: false, private: false, keyAt: null }
-const keep = () => {
-  writeFileSync(`${statePath}.tmp`, JSON.stringify(state))
-  renameSync(`${statePath}.tmp`, statePath)
-}
+const keep = () => appendFileSync(statePath, `${JSON.stringify(state)}\n`)
 const note = entry => appendFileSync(process.env.PROOF_BAR_LOG, `${JSON.stringify({ at: Date.now(), ...entry })}\n`)
 const send = (type, fields = {}) => {
   note({ out: type, ...fields, sentAt: Date.now() })
@@ -78,7 +75,7 @@ createInterface({ input: process.stdin }).on('line', row => {
   if (frame.type === 'stopped') quiet()
   if (frame.type === 'ended' || frame.type === 'close') process.exit(0)
 }).on('close', () => process.exit(0))
-registerSyncExit(() => {
+registerSyncExit(code => {
   quiet()
-  note({ exited: process.pid })
+  note({ exited: process.pid, code })
 })
