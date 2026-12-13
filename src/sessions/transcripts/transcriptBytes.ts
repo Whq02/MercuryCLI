@@ -5,6 +5,11 @@ interface TranscriptReaderIo {
   readRangeSync(path: string, start: number, end: number): Buffer
 }
 
+export function transcriptFile<T extends { isFile(): boolean }>(stats: T, path: string): T {
+  if (!stats.isFile()) throw new Error(`Transcript is not a file: ${path}`)
+  return stats
+}
+
 export function rangeFromFd(fd: number, start: number, end: number): Buffer {
   const buf = Buffer.allocUnsafe(Math.max(0, end - start))
   let read = 0
@@ -36,7 +41,7 @@ export function bufferedRangesFromFd(fd: number, end: number, path: string): (ra
 export const nodeTranscriptReaderIo: TranscriptReaderIo = {
   statSync(path) {
     try {
-      const st = statSync(path)
+      const st = transcriptFile(statSync(path), path)
       return { size: st.size, ino: st.ino }
     } catch (e) {
       const code = (e as NodeJS.ErrnoException)?.code

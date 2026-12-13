@@ -1,6 +1,6 @@
 import { basename, dirname, join } from 'node:path'
 import { closeSync, fstatSync, lstatSync, openSync, readdirSync, realpathSync, statSync } from 'node:fs'
-import { nodeTranscriptReaderIo, rangeFromFd, transcriptLineBytes, transcriptLinesInReverse } from './transcriptBytes.js'
+import { nodeTranscriptReaderIo, rangeFromFd, transcriptFile, transcriptLineBytes, transcriptLinesInReverse } from './transcriptBytes.js'
 
 const PREFIX = '{"annotations":{"historyPart":1,'
 const HEADER_MAX = 2048
@@ -25,7 +25,7 @@ export function historyHead(file: string): HistoryExtent & { boundary?: string }
   }
   let prefix: Buffer, size: number, ino: number
   try {
-    ;({ size, ino } = fstatSync(fd))
+    ;({ size, ino } = transcriptFile(fstatSync(fd), file))
     prefix = rangeFromFd(fd, 0, Math.min(HEADER_MAX, size))
   } finally { closeSync(fd) }
   const plain = { path: file, before: 0, start: 0, end: size, ino }
