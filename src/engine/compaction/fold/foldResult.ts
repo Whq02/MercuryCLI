@@ -5,7 +5,8 @@ import type { UUID } from 'node:crypto'
 import { foldedTurnReceipts } from '../../../screen/cockpit/turnReceipt.js'
 import { collectAwayWork } from '../../../screen/cockpit/awaySummary.js'
 import { getMercuryTempDir } from '../../../platform/files/mercuryTempDir.js'
-import { defersUnderLaw } from '../../../models/roads/toolEconomy.js'
+import { deferredAtStart } from '../../../tools/tool-search/prompt.js'
+import { deferralWireFormFor } from '../../../models/roads/deferralWire.js'
 
 export type FoldResult = {
   boundaryMarker: SystemFoldBoundaryMessage
@@ -33,9 +34,10 @@ export type RefoldInfo = {
 
 export function foldDefersNow(context: ToolUseContext): (name: string) => boolean {
   const model = context.options.engineModel
+  const form = deferralWireFormFor(model).form
   return name => {
     const tool = context.options.tools.find(candidate => candidate.name === name)
-    return tool !== undefined && defersUnderLaw(tool, model)
+    return tool !== undefined && deferredAtStart(tool, model, form)
   }
 }
 

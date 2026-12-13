@@ -166,9 +166,9 @@ function session(endpoint: string, models: string[]): Promise<Outcome[]> {
 }
 
 try {
-  for (const model of ['gpt-5.2', 'gpt-5.4', 'gpt-6.3-astra']) {
+  for (const [model, form] of [['gpt-5.2', 'text'], ['gpt-5.3-codex', 'text'], ['gpt-5.4', 'text-late'], ['gpt-5.10', 'text-late'], ['gpt-6.3-astra', 'text-late'], ['gpt-6.3-astra[served]', 'text-late'], ['openrouter/openai/gpt-6.3-astra', 'openrouter-native']] as const) {
     const wire = deferralWireFormFor(model, { env: {}, probeVerdict: () => undefined })
-    check(`${model}: the first-party OpenAI route selects Mercury's text lookup`, wire.form === 'text', JSON.stringify(wire))
+    check(`${model}: first-party OpenAI limits lookup to late arrivals from GPT-5.4; expected ${form}`, wire.form === form, JSON.stringify(wire))
   }
   const search = [
     { type: 'tool_search_call', execution: 'server', arguments: { paths: ['Skill'] } },
@@ -249,8 +249,9 @@ try {
   const bSub = bodyOf('12h-sub')
   check('gpt-5.4 sends no prompt_cache_breakpoint and keeps the shared prefix in instructions', b54 !== undefined && marksIn(b54) === 0 && typeof b54.instructions === 'string' && b54.instructions.length > 0, JSON.stringify({ marks: marksIn(b54), hasInstr: Boolean(b54?.instructions) }))
   check('the ChatGPT sign-in sends no prompt_cache_breakpoint and keeps the shared prefix in instructions', bSub !== undefined && marksIn(bSub) === 0 && typeof bSub.instructions === 'string' && bSub.instructions.length > 0, JSON.stringify({ marks: marksIn(bSub), hasInstr: Boolean(bSub?.instructions) }))
-  for (const [label, body] of [['API key', b12], ['ChatGPT sign-in', bSub]] as const) {
+  for (const [label, body] of [['GPT-5.4', b54], ['API key', b12], ['ChatGPT sign-in', bSub]] as const) {
     check(`${label}: the request offers ToolSearch instead of hosted search`, body?.tools?.some(tool => tool.type === 'function' && tool.name === 'ToolSearch') === true && body.tools.every(tool => tool.type !== 'tool_search' && tool.defer_loading === undefined), JSON.stringify(body?.tools?.map(tool => tool.name ?? tool.type)))
+    check(`${label}: initial tools are directly callable, not deferred or announced`, ['Skill', 'Retain', 'ContextLeft'].every(name => body?.tools?.some(tool => tool.name === name && tool.type === 'function')) && !JSON.stringify(body?.input ?? []).includes('Deferred tools: offered'), JSON.stringify(body?.tools?.map(tool => tool.name)))
   }
 
   console.log('\n4. A stand-in that answers 400 naming prompt_cache_breakpoint gets the turn again without the field')

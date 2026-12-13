@@ -9,6 +9,9 @@ import {
   type ToolUseContext,
 } from '../kit/tool.js'
 import { getEngineModel } from '../../models/catalogue/engineModel.js'
+import { deferralWireFormFor } from '../../models/roads/deferralWire.js'
+import { toolRosterLatchFor } from '../../models/roads/toolEconomy.js'
+import { rosterOwnerFromToolUseContext } from '../../engine/run-owner/resolveOwner.js'
 import { getToolManualAttachments } from '../../engine/attachments/toolManuals.js'
 import { createAttachmentMessage } from '../../engine/attachments/turnAttachments.js'
 import { declaredCapability } from '../../permissions/capability/contract.js'
@@ -240,11 +243,14 @@ function matchLinesFor(names: string[], allTools: Tools): string[] {
 }
 
 async function runSearch(input: Input, context: ToolUseContext): Promise<Output> {
-  const allTools = context.options?.tools ?? []
+  const pool = context.options?.tools ?? []
   const model = context.options?.engineModel ?? getEngineModel()
   const permissionMode = context.getAppState()?.toolPermissionContext?.mode
   const messages = context.messages ?? []
-  const deferredTools = allTools.filter(tool => isDeferredToolFor(tool, model, permissionMode, messages))
+  const lateOnly = deferralWireFormFor(model).form === 'text-late'
+  const late = lateOnly ? toolRosterLatchFor(String(rosterOwnerFromToolUseContext(context)), messages, model)?.deferred : undefined
+  const deferredTools = pool.filter(tool => late?.has(tool.name) ?? isDeferredToolFor(tool, model, permissionMode, messages))
+  const allTools = lateOnly ? deferredTools : pool
   const totalDeferred = deferredTools.length
   const selectMatch = SELECT_FORM.exec(input.query)
   if (selectMatch !== null) {

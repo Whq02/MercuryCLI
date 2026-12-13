@@ -38,6 +38,7 @@ const CARD_WORDS = 'Do you want to proceed?'
 const BLOCK_REASON = 'agent-bash: the fixture safety check blocks the probe commit'
 const CARD_BLOCK_WORDS = "Flow's safety check blocked this"
 const GPT_MODEL = 'gpt-5.6-sol'
+const OLDER_GPT = 'gpt-5.2'
 const FIXTURE_API_KEY = 'fixture-key-000'
 
 type Dialect = 'anthropic' | 'openai'
@@ -260,7 +261,8 @@ async function startFixture(port: number, opts: { background: boolean; classifie
       const url = (req.url ?? '').split('?')[0] ?? ''
       if (req.method === 'GET' && url.includes('/openai/') && url.endsWith('/models')) {
         res.writeHead(200, { 'content-type': 'application/json' })
-        res.end(JSON.stringify({ object: 'list', data: [gptModel], models: [gptModel] }))
+        const models = [gptModel, { ...gptModel, id: OLDER_GPT, slug: OLDER_GPT, display_name: 'GPT-5.2' }]
+        res.end(JSON.stringify({ object: 'list', data: models, models }))
         return
       }
       const dialect: Dialect | null = url.endsWith('/v1/messages') ? 'anthropic' : url.endsWith('/responses') ? 'openai' : null
@@ -521,6 +523,10 @@ interface PtyLeg {
   total: number
 }
 
+function openaiLeg(name: string, model: string): PtyLeg {
+  return { name, port: 0, background: false, settings: { guardrails: { mode: 'default' } }, argv: ['--model', model], sends: [cardSend('card')], total: 450 }
+}
+
 const PTY_LEGS: Record<string, PtyLeg> = {
   'default-fg': {
     name: 'default-fg',
@@ -571,15 +577,8 @@ const PTY_LEGS: Record<string, PtyLeg> = {
     ],
     total: 550,
   },
-  'openai-fg': {
-    name: 'openai-fg',
-    port: 0,
-    background: false,
-    settings: { guardrails: { mode: 'default' } },
-    argv: ['--model', GPT_MODEL],
-    sends: [cardSend('card')],
-    total: 450,
-  },
+  'openai-fg': openaiLeg('openai-fg', GPT_MODEL),
+  'openai-older-fg': openaiLeg('openai-older-fg', OLDER_GPT),
 }
 
 async function runPtyLeg(leg: PtyLeg): Promise<void> {
@@ -600,7 +599,7 @@ async function runPtyLeg(leg: PtyLeg): Promise<void> {
         readyText: ['agent-bash: reported sha='],
         stableTicks: 6,
       },
-      driveEnv(world.home, fixture.base, leg.name === 'openai-fg'),
+      driveEnv(world.home, fixture.base, leg.name.startsWith('openai-')),
     )
   } finally {
     await fixture.close()
@@ -623,13 +622,18 @@ async function runPtyLeg(leg: PtyLeg): Promise<void> {
     const landed = cap.marks['crew-landed'] ?? ''
     check(`${leg.name}: the Crew view read the background agent landed`, landed.includes('crew · 0 running') && landed.includes('Crewmates (1)'))
   }
-  if (leg.name === 'openai-fg') {
+  if (leg.name.startsWith('openai-')) {
     const search = fixture.hits.find(h => h.route === 'parent-search')
-    check('openai-fg: the parent searches for deferred Crewmate before launching', search !== undefined && search.tools.includes('ToolSearch') && !search.tools.includes('Crewmate'), search?.tools.join(',') ?? 'no search request')
-    const seat = fixture.hits.find(h => h.route === 'seat-1')
-    check('openai-fg: the seat rode the Responses dialect on the session model', seat?.dialect === 'openai' && seat.model === GPT_MODEL, seat ? `${seat.dialect}/${seat.model}` : 'no seat')
     const parent = fixture.hits.find(h => h.route === 'parent')
-    check('openai-fg: the parent rode the Responses dialect too', parent?.dialect === 'openai')
+    const seat = fixture.hits.find(h => h.route === 'seat-1')
+    const model = leg.argv[1]
+    if (model === OLDER_GPT) {
+      check('openai-older-fg: the parent searches for deferred Crewmate before launching', search !== undefined && search.tools.includes('ToolSearch') && !search.tools.includes('Crewmate'), search?.tools.join(',') ?? 'no search request')
+    } else {
+      check('openai-fg: Crewmate is available without a lookup', search === undefined && parent?.tools.includes('Crewmate') === true, search?.tools.join(',') ?? 'no parent')
+    }
+    check(`${leg.name}: the seat rode the Responses dialect on the session model`, seat?.dialect === 'openai' && seat.model === model, seat ? `${seat.dialect}/${seat.model}` : 'no seat')
+    check(`${leg.name}: the parent rode the Responses dialect too`, parent?.dialect === 'openai' && parent.model === model)
   }
   dumpFrames(`leg ${leg.name}`, cap, failures > before)
   keepOrDrop(world, leg.name)
@@ -778,7 +782,7 @@ async function runHeadlessPlain(): Promise<void> {
 }
 
 const LEG = process.env.AB_LEG ?? 'all'
-const ORDER = ['default-fg', 'default-bg', 'flow-fg', 'flow-bg', 'openai-fg', 'headless-stdio', 'headless-plain']
+const ORDER = ['default-fg', 'default-bg', 'flow-fg', 'flow-bg', 'openai-fg', 'openai-older-fg', 'headless-stdio', 'headless-plain']
 const wanted = LEG === 'all' ? ORDER : LEG.split(',').map(s => s.trim())
 for (const name of wanted) {
   if (name === 'headless-stdio') await runHeadlessStdio()

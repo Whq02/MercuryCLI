@@ -195,7 +195,7 @@ const server = Bun.serve({
       const isSummary = raw.includes('Produce the summary now.')
       const step = currentRoad === 'openai-fold' && !isSummary ? captured.filter(c => c.road === currentRoad).length : 0
       const call = step === 1
-        ? { type: 'function_call', id: 'fc_search', call_id: 'call_search', name: 'ToolSearch', arguments: '{"query":"select:Skill"}' }
+        ? { type: 'function_call', id: 'fc_context', call_id: 'call_context', name: 'ContextLeft', arguments: '{}' }
         : step === 2 ? { type: 'function_call', id: 'fc_1', call_id: 'call_read_1', name: 'Read', arguments: '{"file_path":"README.md"}' } : undefined
       const events = call
         ? [
@@ -498,7 +498,7 @@ try {
       node: nodeBinPath(),
       cwd: project,
       home,
-      argv: ['--model', 'gpt-6-sol', '--allowed-tools', 'ToolSearch', 'Read'],
+      argv: ['--model', 'gpt-6-sol', '--allowed-tools', 'ContextLeft', 'Read'],
       env: {
         HOME: root,
         TERM: 'dumb',
@@ -518,15 +518,19 @@ try {
     })
     try {
       await runner.initialize()
-      await runner.prompt('Load Skill, then read README.md and fold.')
+      await runner.prompt('Check the remaining context, then read README.md and fold.')
       const turn1 = (await runner.waitFor('openai fold turn 1', row => row.type === 'outcome' && row.turn === 1, 90_000)) as { status?: string }
       check('openai-fold: turn with compaction completes', turn1.status === 'completed', JSON.stringify(turn1))
     } finally {
       await runner.stop()
     }
     const foldReqs = captured.filter(r => r.road === 'openai-fold' && !JSON.stringify(r.body).includes('Produce the summary now.'))
-    const [first, loaded, afterFold] = foldReqs
-    check('openai-fold: adding Skill changes the cache key and the stand-in writes a fresh prefix despite the identical marked developer block', foldReqs.length === 3 && first !== undefined && loaded !== undefined && first.cacheWrite > 0 && loaded.cacheRead === 0 && loaded.cacheWrite > 0 && first.body.prompt_cache_key !== loaded.body.prompt_cache_key && sha((first.body.input as ResponsesItem[])[0]) === sha((loaded.body.input as ResponsesItem[])[0]) && (loaded.body.tools as { name?: string }[]).at(-1)?.name === 'Skill', JSON.stringify(foldReqs.map(r => [r.body.prompt_cache_key, r.cacheRead, r.cacheWrite])))
+    const [first, afterCall, afterFold] = foldReqs
+    check('openai-fold: a direct ContextLeft call reuses the prompt prefix written on the first request',
+      foldReqs.length === 3 && first !== undefined && afterCall !== undefined && first.cacheWrite > 0 && afterCall.cacheRead > 0 &&
+      (first.body.tools as { name?: string }[]).some(tool => tool.name === 'ContextLeft') && JSON.stringify(afterCall.body.input).includes('Context:') &&
+      foldReqs.every(r => r.body.prompt_cache_key === first.body.prompt_cache_key && sha(r.body.tools) === sha(first.body.tools) && sha((r.body.input as ResponsesItem[])[0]) === sha((first.body.input as ResponsesItem[])[0])),
+      JSON.stringify(foldReqs.map(r => [r.body.prompt_cache_key, r.cacheRead, r.cacheWrite])))
     const postFold = afterFold?.body
     if (afterFold && postFold) {
       const wire = JSON.stringify(postFold)

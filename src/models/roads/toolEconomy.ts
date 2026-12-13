@@ -1,7 +1,7 @@
 import { toolMatchesName, type Tool, type ToolPermissionContext, type Tools } from '../../tools/kit/tool.js'
 import { expandLspFamily } from '../../integrations/lsp-family/toolFamily.js'
 import type { AgentDefinition } from '../../crew/agents/agentDefinition.js'
-import { defersOnCloudFor, defersOnLocalFor, isDeferredTool, loadsInFullFor, TOOL_SEARCH_TOOL_NAME } from '../../tools/tool-search/prompt.js'
+import { deferredAtStart, TOOL_SEARCH_TOOL_NAME } from '../../tools/tool-search/prompt.js'
 import type { AssistantMessage, Message, UserMessage } from '../../engine/message-shapes/message.js'
 import { createAssistantMessage, createUserMessage } from '../../engine/message-shapes/factories.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
@@ -197,10 +197,6 @@ interface AdmissionDeclaration {
   tools: Tools
 }
 
-export function defersUnderLaw(tool: Tool, model: string): boolean {
-  return (isDeferredTool(tool) && !loadsInFullFor(tool, model)) || defersOnCloudFor(tool, model) || defersOnLocalFor(tool, model)
-}
-
 export async function planToolPayload(input: ToolPayloadPlanInput): Promise<ToolPayloadPlan> {
   const { model, tools, messages } = input
   const fresh = deferralWireFormFor(model, { localThinkingOff: input.localThinkingOff })
@@ -236,7 +232,8 @@ export async function planToolPayload(input: ToolPayloadPlanInput): Promise<Tool
     if (enabled && !supportsToolDeferral(model, wire.form)) enabled = false
   }
 
-  const defers = (t: Tool): boolean => defersUnderLaw(t, model) || input.alsoDefer?.(t) === true
+  const lateOnly = wire.form === 'text-late'
+  const defers = (t: Tool): boolean => deferredAtStart(t, model, wire.form) || input.alsoDefer?.(t) === true
 
   const deferredNames = new Set<string>()
   if (latched !== undefined) {
@@ -248,7 +245,7 @@ export async function planToolPayload(input: ToolPayloadPlanInput): Promise<Tool
     }
   }
 
-  if (latched === undefined && enabled && deferredNames.size === 0 && !input.hasPendingMcpServers) {
+  if (latched === undefined && enabled && deferredNames.size === 0 && !lateOnly && !input.hasPendingMcpServers) {
     enabled = false
   }
 
@@ -263,7 +260,7 @@ export async function planToolPayload(input: ToolPayloadPlanInput): Promise<Tool
     const latchedNames = new Set(latched.names)
     for (const tool of tools) {
       if (latchedNames.has(tool.name)) continue
-      if (latched.enabled && defers(tool)) {
+      if (latched.enabled && (lateOnly || defers(tool))) {
         latched.names.push(tool.name)
         latched.tools.push(tool)
         latched.deferred.add(tool.name)
@@ -290,14 +287,14 @@ export async function planToolPayload(input: ToolPayloadPlanInput): Promise<Tool
   const admittedNames = enabled && !serverSearch ? extractDiscoveredToolNames(messages as Message[]) : new Set<string>()
   let roster: Tool[] = ordered.filter(tool => !toolMatchesName(tool, TOOL_SEARCH_TOOL_NAME) || enabled)
   let admissionDeclarations: AdmissionDeclaration[] = []
-  if (enabled && (wire.form === 'text' || wire.form === 'text-append')) {
+  if (enabled && (wire.form === 'text' || lateOnly || wire.form === 'text-append')) {
     const available = new Map(roster.map(tool => [tool.name, tool]))
     const carried = boundaryAdmittedNames(messages)
     const rides = (name: string): boolean => {
       const tool = available.get(name)
       return tool !== undefined && (deferredNames.has(name) || (carried.has(name) && defers(tool)))
     }
-    const tail = wire.form === 'text' ? [...admittedNames, ...carried] : [...carried]
+    const tail = wire.form === 'text-append' ? [...carried] : [...admittedNames, ...carried]
     const appended = new Set<string>()
     roster = [
       ...roster.filter(tool => !rides(tool.name)),

@@ -2,6 +2,7 @@ import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { isFirstPartyAnthropicBaseUrl } from '../facts/providers.js'
 import { classifyModelRoute, type CallModelRoute } from './idSpaces.js'
 import { readGatewayProbeVerdict } from './deferralProbe.js'
+import { parseGptModelId } from '../facts/pins/gptPins.js'
 import { kimiSupportsDynamicToolLoading } from '../facts/pins/kimiPins.js'
 import { deepseekCurrentModelId } from '../facts/pins/deepseekPins.js'
 import { localAppendsToolDefinitions } from './localPromptProfile.js'
@@ -13,6 +14,7 @@ import { thinkingCarryRides } from './anthropic/thinkingPolicy.js'
 export type DeferralWireForm =
   | 'block'
   | 'text'
+  | 'text-late'
   | 'text-append'
   | 'openrouter-native'
   | 'gemini-native'
@@ -101,6 +103,10 @@ export function deferralWireFormFor(model: string, reads: DeferralWireReads = {}
   if (verdict.kind === 'unrecognised') return homeLaneWireForm(reads)
   const capability = DEFERRAL_WIRE_CAPABILITY[verdict.route]
   if (capability === 'gateway-evidence') return homeLaneWireForm(reads)
+  if (verdict.route === 'openai') {
+    const gpt = parseGptModelId(model)
+    if (gpt && (gpt.major > 5 || (gpt.major === 5 && gpt.minor >= 4))) return { form: 'text-late', why: 'route-table' }
+  }
   if (verdict.route === 'gemini' && geminiKeyInteractionsRoad(model, reads.env) !== undefined) return { form: 'gemini-native', why: 'first-party-contract' }
   if (capability === 'text-append' && !textAppendAccepted(verdict.route, model, reads)) {
     return { form: 'text', why: 'model-without-dynamic-tools' }

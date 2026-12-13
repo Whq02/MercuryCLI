@@ -33,7 +33,7 @@ function onCloudRoute(model: string | undefined): boolean {
   return qualifiedIdSpaceOf(model)?.route !== 'local'
 }
 
-export function loadsInFullFor(tool: Tool, model: string | undefined): boolean {
+function loadsInFullFor(tool: Tool, model: string | undefined): boolean {
   return tool.loadInFullOnCloud === true && onCloudRoute(model)
 }
 
@@ -43,13 +43,13 @@ function isEconomyDeferred(tool: Pick<Tool, 'name'>): boolean {
   return ECONOMY_DEFERRED.has(tool.name)
 }
 
-export function defersOnCloudFor(tool: Tool, model: string | undefined): boolean {
+function defersOnCloudFor(tool: Tool, model: string | undefined): boolean {
   return isEconomyDeferred(tool) && onCloudRoute(model)
 }
 
 const LOCAL_CORE: ReadonlySet<string> = new Set(['Bash', 'PowerShell', 'Read', 'Edit', 'Write', 'Glob', 'Grep', TOOL_SEARCH_TOOL_NAME, 'StructuredOutput'])
 
-export function defersOnLocalFor(tool: Pick<Tool, 'name' | 'alwaysLoad'>, model: string | undefined): boolean {
+function defersOnLocalFor(tool: Pick<Tool, 'name' | 'alwaysLoad'>, model: string | undefined): boolean {
   if (LOCAL_CORE.has(tool.name) || tool.alwaysLoad === true) return false
   if (tool.name === SATURN_EXEMPT_TOOL && isSaturnExemptEnabled()) return false
   return localPromptProfileApplies(model)
@@ -85,14 +85,19 @@ function historyMarks(messages: readonly Message[], model: string | undefined): 
   return computed
 }
 
-export function isDeferredToolFor(tool: Tool, model: string | undefined, permissionMode?: string, messages: readonly Message[] = []): boolean {
-  if (messages.length > 0) {
-    const history = historyMarks(messages, model)
-    const recorded = history.marks?.get(tool.name)
-    if (recorded !== undefined) return recorded
-    if (history.carried.has(tool.name) && (model === undefined || deferralWireFormFor(model).form !== 'gemini-native')) return false
-  }
+export function deferredAtStart(tool: Tool, model: string | undefined, form: DeferralWireForm | undefined, permissionMode?: string): boolean {
+  if (form === 'text-late') return false
   return (isDeferredTool(tool, permissionMode) && !loadsInFullFor(tool, model)) || defersOnCloudFor(tool, model) || defersOnLocalFor(tool, model)
+}
+
+export function isDeferredToolFor(tool: Tool, model: string | undefined, permissionMode?: string, messages: readonly Message[] = []): boolean {
+  const history = messages.length > 0 ? historyMarks(messages, model) : undefined
+  const recorded = history?.marks?.get(tool.name)
+  if (recorded !== undefined) return recorded
+  const form = model === undefined ? undefined : deferralWireFormFor(model).form
+  if (history?.carried.has(tool.name) && form !== 'gemini-native') return false
+  if (form === 'text-late' && history?.marks) return true
+  return deferredAtStart(tool, model, form, permissionMode)
 }
 
 const ANNOUNCEMENT_LINE_HINT_LIMIT = 100
@@ -109,6 +114,9 @@ export function formatDeferredToolLine(tool: Tool, unattended: boolean = false, 
 }
 
 export function getPrompt(wireForm: DeferralWireForm = 'block', unattended: boolean = isUnattendedRun()): string {
+  if (wireForm === 'text-late') {
+    return 'Your initial tools are already callable. Use ToolSearch only for tools announced later under "Deferred tools:". Load one by name with "select:<name>" or search by keyword. Matches are callable from the next request on.'
+  }
   const head = `Loads the full definitions of deferred tools so they become callable.
 
 `
