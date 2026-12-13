@@ -9,7 +9,7 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 
 export type PromptValue = string | ContentBlockParam[]
 
-const AGENT_WAIT_TICK_MS = 100
+const WORK_WAIT_TICK_MS = 100
 
 function toBlocks(v: PromptValue): ContentBlockParam[] {
   return typeof v === 'string' ? [{ type: 'text', text: v }] : v
@@ -38,7 +38,7 @@ type DriverPhase =
   | 'idle'
   | 'starting'
   | 'draining_commands'
-  | 'waiting_for_agents'
+  | 'waiting_for_work'
   | 'finally'
   | 'settling_idle'
 
@@ -66,7 +66,7 @@ export type TurnDriverPorts = {
 
   hasWaitableBackgroundTasks(): boolean
   hasHoldableBackgroundAgents(): boolean
-  waitableBackgroundTaskCount?(): number
+  waitingAgentCount(): number
   onAgentWait?(count: number, turnId: string): void
 
   settleIdle(): Promise<'reenter' | 'close' | 'stay'>
@@ -200,7 +200,7 @@ export function createTurnDriver(ports: TurnDriverPorts): TurnDriver {
     noticesAwaitOperator: false,
   }
   let outputClosed = false
-  let wakeAgentWait: (() => void) | undefined
+  let wakeWorkWait: (() => void) | undefined
   const idleListeners = new Set<() => void>()
   const notifyIdle = (): void => {
     if (phase !== 'idle') return
@@ -305,7 +305,7 @@ export function createTurnDriver(ports: TurnDriverPorts): TurnDriver {
 
     let failed = false
     try {
-      let waitingForAgents = false
+      let waitingForWork = false
       do {
         flushSdkEvents()
 
@@ -328,21 +328,20 @@ export function createTurnDriver(ports: TurnDriverPorts): TurnDriver {
           settleQueued()
         }
 
-        waitingForAgents = false
+        waitingForWork = false
         if (!state.holdReleased && (ports.hasWaitableBackgroundTasks() || dueQueued())) {
-          waitingForAgents = true
+          waitingForWork = true
           if (!ranCommand || holding || wallHeld) {
-            phase = 'waiting_for_agents'
-            const running = ports.waitableBackgroundTaskCount?.() ?? (ports.hasWaitableBackgroundTasks() ? 1 : 0)
-            announceWait(holding ? running : Math.max(1, running))
+            phase = 'waiting_for_work'
+            announceWait(ports.waitingAgentCount())
             await new Promise<void>(resolve => {
-              wakeAgentWait = resolve
-              void ports.clock.sleep(AGENT_WAIT_TICK_MS).then(resolve)
+              wakeWorkWait = resolve
+              void ports.clock.sleep(WORK_WAIT_TICK_MS).then(resolve)
             })
-            wakeAgentWait = undefined
+            wakeWorkWait = undefined
           }
         }
-      } while (waitingForAgents)
+      } while (waitingForWork)
       announceWait(0)
       if (!ports.isShuttingDown()) flushSdkEvents()
       releaseHeldResults(ports, state)
@@ -417,7 +416,7 @@ export function createTurnDriver(ports: TurnDriverPorts): TurnDriver {
       if (phase === 'idle') return
       state.holdReleased = true
       state.noticesAwaitOperator = true
-      wakeAgentWait?.()
+      wakeWorkWait?.()
     },
     endOperatorWait: () => {
       state.noticesAwaitOperator = false
