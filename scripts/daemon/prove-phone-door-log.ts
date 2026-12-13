@@ -1087,14 +1087,23 @@ try {
     ['r-4', { ok: false, code: 'ESTARTING', error: 'daemon starting (adoption / lock acquisition in progress)' }],
     ['r-5', { ok: false, code: 'EPROTO', error: 'proto mismatch (server=21, client=22) — daemon and CLI versions differ; restart Mercury' }],
     ['r-6', { ok: false, code: 'EAUTH', error: 'sessionDispatch rejected: this client didn\'t present the daemon control key' }],
-    ['r-7', { ok: false, code: 'EOPERATOR', error: 'sessionDispatch acts for the operator, so the daemon did not take it' }],
   ]
   const toldNotDelivered: string[] = []
   for (const [op, reply] of reachedNothing) toldNotDelivered.push(await throughRoad(op, reply))
   check(
-    'a line whose call certainly reached nothing is answered not delivered: with no daemon to reach, in words that name the profile and no folder of the computer; and in the road\'s own words when the daemon was not reached in time before a byte was written, or refused the frame before reading it (too large, another protocol, still starting, no key, not the operator\'s)',
+    'a line whose call certainly reached nothing is answered not delivered: with no daemon to reach, in words that name the profile and no folder of the computer; and in the road\'s own words when the daemon was not reached in time before a byte was written, or refused the frame before reading it (too large, another protocol, still starting, no key)',
     j(toldNotDelivered) === j(reachedNothing.map(([op, reply]) => notDelivered(op, reply.code === 'ENOCONN' ? notRunningSo('the line was not delivered') : String(reply.error)))),
     j(toldNotDelivered),
+  )
+  const notVerified = { ok: false, code: 'EOPERATOR', error: 'sessionDispatch acts for the operator, so the daemon did not take it' }
+  const refusedLine = await throughRoad('r-7', notVerified)
+  replies.push(notVerified)
+  await begin('s-21', FOLDER, uuid(141))
+  const reason = 'Mercury could not verify the request from this phone for Proof.'
+  check(
+    'a refused send names the profile and says what did not happen, without a process number or a terminal instruction',
+    refusedLine === notDelivered('r-7', `Not delivered. ${reason}`) && j(starter.frames.slice(-1)) === notDelivered('s-21', `Chat not started. ${reason}`),
+    j({ refusedLine, chat: starter.frames.at(-1) }),
   )
   const mayHaveReached: Array<[string, Record<string, unknown>]> = [
     ['r-8', { ok: false, code: 'ENOCONN', error: 'daemon closed without a reply (ENOCONN)', frameWritten: true }],
