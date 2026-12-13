@@ -101,6 +101,12 @@ children.execFile = function (file, ...rest) {
   if (String(file).endsWith('lsof')) fs.appendFileSync(${JSON.stringify(log)}, process.pid + '\\n')
   return execFile.call(this, file, ...rest)
 }
+const files = require('node:fs/promises')
+const readFile = files.readFile
+files.readFile = function (file, ...rest) {
+  if (file === '/proc/net/tcp') fs.appendFileSync(${JSON.stringify(log)}, process.pid + '\\n')
+  return readFile.call(this, file, ...rest)
+}
 require('node:module').syncBuiltinESMExports()
 `
 const dropsTheRecordEvents = (everyDaemon: boolean): string => `const fs = require('node:fs')
@@ -617,7 +623,7 @@ try {
   const nextAnswered = glanced(1)
   const sinceChange = looksBy(1) - beforeChange
   check(
-    `${LOOKS} glances of a window’s rail at the door, more than a minute of them at one each 10 s, while that daemon keeps the port start lsof in profile 1’s daemon ${firstGlances} time(s); once another daemon of the version before holds the port, it and the next ${LOOKS} glances start it ${sinceChange} time(s)`,
+    `${LOOKS} glances of a window’s rail at the door, more than a minute of them at one each 10 s, while that daemon keeps the port check the listener in profile 1’s daemon ${firstGlances} time(s); once another daemon of the version before holds the port, it and the next ${LOOKS} glances check it ${sinceChange} time(s)`,
     firstAnswered === LOOKS && nextAnswered === LOOKS && firstGlances <= 1 && sinceChange === 1,
     JSON.stringify({ firstAnswered, nextAnswered, firstGlances, sinceChange }),
   )
