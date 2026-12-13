@@ -69,12 +69,12 @@ export function askFromChild(sock: string, frames: Array<Record<string, unknown>
   return ran.status === 0 ? (JSON.parse(ran.stdout) as Reply[]) : frames.map(() => ({ ok: false, code: 'ECHILD', error: ran.stderr }))
 }
 
-export async function startGateDaemon(root: string, extra: Record<string, string> = {}, home: string = join(root, 'home'), node = NODE): Promise<GateDaemon> {
+export async function startGateDaemon(root: string, extra: Record<string, string> = {}, home: string = join(root, 'home'), node = NODE, bundle = DIST): Promise<GateDaemon> {
   const cwd = join(root, 'work')
   mkdirSync(home, { recursive: true })
   mkdirSync(cwd, { recursive: true })
   const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: root, TMPDIR: process.env.TMPDIR, MERCURY_CONFIG_DIR: home, MERCURY_CREDENTIAL_STORE: 'file', MERCURY_LOCAL_PROBE_TARGETS: 'none', ...extra }
-  const child = spawnScratchDaemon(node, [DIST, 'daemon', 'run', cwd], { cwd, env, stdio: 'ignore', detached: true })
+  const child = spawnScratchDaemon(node, [bundle, 'daemon', 'run', cwd], { cwd, env, stdio: 'ignore', detached: true })
   child.unref()
   const until = Date.now() + 60_000
   for (;;) {

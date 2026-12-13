@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
+import { constants, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, symlinkSync, writeFileSync } from 'node:fs'
 import net from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -60,6 +60,35 @@ const check = (label: string, ok: boolean, detail = ''): void => {
   console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ` — ${detail.slice(0, 1800)} — ${HINT}`}`)
 }
 const j = (value: unknown): string => JSON.stringify(value)
+
+function stageUpdate(home: string) {
+  const built = dirname(realpathSync(DIST))
+  const runtime = join(home, 'runtime')
+  const current = join(runtime, 'current')
+  const bundle = join(current, 'mercury.mjs')
+  const install = (name: string) => {
+    const dir = join(runtime, 'builds', name)
+    cpSync(built, dir, { recursive: true, mode: constants.COPYFILE_FICLONE })
+    const path = join(dir, 'manifest.json')
+    const manifest = JSON.parse(readFileSync(path, 'utf8')) as { buildTree: string; bundleSha256: string }
+    if (name === 'next') {
+      manifest.buildTree = 'b2b2b2b2b2b2' + manifest.buildTree.slice(12)
+      writeFileSync(path, j(manifest))
+    }
+    writeFileSync(join(dir, 'runtime-manifest.json'), j({ schema: 1, dirty: false, sourceTree: manifest.buildTree, bundleSha256: manifest.bundleSha256 }))
+    writeFileSync(join(dir, 'mercury'), '#!/bin/sh\nexec "$(dirname "$0")/../runtime/current/vendor/node/bin/node" "$(dirname "$0")/../runtime/current/mercury.mjs" "$@"\n', { mode: 0o755 })
+    return { node: nodeForBuild(dir), script: join(dir, 'mercury.mjs') }
+  }
+  const earlier = install('earlier')
+  const next = install('next')
+  mkdirSync(join(home, 'bin'), { recursive: true })
+  symlinkSync(join('builds', 'earlier'), current)
+  symlinkSync(join('..', 'runtime', 'current', 'mercury'), join(home, 'bin', 'mercury'))
+  return { earlier, next, bundle, advance() {
+    symlinkSync(join('builds', 'next'), `${current}.new`)
+    renameSync(`${current}.new`, current)
+  } }
+}
 
 const payloadNode = nodeForBuild(dirname(realpathSync(DIST)), NODE)
 const python = process.platform === 'win32' ? '' : captureDriverOrExit().python
@@ -225,7 +254,7 @@ const read = options => new Promise(done => {
     { jsonForNonStream: true },
   )
   const env = { ...tailscale.env, ANTHROPIC_API_KEY: FIXTURE_API_KEY, ANTHROPIC_BASE_URL: fixture.url, HTTPS_PROXY: NOWHERE, HTTP_PROXY: NOWHERE, NO_PROXY: '127.0.0.1,localhost', MERCURY_BOOT_PREFLIGHT: '0' }
-  const start = async (id: number, extra: Record<string, string> = {}): Promise<void> => void daemons.set(id, await startGateDaemon(rootOf(id), { ...env, ...extra }, homeOf(id), payloadNode))
+  const start = async (id: number, extra: Record<string, string> = {}, node = payloadNode, bundle = DIST): Promise<void> => void daemons.set(id, await startGateDaemon(rootOf(id), { ...env, ...extra }, homeOf(id), node, bundle))
   const stop = async (id: number): Promise<void> => {
     const made = daemons.get(id)
     daemons.delete(id)
@@ -236,8 +265,6 @@ const read = options => new Promise(done => {
     return { home: homeOf(id), cwd: workOf(id), env, key: existsSync(join(dir, 'control.key')) ? readFileSync(join(dir, 'control.key'), 'utf8').trim() : '', sock: readOr<{ controlSock?: string }>(join(dir, 'daemon.json'), {}).controlSock ?? '' }
   }
   const windowEnv = (): NodeJS.ProcessEnv => personEnv(homeOf(2), { HOME: rootOf(2), USERPROFILE: rootOf(2), ...env })
-  const windows = windowHolder({ home: homeOf(2), command: [payloadNode, DIST], python, env: windowEnv })
-  holders.push(windows)
   if (process.platform === 'win32') {
     const { resolveTerminalProfile } = await import('../../src/screen/renderer/terminal-session/terminalProfile.ts')
     const config = join(homeOf(2), '.mercury.json')
@@ -382,6 +409,9 @@ const read = options => new Promise(done => {
 
   console.log('§7b a window of profile 2 starts the daemon that keeps the door, profile 1’s daemon starts again beside it, and the phone acts in profile 1')
   await stop(2)
+  const update = process.platform === 'win32' || payloadNode === NODE ? null : stageUpdate(first)
+  const windows = windowHolder({ home: homeOf(2), command: update ? [update.earlier.node, update.bundle] : [payloadNode, DIST], python, env: windowEnv })
+  holders.push(windows)
   const keeperWindow = await windows.open(workOf(2), IN_THE_WINDOW)
   const launched = () => readOr<{ pid?: number; ownerPid?: number | null }>(join(homeOf(2), 'daemon', 'daemon.json'), {})
   const keeps = keeperWindow !== null && (await untilAsync(async () => launched().ownerPid === keeperWindow.pid && kept()?.host?.pid === launched().pid && (await listens(port)), WAIT_MS, 25))
@@ -407,7 +437,8 @@ const read = options => new Promise(done => {
 `)
   }
   const counting: Record<string, string> = process.platform === 'win32' ? { NODE_OPTIONS: `--import=${pathToFileURL(measure).href}` } : {}
-  await start(1, counting)
+  update?.advance()
+  await start(1, counting, update?.next.node, update?.next.script)
   check(
     'a window of profile 2, opened while no daemon of the family runs, starts profile 2’s daemon, which names that window as its owner, takes the door by itself and answers the window’s line; profile 1’s daemon then starts again beside it and leaves it the door',
     keeps && windowSession !== undefined && kept()?.host?.pid === launched().pid,
@@ -419,6 +450,12 @@ const read = options => new Promise(done => {
   const lineBack = { kind: 'say', op: `say-${randomUUID()}`, chat: chatBack?.id, prompt: promptOf(ONCE_BACK) }
   const saidBack = await timed(phone, lineBack)
   const heardBack = saidBack.receipt?.to === 'say' && saidBack.receipt.result.accepted && (await told(phone, ANSWER_ONCE_BACK)) !== undefined
+  if (update) {
+    const recorded = (id: number) => readOr<{ script?: string }>(join(homeOf(id), 'daemon', 'daemon.json'), {}).script
+    check('after runtime/current moves, the keeper a window launched through it still delivers a paired line exactly once to a profile on the next build',
+      realpathSync(update.bundle) === update.next.script && recorded(2) === update.earlier.script && recorded(1) === update.next.script && keeperOf() === 2 && saidBack.receipt?.to === 'say' && saidBack.receipt.result.accepted === true && heardBack && promptsOf(phone, ONCE_BACK) === 1,
+      j({ saidBack, heardBack, copies: promptsOf(phone, ONCE_BACK), keeper: recorded(2), receiver: recorded(1) }))
+  }
   check(
     `the first line the phone says to profile 1 once its daemon is back reaches it through the keeper that window started: accepted ${saidBack.ms} ms after it was sent, taken once and only in that chat’s transcript in profile 1, and its answer reaches the phone`,
     heardBack && promptsOf(phone, ONCE_BACK) === 1 && j(holdersOf(ONCE_BACK)) === j([`1:${sessionOne}`]),

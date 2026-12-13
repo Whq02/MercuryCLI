@@ -89,12 +89,17 @@ async function installed(build: Build, layout: Installation, verifier: string): 
   }
 }
 
-export async function sameManagedInstallation(local: Build, peer: Build): Promise<boolean> {
+export async function sameManagedInstallation(local: Build, peer: Build, entry: string): Promise<boolean> {
   if (basename(local.script) !== 'mercury.mjs' || basename(peer.script) !== 'mercury.mjs') return false
   const root = dirname(dirname(local.script))
   if (dirname(dirname(peer.script)) !== root) return false
   const layout = managedRoot(root)
   if (!layout) return false
+  const launched = realpathSync(entry)
+  if (launched !== peer.script) {
+    const current = join(dirname(root), 'current')
+    if (layout !== 'source' || entry !== join(current, 'mercury.mjs') || launched !== join(realpathSync(current), 'mercury.mjs')) return false
+  }
   const verifier = join(dirname(local.script), 'verify-artifact.mjs')
   return (await installed(local, layout, verifier)) && (await installed(peer, layout, verifier)) && managedRoot(root) === layout
 }

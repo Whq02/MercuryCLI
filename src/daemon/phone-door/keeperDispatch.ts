@@ -83,12 +83,11 @@ function currentDaemon(dir: string, pid: number): Serving | null {
 async function sameInstallation(local: Serving, keeper: Serving, argv: readonly string[]): Promise<boolean> {
   if (argv[2] !== 'daemon' || argv[3] !== 'run' || !argv[0] || !argv[1] || !isAbsolute(argv[0]) || !isAbsolute(argv[1])) return false
   const node = realpathSync(argv[0])
-  const script = realpathSync(argv[1])
-  if (script !== realpathSync(keeper.script)) return false
+  const script = realpathSync(keeper.script)
   const ours = { script: selfScriptPath(), node: realpathSync(process.execPath), tree: local.buildTree, version: local.version }
-  if (script === ours.script && node === ours.node) return true
+  if (script === ours.script && node === ours.node && realpathSync(argv[1]) === script) return true
   const { sameManagedInstallation } = await import('./keeperInstallation.js')
-  return sameManagedInstallation(ours, { script, node, tree: keeper.buildTree, version: keeper.version })
+  return sameManagedInstallation(ours, { script, node, tree: keeper.buildTree, version: keeper.version }, argv[1])
 }
 
 export function pipeKeeperArguments(read: typeof processArgv) {
