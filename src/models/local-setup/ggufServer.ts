@@ -6,8 +6,8 @@ import { getCwd } from '../../platform/files/cwd.js'
 import { bankModelPath } from '../hosting/bank.js'
 import { ENGINE_ADMISSION_SHARE } from '../local-engine/server/models.js'
 import { PROMPT_CACHE_MAX_MIB, admitLocalEngineStart, parseDarwinVmStat, readLinuxMemAvailableBytes, readStandInAvailableRamBytes, startLocalEngineService, type LocalStartGatePass } from '../local-fit/index.js'
-import { stopService, waitForReady } from '../../tools/engines/project-services/serviceManager.js'
-import type { ServiceSpec } from '../../tools/engines/project-services/contracts.js'
+import { servicesDir, stopService, waitForReady } from '../../tools/engines/project-services/serviceManager.js'
+import { projectOfService, type ServiceSpec } from '../../tools/engines/project-services/contracts.js'
 import { probeLlamaCpp } from '../roads/local/localDiscovery.js'
 import type { OwnerKey } from '../../engine/run-owner/ownerKey.js'
 import { GGUF_DRAFT, GGUF_LAZY_TENSOR, type GgufLine } from './ggufFit.js'
@@ -95,13 +95,15 @@ export async function ggufServerPlan(model: GgufModel, folder: string, seam: Ggu
     promptCache: { maxMib: PROMPT_CACHE_MAX_MIB, ...(limitBytes !== undefined ? { hardwareRoomBytes: discreteCard ? limitBytes : limitBytes - plan.needBytes } : {}) },
   })
   if (!verdict.ok) throw new Error(verdict.sentence)
+  const project = seam.cwd ?? getCwd()
   return {
     gate: verdict.pass,
     spec: {
       name: 'local-gguf',
       command,
       args: ggufServerArgs(model, model.folder ?? bankModelPath(folder, model.recipe), port, flags, choice.kind === 'today' ? 'today' : choice.option, seam.serverArgs, verdict.pass.promptCacheMib),
-      cwd: seam.cwd ?? getCwd(),
+      cwd: servicesDir(project),
+      project,
       lifecycle: 'project',
       readiness: [{ kind: 'http', url: 'http://127.0.0.1:' + port + '/health' }],
       readinessMode: 'all',
@@ -134,8 +136,9 @@ export async function startGgufServer(model: GgufModel, { spec, gate }: GgufServ
   const started = await startLocalEngineService(gate, { spec, sessionId: getSessionId(), ...(seam.owner !== undefined ? { owner: seam.owner } : {}) })
   if ('error' in started) throw new Error(started.error)
   const root = 'http://127.0.0.1:' + port
+  const project = projectOfService(spec)
   const stop = async (): Promise<void> => {
-    const stopped = await stopService(spec.cwd, spec.name)
+    const stopped = await stopService(project, spec.name)
     if ('error' in stopped || stopped.note) throw new Error('Stop ' + spec.name + ' with Service: ' + ('error' in stopped ? stopped.error : stopped.note))
     forgetGgufServer(root)
   }
@@ -143,7 +146,7 @@ export async function startGgufServer(model: GgufModel, { spec, gate }: GgufServ
     const deadline = io.now() + (seam.startWaitMs ?? 10 * 60_000)
     for (;;) {
       io.signal?.throwIfAborted()
-      const ready = await waitForReady(spec.cwd, spec.name, 500)
+      const ready = await waitForReady(project, spec.name, 500)
       if (ready.ready) break
       if (!ready.record || ['failed', 'stopped'].includes(ready.record.state)) throw new Error('llama-server exited. Open Service logs for ' + spec.name + '.')
       if (io.now() >= deadline) throw new Error('llama-server has not loaded the model. Open Service logs for ' + spec.name + '.')
@@ -151,7 +154,7 @@ export async function startGgufServer(model: GgufModel, { spec, gate }: GgufServ
     const server = await probeLlamaCpp(root, { fetchImpl: io.fetchImpl, signal: io.signal })
     const served = server?.models.find(row => row.id === ggufModelName(model.recipe))
     if (served?.contextWindow?.source !== 'served' || served.contextWindow.tokens !== plan.window) throw new Error('llama-server did not serve the selected model and context.')
-    rememberGgufServer(root, { cwd: spec.cwd, name: spec.name, startNeed: { needBytes: gate.needBytes, onDiscreteCard: gate.onDiscreteCard } })
+    rememberGgufServer(root, { cwd: project, name: spec.name, startNeed: { needBytes: gate.needBytes, onDiscreteCard: gate.onDiscreteCard } })
     return { root, stop }
   } catch (error) { await stop(); throw error }
 }

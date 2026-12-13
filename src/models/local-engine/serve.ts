@@ -12,7 +12,7 @@ import { sleep } from '../../platform/async/sleep.js'
 import { START_REFUSED_WORDS, admitLocalEngineStart, freeMemoryGapWords, readAvailableRamBytes, startLocalEngineService, type LocalStartNeed } from '../local-fit/index.js'
 import { gibWords } from '../local-server/localServerMemory.js'
 import type { ServiceRecord, ServiceSpec } from '../../tools/engines/project-services/contracts.js'
-import { readRecord, reconcileRecord, stopService, waitForReady } from '../../tools/engines/project-services/serviceManager.js'
+import { readRecord, reconcileRecord, servicesDir, stopService, waitForReady } from '../../tools/engines/project-services/serviceManager.js'
 import type { OwnerKey } from '../../engine/run-owner/ownerKey.js'
 import type { EngineModelRow, EngineServeRequest, EngineServeRole, EngineServed } from './contracts.js'
 import { ENGINE_COMMAND_WORDS, engineCommand, engineEntry, engineMachineOf, findLocalEngine, type EngineIo } from './engine.js'
@@ -226,13 +226,14 @@ function memoryOffers(records: readonly { name: string }[], ollamaRunning: boole
   return offers
 }
 
-function engineServiceSpec(entry: string, point: ServePoint, window: number, port: number, cwd: string, name?: string, extraEnv: Record<string, string> = {}, role: EngineServeRole = 'session', held: readonly string[] = []): ServiceSpec {
+function engineServiceSpec(entry: string, point: ServePoint, window: number, port: number, project: string, name?: string, extraEnv: Record<string, string> = {}, role: EngineServeRole = 'session', held: readonly string[] = []): ServiceSpec {
   const { command, args } = engineCommand(entry)
   return {
     name: ENGINE_SERVICES[role],
     command,
     args: [...args, ...serveArgs(point, window, port, name, held), '--drain-seconds', String(ENGINE_DRAIN_SECONDS)],
-    cwd,
+    cwd: servicesDir(project),
+    project,
     env: extraEnv,
     readiness: [{ kind: 'http', url: `http://${ENGINE_HOST}:${port}/health` }],
     readinessMode: 'all',
