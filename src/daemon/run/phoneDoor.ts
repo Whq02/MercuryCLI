@@ -623,7 +623,7 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
       } else {
         const took = takeApp(folder, expandPath(from, homedir()))
         if ('unfit' in took) return { refused: took.unfit }
-        record = writeDoorRecord(held, { ...(took.taken ? { appTakenAt: new Date().toISOString() } : {}), app: from, port: toPort })
+        record = writeDoorRecord(held, { ...(took.taken || known?.appTakenAt == null ? { appTakenAt: new Date().toISOString() } : {}), app: from, port: toPort })
       }
     } catch (error) {
       return { refused: `The phone app’s files could not be copied from ${from}: ${errorMessage(error)}.` }
