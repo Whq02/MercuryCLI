@@ -1,21 +1,11 @@
 import { renderOpenaiInstructions, renderOpenaiSystemText, type BehaviourContract } from '../../../engine/system-prompt/behaviourContract.js'
 import { gptDisplayPin, parseGptModelId } from '../../facts/pins/gptPins.js'
-import { openaiGatewayHost } from '../deferralWire.js'
+import { nativeOpenaiPromptHost } from './openaiHost.js'
 import type { OpenaiAccountSourceKind } from './openaiAccounts.js'
 import { openaiCacheBreakpointRefused } from './openaiCacheBreakpoint.js'
 import type { OpenaiPromptCacheBreakpoint } from './openaiWire.js'
 
 export type OpenaiPromptCacheTtl = '30m' | '12h'
-
-function isLoopbackHost(host: string | null): boolean {
-  if (!host) return false
-  return /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i.test(host)
-}
-
-export function nativeOpenaiPromptHost(): boolean {
-  const endpoint = openaiGatewayHost()
-  return endpoint.firstParty || isLoopbackHost(endpoint.host)
-}
 
 export function openaiSystemText(
   contract: BehaviourContract,

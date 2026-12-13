@@ -50,7 +50,6 @@ interface OpenaiStreamOptions {
   idleTimeoutMs?: number
   silentAfterHeadersMs?: number | null
   onStreamActivity?: (atMs: number) => void
-  skipFaultCapture?: boolean
   firstByte?: {
     cold: boolean
     promptTokens: number
@@ -78,7 +77,7 @@ export async function* streamOpenaiResponses(
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
   let idleWatchdog: StreamIdleWatchdog | null = null
 
-  const fold = new ResponsesStreamFold()
+  const fold = new ResponsesStreamFold('openai')
 
   try {
     let response: Response
@@ -168,18 +167,11 @@ export async function* streamOpenaiResponses(
       }
       yield {
         type: 'stream-fault',
-        fault: mapOpenaiHttpFailure(
-          response.status,
-          responseBody,
-          response.headers,
-          options.skipFaultCapture
-            ? undefined
-            : {
-                request: options.request,
-                headers: options.headers,
-                url,
-              },
-        ),
+        fault: mapOpenaiHttpFailure(response.status, responseBody, response.headers, {
+          request: options.request,
+          headers: options.headers,
+          url,
+        }),
       }
       return
     }

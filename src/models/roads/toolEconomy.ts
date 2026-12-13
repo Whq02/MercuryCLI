@@ -360,7 +360,7 @@ function boundaryAdmittedNames(messages: readonly Message[]): Set<string> {
   return names
 }
 
-export function toolsCarriedAcrossFold(
+function toolsCarriedAcrossFold(
   messages: readonly Message[],
   deferred: ReadonlySet<string>,
 ): { names: string[]; summary: number; boundaryUuid: string } | undefined {

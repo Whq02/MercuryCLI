@@ -18,42 +18,16 @@ export interface OpenaiFunctionTool {
   description?: string
   parameters: unknown
   strict?: boolean
-  defer_loading?: boolean
 }
 
-export interface OpenaiToolSearchTool {
-  type: 'tool_search'
-}
-
-export interface OpenaiToolSearchCallItem {
-  type: 'tool_search_call'
-  id?: string
-  call_id?: string | null
-  execution?: string
-  status?: string
-  arguments?: unknown
-  [key: string]: unknown
-}
-
-export interface OpenaiToolSearchOutputItem {
-  type: 'tool_search_output'
-  id?: string
-  call_id?: string | null
-  execution?: string
-  status?: string
-  tools?: unknown[]
+interface OpenrouterSearchItem {
+  type: 'tool_search_call' | 'tool_search_output'
   [key: string]: unknown
 }
 
 export interface OpenaiWebSearchTool {
   type: 'web_search'
   filters?: { allowed_domains: string[] } | { blocked_domains: string[] }
-}
-
-export interface OpenaiAdditionalToolsItem {
-  type: 'additional_tools'
-  role: 'developer'
-  tools: OpenaiFunctionTool[]
 }
 
 export interface OpenaiPromptCacheBreakpoint {
@@ -105,15 +79,13 @@ export type OpenaiInputItem =
   | OpenaiFunctionCallItem
   | OpenaiFunctionCallOutputItem
   | OpenaiReasoningItem
-  | OpenaiToolSearchCallItem
-  | OpenaiToolSearchOutputItem
-  | OpenaiAdditionalToolsItem
+  | OpenrouterSearchItem
 
 export interface OpenaiResponsesRequest {
   model: string
   instructions?: string
   input: OpenaiInputItem[]
-  tools?: Array<OpenaiFunctionTool | OpenaiWebSearchTool | OpenaiToolSearchTool>
+  tools?: Array<OpenaiFunctionTool | OpenaiWebSearchTool>
   tool_choice?: 'auto' | 'none' | ResponsesNamedToolChoice
   parallel_tool_calls?: boolean
   reasoning?: { effort?: string; summary?: 'auto' | 'concise' | 'detailed' }
@@ -466,17 +438,7 @@ function isSelfRecovering4xx(
   ) {
     return true
   }
-  if (/prompt_cache_breakpoint/.test(wireMessage) && requestCarriesCacheBreakpoint(request)) {
-    return true
-  }
-  if (
-    Array.isArray(reqObj?.tools) &&
-    /tool_search|defer_loading/i.test(wireMessage) &&
-    reqObj.tools.some(t => asRecord(t)?.type === 'tool_search')
-  ) {
-    return true
-  }
-  return false
+  return /prompt_cache_breakpoint/.test(wireMessage) && requestCarriesCacheBreakpoint(request)
 }
 
 
@@ -682,6 +644,7 @@ function finishReasonOf(
 }
 
 export class ResponsesStreamFold {
+  constructor(private readonly route: 'openai' | 'openrouter') {}
   finished = false
   private bareStreamError: OpenaiFault | null = null
   takeBareStreamError(): OpenaiFault | null {
@@ -907,8 +870,8 @@ export class ResponsesStreamFold {
           const query = typeof action?.query === 'string' && action.query !== '' ? action.query : undefined
           this.webSearchCalls.push({ id, ...(query !== undefined ? { query } : {}) })
           out.push({ type: 'web-search-call', id, ...(query !== undefined ? { query } : {}) })
-        } else if (itemType === 'tool_search_call' || itemType === 'tool_search_output') {
-          this.orderedItems.push({ ...item, type: itemType } as OpenaiToolSearchCallItem | OpenaiToolSearchOutputItem)
+        } else if (this.route === 'openrouter' && (itemType === 'tool_search_call' || itemType === 'tool_search_output')) {
+          this.orderedItems.push({ ...item, type: itemType })
         } else if (itemType !== '') {
           this.unknownItemTypes.add(itemType)
         }

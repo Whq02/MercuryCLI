@@ -4,8 +4,12 @@ import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { BehaviourContract } from '../../src/engine/system-prompt/behaviourContract.ts'
+import { deferralWireFormFor } from '../../src/models/roads/deferralWire.ts'
 import { openaiSystemText } from '../../src/models/roads/openai/openaiSystemText.ts'
-import { buildOpenaiResponsesRequest } from '../../src/models/roads/openai/responsesBridge.ts'
+import { buildOpenaiResponsesRequest, decodeOpenaiTurnRecord } from '../../src/models/roads/openai/responsesBridge.ts'
+import { ResponsesStreamFold } from '../../src/models/roads/openai/openaiWire.ts'
+import { extractDiscoveredToolNames } from '../../src/engine/messages/toolSearch.ts'
+import type { AssistantMessage } from '../../src/engine/message-shapes/message.ts'
 import { withFrozenEnv } from '../../src/platform/environment/hostEnv.ts'
 import { builtDist, withLiveRunner } from '../lib/builtProduct.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
@@ -26,7 +30,7 @@ const sha = (value: unknown): string => createHash('sha256').update(JSON.stringi
 
 type ContentBlock = { type?: string; text?: string; prompt_cache_breakpoint?: { mode?: string; ttl?: string } }
 type InputItem = { type?: string; role?: string; content?: ContentBlock[] }
-type Body = { model?: string; instructions?: string; tools?: unknown[]; input?: InputItem[]; prompt_cache_options?: unknown }
+type Body = { model?: string; instructions?: string; tools?: Array<{ type?: string; name?: string; defer_loading?: boolean }>; input?: InputItem[]; prompt_cache_options?: unknown }
 
 const captured: Array<{ endpoint: string; body: Body }> = []
 const bodyOf = (endpoint: string): Body | undefined => captured.find(row => row.endpoint === endpoint)?.body
@@ -162,6 +166,25 @@ function session(endpoint: string, models: string[]): Promise<Outcome[]> {
 }
 
 try {
+  for (const model of ['gpt-5.2', 'gpt-5.4', 'gpt-6.3-astra']) {
+    const wire = deferralWireFormFor(model, { env: {}, probeVerdict: () => undefined })
+    check(`${model}: the first-party OpenAI route selects Mercury's text lookup`, wire.form === 'text', JSON.stringify(wire))
+  }
+  const search = [
+    { type: 'tool_search_call', execution: 'server', arguments: { paths: ['Skill'] } },
+    { type: 'tool_search_output', execution: 'server', tools: [{ type: 'function', name: 'Skill' }] },
+  ]
+  const reasoning = { type: 'reasoning', summary: [], encrypted_content: 'fixture' }
+  const call = { type: 'function_call', call_id: 'recorded', name: 'Retain', arguments: '{"items":[{"content":"","topic":null}]}' }
+  const old = { provider: 'openai' as const, items: [reasoning, ...search, call] }
+  const resumed = decodeOpenaiTurnRecord(old)
+  const loaded = extractDiscoveredToolNames([{ type: 'assistant', apexProviderTurn: old } as AssistantMessage])
+  check('old OpenAI records still admit Skill but replay only the reasoning and the actual function call, unchanged', loaded.has('Skill') && sha(resumed?.items) === sha([reasoning, call]), JSON.stringify(resumed?.items))
+  for (const road of ['openai', 'openrouter'] as const) {
+    const stream = new ResponsesStreamFold(road)
+    for (const item of search) stream.fold({ type: 'response.output_item.done', item })
+    check(`${road}: only OpenRouter records hosted tool search for replay`, sha(stream.settledItems()) === sha(road === 'openrouter' ? search : []), JSON.stringify(stream.settledItems()))
+  }
   const [rcUnset, rc30m, rc12h, rc56, rc54, rcSub, refused, unrelated] = await Promise.all([
     runOne('unset', 'gpt-6-sol', undefined),
     runOne('30m', 'gpt-6-sol', '30m'),
@@ -226,6 +249,9 @@ try {
   const bSub = bodyOf('12h-sub')
   check('gpt-5.4 sends no prompt_cache_breakpoint and keeps the shared prefix in instructions', b54 !== undefined && marksIn(b54) === 0 && typeof b54.instructions === 'string' && b54.instructions.length > 0, JSON.stringify({ marks: marksIn(b54), hasInstr: Boolean(b54?.instructions) }))
   check('the ChatGPT sign-in sends no prompt_cache_breakpoint and keeps the shared prefix in instructions', bSub !== undefined && marksIn(bSub) === 0 && typeof bSub.instructions === 'string' && bSub.instructions.length > 0, JSON.stringify({ marks: marksIn(bSub), hasInstr: Boolean(bSub?.instructions) }))
+  for (const [label, body] of [['API key', b12], ['ChatGPT sign-in', bSub]] as const) {
+    check(`${label}: the request offers ToolSearch instead of hosted search`, body?.tools?.some(tool => tool.type === 'function' && tool.name === 'ToolSearch') === true && body.tools.every(tool => tool.type !== 'tool_search' && tool.defer_loading === undefined), JSON.stringify(body?.tools?.map(tool => tool.name ?? tool.type)))
+  }
 
   console.log('\n4. A stand-in that answers 400 naming prompt_cache_breakpoint gets the turn again without the field')
   const rejected = captured.filter(r => r.endpoint === 'reject').map(r => r.body)

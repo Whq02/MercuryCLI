@@ -35,7 +35,6 @@ import type { TurnEffort } from './turnEffort.js'
 
 export type OpenaiTurn = {
   params: CallModelParams
-  deferralFormReissued: string | undefined
   resumeTrimReissued: string | undefined
   signal: AbortSignal
   tools: Tools
@@ -46,7 +45,6 @@ export type OpenaiTurn = {
   modelId: string
   candidate: GptCandidate | undefined
   plan: ToolPayloadPlan
-  nativeDeferral: boolean
   requestedEffort: TurnEffort['requestedEffort']
   effortTruth: TurnEffort['effortTruth']
   receiptOf: TurnEffort['receiptOf']
