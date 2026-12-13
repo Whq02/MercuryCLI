@@ -29,6 +29,7 @@ import { daemonDir as ownDaemonDir } from '../../src/daemon/control/controlSocke
 import { listObligations } from '../../src/crew/crewmates/obligations.ts'
 import { createActs } from '../../src/daemon/phone-door/chat/acts.ts'
 import { createProjection, type Logged, MISSING_INPUT } from '../../src/daemon/phone-door/chat/entries.ts'
+import { knownFacts } from '../../src/daemon/phone-door/chat/known.ts'
 import { openLines } from '../../src/daemon/phone-door/chat/lines.ts'
 import { type AsksHeard, openChatLog } from '../../src/daemon/phone-door/chat/log.ts'
 import { readTranscript } from '../../src/daemon/phone-door/chat/records.ts'
@@ -1670,6 +1671,39 @@ try {
     j({ now: afterVersion.facts(unnamedName), keptAfter, unnamedMark }),
   )
   afterVersion.end()
+  const WHEN_FIRST_ON = '2026-12-01T00:00:00.000Z'
+  const WHOLE_CHAT = '1.0000000c-0000-4000-8000-000000000000' as ChatId
+  const CUT_CHAT = '1.0000000d-0000-4000-8000-000000000000' as ChatId
+  const asItStood = j({ since: WHEN_FIRST_ON, chats: { [WHOLE_CHAT]: { version: '3', mark: 7, seen: null, head: 9, unread: 1, read: null }, [CUT_CHAT]: { version: '3', mark: 3, seen: null, head: 4, unread: 0, read: null } } })
+  const cutShort = asItStood.slice(0, asItStood.indexOf(CUT_CHAT) + 60)
+  const saidOf = (text: string, folder: string) => {
+    mkdirSync(join(folder, 'chat'), { recursive: true })
+    writeFileSync(join(folder, 'chat', 'facts.json'), text)
+    const lines: string[] = []
+    const toTheLog = console.error
+    console.error = (...words: unknown[]) => void lines.push(words.join(' '))
+    try {
+      const found = knownFacts(folder)
+      const foundNext = knownFacts(folder)
+      const aside = readdirSync(join(folder, 'chat')).filter(name => name.startsWith('facts.json.corrupt.'))
+      return { found, foundNext, lines, aside, asideHolds: aside.map(name => readFileSync(join(folder, 'chat', name), 'utf8')) }
+    } finally {
+      console.error = toTheLog
+    }
+  }
+  const cut = saidOf(cutShort, join(scratch, 'cut-short-door'))
+  check(
+    'a file of kept facts that is cut short is kept aside as it stood; the chat it still holds whole keeps its mark and its unread reply, the time the door was first on is kept, and the daemon says so once, also when the next keeper comes',
+    cut.aside.length === 1 && cut.asideHolds[0] === cutShort && cut.found.since === WHEN_FIRST_ON && cut.found.of(WHOLE_CHAT)?.mark === 7 && cut.found.of(WHOLE_CHAT)?.unread === 1 && cut.found.of(CUT_CHAT) === undefined && cut.foundNext.since === WHEN_FIRST_ON && cut.foundNext.of(WHOLE_CHAT)?.mark === 7 && cut.lines.length === 1 && cut.lines[0]!.includes(cut.aside[0]!) && cut.lines[0]!.includes('1 chat(s) keep their read marks'),
+    j({ aside: cut.aside, same: cut.asideHolds[0] === cutShort, since: cut.found.since, whole: cut.found.of(WHOLE_CHAT), cutChat: cut.found.of(CUT_CHAT), next: cut.foundNext.of(WHOLE_CHAT), lines: cut.lines }),
+  )
+  const beforeTheNoise = Date.now()
+  const noise = saidOf('what no door wrote', join(scratch, 'noise-door'))
+  check(
+    'a file of kept facts with nothing of the door’s in it is kept aside as it stood, and the daemon says once that the time the door was first on is lost and every chat counts what it holds now as read',
+    noise.aside.length === 1 && noise.asideHolds[0] === 'what no door wrote' && Date.parse(noise.found.since) >= beforeTheNoise && noise.foundNext.since === noise.found.since && noise.lines.length === 1 && noise.lines[0]!.includes('counts what it holds now as read'),
+    j({ aside: noise.aside, since: noise.found.since, next: noise.foundNext.since, lines: noise.lines }),
+  )
 } finally {
   removeScratch(scratch)
 }

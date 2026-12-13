@@ -1,15 +1,18 @@
 import { mkdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
-import { isENOENT } from '../../../platform/errors/errors.js'
+import { errorMessage, isENOENT } from '../../../platform/errors/errors.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { publishAtomicSync } from '../../../platform/substrate/fileStore.js'
+import { keepDamagedFileAsideSync } from '../../../platform/substrate/storeRecovery.js'
 import type { ChatId } from '../wire/directory.ts'
 import { isInstant } from '../wire/shape.ts'
 import { LOG_VERSION, type ReplyPlace, type Said } from './entries.js'
 
 const KNOWN = 'facts.json'
 const VERSION_WHEN_NONE_IS_NAMED = '3'
+const SINCE_IN_TEXT = /"since"\s*:\s*"([^"\\]+)"/
+const CUTS_TRIED = 64
 const EVERY_REPLY: ReplyPlace = { record: Number.MAX_SAFE_INTEGER, bytes: 0, reply: 0 }
 
 export type LastPlace = { readonly at: string; readonly said: Said }
@@ -30,7 +33,7 @@ export type KnownFacts = {
 
 type Carried = Moved & { readonly as: unknown }
 
-type Kept = { readonly since: string; readonly chats: ReadonlyMap<string, Known>; readonly moved: ReadonlyMap<string, Carried> }
+type Kept = { readonly since: string | null; readonly chats: ReadonlyMap<string, Known>; readonly moved: ReadonlyMap<string, Carried>; readonly damage: string | null }
 
 type Fields<T> = Partial<Record<keyof T, unknown>> | null
 
@@ -76,29 +79,75 @@ function carriedOf(value: unknown): Carried | undefined {
   return { seen: seen === undefined ? EVERY_REPLY : seen, as: value }
 }
 
-function readKept(path: string): Kept | null {
+function jsonIn(text: string): unknown {
   try {
-    const read = JSON.parse(readFileSync(path, 'utf8')) as { since?: unknown; chats?: unknown }
-    if (typeof read.since !== 'string' || Number.isNaN(Date.parse(read.since))) return null
-    const entries = typeof read.chats === 'object' && read.chats !== null ? Object.entries(read.chats) : []
-    const chats = new Map<string, Known>()
-    const moved = new Map<string, Carried>()
-    for (const [chat, value] of entries) {
-      const known = knownOf(value)
-      const carried = known === undefined ? carriedOf(value) : undefined
-      if (known !== undefined) chats.set(chat, known)
-      else if (carried !== undefined) moved.set(chat, carried)
+    return JSON.parse(text)
+  } catch {
+    return undefined
+  }
+}
+
+function wholePartOf(text: string): unknown {
+  for (let cut = text.lastIndexOf('}'), tried = 0; cut >= 0 && tried < CUTS_TRIED; cut = text.lastIndexOf('}', cut - 1), tried++) {
+    for (const closed of ['', '}', '}}']) {
+      const read = jsonIn(`${text.slice(0, cut + 1)}${closed}`)
+      if (read !== undefined) return read
     }
-    return { since: read.since, chats, moved }
+  }
+  return undefined
+}
+
+function keptIn(text: string): Kept {
+  const whole = jsonIn(text)
+  const read = whole ?? wholePartOf(text)
+  const held: { since?: unknown; chats?: unknown } = typeof read === 'object' && read !== null ? read : {}
+  const named = typeof held.since === 'string' ? held.since : SINCE_IN_TEXT.exec(text)?.[1]
+  const since = named !== undefined && !Number.isNaN(Date.parse(named)) ? named : null
+  const listed = typeof held.chats === 'object' && held.chats !== null && !Array.isArray(held.chats)
+  const chats = new Map<string, Known>()
+  const moved = new Map<string, Carried>()
+  let unkept = 0
+  for (const [chat, value] of listed ? Object.entries(held.chats as object) : []) {
+    const known = knownOf(value)
+    const carried = known === undefined ? carriedOf(value) : undefined
+    if (known !== undefined) chats.set(chat, known)
+    else if (carried !== undefined) moved.set(chat, carried)
+    else unkept += 1
+  }
+  const damage =
+    whole === undefined ? 'it does not read as JSON'
+    : since === null ? 'it does not say when the door was first on'
+    : held.chats !== undefined && !listed ? 'its chats are not kept as a record'
+    : unkept > 0 ? `${unkept} of its chats are not kept as a record`
+    : null
+  return { since, chats, moved, damage }
+}
+
+function textAt(path: string): string | Error | null {
+  try {
+    return readFileSync(path, 'utf8')
   } catch (error) {
-    if (!isENOENT(error)) passedOver(error)
-    return null
+    return isENOENT(error) ? null : error instanceof Error ? error : new Error(String(error))
+  }
+}
+
+function keptAside(path: string, why: string, found: Kept | null): void {
+  const marks = (found?.chats.size ?? 0) + (found?.moved.size ?? 0)
+  const kept = `${marks} chat(s) keep their read marks${found === null || found.since === null ? ', and as the time the door was first on is lost with it, every other chat counts what it holds now as read' : ' and the time the door was first on is kept'}`
+  try {
+    const aside = keepDamagedFileAsideSync({ store: 'phone-door-facts', path, reason: why, by: 'rename', asideAt: stamp => `${path}.corrupt.${stamp}` })
+    console.error(`[daemon] ${path}: what the phone’s door kept of the chats could not be used whole (${why}); the file is kept aside at ${aside} as it stood, ${kept}`)
+  } catch (error) {
+    console.error(`[daemon] ${path}: what the phone’s door kept of the chats could not be used whole (${why}) and could not be kept aside (${errorMessage(error)}); ${kept}`)
   }
 }
 
 export function knownFacts(folder: string): KnownFacts {
   const path = join(folder, 'chat', KNOWN)
-  const found = readKept(path)
+  const text = textAt(path)
+  const found = typeof text === 'string' ? keptIn(text) : null
+  const damage = text instanceof Error ? `it could not be read: ${errorMessage(text)}` : (found?.damage ?? null)
+  if (damage !== null) keptAside(path, damage, found)
   const since = found?.since ?? new Date().toISOString()
   const known = new Map(found?.chats ?? [])
   const moved = new Map(found?.moved ?? [])
@@ -107,10 +156,11 @@ export function knownFacts(folder: string): KnownFacts {
   if (unplaced > 0) console.error(`[daemon] the phone’s door found in ${path} the read marks of ${unplaced} chat(s) kept by another version of the log without a place in their transcripts, so each of those chats counts what it holds now as read`)
 
   const publish = (): void => {
-    const onDisk = readKept(path)
+    const there = textAt(path)
+    const onDisk = typeof there === 'string' ? keptIn(there) : null
     for (const [chat, facts] of known) {
-      const there = onDisk?.chats.get(chat)
-      if (there !== undefined && there.mark > facts.mark) known.set(chat, { ...facts, mark: there.mark, seen: there.seen })
+      const ahead = onDisk?.chats.get(chat)
+      if (ahead !== undefined && ahead.mark > facts.mark) known.set(chat, { ...facts, mark: ahead.mark, seen: ahead.seen })
     }
     const chats = { ...Object.fromEntries([...moved].map(([chat, carried]) => [chat, carried.as])), ...Object.fromEntries([...known].map(([chat, facts]) => [chat, { version: LOG_VERSION, ...facts }])) }
     try {
@@ -121,7 +171,7 @@ export function knownFacts(folder: string): KnownFacts {
     }
   }
 
-  if (found === null) publish()
+  if (text === null || damage !== null) publish()
 
   return {
     since,
