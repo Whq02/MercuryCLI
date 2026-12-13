@@ -35,7 +35,7 @@ const server = createServer((request, response) => {
     const path = new URL(request.url ?? '/', 'http://127.0.0.1').pathname
     if (request.method === 'GET' && path.endsWith('/models')) {
       response.writeHead(200, { 'content-type': 'application/json' })
-      response.end(JSON.stringify({ models: [{ slug: 'gpt-6-astra', display_name: 'GPT-6 Astra', supported_reasoning_levels: ['high'], default_reasoning_level: 'high', visibility: 'list', supported_in_api: true, context_window: 272000, input_modalities: ['text', 'image'] }] }))
+      response.end(JSON.stringify({ models: ['gpt-6-astra', 'gpt-5.2'].map(slug => ({ slug, display_name: slug, supported_reasoning_levels: ['high'], default_reasoning_level: 'high', visibility: 'list', supported_in_api: true, context_window: 272000, input_modalities: ['text', 'image'] })) }))
       return
     }
     if (request.method !== 'POST' || (!path.endsWith('/responses') && !path.endsWith('/messages'))) {
@@ -72,7 +72,8 @@ const address = server.address()
 if (address === null || typeof address === 'string') throw new Error('fixture address unavailable')
 const base = `http://127.0.0.1:${address.port}`
 try {
-  for (const route of ['anthropic', 'openai']) {
+  for (const route of ['anthropic', 'openai-older', 'openai']) {
+    const start = captured.length
     const home = mkdtempSync(join(tmpdir(), 'request-ceiling-home-'))
     const cwd = mkdtempSync(join(tmpdir(), 'request-ceiling-project-'))
     mkdirSync(join(home, 'user-home'))
@@ -80,7 +81,7 @@ try {
     const key = 'sk-request-ceiling-fixture-only'
     writeFileSync(join(home, '.mercury.json'), JSON.stringify({ hasCompletedOnboarding: true, lastOnboardingVersion: '99.0.0', numStartups: 10, theme: 'dark', projects: { [cwd]: { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true } }, customApiKeyResponses: { approved: [key.slice(-20)], rejected: [] } }))
     writeFileSync(join(home, 'settings.json'), '{}')
-    const model = route === 'anthropic' ? 'claude-fable-5-1' : 'gpt-6-astra'
+    const model = route === 'anthropic' ? 'claude-fable-5-1' : route === 'openai-older' ? 'gpt-5.2' : 'gpt-6-astra'
     const env: Record<string, string> = {
       HOME: join(home, 'user-home'),
       PATH: [dirname(node), '/usr/bin', '/bin', '/usr/sbin', '/sbin'].join(process.platform === 'win32' ? ';' : ':'),
@@ -103,7 +104,7 @@ try {
     })
     const outcome = lastOutcome(frameLines(result.stdout))
     check(`${route}: the built product completes its fixture turn — one completed outcome row carrying the answer`, result.code === 0 && answeredWith(result.stdout, 'FIRST-CALL-DONE'), `${JSON.stringify(outcome ?? null)} ${result.stderr.slice(-300)}`)
-    const requests = captured.filter(request => request.route === route)
+    const requests = captured.slice(start).filter(request => request.route === (route === 'anthropic' ? 'anthropic' : 'openai'))
     check(`${route}: exactly one request is captured, the main call; no closing ask follows it (an unattended run leaves no note)`, requests.length === 1 && !JSON.stringify(requests[0]?.body).includes(HANDOFF_ASK_MARK), `${requests.length} requests, asks ${requests.filter(request => JSON.stringify(request.body).includes(HANDOFF_ASK_MARK)).length}`)
     const body = requests[0]?.body
     if (!body) continue
@@ -111,7 +112,7 @@ try {
     const bytes = (value: unknown) => Buffer.byteLength(normalize(JSON.stringify(value)), 'utf8')
     const tools = body.tools as Array<Record<string, any>>
     const eager = tools.filter(tool => tool.defer_loading !== true)
-    const system = route === 'anthropic' ? body.system.map((block: any) => block.text).join('') : body.input[0].content[0].text
+    const system = route === 'anthropic' ? body.system.map((block: any) => block.text).join('') : body.instructions || body.input[0].content[0].text
     const messages = route === 'anthropic' ? body.messages : body.input
     const reminderTexts = messages.flatMap((message: any) => Array.isArray(message.content) ? message.content : []).map((block: any) => block.text).filter((text: unknown) => typeof text === 'string' && text.startsWith('<system-reminder>'))
     const systemBytes = Buffer.byteLength(normalize(system), 'utf8')
@@ -129,6 +130,13 @@ try {
     check(`${route}: daily file and execution tools remain loaded`, ['Read', 'Edit', 'Write', 'Bash', 'Grep', 'Glob', 'ToolSearch'].every(name => eager.some(tool => tool.name === name)))
     check(`${route}: the tools loaded in full beside the daily set ride eager from the first request`, fullOnWire.length === loadedInFull.length, `missing ${loadedInFull.filter(name => !fullOnWire.includes(name)).join(', ')}`)
     check(`${route}: none of them is named in the deferred-tools row`, loadedInFull.every(name => !reminderTexts.some((text: string) => announces(text, name))))
+    if (route === 'openai') {
+      const expected = new Set([...deferredNow, ...economyDeferred, ...rare])
+      const absent = [...expected].filter(name => !eager.some(tool => tool.name === name && tool.parameters !== undefined))
+      check('openai: every tool previously deferred on this fixture is now in full from the first request', absent.length === 0 && deferred.length === 0, absent.join(', '))
+      check('openai: the initial roster needs no deferred-tools announcement', !reminderTexts.some((text: string) => text.includes('Deferred tools: offered')))
+      continue
+    }
     const deferredOnWire = deferredNow.filter(name => deferred.some(tool => tool.name === name))
     const offTheWire = deferredNow.filter(name => !tools.some(tool => tool.name === name))
     check(`${route}: the tools deferred since .29 are never eager on the first request — marked defer_loading on a wire that carries them, left out on a wire that does not`, deferredNow.every(name => !eager.some(tool => tool.name === name)) && deferredOnWire.length + offTheWire.length === deferredNow.length, `marked ${deferredOnWire.join(', ')} · off the wire ${offTheWire.join(', ')}`)

@@ -28,7 +28,8 @@ import {
   stableBehaviourDigest,
   withCrewmatePrefix,
 } from '../../../../engine/system-prompt/behaviourContract.js'
-import { nativeOpenaiPromptHost, openaiSystemText } from '../openaiSystemText.js'
+import { nativeOpenaiPromptHost } from '../openaiHost.js'
+import { openaiSystemText } from '../openaiSystemText.js'
 import {
   openaiSourceIdentity,
   resolveOpenaiAccount,
@@ -46,13 +47,8 @@ import { operatorModelFacts } from '../../../catalogue/modelOverrides.js'
 import {
   buildOpenaiResponsesRequest,
 } from '../responsesBridge.js'
-import {
-  ensureOpenaiGatewayProbe,
-  gatewayProbePolicyAllows,
-} from '../../deferralProbe.js'
-import { openaiGatewayHost } from '../../deferralWire.js'
 import { logForDebugging } from '../../../../platform/logs/debugLog.js'
-import { planToolPayload, renderAdmissionRecordsAsText, toolsCarriedAcrossFold, type ToolPayloadPlan } from '../../toolEconomy.js'
+import { planToolPayload, renderAdmissionRecordsAsText, type ToolPayloadPlan } from '../../toolEconomy.js'
 import { retireOlderScreenshots } from '../../../../integrations/desktop/screenshotRetention.js'
 import { fitImagesToRequestCap, type RequestImageFit } from '../../../../platform/images/imageResizer.js'
 import { stripThinkingFromIndex } from '../../../../engine/messages/apiFilters.js'
@@ -60,7 +56,6 @@ import { fitWireImages } from '../../../../engine/message-shapes/imageRequestFit
 import { OPENAI_IMAGE_LIMITS } from '../../mediaLimits.js'
 import { resolveTurnEffort, type TurnEffort } from './turnEffort.js'
 import { bridgeFittedMessages } from './bridgeMessages.js'
-import { sendOpenaiGatewayProbe } from './gatewayProbe.js'
 import { OPENAI_MAX_ATTEMPTS, apiErrorMessage, openaiRetryDelayMs } from './faults.js'
 import { qualifyRequestedModel } from './qualify.js'
 import type { OpenaiTurn } from './turnState.js'
@@ -112,7 +107,6 @@ async function buildApiShapedTools(
 
 export type TurnOpening = {
   params: CallModelParams
-  deferralFormReissued: string | undefined
   resumeTrimReissued: string | undefined
   systemPrompt: CallModelParams['systemPrompt']
   tools: CallModelParams['tools']
@@ -130,7 +124,6 @@ type PreparedOpenaiTurn = {
   modelId: string
   candidate: GptCandidate | undefined
   plan: ToolPayloadPlan
-  nativeDeferral: boolean
   apiTools: ApiShapedTool[]
   requestedEffort: TurnEffort['requestedEffort']
   effortTruth: TurnEffort['effortTruth']
@@ -142,8 +135,8 @@ type PreparedOpenaiTurn = {
 }
 
 export async function prepareOpenaiTurn(opening: TurnOpening): Promise<PreparedOpenaiTurn | { refusal: AssistantMessage }> {
-  const { deferralFormReissued, resumeTrimReissued, tools, signal, options, requestedId, messages, account } = opening
-  let auth = await resolveOpenaiRequestAuth({ sourceKind: account.kind, signal })
+  const { resumeTrimReissued, tools, signal, options, requestedId, messages, account } = opening
+  const auth = await resolveOpenaiRequestAuth({ sourceKind: account.kind, signal })
   if (!auth) {
     return { refusal: apiErrorMessage(
       `${API_ERROR_MESSAGE_PREFIX}: the ${account.label} source failed to produce request credentials (expired/revoked sign-in or missing key) — reconnect the OpenAI account. Model '${requestedId}' cannot run.`,
@@ -167,14 +160,6 @@ export async function prepareOpenaiTurn(opening: TurnOpening): Promise<PreparedO
     hasPendingMcpServers: options.hasPendingMcpServers,
     source: 'query',
   })
-  const nativeDeferral = plan.enabled && plan.wireForm === 'openai-native'
-  if (plan.enabled && plan.wireWhy === 'gateway-unprobed' && gatewayProbePolicyAllows()) {
-    const endpoint = openaiGatewayHost()
-    if (!endpoint.firstParty && endpoint.host !== null) {
-      const probeAuth = auth
-      void ensureOpenaiGatewayProbe(endpoint.host, body => sendOpenaiGatewayProbe(body, probeAuth, signal), modelId)
-    }
-  }
   const apiTools = await buildApiShapedTools(plan.roster, options, modelId, plan.conversationKey)
   const strippedMessages = applyStripTargetsToMessages(messages, errorDrivenStripTargets(messages))
   const projectedMessages = strippedMessages.map(message => message.type === 'user' ? withToolReferenceTurnBoundary(message) : message)
@@ -185,7 +170,6 @@ export async function prepareOpenaiTurn(opening: TurnOpening): Promise<PreparedO
     if (remembered === undefined) settlementNotes.push(qualification.note)
     else logForDebugging(qualification.note, { level: 'info' })
   }
-  if (deferralFormReissued !== undefined) settlementNotes.push(deferralFormReissued)
   if (resumeTrimReissued !== undefined) settlementNotes.push(resumeTrimReissued)
 
   const retiredScreenshots = retireOlderScreenshots(wireMessages, undefined, undefined, options.ownerKey ?? String(processOwnerForLane(options.agentId ?? null)))
@@ -194,12 +178,12 @@ export async function prepareOpenaiTurn(opening: TurnOpening): Promise<PreparedO
       ? retiredScreenshots.messages
       : stripThinkingFromIndex(retiredScreenshots.messages, retiredScreenshots.firstEdited)
   const fittedImages = await fitImagesToRequestCap(retiredMessages, { model: modelId, owner: options.ownerKey ?? String(processOwnerForLane(options.agentId ?? null)) })
-  return { auth, modelId, candidate, plan, nativeDeferral, apiTools, requestedEffort, effortTruth, profile, receiptOf, effortAdjusted, settlementNotes, fittedImages }
+  return { auth, modelId, candidate, plan, apiTools, requestedEffort, effortTruth, profile, receiptOf, effortAdjusted, settlementNotes, fittedImages }
 }
 
 export function openOpenaiTurn(opening: TurnOpening, prepared: PreparedOpenaiTurn): OpenaiTurn {
-  const { params, deferralFormReissued, resumeTrimReissued, systemPrompt, tools, signal, options, conversation4xxKey, messages, prior4xxCode } = opening
-  const { auth, modelId, candidate, plan, nativeDeferral, apiTools, requestedEffort, effortTruth, profile, receiptOf, effortAdjusted, settlementNotes, fittedImages } = prepared
+  const { params, resumeTrimReissued, systemPrompt, tools, signal, options, conversation4xxKey, messages, prior4xxCode } = opening
+  const { auth, modelId, candidate, plan, apiTools, requestedEffort, effortTruth, profile, receiptOf, effortAdjusted, settlementNotes, fittedImages } = prepared
   const { imagesRide, bridge } = bridgeFittedMessages(fittedImages, options, modelId, candidate, settlementNotes)
 
   const { contract, profileId } = promptDomain(systemPrompt, options, modelId, auth.account.kind)
@@ -223,8 +207,6 @@ export function openOpenaiTurn(opening: TurnOpening, prepared: PreparedOpenaiTur
     ...(apiTools.length === 0 ? { cannotCarry: 'this request carries no tools' } : {}),
     report: options.onToolChoiceSettled,
   })
-  const carriedNames = new Set(nativeDeferral ? toolsCarriedAcrossFold(messages, plan.deferredNames)?.names : [])
-  const carriedTools = apiTools.filter(tool => carriedNames.has(tool.name))
   const buildRequest = (wireEffort: string | undefined) => fitWireImages(buildOpenaiResponsesRequest({
     model: modelId,
     ...systemText(),
@@ -238,10 +220,9 @@ export function openOpenaiTurn(opening: TurnOpening, prepared: PreparedOpenaiTur
     ...(options.outputFormat ? { outputFormat: options.outputFormat } : {}),
     ...(options.nativeWebSearch ? { nativeWebSearch: { ...options.nativeWebSearch, nativeKey: auth.account.kind === 'api-key' && nativeOpenaiPromptHost() } } : {}),
     ...(options.nativeWebSearch && auth.account.kind === 'api-key' ? { maxBuiltInToolCalls: options.nativeWebSearch.maxUses } : {}),
-    ...(nativeDeferral ? { deferredToolNames: plan.deferredNames, toolSearch: true, carriedTools } : {}),
     ...(toolChoice !== undefined ? { toolChoice } : {}),
   }), OPENAI_IMAGE_LIMITS).request
-  let request = buildRequest(profile.wireEffort)
+  const request = buildRequest(profile.wireEffort)
 
   recordPromptState({
     system: [{ text: systemText().developer ?? request.instructions ?? '' }],
@@ -258,7 +239,6 @@ export function openOpenaiTurn(opening: TurnOpening, prepared: PreparedOpenaiTur
   const turnStartedAtMs = Date.now()
   return {
     params,
-    deferralFormReissued,
     resumeTrimReissued,
     signal,
     tools,
@@ -269,7 +249,6 @@ export function openOpenaiTurn(opening: TurnOpening, prepared: PreparedOpenaiTur
     modelId,
     candidate,
     plan,
-    nativeDeferral,
     requestedEffort,
     effortTruth,
     receiptOf,

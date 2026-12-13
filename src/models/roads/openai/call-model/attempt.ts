@@ -20,9 +20,6 @@ import { streamIdleTimeoutMsForRoute, typedStreamEndOf } from '../../streamIdleB
 import { classifyStreamArrival } from '../../streamFaultPolicy.js'
 import { type BusyRetryLadder } from '../../busyRetry.js'
 import { isTemporaryStreamFault } from '../../temporaryStreamError.js'
-import {
-  loadedToolNamesOf,
-} from '../responsesBridge.js'
 import { type EffortStampV1 } from '../../../effort/effortStamp.js'
 import { logForDebugging } from '../../../../platform/logs/debugLog.js'
 import type {
@@ -294,10 +291,6 @@ export async function* streamOneOpenaiAttempt(ctx: OpenaiAttemptCtx): AsyncGener
     yield* emitNoteBlock(
       `[openai] the provider returned output item types Mercury does not decode yet (${finish.unknownItemTypes.join(', ')}); recorded here.`,
     )
-  }
-  const loadedTools = finish ? loadedToolNamesOf(finish.orderedItems) : []
-  if (loadedTools.length > 0) {
-    logForDebugging(`[openai] tool search loaded ${loadedTools.length} deferred tool(s) server-side (${loadedTools.join(', ')}); the tools array is unchanged and the loaded definitions replay at the end of the input`)
   }
   if (minted.length === 0) {
     const emptyKind: EmptyReplyKind =

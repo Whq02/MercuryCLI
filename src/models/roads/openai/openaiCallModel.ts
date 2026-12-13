@@ -25,7 +25,7 @@ import { applyPrunedToolResults, prunedToolResultsByConversation, isFoldSource, 
 import { openOpenaiTurn, prepareOpenaiTurn, type TurnOpening } from './call-model/prepareTurn.js'
 import { settleOpenaiTurn } from './call-model/turnSettled.js'
 import { streamOneOpenaiAttempt } from './call-model/attempt.js'
-import { reissueAtServedEffort, reissueTextForm, trimResumedTranscript } from './call-model/faultReissue.js'
+import { reissueAtServedEffort, trimResumedTranscript } from './call-model/faultReissue.js'
 import { refuseUsageLimit } from './call-model/faultRefusal.js'
 import { busyPrefix, effortOnWire, withEffort, type AttemptFault } from './call-model/turnState.js'
 import { passedOverAs } from '../../../platform/errors/passedOver.js'
@@ -38,7 +38,6 @@ export async function* openaiCallModel(params: CallModelParams): CallModelStream
 
 async function* openaiTurn(
   params: CallModelParams,
-  deferralFormReissued?: string,
   resumeTrimReissued?: string,
 ): CallModelStream {
   const { systemPrompt, tools, signal, options } = params
@@ -57,7 +56,7 @@ async function* openaiTurn(
     return
   }
   if (openaiLimitWindow(account.kind).state === 'limited') await refreshProviderUsage('openai', { force: true, reason: 'operator' })
-  const opening: TurnOpening = { params, deferralFormReissued, resumeTrimReissued, systemPrompt, tools, signal, options, requestedId, conversation4xxKey, messages, prior4xxCode, account }
+  const opening: TurnOpening = { params, resumeTrimReissued, systemPrompt, tools, signal, options, requestedId, conversation4xxKey, messages, prior4xxCode, account }
   const prepared = await prepareOpenaiTurn(opening)
   if (signal.aborted) return
   if ('refusal' in prepared) {
@@ -137,11 +136,6 @@ async function* openaiTurn(
         } else turn.recovery = 'no-new-credential'
       }
     }
-    const note = reissueTextForm(turn, outcome)
-    if (note !== undefined && await retries.again(outcome.fault)) {
-      yield* openaiTurn(params, note, resumeTrimReissued)
-      return
-    }
     const reissueAtServedWord = reissueAtServedEffort(turn, outcome, retries.attempt)
     const refusedMedia = classifyImageRefusalFault(
       { status: outcome.fault.status, message: outcome.fault.wireMessage ?? outcome.fault.message },
@@ -150,7 +144,7 @@ async function* openaiTurn(
     const overflow = overflowOf(outcome.fault)
     const trimmed = trimResumedTranscript(turn, outcome, typed, reissueAtServedWord, refusedMedia, overflow)
     if (trimmed !== null && await retries.again(outcome.fault)) {
-      yield* openaiTurn({ ...params, messages: trimmed.messages }, deferralFormReissued, trimmed.note)
+      yield* openaiTurn({ ...params, messages: trimmed.messages }, trimmed.note)
       return
     }
     if (outcome.discardPartial === true) options.onStreamingFallback?.()

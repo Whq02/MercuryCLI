@@ -267,7 +267,7 @@ export async function* streamOpenrouterResponses(options: CompatStreamOptions, b
   let firstByteTimer: ReturnType<typeof startTimeout> | undefined
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
   let idleWatchdog: StreamIdleWatchdog | null = null
-  const fold = new ResponsesStreamFold()
+  const fold = new ResponsesStreamFold('openrouter')
   const slots = new Map<string, number>()
   try {
     let response: Response

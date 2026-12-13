@@ -5,39 +5,10 @@ import {
   resolveGptReasoningProfile,
 } from '../openaiCatalogue.js'
 import { recordWireEffortRefusal } from '../qualificationStore.js'
-import {
-  OPENAI_FIRST_PARTY_PROBE_KEY,
-  OPENAI_NATIVE_DEFERRAL_REFUSAL,
-  openaiGatewayProbeKey,
-  recordGatewayProbe,
-} from '../../deferralProbe.js'
-import { openaiGatewayHost } from '../../deferralWire.js'
 import { logForDebugging } from '../../../../platform/logs/debugLog.js'
 import { MODEL_NOT_FOUND_CODE, OPENAI_MAX_ATTEMPTS, effortVocabularyRefusalOf } from './faults.js'
 import { pruneTranscriptFor4xxResume, isFoldSource } from './resumeTrim.js'
 import type { AttemptFault, AttemptFaultOutcome, OpenaiTurn } from './turnState.js'
-
-export function reissueTextForm(turn: OpenaiTurn, outcome: AttemptFaultOutcome): string | undefined {
-  const { nativeDeferral, deferralFormReissued, auth } = turn
-  if (
-    nativeDeferral &&
-    deferralFormReissued === undefined &&
-    outcome.retryEligible &&
-    outcome.fault.status === 400 &&
-    OPENAI_NATIVE_DEFERRAL_REFUSAL.test(outcome.fault.wireMessage ?? outcome.fault.message)
-  ) {
-    const endpoint = openaiGatewayHost()
-    const key = endpoint.firstParty ? OPENAI_FIRST_PARTY_PROBE_KEY : endpoint.host === null ? null : openaiGatewayProbeKey(endpoint.host)
-    if (key !== null) {
-      const evidence = `http 400 (${auth.baseUrl}): ${outcome.fault.wireMessage ?? outcome.fault.message}`
-      recordGatewayProbe(key, { verdict: 'text', evidence, status: 400, probedAt: new Date().toISOString() })
-      const note = `[openai] ${auth.account.label} refused OpenAI's tool-search deferral form (${outcome.fault.wireMessage ?? outcome.fault.message}) — recorded for this endpoint; this call and every later one ride the client-side text form.`
-      logForDebugging(note, { level: 'warn' })
-      return note
-    }
-  }
-  return undefined
-}
 
 export function reissueAtServedEffort(turn: OpenaiTurn, outcome: AttemptFaultOutcome, attempt: number): boolean {
   const { candidate, profile, modelId, auth, requestedEffort, receiptOf, buildRequest } = turn

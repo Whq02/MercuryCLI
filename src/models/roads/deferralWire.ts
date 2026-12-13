@@ -1,9 +1,9 @@
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { isFirstPartyAnthropicBaseUrl } from '../facts/providers.js'
 import { classifyModelRoute, type CallModelRoute } from './idSpaces.js'
-import { OPENAI_FIRST_PARTY_PROBE_KEY, openaiGatewayProbeKey, readGatewayProbeVerdict } from './deferralProbe.js'
-import { kimiSupportsDynamicToolLoading } from '../facts/pins/kimiPins.js'
+import { readGatewayProbeVerdict } from './deferralProbe.js'
 import { parseGptModelId } from '../facts/pins/gptPins.js'
+import { kimiSupportsDynamicToolLoading } from '../facts/pins/kimiPins.js'
 import { deepseekCurrentModelId } from '../facts/pins/deepseekPins.js'
 import { localAppendsToolDefinitions } from './localPromptProfile.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
@@ -14,7 +14,7 @@ import { thinkingCarryRides } from './anthropic/thinkingPolicy.js'
 export type DeferralWireForm =
   | 'block'
   | 'text'
-  | 'openai-native'
+  | 'text-late'
   | 'text-append'
   | 'openrouter-native'
   | 'gemini-native'
@@ -23,7 +23,7 @@ type DeferralWireCapability = DeferralWireForm | 'gateway-evidence'
 
 const DEFERRAL_WIRE_CAPABILITY: Readonly<Record<CallModelRoute, DeferralWireCapability>> = {
   anthropic: 'gateway-evidence',
-  openai: 'openai-native',
+  openai: 'text',
   zai: 'text',
   moonshot: 'text-append',
   deepseek: 'text-append',
@@ -68,9 +68,6 @@ export interface DeferralWireVerdict {
     | 'gateway-unprobed'
     | 'model-without-dynamic-tools'
     | 'no-route'
-    | 'model-below-native-floor'
-    | 'gateway-probed-native'
-    | 'first-party-refused'
     | 'self-hosted-engine'
 }
 
@@ -106,7 +103,10 @@ export function deferralWireFormFor(model: string, reads: DeferralWireReads = {}
   if (verdict.kind === 'unrecognised') return homeLaneWireForm(reads)
   const capability = DEFERRAL_WIRE_CAPABILITY[verdict.route]
   if (capability === 'gateway-evidence') return homeLaneWireForm(reads)
-  if (capability === 'openai-native') return openaiLaneWireForm(model, reads)
+  if (verdict.route === 'openai') {
+    const gpt = parseGptModelId(model)
+    if (gpt && (gpt.major > 5 || (gpt.major === 5 && gpt.minor >= 4))) return { form: 'text-late', why: 'route-table' }
+  }
   if (verdict.route === 'gemini' && geminiKeyInteractionsRoad(model, reads.env) !== undefined) return { form: 'gemini-native', why: 'first-party-contract' }
   if (capability === 'text-append' && !textAppendAccepted(verdict.route, model, reads)) {
     return { form: 'text', why: 'model-without-dynamic-tools' }
@@ -142,60 +142,17 @@ export function compatEndpointIsSelfHosted(model: string, env?: Record<string, s
   return endpoint !== undefined && (endpoint.hostPodId !== undefined || (endpoint.dialect !== undefined && SELF_HOSTED_DIALECTS.has(endpoint.dialect)))
 }
 
-const OPENAI_NATIVE_DEFERRAL_FLOOR = { major: 5, minor: 4 } as const
-
-const OPENAI_FIRST_PARTY_HOSTS: ReadonlySet<string> = new Set(['api.openai.com', 'chatgpt.com'])
-
-const OPENAI_BASE_ENV_KEYS = ['MERCURY_OPENAI_API_BASE', 'MERCURY_OPENAI_CHATGPT_BASE'] as const
-
-function gptModelCarriesNativeDeferral(model: string): boolean {
-  const identity = parseGptModelId(model)
-  if (identity === undefined) return false
-  if (identity.major !== OPENAI_NATIVE_DEFERRAL_FLOOR.major) return identity.major > OPENAI_NATIVE_DEFERRAL_FLOOR.major
-  return identity.minor >= OPENAI_NATIVE_DEFERRAL_FLOOR.minor
-}
-
-export function openaiGatewayHost(env: Record<string, string | undefined> = hostEnv()): { firstParty: true } | { firstParty: false; host: string | null } {
-  for (const key of OPENAI_BASE_ENV_KEYS) {
-    const baseUrl = flagEnv(key, env)?.trim()
-    if (!baseUrl) continue
-    try {
-      const host = new URL(baseUrl).host
-      if (!OPENAI_FIRST_PARTY_HOSTS.has(host)) return { firstParty: false, host }
-    } catch {
-      return { firstParty: false, host: null }
-    }
-  }
-  return { firstParty: true }
-}
-
-function openaiLaneWireForm(model: string, reads: DeferralWireReads = {}): DeferralWireVerdict {
-  const env = reads.env ?? hostEnv()
-  if (!gptModelCarriesNativeDeferral(model)) return { form: 'text', why: 'model-below-native-floor' }
-  const endpoint = openaiGatewayHost(env)
-  const verdictOf = (key: string): DeferralWireForm | undefined => (reads.probeVerdict ? reads.probeVerdict(key) : readGatewayProbeVerdict(key))
-  if (endpoint.firstParty) {
-    if (verdictOf(OPENAI_FIRST_PARTY_PROBE_KEY) === 'text') return { form: 'text', why: 'first-party-refused' }
-    return { form: 'openai-native', why: 'first-party-contract' }
-  }
-  if (endpoint.host === null) return { form: 'text', why: 'gateway-unprobed' }
-  const verdict = verdictOf(openaiGatewayProbeKey(endpoint.host))
-  if (verdict === 'openai-native') return { form: 'openai-native', why: 'gateway-probed-native' }
-  if (verdict === 'text') return { form: 'text', why: 'gateway-probed-text' }
-  return { form: 'text', why: 'gateway-unprobed' }
-}
-
 export function toolReferenceWireAccepted(reads: DeferralWireReads = {}): boolean {
   return homeLaneWireForm(reads).form === 'block'
 }
 
-const SERVER_SEARCH_FORMS: ReadonlySet<DeferralWireForm> = new Set<DeferralWireForm>(['openai-native', 'openrouter-native', 'gemini-native'])
+const SERVER_SEARCH_FORMS: ReadonlySet<DeferralWireForm> = new Set<DeferralWireForm>(['openrouter-native', 'gemini-native'])
 
 export function deferralSearchIsServerSide(form: DeferralWireForm): boolean {
   return SERVER_SEARCH_FORMS.has(form)
 }
 
-const FOLD_KEEPS_DEFERRED_FORMS: ReadonlySet<DeferralWireForm> = new Set<DeferralWireForm>(['block', 'gemini-native', 'openai-native'])
+const FOLD_KEEPS_DEFERRED_FORMS: ReadonlySet<DeferralWireForm> = new Set<DeferralWireForm>(['block', 'gemini-native'])
 
 export function deferralSurvivesFold(form: DeferralWireForm): boolean {
   return FOLD_KEEPS_DEFERRED_FORMS.has(form)

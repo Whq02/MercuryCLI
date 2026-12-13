@@ -193,14 +193,17 @@ const server = Bun.serve({
       captured.push({ road: currentRoad, tag: currentTag, sessionId: '', path, body, cacheRead: cache.read, cacheWrite: cache.write, readAt: cache.readAt, cacheWrite12h: cache.write12h })
       const id = `resp_${randomUUID()}`
       const isSummary = raw.includes('Produce the summary now.')
-      const isReadTrigger = currentRoad === 'openai-fold' && !isSummary && captured.filter(c => c.road === 'openai-fold').length === 1
-      const events = isReadTrigger
+      const step = currentRoad === 'openai-fold' && !isSummary ? captured.filter(c => c.road === currentRoad).length : 0
+      const call = step === 1
+        ? { type: 'function_call', id: 'fc_context', call_id: 'call_context', name: 'ContextLeft', arguments: '{}' }
+        : step === 2 ? { type: 'function_call', id: 'fc_1', call_id: 'call_read_1', name: 'Read', arguments: '{"file_path":"README.md"}' } : undefined
+      const events = call
         ? [
             { type: 'response.created', response: { id, model: body.model } },
-            { type: 'response.output_item.added', item: { type: 'function_call', id: 'fc_1', call_id: 'call_read_1', name: 'Read', arguments: '' } },
-            { type: 'response.function_call_arguments.delta', item_id: 'fc_1', delta: '{"file_path":"README.md"}' },
-            { type: 'response.output_item.done', item: { type: 'function_call', id: 'fc_1', call_id: 'call_read_1', name: 'Read', arguments: '{"file_path":"README.md"}' } },
-            { type: 'response.completed', response: { id, model: body.model, usage: { input_tokens: 150_000, output_tokens: 12 } } },
+            { type: 'response.output_item.added', item: { ...call, arguments: '' } },
+            { type: 'response.function_call_arguments.delta', item_id: call.id, delta: call.arguments },
+            { type: 'response.output_item.done', item: call },
+            { type: 'response.completed', response: { id, model: body.model, usage: { input_tokens: step === 2 ? 150_000 : cache.input, output_tokens: 12 } } },
           ]
         : [
             { type: 'response.created', response: { id, model: body.model } },
@@ -352,7 +355,6 @@ try {
     const home = join(root, 'openai-key')
     mkdirSync(home, { recursive: true })
     seedFirstRun(home, [project])
-    writeFileSync(join(home, 'tool-deferral-probe.json'), JSON.stringify({ version: 1, hosts: { [`openai:127.0.0.1:${server.port}`]: { verdict: 'openai-native', evidence: 'fixture', status: 200, probedAt: new Date().toISOString() } } }))
     const env = { OPENAI_API_KEY: 'proof-key-openai-not-real', MERCURY_OPENAI_API_BASE: `http://127.0.0.1:${server.port}/v1` }
     const r1 = await runCli('openai-key', 's1', home, 'gpt-6-sol', [], env, 0)
     makeCommit('between-openai')
@@ -459,7 +461,7 @@ try {
     const home = join(root, 'road-switch')
     mkdirSync(home, { recursive: true })
     seedFirstRun(home, [project])
-    writeFileSync(join(home, 'tool-deferral-probe.json'), JSON.stringify({ version: 1, hosts: { [`127.0.0.1:${server.port}`]: { verdict: 'block', evidence: 'fixture', status: 200, probedAt: new Date().toISOString() }, [`openai:127.0.0.1:${server.port}`]: { verdict: 'openai-native', evidence: 'fixture', status: 200, probedAt: new Date().toISOString() } } }))
+    writeFileSync(join(home, 'tool-deferral-probe.json'), JSON.stringify({ version: 1, hosts: { [`127.0.0.1:${server.port}`]: { verdict: 'block', evidence: 'fixture', status: 200, probedAt: new Date().toISOString() } } }))
     const env = {
       ANTHROPIC_API_KEY: 'sk-ant-fixture-not-real-000000000000',
       ANTHROPIC_BASE_URL: `http://127.0.0.1:${server.port}`,
@@ -496,7 +498,7 @@ try {
       node: nodeBinPath(),
       cwd: project,
       home,
-      argv: ['--model', 'gpt-6-sol', '--allowed-tools', 'Read'],
+      argv: ['--model', 'gpt-6-sol', '--allowed-tools', 'ContextLeft', 'Read'],
       env: {
         HOME: root,
         TERM: 'dumb',
@@ -516,14 +518,19 @@ try {
     })
     try {
       await runner.initialize()
-      await runner.prompt('Read README.md and fold.')
+      await runner.prompt('Check the remaining context, then read README.md and fold.')
       const turn1 = (await runner.waitFor('openai fold turn 1', row => row.type === 'outcome' && row.turn === 1, 90_000)) as { status?: string }
       check('openai-fold: turn with compaction completes', turn1.status === 'completed', JSON.stringify(turn1))
     } finally {
       await runner.stop()
     }
     const foldReqs = captured.filter(r => r.road === 'openai-fold' && !JSON.stringify(r.body).includes('Produce the summary now.'))
-    const afterFold = foldReqs.at(-1)
+    const [first, afterCall, afterFold] = foldReqs
+    check('openai-fold: a direct ContextLeft call reuses the prompt prefix written on the first request',
+      foldReqs.length === 3 && first !== undefined && afterCall !== undefined && first.cacheWrite > 0 && afterCall.cacheRead > 0 &&
+      (first.body.tools as { name?: string }[]).some(tool => tool.name === 'ContextLeft') && JSON.stringify(afterCall.body.input).includes('Context:') &&
+      foldReqs.every(r => r.body.prompt_cache_key === first.body.prompt_cache_key && sha(r.body.tools) === sha(first.body.tools) && sha((r.body.input as ResponsesItem[])[0]) === sha((first.body.input as ResponsesItem[])[0])),
+      JSON.stringify(foldReqs.map(r => [r.body.prompt_cache_key, r.cacheRead, r.cacheWrite])))
     const postFold = afterFold?.body
     if (afterFold && postFold) {
       const wire = JSON.stringify(postFold)
@@ -541,7 +548,6 @@ try {
     mkdirSync(home, { recursive: true })
     seedFirstRun(home, [project])
     writeFileSync(join(home, 'settings.json'), JSON.stringify({ routing: { openai: { promptCacheTtl: '12h' } } }))
-    writeFileSync(join(home, 'tool-deferral-probe.json'), JSON.stringify({ version: 1, hosts: { [`openai:127.0.0.1:${server.port}`]: { verdict: 'openai-native', evidence: 'fixture', status: 200, probedAt: new Date().toISOString() } } }))
     const env = { OPENAI_API_KEY: 'proof-key-openai-not-real', MERCURY_OPENAI_API_BASE: `http://127.0.0.1:${server.port}/v1` }
     const r1 = await runCli('openai-key-12h', 's1', home, 'gpt-6-sol', [], env, 0)
     makeCommit('between-openai-12h')

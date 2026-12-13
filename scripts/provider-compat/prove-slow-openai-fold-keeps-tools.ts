@@ -11,8 +11,9 @@ import { removeScratch } from '../lib/removeScratch.ts'
 import { hostRunner } from '../lib/runnerHost.ts'
 
 const CARRIED = 'ContextLeft'
-const WHERE =
-  'on the OpenAI Responses road with hosted tool_search, carryFoldPrefix in src/engine/compaction/cacheEpoch.ts and planToolPayload in src/models/roads/toolEconomy.ts must keep loaded deferred tools deferred in tools, and prepareTurn.ts / responsesBridge.ts must carry them across the fold as a developer additional_tools input item after the leading messages openaiSystemText.ts decides'
+const CONNECT = 'mcp__app__connect'
+const OPEN = 'mcp__app__document_open'
+const WHERE = 'deferralWire.ts selects late-only lookup for OpenAI from GPT-5.4. toolEconomy.ts keeps the initial schemas and appends only a newly admitted tool; cacheEpoch.ts carries them through compaction.'
 
 let failures = 0
 function check(label: string, ok: boolean, detail = ''): void {
@@ -21,8 +22,10 @@ function check(label: string, ok: boolean, detail = ''): void {
 }
 
 type Tool = { type?: string; name?: string; defer_loading?: boolean; description?: string; parameters?: unknown; strict?: boolean }
-type InputItem = { type?: string; role?: string; call_id?: string; output?: unknown; tools?: Tool[]; content?: unknown }
-type Body = { model?: string; tools?: Tool[]; input?: InputItem[] }
+type InputItem = { type?: string; role?: string; name?: string; call_id?: string; output?: unknown; content?: unknown }
+type Body = { model?: string; tools?: Tool[]; input?: InputItem[]; instructions?: string; prompt_cache_key?: string }
+type Mode = 'previously-probed' | 'unprobed' | 'inline' | 'older' | 'late'
+const bytes = (value: unknown): number => Buffer.byteLength(JSON.stringify(value) ?? '')
 
 const hash = (value: unknown): string => createHash('sha256').update(JSON.stringify(value) ?? 'undefined').digest('hex').slice(0, 12)
 const sse = (events: unknown[]): Response =>
@@ -34,7 +37,6 @@ function responseEvents(
   model: string,
   items: Array<
     | { kind: 'text'; text: string }
-    | { kind: 'tool_search'; paths: string[]; loaded: Tool[] }
     | { kind: 'call'; id: string; name: string; args: Record<string, unknown> }
   >,
   inputTokens = 120,
@@ -42,28 +44,7 @@ function responseEvents(
   const responseId = `resp_${randomUUID()}`
   const events: unknown[] = [{ type: 'response.created', response: { id: responseId, model } }]
   for (const item of items) {
-    if (item.kind === 'tool_search') {
-      events.push({
-        type: 'response.output_item.done',
-        item: {
-          type: 'tool_search_call',
-          execution: 'server',
-          call_id: null,
-          status: 'completed',
-          arguments: { paths: item.paths },
-        },
-      })
-      events.push({
-        type: 'response.output_item.done',
-        item: {
-          type: 'tool_search_output',
-          execution: 'server',
-          call_id: null,
-          status: 'completed',
-          tools: item.loaded,
-        },
-      })
-    } else if (item.kind === 'call') {
+    if (item.kind === 'call') {
       const itemId = `fc_${item.id}`
       const serialized = JSON.stringify(item.args)
       events.push({ type: 'response.output_item.added', item: { type: 'function_call', id: itemId, call_id: item.id, name: item.name, arguments: '' } })
@@ -87,26 +68,37 @@ function callOutputOf(body: Body | undefined, callId: string): string | null {
   return null
 }
 
-function additionalToolsOf(body: Body | undefined): Array<{ index: number; item: InputItem }> {
-  const out: Array<{ index: number; item: InputItem }> = []
-  for (const [index, item] of (body?.input ?? []).entries()) {
-    if (item.type === 'additional_tools') out.push({ index, item })
-  }
-  return out
+function listed(body: Body, name: string): boolean {
+  return body.tools?.some(tool => tool.type === 'function' && tool.name === name && tool.parameters !== undefined && tool.defer_loading === undefined) === true
 }
 
-const isDeferredOnWire = (body: Body | undefined, name: string): boolean =>
-  (body?.tools ?? []).some(tool => tool.type === 'function' && tool.name === name && tool.defer_loading === true)
-const isListedFullOnWire = (body: Body | undefined, name: string): boolean =>
-  (body?.tools ?? []).some(tool => tool.type === 'function' && tool.name === name && tool.defer_loading !== true)
-const hasHostedSearch = (body: Body | undefined): boolean =>
-  (body?.tools ?? []).some(tool => tool.type === 'tool_search')
+function checkAdmission(label: string, first: Body, next: Body, name: string): void {
+  const id = `search_${name}`
+  const search = next.input?.find(item => item.type === 'function_call' && item.call_id === id)
+  const output = callOutputOf(next, id)
+  check(`${label}: ToolSearch is callable before ${name} is loaded`, listed(first, 'ToolSearch') && !first.tools?.some(tool => tool.name === name), JSON.stringify(first.tools?.map(tool => tool.name)))
+  check(`${label}: the ToolSearch call replays with its text admission for ${name}`, search?.name === 'ToolSearch' && output?.includes(`Tools admitted to this session:\n- ${name}\n`) === true, String(output))
+  check(`${label}: only the full definition of ${name} is appended`, listed(next, name) && next.tools?.at(-1)?.name === name && JSON.stringify(next.tools.slice(0, -1)) === JSON.stringify(first.tools), JSON.stringify(next.tools?.map(tool => tool.name)))
+  const samePrefix = first.model === 'gpt-5.2'
+    ? !!first.instructions && first.instructions === next.instructions
+    : first.input?.[0]?.role === 'developer' && JSON.stringify(first.input[0]).includes('"prompt_cache_breakpoint":{"mode":"explicit"}') && hash(first.input[0]) === hash(next.input?.[0])
+  check(`${label}: admission changes the cache key but not the leading prompt`, first.prompt_cache_key !== undefined && next.prompt_cache_key !== undefined && first.prompt_cache_key !== next.prompt_cache_key && samePrefix, JSON.stringify([first.prompt_cache_key, next.prompt_cache_key]))
+  console.log(`  ${label} +${name} (UTF-8 bytes): tools ${bytes(first.tools)} -> ${bytes(next.tools)}, input ${bytes(first.input)} -> ${bytes(next.input)}, request ${bytes(first)} -> ${bytes(next)}`)
+}
 
-async function drive(mode: 'openai-native' | 'text', live?: { current: number; maximum?: number; served?: boolean }): Promise<{ main: Body[]; summarySeen: number }> {
-  const MODEL = live ? 'gpt-6.3-astra' : 'gpt-6-sol'
+function checkStable(label: string, rows: Body[]): void {
+  const first = rows[0]
+  check(`${label}: tools and prompt_cache_key are byte-identical on every request`,
+    rows.length > 1 && !!first?.tools?.length && !!first.prompt_cache_key && rows.every(row => JSON.stringify(row.tools) === JSON.stringify(first.tools) && row.prompt_cache_key === first.prompt_cache_key),
+    JSON.stringify(rows.map(row => [hash(row.tools), row.prompt_cache_key])))
+}
+
+async function drive(mode: Mode, live?: { current: number; maximum?: number; served?: boolean }): Promise<{ main: Body[]; summarySeen: number }> {
+  const MODEL = mode === 'older' ? 'gpt-5.2' : live ? 'gpt-6.3-astra' : 'gpt-6-sol'
   const main: Body[] = []
   let summarySeen = 0
   let step = 0
+  let probes = 0
   const server = Bun.serve({
     hostname: '127.0.0.1',
     port: 0,
@@ -118,6 +110,10 @@ async function drive(mode: 'openai-native' | 'text', live?: { current: number; m
       }
       const raw = await request.text()
       const body = JSON.parse(raw) as Body
+      if (body.tools?.some(tool => tool.name === 'deferral_probe')) {
+        probes++
+        return sse(responseEvents(MODEL, [{ kind: 'text', text: 'ok' }]))
+      }
       if (raw.includes(HANDOFF_ASK_MARK)) {
         return Response.json({ error: { message: 'no handoff note in fixture' } }, { status: 400 })
       }
@@ -127,55 +123,38 @@ async function drive(mode: 'openai-native' | 'text', live?: { current: number; m
       }
       main.push(body)
       step += 1
-      if (mode === 'openai-native') {
-        if (step === 1) {
-          const toolDef = (body.tools ?? []).find(tool => tool.type === 'function' && tool.name === CARRIED)
-          return sse(
-            responseEvents(MODEL, [
-              ...(toolDef ? [{ kind: 'tool_search' as const, paths: [CARRIED], loaded: [toolDef] }] : []),
-              { kind: 'call', id: 'call_before_fold', name: CARRIED, args: {} },
-            ]),
-          )
+      const call = (id: string, name: string, args: Record<string, unknown> = {}, tokens?: number) => sse(responseEvents(MODEL, [{ kind: 'call', id, name, args }], tokens))
+      const lookup = (name: string) => call(`search_${name}`, 'ToolSearch', { query: `select:${name}` })
+      if (mode === 'late') {
+        if (step === 1) return call('connect', CONNECT)
+        if (step === 2) return lookup(OPEN)
+        if (step === 3) return call('open', OPEN, { path: 'landscape.png' })
+      } else if (live) {
+        if (mode === 'older') {
+          if (step === 1) return lookup('Skill')
+          if (step === 2) return lookup(CARRIED)
+        } else if (mode !== 'inline') {
+          if (step === 1) return call('context', CARRIED)
+          if (step === 2) return call('note', 'Read', { file_path: 'note.txt' })
         }
-        if (live) return sse(responseEvents(MODEL, step === 2 ? [{ kind: 'call', id: 'measure', name: CARRIED, args: {} }] : [{ kind: 'text', text: 'READ' }]))
-        if (step === 2) {
-          return sse(responseEvents(MODEL, [{ kind: 'call', id: 'call_read_note', name: 'Read', args: { file_path: 'note.txt' } }], 150_000))
-        }
-        if (step === 3) {
-          return sse(responseEvents(MODEL, [{ kind: 'call', id: 'call_after_fold', name: CARRIED, args: {} }]))
-        }
-        if (step === 4) {
-          return sse(responseEvents(MODEL, [{ kind: 'text', text: 'FOLD-ONE-DONE' }]))
-        }
-        return sse(responseEvents(MODEL, [{ kind: 'text', text: 'TURN-TWO-DONE' }]))
+        if (step === (mode === 'inline' ? 1 : 3)) return call('measure', CARRIED)
+      } else {
+        if (step === 1) return call('call_before_fold', CARRIED)
+        if (step === 2) return call('call_read_note', 'Read', { file_path: 'note.txt' }, 150_000)
+        if (step === 3) return call('call_after_fold', CARRIED)
       }
-      if (step === 1) {
-        return sse(responseEvents(MODEL, [{ kind: 'call', id: 'call_search_text', name: 'ToolSearch', args: { query: `select:${CARRIED}` } }]))
-      }
-      if (step === 2) {
-        return sse(responseEvents(MODEL, [{ kind: 'call', id: 'call_before_fold', name: CARRIED, args: {} }]))
-      }
-      if (step === 3) {
-        return sse(responseEvents(MODEL, [{ kind: 'call', id: 'call_read_note', name: 'Read', args: { file_path: 'note.txt' } }], 150_000))
-      }
-      if (step === 4) {
-        return sse(responseEvents(MODEL, [{ kind: 'call', id: 'call_after_fold', name: CARRIED, args: {} }]))
-      }
-      if (step === 5) {
-        return sse(responseEvents(MODEL, [{ kind: 'text', text: 'FOLD-ONE-DONE' }]))
-      }
-      return sse(responseEvents(MODEL, [{ kind: 'text', text: 'TURN-TWO-DONE' }]))
+      return sse(responseEvents(MODEL, [{ kind: 'text', text: 'DONE' }]))
     },
   })
 
-  const root = mkdtempSync(join(tmpdir(), `openai-fold-${mode}-`))
+  const root = mkdtempSync(join(tmpdir(), 'openai-fold-lookup-'))
   const home = join(root, 'home')
   const cwd = join(root, 'work')
   mkdirSync(home, { recursive: true })
   mkdirSync(cwd, { recursive: true })
   seedFirstRun(home, [cwd])
   writeFileSync(join(cwd, 'note.txt'), 'synthetic note for openai fold\n')
-  if (mode === 'openai-native') {
+  if (mode === 'previously-probed') {
     writeFileSync(
       join(home, 'tool-deferral-probe.json'),
       JSON.stringify({
@@ -191,13 +170,16 @@ async function drive(mode: 'openai-native' | 'text', live?: { current: number; m
       }),
     )
   }
-
+  const mcp = join(home, 'app.mcp.json')
+  if (mode === 'late') {
+    writeFileSync(mcp, JSON.stringify({ mcpServers: { app: { command: nodeBinPath(), args: [join(import.meta.dir, '../mcp/_fixture-connect-server.mjs')] } } }))
+  }
   const runner = hostRunner({
     dist: builtDist(),
     node: nodeBinPath(),
     cwd,
     home,
-    argv: ['--model', live?.served ? `${MODEL}[served]` : MODEL, '--allowed-tools', 'ToolSearch', 'Read', CARRIED],
+    argv: ['--model', live?.served ? `${MODEL}[served]` : MODEL, ...(mode === 'late' ? ['--mode', 'sovereign', '--mcp', mcp, '--only-mcp'] : ['--allowed-tools', 'ToolSearch', 'Read', CARRIED])],
     env: {
       HOME: root,
       TERM: 'dumb',
@@ -205,7 +187,9 @@ async function drive(mode: 'openai-native' | 'text', live?: { current: number; m
       MERCURY_DAEMON_DIR: join(root, 'daemon'),
       MERCURY_CREDENTIAL_STORE: 'file',
       MERCURY_LOCAL_PROBE_TARGETS: 'none',
-      ...(live ? { MERCURY_UPDATE_NOTICE: '0', MERCURY_UPDATE_API_BASE_URL: 'http://127.0.0.1:1' } : { MERCURY_DISABLE_NONESSENTIAL_TRAFFIC: '1', MERCURY_AUTOCOMPACT_PCT_OVERRIDE: '7' }),
+      ...(live ? { MERCURY_TOOL_DEFER_PROBE: '1', MERCURY_UPDATE_NOTICE: '0', MERCURY_UPDATE_API_BASE_URL: 'http://127.0.0.1:1' } : { MERCURY_DISABLE_NONESSENTIAL_TRAFFIC: '1', MERCURY_AUTOCOMPACT_PCT_OVERRIDE: '7' }),
+      ...(mode === 'late' ? { MERCURY_DESKTOP_DRIVER: 'none' } : {}),
+      ...(mode === 'inline' ? { MERCURY_TOOL_DEFER: '0' } : {}),
       MERCURY_COMPACT_KEEP_TAIL: '0',
       OPENAI_API_KEY: 'proof-key-openai-not-real',
       MERCURY_OPENAI_API_BASE: `http://127.0.0.1:${server.port}/v1`,
@@ -216,13 +200,16 @@ async function drive(mode: 'openai-native' | 'text', live?: { current: number; m
 
   try {
     await runner.initialize().catch(error => { throw new Error(runner.stderr() || String(error)) })
-    await runner.prompt(`Load ${CARRIED}, call it, read note.txt, then call ${CARRIED} again.`)
+    await runner.prompt(mode === 'late' ? 'Connect to the app and open landscape.png.' : mode === 'older' ? 'Look up Skill and ContextLeft, then check the remaining context.' : 'Check context, read note.txt, and check context again.')
     const turn1 = (await runner.waitFor(`${mode} turn 1 ends`, row => row.type === 'outcome' && row.turn === 1, 90_000)) as { status?: string }
-    if (live) return { main, summarySeen }
-    check(`${mode}: turn 1 (with fold) completes`, turn1.status === 'completed', JSON.stringify(turn1))
-    await runner.prompt('And now?')
-    const turn2 = (await runner.waitFor(`${mode} turn 2 ends`, row => row.type === 'outcome' && row.turn === 2, 90_000)) as { status?: string }
-    check(`${mode}: turn 2 after fold completes`, turn2.status === 'completed', JSON.stringify(turn2))
+    check(`${mode}: turn 1 completes`, turn1.status === 'completed', JSON.stringify(turn1))
+    if (!live) {
+      await runner.prompt('And now?')
+      const turn2 = (await runner.waitFor(`${mode} turn 2 ends`, row => row.type === 'outcome' && row.turn === 2, 90_000)) as { status?: string }
+      check(`${mode}: turn 2 completes`, turn2.status === 'completed', JSON.stringify(turn2))
+    }
+    check(`${mode}: no separate gateway deferral probe`, probes === 0, String(probes))
+    check(`${mode}: no hosted lookup declarations, defer marks or hosted items`, main.length > 0 && main.every(body => body.tools?.every(tool => tool.type !== 'tool_search' && tool.defer_loading === undefined) && body.input?.every(item => !['additional_tools', 'tool_search_call', 'tool_search_output'].includes(item.type ?? ''))), JSON.stringify(main.map(body => body.tools?.map(tool => tool.name ?? tool.type))))
   } finally {
     await runner.stop()
     server.stop(true)
@@ -231,80 +218,62 @@ async function drive(mode: 'openai-native' | 'text', live?: { current: number; m
   return { main, summarySeen }
 }
 
+const full = await drive('inline', { current: 1_050_000 })
+const inline = full.main[0]!
+check('Astra: deferral off sends both tools immediately without ToolSearch and keeps the list fixed', full.main.length === 2 && listed(inline, 'Skill') && listed(inline, CARRIED) && !listed(inline, 'ToolSearch') && hash(inline.tools) === hash(full.main[1]?.tools) && inline.prompt_cache_key === full.main[1]?.prompt_cache_key && callOutputOf(full.main[1], 'measure')?.includes('Context:') === true, JSON.stringify(inline?.tools?.map(tool => tool.name)))
+console.log(`  Astra in full (UTF-8 bytes): tools ${bytes(inline?.tools)}, input ${bytes(inline?.input)}, request ${bytes(inline)}`)
+
+const older = await drive('older', { current: 400_000 })
+check('GPT-5.2: two lookups and a call produce four requests', older.main.length === 4, String(older.main.length))
+if (older.main.length === 4) {
+  checkAdmission('GPT-5.2', older.main[0]!, older.main[1]!, 'Skill')
+  checkAdmission('GPT-5.2', older.main[1]!, older.main[2]!, CARRIED)
+  check('GPT-5.2: the selected tool runs', callOutputOf(older.main[3], 'measure')?.includes('Context:') === true)
+  checkStable('GPT-5.2 after admission', older.main.slice(2))
+}
+
+const late = await drive('late')
+check('Late MCP tool: one connect, one lookup, one open and two answers', late.main.length === 5, String(late.main.length))
+if (late.main.length === 5) {
+  const [first, announced, loaded, called] = late.main as [Body, Body, Body, Body, Body]
+  check('The MCP tool known at start is immediately callable', listed(first, CONNECT) && callOutputOf(announced, 'connect')?.includes('connected') === true)
+  check('Only the new tool is announced after connect', !JSON.stringify(first.input).includes(OPEN) && JSON.stringify(announced.input).includes(OPEN) && !JSON.stringify(announced.input).includes('held out of your tool list'))
+  checkStable('MCP arrival before lookup', [first, announced])
+  checkAdmission('MCP arrival', announced, loaded, OPEN)
+  check('The late tool runs in the same turn', callOutputOf(called, 'open')?.includes('opened landscape.png') === true, String(callOutputOf(called, 'open')))
+  checkStable('MCP tool after lookup and on the next turn', late.main.slice(2))
+}
+
 for (const [live, window, line] of [
   [{ current: 1_050_000 }, 1_050_000, 879_000],
   [{ current: 272_000, maximum: 872_000 }, 872_000, 829_000],
   [{ current: 272_000, maximum: 872_000, served: true }, 272_000, 229_000],
 ] as const) {
-  const { main } = await drive('openai-native', live)
-  const output = callOutputOf(main[2], 'measure') ?? ''
+  const { main } = await drive(live.current === 1_050_000 ? 'previously-probed' : 'unprobed', live)
+  check('Astra: direct calls to ContextLeft, Read, ContextLeft produce four requests', main.length === 4 && callOutputOf(main[1], 'context')?.includes('Context:') === true && callOutputOf(main[2], 'note')?.includes('synthetic note') === true, JSON.stringify(main.map(body => body.input?.at(-1)?.type)))
+  const first = main[0]
+  check('Astra: the initial roster is the full tool set plus ToolSearch for late arrivals', first !== undefined && listed(first, 'ToolSearch') && !JSON.stringify(first.input).includes('Deferred tools: offered') && JSON.stringify(first.tools?.filter(tool => tool.name !== 'ToolSearch')) === JSON.stringify(inline?.tools), JSON.stringify(first?.tools?.map(tool => tool.name)))
+  checkStable('Astra', main)
+  console.log(`  Astra (UTF-8 bytes): tools ${bytes(first?.tools)}, input ${bytes(first?.input)}, request ${bytes(first)}`)
+  const output = callOutputOf(main[3], 'measure') ?? ''
   const count = (n?: string) => Number(n?.replaceAll(',', ''))
   const context = /Context: ([\d,]+) of ([\d,]+)/.exec(output)
   const left = /Left until the fold \(autocompact\): ([\d,]+)/.exec(output)
   check(`Astra: the ${window} window folds at ${line} with room for a reply`, count(context?.[2]) === window && count(context?.[1]) + count(left?.[1]) === line, output)
 }
 
-console.log('\nopenai-native: hosted tool_search across a compaction')
-{
-  const { main, summarySeen } = await drive('openai-native')
-  check('openai-native: compaction ran once and 5 main requests were captured', summarySeen === 1 && main.length === 5, JSON.stringify({ summarySeen, main: main.length }))
-  if (main.length === 5) {
-    const [req1, req2, postFold1, postFold2, turn2] = main as [Body, Body, Body, Body, Body]
-    check('openai-native: before the fold, tools carry hosted tool_search and ContextLeft is deferred', hasHostedSearch(req1) && isDeferredOnWire(req1, CARRIED) && isDeferredOnWire(req2, CARRIED), JSON.stringify({ hosted: hasHostedSearch(req1), deferred1: isDeferredOnWire(req1, CARRIED), deferred2: isDeferredOnWire(req2, CARRIED) }))
-    check('openai-native: across the fold, tools stay byte-for-byte identical with ContextLeft still deferred', hash(postFold1.tools) === hash(req2.tools) && isDeferredOnWire(postFold1, CARRIED), JSON.stringify({ beforeHash: hash(req2.tools), afterHash: hash(postFold1.tools), deferredAfter: isDeferredOnWire(postFold1, CARRIED), fullAfter: isListedFullOnWire(postFold1, CARRIED) }))
-    check(
-      'openai-native: across the fold, the first developer message stays byte-for-byte identical, its prompt_cache_breakpoint with it',
-      postFold1.input?.[0]?.role === 'developer' && JSON.stringify(postFold1.input[0]).includes('"prompt_cache_breakpoint":{"mode":"explicit"}') && hash(postFold1.input[0]) === hash(req2.input?.[0]),
-      JSON.stringify({ role0: postFold1.input?.[0]?.role, before: hash(req2.input?.[0]), after: hash(postFold1.input?.[0]) }),
-    )
-    const added1 = additionalToolsOf(postFold1)
-    const carriedDef = added1[0]?.item.tools?.find(tool => tool.type === 'function' && tool.name === CARRIED)
-    check(
-      'openai-native: first request after the fold carries one developer additional_tools item with ContextLeft immediately callable',
-      added1.length === 1 && added1[0]!.item.role === 'developer' && carriedDef !== undefined && carriedDef.defer_loading !== true && added1[0]!.item.tools?.length === 1,
-      JSON.stringify(added1),
-    )
-    const at = added1[0]?.index ?? -1
-    const leadingAfter = (postFold1.input ?? []).slice(0, Math.max(at, 0))
-    const leadingBefore = (req2.input ?? []).slice(0, Math.max(at, 0))
-    check(
-      'openai-native: the item follows the leading messages, which are byte-for-byte those sent before the fold, and is exactly type, role and tools, with no prompt_cache_breakpoint',
-      at > 0 &&
-        leadingAfter.every(item => item.type === 'message') &&
-        hash(leadingAfter) === hash(leadingBefore) &&
-        Object.keys(added1[0]?.item ?? {}).sort().join(',') === 'role,tools,type',
-      JSON.stringify({ at, before: hash(leadingBefore), after: hash(leadingAfter), keys: Object.keys(added1[0]?.item ?? {}) }),
-    )
-    const afterCallResult = callOutputOf(postFold2, 'call_after_fold')
-    check('openai-native: ContextLeft called after the fold runs without error', afterCallResult !== null && !afterCallResult.includes('is_error'), String(afterCallResult))
-    const added2 = additionalToolsOf(postFold2)
-    const added3 = additionalToolsOf(turn2)
-    check(
-      'openai-native: tools and additional_tools stay at the same position and bytes across later post-fold turns',
-      hash(postFold2.tools) === hash(postFold1.tools) &&
-        hash(turn2.tools) === hash(postFold1.tools) &&
-        added2.length === 1 &&
-        added3.length === 1 &&
-        added2[0]!.index === added1[0]?.index &&
-        added3[0]!.index === added1[0]?.index &&
-        hash(added2[0]!.item) === hash(added1[0]?.item) &&
-        hash(added3[0]!.item) === hash(added1[0]?.item),
-      JSON.stringify({ idx: [added1[0]?.index, added2[0]?.index, added3[0]?.index], hashes: [hash(added1[0]?.item), hash(added2[0]?.item), hash(added3[0]?.item)] }),
-    )
-  }
-}
-
-console.log('\ntext form: unprobed OpenAI gateway across a compaction')
-{
-  const { main, summarySeen } = await drive('text')
-  check('text: compaction ran once and 6 main requests were captured', summarySeen === 1 && main.length === 6, JSON.stringify({ summarySeen, main: main.length }))
-  if (main.length === 6) {
-    const postFold1 = main[3]!
-    const postFold2 = main[4]!
-    check('text: first request after the fold lists ContextLeft in full with no hosted tool_search and no additional_tools item', !hasHostedSearch(postFold1) && isListedFullOnWire(postFold1, CARRIED) && additionalToolsOf(postFold1).length === 0, JSON.stringify({ hosted: hasHostedSearch(postFold1), listed: isListedFullOnWire(postFold1, CARRIED), added: additionalToolsOf(postFold1).length }))
-    const afterCallResult = callOutputOf(postFold2, 'call_after_fold')
-    check('text: ContextLeft called after the fold runs without error', afterCallResult !== null && !afterCallResult.includes('is_error'), String(afterCallResult))
-  }
+for (const mode of ['previously-probed', 'unprobed'] as const) {
+  console.log(`\nOpenAI: ${mode} gateway across a compaction`)
+  const { main, summarySeen } = await drive(mode)
+  check(`${mode}: compaction ran once and five direct requests were captured`, summarySeen === 1 && main.length === 5, JSON.stringify({ summarySeen, main: main.length }))
+  if (main.length !== 5) continue
+  const [first, beforeFold, postFold, afterCall] = main as [Body, Body, Body, Body, Body]
+  check(`${mode}: ContextLeft and Skill are in full at the start`, listed(first, CARRIED) && listed(first, 'Skill'))
+  check(`${mode}: ${CARRIED} runs before and after the fold`, callOutputOf(beforeFold, 'call_before_fold')?.includes('Context:') === true && callOutputOf(afterCall, 'call_after_fold')?.includes('Context:') === true, String(callOutputOf(afterCall, 'call_after_fold')))
+  check(`${mode}: the first request after the fold lists ${CARRIED} in full`, listed(postFold, CARRIED), JSON.stringify(postFold.tools?.map(tool => tool.name)))
+  const leading = (body: Body) => body.input?.filter(item => item.role === 'developer')
+  check(`${mode}: the leading developer messages and breakpoint stay byte-identical across the fold`, beforeFold.input?.[0]?.role === 'developer' && postFold.input?.[0]?.role === 'developer' && JSON.stringify(postFold.input[0]).includes('"prompt_cache_breakpoint":{"mode":"explicit"}') && hash(leading(beforeFold)) === hash(leading(postFold)), JSON.stringify([hash(leading(beforeFold)), hash(leading(postFold))]))
+  checkStable(`${mode} before and after compaction and on the following turn`, main)
 }
 
 console.log(`\nprove-slow-openai-fold-keeps-tools: ${failures} failed`)

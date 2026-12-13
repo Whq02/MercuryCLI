@@ -277,7 +277,7 @@ export async function* streamOpenaiResponsesOverSocket(options: OpenaiSocketOpti
     attempt: options.firstByte?.attempt ?? 1,
   }
 
-  const fold = new ResponsesStreamFold()
+  const fold = new ResponsesStreamFold('openai')
   let framesSeen = 0
   let outputStarted = false
   let chainedFromCache = false

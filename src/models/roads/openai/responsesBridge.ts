@@ -9,9 +9,6 @@ import type {
   OpenaiInputItem,
   OpenaiMessageItem,
   OpenaiPromptCacheBreakpoint,
-  OpenaiToolSearchCallItem,
-  OpenaiToolSearchOutputItem,
-  OpenaiToolSearchTool,
   OpenaiWebSearchTool,
 } from './openaiWire.js'
 import type { OpenaiResponsesRequest } from './openaiWire.js'
@@ -81,9 +78,6 @@ function decodeReplayItem(raw: unknown): OpenaiInputItem | undefined {
     const phase = o.phase === 'commentary' || o.phase === 'final_answer' ? o.phase : undefined
     return { type: 'message', role: 'assistant', content, ...(phase ? { phase } : {}) }
   }
-  if (o.type === 'tool_search_call' || o.type === 'tool_search_output') {
-    return { ...o, type: o.type } as OpenaiToolSearchCallItem | OpenaiToolSearchOutputItem
-  }
   return undefined
 }
 
@@ -106,7 +100,7 @@ export function decodeOpenaiTurnRecord(raw: unknown): OpenaiTurnRecord | undefin
 
 const nonStrictToolsLogged = new Set<string>()
 
-function mapToolsToOpenai(tools: readonly ApiShapedTool[], deferred?: ReadonlySet<string>): OpenaiFunctionTool[] {
+function mapToolsToOpenai(tools: readonly ApiShapedTool[]): OpenaiFunctionTool[] {
   return tools.map(t => {
     const form = toOpenaiStrictToolSchema(t.input_schema)
     if (!form.strict) {
@@ -122,28 +116,8 @@ function mapToolsToOpenai(tools: readonly ApiShapedTool[], deferred?: ReadonlySe
       ...(t.description ? { description: t.description } : {}),
       parameters: form.strict ? form.schema : t.input_schema,
       strict: form.strict,
-      ...(deferred?.has(t.name) ? { defer_loading: true } : {}),
     }
   })
-}
-
-const OPENAI_TOOL_SEARCH_TOOL: OpenaiToolSearchTool = { type: 'tool_search' }
-
-export function loadedToolNamesOf(items: readonly OpenaiInputItem[]): string[] {
-  const names: string[] = []
-  const walk = (tools: unknown): void => {
-    if (!Array.isArray(tools)) return
-    for (const raw of tools) {
-      const tool = asRecord(raw)
-      if (tool === undefined) continue
-      if (tool.type === 'namespace') walk(tool.tools)
-      else if (typeof tool.name === 'string') names.push(tool.name)
-    }
-  }
-  for (const item of items) {
-    if (item.type === 'tool_search_output') walk(item.tools)
-  }
-  return names
 }
 
 export interface BridgeMessage {
@@ -355,9 +329,6 @@ interface BuildOpenaiRequestInput {
   pdfSupported?: boolean
   outputFormat?: JsonOutputFormat
   nativeWebSearch?: NativeWebSearchRequest & { nativeKey: boolean }
-  deferredToolNames?: ReadonlySet<string>
-  toolSearch?: boolean
-  carriedTools?: readonly ApiShapedTool[]
   maxOutputTokens?: number
   maxBuiltInToolCalls?: number
   toolChoice?: OpenaiResponsesRequest['tool_choice']
@@ -405,19 +376,13 @@ export function responsesPrefix(i: Pick<BuildOpenaiRequestInput, 'developer' | '
 export function buildOpenaiResponsesRequest(
   i: BuildOpenaiRequestInput,
 ): OpenaiResponsesRequest {
-  const functionTools = i.tools && i.tools.length > 0 ? mapToolsToOpenai(i.tools, i.deferredToolNames) : []
-  const hostedTools = i.nativeWebSearch ? [webSearchToolFor(i.nativeWebSearch)] : []
-  const searchTools = i.toolSearch ? [OPENAI_TOOL_SEARCH_TOOL] : []
-  const composed = [...functionTools, ...hostedTools, ...searchTools]
-  const tools = composed.length > 0 ? composed : undefined
+  const tools: Array<OpenaiFunctionTool | OpenaiWebSearchTool> = mapToolsToOpenai(i.tools ?? [])
+  if (i.nativeWebSearch) tools.push(webSearchToolFor(i.nativeWebSearch))
   const turns = mapMessagesToOpenaiInput(i.messages, {
     imagesSupported: i.imagesSupported !== false,
     pdfSupported: i.pdfSupported === true,
   })
   const leading = responsesPrefix(i)
-  if (i.carriedTools && i.carriedTools.length > 0) {
-    leading.push({ type: 'additional_tools', role: 'developer', tools: mapToolsToOpenai(i.carriedTools) })
-  }
   const input: OpenaiInputItem[] = leading.length > 0 ? [...leading, ...turns] : turns
   return {
     model: i.model,
@@ -425,7 +390,7 @@ export function buildOpenaiResponsesRequest(
       ? { instructions: wellFormed(i.instructions) }
       : {}),
     input,
-    ...(tools ? { tools, tool_choice: i.toolChoice ?? ('auto' as const), parallel_tool_calls: true } : {}),
+    ...(tools.length > 0 ? { tools, tool_choice: i.toolChoice ?? ('auto' as const), parallel_tool_calls: true } : {}),
     reasoning: {
       ...(i.reasoningEffort ? { effort: i.reasoningEffort } : {}),
       summary: 'auto' as const,
