@@ -154,6 +154,14 @@ export class TaskRoster {
     return ll?.claimedSession ?? ll?.spec.sessionPin?.sessionId
   }
 
+  holdsSession(id: string): boolean {
+    for (const [short, handle] of this.handles) {
+      if (handle.entry.outcome || handle.entry.state === 'retiring' || handle.child?.exitCode !== null || handle.child.signalCode !== null) continue
+      if (this.sessionOfRunner(short) === id) return true
+    }
+    return false
+  }
+
   list(): WireRosterEntry[] {
     return Array.from(this.handles.values()).map(h => wireEntry(h, this.retargetPart))
   }

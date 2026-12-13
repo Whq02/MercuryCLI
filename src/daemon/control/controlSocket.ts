@@ -500,13 +500,14 @@ function speakProtoGap(req: DaemonRpcRequest, reply: DaemonReply): DaemonReply {
   return { ...reply, error: olderDaemonRefusalLine(verb, needs, negotiated), refusal: 'daemon-older' }
 }
 
-export async function confirmsDaemonHost(dir: string, path: string, host: PeerProcess, state: DaemonState): Promise<boolean> {
+export async function confirmsDaemonHost(dir: string, path: string, host: PeerProcess, state: DaemonState, predecessor: number | null): Promise<boolean> {
   const plane = controlPathIn(dir, platform())
   if (state.pid !== host.pid || state.controlSock !== plane || path !== daemonSockPath(host.pid, plane)) return false
   const op = SESSION_VERBS.hello.daemon.op
   const reply = await rpcOnce({ op, proto: MERCURY_DAEMON_PROTO }, 2000, { path, host, probe: true })
   return reply.ok === true && reply.op === op && reply.ready === true && reply.proto === state.proto && reply.proto >= SESSION_VERBS.phoneDoorStandby.daemon.bornAt &&
-    reply.pid === host.pid && reply.startedAt === state.startedAt && reply.buildTree === state.buildTree && reply.version === state.version
+    reply.pid === host.pid && reply.startedAt === state.startedAt && reply.buildTree === state.buildTree && reply.version === state.version &&
+    (predecessor === null || (Array.isArray(reply.predecessorPids) && reply.predecessorPids.includes(predecessor)))
 }
 
 function daemonServes(timeoutMs: number, path: string | undefined): Promise<{ serves: boolean; working: number | null }> {

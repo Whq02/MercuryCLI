@@ -4,6 +4,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { mkdirSync, mkdtempSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { handoverState } from '../../src/daemon/control/handover.ts'
 import { noteProofSkip } from '../lib/captureDriver.ts'
 import { GATE_HINT, NODE, SESSION, ask, askFromChild, askFromUnder, frameOf, passedTheGate, startGateDaemon, stopGateDaemon, type GateDaemon, type Reply } from '../lib/controlGateDaemon.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
@@ -27,6 +28,15 @@ const refusedAsInside = (reply: Reply): boolean => reply.ok === false && reply.c
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'control-gate-')))
 let plain: GateDaemon | undefined
 try {
+  const old = { runnerId: 'earlier-runner', sessionId: SESSION, pid: process.pid }
+  let active: string | null = null
+  const route = handoverState(process.pid, (_, session) => active === session, () => [old], [{ pid: process.pid, proto: 22, runners: [old.runnerId] }])
+  const target = { targetSessionId: SESSION }
+  const earlier = route.gatedHostOf(target)
+  active = SESSION
+  check('a live chat here takes precedence over a stale handover record with another runner id',
+    earlier === process.pid && route.gatedHostOf(target) === null && route.socketFor(target) === null && route.runnerOfSession(SESSION) === undefined)
+
   plain = await startGateDaemon(join(scratch, 'plain'))
   mkdirSync(join(plain.home, 'sessions'), { recursive: true, mode: 0o700 })
   writeFileSync(join(plain.home, 'sessions', `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: SESSION, cwd: plain.cwd, startedAt: Date.now(), kind: 'interactive' }), { mode: 0o600 })

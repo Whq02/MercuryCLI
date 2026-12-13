@@ -1,11 +1,12 @@
 #!/usr/bin/env bun
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { constants, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, symlinkSync, writeFileSync } from 'node:fs'
+import { closeSync, constants, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import net from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { predecessorSockPath } from '../../src/daemon/control/controlSocket.ts'
 import { nodeForBuild } from '../../src/daemon/control/daemonBuild.ts'
 import { chatNameOf } from '../../src/daemon/phone-door/seam.ts'
 import type { Chat, Directory } from '../../src/daemon/phone-door/wire/directory.ts'
@@ -13,7 +14,7 @@ import type { MachineFrame } from '../../src/daemon/phone-door/wire/frames.ts'
 import { PAIRING_PATH } from '../../src/daemon/phone-door/wire/pairing.ts'
 import { wordsOf } from '../../src/daemon/phone-door/wire/session.ts'
 import { captureDriverOrExit } from '../lib/captureDriver.ts'
-import { ask, DIST, NODE, startGateDaemon, stopGateDaemon, type GateDaemon } from '../lib/controlGateDaemon.ts'
+import { ask, askFromChild, DIST, NODE, startGateDaemon, stopGateDaemon, type GateDaemon } from '../lib/controlGateDaemon.ts'
 import { alive, chatsOf, doorPhone, type DoorPhone, freePort, hangUpEveryPhone, listens, writePhoneApp } from '../lib/doorPhone.ts'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
 import { startFixtureApi, type ScriptedTurn } from '../lib/fixtureApi.ts'
@@ -24,7 +25,7 @@ import { untilAsync } from '../lib/untilAsync.ts'
 import { personEnv } from '../lib/windowDrive.ts'
 
 const HINT =
-  'the phone’s door on every system Mercury runs on: the daemon keeps it in src/daemon/run/phoneDoor.ts; each connection is judged by src/daemon/phone-door/fence.ts over the process otherEnd.ts names (lsof on macOS, /proc on Linux, tcpPeer of the native pack on Windows); pairing and the Tailscale road are src/daemon/phone-door/away; a chat’s acts and receipts are src/daemon/phone-door/chat/acts.ts; the family’s one door passes between daemons through the record in <first home>/phone-door; another profile’s daemon takes what the keeper passes on for the phone in src/daemon/control/controlGate.ts only when src/daemon/phone-door/keeperDispatch.ts verifiedKeeper names the keeper, which src/platform/processes/operatorCaller.ts finds inside the window that started it (its process job on Windows)'
+  'the phone’s door on every system Mercury runs on: the daemon keeps it in src/daemon/run/phoneDoor.ts; each connection is judged by src/daemon/phone-door/fence.ts over the process otherEnd.ts names (lsof on macOS, /proc on Linux, tcpPeer of the native pack on Windows); pairing and the Tailscale road are src/daemon/phone-door/away; a chat’s acts and receipts are src/daemon/phone-door/chat/acts.ts; the family’s one door passes between daemons through the record in <first home>/phone-door; another profile’s daemon takes what the keeper passes on for the phone in src/daemon/control/controlGate.ts only when src/daemon/phone-door/keeperDispatch.ts verifiedKeeper names the keeper, which src/platform/processes/operatorCaller.ts finds inside the window that started it (its process job on Windows); after a handover, a chat an earlier daemon of the keeper’s own home still holds is the one src/daemon/control/handover.ts names that daemon the host of, and that daemon takes the phone’s line in src/daemon/control/controlGate.ts'
 const PROTO = 22
 const WAIT_MS = 30_000
 const NOWHERE = 'http://127.0.0.1:1'
@@ -47,6 +48,14 @@ const ANSWER_BEGUN_ONCE_BACK = 'ANSWER-FOR-THE-CHAT-BEGUN-ONCE-BACK'
 const ASKS_TO_WRITE = 'A line that asks to write a file the phone refuses.'
 const NOT_WRITTEN = 'NOT-WRITTEN-AS-THE-PHONE-SAID'
 const CHECK_CHILD = 'Check a command running in the window’s session.'
+const AT_WORK = 'A line that keeps a chat of the keeper’s daemon at work across its handover.'
+const WORK_RELEASED = 'THE-WORK-ACROSS-THE-HANDOVER-IS-RELEASED'
+const ANSWER_AT_WORK = 'ANSWER-ONCE-THE-WORK-IS-RELEASED'
+const TO_THE_HELD = 'A line said through the successor into the chat the earlier daemon holds.'
+const ANSWER_HELD = 'ANSWER-FROM-THE-CHAT-THE-EARLIER-DAEMON-HOLDS'
+const TO_THE_SIBLING = 'A line said through the successor into the first profile.'
+const ANSWER_SIBLING = 'ANSWER-FROM-THE-FIRST-PROFILE-THROUGH-THE-SUCCESSOR'
+const NOT_THE_KEEPER = 'A line sent to the earlier daemon by a process that is not the door’s keeper.'
 const PHONE_COMMAND = pathToFileURL(join(import.meta.dir, '..', '..', 'src', 'commands', 'phone', 'phone.tsx')).href
 
 type Kept = { on?: boolean; port?: number | null; host?: { home: string; pid: number } | null }
@@ -104,10 +113,12 @@ const knocker = join(scratch, 'knock.cjs')
 const knocked = join(scratch, 'knocked.json')
 const checkedChild = join(scratch, 'inside.json')
 const refusedFile = join(scratch, 'refused-by-the-phone.txt')
+const atWork = join(scratch, 'at-work.cjs')
 const tailscale = standInTailscale(scratch)
 const serveHost = new URL(tailscale.address).host
 const daemons = new Map<number, GateDaemon>()
 const strangers: net.Server[] = []
+const inFlight: net.Socket[] = []
 const holders: WindowHolder[] = []
 const started = Date.now()
 
@@ -201,6 +212,13 @@ try {
   strangers.push(observe)
   await new Promise<void>(ready => observe.listen(0, '127.0.0.1', () => ready()))
   const observedPort = (observe.address() as net.AddressInfo).port
+  const work = net.createServer(socket => {
+    socket.on('error', () => undefined)
+    inFlight.push(socket)
+  })
+  strangers.push(work)
+  await new Promise<void>(ready => work.listen(0, '127.0.0.1', () => ready()))
+  writeFileSync(atWork, `require('node:net').connect(${(work.address() as net.AddressInfo).port}, '127.0.0.1').once('close', () => console.log(${j(WORK_RELEASED)})).on('error', () => undefined)\n`)
   port = await freePort()
   writePhoneApp(app)
   writeFileSync(
@@ -235,6 +253,10 @@ const read = options => new Promise(done => {
   writeFileSync(join(first, 'profiles.json'), j({ profiles: [{ id: 2 }] }))
   const fixture = await startFixtureApi(
     [
+      { kind: 'tool_use', name: 'Bash', input: { command: [NODE, atWork].map(word => `'${slashed(word)}'`).join(' '), description: 'keep working across the handover', timeout: 120_000 }, whenSaid: AT_WORK },
+      { kind: 'text', text: ANSWER_HELD, whenSaid: TO_THE_HELD },
+      { kind: 'text', text: ANSWER_AT_WORK, whenBody: WORK_RELEASED },
+      { kind: 'text', text: ANSWER_SIBLING, whenSaid: TO_THE_SIBLING },
       { kind: 'text', text: 'ok', whenSaid: SAY_OK },
       { kind: 'tool_use', name: 'Bash', input: { command: knocks(knocked), description: 'knock', timeout: 60_000 }, whenSaid: KNOCK },
       { kind: 'text', text: 'done', whenBody: 'KNOCKED' },
@@ -527,7 +549,7 @@ const read = options => new Promise(done => {
     const controlKey = randomUUID()
     void holdersOfOtherEnd(observedPort, socket.remotePort ?? 0).then(async found => {
       if (!('holders' in found) || found.holders.length !== 1) return
-      const gate = { startedAt: Date.now(), controlKey, runnerOf: () => undefined, serviceOf: () => undefined, gatedHostOf: () => null }
+      const gate = { startedAt: Date.now(), controlKey, runnerOf: () => undefined, serviceOf: () => undefined, gatedHostOf: () => null, holdsSession: () => false }
       const act = { proto: PROTO, auth: controlKey, op: 'sessionDispatch', by: 'operator:phone:pocket-phone', workspaceDir: '', targetSessionId: sessionOne, clientMessageId: randomUUID(), prompt: CHECK_CHILD, sentAt: new Date().toISOString() }
       const verdict = await gateControlRequest(gate, found.holders[0]!, act.op, act)
       if (!verdict.admit && verdict.code === 'EOPERATOR' && verdict.error.includes('cannot be the operator')) refusedPid = found.holders[0]!.pid
@@ -541,6 +563,68 @@ const read = options => new Promise(done => {
     result?.list.status === 403 && result.list.body.includes('acts for the operator') && result.socket.status === 403 && refusedPid === result.pid && alive(keeperWindow.pid),
     j({ child, result, refusedPid }),
   )
+  if (update && windowSession !== undefined) {
+    console.log('§7c the keeper’s daemon hands over to the deployed build while the window’s chat is at work: the successor keeps the door, and the phone reaches that chat and profile 1 through it')
+    await stop(1)
+    const atWorkLine = await line(2, AT_WORK, windowSession)
+    const atWorkNow = atWorkLine.ok === true && (await untilAsync(() => inFlight.length === 1, WAIT_MS, 25))
+    const earlier = pidOf(2)
+    const earlierKey = daemons.get(2)!.key
+    const plane = attached(2).sock
+    const windowOfTheSuccessor = join(homeOf(2), 'sessions', `${process.pid}.json`)
+    const successorLog = join(rootOf(2), 'successor.log')
+    let servedThere = false
+    if (atWorkNow) {
+      mkdirSync(dirname(windowOfTheSuccessor), { recursive: true })
+      writeFileSync(windowOfTheSuccessor, j({ pid: process.pid, sessionId: randomUUID(), cwd: workOf(2), startedAt: Date.now(), kind: 'interactive' }), { mode: 0o600 })
+      const log = openSync(successorLog, 'a')
+      const successor = spawn(update.next.node, [update.bundle, 'daemon', 'run', workOf(2)], { cwd: workOf(2), env: { ...windowEnv(), MERCURY_DAEMON_HANDOVER_FROM: String(earlier), MERCURY_DAEMON_OWNER_PID: String(keeperWindow.pid) }, stdio: ['ignore', log, log], detached: true })
+      closeSync(log)
+      successor.unref()
+      const tookOver = await untilAsync(() => pidOf(2) === successor.pid && kept()?.host?.pid === successor.pid, WAIT_MS, 25)
+      daemons.set(2, attached(2))
+      servedThere = tookOver && (await untilAsync(async () => (await door(2, 'state')).door?.state === 'open', WAIT_MS, 50))
+    }
+    check(
+      'with the window’s chat of profile 2 at work on the keeper’s daemon, a successor of the deployed build that a window of that home starts takes the plane and opens the door, while the earlier daemon lives on with that chat still at work',
+      atWorkNow && servedThere && (await listens(port)) && alive(earlier) && holdersOf(ANSWER_AT_WORK).length === 0,
+      j({ atWorkLine, inFlight: inFlight.length, plane: readOr(join(homeOf(2), 'daemon', 'daemon.json'), {}), kept: kept(), earlierAlive: alive(earlier), log: existsSync(successorLog) ? readFileSync(successorLog, 'utf8').slice(-600) : null }),
+    )
+    if (servedThere) {
+      await start(1, counting, update.next.node, update.next.script)
+      const through = pocket('life-4')
+      const heldChat = await chatIn(through, 2, windowSession)
+      if (heldChat !== undefined) through.say({ kind: 'watch', chat: heldChat.id, after: 0 })
+      for (const socket of inFlight) socket.end()
+      const workDone = await untilAsync(() => j(holdersOf(ANSWER_AT_WORK)) === j([`2:${windowSession}`]), WAIT_MS, 25)
+      const toTheHeld = heldChat !== undefined && workDone ? await timed(through, { kind: 'say', op: `say-${randomUUID()}`, chat: heldChat.id, prompt: promptOf(TO_THE_HELD) }) : undefined
+      const heardHeld = toTheHeld?.receipt?.to === 'say' && toTheHeld.receipt.result.accepted && (await told(through, ANSWER_HELD)) !== undefined
+      const siblingChat = directoryOf(through) === undefined ? undefined : await chatIn(through, 1, sessionOne)
+      if (siblingChat !== undefined) through.say({ kind: 'watch', chat: siblingChat.id, after: 0 })
+      const toTheSibling = siblingChat === undefined ? undefined : await timed(through, { kind: 'say', op: `say-${randomUUID()}`, chat: siblingChat.id, prompt: promptOf(TO_THE_SIBLING) })
+      const heardSibling = toTheSibling?.receipt?.to === 'say' && toTheSibling.receipt.result.accepted && (await told(through, ANSWER_SIBLING)) !== undefined
+      const answersHeld = through.entries().filter(frame => frame.chat === heldChat?.id && frame.entry.is === 'row' && frame.entry.row.type === 'text' && frame.entry.row.text.includes(ANSWER_HELD)).length
+      check(
+        `once the window’s chat ends its work on the earlier daemon, a line the phone says into it through the successor is accepted ${toTheHeld?.ms ?? 'with no receipt'} ms after it was sent, taken once and only in that chat’s transcript, and answered once`,
+        workDone && heardHeld && promptsOf(through, TO_THE_HELD) === 1 && answersHeld === 1 && j(holdersOf(TO_THE_HELD)) === j([`2:${windowSession}`]),
+        j({ heldChat: heldChat?.id ?? null, workDone, toTheHeld, heardHeld, prompts: promptsOf(through, TO_THE_HELD), answers: answersHeld, holders: holdersOf(TO_THE_HELD), earlierAlive: alive(earlier) }),
+      )
+      check(
+        `a line the phone says through the successor into profile 1’s chat is accepted ${toTheSibling?.ms ?? 'with no receipt'} ms after it was sent, taken once and only there, and answered`,
+        heardSibling && promptsOf(through, TO_THE_SIBLING) === 1 && j(holdersOf(TO_THE_SIBLING)) === j([`1:${sessionOne}`]),
+        j({ siblingChat: siblingChat?.id ?? null, toTheSibling, heardSibling, holders: holdersOf(TO_THE_SIBLING) }),
+      )
+      const [notTheKeeper] = askFromChild(predecessorSockPath(earlier, plane), [{ proto: PROTO, auth: earlierKey, op: 'sessionDispatch', by: 'operator:phone:pocket-phone', workspaceDir: '', targetSessionId: windowSession, clientMessageId: randomUUID(), prompt: NOT_THE_KEEPER, sentAt: new Date().toISOString() }])
+      check(
+        'a process under that window that is not the door’s keeper sends the phone’s line for the held chat straight to the earlier daemon, is refused as one that cannot be the operator, and the line reaches no chat',
+        notTheKeeper?.code === 'EOPERATOR' && (notTheKeeper.error ?? '').includes('cannot be the operator') && holdersOf(NOT_THE_KEEPER).length === 0,
+        j({ notTheKeeper, holders: holdersOf(NOT_THE_KEEPER) }),
+      )
+    }
+    for (const socket of inFlight) socket.end()
+    if (existsSync(windowOfTheSuccessor)) unlinkSync(windowOfTheSuccessor)
+    if (pidOf(2) !== earlier) await ask(predecessorSockPath(earlier, plane), { op: 'shutdown', proto: PROTO, auth: earlierKey })
+  }
   await stop(1)
 
   console.log('§8 the door is turned off')
@@ -569,6 +653,7 @@ const read = options => new Promise(done => {
 } finally {
   hangUpEveryPhone()
   for (const stranger of strangers) stranger.close()
+  for (const socket of inFlight) socket.destroy()
   for (const made of daemons.values()) await stopGateDaemon(made).catch(() => undefined)
   for (const holder of holders) holder.end()
   removeScratch(scratch)

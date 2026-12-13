@@ -2,13 +2,14 @@ import { readFileSync, realpathSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod/v4'
+import { getMercuryHome } from '../../platform/environment/envUtils.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
 import { processArgv, type PeerProcess } from '../../platform/processes/operatorCaller.js'
 import { peerRoad, processArguments, processHome } from '../../platform/processes/peerProcess.js'
 import { runningBuildTree } from '../../platform/product/artifactIdentity.js'
 import { isListedSibling } from '../../platform/profiles/profiles.js'
-import { confirmsDaemonHost, daemonDir, type DaemonState } from '../control/controlSocket.js'
+import { confirmsDaemonHost, currentVersion, daemonDir, type DaemonState } from '../control/controlSocket.js'
 import { invokedScriptPath, selfScriptPath } from '../control/daemonBuild.js'
 import { SESSION_VERBS } from '../runner-wire/sessionVerbs.js'
 import { answerFor } from './chat/answers.js'
@@ -80,7 +81,7 @@ function currentDaemon(dir: string, pid: number): Serving | null {
     typeof state.buildTree === 'string' && state.buildTree !== '' && typeof state.script === 'string' && isAbsolute(state.script) ? state : null
 }
 
-async function sameInstallation(local: Serving, keeper: Serving, argv: readonly string[]): Promise<boolean> {
+async function sameInstallation(local: Pick<Serving, 'buildTree' | 'version'>, keeper: Serving, argv: readonly string[]): Promise<boolean> {
   if (argv[2] !== 'daemon' || argv[3] !== 'run' || !argv[0] || !argv[1] || !isAbsolute(argv[0]) || !isAbsolute(argv[1])) return false
   const node = realpathSync(argv[0])
   const script = realpathSync(keeper.script)
@@ -109,7 +110,7 @@ const pipeArguments = pipeKeeperArguments(processArgv)
 
 export type KeeperEpoch = { readonly id: string; readonly releases: number; readonly pid: number }
 
-export async function verifiedKeeper(peer: PeerProcess, raw: Record<string, unknown>, startedAt: number): Promise<KeeperEpoch | null> {
+export async function verifiedKeeper(peer: PeerProcess, raw: Record<string, unknown>, startedAt: number, holdsSession: (id: string) => boolean): Promise<KeeperEpoch | null> {
   const road = peerRoad()
   if (road === 'none') return null
   const act = phoneAction().safeParse(raw)
@@ -118,18 +119,27 @@ export async function verifiedKeeper(peer: PeerProcess, raw: Record<string, unkn
     const door = readDoorRecord(familyDoorFolder())
     if (!door?.on || !isInstant(door.agreedAt) || door.host?.pid !== peer.pid) return null
     const { home, sock } = door.host
-    if (!isListedSibling(home) || (road === 'kernel' && processHome(peer.pid) !== home)) return null
-    const local = currentDaemon(daemonDir(), process.pid)
-    if (!local || local.startedAt !== startedAt || local.buildTree !== runningBuildTree() || local.script !== invokedScriptPath()) return null
+    const successor = home === getMercuryHome()
+    if (!successor && !isListedSibling(home)) return null
+    if (road === 'kernel' && processHome(peer.pid) !== home) return null
     const dir = join(home, 'daemon')
     const keeper = currentDaemon(dir, peer.pid)
     if (!keeper) return null
+    const session = 'targetSessionId' in act.data ? act.data.targetSessionId : 'sessionId' in act.data ? act.data.sessionId : undefined
+    const buildTree = runningBuildTree()
+    if (!buildTree) return null
+    const local = successor ? null : currentDaemon(daemonDir(), process.pid)
+    const stillServing = () => successor
+      ? road === 'kernel' && dir === daemonDir() && keeper.startedAt > startedAt && session !== undefined && holdsSession(session)
+      : isListedSibling(home) && local !== null && local.startedAt === startedAt && local.buildTree === buildTree && local.script === invokedScriptPath() &&
+        isDeepStrictEqual(currentDaemon(daemonDir(), process.pid), local)
+    if (!stillServing()) return null
     const argv = road === 'pipe' ? await pipeArguments(peer) : process.platform === 'darwin' ? processArguments(peer.pid) : await processArgv(peer.pid)
     if (!argv || (await listenerOf(doorPortOf(door))) !== peer.pid) return null
-    if (!(await confirmsDaemonHost(dir, sock, peer, keeper))) return null
-    if (!(await sameInstallation(local, keeper, argv)) || !(await stillApplies(act.data))) return null
-    if (!isListedSibling(home) || !isDeepStrictEqual(readDoorRecord(familyDoorFolder()), door)) return null
-    if (!isDeepStrictEqual(currentDaemon(dir, peer.pid), keeper) || !isDeepStrictEqual(currentDaemon(daemonDir(), process.pid), local)) return null
+    if (!(await confirmsDaemonHost(dir, sock, peer, keeper, successor ? process.pid : null))) return null
+    if (!(await sameInstallation(local ?? { buildTree, version: currentVersion() }, keeper, argv)) || !(await stillApplies(act.data))) return null
+    if (!stillServing() || !isDeepStrictEqual(readDoorRecord(familyDoorFolder()), door)) return null
+    if (!isDeepStrictEqual(currentDaemon(dir, peer.pid), keeper)) return null
     return { id: door.id, releases: door.releases, pid: peer.pid }
   } catch (error) {
     passedOver(error)
