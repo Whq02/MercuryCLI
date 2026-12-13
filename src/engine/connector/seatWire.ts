@@ -326,6 +326,7 @@ const FACTS_SPEC: ObjectSpec = {
         inputTokens: 'input_tokens',
         outputTokens: 'output_tokens',
         contextTokens: 'context_tokens',
+        contextWindow: 'context_window',
         cacheReadTokens: 'cache_read_tokens',
         costUSD: 'cost_usd',
         unpricedTurns: 'unpriced_turns',

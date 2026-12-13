@@ -29,6 +29,10 @@ function resolveDisplayedContextWindow(model: string): ContextResolution {
     : resolution
 }
 
+export function displayedContextWindowOf(model: string): number {
+  return resolveDisplayedContextWindow(model).effectiveWindow
+}
+
 export function contextFillView(messages: readonly Message[], model: string): ContextFillView {
   const resolution = resolveDisplayedContextWindow(model)
   const window = resolution.effectiveWindow

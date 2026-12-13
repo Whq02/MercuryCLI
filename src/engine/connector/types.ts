@@ -332,8 +332,10 @@ export type WorkRowV1 = {
   outputTokens?: number
   cacheReadTokens?: number
   contextTokens?: number
+  contextWindow?: number
   costUSD?: number
   unpricedTurns?: number
+  sentOn?: string
   toolUses?: number
   activity?: string
   wait?: string

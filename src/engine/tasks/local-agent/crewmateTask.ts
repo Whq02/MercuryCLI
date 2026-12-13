@@ -25,6 +25,7 @@ import { crewWorktreeLeftoverNoted } from '../../../crew/crewmates/crewWorktreeR
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { CREWMATE_RESULT_CAP_CHARS, CREWMATE_RESULT_HEAD_SHARE, cutForModel } from '../../../platform/text/cutOutput.js'
 import { priceRequest, statedChargeUSD } from '../../../models/usage/modelCost.js'
+import type { SpendCredential } from '../../../models/usage/spendCredential.js'
 import { getTokenCountFromUsage } from '../../context-window/contextTokenCount.js'
 import { getSpentTokensFromUsage } from '../../context-window/tokenUsage.js'
 import { enqueuePendingNotification } from '../../../daemon/runner/messageQueueManager.js'
@@ -86,6 +87,7 @@ type CrewmateProgress = {
   costUSD?: number
   unpricedTurns?: number
   model?: string
+  sentOn?: SpendCredential
   phase?: CrewmateWaitV1
 }
 
@@ -97,6 +99,7 @@ type CrewmateLedger = {
   costUSD: number
   unpricedTurns: number
   servedModel?: string
+  sentOn?: SpendCredential
   lastResponseId?: string
   lastResponse?: { input: number; output: number; cached: number; cost: number; unpriced: number }
 }
@@ -158,6 +161,7 @@ export function foldResponseIntoLedger(ledger: CrewmateLedger, assistant: Assist
   ledger.lastResponseId = id
   ledger.lastResponse = next
   if (model !== undefined) ledger.servedModel = model
+  if (assistant.sentOn !== undefined) ledger.sentOn = assistant.sentOn
 }
 
 type ActivityDescriptionResolver = (toolName: string, input: unknown) => string | null
@@ -267,6 +271,7 @@ export function getProgressUpdate(tracker: ProgressTracker): CrewmateProgress {
         }
       : {}),
     ...(ledger.servedModel !== undefined ? { model: ledger.servedModel } : {}),
+    ...(ledger.sentOn !== undefined ? { sentOn: ledger.sentOn } : {}),
     ...(tracker.phase !== null ? { phase: tracker.phase } : {}),
   }
 }

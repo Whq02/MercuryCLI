@@ -7,6 +7,8 @@ import { unreadNoticeCount } from '../../sessions/notices/unreadLedger.js'
 import { swarmWaiting } from '../../crew/board/seam.js'
 import { crewStartOf } from '../../crew/crew-start/crewStart.js'
 import { clipWithEllipsis } from '../../platform/text/strings.js'
+import { recordedCredential } from '../../models/usage/spendCredential.js'
+import { displayedContextWindowOf } from '../context-window/contextFill.js'
 
 
 const MAX_NAME = 120
@@ -65,6 +67,7 @@ function crewmateCounters(task: TaskState): Partial<WorkRowV1> {
     contextTokens?: unknown
     costUSD?: unknown
     unpricedTurns?: unknown
+    sentOn?: unknown
     toolUseCount?: unknown
     lastActivity?: unknown
     phase?: unknown
@@ -76,6 +79,8 @@ function crewmateCounters(task: TaskState): Partial<WorkRowV1> {
   const cost = finite(p.costUSD)
   const unpriced = finite(p.unpricedTurns)
   const toolUses = finite(p.toolUseCount)
+  const sentOn = recordedCredential(p)
+  const window = typeof p.model === 'string' && p.model !== '' && context !== undefined && context > 0 ? displayedContextWindowOf(p.model) : 0
   const last = (typeof p.lastActivity === 'object' && p.lastActivity !== null ? p.lastActivity : {}) as {
     activityDescription?: unknown
     toolName?: unknown
@@ -102,8 +107,10 @@ function crewmateCounters(task: TaskState): Partial<WorkRowV1> {
           totalTokens: input + output,
           ...(cached !== undefined && cached >= 0 ? { cacheReadTokens: cached } : {}),
           ...(context !== undefined && context > 0 ? { contextTokens: context } : {}),
+          ...(window > 0 ? { contextWindow: window } : {}),
         }
       : {}),
+    ...(sentOn !== undefined ? { sentOn } : {}),
     ...(cost !== undefined && cost > 0 ? { costUSD: cost } : {}),
     ...(unpriced !== undefined && unpriced > 0 ? { unpricedTurns: unpriced } : {}),
   }

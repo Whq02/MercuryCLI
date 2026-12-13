@@ -260,8 +260,10 @@ export type SessionFactsResult = {
     output_tokens?: number
     cache_read_tokens?: number
     context_tokens?: number
+    context_window?: number
     cost_usd?: number
     unpriced_turns?: number
+    sentOn?: string
     tool_uses?: number
     activity?: string
     wait?: string
