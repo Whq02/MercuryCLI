@@ -47,9 +47,11 @@ const lock = (root: string): void => {
 }
 
 const unlock = (root: string): void => {
-  if (!lstatSync(root, { throwIfNoEntry: false })?.isDirectory()) return
+  const at = lstatSync(root, { throwIfNoEntry: false })
+  if (at?.isFile()) chmodSync(root, 0o600)
+  if (!at?.isDirectory()) return
   chmodSync(root, 0o700)
-  for (const entry of readdirSync(root, { withFileTypes: true })) if (entry.isDirectory()) unlock(join(root, entry.name))
+  for (const entry of readdirSync(root)) unlock(join(root, entry))
 }
 
 const built = (root: string, mark: string, also: Record<string, string> = {}): string => {

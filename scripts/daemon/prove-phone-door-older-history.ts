@@ -210,7 +210,7 @@ try {
   check(
     'the keeper that read only what was here does not take the transcript as read whole once the older history is back: a line that history holds is not sent on, nor a new one; the next keeper reads it all, answers the old line as the duplicate it is and delivers the new one once',
     j(whileItLived) === j({ told: [[], []], sent: 0 }) && j([toldOf('f-3'), toldOf('f-4')]) === j([[SAID_BEFORE], [ACCEPTED]]) && sentOf(LONG_AGO) === 0 && sentOf(WHILE_IT_CAME_BACK) === 1,
-    j({ whileItLived, then: [toldOf('f-3'), toldOf('f-4')], sent: [sentOf(LONG_AGO), sentOf(WHILE_IT_CAME_BACK)] }),
+    j({ whileItLived, underTheNext: [toldOf('f-3'), toldOf('f-4')], sent: [sentOf(LONG_AGO), sentOf(WHILE_IT_CAME_BACK)] }),
   )
   console.error = daemonSays
   for (const watches of keepers) watches.end()
