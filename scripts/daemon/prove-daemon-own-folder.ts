@@ -66,6 +66,23 @@ const NOTE_KEEPER = `if (process.argv[2] === '${HOLD_SESSION_JOB}') {
   require('node:fs').writeFileSync(require('node:path').join(process.env.MERCURY_CONFIG_DIR, 'keeper-' + process.ppid), String(process.pid))
 }`
 
+const ORDINARY_CHILD = `if (process.argv[2] === 'daemon' && !process.env.MERCURY_DAEMON_SUCCESSOR_OF) {
+  const child = require('node:child_process')
+  const run = () => {
+    child.execFileSync(process.execPath, ['-e', '0'], { stdio: 'ignore', windowsHide: true })
+    require('node:fs').writeFileSync(require('node:path').join(process.env.MERCURY_CONFIG_DIR, 'ran-child'), String(process.pid))
+  }
+  if (process.platform === 'win32') {
+    const spawn = child.spawn
+    child.spawn = (file, args, options) => {
+      const made = spawn(file, args, options)
+      if (args?.[1] === '${HOLD_SESSION_JOB}') run()
+      return made
+    }
+    require('node:module').syncBuiltinESMExports()
+  } else run()
+}`
+
 function start(home: string, bornIn: string, words: string[], fixture = ''): Promise<Daemon> {
   mkdirSync(join(home, 'daemon'), { recursive: true })
   const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: join(home, '..'), USERPROFILE: join(home, '..'), SystemRoot: process.env.SystemRoot, TMPDIR: process.env.TMPDIR, MERCURY_CONFIG_DIR: home, MERCURY_CREDENTIAL_STORE: 'file', MERCURY_LOCAL_PROBE_TARGETS: 'none' }
@@ -160,8 +177,10 @@ try {
   const work = join(above, 'work')
   mkdirSync(work, { recursive: true })
   homes.push(join(above, 'home'))
-  const named = await start(homes[1]!, above, ['work'])
-  check('a daemon started with its folder named from where it stood serves that folder whole', named.dir === work, named.dir)
+  const named = await start(homes[1]!, above, ['work'], ORDINARY_CHILD)
+  const ran = join(named.home, 'ran-child')
+  const ranChild = existsSync(ran) && readFileSync(ran, 'utf8') === String(named.pid)
+  check('a daemon started with its folder named from where it stood serves that folder whole and has run an ordinary child before restart', named.dir === work && ranChild, { dir: named.dir, ranChild })
   const successor = await restarted(named)
   if (successor !== null) {
     check('the daemon that follows a restart serves the same folder', successor.dir === work && successor.pid !== named.pid, { before: named.dir, after: successor.dir })
