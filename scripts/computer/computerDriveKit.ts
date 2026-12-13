@@ -277,6 +277,20 @@ export function daemonOf(leg: Leg, frame: Record<string, unknown>): Promise<Reco
   return new Promise(resolve => {
     const conn = connect(plane.controlSock, () => conn.write(`${JSON.stringify({ ...frame, auth })}\n`))
     let heard = ''
-    conn.setEncoding('utf8').on('data', text => (heard += text)).on('error', error => (heard = JSON.stringify({ ok: false, error: String(error) }))).on('close', () => resolve(JSON.parse(heard.trim() || '{}') as Record<string, unknown>))
+    let settled = false
+    const answer = (reply: string): void => {
+      if (settled) return
+      settled = true
+      conn.destroy()
+      resolve(JSON.parse(reply.trim() || '{}') as Record<string, unknown>)
+    }
+    conn.setEncoding('utf8')
+      .on('data', text => {
+        heard += text
+        const end = heard.indexOf('\n')
+        if (end >= 0) answer(heard.slice(0, end))
+      })
+      .on('error', error => (heard = JSON.stringify({ ok: false, error: String(error) })))
+      .on('close', () => answer(heard))
   })
 }
