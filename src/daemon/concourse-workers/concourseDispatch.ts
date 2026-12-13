@@ -1,3 +1,4 @@
+import type { PhoneLine } from '../phone-door/seam.js'
 import { PendingQueueAck, type QueueAck } from '../runner-link/runnerConnection.js'
 import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync, statSync } from 'node:fs'
@@ -734,8 +735,11 @@ export interface ConcourseDispatchDeps {
   dir?: string
 }
 
+type Attending = (session: string) => PhoneLine
+type Delivery = ConcourseDispatchDeps & { readonly attending?: Attending }
+
 export interface ConcourseDispatchHandler {
-  (req: ConcourseDispatchRequest): Promise<DispatchAttempt>
+  (req: ConcourseDispatchRequest, attending?: Attending): Promise<DispatchAttempt>
   withdraw(clientMessageId: string): Promise<boolean>
 }
 
@@ -743,7 +747,7 @@ const UNCONFIRMED = { ok: false, unconfirmed: true, error: 'The runner has not c
 
 type DispatchAttempt = ConcourseDispatchResult & { confirmation?: Promise<ConcourseDispatchResult> }
 
-async function deliverDispatch(deps: ConcourseDispatchDeps, dispatches: Record<string, ConcourseDispatchRecordV1>, rec: ConcourseDispatchRecordV1, runnerId: string, row: InputRow, extras: Partial<ConcourseDispatchResult> = {}): Promise<DispatchAttempt> {
+async function deliverDispatch(deps: Delivery, dispatches: Record<string, ConcourseDispatchRecordV1>, rec: ConcourseDispatchRecordV1, runnerId: string, row: InputRow, extras: Partial<ConcourseDispatchResult> = {}): Promise<DispatchAttempt> {
   const reply = (current: ConcourseDispatchRecordV1, answer: QueueAck | null): ConcourseDispatchResult => ({
     ok: answer?.accepted === true,
     clientMessageId: current.clientMessageId,
@@ -760,10 +764,19 @@ async function deliverDispatch(deps: ConcourseDispatchDeps, dispatches: Record<s
     publishDispatchesAfterReply(records, deps.dir)
     return reply(current, answer)
   }
+  const line = rec.sessionId === undefined ? undefined : deps.attending?.(rec.sessionId)
+  const confirmed = (result: ConcourseDispatchResult): ConcourseDispatchResult => {
+    if (result.ok || result.unconfirmed) line?.taken()
+    else line?.dropped()
+    return result
+  }
   try {
-    return settle(dispatches, rec, await deps.deliver(runnerId, row))
+    return confirmed(settle(dispatches, rec, await deps.deliver(runnerId, row)))
   } catch (error) {
-    if (!(error instanceof PendingQueueAck)) throw error
+    if (!(error instanceof PendingQueueAck)) {
+      line?.dropped()
+      throw error
+    }
     const pending = reply(rec, null)
     return { ...pending, confirmation: error.confirmed.then(answer => {
       const records = readConcourseDispatches(deps.dir)
@@ -773,12 +786,12 @@ async function deliverDispatch(deps: ConcourseDispatchDeps, dispatches: Record<s
     }).catch((error: unknown) => {
       logForDebugging(`[concourse/dispatch] could not settle ${rec.clientMessageId}: ${errorMessage(error)}`)
       return pending
-    }) }
+    }).then(confirmed) }
   }
 }
 
 async function attemptRedirectDelivery(
-  deps: ConcourseDispatchDeps,
+  deps: Delivery,
   rec: ConcourseDispatchRecordV1,
   dispatches: Record<string, ConcourseDispatchRecordV1>,
   target: string,
@@ -921,7 +934,8 @@ export function makeConcourseDispatchHandler(
   deps: ConcourseDispatchDeps,
 ): ConcourseDispatchHandler {
   let tail: Promise<unknown> = Promise.resolve()
-  const run = async (req: ConcourseDispatchRequest, expired: boolean): Promise<DispatchAttempt> => {
+  const run = async (req: ConcourseDispatchRequest, expired: boolean, attending?: Attending): Promise<DispatchAttempt> => {
+    const delivery = attending === undefined ? deps : { ...deps, attending }
     const digest = promptDigestOf(req.prompt)
     const dispatches = readConcourseDispatches(deps.dir)
     const existing = dispatches[req.clientMessageId]
@@ -947,7 +961,7 @@ export function makeConcourseDispatchHandler(
         await publishDispatchesRidingOut(dispatches, deps.dir)
       }
       if (existing.heldReason !== undefined && existing.sessionId !== undefined) {
-        return attemptRedirectDelivery(deps, existing, dispatches, existing.sessionId, req.prompt, promptExtrasOf(req))
+        return attemptRedirectDelivery(delivery, existing, dispatches, existing.sessionId, req.prompt, promptExtrasOf(req))
       }
       if (existing.heldReason === undefined || existing.sessionId !== undefined) return {
         ok: existing.state !== 'failed',
@@ -988,7 +1002,7 @@ export function makeConcourseDispatchHandler(
     await publishDispatchesRidingOut(dispatches, deps.dir)
 
     if (req.targetSessionId !== undefined) {
-      return attemptRedirectDelivery(deps, rec, dispatches, req.targetSessionId, req.prompt, promptExtrasOf(req))
+      return attemptRedirectDelivery(delivery, rec, dispatches, req.targetSessionId, req.prompt, promptExtrasOf(req))
     }
 
     const { clientMessageId: _id, prompt, targetSessionId: _target, ...admitReq } = req
@@ -1117,7 +1131,7 @@ export function makeConcourseDispatchHandler(
             ...(admittedRec.branchName !== undefined ? { branchName: admittedRec.branchName } : {}),
           })
         : undefined
-    return deliverDispatch(deps, dispatches, rec, admitted.runnerId, await buildConcoursePromptRow(prompt, { ...promptExtrasOf(req), identity: rec.clientMessageId }, groundNote), {
+    return deliverDispatch(delivery, dispatches, rec, admitted.runnerId, await buildConcoursePromptRow(prompt, { ...promptExtrasOf(req), identity: rec.clientMessageId }, groundNote), {
       ...(admitted.branchName !== undefined ? { branchName: admitted.branchName } : {}),
       ...(admitted.mainHolderTitle !== undefined ? { mainHolderTitle: admitted.mainHolderTitle } : {}),
       ...(admitted.modelId !== undefined ? { modelId: admitted.modelId } : {}),
@@ -1128,10 +1142,10 @@ export function makeConcourseDispatchHandler(
       ...(admitted.presetNote !== undefined ? { presetNote: admitted.presetNote } : {}),
     })
   }
-  const enqueue = (req: ConcourseDispatchRequest, expired = false): Promise<DispatchAttempt> => {
+  const enqueue = (req: ConcourseDispatchRequest, attending: Attending | undefined, expired = false): Promise<DispatchAttempt> => {
     const next = tail.then(
-      () => run(req, expired),
-      () => run(req, expired),
+      () => run(req, expired, attending),
+      () => run(req, expired, attending),
     )
     tail = next.then(
       () => undefined,
@@ -1139,11 +1153,11 @@ export function makeConcourseDispatchHandler(
     )
     return next
   }
-  const handler = (async (req: ConcourseDispatchRequest) => {
-    const sent = await enqueue(req)
+  const handler = (async (req: ConcourseDispatchRequest, attending?: Attending) => {
+    const sent = await enqueue(req, attending)
     if (sent.heldReason !== 'session-retiring' || sent.runnerId === undefined) return sent
     const landed = await onceParkLands(sent.runnerId, deps.dir)
-    return enqueue(req, !landed)
+    return enqueue(req, attending, !landed)
   }) as ConcourseDispatchHandler
   handler.withdraw = clientMessageId => {
     const next = tail.then(

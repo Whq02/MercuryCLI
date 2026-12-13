@@ -91,29 +91,32 @@ async function sameInstallation(local: Serving, keeper: Serving, argv: readonly 
   return sameManagedInstallation(ours, { script, node, tree: keeper.buildTree, version: keeper.version })
 }
 
-export async function isKeeperDispatch(peer: PeerProcess, raw: Record<string, unknown>, startedAt: number): Promise<boolean> {
+export type KeeperEpoch = { readonly id: string; readonly releases: number; readonly pid: number }
+
+export async function verifiedKeeper(peer: PeerProcess, raw: Record<string, unknown>, startedAt: number): Promise<KeeperEpoch | null> {
   const road = peerRoad()
-  if (road === 'none') return false
+  if (road === 'none') return null
   const act = phoneAction().safeParse(raw)
-  if (!act.success) return false
+  if (!act.success) return null
   try {
     const door = readDoorRecord(familyDoorFolder())
-    if (!door?.on || !isInstant(door.agreedAt) || door.host?.pid !== peer.pid) return false
+    if (!door?.on || !isInstant(door.agreedAt) || door.host?.pid !== peer.pid) return null
     const { home, sock } = door.host
-    if (!isListedSibling(home) || (road === 'kernel' && processHome(peer.pid) !== home)) return false
+    if (!isListedSibling(home) || (road === 'kernel' && processHome(peer.pid) !== home)) return null
     const local = currentDaemon(daemonDir(), process.pid)
-    if (!local || local.startedAt !== startedAt || local.buildTree !== runningBuildTree() || local.script !== invokedScriptPath()) return false
+    if (!local || local.startedAt !== startedAt || local.buildTree !== runningBuildTree() || local.script !== invokedScriptPath()) return null
     const dir = join(home, 'daemon')
     const keeper = currentDaemon(dir, peer.pid)
-    if (!keeper) return false
+    if (!keeper) return null
     const argv = process.platform === 'darwin' ? processArguments(peer.pid) : await processArgv(peer.pid)
-    if (!argv || (await listenerOf(doorPortOf(door))) !== peer.pid) return false
-    if (!(await confirmsDaemonHost(dir, sock, peer, keeper))) return false
-    if (!(await sameInstallation(local, keeper, argv)) || !(await stillApplies(act.data))) return false
-    if (!isListedSibling(home) || !isDeepStrictEqual(readDoorRecord(familyDoorFolder()), door)) return false
-    return isDeepStrictEqual(currentDaemon(dir, peer.pid), keeper) && isDeepStrictEqual(currentDaemon(daemonDir(), process.pid), local)
+    if (!argv || (await listenerOf(doorPortOf(door))) !== peer.pid) return null
+    if (!(await confirmsDaemonHost(dir, sock, peer, keeper))) return null
+    if (!(await sameInstallation(local, keeper, argv)) || !(await stillApplies(act.data))) return null
+    if (!isListedSibling(home) || !isDeepStrictEqual(readDoorRecord(familyDoorFolder()), door)) return null
+    if (!isDeepStrictEqual(currentDaemon(dir, peer.pid), keeper) || !isDeepStrictEqual(currentDaemon(daemonDir(), process.pid), local)) return null
+    return { id: door.id, releases: door.releases, pid: peer.pid }
   } catch (error) {
     passedOver(error)
-    return false
+    return null
   }
 }
