@@ -207,6 +207,14 @@ export declare namespace tty {
   }
   export function jobQueryOnly(job: number): string | null
   export function jobsHolding(pid: number, prefix: string, createdMs?: number | undefined | null): tty.JobNamesAnswer
+  export interface OwnerFileAnswer {
+    guard?: object
+    code?: string
+    reason?: string
+  }
+  export function ownerFileClose(guard: object): void
+  export function ownerFileCreate(path: string): tty.OwnerFileAnswer
+  export function ownerFileCreateAsync(path: string): Promise<tty.OwnerFileAnswer>
   export function ownProcessGroup(): tty.ProcessGroupAnswer
   export function peerProcess(fd: number): tty.PeerProcessAnswer
   export interface PeerProcessAnswer {

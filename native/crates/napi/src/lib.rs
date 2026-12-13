@@ -9,6 +9,10 @@ extern crate mercury_voice;
 #[cfg(feature = "whisper")]
 extern crate mercury_whisper;
 
+#[cfg(all(feature = "tty", windows))]
+mod windows_security;
+#[cfg(feature = "tty")]
+mod owner_file;
 #[cfg(feature = "tty")]
 mod job;
 #[cfg(feature = "tty")]

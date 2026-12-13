@@ -3,9 +3,10 @@
 
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { fileProtection, ownerOnlyFile, readWriteFile } from '../lib/ownerOnly.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 import type { Chat, Crewmate, Directory, Login } from '../../src/daemon/phone-door/wire/directory.ts'
 
@@ -138,15 +139,17 @@ try {
   const elsewhere = loginOf(offeredBy(other, { ANTHROPIC_API_KEY: FIRST_KEY }))
   const secretPath = join(daemonDirOf(one), 'phone-account.key')
   const secret = existsSync(secretPath) ? readFileSync(secretPath, 'utf8').trim() : ''
-  const secretMode = existsSync(secretPath) ? statSync(secretPath).mode & 0o777 : 0
+  const protection = fileProtection(daemonDirOf(one))
+  const rights = protection === 'no-acls' ? 'readable and writable on a volume that reports no persistent ACLs' : 'readable by its owner alone'
+  const rightsHold = secret !== '' && (protection === 'no-acls' ? readWriteFile(secretPath) : ownerOnlyFile(secretPath))
   const holdingTheSecret = secret === '' ? [] : everyFileUnder(one).filter(path => path !== secretPath && readFileSync(path).includes(secret))
   const said = JSON.stringify([first, again, replaced, elsewhere])
   check(
-    'a login held by a key carries an id that stays while the key stays, is another once another key replaces it, and is another again for the same key in another profile; the id is 20 hex made under a secret that only that profile’s own daemon folder holds, readable by its owner alone, and neither the key nor its fingerprint is in what the phone is told; a key is said to be metered, and no account label is given for it',
+    `a login held by a key carries an id that stays while the key stays, is another once another key replaces it, and is another again for the same key in another profile; the id is 20 hex made under a secret that only that profile’s own daemon folder holds, ${rights}, and neither the key nor its fingerprint is in what the phone is told; a key is said to be metered, and no account label is given for it`,
     first?.account_id !== undefined && /^[0-9a-f]{20}$/.test(first.account_id) && again?.account_id === first.account_id && replaced?.account_id !== undefined && replaced.account_id !== first.account_id && elsewhere?.account_id !== undefined && elsewhere.account_id !== first.account_id &&
-      /^[0-9a-f]{64}$/.test(secret) && secretMode === 0o600 && holdingTheSecret.length === 0 && ![FIRST_KEY, SECOND_KEY, fingerprintOf(FIRST_KEY), fingerprintOf(SECOND_KEY), secret].some(held => said.includes(held)) &&
+      /^[0-9a-f]{64}$/.test(secret) && rightsHold && holdingTheSecret.length === 0 && ![FIRST_KEY, SECOND_KEY, fingerprintOf(FIRST_KEY), fingerprintOf(SECOND_KEY), secret].some(held => said.includes(held)) &&
       first.billing === 'metered' && first.by === 'api_key' && first.account === undefined && first.local === undefined,
-    JSON.stringify({ first, again, replaced, elsewhere, secretMode, holdingTheSecret }),
+    JSON.stringify({ first, again, replaced, elsewhere, protection, rightsHold, holdingTheSecret }),
   )
 
   console.log('§3 the usage a login carries, read from what its own home holds')

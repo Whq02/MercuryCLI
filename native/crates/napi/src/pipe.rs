@@ -38,6 +38,7 @@ pub fn pipe_connect(name: String, wait_ms: u32, #[napi(ts_arg_type = "(peer: tty
 #[cfg(windows)]
 mod imp {
     use super::{OnPeer, PipePeer};
+    use crate::windows_security::{Descriptor, SecurityAttributes, own_sid, sid_of};
     use napi::threadsafe_function::ThreadsafeFunctionCallMode;
     use std::ffi::c_void;
     use std::sync::Mutex;
@@ -65,18 +66,9 @@ mod imp {
     const ERROR_PIPE_CONNECTED: u32 = 535;
     const WAIT_OBJECT_0: u32 = 0;
     const INFINITE: u32 = 0xFFFF_FFFF;
-    const TOKEN_QUERY: u32 = 0x0008;
-    const TOKEN_USER: i32 = 1;
     const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
     const STILL_ACTIVE: u32 = 259;
     const FILETIME_AT_UNIX_EPOCH: u64 = 116_444_736_000_000_000;
-
-    #[repr(C)]
-    struct SecurityAttributes {
-        length: u32,
-        descriptor: *mut c_void,
-        inherit: i32,
-    }
 
     #[repr(C)]
     struct Overlapped {
@@ -118,20 +110,10 @@ mod imp {
         fn GetProcessTimes(process: Handle, creation: *mut FileTime, exit: *mut FileTime, kernel: *mut FileTime, user: *mut FileTime) -> i32;
         fn GetExitCodeProcess(process: Handle, code: *mut u32) -> i32;
         fn GetSystemTimePreciseAsFileTime(now: *mut FileTime);
-        fn GetCurrentProcess() -> Handle;
         fn GetModuleHandleW(name: *const u16) -> Handle;
         fn GetProcAddress(module: Handle, name: *const u8) -> *mut c_void;
         fn CloseHandle(handle: Handle) -> i32;
         fn GetLastError() -> u32;
-        fn LocalFree(memory: *mut c_void) -> *mut c_void;
-    }
-
-    #[link(name = "advapi32")]
-    unsafe extern "system" {
-        fn OpenProcessToken(process: Handle, access: u32, token: *mut Handle) -> i32;
-        fn GetTokenInformation(token: Handle, class: i32, info: *mut c_void, length: u32, returned: *mut u32) -> i32;
-        fn ConvertSidToStringSidW(sid: *mut c_void, text: *mut *mut u16) -> i32;
-        fn ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl: *const u16, revision: u32, descriptor: *mut *mut c_void, size: *mut u32) -> i32;
     }
 
     struct Server {
@@ -149,44 +131,8 @@ mod imp {
         format!("{what} failed: {}", std::io::Error::from_raw_os_error(unsafe { GetLastError() } as i32))
     }
 
-    fn sid_of(process: Handle) -> Result<String, String> {
-        let mut token: Handle = std::ptr::null_mut();
-        if unsafe { OpenProcessToken(process, TOKEN_QUERY, &mut token) } == 0 {
-            return Err(failed("OpenProcessToken"));
-        }
-        let mut length = 0u32;
-        unsafe { GetTokenInformation(token, TOKEN_USER, std::ptr::null_mut(), 0, &mut length) };
-        let mut buffer = vec![0usize; (length as usize).div_ceil(std::mem::size_of::<usize>())];
-        let read = unsafe { GetTokenInformation(token, TOKEN_USER, buffer.as_mut_ptr().cast(), length, &mut length) };
-        let read = if read == 0 { Err(failed("GetTokenInformation")) } else { Ok(()) };
-        unsafe { CloseHandle(token) };
-        read?;
-        let mut text: *mut u16 = std::ptr::null_mut();
-        if unsafe { ConvertSidToStringSidW(buffer[0] as *mut c_void, &mut text) } == 0 {
-            return Err(failed("ConvertSidToStringSidW"));
-        }
-        let length = (0..).take_while(|&at| unsafe { *text.add(at) } != 0).count();
-        let sid = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(text, length) });
-        unsafe { LocalFree(text.cast()) };
-        Ok(sid)
-    }
-
-    fn own_sid() -> Result<String, String> {
-        sid_of(unsafe { GetCurrentProcess() })
-    }
-
-    fn owner_only() -> Result<usize, String> {
-        let sid = own_sid()?;
-        let sddl = wide(&format!("O:{sid}D:P(A;;GA;;;{sid})"));
-        let mut descriptor: *mut c_void = std::ptr::null_mut();
-        if unsafe { ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.as_ptr(), 1, &mut descriptor, std::ptr::null_mut()) } == 0 {
-            return Err(failed("ConvertStringSecurityDescriptorToSecurityDescriptorW"));
-        }
-        Ok(descriptor as usize)
-    }
-
-    fn instance(name: &[u16], descriptor: usize, first: bool) -> Result<Handle, String> {
-        let mut attributes = SecurityAttributes { length: std::mem::size_of::<SecurityAttributes>() as u32, descriptor: descriptor as *mut c_void, inherit: 0 };
+    fn instance(name: &[u16], descriptor: &Descriptor, first: bool) -> Result<Handle, String> {
+        let mut attributes = descriptor.attributes();
         let mode = PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED | if first { FILE_FLAG_FIRST_PIPE_INSTANCE } else { 0 };
         let pipe = unsafe { CreateNamedPipeW(name.as_ptr(), mode, PIPE_REJECT_REMOTE_CLIENTS, PIPE_UNLIMITED_INSTANCES, PIPE_BUFFER, PIPE_BUFFER, 0, &mut attributes) };
         if pipe == INVALID_HANDLE { Err(failed("CreateNamedPipeW")) } else { Ok(pipe) }
@@ -319,7 +265,7 @@ mod imp {
         }
     }
 
-    fn accept(name: Vec<u16>, descriptor: usize, first: usize, stop: usize, open_fd: OpenOsfhandle, on_peer: OnPeer) {
+    fn accept(name: Vec<u16>, descriptor: Descriptor, first: usize, stop: usize, open_fd: OpenOsfhandle, on_peer: OnPeer) {
         let tell = |peer: PipePeer| on_peer.call(peer, ThreadsafeFunctionCallMode::NonBlocking);
         let event = unsafe { CreateEventW(std::ptr::null_mut(), 1, 0, std::ptr::null()) };
         let mut pipe = first as Handle;
@@ -330,7 +276,7 @@ mod imp {
                 break;
             }
             let at = now();
-            let next = instance(&name, descriptor, false);
+            let next = instance(&name, &descriptor, false);
             if let Connect::Made = made {
                 tell(peer(pipe, at, open_fd));
             } else {
@@ -344,10 +290,7 @@ mod imp {
                 }
             }
         }
-        unsafe {
-            CloseHandle(event);
-            LocalFree(descriptor as *mut c_void);
-        }
+        unsafe { CloseHandle(event) };
     }
 
     fn hand_to_host() -> Result<OpenOsfhandle, String> {
@@ -372,22 +315,13 @@ mod imp {
 
     pub fn serve(name: &str, on_peer: OnPeer) -> Result<u32, String> {
         let open_fd = hand_to_host()?;
-        let descriptor = owner_only()?;
+        let descriptor = Descriptor::pipe()?;
         let name = wide(name);
-        let first = match instance(&name, descriptor, true) {
-            Ok(pipe) => pipe as usize,
-            Err(reason) => {
-                unsafe { LocalFree(descriptor as *mut c_void) };
-                return Err(reason);
-            }
-        };
+        let first = instance(&name, &descriptor, true)? as usize;
         let stop = unsafe { CreateEventW(std::ptr::null_mut(), 1, 0, std::ptr::null()) };
         if stop.is_null() {
             let reason = failed("CreateEventW");
-            unsafe {
-                CloseHandle(first as Handle);
-                LocalFree(descriptor as *mut c_void);
-            }
+            unsafe { CloseHandle(first as Handle) };
             return Err(reason);
         }
         let stop = stop as usize;
