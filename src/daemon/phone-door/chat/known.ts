@@ -17,7 +17,7 @@ const EVERY_REPLY: ReplyPlace = { record: Number.MAX_SAFE_INTEGER, bytes: 0, rep
 
 export type LastPlace = { readonly at: string; readonly said: Said }
 
-export type ReadThrough = { readonly size: number; readonly ino: number; readonly mtime: number; readonly journal: number; readonly before: number; readonly last: LastPlace | null }
+export type ReadThrough = { readonly size: number; readonly ino: number; readonly mtime: number; readonly journal: number; readonly before: number; readonly first: string | null; readonly last: LastPlace | null }
 
 export type Known = { readonly mark: number; readonly seen: ReplyPlace | null; readonly head: number; readonly unread: number; readonly read: ReadThrough | null }
 
@@ -63,8 +63,9 @@ function lastOf(value: unknown): LastPlace | null | undefined {
 function readThroughOf(value: unknown): ReadThrough | null {
   const read = value as Fields<ReadThrough>
   if (typeof read !== 'object' || read === null || !count(read.size) || !count(read.ino) || typeof read.mtime !== 'number' || !count(read.journal) || !count(read.before)) return null
+  if (read.first !== null && typeof read.first !== 'string') return null
   const last = lastOf(read.last)
-  return last === undefined ? null : { size: read.size, ino: read.ino, mtime: read.mtime, journal: read.journal, before: read.before, last }
+  return last === undefined ? null : { size: read.size, ino: read.ino, mtime: read.mtime, journal: read.journal, before: read.before, first: read.first, last }
 }
 
 function knownOf(value: unknown): Known | undefined {

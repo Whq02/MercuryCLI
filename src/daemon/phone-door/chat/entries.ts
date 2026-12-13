@@ -47,6 +47,7 @@ export type Projection = {
   inputOf(call: string): Record<string, unknown> | undefined
   missingInput(requestId: string): string | undefined
   asking(): boolean
+  firstLine(): string | null
 }
 
 type Stored = Readonly<Record<string, unknown>>
@@ -441,5 +442,6 @@ export function createProjection(session: string): Projection {
     inputOf: call => calls.get(call)?.input ?? undefined,
     missingInput: requestId => asked.get(requestId),
     asking: () => asked.size > 0,
+    firstLine: () => firstLine,
   }
 }

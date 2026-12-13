@@ -10,7 +10,7 @@ import type { ChatId } from '../wire/directory.ts'
 import { readSessionWorkers, workerPidAlive } from '../../concourse-workers/concourseWorkers.js'
 import { lineIdOf, type Logged } from './entries.js'
 import { knownFacts } from './known.js'
-import { openChatLog, type AsksHeard, type ChatLog, type WindowStart } from './log.js'
+import { openChatLog, type AsksHeard, type ChatLog, type LineFate, type WindowStart } from './log.js'
 import type { Lines } from './lines.js'
 import { liveTextOf, partialsOf, retractionOf, type LivePartial, type Told } from './tail.js'
 
@@ -49,6 +49,9 @@ export type Watches = {
   ready(): Promise<void>
   missingInput(chat: ChatId, requestId: string): string | undefined
   shownChildCall(from: Connection, chat: ChatId, requestId: string): PermissionAsk | undefined
+  read(chat: ChatId): Promise<void>
+  spoke(chat: ChatId, line: string): Promise<LineFate | null>
+  begunBy(profile: number, line: string): ChatId | null
   asks(chat: ChatName, read: SessionAsksV1 | null): void
   left(chat: ChatName): void
   end(): void
@@ -238,6 +241,23 @@ export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profil
     return chat
   }
 
+  const readFromItsTranscript = async (id: ChatId): Promise<OpenChat | undefined> => {
+    const name = chatNameOf(id)
+    const place = name === null ? null : door.place(name)
+    const chat = chats.get(id) ?? (name === null || place === null || ended ? undefined : opened(id, name, place.transcript, false))
+    if (chat === undefined) return undefined
+    try {
+      do {
+        chat.log.fromItsTranscript()
+        await refresh(chat)
+      } while (!chat.log.fromItsTranscript())
+      return chat
+    } catch (error) {
+      passedOver(error)
+      return undefined
+    }
+  }
+
   const waitingIn = (chat: OpenChat): ReadonlySet<string> => {
     const queue = chat.daemonDir === undefined ? [] : (readSessionFacts(chat.name.session, chat.daemonDir)?.queue ?? [])
     return new Set(queue.flatMap(line => (line.uuid === undefined ? [] : [lineIdOf(chat.name.session, line.uuid)])))
@@ -346,6 +366,18 @@ export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profil
       const logged = chats.get(chat)?.log.openAsk(requestId)
       const sight = logged && shown.get(logged)
       return sight?.devices.has(from.device) && !sight.blind.has(from) ? sight.full : undefined
+    },
+    async read(id) {
+      await readFromItsTranscript(id)
+    },
+    async spoke(id, line) {
+      return (await readFromItsTranscript(id))?.log.line(line) ?? null
+    },
+    begunBy(profile, line) {
+      for (const chat of chats.values()) {
+        if (chat.name.profile === profile && chat.log.begunBy() === line) return chat.id
+      }
+      return null
     },
     asks(name, read) {
       const chat = chats.get(chatIdOf(name))

@@ -382,7 +382,7 @@ export async function daemonControlRpc(
 ): Promise<DaemonReply & Answered> {
   const timeoutMs = opts.timeoutMs ?? 2000
   const elsewhere = opts.daemonDir === undefined ? undefined : reachIn(opts.daemonDir)
-  if (elsewhere === null) return { ok: false, code: 'ENOCONN', error: `no Mercury daemon answers for ${opts.daemonDir}` }
+  if (elsewhere === null) return { ok: false, code: 'ENOCONN', error: `no Mercury daemon answers for ${opts.daemonDir}`, frameWritten: false }
   const asking = { ...(opts.host === undefined ? {} : { host: opts.host }), ...(opts.knowHost === true ? { knowHost: true } : {}) }
   const path = elsewhere?.path ?? opts.path ?? (opts.host === undefined ? undefined : predecessorSockPath(opts.host.pid))
   let door: { path?: string; host?: PeerProcess; knowHost?: boolean } = { ...(path === undefined ? {} : { path }), ...asking }

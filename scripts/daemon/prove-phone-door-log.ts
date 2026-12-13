@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { getSessionId, getSessionProjectDir, switchSession } from '../../src/boot/process-state/processState.ts'
+import { makeConcourseControl } from '../../src/daemon/run/concourseControl.ts'
 import { withdrawAfterExit } from '../../src/daemon/run/sweep.ts'
 import { createAssistantMessage } from '../../src/engine/message-shapes/factories.ts'
 import type { AssistantMessage } from '../../src/engine/message-shapes/message.ts'
@@ -1064,15 +1065,16 @@ try {
 
   replies.push({ ok: true, op: 'sessionControl', outcome: 'applied', detail: 'switched' })
   await acts.setModel(actor.phone, { kind: 'set_model', op: 'm-1', chat: ASKED, model: 'claude-opus-4-8' })
-  const switchedNow = answeredWith({ action: 'set-model', sessionId: ASKING, by: 'phone:actor', model: 'claude-opus-4-8' }, 'm-1', { to: 'set_model', result: { model: 'claude-opus-4-8', at: 'now' } })
+  const switchedNow = answeredWith({ action: 'set-model', sessionId: ASKING, by: 'phone:actor', model: 'claude-opus-4-8', clientOpId: asOnce('m-1') }, 'm-1', { to: 'set_model', result: { model: 'claude-opus-4-8', at: 'now' } })
   replies.push({ ok: true, op: 'sessionControl', outcome: 'queued', detail: 'claude-opus-4-8 applies when this turn ends' })
   await acts.setModel(actor.phone, { kind: 'set_model', op: 'm-2', chat: ASKED, model: 'claude-opus-4-8' })
-  check('a model is set through the session\'s own switch: at once when it is idle, at the turn\'s end when it is at work', switchedNow && j(actor.frames.at(-1)) === j({ kind: 'receipt', op: 'm-2', receipt: { to: 'set_model', result: { model: 'claude-opus-4-8', at: 'turn_end' } } }), acted())
+  check('a model is set through the session\'s own switch, under an id made of the phone and its op: at once when it is idle, at the turn\'s end when it is at work', switchedNow && j(actor.frames.at(-1)) === j({ kind: 'receipt', op: 'm-2', receipt: { to: 'set_model', result: { model: 'claude-opus-4-8', at: 'turn_end' } } }), acted())
   replies.push({ ok: true, op: 'sessionControl', outcome: 'refused', detail: 'no model is known as gpt-0' })
   await acts.setModel(actor.phone, { kind: 'set_model', op: 'm-3', chat: ASKED, model: 'gpt-0' })
   check('a model the session will not switch to is answered not switched, in the session\'s own words', j(actor.frames.at(-1)) === j({ kind: 'receipt', op: 'm-3', receipt: { to: 'not_switched', words: 'no model is known as gpt-0' } }), acted())
 
   const UNREACHED = 'daemon unreachable (ECONNREFUSED)'
+  const notRunningSo = (so: string): string => `Mercury is not running for Proof on the computer, so ${so}.`
   const throughRoad = async (op: string, reply: Record<string, unknown>): Promise<string> => {
     const before = sender.frames.length
     replies.push(reply)
@@ -1091,8 +1093,8 @@ try {
   const toldNotDelivered: string[] = []
   for (const [op, reply] of reachedNothing) toldNotDelivered.push(await throughRoad(op, reply))
   check(
-    'a line whose call certainly reached nothing is answered not delivered, in the road\'s own words: the daemon not reached, or not reached in time, before a byte was written; or a frame the daemon refused before reading it (too large, another protocol, still starting, no key, not the operator\'s)',
-    j(toldNotDelivered) === j(reachedNothing.map(([op, reply]) => notDelivered(op, String(reply.error)))),
+    'a line whose call certainly reached nothing is answered not delivered: with no daemon to reach, in words that name the profile and no folder of the computer; and in the road\'s own words when the daemon was not reached in time before a byte was written, or refused the frame before reading it (too large, another protocol, still starting, no key, not the operator\'s)',
+    j(toldNotDelivered) === j(reachedNothing.map(([op, reply]) => notDelivered(op, reply.code === 'ENOCONN' ? notRunningSo('the line was not delivered') : String(reply.error)))),
     j(toldNotDelivered),
   )
   const mayHaveReached: Array<[string, Record<string, unknown>]> = [
@@ -1120,12 +1122,91 @@ try {
   replies.push({ ok: false, code: 'ENOCONN', error: UNREACHED, frameWritten: false })
   await acts.interrupt(actor.phone, { kind: 'interrupt', op: 'i-20', chat: ASKED, turn: T1 })
   check(
-    'every other act whose call certainly reached nothing is answered: a chat begun and a take-back not delivered, a model not switched, each in the road\'s own words; a stop not interrupted, as before',
-    j(starter.frames.at(-1)) === j({ kind: 'receipt', op: 's-20', receipt: { to: 'not_delivered', words: UNREACHED } }) &&
-      j(tookBack) === j({ kind: 'receipt', op: 'w-20', receipt: { to: 'not_delivered', words: UNREACHED } }) &&
-      j(switched) === j({ kind: 'receipt', op: 'm-20', receipt: { to: 'not_switched', words: UNREACHED } }) &&
+    'every other act whose daemon is not running is answered, in words that name the profile: a chat begun and a take-back not delivered, a model not switched; a stop not interrupted, as before',
+    j(starter.frames.at(-1)) === j({ kind: 'receipt', op: 's-20', receipt: { to: 'not_delivered', words: notRunningSo('the chat was not begun') } }) &&
+      j(tookBack) === j({ kind: 'receipt', op: 'w-20', receipt: { to: 'not_delivered', words: notRunningSo('the line was not taken back') } }) &&
+      j(switched) === j({ kind: 'receipt', op: 'm-20', receipt: { to: 'not_switched', words: notRunningSo('the model was not switched') } }) &&
       j(actor.frames.at(-1)) === j({ kind: 'receipt', op: 'i-20', receipt: { to: 'interrupt', result: { interrupted: false } } }),
     j({ started: starter.frames.at(-1), tookBack, switched, stopped: actor.frames.at(-1) }),
+  )
+
+  const REPEATED = '0000000e-0000-4000-8000-000000000000'
+  const AGAIN = `1.${REPEATED}` as ChatId
+  const [saidLongAgo, takenBack, stillWaits, neverSaid, heldByItsDaemon, begunByItsDaemon] = [150, 151, 152, 153, 154, 155].map(uuid) as [string, string, string, string, string, string]
+  const repeated = join(scratch, 'repeated.jsonl')
+  writeFileSync(repeated, encodeSeedTranscript([queue('enqueue', saidLongAgo, 'a line said long ago'), queue('dequeue', saidLongAgo), queue('enqueue', takenBack, 'a line taken back'), queue('pop', takenBack), queue('enqueue', stillWaits, 'a line that waits')], REPEATED))
+  listed.set(REPEATED, repeated)
+  const repeater = phone('repeater')
+  const receiptsOf = (ops: readonly string[]): unknown[] => ops.map(op => repeater.frames.flatMap(frame => (frame.kind === 'receipt' && frame.op === op ? [frame.receipt] : [])))
+  const SAID_BEFORE = { to: 'say', result: { accepted: false, reason: 'duplicate' } }
+  const sentBeforeTheRepeats = sent.length
+  await acts.say(repeater.phone, { kind: 'say', op: 'd-1', chat: AGAIN, prompt: line(saidLongAgo, 'a line said long ago') })
+  await acts.say(repeater.phone, { kind: 'say', op: 'd-2', chat: AGAIN, prompt: line(stillWaits, 'a line that waits') })
+  await acts.say(repeater.phone, { kind: 'say', op: 'd-3', chat: AGAIN, prompt: line(takenBack, 'a line taken back') })
+  check(
+    'a line whose id the chat’s transcript already holds is answered as a duplicate from the transcript and is not sent to its daemon again, however long ago it was said: one a turn took, one that still waits, one that was taken back',
+    j(receiptsOf(['d-1', 'd-2', 'd-3'])) === j([[SAID_BEFORE], [SAID_BEFORE], [SAID_BEFORE]]) && sent.length === sentBeforeTheRepeats,
+    j({ receipts: receiptsOf(['d-1', 'd-2', 'd-3']), sent: sent.slice(sentBeforeTheRepeats) }),
+  )
+  await acts.withdraw(repeater.phone, { kind: 'withdraw', op: 'd-4', chat: AGAIN, id: takenBack })
+  await acts.withdraw(repeater.phone, { kind: 'withdraw', op: 'd-5', chat: AGAIN, id: saidLongAgo })
+  check(
+    'a take-back sent again is answered from the transcript and is not sent to its daemon: taken back, with the line’s words, where the transcript says the line was taken back; taken, where a turn took it',
+    j(receiptsOf(['d-4', 'd-5'])) === j([[{ to: 'withdraw', result: { withdrawn: true, text: 'a line taken back' } }], [{ to: 'withdraw', result: { withdrawn: false, reason: 'taken' } }]]) && sent.length === sentBeforeTheRepeats,
+    j({ receipts: receiptsOf(['d-4', 'd-5']), sent: sent.slice(sentBeforeTheRepeats) }),
+  )
+  const startedBefore = starter.frames.length
+  await begin('d-6', FOLDER, saidLongAgo)
+  check(
+    'a chat begun again under the id of the line that began a listed chat is answered with that chat and no second chat is begun',
+    j(starter.frames.slice(startedBefore)) === j([{ kind: 'receipt', op: 'd-6', receipt: { to: 'start', chat: AGAIN } }]) && sent.length === sentBeforeTheRepeats,
+    j({ told: starter.frames.slice(startedBefore), sent: sent.slice(sentBeforeTheRepeats) }),
+  )
+
+  const NOT_RUNNING = { ok: false, code: 'ENOCONN', error: `no Mercury daemon answers for ${daemonDir}`, frameWritten: false }
+  const dispatchesFile = join(daemonDir, 'concourse-dispatches.json')
+  const dispatchesNow = existsSync(dispatchesFile) ? (JSON.parse(readFileSync(dispatchesFile, 'utf8')) as { dispatches: Record<string, unknown> }).dispatches : {}
+  const heldRecord = (id: string, more: Record<string, unknown>): Record<string, unknown> => ({ schema: 1, clientMessageId: id, promptDigest: 'd', state: 'working', stateRevision: 2, acceptedAt: 1, ...more })
+  writeFileSync(dispatchesFile, j({ version: 1, dispatches: { ...dispatchesNow, [heldByItsDaemon]: heldRecord(heldByItsDaemon, { sessionId: REPEATED }), [begunByItsDaemon]: heldRecord(begunByItsDaemon, { sessionId: REPEATED }) } }))
+  const repeaterOnce = (op: string): string => createHash('sha256').update(`repeater\n${op}`).digest('hex')
+  const answerAsk = SESSION_VERBS.answerAsk.daemon.action
+  writeFileSync(
+    join(daemonDir, 'concourse-control-ops.json'),
+    j({ version: 1, ops: Object.fromEntries([['o-6', answerAsk], ['o-7', SESSION_VERBS.interrupt.daemon.action]].map(([op, action]) => [repeaterOnce(op!), { clientOpId: repeaterOnce(op!), action, sessionId: REPEATED, outcome: 'applied', atMs: 1 }])) }),
+  )
+  publishSessionAsks({ ...reading([{ id: 'ask-standing', call: 'toolu_r' }]), sessionId: REPEATED }, daemonDir)
+  const sentBeforeTheStop = sent.length
+  replies.push(NOT_RUNNING)
+  await acts.say(repeater.phone, { kind: 'say', op: 'o-1', chat: AGAIN, prompt: line(neverSaid, 'a line its daemon never had') })
+  replies.push(NOT_RUNNING)
+  await acts.say(repeater.phone, { kind: 'say', op: 'o-2', chat: AGAIN, prompt: line(heldByItsDaemon, 'a line its daemon took before it stopped') })
+  replies.push(NOT_RUNNING)
+  await begin('o-3', FOLDER, begunByItsDaemon)
+  const begunAgain = starter.frames.at(-1)
+  replies.push(NOT_RUNNING)
+  await acts.answer(repeater.phone, { kind: 'answer', op: 'o-4', chat: AGAIN, ask: askIdOf('ask-standing'), answer: { outcome: 'deny' } })
+  replies.push({ ok: false, code: 'ETIMEOUT', error: 'daemon did not answer within 10000ms (ETIMEOUT)', frameWritten: true })
+  await acts.answer(repeater.phone, { kind: 'answer', op: 'o-5', chat: AGAIN, ask: askIdOf('ask-standing'), answer: { outcome: 'deny' } })
+  const askedOfTheDaemon = sent.length - sentBeforeTheStop
+  await acts.answer(repeater.phone, { kind: 'answer', op: 'o-6', chat: AGAIN, ask: askIdOf('ask-settled'), answer: { outcome: 'allow' } })
+  replies.push(NOT_RUNNING)
+  await acts.interrupt(repeater.phone, { kind: 'interrupt', op: 'o-7', chat: AGAIN, turn: T1 })
+  const stoppedTold = receiptsOf(['o-1', 'o-2', 'o-4', 'o-5', 'o-6', 'o-7'])
+  check(
+    'an act whose daemon is not running is answered from what that daemon durably holds, never left waiting: a line it never had is not delivered; a line, or a chat begun, that it took before it stopped is answered as taken; an answer is not answered, in words, also when the daemon was asked and never replied; an answer and a stop it had already applied under the same op are answered as they were',
+    j(stoppedTold) ===
+      j([
+        [{ to: 'not_delivered', words: notRunningSo('the line was not delivered') }],
+        [SAID_BEFORE],
+        [{ to: 'not_answered', words: notRunningSo('the answer was not taken') }],
+        [{ to: 'not_answered', words: 'Mercury did not say whether it took this answer. The chat shows the request as answered once it has.' }],
+        [{ to: 'answer', taken: true }],
+        [{ to: 'interrupt', result: { interrupted: true } }],
+      ]) &&
+      j(begunAgain) === j({ kind: 'receipt', op: 'o-3', receipt: { to: 'start', chat: AGAIN } }) &&
+      askedOfTheDaemon === 5 &&
+      !j(stoppedTold).includes(daemonDir),
+    j({ stoppedTold, begunAgain, askedOfTheDaemon }),
   )
 
   const nowhere = `1.${P1}` as ChatId
@@ -1249,6 +1330,28 @@ try {
   const journalText = readdirSync(join(folder, 'chat', 'asks')).map(name => readFileSync(join(folder, 'chat', 'asks', name), 'utf8')).join('')
   check('the door’s journal of asks keeps ids, places and tool names, never an input or an answer’s words', journalText !== '' && !journalText.includes('/tmp/held.txt') && !journalText.includes('"message"'), journalText.slice(0, 400))
   builtAgain.end()
+  publishSessionAsks(reading([]), daemonDir)
+  const askedPlaced = [{ name: asker, place: place(asker)! }]
+  const keeperBefore = createWatches(startedAgain, lines)
+  keeperBefore.listed(askedPlaced)
+  await keeperBefore.ready()
+  keeperBefore.end()
+  const keptOfTheAsked = (JSON.parse(readFileSync(join(folder, 'chat', 'facts.json'), 'utf8')) as { chats: Record<string, { read?: unknown }> }).chats[ASKED]?.read ?? null
+  const readBeforeTheNext = transcriptReaderCensus.bytesRead
+  const keeperNext = createWatches(startedAgain, lines)
+  keeperNext.listed(askedPlaced)
+  await keeperNext.ready()
+  const shownFromTheStore = transcriptReaderCensus.bytesRead - readBeforeTheNext < statSync(asking).size
+  const actsOfTheNext = createActs({ place, profile: id => (id === 1 ? profile : null), workspaceOf: () => null, chatChanged: () => {}, phoneLine, phoneStart }, lines, keeperNext)
+  const fromHome = phone('from-home')
+  const sentBeforeHome = sent.length
+  await actsOfTheNext.answer(fromHome.phone, { kind: 'answer', op: 'h-1', chat: ASKED, ask: askIdOf('ask-c'), answer: { outcome: 'allow' } })
+  check(
+    'a keeper that shows a chat from what the family’s folder keeps, with no phone watching it, still refuses an allow on a settled ask whose input is not on this computer, in the same words as the keeper before, and sends nothing',
+    keptOfTheAsked !== null && shownFromTheStore && j(fromHome.frames) === j([{ kind: 'receipt', op: 'h-1', receipt: { to: 'not_answered', words: MISSING_INPUT } }]) && sent.length === sentBeforeHome,
+    j({ kept: keptOfTheAsked !== null, shownFromTheStore, told: fromHome.frames, sent: sent.slice(sentBeforeHome) }),
+  )
+  keeperNext.end()
 
   const PAGED = '12121212-1212-4121-8121-121212121212'
   const PAGED_CHAT = `1.${PAGED}` as ChatId
@@ -1677,6 +1780,27 @@ try {
     j({ now: afterVersion.facts(unnamedName), keptAfter, unnamedMark }),
   )
   afterVersion.end()
+  const SWITCHED = '0000000f-0000-4000-8000-000000000000'
+  const modelOf = (): Array<string | undefined> => {
+    const record = readSessionWorkers()['concourse-w8']
+    return [record?.modelKey, record?.pendingModelKey]
+  }
+  updateConcourseWorkers(workers => {
+    workers['concourse-w8'] = { schema: 1, runnerId: 'concourse-w8', sessionId: SWITCHED, workspaceId: scratch, isolation: 'shared', modelKey: 'the-model-asked-for', spawnedAt: askedAt, lastLiveAt: askedAt }
+  })
+  const ownersControl = makeConcourseControl({ roster: emptyRoster } as never, { concourseDispatchHandler: dispatch, requestShutdown: () => {} })
+  const theSwitch = { action: SESSION_VERBS.setModel.daemon.action, sessionId: SWITCHED, by: 'phone:actor', model: 'the-model-asked-for', clientOpId: asOnce('m-once') }
+  const switchedOnce = await ownersControl(theSwitch)
+  updateConcourseWorkers(workers => {
+    workers['concourse-w8']!.modelKey = 'a-model-chosen-since'
+  })
+  const switchedAgain = await ownersControl(theSwitch)
+  check(
+    'a model switch asked again under the same op, after the session has moved to another model, is answered by the daemon that owns the session as it was the first time, from its record of that op, and switches nothing',
+    j(switchedOnce) === j({ outcome: 'noop', detail: 'already on the-model-asked-for' }) && j(switchedAgain) === j(switchedOnce) && j(modelOf()) === j(['a-model-chosen-since', undefined]),
+    j({ switchedOnce, switchedAgain, now: modelOf() }),
+  )
+
   const WHEN_FIRST_ON = '2026-12-01T00:00:00.000Z'
   const WHOLE_CHAT = '1.0000000c-0000-4000-8000-000000000000' as ChatId
   const CUT_CHAT = '1.0000000d-0000-4000-8000-000000000000' as ChatId

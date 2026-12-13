@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { readSessionAsks } from '../../../engine/connector/seatProjections.js'
 import { sleep } from '../../../platform/async/sleep.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
+import { readConcourseControlOps, readConcourseDispatches } from '../../concourse-workers/concourseDispatch.js'
 import { readSessionWorkers } from '../../concourse-workers/concourseWorkers.js'
 import { checkParams, checkResult } from '../../runner-wire/methods.js'
 import { SESSION_VERBS } from '../../runner-wire/sessionVerbs.js'
@@ -20,13 +21,16 @@ const LISTED_WITHIN_MS = 10_000
 const LISTED_LOOK_MS = 25
 const CONTROL = SESSION_VERBS.sessionControl.daemon.op
 const NO_SUCH_CHAT: Receipt = { to: 'refused', why: 'no_such_chat' }
+const SAID_BEFORE: Receipt = { to: 'say', result: { accepted: false, reason: 'duplicate' } }
 const REFUSED_BEFORE_READ: ReadonlySet<string> = new Set(['ETOOLARGE', 'EPROTO', 'ESTARTING', 'EAUTH', 'EOPERATOR'])
 
 type Reached = { readonly name: ChatName; readonly profile: ServedProfile }
 type Reply = Awaited<ReturnType<ServedProfile['rpc']>>
 
-function nothingReached(reply: Reply): string | null {
-  return !reply.ok && (reply.frameWritten === false || REFUSED_BEFORE_READ.has(reply.code)) ? reply.error : null
+function nothingReached(reply: Reply, profile: ServedProfile, so: string): string | null {
+  if (reply.ok) return null
+  if (reply.code === 'ENOCONN' && reply.frameWritten === false) return `Mercury is not running for ${profile.name} on the computer, so ${so}.`
+  return reply.frameWritten === false || REFUSED_BEFORE_READ.has(reply.code) ? reply.error : null
 }
 
 export type Acts = {
@@ -42,7 +46,7 @@ function issueWords(issues: ReadonlyArray<{ path: string; message: string }>): s
   return issues.map(issue => `${issue.path || 'the value'} ${issue.message}`).join('; ')
 }
 
-export function createActs(door: Pick<Door, 'place' | 'profile' | 'workspaceOf' | 'chatChanged' | 'phoneLine' | 'phoneStart'>, lines: Lines, watches: Pick<Watches, 'missingInput' | 'shownChildCall'>, listedWithinMs = LISTED_WITHIN_MS): Acts {
+export function createActs(door: Pick<Door, 'place' | 'profile' | 'workspaceOf' | 'chatChanged' | 'phoneLine' | 'phoneStart'>, lines: Lines, watches: Pick<Watches, 'missingInput' | 'shownChildCall' | 'read' | 'spoke' | 'begunBy'>, listedWithinMs = LISTED_WITHIN_MS): Acts {
   const reach = (chat: ChatId): Reached | null => {
     const name = chatNameOf(chat)
     const profile = name === null ? null : door.profile(name.profile)
@@ -58,6 +62,16 @@ export function createActs(door: Pick<Door, 'place' | 'profile' | 'workspaceOf' 
 
   const by = (from: Connection): string => `phone:${from.device}`
   const once = (from: Connection, op: string): string => createHash('sha256').update(`${from.device}\n${op}`).digest('hex')
+
+  const doneBefore = ({ name, profile }: Reached, action: string, id: string) => {
+    const done = readConcourseControlOps(profile.daemonDir)[id]
+    return done !== undefined && done.action === action && done.sessionId === name.session ? done : null
+  }
+
+  const heldByTheOwner = (profile: ServedProfile, line: string) => {
+    const held = readConcourseDispatches(profile.daemonDir)[line]
+    return held === undefined || held.state === 'failed' ? null : held
+  }
 
   const dispatched = async (from: Connection, profile: ServedProfile, prompt: SentPrompt, to: { readonly workspaceDir: string } | { readonly targetSessionId: string }) => {
     const words = typeof prompt.content === 'string' ? prompt.content : prompt.content.flatMap(block => (block.type === 'text' ? [block.text] : [])).join('\n')
@@ -92,17 +106,25 @@ export function createActs(door: Pick<Door, 'place' | 'profile' | 'workspaceOf' 
       if (placed === null || profile === null) return receipt(from, frame.op, { to: 'refused', why: 'no_such_folder' })
       const checked = checkParams(SESSION_VERBS.sendWords.runner.name, frame.prompt)
       if (!checked.ok) return receipt(from, frame.op, { to: 'not_delivered', words: `a prompt Mercury does not take: ${issueWords(checked.issues)}` })
-      const begun = door.phoneStart()
-      const reply = await dispatched(from, profile, frame.prompt, { workspaceDir: placed.workspace })
-      if (reply.ok && reply.sessionId !== undefined) {
-        const name = { profile: placed.profile, session: reply.sessionId }
-        if (reply.replay === undefined) begun(name)
+      const begunBefore = watches.begunBy(placed.profile, frame.prompt.id)
+      if (begunBefore !== null) return receipt(from, frame.op, { to: 'start', chat: begunBefore })
+      const shown = async (session: string, fresh?: (chat: ChatName) => void): Promise<void> => {
+        const name = { profile: placed.profile, session }
+        fresh?.(name)
         door.chatChanged(name)
         if (await listed(name)) return receipt(from, frame.op, { to: 'start', chat: chatIdOf(name) })
-        return logForDebugging(`[phone-door] the chat begun in ${placed.workspace} is ${reply.sessionId} and the list does not hold it yet: no receipt`)
+        logForDebugging(`[phone-door] the chat begun in ${placed.workspace} is ${session} and the list does not hold it yet: no receipt`)
       }
-      const unreached = nothingReached(reply)
-      if (unreached !== null) return receipt(from, frame.op, { to: 'not_delivered', words: unreached })
+      const begun = door.phoneStart()
+      const reply = await dispatched(from, profile, frame.prompt, { workspaceDir: placed.workspace })
+      if (reply.ok && reply.sessionId !== undefined) return shown(reply.sessionId, reply.replay === undefined ? begun : undefined)
+      const unreached = nothingReached(reply, profile, 'the chat was not begun')
+      if (unreached !== null) {
+        const held = heldByTheOwner(profile, frame.prompt.id)
+        if (held === null) return receipt(from, frame.op, { to: 'not_delivered', words: unreached })
+        if (held.sessionId !== undefined) return shown(held.sessionId)
+        return logForDebugging(`[phone-door] a chat begun in ${placed.workspace} is held by its daemon, which did not take this sending of it: no receipt`)
+      }
       if (reply.ok || reply.code !== 'EREFUSED') return logForDebugging(`[phone-door] a chat begun in ${placed.workspace} was not confirmed: ${reply.ok ? 'no session was named' : reply.error}`)
       if (reply.heldReason !== undefined) {
         const back = await profile.rpc({ op: SESSION_VERBS.concourseWithdraw.daemon.op, clientMessageId: frame.prompt.id }, { timeoutMs: ACT_WITHIN_MS })
@@ -116,6 +138,7 @@ export function createActs(door: Pick<Door, 'place' | 'profile' | 'workspaceOf' 
       if (reached === null) return receipt(from, frame.op, NO_SUCH_CHAT)
       const checked = checkParams(SESSION_VERBS.sendWords.runner.name, frame.prompt)
       if (!checked.ok) return receipt(from, frame.op, { to: 'not_delivered', words: `a prompt Mercury does not take: ${issueWords(checked.issues)}` })
+      if ((await watches.spoke(frame.chat, frame.prompt.id)) !== null) return receipt(from, frame.op, SAID_BEFORE)
       const line = door.phoneLine(reached.name)
       const reply = await dispatched(from, reached.profile, frame.prompt, { targetSessionId: reached.name.session }).catch((error: unknown) => {
         line.dropped()
@@ -123,9 +146,9 @@ export function createActs(door: Pick<Door, 'place' | 'profile' | 'workspaceOf' 
       })
       if (reply.ok ? reply.replay === undefined : reply.code === 'EUNCONFIRMED') line.taken()
       else line.dropped()
-      if (reply.ok) return receipt(from, frame.op, { to: 'say', result: reply.replay === undefined ? { accepted: true } : { accepted: false, reason: 'duplicate' } })
-      const unreached = nothingReached(reply)
-      if (unreached !== null) return receipt(from, frame.op, { to: 'not_delivered', words: unreached })
+      if (reply.ok) return receipt(from, frame.op, reply.replay === undefined ? { to: 'say', result: { accepted: true } } : SAID_BEFORE)
+      const unreached = nothingReached(reply, reached.profile, 'the line was not delivered')
+      if (unreached !== null) return receipt(from, frame.op, heldByTheOwner(reached.profile, frame.prompt.id) === null ? { to: 'not_delivered', words: unreached } : SAID_BEFORE)
       if (reply.code !== 'EREFUSED' || reply.heldReason !== undefined) return logForDebugging(`[phone-door] a line for ${reached.name.session} waits or did not reach the session: ${reply.error}`)
       receipt(from, frame.op, stopped(reached) ? { to: 'refused', why: 'ended' } : { to: 'not_delivered', words: reply.error })
     },
@@ -133,13 +156,16 @@ export function createActs(door: Pick<Door, 'place' | 'profile' | 'workspaceOf' 
     async withdraw(from, frame) {
       const reached = reach(frame.chat)
       if (reached === null) return receipt(from, frame.op, NO_SUCH_CHAT)
+      const spoke = await watches.spoke(frame.chat, frame.id)
+      if (spoke?.fate === 'taken_back') return receipt(from, frame.op, { to: 'withdraw', result: { withdrawn: true, text: spoke.text } })
+      if (spoke?.fate === 'taken') return receipt(from, frame.op, { to: 'withdraw', result: { withdrawn: false, reason: 'taken' } })
       const reply = await reached.profile.rpc(
         { op: CONTROL, action: SESSION_VERBS.withdrawSend.daemon.action, sessionId: reached.name.session, by: by(from), clientMessageId: frame.id },
         { timeoutMs: ACT_WITHIN_MS },
       )
       if (reply.ok && reply.withdrawn === true) return receipt(from, frame.op, { to: 'withdraw', result: { withdrawn: true, text: reply.text ?? '' } })
       if (reply.ok && reply.withdrawn === false && reply.reason !== undefined) return receipt(from, frame.op, { to: 'withdraw', result: { withdrawn: false, reason: reply.reason } })
-      const unreached = nothingReached(reply)
+      const unreached = nothingReached(reply, reached.profile, 'the line was not taken back')
       if (unreached !== null) return receipt(from, frame.op, { to: 'not_delivered', words: unreached })
       logForDebugging(`[phone-door] a take-back in ${reached.name.session} was not answered: ${reply.ok ? reply.detail : reply.error}`)
     },
@@ -147,11 +173,9 @@ export function createActs(door: Pick<Door, 'place' | 'profile' | 'workspaceOf' 
     async interrupt(from, frame) {
       const reached = reach(frame.chat)
       if (reached === null) return receipt(from, frame.op, NO_SUCH_CHAT)
-      const reply = await reached.profile.rpc(
-        { op: CONTROL, action: SESSION_VERBS.interrupt.daemon.action, sessionId: reached.name.session, by: by(from), turnId: frame.turn, clientOpId: once(from, frame.op) },
-        { timeoutMs: ACT_WITHIN_MS },
-      )
-      receipt(from, frame.op, { to: 'interrupt', result: { interrupted: reply.ok && reply.outcome === 'applied' } })
+      const action = SESSION_VERBS.interrupt.daemon.action
+      const reply = await reached.profile.rpc({ op: CONTROL, action, sessionId: reached.name.session, by: by(from), turnId: frame.turn, clientOpId: once(from, frame.op) }, { timeoutMs: ACT_WITHIN_MS })
+      receipt(from, frame.op, { to: 'interrupt', result: { interrupted: (reply.ok ? reply.outcome : doneBefore(reached, action, once(from, frame.op))?.outcome) === 'applied' } })
     },
 
     async answer(from, frame) {
@@ -160,12 +184,14 @@ export function createActs(door: Pick<Door, 'place' | 'profile' | 'workspaceOf' 
       const checked = checkResult(SESSION_VERBS.answerAsk.runner.name, frame.answer)
       if (!checked.ok) return receipt(from, frame.op, { to: 'not_answered', words: `an answer Mercury does not take: ${issueWords(checked.issues)}` })
       const requestId = requestIdOf(frame.ask)
+      await watches.read(frame.chat)
       const missing = watches.missingInput(frame.chat, requestId)
       if (missing !== undefined && checked.value.outcome === 'allow') return receipt(from, frame.op, { to: 'not_answered', words: MISSING_INPUT })
       const asked = missing === undefined
         ? readSessionAsks(reached.name.session, reached.profile.daemonDir)?.asks.find(standing => standing.requestId === requestId)
         : { toolName: missing, input: {} }
-      if (asked === undefined) return receipt(from, frame.op, { to: 'answer', taken: false })
+      const action = SESSION_VERBS.answerAsk.daemon.action
+      if (asked === undefined) return receipt(from, frame.op, { to: 'answer', taken: doneBefore(reached, action, once(from, frame.op))?.outcome === 'applied' })
       if (checked.value.outcome === 'allow' && 'named' in asked && asked.named && asked.agentId !== undefined) {
         const shown = watches.shownChildCall(from, frame.chat, requestId)
         if (!shown || shown.agent_id !== asked.agentId || shown.tool_use_id !== asked.toolUseId || shown.tool_name !== asked.toolName || !isDeepStrictEqual(shown.input, asked.input)) {
@@ -175,20 +201,22 @@ export function createActs(door: Pick<Door, 'place' | 'profile' | 'workspaceOf' 
       const built = answerFor(asked, checked.value)
       if (!built.ok) return receipt(from, frame.op, { to: 'not_answered', words: built.words })
       const reply = await reached.profile.rpc(
-        { op: CONTROL, action: SESSION_VERBS.answerAsk.daemon.action, sessionId: reached.name.session, by: by(from), requestId, allow: checked.value.outcome === 'allow', answer: built.answer, clientOpId: once(from, frame.op) },
+        { op: CONTROL, action, sessionId: reached.name.session, by: by(from), requestId, allow: checked.value.outcome === 'allow', answer: built.answer, clientOpId: once(from, frame.op) },
         { timeoutMs: ACT_WITHIN_MS },
       )
-      receipt(from, frame.op, { to: 'answer', taken: reply.ok && reply.outcome === 'applied' })
+      const taken = reply.ok ? reply.outcome : doneBefore(reached, action, once(from, frame.op))?.outcome
+      if (taken !== undefined) return receipt(from, frame.op, { to: 'answer', taken: taken === 'applied' })
+      receipt(from, frame.op, { to: 'not_answered', words: nothingReached(reply, reached.profile, 'the answer was not taken') ?? 'Mercury did not say whether it took this answer. The chat shows the request as answered once it has.' })
     },
 
     async setModel(from, frame) {
       const reached = reach(frame.chat)
       if (reached === null) return receipt(from, frame.op, NO_SUCH_CHAT)
-      const reply = await reached.profile.rpc(
-        { op: CONTROL, action: SESSION_VERBS.setModel.daemon.action, sessionId: reached.name.session, by: by(from), model: frame.model },
-        { timeoutMs: ACT_WITHIN_MS },
-      )
-      const unreached = nothingReached(reply)
+      const action = SESSION_VERBS.setModel.daemon.action
+      const reply = await reached.profile.rpc({ op: CONTROL, action, sessionId: reached.name.session, by: by(from), model: frame.model, clientOpId: once(from, frame.op) }, { timeoutMs: ACT_WITHIN_MS })
+      const done = reply.ok ? null : doneBefore(reached, action, once(from, frame.op))
+      if (done !== null) return receipt(from, frame.op, done.outcome === 'refused' ? { to: 'not_switched', words: done.detail ?? '' } : { to: 'set_model', result: { model: frame.model, at: 'now' } })
+      const unreached = nothingReached(reply, reached.profile, 'the model was not switched')
       if (unreached !== null) return receipt(from, frame.op, { to: 'not_switched', words: unreached })
       if (!reply.ok) return logForDebugging(`[phone-door] a model switch in ${reached.name.session} was not answered: ${reply.error}`)
       if (reply.outcome === 'refused') return receipt(from, frame.op, { to: 'not_switched', words: reply.detail ?? '' })

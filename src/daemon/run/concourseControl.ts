@@ -170,7 +170,9 @@ export function makeConcourseControl(state: DaemonRunState, { concourseDispatchH
     }
     if (action === SESSION_VERBS.setModel.daemon.action) {
       if (model === undefined || model === '') return { outcome: 'refused' as const, detail: `${SESSION_VERBS.setModel.daemon.action} requires model` }
-      return roster !== null ? await setSessionModel(sessionId, model, roster, undefined, words, replacedDefault) : { outcome: 'refused' as const, detail: 'daemon roster not ready' }
+      if (roster === null) return { outcome: 'refused' as const, detail: 'daemon roster not ready' }
+      const switched = await setSessionModel(sessionId, model, roster, undefined, words, replacedDefault)
+      return switched.outcome === 'applied' || switched.outcome === 'noop' || switched.outcome === 'refused' ? settle({ outcome: switched.outcome, ...(switched.detail !== undefined ? { detail: switched.detail } : {}) }) : switched
     }
     if (action === SESSION_VERBS.setEffort.daemon.action) {
       if (effort === undefined || effort === '') return { outcome: 'refused' as const, detail: `${SESSION_VERBS.setEffort.daemon.action} requires effort` }

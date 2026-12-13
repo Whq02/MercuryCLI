@@ -22,6 +22,8 @@ export type AsksHeard = { readonly open: readonly LiveAsk[]; readonly settled: r
 
 export type WindowStart = { readonly first: number; readonly within?: Within }
 
+export type LineFate = { readonly fate: 'waits' | 'taken_back'; readonly text: string } | { readonly fate: 'taken' | 'lost' }
+
 export type ChatLog = {
   head(): number
   entry(n: number): Logged | undefined
@@ -37,6 +39,9 @@ export type ChatLog = {
   page(before: number, least: number): WindowStart
   read(): Promise<number>
   asked(heard: AsksHeard): number
+  fromItsTranscript(): boolean
+  line(id: string): LineFate | null
+  begunBy(): string | null | undefined
 }
 
 export type Reading = { readonly whole: boolean; readonly since: string; readonly known?: Known }
@@ -47,7 +52,11 @@ type Stat = { readonly size: number; readonly ino: number; readonly mtime: numbe
 
 type Spoken = { readonly line: LastLine; readonly said: Said }
 
-const turnsAsked = { followed: [] as Array<() => void>, firstReads: [] as Array<() => void> }
+type Turn = { readonly taken: Promise<void>; readonly take: () => void }
+
+const TAKEN: LineFate = { fate: 'taken' }
+const LOST: LineFate = { fate: 'lost' }
+const turnsAsked = { followed: [] as Turn[], firstReads: [] as Turn[] }
 let turnsRunning = false
 
 function nextTurn(): void {
@@ -57,18 +66,27 @@ function nextTurn(): void {
     return
   }
   startImmediate(nextTurn)
-  next()
+  next.take()
 }
 
-function sliceTurn(followed: boolean, goesOn: boolean): Promise<void> {
-  return new Promise(resolve => {
-    if (followed) turnsAsked.followed.push(resolve)
-    else if (goesOn) turnsAsked.firstReads.unshift(resolve)
-    else turnsAsked.firstReads.push(resolve)
-    if (turnsRunning) return
+function sliceTurn(followed: boolean, goesOn: boolean): Turn {
+  let take = (): void => {}
+  const turn: Turn = { taken: new Promise(resolve => (take = resolve)), take: () => take() }
+  if (followed) turnsAsked.followed.push(turn)
+  else if (goesOn) turnsAsked.firstReads.unshift(turn)
+  else turnsAsked.firstReads.push(turn)
+  if (!turnsRunning) {
     turnsRunning = true
     startImmediate(nextTurn)
-  })
+  }
+  return turn
+}
+
+function ahead(turn: Turn): void {
+  const at = turnsAsked.firstReads.indexOf(turn)
+  if (at < 0) return
+  turnsAsked.firstReads.splice(at, 1)
+  turnsAsked.followed.push(turn)
 }
 
 function statOf(path: string): Stat | null {
@@ -177,6 +195,7 @@ export function openChatLog(session: string, transcript: string, order: string, 
   const callsOpen = new Set<string>()
   const answers: number[] = []
   const answerSaid: ReplyPlace[] = []
+  const lines = new Map<string, LineFate>()
   const inputMissing = new Map<string, string>()
   const waiting = new Map<string, LiveAsk>()
   const unnamedOpen = new Set<string>()
@@ -192,6 +211,8 @@ export function openChatLog(session: string, transcript: string, order: string, 
   let stat: Stat | null = null
   let standing: Known | null = null
   let stale = false
+  let active = false
+  let waitsFor: Turn | null = null
   let caughtUp = false
   let reading: Promise<number> | null = null
   let again = false
@@ -217,6 +238,12 @@ export function openChatLog(session: string, transcript: string, order: string, 
     const n = count
     if (Date.parse(at) <= since) before = n
     if (entry.is === 'prompt' && said !== undefined && 'first' in said) last = youSaid(entry.prompt, said)
+    if (entry.is === 'queued') lines.set(entry.prompt.id, { fate: 'waits', text: wordsOf(entry.prompt) })
+    if (entry.is === 'prompt') lines.set(entry.prompt.id, TAKEN)
+    if (entry.is === 'withdrawn') {
+      const was = lines.get(entry.id)
+      lines.set(entry.id, entry.why === 'taken_back' ? { fate: 'taken_back', text: was?.fate === 'waits' ? was.text : '' } : LOST)
+    }
     const answer = said !== undefined && 'reply' in said && entry.is === 'row' && entry.row.type === 'text' && entry.row.parent_call_id === undefined
     if (answer) {
       last = mercurySaid(entry.row.text, at, said)
@@ -349,7 +376,7 @@ export function openChatLog(session: string, transcript: string, order: string, 
   const through = (): ReadThrough | null => {
     if (standing !== null) return standing.read
     if (!caughtUp || stat === null || unnamedOpen.size > 0 || waiting.size > 0 || projection.asking()) return null
-    return { ...stat, journal: journal().length, before, last: last === null ? null : { at: last.line.at, said: last.said } }
+    return { ...stat, journal: journal().length, before, first: projection.firstLine(), last: last === null ? null : { at: last.line.at, said: last.said } }
   }
 
   const factsAt = (mark: number): ChatFacts | null => {
@@ -364,14 +391,19 @@ export function openChatLog(session: string, transcript: string, order: string, 
       if (!stale && sameStat(statOf(transcript), stat)) return 0
       standing = null
       stale = false
+      active = true
       caughtUp = false
       count = 0
       before = 0
       last = null
     }
-    const followed = readAs.whole || caughtUp
-    await sliceTurn(followed, false)
-    if (!caughtUp && !readAs.whole && standIn()) {
+    const turn = async (goesOn: boolean): Promise<void> => {
+      waitsFor = sliceTurn(readAs.whole || caughtUp || active, goesOn)
+      await waitsFor.taken
+      waitsFor = null
+    }
+    await turn(false)
+    if (!caughtUp && !readAs.whole && !active && standIn()) {
       caughtUp = true
       return count
     }
@@ -392,7 +424,7 @@ export function openChatLog(session: string, transcript: string, order: string, 
           }
         }
         if (!read.more) break
-        await sliceTurn(followed, true)
+        await turn(true)
       }
     } while (again)
     if (caughtUp) admit()
@@ -468,5 +500,14 @@ export function openChatLog(session: string, transcript: string, order: string, 
       return flight
     },
     asked,
+    fromItsTranscript() {
+      if (caughtUp && standing === null) return true
+      active = true
+      stale = standing !== null
+      if (waitsFor !== null) ahead(waitsFor)
+      return false
+    },
+    line: id => lines.get(id) ?? null,
+    begunBy: () => (!caughtUp ? undefined : standing !== null ? (standing.read?.first ?? null) : projection.firstLine()),
   }
 }
