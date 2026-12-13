@@ -141,15 +141,12 @@ provider's volume.
   `hf download` for the recipe's revision and file list (passing your stored
   Hugging Face token in `HF_TOKEN` when signed in so gated repositories
   download), hashes every file in one streaming pass, writes `SHA256SUMS`,
-  verifies the files, and posts a chat notice when done. On macOS and Linux
-  the job makes that environment with the first `python3` on PATH that can
-  make a virtual environment, started from `~/.local/share/mercury-host` in
-  Python's isolated mode, so no file in the project folder is taken for one of
-  Python's own modules; an environment already there that works is kept, and
-  where no `python3` on PATH can make one the job stops and says which Python
-  failed at `-m venv` and what it said. On Windows it uses the `python` on
-  PATH. Interrupted downloads
-  leave partial files in the folder; `b` resumes. If already banked, `b` lets you
+  verifies the files, and posts a chat notice when done. It reuses a working
+  virtual environment or makes one in Python's isolated mode from Mercury's
+  folder. It tries each `python3` on PATH on macOS and Linux, or `python`,
+  `python3` and `py` in order on Windows, until one can run `-m venv`. If
+  none can, it reports what failed. Interrupted downloads leave partial
+  files in the folder; `b` resumes. If already banked, `b` lets you
   choose `Verify instead (no download)` or
   `Bank again`.
 - **`v` (`verify`):** starts a background job (`verify-<id>`) that streams every

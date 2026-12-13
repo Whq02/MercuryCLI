@@ -124,14 +124,12 @@ says how much to free. A server Mercury did not start is not touched, and the
 turn says so.
 
 Downloads use the Bank's Hugging Face downloader, pinned to the repository
-revision and selected files. On macOS and Linux the downloader makes its
-environment in Mercury's own folder `~/.local/share/mercury-host` with the
-first `python3` on your PATH that can make a virtual environment, started from
-that folder in Python's isolated mode, so no file in your project folder is
-taken for one of Python's own modules. An environment already there that works
-is kept. Where no `python3` on PATH can make one, the pull stops and says
-which Python failed at `-m venv` and what it said. On Windows the downloader
-uses the `python` on PATH. Interrupted downloads remain in the Bank
+revision and selected files. The downloader reuses a working virtual
+environment in `~/.local/share/mercury-host`. To make one it tries `python3`
+on PATH on macOS and Linux, or `python`, `python3` and `py` in that order on
+Windows. It runs Python in isolated mode from Mercury's folder, not your
+project, and tries the next interpreter if `-m venv` fails. If none works,
+the pull stops and says why. Interrupted downloads remain in the Bank
 and resume on the next pull. File sizes and hashes must match the repository
 manifest before the model starts. Gated repositories use your Hugging Face
 sign-in from `/logins huggingface`; accept the repository's access terms

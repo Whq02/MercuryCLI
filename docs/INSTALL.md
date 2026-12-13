@@ -45,7 +45,11 @@ your configuration, sessions and profile folders
 (also run `npm uninstall -g mercury-tech-cli` if you installed the npm launcher).
 
 Mercury's installation is user-local and does not require administrator
-access. You can safely rerun an installation command.
+access. You can safely rerun an installation command. If `mercury install`
+cannot replace a working build, Mercury puts it back. If a new version fails
+its startup check after the switch, Mercury restores the previous version
+when there is one. The message says where the install stopped and how to
+retry.
 
 ### Installation paths
 
