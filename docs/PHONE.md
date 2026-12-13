@@ -159,6 +159,25 @@ A Mercury home that is not on the list of profiles neither opens nor keeps
 the door. `/phone` typed in a window of it says so and names the profiles the
 door belongs to. `/phone off` typed there still turns the door off.
 
+## Chat actions and usage
+
+In a phone app that supports these actions, swipe left on a chat to reveal
+its controls. Swiping alone changes nothing.
+
+- **Mute** silences notifications for this chat on this phone. Messages,
+  unread counts, other phones and the terminal are unchanged. **Unmute**
+  restores alerts for new requests.
+- **Archive** asks you to confirm. The computer checks that the chat is idle
+  before archiving it. The chat leaves the list on all paired phones, but
+  its history stays on the computer. Open it again on the computer to
+  resume it. If it is still working or waiting for an answer, finish that
+  first. Archiving from the phone never interrupts a turn.
+
+The chat and its crewmates can show different accounts. The phone shows
+usage and reset times when the account reports them. A subscription shows
+its usage limits rather than an estimated charge. A missing reading is not
+zero. Opening the phone does not make a new request to your model provider.
+
 ## When something is missing
 
 If Tailscale stops or signs out while the door is on, connect or sign in
