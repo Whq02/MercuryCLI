@@ -16,6 +16,7 @@ export const CLOUD_WORDS = {
   notARepo: 'This session’s folder is not in a git repository, and a runner is sent a commit. Open /cloud from a session in the repository.',
   noGrant: 'This session has no cloud CI grant, so nothing was started. The operator opens /cloud and chooses the CI row; then run mercury cloud ci again.',
   notThisSession: 'This cloud CI grant is another Mercury session’s, so nothing was started. The operator opens /cloud in this session and chooses the CI row.',
+  notPlainCi: 'This session holds a cloud CI grant, and it starts only the plain command `mercury cloud ci` (or `mercury cloud ci --json`) of the Mercury that gave it, so nothing was started and no run was used. Run it with nothing else on the line. If Mercury was updated after this window opened, the operator opens /cloud in a new window and chooses the CI row.',
   hostUnknown: 'This Mercury window does not know which daemon hosts this session, so nothing was started. The operator opens /cloud in this session and chooses the CI row again.',
   hostUntold: (why: string): string => `The daemon that hosts this session cannot be told apart from one a Mercury session started: ${why}. Stop it from a terminal of your own (\`mercury daemon stop\`), send this session a prompt so this window starts its own, then grant again`,
   hostGone: 'The daemon that answered is not the one that hosts this session, or that daemon has ended, so nothing was started and this session’s CI grant is void. The operator opens /cloud and chooses the CI row again.',
