@@ -52,6 +52,14 @@ async def older_close_row():
     assert rows[1]['original_type'] == 'close'
 
 
+async def leave_answers():
+    answers = [{'ledger': 'closed', 'note': 'none'}, {'note': 'stored', 'ledger': 'closed', 'noteChars': 1649}]
+    async with await start_fixture_server({'validate': False, 'methods': {'initialize': [{'result': INIT}], 'session/leave': [{'result': answer} for answer in answers]}}) as fixture:
+        async with await connect(mercury=fixture.mercury) as session:
+            for answer in answers:
+                assert await session.leave() == answer
+
+
 async def new_field():
     rows, settled = await rows_of({**ENVELOPE, 'type': 'wait', 'state': 'retry', 'warmth': 3})
     assert [row['type'] for row in rows] == ['session', 'wait', 'outcome'], words(settled)
@@ -170,6 +178,7 @@ async def same_words():
 async def main():
     await check('a row type the package does not know is delivered as unknown_row and the run completes', unknown_type)
     await check('the close row an older Mercury sends at its end, which this package no longer names, is delivered as unknown_row and the run completes', older_close_row)
+    await check('leave() reads the answer of this Mercury, whose note is always none, and the answer of an older Mercury, which may name a stored note and its length', leave_answers)
     await check('a known row with a field the package does not know is delivered whole', new_field)
     await check('a known row whose kind has a member the package does not list is delivered and the run completes', new_member)
     await check('an outcome whose status, error class or stop word the package does not list settles the run with that outcome: not completed, not retryable, and refused alone still raises a refusal', new_outcome_words)

@@ -44,6 +44,16 @@ await check('the close row an older Mercury sends at its end, which this package
   assert.deepEqual(rows.map(row => row.type), ['session', 'unknown_row', 'outcome'], words(settled))
   assert.equal((rows[1] as unknown as { original_type: string }).original_type, 'close')
 })
+await check('leave() reads the answer of this Mercury, whose note is always none, and the answer of an older Mercury, which may name a stored note and its length', async () => {
+  const answers = [{ ledger: 'closed', note: 'none' }, { note: 'stored', ledger: 'closed', noteChars: 1649 }]
+  const fixture = await startFixtureServer({ validate: false, methods: { initialize: [{ result: init }], 'session/leave': answers.map(result => ({ result })) } })
+  try {
+    const session = await connect({ mercury: fixture.mercury })
+    try {
+      for (const answer of answers) assert.deepEqual(await session.leave(), answer)
+    } finally { await session.close() }
+  } finally { await fixture.close() }
+})
 await check('a known row with a field the package does not know is delivered whole', async () => {
   const { rows, settled } = await rowsOf({ ...envelope, type: 'wait', state: 'retry', warmth: 3 })
   assert.deepEqual(rows.map(row => row.type), ['session', 'wait', 'outcome'], words(settled))

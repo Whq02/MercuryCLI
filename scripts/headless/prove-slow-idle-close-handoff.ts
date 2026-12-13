@@ -236,5 +236,32 @@ for (const engine of ['stopped', 'slow'] as const) {
   }
 }
 
+console.log('\n§6 mercury runner: a host leaves with session/leave, as the 0.3 packages do — the answer carries the ledger and the note "none" those packages require, and nothing is asked of the model')
+failHint = 'session/leave answers {ledger, note: "none"}: the result is declared in src/daemon/runner-wire/sessionVerbs.ts and returned by the leave arm in src/daemon/runner/runnerArms.ts; no note is written at a leave, so the note is always "none"'
+{
+  const { home, cwd, configDir, env } = world('leave-old-hosts-')
+  const fixture = await startFixtureApi([{ kind: 'text' as const, text: 'The run answered.' }, handoffTurn(NOTE)])
+  const host = hostRunner({ node: NODE, dist: DIST, cwd, home, env: env(fixture.url), argv: ['--model', MODEL] })
+  const killer = setTimeout(() => host.child.kill('SIGKILL'), 90_000)
+  try {
+    await host.initialize()
+    await host.prompt('say hello', { id: 'leave-old-hosts-1' })
+    await host.waitFor('the outcome row', row => row.type === 'outcome', 60_000)
+    const left = await host.request('session/leave', {})
+    check('the answer is {ledger: "closed", note: "none"}', JSON.stringify(left) === JSON.stringify({ ledger: 'closed', note: 'none' }), JSON.stringify(left))
+    const requests = fixture.messageRequests()
+    check('one request reached the model: the answer, and no ask for a note', requests.length === 1 && !requests.some(request => isHandoffRequest(request)), `${requests.length} requests, ${requests.filter(request => isHandoffRequest(request)).length} of them for a note`)
+    const entries = ledgerEntriesOf(configDir)
+    check('the ledger entry closes with no note', entries.length === 1 && typeof entries[0]!.endedAt === 'string' && entries[0]!.handoff === null, JSON.stringify(entries))
+    host.end()
+    check('the host closes its end: the runner exits 0', (await host.exited) === 0, host.stderr().slice(-300))
+  } finally {
+    clearTimeout(killer)
+    await host.stop()
+    await fixture.close()
+    rmSync(home, { recursive: true, force: true })
+  }
+}
+
 console.log(failures === 0 ? '\nprove-slow-idle-close-handoff: ALL LAWS HOLD' : `\nprove-slow-idle-close-handoff: ${failures} FAILURE(S)`)
 process.exit(failures === 0 ? 0 : 1)

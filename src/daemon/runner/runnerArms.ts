@@ -199,7 +199,7 @@ export function runnerArmsOf(ports: RunnerPorts): RunnerArms {
     },
     [SESSION_VERBS.leave.runner.name]: async () => {
       const closed = live.inFlightAbort !== null ? null : await closeLineageSession('quit')
-      return { ledger: closed !== null && lineageKept() ? 'closed' : 'absent' }
+      return { ledger: closed !== null && lineageKept() ? 'closed' : 'absent', note: 'none' }
     },
     'agent/resume': async (params, _ref, signal) => {
       const target = getAppState().tasks[params.agent_id]

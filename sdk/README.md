@@ -585,7 +585,7 @@ A built-in refusal that fired is listed in `wards`, a permission denial in `deni
 ## Moving from 0.3
 
 - The `close` row is gone, with the note Mercury 1.1.7 no longer writes when a hosted session ends: remove `CloseRow`, a `close` case over `Row` or `ROW_TYPES`, and `on('close', …)`. The row an older Mercury still sends arrives as `unknown_row`.
-- `leave()` resolves to `{ ledger }`; `note` and `noteChars` are gone from its result. For a note, send `/handoff` as a prompt before `leave()`: that turn's `outcome` carries it as its `answer`.
+- `leave()` writes no note: with Mercury 1.1.7 it resolves to `{ ledger, note: 'none' }`, and `noteChars` is gone from its result. For a note, send `/handoff` as a prompt before `leave()`: that turn's `outcome` carries it as its `answer`.
 - A value is held to your schema as Mercury holds it, for every keyword the package reads: a value that more than one member of a `oneOf` takes is refused, a keyword beside `anyOf` or `oneOf` is read, and a schema that is `false` takes no value.
 - An interrupt asked before the `session` row, by `interrupt()` or by the `signal` option, waits five seconds for that row and then ends the process; `outcome` rejects with `MercuryExitError`.
 - If you match `ROW_TYPES` or the `type` of a `Row` to the last member, name `tool_start`.
