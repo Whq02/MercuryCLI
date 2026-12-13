@@ -677,17 +677,6 @@ try {
     JSON.stringify({ receipt: toldSwitch, model: chatOfProfile(other)?.model }),
   )
 
-  const busyFolder = directoryNow()?.profiles.find(profile => profile.id === String(other))?.folders.find(folder => folder.chats.some(chat => chat.id === heardChat?.id))?.id
-  const held = aStart(busyFolder, HELD_THROUGH_THE_KEEPER)
-  if (busyFolder !== undefined) phone.say(held)
-  const toldHeld = await receiptOf(phone, held.op)
-  await settled(phone)
-  check(
-    `a chat the phone begins in profile ${other}’s folder while that folder is busy and has no git is held there and taken back: one receipt that it was not delivered, saying the folder needs git, and no session is begun with it`,
-    toldHeld?.to === 'not_delivered' && toldHeld.words === NEEDS_GIT && receiptsOf(phone, held.op).length === 1 && holdersOf(HELD_THROUGH_THE_KEEPER).length === 0,
-    JSON.stringify({ folder: busyFolder, receipts: receiptsOf(phone, held.op), holders: holdersOf(HELD_THROUGH_THE_KEEPER) }),
-  )
-
   const idleFolderId = (): string | undefined => directoryNow()?.profiles.find(profile => profile.id === String(other))?.folders.find(folder => folder.chats.some(chat => chatNameOf(chat.id)?.session === idleBegun?.sessionId))?.id
   await untilAsync(async () => idleFolderId() !== undefined, WAIT_MS, 25)
   const begin = aStart(idleFolderId(), BEGUN_THROUGH_THE_KEEPER)
@@ -745,6 +734,20 @@ try {
     standing?.request.kind === 'tool' && standing.request.tool_name === 'Write' && standing.request.input.file_path === join(scratch, 'written-through-the-keeper.txt') && heldWhileAsking?.pid === pidOf(other) && heldWhileAsking.letGo === undefined && asksWhileAsking === 1 && queuedSeen(),
     JSON.stringify({ ask: standing?.request ?? null, hold: heldWhileAsking ?? null, asks: asksWhileAsking, queued: queuedSeen(), taken: takenIn(phone, heardChat?.id, queued.prompt.id) }),
   )
+
+  const busyFolder = directoryNow()?.profiles.find(profile => profile.id === String(other))?.folders.find(folder => folder.chats.some(chat => chat.id === heardChat?.id))?.id
+  const held = aStart(busyFolder, HELD_THROUGH_THE_KEEPER)
+  const busy = busyFolder !== undefined && standing !== undefined && asksWhileAsking === 1
+  if (busy) phone.say(held)
+  const toldHeld = busy ? await receiptOf(phone, held.op) : undefined
+  await settled(phone)
+  const asksAfterStart = asksStandingIn(other, heldSession)
+  check(
+    `a chat the phone begins in profile ${other}’s folder while that ask keeps the folder busy and it has no git is held there and taken back: one receipt that it was not delivered, saying the folder needs git, and no session is begun with it`,
+    asksAfterStart === 1 && toldHeld?.to === 'not_delivered' && toldHeld.words === NEEDS_GIT && receiptsOf(phone, held.op).length === 1 && holdersOf(HELD_THROUGH_THE_KEEPER).length === 0,
+    JSON.stringify({ folder: busyFolder, asksWhileAsking, asksAfterStart, receipts: receiptsOf(phone, held.op), holders: holdersOf(HELD_THROUGH_THE_KEEPER) }),
+  )
+
   const takeBackOp = `keeper-${randomUUID()}`
   if (heardChat !== undefined) phone.say({ kind: 'withdraw', op: takeBackOp, chat: heardChat.id, id: queued.prompt.id })
   const toldTakeBack = await receiptOf(phone, takeBackOp)
