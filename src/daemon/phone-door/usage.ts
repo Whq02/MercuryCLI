@@ -1,6 +1,6 @@
-import { readdirSync, statSync } from 'node:fs'
-import { join } from 'node:path'
-import { readSessionFacts, sessionFactsDir, type SessionFactsV1 } from '../../engine/connector/seatProjections.js'
+import { readdirSync } from 'node:fs'
+import { basename } from 'node:path'
+import { readSessionFacts, sessionFactsDir, sessionFactsPath, type SessionFactsV1 } from '../../engine/connector/seatProjections.js'
 import { anthropicUsageOwner, anthropicWindowClosedUntil, rateLimitTypeOfClaim, WEEKLY_POOL_CLAIMS } from '../../models/roads/anthropic/anthropicLimits.js'
 import { API_BILLING_TIER, usageWindowLabel } from '../../models/roads/provider-usage/shared.js'
 import type { ProviderFamilyId } from '../../models/roads/providerAdapter.js'
@@ -51,37 +51,35 @@ export function billingOf(source: Pick<ActiveSourceUsage, 'provider' | 'shape' |
   return planWindowsSeen ? 'plan' : undefined
 }
 
-const factsRead = new Map<string, { readonly key: string; readonly facts: SessionFactsV1 | null }>()
+type UsageSnapshot = Pick<SessionFactsV1, 'usage'>
+let reading: { dir: string; sessions: Map<string, UsageSnapshot> } | undefined
 
-export function factsOfThisHome(daemonDir: string): readonly SessionFactsV1[] {
-  const dir = sessionFactsDir(daemonDir)
-  let names: string[]
+export function notePublishedUsage(facts: Pick<SessionFactsV1, 'sessionId' | 'usage'>, dir: string): void {
+  if (reading?.dir !== dir) return
+  reading.sessions.set(basename(sessionFactsPath(facts.sessionId, dir)), { usage: facts.usage })
+}
+
+export function forgetPublishedUsage(): void {
+  reading = undefined
+}
+
+export function factsOfThisHome(daemonDir: string): readonly UsageSnapshot[] {
+  if (reading?.dir !== daemonDir) reading = { dir: daemonDir, sessions: new Map() }
+  const { sessions } = reading
+  let names: Set<string>
   try {
-    names = readdirSync(dir).filter(name => name.endsWith('.json'))
+    names = new Set(readdirSync(sessionFactsDir(daemonDir)).filter(name => name.endsWith('.json')))
   } catch (error) {
     if (!isENOENT(error)) passedOver(error)
-    names = []
+    return []
   }
-  const found: SessionFactsV1[] = []
-  const there = new Set<string>()
+  for (const name of sessions.keys()) if (!names.has(name)) sessions.delete(name)
   for (const name of names) {
-    const path = join(dir, name)
-    let key: string
-    try {
-      const at = statSync(path)
-      key = `${at.mtimeMs}:${at.size}:${at.ino}`
-    } catch (error) {
-      if (!isENOENT(error)) passedOver(error)
-      continue
-    }
-    there.add(path)
-    const held = factsRead.get(path)
-    const facts = held?.key === key ? held.facts : readSessionFacts(name.slice(0, -'.json'.length), daemonDir)
-    if (held?.key !== key) factsRead.set(path, { key, facts })
-    if (facts !== null) found.push(facts)
+    if (sessions.has(name)) continue
+    const facts = readSessionFacts(name.slice(0, -'.json'.length), daemonDir)
+    if (facts !== null) sessions.set(name, { usage: facts.usage })
   }
-  for (const path of factsRead.keys()) if (!there.has(path)) factsRead.delete(path)
-  return found
+  return [...sessions.values()]
 }
 
 let history: { readonly at: number; readonly rows: readonly UsageObservation[] } | null = null
@@ -112,7 +110,7 @@ function seenInHistory(asked: Asked, now: number): Seen[] {
     }))
 }
 
-function seenByAnthropic(facts: SessionFactsV1, owner: string, since: number | undefined): Seen[] {
+function seenByAnthropic(facts: UsageSnapshot, owner: string, since: number | undefined): Seen[] {
   const observed = facts.usage.anthropicObserved
   if (observed === undefined || observed.owner !== owner) return []
   return ANTHROPIC_SEEN.flatMap(([field, group, key]): Seen[] => {
@@ -122,7 +120,7 @@ function seenByAnthropic(facts: SessionFactsV1, owner: string, since: number | u
   })
 }
 
-function seenByOpenai(facts: SessionFactsV1): Seen[] {
+function seenByOpenai(facts: UsageSnapshot): Seen[] {
   const observed = facts.usage.openaiObserved
   return [observed?.primary, observed?.secondary].flatMap((band): Seen[] =>
     band === undefined || !counted(band.usedPct) || !counted(band.observedAtMs)
@@ -183,7 +181,7 @@ function meterOf(family: string, seen: Seen): UsageMeter {
   }
 }
 
-function creditsOf(counting: readonly SessionFactsV1[]): UsageMeter[] {
+function creditsOf(counting: readonly UsageSnapshot[]): UsageMeter[] {
   const stated = counting.flatMap(facts => (facts.usage.openaiObserved?.credits === undefined ? [] : [facts.usage.openaiObserved.credits])).sort((one, other) => other.observedAtMs - one.observedAtMs)[0]
   if (stated === undefined) return []
   const credits = openaiSubscriptionCredits({ openaiObserved: () => ({ credits: stated }) })
@@ -193,7 +191,7 @@ function creditsOf(counting: readonly SessionFactsV1[]): UsageMeter[] {
   return [{ key: 'credits', label: 'Credits', value: { kind: 'figure', display: credits.display }, ...(until === undefined ? {} : { fresh_until: until }), ...(asOf === undefined ? {} : { as_of: asOf }) }]
 }
 
-function limitedUntil(asked: Asked, counting: readonly SessionFactsV1[], owner: string, now: number): string | undefined {
+function limitedUntil(asked: Asked, counting: readonly UsageSnapshot[], owner: string, now: number): string | undefined {
   if (asked.family === 'anthropic') {
     const fact = counting.flatMap(facts => (facts.usage.anthropicWindow?.owner === owner ? [facts.usage.anthropicWindow] : [])).sort((one, other) => other.observedAtMs - one.observedAtMs)[0]
     if (fact === undefined || (asked.since !== undefined && fact.observedAtMs < asked.since)) return undefined
@@ -204,7 +202,7 @@ function limitedUntil(asked: Asked, counting: readonly SessionFactsV1[], owner: 
   return fact === undefined || fact.state === 'clear' || fact.resetsAtMs <= now ? undefined : iso(fact.resetsAtMs)
 }
 
-export function readingsOfThisHome(asked: Asked, facts: readonly SessionFactsV1[], now: number): Readings {
+export function readingsOfThisHome(asked: Asked, facts: readonly UsageSnapshot[], now: number): Readings {
   const owner = asked.family === 'anthropic' ? anthropicUsageOwner() : ''
   const counting = asked.family === 'anthropic' ? facts : asked.account === undefined ? [] : facts.filter(each => accountThatSent(asked.accounts, each.usage.modelSpend, asked.family) === asked.account)
   const seen = [...seenInHistory(asked, now), ...counting.flatMap(each => (asked.family === 'anthropic' ? seenByAnthropic(each, owner, asked.since) : asked.family === 'openai' ? seenByOpenai(each) : []))]
