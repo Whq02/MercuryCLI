@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process'
+import { isExecutableFile, pathLookupExtensions, programSearchDirs } from '../host-os/programs.js'
 import { flagEnv } from '../substrate/flagRegistry.js'
 import { subprocessEnv } from '../processes/subprocessEnv.js'
 import { writeSync } from 'node:fs'
@@ -27,28 +27,25 @@ const CLASSIC_BASH_PATHS = [
   'C:\\Program Files (x86)\\Git\\bin\\bash.exe',
 ] as const
 
-function whereGit(env: NodeJS.ProcessEnv): string {
-  try {
-    const result = spawnSync('where.exe', ['git'], {
-      encoding: 'utf8',
-      timeout: 5000,
-      windowsHide: true,
-      env,
-    })
-    if (result.status === 0 && !result.error && typeof result.stdout === 'string') return result.stdout
-  } catch (error) {
-    passedOver(error)
+function gitOnPath(env: NodeJS.ProcessEnv): string[] {
+  const found: string[] = []
+  const suffixes = pathLookupExtensions(env, 'win32')
+  for (const dir of new Set(programSearchDirs(env.PATH ?? env.Path ?? '', 'win32'))) {
+    for (const suffix of suffixes) {
+      const file = resolve(dir, `git${suffix}`)
+      if (!pathExists(file) || !isExecutableFile(file, 'win32')) continue
+      found.push(file)
+      break
+    }
   }
-  return ''
+  return found
 }
 
-function gitPaths(output: string, exists: (file: string) => boolean): string[] {
+function gitPaths(found: string[], exists: (file: string) => boolean): string[] {
   const candidates: string[] = []
   const resolvedCwd = resolve(process.cwd()).toLowerCase()
   const cwdPrefix = resolvedCwd.endsWith(sep) ? resolvedCwd : `${resolvedCwd}${sep}`
-  for (const line of output.split(/\r?\n/)) {
-    const entry = line.trim()
-    if (entry === '') continue
+  for (const entry of found) {
     const resolvedEntry = resolve(entry).toLowerCase()
     if (resolvedEntry === resolvedCwd || resolvedEntry.startsWith(cwdPrefix)) {
       logForDebugging(`windowsPaths: skipping git ${entry} (inside the working directory)`)
@@ -97,7 +94,7 @@ export const GIT_BASH_REMEDY =
   'set MERCURY_GIT_BASH_PATH=<path to bash.exe> ' +
   '(for example C:\\Program Files\\Git\\bin\\bash.exe) if one is already installed, or turn the shell engine on.'
 
-export function gitBashDiscovery({ search = whereGit, exists = pathExists } = {}) {
+export function gitBashDiscovery({ search = gitOnPath, exists = pathExists } = {}) {
   const pin = once(() => {
     const named = flagEnv('MERCURY_GIT_BASH_PATH')?.trim().replace(/^"(.*)"$/, '$1').trim()
     if (!named) return { path: null }

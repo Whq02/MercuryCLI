@@ -25,7 +25,7 @@ try {
     exists: (path: string) => programs.has(path),
     search: () => {
       searches++
-      return dirs.map(git).join('\r\n') + '\r\n'
+      return dirs.map(git)
     },
   }
   const regular = gitBashDiscovery(machine)
