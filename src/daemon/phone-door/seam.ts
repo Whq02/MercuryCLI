@@ -91,9 +91,13 @@ export type ChatFacts = {
   readonly unread: number
 }
 
+export type Placed = { readonly name: ChatName; readonly place: ChatPlace }
+
 export type ChatLogs = {
   readonly version: string
-  facts(chat: ChatName, place: ChatPlace): ChatFacts | null
+  listed(chats: readonly Placed[]): void
+  facts(chat: ChatName): ChatFacts | null
+  ready(): Promise<void>
 }
 
 export type Via = 'local' | 'serve'

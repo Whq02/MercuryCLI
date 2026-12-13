@@ -10,7 +10,7 @@ export const chatPart: DoorPart = door => {
   const lines = openLines(join(door.folder, 'chat', 'lines.jsonl'))
   const watches = createWatches(door, lines)
   const acts = createActs(door, lines, watches)
-  door.chatLogs({ version: LOG_VERSION, facts: watches.facts })
+  door.chatLogs({ version: LOG_VERSION, listed: watches.listed, facts: watches.facts, ready: watches.ready })
   door.hear('watch', watches.watch)
   door.hear('earlier', watches.earlier)
   door.hear('unwatch', watches.unwatch)

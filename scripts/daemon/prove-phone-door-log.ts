@@ -2,13 +2,15 @@
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 
 import { createHash } from 'node:crypto'
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { getSessionId, getSessionProjectDir, switchSession } from '../../src/boot/process-state/processState.ts'
 import { withdrawAfterExit } from '../../src/daemon/run/sweep.ts'
+import { createAssistantMessage } from '../../src/engine/message-shapes/factories.ts'
 import type { AssistantMessage } from '../../src/engine/message-shapes/message.ts'
+import { NO_RESPONSE_REQUESTED } from '../../src/engine/message-shapes/rejectionText.ts'
 import type { LegacyTurnYield } from '../../src/engine/loop/project-legacy.ts'
 import { transcriptReaderCensus } from '../../src/sessions/transcripts/transcriptBytes.ts'
 import { settledSidechainMessages } from '../../src/sessions/transcripts/settledSidechainMessages.ts'
@@ -26,9 +28,9 @@ import { concourseDeltaPath, concourseWorkersPath, readSessionRowsSnapshot, read
 import { daemonDir as ownDaemonDir } from '../../src/daemon/control/controlSocket.ts'
 import { listObligations } from '../../src/crew/crewmates/obligations.ts'
 import { createActs } from '../../src/daemon/phone-door/chat/acts.ts'
-import { createProjection, type Logged } from '../../src/daemon/phone-door/chat/entries.ts'
+import { createProjection, type Logged, MISSING_INPUT } from '../../src/daemon/phone-door/chat/entries.ts'
 import { openLines } from '../../src/daemon/phone-door/chat/lines.ts'
-import { openChatLog } from '../../src/daemon/phone-door/chat/log.ts'
+import { type AsksHeard, openChatLog } from '../../src/daemon/phone-door/chat/log.ts'
 import { readTranscript } from '../../src/daemon/phone-door/chat/records.ts'
 import { createWatches } from '../../src/daemon/phone-door/chat/watch.ts'
 import { askIdOf, type Connection, type LiveAsk, type ServedProfile } from '../../src/daemon/phone-door/seam.ts'
@@ -216,7 +218,9 @@ try {
 
   const growing = join(scratch, 'growing.jsonl')
   writeFileSync(growing, '')
-  const log = openChatLog(SESSION, growing, join(scratch, 'growing-asks.jsonl'), () => ({ open: [], settled: [], unwaited: new Set<string>() }), null)
+  const noAsks = (): AsksHeard => ({ open: [], settled: [], unwaited: new Set<string>() })
+  const BEFORE_EVERY_LINE = new Date(0).toISOString()
+  const log = openChatLog(SESSION, growing, join(scratch, 'growing-asks.jsonl'), noAsks, { whole: true, since: BEFORE_EVERY_LINE })
   const bytes = Buffer.from(whole, 'utf8')
   let drifted = ''
   for (let at = 0; at < bytes.length; at += 211) {
@@ -227,9 +231,41 @@ try {
     }
   }
   check('followed as it grows, cut anywhere in a line, the log never renumbers an entry and ends as the whole read does', drifted === '' && log.head() === first.length, drifted || `${log.head()} entries where ${first.length} stand`)
-  const facts = log.facts()
-  check('a log knows its head, its last line and who said it, and counts what Mercury said while nobody watched', facts?.head === first.length && facts.last?.from === 'you' && facts.last.text === 'a line a host program named itself' && facts.unread === 2, j(facts))
-  check('a watcher\'s arrival clears what was unread', log.watchedBy(1) && log.facts()?.unread === 0, j(log.facts()))
+  const facts = log.facts(0)
+  check('a log knows its head, its last line and who said it, and counts the replies of Mercury’s main thread after its mark', facts?.head === first.length && facts.last?.from === 'you' && facts.last.text === 'a line a host program named itself' && facts.unread === 2, j(facts))
+  const mercurySaid = first.flatMap(logged => (logged.entry.is === 'row' && logged.entry.row.type === 'text' && logged.entry.row.parent_call_id === undefined ? [logged.n] : []))
+  check('a mark at the first reply leaves only the second unread, and a mark at the head leaves nothing', mercurySaid.length === 2 && log.facts(mercurySaid[0]!)?.unread === 1 && log.facts(log.head())?.unread === 0, j({ mercurySaid, atFirst: log.facts(mercurySaid[0]!), atHead: log.facts(log.head()) }))
+  const light = openChatLog(SESSION, file, join(scratch, 'light-asks.jsonl'), noAsks, { whole: false, since: BEFORE_EVERY_LINE })
+  await light.read()
+  check('a log that keeps no entries counts the same head, last line and unread as one that keeps them all', j(light.facts(0)) === j(facts) && light.entry(1) === undefined, j(light.facts(0)))
+  const afterEveryLine = openChatLog(SESSION, file, join(scratch, 'after-asks.jsonl'), noAsks, { whole: false, since: new Date(Date.parse(first.at(-1)!.at) + 1).toISOString() })
+  await afterEveryLine.read()
+  check('a log first read after the door was first enabled has its whole history as its baseline, and one begun after has none', afterEveryLine.baseline() === first.length && light.baseline() === 0, j({ after: afterEveryLine.baseline(), before: light.baseline() }))
+  const comeBack = join(scratch, 'come-back.jsonl')
+  writeFileSync(
+    comeBack,
+    encodeSeedTranscript(
+      [
+        queue('enqueue', P1, 'a line after a restart'),
+        queue('dequeue', P1),
+        { type: 'turn-start', sessionId: SESSION, turnId: T1, timestamp: tick() },
+        { type: 'user', uuid: P1, timestamp: tick(), sessionId: SESSION, message: { role: 'user', content: 'a line after a restart' } },
+        { ...createAssistantMessage({ content: NO_RESPONSE_REQUESTED }), timestamp: tick(), sessionId: SESSION },
+        said(95, 'msg_resumed', 'The reply to it.', 'end_turn'),
+        { type: 'turn-end', sessionId: SESSION, turnId: T1, status: 'completed', timestamp: tick() },
+      ],
+      SESSION,
+    ),
+  )
+  const resumedRows = project(comeBack, Infinity).flatMap(logged => (logged.entry.is === 'row' ? [logged.entry.row] : []))
+  const resumedLog = openChatLog(SESSION, comeBack, join(scratch, 'come-back-asks.jsonl'), noAsks, { whole: false, since: BEFORE_EVERY_LINE })
+  await resumedLog.read()
+  const resumedFacts = resumedLog.facts(0)
+  check(
+    'the reply Mercury puts in for itself when a session comes back after a line it never answered is no entry, as at the computer: the turn shows only its real reply and counts one step, and the chat reads that reply as its last line and 1 unread',
+    j(resumedRows.flatMap(row => (row.type === 'text' ? [row.text] : []))) === j(['The reply to it.']) && resumedRows.find(row => row.type === 'outcome')?.steps === 1 && resumedFacts?.unread === 1 && resumedFacts.last?.text === 'The reply to it.',
+    j({ rows: resumedRows.map(row => row.type), resumedFacts }),
+  )
 
   const CHAT = `1.${SESSION}` as ChatId
   const live = join(scratch, 'live.jsonl')
@@ -264,7 +300,6 @@ try {
     const transcript = listed.get(chat.session)
     return transcript === undefined ? null : { transcript, workspace: scratch }
   }
-  const placeOf = (session: string): { transcript: string; workspace: string } => place({ session }) ?? { transcript: '', workspace: scratch }
   const watches = createWatches({ place, chatChanged: chat => void changed.push(chat.session), profile: id => (id === 1 ? profile : null), folder }, lines)
   const FOLDER = '1.0123456789ab' as FolderId
   const begunChats: string[] = []
@@ -315,7 +350,7 @@ try {
   watches.watch(one.phone, { kind: 'watch', chat: CHAT, after: 0 })
   await until(() => watching(one).length === 1)
   check('a watch from 0 is answered with every entry in order and then watching, whose head is the last number', j(numbers(one)) === j(Array.from({ length: halfHead }, (_, at) => at + 1)) && j(watching(one)) === j([halfHead]) && one.frames.at(-1)?.kind === 'watching', `${j(numbers(one))} then watching ${j(watching(one))}, head ${halfHead}`)
-  check('what a chat\'s log holds is what the directory is told of it', j(watches.facts({ profile: 1, session: SESSION }, placeOf(SESSION))?.head) === j(halfHead), j(watches.facts({ profile: 1, session: SESSION }, placeOf(SESSION))))
+  check('what a chat\'s log holds is what the directory is told of it', j(watches.facts({ profile: 1, session: SESSION })?.head) === j(halfHead), j(watches.facts({ profile: 1, session: SESSION })))
 
   const two = phone('two')
   watches.watch(two.phone, { kind: 'watch', chat: CHAT, after: halfHead - 3 })
@@ -355,7 +390,7 @@ try {
     }
     return counts.size === 0 ? 'nothing' : [...counts].map(([named, count]) => `${count} ${named}`).join(', ')
   }
-  check('a chat that leaves the listing while it is still being read for a phone answers that phone gone, not a log', j(stranded.frames.map(frame => frame.kind)) === j(['gone']) && watches.facts({ profile: 1, session: LEAVING }, placeOf(LEAVING)) === null, told(stranded))
+  check('a chat that leaves the listing while it is still being read for a phone answers that phone gone, not a log', j(stranded.frames.map(frame => frame.kind)) === j(['gone']) && watches.facts({ profile: 1, session: LEAVING }) === null, told(stranded))
 
   const longHead = project(long, Infinity).length
   const quitter = phone('quitter')
@@ -383,7 +418,7 @@ try {
   ending.watch(last.phone, { kind: 'watch', chat: CHAT, after: 0 })
   ending.end()
   await new Promise(resolve => setImmediate(resolve))
-  check('a watch that arrives as the door ends is told nothing and leaves no chat open behind it', last.frames.length === 0 && ending.facts({ profile: 1, session: SESSION }, placeOf(SESSION)) === null, `${told(last)} · ${j(ending.facts({ profile: 1, session: SESSION }, placeOf(SESSION)))}`)
+  check('a watch that arrives as the door ends is told nothing and leaves no chat open behind it', last.frames.length === 0 && ending.facts({ profile: 1, session: SESSION }) === null, `${told(last)} · ${j(ending.facts({ profile: 1, session: SESSION }))}`)
 
   watches.unwatch(two.phone)
   const three = phone('three')
@@ -395,7 +430,7 @@ try {
   const before = two.frames.length
   listed.delete(SESSION)
   watches.left({ profile: 1, session: SESSION })
-  check('a chat that leaves the listing tells its watchers gone, and a phone that had left it nothing', one.frames.at(-1)?.kind === 'gone' && two.frames.length === before && watches.facts({ profile: 1, session: SESSION }, placeOf(SESSION)) === null, `${j(one.frames.at(-1))} · ${two.frames.length - before} frames to the phone that left`)
+  check('a chat that leaves the listing tells its watchers gone, and a phone that had left it nothing', one.frames.at(-1)?.kind === 'gone' && two.frames.length === before && watches.facts({ profile: 1, session: SESSION }) === null, `${j(one.frames.at(-1))} · ${two.frames.length - before} frames to the phone that left`)
   one.close()
 
   const TALK = `1.${LIVE}` as ChatId
@@ -1171,11 +1206,18 @@ try {
   builtAgain.watch(anew.phone, { kind: 'watch', chat: ASKED, after: 0 })
   await until(() => watching(anew).length === 1)
   const afterHeld = resumer.frames.filter(frame => frame.kind === 'entry')
+  const ONLY_PUBLISHED = ['ask-c', 'ask-p']
+  const withoutPublishedInputs = (frames: MachineFrame[]): unknown[] =>
+    frames.map(frame => (frame.kind === 'entry' && frame.entry.is === 'ask' && ONLY_PUBLISHED.includes(frame.entry.id) ? { ...frame, entry: { ...frame.entry, request: { tool_use_id: frame.entry.request.tool_use_id, tool_name: frame.entry.request.tool_name } } } : frame))
+  const anewEntries = anew.frames.filter(frame => frame.kind === 'entry')
+  const shownWithout = anewEntries.filter(frame => frame.kind === 'entry' && frame.entry.is === 'ask' && ONLY_PUBLISHED.includes(frame.entry.id))
   check(
-    'a door built again in the same home puts each ask its runner names none for, and its settlement, back at its own number among the entries drawn from the session’s rows, so nothing after them moves: unnamed asks shown and settled (an old runner’s main and child asks, project checks’), one still standing, then a named ask raised and settled, then the door built again: a phone that held the chat to N is sent from N + 1 exactly the named ask and its settlement it had not seen, and a phone reading from 1 is sent the same log, the standing ask open at its number',
-    j(afterHeld) === j(heldByTheDoor.filter(frame => frame.kind === 'entry' && frame.n > heldTo)) && j(logOf(resumer)) === j(['ask ask-w', 'settled ask-w by terminal: allow']) && j(anew.frames.filter(frame => frame.kind === 'entry')) === j(heldByTheDoor) && heldByTheDoor.some(frame => frame.kind === 'entry' && frame.entry.is === 'settled' && frame.entry.ask === 'ask-c'),
-    j({ heldTo, afterHeld: logOf(resumer), before: logOf(plain).slice(-12), anew: logOf(anew).slice(-12) }),
+    'a door built again in the same home puts each ask its runner names none for, and its settlement, back at its own number among the entries drawn from the session’s rows, so nothing after them moves: unnamed asks shown and settled (an old runner’s main and child asks, project checks’), one still standing, then a named ask raised and settled, then the door built again: a phone that held the chat to N is sent from N + 1 exactly the named ask and its settlement it had not seen, and a phone reading from 1 is sent the same log, the standing ask open at its number; the input of an ask that only its runner published (an old runner’s crewmate’s, a project check’s) is not kept by the door, so once that ask is settled the log built again shows it without its input',
+    j(afterHeld) === j(heldByTheDoor.filter(frame => frame.kind === 'entry' && frame.n > heldTo)) && j(logOf(resumer)) === j(['ask ask-w', 'settled ask-w by terminal: allow']) && j(withoutPublishedInputs(anewEntries)) === j(withoutPublishedInputs(heldByTheDoor)) && heldByTheDoor.some(frame => frame.kind === 'entry' && frame.entry.is === 'settled' && frame.entry.ask === 'ask-c') && shownWithout.length === 2 && shownWithout.every(frame => frame.kind === 'entry' && frame.entry.is === 'ask' && j(frame.entry.request.input) === '{}' && frame.entry.request.description === MISSING_INPUT),
+    j({ heldTo, afterHeld: logOf(resumer), before: logOf(plain).slice(-12), anew: logOf(anew).slice(-12), shownWithout }),
   )
+  const journalText = readdirSync(join(folder, 'chat', 'asks')).map(name => readFileSync(join(folder, 'chat', 'asks', name), 'utf8')).join('')
+  check('the door’s journal of asks keeps ids, places and tool names, never an input or an answer’s words', journalText !== '' && !journalText.includes('/tmp/held.txt') && !journalText.includes('"message"'), journalText.slice(0, 400))
   builtAgain.end()
 
   const PAGED = '12121212-1212-4121-8121-121212121212'
@@ -1311,7 +1353,7 @@ try {
   mixed.unsent = 2 * 1024 * 1024
   paging.earlier(mixed.phone, { kind: 'earlier', chat: PAGED_CHAT, before: toldWatching(mixed)?.first ?? 0, least: 300 })
   appendFileSync(paged, encodeSeedTranscript(work(3, 50), PAGED))
-  await until(() => paging.facts({ profile: 1, session: PAGED }, placeOf(PAGED))?.head === head + 12)
+  await until(() => paging.facts({ profile: 1, session: PAGED })?.head === head + 12)
   mixed.unsent = 0
   await until(() => pagesOf(mixed).length === 1 && sentTo(mixed).at(-1)?.n === head + 12)
   const afterWatching = mixed.frames.slice(mixedHeld).flatMap((frame): Array<number | string> => (frame.kind === 'entry' ? [frame.n] : frame.kind === 'page' ? ['page'] : []))

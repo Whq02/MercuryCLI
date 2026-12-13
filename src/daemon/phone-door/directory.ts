@@ -82,6 +82,7 @@ export type DoorDirectory = {
   chatLogs(logs: ChatLogs): void
   chatChanged(): void
   attended(phones: number): void
+  look(): void
   start(): void
   stop(): void
 }
@@ -159,7 +160,7 @@ function chatOf(chat: Listed, logs: ChatLogs | null): Chat {
   const model = facts?.model.effective ?? record.modelKey
   const next = facts?.pendingModel ?? record.pendingModelKey ?? null
   const context = facts?.usage.context
-  const log = logs?.facts(chat.name, chat.place) ?? null
+  const log = logs?.facts(chat.name) ?? null
   return {
     id: chat.id,
     title: chatTitleOf(record, chat.home),
@@ -370,6 +371,7 @@ export function doorDirectory(needs: DirectoryNeeds): DoorDirectory {
     const served = needs.profiles()
     keepWatches(served)
     const chats = listed(served)
+    logs?.listed(chats)
     const next = new Map(chats.map(chat => [chat.id, chat] as const))
     const built = JSON.stringify(directoryOf(served, chats))
     const before = sent
@@ -444,6 +446,9 @@ export function doorDirectory(needs: DirectoryNeeds): DoorDirectory {
       keepWatches(needs.profiles())
       look()
       needs.onLook()
+    },
+    look() {
+      if (running) look()
     },
     start() {
       running = true

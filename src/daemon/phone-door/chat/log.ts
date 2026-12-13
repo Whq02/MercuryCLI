@@ -8,7 +8,7 @@ import type { LastLine } from '../wire/directory.ts'
 import type { Within } from '../wire/frames.ts'
 import type { DeviceId } from '../wire/pairing.ts'
 import { entry as entryShape, wordsOf, type AskId, type Entry, type Settler, type WholeRow } from '../wire/session.ts'
-import { createProjection, type Logged } from './entries.js'
+import { createProjection, type Logged, MISSING_INPUT } from './entries.js'
 import { readTranscript } from './records.js'
 
 const SLICE_BYTES = 1024 * 1024
@@ -23,8 +23,8 @@ export type WindowStart = { readonly first: number; readonly within?: Within }
 export type ChatLog = {
   head(): number
   entry(n: number): Logged | undefined
-  facts(): ChatFacts | null
-  seen(): number | null
+  facts(mark: number): ChatFacts | null
+  baseline(): number
   turn(): string | null
   openAsk(requestId: string): Logged | undefined
   missingInput(requestId: string): string | undefined
@@ -33,8 +33,9 @@ export type ChatLog = {
   page(before: number, least: number): WindowStart
   read(): Promise<number>
   asked(heard: AsksHeard): number
-  watchedBy(count: number): boolean
 }
+
+export type Reading = { readonly whole: boolean; readonly since: string }
 
 type Placed = { readonly after: number; readonly at: string; readonly entry: Entry }
 
@@ -92,8 +93,23 @@ function settledEntry(ask: string, how: SessionAskSettlementV1 | undefined): Ent
   }
 }
 
-export function openChatLog(session: string, transcript: string, order: string, heardNow: () => AsksHeard, seenBefore: number | null): ChatLog {
+function shaped(entry: Entry): Entry {
+  const read = entryShape(entry, 'entry')
+  return read.ok ? read.value : entry
+}
+
+function keptOnDisk(entry: Entry): Entry {
+  if (entry.is === 'ask') {
+    const { kind, tool_use_id, tool_name, agent_id } = entry.request
+    return { ...entry, request: { kind, tool_use_id, tool_name, input: {}, ...(agent_id === undefined ? {} : { agent_id }) } }
+  }
+  if (entry.is === 'settled') return { ...entry, answer: { outcome: entry.answer.outcome } }
+  return entry
+}
+
+export function openChatLog(session: string, transcript: string, order: string, heardNow: () => AsksHeard, readAs: Reading): ChatLog {
   const projection = createProjection(session)
+  const since = Date.parse(readAs.since)
   const entries: Logged[] = []
   const journal = placedIn(order)
   const openAsks = new Map<string, number>()
@@ -105,6 +121,7 @@ export function openChatLog(session: string, transcript: string, order: string, 
   const rested: number[] = []
   const callsOpen = new Set<string>()
   const answers: number[] = []
+  const inputMissing = new Map<string, string>()
   const waiting = new Map<string, LiveAsk>()
   const unnamedOpen = new Set<string>()
   const unnamedKnown = new Set<string>()
@@ -113,9 +130,9 @@ export function openChatLog(session: string, transcript: string, order: string, 
   let placed = 0
   let fromTranscript = 0
   let offset = 0
+  let count = 0
+  let before = 0
   let last: LastLine | null = null
-  let seen = seenBefore
-  let watchers = 0
   let caughtUp = false
   let reading: Promise<number> | null = null
   let again = false
@@ -137,31 +154,50 @@ export function openChatLog(session: string, transcript: string, order: string, 
   }
 
   const append = (at: string, entry: Entry): void => {
-    const n = entries.length + 1
+    count += 1
+    const n = count
+    if (Date.parse(at) <= since) before = n
+    if (entry.is === 'prompt') last = { from: 'you', text: wordsOf(entry.prompt), at: entry.prompt.sent_at }
+    const answer = entry.is === 'row' && entry.row.type === 'text' && entry.row.parent_call_id === undefined
+    if (answer) {
+      last = { from: 'mercury', text: entry.row.text, at }
+      answers.push(n)
+    }
+    if (!readAs.whole) return
     entries.push({ n, at, entry })
     if (entry.is === 'ask') openAsks.set(entry.id, n)
     if (entry.is === 'settled') openAsks.delete(entry.ask)
     if (entry.is === 'queued') waitingLines.set(entry.prompt.id, n)
     if (entry.is === 'withdrawn') waitingLines.delete(entry.id)
-    if (entry.is === 'prompt') {
-      waitingLines.delete(entry.prompt.id)
-      last = { from: 'you', text: wordsOf(entry.prompt), at: entry.prompt.sent_at }
-    }
+    if (entry.is === 'prompt') waitingLines.delete(entry.prompt.id)
     if (entry.is === 'row') turned(n, at, entry.row)
     if (callsOpen.size === 0) rested.push(n)
-    if (entry.is !== 'row' || entry.row.type !== 'text' || entry.row.parent_call_id !== undefined) return
-    last = { from: 'mercury', text: entry.row.text, at }
+    if (!answer) return
     texts.add(textKey(entry.row.message_id, entry.row.block))
     if (texts.size > TEXTS_KEPT) texts.delete(texts.values().next().value!)
-    answers.push(n)
   }
 
-  const unread = (): number => (seen === null ? 0 : answers.length - countAtMost(answers, seen))
+  let heardHere: AsksHeard | null = null
+  const heardOnce = (): AsksHeard => (heardHere ??= heardNow())
+
+  const fromTheOwner = (entry: Entry): Entry => {
+    if (entry.is === 'settled') {
+      const told = heardOnce().settled.find(settled => settled.requestId === entry.ask)
+      return told === undefined ? entry : shaped(settledEntry(entry.ask, told))
+    }
+    if (entry.is !== 'ask') return entry
+    const input = projection.inputOf(entry.request.tool_use_id)
+    if (input !== undefined) return { ...entry, request: { ...entry.request, input } }
+    const live = heardOnce().open.find(ask => ask.id === entry.id)
+    if (live !== undefined) return shaped({ ...entry, request: live.request })
+    inputMissing.set(entry.id, entry.request.tool_name)
+    return { ...entry, request: { ...entry.request, description: MISSING_INPUT } }
+  }
 
   const place = (): void => {
     for (let line = journal[placed]; line !== undefined && line.after <= fromTranscript; line = journal[placed]) {
       placed += 1
-      append(line.at, line.entry)
+      append(line.at, fromTheOwner(line.entry))
       if (line.entry.is === 'ask') {
         unnamedOpen.add(line.entry.id)
         unnamedKnown.add(line.entry.id)
@@ -171,7 +207,7 @@ export function openChatLog(session: string, transcript: string, order: string, 
   }
 
   const write = (entry: Entry): boolean => {
-    const line = JSON.stringify({ after: fromTranscript, at: new Date().toISOString(), entry })
+    const line = JSON.stringify({ after: fromTranscript, at: new Date().toISOString(), entry: keptOnDisk(entry) })
     const read = placedOf(line)
     if (read === null) return false
     try {
@@ -199,7 +235,8 @@ export function openChatLog(session: string, transcript: string, order: string, 
       heardEarly = heard
       return 0
     }
-    const before = entries.length
+    const was = count
+    heardHere = heard
     unwaited = heard.unwaited
     const now = new Map(heard.open.map(ask => [ask.id as string, ask]))
     const how = (id: string): SessionAskSettlementV1 | undefined => heard.settled.find(told => told.requestId === id)
@@ -216,11 +253,13 @@ export function openChatLog(session: string, transcript: string, order: string, 
       if (!unnamedKnown.has(id) && !waiting.has(id)) waiting.set(id, ask)
     }
     admit()
-    return entries.length - before
+    heardHere = null
+    return count - was
   }
 
   const readAll = async (): Promise<number> => {
-    const before = entries.length
+    const was = count
+    heardHere = null
     do {
       again = false
       place()
@@ -245,8 +284,8 @@ export function openChatLog(session: string, transcript: string, order: string, 
       heardEarly = null
       asked(heard)
     }
-    if (seen === null || watchers > 0) seen = entries.length
-    return entries.length - before
+    heardHere = null
+    return count - was
   }
 
   const firstOf = (last: number, asked: number): number => {
@@ -271,19 +310,19 @@ export function openChatLog(session: string, transcript: string, order: string, 
       for (const [line, n] of waitingLines) {
         if (waiting.has(line)) open.push(n)
       }
-      return startAt(Math.min(firstOf(entries.length, least), ...open))
+      return startAt(Math.min(firstOf(count, least), ...open))
     },
-    page: (before, least) => startAt(before <= 1 ? 1 : firstOf(before - 1, least)),
-    head: () => entries.length,
+    page: (until, least) => startAt(until <= 1 ? 1 : firstOf(until - 1, least)),
+    head: () => count,
     entry: n => entries[n - 1],
-    facts: () => (caughtUp ? { head: entries.length, last, unread: unread() } : null),
-    seen: () => seen,
+    facts: mark => (caughtUp ? { head: count, last, unread: answers.length - countAtMost(answers, mark) } : null),
+    baseline: () => before,
     turn: () => projection.turn(),
     openAsk: requestId => {
       const n = openAsks.get(requestId)
       return n === undefined ? undefined : entries[n - 1]
     },
-    missingInput: projection.missingInput,
+    missingInput: requestId => projection.missingInput(requestId) ?? inputMissing.get(requestId),
     holdsText: (message, block) => texts.has(textKey(message, block)),
     read() {
       if (reading !== null) {
@@ -297,11 +336,5 @@ export function openChatLog(session: string, transcript: string, order: string, 
       return flight
     },
     asked,
-    watchedBy(count) {
-      const before = unread()
-      watchers = count
-      if (caughtUp) seen = entries.length
-      return unread() !== before
-    },
   }
 }

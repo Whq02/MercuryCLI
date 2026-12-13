@@ -12,6 +12,8 @@ export type EntryFrame = Extract<MachineFrame, { kind: 'entry' }>
 
 export type DoorPhone = {
   readonly frames: MachineFrame[]
+  readonly heardAt: number[]
+  readonly openedAt: () => number | null
   say(frame: Record<string, unknown>): void
   entries(): EntryFrame[]
   sent(holds: (frame: EntryFrame) => boolean): Promise<EntryFrame | undefined>
@@ -66,19 +68,26 @@ export async function pairedCookie(origin: string, setUp: string, device: string
 
 export function doorPhone(origin: string, cookie: string, published?: string): DoorPhone {
   const frames: MachineFrame[] = []
+  const heardAt: number[] = []
+  let opened: number | null = null
   const socket = new WebSocket(`${origin.replace(/^http/, 'ws')}/door`, published === undefined ? { origin, headers: { Cookie: cookie } } : { origin: published, headers: { Cookie: cookie, Host: new URL(published).host } })
   const waiting: string[] = []
   socket.on('open', () => {
+    opened = performance.now()
     for (const data of waiting.splice(0)) socket.send(data)
   })
   socket.on('message', data => {
     const read = readJson(machineFrame, data.toString(), 'frame')
-    if (read.ok) frames.push(read.value)
+    if (!read.ok) return
+    frames.push(read.value)
+    heardAt.push(performance.now())
   })
   socket.on('error', () => undefined)
   const entries = (): EntryFrame[] => frames.filter((frame): frame is EntryFrame => frame.kind === 'entry')
   const made: DoorPhone = {
     frames,
+    heardAt,
+    openedAt: () => opened,
     say(frame) {
       const data = JSON.stringify(frame)
       if (socket.readyState === WebSocket.OPEN) socket.send(data)

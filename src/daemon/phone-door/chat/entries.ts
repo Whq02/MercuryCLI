@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto'
 import { LOCAL_COMMAND_STDERR_TAG, LOCAL_COMMAND_STDOUT_TAG } from '../../../engine/message-shapes/messageTags.js'
+import { SYNTHETIC_MODEL } from '../../../engine/message-shapes/factories.js'
 import type { AssistantMessage, RefusedToolCall, ReplyMark } from '../../../engine/message-shapes/message.js'
+import { NO_RESPONSE_REQUESTED } from '../../../engine/message-shapes/rejectionText.js'
 import { EMPTY_USAGE, type NonNullableUsage } from '../../../engine/request-parts/emptyUsage.js'
 import {
   commandOutputRow,
@@ -29,7 +31,7 @@ import type { DeviceId } from '../wire/pairing.ts'
 import { isInstant } from '../wire/shape.ts'
 import type { StoredRecord } from './records.js'
 
-export const LOG_VERSION = '2'
+export const LOG_VERSION = '3'
 
 export type Logged = { readonly n: number; readonly at: string; readonly entry: Entry }
 export type Entered = { readonly at: string; readonly entry: Entry }
@@ -38,6 +40,7 @@ export type Projection = {
   take(record: StoredRecord): readonly Entered[]
   turn(): string | null
   holdsCall(call: string): boolean
+  inputOf(call: string): Record<string, unknown> | undefined
   missingInput(requestId: string): string | undefined
 }
 
@@ -237,6 +240,7 @@ export function createProjection(session: string): Projection {
       if (fresh && open !== null && words !== null) open.error = { message: words, class: errorClassOf(typeof stored.error === 'string' ? stored.error : undefined) }
       return
     }
+    if (message.model === SYNTHETIC_MODEL && wordsOf(message.content) === NO_RESPONSE_REQUESTED) return
     const id = textOf(message.id) ?? textOf(stored.uuid)
     if (id === null) return
     let cursor = cursors.get(id)
@@ -396,6 +400,7 @@ export function createProjection(session: string): Projection {
     },
     turn: () => open?.id ?? null,
     holdsCall: call => calls.has(call),
+    inputOf: call => calls.get(call)?.input ?? undefined,
     missingInput: requestId => asked.get(requestId),
   }
 }

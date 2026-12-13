@@ -4,7 +4,7 @@ import { readSessionAsks, readSessionFacts, readSessionTail, sessionTailDir, ses
 import { sleep } from '../../../platform/async/sleep.js'
 import { startImmediate } from '../../../platform/async/timers.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
-import { chatIdOf, chatNameOf, liveAskOf, type ChatFacts, type ChatName, type ChatPlace, type Connection, type Door, type Heard } from '../seam.js'
+import { chatIdOf, chatNameOf, liveAskOf, type ChatFacts, type ChatName, type Connection, type Door, type Heard, type Placed } from '../seam.js'
 import type { PermissionAsk } from '../wire/session.ts'
 import type { ChatId } from '../wire/directory.ts'
 import { readSessionWorkers, workerPidAlive } from '../../concourse-workers/concourseWorkers.js'
@@ -32,8 +32,9 @@ type OpenChat = {
   readonly daemonDir: string | undefined
   readonly log: ChatLog
   readonly heldInput: HeldInput
-  readonly feed: ProjectionFeedHandle
+  readonly feed: ProjectionFeedHandle | null
   readonly tailFeed: ProjectionFeedHandle | null
+  firstRead: Promise<void>
   readonly watchers: Map<Connection, Watcher>
   tail: SessionTailV1 | null
   partials: number
@@ -43,7 +44,9 @@ export type Watches = {
   watch(from: Connection, frame: Heard<'watch'>): void
   earlier(from: Connection, frame: Heard<'earlier'>): void
   unwatch(from: Connection): void
-  facts(chat: ChatName, place: ChatPlace): ChatFacts | null
+  listed(chats: readonly Placed[]): void
+  facts(chat: ChatName): ChatFacts | null
+  ready(): Promise<void>
   missingInput(chat: ChatId, requestId: string): string | undefined
   shownChildCall(from: Connection, chat: ChatId, requestId: string): PermissionAsk | undefined
   asks(chat: ChatName, read: SessionAsksV1 | null): void
@@ -64,10 +67,22 @@ export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profil
   const known = knownFacts(door.folder)
   let ended = false
 
+  const markOf = (chat: OpenChat): number | null => known.of(chat.id)?.mark ?? null
+
   const remembered = (chat: OpenChat): void => {
-    const facts = chat.log.facts()
-    const seen = chat.log.seen()
-    if (facts !== null && seen !== null && chats.get(chat.id) === chat) known.keep(chat.id, { ...facts, seen })
+    if (chats.get(chat.id) !== chat) return
+    const mark = markOf(chat) ?? chat.log.baseline()
+    const facts = chat.log.facts(mark)
+    if (facts !== null && facts.head >= (known.of(chat.id)?.head ?? 0)) known.keep(chat.id, { mark, head: facts.head, unread: facts.unread })
+  }
+
+  const coveredTo = (chat: OpenChat, n: number): void => {
+    if (chats.get(chat.id) !== chat || n <= (markOf(chat) ?? chat.log.baseline())) return
+    const facts = chat.log.facts(n)
+    if (facts === null) return
+    const before = known.of(chat.id)?.unread
+    known.keep(chat.id, { mark: n, head: facts.head, unread: facts.unread })
+    if (before !== facts.unread) door.chatChanged(chat.name)
   }
 
   const stream = (chat: OpenChat, watcher: Watcher): void => {
@@ -136,8 +151,10 @@ export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profil
           await sleep(HELD_WAIT_MS)
           continue
         }
-        if (page === undefined) watcher.sent = burst(chat, watcher, watcher.sent + 1, chat.log.head()) - 1
-        else {
+        if (page === undefined) {
+          watcher.sent = burst(chat, watcher, watcher.sent + 1, chat.log.head()) - 1
+          coveredTo(chat, watcher.sent)
+        } else {
           page.next = burst(chat, watcher, page.next, page.last)
           if (page.next > page.last) {
             watcher.pages.shift()
@@ -173,7 +190,7 @@ export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profil
   const refresh = async (chat: OpenChat): Promise<void> => {
     gainedBy(chat, await chat.log.read())
     if (chats.get(chat.id) !== chat) return
-    chat.feed.armTimer()
+    chat.feed?.armTimer()
     followTail(chat)
   }
 
@@ -187,9 +204,9 @@ export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profil
     for (const watcher of chat.watchers.values()) stream(chat, watcher)
   }
 
-  const opened = (id: ChatId, name: ChatName, transcript: string): OpenChat => {
+  const opened = (id: ChatId, name: ChatName, transcript: string, whole: boolean): OpenChat => {
     const held = chats.get(id)
-    if (held !== undefined) return held
+    if (held !== undefined && (held.feed !== null || !whole)) return held
     const daemonDir = door.profile(name.profile)?.daemonDir
     const readAsks = () => daemonDir === undefined ? null : readSessionAsks(name.session, daemonDir)
     const heldInput: HeldInput = (requestId, agentId, callId, tool) => {
@@ -197,7 +214,7 @@ export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profil
       if (!ask || !Object.values(readSessionWorkers(daemonDir)).some(rec => rec.sessionId === name.session && rec.endedAt === undefined && workerPidAlive(rec))) return undefined
       return ask.input !== null && typeof ask.input === 'object' && !Array.isArray(ask.input) ? ask.input : undefined
     }
-    const log = openChatLog(name.session, transcript, join(door.folder, 'chat', 'asks', `${id}.jsonl`), () => asksHeard(name, readAsks()), known.of(id)?.seen ?? null)
+    const log = openChatLog(name.session, transcript, join(door.folder, 'chat', 'asks', `${id}.jsonl`), () => asksHeard(name, readAsks()), { whole, since: known.since })
     const tailPath = daemonDir === undefined ? null : sessionTailPath(name.session, daemonDir)
     const beat = (): number => (log.turn() === null ? IDLE_BEAT_MS : HEARTBEAT_MS)
     const chat: OpenChat = {
@@ -206,15 +223,16 @@ export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profil
       daemonDir,
       log,
       heldInput,
-      feed: createProjectionFeed(dirname(transcript), transcript, () => void refresh(chat).catch(passedOver), beat, { createDir: false, filename: basename(transcript) }),
-      tailFeed: daemonDir === undefined || tailPath === null ? null : createProjectionFeed(sessionTailDir(daemonDir), tailPath, () => heard(chat, daemonDir), beat, { createDir: false, filename: basename(tailPath) }),
+      feed: whole ? createProjectionFeed(dirname(transcript), transcript, () => void refresh(chat).catch(passedOver), beat, { createDir: false, filename: basename(transcript) }) : null,
+      tailFeed: !whole || daemonDir === undefined || tailPath === null ? null : createProjectionFeed(sessionTailDir(daemonDir), tailPath, () => heard(chat, daemonDir), beat, { createDir: false, filename: basename(tailPath) }),
+      firstRead: Promise.resolve(),
       watchers: new Map(),
       tail: null,
       partials: 0,
     }
     chats.set(id, chat)
-    chat.feed.armWatcher()
-    chat.feed.armTimer()
+    chat.feed?.armWatcher()
+    chat.firstRead = refresh(chat).catch(passedOver)
     return chat
   }
 
@@ -230,8 +248,6 @@ export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profil
     const watcher = chat.watchers.get(from)
     if (watcher !== undefined) watcher.left = true
     chat.watchers.delete(from)
-    chat.log.watchedBy(chat.watchers.size)
-    remembered(chat)
     followTail(chat)
   }
 
@@ -257,7 +273,7 @@ export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profil
       from.tell({ kind: 'gone', chat: frame.chat })
       return
     }
-    const chat = opened(chatIdOf(name), name, place.transcript)
+    const chat = opened(chatIdOf(name), name, place.transcript, true)
     await refresh(chat)
     if (ended || closed.has(from) || intents.get(from) !== intent) return
     if (chats.get(chat.id) !== chat || frame.after > chat.log.head()) {
@@ -269,9 +285,6 @@ export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profil
     chat.watchers.set(from, watcher)
     watching.set(from, chat)
     followTail(chat)
-    const changed = chat.log.watchedBy(chat.watchers.size)
-    remembered(chat)
-    if (changed) door.chatChanged(chat.name)
     await pump(chat, watcher)
   }
 
@@ -297,12 +310,25 @@ export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profil
       if (ended || closed.has(from)) return
       intend(from)
     },
-    facts(name, place) {
+    listed(placed) {
+      if (ended) return
+      for (const { name, place } of placed) {
+        const id = chatIdOf(name)
+        const held = chats.get(id)
+        if (held === undefined) opened(id, name, place.transcript, false)
+        else void refresh(held).catch(passedOver)
+      }
+    },
+    facts(name) {
       const id = chatIdOf(name)
-      const open = chats.get(id)
-      const before = known.of(id)
-      if (open === undefined && before !== undefined && !ended) void refresh(opened(id, name, place.transcript)).catch(passedOver)
-      return open?.log.facts() ?? (before === undefined ? null : { head: before.head, last: before.last, unread: before.unread })
+      const stored = known.of(id)
+      const fallback = stored === undefined ? null : { head: stored.head, last: null, unread: stored.unread }
+      const chat = chats.get(id)
+      const live = chat === undefined ? null : chat.log.facts(markOf(chat) ?? chat.log.baseline())
+      return live === null || (fallback !== null && live.head < fallback.head) ? fallback : live
+    },
+    async ready() {
+      await Promise.all([...chats.values()].map(chat => chat.firstRead))
     },
     missingInput(chat, requestId) {
       const log = chats.get(chat)?.log
@@ -323,7 +349,7 @@ export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profil
       if (chat === undefined) return
       chats.delete(chat.id)
       known.drop(chat.id)
-      chat.feed.stop()
+      chat.feed?.stop()
       chat.tailFeed?.stop()
       for (const watcher of chat.watchers.values()) {
         watcher.left = true
@@ -335,7 +361,7 @@ export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profil
     end() {
       ended = true
       for (const chat of chats.values()) {
-        chat.feed.stop()
+        chat.feed?.stop()
         chat.tailFeed?.stop()
         for (const watcher of chat.watchers.values()) watcher.left = true
       }

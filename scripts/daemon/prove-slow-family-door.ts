@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { type ChildProcess, spawn, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, watch, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, watch, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { otherEndIsNamedHere } from '../../src/daemon/phone-door/otherEnd.ts'
@@ -15,12 +15,16 @@ import { chatsOf, doorPhone, type DoorPhone, freePort, hangUpEveryPhone, listens
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
 import { startFixtureApi } from '../lib/fixtureApi.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
+import { encodeSeedTranscript } from '../lib/seedTranscript.ts'
 import { standInTailscale } from '../lib/standInTailscale.ts'
 import { untilAsync } from '../lib/untilAsync.ts'
 
 const HINT = 'the family’s one door is kept by src/daemon/run/phoneDoor.ts. Its record is <first home>/phone-door/door.json (src/daemon/phone-door/record.ts familyDoorFolder). The daemon that binds the record’s port under host.lock names itself there as host; every other daemon of the family holds a phone-door-standby ask on that host’s control socket and settles again when the ask is answered or the socket closes. The listener says when it is lost (listener.ts onLost), and a window reaches the host through src/daemon/phone-door/keeper.ts'
 const WAIT_MS = 30_000
 const TAKES_THE_DOOR_WITHIN_MS = 1_000
+const WELCOME_WITHIN_MS = 250
+const FIRST_DIRECTORY_WITHIN_MS = 3000
+const READERS_HELD_BYTES = 400_000_000
 const CLOSES_WITHOUT_ITS_RECORD_WITHIN_MS = 12_000
 const LOOKS = 11
 const A_LOOK_GROWS_AT_MOST_MS = 25
@@ -114,6 +118,12 @@ require('node:module').syncBuiltinESMExports()
 `
 const EVERY_DAEMON_DEAF = process.argv.includes('--every-daemon-deaf')
 const DROPPING = EVERY_DAEMON_DEAF || process.argv.includes('--dropping-record-events')
+const FRAMES = process.argv.includes('--frames') ? process.argv[process.argv.indexOf('--frames') + 1] : undefined
+const saveFrames = (named: Record<string, unknown>): void => {
+  if (FRAMES === undefined) return
+  mkdirSync(FRAMES, { recursive: true })
+  for (const [name, frame] of Object.entries(named)) writeFileSync(join(FRAMES, `${name}.json`), `${JSON.stringify(frame, null, 1)}\n`)
+}
 const KEPT_BY_THE_VERSION_BEFORE = 'The phone’s door is open on this computer, kept by a Mercury daemon of the version before: it moves to this version when that daemon restarts.'
 const OPENING_ELSEWHERE = 'Another Mercury daemon of this computer is opening the phone’s door right now: type /phone off again in a moment.'
 const LOOKED = `const { askTheDoorKeeper } = await import(process.argv[1])
@@ -153,7 +163,7 @@ const strangers: ChildProcess[] = []
 const LINE_FOR = (id: number): string => `Line for profile ${id}.`
 const ANSWER_FOR = (id: number): string => `Answer for profile ${id}.`
 const fixture = await startFixtureApi(
-  [...[1, 2, 4].map(id => ({ kind: 'text' as const, text: ANSWER_FOR(id), whenSaid: LINE_FOR(id) })), ...Array.from({ length: 24 }, () => ({ kind: 'text' as const, text: 'ok' }))],
+  [...[1, 2, 4].map(id => ({ kind: 'text' as const, text: ANSWER_FOR(id), whenSaid: LINE_FOR(id) })), ...Array.from({ length: 48 }, () => ({ kind: 'text' as const, text: 'ok' }))],
   { jsonForNonStream: true },
 )
 
@@ -691,6 +701,19 @@ try {
     onAtFifteen.startsWith('Your phone can reach Mercury now') && [...desks.values()].every(session => session !== '') && differs && movedTo && firstAfter !== undefined && differences.length === 0,
     JSON.stringify({ differs, movedTo, differences: differences.slice(0, 12), before: [1, 2, 4].map(id => deskOf(frameBefore, id)) }),
   )
+  let againSeen = -1
+  await untilAsync(async () => {
+    const quiet = again.frames.length === againSeen
+    againSeen = again.frames.length
+    return quiet
+  }, WAIT_MS, 600)
+  saveFrames({
+    'before-welcome': looking.frames.find(frame => frame.kind === 'welcome'),
+    'before-directory': looking.frames.findLast(frame => frame.kind === 'directory'),
+    'after-welcome': again.frames.find(frame => frame.kind === 'welcome'),
+    'after-first-directory': again.frames.find(frame => frame.kind === 'directory'),
+    'after-caught-up-directory': again.frames.findLast(frame => frame.kind === 'directory'),
+  })
   again.hangUp()
   if (keptBefore !== undefined) await start(keptBefore)
 
@@ -714,18 +737,283 @@ try {
   const watchedChat = deskOf(latest(watcher), leaving)
   if (watchedChat !== undefined) watcher.say({ kind: 'watch', chat: watchedChat.id, after: 0 })
   await untilAsync(async () => watcher.frames.some(frame => frame.kind === 'watching' && frame.chat === watchedChat?.id), WAIT_MS, 25)
+  const listedBefore = readFileSync(join(first, 'profiles.json'), 'utf8')
   writeFileSync(join(first, 'profiles.json'), JSON.stringify({ profiles: [2, 3, 4].filter(id => id !== leaving).map(id => ({ id })) }))
   const toldGone = await untilAsync(async () => watcher.frames.some(frame => frame.kind === 'gone' && frame.chat === watchedChat?.id), WAIT_MS, 25)
   const stayingChat = deskOf(latest(watcher), 1)
   const stillSaid = `still-${randomUUID()}`
   if (stayingChat !== undefined) watcher.say({ kind: 'say', op: stillSaid, chat: stayingChat.id, prompt: { type: 'prompt', id: randomUUID(), content: 'Still here.', sent_at: new Date().toISOString() } })
   const stillTaken = await untilAsync(async () => watcher.frames.some(frame => frame.kind === 'receipt' && frame.op === stillSaid && frame.receipt.to === 'say' && frame.receipt.result.accepted), WAIT_MS, 25)
+  const leftTheDirectory = !(latest(watcher)?.profiles ?? []).some(profile => profile.id === String(leaving))
+  writeFileSync(join(first, 'profiles.json'), listedBefore)
+  const listedAgain = await untilAsync(async () => deskOf(latest(watcher), leaving) !== undefined, WAIT_MS, 25)
   check(
-    `the phone that watched profile ${leaving}’s chat is told it is gone, that profile leaves the directory, and a line said to profile 1’s chat is still taken`,
-    watchedChat !== undefined && toldGone && !(latest(watcher)?.profiles ?? []).some(profile => profile.id === String(leaving)) && stillTaken && (await viaServe()).status === 200,
-    JSON.stringify({ leaving, toldGone, stillTaken, profiles: (latest(watcher)?.profiles ?? []).map(profile => profile.id) }),
+    `the phone that watched profile ${leaving}’s chat is told it is gone, that profile leaves the directory, a line said to profile 1’s chat is still taken, and once the profile is on the list again its chats are listed again`,
+    watchedChat !== undefined && toldGone && leftTheDirectory && stillTaken && listedAgain && (await viaServe()).status === 200,
+    JSON.stringify({ leaving, toldGone, leftTheDirectory, stillTaken, listedAgain, profiles: (latest(watcher)?.profiles ?? []).map(profile => profile.id) }),
   )
   watcher.hangUp()
+  console.log('§18 the replies of a chat that no phone was sent, counted by the phone’s rules')
+  const remaining = [2, 4].find(id => id !== leaving) ?? 2
+  const ofX = keeperOf() === 1 ? remaining : 1
+  const factsPath = join(first, 'phone-door', 'chat', 'facts.json')
+  const factsOf = (chat: string): { mark: number; head: number; unread: number } | undefined => (JSON.parse(readFileSync(factsPath, 'utf8')) as { chats?: Record<string, { mark: number; head: number; unread: number }> }).chats?.[chat]
+  const xOf = (on: DoorPhone) => deskOf(latest(on), ofX)
+  const unreadIn = (on: DoorPhone): number | undefined => xOf(on)?.unread
+  const headIn = (on: DoorPhone): number => xOf(on)?.head ?? 0
+  const settled = async (on: DoorPhone): Promise<void> => {
+    let seen = -1
+    await untilAsync(async () => {
+      const quiet = on.frames.length === seen
+      seen = on.frames.length
+      return quiet
+    }, WAIT_MS, 600)
+  }
+  const phoneOf = (cookie: string, device: string, life: string): DoorPhone => {
+    const made = doorPhone(`http://127.0.0.1:${port}`, cookie, tailscale.address)
+    made.say({ kind: 'hello', wire: 1, device, life })
+    return made
+  }
+  const answered = async (from: DoorPhone, chat: string, words: string, holds: (on: DoorPhone) => Directory['profiles'][number]['folders'][number]['chats'][number] | undefined): Promise<boolean> => {
+    const lastBefore = JSON.stringify(holds(from)?.last ?? null)
+    from.say({ kind: 'say', op: `op-${randomUUID()}`, chat, prompt: { type: 'prompt', id: randomUUID(), content: words, sent_at: new Date().toISOString() } })
+    const landed = await untilAsync(async () => holds(from)?.last?.from === 'mercury' && JSON.stringify(holds(from)?.last) !== lastBefore, WAIT_MS, 25)
+    await settled(from)
+    return landed
+  }
+  const first18 = phoneOf(familyCookie, 'pocket-phone', 'eighteen-a')
+  const secondCode = (CODE.exec(typed(ofX, 'pair'))?.slice(1, 4) ?? []).join('')
+  tailscale.present('two')
+  const secondPaired = await viaServe({ method: 'POST', body: JSON.stringify({ device: 'second-phone', code: secondCode }) })
+  const secondCookie = (secondPaired.headers.get('set-cookie') ?? '').split(';')[0] ?? ''
+  const secondPhone = async (life: string): Promise<DoorPhone> => {
+    tailscale.present('two')
+    const made = phoneOf(secondCookie, 'second-phone', life)
+    await untilAsync(async () => made.frames.some(frame => frame.kind === 'welcome'), WAIT_MS, 5)
+    tailscale.present('one')
+    return made
+  }
+  const second18 = await secondPhone('eighteen-b')
+  await untilAsync(async () => xOf(first18) !== undefined && xOf(second18) !== undefined, WAIT_MS, 25)
+  await settled(first18)
+  const xId = xOf(first18)?.id ?? ''
+  const unreadBefore = unreadIn(first18) ?? 0
+  const lineOneAnswered = await answered(first18, xId, 'Line one of eighteen.', xOf)
+  const countedForBoth = await untilAsync(async () => unreadIn(first18) === unreadBefore + 1 && unreadIn(second18) === unreadBefore + 1, WAIT_MS, 25)
+  second18.say({ kind: 'watch', chat: xId, after: 0 })
+  const clearedForBoth = await untilAsync(async () => unreadIn(first18) === 0 && unreadIn(second18) === 0, WAIT_MS, 25)
+  check(
+    `two phones share one mark per chat: a reply neither phone was sent counts one more for both (${unreadBefore} then ${unreadBefore + 1}), and once the second phone opens the chat and is sent it, the first phone’s directory reads 0 too`,
+    xId !== '' && lineOneAnswered && countedForBoth && clearedForBoth,
+    JSON.stringify({ unreadBefore, lineOneAnswered, countedForBoth, clearedForBoth, first: unreadIn(first18), second: unreadIn(second18), paired: secondPaired.status, secondFrames: second18.frames.map(frame => frame.kind).slice(0, 6) }),
+  )
+
+  second18.say({ kind: 'unwatch' })
+  await settled(second18)
+  const headAtOpening = headIn(second18)
+  second18.say({ kind: 'watch', chat: xId, after: headAtOpening })
+  const lineTwoAnswered = await answered(first18, xId, 'Line two of eighteen.', xOf)
+  const sentWhileOpening = await untilAsync(async () => second18.entries().some(frame => frame.chat === xId && frame.n > headAtOpening && frame.entry.is === 'row' && frame.entry.row.type === 'text' && frame.entry.row.parent_call_id === undefined), WAIT_MS, 25)
+  const readOnceSent = await untilAsync(async () => unreadIn(first18) === 0, WAIT_MS, 25)
+  check(
+    'a reply that lands as a phone opens the chat is sent to that phone, and only then counts as seen: the directory reads 0 with the new head',
+    lineTwoAnswered && sentWhileOpening && readOnceSent,
+    JSON.stringify({ lineTwoAnswered, sentWhileOpening, readOnceSent, unread: unreadIn(first18) }),
+  )
+
+  second18.say({ kind: 'unwatch' })
+  await settled(second18)
+  const lineThreeAnswered = await answered(first18, xId, 'Line three of eighteen.', xOf)
+  const oneUnread = await untilAsync(async () => unreadIn(first18) === 1, WAIT_MS, 25)
+  second18.hangUp()
+  const again18 = await secondPhone('eighteen-c')
+  await untilAsync(async () => xOf(again18) !== undefined, WAIT_MS, 25)
+  const headNow = headIn(again18)
+  again18.say({ kind: 'watch', chat: xId, after: headNow })
+  const resumed = await untilAsync(async () => again18.frames.some(frame => frame.kind === 'watching' && frame.chat === xId), WAIT_MS, 25)
+  again18.say({ kind: 'earlier', chat: xId, before: headNow, least: 5 })
+  const paged = await untilAsync(async () => again18.frames.some(frame => frame.kind === 'page' && frame.chat === xId), WAIT_MS, 25)
+  await settled(first18)
+  check(
+    'a phone that comes back on a new socket, resumes the chat at its head and fetches an earlier page is sent no new reply, and marks nothing: the reply still reads 1 for both phones',
+    lineThreeAnswered && oneUnread && resumed && paged && unreadIn(first18) === 1 && unreadIn(again18) === 1,
+    JSON.stringify({ lineThreeAnswered, oneUnread, resumed, paged, first: unreadIn(first18), again: unreadIn(again18) }),
+  )
+
+  again18.say({ kind: 'unwatch' })
+  again18.say({ kind: 'watch', chat: xId, after: 0 })
+  await untilAsync(async () => unreadIn(first18) === 0, WAIT_MS, 25)
+  again18.say({ kind: 'unwatch' })
+  await settled(again18)
+  const markBefore = factsOf(xId)?.mark ?? 0
+  const lowered = JSON.parse(readFileSync(factsPath, 'utf8')) as { chats?: Record<string, { mark: number }> }
+  writeFileSync(`${factsPath}.late`, JSON.stringify({ ...lowered, chats: { ...lowered.chats, [xId]: { ...lowered.chats?.[xId], mark: 0 } } }))
+  renameSync(`${factsPath}.late`, factsPath)
+  const lineFourAnswered = await answered(first18, xId, 'Line four of eighteen.', xOf)
+  const readsOne = await untilAsync(async () => unreadIn(first18) === 1, WAIT_MS, 25)
+  const markAfter = factsOf(xId)?.mark ?? 0
+  check(
+    `a lower mark written late into the family’s facts, as a keeper going away might write it, lowers nothing: the next reply reads 1, not every reply since 0, and the mark kept is back at ${markBefore} or above (${markAfter})`,
+    markBefore > 0 && lineFourAnswered && readsOne && unreadIn(first18) === 1 && markAfter >= markBefore,
+    JSON.stringify({ markBefore, lineFourAnswered, readsOne, markAfter, unread: unreadIn(first18) }),
+  )
+
+  again18.say({ kind: 'watch', chat: xId, after: 0 })
+  await untilAsync(async () => unreadIn(first18) === 0, WAIT_MS, 25)
+  await settled(again18)
+  const sentBefore = Math.max(0, ...again18.entries().filter(frame => frame.chat === xId).map(frame => frame.n))
+  first18.say({ kind: 'say', op: `op-${randomUUID()}`, chat: xId, prompt: { type: 'prompt', id: randomUUID(), content: 'Line five of eighteen.', sent_at: new Date().toISOString() } })
+  const streamed = await untilAsync(async () => again18.entries().some(frame => frame.chat === xId && frame.n > sentBefore && frame.entry.is === 'row' && frame.entry.row.type === 'text' && frame.entry.row.parent_call_id === undefined), WAIT_MS, 5)
+  const sentTo = Math.max(0, ...again18.entries().filter(frame => frame.chat === xId).map(frame => frame.n))
+  const markWritten = await untilAsync(async () => (factsOf(xId)?.mark ?? 0) >= sentTo, WAIT_MS, 5)
+  const keptAtEighteen = keeperOf()
+  if (keptAtEighteen !== undefined) {
+    const killed = pidOf(keptAtEighteen)
+    daemons.delete(keptAtEighteen)
+    process.kill(killed, 'SIGKILL')
+  }
+  const tookOver = await untilAsync(async () => keeperOf() !== undefined && keeperOf() !== keptAtEighteen && (await listens(port)), WAIT_MS, 5)
+  if (keptAtEighteen !== undefined) await start(keptAtEighteen)
+  const after18 = phoneOf(familyCookie, 'pocket-phone', 'eighteen-d')
+  const seenAfterTakeover = await untilAsync(async () => unreadIn(after18) === 0 && xOf(after18)?.last?.from === 'mercury', WAIT_MS, 25)
+  const lineSixAnswered = await answered(after18, xId, 'Line six of eighteen.', xOf)
+  const countsAfterTakeover = await untilAsync(async () => unreadIn(after18) === 1, WAIT_MS, 25)
+  check(
+    `a takeover in the middle of a watch keeps the mark: the reply a phone was sent just before profile ${keptAtEighteen}’s daemon was killed, once the door has written its mark (through ${sentTo}), reads as seen under profile ${keeperOf()}’s (0), and the next reply nobody watches reads 1`,
+    streamed && markWritten && tookOver && seenAfterTakeover && lineSixAnswered && countsAfterTakeover,
+    JSON.stringify({ streamed, markWritten, tookOver, seenAfterTakeover, lineSixAnswered, countsAfterTakeover, unread: unreadIn(after18), markKept: factsOf(xId), sentTo }),
+  )
+
+  const freshFolder = join(rootOf(ofX), 'fresh')
+  mkdirSync(freshFolder, { recursive: true })
+  const ownerOfX = daemons.get(ofX)
+  const begunFresh = ownerOfX === undefined ? undefined : await ask(ownerOfX.sock, { op: 'sessionDispatch', proto: 21, auth: ownerOfX.key, clientMessageId: randomUUID(), workspaceDir: freshFolder, prompt: 'Say ok, fresh.', by: 'operator' })
+  const freshOf = (on: DoorPhone) => chatsOf(latest(on)).find(chat => chatNameOf(chat.id)?.session === begunFresh?.sessionId)
+  const freshCounted = await untilAsync(async () => freshOf(after18)?.last?.from === 'mercury' && freshOf(after18)?.unread === 1, WAIT_MS, 25)
+  check(
+    'a chat begun after the door was first turned on, that no phone was ever sent, counts its first reply: it reads 1',
+    begunFresh?.sessionId !== undefined && freshCounted,
+    JSON.stringify({ begun: begunFresh?.sessionId, fresh: freshOf(after18) }),
+  )
+
+  const holdingTheDoor = await familyDoorLock(join(first, 'phone-door'))
+  const keptBeforeEnable = keeperOf()
+  if (keptBeforeEnable !== undefined) {
+    const killed = pidOf(keptBeforeEnable)
+    daemons.delete(keptBeforeEnable)
+    process.kill(killed, 'SIGKILL')
+    await untilAsync(async () => !alive(killed), WAIT_MS, 5)
+  }
+  rmSync(factsPath)
+  await holdingTheDoor?.release()
+  await untilAsync(async () => keeperOf() !== undefined && (await listens(port)), WAIT_MS, 5)
+  if (keptBeforeEnable !== undefined) await start(keptBeforeEnable)
+  const enabled = phoneOf(familyCookie, 'pocket-phone', 'eighteen-e')
+  const baselined = await untilAsync(async () => unreadIn(enabled) === 0 && freshOf(enabled)?.unread === 0 && freshOf(enabled)?.last?.from === 'mercury', WAIT_MS, 25)
+  const freshAnswered = await answered(enabled, freshOf(enabled)?.id ?? '', 'Say ok again, fresh.', freshOf)
+  const countsAfterEnable = await untilAsync(async () => freshOf(enabled)?.unread === 1, WAIT_MS, 25)
+  check(
+    'with the family’s facts gone, as before the door was first turned on, the next keeper takes every chat’s history as read, once: each chat reads 0, and the next reply reads 1',
+    holdingTheDoor !== null && baselined && freshAnswered && countsAfterEnable,
+    JSON.stringify({ baselined, freshAnswered, countsAfterEnable, x: unreadIn(enabled), fresh: freshOf(enabled) }),
+  )
+  hangUpEveryPhone()
+
+  console.log('§19 the first directory after a daemon takes the door: the welcome at once, the directory once the chats are read')
+  const lookingOn = phoneOf(familyCookie, 'pocket-phone', 'nineteen-before')
+  await untilAsync(async () => freshOf(lookingOn) !== undefined && xOf(lookingOn) !== undefined, WAIT_MS, 25)
+  await settled(lookingOn)
+  const before19 = latest(lookingOn)
+  lookingOn.hangUp()
+  const keeper19 = keeperOf()
+  const absent = keeper19 === undefined ? undefined : deskOf(before19, keeper19)
+  const transcriptPathOf = (id: number, session: string): string | undefined => {
+    const projects = join(homeOf(id), 'projects')
+    const project = readdirSync(projects).find(name => existsSync(join(projects, name, `${session}.jsonl`)))
+    return project === undefined ? undefined : join(projects, project, `${session}.jsonl`)
+  }
+  const bigPath = begunFresh?.sessionId === undefined ? undefined : transcriptPathOf(ofX, begunFresh.sessionId)
+  const absentPath = absent === undefined || keeper19 === undefined ? undefined : transcriptPathOf(keeper19, chatNameOf(absent.id)?.session ?? '')
+  const filler = bigPath === undefined ? '' : (readFileSync(bigPath, 'utf8').split('\n').find(line => line.includes('"assistant"')) ?? '')
+  if (bigPath !== undefined && filler !== '') {
+    const slab = `${filler}\n`.repeat(Math.ceil(8_000_000 / (filler.length + 1)))
+    for (let written = 0; written < READERS_HELD_BYTES; written += slab.length) appendFileSync(bigPath, slab)
+  }
+  const held19 = await familyDoorLock(join(first, 'phone-door'))
+  if (keeper19 !== undefined) {
+    const killed = pidOf(keeper19)
+    daemons.delete(keeper19)
+    process.kill(killed, 'SIGKILL')
+    await untilAsync(async () => !alive(killed), WAIT_MS, 5)
+  }
+  if (absentPath !== undefined) renameSync(absentPath, `${absentPath}.away`)
+  await held19?.release()
+  await untilAsync(async () => listens(port), WAIT_MS, 2)
+  const arriving = phoneOf(familyCookie, 'pocket-phone', 'nineteen')
+  arriving.say({ kind: 'ping', n: 19 })
+  const saidOp = `op-${randomUUID()}`
+  const sayIn = [ofX, 1, remaining].find(id => id !== keeper19 && daemons.has(id)) ?? ofX
+  arriving.say({ kind: 'say', op: saidOp, chat: deskOf(before19, sayIn)?.id ?? xId, prompt: { type: 'prompt', id: randomUUID(), content: 'Line of nineteen.', sent_at: new Date().toISOString() } })
+  const appendedWords = 'Appended while the reader read.'
+  if (bigPath !== undefined && begunFresh?.sessionId !== undefined) {
+    appendFileSync(bigPath, encodeSeedTranscript([{ type: 'assistant', uuid: randomUUID(), timestamp: new Date().toISOString(), sessionId: begunFresh.sessionId, message: { id: `msg_${randomUUID()}`, model: 'claude-opus-4-8', role: 'assistant', content: [{ type: 'text', text: appendedWords }], stop_reason: 'end_turn', usage: { input_tokens: 1, output_tokens: 1 } } }], begunFresh.sessionId, new Date().toISOString()))
+  }
+  const directed = await untilAsync(async () => arriving.frames.some(frame => frame.kind === 'directory'), WAIT_MS, 2)
+  await untilAsync(async () => arriving.frames.some(frame => frame.kind === 'receipt' && frame.op === saidOp), WAIT_MS, 5)
+  const arrivedAt = (kind: string, holds: (frame: (typeof arriving.frames)[number]) => boolean = () => true): number => {
+    const index = arriving.frames.findIndex(frame => frame.kind === kind && holds(frame))
+    return index < 0 ? Number.NaN : Math.round(arriving.heardAt[index]! - (arriving.openedAt() ?? 0))
+  }
+  const welcomeMs = arrivedAt('welcome')
+  const directoryMs = arrivedAt('directory')
+  const pongMs = arrivedAt('pong')
+  const receiptMs = arrivedAt('receipt', frame => frame.kind === 'receipt' && frame.op === saidOp)
+  check(
+    `the welcome comes at once while the new keeper is still reading the chats it knew: ${welcomeMs} ms after the socket opened, and the first directory only after the reading, at ${directoryMs} ms`,
+    directed && welcomeMs <= WELCOME_WITHIN_MS && directoryMs > welcomeMs && arriving.frames[0]?.kind === 'welcome',
+    JSON.stringify({ welcomeMs, directoryMs, kinds: arriving.frames.slice(0, 4).map(frame => frame.kind) }),
+  )
+  check(
+    `a ping and a line said before the first directory are not held behind the reading: the pong at ${pongMs} ms and the line’s receipt at ${receiptMs} ms, both before the directory at ${directoryMs} ms`,
+    pongMs < directoryMs && receiptMs < directoryMs,
+    JSON.stringify({ pongMs, receiptMs, directoryMs }),
+  )
+  const firstAfter19 = arriving.frames.find(frame => frame.kind === 'directory')
+  const firstDirectory19 = firstAfter19?.kind === 'directory' ? firstAfter19.directory : undefined
+  const absentAfter = absent === undefined ? undefined : chatsOf(firstDirectory19).find(chat => chat.id === absent.id)
+  const othersWhole = chatsOf(before19).filter(chat => chat.id !== absent?.id && chat.id !== freshOf(lookingOn)?.id && chat.id !== deskOf(before19, sayIn)?.id).every(chat => {
+    const now = chatsOf(firstDirectory19).find(found => found.id === chat.id)
+    return now !== undefined && JSON.stringify([now.head, now.last, now.unread]) === JSON.stringify([chat.head, chat.last, chat.unread])
+  })
+  check(
+    `a chat whose transcript is gone holds no other chat and is sent what was kept of it (its head ${absent?.head} and unread ${absent?.unread}, no last line), every other chat is whole, and the first directory came within the ${FIRST_DIRECTORY_WITHIN_MS} ms ceiling (${directoryMs} ms)`,
+    absent !== undefined && absentAfter !== undefined && absentAfter.head === absent.head && absentAfter.unread === absent.unread && absentAfter.last === null && othersWhole && directoryMs <= FIRST_DIRECTORY_WITHIN_MS,
+    JSON.stringify({ absent: absent === undefined ? null : [absent.head, absent.last, absent.unread], absentAfter: absentAfter === undefined ? null : [absentAfter.head, absentAfter.last, absentAfter.unread], othersWhole, before: chatsOf(before19).map(chat => [chat.id.slice(0, 10), chat.head, chat.last?.text ?? null, chat.unread]), after: chatsOf(firstDirectory19).map(chat => [chat.id.slice(0, 10), chat.head, chat.last?.text ?? null, chat.unread]) }),
+  )
+  const namesTheNewer = await untilAsync(async () => freshOf(arriving)?.last?.text === appendedWords, WAIT_MS, 25)
+  const neverMixed = arriving.frames.every(frame => {
+    if (frame.kind !== 'directory') return true
+    const fresh = chatsOf(frame.directory).find(chat => chat.id === freshOf(arriving)?.id)
+    return fresh === undefined || fresh.last?.text === appendedWords || fresh.head < (freshOf(arriving)?.head ?? 0)
+  })
+  check(
+    'a reply that lands while the reader of its chat is still reading is named by the directory that follows, with its own number: no directory pairs the newer number with the older line',
+    namesTheNewer && neverMixed,
+    JSON.stringify({ last: freshOf(arriving)?.last, head: freshOf(arriving)?.head }),
+  )
+  saveFrames({ 'transcript-gone-welcome': arriving.frames.find(frame => frame.kind === 'welcome'), 'transcript-gone-first-directory': firstAfter19 })
+  if (absentPath !== undefined) renameSync(`${absentPath}.away`, absentPath)
+  if (keeper19 !== undefined) await start(keeper19)
+
+  console.log('§20 what the family’s folder holds of the chats')
+  const wordsOfTheChats = [...[1, 2, 4].flatMap(id => [LINE_FOR(id), ANSWER_FOR(id), `Say ok from profile ${id}.`]), 'Line one of eighteen.', 'Line four of eighteen.', 'Say ok, fresh.', appendedWords, 'Line of nineteen.']
+  const folderFiles = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap(found => (found.isDirectory() ? (found.name === 'app' ? [] : folderFiles(join(dir, found.name))) : [join(dir, found.name)]))
+  const holding = folderFiles(join(first, 'phone-door')).filter(file => wordsOfTheChats.some(words => readFileSync(file, 'utf8').includes(words)))
+  check(
+    'no chat’s words are kept in the family’s folder: none of the lines said or answered in this proof is in any file there',
+    holding.length === 0,
+    JSON.stringify(holding.map(file => file.slice(first.length))),
+  )
 } finally {
   hangUpEveryPhone()
   for (const stranger of strangers) stranger.kill('SIGKILL')

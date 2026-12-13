@@ -1,5 +1,6 @@
 import { mkdirSync } from 'node:fs'
 import { hostname } from 'node:os'
+import { sleep } from '../../platform/async/sleep.js'
 import { startTimeout } from '../../platform/async/timers.js'
 import { errorMessage } from '../../platform/errors/errors.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
@@ -17,6 +18,7 @@ import type { MachineId } from './wire/pairing.ts'
 const FRAME_CAP_BYTES = 16 * 1024 * 1024
 const END_WAIT_MS = 3000
 const LOGINS_HOLD_MS = 30_000
+const FIRST_DIRECTORY_WITHIN_MS = 3000
 const NOT_FINISHED = 'A part of the phone’s door did not finish closing.'
 
 export type OperatorActAnswer = { readonly done: true; readonly result: unknown } | { readonly done: false; readonly why: string }
@@ -66,6 +68,7 @@ export async function openPhoneDoor(needs: PhoneDoorNeeds): Promise<PhoneDoor> {
   const enders: Array<(why: DoorEnd) => string | void | Promise<string | void>> = []
   const loginsRead = new Map<number, { readonly at: number; readonly logins: readonly Login[] }>()
   let logs: ChatLogs | null = null
+  const readersReady = (): Promise<void> => logs?.ready() ?? Promise.resolve()
   let identify: IdentifyForwarder | undefined
   let setUpFragment: () => string | null | Promise<string | null> = () => null
 
@@ -74,9 +77,13 @@ export async function openPhoneDoor(needs: PhoneDoorNeeds): Promise<PhoneDoor> {
     localOrigin,
     machines: () => [{ id: needs.id as MachineId, name: hostname().split('.')[0] ?? 'This computer', door: DOOR_PATH }],
   })
+  let firstDirectoryReady = (): void => undefined
   const machine = doorMachine({
     epoch: () => `${needs.id}.${logs?.version ?? '0'}`,
     directory: () => directory.frame(),
+    firstDirectory: new Promise<void>(ready => {
+      firstDirectoryReady = ready
+    }),
     attended: phones => directory.attended(phones),
   })
   const directory = doorDirectory({
@@ -145,6 +152,10 @@ export async function openPhoneDoor(needs: PhoneDoorNeeds): Promise<PhoneDoor> {
   try {
     for (const part of needs.parts) part(door)
     directory.start()
+    void Promise.race([readersReady(), sleep(FIRST_DIRECTORY_WITHIN_MS)]).then(() => {
+      directory.look()
+      firstDirectoryReady()
+    })
   } catch (error) {
     directory.stop()
     sockets.close()

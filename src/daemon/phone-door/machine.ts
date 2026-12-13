@@ -21,12 +21,14 @@ type Phone = {
   readonly socket: WebSocket
   readonly paired: DeviceId | null
   greeted: Greeted | null
+  directed: boolean
   ofAnotherWire: boolean
 }
 
 type MachineNeeds = {
   readonly epoch: () => string
   readonly directory: () => MachineFrame
+  readonly firstDirectory: Promise<void>
   readonly attended: (phones: number) => void
 }
 
@@ -51,6 +53,17 @@ function reasonOf(words: string): string {
 export function doorMachine(needs: MachineNeeds): Machine {
   const phones = new Set<Phone>()
   const handlers = new Map<HeardKind, (from: Connection, frame: Heard) => void>()
+  let directoryOut = false
+
+  const direct = (phone: Phone): void => {
+    phone.directed = true
+    tell(phone, needs.directory())
+  }
+
+  void needs.firstDirectory.then(() => {
+    directoryOut = true
+    for (const phone of phones) if (phone.greeted !== null && !phone.directed) direct(phone)
+  })
 
   const greetedPhones = (): number => [...phones].filter(phone => phone.greeted !== null).length
 
@@ -106,7 +119,7 @@ export function doorMachine(needs: MachineNeeds): Machine {
       }
     }
     tell(phone, { kind: 'welcome', wire: WIRE, epoch: needs.epoch() })
-    tell(phone, needs.directory())
+    if (directoryOut) direct(phone)
   }
 
   const unheard = (connection: Connection, frame: Heard): void => {
@@ -153,7 +166,7 @@ export function doorMachine(needs: MachineNeeds): Machine {
       })
     },
     take(socket, paired) {
-      const phone: Phone = { socket, paired, greeted: null, ofAnotherWire: false }
+      const phone: Phone = { socket, paired, greeted: null, directed: false, ofAnotherWire: false }
       phones.add(phone)
       socket.on('message', (data, isBinary) => {
         if (isBinary) socket.close(UNREADABLE, 'the door reads text frames')
@@ -168,7 +181,7 @@ export function doorMachine(needs: MachineNeeds): Machine {
     tellEveryPhone(frame) {
       const data = JSON.stringify(frame)
       for (const phone of phones) {
-        if (phone.greeted !== null && phone.socket.readyState === phone.socket.OPEN) phone.socket.send(data)
+        if (phone.greeted !== null && phone.directed && phone.socket.readyState === phone.socket.OPEN) phone.socket.send(data)
       }
     },
     cut(device) {
