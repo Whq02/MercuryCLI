@@ -1789,16 +1789,52 @@ try {
     workers['concourse-w8'] = { schema: 1, runnerId: 'concourse-w8', sessionId: SWITCHED, workspaceId: scratch, isolation: 'shared', modelKey: 'the-model-asked-for', spawnedAt: askedAt, lastLiveAt: askedAt }
   })
   const ownersControl = makeConcourseControl({ roster: emptyRoster } as never, { concourseDispatchHandler: dispatch, requestShutdown: () => {} })
+  const ownersOps = join(ownDaemonDir(), 'concourse-control-ops.json')
+  const opsHeld = (): Record<string, Record<string, unknown>> => (JSON.parse(readFileSync(ownersOps, 'utf8')) as { ops: Record<string, Record<string, unknown>> }).ops
+  const manyOpsLater = (): void => {
+    const newest = Math.max(...Object.values(opsHeld()).map(op => Number(op.atMs)))
+    const others = Object.fromEntries(Array.from({ length: 201 }, (_, at) => [`another-op-${at}`, { clientOpId: `another-op-${at}`, action: SESSION_VERBS.interrupt.daemon.action, sessionId: SWITCHED, outcome: 'noop', atMs: newest + 1 + at }]))
+    writeFileSync(ownersOps, j({ version: 1, ops: { ...opsHeld(), ...others } }))
+  }
   const theSwitch = { action: SESSION_VERBS.setModel.daemon.action, sessionId: SWITCHED, by: 'phone:actor', model: 'the-model-asked-for', clientOpId: asOnce('m-once') }
   const switchedOnce = await ownersControl(theSwitch)
+  manyOpsLater()
   updateConcourseWorkers(workers => {
     workers['concourse-w8']!.modelKey = 'a-model-chosen-since'
   })
+  const laterChoice = await ownersControl({ ...theSwitch, model: 'a-model-chosen-since', clientOpId: asOnce('m-later') })
+  const opsThen = Object.keys(opsHeld()).length
   const switchedAgain = await ownersControl(theSwitch)
   check(
-    'a model switch asked again under the same op, after the session has moved to another model, is answered by the daemon that owns the session as it was the first time, from its record of that op, and switches nothing',
-    j(switchedOnce) === j({ outcome: 'noop', detail: 'already on the-model-asked-for' }) && j(switchedAgain) === j(switchedOnce) && j(modelOf()) === j(['a-model-chosen-since', undefined]),
-    j({ switchedOnce, switchedAgain, now: modelOf() }),
+    'a model switch asked again under the same op, after more than two hundred other ops and after the session has moved to a later choice of model, is answered by the daemon that owns the session as it was the first time, from its record of that op, and the model stays the later choice',
+    j(switchedOnce) === j({ outcome: 'noop', detail: 'already on the-model-asked-for' }) && laterChoice.outcome === 'noop' && opsThen === 202 && j(switchedAgain) === j(switchedOnce) && j(modelOf()) === j(['a-model-chosen-since', undefined]),
+    j({ switchedOnce, laterChoice, opsThen, switchedAgain, now: modelOf() }),
+  )
+
+  holdWorkerAsk('concourse-w8', { kind: 'tool', tool_use_id: 'toolu_once', tool_name: 'Write', input: { file_path: '/tmp/held.txt' } }, undefined, undefined, () => 'attached')
+  const askedOnce = readSessionAsks(SWITCHED)?.asks[0]?.requestId ?? ''
+  const theAnswer = { action: SESSION_VERBS.answerAsk.daemon.action, sessionId: SWITCHED, by: 'phone:actor', requestId: askedOnce, allow: false, answer: { feedback: 'not now' }, clientOpId: asOnce('a-once') }
+  const answeredOnce = await ownersControl(theAnswer)
+  const settledOnce = readSessionAsks(SWITCHED)?.settled ?? []
+  manyOpsLater()
+  await ownersControl({ ...theSwitch, clientOpId: asOnce('m-after-the-answer') })
+  const answerForgotten = opsHeld()[asOnce('a-once')] === undefined
+  const answeredAgain = await ownersControl(theAnswer)
+  check(
+    'an answer sent again after the daemon’s record no longer holds its op changes nothing: the ask it answered stays settled as it was, by the same hand with the same answer, and nothing is applied a second time',
+    askedOnce !== '' && answeredOnce.outcome === 'applied' && settledOnce.length === 1 && settledOnce[0]?.by === 'phone:actor' && settledOnce[0].allow === false && answerForgotten && answeredAgain.outcome !== 'applied' && j(readSessionAsks(SWITCHED)?.settled ?? []) === j(settledOnce) && (readSessionAsks(SWITCHED)?.asks ?? []).length === 0,
+    j({ askedOnce, answeredOnce, settledOnce, answerForgotten, answeredAgain, now: readSessionAsks(SWITCHED) }),
+  )
+
+  updateConcourseWorkers(workers => {
+    workers['concourse-w8']!.endedAt = askedAt + 1
+  })
+  manyOpsLater()
+  await ownersControl({ action: SESSION_VERBS.interrupt.daemon.action, sessionId: SWITCHED, by: 'phone:actor', turnId: T1, clientOpId: asOnce('i-after-the-end') })
+  check(
+    'once a session has ended, the switches made in it are kept no longer than any other op',
+    opsHeld()[asOnce('m-once')] === undefined && opsHeld()[asOnce('m-later')] === undefined && Object.keys(opsHeld()).length === 200,
+    j({ held: Object.keys(opsHeld()).length, first: opsHeld()[asOnce('m-once')] ?? null }),
   )
 
   const WHEN_FIRST_ON = '2026-12-01T00:00:00.000Z'

@@ -45,7 +45,7 @@ export function makeConcourseControl(state: DaemonRunState, { concourseDispatchH
       if (prior && prior.action === action && prior.sessionId === sessionId)
         return { outcome: prior.outcome, ...(prior.detail !== undefined ? { detail: prior.detail } : {}) }
     }
-    const settle = async (r: { outcome: 'applied' | 'noop' | 'refused'; detail?: string }): Promise<typeof r> => {
+    const settle = async (r: { outcome: 'applied' | 'noop' | 'refused' | 'queued'; detail?: string }): Promise<typeof r> => {
       if (clientOpId !== undefined) {
         try {
           await recordConcourseControlOpRidingOut({ clientOpId, action, sessionId, outcome: r.outcome, ...(r.detail !== undefined ? { detail: r.detail } : {}), atMs: Date.now() })
@@ -172,7 +172,7 @@ export function makeConcourseControl(state: DaemonRunState, { concourseDispatchH
       if (model === undefined || model === '') return { outcome: 'refused' as const, detail: `${SESSION_VERBS.setModel.daemon.action} requires model` }
       if (roster === null) return { outcome: 'refused' as const, detail: 'daemon roster not ready' }
       const switched = await setSessionModel(sessionId, model, roster, undefined, words, replacedDefault)
-      return switched.outcome === 'applied' || switched.outcome === 'noop' || switched.outcome === 'refused' ? settle({ outcome: switched.outcome, ...(switched.detail !== undefined ? { detail: switched.detail } : {}) }) : switched
+      return { ...switched, ...(await settle({ outcome: switched.outcome, ...(switched.detail !== undefined ? { detail: switched.detail } : {}) })) }
     }
     if (action === SESSION_VERBS.setEffort.daemon.action) {
       if (effort === undefined || effort === '') return { outcome: 'refused' as const, detail: `${SESSION_VERBS.setEffort.daemon.action} requires effort` }

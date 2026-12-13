@@ -215,7 +215,7 @@ export function createActs(door: Pick<Door, 'place' | 'profile' | 'workspaceOf' 
       const action = SESSION_VERBS.setModel.daemon.action
       const reply = await reached.profile.rpc({ op: CONTROL, action, sessionId: reached.name.session, by: by(from), model: frame.model, clientOpId: once(from, frame.op) }, { timeoutMs: ACT_WITHIN_MS })
       const done = reply.ok ? null : doneBefore(reached, action, once(from, frame.op))
-      if (done !== null) return receipt(from, frame.op, done.outcome === 'refused' ? { to: 'not_switched', words: done.detail ?? '' } : { to: 'set_model', result: { model: frame.model, at: 'now' } })
+      if (done !== null) return receipt(from, frame.op, done.outcome === 'refused' ? { to: 'not_switched', words: done.detail ?? '' } : { to: 'set_model', result: { model: frame.model, at: done.outcome === 'queued' ? 'turn_end' : 'now' } })
       const unreached = nothingReached(reply, reached.profile, 'the model was not switched')
       if (unreached !== null) return receipt(from, frame.op, { to: 'not_switched', words: unreached })
       if (!reply.ok) return logForDebugging(`[phone-door] a model switch in ${reached.name.session} was not answered: ${reply.error}`)

@@ -30,6 +30,7 @@ import {
   type ConcourseMoveV1,
 } from './concourseWorkers.js'
 import type { ConcourseReviveOutcome } from './concourseWorkers.js'
+import { SESSION_VERBS } from '../runner-wire/sessionVerbs.js'
 
 type ConcourseReviveRefusal = Extract<ConcourseReviveOutcome, { outcome: 'refused' }>['reason']
 import { inspectWorkspaceKind, workspaceGitCheckNote } from './concourseWorktrees.js'
@@ -384,7 +385,7 @@ export interface ConcourseControlOpRecordV1 {
   clientOpId: string
   action: string
   sessionId: string
-  outcome: 'applied' | 'noop' | 'refused'
+  outcome: 'applied' | 'noop' | 'refused' | 'queued'
   detail?: string
   atMs: number
 }
@@ -393,7 +394,8 @@ function concourseControlOpsPath(dir: string = daemonDir()): string {
   return join(dir, 'concourse-control-ops.json')
 }
 
-const CONTROL_OP_OUTCOMES: ReadonlySet<string> = new Set(['applied', 'noop', 'refused'])
+const CONTROL_OP_OUTCOMES: ReadonlySet<string> = new Set(['applied', 'noop', 'refused', 'queued'])
+const CONTROL_OPS_KEPT = 200
 
 function isControlOpRecord(key: string, v: unknown): v is ConcourseControlOpRecordV1 {
   if (typeof v !== 'object' || v === null || Array.isArray(v)) return false
@@ -461,7 +463,9 @@ function recordConcourseControlOp(rec: ConcourseControlOpRecordV1, dir?: string)
     if (homeGone || !daemonHomeStands('the control-op ledger', dir)) return
     const ops = readConcourseControlOps(dir)
     ops[rec.clientOpId] = rec
-    const stale = Object.values(ops).sort((a, b) => b.atMs - a.atMs).slice(200)
+    const live = new Set(Object.values(readSessionWorkers(dir)).flatMap(record => (record.endedAt === undefined ? [record.sessionId] : [])))
+    const switchedALiveSession = (op: ConcourseControlOpRecordV1): boolean => op.action === SESSION_VERBS.setModel.daemon.action && op.outcome !== 'refused' && live.has(op.sessionId)
+    const stale = Object.values(ops).filter(op => !switchedALiveSession(op)).sort((a, b) => b.atMs - a.atMs).slice(CONTROL_OPS_KEPT)
     for (const s of stale) delete ops[s.clientOpId]
     assertStillHeld()
     publishInDaemonHome('the control-op ledger', path, `${JSON.stringify({ version: 1, ops }, null, 1)}\n`, { dir })
