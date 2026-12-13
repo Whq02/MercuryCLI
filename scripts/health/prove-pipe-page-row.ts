@@ -83,23 +83,34 @@ if (process.platform === 'win32') {
   console.log('  not Windows: the section has no row to show here')
 }
 
-console.log('the policies read, whichever PowerShell Mercury was started from')
+console.log('the policies read, as a plain new window has them, whichever window Mercury was started from')
 if (process.platform === 'win32') {
   const { readWindowsScriptPolicies, readWindowsScriptPoliciesAsync } = await import('../../src/platform/update-channel/installLayout.ts')
   const newerModules = [join(process.env.ProgramFiles ?? 'C:\\Program Files', 'PowerShell', '7', 'Modules'), ...(process.env.PSModulePath ?? '').split(delimiter).filter(folder => /powershell[_\\]7/i.test(folder))].find(folder => existsSync(folder))
+  const handed = { PSModulePath: process.env.PSModulePath, PSExecutionPolicyPreference: process.env.PSExecutionPolicyPreference }
+  const handDown = (name: keyof typeof handed, value: string | undefined): void => {
+    if (value === undefined) delete process.env[name]
+    else process.env[name] = value
+  }
+  handDown('PSModulePath', undefined)
+  handDown('PSExecutionPolicyPreference', undefined)
+  const plain = readWindowsScriptPolicies()
+  const read = plain.map(reading => `${reading.shell} ${reading.effective}`).join(', ')
+  const readAlike = async (why: string, name: keyof typeof handed, value: string): Promise<void> => {
+    handDown(name, value)
+    const readings = [readWindowsScriptPolicies(), await readWindowsScriptPoliciesAsync()]
+    handDown(name, undefined)
+    check(`${why}: the installer's reader and the row's read what a plain new window reads (${read})`, readings.every(found => JSON.stringify(found) === JSON.stringify(plain)), JSON.stringify(readings))
+  }
   if (newerModules === undefined) {
     noteProofSkip('pipe-page-row', 'this machine has no PowerShell 7 module folder, so no module path a PowerShell 7 window hands down makes Windows PowerShell 5.1 stumble')
   } else {
-    const handed = process.env.PSModulePath
-    delete process.env.PSModulePath
-    const alone = readWindowsScriptPolicies()
-    process.env.PSModulePath = newerModules
-    const fromSeven = [readWindowsScriptPolicies(), await readWindowsScriptPoliciesAsync()]
-    if (handed === undefined) delete process.env.PSModulePath
-    else process.env.PSModulePath = handed
-    const read = alone.map(reading => `${reading.shell} ${reading.effective}`).join(', ')
-    check(`a PowerShell 7 window's module path handed down: the installer's reader and the row's read what each PowerShell reads alone (${read})`, fromSeven.every(readings => JSON.stringify(readings) === JSON.stringify(alone)), JSON.stringify(fromSeven))
+    await readAlike("a PowerShell 7 window's module path handed down", 'PSModulePath', newerModules)
   }
+  await readAlike('a window started with -ExecutionPolicy Bypass, its policy handed down', 'PSExecutionPolicyPreference', 'Bypass')
+  await readAlike('a window started with -ExecutionPolicy Restricted, its policy handed down', 'PSExecutionPolicyPreference', 'Restricted')
+  handDown('PSModulePath', handed.PSModulePath)
+  handDown('PSExecutionPolicyPreference', handed.PSExecutionPolicyPreference)
 } else {
   console.log('  not Windows: no script policy to read')
 }

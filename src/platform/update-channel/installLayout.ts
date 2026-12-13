@@ -68,9 +68,10 @@ export type WindowsScriptPolicy = {
 
 const SCRIPT_POLICY_SHELLS = [['pwsh.exe', 'PowerShell 7'], ['powershell.exe', 'Windows PowerShell']] as const
 const SCRIPT_POLICY_ARGS = ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', '[string](Get-ExecutionPolicy)']
+const HANDED_BY_THE_WINDOW = new Set(['psmodulepath', 'psexecutionpolicypreference'])
 
 function scriptPolicyEnv(): NodeJS.ProcessEnv {
-  return Object.fromEntries(Object.entries(subprocessEnv()).filter(([name]) => name.toLowerCase() !== 'psmodulepath'))
+  return Object.fromEntries(Object.entries(subprocessEnv()).filter(([name]) => !HANDED_BY_THE_WINDOW.has(name.toLowerCase())))
 }
 
 export function readWindowsScriptPolicies(): WindowsScriptPolicy[] {
