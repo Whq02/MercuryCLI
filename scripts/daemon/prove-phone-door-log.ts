@@ -2,7 +2,7 @@
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 
 import { createHash } from 'node:crypto'
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
@@ -49,6 +49,7 @@ import { isolationAwarenessNote } from '../../src/sessions/transcripts/isolation
 import { publishSessionAsks, publishSessionFacts, readSessionAsks, readSessionTail, type SessionAskSettlementV1, type SessionAsksV1, type SessionFactsV1 } from '../../src/engine/connector/seatProjections.ts'
 import type { PermissionUpdate } from '../../src/permissions/rules/permissions.ts'
 
+const A_TIMER_WAITS_AT_MOST_MS = 60
 const HINT = 'a chat\'s log is made in src/daemon/phone-door/chat: records.ts reads the transcript, entries.ts turns each stored record into entries, log.ts numbers them'
 
 let failures = 0
@@ -265,6 +266,28 @@ try {
     'the reply Mercury puts in for itself when a session comes back after a line it never answered is no entry, as at the computer: the turn shows only its real reply and counts one step, and the chat reads that reply as its last line and 1 unread',
     j(resumedRows.flatMap(row => (row.type === 'text' ? [row.text] : []))) === j(['The reply to it.']) && resumedRows.find(row => row.type === 'outcome')?.steps === 1 && resumedFacts?.unread === 1 && resumedFacts.last?.text === 'The reply to it.',
     j({ rows: resumedRows.map(row => row.type), resumedFacts }),
+  )
+
+  const crowded = join(scratch, 'crowded.jsonl')
+  writeFileSync(crowded, encodeSeedTranscript(Array.from({ length: 9000 }, (_, at) => said(20_000 + at, `msg_crowded_${at}`, `A reply among many, the ${at}th, ${'and some words '.repeat(16)}`, 'end_turn')), SESSION))
+  const crowd = Array.from({ length: 40 }, (_, at) => {
+    const path = join(scratch, `crowd-${at}.jsonl`)
+    linkSync(crowded, path)
+    return openChatLog(SESSION, path, join(scratch, `crowd-${at}-asks.jsonl`), noAsks, { whole: false, since: BEFORE_EVERY_LINE })
+  })
+  let longestWaitMs = 0
+  let ticked = performance.now()
+  const ticking = setInterval(() => {
+    const now = performance.now()
+    longestWaitMs = Math.max(longestWaitMs, now - ticked)
+    ticked = now
+  }, 1)
+  await Promise.all(crowd.map(each => each.read()))
+  clearInterval(ticking)
+  check(
+    `forty chats read at once (${Math.round((statSync(crowded).size * crowd.length) / 1e6)} MB) leave the daemon's loop free: no timer waits more than ${A_TIMER_WAITS_AT_MOST_MS} ms (the longest waited ${Math.round(longestWaitMs)} ms), and each chat counts all its replies`,
+    longestWaitMs <= A_TIMER_WAITS_AT_MOST_MS && crowd.every(each => each.facts(0)?.unread === 9000),
+    j({ longestWaitMs, facts: crowd.slice(0, 2).map(each => each.facts(0)?.unread) }),
   )
 
   const CHAT = `1.${SESSION}` as ChatId

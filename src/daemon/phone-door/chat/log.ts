@@ -39,8 +39,26 @@ export type Reading = { readonly whole: boolean; readonly since: string }
 
 type Placed = { readonly after: number; readonly at: string; readonly entry: Entry }
 
-function breathe(): Promise<void> {
-  return new Promise(resolve => startImmediate(resolve))
+const turnsAsked = { whole: [] as Array<() => void>, light: [] as Array<() => void> }
+let turnsRunning = false
+
+function nextTurn(): void {
+  const next = turnsAsked.whole.shift() ?? turnsAsked.light.shift()
+  if (next === undefined) {
+    turnsRunning = false
+    return
+  }
+  startImmediate(nextTurn)
+  next()
+}
+
+function sliceTurn(whole: boolean): Promise<void> {
+  return new Promise(resolve => {
+    ;(whole ? turnsAsked.whole : turnsAsked.light).push(resolve)
+    if (turnsRunning) return
+    turnsRunning = true
+    startImmediate(nextTurn)
+  })
 }
 
 function placedOf(line: string): Placed | null {
@@ -264,6 +282,7 @@ export function openChatLog(session: string, transcript: string, order: string, 
       again = false
       place()
       for (;;) {
+        await sliceTurn(readAs.whole)
         const read = readTranscript(transcript, offset, SLICE_BYTES)
         offset = read.next
         for (const record of read.records) {
@@ -274,7 +293,6 @@ export function openChatLog(session: string, transcript: string, order: string, 
           }
         }
         if (!read.more) break
-        await breathe()
       }
     } while (again)
     if (caughtUp) admit()
