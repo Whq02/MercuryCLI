@@ -119,6 +119,38 @@ cancels it.
 Mercury does not put the pairing code in your chat history or send it to a
 model.
 
+## More than one profile
+
+This computer has one phone's door, shared by every Mercury profile on it.
+`/phone on`, `/phone off`, `/phone pair` and `/phone unpair` typed in a window
+of any profile act on that one door, and a phone paired once stays paired
+whichever profile you are in.
+
+On the phone, each profile is listed by name with its own chats. A chat's
+title, last line and unread count are the same whichever profile's daemon
+serves the door at the moment.
+
+The door is kept open by the Mercury daemon of one profile. When that daemon
+ends, the running daemon of another profile takes the door over by itself.
+Your phone reconnects with no new code, and its chats read as they did before.
+
+**Unread** on the phone counts the replies that arrived in a chat after the
+last line one of your phones was shown there. Listing your chats, or clearing
+a card on the phone's home screen, does not mark anything read.
+
+If the door is kept by another profile's daemon, `/phone` names that profile:
+
+> The phone’s door is open on this computer, kept by profile 2’s Mercury daemon: type /phone in a moment to see where it stands.
+
+If a profile's daemon is still running the version before this one, `/phone`
+says so. Type `/daemon restart` in a window of that profile to move it to
+this version. A door that daemon keeps moves with it, and your phone stays
+paired.
+
+If you type `/phone off` and another profile's daemon does not close the
+door, Mercury names the profile and tells you to type `/daemon restart` in a
+window of it.
+
 ## When something is missing
 
 If Tailscale stops or signs out while the door is on, connect or sign in
