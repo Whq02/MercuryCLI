@@ -97,7 +97,12 @@ interface FakeCompanionState {
 function readCompanionState(path: string): FakeCompanionState | null {
   let parsed: unknown
   try {
-    parsed = JSON.parse(readFileSync(path, 'utf8'))
+    const data = readFileSync(path, 'utf8')
+    if (path.endsWith('.jsonl')) {
+      const end = data.lastIndexOf('\n')
+      if (end < 0) return null
+      parsed = JSON.parse(data.slice(data.lastIndexOf('\n', end - 1) + 1, end))
+    } else parsed = JSON.parse(data)
   } catch {
     return null
   }

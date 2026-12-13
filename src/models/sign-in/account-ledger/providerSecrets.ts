@@ -59,13 +59,30 @@ function secretsPath(): string {
   return join(getAuthConfigHomeDir(), FILE_NAME)
 }
 
-function readFile(): ProviderSecretsFile | null {
+let modelListReads: Map<string, ProviderSecretsFile | null> | undefined
+
+export function withProviderKeysForModelList<T>(read: () => T & (T extends PromiseLike<unknown> ? never : unknown)): T {
+  if (modelListReads) return read()
+  modelListReads = new Map()
   try {
-    const raw = readFileSync(secretsPath(), 'utf8')
-    const parsed = JSON.parse(raw) as unknown
-    if (typeof parsed !== 'object' || parsed === null) return null
-    return parsed as ProviderSecretsFile
+    return read()
+  } finally {
+    modelListReads = undefined
+  }
+}
+
+function readFile(): ProviderSecretsFile | null {
+  let path: string | undefined
+  try {
+    path = secretsPath()
+    const held = modelListReads?.get(path)
+    if (held !== undefined) return held
+    const parsed: unknown = JSON.parse(readFileSync(path, 'utf8'))
+    const file = typeof parsed === 'object' && parsed !== null ? parsed as ProviderSecretsFile : null
+    modelListReads?.set(path, file)
+    return file
   } catch (error) {
+    if (path !== undefined) modelListReads?.set(path, null)
     passedOver(error)
     return null
   }
@@ -206,6 +223,7 @@ function publishSecrets(mutate: (next: ProviderSecretsFile) => void): void {
   mutate(next)
   try {
     durableAtomicPublishSync(path, JSON.stringify(next, null, 2) + '\n', { mode: 0o600 })
+    modelListReads?.delete(path)
   } catch (error) {
     logError(error)
     throw credentialFileUnwritten(null, path, error)

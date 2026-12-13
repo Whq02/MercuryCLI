@@ -287,17 +287,17 @@ export function forgetModelRefusals(home = getAuthConfigHomeDir()): number {
   return removed
 }
 
-export function modelRefusalWords(id: string): string | undefined {
+export function modelRefusalLookup(): (id: string) => string | undefined {
   const door = activeModelRefusalDoor()
-  if (door === undefined) return undefined
-  const normalized = modelRefusalId(id)
+  if (door === undefined) return () => undefined
+  const words = new Map<string, string>()
   try {
-    return standingModelRefusals()
-      .filter(row => row.id === normalized && row.door === door)
-      .sort((a, b) => b.seenAtMs - a.seenAtMs)[0]?.words
+    for (const row of standingModelRefusals()) {
+      if (row.door === door && !words.has(row.id)) words.set(row.id, row.words)
+    }
   } catch (error) {
     passedOver(error)
-    logForDebugging(`[model-refusals] could not read standing refusals for ${id}: ${String(error)}`)
-    return undefined
+    logForDebugging(`[model-refusals] could not read standing refusals: ${String(error)}`)
   }
+  return id => words.get(modelRefusalId(id))
 }

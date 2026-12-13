@@ -3,6 +3,10 @@ import { spawn } from 'node:child_process'
 import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { delimiter, join, resolve } from 'node:path'
+import { isProcessAlive } from '../../src/daemon/control/ownerWatch.ts'
+import { HOLD_SESSION_JOB } from '../../src/platform/processes/sessionJobName.ts'
+import { removeScratch } from '../lib/removeScratch.ts'
+import { untilAsync } from '../lib/untilAsync.ts'
 import { captureEngineEntry, resolveCaptureDriver, skipProof, vshotBudgetMs, type AvailableCaptureDriver } from '../lib/captureDriver.ts'
 import { describeCapturePreflight, preflightCaptureDriver } from '../lib/capturePreflight.ts'
 import { resolveExecutionProfile } from '../lib/executionProfile.ts'
@@ -34,6 +38,8 @@ export function section(title: string): void {
   console.log(`\n${'─'.repeat(76)}\n${title}`)
 }
 export function finish(name: string): never {
+  removeScratch(scratch)
+  if (existsSync(scratch)) throw new Error(`${name}: the drive left its scratch folder behind: ${scratch}`)
   console.log(`\n${name}: ${checks} checks, ${failures} failed`)
   process.exit(failures === 0 ? 0 : 1)
 }
@@ -79,6 +85,7 @@ const fs = require('node:fs')
 const net = require('node:net')
 const tls = require('node:tls')
 const LOG = process.env.PROOF_NETLOG
+if (LOG && ((process.argv[2] === 'daemon' && process.argv[3] === 'run') || process.argv[2] === '${HOLD_SESSION_JOB}')) fs.appendFileSync(LOG + '.owners', process.pid + '\\n')
 const log = line => { try { fs.appendFileSync(LOG, line + '\\n') } catch {} }
 const isLocal = host => host === '127.0.0.1' || host === '::1' || host === 'localhost' || host === undefined || host === ''
 const origConnect = net.Socket.prototype.connect
@@ -150,6 +157,8 @@ export async function startLeg(tag: string, turns: ScriptedTurn[], scene: Record
 
 export async function endLeg(leg: Leg): Promise<void> {
   await leg.fixture.close()
+  const active = (): number[] => netlines(`${leg.netlog}.owners`).map(Number).filter(pid => !Number.isSafeInteger(pid) || pid < 1 || isProcessAlive(pid))
+  if (!(await untilAsync(() => active().length === 0, 15_000, 100))) throw new Error(`${leg.tag}: the daemon or its job keeper still holds the scratch home: ${active().join(', ')}`)
 }
 
 export function childEnv(leg: Leg, extra: Record<string, string | undefined> = {}): NodeJS.ProcessEnv {
@@ -157,7 +166,7 @@ export function childEnv(leg: Leg, extra: Record<string, string | undefined> = {
     ...process.env,
     PATH: shimmedPath,
     PROOF_NETLOG: leg.netlog,
-    NODE_OPTIONS: `--require ${preload}`,
+    NODE_OPTIONS: `--require="${preload.replaceAll('\\', '/')}"`,
     MERCURY_CONFIG_DIR: leg.home,
     MERCURY_CREDENTIAL_STORE: 'file',
     MERCURY_OPERATOR: 'sam',
