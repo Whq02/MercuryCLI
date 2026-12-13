@@ -12,7 +12,7 @@ import type { AssistantMessage } from '../../../engine/message-shapes/message.js
 import { EMPTY_USAGE } from '../../../engine/request-parts/emptyUsage.js'
 import { calculateUSDCost, modelPricingBasis } from '../../usage/modelCost.js'
 import { addToTotalSessionCost } from '../../usage/sessionCost.js'
-import { withOwnerContext, type OwnerSpend } from '../../../engine/run-owner/ownerContext.js'
+import { withOwnerContext, type LocalUsage, type OwnerSpend } from '../../../engine/run-owner/ownerContext.js'
 import { asSystemPrompt } from '../../../engine/system-prompt/systemPromptType.js'
 import { errorMessage } from '../../../platform/errors/errors.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
@@ -50,9 +50,12 @@ type RelayLedger = { readonly calls: number; readonly spentUsd: number }
 
 type RelayWaiting = { readonly calls: number; readonly spentUsd: number; readonly heldUsd: number }
 
+type RelayUsage = LocalUsage & Pick<OwnerSpend, 'model' | 'costUSD'> & { readonly reply: LocalUsage['usage'] }
+
 export type RelayWatch = {
   settled?(ledger: RelayLedger): void
   waiting?(state: RelayWaiting): void
+  usage?(report: RelayUsage): void
 }
 
 export type RelayDoor = { readonly socket: string } | { readonly accept: (stream: Duplex) => void }
@@ -413,13 +416,17 @@ export async function startModelRelay(policy: RelayPolicy, callModel: CallModel,
     try {
       await withOwnerContext({
         relay: { requestHeaders: credentials.hear },
-        spendSink: row => {
+        spendSink: (row, local) => {
           const kept = atAskedPrice(row)
           spend.push(kept)
           spentUsd += kept.costUSD
           if (charging) return
           if (kept.estimated === true) estimatedSeen = true
-          else reportedUsd += kept.costUSD
+          else {
+            reportedUsd += kept.costUSD
+            const reply = row.basis === 'same-attempt' ? minted.at(-1)?.message.usage ?? local.usage : local.usage
+            watch.usage?.({ ...local, model: row.model, costUSD: row.costUSD, reply })
+          }
         },
       }, async () => {
         const stream = callModel({

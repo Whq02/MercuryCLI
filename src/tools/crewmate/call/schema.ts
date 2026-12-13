@@ -194,18 +194,19 @@ const crewmateToolResultSchema = lazySchema(() =>
     content: z.array(z.object({ type: z.literal('text'), text: z.string() })),
     totalToolUseCount: z.number(),
     totalDurationMs: z.number(),
-    totalTokens: z.number(),
+    totalTokens: z.number().optional(),
     costUSD: z.number().optional(),
     unpricedTurns: z.number().optional(),
     usage: z.object({
       input_tokens: z.number(),
       output_tokens: z.number(),
+      context_input_tokens: z.number().optional(),
       cache_creation_input_tokens: z.number().nullable(),
       cache_read_input_tokens: z.number().nullable(),
       server_tool_use: z.object({ web_search_requests: z.number(), web_fetch_requests: z.number() }).nullable(),
       service_tier: z.enum(['standard', 'priority', 'batch']).nullable(),
       cache_creation: z.object({ ephemeral_1h_input_tokens: z.number(), ephemeral_5m_input_tokens: z.number() }).nullable(),
-    }),
+    }).optional(),
   }),
 )
 

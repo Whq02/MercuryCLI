@@ -119,6 +119,8 @@ export function addToTotalSessionCost(
   }
   addToTotalCostState(recordedCost, updated, model)
 
+  const credential = costCredential(model)
+  const unpriced = costInvalid || (pricing?.basis ?? modelPricingBasis(model)) === 'unpriced'
   getOwnerContext()?.spendSink?.({
     model,
     inputTokens,
@@ -129,11 +131,10 @@ export function addToTotalSessionCost(
     costUSD: recordedCost,
     ...(pricing?.basis === 'wire-stated' || pricing?.basis === 'same-attempt' ? { basis: pricing.basis } : {}),
     ...((usage as { usage_source?: unknown }).usage_source === 'estimated' ? { estimated: true as const } : {}),
-  })
+  }, { usage, sentOn: credential, unpriced })
 
   const workload = getWorkload()
-  const credential = costCredential(model)
-  if (costInvalid || (pricing?.basis ?? modelPricingBasis(model)) === 'unpriced') {
+  if (unpriced) {
     recordUnpricedTurn(model)
     if (workload !== undefined) {
       recordWorkloadUnpricedTurn(workload, model)
