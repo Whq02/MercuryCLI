@@ -6,6 +6,7 @@ import { localIpcDoorKind } from '../../platform/host-os/files.js'
 import { treeEndsSettled } from '../../platform/processes/processGroup.js'
 import { registerSyncExit } from '../../platform/processes/syncExit.js'
 import { recordSpawnExit } from '../roster/spawnLedger.js'
+import { drainActivityTimes } from '../concourse-workers/store.js'
 import { clearControlKey, clearDaemonState, controlKeyPath, controlSockPath, daemonDir, daemonExitTeardownSync, markDaemonStoppingSync, predecessorSockPath } from '../control/controlSocket.js'
 import { armDaemonHomeWatch } from '../control/daemonHome.js'
 import { supersededByLivePlaneOwnerSync } from '../control/planeRecords.js'
@@ -151,6 +152,10 @@ const WAY_OUT_THEN: readonly WayOutStep[] = [
     run: async () => {
       await treeEndsSettled(KILLED_TREES_BOUND_MS)
     },
+  },
+  {
+    name: 'finish publishing session activity',
+    run: () => drainActivityTimes(),
   },
   {
     name: 'clear the control key',

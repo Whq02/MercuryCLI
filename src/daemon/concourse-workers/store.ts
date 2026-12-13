@@ -10,7 +10,7 @@ import { withDaemonStoreLock } from './storeLock.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { errorMessage } from '../../platform/errors/errors.js'
 import { isTransientHeldFileCode, rideOutHeldFile } from '../../platform/host-os/files.js'
-import { DurablePublishError } from '../../platform/substrate/durablePublish.js'
+import { DurablePublishError, prepareDurablePublish } from '../../platform/substrate/durablePublish.js'
 import { defineStore } from '../../platform/substrate/fileStore.js'
 import { statFingerprint } from '../../platform/substrate/startupMenu.js'
 
@@ -142,16 +142,14 @@ function sessionRowsDigest(workers: Record<string, ConcourseWorkerRecordV1>): st
   return createHash('sha256').update(JSON.stringify(rows)).digest('hex').slice(0, 24)
 }
 
+function deltaContents(workers: Record<string, ConcourseWorkerRecordV1>): string {
+  return `${JSON.stringify({ version: 1, revision: ++concourseDeltaRevision, pid: process.pid, at: Date.now(), rows: sessionRowsDigest(workers) } satisfies ConcourseDeltaStampV1)}\n`
+}
+
 function stampConcourseDelta(workers: Record<string, ConcourseWorkerRecordV1>, dir?: string): void {
   try {
     if (!daemonHomeStands('the delta stamp', dir)) return
-    concourseDeltaRevision += 1
-    publishInDaemonHome(
-      'the delta stamp',
-      concourseDeltaPath(dir),
-      `${JSON.stringify({ version: 1, revision: concourseDeltaRevision, pid: process.pid, at: Date.now(), rows: sessionRowsDigest(workers) } satisfies ConcourseDeltaStampV1)}\n`,
-      { dir },
-    )
+    publishInDaemonHome('the delta stamp', concourseDeltaPath(dir), deltaContents(workers), { dir })
   } catch (error) {
     passedOver(error)
   }
@@ -197,6 +195,9 @@ export function readSessionRowsSnapshot(dir?: string): SessionWorkersSnapshot {
   return snapshot
 }
 
+function workersContents(workers: Record<string, ConcourseWorkerRecordV1>): string {
+  return `${JSON.stringify({ version: 1, workers } satisfies ConcourseWorkerFileV1, null, 1)}\n`
+}
 function publishConcourseWorkers(workers: Record<string, ConcourseWorkerRecordV1>, dir?: string): void {
   for (const rec of Object.values(workers)) {
     if (rec.activity === undefined) rec.activity = sessionActivityOf(turnInFlightOf(rec), undefined, 0, rec.lastTurnSettledAt ?? null)
@@ -206,12 +207,91 @@ function publishConcourseWorkers(workers: Record<string, ConcourseWorkerRecordV1
   }
   if (!daemonHomeStands('the session records', dir)) return
   const path = concourseWorkersPath(dir)
-  const text = `${JSON.stringify({ version: 1, workers } satisfies ConcourseWorkerFileV1, null, 1)}\n`
+  const text = workersContents(workers)
   if (publishInDaemonHome('the session records', path, text, { dir }) === 'published') sessionRecordsLastPublished.set(path, text)
   stampConcourseDelta(workers, dir)
 }
 
 const sessionRecordsLastPublished = new Map<string, string>()
+
+type TurnTime = { readonly runner: ConcourseWorkerRecordV1; readonly at: number }
+type Times = Map<string, TurnTime>
+const activityWrites = new Map<string, { pending: Times; landed: Promise<void> }>()
+
+function applyTimes(workers: ConcourseWorkerFileV1['workers'], times: Times): boolean {
+  let changed = false
+  for (const [short, { runner, at }] of times) {
+    const rec = workers[short]
+    if (!rec || rec.sessionId !== runner.sessionId || rec.spawnedAt !== runner.spawnedAt || rec.pid !== runner.pid || rec.procStart !== runner.procStart) continue
+    if (rec.endedAt !== undefined || rec.parkedAt !== undefined || rec.stoppedAt !== undefined || rec.activity?.state !== 'working') continue
+    if (rec.lastDeliveryAt !== runner.lastDeliveryAt || rec.lastTurnSettledAt !== runner.lastTurnSettledAt || (rec.activity.lastTurnAt !== null && rec.activity.lastTurnAt >= at)) continue
+    rec.activity.lastTurnAt = at
+    changed = true
+  }
+  return changed
+}
+
+async function publishTimes(path: string, batch: Times, dir?: string): Promise<'done' | 'changed'> {
+  const before = statFingerprint(path)
+  if (before === null || before === 'absent' || !daemonHomeStands('the session records', dir)) return 'done'
+  const fresh = readMutableSessionWorkersFromDisk(path)
+  if (fresh.kind !== 'known' || !applyTimes(fresh.workers, batch)) return 'done'
+  const text = workersContents(fresh.workers)
+  const options = { mode: 0o600, parent: 'must-stand' } as const
+  const records = await prepareDurablePublish(path, text, options)
+  try {
+    if (statFingerprint(path) !== before) return 'changed'
+    const stamp = await prepareDurablePublish(concourseDeltaPath(dir), deltaContents(fresh.workers), options).catch(passedOver)
+    try {
+      const current = withDaemonStoreLock('the session records', path, dir, ({ homeGone, assertStillHeld }) => {
+        if (homeGone || statFingerprint(path) !== before) return false
+        assertStillHeld()
+        records.publish()
+        sessionRecordsLastPublished.set(path, text)
+        try { stamp?.publish() } catch (error) { passedOver(error) }
+        return true
+      })
+      if (!current) return 'changed'
+      observeSessionStates(fresh.workers)
+      return 'done'
+    } finally {
+      stamp?.discard()
+    }
+  } finally {
+    records.discard()
+  }
+}
+
+async function writeActivityTimes(path: string, pending: Times, dir?: string): Promise<void> {
+  try {
+    while (pending.size > 0) {
+      const batch = new Map(pending)
+      try {
+        if (await publishTimes(path, batch, dir) === 'changed') continue
+      } catch (error) {
+        passedOver(error)
+      }
+      for (const [short, time] of batch) if (pending.get(short) === time) pending.delete(short)
+    }
+  } finally {
+    activityWrites.delete(path)
+  }
+}
+
+export function noteWorkingTime(runner: ConcourseWorkerRecordV1, at: number, dir?: string): void {
+  const path = concourseWorkersPath(dir)
+  let write = activityWrites.get(path)
+  if (!write) {
+    const pending: Times = new Map()
+    write = { pending, landed: Promise.resolve().then(() => writeActivityTimes(path, pending, dir)) }
+    activityWrites.set(path, write)
+  }
+  write.pending.set(runner.runnerId, { runner, at })
+}
+
+export async function drainActivityTimes(): Promise<void> {
+  while (activityWrites.size > 0) await Promise.all([...activityWrites.values()].map(write => write.landed))
+}
 
 const unstampedRunnerPids = new Map<string, Map<string, { pid: number; procStart?: string }>>()
 
@@ -332,6 +412,8 @@ export function updateConcourseWorkers(
     const next = fresh.kind === 'known' ? fresh.workers : fresh.kind === 'unusable' ? keepUnusedSessionRecordsAside(path, fresh.why) : {}
     if (fresh.kind === 'known') stampRememberedRunnerPids(path, next)
     noteSessionRecordsRead(path)
+    const pending = activityWrites.get(path)?.pending
+    if (pending) applyTimes(next, pending)
     const outer = sessionRecordsInFlight
     sessionRecordsInFlight = { path, workers: next }
     try {
@@ -341,6 +423,7 @@ export function updateConcourseWorkers(
     }
     assertStillHeld()
     publishConcourseWorkers(next, dir)
+    pending?.clear()
     return next
   })
   sessionRecordsUnwritten.delete(path)
