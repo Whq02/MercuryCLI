@@ -73,6 +73,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', ro
   if (plan !== 'stubborn' && (frame.type === 'close' || frame.type === 'ended')) process.exit(0)
 }).on('close', () => {
   if (plan !== 'stubborn') process.exit(0)
+  fs.appendFileSync(log, JSON.stringify({ eof: process.pid }) + '\n')
 })
 if (plan === 'stubborn') process.on('SIGTERM', () => fs.appendFileSync(log, JSON.stringify({ term: process.pid }) + '\n'))
 let said = 0
@@ -175,7 +176,7 @@ interface Bar {
   driver: DesktopDriver
   displayReads: () => number
   launch: { command: string; args: string[] }
-  frames: () => Array<{ in?: string; started?: number; inbox?: string; frame?: Record<string, unknown> }>
+  frames: () => Array<{ in?: string; started?: number; inbox?: string; frame?: Record<string, unknown>; eof?: number; term?: number }>
 }
 
 interface Case extends Bar {
@@ -662,7 +663,9 @@ rows.push(async check => {
   const from = performance.now()
   await c.host.dispose()
   const took = performance.now() - from
-  check(`a bar that ignores its end and TERM is killed: dispose settles within ${COMPANION_END_MS} ms and a reading, and no process is left`, took < COMPANION_END_MS + 250 && !alive(pid) && c.frames().some(f => (f as { term?: number }).term === pid), `settled after ${Math.round(took)} ms · alive ${alive(pid)} · term ${c.frames().some(f => (f as { term?: number }).term === pid)}`)
+  const stayed = kinds(c).includes('ended') && c.frames().some(f => f.eof === pid)
+  const term = c.frames().some(f => f.term === pid)
+  check(`a bar that ignores its end, and TERM where a process can catch it, is killed: dispose settles within ${COMPANION_END_MS} ms and a reading, and no process is left`, took < COMPANION_END_MS + 250 && !alive(pid) && stayed && (term || process.platform === 'win32'), `settled after ${Math.round(took)} ms · alive ${alive(pid)} · stayed after its end ${stayed} · term ${term}`)
 })
 rows.push(async check => {
   const c = startCase('already-closing', 'stubborn')
