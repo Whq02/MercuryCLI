@@ -1,9 +1,11 @@
 import { createHash } from 'node:crypto'
 import { get } from 'node:https'
 import { isIP } from 'node:net'
+import { join } from 'node:path'
 import { z } from 'zod'
 import { isProofShapeRun, proofShapeReason } from '../../../models/roads/privacyLevel.js'
 import { startTimeout, stopTimeout } from '../../../platform/async/timers.js'
+import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { execFileNoThrowWithCwd } from '../../../platform/processes/execFileNoThrow.js'
 import { resolveExecutable } from '../../../platform/processes/which.js'
@@ -58,6 +60,7 @@ class TailscaleLacking extends Error {
 }
 
 const MAC_APP_CLI = '/Applications/Tailscale.app/Contents/MacOS/Tailscale'
+const WINDOWS_INSTALLER_CLI = ['Tailscale', 'tailscale.exe'] as const
 const owned = z.object({ kind: z.literal('tcp').optional(), login: z.string().regex(/^[a-f0-9]{64}$/).optional(), address: z.string().regex(/^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.ts\.net(?::[0-9]+)?$/), target: z.string().regex(/^http:\/\/127\.0\.0\.1:\d+$/) }).nullable()
 const machine = z.object({
   BackendState: z.literal('Running'),
@@ -70,6 +73,12 @@ const ports = z.object({
   AllowFunnel: z.record(z.string(), z.boolean()).optional(),
 })
 const config = ports.extend({ Foreground: z.record(z.string(), ports).optional() }).nullable()
+
+function installedCli(): string | null {
+  if (process.platform === 'darwin') return resolveExecutable(MAC_APP_CLI)
+  if (process.platform === 'win32') return resolveExecutable(join(hostEnv().ProgramFiles ?? 'C:\\Program Files', ...WINDOWS_INSTALLER_CLI))
+  return null
+}
 
 function tailscaleArgv(): string[] {
   const pinned = flagEnv('MERCURY_TAILSCALE_CMD')
@@ -87,7 +96,7 @@ function tailscaleArgv(): string[] {
     return [found, ...prefix]
   }
   if (isProofShapeRun()) throw new TailscaleLacking('fenced', `No Tailscale was started: ${proofShapeReason()}, and MERCURY_TAILSCALE_CMD names no stand-in for it.`)
-  const found = resolveExecutable('tailscale') ?? (process.platform === 'darwin' ? resolveExecutable(MAC_APP_CLI) : null)
+  const found = resolveExecutable('tailscale') ?? installedCli()
   if (found === null) throw new TailscaleLacking('app', 'Tailscale is not installed.')
   return [found]
 }

@@ -11,7 +11,8 @@ into from the phone keeps working with no window open here.
 - **Tailscale on this computer and on your phone**, signed in to the same
   account on both. Tailscale is a free app that links your devices privately;
   your phone reaches Mercury only through it. Get it at
-  <https://tailscale.com/download>.
+  <https://tailscale.com/download>. On Windows, use Tailscale's own
+  installer, which runs Tailscale as a Windows service.
 - **MagicDNS turned on** in Tailscale, which gives this computer a name your
   phone can reach (<https://login.tailscale.com/admin/dns>).
 - **The phone app's built files**, named in your user settings:
@@ -27,7 +28,7 @@ your user settings moves it.
 
 When the door is on, look for **phone** below **schedule** (or below
 **files** if there is no schedule). With the door off, the whole section
-disappears. It also stays out of the way on Windows.
+disappears.
 
 - **tailscale** in green means Tailscale is connected and publishes this
   door's private address. It does not mean a phone is paired or online.
@@ -185,9 +186,6 @@ This is different from a published address waiting for its first answer.
 
 ## What is not there
 
-- **Windows:** every word of `/phone` says that the door stays closed on
-  Windows for now, because Mercury cannot yet tell there which program is on
-  the other end of a connection.
 - **A local model on the phone:** a chat on a local engine keeps the model it
   is on; another local model cannot be chosen from the phone.
 - **A chat whose earlier history is not on this computer:** a line you say

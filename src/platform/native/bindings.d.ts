@@ -243,6 +243,17 @@ export declare namespace tty {
   }
   export function reapChild(pid: number): boolean
   export function reclaimTerminal(fd: number): tty.TerminalReclaimAnswer
+  export function tcpListener(port: number): tty.TcpListenerAnswer
+  export interface TcpListenerAnswer {
+    pid?: number
+    reason?: string
+  }
+  export function tcpPeer(doorPort: number, peerPort: number): tty.TcpPeerAnswer
+  export interface TcpPeerAnswer {
+    pid?: number
+    createdMs?: number
+    reason?: string
+  }
   export interface TerminalReclaimAnswer {
     reclaimed: boolean
     before?: number
