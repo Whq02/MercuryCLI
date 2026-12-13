@@ -208,7 +208,7 @@ function chatOf(chat: Listed, logs: ChatLogs | null, offered: Offered): Chat {
     ...(binding === undefined ? {} : { binding }),
     next,
     context: context === undefined || context.usedTokens === null ? null : { used: Math.max(0, Math.round(context.usedTokens)), window: Math.max(0, Math.round(context.window)) },
-    spent_usd: facts === null || (facts.usage.hasUnknownModelCost && facts.usage.totalCostUSD === 0) ? null : Math.max(0, facts.usage.totalCostUSD),
+    spent_usd: served?.billing !== 'metered' || facts === null || (facts.usage.hasUnknownModelCost && facts.usage.totalCostUSD === 0) ? null : Math.max(0, facts.usage.totalCostUSD),
     activity: activityOf(chat),
     last: log?.last ?? null,
     head: log?.head ?? 0,

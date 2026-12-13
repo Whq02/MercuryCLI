@@ -243,11 +243,11 @@ try {
   const claude = { id: 'anthropic', provider: 'Anthropic', by: 'oauth', account_id: 'account-of-the-sign-in', billing: 'plan', meters: [percent('window:5h', '5 hours', 10), percent('window:7d', 'Weekly', 60), percent('pool:seven_day_opus', 'Opus weekly', 80), percent('pool:seven_day_sonnet', 'Sonnet weekly', 90)], windows: [], models: [] } as unknown as Login
   const spent = (model: string, sentOn: string, lastUsedAtMs: number) => ({ model, sentOn, inputTokens: 10, outputTokens: 10, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, costUSD: 0.01, unpricedTurns: 0, lastUsedAtMs })
   const sessions: Array<[string, string, Record<string, unknown>]> = [
-    ['on-opus', 'claude-opus-5-5', { modelSpend: [spent('claude-opus-5-5', 'sign-in', SENT_AT)] }],
+    ['on-opus', 'claude-opus-5-5', { totalCostUSD: 0.75, modelSpend: [spent('claude-opus-5-5', 'sign-in', SENT_AT)] }],
     ['on-sonnet', 'claude-sonnet-5-5', { modelSpend: [spent('claude-sonnet-5-5', 'sign-in', SENT_AT)] }],
     ['before-the-sign-in', 'claude-opus-5-5', { modelSpend: [spent('claude-opus-5-5', 'sign-in', SENT_AT - 600_000)] }],
-    ['on-another-key', 'claude-opus-5-5', { modelSpend: [spent('claude-opus-5-5', 'sign-in', SENT_AT - 5000), spent('claude-opus-5-5', 'key:0123456789ab', SENT_AT)] }],
-    ['on-a-key-not-kept', 'claude-opus-5-5', { modelSpend: [spent('claude-opus-5-5', 'key:ffffffffffff', SENT_AT)] }],
+    ['on-another-key', 'claude-opus-5-5', { totalCostUSD: 0.25, modelSpend: [spent('claude-opus-5-5', 'sign-in', SENT_AT - 5000), spent('claude-opus-5-5', 'key:0123456789ab', SENT_AT)] }],
+    ['on-a-key-not-kept', 'claude-opus-5-5', { totalCostUSD: 0.5, modelSpend: [spent('claude-opus-5-5', 'key:ffffffffffff', SENT_AT)] }],
     ['never-sent', 'claude-opus-5-5', {}],
     ['with-a-crew', 'claude-opus-5-5', { modelSpend: [spent('claude-opus-5-5', 'sign-in', SENT_AT)] }],
   ]
@@ -324,6 +324,17 @@ try {
     JSON.stringify(readElsewhere.map(login => [login.id, login.meters?.length, login.limited_until, login.account_id])) === JSON.stringify([['named-twice', undefined, undefined, 'kept-whole'], ['limited-until-nonsense', 1, undefined, 'kept-whole'], ['whole', 1, undefined, 'kept-whole']]) &&
       sentLogin !== undefined && sentLogin.id === 'anthropic' && sentLogin.meters === undefined && sentLogin.account_id === 'account-of-the-sign-in' && (sentWithAFault?.profiles[0]?.folders ?? []).flatMap(folder => folder.chats).length === sessions.length && sentWithAFault !== undefined && readDirectory(sentWithAFault, 'sent').ok,
     JSON.stringify({ readElsewhere, sentLogin }),
+  )
+
+  console.log('§7 what a chat is said to have spent')
+  const spentUnder = async (logins: readonly Login[]): Promise<Record<string, number | null | undefined>> =>
+    Object.fromEntries(((await directorySaid(scratch, logins))?.profiles[0]?.folders ?? []).flatMap(folder => folder.chats).map(chat => [chat.title, chat.spent_usd]))
+  const spentUnderThePlan = await spentUnder([claude])
+  const spentUnderTheKey = await spentUnder([claudeByKey])
+  check(
+    'a chat’s spend is sent only where the login that served it is metered: the chat sent on the key carries its sum under the metered login; the chat on the plan carries none, though its session priced its tokens; and a chat whose account is not known carries none',
+    spentUnderTheKey['on-another-key'] === 0.25 && spentUnderThePlan['on-another-key'] === null && spentUnderThePlan['on-opus'] === null && spentUnderTheKey['on-opus'] === null && spentUnderTheKey['on-a-key-not-kept'] === null && spentUnderThePlan['never-sent'] === null,
+    JSON.stringify({ spentUnderThePlan, spentUnderTheKey }),
   )
 
   keptBy(planByKey, CODING)
