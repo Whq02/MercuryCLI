@@ -27,6 +27,8 @@ const { concourseWorkersPath } = await import('../../src/daemon/concourse-worker
 const { daemonDir } = await import('../../src/daemon/control/controlSocket.ts')
 const { doorDirectory } = await import('../../src/daemon/phone-door/directory.ts')
 const { familyDoorLock, familyRevs } = await import('../../src/daemon/phone-door/record.ts')
+const { loginsOf } = await import('../../src/daemon/phone-door/logins.ts')
+const { directory: readDirectory } = await import('../../src/daemon/phone-door/wire/directory.ts')
 
 let failures = 0
 const check = (label: string, ok: boolean, detail = ''): void => {
@@ -95,6 +97,7 @@ const directorySaid = async (home: string, logins: readonly Login[]): Promise<Di
   directory.start()
   await held.release()
   directory.look()
+  for (const until = Date.now() + 10_000; said === undefined && Date.now() < until; ) await new Promise(resolve => setTimeout(resolve, 10))
   directory.stop()
   return said
 }
@@ -297,6 +300,30 @@ try {
       JSON.stringify(own(underThePlan, 'began-before-the-sign-in')) === JSON.stringify(['anthropic', undefined, undefined, { used: 4020, window: 200_000 }, undefined, 4020]) &&
       JSON.stringify(own(underThePlan, 'no-reply-yet')) === JSON.stringify([undefined, undefined, undefined, undefined, undefined, undefined]),
     JSON.stringify({ underThePlan: [...underThePlan.values()], underTheKey: [...underTheKey.values()] }),
+  )
+
+  console.log('§6 a faulty reading is left out, and nothing else is lost with it')
+  const whole = { id: 'whole', provider: 'Whole', by: 'api_key', account_id: 'kept-whole', billing: 'metered', meters: [percent('window:5h', '5 hours', 10)], windows: [], models: [] }
+  const keptElsewhere = join(scratch, 'kept-elsewhere', 'daemon')
+  mkdirSync(keptElsewhere, { recursive: true })
+  writeFileSync(
+    join(keptElsewhere, 'phone-logins.json'),
+    JSON.stringify([
+      { ...whole, id: 'named-twice', meters: [percent('window:5h', '5 hours', 10), percent('window:5h', '5 hours', 20)] },
+      { ...whole, id: 'limited-until-nonsense', limited_until: 'next Tuesday' },
+      { ...whole, id: 'by-nothing-known', by: 'magic' },
+      whole,
+    ]),
+  )
+  const readElsewhere = loginsOf({ own: false, daemonDir: keptElsewhere })
+  const negative = { ...claude, meters: [{ key: 'window:5h', label: '5 hours', value: { kind: 'percent', used_pct: -1 } }] } as unknown as Login
+  const sentWithAFault = await directorySaid(scratch, [negative])
+  const sentLogin = sentWithAFault?.profiles[0]?.logins[0]
+  check(
+    'a profile’s kept logins are read one by one: a login whose meters name a key twice is read without its meters, one whose limit is no instant is read without that limit and with its meters, one that is no login at all is left out, and the others are whole; and a login the door is about to send with a percent below zero is sent without its meters, with every chat of the profile and a frame the app’s own decoder reads',
+    JSON.stringify(readElsewhere.map(login => [login.id, login.meters?.length, login.limited_until, login.account_id])) === JSON.stringify([['named-twice', undefined, undefined, 'kept-whole'], ['limited-until-nonsense', 1, undefined, 'kept-whole'], ['whole', 1, undefined, 'kept-whole']]) &&
+      sentLogin !== undefined && sentLogin.id === 'anthropic' && sentLogin.meters === undefined && sentLogin.account_id === 'account-of-the-sign-in' && (sentWithAFault?.profiles[0]?.folders ?? []).flatMap(folder => folder.chats).length === sessions.length && sentWithAFault !== undefined && readDirectory(sentWithAFault, 'sent').ok,
+    JSON.stringify({ readElsewhere, sentLogin }),
   )
 
   keptBy(planByKey, CODING)

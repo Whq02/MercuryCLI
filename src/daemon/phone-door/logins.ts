@@ -18,8 +18,9 @@ import { publishInDaemonHome } from '../control/daemonHome.js'
 import { refreshSignInReads } from '../session-seat/signInView.js'
 import { accountsOfThisHome, keepAccountsOfThisHome, type KeptAccounts, sendingAccountOf } from './accounts.ts'
 import type { ServedProfile } from './seam.ts'
+import { soundLogins } from './sound.ts'
 import { billingOf, factsOfThisHome, readingsOfThisHome, sourceOf } from './usage.ts'
-import { type Chat, directory, type Login, type LoginId, type Offered } from './wire/directory.ts'
+import type { Chat, Login, LoginId, Offered } from './wire/directory.ts'
 
 type Known = { readonly id: string; readonly name?: string }
 
@@ -78,8 +79,8 @@ function loginsKeptIn(daemonDir: string): readonly Login[] {
   const text = keptText(path)
   if (text === null) return []
   try {
-    const read = directory({ rev: 0, profiles: [{ id: 'kept', name: 'kept', logins: JSON.parse(text), folders: [] }] }, path)
-    return read.ok ? (read.value.profiles[0]?.logins ?? []) : []
+    const kept: unknown = JSON.parse(text)
+    return Array.isArray(kept) ? soundLogins(kept, path) : []
   } catch (error) {
     passedOver(error)
     return []

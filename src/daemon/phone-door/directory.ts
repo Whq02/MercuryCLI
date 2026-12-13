@@ -28,6 +28,7 @@ import { ACCOUNTS_KEPT, accountSentOn, accountsKeptIn, accountThatSent, type Kep
 import { LOGINS_KEPT, withLocalModelsInUse } from './logins.ts'
 import { bindingOf, loginsNow } from './usage.ts'
 import { type ChatLogs, type ChatName, type ChatPlace, chatIdOf, type ListedFolder, type LiveAsk, liveAskOf, type ServedProfile } from './seam.ts'
+import { soundDirectory } from './sound.ts'
 import {
   type Activity,
   type Chat,
@@ -415,7 +416,7 @@ export function doorDirectory(needs: DirectoryNeeds): DoorDirectory {
     const chats = listed(served)
     logs?.listed(chats)
     const next = new Map(chats.map(chat => [chat.id, chat] as const))
-    const built = JSON.stringify(directoryOf(served, chats))
+    const built = JSON.stringify(soundDirectory(directoryOf(served, chats)))
     const before = sent
     const changed = built !== body || !primed
     const nextRev = Math.max(Date.now(), rev + 1)
