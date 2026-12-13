@@ -259,6 +259,8 @@ try {
       { kind: 'text', text: 'VAST-READY' },
       { kind: 'tool_use', name: 'Bash', input: { command: BARE_CI, description: 'cloud CI' } },
       { kind: 'text', text: 'LIMIT-SEEN' },
+      { kind: 'tool_use', name: 'Bash', input: { command: `${BARE_CI} run --target vast:70002 --max-seconds 1800 --setup 'touch ci-ready' -- sh -ec 'test -f ci-ready'`, description: 'budget CI' } },
+      { kind: 'text', text: 'BUDGET-RAN' },
       { kind: 'text', text: 'ok', whenBody: '{"role":"user","content":"test"}' },
     ], { jsonForNonStream: true })
     try {
@@ -270,6 +272,8 @@ try {
         gate('? for shortcuts', 'hello\r'),
         gate('FIRST-REPLY', '/cloud\r'),
         gate('↵ set it up', '\r'),
+        gate('› Let the agent handle it', DOWN),
+        gate('› Manual setup', '\r'),
         gate('This project’s CI', DOWN),
         gate('› Save it and go on', '\r'),
         gate('Which machine?', DOWN + DOWN),
@@ -282,10 +286,19 @@ try {
         gate('› Grant 1 run on vast', '\r'),
         gate('CI is set up for this session on vast', ESC),
         gate('VAST-READY', 'run it\r'),
-        gate('LIMIT-SEEN', '', 'panel-done'),
+        gate('LIMIT-SEEN', '/cloud\r', 'panel-done'),
+        gate('0 of 1 run left', '\r'),
+        gate('› Let the agent handle it', '\r'),
+        gate('Which provider?', DOWN),
+        gate('› Vast.ai', '\r'),
+        gate('Total budget for Vast.ai, in USD', '0.04\r'),
+        gate('Give this chat $0.04 for CI on Vast.ai?', DOWN),
+        gate('› Give $0.04 and start CI', '\r'),
+        gate('Gave this chat $0.04', ESC),
+        gate('BUDGET-RAN', ''),
       ]
       const out = join(work, 'panel.json'), cfg = join(work, 'panel.cfg.json')
-      writeFileSync(cfg, JSON.stringify({ argv: [node, dist], cwd: repo, cols: 150, rows: 50, total: 1200, sends, readyText: 'LIMIT-SEEN', readySettleTicks: 3, stableTicks: 3, out }))
+      writeFileSync(cfg, JSON.stringify({ argv: [node, dist], cwd: repo, cols: 150, rows: 50, total: 1200, sends, readyText: 'BUDGET-RAN', readySettleTicks: 3, stableTicks: 3, out }))
       const panelEnv: NodeJS.ProcessEnv = { ...env, LANG: 'en_US.UTF-8', ANTHROPIC_BASE_URL: api.url, MERCURY_BOOT_PREFLIGHT: '0', MERCURY_LIVE_GLYPHS: '0', MERCURY_LIVE_CLOCK: '0', NODE_COMPILE_CACHE: process.env.NODE_COMPILE_CACHE }
       delete panelEnv.TERM
       const engine = spawn(driver.python, [captureEngineEntry(driver, REPO_ROOT), cfg], { env: panelEnv, stdio: ['ignore', 'ignore', 'pipe'] })
@@ -305,6 +318,8 @@ try {
       const toolResults = api.messageRequests().flatMap(request => ((request.body as { messages?: Array<{ content?: unknown }> }).messages ?? []).flatMap(message => Array.isArray(message.content) ? (message.content as Block[]).filter(block => block.type === 'tool_result').map(block => typeof block.content === 'string' ? block.content : (block.content as Block[]).map(part => part.text ?? '').join('')) : []))
       const limitResult = toolResults.find(text => text.includes('network charges')) ?? toolResults.join(' || ')
       check('the /cloud CI grant carries --max-network-usd onto the card and the granted run, reports bare-ssh in the ready note, and stops and destroys the machine at the chosen bound', status === 0 && grantText.includes('destroys the machine at $0.01 or after 5 min unable to read them') && readyNote.includes('bare-ssh') && !readyNote.includes('Dockerfile') && live.size === 0 && destroyed.includes(80006) && limitResult.includes('network charges reached $0.012 (limit $0.01: $0.004 out, $0.008 in)') && limitResult.split('network charges reached').length === 2, { status, grantText: grantText.slice(0, 1200), readyNote, limitResult, destroyed, stderr: stderr.slice(-400) })
+      const budgetResult = toolResults.find(text => text.includes('CI started on vast:70002')) ?? ''
+      check('on a four-cent budget the chat can choose its setup and command, hold exactly thirty minutes at the free-network price, and get back unused time on confirmed destruction', budgetResult.includes('$0.04 reserved · $0.00 left') && budgetResult.includes('shard 1/1: pass') && budgetResult.includes('spent (estimated) · $0.00 reserved') && destroyed.filter(id => id === 80007).length === 1, { budgetResult, destroyed, stderr: stderr.slice(-400) })
     } finally {
       await api.close()
     }

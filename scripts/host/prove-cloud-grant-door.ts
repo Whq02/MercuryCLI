@@ -16,7 +16,7 @@ import { UI_HEAP_ARG } from '../release/launcherTemplates.mjs'
 const ROOT = resolve(import.meta.dir, '..', '..')
 const NODE = nodeBinPath()
 const RUNS = 3
-const HINT = 'the door is answer and asksForSession in src/commands/cloud/grant.ts, the command line it accepts is looksLikeBareCi there, and the launchers’ Node option is UI_HEAP_ARG in scripts/release/launcherTemplates.mjs'
+const HINT = 'the door is answer and asksForSession in src/commands/cloud/grant.ts, the command line it accepts is ciArguments there, and the launchers’ Node option is UI_HEAP_ARG in scripts/release/launcherTemplates.mjs'
 
 const DAEMON = `
 const net = require('node:net')
@@ -165,6 +165,32 @@ try {
     last.said === CLOUD_WORDS.started('run-3', 'box:proof', 0) && last.exit === 0 && spent.said === CLOUD_WORDS.grantUsed(RUNS) && spent.exit === 1 && afterSpent.starts === RUNS && afterSpent.runsLeft === 0,
     { last, spent, afterSpent },
   )
+  window.stdin!.write('budget\n')
+  const installed = await nextLine()
+  const status = await ask([UI_HEAP_ARG], ['status'])
+  check('a separate Modal budget on the same chat appears at the same door without adding a manual run', installed === 'budget' && status.exit === 0 && status.said.includes('Modal · $1.00 total · $0.00 spent · $0.00 reserved · $1.00 left') && (await tally()).runsLeft === 0, { installed, status })
+  const modal = ['run', '--target', 'modal', '--', 'sh', '-ec', 'hold until stopped']
+  const wrong = await ask([], ['run', '--target', 'vast', '--', 'true'])
+  writeFileSync(placing, randomUUID())
+  const notTheirs = await ask([], modal)
+  writeFileSync(placing, session)
+  check('the window rejects an ungranted provider and the right command from the wrong session before a start', wrong.exit === 1 && wrong.said.includes('no Vast.ai CI budget') && notTheirs.said === CLOUD_WORDS.notThisSession && (await tally()).starts === RUNS, { wrong, notTheirs })
+  const running = ask([UI_HEAP_ARG], modal)
+  const opening = await Promise.race([nextLine(), running.then(result => { throw new Error(`the first start did not hold: ${result.said}`) })])
+  const overlapping = await ask([], ['run', '--target', 'modal', '--', 'true'])
+  const held = await tally()
+  check('with one start held, the window refuses the next start on the same balance and does not touch the manual grant', opening === 'holding' && overlapping.exit === 1 && overlapping.said.includes('$0.75 reserved · $0.25 left') && held.starts === RUNS + 1 && held.runsLeft === 0, { opening, overlapping, held })
+  window.stdin!.write('finish\n')
+  const finished = await running
+  check('the agent sees the provider balance after the run', finished.exit === 0 && finished.said.includes('$0.025 spent (estimated)') && finished.said.includes('$0.975 left'), finished)
+  const withdrawing = ask([], modal)
+  await nextLine()
+  window.stdin!.write('take\n')
+  const taken = await nextLine()
+  const ended = await withdrawing
+  const afterTake = await ask([], ['run', '--target', 'modal', '--', 'true'])
+  const manual = await ask([])
+  check('take-back cancels the running rental, stops new starts and leaves the manual grant unchanged', taken === 'taken' && ended.said.includes('cancelled') && ended.exit === 1 && afterTake.exit === 1 && afterTake.said.includes('no Modal CI budget') && manual.said === CLOUD_WORDS.grantUsed(RUNS) && (await tally()).starts === RUNS + 2, { taken, ended, afterTake, manual })
   window.stdin!.end()
   await windowClosed
 } finally {

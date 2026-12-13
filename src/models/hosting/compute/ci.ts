@@ -15,6 +15,7 @@ import { acquireRunnerFollower, detachedWords, followRemoteLog, RunnerLost } fro
 import { syncCommit } from './sync.js'
 import { detectRuntime, buildImage, launchCommand, launchSetup, type Runtime } from './runtime.js'
 import { checked, remote } from './transport.js'
+import type { CiBudget } from './ciBudget.js'
 import { NetworkLimitError } from './vastNetworkWatch.js'
 
 type CiConsent = { target: string; shards: number; command: string[] } & (
@@ -22,7 +23,7 @@ type CiConsent = { target: string; shards: number; command: string[] } & (
   | { vendor: 'modal'; capUsd: number; buildsDefaultImage?: boolean; defaultImageBuildEstimateSeconds?: number; defaultImageCountsAgainstLimit?: boolean; cachedImageId?: string }
   | { vendor: 'vast'; capUsd?: never; vast: VastRentalCardFacts; ratePerHourUsd: number; limitSeconds: number; estimatedComputeUsd: number; inetUpCostPerGb: number; inetDownCostPerGb: number; maxNetworkUsd: number; unconfirmedNotices: readonly string[] }
 )
-interface CiIo { cwd: string; signal: AbortSignal; write(line: string): void; confirm?(plan: CiConsent): Promise<boolean>; onProgress?(event: CloudRentalProgress): void }
+interface CiIo { budget?: CiBudget; cwd: string; signal: AbortSignal; write(line: string): void; confirm?(plan: CiConsent): Promise<boolean>; onProgress?(event: CloudRentalProgress): void }
 function parse(args: string[]) {
   const split = args.indexOf('--'), command = args.slice(split + 1)
   if (split < 0 || command.length === 0 || !command[0]) throw new Error('Use cloud ci --target TARGET [--cap-usd USD] [--shards N] -- COMMAND [ARG …].')
@@ -70,6 +71,7 @@ function repositoryCacheId(commonDir: string): string {
 async function openCi(args: string[], io: CiIo) {
   const { target, command, setup, shards, parallel, requested, image, spec } = parse(args)
   io.signal.throwIfAborted()
+  if (io.budget && io.budget.vendor !== spec.vendor) throw new Error(`This budget is only for ${io.budget.name}. Nothing was rented.`)
   const [cwd, commonDir] = (await checked('git', ['rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir'], { cwd: io.cwd, signal: io.signal })).split('\n')
   if (cwd === undefined || commonDir === undefined) throw new Error('Git did not name this repository’s folders. Nothing was started.')
   if (spec.vendor === 'box') savedRunnerBox(spec.name)
@@ -97,7 +99,7 @@ async function openCi(args: string[], io: CiIo) {
   sealProjectSettings(cwd)
   const pendingWarnings: string[] = []
   let warnSink: ((words: string) => void) | undefined
-  const lease = await openRunnerLease(spec, hostRunner, io.signal, { onProgress: io.onProgress ?? (event => { io.write(JSON.stringify(event) + '\n') }), onWarning: words => { if (warnSink) warnSink(words); else pendingWarnings.push(words) }, prepared: preparedVast, targetLabel: target, kind: 'ci' })
+  const lease = await openRunnerLease(spec, hostRunner, io.signal, { onProgress: io.onProgress ?? (event => { io.write(JSON.stringify(event) + '\n') }), onWarning: words => { if (warnSink) warnSink(words); else pendingWarnings.push(words) }, prepared: preparedVast, targetLabel: target, kind: 'ci', budget: io.budget })
   return { lease, spec, cwd, key, command, setup, shards, parallel, requested, image, bindWarnings: (sink: (words: string) => void) => { warnSink = sink; for (const words of pendingWarnings.splice(0)) sink(words) } }
 }
 
