@@ -52,7 +52,7 @@ struct Frame {
 }
 
 impl Frame {
-    fn checker() -> Self {
+    fn probe() -> Self {
         const {
             let first = if FIRST >> 16 < FIRST & 255 { FIRST >> 16 } else { FIRST & 255 };
             let second = if SECOND >> 16 > SECOND & 255 { SECOND >> 16 } else { SECOND & 255 };
@@ -63,7 +63,7 @@ impl Frame {
         let pixels = (0..width * height)
             .map(|index| {
                 let parity = (index / width / CELL + index % width / CELL) % 2;
-                0xff000000 | if parity == 0 { FIRST as u32 } else { SECOND as u32 }
+                (ALPHA as u32) << 24 | if parity == 0 { FIRST as u32 } else { SECOND as u32 }
             })
             .collect();
         Self { width, height, pixels }
@@ -162,17 +162,16 @@ fn start() -> io::Result<()> {
 }
 
 fn present(pane: &mut platform::Pane, scene: Scene, wake: &platform::Wake, rx: &Requests) -> io::Result<()> {
-    let (width, height, _) = pane.display();
     let (left, top) = pane.origin();
-    let checker = Frame::checker();
-    let x = left + ((width * pane.unit() - checker.width as f64) / 2.).round();
-    let y = top + ((height - 60.) * pane.unit()).round();
+    let probe = Frame::probe();
+    let x = left + ((scene.x.value + 220.) * pane.unit() - probe.width as f64 / 2.).round();
+    let y = top + ((scene.y.value + 22.) * pane.unit() - probe.height as f64 / 2.).round();
     send(Event::Ready { input: scene.access })?;
     for protected in [false, true] {
         if !scene.life.valid() {
             return Ok(());
         }
-        pane.check(&checker, x, y, protected)?;
+        pane.check(&probe, x, y, protected)?;
         send(Event::Probe { protected, x, y })?;
         loop {
             if !scene.life.valid() {
@@ -246,8 +245,8 @@ fn live(pane: &mut platform::Pane, scene: Scene, wake: &platform::Wake, rx: &Req
         }
         if scene.changed || due.is_some_and(|deadline| deadline <= now) {
             scene.changed = false;
-            let (picture, next) = platform::frame(|| paint::draw(&mut scene, now));
-            due = next.map(|interval| now + interval);
+            let (mut picture, next) = platform::frame(|| paint::draw(&mut scene, now));
+            due = if picture.fade_in(now) { Some(now + 1. / 60.) } else { next.map(|interval| now + interval) };
             if !scene.life.valid() {
                 return Ok(());
             }

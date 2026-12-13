@@ -89,10 +89,10 @@ fn editor_keeps_a_valid_selection_through_unicode_edits() {
 
 #[test]
 fn the_wire_has_one_version_and_bounded_complete_frames() {
-    assert!(matches!(receive(&b"{\"v\":2,\"type\":\"protect\"}\n"[..]), Some(Request::Protect {})));
+    assert!(matches!(receive(&b"{\"v\":3,\"type\":\"protect\"}\n"[..]), Some(Request::Protect {})));
     assert!(receive(&b"{\"v\":0,\"type\":\"protect\"}\n"[..]).is_none());
-    assert!(receive(&b"{\"v\":2,\"type\":\"show\"}"[..]).is_none());
-    assert!(receive(&b"{\"v\":2,\"type\":\"send\",\"text\":\"x\",\"id\":1}\n"[..]).is_none());
+    assert!(receive(&b"{\"v\":3,\"type\":\"show\"}"[..]).is_none());
+    assert!(receive(&b"{\"v\":3,\"type\":\"send\",\"text\":\"x\",\"id\":1}\n"[..]).is_none());
     assert!(receive(&vec![b'a'; FRAME_LIMIT + 1][..]).is_none());
 }
 
@@ -730,4 +730,40 @@ fn a_displaced_recovery_never_loses_the_words_or_resends_a_confirmed_line() {
             assert!(matches!(&s.events[..], [Event::Send { id: 4, text }] if text == "first!"));
         }
     }
+}
+
+#[test]
+fn only_a_physical_click_on_off_disables_the_panel() {
+    let mut s = scene();
+    let off = Point(s.x.value + 28., s.y.value + 22.);
+    assert!(!s.input(false, Input::Down(off), 0.));
+    assert!(!s.input(false, Input::Up(off), 0.01));
+    assert!(s.input(true, Input::Down(off), 0.02));
+    assert!(s.input(true, Input::Up(Point(0., 0.)), 0.03));
+    assert!(s.events.is_empty());
+    assert!(s.input(true, Input::Down(off), 0.04));
+    assert!(s.input(true, Input::Up(off), 0.05));
+    assert!(matches!(s.events.as_slice(), [Event::Off {}]));
+}
+
+#[test]
+fn the_probe_is_faint_and_the_panel_fades_in_place() {
+    let probe = Frame::probe();
+    assert!(probe.pixels.len() <= 8 && probe.pixels.iter().all(|p| p >> 24 <= 6));
+    platform::frame(|| {
+        let mut s = scene();
+        let mut last = None;
+        for now in [0., 0.045, 0.09, 0.135, 0.18] {
+            let (mut image, _) = paint::draw(&mut s, now);
+            assert_eq!(image.fade_in(now), now < 0.18);
+            let alpha = image.frame.pixels.iter().map(|p| p >> 24).max().unwrap();
+            if let Some((x, y, prior)) = last {
+                assert_eq!((x, y), (image.x, image.y));
+                assert!(alpha > prior);
+            } else {
+                assert_eq!(alpha, 0);
+            }
+            last = Some((image.x, image.y, alpha));
+        }
+    });
 }

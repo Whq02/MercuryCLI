@@ -36,6 +36,7 @@ export interface CompanionHostNeeds extends CompanionScreen {
   interrupt(session: EngineConnectorV1): boolean
   rest(): CompanionRest
   shortcut(): string | null
+  turnOff(): Promise<void>
   keepRest(rest: CompanionRest): void
 }
 
@@ -235,6 +236,8 @@ export class CompanionHost {
         return
       case 'send':
         return this.send(live, frame.id, frame.text)
+      case 'off':
+        return this.needs.turnOff()
       case 'stop':
         this.told({ type: 'stopped', applied: this.needs.interrupt(this.needs.session) })
         return

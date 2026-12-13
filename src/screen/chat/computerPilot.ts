@@ -3,8 +3,9 @@ import { isHumanTurn } from '../../engine/message-shapes/messagePredicates.js'
 import { getAssistantMessageText, getUserMessageText } from '../../engine/message-shapes/text.js'
 import { createSeatReceiptMessage } from '../../engine/message-shapes/systemMessages.js'
 import type { EngineConnectorV1 } from '../../engine/connector/types.js'
-import { CompanionHost, type CompanionScreen } from '../../integrations/desktop/companionHost.js'
-import { companionAnswer, companionOn, companionRest, companionShortcut, companionStaysWords, keepCompanionAnswer, keepCompanionRest, switchCompanion } from '../../integrations/desktop/companionData.js'
+import { CompanionHost } from '../../integrations/desktop/companionHost.js'
+import type { CompanionScreenAnswer } from '../../integrations/desktop/companionScreen.js'
+import { companionOn, companionRest, companionShortcut, companionStaysWords, keepCompanionRest, switchCompanion } from '../../integrations/desktop/companionData.js'
 import type { CompanionLine } from '../../integrations/desktop/companionWire.js'
 import type { DesktopPoint } from '../../integrations/desktop/driver.js'
 import { COMPUTER_TOOL_NAME } from '../../tools/kit/names/computer.js'
@@ -12,18 +13,11 @@ import { pointsInWords } from '../../tools/computer/call/act.js'
 
 const BAR_LINES = 4
 
-export const COMPUTER_PILOT_ANSWERS = {
-  added: 'Added. The bar appears while Mercury uses your screen.',
-  notNow: 'Not added. Computer use goes on as before; /computerpilot adds it later.',
-} as const
-
 export interface ComputerPilotNeeds {
   id: string
   session: EngineConnectorV1
-  screen(): CompanionScreen | null
+  screen(): CompanionScreenAnswer
   interrupt(session: EngineConnectorV1): boolean
-  offer(answer: (add: boolean) => void): void
-  closeOffer(): void
 }
 
 function hisLine(message: Message): message is UserMessage {
@@ -76,7 +70,7 @@ function actPoints(messages: readonly Message[], seen: Set<string>): DesktopPoin
 
 export class ComputerPilot {
   private host: CompanionHost | null = null
-  private offered = false
+  private unavailable = false
   private held = false
   private driving = false
   private ended = false
@@ -93,7 +87,9 @@ export class ComputerPilot {
   }
 
   switched(): Promise<void> {
-    return companionOn(this.needs.id) ? Promise.resolve() : this.drop()
+    if (!companionOn(this.needs.id)) return this.drop()
+    if (this.host === null && this.wanted()) this.open()
+    return Promise.resolve()
   }
 
   restart(): void {
@@ -127,43 +123,32 @@ export class ComputerPilot {
       this.host?.hold(false)
       return
     }
-    if (this.host !== null) {
-      this.host.hold(true)
-      return
-    }
-    const answer = companionAnswer(this.needs.id)
-    if (answer !== null) {
-      if (companionOn(this.needs.id)) this.open()
-      return
-    }
-    if (this.offered || this.needs.screen() === null) return
-    this.offered = true
-    this.needs.offer(add => void this.answered(add))
+    if (companionOn(this.needs.id)) this.open()
   }
 
-  private async answered(add: boolean): Promise<void> {
-    this.needs.closeOffer()
-    keepCompanionAnswer(this.needs.id, add ? 'added' : 'not-now')
-    if (!add) {
-      this.say(COMPUTER_PILOT_ANSWERS.notNow, 'info')
-      return
-    }
-    const switched = await switchCompanion(this.needs.id, true)
+  private async turnOff(): Promise<void> {
+    const switched = await switchCompanion(this.needs.id, false)
     if (switched.state !== 'switched') {
       this.say(switched.state === 'refused' ? switched.reason : companionStaysWords(switched), 'warning')
       return
     }
-    this.say(COMPUTER_PILOT_ANSWERS.added, 'info')
-    if (this.wanted()) this.open()
+    await this.drop()
+    this.say('Computer Pilot is off. /computerpilot brings it back.', 'info')
   }
 
   private open(): void {
     if (this.host === null) {
+      if (this.unavailable) return
       const screen = this.needs.screen()
-      if (screen === null) return
+      if (!screen.ok) {
+        this.unavailable = true
+        this.say(screen.why, 'warning')
+        return
+      }
       const { id, session, interrupt } = this.needs
       this.host = new CompanionHost({
-        ...screen,
+        ...screen.screen,
+        turnOff: () => this.turnOff(),
         session,
         interrupt,
         rest: () => companionRest(id),

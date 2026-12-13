@@ -1,9 +1,9 @@
 {
-  "version": 2,
+  "version": 3,
   "keyMatchMs": 5,
   "maxFrameBytes": 65536,
   "maxTextBytes": 4096,
-  "mark": { "cell": 8, "columns": 4, "rows": 2, "minimum": 48, "first": "#ff00ff", "second": "#00ff00" },
+  "mark": { "cell": 1, "columns": 4, "rows": 2, "minimum": 3, "alpha": 6, "first": "#060006", "second": "#000600" },
   "toBar": {
     "hello": { "edge": "bottom", "fraction": 0.5, "work?": { "x": 0, "y": 0 }, "shortcut?": "" },
     "protect": {},
@@ -25,6 +25,7 @@
     "invalidated": {},
     "send": { "id": 0, "text": "" },
     "stop": {},
+    "off": {},
     "rest": { "edge": "bottom", "fraction": 0.5 }
   }
 }

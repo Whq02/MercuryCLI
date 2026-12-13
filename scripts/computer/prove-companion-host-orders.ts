@@ -23,8 +23,8 @@ const { CompanionHost, COMPANION_END_MS, COMPANION_RECEIPTS, COMPANION_REFUSALS,
 const { checkMark } = await import('../../src/integrations/desktop/companionProof.ts')
 const { COMPANION_MARK } = await import('../../src/integrations/desktop/companionWire.ts')
 const { encodePng } = await import('../../src/platform/images/imageProcessorJs.ts')
-const { ComputerPilot, COMPUTER_PILOT_ANSWERS } = await import('../../src/screen/chat/computerPilot.ts')
-const { keepCompanionAnswer, switchCompanion } = await import('../../src/integrations/desktop/companionData.ts')
+const { ComputerPilot } = await import('../../src/screen/chat/computerPilot.ts')
+const { companionOn, switchCompanion } = await import('../../src/integrations/desktop/companionData.ts')
 const { extensionId } = await import('../../src/integrations/extensions/manifest.ts')
 const { setFocusedSessionConnector } = await import('../../src/engine/connector/focusedConnector.ts')
 const { createAssistantMessage, createUserMessage } = await import('../../src/engine/message-shapes/factories.ts')
@@ -43,7 +43,7 @@ const standIn = join(scratch, 'bar.cjs')
 writeFileSync(standIn, String.raw`const fs = require('node:fs')
 const [state, log, plan] = process.argv.slice(2)
 const keep = fields => fs.writeFileSync(state, JSON.stringify(fields))
-const send = (type, fields = {}) => process.stdout.write(JSON.stringify({ v: 2, type, ...fields }) + '\n')
+const send = (type, fields = {}) => process.stdout.write(JSON.stringify({ v: 3, type, ...fields }) + '\n')
 let pane = { shown: false, private: false }
 keep(pane)
 const inbox = state + '.' + process.pid + '.say'
@@ -98,7 +98,7 @@ function picture(state: string, display: (typeof DISPLAYS)[number]): Buffer {
     for (let y = 40; y < 40 + COMPANION_MARK.rows * COMPANION_MARK.cell; y++) {
       for (let x = 40; x < 40 + COMPANION_MARK.columns * COMPANION_MARK.cell; x++) {
         const first = (Math.floor((x - 40) / COMPANION_MARK.cell) + Math.floor((y - 40) / COMPANION_MARK.cell)) % 2 === 0
-        data.set(first ? [255, 0, 255, 255] : [0, 255, 0, 255], (y * display.width + x) * 4)
+        data.set(first ? [46, 40, 46, 255] : [40, 46, 40, 255], (y * display.width + x) * 4)
       }
     }
   }
@@ -206,14 +206,14 @@ function barOf(name: string, plan: string, command = process.execPath): Bar & { 
   const say: Bar['say'] = (...messages) => {
     const inbox = frames().findLast(f => f.started !== undefined)?.inbox
     if (inbox === undefined) throw new Error(`${name}: no bar started to receive ${messages.map(m => m.type).join(', ')}`)
-    appendFileSync(inbox, messages.map(message => JSON.stringify({ v: 2, ...message }) + '\n').join(''))
+    appendFileSync(inbox, messages.map(message => JSON.stringify({ v: 3, ...message }) + '\n').join(''))
   }
   return { say, log, driver, displayReads: () => reads, launch: { command, args: [standIn, state, log, plan] }, frames, unplug: () => { unplugged = true } }
 }
 
 function startCase(name: string, plan: string, seat: Seat = seatOf(name), command = process.execPath): Case & { seat: Seat; unplug(): void } {
   const bar = barOf(name, plan, command)
-  const host = new CompanionHost({ launch: bar.launch, driver: bar.driver, session: seat.session, interrupt: () => true, rest: () => ({ edge: 'bottom', fraction: 0.5 }), shortcut: () => null, keepRest: () => {} })
+  const host = new CompanionHost({ launch: bar.launch, driver: bar.driver, session: seat.session, interrupt: () => true, rest: () => ({ edge: 'bottom', fraction: 0.5 }), shortcut: () => null, turnOff: async () => {}, keepRest: () => {} })
   return { ...bar, seat, said: seat.said, spawned: () => bar.frames().filter(f => f.started !== undefined).length, host }
 }
 
@@ -336,20 +336,16 @@ const human = (uuid: string, text: string): Message => createUserMessage({ uuid,
 const reply = (text: string): Message => createAssistantMessage({ content: text })
 const linesTold = (bar: Bar): string[] => bar.frames().flatMap(f => (f.in === 'lines' ? [JSON.stringify(f.frame?.items)] : []))
 
-function pilotOf(seat: Seat, bar: Bar): { pilot: InstanceType<typeof ComputerPilot>; offers: Array<(add: boolean) => void> } {
-  const offers: Array<(add: boolean) => void> = []
-  const pilot = new ComputerPilot({
+function pilotOf(seat: Seat, bar: Bar): InstanceType<typeof ComputerPilot> {
+  return new ComputerPilot({
     id: companionId,
     session: seat.session,
-    screen: () => ({ launch: bar.launch, driver: bar.driver }),
+    screen: () => ({ ok: true, screen: { launch: bar.launch, driver: bar.driver } }),
     interrupt: session => {
       seatOfSession.get(session)?.acts.push('stop')
       return true
     },
-    offer: answer => offers.push(answer),
-    closeOffer: () => {},
   })
-  return { pilot, offers }
 }
 const seatOfSession = new Map<EngineConnectorV1, Seat>()
 const seatNamed = (name: string): Seat => {
@@ -360,35 +356,48 @@ const seatNamed = (name: string): Seat => {
 
 console.log('\nthe window\'s pilot, across the orders of its events')
 {
-  const a = seatNamed('offer-a')
+  const a = seatNamed('first')
   setFocusedSessionConnector(a.session)
-  const bar = barOf('stale-offer', 'normal')
-  const { pilot, offers } = pilotOf(a, bar)
+  const bar = barOf('first', 'normal')
+  const pilot = pilotOf(a, bar)
   a.took.add('local-1')
   const local = [human('local-1', 'move the layer'), reply('Moving the layer.')]
   a.show(local)
   pilot.claimed(true)
-  check('his own turn holding the screen offers the bar once', offers.length === 1, `offers ${offers.length}`)
+  const shown = await until(() => linesTold(bar).length > 0)
+  check('the first local turn starts a checked bar with no question', shown && a.told.length === 0, JSON.stringify(a.told))
+  if (shown) bar.say({ type: 'off' })
+  await until(() => a.told.length > 0)
+  check('Off ends the bar and tells the operator once, without stopping the turn', !companionOn(companionId) && bar.frames().some(f => f.in === 'ended') && a.acts.length === 0 && a.told.join(',') === 'Computer Pilot is off. /computerpilot brings it back.', JSON.stringify(a.told))
   pilot.claimed(false)
+  pilot.claimed(true)
+  check('the next local claim stays off', bar.frames().filter(f => f.started !== undefined).length === 1 && !companionOn(companionId))
   const outside = [...local, human('outside-1', 'Outside second'), reply('Outside work.')]
   a.show(outside)
-  pilot.claimed(true)
-  offers[0]!(true)
-  await settle(400)
-  check('the offer left unanswered, answered yes while a turn begun elsewhere holds the screen: his yes is kept and no bar starts for that turn', bar.frames().length === 0 && a.told.includes(COMPUTER_PILOT_ANSWERS.added), JSON.stringify({ frames: bar.frames().map(f => f.in ?? `started ${f.started}`), told: a.told }))
+  if ((await switchCompanion(companionId, true)).state !== 'switched') throw new Error('the companion could not be switched on in the scratch home')
+  await pilot.switched()
+  check('turning it back on in a remote turn does not give that turn a bar', bar.frames().filter(f => f.in === 'show').length === 1)
   a.took.add('local-2')
   a.show([...outside, human('local-2', 'again from here')])
-  await until(() => linesTold(bar).length > 0)
-  check('and the next turn he begins here while the screen is held starts it', bar.frames().some(f => f.started !== undefined) && linesTold(bar).length > 0, JSON.stringify(bar.frames().map(f => f.in ?? `started ${f.started}`)))
+  check('the next turn begun here while the screen is held starts it again', await until(() => linesTold(bar).some(line => line.includes('again from here'))))
   pilot.dispose()
 }
-keepCompanionAnswer(companionId, 'added')
-if ((await switchCompanion(companionId, true)).state !== 'switched') throw new Error('the companion could not be switched on in the scratch home')
+{
+  const a = seatNamed('missing-pack')
+  a.took.add('local')
+  a.show([human('local', 'move the layer')])
+  const pilot = new ComputerPilot({ id: companionId, session: a.session, interrupt: () => false, screen: () => ({ ok: false, why: 'desktop pack unavailable' }) })
+  pilot.claimed(true)
+  pilot.claimed(false)
+  pilot.claimed(true)
+  check('a missing pack is explained just once', a.told.join(',') === 'desktop pack unavailable', JSON.stringify(a.told))
+  pilot.dispose()
+}
 for (const early of [false, true]) {
   const a = seatNamed(`grace-${early}`)
   setFocusedSessionConnector(a.session)
   const bar = barOf(`grace-${early}`, 'normal')
-  const { pilot } = pilotOf(a, bar)
+  const pilot = pilotOf(a, bar)
   a.took.add('local-1')
   const local = [human('local-1', 'move the layer'), reply('Moving the layer.')]
   a.show(local)
@@ -411,7 +420,7 @@ for (const early of [false, true]) {
   const a = seatNamed('queued')
   setFocusedSessionConnector(a.session)
   const bar = barOf('queued', 'normal')
-  const { pilot } = pilotOf(a, bar)
+  const pilot = pilotOf(a, bar)
   a.took.add('local-1')
   const outside = [human('local-1', 'move the layer'), reply('Moving the layer.'), human('outside-1', 'Outside second'), reply('Outside work.')]
   a.show(outside)
@@ -432,7 +441,7 @@ for (const early of [false, true]) {
   const b = seatNamed('focus-b')
   const bar = barOf('focus', 'normal')
   setFocusedSessionConnector(a.session)
-  const { pilot } = pilotOf(a, bar)
+  const pilot = pilotOf(a, bar)
   a.took.add('local-1')
   a.show([human('local-1', 'move the layer')])
   pilot.claimed(true)
@@ -444,7 +453,7 @@ for (const early of [false, true]) {
   check('the window turns to another session before the bar sends a line and stops the turn: the line and the stop go to the session the bar was made for, and the other session gets nothing', a.acts.join(',') === 'send from the bar,stop' && b.acts.length === 0, JSON.stringify({ a: a.acts, b: b.acts }))
 }
 
-console.log('\nversion 2: the start, a line that is not confirmed, keys and a display that goes')
+console.log('\nversion 3: the start, a line that is not confirmed, keys and a display that goes')
 const rows: Array<(check: (label: string, ok: boolean, detail?: string) => void) => Promise<void>> = []
 rows.push(async check => {
   const c = startCase('older', 'older')
@@ -724,13 +733,13 @@ const results = await Promise.all(rows.map(async row => {
 await Promise.all([graceEnds, startupEnds])
 for (const [label, ok, detail] of results.flat()) check(label, ok, detail)
 
-function markedDriver(first: number, second: number): DesktopDriver {
+function markedDriver(first: number, second: number, blue = first): DesktopDriver {
   const display = DISPLAYS[0]!
   const data = new Uint8Array(display.width * display.height * 4).fill(40)
   for (let y = 40; y < 40 + COMPANION_MARK.rows * COMPANION_MARK.cell; y++) {
     for (let x = 40; x < 40 + COMPANION_MARK.columns * COMPANION_MARK.cell; x++) {
       const odd = (Math.floor((x - 40) / COMPANION_MARK.cell) + Math.floor((y - 40) / COMPANION_MARK.cell)) % 2 === 1
-      data.set(odd ? [100, 100 + second, 100, 255] : [100 + first, 100, 100 + first, 255], (y * display.width + x) * 4)
+      data.set(odd ? [90, 100 + second, 120, 255] : [90 + first, 100, 120 + blue, 255], (y * display.width + x) * 4)
     }
   }
   const png = encodePng({ width: display.width, height: display.height, data })
@@ -744,7 +753,9 @@ console.log('\nthe mark read through the driver\'s capture, at the contract\'s m
 {
   const signal = new AbortController().signal
   const at = { x: 40, y: 40 }
-  check('the mark as this Mac drew it (134 and 91 by the channel test) is seen', (await checkMark(markedDriver(134, 91), at, 'seen', signal)).reading === 'seen')
+  check('colour conversion that leaves the alternating red, green and blue differences at 1, 4 and 4 is seen', (await checkMark(markedDriver(1, 4, 4), at, 'seen', signal)).reading === 'seen')
+  check('an ambiguous residual pattern never counts as hidden', (await checkMark(markedDriver(2, 2), at, 'gone', signal)).reading === 'unclear')
+  check('the faint mark over a tinted background is seen', (await checkMark(markedDriver(COMPANION_MARK.alpha, COMPANION_MARK.alpha), at, 'seen', signal)).reading === 'seen')
   check(`a mark just above the minimum (${COMPANION_MARK.minimum + 1}) is seen`, (await checkMark(markedDriver(COMPANION_MARK.minimum + 1, COMPANION_MARK.minimum + 1), at, 'seen', signal)).reading === 'seen')
   check(`a mark just below it (${COMPANION_MARK.minimum - 1}) is not, and the bar is not shown on it`, (await checkMark(markedDriver(COMPANION_MARK.minimum - 1, COMPANION_MARK.minimum - 1), at, 'seen', signal)).reading !== 'seen')
 }

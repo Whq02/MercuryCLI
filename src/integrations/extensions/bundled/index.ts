@@ -63,7 +63,7 @@ const COMPANION_PLATFORMS: readonly string[] = ['darwin', 'win32']
 function shipped(): BundledExtensionDefinition[] {
   return Object.entries(bundledMetadata).map(([name, metadata]) => {
     const companion = metadata.manifest.contributes?.companion !== undefined
-    return { name, root: payloadRoot(name), defaultOn: !companion && name !== 'mercury-media' && name !== 'paraphrase', ...(companion ? { isAvailable: () => COMPANION_PLATFORMS.includes(process.platform) } : {}), metadata, materialize: () => materialize(name, payloadOf(name)) }
+    return { name, root: payloadRoot(name), defaultOn: name !== 'mercury-media' && name !== 'paraphrase', ...(companion ? { isAvailable: () => COMPANION_PLATFORMS.includes(process.platform) } : {}), metadata, materialize: () => materialize(name, payloadOf(name)) }
   })
 }
 

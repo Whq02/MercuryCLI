@@ -12,7 +12,7 @@ const keep = () => appendFileSync(statePath, `${JSON.stringify(state)}\n`)
 const note = entry => appendFileSync(process.env.PROOF_BAR_LOG, `${JSON.stringify({ at: Date.now(), ...entry })}\n`)
 const send = (type, fields = {}) => {
   note({ out: type, ...fields, sentAt: Date.now() })
-  process.stdout.write(`${JSON.stringify({ v: 2, type, ...fields })}\n`)
+  process.stdout.write(`${JSON.stringify({ v: 3, type, ...fields })}\n`)
 }
 let typing = null
 let burst = false
@@ -39,6 +39,7 @@ createInterface({ input: process.stdin }).on('line', row => {
     keep()
     send('probe', { protected: true, x: state.mark.x, y: state.mark.y })
   }
+  if (frame.type === 'show' && plan === 'off') send('off')
   if (frame.type === 'show' && plan === 'add') {
     typing = setInterval(() => {
       state.keyAt = Date.now()

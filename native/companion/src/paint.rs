@@ -46,6 +46,24 @@ fn over(dst: &mut u32, rgb: u32, opacity: f64) {
 }
 
 impl Painting {
+    pub fn fade_in(&mut self, now: f64) -> bool {
+        let t = (now / 0.18).clamp(0., 1.);
+        if t >= 1. {
+            return false;
+        }
+        self.opacity(t * t * (3. - 2. * t));
+        true
+    }
+
+    fn opacity(&mut self, opacity: f64) {
+        let factor = (opacity * 256.) as u32;
+        for pixel in &mut self.frame.pixels {
+            let rb = ((*pixel & 0x00ff00ff) * factor >> 8) & 0x00ff00ff;
+            let ag = (((*pixel >> 8) & 0x00ff00ff) * factor) & 0xff00ff00;
+            *pixel = rb | ag;
+        }
+    }
+
     fn shape(&mut self, rect: [f64; 4], radius: f64, color: u32, alpha: f64, glass: bool) {
         let [x, y, w, h] = rect;
         let pad = if glass { PAD } else { 1. };
@@ -139,13 +157,13 @@ impl Painting {
     }
 
     fn field(&mut self, scene: &Scene, cy: f64, alpha: f64) {
-        let x = PAD + 6.;
-        self.fill([x, cy - 18., 348., 36.], 18., 0xffffff, 0.07 * alpha);
+        let x = PAD + 54.;
+        self.fill([x, cy - 18., 300., 36.], 18., 0xffffff, 0.07 * alpha);
         let text = &scene.field.text;
         let selection = scene.field.selection();
         let left = x + 12.;
         let hint = scene.field.needs_edit().then_some("Edit to send");
-        let end = if scene.field.over_limit { x + 286. } else { x + 310. };
+        let end = if scene.field.over_limit { PAD + 292. } else { PAD + 316. };
         let right = end - hint.map_or(0., |words| 8. + Letters::measure(words, Face::Failure));
         let pos = |i| Letters::measure(&text[..i], Face::Body);
         let cursor = pos(scene.field.caret);
@@ -286,10 +304,10 @@ pub fn draw(scene: &mut Scene, now: f64) -> (Painting, Option<f64>) {
     } else {
         let resting = (1. - open * 2.).clamp(0., 1.);
         if resting > 0. {
-            p.mark(PAD + 16., cy, resting);
+            p.mark(PAD + 60., cy, resting);
             let hint = scene.trigger.hint();
             let keys = PAD + 350. - Letters::measure(hint, Face::Shortcut);
-            p.label(&clipped(last, keys - PAD - 50.), Face::Body, PAD + 38., cy, resting);
+            p.label(&clipped(last, keys - PAD - 94.), Face::Body, PAD + 82., cy, resting);
             p.label(hint, Face::Shortcut, keys, cy, 0.6 * resting);
         }
         if open > 0. {
@@ -302,6 +320,8 @@ pub fn draw(scene: &mut Scene, now: f64) -> (Painting, Option<f64>) {
             }
         }
         if scene.active {
+            p.fill([PAD + 6., cy - 16., 44., 32.], 16., 0xffffff, 0.08);
+            p.label("Off", Face::Strong, PAD + 28. - Letters::measure("Off", Face::Strong) / 2., cy, 0.9);
             p.stop(cy, scene.stop_ink.value.clamp(0., 1.));
         }
     }
@@ -315,11 +335,6 @@ pub fn draw(scene: &mut Scene, now: f64) -> (Painting, Option<f64>) {
         }
     }
     let opacity = if scene.active { 0.84 + scene.glow.value.clamp(0., 1.) * 0.16 } else { 0.55 };
-    let factor = (opacity * 256.) as u32;
-    for pixel in &mut p.frame.pixels {
-        let rb = ((*pixel & 0x00ff00ff) * factor >> 8) & 0x00ff00ff;
-        let ag = (((*pixel >> 8) & 0x00ff00ff) * factor) & 0xff00ff00;
-        *pixel = rb | ag;
-    }
+    p.opacity(opacity);
     (p, next)
 }

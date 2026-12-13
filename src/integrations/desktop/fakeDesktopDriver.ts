@@ -471,7 +471,7 @@ function decodePng(png: Buffer): DecodedPng {
 }
 
 function paintMark(canvas: Buffer, width: number, height: number, origin: DesktopPoint, scale: number, at: DesktopPoint): void {
-  const cell = COMPANION_MARK.cell * scale
+  const cell = COMPANION_MARK.cell * (process.platform === 'win32' ? 1 : scale)
   const colours = [COMPANION_MARK.first, COMPANION_MARK.second].map(hex => [Number.parseInt(hex.slice(1, 3), 16), Number.parseInt(hex.slice(3, 5), 16), Number.parseInt(hex.slice(5, 7), 16)])
   for (let row = 0; row < COMPANION_MARK.rows; row++) {
     for (let column = 0; column < COMPANION_MARK.columns; column++) {
@@ -481,9 +481,7 @@ function paintMark(canvas: Buffer, width: number, height: number, origin: Deskto
       for (let y = Math.max(0, top); y < Math.min(height, top + cell); y++) {
         for (let x = Math.max(0, left); x < Math.min(width, left + cell); x++) {
           const at4 = (y * width + x) * 4
-          canvas[at4] = colour[0]!
-          canvas[at4 + 1] = colour[1]!
-          canvas[at4 + 2] = colour[2]!
+          for (let c = 0; c < 3; c++) canvas[at4 + c] = colour[c]! + Math.round(canvas[at4 + c]! * (255 - COMPANION_MARK.alpha) / 255)
           canvas[at4 + 3] = 255
         }
       }

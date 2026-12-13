@@ -385,6 +385,7 @@ struct Press {
 }
 #[derive(Clone, Copy, PartialEq)]
 enum Target {
+    Off,
     Stop,
     Send,
     Recover(u64),
@@ -530,7 +531,9 @@ impl Scene {
         if dx * dx + dy * dy > radius * radius {
             return None;
         }
-        Some(if (0.0..HEIGHT).contains(&y) && x >= 358. {
+        Some(if (6.0..=50.).contains(&x) && (6.0..=38.).contains(&y) {
+            Target::Off
+        } else if (0.0..HEIGHT).contains(&y) && x >= 358. {
             Target::Stop
         } else if self.open && (x - 336.).hypot(y - 22.) <= 17. {
             Target::Send
@@ -542,6 +545,7 @@ impl Scene {
     fn release(&mut self, press: Press, now: f64) {
         if !press.dragged {
             match press.target {
+                Target::Off => self.events.push(Event::Off {}),
                 Target::Stop => self.stop_ink.target = 0.,
                 Target::Send => self.submit(now),
                 Target::Bar => self.open_field(false),
@@ -652,7 +656,9 @@ impl Scene {
                 let Some(press) = self.press.take() else {
                     return false;
                 };
-                self.release(press, now);
+                if press.target != Target::Off || self.hit(point) == Some(Target::Off) {
+                    self.release(press, now);
+                }
                 true
             }
             _ => false,
