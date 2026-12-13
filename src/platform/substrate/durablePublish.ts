@@ -22,6 +22,7 @@ import {
   heldFileRetryDelayMs,
   isHeldFileErrnoCode,
 } from '../host-os/files.js'
+import { openPublishTemp, openPublishTempSync } from '../host-os/publishTemp.js'
 import { sleepSync } from '../async/timers.js'
 
 export type PublishFailurePhase =
@@ -299,7 +300,7 @@ export async function durableAtomicPublish(
   let renameAttempts = 0
   try {
     faultPoint('create-temp', path)
-    fh = await open(tmp, 'wx', opts?.mode ?? 0o666)
+    fh = await openPublishTemp(tmp, opts?.mode ?? 0o666)
     phase = 'write'
     faultPoint('write', path)
     await fh.writeFile(contents)
@@ -377,7 +378,7 @@ export function durableAtomicPublishSync(
   let renameAttempts = 0
   try {
     faultPoint('create-temp', path)
-    fd = openSync(tmp, 'wx', opts?.mode ?? 0o666)
+    fd = openPublishTempSync(tmp, opts?.mode ?? 0o666)
     phase = 'write'
     faultPoint('write', path)
     const pieces = typeof contents === 'string' ? [Buffer.from(contents, 'utf8')] : contents instanceof Uint8Array ? [contents] : contents

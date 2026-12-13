@@ -17,7 +17,7 @@ import { standInTailscale } from '../lib/standInTailscale.ts'
 import { untilAsync } from '../lib/untilAsync.ts'
 
 const HINT =
-  'a chat’s log numbers the rows of the session’s transcript in order (src/daemon/phone-door/chat/entries.ts), each ask at the row its runner writes as it raises it and as it leaves (src/daemon/runner/runnerAsks.ts); a chat’s log is one sequence, the same for every watcher and every build of it (DECISION 126)'
+  'a chat’s log numbers the rows of the session’s transcript in order (src/daemon/phone-door/chat/entries.ts); a runner records each ask as it rises and leaves (src/daemon/runner/runnerAsks.ts), and its daemon withdraws any it left standing at shutdown (src/daemon/run/sweep.ts); a chat’s log is one sequence, the same for every watcher and every build of it (DECISION 126)'
 const PROTO = 22
 const WAIT_MS = 30_000
 const NOWHERE = 'http://127.0.0.1:1'
@@ -193,6 +193,7 @@ try {
     const earlier = plane(watched).pid
     await verb(watched, { op: 'shutdown' })
     const gone = await untilAsync(async () => !alive(earlier) && !(await listens(watched.port)), WAIT_MS, 50)
+    const departures = readTranscript(transcript(watched), 0, Infinity).records.filter(({ row }) => row.type === 'ask' && row.step === 'left' && row.requestId === firstAsk.requestId)
     fromTheStart.glass.hangUp()
     watched.daemon = await startGateDaemon(watched.root, providersOf(watched))
     const back = await untilAsync(() => listens(watched.port), WAIT_MS, 50)
@@ -208,10 +209,12 @@ try {
       j({ gone, back, resuming, fromOne, heldTo, after: after.map(frame => `${frame.n} ${told(frame.entry)}`), held: held.map(frame => `${frame.n} ${told(frame.entry)}`), whole: whole.map(frame => `${frame.n} ${told(frame.entry)}`) }),
     )
     const leftAfter = whole.slice(heldTo).map(frame => told(frame.entry))
+    const answers = whole.slice(heldTo).filter(frame => frame.entry.is === 'settled' && frame.entry.ask === firstAsk.requestId)
+    const asksFileAfter = asksIn(watched)
     check(
-      'nothing carries an ask across the daemon starting again: the ask that stood leaves, withdrawn, at the row its runner writes as it loses its daemon, and the chat says so after what the phone held',
-      leftAfter.includes('settled turn_end deny') && !whole.slice(0, heldTo).some(frame => frame.entry.is === 'settled'),
-      j({ leftAfter, asksFileAfter: asksIn(watched) }),
+      'nothing carries an ask across the daemon starting again: the withdrawal is recorded once before restart and the chat says so once after what the phone held',
+      departures.length === 1 && departures[0]?.row.how === 'withdrawn' && departures[0].row.allow === false && answers.length === 1 && told(answers[0]!.entry) === 'settled turn_end deny' && !whole.slice(0, heldTo).some(frame => frame.entry.is === 'settled') && asksFileAfter.length === 0,
+      j({ leftAfter, asksFileAfter, departuresBeforeRestart: departures.map(({ row }) => row) }),
     )
   }
 
