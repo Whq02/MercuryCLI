@@ -1281,6 +1281,11 @@ and its whole-request ceiling unchanged.
 
 ### The OpenAI prompt cache
 
+On OpenAI, GPT-5.4 and later get the full definitions of all tools available
+at the start. Mercury's `ToolSearch` loads only tools added later. Loading one
+adds its definition to the next request and changes the cache key. Earlier
+GPT models also use `ToolSearch` for tools deferred at the start.
+
 On an API key at OpenAI's own address, with GPT-5.6 or later, Mercury sends
 the shared tool-and-prompt prefix as the first developer message of the
 request and marks its end with an explicit cache breakpoint
@@ -1833,7 +1838,9 @@ The automatic search order is:
    brings back is billed as input at the model's rate. On an API key one
    `WebSearch` call makes at most 8 searches
    ([OpenAI's prices](https://developers.openai.com/api/docs/pricing), read
-   2026-12-10).
+   2026-12-10). With an API key at OpenAI's own address, `WebSearch` and
+   `ProviderSearch` can send up to 100 domains to include or exclude.
+   Pass `allowed_domains` or `blocked_domains`, not both.
 2. Brave Search, then Tavily, then Perplexity, when a key or sign-in is
    available: `BRAVE_API_KEY` and `TAVILY_API_KEY` in the environment, and
    a Perplexity Pro or Max sign-in (`/logins compat/perplexity`) or

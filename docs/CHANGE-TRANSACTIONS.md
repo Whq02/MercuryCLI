@@ -8,12 +8,12 @@ record of what changed.
 
 ## Staleness anchors
 
-Every file read mints a compact content-derived anchor, printed to the
-model as `(anchor: …)`, including an empty file. `Write` and `Read` with
-`ranges` (when the whole file fits within the size cap) also return a
-whole-file `(anchor: fa:…)` anchor. To add its first content
-with an Edit hunk or a ChangeSet member, use `lines: "1"`, `insert: "before"`
-and the full-file anchor from Read:
+A text file read gives the model an `(anchor: …)`, even for an empty file.
+`Read` returns a whole-file `fa:` anchor when it shows every line in full.
+`Write` and `Read` with `ranges` (when the whole file fits within the size
+cap) also return one. To add the first content to an empty file with an Edit
+hunk or a ChangeSet member, use `lines: "1"`, `insert: "before"` and the
+whole-file anchor from Read:
 
 ```
 fa:<hex12>                whole-file digest
@@ -73,10 +73,10 @@ anchors. A `create <path>` section takes no anchor, only `| ` body rows.
 End with a bare `|` for a final newline, or use one bare `|` for an
 empty file. For paths with spaces use JSON. Every
 patch is preflighted and committed through the same planner and journaled
-commit walk as the JSON form. The patch path
-keeps a per-line seen-lines evidence ledger and a bounded
-unique-relocation recovery for stale anchors; success returns fresh anchors
-per touched file, so patches chain without a reread.
+commit walk as the JSON form. Sections for the same file must name the same
+snapshot. Only text hunks with explicit line numbers can move to follow a
+change, and only if the context is unique in both snapshots. A successful
+patch returns fresh anchors for the files it changed.
 
 ## The lines an edit carries
 
@@ -167,6 +167,10 @@ extension, a dotfile, a suffix it does not know, a script whose first line
 names no language it knows) land byte for byte, a comment block inside a
 code file included.
 
+`Edit` and `Write` keep the trailing spaces and tabs you supply. In `Edit`
+and `ChangeSet`, replacing a whole nonblank line with an empty string removes
+its line break too. A match within a line removes only the matched text.
+
 A write preserves what it did not change. Edit, Write and ChangeSet read
 the file's shape before writing it back: every untouched line keeps its
 own terminator, so a mixed file stays mixed and a CRLF file stays CRLF
@@ -210,10 +214,11 @@ either its hunks (the live Edit hunk vocabulary) or its edits (`old_string`,
 `new_string`, `replace_all`, matched by Edit's own exact-string lane against
 the same snapshot, each `old_string` occurring once unless `replace_all`);
 `op: "delete"` removes the file and `op: "move"` renames it to `new_path`.
-A move can include edits but needs a free destination distinct from the other
-members. Binary and notebook targets are refused by name. Preflight
-covers bounds, duplicates, anchors, hunks, digest determinism, owner
-isolation, and expiry; the valid subset of an invalid set is never written.
+Both operations require a whole-file `fa:` anchor. A move can include edits
+but needs a free destination distinct from the other members. Binary and
+notebook targets are refused by name. Preflight covers bounds, duplicates,
+anchors, hunks, digest determinism, owner isolation, and expiry. If any
+member is invalid, nothing is written.
 There is one aggregate approval decision per set (any denied path
 means zero writes), and one effect, one receipt, one canonical
 transaction, and one aggregate inline change-view card per executed set.
@@ -238,6 +243,19 @@ write path:
 Durable state lives under `<config-home>/changesets`. Editor/LSP post-write
 sync is awaited and bounded; a timeout classifies as indeterminate, never
 as success.
+
+## What was checked
+
+The `Transaction` tool records edits and checks as they happen. `status`
+lists outstanding failures first. A failed check needs a passing run of the
+same command or one that covers it. Running fewer tests, skipping them or
+matching none does not clear the failure.
+
+`finish` with `verdict: "completed"` checks the contributors' work together.
+The latest check must have passed on the current files after the last
+change. In a project with no test or build setup, reading every changed
+file back in full counts as a check. If anything is missing, the record
+stays open and names what remains.
 
 ## Flags
 

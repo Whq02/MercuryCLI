@@ -32,11 +32,10 @@ diagnostics after it arrives.
 `LspRead` asks those servers about definitions, references, types,
 documentation, callers, callees, symbols, diagnostics and server status.
 Those questions only read. The separate `check` operation runs commands
-under the same permissions as Bash. On hosted models its definition loads in full when a server is
-configured, even if that server is unhealthy; `serverStatus` can explain the
-failure. Local routes discover it through ToolSearch.
+under the same permissions as Bash. A configured server is visible even
+when unhealthy; `serverStatus` can explain the failure.
 
-Six other tools are loaded through ToolSearch when needed:
+Six other tools work with the same servers:
 
 | Tool | What it does |
 | --- | --- |
@@ -47,8 +46,10 @@ Six other tools are loaded through ToolSearch when needed:
 | `LspFormat` | Format a file or whole-line range, or organize imports |
 | `LspRequest` | Send a raw protocol request; its answer is never applied |
 
-For example, ToolSearch with `{"query":"select:LspRename"}` loads the rename
-tool's description and schema. The writing tools have no `operation` field;
+On OpenAI from GPT-5.4, the language tools available at the start load in
+full. Where a tool is deferred, `ToolSearch` loads its description and
+schema, for example `{"query":"select:LspRename"}` for a rename.
+The writing tools have no `operation` field;
 their required arguments are part of their own schemas.
 
 Discovery reads local configurations, installed binaries and bundled servers;
@@ -174,7 +175,7 @@ Pass `filePath`, `line` and `character` at the declaration's name, plus
 - Go: `gopls` extracts a declaration to a new `.go` file in the same
   directory and package, keeping the same test-file status. Cross-package
   moves need a separate design for visibility and imports.
-- C++: `clangd` moves a function body between its declaration and its
+- C and C++: `clangd` moves a function body between its declaration and its
   out-of-line definition, not to an arbitrary file. Point at the function
   name and name the matching source or header. Use a project index with
   `compile_commands.json` for reliable results.
@@ -204,7 +205,7 @@ Pass `filePath`, `line` and `character`, optionally `endLine` and
   where offered. `extractMethod` uses a receiver. With Go, point at a
   parameter for `removeParameter` (unused), `moveParameterLeft` or
   `moveParameterRight`. Use gopls v0.19 or later for variable inlining.
-- C++: use `extractFunction` or `extractVariable` where offered. `clangd`
+- C and C++: use `extractFunction` or `extractVariable` where offered. `clangd`
   does not inline a call or change a signature. Moving a body into a header
   changes the definition, not the calls.
 - Python: give `newName` for `extractFunction`, `extractMethod` or
