@@ -12,14 +12,6 @@ function displayOf(displays: readonly DesktopDisplay[], at: DesktopPoint): Deskt
   return displays.find(d => at.x >= d.originX && at.x < d.originX + d.width && at.y >= d.originY && at.y < d.originY + d.height) ?? null
 }
 
-function cellMatches(pixels: Uint8Array, width: number, x: number, y: number, first: boolean): boolean {
-  const at = (Math.round(y) * width + Math.round(x)) * 4
-  const red = pixels[at]!
-  const green = pixels[at + 1]!
-  const blue = pixels[at + 2]!
-  return first ? Math.min(red, blue) - green >= COMPANION_MARK.minimum : green - Math.max(red, blue) >= COMPANION_MARK.minimum
-}
-
 export interface MarkCheck {
   reading: MarkReading
   display: string | null
@@ -42,15 +34,27 @@ async function readOnce(driver: DesktopDriver, at: DesktopPoint, signal: AbortSi
   const scale = image.width / display.width
   const cell = process.platform === 'win32' ? COMPANION_MARK.cell / scale : COMPANION_MARK.cell
   let matched = 0
+  let clear = 0
+  const { data, width, height } = image
   for (let row = 0; row < COMPANION_MARK.rows; row++) {
-    for (let column = 0; column < COMPANION_MARK.columns; column++) {
-      const x = (at.x - display.originX + (column + 0.5) * cell) * scale
-      const y = (at.y - display.originY + (row + 0.5) * cell) * scale
-      if (x < 0 || y < 0 || x >= image.width || y >= image.height) return unclear
-      if (cellMatches(image.data, image.width, x, y, (row + column) % 2 === 0)) matched++
+    const y = Math.floor((at.y - display.originY + (row + 0.5) * cell) * scale)
+    if (y < 0 || y >= height) return unclear
+    for (let column = 0; column < COMPANION_MARK.columns; column += 2) {
+      const x = Math.floor((at.x - display.originX + (column + 0.5) * cell) * scale)
+      const next = Math.floor((at.x - display.originX + (column + 1.5) * cell) * scale)
+      if (x < 0 || next >= width || next <= x) return unclear
+      const a = (y * width + x) * 4
+      const b = (y * width + next) * 4
+      const sign = row % 2 === 0 ? 1 : -1
+      const red = sign * (data[a]! - data[b]!)
+      const green = sign * (data[b + 1]! - data[a + 1]!)
+      const blue = sign * (data[a + 2]! - data[b + 2]!)
+      if (Math.min(red, green, blue) > 0 && red + green + blue >= 3 * COMPANION_MARK.minimum) matched++
+      if (Math.max(Math.abs(red), Math.abs(green), Math.abs(blue)) <= 1) clear++
     }
   }
-  const reading: MarkReading = matched === COMPANION_MARK.rows * COMPANION_MARK.columns ? 'seen' : matched <= 1 ? 'gone' : 'unclear'
+  const pairs = COMPANION_MARK.rows * COMPANION_MARK.columns / 2
+  const reading: MarkReading = matched === pairs ? 'seen' : clear === pairs ? 'gone' : 'unclear'
   return { reading, display: display.id }
 }
 

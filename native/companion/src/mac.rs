@@ -144,8 +144,10 @@ impl Pane {
             if (mode == 0) != protected {
                 return Err(io::Error::other("the system did not change window sharing"));
             }
-            self.present(frame, x, y, 1.)?;
-            let _: () = msg_send![panel, orderFrontRegardless];
+            if !protected {
+                self.present(frame, x, y, 1.)?;
+                let _: () = msg_send![panel, orderFrontRegardless];
+            }
             let _: () = msg_send![panel, display];
             let _: () = msg_send![class!(CATransaction), flush];
             Ok(())

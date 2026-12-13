@@ -463,21 +463,18 @@ ends where the last hand left it.
 
 ## The message bar (Computer Pilot)
 
-On macOS and Windows, a small bar can float at an edge of your screen while
-Mercury drives it, so that you can type to Mercury or stop it without coming
-back to the terminal. Mercury cannot see it or click it.
+On macOS and Windows, a small panel fades in at the edge of your screen
+when Mercury takes the screen in a turn you began in this window. The bar
+appears automatically, including in sovereign mode. It lets you type to Mercury
+or stop it without coming back to the terminal. Mercury cannot see it or
+click it. Computer use keeps its usual permission checks.
 
-The first time Mercury takes your screen in a turn you began in a window, that
-window asks once, on a card titled `Computer Pilot`: “Add a small message bar
-for when Mercury uses your screen?” `y` or `↵` adds it; `n` or `esc` answers
-not now, and computer use goes on as before. The answer is kept in your
-Mercury home (`extensions/data/computerpilot@mercury/answer.json`), so the
-card does not come again. `/computerpilot` adds the bar later and
-`/computerpilot off` removes it. The bar is the bundled extension
-`computerpilot@mercury`: adding it sets
-`extensions.enabled["computerpilot@mercury"]` in your user settings, and a
-project's `.mercury/settings.local.json` that sets it the other way decides in
-that project; the command then names that file.
+Click **Off** on the bar or type `/computerpilot off` to turn it off without
+stopping the current turn. It stays off until you type `/computerpilot` to
+bring it back. Both controls use `extensions.enabled["computerpilot@mercury"]`
+in your user settings. A project's `.mercury/settings.local.json` takes
+precedence in that project. If it overrides your choice, the terminal names
+that file.
 
 The bar is shown while Mercury holds your screen in a turn begun in that
 window, and leaves three seconds after Mercury lets go of the screen. A turn
@@ -518,7 +515,7 @@ The bar's `Stop` takes the road the stop key takes: it ends the act in
 flight, releases every key and button, and ends the turn. Unlike the stop
 key, it works with any application in front, while Mercury holds the screen.
 
-The bar is offered on macOS and Windows; on Linux there is no card, and
+The bar is available on macOS and Windows. On Linux,
 `/computerpilot` answers “Computer Pilot is offered on macOS and Windows
 only.” It needs a desktop pack that draws it (with an older pack,
 `/computerpilot` says the install cannot show the bar yet and how to update).

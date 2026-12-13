@@ -10,12 +10,10 @@ import { extensionId } from '../extensions/manifest.js'
 import { getExtensionDataDir } from '../extensions/paths.js'
 import { COMPANION_REST_DEFAULT, restOf, type CompanionRest } from './companionWire.js'
 
-export type CompanionAnswer = 'added' | 'not-now'
 export type CompanionSwitched = { state: 'switched' } | { state: 'refused'; reason: string } | { state: 'overridden'; on: boolean; where: string }
 export const COMPANION_SHORTCUTS = ['option', 'ctrl', 'none'] as const
 export type CompanionShortcut = (typeof COMPANION_SHORTCUTS)[number]
 
-const ANSWER_FILE = 'answer.json'
 const REST_FILE = 'rest.json'
 const SHORTCUT_FILE = 'shortcut.json'
 const shortcutListeners = new Set<() => void>()
@@ -47,15 +45,6 @@ function writeRecord(id: string, file: string, record: Record<string, unknown>):
   }
 }
 
-export function companionAnswer(id: string): CompanionAnswer | null {
-  const answer = readRecord(id, ANSWER_FILE)?.answer
-  return answer === 'added' || answer === 'not-now' ? answer : null
-}
-
-export function keepCompanionAnswer(id: string, answer: CompanionAnswer): void {
-  writeRecord(id, ANSWER_FILE, { version: 1, answer, at: Date.now() })
-}
-
 export function companionRest(id: string): CompanionRest {
   return restOf(readRecord(id, REST_FILE)) ?? COMPANION_REST_DEFAULT
 }
@@ -82,7 +71,8 @@ export function subscribeCompanionShortcut(listener: () => void): () => void {
 }
 
 export function companionOn(id: string): boolean {
-  return readSwitch(id).on
+  const setting = readSwitch(id)
+  return setting.scope === 'off' || setting.on
 }
 
 export function subscribeCompanionSwitch(listener: () => Promise<void>): () => void {
@@ -100,7 +90,6 @@ export function companionStaysWords(switched: { on: boolean; where: string }): s
 export async function switchCompanion(id: string, on: boolean): Promise<CompanionSwitched> {
   const outcome = setSwitch(id, on)
   if (!outcome.ok) return { state: 'refused', reason: outcome.reason }
-  if (companionAnswer(id) === null) keepCompanionAnswer(id, on ? 'added' : 'not-now')
   await Promise.all([...switchListeners].map(listener => listener()))
   const now = readSwitch(id)
   if (now.on === on) return { state: 'switched' }
