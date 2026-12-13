@@ -9,6 +9,7 @@ import { builtDist } from '../lib/builtProduct.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { HANDOFF_ASK_MARK } from '../lib/fixtureApi.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
+import { searchPath } from '../lib/platformPath.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { hostRunner } from '../lib/runnerHost.ts'
 
@@ -272,7 +273,7 @@ async function runCli(road: string, tag: string, home: string, model: string, ex
   const child = Bun.spawn([node, builtDist(), 'run', '--model', model, '--format', 'rows', ...extraArgs, 'Say OK.'], {
     cwd: project,
     env: {
-      PATH: `/usr/bin:/bin:${dirname(node)}`,
+      PATH: process.platform === 'win32' ? searchPath(dirname(node), process.env.PATH ?? '') : searchPath('/usr/bin', '/bin', dirname(node)),
       HOME: root,
       TERM: 'dumb',
       MERCURY_CONFIG_DIR: home,
@@ -322,7 +323,7 @@ try {
       check('anthropic-key: second session first request reads the cached prefix (cache_read > 0)', s2.cacheRead > 0 && s2.cacheWrite === 0, JSON.stringify({ cacheRead: s2.cacheRead, cacheWrite: s2.cacheWrite }))
       const leaks = [...prefixLeaks(p1.prefixText, s1.sessionId), ...prefixLeaks(p2.prefixText, s2.sessionId)]
       check('anthropic-key: cached prefix carries no session id, scratchpad path, lineage, or gitStatus', leaks.length === 0, JSON.stringify(leaks))
-      check('anthropic-key: rules (Runtime posture, gitRules, Working directory, Memory) stay inside cached system prefix; facts follow breakpoint', p2.prefixText.indexOf('Working directory:') > 0 && p2.prefixText.includes('# Runtime posture') && p2.prefixText.includes('gitRules:') && p2.sessionText.includes('# Lineage') && p2.sessionText.includes('Scratchpad directory:') && p2.sessionText.includes('Add between-anth-key'), JSON.stringify({ wdAt: p2.prefixText.indexOf('Working directory:'), hasPosture: p2.prefixText.includes('# Runtime posture'), hasGitRules: p2.prefixText.includes('gitRules:') }))
+      check('anthropic-key: rules (Runtime posture, gitRules, Working directory, Memory) stay inside cached system prefix; facts follow breakpoint', p2.prefixText.indexOf('Working directory:') > 0 && p2.prefixText.includes('# Runtime posture') && p2.prefixText.includes('gitRules:') && p2.sessionText.includes('# Lineage') && p2.sessionText.includes('Scratchpad directory:') && p2.sessionText.includes('Add between-anth-key'), JSON.stringify({ wdAt: p2.prefixText.indexOf('Working directory:'), hasPosture: p2.prefixText.includes('# Runtime posture'), hasGitRules: p2.prefixText.includes('gitRules:'), lineage: p2.sessionText.includes('# Lineage'), scratchpad: p2.sessionText.includes('Scratchpad directory:'), commit: p2.sessionText.includes('Add between-anth-key') }))
     }
   }
 
@@ -383,7 +384,7 @@ try {
       const leaks = [...prefixLeaks(i1, s1.sessionId), ...prefixLeaks(i2, s2.sessionId)]
       check('openai-key: the marked developer message carries rules (Runtime posture, gitRules, Working directory) and zero session facts', leaks.length === 0 && i2.indexOf('Working directory:') > 0 && i2.includes('# Runtime posture') && i2.includes('gitRules:'), JSON.stringify({ leaks, wdAt: i2.indexOf('Working directory:'), hasPosture: i2.includes('# Runtime posture'), hasGitRules: i2.includes('gitRules:') }))
       const factsText = input2[1]?.role === 'developer' ? String(input2[1].content?.[0]?.text ?? '') : ''
-      check('openai-key: session facts ride unmarked in input[1] with role: developer (not user)', input2[1]?.role === 'developer' && input2[1].content?.[0]?.prompt_cache_breakpoint === undefined && factsText.includes('# Lineage') && factsText.includes('Scratchpad directory:') && factsText.includes('Add between-openai'), JSON.stringify({ role1: input2[1]?.role, head: factsText.slice(0, 120) }))
+      check('openai-key: session facts ride unmarked in input[1] with role: developer (not user)', input2[1]?.role === 'developer' && input2[1].content?.[0]?.prompt_cache_breakpoint === undefined && factsText.includes('# Lineage') && factsText.includes('Scratchpad directory:') && factsText.includes('Add between-openai'), JSON.stringify({ role1: input2[1]?.role, unmarked: input2[1]?.content?.[0]?.prompt_cache_breakpoint === undefined, lineage: factsText.includes('# Lineage'), scratchpad: factsText.includes('Scratchpad directory:'), commit: factsText.includes('Add between-openai'), head: factsText.slice(0, 120) }))
       const res1Wire = JSON.stringify(res1.body)
       const res2Wire = JSON.stringify(res2.body)
       check('openai-key: resuming s1 sends # Lineage and Scratchpad directory exactly once with s1 id', countOccurrences(res1Wire, '# Lineage') === 1 && countOccurrences(res1Wire, 'Scratchpad directory:') === 1 && res1Wire.includes(r1.sessionId), JSON.stringify({ lineage: countOccurrences(res1Wire, '# Lineage'), scratch: countOccurrences(res1Wire, 'Scratchpad directory:') }))
