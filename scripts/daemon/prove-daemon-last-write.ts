@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { completeFencedRetirement } from '../../src/daemon/concourse-workers/park.ts'
 import { intendPark } from '../../src/daemon/concourse-workers/record.ts'
+import { markConcourseWorkerActivity } from '../../src/daemon/concourse-workers/marks.ts'
 import { readSessionWorkers, updateConcourseWorkers } from '../../src/daemon/concourse-workers/store.ts'
 import { acquireDaemonLock, controlSockPath, daemonDir, readDaemonState, writeDaemonState } from '../../src/daemon/control/controlSocket.ts'
 import { DaemonBreaker } from '../../src/daemon/control/daemonBreaker.ts'
@@ -17,6 +18,7 @@ const home = daemonDir()
 if (home !== join(canonicalHomeSpelling(proofHome), 'daemon')) throw new Error('The daemon must use the scratch home')
 const lock = join(home, 'daemon.lock')
 const short = 'concourse-w1'
+const other = 'concourse-w2'
 const state = makeDaemonRunState({ dir: proofHome, bootBuildTree: null, foreground: true, breaker: new DaemonBreaker(), maxInflight: 1, controlEnabled: true })
 state.daemonLock = await acquireDaemonLock()
 if (!state.daemonLock) throw new Error('The fixture daemon did not acquire its lock')
@@ -26,6 +28,7 @@ updateConcourseWorkers(records => {
     schema: 1, runnerId: short, sessionId: crypto.randomUUID(), workspaceId: proofHome,
     isolation: 'shared', modelKey: 'fixture', spawnedAt: state.startedAt, lastLiveAt: state.startedAt,
   }
+  records[other] = { ...records[short], runnerId: other, sessionId: crypto.randomUUID(), lastDeliveryAt: state.startedAt }
   intendPark(records[short], 'park', 'window')
 })
 const parked = (): boolean => {
@@ -41,6 +44,7 @@ class ParkingRoster extends TaskRoster {
     writing.resolve()
     await finish.promise
     await completeFencedRetirement(short)
+    markConcourseWorkerActivity(other, { turnActive: true, lastTurnAt: state.startedAt + 1 })
   }
 }
 state.roster = new ParkingRoster(state)
@@ -48,12 +52,12 @@ const arm = periodicArmer(state)
 let reconcileStopped = false
 arm('the reconcile tick', () => {}, () => { reconcileStopped = true })
 state.restartAfterTeardown = true
-let successor: { parked: boolean; locked: boolean } | undefined
+let successor: { parked: boolean; locked: boolean; lastTurnAt: number | null | undefined } | undefined
 shutdownDaemon(state, {
   keepAlive: arm('the keep-alive', () => {}),
   resolveShutdown: ended.resolve,
   spawnSuccessorDaemon: () => {
-    successor = { parked: parked(), locked: existsSync(lock) }
+    successor = { parked: parked(), locked: existsSync(lock), lastTurnAt: readSessionWorkers()[other]?.activity?.lastTurnAt }
     return undefined
   },
 }, 'window-left')
@@ -69,4 +73,6 @@ const handed = successor?.parked === true && !successor.locked && state.teardown
 console.log(`[${during.reconcileStopped ? 'PASS' : 'FAIL'}] periodic reconciliation stops before the last session record is published`)
 console.log(`[${held ? 'PASS' : 'FAIL'}] a stopping daemon still owns its home while the last runner's park is outstanding — ${JSON.stringify(during)}`)
 console.log(`[${handed ? 'PASS' : 'FAIL'}] the successor receives an unlocked home with the final park already published — ${JSON.stringify(successor)}`)
-process.exit(during.reconcileStopped && held && handed ? 0 : 1)
+const drained = successor?.lastTurnAt === state.startedAt + 1
+console.log(`[${drained ? 'PASS' : 'FAIL'}] orderly shutdown drains the final output time before handing the home to the successor`)
+process.exit(during.reconcileStopped && held && handed && drained ? 0 : 1)

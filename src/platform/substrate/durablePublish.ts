@@ -285,19 +285,18 @@ function sweepOnFirstUse(dir: string): void {
   void cleanupOrphanDurableTemps(dir).catch(passedOver)
 }
 
-export async function durableAtomicPublish(
+async function writeFlushedTemp(
   path: string,
   contents: string | Uint8Array,
+  startedAt: number,
   opts?: DurablePublishOptions,
-): Promise<DurablePublishReport> {
-  const startedAt = Date.now()
+): Promise<string> {
   const dir = dirname(path)
   if (opts?.parent !== 'must-stand') await mkdir(dir, { recursive: true })
   sweepOnFirstUse(dir)
   const tmp = durableTempName(path)
   let fh: Awaited<ReturnType<typeof open>> | null = null
   let phase: PublishFailurePhase = 'create-temp'
-  let renameAttempts = 0
   try {
     faultPoint('create-temp', path)
     fh = await openPublishTemp(tmp, opts?.mode ?? 0o666)
@@ -308,8 +307,33 @@ export async function durableAtomicPublish(
     faultPoint('flush-file', path)
     if (fsyncEnabled()) await fh.sync()
     await fh.close()
-    fh = null
-    phase = 'rename'
+    return tmp
+  } catch (e) {
+    if (fh) await fh.close().catch(passedOver)
+    throw await failedTemp(path, tmp, phase, e, startedAt, 1)
+  }
+}
+
+async function failedTemp(path: string, tmp: string, phase: PublishFailurePhase, e: unknown, startedAt: number, attempts: number): Promise<DurablePublishError> {
+  const tempCleanup: TempCleanupOutcome = await unlink(tmp).then(
+    () => 'removed' as const,
+    ue => (errnoOf(ue) === 'ENOENT' ? ('absent' as const) : ('remove-failed' as const)),
+  )
+  const elapsedMs = Date.now() - startedAt
+  noteBudgetExhausted(path, errnoOf(e), attempts, elapsedMs)
+  return new DurablePublishError(phase, path, e, { fsCode: errnoOf(e), attempts, elapsedMs, tempCleanup })
+}
+
+export async function durableAtomicPublish(
+  path: string,
+  contents: string | Uint8Array,
+  opts?: DurablePublishOptions,
+): Promise<DurablePublishReport> {
+  const startedAt = Date.now()
+  const dir = dirname(path)
+  const tmp = await writeFlushedTemp(path, contents, startedAt, opts)
+  let renameAttempts = 0
+  try {
     for (;;) {
       renameAttempts++
       try {
@@ -323,18 +347,7 @@ export async function durableAtomicPublish(
       }
     }
   } catch (e) {
-    if (fh) await fh.close().catch(passedOver)
-    const tempCleanup: TempCleanupOutcome = await unlink(tmp).then(
-      () => 'removed' as const,
-      ue => (errnoOf(ue) === 'ENOENT' ? ('absent' as const) : ('remove-failed' as const)),
-    )
-    noteBudgetExhausted(path, errnoOf(e), Math.max(renameAttempts, 1), Date.now() - startedAt)
-    throw new DurablePublishError(phase, path, e, {
-      fsCode: errnoOf(e),
-      attempts: Math.max(renameAttempts, 1),
-      elapsedMs: Date.now() - startedAt,
-      tempCleanup,
-    })
+    throw await failedTemp(path, tmp, 'rename', e, startedAt, renameAttempts)
   }
   if (fsyncEnabled()) {
     try {
@@ -364,6 +377,32 @@ export async function durableAtomicPublish(
   }
 }
 
+export async function prepareDurablePublish(path: string, contents: string | Uint8Array, opts?: DurablePublishOptions): Promise<{ publish(): void; discard(): void }> {
+  const startedAt = Date.now()
+  const tmp = await writeFlushedTemp(path, contents, startedAt, opts)
+  let pending = true
+  return {
+    publish() {
+      if (!pending) throw new Error(`the prepared write for ${path} was already used`)
+      pending = false
+      finishSync(path, tmp, startedAt, opts)
+    },
+    discard() {
+      if (!pending) return
+      pending = false
+      removeTemp(tmp)
+    },
+  }
+}
+
+function removeTemp(tmp: string): TempCleanupOutcome {
+  try {
+    unlinkSync(tmp)
+    return 'removed'
+  } catch (e) {
+    return errnoOf(e) === 'ENOENT' ? 'absent' : 'remove-failed'
+  }
+}
 export function durableAtomicPublishSync(
   path: string,
   contents: string | Uint8Array | Iterable<Uint8Array>,
@@ -375,7 +414,6 @@ export function durableAtomicPublishSync(
   const tmp = durableTempName(path)
   let fd: number | null = null
   let phase: PublishFailurePhase = 'create-temp'
-  let renameAttempts = 0
   try {
     faultPoint('create-temp', path)
     fd = openPublishTempSync(tmp, opts?.mode ?? 0o666)
@@ -390,8 +428,25 @@ export function durableAtomicPublishSync(
     faultPoint('flush-file', path)
     if (fsyncEnabled()) fsyncSync(fd)
     closeSync(fd)
-    fd = null
-    phase = 'rename'
+  } catch (e) {
+    if (fd !== null) {
+      try { closeSync(fd) } catch (error) { passedOver(error) }
+    }
+    throw failedTempSync(path, tmp, phase, e, startedAt, 1)
+  }
+  return finishSync(path, tmp, startedAt, opts)
+}
+
+function failedTempSync(path: string, tmp: string, phase: PublishFailurePhase, e: unknown, startedAt: number, attempts: number): DurablePublishError {
+  const tempCleanup = removeTemp(tmp)
+  const elapsedMs = Date.now() - startedAt
+  noteBudgetExhausted(path, errnoOf(e), attempts, elapsedMs)
+  return new DurablePublishError(phase, path, e, { fsCode: errnoOf(e), attempts, elapsedMs, tempCleanup })
+}
+
+function finishSync(path: string, tmp: string, startedAt: number, opts?: DurablePublishOptions): DurablePublishReport {
+  let renameAttempts = 0
+  try {
     for (;;) {
       renameAttempts++
       try {
@@ -405,32 +460,12 @@ export function durableAtomicPublishSync(
       }
     }
   } catch (e) {
-    if (fd !== null) {
-      try {
-        closeSync(fd)
-      } catch (error) {
-        passedOver(error)
-      }
-    }
-    let tempCleanup: TempCleanupOutcome
-    try {
-      unlinkSync(tmp)
-      tempCleanup = 'removed'
-    } catch (ue) {
-      tempCleanup = errnoOf(ue) === 'ENOENT' ? 'absent' : 'remove-failed'
-    }
-    noteBudgetExhausted(path, errnoOf(e), Math.max(renameAttempts, 1), Date.now() - startedAt)
-    throw new DurablePublishError(phase, path, e, {
-      fsCode: errnoOf(e),
-      attempts: Math.max(renameAttempts, 1),
-      elapsedMs: Date.now() - startedAt,
-      tempCleanup,
-    })
+    throw failedTempSync(path, tmp, 'rename', e, startedAt, renameAttempts)
   }
   if (fsyncEnabled()) {
     try {
       faultPoint('flush-dir', path)
-      const dfd = openSync(dir, 'r')
+      const dfd = openSync(dirname(path), 'r')
       try {
         fsyncSync(dfd)
       } finally {

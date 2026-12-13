@@ -1,5 +1,5 @@
 
-import { lstatSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { readdirSync, readFileSync, statSync, type Dirent } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { passedOver } from '../../platform/errors/passedOver.js'
@@ -68,31 +68,24 @@ function walk(dir: string, depth: number, state: ScanState, inTestTree: boolean)
     if (state.visited >= MAX_ENTRIES) state.truncated = true
     return
   }
-  let entries: string[]
+  let entries: Dirent[]
   try {
-    entries = readdirSync(dir).sort()
+    entries = readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
   } catch (error) {
     passedOver(error)
     return
   }
-  for (const name of entries) {
+  for (const entry of entries) {
     if (state.visited >= MAX_ENTRIES) { state.truncated = true; return }
+    const { name } = entry
     if (name.startsWith('.') && name !== '.github') continue
-    const p = join(dir, name)
-    let st
-    try {
-      st = lstatSync(p)
-    } catch (error) {
-      passedOver(error)
-      continue
-    }
-    if (st.isSymbolicLink()) continue
+    if (entry.isSymbolicLink()) continue
     state.visited++
-    if (st.isDirectory()) {
+    if (entry.isDirectory()) {
       if (SKIP_DIRS.has(name)) continue
       const isTest = TEST_DIR_NAMES.has(name.toLowerCase())
       if (isTest) state.testDirs.add(name)
-      walk(p, depth + 1, state, inTestTree || isTest)
+      walk(join(dir, name), depth + 1, state, inTestTree || isTest)
     } else {
       const dot = name.lastIndexOf('.')
       const ext = dot >= 0 ? name.slice(dot).toLowerCase() : ''

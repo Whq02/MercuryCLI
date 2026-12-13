@@ -1,7 +1,7 @@
 import { getProcessStartInstant, getProcessStartInstantAsync, getProcessStartInstantCachedOrRefresh } from '../control/ownerWatch.js'
 import type { WorkRowV1 } from '../../engine/connector/types.js'
 import { runningBuildTree } from '../../platform/product/artifactIdentity.js'
-import { readSessionWorkers, rememberUnstampedRunnerPid, updateConcourseWorkers } from './store.js'
+import { noteWorkingTime, readSessionWorkers, rememberUnstampedRunnerPid, updateConcourseWorkers } from './store.js'
 import { sessionActivityOf } from './record.js'
 import { errorMessage } from '../../platform/errors/errors.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
@@ -14,11 +14,16 @@ export function markConcourseWorkerActivity(
   const current = readSessionWorkers(dir)[runnerId]
   if (!current || current.endedAt !== undefined) return
   const activity = sessionActivityOf(input.turnActive, input.work, input.waitingOnAgents ?? 0, input.lastTurnAt ?? current.activity?.lastTurnAt ?? null)
-  if (JSON.stringify(current.activity) === JSON.stringify(activity)) return
+  const prior = current.activity
+  if (prior && prior.state === activity.state && prior.subagents === activity.subagents && prior.description === activity.description) {
+    if (prior.lastTurnAt === activity.lastTurnAt) return
+    if (prior.state === 'working' && activity.lastTurnAt !== null) return noteWorkingTime(current, activity.lastTurnAt, dir)
+  }
   try {
     updateConcourseWorkers(workers => {
       const rec = workers[runnerId]
-      if (rec && rec.endedAt === undefined) rec.activity = activity
+      if (!rec || rec.endedAt !== undefined) return
+      rec.activity = { ...activity, lastTurnAt: input.lastTurnAt ?? rec.activity?.lastTurnAt ?? null }
     }, dir)
   } catch (error) { passedOver(error) }
 }
