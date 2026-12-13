@@ -240,6 +240,7 @@ appname = argv[0]
 cmdline = "".join(" " + _q(a) for a in argv[1:])
 envblock = "".join("%s=%s\0" % (k, v) for k, v in sorted(child_env.items()))
 pty.spawn(appname, cmdline=cmdline, cwd=cfg.get("cwd") or None, env=envblock)
+program_pid = pty.pid
 
 sent = 0
 resized = 0
@@ -479,6 +480,7 @@ payload = {
     "readyAt": ready_at,
     "endedAtTick": ended_at_tick,
     "endReason": end_reason,
+    "program": {"pid": program_pid, "exitStatus": None if _alive(pty) else pty.get_exitstatus()},
     "readyTextDeclared": list(ready_texts) if ready_texts else [],
     "hostProfile": profile or "conpty",
 }

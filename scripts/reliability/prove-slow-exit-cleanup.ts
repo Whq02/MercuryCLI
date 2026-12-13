@@ -37,6 +37,16 @@ function finished(state: ReturnType<typeof files>): boolean {
 }
 
 try {
+  const control = place(scratch, 'nonzero', false)
+  const probe = join(control.dir, 'exit.cjs')
+  writeFileSync(probe, `require('node:fs').writeFileSync(require('node:path').join(__dirname, 'pid'), String(process.pid))
+process.exit(37)
+`)
+  const observed = await driveKept(control, 'nonzero', [], { command: nodeBinPath(), argv: [probe], total: 100, budgetMs: 30_000 })
+  const pid = Number(readFileSync(join(control.dir, 'pid'), 'utf8'))
+  check('a successful capture reports the actual program exit 37, not zero for EOF', observed.code === 0 && observed.endReason === 'eof' && observed.exit === '37', { capture: observed.code, end: observed.endReason, exit: observed.exit })
+  if (process.platform === 'win32') check('ConPTY ran the command itself, without another supervisor', observed.programPid === pid, { captured: observed.programPid, pid })
+
   const at = place(scratch, 'window')
   const api = await startFixtureApi([{ kind: 'text', text: answer }])
   try {

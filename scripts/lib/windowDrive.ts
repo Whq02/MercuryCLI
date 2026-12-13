@@ -11,7 +11,7 @@ const ROOT = resolve(import.meta.dir, '../..')
 const FRAMES = process.argv.includes('--frames') ? process.argv[process.argv.indexOf('--frames') + 1] : undefined
 
 type Grid = Array<Array<{ c?: string }>>
-type Payload = { grid: Grid; marks?: Array<{ label: string; grid: Grid }>; sendReceipts?: Array<{ ts: number }>; endReason?: string }
+type Payload = { grid: Grid; program?: { pid: number; exitStatus: number | null }; marks?: Array<{ label: string; grid: Grid }>; sendReceipts?: Array<{ ts: number }>; endReason?: string }
 export type WindowStep = { awaitText: string; awaitPattern?: string; minTick?: number; awaitSettleTicks: number; data: string; mark?: string }
 export type WindowHome = { name: string; home: string; cwd: string; env: NodeJS.ProcessEnv }
 export type Drove = { reached: boolean; reach: string; sentAt: number[]; last: string; frame: (label: string) => string }
@@ -97,7 +97,7 @@ export async function driveWindow(at: WindowHome, argv: string[], steps: WindowS
   }
 }
 
-const EXIT_KEEPER = [
+const POSIX_EXIT_KEEPER = [
   "const { spawnSync } = require('node:child_process')",
   'const [exitFile, program, ...argv] = process.argv.slice(2)',
   "const ran = spawnSync(program, argv, { stdio: 'inherit' })",
@@ -107,7 +107,7 @@ const EXIT_KEEPER = [
 
 export type Place = { dir: string; home: string; work: string }
 export type KeptSend = { awaitText?: string; awaitPattern?: string; requireAwait?: boolean; awaitSettleTicks?: number; afterPrevTicks?: number; data: string; mark?: string }
-export type Kept = { endReason: string | undefined; frame: (label?: string) => string; seen: (words: string) => boolean; code: number | null; text: string; exit: string }
+export type Kept = { programPid?: number; endReason: string | undefined; frame: (label?: string) => string; seen: (words: string) => boolean; code: number | null; text: string; exit: string }
 
 export function place(scratch: string, name: string, seeded = true): Place {
   const dir = join(scratch, name)
@@ -146,10 +146,15 @@ export async function driveKept(at: Place, name: string, sends: KeptSend[], opts
   const node = resolveCaptureArgv0(nodeBinPath(), driver)
   const out = join(at.dir, `${name}-capture.json`)
   const config = join(at.dir, `${name}-config.json`)
-  const keeper = join(at.dir, 'exit-keeper.cjs')
-  const exitFile = join(at.dir, `${name}-exit.txt`)
-  writeFileSync(keeper, EXIT_KEEPER)
-  writeFileSync(config, JSON.stringify({ argv: [node, keeper, exitFile, ...(opts.command === undefined ? [node, builtDist()] : [opts.command]), ...(opts.argv ?? [])], cwd: at.work, cols: 120, rows: 40, out, total: opts.total, ...(opts.hostProfile === undefined ? {} : { hostProfile: opts.hostProfile }), sends }))
+  const argv = [...(opts.command === undefined ? [node, builtDist()] : [opts.command]), ...(opts.argv ?? [])]
+  let exitFile: string | undefined
+  if (driver.kind === 'posix-pty') {
+    const keeper = join(at.dir, 'exit-keeper.cjs')
+    exitFile = join(at.dir, `${name}-exit.txt`)
+    writeFileSync(keeper, POSIX_EXIT_KEEPER)
+    argv.unshift(node, keeper, exitFile)
+  }
+  writeFileSync(config, JSON.stringify({ argv, cwd: at.work, cols: 120, rows: 40, out, total: opts.total, ...(opts.hostProfile === undefined ? {} : { hostProfile: opts.hostProfile }), sends }))
   const ran = await new Promise<{ code: number | null; text: string }>(done => {
     const child = spawn(driver.python, [captureEngineEntry(driver, ROOT), config], { cwd: ROOT, env: personEnv(at.home, opts.env), windowsHide: true })
     let said = ''
@@ -168,7 +173,9 @@ export async function driveKept(at: Place, name: string, sends: KeptSend[], opts
     endReason: capture.endReason,
     frame: label => (label === undefined ? last : (marks.get(label) ?? '')),
     seen: words => [...marks.values(), last].some(shown => shown.includes(words)),
-    exit: existsSync(exitFile) ? readFileSync(exitFile, 'utf8') : 'still running',
+    ...(exitFile !== undefined
+      ? { exit: existsSync(exitFile) ? readFileSync(exitFile, 'utf8') : 'still running' }
+      : { programPid: capture.program?.pid, exit: capture.program?.exitStatus == null ? 'exit not observed' : String(capture.program.exitStatus) }),
     ...ran,
   }
 }
