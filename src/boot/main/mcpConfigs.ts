@@ -15,7 +15,7 @@ import type { ScopedMcpServerConfig } from '../../integrations/mcp-shapes/mcpSer
 import chalk from 'chalk'
 import { failCli, writeErr, type RootOptions } from './cli.js'
 
-export function resolveMcpConfigs(opts: RootOptions) {
+export function resolveMcpConfigs(opts: RootOptions, target: 'window' | 'runner') {
   consumeSessionKitPin()
   const dynamicConfigResult = parseDynamicMcpConfigs((opts.mcp as string[] | undefined) ?? [])
   if (dynamicConfigResult.errors.length > 0) {
@@ -62,6 +62,8 @@ export function resolveMcpConfigs(opts: RootOptions) {
       ),
     }
   }
+  if (target === 'window') return { target, regularDynamicMcpConfig: dynamicMcpConfig } as const
+
   const strictOrBare = Boolean(opts.onlyMcp) || isBareMode()
   const mcpResolutionStartedAt = Date.now()
   const discoveredMcpPromise: Promise<Record<string, ScopedMcpServerConfig>> = strictOrBare
@@ -72,8 +74,7 @@ export function resolveMcpConfigs(opts: RootOptions) {
     logForDebugging(`MCP config resolution took ${Date.now() - mcpResolutionStartedAt}ms`)
     return regular
   })
-  const regularDynamicMcpConfig: Record<string, ScopedMcpServerConfig> = dynamicMcpConfig
-  return { mcpConfigPromise, regularDynamicMcpConfig }
+  return { target, mcpConfigPromise } as const
 }
 
 function parseDynamicMcpConfigs(items: string[]): {

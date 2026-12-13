@@ -165,7 +165,7 @@ export async function defaultAction(inputPromptArg: string | undefined, opts: Ro
 
   refuseEmptyRunPrompt(opts, prompt, runMode, inputFormat)
 
-  const { mcpConfigPromise, regularDynamicMcpConfig } = resolveMcpConfigs(opts)
+  const mcp = resolveMcpConfigs(opts, isNonInteractiveSession ? 'runner' : 'window')
 
   if (flagEnv('MERCURY_ENTRYPOINT') !== 'local-agent') {
     initBundledSkills()
@@ -214,7 +214,8 @@ export async function defaultAction(inputPromptArg: string | undefined, opts: Ro
     setConcourseEnabled(lastSwitch === '--concourse-on')
   }
 
-  if (!isNonInteractiveSession) {
+  if (mcp.target === 'window') {
+    const { regularDynamicMcpConfig } = mcp
     const { interactiveLaunch } = await import('./interactiveLaunch.js')
     await interactiveLaunch({
       opts,
@@ -243,7 +244,7 @@ export async function defaultAction(inputPromptArg: string | undefined, opts: Ro
     permissionMode,
     toolPermissionContext,
     allowDangerousSkip,
-    mcpConfigPromise,
+    mcpConfigPromise: mcp.mcpConfigPromise,
     thinkingConfig,
     userSpecifiedModel,
     fallbackModel,
