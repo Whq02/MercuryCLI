@@ -6,6 +6,7 @@ import { isModelAllowed } from '../../models/catalogue/modelAllowlist.js'
 import { providerFamilyOfSetting } from '../../models/catalogue/modelTransition.js'
 import { PROVIDER_ID_SPACES } from '../../models/roads/idSpaces.js'
 import { buildProviderSnapshot } from '../../models/roads/modelRegistry.js'
+import { providerIdentityLine } from '../../models/roads/providerIdentityLine.js'
 import { resolveOpenrouterAccount } from '../../models/roads/openrouter/openrouterAccounts.js'
 import { getCachedOpenrouterCatalogue } from '../../models/roads/openrouter/openrouterCatalogue.js'
 import { providerDisplayName } from '../../models/roads/routeLaw.js'
@@ -15,7 +16,9 @@ import { isENOENT } from '../../platform/errors/errors.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { publishInDaemonHome } from '../control/daemonHome.js'
 import { refreshSignInReads } from '../session-seat/signInView.js'
+import { accountsOfThisHome, sendingAccountOf } from './accounts.ts'
 import type { ServedProfile } from './seam.ts'
+import { billingOf, sourceOf } from './usage.ts'
 import { type Chat, directory, type Login, type LoginId, type Offered } from './wire/directory.ts'
 
 type Known = { readonly id: string; readonly name?: string }
@@ -45,12 +48,12 @@ export function withLocalModelsInUse(logins: readonly Login[], chats: readonly P
   const inUse = chats.flatMap(chat => [chat, ...(chat.next === null ? [] : [chat.next])]).filter(on => ofLocalEngines(on.login) && allowed(on.model))
   const models = [...new Set(inUse.map(on => on.model))].map((model): Offered => ({ id: model, name: renderModelName(model) }))
   if (models.length === 0) return logins
-  const local: Login = { id: LOCAL_ENGINES as LoginId, provider: providerDisplayName(LOCAL_ENGINES), by: 'api_key', windows: [], ...known, models }
+  const local: Login = { id: LOCAL_ENGINES as LoginId, provider: providerDisplayName(LOCAL_ENGINES), by: 'api_key', local: true, windows: [], ...known, models }
   return known === undefined ? [...logins, local] : logins.map(login => (login === known ? local : login))
 }
 
 export function loginsOf(profile: Pick<ServedProfile, 'own' | 'daemonDir'>): readonly Login[] {
-  return profile.own ? loginsOfThisHome() : loginsKeptIn(profile.daemonDir)
+  return profile.own ? loginsOfThisHome(profile.daemonDir) : loginsKeptIn(profile.daemonDir)
 }
 
 function keptText(path: string): string | null {
@@ -64,7 +67,7 @@ function keptText(path: string): string | null {
 
 export function keepLoginsOfThisHome(daemonDir: string): void {
   const path = join(daemonDir, LOGINS_KEPT)
-  const text = `${JSON.stringify(loginsOfThisHome())}\n`
+  const text = `${JSON.stringify(loginsOfThisHome(daemonDir))}\n`
   if (keptText(path) !== text) publishInDaemonHome('the logins kept for the phone', path, text, { dir: daemonDir })
 }
 
@@ -81,20 +84,32 @@ function loginsKeptIn(daemonDir: string): readonly Login[] {
   }
 }
 
-function loginsOfThisHome(): Login[] {
+function loginsOfThisHome(daemonDir: string): Login[] {
   refreshSignInReads()
   const read = listsRead()
   const described = new Map(buildProviderSnapshot().providers.map(provider => [provider.id as string, provider.description] as const))
   const knownOf = (family: string): readonly Known[] => read.get(family) ?? (described.get(family)?.catalogue ?? []).map(entry => ({ id: entry.id, name: entry.displayLabel }))
   const bySignIn = (family: string): boolean => (family === 'anthropic' ? isClaudeAISubscriber() : ['chatgpt-login', 'provider-oauth'].includes(described.get(family)?.account.kind ?? ''))
-  return recentSignIns().map(signIn => ({
-    id: signIn.family as LoginId,
-    provider: providerDisplayName(signIn.family),
-    by: bySignIn(signIn.family) ? 'oauth' : 'api_key',
-    windows: [],
-    models: knownOf(signIn.family).flatMap(({ id, name }): Offered[] => {
-      const setting = settingOf(signIn.family, id)
-      return setting !== null && isModelAllowed(setting) ? [{ id: setting, name: name ?? renderModelName(setting) }] : []
-    }),
-  }))
+  const signIns = recentSignIns()
+  const accounts = accountsOfThisHome(daemonDir, signIns.map(signIn => signIn.family))
+  return signIns.map((signIn): Login => {
+    const identity = providerIdentityLine(signIn.family)
+    const account = sendingAccountOf(accounts, signIn.family)
+    const source = sourceOf(signIn.family)
+    const billing = source === null ? undefined : billingOf(source)
+    return {
+      id: signIn.family as LoginId,
+      provider: providerDisplayName(signIn.family),
+      by: bySignIn(signIn.family) ? 'oauth' : 'api_key',
+      ...(identity.kind === 'account' ? { account: identity.text } : {}),
+      ...(account === undefined ? {} : { account_id: account }),
+      ...(billing === undefined ? {} : { billing }),
+      ...(ofLocalEngines(signIn.family) ? { local: true } : {}),
+      windows: [],
+      models: knownOf(signIn.family).flatMap(({ id, name }): Offered[] => {
+        const setting = settingOf(signIn.family, id)
+        return setting !== null && isModelAllowed(setting) ? [{ id: setting, name: name ?? renderModelName(setting) }] : []
+      }),
+    }
+  })
 }
