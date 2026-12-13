@@ -298,6 +298,42 @@ try {
       await api.close()
     }
   }
+
+  section('§4 — a receipt asked for while the daemon starts returns to the hint row when the wait line ends')
+  {
+    const legDir = join(SCRATCH, 'leg4')
+    const home = join(legDir, 'home')
+    const work = join(legDir, 'work')
+    for (const d of [legDir, home, work]) mkdirSync(d, { recursive: true })
+    seedFirstRun(home, [work])
+    const api = await startFixtureApi([])
+    const RECEIPT = 'Default provider set to DeepSeek'
+    try {
+      const env = cleanBaseEnv(home, api.url, { PROOF_DAEMON_HOLD_MS: '8000' })
+      const run = await runCapture({
+        name: 'leg4',
+        dir: legDir,
+        cwd: work,
+        env,
+        total: 150,
+        budgetMs: 60_000,
+        sends: [
+          { awaitText: 'New Session', requireAwait: true, awaitSettleTicks: 3, data: '\r', mark: 'boot-menu' },
+          { awaitText: 'starting the daemon', requireAwait: true, awaitSettleTicks: 1, data: '/defaultprovider deepseek\r', mark: 'asked-during-wait' },
+          { afterPrevTicks: 10, data: '', mark: 'wait-holds-the-row' },
+          { awaitText: RECEIPT, awaitPattern: RECEIPT, requireAwait: true, awaitSettleTicks: 2, data: '', mark: 'receipt-back' },
+        ],
+        readyText: RECEIPT,
+      })
+      const during = run.frame('wait-holds-the-row')
+      const back = run.frame('receipt-back')
+      check('two seconds after the command the wait line holds the hint row, not the receipt', /starting the daemon \(pid \d+\) — waited \d+s/.test(during) && !during.includes(RECEIPT), during.slice(-300))
+      check('when the daemon is up the receipt of the command stands on the hint row and the wait line is gone', run.code === 0 && back.includes(RECEIPT) && !back.includes('starting the daemon'), `code=${run.code} end=${run.capture.endReason} final=${run.frame().slice(-300)} err=${run.text.slice(-300)}`)
+    } finally {
+      stopDaemon(home)
+      await api.close()
+    }
+  }
 } finally {
   removeScratch(SCRATCH)
 }

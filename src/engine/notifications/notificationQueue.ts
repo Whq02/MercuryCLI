@@ -73,6 +73,12 @@ export function promoteNotification(setAppState: SetAppState): void {
   })
 }
 
+function waitsBehind(entry: Notification, incoming: Notification): boolean {
+  if (incoming.invalidates?.includes(entry.key)) return false
+  if (entry.priority !== 'immediate') return true
+  return !standsUntilRemoved(entry) && (incoming.priority !== 'immediate' || standsUntilRemoved(incoming))
+}
+
 export function enqueueNotification(
   setAppState: SetAppState,
   incoming: Notification,
@@ -81,15 +87,7 @@ export function enqueueNotification(
     cancelExpiry()
     setAppState(prev => {
       const displaced = prev.notifications.current
-      const requeued =
-        displaced !== null && displaced.priority !== 'immediate'
-          ? [displaced]
-          : []
-      const queue = [...requeued, ...prev.notifications.queue].filter(
-        entry =>
-          entry.priority !== 'immediate' &&
-          !incoming.invalidates?.includes(entry.key),
-      )
+      const queue = [...(displaced !== null ? [displaced] : []), ...prev.notifications.queue].filter(entry => waitsBehind(entry, incoming))
       return {
         ...prev,
         notifications: { current: incoming, queue },
@@ -133,11 +131,7 @@ export function enqueueNotification(
     if (invalidatesCurrent) cancelExpiry()
     const yields =
       current !== null && !invalidatesCurrent && standsUntilRemoved(current) && !standsUntilRemoved(incoming)
-    const filtered = queue.filter(
-      entry =>
-        entry.priority !== 'immediate' &&
-        !incoming.invalidates?.includes(entry.key),
-    )
+    const filtered = queue.filter(entry => waitsBehind(entry, incoming))
     return {
       ...prev,
       notifications: {
