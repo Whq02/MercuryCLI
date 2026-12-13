@@ -281,6 +281,9 @@ function mergeForeignDispatches(path: string, dispatches: Record<string, Concour
       (diskRec.state === 'failed' && local.state !== 'failed')
     ) {
       dispatches[id] = { ...diskRec }
+    } else if (local.state === 'failed' && local.deliveredAt === undefined && diskRec.state === 'working' && diskRec.deliveredAt !== undefined) {
+      local.deliveredAt = diskRec.deliveredAt
+      local.stateRevision += 1
     }
   }
 }

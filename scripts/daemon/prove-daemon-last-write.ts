@@ -93,6 +93,7 @@ const during = {
 }
 finish.resolve()
 await Promise.race([settled.promise, ended.promise])
+await Promise.race([ended.promise, Bun.sleep(400)])
 const heldReceipt = reached && !state.teardownComplete && existsSync(lock) && receipt() === 'starting'
 release.resolve()
 const answer = await sent
@@ -105,5 +106,5 @@ console.log(`[${handed ? 'PASS' : 'FAIL'}] the successor receives an unlocked ho
 const drained = successor?.lastTurnAt === state.startedAt + 1
 console.log(`[${drained ? 'PASS' : 'FAIL'}] orderly shutdown drains the final output time before handing the home to the successor`)
 const receiptDrained = heldReceipt && answer.ok && successor?.receipt === 'working'
-console.log(`[${receiptDrained ? 'PASS' : 'FAIL'}] the daemon owns its home through the suspended receipt and hands the successor a committed dispatch`)
+console.log(`[${receiptDrained ? 'PASS' : 'FAIL'}] with every runner settled the way out still waits for the suspended receipt, the daemon owning its home, and hands the successor a committed dispatch`)
 process.exit(during.reconcileStopped && held && handed && drained && receiptDrained ? 0 : 1)

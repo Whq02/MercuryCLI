@@ -156,17 +156,58 @@ for (const accepted of [true, false]) {
   await two
   check('the drain includes both commits in confirmation order', order.join(',') === 'first,second' && records[first.clientMessageId]?.state === 'working' && records[second.clientMessageId]?.state === 'failed')
 }
+const close = handle.close
+async function prepared<T>(send: () => Promise<T>): Promise<{ answer: T; attempts: number }> {
+  let attempts = 0
+  handle.close = async function () {
+    if (readdirSync(dir).some(name => name.startsWith('.concourse-dispatches.json.'))) attempts++
+    return close.call(this)
+  }
+  try {
+    const answer = await send()
+    return { answer, attempts }
+  } finally {
+    handle.close = close
+  }
+}
+const ledgerFault = (phase: string, file: string): string => `${phase}@${file}:throw#${phase === 'rename' ? 2 : 1}`
 for (const phase of ['flush-file', 'rename', 'flush-dir']) {
   const req = request()
   const before = deliveries
   ack = async () => {
-    process.env.MERCURY_FAULT_INJECT = `${phase}@concourse-dispatches.json:throw#1`
+    process.env.MERCURY_FAULT_INJECT = ledgerFault(phase, 'concourse-dispatches.json')
     return { accepted: false, reason: 'not taken' }
   }
-  const answer = await dispatch(req)
+  const { answer, attempts } = await prepared(() => dispatch(req))
   delete process.env.MERCURY_FAULT_INJECT
-  check(`a ${phase} failure retries the refusal without repeating delivery`, deliveries === before + 1 && !answer.ok && answer.error === 'not taken' && disk()[req.clientMessageId]?.state === 'failed' && disk()[req.clientMessageId]?.reason === 'not taken')
+  check(`a ${phase} failure of the ledger’s own write${phase === 'rename' ? ', the second rename after the lock’s owner file,' : ''} is met by a second prepared write that records the refusal without repeating delivery`, attempts === 2 && deliveries === before + 1 && !answer.ok && answer.error === 'not taken' && disk()[req.clientMessageId]?.state === 'failed' && disk()[req.clientMessageId]?.reason === 'not taken')
   check('neither discarded nor failed attempts leave prepared dispatches', !readdirSync(dir).some(name => name.startsWith('.concourse-dispatches.json.')))
+}
+{
+  const req = request()
+  const before = deliveries
+  ack = async () => {
+    process.env.MERCURY_FAULT_INJECT = ledgerFault('flush-dir', 'dispatches.json')
+    return { accepted: true }
+  }
+  const { answer, attempts } = await prepared(() => dispatch(req))
+  delete process.env.MERCURY_FAULT_INJECT
+  ack = async () => ({ accepted: true })
+  const again = await dispatch(req)
+  check('a line the runner took whose receipt was renamed into place before its folder flush failed is answered yes after a second write, and is not delivered again', attempts === 2 && answer.ok && answer.state === 'working' && disk()[req.clientMessageId]?.state === 'working' && again.ok && again.replay === 'replayed' && deliveries === before + 1)
+}
+{
+  const req = request()
+  const id = req.clientMessageId
+  const answer = await held(() => dispatch(req), async () => {
+    process.env.MERCURY_FAULT_INJECT = ledgerFault('rename', 'dispatches.json')
+    failWorkingDispatchesForRunner(runnerId, 'lost runner', dir)
+    delete process.env.MERCURY_FAULT_INJECT
+  })
+  await drainDispatchWrites()
+  const kept = disk()[id]
+  const again = await dispatch(req)
+  check('a lost runner whose own ledger write was refused once and lands after the receipt keeps the time the runner took the line, one revision on, so the line sent again is unconfirmed and not refused', answer.ok && kept?.state === 'failed' && kept.reason === 'lost runner' && kept.deliveredAt !== undefined && kept.stateRevision === 4 && !again.ok && again.unconfirmed === true && again.replay === 'replayed')
 }
 {
   const req = request()
