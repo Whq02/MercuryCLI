@@ -38,7 +38,7 @@ const handle = Object.getPrototypeOf(probe) as FileHandle
 await probe.close()
 const sync = handle.sync
 const flushes: string[] = []
-async function hold(at: number, run: () => Promise<void>): Promise<void> {
+async function hold(at: number, run: () => Promise<void>, target: 'workers' | 'delta' = 'workers'): Promise<void> {
   const reached = Promise.withResolvers<void>()
   const release = Promise.withResolvers<void>()
   const first = flushes.length
@@ -46,7 +46,7 @@ async function hold(at: number, run: () => Promise<void>): Promise<void> {
   handle.sync = async function () {
     if ((await this.stat()).isFile()) {
       flushes.push(readdirSync(dir).some(name => name.startsWith('.concourse-delta.json.')) ? 'delta' : 'workers')
-      if (flushes.length === first + 1) {
+      if (flushes.indexOf(target, first) === flushes.length - 1) {
         reached.resolve()
         await release.promise
       }
@@ -88,7 +88,7 @@ await hold(14, async () => {
   store.updateConcourseWorkers(records => { records[short]!.title = 'chosen' })
   controlStamp = stamp()
   check('a control write commits the pending clock with its own change before returning', disk().title === 'chosen' && disk().activity?.lastTurnAt === 14)
-})
+}, 'delta')
 check('a stale flush cannot overwrite the control or its later delta', disk().title === 'chosen' && stamp() === controlStamp)
 await hold(15, async () => {
   markConcourseWorkerActivity(short, { turnActive: true, waitingOnAgents: 1 })
@@ -128,4 +128,11 @@ check('a failed workers flush never advances the record or its delta', disk().ac
 tick(21)
 await store.drainActivityTimes()
 check('the next publication flushes and installs both files', disk().activity?.lastTurnAt === 21 && stamp() > last)
+await hold(22, async () => {
+  store.updateConcourseWorkers(records => {
+    tick(23)
+    records[short]!.title = 'nested'
+  })
+  check('a clock noted inside a control mutation belongs to that same durable write', disk().title === 'nested' && disk().activity?.lastTurnAt === 23)
+}, 'delta')
 check('no prepared file or records lock remains', !readdirSync(dir).some(name => name.endsWith('.tmp') || name.endsWith('.lock')))

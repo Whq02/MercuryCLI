@@ -218,16 +218,17 @@ type TurnTime = { readonly runner: ConcourseWorkerRecordV1; readonly at: number 
 type Times = Map<string, TurnTime>
 const activityWrites = new Map<string, { pending: Times; landed: Promise<void> }>()
 
+function applyTime(rec: ConcourseWorkerRecordV1 | undefined, { runner, at }: TurnTime): boolean {
+  if (!rec || rec.sessionId !== runner.sessionId || rec.spawnedAt !== runner.spawnedAt || rec.pid !== runner.pid || rec.procStart !== runner.procStart) return false
+  if (rec.endedAt !== undefined || rec.parkedAt !== undefined || rec.stoppedAt !== undefined || rec.activity?.state !== 'working') return false
+  if (rec.lastDeliveryAt !== runner.lastDeliveryAt || rec.lastTurnSettledAt !== runner.lastTurnSettledAt || (rec.activity.lastTurnAt !== null && rec.activity.lastTurnAt >= at)) return false
+  rec.activity.lastTurnAt = at
+  return true
+}
+
 function applyTimes(workers: ConcourseWorkerFileV1['workers'], times: Times): boolean {
   let changed = false
-  for (const [short, { runner, at }] of times) {
-    const rec = workers[short]
-    if (!rec || rec.sessionId !== runner.sessionId || rec.spawnedAt !== runner.spawnedAt || rec.pid !== runner.pid || rec.procStart !== runner.procStart) continue
-    if (rec.endedAt !== undefined || rec.parkedAt !== undefined || rec.stoppedAt !== undefined || rec.activity?.state !== 'working') continue
-    if (rec.lastDeliveryAt !== runner.lastDeliveryAt || rec.lastTurnSettledAt !== runner.lastTurnSettledAt || (rec.activity.lastTurnAt !== null && rec.activity.lastTurnAt >= at)) continue
-    rec.activity.lastTurnAt = at
-    changed = true
-  }
+  for (const [short, time] of times) if (applyTime(workers[short], time)) changed = true
   return changed
 }
 
@@ -280,13 +281,18 @@ async function writeActivityTimes(path: string, pending: Times, dir?: string): P
 
 export function noteWorkingTime(runner: ConcourseWorkerRecordV1, at: number, dir?: string): void {
   const path = concourseWorkersPath(dir)
+  const time = { runner, at }
+  if (sessionRecordsInFlight?.path === path) {
+    applyTime(sessionRecordsInFlight.workers[runner.runnerId], time)
+    return
+  }
   let write = activityWrites.get(path)
   if (!write) {
     const pending: Times = new Map()
     write = { pending, landed: Promise.resolve().then(() => writeActivityTimes(path, pending, dir)) }
     activityWrites.set(path, write)
   }
-  write.pending.set(runner.runnerId, { runner, at })
+  write.pending.set(runner.runnerId, time)
 }
 
 export async function drainActivityTimes(): Promise<void> {
