@@ -2,7 +2,7 @@
 import { extractReleaseTar, packReleaseTar } from './releaseTar.mjs'
 import { execFileSync, execSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, chmodSync, readdirSync, statSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, chmodSync, readdirSync, statSync, utimesSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -10,6 +10,7 @@ import { cmdLauncher, installingDoc, parseEnginesNode, posixLauncher, ps1Launche
 import { bundledVendorPacks, checkBundledVendorPacks, checkJsonQueryPack, cliChunksOf, nativeLauncherFor, readCompatFloor, releaseLayoutSection, topAllowlist, unsignedArchiveName } from './payloadContract.mjs'
 import { checkReleaseDocuments, LICENCE_DOCUMENTS } from './releaseDocuments.mjs'
 import { preparedLauncher } from './windowsLauncher.mjs'
+import { expandArchive, POWERSHELLS, startsPowerShell, zipFolder } from './windowsZip.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const fail = (msg) => {
@@ -111,6 +112,11 @@ for (const sibling of ['crew-board.mjs', 'shell-parent-guard.mjs', ...(IS_WIN ? 
 }
 cpSync(join(dist, 'manifest.json'), join(pkgDir, 'manifest.json'))
 cpSync(join(dist, 'vendor'), join(pkgDir, 'vendor'), { recursive: true })
+const EARLIEST_ZIP_DATE = new Date(1980, 0, 1)
+for (const entry of readdirSync(join(pkgDir, 'vendor'), { recursive: true, withFileTypes: true })) {
+  const file = join(entry.parentPath, entry.name)
+  if (entry.isFile() && statSync(file).mtime < EARLIEST_ZIP_DATE) utimesSync(file, EARLIEST_ZIP_DATE, EARLIEST_ZIP_DATE)
+}
 if (!ALLOW_DEGRADED) {
   const query = checkJsonQueryPack(pkgDir)
   if (!query.ok) fail(`the JSON query pack: ${query.findings.join('; ')} — run bun scripts/vendor/fetch-json-query.ts, then rebuild`)
@@ -325,25 +331,13 @@ const outDir = join(ROOT, 'release-out')
 mkdirSync(outDir, { recursive: true })
 const archive = join(outDir, ARCHIVE_NAME)
 rmSync(archive, { force: true })
-const resolvePwshExe = () => {
-  for (const exe of ['pwsh', 'powershell']) {
-    try {
-      execFileSync(exe, ['-NoProfile', '-Command', '$PSVersionTable.PSVersion.Major'], { stdio: 'pipe', timeout: 30_000 })
-      return exe
-    } catch {
-    }
-  }
-  fail('no PowerShell available (pwsh or powershell) — required for zip packaging')
-}
-const runPwsh = (command, envPaths) =>
-  execFileSync(resolvePwshExe(), ['-NoProfile', '-NonInteractive', '-Command', command], {
-    stdio: 'inherit',
-    env: { ...process.env, ...envPaths },
-  })
+const resolvePowerShell = () => POWERSHELLS.find(startsPowerShell) ?? fail('no PowerShell available (pwsh or powershell) — required for zip packaging')
 if (IS_WIN && process.platform !== 'win32') {
   execFileSync('zip', ['-qr', archive, 'mercury'], { cwd: stage, stdio: 'inherit' })
 } else if (IS_WIN) {
-  runPwsh('Compress-Archive -LiteralPath $env:MPKG_SRC -DestinationPath $env:MPKG_DEST -Force', { MPKG_SRC: pkgDir, MPKG_DEST: archive })
+  const powershell = resolvePowerShell()
+  const failed = zipFolder(powershell, pkgDir, archive)
+  if (failed !== null) fail(`${powershell} did not make ${ARCHIVE_NAME}: ${failed}`)
 } else {
   packReleaseTar(archive, stage)
 }
@@ -366,7 +360,9 @@ if (ASSEMBLE_ONLY) {
 
 const smoke = mkdtempSync(join(tmpdir(), 'mercury smoke '))
 if (IS_WIN) {
-  runPwsh('Expand-Archive -LiteralPath $env:MPKG_SRC -DestinationPath $env:MPKG_DEST -Force', { MPKG_SRC: archive, MPKG_DEST: smoke })
+  const powershell = resolvePowerShell()
+  const failed = expandArchive(powershell, archive, smoke)
+  if (failed !== null) fail(`smoke: ${powershell} did not expand ${ARCHIVE_NAME}: ${failed}`)
 } else {
   extractReleaseTar(archive, smoke)
 }
