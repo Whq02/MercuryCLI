@@ -8,6 +8,7 @@ import { MERCURY_DAEMON_PROTO } from '../../src/daemon/control/protocol.ts'
 import { sameCommandFor } from '../../src/daemon/run/restart.ts'
 import { DIST, NODE, ask, type Reply } from '../lib/controlGateDaemon.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
+import { untilAsync } from '../lib/untilAsync.ts'
 
 const { reapDaemonFoldersSync, spawnScratchDaemon } = createRequire(import.meta.url)('../lib/proofScratch.cjs') as {
   reapDaemonFoldersSync: (folders: string[]) => void
@@ -66,6 +67,20 @@ function start(home: string, bornIn: string, words: string[]): Promise<Daemon> {
   return answering(home, undefined)
 }
 
+const alive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+async function stopped(daemon: Daemon): Promise<boolean> {
+  await says(daemon, { op: 'shutdown' })
+  return untilAsync(() => !alive(daemon.pid), 15_000, 100)
+}
+
 const says = (daemon: Daemon, frame: Record<string, unknown>): Promise<Reply> => ask(daemon.controlSock, { proto: MERCURY_DAEMON_PROTO, auth: daemon.key, by: 'operator', ...frame })
 
 function outsideOf(folder: string, daemon: Daemon): { holds: boolean; detail: unknown } {
@@ -99,7 +114,7 @@ try {
   check('the project folder is moved while the daemon runs', renamed === '' && existsSync(moved) && !existsSync(project), renamed)
   const after = await says(first, { op: 'hello' })
   check('and the daemon answers afterwards as the same process', after.ready === true && after.pid === first.pid, after)
-  await says(first, { op: 'shutdown' })
+  check('asked to stop, it is gone within fifteen seconds', await stopped(first), first.pid)
 
   const above = join(scratch, 'two')
   const work = join(above, 'work')
@@ -121,7 +136,7 @@ try {
       gone = String(error)
     }
     check('the folder is removed while the successor runs', gone === '' && !existsSync(work), gone)
-    await says(successor, { op: 'shutdown' })
+    check('asked to stop, the successor is gone within fifteen seconds', await stopped(successor), successor.pid)
   }
 } finally {
   reapDaemonFoldersSync(homes)

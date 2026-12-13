@@ -4,9 +4,11 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realp
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, sep } from 'node:path'
+import { MERCURY_DAEMON_PROTO } from '../../src/daemon/control/protocol.ts'
 import { ask } from '../lib/controlGateDaemon.ts'
 import { startFixtureApi } from '../lib/fixtureApi.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
+import { untilAsync } from '../lib/untilAsync.ts'
 import { driveKept, place } from '../lib/windowDrive.ts'
 
 const { reapDaemonFoldersSync } = createRequire(import.meta.url)('../lib/proofScratch.cjs') as { reapDaemonFoldersSync: (folders: string[]) => void }
@@ -19,6 +21,15 @@ let failures = 0
 function check(label: string, ok: boolean, detail: unknown = ''): void {
   if (!ok) failures++
   console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ` — ${typeof detail === 'string' ? detail : JSON.stringify(detail)} — ${HINT}`}`)
+}
+
+const alive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
 }
 
 type Standing = { pid: number; command: string }
@@ -107,7 +118,8 @@ try {
   check('the folder is moved while the daemon runs on', refused === '' && existsSync(moved) && !existsSync(at.work), refused)
   const after = await ask(kept.controlSock, { op: 'hello' })
   check('and the daemon answers afterwards as the same process', after.ready === true && after.pid === kept.pid, after)
-  await ask(kept.controlSock, { op: 'shutdown', proto: 21, auth: readFileSync(join(at.home, 'daemon', 'control.key'), 'utf8').trim() })
+  await ask(kept.controlSock, { op: 'shutdown', proto: MERCURY_DAEMON_PROTO, auth: readFileSync(join(at.home, 'daemon', 'control.key'), 'utf8').trim() })
+  check('asked to stop, the daemon is gone within fifteen seconds', await untilAsync(() => !alive(kept.pid), 15_000, 100), { daemon: kept.pid })
 } finally {
   await api.close()
   reapDaemonFoldersSync([at.home])
