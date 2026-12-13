@@ -33,8 +33,9 @@ mkdirSync(join(home, 'daemon'), { recursive: true })
 const grid = join(scratch, 'grid.json')
 const cfg = join(scratch, 'vshot.json')
 
-const view = (open: string, title: string, typed: string, mark: string) => [
-  { requireAwait: true, awaitText: 'Type a prompt', awaitSettleTicks: 3, data: open + ENTER },
+const HELP_GONE = '\\A(?![\\s\\S]*custom-commands)'
+const view = (open: string, title: string, typed: string, mark: string, awaitPattern?: string) => [
+  { requireAwait: true, awaitText: 'Type a prompt', awaitPattern, awaitSettleTicks: 3, data: open + ENTER },
   { requireAwait: true, awaitText: title, awaitSettleTicks: 4, data: typed },
   { afterPrevTicks: 8, mark, data: ESC },
   { afterPrevTicks: 3, data: ESC },
@@ -49,9 +50,9 @@ writeFileSync(
       { awaitText: '↑↓', awaitPattern: BOOT_FACE_READY, minTick: 20, awaitSettleTicks: 2, requireAwait: true, data: ENTER },
       { requireAwait: true, awaitText: 'Type a prompt', awaitSettleTicks: 3, data: '/help' + ENTER },
       { requireAwait: true, awaitText: 'custom-commands', awaitStableTicks: 2, mark: 'help-one', data: ESC },
-      { requireAwait: true, awaitText: 'Type a prompt', awaitPattern: '\\A(?![\\s\\S]*custom-commands)', data: '/help', enterAfterMs: 2 },
+      { requireAwait: true, awaitText: 'Type a prompt', awaitPattern: HELP_GONE, data: '/help', enterAfterMs: 2 },
       { requireAwait: true, awaitText: 'custom-commands', awaitStableTicks: 2, mark: 'help-split', data: ESC },
-      ...view('/capabilities', 'capability center', '/elixir' + ENTER, 'capabilities'),
+      ...view('/capabilities', 'capability center', '/elixir' + ENTER, 'capabilities', HELP_GONE),
       ...view('/config', 'Mercury · config', '/them', 'config'),
       ...view('/memory', 'Mercury · memory', '/abc', 'memory'),
       ...view('/model', 'Mercury · model', '/son', 'model'),
