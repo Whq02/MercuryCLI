@@ -96,7 +96,7 @@ writeFileSync(script, STAND_IN)
 writeLlamaServerStandIn(bin, script)
 const pids: number[] = []
 try {
-  console.log('§1 the llama.cpp server Mercury starts for a model on this machine')
+  console.log('§1 the llama.cpp server local setup starts for a model')
   const project = join(scratch, 'one', 'project')
   const models = join(scratch, 'models')
   for (const folder of [project, models]) mkdirSync(folder, { recursive: true })
