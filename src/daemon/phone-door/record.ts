@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
-import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync } from 'node:fs'
+import { chmodSync, closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync } from 'node:fs'
 import { isAbsolute, join, relative, sep } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import { isENOENT } from '../../platform/errors/errors.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { familyHomes, firstProfileHome } from '../../platform/profiles/profiles.js'
@@ -15,6 +16,7 @@ const LOCK = 'host.lock'
 const REVS = 'revs.json'
 export const REVS_RESERVED_AHEAD = 10 * 60_000
 const APP = 'app'
+const COMPARED_AT_ONCE = 64 * 1024
 export const APP_PAGE = 'index.html'
 export const SET_UP_PAGE = 'install.html'
 
@@ -108,10 +110,12 @@ type DoorChange = Partial<Pick<DoorRecord, 'appTakenAt' | 'releases' | 'agreedAt
 
 export function writeDoorRecord({ folder }: HeldDoorLock, change: DoorChange): DoorRecord {
   const { on, ...rest } = change
-  const record: DoorRecord = { on: false, id: randomUUID(), appTakenAt: null, releases: 0, agreedAt: null, port: null, app: null, host: null, ...readDoorRecord(folder), ...rest,
+  const before = readDoorRecord(folder)
+  const record: DoorRecord = { on: false, id: randomUUID(), appTakenAt: null, releases: 0, agreedAt: null, port: null, app: null, host: null, ...before, ...rest,
     ...(on === undefined ? {} : { on: on === true, offRequested: on === 'off-requested' ? true : undefined }),
   }
-  publishAtomicSync(doorRecordPath(folder), `${JSON.stringify(record)}\n`, { mode: 0o600 })
+  const text = JSON.stringify(record)
+  if (before === null || !isDeepStrictEqual(JSON.parse(text), JSON.parse(JSON.stringify(before)))) publishAtomicSync(doorRecordPath(folder), `${text}\n`, { mode: 0o600 })
   return record
 }
 
@@ -170,19 +174,56 @@ function liesIn(inner: string, outer: string): boolean {
 
 type CopyInto = { readonly door: string; readonly taking: string }
 
-function copyFolder(from: string, to: string, into: CopyInto, above: readonly string[], leaveOut?: string): void {
+function entered(from: string, into: CopyInto, above: readonly string[]): readonly string[] {
   const real = realpathSync.native(from)
   if (above.includes(real)) throw new Error(`${from} leads back to ${real}, a folder it lies in`)
   if (liesIn(real, into.taking) || liesIn(into.door, real)) throw new Error(`${from} leads into the folder the phone’s door keeps its own copy of the app in`)
+  return [...above, real]
+}
+
+function copyFolder(from: string, to: string, into: CopyInto, above: readonly string[], leaveOut?: string): void {
+  const inside = entered(from, into, above)
   mkdirSync(to, { mode: 0o700 })
   for (const name of readdirSync(from)) {
     if (name === leaveOut) continue
     const source = join(from, name)
     const at = statSync(source)
-    if (at.isDirectory()) copyFolder(source, join(to, name), into, [...above, real])
+    if (at.isDirectory()) copyFolder(source, join(to, name), into, inside)
     else if (at.isFile()) copyFile(source, join(to, name))
     else throw new Error(`${source} is neither a file nor a folder`)
   }
+}
+
+function sameBytes(one: string, other: string): boolean {
+  const [first, second] = [openSync(one, 'r'), openSync(other, 'r')]
+  try {
+    const [held, beside] = [Buffer.allocUnsafe(COMPARED_AT_ONCE), Buffer.allocUnsafe(COMPARED_AT_ONCE)]
+    for (let at = 0; ; ) {
+      const read = readSync(first, held, 0, COMPARED_AT_ONCE, at)
+      if (read !== readSync(second, beside, 0, COMPARED_AT_ONCE, at)) return false
+      if (read === 0) return true
+      if (!held.subarray(0, read).equals(beside.subarray(0, read))) return false
+      at += read
+    }
+  } finally {
+    closeSync(first)
+    closeSync(second)
+  }
+}
+
+function sameFolder(from: string, copy: string, into: CopyInto, above: readonly string[]): boolean {
+  const inside = entered(from, into, above)
+  if (!lstatSync(copy, { throwIfNoEntry: false })?.isDirectory()) return false
+  const names = readdirSync(from).sort()
+  if (!isDeepStrictEqual(names, readdirSync(copy).sort())) return false
+  return names.every(name => {
+    const source = join(from, name)
+    const at = statSync(source)
+    const kept = lstatSync(join(copy, name))
+    if (at.isDirectory()) return sameFolder(source, join(copy, name), into, inside)
+    if (!at.isFile()) throw new Error(`${source} is neither a file nor a folder`)
+    return kept.isFile() && kept.size === at.size && sameBytes(source, join(copy, name))
+  })
 }
 
 function unlockCopy(path: string): void {
@@ -202,20 +243,23 @@ function removeCopy(dir: string): void {
 
 const POINT_AT_THE_BUILT_FILES = "point phone.app at the folder of the phone app's built files."
 
-export function takeApp(folder: string, from: string): string | null {
+export type AppTake = { readonly unfit: string } | { readonly taken: boolean }
+
+export function takeApp(folder: string, from: string): AppTake {
   const missing = missingPage(from)
-  if (missing) return `${from} holds no ${missing}: ${POINT_AT_THE_BUILT_FILES}`
+  if (missing) return { unfit: `${from} holds no ${missing}: ${POINT_AT_THE_BUILT_FILES}` }
   mkdirSync(folder, { recursive: true, mode: 0o700 })
   const door = realpathSync.native(folder)
   const source = realpathSync.native(from)
   const served = servedAppIn(door)
   const taking = `${served}.taking`
   const leaving = `${served}.leaving`
-  if (liesIn(source, taking) || liesIn(source, leaving)) return `${from} is a copy the phone’s door removes before it takes the app: ${POINT_AT_THE_BUILT_FILES}`
-  if (liesIn(door, source)) return `${from} holds the folder the phone’s door keeps its own copy of the app in: ${POINT_AT_THE_BUILT_FILES}`
+  if (liesIn(source, taking) || liesIn(source, leaving)) return { unfit: `${from} is a copy the phone’s door removes before it takes the app: ${POINT_AT_THE_BUILT_FILES}` }
+  if (liesIn(door, source)) return { unfit: `${from} holds the folder the phone’s door keeps its own copy of the app in: ${POINT_AT_THE_BUILT_FILES}` }
   recoverApp(folder)
   removeCopy(taking)
   removeCopy(leaving)
+  if (sameFolder(from, served, { door, taking }, [])) return { taken: false }
   try {
     copyFolder(from, taking, { door, taking }, [], APP_PAGE)
     copyFile(join(from, APP_PAGE), join(taking, APP_PAGE))
@@ -237,5 +281,5 @@ export function takeApp(folder: string, from: string): string | null {
   } catch (error) {
     passedOver(error)
   }
-  return null
+  return { taken: true }
 }

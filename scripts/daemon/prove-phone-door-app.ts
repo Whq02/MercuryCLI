@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { noteProofSkip } from '../lib/captureDriver.ts'
@@ -14,7 +14,7 @@ for (const name of Object.keys(process.env)) if (name.startsWith('MERCURY_')) de
 process.env.HOME = scratch
 process.env.MERCURY_CONFIG_DIR = scratch
 
-const { APP_PAGE, SET_UP_PAGE, recoverApp, servedAppIn, takeApp } = await import('../../src/daemon/phone-door/record.ts')
+const { APP_PAGE, SET_UP_PAGE, doorRecordPath, recoverApp, servedAppIn, takeApp, underFamilyDoorLock, writeDoorRecord } = await import('../../src/daemon/phone-door/record.ts')
 
 let failures = 0
 const check = (label: string, ok: boolean, detail = ''): void => {
@@ -70,8 +70,8 @@ const delivered = (name: string, mark: string, also: Record<string, string> = {}
 
 const taken = (folder: string, from: string): string => {
   try {
-    const unfit = takeApp(folder, from)
-    return unfit === null ? 'taken' : `unfit: ${unfit}`
+    const took = takeApp(folder, from)
+    return 'unfit' in took ? `unfit: ${took.unfit}` : took.taken ? 'taken' : 'kept'
   } catch (error) {
     return `thrown: ${(error as NodeJS.ErrnoException).code ?? ''} ${(error as Error).message}`
   }
@@ -173,6 +173,44 @@ try {
     'a link that leads to a folder beside the delivery is taken as the folder it leads to, in a folder of the copy’s own',
     fromALinkOut === 'taken' && readFileSync(join(ownServed, APP_PAGE), 'utf8') === 'page nine' && lstatSync(join(ownServed, 'assets', 'shared')).isDirectory() && readFileSync(join(ownServed, 'assets', 'shared', 'mark.svg'), 'utf8') === 'a mark kept beside the delivery',
     `${fromALinkOut} ${textsOf(ownServed)}`,
+  )
+
+  console.log('§6 a take from a delivery that has not changed, and a record that has not changed')
+  const again = join(scratch, 'again-door')
+  const againServed = servedAppIn(again)
+  const steady = built(join(scratch, 'steady'), 'ten')
+  const placed = (root: string): string => JSON.stringify(entriesOf(root).map(entry => [entry.path, String(lstatSync(join(root, entry.path), { bigint: true }).ino)]))
+  const firstOfThem = taken(again, steady)
+  const placedFirst = placed(againServed)
+  const secondOfThem = taken(again, steady)
+  check('the second take from an unchanged delivery copies nothing: the served copy is the same folders and files, not ones made again', firstOfThem === 'taken' && secondOfThem === 'kept' && placed(againServed) === placedFirst && JSON.stringify(leftovers(again)) === '[]', `${firstOfThem} ${secondOfThem} ${placed(againServed)} was ${placedFirst}`)
+  const script = join(steady, 'assets', 'deep', 'chunk.js')
+  const { atime, mtime } = statSync(script)
+  writeFileSync(script, 'chunk TEN')
+  utimesSync(script, atime, mtime)
+  const afterOneByte = taken(again, steady)
+  check('a file of the delivery changed in place, to the same length and under the same times, is taken', afterOneByte === 'taken' && readFileSync(join(againServed, 'assets', 'deep', 'chunk.js'), 'utf8') === 'chunk TEN' && textsOf(againServed) === textsOf(steady), `${afterOneByte} ${textsOf(againServed)}`)
+  writeFileSync(join(steady, 'assets', 'added.js'), 'a file added')
+  const afterAFileMore = taken(again, steady)
+  removeScratch(join(steady, 'assets', 'app.js'))
+  const afterAFileLess = taken(again, steady)
+  check('a file added to the delivery, and one removed from it, are each taken', afterAFileMore === 'taken' && afterAFileLess === 'taken' && textsOf(againServed) === textsOf(steady) && taken(again, steady) === 'kept', `${afterAFileMore} ${afterAFileLess} ${textsOf(againServed)}`)
+  writeFileSync(join(againServed, SET_UP_PAGE), 'set up, changed in the copy')
+  const afterTheCopyChanged = taken(again, steady)
+  check('a served copy that no longer equals the delivery is replaced by it', afterTheCopyChanged === 'taken' && textsOf(againServed) === textsOf(steady), `${afterTheCopyChanged} ${textsOf(againServed)}`)
+  mkdirSync(`${againServed}.taking`)
+  const withAHalfCopyLeft = taken(again, steady)
+  check('a half copy an interrupted take left is still removed when nothing is copied', withAHalfCopyLeft === 'kept' && JSON.stringify(leftovers(again)) === '[]', `${withAHalfCopyLeft} ${JSON.stringify(leftovers(again))}`)
+  const recordOf = (): string => String(lstatSync(doorRecordPath(again), { bigint: true }).ino)
+  await underFamilyDoorLock(again, held => writeDoorRecord(held, { app: steady, port: 4126, on: true }))
+  const recordFirst = recordOf()
+  const same = await underFamilyDoorLock(again, held => writeDoorRecord(held, { app: steady, port: 4126, on: true }))
+  const recordSame = recordOf()
+  const changed = await underFamilyDoorLock(again, held => writeDoorRecord(held, { port: 4127 }))
+  check(
+    'the door’s record is not written again when no field of it changes, is returned as it stands, and is written when one does',
+    recordSame === recordFirst && same?.done.port === 4126 && same.done.on === true && changed?.done.port === 4127 && recordOf() !== recordFirst && (JSON.parse(readFileSync(doorRecordPath(again), 'utf8')) as { port: number }).port === 4127,
+    JSON.stringify({ recordFirst, recordSame, recordNow: recordOf(), same, changed }),
   )
 } finally {
   unlock(scratch)
