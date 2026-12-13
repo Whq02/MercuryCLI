@@ -107,7 +107,7 @@ export function archiveSession({ noteControl, refresh, snapshotRef }: RouteContr
       }
       const { daemonControlRpc } = await import('../../../daemon/control/controlSocket.js')
       const reply = await daemonControlRpc(
-        { op: 'sessionControl', action: 'park', sessionId, by: 'operator' },
+        { op: 'sessionControl', action: 'park', sessionId, by: 'operator', reason: 'archived' },
         { timeoutMs: 15_000 },
       )
       const parkApplied = reply.ok === true && reply.outcome !== 'refused'

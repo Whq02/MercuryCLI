@@ -460,6 +460,7 @@ export const SESSION_VERBS = {
   setTitle: { daemon: { op: 'sessionControl', action: 'set-title', caller: 'operator-or-own-runner' } },
   focus: { daemon: { op: 'sessionControl', action: 'focus', caller: 'operator' } },
   blur: { daemon: { op: 'sessionControl', action: 'blur', caller: 'operator' } },
+  archiveIdle: { daemon: { op: 'sessionControl', action: 'archive-idle', caller: 'operator' } },
   park: { daemon: { op: 'sessionControl', action: 'park', caller: 'operator' } },
   parkAll: { daemon: { op: 'sessionControl', action: 'park-all', caller: 'operator' } },
   windowLeaves: { daemon: { op: 'sessionControl', action: 'window-leaves', caller: 'operator' } },

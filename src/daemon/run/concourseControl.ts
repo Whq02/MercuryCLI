@@ -2,6 +2,8 @@ import { logForDebugging } from '../../platform/logs/debugLog.js'
 import type { makeConcourseDispatchHandler } from '../concourse-workers/concourseDispatch.js'
 import { readConcourseControlOps, recordConcourseControlOpRidingOut, buildConcoursePromptRow, heldGitLaunchesFor, replayGitBlockedDispatches, denyProceedLaunchesFor, replayDenyProceedDispatches } from '../concourse-workers/concourseDispatch.js'
 import { pauseConcourseWorker, readSessionWorkers, resumeConcourseWorker, attachYieldConcourseSession, blurConcourseSession, detachRespawnConcourseSession, focusConcourseSession, grantConcourseWorkflows, isNewbornRecord, parkAllConcourseSessions, parkConcourseSession, retireConcourseSession, revokeConcourseWorkflows, turnInFlightOf, workerPidAlive, stopConcourseSession, reviveConcourseWorker, setConcourseSessionTitle } from '../concourse-workers/concourseWorkers.js'
+import { archiveIdleSession } from '../concourse-workers/archive.js'
+import { ARCHIVE_REASON } from '../concourse-workers/record.js'
 import { parkReply, parkingThisRunner } from '../concourse-workers/park.js'
 import type { ControlServerDeps } from '../control/controlServer.js'
 import { isProcessAlive } from '../control/ownerWatch.js'
@@ -39,7 +41,6 @@ function dropSelfWakesAtFlip(sessionId: string, by: string, why: SaturnSelfWakeD
 export function makeConcourseControl(state: DaemonRunState, { concourseDispatchHandler, requestShutdown }: ConcourseControlNeeds): ConcourseControlDoor {
   return async ({ action, sessionId, by, reason, hard, turnId, requestId, allow, answer, model, words, replacedDefault, effort, mode, kitEdit, mcpAction, mcpServer, scheduleEdit, spawnSwitch, terminalApplication, clientOpId, mintedAtMs, title, titleSource, agentId, note, clientMessageId, paused, companion, boardPost }) => {
     const roster = state.roster
-    void reason
     if (clientOpId !== undefined) {
       const prior = readConcourseControlOps()[clientOpId]
       if (prior && prior.action === action && prior.sessionId === sessionId)
@@ -132,13 +133,15 @@ export function makeConcourseControl(state: DaemonRunState, { concourseDispatchH
       r => r.sessionId === sessionId && r.endedAt === undefined,
     )
     if (!rec) return settle({ outcome: 'refused' as const, detail: 'unknown-session: no live worker record owns this session' })
+    if (action === SESSION_VERBS.archiveIdle.daemon.action) return settle(await archiveIdleSession(rec, by, roster))
     if (action === SESSION_VERBS.park.daemon.action) {
+      const options = reason === ARCHIVE_REASON ? { reason } : undefined
       if (!parkingThisRunner(rec) && roster && rec.pid !== undefined && !isNewbornRecord(rec) && !turnInFlightOf(rec) && workerPidAlive(rec) && rec.attachedAt === undefined) {
-        const retired = await retireConcourseSession(sessionId, by, roster)
+        const retired = await retireConcourseSession(sessionId, by, roster, undefined, options)
         if (retired.outcome === 'parked') return { outcome: 'applied' as const, detail: `parked ${retired.runnerId}` }
         return retired.fenced ? parkReply(rec.runnerId, undefined, 0) : { outcome: 'refused' as const, detail: `${retired.runnerId ?? rec.runnerId}: ${retired.reason}` }
       }
-      const out = parkConcourseSession(sessionId, by, roster ?? undefined)
+      const out = parkConcourseSession(sessionId, by, roster ?? undefined, undefined, options)
       if (out.outcome === 'refused') return { outcome: 'refused' as const, detail: out.detail ?? out.reason }
       if (out.outcome === 'noop' && out.reason === 'already-parked') return { outcome: 'noop' as const, detail: out.reason }
       if (out.outcome === 'draining') return { outcome: 'draining' as const, detail: `${out.runnerId} finishes its turn, then parks` }

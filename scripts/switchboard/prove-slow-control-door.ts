@@ -98,7 +98,7 @@ const pending = () => {
 })().catch(error => log({ verb: 'error', error: String(error && error.stack) }))
 `
 
-const RUNNER_ACTIONS = ['answer-permission', 'set-permission-mode', 'grant-workflows', 'revoke-workflows', 'set-spawn-switch', 'send-now', 'board-post', 'set-model', 'set-effort', 'set-kit', 'set-schedule', 'set-title', 'focus', 'blur', 'pause', 'resume', 'attach', 'detach', 'park', 'park-all', 'stop', 'interrupt', 'stop-agent', 'resume-agent', 'withdraw-send', 'background-shell', 'pause-gate', 'screen-companion', 'mcp-action']
+const RUNNER_ACTIONS = ['answer-permission', 'set-permission-mode', 'grant-workflows', 'revoke-workflows', 'set-spawn-switch', 'send-now', 'board-post', 'set-model', 'set-effort', 'set-kit', 'set-schedule', 'set-title', 'focus', 'blur', 'pause', 'resume', 'attach', 'detach', 'archive-idle', 'park', 'park-all', 'stop', 'interrupt', 'stop-agent', 'resume-agent', 'withdraw-send', 'background-shell', 'pause-gate', 'screen-companion', 'mcp-action']
 const RUNNER_OPS = ['dispatch', 'reply', 'kill', 'reconfigure', 'sessionAdmit', 'concourseWithdraw', 'concourseWarm', 'sessionDispatch', 'sessionFileRestore', 'sessionRewind', 'sessionRelease', 'restart-when-idle', 'processSweep', 'screen-presence', 'shutdown']
 const RUNNER_OWN = ['set-model', 'set-kit', 'set-title']
 const RUNNER_PROBE = `

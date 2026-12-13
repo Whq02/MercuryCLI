@@ -1,6 +1,6 @@
+import { createHash } from 'node:crypto'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { chatIdOf, chatNameOf, type Door } from '../seam.ts'
-import { createHash } from 'node:crypto'
 import type { pairPhones } from './pairing.ts'
 import { type Notice, subscription, webPush } from './webPush.ts'
 

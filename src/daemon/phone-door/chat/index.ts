@@ -1,6 +1,7 @@
 import { join } from 'node:path'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import type { DoorPart } from '../seam.js'
+import { archiveChat } from './archive.js'
 import { createActs } from './acts.js'
 import { LOG_VERSION } from './entries.js'
 import { openLines } from './lines.js'
@@ -19,6 +20,7 @@ export const chatPart: DoorPart = door => {
   door.hear('withdraw', (from, frame) => void acts.withdraw(from, frame).catch(passedOver))
   door.hear('interrupt', (from, frame) => void acts.interrupt(from, frame).catch(passedOver))
   door.hear('answer', (from, frame) => void acts.answer(from, frame).catch(passedOver))
+  door.hear('archive', (from, frame) => void archiveChat(door, from, frame).catch(passedOver))
   door.hear('set_model', (from, frame) => void acts.setModel(from, frame).catch(passedOver))
   door.onAsksRead(watches.asks)
   door.onChatLeft(watches.left)

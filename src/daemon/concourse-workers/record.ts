@@ -13,6 +13,8 @@ export function stampModelChoice(rec: ConcourseWorkerRecordV1, modelKey: string,
   else rec.modelSignOuts = signOuts
 }
 
+export const ARCHIVE_REASON = 'archived'
+
 export interface ConcourseWorkerRecordV1 {
   schema: 1
   runnerId: string

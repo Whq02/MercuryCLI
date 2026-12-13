@@ -20,7 +20,7 @@ import { publishAtomicSync } from '../../platform/substrate/fileStore.js'
 import { headBriefLabel } from '../../screen/concourse-model/olderChats.js'
 import { sessionTitleOf } from '../../screen/concourse-model/sessionNaming.js'
 import { workerTranscriptPath } from '../../screen/concourse-model/workerTranscript.js'
-import type { ConcourseWorkerRecordV1 } from '../concourse-workers/record.js'
+import { ARCHIVE_REASON, type ConcourseWorkerRecordV1 } from '../concourse-workers/record.js'
 import { concourseWorkersPath, readSessionWorkers, updateConcourseWorkers } from '../concourse-workers/store.js'
 import { ensureDirInDaemonHome } from '../control/daemonHome.js'
 import { REVS_RESERVED_AHEAD, type Revs } from './record.ts'
@@ -118,7 +118,7 @@ function faced(listed: readonly ConcourseWorkerRecordV1[], keptOf: (record: Conc
 
 function listedOf(workers: Record<string, ConcourseWorkerRecordV1>): ConcourseWorkerRecordV1[] {
   return Object.values(workers)
-    .filter(record => record.endedAt === undefined)
+    .filter(record => record.endedAt === undefined && !(record.parkedAt !== undefined && record.parkReason === ARCHIVE_REASON))
     .sort((one, other) => one.spawnedAt - other.spawnedAt || one.sessionId.localeCompare(other.sessionId))
 }
 
