@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { noteProofSkip } from '../lib/captureDriver.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 
-const HINT = 'the family’s folder keeps its own copy of the phone app (src/daemon/phone-door/record.ts takeApp): every folder of the copy is the owner’s to write and every file the owner’s to read and write whatever the modes of the folder it was copied from, a copy an earlier Mercury left read-only is unlocked before it is removed, the folder copied from is never changed, a copy that fails throws what failed and leaves the app that was served, and a folder that is one of the copies the door removes, that holds the door’s folder, or that leads through a link into it or back to itself is refused before anything of it is removed or copied into itself'
+const HINT = 'the family’s folder keeps its own copy of the phone app (src/daemon/phone-door/record.ts takeApp): every folder of the copy is the owner’s to write and every file the owner’s to read and write whatever the modes of the folder it was copied from, a copy an earlier Mercury left read-only has its top folder unlocked before a move and its whole tree unlocked before removal, the folder copied from is never changed, a copy that fails throws what failed and leaves the app that was served, and a folder that is one of the copies the door removes, that holds the door’s folder, or that leads through a link into it or back to itself is refused before anything of it is removed or copied into itself'
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'phone-door-app-')))
 for (const name of Object.keys(process.env)) if (name.startsWith('MERCURY_')) delete process.env[name]
@@ -120,6 +120,26 @@ try {
   check('the read-only copies left half taken and on their way out are gone', JSON.stringify(leftovers(stale)) === '[]', JSON.stringify(leftovers(stale)))
   const fifthTake = taken(stale, delivered('fifth', 'five'))
   check('and the next delivery replaces that one', fifthTake === 'taken' && readFileSync(join(servedAppIn(stale), APP_PAGE), 'utf8') === 'page five' && JSON.stringify(leftovers(stale)) === '[]', `${fifthTake} ${JSON.stringify(leftovers(stale))}`)
+
+  for (const stage of ['leaving', 'taking']) {
+    const interrupted = join(scratch, `interrupted-${stage}`)
+    const copy = servedAppIn(interrupted)
+    const prior = built(`${copy}.${stage}`, 'four')
+    lock(prior)
+    const before = entriesOf(prior)
+    const restored = taken(interrupted, fourth)
+    const after = existsSync(copy) ? entriesOf(copy) : []
+    check(
+      `recovering the read-only copy left ${stage} makes just its top folder writable, without copying the delivery again`,
+      restored === 'kept' && !existsSync(prior) && (!modesBind || after[0]?.mode === 0o700) && JSON.stringify(after.slice(1)) === JSON.stringify(before.slice(1)),
+      `${restored} ${modesOf(copy)}`,
+    )
+  }
+  const beside = join(scratch, 'beside-door')
+  mkdirSync(beside)
+  symlinkSync(first, servedAppIn(beside), 'junction')
+  const movedLink = taken(beside, fourth)
+  check('moving a link aside does not unlock the delivery it names', movedLink === 'taken' && JSON.stringify(entriesOf(first)) === firstBefore && textsOf(servedAppIn(beside)) === textsOf(fourth), `${movedLink} ${modesOf(first)}`)
 
   console.log('§4 a delivery that cannot be read through throws what failed, and the app that was served stays')
   if (modesBind) {

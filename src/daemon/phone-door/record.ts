@@ -151,12 +151,18 @@ function missingPage(dir: string): string | undefined {
   return [APP_PAGE, SET_UP_PAGE].find(name => !statSync(join(dir, name), { throwIfNoEntry: false })?.isFile())
 }
 
+function moveCopy(from: string, to: string): void {
+  const at = lstatSync(from)
+  if (at.isDirectory() && (at.mode & 0o200) === 0) chmodSync(from, 0o700)
+  renameSync(from, to)
+}
+
 export function recoverApp(folder: string): boolean {
   const served = servedAppIn(folder)
   if (existsSync(served)) return !missingPage(served)
   for (const candidate of [`${served}.leaving`, `${served}.taking`]) {
     if (missingPage(candidate)) continue
-    renameSync(candidate, served)
+    moveCopy(candidate, served)
     return true
   }
   return false
@@ -265,11 +271,11 @@ export function takeApp(folder: string, from: string): AppTake {
     copyFile(join(from, APP_PAGE), join(taking, APP_PAGE))
     const lost = missingPage(taking)
     if (lost) throw new Error(`${lost} disappeared during the copy`)
-    if (existsSync(served)) renameSync(served, leaving)
-    renameSync(taking, served)
+    if (existsSync(served)) moveCopy(served, leaving)
+    moveCopy(taking, served)
   } catch (error) {
     try {
-      if (!existsSync(served) && existsSync(leaving)) renameSync(leaving, served)
+      if (!existsSync(served) && existsSync(leaving)) moveCopy(leaving, served)
       removeCopy(taking)
     } catch (untidied) {
       passedOver(untidied)
