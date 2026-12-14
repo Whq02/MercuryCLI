@@ -224,7 +224,7 @@ function MercuryFrameImpl({ model, routeSurface = false }: Props): React.ReactNo
     () => {
       if (!verifyEvidenceEnabled()) return null
       const s = verificationSummary(cwd, { skipDigest: true })
-      if (s.state === 'stale' || s.state === 'failed') return s.state
+      if (s.state === 'stale' || s.state === 'failed' || s.state === 'partial') return s.state
       return treeScanStatus(cwd).state === 'unmeasured' ? 'unmeasured' : null
     },
     () => null,

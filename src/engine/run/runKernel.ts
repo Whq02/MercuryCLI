@@ -1,4 +1,5 @@
 
+import type { VerificationState } from '../../platform/verification/checkCoverage.js'
 import type { ToolEffectOutcome } from '../../tools/kit/tool.js'
 import type { OwnerKey } from '../run-owner/ownerKey.js'
 import {
@@ -88,7 +89,7 @@ export type RunEvent =
   | {
       type: 'evidence'
       at: number
-      state: 'verified' | 'stale' | 'failed' | 'unverified'
+      state: VerificationState
       detail: string
     }
   | { type: 'continuation'; at: number; reason: string }
@@ -141,7 +142,7 @@ export interface RunSnapshot {
   recentEffects: RunToolEffectRecord[]
   pendingTools: Array<{ toolName: string; toolUseId: string | undefined; at: number }>
   unresolvedBadEffects: number
-  verification: { state: 'verified' | 'stale' | 'failed' | 'unverified'; detail: string }
+  verification: { state: VerificationState; detail: string }
   contextEpoch: number
   lastContextTransition: { kind: string; reason: string; at: number } | null
   ideFeedback: { state: IdeFeedbackState; detail: string; at: number | null }

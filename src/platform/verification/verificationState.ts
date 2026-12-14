@@ -19,6 +19,7 @@ import { processMainOwner } from '../../engine/run-owner/resolveOwner.js'
 import { flagEnabled, flagEnv } from '../substrate/flagRegistry.js'
 import { isReadOnlyDiagnostic } from '../logs/diagnosticReadOnly.js'
 import { loadDeclaredGates, matchDeclaredGate } from './projectGates.js'
+import { isTestCoverage, reconcileChecks, resolutionNote, selectionNote, type CheckObservation, type VerificationState } from './checkCoverage.js'
 import { scanCeiling } from './scanCeiling.js'
 import { tryParseShellCommand } from '../shell/bash/shellQuote.js'
 import { passedOver } from '../errors/passedOver.js'
@@ -57,14 +58,35 @@ export interface EvidenceRecord {
   inherited?: true
 }
 
-type VerificationStateWord = 'verified' | 'stale' | 'failed' | 'unverified'
+type ReceiptState = Exclude<VerificationState, 'partial'>
 
-interface VerificationSnapshot {
-  state: VerificationStateWord
+interface EvidenceReceipt {
+  state: ReceiptState
   detail: string
   lastEvidence: EvidenceRecord | null
   mutationsSinceEvidence: number
-  lastMutationAt: number | null
+}
+
+interface LatestCheck {
+  command: string
+  outcome: CheckObservation['outcome']
+  at: number
+  resolved: number
+  selection?: string
+  tool?: { dir: string; tree: string | null; seq: number }
+}
+
+interface CheckProgress {
+  latest: LatestCheck
+  outstanding: CheckObservation[]
+}
+
+export interface VerificationSnapshot {
+  state: VerificationState
+  detail: string
+  receipt: EvidenceReceipt
+  latest: LatestCheck | null
+  outstanding: readonly CheckObservation[]
 }
 
 const EVIDENCE_SCHEMA = 1
@@ -77,6 +99,7 @@ interface OwnerVerificationState {
   mutationSeq: number
   lastMutationAt: number | null
   sessionRecords: EvidenceRecord[]
+  progress?: CheckProgress
   persistedLoaded: boolean
   unreadChanges: Map<string, UnreadChange>
   pendingUnknownMutation: boolean
@@ -686,9 +709,20 @@ function loadPersisted(cwd: string, state: OwnerVerificationState): void {
     } catch {
       raw = readFileSync(workspaceEvidencePath(cwd), 'utf8')
     }
-    const parsed = JSON.parse(raw) as { schema?: number; records?: EvidenceRecord[] }
-    if (parsed.schema === EVIDENCE_SCHEMA && Array.isArray(parsed.records)) {
-      state.sessionRecords = parsed.records.slice(-MAX_RECORDS).map(r => ({ ...r, seq: 0, inherited: true as const }))
+    const parsed = JSON.parse(raw) as { schema?: number; records?: EvidenceRecord[]; progress?: CheckProgress }
+    if (parsed.schema !== EVIDENCE_SCHEMA || !Array.isArray(parsed.records)) return
+    const saved = parsed.progress
+    if (saved && typeof saved.latest?.command === 'string' && Array.isArray(saved.outstanding) &&
+        saved.outstanding.every(row => typeof row?.check?.command === 'string' && (row.check.tests === undefined || isTestCoverage(row.check.tests)))) {
+      state.progress = saved
+      if (saved.latest.tool) saved.latest.tool.seq = 0
+    }
+    const restored = state.progress !== undefined
+    for (const row of parsed.records.slice(-MAX_RECORDS)) {
+      if (typeof row?.command !== 'string' || typeof row.ok !== 'boolean') continue
+      const record = { ...row, seq: 0, inherited: true as const }
+      state.sessionRecords.push(record)
+      if (!restored) observeCheck(state, shellCheck(cwd, record), () => summarizeReceipt(cwd, state, true).state === 'verified')
     }
   } catch (error) {
     passedOver(error)
@@ -698,7 +732,7 @@ function loadPersisted(cwd: string, state: OwnerVerificationState): void {
 function persist(cwd: string, state: OwnerVerificationState): void {
   try {
     const records = state.sessionRecords.slice(-MAX_RECORDS).map(({ inherited: _inherited, ...r }) => r)
-    const payload = JSON.stringify({ schema: EVIDENCE_SCHEMA, records }, null, 2)
+    const payload = JSON.stringify({ schema: EVIDENCE_SCHEMA, records, progress: state.progress }, null, 2)
     durableAtomicPublishSync(evidencePath(cwd), payload)
     if (workspaceEvidenceOptIn()) {
       durableAtomicPublishSync(workspaceEvidencePath(cwd), payload)
@@ -1251,7 +1285,43 @@ function verifyExitPropagates(
   return true
 }
 
-type EvidenceRecordedSubscriber = (owner: OwnerKey, record: EvidenceRecord, cwd: string) => void
+function shellCheck(cwd: string, record: EvidenceRecord) {
+  const kind = record.scope === 'test' || record.scope === 'suite' ? 'test' : record.scope === 'build' ? 'build' : 'verify'
+  const gate = record.gateId !== undefined && record.minRuns !== undefined && record.minRuns > 1
+    ? { id: record.gateId, minRuns: record.minRuns } : undefined
+  return {
+    kind, outcome: record.ok ? 'ok' : 'failed', at: record.ranAt,
+    check: {
+      dir: cwd, tree: record.treeDigest, scope: record.scope, command: record.command,
+      ...(record.scope === 'read-back' ? {} : { tool: 'Bash' }),
+      ...(record.startedAt !== undefined ? { startedAt: record.startedAt } : {}), ...(gate ? { gate } : {}),
+    },
+  } as const
+}
+
+function observeCheck(state: OwnerVerificationState, step: CheckObservation, current: () => boolean, tool?: LatestCheck['tool']): void {
+  const { kind, at, outcome, check } = step
+  if (!check?.command || outcome === 'info') return
+  const { outstanding, resolved } = reconcileChecks(state.progress?.outstanding ?? [], { kind, at, outcome, check }, current)
+  const selection = selectionNote(check) ?? (check.scope === 'combined' || check.scope?.startsWith('fold:') ? 'combined checks only' : undefined)
+  state.progress = {
+    outstanding,
+    latest: { command: check.command, outcome, at, resolved, ...(selection ? { selection } : {}), ...(tool ? { tool } : {}) },
+  }
+}
+
+export function recordToolCheck(cwd: string, owner: OwnerKey, step: CheckObservation): void {
+  if (!verifyEvidenceEnabled() || !step.check?.command || step.outcome === 'info') return
+  const state = ownerStates.get(owner)
+  loadPersisted(cwd, state)
+  const { dir, tree, startedAt } = step.check
+  const current = state.lastMutationAt === null || (startedAt ?? step.at) >= state.lastMutationAt
+  observeCheck(state, step, () => current, { dir, tree, seq: current ? state.mutationSeq : state.mutationSeq - 1 })
+  persist(cwd, state)
+  notify()
+}
+
+type EvidenceRecordedSubscriber = (owner: OwnerKey, record: EvidenceRecord, cwd: string, step: ReturnType<typeof shellCheck>) => void
 const evidenceSubscribers = new Set<EvidenceRecordedSubscriber>()
 
 export function subscribeEvidenceRecorded(cb: EvidenceRecordedSubscriber): () => void {
@@ -1296,10 +1366,12 @@ function recordEvidence(
   if (state.sessionRecords.length > MAX_RECORDS) {
     state.sessionRecords = state.sessionRecords.slice(-MAX_RECORDS)
   }
+  const step = shellCheck(cwd, record)
+  observeCheck(state, step, () => summarizeReceipt(cwd, state).state === 'verified')
   persist(cwd, state)
   for (const cb of evidenceSubscribers) {
     try {
-      cb(resolvedOwner, record, cwd)
+      cb(resolvedOwner, record, cwd, step)
     } catch (error) {
       passedOver(error)
     }
@@ -1340,54 +1412,58 @@ export function evidenceRecordsFor(owner?: OwnerKey): readonly EvidenceRecord[] 
   return state ? state.sessionRecords.filter(r => r.inherited !== true) : []
 }
 
-export function verificationSummary(
-  cwd: string,
-  opts?: { skipDigest?: boolean; owner?: OwnerKey },
-): VerificationSnapshot {
-  const snapshot = summarize(cwd, opts)
-  const notes = [treeScanNote(cwd), verifyPatternNote()].filter((n): n is string => n !== null)
-  return notes.length === 0 ? snapshot : { ...snapshot, detail: `${snapshot.detail} · ${notes.join(' · ')}` }
+function commandLabel(command: string): string {
+  const text = command.replace(/\s+/g, ' ').trim()
+  return text.length > 120 ? `${text.slice(0, 119)}…` : text
 }
 
-function summarize(
+export function verificationSummary(
   cwd: string,
   opts?: { skipDigest?: boolean; owner?: OwnerKey },
 ): VerificationSnapshot {
   const state = ownerStates.get(effectiveOwner(opts?.owner))
   loadPersisted(cwd, state)
+  const receipt = summarizeReceipt(cwd, state, opts?.skipDigest)
+  const latest = state.progress?.latest ?? null
+  const outstanding = state.progress?.outstanding ?? []
+  let status: VerificationState = receipt.state
+  const notes: string[] = []
+  if (latest?.tool) {
+    const { tree, dir, seq } = latest.tool
+    const current = !opts?.skipDigest && tree !== null && dir === cwd ? computeWorkingTreeDigest(cwd, { fresh: true }) : null
+    const stale = seq !== state.mutationSeq || (current !== null && current !== tree)
+    status = latest.outcome === 'failed' ? 'failed' : latest.outcome === 'indeterminate' ? 'partial' : stale ? 'stale' : 'verified'
+    notes.push(`latest: ${commandLabel(latest.command)} ${latest.outcome === 'ok' ? 'passed' : latest.outcome} (${ageLabel(latest.at)})`)
+    if (stale) notes.push('files changed since the check started')
+  } else notes.push(receipt.detail)
+  if (latest?.selection) notes.push(latest.selection)
+  if (latest?.resolved) notes.push(resolutionNote(latest.resolved))
+  if (outstanding.length) {
+    const first = outstanding[0]!.check?.command
+    notes.push(`${outstanding.length} unresolved${first ? `: ${commandLabel(first)}` : ''}`)
+  }
+  if (status === 'verified' && (outstanding.length || latest?.selection)) status = 'partial'
+  const detail = [...notes, treeScanNote(cwd), verifyPatternNote()].filter(Boolean).join(' · ')
+  return { state: status, detail, receipt, latest, outstanding }
+}
+
+function summarizeReceipt(cwd: string, state: OwnerVerificationState, skipDigest?: boolean): EvidenceReceipt {
   const last = state.sessionRecords.at(-1) ?? null
+  const mutations = state.mutationSeq - (last?.seq ?? 0)
+  const evidence = { lastEvidence: last, mutationsSinceEvidence: mutations }
   if (!last) {
-    return {
-      state: 'unverified',
-      detail:
-        state.mutationSeq > 0
-          ? `${state.mutationSeq} mutation(s) this session — no verification evidence yet`
-          : 'no verification evidence for this tree yet',
-      lastEvidence: null,
-      mutationsSinceEvidence: state.mutationSeq,
-      lastMutationAt: state.lastMutationAt,
-    }
+    const detail = mutations > 0 ? `${mutations} mutation(s) this session — no verification evidence yet` : 'no verification evidence for this tree yet'
+    return { ...evidence, state: 'unverified', detail }
   }
-  const mutationsSince = state.mutationSeq - last.seq
+  const label = last.scope === 'read-back' ? last.coverage : commandLabel(last.command)
   if (!last.ok) {
-    return {
-      state: 'failed',
-      detail: `${last.coverage} FAILED (${ageLabel(last.ranAt)})${mutationsSince > 0 ? ` · ${mutationsSince} mutation(s) since` : ''}`,
-      lastEvidence: last,
-      mutationsSinceEvidence: mutationsSince,
-      lastMutationAt: state.lastMutationAt,
-    }
+    const since = mutations > 0 ? ` · ${mutations} mutation(s) since` : ''
+    return { ...evidence, state: 'failed', detail: `latest: ${label} failed (${ageLabel(last.ranAt)})${since}` }
   }
-  if (mutationsSince > 0) {
-    return {
-      state: 'stale',
-      detail: `${mutationsSince} mutation(s) after the last evidence (${last.coverage}, ${ageLabel(last.ranAt)})`,
-      lastEvidence: last,
-      mutationsSinceEvidence: mutationsSince,
-      lastMutationAt: state.lastMutationAt,
-    }
+  if (mutations > 0) {
+    return { ...evidence, state: 'stale', detail: `${mutations} mutation(s) after the last evidence (${label}, ${ageLabel(last.ranAt)})` }
   }
-  if (last.ok && last.gateId !== undefined && (last.minRuns ?? 1) > 1) {
+  if (last.gateId !== undefined && (last.minRuns ?? 1) > 1) {
     const need = last.minRuns ?? 1
     let got = 0
     for (let i = state.sessionRecords.length - 1; i >= 0; i--) {
@@ -1397,34 +1473,16 @@ function summarize(
       got++
     }
     if (got < need) {
-      return {
-        state: 'stale',
-        detail: `soak ${got}/${need} — ${last.coverage} needs ${need} green runs on this tree`,
-        lastEvidence: last,
-        mutationsSinceEvidence: 0,
-        lastMutationAt: state.lastMutationAt,
-      }
+      return { ...evidence, state: 'stale', detail: `soak ${got}/${need} — ${last.coverage} needs ${need} green runs on this tree` }
     }
   }
-  if (!opts?.skipDigest && last.treeDigest !== null) {
+  if (!skipDigest && last.treeDigest !== null) {
     const current = computeWorkingTreeDigest(cwd, { fresh: true })
     if (current !== null && current !== last.treeDigest) {
-      return {
-        state: 'stale',
-        detail: `tree changed since the last evidence (${last.coverage}, ${ageLabel(last.ranAt)})`,
-        lastEvidence: last,
-        mutationsSinceEvidence: 0,
-        lastMutationAt: state.lastMutationAt,
-      }
+      return { ...evidence, state: 'stale', detail: `tree changed since the last evidence (${label}, ${ageLabel(last.ranAt)})` }
     }
   }
-  return {
-    state: 'verified',
-    detail: `${last.coverage} green (${ageLabel(last.ranAt)})`,
-    lastEvidence: last,
-    mutationsSinceEvidence: 0,
-    lastMutationAt: state.lastMutationAt,
-  }
+  return { ...evidence, state: 'verified', detail: `latest: ${label} passed (${ageLabel(last.ranAt)})` }
 }
 
 function ageLabel(t: number): string {

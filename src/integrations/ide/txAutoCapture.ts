@@ -7,7 +7,7 @@ import { receiptsFor } from '../../tools/engines/change-transaction/receipts.js'
 import { isReceiptShaped } from '../../tools/engines/change-transaction/contracts.js'
 import { subscribeToolTerminal, type ToolTerminalEvent } from '../../engine/run-owner/effectObserver.js'
 import { parseOwnerKey, type OwnerKey } from '../../engine/run-owner/ownerKey.js'
-import { computeWorkingTreeDigest, subscribeEvidenceRecorded } from '../../platform/verification/verificationState.js'
+import { computeWorkingTreeDigest, recordToolCheck, subscribeEvidenceRecorded, verifyEvidenceEnabled } from '../../platform/verification/verificationState.js'
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import {
   appendTransactionStep, ideLoopEnabled, isCheckKind, noteStep, openTransaction, openTransactionIdFor,
@@ -96,6 +96,11 @@ export async function saveTxJournal(from: string, owner: OwnerKey): Promise<TxRe
 }
 
 export async function captureStep(root: string, owner: OwnerKey, step: TxStep, paths: string[] = []): Promise<void> {
+  if (isCheckKind(step.kind)) recordToolCheck(root, owner, step)
+  await captureIntoJournal(root, owner, step, paths)
+}
+
+async function captureIntoJournal(root: string, owner: OwnerKey, step: TxStep, paths: string[] = []): Promise<void> {
   if (step.auto) step.auto.lane = parseOwnerKey(owner).lane
   if (paths.length) step.paths = paths
   const record = await captureIntoRecord(root, owner, step, paths)
@@ -140,10 +145,11 @@ function relativeInRoot(root: string, cwd: string, file: string): string | null 
 }
 
 function onTerminal(event: ToolTerminalEvent): void {
-  if (!txAutoCaptureEnabled() || !event.effect || !event.toolUseId) return
+  if (!event.effect || !event.toolUseId) return
+  const capture = txAutoCaptureEnabled()
   const effect = event.effect
   const kind = classifyEffectStep(effect)
-  if (!kind) return
+  if (!kind || (!capture && (!isCheckKind(kind) || !verifyEvidenceEnabled()))) return
   const ran = isCheckKind(kind) && effect.operation !== 'git.commit' ? effect.check : undefined
   const root = resolveRoot(ran?.dir ?? event.cwd)
   const receipt = [...receiptsFor(event.owner)].reverse().find(row => row.toolUseId === event.toolUseId)
@@ -170,7 +176,8 @@ function onTerminal(event: ToolTerminalEvent): void {
       ...(ran?.tests ? { tests: ran.tests } : {}),
     } } : {}),
   }
-  enqueue(root, () => captureStep(root, event.owner, step, paths))
+  if (isCheckKind(kind)) recordToolCheck(event.cwd, event.owner, step)
+  if (capture) enqueue(root, () => captureIntoJournal(root, event.owner, step, paths))
 }
 
 let evidenceSequence = 0
@@ -179,22 +186,14 @@ function installTxAutoCapture(): void {
   if (installed) return
   installed = true
   subscribeToolTerminal(onTerminal)
-  subscribeEvidenceRecorded((owner, record, cwd) => {
+  subscribeEvidenceRecorded((owner, record, cwd, step) => {
     if (!txAutoCaptureEnabled()) return
     const root = resolveRoot(cwd)
-    const kind = record.scope === 'test' || record.scope === 'suite' ? 'test' : record.scope === 'build' ? 'build' : 'verify'
-    const gate = record.gateId !== undefined && record.minRuns !== undefined && record.minRuns > 1 ? { id: record.gateId, minRuns: record.minRuns } : undefined
-    const step: TxStep = {
-      kind, outcome: record.ok ? 'ok' : 'failed', refs: [], at: record.ranAt,
+    enqueue(root, () => captureIntoJournal(root, owner, {
+      ...step, refs: [],
       summary: `[auto] ${record.scope}: ${record.scope === 'read-back' ? record.coverage : record.command.slice(0, 160)} — ${record.ok ? 'green' : 'RED'}`.slice(0, 300),
       auto: { toolUseId: `evidence:${record.ranAt}:${record.seq}:${++evidenceSequence}` },
-      check: {
-        dir: cwd, tree: record.treeDigest, scope: record.scope, command: record.command,
-        ...(record.scope === 'read-back' ? {} : { tool: 'Bash' }),
-        ...(record.startedAt !== undefined ? { startedAt: record.startedAt } : {}), ...(gate ? { gate } : {}),
-      },
-    }
-    enqueue(root, () => captureStep(root, owner, step))
+    }))
   })
 }
 installTxAutoCapture()

@@ -4,7 +4,7 @@ import * as path from 'node:path'
 import { durableAtomicPublish } from '../../platform/substrate/durablePublish.js'
 import { flagEnabled } from '../../platform/substrate/flagRegistry.js'
 import { findGitRoot } from '../../platform/git/gitRoot.js'
-import type { ToolCheck } from '../../tools/kit/tool.js'
+import { isTestCoverage, reconcileChecks, resolutionNote, selectionNote, type CheckTarget } from '../../platform/verification/checkCoverage.js'
 import { getCwd } from '../../platform/files/cwd.js'
 import { projectHomeStore } from '../../platform/storage/projectHomeStores.js'
 import type { OwnerKey } from '../../engine/run-owner/ownerKey.js'
@@ -53,17 +53,9 @@ export interface TxContribution {
   checks: TxReplay[]
 }
 
-export interface TxCheck {
-  dir: string
-  tree: string | null
-  startedAt?: number
-  command?: string
-  scope?: string
+export interface TxCheck extends CheckTarget {
   tool?: string
   problem?: string
-  covered?: string[]
-  tests?: ToolCheck['tests']
-  gate?: { id: string; minRuns: number }
 }
 
 export interface TxStep {
@@ -161,8 +153,8 @@ function decodeCheck(raw: unknown): TxCheck | undefined {
     g !== null && typeof g === 'object' && typeof g.id === 'string' && typeof g.minRuns === 'number' && Number.isSafeInteger(g.minRuns) && g.minRuns > 1
       ? { id: g.id, minRuns: g.minRuns }
       : undefined
-  const t = c.tests as Record<string, unknown> | undefined
-  if (c.tests !== undefined && (!t || typeof t.framework !== 'string' || typeof t.all !== 'boolean' || typeof t.complete !== 'boolean' || !strings(t.passed) || !strings(t.failed))) throw new Error('invalid transaction test coverage')
+  const t = c.tests
+  if (t !== undefined && !isTestCoverage(t)) throw new Error('invalid transaction test coverage')
   return {
     dir: c.dir, tree: c.tree, ...(gate ? { gate } : {}),
     ...(typeof c.command === 'string' ? { command: c.command } : {}),
@@ -171,7 +163,7 @@ function decodeCheck(raw: unknown): TxCheck | undefined {
     ...(typeof c.problem === 'string' ? { problem: c.problem } : {}),
     ...(typeof c.scope === 'string' ? { scope: c.scope } : {}),
     ...(typeof c.startedAt === 'number' ? { startedAt: c.startedAt } : {}),
-    ...(t ? { tests: t as ToolCheck['tests'] } : {}),
+    ...(t ? { tests: t } : {}),
   }
 }
 
@@ -542,51 +534,17 @@ function evidenceGapOf(check: TxStep, after: readonly TxStep[]): string | null {
   return null
 }
 
-function containsCases(passed: readonly string[], required: readonly string[]): boolean {
-  const available = new Map<string, number>()
-  for (const id of passed) available.set(id, (available.get(id) ?? 0) + 1)
-  for (const id of required) {
-    const n = available.get(id) ?? 0
-    if (!n) return false
-    available.set(id, n - 1)
-  }
-  return true
-}
-
-function covers(failure: TxStep, pass: TxStep): boolean {
-  const prior = failure.check
-  const next = pass.check
-  if (prior?.command === undefined) return true
-  if (!next || prior.dir !== next.dir || prior.scope !== next.scope || failure.kind !== pass.kind) return false
-  if (prior.gate && (prior.gate.id !== next.gate?.id || prior.gate.minRuns > next.gate.minRuns)) return false
-  if (next.scope?.startsWith('fold:') && next.covered?.includes(prior.command)) return true
-  const tests = prior.tests
-  const green = next.tests
-  if (!tests || !green) return !tests && prior.command === next.command
-  if (tests.framework !== green.framework || green.failed.length || !containsCases(green.passed, tests.failed)) return false
-  const namesOnly = tests.framework === 'cargo'
-  if (!green.all && (tests.all || (namesOnly && prior.command !== next.command))) return false
-  if (!tests.complete || tests.failed.length === 0) return prior.command === next.command
-  if (!green.complete) return false
-  return containsCases(green.passed, [...tests.passed, ...tests.failed])
-}
-
 function updateFailures(record: Pick<TxRecord, 'steps' | 'outstanding'>, step: TxStep): void {
   if (!isCheckKind(step.kind)) return
-  const failures = record.outstanding ?? []
-  if (step.outcome === 'failed' || step.outcome === 'indeterminate') {
-    const same = failures.findIndex(f => f.kind === step.kind && f.check?.command === step.check?.command && f.check?.dir === step.check?.dir && f.check?.scope === step.check?.scope && JSON.stringify(f.check?.tests) === JSON.stringify(step.check?.tests))
-    if (same >= 0) failures[same] = step
-    else failures.push(step)
-    record.outstanding = failures
-    return
-  }
-  if (!failures.length || step.outcome !== 'ok' || !step.check) return
-  const last = lastLandedChangeIndex(record.steps)
-  const start = step.check.startedAt ?? step.at
-  if (last >= 0 && start < record.steps[last]!.at) return
-  if (evidenceGapOf(step, record.steps.slice(last + 1)) !== null) return
-  record.outstanding = failures.filter(failure => start < failure.at || !covers(failure, step))
+  const { outstanding, resolved } = reconcileChecks(record.outstanding ?? [], step, () => {
+    const last = lastLandedChangeIndex(record.steps)
+    const start = step.check?.startedAt ?? step.at
+    return (last < 0 || start >= record.steps[last]!.at) && evidenceGapOf(step, record.steps.slice(last + 1)) === null
+  })
+  record.outstanding = outstanding
+  const selection = selectionNote(step.check)
+  if (selection) step.summary += ` · ${selection}`
+  if (resolved) step.summary += ` · ${resolutionNote(resolved)}`
 }
 
 export function outstandingWords(record: TxRecord): string[] {

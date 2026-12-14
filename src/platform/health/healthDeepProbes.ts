@@ -495,7 +495,7 @@ export async function probeEffectObserver(): Promise<CheckResult> {
   const owner = fixtureOwnerKey(ownerMod, 'effects')
   const dir = mkdtempSync(join(tmpdir(), 'health-effect-'))
   try {
-    const summarize = () => v.verificationSummary(dir, { skipDigest: true, owner }).mutationsSinceEvidence
+    const summarize = () => v.verificationSummary(dir, { skipDigest: true, owner }).receipt.mutationsSinceEvidence
     const emit = (outcome: 'succeeded' | 'failed' | 'no-change' | 'indeterminate', paths: string[]) =>
       observeToolTerminal({
         owner,

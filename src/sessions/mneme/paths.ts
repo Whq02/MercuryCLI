@@ -1,7 +1,6 @@
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, isAbsolute, join, normalize, sep } from 'node:path'
-import { memoize } from 'lodash-es'
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { getMercuryHome, isEnvTruthy } from '../../platform/environment/envUtils.js'
 import { getEnabledSettingsForSource, getInitialSettings } from '../../platform/settings/settings.js'
@@ -55,12 +54,12 @@ export function hasMnemeHomeOverride(): boolean {
   return false
 }
 
-export const getMnemeHome = memoize((): string => {
+export function getMnemeHome(): string {
   const override = validateMemoryPathOverride(readMnemeDirectoryOverride())
   if (override !== undefined) return override
   const key = mnemeProjectKey()
   return `${join(getMemoryBaseDir(), 'projects', key, 'memory')}${sep}`.normalize('NFC')
-}, () => `${getMemoryBaseDir()}\0${getProjectRoot()}`)
+}
 
 const mnemeProjectKeyMemo = new Map<string, string>()
 const foldMemoryRoot = (root: string): string => findCanonicalGitRoot(root) ?? root
@@ -89,8 +88,9 @@ export function mnemeProjectKeyFor(root: string): string {
   const uncapped = sanitizePathComponent(identity.canonical)
   const capped = capSanitizedName(uncapped, identity.canonical)
   const candidate = capped !== uncapped && !existsSync(join(projects, capped)) && existsSync(join(projects, uncapped)) ? uncapped : capped
-  const key = basename(resolveProjectStore(projects, identity, candidate, memorySpellingRules))
-  if (identity.exists) {
+  const store = resolveProjectStore(projects, identity, candidate, memorySpellingRules)
+  const key = basename(store)
+  if (identity.exists && existsSync(store)) {
     mnemeProjectKeyMemo.set(spelled, key)
     mnemeProjectKeyMemo.set(canonicalKey, key)
   }

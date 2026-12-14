@@ -4,6 +4,7 @@ import { homedir } from 'node:os'
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { handoffTurn, startFixtureApi, TITLE_ASK_MARK } from '../lib/fixtureApi.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { recordPty, type PtyRecord } from '../lib/ptyRecorder.ts'
 import { posixCaptureDriverOrSkip } from '../lib/captureDriver.ts'
@@ -46,7 +47,7 @@ function check(name: string, ok: boolean, detail = ''): void {
 const json = (path: string): any => { try { return JSON.parse(readFileSync(path, 'utf8')) } catch { return null } }
 const text = (path: string): string => { try { return readFileSync(path, 'utf8') } catch { return '' } }
 
-async function road(name: 'keyless' | 'refused' | 'unchanged' | 'flagged'): Promise<void> {
+async function road(name: 'keyless' | 'refused' | 'unchanged' | 'flagged' | 'handoff', fixtureUrl?: string): Promise<void> {
   const world = join(root, name), home = join(world, 'home'), work = join(world, 'work'), daemonDir = join(world, 'daemon')
   for (const path of [home, work, daemonDir]) mkdirSync(path, { recursive: true })
   const env = { ...process.env }
@@ -56,11 +57,12 @@ async function road(name: 'keyless' | 'refused' | 'unchanged' | 'flagged'): Prom
     MERCURY_LOCAL_PROBE_TARGETS: 'none', MERCURY_FULLSCREEN: '1', MERCURY_PARTY: '0', MERCURY_CACHE_CLOCK: '0',
     MERCURY_TERMINAL_TITLE: '0', MERCURY_DISABLE_NONESSENTIAL_TRAFFIC: '1', MERCURY_NPM_REGISTRY_BASE: 'http://127.0.0.1:9', BROWSER: '/usr/bin/true',
   })
+  if (fixtureUrl) Object.assign(env, { ANTHROPIC_API_KEY: 'fixture-key-000', ANTHROPIC_BASE_URL: fixtureUrl, MERCURY_BOOT_PREFLIGHT: '0', MERCURY_AGY_PATH: 'none' })
   if (name === 'refused') Object.assign(env, { ANTHROPIC_API_KEY: 'fixture-key-000', ANTHROPIC_BASE_URL: 'http://127.0.0.1:9' })
   seedFirstRun(home, [work])
   const settings = join(home, 'settings.json')
   const provider = { nothing: { baseUrl: 'http://127.0.0.1:9' } }
-  writeFileSync(settings, JSON.stringify({ engine: { model: gone }, compatProvider: provider }))
+  if (name !== 'handoff') writeFileSync(settings, JSON.stringify({ engine: { model: gone }, compatProvider: provider }))
   if (name === 'unchanged') {
     const flagged = recordPty({ argv: ['node', bundle, '--code-mode'], cwd: work, env, cols: 120, rows: 40, path: join(world, 'flag-pty.bin') })
     const code = await Promise.race([flagged.exited, wait(30_000).then(() => null)])
@@ -110,6 +112,22 @@ async function road(name: 'keyless' | 'refused' | 'unchanged' | 'flagged'): Prom
     old = workers().find(r => r.endedAt === undefined)
     seen.add(old.sessionId)
     assert(await until(() => !!facts(old.sessionId)?.model), 'old runner facts never appeared')
+    if (name === 'handoff') {
+      await wait(550)
+      pty.send('test starting'); await wait(245); pty.send('\r')
+      assert(await until(() => normal(frame('original')).includes('ORIGINAL-READY')), 'the original session did not answer')
+      await wait(550)
+      pty.send('/handoff'); await wait(245); pty.send('\r')
+      const successor = await until(() => workers().some(r => !seen.has(r.sessionId) && r.bornBlankAt), 20_000)
+      const previous = (): any => workers().find(r => r.sessionId === old.sessionId && r.endedAt === undefined)
+      check('the first note in a new folder starts the successor', successor, normal(frame('no-successor')).slice(-300))
+      if (!successor) return
+      check('the predecessor parks with the window still open', await until(() => previous()?.parkedAt !== undefined, 10_000))
+      check('the new session received the saved note', await until(() => normal(frame('successor')).includes('Started from the note'), 12_000))
+      pty.send('test successor'); await wait(245); pty.send('\r')
+      check('the new chat answers with the original still parked', await until(() => normal(frame('answered')).includes('TARGET-READY')) && previous()?.parkedAt !== undefined)
+      return
+    }
     check(`${name}: old runner is on ${gone}`, facts(old.sessionId)?.model.effective === gone, `effective ${String(facts(old.sessionId)?.model.effective)}; the seeded engine.model in settings.json must reach the runner (session-facts in the daemon dir)`)
     await wait(500)
     const before = frame('before')
@@ -195,6 +213,17 @@ async function road(name: 'keyless' | 'refused' | 'unchanged' | 'flagged'): Prom
   }
 }
 try {
+  const api = await startFixtureApi([
+    { kind: 'text', text: 'ORIGINAL-READY', whenSaid: 'test starting' },
+    handoffTurn('Continue the work in the new session. The previous session is still available.'),
+    { kind: 'text', text: 'TARGET-READY', whenSaid: 'test successor' },
+    { kind: 'text', text: 'Example title', whenBody: TITLE_ASK_MARK },
+  ])
+  try {
+    await road('handoff', api.url)
+  } finally {
+    await api.close()
+  }
   for (const name of ['keyless', 'refused', 'unchanged', 'flagged'] as const) {
     try { await road(name) } catch (error) { check(`${name}: drive completed`, false, String(error)) }
   }

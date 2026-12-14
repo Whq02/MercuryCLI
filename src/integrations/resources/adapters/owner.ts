@@ -27,7 +27,7 @@ function ownerResource(key: OwnerKey, ctx: ResourceContext): ResourceResult {
         `scope ${descriptor.scope} · workspace ${descriptor.workspace || '(machine)'}` +
         (descriptor.sessionId ? ` · session ${descriptor.sessionId}` : '') +
         (descriptor.lane ? ` · lane ${descriptor.lane}` : '') +
-        ` · ${executions.length} execution(s) · receipts@${receiptCursor(key)} · verify ${verification.state}`,
+        ` · ${executions.length} execution(s) · receipts@${receiptCursor(key)} · verify ${verification.state} — ${verification.detail}`,
       mutable: false,
       ...(isCurrent && {
         children: executions.map(r => ({
@@ -50,6 +50,8 @@ function ownerResource(key: OwnerKey, ctx: ResourceContext): ResourceResult {
         })),
         receiptCursor: receiptCursor(key),
         verification: verification.state,
+        verificationDetail: verification.detail,
+        outstandingChecks: verification.outstanding.length,
       },
     },
   }

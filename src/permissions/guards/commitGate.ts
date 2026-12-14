@@ -106,7 +106,7 @@ function evaluateCommitGate(
       allow: true,
       rule: 'fresh-receipt',
       reason:
-        'fresh current-tree receipt: green verification evidence covers this exact tree with no mutations since — no same-command rerun required',
+        'fresh current-tree receipt: the latest check passed on this tree; the receipt applies only to that check',
     }
   }
 
@@ -194,19 +194,25 @@ function registerCommitGate(sessionId: string): string {
         if (shape.allow) return assetsVerdict(command)
         if (shape.rule === 'no-verify-flag') return refuse()
         let fresh = false
+        let scope: string | undefined
         try {
           if (receiptEligibleCommand(splitShellControlOps(command))) {
             const summary = verificationSummary(getCwd(), {})
             fresh =
-              summary.state === 'verified' &&
-              summary.lastEvidence !== null &&
-              summary.lastEvidence.scope !== 'read-back'
+              summary.receipt.state === 'verified' &&
+              summary.receipt.lastEvidence !== null &&
+              summary.receipt.lastEvidence.scope !== 'read-back'
+            if (fresh && summary.state !== 'verified') scope = summary.detail
           }
         } catch {
           fresh = false
         }
         if (!evaluateCommitGate(command, { freshReceipt: fresh }).allow) return refuse()
-        return assetsVerdict(command)
+        const assets = assetsVerdict(command)
+        if (assets.allow && !assets.note && scope) {
+          return { allow: true, note: createSystemMessage(`Commit receipt covers one command. ${scope}`, 'info', call.callId) }
+        }
+        return assets
       } catch {
         return refuse()
       }

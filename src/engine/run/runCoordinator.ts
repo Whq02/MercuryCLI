@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { installChangeReceiptObserver } from '../../tools/engines/change-transaction/receipts.js'
 import { logError } from '../../platform/logs/errorLog.js'
 import { getTaskListId, listTasks } from '../task-framework/tasks.js'
-import { verificationSummary } from '../../platform/verification/verificationState.js'
+import { verificationSummary, type VerificationSnapshot } from '../../platform/verification/verificationState.js'
 import { subscribeToolStart, subscribeToolTerminal } from '../run-owner/effectObserver.js'
 import { parseOwnerKey, type OwnerKey } from '../run-owner/ownerKey.js'
 import { registerOwnerScopedStore } from '../run-owner/ownerLifecycle.js'
@@ -258,7 +258,7 @@ export async function syncDeliverablesFromTasks(owner: OwnerKey): Promise<void> 
   }
 }
 
-export function syncVerification(owner: OwnerKey, cwd: string): void {
+export function syncVerification(owner: OwnerKey, cwd: string): VerificationSnapshot | undefined {
   const state = runs.peek(owner)
   if (!state?.snapshot) return
   try {
@@ -274,6 +274,7 @@ export function syncVerification(owner: OwnerKey, cwd: string): void {
         detail: s.detail,
       })
     }
+    return s
   } catch (error) {
     passedOver(error)
     logError(error instanceof Error ? error : new Error(String(error)))
@@ -337,7 +338,7 @@ export async function reconcileOnResume(owner: OwnerKey, cwd: string): Promise<R
   }
   acceptGeneration(owner, state, false)
   await syncDeliverablesFromTasks(owner)
-  syncVerification(owner, cwd)
+  const receipt = syncVerification(owner, cwd)?.receipt.state
   const snap = state.snapshot
   const nextOpen = snap.deliverables.find(d => d.state === 'open' || d.state === 'in-progress')
   noteRunEvent(owner, {
@@ -348,7 +349,7 @@ export async function reconcileOnResume(owner: OwnerKey, cwd: string): Promise<R
         ? `inspect the interrupted ${snap.pendingTools[0]!.toolName} call's real state before retrying`
         : nextOpen
           ? `continue the open deliverable: ${nextOpen.title || nextOpen.id}`
-          : snap.verification.state !== 'verified'
+          : receipt !== 'verified'
             ? 'verify the current tree, then close out'
             : 'confirm completion against the objective',
   })

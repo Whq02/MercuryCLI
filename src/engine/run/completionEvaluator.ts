@@ -1,4 +1,5 @@
 
+import type { VerificationSnapshot } from '../../platform/verification/verificationState.js'
 import {
   isTerminalLifecycle,
   openDeliverables,
@@ -30,11 +31,7 @@ interface StopEvaluationInput {
   maxContinuationsPerTurn: number
   aborted: boolean
   apiError: boolean
-  verification: {
-    state: 'verified' | 'stale' | 'failed' | 'unverified'
-    mutationsSinceEvidence: number
-    workspaceVerifiable?: boolean
-  } | null
+  verification: (Pick<VerificationSnapshot, 'state' | 'detail' | 'receipt'> & { workspaceVerifiable?: boolean }) | null
   pendingIdeFeedback: boolean
   surface?: 'interactive' | 'print' | 'sdk' | 'worker' | 'external'
   terminalPolicy?: 'operator-led' | 'one-shot' | 'client-led' | 'mission-led'
@@ -72,11 +69,7 @@ function satisfiedConditions(input: StopEvaluationInput): string[] {
     if (snap.unresolvedBadEffects === 0) s.push('no failed/indeterminate mutating effects')
     if (snap.pendingTools.length === 0) s.push('no tools in flight')
   }
-  if (input.verification) {
-    if (input.verification.mutationsSinceEvidence === 0) {
-      s.push(`evidence ${input.verification.state}`)
-    }
-  }
+  if (input.verification?.state === 'verified') s.push(`evidence verified: ${input.verification.detail}`)
   if (!input.pendingIdeFeedback) s.push('IDE feedback current')
   return s
 }
@@ -112,9 +105,9 @@ export function evaluateStop(input: StopEvaluationInput): StopDecision {
           unfinished.push(`${snap.unresolvedBadEffects} failed/indeterminate effect(s)`)
         }
       }
-      if (input.verification && input.verification.mutationsSinceEvidence > 0) {
+      if (input.verification && input.verification.receipt.mutationsSinceEvidence > 0) {
         unfinished.push(
-          `${input.verification.mutationsSinceEvidence} unverified mutation(s)`,
+          `${input.verification.receipt.mutationsSinceEvidence} unverified mutation(s)`,
         )
       }
       return { kind: 'budget-exhausted', unfinished }
@@ -181,27 +174,27 @@ export function evaluateStop(input: StopEvaluationInput): StopDecision {
       reason: 'a tool started without a terminal effect',
     }
   }
-  if (input.verification && input.verification.mutationsSinceEvidence > 0) {
+  if (input.verification && input.verification.receipt.mutationsSinceEvidence > 0) {
     const v = input.verification
     if (v.workspaceVerifiable === false) {
       return {
         kind: 'continue',
         nextAction:
           'read each changed file back (Read) to confirm the written content — this workspace has no verification machinery, so read-back is the evidence',
-        reason: `${v.mutationsSinceEvidence} mutation(s) with no gate to run here`,
+        reason: `${v.receipt.mutationsSinceEvidence} mutation(s) with no gate to run here`,
       }
     }
     return {
       kind: 'continue',
       nextAction: 'run the smallest real verification covering the changed behavior',
-      reason: `${v.mutationsSinceEvidence} mutation(s) after the last evidence`,
+      reason: `${v.receipt.mutationsSinceEvidence} mutation(s) after the last evidence`,
     }
   }
-  if (input.verification && input.verification.state === 'failed') {
+  if (input.verification?.receipt.state === 'failed') {
     return {
       kind: 'continue',
       nextAction: 'fix the failing verification and re-run it',
-      reason: 'the newest verification evidence FAILED',
+      reason: 'the newest shell verification failed',
     }
   }
   if (input.pendingIdeFeedback) {

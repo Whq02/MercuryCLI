@@ -13,18 +13,15 @@ export function proofsChecks(context: HealthContext): CheckSpec[] {
         try {
           const { verificationSummary } = await import('../../verification/verificationState.js')
           const s = verificationSummary(cwd)
-          const evidenceLine = s.lastEvidence
-            ? `${s.detail} · last: ${s.lastEvidence.command.slice(0, 90)}`
-            : s.detail
           switch (s.state) {
             case 'verified':
-              return { status: 'ok', evidence: evidenceLine }
+              return { status: 'ok', evidence: s.detail }
             case 'failed':
-              return { status: 'fail', evidence: evidenceLine, fix: 'Fix the failure, then re-run the failing check.' }
+              return { status: 'fail', evidence: s.detail, fix: 'Fix the failure, then re-run the failing check.' }
             case 'stale':
-              return { status: 'stale', evidence: evidenceLine, fix: 'Re-run the check on the current tree.' }
+              return { status: 'stale', evidence: s.detail, fix: 'Re-run the check on the current tree.' }
             default:
-              return { status: 'info', evidence: evidenceLine }
+              return { status: 'info', evidence: s.detail }
           }
         } catch (e) {
           return { status: 'unknown', evidence: `verification state unreadable: ${String(e).slice(0, 120)}` }

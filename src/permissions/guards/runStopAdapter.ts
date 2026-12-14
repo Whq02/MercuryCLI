@@ -65,7 +65,7 @@ export async function evaluateStopAttempt(
   const turnIdx = turnBoundaryIndex(messages)
 
   await syncDeliverablesFromTasks(owner)
-  syncVerification(owner, cwd)
+  const observed = syncVerification(owner, cwd)
 
   {
     const directive = parseOperatorPauseDirective(turnBoundaryUserText(messages))
@@ -88,20 +88,10 @@ export async function evaluateStopAttempt(
 
   const snapshot = getRunSnapshot(owner)
 
-  let verification:
-    | {
-        state: 'verified' | 'stale' | 'failed' | 'unverified'
-        mutationsSinceEvidence: number
-        workspaceVerifiable?: boolean
-      }
-    | null = null
+  let verification: Parameters<typeof evaluateStop>[0]['verification'] = null
   try {
-    const s = verificationSummary(cwd, { skipDigest: true, owner })
-    verification = {
-      state: s.state,
-      mutationsSinceEvidence: s.mutationsSinceEvidence,
-      workspaceVerifiable: workspaceVerifiable(cwd, owner),
-    }
+    const { state, receipt, detail } = observed ?? verificationSummary(cwd, { skipDigest: true, owner })
+    verification = { state, receipt, detail, workspaceVerifiable: workspaceVerifiable(cwd, owner) }
   } catch {
     verification = null
   }
@@ -135,7 +125,7 @@ export async function evaluateStopAttempt(
           : decision.kind === 'blocked'
             ? decision.blocker
             : decision.kind === 'complete'
-              ? decision.satisfied.join('; ')
+              ? [...decision.satisfied, ...(verification && verification.state !== 'verified' ? [`checks ${verification.state}: ${verification.detail}`] : [])].join('; ')
               : decision.kind === 'budget-exhausted'
                 ? `unfinished: ${decision.unfinished.join('; ') || '(none named)'}`
                 : decision.cause,

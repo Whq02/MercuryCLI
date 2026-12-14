@@ -61,7 +61,7 @@ const fromTheWindow = async (): Promise<LocalCommandResult> => {
     await pollUntil(answered, 100, NOTE_WAIT_MS, () => false)
     await pollUntil(() => (focused.turnActive() ? undefined : true), 100, TURN_END_WAIT_MS, () => false)
   })
-  if (noteAt() === before) return { type: 'skip' }
+  if (!hasFocusedSession() || getFocusedSessionConnector() !== focused || noteAt() === before) return { type: 'skip' }
   const fresh = await clearFocusedSession()
   return fresh.ok ? { type: 'skip' } : said(`The note is kept. ${fresh.reason}`)
 }
