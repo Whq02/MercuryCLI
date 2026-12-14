@@ -1,6 +1,5 @@
 import type { UUID } from 'node:crypto'
 
-import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import type { ToolCall, ToolChecks, ToolEffectOutcome } from '../kit/tool.js'
 import type { InlineChangeViewData } from '../kit/inlineChangeViewData.js'
 import { runVerbatimTextCommit } from '../engines/change-transaction/changeSetCommit.js'
@@ -10,11 +9,7 @@ import { mintFileAnchor } from '../engines/change-transaction/snapshotAnchor.js'
 import { rememberAnchoredSnapshot } from '../engines/change-transaction/snapshotRing.js'
 import { getLspServerManager } from '../../integrations/lsp/serverManagerLifecycle.js'
 import { ownerFromToolUseContext } from '../../engine/run-owner/resolveOwner.js'
-import {
-  activateConditionalSkillsForPaths,
-  addSkillDirectories,
-  discoverSkillDirsForPaths,
-} from '../../integrations/skills/loadSkillsDir.js'
+import { discoverSkillsForPaths } from '../../integrations/skills/loadSkillsDir.js'
 import {
   renderLeftOut,
   renderSearchTrailer,
@@ -22,7 +17,6 @@ import {
   type AstScope,
 } from '../engines/structure/astPatterns.js'
 import { getCwd } from '../../platform/files/cwd.js'
-import { isEnvTruthy } from '../../platform/environment/envUtils.js'
 import { getFileModificationTime } from '../../platform/files/file.js'
 import { fileHistoryEnabled, fileHistoryTrackEdit } from '../engines/change-transaction/fileHistory.js'
 import { checkWritePermissionForTool, isLeaseDenial } from '../../permissions/rules/filesystem.js'
@@ -331,13 +325,7 @@ export const astEditCall: ToolCall<Input, Output> = async (input, context, _canU
     rememberAnchoredSnapshot(owner, anchor, f.after, f.abs)
     dropSeenLines(owner, f.abs)
   }
-  if (!isEnvTruthy(flagEnv('MERCURY_BARE'))) {
-    const paths = plan.files.map(f => f.abs)
-    discoverSkillDirsForPaths(paths, getCwd())
-      .then(dirs => (dirs.length > 0 ? addSkillDirectories(dirs) : undefined))
-      .catch(passedOver)
-    activateConditionalSkillsForPaths(paths, getCwd())
-  }
+  await discoverSkillsForPaths(plan.files.map(f => f.abs), getCwd(), context.dynamicSkillDirTriggers)
 
   const withAnchors = changeTransactionEnabled()
   const rows = plan.files.map(f => {

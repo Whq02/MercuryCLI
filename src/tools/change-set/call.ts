@@ -1,4 +1,3 @@
-import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import type { UUID } from 'node:crypto'
 import { relative } from 'node:path'
 import { lstatSync, readFileSync } from 'node:fs'
@@ -49,16 +48,11 @@ import {
 import { mintFileAnchor } from '../engines/change-transaction/snapshotAnchor.js'
 import { getLspServerManager } from '../../integrations/lsp/serverManagerLifecycle.js'
 import { ownerFromToolUseContext } from '../../engine/run-owner/resolveOwner.js'
-import {
-  activateConditionalSkillsForPaths,
-  addSkillDirectories,
-  discoverSkillDirsForPaths,
-} from '../../integrations/skills/loadSkillsDir.js'
+import { discoverSkillsForPaths } from '../../integrations/skills/loadSkillsDir.js'
 import { linesOfHunks, matchExactEdit } from '../edit/call/exactMatch.js'
 import { linesOfMatches, noMatchWordsOf, readKnowledgeRefusal } from '../edit/call/readKnowledge.js'
 import { syncServersAfterWrite } from '../lsp/mercuryOps.js'
 import { getCwd } from '../../platform/files/cwd.js'
-import { isEnvTruthy } from '../../platform/environment/envUtils.js'
 import { getFileModificationTime } from '../../platform/files/file.js'
 import { fileHistoryEnabled, fileHistoryTrackEdit } from '../engines/change-transaction/fileHistory.js'
 import { expandPath } from '../../platform/files/path.js'
@@ -611,13 +605,11 @@ async function runApply(
       if (res.ok) publishedRegisters.push(name)
     }
   }
-  if (!isEnvTruthy(flagEnv('MERCURY_BARE'))) {
-    const paths = changedTargets.flatMap(t => (t.fileOp === 'move' && t.newPath !== undefined ? [t.canonicalPath, t.newPath] : [t.canonicalPath]))
-    discoverSkillDirsForPaths(paths, getCwd())
-      .then(dirs => (dirs.length > 0 ? addSkillDirectories(dirs) : undefined))
-      .catch(passedOver)
-    activateConditionalSkillsForPaths(paths, getCwd())
-  }
+  await discoverSkillsForPaths(
+    changedTargets.flatMap(t => (t.fileOp === 'move' && t.newPath !== undefined ? [t.canonicalPath, t.newPath] : [t.canonicalPath])),
+    getCwd(),
+    context.dynamicSkillDirTriggers,
+  )
 
   setChangeSetPlanState(owner, plan.id, 'applied', {
     appliedAt: Date.now(),

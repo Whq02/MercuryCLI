@@ -22,7 +22,7 @@ import { getPlatform, type Platform } from '../../platform/environment/platform.
 import { boundedProjectTempName } from '../../platform/host-os/files.js'
 import { extractDoubleSlashPatternRoot, extractPatternDriveRoot, foldHostPathCase, isEscapingRelativePath, nativePathToShell } from '../../platform/host-os/paths.js'
 import { shortProjectHash } from '../../sessions/transcripts/sessionStoragePortable.js'
-import { MERCURY_PROJECT_DIR, PROJECT_CONFIG_DIR_NAMES, apolloSpecDirectory } from '../../platform/settings/projectConfig.js'
+import { MERCURY_PROJECT_DIR, PROJECT_CONFIG_DIR_NAMES, SHARED_SKILL_HOMES, apolloSpecDirectory } from '../../platform/settings/projectConfig.js'
 import { APOLLO_REVIEW_TOOL_NAME } from '../../tools/kit/names/apolloReview.js'
 import { getSettingsFilePathForSource } from '../../platform/settings/settings.js'
 import { permissionRuleRoot } from '../../platform/settings/permissionValidation.js'
@@ -321,12 +321,15 @@ export function isGuardedWritePath(expandedPath: string): boolean {
   return isProductConfigPath(expandedPath) || isDangerousFileOrDirectory(expandedPath)
 }
 
+const SHARED_SKILL_FOLDER = new RegExp(`(?:^|/)(?:${SHARED_SKILL_HOMES.map(home => home.replace('.', '\\.')).join('|')})/skills(?:/|$)`, 'i')
+
 function isProductConfigPath(expandedPath: string, instructionEstate = false, worktreesApart = false): boolean {
   const normalized = expandedPath.replace(/\\/g, '/')
   if (instructionEstate && INSTRUCTION_FILES.has(posixPath.basename(normalized).toLowerCase())) return true
   if (isSettingsFilePath(expandedPath)) return true
   if (instructionEstate && isMercuryWorkingFile(expandedPath)) return false
   if (instructionEstate && /(?:^|\/)\.mercury(?:\/(?!worktrees(?:\/|$)).*|$)/i.test(normalized)) return true
+  if (instructionEstate && SHARED_SKILL_FOLDER.test(normalized)) return true
   const cwd = getOriginalCwd()
   const folded = normalizeCaseForComparison(expandedPath)
   for (const home of PROJECT_CONFIG_DIR_NAMES) {
@@ -336,7 +339,7 @@ function isProductConfigPath(expandedPath: string, instructionEstate = false, wo
       if (pathHasSegmentContainment(folded, base)) return true
     }
   }
-  return false
+  return SHARED_SKILL_HOMES.some(home => pathHasSegmentContainment(folded, normalizeCaseForComparison(joinWithSep(joinWithSep(cwd, home), 'skills'))))
 }
 
 let composedInstructionImports: ReadonlySet<string> = new Set()
@@ -422,6 +425,10 @@ function getSkillScope(filePath: string): { skillName: string; pattern: string }
   const bases: ReadonlyArray<readonly [string, string]> = [
     [expandPath(joinWithSep(joinWithSep(getOriginalCwd(), MERCURY_PROJECT_DIR), 'skills')), `/${MERCURY_PROJECT_DIR}/skills/`],
     [expandPath(joinWithSep(getMercuryHome(), 'skills')), `~/${MERCURY_PROJECT_DIR}/skills/`],
+    ...SHARED_SKILL_HOMES.flatMap(home => [
+      [expandPath(joinWithSep(joinWithSep(getOriginalCwd(), home), 'skills')), `/${home}/skills/`] as const,
+      [expandPath(joinWithSep(joinWithSep(getHomeDir(), home), 'skills')), `~/${home}/skills/`] as const,
+    ]),
   ]
   for (const [base, prefix] of bases) {
     const baseTrimmed = base.replace(/[\\/]+$/, '')
@@ -1365,6 +1372,9 @@ function estatePrefixes(): string[] {
   const prefixes: string[] = []
   for (const home of PROJECT_CONFIG_DIR_NAMES) {
     prefixes.push(`/${home}/`, `~/${home}/`)
+  }
+  for (const home of SHARED_SKILL_HOMES) {
+    prefixes.push(`/${home}/skills/`, `~/${home}/skills/`)
   }
   const globalHome = getMercuryHome()
   const home = getHomeDir()

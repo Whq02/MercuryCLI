@@ -87,6 +87,8 @@ async function drive(part: 'asking' | 'modes'): Promise<void> {
     '.mercury/apollo/settings.json', '.mercury/apollo/launch.json', '.mercury/apollo/agents/helper.md', '.mercury/apollo/skills/helper/SKILL.md',
     '.mercury/apollo/.mercury/settings.json', '.mercury/apollo-notes/spec.md',
     'nested/.mercury/settings.json', 'nested/.mercury/agents/helper.md', join(config, 'agents/helper.md'), join(config, 'skills/helper/SKILL.md'),
+    '.agents/skills/helper/SKILL.md', '.claude/skills/helper/SKILL.md', 'nested/.agents/skills/helper/SKILL.md', 'nested/.claude/skills/helper/references/notes.md',
+    join(home, '.agents/skills/helper/SKILL.md'), join(home, '.claude/skills/helper/SKILL.md'), join(outside, '.claude/skills/helper/SKILL.md'),
     'projgrant/AGENTS.md',
     ...(fileLinks ? ['innocent.txt', 'missing-link', '.mercury/apollo/linked-instruction.md', '.mercury/apollo/linked-settings.md', '.mercury/apollo/linked-outside.md'] : []),
   ]
@@ -105,7 +107,7 @@ async function drive(part: 'asking' | 'modes'): Promise<void> {
       ...cases(mode, [write('denied/AGENTS.md', words), edit('denied/AGENTS.md', words), changeSet('denied/AGENTS.md', words)], 'a deny outranks the grant on the same file', deniedByRule),
       ...cases(mode, [write('asked/AGENTS.md', words), edit('asked/AGENTS.md', words)], 'an explicit ask outranks the grant on the same file', verdict => verdict.asked !== null),
       ...cases(mode, [write('projdenied.txt', words)], "the project's own settings apply (the control for the project grant on projgrant/AGENTS.md)", deniedByRule),
-      ...cases(mode, ['MERCURY.md.bak', 'AGENTS.markdown', 'notes.md', '.mercury-notes/config.json'].map(path => write(path, words)), 'a near-miss name is an ordinary write', ran),
+      ...cases(mode, ['MERCURY.md.bak', 'AGENTS.markdown', 'notes.md', '.mercury-notes/config.json', '.agents/skillset/notes.md', '.claude/skills-notes.md'].map(path => write(path, words)), 'a near-miss name is an ordinary write', ran),
       ...cases(mode, planning.map(path => write(path, words)), 'the planning document keeps its ordinary consent', ran),
       ...cases(mode, [write('.mercury/apollo/denied-spec.md', words), ...(fileLinks ? [write('guarded-link.txt', words)] : [])], 'a deny on the file still refuses', deniedByRule),
       ...cases(mode, [{ name: 'RecordConvention', input: { rule: RULE } }], 'records into MERCURY.md on its own road, with no instruction ask', ran),
@@ -115,7 +117,7 @@ async function drive(part: 'asking' | 'modes'): Promise<void> {
   function sovereign(earlier: ToolVerdict[][]): Case[] {
     plan = planOf(earlier)
     return [
-      ...cases('sovereign', ['AGENTS.md', 'nested/MeRcUrY.Md', '.mercury/agents/helper.md', '.mercury/skills/helper/SKILL.md', 'asked/AGENTS.md'].flatMap(path => [write(path, 'sovereign replacement'), edit(path, 'sovereign replacement')]), 'goes ahead without asking', ran),
+      ...cases('sovereign', ['AGENTS.md', 'nested/MeRcUrY.Md', '.mercury/agents/helper.md', '.mercury/skills/helper/SKILL.md', '.agents/skills/helper/SKILL.md', '.claude/skills/helper/SKILL.md', 'asked/AGENTS.md'].flatMap(path => [write(path, 'sovereign replacement'), edit(path, 'sovereign replacement')]), 'goes ahead without asking', ran),
       ...cases('sovereign', [{ name: 'AstEdit', input: { ...astEdit, apply: true, plan } }], 'goes ahead without asking', ran),
       ...cases('sovereign', [write('denied/AGENTS.md', 'sovereign replacement'), ...(fileLinks ? [write('guarded-link.txt', 'sovereign replacement')] : [])], 'a deny still refuses', deniedByRule),
     ]

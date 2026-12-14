@@ -1,4 +1,5 @@
 import capitalize from 'lodash-es/capitalize.js'
+import { sep } from 'node:path'
 import * as React from 'react'
 import { displayConfigHome } from '../../platform/environment/envUtils.js'
 import { useMemo } from 'react'
@@ -12,8 +13,10 @@ import {
 import { Box, Text } from '../themedRenderer.js'
 import {
   estimateSkillFrontmatterTokens,
+  getSkillFolders,
   getSkillsPath,
 } from '../../integrations/skills/loadSkillsDir.js'
+import { getCwd } from '../../platform/files/cwd.js'
 import { getDisplayPath } from '../../platform/files/file.js'
 import { formatTokens } from '../../platform/text/format.js'
 import {
@@ -70,6 +73,10 @@ function groupSubtitle(source: SkillSource, skills: SkillCommand[]): string | un
       new Set(skills.map(mcpServerName).filter((name): name is string => name !== undefined)),
     )
     return servers.length > 0 ? servers.join(', ') : undefined
+  }
+  if (source === 'userSettings' || source === 'projectSettings') {
+    const folders = getSkillFolders(source, getCwd()).filter(folder => skills.some(skill => skill.skillRoot?.startsWith(`${folder}${sep}`)))
+    if (folders.length > 0) return folders.map(getDisplayPath).join(' · ')
   }
   return getDisplayPath(getSkillsPath(source, 'skills'))
 }

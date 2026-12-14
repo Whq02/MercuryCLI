@@ -1,4 +1,6 @@
+import { createHash } from 'node:crypto'
 import { existsSync, promises as fsPromises } from 'node:fs'
+import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { memoize } from 'lodash-es'
 import ignore from 'ignore'
@@ -24,8 +26,9 @@ import {
 } from '../../platform/settings/markdownConfigLoader.js'
 import { parseArgumentNames, substituteArguments } from '../extensions/load/argumentSubstitution.js'
 import {
-  PROJECT_CONFIG_DIR_NAMES,
-  projectConfigCandidatePaths,
+  SHARED_SKILL_HOMES,
+  SKILL_HOMES,
+  skillDirsIn,
 } from '../../platform/settings/projectConfig.js'
 import { toPosixSeparators } from '../../platform/host-os/paths.js'
 import { getMercuryHome, isBareMode, isEnvDefinedFalsy } from '../../platform/environment/envUtils.js'
@@ -97,11 +100,20 @@ function skillFrontmatterProblem(frontmatter: Record<string, unknown>): string |
 }
 
 
-export function getProjectSkillsWatchPaths(
-  dir: 'skills',
-  cwd: string = process.cwd(),
-): string[] {
-  return projectConfigCandidatePaths(cwd, dir)
+export function getProjectSkillsWatchPaths(cwd: string = process.cwd()): string[] {
+  return skillDirsIn(cwd)
+}
+
+export function getUserSkillDirs(): string[] {
+  return [getSkillsPath('userSettings', 'skills'), ...SHARED_SKILL_HOMES.map(home => join(homedir(), home, 'skills'))]
+}
+
+export function getProjectSkillDirs(cwd: string): string[] {
+  return getProjectDirsUpToHome('skills', cwd, SKILL_HOMES)
+}
+
+export function getSkillFolders(source: 'userSettings' | 'projectSettings', cwd: string): string[] {
+  return source === 'userSettings' ? getUserSkillDirs().filter(dir => existsSync(dir)) : getProjectSkillDirs(cwd)
 }
 
 export function getSkillsPath(source: SettingSource | 'extension', dir: string): string {
@@ -318,7 +330,7 @@ export function estimateSkillFrontmatterTokens(skill: Command): number {
 }
 
 
-type LoadedSkill = { command: Command; filePath: string; source: string }
+type LoadedSkill = { command: Command; filePath: string; source: string; digest: string }
 
 export const SKILL_WALK_MAX_DEPTH = 8
 
@@ -425,7 +437,7 @@ async function loadSkillsFromDir(
           fields,
           pathFilters,
         })
-        return { command, filePath: skillFile, source: sourceLabel }
+        return { command, filePath: skillFile, source: sourceLabel, digest: createHash('sha256').update(markdown).digest('hex') }
       } catch (error) {
         const message = errorMessage(error)
         recordSkillRefusal(skillFile, `failed to load: ${message}`, sourceLabel)
@@ -461,10 +473,10 @@ function splitConditional(commands: Command[]): Command[] {
 const loadAllSkillsMemo = memoize(
   async (cwd: string): Promise<Command[]> => {
     const managedDir = getSkillsPath('policySettings', 'skills')
-    const userDir = getSkillsPath('userSettings', 'skills')
-    const projectDirs = getProjectDirsUpToHome('skills', cwd)
+    const userDirs = getUserSkillDirs()
+    const projectDirs = getProjectSkillDirs(cwd)
     logForDebugging(
-      `skills: managed=${managedDir} user=${userDir} project=[${projectDirs.join(', ')}]`,
+      `skills: managed=${managedDir} user=[${userDirs.join(', ')}] project=[${projectDirs.join(', ')}]`,
     )
     if (isBareMode()) return []
 
@@ -476,7 +488,9 @@ const loadAllSkillsMemo = memoize(
     }> = [{ dir: managedDir, source: 'policySettings', label: 'managed' }]
 
     if (isSettingSourceEnabled('userSettings') && !extOnly) {
-      targets.push({ dir: userDir, source: 'userSettings', label: 'user' })
+      for (const dir of userDirs) {
+        targets.push({ dir, source: 'userSettings', label: 'user' })
+      }
     }
     if (isSettingSourceEnabled('projectSettings') && !extOnly && checkHasTrustDialogAccepted()) {
       for (const dir of projectDirs) {
@@ -490,6 +504,7 @@ const loadAllSkillsMemo = memoize(
     const allLoaded = batches.flat()
 
     const seenRealpaths = new Map<string, string>()
+    const seenCopies = new Map<string, string>()
     const unique: LoadedSkill[] = []
     let dropped = 0
     for (const item of allLoaded) {
@@ -510,6 +525,14 @@ const loadAllSkillsMemo = memoize(
         }
         seenRealpaths.set(real, item.source)
       }
+      const copy = `${item.command.name}\0${item.digest}`
+      const original = seenCopies.get(copy)
+      if (original !== undefined) {
+        logForDebugging(`skills: ${item.filePath} skipped — the same ${item.command.name} as ${original}`)
+        dropped++
+        continue
+      }
+      seenCopies.set(copy, item.filePath)
       unique.push(item)
     }
     if (dropped > 0) {
@@ -718,7 +741,12 @@ function pruneDynamicSkillsSync(): void {
   if (changed) skillsLoadedSignal.emit()
 }
 
-export async function discoverSkillDirsForPaths(
+const skillHomeRank = (candidate: string): number => (SKILL_HOMES as readonly string[]).indexOf(basename(dirname(candidate)))
+
+const nearestSkillDirFirst = (a: string, b: string): number =>
+  dirname(dirname(b)).length - dirname(dirname(a)).length || skillHomeRank(a) - skillHomeRank(b)
+
+async function discoverSkillDirsForPaths(
   filePaths: string[],
   cwd: string,
 ): Promise<string[]> {
@@ -733,8 +761,8 @@ export async function discoverSkillDirsForPaths(
     const resolvedPath = resolve(resolvedCwd, filePath)
     let dir = dirname(resolvedPath)
     while (dir !== resolvedCwd && dir.startsWith(cwdPrefix)) {
-      for (const configDirName of PROJECT_CONFIG_DIR_NAMES) {
-        const candidate = join(dir, configDirName, 'skills')
+      for (const home of SKILL_HOMES) {
+        const candidate = join(dir, home, 'skills')
         if (inspected.has(candidate)) continue
 
         const record = examinedCandidates.get(candidate)
@@ -792,17 +820,14 @@ export async function discoverSkillDirsForPaths(
   }
 
   if (changedLoaded.size > 0) {
-    const toReload = [...changedLoaded].sort((a, b) => b.length - a.length)
+    const toReload = [...changedLoaded].sort(nearestSkillDirFirst)
     await reloadDynamicDirs(toReload)
   }
 
-  return discovered.sort((a, b) => b.length - a.length)
+  return discovered.sort(nearestSkillDirFirst)
 }
 
-export async function addSkillDirectories(
-  dirs: string[],
-  touched?: { filePaths: string[]; cwd: string },
-): Promise<void> {
+async function addSkillDirectories(dirs: string[]): Promise<void> {
   if (dirs.length === 0 || dynamicSkillsRefused()) return
   const now = Date.now()
   const loaded = await Promise.all(dirs.map(async dir => ({ dir, ...(await loadDynamicDir(dir)) })))
@@ -819,16 +844,26 @@ export async function addSkillDirectories(
   if (changed) {
     skillsLoadedSignal.emit()
   }
-  if (touched) {
-    activateConditionalSkillsForPaths(touched.filePaths, touched.cwd)
+}
+
+export async function discoverSkillsForPaths(filePaths: string[], cwd: string, triggers: Set<string> | undefined): Promise<void> {
+  if (filePaths.length === 0 || isBareMode()) return
+  try {
+    const dirs = await discoverSkillDirsForPaths(filePaths, cwd)
+    const fresh = dirs.filter(dir => !triggers?.has(dir))
+    for (const dir of fresh) triggers?.add(dir)
+    await addSkillDirectories(fresh)
+  } catch (error) {
+    logError(error)
   }
+  activateConditionalSkillsForPaths(filePaths, cwd)
 }
 
 export function getDynamicSkills(): Command[] {
   return [...dynamicSkills.values()]
 }
 
-export function activateConditionalSkillsForPaths(
+function activateConditionalSkillsForPaths(
   filePaths: string[],
   cwd: string,
 ): string[] {

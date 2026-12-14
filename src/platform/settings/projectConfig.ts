@@ -5,6 +5,14 @@ export const MERCURY_PROJECT_DIR = '.mercury'
 
 export const PROJECT_CONFIG_DIR_NAMES = [MERCURY_PROJECT_DIR] as const
 
+export const SHARED_SKILL_HOMES = ['.agents', '.claude'] as const
+
+export const SKILL_HOMES = [MERCURY_PROJECT_DIR, ...SHARED_SKILL_HOMES] as const
+
+export function skillDirsIn(root: string): string[] {
+  return SKILL_HOMES.map(home => join(root, home, 'skills'))
+}
+
 export function projectConfigDirs(root: string): [string] {
   return [join(root, MERCURY_PROJECT_DIR)]
 }

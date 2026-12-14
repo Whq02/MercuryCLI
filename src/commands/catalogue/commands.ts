@@ -90,6 +90,7 @@ import {
   clearSkillCaches,
   getDynamicSkills,
   getSkillDirCommands,
+  onDynamicSkillsLoaded,
 } from '../../integrations/skills/loadSkillsDir.js'
 import { isClaudeAISubscriber } from '../../models/sign-in/credentials/auth.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
@@ -368,6 +369,8 @@ export function clearCommandMemoizationCaches(): void {
   getSkillToolCommands.cache.clear?.()
   getSlashCommandToolSkills.cache.clear?.()
 }
+
+onDynamicSkillsLoaded(clearCommandMemoizationCaches)
 
 export function clearCommandsCache(): void {
   clearCommandMemoizationCaches()

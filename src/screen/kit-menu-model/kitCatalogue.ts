@@ -4,6 +4,7 @@ import { contributionCounts, parseServerRuntimeName, type ExtensionManifest } fr
 import { clearSkillCaches, getSkillDirCommands, getSkillLoadRefusals, type SkillLoadRefusal } from '../../integrations/skills/loadSkillsDir.js'
 import type { Command } from '../../commands/catalogue/command.js'
 import { getSettingSourceName, type SettingSource } from '../../platform/settings/settingSources.js'
+import { getDisplayPath } from '../../platform/files/file.js'
 import { clearAnthropicConnectorsCache } from '../../integrations/mcp/anthropicConnectors.js'
 import { getAllMcpConfigs } from '../../integrations/mcp/serverConfigs.js'
 import type { ScopedMcpServerConfig } from '../../integrations/mcp-shapes/mcpServerRecords.js'
@@ -40,7 +41,8 @@ function shadowedSkillNote(name: string, winner: string, shadowed: readonly stri
 }
 
 function skillCopyWords(command: Command): string {
-  return `${skillSourceWords(command)} skill`
+  const root = command.type === 'prompt' ? command.skillRoot : undefined
+  return `${skillSourceWords(command)} skill${root === undefined ? '' : ` at ${getDisplayPath(root)}`}`
 }
 
 function refreshKitCatalogueDoors(): void {

@@ -106,7 +106,7 @@ function isInsideTree(path: string, root: string): boolean {
   )
 }
 
-export function getProjectDirsUpToHome(subdir: string, cwd: string): string[] {
+export function getProjectDirsUpToHome(subdir: string, cwd: string, homes: readonly string[] = PROJECT_CONFIG_DIR_NAMES): string[] {
   let level = resolve(cwd)
   const home = normalizePathForComparison(resolve(homedir()).normalize('NFC'))
   let boundary = findGitRoot(cwd)
@@ -123,7 +123,7 @@ export function getProjectDirsUpToHome(subdir: string, cwd: string): string[] {
   for (;;) {
     const key = normalizePathForComparison(level)
     if (key === home) break
-    for (const name of PROJECT_CONFIG_DIR_NAMES) {
+    for (const name of homes) {
       const path = join(level, name, subdir)
       if (configDirExists(path)) dirs.push(path)
     }

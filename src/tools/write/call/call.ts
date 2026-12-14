@@ -1,6 +1,5 @@
 import { dirname } from 'node:path'
 
-import { flagEnv } from '../../../platform/substrate/flagRegistry.js'
 import type { ToolCall } from '../../kit/tool.js'
 import {
   recordNoChangeOutcome,
@@ -14,11 +13,7 @@ import { runtimeKernel } from '../../../engine/runtime-kernel/runtimeKernel.js'
 import { ownerFromToolUseContext } from '../../../engine/run-owner/resolveOwner.js'
 import { ideReadTextAvailable, ideWriteTextAvailable, readWholeTextViaIde, writeTextViaIdeWithReadBack } from '../../../integrations/acp/ideToolBridge.js'
 import { isRemotePath, markRemoteRead, remoteMovedSinceRead } from '../../../platform/remote-file-target/target.js'
-import {
-  activateConditionalSkillsForPaths,
-  addSkillDirectories,
-  discoverSkillDirsForPaths,
-} from '../../../integrations/skills/loadSkillsDir.js'
+import { discoverSkillsForPaths } from '../../../integrations/skills/loadSkillsDir.js'
 import { getCwd } from '../../../platform/files/cwd.js'
 import { countLinesChanged, getPatchForDisplay } from '../../../platform/text/diff.js'
 import { isENOENT } from '../../../platform/errors/errors.js'
@@ -32,7 +27,6 @@ import {
 import { fileHistoryEnabled, fileHistoryTrackEdit } from '../../engines/change-transaction/fileHistory.js'
 import { noteFileTouched } from '../../../sessions/mneme/lineageSession.js'
 import { readFileSyncWithMetadata, type LineEndingType } from '../../../platform/files/syncFileRead.js'
-import { isEnvTruthy } from '../../../platform/environment/envUtils.js'
 import { logError } from '../../../platform/logs/errorLog.js'
 import { expandPath } from '../../../platform/files/path.js'
 import { beginCreation, settleCreation } from '../../../permissions/rules/ownGround.js'
@@ -51,7 +45,6 @@ import {
 import { WRITE_TOOL_NAME } from '../../kit/names/write.js'
 import { WriteTool } from '../WriteTool.js'
 import type { Input, Output } from './schema.js'
-import { passedOverAs } from '../../../platform/errors/passedOver.js'
 
 function sha16(content: string): string {
   return runtimeKernel().hash.sha256Hex(content).slice(0, 16)
@@ -105,19 +98,7 @@ export const writeCall: ToolCall<Input, Output> = async (input, context, canUseT
   const expandedPath = farTarget !== null ? farTarget.path : expandPath(input.file_path)
   const parentDir = far !== null ? '' : dirname(expandedPath)
 
-  if (far === null && !isEnvTruthy(flagEnv('MERCURY_BARE'))) {
-    try {
-      const dirs = await discoverSkillDirsForPaths([expandedPath], getCwd())
-      const fresh = dirs.filter(dir => !context.dynamicSkillDirTriggers?.has(dir))
-      for (const dir of fresh) context.dynamicSkillDirTriggers?.add(dir)
-      if (fresh.length > 0) {
-        void Promise.resolve(addSkillDirectories(fresh)).catch(passedOverAs(undefined))
-      }
-      activateConditionalSkillsForPaths([expandedPath], getCwd())
-    } catch (err) {
-      logError(err)
-    }
-  }
+  if (far === null) await discoverSkillsForPaths([expandedPath], getCwd(), context.dynamicSkillDirTriggers)
   if (far === null) context.nestedMemoryAttachmentTriggers?.add(expandedPath)
 
   const created = far !== null ? null : beginCreation(expandedPath)

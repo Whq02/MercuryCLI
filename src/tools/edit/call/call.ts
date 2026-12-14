@@ -1,5 +1,4 @@
 import { dirname } from 'node:path'
-import { flagEnv } from '../../../platform/substrate/flagRegistry.js'
 import type { ToolCall } from '../../kit/tool.js'
 import { changeTransactionEnabled } from '../../engines/change-transaction/contracts.js'
 import type { EditHunkInput } from '../../engines/change-transaction/hunks.js'
@@ -11,7 +10,6 @@ import { ownerFromToolUseContext } from '../../../engine/run-owner/resolveOwner.
 import { ideReadTextAvailable, ideWriteTextAvailable, readRangeViaIde, readWholeTextViaIde, writeTextViaIdeWithReadBack } from '../../../integrations/acp/ideToolBridge.js'
 import { isRemotePath, markRemoteRead } from '../../../platform/remote-file-target/target.js'
 import { countLinesChanged } from '../../../platform/text/diff.js'
-import { isEnvTruthy } from '../../../platform/environment/envUtils.js'
 import { isENOENT } from '../../../platform/errors/errors.js'
 import { exactEndingChanges, getFileModificationTime, preserveUntouchedLineEndings, writeTextContent, type EndingChange } from '../../../platform/files/file.js'
 import { fileHistoryEnabled, fileHistoryTrackEdit } from '../../engines/change-transaction/fileHistory.js'
@@ -32,7 +30,8 @@ import { findActualString, getPatchForEdit, preserveQuoteStyleForFile, singleEdi
 import { buildEditedLines } from '../editResult.js'
 import type { getPatchFromContents } from '../../../platform/text/diff.js'
 import { ONE_GIB, type FarHeld, type Output, tooLargeToEdit, patchLineCounts, hasText, hunksInUse, editMode, attemptStaleHunkRecovery, splitLeadingBom } from './fileFacts.js'
-import { discoverSkillsForPath } from './skills.js'
+import { discoverSkillsForPaths } from '../../../integrations/skills/loadSkillsDir.js'
+import { getCwd } from '../../../platform/files/cwd.js'
 import { validateEditInput } from './validate.js'
 import { recordCarry, postLineAtOrAfter, knowledgeBeforeWrite, writtenBytesOf, stampOwnEditAsSeen, sameCallReadThrough, type ReadKnowledge } from './readKnowledge.js'
 import { withoutReadPrefixes } from './exactMatch.js'
@@ -75,9 +74,7 @@ export const editCall: ToolCall<FileEditInput, Output> = async (input, context, 
   const mode = editMode(input)
   const anchorChecked = changeTransactionEnabled() && hasText(input.expected_anchor)
 
-  if (far === null && !isEnvTruthy(flagEnv('MERCURY_BARE'))) {
-    await discoverSkillsForPath(context, expandedPath)
-  }
+  if (far === null) await discoverSkillsForPaths([expandedPath], getCwd(), context.dynamicSkillDirTriggers)
   if (far === null) context.nestedMemoryAttachmentTriggers?.add(expandedPath)
   const parentDir = far !== null ? '' : dirname(expandedPath)
   if (parentDir) {

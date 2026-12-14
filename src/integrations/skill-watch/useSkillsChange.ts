@@ -9,7 +9,7 @@ import {
   getCommands,
   type Command,
 } from '../../commands/catalogue/commands.js'
-import { projectConfigCandidatePaths } from '../../platform/settings/projectConfig.js'
+import { skillDirsIn } from '../../platform/settings/projectConfig.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { useSetAppStateMaybe } from '../../screen/app-state/AppState.js'
 import { getSessionId } from '../../boot/process-state/processState.js'
@@ -110,7 +110,7 @@ export function useSkillsChange(
       }
     }
 
-    for (const dir of projectConfigCandidatePaths(cwd, 'skills')) {
+    for (const dir of skillDirsIn(cwd)) {
       armWatch(dir)
     }
 

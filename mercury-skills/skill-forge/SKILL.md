@@ -7,7 +7,7 @@ argument-hint: "<skill name or path> [purpose]"
 
 Start from observed tasks, realistic trigger/non-trigger/sibling prompts, a no-skill baseline and the current skill. Write only what those tasks require; put optional depth in one-level `references/` files with one-line when-to-read pointers, without duplicating text across both.
 
-Place `SKILL.md` in `.mercury/skills/<name>/` (project) or `<config-home>/skills/<name>/` (personal). Prefer lowercase hyphenated directory names; built-in and bundled names win collisions.
+Place `SKILL.md` in `.mercury/skills/<name>/` (project) or `<config-home>/skills/<name>/` (personal). Mercury also loads `.agents/skills/<name>/` and `.claude/skills/<name>/` from the project chain and from the home folder (`src/platform/settings/projectConfig.ts`, CODE inspected 2026-12-14). The first copy of a name wins: home before project, the nearest folder first, `.mercury` before `.agents` before `.claude`; built-in and bundled names win over all of them. Prefer lowercase hyphenated directory names.
 
 Frontmatter:
 - `description`: start with the trigger (`Use when …`) and sibling boundary (`Not for …`), fitting whole within `MAX_LISTING_DESC_CHARS` (250 in `src/tools/kit/names/skill.ts`; `when-to-use`, if set, joins as `description - when-to-use` under that 250-char cap).

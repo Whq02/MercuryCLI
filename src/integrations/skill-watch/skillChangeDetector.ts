@@ -4,8 +4,8 @@ import { dirname, resolve, sep } from 'node:path'
 
 import * as chokidar from 'chokidar'
 
-import { clearCommandMemoizationCaches, clearCommandsCache } from '../../commands/catalogue/commands.js'
-import { clearSkillCaches, getProjectSkillsWatchPaths, getSkillsPath, onDynamicSkillsLoaded, SKILL_WALK_MAX_DEPTH } from '../skills/loadSkillsDir.js'
+import { clearCommandsCache } from '../../commands/catalogue/commands.js'
+import { clearSkillCaches, getProjectSkillsWatchPaths, getUserSkillDirs, onDynamicSkillsLoaded, SKILL_WALK_MAX_DEPTH } from '../skills/loadSkillsDir.js'
 import { resetSentSkillNames } from '../../engine/attachment-shapes/skillListing.js'
 import { registerCleanup } from '../../platform/processes/cleanupRegistry.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
@@ -68,10 +68,7 @@ function scheduleReload(path: string): void {
 function registerDynamicSkills(): void {
   if (dynamicSkillsRegistered) return
   dynamicSkillsRegistered = true
-  onDynamicSkillsLoaded(() => {
-    clearCommandMemoizationCaches()
-    changeSignal.emit()
-  })
+  onDynamicSkillsLoaded(() => changeSignal.emit())
 }
 
 function closeWatchers(): Promise<void[]> {
@@ -82,7 +79,7 @@ function closeWatchers(): Promise<void[]> {
 }
 
 function armWatchers(generation: number): string[] {
-  const roots = [getSkillsPath('userSettings', 'skills'), ...getProjectSkillsWatchPaths('skills')]
+  const roots = [...getUserSkillDirs(), ...getProjectSkillsWatchPaths()]
   const targets: string[] = []
   const ancestors = new Set<string>()
   const missing: string[] = []

@@ -1,6 +1,5 @@
 import { stat } from 'node:fs/promises'
 import { basename } from 'node:path'
-import { flagEnv } from '../../../platform/substrate/flagRegistry.js'
 import type { ToolResult, ToolUseContext, CanUseToolFn } from '../../kit/tool.js'
 import { ReadTool } from '../ReadTool.js'
 import { changeTransactionEnabled } from '../../engines/change-transaction/contracts.js'
@@ -10,13 +9,11 @@ import { ownerFromToolUseContext } from '../../../engine/run-owner/resolveOwner.
 import { ideReadTextAvailable } from '../../../integrations/acp/ideToolBridge.js'
 import type { RemoteRead } from '../../../platform/remote-files/bridge.js'
 import { isRemotePath, remoteReadGeneration } from '../../../platform/remote-file-target/target.js'
-import { activateConditionalSkillsForPaths, addSkillDirectories, discoverSkillDirsForPaths } from '../../../integrations/skills/loadSkillsDir.js'
+import { discoverSkillsForPaths } from '../../../integrations/skills/loadSkillsDir.js'
 import { hasBinaryExtension } from '../binaryExtensions.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
-import { isEnvTruthy } from '../../../platform/environment/envUtils.js'
 import { isENOENT } from '../../../platform/errors/errors.js'
 import { getCwd } from '../../../platform/files/cwd.js'
-import { logError } from '../../../platform/logs/errorLog.js'
 import { formatFileSize } from '../../../platform/text/format.js'
 import { createUserMessage } from '../../../engine/message-shapes/factories.js'
 import { expandPath } from '../../../platform/files/path.js'
@@ -202,19 +199,7 @@ export const readCall: (
     }
   }
 
-  if (remote === null && !isEnvTruthy(flagEnv('MERCURY_BARE'))) {
-    try {
-      const dirs = await discoverSkillDirsForPaths([fullFilePath], getCwd())
-      const fresh = dirs.filter(dir => !context.dynamicSkillDirTriggers?.has(dir))
-      for (const dir of fresh) context.dynamicSkillDirTriggers?.add(dir)
-      if (fresh.length > 0) {
-        void Promise.resolve(addSkillDirectories(fresh, { filePaths: [fullFilePath], cwd: getCwd() })).catch(passedOverAs(undefined))
-      }
-      activateConditionalSkillsForPaths([fullFilePath], getCwd())
-    } catch (err) {
-      logError(err)
-    }
-  }
+  if (remote === null) await discoverSkillsForPaths([fullFilePath], getCwd(), context.dynamicSkillDirTriggers)
 
   const parsedRanges =
     effectiveInput.ranges !== undefined && effectiveInput.ranges.length > 0

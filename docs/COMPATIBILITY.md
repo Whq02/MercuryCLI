@@ -170,11 +170,23 @@ source is your act (`docs/EXTENSIONS.md`).
 
 ## Skills
 
-Skills load from Mercury's homes alone (`.mercury/skills` under the starting
-project's instruction chain, `~/.mercury/skills`, the managed policy tree,
-and approved extensions in `src/integrations/skills/loadSkillsDir.ts` and
-`src/integrations/extensions/load/commands.ts`). A skill body's template tokens expand in
-Mercury's spelling alone, `${MERCURY_SKILL_DIR}` and `${MERCURY_SESSION_ID}`.
+Skills load from three kinds of folder: Mercury's own `.mercury/skills`, the
+shared `.agents/skills` and Claude Code's `.claude/skills`. In your home
+folder these are `~/.mercury/skills` (the `skills` folder of Mercury's config
+home), `~/.agents/skills` and `~/.claude/skills`. In a project they are read
+in every folder from the working directory up to the repository root, and in
+a subfolder once a file under it is read or edited, only after you trust the
+project. The managed policy tree and approved extensions add theirs
+(`src/integrations/skills/loadSkillsDir.ts`,
+`src/integrations/extensions/load/commands.ts`).
+
+The first copy of a name wins: your home folder before the project, the
+nearest folder first, `.mercury` before `.agents` before `.claude`, and
+built-in and bundled skills before all of them. A folder reached twice
+through a link, or an identical copy of the same skill, loads once. A
+different copy stays on disk unused, and the MCPs & Skills menu names where
+each copy is. A skill body's template tokens expand in Mercury's spelling
+alone, `${MERCURY_SKILL_DIR}` and `${MERCURY_SESSION_ID}`.
 
 ## Credentials on macOS
 
