@@ -170,12 +170,11 @@ export const readCall: (
     throw new Error(notAFileRefusal(effectiveRawPath, notAFile))
   }
 
-  const entry = context.readFileState.get(fullFilePath)
+  const entry = context.readFileState.shown(fullFilePath)
   if (
     context.calledByProgram !== true &&
     (remote !== null || !ideReadTextAvailable()) &&
     entry &&
-    entry.unseenByModel !== true &&
     entry.offset !== undefined &&
     !entry.isPartialView &&
     (effectiveInput.ranges === undefined || effectiveInput.ranges.length === 0) &&

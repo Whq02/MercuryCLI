@@ -316,11 +316,12 @@ export async function createAsyncAgentAttachmentsIfNeeded(context: ToolUseContex
   return attachments.map(attachment => createAttachmentMessage(attachment))
 }
 
+export function shownReadSnapshot(context: ToolUseContext): Record<string, { content: string; timestamp: number }> {
+  return Object.fromEntries(context.readFileState.shownEntries().map(([path, state]) => [path, { content: state.content, timestamp: state.timestamp }]))
+}
+
 export function snapshotAndClearReadState(context: ToolUseContext): Record<string, { content: string; timestamp: number }> {
-  const snapshot: Record<string, { content: string; timestamp: number }> = {}
-  for (const [path, state] of context.readFileState.entries()) {
-    snapshot[path] = { content: state.content, timestamp: state.timestamp }
-  }
+  const snapshot = shownReadSnapshot(context)
   context.readFileState.clear()
   context.loadedNestedMemoryPaths?.clear()
   return snapshot

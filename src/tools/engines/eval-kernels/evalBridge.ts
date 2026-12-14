@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { readFile, stat } from 'node:fs/promises'
 import { expandPath } from '../../../platform/files/path.js'
+import { wholeReadText } from '../../../platform/files/readFileInRange.js'
 import { getCwd } from '../../../platform/files/cwd.js'
 import { z } from 'zod/v4'
 import type { CanUseToolFn, Tool, ToolUseContext } from '../../kit/tool.js'
@@ -225,7 +226,7 @@ export function makeEvalBridgeServer(deps: EvalBridgeDeps): BridgeServer {
             const bytes = await readFile(path, { signal: ctx.abortController.signal })
             rawValue = bytes.toString(rawFile.bytes ? 'base64' : 'utf8')
             rawMarker = `${path}: ${bytes.length} bytes read into the cell`
-            if (!rawFile.bytes) ctx.readFileState.set(path, { content: rawValue, timestamp: Math.floor((await stat(path)).mtimeMs), offset: 0, limit: undefined })
+            if (!rawFile.bytes) ctx.readFileState.set(path, { content: wholeReadText(rawValue), timestamp: Math.floor((await stat(path)).mtimeMs), offset: 0, limit: undefined })
             return { data: { type: 'text', file: { filePath: path, content: rawMarker, numLines: 1, startLine: 1, totalLines: 1 } } }
           },
           mapToolResultToToolResultBlockParam(_output: unknown, tool_use_id: string) {

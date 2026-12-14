@@ -75,6 +75,10 @@ function normalizeLine(line: string): string {
   return line.endsWith('\r') ? line.slice(0, -1) : line
 }
 
+export function wholeReadText(text: string): string {
+  return stripBom(text).split('\n').map(normalizeLine).join('\n')
+}
+
 function throwIfAborted(signal?: AbortSignal): void {
   if (signal?.aborted) {
     throw signal.reason instanceof Error ? signal.reason : new Error('Read aborted')

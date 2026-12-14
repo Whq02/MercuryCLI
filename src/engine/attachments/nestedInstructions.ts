@@ -86,7 +86,7 @@ function instructionFilesToAttachments(memoryFiles: InstructionSourceEntry[], to
   const { loadedNestedMemoryPaths: ledger, readFileState: cache } = toolUseContext
   const cap = getMaxInstructionFileCharacterCount()
   return memoryFiles.flatMap(entry => {
-    if (ledger?.has(entry.path) || cache.has(entry.path)) return []
+    if (ledger?.has(entry.path) || cache.shown(entry.path) !== undefined) return []
     ledger?.add(entry.path)
     const shown = clipNestedGuide(entry, cap)
     cache.set(entry.path, contextRecordOf(entry, shown !== entry))

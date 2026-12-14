@@ -17,7 +17,7 @@ import { stripThinkingFromIndex } from '../../messages/apiFilters.js'
 import { previewFoldMemoryText } from '../foldRetirement.js'
 import { DEGRADED_SUMMARY_LENGTH, type NothingToFoldReason } from './foldLimits.js'
 import { foldedWorkOf, type FoldResult } from './foldResult.js'
-import { assembleAttachments } from './foldAttachments.js'
+import { assembleAttachments, shownReadSnapshot } from './foldAttachments.js'
 import { composeFoldSummaryText, createFoldMeter, isRestoredFileAttachment, withoutRestoredFiles } from './foldMeasure.js'
 import { turnAskInFlight, turnAskRows } from './turnAsk.js'
 
@@ -69,7 +69,7 @@ export async function projectManualFold(
   const previousSummaries = messages.filter(row => row.type === 'user' && row.isCompactSummary === true)
   const standIn = `<summary>\n${summarySkeleton()}\n${'summary '.repeat(Math.ceil(Math.max(DEGRADED_SUMMARY_LENGTH / 4, roughTokenCountEstimationForMessages(previousSummaries)) / 2))}</summary>`
   const marker = createFoldBoundaryMessage('manual', meter.context)
-  const capsule = buildRunContinuationCapsule(owner, [...context.readFileState.keys()])
+  const capsule = buildRunContinuationCapsule(owner, context.readFileState.shownEntries().map(([path]) => path))
   const memoryText = previewFoldMemoryText({
     messages,
     owner,
@@ -118,9 +118,7 @@ export async function projectManualFold(
   const totalRounds = groupMessagesByApiRound(messages).filter(group => group.some(row => row.type === 'assistant')).length
   const workingRoundsFolded = groupMessagesByApiRound(head).filter(group => group.some(row => row.type === 'assistant')).length
   const keptTokens = estimateContextTokens(keep, context.options.engineModel)
-  const snapshot: Record<string, { content: string; timestamp: number }> = {}
-  for (const [path, state] of context.readFileState.entries()) snapshot[path] = { content: state.content, timestamp: state.timestamp }
-  const attachments = await assembleAttachments(snapshot, context, keep, 'compact_full', [...context.readFileState.entries()], { userContext: cacheSafeParams.userContext })
+  const attachments = await assembleAttachments(shownReadSnapshot(context), context, keep, 'compact_full', [...context.readFileState.entries()], { userContext: cacheSafeParams.userContext })
   const projectedResult = (rows: typeof attachments): FoldResult => ({
     boundaryMarker: marker,
     summaryMessages: [summaryOf(keep), ...turnAskRows(turnAsk, keep)],

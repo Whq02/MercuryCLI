@@ -14,7 +14,7 @@ import { isENOENT } from '../../platform/errors/errors.js'
 import { getFileModificationTimeAsync, isFileWithinReadSizeLimit } from '../../platform/files/file.js'
 import { formatFileSize } from '../../platform/text/format.js'
 import { isImageFilePath } from '../../platform/images/imagePath.js'
-import { cacheKeys, type FileState } from '../../platform/files/fileStateCache.js'
+import type { FileState } from '../../platform/files/fileStateCache.js'
 import { getFsImplementation } from '../../platform/files/fsOperations.js'
 import { logError } from '../../platform/logs/errorLog.js'
 import { expandPath } from '../../platform/files/path.js'
@@ -151,7 +151,7 @@ function alreadyReadRow(filename: string, cached: FileState, startLine: number):
 }
 
 async function reusableRead(filename: string, context: ToolUseContext, offset?: number): Promise<AlreadyReadFileAttachment | null> {
-  const cached = context.readFileState.get(filename)
+  const cached = context.readFileState.shown(filename)
   if (!cached) return null
   if ((cached.offset ?? 0) !== 0 || cached.limit !== undefined) return null
   try {
@@ -218,12 +218,10 @@ async function changedContent(filename: string, previous: string, output: ReadOu
   return []
 }
 
-type MovedRead = { key: string; path: string; previous: FileState; windowed: boolean }
+type MovedRead = { key: string; path: string; previous: FileState; held: FileState; windowed: boolean }
 type FreshRead = { key: string; path: string; previous: FileState; data: ReadOutput }
 
-async function movedRead(key: string, context: ToolUseContext, state: ReturnType<ToolUseContext['getAppState']>): Promise<MovedRead | null> {
-  const previous = context.readFileState.get(key)
-  if (!previous) return null
+async function movedRead(key: string, previous: FileState, context: ToolUseContext, state: ReturnType<ToolUseContext['getAppState']>): Promise<MovedRead | null> {
   if (isRemotePath(key)) return null
   const windowed = (previous.offset ?? 0) !== 0 || previous.limit !== undefined
   if (windowed && previous.isPartialView) return null
@@ -235,7 +233,7 @@ async function movedRead(key: string, context: ToolUseContext, state: ReturnType
       context.readFileState.delete(key)
       return null
     }
-    return { key, path, previous, windowed }
+    return { key, path, previous, held: context.readFileState.get(key) ?? previous, windowed }
   } catch (failure) {
     if (isENOENT(failure)) context.readFileState.delete(key)
     return null
@@ -272,10 +270,10 @@ const CHANGED_FILE_SLICE_MS = 8
 const CHANGED_FILE_READ_AHEAD = 8
 
 export async function getChangedFiles(context: ToolUseContext): Promise<Attachment[]> {
-  const keys = cacheKeys(context.readFileState)
-  if (!keys.length) return []
+  const shown = context.readFileState.shownEntries()
+  if (!shown.length) return []
   const state = context.getAppState()
-  const moved = (await Promise.all(keys.map(key => movedRead(key, context, state)))).filter(read => read !== null)
+  const moved = (await Promise.all(shown.map(([key, previous]) => movedRead(key, previous, context, state)))).filter(read => read !== null)
   const calledOff = context.abortController.signal
   const notes: Attachment[] = []
   const fresh: Array<FreshRead | null> = []
@@ -295,7 +293,7 @@ export async function getChangedFiles(context: ToolUseContext): Promise<Attachme
   }
   const untold = moved.slice(told).map((read, at) => ({ read, fresh: fresh[told + at] }))
   for (const { read, fresh: unsaid } of untold.reverse()) {
-    if (unsaid) context.readFileState.set(read.key, read.previous)
+    if (unsaid) context.readFileState.set(read.key, read.held)
     else context.readFileState.get(read.key)
   }
   return notes

@@ -11,6 +11,7 @@ export type FileState = {
   lineAnchors?: true
   sqliteRowIdentity?: string
   unseenByModel?: true
+  shownBefore?: FileState
 }
 
 export const READ_FILE_STATE_CACHE_SIZE = 100
@@ -21,15 +22,18 @@ function cacheKey(path: string): string {
   return isRemotePath(path) ? path : normalize(path)
 }
 
-function shownToModel(held: FileState | undefined, read: FileState): boolean {
+function shownState(held: FileState | undefined): FileState | undefined {
+  return held?.unseenByModel === true ? held.shownBefore : held
+}
+
+function sameRead(shown: FileState | undefined, read: FileState): boolean {
   return (
-    held !== undefined &&
-    held.unseenByModel !== true &&
-    held.timestamp === read.timestamp &&
-    held.offset === read.offset &&
-    held.limit === read.limit &&
-    held.isPartialView === read.isPartialView &&
-    held.content === read.content
+    shown !== undefined &&
+    shown.timestamp === read.timestamp &&
+    shown.offset === read.offset &&
+    shown.limit === read.limit &&
+    shown.isPartialView === read.isPartialView &&
+    shown.content === read.content
   )
 }
 
@@ -47,7 +51,7 @@ export class FileStateCache {
       new LRUCache({
         max: maxEntries,
         maxSize: maxSizeBytes,
-        sizeCalculation: state => Math.max(1, Buffer.byteLength(state.content, 'utf8')),
+        sizeCalculation: state => Math.max(1, Buffer.byteLength(state.content, 'utf8') + Buffer.byteLength(state.shownBefore?.content ?? '', 'utf8')),
       }),
       false,
     )
@@ -77,9 +81,21 @@ export class FileStateCache {
     return this.store.get(cacheKey(path))
   }
 
+  shown(path: string): FileState | undefined {
+    return shownState(this.store.get(cacheKey(path)))
+  }
+
+  shownEntries(): [string, FileState][] {
+    return [...this.store.entries()].flatMap(([path, held]): [string, FileState][] => {
+      const shown = shownState(held)
+      return shown === undefined ? [] : [[path, shown]]
+    })
+  }
+
   set(path: string, state: FileState): this {
     const key = cacheKey(path)
-    this.store.set(key, this.program && !shownToModel(this.store.peek(key), state) ? { ...state, unseenByModel: true } : state)
+    const shown = this.program ? shownState(this.store.peek(key)) : undefined
+    this.store.set(key, !this.program || sameRead(shown, state) ? state : { ...state, unseenByModel: true, shownBefore: shown?.timestamp === state.timestamp ? shown : undefined })
     return this
   }
 

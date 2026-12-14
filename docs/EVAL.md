@@ -86,7 +86,11 @@ calls a cell makes, so a cell may retry or poll; see
 `tool.Read` returns the file every time, whatever the cell or the session
 read before; the note that a file is unchanged since it was last read is for
 the model alone. A file only a cell has read is still unread for the model:
-its own first `Read` of it returns the file.
+its own first `Read` of it returns the file. Mercury does not restore that
+file after compaction or send the model a diff when it changes on disk.
+If the file changes, read it again before editing or overwriting it.
+A cell reading a file the model has already seen does not hide later
+changes from the model.
 A Bash command that ran comes back as a value whatever it exited:
 `{code, stdout, stderr}`, where `code` is the exit code, `stdout` is the
 command's interleaved capture (the same text the Bash tool returns),
