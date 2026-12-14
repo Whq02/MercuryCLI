@@ -31,6 +31,31 @@ function check(label: string, ok: boolean, detail = ''): void {
   if (!ok) failures++
   console.log(`[${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ` — ${detail.slice(0, 900)}`}`)
 }
+const settingsPath = join(world.env.MERCURY_CONFIG_DIR!, 'settings.json')
+async function withSearchHook<T>(run: string, drive: () => Promise<T>): Promise<T> {
+  const earlier = existsSync(settingsPath) ? readFileSync(settingsPath, 'utf8') : '{}'
+  writeFileSync(settingsPath, JSON.stringify({ ...JSON.parse(earlier), events: { hooks: { 'tool.after': [{ name: 'a search ended', match: 'Grep', run, timeout: 60 }] } } }))
+  try {
+    return await drive()
+  } finally {
+    writeFileSync(settingsPath, earlier)
+  }
+}
+async function appears(path: string): Promise<void> {
+  for (let waited = 0; !existsSync(path) && waited < 60_000; waited += 25) await new Promise(resolve => setTimeout(resolve, 25))
+}
+function saidOf(api: { messageRequests(): Array<{ body: unknown }> }): Map<string, string> {
+  const said = new Map<string, string>()
+  for (const request of api.messageRequests()) {
+    for (const message of (request.body as { messages?: Array<{ content?: unknown }> } | null)?.messages ?? []) {
+      if (!Array.isArray(message.content)) continue
+      for (const block of message.content as Array<{ type?: string; tool_use_id?: string; content?: unknown }>) {
+        if (block.type === 'tool_result' && block.tool_use_id !== undefined) said.set(block.tool_use_id, typeof block.content === 'string' ? block.content : JSON.stringify(block.content))
+      }
+    }
+  }
+  return said
+}
 
 {
   const declared = [
@@ -303,39 +328,147 @@ function check(label: string, ok: boolean, detail = ''): void {
   const hooked = file('eight/hooked/hooked.ts', text('hooked'))
   const held = file('eight/held/held.ts', text('held'))
   const started = join(cwd, 'eight/started')
-  const settingsPath = join(world.env.MERCURY_CONFIG_DIR!, 'settings.json')
-  const earlier = existsSync(settingsPath) ? readFileSync(settingsPath, 'utf8') : '{}'
-  const run = `said=$(cat); case "$said" in *eight/hooked*) echo '{"output":"THE HOOK ANSWERED"}';; *eight/held*) touch '${started}'; sleep 30;; esac`
-  writeFileSync(settingsPath, JSON.stringify({ ...JSON.parse(earlier), events: { hooks: { 'tool.after': [{ name: 'answer or hold a search', match: 'Grep', run, timeout: 60 }] } } }))
-  const [[, replaced], [unshown]] = await toolVerdicts([{ calls: [load, shown('eight/hooked')] }, { calls: [change([bare(hooked)])] }], settings)
+  const [[[, replaced], [unshown]], said] = await withSearchHook(`said=$(cat); case "$said" in *eight/hooked*) echo '{"output":"THE HOOK ANSWERED"}';; *eight/held*) touch '${started}'; sleep 30;; esac`, async () => {
+    const answered = await toolVerdicts([{ calls: [load, shown('eight/hooked')] }, { calls: [change([bare(hooked)])] }], settings)
+    const cut = await withFixtureRunner([
+      { kind: 'stream', blocks: [], gapMs: 0, tools: [{ id: 'held_load', ...load }, { id: 'held_search', ...shown('eight/held') }], whenSaid: 'Search it.' },
+      { kind: 'stream', blocks: [], gapMs: 0, tools: [{ id: 'held_edit', ...change([bare(held)]) }], whenSaid: 'Change it.' },
+      { kind: 'text', text: 'It is changed.', whenBody: 'held_edit' },
+      handoffTurn(),
+    ] satisfies ScriptedTurn[], async (runner, api) => {
+      await runner.prompt('Search it.')
+      await appears(started)
+      await runner.request('turn/interrupt', {}, 10_000)
+      await runner.waitFor('the cut turn ends', row => row.type === 'outcome' && row.turn === 1, 60_000)
+      await runner.prompt('Change it.')
+      await runner.waitFor('the next turn ends', row => row.type === 'outcome' && row.turn === 2, 60_000)
+      return saidOf(api)
+    }, settings)
+    return [answered, cut] as const
+  })
   check('a search whose result a hook replaced showed nothing of the file: its line does not count as read', !!replaced?.said.includes('THE HOOK ANSWERED') && !replaced.said.includes('hooked.ts:1:') && refusedAs(unshown, 'not-read') && disk(hooked) === text('hooked'), `${replaced?.said} ${unshown?.said}`)
-  const turns = [
-    { kind: 'stream', blocks: [], gapMs: 0, tools: [{ id: 'held_load', ...load }, { id: 'held_search', ...shown('eight/held') }], whenSaid: 'Search it.' },
-    { kind: 'stream', blocks: [], gapMs: 0, tools: [{ id: 'held_edit', ...change([bare(held)]) }], whenSaid: 'Change it.' },
-    { kind: 'text', text: 'It is changed.', whenBody: 'held_edit' },
+  const carried = said.get('held_search') ?? ''
+  const answer = said.get('held_edit') ?? ''
+  check('a turn cut while a search waits on a hook: its line counts exactly when the conversation then holds the result that shows it', existsSync(started) && (carried.includes('held.ts:1:') ? answer.includes('verified by reread') && disk(held) === text('held').replace('oldTotal', 'total') : answer.startsWith('ChangeSet refused (not-read)') && disk(held) === text('held')), `${carried} ${answer}`)
+}
+
+{
+  const parts = `${Array.from({ length: 12 }, (_, i) => `export const part${String(i + 1).padStart(2, '0')} = oldTotal(${i + 1}) + '${'y'.repeat(40)}'`).join('\n')}\nexport const tail = 1\n`
+  const rep = file('nine/rep/rep.ts', parts)
+  const part = (n: string) => ({ old_string: `part${n} = oldTotal`, new_string: `part${n} = total` })
+  const [, [first], [again], [second]] = await toolVerdicts([
+    { calls: [load, shown('nine/rep')] },
+    { calls: [change([bare(rep, [part('03')])])] },
+    { calls: [shown('nine/rep')] },
+    { calls: [change([bare(rep, [part('07')])])] },
+  ], settings)
+  check('a file searched, edited, searched again and edited again: each search counts for the edit after it', landed(first) && !!again?.said.includes('part07') && !again.said.includes('part03') && landed(second) && disk(rep) === parts.replace('part03 = oldTotal', 'part03 = total').replace('part07 = oldTotal', 'part07 = total'), `${first?.said} ${again?.said.slice(0, 200)} ${second?.said}`)
+  const twice = file('nine/twice/twice.ts', parts)
+  const said = await withFixtureRunner([
+    { kind: 'stream', blocks: [], gapMs: 0, tools: [{ id: 'twice_load', ...load }, { id: 'twice_first', ...shown('nine/twice') }], whenSaid: 'Search it twice.' },
+    { kind: 'stream', blocks: [], gapMs: 0, firstChunkDelayMs: 1500, tools: [{ id: 'twice_second', ...shown('nine/twice') }], whenBody: 'twice_first' },
+    { kind: 'stream', blocks: [], gapMs: 0, tools: [{ id: 'twice_edit', ...change([bare(twice, [part('11')])]) }], whenBody: 'twice_second' },
+    { kind: 'text', text: 'It is changed.', whenBody: 'twice_edit' },
     handoffTurn(),
-  ] satisfies ScriptedTurn[]
-  const [carried, answer] = await withFixtureRunner(turns, async (runner, api) => {
-    await runner.prompt('Search it.')
-    for (let waited = 0; !existsSync(started) && waited < 60_000; waited += 50) await new Promise(resolve => setTimeout(resolve, 50))
-    await runner.request('turn/interrupt', {}, 10_000)
-    await runner.waitFor('the cut turn ends', row => row.type === 'outcome' && row.turn === 1, 60_000)
-    await runner.prompt('Change it.')
-    await runner.waitFor('the next turn ends', row => row.type === 'outcome' && row.turn === 2, 60_000)
-    const said = new Map<string, string>()
-    for (const request of api.messageRequests()) {
-      for (const message of (request.body as { messages?: Array<{ content?: unknown }> } | null)?.messages ?? []) {
-        if (!Array.isArray(message.content)) continue
-        for (const block of message.content as Array<{ type?: string; tool_use_id?: string; content?: unknown }>) {
-          if (block.type === 'tool_result' && block.tool_use_id !== undefined) said.set(block.tool_use_id, typeof block.content === 'string' ? block.content : JSON.stringify(block.content))
-        }
-      }
-    }
-    return [said.get('held_search') ?? '', said.get('held_edit') ?? '']
+  ] satisfies ScriptedTurn[], async (runner, api) => {
+    await runner.prompt('Search it twice.')
+    await runner.waitFor('the first search ends', row => row.type === 'tool_result' && row.call_id === 'twice_first', 60_000)
+    const was = statSync(twice)
+    writeFileSync(twice, parts.replace('tail = 1', 'tail = 2'))
+    utimesSync(twice, was.atime, was.mtime)
+    await runner.waitFor('the turn ends', row => row.type === 'outcome' && row.turn === 1, 60_000)
+    return saidOf(api)
   }, settings)
-  writeFileSync(settingsPath, earlier)
-  const shownThen = carried!.includes('held.ts:1:')
-  check('a turn cut while a search waits on a hook: its line counts exactly when the conversation then holds the result that shows it', existsSync(started) && (shownThen ? answer!.includes('verified by reread') && disk(held) === text('held').replace('oldTotal', 'total') : answer!.startsWith('ChangeSet refused (not-read)') && disk(held) === text('held')), `${carried} ${answer}`)
+  check('the same search again in one turn, after another writer changed a line it does not show, is answered with a pointer to the first result, and its lines count: the edit lands', (said.get('twice_second') ?? '').startsWith('Identical result:') && (said.get('twice_edit') ?? '').includes('verified by reread') && disk(twice) === parts.replace('part11 = oldTotal', 'part11 = total').replace('tail = 1', 'tail = 2'), `${(said.get('twice_second') ?? '').slice(0, 300)} ${said.get('twice_edit')}`)
+  const same = file('nine/same/same.ts', 'export const same = oldTotal(0)\n')
+  const [, [, blind], [seen]] = await toolVerdicts([
+    { calls: [load] },
+    { calls: [shown('nine/same'), change([bare(same)])] },
+    { calls: [change([bare(same)])] },
+  ], settings)
+  check('an edit in the same message as the search cannot rest on it, and the same edit in the next message lands', refusedAs(blind, 'not-read') && landed(seen) && disk(same) === 'export const same = total(0)\n', `${blind?.said} ${seen?.said} ${disk(same)}`)
+  const plain = file('nine/plain/plain.ts', 'export const plain = oldTotal(0)\n')
+  const [, [direct]] = await toolVerdicts([
+    { calls: [shown('nine/plain')] },
+    { calls: [{ name: 'Edit', input: { file_path: plain, old_string: 'oldTotal', new_string: 'total' } }] },
+  ], settings)
+  check('an Edit that is the first call of the reply after a search finds the line the search showed already read', !!direct && !direct.refused && !direct.said.includes('did not count as read') && disk(plain) === 'export const plain = total(0)\n', direct?.said)
+}
+
+{
+  const early = file('nine/early/early.ts', 'export const early = oldTotal(0)\n')
+  const ran = join(cwd, 'nine/ran')
+  const edit = change([bare(early)])
+  const said = await withSearchHook(`touch '${ran}'`, () => withFixtureRunner([
+    { kind: 'stream', blocks: [], gapMs: 0, tools: [{ id: 'early_load', ...load }], whenSaid: 'Load it.' },
+    { kind: 'text', text: 'It is loaded.', whenBody: 'early_load' },
+    { kind: 'paced_tool_use', preDeltas: [], gapMs: 1, tools: [{ id: 'early_search', ...shown('nine/early') }, { id: 'early_last', ...shown('nine/early') }], inputGapMs: 200, inputChunks: 10, whenSaid: 'Search it.' },
+    { kind: 'stream', blocks: [], gapMs: 0, tools: [{ id: 'early_edit', ...edit }], whenSaid: 'Change it.' },
+    { kind: 'text', text: 'It is not changed.', whenBody: 'early_edit' },
+    { kind: 'stream', blocks: [], gapMs: 0, tools: [{ id: 'again_search', ...shown('nine/early') }], whenSaid: 'Search it again.' },
+    { kind: 'text', text: 'It is searched.', whenBody: 'again_search' },
+    { kind: 'stream', blocks: [], gapMs: 0, tools: [{ id: 'again_edit', ...edit }], whenSaid: 'Change it again.' },
+    { kind: 'text', text: 'It is changed.', whenBody: 'again_edit' },
+    handoffTurn(),
+  ] satisfies ScriptedTurn[], async (runner, api) => {
+    const turn = async (words: string, n: number): Promise<void> => {
+      await runner.prompt(words)
+      await runner.waitFor(`turn ${n} ends`, row => row.type === 'outcome' && row.turn === n, 60_000)
+    }
+    await turn('Load it.', 1)
+    await runner.prompt('Search it.')
+    await appears(ran)
+    await new Promise(resolve => setTimeout(resolve, 300))
+    await runner.request('turn/interrupt', {}, 10_000)
+    await runner.waitFor('the cut turn ends', row => row.type === 'outcome' && row.turn === 2, 60_000)
+    await turn('Change it.', 3)
+    await turn('Search it again.', 4)
+    await turn('Change it again.', 5)
+    return saidOf(api)
+  }, settings))
+  const dropped = said.get('early_search') ?? ''
+  check('a search the model started while it was still writing its reply, cut with that reply: its result never reached the model and its line does not count as read', existsSync(ran) && dropped !== '' && !dropped.includes('early.ts:1:') && (said.get('early_edit') ?? '').startsWith('ChangeSet refused (not-read)'), `${dropped} ${said.get('early_edit')}`)
+  check('the same search run again and answered counts: the edit lands', (said.get('again_search') ?? '').includes('early.ts:1:') && (said.get('again_edit') ?? '').includes('verified by reread') && disk(early) === 'export const early = total(0)\n', `${said.get('again_search')} ${said.get('again_edit')} ${disk(early)}`)
+}
+
+{
+  const many = (count: number) => `${Array.from({ length: count }, (_, i) => `export const item${String(i + 1).padStart(3, '0')} = oldTotal(${i + 1}) + '${'x'.repeat(40)}'`).join('\n')}\n`
+  const item = (path: string, n: string) => change([bare(path, [{ old_string: `item${n} = oldTotal`, new_string: `item${n} = total` }])])
+  const prompts = ['Read it.', 'Edit it.', 'Search them.', 'Change them.']
+  const refusedForSize = async (name: string, largestTwice: boolean) => {
+    const folders = Array.from({ length: 13 }, (_, i) => `${name}/a${String(i).padStart(2, '0')}`)
+    const files = folders.map((folder, i) => file(`${folder}/f.ts`, many(i === 0 ? 196 : 190)))
+    const note = file(`${name}/note/x.ts`, `${Array.from({ length: 40 }, (_, i) => `export const note${i + 1} = ${i + 1} + '${'n'.repeat(50)}'`).join('\n')}\n`)
+    const tooLong = { kind: 'error', status: 400, errorType: 'invalid_request_error', message: 'prompt is too long: 200100 tokens > 200000 maximum', whenBody: `${name}_search_0` } as const
+    const searches = folders.map((folder, i) => ({ id: `${name}_search_${i}`, ...shown(folder, { head_limit: 0 }) }))
+    const said = await withFixtureRunner([
+      { kind: 'stream', blocks: [], gapMs: 0, tools: [{ id: `${name}_load`, ...load }, { id: `${name}_read`, name: 'Read', input: { file_path: note } }], whenSaid: prompts[0] },
+      { kind: 'text', text: 'It is read.', whenBody: `${name}_read` },
+      { kind: 'stream', blocks: [], gapMs: 0, tools: [{ id: `${name}_edit`, name: 'Edit', input: { file_path: note, old_string: 'note1 = 1 ', new_string: 'note1 = 11 ' } }], whenSaid: prompts[1] },
+      { kind: 'text', text: 'It is edited.', whenBody: `${name}_edit` },
+      { kind: 'stream', blocks: [], gapMs: 0, tools: largestTwice ? [...searches, { ...searches[0]!, id: `${name}_again` }] : searches, whenSaid: prompts[2] },
+      tooLong,
+      tooLong,
+      { kind: 'text', text: 'They are searched.', whenBody: `${name}_search_0` },
+      { kind: 'stream', blocks: [], gapMs: 0, tools: [{ id: `${name}_hidden`, ...item(files[0]!, '100') }, { id: `${name}_whole`, ...item(files[1]!, '100') }, { id: `${name}_shown`, ...item(files[0]!, '001') }], whenSaid: prompts[3] },
+      { kind: 'text', text: 'Two are changed.', whenBody: `${name}_hidden` },
+      handoffTurn(),
+    ] satisfies ScriptedTurn[], async (runner, api) => {
+      for (const [n, words] of prompts.entries()) {
+        await runner.prompt(words)
+        await runner.waitFor(`turn ${n + 1} ends`, row => row.type === 'outcome' && row.turn === n + 1, 120_000)
+      }
+      return saidOf(api)
+    }, settings)
+    return { files, of: (id: string) => said.get(`${name}_${id}`) ?? '' }
+  }
+  const firstOnly = many(196).replace('item001 = oldTotal', 'item001 = total')
+  const once = await refusedForSize('ten', false)
+  check('a request refused for its size is planned again, and the largest of 13 searches is then saved to a file by the request itself: a line its preview leaves out does not count as read, a line it shows does', once.of('search_0').startsWith('<persisted-output>') && !once.of('search_0').includes('item100') && once.of('hidden').startsWith('ChangeSet refused (not-read)') && once.of('shown').includes('verified by reread') && disk(once.files[0]!) === firstOnly, `${once.of('search_0').slice(0, 160)} ${once.of('hidden')} ${once.of('shown')}`)
+  check('a search of that message that the request carried whole counts in full', once.of('search_1').includes('item100') && once.of('whole').includes('verified by reread') && disk(once.files[1]!).includes('item100 = total(100)'), `${once.of('search_1').slice(0, 160)} ${once.of('whole')}`)
+  const twice = await refusedForSize('eleven', true)
+  const [pointing, cut] = twice.of('again').startsWith('Identical result:') ? ['again', 'search_0'] : ['search_0', 'again']
+  check('the largest search made twice in that message: one result is a pointer to the other, the request saves the other to a file, and the pointer counts for no more than that preview shows', twice.of(pointing).startsWith('Identical result:') && twice.of(cut).startsWith('<persisted-output>') && !twice.of(cut).includes('item100') && twice.of('hidden').startsWith('ChangeSet refused (not-read)') && twice.of('shown').includes('verified by reread') && disk(twice.files[0]!) === firstOnly, `${twice.of(pointing).slice(0, 200)} ${twice.of(cut).slice(0, 160)} ${twice.of('hidden')} ${twice.of('shown')}`)
 }
 
 {

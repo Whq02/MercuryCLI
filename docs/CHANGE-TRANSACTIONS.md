@@ -142,13 +142,21 @@ the ledger's missing lines are carried, and the edit lands with them in its
 result. If a required knowledge lookup throws, its own error is reported
 instead of claiming the file was never read.
 
-A search's match lines count as read when its result leaves the tool call,
-and only the lines that result shows. Of a result saved to a file for its
-size, the lines of the preview count and the rest do not; a result a hook
-replaced and a call cut before it answered count for nothing. A result that
-shows less takes nothing from lines read before it or beside it. A tool call
-made from an Eval cell hands the cell the whole result, and every line of it
-counts.
+A search's match lines count as read when the result that shows them
+reaches its reader, and only the lines that result shows. A search the model
+calls in a turn counts from the next reply in which the model calls a tool,
+by what the request behind that reply showed of the result: all of it, the
+preview of a result saved to a file for its size by the call or by the
+request, or nothing when a hook replaced it, the call was cut before it
+answered, or its answer was dropped with an interrupted or retried reply. A
+search answered with a pointer to an identical earlier result counts by what
+that request showed of the earlier result. So an edit in the same message as
+a search cannot rest on it; and when such an edit lands on other reads, the
+search's lines of that file do not count afterwards, because the result
+shows the file as it stood before the edit. A call made outside a turn's
+rounds, as from an Eval cell, hands its caller the whole result, and every
+line of it counts at once. A result that shows less takes nothing from lines
+read before it or beside it.
 
 A Read of a file over the token cap answers with its first window as an
 ordinary result, bounded by the Read's own line budget and token cap, and

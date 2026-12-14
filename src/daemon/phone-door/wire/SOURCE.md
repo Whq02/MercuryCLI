@@ -2,7 +2,7 @@
 
 The six TypeScript files here are copied whole from the phone app. The
 SHA-256 of the app's source manifest for this snapshot is
-`7c33b5cf420b10d535550fbde0b0762ab623cf28b9934b13b2f9b5c058e28b30`.
+`a40906919127fc20f4898771485748e45074016ecc3c86e60da2396b3ee1fe95`.
 
 The SHA-256 of the six wire checksums is
 `5ae1bd97d7861f93766ed86ba690993f52b14395815ccdb5e2afd62f065d2951`.

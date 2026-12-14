@@ -521,7 +521,7 @@ interface RepeatedResultObservation {
   messages: readonly unknown[] | undefined
 }
 
-export async function repeatedResultPointer(owner: OwnerKey, observation: RepeatedResultObservation): Promise<string | null> {
+export async function repeatedResultPointer(owner: OwnerKey, observation: RepeatedResultObservation): Promise<{ words: string; earlier: string } | null> {
   try {
     const { result, toolUseID, roundID } = observation
     if (result.is_error === true || isBookkeepingTool(observation.toolName)) return null
@@ -548,7 +548,10 @@ export async function repeatedResultPointer(owner: OwnerKey, observation: Repeat
     }
     const kept = await persistToolResult(extracted.content, toolUseID)
     const where = 'error' in kept ? '' : ` The full text is also kept at ${kept.filepath}.`
-    return `${REPEATED_RESULT_TAG} this ${observation.toolName} call (${argumentPreview(observation.arguments)}) returned exactly the same ${extracted.text.length} characters as call ${known.toolUseID} earlier in this turn, so the text is not repeated here. Reread that result — it is unchanged.${where}`
+    return {
+      earlier: known.toolUseID,
+      words: `${REPEATED_RESULT_TAG} this ${observation.toolName} call (${argumentPreview(observation.arguments)}) returned exactly the same ${extracted.text.length} characters as call ${known.toolUseID} earlier in this turn, so the text is not repeated here. Reread that result — it is unchanged.${where}`,
+    }
   } catch (error) {
     passedOver(error)
     return null

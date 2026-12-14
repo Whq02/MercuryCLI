@@ -29,13 +29,21 @@ interface FileLedger {
   ranges: SeenRange[]
 }
 
+interface HandedRows {
+  request: WeakRef<object>
+  carried: string
+  earlier: string | null
+  rows: ShownRows[]
+}
+
 interface LedgerState {
   files: Map<string, FileLedger>
+  handed: Map<string, HandedRows>
 }
 
 const store = new OwnerScopedStore<LedgerState>({
   name: 'seen-lines',
-  create: () => ({ files: new Map() }),
+  create: () => ({ files: new Map(), handed: new Map() }),
   cap: 32,
 })
 registerOwnerScopedStore(store)
@@ -386,7 +394,11 @@ export function holdShownRows(use: { toolUseId?: string; calledByProgram?: true 
   if (held !== undefined && held.length < SEEN_LINES_BOUNDS.heldRows) held.push(shown)
 }
 
-export function openShownRows(owner: OwnerKey, toolUseId: string): { delivered(text: string): void; close(): void } {
+export function openShownRows(owner: OwnerKey, toolUseId: string): {
+  delivered(words: () => string): void
+  handedOn(words: () => string, repeat: { words: string; earlier: string } | null, request: object): void
+  close(): void
+} {
   const key = heldKey(owner, toolUseId)
   const held: ShownRows[] = []
   heldRows.delete(key)
@@ -396,18 +408,52 @@ export function openShownRows(owner: OwnerKey, toolUseId: string): { delivered(t
     if (oldest === undefined) break
     heldRows.delete(oldest)
   }
+  store.peek(owner)?.handed.delete(toolUseId)
   const settle = (): ShownRows[] => {
     if (heldRows.get(key) === held) heldRows.delete(key)
     return held.splice(0)
   }
   return {
-    delivered(text) {
+    delivered(words) {
       const shown = settle()
-      if (shown.length > 0) recordDeliveredRows(owner, shown, shownIn(text))
+      if (shown.length > 0) recordDeliveredRows(owner, shown, shownIn(words()))
+    },
+    handedOn(words, repeat, request) {
+      const shown = settle()
+      if (shown.length === 0) return
+      const text = words()
+      const reach = shownIn(text)
+      const rows = shown.flatMap(each => {
+        const count = reach(each)
+        return count === 0 ? [] : [{ ...each, rows: each.rows.slice(0, count) }]
+      })
+      if (rows.length === 0) return
+      const handed = store.get(owner).handed
+      handed.set(toolUseId, { request: new WeakRef(request), carried: repeat?.words ?? text, earlier: repeat?.earlier ?? null, rows })
+      while (handed.size > SEEN_LINES_BOUNDS.heldUses) {
+        const oldest = handed.keys().next().value as string | undefined
+        if (oldest === undefined) break
+        handed.delete(oldest)
+      }
     },
     close() {
       settle()
     },
+  }
+}
+
+export function settleHandedRows(owner: OwnerKey, request: object, resultWords: (toolUseIds: ReadonlySet<string>) => ReadonlyMap<string, string>): void {
+  const handed = store.peek(owner)?.handed
+  if (handed === undefined || handed.size === 0) return
+  const due = [...handed].filter(([, use]) => use.request.deref() !== request)
+  if (due.length === 0) return
+  const words = resultWords(new Set(due.flatMap(([toolUseId, use]) => (use.earlier === null ? [toolUseId] : [toolUseId, use.earlier]))))
+  for (const [toolUseId, use] of due) {
+    handed.delete(toolUseId)
+    const carried = words.get(toolUseId)
+    if (carried === undefined) continue
+    if (use.earlier === null) recordDeliveredRows(owner, use.rows, carried === use.carried ? shown => shown.rows.length : shownIn(carried))
+    else if (carried.startsWith(use.carried)) recordDeliveredRows(owner, use.rows, shownIn(words.get(use.earlier) ?? ''))
   }
 }
 

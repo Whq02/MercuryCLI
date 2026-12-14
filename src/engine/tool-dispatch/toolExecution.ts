@@ -27,7 +27,7 @@ import type { HermesKillInfo } from '../../permissions/rules/capabilityGate.js'
 import { toolKillReason } from '../../permissions/rules/capabilityGate.js'
 import { formatZodValidationError } from '../../tools/kit/toolErrors.js'
 import { processPreMappedToolResultBlock } from './toolResultStorage.js'
-import { openShownRows } from '../../tools/engines/change-transaction/seenLines.js'
+import { openShownRows, settleHandedRows } from '../../tools/engines/change-transaction/seenLines.js'
 import { RESULT_ROOM_WORDS, resultRoomFor, tokensOfResultText } from '../run/resultRoom.js'
 import { buildSchemaNotSentHint, loadRoadSentence, schemaHintSilence, schemaNotSentWords } from './schemaNotSentHint.js'
 export { buildSchemaNotSentHint }
@@ -199,6 +199,18 @@ function blockWords(content: ToolResultBlockParam['content']): string {
   return content.map(part => (part.type === 'text' ? part.text : '')).filter(Boolean).join('\n')
 }
 
+function resultWordsIn(messages: readonly Message[], toolUseIds: ReadonlySet<string>): Map<string, string> {
+  const words = new Map<string, string>()
+  for (let index = messages.length - 1; index >= 0 && words.size < toolUseIds.size; index--) {
+    const message = messages[index]!
+    if (message.type !== 'user' || !Array.isArray(message.message.content)) continue
+    for (const block of message.message.content) {
+      if (block.type === 'tool_result' && toolUseIds.has(block.tool_use_id) && !words.has(block.tool_use_id)) words.set(block.tool_use_id, blockWords(block.content))
+    }
+  }
+  return words
+}
+
 function settleUnderAbort<T>(
   call: Promise<T>,
   signal: AbortSignal,
@@ -311,6 +323,7 @@ export async function* runToolUse(
     return
   }
 
+  if (round !== undefined) settleHandedRows(owner, toolUseContext.messages, toolUseIds => resultWordsIn(toolUseContext.messages, toolUseIds))
   const updates = new Stream<MessageUpdateLazy>()
   withActingLeaseHolder(
     toolUseContext.agentId,
@@ -330,9 +343,10 @@ export async function* runToolUse(
         continue
       }
       settled = block
-      const pointer = guarded === null ? null : await repeatedResultPointer(owner, { toolName: tool.name, toolUseID, roundID: guarded.roundID, arguments: rawInput, result: block, messages: toolUseContext.messages })
-      shown.delivered(blockWords(block.content))
-      yield pointer === null ? update : withResultContent(update, toolUseID, pointer)
+      const repeat = guarded === null ? null : await repeatedResultPointer(owner, { toolName: tool.name, toolUseID, roundID: guarded.roundID, arguments: rawInput, result: block, messages: toolUseContext.messages })
+      if (round === undefined) shown.delivered(() => blockWords(block.content))
+      else shown.handedOn(() => blockWords(block.content), repeat, toolUseContext.messages)
+      yield repeat === null ? update : withResultContent(update, toolUseID, repeat.words)
     }
   } catch (error) {
     logError(error)
