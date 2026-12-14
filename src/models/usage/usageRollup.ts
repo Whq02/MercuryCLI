@@ -13,7 +13,6 @@ type RolledModelUsage = {
   cacheCreationInputTokens: number
   webSearchRequests: number
   costUSD: number
-  lastUsedAtMs?: number
 }
 
 export type TranscriptUsageRollup = {
@@ -107,10 +106,7 @@ function foldResponse(rollup: TranscriptUsageRollup, row: CountedRow): void {
   if (row.credential !== undefined) {
     for (const workload of row.workload === undefined ? [EVERY_WORKLOAD] : [EVERY_WORKLOAD, row.workload]) {
       const bucket = ((rollup.credentialUsage[row.credential] ??= {})[workload] ??= {})
-      const entry = (bucket[row.model] ??= emptyRolledUsage())
-      foldUsage(entry, row.usage, cost)
-      const started = row.usage.request_started_at_ms
-      if (started !== undefined && started > (entry.lastUsedAtMs ?? 0)) entry.lastUsedAtMs = started
+      bucket[row.model] = foldUsage(bucket[row.model] ?? emptyRolledUsage(), row.usage, cost)
       if (!unpriced) continue
       const turns = ((rollup.credentialUnpricedTurns[row.credential] ??= {})[workload] ??= {})
       turns[row.model] = (turns[row.model] ?? 0) + 1

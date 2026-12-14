@@ -604,7 +604,6 @@ async function routeControlRequest(
       const short = deps.roster.runnerOf(pid)
       return short === undefined ? undefined : { short, session: deps.roster.sessionOfRunner(short) }
     },
-    holdsSession: id => deps.roster.holdsSession(id),
     serviceOf: serviceChildNamed,
     gatedHostOf: raw => deps.handover?.gatedHostOf(raw) ?? null,
   }

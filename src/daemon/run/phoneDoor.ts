@@ -283,8 +283,7 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
     void resettle()
   })
 
-  const phoneLine = (chat: ChatName): PhoneLine =>
-    chat.profile === own && state.handover?.runnerOfSession(chat.session) === undefined ? holds.line(chat.session) : NO_LOCAL_HOLD
+  const phoneLine = (chat: ChatName): PhoneLine => (chat.profile === own ? holds.line(chat.session) : NO_LOCAL_HOLD)
 
   const phoneStart = (): PhoneStart => {
     const begun = holds.begin()
@@ -758,8 +757,7 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
     standby: () => (door === null || ended ? unclaim() : new Promise<void>(release => waiting.push(release))),
     siblingLine(session, keeper) {
       const now = knownRecord()
-      if (ended || state.shuttingDown || !now?.on || now.host?.pid !== keeper.pid || now.id !== keeper.id || now.releases !== keeper.releases) return NO_LOCAL_HOLD
-      if (state.planeServedByOther !== null && !(now.host.home === getMercuryHome() && state.roster?.holdsSession(session))) return NO_LOCAL_HOLD
+      if (!servesThePlane() || !now?.on || now.host?.pid !== keeper.pid || now.id !== keeper.id || now.releases !== keeper.releases) return NO_LOCAL_HOLD
       return holds.line(session, () => {
         const current = knownRecord()
         if (!current?.on || current.id !== keeper.id) return 'door-closed'

@@ -27,7 +27,6 @@ function addUsage(byModel: { [modelName: string]: ModelUsage }, delta: ModelUsag
   entry.cacheCreationInputTokens += delta.cacheCreationInputTokens
   entry.webSearchRequests += delta.webSearchRequests
   entry.costUSD += delta.costUSD
-  if (delta.lastUsedAtMs !== undefined && delta.lastUsedAtMs > (entry.lastUsedAtMs ?? 0)) entry.lastUsedAtMs = delta.lastUsedAtMs
 }
 
 const workloadsOf = (workload: string | undefined): string[] => (workload === undefined ? [EVERY_WORKLOAD] : [EVERY_WORKLOAD, workload])

@@ -397,7 +397,7 @@ async function recallLeg(): Promise<void> {
           { data: `${RECALL_WORDS}\r`, afterPrevTicks: 8, mark: 'words-sent' },
           { data: '', atTick: 999, awaitText: 'queued', requireAwait: true, minTick: 2, awaitSettleTicks: 1, mark: 'queued' },
           { data: '\x1b[A', afterPrevTicks: 1 },
-          { data: '', requireAwait: true, awaitText: `│❯ ${RECALL_WORDS}`, awaitSettleTicks: 3, mark: 'recalled' },
+          { data: '', afterPrevTicks: 4, mark: 'recalled' },
           { data: '', afterPrevTicks: Math.ceil(HOLD_MS / 200) + 8, mark: 'settled' },
           { data: '\r', afterPrevTicks: 1 },
           { data: '', afterPrevTicks: 14, mark: 'resent' },

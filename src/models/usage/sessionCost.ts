@@ -105,7 +105,6 @@ export function addToTotalSessionCost(
     webSearchRequests: 0,
     costUSD: 0,
   }
-  const now = Date.now()
   const updated: ModelUsage = {
     ...existing,
     inputTokens: existing.inputTokens + inputTokens,
@@ -116,7 +115,7 @@ export function addToTotalSessionCost(
     costUSD: existing.costUSD + recordedCost,
     contextWindow: getContextWindowForModel(model, getSdkBetas()),
     maxOutputTokens: getModelMaxOutputTokens(model).default,
-    lastUsedAtMs: now,
+    lastUsedAtMs: Date.now(),
   }
   addToTotalCostState(recordedCost, updated, model)
 
@@ -145,10 +144,7 @@ export function addToTotalSessionCost(
 
   const spent = { inputTokens, outputTokens, cacheReadInputTokens, cacheCreationInputTokens, webSearchRequests, costUSD: recordedCost }
   if (workload !== undefined) addToWorkloadUsageState(workload, spent, model)
-  if (credential !== undefined) {
-    const started = 'request_started_at_ms' in usage ? usageCount(usage.request_started_at_ms) : 0
-    addToCredentialUsageState(credential, workload, { ...spent, lastUsedAtMs: started || now }, model)
-  }
+  if (credential !== undefined) addToCredentialUsageState(credential, workload, spent, model)
 
   recordUsagePulse(recordedCost)
   return recordedCost

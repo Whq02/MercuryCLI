@@ -241,7 +241,7 @@ export interface HandoverStateV1 {
 
 export function handoverState(
   predecessorPid: number,
-  rosterHas: (short: string, sessionId: string) => boolean,
+  rosterHas: (short: string) => boolean,
   records: () => HeldRecordV1[],
   hosts: HandoverHost[] = [{ pid: predecessorPid, proto: null, runners: null }],
 ): HandoverStateV1 {
@@ -258,7 +258,7 @@ export function handoverState(
     const out = new Map<string, { record: HeldRecordV1; owner: number }>()
     const living = new Set(predecessorPids())
     for (const r of records()) {
-      if (r.endedAt !== undefined || r.pid === undefined || rosterHas(r.runnerId, r.sessionId)) continue
+      if (r.endedAt !== undefined || r.pid === undefined || rosterHas(r.runnerId)) continue
       const owner = ownerOfRecord(r)
       if (owner === undefined || !living.has(owner)) continue
       if (isProcessAlive(r.pid)) out.set(r.runnerId, { record: r, owner })
