@@ -19,8 +19,12 @@ export type CallModelParams = {
   options: Options
 }
 
+export type CallModelRequest = Omit<CallModelParams, 'options'> & { options: Omit<Options, 'conversationModel'> }
+
 type CallModelYield = StreamEvent | AssistantMessage | SystemAPIErrorMessage | SystemStreamCutMessage | SystemInformationalMessage
 
 export type CallModelStream = AsyncGenerator<CallModelYield, void>
 
 export type CallModel = (params: CallModelParams) => CallModelStream
+
+export type RoutedCallModel = (params: CallModelRequest) => CallModelStream

@@ -126,7 +126,7 @@ export async function* compatChatCallModel(
       deferredUnadmitted: plan.isDeferredUnadmitted,
       callableTools,
       effort: effortOnWire,
-      ...(plan.conversationKey !== undefined ? { conversationKey: plan.conversationKey } : {}),
+      ...(plan.affinityKey !== undefined ? { conversationKey: plan.affinityKey } : {}),
       imagesSupported,
       ...(deferral !== undefined ? { deferral } : {}),
       ...(notes.length ? { leadingNotes: notes } : {}),

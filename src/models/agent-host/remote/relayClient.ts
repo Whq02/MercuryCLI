@@ -11,14 +11,14 @@ import { passedOver } from '../../../platform/errors/passedOver.js'
 import { readStoredImageRefsForRequest } from '../../../platform/images/imageStore.js'
 import { runningBuildTree } from '../../../platform/product/artifactIdentity.js'
 import { resolveEffortTruth } from '../../effort/effort.js'
-import type { CallModelParams, CallModelStream } from '../../roads/callModelContract.js'
+import type { CallModelRequest, CallModelStream } from '../../roads/callModelContract.js'
 import { settleTranscriptMessage } from '../../../sessions/transcripts/writer.js'
 import { addToTotalSessionCost } from '../../usage/sessionCost.js'
 import { RELAY_CALL_PATH, relayHolds, type NoFunctions, type RelayCall, type RelayCarriedCallback, type RelayFrame, type RelayRefusal, type RelayYield } from '../relayWire.js'
 import type { RelayLink } from './relayArm.js'
 import { relayToolRow } from './relayToolRows.js'
 
-async function relayCallOf(params: CallModelParams): Promise<RelayCall> {
+async function relayCallOf(params: CallModelRequest): Promise<RelayCall> {
   const {
     getToolPermissionContext,
     agents,
@@ -133,7 +133,7 @@ function settleInPlace(held: unknown, next: unknown): unknown {
   return next
 }
 
-function callBack(options: CallModelParams['options'], frame: Extract<RelayFrame, { callback: RelayCarriedCallback }>): void {
+function callBack(options: CallModelRequest['options'], frame: Extract<RelayFrame, { callback: RelayCarriedCallback }>): void {
   switch (frame.callback) {
     case 'onWait': return options.onWait?.(...frame.args)
     case 'onStreamActivity': return options.onStreamActivity?.(...frame.args)
@@ -142,7 +142,7 @@ function callBack(options: CallModelParams['options'], frame: Extract<RelayFrame
   }
 }
 
-export async function* relayCallModel(params: CallModelParams, link: RelayLink): CallModelStream {
+export async function* relayCallModel(params: CallModelRequest, link: RelayLink): CallModelStream {
   const body = JSON.stringify(await relayCallOf(params))
   let ladder: ReconnectLadder | undefined
   for (;;) {

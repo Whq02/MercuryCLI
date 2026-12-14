@@ -21,7 +21,7 @@ import { isStoredImageRef } from '../../../platform/images/imageStore.js'
 import { runningBuildTree } from '../../../platform/product/artifactIdentity.js'
 import { getEmptyToolPermissionContext } from '../../../tools/kit/tool.js'
 import { MAX_SEARCH_USES, type NativeWebSearchRequest } from '../../../tools/engines/web-search/nativeSearchRequest.js'
-import type { CallModel } from '../../roads/callModelContract.js'
+import type { RoutedCallModel } from '../../roads/callModelContract.js'
 import { geminiKeyRoute } from '../../facts/pins/geminiPins.js'
 import { countDocuments } from '../../roads/documentCount.js'
 import type { RequestFate, RequestGate } from '../../roads/requestGate.js'
@@ -183,7 +183,7 @@ function carriedOptions(options: RelayCallOptions): RelayCarriedOptions {
   return Object.fromEntries(Object.entries(named).filter(([, value]) => value !== undefined)) as RelayCarriedOptions
 }
 
-export async function startModelRelay(policy: RelayPolicy, callModel: CallModel, opening: RelayLedger = { calls: 0, spentUsd: 0 }, watch: RelayWatch = {}): Promise<ModelRelay> {
+export async function startModelRelay(policy: RelayPolicy, callModel: RoutedCallModel, opening: RelayLedger = { calls: 0, spentUsd: 0 }, watch: RelayWatch = {}): Promise<ModelRelay> {
   if (!Number.isInteger(policy.maxInFlight) || policy.maxInFlight < 1) throw new Error('A model relay needs room for one call in flight.')
   const wanted = digestOf(`Bearer ${policy.capability}`)
   const bodyLimitBytes = Math.max(...policy.models.map(model => imageLimitsForModel(model).maxRequestBytes))

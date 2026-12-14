@@ -1,4 +1,4 @@
-import type { CallModel, CallModelParams, CallModelStream } from './callModelContract.js'
+import type { CallModel, CallModelParams, CallModelRequest, CallModelStream } from './callModelContract.js'
 import { API_ERROR_MESSAGE_PREFIX } from '../../engine/requests/apiErrorRows.js'
 import { APIUserAbortError } from '../../engine/request-parts/sdkErrors.js'
 import type { AssistantMessage, Message } from '../../engine/message-shapes/message.js'
@@ -75,7 +75,7 @@ export function settleAssistantTurn(
   }
 }
 
-export async function routedCallModelSettled(params: CallModelParams): Promise<AssistantMessage> {
+export async function routedCallModelSettled(params: CallModelRequest): Promise<AssistantMessage> {
   const settled: AssistantMessage[] = []
   for await (const message of routedCallModel(params)) {
     if (message.type === 'assistant') settled.push(message as AssistantMessage)
@@ -120,20 +120,20 @@ export async function modelRefusalBeforeAnyRequest(model: string): Promise<strin
   return null
 }
 
-export async function* routedCallModel(params: CallModelParams): CallModelStream {
+export async function* routedCallModel(params: CallModelRequest): CallModelStream {
   const relay = armedRelay()
   yield* withBackupVote(relay === undefined ? dispatchRoute(params, readStoredImageRefsForRequest, true) : relayedRoute(params, relay), params.options)
 }
 
-export async function* callModelForRunner(params: CallModelParams): CallModelStream {
+export async function* callModelForRunner(params: CallModelRequest): CallModelStream {
   yield* dispatchRoute(params, async messages => [...messages], false)
 }
 
-async function* relayedRoute(params: CallModelParams, relay: RelayLink): CallModelStream {
+async function* relayedRoute(params: CallModelRequest, relay: RelayLink): CallModelStream {
   yield* (await import('../agent-host/remote/relayClient.js')).relayCallModel(params, relay)
 }
 
-async function* dispatchRoute(params: CallModelParams, withImages: (messages: readonly Message[]) => Promise<Message[]>, stampRows: boolean): CallModelStream {
+async function* dispatchRoute(params: CallModelRequest, withImages: (messages: readonly Message[]) => Promise<Message[]>, stampRows: boolean): CallModelStream {
   if (isChooseAModel(params.options.model)) {
     yield createAssistantAPIErrorMessage({ content: CHOOSE_A_MODEL_DOOR, error: 'authentication_failed' })
     return
@@ -155,7 +155,7 @@ async function* dispatchRoute(params: CallModelParams, withImages: (messages: re
     })
     return
   }
-  const request = { ...params, messages: await withImages(params.messages) }
+  const request: CallModelParams = { ...params, options: { ...params.options, conversationModel: params.options.model }, messages: await withImages(params.messages) }
   const road = verdict.kind === 'unrecognised' || verdict.route === 'anthropic' ? homeLaneCall : await ROUTE_CALLS[verdict.route]()
   yield* sentOnOneCredential(request.options.model, stampRows, withinStatedWindow(request.options.model, road(request)))
 }

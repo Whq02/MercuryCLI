@@ -86,7 +86,7 @@ import {
 } from './zaiClient.js'
 import type { RefusedToolCall } from '../../../engine/message-shapes/message.js'
 import { gateToolCalls, refusalAnswersAsToolResult, refusedCallInput, toolCallRefusalNote } from '../toolCallGate.js'
-import { planToolPayload, renderAdmissionRecordsAsText } from '../toolEconomy.js'
+import { planToolPayload, renderAdmissionRecordsAsText, rosterSeatOf } from '../toolEconomy.js'
 import { noteZaiLiveProof } from './zaiLiveProof.js'
 
 const ZAI_MAX_OUTPUT_TOKENS = 131_072
@@ -213,7 +213,7 @@ export async function* zaiCallModel(params: CallModelParams): CallModelStream {
     messages,
     getToolPermissionContext: options.getToolPermissionContext,
     agents: options.agents,
-    latchKey: options.ownerKey ?? String(processOwnerForLane(options.agentId ?? null)),
+    seat: rosterSeatOf(options),
     hasPendingMcpServers: options.hasPendingMcpServers,
     source: 'query',
   })

@@ -14,7 +14,7 @@ import type { AgentDefinition } from '../../../crew/agents/agentDefinition.js'
 import type { AgentId } from '../../../sessions/transcripts/ids.js'
 import { resolveAppliedEffort, resolveEffortTruth, type EffortValue } from 'src/models/effort/effort.js'
 import type { NativeWebSearchRequest } from '../../../tools/engines/web-search/nativeSearchRequest.js'
-import type { CallModelParams, CallModelStream } from '../callModelContract.js'
+import type { CallModelParams, CallModelRequest, CallModelStream } from '../callModelContract.js'
 import type { ConnectorTextBlock } from './connectorText.js'
 import type {
   AssistantMessage,
@@ -52,7 +52,7 @@ import type { HeldBusyRetryWait } from '../busyRetry.js'
 import { EMPTY_STREAM_TRIES, emptyStreamSpentWords } from '../emptyStreamRetry.js'
 import { captureSignInRequest, observeSignInResponse } from '../signInRefusal.js'
 import { toolCallRefusalNote } from '../toolCallGate.js'
-import { planToolPayload } from '../toolEconomy.js'
+import { planToolPayload, rosterSeatOf } from '../toolEconomy.js'
 import { safeParseJSON } from '../../../platform/storage/json.js'
 import type { RefusedToolCall } from '../../../engine/message-shapes/message.js'
 import { requestWaitLine, streamReconnectSpentLine, streamReconnectWait, type RequestWaitV1 } from '../streamIdleBudget.js'
@@ -90,6 +90,7 @@ export type Options = {
   allowedAgentTypes?: string[]
   hasPendingMcpServers?: boolean
   model: string
+  conversationModel: string
   fallbackModel?: string
   effortValue?: EffortValue
   effortPinned?: boolean
@@ -231,7 +232,7 @@ async function prepareCall(
     agents: options.agents,
     hasPendingMcpServers: options.hasPendingMcpServers,
     source: 'query',
-    latchKey: rosterOwnerKey,
+    seat: rosterSeatOf(options),
   })
   const { useToolSearch, blockForm, filteredTools, willDefer } = toolRosterOf(
     toolPlan,
@@ -840,7 +841,7 @@ async function* callCore(
 
 type UtilityOptions = Omit<
   Options,
-  'model' | 'getToolPermissionContext' | 'effortValue' | 'effortPinned' | 'ridesSessionEffort'
+  'model' | 'conversationModel' | 'getToolPermissionContext' | 'effortValue' | 'effortPinned' | 'ridesSessionEffort'
 >
 
 export async function callUtilityModel({
@@ -876,14 +877,14 @@ export async function callUtilityModel({
   })
 }
 
-type CallWithModelOptions = Omit<Options, 'getToolPermissionContext'>
+type CallWithModelOptions = Omit<Options, 'getToolPermissionContext' | 'conversationModel'>
 
 type OneShotQuestion = {
   systemPrompt: SystemPrompt; userPrompt: string; outputFormat?: JsonOutputFormat
   signal: AbortSignal; options: CallWithModelOptions; thinkingConfig?: ThinkingConfig
 }
 
-function sideQuestionParams(question: OneShotQuestion, systemPrompt: SystemPrompt): CallModelParams {
+function sideQuestionParams(question: OneShotQuestion, systemPrompt: SystemPrompt): CallModelRequest {
   return {
     messages: [createUserMessage({ content: question.userPrompt })], systemPrompt,
     thinkingConfig: question.thinkingConfig ?? { type: 'disabled' }, tools: [], signal: question.signal,

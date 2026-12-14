@@ -9,7 +9,6 @@ import { extractDiscoveredToolNames, isToolSearchEnabledOptimistic } from '../..
 import { getToolSchemaCache } from '../toolSchemaCache.js'
 import { zodToJsonSchema } from '../../../platform/primitives/zodToJsonSchema.js'
 import { inlineLocalSchemaRefs } from '../inlineSchemaRefs.js'
-import { processOwnerForLane } from '../../../engine/run-owner/resolveOwner.js'
 import {
   compatChatCallModel,
   compatDispatchModelId,
@@ -22,7 +21,7 @@ import { nearestSupportedWireEffort } from '../../facts/pins/gptPins.js'
 import { getMaxOutputTokensForModel } from '../anthropic/streamCore.js'
 import { effortVocabularyFor } from '../../facts/capabilities.js'
 import { EFFORT_STAMP_NONE, EFFORT_STAMP_THINKING_OFF, EFFORT_STAMP_THINKING_ON, type EffortWireFact } from '../../effort/effortStamp.js'
-import { planToolPayload, toolsOnTheWire } from '../toolEconomy.js'
+import { planToolPayload, rosterSeatOf, toolsOnTheWire } from '../toolEconomy.js'
 import { mapToolsToZai, toolDeclarationRowInResult, type ApiShapedTool } from '../zai/zaiCodec.js'
 import { qwenTemplateEffort, qwenTemplateEfforts, qwenTemplateSteps } from '../../facts/pins/qwenTemplate.js'
 import { LOCAL_PULL_RECOMMENDATION, resolveLocalApiKey } from './localAccounts.js'
@@ -182,7 +181,7 @@ async function localToolWireOf(params: CompatCallModelParams): Promise<LocalTool
     messages: params.messages,
     getToolPermissionContext: options.getToolPermissionContext,
     agents: options.agents,
-    latchKey: options.ownerKey ?? String(processOwnerForLane(options.agentId ?? null)),
+    seat: rosterSeatOf(options),
     hasPendingMcpServers: options.hasPendingMcpServers,
     source: 'estimate',
   })

@@ -51,7 +51,7 @@ import {
   type CompatDeferralFacts,
 } from '../compatChatClient.js'
 import { renderToolDialectHistory, toolDialectSystemText } from '../../local/toolDialect.js'
-import { planToolPayload, renderAdmissionRecordsAsText, type ToolPayloadPlan } from '../../toolEconomy.js'
+import { planToolPayload, renderAdmissionRecordsAsText, rosterSeatOf, type ToolPayloadPlan } from '../../toolEconomy.js'
 import { retireOlderScreenshots } from '../../../../integrations/desktop/screenshotRetention.js'
 import { fitImagesToRequestCap, type RequestImageFit } from '../../../../platform/images/imageResizer.js'
 import { stripThinkingFromIndex } from '../../../../engine/messages/apiFilters.js'
@@ -197,7 +197,7 @@ export async function prepareCompatTurn(
     messages,
     getToolPermissionContext: options.getToolPermissionContext,
     agents: options.agents,
-    latchKey: options.ownerKey ?? String(processOwnerForLane(options.agentId ?? null)),
+    seat: rosterSeatOf(options),
     hasPendingMcpServers: options.hasPendingMcpServers,
     source: 'query',
   })
@@ -355,7 +355,7 @@ export function openCompatTurn(
     }).messages
   }
   const mappedMessages = mapForRequest(preparedMessages)
-  const slotKey = plan.conversationKey ?? cacheDomainKey
+  const slotKey = plan.affinityKey ?? cacheDomainKey
   const makeRequestExtra = (): Record<string, unknown> => {
     const extra = {
       ...laneExtrasWithOperatorEffort(profile, effortView, {

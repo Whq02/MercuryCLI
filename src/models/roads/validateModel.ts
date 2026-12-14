@@ -98,6 +98,7 @@ export async function validateModel(model: string): Promise<ValidateModelResult>
       options: {
         getToolPermissionContext: async () => getEmptyToolPermissionContext(),
         model: trimmed,
+        conversationModel: trimmed,
         toolChoice: undefined,
         isNonInteractiveSession: true,
         hasAppendSystemPrompt: false,

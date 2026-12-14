@@ -5,6 +5,7 @@ import { deferredAtStart, TOOL_SEARCH_TOOL_NAME } from '../../tools/tool-search/
 import type { AssistantMessage, Message, UserMessage } from '../../engine/message-shapes/message.js'
 import { createAssistantMessage, createUserMessage } from '../../engine/message-shapes/factories.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
+import { processOwnerForLane, rosterOwnerFromToolUseContext } from '../../engine/run-owner/resolveOwner.js'
 import { declareLawfulPrefixChange } from './lawfulPrefixChange.js'
 import { clearConversationToolSchemas, resetConversationToolSchemas, restoreConversationToolSchema } from './toolSchemaCache.js'
 import {
@@ -13,6 +14,18 @@ import {
   isToolSearchEnabled,
 } from '../../engine/messages/toolSearch.js'
 import { deferralSearchIsServerSide, deferralSurvivesFold, deferralWireFormFor, supportsToolDeferral, type DeferralWireForm, type DeferralWireVerdict } from './deferralWire.js'
+
+declare const rosterSeat: unique symbol
+
+export type RosterSeat = { readonly owner: string; readonly model: string; readonly [rosterSeat]: true }
+
+export function rosterSeatOf(options: { ownerKey?: string; agentId?: string; conversationModel: string }): RosterSeat {
+  return { owner: options.ownerKey ?? String(processOwnerForLane(options.agentId ?? null)), model: options.conversationModel } as RosterSeat
+}
+
+export function engineRosterSeat(context: Parameters<typeof rosterOwnerFromToolUseContext>[0], engineModel: string): RosterSeat {
+  return { owner: String(rosterOwnerFromToolUseContext(context)), model: engineModel } as RosterSeat
+}
 
 interface ToolPayloadPlanInput {
   localThinkingOff?: boolean
@@ -23,7 +36,7 @@ interface ToolPayloadPlanInput {
   agents: AgentDefinition[]
   hasPendingMcpServers?: boolean
   source?: string
-  latchKey?: string
+  seat?: RosterSeat
   alsoDefer?: (tool: Tool) => boolean
 }
 
@@ -33,6 +46,7 @@ interface RosterLatch {
   tools: Tool[]
   deferred: Set<string>
   wire: DeferralWireVerdict
+  model: string
 }
 const rosterLatches = new Map<string, RosterLatch>()
 const heldAtLastPlan = new Map<string, string[]>()
@@ -61,6 +75,7 @@ export interface RosterRestore {
   key: string
   enabled: boolean
   marks: Array<{ name: string; deferred: boolean; definition?: string }>
+  model: string
 }
 const armedRosterRestores = new Map<string, RosterRestore[]>()
 let lastArmedRosterRestore: RosterRestore | null = null
@@ -126,7 +141,7 @@ function seedRosterLatchFromRestore(latchKey: string, restore: RosterRestore, to
     seededTools.push(tool)
     if (mark.deferred) deferred.add(mark.name)
   }
-  rosterLatches.set(latchKey, { enabled: restore.enabled, names, tools: seededTools, deferred, wire })
+  rosterLatches.set(latchKey, { enabled: restore.enabled, names, tools: seededTools, deferred, wire, model: restore.model })
   return missingBound
 }
 
@@ -165,6 +180,10 @@ function conversationSuffixOf(key: string): string {
   return key.split('|').slice(-2).join('|')
 }
 
+export function conversationKeyModel(key: string): string {
+  return key.slice(key.lastIndexOf('|') + 1)
+}
+
 function rosterLatchKey(latchKey: string, messages: readonly Message[], model: string): string {
   return conversationRosterKey(latchKey, messages, model)
 }
@@ -180,6 +199,7 @@ export function toolRosterLatchFor(
 export interface ToolPayloadPlan {
   enabled: boolean
   conversationKey?: string
+  affinityKey?: string
   wireForm: DeferralWireForm
   wireWhy: DeferralWireVerdict['why']
   roster: Tools
@@ -197,14 +217,25 @@ interface AdmissionDeclaration {
   tools: Tools
 }
 
-export async function planToolPayload(input: ToolPayloadPlanInput): Promise<ToolPayloadPlan> {
-  const { model, tools, messages } = input
+export function planToolPayload(input: ToolPayloadPlanInput): Promise<ToolPayloadPlan> {
+  return planRoster(input, true)
+}
+
+async function planRoster(input: ToolPayloadPlanInput, decides: boolean): Promise<ToolPayloadPlan> {
+  const { tools, messages } = input
+  const latchKey = input.seat === undefined ? null : rosterLatchKey(input.seat.owner, messages, input.seat.model)
+  const standing = latchKey === null ? undefined : rosterLatches.get(latchKey)
+  const model = decides || standing === undefined ? input.model : standing.model
   const fresh = deferralWireFormFor(model, { localThinkingOff: input.localThinkingOff })
-  const latchKey = input.latchKey === undefined ? null : rosterLatchKey(input.latchKey, messages, model)
   let restoredMissingTools: string[] = []
+  if (latchKey !== null && standing !== undefined && standing.model !== model) {
+    rosterLatches.delete(latchKey)
+    resetConversationToolSchemas(latchKey)
+    logForDebugging(`tool roster: decided for ${standing.model} and this request goes to ${model} — the conversation's roster is decided afresh from the live pool at this request`)
+  }
   if (latchKey !== null && !rosterLatches.has(latchKey)) {
     const restore = armedRestoreFor(latchKey)
-    if (restore !== null) {
+    if (restore !== null && restore.model === model) {
       restoredMissingTools = seedRosterLatchFromRestore(latchKey, restore, tools, fresh)
       const moved = rosterCannotReplay(restoredMissingTools)
       if (moved !== null) {
@@ -250,7 +281,7 @@ export async function planToolPayload(input: ToolPayloadPlanInput): Promise<Tool
   }
 
   if (latchKey !== null && latched === undefined) {
-    rosterLatches.set(latchKey, { enabled, names: tools.map(t => t.name), tools: [...tools], deferred: new Set(deferredNames), wire })
+    rosterLatches.set(latchKey, { enabled, names: tools.map(t => t.name), tools: [...tools], deferred: new Set(deferredNames), wire, model })
   }
 
   const byName = new Map(tools.map(t => [t.name, t] as const))
@@ -281,7 +312,7 @@ export async function planToolPayload(input: ToolPayloadPlanInput): Promise<Tool
   } else {
     ordered.push(...tools)
   }
-  if (input.latchKey !== undefined) heldAtLastPlan.set(`${input.latchKey}|${firstConversationRow(messages)}`, held)
+  if (input.seat !== undefined) heldAtLastPlan.set(`${input.seat.owner}|${firstConversationRow(messages)}`, held)
 
   const serverSearch = deferralSearchIsServerSide(wire.form)
   const admittedNames = enabled && !serverSearch ? extractDiscoveredToolNames(messages as Message[]) : new Set<string>()
@@ -317,7 +348,7 @@ export async function planToolPayload(input: ToolPayloadPlanInput): Promise<Tool
   let referenced: Set<string> | null = null
   return {
     enabled,
-    ...(latchKey !== null ? { conversationKey: latchKey } : {}),
+    ...(input.seat !== undefined && latchKey !== null ? { conversationKey: latchKey, affinityKey: rosterLatchKey(input.seat.owner, messages, model) } : {}),
     wireForm: wire.form,
     wireWhy: wire.why,
     roster,
@@ -339,9 +370,9 @@ export function toolsOnTheWire(plan: ToolPayloadPlan): Tool[] {
   return [...plan.roster, ...plan.admissionDeclarations.flatMap(declaration => declaration.tools)]
 }
 
-export async function planToolPayloadUnseeded(input: ToolPayloadPlanInput & { latchKey: string }): Promise<ToolPayloadPlan> {
-  const { latchKey, ...unlatched } = input
-  return planToolPayload(toolRosterLatchFor(latchKey, input.messages, input.model) === undefined ? unlatched : input)
+export async function planToolPayloadUnseeded(input: ToolPayloadPlanInput & { seat: RosterSeat }): Promise<ToolPayloadPlan> {
+  const { seat, ...unseated } = input
+  return planRoster(toolRosterLatchFor(seat.owner, input.messages, seat.model) === undefined ? unseated : input, false)
 }
 
 function boundaryAdmittedNames(messages: readonly Message[]): Set<string> {

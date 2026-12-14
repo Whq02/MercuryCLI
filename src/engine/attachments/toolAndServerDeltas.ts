@@ -2,9 +2,8 @@ import type { Message } from 'src/engine/message-shapes/message.js'
 import type { Tools, ToolUseContext } from '../../tools/kit/tool.js'
 import type { MCPServerConnection } from '../../integrations/mcp-shapes/mcpServerRecords.js'
 import { deferralSearchIsServerSide, deferralWireFormFor, supportsToolDeferral } from '../../models/roads/deferralWire.js'
-import { conversationRosterKey, heldToolsAtLastPlan, planToolPayloadUnseeded, type ToolPayloadPlan } from '../../models/roads/toolEconomy.js'
+import { conversationRosterKey, engineRosterSeat, heldToolsAtLastPlan, planToolPayloadUnseeded, type ToolPayloadPlan } from '../../models/roads/toolEconomy.js'
 import { isDeferredToolFor } from '../../tools/tool-search/prompt.js'
-import { rosterOwnerFromToolUseContext } from '../run-owner/resolveOwner.js'
 import {
   getMcpInstructionsDelta,
   isMcpInstructionsDeltaEnabled,
@@ -38,7 +37,7 @@ export async function getPlannedDeferredToolsAttachment(
     agents: context.options.agentDefinitions?.activeAgents ?? [],
     hasPendingMcpServers: scanContext.hasPendingMcpServers,
     source: scanContext.querySource,
-    latchKey: String(rosterOwnerFromToolUseContext(context)),
+    seat: engineRosterSeat(context, model),
   })
   const suffix = conversationRosterKey('', messages, model)
   const recorded = plan.conversationKey === undefined

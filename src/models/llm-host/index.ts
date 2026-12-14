@@ -115,7 +115,7 @@ async function checkLlmHostReply(model: string, signal: AbortSignal): Promise<Ll
     messages: [createUserMessage({ content: words.replyPrompt })],
     systemPrompt: asSystemPrompt([words.replySystem]),
     thinkingConfig: sessionThinkingConfig(), tools: [], signal,
-    options: { model, querySource: 'main_thread', isNonInteractiveSession: true, agents: [], hasAppendSystemPrompt: false, mcpTools: [], ownerKey: `llmhost:${randomUUID()}`, getToolPermissionContext: async () => getEmptyToolPermissionContext() },
+    options: { model, conversationModel: model, querySource: 'main_thread', isNonInteractiveSession: true, agents: [], hasAppendSystemPrompt: false, mcpTools: [], ownerKey: `llmhost:${randomUUID()}`, getToolPermissionContext: async () => getEmptyToolPermissionContext() },
   })) {
     if (event.type !== 'assistant') continue
     const text = event.message.content.filter(block => block.type === 'text').map(block => block.text).join('')

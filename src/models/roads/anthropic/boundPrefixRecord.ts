@@ -4,7 +4,7 @@ import type { BoundPrefixSection, BoundPrefixToolMark, AttachmentMessage, Messag
 import type { Attachment } from '../../../engine/attachment-shapes/attachmentTypes.js'
 import { createAttachmentMessage } from '../../../engine/attachment-shapes/attachmentMessage.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
-import { armToolRosterRestore, conversationRosterKey, toolRosterLatchFor, type RosterRestore } from '../toolEconomy.js'
+import { armToolRosterRestore, conversationKeyModel, conversationRosterKey, toolRosterLatchFor, type RosterRestore } from '../toolEconomy.js'
 import { getConversationToolSchemas } from '../toolSchemaCache.js'
 import { clearSystemPromptSections } from '../../../engine/system-prompt/systemPromptSections.js'
 import { carriesRecordedWhole, restoreWholeRecordedComposition, staticCompositionChanged } from '../../../engine/system-prompt/recordedComposition.js'
@@ -24,6 +24,7 @@ export interface RequestContexts {
 interface BoundPrefixRecordData {
   boundKey: string
   rosterEnabled: boolean
+  rosterModel: string
   roster: BoundPrefixToolMark[]
   sections: BoundPrefixSection[]
   systemContext: Record<string, string>
@@ -60,6 +61,7 @@ async function buildBoundPrefixRecordData(
     return {
       boundKey,
       rosterEnabled: latch.enabled,
+      rosterModel: latch.model,
       roster,
       sections: [],
       systemContext: { ...(opts.context?.systemContext ?? {}) },
@@ -74,7 +76,7 @@ async function buildBoundPrefixRecordData(
     sections.push({ name, key: entry.key, value: entry.value })
   }
   const systemContext = await sentSystemContext()
-  return { boundKey, rosterEnabled: latch.enabled, roster, sections, systemContext }
+  return { boundKey, rosterEnabled: latch.enabled, rosterModel: latch.model, roster, sections, systemContext }
 }
 
 const emittedKeys = new Map<string, string>()
@@ -100,6 +102,7 @@ export async function boundPrefixRecordToEmit(
     type: 'bound_prefix',
     boundKey: data.boundKey,
     rosterEnabled: data.rosterEnabled,
+    rosterModel: data.rosterModel,
     roster: data.roster,
     sections: compatible ? recorded.sections : data.sections,
     systemContext: sentContext ?? (recordedContexts ? recorded.systemContext : data.systemContext),
@@ -124,8 +127,12 @@ export function recordedRequestContexts(messages: readonly Message[], boundKey: 
   return out.userContext === undefined && out.systemContext === undefined ? null : out
 }
 
-function rosterSignatureOf(record: Pick<BoundPrefixRecordData, 'boundKey' | 'rosterEnabled' | 'roster'>): string {
-  return JSON.stringify({ boundKey: record.boundKey, rosterEnabled: record.rosterEnabled, roster: record.roster })
+function rosterModelOf(record: { boundKey: string; rosterModel?: unknown }): string {
+  return typeof record.rosterModel === 'string' ? record.rosterModel : conversationKeyModel(record.boundKey)
+}
+
+function rosterSignatureOf(record: Pick<BoundPrefixRecordData, 'boundKey' | 'rosterEnabled' | 'roster'> & { rosterModel?: unknown }): string {
+  return JSON.stringify({ boundKey: record.boundKey, rosterEnabled: record.rosterEnabled, rosterModel: rosterModelOf(record), roster: record.roster })
 }
 
 export function restoreBoundPrefixFromMessages(messages: readonly Message[], opts?: BoundPrefixRecordOptions): string | null {
@@ -169,7 +176,7 @@ export function restoreBoundPrefixFromMessages(messages: readonly Message[], opt
         }
         return { name: mark.name, deferred: mark.deferred === true }
       })
-    armToolRosterRestore({ key: entry.boundKey, enabled: entry.rosterEnabled === true, marks })
+    armToolRosterRestore({ key: entry.boundKey, enabled: entry.rosterEnabled === true, marks, model: rosterModelOf(entry) })
   }
 
   const systemContext = changed || opts?.fold === true ? undefined : record?.systemContext

@@ -48,7 +48,7 @@ import {
   buildOpenaiResponsesRequest,
 } from '../responsesBridge.js'
 import { logForDebugging } from '../../../../platform/logs/debugLog.js'
-import { planToolPayload, renderAdmissionRecordsAsText, type ToolPayloadPlan } from '../../toolEconomy.js'
+import { planToolPayload, renderAdmissionRecordsAsText, rosterSeatOf, type ToolPayloadPlan } from '../../toolEconomy.js'
 import { retireOlderScreenshots } from '../../../../integrations/desktop/screenshotRetention.js'
 import { fitImagesToRequestCap, type RequestImageFit } from '../../../../platform/images/imageResizer.js'
 import { stripThinkingFromIndex } from '../../../../engine/messages/apiFilters.js'
@@ -156,7 +156,7 @@ export async function prepareOpenaiTurn(opening: TurnOpening): Promise<PreparedO
     messages,
     getToolPermissionContext: options.getToolPermissionContext,
     agents: options.agents,
-    latchKey: options.ownerKey ?? String(processOwnerForLane(options.agentId ?? null)),
+    seat: rosterSeatOf(options),
     hasPendingMcpServers: options.hasPendingMcpServers,
     source: 'query',
   })

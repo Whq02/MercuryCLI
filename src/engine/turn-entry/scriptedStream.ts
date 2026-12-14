@@ -2,7 +2,7 @@ import { join } from 'node:path'
 import { createAssistantMessage } from '../messages/messages.js'
 import { getCwd } from '../../platform/files/cwd.js'
 import { sleep } from '../../platform/async/sleep.js'
-import type { CallModel } from '../../models/roads/callModelContract.js'
+import type { RoutedCallModel } from '../../models/roads/callModelContract.js'
 import type { StreamEvent } from '../message-shapes/message.js'
 import type { ApiStreamEvent, ApiUsage, ContentBlock } from '../message-shapes/wire.js'
 import { isOneOf } from '../../platform/primitives/isOneOf.js'
@@ -12,7 +12,7 @@ const HAMMER_ROUND_MS = 50
 
 export function scriptedCallModel(
   script: string,
-): CallModel | null {
+): RoutedCallModel | null {
   if (script === 'hammer-breaker') return scriptedHammerBreaker
   if (script === ANSWER_TEXT_SCRIPT) return scriptedAnswerText
   if (script === CHATTY_BASH_SCRIPT) return scriptedChattyBash
@@ -36,7 +36,7 @@ const HAMMER_BREAKER_FILE = 'definitely-missing-file-for-the-hammer-proof.txt'
 
 let hammerCalls = 0
 
-const scriptedHammerBreaker: CallModel = async function* scriptedHammerBreaker(params) {
+const scriptedHammerBreaker: RoutedCallModel = async function* scriptedHammerBreaker(params) {
   yield { type: 'stream_event', event: { type: 'ping' } }
   await sleep(HAMMER_ROUND_MS, params.signal)
   if (params.signal.aborted) return
@@ -96,7 +96,7 @@ function oneToolUse(script: OneToolScript): { name: string; input: Record<string
   }
 }
 
-function scriptedOneTool(script: OneToolScript): CallModel {
+function scriptedOneTool(script: OneToolScript): RoutedCallModel {
   return async function* scriptedOneTool(params) {
     yield { type: 'stream_event', event: { type: 'ping' } }
     if (params.signal.aborted) return
@@ -117,7 +117,7 @@ function scriptedOneTool(script: OneToolScript): CallModel {
   }
 }
 
-const scriptedAnswerText: CallModel = async function* scriptedAnswerText(params) {
+const scriptedAnswerText: RoutedCallModel = async function* scriptedAnswerText(params) {
   yield { type: 'stream_event', event: { type: 'ping' } }
   if (params.signal.aborted) return
   yield createAssistantMessage({ content: ONE_TOOL_SETTLED_TEXT })
@@ -147,7 +147,7 @@ function usageOf(): ApiUsage {
   }
 }
 
-const scriptedOpeningText: CallModel = async function* scriptedOpeningText(params) {
+const scriptedOpeningText: RoutedCallModel = async function* scriptedOpeningText(params) {
   openingTextCalls += 1
   const call = openingTextCalls
   const id = `msg_opening_${call}`
@@ -211,7 +211,7 @@ const scriptedOpeningText: CallModel = async function* scriptedOpeningText(param
 }
 
 let chattyBashCalls = 0
-const scriptedChattyBash: CallModel = async function* scriptedChattyBash(params) {
+const scriptedChattyBash: RoutedCallModel = async function* scriptedChattyBash(params) {
   yield { type: 'stream_event', event: { type: 'ping' } }
   if (params.signal.aborted) return
   chattyBashCalls += 1

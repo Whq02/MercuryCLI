@@ -11,14 +11,13 @@ import { getUserAgent } from '../requestHeaders.js'
 import { getEngineModel, getPublicModelDisplayName } from '../../catalogue/engineModel.js'
 import { localFetch } from './localFetch.js'
 import { asSystemPrompt } from '../../../engine/system-prompt/systemPromptType.js'
-import { rosterOwnerFromToolUseContext } from '../../../engine/run-owner/resolveOwner.js'
 import { fetchWithProviderDeadline } from '../fetchDeadline.js'
 import { localStreamLawFor } from '../localLiveness.js'
 import { compatDispatchModelId, imagesSupportedForCompatModel } from '../openaicompat/compatChatCallModel.js'
 import type { CompatChatRequest, CompatFault, CompatStreamOptions, CompatUsage } from '../openaicompat/compatChatClient.js'
 import { localThinkingOff } from '../openaicompat/compatWire.js'
 import { coldPrefixOf, estimateRequestTokens, streamIdleTimeoutMsForRoute } from '../streamIdleBudget.js'
-import { planToolPayloadUnseeded } from '../toolEconomy.js'
+import { engineRosterSeat, planToolPayloadUnseeded } from '../toolEconomy.js'
 import { mapMessagesToZai, mapToolsToZai, type ApiShapedTool } from '../zai/zaiCodec.js'
 import { resolveLocalApiKey } from './localAccounts.js'
 import { localGuardWindow, localLaneProfileFor, localModelAcceptsEffort, localPreComposeEstimate } from './localCallModel.js'
@@ -194,7 +193,7 @@ async function composeLocalWarm(record: LocalModelRecord, model: string, context
     messages: history,
     getToolPermissionContext,
     agents,
-    latchKey: String(rosterOwnerFromToolUseContext(toolUseContext)),
+    seat: engineRosterSeat(toolUseContext, model),
     hasPendingMcpServers: appState.mcp.clients.some(client => client.type === 'pending'),
     source: 'warm',
   })

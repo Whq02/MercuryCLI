@@ -70,6 +70,7 @@ type ContextBodies = {
     boundKey: string; rosterEnabled: boolean; roster: BoundPrefixToolMark[]
     sections: BoundPrefixSection[]; systemContext: Record<string, string>
     userContext?: Record<string, string>
+    rosterModel?: string
   }
   dead_thinking: { dead: DeadThinkingMark[] }
   dropped_thinking: { dropped: DeadThinkingMark[] }

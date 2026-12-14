@@ -50,9 +50,9 @@ import { requestGaugeFixed } from '../../run/requestGauge.js'
 import { buildPostFoldMessages, ERROR_MESSAGE_USER_ABORT } from '../../compaction/foldConversation.js'
 import { toolToAPISchema } from '../../messages/apiSystemAndToolSchema.js'
 import { declaredRouteOf } from '../../../models/roads/callModelRouter.js'
-import { ownerFromToolUseContext, rosterOwnerFromToolUseContext } from '../../run-owner/resolveOwner.js'
+import { ownerFromToolUseContext } from '../../run-owner/resolveOwner.js'
 import { appendTurnHistoryRow, appendTurnHistoryRows, recordedHistoryFromSeed, type RecordedHistoryRow } from './turnHistory.js'
-import { planToolPayloadUnseeded, toolsOnTheWire } from '../../../models/roads/toolEconomy.js'
+import { engineRosterSeat, planToolPayloadUnseeded, toolsOnTheWire } from '../../../models/roads/toolEconomy.js'
 import { localPromptFitRefusal, localPromptFits } from '../../../models/roads/local/localCallModel.js'
 import { countToolDefinitionTokens, TOOL_TOKEN_COUNT_OVERHEAD } from '../../context-window/analyzeContext.js'
 import { tellHowToolDefinitionsAreCounted } from '../../messages/toolSearch.js'
@@ -114,7 +114,7 @@ async function* planContext(run: RunCtx, state: TurnState, toolUseContext: ToolU
     getToolPermissionContext,
     agents,
     hasPendingMcpServers: toolUseContext.getAppState().mcp.clients.some((client: { type: string }) => client.type === 'pending'),
-    latchKey: String(rosterOwnerFromToolUseContext(toolUseContext)),
+    seat: engineRosterSeat(toolUseContext, engine),
     source: 'gauge',
   })
   const tools = await Promise.all(
