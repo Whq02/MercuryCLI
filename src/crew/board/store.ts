@@ -87,14 +87,17 @@ export function open(path: string, sessionId: string, now: () => number = Date.n
     ? readOnly ? new sqlite.Database(file, { readonly: true }) : new sqlite.Database(file)
     : new sqlite.DatabaseSync(file, { readOnly })
   let closed = false
+  let transacting = false
   const transaction = <T,>(fn: () => T): T => {
     if (closed) throw new Error('The board is closed.')
     if (readOnly) throw new Error('This board reader cannot write.')
     db.exec('BEGIN IMMEDIATE')
-    try { const result = fn(); db.exec('COMMIT'); return result } catch (error) { db.exec('ROLLBACK'); throw error }
+    transacting = true
+    try { const result = fn(); db.exec('COMMIT'); return result } catch (error) { db.exec('ROLLBACK'); throw error } finally { transacting = false }
   }
   const initialize = () => {
     db.exec('PRAGMA busy_timeout = 5000')
+    db.exec('PRAGMA temp_store = MEMORY')
     if (readOnly) return prepareBoard(db, sessionId, true)
     let changingMode: unknown
     try {
@@ -297,24 +300,42 @@ export function open(path: string, sessionId: string, now: () => number = Date.n
     }
     return { mentions: [...mentions].sort(), unknownMentions }
   }
+  const scanEvents = () => {
+    const labels = new Map<string, string>()
+    for (const row of [...db.prepare("SELECT value FROM interests WHERE kind = 'membership' ORDER BY rowid").all(), ...db.prepare("SELECT json_extract(record, '$.team') AS value FROM events WHERE json_extract(record, '$.team') IS NOT NULL GROUP BY value ORDER BY MIN(seq)").all()]) {
+      const label = canonicalTeam(String(row.value)), key = boardLabelKey(label)
+      if (!labels.has(key)) labels.set(key, label)
+    }
+    let counted: { key: string; n: number } | undefined
+    return {
+      count: (filter: string, values: (string | number)[]): number => {
+        const key = JSON.stringify([filter, values])
+        if (counted?.key !== key) counted = { key, n: Number(db.prepare(`SELECT COUNT(*) AS n FROM events WHERE ${filter}`).get(...values)!.n) }
+        return counted.n
+      },
+      teams: [...labels.values()].sort(),
+      names: db.prepare("SELECT name FROM members UNION SELECT COALESCE(json_extract(record, '$.authorName'), json_extract(record, '$.author.agentId')) AS name FROM events").all().map(row => String(row.name)),
+      duplicateMinutes: db.prepare("SELECT substr(json_extract(record, '$.createdAt'), 1, 16) AS minute FROM events GROUP BY minute HAVING COUNT(*) > 1").all().map(row => String(row.minute)),
+    }
+  }
+  let kept: { stamp: string; scans: ReturnType<typeof scanEvents> } | undefined
+  const eventScans = (): ReturnType<typeof scanEvents> => {
+    if (transacting) return scanEvents()
+    const stamp = `${Number(db.prepare('PRAGMA data_version').get()!.data_version)}:${Number(db.prepare('SELECT total_changes() AS changes').get()!.changes)}`
+    if (kept?.stamp !== stamp) kept = { stamp, scans: scanEvents() }
+    return kept.scans
+  }
   const snapshot = (before?: number, thread?: string, team?: string): BoardViewSnapshot => {
     const top = latest()
+    const scans = eventScans()
     const end = before ?? top + 1
     const filters = ['seq < ?', "COALESCE(json_extract(record, '$.lifecycle.kind'), 'done') NOT IN ('launched', 'joined')"]
     const values: (string | number)[] = [end]
     if (thread !== undefined) { filters.push('thread = ?'); values.push(thread) }
     if (team !== undefined) { const labels = eventLabels(team); filters.push(`json_extract(record, '$.team') IN (${labels.map(() => '?').join(',')})`); values.push(...labels) }
     const filter = filters.join(' AND ')
-    const count = Number(db.prepare(`SELECT COUNT(*) AS n FROM events WHERE ${filter}`).get(...values)!.n)
-    const labels = new Map<string, string>()
-    for (const row of [...db.prepare("SELECT value FROM interests WHERE kind = 'membership' ORDER BY rowid").all(), ...db.prepare("SELECT json_extract(record, '$.team') AS value FROM events WHERE json_extract(record, '$.team') IS NOT NULL GROUP BY value ORDER BY MIN(seq)").all()]) {
-      const label = canonicalTeam(String(row.value)), key = boardLabelKey(label)
-      if (!labels.has(key)) labels.set(key, label)
-    }
-    const teams = [...labels.values()].sort()
-    const names = db.prepare("SELECT name FROM members UNION SELECT COALESCE(json_extract(record, '$.authorName'), json_extract(record, '$.author.agentId')) AS name FROM events").all().map(row => String(row.name))
-    const duplicateMinutes = db.prepare("SELECT substr(json_extract(record, '$.createdAt'), 1, 16) AS minute FROM events GROUP BY minute HAVING COUNT(*) > 1").all().map(row => String(row.minute))
-    return { on: true, events: events(db.prepare(`SELECT record FROM events WHERE ${filter} ORDER BY seq DESC LIMIT 32`).all(...values)).reverse().map(withoutParkedResult), seats: seats(), teams, names, duplicateMinutes, snapshot: top, omitted: Math.max(0, count - 32), later: Math.max(0, top - end + 1), chat: chat(), peerTurns: wakes.turns(), record: { path, sessionId } }
+    const count = scans.count(filter, values)
+    return { on: true, events: events(db.prepare(`SELECT record FROM events WHERE ${filter} ORDER BY seq DESC LIMIT 32`).all(...values)).reverse().map(withoutParkedResult), seats: seats(), teams: [...scans.teams], names: [...scans.names], duplicateMinutes: [...scans.duplicateMinutes], snapshot: top, omitted: Math.max(0, count - 32), later: Math.max(0, top - end + 1), chat: chat(), peerTurns: wakes.turns(), record: { path, sessionId } }
   }
   const chat = (): BoardChat => {
     const row = hasChat ? db.prepare('SELECT switched, filter FROM chat_state WHERE id = 1').get() : null
