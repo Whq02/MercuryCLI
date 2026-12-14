@@ -168,20 +168,30 @@ function bustLoaderCache(dir: string): void {
   }
 }
 
+let routed: { loads: number; log: typeof console.log; warn: typeof console.warn; error: typeof console.error } | undefined
+
+function routeLibraryLine(...args: unknown[]): void {
+  logForDebugging(`tree-sitter loader: ${args.map(String).join(' ').slice(0, 4000)}`)
+}
+
 async function withLibraryChannelsRouted<T>(fn: () => Promise<T>): Promise<T> {
-  const original = { log: console.log, warn: console.warn, error: console.error }
-  const route = (...args: unknown[]): void => {
-    logForDebugging(`tree-sitter loader: ${args.map(String).join(' ').slice(0, 4000)}`)
+  if (!routed) {
+    routed = { loads: 0, log: console.log, warn: console.warn, error: console.error }
+    console.log = routeLibraryLine
+    console.warn = routeLibraryLine
+    console.error = routeLibraryLine
   }
-  console.log = route
-  console.warn = route
-  console.error = route
+  const held = routed
+  held.loads++
   try {
     return await fn()
   } finally {
-    console.log = original.log
-    console.warn = original.warn
-    console.error = original.error
+    if (--held.loads === 0) {
+      console.log = held.log
+      console.warn = held.warn
+      console.error = held.error
+      routed = undefined
+    }
   }
 }
 
@@ -214,6 +224,36 @@ export function loadGrammarEngine(): Promise<LoadedEngine | EngineUnavailable> {
     }
     let parser = new mod.Parser()
     const languageCache = new Map<string, unknown>()
+    const languageLoads = new Map<string, Promise<unknown | EngineUnavailable>>()
+    const readLanguage = async (lang: PolyglotLanguage): Promise<unknown | EngineUnavailable> => {
+      const wasmPath = grammarWasmFile(dir, lang.wasm)
+      if (wasmPath === null) {
+        return { state: 'unavailable' as const, note: `grammar '${lang.name}' missing (${lang.wasm} not in ${dir})` }
+      }
+      if (lang.fragile) {
+        const verdict = probeFragileGrammarOnce(lang.name, dir, wasmPath, lang.fragile.reason, holdsOptimisingTier(lang))
+        if (verdict !== null) return verdict
+      }
+      try {
+        const loaded = await withLibraryChannelsRouted(() => mod.Language.load(grammarInput(wasmPath)))
+        const declared = (loaded as { name?: unknown } | null)?.name
+        if (typeof declared === 'string' && declared.length > 0) {
+          const fold = (n: string): string => n.toLowerCase().replace(/[-_]/g, '')
+          if (fold(declared) !== fold(lang.declares ?? lang.name)) {
+            return {
+              state: 'unavailable' as const,
+              note: `grammar '${lang.name}' rejected: the wasm at ${lang.wasm} declares itself '${declared}' — wrong grammar at the expected filename`,
+            }
+          }
+        } else {
+          logForDebugging(`grammar '${lang.name}': wasm declares no name — identity check skipped (pre-ABI-15 grammar)`)
+        }
+        languageCache.set(lang.name, loaded)
+        return loaded
+      } catch (err) {
+        return { state: 'unavailable' as const, note: `grammar '${lang.name}' failed to load: ${(err as Error).message}` }
+      }
+    }
     return {
       state: 'ok',
       dir,
@@ -232,33 +272,12 @@ export function loadGrammarEngine(): Promise<LoadedEngine | EngineUnavailable> {
       async loadLanguage(lang: PolyglotLanguage) {
         const cached = languageCache.get(lang.name)
         if (cached) return cached
-        const wasmPath = grammarWasmFile(dir, lang.wasm)
-        if (wasmPath === null) {
-          return { state: 'unavailable' as const, note: `grammar '${lang.name}' missing (${lang.wasm} not in ${dir})` }
+        let loading = languageLoads.get(lang.name)
+        if (!loading) {
+          loading = readLanguage(lang).finally(() => languageLoads.delete(lang.name))
+          languageLoads.set(lang.name, loading)
         }
-        if (lang.fragile) {
-          const verdict = probeFragileGrammarOnce(lang.name, dir, wasmPath, lang.fragile.reason, holdsOptimisingTier(lang))
-          if (verdict !== null) return verdict
-        }
-        try {
-          const loaded = await withLibraryChannelsRouted(() => mod.Language.load(grammarInput(wasmPath)))
-          const declared = (loaded as { name?: unknown } | null)?.name
-          if (typeof declared === 'string' && declared.length > 0) {
-            const fold = (n: string): string => n.toLowerCase().replace(/[-_]/g, '')
-            if (fold(declared) !== fold(lang.declares ?? lang.name)) {
-              return {
-                state: 'unavailable' as const,
-                note: `grammar '${lang.name}' rejected: the wasm at ${lang.wasm} declares itself '${declared}' — wrong grammar at the expected filename`,
-              }
-            }
-          } else {
-            logForDebugging(`grammar '${lang.name}': wasm declares no name — identity check skipped (pre-ABI-15 grammar)`)
-          }
-          languageCache.set(lang.name, loaded)
-          return loaded
-        } catch (err) {
-          return { state: 'unavailable' as const, note: `grammar '${lang.name}' failed to load: ${(err as Error).message}` }
-        }
+        return loading
       },
     }
   })()
