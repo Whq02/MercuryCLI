@@ -18,6 +18,7 @@ import { getCwd } from '../../platform/files/cwd.js'
 import { execFileNoThrow } from '../../platform/processes/execFileNoThrow.js'
 import { logError } from '../../platform/logs/errorLog.js'
 import { expandPath } from '../../platform/files/path.js'
+import { foldDriveCase } from '../../platform/host-os/paths.js'
 import { runMercuryLspOp, type MercuryLspOpInput } from './mercuryOps.js'
 import { getSymbolAtPosition } from './symbolAtPosition.js'
 import { readLocationSourceLines, boundWorkspaceSymbols, formatDocumentSymbolResult, formatFindReferencesResult, formatGoToDefinitionResult, formatHoverResult, formatIncomingCallsResult, formatOutgoingCallsResult, formatWorkspaceSymbolResult, uriToPath, type DocumentSymbol, type HoverResult, type IncomingCall, type Location, type Locationish, type OutgoingCall, type SymbolInformation } from './formatters.js'
@@ -416,7 +417,7 @@ async function runLspOperation(
   const startedAt = Date.now()
   const cwd = getCwd()
   const filePath = input.filePath ?? ''
-  const absolutePath = filePath ? expandPath(filePath) : ''
+  const absolutePath = filePath ? foldDriveCase(expandPath(filePath)) : ''
 
   const manager = getLspServerManager()
   if (!manager) {
@@ -444,7 +445,7 @@ async function runLspOperation(
       ...(input.endLine !== undefined ? { endLine: input.endLine } : {}),
       ...(input.endCharacter !== undefined ? { endCharacter: input.endCharacter } : {}),
       ...(input.newName !== undefined ? { newName: input.newName } : {}),
-      ...(input.newPath !== undefined ? { newPath: input.newPath } : {}),
+      ...(input.newPath !== undefined ? { newPath: foldDriveCase(input.newPath) } : {}),
       ...(input.apply !== undefined ? { apply: input.apply } : {}),
       ...(input.actionId !== undefined ? { actionId: input.actionId } : {}),
       ...(input.actionIndex !== undefined ? { actionIndex: input.actionIndex } : {}),
@@ -457,7 +458,7 @@ async function runLspOperation(
       ...(input.params !== undefined ? { params: input.params } : {}),
       ...(input.plan !== undefined ? { plan: input.plan } : {}),
       ...(input.kind !== undefined ? { kind: input.kind } : {}),
-      ...(input.targetPath !== undefined ? { targetPath: input.targetPath } : {}),
+      ...(input.targetPath !== undefined ? { targetPath: input.targetPath.trim() && foldDriveCase(expandPath(input.targetPath)) } : {}),
     }
     const oldName = input.operation === 'rename' && input.line !== undefined && input.character !== undefined
       ? getSymbolAtPosition(filePath, input.line - 1, input.character - 1)
@@ -466,7 +467,7 @@ async function runLspOperation(
       const opOutput = await runMercuryLspOp({
         input: opInput,
         absolutePath,
-        cwd,
+        cwd: foldDriveCase(cwd),
         manager,
         tool,
         context,

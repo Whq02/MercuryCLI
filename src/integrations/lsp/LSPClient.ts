@@ -1,4 +1,5 @@
 import { type ChildProcess, spawn } from 'node:child_process'
+import { resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import type { Readable, Writable } from 'node:stream'
 
@@ -18,7 +19,9 @@ import { endProcessTree, endProcessTreeSurvivors } from '../../platform/processe
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { withDeadline } from '../../platform/async/deadline.js'
 import { wasEndedByProcessTreeKill } from '../../platform/host-os/processes.js'
-import { isBatchShim } from '../../platform/host-os/spawn.js'
+import { programSearchDirs } from '../../platform/host-os/programs.js'
+import { envVarKey } from '../../platform/host-os/spawn.js'
+import { hostSpawnWorld, spawnPlanOf, type SpawnPlan } from '../../platform/processes/spawnPlan.js'
 
 
 export type LSPStopResult = {
@@ -123,6 +126,16 @@ function requireClientConnection(state: LspClientState): MessageConnection {
   return state.connection
 }
 
+function launchPlan(command: string, args: string[], options?: { env?: NodeJS.ProcessEnv; cwd?: string }): SpawnPlan {
+  const world = hostSpawnWorld()
+  if (world.platform !== 'win32') return { file: command, args, windowsVerbatimArguments: false }
+  const cwd = options?.cwd ?? process.cwd()
+  const env = options?.env ?? {}
+  const pathKey = Object.keys(env).filter(key => envVarKey(key) === 'PATH').sort()[0]
+  const path = programSearchDirs((pathKey === undefined ? undefined : env[pathKey]) ?? world.path, world.platform).map(dir => resolve(cwd, dir)).join(';')
+  return spawnPlanOf([/[\\/]/.test(command) ? resolve(cwd, command) : command, ...args], { ...world, path })
+}
+
 async function startClient(
   state: LspClientState,
   command: string,
@@ -140,12 +153,14 @@ async function startClient(
   state.processDeathPromise.catch(passedOver)
 
   try {
-    const proc = spawn(command, args, {
+    const plan = launchPlan(command, args, options)
+    if ('refused' in plan) throw new Error(plan.refused)
+    const proc = spawn(plan.file, plan.args, {
       stdio: ['pipe', 'pipe', 'pipe', ...(options?.sandboxFds ?? [])],
       env: options?.env,
       cwd: options?.cwd,
       windowsHide: true,
-      shell: isBatchShim(command.trim()),
+      windowsVerbatimArguments: plan.windowsVerbatimArguments,
     })
     state.childProcess = proc
 

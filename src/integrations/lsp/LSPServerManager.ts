@@ -1,7 +1,8 @@
 import { readFileSync, statSync } from 'node:fs'
 import { extname, resolve } from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { fileURLToPath } from 'node:url'
 
+import { documentUri } from '../../platform/host-os/paths.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { logError } from '../../platform/logs/errorLog.js'
 import { getAllLspServers } from './config.js'
@@ -151,10 +152,6 @@ async function revalidateOpenDocumentsOf(
 }
 
 const REVALIDATE_MAX_BYTES = 10_000_000
-
-function fileUri(filePath: string): string {
-  return pathToFileURL(resolve(filePath)).href
-}
 
 function languageIdFor(server: LSPServerInstance, filePath: string): string {
   const ext = extname(filePath).toLowerCase()
@@ -339,7 +336,7 @@ export function createLSPServerManager(): LSPServerManager {
     fileContent: string,
   ): Promise<void> {
     await readyFor(server)
-    const uri = fileUri(filePath)
+    const uri = documentUri(filePath)
     if (isTrackedCurrent(uri, server)) {
       logForDebugging(`LSP ${server.name}: ${filePath} already open on generation ${server.generation}`)
       return
@@ -369,7 +366,7 @@ export function createLSPServerManager(): LSPServerManager {
   }
 
   async function changeFile(filePath: string, fileContent: string): Promise<void> {
-    const uri = fileUri(filePath)
+    const uri = documentUri(filePath)
     await forEachClaimantOf(getServersForFile, getServerForFile, 'changeFile', filePath, async server => {
       if (server.state !== 'running' || !isTrackedCurrent(uri, server)) {
         await openOnServer(server, filePath, fileContent)
@@ -394,7 +391,7 @@ export function createLSPServerManager(): LSPServerManager {
   }
 
   async function saveFile(filePath: string): Promise<void> {
-    const uri = fileUri(filePath)
+    const uri = documentUri(filePath)
     await forEachClaimantOf(getServersForFile, getServerForFile, 'saveFile', filePath, async server => {
       if (server.state !== 'running' || !isTrackedCurrent(uri, server)) return
       await server.sendNotification('textDocument/didSave', {
@@ -404,7 +401,7 @@ export function createLSPServerManager(): LSPServerManager {
   }
 
   async function closeFile(filePath: string): Promise<void> {
-    const uri = fileUri(filePath)
+    const uri = documentUri(filePath)
     await forEachClaimantOf(getServersForFile, getServerForFile, 'closeFile', filePath, async server => {
       try {
         if (server.state === 'running' && isTrackedCurrent(uri, server)) {
@@ -427,7 +424,7 @@ export function createLSPServerManager(): LSPServerManager {
   function getDocumentVersion(filePath: string): number | undefined {
     const server = getServerForFile(filePath)
     if (server === undefined) return undefined
-    const entry = getTracking(fileUri(filePath), server.name)
+    const entry = getTracking(documentUri(filePath), server.name)
     if (entry === undefined || entry.openGeneration !== server.generation) return undefined
     return entry.version ?? 1
   }
@@ -470,7 +467,7 @@ export function createLSPServerManager(): LSPServerManager {
   function isFileOpen(filePath: string): boolean {
     const server = getServerForFile(filePath)
     if (server === undefined) return false
-    return isTrackedCurrent(fileUri(filePath), server)
+    return isTrackedCurrent(documentUri(filePath), server)
   }
 
   function revalidateOpenDocuments(): Promise<LspRevalidationReport> {

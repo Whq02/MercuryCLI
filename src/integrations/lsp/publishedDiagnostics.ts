@@ -1,6 +1,4 @@
-import { resolve } from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
-import { foldDriveCase } from './LSPDiagnosticRegistry.js'
+import { documentPath, documentUri } from '../../platform/host-os/paths.js'
 
 import type { DocumentDiagnosticReport, PublishDiagnosticsParams } from 'vscode-languageserver-protocol'
 
@@ -71,7 +69,7 @@ export function pullWrittenFiles(manager: LSPServerManager, paths: readonly stri
   for (const path of paths) {
     const reportFor = pulledReportsFor(path)
     if (reportFor === undefined) continue
-    const textDocument = { uri: pathToFileURL(resolve(path)).href }
+    const textDocument = { uri: documentUri(path) }
     pulls.set(
       path,
       Promise.all(
@@ -125,16 +123,8 @@ export function registerLSPNotificationHandlers(manager: LSPServerManager): Hand
         }
         try {
           const publish = params as PublishDiagnosticsParams
-          let uri = publish.uri
-          if (uri.startsWith('file://')) {
-            try {
-              uri = foldDriveCase(fileURLToPath(uri))
-            } catch (err) {
-              logForDebugging(
-                `passiveFeedback: could not convert URI ${uri}: ${err instanceof Error ? err.message : String(err)}`,
-              )
-            }
-          }
+          const uri = documentPath(publish.uri)
+          if (uri === publish.uri && /^file:/i.test(uri)) logForDebugging(`passiveFeedback: could not convert URI ${uri}`)
           const diagnostics = convertDiagnostics(publish.diagnostics)
           const file: DiagnosticFile = { uri, diagnostics }
           const version = typeof publish.version === 'number' ? publish.version : undefined

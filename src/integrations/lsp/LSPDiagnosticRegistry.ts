@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto'
-import { resolve } from 'node:path'
 
 import { structuredPatch } from 'diff'
 import { LRUCache } from 'lru-cache'
 
 import { logForDebugging } from '../../platform/logs/debugLog.js'
+import { documentPath } from '../../platform/host-os/paths.js'
 import type { Diagnostic, DiagnosticFile } from './diagnosticTracking.js'
 import { MAIN_LANE, isOwnerKey, parseOwnerKey, type OwnerKey } from '../../engine/run-owner/ownerKey.js'
 
@@ -30,16 +30,6 @@ const BASELINE_DIFF_TIMEOUT_MS = 5_000
 const MAX_ROOT_CLAIMS = 64
 const AWAITING_WRITE_MAX_AGE_MS = 60_000
 const MAX_PENDING_PUBLISHES = 500
-
-export function foldDriveCase(path: string): string {
-  return /^[a-z]:[\\/]/.test(path) ? path[0]!.toUpperCase() + path.slice(1) : path
-}
-
-const foldFileKey = (uriOrPath: string): string =>
-  uriOrPath.startsWith('file://') ? 'file://' + foldDriveCase(uriOrPath.slice('file://'.length)) : foldDriveCase(uriOrPath)
-
-const plainPathKey = (uriOrPath: string): string =>
-  foldDriveCase(uriOrPath.startsWith('file://') ? uriOrPath.slice('file://'.length) : uriOrPath)
 
 type LineShiftStep = Array<{ oldStart: number; oldLines: number; newLines: number }>
 
@@ -110,7 +100,7 @@ const roots = new Map<OwnerKey, string>()
 const ended = new Set<OwnerKey>()
 
 function normaliseRoot(root: string): string {
-  const folded = foldDriveCase(resolve(root))
+  const folded = documentPath(root)
   return folded.length > 1 && /[\\/]$/.test(folded) ? folded.slice(0, -1) : folded
 }
 
@@ -138,7 +128,7 @@ function claimWriter(lane: Lane, fileKey: string): void {
 
 export function claimDiagnosticsLook(path: string, owner?: OwnerKey): void {
   const lane = laneOf(owner)
-  const fileKey = plainPathKey(path)
+  const fileKey = documentPath(path)
   if (lane === null || writers.peek(fileKey) !== undefined) return
   writers.set(fileKey, { owner: lane, kind: 'look' })
 }
@@ -179,9 +169,9 @@ export function releaseDiagnosticsWriter(owner: OwnerKey, worktree?: string): vo
   let held = 0
   for (const [pendingId, entry] of pending) {
     if (entry.owner !== lane) continue
-    const standing = entry.files.filter(file => !sinks(plainPathKey(file.uri)))
-    const home = standing.filter(file => !stays(plainPathKey(file.uri)))
-    const own = standing.filter(file => stays(plainPathKey(file.uri)))
+    const standing = entry.files.filter(file => !sinks(documentPath(file.uri)))
+    const home = standing.filter(file => !stays(documentPath(file.uri)))
+    const own = standing.filter(file => stays(documentPath(file.uri)))
     dropped += entry.files.length - standing.length
     handed += home.length
     held += own.length
@@ -245,7 +235,7 @@ export function writesAwaitingReport(owner?: OwnerKey): string[] {
 export function settleWritesAwaitingReport(owner: OwnerKey | undefined, paths: readonly string[]): void {
   const lane = laneOf(owner)
   for (const path of paths) {
-    const fileKey = plainPathKey(path)
+    const fileKey = documentPath(path)
     if (awaitingWrites.get(fileKey)?.owner === lane) awaitingWrites.delete(fileKey)
   }
 }
@@ -280,7 +270,7 @@ export function registerPendingLSPDiagnostic({
   let sunkCount = 0
   const byLane = new Map<Lane, DiagnosticFile[]>()
   for (const file of nonStale) {
-    const owner = laneForFile(plainPathKey(file.uri))
+    const owner = laneForFile(documentPath(file.uri))
     if (owner === 'sunk') {
       sunkCount++
       continue
@@ -300,10 +290,10 @@ export function registerPendingLSPDiagnostic({
   }
 
   if (byLane.size > 0) {
-    const publishedKeys = new Set(nonStale.map(file => plainPathKey(file.uri)))
+    const publishedKeys = new Set(nonStale.map(file => documentPath(file.uri)))
     for (const [id, entry] of pending) {
       if (entry.attachmentSent || entry.serverName !== serverName) continue
-      const remaining = entry.files.filter(file => !publishedKeys.has(plainPathKey(file.uri)))
+      const remaining = entry.files.filter(file => !publishedKeys.has(documentPath(file.uri)))
       if (remaining.length === entry.files.length) continue
       if (remaining.length === 0) pending.delete(id)
       else entry.files = remaining
@@ -364,12 +354,12 @@ type ReportListener = (event: { serverName: string; file: DiagnosticFile }) => v
 const reportListeners = new Set<ReportListener>()
 
 const newestReport = (serverName: string, fileKey: string) =>
-  lastReports.peek(`${serverName}::${fileKey}`) ?? lastReports.peek(`${serverName}::file://${fileKey}`)
+  lastReports.peek(`${serverName}::${fileKey}`)
 
 export function recordPublishedReport(serverName: string, file: DiagnosticFile, version?: number): void {
   if (staleAgainstWriteBaseline(serverName, file.uri, version)) return
-  settleAwaitingWrite(plainPathKey(file.uri), version)
-  lastReports.set(`${serverName}::${foldFileKey(file.uri)}`, { file, at: Date.now(), version })
+  settleAwaitingWrite(documentPath(file.uri), version)
+  lastReports.set(`${serverName}::${documentPath(file.uri)}`, { file, at: Date.now(), version })
   for (const listener of reportListeners) {
     try {
       listener({ serverName, file })
@@ -380,7 +370,7 @@ export function recordPublishedReport(serverName: string, file: DiagnosticFile, 
 }
 
 export function noteDocumentLifecycle(serverName: string, fileUriOrPath: string): void {
-  const fileKey = plainPathKey(fileUriOrPath)
+  const fileKey = documentPath(fileUriOrPath)
   const last = newestReport(serverName, fileKey)
   if (last !== undefined) last.version = undefined
   const baseline = writeBaselines.peek(fileKey)?.get(serverName)
@@ -398,15 +388,12 @@ export function peekLastPublishedReport(
   serverName: string,
   uriOrPath: string,
 ): { file: DiagnosticFile; at: number } | undefined {
-  const plain = foldDriveCase(uriOrPath.startsWith('file://') ? uriOrPath.slice('file://'.length) : uriOrPath)
-  return (
-    lastReports.get(`${serverName}::${plain}`) ?? lastReports.get(`${serverName}::file://${plain}`)
-  )
+  return lastReports.get(`${serverName}::${documentPath(uriOrPath)}`)
 }
 
 function staleAgainstWriteBaseline(serverName: string, uri: string, version: number | undefined): boolean {
   if (version === undefined) return false
-  const fileKey = plainPathKey(uri)
+  const fileKey = documentPath(uri)
   const baseline = writeBaselines.peek(fileKey)?.get(serverName)
   if (baseline !== undefined && baseline.docVersion !== undefined && version <= baseline.docVersion) return true
   const awaiting = awaitingWrites.get(fileKey)
@@ -417,7 +404,7 @@ function staleAgainstWriteBaseline(serverName: string, uri: string, version: num
 
 function dropPendingForFile(fileKey: string, why: string): void {
   for (const [pendingId, entry] of pending) {
-    const kept = entry.files.filter(file => plainPathKey(file.uri) !== fileKey)
+    const kept = entry.files.filter(file => documentPath(file.uri) !== fileKey)
     if (kept.length === entry.files.length) continue
     if (kept.length === 0) pending.delete(pendingId)
     else entry.files = kept
@@ -428,14 +415,14 @@ function dropPendingForFile(fileKey: string, why: string): void {
 export function rearmAfterMultiFileSync(writes: ReadonlyArray<{ path: string; docVersion: number | undefined; pulled: boolean }>, owner?: OwnerKey): void {
   const lane = laneOf(owner)
   for (const write of writes) {
-    const fileKey = plainPathKey(write.path)
+    const fileKey = documentPath(write.path)
     dropPendingForFile(fileKey, 'predates the last file of its apply — discarded')
     armAwaitingWrite(lane, fileKey, write.docVersion, write.pulled ? 'due' : 'none')
   }
 }
 
 export function pulledReportsFor(path: string): ((serverName: string) => (diagnostics: Diagnostic[]) => void) | undefined {
-  const fileKey = plainPathKey(path)
+  const fileKey = documentPath(path)
   const write = awaitingWrites.get(fileKey)
   if (write === undefined || write.pull !== 'due') return undefined
   write.pull = 'asked'
@@ -464,7 +451,7 @@ export function subscribeToolWrites(cb: ToolWriteListener): () => void {
 }
 
 export function publishedReportsFor(path: string): Array<{ serverName: string; file: DiagnosticFile; at: number; sinceWrite: boolean }> {
-  const fileKey = plainPathKey(path)
+  const fileKey = documentPath(path)
   const baselines = writeBaselines.peek(fileKey)
   const reports: Array<{ serverName: string; file: DiagnosticFile; at: number; sinceWrite: boolean }> = []
   for (const suffix of [`::${fileKey}`, `::file://${fileKey}`]) {
@@ -485,7 +472,7 @@ export function snapshotDiagnosticsBeforeWrite(path: string, before: string | nu
       logForDebugging(`LSP diagnostics: tool write listener threw: ${String(err)}`)
     }
   }
-  const fileKey = plainPathKey(path)
+  const fileKey = documentPath(path)
   const lane = laneOf(owner)
   claimWriter(lane, fileKey)
   armAwaitingWrite(lane, fileKey, docVersion)
@@ -519,7 +506,7 @@ export function snapshotDiagnosticsBeforeWrite(path: string, before: string | nu
 }
 
 export function noteOutOfBandWrite(path: string, versions: ReadonlyArray<{ serverName: string; docVersion: number }>): void {
-  const fileKey = plainPathKey(path)
+  const fileKey = documentPath(path)
   dropPendingForFile(fileKey, 'predates a write outside the tools — no data until it publishes the re-synced text')
   const previous = writeBaselines.peek(fileKey)
   const next = new Map<string, WriteBaseline>(previous ?? [])
@@ -541,7 +528,7 @@ export function _publishListenerCountForTesting(): number {
 function dedupe(files: DiagnosticFile[], lane: Lane): DiagnosticFile[] {
   const byFile = new Map<string, { file: DiagnosticFile; seen: Set<string>; kept: Diagnostic[] }>()
   for (const file of files) {
-    const fileKey = foldFileKey(file.uri)
+    const fileKey = documentPath(file.uri)
     let entry = byFile.get(fileKey)
     if (entry === undefined) {
       entry = { file, seen: new Set(), kept: [] }
@@ -575,7 +562,7 @@ function recordDelivered(files: DiagnosticFile[], lane: Lane): void {
     for (const diagnostic of file.diagnostics) {
       try {
         const key = diagnosticKey(diagnostic)
-        const fileKey = foldFileKey(file.uri)
+        const fileKey = documentPath(file.uri)
         let lanes = delivered.get(fileKey)
         if (lanes === undefined) {
           lanes = new Map()
@@ -595,7 +582,7 @@ function recordDelivered(files: DiagnosticFile[], lane: Lane): void {
 }
 
 function introducedSinceWrite(serverName: string, file: DiagnosticFile): DiagnosticFile {
-  const baseline = writeBaselines.peek(plainPathKey(file.uri))?.get(serverName)
+  const baseline = writeBaselines.peek(documentPath(file.uri))?.get(serverName)
   if (baseline === undefined) return file
   try {
     const priorKeys = new Set<string>()
@@ -699,7 +686,7 @@ export function checkForLSPDiagnostics(
 }
 
 export function clearDeliveredDiagnosticsForFile(fileUriOrPath: string): void {
-  const plain = plainPathKey(fileUriOrPath)
+  const plain = documentPath(fileUriOrPath)
   for (const key of [plain, `file://${plain}`]) {
     if (delivered.delete(key)) {
       logForDebugging(`LSP diagnostics: cleared delivered set for ${key}`)

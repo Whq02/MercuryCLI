@@ -1,4 +1,5 @@
-import { checkForLSPDiagnostics, foldDriveCase, settleWritesAwaitingReport, subscribePublishedReports, writesAwaitingReport } from '../../integrations/lsp/LSPDiagnosticRegistry.js'
+import { checkForLSPDiagnostics, settleWritesAwaitingReport, subscribePublishedReports, writesAwaitingReport } from '../../integrations/lsp/LSPDiagnosticRegistry.js'
+import { documentPath } from '../../platform/host-os/paths.js'
 import type { LSPServerManager } from '../../integrations/lsp/LSPServerManager.js'
 import { pullWrittenFiles } from '../../integrations/lsp/publishedDiagnostics.js'
 import { ownerFromToolUseContext } from '../run-owner/resolveOwner.js'
@@ -40,7 +41,7 @@ async function refreshDiagnosticDocuments(manager: LSPServerManager | undefined)
 }
 
 function awaitFreshReports(paths: readonly string[], deadlineMs = RESYNC_REPORT_WAIT_MS, stillAwaited?: (path: string) => boolean): Promise<string[]> {
-  const waiting = new Set(paths.map(path => foldDriveCase(path)))
+  const waiting = new Set(paths.map(path => documentPath(path)))
   if (waiting.size === 0) return Promise.resolve([])
   return new Promise(resolvePromise => {
     const finish = (): void => {
@@ -50,7 +51,7 @@ function awaitFreshReports(paths: readonly string[], deadlineMs = RESYNC_REPORT_
     }
     const timer = startTimeout(finish, deadlineMs)
     const unsubscribe = subscribePublishedReports(event => {
-      const plain = foldDriveCase(event.file.uri.startsWith('file://') ? event.file.uri.slice('file://'.length) : event.file.uri)
+      const plain = documentPath(event.file.uri)
       if (!waiting.has(plain) || stillAwaited?.(plain) === true) return
       waiting.delete(plain)
       if (waiting.size === 0) finish()
@@ -80,8 +81,8 @@ async function deliverAfterRevalidation(
   const pushed = written.filter(path => !pulls.has(path))
   const waitFor = [...resynced, ...pushed]
   if (waitFor.length > 0) {
-    const writtenKeys = new Set(pushed.map(path => foldDriveCase(path)))
-    const stillAwaited = (path: string): boolean => writtenKeys.has(path) && writesAwaitingReport(settle?.owner).some(armed => foldDriveCase(armed) === path)
+    const writtenKeys = new Set(pushed.map(path => documentPath(path)))
+    const stillAwaited = (path: string): boolean => writtenKeys.has(path) && writesAwaitingReport(settle?.owner).some(armed => documentPath(armed) === path)
     const unanswered = await awaitFreshReports(waitFor, deadlineMs, stillAwaited)
     logForDebugging(`diagnostics: ${resynced.length} document(s) re-synced from disk and ${written.length} just written awaited before delivery${unanswered.length > 0 ? `; no fresh report within ${deadlineMs} ms for ${unanswered.join(', ')} — their earlier publishes are held back` : ''}`)
   }

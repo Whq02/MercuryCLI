@@ -1,11 +1,11 @@
 import { dirname } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import type { ServerCapabilities } from 'vscode-languageserver-protocol'
-import { clearDeliveredDiagnosticsForFile, foldDriveCase, rearmAfterMultiFileSync, snapshotDiagnosticsBeforeWrite, subscribeLSPDiagnosticPublish } from '../../../integrations/lsp/LSPDiagnosticRegistry.js'
+import { clearDeliveredDiagnosticsForFile, rearmAfterMultiFileSync, snapshotDiagnosticsBeforeWrite, subscribeLSPDiagnosticPublish } from '../../../integrations/lsp/LSPDiagnosticRegistry.js'
 import type { LSPServerManager } from '../../../integrations/lsp/LSPServerManager.js'
 import { pullServersOf } from '../../../integrations/lsp/publishedDiagnostics.js'
 import type { OwnerKey } from '../../../engine/run-owner/ownerKey.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
+import { documentPath, documentUri } from '../../../platform/host-os/paths.js'
 import { SERVER_SYNC_DEADLINE_MS, STABILIZE_DEADLINE_MS, STABILIZE_QUIET_WINDOW_MS, countBySeverity } from './shared.js'
 import { pullFileDiagnostics, unavailableWords } from './pull.js'
 import { withDeadline } from '../../../platform/async/deadline.js'
@@ -41,7 +41,7 @@ export async function syncServersAfterWrites(
     const server = manager.getServerForFile(absolutePath)
     if (server?.state !== 'running') continue
     try {
-      await server.sendNotification('workspace/didChangeWatchedFiles', { changes: [{ uri: pathToFileURL(absolutePath).href, type: 1 }] })
+      await server.sendNotification('workspace/didChangeWatchedFiles', { changes: [{ uri: documentUri(absolutePath), type: 1 }] })
     } catch (error) {
       logForDebugging(`lsp ops: new Python module notification failed: ${String(error)}`)
     }
@@ -77,7 +77,7 @@ type DiagnosticStabilization =
   | { state: 'timed-out'; waitedMs: number }
 
 function uriMatchesFile(uri: string, absolutePath: string): boolean {
-  return foldDriveCase(uri).endsWith(foldDriveCase(absolutePath))
+  return documentPath(uri) === documentPath(absolutePath)
 }
 
 export async function awaitDiagnosticStabilization(

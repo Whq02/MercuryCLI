@@ -16,7 +16,10 @@ import {
 } from '../debugger/debugpyResolver.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
-import { venvPythonPath } from '../../platform/host-os/programs.js'
+import { storePythonInstallerAlias, venvPythonPath } from '../../platform/host-os/programs.js'
+import { isBatchShim } from '../../platform/host-os/spawn.js'
+import { spawnPlanOf, type SpawnPlan } from '../../platform/processes/spawnPlan.js'
+import { resolveExecutable } from '../../platform/processes/which.js'
 
 export type PythonEnvKind = 'explicit' | 'active-venv' | 'conda' | 'project-venv' | 'system' | 'bundled'
 
@@ -140,32 +143,44 @@ interface InterpreterProbe {
   ok: boolean
   version?: string
   prefix?: string
+  command?: string
   detail: string
 }
 
 const INTERPRETER_PROBE_SCRIPT =
-  'import sys, json\n' +
-  'print(json.dumps({"v": "%d.%d.%d" % sys.version_info[:3], "prefix": sys.prefix}))\n'
+  "import sys, json; print(json.dumps({'v': '.'.join(map(str, sys.version_info[:3])), 'prefix': sys.prefix, 'executable': sys.executable}))"
 
-function parseInterpreterProbe(command: string, ok: boolean, stdout: string, stderr: string, status: number | null): InterpreterProbe {
+function parseInterpreterProbe(command: string, behindShim: boolean, ok: boolean, stdout: string, stderr: string, status: number | null): InterpreterProbe {
   if (ok) {
-    const parsed = JSON.parse(stdout.trim()) as { v?: string; prefix?: string }
-    return { ok: true, version: parsed.v, prefix: parsed.prefix, detail: `probed ${command} → ${parsed.v}` }
+    const parsed = JSON.parse(stdout.trim()) as { v?: string; prefix?: string; executable?: string }
+    return { ok: true, version: parsed.v, prefix: parsed.prefix, command: behindShim ? parsed.executable : command, detail: `probed ${command} → ${parsed.v}` }
   }
   const tail = stderr.trim().split('\n').slice(-1)[0]?.slice(0, 160) ?? ''
   return { ok: false, detail: `${command}: ${tail || `probe exited ${status ?? 'null'}`}` }
 }
 
+function probeRoad(command: string, env: NodeJS.ProcessEnv): { plan: SpawnPlan; behindShim: boolean } {
+  const program = resolveExecutable(command)
+  if (program !== null && isBatchShim(program)) return { plan: spawnPlanOf([program, '-c', INTERPRETER_PROBE_SCRIPT]), behindShim: true }
+  const installer = storePythonInstallerAlias(command, env)
+  if (installer !== null) return { plan: { refused: `${installer} is the Microsoft Store's Python installer, not a Python` }, behindShim: false }
+  return { plan: { file: command, args: ['-c', INTERPRETER_PROBE_SCRIPT], windowsVerbatimArguments: false }, behindShim: false }
+}
+
 function probeInterpreter(command: string): InterpreterProbe {
   try {
-    const r = spawnSync(command, ['-c', INTERPRETER_PROBE_SCRIPT], {
+    const env = { ...subprocessEnv() }
+    const { plan, behindShim } = probeRoad(command, env)
+    if ('refused' in plan) return { ok: false, detail: `${command}: ${plan.refused}` }
+    const r = spawnSync(plan.file, plan.args, {
       windowsHide: true,
       timeout: PROBE_TIMEOUT_MS,
       encoding: 'utf8',
-      env: { ...subprocessEnv() },
+      env,
+      windowsVerbatimArguments: plan.windowsVerbatimArguments,
     })
     if (r.error) throw r.error
-    return parseInterpreterProbe(command, r.status === 0, r.stdout ?? '', r.stderr ?? '', r.status)
+    return parseInterpreterProbe(command, behindShim, r.status === 0, r.stdout ?? '', r.stderr ?? '', r.status)
   } catch (e) {
     return { ok: false, detail: `${command}: ${e instanceof Error ? e.message : String(e)}` }
   }
@@ -175,23 +190,30 @@ function probeInterpreterAsync(command: string, signal?: AbortSignal): Promise<I
   if (signal?.aborted) return Promise.resolve({ ok: false, detail: `${command}: aborted` })
   return new Promise(resolve => {
     try {
+      const env = { ...subprocessEnv() }
+      const { plan, behindShim } = probeRoad(command, env)
+      if ('refused' in plan) {
+        resolve({ ok: false, detail: `${command}: ${plan.refused}` })
+        return
+      }
       const child = execFile(
-        command,
-        ['-c', INTERPRETER_PROBE_SCRIPT],
+        plan.file,
+        plan.args,
         {
           windowsHide: true,
           timeout: PROBE_TIMEOUT_MS,
           encoding: 'utf8',
-          env: { ...subprocessEnv() },
+          env,
+          windowsVerbatimArguments: plan.windowsVerbatimArguments,
         },
         (error, stdout, stderr) => {
           if (error) {
-            if (stderr) resolve(parseInterpreterProbe(command, false, stdout ?? '', stderr, null))
+            if (stderr) resolve(parseInterpreterProbe(command, behindShim, false, stdout ?? '', stderr, null))
             else resolve({ ok: false, detail: `${command}: ${error.message}` })
             return
           }
           try {
-            resolve(parseInterpreterProbe(command, true, stdout ?? '', stderr ?? '', 0))
+            resolve(parseInterpreterProbe(command, behindShim, true, stdout ?? '', stderr ?? '', 0))
           } catch (e) {
             resolve({ ok: false, detail: `${command}: ${e instanceof Error ? e.message : String(e)}` })
           }
@@ -273,10 +295,10 @@ export function selectPythonInterpreter(from: string = getCwd()): PythonInterpre
   let result: PythonInterpreterResult | null = null
   for (const c of candidates) {
     const probe = probeInterpreter(c.command)
-    if (probe.ok && probe.version && probe.prefix) {
+    if (probe.ok && probe.version && probe.prefix && probe.command) {
       result = {
         state: 'ok',
-        command: c.command,
+        command: probe.command,
         version: probe.version,
         envKind: c.envKind,
         prefix: probe.prefix,
@@ -308,10 +330,10 @@ export async function selectPythonInterpreterAsync(from: string = getCwd(), sign
     for (const c of candidates) {
       if (signal?.aborted) break
       const probe = await probeInterpreterAsync(c.command, signal)
-      if (probe.ok && probe.version && probe.prefix) {
+      if (probe.ok && probe.version && probe.prefix && probe.command) {
         result = {
           state: 'ok',
-          command: c.command,
+          command: probe.command,
           version: probe.version,
           envKind: c.envKind,
           prefix: probe.prefix,

@@ -1,11 +1,11 @@
 import { resolve } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import type { ServerCapabilities } from 'vscode-languageserver-protocol'
 import { lspStartFailureWords, remedyForLanguageServer, serverTitle, startFailureCause, unclaimedCause } from '../../../integrations/lsp/failureWords.js'
 import { isLspStartFailure, type LSPServerInstance, type LspStartFailure } from '../../../integrations/lsp/LSPServerInstance.js'
 import type { LSPServerManager } from '../../../integrations/lsp/LSPServerManager.js'
 import { type LspRangeLike } from '../../../integrations/lsp/workspaceEditApply.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
+import { documentPath, documentUri } from '../../../platform/host-os/paths.js'
 import type { LspWireDiagnostic } from './shared.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { startTimeout, stopTimeout } from '../../../platform/async/timers.js'
@@ -145,10 +145,7 @@ async function harvestPublishedReports(
     const timer = startTimeout(finish, deadlineMs)
     const unsubscribe = registry.subscribePublishedReports(event => {
       if (!serverNames.includes(event.serverName)) return
-      const plain = event.file.uri.startsWith('file://')
-        ? event.file.uri.slice('file://'.length)
-        : event.file.uri
-      if (registry.foldDriveCase(plain) !== registry.foldDriveCase(abs)) return
+      if (documentPath(event.file.uri) !== documentPath(abs)) return
       if (collect().length === serverNames.length) finish()
     })
   })
@@ -163,7 +160,7 @@ export async function pullFileDiagnostics(
   if (claimants.length === 0) {
     return { kind: 'no-claimant' }
   }
-  const uri = pathToFileURL(resolve(absolutePath)).href
+  const uri = documentUri(absolutePath)
   const docVersion = manager.getDocumentVersion(absolutePath)
   const pulledItems: LspWireDiagnostic[] = []
   const pulledFrom: string[] = []

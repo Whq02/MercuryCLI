@@ -1,3 +1,5 @@
+import { pathToFileURL } from 'node:url'
+import { documentPath } from '../../platform/host-os/paths.js'
 
 interface LspPositionLike {
   line: number
@@ -31,6 +33,17 @@ type NormalizeResult =
   | { ok: true; files: NormalizedFileEdits[] }
   | { ok: false; reason: string }
 
+function canonicalFileUri(uri: string): string | undefined {
+  const url = URL.parse(uri)
+  if (url?.protocol !== 'file:' || url.host !== '' || !/^\/[a-z](?::|%3a)\//i.test(url.pathname)) return uri
+  const path = documentPath(uri)
+  return path === uri ? undefined : pathToFileURL(path).href
+}
+
+function malformedUri(uri: string): NormalizeResult {
+  return { ok: false, reason: `malformed file URI ${JSON.stringify(uri)}: apply refused` }
+}
+
 export function normalizeWorkspaceEdit(
   edit: WorkspaceEditLike | null | undefined,
   options: NormalizeOptions = {},
@@ -39,14 +52,17 @@ export function normalizeWorkspaceEdit(
   const byUri = new Map<string, LspTextEditLike[]>()
   const created = new Set<string>()
 
-  const add = (uri: string, edits: LspTextEditLike[]) => {
-    const list = byUri.get(uri) ?? []
+  const add = (own: string, edits: LspTextEditLike[]) => {
+    const list = byUri.get(own) ?? []
     list.push(...edits)
-    byUri.set(uri, list)
+    byUri.set(own, list)
   }
 
   for (const [uri, edits] of Object.entries(edit.changes ?? {})) {
-    if (Array.isArray(edits)) add(uri, edits)
+    if (!Array.isArray(edits)) continue
+    const own = canonicalFileUri(uri)
+    if (own === undefined) return malformedUri(uri)
+    add(own, edits)
   }
 
   for (const change of edit.documentChanges ?? []) {
@@ -61,8 +77,10 @@ export function normalizeWorkspaceEdit(
     }
     if (typeof c.kind === 'string') {
       if (c.kind === 'create' && options.allowCreate === true && typeof c.uri === 'string') {
-        created.add(c.uri)
-        if (!byUri.has(c.uri)) byUri.set(c.uri, [])
+        const own = canonicalFileUri(c.uri)
+        if (own === undefined) return malformedUri(c.uri)
+        created.add(own)
+        if (!byUri.has(own)) byUri.set(own, [])
         continue
       }
       return {
@@ -73,7 +91,9 @@ export function normalizeWorkspaceEdit(
     if (!c.textDocument?.uri || !Array.isArray(c.edits)) {
       return { ok: false, reason: 'malformed TextDocumentEdit entry' }
     }
-    add(c.textDocument.uri, c.edits)
+    const own = canonicalFileUri(c.textDocument.uri)
+    if (own === undefined) return malformedUri(c.textDocument.uri)
+    add(own, c.edits)
   }
 
   const files = [...byUri.entries()]

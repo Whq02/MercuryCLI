@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import * as hostPath from 'node:path'
 import { posix as pathPosix, win32 as pathWin32 } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { passedOver } from '../errors/passedOver.js'
 import { getPlatform, type Platform } from '../environment/platform.js'
 
@@ -19,6 +20,25 @@ export function foldHostCaseInsensitivePath(filePath: string, platform: Platform
 
 export function samePathCase(left: string, right: string, platform: NodeJS.Platform = process.platform): boolean {
   return foldPathCase(left, platform) === foldPathCase(right, platform)
+}
+
+export function foldDriveCase(path: string): string {
+  return /^[a-z]:[\\/]/.test(path) ? path[0]!.toUpperCase() + path.slice(1) : path
+}
+
+export function documentPath(uriOrPath: string): string {
+  if (!/^file:/i.test(uriOrPath)) return /^[a-z][a-z\d+.-]+:/i.test(uriOrPath) ? uriOrPath : foldDriveCase(hostPath.resolve(uriOrPath))
+  try {
+    decodeURIComponent(new URL(uriOrPath).pathname)
+    return foldDriveCase(fileURLToPath(uriOrPath))
+  } catch (error) {
+    passedOver(error)
+    return uriOrPath
+  }
+}
+
+export function documentUri(path: string): string {
+  return pathToFileURL(documentPath(path)).href
 }
 
 export function pathModuleFor(platform: NodeJS.Platform = process.platform): typeof pathWin32 | typeof pathPosix {
