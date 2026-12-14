@@ -75,20 +75,21 @@ export async function projectImpact(input: LspInput, explicit: string[], cwd: st
   const map = await declaredTests(root, files, scope)
   const graph = await readGraph(root, [...files, ...map.files.keys()], scope)
   const position = input.line && input.character ? { line: input.line - 1, character: input.character - 1 } : undefined
+  const limit = input.limit ?? 100
   const semantic = await semanticReach(graph, files, position, manager, context, scope)
   const used = [...new Set(semantic.uses.map(row => row.file))]
   const affected = await selectAffected(graph, files, used, scope, undefined, map)
   const owners = new Set(files.flatMap(graph.owners))
   const dependent = [...dependants(graph, owners)].filter(member => !owners.has(member))
-  for (const gap of [...semantic.gaps, ...affected.limitations]) gaps.add(gap)
+  const page = semantic.page(limit)
+  for (const gap of [...page.gaps, ...affected.limitations]) gaps.add(gap)
   const witnessed = new Set([...semantic.readPrograms, ...used.flatMap(graph.owners)])
   const unread = dependent.filter(unit => !witnessed.has(unit)).map(unit => unit.name).sort()
   if (unread.length) gaps.add(`Dependencies only (not read): ${unread.join(', ')}`)
   if (repo && repo !== root) gaps.add('the repository root is outside the readable workspace; only the current directory was searched')
   const byPackage = new Map<string, string[]>()
-  const uses = semantic.uses.sort((a, b) => Number(!!b.caller) - Number(!!a.caller) || a.file.localeCompare(b.file) || a.line - b.line || a.character - b.character)
-  const shown = uses.slice(0, input.limit ?? 100)
-  if (shown.length < uses.length) gaps.add(`${uses.length - shown.length} more locations not shown; raise limit or ask about one symbol`)
+  const uses = semantic.uses
+  const { shown, continuing, projects } = page
   for (const row of shown) {
     const owner = graph.owners(row.file).map(item => item.name).join(', ') || 'other workspace files'
     const lines = byPackage.get(owner) ?? []
@@ -96,17 +97,20 @@ export async function projectImpact(input: LspInput, explicit: string[], cwd: st
     lines.push(`  ${caller ? `caller ${caller}` : 'use'} — ${display(row.file)}:${row.line}:${row.character}`)
     byPackage.set(owner, lines)
   }
-  const programs = semantic.projects.length ? `; ${semantic.projects.length - semantic.unread} dependent program(s) read, ${semantic.unread} not read in full` : ''
+  const programs = projects.length ? `; ${projects.length - semantic.unread} dependent program(s) read, ${semantic.unread} not read in full` : ''
   const count = `${semantic.checked} of ${total} file(s) returned reference reports, ${total - semantic.checked} not answered${programs}`
+  const { chunks } = semantic
+  const planned = chunks.reused + chunks.read + chunks.left + chunks.earlier
   const lines = [
     `${gaps.size ? 'Partial: ' : ''}${count}; ${semantic.symbols} symbol(s), ${uses.length} location(s), ${dependent.length} dependent package(s), ${unread.length} not read, ${affected.tests.length} test file(s).`,
+    ...(planned + chunks.capped ? [`Evidence: ${planned} chunk(s): ${chunks.reused} reused, ${chunks.read} read now${chunks.left ? `, ${chunks.left} ${continuing ? 'left for a repeat' : 'not read'}` : ''}${chunks.earlier ? `, ${chunks.earlier} shown by an earlier call` : ''}${chunks.capped ? `, ${chunks.capped} past the cap` : ''}.`] : []),
     ...(changes ? [changes.checked ? 'Transaction changes since the last check:' : 'Transaction changes before the first check:'] : []),
     `Sources: ${files.map(display).join(', ')}`,
     `Owners: ${[...owners].map(item => item.name).join(', ') || 'unknown'}`,
     `Dependent packages (transitive): ${dependent.map(item => item.name).sort().join(', ') || 'none found'}`,
   ]
   for (const [name, rows] of byPackage) lines.push(`${name}:`, ...rows)
-  if (semantic.projects.length) lines.push('Dependent programs:', ...semantic.projects.map(row => `  ${row}`))
+  if (projects.length) lines.push('Dependent programs:', ...projects.map(row => `  ${row}`))
   lines.push(...testLines(affected))
   if (affected.commands.length) {
     lines.push('Suggested commands (not run; Cargo and Go select packages):')

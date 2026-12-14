@@ -115,7 +115,7 @@ try {
         { name: 'Read', input: { file_path: negative } },
         ...['match.rs', '_.rs', 'marked_item.rs'].map((file, i) => ({ name: 'LspMoveSymbol', input: { filePath: negative, line: i === 2 ? 4 : 1, character: 8, targetPath: join(dirname(negative), file), apply: true } })),
         { name: 'LspMoveSymbol', input: { filePath: lib, line: 1, character: 8, targetPath: child, apply: true } },
-        { name: 'LspRename', input: { filePath: lib, line: 3, character: 8, newName: 'compute', apply: true } },
+        { name: 'LspRename', input: { filePath: lib, line: 4, character: 8, newName: 'compute', apply: true } },
       )
     } else if (mode === 'on') noteProofSkip('prove-slow-local-runner-lsp', 'no usable rust-analyzer and Cargo toolchain in the scratch environment')
     const go = mode === 'rows' && Bun.which('gopls') && Bun.which('go')
@@ -268,8 +268,8 @@ try {
       check('Rust: named extraction applies in one call with diagnostics', text.includes('fn offset(') && text.includes('offset(a)') && result(7).includes('Post-apply diagnostics'), result(7))
       check('Rust: inline selects a single call and only previews', result(8).includes('Preview only') && !text.includes('n + 1'), result(8))
       check('Rust: a rename across crates returns a plan for the unread caller', /consumer\.rs — 1 edit\s+:1:\d+-1:\d+\s+test → compute/.test(result(14)) && /plan: lsp-/.test(result(14)) && text.includes('fn test(') && readFileSync(join(cwd, 'src/consumer.rs'), 'utf8') === consumer, result(14))
-      check('Rust: no keyword, wildcard or detached attribute move', [10, 11, 12].every(n => result(n).includes('Refactor refused')) && result(12).includes('attribute') && readFileSync(negative, 'utf8') === protectedItems && readdirSync(dirname(negative)).length === 1, [10, 11, 12].map(result).join(' | '))
-      check('Rust: a child move creates the file and rewrites its caller', existsSync(child) && readFileSync(child, 'utf8').includes('fn plus(') && text.includes('mod math;') && text.includes('math::plus(n)') && result(13).includes('math.rs'), result(13))
+      check('Rust: no keyword or wildcard module, and attributes and comments move with their item', result(10).includes('keyword') && result(11).includes('does not exist') && !existsSync(join(dirname(negative), 'match.rs')) && !existsSync(join(dirname(negative), '_.rs')) && readFileSync(negative, 'utf8') === 'pub use crate::marked_item::marked;\n\npub fn plain() {}\npub mod marked_item;\n' && readFileSync(join(dirname(negative), 'marked_item.rs'), 'utf8') === protectedItems.slice('pub fn plain() {}\n'.length), [10, 11, 12].map(result).join(' | '))
+      check('Rust: a child move creates the file and imports it for its caller', existsSync(child) && readFileSync(child, 'utf8').includes('pub fn plus(') && text.includes('pub mod math;') && text.includes('use crate::math::plus;') && text.includes('plus(n)') && result(13).includes('math.rs'), result(13))
     }
     if (go) {
       const result = (n: number): string => resultOf(`call_${n}`)?.output ?? ''

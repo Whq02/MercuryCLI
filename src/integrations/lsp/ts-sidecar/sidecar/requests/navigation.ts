@@ -121,6 +121,7 @@ export type ProjectUseReport = {
   status: 'read' | 'declarations only' | 'not read'
   reason?: string
   uses: (LspLocation & { caller?: string })[]
+  files?: string[]
 }
 
 export type ProjectUseInput = {
@@ -152,6 +153,12 @@ export function projectUseInput(params: unknown, docContext: DocContext, typescr
   return { root: st.workspaceRoot, typescriptPath, file, text, outputs, configs, positions }
 }
 
+function programInputs(program: TS.Program): string[] {
+  const chain = (file: TS.SourceFile | undefined): string[] => file ? [file.fileName, ...((file as TS.TsConfigSourceFile).extendedSourceFiles ?? [])] : []
+  const referenced = (refs: readonly (TS.ResolvedProjectReference | undefined)[] | undefined): string[] => (refs ?? []).flatMap(ref => ref ? [...chain(ref.sourceFile), ...referenced(ref.references)] : [])
+  return [...program.getSourceFiles().map(source => source.fileName), ...chain(program.getCompilerOptions().configFile as TS.TsConfigSourceFile | undefined), ...referenced(program.getResolvedProjectReferences())]
+}
+
 export function readProjectUses(ts: TsModule, { root, file, text, outputs, positions }: ProjectUseInput, config: string): ProjectUseReport {
   const uses: ProjectUseReport['uses'] = []
   const missed = (reason: string): ProjectUseReport => ({ config, status: 'not read', reason, uses })
@@ -164,8 +171,8 @@ export function readProjectUses(ts: TsModule, { root, file, text, outputs, posit
     if (!program) return missed('no program')
     const source = program.getSourceFile(file)
     if (!source) {
-      if (outputs.some(output => program.getSourceFile(output)?.isDeclarationFile)) return { config, status: 'declarations only', uses }
-      return missed('the source is not in this program')
+      if (outputs.some(output => program.getSourceFile(output)?.isDeclarationFile)) return { config, status: 'declarations only', uses, files: programInputs(program) }
+      return { ...missed('the source is not in this program'), files: programInputs(program) }
     }
     if (source.text !== text) return missed('the source changed during the read')
     for (const position of positions) {
@@ -178,7 +185,7 @@ export function readProjectUses(ts: TsModule, { root, file, text, outputs, posit
         for (const span of call.fromSpans) uses.push({ caller: call.from.name, uri: toUri(call.from.file), range: spanToRange(body, span.start, span.length) })
       }
     }
-    return { config, status: 'read', uses }
+    return { config, status: 'read', uses, files: programInputs(program) }
   } catch (error) {
     return missed(error instanceof Error ? error.message : 'project lookup failed')
   } finally {

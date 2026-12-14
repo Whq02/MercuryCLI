@@ -18,7 +18,7 @@ export function family(file: string): Ecosystem | undefined {
 }
 
 const manifest = /^(?:package\.json|(?:ts|js)config(?:\..+)?\.json|Cargo\.toml|pyproject\.toml|go\.mod|go\.work)$/
-const cmakeFile = /^(?:CMakeLists\.txt|CMakeCache\.txt|(?:index|codemodel|target)-.*\.json)$/
+export const cmakeFile = /^(?:CMakeLists\.txt|CMakeCache\.txt|(?:index|codemodel|target)-.*\.json)$/
 
 export type Graph = {
   root: string

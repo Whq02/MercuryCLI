@@ -10,7 +10,6 @@ import type { MercuryLspOpInput, MercuryLspOpOutput, OpEnv } from './types.js'
 import { displayPathFor, type LspWireDiagnostic, syncFileFromDisk } from './shared.js'
 import { preparePython } from './pythonRefactor.js'
 import { goSelection, prepareGoMove } from './goRefactor.js'
-import { rustModule } from './rustModule.js'
 import { nameExtraction } from './refactorSyntax.js'
 import { pullFileDiagnostics, remedyForUnclaimedExtension } from './pull.js'
 import { prepareApply, type PreparedApply } from './prepare.js'
@@ -146,7 +145,6 @@ function rustSelection(action: WireCodeAction, intent: string): boolean {
     case 'extractMethod':
     case 'extractFunction': return action.kind === 'refactor.extract' && action.title === 'Extract into function'
     case 'inline': return action.kind === 'refactor.inline' && (action.title === 'Inline variable' || action.title === 'Inline into all callers' || /^Inline `[^`]+`$/.test(action.title))
-    case 'moveSymbol': return action.kind === 'refactor.extract' && action.title === 'Extract Module'
     default: return false
   }
 }
@@ -173,7 +171,7 @@ export async function opCodeActions(env: OpEnv, target?: string): Promise<Mercur
     if (input.newName !== undefined && !/^[A-Za-z_][A-Za-z_0-9]*$/.test(input.newName)) return refuse('choose a non-empty identifier for newName')
   }
   const source = await syncFileFromDisk(env.manager, env.absolutePath, env.context)
-  let range = inputRange(input)
+  const range = inputRange(input)
   if (intent && language === 'python') {
     const prepared = await preparePython(env, source, intent, range, target)
     if (!prepared.ok) return refuse(prepared.reason)
@@ -186,13 +184,6 @@ export async function opCodeActions(env: OpEnv, target?: string): Promise<Mercur
     if (!prepared.ok) return refuse(prepared.reason)
     const output = input.apply !== true ? previewOf(env, 'moveSymbol', prepared.files, prepared.snapshots, 'to apply this Go move') : (await applyPrepared(env, 'moveSymbol', prepared.files, prepared.snapshots, 'Go moveSymbol (gopls)\n')).output
     return prepared.leftover ? { ...output, result: `${output.result}\n${prepared.leftover}` } : output
-  }
-  let move: Awaited<ReturnType<typeof rustModule>> | undefined
-  if (target && !clang) {
-    try {
-      move = await rustModule(source, env.absolutePath, target, range.start)
-      range = move.range
-    } catch (error) { return refuse(error instanceof Error ? error.message : String(error)) }
   }
   const kind = intent !== undefined ? 'refactor' : input.kind?.trim() || undefined
   const only = kind !== undefined ? [kind] : undefined
@@ -385,7 +376,7 @@ export async function opCodeActions(env: OpEnv, target?: string): Promise<Mercur
       const { command } = await resolveActionEdit(env, matches[0]!, connection.capabilities, connection.request)
       if (!command || JSON.stringify(command) !== JSON.stringify(selectedCommand)) throw new Error('the selected command changed in the confined session')
       const edit = await connection.capture(command)
-      const normalized = normalizeWorkspaceEdit(edit, { allowCreate: !!move })
+      const normalized = normalizeWorkspaceEdit(edit)
       if (!normalized.ok) throw new Error(normalized.reason)
       if (target && clang) {
         const files = new Set(normalized.files.map(file => fileURLToPath(file.uri)))
@@ -401,8 +392,8 @@ export async function opCodeActions(env: OpEnv, target?: string): Promise<Mercur
         const decision = checkReadPermissionForTool(env.tool, { filePath: path }, env.context.getAppState().toolPermissionContext)
         if (decision.behavior === 'deny' || (decision.behavior !== 'allow' && path !== env.absolutePath)) throw new Error(`permission to read ${path} was not granted`)
       }
-      return move ? move.transform(edit) : edit
-    }), { synced: [env.absolutePath, source], allowCreate: !!move }))
+      return edit
+    }), { synced: [env.absolutePath, source] }))
   }
 
   const selectedTitle = selected.title
@@ -421,7 +412,7 @@ export async function opCodeActions(env: OpEnv, target?: string): Promise<Mercur
     if (!match) return null
     if (match.disabled) throw new Error(match.disabled.reason)
     const edit = (await resolveActionEdit(env, match)).edit
-    return edit && move ? move.transform(edit) : edit ?? null
+    return edit ?? null
   }
-  return finish(await prepareApply(env, requestEdit, named ? { synced: [env.absolutePath, source], allowCreate: !!move } : {}))
+  return finish(await prepareApply(env, requestEdit, named ? { synced: [env.absolutePath, source] } : {}))
 }

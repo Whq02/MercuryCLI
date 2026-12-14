@@ -9,6 +9,7 @@ import { prepareApply } from './prepare.js'
 import { previewOf } from './preview.js'
 import { opCodeActions } from './codeActions.js'
 import { applyPrepared } from './apply.js'
+import { rustMove } from './rustModule.js'
 
 export async function opMoveSymbol(env: OpEnv): Promise<MercuryLspOpOutput> {
   const input = env.input
@@ -41,11 +42,12 @@ export async function opMoveSymbol(env: OpEnv): Promise<MercuryLspOpOutput> {
       effect: { outcome: 'no-change', changedPaths: [], evidence: `no language server claims '${extension}'` },
     }
   }
-  if (['rust', 'go', 'cpp', 'c', 'python'].includes(claimant.config.extensionToLanguage[extname(env.absolutePath).toLowerCase()] ?? '')) return opCodeActions(env, target)
+  const language = claimant.config.extensionToLanguage[extname(env.absolutePath).toLowerCase()] ?? ''
+  if (['go', 'cpp', 'c', 'python'].includes(language)) return opCodeActions(env, target)
   await syncFileFromDisk(env.manager, env.absolutePath, env.context)
   const uri = pathToFileURL(resolve(env.absolutePath)).href
   const position = { line: (input.line ?? 1) - 1, character: (input.character ?? 1) - 1 }
-  const requestEdit = (): Promise<WorkspaceEditLike | null | undefined> =>
+  const requestEdit = language === 'rust' ? rustMove(env, target) : (): Promise<WorkspaceEditLike | null | undefined> =>
     env.manager.sendRequest<WorkspaceEditLike | null>(env.absolutePath, 'mercury/moveToFile', {
       textDocument: { uri },
       position,

@@ -16,10 +16,6 @@ export async function withSyntax<T>(language: string, source: string, read: (roo
   }
 }
 
-export function rangeOf(node: TSNode): LspRangeLike {
-  return { start: { line: node.startPosition.row, character: node.startPosition.column }, end: { line: node.endPosition.row, character: node.endPosition.column } }
-}
-
 function identifiers(root: TSNode): Map<string, number[]> {
   const found = new Map<string, number[]>()
   const nodes = [root]

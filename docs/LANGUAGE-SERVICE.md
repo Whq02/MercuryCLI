@@ -96,7 +96,12 @@ Positions use the 1-based `line` and `character` that Read shows.
   chain, the repository's test map or package membership. For an import chain
   it names the files in between; for the test map, the source pattern that
   matched. These suggestions do not prove runtime coverage. `limit` controls
-  how many locations are shown (100 by default).
+  how many locations are shown (100 by default). When the report says you can
+  continue, repeat the same request in the same session. Mercury checks
+  previously read files and shows the next locations. It reads up to 24
+  symbols and eight dependent TypeScript programs per call, with a 20-second
+  time limit. If the report reaches the 256-chunk cap, ask about fewer
+  files or give a line and character to focus on one symbol.
   Test selection reads declared test folders and patterns, including Node
   scripts, Jest and Vitest settings, pytest file names, Go build constraints
   and Cargo integration targets. A package without a declared test run falls
@@ -233,9 +238,11 @@ Pass `filePath`, `line` and `character` at the declaration's name, plus
 
 - TypeScript and JavaScript: move a top-level function, class, interface,
   type, enum or variable to a new or existing file, rewriting its imports.
-- Rust: `rust-analyzer` extracts a top-level item into a new child module.
-  For example, move a function from `src/lib.rs` to `src/math.rs`. Existing
-  modules and arbitrary cross-module moves are not targets.
+- Rust: move a top-level function, type, trait, constant or static into an
+  existing module in the same crate or a new child module. For example, move
+  a function from `src/shapes.rs` to `src/report.rs` or `src/shapes/measure.rs`.
+  Mercury uses `rust-analyzer` to update references and preserve public paths.
+  It refuses a move when it cannot keep a dependency visible from the target.
 - Go: `gopls` moves a declaration to another file in its package. With
   `gopls` v0.25 or later it can also move a declaration to another package
   in the workspace and update callers. Mercury prepares the edits in a
