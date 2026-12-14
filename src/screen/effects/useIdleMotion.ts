@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import {
+  governedMotionLevel,
   idleMotionLevel,
   subscribeIdleMotion,
   type IdleMotionLevel,
@@ -13,5 +14,14 @@ export function useIdleMotion(part: IdleMotionPart): IdleMotionLevel {
     subscribeIdleMotion,
     () => idleMotionLevel(part),
     () => idleMotionLevel(part),
+  )
+}
+
+export function useGovernedMotion(part: IdleMotionPart): IdleMotionLevel {
+  primeMotionSetting()
+  return useSyncExternalStore(
+    subscribeIdleMotion,
+    () => governedMotionLevel(part),
+    () => governedMotionLevel(part),
   )
 }

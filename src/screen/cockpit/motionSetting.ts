@@ -2,7 +2,7 @@ import { getGlobalConfig, isConfigReadingAllowed, saveGlobalConfig } from '../..
 import { critterIdleEnabled } from './critterIdle.js'
 import { liveGlyphsEnabled } from './liveGlyphs.js'
 import {
-  idleMotionLevel,
+  governedMotionLevel,
   motionGovernorFacts,
   motionPosture,
   REDUCED_FLOOR_MS,
@@ -53,7 +53,7 @@ export const MOTION_DOORS = 'the Motion row of /config, or the Motion row of the
 
 export function motionValueWords(setting: MotionSetting = readMotionSetting()): string {
   if (setting !== 'auto') return setting
-  return `auto · ${idleMotionLevel('clock')}`
+  return `auto · ${governedMotionLevel('clock')}`
 }
 
 export function motionReceiptWords(setting: MotionSetting): string {

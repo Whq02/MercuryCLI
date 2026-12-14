@@ -18,7 +18,7 @@ import { crewmatesOf, crewWaitingWords } from '../../engine/connector/crewFacts.
 import { withSampleWords, workWaitingWords } from '../../engine/connector/workCounts.js'
 import { requestWaitLine, requestWaitLinePastEstimate, shortenRequestWaitLine } from '../../models/roads/streamIdleBudget.js'
 import { useTerminalSize } from '../fullscreen-layout/useTerminalSize.js'
-import { governorTrip, idleMotionLevel, motionPosture, subscribeIdleMotion } from '../cockpit/motionGovernor.js'
+import { governedMotionLevel, governorTrip, motionPosture, subscribeIdleMotion } from '../cockpit/motionGovernor.js'
 import { primeMotionSetting } from '../cockpit/motionSetting.js'
 import { stringWidth } from '../renderer/stringWidth.js'
 import { truncateKeepingTail } from '../../platform/text/truncate.js'
@@ -44,7 +44,7 @@ import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 import { createSignal } from '../../platform/async/signal.js'
 
 const focusedDaemonBuildWords = (): string => daemonBuildStatusWords(lastDaemonHandshake())
-const statusMotionWords = (): string => idleMotionLevel('clock') === 'reduced'
+const statusMotionWords = (): string => governedMotionLevel('clock') === 'reduced'
   ? motionPosture() === 'auto' && governorTrip() === 'wire' ? 'reduced · slow link' : 'reduced'
   : ''
 

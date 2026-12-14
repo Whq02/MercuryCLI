@@ -25,7 +25,7 @@ import { FLAG_ICON } from '../theme/rowGlyphs.js'
 import { chatOnlyBoot } from '../routes/surfaceRoute.js'
 import { useShortcutDisplay } from '../keys/useShortcutDisplay.js'
 import { needsYouJump } from '../widgets/needsYouJump.js'
-import { useIdleMotion } from '../effects/useIdleMotion.js'
+import { useGovernedMotion } from '../effects/useIdleMotion.js'
 import { governorTrip, motionPosture } from '../cockpit/motionGovernor.js'
 import { registerObligationsAttentionGatherer } from '../../crew/crewmates/obligationsBridge.js'
 import { registerWorkbenchAttentionGatherer } from '../workbench/attentionBridge.js'
@@ -147,7 +147,7 @@ function MercuryFrameImpl({ model, routeSurface = false }: Props): React.ReactNo
       </Text>
     ) : null
 
-  const motionLevel = useIdleMotion('clock')
+  const motionLevel = useGovernedMotion('clock')
   const motionAuto = motionPosture() === 'auto'
   const motionNode =
     motionLevel === 'reduced' ? (

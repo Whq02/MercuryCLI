@@ -189,7 +189,7 @@ function postureLevel(): IdleMotionLevel {
   return S.posture === 'auto' ? S.level : S.posture
 }
 
-function governedLevel(part: IdleMotionPart): IdleMotionLevel {
+export function governedMotionLevel(part: IdleMotionPart): IdleMotionLevel {
   const base = postureLevel()
   const critter = critterIdleEnabled() ? base : 'off'
   const glyphs = liveGlyphsEnabled() ? base : 'off'
@@ -199,11 +199,11 @@ function governedLevel(part: IdleMotionPart): IdleMotionLevel {
 }
 
 export function idleMotionLevel(part: IdleMotionPart): IdleMotionLevel {
-  return getTerminalFocusState() === 'blurred' ? 'off' : governedLevel(part)
+  return getTerminalFocusState() === 'blurred' ? 'off' : governedMotionLevel(part)
 }
 
 export function clockPeriodMs(baseMs: number): number {
-  return governedLevel('clock') === 'reduced' ? Math.max(baseMs, S.reducedPeriodMs) : baseMs
+  return governedMotionLevel('clock') === 'reduced' ? Math.max(baseMs, S.reducedPeriodMs) : baseMs
 }
 
 export function motionGovernorFacts(): {
@@ -218,7 +218,7 @@ export function motionGovernorFacts(): {
     posture: S.posture,
     level: S.level,
     trip: S.trip,
-    effective: idleMotionLevel('clock'),
+    effective: governedMotionLevel('clock'),
     reducedPeriodMs: S.reducedPeriodMs,
     framesSeen: S.framesSeen,
   }
