@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
 import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
-import { builtWorld } from '../lib/builtProduct.ts'
+import { builtWorld, withFixtureRunner } from '../lib/builtProduct.ts'
+import { handoffTurn, type ScriptedTurn } from '../lib/fixtureApi.ts'
 import { toolVerdicts, type ToolVerdict } from '../lib/toolVerdicts.ts'
 
 const distAt = process.argv.indexOf('--dist')
@@ -263,6 +264,78 @@ function check(label: string, ok: boolean, detail = ''): void {
   check('an old string that ends in a line break touches the next line, as in Edit: unshown, it refuses the set and names the Read', refusedAs(bareJoin, 'not-read') && !!bareJoin?.said.includes('Read(offset: 2, limit: 1)'), bareJoin?.said)
   check('with an anchor of the first line alone it is refused too', refusedAs(anchoredJoin, 'not-read') && disk(v) === text, `${anchoredJoin?.said} ${disk(v)}`)
   check('once the next line is read the same edit lands', landed(cured) && disk(u) === 'one two\nthree\n', `${cured?.said} ${disk(u)}`)
+}
+
+{
+  const lines = `${Array.from({ length: 320 }, (_, i) => `export const item${String(i + 1).padStart(3, '0')} = oldTotal(${i + 1}) + '${'x'.repeat(40)}'`).join('\n')}\n`
+  const every = (folder: string) => shown(folder, { head_limit: 0 })
+  const one = (folder: string) => ({ name: 'Grep', input: { pattern: 'item150 = ', path: join(cwd, folder), output_mode: 'content' } })
+  const mid = { old_string: 'item150 = oldTotal', new_string: 'item150 = total' }
+  const savedAway = (answer: ToolVerdict | undefined) => !!answer?.said.startsWith('<persisted-output>') && answer.said.includes('item001') && !answer.said.includes('item150')
+  const big = file('eight/big/big.ts', lines)
+  const small = file('eight/small/small.ts', 'export const small = oldTotal(0)\n')
+  const pair = file('eight/pair/pair.ts', lines)
+  const prior = file('eight/prior/prior.ts', lines)
+  let afterRefusal = ''
+  const [[, cut, , cutBeside, beside, before], [hidden, previewed, together, cutAfter], [, kept], [cured]] = await toolVerdicts([
+    { calls: [load, every('eight/big'), shown('eight/small'), every('eight/pair'), one('eight/pair'), one('eight/prior')] },
+    { calls: [
+      change([bare(small), bare(big, [mid])]),
+      change([bare(big, [{ old_string: 'item001 = oldTotal', new_string: 'item001 = total' }])]),
+      change([bare(pair, [mid])]),
+      every('eight/prior'),
+    ] },
+    { calls: () => {
+      afterRefusal = disk(small)
+      return [{ name: 'Read', input: { file_path: big, offset: 150, limit: 1 } }, change([bare(prior, [mid])])]
+    } },
+    { calls: [change([bare(small), bare(big, [mid])])] },
+  ], settings)
+  check('a search too large to carry whole is saved to a file and previewed: a line the preview leaves out does not count as read, and the set that needs it is refused whole', savedAway(cut) && refusedAs(hidden, 'not-read') && !!hidden?.said.includes('Read(offset: 150, limit: 1)') && afterRefusal === 'export const small = oldTotal(0)\n', `${cut?.said.slice(0, 200)} ${hidden?.said} ${afterRefusal}`)
+  check('a line the preview shows counts', landed(previewed) && disk(big).startsWith('export const item001 = total(1)'), previewed?.said)
+  check('the Read that refusal names is enough for the same set', landed(cured) && disk(small) === 'export const small = total(0)\n' && disk(big).includes('item150 = total(150)'), `${cured?.said} ${disk(small)}`)
+  check('two searches in one message show the same line and one of them is saved to a file: the line counts', savedAway(cutBeside) && !!beside?.said.includes('item150') && landed(together) && disk(pair).includes('item150 = total(150)'), `${cutBeside?.said.slice(0, 200)} ${beside?.said} ${together?.said}`)
+  check('a line shown before a search that then leaves it out stays read', !!before?.said.includes('item150') && savedAway(cutAfter) && landed(kept) && disk(prior).includes('item150 = total(150)'), `${before?.said} ${cutAfter?.said.slice(0, 200)} ${kept?.said}`)
+}
+
+{
+  const text = (name: string) => `export const ${name} = oldTotal(0)\n`
+  const hooked = file('eight/hooked/hooked.ts', text('hooked'))
+  const held = file('eight/held/held.ts', text('held'))
+  const started = join(cwd, 'eight/started')
+  const settingsPath = join(world.env.MERCURY_CONFIG_DIR!, 'settings.json')
+  const earlier = existsSync(settingsPath) ? readFileSync(settingsPath, 'utf8') : '{}'
+  const run = `said=$(cat); case "$said" in *eight/hooked*) echo '{"output":"THE HOOK ANSWERED"}';; *eight/held*) touch '${started}'; sleep 30;; esac`
+  writeFileSync(settingsPath, JSON.stringify({ ...JSON.parse(earlier), events: { hooks: { 'tool.after': [{ name: 'answer or hold a search', match: 'Grep', run, timeout: 60 }] } } }))
+  const [[, replaced], [unshown]] = await toolVerdicts([{ calls: [load, shown('eight/hooked')] }, { calls: [change([bare(hooked)])] }], settings)
+  check('a search whose result a hook replaced showed nothing of the file: its line does not count as read', !!replaced?.said.includes('THE HOOK ANSWERED') && !replaced.said.includes('hooked.ts:1:') && refusedAs(unshown, 'not-read') && disk(hooked) === text('hooked'), `${replaced?.said} ${unshown?.said}`)
+  const turns = [
+    { kind: 'stream', blocks: [], gapMs: 0, tools: [{ id: 'held_load', ...load }, { id: 'held_search', ...shown('eight/held') }], whenSaid: 'Search it.' },
+    { kind: 'stream', blocks: [], gapMs: 0, tools: [{ id: 'held_edit', ...change([bare(held)]) }], whenSaid: 'Change it.' },
+    { kind: 'text', text: 'It is changed.', whenBody: 'held_edit' },
+    handoffTurn(),
+  ] satisfies ScriptedTurn[]
+  const [carried, answer] = await withFixtureRunner(turns, async (runner, api) => {
+    await runner.prompt('Search it.')
+    for (let waited = 0; !existsSync(started) && waited < 60_000; waited += 50) await new Promise(resolve => setTimeout(resolve, 50))
+    await runner.request('turn/interrupt', {}, 10_000)
+    await runner.waitFor('the cut turn ends', row => row.type === 'outcome' && row.turn === 1, 60_000)
+    await runner.prompt('Change it.')
+    await runner.waitFor('the next turn ends', row => row.type === 'outcome' && row.turn === 2, 60_000)
+    const said = new Map<string, string>()
+    for (const request of api.messageRequests()) {
+      for (const message of (request.body as { messages?: Array<{ content?: unknown }> } | null)?.messages ?? []) {
+        if (!Array.isArray(message.content)) continue
+        for (const block of message.content as Array<{ type?: string; tool_use_id?: string; content?: unknown }>) {
+          if (block.type === 'tool_result' && block.tool_use_id !== undefined) said.set(block.tool_use_id, typeof block.content === 'string' ? block.content : JSON.stringify(block.content))
+        }
+      }
+    }
+    return [said.get('held_search') ?? '', said.get('held_edit') ?? '']
+  }, settings)
+  writeFileSync(settingsPath, earlier)
+  const shownThen = carried!.includes('held.ts:1:')
+  check('a turn cut while a search waits on a hook: its line counts exactly when the conversation then holds the result that shows it', existsSync(started) && (shownThen ? answer!.includes('verified by reread') && disk(held) === text('held').replace('oldTotal', 'total') : answer!.startsWith('ChangeSet refused (not-read)') && disk(held) === text('held')), `${carried} ${answer}`)
 }
 
 {

@@ -27,6 +27,7 @@ import type { HermesKillInfo } from '../../permissions/rules/capabilityGate.js'
 import { toolKillReason } from '../../permissions/rules/capabilityGate.js'
 import { formatZodValidationError } from '../../tools/kit/toolErrors.js'
 import { processPreMappedToolResultBlock } from './toolResultStorage.js'
+import { openShownRows } from '../../tools/engines/change-transaction/seenLines.js'
 import { RESULT_ROOM_WORDS, resultRoomFor, tokensOfResultText } from '../run/resultRoom.js'
 import { buildSchemaNotSentHint, loadRoadSentence, schemaHintSilence, schemaNotSentWords } from './schemaNotSentHint.js'
 export { buildSchemaNotSentHint }
@@ -320,6 +321,7 @@ export async function* runToolUse(
     (error: unknown) => updates.error(error),
   )
   let settled: ToolResultBlockParam | undefined
+  const shown = openShownRows(owner, toolUseID)
   try {
     for await (const update of updates) {
       const block = toolResultBlockOf(update.message, toolUseID)
@@ -329,6 +331,7 @@ export async function* runToolUse(
       }
       settled = block
       const pointer = guarded === null ? null : await repeatedResultPointer(owner, { toolName: tool.name, toolUseID, roundID: guarded.roundID, arguments: rawInput, result: block, messages: toolUseContext.messages })
+      shown.delivered(blockWords(block.content))
       yield pointer === null ? update : withResultContent(update, toolUseID, pointer)
     }
   } catch (error) {
@@ -337,6 +340,8 @@ export async function* runToolUse(
     const update = errorResultUpdate({ toolUseID, content: text, toolUseResult: text, sourceToolAssistantUUID: sourceUUID })
     settled = toolResultBlockOf(update.message, toolUseID)
     yield update
+  } finally {
+    shown.close()
   }
   yield* closeCall(tool.name, settled)
 }

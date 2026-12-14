@@ -142,6 +142,14 @@ the ledger's missing lines are carried, and the edit lands with them in its
 result. If a required knowledge lookup throws, its own error is reported
 instead of claiming the file was never read.
 
+A search's match lines count as read when its result leaves the tool call,
+and only the lines that result shows. Of a result saved to a file for its
+size, the lines of the preview count and the rest do not; a result a hook
+replaced and a call cut before it answered count for nothing. A result that
+shows less takes nothing from lines read before it or beside it. A tool call
+made from an Eval cell hands the cell the whole result, and every line of it
+counts.
+
 A Read of a file over the token cap answers with its first window as an
 ordinary result, bounded by the Read's own line budget and token cap, and
 records it as a windowed read of exactly those lines; the result's first

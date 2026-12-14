@@ -15,6 +15,8 @@ const SEEN_LINES_BOUNDS = {
   rangeCap: 256,
   fileCap: 512,
   fileBytes: 1024 * 1024 * 1024,
+  heldRows: 4096,
+  heldUses: 1024,
 } as const
 
 type SeenRange = { start: number; end: number }
@@ -321,6 +323,92 @@ export function recordDisplayedLines(owner: OwnerKey, path: string, generation: 
   const lines = content.split('\n')
   const cuts = lines.flatMap((line, i) => line.length > maxChars ? [{ line: start + i, visibleChars: maxChars }] : [])
   recordSeenLines(owner, path, generation, start, lines.length, cuts)
+}
+
+export type ShownRows = {
+  path: string
+  generation: string
+  rows: readonly string[]
+  lines: ReadonlyArray<{ row: number; line: number; visibleChars?: number }>
+}
+
+const heldRows = new Map<string, ShownRows[]>()
+
+function heldKey(owner: OwnerKey, toolUseId: string): string {
+  return `${owner}\u0000${toolUseId}`
+}
+
+function recordShownRows(owner: OwnerKey, shown: ShownRows, reach: number): void {
+  for (const { row, line, visibleChars } of shown.lines) {
+    if (row < reach) recordSeenLines(owner, shown.path, shown.generation, line, 1, visibleChars === undefined ? [] : [{ line, visibleChars }])
+  }
+}
+
+function shownIn(text: string): (shown: ShownRows) => number {
+  const lines = text.split('\n')
+  const found = new Map<string, number[]>()
+  for (const [index, line] of lines.entries()) {
+    const at = found.get(line)
+    if (at === undefined) found.set(line, [index])
+    else at.push(index)
+  }
+  return shown => {
+    let reach = 0
+    for (const start of found.get(shown.rows[0]!) ?? []) {
+      let count = 1
+      while (count < shown.rows.length && lines[start + count] === shown.rows[count]) count++
+      reach = Math.max(reach, count)
+    }
+    return reach
+  }
+}
+
+function recordDeliveredRows(owner: OwnerKey, held: readonly ShownRows[], reachOf: (shown: ShownRows) => number): void {
+  const current = new Map<string, string | null>()
+  for (const shown of held) {
+    const reach = reachOf(shown)
+    if (reach === 0) continue
+    const entry = store.peek(owner)?.files.get(shown.path)
+    if (entry !== undefined && entry.generation !== shown.generation) {
+      if (!current.has(shown.path)) current.set(shown.path, fileGeneration(shown.path))
+      if (current.get(shown.path) !== shown.generation) continue
+    }
+    recordShownRows(owner, shown, reach)
+  }
+}
+
+export function holdShownRows(use: { toolUseId?: string; calledByProgram?: true }, owner: OwnerKey, shown: ShownRows): void {
+  if (use.toolUseId === undefined || use.calledByProgram === true) {
+    recordShownRows(owner, shown, shown.rows.length)
+    return
+  }
+  const held = heldRows.get(heldKey(owner, use.toolUseId))
+  if (held !== undefined && held.length < SEEN_LINES_BOUNDS.heldRows) held.push(shown)
+}
+
+export function openShownRows(owner: OwnerKey, toolUseId: string): { delivered(text: string): void; close(): void } {
+  const key = heldKey(owner, toolUseId)
+  const held: ShownRows[] = []
+  heldRows.delete(key)
+  heldRows.set(key, held)
+  while (heldRows.size > SEEN_LINES_BOUNDS.heldUses) {
+    const oldest = heldRows.keys().next().value as string | undefined
+    if (oldest === undefined) break
+    heldRows.delete(oldest)
+  }
+  const settle = (): ShownRows[] => {
+    if (heldRows.get(key) === held) heldRows.delete(key)
+    return held.splice(0)
+  }
+  return {
+    delivered(text) {
+      const shown = settle()
+      if (shown.length > 0) recordDeliveredRows(owner, shown, shownIn(text))
+    },
+    close() {
+      settle()
+    },
+  }
 }
 
 export function losslessReadCall(path: string, line: number): string {

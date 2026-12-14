@@ -8,7 +8,7 @@ import type { AssistantMessage } from '../../engine/message-shapes/message.js'
 import { isRemotePath } from '../../platform/remote-file-target/target.js'
 import { anchorPatchEnabled } from '../engines/change-transaction/anchorPatch.js'
 import { staleEditRecoveryEnabled } from '../engines/change-transaction/stalePatchRecovery.js'
-import { fileGeneration, recordSeenLines } from '../engines/change-transaction/seenLines.js'
+import { fileGeneration, holdShownRows } from '../engines/change-transaction/seenLines.js'
 import { ownerFromToolUseContext } from '../../engine/run-owner/resolveOwner.js'
 import { discoveryPoolWidth, mapWithConcurrency } from '../../platform/async/concurrency.js'
 import {
@@ -511,8 +511,9 @@ function capContentMatches(
   return { lines: kept, capped }
 }
 
-function recordVisibleMatches(
+function holdVisibleMatches(
   pageItems: readonly string[],
+  shownRows: readonly string[],
   rawFiles: readonly (string | null)[],
   pageStart: number,
   context: ToolUseContext,
@@ -551,7 +552,7 @@ function recordVisibleMatches(
       if (generation === null) continue
       const text = match[2]!
       const omitted = text === '[Omitted long matching line]' || text === '[Omitted long context line]'
-      recordSeenLines(owner, file, generation, lineNum, 1, omitted ? [{ line: lineNum, visibleChars: 0 }] : undefined)
+      holdShownRows(context, owner, { path: file, generation, rows: [shownRows[index]!], lines: [{ row: 0, line: lineNum, ...(omitted ? { visibleChars: 0 } : {}) }] })
     }
   } catch (error) {
     passedOver(error)
@@ -674,7 +675,7 @@ export const grepCall: (
       }
     }
     if (numbered && (anchorPatchEnabled() || staleEditRecoveryEnabled())) {
-      recordVisibleMatches(page.items, rawFiles, page.start, context)
+      holdVisibleMatches(page.items, visibleLines, rawFiles, page.start, context)
     }
     return {
       data: {

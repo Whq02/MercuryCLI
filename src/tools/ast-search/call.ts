@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 
 import type { ToolCall, ToolChecks } from '../kit/tool.js'
 import { anchorPatchEnabled } from '../engines/change-transaction/anchorPatch.js'
-import { fileGeneration, recordSeenLines } from '../engines/change-transaction/seenLines.js'
+import { fileGeneration, holdShownRows } from '../engines/change-transaction/seenLines.js'
 import { staleEditRecoveryEnabled } from '../engines/change-transaction/stalePatchRecovery.js'
 import { ownerFromToolUseContext } from '../../engine/run-owner/resolveOwner.js'
 import {
@@ -140,9 +140,11 @@ export const astSearchCall: ToolCall<Input, Output> = async (input, context) => 
         const file = files.get(m.abs)
         if (file == null) continue
         const rows = renderMatch(m)
+        const shown: Array<{ row: number; line: number }> = []
         for (let i = 0; i < Math.min(m.endLine - m.startLine + 1, 4); i++) {
-          if (anchorPatchEnabled() || rows[1 + i]?.trim() === file.lines[m.startLine - 1 + i]?.trim()) recordSeenLines(owner, m.abs, file.generation, m.startLine + i, 1)
+          if (anchorPatchEnabled() || rows[1 + i]?.trim() === file.lines[m.startLine - 1 + i]?.trim()) shown.push({ row: 1 + i, line: m.startLine + i })
         }
+        if (shown.length > 0) holdShownRows(context, owner, { path: m.abs, generation: file.generation, rows, lines: shown })
       }
     } catch (error) {
       passedOver(error)
