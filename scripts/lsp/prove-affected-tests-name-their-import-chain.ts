@@ -140,8 +140,8 @@ async function reads(): Promise<void> {
   const asked: string[] = []
   const scope = { allow: (file: string): boolean => { asked.push(file); return !file.endsWith('denied.test.ts') } }
   const fold = await affectedByFiles(root, ['src/value.ts'], scope, [])
-  check('a fold selects the test that imports the shared file directly, without its extension, and none that reaches it through another file', JSON.stringify(fold.selections) === JSON.stringify([{ dir: '', path: 'src/direct.test.ts', framework: 'node-test' }]) && fold.tests.includes('src/second.test.ts'), fold)
-  check('a fold reads the test files and no other source', !asked.some(file => file.endsWith('through.ts') || file.endsWith('orphan.ts')) && asked.some(file => file.endsWith('indirect.test.ts')), asked)
+  check('a fold selects the tests that import the shared file, without its extension or through another file, and not the test it may not read', JSON.stringify(fold.selections) === JSON.stringify(['src/direct.test.ts', 'src/indirect.test.ts', 'src/second.test.ts'].map(path => ({ dir: '', path, framework: 'node-test' }))), fold)
+  check('a fold reads only what the tests import: the file no test reaches is never opened', asked.some(file => file.endsWith('through.ts')) && !asked.some(file => file.endsWith('orphan.ts')), asked)
   asked.length = 0
   const impact = await suggested(root, ['src/value.ts'], scope)
   check('impact reads only what the tests import: the file no test reaches is never opened', asked.some(file => file.endsWith('through.ts')) && !asked.some(file => file.endsWith('orphan.ts')), asked)

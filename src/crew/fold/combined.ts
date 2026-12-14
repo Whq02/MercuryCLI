@@ -105,7 +105,7 @@ export async function combinedPlan(members: readonly TxContribution[], configure
     const paired = pairedTests(related, members)
     const tests: readonly CombinedTest[] = discovery ? await discovery.tests(discovery.root, related, paired) : paired.map(path => ({ path, dir: '' }))
     for (const { path, dir, framework } of tests) add({ tool: 'Test', command: `Test ${JSON.stringify({ op: 'run', framework, path })}`, dir })
-    if (near.length && !tests.length) notes.push(`No test was found that imports ${near.map(meeting => meeting.file).join(', ')} directly.`)
+    if (near.length && !tests.length) notes.push(`No test was found that imports ${near.map(meeting => meeting.file).join(', ')}, directly or through other files.`)
   }
   const limits = reached?.limits ?? []
   for (const limit of limits.slice(0, LISTED_LIMITS)) notes.push(`Imports were not read in full: ${limit}.`)

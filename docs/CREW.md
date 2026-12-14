@@ -259,7 +259,8 @@ versions.
 
 Without `fold.verifyCmd`, a fold can find a file that uses two lanes' changes
 even when neither lane edited that file. For example, if `total.ts` imports
-`price.ts` and `tax.ts`, the fold can check a test that imports `total.ts`.
+`price.ts` and `tax.ts`, the fold can check a test that imports `total.ts`,
+directly or through other files.
 The result names the shared dependency and reports gaps in the search.
 See [What was checked](CHANGE-TRANSACTIONS.md#what-was-checked).
 

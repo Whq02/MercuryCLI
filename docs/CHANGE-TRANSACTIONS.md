@@ -302,7 +302,9 @@ When contributors change different files, the combined check looks for
 JavaScript, TypeScript and Python files that import both changes. It follows
 direct imports, one intervening file and workspace package names. Up to
 eight of the nearest matches join the files both contributors changed for
-test selection. The result says when it found no direct test for a match or
+test selection. A test is selected when it imports one of those files,
+directly or through other files; a shared package name or file name alone
+selects nothing. The result says when it found no such test for a match or
 when it could not read all the imports. It does not start a language server.
 
 ## Flags

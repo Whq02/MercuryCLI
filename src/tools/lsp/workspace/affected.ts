@@ -68,7 +68,7 @@ export async function selectAffected(graph: Graph, changed: string[], uses: stri
     }
     return found
   }
-  const reach = await importReach(graph, scope, [...scripted], inputs, !pairs, pairs ? () => [] : conftests)
+  const reach = await importReach(graph, scope, [...scripted], inputs, pairs ? () => [] : conftests)
   const narrowed = new Map<Unit, Array<{ name: string; root: string }>>()
   for (const unit of new Set(changed.flatMap(owners))) {
     const targets = unit.kind === 'cargo' ? await cargoTestTargets(graph, unit, changed, scope) : undefined
@@ -128,7 +128,7 @@ export async function selectAffected(graph: Graph, changed: string[], uses: stri
     if (!basis) continue
     suggestions.push({ path: show(file), basis, through })
     const target = pairs && testSelection(root, file, runs.find(run => run.main), paired)
-    if (target && (basis === 'changed' || basis === 'imports' && hops.length === 1)) selections.push(target)
+    if (target && (basis === 'changed' || basis === 'imports' && hops.length > 0)) selections.push(target)
     if (owner) byUnit.set(owner, [...(byUnit.get(owner) ?? []), file])
   }
   const add = (cwd: string, argv: string[]): void => {

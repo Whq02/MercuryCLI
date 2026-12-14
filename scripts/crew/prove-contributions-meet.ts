@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path'
 import { combinedPlan, meetings, sharedFiles } from '../../src/crew/fold/combined.ts'
 import type { Reached } from '../../src/crew/fold/contracts.ts'
 import type { TxContribution } from '../../src/integrations/ide/ideTransaction.ts'
+import { affectedByFiles } from '../../src/tools/lsp/workspace/affected.ts'
 import { contributedReach } from '../../src/tools/lsp/workspace/foldDiscovery.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 
@@ -177,7 +178,7 @@ async function planned(): Promise<void> {
   check('a third file that imports both is handed to the existing selection with the test a contributor changed beside it', asked[1] === 'tests [["total.cjs"],["total.test.cjs"]]' && met.checks.length === 3 && met.checks[2]!.command === 'Test {"op":"run","framework":"node-test","path":"total.test.cjs"}', JSON.stringify({ asked, met }))
   check('the plan names the meeting and the files to take', met.notes.join() === 'Contributions meet in total.cjs, which imports price.cjs (left) and tax.cjs (right).' && met.files.join() === 'total.cjs,price.cjs,tax.cjs', JSON.stringify(met))
   const bare = await combinedPlan([left, right], undefined, world(third, [], ['2 source files could not be read']))
-  check('a meeting no test imports and an unread file are said in words and add no check', bare.checks.length === 2 && bare.notes.length === 3 && bare.notes[1] === 'No test was found that imports total.cjs directly.' && bare.notes[2] === 'Imports were not read in full: 2 source files could not be read.', JSON.stringify(bare))
+  check('a meeting no test imports and an unread file are said in words and add no check', bare.checks.length === 2 && bare.notes.length === 3 && bare.notes[1] === 'No test was found that imports total.cjs, directly or through other files.' && bare.notes[2] === 'Imports were not read in full: 2 source files could not be read.', JSON.stringify(bare))
   const capped = await combinedPlan([left, right], undefined, world([], [], ['one', 'two', 'three', 'four', 'five']))
   check('of five limits three are listed and the other two are counted', capped.checks.length === 2 && capped.notes.join('|') === 'Imports were not read in full: one.|Imports were not read in full: two.|Imports were not read in full: three.|2 more limits of that read are not listed.', JSON.stringify(capped))
   asked.length = 0
@@ -310,9 +311,47 @@ async function reached(): Promise<void> {
   }
 }
 
+async function selected(): Promise<void> {
+  const root = workspace({
+    'package.json': '{"name":"shop","scripts":{"test":"node --test"}}',
+    'price.cjs': 'exports.price = 500\n',
+    'tax.cjs': 'exports.tax = amount => amount\n',
+    'total.cjs': "const { price } = require('./price.cjs')\nconst { tax } = require('./tax.cjs')\nexports.total = () => tax(price)\n",
+    'checkout.cjs': "exports.pay = () => require('./total.cjs').total()\n",
+    'till.cjs': "exports.ring = () => require('./checkout.cjs').pay()\n",
+    'till.test.cjs': "require('./till.cjs')\n",
+    'logo.cjs': "exports.logo = 'round'\n",
+    'logo.test.cjs': "require('./logo.cjs')\n",
+    'words.test.cjs': 'const text = "require(\'./total.cjs\')"\n',
+    'named.test.cjs': "require('shop')\n",
+    'total.test.cjs': 'exports.nothing = 1\n',
+    'orphan.cjs': "exports.lost = require('./total.cjs').total\n",
+  })
+  try {
+    const seen: string[] = []
+    const scope = (refuse: readonly string[] = []) => ({
+      allow: (file: string): boolean => {
+        seen.push(file.slice(root.length + 1))
+        return !refuse.includes(file.slice(root.length + 1))
+      },
+      signal: new AbortController().signal,
+    })
+    const fold = await affectedByFiles(root, ['total.cjs'], scope(), [])
+    check('a fold selects the test three files away from the shared file, and none of: an unrelated test, a test that holds the import in a string, a test that names only the package, a same-name test that imports nothing', JSON.stringify(fold.selections) === JSON.stringify([{ dir: '', path: 'till.test.cjs', framework: 'node-test' }]), JSON.stringify(fold.selections))
+    check('to find it the fold reads what the tests import and never the file no test reaches', ['till.cjs', 'checkout.cjs', 'total.cjs'].every(file => seen.includes(file)) && !seen.includes('orphan.cjs'), seen.join())
+    const members = [{ lane: 'left', paths: ['price.cjs'], checks: [] }, { lane: 'right', paths: ['tax.cjs'], checks: [] }]
+    const plan = await combinedPlan(members, undefined, { root, reach: (dir, sets) => contributedReach(dir, sets, scope()), tests: async (dir, related, paired) => (await affectedByFiles(dir, related, scope(), paired)).selections })
+    check('two contributions that meet in total.cjs get that far test as their one added check, with the meeting named', plan.checks.map(row => row.command).join() === 'Test {"op":"run","framework":"node-test","path":"till.test.cjs"}' && plan.notes.join() === 'Contributions meet in total.cjs, which imports price.cjs (left) and tax.cjs (right).' && plan.files.join() === 'total.cjs,price.cjs,tax.cjs', JSON.stringify(plan))
+    const cut = await combinedPlan(members, undefined, { root, reach: (dir, sets) => contributedReach(dir, sets, scope()), tests: async (dir, related, paired) => (await affectedByFiles(dir, related, scope(['checkout.cjs']), paired)).selections })
+    check('a chain through a file that may not be read selects nothing, and the plan says no test was found', !cut.checks.length && cut.notes.at(-1) === 'No test was found that imports total.cjs, directly or through other files.', JSON.stringify(cut))
+  } finally {
+    removeScratch(root)
+  }
+}
 modelled()
 named()
 await planned()
 await reached()
+await selected()
 console.log(`contributions meet: ${failures} failed`)
 process.exit(failures ? 1 : 0)

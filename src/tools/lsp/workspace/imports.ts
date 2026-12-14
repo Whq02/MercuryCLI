@@ -254,7 +254,7 @@ export function importResolver(graph: Graph, scope: ReadScope): Resolve {
   })
 }
 
-export async function importReach(graph: Graph, scope: ReadScope, starts: readonly string[], seeds: readonly string[], deep: boolean, loaded: (file: string) => string[]): Promise<Reach> {
+export async function importReach(graph: Graph, scope: ReadScope, starts: readonly string[], seeds: readonly string[], loaded: (file: string) => string[]): Promise<Reach> {
   const resolveImport = importResolver(graph, scope)
   const importers = new Map<string, string[]>()
   const dependents = new Map<Unit, string[]>()
@@ -278,7 +278,7 @@ export async function importReach(graph: Graph, scope: ReadScope, starts: readon
     const wave = queue.slice(at, Math.min(at + 64, SCAN_LIMIT))
     at += wave.length
     for (const target of (await Promise.all(wave.map(scan))).flat()) {
-      if (!deep || queued.has(target) || !sources.test(target)) continue
+      if (queued.has(target) || !sources.test(target)) continue
       queued.add(target)
       queue.push(target)
     }

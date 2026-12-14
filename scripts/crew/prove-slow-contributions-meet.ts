@@ -30,7 +30,7 @@ const FILLER = 36
 
 type Shop = { cwd: string; world: ReturnType<typeof scratchHome>; env: Record<string, string>; ran(): string[]; read(): string[] }
 
-function shop(kind: 'one' | 'bare' | 'packages' | 'apart'): Shop {
+function shop(kind: 'one' | 'far' | 'bare' | 'packages' | 'apart'): Shop {
   const world = scratchHome('meet-')
   const cwd = realpathSync(world.cwd)
   const ran = join(world.home, 'ran')
@@ -61,7 +61,7 @@ syncBuiltinESMExports()
   const price = 'exports.cents = true\nexports.price = 500\n'
   const pkg = (name: string, more: Record<string, unknown> = {}): string => JSON.stringify({ name, scripts: { test: 'node --test' }, ...more })
   put('.gitignore', '.mercury/\n')
-  if (kind === 'one' || kind === 'bare') {
+  if (kind === 'one' || kind === 'far' || kind === 'bare') {
     put('package.json', pkg('shop', { private: true }))
     put('price.cjs', price)
     put('tax.cjs', `exports.tax = ${WHOLE}\n`)
@@ -69,6 +69,12 @@ syncBuiltinESMExports()
     test('price.test.cjs', "const sold = require('./price.cjs')", 'price', 'sold.cents ? sold.price : sold.price * 100, 500')
     test('tax.test.cjs', "const { tax } = require('./tax.cjs')", 'tax', 'Math.round(tax(500, true) * 100), 550')
     if (kind === 'one') test('total.test.cjs', "const { total } = require('./total.cjs')", 'total', 'Math.round(total() * 100), 550')
+    if (kind === 'far') {
+      put('checkout.cjs', "const { total } = require('./total.cjs')\nexports.pay = () => total()\n")
+      test('checkout.test.cjs', "const { pay: total } = require('./checkout.cjs')", 'total', 'Math.round(total() * 100), 550')
+      put('logo.cjs', "exports.logo = 'round'\n")
+      test('logo.test.cjs', "const { logo } = require('./logo.cjs')", 'logo', "typeof logo, 'string'")
+    }
     for (let at = 0; at < FILLER; at++) put(`filler/part${at}.cjs`, at % 3 ? `exports.part = ${at}\n` : `exports.part = require('../${at % 2 ? 'price' : 'tax'}.cjs')\n`)
   } else {
     put('package.json', JSON.stringify({ name: 'root', private: true, workspaces: ['packages/*'] }))
@@ -161,6 +167,34 @@ async function third(): Promise<void> {
   }
 }
 
+async function far(): Promise<void> {
+  const made = shop('far')
+  try {
+    await withFixtureRunner([
+      call('load', 'ToolSearch', { query: 'select:Crewmate,Transaction' }),
+      ...worker('left', 'price.cjs', 'exports.cents = true\nexports.price = 500', 'exports.cents = false\nexports.price = 5', 'price.test.cjs', false),
+      ...worker('right', 'tax.cjs', WHOLE, SHORT, 'tax.test.cjs', false),
+      finish('refuse'),
+      call('read-repair', 'Read', { file_path: 'tax.cjs' }),
+      call('edit-repair', 'Edit', { file_path: 'tax.cjs', old_string: SHORT, new_string: MENDED }),
+      finish('finish'), say('finished'), handoffTurn(),
+    ], async (runner, api) => {
+      await runner.prompt('Combine the left and right changes and finish.')
+      await runner.waitFor('combined result', row => row.type === 'outcome', 120_000)
+      const results = collected(api.messageRequests())
+      const get = (id: string): string => results.get(id) ?? ''
+      const totals = made.ran().filter(row => row.startsWith('total:'))
+      const selected = (said: string): string => [...new Set([...said.matchAll(/"path":"([^"]+)"/g)].map(found => found[1]))].join()
+      check('a test two files away from the meeting file is run after the two recorded checks, fails, and completed is refused', get('refuse').includes('refused') && /Combined agent:\w+ \+ agent:\w+ failed: [^\n]*Test \{"op":"run","framework":"node-test","path":"checkout.test.cjs"\}/.test(get('refuse')) && meets(get('refuse'), 'total.cjs', 'price.cjs LANE\\) and tax.cjs LANE\\)') && totals[0] === 'total:0.05500000000000001' && made.ran().slice(0, 5).join() === `price,tax,price,tax,${totals[0]}` && !get('refuse').includes('as completed'), `${get('refuse') || [...results].map(([id, said]) => `${id}: ${said.slice(0, 260)}`).join(' | ')} ${made.ran()}`)
+      check('the unrelated test is neither selected nor run, before the repair or after it', !made.ran().includes('logo') && selected(get('refuse')) === 'checkout.test.cjs' && selected(get('finish')) === 'checkout.test.cjs', `${made.ran()} ${selected(get('refuse'))} ${selected(get('finish'))}`)
+      check('after the repair the same far test passes and completed lands', get('finish').includes('as completed.') && totals.at(-1) === 'total:5.5' && totals.length === 2, `${get('finish')} ${totals}`)
+    }, { cwd: made.cwd, world: made.world, env: made.env, argv: ['--sovereign'] })
+  } finally {
+    removeScratch(made.world.home)
+    removeScratch(made.world.cwd)
+  }
+}
+
 async function bare(): Promise<void> {
   const made = shop('bare')
   try {
@@ -176,7 +210,7 @@ async function bare(): Promise<void> {
       await runner.waitFor('combined result', row => row.type === 'outcome', 120_000)
       const results = collected(api.messageRequests())
       const get = (id: string): string => results.get(id) ?? ''
-      const told = (said: string): boolean => /Combined agent:\w+ \+ agent:\w+: no check was recorded to run on them together\./.test(said) && meets(said, 'total.cjs', 'price.cjs LANE', 'tax.cjs LANE') && said.includes('No test was found that imports total.cjs directly.')
+      const told = (said: string): boolean => /Combined agent:\w+ \+ agent:\w+: no check was recorded to run on them together\./.test(said) && meets(said, 'total.cjs', 'price.cjs LANE', 'tax.cjs LANE') && said.includes('No test was found that imports total.cjs, directly or through other files.')
       check('with no recorded check and no test of the meeting file, finish says both and adds no check of its own', told(get('early')) && !get('early').includes('Test {') && get('early').includes('no check has run since the last change') && !get('early').includes('check the contributors together'), get('early') || [...results].map(([id, said]) => `${id}: ${said.slice(0, 200)}`).join(' | '))
       check('the lead\'s ordinary green run lets completed land, with the same words and no combined step', told(get('finish')) && get('finish').includes('as completed.') && !get('finish').includes('[ok] Combined') && made.ran().sort().join() === 'price,tax', `${get('finish')} ${made.ran()}`)
     }, { cwd: made.cwd, world: made.world, env: made.env, argv: ['--sovereign'] })
@@ -270,6 +304,7 @@ async function folded(first: 'left' | 'right'): Promise<void> {
 }
 
 await third()
+await far()
 await bare()
 await apart()
 await foreign()
