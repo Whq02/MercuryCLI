@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { builtWorld, withFixtureRunner } from '../lib/builtProduct.ts'
+import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { handoffTurn, isHandoffRequest, TITLE_ASK_MARK, type ScriptedTurn } from '../lib/fixtureApi.ts'
 
 const distAt = process.argv.indexOf('--dist')
@@ -45,7 +46,7 @@ async function session(files: Record<string, string | Buffer>, plan: (cwd: strin
     mkdirSync(dirname(join(cwd, name)), { recursive: true })
     writeFileSync(join(cwd, name), bytes)
   }
-  writeFileSync(join(world.env.MERCURY_CONFIG_DIR!, '.mercury.json'), JSON.stringify({ hasCompletedOnboarding: true, projects: { [cwd]: { hasTrustDialogAccepted: true } } }))
+  seedFirstRun(world.env.MERCURY_CONFIG_DIR!, [cwd])
   const rounds = plan(cwd)
   const id = (round: number, call: number): string => `toolu_round${round}_call${call}`
   const script = rounds.flatMap((round, r): ScriptedTurn[] => {
