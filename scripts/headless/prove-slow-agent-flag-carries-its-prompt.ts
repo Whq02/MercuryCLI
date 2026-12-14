@@ -25,8 +25,8 @@ const AGENT_OPENING = 'AGENT_OPENING_MARKER: list the project.'
 const definitions = (extra: Record<string, unknown> = {}): string => JSON.stringify({ fixture: { description: 'A fixture agent with a prompt of its own', prompt: AGENT_BRIEF, ...extra } })
 
 const WORDS_HEAD = '# Code mode\n'
-const WORDS_BYTES = 1742
-const WORDS_SHA256 = '103ed8739f12f474067ca6870bb4033f2c1a9ac55e30471f1c56375c4af8d4aa'
+const WORDS_BYTES = 1810
+const WORDS_SHA256 = 'b194448a502637f0d42667557d2a29172fb9fe1ea2bf9a9452f7dabd8f59475b'
 const ON = 'Code mode is on for this session.'
 const OFF = 'Code mode is off for this session.'
 const FLAG_BEGUN = '--code-mode changes nothing here: it starts a new session in code mode, and this one has begun without it — /codemode on turns it on'

@@ -13,7 +13,7 @@ export const CODE_MODE_WORDS = [
   '- Read and scan files inside the cell, as many as the job needs, in a loop, and keep them in variables: your next cell still has them. Never one Read for each file.',
   '- Print findings, not dumps: the lines that matter with their file and line number and a little around them, a count, a verdict. Never print a whole file or a whole tool result, and never the same text twice.',
   '- The same change in many places is one cell: find the places, make every edit with `tool.Edit` in a loop, run the check, and print what changed, what did not, and the check\'s last lines.',
-  '- One call is not a program. A single search, read, edit or command goes out as a direct call: a cell that makes one call and prints its result costs more than the call.',
+  '- Count the operations, not the shell commands. For several searches, reads or edits, use one Eval cell instead of chaining them in Bash. For a single operation use its tool directly; a cell that only prints one call\'s result costs more.',
   '- When a cell fails part-way, the edits it finished stay. Read what it printed and go on from there.',
   '',
 ].join('\n')
