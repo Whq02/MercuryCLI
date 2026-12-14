@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
+import { dlopen, FFIType, ptr } from 'bun:ffi'
 import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { builtWorld, withFixtureRunner } from '../lib/builtProduct.ts'
@@ -344,6 +345,85 @@ try {
     } else {
       const [[ran]] = await toolVerdicts([{ calls: [{ name: 'Eval', input: { language: 'py', timeoutSeconds: 30, code } }] }], { cwd: project, argv: ['--sovereign'], world: builtWorld(), env: { MERCURY_EVAL_PYTHON: python } })
       check('a program started with no input of its own, which reads its input to the end, ends at once having read nothing', ran !== undefined && !ran.refused && ran.said.startsWith("CHILD 0 ''"), ran?.said)
+    }
+  }
+  {
+    console.log("on Windows the Eval interpreter search never starts the Store's Python installer")
+    if (process.platform !== 'win32') {
+      noteProofSkip('cell-calls', "App Execution Aliases are Windows only: the rows of the Store's Python installer and of a Store-installed Python are not driven")
+    } else {
+      const check = claim('runProbe in src/tools/engines/eval-kernels/interpreters.ts asks storePythonInstallerAlias in src/platform/host-os/programs.ts before it starts a candidate: the program a candidate would start is found as libuv finds it, and an App Execution Alias to AppInstallerPythonRedirector.exe is answered without a start')
+      const { u32, i32, u64, ptr: pointer } = FFIType
+      const { symbols: k } = dlopen('kernel32.dll', {
+        CreateFileW: { args: [pointer, u32, u32, pointer, u32, u32, u64], returns: u64 },
+        DeviceIoControl: { args: [u64, u32, pointer, u32, pointer, u32, pointer, pointer], returns: i32 },
+        CloseHandle: { args: [u64], returns: i32 },
+        GetLastError: { args: [], returns: u32 },
+      })
+      const GENERIC_WRITE = 0x40000000
+      const CREATE_ALWAYS = 2
+      const FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000
+      const FILE_FLAG_BACKUP_SEMANTICS = 0x02000000
+      const FSCTL_SET_REPARSE_POINT = 0x000900a4
+      const IO_REPARSE_TAG_APPEXECLINK = 0x8000001b
+      const executionAlias = (at: string, target: string): void => {
+        const family = 'Mercury.Proof.StandIn_0000000000000'
+        const strings = Buffer.from(`${family}\0${family}!App\0${target}\0`, 'utf16le')
+        const reparse = Buffer.alloc(12 + strings.length)
+        reparse.writeUInt32LE(IO_REPARSE_TAG_APPEXECLINK, 0)
+        reparse.writeUInt16LE(4 + strings.length, 4)
+        reparse.writeUInt32LE(3, 8)
+        strings.copy(reparse, 12)
+        const handle = k.CreateFileW(ptr(Buffer.from(`${at}\0`, 'utf16le')), GENERIC_WRITE, 0, null, CREATE_ALWAYS, FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, 0n)
+        if (handle === 0n || handle === 0xffffffffffffffffn) throw new Error(`${at} did not open (error ${k.GetLastError()})`)
+        try {
+          if (k.DeviceIoControl(handle, FSCTL_SET_REPARSE_POINT, ptr(reparse), reparse.length, null, 0, ptr(Buffer.alloc(4)), null) === 0) throw new Error(`${at} took no App Execution Alias (error ${k.GetLastError()})`)
+        } finally {
+          k.CloseHandle(handle)
+        }
+      }
+      const stage = join(project, 'python-aliases')
+      const folder = (name: string): string => {
+        const at = join(stage, name)
+        mkdirSync(at, { recursive: true })
+        return at
+      }
+      const installer = join(folder('Microsoft.DesktopAppInstaller'), 'AppInstallerPythonRedirector.exe')
+      const storePython = join(folder('PythonSoftwareFoundation.Python.3.12'), 'python3.12.exe')
+      writeFileSync(installer, '')
+      writeFileSync(storePython, '')
+      const installerAliases = folder('installer-aliases'), storeAlias = folder('store-python-alias')
+      executionAlias(join(installerAliases, 'python3.exe'), installer)
+      executionAlias(join(installerAliases, 'python.exe'), installer)
+      executionAlias(join(storeAlias, 'python3.exe'), storePython)
+      const census = join(stage, 'spawns.jsonl')
+      const spawns = join(stage, 'spawns.cjs')
+      writeFileSync(
+        spawns,
+        `'use strict'
+const cp = require('node:child_process')
+const { appendFileSync } = require('node:fs')
+for (const name of ['spawn', 'execFile', 'spawnSync', 'execFileSync']) {
+  const original = cp[name]
+  cp[name] = function (file, ...rest) {
+    appendFileSync(${JSON.stringify(census)}, JSON.stringify({ file: String(file), args: Array.isArray(rest[0]) ? rest[0].map(String) : [] }) + '\\n')
+    return original.call(this, file, ...rest)
+  }
+}
+require('node:module').syncBuiltinESMExports()
+`,
+      )
+      const hostDirs = (process.env.PATH ?? '').split(';').filter(dir => dir !== '' && !/[\\/]Microsoft[\\/]WindowsApps[\\/]?$/i.test(dir) && !['python.exe', 'python3.exe', 'py.exe'].some(name => existsSync(join(dir, name))))
+      const searched = async (first: string): Promise<{ cell: ToolVerdict | undefined; asked: string[] }> => {
+        rmSync(census, { force: true })
+        const [[cell]] = await toolVerdicts([{ calls: [{ name: 'Eval', input: { language: 'js', code: '1 + 1' } }] }], { cwd: project, argv: ['--sovereign'], env: { PATH: [first, ...hostDirs].join(';'), NODE_OPTIONS: `--require="${spawns.replaceAll('\\', '/')}"` } })
+        const calls = existsSync(census) ? readFileSync(census, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line) as { file: string; args: string[] }) : []
+        return { cell, asked: calls.filter(call => /^py(thon3?)?$/i.test(call.file) && call.args.join(' ') === '--version').map(call => call.file) }
+      }
+      const stubbed = await searched(installerAliases)
+      check("with python3 and python on PATH as App Execution Aliases to the Store's Python installer, the search starts neither and asks py, and the js cell runs", stubbed.cell?.said.startsWith('⇒ 2') === true && stubbed.asked.includes('py') && !stubbed.asked.some(file => /^python3?$/i.test(file)), `asked ${stubbed.asked.join(', ') || 'nothing'}; ${stubbed.cell?.said.slice(0, 200)}`)
+      const kept = await searched(storeAlias)
+      check('with python3 on PATH as an App Execution Alias to a Store-installed Python, the search still asks python3 first', kept.cell?.said.startsWith('⇒ 2') === true && kept.asked[0] === 'python3', `asked ${kept.asked.join(', ') || 'nothing'}; ${kept.cell?.said.slice(0, 200)}`)
     }
   }
 } finally {

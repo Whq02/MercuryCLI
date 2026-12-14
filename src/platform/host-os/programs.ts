@@ -1,4 +1,4 @@
-import { accessSync, constants, existsSync, lstatSync, statSync } from 'node:fs'
+import { accessSync, constants, existsSync, lstatSync, readlinkSync, statSync } from 'node:fs'
 import * as path from 'node:path'
 import { hostEnv } from '../environment/hostEnv.js'
 import { passedOver } from '../errors/passedOver.js'
@@ -183,6 +183,41 @@ export function missingSpawnCommandError(
     }
   }
   return missing()
+}
+
+const STORE_PYTHON_INSTALLER = 'appinstallerpythonredirector.exe'
+
+function win32SpawnTarget(command: string, env: NodeJS.ProcessEnv, cwd: string): string | null {
+  const name = path.win32.basename(command)
+  const dot = name.indexOf('.')
+  const spellings = [...(dot !== -1 && dot < name.length - 1 ? [name] : []), `${name}.com`, `${name}.exe`]
+  const dirs = commandHasDirectoryPart(command, 'win32')
+    ? [path.win32.dirname(command)]
+    : [cwd, ...programSearchDirs(envValueInsensitive(env, 'PATH') ?? envValueInsensitive(hostEnv(), 'PATH') ?? '', 'win32')]
+  for (const dir of dirs) {
+    for (const spelling of spellings) {
+      const candidate = path.resolve(cwd, dir, spelling)
+      if (isWin32SpawnCandidate(candidate)) return candidate
+    }
+  }
+  return null
+}
+
+export function storePythonInstallerAlias(
+  command: string,
+  env: NodeJS.ProcessEnv = hostEnv(),
+  cwd: string = process.cwd(),
+  platform: string = process.platform,
+): string | null {
+  if (platform !== 'win32') return null
+  const program = win32SpawnTarget(command, env, cwd)
+  if (program === null) return null
+  try {
+    return lstatSync(program).isSymbolicLink() && path.win32.basename(readlinkSync(program)).toLowerCase() === STORE_PYTHON_INSTALLER ? program : null
+  } catch (error) {
+    passedOver(error)
+    return null
+  }
 }
 
 type PackPlatform = 'darwin-arm64' | 'darwin-x64' | 'linux-x64' | 'linux-arm64' | 'win-x64' | 'win-arm64'

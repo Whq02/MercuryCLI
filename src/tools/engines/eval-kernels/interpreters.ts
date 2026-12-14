@@ -12,7 +12,7 @@ import {
 import { killChildOnAbort } from '../../../platform/processes/processGroup.js'
 import { subprocessEnv } from '../../../platform/processes/subprocessEnv.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
-import { venvPythonPath } from '../../../platform/host-os/programs.js'
+import { storePythonInstallerAlias, venvPythonPath } from '../../../platform/host-os/programs.js'
 
 const PROBE_TTL_MS = 30_000
 const PROBE_TIMEOUT_MS = 4_000
@@ -23,10 +23,16 @@ function runProbe(path: string, versionArgs: string[], signal?: AbortSignal): Pr
   if (signal?.aborted) return Promise.resolve({ ok: false, whyNot: 'aborted' })
   return new Promise(resolve => {
     try {
+      const env = { ...subprocessEnv() }
+      const installer = storePythonInstallerAlias(path, env)
+      if (installer !== null) {
+        resolve({ ok: false, whyNot: `${installer} is the Microsoft Store's Python installer, not a Python` })
+        return
+      }
       const child = execFile(
         path,
         versionArgs,
-        { windowsHide: true, timeout: PROBE_TIMEOUT_MS, encoding: 'utf8', env: { ...subprocessEnv() } },
+        { windowsHide: true, timeout: PROBE_TIMEOUT_MS, encoding: 'utf8', env },
         (error, stdout, stderr) => {
           if (error) {
             const code = (error as NodeJS.ErrnoException & { code?: number | string }).code
