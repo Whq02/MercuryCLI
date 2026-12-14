@@ -160,9 +160,10 @@ export function importResolver(graph: Graph, scope: ReadScope): Resolve {
   const manifests = new Map<Unit, Promise<Record<string, unknown>>>()
   const manifest = (unit: Unit): Promise<Record<string, unknown>> => memo(manifests, unit, () => read(join(unit.dir, 'package.json')))
   type Aliases = { base?: string; rows: Array<{ pattern: string; targets: string[] }> }
+  const settings = new Map<string, Promise<Record<string, unknown>>>()
   const configs = new Map<string, Promise<Aliases>>()
-  const aliases = (file: string, depth: number): Promise<Aliases> => memo(configs, file, async () => {
-    const data = await read(file)
+  const aliases = (file: string, depth: number): Promise<Aliases> => memo(configs, `${depth}\n${file}`, async () => {
+    const data = await memo(settings, file, () => read(file))
     const found: Aliases = { rows: [] }
     const parents = typeof data.extends === 'string' ? [data.extends] : Array.isArray(data.extends) ? data.extends : []
     for (const parent of parents) {
@@ -239,7 +240,7 @@ export function importResolver(graph: Graph, scope: ReadScope): Resolve {
     return { files: [...new Set([...targets.flatMap(target => target.startsWith('.') ? place(home, target) ?? [] : []), ...outside.flatMap(row => row.files)])], ...(unit ? { unit } : {}) }
   }
   const answers = new Map<string, Promise<Resolved>>()
-  return (from, specifier) => memo(answers, `${dirname(from)}\n${specifier}`, async () => {
+  return (from, specifier) => memo(answers, `${family(from)}\n${dirname(from)}\n${specifier}`, async () => {
     if (family(from) === 'python') return { files: python(from, specifier) }
     if (specifier.startsWith('#')) return internal(from, specifier)
     const name = specifier.replace(/[?#].*$/, '')

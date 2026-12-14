@@ -12,7 +12,7 @@ process.env.MERCURY_TREESITTER_VENDOR_DIR = join(dirname(builtDist()), 'vendor',
 
 const { affectedByFiles, selectAffected } = await import('../../src/tools/lsp/workspace/affected.ts')
 const { readGraph } = await import('../../src/tools/lsp/workspace/graph.ts')
-const { importsOf } = await import('../../src/tools/lsp/workspace/imports.ts')
+const { importResolver, importsOf } = await import('../../src/tools/lsp/workspace/imports.ts')
 
 const FIX = 'selectAffected in src/tools/lsp/workspace/affected.ts suggests a test only for a relation it can state (the test changed, a symbol use, an import chain, a package), and importReach in src/tools/lsp/workspace/imports.ts follows imports forward from the test files and checks every hop of a chain against the syntax tree'
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'affected-chain-')))
@@ -248,16 +248,45 @@ async function owned(): Promise<void> {
   check('every file is owned by the closest package of its own kind, whatever was asked before it', !wrong.length && new Set(asked.map(closest)).size === 5, { wrong, files: graph.files.length })
 }
 
+const colocated = {
+  'mixed/package.json': JSON.stringify({ name: 'mixed', scripts: { test: 'node --test' } }),
+  'mixed/pyproject.toml': '[project]\nname = "mixed"\n',
+  'mixed/tsconfig.json': JSON.stringify({ extends: './tsconfig.base', compilerOptions: { baseUrl: '.' } }),
+  'mixed/tsconfig.base.json': JSON.stringify({ extends: './tsconfig', compilerOptions: { paths: { '@price': ['./amount.ts'] } } }),
+  'mixed/amount.ts': 'export const amount = 1\n',
+  'mixed/amount.py': 'amount = 1\n',
+  'mixed/amount.test.js': "import { amount } from 'amount'\nexport const seen = amount\n",
+  'mixed/alias.test.js': "import { amount } from '@price'\nexport const seen = amount\n",
+  'mixed/test_amount.py': 'import amount\n',
+}
+
+async function independent(): Promise<void> {
+  const root = world('mixed', colocated)
+  const ts = join(root, 'mixed/amount.ts')
+  const py = join(root, 'mixed/amount.py')
+  const graph = await readGraph(root, [ts, py], {})
+  for (const first of [ts, py]) {
+    const lookup = importResolver(graph, {})
+    const pair = [first, first === ts ? py : ts]
+    const answers = await Promise.all(pair.map(file => lookup(file, 'amount')))
+    check('two languages in one folder resolve the same module name independently, ' + (first === ts ? 'script' : 'Python') + ' first', answers.every(({ files }, i) => files.length === 1 && files[0] === pair[i]), answers)
+  }
+  const targets = await suggested(root, ['mixed/amount.ts', 'mixed/amount.py'])
+  check('mutually extending configs still resolve their own and inherited aliases together with Python tests', JSON.stringify(targets.rows) === JSON.stringify(['imports < mixed/alias.test.js', 'imports < mixed/amount.test.js', 'imports < mixed/test_amount.py']), targets.rows)
+}
+
 async function built(): Promise<void> {
-  const root = world('built', { ...shop, ...python, ...office })
+  const root = world('built', { ...shop, ...python, ...office, ...colocated })
   const impact = (...paths: string[]): ToolCall => ({ name: 'LspRead', input: { operation: 'impact', paths: paths.map(path => join(root, path)) } })
-  const [, [price], [opaque], [total], [tickets]] = await toolVerdicts([
+  const [, [price], [opaque], [total], [tickets], [mixed]] = await toolVerdicts([
     { calls: [{ name: 'ToolSearch', input: { query: 'select:LspRead' } }] },
     { calls: [impact('packages/lib/src/price.ts')] },
     { calls: [impact('packages/opaque/lib.ts')] },
     { calls: [impact('libs/core/src/pricing/total.py')] },
     { calls: [impact('office/lib/tickets.mjs')] },
+    { calls: [impact('mixed/amount.ts', 'mixed/amount.py')] },
   ], { cwd: root, argv: ['--sovereign', '--block-tools', 'Bash'], env: { MERCURY_LSP_PYTHON: '0', MERCURY_LSP_RUFF: '0' } })
+  check('the built CLI reports both languages and the inherited alias despite a configuration cycle', !!mixed && ['mixed/amount.test.js', 'mixed/alias.test.js', 'mixed/test_amount.py'].every(file => mixed.said.includes(file)), mixed?.said)
   const said = price?.said ?? ''
   check('the built CLI lists the indirect and cross-package tests for a changed file and leaves the same-name test out', ['packages/lib/src/money.test.ts', 'packages/shop/e2e/checkout.test.ts', 'packages/shop/src/cart.test.ts', 'packages/shop/src/alias.test.ts', 'packages/shop/src/subpath.test.ts'].every(path => said.includes(path)) && !said.includes('packages/shop/src/price.test.ts') && !said.includes('kinds.test.ts') && said.includes('vitest related --run ./packages/lib/src/price.ts'), said)
   check('the built CLI says how each test was reached, names the files between, and calls its commands suggestions', said.includes('Tests that import the change: ') && said.includes('packages/shop/e2e/checkout.test.ts (through packages/shop/src/cart.ts, packages/lib/src/index.ts, packages/lib/src/money.ts)') && said.includes('Suggested commands (not run;') && !said.includes('Candidate tests'), said)
@@ -271,6 +300,7 @@ try {
   await reads()
   await random()
   await owned()
+  await independent()
   await built()
 } finally {
   removeScratch(scratch)
