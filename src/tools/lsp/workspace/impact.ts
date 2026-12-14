@@ -6,11 +6,25 @@ import { quote } from '../../../platform/shell/bash/shellQuote.js'
 import type { LSPServerManager } from '../../../integrations/lsp/LSPServerManager.js'
 import type { ToolUseContext } from '../../kit/tool.js'
 import type { LspInput } from '../schemas.js'
-import { selectAffected, testFile, type TestCommand } from './affected.js'
+import { selectAffected, type Affected, type TestCommand } from './affected.js'
 import { inside } from './files.js'
 import { readGraph, dependants } from './graph.js'
 import { scopeFor } from './scope.js'
 import { semanticReach } from './semantic.js'
+
+const reached: ReadonlyArray<[Affected['suggestions'][number]['basis'], string]> = [
+  ['symbol', 'Tests with symbol uses'],
+  ['changed', 'Changed tests'],
+  ['imports', 'Tests that import the change'],
+  ['package', 'Tests selected by package'],
+]
+
+function testLines(affected: Affected): string[] {
+  return reached.flatMap(([basis, label]) => {
+    const rows = affected.suggestions.filter(test => test.basis === basis).map(test => test.through.length ? `${test.path} (through ${test.through.join(', ')})` : test.path)
+    return rows.length ? [`${label}: ${rows.join(', ')}`] : []
+  })
+}
 
 function runFrom(cwd: string, root: string, command: TestCommand): string {
   const dir = toPosixSeparators(relative(cwd, resolve(root, command.cwd)))
@@ -79,12 +93,10 @@ export async function projectImpact(input: LspInput, explicit: string[], cwd: st
     lines.push(`  ${caller ? `caller ${caller}` : 'use'} — ${display(row.file)}:${row.line}:${row.character}`)
     byPackage.set(owner, lines)
   }
-  const proven = new Set(used.filter(testFile).map(display))
-  const candidates = affected.tests.map(path => toPosixSeparators(path)).filter(file => !proven.has(file))
   const programs = semantic.projects.length ? `; ${semantic.projects.length - semantic.unread} dependent program(s) read, ${semantic.unread} not read in full` : ''
   const count = `${semantic.checked} of ${total} file(s) returned reference reports, ${total - semantic.checked} not answered${programs}`
   const lines = [
-    `${gaps.size ? 'Partial: ' : ''}${count}; ${semantic.symbols} symbol(s), ${uses.length} location(s), ${dependent.length} dependent package(s), ${unread.length} not read, ${candidates.length + proven.size} test file(s).`,
+    `${gaps.size ? 'Partial: ' : ''}${count}; ${semantic.symbols} symbol(s), ${uses.length} location(s), ${dependent.length} dependent package(s), ${unread.length} not read, ${affected.tests.length} test file(s).`,
     ...(changes ? [changes.checked ? 'Transaction changes since the last check:' : 'Transaction changes before the first check:'] : []),
     `Sources: ${files.map(display).join(', ')}`,
     `Owners: ${[...owners].map(item => item.name).join(', ') || 'unknown'}`,
@@ -92,10 +104,9 @@ export async function projectImpact(input: LspInput, explicit: string[], cwd: st
   ]
   for (const [name, rows] of byPackage) lines.push(`${name}:`, ...rows)
   if (semantic.projects.length) lines.push('Dependent programs:', ...semantic.projects.map(row => `  ${row}`))
-  if (proven.size) lines.push(`Tests with symbol uses: ${[...proven].join(', ')}`)
-  if (candidates.length) lines.push(`Candidate tests (imports, names or package selection): ${candidates.join(', ')}`)
+  lines.push(...testLines(affected))
   if (affected.commands.length) {
-    lines.push('Suggested tests (not run; Cargo and Go select packages):')
+    lines.push('Suggested commands (not run; Cargo and Go select packages):')
     for (const command of affected.commands) lines.push(`  ${runFrom(cwd, root, command)}`)
   }
   if (gaps.size) lines.push('Limits:', ...[...gaps].map(gap => `  ${gap}`))

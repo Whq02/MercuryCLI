@@ -91,10 +91,11 @@ Positions use the 1-based `line` and `character` that Read shows.
   open transaction's changes since its last check, passed or failed. Before
   the first check this includes all changes recorded in that transaction.
   `impact` groups callers and uses by package, follows reverse project
-  dependencies, and suggests commands without running them. It distinguishes
-  tests with references from candidates inferred from imports, names or
-  package membership. Neither proves runtime coverage. `limit` controls how
-  many locations are shown (100 by default).
+  dependencies, and suggests commands without running them. For each test it
+  gives the reason: a symbol reference, a change to the test itself, an import
+  chain or package membership. For an import chain it names the files in
+  between. These suggestions do not prove runtime coverage. `limit` controls
+  how many locations are shown (100 by default).
   The answer names dependent TypeScript programs that only see declarations
   or could not be read and reports incomplete language-server results.
 - `serverStatus` lists each server's state, restarts, last error and capabilities;
