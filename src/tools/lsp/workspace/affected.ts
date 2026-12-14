@@ -128,7 +128,7 @@ export async function selectAffected(graph: Graph, changed: string[], uses: stri
     if (!basis) continue
     suggestions.push({ path: show(file), basis, through })
     const target = pairs && testSelection(root, file, runs.find(run => run.main), paired)
-    if (target && (basis === 'changed' || basis === 'imports' && hops.length > 0)) selections.push(target)
+    if (target && (basis === 'changed' || basis === 'imports' && hops.length > 0)) selections.push(basis === 'imports' && hops.length > 1 ? Object.assign(target, { between: hops.length - 1 }) : target)
     if (owner) byUnit.set(owner, [...(byUnit.get(owner) ?? []), file])
   }
   const add = (cwd: string, argv: string[]): void => {

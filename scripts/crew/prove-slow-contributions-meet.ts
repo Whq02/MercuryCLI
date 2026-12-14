@@ -72,6 +72,10 @@ syncBuiltinESMExports()
     if (kind === 'far') {
       put('checkout.cjs', "const { total } = require('./total.cjs')\nexports.pay = () => total()\n")
       test('checkout.test.cjs', "const { pay: total } = require('./checkout.cjs')", 'total', 'Math.round(total() * 100), 550')
+      for (let at = 1; at <= 8; at++) {
+        put(`hop${at}.cjs`, "module.exports = require('./checkout.cjs')\n")
+        test(`far${at}.test.cjs`, `const { pay } = require('./hop${at}.cjs')`, `far${at}`, "typeof pay, 'function'")
+      }
       put('logo.cjs', "exports.logo = 'round'\n")
       test('logo.test.cjs', "const { logo } = require('./logo.cjs')", 'logo', "typeof logo, 'string'")
     }
@@ -184,9 +188,9 @@ async function far(): Promise<void> {
       const results = collected(api.messageRequests())
       const get = (id: string): string => results.get(id) ?? ''
       const totals = made.ran().filter(row => row.startsWith('total:'))
-      const selected = (said: string): string => [...new Set([...said.matchAll(/"path":"([^"]+)"/g)].map(found => found[1]))].join()
       check('a test two files away from the meeting file is run after the two recorded checks, fails, and completed is refused', get('refuse').includes('refused') && /Combined agent:\w+ \+ agent:\w+ failed: [^\n]*Test \{"op":"run","framework":"node-test","path":"checkout.test.cjs"\}/.test(get('refuse')) && meets(get('refuse'), 'total.cjs', 'price.cjs LANE\\) and tax.cjs LANE\\)') && totals[0] === 'total:0.05500000000000001' && made.ran().slice(0, 5).join() === `price,tax,price,tax,${totals[0]}` && !get('refuse').includes('as completed'), `${get('refuse') || [...results].map(([id, said]) => `${id}: ${said.slice(0, 260)}`).join(' | ')} ${made.ran()}`)
-      check('the unrelated test is neither selected nor run, before the repair or after it', !made.ran().includes('logo') && selected(get('refuse')) === 'checkout.test.cjs' && selected(get('finish')) === 'checkout.test.cjs', `${made.ran()} ${selected(get('refuse'))} ${selected(get('finish'))}`)
+      check('the unrelated test is neither selected nor run, before the repair or after it', !made.ran().includes('logo') && !get('refuse').includes('logo.test.cjs') && !get('finish').includes('logo.test.cjs'), `${made.ran()} ${get('finish')}`)
+      check('of nine tests that reach the meeting file only through other files the eight nearest run once and the ninth is counted', [1, 2, 3, 4, 5, 6, 7].every(at => made.ran().filter(row => row === `far${at}`).length === 1) && !made.ran().includes('far8') && get('finish').includes('1 more test reaches these files through other files; the 8 nearest were added.') && get('refuse').includes('1 more test reaches these files through other files; the 8 nearest were added.'), `${made.ran()} ${get('finish')}`)
       check('after the repair the same far test passes and completed lands', get('finish').includes('as completed.') && totals.at(-1) === 'total:5.5' && totals.length === 2, `${get('finish')} ${totals}`)
     }, { cwd: made.cwd, world: made.world, env: made.env, argv: ['--sovereign'] })
   } finally {

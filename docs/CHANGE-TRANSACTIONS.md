@@ -304,8 +304,10 @@ direct imports, one intervening file and workspace package names. Up to
 eight of the nearest matches join the files both contributors changed for
 test selection. A test is selected when it imports one of those files,
 directly or through other files; a shared package name or file name alone
-selects nothing. The result says when it found no such test for a match or
-when it could not read all the imports. It does not start a language server.
+selects nothing. Of the tests that reach a file only through other files,
+the eight nearest are run and the result counts the rest. It also says when
+it found no such test for a match or when it could not read all the
+imports. It does not start a language server.
 
 ## Flags
 

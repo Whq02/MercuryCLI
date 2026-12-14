@@ -77,7 +77,7 @@ export type LeaseDoor = {
 
 type LaneDiagnosed = { errors: ReadonlyArray<{ path: string }>; checked: readonly string[]; unchecked: readonly string[] }
 
-export type CombinedTest = { dir: string; path: string; framework?: string }
+export type CombinedTest = { dir: string; path: string; framework?: string; between?: number }
 export type ImportLink = { chain: readonly string[]; named?: string }
 export type Reached = { file: string; links: ReadonlyArray<readonly ImportLink[]> }
 export type CombinedDiscovery = {

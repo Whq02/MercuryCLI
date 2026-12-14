@@ -160,7 +160,7 @@ async function planned(): Promise<void> {
   const right = { lane: 'right', paths: ['tax.cjs', 'total.test.cjs'], checks: [tax, price] }
   const third: Reached[] = [{ file: 'total.cjs', links: [[{ chain: ['total.cjs', 'price.cjs'] }], [{ chain: ['total.cjs', 'tax.cjs'] }]] }]
   const asked: string[] = []
-  const world = (rows: Reached[], tests: Array<{ dir: string; path: string; framework?: string }>, limits: string[] = []) => ({
+  const world = (rows: Reached[], tests: Array<{ dir: string; path: string; framework?: string; between?: number }>, limits: string[] = []) => ({
     root: '/w',
     reach: async (_root: string, sets: readonly (readonly string[])[]) => {
       asked.push(`reach ${JSON.stringify(sets)}`)
@@ -193,6 +193,11 @@ async function planned(): Promise<void> {
   asked.length = 0
   const wide = await combinedPlan([left, right], undefined, world(many, [{ dir: '', path: 'use02.test.cjs' }]))
   const fed = (JSON.parse(asked[1]!.slice(6)) as [string[], string[]])[0]
+  const spread = [{ dir: '', path: 'near.test.cjs' }, ...Array.from({ length: 10 }, (_, at) => ({ dir: '', path: `far${at}.test.cjs`, between: 10 - at }))]
+  const nearest = await combinedPlan([left, right], undefined, world(third, spread))
+  check('tests that reach only through other files are added nearest first up to eight, and the plan says how many were left', nearest.checks.slice(2).map(row => /"path":"([^"]+)"/.exec(row.command)?.[1]).join() === 'near.test.cjs,far2.test.cjs,far3.test.cjs,far4.test.cjs,far5.test.cjs,far6.test.cjs,far7.test.cjs,far8.test.cjs,far9.test.cjs' && nearest.notes.at(-1) === '2 more tests reach these files through other files; the 8 nearest were added.', JSON.stringify(nearest))
+  const one = await combinedPlan([left, right], undefined, world(third, spread.slice(0, 10)))
+  check('one test left out is said in the singular, and eight or fewer say nothing', one.notes.at(-1) === '1 more test reaches these files through other files; the 8 nearest were added.' && (await combinedPlan([left, right], undefined, world(third, spread.slice(0, 9)))).notes.length === 1, JSON.stringify(one.notes))
   check('of eleven third files the eight nearest select tests and the other three are counted', fed.length === 8 && fed.join() === many.slice(2, 10).map(row => row.file).join() && wide.notes.at(-1) === '3 more files import files of two contributors; the 8 nearest selected tests.', JSON.stringify({ fed, notes: wide.notes.slice(-2) }))
   const turned = await combinedPlan([right, left], undefined, world(third.map(row => ({ file: row.file, links: [...row.links].reverse() })), [{ dir: '', path: 'total.test.cjs', framework: 'node-test' }]))
   check('the lane that lands second sees the same meeting and the same checks whichever it is', [...turned.files].sort().join() === [...met.files].sort().join() && turned.checks.map(row => row.command).sort().join() === met.checks.map(row => row.command).sort().join(), JSON.stringify(turned))
@@ -337,7 +342,7 @@ async function selected(): Promise<void> {
       signal: new AbortController().signal,
     })
     const fold = await affectedByFiles(root, ['total.cjs'], scope(), [])
-    check('a fold selects the test three files away from the shared file, and none of: an unrelated test, a test that holds the import in a string, a test that names only the package, a same-name test that imports nothing', JSON.stringify(fold.selections) === JSON.stringify([{ dir: '', path: 'till.test.cjs', framework: 'node-test' }]), JSON.stringify(fold.selections))
+    check('a fold selects the test three files away from the shared file, and none of: an unrelated test, a test that holds the import in a string, a test that names only the package, a same-name test that imports nothing', JSON.stringify(fold.selections) === JSON.stringify([{ dir: '', path: 'till.test.cjs', framework: 'node-test', between: 2 }]), JSON.stringify(fold.selections))
     check('to find it the fold reads what the tests import and never the file no test reaches', ['till.cjs', 'checkout.cjs', 'total.cjs'].every(file => seen.includes(file)) && !seen.includes('orphan.cjs'), seen.join())
     const members = [{ lane: 'left', paths: ['price.cjs'], checks: [] }, { lane: 'right', paths: ['tax.cjs'], checks: [] }]
     const plan = await combinedPlan(members, undefined, { root, reach: (dir, sets) => contributedReach(dir, sets, scope()), tests: async (dir, related, paired) => (await affectedByFiles(dir, related, scope(), paired)).selections })
@@ -346,6 +351,26 @@ async function selected(): Promise<void> {
     check('a chain through a file that may not be read selects nothing, and the plan says no test was found', !cut.checks.length && cut.notes.at(-1) === 'No test was found that imports total.cjs, directly or through other files.', JSON.stringify(cut))
   } finally {
     removeScratch(root)
+  }
+  const hub = workspace({
+    'package.json': '{"name":"hub","scripts":{"test":"node --test"}}',
+    'hub.cjs': 'exports.value = 1\n',
+    'm1.cjs': "module.exports = require('./hub.cjs')\n",
+    'm2.cjs': "module.exports = require('./m1.cjs')\n",
+    'm3.cjs': "module.exports = require('./m2.cjs')\n",
+    'd1.test.cjs': "require('./hub.cjs')\n",
+    'd2.test.cjs': "require('./hub.cjs')\n",
+    ...Object.fromEntries([1, 2, 3, 4].map(at => [`c0${at}.test.cjs`, "require('./m1.cjs')\n"])),
+    ...Object.fromEntries([1, 2, 3, 4].map(at => [`b0${at}.test.cjs`, "require('./m2.cjs')\n"])),
+    ...Object.fromEntries([1, 2, 3].map(at => [`a0${at}.test.cjs`, "require('./m3.cjs')\n"])),
+  })
+  try {
+    const both = [{ lane: 'left', paths: ['hub.cjs'], checks: [] }, { lane: 'right', paths: ['hub.cjs'], checks: [] }]
+    const plan = await combinedPlan(both, undefined, { root: hub, reach: async () => ({ files: [], limits: [] }), tests: async (dir, related, paired) => (await affectedByFiles(dir, related, {}, paired)).selections })
+    const ran = plan.checks.map(row => /"path":"([^"]+)"/.exec(row.command)?.[1]).join()
+    check('of eleven tests that reach a file only through other files the eight nearest are added beside the two that import it, and the three farthest are counted', ran === 'b01.test.cjs,b02.test.cjs,b03.test.cjs,b04.test.cjs,c01.test.cjs,c02.test.cjs,c03.test.cjs,c04.test.cjs,d1.test.cjs,d2.test.cjs' && plan.notes.join() === '3 more tests reach these files through other files; the 8 nearest were added.', JSON.stringify({ ran, notes: plan.notes }))
+  } finally {
+    removeScratch(hub)
   }
 }
 modelled()

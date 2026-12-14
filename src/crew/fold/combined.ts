@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { isAbsolute, relative, resolve, sep } from 'node:path'
+import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { lstatSync, realpathSync } from 'node:fs'
 import { getCwd, runWithCwdOverride } from '../../platform/files/cwd.js'
 import { computeWorkingTreeDigest } from '../../platform/verification/verificationState.js'
@@ -9,6 +9,7 @@ import type { CanUseToolFn, ToolCallProgress, ToolUseContext } from '../../tools
 import type { CombinedDiscovery, CombinedTest, FoldVerification, ImportLink, Reached } from './contracts.js'
 
 const NEAREST_MEETINGS = 8
+const FAR_TESTS = 8
 const LISTED_LIMITS = 3
 
 export type Meeting = { file: string; distance: number; sides: Array<ImportLink & { lane: string }>; ends: string[] }
@@ -104,8 +105,11 @@ export async function combinedPlan(members: readonly TxContribution[], configure
   if (related.length) {
     const paired = pairedTests(related, members)
     const tests: readonly CombinedTest[] = discovery ? await discovery.tests(discovery.root, related, paired) : paired.map(path => ({ path, dir: '' }))
-    for (const { path, dir, framework } of tests) add({ tool: 'Test', command: `Test ${JSON.stringify({ op: 'run', framework, path })}`, dir })
+    const far = tests.filter(test => test.between).sort((a, b) => a.between! - b.between! || (join(a.dir, a.path) < join(b.dir, b.path) ? -1 : 1))
+    const left = new Set(far.slice(FAR_TESTS))
+    for (const test of tests) if (!left.has(test)) add({ tool: 'Test', command: `Test ${JSON.stringify({ op: 'run', framework: test.framework, path: test.path })}`, dir: test.dir })
     if (near.length && !tests.length) notes.push(`No test was found that imports ${near.map(meeting => meeting.file).join(', ')}, directly or through other files.`)
+    if (left.size) notes.push(`${left.size} more ${left.size === 1 ? 'test reaches' : 'tests reach'} these files through other files; the ${FAR_TESTS} nearest were added.`)
   }
   const limits = reached?.limits ?? []
   for (const limit of limits.slice(0, LISTED_LIMITS)) notes.push(`Imports were not read in full: ${limit}.`)
