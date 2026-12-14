@@ -1,6 +1,5 @@
 
 import type { DeadThinkingMark } from '../message-shapes/message.js'
-import { createHash } from 'node:crypto'
 import type { QuerySource } from '../requests/querySource.js'
 import {
   pruneMessages,
@@ -29,6 +28,7 @@ import {
 } from './contextCalibration.js'
 import { getContextEpoch, recordAppliedPlan } from './contextEpochs.js'
 import { bindRequestGauge, requestGaugeDigest, type RequestGaugeFixed, type RequestGaugeView } from './requestGauge.js'
+import { sequenceDigest } from './sequenceDigest.js'
 import {
   candidateIndexFor,
   type ContextPolicyClass,
@@ -89,21 +89,17 @@ export interface RequestContextPlan {
   gauge?: RequestGaugeView
 }
 
-function digestAndCharsOfMessages(messages: Message[]): { digest: string; chars: number } {
-  const h = createHash('sha256')
-  let chars = 0
-  for (const m of messages) {
-    const type = (m as { type?: string }).type ?? '?'
-    const content = (m as { message?: { content?: unknown } }).message?.content
+const planSequence = sequenceDigest<Message>(
+  message => (message as { message?: { content?: unknown } }).message?.content,
+  (hash, message, content) => {
     const serialized = JSON.stringify(content ?? null)
-    h.update(type)
-    h.update('\u0000')
-    h.update(serialized ?? 'null')
-    chars += typeof content === 'string' ? content.length : (serialized?.length ?? 0)
-    h.update('\u0001')
-  }
-  return { digest: h.digest('hex'), chars }
-}
+    hash.update((message as { type?: string }).type ?? '?')
+    hash.update('\u0000')
+    hash.update(serialized ?? 'null')
+    hash.update('\u0001')
+    return typeof content === 'string' ? content.length : (serialized?.length ?? 0)
+  },
+)
 
 function placeholdersOf(view: Message[], ids: ReadonlySet<string>): Map<string, string> {
   const out = new Map<string, string>()
@@ -296,7 +292,7 @@ export async function buildRequestContextPlan(
     }
   }
 
-  const { digest, chars } = digestAndCharsOfMessages(view)
+  const { digest, weight: chars } = planSequence(view)
   let tokenEstimate: RequestContextPlan['tokenEstimate'] = null
   if (input.calibrationKey) {
     const calibration = calibrationFor(input.calibrationKey)

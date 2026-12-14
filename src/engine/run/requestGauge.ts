@@ -5,6 +5,7 @@ import { normalizeAttachmentForAPI } from '../messages/attachmentText.js'
 import { messageContextFill } from '../context-window/messageContextFill.js'
 import { getContextInputFromUsage, getTokenCountFromUsage } from '../context-window/tokenUsage.js'
 import { getMessagesAfterFoldBoundary } from '../message-shapes/systemMessages.js'
+import { OUTSIDE_SEQUENCE, sequenceDigest } from './sequenceDigest.js'
 
 export type RequestGaugeFixed = { digest: string; tokens: number }
 type RequestGaugeDensity = { ratio: number; samples: number; residuals: number[] }
@@ -55,15 +56,21 @@ export function requestGaugeFixed(material: unknown): RequestGaugeFixed {
   return { digest: createHash('sha256').update(text).digest('hex'), tokens: estimateContentTokens(text) }
 }
 
-export function requestGaugeDigest(messages: readonly Message[]): string {
-  const hash = createHash('sha256')
-  for (const message of messages) {
-    if (message.type !== 'assistant' && message.type !== 'user' && message.type !== 'attachment') continue
-    if (message.type === 'attachment' && normalizeAttachmentForAPI(message.attachment).length === 0) continue
+const gaugeSequence = sequenceDigest<Message>(
+  message => {
+    if (message.type === 'assistant' || message.type === 'user') return message.message.content
+    if (message.type !== 'attachment' || normalizeAttachmentForAPI(message.attachment).length === 0) return OUTSIDE_SEQUENCE
+    return message.attachment
+  },
+  (hash, message, part) => {
     hash.update(message.type).update('\0')
-    hash.update(JSON.stringify(message.type === 'attachment' ? message.attachment : message.message.content)).update('\u0001')
-  }
-  return hash.digest('hex')
+    hash.update(JSON.stringify(part)).update('\u0001')
+    return 0
+  },
+)
+
+export function requestGaugeDigest(messages: readonly Message[]): string {
+  return gaugeSequence(messages).digest
 }
 
 function lastAnchor(messages: readonly Message[], key?: string): { row: AssistantMessage; index: number; anchor: RequestGaugeAnchor } | null {
