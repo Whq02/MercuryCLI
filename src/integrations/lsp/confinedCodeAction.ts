@@ -2,7 +2,9 @@ import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { withDeadline } from '../../platform/async/deadline.js'
-import { classifyBwrapStartFailure, startReadOnly } from './readOnlyLspLaunch.js'
+import { endProcessTree } from '../../platform/processes/processGroup.js'
+import type { GoSnapshot } from './goSnapshot.js'
+import { classifyBwrapStartFailure, startOnSnapshot, startReadOnly } from './readOnlyLspLaunch.js'
 import { createLSPClient, type LSPClient } from './LSPClient.js'
 import type { LSPServerInstance } from './LSPServerInstance.js'
 import { buildInitializeParams } from './server-instance/initializeParams.js'
@@ -11,15 +13,30 @@ import type { WorkspaceEditLike } from './workspaceEditApply.js'
 
 type EditReply = { applied: boolean; failureReason?: string }
 type Command = { command: string; arguments?: unknown[] }
-
-export async function withConfinedCodeAction<T>(server: LSPServerInstance, cwd: string, signal: AbortSignal | undefined, run: (connection: {
+type Connection = {
   capabilities: LSPClient['capabilities']
   request<R>(method: string, params: unknown): Promise<R>
   notify(method: string, params: unknown): Promise<void>
   capture(command: Command): Promise<WorkspaceEditLike>
-}) => Promise<T>): Promise<T> {
-  const client = createLSPClient(`${server.name}:code-action`)
+}
+
+export async function withConfinedCodeAction<T>(server: LSPServerInstance, cwd: string, signal: AbortSignal | undefined, run: (connection: Connection) => Promise<T>): Promise<T> {
   const root = server.config.workspaceFolder ?? cwd
+  const cache = server.name === 'catalogue:gopls' ? await mkdtemp(join(tmpdir(), 'gopls-index-')) : undefined
+  try {
+    return await commandSession(server, root, async client => startReadOnly(client, server, root, cache ? await realpath(cache) : undefined), server.config.initializationOptions, server.config.requestTimeout ?? 30_000, signal, run)
+  } finally {
+    if (cache) await rm(cache, { recursive: true, force: true })
+  }
+}
+
+export function withSnapshotCommand<T>(server: LSPServerInstance, snapshot: GoSnapshot, signal: AbortSignal | undefined, run: (connection: Connection) => Promise<T>): Promise<T> {
+  const options = server.config.initializationOptions
+  return commandSession(server, snapshot.root, client => startOnSnapshot(client, server, snapshot), { ...(typeof options === 'object' ? options : {}), pullDiagnostics: true }, server.config.requestTimeout ?? 120_000, signal, run)
+}
+
+async function commandSession<T>(server: LSPServerInstance, root: string, start: (client: LSPClient) => Promise<void>, initializationOptions: unknown, budget: number, signal: AbortSignal | undefined, run: (connection: Connection) => Promise<T>): Promise<T> {
+  const client = createLSPClient(`${server.name}:code-action`)
   const reason = 'Captured for transactional preview'
   let capture: { count: number; edit?: WorkspaceEditLike } | undefined
   client.onRequest<{ edit: WorkspaceEditLike }, EditReply>('workspace/applyEdit', params => {
@@ -29,12 +46,11 @@ export async function withConfinedCodeAction<T>(server: LSPServerInstance, cwd: 
   })
   client.onRequest<{ items: Array<{ section?: string }> }, unknown[]>('workspace/configuration', ({ items }) => items.map(item => server.name === MERCURY_PYRIGHT_SERVER_NAME ? pyrightWorkspaceConfiguration(item.section) : null))
   const within = <R>(work: Promise<R>, method: string, ms: number) => withDeadline(work, ms, () => { throw new Error(`confined ${method} timed out after ${ms} ms`) }, { signal })
-  const request = <R>(method: string, params: unknown) => within(client.sendRequest<R>(method, params), method, server.config.requestTimeout ?? 30_000)
-  const cache = server.name === 'catalogue:gopls' ? await mkdtemp(join(tmpdir(), 'gopls-index-')) : undefined
+  const request = <R>(method: string, params: unknown) => within(client.sendRequest<R>(method, params), method, budget)
   try {
     signal?.throwIfAborted()
-    await startReadOnly(client, server, root, cache ? await realpath(cache) : undefined)
-    const initialization = buildInitializeParams(root, server.config.initializationOptions)
+    await start(client)
+    const initialization = buildInitializeParams(root, initializationOptions)
     initialization.capabilities.workspace = { ...initialization.capabilities.workspace, applyEdit: true, workspaceEdit: { documentChanges: true, resourceOperations: ['create'] } }
     try {
       await within(client.initialize(initialization), 'server initialization', server.config.startupTimeout ?? 10_000)
@@ -58,7 +74,7 @@ export async function withConfinedCodeAction<T>(server: LSPServerInstance, cwd: 
     } })
   } finally {
     capture = undefined
-    try { await client.stop({ gracefulTimeoutMs: server.config.shutdownTimeout }) }
-    finally { if (cache) await rm(cache, { recursive: true, force: true }) }
+    if (client.pid !== undefined) await endProcessTree(client.pid)
+    await client.stop({ gracefulTimeoutMs: server.config.shutdownTimeout })
   }
 }

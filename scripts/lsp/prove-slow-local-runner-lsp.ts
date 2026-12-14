@@ -27,7 +27,7 @@ const names = ['LspRead', 'LspRename', 'LspMoveSymbol', 'LspMoveFile', 'LspCodeA
 type Frame = Record<string, any>
 type Request = { model: string; tools?: Array<{ function: { name: string } }>; messages: Frame[] }
 type Call = { name: string; input: Record<string, unknown> }
-let calls: Call[] = []
+let calls: Array<Call | ((last: string) => Call)> = []
 let requests: Request[] = []
 let failures = 0
 let checks = 0
@@ -52,7 +52,9 @@ const server = createServer((req, res) => {
     }
     const body = JSON.parse(raw) as Request
     requests.push(body)
-    const call = calls[requests.length - 1]
+    const step = calls[requests.length - 1]
+    const tool = body.messages.filter(message => message.role === 'tool').at(-1)
+    const call = typeof step === 'function' ? step(typeof tool?.content === 'string' ? tool.content : JSON.stringify(tool?.content ?? '')) : step
     const sse = (delta: unknown, finish: string | null = null): string => `data: ${JSON.stringify({
       model: body.model,
       choices: [{ index: 0, delta, finish_reason: finish }],
@@ -122,6 +124,11 @@ try {
     const cacheRoot = join(scratch, mode, 'tmp')
     mkdirSync(cacheRoot)
     const clientGo = join(cwd, 'client/example.go')
+    const testAt = (): { line: number; character: number } => {
+      const lines = readFileSync(mainGo, 'utf8').split('\n')
+      const line = lines.findIndex(text => text.startsWith('func Test('))
+      return { line: line + 1, character: 6 }
+    }
     if (go) {
       writeFileSync(join(cwd, 'go.mod'), 'module example.com/sample\n\ngo 1.22\n')
       mkdirSync(join(cwd, 'client'))
@@ -137,6 +144,8 @@ try {
         { name: 'LspRename', input: { filePath: mainGo, line: 3, character: 7, newName: 'Add', apply: true } },
         { name: 'LspMoveSymbol', input: { filePath: mainGo, line: 3, character: 7, targetPath: join(cwd, 'target_windows.gen.go'), apply: true } },
         { name: 'LspMoveSymbol', input: { filePath: mainGo, line: 3, character: 7, targetPath: helperGo, apply: true } },
+        () => ({ name: 'LspCodeAction', input: { filePath: mainGo, ...testAt(), kind: 'refactor.extract.toNewFile' } }),
+        last => ({ name: 'LspCodeAction', input: { filePath: mainGo, ...testAt(), kind: 'refactor.extract.toNewFile', actionId: /id:(ca-[0-9a-f]+)/.exec(last)?.[1] ?? 'no-listed-action' } }),
       )
     } else if (mode === 'rows') noteProofSkip('prove-slow-local-runner-lsp', 'gopls or Go is not installed')
     const cpp = mode === 'on' && available('clangd', ['--version'])
@@ -271,10 +280,10 @@ try {
       check('Go: platform suffix before the first dot cannot change the build', result(12).includes('suffix') && !existsSync(join(cwd, 'target_windows.gen.go')) && readFileSync(mainGo, 'utf8').includes('func Test('), result(12))
       const unexpected = readdirSync(cwd).filter(path => !originalPaths.has(path) && join(cwd, path) !== helperGo)
       check('Go: no generated files outside the edit and no private index left behind', !unexpected.length && !readdirSync(cacheRoot).some(path => path.startsWith('gopls-index-')) && readFileSync(join(cwd, 'go.mod'), 'utf8') === 'module example.com/sample\n\ngo 1.22\n', unexpected.join(', '))
-      if (result(13).includes('write confinement unavailable')) {
-        check('Go: a command cannot run without confinement', !existsSync(helperGo) && readFileSync(mainGo, 'utf8').includes('func Add'), result(13))
-        noteProofSkip('prove-slow-local-runner-lsp', 'gopls file extraction needs the read-only command sandbox')
-      } else check('Go: move to a named file in package', existsSync(helperGo) && readFileSync(helperGo, 'utf8').includes('func Add(x int)') && !readFileSync(mainGo, 'utf8').includes('func Add'), result(13))
+      check('Go: move to a named file in package', existsSync(helperGo) && readFileSync(helperGo, 'utf8').includes('func Add(x int)') && !readFileSync(mainGo, 'utf8').includes('func Add'), result(13))
+      check('Go: the file extraction command action is listed with an id', /id:ca-[0-9a-f]+ .*\(refactor\.extract\.toNewFile\)/.test(result(14)), result(14))
+      if (process.platform === 'win32') check('Go: the command action selected by id still refuses without the read-only sandbox and writes nothing', result(15).includes('write confinement unavailable') && !unexpected.length && readFileSync(mainGo, 'utf8').includes('func Test('), result(15))
+      else check('Go: the selected command runs confined but cannot create a file outside a move', result(15).includes("resource operation 'create' not supported") && !unexpected.length && readFileSync(mainGo, 'utf8').includes('func Test('), result(15))
     }
     if (cpp) {
       const result = (n: number): string => resultOf(`call_${cppStart + n}`)?.output ?? ''

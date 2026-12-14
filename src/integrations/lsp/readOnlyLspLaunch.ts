@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs'
 import { mkdtemp, open, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import type { GoSnapshot } from './goSnapshot.js'
 import type { LSPClient } from './LSPClient.js'
 import type { LSPServerInstance } from './LSPServerInstance.js'
 import { languageServerEnv } from '../../platform/processes/subprocessEnv.js'
@@ -94,15 +95,26 @@ function bwrapReadOnlyArgs(command: string, args: readonly string[], supportsDis
   ]
 }
 
-export async function startReadOnly(client: LSPClient, server: LSPServerInstance, cwd: string, cache?: string): Promise<void> {
-  const { command, args = [], env = {} } = server.config
-  const childEnv = { ...languageServerEnv(), ...env, ...(cache ? { GOPLSCACHE: cache, GOCACHE: cache, GOTMPDIR: cache, TMPDIR: cache } : {}) }
-  if (process.platform === 'darwin' && existsSync('/usr/bin/sandbox-exec')) {
+function serverEnvironment(server: LSPServerInstance, cache: string | undefined, extra: Record<string, string>): NodeJS.ProcessEnv {
+  return { ...languageServerEnv(), ...server.config.env, ...(cache ? { GOPLSCACHE: cache, GOCACHE: cache, GOTMPDIR: cache, TMPDIR: cache } : {}), ...extra }
+}
+
+function readOnlySandbox(): '/usr/bin/sandbox-exec' | '/usr/bin/bwrap' | undefined {
+  if (process.platform === 'darwin' && existsSync('/usr/bin/sandbox-exec')) return '/usr/bin/sandbox-exec'
+  if (process.platform === 'linux' && existsSync('/usr/bin/bwrap')) return '/usr/bin/bwrap'
+  return undefined
+}
+
+export async function startReadOnly(client: LSPClient, server: LSPServerInstance, cwd: string, cache?: string, extra: Record<string, string> = {}): Promise<void> {
+  const { command, args = [] } = server.config
+  const childEnv = serverEnvironment(server, cache, extra)
+  const sandbox = readOnlySandbox()
+  if (sandbox === '/usr/bin/sandbox-exec') {
     const profile = '(version 1)(deny default)(allow file-read* process-exec process-fork sysctl-read)' + (cache ? '(allow file-write* (subpath (param "CACHE")))' : '')
     await client.start('/usr/bin/sandbox-exec', [...(cache ? ['-D', `CACHE=${cache}`] : []), '-p', profile, command, ...args], { cwd, env: childEnv })
     return
   }
-  if (process.platform !== 'linux' || !existsSync('/usr/bin/bwrap')) throw new Error('write confinement unavailable: no supported read-only language-server sandbox')
+  if (sandbox === undefined) throw new Error('write confinement unavailable: no supported read-only language-server sandbox')
   const supportsDisableUserns = bwrapSupportsDisableUserns()
   ensureBwrapUsable(supportsDisableUserns)
   const dir = await mkdtemp(join(tmpdir(), 'lsp-filter-'))
@@ -120,4 +132,20 @@ export async function startReadOnly(client: LSPClient, server: LSPServerInstance
       } finally { await argsFile.close() }
     } finally { await filter.close() }
   } finally { await rm(dir, { recursive: true, force: true }) }
+}
+
+function privateHomes(env: NodeJS.ProcessEnv, scratch: string): Record<string, string> {
+  if (process.platform === 'darwin') return {}
+  const windows = process.platform === 'win32'
+  const config = windows ? env.APPDATA : env.XDG_CONFIG_HOME || (env.HOME ? join(env.HOME, '.config') : undefined)
+  return {
+    [windows ? 'LOCALAPPDATA' : 'XDG_CACHE_HOME']: scratch,
+    ...(config ? { [windows ? 'APPDATA' : 'XDG_CONFIG_HOME']: scratch, GOENV: env.GOENV ?? join(config, 'go', 'env') } : {}),
+  }
+}
+
+export async function startOnSnapshot(client: LSPClient, server: LSPServerInstance, snapshot: GoSnapshot): Promise<void> {
+  if (readOnlySandbox()) return startReadOnly(client, server, snapshot.root, snapshot.scratch, snapshot.env)
+  const env = serverEnvironment(server, snapshot.scratch, snapshot.env)
+  await client.start(server.config.command, server.config.args ?? [], { cwd: snapshot.root, env: { ...env, TEMP: snapshot.scratch, TMP: snapshot.scratch, ...privateHomes(env, snapshot.scratch) } })
 }

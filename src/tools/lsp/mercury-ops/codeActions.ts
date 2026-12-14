@@ -9,7 +9,7 @@ import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import type { MercuryLspOpInput, MercuryLspOpOutput, OpEnv } from './types.js'
 import { displayPathFor, type LspWireDiagnostic, syncFileFromDisk } from './shared.js'
 import { preparePython } from './pythonRefactor.js'
-import { goFile, goSelection } from './goRefactor.js'
+import { goSelection, prepareGoMove } from './goRefactor.js'
 import { rustModule } from './rustModule.js'
 import { nameExtraction } from './refactorSyntax.js'
 import { pullFileDiagnostics, remedyForUnclaimedExtension } from './pull.js'
@@ -181,10 +181,16 @@ export async function opCodeActions(env: OpEnv, target?: string): Promise<Mercur
     if (input.apply !== true) return previewOf(env, operation, prepared.files, prepared.snapshots, 'to apply this Python change')
     return (await applyPrepared(env, operation, prepared.files, prepared.snapshots, `Python ${intent} (Rope)\n`)).output
   }
+  if (target && language === 'go') {
+    const prepared = await prepareGoMove(env, source, target, range.start)
+    if (!prepared.ok) return refuse(prepared.reason)
+    const output = input.apply !== true ? previewOf(env, 'moveSymbol', prepared.files, prepared.snapshots, 'to apply this Go move') : (await applyPrepared(env, 'moveSymbol', prepared.files, prepared.snapshots, 'Go moveSymbol (gopls)\n')).output
+    return prepared.leftover ? { ...output, result: `${output.result}\n${prepared.leftover}` } : output
+  }
   let move: Awaited<ReturnType<typeof rustModule>> | undefined
   if (target && !clang) {
     try {
-      move = language === 'go' ? goFile(env.absolutePath, target, range) : await rustModule(source, env.absolutePath, target, range.start)
+      move = await rustModule(source, env.absolutePath, target, range.start)
       range = move.range
     } catch (error) { return refuse(error instanceof Error ? error.message : String(error)) }
   }
@@ -370,7 +376,6 @@ export async function opCodeActions(env: OpEnv, target?: string): Promise<Mercur
     if (!selectedCommand || !server) return finish({ ok: false, reason: 'the selected action has neither an edit nor a server command' })
     return finish(await prepareApply(env, snapshots => withConfinedCodeAction(server, env.cwd, env.context.abortController?.signal, async connection => {
       for (const [abs, text] of snapshots) {
-        if (abs === target && language === 'go') continue
         const languageId = server.config.extensionToLanguage[extname(abs).toLowerCase()]
         if (languageId) await connection.notify('textDocument/didOpen', { textDocument: { uri: pathToFileURL(abs).href, languageId, version: 1, text } })
       }
