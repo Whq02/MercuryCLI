@@ -194,7 +194,7 @@ for (const ready of [true, false]) {
   if (!ready) tailscale.become('stopped')
   const out = join(SCRATCH, `${tag}.json`)
   const cfg = join(SCRATCH, `${tag}.cfg.json`)
-  const line = ready ? '  tailscale' : '  tailscale · /phone'
+  const line = ready ? '  tailscale' : '  tailscale /phone'
   writeFileSync(cfg, JSON.stringify({
     argv: ['node', join(ROOT, 'dist/mercury.mjs')], cols: 100, rows: 48, total: 150, out,
     sends: [

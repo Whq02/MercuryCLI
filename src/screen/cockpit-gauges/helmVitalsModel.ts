@@ -106,7 +106,7 @@ export function buildVitalsModel(input: VitalsInput): VitalsModel {
   const appendOpenrouterSlots = (source: ActiveSourceUsage, key: string): void => {
     if (source.provider !== 'openrouter') return
     for (const slot of openrouterSlots()) {
-      const lines = [`${slot.kindLabel}${slot.active ? ' · active' : ''}`, ...(slot.stateNote ? [slot.stateNote] : [])]
+      const lines = [`${slot.kindLabel}${slot.active ? ' active' : ''}`, ...(slot.stateNote ? [slot.stateNote] : [])]
       for (const [index, line] of lines.flatMap(text => wrapPlain(text, rowW - 2)).entries()) muted(`${key}:${slot.id}:${index}`, line, true)
     }
   }
@@ -163,9 +163,9 @@ export function buildVitalsModel(input: VitalsInput): VitalsModel {
   } else if (usageEmpty && usage.absence) {
     usageRows.push({ kind: 'empty', key: 'usage:absence', text: usage.absence })
   } else if (usageEmpty && usage.provider === 'zai') {
-    if (usage.readerNoteCompact === undefined) usageRows.push({ kind: 'empty', key: 'usage:unsampled', text: `${NO_USAGE_READ_WORDS} · /usage` })
+    if (usage.readerNoteCompact === undefined) usageRows.push({ kind: 'empty', key: 'usage:unsampled', text: `${NO_USAGE_READ_WORDS} /usage` })
   } else if (usageEmpty) {
-    usageRows.push({ kind: 'empty', key: 'usage:none', text: `${NO_USAGE_READ_WORDS} · fills after first reply` })
+    usageRows.push({ kind: 'empty', key: 'usage:none', text: `${NO_USAGE_READ_WORDS} fills after first reply` })
   } else {
     meterRowsOf(usage, 'usage:', '/usage')
   }
@@ -182,12 +182,12 @@ export function buildVitalsModel(input: VitalsInput): VitalsModel {
   const scheduledLine = scheduledUsageLine()
   if (scheduledLine !== null) muted('usage:scheduled', scheduledLine)
   if (usage.limited !== undefined && usage.limited.resetsAtMs > now) {
-    usageRows.push({ kind: 'text', key: 'usage:limited', text: `  ${usage.limited.windowName ?? 'limit'} reached · resets ${formatCountdown(usage.limited.resetsAtMs - now)}`, color: tok.warning })
+    usageRows.push({ kind: 'text', key: 'usage:limited', text: `  ${usage.limited.windowName ?? 'limit'} reached resets ${formatCountdown(usage.limited.resetsAtMs - now)}`, color: tok.warning })
   }
   const reached = usageWindowReached(usage, readNow)
   const carry = reached !== null ? usageCarryWords(usage.carry, readNow, 'compact') : undefined
   if (carry !== undefined) {
-    const carryLine = reached === 'wall' ? carry : `100% · ${carry}`
+    const carryLine = reached === 'wall' ? carry : `100% ${carry}`
     const carryColor = usage.carry?.state === 'carries' ? tok.textSecondary : tok.warning
     for (const [index, line] of wrapPlain(carryLine, rowW - 2).entries()) {
       usageRows.push({ kind: 'text', key: `usage:carry:${index}`, text: `  ${line}`, color: carryColor, fixed: true })
@@ -216,8 +216,8 @@ export function buildVitalsModel(input: VitalsInput): VitalsModel {
       color: ctxColor,
       tail:
         turns == null
-          ? ` · ${contextWindowLabel(ctx.window, ctx.windowSource, ctx.windowPinned, isLocalModelId(input.sessionModel))}${ctxReason !== undefined ? ` ${ctxReason}` : ''}`
-          : ` · ≈${turns} turns`,
+          ? ` ${contextWindowLabel(ctx.window, ctx.windowSource, ctx.windowPinned, isLocalModelId(input.sessionModel))}${ctxReason !== undefined ? ` ${ctxReason}` : ''}`
+          : ` ≈${turns} turns`,
       tailColor: turns != null && turns <= 2 ? ctxColor : tok.textMuted,
       row: { kind: 'command', command: '/context', label: 'ctx' },
     })
@@ -288,7 +288,7 @@ export function buildVitalsModel(input: VitalsInput): VitalsModel {
     sections,
     shed,
     paintedRows,
-    pointer: shedPointers.length > 0 && shedPointerFits ? `  ${GLYPH.cursor} short height — ${shedPointers.join(' · ')}` : null,
+    pointer: shedPointers.length > 0 && shedPointerFits ? `  ${GLYPH.cursor} short height — ${shedPointers.join(' ')}` : null,
     rows,
   }
 }

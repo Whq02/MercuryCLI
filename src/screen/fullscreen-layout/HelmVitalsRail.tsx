@@ -229,10 +229,10 @@ function HelmVitalsRailImpl({ width, availRows }: { width: number; availRows?: n
                 ) : (
                   <Text color={tok.failure}>{GLYPH.fail} fault</Text>
                 )}
-                <Text color={spec.stale ? tok.warning : tok.textMuted}>{` · ${spec.age}${spec.stale ? ' stale' : ''}`}</Text>
+                <Text color={spec.stale ? tok.warning : tok.textMuted}>{` ${spec.age}${spec.stale ? ' stale' : ''}`}</Text>
               </Text>
             ) : (
-              <Text color={tok.textMuted}>{`${GLYPH.read} no cert · /health`}</Text>
+              <Text color={tok.textMuted}>{`${GLYPH.read} no cert /health`}</Text>
             )}
           </Text>,
         )

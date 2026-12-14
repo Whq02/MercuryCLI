@@ -69,16 +69,16 @@ function truncatePointerLine(line: string, budget: number): string {
 export function fitPointerRows(text: string, width: number, maxRows: number): string[] {
   const cap = Math.max(1, maxRows)
   if (displayWidth(text) <= width || cap === 1) return [truncatePointerLine(text, width)]
-  const parts = text.split(' · ')
+  const parts = text.split(/ (?=\/)/)
   if (parts.length <= 1) return [truncatePointerLine(text, width)]
   const lines: string[] = [parts[0]!]
   for (let i = 1; i < parts.length; i++) {
     const cur = lines[lines.length - 1]!
-    const joined = `${cur} · ${parts[i]!}`
+    const joined = `${cur} ${parts[i]!}`
     if (displayWidth(joined) <= width) {
       lines[lines.length - 1] = joined
     } else if (lines.length < cap) {
-      lines.push(`    · ${parts[i]!}`)
+      lines.push(`    ${parts[i]!}`)
     } else {
       lines[lines.length - 1] = truncatePointerLine(joined, width)
       return lines.map(line => truncatePointerLine(line, width))
@@ -169,9 +169,9 @@ function workDigestOf(
   const statusBits = [terminal ? 'done' : snap.phase]
   if (snap.deliverables.length > 0) statusBits.push(`${doneCount}/${snap.deliverables.length}`)
   if (snap.unresolvedBadEffects > 0) statusBits.push(`${snap.unresolvedBadEffects}!`)
-  rows.push({ text: truncateToWidth(statusBits.join(' · '), w), color: tok.textSecondary })
+  rows.push({ text: truncateToWidth(statusBits.join(' '), w), color: tok.textSecondary })
   if (planningObjective !== null && snap.objective === planningObjective) {
-    pushWrapped('', 'plan: edit /runs · steer by typing', tok.textMuted, 2)
+    pushWrapped('', 'plan: edit /runs or steer by typing', tok.textMuted, 2)
   }
   const active = snap.deliverables.find(d => d.state === 'in-progress')
   if (active && !terminal) pushWrapped(`${GLYPH.busy} `, active.title || active.id, tok.success, 2)
@@ -245,7 +245,7 @@ function shedCommandOf(key: string): string {
 }
 
 function shedPointerOf(shed: readonly string[]): string {
-  return '  more: ' + [...new Set(shed.map(shedCommandOf))].join(' · ')
+  return '  more: ' + [...new Set(shed.map(shedCommandOf))].join(' ')
 }
 
 export function buildLanesModel(input: LanesInput): LanesModel {

@@ -32,7 +32,7 @@ disappears.
 
 - **tailscale** in green means Tailscale is connected and publishes this
   door's private address. It does not mean a phone is paired or online.
-- **tailscale · /phone** in ordinary text means Mercury has not confirmed
+- **tailscale /phone** in ordinary text means Mercury has not confirmed
   that address. Select **tailscale** or type `/phone` to check now and see
   what to do.
 - **remote** in grey is not available. It has no action.

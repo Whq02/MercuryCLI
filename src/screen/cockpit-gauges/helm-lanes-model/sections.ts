@@ -60,16 +60,16 @@ function glanceLabelsOf(reads: GlanceReads, tok: MercuryThemeTokens): {
   const lead = bindingPool ?? usage.windows.find(w => w.state === 'live' && w.usedPct != null)
   const leadAge = lead !== undefined ? usageAgeTail(lead, nowMs) : undefined
   const usageLabel =
-    usage.rental ? `spend $${usage.rental.spendUSD.toFixed(2)} · $${usage.rental.price.toFixed(2)}/hr` : lead !== undefined
-      ? `${lead.label} ${Math.round(lead.usedPct!)}%${lead.resetsAtMs != null ? ` · ${(bindingPool !== undefined ? formatCountdownCoarse : formatCountdown)(lead.resetsAtMs - nowMs)}` : ''}${leadAge !== undefined ? ` · ${leadAge}` : ''}`
+    usage.rental ? `spend $${usage.rental.spendUSD.toFixed(2)} $${usage.rental.price.toFixed(2)}/hr` : lead !== undefined
+      ? `${lead.label} ${Math.round(lead.usedPct!)}%${lead.resetsAtMs != null ? ` ${(bindingPool !== undefined ? formatCountdownCoarse : formatCountdown)(lead.resetsAtMs - nowMs)}` : ''}${leadAge !== undefined ? ` ${leadAge}` : ''}`
       : usage.shape === 'api-spend'
         ? `spend ${focusedUnpriced > 0 ? formatSessionCost(focusedSpendUSD, focusedUnpriced) : focusedSpendUSD > 0 ? `$${focusedSpendUSD.toFixed(2)}` : '—'}`
         : usage.absence ?? 'usage — after first reply'
-  const ctxLabel = `ctx ${contextPercentLabel(ctx.usedPct, ctx.fillSource)} · ${contextWindowLabel(ctx.window, ctx.windowSource, ctx.windowPinned, isLocalModelId(reads.sessionModel))}`
+  const ctxLabel = `ctx ${contextPercentLabel(ctx.usedPct, ctx.fillSource)} ${contextWindowLabel(ctx.window, ctx.windowSource, ctx.windowPinned, isLocalModelId(reads.sessionModel))}`
   const verdictUp = chip.verdict != null ? String(chip.verdict).toUpperCase() : null
   const healthLabel =
     chip.verdict != null
-      ? `${String(chip.verdict).toLowerCase()}${chip.ageMs != null ? ` · ${formatCountdown(chip.ageMs)} old` : ''}`
+      ? `${String(chip.verdict).toLowerCase()}${chip.ageMs != null ? ` ${formatCountdown(chip.ageMs)} old` : ''}`
       : 'health — run /health'
   const healthTone = verdictUp === 'FAULT' ? tok.failure : verdictUp === 'CAUTION' ? tok.warning : tok.textSecondary
   const healthGlyph = verdictUp === 'FAULT' ? GLYPH.fail : verdictUp === 'CAUTION' ? GLYPH.warn : ''
@@ -127,7 +127,7 @@ export function crewSection({ input, tok, accent, keptIds, crewEntries, crewShow
     rows.push({
       kind: 'rail',
       key: `crew:${c.id}`,
-      glyph: isMainChat ? GLYPH.star : isViewing ? GLYPH.circledBullet : live ? GLYPH.busy : GLYPH.idle,
+      glyph: isMainChat ? GLYPH.star : isViewing ? GLYPH.circledBullet : live ? GLYPH.busy : ' ',
       glyphColor: isMainChat ? tok.warning : isViewing ? accent : live ? tok.success : tok.textMuted,
       glyphLive: live && !isViewing && !isMainChat,
       name: c.label,
@@ -142,7 +142,7 @@ export function crewSection({ input, tok, accent, keptIds, crewEntries, crewShow
     })
   }
   if (crewMore > 0) rows.push({ kind: 'more', key: 'crew:more', n: crewMore, row: { kind: 'command', command: '/crewmates', label: 'crew:more' } })
-  return { key: 'crew', glyph: GLYPH.fisheye, label: 'crew', count: String(crewEntries.length), countSep: ' ', open: '/crewmates', rows }
+  return { key: 'crew', glyph: GLYPH.fisheye, label: 'crew', count: String(crewEntries.length), open: '/crewmates', rows }
 }
 
 export function workSection({ work }: SectionFacts): LanesSectionSpec | null {
@@ -176,7 +176,7 @@ export function runsSection({ tok, nowMs, runsShown, runsMore, runsLive, solo }:
     }
   })
   if (runsMore > 0) rows.push({ kind: 'more', key: 'runs:more', n: runsMore, row: { kind: 'command', command: '/runs', label: 'runs:more' } })
-  return { key: 'runs', glyph: GLYPH.turns, label: 'runs', count: `${runsLive} live`, open: '/runs', rows }
+  return { key: 'runs', glyph: GLYPH.turns, label: 'runs', count: String(runsLive), open: '/runs', rows }
 }
 
 export function recentSection({ input, tok, solo }: SectionFacts): LanesSectionSpec | null {

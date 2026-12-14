@@ -44,12 +44,12 @@ import { buildLanesModel, fitPointerRows, soloOf, type LanesInput, type LanesRow
 
 const RAIL_ROW_NAME_FLOOR = 12
 
-function railRowBudgets(available: number, nameW: number, verbW: number, sepW: number): { name: number; verb: number } {
+function railRowBudgets(available: number, nameW: number, verbW: number): { name: number; verb: number } {
   if (verbW === 0) return { name: Math.max(3, available), verb: 0 }
   const verbCap = Math.min(12, verbW)
-  const natural = available - sepW - verbCap
+  const natural = available - 1 - verbCap
   const name = Math.max(3, Math.max(natural, Math.min(nameW, RAIL_ROW_NAME_FLOOR)))
-  const verb = Math.min(verbCap, available - name - sepW)
+  const verb = Math.min(verbCap, available - name - 1)
   return verb < 4 ? { name: Math.max(3, available), verb: 0 } : { name, verb }
 }
 
@@ -118,9 +118,8 @@ function RailRow({
   const tok = useMercuryTokens()
   const indentW = 2
   const hasGlyph = glyphLive || glyph !== ''
-  const dotW = hasGlyph ? 2 : 0
-  const sep = ' · '
-  const budgets = railRowBudgets(width - indentW - dotW, displayWidth(name), verb !== undefined && verb !== '' ? displayWidth(verb) : 0, displayWidth(sep))
+  const glyphW = hasGlyph ? 2 : 0
+  const budgets = railRowBudgets(width - indentW - glyphW, displayWidth(name), verb !== undefined && verb !== '' ? displayWidth(verb) : 0)
   const verbT = verb !== undefined && budgets.verb > 0 ? fitRailVerb(verb, budgets.verb) : ''
   const nameT = fitRailName(name, budgets.name)
 
@@ -169,7 +168,7 @@ function RailRow({
         <Text color={nameColor} bold={nameBold}>{nameT}</Text>
         {verbT ? (
           <Text>
-            <Text color={tok.textMuted}>{sep}</Text>
+            <Text> </Text>
             {verbPulse ? (
               <AttentionPulse>{verbT}</AttentionPulse>
             ) : (
@@ -282,7 +281,7 @@ function MoreRow({
   )
 }
 
-function SectionHeader({ label, count, countSep = ' · ', width }: { label: string; count?: string; countSep?: string; width: number }): React.ReactNode {
+function SectionHeader({ label, count, width }: { label: string; count?: string; width: number }): React.ReactNode {
   const { info, textMuted } = useMercuryTokens()
   return (
     <Box width={width}>
@@ -290,7 +289,7 @@ function SectionHeader({ label, count, countSep = ' · ', width }: { label: stri
         <Text color={info} bold>
           {label}
         </Text>
-        {count ? <Text color={textMuted}>{`${countSep}${count}`}</Text> : null}
+        {count ? <Text color={textMuted}> {count}</Text> : null}
       </Text>
     </Box>
   )
@@ -513,7 +512,6 @@ function HelmLanesRailImpl({ width, mergedVitals = false, availRows }: { width: 
           glyph={s.glyph}
           label={s.label}
           count={s.count}
-          countSep={s.countSep}
           width={width}
           headerAction={action}
         >
@@ -522,7 +520,7 @@ function HelmLanesRailImpl({ width, mergedVitals = false, availRows }: { width: 
       )
     }
     const first = painted++ === 0
-    const header = <SectionHeader label={s.label} count={s.count} countSep={s.countSep} width={model.rowW} />
+    const header = <SectionHeader label={s.label} count={s.count} width={model.rowW} />
     return (
       <Box key={s.key} flexDirection="column" flexShrink={0}>
         <Box marginTop={first && !s.marginAlways ? 0 : 1}>
