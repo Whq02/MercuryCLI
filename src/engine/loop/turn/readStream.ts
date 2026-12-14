@@ -46,6 +46,7 @@ import {
 import { stampReply } from '../attachment-drain.js'
 import type { RunEvent } from '../events.js'
 import type { PrefixVerdict } from '../../../models/roads/anthropic/prefixLedger.js'
+import { codeModeInPrompt } from '../../system-prompt/codeMode.js'
 import type { EventMint, IterationState, RunCtx } from './turnState.js'
 import { appendTurnHistoryRow, recordedAssistantReply } from './turnHistory.js'
 
@@ -88,7 +89,10 @@ function* classifyDroppedThinking(run: RunCtx, iter: IterationState, emit: Event
       prefixMarkOf(
         iter.messagesForRequest,
         iter.currentModel,
-        { permissionMode: toolUseContext.getAppState().toolPermissionContext.mode },
+        {
+          permissionMode: toolUseContext.getAppState().toolPermissionContext.mode,
+          codeMode: codeModeInPrompt(run.systemPrompt),
+        },
         { requestPlan: iter.requestPlan },
       ),
       { byteMoved: rewrite !== null },

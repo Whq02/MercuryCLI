@@ -30,7 +30,7 @@ reply to the clipboard (`/copy`).
 - [CHANGE-TRANSACTIONS.md](CHANGE-TRANSACTIONS.md): read anchors, atomic file edits, change receipts and recovery.
 - [STRUCTURAL-PATTERNS.md](STRUCTURAL-PATTERNS.md): AstSearch and AstEdit patterns across the packaged language grammars.
 - [LANGUAGE-SERVICE.md](LANGUAGE-SERVICE.md): compiler-backed navigation, diagnostics and previewed refactors through LSP.
-- [EVAL.md](EVAL.md): the `Eval` tool runs one Python (`python3`) or JavaScript (Node ES module) code cell per call in a retained runtime per agent and working directory; code mode, chosen at the start of a session, has the model write work that takes many tool calls as one cell.
+- [EVAL.md](EVAL.md): `Eval` runs Python or JavaScript in a retained runtime. Code mode groups tool calls in one cell and can be switched on or off between turns.
 - [SAMPLES.md](SAMPLES.md): a sample is a versioned page the model keeps from an Eval cell (`sample({ name, title?, doc, ask? })`) when you ask to see a design, report or comparison, rendered by Mercury and served locally to your browser for pinned comments.
 - [COPYEDIT.md](COPYEDIT.md): `/copyedit` picks an open humanizer model that runs on this machine, and the `Copyedit` tool rewrites the session model's user-facing prose through it: the engines, the fit to your memory and graphics processor, the Bank files and the engine process.
 - [DEBUGGER.md](DEBUGGER.md): launch, attach, breakpoints and test debugging through Debug Adapter Protocol adapters.

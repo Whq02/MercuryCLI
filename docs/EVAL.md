@@ -114,44 +114,46 @@ supplied. The model calls `sample()` only when you ask to see a page; see
 
 ## Code mode
 
-Code mode is a way of working chosen for a whole session. In it the model
-writes work that takes many tool calls as one cell: the cell makes the
-calls, in parallel where they are independent and chained where one needs
-another's result, and prints only the answer. It is for work of many calls:
-a search across a tree, the same edit in many files, a result of which only
-a part is wanted. It is not for a single act: one small read or one edit is
-still a direct call. Every tool stays available, and a call a cell makes
-obeys the session's permission mode exactly as a direct call does.
+In Code mode the model can group several tool calls in one `Eval` cell. It
+can run independent searches in parallel, use their results in the next
+step and return just the findings. It can still call a tool directly for
+a single read or edit. Calls from a cell follow the same permissions as
+direct calls.
 
-It runs in Flow or Sovereign mode, where a cell and the calls it makes
-need no card, and it is chosen at the start of a session:
+### Switch between turns
 
-- **`/codemode`** (or `/code-mode`), typed before the session's first
-  request, turns it on, and typed again turns it off; `/codemode on` and
-  `/codemode off` say which. One line answers with the state. In any other
-  mode it turns nothing on and says so: change the mode (shift+tab), then
-  type it again. After the first request the command changes nothing and
-  says that code mode is chosen at the start of a session and whether this
-  session has it.
-- **`mercury --code-mode`** and **`mercury run --code-mode`** start a new
-  session in it when the session starts in Flow or Sovereign mode
-  (`--mode flow` or `--sovereign`, or a saved `guardrails.mode`). In any
-  other mode `mercury --code-mode` opens no window and says in one line
-  what it needs, and a run starts without code mode and says so in one
-  line. A resumed session keeps what it was started with; a run that gives
-  the flag to a session started without it says in one line that the flag
-  changed nothing.
-- **The SDKs** take `codeMode` (TypeScript) and `code_mode` (Python) among
-  their run options, beside a `mode` of `flow` or `sovereign`.
+In Flow or Sovereign mode, type `/codemode on` before your first request
+or later in the same chat. Type `/codemode off` to turn it off, or just
+`/codemode` (also `/code-mode`) to toggle it. The reply tells you which
+setting the next turn will use. A switch does not change work already in
+progress.
 
-The choice holds for the life of the session, across a resume, a
-compaction and a change of model. `/clear`, `/new` and `/reset` start a new
-session in the mode of the one it replaces: it begins as that one was
-chosen and, having made no request yet, takes `/codemode` again. A session
-in code mode that is moved to another mode keeps code mode, and its cells
-and their calls then ask as that mode asks; the session `/clear` starts
-from it there begins without code mode. A crewmate that is offered `Eval`
-and is launched from a session in code mode works in code mode too.
+For example, turn it on for a search across many files, turn it off to
+discuss a result and turn it back on to apply the edits. Switching changes
+the instructions sent to the model, so the next request may have to send
+the conversation without reusing the cached prompt.
+
+To turn it on from another permission mode, first switch to Flow or
+Sovereign with Shift+Tab. You can turn it off in any mode. If you change
+permissions while Code mode is on, it stays on and each call follows the
+new permissions.
+
+### Start or resume a session
+
+- `mercury --code-mode` and `mercury run --code-mode` start a new session
+  in Code mode. Use `--mode flow` or `--sovereign`, or set `guardrails.mode`
+  accordingly. Otherwise the interactive command explains what it needs
+  without opening a window, and a run says it is starting without Code mode.
+- The SDKs take `codeMode` (TypeScript) and `code_mode` (Python) in the run
+  options, with a `mode` of `flow` or `sovereign`.
+- Resuming a chat keeps its last choice, even if you turned Code mode off
+  after starting with the flag. Compaction and a model change also keep it.
+  If you add `--code-mode` when resuming a chat that has begun and never
+  had a choice, it stays off and Mercury tells you to type `/codemode on`.
+- `/clear`, `/new` and `/reset` carry your choice into the new session in
+  Flow or Sovereign mode. In other permission modes the new session starts
+  with Code mode off. A crewmate launched while Code mode is on uses it if
+  it has `Eval`.
 
 ## What a cell did
 

@@ -23,6 +23,8 @@ const frames = option('--frames') ?? join(root, 'frames')
 mkdirSync(frames, { recursive: true })
 const gone = 'compat/nothing/none'
 const CODE_MODE_ON = 'Code mode is on for this session.'
+const CODE_MODE_OFF = 'Code mode is off for this session.'
+const carryWhere = 'admit in src/daemon/concourse-workers/admit.ts gives the fresh chat the flag the vacated one stands on: its last code-mode row, and with no row the flag it was itself started with, read by codeModeChoiceOf in src/daemon/concourse-workers/admitModel.ts'
 const CODE_MODE_FLAG_NEEDS = '--code-mode needs --mode flow or --sovereign: code mode runs in Flow or Sovereign mode, and this window starts in Default'
 const CODE_MODE_NEEDS = 'Code mode runs in Flow or Sovereign mode, and this session is in Default. Change the mode (shift+tab), then type /codemode again.'
 const note = `the model this chat ran on (${gone}) is no longer reachable — this fresh chat starts on the default model instead; /model picks another`
@@ -44,7 +46,7 @@ function check(name: string, ok: boolean, detail = ''): void {
 const json = (path: string): any => { try { return JSON.parse(readFileSync(path, 'utf8')) } catch { return null } }
 const text = (path: string): string => { try { return readFileSync(path, 'utf8') } catch { return '' } }
 
-async function road(name: 'keyless' | 'refused' | 'unchanged'): Promise<void> {
+async function road(name: 'keyless' | 'refused' | 'unchanged' | 'flagged'): Promise<void> {
   const world = join(root, name), home = join(world, 'home'), work = join(world, 'work'), daemonDir = join(world, 'daemon')
   for (const path of [home, work, daemonDir]) mkdirSync(path, { recursive: true })
   const env = { ...process.env }
@@ -66,7 +68,7 @@ async function road(name: 'keyless' | 'refused' | 'unchanged'): Promise<void> {
     await flagged.close()
     check('unchanged: mercury --code-mode started in Default opens no window: it exits 2 and says in one line where code mode runs', code === 2 && said.includes(CODE_MODE_FLAG_NEEDS), `exit ${String(code)} · ${JSON.stringify(said.slice(0, 300))} — refuseCodeModeOutsideItsModes in src/boot/main/bootFlags.ts`)
   }
-  const pty = recordPty({ argv: ['node', bundle], cwd: work, env, cols: 120, rows: 40, path: join(world, 'pty.bin') })
+  const pty = recordPty({ argv: name === 'flagged' ? ['node', bundle, '--mode', 'flow', '--code-mode'] : ['node', bundle], cwd: work, env, cols: 120, rows: 40, path: join(world, 'pty.bin') })
   const workers = (): any[] => Object.values(json(join(daemonDir, 'concourse-workers.json'))?.workers ?? {})
   const facts = (sid: string): any => json(join(daemonDir, 'session-facts', `${sid}.json`))
   const raw = (): string => Buffer.concat(pty.records.filter(r => r.direction === 'output').map(r => r.bytes)).toString()
@@ -82,16 +84,49 @@ async function road(name: 'keyless' | 'refused' | 'unchanged'): Promise<void> {
     writeFileSync(join(frames, `${name}-${label}.txt`), read.stdout)
     return read.stdout
   }
+  const transcriptOf = (sid: string): string => [...new Bun.Glob(`**/${sid}.jsonl`).scanSync({ cwd: join(home, 'projects'), absolute: true })].map(text).join('\n')
+  const codeModeRows = (sid: string): unknown[] => transcriptOf(sid).split('\n').filter(Boolean).map(line => JSON.parse(line)).filter(row => row.payload?.kind === 'session-meta' && row.payload?.metaKind === 'code-mode').map(row => row.payload?.fields?.on)
+  const flagged = (record: any): boolean => record.runnerArgv?.includes('--code-mode') === true
+  const seen = new Set<string>()
+  async function cleared(label: string): Promise<any> {
+    pty.send('/clear'); await wait(400); pty.send('\r')
+    assert(await until(() => workers().some(r => !seen.has(r.sessionId) && r.bornBlankAt)), `no fresh chat after ${label}`)
+    const fresh = workers().find(r => !seen.has(r.sessionId) && r.bornBlankAt)
+    seen.add(fresh.sessionId)
+    assert(await until(() => !!facts(fresh.sessionId)?.model), `${label}: the fresh runner's facts never appeared`)
+    await wait(1500)
+    return fresh
+  }
+  async function shell(sid: string, marker: string): Promise<void> {
+    pty.send(`!printf ${marker}`); await wait(400); pty.send('\r')
+    assert(await until(() => transcriptOf(sid).includes(marker), 30_000), `shell turn never persisted: ${frame('shell-failed')}`)
+    await wait(1000)
+  }
   let old: any
   try {
     assert(await until(() => normal(frame('boot-probe')).toLowerCase().includes('new session')), `boot menu missing: ${frame('boot-failed')}`)
     pty.send('\r')
     assert(await until(() => workers().length > 0), 'the old chat was never admitted')
     old = workers().find(r => r.endedAt === undefined)
+    seen.add(old.sessionId)
     assert(await until(() => !!facts(old.sessionId)?.model), 'old runner facts never appeared')
     check(`${name}: old runner is on ${gone}`, facts(old.sessionId)?.model.effective === gone, `effective ${String(facts(old.sessionId)?.model.effective)}; the seeded engine.model in settings.json must reach the runner (session-facts in the daemon dir)`)
     await wait(500)
-    frame('before')
+    const before = frame('before')
+    if (name === 'flagged') {
+      pty.send('/codemode'); await wait(400); pty.send('\r')
+      const flippedOff = await until(() => normal(frame('codemode-flip-probe')).includes(CODE_MODE_OFF), 20_000)
+      await until(() => codeModeRows(old.sessionId).at(-1) === false, 20_000)
+      check('flagged: the chat mercury --mode flow --code-mode opens is started with the flag, in Flow and in code mode: the bare /codemode flips it off', flagged(old) && normal(before).includes('flow on') && flippedOff && !normal(frame('codemode-flip')).includes(CODE_MODE_ON) && codeModeRows(old.sessionId).at(-1) === false, `started with ${JSON.stringify(old.runnerArgv ?? [])} · rows ${JSON.stringify(codeModeRows(old.sessionId))} · ${frame('codemode-flip')} — settleBriefs in src/daemon/runner/boot/settleBriefs.ts takes the flag, runCodeModeCommand in src/commands/codemode/codemode.ts the command`)
+      const second = await cleared('the first /clear')
+      check('flagged: the chat /clear starts from it is in Flow and not in code mode, though the window was started with the flag', !flagged(second) && second.permissionMode === 'flow', `born in ${String(second.permissionMode)} with ${JSON.stringify(second.runnerArgv ?? [])} — ${carryWhere}`)
+      await shell(second.sessionId, 'FLAGGED-SECOND-FIXTURE')
+      const third = await cleared('the second /clear')
+      await shell(third.sessionId, 'FLAGGED-THIRD-FIXTURE')
+      check('flagged: the chat a second /clear starts is not in code mode either: a choice that was turned off stays off', !flagged(third) && !codeModeRows(second.sessionId).includes(true) && !codeModeRows(third.sessionId).includes(true), `born with ${JSON.stringify(third.runnerArgv ?? [])} · rows of the second ${JSON.stringify(codeModeRows(second.sessionId))} · of the third ${JSON.stringify(codeModeRows(third.sessionId))} — ${carryWhere}`)
+      writeFileSync(join(frames, `${name}-raw.ansi`), raw())
+      return
+    }
     if (name === 'unchanged') {
       pty.send('/codemode'); await wait(400); pty.send('\r')
       const told = await until(() => normal(frame('codemode-default-probe')).includes(CODE_MODE_NEEDS), 20_000)
@@ -99,7 +134,7 @@ async function road(name: 'keyless' | 'refused' | 'unchanged'): Promise<void> {
       for (let press = 0; press < 3; press++) { pty.send('\x1b[Z'); await wait(600) }
       pty.send('/codemode'); await wait(400); pty.send('\r')
       const chosen = await until(() => normal(frame('codemode-probe')).includes(CODE_MODE_ON), 20_000)
-      check('unchanged: with the mode changed to Flow by shift+tab, /codemode typed before the first request says code mode is on', chosen, `${frame('codemode')} — runCodeModeCommand in src/commands/codemode/codemode.ts`)
+      check('unchanged: with the mode changed to Flow by shift+tab, /codemode says code mode is on', chosen, `${frame('codemode')} — runCodeModeCommand in src/commands/codemode/codemode.ts`)
     }
     if (name !== 'unchanged') writeFileSync(settings, JSON.stringify(name === 'refused' ? { engine: { model: 'opus55' }, compatProvider: {} } : { compatProvider: {} }))
     await wait(2000)
@@ -107,6 +142,7 @@ async function road(name: 'keyless' | 'refused' | 'unchanged'): Promise<void> {
     pty.send('/clear'); await wait(400); pty.send('\r')
     assert(await until(() => workers().some(r => r.sessionId !== old.sessionId && r.bornBlankAt)), 'no fresh chat after /clear')
     const born = workers().find(r => r.sessionId !== old.sessionId && r.bornBlankAt)
+    seen.add(born.sessionId)
     assert(await until(() => !!facts(born.sessionId)?.model), 'born runner facts never appeared')
     const effective = facts(born.sessionId).model.effective
     check(`${name}: fresh runner model ${effective}`, name === 'unchanged' ? effective === gone : effective !== gone, `the fresh chat after /clear must start on ${name === 'unchanged' ? gone : 'the default model, not ' + gone}; see settleClearModel and the clear-origin receipt in src/daemon/switchboard/sessionReceipts.ts`)
@@ -140,6 +176,12 @@ async function road(name: 'keyless' | 'refused' | 'unchanged'): Promise<void> {
     check(`${name}: no double notice after transcript adoption`, normal(after).split(normal(note)).length - 1 === (name === 'unchanged' ? 0 : 1), `${after} — the notice must not render twice once the transcript is adopted; see settleClearModel in src/daemon/switchboard/sessionReceipts.ts`)
     check(`${name}: never the retired endpoint-variable advice`, !raw().includes('MERCURY_COMPAT_BASE_URL') && !transcript().includes('MERCURY_COMPAT_BASE_URL'), 'the retired variable name MERCURY_COMPAT_BASE_URL appears in the screen output or transcript; remove it from the notice text that produced it')
     await gridToPng(join(frames, `${name}-after-turn.json`), join(frames, `${name}-after-turn.png`))
+    if (name === 'unchanged') {
+      const unused = await cleared('the second /clear')
+      const last = await cleared('the third /clear')
+      await shell(last.sessionId, 'CARRIED-LAST-FIXTURE')
+      check('unchanged: code mode is carried through a chat that was cleared before it was used: both later chats are started with the flag, and the last one records it', flagged(unused) && flagged(last) && codeModeRows(last.sessionId).at(-1) === true, `unused born with ${JSON.stringify(unused.runnerArgv ?? [])} · last born with ${JSON.stringify(last.runnerArgv ?? [])} · rows ${JSON.stringify(codeModeRows(last.sessionId))} — ${carryWhere}`)
+    }
     writeFileSync(join(frames, `${name}-raw.ansi`), raw())
   } catch (error) {
     frame('failed')
@@ -153,7 +195,7 @@ async function road(name: 'keyless' | 'refused' | 'unchanged'): Promise<void> {
   }
 }
 try {
-  for (const name of ['keyless', 'refused', 'unchanged'] as const) {
+  for (const name of ['keyless', 'refused', 'unchanged', 'flagged'] as const) {
     try { await road(name) } catch (error) { check(`${name}: drive completed`, false, String(error)) }
   }
 } finally {

@@ -23,6 +23,10 @@ export function withCodeModeWords(briefAdd: string | undefined): string | undefi
   return briefAdd ? `${CODE_MODE_WORDS}\n\n${briefAdd}` : CODE_MODE_WORDS
 }
 
+export function codeModeInPrompt(prompt: readonly string[]): boolean {
+  return prompt.some(section => section === CODE_MODE_WORDS || section.startsWith(`${CODE_MODE_WORDS}\n\n`))
+}
+
 export function codeModeRunsIn(mode: PermissionMode): boolean {
   return mode === 'flow' || mode === 'sovereign'
 }

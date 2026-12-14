@@ -370,7 +370,7 @@ Each of these sets one flag of the `mercury` command line, and the words beside 
 | `restore_files` | `--restore-files` | Rewind files to a user message |
 | `model` | `--model` | The model for the session |
 | `advise` | `--advise` | Turn on the second model that advises the working model (the advisor) from the run's first turn (at birth) — the headless form of /advise on; the advisor's master switch in Mercury's home folder for this run (the config home) must be on |
-| `code_mode` | `--code-mode` | Start the session in code mode, where work that takes many tool calls is written as one Eval program — the flag form of /codemode; it runs in Flow or Sovereign mode (--mode flow or --sovereign) and is chosen at the start of a session, and a resumed session keeps what it was started with |
+| `code_mode` | `--code-mode` | Starts a session in Code mode to group tool calls in one Eval program. Requires Flow or Sovereign mode (--mode flow or --sovereign). In chat, /codemode turns Code mode on or off between turns. Resuming keeps the last choice. |
 | `effort` | `--effort` | Reasoning effort level (low, medium, high, xhigh, max) |
 | `agent` | `--agent` | The agent to run as |
 | `provider_preview` | `--provider-preview` | Provider beta headers |

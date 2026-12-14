@@ -28,6 +28,7 @@ import {
 } from '../../../../engine/messages/messages.js'
 import { stripThinkingFromIndex, stripThinkingFromOtherModels } from '../../../../engine/messages/apiFilters.js'
 import { pairConversationMessages } from '../../../../engine/messages/wirePairing.js'
+import { codeModeInPrompt } from '../../../../engine/system-prompt/codeMode.js'
 import type { SystemPrompt } from '../../../../engine/system-prompt/systemPromptType.js'
 import { retireOlderScreenshots } from '../../../../integrations/desktop/screenshotRetention.js'
 import { APIConnectionTimeoutError, APIError } from '../../../../engine/request-parts/sdkErrors.js'
@@ -200,7 +201,8 @@ export function wireRequestOf(
   }
 
   const fingerprint = computeFingerprintFromMessages(messages)
-  const prefixKey = conversationRosterKey(rosterOwnerKey, messages, options.model)
+  const rosterKey = conversationRosterKey(rosterOwnerKey, messages, options.model)
+  const prefixKey = codeModeInPrompt(systemPrompt) ? `${rosterKey}|code-mode` : rosterKey
   const turnOwning = isTurnOwningQuerySource(options.querySource)
   const attributionLine = getAttributionHeader(fingerprint)
 

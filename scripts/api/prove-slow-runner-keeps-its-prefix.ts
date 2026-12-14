@@ -84,6 +84,39 @@ async function runnerTurn(prompt: string, turns: ScriptedTurn[], opts: { claim?:
 
 try {
   {
+    section('§ Code mode changes the system prompt between turns, not the history already sent')
+    const switched = builtWorld()
+    const kept = join(switched.home, '.mercury', 'preserved-thinking.json')
+    const last = () => existsSync(kept) ? (JSON.parse(readFileSync(kept, 'utf8')) as { last?: { kind?: string; lawful?: string; detail?: string } }).last : undefined
+    await withFixtureRunner(
+      [
+        { kind: 'text', text: 'Ordinary answer.', thinking: 'before the switch', model: MODEL },
+        { kind: 'text', text: 'Grouped answer.', thinking: 'after switching on', model: MODEL },
+        { kind: 'text', text: 'Ordinary again.', model: MODEL, inputTransformations: [{ type: 'thinking_dropped', reason: 'prefix_binding_mismatch', path: 'messages.1.content.0' }] },
+      ],
+      async (host, api) => {
+        const turn = async (words: string) => {
+          const count = host.rows.filter(row => row.type === 'outcome').length
+          await host.prompt(words)
+          if (!(await untilAsync(() => host.rows.filter(row => row.type === 'outcome').length > count, BOUND_MS, 50))) throw new Error(`No outcome for ${words}`)
+        }
+        await turn('Give one ordinary answer.')
+        await turn('/codemode on')
+        await turn('Group the work.')
+        check('when the provider keeps the earlier thinking, switching on is not a rewrite', last()?.kind !== 'rewrite', JSON.stringify(last()))
+        await turn('/codemode off')
+        await turn('Answer without grouping.')
+        const modes = api.messageRequests().filter(request => !request.path.includes('count_tokens')).map(request => systemText(request).includes('This session is in code mode.'))
+        check('the three requests on one chat went out with Code mode off, on and off', JSON.stringify(modes) === '[false,true,false]', JSON.stringify(modes))
+      },
+      { ...HOSTED, world: switched },
+    )
+    const change = last()
+    check('a reported drop on switching off names the deliberate change, not a Mercury defect',
+      change?.kind === 'lawful' && change.lawful === 'operator-setting' && change.detail === 'Code mode (on → off)', JSON.stringify(change))
+  }
+
+  {
     section('§ A conversation begun by hand, then a wake turn: the billing tag in block 0 says cc_workload=cron, and Mercury reports no rewrite of sent history')
     writeFileSync(
       join(woken.home, '.mercury', '.credentials.json'),

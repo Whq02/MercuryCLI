@@ -170,7 +170,7 @@ export function makeConcourseAdmitHandler(
         ? resumeModelChoiceOf(req.resumeSessionId, req.workspaceDir, deps.dir)
         : undefined
     const retainedModelKey = retained?.modelKey
-    const vacatedCodeMode = req.vacatingSessionId !== undefined ? codeModeChoiceOf(req.vacatingSessionId, req.workspaceDir) : undefined
+    const vacatedCodeMode = req.vacatingSessionId !== undefined ? codeModeChoiceOf(req.vacatingSessionId, req.workspaceDir, deps.dir) : undefined
     if (vacatedCodeMode !== undefined) {
       const carried = (req.runnerArgv ?? []).filter(token => token !== '--code-mode')
       req = { ...req, runnerArgv: vacatedCodeMode ? [...carried, '--code-mode'] : carried }

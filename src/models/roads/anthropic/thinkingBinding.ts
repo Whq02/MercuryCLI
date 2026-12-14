@@ -80,12 +80,14 @@ interface PrefixMark {
 }
 
 interface LiveOperatorSettings {
+  codeMode: boolean
   permissionMode?: string
   responseProfile?: string
 }
 
 const SETTING_LABELS: Record<string, string> = {
   mode: 'the permission mode',
+  code: 'Code mode',
   profile: 'the response profile',
 }
 
@@ -106,7 +108,8 @@ function spellOperatorSettings(live: LiveOperatorSettings | undefined): string {
       profile = undefined
     }
   }
-  return `mode=${live?.permissionMode ?? '?'};profile=${profile ?? '?'}`
+  const code = live === undefined ? '?' : live.codeMode ? 'on' : 'off'
+  return `mode=${live?.permissionMode ?? '?'};profile=${profile ?? '?'};code=${code}`
 }
 
 function describeSettingsMove(previous: string, current: string): string | null {

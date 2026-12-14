@@ -63,7 +63,18 @@ export function resumeModelChoiceOf(sessionId: string, workspaceDir: string, dir
   return retained
 }
 
-export function codeModeChoiceOf(sessionId: string, workspaceDir: string): boolean | undefined {
+export function codeModeChoiceOf(sessionId: string, workspaceDir: string, dir?: string): boolean | undefined {
+  return recordedCodeModeOf(sessionId, workspaceDir) ?? startedInCodeMode(sessionId, dir)
+}
+
+function startedInCodeMode(sessionId: string, dir?: string): boolean | undefined {
+  const born = Object.values(readSessionWorkers(dir))
+    .filter(r => r.sessionId === sessionId)
+    .sort((a, b) => b.spawnedAt - a.spawnedAt)[0]
+  return born === undefined ? undefined : born.runnerArgv?.includes('--code-mode') === true
+}
+
+function recordedCodeModeOf(sessionId: string, workspaceDir: string): boolean | undefined {
   let workspaceId = workspaceDir
   try {
     workspaceId = canonicalWorkspaceId(workspaceDir)

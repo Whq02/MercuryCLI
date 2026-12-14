@@ -4,7 +4,7 @@ const codemode = {
   type: 'local',
   name: 'codemode',
   aliases: ['code-mode'],
-  description: 'Code mode for this session — chosen before its first request: work that takes many tool calls is written as one Eval program',
+  description: 'Code mode for this session — on or off from its next turn: work that takes many tool calls is written as one Eval program',
   argumentHint: '[on|off]',
   supportsNonInteractive: true,
   load: () => import('./codemode.js'),
