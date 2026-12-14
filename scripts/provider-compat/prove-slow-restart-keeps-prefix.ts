@@ -189,7 +189,7 @@ async function prove(row: Row): Promise<void> {
 const ROUTED = { named: 'gemini-2.5-flash', to: 'gemini-3.5-flash-lite', before: Date.parse('2026-11-30T12:00:00Z'), after: Date.parse('2026-12-02T12:00:00Z') }
 const clockAt = (source: string): string => `--import=data:text/javascript,${encodeURIComponent(source)}`
 const fixedClock = (at: number): string => clockAt(`Date.now = () => ${at} + Math.floor(performance.now())`)
-const flaggedClock = (flag: string): string => clockAt(`import { existsSync } from 'node:fs'; let read = -100; let late = false; Date.now = () => { const now = performance.now(); if (now - read > 20) { read = now; late = existsSync(${JSON.stringify(flag)}) } return (late ? ${ROUTED.after} : ${ROUTED.before}) + Math.floor(now) }`)
+const flaggedClock = (flag: string): string => clockAt(`import { existsSync } from 'node:fs'; Date.now = () => (existsSync(${JSON.stringify(flag)}) ? ${ROUTED.after} : ${ROUTED.before}) + Math.floor(performance.now())`)
 const declaredOn = (sent: Sent | undefined): string[] => ((sent?.body.tools as Array<{ functionDeclarations?: Array<{ name: string }> }> | undefined) ?? []).flatMap(block => (block.functionDeclarations ?? []).map(tool => tool.name))
 
 async function moved(way: 'unmoved' | 'replaced' | 'running'): Promise<void> {
