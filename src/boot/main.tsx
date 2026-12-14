@@ -1,7 +1,7 @@
 import { registerSyncExit } from '../platform/processes/syncExit.js'
 import { existsSync, writeFileSync } from 'node:fs'
 import { featureReached } from '../platform/substrate/featureReached.js'
-import { Command as CommanderCommand } from 'commander'
+import type { Command as CommanderCommand } from 'commander'
 import {
   getIsInteractive,
   getSessionId,
@@ -17,7 +17,6 @@ import { applyBootMenuEnv, recordBootAdmissionSnapshot, resolveEffectiveSettings
 import { init } from './entrypoints/init.js'
 import { releaseLauncherAltHoldNow } from '../screen/renderer/launcherAltHold.js'
 import { resolveTerminalExperience } from '../screen/renderer/terminal-session/terminalExperience.js'
-import { binaryName } from '../platform/settings/config.js'
 import { logForDebugging } from '../platform/logs/debugLog.js'
 import { stopCapturingEarlyInput } from './earlyInput.js'
 import { ensurePrivateConfigHome } from '../platform/environment/envUtils.js'
@@ -29,10 +28,9 @@ import { ensureKeychainPrefetchCompleted, startKeychainPrefetch, startWaitNote }
 import { initSinks } from './sinks.js'
 import { inspectSessionArgs as inspectRunArgs, isInstallDryRunArgv, isSessionRunArgv as isRunArgv } from './sessionArgs.js'
 import { takeSettingsFlags } from './settingsFlags.js'
-import { exitForCommanderError, failCli, PRINT_ONLY_VERBS, USAGE_ERROR_CODES, wantsOutcomeEnvelope, type RootOptions } from './main/cli.js'
-import { addRootOptions } from './main/rootOptions.js'
+import { exitForCommanderError, failCli, PRINT_ONLY_VERBS, USAGE_ERROR_CODES, wantsOutcomeEnvelope } from './main/cli.js'
+import { commandLine } from './main/commandLine.js'
 import { registerSubcommands } from '../commands/verbs/subcommands.js'
-import { registerSessionDoors } from './main/sessionDoors.js'
 import { passedOver } from '../platform/errors/passedOver.js'
 import { hostEnv } from '../platform/environment/hostEnv.js'
 import { startTimeout, stopTimeout } from '../platform/async/timers.js'
@@ -141,18 +139,7 @@ function noteMdmLoadFailure(error: unknown, where: 'at boot' | 'in the backgroun
 }
 async function run(): Promise<void> {
   profileCheckpoint('run_function_start')
-  const cliName = binaryName()
-  const program = new CommanderCommand()
-  const sessionOptions = (command: CommanderCommand): RootOptions => {
-    const values: RootOptions = { ...program.opts() }
-    for (const [key, value] of Object.entries(command.opts())) {
-      if (command.getOptionValueSource(key) !== 'default' || !(key in values)) values[key] = value
-    }
-    if (command !== program && program.getOptionValueSource('extension') === 'cli' && command.getOptionValueSource('extension') === 'cli') {
-      values.extension = [...program.opts().extension, ...command.opts().extension]
-    }
-    return values
-  }
+  const { program, runCommand, sessionOptions } = commandLine()
   program.hook('preAction', async (_thisCommand, actionCommand) => {
     if (actionCommand === program || actionCommand.name() === 'run' || PRINT_ONLY_VERBS.has(actionCommand.name()) || isInstallDryRunArgv()) return
     try {
@@ -172,28 +159,8 @@ async function run(): Promise<void> {
       passedOver(error)
     }
   })
-  program
-    .name(cliName)
-    .description(
-      `${cliName} — an interactive session starts by default; run answers a prompt without a terminal UI.`,
-    )
-    .enablePositionalOptions()
-    .configureHelp({ sortSubcommands: true, sortOptions: true })
-    .configureOutput({
-      writeOut: text => {
-        releaseLauncherAltHoldNow()
-        process.stdout.write(text)
-      },
-      writeErr: text => {
-        releaseLauncherAltHoldNow()
-        process.stderr.write(text)
-      },
-    })
-    .exitOverride(exitForCommanderError)
-    .helpOption('-h, --help', 'Show help')
   profileCheckpoint('run_commander_initialized')
 
-  addRootOptions(program)
   profileCheckpoint('run_main_options_built')
 
   program.hook('preAction', async (_thisCommand, actionCommand) => {
@@ -240,7 +207,6 @@ async function run(): Promise<void> {
   })
 
   program.hook('preAction', (_, action) => featureReached('verb', action === program ? 'interactive' : action.parent === program ? action.name() : `${action.parent!.name()} ${action.name()}`))
-  const runCommand = registerSessionDoors(program, sessionOptions)
 
   const parseProgram = () => program.parseAsync(process.argv)
 

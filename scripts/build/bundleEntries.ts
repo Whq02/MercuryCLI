@@ -18,16 +18,20 @@ export const BUNDLE_FILES = {
   verifier: 'verify-artifact.mjs',
 } as const satisfies Record<keyof typeof BUNDLE_ENTRIES, `${string}.mjs`>
 
-export const BUNDLE_SPLIT_POINTS: Readonly<Record<string, readonly string[]>> = {
+export const BUNDLE_SPLIT_POINTS: Readonly<Record<string, readonly string[] | 'all'>> = {
   'src/boot/entrypoints/cli.tsx': [
     '../../platform/shell/parentGuard.js',
     '../../platform/substrate/featureReached.js',
+    './commandHelp.js',
     './preflight.js',
     './startupFailure.js',
     './app.js',
   ],
   'src/boot/entrypoints/preflight.ts': ['./app.js', './daemon.js', './runner.js', './window.js'],
   'src/boot/entrypoints/startupFailure.ts': ['./app.js'],
+  'src/commands/verbs/subcommands.ts': 'all',
+  'src/boot/main/sessionDoors.ts': ['./defaultAction.js'],
+  'src/commands/mcp/addCommand.ts': ['./addAction.js'],
   'src/tools/kit/listedTool.ts': ['./toolCalls.js', './toolChecks.js'],
 }
 

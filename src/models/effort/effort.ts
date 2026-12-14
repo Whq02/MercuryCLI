@@ -1,5 +1,6 @@
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
-import { EFFORT_LEVELS, type EffortLevel } from './effortLadder.js'
+import { EFFORT_LEVELS, isEffortLevel, normalizeEffortLevelString, type EffortLevel } from './effortLadder.js'
+export { isEffortLevel, normalizeEffortLevelString, parseCliEffort } from './effortLadder.js'
 import { nearestSupportedWireEffort, wireEffortForListDefault } from '../facts/pins/gptPins.js'
 import { isGlmModelId } from '../facts/pins/glmPins.js'
 import { isEnterpriseSubscriber, isMaxSubscriber, isProSubscriber, isCrewSubscriber } from '../sign-in/credentials/auth.js'
@@ -28,16 +29,6 @@ const FIRST_PARTY_DEFAULT_LEVEL: EffortLevel = 'high'
 const EXTERNAL_DEFAULT_LABEL = 'default'
 export const NO_EFFORT_CONTROL_LABEL = 'no effort control'
 
-const ALIASES: Record<string, EffortLevel> = {
-  med: 'medium',
-  maximum: 'max',
-  extrahigh: 'xhigh',
-}
-
-export function isEffortLevel(v: string): v is EffortLevel {
-  return EFFORT_LEVELS.some(level => level === v)
-}
-
 export function parseEffortValue(v: unknown): EffortValue | undefined {
   if (v === undefined || v === null || v === '') return undefined
   if (typeof v === 'number' && Number.isInteger(v)) return v
@@ -46,22 +37,6 @@ export function parseEffortValue(v: unknown): EffortValue | undefined {
   if (level !== undefined) return level
   const number = Number.parseInt(text, 10)
   return Number.isNaN(number) ? undefined : number
-}
-
-export function normalizeEffortLevelString(input: string): EffortLevel | undefined {
-  const worded = input.trim().toLowerCase().replace(/[\s_-]+/g, ' ')
-  const collapsed = worded.replace(/\beffort\b/g, '').replace(/\s+/g, '')
-  const level = ALIASES[collapsed] ?? collapsed
-  return isEffortLevel(level) ? level : undefined
-}
-
-export function parseCliEffort(input: string): { level: EffortLevel; refusal?: undefined } | { level: undefined; refusal: string } {
-  const level = normalizeEffortLevelString(input)
-  if (level) return { level }
-  return {
-    level: undefined,
-    refusal: `Unrecognised effort level "${input}". Valid values: ${EFFORT_LEVELS.join(', ')}.`,
-  }
 }
 
 export function toPersistableEffort(v: EffortValue | undefined): EffortLevel | undefined {

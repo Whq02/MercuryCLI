@@ -1,3 +1,4 @@
+import { applyMergedConfigEnv } from '../../platform/environment/settingsEnv.js'
 import { getSessionId, setHeadlessOneShot, setSessionPersistenceDisabled } from '../../boot/process-state/processState.js'
 import { sessionSeatCommandTable } from '../../commands/catalogue/commands.js'
 import { mercuryLspEnabled } from '../../integrations/lsp/mercuryLsp.js'
@@ -42,7 +43,7 @@ import { onChangeAppState } from '../../screen/app-state/onChangeAppState.js'
 import type { AppState } from '../../screen/app-state/AppStateStore.js'
 import type { ScopedMcpServerConfig } from '../../integrations/mcp-shapes/mcpServerRecords.js'
 import type { Store } from '../../platform/primitives/store.js'
-import { applyMergedConfigEnv, typedString, writeErr, type RootOptions } from '../../boot/main/cli.js'
+import { typedString, writeErr, type RootOptions } from '../../boot/main/cli.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { withDeadline } from '../../platform/async/deadline.js'
 

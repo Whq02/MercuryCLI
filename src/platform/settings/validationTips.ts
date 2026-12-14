@@ -1,4 +1,4 @@
-import { PERMISSION_MODES } from '../../permissions/rules/permissionMode.js'
+import { PERMISSION_MODES } from '../../permissions/rules/permissions.js'
 
 type ValidationTip = {
   suggestion?: string

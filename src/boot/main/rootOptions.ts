@@ -1,9 +1,9 @@
 import { Command as CommanderCommand, InvalidArgumentError, Option } from 'commander'
 import { releaseLauncherAltHoldNow } from '../../screen/renderer/launcherAltHold.js'
-import { binaryName } from '../../platform/settings/config.js'
+import { binaryName } from '../../platform/product/product.js'
 import { timeSpanMsOf } from '../../platform/async/deadline.js'
-import { EFFORT_LEVELS, parseCliEffort } from '../../models/effort/effort.js'
-import { PERMISSION_MODES } from '../../permissions/rules/permissionMode.js'
+import { EFFORT_LEVELS, parseCliEffort } from '../../models/effort/effortLadder.js'
+import { PERMISSION_MODES } from '../../permissions/rules/permissions.js'
 import { MODE_GLOSS } from '../../platform/settings/validationTips.js'
 import { exitWithVersionLine, failCli } from './cli.js'
 

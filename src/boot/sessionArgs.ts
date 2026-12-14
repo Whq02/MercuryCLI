@@ -100,3 +100,5 @@ export function isInstallDryRunArgv(argv: readonly string[] = process.argv): boo
   const args = argv.slice(2)
   return inspectSessionArgs(args).command === 'install' && readSessionOption(args, '--dry-run').present
 }
+
+export const OWN_DOOR_VERBS = new Set(['acp', 'cloud', 'daemon', 'host'])

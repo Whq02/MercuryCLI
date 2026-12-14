@@ -10,7 +10,7 @@ import type { SplashLeft } from '../../platform/substrate/directSplash.js'
 
 const STARTS_NOTHING = new Set(['auth', 'cloud', 'health', 'help', 'host', 'install', 'models', 'roster', 'sessions', 'trust', 'usage', 'version'])
 const OUTLIVES_ITS_CALLER = new Set(['update', 'upgrade'])
-const OWN_DOOR_VERBS = new Set(['acp', 'cloud', 'daemon', 'host'])
+
 
 function sessionJobEntry(): Promise<typeof import('./sessionJobHold.js')> {
   const self = fileURLToPath(import.meta.url)
@@ -34,7 +34,7 @@ async function armCompileCache(home: string): Promise<void> {
 export async function preflight(): Promise<void> {
   let args = process.argv.slice(2)
   if (process.platform === 'win32' && args[0] === '--hold-session-job') return (await sessionJobEntry()).keepSessionJob(args[1])
-  const { inspectSessionArgs, isInstallDryRunArgv, processDoorFlag, startsASession } = await import('../sessionArgs.js')
+  const { inspectSessionArgs, isInstallDryRunArgv, processDoorFlag, startsASession, OWN_DOOR_VERBS } = await import('../sessionArgs.js')
   const invocation = inspectSessionArgs(args)
   const { deleteFlagEnv, flagEnv } = await import('../../platform/substrate/flagRegistry.js')
   const waitedBy = flagEnv('MERCURY_WAITED_BY')

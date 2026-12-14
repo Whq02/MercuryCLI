@@ -26,9 +26,7 @@ export function getCustomApiKeyStatus(
   return 'new'
 }
 
-export function binaryName(): string {
-  return 'mercury'
-}
+export { binaryName } from '../product/product.js'
 
 export function isCopyOnSelectEnabled(): boolean {
   return getGlobalConfig().copyOnSelect ?? true

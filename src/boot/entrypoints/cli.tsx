@@ -50,6 +50,10 @@ async function main(): Promise<void> {
     if (code !== 0) process.exitCode = code
     return
   }
+  if (args.length <= 2 && (args.at(-1) === '--help' || args.at(-1) === '-h')) {
+    const { showCommandHelp } = await import('./commandHelp.js')
+    if (await showCommandHelp(args)) return
+  }
   const { preflight } = await import('./preflight.js')
   return preflight()
 }

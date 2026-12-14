@@ -86,3 +86,9 @@ export function configEnvironmentIsApplied(): boolean {
   const env = subprocessEnv()
   return Object.entries(settingsEnvironmentValues()).every(([key, value]) => env[key] === String(value))
 }
+
+export function applyMergedConfigEnv(): void {
+  for (const [key, value] of Object.entries(settingsEnvironmentValues())) {
+    hostEnv()[key] = String(value)
+  }
+}

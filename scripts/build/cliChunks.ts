@@ -36,8 +36,13 @@ export function inFileLazyImports(root: string, src: string): { rewriter: import
     const parser = parsers[loader]
     const before = parser.scanImports(text)
     const dynamic = tally(before, 'dynamic-import')
-    const split = new Set(splitPoints[file] ?? [])
-    for (const spec of split) if (dynamic.has(spec)) met.add(`${file} → ${spec}`)
+    const policy = splitPoints[file]
+    const split = new Set(policy === 'all' ? dynamic.keys() : policy ?? [])
+    if (policy === 'all') {
+      if (dynamic.size > 0) met.add(file)
+    } else {
+      for (const spec of split) if (dynamic.has(spec)) met.add(`${file} → ${spec}`)
+    }
     const leaving = leavingRoleFiles[file] ?? {}
     const wrote = new Map<string, number>()
     const crossed = new Map<string, number>()
@@ -96,7 +101,7 @@ export function inFileLazyImports(root: string, src: string): { rewriter: import
       },
     },
     roleSources,
-    unmetSplitPoints: () => Object.entries(splitPoints).flatMap(([file, specs]) => specs.map(spec => `${file} → ${spec}`)).filter(point => !met.has(point)),
+    unmetSplitPoints: () => Object.entries(splitPoints).flatMap(([file, specs]) => specs === 'all' ? [file] : specs.map(spec => `${file} → ${spec}`)).filter(point => !met.has(point)),
   }
 }
 

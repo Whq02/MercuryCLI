@@ -1,3 +1,4 @@
+import { applyMergedConfigEnv } from '../../platform/environment/settingsEnv.js'
 import { getIsInteractive, setEngineModelOverride } from '../process-state/processState.js'
 import { getCommands } from '../../commands/catalogue/commands.js'
 import { getSystemContext, getUserContext } from '../../engine/requestContext.js'
@@ -13,7 +14,7 @@ import { getDefaultEngineModelSetting, getEngineModel } from '../../models/catal
 import { profileCheckpoint } from '../startupProfiler.js'
 import { checkHasTrustDialogAccepted } from '../../platform/settings/config.js'
 import { sessionSetup } from '../sessionSetup.js'
-import { applyMergedConfigEnv, failCli, typedString, writeErr, type RootOptions } from './cli.js'
+import { failCli, typedString, writeErr, type RootOptions } from './cli.js'
 import { readBriefFile, refuseCodeModeOutsideItsModes, readRunFormats, refuseMissingTmux, refuseModeAndBriefClashes, refuseResumeClashes, refuseSchemaFlag, refuseSessionIdClash, refuseTerminalMismatch } from './bootFlags.js'
 import { agentsWithCliDefs, mainThreadAgentOf, resolvePermissions, thinkingConfigOf } from './sessionChoices.js'
 import { noStdinChunks, readStdinChunks, readStdinWithPeek, refuseEmptyRunPrompt, refuseSwallowedPrompt } from './runPrompt.js'

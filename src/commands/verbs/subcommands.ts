@@ -1,12 +1,26 @@
 import { Command as CommanderCommand, InvalidArgumentError, Option } from 'commander'
-import { binaryName } from '../../platform/settings/config.js'
-import { logError } from '../../platform/logs/errorLog.js'
-import { gracefulShutdown } from '../../platform/processes/gracefulShutdown.js'
-import { update as updateCli } from './update.js'
+import { binaryName } from '../../platform/product/product.js'
 import { exitWithVersionLine, failCli, typedString, writeErr } from '../../boot/main/cli.js'
-import { registerTuneDoor } from './tuneDoor.js'
-import { healthAction, showAction } from './verbActions.js'
 import type { RootOptions } from '../../boot/main/cli.js'
+
+async function gracefulShutdown(code: number) {
+  const { gracefulShutdown: finish } = await import('../../platform/processes/gracefulShutdown.js')
+  return finish(code)
+}
+
+const TUNE_DOOR_HELP = 'Train your own model on your own sessions'
+
+function registerTuneDoor(program: import('commander').Command, finish: (code: number) => Promise<unknown>): void {
+  program.command('tune [args...]').description(TUNE_DOOR_HELP)
+    .option('--repository <git-url>', 'Install Tune from this repository')
+    .option('--update', 'Update the installed Tune extension')
+    .allowUnknownOption(true).passThroughOptions()
+    .action(async (args: string[], options: { repository?: string; update?: boolean }) => {
+      const { tuneDoor } = await import('./tuneDoor.js')
+      try { await finish(await tuneDoor([...(options.repository ? ['--repository', options.repository] : []), ...(options.update ? ['--update'] : []), ...args])) }
+      catch (error) { process.stderr.write((error instanceof Error ? error.message : String(error)) + '\n'); await finish(1) }
+    })
+}
 
 export async function registerSubcommands(program: CommanderCommand): Promise<void> {
   const cliName = binaryName()
@@ -41,6 +55,7 @@ async function registerMcpAddVerb(mcp: CommanderCommand): Promise<void> {
     const { registerMcpAddCommand } = await import('../mcp/addCommand.js')
     registerMcpAddCommand(mcp)
   } catch (error) {
+    const { logError } = await import('../../platform/logs/errorLog.js')
     logError(error)
   }
 }
@@ -416,6 +431,7 @@ function registerHelpVerbs(program: CommanderCommand, cliName: string): void {
         await gracefulShutdown(await runHealthProcessesCli({ endStale: options.endStale === true }))
         return
       }
+      const { healthAction } = await import('./verbActions.js')
       await healthAction({
         json: Boolean(options.json),
         deep: Boolean(options.deep),
@@ -459,6 +475,7 @@ function registerToolVerbs(program: CommanderCommand, cliName: string): void {
     .option('--protocol <p>', 'Force a display protocol: iterm, kitty, sixel or cells')
     .option('--cols <n>', 'Width limit in terminal columns (default 76) — exact when the picture is drawn as coloured text (the cells protocol)', Number)
     .action(async (image: string, options: { protocol?: string; cols?: number }) => {
+      const { showAction } = await import('./verbActions.js')
       await showAction(image, options)
     })
 
@@ -481,7 +498,8 @@ function registerToolVerbs(program: CommanderCommand, cliName: string): void {
     .option('--yes', "Inside an install made by Homebrew or npm, run that package manager's own upgrade without asking first")
     .option('--json', 'JSON output')
     .action(async options => {
-      await updateCli(options)
+      const { update } = await import('./update.js')
+      await update(options)
     })
 
   program

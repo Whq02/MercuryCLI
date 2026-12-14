@@ -2,19 +2,11 @@ import { writeSync } from 'node:fs'
 import { MERCURY_VERSION } from '../../platform/product/product.js'
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { releaseLauncherAltHoldNow } from '../../screen/renderer/launcherAltHold.js'
-import { binaryName } from '../../platform/settings/config.js'
-import { settingsEnvironmentValues } from '../../platform/environment/settingsEnv.js'
+import { binaryName } from '../../platform/product/product.js'
 import chalk from 'chalk'
 import { formatPrintsOutcomeRow, refusedOutcomeLine } from '../../daemon/runner/refusalEnvelope.js'
 import { inspectSessionArgs as inspectRunArgs } from '../sessionArgs.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
-import { hostEnv } from '../../platform/environment/hostEnv.js'
-
-export function applyMergedConfigEnv(): void {
-  for (const [key, value] of Object.entries(settingsEnvironmentValues())) {
-    hostEnv()[key] = String(value)
-  }
-}
 
 export function typedString(value: unknown): string | undefined {
   return typeof value === 'string' ? value : undefined

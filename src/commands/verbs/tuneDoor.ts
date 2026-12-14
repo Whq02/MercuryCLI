@@ -8,7 +8,6 @@ import { subprocessEnv } from '../../platform/processes/subprocessEnv.js'
 import { publishAtomicSync } from '../../platform/substrate/fileStore.js'
 import { acquirePidLockWithRetry } from '../../platform/substrate/pidLock.js'
 
-const TUNE_DOOR_HELP = 'Train your own model on your own sessions'
 const pointerSchema = z.strictObject({ root: z.string(), repository: z.string() })
 interface TuneDoorDeps { home?: string; execute?: typeof execute }
 function execute(command: string, args: string[], cwd: string, inherit: boolean): Promise<number> {
@@ -27,7 +26,7 @@ function repositoryUrl(value: string): string {
   if (!['https:', 'ssh:'].includes(url.protocol) || url.password || url.search || url.hash || url.protocol === 'https:' && url.username) throw new Error('Use an HTTPS or SSH repository URL without credentials')
   return value
 }
-async function tuneDoor(args: string[], deps: TuneDoorDeps = {}): Promise<number> {
+export async function tuneDoor(args: string[], deps: TuneDoorDeps = {}): Promise<number> {
   const home = deps.home ?? join(getMercuryHome(), 'extensions', 'programs', 'mercury-tune')
   const run = deps.execute ?? execute
   let repository: string | undefined, update = false
@@ -69,14 +68,4 @@ async function tuneDoor(args: string[], deps: TuneDoorDeps = {}): Promise<number
     }
   } finally { await release() }
   return run(process.execPath, [join(current!.root, 'bin', 'mercury-tune.mjs'), ...forwarded], process.cwd(), true)
-}
-export function registerTuneDoor(program: import('commander').Command, finish: (code: number) => Promise<unknown>): void {
-  program.command('tune [args...]').description(TUNE_DOOR_HELP)
-    .option('--repository <git-url>', 'Install Tune from this repository')
-    .option('--update', 'Update the installed Tune extension')
-    .allowUnknownOption(true).passThroughOptions()
-    .action(async (args: string[], options: { repository?: string; update?: boolean }) => {
-      try { await finish(await tuneDoor([...(options.repository ? ['--repository', options.repository] : []), ...(options.update ? ['--update'] : []), ...args])) }
-      catch (error) { process.stderr.write((error instanceof Error ? error.message : String(error)) + '\n'); await finish(1) }
-    })
 }
