@@ -14,7 +14,7 @@ import {
 } from '../consentBodyBudget.js';
 import { fileLanguageKind } from '../../../platform/native/color-diff/index.js';
 import type { ChangeSetPlan } from '../../../tools/engines/change-transaction/changeSetContracts.js';
-import { planChangeSet, formatChangeSetRefusal } from '../../../tools/engines/change-transaction/changeSetPlan.js';
+import { planChangeSetForDisplay, formatChangeSetRefusal } from '../../../tools/engines/change-transaction/changeSetPlan.js';
 import { getChangeSetPlan } from '../../../tools/engines/change-transaction/changeSetStore.js';
 import { ownerFromToolUseContext } from '../../../engine/run-owner/resolveOwner.js';
 import type { OwnerKey } from '../../../engine/run-owner/ownerKey.js';
@@ -43,7 +43,7 @@ interface PreviewData {
 
 function computePreview(input: ChangeSetInput, owner: OwnerKey): PreviewData {
   if (input.changes !== undefined && input.changes.length > 0) {
-    const planned = planChangeSet(input.changes, {
+    const planned = planChangeSetForDisplay(input.changes, {
       ownerKey: owner,
       exactEdit: (target, edit) =>
         matchExactEdit(target.content, edit, undefined, firstLine => fileLanguageKind(target.canonicalPath, firstLine) === 'prose'),

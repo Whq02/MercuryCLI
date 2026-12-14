@@ -310,6 +310,7 @@ export function lowerAnchorPatch(parse: AnchorPatchParse, owner: OwnerKey): Lowe
     members.push({
       file_path: group.absPath,
       expected_anchor: prep.memberAnchor,
+      ...(prep.recovered ? { relocated: true } : {}),
       hunks: memberHunks,
       ...(fileOp !== undefined ? { op: fileOp } : {}),
       ...(newPath !== undefined ? { new_path: newPath } : {}),

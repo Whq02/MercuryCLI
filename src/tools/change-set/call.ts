@@ -55,7 +55,7 @@ import {
   discoverSkillDirsForPaths,
 } from '../../integrations/skills/loadSkillsDir.js'
 import { linesOfHunks, matchExactEdit } from '../edit/call/exactMatch.js'
-import { noMatchWordsOf, readKnowledgeRefusal } from '../edit/call/readKnowledge.js'
+import { linesOfMatches, noMatchWordsOf, readKnowledgeRefusal } from '../edit/call/readKnowledge.js'
 import { syncServersAfterWrite } from '../lsp/mercuryOps.js'
 import { getCwd } from '../../platform/files/cwd.js'
 import { isEnvTruthy } from '../../platform/environment/envUtils.js'
@@ -167,10 +167,11 @@ function planContext(
       )
     },
     readEvidence: target => {
-      const touched = target.touched !== undefined ? target.touched : linesOfHunks(target.hunks)
+      const lines = target.matched?.flatMap(edit => linesOfMatches(target.content, edit.actual, edit.replaceAll) ?? [])
+      const touched = lines === undefined ? linesOfHunks(target.hunks) : lines.length === 0 ? null : lines
       let refused: string | null = null
       for (const path of new Set([target.canonicalPath, expandPath(target.requestedPath)])) {
-        const verdict = readKnowledgeRefusal(context, path, target.requestedPath, target.content, target.expectedAnchor, touched, target.touched === undefined ? true : 'current')
+        const verdict = readKnowledgeRefusal(context, path, target.requestedPath, target.content, target.expectedAnchor, touched, lines === undefined ? true : 'current')
         if (verdict === null) return { ok: true as const }
         refused ??= verdict
       }
@@ -305,7 +306,9 @@ function staleRefusalText(plan: ChangeSetPlan, stalePaths: string[]): string {
       lines.push(`  ${p}: destination no longer free — if it already exists, read it and send an edit instead`)
       continue
     }
-    lines.push(`  ${displayPath(p)}: changed since the plan — re-read ${p} (full file) to refresh the anchor`)
+    lines.push(plan.targets.some(t => t.canonicalPath === p && t.expectedAnchor === null)
+      ? `  ${displayPath(p)}: changed since the plan — read the lines its edits touch again`
+      : `  ${displayPath(p)}: changed since the plan — re-read ${p} (full file) to refresh the anchor`)
   }
   lines.push('Re-read the drifted files, then re-plan with op:"preview" (plans are immutable).')
   return lines.join('\n')
@@ -537,6 +540,7 @@ async function runApply(
       },
     ]
   })
+  const startedFrom = new Map(changedTargets.map(t => [t.canonicalPath, t.fileOp === 'create' ? null : fileGeneration(t.canonicalPath)]))
   const outcome = await runTextChangeSetCommit({
     ownerKey: owner,
     source: 'changeset',
@@ -567,7 +571,7 @@ async function runApply(
     }
     context.readFileState.set(landedPath, {
       content: t.plannedContent,
-      ...(t.expectedAnchor?.startsWith('ra:') && t.plannedContent !== '' && { isPartialView: true }),
+      ...(!t.landedAnchor?.startsWith('fa:') && t.plannedContent !== '' && { isPartialView: true }),
       timestamp: getFileModificationTime(landedPath),
       offset: undefined,
       limit: undefined,
@@ -579,22 +583,21 @@ async function runApply(
     }
     const problem = await checkIntroducedParseError(landedPath, before, t.plannedContent).catch(passedOver)
     if (problem) parseErrors.push(`${displayPath(landedPath)}: ${problem}`)
-    const anchor = mintFileAnchor(t.plannedContent)
-    freshAnchors.push({ path: landedPath, anchor })
-    rememberAnchoredSnapshot(owner, anchor, t.plannedContent, landedPath)
+    if (t.landedAnchor !== null) freshAnchors.push({ path: landedPath, anchor: t.landedAnchor })
+    rememberAnchoredSnapshot(owner, mintFileAnchor(t.plannedContent), t.plannedContent, landedPath)
     const generation = fileGeneration(landedPath)
     if (generation !== null) {
       if (t.fileOp === 'create') {
         recordWholeFileSeen(owner, landedPath, generation, t.plannedContent)
         continue
       }
-      if (t.fileOp === 'move') moveSeenLines(owner, t.canonicalPath, landedPath, generation)
-      shiftSeenLinesAfterApply(owner, landedPath, generation, t.hunkSpans, span =>
+      shiftSeenLinesAfterApply(owner, t.canonicalPath, startedFrom.get(t.canonicalPath) ?? null, generation, t.hunkSpans, span =>
         span.replace === ''
           ? 0
           : (span.replace.endsWith('\n') ? span.replace.slice(0, -1) : span.replace).split('\n')
               .length,
       )
+      if (t.fileOp === 'move') moveSeenLines(owner, t.canonicalPath, landedPath, generation)
     }
   }
   const publishedRegisters: string[] = []

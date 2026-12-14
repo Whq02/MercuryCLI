@@ -52,13 +52,16 @@ export type ExactEditOutcome =
   | { ok: true; actual: string; replacement: string }
   | { ok: false; message: string }
 
+export type MatchedEdit = { actual: string; replaceAll: boolean }
+
 export type ChangeSetMemberInput =
   | { op: 'create'; file_path: string; content: string }
   | ExistingMember
 
 interface ExistingMember {
   file_path: string
-  expected_anchor: string
+  expected_anchor?: string
+  relocated?: boolean
   hunks?: EditHunkInput[]
   edits?: ChangeSetMemberEdit[]
   op?: 'edit' | 'delete' | 'move'
@@ -71,6 +74,7 @@ export interface ChangeSetTargetPlan {
   canonicalPath: string
   expectedAnchor: string | null
   observedAnchor: string | null
+  landedAnchor: string | null
   originalDigest: string
   plannedDigest: string
   originalByteLength: number

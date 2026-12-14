@@ -424,13 +424,14 @@ export function checkSeenLines(
 export function shiftSeenLinesAfterApply(
   owner: OwnerKey,
   path: string,
+  fromGeneration: string | null,
   newGeneration: string,
   spans: readonly HunkSpan[],
   replacementLineCount: (span: HunkSpan) => number,
 ): void {
   const files = ledgerFor(owner)
   const entry = files.get(path)
-  const oldRanges = entry?.ranges ?? []
+  const oldRanges = entry !== undefined && entry.generation === fromGeneration ? entry.ranges : []
   const events = [...spans].sort((a, b) => a.start - b.start)
   const newRanges: SeenRange[] = []
 

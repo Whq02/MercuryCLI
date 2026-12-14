@@ -541,4 +541,4 @@ export const ANCHOR_PATCH_TEACHING = `Patch dialect (the compact alternative to 
   move-to <path>             rename this file (after its line edits)
   delete-file                delete this file (sole op in its section)
 Body rows: "| " + the final content, one row per line ("|" alone = a blank line). Never emit unified-diff (+/-/@@) rows.
-All line numbers address the anchored snapshot you read — never the output of earlier ops in the same patch. On success the result returns a fresh anchor per touched file so the next patch can chain WITHOUT re-reading.`
+All line numbers address the anchored snapshot you read — never the output of earlier ops in the same patch. On success the result returns a fresh anchor of the same reach per touched file (the whole file for fa:, the range for ra:) so the next patch can chain WITHOUT re-reading; a section whose stale anchor had to be relocated returns none.`

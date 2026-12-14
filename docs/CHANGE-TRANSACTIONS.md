@@ -76,7 +76,9 @@ patch is preflighted and committed through the same planner and journaled
 commit walk as the JSON form. Sections for the same file must name the same
 snapshot. Only text hunks with explicit line numbers can move to follow a
 change, and only if the context is unique in both snapshots. A successful
-patch returns fresh anchors for the files it changed.
+patch returns a fresh anchor of the same reach for each file it changed: the
+whole file's for `fa:`, the range's for `ra:`, and none for a section whose
+stale anchor had to be relocated.
 
 ## The lines an edit carries
 
@@ -200,7 +202,7 @@ reviews, and applies a text change across new and existing files:
 |---|---|
 | `preview` + `changes` | plan only: an immutable, content-addressed plan that writes nothing (the review path) |
 | `apply` + `changes` | the fast path: plan, one aggregate decision, apply |
-| `apply` + `plan_id` | apply a previewed plan; a stale plan refuses and names the Read that refreshes each anchor |
+| `apply` + `plan_id` | apply a previewed plan; a stale plan refuses and names the Read each drifted file needs |
 | `status` / `discard` + `plan_id` | inspect or retire a plan |
 
 To add a file, use `{ "op": "create", "file_path": "lib/math.ts", "content": "export const n = 1\n" }`.
@@ -209,10 +211,27 @@ identical. There is no anchor or overwrite option. The review shows each
 new file's path and size before the diff. A rollback removes the files and
 any still-empty parent folders the set made.
 
-An edit names an existing text file, its required `expected_anchor`, and
-either its hunks (the live Edit hunk vocabulary) or its edits (`old_string`,
-`new_string`, `replace_all`, matched by Edit's own exact-string lane against
-the same snapshot, each `old_string` occurring once unless `replace_all`);
+An edit names an existing text file and either its hunks (the live Edit hunk
+vocabulary, with the required `expected_anchor` of the snapshot they
+address) or its edits (`old_string`, `new_string`, `replace_all`, matched by
+Edit's own exact-string lane, each `old_string` occurring once unless
+`replace_all`). A member that carries edits may leave `expected_anchor` out.
+It then lands only when every line its edits touch is current read coverage
+by the check Edit runs: a Read, a search's match line or an earlier edit's
+result, at the file's current generation. Any other line refuses the whole
+set in Edit's own words for that file and nothing is written. Afterwards the
+lines such a member wrote count as read beside the lines read before it; the
+rest of the file does not.
+The answer names an anchor only for what a member showed it had read: the
+file's new `fa:` anchor for a new file and for a member that carried an
+`fa:` anchor that still matched the file; for a member whose `ra:` anchor
+still matched it, that range as it now stands when every change lay inside
+it; none for any other member. A member whose stale anchor had to be
+relocated is answered with none and keeps only the lines it wrote as read,
+because the file changed under it. So a range never becomes the whole file,
+and hunks, a move or a deletion that follow need an anchor that covers them.
+An old string that ends in a line break touches the line after it, as in
+Edit.
 `op: "delete"` removes the file and `op: "move"` renames it to `new_path`.
 Both operations require a whole-file `fa:` anchor. A move can include edits
 but needs a free destination distinct from the other members. Binary and

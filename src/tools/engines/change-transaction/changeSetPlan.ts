@@ -21,28 +21,27 @@ import {
   type ChangeSetTargetBytes,
   type ChangeSetTargetPlan,
   type ExactEditOutcome,
+  type MatchedEdit,
 } from './changeSetContracts.js'
 import { buildDiffHunks } from './diffBudget.js'
 import { applyHunks, countLines, hunkEndingChanges, planHunks, type EditHunkInput, type HunkSpan } from './hunks.js'
-import { checkAnchor, mintFileAnchor, normalizeForAnchor } from './snapshotAnchor.js'
+import { checkAnchor, mintFileAnchor, mintRangeAnchor, normalizeForAnchor, parseAnchor } from './snapshotAnchor.js'
 import { relocateStaleHunksFromRing } from './stalePatchRecovery.js'
-
-type LineRange = { start: number; end: number }
 
 interface ChangeSetPlanContext {
   ownerKey: string
   hunkRead?: (requested: string, canonical: string) => FileState | undefined
   exactEdit: (
-    target: { canonicalPath: string; requestedPath: string; expectedAnchor: string; content: string },
+    target: { canonicalPath: string; requestedPath: string; expectedAnchor: string | undefined; content: string },
     edit: ChangeSetMemberEdit,
   ) => ExactEditOutcome
-  readEvidence?: (target: {
+  readEvidence: (target: {
     canonicalPath: string
     requestedPath: string
-    expectedAnchor: string
+    expectedAnchor: string | undefined
     content: string
     hunks: readonly EditHunkInput[]
-    touched?: LineRange[] | null
+    matched?: readonly MatchedEdit[]
   }) => { ok: true } | { ok: false; message: string }
   scopeCheck?: (canonicalPath: string) => string | null
   lastRead?: (canonicalPath: string, requestedPath: string) => string | null
@@ -143,8 +142,9 @@ function placeEdits(
   body: string,
   edits: readonly ChangeSetMemberEdit[],
   match: (edit: ChangeSetMemberEdit) => ExactEditOutcome,
-): { placements: EditPlacement[]; failures: string[] } {
+): { placements: EditPlacement[]; matched: MatchedEdit[]; failures: string[] } {
   const placements: EditPlacement[] = []
+  const matched: MatchedEdit[] = []
   const failures: string[] = []
   edits.forEach((edit, i) => {
     const outcome = match(edit)
@@ -152,6 +152,7 @@ function placeEdits(
       failures.push(`edit ${i + 1}: ${outcome.message}`)
       return
     }
+    matched.push({ actual: outcome.actual, replaceAll: edit.replace_all === true })
     for (const { at, end } of exactEditHits(body, outcome.actual, edit.replace_all)) {
       placements.push({ edit: i + 1, at, end, replacement: outcome.replacement })
     }
@@ -173,7 +174,7 @@ function placeEdits(
     }
     if (cur.end > reach.end) reach = cur
   }
-  return { placements, failures }
+  return { placements, matched, failures }
 }
 
 function splicePlacements(body: string, placements: readonly EditPlacement[]): string {
@@ -213,12 +214,24 @@ function spansOfPlacements(body: string, placements: readonly EditPlacement[]): 
         endLine += 1
         continue
       }
-      spans.push({ index: spans.length + 1, start: startLine, end: endLine, replace: text.endsWith('\n') ? text.slice(0, -1) : text })
+      spans.push({ index: spans.length + 1, start: startLine, end: endLine, replace: text })
       break
     }
     i = j
   }
   return spans
+}
+
+function landedAnchorOf(given: string | undefined, spans: readonly HunkSpan[], plannedContent: string): string | null {
+  const shown = given === undefined ? null : parseAnchor(given)
+  if (shown === null) return null
+  if (shown.kind === 'full') return mintFileAnchor(plannedContent)
+  const last = shown.startLine + shown.lineCount - 1
+  if (spans.some(span => span.start < shown.startLine || span.end > last)) return null
+  const count = hunkEndingChanges(spans).reduce((lines, change) => lines + change.added - change.removed, shown.lineCount)
+  if (count < 1) return null
+  const rows = normalizeForAnchor(plannedContent).split('\n').slice(shown.startLine - 1, shown.startLine - 1 + count)
+  return mintRangeAnchor(rows.join('\n'), shown.startLine, count)
 }
 
 interface Resolved {
@@ -248,7 +261,7 @@ function memberBoundsRefusal(members: ChangeSetMemberInput[]): ChangeSetRefusal 
       continue
     }
     const op = m.op ?? 'edit'
-    if ((op === 'move' || op === 'delete') && !m.expected_anchor.startsWith('fa:')) {
+    if ((op === 'move' || op === 'delete') && !m.expected_anchor?.startsWith('fa:')) {
       return refusal('schema', `${m.file_path}: ${op} needs a full-file anchor (fa:…)`, 'Read the whole file and pass its fa:… anchor.')
     }
     const hunks = m.hunks ?? []
@@ -256,6 +269,9 @@ function memberBoundsRefusal(members: ChangeSetMemberInput[]): ChangeSetRefusal 
     const carried = hunks.length > 0 ? 'hunks' : 'edits'
     if (hunks.length > 0 && edits.length > 0) {
       return refusal('schema', `${m.file_path}: hunks and edits are mutually exclusive — use one edit mode per member`, 'Keep the hunks or the edits, not both.')
+    }
+    if (hunks.length > 0 && m.expected_anchor === undefined) {
+      return refusal('schema', `${m.file_path}: hunks address the lines of a read snapshot and need its expected_anchor — only exact-string edits go without one`, 'Pass the anchor a Read of those lines returned, or send the change as edits.')
     }
     if (op === 'delete' && (hunks.length > 0 || edits.length > 0)) {
       return refusal('schema', `${m.file_path}: a delete member carries ${carried} — deleting a file discards its edits`, `Drop the ${carried} or split the edit into its own member.`)
@@ -484,7 +500,7 @@ export function planChangeSet(
       const originalBytes = Buffer.alloc(0)
       const target: ChangeSetTargetPlan = {
         requestedPath: member.file_path, canonicalPath: canonical, fileOp: 'create', changed: true,
-        expectedAnchor: null, observedAnchor: null, originalDigest: sha256Hex(originalBytes), plannedDigest: sha256Hex(plannedBytes),
+        expectedAnchor: null, observedAnchor: null, landedAnchor: mintFileAnchor(member.content), originalDigest: sha256Hex(originalBytes), plannedDigest: sha256Hex(plannedBytes),
         originalByteLength: 0, plannedByteLength: plannedBytes.length, mode: 0o666 & ~process.umask(),
         encoding: 'utf8', lineEndings: detectLineEndingsForString(member.content), finalNewline: member.content.endsWith('\n'),
         hunkSpans: [], plannedContent: member.content, diff: { hunks: [], omittedHunks: 0, added: 0, removed: 0 },
@@ -545,50 +561,44 @@ export function planChangeSet(
             ctx.exactEdit({ canonicalPath: canonical, requestedPath: member.file_path, expectedAnchor: member.expected_anchor, content: body }, edit),
           )
         : null
-    let touched: LineRange[] | null | undefined
-    if (placed !== null) {
-      const starts = lineStartsOf(body)
-      touched = placed.placements.length === 0 ? null : placed.placements.map(p => ({ start: lineAtOffset(starts, p.at), end: lineAtOffset(starts, p.end - 1) }))
+    const ev = ctx.readEvidence({
+      canonicalPath: canonical,
+      requestedPath: member.file_path,
+      expectedAnchor: member.expected_anchor,
+      content,
+      hunks: memberHunks,
+      ...(placed !== null ? { matched: placed.matched } : {}),
+    })
+    if (!ev.ok) {
+      failures.push({ path: member.file_path, code: 'not-read', message: ev.message })
+      continue
     }
 
-    if (ctx.readEvidence) {
-      const ev = ctx.readEvidence({
-        canonicalPath: canonical,
-        requestedPath: member.file_path,
-        expectedAnchor: member.expected_anchor,
-        content,
-        hunks: memberHunks,
-        ...(touched !== undefined ? { touched } : {}),
-      })
-      if (!ev.ok) {
-        failures.push({ path: member.file_path, code: 'not-read', message: ev.message })
-        continue
+    if (member.expected_anchor !== undefined) {
+      const anchorCheck = checkAnchor(member.expected_anchor, content, member.file_path)
+      if (!anchorCheck.ok) {
+        const recovery =
+          memberOp === 'edit' && anchorCheck.reason !== 'malformed' && memberHunks.length > 0
+            ? relocateStaleHunksFromRing(ctx.ownerKey as OwnerKey, member.expected_anchor, body, memberHunks, member.file_path)
+            : null
+        if (recovery === null) {
+          const lastRead = ctx.lastRead?.(canonical, member.file_path) ?? null
+          const unchangedSinceRead = lastRead !== null && normalizeForAnchor(lastRead) === normalizeForAnchor(content)
+          failures.push({
+            path: member.file_path,
+            code: anchorCheck.reason === 'malformed' ? 'malformed-anchor' : 'stale-anchor',
+            message: unchangedSinceRead
+              ? `expected_anchor '${member.expected_anchor}' is not the anchor of ${member.file_path} as read this session; the file is unchanged since that read and its anchor is ${mintFileAnchor(content)} — pass that value`
+              : anchorCheck.reason === 'malformed'
+                ? anchorCheck.rereadHint
+                : `stale anchor — the file no longer matches the read; ${anchorCheck.rereadHint}`,
+          })
+          continue
+        }
+        memberHunks = recovery.hunks
+        memberAnchor = recovery.freshAnchor
+        staleRecovery = recovery.note
       }
-    }
-
-    const anchorCheck = checkAnchor(member.expected_anchor, content, member.file_path)
-    if (!anchorCheck.ok) {
-      const recovery =
-        memberOp === 'edit' && anchorCheck.reason !== 'malformed' && memberHunks.length > 0
-          ? relocateStaleHunksFromRing(ctx.ownerKey as OwnerKey, member.expected_anchor, body, memberHunks, member.file_path)
-          : null
-      if (recovery === null) {
-        const lastRead = ctx.lastRead?.(canonical, member.file_path) ?? null
-        const unchangedSinceRead = lastRead !== null && normalizeForAnchor(lastRead) === normalizeForAnchor(content)
-        failures.push({
-          path: member.file_path,
-          code: anchorCheck.reason === 'malformed' ? 'malformed-anchor' : 'stale-anchor',
-          message: unchangedSinceRead
-            ? `expected_anchor '${member.expected_anchor}' is not the anchor of ${member.file_path} as read this session; the file is unchanged since that read and its anchor is ${mintFileAnchor(content)} — pass that value`
-            : anchorCheck.reason === 'malformed'
-              ? anchorCheck.rereadHint
-              : `stale anchor — the file no longer matches the read; ${anchorCheck.rereadHint}`,
-        })
-        continue
-      }
-      memberHunks = recovery.hunks
-      memberAnchor = recovery.freshAnchor
-      staleRecovery = recovery.note
     }
 
     let hunkSpans: ChangeSetTargetPlan['hunkSpans'] = []
@@ -637,8 +647,9 @@ export function planChangeSet(
     const target: ChangeSetTargetPlan = {
       requestedPath: member.file_path,
       canonicalPath: canonical,
-      expectedAnchor: memberAnchor,
+      expectedAnchor: memberAnchor ?? null,
       observedAnchor: mintFileAnchor(content),
+      landedAnchor: memberOp === 'delete' || member.relocated === true || staleRecovery !== undefined ? null : landedAnchorOf(member.expected_anchor, hunkSpans, plannedContent),
       originalDigest: sha256Hex(raw),
       plannedDigest: sha256Hex(plannedBytes),
       originalByteLength: raw.length,
@@ -728,4 +739,12 @@ export function planChangeSet(
     totalHunks: targets.reduce((n, t) => n + t.hunkSpans.length, 0),
   }
   return { ok: true, plan, bytes }
+}
+
+export function planChangeSetForDisplay(
+  members: ChangeSetMemberInput[],
+  ctx: Pick<ChangeSetPlanContext, 'ownerKey' | 'exactEdit'>,
+): { ok: true; plan: ChangeSetPlan } | ChangeSetRefusal {
+  const planned = planChangeSet(members, { ...ctx, readEvidence: () => ({ ok: true }) })
+  return planned.ok ? { ok: true, plan: planned.plan } : planned
 }
