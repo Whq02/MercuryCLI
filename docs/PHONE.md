@@ -204,6 +204,44 @@ show spend. A subscription shows its usage limits instead. A missing
 reading is not zero. Opening the phone makes no request to your model
 provider.
 
+## Send photos
+
+Open a chat on the computer you want to use. Tap **Add photos** and choose
+your pictures. Check the previews, remove any you do not want, and tap
+**Send**. You can add a message or send just the photos. Only the selected
+computer receives them.
+
+The phone accepts JPEG, PNG and WebP. It turns each picture upright, removes
+camera details such as its location, and makes it smaller if needed. The
+computer sets the limits. Mercury 1.1.8 accepts up to eight photos in one
+message, each a JPEG or PNG up to 1 MiB with neither side over 2,000
+pixels. If a photo cannot be prepared, retry or remove it. The other photos
+and your text stay in the draft.
+
+Unsent photos stay in memory. Closing or reloading the page loses them.
+Once sent, photos are part of the chat. The model you choose must accept
+images. In a long chat, the computer may leave older pictures out of a
+request to stay within the model’s limits. If delivery is not confirmed, check the chat and use **Send again**
+for the same message rather than composing a second copy.
+
+## Dictate from your phone
+
+To set up the speech model, run `/voice on` on the selected computer in the
+profile that serves the phone app. The recording goes to that computer for
+local transcription. It is not sent to a chat model or kept as an audio file.
+
+Tap **Dictate**, allow microphone access and speak. Tap **Stop recording**
+when you finish. A recording stops after two minutes. You can cancel while
+recording or during transcription. Only one recording can be transcribed
+at a time on a computer.
+
+The words appear after any text in your draft. Check them, make any changes
+you want, then tap **Send**. Recording alone never sends a chat message.
+
+Both controls need a compatible phone app and computer. Dictation also
+needs a secure connection and microphone access. If you switch computers,
+the controls reflect what the new computer offers.
+
 ## When something is missing
 
 If Tailscale stops or signs out while the door is on, connect or sign in

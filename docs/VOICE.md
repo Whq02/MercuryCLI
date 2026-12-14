@@ -1,8 +1,10 @@
 # Voice input
 
-Voice input is on-device dictation into the composer. Speak, then edit or send
-the transcript as you would typed text. Mercury does not speak aloud, and voice
-audio never leaves the machine.
+Mercury turns speech into editable text in the composer. It does not speak
+aloud. When you dictate at the terminal, the audio stays on that computer.
+For [phone dictation](PHONE.md#dictate-from-your-phone), the phone sends
+the recording to your selected computer, which transcribes it locally.
+The words are not sent to the chat until you send the draft.
 
 ## Turn voice on or off
 
