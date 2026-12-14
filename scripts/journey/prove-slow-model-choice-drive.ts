@@ -71,7 +71,7 @@ const CLAIMS: Record<string, { hint: string; prove: (check: Check) => Promise<vo
         if (world.signedIn !== undefined) writeFileSync(join(at.home, '.gemini-auth.json'), JSON.stringify(world.signedIn), { mode: 0o600 })
         const drove = await driveWindow(at, ['--model', world.boot], [
           BOOT,
-          inChat('/model gemini\r', 'born'),
+          { ...inChat('/model gemini\r', 'born'), awaitPattern: 'ready · ' },
           { awaitText: 'ready', awaitPattern: 'Model set to gemini|is not served by your', awaitSettleTicks: 4, data: world.turn ? 'say hello\r' : '', mark: 'asked' },
           ...(world.turn ? [{ awaitText: 'say hello', awaitPattern: 'answers from the stand-in|API Error', awaitSettleTicks: 4, data: '', mark: 'turn' }] : []),
         ])

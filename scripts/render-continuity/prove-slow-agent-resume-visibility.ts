@@ -21,7 +21,7 @@ const FRAMES = ((): string | undefined => {
   return at >= 0 ? process.argv[at + 1] : undefined
 })()
 
-const CHILD_RAIL_ROW = 'poise probe · runni…'
+const CHILD_RAIL_ROW = 'poise probe running'
 const VIEW_ADDRESS = 'viewing poise probe'
 type Frame = { atMs: number; rows: string[] }
 const frameIn = (screens: Frame[], atMs: number): Frame => {
@@ -209,8 +209,8 @@ t.section('§3 one composer, one draft: the draft rides the view swap into eithe
     { kind: 'text', text: 'Spare3.', whenBody: 'spawn both probes' },
   ]
 
-  const ALPHA_ROW = 'alpha probe · runni…'
-  const BETA_ROW = 'beta probe · running'
+  const ALPHA_ROW = 'alpha probe running'
+  const BETA_ROW = 'beta probe running'
   const LEAD_ROW_TEXT = '✶ Mercury Lead'
   const run = await runPulseArena({
     turns,
