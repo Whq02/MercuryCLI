@@ -89,6 +89,12 @@ process.stdin.on('data', chunk => {
   }
   writeFileSync(join(childBin, 'only-cmd.cmd'), wrapper)
   copyFileSync(nodeBinPath(), join(childBin, 'only-exe.exe'))
+  for (const folder of [sub, parentBin]) {
+    writeFileSync(join(folder, 'twin-cmd.cmd'), wrapper)
+    copyFileSync(nodeBinPath(), join(folder, 'twin-exe.exe'))
+  }
+  writeFileSync(join(sub, 'here-cmd.cmd'), wrapper)
+  copyFileSync(nodeBinPath(), join(sub, 'here-exe.exe'))
 
   const notes = join(project, 'notes.zz')
   const lib = join(project, 'lib.rs')
@@ -112,11 +118,17 @@ process.stdin.on('data', chunk => {
     { label: 'an .exe named by a path relative to the server folder (./bin/only-exe.exe)', ext: '.ed', config: { command: './bin/only-exe.exe', args: [script] } },
     { label: 'a bare .exe whose env holds Path for the outer bin and PATH for bin, of which Node passes PATH', ext: '.ee', config: { command: 'both-exe', args: [script], env: { Path: parentBin, PATH: 'bin' } } },
   ].map(launch => ({ ...launch, file: join(sub, `case${launch.ext}`) }))
-  for (const { file } of launches) writeFileSync(file, 'alpha beta alpha\n')
+  const controls = [
+    { label: 'a bare .cmd that only the server folder itself holds, on no PATH entry', ext: '.cf', config: { command: 'here-cmd', env: { PATH: parentBin } } },
+    { label: 'a bare .cmd that the server folder itself and a PATH entry (the outer bin) both hold', ext: '.cg', config: { command: 'twin-cmd', env: { PATH: parentBin } } },
+    { label: 'a bare .exe that only the server folder itself holds, on no PATH entry', ext: '.ef', config: { command: 'here-exe', args: [script], env: { PATH: parentBin } } },
+    { label: 'a bare .exe that the server folder itself and a PATH entry (the outer bin) both hold', ext: '.eg', config: { command: 'twin-exe', args: [script], env: { PATH: parentBin } } },
+  ].map(control => ({ ...control, file: join(sub, `case${control.ext}`) }))
+  for (const { file } of [...launches, ...controls]) writeFileSync(file, 'alpha beta alpha\n')
   const servers = {
     drive: { command: nodeBinPath(), args: [script], extensionToLanguage: { '.rs': 'rust', '.py': 'python' } },
     shimmed: { command: join(serverHome, 'stand-in.cmd'), extensionToLanguage: { '.zz': 'zz' } },
-    ...Object.fromEntries(launches.map(({ ext, config }) => [`launch${ext}`, { ...config, workspaceFolder: sub, extensionToLanguage: { [ext]: ext.slice(1) } }])),
+    ...Object.fromEntries([...launches, ...controls].map(({ ext, config }) => [`launch${ext}`, { ...config, workspaceFolder: sub, extensionToLanguage: { [ext]: ext.slice(1) } }])),
   }
 
   const dist = builtDist()
@@ -149,7 +161,7 @@ process.stdin.on('data', chunk => {
     { calls: [extract()] },
     { calls: earlier => [extract(plan(earlier[5]?.[0]?.said))] },
     { calls: [{ name: 'LspCodeAction', input: { filePath: single, refactor: 'extractVariable', line: 2, character: 12, endCharacter: 17, newName: 'doubled' } }] },
-    ...launches.map(({ file }) => ({ calls: [rename(file, 1, 1, 'gamma')] })),
+    ...[...launches, ...controls].map(({ file }) => ({ calls: [rename(file, 1, 1, 'gamma')] })),
     { calls: [symbols(lower(twice))] },
     { calls: [read(upper(twice))] },
     { calls: [edit(upper(twice), 'two', 'three')] },
@@ -160,6 +172,7 @@ process.stdin.on('data', chunk => {
     { calls: [edit(upper(again), 'blue', 'gray')] },
   ], { cwd: project, argv: ['--sovereign'], env: { PATH: [shims, aliases, dirname(nodeBinPath()), ...hostDirs].join(';'), ComSpec: process.env.ComSpec, NODE_OPTIONS: census.nodeOptions, MERCURY_LSP_SERVERS: JSON.stringify(servers) } })
   const said = (round: number): string => verdicts[round]?.[0]?.said ?? 'no answer'
+  const documentRounds = 8 + launches.length + controls.length
   type Event = { m: string; uri: string; v?: number; home: string }
   const events = (existsSync(log) ? readFileSync(log, 'utf8') : '').split('\n').filter(Boolean).map(line => JSON.parse(line) as Event)
   const sameFile = (uri: string, file: string): boolean => {
@@ -172,10 +185,19 @@ process.stdin.on('data', chunk => {
 
   check('a language server behind a .cmd in a folder with spaces starts, and its rename previews with a plan', said(1).includes('notes.zz') && /plan: "lsp-/.test(said(1)), said(1).slice(0, 400), LAUNCH)
   check('the rename through that server applies with the plan it printed', readFileSync(notes, 'utf8') === 'gamma beta gamma\n', `${said(2).slice(0, 300)} | notes.zz reads ${JSON.stringify(readFileSync(notes, 'utf8'))}`, LAUNCH)
-  launches.forEach(({ label, file }, at) => {
+  const startedFrom = (file: string): string | undefined => {
+    const home = events.find(event => event.m === 'textDocument/didOpen' && sameFile(event.uri, file))?.home
+    return home === undefined ? undefined : resolve(home)
+  }
+  launches.forEach(({ label, file, ext }, at) => {
     const answer = said(8 + at)
-    const home = events.find(event => event.m === 'textDocument/didOpen' && sameFile(event.uri, file))?.home ?? 'no server opened the file'
-    check(`${label}: the program in the server folder's bin starts, and its rename previews with a plan`, answer.includes(`case${launches[at]!.ext}`) && /plan: "lsp-/.test(answer) && home.toLowerCase() === childBin.toLowerCase(), `${answer.slice(0, 300)} | started from ${home}`, LAUNCH)
+    const home = startedFrom(file)
+    check(`${label}: the program in the server folder's bin starts, and its rename previews with a plan`, answer.includes(`case${ext}`) && /plan: "lsp-/.test(answer) && home?.toLowerCase() === childBin.toLowerCase(), `${answer.slice(0, 300)} | started from ${home ?? 'no server opened the file'}`, LAUNCH)
+  })
+  const named = new Map([[sub, 'the server folder itself'], [parentBin, 'the outer bin on PATH'], [childBin, "the server folder's bin"]].map(([folder, name]) => [folder!.toLowerCase(), name!]))
+  controls.forEach(({ label, file }, at) => {
+    const home = startedFrom(file)
+    console.log(`[INFO] ${label}: ${home === undefined ? `nothing started — ${said(8 + launches.length + at).split('\n')[0]!.slice(0, 200)}` : `started from ${named.get(home.toLowerCase()) ?? home}`}`)
   })
   check('edits a server names under two spellings of one spaced, accented, bracketed path (c%3A/ fully encoded and c:/) preview as one file', /across 1 file:/.test(said(3)) && /plan: "lsp-/.test(said(3)), said(3).slice(0, 400), IDENTITY)
   check('that rename applies both edits with its plan', readFileSync(lib, 'utf8').split('add_one').length === 3 && !readFileSync(lib, 'utf8').includes('plus'), `${said(4).slice(0, 300)} | lib.rs reads ${JSON.stringify(readFileSync(lib, 'utf8'))}`, IDENTITY)
@@ -189,8 +211,8 @@ process.stdin.on('data', chunk => {
     const life = lifeOf(file)
     return life.filter(event => event.m === 'textDocument/didOpen').length === 1 && life.every((event, at) => at === 0 || (event.v ?? 0) > (life[at - 1]!.v ?? 0))
   }
-  check(`a file read through LspRead on ${drive.toLowerCase()}:\\ and then edited through ${drive}:\\ is opened once and its versions rise`, oneDocument(twice) && readFileSync(twice, 'utf8') === 'one three\n', `${story(twice)} | ${said(20).slice(0, 200)}`, DOCUMENT)
-  check(`a file edited through ${drive.toLowerCase()}:\\, read through LspRead on ${drive}:\\ and edited through ${drive}:\\ is opened once and its versions rise`, oneDocument(again) && readFileSync(again, 'utf8') === 'red gray\n', `${story(again)} | ${said(25).slice(0, 200)}`, DOCUMENT)
+  check(`a file read through LspRead on ${drive.toLowerCase()}:\\ and then edited through ${drive}:\\ is opened once and its versions rise`, oneDocument(twice) && readFileSync(twice, 'utf8') === 'one three\n', `${story(twice)} | ${said(documentRounds + 2).slice(0, 200)}`, DOCUMENT)
+  check(`a file edited through ${drive.toLowerCase()}:\\, read through LspRead on ${drive}:\\ and edited through ${drive}:\\ is opened once and its versions rise`, oneDocument(again) && readFileSync(again, 'utf8') === 'red gray\n', `${story(again)} | ${said(documentRounds + 7).slice(0, 200)}`, DOCUMENT)
 
   if (ropePack) {
     noteProofSkip(PROOF, 'this build carries the Rope pack, which runs the Python Mercury ships without choosing a Python')

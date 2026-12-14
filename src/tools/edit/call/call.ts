@@ -306,7 +306,7 @@ export const editCall: ToolCall<FileEditInput, Output> = async (input, context, 
   if (lspManager) {
     try {
       snapshotDiagnosticsBeforeWrite(expandedPath, fileExists ? freshContent : null, finalStateContent, lspManager.getDocumentVersion(expandedPath), owner)
-      clearDeliveredDiagnosticsForFile(`file://${expandedPath}`)
+      clearDeliveredDiagnosticsForFile(expandedPath)
       await lspManager.changeAndSaveFile(expandedPath, finalStateContent)
     } catch (err) {
       logError(err)

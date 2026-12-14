@@ -178,9 +178,11 @@ Pass `filePath`, `line` and `character` at the declaration's name, plus
 - Rust: `rust-analyzer` extracts a top-level item into a new child module.
   For example, move a function from `src/lib.rs` to `src/math.rs`. Existing
   modules and arbitrary cross-module moves are not targets.
-- Go: `gopls` extracts a declaration to a new `.go` file in the same
-  directory and package, keeping the same test-file status. Cross-package
-  moves need a separate design for visibility and imports.
+- Go: `gopls` moves a declaration to another file in its package. With
+  `gopls` v0.25 or later it can also move a declaration to another package
+  in the workspace and update callers. Mercury prepares the edits in a
+  private copy. A move that would break a build constraint, make an import
+  illegal or hide a name is refused.
 - C and C++: `clangd` moves a function body between its declaration and its
   out-of-line definition, not to an arbitrary file. Point at the function
   name and name the matching source or header. Use a project index with

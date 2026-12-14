@@ -454,12 +454,11 @@ export function publishedReportsFor(path: string): Array<{ serverName: string; f
   const fileKey = documentPath(path)
   const baselines = writeBaselines.peek(fileKey)
   const reports: Array<{ serverName: string; file: DiagnosticFile; at: number; sinceWrite: boolean }> = []
-  for (const suffix of [`::${fileKey}`, `::file://${fileKey}`]) {
-    for (const [ledgerKey, report] of lastReports.entries()) {
-      if (!ledgerKey.endsWith(suffix)) continue
-      const serverName = ledgerKey.slice(0, ledgerKey.length - suffix.length)
-      reports.push({ serverName, file: report.file, at: report.at, sinceWrite: baselines?.get(serverName)?.report !== report })
-    }
+  const suffix = `::${fileKey}`
+  for (const [ledgerKey, report] of lastReports.entries()) {
+    if (!ledgerKey.endsWith(suffix)) continue
+    const serverName = ledgerKey.slice(0, ledgerKey.length - suffix.length)
+    reports.push({ serverName, file: report.file, at: report.at, sinceWrite: baselines?.get(serverName)?.report !== report })
   }
   return reports
 }
@@ -489,13 +488,12 @@ export function snapshotDiagnosticsBeforeWrite(path: string, before: string | nu
   }
   const previous = writeBaselines.peek(fileKey)
   const next = new Map<string, WriteBaseline>()
-  for (const suffix of [`::${fileKey}`, `::file://${fileKey}`]) {
-    for (const [ledgerKey, report] of lastReports.entries()) {
-      if (!ledgerKey.endsWith(suffix)) continue
-      const serverName = ledgerKey.slice(0, ledgerKey.length - suffix.length)
-      const earlier = previous?.get(serverName)
-      next.set(serverName, earlier !== undefined && earlier.report === report ? { report, steps: [...earlier.steps, step], docVersion } : { report, steps: [step], docVersion })
-    }
+  const suffix = `::${fileKey}`
+  for (const [ledgerKey, report] of lastReports.entries()) {
+    if (!ledgerKey.endsWith(suffix)) continue
+    const serverName = ledgerKey.slice(0, ledgerKey.length - suffix.length)
+    const earlier = previous?.get(serverName)
+    next.set(serverName, earlier !== undefined && earlier.report === report ? { report, steps: [...earlier.steps, step], docVersion } : { report, steps: [step], docVersion })
   }
   if (next.size === 0) {
     writeBaselines.delete(fileKey)
@@ -511,7 +509,7 @@ export function noteOutOfBandWrite(path: string, versions: ReadonlyArray<{ serve
   const previous = writeBaselines.peek(fileKey)
   const next = new Map<string, WriteBaseline>(previous ?? [])
   for (const { serverName, docVersion } of versions) {
-    const report = lastReports.get(`${serverName}::${fileKey}`) ?? lastReports.get(`${serverName}::file://${fileKey}`)
+    const report = lastReports.get(`${serverName}::${fileKey}`)
     if (report === undefined) continue
     const earlier = previous?.get(serverName)
     next.set(serverName, earlier !== undefined && earlier.report === report ? { ...earlier, docVersion } : { report, steps: [], docVersion })
@@ -686,11 +684,9 @@ export function checkForLSPDiagnostics(
 }
 
 export function clearDeliveredDiagnosticsForFile(fileUriOrPath: string): void {
-  const plain = documentPath(fileUriOrPath)
-  for (const key of [plain, `file://${plain}`]) {
-    if (delivered.delete(key)) {
-      logForDebugging(`LSP diagnostics: cleared delivered set for ${key}`)
-    }
+  const key = documentPath(fileUriOrPath)
+  if (delivered.delete(key)) {
+    logForDebugging(`LSP diagnostics: cleared delivered set for ${key}`)
   }
 }
 

@@ -401,7 +401,15 @@ try {
   writeFileSync(fake, process.platform === 'win32' ? `@echo %CD%>>"${record}"\r\n@exit /b 1\r\n` : `#!/bin/sh\npwd >> '${record}'\nexit 1\n`, { mode: 0o755 })
   const denied = await session('parity', parity, [{ call: move(join(parity, 'a', 'a.go'), 'func Shout', join(parity, 'b', 'shout.go'), { apply: true }) }, { call: move(join(parity, 'a', 'a.go'), 'func Shout', join(parity, 'b', 'shout.go'), { apply: true }) }], { MERCURY_LSP_SERVERS: JSON.stringify({ 'go-unstartable': { command: fake, extensionToLanguage: { '.go': 'go' } } }) })
   const starts = existsSync(record) ? readFileSync(record, 'utf8').split(/\r?\n/).filter(Boolean) : []
-  check('parity: when the live server cannot start, the move is refused, no worker starts and nothing is written', denied.results.every(text => !/Preview only|Post-apply/.test(text)) && starts.length > 0 && starts.every(line => resolve(line) === resolve(parity)) && sameTree(denied.trees[0], denied.trees[2]) && !readdirSync(denied.temp).some(name => name.startsWith('go-move-')), `${denied.results.join(' | ').slice(0, 800)} | starts: ${starts.join(', ')} | changed: ${treeChange(denied.trees[0], denied.trees[2])} | temp: ${readdirSync(denied.temp).join(', ')}`)
+  const sameFolder = (left: string, right: string): boolean => {
+    try {
+      const [a, b] = [realpathSync.native(left), realpathSync.native(right)]
+      return process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b
+    } catch {
+      return false
+    }
+  }
+  check('parity: when the live server cannot start, the move is refused, no worker starts and nothing is written', denied.results.every(text => !/Preview only|Post-apply/.test(text)) && starts.length > 0 && starts.every(line => sameFolder(line, parity)) && sameTree(denied.trees[0], denied.trees[2]) && !readdirSync(denied.temp).some(name => name.startsWith('go-move-')), `${denied.results.join(' | ').slice(0, 800)} | starts: ${starts.join(', ')} | changed: ${treeChange(denied.trees[0], denied.trees[2])} | temp: ${readdirSync(denied.temp).join(', ')}`)
 } finally {
   server.closeAllConnections()
   await new Promise<void>(done => server.close(() => done()))

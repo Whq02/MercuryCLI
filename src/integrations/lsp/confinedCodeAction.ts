@@ -20,22 +20,17 @@ type Connection = {
   capture(command: Command): Promise<WorkspaceEditLike>
 }
 
-export async function withConfinedCodeAction<T>(server: LSPServerInstance, cwd: string, signal: AbortSignal | undefined, run: (connection: Connection) => Promise<T>): Promise<T> {
+export function withConfinedCodeAction<T>(server: LSPServerInstance, cwd: string, signal: AbortSignal | undefined, run: (connection: Connection) => Promise<T>): Promise<T> {
   const root = server.config.workspaceFolder ?? cwd
-  const cache = server.name === 'catalogue:gopls' ? await mkdtemp(join(tmpdir(), 'gopls-index-')) : undefined
-  try {
-    return await commandSession(server, root, async client => startReadOnly(client, server, root, cache ? await realpath(cache) : undefined), server.config.initializationOptions, server.config.requestTimeout ?? 30_000, signal, run)
-  } finally {
-    if (cache) await rm(cache, { recursive: true, force: true })
-  }
+  return commandSession(server, root, (client, cache) => startReadOnly(client, server, root, cache), server.config.initializationOptions, server.name === 'catalogue:gopls' ? 'index' : 'none', server.config.requestTimeout ?? 30_000, signal, run)
 }
 
 export function withSnapshotCommand<T>(server: LSPServerInstance, snapshot: GoSnapshot, signal: AbortSignal | undefined, run: (connection: Connection) => Promise<T>): Promise<T> {
   const options = server.config.initializationOptions
-  return commandSession(server, snapshot.root, client => startOnSnapshot(client, server, snapshot), { ...(typeof options === 'object' ? options : {}), pullDiagnostics: true }, server.config.requestTimeout ?? 120_000, signal, run)
+  return commandSession(server, snapshot.root, client => startOnSnapshot(client, server, snapshot), { ...(typeof options === 'object' ? options : {}), pullDiagnostics: true }, 'snapshot', server.config.requestTimeout ?? 120_000, signal, run)
 }
 
-async function commandSession<T>(server: LSPServerInstance, root: string, start: (client: LSPClient) => Promise<void>, initializationOptions: unknown, budget: number, signal: AbortSignal | undefined, run: (connection: Connection) => Promise<T>): Promise<T> {
+async function commandSession<T>(server: LSPServerInstance, root: string, start: (client: LSPClient, cache?: string) => Promise<void>, initializationOptions: unknown, folder: 'none' | 'index' | 'snapshot', budget: number, signal: AbortSignal | undefined, run: (connection: Connection) => Promise<T>): Promise<T> {
   const client = createLSPClient(`${server.name}:code-action`)
   const reason = 'Captured for transactional preview'
   let capture: { count: number; edit?: WorkspaceEditLike } | undefined
@@ -47,9 +42,10 @@ async function commandSession<T>(server: LSPServerInstance, root: string, start:
   client.onRequest<{ items: Array<{ section?: string }> }, unknown[]>('workspace/configuration', ({ items }) => items.map(item => server.name === MERCURY_PYRIGHT_SERVER_NAME ? pyrightWorkspaceConfiguration(item.section) : null))
   const within = <R>(work: Promise<R>, method: string, ms: number) => withDeadline(work, ms, () => { throw new Error(`confined ${method} timed out after ${ms} ms`) }, { signal })
   const request = <R>(method: string, params: unknown) => within(client.sendRequest<R>(method, params), method, budget)
+  const cache = folder === 'index' ? await mkdtemp(join(tmpdir(), 'gopls-index-')) : undefined
   try {
     signal?.throwIfAborted()
-    await start(client)
+    await start(client, cache ? await realpath(cache) : undefined)
     const initialization = buildInitializeParams(root, initializationOptions)
     initialization.capabilities.workspace = { ...initialization.capabilities.workspace, applyEdit: true, workspaceEdit: { documentChanges: true, resourceOperations: ['create'] } }
     try {
@@ -74,7 +70,8 @@ async function commandSession<T>(server: LSPServerInstance, root: string, start:
     } })
   } finally {
     capture = undefined
-    if (client.pid !== undefined) await endProcessTree(client.pid)
-    await client.stop({ gracefulTimeoutMs: server.config.shutdownTimeout })
+    if (folder !== 'none' && client.pid !== undefined) await endProcessTree(client.pid)
+    try { await client.stop({ gracefulTimeoutMs: server.config.shutdownTimeout }) }
+    finally { if (cache) await rm(cache, { recursive: true, force: true }) }
   }
 }
