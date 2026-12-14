@@ -128,10 +128,13 @@ console.log('what only a cell read is not sent to the model')
   ], { MERCURY_COMPACT_KEEP_TAIL: '0' })
   const first = ran.sent[3]?.[0] ?? { bytes: 0, text: '' }
   const restored = modules.filter(name => first.text.includes(`${name}Value7 = 7`))
+  const named = modules.filter(name => first.text.includes(`${name}.ts`))
+  const landed = Math.round(Number(/context \S+ → ([\d.]+)k tokens/.exec(first.text)?.[1] ?? 0) * 1000)
   check('the scene: the model reads one file, a cell reads it and 24 more, and the conversation is compacted', ran.said[0]![0]!.includes('export function oldTotal') && ran.said[1]![0]!.startsWith('25 files, 193 uses') && ran.sent[2]!.length === 1 && first.text.includes('Where Work Stands'), `${ran.said[1]![0]!.slice(0, 80)} | ${ran.sent[2]!.length} request(s) for the fold | ${first.text.slice(0, 200)}`)
   check('the first request after the fold restores no file that only the cell read', restored.length === 0, `${restored.length} restored: ${restored.join(', ')}`)
+  check('…and names none of them', named.length === 0, `${named.length} named: ${named.join(', ')}`)
   check('…and restores the file the model read itself, which the cell read too', first.text.includes('let sum = 0') && first.text.includes('for (const x of xs) sum += x'), first.text.slice(0, 400))
-  measure('25 files read by a cell, then a fold', ran, { firstRequestBytesAfterTheFold: first.bytes, cellOnlyFilesRestored: restored.length })
+  measure('25 files read by a cell, then a fold', ran, { firstRequestBytesAfterTheFold: first.bytes, cellOnlyFilesRestored: restored.length, tokensAfterTheFoldByItsOwnCount: landed })
 }
 
 console.log('\nwhat the model was shown is still told, and a change behind a cell\'s read is still caught')
