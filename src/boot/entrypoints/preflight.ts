@@ -11,7 +11,6 @@ import type { SplashLeft } from '../../platform/substrate/directSplash.js'
 const STARTS_NOTHING = new Set(['auth', 'cloud', 'health', 'help', 'host', 'install', 'models', 'roster', 'sessions', 'trust', 'usage', 'version'])
 const OUTLIVES_ITS_CALLER = new Set(['update', 'upgrade'])
 
-
 function sessionJobEntry(): Promise<typeof import('./sessionJobHold.js')> {
   const self = fileURLToPath(import.meta.url)
   return import(pathToFileURL(join(dirname(self), self.endsWith('.mjs') ? 'session-job.mjs' : 'sessionJobHold.ts')).href)

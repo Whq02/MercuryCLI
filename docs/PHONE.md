@@ -219,10 +219,11 @@ pixels. If a photo cannot be prepared, retry or remove it. The other photos
 and your text stay in the draft.
 
 Unsent photos stay in memory. Closing or reloading the page loses them.
-Once sent, photos are part of the chat. The model you choose must accept
-images. In a long chat, the computer may leave older pictures out of a
-request to stay within the model’s limits. If delivery is not confirmed, check the chat and use **Send again**
-for the same message rather than composing a second copy.
+Once you send a photo, it becomes part of the chat. Choose a model that
+accepts images. In a long chat, the computer may leave older photos out of
+a request to stay within the model’s limits. If delivery is not confirmed,
+check the chat and use **Send again** for the same message rather than
+composing a second copy.
 
 ## Dictate from your phone
 

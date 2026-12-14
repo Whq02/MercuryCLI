@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
-import { evaluateNodeRuntime, nodeRefusalMessage } from '../../platform/node-runtime/nodePolicy.js'
+import { cwdIsMissing, evaluateNodeRuntime, nodeRefusalMessage } from '../../platform/node-runtime/nodePolicy.js'
 
 hostEnv().COREPACK_ENABLE_AUTO_PIN = '0'
 
@@ -50,7 +50,7 @@ async function main(): Promise<void> {
     if (code !== 0) process.exitCode = code
     return
   }
-  if (args.length <= 2 && (args.at(-1) === '--help' || args.at(-1) === '-h')) {
+  if (args.length <= 2 && (args.at(-1) === '--help' || args.at(-1) === '-h') && !cwdIsMissing()) {
     const { showCommandHelp } = await import('./commandHelp.js')
     if (await showCommandHelp(args)) return
   }

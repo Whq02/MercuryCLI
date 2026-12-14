@@ -15,7 +15,6 @@ import { addBootNote, collectLauncherNotes } from '../platform/substrate/bootNot
 import { flagEnv, setFlagEnv } from '../platform/substrate/flagRegistry.js'
 import { applyBootMenuEnv, recordBootAdmissionSnapshot, resolveEffectiveSettingsSnapshot } from '../platform/substrate/startupMenu.js'
 import { init } from './entrypoints/init.js'
-import { releaseLauncherAltHoldNow } from '../screen/renderer/launcherAltHold.js'
 import { resolveTerminalExperience } from '../screen/renderer/terminal-session/terminalExperience.js'
 import { logForDebugging } from '../platform/logs/debugLog.js'
 import { stopCapturingEarlyInput } from './earlyInput.js'

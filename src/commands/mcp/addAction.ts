@@ -23,8 +23,6 @@ function parseEnvAssignments(pairs: string[]): Record<string, string> {
   return env
 }
 
-
-
 function resemblesUrl(value: string): boolean {
   const lower = value.toLowerCase()
   const pathPart = lower.split(/[?#]/, 1)[0] ?? lower
