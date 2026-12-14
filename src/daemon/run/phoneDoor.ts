@@ -67,7 +67,6 @@ const OF_THIS_VERSION = { oneSwitch: true, family: true } as const
 const TRIES_AGAIN_FOR_MS = 90_000
 const LOOKS_AT_WHAT_IT_HOLDS_EVERY_MS = 1000
 const DOOR_CALLS_AT_ONCE = 8
-const NO_APP_FOLDER = 'Set phone.app in your user settings to the folder of the phone app’s built files, then type /phone on again.'
 const DOOR_IS_CLOSED = 'The phone’s door is off: type /phone on to turn it on.'
 const NOT_THE_PLANE = 'A newer Mercury daemon serves this home now, and the phone’s door goes with it: type /phone on again.'
 const NOT_AGREED = 'The phone’s door turns on only once its first question is answered in a Mercury window: type /phone on there.'
@@ -118,6 +117,7 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
     serviceOf: serviceChildNamed,
   })
   let door: PhoneDoor | null = null
+  let appDir: string | null = null
   let ended = false
   let said = ''
   let again: ReturnType<typeof startTimeout> | null = null
@@ -397,11 +397,13 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
     }).then(() => resettle())
 
   const unopenedBecause = async (record: DoorRecord, held: HeldDoorLock): Promise<Unopened | null> => {
-    if (door !== null) return null
     const port = doorPortOf(record)
     try {
-      if (!recoverApp(folder)) return { why: 'The phone app is incomplete. Type /phone on to copy it again.', portTaken: false }
-      door = await openPhoneDoor({ port, appDir: servedAppIn(folder), folder, id: record.id, revs: familyRevs(held), judge, profiles: served, parts: [chatPart, awayPart, voicePart], logins: loginsOf, phoneLine, phoneStart, paired: phonesPaired, lost, onLook: () => void resettle() })
+      const recovered = recoverApp(folder)
+      if (!recovered && (record.app !== null || record.appTakenAt !== null)) return { why: 'The custom phone app is incomplete. Type /phone on to copy it again.', portTaken: false }
+      appDir = recovered ? servedAppIn(folder) : null
+      if (door !== null) return null
+      door = await openPhoneDoor({ port, get appDir() { return appDir }, folder, id: record.id, revs: familyRevs(held), judge, profiles: served, parts: [chatPart, awayPart, voicePart], logins: loginsOf, phoneLine, phoneStart, paired: phonesPaired, lost, onLook: () => void resettle() })
       named(held, { host: keeper }, 'this daemon keeps the door')
       if (record.on) tellTheFamily()
       unheard = null
@@ -623,8 +625,7 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
     let record: DoorRecord
     try {
       if (from === '') {
-        if (!recoverApp(folder)) return { refused: NO_APP_FOLDER }
-        record = writeDoorRecord(held, { port: toPort })
+        record = writeDoorRecord(held, { port: toPort, app: null, appTakenAt: null })
       } else {
         const took = takeApp(folder, expandPath(from, homedir()))
         if ('unfit' in took) return { refused: took.unfit }

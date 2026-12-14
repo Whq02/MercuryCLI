@@ -198,7 +198,7 @@ edit `imageModel` and `videoModel` in `<media.root>/config.json`, never in
 
 | Key | What it sets |
 | --- | --- |
-| `phone.app` | Folder containing the built phone app, including `index.html` and `install.html`. Run `/phone on` again after a rebuild. |
+| `phone.app` | Optional folder for a custom build with `index.html` and `install.html`. By default Mercury serves the app it includes. Run `/phone on` again after rebuilding a custom app. |
 | `phone.port` | Local port for the phone door, 1024 to 65535. Default: 4126. |
 
 ## Swarm

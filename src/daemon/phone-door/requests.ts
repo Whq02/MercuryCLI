@@ -15,7 +15,7 @@ export const DOOR_PATH = '/door'
 const DOORS_OWN_PATHS = '/phone/'
 const BODY_CAP_BYTES = 64 * 1024
 
-type BuiltFile = { readonly path: string; readonly size: number; readonly mtimeMs: number }
+type BuiltFile = { readonly path: string; readonly size: number; readonly tag: string; readonly bytes?: Buffer }
 
 const FILE_TYPES: Readonly<Record<string, string>> = {
   '.html': 'text/html; charset=utf-8',
@@ -43,7 +43,7 @@ const EVERY_ANSWER = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': '
 type RouteMethod = 'GET' | 'POST' | 'DELETE'
 
 type RequestsNeeds = {
-  readonly appDir: string
+  readonly appDir: string | null
   readonly localOrigin: string
   readonly machines: () => Pairing['machines']
 }
@@ -173,11 +173,14 @@ export function doorRequests(needs: RequestsNeeds): Requests {
     try {
       const wanted = decodeURIComponent(path)
       if (wanted.includes('\0')) return null
-      const root = await realpath(needs.appDir)
-      const real = await realpath(join(root, wanted.endsWith('/') ? `${wanted}${APP_PAGE}` : wanted))
+      const name = wanted.endsWith('/') ? `${wanted}${APP_PAGE}` : wanted
+      const dir = needs.appDir
+      if (dir === null) return (await import('./phoneApp.js')).bundledPhoneFile(name)
+      const root = await realpath(dir)
+      const real = await realpath(join(root, name))
       if (!real.startsWith(root + sep)) return null
       const read = await stat(real)
-      return read.isFile() ? { path: real, size: read.size, mtimeMs: read.mtimeMs } : null
+      return read.isFile() ? { path: real, size: read.size, tag: `W/"${read.size.toString(16)}-${Math.round(read.mtimeMs).toString(16)}"` } : null
     } catch {
       return null
     }
@@ -188,7 +191,7 @@ export function doorRequests(needs: RequestsNeeds): Requests {
     if (doorsOwn) return words(response, 404, 'The phone’s door has nothing at this path.')
     const found = (await builtFile(path)) ?? (isNavigation(request) ? await builtFile(APP_PAGE) : null)
     if (found === null) return words(response, 404, 'This file is not in the phone app. Reload the app to get the current files.')
-    const tag = `W/"${found.size.toString(16)}-${Math.round(found.mtimeMs).toString(16)}"`
+    const { tag } = found
     const headers = { ...EVERY_ANSWER, 'Content-Type': FILE_TYPES[extname(found.path).toLowerCase()] ?? 'application/octet-stream', 'Cache-Control': 'no-cache', 'Accept-Ranges': 'bytes', ETag: tag }
     if (one(request, 'if-none-match') === tag) {
       response.writeHead(304, headers)
@@ -205,6 +208,10 @@ export function doorRequests(needs: RequestsNeeds): Requests {
     response.writeHead(part === 'whole' ? 200 : 206, { ...headers, 'Content-Length': span.end - span.start + 1, ...(part === 'whole' ? {} : { 'Content-Range': `bytes ${span.start}-${span.end}/${found.size}` }) })
     if (request.method === 'HEAD' || found.size === 0) {
       response.end()
+      return
+    }
+    if (found.bytes) {
+      response.end(found.bytes.subarray(span.start, span.end + 1))
       return
     }
     createReadStream(found.path, span)

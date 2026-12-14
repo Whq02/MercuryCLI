@@ -14,14 +14,11 @@ window is open here.
   installer, which runs Tailscale as a Windows service.
 - **MagicDNS turned on** in Tailscale, which gives this computer a name your
   phone can reach (<https://login.tailscale.com/admin/dns>).
-- **The phone app's built files**, named in your user settings:
-  `"phone": { "app": "<the folder of the phone app's built files>" }`.
-  The folder must contain `index.html` and `install.html`. `/phone on` copies
-  it and serves the copy. After a rebuild, type `/phone on` again. Mercury
-  copies the app only if it changed. If either page is missing, it keeps
-  the previous copy.
 
-The door listens on this computer at port 4126; `"phone": { "port": … }` in
+Mercury includes the phone app. You do not need to download it separately
+or point Mercury at a folder. Updating Mercury updates the app too.
+
+The door listens on this computer at port 4126; `”phone”: { “port”: … }` in
 your user settings moves it.
 
 ## The phone in the side rail
@@ -31,7 +28,7 @@ When the door is on, look for **phone** below **schedule** (or below
 disappears.
 
 - **tailscale** in green means Tailscale is connected and publishes this
-  door's private address. It does not mean a phone is paired or online.
+  door’s private address. It does not mean a phone is paired or online.
 - **tailscale /phone** in ordinary text means Mercury has not confirmed
   that address. Select **tailscale** or type `/phone` to check now and see
   what to do.
@@ -44,20 +41,20 @@ publishes for it and whether Mercury has answered there. It lists the paired
 phones and the four commands below. It does not change your settings or
 issue a pairing code.
 
-**`/phone on`** starts Mercury's daemon if needed, opens the door and asks
+**`/phone on`** starts Mercury’s daemon if needed, opens the door and asks
 Tailscale to publish a private HTTPS address for it. Mercury checks that
 address from this computer before saying it is ready.
 
 The first time, Tailscale may need a minute to get a certificate. If the
 address is published but not yet answering, **leave the door on**. Mercury
 checks again in the background. Type `/phone` to see what it knows now.
-Once Mercury gets an answer, the next `/phone` says so. You don't need to
+Once Mercury gets an answer, the next `/phone` says so. You don’t need to
 turn the door off and on again.
 
 Mercury opens the set-up page in your browser or gives you a link to open
 on this computer. It also shows a pairing code in groups of four. If you
-can't scan the page, enter the code on your phone. It works once, for 10
-minutes. While the door is on and a phone is paired, Mercury's daemon stays
+can’t scan the page, enter the code on your phone. It works once, for 10
+minutes. While the door is on and a phone is paired, Mercury’s daemon stays
 up after the last window closes.
 
 **Pair the phone once.** Open the private address in any browser on that
@@ -65,7 +62,7 @@ phone or from its Home Screen. Tailscale tells Mercury which device is
 connecting, so you need no second code and need not change your default
 browser. Another device needs its own code. If you remove a phone from
 Tailscale and add it again, it is a new device. If a paired phone forwards
-another machine's traffic to Mercury, that machine can use the phone's place.
+another machine’s traffic to Mercury, that machine can use the phone’s place.
 
 If the phone connects with a different Tailscale account, it says:
 
@@ -80,8 +77,11 @@ be upgraded, each browser still needs its own code. A browser on this
 computer keeps its own pairing.
 
 If you type `/phone on` again while Tailscale is unavailable, an open door
-stays open. Mercury keeps the pairings and the chats the phone holds. It can
-still take a new copy of the app.
+stays open. Mercury keeps the pairings and the chats the phone holds.
+
+If you build your own phone app, you can set `phone.app` in your user settings
+to the folder containing `index.html` and `install.html`. Type `/phone on` again
+after a rebuild. Mercury checks the folder before replacing the served copy.
 
 The first time, before anything is turned on, a card asks you. It says what
 turning it on does, and that the name of this computer's Tailscale address

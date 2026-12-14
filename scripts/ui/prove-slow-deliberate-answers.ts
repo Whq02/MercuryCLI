@@ -89,10 +89,10 @@ try {
     name: 'phone',
     stage: ({ home }) => writeFileSync(join(home, 'settings.json'), JSON.stringify({ phone: { port } })),
     sends: [...here, key('no prompts yet', '/phone on\r'), ...answers(first)],
-    readyText: 'Set phone.app',
+    readyText: 'Tailscale published',
   })
   holds('phone', first, phone.frame)
-  check('phone: y answers the question', phone.frame('phone').includes('Set phone.app'), page)
+  check('phone: y publishes the bundled app without a folder setting', phone.frame('phone').includes('Tailscale published') && !phone.frame('phone').includes('phone.app'), page)
 
   const name = 'aaa-card'
   const id = `${name}@local`

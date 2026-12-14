@@ -33,7 +33,7 @@ export type PhoneDoor = {
 
 type PhoneDoorNeeds = {
   readonly port: number
-  readonly appDir: string
+  readonly appDir: string | null
   readonly folder: string
   readonly id: string
   readonly revs: Revs
@@ -75,7 +75,7 @@ export async function openPhoneDoor(needs: PhoneDoorNeeds): Promise<PhoneDoor> {
   let setUpFragment: () => string | null | Promise<string | null> = () => null
 
   const requests = doorRequests({
-    appDir: needs.appDir,
+    get appDir() { return needs.appDir },
     localOrigin,
     machines: () => [{ id: needs.id as MachineId, name: hostname().split('.')[0] ?? 'This computer', door: DOOR_PATH }],
   })

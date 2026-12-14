@@ -1742,8 +1742,26 @@ try {
 
   console.log('§1 /phone’s verb: closed until it is opened, and it says what it lacks')
   check('a daemon that was never asked has its door closed, and nothing listens on the port', (await door('state')).door?.state === 'closed' && !(await listens(port)))
-  const lacking = await door('open')
-  check('opened with no phone.app in the user settings, it stays closed and names the setting', lacking.ok === false && (lacking.error ?? '').includes('phone.app') && !(await listens(port)), JSON.stringify(lacking))
+  const stock = await door('open')
+  check('with no phone.app a fresh installation opens the bundled phone and its setup page', stock.ok === true && stock.door?.state === 'open' && stock.door.appTakenAt === null && !!stock.door.setUp, JSON.stringify(stock))
+  if (stock.door?.state === 'open') {
+    const getPage = async (path: string) => fetch(origin + path, { keepalive: false, headers: { Connection: 'close' } })
+    const pages = await Promise.all(['/', '/install.html'].map(async path => (await getPage(path)).text()))
+    const assets = new Set(pages.flatMap(page => [...page.matchAll(/(?:src|href)="(\/[^"?#]+)"/g)].map(row => row[1]!)))
+    check('the two production pages use distinct entry scripts', pages[0]!.includes('<title>Mercury</title>') && pages[1]!.includes('<title>Mercury on your phone</title>') && [...assets].some(name => name.startsWith('/assets/app-') && name.endsWith('.js')) && [...assets].some(name => name.startsWith('/assets/install-') && name.endsWith('.js')), pages.map(page => page.slice(0, 120)).join(' '))
+    for (const path of assets) {
+      const response = await getPage(path)
+      check('the bundled app serves ' + path, response.status === 200 && (await response.arrayBuffer()).byteLength > 0 && !response.headers.get('content-type')?.includes('text/html'), String(response.status))
+    }
+    const manifest = await getPage('/manifest.webmanifest')
+    const tag = manifest.headers.get('etag')
+    const contents = await manifest.text()
+    const cached = await fetch(origin + '/manifest.webmanifest', { headers: { 'If-None-Match': tag ?? '', Connection: 'close' } })
+    const range = await fetch(origin + '/manifest.webmanifest', { headers: { Range: 'bytes=0-9', Connection: 'close' } })
+    check('the bundled app supports revalidation and byte ranges', !!tag && cached.status === 304 && range.status === 206 && await range.text() === contents.slice(0, 10), String(cached.status) + ' ' + range.status)
+    check('development pages are not part of the shipped app', (await getPage('/bench.html')).status === 404 && (await getPage('/address.html')).status === 404)
+  }
+  await door('close')
   settings(app)
   for (const [folder, words] of [[work, FIRST_LINE], [notes, SECOND_LINE]] as const) {
     const sent = await line(folder, words)
