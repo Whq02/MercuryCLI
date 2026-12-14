@@ -31,7 +31,7 @@ const painted = (run: ArenaRun, words: string): boolean => firstPtyVisibility(ru
 const lastScreen = (run: ArenaRun): string => grabScreens(run, COLS, ROWS, [-1])[0]!.rows.map(row => row.replace(/\s+$/, '')).filter(row => row !== '').join('\n')
 const cardOf = (screen: string): string => screen.split('\n').filter(row => row.includes('resumed') || row.includes('prior run')).map(row => row.replace(/[│╭╮╰╯─]/g, '').trim()).join(' | ')
 const shell = (command: string, description: string): ScriptedTurn => ({ kind: 'tool_use', name: 'Bash', input: { command, description } })
-const resume = [afterBootFace(900, '\\x1b[B'), 'after:❯ Continue Last Session:600:\\r']
+const resume = [afterBootFace(900, '\\x1b[B'), 'after:❯ Continue Last:600:\\r']
 const LIVE_PROMPT = 'stay in this window'
 const LIVE_WORDS = 'This window stays here.'
 const LIVE_HELD_PROMPT = 'one more thing'
@@ -75,7 +75,7 @@ const world = { home: first.paths.home, cwd: first.paths.cwd }
 try {
   check('the three calls ended as authored: two refused, one interrupted, and the window left by /exit', painted(first, 'blocked 2 bash commands') && painted(first, INTERRUPTED) && first.outcome.report?.ended === 'eof', `the session did not go as authored, so nothing below is the fault under test · ${first.outcome.reason ?? first.driverOut.slice(-300)}`)
 
-  section('§2 Continue Last Session: the card does not call the person\'s own answers failed tool calls')
+  section('§2 Continue Last: the card does not call the person\'s own answers failed tool calls')
   const resumed = await start(
     [shell('node -e "process.exit(3)"', 'failing step'), { kind: 'text', text: 'All done.' }, handoffTurn()],
     [...resume, 'after:resumed:2500:go again', 'after:go again:500:\\r', 'after:failing step:1800:1', 'after:All done.:1500:/exit', 'after:All done.:2600:\\r'],
@@ -88,7 +88,7 @@ try {
   check('it reads "resumed clean"', shown.includes(CLEAN) && !FAILED.test(shown), `${HINT} · ${cardOf(shown)}`)
   check('a command that ran and failed in the resumed session is on the transcript', painted(resumed, 'All done.') && resumed.outcome.report?.ended === 'eof', `the failing call was not run as authored · ${resumed.outcome.reason ?? ''}`)
 
-  section('§3 with another window live in a newer session here, Continue Last Session takes the session no window holds, and the next resume counts the one call that ran and failed')
+  section('§3 with another window live in a newer session here, Continue Last takes the session no window holds, and the next resume counts the one call that ran and failed')
   let releaseLive = (): void => {}
   const liveHeld = new Promise<void>(resolve => {
     releaseLive = resolve

@@ -33,7 +33,7 @@ kept. Next, Mercury asks whether you trust the folder you opened; nothing
 requested by a workspace configuration runs before you grant that trust, which
 covers the whole repository ([TRUST.md](TRUST.md)).
 
-Running `mercury` with no arguments opens the home screen, with no chat behind it. The rows are **New Session**, **Continue Last Session** (once history exists), **Logins/Keys**, **Session Manager**, **Boot Menu**, and **Profiles**. The line below shows the model and the current folder.
+Running `mercury` with no arguments opens the home screen, with no chat behind it. The rows are **New Session**, **Continue Last** (once history exists), **Logins/Keys**, **Session Manager**, **Boot Menu**, and **Profiles**. The line below shows the model and the current folder.
 
 In Boot Menu, **MCPs & Skills** and **Agents** set up the next session. Inside a chat, use `/mcp`, `/skills` or `/agents`. Use `/health` for diagnostics (`mercury health` also runs from a terminal) and `/schedule` for the [scheduler](SATURN.md). To reopen another folder’s chat before starting one, open Session Manager, press `Ctrl+G`, choose the folder, then open a parked chat or press `Enter` on **older chats** to browse. Inside a chat, `/sessions` opens the session picker.
 
@@ -52,7 +52,7 @@ Mythos models released on or after 2 September 2026 get by default, and
 rules; both are off by default and apply to the sessions started after the
 choice. The Boot Menu's Performance
 section includes a Motion setting: `auto`, `full`, `reduced` or `off`. It
-controls idle animation in the interface and is also available in `/config`. Browsing these screens does not create a chat. A chat opens when you choose New Session, Continue Last Session, or a session on the board.
+controls idle animation in the interface and is also available in `/config`. Browsing these screens does not create a chat. A chat opens when you choose New Session, Continue Last, or a session on the board.
 
 Where a boot lands is the home screen unless something outranks it: an
 explicit journey (`--continue`, `--resume`, a prompt argument), or the
@@ -669,7 +669,7 @@ a chat, and the retention sweep (`records.retentionDays`, default 30
 days) ages only recordings and tool results, not session transcripts. A
 saved session is deleted only when you ask for it: from the
 command line, `mercury sessions delete <id>` asks first (`--yes` skips the
-question); in `/sessions` and in Continue Last Session's list, `d` names the
+question); in `/sessions` and in Continue Last's list, `d` names the
 chats older than the retention window and deletes them on a Yes. A deleted
 session's crewmate transcripts go with it.
 Setting `records.retentionDays` to `0` turns transcript writing off for
@@ -800,7 +800,7 @@ report (OS, what you tried, what broke, no health dump).
 
 ## Bringing a chat back
 
-Continue Last Session and `-c`/`--continue` choose the most recent chat in
+Continue Last and `-c`/`--continue` choose the most recent chat in
 this project that no other window has open. If all are open elsewhere, you
 join a live chat as a second view. To choose a chat yourself, use `/sessions`
 (or `/resume`), `-r`/`--resume <id|title>`, or `Enter` on a parked or older

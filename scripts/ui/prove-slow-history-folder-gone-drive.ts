@@ -62,10 +62,10 @@ try {
   check('two turns fold once and the live transcript names a part in the history folder', first.code === 0 && second.code === 0 && folded.code === 0 && sealed, `rc ${first.code}/${second.code}/${folded.code}; ${folded.stdout.slice(-300)}`)
   rmSync(historyDir, { recursive: true, force: true })
 
-  section('§2 Continue Last Session in a window, one prompt: the answer is on the screen and the session says its older history is gone')
+  section('§2 Continue Last in a window, one prompt: the answer is on the screen and the session says its older history is gone')
   const resumed = await window(
     [{ kind: 'text', text: ANSWER }, handoffTurn()],
-    [afterBootFace(900, '\\x1b[B'), 'after:❯ Continue Last Session:600:\\r', 'after:resumed:2500:third prompt', 'after:third prompt:600:\\r', `after:${ANSWER}:1500:/exit`, `after:${ANSWER}:2600:\\r`],
+    [afterBootFace(900, '\\x1b[B'), 'after:❯ Continue Last:600:\\r', 'after:resumed:2500:third prompt', 'after:third prompt:600:\\r', `after:${ANSWER}:1500:/exit`, `after:${ANSWER}:2600:\\r`],
     45,
     world,
   )

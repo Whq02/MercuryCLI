@@ -509,7 +509,7 @@ export function assembleCardRows(facts) {
     const ct = facts.continueTarget
     rows.push({
       key: 'continue',
-      label: 'Continue Last Session',
+      label: 'Continue Last',
       ctx: ct.cross ? `in ${ct.base}` : `${ct.base} · ${fmtAge(ct.ageMs)}`,
       ...(ct.dim ? { dim: true } : {}),
     })

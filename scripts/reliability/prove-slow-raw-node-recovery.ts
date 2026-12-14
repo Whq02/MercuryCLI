@@ -110,7 +110,7 @@ if (window.status !== 0 || fs.existsSync(marker)) watch.close()
   for (const [label, control] of controls) writeFileSync(join(dir, control), label, { flag: 'wx' })
   const next = driveKept(at, 'next', [
     { awaitText: 'New Session', requireAwait: true, awaitSettleTicks: 4, data: '\x1b[B' },
-    { awaitText: '❯ Continue Last Session', requireAwait: true, awaitSettleTicks: 4, data: '\r', mark: 'listed' },
+    { awaitText: '❯ Continue Last', requireAwait: true, awaitSettleTicks: 4, data: '\r', mark: 'listed' },
     { awaitText: 'resumed', requireAwait: true, awaitSettleTicks: 4, data: 'continue now', mark: 'resumed' },
     { afterPrevTicks: 3, data: '\r' },
     ...leave(second),
@@ -121,7 +121,7 @@ if (window.status !== 0 || fs.existsSync(marker)) watch.close()
   const resumed = await next
   const after = readFileSync(transcript)
   const same = after.subarray(0, saved.length).equals(saved)
-  check('the next window lists and resumes that session, accepts another turn and preserves the published transcript', resumed.exit === '0' && resumed.seen('Continue Last Session') && resumed.seen('resumed') && resumed.seen(second) && saved.includes(first) && after.includes(second) && same, { exit: resumed.exit, end: resumed.endReason, bytes: [saved.length, after.length], same, answer: resumed.seen(second) })
+  check('the next window lists and resumes that session, accepts another turn and preserves the published transcript', resumed.exit === '0' && resumed.seen('Continue Last') && resumed.seen('resumed') && resumed.seen(second) && saved.includes(first) && after.includes(second) && same, { exit: resumed.exit, end: resumed.endReason, bytes: [saved.length, after.length], same, answer: resumed.seen(second) })
   const left = await untilAsync(() => !existsSync(join(dir, 'daemon.lock')), 15_000)
   const recovered = Object.values(readSessionWorkers(dir)).find(r => r.sessionId === session)
   check('the abandoned worker lock is reaped and the same session parks normally', left && !existsSync(lock) && !existsSync(owner) && !!recovered?.parkedAt && !recovered.parkIntent, { left, lock: existsSync(lock), owner: existsSync(owner), parked: !!recovered?.parkedAt, intent: !!recovered?.parkIntent })

@@ -34,7 +34,7 @@ below.
 Each row names the screen, how to reach it, and what it must look like.
 
 1. **The home screen.** Start `mercury` with no arguments. The selected row
-   leads with a plain pointer `❯` (New Session, Continue Last Session,
+   leads with a plain pointer `❯` (New Session, Continue Last,
    Logins/Keys, Session Manager, Boot Menu, Profiles; no row
    icons), and the action arrow at the right is a plain `→` (never a blue
    arrow tile).

@@ -135,11 +135,11 @@ try {
   const { home, existingCwd, freshCwd } = seedManyProjects(root)
 
   const existing = await driveStart('existing', home, existingCwd, root)
-  check('existing project: launch menu renders Continue Last Session in repo-000', paintsBootFaceReady(existing.menuScreen) && existing.menuScreen.includes('Continue Last Session') && existing.menuScreen.includes('Dir: repo-000'), existing.menuScreen.slice(-400))
+  check('existing project: launch menu renders Continue Last in repo-000', paintsBootFaceReady(existing.menuScreen) && /\bContinue Last\b(?![ \t]+Session)/.test(existing.menuScreen) && existing.menuScreen.includes('Dir: repo-000'), existing.menuScreen.slice(-400))
   check('existing project: Enter opens the chat composer cleanly', existing.composerScreen.includes(' ready · ') && !existing.composerScreen.includes('New Session'), existing.composerScreen.slice(-400))
 
   const fresh = await driveStart('fresh', home, freshCwd, root)
-  check('fresh folder: launch menu renders cross-project Continue for repo-000', paintsBootFaceReady(fresh.menuScreen) && fresh.menuScreen.includes('Continue Last Session') && fresh.menuScreen.includes('repo-000'), fresh.menuScreen.slice(-400))
+  check('fresh folder: launch menu renders cross-project Continue for repo-000', paintsBootFaceReady(fresh.menuScreen) && /\bContinue Last\b(?![ \t]+Session)/.test(fresh.menuScreen) && fresh.menuScreen.includes('repo-000'), fresh.menuScreen.slice(-400))
   check('fresh folder: Enter opens the chat composer cleanly', fresh.composerScreen.includes(' ready · ') && !fresh.composerScreen.includes('New Session'), fresh.composerScreen.slice(-400))
 } finally {
   reapDaemonFoldersSync([root])
