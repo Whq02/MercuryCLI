@@ -1,6 +1,6 @@
 import { dirname } from 'node:path'
 import type { ServerCapabilities } from 'vscode-languageserver-protocol'
-import { clearDeliveredDiagnosticsForFile, rearmAfterMultiFileSync, snapshotDiagnosticsBeforeWrite, subscribeLSPDiagnosticPublish } from '../../../integrations/lsp/LSPDiagnosticRegistry.js'
+import { armPullAfterSync, clearDeliveredDiagnosticsForFile, snapshotDiagnosticsBeforeWrite, subscribeLSPDiagnosticPublish } from '../../../integrations/lsp/LSPDiagnosticRegistry.js'
 import type { LSPServerManager } from '../../../integrations/lsp/LSPServerManager.js'
 import { pullServersOf } from '../../../integrations/lsp/publishedDiagnostics.js'
 import type { OwnerKey } from '../../../engine/run-owner/ownerKey.js'
@@ -46,25 +46,28 @@ export async function syncServersAfterWrites(
       logForDebugging(`lsp ops: new Python module notification failed: ${String(error)}`)
     }
   }
-  const syncs: ServerSync[] = []
-  for (const w of writes) {
-    if (writes.length > 1 && syncs.length === writes.length - 1) {
-      rearmAfterMultiFileSync(armed.map(write => ({ ...write, pulled: pullServersOf(manager, write.path).length > 0 })), owner)
-    }
+  const send = async (notify: () => Promise<void>): Promise<ServerSync> => {
     try {
-      await withDeadline(
-        manager.changeAndSaveFile(w.absolutePath, w.newText),
-        deadlineMs,
-        () => {
-          throw new Error(`server sync timed out after ${deadlineMs}ms`)
-        },
-      )
-      syncs.push({ ok: true })
+      await withDeadline(notify(), deadlineMs, () => {
+        throw new Error(`server sync timed out after ${deadlineMs}ms`)
+      })
+      return { ok: true }
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error)
-      logForDebugging(`lsp ops: post-write server sync failed for ${w.absolutePath}: ${reason}`)
-      syncs.push({ ok: false, reason })
+      logForDebugging(`lsp ops: post-write server sync failed for ${reason}`)
+      return { ok: false, reason }
     }
+  }
+  if (writes.length === 1) {
+    const w = writes[0]!
+    return [await send(() => manager.changeAndSaveFile(w.absolutePath, w.newText))]
+  }
+  const syncs: ServerSync[] = []
+  for (const w of writes) syncs.push(await send(() => manager.changeFile(w.absolutePath, w.newText)))
+  for (const [i, write] of armed.entries()) {
+    if (!syncs[i]!.ok) continue
+    if (pullServersOf(manager, write.path).length) armPullAfterSync(write.path, write.docVersion, owner)
+    syncs[i] = await send(() => manager.saveFile(write.path))
   }
   return syncs
 }

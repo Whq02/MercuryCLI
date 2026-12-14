@@ -412,13 +412,8 @@ function dropPendingForFile(fileKey: string, why: string): void {
   }
 }
 
-export function rearmAfterMultiFileSync(writes: ReadonlyArray<{ path: string; docVersion: number | undefined; pulled: boolean }>, owner?: OwnerKey): void {
-  const lane = laneOf(owner)
-  for (const write of writes) {
-    const fileKey = documentPath(write.path)
-    dropPendingForFile(fileKey, 'predates the last file of its apply — discarded')
-    armAwaitingWrite(lane, fileKey, write.docVersion, write.pulled ? 'due' : 'none')
-  }
+export function armPullAfterSync(path: string, docVersion: number | undefined, owner?: OwnerKey): void {
+  armAwaitingWrite(laneOf(owner), documentPath(path), docVersion, 'due')
 }
 
 export function pulledReportsFor(path: string): ((serverName: string) => (diagnostics: Diagnostic[]) => void) | undefined {

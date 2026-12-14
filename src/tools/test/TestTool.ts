@@ -26,7 +26,7 @@ const inputSchema = lazySchema(() => {
     path: z
       .string()
       .optional()
-      .describe('run: test file/dir; reproduce: file to create (default under tests/ or test/); outside session project selects its nearest manifest/Python root across all ops'),
+      .describe('run: test file/dir; reproduce: new test file (default follows the runner); outside session project selects its nearest manifest/Python root across all ops'),
     node: z
       .string()
       .optional()
@@ -52,9 +52,9 @@ const inputSchema = lazySchema(() => {
     baseline: z.string().optional().describe('compare: earlier run id (default: newest earlier run of the same tests on another tree)'),
     example: z
       .strictObject({
-        module: z.string().describe('source file exercised (.py, or .js/.mjs/.cjs/.ts/.mts/.cts)'),
+        module: z.string().describe('source file exercised (.py, .js/.mjs/.cjs/.ts/.mts/.cts, .go or .rs)'),
         call: z.string().describe('exported name; dotted for a member (Cart.total); "default" for the default export'),
-        construct: z.array(z.unknown()).optional().describe('constructor arguments: the first name is a class and the call is made on its instance'),
+        construct: z.array(z.unknown()).optional().describe('Python or JS/TS constructor arguments: the first name is a class and the call is made on its instance'),
         args: z.array(z.unknown()).optional(),
         expected: behaviour.describe('the right behaviour: returns or throws'),
         observed: behaviour.optional().describe('the reported wrong behaviour: returns or throws'),
@@ -86,7 +86,7 @@ export const TestTool = listedTool({
     return 'Run project tests as structured transactions: discover, run, rerun failures, debug one test, write a reproducer from an example, compare two runs'
   },
   async prompt() {
-    return `Runs project tests from framework records, returning argv, counts, failures (name, file, line), diagnostics and a record at mercury://test/run/<id> (mercury://test/latest and mercury://test/failures track the newest; overflow output becomes an artifact ref). discover lists node ids or manifest runner profiles; rerunFailed reruns the latest failures; debug stops on one test's first line and leaves the debugger session open; report reads a record. reproduce writes one new test file from a JSON example of a call and its expected result or error, through the Write tool's own approval, for node --test and Python (one unittest file that pytest also collects), and runs nothing; the test's failure text says whether it saw the example's observed behaviour. compare reads two recorded runs of the same tests (the earlier one recorded before the change) and reports each test's transition; it runs nothing, records no check, and names what the pair does not show: the same tree in both runs, an unidentified tree, a test file that changed or was not pinned (a run pins the file its path or node names), a run that carries a verdictNote. Exit-code/record disagreements appear in verdictNote; matching zero tests returns zero counts (neither pass nor failure).`
+    return `Runs project tests from framework records, returning argv, counts, failures (name, file, line), diagnostics and a record at mercury://test/run/<id> (mercury://test/latest and mercury://test/failures track the newest; overflow output becomes an artifact ref). discover lists node ids or manifest runner profiles; rerunFailed reruns the latest failures; debug stops on one test's first line and leaves the debugger session open; report reads a record. reproduce writes one new test file from a JSON example of a call and its expected result or error, through the Write tool's own approval, for node --test, Vitest, Jest, Python (unittest or pytest), Go or Rust (cargo test), and runs nothing; the test's failure text says whether it saw the example's observed behaviour. compare reads two recorded runs of the same tests (the earlier one recorded before the change) and reports each test's transition; it runs nothing, records no check, and names what the pair does not show: the same tree in both runs, an unidentified tree, a test file that changed or was not pinned (a run pins the file its path or node names), a run that carries a verdictNote. Exit-code/record disagreements appear in verdictNote; matching zero tests returns zero counts (neither pass nor failure).`
   },
   userFacingName: TEST_TOOL_META.userFacingName,
   shouldDefer: true,

@@ -160,15 +160,32 @@ if `slugify("Hello World")` returned `"Hello-World"` instead of `"hello-world"`:
 }
 ```
 
-Use either `returns` with a JSON value or `throws` with an error type or part
-of the message. `observed` is optional. Use `default` for a default export, or
-`Cart.total` with `construct` for the arguments to the constructor. The writer
-supports Node's `node --test` and Python's `unittest` (pytest can also collect
-the file). It uses the usual file-write approval, never replaces a file and
-does not run the test.
+Use `returns` with a JSON value or `throws` with an error type or part of
+the message. `observed` is optional: when supplied, a failure distinguishes
+the reported result from a different one. The tool asks to write as `Write`
+would. It creates one new file, never replaces one and runs nothing. Omit
+`path` to use the default name or pass `name` to choose the test name.
 
-To compare results, run the test before and after the change, naming its
-file with `path` so both runs record which version they tested. Then use
+The project selects the runner. Use `framework` to pick one when needed:
+
+- Python: a `unittest` case that pytest can also collect.
+- JavaScript and TypeScript: `node --test` (`.test.mjs`), Vitest or Jest
+  (`.test.js` or `.test.ts`). Vitest and Jest use the project’s existing
+  module and TypeScript setup. The default is a test folder or beside the
+  source. Use `default` for a default export. For Python or JavaScript
+  classes, `call: "Cart.total"` and `construct: [10]` call `total` on a new
+  instance made with `10`.
+- Go: a `*_test.go` file beside the source. Arguments decode into the
+  function’s Go types. It can return a JSON value, a trailing `error`,
+  both, or neither.
+- Rust: a Cargo integration test in `tests/` calls a public library function
+  through its module path. Examples can use booleans, numbers, strings,
+  arrays, slices, `Vec`, `Option` and `Result`. For Go and Rust, `throws`
+  matches text in a panic, a Go error or a Rust `Err`.
+
+To compare results, use the returned `run` call before and after the change.
+A `path` records the test file’s contents by hash. Go and Cargo select by
+`node` (test name), so those runs do not pin a test file. Then use
 `{"op":"compare"}`. It reads the latest run and looks for an earlier run of
 matching tests on a different tree. Set `runId` and `baseline` to choose the
 pair yourself. The report lists changes in pass and failure results. It does

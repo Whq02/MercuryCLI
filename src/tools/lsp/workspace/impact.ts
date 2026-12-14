@@ -11,17 +11,19 @@ import { inside } from './files.js'
 import { readGraph, dependants } from './graph.js'
 import { scopeFor } from './scope.js'
 import { semanticReach } from './semantic.js'
+import { TEST_MAP, declaredTests } from './testMap.js'
 
 const reached: ReadonlyArray<[Affected['suggestions'][number]['basis'], string]> = [
   ['symbol', 'Tests with symbol uses'],
   ['changed', 'Changed tests'],
   ['imports', 'Tests that import the change'],
+  ['declared', `Tests ${TEST_MAP} declares`],
   ['package', 'Tests selected by package'],
 ]
 
 function testLines(affected: Affected): string[] {
   return reached.flatMap(([basis, label]) => {
-    const rows = affected.suggestions.filter(test => test.basis === basis).map(test => test.through.length ? `${test.path} (through ${test.through.join(', ')})` : test.path)
+    const rows = affected.suggestions.filter(test => test.basis === basis).map(test => test.through.length ? `${test.path} (${basis === 'declared' ? 'for' : 'through'} ${test.through.join(', ')})` : test.path)
     return rows.length ? [`${label}: ${rows.join(', ')}`] : []
   })
 }
@@ -70,11 +72,12 @@ export async function projectImpact(input: LspInput, explicit: string[], cwd: st
     return { result, outcome: gaps.size ? 'indeterminate' : 'no-change', resultCount: 0, fileCount: 0 } as const
   }
   const display = (file: string): string => toPosixSeparators(relative(root, file)) || '.'
-  const graph = await readGraph(root, files, scope)
+  const map = await declaredTests(root, files, scope)
+  const graph = await readGraph(root, [...files, ...map.files.keys()], scope)
   const position = input.line && input.character ? { line: input.line - 1, character: input.character - 1 } : undefined
   const semantic = await semanticReach(graph, files, position, manager, context, scope)
   const used = [...new Set(semantic.uses.map(row => row.file))]
-  const affected = await selectAffected(graph, files, used, scope)
+  const affected = await selectAffected(graph, files, used, scope, undefined, map)
   const owners = new Set(files.flatMap(graph.owners))
   const dependent = [...dependants(graph, owners)].filter(member => !owners.has(member))
   for (const gap of [...semantic.gaps, ...affected.limitations]) gaps.add(gap)

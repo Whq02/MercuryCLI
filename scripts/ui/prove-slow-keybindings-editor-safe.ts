@@ -58,7 +58,7 @@ async function leg(title: string, tag: string, env: Record<string, string>, rece
     sends: [
       { awaitText: 'Type a prompt', text: '/keybindings' },
       { awaitText: '/keybindings', afterPrevMs: 300, text: '\r' },
-      { awaitText: '└', afterPrevMs: 1200, text: 'say hello' },
+      { awaitText: receipt, text: 'say hello' },
       { awaitText: 'say hello', afterPrevMs: 300, text: '\r' },
       { awaitText: [ANSWER, 'say hello'], afterPrevMs: 800, text: '' },
       ...(refusedBeforeSpawn ? [] : [`${AFTER_TERMINAL_WATCH_MS}:${LATE_KEYS}`]),

@@ -31,6 +31,8 @@ export type LSPStopResult = {
   survivors: number[]
 }
 
+type StopOptions = 'killTree' | { gracefulTimeoutMs?: number }
+
 export type LSPClient = {
   readonly capabilities: ServerCapabilities | undefined
   readonly isInitialized: boolean
@@ -41,7 +43,7 @@ export type LSPClient = {
   sendNotification(method: string, params: unknown): Promise<void>
   onNotification<T = unknown>(method: string, handler: (params: T) => void | Promise<void>): void
   onRequest<T = unknown, R = unknown>(method: string, handler: (params: T) => R | Promise<R>): void
-  stop(options?: { gracefulTimeoutMs?: number }): Promise<LSPStopResult | undefined>
+  stop(options?: StopOptions): Promise<LSPStopResult | undefined>
 }
 
 type QueuedNotification = { method: string; handler: GenericNotificationHandler }
@@ -261,13 +263,12 @@ async function startClient(
 
 async function stopClient(
   state: LspClientState,
-  options?: { gracefulTimeoutMs?: number },
+  options?: StopOptions,
 ): Promise<LSPStopResult | undefined> {
   const { serverName } = state
   state.isStopping = true
   const startedAt = performance.now()
   let gracefulError: Error | undefined = undefined
-  const budget = options?.gracefulTimeoutMs ?? DEFAULT_GRACEFUL_TIMEOUT_MS
 
   try {
     const proc = state.childProcess
@@ -283,7 +284,8 @@ async function stopClient(
     if (conn !== null) {
       if (!listening) {
         logForDebugging(`LSP server ${serverName} is already gone; no shutdown handshake`)
-      } else {
+      } else if (options !== 'killTree') {
+        const budget = options?.gracefulTimeoutMs ?? DEFAULT_GRACEFUL_TIMEOUT_MS
         try {
           const shutdownReq = conn.sendRequest('shutdown', null)
           shutdownReq.catch(passedOver)
@@ -317,7 +319,7 @@ async function stopClient(
       let survivors: number[] = []
 
       if (proc.pid !== undefined) {
-        const first = await endProcessTree(proc, 'SIGTERM')
+        const first = await endProcessTree(proc, options === 'killTree' ? 'SIGKILL' : 'SIGTERM')
         firstEnded = first.ended
         survivors = first.survivors
         if (survivors.length > 0) {

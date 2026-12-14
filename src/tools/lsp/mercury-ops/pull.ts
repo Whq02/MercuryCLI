@@ -151,14 +151,17 @@ async function harvestPublishedReports(
   })
 }
 
-export async function pullFileDiagnostics(
-  manager: LSPServerManager,
-  absolutePath: string,
-  options?: { afterWrite?: boolean; publishWaitMs?: number },
-): Promise<PullDiagnosticsOutcome> {
+type DiagnosticReader = (options?: { afterWrite?: boolean; publishWaitMs?: number }) => Promise<PullDiagnosticsOutcome>
+
+export async function pullFileDiagnostics(manager: LSPServerManager, absolutePath: string): Promise<PullDiagnosticsOutcome> {
+  const read = await requestFileDiagnostics(manager, absolutePath)
+  return read()
+}
+
+export async function requestFileDiagnostics(manager: LSPServerManager, absolutePath: string): Promise<DiagnosticReader> {
   const claimants = manager.getServersForFile(absolutePath)
   if (claimants.length === 0) {
-    return { kind: 'no-claimant' }
+    return async () => ({ kind: 'no-claimant' })
   }
   const uri = documentUri(absolutePath)
   const docVersion = manager.getDocumentVersion(absolutePath)
@@ -229,30 +232,31 @@ export async function pullFileDiagnostics(
     pulledFrom.push(server.name)
     anyFresh = true
   }
-  const pushed = await harvestPublishedReports(
-    absolutePath,
-    pushOnlyNames,
-    options?.publishWaitMs ?? (pulledFrom.length > 0 ? 1_500 : 5_000),
-    options?.afterWrite === true,
-  )
-  const pushedNames = pushed.map(p =>
-    p.ageMs > 5_000 ? `${p.serverName} (${Math.round(p.ageMs / 1000)}s ago)` : p.serverName,
-  )
-  for (const p of pushed) pulledItems.push(...p.items)
-  unheard.push(...pushOnlyNames.filter(name => !pushed.some(p => p.serverName === name)))
-  if (pulledFrom.length === 0 && pushed.length === 0) {
-    if (violation) return { kind: 'protocol-violation', detail: violation }
-    if (failed.length > 0) return { kind: 'unavailable', failed }
-    return { kind: 'unsupported', pushOnly: pushOnlyNames }
-  }
-  return {
-    kind: anyFresh || pushed.length > 0 ? 'fresh' : 'unchanged',
-    items: pulledItems,
-    docVersion,
-    ...(pulledFrom.length > 0 ? { pulledFrom } : {}),
-    ...(pushedNames.length > 0 ? { pushed: pushedNames } : {}),
-    ...(failed.length > 0 ? { failed } : {}),
-    ...(unheard.length > 0 ? { unheard } : {}),
+  return async options => {
+    const pushed = await harvestPublishedReports(
+      absolutePath,
+      pushOnlyNames,
+      options?.publishWaitMs ?? (pulledFrom.length > 0 ? 1_500 : 5_000),
+      options?.afterWrite === true,
+    )
+    const pushedNames = pushed.map(p =>
+      p.ageMs > 5_000 ? `${p.serverName} (${Math.round(p.ageMs / 1000)}s ago)` : p.serverName,
+    )
+    const missing = [...unheard, ...pushOnlyNames.filter(name => !pushed.some(p => p.serverName === name))]
+    if (pulledFrom.length === 0 && pushed.length === 0) {
+      if (violation) return { kind: 'protocol-violation', detail: violation }
+      if (failed.length > 0) return { kind: 'unavailable', failed }
+      return { kind: 'unsupported', pushOnly: pushOnlyNames }
+    }
+    return {
+      kind: anyFresh || pushed.length > 0 ? 'fresh' : 'unchanged',
+      items: pulledItems.concat(...pushed.map(p => p.items)),
+      docVersion,
+      ...(pulledFrom.length > 0 ? { pulledFrom } : {}),
+      ...(pushedNames.length > 0 ? { pushed: pushedNames } : {}),
+      ...(failed.length > 0 ? { failed } : {}),
+      ...(missing.length > 0 ? { unheard: missing } : {}),
+    }
   }
 }
 

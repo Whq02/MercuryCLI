@@ -2,7 +2,6 @@ import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { withDeadline } from '../../platform/async/deadline.js'
-import { endProcessTree } from '../../platform/processes/processGroup.js'
 import type { GoSnapshot } from './goSnapshot.js'
 import { classifyBwrapStartFailure, startOnSnapshot, startReadOnly } from './readOnlyLspLaunch.js'
 import { createLSPClient, type LSPClient } from './LSPClient.js'
@@ -70,8 +69,7 @@ async function commandSession<T>(server: LSPServerInstance, root: string, start:
     } })
   } finally {
     capture = undefined
-    if (folder !== 'none' && client.pid !== undefined) await endProcessTree(client.pid)
-    try { await client.stop({ gracefulTimeoutMs: server.config.shutdownTimeout }) }
-    finally { if (cache) await rm(cache, { recursive: true, force: true }) }
+    try { await client.stop(folder === 'none' ? { gracefulTimeoutMs: server.config.shutdownTimeout } : 'killTree') }
+    finally { if (cache) await rm(cache, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }) }
   }
 }

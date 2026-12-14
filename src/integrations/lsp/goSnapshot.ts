@@ -62,7 +62,7 @@ function localPaths(text: string): Array<{ start: number; end: number; path: str
 
 async function removeFolder(folder: string): Promise<string | undefined> {
   try {
-    await rm(folder, { recursive: true, force: true })
+    await rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
     return undefined
   } catch (error) {
     return `the private copy at ${folder} was not removed: ${error instanceof Error ? error.message : String(error)}`

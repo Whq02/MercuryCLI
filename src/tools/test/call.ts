@@ -1,4 +1,4 @@
-import { isAbsolute, join, relative, resolve, sep, dirname } from 'node:path'
+import { basename, isAbsolute, join, relative, resolve, sep, dirname } from 'node:path'
 import { createHash } from 'node:crypto'
 import type { CanUseToolFn, ToolCall, ToolCheck, ToolEffectOutcome, ToolResult, ToolUseContext, ToolChecks } from '../kit/tool.js'
 import type { AssistantMessage } from '../../engine/message-shapes/message.js'
@@ -42,9 +42,11 @@ import { noteObservedTestRun } from '../../crew/agent-results/observedLedger.js'
 import { MAIN_LANE, parseOwnerKey } from '../../engine/run-owner/ownerKey.js'
 import { computeWorkingTreeDigestAsync } from '../../platform/verification/verificationState.js'
 import type { Input, Output, RunInput } from './TestTool.js'
-import { existsSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { isDirectory } from '../../platform/files/syncFileRead.js'
-import { behaviourWords, defaultReproducerName, exampleFault, exerciseWords, reproducerFileName, reproducerLanguage, reproducerText, type ReproducerLanguage } from '../../integrations/ide/reproducers.js'
+import { behaviourWords, defaultReproducerName, exampleFault, exerciseWords, reproducerExtension, reproducerFileName, reproducerText, sourceKind, type BehaviourExample, type ReproducerSpec, type ReproducerWriter, type SourceKind } from '../../integrations/ide/reproducers.js'
+import { nativeReproducer, nativeReproducerFile, nativeTestName, type NativeRunner } from '../../integrations/ide/nativeReproducers.js'
+import { ReadTool } from '../read/ReadTool.js'
 import { compareRuns, comparisonWords, pickBaseline, type RunComparison } from '../../integrations/ide/runComparison.js'
 import { WriteTool } from '../write/WriteTool.js'
 
@@ -590,22 +592,135 @@ function shownPath(file: string): string {
   return local === '' || local.startsWith('..') || isAbsolute(local) ? file : local.split(sep).join('/')
 }
 
-function reproducerLaneFault(language: ReproducerLanguage, anchor: Anchor, framework: Input['framework']): string | null {
+type ReproducerRoad = { writer: ReproducerWriter } | { runner: NativeRunner; root: string }
+type ReproducerDraft = {
+  file: string
+  lane: string
+  select: (path: string) => Record<string, string>
+  text: () => Promise<{ content: string } | { refused: string }>
+}
+
+const REPRODUCER_SOURCES: Record<SourceKind, { noun: string; wanted: string }> = {
+  python: { noun: 'a Python reproducer', wanted: 'framework:"unittest"' },
+  script: { noun: 'a JavaScript or TypeScript reproducer', wanted: 'framework:"node-test", "vitest" or "jest"' },
+  go: { noun: 'a Go reproducer', wanted: 'framework:"go"' },
+  rust: { noun: 'a Rust reproducer', wanted: 'framework:"cargo"' },
+}
+
+const REPRODUCER_MANIFESTS: Record<Exclude<SourceKind, 'python'>, { manifest: string; runs: string }> = {
+  script: { manifest: 'package.json', runs: 'node --test from a package' },
+  go: { manifest: 'go.mod', runs: 'go test from a module' },
+  rust: { manifest: 'Cargo.toml', runs: 'cargo test from a package' },
+}
+
+const REPRODUCER_WRITERS: Record<ReproducerWriter, { holds: string; lane: string }> = {
+  unittest: { holds: 'a Python unittest module', lane: 'unittest.TestCase; the unittest and pytest lanes run it' },
+  'node-test': { holds: 'an ES module for node --test', lane: 'node --test' },
+  vitest: { holds: 'a vitest test', lane: 'vitest' },
+  jest: { holds: 'a jest test', lane: 'jest' },
+}
+
+const FRAMEWORK_TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/
+
+function reproducerRoad(kind: SourceKind, anchor: Anchor, framework: Input['framework']): ReproducerRoad | string {
   const lane = resolveTestLane(anchor.from, framework)
   if (lane.lane === 'manifest-error') return lane.error
   if (lane.lane === 'ambiguous') return ambiguousWords(lane, anchor)
   if (lane.lane === 'sub-packages') return subPackageWords(lane, anchor)
-  const tests = `tests of ${projectNoun(anchor)}`
-  const packaged = (): string | null => {
-    const root = findRunnerRoot(anchor.from)
-    return root !== null && existsSync(join(root, 'package.json')) ? null : `no package.json at or above ${shownPath(anchor.from)}: the Test tool runs node --test from a package`
-  }
-  if (lane.lane === 'runner-missing') return language === 'node' && lane.runner === 'node-test' ? packaged() : runnerMissingWords(lane, anchor)
-  if (language === 'python') return lane.lane === 'python' ? null : `${tests} run under ${lane.profile.runner}: a Python reproducer needs framework:"unittest" here and on its runs`
+  const { noun, wanted } = REPRODUCER_SOURCES[kind]
+  const under = (runner: string): string => `tests of ${projectNoun(anchor)} run under ${runner}: ${noun} needs ${wanted} here and on its runs`
+  if (kind === 'python') return lane.lane === 'python' ? { writer: 'unittest' } : lane.lane === 'runner' ? under(lane.profile.runner) : runnerMissingWords(lane, anchor)
   if (lane.lane === 'runner') {
-    return lane.profile.runner === 'node-test' ? null : `${tests} run under ${lane.profile.runner}, and reproduce has no ${lane.profile.runner} writer: it writes node --test and Python unittest files`
+    const { runner, root } = lane.profile
+    if (kind === 'script' && (runner === 'node-test' || runner === 'vitest' || runner === 'jest')) return { writer: runner }
+    if (kind === 'go' && runner === 'go') return { runner, root }
+    if (kind === 'rust' && runner === 'cargo') return { runner, root }
   }
-  return framework !== undefined || hasPythonSignal(anchor.from) ? `${tests} run under Python: a node --test reproducer needs framework:"node-test" here and on its runs` : packaged()
+  if (lane.lane === 'runner-missing' && !(kind === 'script' && lane.runner === 'node-test')) return runnerMissingWords(lane, anchor)
+  if (lane.lane === 'python' && kind === 'script' && (framework !== undefined || hasPythonSignal(anchor.from))) return under('Python')
+  const { manifest, runs } = REPRODUCER_MANIFESTS[kind]
+  const root = findRunnerRoot(anchor.from)
+  if (root === null || !existsSync(join(root, manifest))) return `no ${manifest} at or above ${shownPath(anchor.from)}: the Test tool runs ${runs}`
+  if (lane.lane === 'runner') return under(lane.profile.runner)
+  return kind === 'script' ? { writer: 'node-test' } : under('Python')
+}
+
+function nearestHolding(from: string, name: string): string | null {
+  for (let dir = from; ; dir = dirname(dir)) {
+    if (existsSync(join(dir, name))) return dir
+    if (dirname(dir) === dir) return null
+  }
+}
+
+function jestPackage(module: string): Pick<ReproducerSpec, 'esm' | 'jestGlobals'> {
+  const dir = nearestHolding(dirname(module), 'package.json')
+  if (dir === null) return {}
+  try {
+    const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as { type?: string; dependencies?: Record<string, string>; devDependencies?: Record<string, string> }
+    return { esm: pkg.type === 'module', jestGlobals: { ...pkg.dependencies, ...pkg.devDependencies }['@jest/globals'] !== undefined }
+  } catch (error) {
+    passedOver(error)
+    return {}
+  }
+}
+
+function namelessWords(title: string): string {
+  return `name '${title}' has no letter or digit to name a test by`
+}
+
+function writerDraft(writer: ReproducerWriter, input: Input, example: BehaviourExample, module: string, title: string): ReproducerDraft | string {
+  const fileName = reproducerFileName(writer, title, module)
+  if (fileName === null) return namelessWords(title)
+  const { root } = anchorOf({ path: module })
+  const beside = dirname(module)
+  const framed = writer === 'vitest' || writer === 'jest'
+  const kept = (dirs: string[]): string | undefined => dirs.map(dir => join(root, dir)).find(dir => isDirectory(dir))
+  const home = !framed
+    ? kept(['tests', 'test']) ?? join(root, writer === 'unittest' ? 'tests' : 'test')
+    : isDirectory(join(beside, '__tests__'))
+      ? join(beside, '__tests__')
+      : readdirSync(beside).some(name => FRAMEWORK_TEST_FILE.test(name))
+        ? beside
+        : kept(['tests', 'test', '__tests__']) ?? beside
+  const file = input.path !== undefined ? expandPath(input.path) : join(home, fileName)
+  const extension = reproducerExtension(writer, module)
+  const { holds, lane } = REPRODUCER_WRITERS[writer]
+  if (!file.endsWith(extension)) return `${shownPath(file)} cannot hold it: reproduce writes ${holds}${framed ? ` of ${basename(module)}` : ''}, a ${extension} file`
+  return {
+    file,
+    lane,
+    select: path => ({ path }),
+    text: async () => reproducerText({ example, writer, module, file, name: title, ...(writer === 'jest' ? jestPackage(module) : {}) }),
+  }
+}
+
+function nativeDraft(
+  road: Extract<ReproducerRoad, { runner: NativeRunner }>,
+  anchor: Anchor,
+  input: Input,
+  example: BehaviourExample,
+  module: string,
+  title: string,
+  source: () => Promise<string>,
+): ReproducerDraft | string {
+  const { runner } = road
+  const [{ manifest }, command, holder] = runner === 'go' ? [REPRODUCER_MANIFESTS.go, 'go test', 'module'] : [REPRODUCER_MANIFESTS.rust, 'cargo test', 'package']
+  const root = nearestHolding(dirname(module), manifest)
+  if (root === null) return `no ${manifest} at or above ${shownPath(module)}: ${command} runs from a ${holder}`
+  const workspace = runner === 'cargo' && isUnder(root, road.root) && !/^\s*\[package\]/m.test(readFileSync(join(road.root, manifest), 'utf8'))
+  if (resolve(root) !== resolve(road.root) && !workspace) {
+    return `${shownPath(module)} is in the ${holder} at ${shownPath(root)}, which ${command} from ${shownPath(road.root)} does not reach: run from that ${holder}`
+  }
+  const test = nativeTestName(runner, title)
+  const file = input.path !== undefined ? expandPath(input.path) : nativeReproducerFile({ runner, name: title, module, root })
+  if (test === null || file === null) return namelessWords(title)
+  const node = runner === 'go' ? `${relative(road.root, dirname(file)).split(sep).join('/') || '.'}::${test}` : test
+  return {
+    file,
+    lane: command,
+    select: () => ({ ...(anchor.outside ? { path: road.root } : {}), node }),
+    text: async () => nativeReproducer({ runner, example, name: title, module, source: await source(), root, manifest: readFileSync(join(root, manifest), 'utf8'), file }),
+  }
 }
 
 async function reproduceCall(input: Input, context: ToolUseContext, canUseTool: CanUseToolFn, parent: AssistantMessage, startedAt: number): Promise<ToolResult<Output>> {
@@ -620,23 +735,23 @@ async function reproduceCall(input: Input, context: ToolUseContext, canUseTool: 
   if (example === undefined) return unwritten(NO_EXAMPLE)
   const module = expandPath(example.module)
   if (!existsSync(module) || isDirectory(module)) return unwritten(`no source file at ${example.module}`)
-  const language = reproducerLanguage(module)
-  if (language === null) return unwritten(`reproduce writes Python and node --test reproducers, and ${example.module} is neither a .py nor a .js/.mjs/.cjs/.ts/.mts/.cts source`)
+  const kind = sourceKind(module)
+  if (kind === null) return unwritten(`reproduce writes tests of Python, JavaScript, TypeScript, Go and Rust sources, and ${example.module} is not a .py, .js/.mjs/.cjs/.ts/.mts/.cts, .go or .rs file`)
   const title = input.name?.trim() || defaultReproducerName(example)
-  const fileName = reproducerFileName(language, title)
-  if (fileName === null) return unwritten(`name '${title}' has no letter or digit to name a test by`)
-  const { root } = anchorOf({ path: module })
-  const kept = ['tests', 'test'].find(dir => isDirectory(join(root, dir)))
-  const file = input.path !== undefined ? expandPath(input.path) : join(root, kept ?? (language === 'python' ? 'tests' : 'test'), fileName)
-  if (!file.endsWith(language === 'python' ? '.py' : '.mjs')) {
-    return unwritten(`${shownPath(file)} cannot hold it: reproduce writes ${language === 'python' ? 'a Python unittest module, a .py file' : 'an ES module for node --test, a .mjs file'}`)
+  const anchor = anchorOf({ path: input.path ?? example.module })
+  const road = reproducerRoad(kind, anchor, input.framework)
+  if (typeof road === 'string') return unwritten(road)
+  const source = async (): Promise<string> => {
+    const read = await canUseTool(ReadTool, { file_path: module }, context, parent, `${context.toolUseId ?? parent.uuid}-source`)
+    if (read.behavior !== 'allow') throw new Error(read.message)
+    return readFileSync(module, 'utf8')
   }
-  if (existsSync(file)) return unwritten(`${shownPath(file)} exists and reproduce only creates a file: pass path or name for another one`)
-  const fault = reproducerLaneFault(language, anchorOf({ path: file }), input.framework)
-  if (fault !== null) return unwritten(fault)
-  const text = reproducerText({ example, language, module, file, name: title })
+  const draft = 'writer' in road ? writerDraft(road.writer, input, example, module, title) : nativeDraft(road, anchor, input, example, module, title, source)
+  if (typeof draft === 'string') return unwritten(draft)
+  if (existsSync(draft.file)) return unwritten(`${shownPath(draft.file)} exists and reproduce only creates a file: pass path or name for another one`)
+  const text = await draft.text()
   if ('refused' in text) return unwritten(text.refused)
-  const write = { file_path: file, content: text.content }
+  const write = { file_path: draft.file, content: text.content }
   const valid = await WriteTool.validateInput(write, context)
   if (!valid.result) return unwritten(valid.message)
   const decision = await canUseTool(WriteTool, write, context, parent, context.toolUseId ?? parent.uuid)
@@ -644,13 +759,18 @@ async function reproduceCall(input: Input, context: ToolUseContext, canUseTool: 
   const written = await WriteTool.call({ ...write, ...decision.updatedInput }, context, canUseTool, parent)
   const path = shownPath(written.data.filePath)
   const lane = resolveTestLane(anchorOf({ path: written.data.filePath }).from, input.framework)
-  const call = `Test ${JSON.stringify({ op: 'run', ...(input.framework !== undefined ? { framework: input.framework } : {}), path })}`
+  const profile = lane.lane === 'runner' ? lane.profile : undefined
+  const call = `Test ${JSON.stringify({ op: 'run', ...(input.framework !== undefined ? { framework: input.framework } : {}), ...draft.select(path) })}`
+  const pending =
+    'writer' in road && road.writer === 'node-test' && profile?.runner !== 'node-test'
+      ? ' once the package has a node --test profile (a "test": "node --test" script, or *.test.* files under test/, tests/, src/ or the root)'
+      : profile !== undefined && profile.availability.state === 'unavailable'
+        ? ` once it can run: ${profile.availability.reason} (${profile.availability.remedy})`
+        : ''
   const result = [
-    `reproducer ${written.data.type === 'create' ? 'written' : 'in place'}: ${path} (${language === 'python' ? 'unittest.TestCase; the unittest and pytest lanes run it' : 'node --test'})`,
+    `reproducer ${written.data.type === 'create' ? 'written' : 'in place'}: ${path} (${draft.lane})`,
     `exercises: ${exerciseWords(example)} from ${shownPath(module)}; expected: it ${behaviourWords(example.expected)}${example.observed !== undefined ? `; reported: it ${behaviourWords(example.observed)}` : ''}`,
-    language === 'python' || (lane.lane === 'runner' && lane.profile.runner === 'node-test')
-      ? `run: ${call}`
-      : `run: ${call} once the package has a node --test profile (a "test": "node --test" script, or *.test.* files under test/, tests/, src/ or the root)`,
+    `run: ${call}${pending}`,
     'two recorded runs of it on different trees: Test {"op":"compare"}',
   ].join('\n')
   return { data: { op: 'reproduce', result, outcome: 'succeeded', written: written.data.filePath }, ...(written.effect !== undefined ? { effect: written.effect } : {}) }

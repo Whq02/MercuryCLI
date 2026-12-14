@@ -383,6 +383,7 @@ def _on_signal(signum, frame):
 for _s in (_signal.SIGTERM, _signal.SIGINT, _signal.SIGHUP):
     _signal.signal(_s, _on_signal)
 ready_texts = cfg.get("readyText")
+ready_file = cfg.get("readyFile")
 if isinstance(ready_texts, str):
     ready_texts = [ready_texts]
 ready_settle = _scaled(int(cfg.get("readySettleTicks", 2)))
@@ -649,7 +650,7 @@ else:
                 sent += 1
         if (ready_texts or stable_need) and sent >= len(sends) and resized >= len(resizes):
             text = grid_text()
-            if ready_texts and ready_at is None and all(s in text for s in ready_texts):
+            if ready_texts and ready_at is None and all(s in text for s in ready_texts) and (not ready_file or os.path.isfile(ready_file)):
                 ready_at = tick
             if stable_need and tick > last_stable_eval_tick:
                 last_stable_eval_tick = tick

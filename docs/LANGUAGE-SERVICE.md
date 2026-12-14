@@ -93,8 +93,9 @@ Positions use the 1-based `line` and `character` that Read shows.
   `impact` groups callers and uses by package, follows reverse project
   dependencies, and suggests commands without running them. For each test it
   gives the reason: a symbol reference, a change to the test itself, an import
-  chain or package membership. For an import chain it names the files in
-  between. These suggestions do not prove runtime coverage. `limit` controls
+  chain, the repository's test map or package membership. For an import chain
+  it names the files in between; for the test map, the source pattern that
+  matched. These suggestions do not prove runtime coverage. `limit` controls
   how many locations are shown (100 by default).
   Test selection reads declared test folders and patterns, including Node
   scripts, Jest and Vitest settings, pytest file names, Go build constraints
@@ -131,6 +132,63 @@ restart <server>` stops and starts one server at once; `/lsp restart` alone
 restarts the whole language service for the workspace, re-reading its
 configuration, and each server then starts on the first file it claims. A name
 that is not configured is refused with the roster.
+
+## Map source files to tests of the built product
+
+Some tests exercise the built product. They start the server, run the
+command-line program or load a compiled file, and import none of the source
+they cover, so `impact` cannot reach them through imports. A repository names
+them in `.mercury/test-map.json`:
+
+```json
+{
+  "schema": 1,
+  "areas": [
+    { "sources": ["src/server/**", "schema/*.sql"], "tests": ["e2e/api.test.mjs", "e2e/smoke"] },
+    { "sources": ["crates/cli"], "tests": ["e2e/cli/**"] }
+  ]
+}
+```
+
+Each area lists `sources` and `tests` as paths or patterns from the repository
+root, with `/` between folders. A path without a wildcard names a file or a
+whole folder. The file may hold comments. It holds no command: a mapped test
+runs the way its own project already runs it.
+
+When a changed file lies in an area's sources, `impact` lists the area's tests
+under `Tests .mercury/test-map.json declares`, each with the source pattern
+that matched. It suggests the run that collects them (Node scripts, Jest,
+Vitest, Bun or pytest), their Go package, or their Cargo integration target.
+The source can be in any language: a Rust crate or a schema file can map to
+Node or pytest tests.
+
+A mapped test that also changed, uses a changed symbol or imports the change
+keeps that reason and is listed once. A mapped test that otherwise only shares
+a package with the change is listed as declared.
+
+The combined check of `finish` and of a fold selects tests for the files both
+contributors changed and for the files where their changes meet. It also takes
+the mapped tests of those files: at most eight, in the order the map lists
+them, and only those collected by a main Jest, Vitest, `node --test` or pytest
+run that the Test tool can repeat. A configured `fold.verifyCmd` takes
+precedence. Mercury does not build the product first. A mapped test must
+build or find what it needs, as it does under the project's own test command.
+
+`impact` says under `Limits` what the map could not give:
+
+- the file is not JSON or not of the shape above; it then declares nothing;
+- a path that is absolute, starts with `~` or `!`, or holds `..` or a
+  backslash; it is skipped;
+- a test path or pattern that matches no file;
+- a named file that no declared test run collects;
+- a file the session may not read;
+- a CTest file, since CTest selects tests by target rather than by file;
+- paths longer than 256 characters, or more than 64 areas, 32 paths in one
+  list or 400 matching files; extra entries are left out.
+
+The map is read under the session's read permission, like any other file, and
+only in a folder you have trusted with project settings enabled. Otherwise
+`impact` says that it was not read.
 
 ## Preview, then apply
 

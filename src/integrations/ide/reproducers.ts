@@ -12,11 +12,13 @@ export interface BehaviourExample {
   observed?: Behaviour
 }
 
-export type ReproducerLanguage = 'python' | 'node'
+export type SourceKind = 'python' | 'script' | 'go' | 'rust'
+export type ReproducerWriter = 'unittest' | 'node-test' | 'vitest' | 'jest'
 
 type Seen = readonly ['returned', unknown] | readonly ['raised', string]
 
-const NODE_SOURCES = new Set(['.js', '.mjs', '.cjs', '.ts', '.mts', '.cts'])
+const SCRIPT_SOURCES = new Set(['.js', '.mjs', '.cjs', '.ts', '.mts', '.cts'])
+const TYPED_SOURCES = new Set(['.ts', '.mts', '.cts'])
 const NAME = /^[A-Za-z_$][A-Za-z0-9_$]*$/
 const PYTHON_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/
 const PYTHON_WORDS = new Set([
@@ -24,9 +26,12 @@ const PYTHON_WORDS = new Set([
   'for', 'from', 'global', 'if', 'import', 'in', 'is', 'lambda', 'nonlocal', 'not', 'or', 'pass', 'raise', 'return', 'try', 'while', 'with', 'yield',
 ])
 
-export function reproducerLanguage(module: string): ReproducerLanguage | null {
+export function sourceKind(module: string): SourceKind | null {
   const extension = path.extname(module).toLowerCase()
-  return extension === '.py' ? 'python' : NODE_SOURCES.has(extension) ? 'node' : null
+  if (extension === '.py') return 'python'
+  if (extension === '.go') return 'go'
+  if (extension === '.rs') return 'rust'
+  return SCRIPT_SOURCES.has(extension) ? 'script' : null
 }
 
 function isData(value: unknown): boolean {
@@ -70,10 +75,16 @@ export function defaultReproducerName(example: BehaviourExample): string {
   return `${subject} regression`
 }
 
-export function reproducerFileName(language: ReproducerLanguage, name: string): string | null {
+export function reproducerExtension(writer: ReproducerWriter, module: string): string {
+  if (writer === 'unittest') return '.py'
+  if (writer === 'node-test') return '.mjs'
+  return TYPED_SOURCES.has(path.extname(module).toLowerCase()) ? '.ts' : '.js'
+}
+
+export function reproducerFileName(writer: ReproducerWriter, name: string, module: string): string | null {
   const words = wordsOf(name).map(word => word.toLowerCase())
   if (words.length === 0) return null
-  return language === 'python' ? `test_${words.join('_')}.py` : `${words.join('-')}.test.mjs`
+  return writer === 'unittest' ? `test_${words.join('_')}.py` : `${words.join('-')}.test${reproducerExtension(writer, module)}`
 }
 
 function pythonString(text: string): string {
@@ -194,48 +205,74 @@ function nodeData(value: unknown): string {
   return text.includes('"__proto__"') ? `JSON.parse(${nodeString(text)})` : text
 }
 
-function nodeReproducer(spec: ReproducerSpec, expected: Seen, reported: Seen | undefined): { content: string } {
-  const { example } = spec
+function scriptReproducer(spec: ReproducerSpec, expected: Seen, reported: Seen | undefined): { content: string } | { refused: string } {
+  const { example, writer } = spec
+  const extension = path.extname(spec.module).toLowerCase()
+  const source = path.basename(spec.module)
+  if (writer === 'jest' && (extension === '.mts' || extension === '.cts')) return { refused: `how a jest test imports a ${extension} source depends on the project's transform and module mapping, so reproduce writes none for ${source}: write this test by hand` }
+  if (writer === 'jest' && extension === '.mjs' && spec.esm !== true) return { refused: `${source} is an ES module, and a jest test in this CommonJS package (no "type": "module" in package.json) cannot load it: write this test by hand` }
+  const framework = writer !== 'node-test'
+  const requires = writer === 'jest' && spec.esm !== true && !TYPED_SOURCES.has(extension)
+  const typed = reproducerExtension(writer, spec.module) === '.ts'
   const hop = posixRelative(path.dirname(spec.file), spec.module)
-  const specifier = hop.startsWith('.') ? hop : `./${hop}`
+  const pointed = hop.startsWith('.') ? hop : `./${hop}`
+  const specifier = framework && extension === '.ts' ? pointed.slice(0, -extension.length) : pointed
   const list = (values: unknown[] | undefined): string => (values ?? []).map(nodeData).join(', ')
   const pair = (seen: Seen): string => `[${nodeString(seen[0])}, ${seen[0] === 'raised' ? nodeString(seen[1]) : nodeData(seen[1])}]`
   const segments = example.call.split('.')
   const first = segments[0]!
   const method = segments.length > 1 ? segments.at(-1)! : null
   const owner = `${example.construct !== undefined ? `new base(${list(example.construct)})` : 'base'}${segments.slice(1, -1).map(segment => `?.${segment}`).join('')}`
-  const located = `${nodeString(first)} in subject ? subject.${first} : subject.default?.${first}`
+  const exports = typed || requires ? 'exported' : 'subject'
+  const located = requires && first === 'default' ? `'default' in exported ? exported.default : subject` : `${nodeString(first)} in ${exports} ? ${exports}.${first} : ${exports}.default?.${first}`
   const missing = nodeString(`${example.call} is not a function exported by ${specifier}`)
   const seenWords = "${seen[0]} ${String(seen[0] === 'raised' ? seen[1] : JSON.stringify(seen[1])).slice(0, 200)}"
+  const typing = typed ? ': unknown[]' : ''
+  const exists = (what: string): string => (framework ? `  if (typeof ${what} !== 'function') throw new TypeError(${missing})` : `  assert.equal(typeof ${what}, 'function', ${missing})`)
+  const fails = (kind: string): string => `    ${framework ? 'throw new Error' : 'assert.fail'}(\`reproducer:${kind}-behaviour ${seenWords}\`)`
+  const globals = writer === 'vitest' ? 'vitest' : writer === 'jest' && spec.jestGlobals === true ? '@jest/globals' : null
   return {
     content: [
-      "import assert from 'node:assert/strict'",
-      "import { test } from 'node:test'",
-      "import { isDeepStrictEqual } from 'node:util'",
-      `import * as subject from ${nodeString(specifier)}`,
+      ...(!framework
+        ? ["import assert from 'node:assert/strict'", "import { test } from 'node:test'", "import { isDeepStrictEqual } from 'node:util'", `import * as subject from ${nodeString(specifier)}`]
+        : requires
+          ? [...(globals !== null ? [`const { expect, test } = require(${nodeString(globals)})`] : []), `const subject = require(${nodeString(specifier)})`]
+          : [...(globals !== null ? [`import { expect, test } from ${nodeString(globals)}`] : []), `import * as subject from ${nodeString(specifier)}`]),
       '',
-      `const EXPECTED = ${pair(expected)}`,
-      ...(reported !== undefined ? [`const REPORTED = ${pair(reported)}`] : []),
+      ...(typed ? ['const exported: Record<string, any> = subject'] : requires ? ['const exported = Object(subject)'] : []),
+      `const EXPECTED${typing} = ${pair(expected)}`,
+      ...(reported !== undefined ? [`const REPORTED${typing} = ${pair(reported)}`] : []),
       '',
-      "const data = value => (value === undefined ? undefined : JSON.parse(JSON.stringify(value, (_, item) => (typeof item === 'number' && !Number.isFinite(item) ? String(item) : item))))",
-      "const shows = (seen, wanted) => (wanted[0] === 'raised' ? seen[0] === 'raised' && seen[1].includes(wanted[1]) : isDeepStrictEqual(seen, wanted))",
+      `const data = (value${typed ? ': unknown' : ''})${typed ? ': unknown' : ''} => (value === undefined ? undefined : JSON.parse(JSON.stringify(value, (_, item) => (typeof item === 'number' && !Number.isFinite(item) ? String(item) : item))))`,
+      ...(framework
+        ? [
+            `const same = (seen${typing}, wanted${typing})${typed ? ': boolean' : ''} => {`,
+            '  try {',
+            '    expect(seen).toStrictEqual(wanted)',
+            '    return true',
+            '  } catch {',
+            '    return false',
+            '  }',
+            '}',
+            `const shows = (seen${typing}, wanted${typing})${typed ? ': boolean' : ''} => (wanted[0] === 'raised' ? seen[0] === 'raised' && String(seen[1]).includes(String(wanted[1])) : same(seen, wanted))`,
+          ]
+        : ["const shows = (seen, wanted) => (wanted[0] === 'raised' ? seen[0] === 'raised' && seen[1].includes(wanted[1]) : isDeepStrictEqual(seen, wanted))"]),
       '',
       `test(${nodeString(spec.name)}, async () => {`,
-      ...(method === null
-        ? [`  const target = ${located}`, `  assert.equal(typeof target, 'function', ${missing})`]
-        : [`  const base = ${located}`, `  const owner = ${owner}`, `  assert.equal(typeof owner?.${method}, 'function', ${missing})`]),
-      '  let seen',
+      ...(method === null ? [`  const target = ${located}`, exists('target')] : [`  const base = ${located}`, `  const owner = ${owner}`, exists(`owner?.${method}`)]),
+      `  let seen${typing}`,
       '  try {',
       `    seen = ['returned', await ${method === null ? 'target' : `owner.${method}`}(${list(example.args)})]`,
       '  } catch (error) {',
-      "    seen = ['raised', `${error?.name ?? 'Error'}: ${error?.message ?? error}`]",
+      typed
+        ? "    seen = ['raised', `${(error as Error)?.name ?? 'Error'}: ${(error as Error)?.message ?? error}`]"
+        : "    seen = ['raised', `${error?.name ?? 'Error'}: ${error?.message ?? error}`]",
       '  }',
       "  if (seen[0] === 'returned') seen[1] = data(seen[1])",
       '  if (!shows(seen, EXPECTED)) {',
-      ...(reported !== undefined
-        ? ["    const kind = shows(seen, REPORTED) ? 'reported' : 'other'", `    assert.fail(\`reproducer:\${kind}-behaviour ${seenWords}\`)`]
-        : [`    assert.fail(\`reproducer:unexpected-behaviour ${seenWords}\`)`]),
+      ...(reported !== undefined ? ["    const kind = shows(seen, REPORTED) ? 'reported' : 'other'", fails('${kind}')] : [fails('unexpected')]),
       '  }',
+      ...(framework ? ['  expect(shows(seen, EXPECTED)).toBe(true)'] : []),
       '})',
       '',
     ].join('\n'),
@@ -244,14 +281,16 @@ function nodeReproducer(spec: ReproducerSpec, expected: Seen, reported: Seen | u
 
 export interface ReproducerSpec {
   example: BehaviourExample
-  language: ReproducerLanguage
+  writer: ReproducerWriter
   module: string
   file: string
   name: string
+  esm?: boolean
+  jestGlobals?: boolean
 }
 
 export function reproducerText(spec: ReproducerSpec): { content: string } | { refused: string } {
   const expected = seenOf(spec.example.expected)
   const reported = spec.example.observed === undefined ? undefined : seenOf(spec.example.observed)
-  return spec.language === 'python' ? pythonReproducer(spec, expected, reported) : nodeReproducer(spec, expected, reported)
+  return spec.writer === 'unittest' ? pythonReproducer(spec, expected, reported) : scriptReproducer(spec, expected, reported)
 }

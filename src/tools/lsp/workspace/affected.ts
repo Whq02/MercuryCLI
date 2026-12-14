@@ -8,10 +8,11 @@ import { dependants, family, readGraph, type Graph } from './graph.js'
 import { importReach } from './imports.js'
 import type { Unit } from './manifests.js'
 import { cargoTestTargets, goTags } from './targets.js'
+import { DECLARED_CHECKS, TEST_MAP, declaredTests, type DeclaredTests } from './testMap.js'
 
 export type TestCommand = { cwd: string; argv: string[] }
 type TestFile = { dir: string; path: string; framework?: string }
-export type SuggestedTest = { path: string; basis: 'symbol' | 'changed' | 'imports' | 'package'; through: string[] }
+export type SuggestedTest = { path: string; basis: 'symbol' | 'changed' | 'imports' | 'declared' | 'package'; through: string[] }
 export type Affected = { packages: string[]; tests: string[]; suggestions: SuggestedTest[]; selections: TestFile[]; commands: TestCommand[]; limitations: string[] }
 
 function pathArg(cwd: string, file: string): string {
@@ -40,7 +41,7 @@ function runArgv(run: TestRun, related: boolean, paths: readonly string[]): stri
   return run.framework === 'bun' ? ['bun', 'test', ...paths] : ['python', '-m', 'pytest', ...paths]
 }
 
-export async function selectAffected(graph: Graph, changed: string[], uses: string[], scope: ReadScope, pairs?: ReadonlySet<string>): Promise<Affected> {
+export async function selectAffected(graph: Graph, changed: string[], uses: string[], scope: ReadScope, pairs?: ReadonlySet<string>, map?: DeclaredTests): Promise<Affected> {
   const { root, owners } = graph
   const limitations = [...graph.gaps]
   const inputs = [...new Set([...changed, ...uses])].filter(file => inside(root, file))
@@ -54,7 +55,7 @@ export async function selectAffected(graph: Graph, changed: string[], uses: stri
   for (const file of graph.files) {
     scope.signal?.throwIfAborted()
     const owner = owners(file)[0]
-    const runs = !owner || affected.has(owner) ? await collected.runs(file) ?? (pairs?.has(file) ? [] : undefined) : undefined
+    const runs = !owner || affected.has(owner) || map?.files.has(file) ? await collected.runs(file) ?? (pairs?.has(file) ? [] : undefined) : undefined
     if (runs) declared.set(file, runs)
   }
   const scripted = new Set([...declared.keys()].filter(file => family(file) === 'node' || family(file) === 'python'))
@@ -76,6 +77,24 @@ export async function selectAffected(graph: Graph, changed: string[], uses: stri
   }
   const crates = dependants(graph, inputs.flatMap(owners).filter(unit => unit.kind === 'cargo' && !narrowed.has(unit)))
   for (const unit of crates) narrowed.delete(unit)
+  const mappedCargo = new Set<string>()
+  const cargoEntries = new Map<Unit, string[]>()
+  for (const file of map?.files.keys() ?? []) {
+    const [owner] = owners(file)
+    if (owner?.kind !== 'cargo' || !declared.has(file)) continue
+    const top = join(owner.dir, 'tests')
+    if (dirname(file) !== top && !(basename(file) === 'main.rs' && dirname(dirname(file)) === top)) continue
+    cargoEntries.set(owner, [...cargoEntries.get(owner) ?? [], file])
+  }
+  for (const [owner, files] of cargoEntries) {
+    const targets = await cargoTestTargets(graph, owner, files, scope)
+    if (!targets) continue
+    for (const target of targets) mappedCargo.add(target.root)
+    if (!crates.has(owner)) {
+      const distinct = new Map([...narrowed.get(owner) ?? [], ...targets].map(target => [target.root, target]))
+      narrowed.set(owner, [...distinct.values()])
+    }
+  }
   const goDirs = new Set(inputs.filter(path => path.endsWith('.go')).map(file => dirname(file)))
   for (const dir of goDirs) for (const next of graph.goImporters.get(dir) ?? []) goDirs.add(next)
   const show = (file: string): string => toPosixSeparators(relative(root, file))
@@ -85,6 +104,8 @@ export async function selectAffected(graph: Graph, changed: string[], uses: stri
   const byUnit = new Map<Unit, string[]>()
   const tagged = new Map<string, string[]>()
   const constrained: string[] = []
+  const chosen = new Set<string>()
+  const explicit = new Set<string>()
   for (const [file, runs] of declared) {
     scope.signal?.throwIfAborted()
     const owner = owners(file)[0]
@@ -104,7 +125,7 @@ export async function selectAffected(graph: Graph, changed: string[], uses: stri
       hops = link?.files.slice(1) ?? []
       through = link?.unit ? [...hops.map(show), link.unit] : hops.filter(hop => !altered.has(hop)).map(show)
     } else if (owner?.kind === 'go') {
-      if (!stated && !goDirs.has(dirname(file)) && !inputs.some(input => basename(input) === 'go.mod' && dirname(input) === owner.dir)) continue
+      if (!stated && !map?.files.has(file) && !goDirs.has(dirname(file)) && !inputs.some(input => basename(input) === 'go.mod' && dirname(input) === owner.dir)) continue
       const tags = await readWorkspaceText(file, scope).then(text => goTags(file, text), () => null)
       scope.signal?.throwIfAborted()
       if (!tags) {
@@ -123,7 +144,16 @@ export async function selectAffected(graph: Graph, changed: string[], uses: stri
         unreadable()
         continue
       }
-      basis ??= targets ? 'imports' : 'package'
+      basis ??= mappedCargo.has(file) ? 'declared' : targets ? 'imports' : 'package'
+    }
+    const areas = map?.files.get(file)
+    if (areas && (runs.length || owner?.kind === 'go' || mappedCargo.has(file))) {
+      chosen.add(file)
+      if (!basis || basis === 'package' || basis === 'declared') {
+        basis = 'declared'
+        through = [...areas]
+        explicit.add(file)
+      }
     }
     if (!basis) continue
     suggestions.push({ path: show(file), basis, through })
@@ -138,6 +168,18 @@ export async function selectAffected(graph: Graph, changed: string[], uses: stri
     }
     const command = { cwd: relative(root, cwd) || '.', argv }
     commands.set(JSON.stringify(command), command)
+  }
+  if (map) {
+    const taken = new Set(selections.map(test => resolve(root, test.dir, test.path)))
+    const more: TestFile[] = []
+    if (pairs) for (const file of map.files.keys()) {
+      if (!chosen.has(file) || taken.has(file)) continue
+      const target = testSelection(root, file, declared.get(file)?.find(run => run.main), false)
+      if (target) more.push(target)
+    }
+    selections.push(...more.slice(0, DECLARED_CHECKS))
+    limitations.push(...map.limits(chosen))
+    if (more.length > DECLARED_CHECKS) limitations.push(`${TEST_MAP}: ${more.length - DECLARED_CHECKS} more declared test(s) were left out of the combined check; the first ${DECLARED_CHECKS} in its order were taken`)
   }
   const cargo = new Map<Unit, Set<string>>()
   const listed = new Map<string, { run: TestRun; files: string[] }>()
@@ -154,7 +196,7 @@ export async function selectAffected(graph: Graph, changed: string[], uses: stri
     const { sources } = keyed(related, run, () => ({ sources: new Set<string>() }))
     for (const file of inputs) if (family(file) === 'node' && !declared.has(file) && !file.endsWith('.json')) sources.add(pathArg(run.cwd, file))
   }
-  for (const project of affected) {
+  for (const project of new Set([...affected, ...byUnit.keys()])) {
     const home = graph.workspace.get(project)
     const files = byUnit.get(project) ?? []
     if (project.kind === 'cargo') {
@@ -182,7 +224,7 @@ export async function selectAffected(graph: Graph, changed: string[], uses: stri
         const runs = declared.get(file)!
         const run = runs.find(candidate => candidate.main) ?? runs[0]
         if (!run) loose.push(file)
-        else if (!run.main || !related.get(JSON.stringify([run.framework, run.cwd, run.flags]))?.sources.size || altered.has(file)) keyed(listed, run, () => ({ files: [] as string[] })).files.push(file)
+        else if (!run.main || !related.get(JSON.stringify([run.framework, run.cwd, run.flags]))?.sources.size || altered.has(file) || explicit.has(file)) keyed(listed, run, () => ({ files: [] as string[] })).files.push(file)
       }
       if (loose.every(file => /\.[cm]?js$/.test(file))) {
         if (loose.length) add(project.dir, ['node', '--test', ...loose.map(file => pathArg(project.dir, file))])
@@ -201,23 +243,31 @@ export async function selectAffected(graph: Graph, changed: string[], uses: stri
   return { packages: [...new Set([...affected].map(item => item.name))].sort(), tests: suggestions.map(test => test.path).sort(), suggestions, selections, commands: [...commands.values()], limitations: [...new Set(limitations)] }
 }
 
-export async function affectedByFiles(root: string, changedFiles: readonly string[], scope: ReadScope = {}, paired: readonly string[] = []): Promise<Affected> {
+export async function affectedByFiles(root: string, changedFiles: readonly string[], scope: ReadScope = {}, paired: readonly string[] = [], map?: DeclaredTests): Promise<Affected> {
   scope.signal?.throwIfAborted()
   const dir = resolve(root)
   const files = [...new Set(changedFiles.map(file => resolve(dir, file)))].filter(file => inside(dir, file) && (!scope.allow || scope.allow(file)))
   if (!files.length) return { packages: [], tests: [], suggestions: [], selections: [], commands: [], limitations: ['no readable changed files'] }
-  const graph = await readGraph(dir, files, scope)
-  const selected = await selectAffected(graph, files, [], scope, new Set(paired.map(file => resolve(dir, file))))
+  const graph = await readGraph(dir, [...files, ...map?.files.keys() ?? []], scope)
+  const selected = await selectAffected(graph, files, [], scope, new Set(paired.map(file => resolve(dir, file))), map)
   scope.signal?.throwIfAborted()
   return selected
 }
 
-export async function foldTests(context: ToolUseContext, root: string, shared: readonly string[], paired: readonly string[]): Promise<TestFile[]> {
-  const files = shared.filter(file => {
+export async function foldSelections(root: string, shared: readonly string[], paired: readonly string[], scope: ReadScope, honoured?: (root: string) => boolean | Promise<boolean>): Promise<TestFile[]> {
+  const named = shared.filter(file => !isAbsolute(file) && !controlCharacterPathRefusal(file))
+  if (!named.length) return []
+  const dir = resolve(root)
+  const map = await declaredTests(dir, named.map(file => resolve(dir, file)), scope, honoured)
+  const files = named.filter(file => {
     const kind = family(file)
-    return (kind === 'node' || kind === 'python') && !isAbsolute(file) && !controlCharacterPathRefusal(file)
+    return kind === 'node' || kind === 'python' || map.sources.has(resolve(dir, file))
   })
   if (!files.length) return []
+  return (await affectedByFiles(root, files, scope, paired, map)).selections
+}
+
+export async function foldTests(context: ToolUseContext, root: string, shared: readonly string[], paired: readonly string[]): Promise<TestFile[]> {
   const { scopeFor } = await import('./scope.js')
-  return (await affectedByFiles(root, files, scopeFor(context, []), paired)).selections
+  return foldSelections(root, shared, paired, scopeFor(context, []))
 }

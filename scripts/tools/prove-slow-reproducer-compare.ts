@@ -252,11 +252,25 @@ try {
       ],
       { cwd: root, argv: ['--sovereign'] },
     )
-    const [refused, compared] = [verdicts[1]![0], verdicts[5]![0]]
+    const [wrote, compared] = [verdicts[1]![0], verdicts[5]![0]]
     const [otherLane, named] = verdicts[6]!
-    check('a vitest project: reproduce says it has no vitest writer and writes nothing', refused !== undefined && refused.said === 'tests of this project run under vitest, and reproduce has no vitest writer: it writes node --test and Python unittest files — nothing was written' && !existsSync(join(root, 'test')), refused?.said)
+    const file = join(root, 'src/part-regression.test.ts')
+    const body = existsSync(file) ? readFileSync(file, 'utf8') : ''
+    check('Vitest gets a TypeScript test beside the module using Vitest imports and expectations', wrote?.said.includes('reproducer written: src/part-regression.test.ts (vitest)') === true && body.includes("import { expect, test } from 'vitest'") && body.includes("import * as subject from './part'") && body.includes('expect(seen).toStrictEqual(wanted)') && body.includes('await target(1)') && !body.includes('node:test'), wrote?.said)
     check('a vitest project: compare still pairs two recorded runs by the cases the runner named', compared !== undefined && compared.said.includes(`compare ${runIdOf(verdicts[2]![0])} → ${runIdOf(verdicts[4]![0])} · vitest`) && compared.said.includes('passing in both (2):') && compared.said.includes('src/part.test.ts::part 1: passed → passed') && compared.said.includes('pinned no test file'), compared?.said)
     check('a Python source where another runner runs the tests: nothing is written until the framework is named, and then the run call carries it', otherLane !== undefined && otherLane.said === 'tests of this project run under vitest: a Python reproducer needs framework:"unittest" here and on its runs — nothing was written' && named !== undefined && named.said.includes('reproducer written: tests/test_double_regression.py') && named.said.includes('run: Test {"op":"run","framework":"unittest","path":"tests/test_double_regression.py"}'), `${otherLane?.said}\n${named?.said}`)
+  }
+  {
+    const root = project('jest', { 'package.json': JSON.stringify({ devDependencies: { jest: '*' } }), 'src/slug.js': SLUG })
+    const file = 'src/slugify-regression.test.js'
+    const [, [wrote], [missing], [again], [compared]] = await toolVerdicts(
+      [{ calls: [search] }, { calls: [reproduceSlug] }, { calls: [test({ op: 'run', path: file })] }, { calls: [reproduceSlug] }, { calls: [compare] }],
+      { cwd: root, answer: 'allow' },
+    )
+    const body = existsSync(join(root, file)) ? readFileSync(join(root, file), 'utf8') : ''
+    check('Jest uses the usual Write ask and a local CommonJS test with the reported result', wrote?.asked === `Writing ${join(root, file)}` && wrote.said.includes('reproducer written: ' + file + ' (jest)') && wrote.said.includes('run: Test {"op":"run","path":"' + file + '"}') && body.includes("require('./slug.js')") && body.includes("test('slugify regression', async () => {") && body.includes('expect(seen).toStrictEqual(wanted)') && body.includes('reproducer:') && !body.includes('node:test'), JSON.stringify(wrote))
+    check('a missing Jest binary does not prevent writing, run reports it, and compare has no run', wrote?.said.includes('node_modules/.bin/jest is missing') === true && missing?.said.includes('test run unavailable: jest is declared') === true && compared?.said.includes('no recorded test runs yet') === true, JSON.stringify({ wrote, missing, compared }))
+    check('the same file is not proposed twice', again?.asked === null && again.said.includes('exists and reproduce only creates a file'), JSON.stringify(again))
   }
   const toolchain = lspToolchain(scratch, process.env.PATH ?? '')
   const SAME_TWO = '1 now passing · 0 now failing · 0 still failing · 1 passing in both · 0 not compared · 1 not shown'
@@ -266,16 +280,16 @@ try {
     const verdicts = await toolVerdicts(
       [
         { calls: [search] },
-        { calls: [test({ op: 'reproduce', example: { module: 'calc.go', call: 'Add', args: [1, 2], expected: { returns: 3 } } })] },
+        { calls: [test({ op: 'reproduce', example: { module: 'calc.go', call: 'Add', args: [1, 2], expected: { returns: 3 }, observed: { returns: -1 } } })] },
         ...(driven ? [{ calls: [test({ op: 'run' })] }, { calls: edit(join(root, 'calc.go'), 'return a - b', 'return a + b') }, { calls: [test({ op: 'run' })] }, { calls: [compare] }] : []),
       ],
       { cwd: root, argv: ['--sovereign'], env: { ...toolchain.env, GOENV: 'off', GOPROXY: 'off', GOTOOLCHAIN: 'local', GOMAXPROCS: '2' } },
     )
-    const refused = verdicts[1]![0]
-    check('a Go source: reproduce names the sources it writes for and writes nothing', refused !== undefined && refused.said === 'reproduce writes Python and node --test reproducers, and calc.go is neither a .py nor a .js/.mjs/.cjs/.ts/.mts/.cts source — nothing was written' && !existsSync(join(root, 'test')) && !existsSync(join(root, 'tests')), refused?.said)
+    const wrote = verdicts[1]![0]
+    check('Go writes beside the source and suggests the generated test by package and name', wrote?.said.includes('reproducer written: add_regression_test.go (go test)') === true && wrote.said.includes('run: Test {"op":"run","node":".::TestAddRegression"}') && existsSync(join(root, 'add_regression_test.go')), wrote?.said)
     if (driven) {
       const pair = verdicts[5]![0]
-      check('a Go project under its own go test: compare pairs the two runs by the names go test reports, and says no test file was pinned', pair !== undefined && pair.said.includes(`compare ${runIdOf(verdicts[2]![0])} → ${runIdOf(verdicts[4]![0])} · go`) && pair.said.includes('example.com/calc::TestAdd: failed → passed') && pair.said.includes('earlier failure: Add(1, 2) = -1, want 3') && pair.said.includes('example.com/calc::TestKept: passed → passed') && pair.said.includes('pinned no test file') && pair.said.endsWith(SAME_TWO), pair?.said)
+      check('a Go project under its own go test: compare pairs the two runs by the names go test reports, and says no test file was pinned', pair !== undefined && pair.said.includes(`compare ${runIdOf(verdicts[2]![0])} → ${runIdOf(verdicts[4]![0])} · go`) && pair.said.includes('example.com/calc::TestAdd: failed → passed') && pair.said.includes('earlier failure: Add(1, 2) = -1, want 3') && pair.said.includes('example.com/calc::TestKept: passed → passed') && pair.said.includes('example.com/calc::TestAddRegression: failed → passed') && pair.said.includes("earlier failure: the example's reported behaviour (returned -1)") && pair.said.includes('pinned no test file') && pair.said.endsWith(SAME_TWO.replace('1 now passing', '2 now passing')), pair?.said)
     } else noteProofSkip('reproducer-compare', 'no go on PATH — the go test comparison row did not run')
   }
   if (toolchain.rust === undefined) {
@@ -304,7 +318,7 @@ try {
       ],
       { cwd: root, argv: ['--sovereign'], env: { MERCURY_PYTHON: join(root, 'no-such-python') } },
     )
-    check('a JavaScript source where Python runs the tests: nothing is written, and the framework to name is said', verdicts[4]![0]?.said === 'tests of this project run under Python: a node --test reproducer needs framework:"node-test" here and on its runs — nothing was written' && !existsSync(join(root, 'test')), verdicts[4]![0]?.said)
+    check('a JavaScript source where Python runs the tests: nothing is written, and the framework to name is said', verdicts[4]![0]?.said === 'tests of this project run under Python: a JavaScript or TypeScript reproducer needs framework:"node-test", "vitest" or "jest" here and on its runs — nothing was written' && !existsSync(join(root, 'test')), verdicts[4]![0]?.said)
     check('an interpreter pin that names nothing: the reproducer is still written (writing runs nothing)', verdicts[1]![0]?.said.includes(`reproducer written: ${CART_TEST} (unittest.TestCase; the unittest and pytest lanes run it)`) === true && existsSync(join(root, CART_TEST)), verdicts[1]![0]?.said)
     check('an interpreter pin that names nothing: the run is unavailable, and compare then has no run and invents none', verdicts[2]![0]?.said.startsWith('test run unavailable: ') === true && verdicts[3]![0]?.said === 'no recorded test runs yet — op:"run" first', `${verdicts[2]![0]?.said}\n${verdicts[3]![0]?.said}`)
   }
