@@ -409,7 +409,7 @@ async function daemonRun(args: string[]): Promise<void> {
         const rosterRef = roster
         handover = handoverState(
           handoverPredecessor,
-          short => rosterRef?.has(short).present ?? false,
+          (short, id) => rosterRef !== null && (rosterRef.has(short).present || rosterRef.holdsSession(id)),
           () => Object.values(readSessionWorkersSnapshot().state === 'known' ? readSessionWorkers() : {}),
           await atBootStep(state, 'the handover take')(readHandoverHosts(handoverPredecessor, controlKey)),
         )

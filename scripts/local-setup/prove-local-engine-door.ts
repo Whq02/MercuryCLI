@@ -13,7 +13,7 @@ import { removeScratch } from '../lib/removeScratch.ts'
 const WAIT_MS = 90_000
 const MIB = 1024 ** 2
 const STREAM_BYTES = 64 * MIB
-const HELD_BOUND = 16 * MIB
+const BACKLOG_BOUND = MIB
 const QWEN2B = {
   repo: 'unsloth/Qwen3.5-2B-GGUF',
   file: 'Qwen3.5-2B-Q4_K_M.gguf',
@@ -97,13 +97,26 @@ else if (process.env.STAND_IN_STREAM_BYTES !== undefined) {
   process.exit(42)
 }
 `
+const BACKLOG_PROBE = `const { appendFileSync } = require('node:fs')
+const { ServerResponse } = require('node:http')
+const write = ServerResponse.prototype.write
+let most = 0
+ServerResponse.prototype.write = function (...args) {
+  const taken = write.apply(this, args)
+  if (this.writableLength > most) {
+    most = this.writableLength
+    appendFileSync(process.env.ENGINE_BACKLOG_CAPTURE, JSON.stringify({ bytes: most }) + '\\n')
+  }
+  return taken
+}
+`
 
 type World = ReturnType<typeof builtWorld>
 type Start = { asked: 'start'; args: string[]; model: string; bytes: number | null; ino: number | null }
 type Row = { asked: 'list-devices' } | Start
 type Ran = { status: number | null; out: string; rows: Row[]; starts: Start[] }
 type Sent = { event: 'held' | 'sent-all' | 'cut'; sent: number; lines?: number }
-type Engine = { port: number; said: () => string; rows: () => Sent[]; stop: () => Promise<void> }
+type Engine = { port: number; said: () => string; rows: () => Sent[]; backlog: () => number; stop: () => Promise<void> }
 
 let failures = 0
 const claim = (rule: string) => (label: string, ok: boolean, detail = ''): void => {
@@ -174,7 +187,10 @@ async function engine({ world, env, capture }: ReturnType<typeof standIn>, argv:
 async function startEngine(root: string): Promise<Engine> {
   const { world, capture, env } = standIn(root, MAC_8GB, { STAND_IN_STREAM_BYTES: String(STREAM_BYTES) })
   const port = await freePort()
-  const child: ChildProcess = spawn(nodeBinPath(), [builtDist(), '--local-engine', 'serve', QWEN2B.repo, '--context', '32768', '--port', String(port), '--drain-seconds', '1.15'], { env: { ...world.env, MERCURY_CREDENTIAL_STORE: 'file', ...env }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+  const probe = join(world.home, 'response-backlog.cjs')
+  const backlog = join(world.home, 'response-backlog.jsonl')
+  writeFileSync(probe, BACKLOG_PROBE)
+  const child: ChildProcess = spawn(nodeBinPath(), ['--require', probe, builtDist(), '--local-engine', 'serve', QWEN2B.repo, '--context', '32768', '--port', String(port), '--drain-seconds', '1.15'], { env: { ...world.env, MERCURY_CREDENTIAL_STORE: 'file', ...env, ENGINE_BACKLOG_CAPTURE: backlog }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
   let said = ''
   child.stdout!.on('data', chunk => (said += String(chunk)))
   child.stderr!.on('data', chunk => (said += String(chunk)))
@@ -185,6 +201,7 @@ async function startEngine(root: string): Promise<Engine> {
     port,
     said: () => said,
     rows: () => asked<Sent>(capture),
+    backlog: () => asked<{ bytes: number }>(backlog).at(-1)?.bytes ?? 0,
     stop: async () => {
       if (childEnded(child)) return
       child.kill('SIGTERM')
@@ -264,10 +281,12 @@ try {
   {
     const check = claim('runServe (src/models/local-engine/server/serve.ts) hands its --backend to resolveLlamaServer (src/models/local-engine/server/llama.ts), which reads --list-devices only for a start that may use a GPU')
     const asks = (rows: Row[]): string => rows.map(row => row.asked).join(' → ') || 'nothing'
-    const cpu = await engine(standIn(cached.root, MAC_8GB, { STAND_IN_DEVICES: 'never' }), await serveArgs('--backend', 'cpu'))
+    const [cpu, auto] = await Promise.all([
+      engine(standIn(cached.root, MAC_8GB, { STAND_IN_DEVICES: 'never' }), await serveArgs('--backend', 'cpu')),
+      engine(standIn(cached.root), await serveArgs('--backend', 'auto')),
+    ])
     const cpuStart = cpu.rows.find(row => row.asked === 'start')
     check('--backend cpu starts llama.cpp on the CPU without asking it for its devices, though that question would never be answered', cpuStart !== undefined && cpuStart.asked === 'start' && cpuStart.args.join(' ').includes('--device none') && !cpu.rows.some(row => row.asked === 'list-devices'), `llama-server was asked: ${asks(cpu.rows)} · ${cpu.out.slice(-200)}`)
-    const auto = await engine(standIn(cached.root), await serveArgs('--backend', 'auto'))
     const autoStart = auto.rows.find(row => row.asked === 'start')
     check('--backend auto still asks for the devices first and starts on the GPU they name', auto.rows[0]?.asked === 'list-devices' && autoStart !== undefined && autoStart.asked === 'start' && autoStart.args.join(' ').includes('--n-gpu-layers all'), `llama-server was asked: ${asks(auto.rows)} · ${auto.out.slice(-200)}`)
   }
@@ -299,6 +318,9 @@ try {
 
     const slow = await startEngine(cached.root)
     engines.push(slow)
+    const left = await startEngine(cached.root)
+    engines.push(left)
+    const leaver = ask(left.port)
     check('the engine serves the stand-in model', slow.said().includes('serving '), slow.said().slice(-400))
     const listing = await fetch(`http://127.0.0.1:${slow.port}/v1/models`, { signal: AbortSignal.timeout(WAIT_MS) }).then(response => response.json()) as { data?: { separate_tool_template?: boolean }[] }
     check('the engine reports a template that can show new tools at the search result', listing.data?.[0]?.separate_tool_template === true, JSON.stringify(listing))
@@ -306,7 +328,8 @@ try {
     await reader.stopped
     const taken = reader.got()
     const first = await until(() => slow.rows().find(row => row.event === 'held' || row.event === 'sent-all'))
-    check(`while the reader has stopped, llama.cpp is held back within ${mib(HELD_BOUND)} of a ${mib(STREAM_BYTES)} reply${first?.event === 'held' ? ` (after ${mib(first.sent)})` : ''}`, first?.event === 'held' && first.sent - taken <= HELD_BOUND, first === undefined ? 'the upstream reported nothing' : `the reader had taken ${mib(taken)}; llama.cpp ${first.event === 'sent-all' ? 'had sent the whole reply, which the proxy was holding' : `was held after ${mib(first.sent)}`}`)
+    const backlog = slow.backlog()
+    check(`while the reader has stopped, llama.cpp is held back and the engine's response holds within ${mib(BACKLOG_BOUND)} of a ${mib(STREAM_BYTES)} reply${first?.event === 'held' ? ` (llama.cpp after ${mib(first.sent)}, the response holding ${Math.ceil(backlog / 1024)} KiB)` : ''}`, first?.event === 'held' && backlog <= BACKLOG_BOUND, first === undefined ? 'the upstream reported nothing' : `the reader had taken ${mib(taken)}; llama.cpp ${first.event === 'sent-all' ? 'had sent the whole reply' : `was held after ${mib(first.sent)}`}; the engine's response held ${mib(backlog)}`)
     reader.socket.resume()
     await reader.ended
     const body = reader.body()
@@ -317,9 +340,6 @@ try {
     await slow.stop()
     if (process.platform !== 'win32') check('on SIGTERM the engine says the exact drain time set at launch', slow.said().includes('may finish within 1.15 s'), slow.said().slice(-400))
 
-    const left = await startEngine(cached.root)
-    engines.push(left)
-    const leaver = ask(left.port)
     await leaver.stopped
     const before = await until(() => left.rows().find(row => row.event === 'held' || row.event === 'sent-all'))
     leaver.socket.destroy()

@@ -9,6 +9,7 @@ export type GateNeeds = {
   readonly startedAt: number
   readonly controlKey: string
   readonly runnerOf: (pid: number) => { readonly short: string; readonly session: string | undefined } | undefined
+  readonly holdsSession: (sessionId: string) => boolean
   readonly serviceOf: (pid: number) => { readonly name: string; readonly session: string | undefined } | undefined
   readonly gatedHostOf: (raw: Record<string, unknown>) => number | null
 }
@@ -91,7 +92,7 @@ export async function gateControlRequest(needs: GateNeeds, peer: PeerRead, op: s
   const sending = op === SESSION_VERBS.sendWords.daemon.op
   const candidate = standing.stands === 'inside' ? standing.session === null : standing.stands === 'outside' && sending && typeof raw.by === 'string' && raw.by.startsWith('operator:phone:')
   if (candidate && !('unread' in peer) && raw.op === op) {
-    const keeper = await verifiedKeeper(peer, raw, needs.startedAt)
+    const keeper = await verifiedKeeper(peer, raw, needs.startedAt, needs.holdsSession)
     if (keeper !== null) return { admit: true, passage: null, ...(sending ? { phone: keeper } : {}) }
   }
   switch (standing.stands) {

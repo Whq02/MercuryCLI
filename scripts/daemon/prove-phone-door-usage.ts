@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileProtection, ownerOnlyFile, readWriteFile } from '../lib/ownerOnly.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
+import { encodeSeedTranscript } from '../lib/seedTranscript.ts'
 import type { Chat, Crewmate, Directory, Login } from '../../src/daemon/phone-door/wire/directory.ts'
 
 const HINT =
@@ -43,6 +44,28 @@ const LOGINS = resolve(import.meta.dir, '../../src/daemon/phone-door/logins.ts')
 const OFFERED = `;(globalThis).MACRO = { VERSION: '1.0.0' }
 const { loginsOf } = await import(process.argv[1])
 console.log(JSON.stringify(loginsOf({ own: true, daemonDir: process.argv[2] })))`
+
+const ACCOUNTED = `;(globalThis).MACRO = { VERSION: '1.0.0' }
+const { addToTotalSessionCost, restoreCostStateForSession } = await import(process.argv[1])
+const { sessionModelSpendRows } = await import(process.argv[2])
+const { enableConfigs } = await import(process.argv[3])
+enableConfigs()
+const { model, usage, before } = JSON.parse(process.argv[4])
+const earlier = { ...usage, request_started_at_ms: before }
+const book = reading => {
+  addToTotalSessionCost(0.01, reading, model)
+  return { modelSpend: sessionModelSpendRows() }
+}
+const late = book(earlier)
+book(usage)
+const live = book(earlier)
+const restore = async (id, path) => {
+  if (!await restoreCostStateForSession(id, path)) throw new Error('the recorded reply was not restored')
+  return { modelSpend: sessionModelSpendRows() }
+}
+const resumed = await restore('resumed', process.argv[5])
+const old = await restore('old', process.argv[6])
+console.log(JSON.stringify({ live, late, resumed, old }))`
 
 const KEPT = `;(globalThis).MACRO = { VERSION: '1.0.0' }
 const { keepLoginsOfThisHome } = await import(process.argv[1])
@@ -263,9 +286,28 @@ try {
   const percent = (key: string, label: string, used: number) => ({ key, label, value: { kind: 'percent' as const, used_pct: used } })
   const claude = { id: 'anthropic', provider: 'Anthropic', by: 'oauth', account_id: 'account-of-the-sign-in', billing: 'plan', meters: [percent('window:5h', '5 hours', 10), percent('window:7d', 'Weekly', 60), percent('pool:seven_day_opus', 'Opus weekly', 80), percent('pool:seven_day_sonnet', 'Sonnet weekly', 90)], windows: [], models: [] } as unknown as Login
   const spent = (model: string, sentOn: string, lastUsedAtMs: number) => ({ model, sentOn, inputTokens: 10, outputTokens: 10, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, costUSD: 0.01, unpricedTurns: 0, lastUsedAtMs })
+  signedInAs(scratch, 'sonnet@example.test', '33333333-3333-4333-8333-333333333333')
+  const before = SENT_AT - 600_000
+  const transcript = (sessionId: string, times: number[]): string => {
+    const path = join(scratch, `${sessionId}.jsonl`)
+    const rows = times.map((time, i) => ({ ...reply(`msg_${i}`, 10, 'sign-in'), sessionId, timestamp: new Date(time).toISOString() }))
+    writeFileSync(path, encodeSeedTranscript(rows, sessionId))
+    return path
+  }
+  const { live, late, resumed, old } = inHome<Record<'live' | 'late' | 'resumed' | 'old', Record<string, unknown>>>(scratch, {}, ACCOUNTED, [
+    resolve(import.meta.dir, '../../src/models/usage/sessionCost.ts'),
+    resolve(import.meta.dir, '../../src/engine/connector/modelSpendFacts.ts'),
+    resolve(import.meta.dir, '../../src/platform/config/globalConfig.ts'),
+    JSON.stringify({ ...reply('live-sonnet', 10).message, before }),
+    transcript('resumed', [SENT_AT, before]),
+    transcript('old', [before]),
+  ])
   const sessions: Array<[string, string, Record<string, unknown>]> = [
     ['on-opus', 'claude-opus-5-5', { totalCostUSD: 0.75, modelSpend: [spent('claude-opus-5-5', 'sign-in', SENT_AT)] }],
-    ['on-sonnet', 'claude-sonnet-5-5', { modelSpend: [spent('claude-sonnet-5-5', 'sign-in', SENT_AT)] }],
+    ['on-sonnet', MODEL, live],
+    ['resumed', MODEL, resumed],
+    ['settled-late', MODEL, late],
+    ['resumed-before', MODEL, old],
     ['before-the-sign-in', 'claude-opus-5-5', { modelSpend: [spent('claude-opus-5-5', 'sign-in', SENT_AT - 600_000)] }],
     ['on-another-key', 'claude-opus-5-5', { totalCostUSD: 0.25, modelSpend: [spent('claude-opus-5-5', 'sign-in', SENT_AT - 5000), spent('claude-opus-5-5', 'key:0123456789ab', SENT_AT)] }],
     ['on-a-key-not-kept', 'claude-opus-5-5', { totalCostUSD: 0.5, modelSpend: [spent('claude-opus-5-5', 'key:ffffffffffff', SENT_AT)] }],
@@ -293,10 +335,15 @@ try {
   const chats = new Map((told?.profiles[0]?.folders ?? []).flatMap(folder => folder.chats).map((chat): [string, Chat] => [chat.title, chat]))
   const servedBy = (title: string): [string | undefined, string | undefined] => [chats.get(title)?.account_id, chats.get(title)?.binding]
   check(
+    'live and resumed chats keep the latest send for the Sonnet pool even if an earlier reply comes last; a recorded start before the sign-in names no account even when settled or resumed later',
+    ['on-sonnet', 'resumed'].every(title => chats.get(title)?.account_id === claude.account_id && chats.get(title)?.binding === 'pool:seven_day_sonnet') &&
+      ['settled-late', 'resumed-before'].every(title => chats.has(title) && chats.get(title)?.account_id === undefined && chats.get(title)?.binding === undefined),
+    JSON.stringify({ live: servedBy('on-sonnet'), resumed: servedBy('resumed'), late: servedBy('settled-late'), old: servedBy('resumed-before') }),
+  )
+  check(
     'a chat names the account its model’s family was last sent on, read from the session’s own spend by credential and the profile’s own kept ids, and the meter that binds its model on that login: under one login the chat on Opus is bound by the pool of Opus and the chat on Sonnet by the pool of Sonnet; a chat that last sent before the present sign-in was made, or on a key the profile does not keep, or that never sent, names no account; and a chat sent on another account of the profile names that account and no meter of this login',
     chats.size === sessions.length &&
       JSON.stringify(servedBy('on-opus')) === JSON.stringify(['account-of-the-sign-in', 'pool:seven_day_opus']) &&
-      JSON.stringify(servedBy('on-sonnet')) === JSON.stringify(['account-of-the-sign-in', 'pool:seven_day_sonnet']) &&
       JSON.stringify(servedBy('on-another-key')) === JSON.stringify(['account-of-the-key', undefined]) &&
       ['before-the-sign-in', 'on-a-key-not-kept', 'never-sent'].every(title => chats.has(title) && chats.get(title)?.account_id === undefined && chats.get(title)?.binding === undefined),
     JSON.stringify({ chats: [...chats].map(([title, chat]) => [title, chat.model, chat.login, chat.account_id, chat.binding]) }),
