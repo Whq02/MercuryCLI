@@ -27,7 +27,7 @@ import { backgroundCrewmateTask, isCrewmateTask } from '../local-agent/crewmateT
 import { getCwd } from '../../../platform/files/cwd.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { logError } from '../../../platform/logs/errorLog.js'
-import { enqueuePendingNotification } from '../../../daemon/runner/messageQueueManager.js'
+import { endNoticeOf, enqueuePendingNotification, type EndNotice } from '../../../daemon/runner/messageQueueManager.js'
 import { registerCleanup } from '../../../platform/processes/cleanupRegistry.js'
 import type { ShellCommand } from '../../../platform/shell/shellProcess.js'
 import { readFileRange, tailFile } from '../../../platform/files/fsOperations.js'
@@ -164,6 +164,7 @@ async function enqueueShellNotification(
   toolUseId: string | undefined,
   agentId: string | undefined,
   kind: BashTaskKind | undefined,
+  endNotice: EndNotice,
 ): Promise<void> {
   let shouldNotify = false
   updateTaskState<LocalShellTaskState>(taskId, setAppState, task => {
@@ -204,9 +205,8 @@ async function enqueueShellNotification(
   })
 
   abortSpeculation(setAppState)
-  enqueuePendingNotification({
+  endNotice.queue({
     value,
-    mode: 'task-notification',
     priority: 'next',
     agentId,
   })
@@ -334,14 +334,26 @@ export type ShellLaunchFacts = {
   kind?: BashTaskKind
 }
 
-async function settleShellTask(args: {
+type ShellSettle = {
   taskId: string
   shellCommand: ShellCommand
   setAppState: SetAppState
   cancelWatchdog?: () => void
   launch?: ShellLaunchFacts
   runCleanupAfterUpdate: boolean
-}): Promise<void> {
+}
+
+async function settleShellTask(args: ShellSettle): Promise<void> {
+  const endNotice = endNoticeOf('command')
+  endNotice.owe()
+  try {
+    await settleEndedShell(args, endNotice)
+  } finally {
+    endNotice.drop()
+  }
+}
+
+async function settleEndedShell(args: ShellSettle, endNotice: EndNotice): Promise<void> {
   const { taskId, shellCommand, setAppState } = args
   args.cancelWatchdog?.()
 
@@ -453,6 +465,7 @@ async function settleShellTask(args: {
     toolUseId,
     agentId,
     kind,
+    endNotice,
   )
   void evictTaskOutput(taskId)
 }

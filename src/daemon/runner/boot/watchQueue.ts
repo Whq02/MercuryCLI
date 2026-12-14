@@ -16,7 +16,8 @@ function run(ports: RunnerPorts): BootMade<'stopSdkDrain' | 'carriersOf'> {
     if (queued.some(command => command.priority === 'now')) {
       live.inFlightAbort?.abort()
     }
-    if (!live.inputClosed && live.sessionInitialized && !driver.isRunning() && queued.some(isMainThreadCommand)) {
+    if (driver.phase() === 'waiting_for_work') driver.kick()
+    else if (!live.inputClosed && live.sessionInitialized && !driver.isRunning() && queued.some(isMainThreadCommand)) {
       driver.kick()
       if (!driver.isRunning()) emitCommandNotifications(queued.filter(isMainThreadCommand))
     }

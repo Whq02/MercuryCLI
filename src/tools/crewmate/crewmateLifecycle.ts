@@ -91,6 +91,7 @@ import type { OutcomeStatus } from '../../engine/rows/vocabulary.js'
 import type { CrewmateOutcome } from '../structured-output/crewmateOutcome.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
+import { endNoticeOf, type EndNotice } from '../../daemon/runner/messageQueueManager.js'
 
 const MCP_TOOL_PREFIX = 'mcp__'
 
@@ -918,12 +919,6 @@ async function deliverOperatorMessagesAfterStop(
   }
 }
 
-const noticesOwed = new Set<object>()
-
-export function crewmateNoticeOwed(): boolean {
-  return noticesOwed.size > 0
-}
-
 export async function runAsyncCrewmateLifecycle(args: {
   taskId: string
   abortController: AbortController
@@ -954,7 +949,7 @@ export async function runAsyncCrewmateLifecycle(args: {
   const resolveActivity = createActivityDescriptionResolver(toolUseContext.options.tools)
   const readState = taskStateReader(toolUseContext, rootSetAppState)
   const accumulated: Message[] = []
-  const owedKey = {}
+  const endNotice = endNoticeOf('crewmate')
   const onTurnProgress = (event: unknown): void => {
     publishCrewmateWaitFromEvent(taskId, tracker, event, rootSetAppState)
   }
@@ -986,15 +981,15 @@ export async function runAsyncCrewmateLifecycle(args: {
 
     if (hasStreamError) {
       if (streamError instanceof AbortError) {
-        await settleAbortedRun(args, tracker, accumulated, owedKey)
+        await settleAbortedRun(args, tracker, accumulated, endNotice)
       } else {
-        await settleErroredRun(args, streamError, tracker, accumulated, owedKey)
+        await settleErroredRun(args, streamError, tracker, accumulated, endNotice)
       }
     } else {
-      await settleFinishedRun(args, result!, tracker, accumulated, owedKey)
+      await settleFinishedRun(args, result!, tracker, accumulated, endNotice)
     }
   } finally {
-    noticesOwed.delete(owedKey)
+    endNotice.drop()
     try {
       clearInvokedSkillsForAgent(agentIdForCleanup)
     } catch (error) {
@@ -1007,12 +1002,12 @@ async function settleAbortedRun(
   args: AsyncCrewmateLifecycleArgs,
   tracker: ProgressTracker,
   accumulated: Message[],
-  owedKey: object,
+  endNotice: EndNotice,
 ): Promise<void> {
   const { taskId, abortController, metadata, description, toolUseContext, rootSetAppState, getWorktreeResult, canUseTool } = args
   const stopReason = crewmateStopReasonOf(abortController.signal.reason)
   const stopStatusWord = crewmateStopStatusWordOf(abortController.signal.reason)
-  noticesOwed.add(owedKey)
+  endNotice.owe()
   killAsyncCrewmate(taskId, rootSetAppState, stopReason, abortController)
   closeOverloadEpisode(taskId)
   const worktreeResult = await getWorktreeResult()
@@ -1030,13 +1025,13 @@ async function settleAbortedRun(
       structuredSpec: metadata.structuredSpec,
       permission: taskStateReader(toolUseContext, rootSetAppState)().toolPermissionContext,
     })
-    enqueueCrewmateNotification(stoppedNoticeOf(args, { partialResult, usage, accumulated, stopReason, stopStatusWord, worktreeResult, envelopeBlock }))
+    enqueueCrewmateNotification({ ...stoppedNoticeOf(args, { partialResult, usage, accumulated, stopReason, stopStatusWord, worktreeResult, envelopeBlock }), endNotice })
   }
-  noticesOwed.delete(owedKey)
+  endNotice.drop()
   await deliverOperatorMessagesAfterStop(taskId, description, toolUseContext, rootSetAppState, canUseTool)
 }
 
-async function settleErroredRun(args: AsyncCrewmateLifecycleArgs, streamError: unknown, tracker: ProgressTracker, accumulated: Message[], owedKey: object): Promise<void> {
+async function settleErroredRun(args: AsyncCrewmateLifecycleArgs, streamError: unknown, tracker: ProgressTracker, accumulated: Message[], endNotice: EndNotice): Promise<void> {
   const { taskId, abortController, metadata, description, toolUseContext, rootSetAppState, automaticResume, replyTarget, getWorktreeResult, canUseTool } = args
   const errMsg = errorMessage(streamError)
   const overload = overloadBudgetCutOf(streamError, metadata.resolvedAgentModel)
@@ -1047,7 +1042,7 @@ async function settleErroredRun(args: AsyncCrewmateLifecycleArgs, streamError: u
     noteOverloadDeath(episode)
     overloadSuppressesNotice = !overloadDeathNotifies(episode)
   }
-  noticesOwed.add(owedKey)
+  endNotice.owe()
   const noticeFollows = !overloadSuppressesNotice && replyTarget !== 'operator'
   failCrewmateTask(taskId, errMsg, rootSetAppState, abortController, { settleFrame: !noticeFollows })
   const worktreeResult = await getWorktreeResult()
@@ -1056,9 +1051,9 @@ async function settleErroredRun(args: AsyncCrewmateLifecycleArgs, streamError: u
     const partialResult = extractPartialResult(accumulated)
     const usage = { totalTokens: getTokenCountFromTracker(tracker), toolUses: tracker.toolUseCount, durationMs: Date.now() - metadata.startTime }
     const envelopeBlock = await partialResultEnvelopeBlock({ agentId: taskId, agentType: metadata.agentType, status: 'failed', partialText: partialResult, usage: { totalTokens: usage.totalTokens, toolUseCount: usage.toolUses, durationMs: usage.durationMs }, messages: accumulated, structuredSpec: metadata.structuredSpec, permission: taskStateReader(toolUseContext, rootSetAppState)().toolPermissionContext })
-    enqueueCrewmateNotification(failedNoticeOf(args, { errMsg, overload, partialResult, usage, accumulated, worktreeResult, envelopeBlock }))
+    enqueueCrewmateNotification({ ...failedNoticeOf(args, { errMsg, overload, partialResult, usage, accumulated, worktreeResult, envelopeBlock }), endNotice })
   }
-  noticesOwed.delete(owedKey)
+  endNotice.drop()
   if (overload !== null) {
     armOverloadProbe({ taskId, description, registration: abortController, toolUseContext, rootSetAppState, canUseTool, model: metadata.resolvedAgentModel, pause: overload.pause, afterDeath: true })
   } else if (budgetCut !== null && !automaticResume) {
@@ -1084,7 +1079,7 @@ async function tryQueuedGuidance(args: AsyncCrewmateLifecycleArgs): Promise<void
   }
 }
 
-async function settleFinishedRun(args: AsyncCrewmateLifecycleArgs, result: CrewmateToolResult, tracker: ProgressTracker, accumulated: Message[], owedKey: object): Promise<void> {
+async function settleFinishedRun(args: AsyncCrewmateLifecycleArgs, result: CrewmateToolResult, tracker: ProgressTracker, accumulated: Message[], endNotice: EndNotice): Promise<void> {
   const { taskId, abortController, metadata, rootSetAppState, replyTarget, getWorktreeResult } = args
   const declined = result.outcome?.status === 'failed' ? result.outcome : undefined
   const seenPause = declined ? usageWindowPauseOf(accumulated, metadata.resolvedAgentModel) : null
@@ -1097,7 +1092,7 @@ async function settleFinishedRun(args: AsyncCrewmateLifecycleArgs, result: Crewm
     overloadSuppressesNotice = !overloadDeathNotifies(episode)
   }
 
-  noticesOwed.add(owedKey)
+  endNotice.owe()
   const noticeFollows = !overloadSuppressesNotice && replyTarget !== 'operator'
   if (declined) {
     settleDeclinedRun(args, declined, noticeFollows, overload, windowPause)
@@ -1133,9 +1128,9 @@ async function settleFinishedRun(args: AsyncCrewmateLifecycleArgs, result: Crewm
     } catch (error) {
       passedOver(error)
     }
-    enqueueCrewmateNotification(completionNoticeOf(args, { declined, accumulated, windowPause, overload, finalMessage, result, tracker, worktreeResult, envelopeBlock }))
+    enqueueCrewmateNotification({ ...completionNoticeOf(args, { declined, accumulated, windowPause, overload, finalMessage, result, tracker, worktreeResult, envelopeBlock }), endNotice })
   }
-  noticesOwed.delete(owedKey)
+  endNotice.drop()
 }
 
 type AsyncCrewmateLifecycleArgs = Parameters<typeof runAsyncCrewmateLifecycle>[0]

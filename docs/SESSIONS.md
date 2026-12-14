@@ -1243,10 +1243,15 @@ completion; other notice kinds show their delivery clock first and
 `· arrived HH:MM:SS` when delayed.
 
 Completions that arrive while the session is idle between turns fold into one
-turn. The runner holds the first completion for the one-second poll window and delivers all
-completions that arrived within that second in a single message (one block each), so a
-burst of background commands finishing together runs one turn instead of one turn per
-command. A completion that arrives during a running turn reaches the model at that
+turn. While another background task is still running, the runner holds the first completion
+for up to one second and delivers all completions that arrived by then in a single message
+(one block each), so a burst of background commands finishing together runs one turn instead
+of one turn per command. A completion with no other background task still running starts its
+turn at once, and a held burst starts its turn as soon as its last task ends. The runner does
+not hold a lone completion for a message you have not sent yet: a message already queued goes
+first, and one sent after the completion's turn has started is handled like any message sent
+during a running turn. A completion
+that arrives during a running turn reaches the model at that
 turn's next tool boundary alongside the tool result; one not yet read when the turn
 ends is delivered as soon as the turn finishes, together with any other queued completions.
 When both a message you typed and a completion are waiting at the end of a

@@ -78,9 +78,10 @@ export type TurnDriverPorts = {
   idleTimerStart(): void
   onCycleError(error: unknown, turnId: string): RowDraft
   shutdown(code: number): void
-  clock: { sleep(ms: number): Promise<void>; now?(): number }
+  clock: { sleep(ms: number, signal?: AbortSignal): Promise<void>; now?(): number }
   queuedMainThread?(): readonly QueuedCommand[]
   settleWindowMs?: number
+  completionOwed?(): boolean
   wall?(): WatchWall
 }
 
@@ -232,6 +233,9 @@ export function createTurnDriver(ports: TurnDriverPorts): TurnDriver {
     return !(wall !== null && wall.closed && now() < wall.recheckAtMs)
   }
 
+  const everyCompletionLanded = (queued: readonly QueuedCommand[]): boolean =>
+    ports.completionOwed !== undefined && queued.every(c => c.taskEnd === true) && !ports.completionOwed()
+
   const armWallRecheck = (): void => {
     if (wallTimerArmed || wall === null || !wall.closed) return
     wallTimerArmed = true
@@ -258,7 +262,7 @@ export function createTurnDriver(ports: TurnDriverPorts): TurnDriver {
       for (const id of settledAt.keys()) {
         if (!queued.some(c => c.queueId === id)) settledAt.delete(id)
       }
-      if (queued.every(isTaskNotification)) {
+      if (queued.every(isTaskNotification) && !everyCompletionLanded(queued)) {
         const seen = settledAt.get(head.queueId)
         if (seen === undefined) settledAt.set(head.queueId, now())
         if (seen === undefined || now() - seen < window) {
@@ -334,11 +338,13 @@ export function createTurnDriver(ports: TurnDriverPorts): TurnDriver {
           if (!ranCommand || holding || wallHeld) {
             phase = 'waiting_for_work'
             announceWait(ports.waitingAgentCount())
+            const tick = new AbortController()
             await new Promise<void>(resolve => {
               wakeWorkWait = resolve
-              void ports.clock.sleep(WORK_WAIT_TICK_MS).then(resolve)
+              void ports.clock.sleep(WORK_WAIT_TICK_MS, tick.signal).then(resolve)
             })
             wakeWorkWait = undefined
+            tick.abort()
           }
         }
       } while (waitingForWork)
@@ -392,6 +398,10 @@ export function createTurnDriver(ports: TurnDriverPorts): TurnDriver {
   function kick(): void {
     if (phase === 'settling_idle') {
       ports.wakeSettle?.()
+      return
+    }
+    if (phase === 'waiting_for_work') {
+      wakeWorkWait?.()
       return
     }
     if (phase !== 'idle' || (state.noticesAwaitOperator && !dueQueued())) {

@@ -269,7 +269,44 @@ export function recordLostLine(line: Pick<QueuedCommand, 'uuid' | 'mode'>): void
   logOperation('pop', undefined, line, 'lost')
 }
 
-export function enqueuePendingNotification(command: QueuedCommand): void {
+export function enqueuePendingNotification(command: Omit<QueuedCommand, 'taskEnd'>): void {
+  queueNotification(command)
+}
+
+type EndNoticeOwner = 'command' | 'crewmate'
+
+export type EndNotice = {
+  owe(): void
+  queue(notice: Omit<QueuedCommand, 'mode' | 'taskEnd'>): void
+  drop(): void
+}
+
+const endNoticesOwed = new Map<object, EndNoticeOwner>()
+
+export function endNoticeOf(owner: EndNoticeOwner): EndNotice {
+  const debt = {}
+  return {
+    owe: () => {
+      endNoticesOwed.set(debt, owner)
+    },
+    queue: notice => {
+      queueNotification({ ...notice, mode: 'task-notification', ...(endNoticesOwed.delete(debt) ? { taskEnd: true as const } : {}) })
+    },
+    drop: () => {
+      endNoticesOwed.delete(debt)
+    },
+  }
+}
+
+export function endNoticeOwed(owner?: EndNoticeOwner): boolean {
+  if (owner === undefined) return endNoticesOwed.size > 0
+  for (const owedBy of endNoticesOwed.values()) {
+    if (owedBy === owner) return true
+  }
+  return false
+}
+
+function queueNotification(command: QueuedCommand): void {
   const stamped: QueuedCommand = {
     ...command,
     priority: command.priority ?? 'later',

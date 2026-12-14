@@ -6,7 +6,7 @@ import type { QueuedCommand } from '../../screen/composer/input-core/textInput.j
 import { createAdvisorQuietMessage, type AdvisorRoad, advisorMainTurnSettled } from '../../models/advisor/index.js'
 import { recordTranscript } from '../../sessions/transcripts/writer.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
-import { dequeue, peek, getCommandQueue, enqueue } from './messageQueueManager.js'
+import { dequeue, peek, getCommandQueue, enqueue, endNoticeOwed } from './messageQueueManager.js'
 import { notifyCommandLifecycle } from './commandLifecycle.js'
 import { isOutcome } from '../../engine/rows/read.js'
 import { OUTCOME_SENTENCES } from '../../engine/rows/vocabulary.js'
@@ -15,9 +15,8 @@ import { drainRows } from './sdkEventQueue.js'
 import { randomUUID } from 'node:crypto'
 import { getSessionId, getTotalAPIDuration } from '../../boot/process-state/processState.js'
 import { getEngineModel } from '../../models/catalogue/engineModel.js'
-import { getRunningTasks, POLL_INTERVAL_MS } from '../../engine/task-framework/taskRegistry.js'
+import { getRunningTasks } from '../../engine/task-framework/taskRegistry.js'
 import { sleep } from '../../platform/async/sleep.js'
-import { crewmateNoticeOwed } from '../../tools/crewmate/crewmateLifecycle.js'
 import { skillChangeDetector } from '../../integrations/skill-watch/skillChangeDetector.js'
 import { statusListeners } from '../../models/roads/anthropic/anthropicLimits.js'
 import { noteRunPhase, runPhaseReport } from '../../platform/logs/runPhases.js'
@@ -30,6 +29,8 @@ import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { sessionLaneWall } from '../../tools/monitor/laneWall.js'
 import { startIdleNudge, MAIN_THREAD_AGENT, crewmateRecipientState, nudgeWords } from '../../sessions/notices/idleNudge.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
+
+const SETTLE_WINDOW_MS = 1000
 
 export function landAdvisorQuiet(quiet: AdvisorQuiet, ports: RunnerPorts): void {
   const { messages } = ports
@@ -91,7 +92,7 @@ export function runnerDriverPorts(ports: RunnerPorts): TurnDriverPorts {
       if (live.turnReachedModel) void advisorMainTurnSettled(String(getSessionId()), command, messages, advisorRoad)
     },
     hasWaitableBackgroundTasks: () =>
-      getRunningTasks(getAppState()).some(task => !(live.inputClosed && isLocalShellTask(task))) || (live.inputClosed && (ports.swarmResumes.hasPending() || crewmateNoticeOwed())),
+      getRunningTasks(getAppState()).some(task => !(live.inputClosed && isLocalShellTask(task))) || (live.inputClosed && (ports.swarmResumes.hasPending() || endNoticeOwed('crewmate'))),
     hasHoldableBackgroundAgents: () => runningAgents() > 0,
     waitingAgentCount: () => runningAgents() + (live.inputClosed ? ports.swarmResumes.waitingSeats() : 0),
     onAgentWait: (count, turnId) => {
@@ -129,9 +130,10 @@ export function runnerDriverPorts(ports: RunnerPorts): TurnDriverPorts {
         },
       ),
     shutdown: code => void gracefulShutdown(code),
-    clock: { sleep: ms => sleep(ms) },
+    clock: { sleep: (ms, signal) => sleep(ms, signal) },
     queuedMainThread: () => getCommandQueue().filter(isMainThreadCommand),
-    settleWindowMs: Math.max(POLL_INTERVAL_MS, Number.parseInt(flagEnv('MERCURY_SETTLE_WINDOW_MS') ?? '', 10) || 0),
+    settleWindowMs: Math.max(SETTLE_WINDOW_MS, Number.parseInt(flagEnv('MERCURY_SETTLE_WINDOW_MS') ?? '', 10) || 0),
+    completionOwed: () => getRunningTasks(getAppState()).length > 0 || endNoticeOwed(),
     wall: () => sessionLaneWall(),
   }
 }

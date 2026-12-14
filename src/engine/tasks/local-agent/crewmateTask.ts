@@ -29,7 +29,7 @@ import { priceRequest, statedChargeUSD } from '../../../models/usage/modelCost.j
 import type { SpendCredential } from '../../../models/usage/spendCredential.js'
 import { getTokenCountFromUsage } from '../../context-window/contextTokenCount.js'
 import { getSpentTokensFromUsage } from '../../context-window/tokenUsage.js'
-import { enqueuePendingNotification } from '../../../daemon/runner/messageQueueManager.js'
+import { enqueuePendingNotification, type EndNotice } from '../../../daemon/runner/messageQueueManager.js'
 import { consumeAgentMessages, recordAgentMessage } from '../../../sessions/notices/unreadLedger.js'
 import { getCrewmateTranscriptPath } from '../../../sessions/transcripts/paths.js'
 import type { AgentId } from '../../../sessions/transcripts/ids.js'
@@ -1037,6 +1037,7 @@ export function enqueueCrewmateNotification(args: {
   lastCalls?: readonly string[]
   controller?: AbortController
   replyTarget?: 'parent' | 'operator'
+  endNotice?: EndNotice
 }): void {
   let shouldEnqueue = false
   let successorHolds = false
@@ -1109,14 +1110,15 @@ export function enqueueCrewmateNotification(args: {
   const mirrored = mirrorSwarmNotice(args.taskId, message, summary, outcome, result)
   if (mirrored.receipt && !mirrored.receipt.ok) logForDebugging(`crew board: ${mirrored.receipt.reason}`)
   if (replyTarget === 'operator') return
-  enqueuePendingNotification({
+  const notice = {
     value: message,
-    mode: 'task-notification',
-    priority: 'next',
+    priority: 'next' as const,
     ...(mirrored.parked ? { isMeta: true as const } : {}),
     ...(completedAt !== undefined ? { sentAt: new Date(completedAt).toISOString() } : {}),
     ...(resultSection !== '' ? { agentCompletion: { agentId: args.taskId, start: prefix.length + `\n<${CREW_FRAMES.tags.result}>`.length, end: prefix.length + resultSection.length - `</${CREW_FRAMES.tags.result}>`.length } } : {}),
-  })
+  }
+  if (args.endNotice !== undefined) args.endNotice.queue(notice)
+  else enqueuePendingNotification({ ...notice, mode: 'task-notification' })
 }
 
 

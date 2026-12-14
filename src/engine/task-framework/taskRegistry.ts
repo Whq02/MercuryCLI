@@ -5,7 +5,6 @@ import { isBackgroundTask, type TaskState } from '../tasks/taskState.js'
 import { emitTaskStarted } from '../../daemon/runner/sdkEventQueue.js'
 import { getTaskOutputDelta } from './diskOutput.js'
 import { projectTaskExecution } from './executionProjection.js'
-export const POLL_INTERVAL_MS = 1000
 export const PANEL_GRACE_MS = 30_000
 
 type TaskAppStateSetter = (updater: (prevState: AppState) => AppState) => void

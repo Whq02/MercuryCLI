@@ -128,6 +128,7 @@ type QueuedRouting = Partial<{
   waitsForTurnEnd: true
   localCommand: true
   ridesNextWords: true
+  taskEnd: true
 }>
 
 type QueuedSource = Partial<{
