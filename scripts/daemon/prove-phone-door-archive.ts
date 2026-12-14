@@ -55,7 +55,7 @@ try {
   const door = {
     folder, profile: (n: number) => n === 2 ? profile : null, place: directory.place, chatChanged: directory.look,
     hear: (kind: string, heard: Hear<'archive'>) => { if (kind === 'archive') archive = heard },
-    chatLogs: noop, onChatLeft: noop, onAsksRead: noop, onEnd: noop,
+    chatLogs: noop, offer: noop, onChatLeft: noop, onAsksRead: noop, onEnd: noop,
   } as unknown as Door
   chatPart(door)
   const send = (name: string, op = name): Promise<Receipt> => new Promise(resolve => {

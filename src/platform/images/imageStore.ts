@@ -16,12 +16,12 @@ const MAX_TRACKED_PATHS = 200
 
 const storedPaths = new Map<string, string>()
 
-function cacheBaseDir(): string {
-  return join(getMercuryHome(), 'image-cache')
+export function imageCacheDir(home: string): string {
+  return join(home, 'image-cache')
 }
 
 function sessionCacheDir(): string {
-  return join(cacheBaseDir(), getSessionId())
+  return join(imageCacheDir(getMercuryHome()), getSessionId())
 }
 
 function imagePathFor(content: PastedContent, dir = sessionCacheDir()): string {
@@ -154,7 +154,7 @@ export function isStoredImageRef(block: unknown): block is StoredImageRefBlock {
 export async function readStoredImageRef(
   block: StoredImageRefBlock,
 ): Promise<{ kind: 'image'; block: { type: 'image'; source: { type: 'base64'; media_type: string; data: string } } } | { kind: 'missing'; words: string }> {
-  const root = resolve(cacheBaseDir()) + sep
+  const root = resolve(imageCacheDir(getMercuryHome())) + sep
   const path = resolve(block.source.path)
   if (!path.startsWith(root)) {
     return { kind: 'missing', words: `[Image #${block.source.imageId}] refused: ${block.source.path} is not in the image store` }
@@ -220,7 +220,7 @@ export async function readStoredImageRefsForRequest(messages: readonly Message[]
 
 export async function cleanupOldImageCaches(cutoff: Date): Promise<void> {
   if (!Number.isFinite(cutoff.getTime())) return
-  const base = cacheBaseDir()
+  const base = imageCacheDir(getMercuryHome())
   const current = getSessionId()
   let entries: string[]
   try {

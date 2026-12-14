@@ -85,6 +85,8 @@ export type Connection = {
 
 export type Hear<K extends HeardKind> = (from: Connection, frame: Heard<K>) => void
 
+export type Offered = Pick<NonNullable<Extract<MachineFrame, { kind: 'welcome' }>['features']>, 'images' | 'voice'>
+
 export type ChatFacts = {
   readonly head: number
   readonly last: LastLine | null
@@ -141,6 +143,7 @@ export type Door = {
   readonly localOrigin: string
   readonly folder: string
   hear<K extends HeardKind>(kind: K, handler: Hear<K>): void
+  offer(read: () => Offered): void
   profile(id: number): ServedProfile | null
   place(chat: ChatName): ChatPlace | null
   workspaceOf(folder: FolderId): ListedFolder | null

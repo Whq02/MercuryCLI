@@ -13,7 +13,7 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 import { withDeadline } from '../../platform/async/deadline.js'
 import { loadEngineModel, type EngineModel, type PhraseStream } from './transcriberEngine.js'
 
-function localTranscribeDeadlineMs(audioMs: number): number {
+export function localTranscribeDeadlineMs(audioMs: number): number {
   return 120_000 + Math.max(0, Math.round(audioMs))
 }
 
@@ -24,6 +24,7 @@ type LocalTranscriberRead =
       label: string
       model: string
       language: WhisperModelLanguage
+      files: { addon: string; model: string }
       pack: { version: string; platform: string; engine: string; gpu: string; where: string; floor: string }
     }
   | { state: 'absent'; reason: LocalAbsentReason; note: string; short: string; download?: WhisperModelRow }
@@ -80,7 +81,7 @@ function localTranscriberRead(): LocalTranscriberRead {
   if (model.state === 'mismatch') return { state: 'absent', reason: 'model', note: `pack present, model damaged: ${model.note}`, short: 'damaged model: /voice on' }
   const where = pack.source === 'workspace' ? 'the checkout' : pack.source === 'override' ? NATIVE_PACK_DIR_FLAG : 'beside the bundle'
   return {
-    state: 'ok', label: `on-device transcriber (${model.name})`, model: model.name, language: model.language,
+    state: 'ok', label: `on-device transcriber (${model.name})`, model: model.name, language: model.language, files: { addon: pack.file, model: model.path },
     pack: { version: pack.record.version, platform: pack.manifest.platform, engine: pack.record.engine ? `${pack.record.engine.name} ${pack.record.engine.version}` : 'whisper.cpp', gpu: pack.record.gpu ?? 'none', where, floor: cpuFloorRoadWords(floor) },
   }
 }
@@ -177,7 +178,7 @@ function loadedModel(addon: NativeAddon<'whisper'>, path: string, useGpu = true)
   return slot.loading
 }
 
-function stripNonSpeechMarkers(text: string): string {
+export function stripNonSpeechMarkers(text: string): string {
   return text
     .replace(/\[(?:BLANK_AUDIO|MUSIC|NOISE|SILENCE|INAUDIBLE|_[A-Z_]+_)\]/g, ' ')
     .replace(/\((?:silence|music|noise|inaudible)\)/gi, ' ')
@@ -185,7 +186,7 @@ function stripNonSpeechMarkers(text: string): string {
     .trim()
 }
 
-const SHORTEST_TAKE_THE_ENGINE_READS_SAMPLES = 201
+export const SHORTEST_TAKE_THE_ENGINE_READS_SAMPLES = 201
 
 export async function transcribeWav(wav: Buffer, opts: TranscribeOptions): Promise<Transcript> {
   opts.signal?.throwIfAborted()

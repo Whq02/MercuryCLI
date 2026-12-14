@@ -11,7 +11,7 @@ import { doorMachine } from './machine.ts'
 import { DOOR_HOST } from './place.ts'
 import { type Revs, SET_UP_PAGE } from './record.ts'
 import { DOOR_PATH, doorRequests } from './requests.ts'
-import type { ChatLogs, ChatName, Door, DoorEnd, DoorPart, IdentifyForwarder, OperatorAct, PhoneLine, PhoneStart, ServedProfile } from './seam.ts'
+import type { ChatLogs, ChatName, Door, DoorEnd, DoorPart, IdentifyForwarder, Offered, OperatorAct, PhoneLine, PhoneStart, ServedProfile } from './seam.ts'
 import type { Login } from './wire/directory.ts'
 import type { DeviceId, MachineId } from './wire/pairing.ts'
 
@@ -66,6 +66,7 @@ export async function openPhoneDoor(needs: PhoneDoorNeeds): Promise<PhoneDoor> {
   const sockets = new WebSocketServer({ noServer: true, maxPayload: FRAME_CAP_BYTES })
   const localOrigin = `http://${DOOR_HOST}:${needs.port}`
   const acts = new Map<string, OperatorAct>()
+  const offers: Array<() => Offered> = []
   const enders: Array<(why: DoorEnd) => string | void | Promise<string | void>> = []
   const loginsRead = new Map<number, { readonly at: number; readonly logins: readonly Login[] }>()
   let logs: ChatLogs | null = null
@@ -83,6 +84,7 @@ export async function openPhoneDoor(needs: PhoneDoorNeeds): Promise<PhoneDoor> {
   const machine = doorMachine({
     muted: device => muted?.(device),
     epoch: () => `${needs.id}.${logs?.version ?? '0'}`,
+    offered: () => Object.assign({}, ...offers.map(read => read())),
     directory: () => directory.frame(),
     firstDirectory: new Promise<void>(ready => {
       firstDirectoryReady = ready
@@ -109,6 +111,7 @@ export async function openPhoneDoor(needs: PhoneDoorNeeds): Promise<PhoneDoor> {
     localOrigin,
     folder: needs.folder,
     hear: (kind, handler) => machine.hear(kind, handler),
+    offer: read => void offers.push(read),
     profile: id => needs.profiles().find(profile => profile.id === id) ?? null,
     place: chat => directory.place(chat),
     workspaceOf: folder => directory.workspaceOf(folder),

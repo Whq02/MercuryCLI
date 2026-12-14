@@ -15,6 +15,7 @@ import { PAIRING_PATH } from '../../src/daemon/phone-door/wire/pairing.ts'
 import { wordsOf } from '../../src/daemon/phone-door/wire/session.ts'
 import { captureDriverOrExit } from '../lib/captureDriver.ts'
 import { ask, askFromChild, DIST, NODE, startGateDaemon, stopGateDaemon, type GateDaemon } from '../lib/controlGateDaemon.ts'
+import { largestNoisePng, pictureBlock, picturesAsked } from '../lib/doorMedia.ts'
 import { alive, chatsOf, doorPhone, type DoorPhone, freePort, hangUpEveryPhone, listens, writePhoneApp } from '../lib/doorPhone.ts'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
 import { startFixtureApi, type ScriptedTurn } from '../lib/fixtureApi.ts'
@@ -199,7 +200,7 @@ const timed = async (glass: DoorPhone, frame: { op: string } & Record<string, un
   const found = glass.frames[position]
   return found?.kind === 'receipt' ? { receipt: found.receipt, ms: Math.round(glass.heardAt[position]! - at) } : { ms: Number.NaN }
 }
-const promptOf = (content: string, id: string = randomUUID()) => ({ type: 'prompt', id, content, sent_at: new Date().toISOString() })
+const promptOf = (content: string | Array<{ type: 'text'; text: string } | ReturnType<typeof pictureBlock>>, id: string = randomUUID()) => ({ type: 'prompt', id, content, sent_at: new Date().toISOString() })
 const says = (glass: DoorPhone, chat: Chat | undefined, words: string, id: string = randomUUID(), op = `say-${id}`): string => {
   glass.say({ kind: 'say', op, chat: chat?.id, prompt: promptOf(words, id) })
   return op
@@ -597,17 +598,22 @@ const read = options => new Promise(done => {
       if (heldChat !== undefined) through.say({ kind: 'watch', chat: heldChat.id, after: 0 })
       for (const socket of inFlight) socket.end()
       const workDone = await untilAsync(() => j(holdersOf(ANSWER_AT_WORK)) === j([`2:${windowSession}`]), WAIT_MS, 25)
-      const toTheHeld = heldChat !== undefined && workDone ? await timed(through, { kind: 'say', op: `say-${randomUUID()}`, chat: heldChat.id, prompt: promptOf(TO_THE_HELD) }) : undefined
+      const takes = through.frames.find((frame): frame is Extract<MachineFrame, { kind: 'welcome' }> => frame.kind === 'welcome')?.features?.images
+      const heldPicture = takes === undefined ? undefined : largestNoisePng(takes.bytes, takes.side, 7)
+      const heldLine = promptOf(heldPicture === undefined ? TO_THE_HELD : [{ type: 'text', text: TO_THE_HELD }, pictureBlock(heldPicture)])
+      const toTheHeld = heldChat !== undefined && workDone ? await timed(through, { kind: 'say', op: `say-${randomUUID()}`, chat: heldChat.id, prompt: heldLine }) : undefined
       const heardHeld = toTheHeld?.receipt?.to === 'say' && toTheHeld.receipt.result.accepted && (await told(through, ANSWER_HELD)) !== undefined
+      const heldTaken = through.entries().filter(frame => frame.chat === heldChat?.id && frame.entry.is === 'prompt' && frame.entry.prompt.id === heldLine.id).length
+      const heldAsked = picturesAsked(fixture.messageRequests()).filter(seen => seen.sha === heldPicture?.sha)
       const siblingChat = directoryOf(through) === undefined ? undefined : await chatIn(through, 1, sessionOne)
       if (siblingChat !== undefined) through.say({ kind: 'watch', chat: siblingChat.id, after: 0 })
       const toTheSibling = siblingChat === undefined ? undefined : await timed(through, { kind: 'say', op: `say-${randomUUID()}`, chat: siblingChat.id, prompt: promptOf(TO_THE_SIBLING) })
       const heardSibling = toTheSibling?.receipt?.to === 'say' && toTheSibling.receipt.result.accepted && (await told(through, ANSWER_SIBLING)) !== undefined
       const answersHeld = through.entries().filter(frame => frame.chat === heldChat?.id && frame.entry.is === 'row' && frame.entry.row.type === 'text' && frame.entry.row.text.includes(ANSWER_HELD)).length
       check(
-        `once the window’s chat ends its work on the earlier daemon, a line the phone says into it through the successor is accepted ${toTheHeld?.ms ?? 'with no receipt'} ms after it was sent, taken once and only in that chat’s transcript, and answered once`,
-        workDone && heardHeld && promptsOf(through, TO_THE_HELD) === 1 && answersHeld === 1 && j(holdersOf(TO_THE_HELD)) === j([`2:${windowSession}`]),
-        j({ heldChat: heldChat?.id ?? null, workDone, toTheHeld, heardHeld, prompts: promptsOf(through, TO_THE_HELD), answers: answersHeld, holders: holdersOf(TO_THE_HELD), earlierAlive: alive(earlier) }),
+        `once the window’s chat ends its work on the earlier daemon, a line with the largest picture this computer takes (${heldPicture?.bytes ?? 'none named'} bytes), said into it through the successor, is accepted ${toTheHeld?.ms ?? 'with no receipt'} ms after it was sent, taken once and only in that chat’s transcript, asked of the model with the picture’s own bytes, and answered once`,
+        workDone && heardHeld && heldTaken === 1 && answersHeld === 1 && j(holdersOf(TO_THE_HELD)) === j([`2:${windowSession}`]) && heldPicture !== undefined && heldAsked.length > 0 && heldAsked.every(seen => seen.bytes === heldPicture.bytes && heldAsked.filter(other => other.request === seen.request).length === 1),
+        j({ heldChat: heldChat?.id ?? null, workDone, toTheHeld, heardHeld, taken: heldTaken, answers: answersHeld, holders: holdersOf(TO_THE_HELD), picture: heldPicture?.bytes ?? null, asked: heldAsked, earlierAlive: alive(earlier) }),
       )
       check(
         `a line the phone says through the successor into profile 1’s chat is accepted ${toTheSibling?.ms ?? 'with no receipt'} ms after it was sent, taken once and only there, and answered`,

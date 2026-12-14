@@ -3,7 +3,7 @@ export const VOICE_SAMPLE_RATE = 16_000
 const VOICE_CHANNELS = 1
 const VOICE_BITS_PER_SAMPLE = 16
 
-const RIFF_HEADER_BYTES = 44
+export const RIFF_HEADER_BYTES = 44
 
 export function encodeWav(
   pcm: Buffer | Int16Array,

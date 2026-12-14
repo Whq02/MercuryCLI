@@ -33,7 +33,8 @@ import { keepLoginsOfThisHome, loginsOf } from '../phone-door/logins.ts'
 import { doorPortOf, listensAt, phoneSettings } from '../phone-door/place.ts'
 import { agreedOn, type DoorHost, type DoorRecord, doorRecordPath, familyDoorFolder, familyDoorLock, familyRevs, familyWithoutThisHome, type HeldDoorLock, notOnTheListWords, OPENING_ELSEWHERE, readDoorRecord, recoverApp, servedAppIn, takeApp, underFamilyDoorLock, writeDoorRecord } from '../phone-door/record.ts'
 import type { ChatName, DoorEnd, PhoneLine, PhoneStart, ServedProfile } from '../phone-door/seam.ts'
-import { aimedAt, inTurns } from '../phone-door/turns.ts'
+import { aimedAt, atMostAtOnce } from '../phone-door/turns.ts'
+import { voicePart } from '../phone-door/voice.ts'
 import { forgetPublishedUsage, notePublishedUsage } from '../phone-door/usage.ts'
 import { onSeatFactsPublished } from '../session-seat/facts.js'
 import { onSignInReadsRefreshed } from '../session-seat/signInView.js'
@@ -101,7 +102,7 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
   const folder = familyDoorFolder()
   const keeper: DoorHost = { home: getMercuryHome(), pid: process.pid, sock: ownControlSockPath() }
   const own = currentProfileId()
-  const calls = inTurns(daemonControlRpc, DOOR_CALLS_AT_ONCE)
+  const calls = atMostAtOnce(daemonControlRpc, DOOR_CALLS_AT_ONCE)
   const served = (): readonly ServedProfile[] =>
     familyHomes()
       .filter(member => member.offTheList !== true)
@@ -400,7 +401,7 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
     const port = doorPortOf(record)
     try {
       if (!recoverApp(folder)) return { why: 'The phone app is incomplete. Type /phone on to copy it again.', portTaken: false }
-      door = await openPhoneDoor({ port, appDir: servedAppIn(folder), folder, id: record.id, revs: familyRevs(held), judge, profiles: served, parts: [chatPart, awayPart], logins: loginsOf, phoneLine, phoneStart, paired: phonesPaired, lost, onLook: () => void resettle() })
+      door = await openPhoneDoor({ port, appDir: servedAppIn(folder), folder, id: record.id, revs: familyRevs(held), judge, profiles: served, parts: [chatPart, awayPart, voicePart], logins: loginsOf, phoneLine, phoneStart, paired: phonesPaired, lost, onLook: () => void resettle() })
       named(held, { host: keeper }, 'this daemon keeps the door')
       if (record.on) tellTheFamily()
       unheard = null

@@ -1,5 +1,17 @@
 # The phone's wire
 
-The six TypeScript files in this folder are the wire the Mercury phone app speaks. They are copied whole from a snapshot of the app's wire made on top of its commit `d8398dd586feca965a6afdf5aabc91d950010cd3`; the app's repository holds no commit of the snapshot yet. The SHA-256 of the snapshot's list of sums, one sum for each of the six files, is `39540e7d25562f29978fa66a7854634a4cd4f05b27600bbc80bf2b72280f9097`.
+The six TypeScript files here are copied whole from the phone app. The
+SHA-256 of the app's source manifest for this snapshot is
+`7c33b5cf420b10d535550fbde0b0762ab623cf28b9934b13b2f9b5c058e28b30`.
 
-They are not edited here. A change of shape is made in the app's repository, the six files are copied again, and this page names the new commit.
+The SHA-256 of the six wire checksums is
+`5ae1bd97d7861f93766ed86ba690993f52b14395815ccdb5e2afd62f065d2951`.
+To check it, run this in the app's root or in `src/daemon/phone-door`:
+
+```sh
+shasum -a 256 wire/directory.ts wire/frames.ts wire/pairing.ts \
+  wire/reach.ts wire/session.ts wire/shape.ts | shasum -a 256
+```
+
+Change the wire in the phone app, then copy all six files here and update
+the two checksums together.

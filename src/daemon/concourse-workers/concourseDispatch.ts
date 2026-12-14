@@ -39,7 +39,9 @@ import { isolationAwarenessNote } from '../../sessions/transcripts/isolationNote
 import type { SaturnOrigin, ScreenCommandOrigin } from '../../engine/message-shapes/noticeRows.js'
 import { isOutsideReportOrigin, type OutsideReportOrigin } from '../../engine/message-shapes/outsideReport.js'
 import type { InputBlock, InputRow } from '../../engine/rows/vocabulary.js'
+import { getMercuryHome } from '../../platform/environment/envUtils.js'
 import { isStoredImageRef, readStoredImageRef } from '../../platform/images/imageStore.js'
+import { dropStagedImages, isStagedImage, type StagedImageBlock, takeStagedImage } from '../../platform/images/stagedImages.js'
 import { passedOver, passedOverAs } from '../../platform/errors/passedOver.js'
 import { rideOutHeldFile } from '../../platform/host-os/files.js'
 import { DurablePublishError, prepareDurablePublish } from '../../platform/substrate/durablePublish.js'
@@ -530,11 +532,36 @@ export async function buildConcoursePromptRow(prompt: string, extras?: Concourse
   return { type: 'prompt', content: blocks, ...stamp }
 }
 
+const PICTURE_NOT_KEPT = 'a picture of this message is no longer kept on this computer, so the message was not delivered'
+
+function stagedImagesOf(content: readonly unknown[] | undefined): StagedImageBlock[] {
+  return content === undefined ? [] : content.filter(isStagedImage)
+}
+
+async function dropUnheldStagedImages(dir: string | undefined, line: string, staged: readonly StagedImageBlock[]): Promise<void> {
+  const record = readConcourseDispatches(dir)[line]
+  if (record === undefined) return
+  const held = new Set(stagedImagesOf(record.heldOp?.content).map(block => block.source.sha256))
+  await dropStagedImages(getMercuryHome(), line, staged.filter(block => !held.has(block.source.sha256)))
+}
+
+async function withStagedImages(line: string, content: unknown[] | undefined): Promise<unknown[] | undefined | null> {
+  if (content === undefined || !content.some(isStagedImage)) return content
+  const taken: unknown[] = []
+  for (const block of content) {
+    const image = isStagedImage(block) ? await takeStagedImage(getMercuryHome(), line, block) : block
+    if (image === null) return null
+    taken.push(image)
+  }
+  return taken
+}
+
 async function inputBlocksOf(raw: unknown): Promise<InputBlock[]> {
   if (raw === null || typeof raw !== 'object') return []
   const block = raw as { type?: unknown; text?: unknown; source?: { media_type?: unknown; data?: unknown } }
   if (block.type === 'text' && typeof block.text === 'string') return [{ type: 'text', text: block.text }]
   if (block.type !== 'image') return []
+  if (isStagedImage(block)) throw new Error('a staged picture reached the prompt row unread')
   if (isStoredImageRef(block)) {
     const read = await readStoredImageRef(block)
     return read.kind === 'image' ? [{ type: 'image', media_type: read.block.source.media_type, data: read.block.source.data }] : [{ type: 'text', text: read.words }]
@@ -859,14 +886,15 @@ async function attemptRedirectDelivery(
   prompt: string,
   extras?: ConcoursePromptExtras,
 ): Promise<DispatchAttempt> {
-  const unwritten = readSessionWorkersSnapshot(deps.dir).state === 'unavailable' ? unwrittenSessionRecordsRefusal(deps.dir) : null
-  if (unwritten !== null) {
+  const failed = async (reason: string): Promise<DispatchAttempt> => {
     delete rec.heldReason
     delete rec.heldOp
-    advance(rec, 'failed', { reason: unwritten.message })
+    advance(rec, 'failed', { reason })
     await publishDispatchesRidingOut(dispatches, deps.dir)
-    return { ok: false, clientMessageId: rec.clientMessageId, state: rec.state, stateRevision: rec.stateRevision, error: unwritten.message }
+    return { ok: false, clientMessageId: rec.clientMessageId, state: rec.state, stateRevision: rec.stateRevision, error: reason }
   }
+  const unwritten = readSessionWorkersSnapshot(deps.dir).state === 'unavailable' ? unwrittenSessionRecordsRefusal(deps.dir) : null
+  if (unwritten !== null) return failed(unwritten.message)
   const workers = readSessionWorkers(deps.dir)
   let targetRec = Object.values(workers).find(w => w.sessionId === target && w.endedAt === undefined)
   const report = isOutsideReportOrigin(extras?.origin)
@@ -970,6 +998,8 @@ async function attemptRedirectDelivery(
       ],
     }
   }
+  const content = await withStagedImages(rec.clientMessageId, extras?.content)
+  if (content === null) return failed(PICTURE_NOT_KEPT)
   delete rec.heldReason
   delete rec.heldOp
   advance(rec, 'starting', { workerId: targetRec.runnerId, sessionId: target })
@@ -985,7 +1015,7 @@ async function attemptRedirectDelivery(
   }
   await publishDispatchesRidingOut(dispatches, deps.dir)
   if (operatorSpoke) operatorTookSessionBack(target, deps.dir)
-  const row = await buildConcoursePromptRow(prompt, { ...extras, identity: rec.clientMessageId })
+  const row = await buildConcoursePromptRow(prompt, { ...extras, ...(content === undefined ? {} : { content }), identity: rec.clientMessageId })
   const current = readSessionWorkers(deps.dir)[targetRec.runnerId]
   if (current?.parkIntent !== undefined || current?.parkedAt !== undefined || (!calledOff && retirementFenced(targetRec.runnerId))) return holdForPark(targetRec.runnerId)
   return deliverDispatch(deps, rec, targetRec.runnerId, row)
@@ -1067,6 +1097,12 @@ export function makeConcourseDispatchHandler(
       return attemptRedirectDelivery(delivery, rec, dispatches, req.targetSessionId, req.prompt, promptExtrasOf(req))
     }
 
+    const content = await withStagedImages(req.clientMessageId, req.content)
+    if (content === null) {
+      advance(rec, 'failed', { reason: PICTURE_NOT_KEPT })
+      await publishDispatchesRidingOut(dispatches, deps.dir)
+      return { ok: false, clientMessageId: req.clientMessageId, state: rec.state, stateRevision: rec.stateRevision, error: PICTURE_NOT_KEPT }
+    }
     const { clientMessageId: _id, prompt, targetSessionId: _target, ...admitReq } = req
     const admitted = await deps.admit(admitReq)
     if (!admitted.ok) {
@@ -1174,15 +1210,18 @@ export function makeConcourseDispatchHandler(
       }
     }
     advance(rec, 'starting', { workerId: admitted.runnerId, sessionId: admitted.sessionId })
+    const superseded: Array<{ readonly line: string; readonly staged: readonly StagedImageBlock[] }> = []
     for (const other of Object.values(dispatches)) {
       if (other === rec) continue
       if (other.heldReason === undefined || other.sessionId !== undefined) continue
       if (other.promptDigest !== rec.promptDigest || other.workspaceId !== rec.workspaceId) continue
+      superseded.push({ line: other.clientMessageId, staged: stagedImagesOf(other.heldOp?.content) })
       delete other.heldReason
       delete other.heldOp
       advance(other, 'failed', { reason: `superseded — the same instruction admitted as ${rec.clientMessageId}` })
     }
     await publishDispatchesRidingOut(dispatches, deps.dir)
+    for (const { line, staged } of superseded) await dropStagedImages(getMercuryHome(), line, staged)
 
     const admittedRec = readSessionWorkers(deps.dir)[admitted.runnerId]
     const groundNote =
@@ -1193,7 +1232,7 @@ export function makeConcourseDispatchHandler(
             ...(admittedRec.branchName !== undefined ? { branchName: admittedRec.branchName } : {}),
           })
         : undefined
-    return deliverDispatch(delivery, rec, admitted.runnerId, await buildConcoursePromptRow(prompt, { ...promptExtrasOf(req), identity: rec.clientMessageId }, groundNote), {
+    return deliverDispatch(delivery, rec, admitted.runnerId, await buildConcoursePromptRow(prompt, { ...promptExtrasOf(req), ...(content === undefined ? {} : { content }), identity: rec.clientMessageId }, groundNote), {
       ...(admitted.branchName !== undefined ? { branchName: admitted.branchName } : {}),
       ...(admitted.mainHolderTitle !== undefined ? { mainHolderTitle: admitted.mainHolderTitle } : {}),
       ...(admitted.modelId !== undefined ? { modelId: admitted.modelId } : {}),
@@ -1204,32 +1243,37 @@ export function makeConcourseDispatchHandler(
       ...(admitted.presetNote !== undefined ? { presetNote: admitted.presetNote } : {}),
     })
   }
-  const enqueue = (req: ConcourseDispatchRequest, attending: Attending | undefined, expired = false): Promise<DispatchAttempt> => {
-    const next = tail.then(
-      () => run(req, expired, attending),
-      () => run(req, expired, attending),
-    )
+  const inLine = <T>(step: () => Promise<T>): Promise<T> => {
+    const next = tail.then(step, step)
     tail = next.then(
       () => undefined,
       passedOverAs(undefined),
     )
     return next
   }
-  const handler = (async (req: ConcourseDispatchRequest, attending?: Attending) => {
+  const enqueue = (req: ConcourseDispatchRequest, attending: Attending | undefined, expired = false): Promise<DispatchAttempt> => inLine(() => run(req, expired, attending))
+  const attempts = async (req: ConcourseDispatchRequest, attending?: Attending): Promise<DispatchAttempt> => {
     const sent = await enqueue(req, attending)
     if (sent.heldReason !== 'session-retiring' || sent.runnerId === undefined) return sent
     const landed = await onceParkLands(sent.runnerId, deps.dir)
     return enqueue(req, attending, !landed)
-  }) as ConcourseDispatchHandler
-  handler.withdraw = clientMessageId => {
-    const withdraw = () => withdrawConcourseDispatch(clientMessageId, deps.dir)
-    const next = tail.then(withdraw, withdraw)
-    tail = next.then(
-      () => undefined,
-      passedOverAs(undefined),
-    )
-    return next
   }
+  const handler = (async (req: ConcourseDispatchRequest, attending?: Attending) => {
+    const staged = stagedImagesOf(req.content)
+    if (staged.length === 0) return attempts(req, attending)
+    try {
+      return await attempts(req, attending)
+    } finally {
+      await inLine(() => dropUnheldStagedImages(deps.dir, req.clientMessageId, staged))
+    }
+  }) as ConcourseDispatchHandler
+  handler.withdraw = clientMessageId =>
+    inLine(async () => {
+      const staged = stagedImagesOf(readConcourseDispatches(deps.dir)[clientMessageId]?.heldOp?.content)
+      const withdrawn = await withdrawConcourseDispatch(clientMessageId, deps.dir)
+      if (withdrawn) await dropStagedImages(getMercuryHome(), clientMessageId, staged)
+      return withdrawn
+    })
   return handler
 }
 

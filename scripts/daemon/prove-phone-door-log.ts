@@ -29,7 +29,7 @@ import { concourseDeltaPath, concourseWorkersPath, readSessionRowsSnapshot, read
 import { daemonDir as ownDaemonDir } from '../../src/daemon/control/controlSocket.ts'
 import { listObligations } from '../../src/crew/crewmates/obligations.ts'
 import { createActs } from '../../src/daemon/phone-door/chat/acts.ts'
-import { createProjection, type Logged, MISSING_INPUT } from '../../src/daemon/phone-door/chat/entries.ts'
+import { createProjection, LOG_VERSION, type Logged, MISSING_INPUT } from '../../src/daemon/phone-door/chat/entries.ts'
 import { knownFacts } from '../../src/daemon/phone-door/chat/known.ts'
 import { openLines } from '../../src/daemon/phone-door/chat/lines.ts'
 import { type AsksHeard, openChatLog } from '../../src/daemon/phone-door/chat/log.ts'
@@ -210,8 +210,8 @@ try {
   const picture = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAAA' } }
   const inWorktree = linesOf(begunBy('noted-worktree', [{ type: 'text', text: WORKTREE_NOTE }, { type: 'text', text: HIS_FIRST }, picture], undefined))
   check(
-    'a chat\'s first line is his words alone: the note Mercury puts before it for the model, about the folder it works in, is not his line, whether the line is words or blocks; and a later line of his that begins with the same mark is left whole',
-    j(inShared) === j([`queued: ${j(HIS_FIRST)}`, `prompt: ${j(HIS_FIRST)}`, `queued: ${j(HIS_LATER)}`, `prompt: ${j(HIS_LATER)}`]) && j(inWorktree) === j([`prompt: ${j([{ type: 'text', text: HIS_FIRST }, { type: 'image', media_type: 'image/png', data: 'AAAA' }])}`, `queued: ${j(HIS_LATER)}`, `prompt: ${j(HIS_LATER)}`]),
+    'a chat\'s first line is his words alone: the note Mercury puts before it for the model, about the folder it works in, is not his line, whether the line is words or blocks, and a picture in it is named without its bytes; and a later line of his that begins with the same mark is left whole',
+    j(inShared) === j([`queued: ${j(HIS_FIRST)}`, `prompt: ${j(HIS_FIRST)}`, `queued: ${j(HIS_LATER)}`, `prompt: ${j(HIS_LATER)}`]) && j(inWorktree) === j([`prompt: ${j([{ type: 'text', text: HIS_FIRST }, { type: 'image', media_type: 'image/png', data: '' }])}`, `queued: ${j(HIS_LATER)}`, `prompt: ${j(HIS_LATER)}`]),
     `${j(inShared)} · ${j(inWorktree)}`,
   )
 
@@ -1837,15 +1837,22 @@ try {
   const headNow = project(versioned, Infinity).length
   const versionedDoorFolder = join(scratch, 'versioned-door')
   mkdirSync(join(versionedDoorFolder, 'chat'), { recursive: true })
-  const UNNAMED = '0000000b-0000-4000-8000-000000000000'
-  const unnamedMark = project(file, Infinity).findIndex(logged => logged.entry.is === 'row' && logged.entry.row.type === 'text') + 1
+  const BEFORE = '0000000b-0000-4000-8000-000000000000'
+  const UNNAMED = '00000011-0000-4000-8000-000000000000'
+  const firstReplyMark = project(file, Infinity).findIndex(logged => logged.entry.is === 'row' && logged.entry.row.type === 'text') + 1
+  const firstReplyPlace = (() => {
+    const projection = createProjection(SESSION)
+    for (const record of readTranscript(file, 0, Infinity).records) for (const entered of projection.take(record)) if (entered.entry.is === 'row' && entered.entry.row.type === 'text') return entered.said
+    return undefined
+  })()
   writeFileSync(
     join(versionedDoorFolder, 'chat', 'facts.json'),
-    `${j({ since: BEFORE_EVERY_LINE, chats: { [`1.${VERSIONED}`]: { version: '2', mark: headNow + 4, seen: seenReply, head: headNow + 4, unread: 0 }, [`1.${UNNAMED}`]: { mark: unnamedMark, head: first.length, unread: 1 } } })}\n`,
+    `${j({ since: BEFORE_EVERY_LINE, chats: { [`1.${VERSIONED}`]: { version: '2', mark: headNow + 4, seen: seenReply, head: headNow + 4, unread: 0 }, [`1.${BEFORE}`]: { version: '3', mark: firstReplyMark, seen: firstReplyPlace, head: first.length, unread: 1, read: null }, [`1.${UNNAMED}`]: { mark: firstReplyMark, head: first.length, unread: 1 } } })}\n`,
   )
   const versionedName = { profile: 1, session: VERSIONED }
+  const beforeName = { profile: 1, session: BEFORE }
   const unnamedName = { profile: 1, session: UNNAMED }
-  const versionedPlaced = [{ name: versionedName, place: { transcript: versioned, workspace: scratch } }, { name: unnamedName, place: { transcript: file, workspace: scratch } }]
+  const versionedPlaced = [{ name: versionedName, place: { transcript: versioned, workspace: scratch } }, { name: beforeName, place: { transcript: file, workspace: scratch } }, { name: unnamedName, place: { transcript: file, workspace: scratch } }]
   const afterVersion = createWatches({ place: (chat: { session: string }) => versionedPlaced.find(placed => placed.name.session === chat.session)?.place ?? null, chatChanged: () => {}, profile: (id: number) => (id === 1 ? profile : null), folder: versionedDoorFolder }, lines)
   afterVersion.listed(versionedPlaced)
   await afterVersion.ready()
@@ -1859,11 +1866,16 @@ try {
     seenStaysSeen === 0 && nextCounted && afterVersion.facts(versionedName)?.last?.text === 'The next real reply.',
     j({ seenStaysSeen, now: afterVersion.facts(versionedName), headNow }),
   )
-  const keptAfter = (JSON.parse(readFileSync(join(versionedDoorFolder, 'chat', 'facts.json'), 'utf8')) as { chats: Record<string, { version?: string; mark?: number; seen?: unknown }> }).chats[`1.${UNNAMED}`]
+  const keptAfter = (JSON.parse(readFileSync(join(versionedDoorFolder, 'chat', 'facts.json'), 'utf8')) as { chats: Record<string, { version?: string; mark?: number; seen?: unknown }> }).chats
   check(
-    'a mark kept before the file named a version is in this version’s numbering and is used as it stands: the one reply after it stays unread, and the file then names the version and the place of the last reply seen',
-    afterVersion.facts(unnamedName)?.unread === 1 && keptAfter?.version === '3' && keptAfter.mark === unnamedMark && keptAfter.seen !== null && keptAfter.seen !== undefined,
-    j({ now: afterVersion.facts(unnamedName), keptAfter, unnamedMark }),
+    'a mark kept by the version before this one, with the place of the last reply its phone saw, is moved through that place: the one reply after it stays unread, and the file then names this version and the same place',
+    firstReplyPlace !== undefined && afterVersion.facts(beforeName)?.unread === 1 && keptAfter[`1.${BEFORE}`]?.version === LOG_VERSION && isDeepStrictEqual(keptAfter[`1.${BEFORE}`]?.seen, firstReplyPlace),
+    j({ now: afterVersion.facts(beforeName), kept: keptAfter[`1.${BEFORE}`], firstReplyPlace, firstReplyMark }),
+  )
+  check(
+    'a mark kept before the file named a version names no place of a reply, and its numbering is not this version’s: its chat counts what it holds now as read, and the file then names this version',
+    afterVersion.facts(unnamedName)?.unread === 0 && keptAfter[`1.${UNNAMED}`]?.version === LOG_VERSION && keptAfter[`1.${UNNAMED}`]?.mark === first.length,
+    j({ now: afterVersion.facts(unnamedName), kept: keptAfter[`1.${UNNAMED}`], head: first.length }),
   )
   afterVersion.end()
   const SWITCHED = '0000000f-0000-4000-8000-000000000000'
@@ -1926,7 +1938,7 @@ try {
   const WHEN_FIRST_ON = '2026-12-01T00:00:00.000Z'
   const WHOLE_CHAT = '1.0000000c-0000-4000-8000-000000000000' as ChatId
   const CUT_CHAT = '1.0000000d-0000-4000-8000-000000000000' as ChatId
-  const asItStood = j({ since: WHEN_FIRST_ON, chats: { [WHOLE_CHAT]: { version: '3', mark: 7, seen: null, head: 9, unread: 1, read: null }, [CUT_CHAT]: { version: '3', mark: 3, seen: null, head: 4, unread: 0, read: null } } })
+  const asItStood = j({ since: WHEN_FIRST_ON, chats: { [WHOLE_CHAT]: { version: LOG_VERSION, mark: 7, seen: null, head: 9, unread: 1, read: null }, [CUT_CHAT]: { version: LOG_VERSION, mark: 3, seen: null, head: 4, unread: 0, read: null } } })
   const cutShort = asItStood.slice(0, asItStood.indexOf(CUT_CHAT) + 60)
   const saidOf = (text: string, folder: string) => {
     mkdirSync(join(folder, 'chat'), { recursive: true })
@@ -1957,7 +1969,7 @@ try {
   )
   const NTFS_CHAT = '1.00000010-0000-4000-8000-000000000000' as ChatId
   const readOnNtfs = { size: 2048, ino: 2 ** 60 + 2 ** 12, mtime: 1765584000000.25, journal: 0, before: 0, first: null, last: null }
-  const onNtfs = saidOf(j({ since: WHEN_FIRST_ON, chats: { [NTFS_CHAT]: { version: '3', mark: 2, seen: null, head: 2, unread: 0, read: readOnNtfs } } }), join(scratch, 'ntfs-door'))
+  const onNtfs = saidOf(j({ since: WHEN_FIRST_ON, chats: { [NTFS_CHAT]: { version: LOG_VERSION, mark: 2, seen: null, head: 2, unread: 0, read: readOnNtfs } } }), join(scratch, 'ntfs-door'))
   check(
     'what a keeper kept of how far a chat’s transcript was read is kept for the next keeper also when the transcript’s file id is beyond the whole numbers a double holds exactly, as Windows numbers most files: the next keeper need not read that transcript again',
     j(onNtfs.found.of(NTFS_CHAT)?.read) === j(readOnNtfs) && onNtfs.aside.length === 0,

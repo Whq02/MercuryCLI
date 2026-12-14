@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { daemonDir } from '../../src/daemon/control/controlSocket.ts'
 import { drainDispatchWrites, failWorkingDispatchesForRunner, makeConcourseDispatchHandler, readConcourseDispatchesStrict, withdrawConcourseDispatch, type ConcourseDispatchRecordV1 } from '../../src/daemon/concourse-workers/concourseDispatch.ts'
 import { PendingQueueAck, type QueueAck } from '../../src/daemon/runner-link/runnerConnection.ts'
+import { stageImage, takeStagedImage } from '../../src/platform/images/stagedImages.ts'
 
 process.env.MERCURY_DURABLE_FSYNC = '1'
 const dir = daemonDir()
@@ -220,4 +221,32 @@ for (const phase of ['flush-file', 'rename', 'flush-dir']) {
   delete process.env.MERCURY_FAULT_INJECT
   const replay = await dispatch(req)
   check('exhausted storage retries cannot promise delivery or send the same line twice', !lost.ok && !!lost.unconfirmed && !!replay.unconfirmed && deliveries === before + 1 && disk()[req.clientMessageId]?.state === 'starting')
+}
+{
+  let admits: 'held' | 'taken, and the ledger cannot be written' | 'taken' = 'held'
+  const starts = makeConcourseDispatchHandler({
+    dir,
+    admit: async () => {
+      if (admits === 'held') return { ok: false, code: 'runtime-ceiling', error: 'every seat is taken' }
+      if (admits !== 'taken') process.env.MERCURY_FAULT_INJECT = 'flush-file@concourse-dispatches.json:throw'
+      return { ok: true, runnerId, sessionId: crypto.randomUUID(), workspaceId: proofHome }
+    },
+    deliver: async () => ({ accepted: true }),
+  })
+  const waiting = { clientMessageId: crypto.randomUUID(), prompt: 'a start that waits with a picture', workspaceDir: proofHome }
+  const staged = await stageImage(proofHome, waiting.clientMessageId, { type: 'image/png', bytes: crypto.getRandomValues(new Uint8Array(4096)) })
+  const kept = async (): Promise<boolean> => (await takeStagedImage(proofHome, waiting.clientMessageId, staged.block)) !== null
+  const sameWords = () => ({ clientMessageId: crypto.randomUUID(), prompt: waiting.prompt, workspaceDir: proofHome })
+  const heldStart = await starts({ ...waiting, content: [staged.block, { type: 'text', text: waiting.prompt }] })
+  check('a start that is held keeps the staged picture its held record names', !heldStart.ok && heldStart.heldReason !== undefined && disk()[waiting.clientMessageId]?.heldOp !== undefined && (await kept()))
+  admits = 'taken, and the ledger cannot be written'
+  const unwritten = await starts(sameWords()).then(
+    answer => answer.ok,
+    () => false,
+  )
+  delete process.env.MERCURY_FAULT_INJECT
+  check('when the same words are admitted under another id and the ledger cannot be written, the held start is still held and still has its picture', !unwritten && disk()[waiting.clientMessageId]?.heldOp !== undefined && (await kept()))
+  admits = 'taken'
+  const superseding = await starts(sameWords())
+  check('once the same words are admitted under another id and written, the held start is failed as superseded and only then is its picture gone', superseding.ok && disk()[waiting.clientMessageId]?.state === 'failed' && disk()[waiting.clientMessageId]?.reason?.includes('superseded') === true && !(await kept()))
 }

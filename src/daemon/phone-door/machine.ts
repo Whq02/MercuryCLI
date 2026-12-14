@@ -1,7 +1,7 @@
 import type { WebSocket } from 'ws'
 import { errorMessage } from '../../platform/errors/errors.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
-import type { Connection, Hear, Heard, HeardKind } from './seam.ts'
+import type { Connection, Hear, Heard, HeardKind, Offered } from './seam.ts'
 import { type MachineFrame, phoneFrame, WIRE } from './wire/frames.ts'
 import type { DeviceId } from './wire/pairing.ts'
 import { faultText, readJson } from './wire/shape.ts'
@@ -11,6 +11,7 @@ const UNREADABLE = 1003
 const NOT_THIS_PHONE = 1008
 const FAILED = 1011
 const REASON_BYTES = 123
+const NO_VOICE_PART = 'This computer takes no recordings from the phone.'
 
 type Greeted = {
   readonly connection: Connection
@@ -27,6 +28,7 @@ type Phone = {
 
 type MachineNeeds = {
   readonly epoch: () => string
+  readonly offered: () => Offered
   readonly directory: () => MachineFrame
   readonly muted: (device: DeviceId) => readonly string[] | undefined
   readonly firstDirectory: Promise<void>
@@ -136,12 +138,14 @@ export function doorMachine(needs: MachineNeeds): Machine {
     }
     const archive = handlers.has('archive')
     const mute = handlers.has('set_mute') && phone.paired !== null
-    tell(phone, { kind: 'welcome', wire: WIRE, epoch: needs.epoch(), ...(archive || mute ? { features: { archive, mute } } : {}) })
+    const features = { ...(archive || mute ? { archive, mute } : {}), ...needs.offered() }
+    tell(phone, { kind: 'welcome', wire: WIRE, epoch: needs.epoch(), ...(Object.keys(features).length > 0 ? { features } : {}) })
     if (directoryOut) direct(phone)
   }
 
   const unheard = (connection: Connection, frame: Heard): void => {
     if (frame.kind === 'watch' || frame.kind === 'earlier') connection.tell({ kind: 'gone', chat: frame.chat })
+    else if (frame.kind === 'transcribe' || frame.kind === 'cancel') connection.tell({ kind: 'receipt', op: frame.op, receipt: { to: 'not_transcribed', why: frame.kind === 'cancel' ? 'cancelled' : 'unsupported', words: NO_VOICE_PART } })
     else if (frame.kind !== 'unwatch') connection.tell({ kind: 'receipt', op: frame.op, receipt: { to: 'refused', why: frame.kind === 'start' ? 'no_such_folder' : 'no_such_chat' } })
   }
 

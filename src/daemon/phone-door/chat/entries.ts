@@ -31,7 +31,7 @@ import type { DeviceId } from '../wire/pairing.ts'
 import { isInstant } from '../wire/shape.ts'
 import type { StoredRecord } from './records.js'
 
-export const LOG_VERSION = '3'
+export const LOG_VERSION = '4'
 
 export type Logged = { readonly n: number; readonly at: string; readonly entry: Entry }
 type RecordPlace = { readonly record: number; readonly bytes: number }
@@ -54,7 +54,7 @@ type Stored = Readonly<Record<string, unknown>>
 type Line = { readonly mode: string; readonly words: string | null; readonly spoken: boolean }
 type Cursor = { block: number; stepped: boolean }
 type OpenTurn = { readonly id: string; readonly since: number; steps: number; usage: NonNullableUsage; stop: string | null; said: string | null; error: OutcomeError | null }
-type Block = { readonly type?: unknown; readonly text?: unknown; readonly source?: unknown }
+type Block = { readonly type?: unknown; readonly text?: unknown; readonly source?: unknown; readonly media_type?: unknown }
 type Draft<R = Row> = R extends Row ? Unstamped<R> : never
 
 const FIRST_INSTANT = new Date(0).toISOString()
@@ -87,13 +87,14 @@ function promptContentOf(content: unknown, first: boolean): SentPrompt['content'
     const text = block.type !== 'text' || typeof block.text !== 'string' ? null : first && at === 0 ? stripGroundNote(block.text) : block.text
     if (text !== null && (text !== '' || block.text === '')) blocks.push({ type: 'text', text })
     const source = block.type === 'image' ? recordOf(block.source) : null
-    if (source !== null && typeof source.media_type === 'string' && typeof source.data === 'string') blocks.push({ type: 'image', media_type: source.media_type, data: source.data })
+    const type = source === null ? block.media_type : typeof source.data === 'string' ? source.media_type : undefined
+    if (block.type === 'image' && typeof type === 'string') blocks.push({ type: 'image', media_type: type, data: '' })
   }
   return blocks.length === 0 ? null : blocks
 }
 
 function promptIn(stored: Stored, first: boolean): SentPrompt['content'] | null {
-  if (stored.type === 'queue-operation') return typeof stored.content === 'string' ? promptContentOf(stored.content, first) : null
+  if (stored.type === 'queue-operation') return promptContentOf(typeof stored.content === 'string' ? stored.content : stored.blocks, first)
   if (stored.type === 'user') return promptContentOf(recordOf(stored.message)?.content, first)
   if (stored.type === 'attachment') return promptContentOf(recordOf(stored.attachment)?.prompt, first)
   return null
@@ -104,6 +105,10 @@ function lineIn(stored: Stored): string | null {
   if (stored.type === 'user') return textOf(stored.uuid)
   const held = stored.type === 'attachment' ? recordOf(stored.attachment) : null
   return held?.type === 'queued_command' ? textOf(held.source_uuid) : null
+}
+
+export function wordsAloneOf(prompt: SentPrompt): string {
+  return typeof prompt.content === 'string' ? prompt.content : prompt.content.flatMap(block => (block.type === 'text' ? [block.text] : [])).join('\n')
 }
 
 export function promptAgain(session: string, record: StoredRecord, said: PromptPlace, sentAt: string): SentPrompt | null {
@@ -193,12 +198,12 @@ export function createProjection(session: string): Projection {
         const content = promptIn(stored, first)
         const words = typeof content === 'string' ? content : null
         lines.set(id, { mode, words, spoken })
-        if (!spoken || words === null || seen.has(own) || queued.has(id)) return
+        if (!spoken || content === null || seen.has(own) || queued.has(id)) return
         const origin = recordOf(stored.origin)
         const prompt: SentPrompt = {
           type: 'prompt',
           id,
-          content: words,
+          content,
           sent_at: instantOr(stored.sentAt),
           ...(origin !== null && typeof origin.kind === 'string' ? { origin: { ...origin, kind: origin.kind } } : {}),
         }

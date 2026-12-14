@@ -17,6 +17,7 @@ export type QueueOperationMessage = {
   timestamp: string
   sessionId: SessionId
   content?: string
+  blocks?: ReadonlyArray<{ type: 'text'; text: string } | { type: 'image'; media_type: string }>
   commandUuid?: string
   mode?: string
   isMeta?: boolean

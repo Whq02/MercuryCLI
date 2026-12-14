@@ -60,13 +60,23 @@ function emitConsumption(kind: QueueConsumptionEvent['kind'], commands: readonly
   }
 }
 
-function logOperation(operation: QueueOperation, content?: string, identity?: Pick<QueuedCommand, 'uuid' | 'mode' | 'isMeta' | 'sentAt' | 'origin' | 'agentCompletion'>, reason?: QueueOperationMessage['reason']): void {
+type ShownBlock = NonNullable<QueueOperationMessage['blocks']>[number]
+
+function shapeOf(blocks: Exclude<QueuedCommand['value'], string>): ShownBlock[] {
+  return blocks.flatMap((block): ShownBlock[] => {
+    if (block.type === 'text') return [{ type: 'text', text: block.text }]
+    const type = block.type === 'image' ? (block.source as { media_type?: unknown }).media_type : undefined
+    return typeof type === 'string' ? [{ type: 'image', media_type: type }] : []
+  })
+}
+
+function logOperation(operation: QueueOperation, value?: QueuedCommand['value'], identity?: Pick<QueuedCommand, 'uuid' | 'mode' | 'isMeta' | 'sentAt' | 'origin' | 'agentCompletion'>, reason?: QueueOperationMessage['reason']): void {
   const entry: QueueOperationMessage = {
     type: 'queue-operation',
     operation,
     timestamp: new Date().toISOString(),
     sessionId: getSessionId(),
-    ...(content !== undefined ? { content } : {}),
+    ...(typeof value === 'string' ? { content: value } : value !== undefined ? { blocks: shapeOf(value) } : {}),
     ...(identity?.uuid !== undefined ? { commandUuid: String(identity.uuid) } : {}),
     ...(identity?.mode !== undefined ? { mode: identity.mode } : {}),
     ...(identity?.isMeta === true ? { isMeta: true } : {}),
@@ -258,7 +268,7 @@ function admit(command: QueuedCommand): QueuedCommand {
 }
 
 export function enqueue(command: QueuedCommand): void {
-  logOperation('enqueue', typeof command.value === 'string' ? command.value : undefined, admit(command))
+  logOperation('enqueue', command.value, admit(command))
 }
 
 export function enqueueCarried(command: QueuedCommand): void {
@@ -316,11 +326,7 @@ function queueNotification(command: QueuedCommand): void {
   queue.push(stamped)
   commit()
   recordQueuedNotice(stamped)
-  logOperation(
-    'enqueue',
-    typeof command.value === 'string' ? command.value : undefined,
-    stamped,
-  )
+  logOperation('enqueue', command.value, stamped)
 }
 
 export function dequeue(
@@ -433,7 +439,7 @@ export function popById(uuid: string): PopReceipt {
   if (drainingNow.has(cmd)) return { popped: false, reason: 'taken' }
   queue.splice(idx, 1)
   commit()
-  logOperation('pop', typeof cmd.value === 'string' ? cmd.value : undefined, cmd)
+  logOperation('pop', cmd.value, cmd)
   retireNotices(queuedNoticeKeys([cmd]), 'taken back before a turn read it')
   emitConsumption('popped', [cmd])
   return { popped: true, command: cmd, text: textOfCommand(cmd) }

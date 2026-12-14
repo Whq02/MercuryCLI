@@ -427,13 +427,14 @@ export async function daemonControlRpc(
   let door: { path?: string; host?: PeerProcess; knowHost?: boolean } = { ...(path === undefined ? {} : { path }), ...asking }
   const outbound: DaemonRpcRequest & { proto?: number; auth?: string } = { ...req }
   if (outbound.op === SESSION_VERBS.sessionAdmit.daemon.op) outbound.agyGeneration = agyExemptGeneration()
+  const oldest = opts.bornAt ?? MIN_PROTO
   const stamped = AUTH_STAMPED_OPS.has(req.op)
   if (stamped) {
-    outbound.proto = protoToStamp()
+    outbound.proto = Math.max(protoToStamp(), oldest)
     const key = elsewhere?.key ?? (await controlKeyForStamp())
     if (key) outbound.auth = key
   } else if (outbound.proto === undefined) {
-    outbound.proto = protoToStamp()
+    outbound.proto = Math.max(protoToStamp(), oldest)
   }
 
   let reply = await rpcOnce(sessionOpWireFrame(outbound), timeoutMs, door)
@@ -460,7 +461,7 @@ export async function daemonControlRpc(
     reply.code === 'EPROTO' &&
     typeof reply.serverProto === 'number' &&
     Number.isInteger(reply.serverProto) &&
-    reply.serverProto >= MIN_PROTO &&
+    reply.serverProto >= oldest &&
     reply.serverProto < (outbound.proto ?? MERCURY_DAEMON_PROTO)
   ) {
     if (door.path === undefined) noteDaemonProto(reply.serverProto, reply.serverVersion ?? null)
@@ -517,7 +518,7 @@ function daemonServes(timeoutMs: number, path: string | undefined): Promise<{ se
   })
 }
 
-type RpcOptions = { timeoutMs?: number; protoRetry?: boolean; path?: string; host?: PeerProcess; knowHost?: boolean; daemonDir?: string }
+type RpcOptions = { timeoutMs?: number; protoRetry?: boolean; bornAt?: number; path?: string; host?: PeerProcess; knowHost?: boolean; daemonDir?: string }
 type Answered = { frameWritten?: boolean; answeredBy?: PeerProcess }
 
 const HOST_START_SLACK_MS = 1000

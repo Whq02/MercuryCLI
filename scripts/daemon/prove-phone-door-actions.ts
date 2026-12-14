@@ -45,7 +45,7 @@ async function open() {
   let ask: (notice: LiveAsk) => void = noop
   let readMuted: (device: DeviceId) => readonly string[] | undefined = () => undefined
   const machine = doorMachine({
-    epoch: () => 'proof.1', firstDirectory: Promise.resolve(), attended: noop,
+    epoch: () => 'proof.1', offered: () => ({}), firstDirectory: Promise.resolve(), attended: noop,
     directory: () => directory.frame(), muted: device => readMuted(device),
   })
   const directory = doorDirectory({

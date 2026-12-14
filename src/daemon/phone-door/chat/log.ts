@@ -8,7 +8,7 @@ import type { LastLine } from '../wire/directory.ts'
 import type { Within } from '../wire/frames.ts'
 import type { DeviceId } from '../wire/pairing.ts'
 import { entry as entryShape, wordsOf, type AskId, type Entry, type SentPrompt, type Settler, type WholeRow } from '../wire/session.ts'
-import { createProjection, type Logged, MISSING_INPUT, promptAgain, type PromptPlace, replyAgain, type ReplyPlace, type Said } from './entries.js'
+import { createProjection, type Logged, MISSING_INPUT, promptAgain, type PromptPlace, replyAgain, type ReplyPlace, type Said, wordsAloneOf } from './entries.js'
 import { addWholeLine, wholeLinesOf } from './journal.js'
 import type { Known, LastPlace, ReadThrough } from './known.js'
 import { readTranscript, recordAt } from './records.js'
@@ -244,7 +244,7 @@ export function openChatLog(session: string, transcript: string, order: string, 
     const n = count
     if (Date.parse(at) <= since) before = n
     if (entry.is === 'prompt' && said !== undefined && 'first' in said) last = youSaid(entry.prompt, said)
-    if (entry.is === 'queued') lines.set(entry.prompt.id, { fate: 'waits', text: wordsOf(entry.prompt) })
+    if (entry.is === 'queued') lines.set(entry.prompt.id, { fate: 'waits', text: wordsAloneOf(entry.prompt) })
     if (entry.is === 'prompt') lines.set(entry.prompt.id, TAKEN)
     if (entry.is === 'withdrawn') {
       const was = lines.get(entry.id)

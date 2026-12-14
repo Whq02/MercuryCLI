@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod/v4'
 import { getMercuryHome } from '../../platform/environment/envUtils.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
+import { STAGED_IMAGE_SHA256, STAGED_IMAGE_SOURCE } from '../../platform/images/stagedImages.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
 import { processArgv, type PeerProcess } from '../../platform/processes/operatorCaller.js'
 import { peerRoad, processArguments, processHome } from '../../platform/processes/peerProcess.js'
@@ -22,9 +23,13 @@ const phoneAction = lazySchema(() => {
   const header = { proto: z.number().int(), auth: z.unknown().optional() }
   const id = z.string().min(1)
   const message = z.string().refine(isUuid)
+  const source = z.discriminatedUnion('type', [
+    z.strictObject({ type: z.literal('base64'), media_type: z.string(), data: z.string() }),
+    z.strictObject({ type: z.literal(STAGED_IMAGE_SOURCE), media_type: z.string(), sha256: z.string().regex(STAGED_IMAGE_SHA256) }),
+  ])
   const block = z.discriminatedUnion('type', [
     z.strictObject({ type: z.literal('text'), text: z.string() }),
-    z.strictObject({ type: z.literal('image'), source: z.strictObject({ type: z.literal('base64'), media_type: z.string(), data: z.string() }) }),
+    z.strictObject({ type: z.literal('image'), source }),
   ])
   const line = {
     ...header,

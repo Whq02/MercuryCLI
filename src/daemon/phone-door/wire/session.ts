@@ -2,6 +2,7 @@ import type { ParamsOf, PartialRowType, PromptRow, ResultOf, Row } from 'mercury
 import type { ChatId } from './directory.ts'
 import type { DeviceId } from './pairing.ts'
 import {
+  count,
   flag,
   foreign,
   id,
@@ -10,6 +11,7 @@ import {
   instant,
   isInstant,
   isUuid,
+  maybe,
   oneOf,
   orNull,
   text,
@@ -124,9 +126,18 @@ export const receipt = variants('to', {
       (value) => typeof value.model === 'string' && (value.at === 'now' || value.at === 'turn_end'),
     ),
   },
+  transcribed: { text },
   not_switched: { words: text },
-  not_delivered: { words: text },
+  not_delivered: {
+    words: text,
+    why: maybe(oneOf(['too_many', 'too_large', 'unsupported', 'unreadable'])),
+    image: maybe(count),
+  },
   not_answered: { words: text },
+  not_transcribed: {
+    why: oneOf(['too_large', 'unsupported', 'no_voice', 'busy', 'cancelled', 'failed']),
+    words: text,
+  },
   refused: { why: oneOf(['no_such_chat', 'no_such_folder', 'ended']) },
 })
 

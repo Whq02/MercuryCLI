@@ -4,7 +4,9 @@ import type { SessionKitEditV1, SessionKitV1 } from '../session-seat/sessionKit.
 import type { DurablePublishHealth } from '../../platform/substrate/fileStore.js'
 import { DAEMON_VERB_BORN_AT, type DaemonOpFor, type SESSION_VERBS, type SessionControlAction } from '../runner-wire/sessionVerbs.js'
 
-export const MERCURY_DAEMON_PROTO = 23
+export const MERCURY_DAEMON_PROTO = 24
+
+export const STAGED_IMAGES_BORN_AT = 24
 
 export const OPERATOR_GATE_PROTO = 21
 

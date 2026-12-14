@@ -2,16 +2,20 @@ import { createHash } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { readSessionAsks } from '../../../engine/connector/seatProjections.js'
 import { sleep } from '../../../platform/async/sleep.js'
+import { errorMessage, getErrnoCode } from '../../../platform/errors/errors.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
+import { admitPhoneImages } from '../../../platform/images/phoneImages.js'
+import { dropStagedImages, isStagedImage, type StagedImageBlock, stageImage } from '../../../platform/images/stagedImages.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { readConcourseControlOps, readConcourseDispatchesStrict } from '../../concourse-workers/concourseDispatch.js'
 import { readSessionWorkers } from '../../concourse-workers/concourseWorkers.js'
+import { STAGED_IMAGES_BORN_AT } from '../../control/protocol.js'
 import { checkParams, checkResult } from '../../runner-wire/methods.js'
 import { SESSION_VERBS } from '../../runner-wire/sessionVerbs.js'
 import { chatIdOf, chatNameOf, requestIdOf, type ChatName, type Connection, type Door, type Heard, type ServedProfile } from '../seam.js'
 import type { ChatId } from '../wire/directory.ts'
 import type { Receipt, SentPrompt } from '../wire/session.ts'
-import { MISSING_INPUT } from './entries.js'
+import { MISSING_INPUT, wordsAloneOf } from './entries.js'
 import type { Watches } from './watch.js'
 import { answerFor } from './answers.js'
 import type { Lines, ReadTo, SwitchedAt } from './lines.js'
@@ -27,6 +31,8 @@ const REFUSED_BEFORE_READ: ReadonlySet<string> = new Set(['ETOOLARGE', 'EPROTO',
 
 type Reached = { readonly name: ChatName; readonly profile: ServedProfile }
 type Reply = Awaited<ReturnType<ServedProfile['rpc']>>
+type Picture = Extract<ReturnType<typeof admitPhoneImages>, { admitted: true }>['images'][number]
+type Staged = { readonly content?: readonly unknown[]; readonly made: readonly StagedImageBlock[] }
 
 function nothingReached(reply: Reply, profile: ServedProfile, so: string): string | null {
   if (reply.ok) return null
@@ -34,11 +40,10 @@ function nothingReached(reply: Reply, profile: ServedProfile, so: string): strin
   return reply.frameWritten === false || REFUSED_BEFORE_READ.has(reply.code) ? reply.error : null
 }
 
-function failedSend(reply: Reply, profile: ServedProfile, act: 'start' | 'say'): string | null {
-  if (!reply.ok && reply.code === 'EOPERATOR') {
-    const result = act === 'start' ? 'Chat not started.' : 'Not delivered.'
-    return `${result} Mercury could not verify the request from this phone for ${profile.name}.`
-  }
+function failedSend(reply: Reply, profile: ServedProfile, act: 'start' | 'say', pictures: number): string | null {
+  const result = act === 'start' ? 'Chat not started.' : 'Not delivered.'
+  if (!reply.ok && reply.code === 'EOPERATOR') return `${result} Mercury could not verify the request from this phone for ${profile.name}.`
+  if (!reply.ok && reply.code === 'EPROTO' && pictures > 0) return `${result} Mercury for ${profile.name} on the computer is an older version that takes no pictures from the phone. Restart it there.`
   return nothingReached(reply, profile, act === 'start' ? 'the chat was not begun' : 'the line was not delivered')
 }
 
@@ -53,6 +58,10 @@ export type Acts = {
 
 function issueWords(issues: ReadonlyArray<{ path: string; message: string }>): string {
   return issues.map(issue => `${issue.path || 'the value'} ${issue.message}`).join('; ')
+}
+
+function picturesOf(prompt: SentPrompt) {
+  return typeof prompt.content === 'string' ? [] : prompt.content.flatMap(block => (block.type === 'image' ? [block] : []))
 }
 
 export function createActs(door: Pick<Door, 'place' | 'profile' | 'workspaceOf' | 'chatChanged' | 'phoneLine' | 'phoneStart'>, lines: Lines, watches: Pick<Watches, 'missingInput' | 'shownChildCall' | 'read' | 'spoke' | 'begunBy'>, listedWithinMs = LISTED_WITHIN_MS): Acts {
@@ -95,10 +104,32 @@ export function createActs(door: Pick<Door, 'place' | 'profile' | 'workspaceOf' 
     console.error(`[daemon] the phone’s door left ${what} unanswered and sent nothing on: ${why}, so it cannot know whether this was delivered before. The phone gets no answer and sends the same again.`)
   }
 
-  const dispatched = async (from: Connection, profile: ServedProfile, prompt: SentPrompt, to: { readonly workspaceDir: string } | { readonly targetSessionId: string }, proved?: ReadTo) => {
-    const words = typeof prompt.content === 'string' ? prompt.content : prompt.content.flatMap(block => (block.type === 'text' ? [block.text] : [])).join('\n')
+  const staged = async (profile: ServedProfile, prompt: SentPrompt, pictures: readonly Picture[]): Promise<Staged | { readonly words: string }> => {
+    if (typeof prompt.content === 'string') return { made: [] }
+    const content: unknown[] = []
+    const made: StagedImageBlock[] = []
+    let next = 0
+    try {
+      for (const block of prompt.content) {
+        if (block.type === 'text') {
+          content.push(block)
+          continue
+        }
+        const kept = await stageImage(profile.home, prompt.id, pictures[next++]!)
+        content.push(kept.block)
+        if (kept.made) made.push(kept.block)
+      }
+    } catch (error) {
+      await dropStagedImages(profile.home, prompt.id, made)
+      return { words: `Not delivered. The computer could not keep the pictures of this message (${getErrnoCode(error) ?? errorMessage(error)}).` }
+    }
+    return { content, made }
+  }
+
+  const dispatched = async (from: Connection, profile: ServedProfile, prompt: SentPrompt, kept: Staged, to: { readonly workspaceDir: string } | { readonly targetSessionId: string }, proved?: ReadTo) => {
+    const words = wordsAloneOf(prompt)
     lines.said(prompt.id, from.device, proved)
-    return profile.rpc(
+    const reply = await profile.rpc(
       {
         op: SESSION_VERBS.sendWords.daemon.op,
         clientMessageId: prompt.id,
@@ -107,12 +138,12 @@ export function createActs(door: Pick<Door, 'place' | 'profile' | 'workspaceOf' 
         ...to,
         by: `operator:${by(from)}`,
         sentAt: prompt.sent_at,
-        ...(typeof prompt.content === 'string'
-          ? {}
-          : { content: prompt.content.map(block => (block.type === 'text' ? block : { type: 'image', source: { type: 'base64', media_type: block.media_type, data: block.data } })) }),
+        ...(kept.content === undefined ? {} : { content: [...kept.content] }),
       },
-      { timeoutMs: SAY_WITHIN_MS },
+      { timeoutMs: SAY_WITHIN_MS, ...(kept.content?.some(isStagedImage) ? { bornAt: STAGED_IMAGES_BORN_AT } : {}) },
     )
+    if (!reply.ok && (reply.frameWritten === false || REFUSED_BEFORE_READ.has(reply.code))) await dropStagedImages(profile.home, prompt.id, kept.made)
+    return reply
   }
 
   const listed = async (name: ChatName): Promise<boolean> => {
@@ -128,6 +159,8 @@ export function createActs(door: Pick<Door, 'place' | 'profile' | 'workspaceOf' 
       if (placed === null || profile === null) return receipt(from, frame.op, { to: 'refused', why: 'no_such_folder' })
       const checked = checkParams(SESSION_VERBS.sendWords.runner.name, frame.prompt)
       if (!checked.ok) return receipt(from, frame.op, { to: 'not_delivered', words: `a prompt Mercury does not take: ${issueWords(checked.issues)}` })
+      const pictures = admitPhoneImages(picturesOf(frame.prompt))
+      if (!pictures.admitted) return receipt(from, frame.op, { to: 'not_delivered', words: pictures.words, why: pictures.why, image: pictures.image })
       const begunBefore = watches.begunBy(placed.profile, frame.prompt.id)
       if (begunBefore !== null) return receipt(from, frame.op, { to: 'start', chat: begunBefore })
       const shown = async (session: string, fresh?: (chat: ChatName) => void): Promise<void> => {
@@ -137,10 +170,12 @@ export function createActs(door: Pick<Door, 'place' | 'profile' | 'workspaceOf' 
         if (await listed(name)) return receipt(from, frame.op, { to: 'start', chat: chatIdOf(name) })
         logForDebugging(`[phone-door] the chat begun in ${placed.workspace} is ${session} and the list does not hold it yet: no receipt`)
       }
+      const kept = await staged(profile, frame.prompt, pictures.images)
+      if ('words' in kept) return receipt(from, frame.op, { to: 'not_delivered', words: kept.words })
       const begun = door.phoneStart()
-      const reply = await dispatched(from, profile, frame.prompt, { workspaceDir: placed.workspace })
+      const reply = await dispatched(from, profile, frame.prompt, kept, { workspaceDir: placed.workspace })
       if (reply.ok && reply.sessionId !== undefined) return shown(reply.sessionId, reply.replay === undefined ? begun : undefined)
-      const unreached = failedSend(reply, profile, 'start')
+      const unreached = failedSend(reply, profile, 'start', pictures.images.length)
       if (unreached !== null) {
         const taken = takenByTheOwner(profile, frame.prompt.id)
         if (taken === undefined) return leftUnanswered(`a chat begun in ${profile.name}`, 'its daemon was not reached and that daemon’s record of lines cannot be read')
@@ -162,6 +197,8 @@ export function createActs(door: Pick<Door, 'place' | 'profile' | 'workspaceOf' 
       if (reached === null) return receipt(from, frame.op, NO_SUCH_CHAT)
       const checked = checkParams(SESSION_VERBS.sendWords.runner.name, frame.prompt)
       if (!checked.ok) return receipt(from, frame.op, { to: 'not_delivered', words: `a prompt Mercury does not take: ${issueWords(checked.issues)}` })
+      const pictures = admitPhoneImages(picturesOf(frame.prompt))
+      if (!pictures.admitted) return receipt(from, frame.op, { to: 'not_delivered', words: pictures.words, why: pictures.why, image: pictures.image })
       const spoke = await watches.spoke(frame.chat, frame.prompt.id)
       if (spoke !== undefined && spoke.held !== null) return receipt(from, frame.op, SAID_BEFORE)
       const taken = takenByTheOwner(reached.profile, frame.prompt.id)
@@ -170,15 +207,17 @@ export function createActs(door: Pick<Door, 'place' | 'profile' | 'workspaceOf' 
         const unread = spoke === undefined ? 'the session’s transcript cannot be read whole' : 'the session’s older history is not on this computer, the door’s own record of the lines it sent on cannot show that this one was not sent before what is here begins,'
         return leftUnanswered(`a line for session ${reached.name.session}`, `${unread} and its daemon’s record of lines ${taken === null ? 'does not hold this line' : 'cannot be read'}`)
       }
+      const kept = await staged(reached.profile, frame.prompt, pictures.images)
+      if ('words' in kept) return receipt(from, frame.op, { to: 'not_delivered', words: kept.words })
       const line = door.phoneLine(reached.name)
-      const reply = await dispatched(from, reached.profile, frame.prompt, { targetSessionId: reached.name.session }, proved).catch((error: unknown) => {
+      const reply = await dispatched(from, reached.profile, frame.prompt, kept, { targetSessionId: reached.name.session }, proved).catch((error: unknown) => {
         line.dropped()
         throw error
       })
       if (reply.ok ? reply.replay === undefined : reply.code === 'EUNCONFIRMED') line.taken()
       else line.dropped()
       if (reply.ok) return receipt(from, frame.op, reply.replay === undefined ? { to: 'say', result: { accepted: true } } : SAID_BEFORE)
-      const unreached = failedSend(reply, reached.profile, 'say')
+      const unreached = failedSend(reply, reached.profile, 'say', pictures.images.length)
       if (unreached !== null) {
         if (taken === undefined) return leftUnanswered(`a line for session ${reached.name.session}`, 'its daemon was not reached and that daemon’s record of lines cannot be read')
         if (unconfirmed(taken)) return leftUnanswered(`a line for session ${reached.name.session}`, 'its daemon was not reached and the earlier send is unconfirmed')

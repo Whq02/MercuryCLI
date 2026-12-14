@@ -1,13 +1,28 @@
 import { type ChatId, directory, type FolderId, type ProfileId } from './directory.ts'
 import type { DeviceId } from './pairing.ts'
 import { type AskId, entry, partialRow, permissionAnswer, receipt, sentPrompt } from './session.ts'
-import { count, flag, id, type Infer, instant, maybe, record, text, variants } from './shape.ts'
+import {
+  count,
+  flag,
+  id,
+  type Infer,
+  instant,
+  listOf,
+  maybe,
+  record,
+  text,
+  variants,
+} from './shape.ts'
 
 export const WIRE = 1
 
 const chat = id<ChatId>()
 
 const within = record({ turn: text, n: count, at: instant })
+
+const imageBounds = record({ count, bytes: count, side: count, types: listOf(text) })
+
+const clipBounds = record({ bytes: count, types: listOf(text) })
 
 export const phoneFrame = variants('kind', {
   hello: { wire: count, device: id<DeviceId>(), life: text },
@@ -23,13 +38,22 @@ export const phoneFrame = variants('kind', {
   archive: { op: text, chat },
   set_mute: { op: text, chat, muted: flag },
   set_model: { op: text, chat, model: text },
+  transcribe: { op: text, audio: record({ media_type: text, data: text }) },
+  cancel: { op: text },
 })
 
 export const machineFrame = variants('kind', {
   welcome: {
     wire: count,
     epoch: text,
-    features: maybe(record({ archive: maybe(flag), mute: maybe(flag) })),
+    features: maybe(
+      record({
+        archive: maybe(flag),
+        mute: maybe(flag),
+        images: maybe(imageBounds),
+        voice: maybe(clipBounds),
+      }),
+    ),
   },
   directory: { directory },
   pong: { n: count, at: instant },
