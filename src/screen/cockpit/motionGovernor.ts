@@ -1,6 +1,7 @@
 import { performance as perf, type EventLoopUtilization } from 'node:perf_hooks'
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { FRAME_INTERVAL_MS } from '../renderer/constants.js'
+import { getTerminalFocusState, subscribeTerminalFocus } from '../renderer/terminal-session/terminalFocusStore.js'
 import { critterIdleEnabled } from './critterIdle.js'
 import { liveGlyphsEnabled, REDUCED_TICK_MS } from './liveGlyphs.js'
 
@@ -79,8 +80,10 @@ function notify(): void {
 
 export function subscribeIdleMotion(fn: () => void): () => void {
   S.listeners.add(fn)
+  const unsubscribeFocus = subscribeTerminalFocus(fn)
   return () => {
     S.listeners.delete(fn)
+    unsubscribeFocus()
   }
 }
 
@@ -186,7 +189,7 @@ function postureLevel(): IdleMotionLevel {
   return S.posture === 'auto' ? S.level : S.posture
 }
 
-export function idleMotionLevel(part: IdleMotionPart): IdleMotionLevel {
+function governedLevel(part: IdleMotionPart): IdleMotionLevel {
   const base = postureLevel()
   const critter = critterIdleEnabled() ? base : 'off'
   const glyphs = liveGlyphsEnabled() ? base : 'off'
@@ -195,8 +198,12 @@ export function idleMotionLevel(part: IdleMotionPart): IdleMotionLevel {
   return critter === 'off' && glyphs === 'off' ? 'off' : base
 }
 
+export function idleMotionLevel(part: IdleMotionPart): IdleMotionLevel {
+  return getTerminalFocusState() === 'blurred' ? 'off' : governedLevel(part)
+}
+
 export function clockPeriodMs(baseMs: number): number {
-  return idleMotionLevel('clock') === 'reduced' ? Math.max(baseMs, S.reducedPeriodMs) : baseMs
+  return governedLevel('clock') === 'reduced' ? Math.max(baseMs, S.reducedPeriodMs) : baseMs
 }
 
 export function motionGovernorFacts(): {

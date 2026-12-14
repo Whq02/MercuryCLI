@@ -165,3 +165,13 @@ The two registered switches read as the same choice, one part each:
 `MERCURY_CRITTER_IDLE=0` holds the critter part off and `MERCURY_LIVE_GLYPHS=0`
 the glyph part, whatever the saved value; both together read as off.
 Reduced motion above still applies on top.
+
+Mercury turns on the terminal's focus reports (DECSET 1004). While the
+terminal reports the window unfocused, idle motion stops whatever the Motion
+setting says: the mascot holds still, the glyphs are static, and a window
+nobody is looking at paints only what changes. A reply, a receipt, a line
+from the phone or a status change still paints, and a turn that is running
+keeps running. Motion comes back on the terminal's focus report or on any
+key. The shared clock keeps the cadence the governor chose, so a window that
+dropped to reduced stays at the reduced floor while it is unfocused. A
+terminal that never reports focus keeps the motion described above.
