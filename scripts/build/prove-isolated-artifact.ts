@@ -102,6 +102,13 @@ const isoBundle = join(iso, 'mercury.mjs')
   const v = runIso([isoBundle, '--version'], iso)
   check('--version exits 0', v.status === 0, v.stderr.slice(0, 300), 'the built dist/mercury.mjs fails to start on stock node alone; rebuild with bun run build.ts and read the stderr above')
   check('--version prints a Mercury version', /^Mercury \d+\.\d+\.\d+/.test(v.stdout.trim()), v.stdout.slice(0, 80), 'the --version output of dist/mercury.mjs must start with Mercury and a version number')
+  const page = runIso([isoBundle, '--help'], iso)
+  const named = runIso([isoBundle, 'help'], iso)
+  check('both ways of asking for the command list print the same page', page.status === 0 && named.status === 0 && page.stdout.includes('Commands:') && named.stdout === page.stdout && !page.stderr && !named.stderr, named.stderr.slice(0, 300), 'the root command and the help command need the same options and command names')
+  const nested = runIso([isoBundle, 'help', 'mcp', 'add'], iso)
+  const add = runIso([isoBundle, 'mcp', 'add', '--help'], iso)
+  check('help follows a command and its subcommand down to the same options', nested.status === 0 && add.status === 0 && add.stdout.includes('mcp add') && nested.stdout === add.stdout && !nested.stderr && !add.stderr, nested.stderr.slice(0, 300), 'the command lookup must reach the MCP add options without starting an action')
+
 
   const h = runIso([isoBundle, '--help'], iso)
   check('--help exits 0 (full CLI module graph loads)', h.status === 0, (h.stderr || h.stdout).slice(0, 300), 'a module the CLI loads is missing from dist/mercury.mjs; rebuild with bun run build.ts and read the output above')

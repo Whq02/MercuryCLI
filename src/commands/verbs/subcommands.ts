@@ -385,6 +385,16 @@ function registerSessionVerbs(program: CommanderCommand): void {
     })
 }
 
+export function helpTarget(program: CommanderCommand, words: readonly string[]): CommanderCommand | undefined {
+  let target = program
+  for (const word of words) {
+    const next = target.commands.find(command => command.name() === word || command.aliases().includes(word))
+    if (!next) return undefined
+    target = next
+  }
+  return target
+}
+
 function registerHelpVerbs(program: CommanderCommand, cliName: string): void {
   program
     .command('version')
@@ -396,12 +406,8 @@ function registerHelpVerbs(program: CommanderCommand, cliName: string): void {
     .command('help [command...]')
     .description('Show help: this page, or one command\'s page (help mcp serve reaches a sub-command)')
     .action((words: string[]) => {
-      let target: CommanderCommand = program
-      for (const word of words) {
-        const next = target.commands.find(command => command.name() === word || command.aliases().includes(word))
-        if (next === undefined) failCli(`unknown command: ${words.join(' ')} — ${cliName} --help lists every command`)
-        target = next
-      }
+      const target = helpTarget(program, words)
+      if (target === undefined) failCli(`unknown command: ${words.join(' ')} — ${cliName} --help lists every command`)
       target.outputHelp()
       process.exit(0)
     })

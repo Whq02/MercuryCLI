@@ -1,14 +1,15 @@
 import { registerProcessOutputErrorHandlers } from '../../platform/processes/process.js'
-import { registerSubcommands } from '../../commands/verbs/subcommands.js'
+import { helpTarget, registerSubcommands } from '../../commands/verbs/subcommands.js'
 import { commandLine } from '../main/commandLine.js'
 import { OWN_DOOR_VERBS } from '../sessionArgs.js'
 
 export async function showCommandHelp(args: string[]): Promise<boolean> {
-  if (args.length === 2 && (args[0]!.startsWith('-') || OWN_DOOR_VERBS.has(args[0]!))) return false
+  const spelledOut = args[0] === 'help'
+  const words = spelledOut ? args.slice(1) : args.slice(0, -1)
+  if (words.some(word => word.startsWith('-')) || (!spelledOut && words[0] && OWN_DOOR_VERBS.has(words[0]))) return false
   const { program } = commandLine()
-  const name = args.length === 2 ? args[0] : undefined
-  if (name !== 'run' && name !== 'runner') await registerSubcommands(program)
-  const target = name === undefined ? program : program.commands.find(command => command.name() === name)
+  if (spelledOut || (words[0] !== 'run' && words[0] !== 'runner')) await registerSubcommands(program)
+  const target = helpTarget(program, words)
   if (!target) return false
   registerProcessOutputErrorHandlers()
   target.outputHelp()
