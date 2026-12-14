@@ -1,9 +1,10 @@
 #!/usr/bin/env bun
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { removeScratch } from '../lib/removeScratch.ts'
 
 type Principal = { author: { sessionId: string; agentId: string; executionId: string }; name: string; team?: string }
 type Seat = { agent: string; name: string; team?: string; state?: 'running' | 'parked' }
@@ -29,7 +30,7 @@ type Board = {
 type Sql = {
   exec(sql: string): unknown
   prepare(sql: string): { get(...values: (string | number)[]): Record<string, unknown> | null | undefined; run(...values: (string | number)[]): unknown }
-  close(): void
+  close(throwOnError?: boolean): void
 }
 type Asked = [before?: number, thread?: string, team?: string]
 
@@ -103,8 +104,10 @@ function world(seed: number) {
   }
   const within = (run: () => void): void => { inside = () => { inside = undefined; run() } }
   const close = (): void => {
-    for (const each of [lead.made, other, reader.made, raw]) each.close()
-    rmSync(work, { recursive: true, force: true })
+    for (const each of [lead.made, other, reader.made]) each.close()
+    if (process.versions.bun) raw.close(true)
+    else raw.close()
+    removeScratch(work)
   }
   return { record, roll, lead, other, reader, raw, fresh, differing, within, close }
 }
@@ -268,7 +271,7 @@ if (process.versions.bun) {
   if (node.status !== 0) { failures++; process.stderr.write(node.stderr || `the Node run exited ${node.status}\n`) }
 }
 if (failures > 0) {
-  console.error(`FAIL prove-board-view-scans (${runtime}): ${failures} failure(s)`)
+  console.error(`FAIL prove-slow-board-view-scans (${runtime}): ${failures} failure(s)`)
   process.exit(1)
 }
-console.log(`PASS prove-board-view-scans (${runtime}): a board's view scans its events once per change and is the fresh view after every change`)
+console.log(`PASS prove-slow-board-view-scans (${runtime}): a board's view scans its events once per change and is the fresh view after every change`)
