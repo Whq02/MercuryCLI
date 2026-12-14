@@ -18,7 +18,7 @@ import { runTestOperation } from '../test/call.js'
 import { type Input, type Output, lastActions } from './LaunchTool.js'
 import { getDenyRuleForTool } from '../../permissions/rules/decision/rules.js'
 import { pythonTestsEnabled } from '../../integrations/ide/pythonTests.js'
-import { TestTool, type Input as TestInput } from '../test/TestTool.js'
+import { TestTool, type RunInput as TestInput } from '../test/TestTool.js'
 
 function describeProfile(p: LaunchProfile): string {
   const payload =

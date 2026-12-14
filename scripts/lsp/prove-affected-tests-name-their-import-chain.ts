@@ -59,7 +59,7 @@ const shop = {
   'packages/shop/e2e/checkout.test.ts': "import { cart } from '../src/cart'\ncart()\n",
   'packages/opaque/package.json': JSON.stringify({ name: 'opaque', main: './bundle/out.js' }),
   'packages/opaque/lib.ts': 'export const hidden = 1\n',
-  'packages/user/package.json': JSON.stringify({ name: 'user', dependencies: { opaque: '*' } }),
+  'packages/user/package.json': JSON.stringify({ name: 'user', dependencies: { opaque: '*', '@acme/lib': 'workspace:*' } }),
   'packages/user/user.test.ts': "import { hidden } from 'opaque'\nexport const seen = hidden\n",
   'packages/user/other.test.ts': "import { price } from '@acme/lib'\nexport const seen = price\n",
 }
@@ -118,16 +118,29 @@ async function reads(): Promise<void> {
     'src/direct.test.ts': "import { value } from './value'\nexport const seen = value\n",
     'src/indirect.test.ts': "import { value } from './through'\nexport const seen = value\n",
     'src/denied.test.ts': "import { value } from './value'\nexport const seen = value\n",
+    'src/second.test.ts': "import { seen } from './direct.test'\nexport const again = seen\n",
   })
   const asked: string[] = []
   const scope = { allow: (file: string): boolean => { asked.push(file); return !file.endsWith('denied.test.ts') } }
   const fold = await affectedByFiles(root, ['src/value.ts'], scope, [])
-  check('a fold selects the test that imports the shared file directly, without its extension, and no indirect one', JSON.stringify(fold.selections) === JSON.stringify([{ dir: '', path: 'src/direct.test.ts', framework: 'node-test' }]), fold.selections)
+  check('a fold selects the test that imports the shared file directly, without its extension, and none that reaches it through another file', JSON.stringify(fold.selections) === JSON.stringify([{ dir: '', path: 'src/direct.test.ts', framework: 'node-test' }]) && fold.tests.includes('src/second.test.ts'), fold)
   check('a fold reads the test files and no other source', !asked.some(file => file.endsWith('through.ts') || file.endsWith('orphan.ts')) && asked.some(file => file.endsWith('indirect.test.ts')), asked)
   asked.length = 0
   const impact = await suggested(root, ['src/value.ts'], scope)
   check('impact reads only what the tests import: the file no test reaches is never opened', asked.some(file => file.endsWith('through.ts')) && !asked.some(file => file.endsWith('orphan.ts')), asked)
-  check('an unreadable test is left out and said so, and the indirect test is suggested', JSON.stringify(impact.rows) === JSON.stringify(['imports < src/direct.test.ts', 'imports < src/indirect.test.ts < src/through.ts']) && impact.limitations.includes('an unreadable test in reads was omitted'), impact)
+  check('an unreadable test is left out and said so, and the indirect test is suggested', JSON.stringify(impact.rows) === JSON.stringify(['imports < src/direct.test.ts', 'imports < src/indirect.test.ts < src/through.ts', 'imports < src/second.test.ts < src/direct.test.ts']) && impact.limitations.includes('an unreadable test in reads was omitted'), impact)
+  const apart = world('apart', {
+    'package.json': JSON.stringify({ name: 'apart', private: true, workspaces: ['packages/*'] }),
+    'packages/lib/package.json': JSON.stringify({ name: 'lib' }),
+    'packages/lib/value.js': 'exports.value = 1\n',
+    'packages/user/package.json': JSON.stringify({ name: 'user', dependencies: { lib: 'workspace:*' } }),
+    'packages/user/user.test.js': "exports.seen = require('../lib/value').value\n",
+    'packages/stranger/package.json': JSON.stringify({ name: 'stranger' }),
+    'packages/stranger/stranger.test.js': "exports.seen = require('../lib/value').value\n",
+  })
+  asked.length = 0
+  const bounded = await suggested(apart, ['packages/lib/value.js'], scope)
+  check('tests are read in the packages that depend on the change and in no other package', JSON.stringify(bounded.rows) === JSON.stringify(['imports < packages/user/user.test.js']) && !asked.some(file => file.endsWith('stranger.test.js')), { rows: bounded.rows, asked })
   const bare = world('bare', { 'package.json': JSON.stringify({ name: 'bare' }), 'a.ts': 'export const a = 1\n', 'b.ts': "import { a } from './a'\nexport const b = a\n" })
   asked.length = 0
   await suggested(bare, ['a.ts'], scope)
@@ -189,6 +202,35 @@ async function random(): Promise<void> {
   check('a file the grammar cannot fully read still gives its sound imports and nothing from the unreadable part', JSON.stringify(partial) === JSON.stringify(['./a', './c']), partial)
 }
 
+async function owned(): Promise<void> {
+  const root = world('owned', {
+    'package.json': JSON.stringify({ name: 'top', private: true, workspaces: ['packages/*'] }),
+    'pyproject.toml': '[project]\nname = "top-py"\n',
+    'top.ts': 'export const top = 1\n',
+    'top.py': 'TOP = 1\n',
+    'packages/one/package.json': JSON.stringify({ name: 'one' }),
+    'packages/one/src/a.ts': 'export const a = 1\n',
+    'packages/one/src/b.ts': 'export const b = 1\n',
+    'packages/one/src/a.py': 'A = 1\n',
+    'packages/one/inner/package.json': JSON.stringify({ name: 'inner' }),
+    'packages/one/inner/a.ts': 'export const a = 1\n',
+    'packages/two/pyproject.toml': '[project]\nname = "two"\n',
+    'packages/two/a.py': 'A = 1\n',
+    'packages/two/a.ts': 'export const a = 1\n',
+  })
+  const graph = await readGraph(root, [join(root, 'top.ts'), join(root, 'top.py')], {})
+  const closest = (file: string): string => {
+    const kind = /\.(?:py|toml)$/.test(file) ? 'python' : 'node'
+    for (let dir = dirname(file); ; dir = dirname(dir)) {
+      const unit = graph.units.find(unit => unit.kind === kind && unit.dir === dir)
+      if (unit || dir === dirname(dir)) return unit?.name ?? ''
+    }
+  }
+  const asked = [...graph.files, ...[...graph.files].reverse(), ...graph.files]
+  const wrong = asked.filter(file => graph.owners(file).map(unit => unit.name).join(',') !== closest(file))
+  check('every file is owned by the closest package of its own kind, whatever was asked before it', !wrong.length && new Set(asked.map(closest)).size === 5, { wrong, files: graph.files.length })
+}
+
 async function built(): Promise<void> {
   const root = world('built', { ...shop, ...python })
   const impact = (...paths: string[]): ToolCall => ({ name: 'LspRead', input: { operation: 'impact', paths: paths.map(path => join(root, path)) } })
@@ -200,6 +242,7 @@ async function built(): Promise<void> {
   ], { cwd: root, argv: ['--sovereign', '--block-tools', 'Bash'], env: { MERCURY_LSP_PYTHON: '0', MERCURY_LSP_RUFF: '0' } })
   const said = price?.said ?? ''
   check('the built CLI lists the indirect and cross-package tests for a changed file and leaves the same-name test out', ['packages/lib/src/money.test.ts', 'packages/shop/e2e/checkout.test.ts', 'packages/shop/src/cart.test.ts', 'packages/shop/src/alias.test.ts', 'packages/shop/src/subpath.test.ts'].every(path => said.includes(path)) && !said.includes('packages/shop/src/price.test.ts') && !said.includes('kinds.test.ts') && said.includes('vitest related --run ./packages/lib/src/price.ts'), said)
+  check('the built CLI says how each test was reached, names the files between, and calls its commands suggestions', said.includes('Tests that import the change: ') && said.includes('packages/shop/e2e/checkout.test.ts (through packages/shop/src/cart.ts, packages/lib/src/index.ts, packages/lib/src/money.ts)') && said.includes('Suggested commands (not run;') && !said.includes('Candidate tests'), said)
   check('the built CLI lists the test that imports a package it could not read into, and not the test beside it', !!opaque && opaque.said.includes('packages/user/user.test.ts') && !opaque.said.includes('packages/user/other.test.ts'), opaque?.said)
   check('the built CLI suggests the Python tests behind a relative and a cross-package import, each from its own package', !!total && total.said.includes('libs/app/tests/test_app.py') && total.said.includes('python -m pytest ./tests/test_invoice.py ./tests/test_total.py') && total.said.includes('python -m pytest ./tests/test_app.py') && !total.said.includes('test_text.py') && !total.said.includes('test_typing.py') && !total.said.includes('test_total_name.py'), total?.said)
 }
@@ -208,6 +251,7 @@ try {
   await chains()
   await reads()
   await random()
+  await owned()
   await built()
 } finally {
   removeScratch(scratch)

@@ -2,19 +2,17 @@ import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 
 import { controlCharacterPathRefusal } from '../../../platform/files/path.js'
 import { toPosixSeparators } from '../../../platform/host-os/paths.js'
 import type { ToolUseContext } from '../../kit/tool.js'
-import { inside, type ReadScope } from './files.js'
+import { collection, type TestRun } from './collection.js'
+import { inside, readWorkspaceText, type ReadScope } from './files.js'
 import { dependants, family, readGraph, type Graph } from './graph.js'
 import { importReach } from './imports.js'
 import type { Unit } from './manifests.js'
+import { cargoTestTargets, goTags } from './targets.js'
 
 export type TestCommand = { cwd: string; argv: string[] }
 type TestFile = { dir: string; path: string; framework?: string }
 export type SuggestedTest = { path: string; basis: 'symbol' | 'changed' | 'imports' | 'package'; through: string[] }
 export type Affected = { packages: string[]; tests: string[]; suggestions: SuggestedTest[]; selections: TestFile[]; commands: TestCommand[]; limitations: string[] }
-
-export function testFile(path: string): boolean {
-  return /(?:^|\/)(?:test_[^/]*\.py|[^/]+_test\.(?:py|go)|[^/]+\.(?:spec|test)\.[cm]?[jt]sx?)$|(?:^|\/)__tests__\/.*\.[cm]?[jt]sx?$|(?:^|\/)tests\/.*\.rs$/.test(toPosixSeparators(path))
-}
 
 function pathArg(cwd: string, file: string): string {
   const local = toPosixSeparators(relative(cwd, file))
@@ -26,15 +24,20 @@ function beside(file: string): string {
   return join(dirname(file), name === '__init__' || name === 'index' ? basename(dirname(file)) : name)
 }
 
-function testSelection(graph: Graph, file: string, owner: Unit | undefined, paired: boolean): TestFile | undefined {
-  const runner = owner?.runner ? owner : owner && graph.workspace.get(owner)
-  const cwd = owner?.kind === 'python' ? owner.dir : runner?.runner ? runner.dir : graph.root
+function testSelection(root: string, file: string, run: TestRun | undefined, paired: boolean): TestFile | undefined {
+  const cwd = run?.cwd ?? root
   const path = toPosixSeparators(relative(cwd, file))
   if (!inside(cwd, file) || controlCharacterPathRefusal(file) || path !== path.trim() || path.startsWith('~')) return
-  const dir = relative(graph.root, cwd)
-  if (owner?.kind === 'python') return { dir, path, framework: 'pytest' }
-  if (runner?.runner && runner.runner !== 'bun') return { dir, path, framework: runner.runner === 'node' ? 'node-test' : runner.runner }
+  const dir = relative(root, cwd)
+  if (run && run.framework !== 'bun') return { dir, path, framework: run.framework }
   if (paired) return { dir, path }
+}
+
+function runArgv(run: TestRun, related: boolean, paths: readonly string[]): string[] {
+  if (run.framework === 'jest') return ['./node_modules/.bin/jest', ...run.flags, related ? '--findRelatedTests' : '--runTestsByPath', ...paths]
+  if (run.framework === 'vitest') return ['./node_modules/.bin/vitest', ...(related ? ['related', '--run'] : ['run']), ...run.flags, ...paths]
+  if (run.framework === 'node-test') return ['node', ...run.flags, '--test', ...paths]
+  return run.framework === 'bun' ? ['bun', 'test', ...paths] : ['python', '-m', 'pytest', ...paths]
 }
 
 export async function selectAffected(graph: Graph, changed: string[], uses: string[], scope: ReadScope, pairs?: ReadonlySet<string>): Promise<Affected> {
@@ -42,12 +45,37 @@ export async function selectAffected(graph: Graph, changed: string[], uses: stri
   const limitations = [...graph.gaps]
   const inputs = [...new Set([...changed, ...uses])].filter(file => inside(root, file))
   const affected = dependants(graph, inputs.flatMap(owners))
-  const observed = new Set(inputs)
+  const altered = new Set(changed)
   const used = new Set(uses)
   const adjacent = new Set(inputs.map(beside))
-  const candidates = graph.files.filter(file => testFile(file) || pairs?.has(file))
-  const scripted = new Set(candidates.filter(file => family(file) === 'node' || family(file) === 'python'))
-  const reach = await importReach(graph, scope, [...scripted], inputs, !pairs)
+  const known = new Set(graph.files)
+  const collected = await collection(graph, scope)
+  const declared = new Map<string, TestRun[]>()
+  for (const file of graph.files) {
+    scope.signal?.throwIfAborted()
+    const owner = owners(file)[0]
+    const runs = !owner || affected.has(owner) ? await collected.runs(file) ?? (pairs?.has(file) ? [] : undefined) : undefined
+    if (runs) declared.set(file, runs)
+  }
+  const scripted = new Set([...declared.keys()].filter(file => family(file) === 'node' || family(file) === 'python'))
+  const conftests = (file: string): string[] => {
+    if (!file.endsWith('.py') || !declared.has(file)) return []
+    const top = owners(file)[0]?.dir ?? root
+    const found: string[] = []
+    for (let dir = dirname(file); inside(top, dir); dir = dirname(dir)) {
+      if (known.has(join(dir, 'conftest.py'))) found.push(join(dir, 'conftest.py'))
+      if (dir === top) break
+    }
+    return found
+  }
+  const reach = await importReach(graph, scope, [...scripted], inputs, !pairs, pairs ? () => [] : conftests)
+  const narrowed = new Map<Unit, Array<{ name: string; root: string }>>()
+  for (const unit of new Set(changed.flatMap(owners))) {
+    const targets = unit.kind === 'cargo' ? await cargoTestTargets(graph, unit, changed, scope) : undefined
+    if (targets) narrowed.set(unit, targets)
+  }
+  const crates = dependants(graph, inputs.flatMap(owners).filter(unit => unit.kind === 'cargo' && !narrowed.has(unit)))
+  for (const unit of crates) narrowed.delete(unit)
   const goDirs = new Set(inputs.filter(path => path.endsWith('.go')).map(file => dirname(file)))
   for (const dir of goDirs) for (const next of graph.goImporters.get(dir) ?? []) goDirs.add(next)
   const show = (file: string): string => toPosixSeparators(relative(root, file))
@@ -55,23 +83,51 @@ export async function selectAffected(graph: Graph, changed: string[], uses: stri
   const selections: TestFile[] = []
   const commands = new Map<string, TestCommand>()
   const byUnit = new Map<Unit, string[]>()
-  for (const file of candidates) {
+  const tagged = new Map<string, string[]>()
+  const constrained: string[] = []
+  for (const [file, runs] of declared) {
     scope.signal?.throwIfAborted()
     const owner = owners(file)[0]
     const paired = !!pairs?.has(file) && adjacent.has(beside(file))
-    const known = used.has(file) ? 'symbol' : observed.has(file) || paired ? 'changed' : undefined
-    const byPackage = owner?.kind === 'go' ? goDirs.has(dirname(file)) || inputs.some(input => basename(input) === 'go.mod' && dirname(input) === owner.dir) : owner?.kind === 'cargo' && affected.has(owner)
-    if (scripted.has(file) ? reach.unread.has(file) : (known || byPackage) && scope.allow && !scope.allow(file)) {
-      if (!owner || affected.has(owner)) limitations.push(`an unreadable test in ${owner?.name ?? 'the workspace'} was omitted`)
-      continue
+    const stated = altered.has(file) || paired ? 'changed' : used.has(file) ? 'symbol' : undefined
+    const unreadable = (): number => limitations.push(`an unreadable test in ${owner?.name ?? 'the workspace'} was omitted`)
+    let basis: SuggestedTest['basis'] | undefined = stated
+    let hops: string[] = []
+    let through: string[] = []
+    if (scripted.has(file)) {
+      if (reach.unread.has(file)) {
+        unreadable()
+        continue
+      }
+      const link = stated ? undefined : await reach.link(file)
+      basis ??= link?.unit ? 'package' : link ? 'imports' : undefined
+      hops = link?.files.slice(1) ?? []
+      through = link?.unit ? [...hops.map(show), link.unit] : hops.filter(hop => !altered.has(hop)).map(show)
+    } else if (owner?.kind === 'go') {
+      if (!stated && !goDirs.has(dirname(file)) && !inputs.some(input => basename(input) === 'go.mod' && dirname(input) === owner.dir)) continue
+      const tags = await readWorkspaceText(file, scope).then(text => goTags(file, text), () => null)
+      scope.signal?.throwIfAborted()
+      if (!tags) {
+        if (tags === null) unreadable()
+        else constrained.push(show(file))
+        continue
+      }
+      tagged.set(file, tags)
+      basis ??= 'package'
+    } else {
+      const targets = owner?.kind === 'cargo' ? narrowed.get(owner) : undefined
+      const tests = owner ? join(owner.dir, 'tests') : ''
+      const entry = dirname(file) === tests || basename(file) === 'main.rs' && dirname(dirname(file)) === tests
+      if (!stated && !(targets ? targets.some(found => found.root === file) : entry && owner?.kind === 'cargo' && crates.has(owner))) continue
+      if (scope.allow && !scope.allow(file)) {
+        unreadable()
+        continue
+      }
+      basis ??= targets ? 'imports' : 'package'
     }
-    const link = known || !scripted.has(file) ? undefined : await reach.link(file)
-    const basis = known ?? (byPackage || link?.unit ? 'package' : link ? 'imports' : undefined)
     if (!basis) continue
-    const hops = link?.files.slice(1) ?? []
-    const through = link?.unit ? [...hops.map(show), link.unit] : hops.filter(hop => !changed.includes(hop)).map(show)
     suggestions.push({ path: show(file), basis, through })
-    const target = pairs && testSelection(graph, file, owner, paired)
+    const target = pairs && testSelection(root, file, runs.find(run => run.main), paired)
     if (target && (basis === 'changed' || basis === 'imports' && hops.length === 1)) selections.push(target)
     if (owner) byUnit.set(owner, [...(byUnit.get(owner) ?? []), file])
   }
@@ -84,55 +140,62 @@ export async function selectAffected(graph: Graph, changed: string[], uses: stri
     commands.set(JSON.stringify(command), command)
   }
   const cargo = new Map<Unit, Set<string>>()
-  const related = new Map<Unit, Set<string>>()
-  for (const project of new Set([...affected, ...byUnit.keys()])) {
+  const listed = new Map<string, { run: TestRun; files: string[] }>()
+  const related = new Map<string, { run: TestRun; sources: Set<string> }>()
+  const keyed = <Row>(rows: Map<string, Row & { run: TestRun }>, run: TestRun, make: () => Row): Row => {
+    const key = JSON.stringify([run.framework, run.cwd, run.flags])
+    const row = rows.get(key) ?? { ...make(), run }
+    rows.set(key, row)
+    return row
+  }
+  for (const project of affected) {
+    const run = project.kind === 'node' ? await collected.main(project) : undefined
+    if (run?.framework !== 'jest' && run?.framework !== 'vitest') continue
+    const { sources } = keyed(related, run, () => ({ sources: new Set<string>() }))
+    for (const file of inputs) if (family(file) === 'node' && !declared.has(file) && !file.endsWith('.json')) sources.add(pathArg(run.cwd, file))
+  }
+  for (const project of affected) {
     const home = graph.workspace.get(project)
     const files = byUnit.get(project) ?? []
-    const args = files.map(file => pathArg(project.dir, file))
     if (project.kind === 'cargo') {
       if (!/^[\w][\w-]*$/.test(project.name)) {
         limitations.push(`no Cargo selector for ${project.name}`)
         continue
       }
-      const packages = cargo.get(home ?? project) ?? new Set<string>()
-      packages.add(project.name)
-      cargo.set(home ?? project, packages)
-    } else if (project.kind === 'go' && args.length) {
-      add(project.dir, ['go', 'test', ...new Set(files.map(file => pathArg(project.dir, dirname(file))))])
-    } else if (project.kind === 'python' && args.length) {
-      add(project.dir, ['python', '-m', 'pytest', ...args])
+      const targets = narrowed.get(project)
+      if (targets) add((home ?? project).dir, ['cargo', 'test', '-p', project.name, ...targets.map(target => target.name).sort().flatMap(name => ['--test', name])])
+      else if (crates.has(project)) cargo.set(home ?? project, (cargo.get(home ?? project) ?? new Set<string>()).add(project.name))
+    } else if (project.kind === 'go') {
+      for (const tags of new Set(files.map(file => tagged.get(file)!.join(',')))) {
+        const dirs = new Set(files.filter(file => tagged.get(file)!.join(',') === tags).map(file => pathArg(project.dir, dirname(file))))
+        add(project.dir, ['go', 'test', ...(tags ? ['-tags', tags] : []), ...dirs])
+      }
     } else if (project.kind === 'cmake' && project.testNames?.length) {
       if (!project.build) limitations.push(`configure ${project.name} before selecting CTest tests`)
       else {
         const names = project.testNames.map(name => name.replace(/[.+]/g, '\\$&'))
         add(project.build, ['ctest', '-R', `^(${names.join('|')})$`, '--output-on-failure'])
       }
-    } else if (project.kind === 'node') {
-      const runner = project.runner ? project : home
-      if (runner?.runner === 'jest' || runner?.runner === 'vitest') {
-        const sources = related.get(runner) ?? new Set<string>()
-        for (const file of inputs) if (family(file) === 'node' && !testFile(file) && !file.endsWith('.json')) sources.add(pathArg(runner.dir, file))
-        related.set(runner, sources)
-        const direct = sources.size ? files.filter(file => changed.includes(file)) : files
-        if (direct.length) {
-          const selected = direct.map(file => pathArg(runner.dir, file))
-          add(runner.dir, runner.runner === 'jest' ? ['./node_modules/.bin/jest', '--runTestsByPath', ...selected] : ['./node_modules/.bin/vitest', 'run', ...selected])
-        }
-      } else if (args.length) {
-        if (runner?.runner === 'bun') add(project.dir, ['bun', 'test', ...args])
-        else if (runner?.runner === 'node' || files.every(file => /\.[cm]?js$/.test(file))) add(project.dir, ['node', '--test', ...args])
-        else limitations.push(`${project.name}: no declared runner for the test files`)
+    } else if (project.kind === 'node' || project.kind === 'python') {
+      const loose: string[] = []
+      for (const file of files) {
+        const runs = declared.get(file)!
+        const run = runs.find(candidate => candidate.main) ?? runs[0]
+        if (!run) loose.push(file)
+        else if (!run.main || !related.get(JSON.stringify([run.framework, run.cwd, run.flags]))?.sources.size || altered.has(file)) keyed(listed, run, () => ({ files: [] as string[] })).files.push(file)
       }
+      if (loose.every(file => /\.[cm]?js$/.test(file))) {
+        if (loose.length) add(project.dir, ['node', '--test', ...loose.map(file => pathArg(project.dir, file))])
+      } else limitations.push(`${project.name}: no declared runner for the test files`)
     }
   }
+  for (const { run, files } of listed.values()) add(run.cwd, runArgv(run, false, files.map(file => pathArg(run.cwd, file))))
   for (const [home, names] of cargo) add(home.dir, ['cargo', 'test', ...[...names].sort().flatMap(name => ['-p', name])])
-  for (const [home, sources] of related) if (sources.size) {
-    const runner = home.runner === 'jest' ? ['./node_modules/.bin/jest', '--findRelatedTests'] : ['./node_modules/.bin/vitest', 'related', '--run']
-    add(home.dir, [...runner, ...sources])
-  }
+  for (const { run, sources } of related.values()) if (sources.size) add(run.cwd, runArgv(run, true, [...sources]))
+  if (constrained.length) limitations.push(`${constrained.length} Go test file(s) are left out by a build constraint and do not run here: ${constrained.slice(0, 3).join(', ')}${constrained.length > 3 ? ', …' : ''}`)
   const unread = [...reach.unread].filter(file => !scripted.has(file)).length
   if (unread) limitations.push(`${unread} source file(s) could not be read for imports`)
-  limitations.push(...reach.gaps())
+  limitations.push(...reach.gaps(), ...await collected.gaps(affected))
   for (const file of changed) if (!owners(file).length) limitations.push(`no package owner found for ${relative(root, file)}`)
   if (!commands.size) limitations.push('no native test selection was established')
   return { packages: [...new Set([...affected].map(item => item.name))].sort(), tests: suggestions.map(test => test.path).sort(), suggestions, selections, commands: [...commands.values()], limitations: [...new Set(limitations)] }

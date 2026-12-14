@@ -14,6 +14,7 @@ import { setCwd } from '../../platform/shell/shellExec.js'
 import { plural } from '../../platform/text/strings.js'
 import { cleanupWorktree, getCurrentWorktreeSession, keepWorktree, type WorktreeSession } from '../../platform/git/worktree/worktree.js'
 import { combinedRunner, foldLeftIn, foldLeftWords, foldReconcilerOf, foldVerdictLine, foldWaitingWords, foldWithSettings, sessionLeaseDoor, type FoldVerdict } from '../../crew/fold/door.js'
+import { foldDiscovery } from '../lsp/workspace/foldDiscovery.js'
 import type { inputSchema, Output } from './ExitWorktreeTool.js'
 
 function restoreOriginalDirectory(originalCwd: string, projectRootWasOriginal: boolean): void {
@@ -62,7 +63,7 @@ export const exitWorktreeCall: ToolCall<z.infer<typeof inputSchema>, Output> = a
         {
           recordRoot: session.originalCwd,
           runChecks: combinedRunner(context, canUseTool),
-          selectTests: async (...args) => (await import('../lsp/workspace/affected.js')).foldTests(context, ...args),
+          discovery: foldDiscovery(context),
           reconcile: foldReconcilerOf(context, canUseTool, parentMessage),
           leases: sessionLeaseDoor(),
           signal: context.abortController.signal,

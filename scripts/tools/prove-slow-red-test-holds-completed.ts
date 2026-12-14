@@ -212,15 +212,16 @@ async function relatedFiles(): Promise<void> {
     const right = { lane: 'right', paths: ['values.cjs'], checks: [] }
     const prior = await combinedPlan([left, right])
     const impact = await affectedByFiles(root, right.paths)
-    check('a same-stem test without a package manifest is found by impact and by a fold without a selector', impact.tests.join() === 'values.test.cjs' && prior.length === 1 && prior[0]?.command.includes('values.test.cjs') === true, JSON.stringify({ impact, prior }))
+    check('a same-stem test without a package manifest is found by impact and by a fold without a selector', impact.tests.join() === 'values.test.cjs' && prior.checks.length === 1 && prior.checks[0]?.command.includes('values.test.cjs') === true, JSON.stringify({ impact, prior }))
+    const apart = async () => ({ files: [], limits: [] })
     const discover = async (dir: string, files: readonly string[], paired: readonly string[]) => (await affectedByFiles(dir, files, {}, paired)).selections
-    const bare = await combinedPlan([left, right], undefined, { root, select: discover })
+    const bare = await combinedPlan([left, right], undefined, { root, reach: apart, tests: discover })
     check('a fold with the selector keeps a contributed test without a manifest', JSON.stringify(bare) === JSON.stringify(prior), JSON.stringify(bare))
     let asked = 0
-    const select = async () => { asked++; return [] }
-    const separate = await combinedPlan([left, { ...right, paths: ['other.cjs'] }], undefined, { root, select })
-    const configured = await combinedPlan([left, right], 'node --test fixed.cjs', { root, select })
-    check('disjoint contributions and a configured override never ask for test discovery', asked === 0 && !separate.length && configured.length === 1 && configured[0]?.command === 'node --test fixed.cjs', JSON.stringify({ asked, separate, configured }))
+    const tests = async () => { asked++; return [] }
+    const separate = await combinedPlan([left, { ...right, paths: ['other.cjs'] }], undefined, { root, reach: apart, tests })
+    const configured = await combinedPlan([left, right], 'node --test fixed.cjs', { root, reach: async () => { asked++; return apart() }, tests })
+    check('contributions that meet nowhere and a configured override never ask for test discovery', asked === 0 && !separate.checks.length && configured.checks.length === 1 && configured.checks[0]?.command === 'node --test fixed.cjs', JSON.stringify({ asked, separate, configured }))
     writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'values', scripts: { test: 'node --test' } }))
     writeFileSync(join(root, 'text.test.cjs'), `const sample = "require('./values.cjs')"\n`)
     writeFileSync(join(root, 'denied.test.cjs'), "require('./values.cjs')\n")
@@ -230,8 +231,8 @@ async function relatedFiles(): Promise<void> {
     check('read refusal, a string containing an import and a package name never select a test to run', !scoped.tests.includes('denied.test.cjs') && scoped.selections.map(row => row.path).join() === 'values.test.cjs', JSON.stringify(scoped))
     const replay = { tool: 'Test', dir: '', command: 'Test {"op":"run","framework":"node-test","path":"values.test.cjs"}' }
     const recorded = { tool: 'Bash', dir: '', command: 'node --test' }
-    const plan = await combinedPlan([{ ...left, checks: [replay] }, { ...right, checks: [recorded] }], undefined, { root, select: async () => scoped.selections })
-    check('the same file selected twice runs once and recorded checks keep their order', plan.length === 2 && plan[0] === replay && plan[1] === recorded, JSON.stringify(plan))
+    const plan = await combinedPlan([{ ...left, checks: [replay] }, { ...right, checks: [recorded] }], undefined, { root, reach: apart, tests: async () => scoped.selections })
+    check('the same file selected twice runs once and recorded checks keep their order', plan.checks.length === 2 && plan.checks[0] === replay && plan.checks[1] === recorded, JSON.stringify(plan))
   } finally {
     removeScratch(root)
   }

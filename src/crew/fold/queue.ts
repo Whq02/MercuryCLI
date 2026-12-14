@@ -34,7 +34,7 @@ const NEXT_CHARS = 300
 const CAUSE_CHARS = 120
 const NO_OLDER_COPIES = { target: [], lane: [] }
 
-type Run = { store: FoldStore; lane: StoredLane; record: FoldRecord; ports: FoldPorts; waitedMs: number; at: FoldStep; facts?: WorktreeFacts; whole?: string; capture?: KeptCapture; recapture?: boolean }
+type Run = { store: FoldStore; lane: StoredLane; record: FoldRecord; ports: FoldPorts; waitedMs: number; at: FoldStep; notes: Map<string, string[]>; facts?: WorktreeFacts; whole?: string; capture?: KeptCapture; recapture?: boolean }
 type Outcome = Pick<FoldFacts, 'status'> & Partial<Omit<FoldFacts, 'status' | 'laneId' | 'target' | 'waitedMs'>> & { why?: string; brief?: string }
 type Reason = NonNullable<FoldFacts['reason']>
 type Candidate = { commit: string; stage: FoldStage }
@@ -424,11 +424,12 @@ async function verifyLink(run: Run, facts: WorktreeFacts, whole: string, link: L
   }
   const logPath = join(foldStoreFolder(record.commonDir), 'verify', `${link.laneId}.log`)
   if (!record.request.verifyCmd && ports.members?.length) {
-    const checks = await combinedPlan(ports.members, undefined, { root: facts.root, select: ports.selectTests })
-    if (checks.length > 0 && ports.members.length > 1) {
-      if (!ports.runChecks) return { state: 'failed', command: checks[0]!.command, outputTail: 'Combined check incomplete: no permissioned runner is available.' }
+    const plan = await combinedPlan(ports.members, undefined, ports.discovery && { root: facts.root, ...ports.discovery })
+    run.notes.set(link.commit, plan.notes)
+    if (plan.checks.length > 0 && ports.members.length > 1) {
+      if (!ports.runChecks) return { state: 'failed', command: plan.checks[0]!.command, outputTail: 'Combined check incomplete: no permissioned runner is available.' }
       started()
-      return ports.runChecks(facts.root, checks, record.request.verifyTimeoutMs ?? DEFAULT_VERIFY_LIMIT_MS)
+      return ports.runChecks(facts.root, plan, record.request.verifyTimeoutMs ?? DEFAULT_VERIFY_LIMIT_MS)
     }
   }
   const asLaneLeftIt = link.seq === run.lane.seq && (link.stage === 'fast_forward' || link.stage === 'disjoint')
@@ -594,7 +595,7 @@ async function attempt(run: Run, facts: WorktreeFacts, whole: string): Promise<F
     const brief = briefWords(reason, culprit)
     settleBehind(run, link, { status: 'set_aside', reason, laneBranch: laneBranchOf(link.laneId), next: nextWords(reason, culprit), ...(brief !== undefined ? { brief } : {}) }, verification)
   }
-  return finishLanded(run, tip)
+  return finishLanded(run, tip, run.notes.get(tip)?.join(' '))
 }
 
 async function prepare(run: Run): Promise<FoldVerdict | null> {
@@ -747,7 +748,7 @@ async function recoverHead(store: FoldStore, head: StoredLane, ports: FoldPorts)
       store.settle(head.seq, verdict)
       return verdict
     }
-    const run: Run = { store, lane: taken, record, ports: { ...(ports.leases !== undefined ? { leases: ports.leases } : {}) }, waitedMs: 0, at: 'fold-recover' }
+    const run: Run = { store, lane: taken, record, ports: { ...(ports.leases !== undefined ? { leases: ports.leases } : {}) }, waitedMs: 0, at: 'fold-recover', notes: new Map() }
     const verdict = await putBackOrGiveUp(run, `The process folding it ended at ${taken.step}.`)
     store.settle(head.seq, verdict)
     const facts = await worktreeFacts(head.record.request.worktreePath)
@@ -808,7 +809,7 @@ export async function foldLane(request: FoldRequest, ports: FoldPorts = {}): Pro
   }
   const store = await openFoldStore(facts.commonDir)
   try {
-    const run: Run = { store, lane: await store.enqueue(record), record, ports, waitedMs: 0, at: 'fold-enqueue' }
+    const run: Run = { store, lane: await store.enqueue(record), record, ports, waitedMs: 0, at: 'fold-enqueue', notes: new Map() }
     try {
       let behindLeader: FoldVerdict | null = null
       const verdict = await settled(run, async () => {

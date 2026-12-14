@@ -96,6 +96,11 @@ Positions use the 1-based `line` and `character` that Read shows.
   chain or package membership. For an import chain it names the files in
   between. These suggestions do not prove runtime coverage. `limit` controls
   how many locations are shown (100 by default).
+  Test selection reads declared test folders and patterns, including Node
+  scripts, Jest and Vitest settings, pytest file names, Go build constraints
+  and Cargo integration targets. A package without a declared test run falls
+  back to common test names. Mercury reports limits such as settings it
+  cannot read without executing the configuration.
   The answer names dependent TypeScript programs that only see declarations
   or could not be read and reports incomplete language-server results.
 - `serverStatus` lists each server's state, restarts, last error and capabilities;

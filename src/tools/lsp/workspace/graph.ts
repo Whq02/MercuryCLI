@@ -121,7 +121,16 @@ export async function readGraph(root: string, changed: readonly string[], scope:
     const home = workspaceOf(target, units)
     if (home) workspace.set(target, home)
   }
-  const owners = (file: string) => unitsForFile(units, resolve(root, file))
+  const folders = new Map<string, Unit[]>()
+  const owners = (file: string): Unit[] => {
+    const path = resolve(root, file)
+    const kind = family(path)
+    if (!kind || kind === 'cmake') return unitsForFile(units, path)
+    const key = `${kind}\n${dirname(path)}`
+    let found = folders.get(key)
+    if (!found) folders.set(key, found = unitsForFile(units, path))
+    return found
+  }
   const goImporters = new Map<string, Set<string>>()
   if (kinds.has('go')) {
     const modules = units.filter(u => u.kind === 'go' && files.includes(join(u.dir, 'go.mod'))).sort((a, b) => b.name.length - a.name.length)

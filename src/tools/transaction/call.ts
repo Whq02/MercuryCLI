@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { combinedPlan, combinedRunner, describeCheck, sharedFiles } from '../../crew/fold/combined.js'
+import { combinedPlan, combinedRunner, describeCheck } from '../../crew/fold/combined.js'
 import { DEFAULT_VERIFY_LIMIT_MS } from '../../crew/fold/contracts.js'
 import { getInitialSettings } from '../../platform/settings/settings.js'
 import { computeWorkingTreeDigest } from '../../platform/verification/verificationState.js'
@@ -15,6 +15,7 @@ import { getCwd } from '../../platform/files/cwd.js'
 import type { Input, Output } from './TransactionTool.js'
 import { type PermissionDecision } from '../../permissions/rules/permissionResult.js'
 import { checkUncPathPermission } from '../../permissions/rules/filesystem.js'
+import { foldDiscovery } from '../lsp/workspace/foldDiscovery.js'
 
 function refLine(id: string): string {
   return `mercury://ide/transaction/${id}`
@@ -110,15 +111,11 @@ async function checkTogether(from: string, owner: OwnerKey, context: ToolUseCont
   const last = newestCheckSinceLastChange(record)
   if (last?.outcome === 'ok' && last.check?.scope?.startsWith('fold:')) return []
   const settings = getInitialSettings().fold
-  const plan = await combinedPlan(members, settings?.verifyCmd, {
-    root,
-    select: async (...args) => (await import('../lsp/workspace/affected.js')).foldTests(context, ...args),
-  })
-  if (!plan.length) return []
+  const plan = await combinedPlan(members, settings?.verifyCmd, { root, ...foldDiscovery(context) })
   const label = `Combined ${members.map(member => member.lane).join(' + ')}`
-  const commands = [label, ...plan.map(check => describeCheck(root, check))]
-  const shared = sharedFiles(members)
-  const paths = shared.length ? shared : [...new Set(members.flatMap(member => member.paths))]
+  if (!plan.checks.length) return plan.notes.length ? [`${label}: no check was recorded to run on them together.`, ...plan.notes] : []
+  const commands = [label, ...plan.notes, ...plan.checks.map(check => describeCheck(root, check))]
+  const paths = plan.files.length ? plan.files : [...new Set(members.flatMap(member => member.paths))]
   const startedAt = Date.now()
   const result = await run(root, plan, settings?.verifyTimeoutSeconds ? settings.verifyTimeoutSeconds * 1000 : DEFAULT_VERIFY_LIMIT_MS)
   await inTxCaptureLane(root, async () => {
@@ -128,7 +125,7 @@ async function checkTogether(from: string, owner: OwnerKey, context: ToolUseCont
     const problem = ok ? undefined : `${label} failed: ${result.command}\n${result.outputTail ?? result.state}\nFiles to take: ${paths.join(', ')}. Repair and run finish again.`
     await captureStep(root, owner, {
       kind: 'verify', at: Date.now(), refs: [], auto: { toolUseId: `combined:${randomUUID()}` },
-      outcome: ok ? 'ok' : 'failed', summary: `[auto] ${label} — ${ok ? 'green' : 'RED'}`,
+      outcome: ok ? 'ok' : 'failed', summary: `[auto] ${label} — ${ok ? 'green' : 'RED'}${plan.notes.map(note => ` ${note}`).join('')}`.slice(0, 300),
       check: { dir: root, startedAt, tree: computeWorkingTreeDigest(root, { fresh: true }), scope: 'combined', command: 'Transaction.finish', ...(problem ? { problem } : {}) },
     })
   })

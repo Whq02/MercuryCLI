@@ -298,6 +298,13 @@ change. In a project with no test or build setup, reading every changed
 file back in full counts as a check. If anything is missing, the record
 stays open and names what remains.
 
+When contributors change different files, the combined check looks for
+JavaScript, TypeScript and Python files that import both changes. It follows
+direct imports, one intervening file and workspace package names. Up to
+eight of the nearest matches join the files both contributors changed for
+test selection. The result says when it found no direct test for a match or
+when it could not read all the imports. It does not start a language server.
+
 ## Flags
 
 All rows live in the in-code registry (`src/platform/substrate/flagRegistry.ts`;

@@ -13,6 +13,7 @@ import { formatCutMarker } from '../../platform/text/cutOutput.js'
 import { formatFileSize } from '../../platform/text/format.js'
 import {
   latestRunAtRoot,
+  namedCases,
   persistTestRun,
   pythonTestsEnabled,
   type RunnerFramework,
@@ -916,12 +917,14 @@ export async function runRunnerProfile(
   }
 
   const runFailed = result.code !== 0 || Boolean(result.errMsg)
-  if (opts.provenance?.cases && !noMatch) {
-    if (identities) opts.provenance.cases(identities.passedIds, identities.failedIds)
-    else if (profile.runner === 'cargo') {
-      opts.provenance.cases([...combined.matchAll(/^test (\S+) \.\.\. ok$/gm)].map(m => m[1]!), parsed.failures)
-    }
-  }
+  const named = noMatch
+    ? null
+    : identities
+      ? { passed: identities.passedIds, failed: identities.failedIds }
+      : profile.runner === 'cargo'
+        ? { passed: [...combined.matchAll(/^test (\S+) \.\.\. ok$/gm)].map(m => m[1]!), failed: parsed.failures }
+        : null
+  if (named) opts.provenance?.cases?.(named.passed, named.failed)
   const cases = noMatch ? [] : reporter !== null ? reporter.cases : runFailed ? parseRunnerCases(profile.runner, combined, profile.root) : []
 
   const outputLines = combined.split('\n')
@@ -978,6 +981,7 @@ export async function runRunnerProfile(
     ...(verdictNotes.length > 0 ? { verdictNote: verdictNotes.join(' · ') } : {}),
     ...(diagnosticsNote ? { diagnosticsNote } : {}),
     ...stamp,
+    ...(named ? namedCases(named.passed, named.failed) : {}),
   }
   await persistTestRun(profile.root, record)
   return { state: 'ok', record }

@@ -14,6 +14,8 @@ function renderToolUseMessage(
 ): React.ReactNode {
   if (!input.op) return null
   const parts: string[] = [input.op]
+  if (input.op === 'reproduce' && input.example?.call) parts.push(input.example.call)
+  if (input.op === 'compare') parts.push(...[input.baseline, input.runId].filter(id => id !== undefined))
   if (input.node) parts.push(input.node)
   else if (input.path) parts.push(input.path)
   if (input.changed) parts.push('changed')

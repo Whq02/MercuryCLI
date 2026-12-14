@@ -1,5 +1,7 @@
-import { isAbsolute, relative, resolve, sep, dirname } from 'node:path'
-import type { ToolCall, ToolCheck, ToolEffectOutcome, ToolUseContext, ToolChecks } from '../kit/tool.js'
+import { isAbsolute, join, relative, resolve, sep, dirname } from 'node:path'
+import { createHash } from 'node:crypto'
+import type { CanUseToolFn, ToolCall, ToolCheck, ToolEffectOutcome, ToolResult, ToolUseContext, ToolChecks } from '../kit/tool.js'
+import type { AssistantMessage } from '../../engine/message-shapes/message.js'
 import { ownerFromToolUseContext } from '../../engine/run-owner/resolveOwner.js'
 import { getCwd } from '../../platform/files/cwd.js'
 import { expandPath } from '../../platform/files/path.js'
@@ -23,6 +25,7 @@ import {
   discoverRunnerProfiles,
   discoverSubPackages,
   findRunnerRoot,
+  hasPythonSignal,
   rerunRunnerFailures,
   resolveTestLane,
   runRunnerProfile,
@@ -38,9 +41,12 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 import { noteObservedTestRun } from '../../crew/agent-results/observedLedger.js'
 import { MAIN_LANE, parseOwnerKey } from '../../engine/run-owner/ownerKey.js'
 import { computeWorkingTreeDigestAsync } from '../../platform/verification/verificationState.js'
-import type { Input, Output } from './TestTool.js'
-import { existsSync } from 'node:fs'
+import type { Input, Output, RunInput } from './TestTool.js'
+import { existsSync, readFileSync, statSync } from 'node:fs'
 import { isDirectory } from '../../platform/files/syncFileRead.js'
+import { behaviourWords, defaultReproducerName, exampleFault, exerciseWords, reproducerFileName, reproducerLanguage, reproducerText, type ReproducerLanguage } from '../../integrations/ide/reproducers.js'
+import { compareRuns, comparisonWords, pickBaseline, type RunComparison } from '../../integrations/ide/runComparison.js'
+import { WriteTool } from '../write/WriteTool.js'
 
 function debuggerMissingLine(debuggerMissing: string, remedy: string): string {
   return `no ${debuggerMissing} on this machine — ${remedy}; the test ran without a stop`
@@ -202,7 +208,7 @@ function provenanceOf(context: ToolUseContext): TestRunProvenance {
 }
 
 async function runRunnerOp(
-  input: Input,
+  input: RunInput,
   anchor: Anchor,
   profile: import('../../integrations/ide/projectRunners.js').RunnerProfile,
   signal: AbortSignal | undefined,
@@ -275,7 +281,7 @@ async function runRunnerOp(
 }
 
 async function runOp(
-  input: Input,
+  input: RunInput,
   context: ToolUseContext,
   onProgress?: ToolCallProgress,
   provenance = provenanceOf(context),
@@ -549,18 +555,105 @@ async function runOp(
     }
     case 'report': {
       const record = input.runId ? runHere(input.runId, anchor.from) : latestRunHere(anchor.from)
-      if (!record) {
-        const runs = listRuns(anchor.from)
-        return {
-          result: runs.length
-            ? `no such run. recent: ${runs.map(r => r.id).slice(0, 8).join(', ')}`
-            : 'no recorded test runs yet — op:"run" first',
-          outcome: 'no-change',
-        }
-      }
+      if (!record) return { result: noRunWords(anchor.from), outcome: 'no-change' }
       return { result: summarize(record), outcome: 'no-change', record }
     }
   }
+}
+
+function noRunWords(from: string): string {
+  const runs = listRuns(from)
+  return runs.length ? `no such run. recent: ${runs.map(r => r.id).slice(0, 8).join(', ')}` : 'no recorded test runs yet — op:"run" first'
+}
+
+function compareCall(input: Input, startedAt: number): ToolResult<Output> {
+  const said = (result: string, comparison?: RunComparison): ToolResult<Output> => ({
+    data: { op: 'compare', result, outcome: 'no-change', ...(comparison !== undefined ? { comparison } : {}) },
+    effect: { outcome: 'no-change', operation: 'test.compare', changedPaths: [], evidence: result.split('\n')[0]!.slice(0, 160), startedAt, completedAt: Date.now() },
+  })
+  const anchor = anchorOf(input)
+  const later = input.runId ? runHere(input.runId, anchor.from) : latestRunHere(anchor.from)
+  if (later === null) return said(noRunWords(anchor.from))
+  const picked = input.baseline === undefined
+    ? pickBaseline(later, listRuns(later.cwd).flatMap(row => getRun(row.id, later.cwd) ?? []))
+    : { baseline: runHere(input.baseline, later.cwd) }
+  if ('none' in picked) return said(`nothing to compare: ${picked.none}`)
+  if (picked.baseline === null) return said(noRunWords(later.cwd))
+  const comparison = compareRuns(picked.baseline, later)
+  return said(comparisonWords(comparison), comparison)
+}
+
+const NO_EXAMPLE = 'reproduce requires example (module, call, expected)'
+
+function shownPath(file: string): string {
+  const local = relative(resolve(getCwd()), file)
+  return local === '' || local.startsWith('..') || isAbsolute(local) ? file : local.split(sep).join('/')
+}
+
+function reproducerLaneFault(language: ReproducerLanguage, anchor: Anchor, framework: Input['framework']): string | null {
+  const lane = resolveTestLane(anchor.from, framework)
+  if (lane.lane === 'manifest-error') return lane.error
+  if (lane.lane === 'ambiguous') return ambiguousWords(lane, anchor)
+  if (lane.lane === 'sub-packages') return subPackageWords(lane, anchor)
+  const tests = `tests of ${projectNoun(anchor)}`
+  const packaged = (): string | null => {
+    const root = findRunnerRoot(anchor.from)
+    return root !== null && existsSync(join(root, 'package.json')) ? null : `no package.json at or above ${shownPath(anchor.from)}: the Test tool runs node --test from a package`
+  }
+  if (lane.lane === 'runner-missing') return language === 'node' && lane.runner === 'node-test' ? packaged() : runnerMissingWords(lane, anchor)
+  if (language === 'python') return lane.lane === 'python' ? null : `${tests} run under ${lane.profile.runner}: a Python reproducer needs framework:"unittest" here and on its runs`
+  if (lane.lane === 'runner') {
+    return lane.profile.runner === 'node-test' ? null : `${tests} run under ${lane.profile.runner}, and reproduce has no ${lane.profile.runner} writer: it writes node --test and Python unittest files`
+  }
+  return framework !== undefined || hasPythonSignal(anchor.from) ? `${tests} run under Python: a node --test reproducer needs framework:"node-test" here and on its runs` : packaged()
+}
+
+async function reproduceCall(input: Input, context: ToolUseContext, canUseTool: CanUseToolFn, parent: AssistantMessage, startedAt: number): Promise<ToolResult<Output>> {
+  const unwritten = (words: string): ToolResult<Output> => {
+    const result = `${words} — nothing was written`
+    return {
+      data: { op: 'reproduce', result, outcome: 'failed' },
+      effect: { outcome: 'failed', operation: 'test.reproduce', changedPaths: [], evidence: result.slice(0, 160), startedAt, completedAt: Date.now() },
+    }
+  }
+  const { example } = input
+  if (example === undefined) return unwritten(NO_EXAMPLE)
+  const module = expandPath(example.module)
+  if (!existsSync(module) || isDirectory(module)) return unwritten(`no source file at ${example.module}`)
+  const language = reproducerLanguage(module)
+  if (language === null) return unwritten(`reproduce writes Python and node --test reproducers, and ${example.module} is neither a .py nor a .js/.mjs/.cjs/.ts/.mts/.cts source`)
+  const title = input.name?.trim() || defaultReproducerName(example)
+  const fileName = reproducerFileName(language, title)
+  if (fileName === null) return unwritten(`name '${title}' has no letter or digit to name a test by`)
+  const { root } = anchorOf({ path: module })
+  const kept = ['tests', 'test'].find(dir => isDirectory(join(root, dir)))
+  const file = input.path !== undefined ? expandPath(input.path) : join(root, kept ?? (language === 'python' ? 'tests' : 'test'), fileName)
+  if (!file.endsWith(language === 'python' ? '.py' : '.mjs')) {
+    return unwritten(`${shownPath(file)} cannot hold it: reproduce writes ${language === 'python' ? 'a Python unittest module, a .py file' : 'an ES module for node --test, a .mjs file'}`)
+  }
+  if (existsSync(file)) return unwritten(`${shownPath(file)} exists and reproduce only creates a file: pass path or name for another one`)
+  const fault = reproducerLaneFault(language, anchorOf({ path: file }), input.framework)
+  if (fault !== null) return unwritten(fault)
+  const text = reproducerText({ example, language, module, file, name: title })
+  if ('refused' in text) return unwritten(text.refused)
+  const write = { file_path: file, content: text.content }
+  const valid = await WriteTool.validateInput(write, context)
+  if (!valid.result) return unwritten(valid.message)
+  const decision = await canUseTool(WriteTool, write, context, parent, context.toolUseId ?? parent.uuid)
+  if (decision.behavior !== 'allow') throw new Error(decision.message)
+  const written = await WriteTool.call({ ...write, ...decision.updatedInput }, context, canUseTool, parent)
+  const path = shownPath(written.data.filePath)
+  const lane = resolveTestLane(anchorOf({ path: written.data.filePath }).from, input.framework)
+  const call = `Test ${JSON.stringify({ op: 'run', ...(input.framework !== undefined ? { framework: input.framework } : {}), path })}`
+  const result = [
+    `reproducer ${written.data.type === 'create' ? 'written' : 'in place'}: ${path} (${language === 'python' ? 'unittest.TestCase; the unittest and pytest lanes run it' : 'node --test'})`,
+    `exercises: ${exerciseWords(example)} from ${shownPath(module)}; expected: it ${behaviourWords(example.expected)}${example.observed !== undefined ? `; reported: it ${behaviourWords(example.observed)}` : ''}`,
+    language === 'python' || (lane.lane === 'runner' && lane.profile.runner === 'node-test')
+      ? `run: ${call}`
+      : `run: ${call} once the package has a node --test profile (a "test": "node --test" script, or *.test.* files under test/, tests/, src/ or the root)`,
+    'two recorded runs of it on different trees: Test {"op":"compare"}',
+  ].join('\n')
+  return { data: { op: 'reproduce', result, outcome: 'succeeded', written: written.data.filePath }, ...(written.effect !== undefined ? { effect: written.effect } : {}) }
 }
 
 async function launchRunnerDebug(plan: {
@@ -613,13 +706,13 @@ async function launchRunnerDebug(plan: {
 
 type TestOperation = { result: string; outcome: ToolEffectOutcome; record?: TestRunRecord; check?: ToolCheck }
 
-function checkOf(input: Input, op: TestOperation): ToolCheck | undefined {
+function checkOf(input: RunInput, op: TestOperation): ToolCheck | undefined {
   if (op.record === undefined || input.op === 'report') return undefined
   if (op.outcome === 'failed') return { verdict: 'failed', dir: op.record.cwd }
   return op.outcome === 'succeeded' && op.record.counts.passed > 0 ? { verdict: 'passed', dir: op.record.cwd } : undefined
 }
 
-function concreteSelections(input: Input, record: TestRunRecord, passed: string[], all: boolean): string[] {
+function concreteSelections(input: RunInput, record: TestRunRecord, passed: string[], all: boolean): string[] {
   const { framework, command, cwd } = record
   const call = (selector: { path: string } | { node: string } | undefined) => `Test ${JSON.stringify({ op: 'run', framework, ...selector })}`
   const files = (paths: string[]) => [...new Set(paths)].map(file => {
@@ -659,10 +752,29 @@ function concreteSelections(input: Input, record: TestRunRecord, passed: string[
   return [...new Set(passed.map(node => call({ node })))]
 }
 
-export async function runTestOperation(input: Input, context: ToolUseContext, onProgress?: ToolCallProgress): Promise<TestOperation> {
+function pinnedSources(input: RunInput): Pick<TestRunProvenance, 'sources'> {
+  if (input.op !== 'run' || input.changed) return {}
+  const anchor = anchorOf(input)
+  const named = input.node === undefined ? anchor.selection : input.node.includes('::') ? input.node.slice(0, input.node.indexOf('::')) : undefined
+  if (named === undefined) return {}
+  const file = isAbsolute(named) ? named : resolve(anchor.root, named)
+  return {
+    sources: root => {
+      try {
+        return statSync(file).isFile() ? { [relative(root, file).split(sep).join('/')]: createHash('sha256').update(readFileSync(file)).digest('hex') } : {}
+      } catch (error) {
+        passedOver(error)
+        return {}
+      }
+    },
+  }
+}
+
+export async function runTestOperation(input: RunInput, context: ToolUseContext, onProgress?: ToolCallProgress): Promise<TestOperation> {
   let names: { passed: string[]; failed: string[] } | undefined
   const op = await runOp(input, context, onProgress, {
     ...provenanceOf(context),
+    ...pinnedSources(input),
     cases: (passed, failed) => { names = { passed, failed } },
   })
   const check = checkOf(input, op)
@@ -676,8 +788,13 @@ export async function runTestOperation(input: Input, context: ToolUseContext, on
   return check === undefined ? op : { ...op, check }
 }
 
-export const testCall: ToolCall<Input, Output> = async (input, context, _canUseTool, _parentMessage, onProgress) => {
+function runs(input: Input): input is RunInput {
+  return input.op !== 'reproduce' && input.op !== 'compare'
+}
+
+export const testCall: ToolCall<Input, Output> = async (input, context, canUseTool, parentMessage, onProgress) => {
   const startedAt = Date.now()
+  if (!runs(input)) return input.op === 'reproduce' ? reproduceCall(input, context, canUseTool, parentMessage, startedAt) : compareCall(input, startedAt)
   let op: TestOperation
   try {
     op = await runTestOperation(input, context, onProgress)
@@ -747,7 +864,7 @@ function isPathShapedNode(node: string, cwd: string = getCwd()): boolean {
 
 export const testChecks = {
   async checkPermissions(input: Input): Promise<PermissionResult> {
-    if (input.op === 'report') {
+    if (input.op === 'report' || input.op === 'compare' || input.op === 'reproduce') {
       return { behavior: 'allow' as const, updatedInput: input }
     }
     let resolved = ''
@@ -786,6 +903,10 @@ export const testChecks = {
   async validateInput(input: Input) {
     if (input.op === 'debug' && !input.node) {
       return { result: false as const, message: 'debug requires node (the test id)', errorCode: 1 }
+    }
+    if (input.op === 'reproduce') {
+      const fault = input.example === undefined ? NO_EXAMPLE : exampleFault(input.example)
+      if (fault !== null) return { result: false as const, message: fault, errorCode: 1 }
     }
     if (input.op === 'run' && input.node !== undefined && isPathShapedNode(input.node)) {
       return { result: false as const, message: `node is a test id from discover (file::name, or a bare test name), not a path — '${input.node}' names a file or folder: drop node to run the whole profile, or pass it as path`, errorCode: 1 }

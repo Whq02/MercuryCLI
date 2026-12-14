@@ -60,19 +60,36 @@ export interface TestRunRecord {
   diagnosticsNote?: string
   owner?: { sessionId: string; agentId: string }
   tree?: string | null
+  sources?: Record<string, string>
+  identities?: { passed: string[]; failed: string[] }
 }
 
-export type TestRunProvenance = { owner: { sessionId: string; agentId: string }; tree: (root: string) => Promise<string | null>; cases?: (passed: string[], failed: string[]) => void }
+export type TestRunProvenance = {
+  owner: { sessionId: string; agentId: string }
+  tree: (root: string) => Promise<string | null>
+  sources?: (root: string) => Record<string, string>
+  cases?: (passed: string[], failed: string[]) => void
+}
 
-export async function testRunStamp(provenance: TestRunProvenance | undefined, root: string): Promise<Pick<TestRunRecord, 'owner' | 'tree'>> {
-  return provenance === undefined ? {} : { owner: provenance.owner, tree: await provenance.tree(root).catch(passedOverAs(null)) }
+export async function testRunStamp(provenance: TestRunProvenance | undefined, root: string): Promise<Pick<TestRunRecord, 'owner' | 'tree' | 'sources'>> {
+  if (provenance === undefined) return {}
+  const sources = provenance.sources?.(root)
+  return {
+    owner: provenance.owner,
+    tree: await provenance.tree(root).catch(passedOverAs(null)),
+    ...(sources !== undefined && Object.keys(sources).length > 0 ? { sources } : {}),
+  }
+}
+
+export function namedCases(passed: string[], failed: string[]): Pick<TestRunRecord, 'identities'> {
+  return passed.length + failed.length > CASE_CAP ? {} : { identities: { passed, failed } }
 }
 
 type TestRunOutcome =
   | { state: 'ok'; record: TestRunRecord }
   | { state: 'unavailable'; reason: string; remedy: string }
 
-const CASE_CAP = 200
+export const CASE_CAP = 200
 const OUTPUT_TAIL_LINES = 40
 const RUN_TIMEOUT_MS = 300_000
 
@@ -803,7 +820,8 @@ export async function runPythonTests(opts?: RunOptions): Promise<TestRunOutcome>
     if (artifactId) outputArtifactRef = `mercury://artifact/test/${artifactId}`
   }
 
-  opts?.provenance?.cases?.(cases.filter(c => c.outcome === 'passed').map(c => c.id), failures)
+  const passedIds = cases.filter(c => c.outcome === 'passed').map(c => c.id)
+  opts?.provenance?.cases?.(passedIds, failures)
   const record: TestRunRecord = {
     schema: 1,
     id,
@@ -824,6 +842,7 @@ export async function runPythonTests(opts?: RunOptions): Promise<TestRunOutcome>
     ...(verdict !== undefined ? { verdict } : {}),
     ...(verdictNote ? { verdictNote } : {}),
     ...stamp,
+    ...namedCases(passedIds, failures),
   }
   try {
     await persistRun(root, record)

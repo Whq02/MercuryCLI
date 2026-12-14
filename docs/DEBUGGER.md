@@ -141,6 +141,41 @@ counts and the failing cases from the runner's own machine reporter
 already do from their summaries; `rerunFailed` selects exactly those
 failures by the names the reporter recorded.
 
+## Reproduce a report and compare test runs
+
+The `Test` tool can turn a single example into a new test file. For example,
+if `slugify("Hello World")` returned `"Hello-World"` instead of `"hello-world"`:
+
+```json
+{
+  "op": "reproduce",
+  "path": "test/slugify.test.mjs",
+  "example": {
+    "module": "src/slugify.mjs",
+    "call": "slugify",
+    "args": ["Hello World"],
+    "expected": { "returns": "hello-world" },
+    "observed": { "returns": "Hello-World" }
+  }
+}
+```
+
+Use either `returns` with a JSON value or `throws` with an error type or part
+of the message. `observed` is optional. Use `default` for a default export, or
+`Cart.total` with `construct` for the arguments to the constructor. The writer
+supports Node's `node --test` and Python's `unittest` (pytest can also collect
+the file). It uses the usual file-write approval, never replaces a file and
+does not run the test.
+
+To compare results, run the test before and after the change, naming its
+file with `path` so both runs record which version they tested. Then use
+`{"op":"compare"}`. It reads the latest run and looks for an earlier run of
+matching tests on a different tree. Set `runId` and `baseline` to choose the
+pair yourself. The report lists changes in pass and failure results. It does
+not compare skipped or absent cases, and tells you if a test file changed
+or its contents were not recorded. A comparison runs nothing and does not
+count as a new check.
+
 ## Gates
 
 `MERCURY_DAP` (default-on) carries the tool; `=0` removes it from the

@@ -6,7 +6,13 @@ import { computeWorkingTreeDigest } from '../../platform/verification/verificati
 import { errorMessage } from '../../platform/errors/errors.js'
 import type { TxContribution, TxReplay } from '../../integrations/ide/ideTransaction.js'
 import type { CanUseToolFn, ToolCallProgress, ToolUseContext } from '../../tools/kit/tool.js'
-import type { CombinedTest, FoldVerification, SelectTests } from './contracts.js'
+import type { CombinedDiscovery, CombinedTest, FoldVerification, ImportLink, Reached } from './contracts.js'
+
+const NEAREST_MEETINGS = 8
+const LISTED_LIMITS = 3
+
+export type Meeting = { file: string; distance: number; sides: Array<ImportLink & { lane: string }>; ends: string[] }
+export type CombinedPlan = { checks: TxReplay[]; files: string[]; notes: string[] }
 
 export function sharedFiles(members: readonly TxContribution[]): string[] {
   const seen = new Set<string>()
@@ -45,23 +51,66 @@ function pairedTests(files: string[], members: readonly TxContribution[]): strin
   return [...found]
 }
 
-export async function combinedPlan(members: readonly TxContribution[], configured?: string, discovery?: { root: string; select?: SelectTests | undefined }): Promise<TxReplay[]> {
-  if (configured?.trim()) return [{ tool: 'Bash', command: configured, dir: '' }]
+export function meetings(members: readonly TxContribution[], reach: readonly Reached[]): Meeting[] {
+  const end = (link: ImportLink): string => link.named === undefined ? link.chain.at(-1)! : `\0${link.named}`
+  const steps = (link: ImportLink | undefined): number => link === undefined ? Infinity : link.chain.length + (link.named === undefined ? 0 : 1)
+  const rows = new Map(reach.map(row => [row.file, row.links.map(links => new Map(links.map(link => [end(link), link])))]))
+  const toward = (file: string | undefined, member: number, to: string): number => steps(file === undefined ? undefined : rows.get(file)?.[member]?.get(to))
+  const found: Meeting[] = []
+  for (const [file, links] of rows) {
+    const sides = new Map<number, ImportLink>()
+    const ends = new Set<string>()
+    let distance = Infinity
+    for (let i = 0; i < members.length; i++) for (let j = i + 1; j < members.length; j++) {
+      for (const [toLeft, left] of links[i] ?? []) for (const [toRight, right] of links[j] ?? []) {
+        const apart = steps(left) + steps(right)
+        if ([left.chain[1], right.chain[1]].some(next => toward(next, i, toLeft) + toward(next, j, toRight) < apart)) continue
+        for (const [member, link] of [[i, left], [j, right]] as const) {
+          if (steps(link) < steps(sides.get(member))) sides.set(member, link)
+          if (link.named === undefined) ends.add(link.chain.at(-1)!)
+        }
+        distance = Math.min(distance, apart - 2)
+      }
+    }
+    if (sides.size) found.push({ file, distance, sides: [...sides].sort(([a], [b]) => a - b).map(([member, link]) => ({ lane: members[member]!.lane, ...link })), ends: [...ends] })
+  }
+  return found.sort((a, b) => a.distance - b.distance || (a.file < b.file ? -1 : a.file > b.file ? 1 : 0))
+}
+
+function meetingWords(meeting: Meeting): string {
+  const own = meeting.sides.filter(side => side.chain.length === 1 && side.named === undefined).map(side => side.lane)
+  const reached = meeting.sides.filter(side => side.chain.length > 1 || side.named !== undefined).map(side => {
+    const through = side.named === undefined ? side.chain.slice(1, -1) : side.chain.slice(1)
+    return `${side.named === undefined ? side.chain.at(-1) : `the package ${side.named}`} (${side.lane}${through.length ? ` through ${through.join(', ')}` : ''})`
+  })
+  return `Contributions meet in ${meeting.file}${own.length ? ` (${own.join(', ')})` : ''}, which imports ${reached.join(' and ')}.`
+}
+
+export async function combinedPlan(members: readonly TxContribution[], configured?: string, discovery?: CombinedDiscovery & { root: string }): Promise<CombinedPlan> {
+  const shared = sharedFiles(members)
+  if (configured?.trim()) return { checks: [{ tool: 'Bash', command: configured, dir: '' }], files: shared, notes: [] }
   const union = new Map<string, TxReplay>()
   const add = (check: TxReplay): void => {
     const key = JSON.stringify([check.tool, check.dir, check.command])
     if (!union.has(key)) union.set(key, check)
   }
   for (const member of members) for (const check of member.checks) add(check)
-  const shared = sharedFiles(members)
-  if (shared.length) {
-    const paired = pairedTests(shared, members)
-    const tests: readonly CombinedTest[] = discovery?.select
-      ? await discovery.select(discovery.root, shared, paired)
-      : paired.map(path => ({ path, dir: '' }))
+  const reached = discovery && members.filter(member => member.paths.length).length > 1 ? await discovery.reach(discovery.root, members.map(member => member.paths)) : undefined
+  const met = reached ? meetings(members, reached.files).filter(meeting => !shared.includes(meeting.file)) : []
+  const near = met.slice(0, NEAREST_MEETINGS)
+  const related = [...shared, ...near.map(meeting => meeting.file)]
+  const notes = near.map(meetingWords)
+  if (met.length > near.length) notes.push(`${met.length - near.length} more ${met.length - near.length === 1 ? 'file imports' : 'files import'} files of two contributors; the ${near.length} nearest selected tests.`)
+  if (related.length) {
+    const paired = pairedTests(related, members)
+    const tests: readonly CombinedTest[] = discovery ? await discovery.tests(discovery.root, related, paired) : paired.map(path => ({ path, dir: '' }))
     for (const { path, dir, framework } of tests) add({ tool: 'Test', command: `Test ${JSON.stringify({ op: 'run', framework, path })}`, dir })
+    if (near.length && !tests.length) notes.push(`No test was found that imports ${near.map(meeting => meeting.file).join(', ')} directly.`)
   }
-  return [...union.values()]
+  const limits = reached?.limits ?? []
+  for (const limit of limits.slice(0, LISTED_LIMITS)) notes.push(`Imports were not read in full: ${limit}.`)
+  if (limits.length > LISTED_LIMITS) notes.push(`${limits.length - LISTED_LIMITS} more ${limits.length - LISTED_LIMITS === 1 ? 'limit of that read is' : 'limits of that read are'} not listed.`)
+  return { checks: [...union.values()], files: [...new Set([...related, ...near.flatMap(meeting => meeting.ends)])], notes }
 }
 
 export function describeCheck(root: string, check: TxReplay): string {
@@ -127,7 +176,7 @@ async function replay(check: TxReplay, context: ToolUseContext, canUseTool: CanU
   return { ok: passed === true, incomplete: passed === undefined, tail }
 }
 
-export type CombinedRun = (root: string, plan: TxReplay[], limitMs: number) => Promise<FoldVerification>
+export type CombinedRun = (root: string, plan: CombinedPlan, limitMs: number) => Promise<FoldVerification>
 
 export function combinedRunner(context: ToolUseContext, canUseTool: CanUseToolFn, progress?: ToolCallProgress): CombinedRun {
   return async (root, plan, limitMs) => {
@@ -141,9 +190,9 @@ export function combinedRunner(context: ToolUseContext, canUseTool: CanUseToolFn
     const before = computeWorkingTreeDigest(root, { fresh: true })
     let command = ''
     try {
-      for (const [index, check] of plan.entries()) {
+      for (const [index, check] of plan.checks.entries()) {
         command = describeCheck(root, check)
-        const line = `Check ${index + 1}/${plan.length} · ${command}`
+        const line = `Check ${index + 1}/${plan.checks.length} · ${command}`
         progress?.({ toolUseID: `combined-${index}`, data: { type: 'test_progress', line, elapsedTimeSeconds: Math.round((Date.now() - start) / 1000) } })
         if (controller.signal.aborted) return { state: 'timed_out', command, outputTail: 'Combined check incomplete: stopped before it ran.' }
         const result = await runWithCwdOverride(localDir(root, check.dir), () => replay(check, context, canUseTool, controller))
@@ -151,7 +200,7 @@ export function combinedRunner(context: ToolUseContext, canUseTool: CanUseToolFn
         if (!result.ok) return { state: 'failed', command, exitCode: null, outputTail: `${result.incomplete ? 'Combined check incomplete: refused or no verdict. ' : ''}${result.tail}` }
       }
       if (before !== null && before !== computeWorkingTreeDigest(root, { fresh: true })) return { state: 'failed', command, outputTail: 'Combined check incomplete: the files changed during verification.' }
-      return { state: 'verified', command: plan.map(check => describeCheck(root, check)).join('; '), durationMs: Date.now() - start, exitCode: 0 }
+      return { state: 'verified', command: plan.checks.map(check => describeCheck(root, check)).join('; '), durationMs: Date.now() - start, exitCode: 0 }
     } catch (error) {
       return { state: 'failed', command, outputTail: `Combined check incomplete: ${errorMessage(error)}` }
     } finally {

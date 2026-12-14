@@ -44,8 +44,15 @@ function likelyImports(file: string, text: string): string[] {
   return family(file) === 'python' ? pythonSpecifiers(text) : [...text.matchAll(scriptImport)].map(match => match[2]!)
 }
 
-function quoted(node: TSNode | undefined): string | undefined {
-  return node?.type === 'string' || node?.type === 'template_string' && !node.text.includes('${') ? node.text.slice(1, -1) : undefined
+function unescaped(text: string): string {
+  const code = /^\\(?:u\{([0-9a-fA-F]+)\}|u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2}))$/.exec(text)
+  if (code) return String.fromCodePoint(parseInt(code[1] ?? code[2] ?? code[3]!, 16))
+  return ({ n: '\n', t: '\t', r: '\r', b: '\b', f: '\f', v: '\v' } as Record<string, string>)[text[1]!] ?? text.slice(1)
+}
+
+export function quoted(node: TSNode | undefined): string | undefined {
+  if (node?.type === 'template_string') return node.text.includes('${') ? undefined : node.text.slice(1, -1)
+  return node?.type === 'string' ? node.namedChildren.map(part => part.type === 'escape_sequence' ? unescaped(part.text) : part.text).join('') : undefined
 }
 
 function scriptImports(node: TSNode, found: string[]): void {
@@ -232,7 +239,7 @@ export function importResolver(graph: Graph, scope: ReadScope): Resolve {
   })
 }
 
-export async function importReach(graph: Graph, scope: ReadScope, starts: readonly string[], seeds: readonly string[], deep: boolean): Promise<Reach> {
+export async function importReach(graph: Graph, scope: ReadScope, starts: readonly string[], seeds: readonly string[], deep: boolean, loaded: (file: string) => string[]): Promise<Reach> {
   const resolveImport = importResolver(graph, scope)
   const importers = new Map<string, string[]>()
   const dependents = new Map<Unit, string[]>()
@@ -243,7 +250,7 @@ export async function importReach(graph: Graph, scope: ReadScope, starts: readon
     try {
       const found = await Promise.all([...new Set(likelyImports(file, await readWorkspaceText(file, scope)))].map(specifier => resolveImport(file, specifier)))
       for (const unit of new Set(found.flatMap(row => row.unit && !row.files.length ? [row.unit] : []))) memo(dependents, unit, () => []).push(file)
-      const targets = [...new Set(found.flatMap(row => row.files))].filter(target => target !== file)
+      const targets = [...new Set([...found.flatMap(row => row.files), ...loaded(file)])].filter(target => target !== file)
       for (const target of targets) memo(importers, target, () => []).push(file)
       return targets
     } catch {
@@ -276,7 +283,7 @@ export async function importReach(graph: Graph, scope: ReadScope, starts: readon
         return undefined
       }
       const found = await Promise.all(specifiers.map(specifier => resolveImport(file, specifier)))
-      return { files: new Set(found.flatMap(row => row.files)), units: new Set(found.flatMap(row => row.unit && !row.files.length ? [row.unit] : [])) }
+      return { files: new Set([...found.flatMap(row => row.files), ...loaded(file)]), units: new Set(found.flatMap(row => row.unit && !row.files.length ? [row.unit] : [])) }
     } catch {
       scope.signal?.throwIfAborted()
       unparsed.add(file)

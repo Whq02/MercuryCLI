@@ -5,6 +5,6 @@ export const TEST_TOOL_META: ToolMeta<{ op?: string }> = {
   name: TEST_TOOL_NAME,
   userFacingName: () => 'Test',
   isReadOnly(input) {
-    return input?.op === 'report'
+    return input?.op === 'report' || input?.op === 'compare'
   },
 }
