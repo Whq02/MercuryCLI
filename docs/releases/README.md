@@ -74,7 +74,8 @@ bundled changelog is the one source; the page points at it.
 | v1.1.5 | published 2026-12-07 | [1.1.5.md](1.1.5.md) |
 | v1.1.6 | published 2026-12-10 | [1.1.6.md](1.1.6.md) |
 | v1.1.7 | published 2026-12-14 | [1.1.7.md](1.1.7.md) |
-| v1.1.8 | queued | [1.1.8.md](1.1.8.md) |
+| v1.1.8 | ready for the tag | [1.1.8.md](1.1.8.md) |
+| v1.1.9 | queued | [1.1.9.md](1.1.9.md) |
 
 How a version moves: work lands on `working`; a release folds `working` into
 `main` and runs `bash scripts/test.sh` and `bash scripts/test.sh --slow`;
