@@ -200,7 +200,12 @@ export function wireParamsFor(call: CallState, wire: WireInputs): (context: Retr
       wire.planned.prefixKey,
       { system: fitted.system, tools: fitted.tools ?? [], messages: fitted.messages },
       verdictIds,
-      { replaceRecord: isTurnOwningQuerySource(wire.options.querySource) },
+      {
+        replaceRecord: isTurnOwningQuerySource(wire.options.querySource),
+        sources: fitted.messages === wireMessages && wireMessages.length === wire.planned.messagesForAPI.length
+          ? wire.planned.messagesForAPI
+          : undefined,
+      },
     )
     call.ledgerFirstDifference = verdict.mismatch
     const contractMove = clientContractMoveOf(verdict.mismatch)

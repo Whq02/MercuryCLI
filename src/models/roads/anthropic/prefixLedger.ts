@@ -11,7 +11,7 @@ import { logError } from '../../../platform/logs/errorLog.js'
 import { getTranscriptPath } from '../../../sessions/transcripts/paths.js'
 import { runningBuildTree } from '../../../platform/product/artifactIdentity.js'
 import { processMainOwner } from '../../../engine/run-owner/resolveOwner.js'
-import { isDeadThinkingPlaceholder } from '../../facts/deadThinkingPlaceholder.js'
+import { prefixMessage, prefixHash, prefixJson, isThinkingBlock, withoutCacheControl, type MessageRecord } from './prefixMessages.js'
 import { prefixLedgerPath } from './prefixRecordStore.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { startTimeout, stopTimeout } from '../../../platform/async/timers.js'
@@ -55,14 +55,6 @@ interface ToolRecord {
   bound: boolean
 }
 
-interface MessageRecord {
-  role: string
-  digest: string
-  fields: string
-  blocks: Array<{ kind: string; digest: string; index: number }>
-  thinking: Array<{ digest: string; index: number }>
-}
-
 interface PrefixRecord {
   key: string
   whole: string
@@ -72,27 +64,6 @@ interface PrefixRecord {
   messages: MessageRecord[]
   wireMessageIds: Array<string | null>
   dropped: Set<string>
-}
-
-const j = (v: unknown): string => JSON.stringify(v)
-const sha = (text: string): string => createHash('sha256').update(text).digest('hex').slice(0, 16)
-
-export function withoutCacheControl(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(withoutCacheControl)
-  if (value !== null && typeof value === 'object') {
-    const out: Record<string, unknown> = {}
-    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      if (k === 'cache_control') continue
-      out[k] = k === 'input' || k === 'input_schema' ? v : withoutCacheControl(v)
-    }
-    return out
-  }
-  return value
-}
-
-const isThinkingBlock = (block: unknown): boolean => {
-  const type = (block as { type?: unknown } | null)?.type
-  return type === 'thinking' || type === 'redacted_thinking'
 }
 
 function systemBlocksOf(system: unknown): Array<{ text: string; value: unknown }> {
@@ -129,21 +100,10 @@ function referencedToolNames(messages: readonly unknown[]): Set<string> {
   return names
 }
 
-function blockKind(block: unknown): string {
-  const b = block as { type?: string; text?: unknown } | null
-  if (b === null || typeof b !== 'object') return typeof block
-  if (b.type === 'text') {
-    const text = typeof b.text === 'string' ? b.text : ''
-    if (text.startsWith('<system-reminder>')) return 'system-reminder'
-    return 'text'
-  }
-  return b.type ?? 'block'
-}
-
-function recordOf(key: string, parts: WirePrefixParts): PrefixRecord {
+function recordOf(key: string, parts: WirePrefixParts, sources?: readonly object[]): PrefixRecord {
   const referenced = referencedToolNames(parts.messages)
   const system = systemBlocksOf(parts.system).map(block => ({
-    digest: sha(j(block.value)),
+    digest: prefixHash(prefixJson(block.value)),
     text: block.text,
     sections: sectionsOf(block.text),
   }))
@@ -154,26 +114,15 @@ function recordOf(key: string, parts: WirePrefixParts): PrefixRecord {
     return {
       name,
       deferred,
-      description: sha(String(t.description ?? '')),
-      schema: sha(j(t.input_schema ?? null)),
-      definition: sha(j(t)),
+      description: prefixHash(String(t.description ?? '')),
+      schema: prefixHash(prefixJson(t.input_schema ?? null)),
+      definition: prefixHash(prefixJson(t)),
       bound: !deferred || referenced.has(name),
     }
   })
-  const messages = parts.messages.map(message => {
-    const m = withoutCacheControl(message) as { role?: unknown; content?: unknown }
-    const indexed = Array.isArray(m.content) ? m.content.map((block, index) => ({ block, index })) : null
-    const visible = indexed?.filter(({ block }) => !isThinkingBlock(block) && !isDeadThinkingPlaceholder(block))
-    const content = visible ? visible.map(({ block }) => block) : m.content
-    const blocks = visible
-      ? visible.map(({ block, index }) => ({ kind: blockKind(block), digest: sha(j(block)), index }))
-      : [{ kind: typeof content === 'string' ? 'text' : 'content', digest: sha(j(content)), index: 0 }]
-    const thinking = (indexed ?? []).filter(({ block }) => isThinkingBlock(block)).map(({ block, index }) => ({ digest: sha(j(block)), index }))
-    const fields = sha(j(Object.fromEntries(Object.entries(m).filter(([name]) => name !== 'content'))))
-    return { role: String(m.role ?? '?'), digest: sha(j({ ...m, content })), fields, blocks, thinking }
-  })
-  const whole = sha(j({ system: system.map(s => s.digest), tools: tools.map(t => t.definition), messages: messages.map(m => [m.digest, m.thinking]) }))
-  const fixedText = j({ system: parts.system, tools: parts.tools })
+  const messages = parts.messages.map((message, i) => prefixMessage(message, sources?.[i]))
+  const whole = prefixHash(prefixJson({ system: system.map(s => s.digest), tools: tools.map(t => t.definition), messages: messages.map(m => [m.digest, m.thinking]) }))
+  const fixedText = prefixJson({ system: parts.system, tools: parts.tools })
   const fixedWire = { digest: createHash('sha256').update(fixedText).digest('hex'), bytes: Buffer.byteLength(fixedText) }
   return { key, whole, fixedWire, system, tools, messages, wireMessageIds: [], dropped: new Set<string>() }
 }
@@ -476,10 +425,10 @@ export function judgeAndRecordPrefix(
   key: string,
   parts: WirePrefixParts,
   wireMessageIds: ReadonlyArray<string | null> = [],
-  opts?: { replaceRecord?: boolean },
+  opts?: { replaceRecord?: boolean; sources?: readonly object[] },
 ): PrefixVerdict {
   const replace = opts?.replaceRecord !== false
-  const current = recordOf(key, parts)
+  const current = recordOf(key, parts, opts?.sources)
   current.wireMessageIds = [...wireMessageIds]
   readSessionRecord(owner)
   const previous = records.get(owner)
@@ -498,7 +447,7 @@ export function judgeAndRecordPrefix(
     } else {
       mismatch = compareRecords(previous, current, lastThinkingIndex)
       if (mismatch !== null) {
-        logForDebugging(`preserved thinking: the prefix ledger names a rewrite of sent history before the request went out — ${mismatch.part} (${mismatch.path})${mismatch.before !== undefined ? `; before: ${j(mismatch.before)}; after: ${j(mismatch.after ?? '')}` : ''}`, { level: 'warn' })
+        logForDebugging(`preserved thinking: the prefix ledger names a rewrite of sent history before the request went out — ${mismatch.part} (${mismatch.path})${mismatch.before !== undefined ? `; before: ${prefixJson(mismatch.before)}; after: ${prefixJson(mismatch.after ?? '')}` : ''}`, { level: 'warn' })
       }
     }
   }
