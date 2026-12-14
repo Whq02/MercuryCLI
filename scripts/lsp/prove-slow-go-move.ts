@@ -8,6 +8,7 @@ import { skipProof } from '../lib/captureDriver.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { endProcessGroup, spawnInOwnGroup } from '../lib/processGroup.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
+import { goProofEnvironment } from '../lib/lspToolchain.ts'
 import { GoSnapshot } from '../../src/integrations/lsp/goSnapshot.ts'
 
 const root = resolve(import.meta.dir, '../..')
@@ -22,12 +23,17 @@ if (!existsSync(dist)) throw new Error(`Build the product first: ${dist}`)
 const gopls = Bun.which('gopls')
 const go = Bun.which('go')
 if (!gopls || !go) skipProof('prove-slow-go-move', 'gopls or Go is not installed')
-const goplsVersion = /v(\d+)\.(\d+)\.\d+\S*/.exec(spawnSync(gopls, ['version'], { encoding: 'utf8', windowsHide: true }).stdout ?? '')
-if (!goplsVersion) skipProof('prove-slow-go-move', 'gopls does not report a version')
-const declarations = Number(goplsVersion![1]) > 0 || Number(goplsVersion![2]) >= 25
-console.log(`[INFO] ${spawnSync(go, ['version'], { encoding: 'utf8', windowsHide: true }).stdout.trim()}; gopls ${goplsVersion![0]} at ${gopls}; ${declarations ? 'moves across packages' : 'before v0.25: moves to a new file in the same package only'}`)
-const node = Bun.which('node')!
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'go-move-proof-')))
+const caches = join(scratch, 'go-caches')
+const probeEnv = goProofEnvironment(scratch, caches, scratch)
+const goplsVersion = /v(\d+)\.(\d+)\.\d+\S*/.exec(spawnSync(gopls, ['version'], { cwd: scratch, env: probeEnv, encoding: 'utf8', windowsHide: true }).stdout ?? '')
+if (!goplsVersion) {
+  removeScratch(scratch)
+  skipProof('prove-slow-go-move', 'gopls does not report a version')
+}
+const declarations = Number(goplsVersion![1]) > 0 || Number(goplsVersion![2]) >= 25
+console.log(`[INFO] ${spawnSync(go, ['version'], { cwd: scratch, env: probeEnv, encoding: 'utf8', windowsHide: true }).stdout.trim()}; gopls ${goplsVersion![0]} at ${gopls}; ${declarations ? 'moves across packages' : 'before v0.25: moves to a new file in the same package only'}`)
+const node = Bun.which('node')!
 const model = 'qwen3.5:9b'
 const host = process.platform === 'win32' ? 'windows' : process.platform
 const other = host === 'linux' ? 'windows' : 'linux'
@@ -83,7 +89,7 @@ const moveSteps = (file: string, needle: string, targetPath: string): Step[] => 
 }
 const extraction = (file: string): Step => ({ call: () => ({ name: 'LspCodeAction', input: { ...at(file, 'func Whisper', 5), kind: 'refactor.extract.toNewFile', apply: true } }) })
 const goRun = (cwd: string, args: string[]): { ok: boolean; output: string } => {
-  const run = spawnSync(go, args, { cwd, env: { ...process.env, GOWORK: 'auto' }, encoding: 'utf8', windowsHide: true, timeout: 300_000 })
+  const run = spawnSync(go, args, { cwd, env: probeEnv, encoding: 'utf8', windowsHide: true, timeout: 300_000 })
   return { ok: run.status === 0, output: `${run.stdout ?? ''}${run.stderr ?? ''}`.trim() }
 }
 
@@ -134,9 +140,7 @@ async function session(label: string, cwd: string, script: Step[], extra: Record
   trees = []
   watched = cwd
   const env: NodeJS.ProcessEnv = {
-    PATH: process.env.PATH, SYSTEMROOT: process.env.SYSTEMROOT, HOME: home, USERPROFILE: home,
-    APPDATA: join(home, 'AppData', 'Roaming'), LOCALAPPDATA: join(home, 'AppData', 'Local'), TEMP: temp, TMP: temp, TMPDIR: temp,
-    ...Object.fromEntries(['GOCACHE', 'GOMODCACHE', 'GOPATH', 'GOTOOLCHAIN', 'GOFLAGS'].flatMap(name => process.env[name] ? [[name, process.env[name]]] : [])),
+    ...goProofEnvironment(home, caches, temp),
     TERM: 'dumb', NO_COLOR: '1', MERCURY_CONFIG_DIR: home, MERCURY_CREDENTIAL_STORE: 'file', MERCURY_DAEMON_DIR: join(home, 'daemon'),
     MERCURY_LOCAL_PROBE_TARGETS: `vllm=${base}`, MERCURY_BOOT_PREFLIGHT: '0', ...extra,
   }

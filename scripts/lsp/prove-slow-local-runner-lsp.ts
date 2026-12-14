@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { noteProofSkip } from '../lib/captureDriver.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
-import { lspToolchain } from '../lib/lspToolchain.ts'
+import { goProofEnvironment, lspToolchain } from '../lib/lspToolchain.ts'
 import { endProcessGroup, spawnInOwnGroup } from '../lib/processGroup.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { selectPythonInterpreterAsync } from '../../src/integrations/ide/pythonProject.ts'
@@ -167,8 +167,7 @@ try {
       )
     } else if (mode === 'on') noteProofSkip('prove-slow-local-runner-lsp', 'clangd is not installed')
     const env: NodeJS.ProcessEnv = {
-      HOME: home, USERPROFILE: home, ...toolchain.env,
-      TMPDIR: go ? cacheRoot : tmpdir(), TEMP: tmpdir(), TMP: tmpdir(), SYSTEMROOT: process.env.SYSTEMROOT,
+      ...goProofEnvironment(home, join(scratch, 'go-caches'), go ? cacheRoot : tmpdir()), ...toolchain.env,
       TERM: 'dumb', NO_COLOR: '1', MERCURY_CONFIG_DIR: home, MERCURY_CREDENTIAL_STORE: 'file',
       MERCURY_DAEMON_DIR: join(home, 'daemon'), MERCURY_LOCAL_PROBE_TARGETS: `vllm=${base}`,
       MERCURY_BOOT_PREFLIGHT: '0', ...(mode === 'off' ? { MERCURY_LSP: '0' } : {}),
