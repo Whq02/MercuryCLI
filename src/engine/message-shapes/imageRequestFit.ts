@@ -6,26 +6,42 @@ export const IMAGE_ELIDED_TEXT = 'image elided from this request; Read it again 
 
 type ImageSlot = { parts: unknown[]; index: number; image: Record<string, unknown>; marker: Record<string, unknown> }
 
-export function fitWireImages<T>(request: T, limits: Pick<ImageLimits, 'maxImagesPerRequest' | 'maxRequestBytes'>): { request: T; images: number; bytes: number; removed: number } {
+export function fitWireImages<T>(request: T, limits: Pick<ImageLimits, 'maxImagesPerRequest' | 'maxRequestBytes'>): { request: T; removed: number } {
   const slots: ImageSlot[] = []
   const walk = (value: unknown, key = ''): unknown => {
     if (Array.isArray(value)) {
-      const parts: unknown[] = []
-      for (const item of value) {
+      let parts: unknown[] | undefined
+      for (let index = 0; index < value.length; index++) {
+        const item = value[index]
         const block = item !== null && typeof item === 'object' ? item as Record<string, unknown> : undefined
         const image = block && (block.type === 'image' || block.type === 'input_image' || block.type === 'image_url' || (block.inlineData as { mimeType?: string } | undefined)?.mimeType?.startsWith('image/'))
         if (image && ['content', 'output', 'parts'].includes(key)) {
-          slots.push({ parts, index: parts.length, image: block, marker: key === 'parts' ? { text: IMAGE_ELIDED_TEXT } : { type: block.type === 'input_image' ? 'input_text' : 'text', text: IMAGE_ELIDED_TEXT } })
-          parts.push(block)
-        } else parts.push(walk(item, key))
+          parts ??= value.slice()
+          slots.push({ parts, index, image: block, marker: key === 'parts' ? { text: IMAGE_ELIDED_TEXT } : { type: block.type === 'input_image' ? 'input_text' : 'text', text: IMAGE_ELIDED_TEXT } })
+        } else {
+          const child = walk(item, key)
+          if (child !== item) {
+            parts ??= value.slice()
+            parts[index] = child
+          }
+        }
       }
-      return parts
+      return parts ?? value
     }
     if (value === null || typeof value !== 'object') return value
     const row = value as Record<string, unknown>
-    return Object.fromEntries(Object.entries(row).map(([name, child]) => [name, ['messages', 'input', 'contents', 'content', 'output', 'parts', 'request', 'functionResponse'].includes(name) ? walk(child, name) : child]))
+    let copy: Record<string, unknown> | undefined
+    for (const name of Object.keys(row)) {
+      if (!['messages', 'input', 'contents', 'content', 'output', 'parts', 'request', 'functionResponse'].includes(name)) continue
+      const child = walk(row[name], name)
+      if (child === row[name]) continue
+      copy ??= { ...row }
+      copy[name] = child
+    }
+    return copy ?? row
   }
   const projected = walk(request) as T
+  if (slots.length === 0) return { request, removed: 0 }
   const before = Buffer.byteLength(JSON.stringify(request))
   let bytes = before
   let removed = 0
@@ -37,8 +53,8 @@ export function fitWireImages<T>(request: T, limits: Pick<ImageLimits, 'maxImage
   }
   const result = removed === 0 ? request : projected
   bytes = removed === 0 ? before : Buffer.byteLength(JSON.stringify(result))
-  if (slots.length > 0) logForDebugging(`request images: ${slots.length} before, ${slots.length - removed} sent; body bytes: ${before} before, ${bytes} sent; ${removed} images elided`)
-  return { request: result, images: slots.length - removed, bytes, removed }
+  logForDebugging(`request images: ${slots.length} before, ${slots.length - removed} sent; body bytes: ${before} before, ${bytes} sent; ${removed} images elided`)
+  return { request: result, removed }
 }
 
 export function fitToolResultImages<M extends Message>(messages: M[], fits: (rows: M[]) => boolean): { messages: M[]; removed: number } {
