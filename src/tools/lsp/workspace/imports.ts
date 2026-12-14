@@ -116,15 +116,17 @@ function leaves(value: unknown): string[] {
   return value && typeof value === 'object' ? Object.values(value).flatMap(leaves) : []
 }
 
-function entryTargets(data: Record<string, unknown>, subpath: string): string[] {
-  const exported = data.exports
-  const conditions = !exported || typeof exported !== 'object' || Array.isArray(exported) || Object.keys(exported).some(key => !key.startsWith('.'))
-  const map: Record<string, unknown> = exported === undefined ? {} : conditions ? { '.': exported } : { ...exported }
-  const key = subpath ? `./${subpath}` : '.'
-  const targets = Object.entries(map).flatMap(([pattern, value]) => {
+function mapped(map: unknown, key: string): string[] {
+  return Object.entries(map && typeof map === 'object' ? map : {}).flatMap(([pattern, value]) => {
     const middle = starred(pattern, key)
     return middle === undefined ? [] : leaves(value).map(target => target.replaceAll('*', middle))
   })
+}
+
+function entryTargets(data: Record<string, unknown>, subpath: string): string[] {
+  const exported = data.exports
+  const conditions = !exported || typeof exported !== 'object' || Array.isArray(exported) || Object.keys(exported).some(key => !key.startsWith('.'))
+  const targets = mapped(conditions ? { '.': exported } : exported, subpath ? `./${subpath}` : '.')
   if (subpath) return [...targets, subpath]
   return [...targets, ...['source', 'module', 'main', 'types', 'typings'].flatMap(field => typeof data[field] === 'string' ? [data[field]] : []), 'index']
 }
@@ -156,6 +158,7 @@ export function importResolver(graph: Graph, scope: ReadScope): Resolve {
     }
   }
   const manifests = new Map<Unit, Promise<Record<string, unknown>>>()
+  const manifest = (unit: Unit): Promise<Record<string, unknown>> => memo(manifests, unit, () => read(join(unit.dir, 'package.json')))
   type Aliases = { base?: string; rows: Array<{ pattern: string; targets: string[] }> }
   const configs = new Map<string, Promise<Aliases>>()
   const aliases = (file: string, depth: number): Promise<Aliases> => memo(configs, file, async () => {
@@ -221,21 +224,32 @@ export function importResolver(graph: Graph, scope: ReadScope): Resolve {
     }
     return []
   }
+  const named = async (name: string): Promise<Resolved> => {
+    const [, owner = '', subpath = ''] = /^((?:@[^/]+\/)?[^/]+)(?:\/(.*))?$/.exec(name) ?? []
+    const units = packages.get(owner) ?? []
+    const files = await Promise.all(units.map(async unit => entryTargets(await manifest(unit), subpath).flatMap(target => place(unit, target) ?? [])))
+    return units.length ? { files: [...new Set(files.flat())], unit: units[0] } : { files: [] }
+  }
+  const internal = async (from: string, name: string): Promise<Resolved> => {
+    const home = graph.units.find(unit => unit.kind === 'node' && known.has(join(unit.dir, 'package.json')) && inside(unit.dir, from))
+    if (!home) return { files: [] }
+    const targets = mapped((await manifest(home)).imports, name)
+    const outside = await Promise.all(targets.filter(target => !target.startsWith('.')).map(target => named(target)))
+    const unit = outside.find(row => row.unit)?.unit
+    return { files: [...new Set([...targets.flatMap(target => target.startsWith('.') ? place(home, target) ?? [] : []), ...outside.flatMap(row => row.files)])], ...(unit ? { unit } : {}) }
+  }
   const answers = new Map<string, Promise<Resolved>>()
   return (from, specifier) => memo(answers, `${dirname(from)}\n${specifier}`, async () => {
     if (family(from) === 'python') return { files: python(from, specifier) }
+    if (specifier.startsWith('#')) return internal(from, specifier)
     const name = specifier.replace(/[?#].*$/, '')
     if (name.startsWith('.')) {
       const file = script(resolve(dirname(from), name))
       return { files: file ? [file] : [] }
     }
-    if (/^(?:[/#]|[a-z]+:)/.test(name)) return { files: [] }
-    const mapped = await aliased(from, name)
-    if (mapped.length) return { files: mapped }
-    const [, owner = '', subpath = ''] = /^((?:@[^/]+\/)?[^/]+)(?:\/(.*))?$/.exec(name) ?? []
-    const units = packages.get(owner) ?? []
-    const files = await Promise.all(units.map(async unit => entryTargets(await memo(manifests, unit, () => read(join(unit.dir, 'package.json'))), subpath).flatMap(target => place(unit, target) ?? [])))
-    return units.length ? { files: [...new Set(files.flat())], unit: units[0] } : { files: [] }
+    if (/^(?:\/|[a-z]+:)/.test(name)) return { files: [] }
+    const files = await aliased(from, name)
+    return files.length ? { files } : named(name)
   })
 }
 

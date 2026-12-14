@@ -79,6 +79,18 @@ const python = {
   'libs/app/tests/test_app.py': 'def test_app():\n    from pricing.invoice import price\n    assert price() == 1\n',
 }
 
+const office = {
+  'office/package.json': JSON.stringify({ name: 'office', type: 'module', scripts: { test: 'node --test' }, dependencies: { '@acme/lib': 'workspace:*' }, imports: { '#prices': './lib/tickets.mjs', '#parts/*': { import: './dist/parts/*.js', types: './dist/parts/*.d.ts' }, '#shared': '@acme/lib' } }),
+  'office/lib/tickets.mjs': 'export const formatAmount = value => String(value)\n',
+  'office/src/parts/seat.ts': 'export const seat = 1\n',
+  'office/concerts/tsconfig.json': JSON.stringify({ compilerOptions: { allowJs: true } }),
+  'office/concerts/statement.mjs': "import { formatAmount } from '#prices'\nexport const statement = () => formatAmount(1)\n",
+  'office/test/statement.test.mjs': "import { statement } from '../concerts/statement.mjs'\nstatement()\n",
+  'office/test/seat.test.ts': "import { seat } from '#parts/seat'\nexport const seen = seat\n",
+  'office/test/money.test.mjs': "import { money } from '#shared'\nmoney(1)\n",
+  'office/test/other.test.mjs': "import '#missing'\n",
+}
+
 async function chains(): Promise<void> {
   const root = world('shop', shop)
   const price = await suggested(root, ['packages/lib/src/price.ts'])
@@ -98,6 +110,11 @@ async function chains(): Promise<void> {
   check('a file reached only by type-only imports has no suggested test', kinds.rows.length === 0, kinds.rows)
   const opaque = await suggested(root, ['packages/opaque/lib.ts'])
   check('a package whose entry cannot be mapped to a source file selects by package the test that imports it by name, and no other test beside it', JSON.stringify(opaque.rows) === JSON.stringify(['package < packages/user/user.test.ts < opaque']), opaque.rows)
+  const desk = world('desk', { ...shop, ...office })
+  const tickets = await suggested(desk, ['office/lib/tickets.mjs'])
+  const seat = await suggested(desk, ['office/src/parts/seat.ts'])
+  const money = await suggested(desk, ['packages/lib/src/money.ts'])
+  check('a # import is followed through the imports of the nearest package.json: an exact name, a pattern mapped from dist back to src, and another package', JSON.stringify(tickets.rows) === JSON.stringify(['imports < office/test/statement.test.mjs < office/concerts/statement.mjs']) && JSON.stringify(seat.rows) === JSON.stringify(['imports < office/test/seat.test.ts']) && money.rows.includes('imports < office/test/money.test.mjs < packages/lib/src/index.ts'), { tickets: tickets.rows, seat: seat.rows, money: money.rows })
   const libs = world('python', python)
   const total = await suggested(libs, ['libs/core/src/pricing/total.py'])
   const reached = [
@@ -232,18 +249,20 @@ async function owned(): Promise<void> {
 }
 
 async function built(): Promise<void> {
-  const root = world('built', { ...shop, ...python })
+  const root = world('built', { ...shop, ...python, ...office })
   const impact = (...paths: string[]): ToolCall => ({ name: 'LspRead', input: { operation: 'impact', paths: paths.map(path => join(root, path)) } })
-  const [, [price], [opaque], [total]] = await toolVerdicts([
+  const [, [price], [opaque], [total], [tickets]] = await toolVerdicts([
     { calls: [{ name: 'ToolSearch', input: { query: 'select:LspRead' } }] },
     { calls: [impact('packages/lib/src/price.ts')] },
     { calls: [impact('packages/opaque/lib.ts')] },
     { calls: [impact('libs/core/src/pricing/total.py')] },
+    { calls: [impact('office/lib/tickets.mjs')] },
   ], { cwd: root, argv: ['--sovereign', '--block-tools', 'Bash'], env: { MERCURY_LSP_PYTHON: '0', MERCURY_LSP_RUFF: '0' } })
   const said = price?.said ?? ''
   check('the built CLI lists the indirect and cross-package tests for a changed file and leaves the same-name test out', ['packages/lib/src/money.test.ts', 'packages/shop/e2e/checkout.test.ts', 'packages/shop/src/cart.test.ts', 'packages/shop/src/alias.test.ts', 'packages/shop/src/subpath.test.ts'].every(path => said.includes(path)) && !said.includes('packages/shop/src/price.test.ts') && !said.includes('kinds.test.ts') && said.includes('vitest related --run ./packages/lib/src/price.ts'), said)
   check('the built CLI says how each test was reached, names the files between, and calls its commands suggestions', said.includes('Tests that import the change: ') && said.includes('packages/shop/e2e/checkout.test.ts (through packages/shop/src/cart.ts, packages/lib/src/index.ts, packages/lib/src/money.ts)') && said.includes('Suggested commands (not run;') && !said.includes('Candidate tests'), said)
   check('the built CLI lists the test that imports a package it could not read into, and not the test beside it', !!opaque && opaque.said.includes('packages/user/user.test.ts') && !opaque.said.includes('packages/user/other.test.ts'), opaque?.said)
+  check('the built CLI suggests the test behind a # import with the declared node --test run', !!tickets && tickets.said.includes('office/test/statement.test.mjs') && tickets.said.includes('node --test ./test/statement.test.mjs') && !tickets.said.includes('other.test.mjs'), tickets?.said)
   check('the built CLI suggests the Python tests behind a relative and a cross-package import, each from its own package', !!total && total.said.includes('libs/app/tests/test_app.py') && total.said.includes('python -m pytest ./tests/test_invoice.py ./tests/test_total.py') && total.said.includes('python -m pytest ./tests/test_app.py') && !total.said.includes('test_text.py') && !total.said.includes('test_typing.py') && !total.said.includes('test_total_name.py'), total?.said)
 }
 
