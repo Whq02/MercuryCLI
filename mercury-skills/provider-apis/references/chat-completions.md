@@ -4,7 +4,7 @@ Open only the target family map (paths relative to `src/models/roads/` unless pr
 
 - [Native providers](chat-native.md): Moonshot/Kimi, DeepSeek, xAI, Meta, Z.AI, Gemini, Mistral, Qwen, MiniMax, Cohere.
 - [Hosted providers](chat-hosted.md): OpenRouter, Hugging Face, Nous, OpenCode Zen, Together, Groq, Cerebras, Fireworks, Melious, OrcaRouter, Bedrock, Devin.
-- [Local and rented engines](chat-local.md): custom compat endpoints, Mercury's engine, Ollama, LM Studio, vLLM, SGLang, llama.cpp, host billing.
+- [Local and rented engines](chat-local.md): custom compat endpoints, built-in key hosts and sign-ins, Mercury's engine, Ollama, LM Studio, vLLM, SGLang, llama.cpp, host billing.
 
 ## Shared runtime (code map 2026-12-13)
 

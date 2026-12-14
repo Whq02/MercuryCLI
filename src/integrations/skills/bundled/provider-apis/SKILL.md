@@ -15,7 +15,7 @@ Sign-in and account choice belong to `/logins` and `/accounts`. Start from the s
 - `references/chat-completions.md` — shared OpenAI-compatible chat transport, tool-fragment assembly or SSE settlement.
 - `references/chat-native.md` — Moonshot/Kimi, DeepSeek, xAI chat, Meta, Z.AI, Gemini, Mistral, Qwen, MiniMax or Cohere.
 - `references/chat-hosted.md` — OpenRouter chat, Hugging Face, Nous, OpenCode Zen, Together, Groq, Cerebras, Fireworks, Melious, OrcaRouter, Bedrock or Devin.
-- `references/chat-local.md` — custom compat endpoints, Mercury's engine, vLLM, SGLang, llama.cpp, Ollama, LM Studio or rental billing.
+- `references/chat-local.md` — custom compat endpoints, built-in key hosts and sign-ins, Mercury's engine, vLLM, SGLang, llama.cpp, Ollama, LM Studio or rental billing.
 - `references/compute-hosts.md` — what Vast.ai, Modal and an owned Linux machine are for `mercury cloud`, and what each bills and enforces.
 - `references/proof-road.md` — loopback fixture isolation and the fixture map.
 - `references/live-sources.md` — vendor API URLs, reading limits and the Anthropic client-contract clock.

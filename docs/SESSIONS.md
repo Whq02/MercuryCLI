@@ -787,8 +787,8 @@ the same model and in the same permission mode, blank and listed on the board im
 there is nothing to clear, and `/clear` on a session mid-turn is refused with
 the action that unblocks it (`Esc` to interrupt, then `/clear`). To leave a
 note for the new chat, use [`/handoff`](MNEME.md#the-journal) instead. It
-starts the new chat only if Mercury kept the note. Leaving Mercury does not
-ask the model for one.
+parks the current session and opens the new chat in the same window only
+if Mercury kept the note. Leaving Mercury does not ask the model for one.
 
 When leaving Mercury (`/exit` or `ctrl+c`/`ctrl+d`) after a session in which
 a tool call failed or a turn ended on an error, once per session the exit

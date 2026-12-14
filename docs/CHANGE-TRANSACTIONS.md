@@ -286,6 +286,12 @@ lists outstanding failures first. A failed check needs a passing run of the
 same command or one that covers it. Running fewer tests, skipping them or
 matching none does not clear the failure.
 
+The latest result and the overall status can differ. For example, if the
+checkout tests fail and the cart tests then pass, the status is `partial`.
+It names the passing check and the unresolved checkout failure, even after
+you resume. A passing check gives a receipt for that check, not for the
+whole project. `selected tests only` means the test run covered a selection.
+
 `finish` with `verdict: "completed"` checks the contributors' work together.
 The latest check must have passed on the current files after the last
 change. In a project with no test or build setup, reading every changed

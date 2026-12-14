@@ -226,8 +226,9 @@ fact or file change can affect the next session's page.
 Leaving a session writes no note and makes no model call. Type `/handoff` when
 you want to hand the work on: Mercury asks the model for one note, keeps it with
 the session (verbatim up to 8,000 characters, in the session lineage ledger, see
-[On disk](#on-disk); never in your repository), ends the session and starts a
-fresh one, as `/clear` does. The fresh session opens with `Started from the note
+[On disk](#on-disk); never in your repository). In a chat window, Mercury parks
+the session and opens a fresh one in the same folder, as `/clear` does. You can
+return to the parked session from the board. The new chat opens with `Started from the note
 the last session left, written 18:50 (1,649 characters).` and its model is given
 the note. If no note comes, nothing changes and one line says why: `No note was
 kept: stopped before it was written.` after Esc, `No note was kept: nothing has

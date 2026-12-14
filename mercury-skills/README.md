@@ -18,8 +18,8 @@ The reference pages of `provider-apis` cover:
 - the Responses roads of OpenAI, OpenRouter, xAI, OpenCode Zen and compatible endpoints;
 - the shared chat-completions transport;
 - the native chat roads of Moonshot/Kimi, DeepSeek, xAI, Meta, Z.AI, Gemini, Mistral, Qwen, MiniMax and Cohere;
-- the hosted chat roads of OpenRouter, Hugging Face, Nous, OpenCode Zen, Together, Groq, Cerebras, Fireworks, Melious and OrcaRouter;
-- local engines and custom endpoints: Mercury's engine, vLLM, SGLang, llama.cpp, Ollama, LM Studio and rented GPU hosts;
+- the hosted chat roads of OpenRouter, Hugging Face, Nous, OpenCode Zen, Together, Groq, Cerebras, Fireworks, Melious, OrcaRouter, Amazon Bedrock and Devin;
+- custom endpoints, built-in key hosts and sign-ins, and local engines: Mercury's engine, vLLM, SGLang, llama.cpp, Ollama, LM Studio and rented GPU hosts;
 - compute hosts for cloud runners: Vast.ai, Modal and computers you own;
 - model ids, vendor source URLs, and loopback proof fixtures.
 
@@ -35,4 +35,4 @@ A full run also removes the generated modules of a skill whose folder is gone; m
 
 The other bundled skills, including `loop`, `schedule`, `keybindings-help` and `mercury-docs`, are written directly in `src/integrations/skills/bundled/`. The build packs `README.md` and the tracked `docs/*.md` pages for `mercury-docs`. Edit the pages and rebuild; the skill generator does not copy them.
 
-When a skill with references runs, Mercury writes its references to a folder under its temporary directory (`bundled-skills/<version>-<nonce>`) and names that folder as the skill's base directory.
+When a skill with references runs, Mercury writes them under its temporary directory to `bundled-skills/<version>-<nonce>/<skill>` and names that folder as the skill's base directory. After a build, `bun scripts/prompt/prove-shipped-skills.ts` checks what `provider-apis` and `mercury-docs` ship.

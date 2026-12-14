@@ -79,10 +79,24 @@ export function mercuryDocsMap(pages: Readonly<Record<string, string>> = mercury
     .join('\n')
 }
 
-const GUIDANCE = `Answer the question from Mercury's own documentation under the base directory above: README.md (install, what is inside, the slash-command table, reporting a problem, licence) and docs/*.md. Pick one page from the map below (or Grep across the folder first), Grep that page for the term, then read it with the Read tool via offset and limit for only the lines the match points at — never read a whole page. State the exact command, setting, flag, skill, tool or screen, with a short example when needed, and name the page path. ${MERCURY_DOCS_SITE} (map: ${MERCURY_DOCS_MAP_URL}) holds the same docs; fetch there only if local pages leave it open, and fetch no other site. If uncovered, say so and name the nearest page instead of guessing.`
+function sectionsOf(page: string): string[] {
+  const sections: string[] = []
+  let fenced = false
+  for (const line of page.split('\n')) {
+    if (line.trimStart().startsWith('```')) fenced = !fenced
+    else if (!fenced && line.startsWith('## ')) sections.push(line.slice(3).trim())
+  }
+  return sections
+}
+
+function guidance(pages: Readonly<Record<string, string>>): string {
+  const sections = sectionsOf(pages['README.md'] ?? '')
+  return `Answer the question from Mercury's own documentation under the base directory above: README.md${sections.length > 0 ? ` (${sections.join(', ')})` : ''} and docs/*.md. Pick one page from the map below (or Grep across the folder first), Grep that page for the term, then read it with the Read tool via offset and limit for only the lines the match points at — never read a whole page. State the exact command, setting, flag, skill, tool or screen, with a short example when needed, and name the page path. ${MERCURY_DOCS_SITE} (map: ${MERCURY_DOCS_MAP_URL}) holds the same docs; fetch there only if local pages leave it open, and fetch no other site. If uncovered, say so and name the nearest page instead of guessing.`
+}
 
 export function mercuryDocsPrompt(question: string): string {
-  const parts = [GUIDANCE, `## The pages\n${mercuryDocsMap()}`]
+  const pages = mercuryDocPages()
+  const parts = [guidance(pages), `## The pages\n${mercuryDocsMap(pages)}`]
   if (question.trim()) parts.push(`## The question\n${question.trim()}`)
   return parts.join('\n\n')
 }

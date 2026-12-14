@@ -11,6 +11,7 @@ import { getMercuryHome } from '../../platform/environment/envUtils.js'
 import { firstProfileHome } from '../../platform/profiles/profiles.js'
 import { getPathsForPermissionCheck, withEachPathResolvedOnce } from '../../platform/files/fsOperations.js'
 import { getMercuryTempDir } from '../../platform/files/mercuryTempDir.js'
+import { MERCURY_VERSION } from '../../platform/product/product.js'
 import {
   expandPath,
   getDirectoryForPath,
@@ -274,9 +275,8 @@ let bundledSkillsRootCache: string | null = null
 
 export function getBundledSkillsRoot(): string {
   if (bundledSkillsRootCache) return bundledSkillsRootCache
-  const version = (globalThis as { MACRO?: { VERSION?: string } }).MACRO?.VERSION ?? '0.0.0'
   const nonce = randomBytes(16).toString('hex')
-  bundledSkillsRootCache = joinWithSep(joinWithSep(getMercuryTempDir(), `bundled-skills`), `${version}-${nonce}`)
+  bundledSkillsRootCache = joinWithSep(joinWithSep(getMercuryTempDir(), `bundled-skills`), `${MERCURY_VERSION}-${nonce}`)
   return bundledSkillsRootCache
 }
 
