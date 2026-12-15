@@ -29,7 +29,7 @@ export function mercuryHomeIn(env: Readonly<Record<string, string | undefined>>)
 }
 
 export function canonicalHomeSpelling(raw: string): string {
-  const platform: string = process.platform
+  const platform = process.platform
   return canonicalHomePathSpelling(raw, platform)
 }
 

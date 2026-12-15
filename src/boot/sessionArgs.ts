@@ -93,12 +93,12 @@ export function answersInRows(invocation: ReturnType<typeof inspectSessionArgs>)
 }
 
 export function isSessionRunArgv(): boolean {
-  const argv: readonly string[] = process.argv
+  const argv = process.argv
   return inspectSessionArgs(argv.slice(2)).runner
 }
 
 export function isInstallDryRunArgv(): boolean {
-  const argv: readonly string[] = process.argv
+  const argv = process.argv
   const args = argv.slice(2)
   return inspectSessionArgs(args).command === 'install' && readSessionOption(args, '--dry-run').present
 }

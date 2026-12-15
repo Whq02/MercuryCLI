@@ -56,7 +56,7 @@ export function isConsoleLent(): boolean {
 }
 
 function consoleLentOrJustReturned(): boolean {
-  const now: number = Date.now()
+  const now = Date.now()
   return consoleLentDepth > 0 || (consoleReturnedAt > 0 && now - consoleReturnedAt < CONSOLE_HANDBACK_GRACE_MS)
 }
 

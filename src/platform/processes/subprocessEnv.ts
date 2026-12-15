@@ -201,7 +201,7 @@ export function loginExportsCarried(exported: NodeJS.ProcessEnv): NodeJS.Process
 }
 
 export function pathWithLoginEntries(own: string, carried: NodeJS.ProcessEnv | undefined): string {
-  const platform: string = process.platform
+  const platform = process.platform
   return mergeLoginPath(own, carried, platform)
 }
 
@@ -210,7 +210,7 @@ export function withLoginExports(
   carried: NodeJS.ProcessEnv | undefined,
   scrubbed: readonly string[],
 ): NodeJS.ProcessEnv {
-  const platform: string = process.platform
+  const platform = process.platform
   if (carried === undefined) return env
   const held = new Set([...Object.keys(env), ...scrubbed, 'OLDPWD', 'CDPATH'].map(key => toolShellEnvKey(key, platform)))
   const gained: NodeJS.ProcessEnv = {}

@@ -11,7 +11,7 @@ type DirectOrCmdSpec = {
 type HostShellHint = 'powershell' | 'cmd' | 'posix-sh' | 'unknown'
 
 export function commandShellOption(): true | '/bin/sh' {
-  const platform: NodeJS.Platform = process.platform
+  const platform = process.platform
   return platform === 'win32' ? true : '/bin/sh'
 }
 
@@ -19,7 +19,7 @@ export function shellCommandSpec(
   argv: readonly string[],
   comSpec?: string,
 ): DirectOrCmdSpec {
-  const platform: NodeJS.Platform = process.platform
+  const platform = process.platform
   if (platform === 'win32') {
     return {
       file: comSpec ?? 'cmd.exe',
@@ -36,7 +36,7 @@ export function shellBinarySpec(
   args: readonly string[],
   comSpec?: string,
 ): DirectOrCmdSpec {
-  const platform: NodeJS.Platform = process.platform
+  const platform = process.platform
   if (platform === 'win32') {
     const tail = args.length > 0 ? ` ${args.join(' ')}` : ''
     return {
@@ -92,7 +92,7 @@ function hasPowerShellStartModulePath(env: NodeJS.ProcessEnv): boolean {
 export function hostShellHint(
   env: NodeJS.ProcessEnv,
 ): HostShellHint {
-  const platform: NodeJS.Platform = process.platform
+  const platform = process.platform
   if (platform === 'win32') {
     if (hasPowerShellStartModulePath(env)) return 'powershell'
     if (typeof winEnvValue(env, 'ComSpec') === 'string') return 'cmd'
@@ -110,7 +110,7 @@ export function isBatchShim(file: string, platform: string = process.platform): 
 }
 
 export function shimShellOption(): { shell: true } | Record<string, never> {
-  const platform: NodeJS.Platform = process.platform
+  const platform = process.platform
   return platform === 'win32' ? { shell: true } : {}
 }
 
@@ -119,12 +119,12 @@ export function commandShellArgv(command: string, platform: NodeJS.Platform = pr
 }
 
 export function executableNeedsVerbatimArgs(file: string): boolean {
-  const platform: NodeJS.Platform = process.platform
+  const platform = process.platform
   return platform === 'win32' && CMD_EXECUTABLE.test(file)
 }
 
 export function hostScriptDialect(): 'powershell' | 'posix-sh' {
-  const platform: NodeJS.Platform = process.platform
+  const platform = process.platform
   return platform === 'win32' ? 'powershell' : 'posix-sh'
 }
 
@@ -205,7 +205,7 @@ export function editorInvocationOf(
   editorCommand: string,
   resolved: { executable: string; args: string[] },
 ): { executablePath: string; args: string[] } {
-  const platform: NodeJS.Platform = process.platform
+  const platform = process.platform
   if (platform === 'win32' && editorCommand === editor) {
     return { executablePath: resolved.executable, args: resolved.args }
   }
@@ -285,7 +285,7 @@ export function guiEditorSpawnSpec(
   targetArgs: readonly string[],
   editorExistsOnDisk?: boolean,
 ): ExternalEditorSpawnSpec {
-  const platform: NodeJS.Platform = process.platform
+  const platform = process.platform
   if (platform === 'win32') {
     const exists = editorExistsOnDisk ?? (editor.includes(' ') && existsSync(editor))
     const command =
@@ -304,7 +304,7 @@ export function terminalEditorSpawnSpec(
   lineArgs: readonly string[],
   filePath: string,
 ): ExternalEditorSpawnSpec {
-  const platform: NodeJS.Platform = process.platform
+  const platform = process.platform
   if (platform === 'win32') {
     return { shell: true, command: [editor, ...lineArgs, quoteForWindowsShell(filePath)].join(' ') }
   }
@@ -403,12 +403,12 @@ export function commandByteBudget(
   windowsLimit: number,
   posixLimit: number,
 ): number {
-  const platform: NodeJS.Platform = process.platform
+  const platform = process.platform
   return platform === 'win32' ? windowsLimit : posixLimit
 }
 
 export function decodeShellScriptBytes(bytes: Buffer): string {
-  const platform: NodeJS.Platform = process.platform
+  const platform = process.platform
   if (platform !== 'win32') return bytes.toString('utf8').trim()
   const text =
     bytes[0] === 0xff && bytes[1] === 0xfe

@@ -5,7 +5,7 @@ const POSIX_BACKSLASHED = /[\\"]/g
 const POSIX_SPLICED = /[$`!]/g
 
 export function platformDisplayName(): string {
-  const platform: string = process.platform
+  const platform = process.platform
   if (platform === 'darwin') return 'macOS'
   if (platform === 'win32') return 'Windows'
   if (platform === 'linux') return 'Linux'
@@ -13,29 +13,29 @@ export function platformDisplayName(): string {
 }
 
 export function platformKernelLine(): string {
-  const platform: NodeJS.Platform = process.platform
+  const platform = process.platform
   return platform === 'win32' ? `${osVersion()} ${release()}` : `${osType()} ${release()}`
 }
 
 export function systemBashLabel(): string {
-  const platform: NodeJS.Platform = process.platform
+  const platform = process.platform
   return platform === 'win32' ? 'an installed bash' : "the system's bash"
 }
 
 export function clearEnvVarCommandWords(varName: string): string {
-  const platform: NodeJS.Platform = process.platform
+  const platform = process.platform
   return platform === 'win32'
     ? `clear ${varName} (PowerShell: Remove-Item Env:\\${varName} · cmd: set ${varName}=)`
     : `unset ${varName}`
 }
 
 export function portListenerLookupCommand(port: number): string {
-  const platform: NodeJS.Platform = process.platform
+  const platform = process.platform
   return platform === 'win32' ? `netstat -ano | findstr :${port}` : `lsof -ti:${port} -sTCP:LISTEN`
 }
 
 export function editorNotConfiguredWords(filePath: string): string {
-  const platform: NodeJS.Platform = process.platform
+  const platform = process.platform
   return platform === 'win32'
     ? `written to ${filePath} — set EDITOR (or VISUAL) to open it`
     : `written to ${filePath} — set $EDITOR to open it`
@@ -80,7 +80,7 @@ export function mercuryInstallUpdateCommand(invokedPath: string, platform: strin
 }
 
 export function supportedTerminalHintSuffix(): string {
-  const platform: NodeJS.Platform = process.platform
+  const platform = process.platform
   return platform === 'win32' ? ' (the stable Windows Terminal or your editor’s integrated terminal; PowerShell 7 preferred)' : ''
 }
 
@@ -97,14 +97,14 @@ export function desktopGrantWordsForPlatform(platform: string = process.platform
 }
 
 export function brushPackRemedyWords(): string {
-  const platform: NodeJS.Platform = process.platform
+  const platform = process.platform
   return platform === 'win32'
     ? 'Build the pack: bun run scripts/vendor/build-brush.ts, then rebuild — a release archive carries it.'
     : 'Fetch the pack: bun run scripts/vendor/fetch-brush.ts, then rebuild.'
 }
 
 export function modelBankCandidateWords(): string {
-  const platform: NodeJS.Platform = process.platform
+  const platform = process.platform
   return platform === 'win32'
     ? '~\\mercury-model-bank or ~\\models'
     : '~/mercury-model-bank, ~/models, /Volumes/*/mercury-model-bank or /mnt/*/mercury-model-bank'

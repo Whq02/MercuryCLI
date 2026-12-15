@@ -190,7 +190,7 @@ export function withGitPrograms(env: NodeJS.ProcessEnv, world?: ProgramsWorld | 
 }
 
 function withProgramsFirst(env: NodeJS.ProcessEnv, dir: string): NodeJS.ProcessEnv {
-  const platform: string = process.platform
+  const platform = process.platform
   const key = pathKeyOf(env, platform)
   const rest = env[key] ?? ''
   const separator = pathDelimiter(platform)

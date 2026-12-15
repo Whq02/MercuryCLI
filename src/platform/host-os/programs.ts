@@ -102,7 +102,7 @@ export function pathExtensions(env: NodeJS.ProcessEnv = hostEnv(), platform: str
 }
 
 export function executableSuffixes(win32Suffixes: readonly string[]): readonly string[] {
-  const platform: string = process.platform
+  const platform = process.platform
   return platform === 'win32' ? win32Suffixes : ['']
 }
 
@@ -162,7 +162,7 @@ export function missingSpawnCommandError(
   env: NodeJS.ProcessEnv = hostEnv(),
   cwd?: string,
 ): NodeJS.ErrnoException | null {
-  const platform: string = process.platform
+  const platform = process.platform
   if (platform !== 'win32') return null
   const missing = (): NodeJS.ErrnoException =>
     Object.assign(new Error(`spawn ${command} ENOENT`), { code: 'ENOENT' }) as NodeJS.ErrnoException
@@ -234,8 +234,8 @@ export function packPlatformFor(platform: string = process.platform, arch: strin
 }
 
 export function vendorPlatformTag(): string {
-  const platform: string = process.platform
-  const arch: string = process.arch
+  const platform = process.platform
+  const arch = process.arch
   return `${platform === 'win32' ? 'win' : platform}-${arch}`
 }
 

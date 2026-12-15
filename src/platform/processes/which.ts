@@ -2,7 +2,7 @@ import { hostEnv } from '../environment/hostEnv.js'
 import { resolveProgramInPath, spawnableCommandSpellings } from '../host-os/programs.js'
 
 export function spawnableSpellings(command: string): string[] {
-  const platform: string = process.platform
+  const platform = process.platform
   return spawnableCommandSpellings(command, platform)
 }
 

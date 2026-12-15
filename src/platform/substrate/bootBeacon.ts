@@ -16,7 +16,7 @@ function bootAttemptsPath(home: string = getMercuryHome()): string {
 }
 
 export function readBootAttemptResidue(): BootAttemptResidue | null {
-  const home: string = getMercuryHome()
+  const home = getMercuryHome()
   try {
     const p = bootAttemptsPath(home)
     if (!existsSync(p)) return null
@@ -35,7 +35,7 @@ export function readBootAttemptResidue(): BootAttemptResidue | null {
 }
 
 export function clearBootAttempts(): void {
-  const home: string = getMercuryHome()
+  const home = getMercuryHome()
   const p = bootAttemptsPath(home)
   try {
     rmSync(p, { force: true })

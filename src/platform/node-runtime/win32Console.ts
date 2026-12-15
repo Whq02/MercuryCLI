@@ -41,7 +41,7 @@ function chcpSpawnShape(): {
   exe: string
   options: { encoding: 'utf8'; timeout: number; windowsHide: false; env: NodeJS.ProcessEnv }
 } {
-  const env: Record<string, string | undefined> = hostEnv()
+  const env = hostEnv()
   const SystemRoot = env.SystemRoot || 'C:\\Windows'
   return {
     exe: join(SystemRoot, 'System32', 'chcp.com'),

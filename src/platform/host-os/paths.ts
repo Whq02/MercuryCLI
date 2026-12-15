@@ -11,12 +11,12 @@ export function foldPathCase(filePath: string, platform: NodeJS.Platform = proce
 }
 
 export function foldCaseInsensitivePath(filePath: string): string {
-  const platform: NodeJS.Platform = process.platform
+  const platform = process.platform
   return platform === 'darwin' || platform === 'win32' ? filePath.toLowerCase() : filePath
 }
 
 export function foldHostCaseInsensitivePath(filePath: string): string {
-  const platform: Platform = getPlatform()
+  const platform = getPlatform()
   return platform === 'macos' || platform === 'windows' || platform === 'wsl' ? filePath.toLowerCase() : filePath
 }
 
@@ -84,27 +84,27 @@ export function isWindowsShareRooted(
 }
 
 export function picomatchPathOptions(): { dot: true; nocase: boolean } {
-  const platform: NodeJS.Platform = process.platform
+  const platform = process.platform
   return { dot: true, nocase: platform === 'win32' }
 }
 
 export function normalizedDriveRoot(filePath: string): string | null {
-  const platform: Platform = getPlatform()
+  const platform = getPlatform()
   return filePath.startsWith('/') ? '/' : platform === 'windows' && /^[A-Za-z]:\//.test(filePath) ? filePath.slice(0, 3) : null
 }
 
 export function ensureDriveRootSeparator(baseDir: string): string {
-  const platform: Platform = getPlatform()
+  const platform = getPlatform()
   return platform === 'windows' && /^[A-Za-z]:$/.test(baseDir) ? `${baseDir}\\` : baseDir
 }
 
 export function pathSeparatorRegex(): RegExp {
-  const platform: Platform = getPlatform()
+  const platform = getPlatform()
   return platform === 'windows' ? /[/\\]/g : /\//g
 }
 
 export function expandTildeWithHome(filePath: string, home: string): string {
-  const platform: Platform = getPlatform()
+  const platform = getPlatform()
   if (filePath === '~') return home
   if (filePath.startsWith('~/')) return home + filePath.slice(1)
   if (platform === 'windows' && filePath.startsWith('~\\')) return home + filePath.slice(1)
@@ -112,7 +112,7 @@ export function expandTildeWithHome(filePath: string, home: string): string {
 }
 
 export function preferredHomeEnv(env: NodeJS.ProcessEnv): string {
-  const platform: Platform = getPlatform()
+  const platform = getPlatform()
   return (platform === 'windows' ? env.USERPROFILE || env.HOME : env.HOME || env.USERPROFILE) || ''
 }
 
@@ -128,7 +128,7 @@ function joinPosixLexical(cwd: string, operand: string): string {
 }
 
 export function resolveLexicalOperandPath(cwd: string, operand: string): string {
-  const platform: Platform = getPlatform()
+  const platform = getPlatform()
   if (operand.startsWith('/') || (platform === 'windows' && /^[a-z]:[/\\]/i.test(operand))) return operand
   return platform === 'windows' ? pathWin32.resolve(cwd, operand) : joinPosixLexical(cwd, operand)
 }
@@ -203,7 +203,7 @@ export function win32ToPosixPath(windowsPath: string): string {
 }
 
 export function shellPathToNative(filePath: string): string {
-  const platform: Platform = getPlatform()
+  const platform = getPlatform()
   return platform === 'windows' ? posixToWin32Path(filePath) : filePath
 }
 

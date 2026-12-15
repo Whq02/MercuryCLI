@@ -16,6 +16,6 @@ export function machineJsonText(
   space?: number,
 ): string {
   const out: { isTTY?: boolean } = process.stdout
-  const platform: string = process.platform
+  const platform = process.platform
   return machineJsonFromText(jsonStringify(value, null, space) ?? 'null', out, platform)
 }

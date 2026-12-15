@@ -5,7 +5,7 @@ export function updateReinstallCommand(
   provenance: Pick<InstallProvenanceV1, 'kind' | 'invokedPath'>,
   npmWrapper: string | null,
 ): string {
-  const platform: string = process.platform
+  const platform = process.platform
   if (provenance.kind === 'nix') return NIX_UPDATE_WORDS
   if (provenance.kind === 'homebrew') return HOMEBREW_UPGRADE_COMMAND
   if (provenance.kind === 'npm' || npmWrapper !== null) return 'npm i -g mercury-tech-cli@latest'

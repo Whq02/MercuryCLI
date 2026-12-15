@@ -16,12 +16,12 @@ import { hostEnv } from '../environment/hostEnv.js'
 type EnvLike = Record<string, string | undefined>
 
 export function getProxyUrl(): string | undefined {
-  const env: EnvLike = hostEnv()
+  const env = hostEnv()
   return env.https_proxy || env.HTTPS_PROXY || env.http_proxy || env.HTTP_PROXY || undefined
 }
 
 function getNoProxy(): string | undefined {
-  const env: EnvLike = hostEnv()
+  const env = hostEnv()
   return env.no_proxy || env.NO_PROXY || undefined
 }
 
@@ -184,7 +184,7 @@ function tlsConnectMaterial(): TlsConnectMaterial | undefined {
 }
 
 function noProxyUppercaseFirst(): string | undefined {
-  const env: EnvLike = hostEnv()
+  const env = hostEnv()
   return env.NO_PROXY || env.no_proxy || undefined
 }
 

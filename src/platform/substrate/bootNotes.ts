@@ -29,7 +29,7 @@ function launcherNotesPath(configHome: string = getMercuryHome()): string {
 }
 
 export function collectLauncherNotes(): void {
-  const configHome: string = getMercuryHome()
+  const configHome = getMercuryHome()
   const path = launcherNotesPath(configHome)
   try {
     if (!existsSync(path)) return

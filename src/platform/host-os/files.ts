@@ -20,14 +20,14 @@ export function isDirAbsentOnRmdirError(
   error: unknown,
   priorKind: PathEntryKind,
 ): boolean {
-  const platform: NodeJS.Platform = process.platform
+  const platform = process.platform
   if ((error as NodeJS.ErrnoException | null)?.code !== 'ENOENT') return false
   if (platform === 'win32') return priorKind !== 'other'
   return true
 }
 
 export function posixFileModesApply(): boolean {
-  const platform: NodeJS.Platform = process.platform
+  const platform = process.platform
   return platform !== 'win32'
 }
 
@@ -35,7 +35,7 @@ export function isPrivateFileMode(
   mode: number,
 ): boolean {
   const forbiddenMask: number = 0o077
-  const platform: NodeJS.Platform = process.platform
+  const platform = process.platform
   if (platform === 'win32') return true
   return (mode & forbiddenMask) === 0
 }
@@ -44,7 +44,7 @@ export function readExposedFileModeSync(
   file: string,
 ): number | null {
   const forbiddenMask: number = 0o077
-  const platform: NodeJS.Platform = process.platform
+  const platform = process.platform
   if (platform === 'win32') return null
   const mode = statSync(file).mode & 0o777
   return (mode & forbiddenMask) !== 0 ? mode : null
@@ -53,7 +53,7 @@ export function readExposedFileModeSync(
 export function isOwnedPrivateEntry(
   stats: Pick<Stats, 'mode' | 'uid'>,
 ): boolean {
-  const platform: NodeJS.Platform = process.platform
+  const platform = process.platform
   if (platform === 'win32') return true
   return (stats.mode & 0o077) === 0 && stats.uid === process.getuid?.()
 }
@@ -82,7 +82,7 @@ export function symlinksMayRequirePrivilege(
 export function symlinkDeniedByPrivilege(
   error: unknown,
 ): boolean {
-  const platform: NodeJS.Platform = process.platform
+  const platform = process.platform
   const code = (error as NodeJS.ErrnoException | null)?.code
   return symlinksMayRequirePrivilege(platform) && (code === 'EPERM' || code === 'EACCES')
 }
@@ -159,7 +159,7 @@ export async function rideOutHeldFile<T>(
 export function dirFsyncErrorIsFatal(
   error: unknown,
 ): boolean {
-  const platform: NodeJS.Platform = process.platform
+  const platform = process.platform
   if (platform === 'win32') return false
   const code = (error as { code?: string } | null)?.code
   return code === undefined || !DIR_FSYNC_UNSUPPORTED_CODES.has(code)
@@ -172,20 +172,20 @@ export function localIpcDoorKind(
 }
 
 export function userHomeDir(): string {
-  const env: NodeJS.ProcessEnv = hostEnv()
-  const platform: NodeJS.Platform = process.platform
+  const env = hostEnv()
+  const platform = process.platform
   return platform === 'win32' ? homedir() : env.HOME?.trim() || homedir()
 }
 
 export function envUserHomeDir(): string {
-  const env: NodeJS.ProcessEnv = hostEnv()
-  const platform: NodeJS.Platform = process.platform
+  const env = hostEnv()
+  const platform = process.platform
   const named = platform === 'win32' ? env.USERPROFILE : env.HOME
   return named !== undefined && named !== '' ? named : homedir()
 }
 
 export function mountedVolumeRoots(): readonly string[] {
-  const platform: NodeJS.Platform = process.platform
+  const platform = process.platform
   return platform === 'win32' ? [] : ['/Volumes', '/mnt']
 }
 
@@ -199,9 +199,9 @@ export function userConfigRoot(
 }
 
 export function xdgAndRoamingConfigRoots(): string[] {
-  const env: NodeJS.ProcessEnv = hostEnv()
-  const home: string = homedir()
-  const platform: NodeJS.Platform = process.platform
+  const env = hostEnv()
+  const home = homedir()
+  const platform = process.platform
   const roots = [env.XDG_CONFIG_HOME || join(home, '.config')]
   if (platform === 'win32' && env.APPDATA) roots.push(env.APPDATA)
   return roots
@@ -216,14 +216,14 @@ export function platformTempRoots(
 }
 
 export function mercuryTempDirName(): string {
-  const platform: Platform = getPlatform()
+  const platform = getPlatform()
   if (platform === 'windows') return 'mercury'
   const uid = typeof process.getuid === 'function' ? process.getuid() : 0
   return `mercury-${uid}`
 }
 
 export function defaultMercuryTempBase(): string {
-  const platform: Platform = getPlatform()
+  const platform = getPlatform()
   return platform === 'windows' ? tmpdir() : '/tmp'
 }
 

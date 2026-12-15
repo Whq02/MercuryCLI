@@ -28,7 +28,7 @@ export function cpuFloorRefusal(probe: Exclude<CpuFloorProbe, { state: 'met' }>,
 }
 
 export function cpuFloorRoadWords(probe: CpuFloorProbe): string {
-  const arch: string = process.arch
+  const arch = process.arch
   const floor = cpuFloorWords(arch)
   if (probe.state !== 'met') return cpuFloorRefusal(probe, arch)
   if (probe.via === 'architecture') return `${floor} — met by the architecture`

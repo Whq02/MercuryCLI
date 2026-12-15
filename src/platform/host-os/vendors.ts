@@ -24,7 +24,7 @@ const WIN32_EDITOR_CANDIDATES = [
 ]
 
 export function editorCliCandidates(): { candidates: string[]; execShell: boolean } {
-  const platform: NodeJS.Platform = process.platform
+  const platform = process.platform
   if (platform === 'win32') {
     return { candidates: [...WIN32_EDITOR_CANDIDATES], execShell: true }
   }
@@ -238,7 +238,7 @@ export function agyDefaultPlace(
 }
 
 export function agyInstallCommand(): string {
-  const platform: NodeJS.Platform = process.platform
+  const platform = process.platform
   return platform === 'win32'
     ? 'irm https://antigravity.google/cli/install.ps1 | iex'
     : 'curl -fsSL https://antigravity.google/cli/install.sh | bash'

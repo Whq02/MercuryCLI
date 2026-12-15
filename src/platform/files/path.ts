@@ -51,7 +51,7 @@ export function expandPath(path: string, baseDir: string = defaultBaseDir()): st
 }
 
 export function localPath(path: string): string {
-  const platform: ReturnType<typeof getPlatform> = getPlatform()
+  const platform = getPlatform()
   return normalizeLocalDevicePath(path, platform)
 }
 

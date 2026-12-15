@@ -486,7 +486,7 @@ function syncSelfAppliedMarker(env: NodeJS.ProcessEnv, nextSelf: ReadonlyMap<str
 
 export function applyBootMenuEnv(): BootEnvApplyResult | null {
   const path: string = bootEnvPath()
-  const env: NodeJS.ProcessEnv = hostEnv()
+  const env = hostEnv()
   if (!flagEnabled('MERCURY_ENTER_MENU')) return null
   const fp = statFingerprint(path)
   if (fp !== null) rememberStat(env, path, fp)

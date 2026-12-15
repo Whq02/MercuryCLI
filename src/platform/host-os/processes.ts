@@ -5,14 +5,14 @@ export function childGetsOwnProcessGroup(platform: NodeJS.Platform = process.pla
 type ProcessStartProbeKind = 'win32-native' | 'linux-proc' | 'posix-ps'
 
 export function processStartProbeKind(): ProcessStartProbeKind {
-  const platform: NodeJS.Platform = process.platform
+  const platform = process.platform
   return platform === 'win32' ? 'win32-native' : platform === 'linux' ? 'linux-proc' : 'posix-ps'
 }
 
 export type AvailableMemoryReader = 'vm_stat' | 'meminfo' | 'counter' | 'free'
 
 export function availableMemoryReader(): AvailableMemoryReader {
-  const platform: NodeJS.Platform = process.platform
+  const platform = process.platform
   return platform === 'darwin' ? 'vm_stat' : platform === 'linux' ? 'meminfo' : platform === 'win32' ? 'counter' : 'free'
 }
 
@@ -21,7 +21,7 @@ export function processListCommand(): {
   args: string[]
   timeoutMs: number
 } {
-  const platform: NodeJS.Platform = process.platform
+  const platform = process.platform
   return platform === 'win32'
     ? {
         file: 'powershell.exe',
@@ -41,12 +41,12 @@ export function processListCommand(): {
 }
 
 export function posixExitSignalsCount(): boolean {
-  const platform: NodeJS.Platform = process.platform
+  const platform = process.platform
   return platform !== 'win32'
 }
 
 export function isOwnKillExitCode(killedByMercury: boolean, code: number): boolean {
-  const platform: NodeJS.Platform = process.platform
+  const platform = process.platform
   return killedByMercury && platform === 'win32' && (code === 1 || code === 137)
 }
 
@@ -55,7 +55,7 @@ export function wasEndedByProcessTreeKill(
   endedCount: number,
   exitCode: number | null,
 ): boolean {
-  const platform: NodeJS.Platform = process.platform
+  const platform = process.platform
   return signalCode !== null || (platform === 'win32' && endedCount > 0 && exitCode !== 0)
 }
 
@@ -68,12 +68,12 @@ export function msysSignalExitCode(status: number, underMsys: boolean, platform:
 }
 
 export function canReraiseOwnSignal(): boolean {
-  const platform: NodeJS.Platform = process.platform
+  const platform = process.platform
   return platform !== 'win32'
 }
 
 export function killSignalForChild(signal: NodeJS.Signals): NodeJS.Signals | undefined {
-  const platform: NodeJS.Platform = process.platform
+  const platform = process.platform
   return platform === 'win32' ? undefined : signal
 }
 
@@ -84,7 +84,7 @@ export function supportsGracefulSigterm(platform: NodeJS.Platform = process.plat
 type ProcessTreeEndMethod = 'win32-taskkill' | 'posix-group'
 
 export function processTreeEndMethod(): ProcessTreeEndMethod {
-  const platform: NodeJS.Platform = process.platform
+  const platform = process.platform
   return platform === 'win32' ? 'win32-taskkill' : 'posix-group'
 }
 
@@ -93,14 +93,14 @@ export function posixProcessTableSupported(platform: NodeJS.Platform = process.p
 }
 
 export function loadAverageSupported(): boolean {
-  const platform: NodeJS.Platform = process.platform
+  const platform = process.platform
   return platform !== 'win32'
 }
 
 type ParentPidProbeKind = 'win32-ancestors' | 'posix-ps'
 
 export function parentPidProbeKind(): ParentPidProbeKind {
-  const platform: NodeJS.Platform = process.platform
+  const platform = process.platform
   return platform === 'win32' ? 'win32-ancestors' : 'posix-ps'
 }
 
@@ -108,7 +108,7 @@ export function ancestorPidsCommand(
   pid: number,
   maxDepth: number,
 ): { file: string; args: string[] } {
-  const platform: NodeJS.Platform = process.platform
+  const platform = process.platform
   if (platform === 'win32') {
     const script = `$p=${pid};$out=@();for($i=0;$i -lt ${maxDepth};$i++){$proc=Get-CimInstance Win32_Process -Filter "ProcessId=$p" -ErrorAction SilentlyContinue;if(-not $proc){break};$pp=$proc.ParentProcessId;if(-not $pp -or $pp -eq 0){break};$out+=$pp;$p=$pp};$out -join ','`
     return { file: 'powershell.exe', args: ['-NoProfile', '-NonInteractive', '-Command', script] }
@@ -126,6 +126,6 @@ export function processQueryTool(platform: NodeJS.Platform = process.platform): 
 type ProcessUserSource = 'table' | 'uid'
 
 export function processUserSource(): ProcessUserSource {
-  const platform: NodeJS.Platform = process.platform
+  const platform = process.platform
   return platform === 'win32' ? 'table' : 'uid'
 }

@@ -28,7 +28,7 @@ const samePath = (a: string, b: string): boolean => {
 }
 
 function compileCacheIsOwn(env: NodeJS.ProcessEnv): boolean {
-  const home: string = getMercuryHome()
+  const home = getMercuryHome()
   const value = env[COMPILE_CACHE_ENV]
   if (value === undefined || value === '') return false
   return samePath(value, join(home, 'compile-cache'))

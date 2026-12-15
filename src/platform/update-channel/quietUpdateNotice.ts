@@ -193,7 +193,7 @@ async function runQuietUpdateCheck(deps: QuietCheckDeps): Promise<QuietCheckResu
 }
 
 function quietUpdateCheckArmed(): boolean {
-  const env: NodeJS.ProcessEnv = hostEnv()
+  const env = hostEnv()
   return flagEnabled('MERCURY_UPDATE_NOTICE') && getEssentialTrafficOnlyReason(env) === null
 }
 

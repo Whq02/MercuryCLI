@@ -37,7 +37,7 @@ const cim = (command: string): Promise<{ stdout: string; code: number }> => {
 }
 
 function toolShellStamped(): boolean {
-  const env: NodeJS.ProcessEnv = process.env
+  const env = process.env
   return env.MERCURY === '1' || env.AGENT === '1' || env.AI_AGENT === 'mercury' || env.MERCURY_HOOK_EVENT !== undefined
 }
 

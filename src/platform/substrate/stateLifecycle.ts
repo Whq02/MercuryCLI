@@ -276,7 +276,7 @@ async function readBuildManifest(dir: string, facts: InstalledBuildFacts): Promi
 }
 
 export async function installedBuildFacts(): Promise<InstalledBuildFacts> {
-  const home: string = getMercuryHome()
+  const home = getMercuryHome()
   const facts: InstalledBuildFacts = { versions: new Set([MERCURY_VERSION]), nodeVersions: new Set([process.version]) }
   const { resolveLayoutRoots } = await import('../update-channel/installLayout.js')
   const versionsDir = resolveLayoutRoots().versionsDir

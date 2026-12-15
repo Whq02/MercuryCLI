@@ -105,7 +105,7 @@ export function resolveShellEngine(setting?: 'system' | 'brush'): ShellEngineRes
 }
 
 function recordedCwdToNative(reported: string): string | null {
-  const platform: string = getPlatform()
+  const platform = getPlatform()
   const native = nativeCwdFromRecordedShell(reported, false, platform)
   if (native.refused !== undefined) {
     logForDebugging(`engine cwd record refused — the session directory stays put: ${native.refused}`)
