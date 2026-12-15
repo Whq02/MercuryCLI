@@ -218,7 +218,6 @@ export const WORD: string[]
 export const MENU: unknown[]
 export const MODEL_NAMES: Record<string, string>
 export const RAMP: number[][]
-export const RAMP_FIXTURE: number[][]
 export const CAPABILITY_TRUTH: Array<Array<string | null>>
 export const TRUECOLOR_QUERY: string
 export const TRUECOLOR_ECHO_TRUTH: Array<[string, boolean]>
