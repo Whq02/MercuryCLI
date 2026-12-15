@@ -264,9 +264,9 @@ const decodeSessionDrafts = (raw: unknown): Record<string, string> | undefined =
   return Object.keys(out).length > 0 ? out : undefined
 }
 
-const draftStore = defineStore<ConcourseDraftFileV1, [dir?: string]>({
+const draftStore = defineStore<ConcourseDraftFileV1>({
   name: 'concourse-draft',
-  path: (dir?: string) => join(dir ?? getMercuryHome(), 'concourse-draft.json'),
+  path: () => join(getMercuryHome(), 'concourse-draft.json'),
   schemaVersion: 1,
   decode: raw => {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
@@ -383,8 +383,8 @@ const draftStore = defineStore<ConcourseDraftFileV1, [dir?: string]>({
   onReadFailure: 'empty',
 })
 
-export async function markParkedCleared(sessionId: string, dir?: string): Promise<void> {
-  await draftStore(dir).mutate(prev => {
+export async function markParkedCleared(sessionId: string): Promise<void> {
+  await draftStore().mutate(prev => {
     const map = { ...(prev.parkedCleared ?? {}) }
     delete map[sessionId]
     map[sessionId] = Date.now()
@@ -393,8 +393,8 @@ export async function markParkedCleared(sessionId: string, dir?: string): Promis
   })
 }
 
-export async function markSessionSeen(sessionId: string, dir?: string): Promise<void> {
-  await draftStore(dir).mutate(prev => {
+export async function markSessionSeen(sessionId: string): Promise<void> {
+  await draftStore().mutate(prev => {
     const map = { ...(prev.sessionSeenAt ?? {}) }
     delete map[sessionId]
     map[sessionId] = Date.now()
@@ -403,15 +403,14 @@ export async function markSessionSeen(sessionId: string, dir?: string): Promise<
   })
 }
 
-async function readSessionSeenAt(dir?: string): Promise<Readonly<Record<string, number>>> {
-  return (await draftStore(dir).read()).sessionSeenAt ?? {}
+async function readSessionSeenAt(): Promise<Readonly<Record<string, number>>> {
+  return (await draftStore().read()).sessionSeenAt ?? {}
 }
 
 export async function writeConcourseHeldDispatch(
   held: { clientMessageId: string; envelopeKey: string; prompt?: string; op?: Record<string, unknown> } | null,
-  dir?: string,
 ): Promise<void> {
-  await draftStore(dir).mutate(prev => {
+  await draftStore().mutate(prev => {
     const next = { ...prev, updatedAtMs: Date.now() }
     if (held === null) delete (next as { heldDispatch?: unknown }).heldDispatch
     else next.heldDispatch = held
@@ -420,18 +419,16 @@ export async function writeConcourseHeldDispatch(
 }
 
 export async function readConcourseHeldDispatch(
-  dir?: string,
 ): Promise<{ clientMessageId: string; envelopeKey: string; prompt?: string; op?: Record<string, unknown> } | null> {
-  return (await draftStore(dir).read()).heldDispatch ?? null
+  return (await draftStore().read()).heldDispatch ?? null
 }
 
 export async function appendConcourseQueuedStackEntry(
   dispatchId: string,
   text: string,
-  dir?: string,
 ): Promise<{ clientMessageId: string } | null> {
   let minted: { clientMessageId: string } | null = null
-  await draftStore(dir).mutate(prev => {
+  await draftStore().mutate(prev => {
     const stacks = { ...(prev.queuedStacks ?? {}) }
     const list = [...(stacks[dispatchId] ?? [])]
     if (list.length >= 10) return prev
@@ -450,16 +447,14 @@ export async function appendConcourseQueuedStackEntry(
 
 export async function readConcourseQueuedStack(
   dispatchId: string,
-  dir?: string,
 ): Promise<Array<{ clientMessageId: string; text: string }>> {
-  return (await draftStore(dir).read()).queuedStacks?.[dispatchId] ?? []
+  return (await draftStore().read()).queuedStacks?.[dispatchId] ?? []
 }
 
 export async function writeConcoursePendingHandback(
   h: { kind: 'detach' | 'valve-resume' | 'grant-workflows'; sessionId: string; mintedAtMs: number } | null,
-  dir?: string,
 ): Promise<void> {
-  await draftStore(dir).mutate(prev => {
+  await draftStore().mutate(prev => {
     const next = { ...prev, updatedAtMs: Date.now() }
     if (h === null) delete (next as { pendingHandback?: unknown }).pendingHandback
     else next.pendingHandback = h
@@ -468,17 +463,15 @@ export async function writeConcoursePendingHandback(
 }
 
 export async function readConcoursePendingHandback(
-  dir?: string,
 ): Promise<{ kind: 'detach' | 'valve-resume' | 'grant-workflows'; sessionId: string; mintedAtMs: number } | null> {
-  return (await draftStore(dir).read()).pendingHandback ?? null
+  return (await draftStore().read()).pendingHandback ?? null
 }
 
 export async function removeConcourseQueuedStackEntry(
   dispatchId: string,
   clientMessageId: string,
-  dir?: string,
 ): Promise<void> {
-  await draftStore(dir).mutate(prev => {
+  await draftStore().mutate(prev => {
     const stacks = { ...(prev.queuedStacks ?? {}) }
     const list = (stacks[dispatchId] ?? []).filter(e => e.clientMessageId !== clientMessageId)
     if (list.length === 0) delete stacks[dispatchId]
@@ -493,9 +486,8 @@ export async function removeConcourseQueuedStackEntry(
 export async function writeConcourseHeldDelivery(
   sessionId: string,
   held: { clientMessageId: string; text: string } | null,
-  dir?: string,
 ): Promise<void> {
-  await draftStore(dir).mutate(prev => {
+  await draftStore().mutate(prev => {
     const map = { ...(prev.heldDeliveries ?? {}) }
     if (held === null) delete map[sessionId]
     else {
@@ -512,30 +504,26 @@ export async function writeConcourseHeldDelivery(
 }
 
 export async function readConcourseHeldDeliveries(
-  dir?: string,
 ): Promise<Record<string, { clientMessageId: string; text: string }>> {
-  return (await draftStore(dir).read()).heldDeliveries ?? {}
+  return (await draftStore().read()).heldDeliveries ?? {}
 }
 
 const PROCESS_START_MS = Date.now() - Math.floor(process.uptime() * 1000)
 
-function bootScopedSeedOverrides(
-  seeds: ConcourseSeedOverridesV1,
-  processStartMs: number = PROCESS_START_MS,
-): ConcourseSeedOverridesV1 {
+function bootScopedSeedOverrides(seeds: ConcourseSeedOverridesV1): ConcourseSeedOverridesV1 {
   if (seeds.projectDir === undefined) return seeds
-  if (seeds.projectDirAt !== undefined && seeds.projectDirAt >= processStartMs) return seeds
+  if (seeds.projectDirAt !== undefined && seeds.projectDirAt >= PROCESS_START_MS) return seeds
   const { projectDir: _stale, projectDirAt: _staleAt, ...rest } = seeds
   return rest
 }
 
-export async function readConcourseSeedOverrides(dir?: string): Promise<ConcourseSeedOverridesV1> {
-  return bootScopedSeedOverrides((await draftStore(dir).read()).seedOverrides ?? {})
+export async function readConcourseSeedOverrides(): Promise<ConcourseSeedOverridesV1> {
+  return bootScopedSeedOverrides((await draftStore().read()).seedOverrides ?? {})
 }
 
-export async function readHarnessGround(dir?: string): Promise<{ ground: string; unread?: string }> {
+export async function readHarnessGround(): Promise<{ ground: string; unread?: string }> {
   try {
-    const res = await draftStore(dir).readResult()
+    const res = await draftStore().readResult()
     if (res.state === 'recoverable') {
       logForDebugging(`[concourse] the repo choice could not be read (${res.reason}), so a new session starts in the current folder`)
       return { ground: getCwd(), unread: res.reason }
@@ -549,9 +537,9 @@ export async function readHarnessGround(dir?: string): Promise<{ ground: string;
   return { ground: getCwd() }
 }
 
-export async function writeConcourseDraft(draft: string, dir?: string, caret?: number): Promise<void> {
+export async function writeConcourseDraft(draft: string, caret?: number): Promise<void> {
   const text = draft.slice(0, 4000)
-  await draftStore(dir).mutate(prev => ({
+  await draftStore().mutate(prev => ({
     ...prev,
     draft: text,
     draftCaret: Math.max(0, Math.min(text.length, Math.floor(caret ?? text.length))),
@@ -561,9 +549,8 @@ export async function writeConcourseDraft(draft: string, dir?: string, caret?: n
 
 export async function writeConcourseSeedOverride(
   patch: { [K in keyof ConcourseSeedOverridesV1]?: ConcourseSeedOverridesV1[K] | null },
-  dir?: string,
 ): Promise<void> {
-  await draftStore(dir).mutate(prev => {
+  await draftStore().mutate(prev => {
     const next: ConcourseSeedOverridesV1 = { ...(prev.seedOverrides ?? {}) }
     for (const [k, v] of entriesOf(patch)) {
       if (v === null || v === undefined) delete next[k]
@@ -588,8 +575,8 @@ export async function writeConcourseSeedOverride(
   })
 }
 
-export function subscribeConcourseDraft(cb: () => void, dir?: string): () => void {
-  return draftStore(dir).subscribe(() => cb(), { immediate: false })
+export function subscribeConcourseDraft(cb: () => void): () => void {
+  return draftStore().subscribe(() => cb(), { immediate: false })
 }
 
 function resolveIsolationSeed(

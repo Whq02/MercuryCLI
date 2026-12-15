@@ -167,7 +167,7 @@ function LiveConcourse(): React.ReactNode {
   const launch = { noteControl, splitFrameStands, birthInFlightRef, seedWriteChain, snapshotRef }
   const screenCallbacks: ConcourseCallbacks = {
     ...callbacks,
-    startSessionDraft: (text: string, caret?: number) => void writeConcourseDraft(text, undefined, caret),
+    startSessionDraft: (text: string, caret?: number) => void writeConcourseDraft(text, caret),
     setDraftSeed: patch => {
       seedWriteChain.current = seedWriteChain.current.then(() => writeConcourseSeedOverride(patch))
       if ('projectDir' in patch) {

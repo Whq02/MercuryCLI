@@ -56,11 +56,11 @@ export function elsewhereLine(p: ConcourseElsewhereV1): string {
   return `${lead} in ${p.name}${rest.length > 0 ? ` · ${rest.join(' · ')}` : ''}`
 }
 
-export async function runningByProjectKey(recordsDir?: string): Promise<Map<string, number>> {
+export async function runningByProjectKey(): Promise<Map<string, number>> {
   const out = new Map<string, number>()
-  const snapshot = readSessionWorkersSnapshot(recordsDir)
+  const snapshot = readSessionWorkersSnapshot()
   if (snapshot.state !== 'known') {
-    throw unreadSessionRecordsRefusal(recordsDir) ?? new Error(`the session records at ${concourseWorkersPath(recordsDir)} could not be read`)
+    throw unreadSessionRecordsRefusal() ?? new Error(`the session records at ${concourseWorkersPath()} could not be read`)
   }
   for (const rec of Object.values(snapshot.workers)) {
     if (rec.endedAt !== undefined) continue

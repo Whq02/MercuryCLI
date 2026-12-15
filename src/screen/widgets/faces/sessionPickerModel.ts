@@ -37,10 +37,10 @@ type SessionPickerRow = {
 }
 export type SessionPickerFlatRow = { project: string; head: boolean; row: SessionPickerRow }
 
-function workerTitlesBySession(recordsDir?: string): ReadonlyMap<string, string> {
+function workerTitlesBySession(): ReadonlyMap<string, string> {
   const out = new Map<string, string>()
   try {
-    for (const rec of Object.values(readSessionWorkers(recordsDir))) {
+    for (const rec of Object.values(readSessionWorkers())) {
       if (rec.endedAt !== undefined) continue
       const title = (rec.title ?? '').trim()
       if (title.length > 0) out.set(rec.sessionId, title)
@@ -71,8 +71,6 @@ interface SessionPickerFacts {
   projectDir: string
   boardHomed: ReadonlySet<string>
   isCleared: (sessionId: string | undefined) => boolean
-  workerTitles?: ReadonlyMap<string, string>
-  nowMs?: number
   filterDir?: string
 }
 
@@ -80,10 +78,8 @@ function projectSessionPickerRows(
   logs: SessionListing[],
   facts: SessionPickerFacts,
 ): { flat: SessionPickerFlatRow[]; elsewhereCount: number } {
-  const now = facts.nowMs !== undefined ? new Date(facts.nowMs) : undefined
-  const seenOf = (log: SessionListing): string =>
-    formatRelativeTimeAgo(new Date(log.lastUsedAt ?? log.modified), { style: 'short', ...(now !== undefined ? { now } : {}) })
-  const titles = facts.workerTitles ?? workerTitlesBySession()
+  const seenOf = (log: SessionListing): string => formatRelativeTimeAgo(new Date(log.lastUsedAt ?? log.modified), { style: 'short' })
+  const titles = workerTitlesBySession()
   const operatorLogs = logs.filter(l => !facts.boardHomed.has(sessionIdOfListing(l) ?? ''))
   const scoped =
     facts.scope === 'project'
