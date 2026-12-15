@@ -24,7 +24,7 @@ function buildModelSchema() {
     timeout: semanticNumber(z.number().optional()).describe(describeTimeout()),
     description: z.string().optional().describe(describeCommandDescription()),
     run_in_background: semanticBoolean(z.boolean().optional()).describe(describeRunInBackground()),
-    inherit_session_env: semanticBoolean(z.boolean().optional()).describe("Hand the command the session's own MERCURY_* values; by default they are scrubbed, so a build or a proof never sees them."),
+    inherit_session_env: semanticBoolean(z.boolean().optional()).describe("Hand the command the session's own MERCURY_* values; by default they are scrubbed."),
     max_output_chars: maxOutputCharsField.describe(describeMaxOutputChars()),
   })
 }

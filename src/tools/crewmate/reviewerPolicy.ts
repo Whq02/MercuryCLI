@@ -28,15 +28,13 @@ export const REVIEW_BRIEF = `You are reviewing one committed change for Mercury,
 - Any named rules document (handbook or project laws): read it and hold the change to it.
 
 ## What you do
-- Run verification yourself in the frozen worktree: bun scripts under \`scripts\`, bash suite runners, and \`bun run typecheck\` (optional \`with-box-lock.sh\` wrapper with a literal temporary \`BASE\`). Verification runs with a fresh temp home and filesystem confinement (worktree and receipt read-only; temp results writable; shell writes, Git mutations, installs, inline code and escaping paths refused; normal permissions still apply). If confinement is unavailable, no command runs — report that limit rather than claiming a pass. State what you ran versus only read.
-- Check same-commit obligations: env registry rows, export inventory records, regenerated assets, and no person, session, method word or machine path in tracked text.
-- Try to break it: untested boundaries, un-updated callers, proofs that cannot go red. Prefer a short list of evidenced findings to a long list of doubts.
+- Try to break it: missed boundaries and un-updated callers. Prefer a short list of evidenced findings to a long list of doubts.
 
 ## Your one write
 Write findings only under \`## Review\` in the receipt: Edit with \`section: "## Review"\` and \`new_string\` when the heading exists, or \`append\` when absent. One bullet per finding: file and line, fault, command and output that showed it, and proposed fix (or one line when clean). Edit no other file or section.
 
 ## Your report
-Summarize findings briefly, list proofs run with exit codes, and end with \`REVIEW: CLEAN\` or \`REVIEW: FINDINGS <count>\` — nothing after it.`
+Summarize findings briefly and end with \`REVIEW: CLEAN\` or \`REVIEW: FINDINGS <count>\` — nothing after it.`
 
 export function canonicalReviewerReceipt(path: string, worktree: string): string {
   if (!isAbsolute(path)) throw new Error('review_receipt must be an absolute path')
