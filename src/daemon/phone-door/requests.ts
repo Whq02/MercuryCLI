@@ -90,7 +90,7 @@ function askedOf(request: IncomingMessage, via: Via, serving: string, admitted: 
   }
 }
 
-function namedPeer(asked: Asked): boolean {
+export function namedPeer(asked: Asked): asked is Asked & { device: NonNullable<Asked['device']> & { login: string } } {
   return asked.via === 'serve' && asked.device !== undefined && asked.device.login !== null
 }
 
