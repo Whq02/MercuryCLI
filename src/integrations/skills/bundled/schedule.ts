@@ -65,7 +65,7 @@ Workflows:
 - UPDATE: no in-place update exists — list, confirm the change, delete the old id, create the replacement, and report the new id.
 - RUN NOW: identify the job (listing first if unspecified) and run its prompt immediately in this session (via ${SKILL_TOOL_NAME} for a slash command), or schedule a one-shot with \`delayMinutes: 1\` if the user explicitly wants a scheduler fire.
 
-Limits & board: \`/schedule\` shows next fires, kinds, and held fires. \`MERCURY_DAEMON_MAX_INFLIGHT\` (default 4), the loop-stop brake, and the circuit breaker bound concurrent fires.`
+Limits & board: \`/schedule\` shows next fires, kinds, and held fires. \`MERCURY_DAEMON_MAX_INFLIGHT\` (default 4) and the loop-stop brake bound concurrent fires.`
       const text =
         trimmed === ''
           ? body
