@@ -283,8 +283,6 @@ function rebuiltWho(v: DaemonHandshakeVerdict): string {
 
 export const OTHER_BUILD_WAY_OUT = 'to run on the installed build, close this window and open Mercury again; to run this build, `mercury daemon stop`, then open this Mercury again and it starts its own daemon'
 
-export const REOPEN_LINE_MAX_COLUMNS = 78
-
 export function reopenLine(v: DaemonHandshakeVerdict): string {
   const d = v.daemon
   if (d !== null && d.version === v.client.version) {

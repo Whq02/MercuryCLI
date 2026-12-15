@@ -1,4 +1,4 @@
-import { appendFileSync, chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, resolve } from 'node:path'
 import { errorMessage } from '../../platform/errors/errors.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
@@ -92,29 +92,6 @@ export function publishInDaemonHome(
     return 'published'
   } catch (e) {
     if ((e as { fsCode?: unknown } | null)?.fsCode !== 'ENOENT') throw e
-    tripHomeGone(w, where)
-    return 'home-gone'
-  }
-}
-
-export function appendInDaemonHome(
-  where: string,
-  path: string,
-  line: string,
-  opts?: { dir?: string; parent?: 'create' | 'must-stand' },
-): 'appended' | 'home-gone' {
-  const w = watchOver(opts?.dir)
-  if (w === null) {
-    if (opts?.parent !== 'must-stand') ensurePrivateDir(dirname(path), opts?.dir)
-    appendFileSync(path, line, { mode: DAEMON_FILE_MODE })
-    return 'appended'
-  }
-  if (w.gone) return 'home-gone'
-  try {
-    appendFileSync(path, line, { mode: DAEMON_FILE_MODE })
-    return 'appended'
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e
     tripHomeGone(w, where)
     return 'home-gone'
   }

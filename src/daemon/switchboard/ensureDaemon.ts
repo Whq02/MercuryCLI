@@ -79,7 +79,6 @@ export interface EnsureDaemonOptions {
 
 let currentWait: DaemonStartWaitStatus | null = null
 const waitSubscribers = new Set<() => void>()
-let lastFailure: DaemonStartFailure | null = null
 
 export function currentDaemonStartWait(): DaemonStartWaitStatus | null {
   return currentWait
@@ -90,10 +89,6 @@ export function subscribeDaemonStartWait(cb: () => void): () => void {
   return () => {
     waitSubscribers.delete(cb)
   }
-}
-
-export function lastDaemonStartFailure(): DaemonStartFailure | null {
-  return lastFailure
 }
 
 function publishWait(next: DaemonStartWaitStatus | null): void {
@@ -156,7 +151,6 @@ export function formatDaemonStartFailure(failure: DaemonStartFailure): string {
 }
 
 function failOutcome(failure: DaemonStartFailure): EnsureDaemonOutcome {
-  lastFailure = failure
   return { ok: false, failure, reason: formatDaemonStartFailure(failure) }
 }
 
@@ -189,7 +183,6 @@ function usable(hs: Handshake, v: DaemonHandshakeVerdict): boolean {
 }
 
 function usableNow(pid: number | null): EnsureDaemonOutcome {
-  lastFailure = null
   return { ok: true, pid }
 }
 

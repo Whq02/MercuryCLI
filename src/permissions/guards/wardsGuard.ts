@@ -213,10 +213,6 @@ export function loadProjectWardsWithReport(cwd: string): {
   }
 }
 
-export function loadProjectWards(cwd: string): WardRule[] {
-  return loadProjectWardsWithReport(cwd).rules
-}
-
 const ROAD_THAT_OUTLIVES_THE_RUN = '; a process that must stay up after that (a server something checks once the run has ended) is a Service with lifecycle project.'
 
 function withTheRoadOffered<Refusal extends { rule: WardRule }>(refusal: Refusal, offeredTools: readonly string[] | undefined): Refusal {

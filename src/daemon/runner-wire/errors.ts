@@ -7,17 +7,6 @@ export const RPC_NOT_INITIALIZED = -32002
 export const RPC_REFUSED = -32010
 export const RPC_CANCELLED = -32800
 
-export const RPC_ERROR_CODES = [
-  RPC_PARSE_ERROR,
-  RPC_INVALID_REQUEST,
-  RPC_METHOD_NOT_FOUND,
-  RPC_INVALID_PARAMS,
-  RPC_INTERNAL_ERROR,
-  RPC_NOT_INITIALIZED,
-  RPC_REFUSED,
-  RPC_CANCELLED,
-] as const
-
 export const REFUSAL_KINDS = [
   'protocol',
   'claim',
