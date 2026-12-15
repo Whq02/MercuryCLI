@@ -6,7 +6,6 @@ import { pollUntil } from '../../../platform/async/deadline.js'
 import { errorMessage } from '../../../platform/errors/errors.js'
 import { getMercuryHome } from '../../../platform/environment/envUtils.js'
 import { publishAtomicSync } from '../../../platform/substrate/fileStore.js'
-import { flagEnv } from '../../../platform/substrate/flagRegistry.js'
 import { formatDuration } from '../../../platform/text/format.js'
 import { readStoredModalToken, readStoredVastApiKey } from '../../sign-in/account-ledger/providerSecrets.js'
 import { modalComputeRate, runnerComputeSeconds } from '../costs.js'
@@ -299,21 +298,10 @@ const modalClient = (runner: HostRunner) => {
   return { token, api: new ModalClient(token, {}, runner) }
 }
 
-function vastApiBase(explicit?: string): string | undefined {
-  if (explicit !== undefined) return explicit
-  const raw = flagEnv('MERCURY_VAST_API_BASE')?.trim()
-  if (!raw) return undefined
-  try {
-    const parsed = new URL(raw)
-    if (parsed.protocol === 'http:' && (parsed.hostname === '127.0.0.1' || parsed.hostname === '[::1]')) return raw
-  } catch {}
-  return undefined
-}
-
 const vastClient = (options: VastClientOptions = {}) => {
   const key = readStoredVastApiKey()
   if (!key) throw new Error(NO_VAST_KEY)
-  const base = vastApiBase(options.vastBaseUrl)
+  const base = options.vastBaseUrl
   return new VastClient(key, base, options.timing)
 }
 
