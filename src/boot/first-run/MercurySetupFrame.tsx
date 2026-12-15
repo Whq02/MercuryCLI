@@ -135,7 +135,6 @@ export function MercurySetupFrame({
           ))}
         </Text>
       </Box>
-      {}
       <Box ref={bodyViewportRef} flexDirection="column" paddingTop={gap} overflowY="hidden">
         <Box ref={bodyRef} flexDirection="column" flexShrink={0}>
           <SetupFrameBody.Provider value={bodySlot}>{children}</SetupFrameBody.Provider>
@@ -149,7 +148,6 @@ export function MercurySetupFrame({
             onToggle={() => setNotesOpen(o => !o)}
           >
             <Text color={tokens.textMuted}>
-              {}
               {`${notesOpen ? GLYPH.chevronDown : GLYPH.chevronRight} ${bootNotes.length} boot note${bootNotes.length === 1 ? '' : 's'}`}
             </Text>
             {notesOpen ? (
