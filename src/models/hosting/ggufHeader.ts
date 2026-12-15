@@ -10,7 +10,7 @@ type GgufEngineVerdict = { state: 'known' | 'unknown' | 'unchecked'; words: stri
 type GgufParse = { state: 'ok'; header: GgufHeader } | { state: 'more' } | { state: 'bad'; reason: string }
 type GgufHeaderRead = { ok: true; header: GgufHeader; bytes: number; raw: Uint8Array } | { ok: false; status?: number; words: string; bad?: boolean }
 export type GgufEngineCheck = { state: 'known' | 'unknown' | 'unread'; words: string }
-interface GgufReadOptions { token?: string; signal?: AbortSignal; timeoutMs?: number; fetch?: typeof fetch; firstChunk?: number; headerCap?: number }
+interface GgufReadOptions { token?: string; signal?: AbortSignal }
 
 const LLAMACPP_ENGINE_TABLE: EngineTable = engineTable
 const GGUF_HEADER_CAP = 64 * 1024 * 1024
@@ -191,7 +191,8 @@ function shardFault(headers: readonly GgufHeader[]): string | undefined {
   return undefined
 }
 
-export function compareGgufWithEngine(headers: readonly GgufHeader[], build?: number, table: EngineTable = LLAMACPP_ENGINE_TABLE): GgufEngineVerdict {
+export function compareGgufWithEngine(headers: readonly GgufHeader[], build?: number): GgufEngineVerdict {
+  const table = LLAMACPP_ENGINE_TABLE
   if (build !== undefined && build !== table.build) return buildVerdict(headers[0], build, table)
   const ownEngine = build !== undefined
   const engine = engineWords(table, ownEngine)
@@ -214,11 +215,10 @@ export function compareGgufWithEngine(headers: readonly GgufHeader[], build?: nu
 }
 
 async function readRange(url: string, start: number, end: number, options: GgufReadOptions): Promise<{ status: number; bytes: Uint8Array; location?: string }> {
-  const doFetch = options.fetch ?? fetch
-  const deadline = AbortSignal.timeout(options.timeoutMs ?? READ_TIMEOUT_MS)
+  const deadline = AbortSignal.timeout(READ_TIMEOUT_MS)
   const signal = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline
   const headers: Record<string, string> = { Range: 'bytes=' + start + '-' + end, ...(options.token ? { Authorization: 'Bearer ' + options.token } : {}) }
-  const response = await doFetch(url, { method: 'GET', headers, redirect: 'manual', signal })
+  const response = await fetch(url, { method: 'GET', headers, redirect: 'manual', signal })
   const location = response.headers.get('location') ?? undefined
   if (response.status >= 300 && response.status < 400 && location) { await response.body?.cancel().catch(passedOver); return { status: response.status, bytes: new Uint8Array(), location } }
   if (response.status !== 200 && response.status !== 206) { await response.body?.cancel().catch(passedOver); return { status: response.status, bytes: new Uint8Array() } }
@@ -241,8 +241,8 @@ async function readRange(url: string, start: number, end: number, options: GgufR
 }
 
 export async function readGgufHeader(url: string, options: GgufReadOptions = {}): Promise<GgufHeaderRead> {
-  const cap = options.headerCap ?? GGUF_HEADER_CAP
-  let step = options.firstChunk ?? FIRST_CHUNK
+  const cap = GGUF_HEADER_CAP
+  let step = FIRST_CHUNK
   let target = url
   let authorised = true
   let have: Uint8Array = new Uint8Array()
@@ -281,7 +281,7 @@ export async function readGgufHeader(url: string, options: GgufReadOptions = {})
 export const hubFileUrl = (base: string, repo: string, revision: string, path: string): string => base.replace(/\/+$/, '') + '/' + repo.split('/').map(encodeURIComponent).join('/') + '/resolve/' + encodeURIComponent(revision) + '/' + path.split('/').map(encodeURIComponent).join('/')
 const shardPath = (first: string, index: number): string => first.replace(/-00001-of-(\d{5})\.gguf$/i, (_, total: string) => '-' + String(index).padStart(5, '0') + '-of-' + total + '.gguf')
 
-export async function checkGgufAgainstEngine(base: string, repo: string, revision: string, weightFile: string, options: GgufReadOptions = {}, table: EngineTable = LLAMACPP_ENGINE_TABLE): Promise<GgufEngineCheck> {
+export async function checkGgufAgainstEngine(base: string, repo: string, revision: string, weightFile: string, options: GgufReadOptions = {}): Promise<GgufEngineCheck> {
   const unread = (words: string): GgufEngineCheck => ({ state: 'unread', words: 'engine check skipped · ' + words })
   const first = await readGgufHeader(hubFileUrl(base, repo, revision, weightFile), options)
   if (!first.ok) {
@@ -289,7 +289,7 @@ export async function checkGgufAgainstEngine(base: string, repo: string, revisio
     if (first.status === 401 || first.status === 403) return unread('Hugging Face answered HTTP ' + first.status + ' for the file header (gated · sign in with /logins huggingface or accept the terms at https://huggingface.co/' + repo + ')')
     return unread(first.words)
   }
-  const early = pinFault(first.header, table, false)
+  const early = pinFault(first.header, LLAMACPP_ENGINE_TABLE, false)
   if (early) return { state: 'unknown', words: 'engine cannot load this file: ' + early.fault }
   const headers = [first.header]
   const splits = Number(first.header.kv['split.count'] ?? 1)
@@ -307,6 +307,6 @@ export async function checkGgufAgainstEngine(base: string, repo: string, revisio
       headers.push(shard.header)
     }
   }
-  const verdict = compareGgufWithEngine(headers, undefined, table)
+  const verdict = compareGgufWithEngine(headers)
   return verdict.state === 'unchecked' ? unread(verdict.words) : { state: verdict.state, words: verdict.words }
 }

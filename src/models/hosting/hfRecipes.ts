@@ -5,7 +5,7 @@ import { providerKeyCommandFailure } from '../roads/providerKeyCommand.js'
 import { probeCredentialJson, probeProviderSecretsFile } from '../sign-in/account-ledger/providerSecrets.js'
 import { HOST_RECIPES, type HostRecipe } from './recipes.js'
 import { hostRecipeSchema, hostWeightManifestSchema, hostWeightPathSchema, rememberSessionHostRecipe } from './recipesFile.js'
-import { checkGgufAgainstEngine, type GgufEngineCheck } from './ggufHeader.js'
+import { checkGgufAgainstEngine } from './ggufHeader.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
 const HF_SEARCH_LIMIT = 20
@@ -44,8 +44,7 @@ export type HfSearchOutcome = { state: 'ready'; models: HfModel[] } | { state: '
 type HfRepoOutcome = { ok: true; files: HfFile[]; config: Record<string, unknown>; revision?: string } | { ok: false; words: string }
 type HfDerivation = { ok: true; recipe: HostRecipe; engine: string; format: string; weightsGb: number } | { ok: false; reason: string }
 export interface DerivedHfRecipe { repo: string; recipe: HostRecipe; engine: string; format: string; weightsGb: number; derivedAt: number; engineCheck?: string }
-export interface HfHubOptions { signal?: AbortSignal; token?: string; base?: string; timeoutMs?: number }
-type HfEngineCheck = (base: string, repo: string, revision: string, weightFile: string, options: { token?: string; signal?: AbortSignal }) => Promise<GgufEngineCheck>
+export interface HfHubOptions { signal?: AbortSignal; token?: string; base?: string }
 const VLLM_QUANT_METHODS = new Set(['awq', 'auto_awq', 'awq_marlin', 'gptq', 'auto_gptq', 'gptq_marlin', 'fp8', 'fbgemm_fp8', 'fp_quant', 'modelopt', 'modelopt_fp4', 'modelopt_mxfp8', 'modelopt_mixed', 'compressed-tensors', 'experts_int8', 'quark', 'moe_wna16', 'torchao', 'inc', 'mxfp4', 'gpt_oss_mxfp4', 'deepseek_v4_fp8', 'mxfp8', 'humming', 'bitsandbytes', 'gguf'])
 const EXL_FORMATS: Readonly<Record<string, string>> = { exl2: 'EXL2', exl3: 'EXL3' }
 const HF_LOOK_FOR_WORDS = 'look for a GGUF, FP8, AWQ or GPTQ copy'
@@ -104,7 +103,7 @@ export function huggingFaceTokenRead(): HuggingFaceTokenRead {
   }
 }
 const timeoutSignal = (options: HfHubOptions): AbortSignal => {
-  const deadline = AbortSignal.timeout(options.timeoutMs ?? HF_TIMEOUT_MS)
+  const deadline = AbortSignal.timeout(HF_TIMEOUT_MS)
   return options.signal ? AbortSignal.any([options.signal, deadline]) : deadline
 }
 async function hubGet(path: string, options: HfHubOptions, accept = 'application/json'): Promise<Response> {
@@ -329,21 +328,20 @@ function deriveHostRecipe(model: HfModel, files: readonly HfFile[], config: Reco
   return { ok: true, recipe: trusted, engine: 'vLLM', format, weightsGb: trusted.weightsGb }
 }
 
-export async function pickHuggingFaceModel(model: HfModel, options: HfHubOptions & { fetchRepo?: (id: string, options: HfHubOptions) => Promise<HfRepoOutcome>; checkEngine?: HfEngineCheck } = {}): Promise<{ ok: true; row: DerivedHfRecipe } | { ok: false; words: string }> {
+export async function pickHuggingFaceModel(model: HfModel, options: HfHubOptions = {}): Promise<{ ok: true; row: DerivedHfRecipe } | { ok: false; words: string }> {
   const known = derived.get(model.id)
   if (known) return { ok: true, row: known }
   const chat = hfModelChat(model)
   if (!chat.ok) return { ok: false, words: model.id + ' · ' + HF_NOT_CHAT_WORDS + ' (' + chat.reason + ')' }
   if (model.gated && !options.token) return { ok: false, words: model.id + ' · ' + HF_GATED_WORDS }
-  const repo = await (options.fetchRepo ?? fetchHuggingFaceRepo)(model.id, options)
+  const repo = await fetchHuggingFaceRepo(model.id, options)
   if (!repo.ok) return { ok: false, words: model.id + ' · ' + repo.words }
   const derivation = deriveHostRecipe(model, repo.files, repo.config, repo.revision)
   if (!derivation.ok) return { ok: false, words: model.id + ' · ' + derivation.reason }
   let recipe = derivation.recipe
   let engineCheck: string | undefined
   if (recipe.engine === 'llamacpp' && recipe.weightFile) {
-    const check = options.checkEngine ? await options.checkEngine(options.base ?? HF_HUB, model.id, repo.revision ?? 'main', recipe.weightFile, { token: options.token, signal: options.signal })
-      : await checkGgufAgainstEngine(options.base ?? HF_HUB, model.id, repo.revision ?? 'main', recipe.weightFile, { token: options.token, signal: options.signal })
+    const check = await checkGgufAgainstEngine(options.base ?? HF_HUB, model.id, repo.revision ?? 'main', recipe.weightFile, { token: options.token, signal: options.signal })
     if (check.state === 'unknown') return { ok: false, words: model.id + ' · ' + check.words }
     engineCheck = check.words
     recipe = { ...recipe, verification: recipe.verification + ' · ' + (check.state === 'known' ? 'header checked against the engine' : 'header unread') }

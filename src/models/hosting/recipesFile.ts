@@ -164,13 +164,7 @@ function readHostRecipesCache(path: string): z.infer<typeof hostRecipesCacheSche
 }
 
 interface HostRecipesOptions {
-  url?: string
   signal?: AbortSignal
-  timeoutMs?: number
-  ttlMs?: number
-  now?: number
-  forceFetch?: boolean
-  shipped?: unknown
   onDrop?: (index: number, reason: string) => void
 }
 
@@ -271,7 +265,7 @@ function loadedHostRecipes(options: HostRecipesOptions): HostRecipe[] {
 
 function catalogueHostRecipes(options: HostRecipesOptions): HostRecipe[] {
   const compiledDoc: HostRecipesFile = { version: HOST_RECIPES_FILE_VERSION, publishedAt: HOST_RECIPES_PUBLISHED_AT, recipes: sortUnverifiedLast(HOST_RECIPES) }
-  const shippedDoc = parseHostRecipesDocument(options.shipped ?? shippedRecipesFile, SHIPPED_HOST_RECIPES_PATH, options.onDrop)
+  const shippedDoc = parseHostRecipesDocument(shippedRecipesFile, SHIPPED_HOST_RECIPES_PATH, options.onDrop)
   const baseDoc = shippedDoc && shippedDoc.version >= compiledDoc.version ? shippedDoc : compiledDoc
   let cachePath = ''
   let cache: z.infer<typeof hostRecipesCacheSchema> | undefined
@@ -293,7 +287,7 @@ function catalogueHostRecipes(options: HostRecipesOptions): HostRecipe[] {
 const refreshing = new Map<string, Promise<void>>()
 
 async function fetchHostRecipes(url: string, cachePath: string, previous: unknown, now: number, options: HostRecipesOptions): Promise<void> {
-  const timeout = AbortSignal.timeout(options.timeoutMs ?? HOST_RECIPES_FETCH_TIMEOUT_MS)
+  const timeout = AbortSignal.timeout(HOST_RECIPES_FETCH_TIMEOUT_MS)
   const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout
   let document = previous
   try {
@@ -314,13 +308,13 @@ async function fetchHostRecipes(url: string, cachePath: string, previous: unknow
 
 export async function refreshHostRecipes(options: HostRecipesOptions = {}): Promise<void> {
   try {
-    if (options.url === undefined && isEssentialTrafficOnly()) return
-    const url = options.url ?? HOST_RECIPES_URL
+    if (isEssentialTrafficOnly()) return
+    const url = HOST_RECIPES_URL
     const cachePath = hostRecipesCachePath()
-    const now = options.now ?? Date.now()
+    const now = Date.now()
     const cache = readHostRecipesCache(cachePath)
     const age = cache && cache.url === url ? now - cache.checkedAt : undefined
-    if (!options.forceFetch && age !== undefined && age >= 0 && age < (options.ttlMs ?? HOST_RECIPES_FETCH_TTL_MS)) return
+    if (age !== undefined && age >= 0 && age < HOST_RECIPES_FETCH_TTL_MS) return
     const key = cachePath + '\n' + url
     const running = refreshing.get(key)
     if (running) return await running
