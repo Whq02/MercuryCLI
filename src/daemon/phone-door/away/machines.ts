@@ -8,6 +8,7 @@ import { loginDigest } from './reach.ts'
 import { answeredWithin, DOOR_ANSWER_MS, MACHINE_PATH, patienceFor, type SiblingDoor, siblingDoors } from './siblings.ts'
 import { phoneFile } from './state.ts'
 
+const MISSED_DOOR_MS = 3 * 60_000
 const machine = z.object({ id: z.string().min(1).transform(id => id as MachineId), name: z.string().min(1) })
 const byNode = z.record(z.string(), machine)
 type ListedMachine = PairedMachine & { readonly reachable: boolean }
@@ -49,6 +50,7 @@ export function machineList(door: Door) {
   const saved = rememberedMachines(door.folder)
   const known = new Map(Object.entries(saved?.get() ?? {}))
   const pending = new Map<string, Promise<Door['machine'] | null>>()
+  const missedUntil = new Map<string, number>()
 
   function contact(owner: string, peer: SiblingDoor, key: string) {
     const asking = pending.get(key)
@@ -56,8 +58,12 @@ export function machineList(door: Door) {
     const reply = askMachine(peer).then(answer => {
       pending.delete(key)
       answeredWithin(owner, peer, answer !== null)
-      if (!answer || answer.id === local.id) return null
       const previous = known.get(key)
+      if (!answer || answer.id === local.id) {
+        if (previous) missedUntil.set(key, Date.now() + MISSED_DOOR_MS)
+        return null
+      }
+      missedUntil.delete(key)
       if (previous?.id !== answer.id || previous.name !== answer.name) {
         known.set(key, answer)
         try {
@@ -80,8 +86,9 @@ export function machineList(door: Door) {
       const wait = patienceFor(owner, peer, previous !== undefined)
       const reply = contact(owner, peer, key)
       if (wait === 0) return null
-      if (previous) answer = await reply
-      else {
+      if (previous) {
+        if (!missedUntil.has(key)) answer = await reply
+      } else {
         const first = await Promise.race([reply, sleep(wait, undefined, { unref: true })])
         if (first === undefined) answeredWithin(owner, peer, false)
         answer = first ?? null
@@ -102,6 +109,13 @@ export function machineList(door: Door) {
     const owner = loginDigest(phone.login)
     const siblings = await siblingDoors(443, owner)
     const others = siblings.filter(peer => peer.id !== phone.id)
+    if (missedUntil.size) {
+      const present = new Set(others.map(peer => `${owner}:${peer.id}`))
+      const now = Date.now()
+      for (const [key, until] of missedUntil) {
+        if (until <= now || !present.has(key)) missedUntil.delete(key)
+      }
+    }
     const answers = await Promise.all(others.map(peer => listedMachine(owner, peer)))
     const listed = new Map<MachineId, ListedMachine>([[local.id, local]])
     for (const answer of answers) {
