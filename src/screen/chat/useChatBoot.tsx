@@ -29,7 +29,6 @@ import { crashReportDirDisplay, markCrashReportsNoticed, resolveCrashTranscript,
 import { getCwd } from '../../platform/files/cwd.js';
 import { logForDebugging } from '../../platform/logs/debugLog.js';
 import { maybeGetTmuxMouseHint } from '../fullscreen-layout/fullscreen.js';
-import { mercuryBootPreflightEnabled, runAndRecordPreflight } from '../../platform/health/healthPreflight.js';
 import { useKickOffCheckAndDisableSovereignIfNeeded } from './useSovereignKillswitch.js';
 import { clearedSessionAt } from '../../sessions/transcripts/clearedSessions.js';
 import { subscribeTranscriptLoadDegradation, transcriptLoadDegradation } from '../../sessions/transcripts/loading.js';
@@ -267,22 +266,6 @@ export function useChatBootNotices({
     paintDegradation();
     return subscribeTranscriptLoadDegradation(paintDegradation);
   }, [focusedConnector]);
-
-  useLoad(() => {
-    if (!mercuryBootPreflightEnabled()) return;
-    void runAndRecordPreflight()
-      .then(summary => {
-        const failing = summary.failing[0];
-        if (!failing) return;
-        addNotification({
-          key: 'boot-preflight',
-          text: `boot preflight: ${failing.id} failed${failing.evidence ? ` — ${failing.evidence}` : ''} · /health for details`,
-          priority: 'high',
-          timeoutMs: 60_000,
-        });
-      })
-      .catch(passedOver);
-  }, []);
 
   useMount(() => {
     const notice = windowsShellRoadNotice();

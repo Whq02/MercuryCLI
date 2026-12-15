@@ -271,14 +271,14 @@ export function decodeLastCertSummary(raw: unknown): LastCertSummary | null {
 
 const CERT_CHIP_STALE_MS = 24 * 60 * 60 * 1000
 
-interface CertChip {
+export interface CertChip {
   verdict: CertVerdict | null
   ageMs: number | null
   ageLabel: string
   stale: boolean
 }
 
-function chipFromLastCert(summary: LastCertSummary | null, nowMs: number): CertChip {
+export function chipFromLastCert(summary: LastCertSummary | null, nowMs: number): CertChip {
   if (summary === null) {
     return { verdict: null, ageMs: null, ageLabel: 'never', stale: false }
   }
@@ -289,72 +289,4 @@ function chipFromLastCert(summary: LastCertSummary | null, nowMs: number): CertC
     ageLabel: formatAge(ageMs),
     stale: !Number.isFinite(ageMs) || ageMs < 0 || ageMs > CERT_CHIP_STALE_MS,
   }
-}
-
-
-export interface PreflightSummary {
-  verdict: CertVerdict
-  ranAt: string
-  failing: Array<{ id: string; evidence: string }>
-  degraded: Array<{ id: string; status: HealthStatus; evidence: string }>
-  durationMs: number
-  via: 'preflight'
-}
-
-export function decodePreflightSummary(raw: unknown): PreflightSummary | null {
-  if (!raw || typeof raw !== 'object') return null
-  const o = raw as Record<string, unknown>
-  if (o.via !== 'preflight') return null
-  if (o.verdict !== 'certified' && o.verdict !== 'caution' && o.verdict !== 'fault') return null
-  if (typeof o.ranAt !== 'string' || Number.isNaN(Date.parse(o.ranAt))) return null
-  const failing = Array.isArray(o.failing)
-    ? o.failing.flatMap(f =>
-        f &&
-        typeof f === 'object' &&
-        typeof (f as Record<string, unknown>).id === 'string' &&
-        typeof (f as Record<string, unknown>).evidence === 'string'
-          ? [{ id: (f as { id: string }).id, evidence: (f as { evidence: string }).evidence }]
-          : [],
-      )
-    : []
-  const isPreStatus = (v: unknown): v is HealthStatus =>
-    v === 'ok' || v === 'warn' || v === 'fail' || v === 'stale' || v === 'unknown' || v === 'off' || v === 'info'
-  const degraded = Array.isArray(o.degraded)
-    ? o.degraded.flatMap(f => {
-        const r = f as Record<string, unknown>
-        return r &&
-          typeof r === 'object' &&
-          typeof r.id === 'string' &&
-          isPreStatus(r.status) &&
-          typeof r.evidence === 'string'
-          ? [{ id: r.id, status: r.status, evidence: r.evidence }]
-          : []
-      })
-    : []
-  return {
-    verdict: o.verdict,
-    ranAt: o.ranAt,
-    failing,
-    degraded,
-    durationMs:
-      typeof o.durationMs === 'number' && Number.isFinite(o.durationMs) ? o.durationMs : 0,
-    via: 'preflight',
-  }
-}
-
-export interface ComposedCertChip extends CertChip {
-  alert?: string
-}
-
-export function composeChip(
-  summary: LastCertSummary | null,
-  preflight: PreflightSummary | null,
-  nowMs: number,
-): ComposedCertChip {
-  const base = chipFromLastCert(summary, nowMs)
-  const certAt = summary ? Date.parse(summary.ranAt) : Number.NEGATIVE_INFINITY
-  if (preflight === null || preflight.verdict !== 'fault') return base
-  const ranAt = Date.parse(preflight.ranAt)
-  if (!Number.isFinite(ranAt) || ranAt <= certAt || ranAt > nowMs + 60_000) return base
-  return { ...base, alert: `preflight: ${preflight.failing[0]?.id ?? 'fault'} — /health` }
 }

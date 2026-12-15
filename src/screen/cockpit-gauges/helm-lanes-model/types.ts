@@ -7,7 +7,7 @@ import type { CrewLedgerRow } from '../../app-state/crewLedger.js'
 import type { RunSnapshot } from '../../../engine/run/runKernel.js'
 import type { ActiveSourceUsage } from '../../../models/roads/providerUsage.js'
 import type { LiveContextUsage } from '../contextUsageLive.js'
-import type { ComposedCertChip } from '../../../platform/health/healthCertCore.js'
+import type { CertChip } from '../../../platform/health/healthCertCore.js'
 import type { PhoneGlance } from '../../../daemon/phone-door/glance.js'
 import type { SaturnWakeGlanceV1 } from '../../../daemon/saturn/saturn.js'
 import type { HelmRow } from '../../cockpit/helmFocus.js'
@@ -29,7 +29,7 @@ export type GlanceReads = {
   focusedSpendUSD: number
   focusedUnpriced: number
   ctx: LiveContextUsage
-  chip: ComposedCertChip
+  chip: CertChip
   nowMs: number
 }
 

@@ -234,15 +234,6 @@ function HelmVitalsRailImpl({ width, availRows }: { width: number; availRows?: n
             )}
           </Text>,
         )
-      case 'healthAlert':
-        return (
-          <Box key={spec.key} width={rowW}>
-            <Text wrap="truncate-end">
-              <Text color={tok.textMuted}>{'  '}</Text>
-              <Text color={tok.failure}>{`${GLYPH.fail} ${spec.text}`}</Text>
-            </Text>
-          </Box>
-        )
     }
   }
   const paintSection = (s: VitalsSectionSpec): React.ReactNode => (

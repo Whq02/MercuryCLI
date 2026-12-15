@@ -19,7 +19,7 @@ import { crewmatesOf, crewUsageLine } from '../../engine/connector/crewFacts.js'
 import type { WorkRosterV1 } from '../../engine/connector/types.js'
 import { contextPercentLabel, contextWindowLabel, foldLineOfView } from '../../engine/context-window/contextFill.js'
 import type { LiveContextUsage } from './contextUsageLive.js'
-import type { ComposedCertChip } from '../../platform/health/healthCertCore.js'
+import type { CertChip } from '../../platform/health/healthCertCore.js'
 import type { Snapshot } from '../cockpit/types.js'
 import { wrapPlain } from '../cockpit/wrapPlain.js'
 import { GLYPH } from '../theme/glyphs.js'
@@ -37,7 +37,6 @@ export type VitalsRowSpec =
   | { kind: 'ctx'; key: string; pct: number | null; pctLabel: string; color: string; tail: string; tailColor: string; row: HelmRow }
   | { kind: 'spark'; key: string; label: string; values: number[] }
   | { kind: 'health'; key: string; verdict: 'certified' | 'caution' | 'fault' | null; age: string; stale: boolean; row: HelmRow }
-  | { kind: 'healthAlert'; key: string; text: string }
 
 export type VitalsSectionSpec = {
   key: 'usage' | 'health'
@@ -62,7 +61,7 @@ export type VitalsInput = {
   ctxTurns: number | null
   ctxGrowth: readonly number[]
   activity: { pulses: number; perBin: number[] }
-  cert: Snapshot<{ data: ComposedCertChip }>
+  cert: Snapshot<{ data: CertChip }>
   now: number
   readNow: number
   tok: MercuryThemeTokens
@@ -225,7 +224,6 @@ export function buildVitalsModel(input: VitalsInput): VitalsModel {
   }
 
   const certChip = input.cert
-  const certAlert = certChip.state === 'live' ? certChip.data.alert : undefined
   const healthRows: VitalsRowSpec[] = [
     {
       kind: 'health',
@@ -235,7 +233,6 @@ export function buildVitalsModel(input: VitalsInput): VitalsModel {
       stale: certChip.state === 'live' ? certChip.data.stale : false,
       row: { kind: 'command', command: '/health', label: 'health' },
     },
-    ...(certAlert ? [{ kind: 'healthAlert' as const, key: 'health:alert', text: certAlert }] : []),
   ]
 
   const RAIL_PANEL_CHROME = 3

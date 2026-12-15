@@ -1,11 +1,5 @@
 import { readFileSync } from 'node:fs'
-import {
-  composeChip,
-  decodeLastCertSummary,
-  decodePreflightSummary,
-  type ComposedCertChip,
-} from './healthCertCore.js'
-import { lastPreflightPath } from './healthPreflight.js'
+import { chipFromLastCert, decodeLastCertSummary, type CertChip } from './healthCertCore.js'
 import { healthCertEnabled, lastCertPath } from './healthReport.js'
 import { type Snapshot } from '../../screen/cockpit/types.js'
 import { isENOENT } from '../errors/errors.js'
@@ -19,8 +13,8 @@ function readJson(path: string): unknown {
   }
 }
 
-export function healthCertSnapshot(): Snapshot<{ data: ComposedCertChip }> {
-  const none: ComposedCertChip = {
+export function healthCertSnapshot(): Snapshot<{ data: CertChip }> {
+  const none: CertChip = {
     verdict: null,
     ageMs: null,
     ageLabel: 'never',
@@ -31,9 +25,8 @@ export function healthCertSnapshot(): Snapshot<{ data: ComposedCertChip }> {
       return { state: 'off', reason: 'certificate surface gated off', source: 'health', data: none }
     }
     const summary = decodeLastCertSummary(readJson(lastCertPath()))
-    const preflight = decodePreflightSummary(readJson(lastPreflightPath()))
-    const chip = composeChip(summary, preflight, Date.now())
-    if (chip.verdict === null && !chip.alert) {
+    const chip = chipFromLastCert(summary, Date.now())
+    if (chip.verdict === null) {
       return {
         state: 'unavailable',
         reason: 'no certificate issued — run /health',
