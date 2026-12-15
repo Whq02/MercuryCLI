@@ -82,8 +82,8 @@ export type EffortEnvOverrideView =
   | { state: 'level'; raw: string; override: EffortLevel }
   | { state: 'ignored'; raw: string; override: undefined; sentence: string }
 
-export function describeEffortEnvOverride(env: NodeJS.ProcessEnv = hostEnv()): EffortEnvOverrideView {
-  const raw = flagEnv('MERCURY_EFFORT_LEVEL', env)
+export function describeEffortEnvOverride(): EffortEnvOverrideView {
+  const raw = flagEnv('MERCURY_EFFORT_LEVEL', hostEnv())
   if (raw === undefined) return { state: 'absent', override: undefined }
   const lowered = raw.toLowerCase()
   if (lowered === 'unset' || lowered === 'auto') return { state: 'deferred', raw, override: null }

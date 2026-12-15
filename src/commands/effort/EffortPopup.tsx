@@ -40,7 +40,6 @@ import {
   type EffortLevel,
   type EffortValue,
 } from '../../models/effort/effort.js'
-import { hostEnv } from '../../platform/environment/hostEnv.js'
 
 const EFFORT_POPUP_VIEW = 'effort'
 const EFFORT_POPUP_HINT = '↑↓ move · ↵ apply · esc or click outside closes'
@@ -58,8 +57,7 @@ function effortPopupRows(model: string): EffortPopupRow[] {
 }
 
 function effortPopupEnvLine(): string | null {
-  const env = hostEnv()
-  const view = describeEffortEnvOverride(env)
+  const view = describeEffortEnvOverride()
   if (view.state !== 'level' && view.state !== 'deferred') return null
   return `${EFFORT_POPUP_ENV_VAR}=${view.raw} controls this session`
 }
