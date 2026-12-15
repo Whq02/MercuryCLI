@@ -1,8 +1,7 @@
 
 import { jsCellTransformerSource } from './jsCellTransform.js'
 
-export const JS_RUNNER_SOURCE: string = `// Mercury eval kernel runner (generated; do not edit in place)
-import { createInterface } from 'node:readline'
+export const JS_RUNNER_SOURCE: string = `import { createInterface } from 'node:readline'
 import { createRequire, syncBuiltinESMExports, stripTypeScriptTypes } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import { resolve as resolvePath, join as joinPath, dirname as dirnamePath, basename as basenamePath, isAbsolute, sep as pathSep } from 'node:path'
@@ -340,8 +339,6 @@ async function runCell(id, code) {
       emit({ t: 'error', id, name: 'Interrupt', value: 'cell interrupted', traceback: '' })
     } else {
       status = 'error'
-      // Only bindings initialized by this cell count; an older global with
-      // the same name does not prove that this declaration initialized.
       const survived = (Array.isArray(names) ? names : []).filter(n => globalThis.__mercuryPersistedNames.includes(n))
       const header = error && error.message ? String(error.name) + ': ' + String(error.message) : String(error && error.name)
       let stack = String((error && error.stack) || '')
@@ -382,7 +379,6 @@ function endMarks(id) {
 }
 
 process.on('SIGINT', () => {
-  // Idle immunity: a stray SIGINT between cells is a no-op.
   if (currentCell === null) return
   for (const [bridgeId, wait] of bridgeWaits) {
     bridgeWaits.delete(bridgeId)
