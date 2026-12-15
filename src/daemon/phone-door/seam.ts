@@ -2,7 +2,7 @@ import type { SessionAskProjectionV1, SessionAsksV1 } from '../../engine/connect
 import type { daemonControlRpc } from '../control/controlSocket.js'
 import type { ChatId, FolderId, LastLine } from './wire/directory.ts'
 import type { MachineFrame, PhoneFrame } from './wire/frames.ts'
-import type { DeviceId } from './wire/pairing.ts'
+import type { DeviceId, PairedMachine } from './wire/pairing.ts'
 import type { AskId, PermissionAsk } from './wire/session.ts'
 
 export type ChatName = { readonly profile: number; readonly session: string }
@@ -140,6 +140,7 @@ export type PhoneLine = { taken(): void; dropped(): void }
 export type PhoneStart = (chat: ChatName) => void
 
 export type Door = {
+  readonly machine: Pick<PairedMachine, 'id' | 'name'>
   readonly localOrigin: string
   readonly folder: string
   hear<K extends HeardKind>(kind: K, handler: Hear<K>): void
