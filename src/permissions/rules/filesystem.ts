@@ -124,7 +124,8 @@ function toPosixPath(path: string, platform: ReturnType<typeof getPlatform> = ge
   return nativePathToShell(path, platform)
 }
 
-function relativePath(from: string, to: string, platform: ReturnType<typeof getPlatform> = getPlatform()): string {
+function relativePath(from: string, to: string): string {
+  const platform: ReturnType<typeof getPlatform> = getPlatform()
   const a = toPosixPath(from, platform)
   const b = toPosixPath(to, platform)
   const aParts = a.split(posixPath.sep).filter(Boolean)

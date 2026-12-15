@@ -90,7 +90,8 @@ function pathWithin(parent: string, child: string, platform: NodeJS.Platform): b
   return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel)
 }
 
-export function deployedRuntime(home: string = firstProfileHome()): DeployedRuntimeV1 | null {
+export function deployedRuntime(): DeployedRuntimeV1 | null {
+  const home: string = firstProfileHome()
   const platform = process.platform
   const source = sourceDeployedRuntime(home, platform)
   const release = releaseDeployedRuntime(home, platform)

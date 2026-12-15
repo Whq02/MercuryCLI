@@ -43,10 +43,10 @@ function listsRead(): Map<string, readonly Known[]> {
 const LOCAL_ENGINES = 'local'
 const ofLocalEngines = (family: string): boolean => family === LOCAL_ENGINES
 
-export function withLocalModelsInUse(logins: readonly Login[], chats: readonly Pick<Chat, 'model' | 'login' | 'next'>[], allowed: (model: string) => boolean = isModelAllowed): readonly Login[] {
+export function withLocalModelsInUse(logins: readonly Login[], chats: readonly Pick<Chat, 'model' | 'login' | 'next'>[]): readonly Login[] {
   const known = logins.find(login => ofLocalEngines(login.id))
   if (known !== undefined && known.models.length > 0) return logins
-  const inUse = chats.flatMap(chat => [chat, ...(chat.next === null ? [] : [chat.next])]).filter(on => ofLocalEngines(on.login) && allowed(on.model))
+  const inUse = chats.flatMap(chat => [chat, ...(chat.next === null ? [] : [chat.next])]).filter(on => ofLocalEngines(on.login) && isModelAllowed(on.model))
   const models = [...new Set(inUse.map(on => on.model))].map((model): Offered => ({ id: model, name: renderModelName(model) }))
   if (models.length === 0) return logins
   const local: Login = { id: LOCAL_ENGINES as LoginId, provider: providerDisplayName(LOCAL_ENGINES), by: 'api_key', local: true, windows: [], ...known, models }

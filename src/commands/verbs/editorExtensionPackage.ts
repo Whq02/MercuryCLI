@@ -32,7 +32,8 @@ interface InstalledEditorExtension {
   dir: string
 }
 
-export function installedEditorExtensions(home: string = homedir()): InstalledEditorExtension[] {
+export function installedEditorExtensions(): InstalledEditorExtension[] {
+  const home: string = homedir()
   const prefix = `${MERCURY_IDE_EXTENSION_ID}-`
   const out: InstalledEditorExtension[] = []
   for (const { editor, dir } of EDITOR_EXTENSION_HOMES) {

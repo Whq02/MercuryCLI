@@ -63,7 +63,8 @@ export const BACKGROUND_LAUNCH_MENU_ROW = {
   },
 } as const
 
-export function backgroundWorkerDelegationSentence(on: boolean = backgroundSessionsLaunchCrewmates()): string {
+export function backgroundWorkerDelegationSentence(): string {
+  const on: boolean = backgroundSessionsLaunchCrewmates()
   return on
     ? `Delegation (crewmates) is available: the operator turned on ${BACKGROUND_LAUNCH_LABEL}, so this session launches crewmates as a focused one does — when the tool is absent, plan and work single-handed; never wait for it.`
     : `Delegation (crewmates) is available only while this session holds the crewmates-allowed tag, the operator is present, or the operator has turned on ${BACKGROUND_LAUNCH_LABEL} — when the tool is absent, plan and work single-handed; never wait for it.`

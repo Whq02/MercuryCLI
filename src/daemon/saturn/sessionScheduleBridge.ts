@@ -65,7 +65,8 @@ export function takePendingScheduleEdits(): ScheduleOpRequestV1[] {
   return taken
 }
 
-export function latchSessionScheduleRoster(rows: SaturnFactsRowV1[], pushedAtMs: number = Date.now()): void {
+export function latchSessionScheduleRoster(rows: SaturnFactsRowV1[]): void {
+  const pushedAtMs: number = Date.now()
   rosterCache = rows.map(r => ({ ...r }))
   rosterPushedAtMs = pushedAtMs
 }

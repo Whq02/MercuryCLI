@@ -18,7 +18,8 @@ function readLockHolderPidSync(path: string = daemonLockPath()): number | null {
   }
 }
 
-export function lockHeldByLivePidSync(path: string = daemonLockPath()): number | null {
+export function lockHeldByLivePidSync(): number | null {
+  const path: string = daemonLockPath()
   const pid = readLockHolderPidSync(path)
   if (pid === null || !isProcessAlive(pid)) return null
   return pid
@@ -52,12 +53,14 @@ export function readPlaneRecordSync(path: string = daemonStatePath()): PlaneReco
   }
 }
 
-export function readPlaneOwnerSync(path: string = daemonStatePath()): PlaneOwnerV1 | null {
+export function readPlaneOwnerSync(): PlaneOwnerV1 | null {
+  const path: string = daemonStatePath()
   const record = readPlaneRecordSync(path)
   return record.state === 'read' ? record.owner : null
 }
 
-export function supersededByLivePlaneOwnerSync(selfPid: number = process.pid): PlaneOwnerV1 | null {
+export function supersededByLivePlaneOwnerSync(): PlaneOwnerV1 | null {
+  const selfPid: number = process.pid
   const owner = readPlaneOwnerSync()
   if (owner === null || owner.pid === selfPid || !owner.alive) return null
   return owner

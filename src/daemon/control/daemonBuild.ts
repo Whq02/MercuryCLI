@@ -48,7 +48,8 @@ export function vendoredNodeBeside(buildDir: string, platform: NodeJS.Platform =
   }
 }
 
-export function nodeForBuild(buildDir: string, fallback: string = process.execPath): string {
+export function nodeForBuild(buildDir: string): string {
+  const fallback: string = process.execPath
   return vendoredNodeBeside(buildDir) ?? fallback
 }
 
@@ -56,7 +57,8 @@ const BUILD_HOLD_FILE = 'manifest.json'
 
 let buildHoldFd: number | null = null
 
-export function holdBuild(buildDir: string = selfBuildDir()): 'held' | 'no-manifest' | 'already-held' | { unheld: string } {
+export function holdBuild(): 'held' | 'no-manifest' | 'already-held' | { unheld: string } {
+  const buildDir = selfBuildDir()
   if (buildHoldFd !== null) return 'already-held'
   if (buildDir === '') return 'no-manifest'
   const path = join(buildDir, BUILD_HOLD_FILE)
