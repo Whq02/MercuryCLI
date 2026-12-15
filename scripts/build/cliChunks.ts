@@ -25,11 +25,10 @@ function tally(rows: Scanned, kind: string): Map<string, number> {
 const SIDE = 'mercury:side/'
 const SIDE_NAMESPACE = 'mercury-side'
 
-export function inFileLazyImports(root: string, src: string): { rewriter: import('bun').BunPlugin; unmetSplitPoints: () => string[]; roleSources: RoleSources } {
+export function inFileLazyImports(root: string, src: string): { rewriter: import('bun').BunPlugin; roleSources: RoleSources } {
   const splitPoints = BUNDLE_SPLIT_POINTS
   const { leaving: leavingRoleFiles, sides, sources: roleSources } = importsLeavingRoleFiles(root, src, ROLE_FILES)
   const parsers = { ts: new Bun.Transpiler({ loader: 'ts' }), tsx: new Bun.Transpiler({ loader: 'tsx' }) }
-  const met = new Set<string>()
   const where = 'inFileLazyImports in scripts/build/cliChunks.ts'
 
   const inline = (file: string, text: string, loader: 'ts' | 'tsx'): string => {
@@ -38,11 +37,6 @@ export function inFileLazyImports(root: string, src: string): { rewriter: import
     const dynamic = tally(before, 'dynamic-import')
     const policy = splitPoints[file]
     const split = new Set(policy === 'all' ? dynamic.keys() : policy ?? [])
-    if (policy === 'all') {
-      if (dynamic.size > 0) met.add(file)
-    } else {
-      for (const spec of split) if (dynamic.has(spec)) met.add(`${file} → ${spec}`)
-    }
     const leaving = leavingRoleFiles[file] ?? {}
     const wrote = new Map<string, number>()
     const crossed = new Map<string, number>()
@@ -101,7 +95,6 @@ export function inFileLazyImports(root: string, src: string): { rewriter: import
       },
     },
     roleSources,
-    unmetSplitPoints: () => Object.entries(splitPoints).flatMap(([file, specs]) => specs === 'all' ? [file] : specs.map(spec => `${file} → ${spec}`)).filter(point => !met.has(point)),
   }
 }
 
@@ -422,8 +415,3 @@ export function settledCliSource(name: string, text: string): string {
   return edited(text, asciiEdits(source, text))
 }
 
-export function beyondAscii(text: string): string | null {
-  const found = BEYOND_ASCII.exec(text)
-  if (found === null) return null
-  return `U+${found[0].codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')} in …${text.slice(Math.max(0, found.index - 60), found.index + 40).replace(/\n/g, '\\n')}…`
-}

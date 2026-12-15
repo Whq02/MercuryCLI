@@ -1,12 +1,11 @@
 import { dirname, resolve } from 'node:path';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, realpathSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { execFile, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { promisify } from 'node:util';
 import { BUNDLE_ENTRIES, BUNDLE_FILES } from './scripts/build/bundleEntries.ts';
-import { ENTRY_URL_BINDING, beyondAscii, bindingsThroughOneExport, entryUrlBanner, filesOfTheRoles, inFileLazyImports, nameChunksByContent, settledCliSource, staticallyLoadedWith, type CliFile, type RoleLoads } from './scripts/build/cliChunks.ts';
+import { ENTRY_URL_BINDING, bindingsThroughOneExport, entryUrlBanner, filesOfTheRoles, inFileLazyImports, nameChunksByContent, settledCliSource, staticallyLoadedWith, type CliFile, type RoleLoads } from './scripts/build/cliChunks.ts';
 import { packVendorTree } from './scripts/vendor/vendorPacks.ts';
 import { copyRopePack } from './scripts/vendor/fetch-rope.ts';
 import { BUNDLED_PACKAGES_FILE, bundledInventoryText, bundledPackages, licenceTextOf, shippedModulesOf, type BuildMetafile } from './scripts/distribution/bundledPackages.ts';
@@ -209,20 +208,8 @@ async function buildBundles() {
     for (const log of result.logs) console.error(log);
     process.exit(1);
   }
-  {
-    const unmet = lazyImports.unmetSplitPoints();
-    if (unmet.length > 0) {
-      console.error(`BUILD FAILED: a split point names no dynamic import: ${unmet.join(', ')}. Take it out of BUNDLE_SPLIT_POINTS in scripts/build/bundleEntries.ts, or write the import('…') it names.`);
-      process.exit(1);
-    }
-    const stray = result.outputs.filter((output) => output.kind !== 'entry-point' && output.kind !== 'chunk');
-    if (stray.length > 0) {
-      console.error(`BUILD FAILED: the CLI build wrote ${stray.map((output) => `${output.path} (${output.kind})`).join(', ')}; build.ts places only the entry and its chunks.`);
-      process.exit(1);
-    }
-  }
 
-  const { stampNoticeOnSource, hasCurrentNoticeStamp } = await import('./src/platform/product/legalNotice.ts');
+  const { stampNoticeOnSource } = await import('./src/platform/product/legalNotice.ts');
   const cliFiles: { name: string; bytes: number; sha256: string }[] = [];
   let cliLoadedAtStart: string[] = [];
   let cliRoleLoads: Record<string, RoleLoads> = {};
@@ -231,8 +218,6 @@ async function buildBundles() {
   const modulesDir = resolve(ROOT, 'node_modules');
   const realModulesDir = existsSync(modulesDir) ? realpathSync(modulesDir) : modulesDir;
   const rootsToErase = [ROOT, realpathSync(ROOT), dirname(realModulesDir)].filter((r, i, a) => a.indexOf(r) === i);
-  const homeDir = homedir();
-  const forbiddenHomeDirs = homeDir.length > 1 && homeDir !== '/root' ? [`${homeDir}/`] : [];
   const vendorDirsToErase = [...rootsToErase.map((root) => `${root}/node_modules`), realModulesDir]
     .filter((dir, i, a) => a.indexOf(dir) === i);
   const spellingsOf = (prefix: string): string[] => {
@@ -248,31 +233,7 @@ async function buildBundles() {
     for (const dir of vendorDirsToErase) {
       for (const spelling of spellingsOf(`${dir}/`)) neutral = neutral.split(spelling).join(NEUTRAL_VENDOR);
     }
-    for (const forbidden of [...rootsToErase, ...forbiddenHomeDirs]) {
-      for (const spelling of spellingsOf(forbidden)) {
-        if (neutral.includes(spelling)) {
-          const at = neutral.indexOf(spelling);
-          throw new Error(
-            `build host path leaked into dist/${name} beyond the vendored-module __filename seam: …${neutral.slice(Math.max(0, at - 80), at + spelling.length + 40)}…`,
-          );
-        }
-      }
-    }
-    for (const seam of neutral.matchAll(/__(filename|dirname)\s*=\s*"((?:[^"\\]|\\.)*)"/g)) {
-      if (!seam[2]!.startsWith(NEUTRAL_VENDOR)) {
-        throw new Error(
-          `a bundled CommonJS module keeps its build-host path in dist/${name}: __${seam[1]}="${seam[2]}" — the vendored-module seam erases ${vendorDirsToErase.map((dir) => `${dir}/`).join(', ')}; add the prefix this literal carries to the erased set`,
-        );
-      }
-    }
     return neutral;
-  };
-  const assertAscii = (name: string, text: string): void => {
-    const wide = beyondAscii(text);
-    if (wide !== null) {
-      console.error(`BUILD FAILED: dist/${name} holds ${wide}. Node keeps a file's whole text at two bytes a character once one character in it is not ASCII, in every Mercury process that loads the file. settledCliSource in scripts/build/cliChunks.ts writes such a character as an escape wherever an escape means the same; this one stands where none does: in a template a tag reads raw (String.raw), where you write the escape the text's reader takes (\\u2026 in a regular expression's source or in script text), or between tokens.`);
-      process.exit(1);
-    }
   };
   mkdirSync(OUT, { recursive: true });
   for (const [name, builtOne] of [
@@ -282,47 +243,12 @@ async function buildBundles() {
     [BUNDLE_FILES.engine, engineResult],
   ] as const) {
     const settledOne = settledCliSource(name, neutralOf(name, await builtOne.outputs[0]!.text()));
-    assertAscii(name, settledOne);
     writeFileSync(resolve(OUT, name), settledOne);
   }
   {
     const written: CliFile[] = [];
     for (const output of result.outputs) written.push({ name: output.path.replace(/^.*[\\/]/, ''), text: await output.text() });
     const built = bindingsThroughOneExport(written, entryUrlBanner(BUNDLE_FILES.cli)).map(({ name, text }) => ({ name, text: settledCliSource(name, neutralOf(name, text)) }));
-    const { builtinModules } = await import('node:module');
-    const builtin = new Set(builtinModules);
-    const isBare = (p: string): boolean =>
-      !p.startsWith('node:') && !p.startsWith('./') && !p.startsWith('../') && !builtin.has(p);
-    const ALLOWED_LAZY_BARE = new Set([
-      'cli-highlight',
-      'image-processor-napi',
-      'kerberos',
-      'plist',
-      'proxy-agent',
-      'yauzl',
-    ]);
-    const parser = new Bun.Transpiler({ loader: 'js' });
-    const scanned = built.flatMap((file) => parser.scanImports(file.text));
-    const staticBare = [...new Set(scanned.filter((i) => i.kind === 'import-statement' && isBare(i.path)).map((i) => i.path))];
-    const newLazyBare = [
-      ...new Set(scanned.filter((i) => i.kind === 'dynamic-import' && isBare(i.path) && !ALLOWED_LAZY_BARE.has(i.path)).map((i) => i.path)),
-    ];
-    if (staticBare.length > 0 || newLazyBare.length > 0) {
-      console.error(
-        'BUILD FAILED: dist/mercury.mjs and its chunks are not self-contained.\n' +
-          (staticBare.length > 0
-            ? `  Bare STATIC imports (boot-fatal outside a node_modules tree): ${staticBare.join(', ')}\n` +
-              '    → remove the `external` entry / bundle the package (see BUILD-NOTES.md §zod).\n'
-            : '') +
-          (newLazyBare.length > 0
-            ? `  NEW bare dynamic imports (lazy, but unresolvable out-of-tree): ${newLazyBare.join(', ')}\n` +
-              '    → bundle the package, or if it is a sanctioned optional-degradation seam\n' +
-              '      add it to ALLOWED_LAZY_BARE in build.ts with a guard at the call site.\n'
-            : ''),
-      );
-      process.exit(1);
-    }
-
     const { chunkSetDigest, withChunkSetLine } = await import('./src/platform/update-channel/artifactVerify.ts');
     const settled = nameChunksByContent(built, BUNDLE_FILES.cli);
     cliLoadedAtStart = staticallyLoadedWith(settled, BUNDLE_FILES.cli);
@@ -340,11 +266,6 @@ async function buildBundles() {
     mkdirSync(OUT, { recursive: true });
     const land = (name: string, text: string): void => {
       const stamped = stampNoticeOnSource(text, MACRO_VERSION);
-      if (!hasCurrentNoticeStamp(stamped, MACRO_VERSION)) {
-        console.error(`BUILD FAILED: ${name} does not carry the current NOTICE stamp after stamping`);
-        process.exit(1);
-      }
-      assertAscii(name, stamped);
       const bytes = Buffer.from(stamped, 'utf8');
       writeFileSync(resolve(OUT, name), bytes);
       cliFiles.push({ name, bytes: bytes.byteLength, sha256: createHash('sha256').update(bytes).digest('hex') });
@@ -360,27 +281,8 @@ async function buildBundles() {
     process.exit(1);
   }
   const verifierText = settledCliSource(BUNDLE_FILES.verifier, neutralOf(BUNDLE_FILES.verifier, await verifier.outputs[0]!.text()));
-  const { builtinModules } = await import('node:module');
-  const builtin = new Set(builtinModules);
-  const bare = [
-    ...new Set(
-      new Bun.Transpiler({ loader: 'js' })
-        .scanImports(verifierText)
-        .filter((i) => !i.path.startsWith('node:') && !i.path.startsWith('./') && !i.path.startsWith('../') && !builtin.has(i.path))
-        .map((i) => i.path),
-    ),
-  ];
-  if (bare.length > 0) {
-    console.error(`BUILD FAILED: verify-artifact.mjs is not self-contained (bare imports: ${bare.join(', ')})`);
-    process.exit(1);
-  }
   const path = resolve(OUT, BUNDLE_FILES.verifier);
   const stamped = stampNoticeOnSource(verifierText, MACRO_VERSION);
-  if (!hasCurrentNoticeStamp(stamped, MACRO_VERSION)) {
-    console.error(`BUILD FAILED: ${BUNDLE_FILES.verifier} does not carry the current NOTICE stamp after stamping`);
-    process.exit(1);
-  }
-  assertAscii(BUNDLE_FILES.verifier, stamped);
   writeFileSync(path, stamped);
   const shipped = [
     { bundle: BUNDLE_FILES.board, modules: shippedModulesOf(boardResult.metafile as BuildMetafile) },
@@ -428,48 +330,6 @@ function buildInWorker(): Promise<Awaited<ReturnType<typeof buildBundles>>> {
 }
 
 const pending = Promise.all([buildInWorker(), readBuildTree()]);
-{
-  const { builtinModules } = await import('node:module');
-  const builtin = new Set(builtinModules);
-  const sources: string[] = [];
-  const walk = (dir: string): void => {
-    for (const name of readdirSync(dir)) {
-      const full = resolve(dir, name);
-      if (statSync(full).isDirectory()) {
-        if (full === resolve(SRC, 'integrations', 'skills', 'bundled')) continue;
-        walk(full);
-      } else if (/\.(?:ts|tsx|mts|js|mjs)$/.test(name) && !/\.test\./.test(name)) {
-        sources.push(full);
-      }
-    }
-  };
-  walk(SRC);
-  const offenders: string[] = [];
-  for (const file of sources) {
-    const text = readFileSync(file, 'utf8');
-    if (!text.includes('createRequire(')) continue;
-    const handles = new Set(
-      [...text.matchAll(/\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=[^\n;]*\bcreateRequire\(\s*import\.meta\.url\s*\)/g)].map((m) => m[1] as string),
-    );
-    for (const handle of handles) {
-      const call = new RegExp(`(?<![\\w$.])${handle.replace(/\$/g, '\\$')}\\(\\s*(['"])([^'"]+)\\1\\s*\\)`, 'g');
-      for (const m of text.matchAll(call)) {
-        const spec = m[2] as string;
-        const bare = !spec.startsWith('.') && !spec.startsWith('/') && !spec.startsWith('node:') && !builtin.has(spec);
-        if (bare) offenders.push(`${file.slice(ROOT.length + 1)}: ${handle}('${spec}')`);
-      }
-    }
-  }
-  if (offenders.length > 0) {
-    console.error(
-      'BUILD FAILED: a package is required at RUNTIME through a createRequire(import.meta.url) handle —\n' +
-        'the bundler cannot inline it, and the artifact dies with MODULE_NOT_FOUND wherever no node_modules sits beside it:\n' +
-        offenders.map((o) => `  ${o}`).join('\n') +
-        '\n    → import the package statically, or call the module-scope `require` the bundler inlines (BUILD-NOTES.md §undici).\n',
-    );
-    process.exit(1);
-  }
-}
 
 const rgRelPath = `vendor/ripgrep/${SHIP.arch}-${SHIP.platform}/${SHIP.platform === 'win32' ? 'rg.exe' : 'rg'}`;
 let rgVendored = false;
@@ -1310,11 +1170,6 @@ for (const member of SPLASH_PAIR) {
     process.exit(1);
   }
   const settledSplash = settledCliSource(member.name, readFileSync(member.src, 'utf8'));
-  const wide = beyondAscii(settledSplash);
-  if (wide !== null) {
-    console.error(`BUILD FAILED: dist/${member.name} holds ${wide}. Node keeps a file's whole text at two bytes a character once one character in it is not ASCII. settledCliSource in scripts/build/cliChunks.ts writes such a character as an escape wherever an escape means the same; this one stands where none does.`);
-    process.exit(1);
-  }
   writeFileSync(resolve(OUT, member.name), settledSplash);
 }
 

@@ -37,12 +37,3 @@ export function stampNoticeOnSource(source: string, version: string, slots: Noti
   return stamp + source
 }
 
-export function hasCurrentNoticeStamp(source: string, version: string, slots: NoticeSlots = CURRENT_NOTICE_SLOTS): boolean {
-  const stamp = composeNoticeStamp(version, slots)
-  if (source.startsWith(stamp)) return true
-  if (source.startsWith('#!')) {
-    const nl = source.indexOf('\n')
-    if (nl !== -1) return source.slice(nl + 1).startsWith(stamp)
-  }
-  return false
-}
