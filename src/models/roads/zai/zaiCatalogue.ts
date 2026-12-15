@@ -56,9 +56,9 @@ export type ZaiKeyProbe =
   | { state: 'refused'; status: number; message?: string }
   | { state: 'unreachable'; message: string }
 
-export async function probeZaiKey(key: string, plan: ZaiApiPlan, io?: { fetchImpl?: typeof fetch; env?: NodeJS.ProcessEnv }): Promise<ZaiKeyProbe> {
+export async function probeZaiKey(key: string, plan: ZaiApiPlan): Promise<ZaiKeyProbe> {
   try {
-    const result = await fetchZaiLiveModels({ baseUrl: zaiApiBase(io?.env ?? hostEnv(), plan), key, ...(io?.fetchImpl ? { fetchImpl: io.fetchImpl } : {}) })
+    const result = await fetchZaiLiveModels({ baseUrl: zaiApiBase(hostEnv(), plan), key })
     return { state: 'accepted', models: result.models.length }
   } catch (error) {
     if (error instanceof ZaiCatalogueHttpError && error.refused) return { state: 'refused', status: error.status, ...(error.said ? { message: error.said } : {}) }
@@ -69,10 +69,9 @@ export async function probeZaiKey(key: string, plan: ZaiApiPlan, io?: { fetchImp
 async function fetchZaiLiveModels(opts: {
   baseUrl: string
   key: string
-  fetchImpl?: typeof fetch
 }): Promise<{ models: ZaiLiveModel[]; fetchedAtMs: number }> {
-  const fetchImpl = opts.fetchImpl ?? getApiFetch()
-  const proxyOptions = opts.fetchImpl ? {} : getProxyFetchOptions()
+  const fetchImpl = getApiFetch()
+  const proxyOptions = getProxyFetchOptions()
   let response: Response
   try {
     response = await fetchWithProviderDeadline(fetchImpl, 'zai', CATALOGUE_FETCH_TIMEOUT_MS, `${opts.baseUrl.replace(/\/+$/, '')}/models`, {
@@ -102,9 +101,8 @@ type ZaiPlanLearning =
   | { plan: ZaiKeyPlanWord; models: ZaiLiveModel[]; fetchedAtMs: number }
   | { plan: undefined; refused: boolean; error: Error }
 
-export async function learnZaiKeyPlan(key: string, io?: { env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch }): Promise<ZaiPlanLearning> {
-  const env = io?.env ?? hostEnv()
-  const fetchImpl = io?.fetchImpl ? { fetchImpl: io.fetchImpl } : {}
+export async function learnZaiKeyPlan(key: string): Promise<ZaiPlanLearning> {
+  const env = hostEnv()
   const asked = new Set<string>()
   let refusal: ZaiCatalogueHttpError | undefined
   for (const plan of ['general', 'coding'] as const) {
@@ -112,7 +110,7 @@ export async function learnZaiKeyPlan(key: string, io?: { env?: NodeJS.ProcessEn
     if (asked.has(baseUrl)) continue
     asked.add(baseUrl)
     try {
-      const result = await fetchZaiLiveModels({ baseUrl, key, ...fetchImpl })
+      const result = await fetchZaiLiveModels({ baseUrl, key })
       rememberZaiKeyPlan(key, plan)
       return { plan, models: result.models, fetchedAtMs: result.fetchedAtMs }
     } catch (error) {
@@ -131,12 +129,12 @@ export async function learnZaiKeyPlan(key: string, io?: { env?: NodeJS.ProcessEn
   }
 }
 
-async function listForDispatch(dispatch: ZaiDispatch, env: NodeJS.ProcessEnv, fetchImpl: { fetchImpl?: typeof fetch }): Promise<{ plan: ZaiKeyPlanWord; models: ZaiLiveModel[]; fetchedAtMs: number }> {
+async function listForDispatch(dispatch: ZaiDispatch, env: NodeJS.ProcessEnv): Promise<{ plan: ZaiKeyPlanWord; models: ZaiLiveModel[]; fetchedAtMs: number }> {
   if (dispatch.planSource !== 'assumed') {
-    const result = await fetchZaiLiveModels({ baseUrl: listBase(env, dispatch.plan), key: dispatch.key, ...fetchImpl })
+    const result = await fetchZaiLiveModels({ baseUrl: listBase(env, dispatch.plan), key: dispatch.key })
     return { plan: dispatch.plan, models: result.models, fetchedAtMs: result.fetchedAtMs }
   }
-  const learned = await learnZaiKeyPlan(dispatch.key, { env, ...fetchImpl })
+  const learned = await learnZaiKeyPlan(dispatch.key)
   if (learned.plan === undefined) throw learned.error
   return learned
 }
@@ -173,26 +171,20 @@ function nothingUsable(snapshot: ZaiCatalogueSnapshot | null): boolean {
   return snapshot === null || (snapshot.models.length === 0 && snapshot.lastError !== undefined)
 }
 
-export function refreshZaiCatalogue(opts?: {
-  force?: boolean
-  fetchImpl?: typeof fetch
-  env?: NodeJS.ProcessEnv
-  now?: () => number
-}): Promise<ZaiCatalogueSnapshot | null> {
-  const env = opts?.env ?? hostEnv()
-  const now = opts?.now ?? Date.now
+export function refreshZaiCatalogue(opts?: { force?: boolean }): Promise<ZaiCatalogueSnapshot | null> {
+  const env = hostEnv()
   const dispatch = resolveZaiDispatch(env)
   const identity = catalogueIdentity(env)
   const cached = dispatch ? (catalogueCache.get(identity) ?? null) : null
   if (!dispatch || !catalogueTrafficVerdict('zai', env).allowed) return Promise.resolve(cached)
   const anchor = cached?.lastAttemptAtMs ?? cached?.fetchedAtMs ?? 0
-  if (!opts?.force && cached && now() - anchor < ZAI_CATALOGUE_TTL_MS) return Promise.resolve(cached)
+  if (!opts?.force && cached && Date.now() - anchor < ZAI_CATALOGUE_TTL_MS) return Promise.resolve(cached)
   const existing = catalogueInFlight.get(identity)
   if (existing) return existing
   const work = (async (): Promise<ZaiCatalogueSnapshot | null> => {
     try {
-      const result = await listForDispatch(dispatch, env, opts?.fetchImpl ? { fetchImpl: opts.fetchImpl } : {})
-      const readAt = now()
+      const result = await listForDispatch(dispatch, env)
+      const readAt = Date.now()
       const noPlanRoster = result.plan === 'coding' && result.models.length === 0
       const snapshot: ZaiCatalogueSnapshot = {
         keySource: dispatch.source, plan: result.plan, models: result.models,
@@ -207,7 +199,7 @@ export function refreshZaiCatalogue(opts?: {
         plan: dispatch.plan,
         models: refused ? [] : (cached?.models ?? []),
         fetchedAtMs: refused ? 0 : (cached?.fetchedAtMs ?? 0),
-        lastAttemptAtMs: now(),
+        lastAttemptAtMs: Date.now(),
         lastError: (error instanceof Error ? error.message : String(error)).split(dispatch.key).join('[redacted]'),
       }
       catalogueCache.set(identity, snapshot)
@@ -221,11 +213,11 @@ export function refreshZaiCatalogue(opts?: {
   return work
 }
 
-export function kickZaiCatalogue(opts?: { env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch }): boolean {
-  const env = opts?.env ?? hostEnv()
+export function kickZaiCatalogue(): boolean {
+  const env = hostEnv()
   if (!catalogueTrafficVerdict('zai', env).allowed) return false
   if (!nothingUsable(getCachedZaiCatalogue(env))) return false
-  void refreshZaiCatalogue({ env, ...(opts?.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}) }).catch(passedOverAs(null))
+  void refreshZaiCatalogue().catch(passedOverAs(null))
   return true
 }
 
@@ -252,8 +244,8 @@ function floorRows(): ZaiCatalogueRow[] {
   return rows
 }
 
-export function zaiCatalogueRows(env: NodeJS.ProcessEnv = hostEnv()): { rows: ZaiCatalogueRow[]; source: ZaiCatalogueSource } {
-  const snapshot = getCachedZaiCatalogue(env)
+export function zaiCatalogueRows(): { rows: ZaiCatalogueRow[]; source: ZaiCatalogueSource } {
+  const snapshot = getCachedZaiCatalogue()
   const state = catalogueState(snapshot)
   if (!snapshot || state === 'pins' || state === 'unread') {
     const rows = floorRows()
@@ -279,8 +271,8 @@ export function zaiCatalogueRows(env: NodeJS.ProcessEnv = hostEnv()): { rows: Za
   return { rows, source: { kind: 'live', count: rows.length, fetchedAtMs: snapshot.fetchedAtMs } }
 }
 
-export function zaiCatalogueSourceWords(env: NodeJS.ProcessEnv = hostEnv()): string | undefined {
-  const { source } = zaiCatalogueRows(env)
+export function zaiCatalogueSourceWords(): string | undefined {
+  const { source } = zaiCatalogueRows()
   if (source.kind !== 'live') return undefined
   return `${source.count} ${source.count === 1 ? 'model' : 'models'} live`
 }

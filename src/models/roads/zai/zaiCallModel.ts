@@ -96,7 +96,6 @@ import {
   compatTerminalFaultText,
 } from '../openaicompat/compatChatCallModel.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
-import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { settleToolChoice } from '../toolRules.js'
 
 function overflowOf(fault: Pick<ZaiFault, 'code' | 'message'> & { status?: number }): OverflowSignal | null {
@@ -190,7 +189,7 @@ export async function* zaiCallModel(params: CallModelParams): CallModelStream {
     )
     return
   }
-  const planWord = dispatch.planSource === 'stored' ? undefined : zaiKeyPlanUnknownWord(hostEnv())
+  const planWord = dispatch.planSource === 'stored' ? undefined : zaiKeyPlanUnknownWord()
   if (planWord !== undefined) {
     yield apiErrorMessage(`${API_ERROR_MESSAGE_PREFIX}: ${planWord}. Model '${modelId}' cannot run.`)
     return
@@ -296,7 +295,7 @@ export async function* zaiCallModel(params: CallModelParams): CallModelStream {
   while (retries.next()) {
     attemptStartedAtMs = Date.now()
     const signInRequest = captureSignInRequest('zai', apiKey)
-    const requestUrl = zaiChatCompletionsUrl(hostEnv(), dispatch.plan)
+    const requestUrl = zaiChatCompletionsUrl(dispatch.plan)
     const replay = zaiReplayScope(modelId, requestUrl, apiKey, dispatch.plan)
     let outcome = yield* streamOneZaiAttempt({
       request: replay ? { ...request, messages: replay.history(request.messages, history) } : request,
@@ -329,7 +328,7 @@ export async function* zaiCallModel(params: CallModelParams): CallModelStream {
       const kind = compatFaultToTypedError(fault)
       return kind === 'authentication_failed' || kind === 'billing_error'
     }
-    const otherBaseDiffers = zaiChatCompletionsUrl(hostEnv(), otherZaiKeyPlan(dispatch.plan)) !== zaiChatCompletionsUrl(hostEnv(), dispatch.plan)
+    const otherBaseDiffers = zaiChatCompletionsUrl(otherZaiKeyPlan(dispatch.plan)) !== zaiChatCompletionsUrl(dispatch.plan)
     if (outcome.retryEligible && refusedClass(outcome.fault) && (dispatch.planSource === 'assumed' || dispatch.planSource === 'learned') && planTrial === undefined && otherBaseDiffers && await retries.again(outcome.fault)) {
       planTrial = { from: dispatch.plan, fault: outcome.fault }
       dispatch = { ...dispatch, plan: otherZaiKeyPlan(dispatch.plan), planSource: 'assumed' }

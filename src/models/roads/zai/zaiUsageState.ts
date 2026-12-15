@@ -10,13 +10,6 @@ import { zaiApiBase } from './zaiClient.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { nextMicrotask } from '../../../platform/async/timers.js'
 
-interface ZaiUsageIo {
-  fetchImpl?: typeof fetch
-  env?: NodeJS.ProcessEnv
-  now?: () => number
-  force?: boolean
-}
-
 type ZaiAuthForm = 'raw' | 'bearer'
 
 interface ZaiQuotaWindow {
@@ -57,15 +50,8 @@ const MESSAGE_LIMIT = 80
 const UNIT_MINUTES: Record<number, number> = { 3: 60, 5: 30 * 24 * 60, 6: 7 * 24 * 60 }
 const CREDIT_TYPES = new Set(['CREDIT_LIMIT', 'TOKENS_LIMIT'])
 
-function zaiQuotaLimitUrl(env: NodeJS.ProcessEnv = hostEnv()): string {
-  return `${new URL(zaiApiBase(env, 'coding')).origin}${QUOTA_PATH}`
-}
-
-function usageFetch(io?: ZaiUsageIo): { fetchImpl: typeof fetch; proxyOptions: Record<string, unknown> } {
-  return {
-    fetchImpl: io?.fetchImpl ?? getApiFetch(),
-    proxyOptions: io?.fetchImpl ? {} : (getProxyFetchOptions() as Record<string, unknown>),
-  }
+function zaiQuotaLimitUrl(): string {
+  return `${new URL(zaiApiBase(hostEnv(), 'coding')).origin}${QUOTA_PATH}`
 }
 
 function wireNumber(value: unknown): number | undefined {
@@ -177,20 +163,20 @@ let stateIdentity = 'none'
 let inFlight: Promise<ZaiObservedQuota | null> | null = null
 let statedWindow: { resetsAtMs: number; identity: string } | null = null
 
-function activeKeyIdentity(env: NodeJS.ProcessEnv = hostEnv()): string {
-  return credentialFingerprint(resolveZaiDispatch(env)?.key)
+function activeKeyIdentity(): string {
+  return credentialFingerprint(resolveZaiDispatch()?.key)
 }
 
-export function recordZaiStatedWindow(resetsAtMs: number, env: NodeJS.ProcessEnv = hostEnv()): void {
-  statedWindow = { resetsAtMs, identity: activeKeyIdentity(env) }
+export function recordZaiStatedWindow(resetsAtMs: number): void {
+  statedWindow = { resetsAtMs, identity: activeKeyIdentity() }
 }
 
-export function zaiStatedWindowResetMs(env: NodeJS.ProcessEnv = hostEnv(), nowMs: number = Date.now()): number | undefined {
-  return statedWindow !== null && statedWindow.resetsAtMs > nowMs && statedWindow.identity === activeKeyIdentity(env) ? statedWindow.resetsAtMs : undefined
+export function zaiStatedWindowResetMs(nowMs: number = Date.now()): number | undefined {
+  return statedWindow !== null && statedWindow.resetsAtMs > nowMs && statedWindow.identity === activeKeyIdentity() ? statedWindow.resetsAtMs : undefined
 }
 
-function dropStale(env: NodeJS.ProcessEnv = hostEnv()): void {
-  if (stateIdentity !== activeKeyIdentity(env)) {
+function dropStale(): void {
+  if (stateIdentity !== activeKeyIdentity()) {
     observed = null
     lastFailure = null
     authForm = 'raw'
@@ -198,13 +184,13 @@ function dropStale(env: NodeJS.ProcessEnv = hostEnv()): void {
   }
 }
 
-export function zaiObservedQuota(env: NodeJS.ProcessEnv = hostEnv()): ZaiObservedQuota | null {
-  dropStale(env)
+export function zaiObservedQuota(): ZaiObservedQuota | null {
+  dropStale()
   return observed
 }
 
-export function zaiLastQuotaFailure(env: NodeJS.ProcessEnv = hostEnv()): ZaiQuotaFailure | null {
-  dropStale(env)
+export function zaiLastQuotaFailure(): ZaiQuotaFailure | null {
+  dropStale()
   return lastFailure
 }
 
@@ -215,12 +201,11 @@ function authorizationHeader(key: string, form: ZaiAuthForm): string {
 async function askQuota(
   key: string,
   form: ZaiAuthForm,
-  io: ZaiUsageIo | undefined,
 ): Promise<{ state: 'confirmed'; quota: ZaiObservedQuota } | { state: 'refused'; status: number; code?: number; message?: string; auth: boolean } | { state: 'unreachable'; message: string }> {
-  const env = io?.env ?? hostEnv()
-  const { fetchImpl, proxyOptions } = usageFetch(io)
+  const fetchImpl = getApiFetch()
+  const proxyOptions = getProxyFetchOptions()
   try {
-    const response = await fetchWithProviderDeadline(fetchImpl, 'zai', PROBE_TIMEOUT_MS, zaiQuotaLimitUrl(env), {
+    const response = await fetchWithProviderDeadline(fetchImpl, 'zai', PROBE_TIMEOUT_MS, zaiQuotaLimitUrl(), {
       method: 'GET',
       headers: {
         accept: 'application/json',
@@ -249,7 +234,7 @@ async function askQuota(
         auth: isZaiAuthCode(verdict.code),
       }
     }
-    const quota = decodeZaiQuota(body, io?.now?.() ?? Date.now())
+    const quota = decodeZaiQuota(body, Date.now())
     if (!quota) return { state: 'refused', status: response.status, message: 'the answer stated no quota row', auth: false }
     return { state: 'confirmed', quota }
   } catch (error) {
@@ -257,7 +242,7 @@ async function askQuota(
   }
 }
 
-async function fetchZaiQuota(key: string, io?: ZaiUsageIo): Promise<ZaiQuotaProbe> {
+async function fetchZaiQuota(key: string): Promise<ZaiQuotaProbe> {
   const identity = credentialFingerprint(key)
   if (stateIdentity !== identity) {
     observed = null
@@ -266,12 +251,12 @@ async function fetchZaiQuota(key: string, io?: ZaiUsageIo): Promise<ZaiQuotaProb
     stateIdentity = identity
   }
   let form = authForm
-  let answer = await askQuota(key, form, io)
+  let answer = await askQuota(key, form)
   if (answer.state === 'refused' && answer.auth) {
     form = form === 'raw' ? 'bearer' : 'raw'
-    answer = await askQuota(key, form, io)
+    answer = await askQuota(key, form)
   }
-  const atMs = io?.now?.() ?? Date.now()
+  const atMs = Date.now()
   if (answer.state === 'confirmed') {
     observed = answer.quota
     lastFailure = null
@@ -294,11 +279,11 @@ async function fetchZaiQuota(key: string, io?: ZaiUsageIo): Promise<ZaiQuotaProb
   return answer
 }
 
-export function refreshZaiQuota(io?: ZaiUsageIo): Promise<ZaiObservedQuota | null> {
-  const now = io?.now?.() ?? Date.now()
-  const env = io?.env ?? hostEnv()
-  dropStale(env)
-  if (!io?.force && observed !== null && now - observed.observedAtMs < USAGE_POLL_TTL_MS) {
+export function refreshZaiQuota(opts?: { force?: boolean }): Promise<ZaiObservedQuota | null> {
+  const now = Date.now()
+  const env = hostEnv()
+  dropStale()
+  if (!opts?.force && observed !== null && now - observed.observedAtMs < USAGE_POLL_TTL_MS) {
     return Promise.resolve(observed)
   }
   if (inFlight) return inFlight
@@ -307,7 +292,7 @@ export function refreshZaiQuota(io?: ZaiUsageIo): Promise<ZaiObservedQuota | nul
     try {
       const dispatch = resolveZaiDispatch(env)
       if (dispatch?.plan !== 'coding') return observed
-      await fetchZaiQuota(dispatch.key, io)
+      await fetchZaiQuota(dispatch.key)
       return observed
     } catch {
       return observed

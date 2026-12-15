@@ -17,8 +17,8 @@ function explicitZaiKeyPlan(env: Record<string, string | undefined> = hostEnv())
   return word !== undefined && PLAN_WORDS.has(word) ? (word as ZaiKeyPlanWord) : undefined
 }
 
-export function zaiKeyPlanUnknownWord(env: Record<string, string | undefined> = hostEnv()): string | undefined {
-  const word = planWordOf(env)
+export function zaiKeyPlanUnknownWord(): string | undefined {
+  const word = planWordOf(hostEnv())
   if (word === undefined || PLAN_WORDS.has(word)) return undefined
   return `${ZAI_KEY_PLAN_ENV}=${word} is not a plan Mercury knows — coding (a GLM Coding Plan key) or general; unset it and the plan is read from the key's own models list`
 }

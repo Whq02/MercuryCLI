@@ -384,7 +384,7 @@ function providerStatedWindowResetMs(model: string | null | undefined, nowMs: nu
   }
   if (family === 'zai') {
     const { zaiStatedWindowResetMs } = require('./zai/zaiUsageState.js') as typeof import('./zai/zaiUsageState.js')
-    return zaiStatedWindowResetMs(undefined, nowMs)
+    return zaiStatedWindowResetMs(nowMs)
   }
   return undefined
 }

@@ -32,8 +32,8 @@ export function zaiApiBase(env: NodeJS.ProcessEnv = hostEnv(), plan: ZaiApiPlan 
   const pinned = (plan === 'coding' ? flagEnv('MERCURY_ZAI_CODING_API_BASE', env)?.trim() : undefined) || flagEnv('MERCURY_ZAI_API_BASE', env)?.trim()
   return (pinned || production).replace(/\/+$/, '')
 }
-export function zaiChatCompletionsUrl(env: NodeJS.ProcessEnv = hostEnv(), plan: ZaiApiPlan = 'general'): string {
-  return `${zaiApiBase(env, plan)}/chat/completions`
+export function zaiChatCompletionsUrl(plan: ZaiApiPlan = 'general'): string {
+  return `${zaiApiBase(hostEnv(), plan)}/chat/completions`
 }
 const TOTAL_TIMEOUT_MS = 50 * 60_000
 
@@ -169,7 +169,8 @@ function zaiStatedResetWaitMs(message: string, nowMs: number = Date.now()): numb
   return waitMs
 }
 
-function mapZaiHttpFailure(status: number, body: unknown, headers?: { get(name: string): string | null }, nowMs: number = Date.now()): ZaiFault {
+function mapZaiHttpFailure(status: number, body: unknown, headers?: { get(name: string): string | null }): ZaiFault {
+  const nowMs = Date.now()
   const o = typeof body === 'object' && body !== null ? (body as Record<string, unknown>) : undefined
   const err = typeof o?.error === 'object' && o.error !== null ? (o.error as Record<string, unknown>) : undefined
   const codeNum = Number(err?.code ?? o?.code)
@@ -205,7 +206,6 @@ interface ZaiStreamOptions {
   apiKey: string
   request: ZaiChatRequest
   signal?: AbortSignal
-  fetchImpl?: typeof fetch
   idleTimeoutMs?: number
   silentAfterHeadersMs?: number | null
   onStreamActivity?: (atMs: number) => void
@@ -286,8 +286,8 @@ export async function* streamZaiChat(options: ZaiStreamOptions): AsyncGenerator<
     }, firstByteBudget)
     firstByteTimer.unref?.()
     try {
-      const fetchImpl = options.fetchImpl ?? getApiFetch()
-      const proxyOptions = options.fetchImpl ? {} : getProxyFetchOptions()
+      const fetchImpl = getApiFetch()
+      const proxyOptions = getProxyFetchOptions()
       response = await fetchImpl(url, {
         method: 'POST',
         headers: {
