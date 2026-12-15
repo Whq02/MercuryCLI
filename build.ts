@@ -116,7 +116,7 @@ async function buildBundles() {
       target: 'node',
       format: 'esm',
       metafile: true,
-      minify: process.env.MERCURY_BUILD_MINIFY === 'oracle' ? { whitespace: true, syntax: true, identifiers: false } : true,
+      minify: true,
     }),
     Bun.build({
       entrypoints: [resolve(ROOT, BUNDLE_ENTRIES.guard)],
@@ -124,7 +124,7 @@ async function buildBundles() {
       target: 'node',
       format: 'esm',
       metafile: true,
-      minify: process.env.MERCURY_BUILD_MINIFY === 'oracle' ? { whitespace: true, syntax: true, identifiers: false } : true,
+      minify: true,
     }),
     Bun.build({
       entrypoints: [resolve(ROOT, BUNDLE_ENTRIES.sessionJob)],
@@ -132,7 +132,7 @@ async function buildBundles() {
       target: 'node',
       format: 'esm',
       metafile: true,
-      minify: process.env.MERCURY_BUILD_MINIFY === 'oracle' ? { whitespace: true, syntax: true, identifiers: false } : true,
+      minify: true,
     }),
     Bun.build({
       entrypoints: [resolve(ROOT, BUNDLE_ENTRIES.engine)],
@@ -140,7 +140,7 @@ async function buildBundles() {
       target: 'node',
       format: 'esm',
       metafile: true,
-      minify: process.env.MERCURY_BUILD_MINIFY === 'oracle' ? { whitespace: true, syntax: true, identifiers: false } : true,
+      minify: true,
       define: {
         MACRO: JSON.stringify(MACRO),
         'process.env.NODE_ENV': JSON.stringify('production'),
@@ -155,10 +155,7 @@ async function buildBundles() {
       format: 'esm',
       metafile: true,
       sourcemap: 'none',
-      minify:
-        process.env.MERCURY_BUILD_MINIFY === 'oracle'
-          ? { whitespace: true, syntax: true, identifiers: false }
-          : true,
+      minify: true,
       plugins: [mercuryPlugin, lazyImports.rewriter],
       banner: entryUrlBanner(BUNDLE_FILES.cli),
       loader: {
@@ -188,10 +185,7 @@ async function buildBundles() {
       format: 'esm',
       metafile: true,
       sourcemap: 'none',
-      minify:
-        process.env.MERCURY_BUILD_MINIFY === 'oracle'
-          ? { whitespace: true, syntax: true, identifiers: false }
-          : true,
+      minify: true,
       plugins: [mercuryPlugin],
       define: {
         MACRO: JSON.stringify(MACRO),

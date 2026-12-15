@@ -320,10 +320,6 @@ same vendored files. `bundleSha256` names the exact bundle bytes.
 
 The build stamp resolves `MERCURY_BUILD_TIME` (ISO string), then
 `SOURCE_DATE_EPOCH` (seconds), then the wall clock.
-`MERCURY_BUILD_MINIFY=oracle` keeps whitespace and syntax minification
-(dead-branch elimination unchanged) but preserves identifiers, because the
-full minifier's identifier renamer is nondeterministic across identical
-inputs.
 
 ## Packaging and launchers
 
