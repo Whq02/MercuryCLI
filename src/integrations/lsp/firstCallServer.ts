@@ -3,11 +3,9 @@ import { extname, join } from 'node:path'
 import type { LSPServerInstance } from './LSPServerInstance.js'
 import type { LSPServerManager } from './LSPServerManager.js'
 import { currentLspAbortSignal } from './lspAbort.js'
-import { withDeadline } from '../../platform/async/deadline.js'
 import { abortedError } from '../../platform/async/sleep.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
-export const LSP_FIRST_CALL_START_WAIT_MS = 10_000
 const MAIN_LANGUAGE_WALK_DEPTH = 3
 const MAIN_LANGUAGE_WALK_ENTRIES = 5_000
 const MAIN_LANGUAGE_SKIP = new Set(['node_modules', 'bower_components', 'jspm_packages', 'dist', 'build', 'out', 'coverage', 'vendor', 'target', 'venv', '__pycache__'])
@@ -57,13 +55,11 @@ export function workspaceSymbolServer(manager: LSPServerManager, query: string, 
   return first ? { server: first, path: '' } : undefined
 }
 
-export async function startedWithin(server: LSPServerInstance, ms: number): Promise<boolean> {
-  if (server.state === 'running') return true
+export async function ensureStarted(server: LSPServerInstance): Promise<void> {
+  if (server.state === 'running') return
   const signal = currentLspAbortSignal()
   if (signal?.aborted) throw abortedError(signal)
   if (server.state === 'stopping') await server.stop()
   if (signal?.aborted) throw abortedError(signal)
-  const start = server.start()
-  start.catch(passedOver)
-  return withDeadline(start.then(() => true), ms, () => false, { signal })
+  await server.start()
 }

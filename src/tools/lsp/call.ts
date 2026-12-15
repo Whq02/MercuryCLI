@@ -8,7 +8,7 @@ import { getInitializationStatus, getLspServerManager, waitForInitialization } f
 import { claimDiagnosticsLook } from '../../integrations/lsp/LSPDiagnosticRegistry.js'
 import { ownerFromToolUseContext } from '../../engine/run-owner/resolveOwner.js'
 import { remedyForLanguageServer, serverTitle, unclaimedCause } from '../../integrations/lsp/failureWords.js'
-import { LSP_FIRST_CALL_START_WAIT_MS, startedWithin, workspaceSymbolServer } from '../../integrations/lsp/firstCallServer.js'
+import { ensureStarted, workspaceSymbolServer } from '../../integrations/lsp/firstCallServer.js'
 import { isLspStartFailure, type LSPServerInstance } from '../../integrations/lsp/LSPServerInstance.js'
 import { mercuryLspEnabled } from '../../integrations/lsp/mercuryLsp.js'
 import { mercuryLspServersInvalidNote } from '../../integrations/lsp/builtinServers.js'
@@ -302,20 +302,7 @@ async function runWorkspaceSymbolOp(
   }
 
   try {
-    if (target.server.state !== 'running') {
-      let ready = await startedWithin(target.server, LSP_FIRST_CALL_START_WAIT_MS)
-      if (!ready) {
-        ready = await startedWithin(target.server, LSP_FIRST_CALL_START_WAIT_MS)
-      }
-      if (!ready) {
-        const waitSeconds = Math.round((2 * LSP_FIRST_CALL_START_WAIT_MS) / 1000)
-        const result = `${serverTitle(target.server, target.path)} is starting for this workspace and was not ready after ${waitSeconds} s, so the search for "${query}" was not sent. Send the same call again; it answers once the server is up.`
-        return {
-          data: { operation: 'workspaceSymbol', result, filePath, outcome: 'indeterminate' },
-          effect: makeEffect('workspaceSymbol', 'indeterminate', result, startedAt),
-        }
-      }
-    }
+    await ensureStarted(target.server)
     const response = (
       absolutePath
         ? await manager.sendRequest(absolutePath, 'workspace/symbol', { query })
