@@ -27,19 +27,10 @@ interface Hold {
   timer: TimerHandle | null
 }
 
-const clock = {
-  now: () => Date.now(),
-  setTimeout: (fn: () => void, ms: number): TimerHandle => {
-    const handle = startTimeout(fn, ms)
-    handle.unref?.()
-    return handle
-  },
-  clearTimeout: (handle: TimerHandle): void => {
-    stopTimeout(handle)
-  },
-  defer: (fn: () => void): void => {
-    startImmediate(fn)
-  },
+function unrefTimer(fn: () => void, ms: number): TimerHandle {
+  const handle = startTimeout(fn, ms)
+  handle.unref?.()
+  return handle
 }
 
 let editor: HoldEditor | null = null
@@ -56,7 +47,7 @@ function releaseGapMs(interval: number | null): number {
 
 function closeHold(): void {
   if (hold === null) return
-  if (hold.timer !== null) clock.clearTimeout(hold.timer)
+  if (hold.timer !== null) stopTimeout(hold.timer)
   hold = null
 }
 
@@ -79,7 +70,7 @@ function flushHeldBack(count: number): void {
 }
 
 function openTake(current: Hold): void {
-  clock.setTimeout(() => {
+  unrefTimer(() => {
     if (hold !== current) return
     void startVoiceCapture({ road: 'hold' }).then(outcome => {
       if (hold !== current) return
@@ -120,10 +111,10 @@ function release(current: Hold): void {
 }
 
 function arm(current: Hold): void {
-  if (current.timer !== null) clock.clearTimeout(current.timer)
+  if (current.timer !== null) stopTimeout(current.timer)
   const armedFor = current.lastAt
-  current.timer = clock.setTimeout(() => {
-    clock.defer(() => {
+  current.timer = unrefTimer(() => {
+    startImmediate(() => {
       if (hold !== current || current.lastAt !== armedFor) return
       release(current)
     })
@@ -159,7 +150,7 @@ export function holdToTalkKey(rawInput: string, key: Key): string {
     closeHold()
     return held > 0 && isPlainText(rawInput, key) ? ' '.repeat(held) + rawInput : rawInput
   }
-  const now = clock.now()
+  const now = Date.now()
   if (hold === null) {
     const live = voiceSnapshot()
     if (!live.enabled || pendingInput.mode() !== 'prompt') return rawInput
