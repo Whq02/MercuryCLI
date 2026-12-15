@@ -158,7 +158,7 @@ export async function openPhoneDoor(needs: PhoneDoorNeeds): Promise<PhoneDoor> {
     onRequest: (request, response, admitted) => requests.serve(request, response, admitted),
     onUpgrade: (request, socket, head, admitted) => {
       void requests.admitUpgrade(request, socket, admitted).then(taken => {
-        if (taken !== null) sockets.handleUpgrade(request, socket, head, opened => machine.take(opened, taken.paired))
+        if (taken !== null) sockets.handleUpgrade(request, socket, head, opened => machine.take(opened, taken))
       })
     },
     onLost: why => needs.lost(why),

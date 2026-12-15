@@ -1,7 +1,7 @@
 import type { WebSocket } from 'ws'
 import { errorMessage } from '../../platform/errors/errors.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
-import type { Connection, Hear, Heard, HeardKind, Offered } from './seam.ts'
+import type { Connection, Hear, Heard, HeardKind, Offered, PhoneIdentity } from './seam.ts'
 import { type MachineFrame, phoneFrame, WIRE } from './wire/frames.ts'
 import type { DeviceId } from './wire/pairing.ts'
 import { faultText, readJson } from './wire/shape.ts'
@@ -21,6 +21,7 @@ type Greeted = {
 type Phone = {
   readonly socket: WebSocket
   readonly paired: DeviceId | null
+  readonly helloDevice: DeviceId | null
   greeted: Greeted | null
   directed: boolean
   ofAnotherWire: boolean
@@ -37,7 +38,7 @@ type MachineNeeds = {
 
 export type Machine = {
   hear<K extends HeardKind>(kind: K, handler: Hear<K>): void
-  take(socket: WebSocket, paired: DeviceId | null): void
+  take(socket: WebSocket, identity: PhoneIdentity): void
   tellEveryPhone(frame: MachineFrame): void
   cut(device: DeviceId): void
   close(): void
@@ -109,11 +110,12 @@ export function doorMachine(needs: MachineNeeds): Machine {
     if (phone.socket.readyState === phone.socket.OPEN) phone.socket.send(JSON.stringify(frame))
   }
 
-  const greet = (phone: Phone, device: DeviceId, life: string): void => {
-    if (phone.paired !== null && phone.paired !== device) {
+  const greet = (phone: Phone, helloDevice: DeviceId, life: string): void => {
+    if (phone.helloDevice !== null && phone.helloDevice !== helloDevice) {
       phone.socket.close(NOT_THIS_PHONE, 'this phone is paired as another device')
       return
     }
+    const device = phone.paired ?? helloDevice
     for (const earlier of [...phones]) {
       if (earlier !== phone && earlier.greeted?.connection.life === life) drop(earlier)
     }
@@ -187,8 +189,8 @@ export function doorMachine(needs: MachineNeeds): Machine {
         if (isOfKind(frame, kind)) handler(from, frame)
       })
     },
-    take(socket, paired) {
-      const phone: Phone = { socket, paired, greeted: null, directed: false, ofAnotherWire: false }
+    take(socket, { paired, helloDevice = paired }) {
+      const phone: Phone = { socket, paired, helloDevice, greeted: null, directed: false, ofAnotherWire: false }
       phones.add(phone)
       socket.on('message', (data, isBinary) => {
         if (isBinary) socket.close(UNREADABLE, 'the door reads text frames')

@@ -125,7 +125,8 @@ export type Answer = {
   readonly json?: unknown
 }
 
-export type Admission = { readonly admit: true; readonly paired: DeviceId | null } | { readonly admit: false; readonly answer: Answer }
+export type PhoneIdentity = { readonly paired: DeviceId | null; readonly helloDevice?: DeviceId }
+export type Admission = ({ readonly admit: true } & PhoneIdentity) | { readonly admit: false; readonly answer: Answer }
 
 export type Gate = (asked: Asked) => Admission | Promise<Admission>
 
