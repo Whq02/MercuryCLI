@@ -82,8 +82,10 @@ export function renderTui(opts: {
     [
       'run',
       join(root, RENDER_TUI_SCRIPT),
+      '--node',
+      process.execPath,
       '--scenario',
-      opts.scenario ?? 'resume-2turn',
+      opts.scenario ?? 'boot',
       '--cols',
       String(cols),
       '--rows',

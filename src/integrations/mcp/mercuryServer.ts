@@ -247,7 +247,7 @@ export async function createMercuryServer(): Promise<{
     {
       title: 'Render the Mercury TUI to a PNG image',
       description:
-        'Capture the real Mercury TUI in a PTY as an inline PNG image to verify UI/Ink changes (not shown in mercury run). Defaults: scenario resume-2turn, cols 120, rows 44.',
+        'Capture the real Mercury TUI in a PTY as an inline PNG image to verify UI/Ink changes (not shown in mercury run). scenario is boot (the opening screen) or a slash command such as /health, which opens a chat and runs it. Defaults: scenario boot, cols 120, rows 44.',
       inputSchema: z.object({
         scenario: z.string().optional(),
         cols: z.number().optional(),
