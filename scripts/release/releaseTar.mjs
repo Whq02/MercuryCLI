@@ -7,10 +7,10 @@ function ranTar(archive, operation, result) {
   return result.stdout
 }
 
-function readTar(archive, operation, cwd, timeout) {
+function readTar(archive, operation, cwd) {
   const fd = openSync(archive, 'r')
   try {
-    return ranTar(archive, operation, spawnSync('tar', [`-${operation}zf`, '-'], { cwd, timeout, encoding: 'utf8', stdio: [fd, 'pipe', 'pipe'] }))
+    return ranTar(archive, operation, spawnSync('tar', [`-${operation}zf`, '-'], { cwd, encoding: 'utf8', stdio: [fd, 'pipe', 'pipe'] }))
   } finally {
     closeSync(fd)
   }
@@ -25,6 +25,6 @@ export function listReleaseTar(archive) {
   return readTar(archive, 't').split(/\r?\n/).filter(Boolean)
 }
 
-export function extractReleaseTar(archive, destination, timeout = 0) {
-  readTar(archive, 'x', destination, timeout)
+export function extractReleaseTar(archive, destination) {
+  readTar(archive, 'x', destination)
 }
