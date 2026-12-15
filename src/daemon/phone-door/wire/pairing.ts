@@ -1,4 +1,15 @@
-import { id, type Id, type Infer, listOf, oneOf, orNull, record, text } from './shape.ts'
+import {
+  flag,
+  id,
+  type Id,
+  type Infer,
+  listOf,
+  maybe,
+  oneOf,
+  orNull,
+  record,
+  text,
+} from './shape.ts'
 
 export type MachineId = Id<'machine'>
 export type DeviceId = Id<'device'>
@@ -9,6 +20,7 @@ const pairedMachine = record({
   id: id<MachineId>(),
   name: text,
   door: text,
+  reachable: maybe(flag),
 })
 
 export const pairing = record({
