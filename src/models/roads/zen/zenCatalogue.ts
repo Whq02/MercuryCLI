@@ -102,7 +102,7 @@ function dispatchableZenModels(snapshot: ZenCatalogueSnapshot | null): ZenLiveMo
 }
 
 export function kickZenCatalogue(): boolean {
-  if (!catalogueTrafficVerdict('zen', hostEnv()).allowed) return false
+  if (!catalogueTrafficVerdict('zen').allowed) return false
   const snapshot = getCachedZenCatalogue()
   if (snapshot && !snapshot.lastError) return false
   void refreshZenCatalogue().catch(passedOverAs(null))

@@ -59,7 +59,7 @@ export function refreshDevinCatalogue(opts?: { force?: boolean }): Promise<Devin
   const identity = devinCatalogueIdentity()
   if (!credential || identity === undefined) return Promise.resolve(null)
   const cached = cache.get(identity) ?? null
-  if (!catalogueTrafficVerdict('devin', hostEnv()).allowed) return Promise.resolve(cached)
+  if (!catalogueTrafficVerdict('devin').allowed) return Promise.resolve(cached)
   const anchor = cached?.lastAttemptAtMs ?? cached?.fetchedAtMs ?? 0
   if (!opts?.force && cached && Date.now() - anchor < 300_000) return Promise.resolve(cached)
   const running = inFlight.get(identity)
