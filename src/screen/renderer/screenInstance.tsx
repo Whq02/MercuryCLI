@@ -42,7 +42,6 @@ import { drainStdin, suspendStdin, resumeStdin, recoverStdin } from './instance/
 import { patchConsole } from './instance/console-patch.js'
 import { unmount, waitUntilExit, detachForShutdown } from './instance/exit.js'
 import type { ExitOutcome } from './instance/record.js'
-import { passedOver } from '../../platform/errors/passedOver.js'
 import { startImmediate, startInterval, stopInterval } from '../../platform/async/timers.js'
 import { currentInputReadSeq } from './events/input-event.js'
 

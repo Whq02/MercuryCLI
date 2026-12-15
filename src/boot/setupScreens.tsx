@@ -64,7 +64,6 @@ import { FpsTracker, type FpsMetrics } from '../screen/frame-rate/fpsTracker.js'
 import { recordFrameTrace } from '../screen/renderer/root/frame-trace.js'
 import type { InternalPermissionMode } from '../permissions/rules/permissions.js'
 import { modeBypassesPermissions } from '../permissions/rules/permissionMode.js'
-import { passedOver } from '../platform/errors/passedOver.js'
 import { hostEnv } from '../platform/environment/hostEnv.js'
 
 

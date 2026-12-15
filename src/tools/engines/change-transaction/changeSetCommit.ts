@@ -14,7 +14,6 @@ import {
   compactJournalDir,
   isJournalWriterAlive,
   isTerminalJournalState,
-  journalOperationPath,
   listJournalOperations,
   republishJournalOperation,
   runJournaledOperation,
