@@ -125,7 +125,7 @@ function toPosixPath(path: string, platform: ReturnType<typeof getPlatform> = ge
 }
 
 function relativePath(from: string, to: string): string {
-  const platform: ReturnType<typeof getPlatform> = getPlatform()
+  const platform = getPlatform()
   const a = toPosixPath(from, platform)
   const b = toPosixPath(to, platform)
   const aParts = a.split(posixPath.sep).filter(Boolean)
@@ -139,7 +139,7 @@ function relativePath(from: string, to: string): string {
 }
 
 function relativePathEscapes(relative: string): boolean {
-  const platform: ReturnType<typeof getPlatform> = getPlatform()
+  const platform = getPlatform()
   return isEscapingRelativePath(relative, platform)
 }
 
@@ -248,7 +248,7 @@ function isDangerousFileOrDirectory(expandedPath: string): boolean {
 const PROJECT_TEMP_NAME_BOUND = 48
 
 function projectTempName(cwd: string): string {
-  const platform: Platform = getPlatform()
+  const platform = getPlatform()
   return boundedProjectTempName(sanitizePath(cwd), shortProjectHash(cwd), PROJECT_TEMP_NAME_BOUND, platform)
 }
 

@@ -49,8 +49,7 @@ export function vendoredNodeBeside(buildDir: string, platform: NodeJS.Platform =
 }
 
 export function nodeForBuild(buildDir: string): string {
-  const fallback: string = process.execPath
-  return vendoredNodeBeside(buildDir) ?? fallback
+  return vendoredNodeBeside(buildDir) ?? process.execPath
 }
 
 const BUILD_HOLD_FILE = 'manifest.json'

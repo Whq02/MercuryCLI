@@ -23,7 +23,7 @@ export function sameBuildTree(a: string | null | undefined, b: string | null | u
 }
 
 export function decidePlaneBoot(facts: PlaneBootFactsV1): PlaneBootDecisionV1 {
-  const platform: NodeJS.Platform = process.platform
+  const platform = process.platform
   const other = (pid: number | null | undefined): number | null => (typeof pid === 'number' && pid > 0 && pid !== facts.selfPid ? pid : null)
   const serverPid = other(facts.plane?.pid) ?? other(facts.record?.pid)
   const serverBuild = facts.plane !== null && other(facts.plane.pid) !== null ? facts.plane.buildTree : (facts.record?.buildTree ?? null)

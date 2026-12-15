@@ -129,7 +129,7 @@ async function sampleShownFamilies(families: readonly ProviderFamilyPresence[]):
 }
 
 async function composeUsageReading(): Promise<Record<string, unknown>> {
-  const now: number = Date.now()
+  const now = Date.now()
   await refreshProviderUsage('local', { reason: 'open' }).catch(passedOverAs(undefined))
   const families = providerFamilyPresences()
   const sampled = await sampleShownFamilies(families)

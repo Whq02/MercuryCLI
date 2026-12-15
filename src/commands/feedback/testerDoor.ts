@@ -40,8 +40,8 @@ function focusedSessionSawFailure(): boolean {
 }
 
 export function takeTesterDoor(): string | null {
-  const sessionId: string = conversationIdHere()
-  const sawFailure: boolean = focusedSessionSawFailure()
+  const sessionId = conversationIdHere()
+  const sawFailure = focusedSessionSawFailure()
   if (!sawFailure) return null
   if (shown.has(sessionId)) return null
   shown.add(sessionId)

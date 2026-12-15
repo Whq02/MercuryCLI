@@ -91,7 +91,7 @@ function pathWithin(parent: string, child: string, platform: NodeJS.Platform): b
 }
 
 export function deployedRuntime(): DeployedRuntimeV1 | null {
-  const home: string = firstProfileHome()
+  const home = firstProfileHome()
   const platform = process.platform
   const source = sourceDeployedRuntime(home, platform)
   const release = releaseDeployedRuntime(home, platform)

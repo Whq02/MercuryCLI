@@ -24,7 +24,7 @@ function sweptRoleSpellings(): string[] {
 }
 
 export function scrubDaemonRoleEnv(): string[] {
-  const env: NodeJS.ProcessEnv = hostEnv()
+  const env = hostEnv()
   const removed: string[] = []
   for (const v of sweptRoleSpellings()) {
     if (env[v] !== undefined) {

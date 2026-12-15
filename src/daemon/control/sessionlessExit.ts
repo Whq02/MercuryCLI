@@ -24,7 +24,7 @@ export function initialSessionlessState(): SessionlessStateV1 {
 }
 
 export function decideSessionlessExit(state: SessionlessStateV1, facts: SessionlessFactsV1): SessionlessVerdictV1 {
-  const graceMs: number = SESSIONLESS_EXIT_GRACE_MS
+  const graceMs = SESSIONLESS_EXIT_GRACE_MS
   const hosted = state.hosted || facts.live > 0 || facts.superseded
   if (facts.live > 0 || facts.birthsInFlight > 0) {
     return { exit: false, state: { hosted, emptySince: null }, hold: facts.live > 0 ? `${facts.live} live worker(s)` : `${facts.birthsInFlight} birth(s) in flight` }

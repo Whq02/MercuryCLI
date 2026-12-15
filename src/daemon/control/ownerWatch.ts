@@ -348,7 +348,7 @@ const OWNER_IDENTITY_FLOOR_MS = 60_000
 const OWNER_PROBE_BACKOFF_FACTOR = 4
 
 export function parseOwnerPid(): number | null {
-  const env: NodeJS.ProcessEnv = hostEnv()
+  const env = hostEnv()
   const raw = flagEnv(OWNER_PID_ENV, env)?.trim()
   if (!raw) return null
   const pid = Number(raw)
@@ -356,7 +356,7 @@ export function parseOwnerPid(): number | null {
 }
 
 export function parseOwnerFd(): number | null {
-  const env: NodeJS.ProcessEnv = hostEnv()
+  const env = hostEnv()
   const raw = flagEnv(OWNER_FD_ENV, env)?.trim()
   if (!raw) return null
   const fd = Number(raw)

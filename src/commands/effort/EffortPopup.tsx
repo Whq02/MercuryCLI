@@ -58,7 +58,7 @@ function effortPopupRows(model: string): EffortPopupRow[] {
 }
 
 function effortPopupEnvLine(): string | null {
-  const env: NodeJS.ProcessEnv = hostEnv()
+  const env = hostEnv()
   const view = describeEffortEnvOverride(env)
   if (view.state !== 'level' && view.state !== 'deferred') return null
   return `${EFFORT_POPUP_ENV_VAR}=${view.raw} controls this session`

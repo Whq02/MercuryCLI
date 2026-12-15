@@ -38,14 +38,14 @@ export function realOrResolved(p: string): string {
 }
 
 export function sameScript(a: string | null, b: string | null): boolean {
-  const platform: NodeJS.Platform = process.platform
+  const platform = process.platform
   if (a === null || b === null || a === '' || b === '') return false
   const fold = (p: string): string => foldPathCase(realOrResolved(p), platform)
   return fold(a) === fold(b)
 }
 
 export async function runnerScriptOf(pid: number | undefined): Promise<string | null> {
-  const platform: NodeJS.Platform = process.platform
+  const platform = process.platform
   if (pid === undefined || !Number.isInteger(pid) || pid <= 0) return null
   const line = await commandLineOf(pid, platform)
   if (line === null) return null

@@ -134,7 +134,7 @@ export function predecessorSockPidOf(entry: string, plane: string = controlSockP
 }
 
 export function controlConnectPath(): string {
-  const hostPlatform: string = platform()
+  const hostPlatform = platform()
   let recorded: string | undefined
   try {
     const state = JSON.parse(readFileSync(daemonStatePath(), 'utf8')) as DaemonState

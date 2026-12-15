@@ -43,7 +43,7 @@ export function whenClientPresenceIsKnown(judged: (now: number) => boolean): voi
 }
 
 export function noteClientPresence(pid: number, kind: ClientPresenceKind): void {
-  const now: number = Date.now()
+  const now = Date.now()
   if (!Number.isInteger(pid) || pid <= 0) return
   rows.set(pid, { pid, kind, seenAt: now })
   if (everNoted) return
