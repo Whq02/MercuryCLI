@@ -14,7 +14,6 @@ import {
   type KimiRegion,
 } from './moonshotAccounts.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
-import { nextMicrotask } from '../../../platform/async/timers.js'
 
 
 function moonshotBalanceUrl(): string {
@@ -111,16 +110,13 @@ export function refreshMoonshotBalance(opts?: { force?: boolean }): Promise<Moon
   }
   if (inFlight) return inFlight
   const work = (async (): Promise<MoonshotObservedBalance | null> => {
-    await nextMicrotask()
-    try {
-      const key = resolveMoonshotApiKey(env)
-      if (!key) return observed
-      await fetchMoonshotBalance(key.key)
-      return observed
-    } finally {
-      inFlight = null
-    }
-  })()
+    const key = resolveMoonshotApiKey(env)
+    if (!key) return observed
+    await fetchMoonshotBalance(key.key)
+    return observed
+  })().finally(() => {
+    inFlight = null
+  })
   inFlight = work
   return work
 }
@@ -382,7 +378,6 @@ export function refreshKimiManagedUsage(opts?: { force?: boolean }): Promise<Kim
   }
   if (managedInFlight) return managedInFlight
   const work = (async (): Promise<KimiManagedUsage | null> => {
-    await nextMicrotask()
     try {
       const credential = await resolveMoonshotDispatchCredential()
       if (credential?.source !== 'kimi-oauth') return observedManaged

@@ -9,7 +9,6 @@ import { USAGE_POLL_TTL_MS } from '../usageFreshness.js'
 import { resolveXaiAccount, resolveXaiApiKey, resolveXaiCredential, resolveXaiManagementApiKey, xaiApiBase, xaiGrokProxyBase, xaiGrokProxyBillingHeaders, xaiManagementBase } from './xaiAccounts.js'
 import { xaiStoredTokens } from './xaiOauth.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
-import { nextMicrotask } from '../../../platform/async/timers.js'
 
 export const XAI_MANAGEMENT_KEY_HINT = "add a management key from the console's settings page to read usage — /logins xai"
 export const XAI_MANAGEMENT_KEY_PAGE = "Optional management key from console.x.ai's settings page unlocks the team usage meter."
@@ -303,7 +302,6 @@ export function refreshXaiUsage(opts?: XaiUsageOptions): Promise<XaiObservedUsag
   const epoch = generation
   lastAttempt = now
   const work = (async (): Promise<XaiObservedUsage | null> => {
-    await nextMicrotask()
     try {
       const result = await fetchXaiUsage(apiKey, managementKey)
       if (epoch !== generation || activeIdentity(env) !== id) return null
@@ -360,7 +358,6 @@ export function refreshXaiSubscriptionCredits(opts?: XaiUsageOptions): Promise<X
   const epoch = poolGeneration
   poolLastAttempt = now
   const work = (async (): Promise<XaiSubscriptionCredits | null> => {
-    await nextMicrotask()
     try {
       let result: XaiSubscriptionProbe
       try {

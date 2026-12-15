@@ -8,7 +8,6 @@ import { USAGE_POLL_TTL_MS } from '../usageFreshness.js'
 import { wireInstant } from '../moonshot/moonshotUsageState.js'
 import { zaiApiBase } from './zaiClient.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
-import { nextMicrotask } from '../../../platform/async/timers.js'
 
 type ZaiAuthForm = 'raw' | 'bearer'
 
@@ -288,7 +287,6 @@ export function refreshZaiQuota(opts?: { force?: boolean }): Promise<ZaiObserved
   }
   if (inFlight) return inFlight
   const work = (async (): Promise<ZaiObservedQuota | null> => {
-    await nextMicrotask()
     try {
       const dispatch = resolveZaiDispatch(env)
       if (dispatch?.plan !== 'coding') return observed
@@ -296,10 +294,10 @@ export function refreshZaiQuota(opts?: { force?: boolean }): Promise<ZaiObserved
       return observed
     } catch {
       return observed
-    } finally {
-      inFlight = null
     }
-  })()
+  })().finally(() => {
+    inFlight = null
+  })
   inFlight = work
   return work
 }
