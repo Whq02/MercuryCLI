@@ -207,7 +207,7 @@ Every mutation-shaped tool call records exactly one receipt: the intent (what
 the mutation set out to do, e.g. `tool:Edit`) plus the observed effect. A
 cancelled or refused call records no partial receipt. The receipts list what
 changed, in order, with intent; the record is bounded and lasts for the
-conversation. Repeated no-change outcomes feed the repetition policy.
+conversation.
 
 ## The ChangeSet tool
 
