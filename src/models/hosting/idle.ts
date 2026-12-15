@@ -48,7 +48,7 @@ function mediaLastRequestAt(id: string): number | undefined {
   }
 }
 
-function readIdleSince(record: HostRecord, lastTurnAt: (record: HostRecord) => number | undefined = hostEndpointLastTurnAt): { since: number | undefined; unread?: unknown } {
+function readIdleSince(record: HostRecord): { since: number | undefined; unread?: unknown } {
   if (HOST_VENDOR_INFO[record.vendor ?? 'runpod'].sleepsAfterMinutes !== undefined) return { since: undefined }
   if (record.jobKind && record.jobKind !== 'setup') return { since: undefined }
   if (record.status === 'EXITED' || record.status === 'TERMINATED') return { since: undefined }
@@ -57,7 +57,7 @@ function readIdleSince(record: HostRecord, lastTurnAt: (record: HostRecord) => n
   let lastTurn: number | undefined
   let mediaAt: number | undefined
   try {
-    lastTurn = lastTurnAt(record)
+    lastTurn = hostEndpointLastTurnAt(record)
     mediaAt = mediaLastRequestAt(record.id)
   } catch (error) {
     logForDebugging(`[host] idle mark for ${record.id} could not be read (${plainError(error)}); leaving host running`, { level: 'warn' })
@@ -124,8 +124,8 @@ async function releaseIdleRental(record: HostRecord, verdict: HostIdleVerdict): 
   }
 }
 
-export async function sweepHostIdle(options: { now?: number; records?: HostRecord[]; watched?: Map<string, { marker: string; at: number }>; lastTurnAt?: (record: HostRecord) => number | undefined; release?: (record: HostRecord, verdict: HostIdleVerdict) => Promise<void> } = {}): Promise<HostIdleVerdict[]> {
-  const now = options.now ?? Date.now()
+export async function sweepHostIdle(options: { records?: HostRecord[]; watched?: Map<string, { marker: string; at: number }> } = {}): Promise<HostIdleVerdict[]> {
+  const now = Date.now()
   const verdicts: HostIdleVerdict[] = []
   for (const row of options.records ?? hostRecords()) {
     const marker = (row.generation ?? '') + ':' + (row.jobState ?? '')
@@ -138,7 +138,7 @@ export async function sweepHostIdle(options: { now?: number; records?: HostRecor
     }
     const watchedSince = options.watched ? (seen?.marker === marker ? seen.at : now) : undefined
     const judge = (): HostIdleVerdict | undefined => {
-      const read = readIdleSince(current, options.lastTurnAt)
+      const read = readIdleSince(current)
       if (read.unread !== undefined) {
         noteIdleUnread(current, read.unread)
         return undefined
@@ -157,7 +157,7 @@ export async function sweepHostIdle(options: { now?: number; records?: HostRecor
       if (!verdict) continue
     }
     verdicts.push(verdict)
-    await (options.release ?? releaseIdleRental)(current, verdict)
+    await releaseIdleRental(current, verdict)
   }
   return verdicts
 }

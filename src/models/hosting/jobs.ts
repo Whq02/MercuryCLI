@@ -114,24 +114,21 @@ export function hostLogTail(record: HostRecord): string {
     return bytes.toString('utf8').replaceAll('MERCURY_STEP ', '').split(/[\r\n]/).filter(Boolean).slice(-3).join(' · ')
   } catch (error) { passedOver(error); return '' } finally { if (fd !== undefined) closeSync(fd) }
 }
-export async function sweepHostJobs(options: { stallMs?: number; launch?: (record: HostRecord) => Promise<void>; alive?: (record: HostRecord) => boolean; records?: HostRecord[] } = {}): Promise<void> {
+export async function sweepHostJobs(options: { records?: HostRecord[] } = {}): Promise<void> {
   for (const record of options.records ?? hostRecords()) {
     if (record.externalJob || !record.jobState || record.jobState === 'stopped') continue
     const watch = record.jobKind === 'watch'
     const bank = record.jobKind === 'bank'
     const bankWords = (detail: string): string => record.name + ' · ' + (record.bankTask === 'verify' ? 'bank verification' : 'banking') + ' ' + detail + ' · nothing was rented · /llmhost → Bank to try again'
     const bills = (row: HostRecord): string => 'Mercury did not terminate the ' + (row.cluster ? 'cluster' : 'pod') + '; it bills $' + row.price.toFixed(2) + '/hr while it runs'
-    const alive = options.alive?.(record) ?? active(record)
+    const alive = active(record)
     if (record.jobState === 'queued' && !alive) {
       try {
         patchHostRecord(record.id, { jobState: 'starting' })
-        if (options.launch) await options.launch(record)
-        else {
-          const script = selfScriptPath()
-          const credentialStore = flagEnv('MERCURY_CREDENTIAL_STORE')
-          const result = await startService({ sessionId: record.sessionId ?? 'host', spec: { name: serviceName(record.id), command: nodeForBuild(dirname(script)), args: [script, '--mercury-host-job', record.id, record.generation!], cwd: serviceHome(), env: { ...flagPair('MERCURY_CONFIG_DIR', getMercuryHome()), ...(credentialStore ? flagPair('MERCURY_CREDENTIAL_STORE', credentialStore) : {}) }, lifecycle: 'project', restart: 'never', readiness: [], readinessMode: 'all' } })
-          if ('error' in result) throw new Error(result.error)
-        }
+        const script = selfScriptPath()
+        const credentialStore = flagEnv('MERCURY_CREDENTIAL_STORE')
+        const result = await startService({ sessionId: record.sessionId ?? 'host', spec: { name: serviceName(record.id), command: nodeForBuild(dirname(script)), args: [script, '--mercury-host-job', record.id, record.generation!], cwd: serviceHome(), env: { ...flagPair('MERCURY_CONFIG_DIR', getMercuryHome()), ...(credentialStore ? flagPair('MERCURY_CREDENTIAL_STORE', credentialStore) : {}) }, lifecycle: 'project', restart: 'never', readiness: [], readinessMode: 'all' } })
+        if ('error' in result) throw new Error(result.error)
       } catch (error) {
         patchHostRecord(record.id, { jobState: 'failed', error: String(error) })
         hostNotice(record, 'failed', bank ? bankWords('could not start · ' + String(error)) : record.name + (watch ? ' · stock watch could not start · ' + String(error) + ' · no machine was created' : ' · setup could not start at ' + record.step + ': ' + String(error) + ' · ' + bills(record) + ' · /llmhost → Machines I’m paying for → Resume or Terminate'))
@@ -146,7 +143,7 @@ export async function sweepHostJobs(options: { stallMs?: number; launch?: (recor
       hostNotice(current, 'failed', words)
       continue
     }
-    if (bank && ['running', 'starting'].includes(record.jobState) && Date.now() - (record.advancedAt ?? 0) >= (options.stallMs ?? 600_000)) {
+    if (bank && ['running', 'starting'].includes(record.jobState) && Date.now() - (record.advancedAt ?? 0) >= 600_000) {
       hostNotice(record, 'stalled', bankWords('has not advanced since ' + new Date(record.advancedAt ?? 0).toISOString() + ' (' + record.step + ')'))
       continue
     }
@@ -158,7 +155,7 @@ export async function sweepHostJobs(options: { stallMs?: number; launch?: (recor
       hostNotice(current, 'failed', current.name + ' · ' + words)
       continue
     }
-    if (['running', 'starting'].includes(record.jobState) && (!alive || Date.now() - (record.advancedAt ?? 0) >= (options.stallMs ?? 600_000)) || record.jobState === 'ready' && !alive) {
+    if (['running', 'starting'].includes(record.jobState) && (!alive || Date.now() - (record.advancedAt ?? 0) >= 600_000) || record.jobState === 'ready' && !alive) {
       const dropped = record.jobState === 'ready'
       if (!alive) patchHostRecord(record.id, { jobState: 'failed', error: dropped ? 'The tunnel to the machine closed.' : 'Setup stopped before finishing.' })
       hostNotice(record, 'stalled', record.name + (watch ? ' · stock watch has not read ' + ((record.watchVendors?.length ?? 0) > 1 ? 'any provider’s stock' : HOST_VENDOR_INFO[record.watchVendors?.[0] ?? record.vendor ?? 'runpod'].label + '’s stock') + ' since ' + new Date(record.advancedAt ?? 0).toISOString() + ' · /llmhost → Machines I’m paying for → Cancel' : dropped ? ' · the tunnel to the ' + (record.cluster ? 'cluster' : 'pod') + ' closed · ' + bills(record) + ' · /llmhost → Machines I’m paying for → Resume to reconnect, Terminate to stop the bill' : ' · setup stalled at ' + record.step + ' · /llmhost → Machines I’m paying for → Resume or Terminate'))

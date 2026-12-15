@@ -80,9 +80,9 @@ export function hostLinkObservations(): HostLinkObservation[] {
   })
 }
 
-export function noteHostLink(rental: HostRental, event: HostLinkEvent, at = Date.now()): HostLinkObservation {
+export function noteHostLink(rental: HostRental, event: HostLinkEvent): HostLinkObservation {
   const path = pathOf(rental.vendor, rental.id)
-  const stamp = new Date(at).toISOString()
+  const stamp = new Date().toISOString()
   const read = readObservationRaw(rental.vendor, rental.id)
   const previous = read.state === 'ok' ? read.observation : undefined
   const outages = [...(previous?.outages ?? [])]
@@ -117,13 +117,13 @@ export function hostLinkAttemptWords(observation: HostLinkObservation, budget: n
   const outage = observation.outages.at(-1)!
   return 'tunnel dropped · reconnecting · attempt ' + outage.reconnects + ' of ' + budget + ' · ' + hostRentalWords(observation) + ' · ' + outage.why
 }
-export function hostLinkRecoveredWords(observation: HostLinkObservation, port: number, now = Date.now()): string {
+export function hostLinkRecoveredWords(observation: HostLinkObservation, port: number): string {
   const outage = observation.outages.at(-1)!
-  return 'tunnel reconnected on 127.0.0.1:' + port + ' · ' + hostRentalWords(observation) + ' · after ' + count(outage.reconnects) + ' over ' + elapsedWords(outage, now)
+  return 'tunnel reconnected on 127.0.0.1:' + port + ' · ' + hostRentalWords(observation) + ' · after ' + count(outage.reconnects) + ' over ' + elapsedWords(outage, Date.now())
 }
-export function hostLinkLossWords(observation: HostLinkObservation, now = Date.now()): string {
+export function hostLinkLossWords(observation: HostLinkObservation): string {
   const outage = observation.outages.at(-1)!
-  return 'The SSH tunnel to ' + hostRentalWords(observation) + ' dropped and ' + count(outage.reconnects) + ' failed over ' + elapsedWords(outage, now) + ': ' + outage.why
+  return 'The SSH tunnel to ' + hostRentalWords(observation) + ' dropped and ' + count(outage.reconnects) + ' failed over ' + elapsedWords(outage, Date.now()) + ': ' + outage.why
 }
 
 export function hostLinkChatCause(rental: HostRental, cause: string): string {
@@ -132,7 +132,7 @@ export function hostLinkChatCause(rental: HostRental, cause: string): string {
   return hostRentalWords({ ...rental, rental: rental.id }) + ' · Mercury: ' + count(reconnects) + ' to the machine · ' + cause
 }
 
-export function hostMachineTrouble(vendor: HostVendorId, offer: Pick<HostOffer, 'machineId'>, observations?: readonly HostLinkObservation[], now = Date.now()): HostMachineTrouble {
+export function hostMachineTrouble(vendor: HostVendorId, offer: Pick<HostOffer, 'machineId'>, observations?: readonly HostLinkObservation[]): HostMachineTrouble {
   const machine = hostMachineOf(vendor, offer)
   if (!machine) return { rank: 0, words: '', drops: 0 }
   let rows: readonly HostLinkObservation[]
@@ -140,6 +140,6 @@ export function hostMachineTrouble(vendor: HostVendorId, offer: Pick<HostOffer, 
   const outages = rows.filter(row => row.vendor === vendor && row.machineId === machine).flatMap(row => row.outages).sort((a, b) => a.at.localeCompare(b.at))
   const last = outages.at(-1)
   if (!last) return { rank: 0, words: '', drops: 0 }
-  const minutes = Math.max(0, Math.floor((now - Date.parse(last.at)) / 60_000))
+  const minutes = Math.max(0, Math.floor((Date.now() - Date.parse(last.at)) / 60_000))
   return { rank: 1, drops: outages.length, last, words: 'link dropped ' + minutes + ' min ago · ' + count(last.reconnects) }
 }

@@ -58,7 +58,8 @@ export function hostPriceLines(recipe: HostRecipe, price?: number): string[] | u
   ]
 }
 
-export function hostRentalUsage(model: string, now = Date.now()): { id: string; machine: string; price: number; elapsedMs: number; spendUSD: number } | undefined {
+export function hostRentalUsage(model: string): { id: string; machine: string; price: number; elapsedMs: number; spendUSD: number } | undefined {
+  const now = Date.now()
   const { compatModelEndpoint } = require('../roads/openaicompat/compatAccounts.js') as typeof import('../roads/openaicompat/compatAccounts.js')
   const { readHostRecord } = require('./store.js') as typeof import('./store.js')
   const { hostMachineName } = require('../../commands/llmhost/words.js') as typeof import('../../commands/llmhost/words.js')
