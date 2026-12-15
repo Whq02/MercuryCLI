@@ -9,12 +9,6 @@ import { unknownCommandLine } from '../../engine/user-input/processSlashCommand.
 
 const COMMAND_PREFIX = 'command:'
 
-const inertHelpers: ComposerHelpers = {
-  setCursorOffset: () => {},
-  clearBuffer: () => {},
-  resetHistory: () => {},
-}
-
 export function CommandKeybindingHandlers({
   onSubmit,
   paintScreenCommandReceipt,
@@ -23,7 +17,7 @@ export function CommandKeybindingHandlers({
 }: {
   onSubmit: (
     input: string,
-    helpers: ComposerHelpers,
+    helpers: ComposerHelpers | undefined,
     speculationAccept?: undefined,
     options?: { fromKeybinding?: boolean },
   ) => Promise<void>
@@ -52,7 +46,7 @@ export function CommandKeybindingHandlers({
           paintScreenCommandReceipt(trimmed, '', unknownCommandLine(trimmed, commandsRef.current))
           return
         }
-        void onSubmit(command, inertHelpers, undefined, { fromKeybinding: true })
+        void onSubmit(command, undefined, undefined, { fromKeybinding: true })
       }
     }
     return out

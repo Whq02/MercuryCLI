@@ -60,16 +60,12 @@ function metaPickOptions(facts: MetaConnectFacts): Array<{ label: string; value:
 
 export function loginsPickOptions(
   pick: LoginsPickId,
-  geminiFacts?: GeminiConnectFacts,
-  metaFacts?: MetaConnectFacts,
 ): Array<{ label: string; value: string }> {
-  return [...familyPickOptions(pick, geminiFacts, metaFacts), ...signInRowsInto(pick)];
+  return [...familyPickOptions(pick), ...signInRowsInto(pick)];
 }
 
 function familyPickOptions(
   pick: LoginsPickId,
-  geminiFacts?: GeminiConnectFacts,
-  metaFacts?: MetaConnectFacts,
 ): ReadonlyArray<{ label: string; value: string }> {
   switch (pick) {
     case 'xai':
@@ -81,7 +77,7 @@ function familyPickOptions(
     case 'devin':
       return DEVIN_CONNECT_ROWS;
     case 'meta':
-      return metaPickOptions(metaFacts ?? liveMetaConnectFacts());
+      return metaPickOptions(liveMetaConnectFacts());
     case 'openrouter':
       return [
         { label: 'Sign in with the browser — OAuth mints a scoped key', value: 'browser' },
@@ -89,7 +85,7 @@ function familyPickOptions(
         { label: 'Paste an API key (stored locally, mode 600)', value: 'key' },
       ];
     case 'gemini':
-      return geminiPickOptions(geminiFacts ?? liveGeminiConnectFacts());
+      return geminiPickOptions(liveGeminiConnectFacts());
     case 'anthropic':
       return [...anthropicArmPickRows];
     case 'openai':

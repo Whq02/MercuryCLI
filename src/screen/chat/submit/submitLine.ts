@@ -11,18 +11,12 @@ import { createUserMessage } from '../../../engine/messages/messages.js';
 import { resolveUnknownSlashName, unavailableCommandLine, unknownCommandLine } from '../../../engine/user-input/processSlashCommand.js';
 import type { useChatSubmit } from '../useChatSubmit.js';
 
-export const INERT_PROMPT_HELPERS: ComposerHelpers = {
-  setCursorOffset: () => {},
-  clearBuffer: () => {},
-  resetHistory: () => {},
-};
-
 export type SubmitOptions = { fromKeybinding?: boolean; rearmed?: boolean; submittedAt?: string; pastedContents?: Record<number, PastedContent>; armedMode?: InputMode };
-type OnSubmit = (input: string, helpers: ComposerHelpers, _speculationAccept?: unknown, options?: SubmitOptions) => Promise<void>;
+type OnSubmit = (input: string, helpers: ComposerHelpers | undefined, _speculationAccept?: unknown, options?: SubmitOptions) => Promise<void>;
 export type SubmitDeps = Omit<Parameters<typeof useChatSubmit>[0], 'toolJSX' | 'lastCompletedAt'> & { drainQueuedDialogCommand: () => void; onSubmitRef: { current: OnSubmit } };
 export type SubmitLine = {
   input: string;
-  helpers: ComposerHelpers;
+  helpers: ComposerHelpers | undefined;
   options: SubmitOptions | undefined;
   submittedAt: string;
   text: string;
@@ -58,7 +52,7 @@ function resolveGatedPlainWorldCommand(input: string, commands: Command[]): Comm
   return real !== undefined && commandOffInPlainWorld(real) ? real : undefined;
 }
 
-export function readSubmitLine({ commandsRef }: SubmitDeps, input: string, helpers: ComposerHelpers, options: SubmitOptions | undefined, submittedAt: string, text: string): SubmitLine {
+export function readSubmitLine({ commandsRef }: SubmitDeps, input: string, helpers: ComposerHelpers | undefined, options: SubmitOptions | undefined, submittedAt: string, text: string): SubmitLine {
   const focusedNow = getFocusedSessionConnector();
   const seatMode = options?.armedMode ?? pendingInput.mode();
   const seatPastes = options?.pastedContents ?? pendingInput.pastedContents();
@@ -77,9 +71,9 @@ export function takeComposer({ setInputValue, setPastedContents, setInputMode }:
   if (composerLine === '' || composerLine === input) {
     setInputValue('');
     setPastedContents({});
-    helpers.clearBuffer();
-    helpers.setCursorOffset(0);
-    helpers.resetHistory();
+    helpers?.clearBuffer();
+    helpers?.setCursorOffset(0);
+    helpers?.resetHistory();
     setInputMode('prompt');
   }
   if (!options?.fromKeybinding && !options?.rearmed) addToHistory({ display: seatMode === 'bash' ? `!${input}` : input, pastedContents: seatPastes });

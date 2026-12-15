@@ -30,7 +30,7 @@ import type { ResumableListing } from './sessionShapes.js';
 import { openDialogCommand, queueBehindDialog } from './submit/dialogCommand.js';
 import { followRouteAlias, holdCommandForLanding, readCommandArgs, runLocalCommand } from './submit/screenCommand.js';
 import { holdForLanding, sendToSession } from './submit/sessionSend.js';
-import { INERT_PROMPT_HELPERS, readSubmitLine, refuseUnknownSlash, takeComposer, type SubmitDeps, type SubmitOptions } from './submit/submitLine.js';
+import { readSubmitLine, refuseUnknownSlash, takeComposer, type SubmitDeps, type SubmitOptions } from './submit/submitLine.js';
 import type { ToolJSXState } from './useChatDialogs.js';
 import type { ProcessUserInputContext } from '../../engine/user-input/processUserInput.js';
 
@@ -201,9 +201,9 @@ export function useChatSubmit({ addNotification, removeNotification, setAppState
   const drainQueuedDialogCommand = useCallback((): void => {
     const next = queuedDialogCommandsRef.current.shift();
     if (next === undefined) return;
-    void onSubmitRef.current(next.input, INERT_PROMPT_HELPERS, undefined, { rearmed: true, submittedAt: next.submittedAt, pastedContents: next.pastedContents });
+    void onSubmitRef.current(next.input, undefined, undefined, { rearmed: true, submittedAt: next.submittedAt, pastedContents: next.pastedContents });
   }, []);
-  const onSubmit = useCallback(async (input: string, helpers: ComposerHelpers, _speculationAccept?: unknown, options?: SubmitOptions): Promise<void> => {
+  const onSubmit = useCallback(async (input: string, helpers: ComposerHelpers | undefined, _speculationAccept?: unknown, options?: SubmitOptions): Promise<void> => {
     const submittedAt = options?.submittedAt ?? new Date().toISOString();
     const text = input.trim();
     if (text === '') return;
@@ -270,7 +270,7 @@ export function useChatSubmit({ addNotification, removeNotification, setAppState
         if (text === '') continue;
         const armed = line !== armedMessage || armedMessage.armedAtLanding === true;
         try {
-          await onSubmitRef.current(text, INERT_PROMPT_HELPERS, undefined, armed ? { rearmed: true, pastedContents: line.pastedContents ?? {}, armedMode: line.bashMode ? 'bash' : 'prompt' } : undefined);
+          await onSubmitRef.current(text, undefined, undefined, armed ? { rearmed: true, pastedContents: line.pastedContents ?? {}, armedMode: line.bashMode ? 'bash' : 'prompt' } : undefined);
         } catch (error) {
           const detail = error instanceof Error ? error.message : String(error);
           logForDebugging(`a line armed for the landing was not submitted: ${detail}`);

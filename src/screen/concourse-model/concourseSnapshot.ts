@@ -750,7 +750,6 @@ export interface BuildConcourseSnapshotOpts {
   recordsDir?: string
   draftDir?: string
   peekSessionId?: string
-  residentOverride?: 'wink' | 'refused' | 'held'
   nowMs?: number
   project?: ProjectIdentity
 }
@@ -1003,7 +1002,6 @@ export async function buildConcourseSnapshot(
             ...(peekRecord.pausedAt !== undefined ? (['resume'] as const) : []),
           ],
           residentState:
-            opts.residentOverride ??
             (rows.find(r => r.sessionId === peekRecord.sessionId)?.state === 'starting' ? 'molt' : 'settled'),
         }
       : null,

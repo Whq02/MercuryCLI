@@ -284,12 +284,11 @@ type StudioReviewFacts = {
 export function buildReviewFacts(
   doc: AgentDocument,
   base: StudioDraftBase | undefined,
-  readFile: (path: string) => string = path => readFileSync(path, 'utf-8'),
 ): StudioReviewFacts {
   let beforeRaw = ''
   if (base) {
     try {
-      beforeRaw = readFile(base.identity.filePath)
+      beforeRaw = readFileSync(base.identity.filePath, 'utf-8')
     } catch (error) {
       logError(error)
       return {

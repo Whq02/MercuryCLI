@@ -7,7 +7,7 @@ import { isSettingsPopupOpen } from '../../cockpit/settingsPopup.js';
 import { logForDebugging } from '../../../platform/logs/debugLog.js';
 import { RECEIPT_TIMEOUT_MS } from '../limits.js';
 import type { CommandArgs } from './screenCommand.js';
-import { INERT_PROMPT_HELPERS, takeComposer, type SubmitDeps, type SubmitLine } from './submitLine.js';
+import { takeComposer, type SubmitDeps, type SubmitLine } from './submitLine.js';
 
 type DialogCommand = Extract<Command, { type: 'local-jsx' }>;
 type DialogSlot = { name: string; mounted: boolean };
@@ -60,13 +60,13 @@ export function openDialogCommand(deps: SubmitDeps, line: SubmitLine, seatComman
       else addNotification({ key: `command-${seatCommand.name}`, text: result, priority: 'immediate' });
     }
     if (doneOptions?.nextInput) {
-      if (doneOptions.submitNextInput) void onSubmitRef.current(doneOptions.nextInput, INERT_PROMPT_HELPERS);
+      if (doneOptions.submitNextInput) void onSubmitRef.current(doneOptions.nextInput, undefined);
       else setInputValue(doneOptions.nextInput);
     }
     pendingInput.popStash();
     if (seatCommand.name === 'logins' || seatCommand.name === 'model') {
       authWallHold.afterDoor(seatCommand.name, hold => {
-        void onSubmitRef.current(hold.text, INERT_PROMPT_HELPERS, undefined, { rearmed: true });
+        void onSubmitRef.current(hold.text, undefined, undefined, { rearmed: true });
       });
     }
   };
