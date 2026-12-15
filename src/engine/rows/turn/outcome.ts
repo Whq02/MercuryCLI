@@ -4,7 +4,6 @@ import { wardFiringsOf } from '../../../permissions/guards/wardsGuard.js'
 import { isClaudeAISubscriber } from '../../../models/sign-in/credentials/auth.js'
 import { getModelUsage } from '../../../boot/process-state/processState.js'
 import { ledgerSpentSince, usageSince } from './ledgerMark.js'
-import { noteRunPhase } from '../../../platform/logs/runPhases.js'
 import { modelUsageRows, type OutcomeFacts, type RowScope } from '../project.js'
 import type { OutcomeStatus, RecoveryKind } from '../vocabulary.js'
 import type { StepLedger } from './steps.js'
@@ -32,7 +31,6 @@ export function outcomeFacts(this: ConversationState, facts: OutcomeFactsNeeds, 
     if (usage.input_tokens === 0 && usage.output_tokens === 0) continue
     this.accumulatedUsage = accumulateUsage(this.accumulatedUsage, usage)
   }
-  noteRunPhase('settlement')
   const spent = ledgerSpentSince(ledgerAtStart)
   const unpricedModels = new Set(Object.keys(spent.unpricedTurns))
   const apiMs = spent.apiDuration

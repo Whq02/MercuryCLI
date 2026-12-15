@@ -5,7 +5,6 @@ import { classifyImageRefusalFault } from '../../../engine/request-parts/mediaRe
 import { createAssistantMessage } from '../../../engine/messages/messages.js'
 import { normalizeModelStringForAPI } from '../../catalogue/engineModel.js'
 import { getSessionId } from '../../../boot/process-state/processState.js'
-import { noteRunPhase } from '../../../platform/logs/runPhases.js'
 import {
   resolveOpenaiAccount,
   resolveOpenaiRequestAuth,
@@ -73,7 +72,6 @@ async function* openaiTurn(
       if (refreshed) turn.auth = refreshed
     }
     attemptStartedAtMs = Date.now()
-    noteRunPhase('dispatch')
     const signInRequest = captureSignInRequest('openai', turn.auth.headers.authorization?.replace(/^Bearer /i, ''))
     const outcome = yield* streamOneOpenaiAttempt({
       request: turn.request,

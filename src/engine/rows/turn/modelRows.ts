@@ -15,7 +15,6 @@ import { resolveModelPricing } from '../../../models/usage/modelCost.js'
 import { getTokenUsage, messageContextFill } from '../../context-window/contextTokenCount.js'
 import { getTotalCostUSD } from '../../../boot/process-state/processState.js'
 import { advanceLedgerMark } from './ledgerMark.js'
-import { noteRunPhase } from '../../../platform/logs/runPhases.js'
 import { flushSessionStorage, recordTranscript } from '../../../sessions/transcripts/sessionStorage.js'
 import { recordTurnStart, settleTranscriptMessage } from '../../../sessions/transcripts/writer.js'
 import { flagEnv } from '../../../platform/substrate/flagRegistry.js'
@@ -91,7 +90,6 @@ export async function* modelTurnRows(this: ConversationState, needs: ModelNeeds)
   let apiErrorMessage: (AssistantMessage & { error?: string }) | null = null
 
   for await (const event of turnDoorEvents(turnParams) as AsyncGenerator<RunEvent, unknown, unknown>) {
-    noteRunPhase('first_canonical_event')
     config.onLiveness?.()
     if (event.kind === 'run_terminal') {
       terminal = event.terminal

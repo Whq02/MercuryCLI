@@ -1,7 +1,5 @@
 import { settingsChangeDetector } from '../../../platform/settings/changeDetector.js'
 import { applySettingsChange } from '../../../platform/settings/applySettingsChange.js'
-import { noteRunPhase } from '../../../platform/logs/runPhases.js'
-import { getPerformance } from '../../../platform/logs/profiling.js'
 import type { BootMade, BootStep, RunnerPorts } from '../runnerPorts.js'
 import { startInterval } from '../../../platform/async/timers.js'
 
@@ -15,8 +13,6 @@ function run(ports: RunnerPorts): BootMade<'streamingInput'> {
     const bunGc = (globalThis as { Bun?: { gc?: (full: boolean) => void } }).Bun
     startInterval(() => bunGc?.gc?.(true), 1000).unref?.()
   }
-  noteRunPhase('graph_load', getPerformance().getEntriesByName('cli_entry')[0]?.startTime)
-  noteRunPhase('cli_parse')
   return { streamingInput }
 }
 

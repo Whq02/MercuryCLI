@@ -1,6 +1,5 @@
 import type { Tool } from '../../../tools/kit/tool.js'
 import { registerProcessOutputErrorHandlers } from '../../../platform/processes/process.js'
-import { noteRunPhase } from '../../../platform/logs/runPhases.js'
 import type { BootMade, BootStep, RunnerPorts } from '../runnerPorts.js'
 
 function run(ports: RunnerPorts): BootMade<'sessionTools' | 'canUseTool'> {
@@ -13,7 +12,6 @@ function run(ports: RunnerPorts): BootMade<'sessionTools' | 'canUseTool'> {
   const sessionTools: Tool[] = [...tools, ...startingMcpTools]
   const canUseTool = asks.createCanUseTool()
   registerProcessOutputErrorHandlers()
-  noteRunPhase('config_auth')
   return { sessionTools, canUseTool }
 }
 

@@ -9,7 +9,6 @@ import type {
 import { resolveModelPricing } from '../../../usage/modelCost.js'
 import { cacheClockObserve } from 'src/platform/cache-clock/cacheClock.js'
 import { logForDebugging } from 'src/platform/logs/debugLog.js'
-import { noteRunPhase } from 'src/platform/logs/runPhases.js'
 import { noteCacheDiagnostics } from '../cacheDiagnostics.js'
 import { addToTotalSessionCost } from 'src/models/usage/sessionCost.js'
 import { calculateUSDCost } from 'src/models/usage/modelCost.js'
@@ -63,7 +62,7 @@ export function resetStreamAttempt(call: CallState, settleUnpricedAttempt: () =>
   call.ledgerSettled = false
 }
 
-export function noteStreamEvent(pass: StreamPass, streamIdleWatchdog: ReturnType<typeof createStreamIdleWatchdog>, activityRelay: ReturnType<typeof createStreamActivityRelay>, options: Options): void {
+export function noteStreamEvent(pass: StreamPass, streamIdleWatchdog: ReturnType<typeof createStreamIdleWatchdog>, activityRelay: ReturnType<typeof createStreamActivityRelay>): void {
   const STALL_THRESHOLD_MS = 30_000
   streamIdleWatchdog.noteActivity()
   activityRelay.noteEvent()
@@ -86,9 +85,6 @@ export function noteStreamEvent(pass: StreamPass, streamIdleWatchdog: ReturnType
 
   if (pass.isFirstChunk) {
     logForDebugging('stream live — first chunk received')
-    if (!options.agentId) {
-      noteRunPhase('first_byte')
-    }
     pass.isFirstChunk = false
   }
 }

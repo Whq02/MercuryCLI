@@ -15,7 +15,6 @@ import type { DroppedImageAttachment, HookAttachment } from '../../attachment-sh
 import { getEngineModel } from '../../../models/catalogue/engineModel.js'
 import { getModelUsage } from '../../../boot/process-state/processState.js'
 import { ledgerMark } from './ledgerMark.js'
-import { noteRunPhase } from '../../../platform/logs/runPhases.js'
 import { processUserInput } from '../../user-input/processUserInput.js'
 import { setCwd } from '../../../platform/shell/shellExec.js'
 import type { ThinkingConfig } from '../../../models/effort/thinking.js'
@@ -189,7 +188,6 @@ export async function* turnRows(this: ConversationState, prompt: string | Conten
   }
   const endTurn = turnEnder.call(this, { clearTimeLimit, closeTurn, turnId, cutCalls, openCalls, sessionId, toolUseContext, persistenceDisabled, turnMessages, scope, inputResult, seedMessages })
 
-  noteRunPhase('assembly')
 
   if (!inputResult.shouldStartTurn) {
     yield* commandTurnRows.call(this, { inputResult, priorUuids, options, scope, prompt, persistenceDisabled, turnMessages, endTurn })

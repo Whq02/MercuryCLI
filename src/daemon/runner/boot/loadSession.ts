@@ -1,5 +1,4 @@
 import { installWireStdoutGuard } from '../wireStdoutGuard.js'
-import { noteRunPhase } from '../../../platform/logs/runPhases.js'
 import { loadInitialMessages } from '../resume.js'
 import type { Message } from '../../../engine/message-shapes/message.js'
 import { priorTurnCount } from '../claimSession.js'
@@ -11,7 +10,6 @@ async function run(ports: RunnerPorts): Promise<BootMade<'loaded' | 'messages'>>
   if (options.outputFormat === 'rows') {
     installWireStdoutGuard()
   }
-  noteRunPhase('invocation_resolution')
 
   const loaded = await loadInitialMessages(setAppState, {
     continue: options.continue,

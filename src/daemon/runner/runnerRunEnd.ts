@@ -5,14 +5,11 @@ import { isOutcome } from '../../engine/rows/read.js'
 import { type Unstamped, noticeRow, outcomeRow } from '../../engine/rows/project.js'
 import { type OutcomeRow, OUTCOME_SENTENCES, exitCodeOf } from '../../engine/rows/vocabulary.js'
 import { isBrokenPipeError } from './structuredIO.js'
-import { getSessionId, getTotalAPIDuration } from '../../boot/process-state/processState.js'
+import { getSessionId } from '../../boot/process-state/processState.js'
 import { randomUUID } from 'node:crypto'
 import { EMPTY_USAGE } from '../../engine/request-parts/emptyUsage.js'
 import { ndjsonSafeStringify } from './ndjsonSafeStringify.js'
 import { caretEscape } from './caretEscape.js'
-import { noteRunPhase, runPhaseReport } from '../../platform/logs/runPhases.js'
-import { logForDebugging } from '../../platform/logs/debugLog.js'
-import { jsonStringify } from '../../platform/logs/slowOperations.js'
 import { gracefulShutdownSync } from '../../platform/processes/gracefulShutdown.js'
 
 const recordFlushFailure = (): Promise<string | null> => Promise.resolve(peekProject()?.flush()).then(() => null, (error: unknown) => errorMessage(error))
@@ -91,7 +88,5 @@ export async function finishRun(unwritten: string | null, ports: RunnerPorts): P
   if (unwrittenRecord !== null) unwrittenRecord = await recordFlushFailure()
   if (unwrittenRecord !== null) await flushWrite(process.stderr, `Error: ${unwrittenRecord}\n`)
 
-  noteRunPhase('flush_exit')
-  logForDebugging(`[run-phases] ${jsonStringify(runPhaseReport(getTotalAPIDuration()))}`)
   gracefulShutdownSync(io.stdoutPipeBroken ? 1 : (live.signalCode ?? (unwrittenRecord !== null ? 1 : exitCodeOf(last.status))))
 }

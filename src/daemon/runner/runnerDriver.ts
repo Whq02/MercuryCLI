@@ -12,14 +12,12 @@ import { OUTCOME_SENTENCES } from '../../engine/rows/vocabulary.js'
 import { type RowDraft, turnStartedRow, turnWaitingRow, outcomeRow } from '../../engine/rows/project.js'
 import { drainRows } from './sdkEventQueue.js'
 import { randomUUID } from 'node:crypto'
-import { getSessionId, getTotalAPIDuration } from '../../boot/process-state/processState.js'
+import { getSessionId } from '../../boot/process-state/processState.js'
 import { getEngineModel } from '../../models/catalogue/engineModel.js'
 import { getRunningTasks } from '../../engine/task-framework/taskRegistry.js'
 import { sleep } from '../../platform/async/sleep.js'
 import { skillChangeDetector } from '../../integrations/skill-watch/skillChangeDetector.js'
 import { statusListeners } from '../../models/roads/anthropic/anthropicLimits.js'
-import { noteRunPhase, runPhaseReport } from '../../platform/logs/runPhases.js'
-import { jsonStringify } from '../../platform/logs/slowOperations.js'
 import { isShuttingDown, gracefulShutdown } from '../../platform/processes/gracefulShutdown.js'
 import { EMPTY_USAGE } from '../../engine/request-parts/emptyUsage.js'
 import { errorMessage } from '../../platform/errors/errors.js'
@@ -105,8 +103,6 @@ export function runnerDriverPorts(ports: RunnerPorts): TurnDriverPorts {
       stopDrainedNotificationFrames()
       ports.stopSdkDrain()
       statusListeners.delete(rateLimitListener)
-      noteRunPhase('flush_exit')
-      logForDebugging(`[run-phases] ${jsonStringify(runPhaseReport(getTotalAPIDuration()))}`)
       io.outbound.done()
     },
     isShuttingDown,

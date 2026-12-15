@@ -10,7 +10,6 @@ import type {
 import { streamFaultAfterPartialText } from '../../../../engine/requests/apiErrorRows.js'
 import { streamCutForensicsDetail, streamCutForensicsLine } from '../streamCutForensics.js'
 import type { Options } from '../../anthropic/streamCore.js'
-import { noteRunPhase } from '../../../../platform/logs/runPhases.js'
 import { emptyReplyChatText, emptyReplyNote, markEmptyReply, type EmptyReplyKind } from '../../emptyReply.js'
 import {
   type OpenaiRequestAuth,
@@ -76,7 +75,6 @@ export async function* streamOneOpenaiAttempt(ctx: OpenaiAttemptCtx): AsyncGener
   for await (const event of events) {
     if (!firstEventSeen) {
       firstEventSeen = true
-      noteRunPhase('first_byte')
     }
     switch (event.type) {
       case 'response-id':

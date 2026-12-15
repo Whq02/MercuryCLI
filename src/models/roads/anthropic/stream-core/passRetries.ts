@@ -3,7 +3,6 @@ import type { AnthropicMessageParams as BetaMessageStreamParams } from '../anthr
 import { randomUUID } from 'crypto'
 import { logForDebugging } from 'src/platform/logs/debugLog.js'
 import { isFirstPartyAnthropicBaseUrl } from 'src/models/facts/providers.js'
-import { noteRunPhase } from 'src/platform/logs/runPhases.js'
 import type { ThinkingConfig } from 'src/models/effort/thinking.js'
 import { noteRequestOnWire } from '../prefixLedger.js'
 import type {
@@ -117,10 +116,6 @@ export function streamPassRetries(
         pass.transportSawByte = false
         pass.firstByte.wait = wait
         options.onWait?.(wait)
-
-        if (!options.agentId) {
-          noteRunPhase('dispatch')
-        }
 
         const clientRequestId = firstParty ? randomUUID() : undefined
         call.clientRequestId = clientRequestId

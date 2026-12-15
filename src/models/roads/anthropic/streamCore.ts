@@ -461,7 +461,7 @@ async function* runStreamPass(
   try {
     try {
       for await (const part of stream) {
-        noteStreamEvent(pass, watch.streamIdleWatchdog, watch.activityRelay, ctx.options)
+        noteStreamEvent(pass, watch.streamIdleWatchdog, watch.activityRelay)
         yield* streamOneEvent(ctx, call, pass, part)
         if (pass.sawMessageStop) {
           setLastApiCompletionTimestamp(Date.now())

@@ -10,7 +10,6 @@ import type { AssistantMessage, Message } from '../../message-shapes/message.js'
 import { unansweredAsksBlocker } from '../../run/unansweredAsk.js'
 import { getInMemoryErrors, withoutStackFrames } from '../../../platform/logs/errorLog.js'
 import { turnCutOf } from '../../message-shapes/turnCut.js'
-import { noteRunPhase } from '../../../platform/logs/runPhases.js'
 import type { OutcomeFacts, RowDraft } from '../project.js'
 import { errorClassOf, statusOfTerminal, toolCallsRefusedSentence, unexecutedToolCallSentence, OUTCOME_SENTENCES, TERMINAL_FAILURE_SENTENCES, type ErrorClass } from '../vocabulary.js'
 import type { StepLedger } from './steps.js'
@@ -41,7 +40,6 @@ interface SettleNeeds {
 
 export async function* settledTurnRows(this: ConversationState, needs: SettleNeeds): AsyncGenerator<RowDraft> {
   const { terminal, steps, latestAnswer, endTurn, timeLimitFacts, turnMessages, seedMessages, denialsBefore, recoveredUnansweredAsk, notices, apiErrorMessage, errorWatermark, config } = needs
-  noteRunPhase('terminal')
   const open = steps.flush()
   if (open !== null) yield open
 
