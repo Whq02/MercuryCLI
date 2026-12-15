@@ -60,9 +60,6 @@ export function syncOutputStatusNow(): { armed: boolean; why: string } {
   }
   if (syncOutputSupported) {
     if (syncUpgradedByProbe) return { armed: true, why: 'DECRQM 2026 probe reply' }
-    if (isEnvTruthy(flagEnv('MERCURY_FORCE_SYNC_OUTPUT')) && !hostEnv().TMUX) {
-      return { armed: true, why: 'forced on (MERCURY_FORCE_SYNC_OUTPUT)' }
-    }
     return { armed: true, why: 'terminal identity sniff' }
   }
   if (hostEnv().TMUX) {
