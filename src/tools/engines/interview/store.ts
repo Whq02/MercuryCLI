@@ -317,7 +317,6 @@ export function openInterviewSession(init: {
   mission: string
   sessionId?: InterviewSessionId
   toolUseId?: string
-  atMs?: number
 }): InterviewSessionId {
   const sessionId = init.sessionId ?? mintInterviewId('is')
   liveEvents = []
@@ -325,7 +324,7 @@ export function openInterviewSession(init: {
   appendInterviewEvent({
     kind: 'session-opened',
     eventId: mintInterviewId('ie'),
-    atMs: init.atMs ?? Date.now(),
+    atMs: Date.now(),
     sessionId,
     mission: init.mission,
     toolUseId: init.toolUseId,

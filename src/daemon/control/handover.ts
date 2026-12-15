@@ -227,7 +227,7 @@ export interface HandoverStateV1 {
   heldRunners(pid?: number): Set<string>
   runnerOfSession(sessionId: string): string | undefined
   ownerOf(runnerId: string): number | undefined
-  notePlaneMoved(at?: number): void
+  notePlaneMoved(): void
   socketFor(raw: Record<string, unknown>): string | null
   gatedHostOf(raw: Record<string, unknown>): number | null
   forward(line: string): Promise<DaemonReply>
@@ -279,8 +279,8 @@ export function handoverState(
     heldRunners: pid => new Set([...held()].filter(([, h]) => pid === undefined || h.owner === pid).map(([runner]) => runner)),
     runnerOfSession: sessionId => [...held().values()].find(h => h.record.sessionId === sessionId)?.record.runnerId,
     ownerOf: runnerId => held().get(runnerId)?.owner,
-    notePlaneMoved: at => {
-      planeMovedAt = at ?? Date.now()
+    notePlaneMoved: () => {
+      planeMovedAt = Date.now()
     },
     socketFor,
     gatedHostOf: raw => {
