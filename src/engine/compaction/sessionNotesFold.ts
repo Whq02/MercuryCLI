@@ -21,7 +21,6 @@ import { isSessionMemoryEmpty, truncateSessionMemoryForFold } from '../../sessio
 import {
   getLastSummarizedMessageId,
   getSessionMemoryContent,
-  waitForSessionMemoryExtraction,
 } from '../../sessions/session-memory/extractionState.js'
 import {
   annotateBoundaryWithPreservedSegment,
@@ -168,7 +167,6 @@ export async function trySessionNotesFold(
   if (!shouldUseSessionNotesFold()) return null
 
   try {
-    await waitForSessionMemoryExtraction()
     const sessionMemory = await getSessionMemoryContent()
     if (sessionMemory === null || (await isSessionMemoryEmpty(sessionMemory))) {
       return null
