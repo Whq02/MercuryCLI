@@ -212,4 +212,3 @@ export function readLiveAccountFacts(
     refreshable: detail?.refreshable ?? false,
   }
 }
-
