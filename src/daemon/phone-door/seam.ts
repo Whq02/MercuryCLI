@@ -158,7 +158,7 @@ export type Door = {
   route(method: 'GET' | 'POST' | 'DELETE', path: string, route: Route): void
   onApproach(look: (host: string) => Promise<void>): void
   identifyForwarder(identify: IdentifyForwarder): void
-  ownOrigin(origin: string, admits?: (peer: Forwarder) => boolean): () => void
+  ownOrigin(origin: string, admits: (peer: Forwarder) => boolean): () => void
   setUpFragment(make: () => string | null | Promise<string | null>): void
   operatorAct(name: string, act: OperatorAct): void
   cut(device: DeviceId): void

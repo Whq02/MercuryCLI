@@ -7,7 +7,7 @@ import { errorMessage } from '../../platform/errors/errors.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import type { Admitted } from './fence.ts'
 import { APP_PAGE } from './record.ts'
-import { type Admission, type Answer, type Asked, type Forwarder, type Gate, OPEN_ON_PHONE, type PhoneIdentity, type Route, type Via } from './seam.ts'
+import { type Admission, type Answer, type Asked, type Door, type Forwarder, type Gate, OPEN_ON_PHONE, type PhoneIdentity, type Route, type Via } from './seam.ts'
 import { PAIRING_PATH, type Pairing } from './wire/pairing.ts'
 
 export const DOOR_PATH = '/door'
@@ -42,19 +42,14 @@ const FILE_TYPES: Readonly<Record<string, string>> = {
 
 const EVERY_ANSWER = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' } as const
 
-type RouteMethod = 'GET' | 'POST' | 'DELETE'
-
 type RequestsNeeds = {
   readonly appDir: string | null
   readonly localOrigin: string
-  readonly machines: (asked: Asked) => Pairing['machines'] | Promise<Pairing['machines']>
+  readonly machines: (asked: Asked) => Promise<Pairing['machines']>
 }
 
-export type Requests = {
+export type Requests = Pick<Door, 'route' | 'onApproach' | 'ownOrigin'> & {
   setGate(gate: Gate): void
-  route(method: RouteMethod, path: string, route: Route): void
-  onApproach(look: (host: string) => Promise<void>): void
-  ownOrigin(origin: string, admits?: (peer: Forwarder) => boolean): () => void
   serve(request: IncomingMessage, response: ServerResponse, admitted: Admitted): void
   admitUpgrade(request: IncomingMessage, socket: Duplex, admitted: Admitted): Promise<PhoneIdentity | null>
 }
@@ -148,7 +143,8 @@ function tryAgain(request: IncomingMessage, response: ServerResponse): void {
 }
 
 export function doorRequests(needs: RequestsNeeds): Requests {
-  const origins = new Map<string, (peer: Forwarder) => boolean>([[needs.localOrigin, peer => peer === undefined || peer === 'web']])
+  const local = { origin: needs.localOrigin, admits: (peer: Forwarder) => peer === undefined || peer === 'web' }
+  const origins = new Map<string, { origin: string; admits: (peer: Forwarder) => boolean }>()
   const routes = new Map<string, Route>()
   let gate: Gate | null = null
 
@@ -162,7 +158,7 @@ export function doorRequests(needs: RequestsNeeds): Requests {
   const refusedRoad = (peer: Forwarder, host: string | null) => {
     if (peer === 'self') return OPEN_ON_PHONE
     if (peer === 'refused' || typeof peer === 'object') return 'This address is for the computer owner’s devices. Sign this device in to the same Tailscale account as the computer, then open the address again.'
-    if (peer === undefined && host !== null && host !== localHost && [...origins.keys()].some(origin => new URL(origin).host === host)) return unnamed
+    if (peer === undefined && host !== null && origins.has(host)) return unnamed
     return elsewhere
   }
   const wrongPage = 'Open the phone app from one of your Mercury computers.'
@@ -171,12 +167,12 @@ export function doorRequests(needs: RequestsNeeds): Requests {
     const peer = admitted.forwarder
     if (host === null || peer === 'self') return { refused: refusedRoad(peer, host) }
     if (host !== localHost && (request.method === 'GET' || typeof peer === 'object')) await approach?.(host)
-    const serving = [...origins].find(([origin, admits]) => new URL(origin).host === host && admits(peer))?.[0]
-    if (!serving) return { refused: refusedRoad(peer, host) }
-    const via = serving === needs.localOrigin ? 'local' : 'serve'
+    const serving = host === localHost ? local : origins.get(host)
+    if (!serving?.admits(peer)) return { refused: refusedRoad(peer, host) }
+    const via = host === localHost ? 'local' : 'serve'
     if (via === 'local' && admitted.unnamed !== null) return { refused: admitted.unnamed }
-    const asked = askedOf(request, via, serving, admitted)
-    return { asked, own: asked.origin === serving }
+    const asked = askedOf(request, via, serving.origin, admitted)
+    return { asked, own: asked.origin === serving.origin }
   }
 
   const words = (response: ServerResponse, status: number, said: string, headers: Readonly<Record<string, string>> = {}): void => {
@@ -274,12 +270,10 @@ export function doorRequests(needs: RequestsNeeds): Requests {
     onApproach(look) {
       approach = look
     },
-    ownOrigin(origin, admits = () => true) {
-      const own = new URL(origin).origin
-      origins.set(own, admits)
-      return () => {
-        if (own !== needs.localOrigin) origins.delete(own)
-      }
+    ownOrigin(address, admits) {
+      const { host, origin } = new URL(address)
+      origins.set(host, { origin, admits })
+      return () => { origins.delete(host) }
     },
     serve(request, response, admitted) {
       answer(request, response, admitted).catch(error => {

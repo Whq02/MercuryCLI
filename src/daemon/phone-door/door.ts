@@ -130,7 +130,7 @@ export async function openPhoneDoor(needs: PhoneDoorNeeds): Promise<PhoneDoor> {
     route: (method, path, route) => requests.route(method, path, route),
     onApproach: look => requests.onApproach(look),
     identifyForwarder: read => { identify = read },
-    ownOrigin: (origin, admits) => requests.ownOrigin(origin, admits),
+    ownOrigin: requests.ownOrigin,
     setUpFragment(make) {
       setUpFragment = make
     },
