@@ -70,7 +70,6 @@ interface TokenRoad {
   fetchImpl: typeof fetch
   client: Omit<GeminiAiPlanClient, 'source'>
   key: GeminiAiPlanDpopKey
-  now: () => number
   signal?: AbortSignal
 }
 
@@ -87,18 +86,18 @@ function words(value: unknown): string | undefined {
   return typeof value === 'string' && value !== '' ? value : undefined
 }
 
-function tokensOf(body: Record<string, unknown>, nowMs: number): GeminiAiPlanTokens | undefined {
+function tokensOf(body: Record<string, unknown>): GeminiAiPlanTokens | undefined {
   const accessToken = words(body.access_token)
   const expiresIn = body.expires_in
   if (!accessToken || typeof expiresIn !== 'number' || !(expiresIn > 0)) return undefined
   const refreshToken = words(body.refresh_token)
   const scope = words(body.scope)
   const idToken = words(body.id_token)
-  return { accessToken, expiresAtMs: nowMs + expiresIn * 1000, ...(refreshToken ? { refreshToken } : {}), ...(scope ? { scope } : {}), ...(idToken ? { idToken } : {}) }
+  return { accessToken, expiresAtMs: Date.now() + expiresIn * 1000, ...(refreshToken ? { refreshToken } : {}), ...(scope ? { scope } : {}), ...(idToken ? { idToken } : {}) }
 }
 
 async function postGeminiAiPlanToken(road: TokenRoad, form: Record<string, string>, proof: { jti: string; nonce?: string; iatS?: number }): Promise<TokenAnswer> {
-  const iat = proof.iatS ?? Math.floor(road.now() / 1000)
+  const iat = proof.iatS ?? Math.floor(Date.now() / 1000)
   const dpop = await signGeminiAiPlanDpopProof(road.key, { url: road.tokenUrl, jti: proof.jti, iat, ...(proof.nonce ? { nonce: proof.nonce } : {}) })
   const body = new URLSearchParams({ ...form, client_id: road.client.clientId, ...(road.client.clientSecret ? { client_secret: road.client.clientSecret } : {}) })
   let response: Response
@@ -125,7 +124,7 @@ async function postGeminiAiPlanToken(road: TokenRoad, form: Record<string, strin
   const serverTime = Date.parse(response.headers.get('date') ?? '')
   const code = words(parsed.error)
   const description = words(parsed.error_description)
-  const tokens = response.ok ? tokensOf(parsed, road.now()) : undefined
+  const tokens = response.ok ? tokensOf(parsed) : undefined
   return {
     status: response.status,
     ...(tokens ? { tokens } : {}),

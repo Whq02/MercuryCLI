@@ -8,7 +8,6 @@ import { isENOENT } from '../../../platform/errors/errors.js'
 import { getApiFetch, getProxyFetchOptions } from '../../../platform/network/proxy.js'
 import { getEssentialTrafficOnlyReason } from '../privacyLevel.js'
 import { passedOver, passedOverAs } from '../../../platform/errors/passedOver.js'
-import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { sleep } from '../../../platform/async/sleep.js'
 import { startTimeout, stopTimeout } from '../../../platform/async/timers.js'
 import { compareClientContractVersions, readAnswerText } from '../../../engine/requests/clientContractLearned.js'
@@ -57,12 +56,6 @@ type AntigravityManifestAnswer = { ok: true; version: string; from: string } | {
 type AntigravityClientPeek =
   | { kind: 'read'; answer: AntigravityManifestAnswer; learned: boolean }
   | { kind: 'skipped'; why: 'traffic-off' | 'today' | 'in-flight' | 'proof-shape' }
-
-interface AntigravityClientIo {
-  env?: NodeJS.ProcessEnv
-  fetchImpl?: (url: string, init: RequestInit) => Promise<Response>
-  now?: () => number
-}
 
 function antigravityIsoDay(ms: number): string {
   return new Date(ms).toISOString().slice(0, 10)
@@ -155,13 +148,13 @@ export function antigravityUserAgent(presented: AntigravityClientPresented = pre
   return `antigravity/hub/${presented.version} (aidev_client; os_type=${ANTIGRAVITY_CLIENT_OS}; arch=${ANTIGRAVITY_CLIENT_ARCH}; cl=${presented.changelist})`
 }
 
-function antigravityManifestBase(env: NodeJS.ProcessEnv = hostEnv()): string {
-  const pinned = (env === hostEnv() ? flagEnv('MERCURY_ANTIGRAVITY_MANIFEST_BASE') : flagEnv('MERCURY_ANTIGRAVITY_MANIFEST_BASE', env))?.trim()
+function antigravityManifestBase(): string {
+  const pinned = flagEnv('MERCURY_ANTIGRAVITY_MANIFEST_BASE')?.trim()
   return pinned && /^https?:\/\//i.test(pinned) ? pinned.replace(/\/+$/, '') : ANTIGRAVITY_MANIFEST_DEFAULT_BASE
 }
 
-function antigravityManifestUrl(env: NodeJS.ProcessEnv = hostEnv()): string {
-  return `${antigravityManifestBase(env)}${ANTIGRAVITY_MANIFEST_PATH}`
+function antigravityManifestUrl(): string {
+  return `${antigravityManifestBase()}${ANTIGRAVITY_MANIFEST_PATH}`
 }
 
 function decodeAntigravityManifestVersion(text: string): string | undefined {
@@ -174,14 +167,13 @@ function decodeAntigravityManifestVersion(text: string): string | undefined {
   return undefined
 }
 
-async function readAntigravityVersionFromManifest(io?: AntigravityClientIo): Promise<AntigravityManifestAnswer> {
-  const env = io?.env ?? hostEnv()
-  const url = antigravityManifestUrl(env)
+async function readAntigravityVersionFromManifest(): Promise<AntigravityManifestAnswer> {
+  const url = antigravityManifestUrl()
   const controller = new AbortController()
   const timer = startTimeout(() => controller.abort(), ANTIGRAVITY_MANIFEST_DEADLINE_MS)
   timer.unref?.()
   try {
-    const fetchImpl = io?.fetchImpl ?? getApiFetch()
+    const fetchImpl = getApiFetch()
     let response: Response
     try {
       response = await fetchImpl(url, {
@@ -189,7 +181,7 @@ async function readAntigravityVersionFromManifest(io?: AntigravityClientIo): Pro
         headers: { accept: 'text/yaml, text/plain;q=0.9, */*;q=0.8', 'cache-control': 'no-cache', 'user-agent': 'electron-builder' },
         redirect: 'follow',
         signal: controller.signal,
-        ...(io?.fetchImpl ? {} : getProxyFetchOptions()),
+        ...getProxyFetchOptions(),
       } as RequestInit)
     } catch (error) {
       if (controller.signal.aborted) return { ok: false, words: `timeout after ${ANTIGRAVITY_MANIFEST_DEADLINE_MS / 1000} s` }
@@ -212,22 +204,20 @@ async function readAntigravityVersionFromManifest(io?: AntigravityClientIo): Pro
 
 let peekInFlight: Promise<AntigravityClientPeek> | null = null
 
-export function peekAntigravityClient(io?: AntigravityClientIo & { force?: boolean }): Promise<AntigravityClientPeek> {
+export function peekAntigravityClient(): Promise<AntigravityClientPeek> {
   if (peekInFlight) return peekInFlight
-  const env = io?.env ?? hostEnv()
-  const now = io?.now ?? Date.now
-  if (getEssentialTrafficOnlyReason(env) !== null) return Promise.resolve({ kind: 'skipped', why: 'traffic-off' })
+  if (getEssentialTrafficOnlyReason() !== null) return Promise.resolve({ kind: 'skipped', why: 'traffic-off' })
   const before = readAntigravityClientRecord()
-  const at = now()
-  if (!io?.force && before.lastPeekAtMs !== undefined && at - before.lastPeekAtMs >= 0 && at - before.lastPeekAtMs < ANTIGRAVITY_CLIENT_PEEK_EVERY_MS) {
+  const at = Date.now()
+  if (before.lastPeekAtMs !== undefined && at - before.lastPeekAtMs >= 0 && at - before.lastPeekAtMs < ANTIGRAVITY_CLIENT_PEEK_EVERY_MS) {
     return Promise.resolve({ kind: 'skipped', why: 'today' })
   }
   const work = (async (): Promise<AntigravityClientPeek> => {
-    const answer = await readAntigravityVersionFromManifest(io)
+    const answer = await readAntigravityVersionFromManifest()
     const fresh = readAntigravityClientRecordForWrite()
     if (fresh === null) return { kind: 'read', answer, learned: false }
     if (!answer.ok) {
-      try { writeAntigravityClientRecord({ ...fresh, lastFailure: { atMs: now(), words: answer.words.slice(0, 256) } }) } catch (error) { passedOver(error) }
+      try { writeAntigravityClientRecord({ ...fresh, lastFailure: { atMs: Date.now(), words: answer.words.slice(0, 256) } }) } catch (error) { passedOver(error) }
       return { kind: 'read', answer, learned: false }
     }
     const floor =
@@ -235,9 +225,9 @@ export function peekAntigravityClient(io?: AntigravityClientIo & { force?: boole
         ? fresh.learned.version
         : ANTIGRAVITY_CLIENT_CONTRACT_VERSION
     const newest = compareClientContractVersions(answer.version, floor) > 0
-    const next: AntigravityClientRecord = { ...fresh, lastPeekAtMs: now() }
+    const next: AntigravityClientRecord = { ...fresh, lastPeekAtMs: Date.now() }
     delete next.lastFailure
-    if (newest) next.learned = { version: answer.version, learnedAtMs: now(), from: answer.from }
+    if (newest) next.learned = { version: answer.version, learnedAtMs: Date.now(), from: answer.from }
     try {
       writeAntigravityClientRecord(next)
       return { kind: 'read', answer, learned: newest }

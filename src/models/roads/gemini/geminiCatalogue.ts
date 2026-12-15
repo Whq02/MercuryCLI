@@ -1,3 +1,4 @@
+import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { isDeepStrictEqual } from 'node:util'
 import type { ModelOption } from '../../catalogue/modelOptions.js'
 import { fetchWithProviderDeadline } from '../fetchDeadline.js'
@@ -26,7 +27,6 @@ import { GEMINI_TIER_ROW, geminiKeyRoute, geminiRequestPin } from '../../facts/p
 import { GEMINI_AI_PLAN_LABEL } from './geminiAiPlan.js'
 import { GEMINI_AI_PLAN_CONTEXT_TOKENS, GEMINI_AI_PLAN_MODELS, GEMINI_AI_PLAN_OUTPUT_TOKENS, geminiAiPlanModel } from './geminiAiPlanModels.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
-import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
 const CATALOGUE_FETCH_TIMEOUT_MS = 15_000
 
@@ -56,8 +56,8 @@ function geminiPlanTierInView(): string {
   return words === 'free' ? 'the free plan' : words
 }
 
-function geminiPlanDisabledWords(model: Pick<GeminiLiveModel, 'id' | 'displayName'>, tier: string = geminiPlanTierInView()): string {
-  return `withheld from ${tier} today — Google's roster names it ${model.id}${model.displayName ? ` (${model.displayName})` : ''} and answers 404 to the id; ${ANTIGRAVITY_PLAN_TABLE} says which plans include it; not offered as runnable`
+function geminiPlanDisabledWords(model: Pick<GeminiLiveModel, 'id' | 'displayName'>): string {
+  return `withheld from ${geminiPlanTierInView()} today — Google's roster names it ${model.id}${model.displayName ? ` (${model.displayName})` : ''} and answers 404 to the id; ${ANTIGRAVITY_PLAN_TABLE} says which plans include it; not offered as runnable`
 }
 
 const GEMINI_PLAN_ROSTER_PREFIX = 'google/'
@@ -159,12 +159,11 @@ async function catalogueErrorBody(response: Response): Promise<string> {
   }
 }
 
-export async function fetchGeminiLiveModels(opts: {
+async function fetchGeminiLiveModels(opts: {
   baseUrl: string
   headers: Record<string, string>
-  fetchImpl?: typeof fetch
 }): Promise<{ models: GeminiLiveModel[]; fetchedAtMs: number }> {
-  const fetchImpl = opts.fetchImpl ?? getApiFetch()
+  const fetchImpl = getApiFetch()
   const models: GeminiLiveModel[] = []
   let pageToken: string | undefined
   for (let page = 0; page < GEMINI_MAX_PAGES; page++) {
@@ -243,17 +242,16 @@ export function getCachedGeminiCatalogue(
 
 export function refreshGeminiCatalogue(
   sourceKind: GeminiSourceKind,
-  opts?: { force?: boolean; fetchImpl?: typeof fetch; env?: NodeJS.ProcessEnv; now?: () => number },
+  opts?: { force?: boolean; env?: NodeJS.ProcessEnv },
 ): Promise<GeminiCatalogueSnapshot | null> {
   if (sourceKind === 'ai-plan') return Promise.resolve(GEMINI_AI_PLAN_SNAPSHOT)
-  const now = opts?.now ?? Date.now
   const identity = catalogueIdentity(sourceKind, opts?.env)
   const cached = catalogueCache.get(identity)
   if (!catalogueTrafficVerdict('gemini', opts?.env ?? hostEnv()).allowed) {
     return Promise.resolve(cached ?? null)
   }
   const anchor = cached?.lastAttemptAtMs ?? cached?.fetchedAtMs ?? 0
-  if (!opts?.force && cached && now() - anchor < GEMINI_CATALOGUE_TTL_MS) {
+  if (!opts?.force && cached && Date.now() - anchor < GEMINI_CATALOGUE_TTL_MS) {
     return Promise.resolve(cached)
   }
   const existing = catalogueInFlight.get(identity)
@@ -263,7 +261,6 @@ export function refreshGeminiCatalogue(
     try {
       const auth = await resolveGeminiRequestAuth({
         sourceKind,
-        ...(opts?.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
         ...(opts?.env ? { env: opts.env } : {}),
       })
       source = auth?.account.label
@@ -272,7 +269,7 @@ export function refreshGeminiCatalogue(
           sourceKind,
           models: cached?.models ?? [],
           fetchedAtMs: cached?.fetchedAtMs ?? 0,
-          lastAttemptAtMs: now(),
+          lastAttemptAtMs: Date.now(),
           lastError: 'account-source-unavailable',
         }
         storeSnapshot(identity, snapshot)
@@ -282,14 +279,12 @@ export function refreshGeminiCatalogue(
         sourceKind === 'plan'
           ? await fetchGeminiPlanRoster({
               accessToken: auth.headers.authorization?.replace(/^Bearer /, '') ?? '',
-              ...(opts?.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
               ...(opts?.env ? { env: opts.env } : {}),
               userAgent: auth.headers['user-agent'] ?? '',
             }).then(roster => ({ models: geminiPlanRosterModels(roster), fetchedAtMs: roster.fetchedAtMs }))
           : await fetchGeminiLiveModels({
               baseUrl: auth.baseUrl,
               headers: auth.headers,
-              ...(opts?.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
             })
       const snapshot: GeminiCatalogueSnapshot = {
         sourceKind,
@@ -320,7 +315,7 @@ export function refreshGeminiCatalogue(
         sourceKind,
         models: cached?.models ?? [],
         fetchedAtMs: cached?.fetchedAtMs ?? 0,
-        lastAttemptAtMs: now(),
+        lastAttemptAtMs: Date.now(),
         lastError,
         ...(answer !== undefined ? { lastStatus: answer.status } : {}),
         ...(answer?.said !== undefined ? { lastSaid: answer.said } : {}),
@@ -342,24 +337,22 @@ export function refreshGeminiCatalogue(
 
 export function geminiListedModel(
   model: string,
-  env: NodeJS.ProcessEnv = hostEnv(),
 ): GeminiLiveModel | undefined {
   if (declaredRouteOf(model) !== 'gemini') return undefined
-  const account = resolveGeminiAccount(env)
+  const account = resolveGeminiAccount()
   if (!account) return undefined
-  const snapshot = getCachedGeminiCatalogue(account.kind, env)
+  const snapshot = getCachedGeminiCatalogue(account.kind)
   if (!snapshot || snapshot.models.length === 0) return undefined
   const id = model.trim().replace(/\[[^\]]*\]/g, '').toLowerCase()
   const target = account.kind === 'api-key' ? geminiKeyRoute(id)?.id : undefined
   const find = (name: string) => snapshot.models.find(m => m.id.toLowerCase() === name && !geminiMakesNoChat(m))
-  return (target ? find(target) : undefined) ?? find(id) ?? (account.kind === 'plan' && geminiGeneration(id)[0] >= 4 ? geminiPlanEffortRow(id, undefined, env) : undefined)
+  return (target ? find(target) : undefined) ?? find(id) ?? (account.kind === 'plan' && geminiGeneration(id)[0] >= 4 ? geminiPlanEffortRow(id, undefined) : undefined)
 }
 
 export function geminiContextWindowFor(
   model: string,
-  env: NodeJS.ProcessEnv = hostEnv(),
 ): { window: number; source: 'live-current' } | undefined {
-  const listed = geminiListedModel(model, env)
+  const listed = geminiListedModel(model)
   return listed?.inputTokenLimit !== undefined && listed.inputTokenLimit > 0
     ? { window: listed.inputTokenLimit, source: 'live-current' }
     : undefined
@@ -367,9 +360,8 @@ export function geminiContextWindowFor(
 
 export function geminiOutputTokenLimitFor(
   model: string,
-  env: NodeJS.ProcessEnv = hostEnv(),
 ): number | undefined {
-  const listed = geminiListedModel(model, env)
+  const listed = geminiListedModel(model)
   if (listed === undefined) return undefined
   const stated = listed.outputTokenLimit !== undefined && listed.outputTokenLimit > 0 ? listed.outputTokenLimit : undefined
   const segment = geminiRequestPin(listed.id)?.segmentOutputTokens
@@ -378,24 +370,23 @@ export function geminiOutputTokenLimitFor(
 
 const GEMINI_XHIGH_ROW_EFFORTS: readonly string[] = [...GEMINI_REASONING_EFFORTS, 'xhigh']
 
-function geminiPlanReachesXhigh(model: string, listed: GeminiLiveModel, env: NodeJS.ProcessEnv): boolean {
+function geminiPlanReachesXhigh(model: string, listed: GeminiLiveModel): boolean {
   const id = model.trim().replace(/\[[^\]]*\]/g, '').toLowerCase()
   if (listed.id.toLowerCase() === id) return id.endsWith('-xhigh')
-  return geminiPlanEffortRow(id, 'xhigh', env)?.id.toLowerCase() === `${id}-xhigh`
+  return geminiPlanEffortRow(id, 'xhigh')?.id.toLowerCase() === `${id}-xhigh`
 }
 
 export function geminiEffortVocabularyFor(
   model: string,
-  env: NodeJS.ProcessEnv = hostEnv(),
 ): readonly string[] {
-  const account = resolveGeminiAccount(env)
+  const account = resolveGeminiAccount()
   if (account?.kind === 'ai-plan') return geminiAiPlanModel(model)?.levels ?? []
-  const listed = geminiListedModel(model, env)
-  const unread = account && account.kind !== 'plan' && (getCachedGeminiCatalogue(account.kind, env)?.models.length ?? 0) === 0
+  const listed = geminiListedModel(model)
+  const unread = account && account.kind !== 'plan' && (getCachedGeminiCatalogue(account.kind)?.models.length ?? 0) === 0
   if (unread) return geminiRequestPin(model)?.thinkingLevels ?? []
   if (listed?.thinking !== true) return []
   if (account?.kind !== 'plan') return geminiRequestPin(model)?.thinkingLevels ?? GEMINI_REASONING_EFFORTS
-  return geminiPlanReachesXhigh(model, listed, env) ? GEMINI_XHIGH_ROW_EFFORTS : GEMINI_REASONING_EFFORTS
+  return geminiPlanReachesXhigh(model, listed) ? GEMINI_XHIGH_ROW_EFFORTS : GEMINI_REASONING_EFFORTS
 }
 
 
@@ -453,8 +444,8 @@ export interface GeminiPlanRosterKin {
   siblings: GeminiLiveModel[]
 }
 
-export function geminiPlanRosterKin(model: string, env: NodeJS.ProcessEnv = hostEnv()): GeminiPlanRosterKin {
-  const snapshot = getCachedGeminiCatalogue('plan', env)
+export function geminiPlanRosterKin(model: string): GeminiPlanRosterKin {
+  const snapshot = getCachedGeminiCatalogue('plan')
   const wanted = model.trim().replace(/\[[^\]]*\]/g, '').toLowerCase()
   const bare = wanted.startsWith(GEMINI_PLAN_ROSTER_PREFIX) ? wanted.slice(GEMINI_PLAN_ROSTER_PREFIX.length) : wanted
   return {
@@ -484,10 +475,10 @@ export function geminiPlanEffortOrder(want: GeminiEffortSuffix): GeminiEffortSuf
   return want === 'low' ? ['low', 'medium', 'high'] : want === 'medium' ? ['medium', 'high', 'low'] : want === 'xhigh' ? ['xhigh', 'high', 'medium', 'low'] : ['high', 'medium', 'low']
 }
 
-export function geminiPlanEffortRow(model: string, effort: string | undefined, env: NodeJS.ProcessEnv = hostEnv()): GeminiLiveModel | undefined {
+export function geminiPlanEffortRow(model: string, effort: string | undefined): GeminiLiveModel | undefined {
   const bare = model.trim().replace(/\[[^\]]*\]/g, '').toLowerCase()
   if (bare === '' || declaredRouteOf(bare) !== 'gemini' || GEMINI_TIER_ROW.test(bare)) return undefined
-  const rows = geminiGenerateModels(getCachedGeminiCatalogue('plan', env))
+  const rows = geminiGenerateModels(getCachedGeminiCatalogue('plan'))
   if (rows.length === 0 || rows.some(row => row.id.toLowerCase() === bare)) return undefined
   for (const suffix of geminiPlanEffortOrder(geminiPlanEffortSuffix(effort))) {
     const row = rows.find(candidate => candidate.id.toLowerCase() === `${bare}-${suffix}`)
@@ -496,19 +487,20 @@ export function geminiPlanEffortRow(model: string, effort: string | undefined, e
   return undefined
 }
 
-export function geminiPlanWireModel(model: string, effort: string | undefined, env: NodeJS.ProcessEnv = hostEnv()): string {
-  return geminiPlanEffortRow(model, effort, env)?.id ?? model
+export function geminiPlanWireModel(model: string, effort: string | undefined): string {
+  return geminiPlanEffortRow(model, effort)?.id ?? model
 }
 
-export function geminiPlanRideWords(model: string, effort: string | undefined, env: NodeJS.ProcessEnv = hostEnv()): string | undefined {
-  const kind = resolveGeminiAccount(env)?.kind
+export function geminiPlanRideWords(model: string, effort: string | undefined): string | undefined {
+  const kind = resolveGeminiAccount()?.kind
   if (kind === 'ai-plan') return geminiAiPlanModel(model) === undefined ? undefined : GEMINI_AI_PLAN_LABEL
   if (kind !== 'plan') return undefined
-  const row = geminiPlanEffortRow(model, effort, env)
+  const row = geminiPlanEffortRow(model, effort)
   return row === undefined ? undefined : row.id
 }
 
-export function geminiPlanRosterKinWords(kin: GeminiPlanRosterKin, tier: string = geminiPlanTierInView()): string {
+export function geminiPlanRosterKinWords(kin: GeminiPlanRosterKin): string {
+  const tier = geminiPlanTierInView()
   const parts: string[] = []
   for (const row of kin.disabled) parts.push(`the roster names ${row.id}${row.displayName ? ` (${row.displayName})` : ''}: withheld from ${tier} today, ${ANTIGRAVITY_PLAN_TABLE} says which plans include it`)
   if (kin.siblings.length > 0) parts.push(`the roster names ${kin.siblings.map(m => m.id).join(', ')} — /model picks one`)
@@ -518,11 +510,11 @@ export function geminiPlanRosterKinWords(kin: GeminiPlanRosterKin, tier: string 
 const EMPTY_LIVE_IDS: ReadonlySet<string> = new Set<string>()
 const liveIdSets = new WeakMap<GeminiCatalogueSnapshot, ReadonlySet<string>>()
 
-export function cachedLiveIds(env: NodeJS.ProcessEnv = hostEnv()): ReadonlySet<string> {
+export function cachedLiveIds(): ReadonlySet<string> {
   if (catalogueCache.size === 0) return EMPTY_LIVE_IDS
-  const account = resolveGeminiAccount(env)
+  const account = resolveGeminiAccount()
   if (!account) return EMPTY_LIVE_IDS
-  const snapshot = getCachedGeminiCatalogue(account.kind, env)
+  const snapshot = getCachedGeminiCatalogue(account.kind)
   if (!snapshot || snapshot.fetchedAtMs === 0 || snapshot.models.length === 0) return EMPTY_LIVE_IDS
   let ids = liveIdSets.get(snapshot)
   if (ids === undefined) {
@@ -560,8 +552,8 @@ function httpStatusIn(message: string): number | undefined {
   return match === null ? undefined : Number(match[1])
 }
 
-export function getGeminiAvailability(env: NodeJS.ProcessEnv = hostEnv()): GeminiAvailability {
-  const account = activeGeminiSource(env)
+export function getGeminiAvailability(): GeminiAvailability {
+  const account = activeGeminiSource()
   if (account?.kind === 'ended-plan') return { state: 'disabled', why: 'auth-invalid', reason: GEMINI_PLAN_ENDED_WORDS }
   if (!account) {
     return {
@@ -571,13 +563,13 @@ export function getGeminiAvailability(env: NodeJS.ProcessEnv = hostEnv()): Gemin
     }
   }
   const sourceKind: GeminiSourceKind = account.kind
-  const snapshot = getCachedGeminiCatalogue(sourceKind, env)
-  const verdict = catalogueTrafficVerdict('gemini', env)
+  const snapshot = getCachedGeminiCatalogue(sourceKind)
+  const verdict = catalogueTrafficVerdict('gemini')
   if (!verdict.allowed && (!snapshot || snapshot.models.length === 0)) {
     return { state: 'disabled', why: 'traffic-off', reason: verdict.reason }
   }
   if (!snapshot) {
-    void refreshGeminiCatalogue(sourceKind, { env }).catch(passedOver)
+    void refreshGeminiCatalogue(sourceKind).catch(passedOver)
     return {
       state: 'disabled',
       why: 'catalogue-pending',
@@ -585,7 +577,7 @@ export function getGeminiAvailability(env: NodeJS.ProcessEnv = hostEnv()): Gemin
     }
   }
   if (snapshot.models.length === 0 && snapshot.lastError) {
-    void refreshGeminiCatalogue(sourceKind, { env }).catch(passedOver)
+    void refreshGeminiCatalogue(sourceKind).catch(passedOver)
     if (/refused the credential/.test(snapshot.lastError)) {
       return {
         state: 'disabled',
@@ -620,10 +612,8 @@ export function getGeminiAvailability(env: NodeJS.ProcessEnv = hostEnv()): Gemin
 export const GEMINI_MODEL_GROUP = 'Mercury — Gemini models'
 export const GEMINI_CONNECT_OPTION_VALUE = '__mercury_gemini_connect__'
 
-export function geminiDispatchReady(
-  route: (model: string) => string | null = declaredRouteOf,
-): boolean {
-  return route('gemini-2.5-pro') === 'gemini'
+export function geminiDispatchReady(): boolean {
+  return declaredRouteOf('gemini-2.5-pro') === 'gemini'
 }
 
 export function geminiRowLabels(models: ReadonlyArray<Pick<GeminiLiveModel, 'id' | 'displayName'>>): (model: Pick<GeminiLiveModel, 'id' | 'displayName'>) => string {
@@ -637,8 +627,8 @@ export function geminiRowLabels(models: ReadonlyArray<Pick<GeminiLiveModel, 'id'
   return model => (model.displayName === undefined || (idsByName.get(model.displayName)?.size ?? 0) > 1 ? model.id : model.displayName)
 }
 
-export function getGeminiModelOptions(env: NodeJS.ProcessEnv = hostEnv()): ModelOption[] {
-  const availability = getGeminiAvailability(env)
+export function getGeminiModelOptions(): ModelOption[] {
+  const availability = getGeminiAvailability()
   if (availability.state === 'disabled') {
     const signIn = availability.why === 'no-account' || availability.why === 'auth-invalid'
     return [
@@ -668,7 +658,7 @@ export function getGeminiModelOptions(env: NodeJS.ProcessEnv = hostEnv()): Model
   }
   const wireReady = geminiDispatchReady()
   const pendingReason = 'dispatch wire pending — the provider-wire fold routes Gemini turns'
-  const snapshot = getCachedGeminiCatalogue(availability.sourceKind, env)
+  const snapshot = getCachedGeminiCatalogue(availability.sourceKind)
   const generateModels = geminiGenerateModels(snapshot)
   const disabledModels = geminiDisabledRosterModels(snapshot)
   const label = geminiRowLabels([...generateModels, ...disabledModels])

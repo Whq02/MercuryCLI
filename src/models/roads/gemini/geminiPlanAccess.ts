@@ -68,9 +68,7 @@ export interface GeminiPlanRoster {
 
 interface GeminiPlanIo {
   accessToken: string
-  fetchImpl?: typeof fetch
   env?: NodeJS.ProcessEnv
-  now?: () => number
   userAgent?: string
 }
 
@@ -219,7 +217,7 @@ async function boundedText(response: Response): Promise<string> {
 
 async function codeAssistCall(io: GeminiPlanIo, base: string, method: string, body: Record<string, unknown> | undefined, httpMethod: 'POST' | 'GET', path?: string): Promise<unknown> {
   const url = path !== undefined ? `${base}/${ANTIGRAVITY_CODE_ASSIST_VERSION}/${path}` : codeAssistMethodUrl(base, method)
-  const fetchImpl = io.fetchImpl ?? getApiFetch()
+  const fetchImpl = getApiFetch()
   let response: Response
   try {
     response = await fetchWithProviderDeadline(fetchImpl, 'gemini', GEMINI_PLAN_CALL_DEADLINE_MS, url, {
@@ -231,7 +229,7 @@ async function codeAssistCall(io: GeminiPlanIo, base: string, method: string, bo
         'user-agent': io.userAgent ?? antigravityUserAgent(),
       },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-      ...(io.fetchImpl ? {} : (getProxyFetchOptions() as Record<string, unknown>)),
+      ...(getProxyFetchOptions() as Record<string, unknown>),
       redirect: 'manual',
     } as RequestInit)
   } catch (error) {
@@ -280,8 +278,7 @@ async function loadGeminiPlanAccess(io: GeminiPlanIo, projectId?: string): Promi
 }
 
 async function onboardGeminiPlanFreeTier(io: GeminiPlanIo): Promise<void> {
-  const now = io.now ?? Date.now
-  const deadline = now() + GEMINI_PLAN_ONBOARD_DEADLINE_MS
+  const deadline = Date.now() + GEMINI_PLAN_ONBOARD_DEADLINE_MS
   const { answer: first, base } = await overBases(io, b => codeAssistCall(io, b, 'onboardUser', { tierId: GEMINI_PLAN_FREE_TIER_ID, metadata: ANTIGRAVITY_CLIENT_METADATA }, 'POST'))
   let operation = record(first) ?? {}
   for (;;) {
@@ -291,7 +288,7 @@ async function onboardGeminiPlanFreeTier(io: GeminiPlanIo): Promise<void> {
       if (record(operation.response) === undefined) throw new Error('Google answered the free-tier provisioning without a result')
       return
     }
-    const remaining = deadline - now()
+    const remaining = deadline - Date.now()
     if (remaining <= 0) throw new Error(`Google's free-tier provisioning did not finish within ${GEMINI_PLAN_ONBOARD_DEADLINE_MS / 1000} s — sign in again in a moment`)
     await sleep(Math.min(GEMINI_PLAN_ONBOARD_POLL_MS, remaining))
     const name = str(operation.name)
@@ -328,7 +325,7 @@ export async function fetchGeminiPlanRoster(io: GeminiPlanIo): Promise<GeminiPla
   const { answer, base } = await overBases(io, b => codeAssistCall(io, b, 'fetchAvailableModels', {}, 'POST'))
   const decoded = decodeFetchAvailableModels(answer)
   if (!decoded) throw new Error('Google answered the model roster without a models table')
-  return { ...decoded, endpoint: base, fetchedAtMs: (io.now ?? Date.now)() }
+  return { ...decoded, endpoint: base, fetchedAtMs: Date.now() }
 }
 
 export function geminiPlanTierWords(tier: GeminiPlanTierFacts | undefined): string {
