@@ -437,20 +437,7 @@ async function readRawClassified(path: string): Promise<RawRead> {
   }
 }
 
-export async function releasePidLock(
-  path: string,
-  owner: string,
-  seams?: {
-    doUnlink?: (p: string) => Promise<void>
-    readRaw?: (p: string) => Promise<RawRead>
-    platform?: NodeJS.Platform
-    sleepMs?: (ms: number) => Promise<void>
-  },
-): Promise<PidLockReleaseReceipt> {
-  const doUnlink = seams?.doUnlink ?? ((p: string) => unlink(p))
-  const readRaw = seams?.readRaw ?? readRawClassified
-  const platform = seams?.platform ?? process.platform
-  const sleepMs = seams?.sleepMs ?? sleep
+export async function releasePidLock(path: string, owner: string): Promise<PidLockReleaseReceipt> {
 
   const settle = (receipt: PidLockReleaseReceipt): PidLockReleaseReceipt => {
     if (receipt.outcome === 'deferred' || receipt.outcome === 'failed') {
@@ -469,7 +456,7 @@ export async function releasePidLock(
     return receipt
   }
 
-  const initial = await readRaw(path)
+  const initial = await readRawClassified(path)
   if (initial.kind === 'missing') return settle({ outcome: 'absent', attempts: 0 })
   if (initial.kind === 'unreadable') {
     return settle({ outcome: 'failed', attempts: 0, ...(initial.code ? { fsCode: initial.code } : {}) })
@@ -480,14 +467,14 @@ export async function releasePidLock(
   for (let attempt = 1; ; attempt++) {
     let code: string | undefined
     try {
-      await doUnlink(path)
+      await unlink(path)
     } catch (e) {
       code = getErrnoCode(e)
       if (code === 'ENOENT') return settle({ outcome: 'removed', attempts: attempt })
       if (code === undefined) code = 'EUNKNOWN'
     }
     if (code === undefined) {
-      const after = await readRaw(path)
+      const after = await readRawClassified(path)
       if (after.kind === 'missing') return settle({ outcome: 'removed', attempts: attempt })
       if (after.kind === 'ok') {
         const afterHolder = parseHolder(after.raw)
@@ -497,15 +484,15 @@ export async function releasePidLock(
       }
       code = 'EBUSY'
     }
-    const delay = renameRetryDelayMs(code, attempt, platform)
+    const delay = renameRetryDelayMs(code, attempt, process.platform)
     if (delay === null) {
       return settle({
-        outcome: isTransientHeldFileCode(code, platform) ? 'deferred' : 'failed',
+        outcome: isTransientHeldFileCode(code, process.platform) ? 'deferred' : 'failed',
         attempts: attempt,
         fsCode: code,
       })
     }
-    await sleepMs(delay)
+    await sleep(delay)
   }
 }
 

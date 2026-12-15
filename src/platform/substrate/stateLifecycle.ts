@@ -781,16 +781,11 @@ export function getLifecycleHealth(): (LifecyclePassReceipt & { atMs: number }) 
 const DEFAULT_PASS_BUDGET_MS = 750
 const DEFAULT_MAX_REMOVALS = 200
 
-export async function runLifecyclePass(opts?: {
-  budgetMs?: number
-  maxRemovals?: number
-  now?: () => number
-}): Promise<LifecyclePassReceipt> {
-  const now = opts?.now ?? Date.now
+export async function runLifecyclePass(opts?: { budgetMs?: number }): Promise<LifecyclePassReceipt> {
   const budget: LifecycleBudget = {
-    deadlineMs: now() + (opts?.budgetMs ?? DEFAULT_PASS_BUDGET_MS),
-    removalsLeft: opts?.maxRemovals ?? DEFAULT_MAX_REMOVALS,
-    now,
+    deadlineMs: Date.now() + (opts?.budgetMs ?? DEFAULT_PASS_BUDGET_MS),
+    removalsLeft: DEFAULT_MAX_REMOVALS,
+    now: Date.now,
   }
   const collectible = LIFECYCLE_MANIFEST.filter(c => c.collect)
   const cursor = await readCursor()
@@ -832,12 +827,12 @@ export async function runLifecyclePass(opts?: {
   }
   const cycleFailures = cursor.cycleFailures
   if (cycleComplete) {
-    await writeCursor({ v: 1, classIndex: 0, cycleFailures: 0, updatedAtMs: now() })
+    await writeCursor({ v: 1, classIndex: 0, cycleFailures: 0, updatedAtMs: Date.now() })
   } else {
-    await writeCursor({ v: 1, classIndex: i, cycleFailures: cursor.cycleFailures, updatedAtMs: now() })
+    await writeCursor({ v: 1, classIndex: i, cycleFailures: cursor.cycleFailures, updatedAtMs: Date.now() })
   }
   const pass: LifecyclePassReceipt = { receipts, cycleComplete, cycleFailures, removed, budgetExhausted }
-  lastPass = { ...pass, atMs: now() }
+  lastPass = { ...pass, atMs: Date.now() }
   if (cycleFailures > 0 && cycleComplete) {
     logForDebugging(
       `[lifecycle] cycle completed with ${cycleFailures} failure(s) — sentinel withheld (${receipts

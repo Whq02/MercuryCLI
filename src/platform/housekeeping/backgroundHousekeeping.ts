@@ -19,15 +19,6 @@ const STALE_CLEANUP_CATCHUP_DELAY_MS = 5000
 
 const CLEANUP_SENTINEL_FRESH_WINDOW_MS = 24 * 60 * 60 * 1000
 
-interface HousekeepingSeams {
-  now: () => number
-  schedule: (fn: () => void, ms: number) => { unref?: () => unknown }
-}
-let seams: HousekeepingSeams = {
-  now: Date.now,
-  schedule: (fn, ms) => startTimeout(fn, ms),
-}
-
 function sentinelPath(): string {
   return join(getMercuryHome(), '.last-cleanup')
 }
@@ -35,7 +26,7 @@ function sentinelPath(): string {
 async function isLastCleanupSentinelFresh(): Promise<boolean> {
   try {
     const stat = await fs.stat(sentinelPath())
-    return seams.now() - stat.mtimeMs < CLEANUP_SENTINEL_FRESH_WINDOW_MS
+    return Date.now() - stat.mtimeMs < CLEANUP_SENTINEL_FRESH_WINDOW_MS
   } catch (error) {
     passedOver(error)
     return false
@@ -51,10 +42,7 @@ let cycle: CycleState = { legacyDone: false, legacyErrors: 0 }
 
 type CycleStepOutcome = 'continue' | 'cycle-complete' | 'cycle-failed'
 
-async function runCleanupCycleStep(opts?: {
-  budgetMs?: number
-  now?: () => number
-}): Promise<CycleStepOutcome> {
+async function runCleanupCycleStep(opts?: { budgetMs?: number }): Promise<CycleStepOutcome> {
   if (!cycle.legacyDone) {
     try {
       const legacy = await sweepOldMessageFilesInBackground()
@@ -64,17 +52,14 @@ async function runCleanupCycleStep(opts?: {
     }
     cycle.legacyDone = true
   }
-  const pass = await runLifecyclePass({
-    ...(opts?.budgetMs !== undefined ? { budgetMs: opts.budgetMs } : {}),
-    ...(opts?.now !== undefined ? { now: opts.now } : {}),
-  })
+  const pass = await runLifecyclePass(opts?.budgetMs !== undefined ? { budgetMs: opts.budgetMs } : {})
   if (!pass.cycleComplete) return 'continue'
   const failures = cycle.legacyErrors + pass.cycleFailures
   return failures === 0 ? 'cycle-complete' : 'cycle-failed'
 }
 
 async function stampSentinel(): Promise<void> {
-  await fs.writeFile(sentinelPath(), new Date(seams.now()).toISOString()).catch(passedOver)
+  await fs.writeFile(sentinelPath(), new Date().toISOString()).catch(passedOver)
 }
 
 function resetCycle(): void {
@@ -114,7 +99,7 @@ function startCleanupCycleLoop(): void {
   let cycleSettled = false
 
   function armTick(ms: number): void {
-    seams.schedule(() => void runVerySlowOps(), ms).unref?.()
+    startTimeout(() => void runVerySlowOps(), ms).unref?.()
   }
 
   function armNextCycle(): void {
@@ -125,7 +110,7 @@ function startCleanupCycleLoop(): void {
   }
 
   async function runVerySlowOps(): Promise<void> {
-    if (getIsInteractive() && getLastInteractionTime() > seams.now() - 1000 * 60) {
+    if (getIsInteractive() && getLastInteractionTime() > Date.now() - 1000 * 60) {
       armTick(SLOW_OPS_DELAY_MS)
       return
     }
