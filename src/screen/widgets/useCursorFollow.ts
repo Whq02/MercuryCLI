@@ -4,6 +4,7 @@ import type { RefObject } from 'react'
 import CursorDeclarationContext, { type CursorDeclaration, type CursorDeclarationSetter } from '../renderer/elements/CursorDeclarationContext.js'
 import { ScreenInstanceContext } from '../renderer/elements/ScreenInstanceContext.js'
 import type { ScrollBoxHandle } from '../renderer/elements/ScrollBox.js'
+import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 
 export function useCursorFollow(
   scrollRef: RefObject<ScrollBoxHandle | null>,
@@ -14,6 +15,7 @@ export function useCursorFollow(
   const instance = useContext(ScreenInstanceContext)
   const cursor = useRef<CursorDeclaration | null>(null)
   const followedTop = useRef<number | undefined>(undefined)
+  const rest = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const restOnClear = options.restOnClear === true
   const spanOf = (current: CursorDeclaration, height: number): number =>
     Math.max(1, Math.min(height, Math.ceil(current.node.layoutNode?.getComputedHeight() ?? 1) - current.relativeY))
@@ -57,7 +59,12 @@ export function useCursorFollow(
       if (cursor.current?.node === clearIfNode) {
         cursor.current = null
         followedTop.current = undefined
-        if (restOnClear) scrollRef.current?.scrollTo(0)
+        if (restOnClear) {
+          stopTimeout(rest.current)
+          rest.current = startTimeout(() => {
+            if (cursor.current === null) scrollRef.current?.scrollTo(0)
+          }, 0)
+        }
       }
       return
     }

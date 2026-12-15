@@ -1,12 +1,14 @@
 import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
 
-import React, { useEffect } from 'react'
+import React from 'react'
+import { useLayoutTimer } from '../effects/effects.js'
 import stripAnsi from 'strip-ansi'
 
 import { render, useApp } from '../themedRenderer.js'
 import { chromeModeLive } from '../fullscreen-layout/useLayoutTier.js'
 import { railPlan } from '../fullscreen-layout/helmGeometry.js'
+import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 
 export function staticPrintColumns(): number {
   const cols = process.stdout.columns ?? 80
@@ -59,8 +61,13 @@ function createOffscreenStdin(): NodeJS.ReadStream {
 
 function StaticRenderHost({ children }: { children: React.ReactNode }): React.ReactNode {
   const { exit } = useApp()
-  useEffect(() => {
-    exit()
+  useLayoutTimer(() => {
+    const timer = startTimeout(() => {
+      exit()
+    }, 0)
+    return () => {
+      stopTimeout(timer)
+    }
   }, [exit])
   return <>{children}</>
 }
