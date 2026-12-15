@@ -1,6 +1,6 @@
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 
-export const TYPING_HOLD_MS = 1400
+const TYPING_HOLD_MS = 1400
 
 let typingActive = false
 let holdTimer: ReturnType<typeof setTimeout> | null = null

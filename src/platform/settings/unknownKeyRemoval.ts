@@ -8,7 +8,7 @@ import { isRecord as isPlainObject } from '../primitives/isRecord.js'
 
 export const EDITABLE_SOURCES: readonly EditableSettingSource[] = ['userSettings', 'projectSettings', 'localSettings']
 
-export type UnknownKeyRemoval = { source: EditableSettingSource; file: string; keys: string[] }
+type UnknownKeyRemoval = { source: EditableSettingSource; file: string; keys: string[] }
 
 function isObjectPath(path: string): boolean {
   return path === '' || path.split('.').every(segment => segment !== '' && !/^\d+$/.test(segment))

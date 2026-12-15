@@ -7,9 +7,9 @@ import { hostEnv } from '../environment/hostEnv.js'
 import { withoutNodeLibraries } from '../node-runtime/nodeLibraries.js'
 import { samePathCase } from '../host-os/paths.js'
 
-export const SPAWN_STAMP_RECEIPT = 'MERCURY_SPAWNED_ENV'
+const SPAWN_STAMP_RECEIPT = 'MERCURY_SPAWNED_ENV'
 
-export const LAUNCHER_STAMPS: readonly string[] = [
+const LAUNCHER_STAMPS: readonly string[] = [
   'MERCURY_LAUNCH_ID',
   'MERCURY_WIN32_CONSOLE_PAGE',
   'MERCURY_WIN32_UTF8_PRESET',

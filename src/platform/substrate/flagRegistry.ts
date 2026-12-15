@@ -44,10 +44,6 @@ export const FLAG_REGISTRY: readonly FlagSpec[] = [
 const byEnv = new Map<string, FlagSpec>()
 for (const f of FLAG_REGISTRY) byEnv.set(f.env, f)
 
-export function getFlagSpec(env: string): FlagSpec | undefined {
-  return byEnv.get(env)
-}
-
 export function flagEnv(env: string, ...from: [] | [Readonly<Record<string, string | undefined>>]): string | undefined {
   const spec = byEnv.get(env)
   if (!spec) throw new Error(`flagEnv: unregistered flag ${env} — add it to FLAG_REGISTRY`)

@@ -127,7 +127,7 @@ function sameFile(a: string, b: string, isWindows: boolean): boolean {
   return isWindows ? x.toLowerCase() === y.toLowerCase() : x === y
 }
 
-export type CommandOnPath =
+type CommandOnPath =
   | { state: 'stable'; resolved: string }
   | { state: 'other'; resolved: string; npmWrapper: boolean }
   | { state: 'absent' }
@@ -176,7 +176,7 @@ function ownCommandWord(facts: OwnCommandFacts): string {
   return `${quote(node)} ${quote(bundle)}`
 }
 
-export function ownCommand(roots: LayoutRoots, provenanceKind: string): string {
+function ownCommand(roots: LayoutRoots, provenanceKind: string): string {
   const resolveCommand: (name: string) => string | null = whichSync
   const found = commandOnPath(roots, resolveCommand)
   if (provenanceKind === 'managed' && roots.isWindows && (notMercurysOnPath(roots, found) !== null || (found.state === 'stable' && notMercurys(roots).length > 0))) return basename(roots.shimPath)

@@ -282,7 +282,7 @@ export function healthCertEnabled(): boolean {
   return flagEnabled('MERCURY_HEALTH_CERT')
 }
 
-export function healthStateRoot(): string {
+function healthStateRoot(): string {
   return getProjectRootSafe()
 }
 
@@ -325,7 +325,7 @@ export interface HealthSectionRows {
   checks: (context: HealthContext) => CheckSpec[] | Promise<CheckSpec[]>
 }
 
-export interface RunHealthReportOptions {
+interface RunHealthReportOptions {
   depth?: 'fast' | 'deep'
   signal?: AbortSignal
   onProgress?: (event: {

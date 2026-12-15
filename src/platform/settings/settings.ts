@@ -443,7 +443,7 @@ export function getInitialSettings(): SettingsJson {
   return getSettingsWithErrors().settings
 }
 
-export type SettingsWithSources = {
+type SettingsWithSources = {
   effective: SettingsJson
   sources: Array<{ source: SettingSource; settings: SettingsJson }>
 }

@@ -24,7 +24,7 @@ import { recordMdmProbeOutcome } from './probeMemo.js'
 export { mdmBootAwaitsRawRead } from './probeMemo.js'
 
 
-export type MdmTierResult = { settings: SettingsJson; errors: readonly ValidationError[] }
+type MdmTierResult = { settings: SettingsJson; errors: readonly ValidationError[] }
 
 const EMPTY_TIER: MdmTierResult = Object.freeze({
   settings: Object.freeze({}) as SettingsJson,

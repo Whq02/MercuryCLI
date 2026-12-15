@@ -22,7 +22,7 @@ const UPDATE_NOTICE_CHECK_LIMIT_MS = 20_000
 export const UPDATE_NOTICE_STAY_MS = 5 * 60 * 1000
 export const UPDATE_NOTICE_KEY = 'update-available'
 
-export interface UpdateNoticeCacheV1 {
+interface UpdateNoticeCacheV1 {
   schema: 1
   checkedAtMs: number
   runningVersion: string
@@ -97,7 +97,7 @@ function decideFaceNotice(
   return version
 }
 
-export interface FaceNoticeDeps {
+interface FaceNoticeDeps {
   readCache: () => UpdateNoticeCacheV1 | null
   writeCache: (cache: UpdateNoticeCacheV1) => void
   runningVersion: string
@@ -209,7 +209,7 @@ async function runQuietUpdateCheck(deps: QuietCheckDeps): Promise<QuietCheckResu
   return 'failed'
 }
 
-export function quietUpdateCheckArmed(): boolean {
+function quietUpdateCheckArmed(): boolean {
   const env: NodeJS.ProcessEnv = hostEnv()
   return flagEnabled('MERCURY_UPDATE_NOTICE') && getEssentialTrafficOnlyReason(env) === null
 }

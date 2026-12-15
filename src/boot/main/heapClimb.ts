@@ -6,7 +6,7 @@ const MB = 1024 * 1024
 
 let stepsPassed = 0
 
-export function heapClimbLine(usedBytes: number, limitBytes: number, passed: number): { steps: number; line: string } | null {
+function heapClimbLine(usedBytes: number, limitBytes: number, passed: number): { steps: number; line: string } | null {
   const usedMb = Math.floor(usedBytes / MB)
   const steps = Math.floor(usedMb / HEAP_STEP_MB)
   if (steps <= passed) return null

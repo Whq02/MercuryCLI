@@ -185,7 +185,7 @@ function removeWithRetry(path: string, isWindows: boolean): void {
 }
 
 
-export type PointerState =
+type PointerState =
   | { state: 'ok'; value: string }
   | { state: 'absent' }
   | { state: 'empty' }
@@ -298,7 +298,7 @@ export function restoreCurrent(roots: LayoutRoots, switched: PointerSwitch): voi
 }
 
 
-export type LockResult = { state: 'acquired' } | { state: 'held'; byPid: number | null }
+type LockResult = { state: 'acquired' } | { state: 'held'; byPid: number | null }
 
 const UNNAMED_LOCK_GRACE_MS = 10_000
 
@@ -395,7 +395,7 @@ export function releaseUpdateLock(roots: LayoutRoots): void {
 }
 
 
-export interface SweepReport {
+interface SweepReport {
   removed: string[]
   restored: string[]
 }
@@ -440,7 +440,7 @@ export function sweepUpdaterResidue(roots: LayoutRoots): SweepReport {
 }
 
 
-export type PayloadCheck =
+type PayloadCheck =
   | { state: 'ok'; version: string; launcher: string; bundle: string; descriptor: PayloadDescriptor }
   | { state: 'invalid'; note: string }
 
@@ -632,7 +632,7 @@ export function versionDirIntact(roots: LayoutRoots, version: string): boolean {
   return validatePayloadDir(join(roots.versionsDir, version)).state === 'ok'
 }
 
-export interface PruneReport {
+interface PruneReport {
   removed: string[]
   kept: string[]
   left: string[]
@@ -848,7 +848,7 @@ export type ShimOutcome =
   | { state: 'removed'; path: string }
   | { state: 'absent'; path: string }
 
-export interface ShimSetOutcome {
+interface ShimSetOutcome {
   members: ShimOutcome[]
   complete: boolean
 }
@@ -944,7 +944,7 @@ function shimMemberContent(kind: Exclude<ShimKind, 'native'>): { text: string; e
   return { text: shimContent(kind), executable: kind !== 'cmd' }
 }
 
-export function powershellEntryContent(): string {
+function powershellEntryContent(): string {
   return [
     `# ${SHIM_MARKER} - the stable Mercury command for PowerShell.`,
     '$root = $env:MERCURY_VERSIONS_DIR',
@@ -1355,7 +1355,7 @@ function sayShimNotices(roots: LayoutRoots, look: NativeLook, members: readonly 
   }
 }
 
-export function writeShimSet(roots: LayoutRoots): ShimSetOutcome {
+function writeShimSet(roots: LayoutRoots): ShimSetOutcome {
   const opts: ShimWriteOptions = {}
   mkdirSync(roots.binDir, { recursive: true })
   const look = lookNative(roots)
@@ -1460,7 +1460,7 @@ export async function reconcileManagedShims(roots: LayoutRoots = resolveLayoutRo
   }
 }
 
-export type SmokeOutcome = { state: 'ok'; printed: string } | { state: 'failed'; note: string }
+type SmokeOutcome = { state: 'ok'; printed: string } | { state: 'failed'; note: string }
 
 export function smokeVersion(dir: string, expectedVersion: string, primaryBundle?: string): SmokeOutcome {
   const validated = primaryBundle ? null : validatePayloadDir(dir)
@@ -1493,7 +1493,7 @@ export function smokeVersion(dir: string, expectedVersion: string, primaryBundle
 }
 
 
-export interface UninstallReport {
+interface UninstallReport {
   removedVersionsDir: boolean
   removedVersionMembers: string[]
   leftVersionMembers: string[]

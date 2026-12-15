@@ -94,7 +94,7 @@ type EditorRefusal = {
   executable: string
 }
 
-export type EditorResolution =
+type EditorResolution =
   | { ok: true; editor: string; variable: EditorVariable; executable: string; args: string[] }
   | { ok: false; reason: 'none' }
   | EditorRefusal

@@ -15,7 +15,7 @@ export function consumeKitManagerDeepLink(): boolean {
   return armed
 }
 
-export type FaceDoorDeepLink = 'health' | 'resume' | 'saturn' | 'logins' | 'agents' | 'profiles' | 'model'
+type FaceDoorDeepLink = 'health' | 'resume' | 'saturn' | 'logins' | 'agents' | 'profiles' | 'model'
 interface FaceDoorOpenerV1 {
   family?: string
   returnToOpener?: boolean

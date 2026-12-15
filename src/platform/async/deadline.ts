@@ -148,24 +148,6 @@ export function armInactivityDeadline(opts: InactivityDeadlineOptions): Inactivi
   }
 }
 
-export async function withInactivityDeadline<T>(
-  opts: InactivityDeadlineOptions & { signal?: AbortController },
-  work: (deadline: InactivityDeadline) => Promise<T>,
-): Promise<T> {
-  const deadline = armInactivityDeadline({
-    ...opts,
-    onExpire: error => {
-      opts.onExpire?.(error)
-      opts.signal?.abort(error)
-    },
-  })
-  try {
-    return await deadline.within(work(deadline))
-  } finally {
-    deadline.cancel()
-  }
-}
-
 type WaitEnds<A> = { signal?: AbortSignal; onAbort?: () => A; unref?: boolean }
 
 export function withDeadline<T, F = never, A = never>(work: PromiseLike<T>, limitMs: number, atLimit: () => F, opts: WaitEnds<A> = {}): Promise<T | NoInfer<F> | NoInfer<A>> {

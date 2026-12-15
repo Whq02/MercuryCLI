@@ -14,10 +14,10 @@ const TASK_LIST_CAP = 64
 
 const RECENT_QUARANTINE_WINDOW_MS = 24 * 60 * 60_000
 
-export type BootRecoveryScope = 'session' | 'daemon'
+type BootRecoveryScope = 'session' | 'daemon'
 type BootRecoveryPhase = 'pending' | 'running' | 'done'
 
-export interface BootRecoveryReport {
+interface BootRecoveryReport {
   schema: 1
   scope: BootRecoveryScope
   startedAt: string

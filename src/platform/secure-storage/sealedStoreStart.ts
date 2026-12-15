@@ -12,7 +12,7 @@ type Stored = Record<string, unknown>
 
 type Clocks = { wall: number; mono: number }
 
-export interface SealedStoreStart {
+interface SealedStoreStart {
   file: SecureStorage
   custody: KeyCustody
   otherBuildAlive: () => Promise<string | null>

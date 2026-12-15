@@ -22,9 +22,9 @@ import { executableName } from '../host-os/programs.js'
 import { killSignalForChild, supportsGracefulSigterm } from '../host-os/processes.js'
 
 
-export type RipgrepMode = 'system' | 'builtin' | 'embedded'
+type RipgrepMode = 'system' | 'builtin' | 'embedded'
 
-export type RipgrepConfig = {
+type RipgrepConfig = {
   rgPath: string
   rgArgs: string[]
   argv0?: string
@@ -95,7 +95,7 @@ function systemRg(): string | null {
 
 let resolvedConfig: { mode: RipgrepMode; config: RipgrepConfig } | null = null
 
-export function resolveRipgrep(): { mode: RipgrepMode; config: RipgrepConfig } {
+function resolveRipgrep(): { mode: RipgrepMode; config: RipgrepConfig } {
   if (resolvedConfig) return resolvedConfig
   let resolution: { mode: RipgrepMode; config: RipgrepConfig }
   if (!flagEnabled('MERCURY_BUILTIN_RIPGREP') && systemRg()) {
@@ -431,7 +431,7 @@ export interface RipgrepAnswer {
   reason?: string
 }
 
-export interface RipgrepOptions {
+interface RipgrepOptions {
   timeoutMs?: number
   cwd?: string
 }

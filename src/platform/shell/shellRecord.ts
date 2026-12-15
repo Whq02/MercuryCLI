@@ -47,12 +47,12 @@ const whyUnfit = new Map<string, string>()
 
 const VERSION_ASKED = 'printf %s $BASH_VERSION'
 
-export function windowsShellQuestion(temp: string): { text: string; drive: string | null } {
+function windowsShellQuestion(temp: string): { text: string; drive: string | null } {
   const drive = /^([A-Za-z]):[\\/]/.exec(temp)?.[1] ?? null
   return { text: drive === null ? VERSION_ASKED : `${VERSION_ASKED}; cd ${drive}:/ && printf :%s $PWD; :`, drive }
 }
 
-export function windowsShellAnswer(said: string, drive: string | null): { version: string; unfit?: string } {
+function windowsShellAnswer(said: string, drive: string | null): { version: string; unfit?: string } {
   const last = (said.trim().split(/\r?\n/).pop() ?? '').trim()
   const cut = drive === null ? -1 : last.indexOf(':/')
   if (drive === null || cut < 0) return { version: last }
@@ -69,7 +69,7 @@ function questionEnvironment(): NodeJS.ProcessEnv {
 
 const activeProbeEnders = new Set<() => void>()
 
-export function startedBashVersion(path: string, limitMs: number = START_PROBE_TIMEOUT_MS): Promise<string | null> {
+function startedBashVersion(path: string, limitMs: number = START_PROBE_TIMEOUT_MS): Promise<string | null> {
   return new Promise(resolve => {
     try {
       const ownGroup = childGetsOwnProcessGroup()
@@ -232,10 +232,6 @@ async function windowsSystemRecord(): Promise<ShellRecord> {
 
 let settledSystemRecord: ShellRecord | null = null
 
-export function systemShellAt(path: string): ShellRecord {
-  return { path, dialect: 'bash', version: '', origin: 'system' }
-}
-
 export const systemShellRecord = memoize(async (): Promise<ShellRecord> => {
   const record = windowsShellRoadActive() ? await windowsSystemRecord() : await posixSystemRecord()
   settledSystemRecord = record
@@ -277,12 +273,12 @@ export function profileShellWords(record: ShellRecord | null): string {
   return record?.dialect ?? 'bash'
 }
 
-export const OLD_BASH_SENTENCE =
+const OLD_BASH_SENTENCE =
   "on this bash a here-document inside $( ) breaks when its text holds an unpaired quote, backquote or parenthesis or a line ending in a backslash, so give such text to the command on standard input instead (git commit -F - <<'EOF')"
 
-export const WINDOWS_SHELL_SENTENCE = 'use Unix shell syntax, not Windows (for example /dev/null rather than NUL, and forward slashes in paths)'
+const WINDOWS_SHELL_SENTENCE = 'use Unix shell syntax, not Windows (for example /dev/null rather than NUL, and forward slashes in paths)'
 
-export function shellRecordWords(record: ShellRecord): string {
+function shellRecordWords(record: ShellRecord): string {
   if (record.origin === 'engine') return `brush ${record.version} (bash-compatible)`
   const number = /^\d+(?:\.\d+)*/.exec(record.version)?.[0]
   if (number === undefined) return 'bash'
@@ -322,7 +318,7 @@ export async function shellLineWords(): Promise<string> {
   return process.platform === 'win32' ? `${words} — ${WINDOWS_SHELL_SENTENCE}` : words
 }
 
-export function describeShellRecord(record: ShellRecord): string {
+function describeShellRecord(record: ShellRecord): string {
   if (record.origin === 'shipped') return `bash ${record.version} at ${record.path} — the bash Mercury ships; the Bash tool runs under it`
   if (record.origin === 'system') return `bash ${record.version} at ${record.path} — the system's bash; the Bash tool runs under it because the shipped bash is absent or does not start (${shippedBashNote()})`
   return `brush ${record.version} at ${record.path} — Mercury's bundled bash-compatible engine; the Bash tool runs under it`

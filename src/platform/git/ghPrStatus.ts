@@ -7,7 +7,7 @@ import { isRecord } from '../primitives/isRecord.js'
 
 export type PrReviewState = 'approved' | 'pending' | 'changes_requested' | 'draft' | 'merged' | 'closed'
 
-export type PrStatus = { reviewState: PrReviewState; url: string; number: number }
+type PrStatus = { reviewState: PrReviewState; url: string; number: number }
 
 export async function fetchPrStatus(): Promise<PrStatus | null> {
   try {

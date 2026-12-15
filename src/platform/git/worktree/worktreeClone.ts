@@ -12,7 +12,7 @@ import { getErrnoCode } from '../../errors/errors.js'
 import { hostEnv } from '../../environment/hostEnv.js'
 import { armInactivityDeadline, isDeadlineExceeded } from '../../async/deadline.js'
 
-export type CloneOutcome = 'cloned' | 'present' | 'missing' | 'outside' | 'held' | 'unsupported' | 'failed'
+type CloneOutcome = 'cloned' | 'present' | 'missing' | 'outside' | 'held' | 'unsupported' | 'failed'
 
 export type HeldBack = (path: string) => boolean
 

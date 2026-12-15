@@ -1,8 +1,8 @@
 import type { WindowsScriptPolicy } from '../update-channel/installLayout.js'
 
-export const PIPE_PAGE_LINE = '$OutputEncoding = [Console]::OutputEncoding = [Text.UTF8Encoding]::new()'
+const PIPE_PAGE_LINE = '$OutputEncoding = [Console]::OutputEncoding = [Text.UTF8Encoding]::new()'
 
-export interface PipePageRow {
+interface PipePageRow {
   evidence: string
   fix: string
 }

@@ -12,7 +12,7 @@ export type StagedImageBlock = {
   readonly source: { readonly type: typeof STAGED_IMAGE_SOURCE; readonly media_type: string; readonly sha256: string }
 }
 
-export type TakenImageBlock = { type: 'image'; source: { type: 'base64'; media_type: string; data: string } }
+type TakenImageBlock = { type: 'image'; source: { type: 'base64'; media_type: string; data: string } }
 
 function folderOf(home: string, line: string): string {
   return join(imageCacheDir(home), createHash('sha256').update(line).digest('hex'))

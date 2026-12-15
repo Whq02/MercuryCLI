@@ -55,7 +55,7 @@ export async function applyRemedy(check: HealthCheck): Promise<AppliedFix> {
   return outcome
 }
 
-export interface HeadlessFixResult {
+interface HeadlessFixResult {
   fixes: AppliedFix[]
   skipped: { id: string; reason: string }[]
 }

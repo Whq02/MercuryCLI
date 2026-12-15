@@ -245,7 +245,7 @@ function asStoredOnDisk(filePath: string): string {
   return stored !== filePath && pathExists(stored) ? stored : filePath
 }
 
-export type RecordedCwd = { path: string; refused?: never } | { refused: string; path?: never }
+type RecordedCwd = { path: string; refused?: never } | { refused: string; path?: never }
 
 export function nativeCwdFromRecordedShell(
   record: string,

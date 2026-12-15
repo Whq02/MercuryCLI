@@ -172,7 +172,7 @@ function removeOwnEmptyTempDirectories(): void {
 
 let armed = false
 
-export function scratchpadSweptByDaemon(): boolean {
+function scratchpadSweptByDaemon(): boolean {
   return flagEnv('MERCURY_CONCOURSE_WORKER') === '1'
 }
 

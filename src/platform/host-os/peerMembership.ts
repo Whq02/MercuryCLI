@@ -1,7 +1,7 @@
 import { sessionMakersAbove, type MakerOf } from '../processes/sessionJob.js'
 
-export type RunnerHolding = { readonly runner: number; readonly session: string }
-export type JobHolding<T> = RunnerHolding | { readonly makers: readonly MakerOf<T>[] } | { readonly unread: string } | null
+type RunnerHolding = { readonly runner: number; readonly session: string }
+type JobHolding<T> = RunnerHolding | { readonly makers: readonly MakerOf<T>[] } | { readonly unread: string } | null
 type RunnerSession = (pid: number) => string | undefined
 
 export function runnerAbove(above: readonly number[], runnerSession: RunnerSession): RunnerHolding | undefined {

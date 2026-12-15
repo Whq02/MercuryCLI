@@ -25,20 +25,12 @@ const slots: Record<FrictionTransition, TransitionSlot> = {
   'picker-open': freshSlot(),
 }
 
-let bootRecorded = false
-
 function pushSample(slot: TransitionSlot, ms: number): void {
   if (!Number.isFinite(ms) || ms < 0) return
   slot.samples.push(ms)
   if (slot.samples.length > MAX_SAMPLES) {
     slot.samples.splice(0, slot.samples.length - MAX_SAMPLES)
   }
-}
-
-export function recordBootInteractive(nowUptimeMs: number = process.uptime() * 1000): void {
-  if (bootRecorded) return
-  bootRecorded = true
-  pushSample(slots['boot-interactive'], Math.round(nowUptimeMs))
 }
 
 export function markTransitionStart(

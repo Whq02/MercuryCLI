@@ -26,7 +26,7 @@ export function packMembersFor(packPlatform: string): string[] {
   return [runtimeBinaryFor(packPlatform), 'LICENSE']
 }
 
-export interface VendoredRuntimeRecord {
+interface VendoredRuntimeRecord {
   vendored: true
   path: string
   binary: string
@@ -45,7 +45,7 @@ interface AbsentRuntimeRecord {
   remedy: string
 }
 
-export type RuntimeRecord = VendoredRuntimeRecord | AbsentRuntimeRecord
+type RuntimeRecord = VendoredRuntimeRecord | AbsentRuntimeRecord
 
 const HEX64 = /^[0-9a-f]{64}$/
 
@@ -110,7 +110,7 @@ function vendoredRuntimeBinaryPath(payloadDir: string, record: VendoredRuntimeRe
   return payloadBinaryPath(payloadDir, record)
 }
 
-export type RuntimeCheck =
+type RuntimeCheck =
   | { state: 'ok'; binaryPath: string }
   | { state: 'absent' | 'mismatch'; binaryPath: string; note: string }
 

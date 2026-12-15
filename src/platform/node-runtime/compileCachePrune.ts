@@ -7,9 +7,9 @@ import { hostEnv } from '../environment/hostEnv.js'
 import { pidAlive } from '../processes/pidAlive.js'
 import { samePathCase } from '../host-os/paths.js'
 
-export const COMPILE_CACHE_MAX_BYTES = 512 * 1024 * 1024
-export const COMPILE_CACHE_MAX_FILES = 8192
-export const COMPILE_CACHE_PRUNE_INTERVAL_MS = 60 * 60 * 1000
+const COMPILE_CACHE_MAX_BYTES = 512 * 1024 * 1024
+const COMPILE_CACHE_MAX_FILES = 8192
+const COMPILE_CACHE_PRUNE_INTERVAL_MS = 60 * 60 * 1000
 const BUCKET = /^v\d+\.\d+\.\d+-[A-Za-z0-9_]+-[0-9a-f]{8}(?:-\d+)?$/
 export const isCompileCacheBucket = (bucket: string): boolean => BUCKET.test(bucket)
 const RETIRED = /^\.prune-(v\d+\.\d+\.\d+-[A-Za-z0-9_]+-[0-9a-f]{8}(?:-\d+)?)-[0-9a-f-]{36}$/

@@ -8,7 +8,7 @@ type DirectOrCmdSpec = {
   windowsVerbatimArguments: boolean
 }
 
-export type HostShellHint = 'powershell' | 'cmd' | 'posix-sh' | 'unknown'
+type HostShellHint = 'powershell' | 'cmd' | 'posix-sh' | 'unknown'
 
 export function commandShellOption(): true | '/bin/sh' {
   const platform: NodeJS.Platform = process.platform

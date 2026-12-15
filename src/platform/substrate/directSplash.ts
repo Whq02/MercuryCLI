@@ -44,7 +44,7 @@ interface DirectSplashFacts {
 
 type DirectSplashDecision = { run: true } | { run: false; reason: DirectSplashSkip }
 
-export function decideDirectSplash(f: DirectSplashFacts): DirectSplashDecision {
+function decideDirectSplash(f: DirectSplashFacts): DirectSplashDecision {
   if (f.args.length > 0 && !f.delegated) return { run: false, reason: 'argv' }
   if (!f.stdinTTY || !f.stdoutTTY) return { run: false, reason: 'not-a-tty' }
   if (flagEnv('MERCURY_SPLASH_HANDOFF', f.env) !== undefined || flagEnv('MERCURY_ALT_HELD', f.env) !== undefined) {
@@ -58,7 +58,7 @@ export function decideDirectSplash(f: DirectSplashFacts): DirectSplashDecision {
 
 type SplashAssetRung = 'payload' | 'source'
 
-export interface SplashAssetHit {
+interface SplashAssetHit {
   driver: string
   rung: SplashAssetRung
 }
@@ -91,7 +91,7 @@ export function resolveSplashAsset(f: {
 
 type SplashHandoverVerdict = 'boot' | 'cancel'
 
-export function applySplashExit(
+function applySplashExit(
   code: number | null,
   env: Record<string, string | undefined>,
   write: (bytes: string) => void,
@@ -124,7 +124,7 @@ type SplashBeside = { settled: Promise<SplashSettled>; ready: () => void; playsA
 
 export type SplashLeft = { typed: string; truecolor: SplashTruecolorAnswer | undefined }
 
-export type DirectSplashStart = { verdict: 'skipped'; reason: DirectSplashSkip } | ({ verdict: 'started'; asset: SplashAssetHit } & SplashBeside)
+type DirectSplashStart = { verdict: 'skipped'; reason: DirectSplashSkip } | ({ verdict: 'started'; asset: SplashAssetHit } & SplashBeside)
 
 function writeToTerminal(bytes: string): void {
   try {
@@ -161,7 +161,7 @@ const PASSED_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
 const READINESS_FD = 3
 const TELL_FD = 4
 
-export function runSplashBeside(driver: string, delegated: boolean): SplashBeside {
+function runSplashBeside(driver: string, delegated: boolean): SplashBeside {
   const frame = adoptLauncherFrame()
   try {
     process.stdin.setRawMode?.(true)

@@ -584,7 +584,7 @@ function cppLaneRecord(): ReadinessRecord {
   }
 }
 
-export function dapLaneRecords(): ReadinessRecord[] {
+function dapLaneRecords(): ReadinessRecord[] {
   const records: ReadinessRecord[] = []
   if (!mercuryDapEnabled()) {
     records.push({

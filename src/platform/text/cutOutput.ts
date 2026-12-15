@@ -29,10 +29,10 @@ export const MONITOR_BATCH_LINES_CAP = 40
 export const MONITOR_BATCH_CHARS_CAP = 4_000
 export const MONITOR_LINE_CAP_CHARS = 400
 
-export const READ_SAFE_WHOLE_BYTES = 262_144
-export const READ_SLICE_LIMIT = 200
+const READ_SAFE_WHOLE_BYTES = 262_144
+const READ_SLICE_LIMIT = 200
 
-export interface CutMarkerSpec {
+interface CutMarkerSpec {
   omitted: string
   shown?: string
   total?: string
@@ -41,7 +41,7 @@ export interface CutMarkerSpec {
   note?: string
 }
 
-export interface CutPointInfo {
+interface CutPointInfo {
   headEndIndex: number
   tailStartIndex: number
   headLines: number
@@ -54,7 +54,7 @@ export interface CutPointInfo {
   totalChars: number
 }
 
-export interface CutForModelOptions {
+interface CutForModelOptions {
   maxChars: number
   mode?: 'block' | 'line'
   headShare?: number
@@ -67,7 +67,7 @@ export interface CutForModelOptions {
   preserveHeadRaw?: boolean
 }
 
-export interface CutForModelResult {
+interface CutForModelResult {
   text: string
   head: string
   tail: string
@@ -423,7 +423,7 @@ function lineModeCut(text: string, options: CutForModelOptions, visible = labels
   }
 }
 
-export interface CutFileWindowOptions {
+interface CutFileWindowOptions {
   maxChars: number
   headShare?: number
   maxLineChars?: number

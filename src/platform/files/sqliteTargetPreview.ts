@@ -130,9 +130,9 @@ export function parseSqliteSubtarget(
   return { ok: true, table, selector: { column, value } }
 }
 
-export type SqliteColumnInfo = { cid: number; name: string; type: string; notnull: number; dflt_value: unknown; pk: number }
+type SqliteColumnInfo = { cid: number; name: string; type: string; notnull: number; dflt_value: unknown; pk: number }
 
-export type SqliteRowAddress =
+type SqliteRowAddress =
   | { kind: 'column'; column: string }
   | { kind: 'rowid'; column: string }
   | { kind: 'composite'; columns: string[] }
@@ -345,7 +345,7 @@ export interface SqliteDeletionPreview {
   reach: string
 }
 
-export function sqliteDeletionReach(db: SqliteDb, table: string): string {
+function sqliteDeletionReach(db: SqliteDb, table: string): string {
   const objects = db.prepare(`SELECT type, name, tbl_name, sql FROM sqlite_master WHERE type IN ('table', 'trigger')`).all() as { type: string; name: string; tbl_name: string; sql: string | null }[]
   const edges = objects.filter(object => object.type === 'table').flatMap(object => (db.prepare(`PRAGMA foreign_key_list("${object.name.replaceAll('"', '""')}")`).all() as { table: string; on_delete: string }[]).map(key => ({ child: object.name, parent: key.table.toLowerCase(), action: key.on_delete.toUpperCase() })))
   const tables: string[] = [], emptied = [table.toLowerCase()]

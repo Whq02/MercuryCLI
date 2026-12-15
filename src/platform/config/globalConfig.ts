@@ -218,7 +218,7 @@ export function noteConfigLocklessFallback(): void {
 
 type ConfigFieldShape = 'boolean' | 'number' | 'string' | 'list' | 'object'
 
-export type GlobalConfigFieldDrop = { field: string; expected: ConfigFieldShape; found: string }
+type GlobalConfigFieldDrop = { field: string; expected: ConfigFieldShape; found: string }
 
 const OPTIONAL_GLOBAL_CONFIG_FIELD_SHAPES: Record<string, ConfigFieldShape> = {
   claudeAiMcpEverConnected: 'list',

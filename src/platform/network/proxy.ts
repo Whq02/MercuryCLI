@@ -78,7 +78,7 @@ function apiBudgetMs(): number {
   return apiTimeoutMsOverride() ?? 600_000
 }
 
-export function resolveTransportKnobs(): TransportKnobs {
+function resolveTransportKnobs(): TransportKnobs {
   const budget = apiBudgetMs()
   return {
     connectTimeoutMs: positiveIntFromFlag('MERCURY_CONNECT_TIMEOUT_MS', 30_000),

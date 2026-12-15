@@ -25,7 +25,7 @@ import {
 import { openPublishTemp, openPublishTempSync } from '../host-os/publishTemp.js'
 import { sleepSync } from '../async/timers.js'
 
-export type PublishFailurePhase =
+type PublishFailurePhase =
   | 'create-temp'
   | 'write'
   | 'flush-file'
@@ -33,7 +33,7 @@ export type PublishFailurePhase =
   | 'flush-dir'
   | 'cleanup'
 
-export type TempCleanupOutcome = 'renamed' | 'removed' | 'absent' | 'remove-failed'
+type TempCleanupOutcome = 'renamed' | 'removed' | 'absent' | 'remove-failed'
 
 export interface DurablePublishReport {
   attempts: number
@@ -41,7 +41,7 @@ export interface DurablePublishReport {
   retriedTransient: boolean
 }
 
-export interface DurablePublishFailureDetail {
+interface DurablePublishFailureDetail {
   fsCode?: string
   attempts?: number
   elapsedMs?: number

@@ -8,9 +8,9 @@ import {
   type HiddenCodePoint,
 } from './hiddenCodePoints.js'
 
-export type HiddenCharacterSource = 'instruction' | 'skill' | 'settings' | 'mcp'
+type HiddenCharacterSource = 'instruction' | 'skill' | 'settings' | 'mcp'
 
-export type HiddenCharacterRecord = {
+type HiddenCharacterRecord = {
   source: HiddenCharacterSource
   path: string
   group?: string
@@ -68,7 +68,7 @@ export function hiddenCharacterScanCounts(): Record<HiddenCharacterSource, numbe
 
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`
 
-export function hiddenCharacterLine(record: HiddenCharacterRecord): string {
+function hiddenCharacterLine(record: HiddenCharacterRecord): string {
   const count = plural(record.findings.length, 'hidden character')
   if (record.source === 'mcp') {
     const where = record.removed ? 'removed before the model read it' : 'the model reads the description as sent'

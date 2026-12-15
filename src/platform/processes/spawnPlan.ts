@@ -3,7 +3,7 @@ import { isBatchShim } from '../host-os/spawn.js'
 import { hostLookupWorld, resolveExecutable, type LookupWorld } from './which.js'
 import { hostEnv } from '../environment/hostEnv.js'
 
-export interface SpawnWorld extends LookupWorld {
+interface SpawnWorld extends LookupWorld {
   comSpec?: string
 }
 

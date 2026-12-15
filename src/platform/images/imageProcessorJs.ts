@@ -311,7 +311,7 @@ export function downscaleRgba(image: RgbaImage, targetWidth: number, targetHeigh
   return { width, height, data: out }
 }
 
-export function pngChunk(type: string, body: Uint8Array): Buffer {
+function pngChunk(type: string, body: Uint8Array): Buffer {
   const chunk = Buffer.alloc(12 + body.length)
   chunk.writeUInt32BE(body.length, 0)
   chunk.write(type, 4, 'latin1')

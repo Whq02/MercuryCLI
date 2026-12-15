@@ -43,7 +43,7 @@ type DetectedFormat = 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp'
 
 type ImageRole = 'input' | 'tool-result'
 
-export interface ResizeOptions {
+interface ResizeOptions {
   limits?: ImageLimits
   model?: string
   imagesInRequest?: number
@@ -414,14 +414,14 @@ export interface RequestImageFit<M> {
   sidePx: number | null
 }
 
-export interface RequestImageFitOptions {
+interface RequestImageFitOptions {
   limits?: ImageLimits
   model?: string
   owner?: string
   statedSidePx?: number | null
 }
 
-export interface ImagesLeftOutReceiptV1 {
+interface ImagesLeftOutReceiptV1 {
   count: number
   images: number
   sidePx: number

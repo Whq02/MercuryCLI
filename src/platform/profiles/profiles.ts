@@ -215,7 +215,7 @@ function install(first: string): Install | null {
   return resolveInstallProvenance().kind === 'managed' && shimStatus(roots) === 'managed' ? released(roots) : null
 }
 
-export function commandFiles(found: Install, id: number, home: string): CommandFile[] {
+function commandFiles(found: Install, id: number, home: string): CommandFile[] {
   const pinned = Object.entries(flagPair('MERCURY_CONFIG_DIR', home))
   const env = [...pinned, ...Object.entries(found.program)]
   const pathMod = found.isWindows && (found.bin.includes('\\') || /^[A-Za-z]:/.test(found.bin))

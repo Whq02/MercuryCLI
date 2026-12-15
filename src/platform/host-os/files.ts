@@ -104,7 +104,7 @@ const DIR_FSYNC_UNSUPPORTED_CODES = new Set([
   'EBADF',
 ])
 
-export function heldFileRetriesApply(
+function heldFileRetriesApply(
   platform: NodeJS.Platform = process.platform,
 ): boolean {
   return platform === 'win32'

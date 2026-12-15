@@ -48,10 +48,6 @@ const KEEP_TERMINAL_OPS = 20
 
 const opPath = (dir: string, id: string): string => join(dir, `${OP_PREFIX}${id}${OP_SUFFIX}`)
 
-export function journalOperationPath(dir: string, operationId: string): string {
-  return opPath(dir, operationId)
-}
-
 function isTerminal(state: DurableOperationState): boolean {
   return state === 'committed' || state === 'aborted'
 }
@@ -379,84 +375,12 @@ async function transition(
 }
 
 
-interface JournalRecoveryHandler {
-  rollForward?: (op: DurableOperation) => Promise<void>
-  compensate?: (op: DurableOperation) => Promise<void>
-}
-
 export interface JournalRecoverySummary {
   scanned: number
   rolledForward: string[]
   compensated: string[]
   waiting: string[]
   unrecoverable: string[]
-}
-
-export async function recoverJournalDir(
-  dir: string,
-  handlers: Record<string, JournalRecoveryHandler>,
-): Promise<JournalRecoverySummary> {
-  const summary: JournalRecoverySummary = {
-    scanned: 0,
-    rolledForward: [],
-    compensated: [],
-    waiting: [],
-    unrecoverable: [],
-  }
-  const { records, rejected } = await scanJournalDir(dir)
-  for (const name of rejected) {
-    summary.scanned++
-    summary.unrecoverable.push(name)
-    logForDebugging(`[journal] ${join(dir, name)} is not a decodable operation record: left in place, reported`)
-  }
-  for (const { op } of records) {
-    summary.scanned++
-    if (isTerminal(op.state)) continue
-    if (isJournalWriterAlive(op)) {
-      summary.waiting.push(op.operationId)
-      continue
-    }
-    const handler = handlers[op.kind]
-    if (!handler) {
-      summary.waiting.push(op.operationId)
-      continue
-    }
-    try {
-      if (op.state === 'compensating') {
-        if (handler.compensate) await handler.compensate(op)
-        await transition(dir, op, 'aborted')
-        summary.compensated.push(op.operationId)
-        continue
-      }
-      const allApplied = op.steps.length > 0 && op.steps.every(s => s.state === 'applied')
-      if (allApplied && handler.rollForward) {
-        await handler.rollForward(op)
-        await transition(dir, op, 'committed')
-        summary.rolledForward.push(op.operationId)
-        continue
-      }
-      if (handler.compensate) {
-        await transition(dir, op, 'compensating', {
-          failure: op.failure ?? 'recovered: writer died mid-operation',
-        })
-        await handler.compensate(op)
-        await transition(dir, op, 'aborted')
-        summary.compensated.push(op.operationId)
-        continue
-      }
-      if (handler.rollForward) {
-        await handler.rollForward(op)
-        await transition(dir, op, 'committed')
-        summary.rolledForward.push(op.operationId)
-        continue
-      }
-      summary.waiting.push(op.operationId)
-    } catch (e) {
-      logForDebugging(`[journal] recovery of ${op.kind}/${op.operationId} failed: ${e}`)
-      summary.unrecoverable.push(op.operationId)
-    }
-  }
-  return summary
 }
 
 export async function compactJournalDir(dir: string): Promise<number> {

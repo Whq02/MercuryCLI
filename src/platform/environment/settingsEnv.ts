@@ -54,7 +54,7 @@ export function applySafeConfigEnvironmentVariables(): void {
 }
 
 
-export function settingsEnvironmentValues(): EnvObject {
+function settingsEnvironmentValues(): EnvObject {
   const values: EnvObject = Object.fromEntries(Object.entries(getInitialSettings().environment?.values ?? {}).filter(([key]) => !isOwnSourceEnvVar(key)))
   for (const source of [...TRUSTED_SOURCES_BEFORE_POLICY.filter(source => isSettingSourceEnabled(source)), 'policySettings' as const]) {
     for (const [key, value] of Object.entries(getSettingsForSource(source)?.environment?.values ?? {})) {

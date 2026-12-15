@@ -186,7 +186,7 @@ async function answeredFrom(table: Map<number, ProcessRow>): Promise<number> {
 }
 
 export type PeerProcess = { readonly pid: number; readonly startedAtMs: number }
-export type PeerVerdict = { readonly inside: string | null; readonly session: string | null }
+type PeerVerdict = { readonly inside: string | null; readonly session: string | null }
 
 export async function judgePeer(peer: PeerProcess, runnerSession: (pid: number) => string | undefined): Promise<PeerVerdict> {
   if (process.platform === 'win32') {

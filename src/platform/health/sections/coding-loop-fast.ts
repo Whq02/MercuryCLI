@@ -6,7 +6,7 @@ async function settleToolList(): Promise<void> {
   await import('../../../tools/kit/toolList.js')
 }
 
-export function idePlaneFastCheck(devToolsSecurity?: () => string | null): CheckSpec {
+function idePlaneFastCheck(devToolsSecurity?: () => string | null): CheckSpec {
   return {
     id: 'ide-plane-fast',
     label: 'IDE plane',

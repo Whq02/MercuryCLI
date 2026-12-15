@@ -33,9 +33,9 @@ export interface MenuChoice {
   label: string
 }
 
-export const COMPUTER_ACCESS_VALUES = ['asks', 'permissive', 'full'] as const
-export type ComputerAccess = (typeof COMPUTER_ACCESS_VALUES)[number]
-export type ComputerAccessSource = 'saved' | 'default' | 'sovereign mode'
+const COMPUTER_ACCESS_VALUES = ['asks', 'permissive', 'full'] as const
+type ComputerAccess = (typeof COMPUTER_ACCESS_VALUES)[number]
+type ComputerAccessSource = 'saved' | 'default' | 'sovereign mode'
 export interface ComputerAccessResolution {
   value: ComputerAccess
   source: ComputerAccessSource
@@ -48,7 +48,7 @@ export function resolveComputerAccess(saved: string | null | undefined, sovereig
   return { value: 'asks', source: 'default' }
 }
 
-export function computerAccessDefaultLabel(sovereignOn: boolean): string {
+function computerAccessDefaultLabel(sovereignOn: boolean): string {
   const access = resolveComputerAccess(null, sovereignOn)
   return `default (${access.value}${access.source === 'sovereign mode' ? ' · sovereign mode' : ''})`
 }
@@ -344,7 +344,7 @@ export const COMMAND_SETTINGS_ROWS: readonly MenuRow[] = [
   },
 ] as const
 
-export function allSettingRows(): readonly MenuRow[] {
+function allSettingRows(): readonly MenuRow[] {
   return [...STARTUP_MENU, ...COMMAND_SETTINGS_ROWS]
 }
 
@@ -374,23 +374,17 @@ export function menuRowValueLabel(row: MenuRow, saved: string | null, effectiveO
 }
 
 
-export const BOOT_ENV_VERSION = 1
+const BOOT_ENV_VERSION = 1
 
 export function bootEnvPath(home: string = getMercuryHome()): string {
   return join(home, 'boot-env.json')
 }
 
-export interface BootEnvApplyResult {
+interface BootEnvApplyResult {
   applied: Array<{ env: string; value: string }>
   envWins: string[]
   refused: Array<{ key: string; reason: string }>
   retired: string[]
-}
-
-let lastApplyResult: BootEnvApplyResult | null = null
-
-export function bootEnvAppliedKeys(): ReadonlySet<string> {
-  return new Set((lastApplyResult?.applied ?? []).map(a => a.env))
 }
 
 const BOOT_ENV_APPLIED_MARKER = 'MERCURY_BOOT_ENV_APPLIED'
@@ -428,7 +422,7 @@ export function realEnvPin(
   return null
 }
 
-export interface LiveBootEnvApplyResult extends BootEnvApplyResult {
+interface LiveBootEnvApplyResult extends BootEnvApplyResult {
   skippedNewSession: string[]
 }
 
@@ -649,7 +643,6 @@ export function applyLiveBootMenuEnv(
 }
 
 function surfaced(result: BootEnvApplyResult, path: string): BootEnvApplyResult {
-  lastApplyResult = result
   if (result.refused.length > 0) {
     for (const r of result.refused) {
       addBootNote('warn', `boot-env refused ${r.key} — ${r.reason} · ${path}`)
@@ -747,7 +740,7 @@ export interface BootDefaultsProfileV1 {
   receipt: string
 }
 
-export function profileDigestOf(env: Record<string, string>): string {
+function profileDigestOf(env: Record<string, string>): string {
   const canonical = Object.keys(env)
     .sort()
     .map(k => `${k}=${env[k]}`)
@@ -956,7 +949,7 @@ export function bootAdmissionSnapshot(): SessionEffectiveSettingsSnapshotV1 | nu
   return admissionSnapshot
 }
 
-export type ExplicitApplyOutcome = 'applied' | 'queued' | 'refused' | 'no-change'
+type ExplicitApplyOutcome = 'applied' | 'queued' | 'refused' | 'no-change'
 
 export interface ExplicitApplyReceipt {
   env: string

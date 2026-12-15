@@ -19,7 +19,7 @@ type Built = typeof NATIVE_EXPORTS
 type Everywhere<P extends NativePack> = Built['darwin'][P][number] & Built['linux'][P][number] & Built['win32'][P][number]
 
 export type NativeAddon<P extends NativePack> = Pick<Bindings[P], Everywhere<P> & keyof Bindings[P]> & Partial<Bindings[P]>
-export type NativePackLoad<P extends NativePack> = ({ state: 'ok'; addon: NativeAddon<P> } & Resolved) | Unavailable
+type NativePackLoad<P extends NativePack> = ({ state: 'ok'; addon: NativeAddon<P> } & Resolved) | Unavailable
 
 const ADDON_WORDS: Record<NativePack, string> = {
   tty: 'terminal hand-back',

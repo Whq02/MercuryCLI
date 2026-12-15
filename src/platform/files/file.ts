@@ -306,7 +306,7 @@ export class AtomicWriteRefusal extends Error {
   }
 }
 
-export type AtomicWritePhase = 'temp-write' | 'rename' | 'direct-write'
+type AtomicWritePhase = 'temp-write' | 'rename' | 'direct-write'
 type AtomicWriteFallback = 'retry-atomic' | 'direct-write' | 'refuse'
 
 const STRUCTURAL_WRITE_CODES = new Set(['ENOSPC', 'EROFS', 'EIO', 'EDQUOT', 'ENOENT', 'EISDIR', 'ENOTDIR', 'EXDEV', 'ENAMETOOLONG', 'ELOOP'])

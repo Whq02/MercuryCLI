@@ -13,7 +13,7 @@ type Win32Utf8Decision =
   | { engage: false; reason: 'not-win32' | 'no-tty' | 'opted-out' | 'launcher-preset' }
   | { engage: true }
 
-export function decideWin32ConsoleUtf8(
+function decideWin32ConsoleUtf8(
   platform: string,
   stdoutIsTTY: boolean,
   env: Record<string, string | undefined>,
@@ -33,7 +33,7 @@ function parseChcpCodepage(output: string | null): number | null {
   return Number.isFinite(cp) && cp > 0 ? cp : null
 }
 
-export interface Win32ConsoleSyscalls {
+interface Win32ConsoleSyscalls {
   chcp: (arg?: string) => string | null
 }
 

@@ -4,7 +4,7 @@ import { ownSessionJob, sessionJobMaker, sessionJobPrefix, type SessionJobMaker 
 
 export { ownSessionJob, sessionJobMaker, sessionOfJob, type SessionJobMaker } from './sessionJobName.js'
 
-export type SessionJobs = { names: string[] } | { reason: string }
+type SessionJobs = { names: string[] } | { reason: string }
 
 export function sessionJobsHolding(pid: number, startedAtMs?: number, homes: readonly string[] = [getMercuryHome()]): SessionJobs {
   const tty = loadNativePack('tty')
@@ -22,7 +22,7 @@ export function sessionJobsHolding(pid: number, startedAtMs?: number, homes: rea
 const MADE_CLOCK_SLACK_MS = 2000
 
 export type MakerOf<T> = SessionJobMaker & { readonly of: T }
-export type SessionMakers<T> = { makers: MakerOf<T>[] } | { reason: string }
+type SessionMakers<T> = { makers: MakerOf<T>[] } | { reason: string }
 
 export function sessionMakersAbove<T extends { readonly home: string }>(peer: { readonly pid: number; readonly startedAtMs: number }, homes: readonly T[]): SessionMakers<T> {
   const above: MakerOf<T>[] = []

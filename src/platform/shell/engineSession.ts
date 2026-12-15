@@ -104,7 +104,7 @@ export function resolveShellEngine(setting?: 'system' | 'brush'): ShellEngineRes
   }
 }
 
-export function recordedCwdToNative(reported: string): string | null {
+function recordedCwdToNative(reported: string): string | null {
   const platform: string = getPlatform()
   const native = nativeCwdFromRecordedShell(reported, false, platform)
   if (native.refused !== undefined) {
@@ -257,7 +257,7 @@ async function admitCrewmateSession(
 }
 let snapshotPromise: Promise<string | undefined> | null = null
 
-export function loopScript(): string {
+function loopScript(): string {
   return [
     'IFS= read -r __brush_nonce',
     '__brush_run() { eval "$__brush_cmd"; }',

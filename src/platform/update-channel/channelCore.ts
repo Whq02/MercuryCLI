@@ -166,22 +166,6 @@ function archiveSignatureOf(release: ChannelRelease, version: PrivateVersion, na
   return first !== null && comparePrivateVersions({ ...version, label: '', counter: 0 }, first) < 0 ? { state: 'before-signing' } : { state: 'removed', name }
 }
 
-type BridgePrevious =
-  | { state: 'previous'; tag: string; version: PrivateVersion }
-  | { state: 'first-release' }
-
-export function selectBridgePrevious(releases: Array<{ tagName: string; isDraft: boolean }>, candidateVersion: string): BridgePrevious {
-  const candidates = releases
-    .filter(r => !r.isDraft && r.tagName !== `v${candidateVersion}`)
-    .map(r => ({ tag: r.tagName, v: parsePrivateTag(r.tagName) }))
-    .filter((x): x is { tag: string; v: PrivateVersion } => x.v !== null)
-    .sort((a, b) => comparePrivateVersions(b.v, a.v))
-  const pick = candidates[0]
-  if (!pick) return { state: 'first-release' }
-  return { state: 'previous', tag: pick.tag, version: pick.v }
-}
-
-
 type ChecksumLookup =
   | { state: 'ok'; sha256: string }
   | { state: 'missing-entry' }

@@ -4,7 +4,7 @@ import { deleteFlagEnv, flagEnv } from './flagRegistry.js'
 
 export const SCREEN_RESTORE = '\x1b[?2026l\x1b[0m\x1b[?1007l\x1b[?1049l\x1b[?25h\x1b]111\x07'
 
-export type LauncherFrame = 'ask' | 'painted'
+type LauncherFrame = 'ask' | 'painted'
 
 const failedWith = (error: unknown, code: string): boolean => error instanceof Error && 'code' in error && error.code === code
 

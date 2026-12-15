@@ -17,9 +17,9 @@ import { startImmediate } from '../async/timers.js'
 
 const BATCH_EXTENSIONS = /\.(cmd|bat)$/i
 
-export type WindowsBatchWorld = LookupWorld & { comSpec?: string }
+type WindowsBatchWorld = LookupWorld & { comSpec?: string }
 
-export type WindowsBatchInvocation =
+type WindowsBatchInvocation =
   | { kind: 'batch'; comSpec: string; commandLine: string; batchPath: string }
   | { kind: 'ordinary' }
 
@@ -78,7 +78,7 @@ export async function planWindowsBatchInvocation(
   return { kind: 'batch', comSpec: world.comSpec ?? 'cmd.exe', commandLine, batchPath }
 }
 
-export type WindowsBatchRunOptions = {
+type WindowsBatchRunOptions = {
   timeout: number
   cwd: string
   shouldAutoBackground: boolean
