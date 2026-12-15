@@ -1,7 +1,6 @@
 import type { UUID } from 'crypto'
 import { dirname } from 'path'
 import { LRUCache } from 'lru-cache'
-import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { getSessionId, isSessionPersistenceDisabled } from '../../boot/process-state/processState.js'
 import { type AgentId, asAgentId } from './ids.js'
 import type {
@@ -23,7 +22,6 @@ import { readTranscriptRecordIds, readTranscriptTailSync } from './transcriptRea
 import type { QueueOperationMessage } from '../../screen/composer/input-core/messageQueueTypes.js'
 import { registerCleanup } from '../../platform/processes/cleanupRegistry.js'
 import { registerExitCliffSeam } from '../../platform/processes/exitCliffDrain.js'
-import { isEnvTruthy } from '../../platform/environment/envUtils.js'
 import type { FileHistorySnapshot } from './fileHistory.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { errorMessage, getErrnoCode } from '../../platform/errors/errors.js'
@@ -36,7 +34,6 @@ import { cleanForTranscript, type Transcript } from './chain.js'
 import { sessionFilePath } from './loading.js'
 import {
   getCrewmateTranscriptPath,
-  getNodeEnv,
   getTranscriptPath,
   isChainParticipant,
 } from './paths.js'
@@ -457,10 +454,8 @@ class Project {
   }
 
   private shouldSkipPersistence(): boolean {
-    if (getNodeEnv() === 'test') return true
     if (getInitialSettings().records?.retentionDays === 0) return true
     if (isSessionPersistenceDisabled()) return true
-    if (isEnvTruthy(flagEnv('MERCURY_SKIP_PROMPT_HISTORY'))) return true
     return false
   }
 

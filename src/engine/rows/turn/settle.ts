@@ -11,7 +11,6 @@ import { unansweredAsksBlocker } from '../../run/unansweredAsk.js'
 import { getInMemoryErrors, withoutStackFrames } from '../../../platform/logs/errorLog.js'
 import { turnCutOf } from '../../message-shapes/turnCut.js'
 import { noteRunPhase } from '../../../platform/logs/runPhases.js'
-import { flushSessionStorage } from '../../../sessions/transcripts/sessionStorage.js'
 import type { OutcomeFacts, RowDraft } from '../project.js'
 import { errorClassOf, statusOfTerminal, toolCallsRefusedSentence, unexecutedToolCallSentence, OUTCOME_SENTENCES, TERMINAL_FAILURE_SENTENCES, type ErrorClass } from '../vocabulary.js'
 import type { StepLedger } from './steps.js'
@@ -26,7 +25,6 @@ export class MaxTimeCut extends Error {
 
 interface SettleNeeds {
   terminal: Terminal | undefined
-  eagerFlush: boolean
   steps: StepLedger
   latestAnswer: ReturnType<typeof latestAnswerOf>
   endTurn: ReturnType<typeof turnEnder>
@@ -42,9 +40,8 @@ interface SettleNeeds {
 }
 
 export async function* settledTurnRows(this: ConversationState, needs: SettleNeeds): AsyncGenerator<RowDraft> {
-  const { terminal, eagerFlush, steps, latestAnswer, endTurn, timeLimitFacts, turnMessages, seedMessages, denialsBefore, recoveredUnansweredAsk, notices, apiErrorMessage, errorWatermark, config } = needs
+  const { terminal, steps, latestAnswer, endTurn, timeLimitFacts, turnMessages, seedMessages, denialsBefore, recoveredUnansweredAsk, notices, apiErrorMessage, errorWatermark, config } = needs
   noteRunPhase('terminal')
-  if (eagerFlush) await flushSessionStorage()
   const open = steps.flush()
   if (open !== null) yield open
 

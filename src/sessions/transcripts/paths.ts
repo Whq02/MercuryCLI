@@ -193,10 +193,6 @@ export function isEphemeralToolProgress(dataType: unknown): boolean {
   return typeof dataType === 'string' && EPHEMERAL_STORAGE_PROGRESS.has(dataType)
 }
 
-export function getNodeEnv(): string {
-  return process.env.NODE_ENV || 'development'
-}
-
 export function getEntrypoint(): string | undefined {
   return flagEnv('MERCURY_ENTRYPOINT')
 }

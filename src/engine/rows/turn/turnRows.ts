@@ -7,7 +7,7 @@ import { createAttachmentMessage } from '../../attachments/turnAttachments.js'
 import { droppedMentionLine } from '../../attachments/fileAttachments.js'
 import { getQueuedCommandAttachments } from '../../attachments/queuedCommands.js'
 import { createGetAppStateWithAllowedTools } from '../../../crew/agents/forkedAgent.js'
-import { isBareMode, isEnvTruthy } from '../../../platform/environment/envUtils.js'
+import { isBareMode } from '../../../platform/environment/envUtils.js'
 import { fileHistoryMakeSnapshot } from '../../../tools/engines/change-transaction/fileHistory.js'
 import { forgetWardFirings } from '../../../permissions/guards/wardsGuard.js'
 import { getInMemoryErrors, logError } from '../../../platform/logs/errorLog.js'
@@ -17,9 +17,7 @@ import { getModelUsage } from '../../../boot/process-state/processState.js'
 import { ledgerMark } from './ledgerMark.js'
 import { noteRunPhase } from '../../../platform/logs/runPhases.js'
 import { processUserInput } from '../../user-input/processUserInput.js'
-import { flushSessionStorage } from '../../../sessions/transcripts/sessionStorage.js'
 import { setCwd } from '../../../platform/shell/shellExec.js'
-import { flagEnv } from '../../../platform/substrate/flagRegistry.js'
 import type { ThinkingConfig } from '../../../models/effort/thinking.js'
 import { shouldEnableThinkingByDefault } from '../../../models/effort/thinking.js'
 import { noticeRow, outcomeRow, turnStartedRow, type OutcomeFacts, type RowDraft, type RowScope } from '../project.js'
@@ -50,7 +48,6 @@ export async function* turnRows(this: ConversationState, prompt: string | Conten
   const turnStartedAt = Date.now()
   const modelUsageAtStart = Object.fromEntries(Object.entries(getModelUsage()).map(([model, row]) => [model, { ...row }]))
   const ledgerAtStart = { ...ledgerMark(), modelUsage: modelUsageAtStart }
-  const eagerFlush = isEnvTruthy(flagEnv('MERCURY_EAGER_FLUSH'))
   const errorWatermark = getInMemoryErrors().at(-1)
   this.turnOrdinal += 1
   const turnOrdinal = options?.turn ?? this.turnOrdinal
@@ -140,7 +137,6 @@ export async function* turnRows(this: ConversationState, prompt: string | Conten
       void recordPromise
     } else {
       await recordPromise
-      if (eagerFlush) await flushSessionStorage()
     }
   } else {
     this.recordCursor = turnMessages.length
@@ -196,7 +192,7 @@ export async function* turnRows(this: ConversationState, prompt: string | Conten
   noteRunPhase('assembly')
 
   if (!inputResult.shouldStartTurn) {
-    yield* commandTurnRows.call(this, { inputResult, priorUuids, options, scope, prompt, persistenceDisabled, turnMessages, eagerFlush, endTurn })
+    yield* commandTurnRows.call(this, { inputResult, priorUuids, options, scope, prompt, persistenceDisabled, turnMessages, endTurn })
     return
   }
 
@@ -250,6 +246,6 @@ export async function* turnRows(this: ConversationState, prompt: string | Conten
   }
   const capturedStopReasonNow = (): string | null => capturedStopReason
   const recoveredUnansweredAskNow = (): boolean => recoveredUnansweredAsk
-  const needs: ModelNeeds = { turnParams, config, toolOutcomes, recoveries, scope, openCalls, persistenceDisabled, turnMessages, recordDelta, eagerFlush, steps, cutOpenCalls, endTurn, effectiveModel, trackCalls, rowsOfMessage, hookNoticeRows, latestAnswer, ledgerAtStart, turnStartedAt, notices, messages, turnId, maxTimeReached, timeLimitFacts, syntheticCallsBeforeTurn, seedMessages, denialsBefore, errorWatermark, captureStopReason, capturedStopReasonNow, recoveredUnansweredAskNow }
+  const needs: ModelNeeds = { turnParams, config, toolOutcomes, recoveries, scope, openCalls, persistenceDisabled, turnMessages, recordDelta, steps, cutOpenCalls, endTurn, effectiveModel, trackCalls, rowsOfMessage, hookNoticeRows, latestAnswer, ledgerAtStart, turnStartedAt, notices, messages, turnId, maxTimeReached, timeLimitFacts, syntheticCallsBeforeTurn, seedMessages, denialsBefore, errorWatermark, captureStopReason, capturedStopReasonNow, recoveredUnansweredAskNow }
   yield* modelTurnRows.call(this, needs)
 }

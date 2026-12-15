@@ -1,12 +1,11 @@
 import { appendFile, readFile, stat } from 'fs/promises'
 import { closeSync, openSync } from 'fs'
 import { join } from 'path'
-import { flagEnv } from '../platform/substrate/flagRegistry.js'
 import { getProjectRoot, getSessionId } from '../boot/process-state/processState.js'
 import { durableAtomicPublish } from '../platform/substrate/durablePublish.js'
 import { registerCleanup } from '../platform/processes/cleanupRegistry.js'
 import type { HistoryEntry, PastedContent } from '../platform/settings/config.js'
-import { getMercuryHome, isEnvTruthy } from '../platform/environment/envUtils.js'
+import { getMercuryHome } from '../platform/environment/envUtils.js'
 import { lock } from '../platform/storage/lockfile.js'
 import { logForDebugging } from '../platform/logs/debugLog.js'
 import {
@@ -50,10 +49,6 @@ const historyIoCensus = { reads: 0, parsedLines: 0, compactions: 0 }
 
 function historyFilePath(): string {
   return join(getMercuryHome(), 'history.jsonl')
-}
-
-function historyDisabled(): boolean {
-  return isEnvTruthy(flagEnv('MERCURY_SKIP_PROMPT_HISTORY'))
 }
 
 
@@ -183,7 +178,6 @@ function toStoredPastes(
 }
 
 export function addToHistory(command: HistoryEntry | string): void {
-  if (historyDisabled()) return
   const display = typeof command === 'string' ? command : command.display
   const pastedContents =
     typeof command === 'string'

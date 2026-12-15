@@ -1,3 +1,4 @@
+import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { crewmateWaitElapsed } from '../../engine/tasks/local-agent/crewmateWait.js'
 import type { TaskState } from '../../engine/tasks/taskState.js'
 import { taskOwnerGone } from '../../engine/task-framework/taskRegistry.js'
@@ -13,8 +14,16 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 import { startTimeout, stopTimeout, type TimerHandle } from '../../platform/async/timers.js'
 
 
-const NOTICE_DEADLINE_MS = 180_000
+const NOTICE_DEADLINE_DEFAULT_MS = 180_000
+const NOTICE_DEADLINE_FLOOR_MS = 1_000
 const SWEEP_FLOOR_MS = 25
+
+function noticeDeadlineMs(): number {
+  const raw = flagEnv('MERCURY_NOTICE_DEADLINE_MS')
+  if (raw === undefined || !/^\d+$/.test(raw.trim())) return NOTICE_DEADLINE_DEFAULT_MS
+  const parsed = Number(raw.trim())
+  return parsed >= NOTICE_DEADLINE_FLOOR_MS ? parsed : NOTICE_DEADLINE_DEFAULT_MS
+}
 
 export type NoticeRecipientState = { state: 'idle' } | { state: 'busy' } | { state: 'gone'; why: string }
 
@@ -99,7 +108,7 @@ export function startIdleNudge(ports: IdleNudgePorts): IdleNudge {
 
   const nextInMs = (): number | null => {
     const at = Date.now()
-    const limit = NOTICE_DEADLINE_MS
+    const limit = noticeDeadlineMs()
     let soonest: number | null = null
     for (const notice of openNotices()) {
       if (notice.nudgedAtMs !== undefined) continue
@@ -123,7 +132,7 @@ export function startIdleNudge(ports: IdleNudgePorts): IdleNudge {
 
   const sweep = (): NudgeSweepReceipt => {
     const at = Date.now()
-    const limit = NOTICE_DEADLINE_MS
+    const limit = noticeDeadlineMs()
     const due = new Map<string, NoticeRecord[]>()
     for (const notice of openNotices()) {
       if (notice.nudgedAtMs !== undefined || at - notice.deliveredAtMs < limit) continue

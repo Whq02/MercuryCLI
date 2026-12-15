@@ -88,8 +88,6 @@ function projectKey(): string {
 
 export function crewStoreRoot(dir?: string): string {
   if (dir !== undefined) return dir
-  const override = flagEnv('MERCURY_CREW_DIR')
-  if (override && override.trim() !== '') return override
   return join(getMercuryHome(), 'crew')
 }
 

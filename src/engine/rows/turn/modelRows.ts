@@ -58,7 +58,6 @@ export interface ModelNeeds {
   persistenceDisabled: boolean
   turnMessages: Message[]
   recordDelta: () => Promise<void>
-  eagerFlush: boolean
   steps: StepLedger
   cutOpenCalls: ReturnType<typeof openCallsCutter>
   endTurn: ReturnType<typeof turnEnder>
@@ -84,7 +83,7 @@ export interface ModelNeeds {
 }
 
 export async function* modelTurnRows(this: ConversationState, needs: ModelNeeds): AsyncGenerator<RowDraft> {
-  const { turnParams, config, toolOutcomes, recoveries, scope, openCalls, persistenceDisabled, turnMessages, recordDelta, eagerFlush, steps, cutOpenCalls, endTurn, effectiveModel, trackCalls, rowsOfMessage, hookNoticeRows, latestAnswer, ledgerAtStart, turnStartedAt, notices, messages, turnId, maxTimeReached, timeLimitFacts, syntheticCallsBeforeTurn, seedMessages, denialsBefore, errorWatermark, captureStopReason, capturedStopReasonNow, recoveredUnansweredAskNow } = needs
+  const { turnParams, config, toolOutcomes, recoveries, scope, openCalls, persistenceDisabled, turnMessages, recordDelta, steps, cutOpenCalls, endTurn, effectiveModel, trackCalls, rowsOfMessage, hookNoticeRows, latestAnswer, ledgerAtStart, turnStartedAt, notices, messages, turnId, maxTimeReached, timeLimitFacts, syntheticCallsBeforeTurn, seedMessages, denialsBefore, errorWatermark, captureStopReason, capturedStopReasonNow, recoveredUnansweredAskNow } = needs
   let currentUsage: NonNullableUsage = { ...EMPTY_USAGE }
   let currentStreamMessageId: string | null = null
   let currentStreamModel: string = effectiveModel
@@ -140,7 +139,6 @@ export async function* modelTurnRows(this: ConversationState, needs: ModelNeeds)
           }
           const floor = config.maxBudgetUsd === undefined ? null : inputFloorUsd(this.mutableMessages, currentStreamModel)
           if (config.maxBudgetUsd !== undefined && floor !== null && getTotalCostUSD() + floor > config.maxBudgetUsd) {
-            if (eagerFlush) await flushSessionStorage()
             const open = steps.flush()
             if (open !== null) yield open
             const sentence = budgetCannotPaySentence({ maxBudgetUsd: config.maxBudgetUsd, spentUsd: getTotalCostUSD(), inputFloorUsd: floor })
@@ -219,14 +217,12 @@ export async function* modelTurnRows(this: ConversationState, needs: ModelNeeds)
           } else if (attachmentType === 'structured_output') {
             this.structuredOutput = (attachment as { data?: unknown }).data
           } else if (attachmentType === 'max_turns_reached') {
-            if (eagerFlush) await flushSessionStorage()
             const open = steps.flush()
             if (open !== null) yield open
             const closingAnswer = latestAnswer()
             yield* endTurn('turn_limit', { error: { message: OUTCOME_SENTENCES.turn_limit({ maxTurns: config.maxTurns }), class: 'turn_limit' }, ...(closingAnswer !== '' ? { answer: closingAnswer } : {}) })
             return
           } else if (attachmentType === 'loop_stopped') {
-            if (eagerFlush) await flushSessionStorage()
             const stopped = attachment as { message?: string; cycle?: string[] }
             const open = steps.flush()
             if (open !== null) yield open
@@ -329,7 +325,6 @@ export async function* modelTurnRows(this: ConversationState, needs: ModelNeeds)
       }
 
       if (config.maxBudgetUsd !== undefined && getTotalCostUSD() >= config.maxBudgetUsd) {
-        if (eagerFlush) await flushSessionStorage()
         const open = steps.flush()
         if (open !== null) yield open
         yield* cutOpenCalls(OUTCOME_SENTENCES.budget_limit({ maxBudgetUsd: config.maxBudgetUsd }))
@@ -338,7 +333,6 @@ export async function* modelTurnRows(this: ConversationState, needs: ModelNeeds)
       }
       const moreStepsAhead = kind === 'user' || isBoundary || (kind === 'assistant' && (message as AssistantMessage).message.content.some(block => block.type === 'tool_use'))
       if (moreStepsAhead && maxTimeReached()) {
-        if (eagerFlush) await flushSessionStorage()
         const open = steps.flush()
         if (open !== null) yield open
         yield* cutOpenCalls(OUTCOME_SENTENCES.time_limit({ maxTimeMs: config.maxTime?.limitMs }))
@@ -349,7 +343,6 @@ export async function* modelTurnRows(this: ConversationState, needs: ModelNeeds)
         const retries = this.countSyntheticOutputCalls() - syntheticCallsBeforeTurn
         const maxRetries = Number.parseInt(flagEnv('MERCURY_STRUCTURED_OUTPUT_RETRIES') ?? String(DEFAULT_MAX_STRUCTURED_OUTPUT_RETRIES), 10)
         if (retries >= maxRetries) {
-          if (eagerFlush) await flushSessionStorage()
           const open = steps.flush()
           if (open !== null) yield open
           yield* endTurn('schema_unmet', { error: { message: OUTCOME_SENTENCES.schema_unmet({}), class: 'schema_unmet', detail: [`Structured output failed after ${retries} attempts`] } })
@@ -359,5 +352,5 @@ export async function* modelTurnRows(this: ConversationState, needs: ModelNeeds)
     }
   }
 
-  yield* settledTurnRows.call(this, { terminal, eagerFlush, steps, latestAnswer, endTurn, timeLimitFacts, turnMessages, seedMessages, denialsBefore, recoveredUnansweredAsk: recoveredUnansweredAskNow(), notices, apiErrorMessage, errorWatermark, config })
+  yield* settledTurnRows.call(this, { terminal, steps, latestAnswer, endTurn, timeLimitFacts, turnMessages, seedMessages, denialsBefore, recoveredUnansweredAsk: recoveredUnansweredAskNow(), notices, apiErrorMessage, errorWatermark, config })
 }

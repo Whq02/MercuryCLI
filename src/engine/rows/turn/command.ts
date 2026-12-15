@@ -3,7 +3,6 @@ import type { FoldMetadata, Message } from '../../message-shapes/message.js'
 import type { ContentBlockParam } from '../../message-shapes/wire.js'
 import { turnCutOf } from '../../message-shapes/turnCut.js'
 import type { processUserInput } from '../../user-input/processUserInput.js'
-import { flushSessionStorage } from '../../../sessions/transcripts/sessionStorage.js'
 import { commandOutputRow, commandOutputTextOf, shellOutputTextOf, compactionEndedRow, type RowDraft, type RowScope } from '../project.js'
 import { statusOfTerminal, OUTCOME_SENTENCES } from '../vocabulary.js'
 import type { TurnOptions } from '../turn.js'
@@ -28,12 +27,11 @@ interface CommandNeeds {
   prompt: string | ContentBlockParam[]
   persistenceDisabled: boolean
   turnMessages: Message[]
-  eagerFlush: boolean
   endTurn: ReturnType<typeof turnEnder>
 }
 
 export async function* commandTurnRows(this: ConversationState, needs: CommandNeeds): AsyncGenerator<RowDraft> {
-  const { inputResult, priorUuids, options, scope, prompt, persistenceDisabled, turnMessages, eagerFlush, endTurn } = needs
+  const { inputResult, priorUuids, options, scope, prompt, persistenceDisabled, turnMessages, endTurn } = needs
   let commandAnswer = ''
   for (const message of inputResult.messages) {
     if (priorUuids.has(message.uuid)) continue
@@ -59,7 +57,6 @@ export async function* commandTurnRows(this: ConversationState, needs: CommandNe
   }
   if (!persistenceDisabled) {
     await this.recordDelta(turnMessages)
-    if (eagerFlush) await flushSessionStorage()
   }
   if (options?.mode === 'bash' && this.abortController.signal.aborted) {
     const cut = turnCutOf(this.abortController.signal.reason)
