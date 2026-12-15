@@ -28,7 +28,9 @@ function recorderInstallHint(platform: string = process.platform): string {
 const NO_BACKEND_RECEIPT_RELEASE =
   'no microphone backend — this install carries no voice pack; put ffmpeg or sox on PATH'
 
-function noBackendReceipt(checkoutRoot: string | null = nativeCheckoutRoot(), platform: string = process.platform): string {
+function noBackendReceipt(): string {
+  const checkoutRoot = nativeCheckoutRoot()
+  const platform = process.platform
   return checkoutRoot !== null ? NO_BACKEND_RECEIPT : `${NO_BACKEND_RECEIPT_RELEASE} (${recorderInstallHint(platform)})`
 }
 

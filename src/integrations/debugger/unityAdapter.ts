@@ -26,7 +26,8 @@ interface UnityAdapterFailure {
   reason: string
 }
 
-function vstucExtensionRoots(home: string = homedir()): string[] {
+function vstucExtensionRoots(): string[] {
+  const home = homedir()
   return [
     path.join(home, '.vscode', 'extensions'),
     path.join(home, '.vscode-insiders', 'extensions'),

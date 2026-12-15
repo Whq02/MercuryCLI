@@ -44,19 +44,12 @@ const APT_STANZA = /^([a-z0-9][a-z0-9.+-]*):\n {2}Installed: (.+)\n {2}Candidate
 const APT_LISTS = '/var/lib/apt/lists'
 const NO_PACKAGE_LIST = '\n  apt holds no package list on this machine, so the same call names the packages to install only after '
 
-interface LibraryReads {
-  platform?: NodeJS.Platform
-  run?: (file: string, args: string[]) => Promise<string>
-  lists?: string
-  uid?: number
-}
-
 async function runProbe(file: string, args: string[]): Promise<string> {
   const answered = execFileNoThrow(file, args, { timeout: PROBE_TIMEOUT_MS, useCwd: false }).then(run => run.stdout)
   return withDeadline(answered, PROBE_TIMEOUT_MS, () => '', { unref: true })
 }
 
-async function aptPackagesFor(packages: readonly string[], run: NonNullable<LibraryReads['run']>): Promise<{ offered: { name: string; installed: boolean }[]; absent: string[] }> {
+async function aptPackagesFor(packages: readonly string[], run: (file: string, args: string[]) => Promise<string>): Promise<{ offered: { name: string; installed: boolean }[]; absent: string[] }> {
   if (packages.length === 0) return { offered: [], absent: [] }
   const answer = await run('apt-cache', ['policy', 'apt', ...packages.flatMap(name => [`${name}t64`, name])])
   const offered = new Map<string, boolean>()
@@ -70,33 +63,32 @@ async function aptPackagesFor(packages: readonly string[], run: NonNullable<Libr
   }
 }
 
-function operatorRuns(aptGet: string, reads: LibraryReads): string {
-  return `the operator runs: ${(reads.uid ?? process.getuid?.()) === 0 ? '' : 'sudo '}apt-get ${aptGet}`
+function operatorRuns(aptGet: string): string {
+  return `the operator runs: ${process.getuid?.() === 0 ? '' : 'sudo '}apt-get ${aptGet}`
 }
 
-function updateLine(unknownToApt: boolean, reads: LibraryReads): string {
+function updateLine(unknownToApt: boolean): string {
   if (!unknownToApt) return ''
   try {
-    return readdirSync(reads.lists ?? APT_LISTS).some(name => name.includes('_Packages')) ? '' : `${NO_PACKAGE_LIST}${operatorRuns('update', reads)}`
+    return readdirSync(APT_LISTS).some(name => name.includes('_Packages')) ? '' : `${NO_PACKAGE_LIST}${operatorRuns('update')}`
   } catch (error) {
     passedOver(error)
     return ''
   }
 }
 
-async function missingLibraryWords(failure: string, executablePath: string, reads: LibraryReads = {}): Promise<string | null> {
-  if ((reads.platform ?? process.platform) !== 'linux') return null
+async function missingLibraryWords(failure: string, executablePath: string): Promise<string | null> {
+  if (process.platform !== 'linux') return null
   const refused = LOADER_REFUSAL.exec(failure)
   if (refused === null) return null
-  const run = reads.run ?? runProbe
-  const listed = [...(await run('ldd', [executablePath])).matchAll(LDD_MISSING)].map(hit => hit[1]!)
+  const listed = [...(await runProbe('ldd', [executablePath])).matchAll(LDD_MISSING)].map(hit => hit[1]!)
   const missing = [...new Set(listed.length > 0 ? listed : [refused[1]!])]
   const named = missing.slice(0, NAMED_LIBRARIES_CAP).join(', ')
   const more = missing.length > NAMED_LIBRARIES_CAP ? ` and ${missing.length - NAMED_LIBRARIES_CAP} more` : ''
   const packageOf = debianPackages()
-  const apt = await aptPackagesFor([...new Set(missing.flatMap(soname => packageOf.get(soname) ?? []))], run)
+  const apt = await aptPackagesFor([...new Set(missing.flatMap(soname => packageOf.get(soname) ?? []))], runProbe)
   const lacking = apt.offered.filter(pkg => !pkg.installed).map(pkg => pkg.name)
-  const line = lacking.length === 0 ? updateLine(apt.absent.length > 0, reads) : `\n  ${operatorRuns(`install ${lacking.join(' ')}`, reads)}`
+  const line = lacking.length === 0 ? updateLine(apt.absent.length > 0) : `\n  ${operatorRuns(`install ${lacking.join(' ')}`)}`
   return `the browser did not start — this machine lacks ${missing.length} shared ${missing.length === 1 ? 'library' : 'libraries'} it loads: ${named}${more}${line}`
 }
 
@@ -105,15 +97,15 @@ export async function launchFailure(error: unknown, executablePath: string): Pro
   return words === null ? error : new Error(words, { cause: error })
 }
 
-async function missingArchiverWords(failure: string, reads: LibraryReads = {}): Promise<string | null> {
-  if ((reads.platform ?? process.platform) !== 'linux') return null
+async function missingArchiverWords(failure: string): Promise<string | null> {
+  if (process.platform !== 'linux') return null
   if (!failure.includes(NO_ARCHIVER)) return null
-  const apt = await aptPackagesFor(['unzip', ...new Set(debianPackages().values())], reads.run ?? runProbe)
+  const apt = await aptPackagesFor(['unzip', ...new Set(debianPackages().values())], runProbe)
   const lacking = apt.offered.filter(pkg => !pkg.installed).map(pkg => pkg.name)
-  if (lacking[0] !== 'unzip') return `this machine lacks unzip, which unpacks the browser's archive${updateLine(apt.absent[0] === 'unzip', reads)}`
+  if (lacking[0] !== 'unzip') return `this machine lacks unzip, which unpacks the browser's archive${updateLine(apt.absent[0] === 'unzip')}`
   const libraries = lacking.length - 1
   const beside = libraries === 0 ? '' : `, and ${libraries} ${libraries === 1 ? 'package' : 'packages'} of libraries the browser loads`
-  return `this machine lacks unzip, which unpacks the browser's archive${beside}\n  ${operatorRuns(`install ${lacking.join(' ')}`, reads)}`
+  return `this machine lacks unzip, which unpacks the browser's archive${beside}\n  ${operatorRuns(`install ${lacking.join(' ')}`)}`
 }
 
 export async function installFailure(error: unknown): Promise<unknown> {

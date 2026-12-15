@@ -75,7 +75,8 @@ const DESKTOP_TYPE_GAP_CAP_MS = 1_000
 const DESKTOP_BUILD_COMMAND = nativeBuildCommandFor('desktop')
 const OPEN_DESKTOP = nativeChildOpen('desktop')
 
-function desktopPackAbsentNote(checkoutRoot: string | null = nativeCheckoutRoot()): string {
+function desktopPackAbsentNote(): string {
+  const checkoutRoot = nativeCheckoutRoot()
   return checkoutRoot !== null
     ? `absent on this checkout — bun run setup builds it with cargo (${DESKTOP_BUILD_COMMAND} alone rebuilds it), then bun run build.ts`
     : 'absent — this build shipped without it; a release archive carries the driver when its packaging host could build it, so mercury update to a release that does, or build from source'

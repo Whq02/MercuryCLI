@@ -70,13 +70,12 @@ const PRESENCE_ROLES: readonly VulcanInstanceRole[] = ['agent-editor', 'operator
 
 export async function probeVulcanEditorPresence(
   projectRoot: string,
-  census?: { ok: boolean; processes: GodotProcess[] },
 ): Promise<GodotEditorPresence & { instance?: VulcanInstance }> {
   const selected = selectVulcanInstance(projectRoot, undefined, PRESENCE_ROLES)
   const client = selected.ok ? getVulcanClient(projectRoot, selected.instance.id) : null
   const [result, seen] = await Promise.all([
     client ? client.request('ping', undefined, 1000) : Promise.resolve(null),
-    census ? Promise.resolve(census) : takeCensus(),
+    takeCensus(),
   ])
   const reachable = selected.ok && result?.ok === true && !!result.instance && sameVulcanInstance(result.instance, selected.instance)
   const presence = derivePresence(selected.ok ? selected.instance.port : 0, reachable, seen, projectRoot)

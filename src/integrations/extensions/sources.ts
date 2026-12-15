@@ -71,7 +71,8 @@ function scrubCredentials(text: string): string {
 
 export type SourceState = 'ok' | 'stale' | 'unreachable' | 'unchecked'
 
-function sourceState(record: SourceRecord, now: number = Date.now()): SourceState {
+function sourceState(record: SourceRecord): SourceState {
+  const now = Date.now()
   if (record.lastError) return 'unreachable'
   if (record.kind === 'folder') return existsSync(record.where) ? 'ok' : 'unreachable'
   if (!record.checkedAt) return 'unchecked'

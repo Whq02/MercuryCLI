@@ -66,7 +66,8 @@ interface BlenderCensus {
   pinError?: string
 }
 
-function blenderAppBundleCandidates(home: string = homedir()): string[] {
+function blenderAppBundleCandidates(): string[] {
+  const home = homedir()
   return [
     '/Applications/Blender.app/Contents/MacOS/Blender',
     path.join(home, 'Applications', 'Blender.app', 'Contents', 'MacOS', 'Blender'),

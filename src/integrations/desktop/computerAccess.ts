@@ -11,7 +11,8 @@ function sovereignPostureNow(): boolean {
   return getSessionSovereign() || isEnvTruthy(flagEnv('MERCURY_SKIP_PERMISSIONS'))
 }
 
-function computerAccessNow(sovereignOn: boolean = sovereignPostureNow()): ComputerAccessResolution {
+function computerAccessNow(): ComputerAccessResolution {
+  const sovereignOn = sovereignPostureNow()
   return resolveComputerAccess(savedComputerAccess(), sovereignOn)
 }
 

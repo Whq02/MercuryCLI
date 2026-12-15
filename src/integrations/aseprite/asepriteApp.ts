@@ -70,7 +70,8 @@ interface AsepriteCensus {
   pinError?: string
 }
 
-function asepriteAppBundleCandidates(home: string = homedir()): string[] {
+function asepriteAppBundleCandidates(): string[] {
+  const home = homedir()
   return [
     '/Applications/Aseprite.app/Contents/MacOS/aseprite',
     path.join(home, 'Applications', 'Aseprite.app', 'Contents', 'MacOS', 'aseprite'),

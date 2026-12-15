@@ -57,7 +57,8 @@ export { reloadExtensions }
 
 const RETIRED_FOLDER = ['plug', 'ins'].join('')
 
-function reconcileRetiredState(home: string = getMercuryHome()): { removed: string | null } {
+function reconcileRetiredState(): { removed: string | null } {
+  const home = getMercuryHome()
   const retired = join(resolve(home), RETIRED_FOLDER)
   try {
     if (!existsSync(retired) || !statSync(retired).isDirectory()) return { removed: null }

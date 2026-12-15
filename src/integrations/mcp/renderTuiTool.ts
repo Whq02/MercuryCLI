@@ -18,8 +18,8 @@ type RenderTuiPrerequisites =
   | { ready: true; root: string; bun: string }
   | { ready: false; reason: string }
 
-export function renderTuiCheckoutRoot(from: string = dirname(fileURLToPath(import.meta.url))): string | null {
-  let dir = from
+export function renderTuiCheckoutRoot(): string | null {
+  let dir = dirname(fileURLToPath(import.meta.url))
   for (let depth = 0; depth < CHECKOUT_WALK_DEPTH; depth++) {
     if (existsSync(join(dir, RENDER_TUI_SCRIPT)) && existsSync(join(dir, 'package.json'))) return dir
     const parent = dirname(dir)
@@ -29,9 +29,9 @@ export function renderTuiCheckoutRoot(from: string = dirname(fileURLToPath(impor
   return null
 }
 
-export function renderTuiRuntime(opts: { env?: NodeJS.ProcessEnv; home?: string } = {}): { bun: string } | { missing: string } {
-  const env = opts.env ?? hostEnv()
-  const home = opts.home ?? homedir()
+export function renderTuiRuntime(): { bun: string } | { missing: string } {
+  const env = hostEnv()
+  const home = homedir()
   const pinned = (flagEnv('MERCURY_BUN', env) ?? '').trim()
   if (pinned !== '') {
     return existsSync(pinned) ? { bun: pinned } : { missing: `the MERCURY_BUN pin ${pinned} does not exist` }
@@ -47,15 +47,15 @@ export function renderTuiRuntime(opts: { env?: NodeJS.ProcessEnv; home?: string 
   return { missing: `no bun runtime: set MERCURY_BUN=<path>, install bun at ${userBun}, or put bun on PATH` }
 }
 
-function renderTuiPrerequisites(opts: { from?: string; env?: NodeJS.ProcessEnv; home?: string } = {}): RenderTuiPrerequisites {
-  const root = renderTuiCheckoutRoot(opts.from)
+function renderTuiPrerequisites(): RenderTuiPrerequisites {
+  const root = renderTuiCheckoutRoot()
   if (root === null) {
     return {
       ready: false,
-      reason: `no Mercury source checkout beside this build (${RENDER_TUI_SCRIPT} not found above ${opts.from ?? dirname(fileURLToPath(import.meta.url))}) — the render script ships with the source tree, never with a release install`,
+      reason: `no Mercury source checkout beside this build (${RENDER_TUI_SCRIPT} not found above ${dirname(fileURLToPath(import.meta.url))}) — the render script ships with the source tree, never with a release install`,
     }
   }
-  const runtime = renderTuiRuntime({ ...(opts.env ? { env: opts.env } : {}), ...(opts.home ? { home: opts.home } : {}) })
+  const runtime = renderTuiRuntime()
   if ('missing' in runtime) return { ready: false, reason: runtime.missing }
   return { ready: true, root, bun: runtime.bun }
 }

@@ -49,7 +49,8 @@ function pickTranscriber(local: LocalTranscriberRead): TranscriberResolution {
     : { state: 'none', note: noTranscriberReceipt(local), local }
 }
 
-function whisperPackAbsentNote(checkoutRoot: string | null = nativeCheckoutRoot()): string {
+function whisperPackAbsentNote(): string {
+  const checkoutRoot = nativeCheckoutRoot()
   let remedy = checkoutRoot !== null
     ? `${nativeBuildCommandFor('whisper')} builds it (cargo and cmake)`
     : 'install the complete Mercury archive for this platform'
