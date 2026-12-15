@@ -9,31 +9,14 @@ const FOLD_STALL_MS = 120_000
 export const ERROR_MESSAGE_FOLD_TIMEOUT =
   'The summary call stalled and was stopped; the conversation is unchanged. Try again, or start fresh with /clear.'
 
-type FoldBounds = { stallMs: number; ingestMsPer1kTokens: number }
-
-let foldBoundsOverride: { stallMs: number; ingestMsPer1kTokens?: number } | null = null
-
-let foldFloorOverrideMs: number | null = null
-
-function foldBounds(): FoldBounds {
-  return {
-    stallMs: foldBoundsOverride?.stallMs ?? FOLD_STALL_MS,
-    ingestMsPer1kTokens: foldBoundsOverride?.ingestMsPer1kTokens ?? COLD_INGEST_MS_PER_1K_TOKENS,
-  }
-}
-
-function foldStallMsFor(model: string, floorMs: number = FOLD_STALL_MS): number {
+function foldStallMsFor(model: string): number {
   const verdict = classifyModelRoute(model)
-  return Math.max(floorMs, streamIdleTimeoutMsForRoute(verdict.kind === 'route' ? verdict.route : null))
+  return Math.max(FOLD_STALL_MS, streamIdleTimeoutMsForRoute(verdict.kind === 'route' ? verdict.route : null))
 }
 
-function foldStallAfterFirstEventMs(model: string): number {
-  return foldBoundsOverride === null ? foldStallMsFor(model, foldFloorOverrideMs ?? FOLD_STALL_MS) : foldBoundsOverride.stallMs
-}
-
-function foldFirstByteAllowanceMs(estTokens: number, bounds: FoldBounds = foldBounds()): number {
+function foldFirstByteAllowanceMs(estTokens: number): number {
   const tokens = Number.isFinite(estTokens) && estTokens > 0 ? estTokens : 0
-  return bounds.stallMs + Math.round((tokens / 1000) * bounds.ingestMsPer1kTokens)
+  return FOLD_STALL_MS + Math.round((tokens / 1000) * COLD_INGEST_MS_PER_1K_TOKENS)
 }
 
 type FoldCut = 'silence'
@@ -50,8 +33,8 @@ export type FoldBound = {
 }
 
 export function armFoldBound(parent: AbortSignal, road: WireFoldRow['road'], estTokens: number, model: string, cold: boolean): FoldBound {
-  const stallMs = foldStallAfterFirstEventMs(model)
-  const transportFirstByteMs = foldBoundsOverride === null ? firstByteBudgetMs({ cold, promptTokens: estTokens, idleMs: stallMs }) : 0
+  const stallMs = foldStallMsFor(model)
+  const transportFirstByteMs = firstByteBudgetMs({ cold, promptTokens: estTokens, idleMs: stallMs })
   const firstByteMs = Math.max(stallMs, foldFirstByteAllowanceMs(estTokens), transportFirstByteMs)
   const controller = new AbortController()
   let timedOut = false
