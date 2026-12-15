@@ -1099,7 +1099,6 @@ async function callMCPToolWithUrlElicitationRetry(params: {
   isNonInteractive?: boolean
   handleUrlElicitation?: (elicitation: UrlElicitation) => Promise<'accept' | 'decline' | 'cancel'>
   requestMeta?: Record<string, unknown>
-  callFn?: (attemptClient: ConnectedMCPServer, toolUseId: string | undefined, onProgress: ((event: McpProgressEvent) => void) | undefined) => Promise<MCPToolCallResult>
 }): Promise<MCPToolCallResult> {
   const { client, tool, args, signal, parentMessage, toolDefinition } = params
   const parentContent = parentMessage?.message.content
@@ -1125,9 +1124,7 @@ async function callMCPToolWithUrlElicitationRetry(params: {
     for (;;) {
       const connected = await ensureConnectedClient(client)
       try {
-        return params.callFn
-          ? await params.callFn(connected, toolUseId, progressSink)
-          : await callToolOnce(connected, tool, args, signal, toolUseId, progressSink, toolDefinition, params.requestMeta)
+        return await callToolOnce(connected, tool, args, signal, toolUseId, progressSink, toolDefinition, params.requestMeta)
       } catch (err) {
         if (err instanceof McpSessionExpiredError && !sessionRetried) {
           sessionRetried = true

@@ -139,7 +139,7 @@ export async function installFromSource(label: string, name: string, options: { 
 
 type ApproveOutcome = { ok: true; id: string; record: InstalledRecord } | { ok: false; reason: string }
 
-export function approve(id: string, options: { scope?: SwitchScope; root?: string; switchOn?: boolean } = {}): ApproveOutcome {
+export function approve(id: string, options: { scope?: SwitchScope; root?: string } = {}): ApproveOutcome {
   const scope = options.scope ?? 'everywhere'
   const parsed = parseExtensionId(id)
   if (!parsed) return { ok: false, reason: `not an extension id: ${id}` }
@@ -175,10 +175,8 @@ export function approve(id: string, options: { scope?: SwitchScope; root?: strin
   const wrote = updateInstalled(current => ({ ...current, [id]: next }))
   if (!wrote.ok) return { ok: false, reason: wrote.error }
   logAct(`approved: ${id} ${approval.version} ${hash}`)
-  if (options.switchOn !== false) {
-    const switched = setSwitch(id, true, scope)
-    if (!switched.ok) return { ok: false, reason: switched.reason }
-  }
+  const switched = setSwitch(id, true, scope)
+  if (!switched.ok) return { ok: false, reason: switched.reason }
   return { ok: true, id, record: next }
 }
 

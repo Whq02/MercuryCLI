@@ -53,7 +53,6 @@ function realDirectory(directory: string): void {
 export async function installOptionalAdapter(plan: OptionalAdapterPlan, options: {
   authorize: (plan: OptionalAdapterPlan) => Promise<boolean>
   signal?: AbortSignal
-  fetcher?: typeof fetch
 }): Promise<string | null> {
   const current = optionalAdapterPlan(plan.key, plan.home, plan.platform)
   if (!current || JSON.stringify(current) !== JSON.stringify(plan)) throw new Error('Installed release does not match the requested version')
