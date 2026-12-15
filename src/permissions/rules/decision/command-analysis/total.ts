@@ -218,8 +218,6 @@ async function readInto(reading: Reading, text: string, frame: Frame, depth: num
   }
 }
 
-let failing = false
-
 async function followed(first: Reading, text: string, dialect: ShellDialect): Promise<Reading> {
   const again = new Reading(first.world)
   again.roots = first.roots
@@ -236,7 +234,6 @@ async function followed(first: Reading, text: string, dialect: ShellDialect): Pr
 export async function readShellCommands(text: string, dialect: ShellDialect, world: ReadWorld): Promise<ShellRead> {
   let reading = new Reading(world)
   try {
-    if (failing) throw new Error('the reading was made to fail')
     await readInto(reading, text, { background: false, stages: [], body: undefined, line: 1, dialect, around: undefined }, 0)
     if (reading.moved) reading = await followed(reading, text, dialect)
   } catch {
@@ -283,7 +280,6 @@ export function readShellCommandsFromText(text: string, dialect: ShellDialect, w
   let reading = new Reading(world)
   reading.markUnread(why, text)
   try {
-    if (failing) throw new Error('the reading was made to fail')
     readIntoFromText(reading, text, { background: false, stages: [], body: undefined, line: 1, dialect, around: undefined }, 0)
     if (reading.moved) reading = followedFromText(reading, text, dialect)
   } catch {
