@@ -1,4 +1,4 @@
-import type { AccountSlotReads, AccountSlot } from './shapes.js'
+import type { AccountSlot } from './shapes.js'
 import { huggingfaceSignInExpired, huggingfaceSignInRow, huggingfaceStoredTokenIdentity, huggingfaceOauthIdentity } from '../huggingface/huggingfaceAccounts.js'
 import { readStoredHuggingfaceApiKey } from '../../sign-in/account-ledger/providerSecrets.js'
 import { label } from './keyLane.js'
@@ -6,16 +6,14 @@ import { credentialFingerprint, maskedKeyTail } from '../../sign-in/account-ledg
 import { signInWords } from '../../wallet/identityWords.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
-export function huggingfaceSlots(reads: AccountSlotReads): AccountSlot[] {
-  const envKey =
-    reads.huggingfaceEnvKey ? reads.huggingfaceEnvKey() : hostEnv().HF_TOKEN?.trim() || undefined
-  const oauth = (reads.huggingfaceOauth ?? huggingfaceSignInRow)()
+export function huggingfaceSlots(): AccountSlot[] {
+  const envKey = hostEnv().HF_TOKEN?.trim() || undefined
+  const oauth = huggingfaceSignInRow()
   const expired = oauth !== undefined && huggingfaceSignInExpired(oauth)
-  const storedKey = (reads.huggingfaceStoredKey ?? readStoredHuggingfaceApiKey)()
-  const identityOf = reads.huggingfaceStoredKeyIdentity ?? huggingfaceStoredTokenIdentity
+  const storedKey = readStoredHuggingfaceApiKey()
   const slots: AccountSlot[] = []
   if (envKey) {
-    const identity = identityOf(envKey)
+    const identity = huggingfaceStoredTokenIdentity(envKey)
     slots.push({
       family: 'huggingface',
       id: 'huggingface:env-key',
@@ -31,7 +29,7 @@ export function huggingfaceSlots(reads: AccountSlotReads): AccountSlot[] {
     })
   }
   if (oauth) {
-    const identity = (reads.huggingfaceOauthIdentity ?? huggingfaceOauthIdentity)()
+    const identity = huggingfaceOauthIdentity()
     slots.push({
       family: 'huggingface',
       id: 'huggingface:oauth',
@@ -51,7 +49,7 @@ export function huggingfaceSlots(reads: AccountSlotReads): AccountSlot[] {
     })
   }
   if (storedKey) {
-    const identity = identityOf(storedKey)
+    const identity = huggingfaceStoredTokenIdentity(storedKey)
     slots.push({
       family: 'huggingface',
       id: 'huggingface:stored-key',

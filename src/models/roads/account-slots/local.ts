@@ -1,15 +1,14 @@
-import type { AccountSlotReads, AccountSlot } from './shapes.js'
+import type { AccountSlot } from './shapes.js'
 import { credentialFingerprint } from '../../sign-in/account-ledger/credentialIdentity.js'
 import { resolveLocalAccount } from '../local/localAccounts.js'
 import { flagEnv } from '../../../platform/substrate/flagRegistry.js'
 import { readStoredLocalApiKey } from '../../sign-in/account-ledger/providerSecrets.js'
 import { keyLaneSlots } from './keyLane.js'
 
-export function localSlots(reads: AccountSlotReads): AccountSlot[] {
-  const account = (reads.localAccount ?? resolveLocalAccount)()
-  const envKey =
-    reads.localEnvKey ? reads.localEnvKey() : flagEnv('MERCURY_LOCAL_API_KEY')?.trim() || undefined
-  const storedKey = (reads.localStoredKey ?? readStoredLocalApiKey)()
+export function localSlots(): AccountSlot[] {
+  const account = resolveLocalAccount()
+  const envKey = flagEnv('MERCURY_LOCAL_API_KEY')?.trim() || undefined
+  const storedKey = readStoredLocalApiKey()
   const slots: AccountSlot[] = []
   if (account) {
     slots.push({

@@ -1,4 +1,4 @@
-import type { AccountSlot, AccountSlotReads } from './shapes.js'
+import type { AccountSlot } from './shapes.js'
 import { DEVIN_ENV_KEY, DEVIN_SIGN_IN_EXPIRED_WORDS, readDevinSignIn } from '../devin/devinAccounts.js'
 import { getCachedDevinCatalogue } from '../devin/devinCatalogue.js'
 import { readStoredDevinApiKey } from '../../sign-in/account-ledger/providerSecrets.js'
@@ -6,10 +6,10 @@ import { readSignInRefusal, signInRefusalWords } from '../signInRefusal.js'
 import { keyLaneSlots, label } from './keyLane.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
-export function devinSlots(reads: AccountSlotReads = {}): AccountSlot[] {
-  const envKey = reads.devinEnvKey ? reads.devinEnvKey() : hostEnv()[DEVIN_ENV_KEY]?.trim() || undefined
-  const signIn = (reads.devinSignIn ?? readDevinSignIn)()
-  const storedKey = (reads.devinStoredKey ?? readStoredDevinApiKey)()
+export function devinSlots(): AccountSlot[] {
+  const envKey = hostEnv()[DEVIN_ENV_KEY]?.trim() || undefined
+  const signIn = readDevinSignIn()
+  const storedKey = readStoredDevinApiKey()
   const usable = signIn !== undefined && signIn.expiredMessage === undefined
   const refusal = readSignInRefusal('devin')
   const keys = keyLaneSlots({ family: 'devin', envVar: DEVIN_ENV_KEY, envKey, storedKey, storedRemoval: { route: 'devin-stored-key' } })

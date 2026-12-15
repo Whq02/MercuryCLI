@@ -1,13 +1,13 @@
-import type { AccountSlotReads, AccountSlot } from './shapes.js'
+import type { AccountSlot } from './shapes.js'
 import { readStoredZaiApiKey, readStoredZaiKeyPlan } from '../../sign-in/account-ledger/providerSecrets.js'
 import { label } from './keyLane.js'
 import { credentialFingerprint, maskedKeyTail } from '../../sign-in/account-ledger/credentialIdentity.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
-export function zaiSlots(reads: AccountSlotReads): AccountSlot[] {
-  const envKey = reads.zaiEnvKey ? reads.zaiEnvKey() : hostEnv().ZAI_API_KEY?.trim() || undefined
-  const storedKey = (reads.zaiStoredKey ?? readStoredZaiApiKey)()
-  const storedPlan = (reads.zaiStoredKeyPlan ?? readStoredZaiKeyPlan)()
+export function zaiSlots(): AccountSlot[] {
+  const envKey = hostEnv().ZAI_API_KEY?.trim() || undefined
+  const storedKey = readStoredZaiApiKey()
+  const storedPlan = readStoredZaiKeyPlan()
   const slots: AccountSlot[] = []
   if (envKey) {
     slots.push({

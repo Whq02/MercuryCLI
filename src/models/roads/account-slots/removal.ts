@@ -8,7 +8,7 @@ import { noteCredentialChange, recordSignOut, recordSignOutAndAnnounce } from '.
 import { PROVIDER_CREDENTIAL_ENV_VARS, endpointSignOutName } from '../../sign-in/credentials/credentialEnvSpellings.js'
 import { resetUserCache } from '../../../platform/environment/user.js'
 import { revokeOAuthToken } from '../../sign-in/oauth/client.js'
-import type { AccountSlot, SlotRemovalOwners, AccountSlotKind } from './shapes.js'
+import type { AccountSlot, AccountSlotKind } from './shapes.js'
 import { disconnectOpenaiSubscription, openaiAuthPathForDisplay, resolveOpenaiApiKey } from '../openai/openaiAccounts.js'
 import { writeStoredOpenaiApiKey, writeStoredZaiApiKey, writeStoredOpenrouterApiKey, writeStoredGeminiApiKey, writeStoredMoonshotApiKey, writeStoredMetaApiKey, writeStoredZenApiKey, writeStoredMinimaxApiKey, writeStoredTogetherApiKey, writeStoredCohereApiKey, writeStoredGroqApiKey, writeStoredMeliousApiKey, writeStoredOrcarouterApiKey, writeStoredCerebrasApiKey, writeStoredDevinApiKey, writeStoredBedrockApiKey, writeStoredFireworksApiKey, writeStoredQwenApiKey, writeStoredDeepseekApiKey, writeStoredXaiApiKey, writeStoredXaiManagementApiKey, writeStoredNousApiKey, writeStoredCompatApiKey, writeStoredHuggingfaceApiKey, writeStoredLocalApiKey, writeStoredMistralApiKey, writeStoredMistralAdminApiKey, clearEveryStoredCompatKey, credentialFileUnwritten, probeCredentialJson, refuseUnreadSecretsStore, takeCredentialKeptAside } from '../../sign-in/account-ledger/providerSecrets.js'
 import { disconnectOpenrouterOauthKey, openrouterAuthPathForDisplay } from '../openrouter/openrouterAccounts.js'
@@ -24,10 +24,6 @@ import { signInOf, signInStoreIds, signIns } from '../../sign-in/slot/list.js'
 import { forgetSignIn } from '../../sign-in/slot/store.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 
-interface AnthropicSlotSignOutIo {
-  revoke?: (refreshToken: string) => Promise<void>
-}
-
 export function credentialStoreLeftWords(where: 'keychain' | 'file'): string {
   return where === 'keychain'
     ? 'The keychain entry of Mercury could not be removed; the sign-ins it holds are still stored here. Unlock the keychain, then try again.'
@@ -40,10 +36,7 @@ function refuseUnreadClaudeStore(): void {
   if (unread !== null) throw Object.assign(new Error(unread.warning), { code: unread.code })
 }
 
-function signOutAnthropicSlot(
-  dir: string,
-  io: AnthropicSlotSignOutIo = {},
-): { loginLeft: boolean } {
+function signOutAnthropicSlot(dir: string): { loginLeft: boolean } {
   refuseUnreadClaudeStore()
   let refreshToken: string | null = null
   try {
@@ -83,7 +76,7 @@ function signOutAnthropicSlot(
     logError(error)
   }
   if (refreshToken !== null) {
-    void (io.revoke ?? revokeOAuthToken)(refreshToken).catch(logError)
+    void revokeOAuthToken(refreshToken).catch(logError)
   }
   return { loginLeft }
 }
@@ -93,13 +86,10 @@ function signOutRefusalOf(error: unknown): string | null {
   return `Could not sign out: ${error.message}`
 }
 
-export function executeSlotRemoval(
-  slot: AccountSlot,
-  owners: SlotRemovalOwners = {},
-): { note: string; mutated: boolean; refused?: true } {
+export function executeSlotRemoval(slot: AccountSlot): { note: string; mutated: boolean; refused?: true } {
   let outcome: { note: string; mutated: boolean }
   try {
-    outcome = routeSlotRemoval(slot, owners)
+    outcome = routeSlotRemoval(slot)
   } catch (error) {
     const note = signOutRefusalOf(error)
     if (note === null) throw error
@@ -203,10 +193,7 @@ function forgetFamilyObservations(family: string, kind: AccountSlotKind): void {
   }
 }
 
-function routeSlotRemoval(
-  slot: AccountSlot,
-  owners: SlotRemovalOwners,
-): { note: string; mutated: boolean } {
+function routeSlotRemoval(slot: AccountSlot): { note: string; mutated: boolean } {
   const removal = slot.removal
   switch (removal.route) {
     case 'excluded':
@@ -226,13 +213,7 @@ function routeSlotRemoval(
         forgetScopeIdentity(removal.dir)
         return { note: 'not signed in — nothing to sign out (↵ signs in)', mutated: false }
       }
-      let loginLeft = slot.signedIn
-      if (owners.signOutAnthropicOauth) owners.signOutAnthropicOauth()
-      else {
-        loginLeft = signOutAnthropicSlot(removal.dir, {
-          ...(owners.revokeAnthropicToken ? { revoke: owners.revokeAnthropicToken } : {}),
-        }).loginLeft
-      }
+      const { loginLeft } = signOutAnthropicSlot(removal.dir)
       return loginLeft
         ? {
             note: `signing out this Claude login — tokens ${slot.signedIn ? 'revoked and dropped' : 'dropped'}; the home, transcripts, and config stay (/logout stays the global verb)`,
@@ -244,192 +225,192 @@ function routeSlotRemoval(
           }
     }
     case 'anthropic-managed-key':
-      ;(owners.clearManagedAnthropicKey ?? removeApiKeySync)()
+      removeApiKeySync()
       return { note: 'clearing the /logins managed key (config + keychain)', mutated: true }
     case 'openai-subscription': {
-      ;(owners.disconnectOpenaiSubscription ?? disconnectOpenaiSubscription)()
-      const key = (owners.openaiApiKeyAfter ?? resolveOpenaiApiKey)()
+      disconnectOpenaiSubscription()
+      const key = resolveOpenaiApiKey()
       return {
         note: `ChatGPT subscription disconnected — tokens dropped.${key ? ` The OpenAI API key (${key.source}) still resolves as the api-key source.` : ''}`,
         mutated: true,
       }
     }
     case 'openai-stored-key':
-      ;(owners.clearStoredOpenaiKey ?? (() => writeStoredOpenaiApiKey(null)))()
+      writeStoredOpenaiApiKey(null)
       return { note: 'stored OpenAI API key cleared from the auth-scoped store', mutated: true }
     case 'zai-stored-key':
-      ;(owners.clearStoredZaiKey ?? (() => writeStoredZaiApiKey(null)))()
+      writeStoredZaiApiKey(null)
       return { note: 'stored Z.AI API key cleared from the auth-scoped store', mutated: true }
     case 'openrouter-oauth-key':
-      ;(owners.disconnectOpenrouterOauthKey ?? disconnectOpenrouterOauthKey)()
+      disconnectOpenrouterOauthKey()
       return {
         note: 'OAuth-minted OpenRouter key dropped locally — revoke it at openrouter.ai → Settings → Keys to kill it server-side',
         mutated: true,
       }
     case 'openrouter-stored-key':
-      ;(owners.clearStoredOpenrouterKey ?? (() => writeStoredOpenrouterApiKey(null)))()
+      writeStoredOpenrouterApiKey(null)
       return { note: 'stored OpenRouter API key cleared from the auth-scoped store', mutated: true }
     case 'gemini-oauth':
-      ;(owners.disconnectGeminiOauth ?? disconnectGeminiOauth)()
+      disconnectGeminiOauth()
       return {
         note: 'Google OAuth tokens dropped — full revocation lives at myaccount.google.com → Security → Third-party access',
         mutated: true,
       }
     case 'gemini-plan':
-      ;(owners.disconnectGeminiPlan ?? disconnectGeminiPlan)()
+      disconnectGeminiPlan()
       return {
         note: 'Google sign-in dropped — full revocation lives at myaccount.google.com → Security → Third-party access',
         mutated: true,
       }
     case 'gemini-ai-plan':
-      ;(owners.disconnectGeminiAiPlan ?? disconnectGeminiAiPlan)()
+      disconnectGeminiAiPlan()
       return {
         note: `${GEMINI_AI_PLAN_LABEL} signed out on this device — Google keeps the grant until it ends; /logins gemini disconnects it, or ${GEMINI_AI_PLAN_CONNECTIONS_PAGE}`,
         mutated: true,
       }
     case 'gemini-stored-key':
-      ;(owners.clearStoredGeminiKey ?? (() => writeStoredGeminiApiKey(null)))()
+      writeStoredGeminiApiKey(null)
       return { note: 'stored Gemini API key cleared from the auth-scoped store', mutated: true }
     case 'moonshot-stored-key':
-      ;(owners.clearStoredMoonshotKey ?? (() => writeStoredMoonshotApiKey(null)))()
+      writeStoredMoonshotApiKey(null)
       return { note: 'stored Moonshot API key cleared from the auth-scoped store', mutated: true }
     case 'moonshot-oauth':
-      ;(owners.disconnectMoonshotOauth ?? disconnectMoonshotOauth)()
+      disconnectMoonshotOauth()
       return {
         note: 'Kimi sign-in disconnected — tokens dropped (the region choice stays remembered for the next /logins moonshot).',
         mutated: true,
       }
     case 'meta-muse-code':
-      ;(owners.disconnectMetaMuseCode ?? disconnectMetaMuseCode)()
+      disconnectMetaMuseCode()
       return { note: 'Muse Code sign-in dropped — the minted key and account token are cleared locally', mutated: true }
     case 'meta-stored-key':
-      ;(owners.clearStoredMetaKey ?? (() => writeStoredMetaApiKey(null)))()
+      writeStoredMetaApiKey(null)
       return { note: 'stored Meta API key cleared from the auth-scoped store', mutated: true }
     case 'zen-stored-key':
-      ;(owners.clearStoredZenKey ?? (() => writeStoredZenApiKey(null)))()
+      writeStoredZenApiKey(null)
       return { note: 'stored OpenCode Zen API key cleared from the auth-scoped store', mutated: true }
     case 'minimax-stored-key':
-      ;(owners.clearStoredMinimaxKey ?? (() => writeStoredMinimaxApiKey(null)))()
+      writeStoredMinimaxApiKey(null)
       return { note: 'stored MiniMax API key cleared from the auth-scoped store', mutated: true }
     case 'together-stored-key':
-      ;(owners.clearStoredTogetherKey ?? (() => writeStoredTogetherApiKey(null)))()
+      writeStoredTogetherApiKey(null)
       return { note: 'stored Together AI API key cleared from the auth-scoped store', mutated: true }
     case 'cohere-stored-key':
-      ;(owners.clearStoredCohereKey ?? (() => writeStoredCohereApiKey(null)))()
+      writeStoredCohereApiKey(null)
       return { note: 'stored Cohere API key cleared from the auth-scoped store', mutated: true }
     case 'groq-stored-key':
-      ;(owners.clearStoredGroqKey ?? (() => writeStoredGroqApiKey(null)))()
+      writeStoredGroqApiKey(null)
       return { note: 'stored Groq API key cleared from the auth-scoped store', mutated: true }
     case 'melious-stored-key':
-      ;(owners.clearStoredMeliousKey ?? (() => writeStoredMeliousApiKey(null)))()
+      writeStoredMeliousApiKey(null)
       return { note: 'stored Melious AI API key cleared from the auth-scoped store', mutated: true }
     case 'orcarouter-stored-key':
-      ;(owners.clearStoredOrcarouterKey ?? (() => writeStoredOrcarouterApiKey(null)))()
+      writeStoredOrcarouterApiKey(null)
       return { note: 'OrcaRouter API key removed', mutated: true }
     case 'cerebras-stored-key':
-      ;(owners.clearStoredCerebrasKey ?? (() => writeStoredCerebrasApiKey(null)))()
+      writeStoredCerebrasApiKey(null)
       return { note: 'stored Cerebras API key cleared from the auth-scoped store', mutated: true }
     case 'devin-signin':
-      ;(owners.disconnectDevinSignIn ?? disconnectDevinSignIn)()
+      disconnectDevinSignIn()
       return { note: 'Devin sign-in dropped from this profile', mutated: true }
     case 'devin-stored-key':
-      ;(owners.clearStoredDevinKey ?? (() => writeStoredDevinApiKey(null)))()
+      writeStoredDevinApiKey(null)
       return { note: 'stored Devin API key cleared from the auth-scoped store', mutated: true }
     case 'bedrock-stored-key':
-      ;(owners.clearStoredBedrockKey ?? (() => writeStoredBedrockApiKey(null)))()
+      writeStoredBedrockApiKey(null)
       return { note: 'stored Amazon Bedrock API key cleared from the auth-scoped store', mutated: true }
     case 'fireworks-stored-key':
-      ;(owners.clearStoredFireworksKey ?? (() => writeStoredFireworksApiKey(null)))()
+      writeStoredFireworksApiKey(null)
       return { note: 'stored Fireworks API key cleared from the auth-scoped store', mutated: true }
     case 'qwen-stored-key':
-      ;(owners.clearStoredQwenKey ?? (() => writeStoredQwenApiKey(null)))()
+      writeStoredQwenApiKey(null)
       return { note: 'stored QwenCloud or Model Studio API key and its endpoint cleared from the auth-scoped store', mutated: true }
     case 'deepseek-stored-key':
-      ;(owners.clearStoredDeepseekKey ?? (() => writeStoredDeepseekApiKey(null)))()
+      writeStoredDeepseekApiKey(null)
       return { note: 'stored DeepSeek API key cleared from the auth-scoped store', mutated: true }
     case 'xai-oauth':
-      ;(owners.clearXaiSubscription ?? clearStoredXaiSubscription)()
+      clearStoredXaiSubscription()
       return { note: 'Grok sign-in forgotten locally; revoke the shared grant in your xAI account to end it server-side', mutated: true }
     case 'xai-stored-key':
-      ;(owners.clearStoredXaiKey ?? (() => writeStoredXaiApiKey(null)))()
+      writeStoredXaiApiKey(null)
       return { note: 'stored xAI API key cleared from the auth-scoped store', mutated: true }
     case 'xai-management-key':
-      ;(owners.clearStoredXaiManagementKey ?? (() => writeStoredXaiManagementApiKey(null)))()
+      writeStoredXaiManagementApiKey(null)
       return { note: 'stored xAI management key cleared; the inference key stays', mutated: true }
     case 'nous-stored-key':
-      ;(owners.clearStoredNousKey ?? (() => writeStoredNousApiKey(null)))()
+      writeStoredNousApiKey(null)
       return { note: 'stored Nous Portal API key cleared from the auth-scoped store', mutated: true }
     case 'nous-signin':
-      ;(owners.clearNousSignin ?? clearStoredNousSignin)()
+      clearStoredNousSignin()
       return { note: 'Nous Portal sign-in forgotten locally; the Portal account page ends it server-side', mutated: true }
     case 'compat-stored-key':
-      ;(owners.clearStoredCompatKey ?? (() => writeStoredCompatApiKey(null, removal.endpoint)))()
+      writeStoredCompatApiKey(null, removal.endpoint)
       return { note: 'stored endpoint API key cleared from the auth-scoped store', mutated: true }
     case 'sign-in':
-      ;(owners.forgetSignIn ?? forgetSignIn)(removal.id)
+      forgetSignIn(removal.id)
       return { note: `${signInOf(removal.id)?.label ?? removal.id} sign-in forgotten locally; its provider's account page ends it there`, mutated: true }
     case 'huggingface-oauth':
-      ;(owners.disconnectHuggingfaceOauth ?? disconnectHuggingfaceOauth)()
+      disconnectHuggingfaceOauth()
       return {
         note: 'Hugging Face OAuth tokens dropped — revoke the grant at huggingface.co → Settings → Connected applications to kill it server-side',
         mutated: true,
       }
     case 'huggingface-stored-key':
-      ;(owners.clearStoredHuggingfaceKey ?? (() => writeStoredHuggingfaceApiKey(null)))()
+      writeStoredHuggingfaceApiKey(null)
       return { note: 'stored Hugging Face token cleared from the auth-scoped store', mutated: true }
     case 'local-stored-key':
-      ;(owners.clearStoredLocalKey ?? (() => writeStoredLocalApiKey(null)))()
+      writeStoredLocalApiKey(null)
       return { note: 'stored local-server key cleared from the auth-scoped store', mutated: true }
     case 'mistral-stored-key':
-      ;(owners.clearStoredMistralKey ?? (() => writeStoredMistralApiKey(null)))()
+      writeStoredMistralApiKey(null)
       return { note: 'stored Mistral API key cleared from the auth-scoped store', mutated: true }
     case 'mistral-admin-key':
-      ;(owners.clearStoredMistralAdminKey ?? (() => writeStoredMistralAdminApiKey(null)))()
+      writeStoredMistralAdminApiKey(null)
       return { note: 'stored Mistral Admin API key cleared; the inference key stays', mutated: true }
   }
 }
 
-export function signOutEveryEngineCredential(owners: SlotRemovalOwners = {}): string[] {
+export function signOutEveryEngineCredential(): string[] {
   const steps: Array<[AccountSlot['removal']['route'], () => void]> = [
-    ['openai-subscription', owners.disconnectOpenaiSubscription ?? disconnectOpenaiSubscription],
-    ['openai-stored-key', owners.clearStoredOpenaiKey ?? (() => writeStoredOpenaiApiKey(null))],
-    ['zai-stored-key', owners.clearStoredZaiKey ?? (() => writeStoredZaiApiKey(null))],
-    ['openrouter-oauth-key', owners.disconnectOpenrouterOauthKey ?? disconnectOpenrouterOauthKey],
-    ['openrouter-stored-key', owners.clearStoredOpenrouterKey ?? (() => writeStoredOpenrouterApiKey(null))],
-    ['gemini-oauth', owners.disconnectGeminiOauth ?? disconnectGeminiOauth],
-    ['gemini-plan', owners.disconnectGeminiPlan ?? disconnectGeminiPlan],
-    ['gemini-ai-plan', owners.disconnectGeminiAiPlan ?? disconnectGeminiAiPlan],
-    ['gemini-stored-key', owners.clearStoredGeminiKey ?? (() => writeStoredGeminiApiKey(null))],
-    ['moonshot-oauth', owners.disconnectMoonshotOauth ?? disconnectMoonshotOauth],
-    ['moonshot-stored-key', owners.clearStoredMoonshotKey ?? (() => writeStoredMoonshotApiKey(null))],
-    ['deepseek-stored-key', owners.clearStoredDeepseekKey ?? (() => writeStoredDeepseekApiKey(null))],
-    ['xai-oauth', owners.clearXaiSubscription ?? clearStoredXaiSubscription],
-    ['xai-stored-key', owners.clearStoredXaiKey ?? (() => writeStoredXaiApiKey(null))],
-    ['xai-management-key', owners.clearStoredXaiManagementKey ?? (() => writeStoredXaiManagementApiKey(null))],
-    ['meta-muse-code', owners.disconnectMetaMuseCode ?? disconnectMetaMuseCode],
-    ['meta-stored-key', owners.clearStoredMetaKey ?? (() => writeStoredMetaApiKey(null))],
-    ['zen-stored-key', owners.clearStoredZenKey ?? (() => writeStoredZenApiKey(null))],
-    ['minimax-stored-key', owners.clearStoredMinimaxKey ?? (() => writeStoredMinimaxApiKey(null))],
-    ['together-stored-key', owners.clearStoredTogetherKey ?? (() => writeStoredTogetherApiKey(null))],
-    ['cohere-stored-key', owners.clearStoredCohereKey ?? (() => writeStoredCohereApiKey(null))],
-    ['groq-stored-key', owners.clearStoredGroqKey ?? (() => writeStoredGroqApiKey(null))],
-    ['melious-stored-key', owners.clearStoredMeliousKey ?? (() => writeStoredMeliousApiKey(null))],
-    ['orcarouter-stored-key', owners.clearStoredOrcarouterKey ?? (() => writeStoredOrcarouterApiKey(null))],
-    ['cerebras-stored-key', owners.clearStoredCerebrasKey ?? (() => writeStoredCerebrasApiKey(null))],
-    ['fireworks-stored-key', owners.clearStoredFireworksKey ?? (() => writeStoredFireworksApiKey(null))],
-    ['qwen-stored-key', owners.clearStoredQwenKey ?? (() => writeStoredQwenApiKey(null))],
-    ['devin-signin', owners.disconnectDevinSignIn ?? disconnectDevinSignIn],
-    ['devin-stored-key', owners.clearStoredDevinKey ?? (() => writeStoredDevinApiKey(null))],
-    ['bedrock-stored-key', owners.clearStoredBedrockKey ?? (() => writeStoredBedrockApiKey(null))],
-    ['compat-stored-key', owners.clearStoredCompatKey ?? clearEveryStoredCompatKey],
-    ['sign-in', () => signInStoreIds().forEach(owners.forgetSignIn ?? forgetSignIn)],
-    ['huggingface-oauth', owners.disconnectHuggingfaceOauth ?? disconnectHuggingfaceOauth],
-    ['huggingface-stored-key', owners.clearStoredHuggingfaceKey ?? (() => writeStoredHuggingfaceApiKey(null))],
-    ['local-stored-key', owners.clearStoredLocalKey ?? (() => writeStoredLocalApiKey(null))],
-    ['mistral-stored-key', owners.clearStoredMistralKey ?? (() => writeStoredMistralApiKey(null))],
-    ['mistral-admin-key', owners.clearStoredMistralAdminKey ?? (() => writeStoredMistralAdminApiKey(null))],
-    ['nous-stored-key', owners.clearStoredNousKey ?? (() => writeStoredNousApiKey(null))],
-    ['nous-signin', owners.clearNousSignin ?? clearStoredNousSignin],
+    ['openai-subscription', disconnectOpenaiSubscription],
+    ['openai-stored-key', () => writeStoredOpenaiApiKey(null)],
+    ['zai-stored-key', () => writeStoredZaiApiKey(null)],
+    ['openrouter-oauth-key', disconnectOpenrouterOauthKey],
+    ['openrouter-stored-key', () => writeStoredOpenrouterApiKey(null)],
+    ['gemini-oauth', disconnectGeminiOauth],
+    ['gemini-plan', disconnectGeminiPlan],
+    ['gemini-ai-plan', disconnectGeminiAiPlan],
+    ['gemini-stored-key', () => writeStoredGeminiApiKey(null)],
+    ['moonshot-oauth', disconnectMoonshotOauth],
+    ['moonshot-stored-key', () => writeStoredMoonshotApiKey(null)],
+    ['deepseek-stored-key', () => writeStoredDeepseekApiKey(null)],
+    ['xai-oauth', clearStoredXaiSubscription],
+    ['xai-stored-key', () => writeStoredXaiApiKey(null)],
+    ['xai-management-key', () => writeStoredXaiManagementApiKey(null)],
+    ['meta-muse-code', disconnectMetaMuseCode],
+    ['meta-stored-key', () => writeStoredMetaApiKey(null)],
+    ['zen-stored-key', () => writeStoredZenApiKey(null)],
+    ['minimax-stored-key', () => writeStoredMinimaxApiKey(null)],
+    ['together-stored-key', () => writeStoredTogetherApiKey(null)],
+    ['cohere-stored-key', () => writeStoredCohereApiKey(null)],
+    ['groq-stored-key', () => writeStoredGroqApiKey(null)],
+    ['melious-stored-key', () => writeStoredMeliousApiKey(null)],
+    ['orcarouter-stored-key', () => writeStoredOrcarouterApiKey(null)],
+    ['cerebras-stored-key', () => writeStoredCerebrasApiKey(null)],
+    ['fireworks-stored-key', () => writeStoredFireworksApiKey(null)],
+    ['qwen-stored-key', () => writeStoredQwenApiKey(null)],
+    ['devin-signin', disconnectDevinSignIn],
+    ['devin-stored-key', () => writeStoredDevinApiKey(null)],
+    ['bedrock-stored-key', () => writeStoredBedrockApiKey(null)],
+    ['compat-stored-key', clearEveryStoredCompatKey],
+    ['sign-in', () => signInStoreIds().forEach(forgetSignIn)],
+    ['huggingface-oauth', disconnectHuggingfaceOauth],
+    ['huggingface-stored-key', () => writeStoredHuggingfaceApiKey(null)],
+    ['local-stored-key', () => writeStoredLocalApiKey(null)],
+    ['mistral-stored-key', () => writeStoredMistralApiKey(null)],
+    ['mistral-admin-key', () => writeStoredMistralAdminApiKey(null)],
+    ['nous-stored-key', () => writeStoredNousApiKey(null)],
+    ['nous-signin', clearStoredNousSignin],
   ]
   const refused: string[] = []
   for (const [, step] of steps) {

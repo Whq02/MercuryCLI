@@ -1,4 +1,4 @@
-import type { SlotRemoval, AccountSlot, AccountSlotReads } from './shapes.js'
+import type { SlotRemoval, AccountSlot } from './shapes.js'
 import { credentialFingerprint, maskedKeyTail } from '../../sign-in/account-ledger/credentialIdentity.js'
 import { readStoredMistralApiKey, readStoredMistralAdminApiKey, readStoredNousApiKey, readStoredZenApiKey, readStoredMinimaxApiKey, readStoredTogetherApiKey, readStoredCohereApiKey, readStoredGroqApiKey, readStoredMeliousApiKey, readStoredOrcarouterApiKey, readStoredCerebrasApiKey, readStoredFireworksApiKey, readStoredBedrockApiKey, readStoredQwenApiKey, readStoredDeepseekApiKey } from '../../sign-in/account-ledger/providerSecrets.js'
 import { nousStoredTokens, readPreferredNousSource, nousSigninRefusal, NOUS_SIGNIN_EXPIRED_LINE } from '../nous/nousOauth.js'
@@ -49,12 +49,12 @@ export function keyLaneSlots(args: {
   return slots
 }
 
-export function mistralSlots(reads: AccountSlotReads): AccountSlot[] {
-  const envKey = reads.mistralEnvKey ? reads.mistralEnvKey() : hostEnv().MISTRAL_API_KEY?.trim() || undefined
-  const storedKey = (reads.mistralStoredKey ?? readStoredMistralApiKey)()
+export function mistralSlots(): AccountSlot[] {
+  const envKey = hostEnv().MISTRAL_API_KEY?.trim() || undefined
+  const storedKey = readStoredMistralApiKey()
   const slots = keyLaneSlots({ family: 'mistral', envVar: 'MISTRAL_API_KEY', envKey, storedKey, storedRemoval: { route: 'mistral-stored-key' } })
-  const adminEnv = reads.mistralAdminEnvKey ? reads.mistralAdminEnvKey() : hostEnv().MISTRAL_ADMIN_API_KEY?.trim() || undefined
-  const adminStored = (reads.mistralAdminStoredKey ?? readStoredMistralAdminApiKey)()
+  const adminEnv = hostEnv().MISTRAL_ADMIN_API_KEY?.trim() || undefined
+  const adminStored = readStoredMistralAdminApiKey()
   for (const [source, key] of [['env', adminEnv], ['stored', adminStored]] as const) {
     if (!key) continue
     slots.push({
@@ -69,11 +69,11 @@ export function mistralSlots(reads: AccountSlotReads): AccountSlot[] {
   return slots
 }
 
-export function nousSlots(reads: AccountSlotReads): AccountSlot[] {
-  const envKey = reads.nousEnvKey ? reads.nousEnvKey() : hostEnv().NOUS_API_KEY?.trim() || undefined
-  const storedKey = (reads.nousStoredKey ?? readStoredNousApiKey)()
+export function nousSlots(): AccountSlot[] {
+  const envKey = hostEnv().NOUS_API_KEY?.trim() || undefined
+  const storedKey = readStoredNousApiKey()
   const slots = keyLaneSlots({ family: 'nous', envVar: 'NOUS_API_KEY', envKey, storedKey, storedRemoval: { route: 'nous-stored-key' } })
-  const signin = (reads.nousSignin ?? nousStoredTokens)()
+  const signin = nousStoredTokens()
   if (signin) {
     const active = !envKey && (readPreferredNousSource() !== 'api-key' || !storedKey)
     const expired = !signin.refreshToken || nousSigninRefusal() !== undefined
@@ -85,69 +85,69 @@ export function nousSlots(reads: AccountSlotReads): AccountSlot[] {
   return slots
 }
 
-export function zenSlots(reads: AccountSlotReads): AccountSlot[] {
-  const envKey = reads.zenEnvKey ? reads.zenEnvKey() : hostEnv().OPENCODE_API_KEY?.trim() || undefined
-  const storedKey = (reads.zenStoredKey ?? readStoredZenApiKey)()
+export function zenSlots(): AccountSlot[] {
+  const envKey = hostEnv().OPENCODE_API_KEY?.trim() || undefined
+  const storedKey = readStoredZenApiKey()
   return keyLaneSlots({ family: 'zen', envVar: 'OPENCODE_API_KEY', envKey, storedKey, storedRemoval: { route: 'zen-stored-key' } })
 }
 
-export function minimaxSlots(reads: AccountSlotReads): AccountSlot[] {
-  const envKey = reads.minimaxEnvKey ? reads.minimaxEnvKey() : hostEnv().MINIMAX_API_KEY?.trim() || undefined
-  const storedKey = (reads.minimaxStoredKey ?? readStoredMinimaxApiKey)()
+export function minimaxSlots(): AccountSlot[] {
+  const envKey = hostEnv().MINIMAX_API_KEY?.trim() || undefined
+  const storedKey = readStoredMinimaxApiKey()
   return keyLaneSlots({ family: 'minimax', envVar: 'MINIMAX_API_KEY', envKey, storedKey, storedRemoval: { route: 'minimax-stored-key' } })
 }
 
-export function togetherSlots(reads: AccountSlotReads): AccountSlot[] {
-  const envKey = reads.togetherEnvKey ? reads.togetherEnvKey() : hostEnv().TOGETHER_API_KEY?.trim() || hostEnv().TOGETHER_AI_API_KEY?.trim() || undefined
-  const storedKey = (reads.togetherStoredKey ?? readStoredTogetherApiKey)()
+export function togetherSlots(): AccountSlot[] {
+  const envKey = hostEnv().TOGETHER_API_KEY?.trim() || hostEnv().TOGETHER_AI_API_KEY?.trim() || undefined
+  const storedKey = readStoredTogetherApiKey()
   return keyLaneSlots({ family: 'together', envVar: hostEnv().TOGETHER_API_KEY?.trim() ? 'TOGETHER_API_KEY' : hostEnv().TOGETHER_AI_API_KEY?.trim() ? 'TOGETHER_AI_API_KEY' : 'TOGETHER_API_KEY', envKey, storedKey, storedRemoval: { route: 'together-stored-key' } })
 }
 
-export function cohereSlots(reads: AccountSlotReads): AccountSlot[] {
-  const envKey = reads.cohereEnvKey ? reads.cohereEnvKey() : hostEnv().COHERE_API_KEY?.trim() || hostEnv().CO_API_KEY?.trim() || undefined
-  const storedKey = (reads.cohereStoredKey ?? readStoredCohereApiKey)()
+export function cohereSlots(): AccountSlot[] {
+  const envKey = hostEnv().COHERE_API_KEY?.trim() || hostEnv().CO_API_KEY?.trim() || undefined
+  const storedKey = readStoredCohereApiKey()
   return keyLaneSlots({ family: 'cohere', envVar: hostEnv().COHERE_API_KEY?.trim() ? 'COHERE_API_KEY' : hostEnv().CO_API_KEY?.trim() ? 'CO_API_KEY' : 'COHERE_API_KEY', envKey, storedKey, storedRemoval: { route: 'cohere-stored-key' } })
 }
 
-export function groqSlots(reads: AccountSlotReads): AccountSlot[] {
-  const envKey = reads.groqEnvKey ? reads.groqEnvKey() : hostEnv().GROQ_API_KEY?.trim() || undefined
-  const storedKey = (reads.groqStoredKey ?? readStoredGroqApiKey)()
+export function groqSlots(): AccountSlot[] {
+  const envKey = hostEnv().GROQ_API_KEY?.trim() || undefined
+  const storedKey = readStoredGroqApiKey()
   return keyLaneSlots({ family: 'groq', envVar: 'GROQ_API_KEY', envKey, storedKey, storedRemoval: { route: 'groq-stored-key' } })
 }
 
-export function meliousSlots(reads: AccountSlotReads): AccountSlot[] {
-  const envKey = reads.meliousEnvKey ? reads.meliousEnvKey() : hostEnv().MELIOUS_API_KEY?.trim() || undefined
-  const storedKey = (reads.meliousStoredKey ?? readStoredMeliousApiKey)()
+export function meliousSlots(): AccountSlot[] {
+  const envKey = hostEnv().MELIOUS_API_KEY?.trim() || undefined
+  const storedKey = readStoredMeliousApiKey()
   return keyLaneSlots({ family: 'melious', envVar: 'MELIOUS_API_KEY', envKey, storedKey, storedRemoval: { route: 'melious-stored-key' } })
 }
 
-export function orcarouterSlots(reads: AccountSlotReads): AccountSlot[] {
-  const envKey = reads.orcarouterEnvKey ? reads.orcarouterEnvKey() : hostEnv().ORCAROUTER_API_KEY?.trim() || undefined
-  const storedKey = (reads.orcarouterStoredKey ?? readStoredOrcarouterApiKey)()
+export function orcarouterSlots(): AccountSlot[] {
+  const envKey = hostEnv().ORCAROUTER_API_KEY?.trim() || undefined
+  const storedKey = readStoredOrcarouterApiKey()
   return keyLaneSlots({ family: 'orcarouter', envVar: 'ORCAROUTER_API_KEY', envKey, storedKey, storedRemoval: { route: 'orcarouter-stored-key' } })
 }
 
-export function cerebrasSlots(reads: AccountSlotReads): AccountSlot[] {
-  const envKey = reads.cerebrasEnvKey ? reads.cerebrasEnvKey() : hostEnv().CEREBRAS_API_KEY?.trim() || undefined
-  const storedKey = (reads.cerebrasStoredKey ?? readStoredCerebrasApiKey)()
+export function cerebrasSlots(): AccountSlot[] {
+  const envKey = hostEnv().CEREBRAS_API_KEY?.trim() || undefined
+  const storedKey = readStoredCerebrasApiKey()
   return keyLaneSlots({ family: 'cerebras', envVar: 'CEREBRAS_API_KEY', envKey, storedKey, storedRemoval: { route: 'cerebras-stored-key' } })
 }
 
-export function fireworksSlots(reads: AccountSlotReads): AccountSlot[] {
-  const envKey = reads.fireworksEnvKey ? reads.fireworksEnvKey() : hostEnv().FIREWORKS_API_KEY?.trim() || undefined
-  const storedKey = (reads.fireworksStoredKey ?? readStoredFireworksApiKey)()
+export function fireworksSlots(): AccountSlot[] {
+  const envKey = hostEnv().FIREWORKS_API_KEY?.trim() || undefined
+  const storedKey = readStoredFireworksApiKey()
   return keyLaneSlots({ family: 'fireworks', envVar: 'FIREWORKS_API_KEY', envKey, storedKey, storedRemoval: { route: 'fireworks-stored-key' } })
 }
 
-export function bedrockSlots(reads: AccountSlotReads): AccountSlot[] {
-  const envKey = reads.bedrockEnvKey ? reads.bedrockEnvKey() : hostEnv().AWS_BEARER_TOKEN_BEDROCK?.trim() || undefined
-  const storedKey = (reads.bedrockStoredKey ?? readStoredBedrockApiKey)()
+export function bedrockSlots(): AccountSlot[] {
+  const envKey = hostEnv().AWS_BEARER_TOKEN_BEDROCK?.trim() || undefined
+  const storedKey = readStoredBedrockApiKey()
   return keyLaneSlots({ family: 'bedrock', envVar: 'AWS_BEARER_TOKEN_BEDROCK', envKey, storedKey, storedRemoval: { route: 'bedrock-stored-key' } })
 }
 
-export function qwenSlots(reads: AccountSlotReads): AccountSlot[] {
-  const envKey = reads.qwenEnvKey ? reads.qwenEnvKey() : hostEnv().DASHSCOPE_API_KEY?.trim() || undefined
-  const storedKey = (reads.qwenStoredKey ?? readStoredQwenApiKey)()
+export function qwenSlots(): AccountSlot[] {
+  const envKey = hostEnv().DASHSCOPE_API_KEY?.trim() || undefined
+  const storedKey = readStoredQwenApiKey()
   const slots = keyLaneSlots({ family: 'qwen', envVar: 'DASHSCOPE_API_KEY', envKey, storedKey, storedRemoval: { route: 'qwen-stored-key' } })
   const plan = qwenBoundPlanLabel()
   if (plan !== undefined) {
@@ -159,10 +159,9 @@ export function qwenSlots(reads: AccountSlotReads): AccountSlot[] {
   return slots
 }
 
-export function deepseekSlots(reads: AccountSlotReads): AccountSlot[] {
-  const envKey =
-    reads.deepseekEnvKey ? reads.deepseekEnvKey() : hostEnv().DEEPSEEK_API_KEY?.trim() || undefined
-  const storedKey = (reads.deepseekStoredKey ?? readStoredDeepseekApiKey)()
+export function deepseekSlots(): AccountSlot[] {
+  const envKey = hostEnv().DEEPSEEK_API_KEY?.trim() || undefined
+  const storedKey = readStoredDeepseekApiKey()
   return keyLaneSlots({
     family: 'deepseek',
     envVar: 'DEEPSEEK_API_KEY',

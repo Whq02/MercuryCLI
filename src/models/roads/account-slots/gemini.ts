@@ -1,5 +1,5 @@
 import { label } from './keyLane.js'
-import type { AccountSlotReads, AccountSlot } from './shapes.js'
+import type { AccountSlot } from './shapes.js'
 import { geminiAiPlanFacts, geminiExpiredSignIns, geminiOauthConnected, geminiPlanFacts, resolveGeminiAccount, geminiPlanLabel } from '../gemini/geminiAccounts.js'
 import { GEMINI_AI_PLAN_LABEL } from '../gemini/geminiAiPlan.js'
 import { readStoredGeminiApiKey } from '../../sign-in/account-ledger/providerSecrets.js'
@@ -8,21 +8,17 @@ import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
 const GEMINI_SIGNIN_EXPIRED_NOTE = 'sign-in expired — /logins gemini signs in again'
 
-export function geminiSlots(reads: AccountSlotReads): AccountSlot[] {
-  const oauthConnected = (reads.geminiOauthConnected ?? geminiOauthConnected)()
-  const plan = (reads.geminiPlanFacts ?? geminiPlanFacts)()
-  const expired = (reads.geminiExpiredSignIns ?? geminiExpiredSignIns)()
+export function geminiSlots(): AccountSlot[] {
+  const oauthConnected = geminiOauthConnected()
+  const plan = geminiPlanFacts()
+  const expired = geminiExpiredSignIns()
   const planRow = plan ?? expired.plan
-  const aiPlan = (reads.geminiAiPlanFacts ?? geminiAiPlanFacts)()
+  const aiPlan = geminiAiPlanFacts()
   const aiPlanRow = aiPlan ?? expired.aiPlan
-  const active = (reads.geminiActiveAccount ?? resolveGeminiAccount)()
-  const envGoogle = reads.geminiEnvGoogleKey
-    ? reads.geminiEnvGoogleKey()
-    : hostEnv().GOOGLE_API_KEY?.trim() || undefined
-  const envGemini = reads.geminiEnvGeminiKey
-    ? reads.geminiEnvGeminiKey()
-    : hostEnv().GEMINI_API_KEY?.trim() || undefined
-  const storedKey = (reads.geminiStoredKey ?? readStoredGeminiApiKey)()
+  const active = resolveGeminiAccount()
+  const envGoogle = hostEnv().GOOGLE_API_KEY?.trim() || undefined
+  const envGemini = hostEnv().GEMINI_API_KEY?.trim() || undefined
+  const storedKey = readStoredGeminiApiKey()
   const slots: AccountSlot[] = []
   if (planRow) {
     slots.push({

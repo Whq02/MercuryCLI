@@ -1,4 +1,4 @@
-import type { AccountSlotReads, AccountSlot } from './shapes.js'
+import type { AccountSlot } from './shapes.js'
 import { credentialFingerprint } from '../../sign-in/account-ledger/credentialIdentity.js'
 import { flagEnv } from '../../../platform/substrate/flagRegistry.js'
 import { keyLaneSlots } from './keyLane.js'
@@ -35,23 +35,20 @@ function signInSlots(signIn: SignIn): AccountSlot[] {
   return slots
 }
 
-export function compatSlots(reads: AccountSlotReads): AccountSlot[] {
-  const feeding = reads.compatEnvKey || reads.compatStoredKey ? [] : signIns().filter(signIn => signIn.feeds !== undefined).flatMap(signInSlots)
-  if (!reads.compatEnvKey && !reads.compatStoredKey) {
-    const { configuredCompatEndpoints, compatKeyEnvName, resolveCompatApiKey } = require('../openaicompat/compatAccounts.js') as typeof import('../openaicompat/compatAccounts.js')
-    const endpoints = configuredCompatEndpoints().filter(endpoint => endpoint.named)
-    if (endpoints.length > 0) return [...endpoints.flatMap(endpoint => {
-      const signIn = endpoint.builtIn ? signInOf(endpoint.name) : undefined
-      if (signIn !== undefined) return signInSlots(signIn)
-      const read = resolveCompatApiKey(hostEnv(), endpoint.name)
-      const envVar = read?.source === 'env' && read.envName !== undefined ? read.envName : compatKeyEnvName(endpoint.name)
-      return keyLaneSlots({ family: 'openai-compat', envVar, envKey: hostEnv()[envVar]?.trim() || undefined, storedKey: readStoredCompatApiKey(endpoint.name), storedRemoval: { route: 'compat-stored-key', endpoint: endpoint.name } })
-        .map(slot => ({ ...slot, id: `openai-compat:${endpoint.name}:${slot.id}`, name: endpoint.name, kindLabel: `${endpoint.label} · ${slot.kindLabel}` }))
-    }), ...feeding]
-  }
-  const envKey =
-    reads.compatEnvKey ? reads.compatEnvKey() : flagEnv('MERCURY_COMPAT_API_KEY')?.trim() || undefined
-  const storedKey = (reads.compatStoredKey ?? readStoredCompatApiKey)()
+export function compatSlots(): AccountSlot[] {
+  const feeding = signIns().filter(signIn => signIn.feeds !== undefined).flatMap(signInSlots)
+  const { configuredCompatEndpoints, compatKeyEnvName, resolveCompatApiKey } = require('../openaicompat/compatAccounts.js') as typeof import('../openaicompat/compatAccounts.js')
+  const endpoints = configuredCompatEndpoints().filter(endpoint => endpoint.named)
+  if (endpoints.length > 0) return [...endpoints.flatMap(endpoint => {
+    const signIn = endpoint.builtIn ? signInOf(endpoint.name) : undefined
+    if (signIn !== undefined) return signInSlots(signIn)
+    const read = resolveCompatApiKey(hostEnv(), endpoint.name)
+    const envVar = read?.source === 'env' && read.envName !== undefined ? read.envName : compatKeyEnvName(endpoint.name)
+    return keyLaneSlots({ family: 'openai-compat', envVar, envKey: hostEnv()[envVar]?.trim() || undefined, storedKey: readStoredCompatApiKey(endpoint.name), storedRemoval: { route: 'compat-stored-key', endpoint: endpoint.name } })
+      .map(slot => ({ ...slot, id: `openai-compat:${endpoint.name}:${slot.id}`, name: endpoint.name, kindLabel: `${endpoint.label} · ${slot.kindLabel}` }))
+  }), ...feeding]
+  const envKey = flagEnv('MERCURY_COMPAT_API_KEY')?.trim() || undefined
+  const storedKey = readStoredCompatApiKey()
   return [...keyLaneSlots({
     family: 'openai-compat',
     envVar: 'MERCURY_COMPAT_API_KEY',

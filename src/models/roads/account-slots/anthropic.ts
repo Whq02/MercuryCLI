@@ -1,5 +1,5 @@
 import { type ApiKeySource, getAnthropicApiKeyWithSource, isClaudeAISubscriber, isAnthropicOAuthSignInExpired, getConfiguredApiKeyHelper } from '../../sign-in/credentials/auth.js'
-import type { AccountSlotReads, AccountSlot } from './shapes.js'
+import type { AccountSlot } from './shapes.js'
 import { scanAccountScopes, type AccountScope } from '../../sign-in/account-ledger/scopeScan.js'
 import { anthropicSignInEmail } from '../providerUsage.js'
 import { label } from './keyLane.js'
@@ -13,13 +13,13 @@ function readAnthropicApiKey(): { key: string | null; source: ApiKeySource } {
   }
 }
 
-export function anthropicSlots(reads: AccountSlotReads): AccountSlot[] {
-  const scopes = (reads.scanScopes ?? scanAccountScopes)()
+export function anthropicSlots(): AccountSlot[] {
+  const scopes = scanAccountScopes()
   const subscriberSeat = isClaudeAISubscriber()
   const signInEmail = (scope: AccountScope): string | undefined =>
     scope.isCurrent ? anthropicSignInEmail() : undefined
   const signInExpired = (scope: AccountScope): boolean =>
-    scope.isCurrent && scope.authed && !scope.foreignHarness && (reads.anthropicSignInExpired ?? isAnthropicOAuthSignInExpired)()
+    scope.isCurrent && scope.authed && !scope.foreignHarness && isAnthropicOAuthSignInExpired()
   const slots: AccountSlot[] = scopes
     .filter(
       scope =>
@@ -64,7 +64,7 @@ export function anthropicSlots(reads: AccountSlotReads): AccountSlot[] {
           : { route: 'anthropic-oauth' as const, dir: scope.dir },
       }
     })
-  const apiKey = reads.anthropicApiKey ? reads.anthropicApiKey() : readAnthropicApiKey()
+  const apiKey = readAnthropicApiKey()
   if (apiKey.key !== null || apiKey.source === 'credentials.keyCommand') {
     const subscriber = subscriberSeat
     const env = apiKey.source === 'ANTHROPIC_API_KEY'

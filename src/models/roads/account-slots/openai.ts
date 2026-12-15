@@ -1,15 +1,15 @@
-import type { AccountSlotReads, AccountSlot } from './shapes.js'
+import type { AccountSlot } from './shapes.js'
 import { openaiSubscriptionRef, resolveOpenaiApiKey, resolveOpenaiAccount, openaiSubscriptionPresence } from '../openai/openaiAccounts.js'
 import { label } from './keyLane.js'
 import { credentialFingerprint, maskedKeyTail } from '../../sign-in/account-ledger/credentialIdentity.js'
 
-export function openaiSlots(reads: AccountSlotReads): AccountSlot[] {
-  const subscription = (reads.openaiSubscription ?? openaiSubscriptionRef)()
-  const key = (reads.openaiApiKey ?? resolveOpenaiApiKey)()
-  const active = (reads.openaiActiveAccount ?? resolveOpenaiAccount)()
+export function openaiSlots(): AccountSlot[] {
+  const subscription = openaiSubscriptionRef()
+  const key = resolveOpenaiApiKey()
+  const active = resolveOpenaiAccount()
   const slots: AccountSlot[] = []
   if (subscription === undefined) {
-    const presence = (reads.openaiSubscriptionPresence ?? openaiSubscriptionPresence)()
+    const presence = openaiSubscriptionPresence()
     if (presence.state === 'expired') {
       slots.push({
         family: 'openai',

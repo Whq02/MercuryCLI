@@ -1,15 +1,15 @@
-import type { AccountSlotReads, AccountSlot } from './shapes.js'
+import type { AccountSlot } from './shapes.js'
 import { credentialFingerprint } from '../../sign-in/account-ledger/credentialIdentity.js'
 import { readStoredXaiApiKey, readStoredXaiManagementApiKey } from '../../sign-in/account-ledger/providerSecrets.js'
 import { keyLaneSlots } from './keyLane.js'
 import { xaiStoredTokens, readPreferredXaiSource } from '../xai/xaiOauth.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
-export function xaiSlots(reads: AccountSlotReads): AccountSlot[] {
-  const envKey = reads.xaiEnvKey ? reads.xaiEnvKey() : hostEnv().XAI_API_KEY?.trim() || undefined
-  const storedKey = (reads.xaiStoredKey ?? readStoredXaiApiKey)()
+export function xaiSlots(): AccountSlot[] {
+  const envKey = hostEnv().XAI_API_KEY?.trim() || undefined
+  const storedKey = readStoredXaiApiKey()
   const slots = keyLaneSlots({ family: 'xai', envVar: 'XAI_API_KEY', envKey, storedKey, storedRemoval: { route: 'xai-stored-key' } })
-  const oauth = (reads.xaiOauth ?? xaiStoredTokens)()
+  const oauth = xaiStoredTokens()
   if (oauth) {
     const active = readPreferredXaiSource() !== 'api-key' || !(envKey || storedKey)
     if (active) for (const slot of slots) { slot.active = false; slot.stateNote = 'Grok subscription selected' }
@@ -17,8 +17,8 @@ export function xaiSlots(reads: AccountSlotReads): AccountSlot[] {
       identity: oauth.email ?? 'Grok account', active, envPinned: false, signedIn: Boolean(oauth.refreshToken),
       ...(oauth.refreshToken ? {} : { expired: true, stateNote: 'sign-in expired — /logins xai reconnects it' }), removal: { route: 'xai-oauth' } })
   }
-  const managementEnv = reads.xaiManagementEnvKey ? reads.xaiManagementEnvKey() : hostEnv().XAI_MANAGEMENT_API_KEY?.trim() || undefined
-  const managementStored = (reads.xaiManagementStoredKey ?? readStoredXaiManagementApiKey)()
+  const managementEnv = hostEnv().XAI_MANAGEMENT_API_KEY?.trim() || undefined
+  const managementStored = readStoredXaiManagementApiKey()
   for (const [source, key] of [['env', managementEnv], ['stored', managementStored]] as const) {
     if (!key) continue
     slots.push({

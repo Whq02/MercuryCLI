@@ -1,16 +1,16 @@
-import type { AccountSlotReads, AccountSlot } from './shapes.js'
+import type { AccountSlot } from './shapes.js'
 import { readStoredMetaApiKey } from '../../sign-in/account-ledger/providerSecrets.js'
 import { keyLaneSlots, label } from './keyLane.js'
 
-export function metaSlots(reads: AccountSlotReads): AccountSlot[] {
+export function metaSlots(): AccountSlot[] {
   const { metaEnvKey, metaMuseCodeFacts, resolveMetaAccount } = require('../meta/metaAccounts.js') as typeof import('../meta/metaAccounts.js')
-  const ambient = reads.metaEnvKey ? undefined : metaEnvKey()
-  const envKey = reads.metaEnvKey ? reads.metaEnvKey() : ambient?.key
-  const storedKey = (reads.metaStoredKey ?? readStoredMetaApiKey)()
+  const ambient = metaEnvKey()
+  const envKey = ambient?.key
+  const storedKey = readStoredMetaApiKey()
   const slots = keyLaneSlots({ family: 'meta', envVar: ambient?.name ?? 'MODEL_API_KEY', envKey, storedKey, storedRemoval: { route: 'meta-stored-key' } })
-  const museCode = (reads.metaMuseCode ?? metaMuseCodeFacts)()
+  const museCode = metaMuseCodeFacts()
   if (museCode) {
-    const active = (reads.metaActiveAccount ?? resolveMetaAccount)()?.kind === 'muse-code'
+    const active = resolveMetaAccount()?.kind === 'muse-code'
     if (active) {
       for (const slot of slots) {
         slot.active = false

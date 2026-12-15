@@ -1,4 +1,4 @@
-import type { AccountSlotReads, AccountSlot } from './shapes.js'
+import type { AccountSlot } from './shapes.js'
 import { moonshotSignInExpired, moonshotSignInRow, moonshotLoginRegion } from '../moonshot/moonshotAccounts.js'
 import { readStoredMoonshotApiKey } from '../../sign-in/account-ledger/providerSecrets.js'
 import { label } from './keyLane.js'
@@ -6,12 +6,11 @@ import { credentialFingerprint, maskedKeyTail } from '../../sign-in/account-ledg
 import { signInWords, kimiHostWords } from '../../wallet/identityWords.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
-export function moonshotSlots(reads: AccountSlotReads): AccountSlot[] {
-  const envKey =
-    reads.moonshotEnvKey ? reads.moonshotEnvKey() : hostEnv().MOONSHOT_API_KEY?.trim() || undefined
-  const oauth = (reads.moonshotOauth ?? moonshotSignInRow)()
+export function moonshotSlots(): AccountSlot[] {
+  const envKey = hostEnv().MOONSHOT_API_KEY?.trim() || undefined
+  const oauth = moonshotSignInRow()
   const expired = oauth !== undefined && moonshotSignInExpired(oauth)
-  const storedKey = (reads.moonshotStoredKey ?? readStoredMoonshotApiKey)()
+  const storedKey = readStoredMoonshotApiKey()
   const slots: AccountSlot[] = []
   if (envKey) {
     slots.push({
@@ -29,7 +28,7 @@ export function moonshotSlots(reads: AccountSlotReads): AccountSlot[] {
     })
   }
   if (oauth) {
-    const region = (reads.moonshotOauthRegion ?? moonshotLoginRegion)()
+    const region = moonshotLoginRegion()
     slots.push({
       family: 'moonshot',
       id: 'moonshot:oauth',

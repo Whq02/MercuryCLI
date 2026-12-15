@@ -1,4 +1,4 @@
-import type { AccountSlotReads, AccountSlot } from './shapes.js'
+import type { AccountSlot } from './shapes.js'
 import { readMintedOpenrouterKey } from '../openrouter/openrouterAccounts.js'
 import { readStoredOpenrouterApiKey } from '../../sign-in/account-ledger/providerSecrets.js'
 import { openrouterObservedKeyUsage } from '../openrouter/openrouterUsageState.js'
@@ -7,12 +7,10 @@ import { label } from './keyLane.js'
 import { credentialFingerprint, maskedKeyTail } from '../../sign-in/account-ledger/credentialIdentity.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
-export function openrouterSlots(reads: AccountSlotReads = {}): AccountSlot[] {
-  const envKey = reads.openrouterEnvKey
-    ? reads.openrouterEnvKey()
-    : hostEnv().OPENROUTER_API_KEY?.trim() || undefined
-  const minted = (reads.openrouterMintedKey ?? readMintedOpenrouterKey)()
-  const storedKey = (reads.openrouterStoredKey ?? readStoredOpenrouterApiKey)()
+export function openrouterSlots(): AccountSlot[] {
+  const envKey = hostEnv().OPENROUTER_API_KEY?.trim() || undefined
+  const minted = readMintedOpenrouterKey()
+  const storedKey = readStoredOpenrouterApiKey()
   const usableMinted = minted !== undefined && !minted.expiredMessage
   const observed = openrouterObservedKeyUsage()
   const refusal = readSignInRefusal('openrouter')
