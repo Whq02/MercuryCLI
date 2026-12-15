@@ -2,7 +2,7 @@ import { getSessionId } from '../../boot/process-state/processState.js'
 import { readSessionWorkers, terminalsFocusing } from '../concourse-workers/concourseWorkers.js'
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { BACKGROUND_LAUNCH_LABEL, backgroundSessionsLaunchCrewmates } from './backgroundLaunch.js'
-import { spawnSwitch, spawnSwitchOffReceipt, type SpawnSwitchKind, type SpawnSwitchState } from './spawnSwitches.js'
+import { spawnSwitch, spawnSwitchOffReceipt, type SpawnSwitchKind } from './spawnSwitches.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
 type LaunchAuthority =
@@ -15,15 +15,14 @@ function backgroundedLaunchRefusal(kind: SpawnSwitchKind): string {
 
 export function evaluateLaunchAuthority(
   kind: SpawnSwitchKind,
-  probe?: { dir?: string; sessionId?: string; roleEnvOn?: boolean; spawnSwitch?: SpawnSwitchState; settingOn?: boolean },
 ): LaunchAuthority {
-  const sessionSwitch = probe?.spawnSwitch ?? spawnSwitch(kind)
+  const sessionSwitch = spawnSwitch(kind)
   if (!sessionSwitch.on) return { allowed: false, reason: spawnSwitchOffReceipt(kind), cause: 'session-switch' }
-  const backgroundChild = probe?.roleEnvOn ?? flagEnv('MERCURY_CONCOURSE_WORKER') === '1'
+  const backgroundChild = flagEnv('MERCURY_CONCOURSE_WORKER') === '1'
   if (!backgroundChild) return { allowed: true, posture: 'attached-or-plain' }
-  const sessionId = probe?.sessionId ?? String(getSessionId())
+  const sessionId = String(getSessionId())
   try {
-    const rec = Object.values(readSessionWorkers(probe?.dir)).find(
+    const rec = Object.values(readSessionWorkers()).find(
       r => r.sessionId === sessionId && r.endedAt === undefined,
     )
     if (rec !== undefined && terminalsFocusing(rec).length > 0) return { allowed: true, posture: 'focused' }
@@ -31,6 +30,6 @@ export function evaluateLaunchAuthority(
   } catch (error) {
     passedOver(error)
   }
-  if (probe?.settingOn ?? backgroundSessionsLaunchCrewmates()) return { allowed: true, posture: 'background-by-setting' }
+  if (backgroundSessionsLaunchCrewmates()) return { allowed: true, posture: 'background-by-setting' }
   return { allowed: false, reason: backgroundedLaunchRefusal(kind), cause: 'backgrounded' }
 }
