@@ -7,8 +7,8 @@ import { DEFAULT_LOCAL_PROBE_TARGETS, cachedLocalModels, refreshLocalDiscovery }
 import type { EngineModelRow, EnginePullProgress, EngineServed } from '../../../models/local-engine/contracts.js'
 import { findLocalEngine } from '../../../models/local-engine/engine.js'
 import { installLlamaCpp, type LlamaCppInstallPlan } from '../../../models/local-engine/install.js'
-import { EnginePullError, pullCheckpoint, pullPace, stopEnginePull, type PullIo } from '../../../models/local-engine/pull.js'
-import { EngineStartError, readServedRecord, startEngine, stopEngine, type ServeIo } from '../../../models/local-engine/serve.js'
+import { EnginePullError, pullCheckpoint, pullPace, stopEnginePull } from '../../../models/local-engine/pull.js'
+import { EngineStartError, readServedRecord, startEngine, stopEngine } from '../../../models/local-engine/serve.js'
 import { ENGINE_WORDS } from '../../../models/local-engine/server/identity.js'
 import { mintImmediateReceipt } from '../../../models/facts/seatReceipts.js'
 import type { EngineAct } from '../../../screen/local-engine/engineRows.js'
@@ -17,9 +17,6 @@ import { passedOverAs } from '../../../platform/errors/passedOver.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
 type RoadIo = {
-  serve?: ServeIo
-  pull?: PullIo
-  install?: (plan: LlamaCppInstallPlan, onLine: (line: string) => void) => ReturnType<typeof installLlamaCpp>
   setAppState?: SessionModelSetter
 }
 
@@ -108,7 +105,7 @@ async function serveEngineRow(row: EngineModelRow, window: number, io: RoadIo): 
         return pullActOf(progress.bytes, progress.totalBytes, pullPace(readings, progress.totalBytes))
       }
       try {
-        await pullCheckpoint(row.repo, progress => setAct(key, paced(progress)), { ...io.pull, signal: controller.signal })
+        await pullCheckpoint(row.repo, progress => setAct(key, paced(progress)), { signal: controller.signal })
       } catch (error) {
         setAct(key, undefined)
         if (error instanceof EnginePullError && error.stopped) {
@@ -127,7 +124,6 @@ async function serveEngineRow(row: EngineModelRow, window: number, io: RoadIo): 
       served = await startEngine(
         { repo: row.repo, window, name, ...(row.port !== undefined ? { port: row.port } : {}), promptCacheGib: row.promptCacheGib },
         {
-          ...io.serve,
           signal: controller.signal,
           onPort: pick => setAct(key, { kind: 'starting', name, port: pick.port, seconds: 0 }),
           onLoading: seconds => {
@@ -154,7 +150,7 @@ async function serveEngineRow(row: EngineModelRow, window: number, io: RoadIo): 
     }
     setAct(key, undefined)
     const switched = await switchToEngine(served, io)
-    const busy = readServedRecord(io.serve)?.busy
+    const busy = readServedRecord()?.busy
     mintImmediateReceipt(busy !== undefined ? FEED.servesElsewhere(served.name, served.port, busy.port, served.window, switched.switched) : FEED.serves(served.name, served.window, served.port, switched.switched))
     const noticeParts = [...(switched.ok && switched.switched ? [] : [switched.words]), ...served.warnings]
     setNotice(noticeParts.length > 0 ? noticeParts.join(' · ') : undefined)
@@ -163,7 +159,7 @@ async function serveEngineRow(row: EngineModelRow, window: number, io: RoadIo): 
   }
 }
 
-async function stopEngineRow(row: Pick<EngineModelRow, 'repo'>, served: readonly EngineServed[], io: RoadIo): Promise<string> {
+async function stopEngineRow(row: Pick<EngineModelRow, 'repo'>, served: readonly EngineServed[]): Promise<string> {
   const act = state.acts[row.repo]
   if (act?.kind === 'pulling') {
     abortable.get(row.repo)?.abort()
@@ -177,22 +173,22 @@ async function stopEngineRow(row: Pick<EngineModelRow, 'repo'>, served: readonly
   const mine = served.find(candidate => candidate.repo === row.repo)
   if (mine === undefined) return 'nothing to stop · Mercury did not start it'
   setAct(row.repo, undefined)
-  const { warnings, readError } = await stopEngine(mine.name, io.serve)
+  const { warnings, readError } = await stopEngine(mine.name)
   if (readError !== undefined) return `the record of what is already serving could not be read (${readError}) · nothing was stopped`
   await refreshLocalDiscovery({ force: true }).catch(passedOverAs(undefined))
   mintImmediateReceipt(FEED.stopped(mine.name))
   return warnings.length > 0 ? `stopped ${mine.name} · ${warnings.join(' · ')}` : `stopped ${mine.name}`
 }
 
-async function installLlamaCppThen(plan: LlamaCppInstallPlan, io: RoadIo): Promise<boolean> {
+async function installLlamaCppThen(plan: LlamaCppInstallPlan): Promise<boolean> {
   setAct('install', { kind: 'installing' })
-  const outcome = await (io.install ?? installLlamaCpp)(plan, line => setAct('install', { kind: 'installing', line }))
+  const outcome = await installLlamaCpp(plan, line => setAct('install', { kind: 'installing', line }))
   setAct('install', undefined)
   if (!outcome.ok) {
     warn(`▲ llama.cpp did not install · ${outcome.line} · /model tries again`)
     return false
   }
-  const engine = await findLocalEngine({ ...io.serve })
+  const engine = await findLocalEngine()
   if (!engine.llamacpp.found) {
     warn('▲ llama.cpp is not installed · /model installs it')
     return false
@@ -205,21 +201,21 @@ export async function onEngineAct(act: EngineAct, read: (again?: boolean) => Pro
   const facts = await read()
   switch (act.kind) {
     case 'install': {
-      if (facts.install !== null && (await installLlamaCppThen(facts.install, io))) await read(true)
+      if (facts.install !== null && (await installLlamaCppThen(facts.install))) await read(true)
       return
     }
     case 'serve': {
       const row = facts.rows.find(candidate => candidate.repo === act.row.repo)
       if (row === undefined) return
       if (facts.install !== null) {
-        const installed = await installLlamaCppThen(facts.install, io)
+        const installed = await installLlamaCppThen(facts.install)
         await read(true)
         if (!installed) return
       }
       let stopTail: string | undefined
       const served = facts.served.find(candidate => candidate.repo === row.repo)
       if (row.state === 'serving' && served !== undefined) {
-        const stopResult = await stopEngineRow(row, facts.served, io)
+        const stopResult = await stopEngineRow(row, facts.served)
         if (stopResult.startsWith(`stopped ${served.name} · `)) stopTail = stopResult.slice(`stopped ${served.name} · `.length)
       }
       await serveEngineRow({ ...row, state: row.state === 'serving' ? 'on-disk' : row.state }, act.window, io)
@@ -227,7 +223,7 @@ export async function onEngineAct(act: EngineAct, read: (again?: boolean) => Pro
       return
     }
     case 'stop':
-      setNotice(await stopEngineRow(act.row, facts.served, io))
+      setNotice(await stopEngineRow(act.row, facts.served))
       return
   }
 }
