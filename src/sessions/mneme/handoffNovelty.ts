@@ -38,8 +38,8 @@ function previousNote(projectKey: string, sessionId: string): string | null {
   return last?.handoff?.text ?? null
 }
 
-export function noveltyRecord(projectKey: string, sessionId: string, dir: string = mnemeLibraryDir()): RecordUnit[] {
-  const units = recordEntries(dir).map(recordUnitOf)
+export function noveltyRecord(projectKey: string, sessionId: string): RecordUnit[] {
+  const units = recordEntries(mnemeLibraryDir()).map(recordUnitOf)
   const note = previousNote(projectKey, sessionId)
   if (note !== null) units.push({ label: PREVIOUS_NOTE_LABEL, kind: 'note', shingles: shinglesOf(note) })
   return units

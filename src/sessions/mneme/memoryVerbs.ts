@@ -430,24 +430,23 @@ function nameDroppedRows(droppedSeqs: number[]): string {
 
 export function readMemoryRecord(
   id: string,
-  dir: string = mnemeLibraryDir(),
   opts: { sessions?: readonly LedgerEntry[] } = {},
 ): MemoryReadResult {
   const sessions = opts.sessions ?? currentLedger()
   const seqMatch = /^seq:(\d+)$/.exec(id)
   if (seqMatch) {
     const seq = Number(seqMatch[1])
-    for (const doc of allDocs(dir)) {
-      const path = join(dir, pageFileForSlug(recallSlug(doc)))
+    for (const doc of allDocs(mnemeLibraryDir())) {
+      const path = join(mnemeLibraryDir(), pageFileForSlug(recallSlug(doc)))
       if (!existsSync(path)) continue
       const lines = readFileSync(path, 'utf8').split('\n')
       const lineIndex = lines.findIndex(line => line.includes(`<seq=${seq},`))
       if (lineIndex < 0) continue
-      bumpUsage([seq], dir)
+      bumpUsage([seq], mnemeLibraryDir())
       const row = parseEntryLine(lines[lineIndex]!.trim())
-      const footnotes = row ? footnotesOf(row, footnoteContext(dir, sessions)) : {}
+      const footnotes = row ? footnotesOf(row, footnoteContext(mnemeLibraryDir(), sessions)) : {}
       const rowLine = lines[lineIndex]!
-      const grade = recordGrade(id, row?.source ?? '', dir)
+      const grade = recordGrade(id, row?.source ?? '', mnemeLibraryDir())
       const heading = lines.slice(0, lineIndex).reverse().find(line => /^## /u.test(line))?.slice(3) ?? doc.slug
       const breadcrumb = `doc:${recallSlug(doc)} › ${heading}`
       if (rowLine.length > DOC_RENDER_BUDGET_CHARS) {
@@ -462,8 +461,8 @@ export function readMemoryRecord(
         }
       }
       seenFullRows.add(seq)
-      noteMemoryOpened([id], dir)
-      const inHistory = lineIndex >= historyStartLine(recallSlug(doc), dir, new Map()) || row?.supersededBy !== undefined
+      noteMemoryOpened([id])
+      const inHistory = lineIndex >= historyStartLine(recallSlug(doc), mnemeLibraryDir(), new Map()) || row?.supersededBy !== undefined
       const note = inHistory
         ? `this row is history, not the current record${row?.supersededBy !== undefined ? ` — superseded by seq:${row.supersededBy}; read or correct seq:${row.supersededBy} instead` : ''}; ${breadcrumb}`
         : `full record read — amend is now unlocked for this seq; ${breadcrumb}`
@@ -486,30 +485,30 @@ export function readMemoryRecord(
     if (!session) {
       return { found: false, id, note: sessions.length === 0 ? 'the ledger has no session yet' : `no session ${ordinal} in the ledger (${sessions.length} so far)` }
     }
-    noteMemoryOpened([id], dir)
+    noteMemoryOpened([id])
     return { found: true, id, content: renderLedgerEntry(session, sessions.length) }
   }
   const docMatch = /^doc:([a-z0-9-]+)/.exec(id)
   const slug = docMatch?.[1] ?? (id.startsWith('pending:') ? null : id)
   if (slug) {
-    const result = readDocLines(slug, { dir, recent: 0 })
+    const result = readDocLines(slug, { recent: 0 })
     if (!result) return { found: false, id, note: `no topic page '${slug}'` }
-    const doc = allDocs(dir).find(d => recallSlug(d) === slug)
+    const doc = allDocs(mnemeLibraryDir()).find(d => recallSlug(d) === slug)
     const live = doc ? liveSeqs(doc) : new Set<number>()
-    const render = clipDocRender(result.content, live, DOC_RENDER_BUDGET_CHARS, dir)
+    const render = clipDocRender(result.content, live, DOC_RENDER_BUDGET_CHARS, mnemeLibraryDir())
     for (const seq of render.renderedSeqs) seenFullRows.add(seq)
-    bumpUsage([...render.renderedSeqs], dir)
-    noteMemoryOpened([...render.renderedSeqs].map(seq => `seq:${seq}`), dir)
+    bumpUsage([...render.renderedSeqs], mnemeLibraryDir())
+    noteMemoryOpened([...render.renderedSeqs].map(seq => `seq:${seq}`))
     if (!render.clipped) {
-      noteMemoryOpened([`doc:${slug}`], dir)
-      return { found: true, id, slug, content: render.content, renderedContent: render.content.split('\n').map(line => gradedDocLine(line, dir)).join('\n') }
+      noteMemoryOpened([`doc:${slug}`])
+      return { found: true, id, slug, content: render.content, renderedContent: render.content.split('\n').map(line => gradedDocLine(line, mnemeLibraryDir())).join('\n') }
     }
     return {
       found: true,
       id,
       slug,
       content: render.content,
-      renderedContent: render.content.split('\n').map(line => gradedDocLine(line, dir)).join('\n'),
+      renderedContent: render.content.split('\n').map(line => gradedDocLine(line, mnemeLibraryDir())).join('\n'),
       note:
         `TRUNCATED: the doc is ${result.content.length} chars, past the ${DOC_RENDER_BUDGET_CHARS}-char render budget — showing lines 1–${render.renderedLines} of ${render.totalLines}. ` +
         `DROPPED ${render.totalLines - render.renderedLines} line(s) carrying ${render.droppedSeqs.length} live row(s): ${nameDroppedRows(render.droppedSeqs)}. ` +
@@ -518,19 +517,19 @@ export function readMemoryRecord(
   }
   if (id.startsWith('pending:')) {
     const ts = id.slice('pending:'.length)
-    const row = pendingRows(dir).find(r => r.ts === ts)
+    const row = pendingRows(mnemeLibraryDir()).find(r => r.ts === ts)
     if (!row) {
-      const consolidated = consolidatedIdOf(id, dir)
+      const consolidated = consolidatedIdOf(id, mnemeLibraryDir())
       if (consolidated !== null) {
-        const followed = readMemoryRecord(consolidated, dir, opts)
+        const followed = readMemoryRecord(consolidated, opts)
         return { ...followed, note: `followed ${id} → ${consolidated}${followed.note ? `; ${followed.note}` : ''}` }
       }
       return { found: false, id, note: 'that pending row is gone (consolidated, struck or never existed) — recall again' }
     }
     seenPendingRows.add(ts)
-    noteMemoryOpened([id], dir)
+    noteMemoryOpened([id])
     const history = row.history === undefined ? '' : `\n  history: replaced pending:${row.history.ts} — ${row.history.text}`
-    return { found: true, id, content: `${row.text} [unconsolidated, ${row.ts}, ${row.source}]${history}`, renderedContent: `${recordGrade(id, row.source, dir)} ${row.text} [unconsolidated, ${row.ts}, ${row.source}]${history}`, note: 'full record read — amend is now unlocked for this pending row' }
+    return { found: true, id, content: `${row.text} [unconsolidated, ${row.ts}, ${row.source}]${history}`, renderedContent: `${recordGrade(id, row.source, mnemeLibraryDir())} ${row.text} [unconsolidated, ${row.ts}, ${row.source}]${history}`, note: 'full record read — amend is now unlocked for this pending row' }
   }
   return { found: false, id, note: 'unrecognized id — use seq:<n>, doc:<slug>, pending:<ts>, or ledger:<ordinal>' }
 }

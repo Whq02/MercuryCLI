@@ -91,7 +91,7 @@ export async function buildCentreRows(view: View, query: string): Promise<Centre
       running: st.running,
       degraded: st.degraded,
       lastConsolidatedAt: st.lastConsolidatedAt,
-      receipts: st.enabled ? readMaintenanceReceipts(undefined, 50).reverse() : [],
+      receipts: st.enabled ? readMaintenanceReceipts(50).reverse() : [],
     },
     files: await instructionFileFacts(),
   })

@@ -132,8 +132,8 @@ export function noteMemoryOffered(query: string, hits: readonly { id: string; fe
   draft.queries.push({ query: id, offered, features })
 }
 
-export function noteMemoryOpened(ids: readonly string[], dir: string = mnemeLibraryDir()): void {
-  const draft = draftFor(dir)
+export function noteMemoryOpened(ids: readonly string[]): void {
+  const draft = draftFor(mnemeLibraryDir())
   if (draft) for (const id of cleanIds(ids)) draft.opened.add(id)
 }
 

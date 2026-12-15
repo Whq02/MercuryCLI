@@ -318,9 +318,9 @@ export async function appendFactToEmbedIndex(dir: string, fact: IndexedFact): Pr
   }
 }
 
-export function recallRankingWords(dir: string = mnemeLibraryDir()): string {
+export function recallRankingWords(): string {
   const ready = describeSemanticReadiness()
   if (ready.state === 'word-only') return WORD_MATCH_ONLY_WORDS
-  if (embedIndexBuilding(dir)) return `${WORD_MATCH_ONLY_WORDS} (${INDEX_BUILDING_WORDS})`
+  if (embedIndexBuilding(mnemeLibraryDir())) return `${WORD_MATCH_ONLY_WORDS} (${INDEX_BUILDING_WORDS})`
   return `semantic + word match (${ready.model})`
 }

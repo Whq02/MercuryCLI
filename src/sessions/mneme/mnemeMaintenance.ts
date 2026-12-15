@@ -91,25 +91,25 @@ function dueForMaintenance(dir: string = mnemeLibraryDir()): { due: boolean; rea
   return { due: false, reason: null }
 }
 
-export function mnemeStatus(dir: string = mnemeLibraryDir()): MnemeStatus {
+export function mnemeStatus(): MnemeStatus {
   if (!mnemeEnabled()) {
     return { enabled: false, buffered: 0, pendingConsuming: 0, topicCount: 0, entryCount: 0, historyCount: 0, lastConsolidatedAt: null, due: false, dueReason: null, running: false, degraded: [] }
   }
   const degraded: string[] = []
-  const buffered = readBuffer(dir).length
-  const pendingConsuming = readConsumingRows(dir).length
-  const docs = listTopicDocs(dir)
+  const buffered = readBuffer(mnemeLibraryDir()).length
+  const pendingConsuming = readConsumingRows(mnemeLibraryDir()).length
+  const docs = listTopicDocs(mnemeLibraryDir())
   let entryCount = 0
   let historyCount = 0
   for (const d of docs) {
     for (const s of d.sections) entryCount += s.entries.length
     historyCount += d.history.length
   }
-  const lock = lockView(dir)
+  const lock = lockView(mnemeLibraryDir())
   const running = lock.present && lock.holderAlive !== false
   if (lock.present && lock.holderAlive === false) degraded.push('consolidation lock held by a dead process (auto-reaped at the next maintenance pass)')
   if (pendingConsuming > 0 && !running) degraded.push(`${pendingConsuming} observation(s) stranded mid-consolidation`)
-  const { due, reason } = dueForMaintenance(dir)
+  const { due, reason } = dueForMaintenance(mnemeLibraryDir())
   return {
     enabled: true,
     buffered,
@@ -117,7 +117,7 @@ export function mnemeStatus(dir: string = mnemeLibraryDir()): MnemeStatus {
     topicCount: docs.length,
     entryCount,
     historyCount,
-    lastConsolidatedAt: readLibraryMeta(dir).lastConsolidatedAt,
+    lastConsolidatedAt: readLibraryMeta(mnemeLibraryDir()).lastConsolidatedAt,
     due,
     dueReason: reason,
     running,
@@ -162,10 +162,10 @@ function readMaintenanceReceiptsStrict(dir: string, n: number): MnemeMaintenance
   return out.slice(Math.max(0, out.length - n))
 }
 
-export function readMaintenanceReceipts(dir: string = mnemeLibraryDir(), n = 10): MnemeMaintenanceReceipt[] {
-  const p = receiptPath(dir)
+export function readMaintenanceReceipts(n = 10): MnemeMaintenanceReceipt[] {
+  const p = receiptPath(mnemeLibraryDir())
   try {
-    const rows = readMaintenanceReceiptsStrict(dir, n)
+    const rows = readMaintenanceReceiptsStrict(mnemeLibraryDir(), n)
     clearMnemeUnread(p)
     return rows
   } catch (e) {

@@ -200,7 +200,7 @@ async function statsReply(): Promise<string> {
   if (!status.enabled) {
     return 'memory is off (memory.enabled is false in settings) — no buffer, no topic pages, no memory verbs.'
   }
-  const receipts = readMaintenanceReceipts(undefined, 50)
+  const receipts = readMaintenanceReceipts(50)
   const refusals = receipts.filter(r => /refus/i.test(r.reason ?? '')).length
   const verbs = memoryVerbsEnabled()
     ? 'Retain/Recall/Reflect/Correct available'

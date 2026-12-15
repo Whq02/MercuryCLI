@@ -159,9 +159,9 @@ export function retireFoldToMemory(input: {
   return { ...base, state: 'committed', pointer }
 }
 
-export function withdrawFoldMemory(id: string, dir: string = mnemeLibraryDir()): string | null {
+export function withdrawFoldMemory(id: string): string | null {
   try {
-    const outcome = correctMemory({ op: 'retract', id, reason: 'the fold that wrote it did not land', session: String(getSessionId()) }, dir)
+    const outcome = correctMemory({ op: 'retract', id, reason: 'the fold that wrote it did not land', session: String(getSessionId()) }, mnemeLibraryDir())
     return outcome.ok ? null : outcome.message
   } catch (error) {
     return error instanceof Error ? error.message : String(error)
