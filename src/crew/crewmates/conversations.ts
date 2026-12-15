@@ -229,14 +229,14 @@ function trimEventRing(events: ConversationEventV1[]): ConversationEventV1[] {
 
 export async function appendConversationEvent(
   conversationId: CrewConversationId,
-  event: Omit<ConversationEventV1, 'seq' | 'atMs'> & { atMs?: number },
+  event: Omit<ConversationEventV1, 'seq' | 'atMs'>,
 ): Promise<number | null> {
   const store = conversationStore()
   return store.update<number | null>(current => {
     const c = current.conversations[conversationId]
     if (!c) return { next: current, result: null }
     const seq = c.lastEventSeq + 1
-    const record: ConversationEventV1 = { ...event, seq, atMs: event.atMs ?? Date.now() }
+    const record: ConversationEventV1 = { ...event, seq, atMs: Date.now() }
     const events = trimEventRing([...c.events, record])
     return {
       next: {
@@ -253,7 +253,7 @@ export async function appendConversationEvent(
 
 export async function upsertUnresolvedEvent(
   conversationId: CrewConversationId,
-  event: Omit<ConversationEventV1, 'seq' | 'atMs' | 'requiresResolution'> & { atMs?: number },
+  event: Omit<ConversationEventV1, 'seq' | 'atMs' | 'requiresResolution'>,
 ): Promise<number | null> {
   const store = conversationStore()
   return store.update<number | null>(current => {
@@ -264,7 +264,7 @@ export async function upsertUnresolvedEvent(
     )
     if (open) return { next: current, result: open.seq }
     const seq = c.lastEventSeq + 1
-    const record: ConversationEventV1 = { ...event, seq, requiresResolution: true, atMs: event.atMs ?? Date.now() }
+    const record: ConversationEventV1 = { ...event, seq, requiresResolution: true, atMs: Date.now() }
     const events = trimEventRing([...c.events, record])
     return {
       next: {
