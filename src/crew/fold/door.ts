@@ -5,7 +5,7 @@ import { observeToolTerminal } from '../../engine/run-owner/effectObserver.js'
 import { captureStep, currentTx, inTxCaptureLane, txAutoCaptureEnabled } from '../../integrations/ide/txAutoCapture.js'
 import { latestTransaction, resolveRoot, type TxContribution } from '../../integrations/ide/ideTransaction.js'
 import { computeWorkingTreeDigest } from '../../platform/verification/verificationState.js'
-import { sharedFiles } from './combined.js'
+import { toPosixSeparators } from '../../platform/host-os/paths.js'
 import { worktreeFacts } from './git.js'
 import { passedOverAs } from '../../platform/errors/passedOver.js'
 import { readWorktreeTarget } from '../../platform/git/worktree/baseline.js'
@@ -104,6 +104,16 @@ async function recordFold(root: string, source: TxContribution, members: TxContr
     ...(landed ? { adopted: source } : {}),
     check: { scope: source.lane, command, dir: root, tree: computeWorkingTreeDigest(root, { fresh: true }), ...(!landed ? { problem } : {}) },
   }))
+}
+
+function sharedFiles(members: readonly TxContribution[]): string[] {
+  const seen = new Set<string>()
+  const common = new Set<string>()
+  for (const member of members) for (const file of new Set(member.paths.map(path => toPosixSeparators(path)))) {
+    if (seen.has(file)) common.add(file)
+    seen.add(file)
+  }
+  return [...common]
 }
 
 export function foldWaitingWords(waiting: FoldWaiting): string {
