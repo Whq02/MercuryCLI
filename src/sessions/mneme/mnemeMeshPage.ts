@@ -50,9 +50,9 @@ function firstWords(text: string, n: number = MESH_FIRST_WORDS): string {
   return words.length <= n ? words.join(' ') : `${words.slice(0, n).join(' ')} …`
 }
 
-export function memoryMesh(dir: string = mnemeLibraryDir(), opts: { sessions?: readonly LedgerEntry[]; now?: Date; projectRoot?: string | null } = {}): MemoryMesh {
+export function memoryMesh(dir: string = mnemeLibraryDir(), opts: { sessions?: readonly LedgerEntry[]; projectRoot?: string | null } = {}): MemoryMesh {
   const sessions = opts.sessions ?? currentLedger()
-  const now = opts.now ?? new Date()
+  const now = new Date()
   const ctx = footnoteContext(dir, sessions)
   const pins = readPins(dir)
   const pinned = new Set(pins.map(pin => pin.seq))

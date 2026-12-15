@@ -264,7 +264,7 @@ function historyStartLine(slug: string, dir: string, cache: Map<string, number>)
 
 export function recallQuery(
   query: string,
-  opts: { limit?: number; dir?: string; now?: Date } = {},
+  opts: { limit?: number; dir?: string } = {},
 ): RecallResult {
   const dir = opts.dir ?? mnemeLibraryDir()
   const limit = Math.min(Math.max(opts.limit ?? 12, 1), 50)
@@ -324,7 +324,7 @@ export function recallQuery(
       signature: hit.pending ? hit.signature.replace(/^\[unconsolidated, ([^,]+), ([^\]]+)\]$/, 'time=$1, source=$2') : hit.signature.replace(/^<|>$/g, ''),
     }]))
     for (const hit of hits) byId.set(hit.id, hit)
-    const order = liftRulingLinks(fuseRecallRankings(query, pool, hits.map(hit => hit.id), { dir, usage: recallUsage(dir), now: opts.now?.getTime() }), pool, dir)
+    const order = liftRulingLinks(fuseRecallRankings(query, pool, hits.map(hit => hit.id), { dir, usage: recallUsage(dir) }), pool, dir)
     hits.splice(0, hits.length, ...order.map(id => byId.get(id)!))
   }
   const catalogRows = catalogDocs(dir)
@@ -336,7 +336,7 @@ export function recallQuery(
   const entries = new Map(allDocs(dir).flatMap(doc => doc.sections.flatMap(section => section.entries.map(entry => [String(`seq:${entry.seq}`), entry] as const))))
   for (const hit of hits) {
     const entry = entries.get(hit.id)
-    if (entry) Object.assign(hit, factMemoryState(entry, { pins, usage, now: opts.now }))
+    if (entry) Object.assign(hit, factMemoryState(entry, { pins, usage }))
   }
   hits.sort((a, b) => Number(a.status === 'stale') - Number(b.status === 'stale'))
   const kept: RecallHit[] = []

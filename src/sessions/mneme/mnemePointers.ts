@@ -83,7 +83,7 @@ function factPointer(hit: RecallHit, row: LiveRow | undefined, pinned: ReadonlyS
 
 export function memoryPointerForId(
   id: string,
-  opts: { dir?: string; sessions?: readonly LedgerEntry[]; query?: string; now?: Date } = {},
+  opts: { dir?: string; sessions?: readonly LedgerEntry[]; query?: string } = {},
 ): MemoryPointer | null {
   const dir = opts.dir ?? mnemeLibraryDir()
   const sessions = opts.sessions ?? currentLedger()
@@ -101,7 +101,7 @@ export function memoryPointerForId(
   const row = seq ? liveRows(dir, true).get(Number(seq[1])) : undefined
   if (seq && !row) return null
   const pins = readPins(dir)
-  const state = row ? factMemoryState(row.entry, { pins, libraryDir: dir, now: opts.now }) : undefined
+  const state = row ? factMemoryState(row.entry, { pins, libraryDir: dir }) : undefined
   const hit: RecallHit = { id, label: seq ? 'consolidated' : 'pending', slug: row?.slug ?? 'pending', preview: '', signature: '', ...state }
   return factPointer(hit, row, new Set(pins.map(p => p.seq)), ms, { ...footnoteContext(dir, sessions), dir })
 }
@@ -115,12 +115,12 @@ function wantsLedger(query: string): boolean {
 
 export function searchPointers(
   query: string,
-  opts: { dir?: string; limit?: number; sessions?: readonly LedgerEntry[]; now?: Date } = {},
+  opts: { dir?: string; limit?: number; sessions?: readonly LedgerEntry[] } = {},
 ): PointerResult {
   const dir = opts.dir ?? mnemeLibraryDir()
   const limit = Math.min(Math.max(opts.limit ?? POINTER_DEFAULT_LIMIT, 1), POINTER_LIMIT)
   const sessions = opts.sessions ?? currentLedger()
-  const recall = recallQuery(query, { limit, dir, now: opts.now })
+  const recall = recallQuery(query, { limit, dir })
   const ctx: SearchContext = { ...footnoteContext(dir, sessions), dir }
   const rows = liveRows(dir)
   const pinned = new Set(readPins(dir).map(p => p.seq))

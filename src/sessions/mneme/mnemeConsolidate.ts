@@ -496,7 +496,6 @@ export function maybeConsolidate(
     rewriter?: MnemeRewriter
     force?: boolean
     dir?: string
-    now?: Date
   } = {},
 ): ConsolidateResult {
   const none = (reason: string): ConsolidateResult => ({ consolidated: false, reason, docsTouched: [], entries: 0 })
@@ -509,7 +508,7 @@ export function maybeConsolidate(
   } catch (error) {
     if (!isENOENT(error)) return none(`error: ${errorMessage(error).slice(0, 120)}`)
   }
-  const now = opts.now ?? new Date()
+  const now = new Date()
   if (peek.length === 0 && !staleConsuming) {
     if (!opts.force) return none('buffer empty')
     if (!acquireConsolidateLock(dir)) return none('consolidation in progress (lock held)')

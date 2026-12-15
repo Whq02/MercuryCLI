@@ -172,13 +172,13 @@ const handoverRewriter: MnemeRewriter = input => {
   return draft
 }
 
-function handoverMemoryDir(memoryDir: string, now: Date = new Date()): HandoverReceipt {
+function handoverMemoryDir(memoryDir: string): HandoverReceipt {
   const dir = join(memoryDir, 'library')
   const existing = readHandoverReceiptStrict(dir)
   if (existing) return existing
   const receipt: HandoverReceipt = {
     version: 1,
-    ranAt: now.toISOString(),
+    ranAt: new Date().toISOString(),
     memoryDir,
     notes: 0,
     facts: 0,
@@ -218,7 +218,7 @@ function handoverMemoryDir(memoryDir: string, now: Date = new Date()): HandoverR
     receipt.pages[route.topic] = (receipt.pages[route.topic] ?? 0) + stored
   }
   if (receipt.facts > 0) {
-    const result = maybeConsolidate({ force: true, dir, now, rewriter: handoverRewriter })
+    const result = maybeConsolidate({ force: true, dir, rewriter: handoverRewriter })
     receipt.consolidated = result.consolidated
     if (!result.consolidated) logForDebugging(`memory hand-over: consolidation did not run — ${result.reason}`)
   }
@@ -226,10 +226,10 @@ function handoverMemoryDir(memoryDir: string, now: Date = new Date()): HandoverR
   return receipt
 }
 
-export function handoverIfDue(memoryDir: string = getMnemeHome(), now: Date = new Date()): HandoverReceipt | null {
+export function handoverIfDue(memoryDir: string = getMnemeHome()): HandoverReceipt | null {
   try {
     if (!handoverDue(memoryDir)) return null
-    return handoverMemoryDir(memoryDir, now)
+    return handoverMemoryDir(memoryDir)
   } catch (e) {
     logForDebugging(`memory hand-over failed: ${String(e)}`)
     return null

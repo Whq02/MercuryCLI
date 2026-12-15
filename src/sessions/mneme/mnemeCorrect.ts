@@ -99,7 +99,6 @@ export function correctFact(input: {
   text: string
   source: string
   dir?: string
-  now?: Date
   byUser?: boolean
 }): MnemeCorrectResult {
   if (!mnemeEnabled()) return { ok: false, code: 'off', message: 'memory is off (memory.enabled is false in settings).' }
@@ -133,7 +132,7 @@ export function correctFact(input: {
     const { doc, heading } = found.live
     const meta = readLibraryMeta(dir)
     const newSeq = meta.seqCounter + 1
-    const nowIso = (input.now ?? new Date()).toISOString()
+    const nowIso = new Date().toISOString()
     const draftRow = { ts: nowIso, source, text, topicHint: doc.slug, seq: newSeq }
     const libraryLive = new Set<number>()
     for (const d of allDocs(dir)) for (const s of liveSeqs(d)) libraryLive.add(s)
@@ -154,7 +153,7 @@ export function correctFact(input: {
     }
     if (isPinned(input.targetSeq, dir)) {
       movePin(input.targetSeq, newSeq, dir, input.byUser === true)
-      publishFrontPage(dir, input.now ?? new Date())
+      publishFrontPage(dir, new Date())
     }
     return { ok: true, action: 'corrected', seq: newSeq, targetSeq: input.targetSeq, slug: doc.slug }
   } catch (e) {
@@ -169,7 +168,6 @@ export function retireFact(input: {
   reason: string
   source: string
   dir?: string
-  now?: Date
   byUser?: boolean
 }): MnemeCorrectResult {
   if (!mnemeEnabled()) return { ok: false, code: 'off', message: 'memory is off (memory.enabled is false in settings).' }
@@ -201,7 +199,7 @@ export function retireFact(input: {
     const { doc, heading, entry: target } = found.live
     const meta = readLibraryMeta(dir)
     const newSeq = meta.seqCounter + 1
-    const nowIso = (input.now ?? new Date()).toISOString()
+    const nowIso = new Date().toISOString()
     writeLibraryMeta({ version: 1, seqCounter: newSeq, lastConsolidatedAt: meta.lastConsolidatedAt }, dir)
     const tombstone: MnemeEntry = {
       text: `retired: ${reason} (was: ${target.text.slice(0, 120)})`,
@@ -227,7 +225,7 @@ export function retireFact(input: {
     }
     if (isPinned(input.targetSeq, dir)) {
       unpinFact(input.targetSeq, dir)
-      publishFrontPage(dir, input.now ?? new Date())
+      publishFrontPage(dir, new Date())
     }
     return { ok: true, action: 'retired', seq: newSeq, targetSeq: input.targetSeq, slug: doc.slug }
   } catch (e) {
@@ -243,7 +241,6 @@ export function pointFact(input: {
   reason: string
   source: string
   dir?: string
-  now?: Date
   byUser?: boolean
 }): MnemeCorrectResult {
   if (!mnemeEnabled()) return { ok: false, code: 'off', message: 'memory is off (memory.enabled is false in settings).' }
@@ -280,7 +277,7 @@ export function pointFact(input: {
     const successor = holder === doc ? doc.sections.flatMap(s => s.entries).find(e => e.seq === input.replacementSeq)! : replacement.live.entry
     const meta = readLibraryMeta(dir)
     const newSeq = meta.seqCounter + 1
-    const nowIso = (input.now ?? new Date()).toISOString()
+    const nowIso = new Date().toISOString()
     writeLibraryMeta({ version: 1, seqCounter: newSeq, lastConsolidatedAt: meta.lastConsolidatedAt }, dir)
     const section = doc.sections.find(s => s.heading === heading)!
     section.entries = section.entries.filter(e => e.seq !== input.targetSeq)
@@ -307,7 +304,7 @@ export function pointFact(input: {
     }
     if (isPinned(input.targetSeq, dir)) {
       movePin(input.targetSeq, input.replacementSeq, dir, input.byUser === true)
-      publishFrontPage(dir, input.now ?? new Date())
+      publishFrontPage(dir, new Date())
     }
     return { ok: true, action: 'pointed', seq: newSeq, targetSeq: input.targetSeq, slug: doc.slug }
   } catch (e) {

@@ -105,7 +105,6 @@ export function retireFoldToMemory(input: {
   agent?: string
   dir?: string
   sessions?: readonly LedgerEntry[]
-  now?: Date
   wrote?: (id: string) => void
 }): FoldMemoryEnvelope {
   const sessionId = String(getSessionId())
@@ -133,7 +132,7 @@ export function retireFoldToMemory(input: {
       contentWitness: { algorithm: 'sha256' as const, digest: foldMemoryWitness(retired.text) },
       item: { ...item, context: retired.text.slice(`${item.content} (context: `.length, -1) },
     }
-    const pointer = memoryPointerForId(retired.id, { dir, sessions, now: input.now })
+    const pointer = memoryPointerForId(retired.id, { dir, sessions })
     if (pointer === null) return { ...held, state: 'pending', reason: `already in memory as ${retired.id} but no pointer resolves for it` }
     return { ...held, state: 'committed', pointer }
   }
@@ -155,7 +154,7 @@ export function retireFoldToMemory(input: {
   if (row === null || row.text !== expected || row.pin) {
     return { ...base, state: 'pending', reason: `written as ${outcome.id} but the stored row read back ${row === null ? 'absent' : row.pin ? 'pinned' : 'with different text'}` }
   }
-  const pointer = memoryPointerForId(outcome.id, { dir, sessions, now: input.now })
+  const pointer = memoryPointerForId(outcome.id, { dir, sessions })
   if (pointer === null) return { ...base, state: 'pending', reason: `written and read back as ${outcome.id} but no pointer resolves for it` }
   return { ...base, state: 'committed', pointer }
 }

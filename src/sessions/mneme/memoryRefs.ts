@@ -132,7 +132,6 @@ interface CollectOpts {
   libraryDir?: string
   projectRoot?: string | null
   sessions?: readonly LedgerEntry[]
-  now?: Date
 }
 
 function sessionRef(pointer: MemoryPointer): MemoryRef {
@@ -170,7 +169,7 @@ export function collectMemoryRefs(query: string, opts: CollectOpts = {}): Memory
   const dir = opts.libraryDir ?? mnemeLibraryDir()
   const pins = readPins(dir)
   const usage = readUsage(dir)
-  const now = opts.now ?? new Date()
+  const now = new Date()
   const matchers = tokens.map(t => ({ token: t, pattern: wordStart(t), re: new RegExp(wordStart(t)) }))
   for (const pointer of ledgerPointers(query, opts.sessions ?? [])) push(sessionRef(pointer))
   for (const d of catalogDocs(dir)) {
