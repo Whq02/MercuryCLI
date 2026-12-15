@@ -3,7 +3,6 @@ import { killChildOnAbort } from '../../processes/processGroup.js'
 import { subprocessEnv } from '../../processes/subprocessEnv.js'
 import { execFile } from 'node:child_process'
 import { existsSync, statSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { stripExtendedLengthPrefixForPlatform } from '../../host-os/paths.js'
 import { hostShellHint } from '../../host-os/spawn.js'
@@ -16,8 +15,7 @@ import { daemonSnapshot } from '../../../screen/cockpit-gauges/daemonSnapshot.js
 import { healthFixEnabled } from '../healthFix.js'
 import { assessDeployedAssets, LAUNCHER_REDEPLOY } from '../healthDeployedAssets.js'
 import { MERCURY_CONSTITUTION, MERCURY_CREWMATE_CONTRACT } from '../../../engine/system-prompt/mercuryContract.js'
-import { clientContractCheck, modelRefusalsCheck, computeWorkingTreeSha, runRemedyCmd, type CheckSpec, type HealthContext } from '../healthReport.js'
-import { passedOver } from '../../errors/passedOver.js'
+import { clientContractCheck, modelRefusalsCheck, runRemedyCmd, type CheckSpec, type HealthContext } from '../healthReport.js'
 
 async function execGit(args: string[], cwd: string, timeoutMs = 1500, signal?: AbortSignal): Promise<string | null> {
   if (signal?.aborted) return null
@@ -187,21 +185,6 @@ export function identityChecks(context: HealthContext): CheckSpec[] {
             evidence: `running ${basename(entry)} from an installed location (no source checkout above it) — build freshness n/a`,
           }
         }
-        const stampPath = join(dirname(entry), '.build-tree')
-        if (existsSync(stampPath)) {
-          try {
-            const stamped = (await readFile(stampPath, 'utf8')).trim()
-            const current = await computeWorkingTreeSha(root, { signal })
-            if (stamped.length > 0 && current !== null && stamped === current) {
-              return {
-                status: 'ok',
-                evidence: `bundle content-bound — built from exactly this source tree (${stamped.slice(0, 7)})`,
-              }
-            }
-          } catch (error) {
-            passedOver(error)
-          }
-        }
         const ct = await execGit(['log', '-1', '--format=%ct', '--', 'src', 'build.ts'], root, 1500, signal)
         const commitSec = ct ? Number.parseInt(ct, 10) : Number.NaN
         if (!Number.isFinite(commitSec)) {
@@ -232,14 +215,6 @@ export function identityChecks(context: HealthContext): CheckSpec[] {
                         : { ok: false, note: `build exited ${res.status}: ${res.tail.slice(-200)}` }
                     },
                     verify: async () => {
-                      const stamp = join(dirname(entry), '.build-tree')
-                      if (existsSync(stamp)) {
-                        const stamped = (await readFile(stamp, 'utf8')).trim()
-                        const current = await computeWorkingTreeSha(root)
-                        if (stamped && current && stamped === current) {
-                          return { ok: true, note: 'rebuilt bundle is content-bound to this source tree — relaunch to run it' }
-                        }
-                      }
                       const fresh = statSync(entry).mtimeMs
                       return fresh >= commitMs
                         ? { ok: true, note: `bundle now newer than the last src commit (rebuilt ${formatAge(Date.now() - fresh)}) — relaunch to run it` }

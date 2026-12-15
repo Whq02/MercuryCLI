@@ -1,19 +1,17 @@
-
-import { registerSyncExit } from '../processes/syncExit.js'
 import { isReadOnlyDiagnostic } from '../logs/diagnosticReadOnly.js'
 import { isPathAbsentError } from '../errors/errors.js'
 import { projectHomeLeftovers, projectHomeStore } from '../storage/projectHomeStores.js'
 import { MERCURY_PROJECT_DIR } from '../settings/projectConfig.js'
-import { homeDirectory, isHomeDirectory, projectScopePathspec, USER_ROOT_NAMES } from '../files/projectBoundary.js'
+import { homeDirectory, isHomeDirectory, USER_ROOT_NAMES } from '../files/projectBoundary.js'
 import { findGitRoot, type GitRepoState } from '../git/git.js'
 import { settleChildRun } from '../../integrations/ide/childSettle.js'
-import { gitArgs, gitArgsAsync } from '../git/spawnArgs.js'
-import { endProcessTree, killChildOnAbort, strikeProcessGroupNow } from '../processes/processGroup.js'
+import { gitArgs } from '../git/spawnArgs.js'
+import { killChildOnAbort } from '../processes/processGroup.js'
 import { subprocessEnv } from '../processes/subprocessEnv.js'
-import { execFile, spawn, type ChildProcess } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { nodeRuntimeProjection } from '../node-runtime/nodePolicy.js'
-import { readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
-import { basename, join, resolve as resolvePath, sep } from 'node:path'
+import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { basename, join, sep } from 'node:path'
 import { GLYPH } from '../../screen/theme/glyphs.js'
 import { pidAlive } from '../processes/pidAlive.js'
 import { publishAtomic } from '../substrate/fileStore.js'
@@ -37,139 +35,10 @@ import { getUserSpecifiedModelSetting } from '../../models/catalogue/engineModel
 import { computedDefault } from '../../models/catalogue/computedDefault.js'
 import { gitSnapshot } from '../../screen/cockpit/gitSnapshot.js'
 import { healthFixEnabled } from './healthFix.js'
-import { sleep } from '../async/sleep.js'
 import { logError } from '../logs/errorLog.js'
 import { passedOver } from '../errors/passedOver.js'
 import { withDeadline } from '../async/deadline.js'
-import { heldFileRetriesApply } from '../host-os/files.js'
-import { childGetsOwnProcessGroup, processTreeEndMethod } from '../host-os/processes.js'
 import { homeRepoRemovalCommands } from '../host-os/words.js'
-import { sleepSync } from '../async/timers.js'
-
-const treeScratchDirs = new Set<string>()
-const treeScratchGits = new Set<ChildProcess>()
-let treeScratchSweepArmed = false
-const TREE_SCRATCH_RELEASE_MS = 10_000
-const TREE_SCRATCH_RETRY_MS = 50
-
-function removeTreeScratch(dir: string): boolean {
-  try {
-    rmSync(dir, { recursive: true, force: true })
-    treeScratchDirs.delete(dir)
-    return true
-  } catch (error) {
-    passedOver(error)
-    return false
-  }
-}
-
-function sweepTreeScratch(): void {
-  const method = processTreeEndMethod()
-  for (const child of treeScratchGits) {
-    if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) continue
-    if (method === 'win32-taskkill') void endProcessTree(child, 'SIGKILL')
-    else strikeProcessGroupNow(child)
-  }
-  const giveUpAt = Date.now() + TREE_SCRATCH_RELEASE_MS
-  for (const dir of [...treeScratchDirs]) {
-    while (!removeTreeScratch(dir) && Date.now() < giveUpAt) {
-      sleepSync(TREE_SCRATCH_RETRY_MS)
-    }
-  }
-  treeScratchDirs.clear()
-}
-
-async function quickCleanWorkingTreeSha(cwdDir: string, signal?: AbortSignal): Promise<string | null> {
-  const pathspec = projectScopePathspec(cwdDir)
-  const runGit = async (args: string[]): Promise<{ ok: boolean; stdout: string }> => {
-    const argv = await gitArgsAsync(args, cwdDir)
-    return new Promise(resolve => {
-      execFile(
-        'git',
-        argv,
-        { windowsHide: true, cwd: cwdDir, env: { ...subprocessEnv() }, timeout: 15_000, ...(signal ? { signal } : {}) },
-        (err, stdout) => resolve({ ok: err === null, stdout: stdout.trim() }),
-      )
-    })
-  }
-  const [tree, diff, others] = await Promise.all([
-    runGit(['rev-parse', '--verify', 'HEAD^{tree}']),
-    runGit(['diff', '--quiet', 'HEAD', '--', ...pathspec]),
-    runGit(['ls-files', '--others', '--exclude-standard', '--', ...pathspec]),
-  ])
-  if (tree.ok && /^[0-9a-f]{40}$/.test(tree.stdout) && diff.ok && others.ok && others.stdout === '') {
-    return tree.stdout
-  }
-  return null
-}
-
-export async function computeWorkingTreeSha(cwdDir: string, opts?: { signal?: AbortSignal }): Promise<string | null> {
-  const signal = opts?.signal
-  if (signal?.aborted) return null
-  const cleanTree = await quickCleanWorkingTreeSha(cwdDir, signal)
-  if (cleanTree !== null) return cleanTree
-  const { mkdirSync, mkdtempSync } = await import('node:fs')
-  const { tmpdir } = await import('node:os')
-  const idxDir = mkdtempSync(join(tmpdir(), 'gate-tree-'))
-  treeScratchDirs.add(idxDir)
-  if (!treeScratchSweepArmed) {
-    treeScratchSweepArmed = true
-    registerSyncExit(sweepTreeScratch)
-  }
-  const idx = join(idxDir, 'index')
-  const objects = join(idxDir, 'objects')
-  mkdirSync(objects, { recursive: true })
-  const repoObjects = await new Promise<string | null>(resolve => {
-    execFile(
-      'git',
-      gitArgs(['rev-parse', '--git-path', 'objects'], cwdDir),
-      { windowsHide: true, cwd: cwdDir, env: { ...subprocessEnv() }, timeout: 15_000, ...(signal ? { signal } : {}) },
-      (err, stdout) => resolve(err ? null : stdout.trim()),
-    )
-  })
-  const env = {
-    ...subprocessEnv(),
-    GIT_INDEX_FILE: idx,
-    ...(repoObjects
-      ? { GIT_OBJECT_DIRECTORY: objects, GIT_ALTERNATE_OBJECT_DIRECTORIES: resolvePath(cwdDir, repoObjects) }
-      : {}),
-  }
-  const run = async (args: string[]): Promise<string | null> => {
-    const argv = await gitArgsAsync(args, cwdDir)
-    return new Promise(resolvePromise => {
-      const ownGroup = childGetsOwnProcessGroup()
-      const child = execFile(
-        'git',
-        argv,
-        { windowsHide: true, cwd: cwdDir, env, ...(ownGroup ? { detached: true, timeout: 15_000, ...(signal ? { signal } : {}) } : {}) },
-        (err, stdout) => {
-          treeScratchGits.delete(child)
-          resolvePromise(err ? null : stdout.trim())
-        },
-      )
-      treeScratchGits.add(child)
-      if (!ownGroup) void settleChildRun(child, { timeoutMs: 15_000, ...(signal ? { signal } : {}) })
-    })
-  }
-  try {
-    if (signal?.aborted) return null
-    if ((await run(['read-tree', 'HEAD'])) === null) return null
-    if ((await run(['add', '-A', ...projectScopePathspec(cwdDir)])) === null) return null
-    const tree = await run(['write-tree', '--missing-ok'])
-    return tree && tree.length > 0 ? tree : null
-  } catch (error) {
-    passedOver(error)
-    return null
-  } finally {
-    if (!removeTreeScratch(idxDir) && heldFileRetriesApply()) {
-      const giveUpAt = Date.now() + TREE_SCRATCH_RELEASE_MS
-      while (treeScratchDirs.has(idxDir) && Date.now() < giveUpAt) {
-        await sleep(TREE_SCRATCH_RETRY_MS)
-        removeTreeScratch(idxDir)
-      }
-    }
-  }
-}
 
 function gitLogSubjects(dir: string, limit: number): Promise<string[] | null> {
   return new Promise(resolve => {
