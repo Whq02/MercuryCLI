@@ -14,5 +14,5 @@ export function useShortcutDisplay(
 export function useActionAffordance(action: string, context: KeybindingContextName): ActionAffordance {
   const keys = useOptionalKeybindingContext()
   if (!keys) return { kind: 'unbound', reason: 'keybindings have not loaded yet' }
-  return actionAffordance(action, context, keys.bindings, getPlatform())
+  return actionAffordance(action, context, keys.bindings)
 }

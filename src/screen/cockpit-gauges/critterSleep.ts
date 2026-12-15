@@ -133,8 +133,8 @@ export function critterSleepSince(): number {
   return sleepSince
 }
 
-export function critterLiveFrameKey(now: number = Date.now()): string {
-  return critterFrameKey(now, sleepSince !== 0, swayAnchor, sleepSince)
+export function critterLiveFrameKey(): string {
+  return critterFrameKey(Date.now(), sleepSince !== 0, swayAnchor, sleepSince)
 }
 
 export function subscribeCritterSleep(cb: () => void): () => void {

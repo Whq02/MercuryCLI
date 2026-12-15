@@ -186,8 +186,8 @@ export function actionAffordance(
   action: string,
   context: KeybindingContextName,
   bindings: readonly ParsedBinding[],
-  platform: DisplayPlatform = getPlatform() as DisplayPlatform,
 ): ActionAffordance {
+  const platform = getPlatform() as DisplayPlatform
   const own = bindings.findLast(b => b.action === action && b.context === context)
   if (!own) {
     const meta = (ACTION_GRAPH as Record<string, ActionMeta>)[action]

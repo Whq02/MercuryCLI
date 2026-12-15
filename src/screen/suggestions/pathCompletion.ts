@@ -13,7 +13,6 @@ type PathEntry = {
 }
 
 type PathCompletionOptions = {
-  basePath?: string
   maxResults?: number
 }
 
@@ -68,7 +67,7 @@ export async function getPathCompletions(
   partialPath: string,
   options?: PathCompletionOptions,
 ): Promise<PathSuggestionItem[]> {
-  const basePath = options?.basePath ?? getCwd()
+  const basePath = getCwd()
   const maxResults = options?.maxResults ?? DEFAULT_MAX_RESULTS
   const { prefix, namePrefix } = splitPartialPath(partialPath)
 

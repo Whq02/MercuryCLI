@@ -147,15 +147,16 @@ function filePage(hit: ConventionHit, text: string, width: number): Page {
   }
 }
 
-function factSignalLine(ref: OpenRef, dir: string = mnemeLibraryDir()): string | null {
+function factSignalLine(ref: OpenRef): string | null {
   const seq = seqOf(ref)
   const id = seq !== null ? `seq:${seq}` : ref.kind === 'mneme-pending' && ref.capturedAt !== undefined ? `pending:${ref.capturedAt}` : null
   if (id === null) return null
-  const counts = signalCounts(readSignalLog(dir))[id] ?? { offered: 0, opened: 0, cited: 0 }
+  const counts = signalCounts(readSignalLog(mnemeLibraryDir()))[id] ?? { offered: 0, opened: 0, cited: 0 }
   return `offered ${counts.offered} · opened ${counts.opened} · cited ${counts.cited} (last ${SIGNAL_TURN_LIMIT} turns)`
 }
 
-function factPageLines(ref: OpenRef, width: number, docs: MnemeTopicDoc[] = topicPageDocs()): PageLine[] {
+function factPageLines(ref: OpenRef, width: number): PageLine[] {
+  const docs = topicPageDocs()
   if (ref.missing) return [{ kind: 'meta', text: 'pinned, but no topic page holds this fact any more · u unpins it' }]
   const slug = slugOf(ref)
   const signal = factSignalLine(ref)
