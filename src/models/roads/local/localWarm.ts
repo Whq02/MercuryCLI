@@ -42,15 +42,6 @@ const LOCAL_KEEP_ALIVE_HOLD_MS = 30 * 60_000
 const LOCAL_KEEP_ALIVE_TOUCH_TIMEOUT_MS = 10_000
 const LOCAL_WARM_OUTPUT_FLOOR = 1024
 
-export interface LocalWarmIo {
-  fetchImpl?: typeof fetch
-  now?: () => number
-  settleMs?: number
-  tickMs?: number
-  probeTimeoutMs?: number
-  ceilingMs?: number
-}
-
 interface LocalWarmKnobs {
   numCtx?: number
   numBatch: number
@@ -89,7 +80,6 @@ interface InFlightWarm {
 interface WarmState {
   context: LocalWarmContextProvider | null
   live: () => boolean
-  io: LocalWarmIo
   unsubscribe: (() => void) | null
   settleTimer: ReturnType<typeof setTimeout> | null
   liveWaits: number
@@ -111,7 +101,6 @@ interface WarmState {
 const state: WarmState = {
   context: null,
   live: () => true,
-  io: {},
   unsubscribe: null,
   settleTimer: null,
   liveWaits: 0,
@@ -128,10 +117,6 @@ const state: WarmState = {
   touches: 0,
   lastTouch: null,
   lastWarm: null,
-}
-
-function nowMs(): number {
-  return state.io.now?.() ?? Date.now()
 }
 
 function keyOf(record: Pick<LocalModelRecord, 'id' | 'server'>): string {
@@ -289,8 +274,8 @@ async function warm(record: LocalModelRecord, model: string): Promise<void> {
   const controller = new AbortController()
   const flight: InFlightWarm = { key, wireModel: record.id, controller }
   state.inFlight = flight
-  const startedAt = nowMs()
-  const ceiling = startTimeout(() => controller.abort(), state.io.ceilingMs ?? LOCAL_WARM_CEILING_MS)
+  const startedAt = Date.now()
+  const ceiling = startTimeout(() => controller.abort(), LOCAL_WARM_CEILING_MS)
   ceiling.unref?.()
   try {
     const context = await provider()
@@ -307,7 +292,6 @@ async function warm(record: LocalModelRecord, model: string): Promise<void> {
     const credential = resolveLocalApiKey()
     const streamOptions: CompatStreamOptions = {
       ...(credential ? { apiKey: credential.key } : {}),
-      ...(state.io.fetchImpl ? { fetchImpl: state.io.fetchImpl } : {}),
       url: ollamaChatUrl(record.baseUrl),
       request: body.request,
       signal: controller.signal,
@@ -324,7 +308,7 @@ async function warm(record: LocalModelRecord, model: string): Promise<void> {
       else if (event.type === 'usage') usage = event.usage
       else if (event.type === 'finish') finished = true
     }
-    const elapsedMs = nowMs() - startedAt
+    const elapsedMs = Date.now() - startedAt
     if (controller.signal.aborted || fault?.kind === 'cancelled') return
     if (fault !== undefined && !finished) {
       state.failed += 1
@@ -333,10 +317,10 @@ async function warm(record: LocalModelRecord, model: string): Promise<void> {
     }
     state.sent.set(key, { ...(body.knobs.numCtx !== undefined ? { numCtx: body.knobs.numCtx } : {}), numBatch: body.knobs.numBatch ?? chooseLocalBatch(localBatchSettingOf(record), undefined) })
     state.warmed.add(key)
-    state.recent = { key, at: nowMs() }
+    state.recent = { key, at: Date.now() }
     state.lastWarm = { model: record.id, promptTokens, usage, elapsedMs }
     logForDebugging(`[local-warm] warm of ${record.id} settled in ${Math.round(elapsedMs / 1000)}s: prompt_eval_count=${String(usage?.inputTokens)} cached=${String(usage?.cachedInputTokens)}`)
-    await confirmServedWindow(record, { ...(state.io.fetchImpl ? { fetchImpl: state.io.fetchImpl } : {}), signal: controller.signal }).catch(passedOverAs(undefined))
+    await confirmServedWindow(record, { signal: controller.signal }).catch(passedOverAs(undefined))
   } catch (error) {
     if (controller.signal.aborted) return
     state.failed += 1
@@ -361,16 +345,15 @@ function startClock(record: LocalModelRecord): void {
   stopClock('the model changed')
   const timer = startInterval(() => {
     void tick()
-  }, state.io.tickMs ?? LOCAL_KEEP_ALIVE_TICK_MS)
+  }, LOCAL_KEEP_ALIVE_TICK_MS)
   timer.unref?.()
   state.clock = { key, timer }
-  logForDebugging(`[local-warm] keep-alive clock for ${key} started: a touch every ${Math.round((state.io.tickMs ?? LOCAL_KEEP_ALIVE_TICK_MS) / 1000)}s holds the model for ${LOCAL_KEEP_ALIVE_HOLD}`)
+  logForDebugging(`[local-warm] keep-alive clock for ${key} started: a touch every ${Math.round(LOCAL_KEEP_ALIVE_TICK_MS / 1000)}s holds the model for ${LOCAL_KEEP_ALIVE_HOLD}`)
 }
 
 async function probe(record: LocalModelRecord, path: string, init?: { method?: 'GET' | 'POST'; body?: unknown; timeoutMs?: number }): Promise<unknown> {
-  const fetchImpl = state.io.fetchImpl ?? localFetch
   const key = resolveLocalApiKey()
-  const response = await fetchWithProviderDeadline(fetchImpl, 'local', init?.timeoutMs ?? state.io.probeTimeoutMs ?? LOCAL_PROBE_TIMEOUT_MS, `${serverRootOf(record)}${path}`, {
+  const response = await fetchWithProviderDeadline(localFetch, 'local', init?.timeoutMs ?? LOCAL_PROBE_TIMEOUT_MS, `${serverRootOf(record)}${path}`, {
     method: init?.method ?? 'GET',
     headers: {
       accept: 'application/json',
@@ -413,16 +396,16 @@ async function tick(): Promise<void> {
     const ps = rec(await probe(record, '/api/ps').catch(passedOverAs(undefined)))
     const models = Array.isArray(ps?.models) ? (ps!.models as unknown[]).map(rec) : []
     const entry = models.find(m => m !== undefined && (m.model === record.id || m.name === record.id))
-    const verdict = keepAliveTouchDue(entry, knobs, nowMs(), record.contextWindow?.source === 'served' ? record.contextWindow.tokens : undefined)
+    const verdict = keepAliveTouchDue(entry, knobs, Date.now(), record.contextWindow?.source === 'served' ? record.contextWindow.tokens : undefined)
     if (!verdict.due) return
     const body = { model: record.id, keep_alive: LOCAL_KEEP_ALIVE_HOLD, options: { ...(knobs.numCtx !== undefined ? { num_ctx: knobs.numCtx } : {}), num_batch: knobs.numBatch } }
-    const answer = await probe(record, '/api/generate', { method: 'POST', body, timeoutMs: state.io.probeTimeoutMs ?? LOCAL_KEEP_ALIVE_TOUCH_TIMEOUT_MS }).catch(passedOverAs(undefined))
+    const answer = await probe(record, '/api/generate', { method: 'POST', body, timeoutMs: LOCAL_KEEP_ALIVE_TOUCH_TIMEOUT_MS }).catch(passedOverAs(undefined))
     if (answer === undefined) {
       logForDebugging(`[local-warm] keep-alive touch of ${record.id} got no answer`)
       return
     }
     state.touches += 1
-    state.lastTouch = { model: record.id, keepAlive: LOCAL_KEEP_ALIVE_HOLD, ...(knobs.numCtx !== undefined ? { numCtx: knobs.numCtx } : {}), numBatch: knobs.numBatch, atMs: nowMs() }
+    state.lastTouch = { model: record.id, keepAlive: LOCAL_KEEP_ALIVE_HOLD, ...(knobs.numCtx !== undefined ? { numCtx: knobs.numCtx } : {}), numBatch: knobs.numBatch, atMs: Date.now() }
     logForDebugging(`[local-warm] keep-alive touch: ${record.id} keep_alive=${LOCAL_KEEP_ALIVE_HOLD} num_ctx=${String(knobs.numCtx)} num_batch=${knobs.numBatch} (was expiring in ${Math.round(verdict.remainingMs / 1000)}s)`)
   } catch (error) {
     logForDebugging(`[local-warm] keep-alive tick failed: ${error instanceof Error ? error.message : String(error)}`)
@@ -465,7 +448,7 @@ async function settle(): Promise<void> {
   const key = keyOf(record)
   if (state.inFlight?.key === key) return
   cancelInFlight('a later switch replaces it')
-  if (state.recent !== null && state.recent.key === key && nowMs() - state.recent.at < LOCAL_WARM_REPEAT_QUIET_MS) return
+  if (state.recent !== null && state.recent.key === key && Date.now() - state.recent.at < LOCAL_WARM_REPEAT_QUIET_MS) return
   await warm(record, model)
 }
 
@@ -473,16 +456,15 @@ function scheduleSettle(): void {
   if (state.settleTimer !== null) stopTimeout(state.settleTimer)
   const timer = startTimeout(() => {
     settle().catch(error => logForDebugging(`[local-warm] warm not started: ${error instanceof Error ? error.message : String(error)}`))
-  }, state.io.settleMs ?? LOCAL_WARM_SETTLE_MS)
+  }, LOCAL_WARM_SETTLE_MS)
   timer.unref?.()
   state.settleTimer = timer
 }
 
-export function armLocalWarm(context: LocalWarmContextProvider, opts?: { live?: () => boolean; io?: LocalWarmIo }): () => void {
+export function armLocalWarm(context: LocalWarmContextProvider, opts?: { live?: () => boolean }): () => void {
   disarmLocalWarm()
   state.context = context
   state.live = opts?.live ?? (() => true)
-  state.io = opts?.io ?? {}
   state.unsubscribe = subscribeEngineModelOverride(() => {
     state.liveWaits = 0
     scheduleSettle()
