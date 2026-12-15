@@ -508,7 +508,6 @@ export const DOCKER_READ_ONLY_COMMANDS: Record<string, ExternalCommandConfig> = 
 type ValidateOptions = {
   commandName?: string
   rawCommand?: string
-  xargsTargetCommands?: string[]
 }
 
 export function validateFlags(tokens: string[], startIndex: number, config: ExternalCommandConfig, options?: ValidateOptions): boolean {
@@ -518,6 +517,5 @@ export function validateFlags(tokens: string[], startIndex: number, config: Exte
     ...(config.respectsDoubleDash === false ? { dashDashIsAnOperand: true } : {}),
     ...(name === 'git' ? { countShorthand: true, descendingSort: true } : {}),
     ...(name === 'grep' ? { attachedNumbers: true } : {}),
-    ...(name === 'xargs' && options?.xargsTargetCommands ? { targets: options.xargsTargetCommands } : {}),
   })
 }

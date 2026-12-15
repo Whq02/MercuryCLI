@@ -97,12 +97,6 @@ async function promptSecretWithoutEcho(promptText: string): Promise<string> {
 }
 
 export interface ProviderAuthIo {
-  key?: string
-  mode?: 'key' | 'device' | 'oauth' | 'coding'
-  region?: 'global' | 'mainland-cn'
-  promptKey?: (promptText: string) => Promise<string>
-  writeOut?: (text: string) => void
-  writeErr?: (text: string) => void
   exit?: (code: number) => void
 }
 
@@ -119,8 +113,8 @@ export async function providerAuthLogin(
   opts: { email?: string; sso?: boolean; key?: string; device?: boolean; coding?: boolean; region?: 'global' | 'mainland-cn' } = {},
   io: ProviderAuthIo = {},
 ): Promise<{ ok: boolean; code: number; receipt: string }> {
-  const out = io.writeOut ?? defaultWriteOut
-  const err = io.writeErr ?? defaultWriteErr
+  const out = defaultWriteOut
+  const err = defaultWriteErr
   const finish = (ok: boolean, receipt: string, code = ok ? 0 : 1): { ok: boolean; code: number; receipt: string } => {
     if (ok) out(`${receipt}\n`)
     else err(`${receipt}\n`)
@@ -146,7 +140,7 @@ export async function providerAuthLogin(
   }
 
   if (normalized === 'anthropic') {
-    const providedKey = io.key ?? opts.key
+    const providedKey = opts.key
     if (providedKey !== undefined) {
       await saveApiKey(providedKey.trim())
       return finish(true, 'Anthropic API key stored.')
@@ -155,7 +149,7 @@ export async function providerAuthLogin(
     return { ok: true, code: 0, receipt: 'Signed in' }
   }
 
-  const mode = io.mode ?? (opts.device ? 'device' : opts.coding ? 'coding' : undefined)
+  const mode = (opts.device ? 'device' : opts.coding ? 'coding' : undefined)
   if (mode === 'device') {
     if (normalized === 'openai') {
       const outcome = await runOpenaiDeviceLogin(words => out(`${words}\n`))
@@ -172,7 +166,7 @@ export async function providerAuthLogin(
     }
     if (normalized === 'moonshot') {
       const outcome = await runKimiDeviceLogin({
-        region: io.region ?? opts.region ?? 'global',
+        region: opts.region ?? 'global',
         onEvent: ev => {
           if (ev.phase === 'waiting' && ev.polls === 0) out(`Visit ${ev.start.verificationUri} and enter code ${ev.start.userCode}\n`)
         },
@@ -218,7 +212,7 @@ export async function providerAuthLogin(
     }
   }
 
-  const promptFn = io.promptKey ?? (text => promptSecretWithoutEcho(text))
+  const promptFn = promptSecretWithoutEcho
   const keyHost = normalized.startsWith('compat/') && !configuredCompatEndpoints().some(endpoint => !endpoint.builtIn && `compat/${endpoint.name}` === normalized) ? keyHostById(normalized.slice('compat/'.length)) : undefined
   const label = keyHost !== undefined
     ? keyHost.label
@@ -230,7 +224,7 @@ export async function providerAuthLogin(
     : normalized !== 'devin' && !normalized.startsWith('compat') && normalized !== 'openai-compat'
       ? `${keyPageLine(normalized as KeyFamilyValue)}\n`
       : ''
-  const rawKey = io.key ?? opts.key ?? (await promptFn(`${guide}Enter ${label} API key: `))
+  const rawKey = opts.key ?? (await promptFn(`${guide}Enter ${label} API key: `))
   const key = rawKey.trim()
   if (!key) {
     return finish(false, `No ${label} API key entered — nothing stored.`, 1)
@@ -335,7 +329,7 @@ function refusalWordsOf(family: string): string | undefined {
 }
 
 export async function providerAuthList(opts: { json?: boolean } = {}, io: ProviderAuthIo = {}): Promise<{ code: number; rows: Array<{ id: string; name: string; label: string; signedIn: boolean; source: string; refused?: string }> }> {
-  const out = io.writeOut ?? defaultWriteOut
+  const out = defaultWriteOut
   const slots = allAccountSlots()
   const menuRows = loginFamilyRows({ engineLegs: true }).filter(row => row.value !== ADD_ENDPOINT_ROW_VALUE)
   const listedOnceSignedIn = new Set<string>(menuRows.filter(row => loginFamilySectionOf(row) === 'host' || loginFamilySectionOf(row) === 'sign-in').map(row => row.value))
@@ -367,8 +361,8 @@ export async function providerAuthList(opts: { json?: boolean } = {}, io: Provid
 }
 
 export async function providerAuthStatus(familyRaw?: string, opts: { json?: boolean } = {}, io: ProviderAuthIo = {}): Promise<{ code: number }> {
-  const out = io.writeOut ?? defaultWriteOut
-  const err = io.writeErr ?? defaultWriteErr
+  const out = defaultWriteOut
+  const err = defaultWriteErr
   if (!familyRaw || familyRaw.trim() === '') {
     await authStatus(opts)
     return { code: 0 }
@@ -421,8 +415,8 @@ export async function providerAuthStatus(familyRaw?: string, opts: { json?: bool
 }
 
 export async function providerAuthLogout(familyRaw?: string, io: ProviderAuthIo = {}): Promise<{ ok: boolean; code: number; receipt: string }> {
-  const out = io.writeOut ?? defaultWriteOut
-  const err = io.writeErr ?? defaultWriteErr
+  const out = defaultWriteOut
+  const err = defaultWriteErr
   if (!familyRaw || familyRaw.trim() === '') {
     await authLogout()
     return { ok: true, code: 0, receipt: 'Signed out' }

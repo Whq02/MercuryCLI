@@ -75,7 +75,6 @@ export interface ControlServerDeps {
   controlKey: string
   isReady: () => boolean
   whenReady?: () => Promise<void>
-  startingHoldMs?: number
   onShutdown: (reapWorkers: boolean) => ShutdownReceipt | Promise<ShutdownReceipt>
   hello?: () => DaemonHelloFacts
   restartWhenIdle?: (by: string) => { state: 'restarting' | 'armed' | 'refused'; live: number; detail?: string }
@@ -619,7 +618,7 @@ async function routeControlRequest(
   }
 
   if (!deps.isReady()) {
-    const holdMs = !PROMPT_WHILE_STARTING.has(op) ? (deps.startingHoldMs ?? ESTARTING_HOLD_MS) : 0
+    const holdMs = !PROMPT_WHILE_STARTING.has(op) ? ESTARTING_HOLD_MS : 0
     if (holdMs <= 0 || !(await awaitReadiness(deps, holdMs))) {
       return answer(sock, {
         ok: false,
