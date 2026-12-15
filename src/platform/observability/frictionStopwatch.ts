@@ -1,9 +1,8 @@
 import { keysOf } from '../primitives/entriesOf.js'
 
-export type FrictionTransition = 'boot-interactive' | 'screen-switch' | 'picker-open'
+export type FrictionTransition = 'screen-switch' | 'picker-open'
 
 const FRICTION_BUDGETS_MS: Record<FrictionTransition, number> = {
-  'boot-interactive': 4_000,
   'screen-switch': 250,
   'picker-open': 250,
 }
@@ -20,7 +19,6 @@ function freshSlot(): TransitionSlot {
 }
 
 const slots: Record<FrictionTransition, TransitionSlot> = {
-  'boot-interactive': freshSlot(),
   'screen-switch': freshSlot(),
   'picker-open': freshSlot(),
 }
@@ -33,20 +31,14 @@ function pushSample(slot: TransitionSlot, ms: number): void {
   }
 }
 
-export function markTransitionStart(
-  name: Exclude<FrictionTransition, 'boot-interactive'>,
-): void {
-  const atMs: number = Date.now()
-  slots[name].pendingStartMs = atMs
+export function markTransitionStart(name: FrictionTransition): void {
+  slots[name].pendingStartMs = Date.now()
 }
 
-export function markTransitionEnd(
-  name: Exclude<FrictionTransition, 'boot-interactive'>,
-): void {
-  const atMs: number = Date.now()
+export function markTransitionEnd(name: FrictionTransition): void {
   const slot = slots[name]
   if (slot.pendingStartMs === null) return
-  pushSample(slot, atMs - slot.pendingStartMs)
+  pushSample(slot, Date.now() - slot.pendingStartMs)
   slot.pendingStartMs = null
 }
 

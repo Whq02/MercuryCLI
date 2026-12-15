@@ -193,7 +193,6 @@ function FrictionSection(): React.ReactNode {
   const rows = frictionSnapshot().filter(r => r.samples > 0)
   if (rows.length === 0) return null
   const label: Record<FrictionTransition, string> = {
-    'boot-interactive': 'boot→interactive',
     'screen-switch': 'screen switch',
     'picker-open': 'picker open',
   }
