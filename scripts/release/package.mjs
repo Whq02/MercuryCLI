@@ -114,7 +114,6 @@ cpSync(vsixSrc, join(pkgDir, 'mercury-vscode.vsix'))
   const stagedManifest = JSON.parse(readFileSync(stagedManifestPath, 'utf8'))
   stagedManifest.releaseLayout = releaseLayoutSection(pkgDir, TARGET)
   writeFileSync(stagedManifestPath, JSON.stringify(stagedManifest, null, 2) + '\n')
-  ok(`releaseLayout: primary ${stagedManifest.releaseLayout.primary.path}, ${stagedManifest.releaseLayout.compatibility.length} compat member(s), floor ${FLOOR.floorVersion}`)
 }
 
 const argLicense = process.argv.indexOf('--license-id')
