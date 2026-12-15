@@ -14,9 +14,7 @@ packaged as a Blender extension).
 
 One switch: the **"Blender dev lanes"** Boot Menu row (`MERCURY_BLENDER=1`),
 the same flag that arms `.blend` awareness, the headless launch profiles,
-and the debugpy attach recipe. Off is byte-identical to a build without any
-of it: no tool, no client, no token file, no readiness row, no line in the
-harness map the model reads. Armed, the tool joins the catalog beside `.blend`
+and the debugpy attach recipe. The tool joins the catalog beside `.blend`
 files (the bounded
 walk finds at least one `.blend` file, which is the unit of work) **or**
 wherever Blender is located (a `MERCURY_BLENDER_BIN` pin, a `blender` on
@@ -53,9 +51,8 @@ binary `userpref.blend`, so the install
 receipt prints both ways to enable it: Edit > Preferences > Add-ons, search
 "Mercury"; or run the printed
 `--python-expr "…addon_enable(module='mercury_blender_bridge'); …save_userpref()"`
-one-liner yourself. `op:"blender_status"` reports enablement as unknowable
-from disk; an **answering** bridge is the proof of installed + enabled +
-open. `op:"blender_bridge_uninstall"` removes the directory whole, including the token
+one-liner yourself. `op:"blender_status"` reports whether the bridge answers.
+`op:"blender_bridge_uninstall"` removes the directory whole, including the token
 and config.
 
 ## The verbs
@@ -158,6 +155,5 @@ Python **breakpoint** debugging inside Blender stays with the Debug tool's
 debugpy recipe (the Launch tool's blender-debug row prints the listener
 line). The Launch tool also prints operator-run headless profiles with
 arguments in documented order. In-Blender scene/object/render truth, file opens, still
-renders, reports, and `python_run` live here. There is no test-run road:
-Blender has no test framework, and a rendered image is not a test run.
+renders, reports, and `python_run` live here.
 
