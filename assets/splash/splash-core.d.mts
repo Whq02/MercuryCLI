@@ -221,8 +221,8 @@ export const RAMP: number[][]
 export const TRUECOLOR_QUERY: string
 export function truecolorFingerprintOf(env: Record<string, string | undefined>): string | null
 export function truecolorEchoOf(setting: string): boolean
-export function truecolorAskableOf(env: Record<string, string | undefined>, platform?: string): boolean
-export function splashTierOf(env: Record<string, string | undefined>, platform?: string, echoed?: boolean): SplashTier
+export function truecolorAskableOf(env: Record<string, string | undefined>): boolean
+export function splashTierOf(env: Record<string, string | undefined>, echoed?: boolean): SplashTier
 export const ACCENT_FAMILIES: Record<string, SplashAccentFamily>
 export const DEFAULT_CRITTER: string
 export function accentFamilyKeyOf(raw: unknown): string

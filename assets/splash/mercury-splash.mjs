@@ -170,7 +170,7 @@ function askTruecolorOnce() {
 }
 
 let askedTruecolor = SHOULD_ASK_TRUECOLOR ? await askTruecolorOnce() : null
-const TIER = splashTierOf(ENV, process.platform, askedTruecolor === true)
+const TIER = splashTierOf(ENV, askedTruecolor === true)
 const NOCOLOR = TIER === 'plain'
 const TRUECOLOR = TIER === 'truecolor'
 const ANSI16 = TIER === '16'

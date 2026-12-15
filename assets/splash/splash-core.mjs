@@ -262,8 +262,8 @@ export function truecolorFingerprintOf(env) {
 export function truecolorEchoOf(setting) {
   return /(?:^|;)48[:;]2[:;](?:\d*[:;])?1[:;]2[:;]3(?:;|m|$)/.test(setting)
 }
-export function truecolorAskableOf(env, platform = process.platform) {
-  if (platform === 'win32') return false
+export function truecolorAskableOf(env) {
+  if (process.platform === 'win32') return false
   const fc = env.FORCE_COLOR
   if (Boolean(env.NO_COLOR) && (fc === undefined || !['', '1', '2', '3', 'true'].includes(fc))) return false
   if (fc !== undefined || env.TMUX || env.STY || env.TERM_PROGRAM === 'Apple_Terminal' || env.MERCURY_TRUECOLOR !== undefined) return false
@@ -271,12 +271,12 @@ export function truecolorAskableOf(env, platform = process.platform) {
   const term = env.TERM
   return term !== undefined && term !== 'dumb' && term !== 'linux' && !term.startsWith('screen')
 }
-export function splashTierOf(env, platform = process.platform, echoed = false) {
+export function splashTierOf(env, echoed = false) {
   const fc = env.FORCE_COLOR
   if (fc === undefined ? Boolean(env.NO_COLOR) : !['', '1', '2', '3', 'true'].includes(fc)) return 'plain'
   const term = env.TERM || ''
   const flag = (env.MERCURY_TRUECOLOR || '').trim().toLowerCase()
-  if (platform === 'win32') {
+  if (process.platform === 'win32') {
     if (!/^(dumb|linux)$/.test(term) && flag !== '0' && (['1', 'true', 'yes', 'on'].includes(flag) || truecolorFingerprintOf(env) !== null || echoed === true)) return 'truecolor'
     return '256'
   }
