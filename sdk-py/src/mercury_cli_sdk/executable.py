@@ -10,9 +10,9 @@ GIT_BASH_COMMAND_FAMILY = 'mercury-managed-command'
 HOMEBREW_COMMANDS = ('/opt/homebrew/bin/mercury', '/usr/local/bin/mercury', '/home/linuxbrew/.linuxbrew/bin/mercury')
 
 
-def executable_of(executable: str | list[str] | None, env: dict[str, str] | None = None, cwd: str | None = None, platform: str | None = None) -> list[str]:
+def executable_of(executable: str | list[str] | None, env: dict[str, str] | None = None, cwd: str | None = None) -> list[str]:
     environment: dict[str, str] = dict(os.environ) if env is None else env
-    win = (sys.platform if platform is None else platform) == 'win32'
+    win = sys.platform == 'win32'
     def variable(name: str) -> str | None:
         if name in environment or not win: return environment.get(name)
         return next((value for key, value in environment.items() if key.upper() == name), None)

@@ -7,8 +7,8 @@ export const MANAGED_SHIM_FAMILY = 'mercury-managed-shim'
 export const GIT_BASH_COMMAND_FAMILY = 'mercury-managed-command'
 export const HOMEBREW_COMMANDS = ['/opt/homebrew/bin/mercury', '/usr/local/bin/mercury', '/home/linuxbrew/.linuxbrew/bin/mercury'] as const
 
-export function executableOf(executable: string | readonly string[] | undefined, env: NodeJS.ProcessEnv = process.env, cwd = process.cwd(), platform: string = process.platform): string[] {
-  const win = platform === 'win32'
+export function executableOf(executable: string | readonly string[] | undefined, env: NodeJS.ProcessEnv = process.env, cwd = process.cwd()): string[] {
+  const win = process.platform === 'win32'
   const keys = Object.keys(env)
   const variable = (name: string): string | undefined => env[name] ?? (win ? env[keys.find(key => key.toUpperCase() === name) ?? name] : undefined)
   const parts = executable === undefined ? [variable('MERCURY_BIN') || 'mercury'] : typeof executable === 'string' ? [executable] : [...executable]
