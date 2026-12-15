@@ -523,7 +523,7 @@ function hostRoadControls(run: HostRoadRun, { ask, emit, lifetimeSignal, signal,
     }
     if (!await setupVendorTool(id, question, emit, signal)) return false
     const saved = vendorKey(id)
-    const held = saved ? await checkVendorKey(id, saved, undefined, signal) : undefined
+    const held = saved ? await checkVendorKey(id, saved, signal) : undefined
     if (held !== undefined && typeof held !== 'string') return true
     const entered = await askVendorKey(id, question, signal, held ? { refused: held } : {})
     if (!entered) return saved !== undefined

@@ -212,7 +212,7 @@ export const runCloudPanel: LlmHostRoad = async (ask, emit, signal) => {
         return { ok: true, words: [...(firstKey ? [hostKeySavedWords(firstKey)] : []), `${machine.target} answers · it is Linux and has what a runner needs`].join(' · ') }
       }
       if (machine.target === 'modal') {
-        const checkedKey = await checkVendorKey('modal', vendorKey('modal') ?? '', undefined, bounded)
+        const checkedKey = await checkVendorKey('modal', vendorKey('modal') ?? '', bounded)
         return typeof checkedKey === 'string' ? { ok: false, words: checkedKey + ' · replace the token under MODAL' } : { ok: true, words: 'Modal accepted the token · nothing is rented until a run starts' }
       }
       const askId = machine.vast?.askId

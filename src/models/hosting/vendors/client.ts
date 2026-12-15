@@ -35,11 +35,11 @@ const savedRecordKey = (record: Pick<HostRecord, 'vendor' | 'apiBaseUrl' | 'id' 
   if (vendor !== 'huggingface') return vendorKey(vendor)
   try { return hostHuggingfaceCredential(record)?.key } catch (error) { passedOver(error); return undefined }
 }
-export function vendorClient(record: Pick<HostRecord, 'vendor' | 'apiBaseUrl' | 'id' | 'huggingfaceCredential'> | HostVendorId = 'runpod', options: { key?: string; apiBaseUrl?: string } = {}): HostVendor {
+export function vendorClient(record: Pick<HostRecord, 'vendor' | 'apiBaseUrl' | 'id' | 'huggingfaceCredential'> | HostVendorId = 'runpod', options: { key?: string } = {}): HostVendor {
   const vendor = typeof record === 'string' ? record : record.vendor ?? 'runpod'
   const key = options.key ?? (typeof record === 'string' ? vendorKey(vendor) : vendor === 'huggingface' ? hostHuggingfaceCredential(record)?.key : vendorKey(vendor))
   if (!key) throw new Error('The saved ' + vendorLabel(vendor) + ' key is unavailable. Connect ' + vendorLabel(vendor) + ' from /llmhost.')
-  const base = options.apiBaseUrl ?? (typeof record === 'string' ? undefined : record.apiBaseUrl)
+  const base = typeof record === 'string' ? undefined : record.apiBaseUrl
   if (vendor === 'vast') return new VastClient(key, base)
   if (vendor === 'lambda') return new LambdaClient(key, base)
   if (vendor === 'hyperstack') return new HyperstackClient(key, base)

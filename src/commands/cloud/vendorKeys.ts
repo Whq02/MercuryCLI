@@ -8,16 +8,16 @@ type Ask = Parameters<LlmHostRoad>[0]
 type Emit = Parameters<LlmHostRoad>[1]
 
 export const vendorKeyRows = (): { value: string; label: string }[] => HOST_VENDORS.filter(id => vendorKey(id)).map(id => ({ value: 'key:' + id, label: vendorLabel(id) + ' · ' + (HOST_VENDOR_INFO[id].signIn?.keys ?? 'Replace key / Remove key') }))
-export async function checkVendorKey(vendor: HostVendorId, key: string, apiBaseUrl: string | undefined, signal: AbortSignal): Promise<HostVendor | string> {
+export async function checkVendorKey(vendor: HostVendorId, key: string, signal: AbortSignal): Promise<HostVendor | string> {
   let client: HostVendor
-  try { client = vendorClient(vendor, { key, apiBaseUrl }) } catch (error) { return errorMessage(error).split(key).join('[redacted]') }
+  try { client = vendorClient(vendor, { key }) } catch (error) { return errorMessage(error).split(key).join('[redacted]') }
   try {
     await client.checkKey?.(signal)
     await client.pods(signal)
   } catch (error) { return errorMessage(error).split(key).join('[redacted]') }
   return client
 }
-export async function askVendorKey(vendor: HostVendorId, ask: Ask, signal: AbortSignal, card: { apiBaseUrl?: string; replaces?: boolean; refused?: string } = {}): Promise<{ key: string; client: HostVendor } | undefined> {
+export async function askVendorKey(vendor: HostVendorId, ask: Ask, signal: AbortSignal, card: { replaces?: boolean; refused?: string } = {}): Promise<{ key: string; client: HostVendor } | undefined> {
   const info = HOST_VENDOR_INFO[vendor]
   const title = CLOUD_WORDS.keyTitle(vendorLabel(vendor), info.keyWord, card.replaces === true)
   const unsaved = card.replaces ? CLOUD_WORDS.keyKept : CLOUD_WORDS.keyUnsaved
@@ -30,7 +30,7 @@ export async function askVendorKey(vendor: HostVendorId, ask: Ask, signal: Abort
     const joined = info.joinKey?.(entered.trim(), kept) ?? { key: entered.trim() }
     if ('kept' in joined) { kept = joined.kept; found = joined.words; continue }
     kept = undefined
-    const checked = await checkVendorKey(vendor, joined.key, card.apiBaseUrl, signal)
+    const checked = await checkVendorKey(vendor, joined.key, signal)
     if (typeof checked !== 'string') return { key: joined.key, client: checked }
     found = checked + unsaved
   }
@@ -48,7 +48,7 @@ export async function setupVendorTool(vendor: HostVendorId, ask: Ask, emit: Emit
   }
   return true
 }
-export async function manageVendorKey(vendor: HostVendorId, ask: Ask, emit: Emit, signal: AbortSignal, options: { apiBaseUrl?: string; changed?: () => void } = {}): Promise<boolean> {
+export async function manageVendorKey(vendor: HostVendorId, ask: Ask, emit: Emit, signal: AbortSignal, options: { changed?: () => void } = {}): Promise<boolean> {
   const signIn = HOST_VENDOR_INFO[vendor].signIn
   if (signIn) {
     emit({ title: vendorLabel(vendor), words: signIn.manage })
@@ -65,7 +65,7 @@ export async function manageVendorKey(vendor: HostVendorId, ask: Ask, emit: Emit
     return true
   }
   if (choice !== 'replace') return false
-  const entered = await askVendorKey(vendor, ask, signal, { ...(options.apiBaseUrl ? { apiBaseUrl: options.apiBaseUrl } : {}), replaces: true })
+  const entered = await askVendorKey(vendor, ask, signal, { replaces: true })
   if (!entered) return false
   signal.throwIfAborted()
   saveVendorKey(vendor, entered.key)
