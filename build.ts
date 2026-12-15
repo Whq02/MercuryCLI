@@ -242,6 +242,40 @@ async function buildBundles() {
     const written: CliFile[] = [];
     for (const output of result.outputs) written.push({ name: output.path.replace(/^.*[\\/]/, ''), text: await output.text() });
     const built = bindingsThroughOneExport(written, entryUrlBanner(BUNDLE_FILES.cli)).map(({ name, text }) => ({ name, text: settledCliSource(name, neutralOf(text)) }));
+    const { builtinModules } = await import('node:module');
+    const builtin = new Set(builtinModules);
+    const isBare = (p: string): boolean =>
+      !p.startsWith('node:') && !p.startsWith('./') && !p.startsWith('../') && !builtin.has(p);
+    const ALLOWED_LAZY_BARE = new Set([
+      'cli-highlight',
+      'image-processor-napi',
+      'kerberos',
+      'plist',
+      'proxy-agent',
+      'yauzl',
+    ]);
+    const parser = new Bun.Transpiler({ loader: 'js' });
+    const scanned = built.flatMap((file) => parser.scanImports(file.text));
+    const staticBare = [...new Set(scanned.filter((i) => i.kind === 'import-statement' && isBare(i.path)).map((i) => i.path))];
+    const newLazyBare = [
+      ...new Set(scanned.filter((i) => i.kind === 'dynamic-import' && isBare(i.path) && !ALLOWED_LAZY_BARE.has(i.path)).map((i) => i.path)),
+    ];
+    if (staticBare.length > 0 || newLazyBare.length > 0) {
+      console.error(
+        'BUILD FAILED: dist/mercury.mjs and its chunks are not self-contained.\n' +
+          (staticBare.length > 0
+            ? `  Bare STATIC imports (boot-fatal outside a node_modules tree): ${staticBare.join(', ')}\n` +
+              '    → remove the `external` entry / bundle the package.\n'
+            : '') +
+          (newLazyBare.length > 0
+            ? `  NEW bare dynamic imports (lazy, but unresolvable out-of-tree): ${newLazyBare.join(', ')}\n` +
+              '    → bundle the package, or if it is a sanctioned optional-degradation seam\n' +
+              '      add it to ALLOWED_LAZY_BARE in build.ts with a guard at the call site.\n'
+            : ''),
+      );
+      process.exit(1);
+    }
+
     const { chunkSetDigest, withChunkSetLine } = await import('./src/platform/update-channel/artifactVerify.ts');
     const settled = nameChunksByContent(built, BUNDLE_FILES.cli);
     cliLoadedAtStart = staticallyLoadedWith(settled, BUNDLE_FILES.cli);
@@ -323,6 +357,48 @@ function buildInWorker(): Promise<Awaited<ReturnType<typeof buildBundles>>> {
 }
 
 const pending = Promise.all([buildInWorker(), readBuildTree()]);
+{
+  const { builtinModules } = await import('node:module');
+  const builtin = new Set(builtinModules);
+  const sources: string[] = [];
+  const walk = (dir: string): void => {
+    for (const name of readdirSync(dir)) {
+      const full = resolve(dir, name);
+      if (statSync(full).isDirectory()) {
+        if (full === resolve(SRC, 'integrations', 'skills', 'bundled')) continue;
+        walk(full);
+      } else if (/\.(?:ts|tsx|mts|js|mjs)$/.test(name)) {
+        sources.push(full);
+      }
+    }
+  };
+  walk(SRC);
+  const offenders: string[] = [];
+  for (const file of sources) {
+    const text = readFileSync(file, 'utf8');
+    if (!text.includes('createRequire(')) continue;
+    const handles = new Set(
+      [...text.matchAll(/\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=[^\n;]*\bcreateRequire\(\s*import\.meta\.url\s*\)/g)].map((m) => m[1] as string),
+    );
+    for (const handle of handles) {
+      const call = new RegExp(`(?<![\\w$.])${handle.replace(/\$/g, '\\$')}\\(\\s*(['"])([^'"]+)\\1\\s*\\)`, 'g');
+      for (const m of text.matchAll(call)) {
+        const spec = m[2] as string;
+        const bare = !spec.startsWith('.') && !spec.startsWith('/') && !spec.startsWith('node:') && !builtin.has(spec);
+        if (bare) offenders.push(`${file.slice(ROOT.length + 1)}: ${handle}('${spec}')`);
+      }
+    }
+  }
+  if (offenders.length > 0) {
+    console.error(
+      'BUILD FAILED: a package is required at RUNTIME through a createRequire(import.meta.url) handle —\n' +
+        'the bundler cannot inline it, and the artifact dies with MODULE_NOT_FOUND wherever no node_modules sits beside it:\n' +
+        offenders.map((o) => `  ${o}`).join('\n') +
+        '\n    → import the package statically, or call the module-scope `require` the bundler inlines.\n',
+    );
+    process.exit(1);
+  }
+}
 
 const rgRelPath = `vendor/ripgrep/${SHIP.arch}-${SHIP.platform}/${SHIP.platform === 'win32' ? 'rg.exe' : 'rg'}`;
 let rgVendored = false;
