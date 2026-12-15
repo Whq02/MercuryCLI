@@ -87,7 +87,6 @@ export function CommandCenter({
   bodyRestsAtTop = false,
   closeKeys = 'esc-arrow',
   embedded: embeddedProp = false,
-  specimen = false,
   elevated = false,
   children,
 }: {
@@ -101,7 +100,6 @@ export function CommandCenter({
   bodyRestsAtTop?: boolean
   closeKeys?: FooterCloseKeys
   embedded?: boolean
-  specimen?: boolean
   elevated?: boolean
   children: React.ReactNode
 }): React.ReactNode {
@@ -138,7 +136,7 @@ export function CommandCenter({
   const slotRows = useModalOrTerminalSize({ rows: termRows, columns: cols }).rows
   const compactHeaderRows = slotRows > 1 ? 1 : 0
   const compactFooterRows = slotRows > 2 ? Math.min(guideRows, slotRows - 2) : 0
-  const bodyCap = isCompact ? Math.max(0, slotRows - compactHeaderRows - compactFooterRows) : Math.max(1, slotRows - (5 + (specimen ? 1 : 0)) - (guideRows - 1))
+  const bodyCap = isCompact ? Math.max(0, slotRows - compactHeaderRows - compactFooterRows) : Math.max(1, slotRows - 5 - (guideRows - 1))
   const bodyRef = React.useRef<ScrollBoxHandle | null>(null)
   const modalScrollRef = useModalScrollRef()
   const declaredRow = React.useRef<unknown>(null)
@@ -182,14 +180,6 @@ export function CommandCenter({
   if (embedded) {
     return (
       <Box flexDirection="column">
-        {specimen ? (
-          <Box>
-            <Text wrap="truncate-end">
-              <Text color={t.textSecondary} bold>{GLYPH.mission} DESIGN SPECIMEN</Text>
-              <Text color={t.textMuted}> — a planned/gated design realised in-terminal, not live product</Text>
-            </Text>
-          </Box>
-        ) : null}
         {children}
       </Box>
     )
@@ -217,14 +207,6 @@ export function CommandCenter({
   return (
     <Box ref={elevated ? elevatedRef : undefined} flexDirection="column" borderStyle="round" borderColor={t.borderStrong} paddingX={1}>
       <ProductLockup view={view} subtitle={subtitle} />
-      {specimen ? (
-        <Box>
-          <Text wrap="truncate-end">
-            <Text color={t.textSecondary} bold>{GLYPH.mission} DESIGN SPECIMEN</Text>
-            <Text color={t.textMuted}> — a planned/gated design realised in-terminal, not live product</Text>
-          </Text>
-        </Box>
-      ) : null}
       {insideModal ? (
         <CursorDeclarationContext.Provider value={followCursor}>
           <PopupScrollViewport scrollRef={bodyRef}>
