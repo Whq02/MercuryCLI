@@ -469,20 +469,6 @@ export interface ActiveUsageReads {
   spend?: (route: ProviderFamilyId) => ProviderSessionSpend
 }
 
-export interface NousObservedAccountView {
-  observedAtMs: number
-  accountTier?: string
-  subscription?: { plan?: string; tier?: number; monthlyCredits?: number; currentPeriodEnd?: string; creditsRemaining?: number; rolloverCredits?: number }
-  paidAccess?: { allowed?: boolean; reason?: string; hasActiveSubscription?: boolean; totalUsableCredits?: number; subscriptionCreditsRemaining?: number; purchasedCreditsRemaining?: number; memberSpendCapUsd?: number; memberSpendUsd?: number; memberSpendCapRemainingUsd?: number }
-}
-
-export interface NousAccountFailureView {
-  kind: 'refused' | 'unreachable'
-  atMs: number
-  status?: number
-  message: string
-}
-
 export interface DeepseekObservedBalanceView {
   observedAtMs: number
   isAvailable: boolean

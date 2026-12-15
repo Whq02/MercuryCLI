@@ -40,8 +40,8 @@ function sendingSlot(slots: readonly AccountSlot[]): AccountSlot | undefined {
 function providerIdentityLineOf(
   family: Pick<ProviderFamilyPresence, 'credentialed' | 'credentialLabel' | 'identity'> & { id: string },
   slots: readonly AccountSlot[],
-  shown: boolean = accountIdentityShown(),
 ): ProviderIdentityLine {
+  const shown = accountIdentityShown()
   if (!family.credentialed) return { kind: 'none', text: NO_ACCOUNT_WORDS }
   const identity = family.identity?.trim()
   if (identity !== undefined && identity !== '') {
@@ -55,8 +55,8 @@ function providerIdentityLineOf(
   return { kind: 'label', text: presenceIdentityWords(family, shown) ?? (shown ? active?.identity : undefined) ?? active?.kindLabel ?? 'signed in' }
 }
 
-export function providerDoorAccount(slot: AccountSlot, identity?: string, shown: boolean = accountIdentityShown()): string | undefined {
-  if (!shown) return undefined
+export function providerDoorAccount(slot: AccountSlot, identity?: string): string | undefined {
+  if (!accountIdentityShown()) return undefined
   if (slot.kind !== 'api-key' && identity !== undefined) return identity
   if (slot.signInEmail !== undefined) return slot.signInEmail
   if (slot.identity.includes('@')) return slot.identity
@@ -141,8 +141,8 @@ export function credentialOfSentSecrets(family: string, fingerprints: readonly s
   return slots.some(slot => slot.keyFingerprint === undefined) ? 'sign-in' : undefined
 }
 
-export function shownIdentityWords(family: string, words: string, shown: boolean = accountIdentityShown()): string {
-  if (shown) return words
+export function shownIdentityWords(family: string, words: string): string {
+  if (accountIdentityShown()) return words
   const bare = words.replace(/\s*…\S+$/, '')
   const identity = familyGroups().find(candidate => candidate.family.id === family)?.family.identity?.trim()
   const carries = bare.includes('@') || (identity !== undefined && identity !== '' && bare.includes(identity))

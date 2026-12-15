@@ -1,4 +1,3 @@
-import type { OpenaiLimitWindow } from './openai/openaiLimitState.js'
 import { familyDisplayName } from './accountSlots.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
