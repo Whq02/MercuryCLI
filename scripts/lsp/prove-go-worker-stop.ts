@@ -11,6 +11,7 @@ import { withFrozenEnv } from '../../src/platform/environment/hostEnv.ts'
 import { getInMemoryErrors } from '../../src/platform/logs/errorLog.ts'
 import { pidAlive } from '../../src/platform/processes/pidAlive.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
+import { processesStandingIn } from '../lib/processFolder.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { untilAsync } from '../lib/untilAsync.ts'
 
@@ -41,9 +42,16 @@ try {
   await withFrozenEnv(env, async () => {
     const snapshot = await GoSnapshot.copy(source, () => undefined, 'off')
     try {
-      const reply = await withSnapshotCommand(server, snapshot, undefined, connection => connection.request<{ state: string; pid: number }>('ping', {}))
-      assert.equal(reply.state, 'ready')
-      assert.ok(reply.pid > 1 && !pidAlive(reply.pid), 'the snapshot worker must exit before the private folder is removed')
+      const workers = await withSnapshotCommand(server, snapshot, undefined, async connection => {
+        const reply = await connection.request<{ state: string; pid: number }>('ping', {})
+        assert.equal(reply.state, 'ready')
+        const pids = process.platform === 'linux'
+          ? processesStandingIn(snapshot.root)?.filter(row => row.command.includes(worker)).map(row => row.pid) ?? []
+          : [reply.pid]
+        assert.ok(pids.length > 0 && pids.every(pid => pid > 1 && pidAlive(pid)), 'the host must see the running snapshot worker in the private folder')
+        return pids
+      })
+      assert.deepEqual(workers.filter(pidAlive), [], 'the snapshot worker must exit before the private folder is removed')
       assert.deepEqual(crashes(), [])
       console.log('[PASS] the Go snapshot worker replies and stops without recording a server crash')
     } finally {

@@ -21,7 +21,8 @@ const sse = (obj: unknown): string => `data: ${JSON.stringify(obj)}\n\n`
 const event = (type: string, obj: unknown): string => `event: ${type}\n${sse(obj)}`
 const catalogue = { models: ['gpt-5.6-sol', 'gpt-5.6-terra'].map((id, priority) => ({ id, slug: id, display_name: id, priority: priority + 1, visibility: 'public', supported_in_api: true, supported_reasoning_levels: ['low', 'medium', 'high'], default_reasoning_level: 'medium', context_window: 400000, input_modalities: ['text'] })) }
 try {
-  for (const [parent, word, expected] of [['gpt-5.6-terra', 'gpt', 'gpt-5.6-terra'], ['claude-sonnet-5', 'sonnet', 'claude-sonnet-5'], ['claude-sonnet-5', 'gpt', 'gpt-5.6-sol']]) {
+  const cases = [['gpt-5.6-terra', 'gpt', 'gpt-5.6-terra'], ['claude-sonnet-5', 'sonnet', 'claude-sonnet-5'], ['claude-sonnet-5', 'gpt', 'gpt-5.6-sol']] as const
+  const outcomes = await Promise.allSettled(cases.map(async ([parent, word, expected]) => {
     const home = join(root, `${parent}-${word}`)
     const cwd = join(home, 'project')
     mkdirSync(cwd, { recursive: true })
@@ -82,6 +83,12 @@ try {
     const childModels = wire.filter(w => w.child).map(w => w.model)
     const ok = rc === 0 && wire.some(w => w.tool && w.model === parent) && childModels.length > 0 && childModels.every(model => model === expected)
     const record = { parent, word, expected, rc, childModels, wire, stdout, stderr }
+    return { record, ok }
+  }))
+  for (const outcome of outcomes) {
+    if (outcome.status === 'rejected') throw outcome.reason
+    const { record, ok } = outcome.value
+    const { parent, word, expected } = record
     records.push(record)
     console.log(JSON.stringify(record, null, 2))
     console.log(`[${ok ? 'PASS' : 'FAIL'}] ${parent} + ${word} launches ${expected}${ok ? '' : ` — read rc, childModels and stderr in the record above; if the child model is wrong, fix getAgentModel in src/models/catalogue/crewmateModel.ts (the model word the Crewmate call passes from src/tools/crewmate/call/call.ts)`}`)

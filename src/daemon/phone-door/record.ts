@@ -157,11 +157,24 @@ function moveCopy(from: string, to: string): void {
   renameSync(from, to)
 }
 
-export function recoverApp(folder: string, source: 'recorded' | 'interrupted' = 'recorded'): boolean {
+function matchesSource(folder: string, candidate: string, from: string): boolean {
+  try {
+    const door = realpathSync.native(folder)
+    const source = realpathSync.native(from)
+    if (liesIn(source, door)) return false
+    return sameFolder(source, candidate, { door, taking: realpathSync.native(candidate) }, [])
+  } catch (error) {
+    passedOver(error)
+    return false
+  }
+}
+
+export function recoverApp(folder: string, interrupted?: { readonly from: string }): boolean {
   const served = servedAppIn(folder)
-  if (existsSync(served)) return source === 'recorded' && !missingPage(served)
+  if (existsSync(served)) return interrupted === undefined && !missingPage(served)
   for (const candidate of [`${served}.leaving`, `${served}.taking`]) {
     if (missingPage(candidate)) continue
+    if (interrupted && !matchesSource(folder, candidate, interrupted.from)) continue
     moveCopy(candidate, served)
     return true
   }

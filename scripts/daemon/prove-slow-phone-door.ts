@@ -1190,6 +1190,7 @@ try {
       const at = join(scratch, `interrupted-${copy}`)
       const source = join(at, 'build')
       const dir = join(at, 'home', 'phone-door')
+      writePhoneApp(source, `complete ${copy}`)
       writePhoneApp(join(dir, `app.${copy}`), `complete ${copy}`)
       const port = await freePort()
       const recovered = await idler(`interrupted-${copy}`, { phone: { port, app: source } }, {}, [], true, { id: randomUUID(), on: true, agreedAt: new Date().toISOString(), appTakenAt: null })
@@ -1199,7 +1200,7 @@ try {
       const served = page?.body.includes(`complete ${copy}`) === true
       const installer = served ? await asked(port, host, '/install.html') : undefined
       check(`a complete app.${copy} is back in place before the door reopens`, opened && served && installer?.status === 200, JSON.stringify({ opened, page: page === undefined ? null : { status: page.status, served, body: page.body.slice(0, 300) }, installer: installer?.status ?? null }))
-      mkdirSync(source)
+      unlinkSync(join(source, 'install.html'))
       writeFileSync(join(source, 'index.html'), 'not complete')
       const refused = typed('on', at)
       check('an incomplete replacement never takes the working copy away', refused.includes('holds no install.html') && (await asked(port, host)).body.includes(`complete ${copy}`), refused.split('\n')[0])

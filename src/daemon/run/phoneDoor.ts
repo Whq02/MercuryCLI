@@ -401,7 +401,9 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
     const port = doorPortOf(record)
     try {
       const custom = record.app !== null || record.appTakenAt !== null
-      const recovered = custom ? recoverApp(folder) : !!phoneSettings().app?.trim() && recoverApp(folder, 'interrupted')
+      const from = custom ? undefined : phoneSettings().app?.trim()
+      const recovered = custom ? recoverApp(folder) : !!from && recoverApp(folder, { from: expandPath(from, homedir()) })
+      if (from && recovered) writeDoorRecord(held, { app: from, appTakenAt: new Date().toISOString() })
       if (custom && !recovered) return { why: 'The custom phone app is incomplete. Restore it or remove phone.app from your user settings, then type /phone on.', portTaken: false }
       appDir = recovered ? servedAppIn(folder) : null
       if (door !== null) return null
