@@ -18,7 +18,7 @@ import {
   localPath,
   sanitizePath,
 } from '../../platform/files/path.js'
-import { getPlatform, type Platform } from '../../platform/environment/platform.js'
+import { getPlatform } from '../../platform/environment/platform.js'
 import { boundedProjectTempName } from '../../platform/host-os/files.js'
 import { extractDoubleSlashPatternRoot, extractPatternDriveRoot, foldHostPathCase, isEscapingRelativePath, nativePathToShell } from '../../platform/host-os/paths.js'
 import { shortProjectHash } from '../../sessions/transcripts/sessionStoragePortable.js'

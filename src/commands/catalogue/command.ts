@@ -121,7 +121,7 @@ export type LocalCommandResult =
 
 export type LocalCommandCall = (args: string, context: LocalJSXCommandContext) => Promise<LocalCommandResult>
 
-export type CommandDoneOptions = {
+type CommandDoneOptions = {
   display?: CommandResultDisplay
   shouldStartTurn?: boolean
   nextInput?: string

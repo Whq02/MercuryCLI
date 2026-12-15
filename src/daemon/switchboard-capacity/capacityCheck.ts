@@ -340,7 +340,7 @@ export function resolveSeatCeiling(): number {
   return seatCeilingFacts().seats
 }
 
-export type SeatCeilingSource = 'operator' | 'consented' | 'machine'
+type SeatCeilingSource = 'operator' | 'consented' | 'machine'
 
 export interface SeatCeilingFacts {
   seats: number
