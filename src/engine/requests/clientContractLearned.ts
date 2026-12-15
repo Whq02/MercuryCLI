@@ -7,7 +7,7 @@ import { pollUntil } from '../../platform/async/deadline.js'
 import { getMercuryHome } from '../../platform/environment/envUtils.js'
 import { registerExitCliffSeam, type ExitCliffSeam } from '../../platform/processes/exitCliffDrain.js'
 import { isFirstPartyAnthropicBaseUrl } from '../../models/facts/providers.js'
-import { getEssentialTrafficOnlyReason, isLoopbackUrl, isProofShapeRun, proofShapeReason } from '../../models/roads/privacyLevel.js'
+import { getEssentialTrafficOnlyReason } from '../../models/roads/privacyLevel.js'
 import { sleep } from '../../platform/async/sleep.js'
 import { getMercuryUserAgent } from '../../platform/network/userAgent.js'
 import { passedOver, passedOverAs } from '../../platform/errors/passedOver.js'
@@ -317,7 +317,6 @@ export async function readAnswerText(response: Response, maxBytes: number): Prom
 }
 
 async function readClientContractFromRegistry(signal?: AbortSignal): Promise<RegistryAnswer> {
-  if (isProofShapeRun() && !isLoopbackUrl(clientContractRegistryUrl())) return { ok: false, failure: { kind: 'network', words: proofShapeReason() } }
   const controller = new AbortController()
   let timedOut = false
   const timer = startTimeout(() => {
@@ -381,9 +380,7 @@ function hasAnthropicCredential(): boolean {
 }
 
 function peekLaneOpen(): boolean {
-  if (isProofShapeRun() && !isLoopbackUrl(npmRegistryBase())) return false
   if (namedRegistryBase() !== undefined) return true
-  if (flagEnv('MERCURY_SCRIPTED_STREAM')) return false
   return isFirstPartyAnthropicBaseUrl()
 }
 

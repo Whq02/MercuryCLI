@@ -32,7 +32,6 @@ import { RESULT_ROOM_WORDS, resultRoomFor, tokensOfResultText } from '../run/res
 import { buildSchemaNotSentHint, loadRoadSentence, schemaHintSilence, schemaNotSentWords } from './schemaNotSentHint.js'
 export { buildSchemaNotSentHint }
 import { repairToolInput, toolCallRefusalResultText } from '../../models/roads/toolCallGate.js'
-import { outputSchemaMismatch } from './toolOutputCheck.js'
 import { EDIT_TOOL_NAME } from '../../tools/kit/names/edit.js'
 import { READ_TOOL_NAME } from '../../tools/kit/names/read.js'
 import { WRITE_TOOL_NAME } from '../../tools/kit/names/write.js'
@@ -661,7 +660,7 @@ async function noteEditOutcome(toolUseContext: ToolUseContext, outcome: string):
   }
 }
 
-type TraceOnce = (opts: { killed?: boolean; durationMs?: number; ok?: boolean; outputMismatch?: boolean }) => void
+type TraceOnce = (opts: { killed?: boolean; durationMs?: number; ok?: boolean}) => void
 
 function refuseKilledTool(tool: Tool, toolUseContext: ToolUseContext, input: AnyObject, traceOnce: TraceOnce, push: (update: MessageUpdateLazy) => void, toolUseID: string, sourceUUID: AssistantMessage['uuid']): void {
   const reason = toolKillReason(tool, toolUseContext.agentType)
@@ -744,7 +743,6 @@ async function runAdmittedCall(needs: ToolCallNeeds): Promise<void> {
   let executed = false
   let succeeded = false
   let durationMs: number | undefined
-  let outputMismatch = false
   let result: ToolResult<unknown> | undefined
   let failedShellOutcome: ToolTerminalEvent['shellOutcome']
   try {
@@ -786,11 +784,6 @@ async function runAdmittedCall(needs: ToolCallNeeds): Promise<void> {
     const { structured_output: structuredOutput } = answered as ToolResult<unknown> & { structured_output?: unknown }
     if (structuredOutput !== undefined) push({ message: createAttachmentMessage({ type: 'structured_output', data: structuredOutput }) })
     succeeded = answered.effect?.outcome !== 'failed'
-    const mismatch = outputSchemaMismatch(tool, answered.data)
-    if (mismatch !== undefined) {
-      outputMismatch = true
-      logForDebugging(`tool output mismatch for ${tool.name}: ${mismatch}`)
-    }
     const mapped = tool.mapToolResultToToolResultBlockParam(answered.data, toolUseID)
     try {
       await clampToolResultImageBlocks(mapped, { model: toolUseContext.options.engineModel })
@@ -899,7 +892,7 @@ async function runAdmittedCall(needs: ToolCallNeeds): Promise<void> {
       for (const row of decidedRows) push(row)
       if (allowanceRow !== null) push({ message: allowanceRow })
       for (const note of hookNotes) push({ message: note })
-      traceOnce({ durationMs, ok: succeeded, ...(outputMismatch ? { outputMismatch: true } : {}) })
+      traceOnce({ durationMs, ok: succeeded })
       const effect = result?.effect
       if (tool.name === EDIT_TOOL_NAME && effect?.operation === 'file.edit') {
         await noteEditOutcome(toolUseContext, effect.outcome === 'succeeded' ? 'applied' : effect.outcome === 'no-change' ? 'no-change' : `error-${effect.outcome}`)
