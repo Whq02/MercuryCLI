@@ -56,7 +56,7 @@ class ZenCatalogueHttpError extends Error {
   }
 }
 
-export async function fetchZenLiveModels(opts: { baseUrl: string; key?: string }): Promise<{ models: ZenLiveModel[]; fetchedAtMs: number }> {
+async function fetchZenLiveModels(opts: { baseUrl: string; key?: string }): Promise<{ models: ZenLiveModel[]; fetchedAtMs: number }> {
   let response: Response
   try {
     response = await fetchWithProviderDeadline(zenFetch(getApiFetch()), 'zen', 15_000, `${opts.baseUrl.replace(/\/+$/, '')}/models`, {

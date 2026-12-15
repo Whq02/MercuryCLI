@@ -11,7 +11,7 @@ import { hostEnv } from '../../../platform/environment/hostEnv.js'
 export const MISTRAL_ADMIN_KEY_HINT = 'usage is read with an Admin API key (Enterprise plans, admin.mistral.ai) — /logins mistral adds one; the session ledger counts this key’s tokens; console.mistral.ai shows the plan’s included monthly usage'
 export const MISTRAL_ADMIN_KEY_PAGE = 'Optional Admin API key from admin.mistral.ai (Enterprise plans) unlocks the organisation usage meter and spend limit.'
 
-export interface MistralUsageIo {
+interface MistralUsageIo {
   force?: boolean
   reason?: 'open' | 'operator' | 'sign-in'
 }

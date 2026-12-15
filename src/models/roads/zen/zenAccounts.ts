@@ -23,7 +23,7 @@ export function zenApiBase(env: NodeJS.ProcessEnv = hostEnv()): string {
   return zenServingBase((flagEnv('MERCURY_ZEN_API_BASE', env)?.trim() || ZEN_API_BASE_URL).replace(/\/+$/, ''))
 }
 
-export function zenGoApiBase(): string {
+function zenGoApiBase(): string {
   return zenServingBase((flagEnv('MERCURY_ZEN_GO_API_BASE')?.trim() || ZEN_GO_API_BASE_URL).replace(/\/+$/, ''))
 }
 
