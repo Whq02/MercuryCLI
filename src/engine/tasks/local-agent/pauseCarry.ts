@@ -126,13 +126,12 @@ type PauseCarryPorts = {
   setAppState: SetAppState
   canUseTool?: CanUseToolFn
   relaunchContext: () => Promise<ToolUseContext>
-  now?: number
 }
 
 export async function carryPausedCrewmatesOnResume(ports: PauseCarryPorts): Promise<string[]> {
   const records = await listCrewmatePauseRecords()
   if (records.length === 0) return []
-  const now = ports.now ?? Date.now()
+  const now = Date.now()
   const { armBudgetCutResume, armOverloadProbe, windowPauseResumeDelayMs } = await import('../../../tools/crewmate/crewmateLifecycle.js')
   const carried: string[] = []
   let context: ToolUseContext | undefined

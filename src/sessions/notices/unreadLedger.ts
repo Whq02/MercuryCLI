@@ -17,7 +17,6 @@ const FACTS_ROWS = 64
 
 let seq = 0
 let records: NoticeRecord[] = []
-let clock: () => number = () => Date.now()
 const changed = createSignal()
 
 export const subscribeNoticeLedger = changed.subscribe
@@ -96,7 +95,7 @@ function recordNotice(input: { agentId: string; kind: NoticeKind; words: string;
     words: collapseAndClip(input.words, MAX_WORDS),
     key: input.key ?? `n${seq}`,
     ...(input.altKey !== undefined ? { altKey: input.altKey } : {}),
-    deliveredAtMs: clock(),
+    deliveredAtMs: Date.now(),
     state: 'unread',
   }
   records.push(record)
@@ -134,7 +133,7 @@ function matches(record: NoticeRecord, keys: ReadonlySet<string>): boolean {
 export function consumeNotices(keys: readonly string[]): number {
   if (keys.length === 0) return 0
   const wanted = new Set(keys)
-  const now = clock()
+  const now = Date.now()
   let n = 0
   for (const record of records) {
     if (!isOpen(record.state) || !matches(record, wanted)) continue
@@ -149,7 +148,7 @@ export function consumeNotices(keys: readonly string[]): number {
 export function retireNotices(keys: readonly string[], why: string): number {
   if (keys.length === 0) return 0
   const wanted = new Set(keys)
-  const now = clock()
+  const now = Date.now()
   let n = 0
   for (const record of records) {
     if (!isOpen(record.state) || !matches(record, wanted)) continue
@@ -163,7 +162,7 @@ export function retireNotices(keys: readonly string[], why: string): number {
 }
 
 export function consumeAgentMessages(agentId: string): number {
-  const now = clock()
+  const now = Date.now()
   let n = 0
   for (const record of records) {
     if (!isOpen(record.state) || record.kind !== 'message' || record.agentId !== agentId) continue
@@ -179,7 +178,7 @@ export function retireNotice(id: string, why: string): boolean {
   const record = records.find(r => r.id === id)
   if (record === undefined || !isOpen(record.state)) return false
   record.state = 'retired'
-  record.retiredAtMs = clock()
+  record.retiredAtMs = Date.now()
   record.retiredWhy = why
   settle()
   return true
@@ -187,7 +186,7 @@ export function retireNotice(id: string, why: string): boolean {
 
 export function markNudged(ids: readonly string[]): number {
   const wanted = new Set(ids)
-  const now = clock()
+  const now = Date.now()
   let n = 0
   for (const record of records) {
     if (!wanted.has(record.id) || record.nudgedAtMs !== undefined) continue

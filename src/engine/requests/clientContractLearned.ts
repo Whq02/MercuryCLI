@@ -393,10 +393,10 @@ function refusalText(error: unknown): string {
   return typeof message === 'string' ? message : ''
 }
 
-async function claimRead(home: string, by: ClientContractActor, clock: () => number): Promise<ClaimVerdict> {
+async function claimRead(home: string, by: ClientContractActor): Promise<ClaimVerdict> {
   try {
     const verdict = await clientContractStore(home).update<ClaimVerdict>(current => {
-      const at = clock()
+      const at = Date.now()
       if (by === 'peek' && peekedWithinDay(current, at)) return { next: current, result: { kind: 'today' } }
       const last = latestRead(home, current.lastRead)
       if (last !== undefined && withinQuietWindow(last.atMs, at)) return { next: current, result: { kind: 'windowed', last } }
@@ -477,7 +477,6 @@ async function adoptStored(home: string): Promise<{ adopted?: string }> {
 export async function healClientContractRefusal(
   error: unknown,
   signal?: AbortSignal,
-  clock: () => number = Date.now,
 ): Promise<ClientContractHeal> {
   const now = presentedNow()
   if (now.source === 'override') return { kind: 'override', sent: { presented: now.presented, source: 'override' } }
@@ -493,7 +492,7 @@ export async function healClientContractRefusal(
   if (known !== null) return { kind: 'retry', sent, to: known, via: 'stored' }
   const off = getEssentialTrafficOnlyReason()
   if (off !== null) return { kind: 'off', sent, why: off }
-  const verdict = await claimRead(home, 'heal', clock)
+  const verdict = await claimRead(home, 'heal')
   if (verdict.kind === 'windowed') {
     const last = await awaitPeerAnswer(home, verdict.last, signal)
     const late = await adoptKnown(home, sent)
@@ -524,7 +523,7 @@ export async function healClientContractRefusal(
       return { kind: 'not-newer', sent, said: answer.version }
     }
     const holder: { learned: LearnedClientContract } = {
-      learned: { version: answer.version, learnedAtMs: clock(), from: verdict.claim.from, by: 'heal' },
+      learned: { version: answer.version, learnedAtMs: Date.now(), from: verdict.claim.from, by: 'heal' },
     }
     raisePresented(home, holder.learned)
     const refused = await settleRecord(home, fresh => {
@@ -550,15 +549,15 @@ function settlePeeks(): Promise<unknown> {
 
 const peekSeam: ExitCliffSeam = { name: 'client-contract-peek', phase: 2, settle: settlePeeks }
 
-function peekClientContract(clock: () => number = Date.now): Promise<ClientContractPeek> {
+function peekClientContract(): Promise<ClientContractPeek> {
   registerExitCliffSeam(peekSeam)
-  const run = runPeek(clock, peekExit.signal)
+  const run = runPeek(peekExit.signal)
   peeksInFlight.add(run)
   void run.then(() => peeksInFlight.delete(run))
   return run
 }
 
-async function runPeek(clock: () => number, signal: AbortSignal): Promise<ClientContractPeek> {
+async function runPeek(signal: AbortSignal): Promise<ClientContractPeek> {
   try {
     if (signal.aborted) return { kind: 'skipped', why: 'cancelled' }
     const now = presentedNow()
@@ -567,7 +566,7 @@ async function runPeek(clock: () => number, signal: AbortSignal): Promise<Client
     if (!hasAnthropicCredential()) return { kind: 'skipped', why: 'no-credential' }
     if (!peekLaneOpen()) return { kind: 'skipped', why: 'lane' }
     const home = getMercuryHome()
-    const at = clock()
+    const at = Date.now()
     if (peekedWithinDay(await storedRecord(home), at)) return { kind: 'skipped', why: 'today', ...(await adoptStored(home)) }
     const peer = readsInFlight.get(home)
     if (peer !== undefined) {
@@ -575,7 +574,7 @@ async function runPeek(clock: () => number, signal: AbortSignal): Promise<Client
       return { kind: 'skipped', why: 'window', ...(await adoptStored(home)) }
     }
     if (signal.aborted) return { kind: 'skipped', why: 'cancelled' }
-    const verdict = await claimRead(home, 'peek', clock)
+    const verdict = await claimRead(home, 'peek')
     if (verdict.kind === 'today') return { kind: 'skipped', why: 'today', ...(await adoptStored(home)) }
     if (verdict.kind === 'windowed') {
       await awaitPeerAnswer(home, verdict.last, signal)
@@ -601,7 +600,7 @@ async function runPeek(clock: () => number, signal: AbortSignal): Promise<Client
       readsThisProcess.set(home, read)
       const answered: LearnedClientContract | undefined =
         answer.ok && isNewer(answer.version, newestOf([now.constant, presentedFor(home)?.version]))
-          ? { version: answer.version, learnedAtMs: clock(), from: verdict.claim.from, by: 'peek' }
+          ? { version: answer.version, learnedAtMs: Date.now(), from: verdict.claim.from, by: 'peek' }
           : undefined
       const learned = answered !== undefined && raisePresented(home, answered)
       const refused = await settleRecord(home, fresh => ({

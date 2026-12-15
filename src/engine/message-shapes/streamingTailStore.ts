@@ -20,20 +20,7 @@ export type StreamingTailStore = {
   dispose(): void
 }
 
-type StreamingTailStoreOpts = {
-  intervalMs?: number
-  setTimer?: (fn: () => void, ms: number) => TimerHandle
-  clearTimer?: (handle: TimerHandle) => void
-  now?: () => number
-}
-
-export function createStreamingTailStore(
-  opts: StreamingTailStoreOpts = {},
-): StreamingTailStore {
-  const intervalMs = opts.intervalMs ?? TAIL_INTERVAL_MS
-  const setTimer = opts.setTimer ?? ((fn: () => void, ms: number) => startTimeout(fn, ms))
-  const clearTimer = opts.clearTimer ?? stopTimeout
-  const now = opts.now ?? (() => performance.now())
+export function createStreamingTailStore(): StreamingTailStore {
 
   let fresh: string | null = null
   let published: string | null = null
@@ -51,10 +38,10 @@ export function createStreamingTailStore(
 
   function publishNow(): void {
     if (timer !== null) {
-      clearTimer(timer)
+      stopTimeout(timer)
       timer = null
     }
-    lastPublishAt = now()
+    lastPublishAt = performance.now()
     if (published === fresh) return
     published = fresh
     if (disposed) return
@@ -64,7 +51,7 @@ export function createStreamingTailStore(
   function transition(next: string | null): void {
     if (next === null && fresh !== null && fresh !== '') {
       settled = fresh
-      settledAt = now()
+      settledAt = performance.now()
       settledId = currentId
       currentId = null
       currentPhase = null
@@ -89,13 +76,13 @@ export function createStreamingTailStore(
         publishNow()
         return
       }
-      const sincePublish = now() - lastPublishAt
-      if (sincePublish >= intervalMs) {
+      const sincePublish = performance.now() - lastPublishAt
+      if (sincePublish >= TAIL_INTERVAL_MS) {
         publishNow()
         return
       }
       if (timer === null) {
-        timer = setTimer(publishNow, Math.max(1, intervalMs - sincePublish))
+        timer = startTimeout(publishNow, Math.max(1, TAIL_INTERVAL_MS - sincePublish))
       }
     },
     read: () => fresh,
@@ -126,7 +113,7 @@ export function createStreamingTailStore(
     dispose() {
       disposed = true
       if (timer !== null) {
-        clearTimer(timer)
+        stopTimeout(timer)
         timer = null
       }
       listeners.clear()

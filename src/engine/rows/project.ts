@@ -62,16 +62,16 @@ export interface RowStamper {
   readonly seq: number
 }
 
-export function createRowStamper(clock: () => string = () => new Date().toISOString()): RowStamper {
+export function createRowStamper(): RowStamper {
   let seq = 0
   return {
     stamp<R extends Row>(draft: Unstamped<R>): R {
       seq += 1
-      return { ...(draft as object), seq, timestamp: clock() } as R
+      return { ...(draft as object), seq, timestamp: new Date().toISOString() } as R
     },
     mint(overrides = {}): MessageStamp {
       const uuid = (overrides.uuid as CryptoUUID | undefined) || this.id()
-      const timestamp = overrides.timestamp ?? clock()
+      const timestamp = overrides.timestamp ?? new Date().toISOString()
       return { timestamp, uuid }
     },
     id: randomUUID,
