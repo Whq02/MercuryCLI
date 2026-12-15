@@ -15,7 +15,7 @@ import { MenuFilterLine } from '../../screen/widgets/menuFold.js'
 import { HOST_REFRESH_CHORD, LLM_HOST_SEARCH_MIN_CHARS, LLM_HOST_SEARCH_SETTLE_MS, LLM_HOST_WORDS as words } from './words.js'
 import { isSearchCharacter, type PickerColumns, type ProviderHeading } from '../../models/facts/modelPickerGroups.js'
 import { formatDuration } from '../../platform/text/format.js'
-import { runLlmHost, type LlmHostEvent, type LlmHostList, type LlmHostQuestion, type LlmHostResult, type LlmHostRoad } from '../../models/llm-host/index.js'
+import { type LlmHostEvent, type LlmHostList, type LlmHostQuestion, type LlmHostResult, type LlmHostRoad } from '../../models/llm-host/index.js'
 import { startInterval, startTimeout, stopInterval, stopTimeout } from '../../platform/async/timers.js'
 import { MercuryModelPicker, type ModelChoice } from '../model/picker/MercuryModelPicker.js'
 
@@ -45,10 +45,10 @@ function hostListRows(list: LlmHostList, searching: boolean): { models: ModelCho
 type HostDialogFace = { reading: string; ended: string; searching: string; refresh: string }
 const LLM_HOST_FACE: HostDialogFace = { reading: 'Reading models and prices…', ended: words.ended, searching: words.listSearching, refresh: words.listRefresh }
 
-export function LlmHostDialog({ width, rowBudget, road = runLlmHost, face = LLM_HOST_FACE, onLine, onHint, onOwnsEscape, onClose }: {
+export function LlmHostDialog({ width, rowBudget, road, face = LLM_HOST_FACE, onLine, onHint, onOwnsEscape, onClose }: {
   width: number
   rowBudget: number
-  road?: LlmHostRoad
+  road: LlmHostRoad
   face?: HostDialogFace
   onLine?: (line: string) => void
   onHint?: (hint: string | null) => void
