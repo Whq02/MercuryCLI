@@ -221,7 +221,7 @@ pub fn boot(dir: &Path, rung: &Rung, args: &[OsString], dry_run: bool) -> Result
     }
     let bundle = bundle_as_called(bundle);
     if let (Some(_), Some(product)) = (&recorded, &payload.version) {
-        if version_ask(args) && nonempty_env("MERCURY_FEATURE_TRACE").is_none() {
+        if version_ask(args) {
             println!("Mercury {product}");
             return Ok(0);
         }

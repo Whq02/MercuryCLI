@@ -256,7 +256,7 @@ pub fn boot(dir: &Path, rung: &Rung, args: &[OsString], dry_run: bool) -> Result
         return Err("mercury: mercury.mjs is missing beside this launcher\n".into());
     }
     if let (Some(_), Some(product)) = (recorded, &payload.version) {
-        if version_ask(args) && nonempty_env("MERCURY_FEATURE_TRACE").is_none() {
+        if version_ask(args) {
             println!("Mercury {product}");
             return Ok(0);
         }
@@ -269,9 +269,7 @@ pub fn boot(dir: &Path, rung: &Rung, args: &[OsString], dry_run: bool) -> Result
         && !matches!(env::var("MERCURY_SPLASH").as_deref(), Ok("off" | "static"))
         && dir.join("splash.mjs").is_file()
         && dir.join("splash-core.mjs").is_file();
-    let splash_verifies = delegate
-        && io::stderr().is_terminal()
-        && env::var("MERCURY_SPLASH_ONESHOT").as_deref() != Ok("1");
+    let splash_verifies = delegate && io::stderr().is_terminal();
     if take && !splash_verifies {
         let verifier = dir.join("verify-artifact.mjs");
         if verifier.is_file() {

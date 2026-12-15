@@ -479,7 +479,8 @@ unsafe fn focused_window_facts(pid: i32) -> (Option<String>, Option<BoundsRecord
     if !AXIsProcessTrusted() { return (None, None, None); }
     let app = AXUIElementCreateApplication(pid);
     if app.is_null() { return (None, None, None); }
-    AXUIElementSetMessagingTimeout(app, TREE_MESSAGING_TIMEOUT_S);
+    let budget = std::env::var("MERCURY_DESKTOP_OWNER_TIMEOUT_MS").ok().and_then(|s| s.parse::<u32>().ok()).filter(|n| *n > 0 && *n <= 5000).unwrap_or(1000);
+    AXUIElementSetMessagingTimeout(app, budget as f32 / 1000.0);
     let focused = ax_attribute(app, "AXFocusedWindow");
     CFRelease(app);
     if focused.is_null() { return (None, None, None); }
