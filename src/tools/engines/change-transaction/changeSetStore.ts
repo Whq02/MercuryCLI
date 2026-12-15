@@ -44,7 +44,8 @@ export function changeSetPlanEvicted(owner: OwnerKey, id: string): boolean {
   return store.peek(owner)?.evicted.has(id) ?? false
 }
 
-export function changeSetPlanExpired(plan: ChangeSetPlan, now: number = Date.now()): boolean {
+export function changeSetPlanExpired(plan: ChangeSetPlan): boolean {
+  const now = Date.now()
   return now > plan.expiresAt
 }
 

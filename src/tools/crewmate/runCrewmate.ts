@@ -348,9 +348,9 @@ export function crewmateIdleLimitMs(): number {
 }
 
 export interface RecoveryAccountant {
-  wait(facts: RecoveryNoticeFacts, loud: boolean, nowMs?: number): { honoredMs: number; spent: boolean }
-  spoke(nowMs?: number): void
-  end(nowMs?: number): void
+  wait(facts: RecoveryNoticeFacts, loud: boolean): { honoredMs: number; spent: boolean }
+  spoke(): void
+  end(): void
   standing(): boolean
 }
 
@@ -368,7 +368,8 @@ function makeRecoveryAccountant(args: {
     budgetCut = null
   }
   return {
-    wait(facts, loud, nowMs = Date.now()) {
+    wait(facts, loud) {
+      const nowMs = Date.now()
       settleRecoveryWait(args.budget, reservation, nowMs)
       const honoured = honourRecoveryWait(args.budget, facts, nowMs)
       reservation = honoured.reservation
@@ -387,17 +388,17 @@ function makeRecoveryAccountant(args: {
       }
       return { honoredMs: honoured.honoredMs, spent: honoured.spent }
     },
-    spoke(nowMs = Date.now()) {
-      settleRecoveryWait(args.budget, reservation, nowMs)
+    spoke() {
+      settleRecoveryWait(args.budget, reservation, Date.now())
       reservation = null
       clearCut()
       if (wordsStanding) args.words?.(null)
       wordsStanding = false
       heldStanding = false
     },
-    end(nowMs = Date.now()) {
+    end() {
       clearCut()
-      settleRecoveryWait(args.budget, reservation, nowMs)
+      settleRecoveryWait(args.budget, reservation, Date.now())
       if (wordsStanding) args.words?.(null)
       wordsStanding = false
       heldStanding = false

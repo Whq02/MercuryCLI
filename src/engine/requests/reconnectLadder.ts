@@ -53,7 +53,8 @@ function connectTimeoutCause(code: string, syscall: string | undefined): OutageC
   return { code, words: CONNECT_TIMEOUT_WORDS }
 }
 
-function connectTimeoutFromTransportRing(nowMs: number = Date.now()): OutageCause | null {
+function connectTimeoutFromTransportRing(): OutageCause | null {
+  const nowMs = Date.now()
   const recent = recentTransportFailure(CONNECT_TIMEOUT_RING_WINDOW_MS)
   if (recent === undefined || recent.code === undefined || nowMs - recent.ts > CONNECT_TIMEOUT_RING_WINDOW_MS) return null
   return connectTimeoutCause(recent.code, recent.syscall)

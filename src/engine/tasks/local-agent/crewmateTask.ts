@@ -119,7 +119,8 @@ export function createCrewmateLedger(): CrewmateLedger {
   return { inputTokens: 0, outputTokens: 0, contextTokens: 0, costUSD: 0, unpricedTurns: 0 }
 }
 
-function foldTurnProgressIntoTracker(tracker: ProgressTracker, event: unknown, nowMs: number = Date.now()): boolean {
+function foldTurnProgressIntoTracker(tracker: ProgressTracker, event: unknown): boolean {
+  const nowMs = Date.now()
   const next = foldCrewmateWaitEvent(tracker.phase, event, nowMs)
   if (next === tracker.phase) return false
   tracker.phase = next

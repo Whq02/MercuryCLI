@@ -24,7 +24,8 @@ export function stampLocal(iso: string): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())} (UTC${sign}${pad(Math.floor(abs / 60))}:${pad(abs % 60)})`
 }
 
-export function stampToday(iso: string, now: Date = new Date()): string {
+export function stampToday(iso: string): string {
+  const now = new Date()
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return iso
   const day = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`

@@ -165,7 +165,8 @@ export async function writeDaemonState(
   }
 }
 
-export function markDaemonStoppingSync(now = Date.now()): boolean {
+export function markDaemonStoppingSync(): boolean {
+  const now = Date.now()
   if (!daemonHomeStands('the daemon record')) return false
   const path = daemonStatePath()
   let current: DaemonState

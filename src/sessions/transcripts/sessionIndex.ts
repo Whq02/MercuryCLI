@@ -213,7 +213,8 @@ function scanTailActivity(tail: string, nowMs: number): ActivityScanResult {
   return earliestFuture !== undefined ? { rawLastUsedMs: null, recheckAtMs: earliestFuture } : { rawLastUsedMs: null }
 }
 
-function lastConversationActivityMs(tail: string, nowMs: number = Date.now()): number | null {
+function lastConversationActivityMs(tail: string): number | null {
+  const nowMs = Date.now()
   return clampAcceptedMs(scanTailActivity(tail, nowMs).rawLastUsedMs, nowMs)
 }
 
