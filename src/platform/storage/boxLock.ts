@@ -3,12 +3,23 @@ import { cpus, loadavg } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { flagEnv } from '../substrate/flagRegistry.js'
 import { lastMemorySample, refreshMemorySample, runtimeMemorySample, type MemoryRead } from '../../daemon/switchboard-capacity/capacityCheck.js'
-import { commandWords } from '../../permissions/guards/generatedAssets.js'
+import { hasMalformedTokens, hasShellQuoteSingleQuoteBug, tryParseShellCommand } from '../shell/bash/shellQuote.js'
 import { passedOver, passedOverAs } from '../errors/passedOver.js'
 import { loadAverageSupported } from '../host-os/processes.js'
 import { pidAlive } from '../processes/pidAlive.js'
 
 const BOX_LOCK_SCRIPT = 'with-box-lock.sh'
+
+function commandWords(command: string): string[] | null {
+  const parsed = tryParseShellCommand(command, key => `$${key}`)
+  if (!parsed.success || hasMalformedTokens(command, parsed.tokens) || hasShellQuoteSingleQuoteBug(command)) return null
+  const tokens = parsed.tokens.filter(token => typeof token !== 'object' || !('comment' in token))
+  if (tokens.some(token => typeof token !== 'string')) return null
+  const words = tokens as string[]
+  if (words.some(word => /[$`]/.test(word))) return null
+  return words
+}
+
 
 interface BoxLockHolder {
   slot: number

@@ -1,6 +1,5 @@
 import type { getSessionId } from '../../../boot/process-state/processState.js'
 import { armWorkerParentWatch } from '../../../daemon/concourse-workers/workerParentWatch.js'
-import { engageCommitGate } from '../../../permissions/guards/commitGate.js'
 import { registerRunStopGuard } from '../../../permissions/guards/runStop.js'
 import { registerStructuredOutputGuard, releaseStructuredOutputGuard } from '../../../permissions/guards/structuredOutput.js'
 import { registerWardsGuard } from '../../../permissions/guards/wardsGuard.js'
@@ -13,6 +12,5 @@ export function armTurnGuards(config: ConversationConfig, sessionId: ReturnType<
   else releaseStructuredOutputGuard(sessionId)
   registerWardsGuard(config.setAppState, sessionId)
   registerRunStopGuard(sessionId)
-  engageCommitGate(sessionId)
   armWorkerParentWatch()
 }

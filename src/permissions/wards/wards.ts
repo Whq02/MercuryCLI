@@ -11,7 +11,6 @@ type GeneratedPath = {
   pattern: string
   generator?: string
   sources?: string
-  check?: string | null
 }
 
 export type WardRule = {
@@ -49,7 +48,6 @@ export type WardVerdict =
       target: string
       generator?: string
       sources?: string
-      check?: string | null
       unread?: string
       said?: string
     }
@@ -152,16 +150,16 @@ const BUNDLED_SKILLS = [
 const BUNDLED_SKILL_MODULES = `^src/integrations/skills/bundled/(?:${BUNDLED_SKILLS.join('|')})(?:Content)?\\.ts$`
 
 const GENERATED_PATHS: GeneratedPath[] = [
-  { pattern: '^assets/completions/(?:mercury\\.bash|_mercury|mercury\\.fish)$', generator: 'bun run build.ts && bun scripts/project-services/gen-completions.ts', sources: 'src/boot/main.tsx src/boot/main/** src/commands/mcp/addCommand.ts', check: 'bun scripts/project-services/gen-completions.ts --check' },
-  { pattern: '^(?:mercury-skills|src/integrations/skills/bundled)/extension-maker/references/CONTRACT\\.md$', generator: 'bun scripts/extensions/gen-contract.ts', sources: 'src/integrations/extensions/manifest.ts src/integrations/extensions/catalogue.ts', check: 'bun scripts/extensions/gen-contract.ts --check' },
-  { pattern: '^src/integrations/skills/bundled/[^/.]+(?:/.*)?$', generator: 'bun scripts/skills/gen-bundled.ts', sources: 'mercury-skills/**', check: null },
-  { pattern: BUNDLED_SKILL_MODULES, generator: 'bun scripts/skills/gen-bundled.ts', sources: 'mercury-skills/**', check: null },
+  { pattern: '^assets/completions/(?:mercury\\.bash|_mercury|mercury\\.fish)$', generator: 'bun run build.ts && bun scripts/project-services/gen-completions.ts', sources: 'src/boot/main.tsx src/boot/main/** src/commands/mcp/addCommand.ts' },
+  { pattern: '^(?:mercury-skills|src/integrations/skills/bundled)/extension-maker/references/CONTRACT\\.md$', generator: 'bun scripts/extensions/gen-contract.ts', sources: 'src/integrations/extensions/manifest.ts src/integrations/extensions/catalogue.ts' },
+  { pattern: '^src/integrations/skills/bundled/[^/.]+(?:/.*)?$', generator: 'bun scripts/skills/gen-bundled.ts', sources: 'mercury-skills/**' },
+  { pattern: BUNDLED_SKILL_MODULES, generator: 'bun scripts/skills/gen-bundled.ts', sources: 'mercury-skills/**' },
   { pattern: '^scripts/ui/lib/emojiProperties\\.ts$', generator: 'bun scripts/ui/lib/gen-emoji-properties.ts <path/to/emoji-data.txt>', sources: "a local copy of Unicode's emoji-data.txt (UTS #51)" },
-  { pattern: '^src/integrations/blender/bridgeFiles\\.generated\\.ts$', generator: 'node scripts/blender-bridge/regen-bridge.mjs', sources: 'assets/blender/bridge/**', check: 'node scripts/blender-bridge/regen-bridge.mjs --check' },
-  { pattern: '^src/integrations/unity/bridgeFiles\\.generated\\.ts$', generator: 'node scripts/unity-bridge/regen-bridge.mjs', sources: 'assets/unity/bridge/**', check: 'node scripts/unity-bridge/regen-bridge.mjs --check' },
-  { pattern: '^src/integrations/vulcan/addonFiles\\.generated\\.ts$', generator: 'node scripts/vulcan/regen-addon.mjs', sources: 'assets/vulcan/addon/**', check: 'node scripts/vulcan/regen-addon.mjs --check' },
-  { pattern: '^src/integrations/extensions/bundled/content\\.generated\\.ts$', generator: 'bun scripts/extensions/gen-bundled.ts', sources: 'src/integrations/extensions/bundled/*/mercury-extension.json src/integrations/extensions/bundled/*/server/** src/integrations/extensions/bundled/shared/**', check: 'bun scripts/extensions/gen-bundled.ts --check' },
-  { pattern: '^(?:src/integrations/vulcan-optable/optable\\.generated\\.ts|assets/vulcan/addon/core/op_classes\\.gd)$', generator: 'node scripts/vulcan/regen-optable.mjs', sources: 'assets/vulcan/optable.json', check: 'node scripts/vulcan/regen-optable.mjs --check' },
+  { pattern: '^src/integrations/blender/bridgeFiles\\.generated\\.ts$', generator: 'node scripts/blender-bridge/regen-bridge.mjs', sources: 'assets/blender/bridge/**' },
+  { pattern: '^src/integrations/unity/bridgeFiles\\.generated\\.ts$', generator: 'node scripts/unity-bridge/regen-bridge.mjs', sources: 'assets/unity/bridge/**' },
+  { pattern: '^src/integrations/vulcan/addonFiles\\.generated\\.ts$', generator: 'node scripts/vulcan/regen-addon.mjs', sources: 'assets/vulcan/addon/**' },
+  { pattern: '^src/integrations/extensions/bundled/content\\.generated\\.ts$', generator: 'bun scripts/extensions/gen-bundled.ts', sources: 'src/integrations/extensions/bundled/*/mercury-extension.json src/integrations/extensions/bundled/*/server/** src/integrations/extensions/bundled/shared/**' },
+  { pattern: '^(?:src/integrations/vulcan-optable/optable\\.generated\\.ts|assets/vulcan/addon/core/op_classes\\.gd)$', generator: 'node scripts/vulcan/regen-optable.mjs', sources: 'assets/vulcan/optable.json' },
   { pattern: '(?:^|/)bun\\.lockb?$', generator: 'its package manager (bun), from package.json' },
   { pattern: '(?:^|/)(?:package-lock\\.json|npm-shrinkwrap\\.json)$', generator: 'its package manager (npm), from package.json' },
   { pattern: '(?:^|/)yarn\\.lock$', generator: 'its package manager (yarn), from package.json' },
@@ -998,7 +996,6 @@ function evaluateTarget(rules: readonly WardRule[], pending: PendingToolCall, ta
             target: target.path,
             ...(row.generator === undefined ? {} : { generator: row.generator }),
             ...(row.sources === undefined ? {} : { sources: row.sources }),
-            ...(row.check === undefined ? {} : { check: row.check }),
           }
         }
       }
@@ -1192,12 +1189,7 @@ export function buildWardDenial(
   }
   const road =
     (verdict.sources === undefined ? '' : ` Source: ${verdict.sources}.`) +
-    (verdict.generator === undefined ? '' : ` Regenerated by: ${verdict.generator}.`) +
-    (verdict.check === undefined
-      ? ''
-      : verdict.check === null
-        ? ' The commit gate refuses the drift.'
-        : ` The commit gate refuses the drift; its check: ${verdict.check}.`)
+    (verdict.generator === undefined ? '' : ` Regenerated by: ${verdict.generator}.`)
   return (
     `Ward '${verdict.rule.name}' blocked this ${toolName} call — matched ` +
     `"${verdict.excerpt}" (${where}). ${WARD_BEFORE_ASK_SENTENCE} ${verdict.said === undefined ? '' : `${verdict.said} `}${verdict.rule.teach}${road} ${closing}`

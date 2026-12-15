@@ -2,7 +2,6 @@ import type { FlagSpec } from './spec.js'
 
 export const PERMISSIONS_FLAGS: readonly FlagSpec[] = [
   { env: 'MERCURY_AGENT_CAP', kind: 'value', summary: 'read by capabilityGate', off: 'see src/permissions/rules/capabilityGate.ts' },
-  { env: 'MERCURY_COMMIT_GATE', kind: 'value', summary: 'standalone &&-commit-gate (verify-before-git-commit guard on Bash) — engaged at BOTH chokepoints (the turn + the Chat mount, interactive wiring added)', off: 'no standalone gate' },
   { env: 'MERCURY_DELETE_WARD', kind: 'default-on', summary: 'the autonomous delete-ward (post-incident): spawned sessions (MERCURY_SPAWNED_BY) are mechanically DENIED recursive deletes targeting the user home (rm -r…/find -delete on ~, $HOME, /Users/…) with a teaching re-prompt — the deleted-workspace incident class. Operator sessions are never warded', off: '=0 drops the rule from spawned sessions (BUILTIN wards unaffected)' },
   { env: 'MERCURY_DISABLE_NONESSENTIAL_TRAFFIC', kind: 'opt-in', summary: 'the most-restrictive privacy posture (any non-empty value): auto-updates, release-note fetches, capability refreshes AND all model-catalogue traffic (every provider’s models list + the OpenRouter /key probe, credentialed included — the catalogueGate door refuses the fetch; operator-configured local endpoints stay exempt) stay dark; getEssentialTrafficOnlyReason names this spelling so the remedy stays actionable', off: 'unset ⇒ the standard privacy ladder' },
   { env: 'MERCURY_KILL', kind: 'value', summary: 'capability kill-switch', off: 'byte-identical' },

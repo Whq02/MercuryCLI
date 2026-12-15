@@ -173,7 +173,7 @@ A side question Mercury asks the model on its own account, such as the note
 for the next session, fires no turn hook.
 
 A `by` of `mode` includes a posture that answered an ask on its own; `safety`
-is one of Mercury's own built-in guards (command safety rules, the commit gate, or the path-safety
+is one of Mercury's own built-in guards (command safety rules or the path-safety
 check).
 
 For crewmates, `turn.answer`, `turn.end` and `crewmate.end` follow the settled

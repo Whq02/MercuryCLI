@@ -2,7 +2,6 @@ import { ProtocolError, ProtocolErrorCode, Server, serveStdio, type Tool as McpT
 import { getEmptyToolPermissionContext, type Tool, type ToolUseContext } from '../../tools/kit/tool.js'
 import { getSessionId } from '../../boot/process-state/processState.js'
 import { turnDoor } from '../../engine/turnDoor.js'
-import { engageCommitGate } from '../../permissions/guards/commitGate.js'
 import { judgeToolCall } from '../../permissions/guards/guards.js'
 import { registerWardsGuard } from '../../permissions/guards/wardsGuard.js'
 import review from '../../commands/review/index.js'
@@ -34,7 +33,6 @@ export function describeToolError(error: unknown): string {
 
 function armServedSession(): void {
   registerWardsGuard(() => {}, getSessionId())
-  engageCommitGate(getSessionId())
 }
 
 async function servedCallRefusal(tool: Pick<Tool, 'name' | 'shellCommandOf'>, input: Record<string, unknown>, callId: string, signal?: AbortSignal): Promise<string | null> {
