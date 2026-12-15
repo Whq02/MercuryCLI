@@ -108,7 +108,6 @@ export function retentionCutoffMs(): number | null {
 
 const SCAN_CHUNK_BYTES = 4 * 1024 * 1024
 const SCAN_CARRY_BYTES = 1024
-const blobScanCensus = { chunkReads: 0, wholeReads: 0, maxChunkBytes: 0 }
 
 async function collectReferencedBlobDirs(transcriptPath: string, cutoff: Date): Promise<Set<string> | null> {
   const fs = getFsImplementation()
@@ -121,7 +120,6 @@ async function collectReferencedBlobDirs(transcriptPath: string, cutoff: Date): 
     const parts = [...sealedExtents(historyHead(transcriptPath)).map(part => part.path), transcriptPath]
     for (const file of parts) {
       if (fs.readFileChunks === undefined) {
-        blobScanCensus.wholeReads++
         const text = (await fs.readFileBytes(file)).toString('latin1')
         for (const match of text.matchAll(pattern)) {
           referenced.add(match[1] as string)
@@ -130,8 +128,6 @@ async function collectReferencedBlobDirs(transcriptPath: string, cutoff: Date): 
       }
       let carry = ''
       await fs.readFileChunks(file, SCAN_CHUNK_BYTES, chunk => {
-        blobScanCensus.chunkReads++
-        blobScanCensus.maxChunkBytes = Math.max(blobScanCensus.maxChunkBytes, chunk.length)
         const text = carry + chunk.toString('latin1')
         for (const match of text.matchAll(pattern)) {
           if ((match.index ?? 0) + match[0].length >= text.length) continue

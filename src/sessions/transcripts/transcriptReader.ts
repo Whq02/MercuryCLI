@@ -21,7 +21,7 @@ import {
   tryLoadResumeSnapshot,
   writeResumeSnapshot,
 } from './resumeSnapshot.js'
-import { transcriptIo as io, transcriptReaderCensus, transcriptLinesInReverse } from './transcriptBytes.js'
+import { transcriptIo as io, transcriptLinesInReverse } from './transcriptBytes.js'
 import { historyHead, historyIndex, historyLines, sealedExtents } from './historyParts.js'
 import { streamFold } from './streamFold.js'
 import { passedOver, passedOverAs } from '../../platform/errors/passedOver.js'
@@ -212,7 +212,6 @@ export async function readTranscript(
 }
 
 function reset(state: ReaderState, why: string): null {
-  transcriptReaderCensus.resets++
   logForDebugging(`transcript reader: full read of ${state.path} — ${why}`)
   states.delete(state.path)
   return null
@@ -238,7 +237,6 @@ async function growthRead(state: ReaderState): Promise<TranscriptRead | null> {
   const W = state.window.length
   if (st.size - state.offset > SKIP_BEFORE_FOLD_BOUNDARY_THRESHOLD) {
     const covered = io.readRangeSync(state.path, state.offset - W, state.offset)
-    transcriptReaderCensus.bytesRead += covered.length
     if (!covered.equals(state.window)) return reset(state, 'the covered prefix was rewritten')
     if (state.refusal !== null) return reset(state, 'the refused transcript grew')
     let result: Awaited<ReturnType<typeof streamFold>>
@@ -263,20 +261,16 @@ async function growthRead(state: ReaderState): Promise<TranscriptRead | null> {
     state.offset = result.offset
     state.size = st.size
     state.window = io.readRangeSync(state.path, Math.max(0, state.offset - WINDOW_BYTES), state.offset)
-    transcriptReaderCensus.bytesRead += state.window.length
-    transcriptReaderCensus.growthReads++
     maybeRefreshSnapshot(state)
     return { kind: 'growth', accounting, refusal: null }
   }
   const buf = io.readRangeSync(state.path, state.offset - W, st.size)
-  transcriptReaderCensus.bytesRead += buf.length
   if (buf.length < W) return none(state, state.size)
   if (!buf.subarray(0, W).equals(state.window)) return reset(state, 'the covered prefix was rewritten')
   const delta = buf.subarray(W)
   const lastNl = delta.lastIndexOf(NEWLINE)
   if (lastNl === -1) return none(state, st.size)
   const complete = delta.subarray(0, lastNl + 1)
-  transcriptReaderCensus.growthReads++
   let accounting: TranscriptReadAccounting = ZERO_ACCOUNTING
   if (state.refusal === null) {
     const decoded = decodeTranscriptBuffer<Entry>(complete)
@@ -323,7 +317,6 @@ function maybeRefreshSnapshot(state: ReaderState): void {
 }
 
 async function coldRead(path: string, policy: TranscriptReadPolicy): Promise<{ state: ReaderState; read: TranscriptRead }> {
-  transcriptReaderCensus.coldReads++
   const state: ReaderState = {
     path,
     policy,
@@ -392,7 +385,6 @@ async function coldRead(path: string, policy: TranscriptReadPolicy): Promise<{ s
   if (offset > 0) {
     const from = Math.max(0, offset - WINDOW_BYTES)
     state.window = io.readRangeSync(path, from, offset)
-    transcriptReaderCensus.bytesRead += state.window.length
   }
 
   if (state.refusal === null) {
@@ -432,7 +424,6 @@ export function chainRowSigner(): (row: unknown) => string {
 }
 
 function deriveChainRows(fold: TranscriptFoldState, prev: readonly SerializedMessage[] | undefined): readonly SerializedMessage[] {
-  transcriptReaderCensus.chainDerivations++
   const rows = buildScreenConversation(fold.messages).map(rowFor)
   if (prev !== undefined && prev.length === rows.length && rows.every((r, i) => r === prev[i])) return prev
   return rows
@@ -534,7 +525,6 @@ function scanStillCovers(path: string, scan: RecordIdScan, st: { size: number; i
   if (scan.ino !== st.ino || st.size < scan.offset) return false
   if (scan.window.length === 0) return true
   const window = io.readRangeSync(path, scan.offset - scan.window.length, scan.offset)
-  transcriptReaderCensus.bytesRead += window.length
   return window.equals(scan.window)
 }
 
@@ -559,7 +549,6 @@ async function scanRecordIds(path: string): Promise<Set<string>> {
         const { bytesRead } = await handle.read(chunk, 0, Math.min(RECORD_ID_SCAN_CHUNK, st.size - position), position)
         if (bytesRead === 0) break
         position += bytesRead
-        transcriptReaderCensus.bytesRead += bytesRead
         const bytes = chunk.subarray(0, bytesRead)
         takeRecordIds(scan, bytes)
         scan.window = tailWindow(scan.window, bytes)
@@ -588,7 +577,6 @@ export function readTranscriptTailSync(path: string, bytes: number): string {
     const stat = io.statSync(path)
     if (!stat) return ''
     const buffer = io.readRangeSync(path, Math.max(0, stat.size - bytes), stat.size)
-    transcriptReaderCensus.bytesRead += buffer.length
     return buffer.toString('utf8')
   } catch (error) {
     passedOver(error)

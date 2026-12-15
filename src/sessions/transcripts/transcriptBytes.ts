@@ -31,7 +31,6 @@ export function bufferedRangesFromFd(fd: number, end: number, path: string): (ra
       const limit = from === previousEnd ? Math.min(end, Math.max(to, from + 256 * 1024)) : to
       buffer = rangeFromFd(fd, from, limit)
       if (buffer.length !== limit - from) throw new Error(`History changed during the read: ${path}`)
-      transcriptReaderCensus.bytesRead += buffer.length
     }
     previousEnd = to
     return buffer.subarray(from - offset, to - offset)
@@ -59,15 +58,7 @@ export const nodeTranscriptReaderIo: TranscriptReaderIo = {
   },
 }
 
-export let transcriptIo: TranscriptReaderIo = nodeTranscriptReaderIo
-
-export const transcriptReaderCensus = {
-  coldReads: 0,
-  growthReads: 0,
-  resets: 0,
-  bytesRead: 0,
-  chainDerivations: 0,
-}
+export const transcriptIo: TranscriptReaderIo = nodeTranscriptReaderIo
 
 export function* transcriptLineBytes(
   path: string,
@@ -75,14 +66,13 @@ export function* transcriptLineBytes(
 ): Generator<Buffer> {
   if (!Number.isSafeInteger(pieceBytes) || pieceBytes < 1) throw new RangeError('pieceBytes must be a positive integer')
   if (start >= end) return
-  const fd = opened >= 0 ? opened : transcriptIo === nodeTranscriptReaderIo ? openSync(path, 'r') : undefined
+  const fd = opened >= 0 ? opened : openSync(path, 'r')
   try {
-    if (fd !== undefined && ino && fstatSync(fd).ino !== ino) throw new Error(`History changed during the read: ${path}`)
+    if (ino && fstatSync(fd).ino !== ino) throw new Error(`History changed during the read: ${path}`)
     let pending: Buffer[] = []
     for (let from = start; from < end;) {
       const to = Math.min(from + pieceBytes, end)
-      const chunk = fd === undefined ? transcriptIo.readRangeSync(path, from, to) : rangeFromFd(fd, from, to)
-      transcriptReaderCensus.bytesRead += chunk.length
+      const chunk = rangeFromFd(fd, from, to)
       if (chunk.length !== to - from) throw new Error('Transcript changed during the read')
       from = to
       let at = 0
@@ -100,20 +90,19 @@ export function* transcriptLineBytes(
     }
     if (pending.length > 0) yield pending.length === 1 ? pending[0]! : Buffer.concat(pending)
   } finally {
-    if (fd !== undefined && opened < 0) closeSync(fd)
+    if (opened < 0) closeSync(fd)
   }
 }
 
 export function* transcriptLinesInReverse(path: string, start: number, end: number, opened?: number, maxBytes?: number): Generator<Buffer> {
   if (end <= start) return
   const floor = maxBytes !== undefined ? Math.max(start, end - maxBytes) : start
-  const fd = opened ?? (transcriptIo === nodeTranscriptReaderIo ? openSync(path, 'r') : undefined)
+  const fd = opened ?? openSync(path, 'r')
   let pending: Buffer[] = []
   try {
     for (let to = end; to > floor;) {
       const from = Math.max(floor, to - 64 * 1024)
-      const chunk = fd === undefined ? transcriptIo.readRangeSync(path, from, to) : rangeFromFd(fd, from, to)
-      transcriptReaderCensus.bytesRead += chunk.length
+      const chunk = rangeFromFd(fd, from, to)
       if (chunk.length !== to - from) throw new Error(`History changed during the read: ${path}`)
       let right = chunk.length
       for (let nl = chunk.lastIndexOf(10); nl >= 0; nl = nl === 0 ? -1 : chunk.lastIndexOf(10, nl - 1)) {
@@ -128,5 +117,5 @@ export function* transcriptLinesInReverse(path: string, start: number, end: numb
       to = from
     }
     if (pending.length && floor === start) yield pending.length === 1 ? pending[0]! : Buffer.concat(pending.reverse())
-  } finally { if (opened === undefined && fd !== undefined) closeSync(fd) }
+  } finally { if (opened === undefined) closeSync(fd) }
 }

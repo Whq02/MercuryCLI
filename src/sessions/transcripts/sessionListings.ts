@@ -546,7 +546,6 @@ interface ListingMemo {
 }
 let listingMemo: ListingMemo | null = null
 let listingFlight: { key: string; promise: Promise<SessionPage> } | null = null
-const listingCensus = { sweeps: 0, served: 0, joined: 0 }
 
 async function listingTruth(projectsDir: string, projectDirs: string[]): Promise<string | null> {
   try {
@@ -596,11 +595,9 @@ export async function listSessionsAcrossProjectsProgressive(
   const truth = await listingTruth(projectsDir, projectDirs)
   const memo = listingMemo
   if (memo !== null && truth !== null && memo.key === key && memo.truth === truth && Date.now() - memo.at < LISTING_MEMO_TTL_MS) {
-    listingCensus.served++
     return shareListing(memo.result)
   }
   if (listingFlight !== null && listingFlight.key === key) {
-    listingCensus.joined++
     return shareListing(await listingFlight.promise)
   }
   const promise = sweepAllProjectsProgressive(projectDirs, limit, initialEnrichCount).then(result => {
@@ -620,7 +617,6 @@ async function sweepAllProjectsProgressive(
   limit: number | undefined,
   initialEnrichCount: number,
 ): Promise<SessionPage> {
-  listingCensus.sweeps++
   const collector = createFailureCollector()
   const perProject = await mapWithConcurrency(projectDirs, discoveryPoolWidth(), projectDir =>
     sessionFilesLite(projectDir, limit, undefined, collector.add),
