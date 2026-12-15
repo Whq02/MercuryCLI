@@ -21,7 +21,6 @@ export const BUNDLE_FILES = {
 export const BUNDLE_SPLIT_POINTS: Readonly<Record<string, readonly string[] | 'all'>> = {
   'src/boot/entrypoints/cli.tsx': [
     '../../platform/shell/parentGuard.js',
-    '../../platform/substrate/featureReached.js',
     './commandHelp.js',
     './preflight.js',
     './startupFailure.js',
