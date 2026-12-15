@@ -62,7 +62,7 @@ npm install -g mercury-tech-cli                    # npm; `bun install -g mercur
 mise use -g npm:mercury-tech-cli                   # mise, through the npm package
 ```
 
-Για να εκτελέσετε ένα συμπιεσμένο αρχείο των Windows χωρίς να το εγκαταστήσετε, αποσυμπιέστε το και εκτελέστε `mercury\mercury.exe` από το PowerShell ή τη Γραμμή εντολών (Command Prompt). Το πακέτο περιέχει επίσης τα `mercury.cmd` και `mercury.ps1`.
+Για να εκτελέσετε ένα συμπιεσμένο αρχείο των Windows χωρίς να το εγκαταστήσετε, αποσυμπιέστε το και εκτελέστε `mercury\mercury.exe` από το PowerShell ή τη Γραμμή εντολών (Command Prompt). Το πακέτο περιέχει επίσης τα `mercury.cmd` και `mercury-launch.ps1`.
 
 Οι διευθύνσεις εγκατάστασης τηρούν προσεγγιστική μέτρηση των αιτημάτων script ανά πηγή και ημέρα UTC (δεν μετρώνται οι ολοκληρωμένες εγκαταστάσεις). Ο μετρητής δεν αποθηκεύει διεύθυνση IP, συμβολοσειρά user-agent ή cookie. Ανοίξτε ένα νέο τερματικό (ή εκτελέστε τη γραμμή `export PATH=…` από την έξοδο του script εγκατάστασης) και επαληθεύστε με `mercury --version`. Εκτελέστε `mercury` μέσα σε ένα αποθετήριο. Διαβάστε τα [docs/INSTALL.md](../INSTALL.md), [docs/INSTALL-WINDOWS-FROM-SOURCE.md](../INSTALL-WINDOWS-FROM-SOURCE.md) και [AGENTS.md](../../AGENTS.md) για το `mercury update`, την επαλήθευση εκδόσεων, τις απαιτήσεις και τη μεταγλώττιση από τον πηγαίο κώδικα.
 

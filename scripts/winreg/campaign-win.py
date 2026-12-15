@@ -58,9 +58,9 @@ os.makedirs(install_dir, exist_ok=True)
 with zipfile.ZipFile(archive) as z:
     z.extractall(install_dir)
 kit = os.path.join(install_dir, "mercury")
-ps1 = os.path.join(kit, "mercury.ps1")
+ps1 = os.path.join(kit, "mercury-launch.ps1")
 if not os.path.exists(ps1):
-    sys.exit("mercury.ps1 missing from the unpacked kit: %s" % ps1)
+    sys.exit("mercury-launch.ps1 missing from the unpacked kit: %s" % ps1)
 
 PS51 = os.path.join(os.environ.get("SystemRoot", "C:\\Windows"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
 PS7 = shutil.which("pwsh") or "C:\\Program Files\\PowerShell\\7\\pwsh.exe"

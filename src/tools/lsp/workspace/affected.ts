@@ -1,6 +1,6 @@
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path'
+import { relativeKey } from '../../../platform/host-os/paths.js'
 import { controlCharacterPathRefusal } from '../../../platform/files/path.js'
-import { toPosixSeparators } from '../../../platform/host-os/paths.js'
 import type { ToolUseContext } from '../../kit/tool.js'
 import { collection, type TestRun } from './collection.js'
 import { inside, readWorkspaceText, type ReadScope } from './files.js'
@@ -16,7 +16,7 @@ export type SuggestedTest = { path: string; basis: 'symbol' | 'changed' | 'impor
 export type Affected = { packages: string[]; tests: string[]; suggestions: SuggestedTest[]; selections: TestFile[]; commands: TestCommand[]; limitations: string[] }
 
 function pathArg(cwd: string, file: string): string {
-  const local = toPosixSeparators(relative(cwd, file))
+  const local = relativeKey(cwd, file)
   return !local ? '.' : local.startsWith('../') ? local : `./${local}`
 }
 
@@ -27,7 +27,7 @@ function beside(file: string): string {
 
 function testSelection(root: string, file: string, run: TestRun | undefined, paired: boolean): TestFile | undefined {
   const cwd = run?.cwd ?? root
-  const path = toPosixSeparators(relative(cwd, file))
+  const path = relativeKey(cwd, file)
   if (!inside(cwd, file) || controlCharacterPathRefusal(file) || path !== path.trim() || path.startsWith('~')) return
   const dir = relative(root, cwd)
   if (run && run.framework !== 'bun') return { dir, path, framework: run.framework }
@@ -97,7 +97,7 @@ export async function selectAffected(graph: Graph, changed: string[], uses: stri
   }
   const goDirs = new Set(inputs.filter(path => path.endsWith('.go')).map(file => dirname(file)))
   for (const dir of goDirs) for (const next of graph.goImporters.get(dir) ?? []) goDirs.add(next)
-  const show = (file: string): string => toPosixSeparators(relative(root, file))
+  const show = (file: string): string => relativeKey(root, file)
   const suggestions: SuggestedTest[] = []
   const selections: TestFile[] = []
   const commands = new Map<string, TestCommand>()
@@ -238,7 +238,7 @@ export async function selectAffected(graph: Graph, changed: string[], uses: stri
   const unread = [...reach.unread].filter(file => !scripted.has(file)).length
   if (unread) limitations.push(`${unread} source file(s) could not be read for imports`)
   limitations.push(...reach.gaps(), ...await collected.gaps(affected))
-  for (const file of changed) if (!owners(file).length) limitations.push(`no package owner found for ${relative(root, file)}`)
+  for (const file of changed) if (!owners(file).length) limitations.push(`no package owner found for ${show(file)}`)
   if (!commands.size) limitations.push('no native test selection was established')
   return { packages: [...new Set([...affected].map(item => item.name))].sort(), tests: suggestions.map(test => test.path).sort(), suggestions, selections, commands: [...commands.values()], limitations: [...new Set(limitations)] }
 }

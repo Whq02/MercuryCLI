@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { cmdLauncher, installingDoc, parseEnginesNode, posixLauncher, ps1Launcher, readmeFirst, updatingDoc } from './launcherTemplates.mjs'
-import { bundledVendorPacks, checkBundledVendorPacks, checkJsonQueryPack, cliChunksOf, nativeLauncherFor, readCompatFloor, releaseLayoutSection, topAllowlist, unsignedArchiveName } from './payloadContract.mjs'
+import { bundledVendorPacks, checkBundledVendorPacks, checkJsonQueryPack, cliChunksOf, nativeLauncherFor, PORTABLE_POWERSHELL, readCompatFloor, releaseLayoutSection, topAllowlist, unsignedArchiveName } from './payloadContract.mjs'
 import { checkReleaseDocuments, LICENCE_DOCUMENTS } from './releaseDocuments.mjs'
 import { preparedLauncher } from './windowsLauncher.mjs'
 import { expandArchive, POWERSHELLS, startsPowerShell, zipFolder } from './windowsZip.mjs'
@@ -186,7 +186,7 @@ cpSync(preparedLauncher(ROOT, TARGET), join(pkgDir, nativeLauncherFor(TARGET)))
 if (TARGET.startsWith('macos-')) writeFileSync(join(pkgDir, 'mercury'), posixLauncher(NODE_POLICY))
 if (IS_WIN) {
   writeFileSync(join(pkgDir, 'mercury.cmd'), CMD_LAUNCHER)
-  writeFileSync(join(pkgDir, 'mercury.ps1'), PS1_LAUNCHER)
+  writeFileSync(join(pkgDir, PORTABLE_POWERSHELL), PS1_LAUNCHER)
   writeFileSync(join(pkgDir, 'install.ps1'), INSTALL_PS1)
 } else {
   chmodSync(join(pkgDir, 'mercury'), 0o755)

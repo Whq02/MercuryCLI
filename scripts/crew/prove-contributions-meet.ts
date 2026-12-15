@@ -189,6 +189,12 @@ async function planned(): Promise<void> {
   asked.length = 0
   const same = await combinedPlan([left, both], undefined, world([{ file: 'price.cjs', links: [[{ chain: ['price.cjs'] }], [{ chain: ['price.cjs'] }]] }, { file: 'above.cjs', links: [[{ chain: ['above.cjs', 'price.cjs'] }], [{ chain: ['above.cjs', 'price.cjs'] }]] }], []))
   check('a path two contributors changed stays first and is not worded as a meeting, nor is a file above it', asked[1] === 'tests [["price.cjs"],[]]' && !same.notes.length && same.files.join() === 'price.cjs', JSON.stringify({ asked, same }))
+  const nested = join('src', 'cart.cjs')
+  const nestedTest = join('src', 'cart.test.cjs')
+  asked.length = 0
+  const shared = await combinedPlan([{ ...left, paths: [nested] }, { ...right, paths: ['src/cart.cjs', nestedTest] }], undefined, world([{ file: 'src/cart.cjs', links: [[{ chain: ['src/cart.cjs'] }], [{ chain: ['src/cart.cjs'] }]] }], []))
+  check('native and slash paths share one key with the import chain and find the paired test once', asked[1] === 'tests [["src/cart.cjs"],["src/cart.test.cjs"]]' && shared.files.join() === 'src/cart.cjs' && !shared.notes.length, JSON.stringify({ asked, shared }))
+  check('repeating a path in one contribution does not make it shared', !sharedFiles([{ ...left, paths: [nested, 'src/cart.cjs'] }]).length, nested)
   const many: Reached[] = Array.from({ length: 11 }, (_, at) => ({ file: `use${String(at).padStart(2, '0')}.cjs`, links: [[{ chain: [`use${String(at).padStart(2, '0')}.cjs`, 'price.cjs'] }], [{ chain: [`use${String(at).padStart(2, '0')}.cjs`, ...(at < 2 ? ['mid.cjs'] : []), 'tax.cjs'] }]] }))
   asked.length = 0
   const wide = await combinedPlan([left, right], undefined, world(many, [{ dir: '', path: 'use02.test.cjs' }]))

@@ -1,6 +1,6 @@
-import { basename, dirname, extname, join, relative, resolve } from 'node:path'
+import { basename, dirname, extname, join, resolve } from 'node:path'
 import picomatch from 'picomatch'
-import { toPosixSeparators } from '../../../platform/host-os/paths.js'
+import { relativeKey } from '../../../platform/host-os/paths.js'
 import { gitInitRefusal } from '../../../platform/files/projectBoundary.js'
 import { inside, readWorkspaceText, workspaceFiles, type ReadScope } from './files.js'
 import { goEntries } from './go.js'
@@ -35,7 +35,7 @@ function workspaceOf(project: Unit, units: Unit[]): Unit | undefined {
   for (const parent of units) {
     if (parent.kind !== project.kind || !parent.members || !inside(parent.dir, project.dir)) continue
     if (project === parent) return parent
-    const name = toPosixSeparators(relative(parent.dir, project.dir))
+    const name = relativeKey(parent.dir, project.dir)
     const matches = (pattern: string): boolean => picomatch.isMatch(name, pattern.replace(/^\.\//, '').replace(/\/$/, ''), { nonegate: true })
     if (parent.excluded?.some(matches) || parent.members.some(m => m.startsWith('!') && matches(m.slice(1)))) continue
     if (parent.members.some(m => !m.startsWith('!') && matches(m))) return parent
@@ -109,7 +109,7 @@ export async function readGraph(root: string, changed: readonly string[], scope:
       groups.set(id, target)
     } catch (error) {
       scope.signal?.throwIfAborted()
-      gaps.push(`${relative(root, file)}: ${error instanceof Error ? error.message : String(error)}`)
+      gaps.push(`${relativeKey(root, file)}: ${error instanceof Error ? error.message : String(error)}`)
     }
   }
   const units = [...groups.values()]
@@ -117,7 +117,7 @@ export async function readGraph(root: string, changed: readonly string[], scope:
   units.sort((a, b) => b.dir.length - a.dir.length || a.dir.localeCompare(b.dir))
   const workspace = new Map<Unit, Unit>()
   for (const target of units) {
-    target.name ||= toPosixSeparators(relative(root, target.dir)) || basename(root)
+    target.name ||= relativeKey(root, target.dir) || basename(root)
     const home = workspaceOf(target, units)
     if (home) workspace.set(target, home)
   }
@@ -151,7 +151,7 @@ export async function readGraph(root: string, changed: readonly string[], scope:
         }
       } catch {
         scope.signal?.throwIfAborted()
-        gaps.push(`could not read Go imports in ${relative(root, file)}`)
+        gaps.push(`could not read Go imports in ${relativeKey(root, file)}`)
       }
     }
   }

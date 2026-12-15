@@ -132,14 +132,17 @@ section('§5 the zip layout: --zip reads the archive\'s entries; the nested exec
     if (made.status !== 0) throw new Error(`${PYTHON3} zipfile: ${made.error?.message ?? made.stderr}`)
     return path
   }
-  const common = ['mercury/mercury.mjs', 'mercury/manifest.json', 'mercury/vendor/node/node.exe', 'mercury/mercury.cmd', 'mercury/mercury.ps1']
+  const common = ['mercury/mercury.mjs', 'mercury/manifest.json', 'mercury/vendor/node/node.exe', 'mercury/mercury.cmd', 'mercury/mercury-launch.ps1']
   const withExe = zipOf('with-exe.zip', [...common, 'mercury/mercury.exe'])
   const armWithExe = zipOf('arm-with-exe.zip', [...common, 'mercury/mercury.exe'])
   const cmdOnly = zipOf('cmd-only.zip', common)
+  const shadowed = zipOf('shadowed.zip', [...common, 'mercury/mercury.exe', 'mercury/Mercury.PS1'])
+  const rejected = run('--version', VERSION, '--sums', sumsPath, '--out', join(scratch, 'shadowed'), '--zip', shadowed)
+  check('a script with the command name must not shadow the native program on PATH, regardless of case', rejected.rc === 2 && rejected.out.includes('before mercury.exe') && !existsSync(join(scratch, 'shadowed')), rejected.out)
   const good = run('--version', VERSION, '--sums', sumsPath, '--out', join(scratch, 'zipped'), '--zip', withExe, '--zip', armWithExe)
   check('two zips that carry mercury/mercury.exe pass the layout check and the manifests are written', good.rc === 0 && good.out.includes('present in every --zip given') && existsSync(join(scratch, 'zipped', 'manifests', 'm', 'MercuryCLI', 'MercuryCLI', VERSION, 'MercuryCLI.MercuryCLI.installer.yaml')), good.out)
   const refused = run('--version', VERSION, '--sums', sumsPath, '--out', join(scratch, 'unzipped'), '--zip', withExe, '--zip', cmdOnly)
-  check('a zip whose only launchers are mercury.cmd and mercury.ps1 is refused with the launchers it has and the reason, nothing written', refused.rc === 2 && refused.out.includes('has no mercury/mercury.exe') && refused.out.includes('mercury/mercury.cmd') && refused.out.includes('.exe entry point') && !existsSync(join(scratch, 'unzipped')), refused.out)
+  check('a zip whose only launchers are mercury.cmd and mercury-launch.ps1 is refused with the launchers it has and the reason, nothing written', refused.rc === 2 && refused.out.includes('has no mercury/mercury.exe') && refused.out.includes('mercury/mercury.cmd') && refused.out.includes('mercury/mercury-launch.ps1') && refused.out.includes('.exe entry point') && !existsSync(join(scratch, 'unzipped')), refused.out)
   const cmdNested = run('--version', VERSION, '--sums', sumsPath, '--out', join(scratch, 'cmd'), '--nested', 'mercury\\mercury.cmd', '--zip', cmdOnly)
   check('--nested naming the .cmd launcher is refused: WinGet links mercury.exe to the nested file', cmdNested.rc === 2 && cmdNested.out.includes('--nested must name an .exe') && !existsSync(join(scratch, 'cmd')), cmdNested.out)
   const noZip = run('--version', VERSION, '--sums', sumsPath, '--out', join(scratch, 'unchecked'), '--zip', join(scratch, 'absent.zip'))

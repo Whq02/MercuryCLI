@@ -294,7 +294,7 @@ function gatherInstallProbeFacts(overrides?: {
   const entryManifestPresent = entryDir ? existsSync(join(entryDir, 'manifest.json')) : false
   const entryRuntimeManifestPresent = entryDir ? existsSync(join(entryDir, 'runtime-manifest.json')) : false
   const entryLaunchersPresent = entryDir
-    ? ['mercury', 'mercury.cmd', 'mercury.ps1', 'mercury.sh'].some(l => existsSync(join(entryDir, l)))
+    ? ['mercury', 'mercury.exe', 'mercury.cmd', 'mercury-launch.ps1', 'mercury.ps1', 'mercury.sh'].some(l => existsSync(join(entryDir, l)))
     : false
 
   let devMarkersPresent = false

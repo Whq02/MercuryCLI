@@ -62,7 +62,7 @@ npm install -g mercury-tech-cli                    # npm; `bun install -g mercur
 mise use -g npm:mercury-tech-cli                   # mise, through the npm package
 ```
 
-For at køre et Windows-arkiv uden at installere det skal du pakke det ud og køre `mercury\mercury.exe` fra PowerShell eller Kommandoprompt. Arkivet indeholder også `mercury.cmd` og `mercury.ps1`.
+For at køre et Windows-arkiv uden at installere det skal du pakke det ud og køre `mercury\mercury.exe` fra PowerShell eller Kommandoprompt. Arkivet indeholder også `mercury.cmd` og `mercury-launch.ps1`.
 
 Installationsadresserne fører en omtrentlig optælling af scriptanmodninger efter kilde og UTC-dag (gennemførte installationer tælles ikke). Tælleren gemmer ingen IP-adresse, user-agent-streng eller cookie. Åbn en ny terminal (eller kør linjen `export PATH=…` fra installationsscriptets output), og kontrollér `mercury --version`. Kør `mercury` i et repository. Læs [docs/INSTALL.md](../INSTALL.md), [docs/INSTALL-WINDOWS-FROM-SOURCE.md](../INSTALL-WINDOWS-FROM-SOURCE.md) og [AGENTS.md](../../AGENTS.md) om `mercury update`, verificering af releases, krav og build fra kildekoden.
 

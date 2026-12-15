@@ -1,7 +1,7 @@
-import { isAbsolute, relative, resolve } from 'node:path'
+import { isAbsolute, resolve } from 'node:path'
 import { controlCharacterPathRefusal } from '../../../platform/files/path.js'
 import { findGitRoot } from '../../../platform/git/gitRoot.js'
-import { toPosixSeparators } from '../../../platform/host-os/paths.js'
+import { relativeKey } from '../../../platform/host-os/paths.js'
 import { quote } from '../../../platform/shell/bash/shellQuote.js'
 import type { LSPServerManager } from '../../../integrations/lsp/LSPServerManager.js'
 import type { ToolUseContext } from '../../kit/tool.js'
@@ -29,7 +29,7 @@ function testLines(affected: Affected): string[] {
 }
 
 function runFrom(cwd: string, root: string, command: TestCommand): string {
-  const dir = toPosixSeparators(relative(cwd, resolve(root, command.cwd)))
+  const dir = relativeKey(cwd, resolve(root, command.cwd))
   const line = quote(command.argv)
   return dir ? `(cd -- ${quote([dir])} && ${line})` : line
 }
@@ -71,7 +71,7 @@ export async function projectImpact(input: LspInput, explicit: string[], cwd: st
       : changes?.checked ? 'No changes recorded since the last check in the open transaction.' : 'No changes recorded in the open transaction.'
     return { result, outcome: gaps.size ? 'indeterminate' : 'no-change', resultCount: 0, fileCount: 0 } as const
   }
-  const display = (file: string): string => toPosixSeparators(relative(root, file)) || '.'
+  const display = (file: string): string => relativeKey(root, file) || '.'
   const map = await declaredTests(root, files, scope)
   const graph = await readGraph(root, [...files, ...map.files.keys()], scope)
   const position = input.line && input.character ? { line: input.line - 1, character: input.character - 1 } : undefined

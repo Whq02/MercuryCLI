@@ -445,22 +445,15 @@ the faster native launcher.
 ` : ''}
 ## Quick start (three steps)
 
-1. **Nothing to install first.** The archive carries its own Node runtime
-   (${p.label}) beside \`mercury.mjs\`, and every launcher runs on it. To run
-   on a Node of your own instead, point \`MERCURY_NODE\` at its binary, or
-   keep one on PATH inside ${p.range} and delete \`vendor/node\` (newer majors
-   are not yet qualified).
-   **Windows additionally requires Git for Windows (git-bash)** —
-   https://git-scm.com/downloads/win — Mercury runs its shell through git-bash's
-   \`bash.exe\`. If it is installed but not on PATH, point Mercury at it:
-   \`MERCURY_GIT_BASH_PATH=C:\\Program Files\\Git\\bin\\bash.exe\`.
-2. **Extract this archive anywhere** (a path with spaces is fine).
+1. **Install Git** if it is not already on your PATH. The archive includes
+   Node (${p.label}), ripgrep and a shell. On Windows it includes Bash.
+2. **Extract this archive into a new folder.** A path with spaces is fine.
 3. **Run it:**
    - macOS / Linux: \`./mercury/mercury\`
-   - Windows: \`mercury\\mercury.exe\` (also \`mercury.cmd\` or \`mercury.ps1\`)
+   - Windows: \`mercury\\mercury.exe\` (also \`mercury.cmd\` or \`mercury-launch.ps1\`)
 
-First run walks you through theme + login with your own Anthropic account and
-model choice. \`./mercury/mercury --help\` works without an account, and
+On your first run, choose an appearance, sign in to a provider and pick
+a model. \`./mercury/mercury --help\` works without an account,
 \`./mercury/mercury health\` checks the installation's health (add \`--json\`
 for a machine-readable certificate).
 
@@ -511,8 +504,7 @@ channel.
 
 ## The facts
 
-- **Supported platforms:** Linux x64 · macOS arm64 (Apple silicon) ·
-  macOS x64 (Intel) · Windows x64 — one archive each.
+- **Supported platforms:** Linux, macOS and Windows, each for x64 and arm64.
 - **Launch confirmations:** none expected from a terminal. On Windows the
   stable command is \`mercury.exe\`, which every shell starts, Windows
   PowerShell at its default policy included. Where Windows does not start
@@ -548,15 +540,12 @@ channel.
   (\`~/.mercury\`, or whatever \`MERCURY_CONFIG_DIR\` names;
   \`%USERPROFILE%\\.mercury\` on Windows) — OUTSIDE the install. Updating,
   rolling back and uninstalling change none of them.
-- **Report a problem with:** the output of \`mercury --version\` and
-  \`mercury health --json\`, plus what you ran.
+- **Report a problem:** include \`mercury --version\`, what you ran, and what
+  happened. Review any diagnostic output for private details before sharing it.
 - **Advanced controls:** the full cockpit (the Helm) appears in terminals
   ≥100 columns wide; \`/help\` lists every command, \`/model\` switches
   models/providers, \`/appearance\` themes. Portable use straight from the
   extracted folder keeps working forever — installing is optional.
-- **Private-beta limitations:** distribution is restricted to repository
-  collaborators; Windows support is CI-verified but has had less live
-  operator time than macOS/Linux; there is no automatic background update.
 - **Release notes:** RELEASE-NOTES.md in this folder covers what changed.
 
 This archive is self-contained: no Node install, no npm install, no source
@@ -576,9 +565,9 @@ ${p.range} may stand in for it.
 
 ## Portable (zero install)
 
-Extract the archive anywhere — including paths with spaces — and run the
+Extract the archive into a new folder, which can have spaces in its path. Run the
 launcher in place (\`./mercury/mercury\`, or \`mercury\\mercury.exe\`,
-\`mercury.cmd\` or \`mercury.ps1\` on Windows). Everything the runtime needs sits beside
+\`mercury.cmd\` or \`mercury-launch.ps1\` on Windows). Everything the runtime needs sits beside
 \`mercury.mjs\`; nothing is written outside your Mercury home
 (\`~/.mercury\`). This path never requires the installer.
 

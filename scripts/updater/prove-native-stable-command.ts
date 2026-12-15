@@ -111,11 +111,17 @@ try {
       writeFileSync(join(person, '.mercury', 'versions', 'current.txt'), `${VERSION}\n`)
       writeFileSync(join(installed, 'mercury.cmd'), '@echo off\r\necho started from %~dp0\r\n')
       const quoted = (path: string): string => `'${path.replaceAll("'", "''")}'`
-      const ran = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', `$env:USERPROFILE = ${quoted(person)}; & ${quoted(home.powershell)}; exit $LASTEXITCODE`], {
+      const invoke = () => spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', `$env:USERPROFILE = ${quoted(person)}; 'from the pipe' | & ${quoted(home.powershell)} 'two words'; exit $LASTEXITCODE`], {
         encoding: 'utf8',
         env: { ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(MERCURY_.*|PSModulePath)$/i.test(name))), USERPROFILE: startedAs },
       })
+      const ran = invoke()
       check('mercury.ps1 finds the install under %USERPROFILE%, where mercury.cmd and mercury.exe look, also in a PowerShell whose $HOME still names the folder it was started with', ran.status === 0 && ran.stdout.includes(installed), `exit ${ran.status}: ${ran.stdout}${ran.stderr}`)
+      for (const [script, label] of [['mercury.ps1', 'previous'], ['mercury-launch.ps1', 'current']] as const) {
+        writeFileSync(join(installed, script), `Write-Output ('${label}:' + $args[0] + ':' + ($input -join ',')); exit 17\r\n`)
+        const answer = invoke()
+        check(`the stable PowerShell fallback uses the ${label} version script and preserves arguments, pipe and exit status`, answer.status === 17 && answer.stdout.trim() === `${label}:two words:from the pipe`, `exit ${answer.status}: ${answer.stdout}${answer.stderr}`)
+      }
     } else {
       noteProofSkip('native-stable-command', 'only Windows has powershell.exe: the row that runs mercury.ps1 in a PowerShell whose USERPROFILE was changed after it started is not driven')
     }

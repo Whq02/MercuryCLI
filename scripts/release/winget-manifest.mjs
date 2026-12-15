@@ -228,8 +228,9 @@ function checkLayout(zips, nested) {
     } catch (error) {
       fail(error instanceof Error ? error.message : String(error))
     }
+    if (names.some(name => name.toLowerCase() === 'mercury/mercury.ps1') && names.includes(wanted)) fail(`${zip} carries mercury/mercury.ps1, which PowerShell selects before mercury.exe; use mercury-launch.ps1 for the portable script`)
     if (!names.includes(wanted)) {
-      const launchers = names.filter(name => /^mercury\/mercury(\.[a-z0-9]+)?$/.test(name))
+      const launchers = names.filter(name => /^mercury\/mercury(?:(?:\.[a-z0-9]+)|-launch\.ps1)?$/i.test(name))
       fail(`${zip} has no ${wanted} (its launchers: ${launchers.join(', ') || 'none'}); WinGet links ${DEFAULTS.command}.exe to the nested file, so the zip needs an .exe entry point before it can be a WinGet package`)
     }
   }

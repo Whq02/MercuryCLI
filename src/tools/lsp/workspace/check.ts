@@ -1,6 +1,7 @@
 import { realpath } from 'node:fs/promises'
-import { relative, resolve } from 'node:path'
+import { resolve } from 'node:path'
 import stripAnsi from 'strip-ansi'
+import { relativeKey } from '../../../platform/host-os/paths.js'
 import { sliceTailAtGrapheme } from '../../../platform/text/textSegments.js'
 import type { CanUseToolFn, ToolUseContext } from '../../kit/tool.js'
 import { quote } from '../../../platform/shell/bash/shellQuote.js'
@@ -35,7 +36,7 @@ export async function projectCheck(paths: string[], root: string, context: ToolU
     try {
       const before = skipped.length
       const checks = await checksFor(await realpath(path), scope, skipped)
-      if (!checks.length && skipped.length === before) skipped.push(`${relative(root, path) || '.'}: no project checker found; pass a configured project directory`)
+      if (!checks.length && skipped.length === before) skipped.push(`${relativeKey(root, path) || '.'}: no project checker found; pass a configured project directory`)
       for (const check of checks) plans.set(`${check.cwd}\0${quote(check.argv)}`, check)
     } catch (error) {
       scope.signal.throwIfAborted()
@@ -45,7 +46,7 @@ export async function projectCheck(paths: string[], root: string, context: ToolU
   for (const plan of plans.values()) {
     scope.signal.throwIfAborted()
     const command = quote(plan.argv)
-    const label = `${relative(root, plan.cwd) || '.'}: ${command}`
+    const label = `${relativeKey(root, plan.cwd) || '.'}: ${command}`
     if (plan.missing) {
       skipped.push(`${label} — ${plan.missing}`)
       continue

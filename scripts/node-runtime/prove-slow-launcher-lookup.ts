@@ -63,7 +63,7 @@ if (existsSync(standin)) for (const name of ['chcp.com', 'findstr.exe', 'git.exe
 const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { engines?: { node?: string } }
 const policy = parseEnginesNode(pkg.engines?.node)
 writeFileSync(join(install, 'mercury.cmd'), cmdLauncher(policy))
-writeFileSync(join(install, 'mercury.ps1'), ps1Launcher(policy))
+writeFileSync(join(install, 'mercury-launch.ps1'), ps1Launcher(policy))
 writeFileSync(join(install, 'mercury.mjs'), "import { writeFileSync } from 'node:fs'\nwriteFileSync(process.env.LAUNCHER_ROW_OUT, JSON.stringify({ guard: process.env.NoDefaultCurrentDirectoryInExePath ?? null }))\n")
 const native = join(ROOT, 'release-out', 'launchers', 'windows-x64', 'mercury.exe')
 if (existsSync(native)) copyFileSync(native, join(install, 'mercury.exe'))
@@ -95,7 +95,7 @@ const launched = (label: string, file: string, args: string[], verbatim = false)
 }
 
 launched('the cmd launcher', join(windir, 'System32', 'cmd.exe'), ['/d', '/s', '/c', `""${join(install, 'mercury.cmd')}" --version"`], true)
-launched('the PowerShell launcher', join(windir, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(install, 'mercury.ps1'), '--version'])
+launched('the PowerShell launcher', join(windir, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(install, 'mercury-launch.ps1'), '--version'])
 if (existsSync(join(install, 'mercury.exe'))) launched('the native launcher mercury.exe', join(install, 'mercury.exe'), ['--version'])
 else noteProofSkip('launcher-lookup', 'the native launcher mercury.exe: not built here (node scripts/release/windowsLauncher.mjs --target windows-x64 builds it into release-out)')
 

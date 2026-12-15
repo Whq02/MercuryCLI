@@ -403,7 +403,7 @@ once with no node on PATH, on the vendored runtime alone — `--help`, a
 missing `MERCURY_NODE` refusing by name, no dev residue). Contents: the
 bundle, `manifest.json`, the platform ripgrep, the platform Node runtime
 (`vendor/node` — a fresh machine needs only git), the platform launcher
-(`mercury`, or `mercury.cmd` + `mercury.ps1`), the enter-screen pair
+(`mercury`, or `mercury.exe`, `mercury.cmd` and `mercury-launch.ps1`), the enter-screen pair
 (`splash.mjs` + `splash-core.mjs`, canonical in `assets/splash/`),
 `verify-artifact.mjs`, optional install scripts, `README-FIRST.md`,
 `NOTICES.md` (the generated `THIRD_PARTY_NOTICES.md` verbatim), and Mercury's

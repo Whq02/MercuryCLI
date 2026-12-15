@@ -62,7 +62,7 @@ npm install -g mercury-tech-cli                    # npm; `bun install -g mercur
 mise use -g npm:mercury-tech-cli                   # mise, through the npm package
 ```
 
-Bir Windows arşivini kurmadan çalıştırmak için arşivi açın ve PowerShell veya Komut İstemi'nden `mercury\mercury.exe` komutunu çalıştırın. Arşiv ayrıca `mercury.cmd` ve `mercury.ps1` dosyalarını da içerir.
+Bir Windows arşivini kurmadan çalıştırmak için arşivi açın ve PowerShell veya Komut İstemi'nden `mercury\mercury.exe` komutunu çalıştırın. Arşiv ayrıca `mercury.cmd` ve `mercury-launch.ps1` dosyalarını da içerir.
 
 Kurulum adresleri, kaynağa ve UTC gününe göre yaklaşık betik istek sayısını tutar (tamamlanan kurulumlar sayılmaz). Sayaç herhangi bir IP adresi, user-agent dizesi veya çerez saklamaz. Yeni bir terminal açın (ya da shell kurulum betiğinin çıktısındaki `export PATH=…` satırını çalıştırın) ve `mercury --version` ile doğrulayın. Bir depoda `mercury` komutunu çalıştırın. `mercury update`, sürüm doğrulaması, gereksinimler ve kaynaktan derleme için [docs/INSTALL.md](../INSTALL.md), [docs/INSTALL-WINDOWS-FROM-SOURCE.md](../INSTALL-WINDOWS-FROM-SOURCE.md) ve [AGENTS.md](../../AGENTS.md) belgelerini okuyun.
 

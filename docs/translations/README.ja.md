@@ -62,7 +62,7 @@ npm install -g mercury-tech-cli                    # npm; `bun install -g mercur
 mise use -g npm:mercury-tech-cli                   # mise, through the npm package
 ```
 
-Windows アーカイブをインストールせずに実行するには、展開して PowerShell またはコマンドプロンプトから `mercury\mercury.exe` を実行します。アーカイブには `mercury.cmd` と `mercury.ps1` も含まれています。
+Windows アーカイブをインストールせずに実行するには、展開して PowerShell またはコマンドプロンプトから `mercury\mercury.exe` を実行します。アーカイブには `mercury.cmd` と `mercury-launch.ps1` も含まれています。
 
 インストール用の URL では、取得元と UTC の日付ごとにスクリプトへのリクエスト件数をおおよそ記録します（完了したインストール数は記録しません）。カウンターには IP アドレス、User-Agent 文字列、Cookie は一切保存されません。新しいターミナルを開き（またはシェルインストーラーが出力した `export PATH=…` の行を実行し）、`mercury --version` で確認してください。リポジトリ内で `mercury` を実行します。`mercury update`、リリースの検証、動作要件、ソースからのビルドについては、[docs/INSTALL.md](../INSTALL.md)、[docs/INSTALL-WINDOWS-FROM-SOURCE.md](../INSTALL-WINDOWS-FROM-SOURCE.md)、[AGENTS.md](../../AGENTS.md) を参照してください。
 

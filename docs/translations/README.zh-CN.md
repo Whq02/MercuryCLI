@@ -62,7 +62,7 @@ npm install -g mercury-tech-cli                    # npm; `bun install -g mercur
 mise use -g npm:mercury-tech-cli                   # mise, through the npm package
 ```
 
-如果不想安装 Windows 压缩包而直接运行，解压后在 PowerShell 或命令提示符中运行 `mercury\mercury.exe` 即可。压缩包内也包含 `mercury.cmd` 和 `mercury.ps1`。
+如果不想安装 Windows 压缩包而直接运行，解压后在 PowerShell 或命令提示符中运行 `mercury\mercury.exe` 即可。压缩包内也包含 `mercury.cmd` 和 `mercury-launch.ps1`。
 
 安装脚本地址会按来源和 UTC 日期记录脚本请求的大致次数（不统计已完成的安装）。计数器不会保存任何 IP 地址、User-Agent 字符串或 Cookie。打开新终端（或运行 shell 安装程序输出的 `export PATH=…` 一行），运行 `mercury --version` 验证安装。在仓库中运行 `mercury`。关于 `mercury update`、发布验证、环境要求与从源码构建，请阅读 [docs/INSTALL.md](../INSTALL.md)、[docs/INSTALL-WINDOWS-FROM-SOURCE.md](../INSTALL-WINDOWS-FROM-SOURCE.md) 和 [AGENTS.md](../../AGENTS.md)。
 

@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 
 export const DOC_SET = ['README-FIRST.md', 'INSTALLING.md', 'UPDATING.md', 'RELEASE-NOTES.md', 'NOTICES.md', 'LICENSE.md', 'NOTICE', 'TRADEMARKS.md']
 
+export const PORTABLE_POWERSHELL = 'mercury-launch.ps1'
 export const UNSIGNED_ARCHIVE_SUFFIX = '-unsigned'
 
 export function unsignedArchiveName(archiveName) {
@@ -59,7 +60,7 @@ export function topAllowlist(target, floor, chunks = []) {
     'verify-artifact.mjs',
     'mercury-vscode.vsix',
     ...DOC_SET,
-    ...(isWin ? ['mercury.exe', 'mercury.cmd', 'mercury.ps1', 'install.ps1'] : ['mercury', 'install.sh']),
+    ...(isWin ? ['mercury.exe', 'mercury.cmd', PORTABLE_POWERSHELL, 'install.ps1'] : ['mercury', 'install.sh']),
     ...(target.startsWith('macos-') ? ['mercury-native'] : []),
   ]
   return members.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
@@ -74,7 +75,7 @@ export function memberRole(name) {
   if (name === 'local-engine.mjs') return 'local-engine'
   if (name === 'manifest.json') return 'manifest'
   if (name === 'mercury' || name === 'mercury.cmd' || name === 'mercury.exe' || name === 'mercury-native') return 'launcher'
-  if (name === 'mercury.ps1') return 'launcher-ps'
+  if (name === PORTABLE_POWERSHELL) return 'launcher-ps'
   if (name === 'install.sh' || name === 'install.ps1') return 'installer'
   if (name === 'splash.mjs') return 'splash'
   if (name === 'splash-core.mjs') return 'splash-core'

@@ -1,5 +1,6 @@
-import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path'
+import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path'
 import type { CombinedDiscovery, ImportLink, Reached } from '../../../crew/fold/contracts.js'
+import { relativeKey } from '../../../platform/host-os/paths.js'
 import { errorMessage } from '../../../platform/errors/errors.js'
 import { controlCharacterPathRefusal } from '../../../platform/files/path.js'
 import type { ToolUseContext } from '../../kit/tool.js'
@@ -30,7 +31,7 @@ function packageWord(unit: Unit): string {
 export async function contributedReach(root: string, sets: readonly (readonly string[])[], scope: Scope): Promise<{ files: Reached[]; limits: string[] }> {
   const [{ inside, readWorkspaceText }, { dependants, family, readGraph }, { importResolver, importsOf }] = await Promise.all([import('./files.js'), import('./graph.js'), import('./imports.js')])
   const dir = resolve(root)
-  const local = (file: string): string => relative(dir, file)
+  const local = (file: string): string => relativeKey(dir, file)
   const some = (names: Iterable<string>): string => {
     const all = [...names].sort()
     return `${all.slice(0, 3).join(', ')}${all.length > 3 ? ` and ${all.length - 3} more` : ''}`

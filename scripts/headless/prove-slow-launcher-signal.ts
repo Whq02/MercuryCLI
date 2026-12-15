@@ -309,13 +309,13 @@ async function killOnWindows(): Promise<never> {
     await killRoad('a version’s mercury.cmd over its mercury.exe, in the cmd.exe that runs it', cmd, process.env.ComSpec ?? 'C:\\Windows\\System32\\cmd.exe', open, ['/d', '/c', join(cmd.version, 'mercury.cmd')])
 
     const powershell = stage('powershell')
-    writeFileSync(join(powershell.version, 'mercury.ps1'), ps1Launcher(parseEnginesNode(engines?.node)))
-    await killRoad('a version’s mercury.ps1, in the PowerShell that runs it', powershell, join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), open, ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', join(powershell.version, 'mercury.ps1')])
+    writeFileSync(join(powershell.version, 'mercury-launch.ps1'), ps1Launcher(parseEnginesNode(engines?.node)))
+    await killRoad('a version’s mercury-launch.ps1, in the PowerShell that runs it', powershell, join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), open, ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', join(powershell.version, 'mercury-launch.ps1')])
 
     const shells = stage('shells')
-    writeFileSync(join(shells.version, 'mercury.ps1'), ps1Launcher(parseEnginesNode(engines?.node)))
+    writeFileSync(join(shells.version, 'mercury-launch.ps1'), ps1Launcher(parseEnginesNode(engines?.node)))
     writeFileSync(join(shells.version, 'mercury.cmd'), cmdLauncher(parseEnginesNode(engines?.node)))
-    await shellRoad('a version’s mercury.ps1, in one PowerShell', shells, join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', '-'], i => `& '${join(shells.version, 'mercury.ps1')}' daemon status *> $null; if ($LASTEXITCODE -eq 0) { Write-Output "###DONE ${i}." } else { Write-Output "###FAILED ${i}. exit $LASTEXITCODE" }`)
+    await shellRoad('a version’s mercury-launch.ps1, in one PowerShell', shells, join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', '-'], i => `& '${join(shells.version, 'mercury-launch.ps1')}' daemon status *> $null; if ($LASTEXITCODE -eq 0) { Write-Output "###DONE ${i}." } else { Write-Output "###FAILED ${i}. exit $LASTEXITCODE" }`)
     await shellRoad('a version’s mercury.cmd, in one cmd.exe', shells, process.env.ComSpec ?? 'C:\\Windows\\System32\\cmd.exe', ['/d', '/q'], i => `call "${join(shells.version, 'mercury.cmd')}" daemon status >nul 2>&1 && echo ###DONE ${i}. || echo ###FAILED ${i}.`)
 
     await windowRoad()

@@ -1,6 +1,6 @@
-import { dirname, extname, join, relative, resolve } from 'node:path'
+import { dirname, extname, join, resolve } from 'node:path'
+import { relativeKey } from '../../../platform/host-os/paths.js'
 import { languageForFile, loadGrammarEngine, parsePolyglot, type TSNode } from '../../../platform/grammars/grammarFacility.js'
-import { toPosixSeparators } from '../../../platform/host-os/paths.js'
 import { inside, readWorkspaceText, type ReadScope } from './files.js'
 import { dependants, family, type Graph } from './graph.js'
 import { jsonManifest, type Unit } from './manifests.js'
@@ -143,7 +143,7 @@ export function importResolver(graph: Graph, scope: ReadScope): Resolve {
     const path = resolve(unit.dir, target)
     if (!inside(unit.dir, path)) return undefined
     const bare = path.replace(/(?:\.d)?\.[cm]?[jt]sx?$/, '')
-    const parts = toPosixSeparators(relative(unit.dir, bare)).split('/')
+    const parts = relativeKey(unit.dir, bare).split('/')
     while (parts.length > 1 && outputs.has(parts[0]!)) parts.shift()
     return script(path) ?? script(bare) ?? script(join(unit.dir, 'src', ...parts)) ?? script(join(unit.dir, ...parts))
   }
@@ -329,7 +329,7 @@ export async function importReach(graph: Graph, scope: ReadScope, starts: readon
     unread,
     gaps: () => [
       ...(queue.length > SCAN_LIMIT ? [`imports were read in the first ${SCAN_LIMIT} files that the tests reach; ${queue.length - SCAN_LIMIT} more were not read`] : []),
-      ...(unparsed.size ? [`imports could not be parsed in ${unparsed.size} file(s): ${[...unparsed].sort().slice(0, 3).map(file => toPosixSeparators(relative(graph.root, file))).join(', ')}${unparsed.size > 3 ? ', …' : ''}`] : []),
+      ...(unparsed.size ? [`imports could not be parsed in ${unparsed.size} file(s): ${[...unparsed].sort().slice(0, 3).map(file => relativeKey(graph.root, file)).join(', ')}${unparsed.size > 3 ? ', …' : ''}`] : []),
       ...(cut ? [`import chains were checked through ${PARSE_LIMIT} files; chains beyond them were dropped`] : []),
     ],
     link: async file => {

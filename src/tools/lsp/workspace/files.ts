@@ -1,6 +1,6 @@
 import { readdir, stat, readFile } from 'node:fs/promises'
-import { join, relative } from 'node:path'
-import { standsInside } from '../../../platform/host-os/paths.js'
+import { join } from 'node:path'
+import { relativeKey, standsInside } from '../../../platform/host-os/paths.js'
 import { IGNORED_WALK_DIRS } from '../mercury-ops/shared.js'
 
 export type ReadScope = { allow?: (file: string) => boolean; signal?: AbortSignal }
@@ -18,7 +18,7 @@ export async function workspaceFiles(root: string, wanted: (name: string) => boo
     scope.signal?.throwIfAborted()
     const dir = pending.pop()!
     if (scope.allow && !scope.allow(dir)) {
-      gaps.push(`directory not readable: ${relative(root, dir) || '.'}`)
+      gaps.push(`directory not readable: ${relativeKey(root, dir) || '.'}`)
       continue
     }
     try {
@@ -27,7 +27,7 @@ export async function workspaceFiles(root: string, wanted: (name: string) => boo
         if (entry.isFile() && wanted(entry.name)) files.push(join(dir, entry.name))
       }
     } catch {
-      gaps.push(`could not list ${relative(root, dir) || '.'}`)
+      gaps.push(`could not list ${relativeKey(root, dir) || '.'}`)
     }
   }
   return files.sort()

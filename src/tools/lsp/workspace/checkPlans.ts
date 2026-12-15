@@ -1,11 +1,11 @@
 import { existsSync } from 'node:fs'
 import { realpath, stat } from 'node:fs/promises'
-import { basename, dirname, join, relative, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { parse } from 'jsonc-parser'
 import picomatch from 'picomatch'
 import { probeBuiltinPyright } from '../../../integrations/lsp/pyrightLane.js'
 import { buildCppProjectProfile } from '../../../integrations/ide/cppProjectProfile.js'
-import { nativePathToShell, toPosixSeparators } from '../../../platform/host-os/paths.js'
+import { nativePathToShell, relativeKey } from '../../../platform/host-os/paths.js'
 import { whichSync } from '../../../platform/processes/which.js'
 import { goEntries } from './go.js'
 import { readToml } from './toml.js'
@@ -22,7 +22,7 @@ export async function cargoDiagnosticRoot(cwd: string, scope: ReadScope): Promis
       const workspace = pairs.find(row => row.key.join('.') === 'package.workspace')?.values[0]
       if (dir === cwd && workspace) return resolve(dir, workspace)
       if (tables.some(key => key[0] === 'workspace')) {
-        const member = toPosixSeparators(relative(dir, cwd))
+        const member = relativeKey(dir, cwd)
         const excluded = pairs.find(row => row.key.join('.') === 'workspace.exclude')?.values
         return excluded?.some(pattern => picomatch.isMatch(member, pattern)) ? cwd : dir
       }
@@ -92,7 +92,7 @@ export async function checksFor(path: string, scope: ReadScope, skipped: string[
     const dirs = existsSync(join(cwd, 'CMakeCache.txt')) ? [cwd] : buildCppProjectProfile(cwd).buildDirs.filter(dir => dir.configured && inside(cwd, dir.path)).map(dir => dir.path)
     if (dirs.length === 1) {
       plans.push({ cwd: dirs[0]!, source: 'cmake', argv: ['cmake', '--build', '.'], ...(!whichSync('cmake') ? { missing: 'CMake not found; install from https://cmake.org/download/' } : {}) })
-    } else if (dirs.length) skipped.push(`multiple CMake builds; pass one of ${dirs.map(dir => relative(cwd, dir)).join(', ')}`)
+    } else if (dirs.length) skipped.push(`multiple CMake builds; pass one of ${dirs.map(dir => relativeKey(cwd, dir)).join(', ')}`)
     else skipped.push(`${cwd}: no configured CMake build; configure with cmake -S . -B build or pass the configured directory`)
   }
   return plans

@@ -1,11 +1,11 @@
-import { extname, isAbsolute, relative } from 'node:path'
+import { extname, isAbsolute } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { getSessionId } from '../../../boot/process-state/processState.js'
 import type { ToolUseContext } from '../../kit/tool.js'
 import type { LSPServerManager } from '../../../integrations/lsp/LSPServerManager.js'
 import { runWithLspAbortSignal } from '../../../integrations/lsp/lspAbort.js'
 import type { ProjectUseReport } from '../../../integrations/lsp/ts-sidecar/sidecar/requests/navigation.js'
-import { toPosixSeparators } from '../../../platform/host-os/paths.js'
+import { relativeKey } from '../../../platform/host-os/paths.js'
 import { controlCharacterPathRefusal } from '../../../platform/files/path.js'
 import type { DocumentSymbol, IncomingCall, Location, SymbolInformation } from '../formatters.js'
 import { syncFileFromDisk } from '../mercury-ops/shared.js'
@@ -143,7 +143,7 @@ export async function semanticReach(graph: Graph, files: string[], position: Pos
     if (manager) await manager.revalidateOpenDocuments().catch(error => gaps.add(detail(error)))
     for (const file of files) {
       scope.signal.throwIfAborted()
-      const name = toPosixSeparators(relative(graph.root, file))
+      const name = relativeKey(graph.root, file)
       const server = manager?.getServerForFile(file)
       const owners = graph.owners(file)
       const consumers = [...dependants(graph, owners)].filter(unit => unit.kind === 'node' && !owners.includes(unit))
@@ -286,7 +286,7 @@ export async function semanticReach(graph: Graph, files: string[], position: Pos
           if (unit.configs.length && unit.configs.every(config => status.get(config) === 'read')) readPrograms.add(unit)
           for (const config of unit.configs) {
             const state = status.get(config) ?? fallback
-            projects.push({ label: `${label} (${toPosixSeparators(relative(graph.root, config))})`, state })
+            projects.push({ label: `${label} (${relativeKey(graph.root, config)})`, state })
             if (state === 'read') continue
             unread++
             if (state !== MISSED.earlier) gaps.add('not all dependent programs could be read')

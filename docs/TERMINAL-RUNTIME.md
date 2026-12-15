@@ -84,7 +84,7 @@ is handed to the runtime as the splash exits and stands in the composer; Enter
 ends the sweep early and Ctrl+C cancels the launch. A signal the runtime
 receives meanwhile goes to the splash first, and a runtime that exits early,
 or that has an error to print, ends the splash and puts the terminal back
-first. On Windows `mercury.cmd` and `mercury.ps1`
+first. On Windows `mercury.cmd` and `mercury-launch.ps1`
 hand the launch to `mercury.exe` beside them, which leaves the splash to the
 runtime in the same way; a script whose `mercury.exe` cannot start runs the
 splash itself before the runtime.

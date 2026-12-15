@@ -62,7 +62,7 @@ npm install -g mercury-tech-cli                    # npm; `bun install -g mercur
 mise use -g npm:mercury-tech-cli                   # mise, through the npm package
 ```
 
-ইনস্টল না করে Windows আর্কাইভ চালাতে চাইলে সেটি extract করে PowerShell বা Command Prompt থেকে `mercury\mercury.exe` চালান। আর্কাইভটিতে `mercury.cmd` ও `mercury.ps1`-ও আছে।
+ইনস্টল না করে Windows আর্কাইভ চালাতে চাইলে সেটি extract করে PowerShell বা Command Prompt থেকে `mercury\mercury.exe` চালান। আর্কাইভটিতে `mercury.cmd` ও `mercury-launch.ps1`-ও আছে।
 
 ইনস্টলের ঠিকানাগুলো উৎস ও UTC দিন অনুযায়ী স্ক্রিপ্ট অনুরোধের আনুমানিক সংখ্যা রাখে (সম্পন্ন ইনস্টল গোনা হয় না)। কাউন্টার কোনো IP ঠিকানা, user-agent স্ট্রিং বা cookie সংরক্ষণ করে না। একটি নতুন টার্মিনাল খুলুন (অথবা shell ইনস্টলারের আউটপুটে দেখানো `export PATH=…` লাইনটি চালান) এবং `mercury --version` দিয়ে যাচাই করুন। কোনো রিপোজিটরিতে `mercury` চালান। `mercury update`, রিলিজ যাচাই, পূর্বশর্ত এবং সোর্স থেকে বিল্ডের জন্য [docs/INSTALL.md](../INSTALL.md), [docs/INSTALL-WINDOWS-FROM-SOURCE.md](../INSTALL-WINDOWS-FROM-SOURCE.md) ও [AGENTS.md](../../AGENTS.md) পড়ুন।
 

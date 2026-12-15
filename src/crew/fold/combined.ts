@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { lstatSync, realpathSync } from 'node:fs'
+import { toPosixSeparators } from '../../platform/host-os/paths.js'
 import { getCwd, runWithCwdOverride } from '../../platform/files/cwd.js'
 import { computeWorkingTreeDigest } from '../../platform/verification/verificationState.js'
 import { errorMessage } from '../../platform/errors/errors.js'
@@ -15,10 +16,14 @@ const LISTED_LIMITS = 3
 export type Meeting = { file: string; distance: number; sides: Array<ImportLink & { lane: string }>; ends: string[] }
 export type CombinedPlan = { checks: TxReplay[]; files: string[]; notes: string[] }
 
+function contributionPaths(member: TxContribution): string[] {
+  return member.paths.map(path => toPosixSeparators(path))
+}
+
 export function sharedFiles(members: readonly TxContribution[]): string[] {
   const seen = new Set<string>()
   const common = new Set<string>()
-  for (const member of members) for (const file of new Set(member.paths)) {
+  for (const member of members) for (const file of new Set(contributionPaths(member))) {
     if (seen.has(file)) common.add(file)
     seen.add(file)
   }
@@ -34,14 +39,14 @@ export function repairFiles(root: string, members: readonly TxContribution[], fa
       const file = resolve(root, check.dir, word)
       const local = relative(root, file)
       if (local.startsWith('..') || isAbsolute(local) || !lstatSync(file, { throwIfNoEntry: false })?.isFile()) continue
-      if (realpathSync(file) === file) paths.add(local)
+      if (realpathSync(file) === file) paths.add(toPosixSeparators(local))
     }
   }
   return [...paths]
 }
 
 function pairedTests(files: string[], members: readonly TxContribution[]): string[] {
-  const known = new Set(members.flatMap(member => member.paths))
+  const known = new Set(members.flatMap(contributionPaths))
   const found = new Set<string>()
   for (const file of files) {
     const name = file.replace(/\.[^.\/\\]+$/, '')
@@ -96,7 +101,7 @@ export async function combinedPlan(members: readonly TxContribution[], configure
     if (!union.has(key)) union.set(key, check)
   }
   for (const member of members) for (const check of member.checks) add(check)
-  const reached = discovery && members.filter(member => member.paths.length).length > 1 ? await discovery.reach(discovery.root, members.map(member => member.paths)) : undefined
+  const reached = discovery && members.filter(member => member.paths.length).length > 1 ? await discovery.reach(discovery.root, members.map(contributionPaths)) : undefined
   const met = reached ? meetings(members, reached.files).filter(meeting => !shared.includes(meeting.file)) : []
   const near = met.slice(0, NEAREST_MEETINGS)
   const related = [...shared, ...near.map(meeting => meeting.file)]

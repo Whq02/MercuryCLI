@@ -1,7 +1,7 @@
-import { basename, dirname, join, relative, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import picomatch from 'picomatch'
 import { languageForFile, loadGrammarEngine, parsePolyglot, type TSNode } from '../../../platform/grammars/grammarFacility.js'
-import { toPosixSeparators } from '../../../platform/host-os/paths.js'
+import { relativeKey, toPosixSeparators } from '../../../platform/host-os/paths.js'
 import { inside, readWorkspaceText, type ReadScope } from './files.js'
 import { family, type Graph } from './graph.js'
 import { quoted } from './imports.js'
@@ -190,7 +190,7 @@ export async function collection(graph: Graph, scope: ReadScope): Promise<Collec
       return { values: new Map(), opaque: true }
     }
   }
-  const show = (file: string): string => toPosixSeparators(relative(graph.root, file))
+  const show = (file: string): string => relativeKey(graph.root, file)
   const jest = async (cwd: string, args: readonly string[], inline: Record<string, unknown>): Promise<Collecting> => {
     const { flags } = options(args, new Set(['--config', '-c', '--rootDir']))
     const named = flags.find(flag => flag.name === '--config' || flag.name === '-c')
@@ -228,7 +228,7 @@ export async function collection(graph: Graph, scope: ReadScope): Promise<Collec
       framework: 'vitest', cwd, flags: kept.flatMap(flag => flag.words), main: !kept.length,
       ...(settings.opaque && file ? { note: `${show(file)} computes what Vitest collects; the default test patterns were assumed` } : {}),
       collects: path => {
-        const name = toPosixSeparators(relative(root, path))
+        const name = relativeKey(root, path)
         return inside(base, path) && included(name) && !excluded(name)
       },
     }
@@ -238,14 +238,14 @@ export async function collection(graph: Graph, scope: ReadScope): Promise<Collec
     const named = rest.map(word => {
       const exact = resolve(cwd, word)
       const matches = globs([word.replace(/^\.\//, '')])
-      return /[*?[\]{}!()]/.test(word) ? (path: string) => matches(toPosixSeparators(relative(cwd, path))) : (path: string) => inside(exact, path)
+      return /[*?[\]{}!()]/.test(word) ? (path: string) => matches(relativeKey(cwd, path)) : (path: string) => inside(exact, path)
     })
     return {
       framework: 'node-test', cwd, flags: flags.filter(flag => !nodeSelecting.test(flag.name)).flatMap(flag => flag.words), main: true, named: rest.join('\n'),
       collects: path => {
         if (!/\.[cm]?[jt]s$/.test(path) || !inside(cwd, path)) return false
         if (named.length) return named.some(matches => matches(path))
-        const local = toPosixSeparators(relative(cwd, path))
+        const local = relativeKey(cwd, path)
         const name = basename(local).replace(/\.[cm]?[jt]s$/, '')
         return /[._-]test$/.test(name) || name.startsWith('test-') || name === 'test' || /(?:^|\/)test\//.test(local)
       },

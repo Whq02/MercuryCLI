@@ -27,7 +27,7 @@ try {
     'const rpc = require(' + JSON.stringify(require.resolve('vscode-jsonrpc/node')) + ')',
     'const server = rpc.createMessageConnection(new rpc.StreamMessageReader(process.stdin), new rpc.StreamMessageWriter(process.stdout))',
     "server.onRequest('initialize', () => ({ capabilities: {} }))",
-    "server.onRequest('ping', () => 'ready')",
+    "server.onRequest('ping', () => ({ state: 'ready', pid: process.pid }))",
     "server.onRequest('child', () => require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 15000)'], { stdio: 'ignore' }).pid)",
     "server.onRequest('shutdown', () => { require('node:fs').writeFileSync(process.argv[2], 'shutdown'); return null })",
     "server.onNotification('exit', () => process.exit(0))",
@@ -41,8 +41,9 @@ try {
   await withFrozenEnv(env, async () => {
     const snapshot = await GoSnapshot.copy(source, () => undefined, 'off')
     try {
-      const reply = await withSnapshotCommand(server, snapshot, undefined, connection => connection.request('ping', {}))
-      assert.equal(reply, 'ready')
+      const reply = await withSnapshotCommand(server, snapshot, undefined, connection => connection.request<{ state: string; pid: number }>('ping', {}))
+      assert.equal(reply.state, 'ready')
+      assert.ok(reply.pid > 1 && !pidAlive(reply.pid), 'the snapshot worker must exit before the private folder is removed')
       assert.deepEqual(crashes(), [])
       console.log('[PASS] the Go snapshot worker replies and stops without recording a server crash')
     } finally {

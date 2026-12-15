@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { checkLauncher, preparedLauncher } from './windowsLauncher.mjs'
@@ -38,7 +38,9 @@ try {
     check(`${target}: the other machine is refused`, rejects(() => checkLauncher(fixture, target === 'windows-x64' ? 'windows-arm64' : 'windows-x64')), 'checkLauncher in scripts/release/windowsLauncher.mjs must throw when the PE machine field does not match the requested target')
     const layout = releaseLayoutSection(scratch, target, readCompatFloor())
     const row = layout.members.find((m: { path: string }) => m.path === 'mercury.exe')
-    check(`${target}: payload contract names and hashes the native launcher`, topAllowlist(target, readCompatFloor()).includes('mercury.exe') && row !== undefined && row.role === 'launcher' && 'sha256' in row && row.sha256 === sha(pe) && row.bytes === pe.length && memberRole('mercury.exe') === 'launcher', 'scripts/release/payloadContract.mjs must list mercury.exe in topAllowlist, give it role launcher through memberRole, and releaseLayoutSection must record its sha256 and byte count')
+    const entries = topAllowlist(target, readCompatFloor())
+    check(`${target}: the portable script has its own name so PowerShell selects the program`, entries.includes('mercury-launch.ps1') && memberRole('mercury-launch.ps1') === 'launcher-ps' && !entries.some((name: string) => name.toLowerCase() === 'mercury.ps1'), 'the portable script must not shadow mercury.exe')
+    check(`${target}: payload contract names and hashes the native launcher`, entries.includes('mercury.exe') && row !== undefined && row.role === 'launcher' && 'sha256' in row && row.sha256 === sha(pe) && row.bytes === pe.length && memberRole('mercury.exe') === 'launcher', 'scripts/release/payloadContract.mjs must list mercury.exe in topAllowlist, give it role launcher through memberRole, and releaseLayoutSection must record its sha256 and byte count')
     check(`${target}: the stable command still selects CMD`, layout.launcher === 'mercury.cmd' && launcherFor(target) === 'mercury.cmd', 'releaseLayoutSection and launcherFor in scripts/release/payloadContract.mjs must keep mercury.cmd as the launcher for ' + target)
     pe.writeUInt16LE(2, 0xdc)
     writeFileSync(fixture, pe)
@@ -74,7 +76,7 @@ try {
     const checked = checkLauncher(binary, target)
     const manifest = JSON.parse(readFileSync(join(payload, 'manifest.json'), 'utf8'))
     const member = manifest.releaseLayout.members.find((m: { path: string }) => m.path === 'mercury.exe')
-    check(`${target}: the archive carries the native PE, CMD and PowerShell launchers`, checked.bytes > 512 && existsSync(join(payload, 'mercury.cmd')) && existsSync(join(payload, 'mercury.ps1')), 'scripts/release/package.mjs must put a console mercury.exe, mercury.cmd and mercury.ps1 in the archive payload')
+    check(`${target}: the archive carries native, CMD and PowerShell launchers without shadowing mercury.exe`, checked.bytes > 512 && existsSync(join(payload, 'mercury.cmd')) && existsSync(join(payload, 'mercury-launch.ps1')) && !readdirSync(payload).some(name => name.toLowerCase() === 'mercury.ps1'), 'scripts/release/package.mjs must put a console mercury.exe, mercury.cmd and mercury-launch.ps1 in the archive payload, without mercury.ps1')
     check(`${target}: the archive manifest binds the executable`, member.role === 'launcher' && member.sha256 === checked.sha256 && member.bytes === checked.bytes, 'scripts/release/package.mjs must write a manifest.json releaseLayout member for mercury.exe with role launcher and the executable sha256 and byte count')
     const verify = spawnSync('node', [join(root, 'scripts/release/verifyArchive.mjs'), '--archive', archive, '--expect', basename(archive).includes('-unsigned.') ? 'unsigned' : 'signed'], { encoding: 'utf8', timeout: 300_000 })
     check(`${target}: verifyArchive accepts the packaged archive`, verify.status === 0, 'scripts/release/verifyArchive.mjs rejected the archive; its output follows below')

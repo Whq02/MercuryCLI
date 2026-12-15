@@ -62,7 +62,7 @@ npm install -g mercury-tech-cli                    # npm; `bun install -g mercur
 mise use -g npm:mercury-tech-cli                   # mise, through the npm package
 ```
 
-Da biste pokrenuli Windows arhivu bez instalacije, raspakujte je i pokrenite `mercury\mercury.exe` iz PowerShell-a ili Command Prompt-a. Arhiva sadrži i `mercury.cmd` i `mercury.ps1`.
+Da biste pokrenuli Windows arhivu bez instalacije, raspakujte je i pokrenite `mercury\mercury.exe` iz PowerShell-a ili Command Prompt-a. Arhiva sadrži i `mercury.cmd` i `mercury-launch.ps1`.
 
 Adrese za instalaciju čuvaju približan broj zahtjeva za skriptama po izvoru i UTC danu (završene instalacije se ne broje). Brojač ne čuva IP adresu, user-agent string niti kolačić. Otvorite novi terminal (ili pokrenite liniju `export PATH=…` iz ispisa shell instalera) i provjerite `mercury --version`. Pokrenite `mercury` u repozitoriju. Pročitajte [docs/INSTALL.md](../INSTALL.md), [docs/INSTALL-WINDOWS-FROM-SOURCE.md](../INSTALL-WINDOWS-FROM-SOURCE.md) i [AGENTS.md](../../AGENTS.md) za `mercury update`, provjeru izdanja, zahtjeve i izgradnju iz izvornog koda.
 

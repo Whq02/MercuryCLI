@@ -62,7 +62,7 @@ npm install -g mercury-tech-cli                    # npm; `bun install -g mercur
 mise use -g npm:mercury-tech-cli                   # mise, through the npm package
 ```
 
-หากต้องการรัน archive ของ Windows โดยไม่ต้องติดตั้ง ให้แตกไฟล์แล้วรัน `mercury\mercury.exe` จาก PowerShell หรือ Command Prompt ใน archive ยังมี `mercury.cmd` และ `mercury.ps1` รวมอยู่ด้วย
+หากต้องการรัน archive ของ Windows โดยไม่ต้องติดตั้ง ให้แตกไฟล์แล้วรัน `mercury\mercury.exe` จาก PowerShell หรือ Command Prompt ใน archive ยังมี `mercury.cmd` และ `mercury-launch.ps1` รวมอยู่ด้วย
 
 URL สำหรับติดตั้งจะเก็บจำนวนคำขอสคริปต์โดยประมาณแยกตามแหล่งที่มาและวันที่ตามเวลา UTC (ไม่ได้นับการติดตั้งที่เสร็จสมบูรณ์) ตัวนับไม่เก็บที่อยู่ IP สตริง user-agent หรือ cookie เปิดเทอร์มินัลใหม่ (หรือรันบรรทัด `export PATH=…` จากข้อความที่ตัวติดตั้ง shell แสดง) แล้วตรวจสอบด้วย `mercury --version` จากนั้นรัน `mercury` ในรีโพซิทอรี อ่าน [docs/INSTALL.md](../INSTALL.md) [docs/INSTALL-WINDOWS-FROM-SOURCE.md](../INSTALL-WINDOWS-FROM-SOURCE.md) และ [AGENTS.md](../../AGENTS.md) สำหรับ `mercury update` การตรวจสอบรีลีส ข้อกำหนดเบื้องต้น และการบิลด์จากซอร์ส
 

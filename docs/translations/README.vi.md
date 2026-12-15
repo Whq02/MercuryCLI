@@ -62,7 +62,7 @@ npm install -g mercury-tech-cli                    # npm; `bun install -g mercur
 mise use -g npm:mercury-tech-cli                   # mise, through the npm package
 ```
 
-Để chạy một gói Windows mà không cần cài đặt, hãy giải nén và chạy `mercury\mercury.exe` từ PowerShell hoặc Command Prompt. Gói này cũng chứa `mercury.cmd` và `mercury.ps1`.
+Để chạy một gói Windows mà không cần cài đặt, hãy giải nén và chạy `mercury\mercury.exe` từ PowerShell hoặc Command Prompt. Gói này cũng chứa `mercury.cmd` và `mercury-launch.ps1`.
 
 Các địa chỉ cài đặt lưu số lượt yêu cầu script ước lượng theo nguồn và theo ngày UTC (không đếm số lần cài đặt hoàn tất). Bộ đếm không lưu bất kỳ địa chỉ IP, chuỗi user-agent hay cookie nào. Mở một terminal mới (hoặc chạy dòng `export PATH=…` từ kết quả in ra của script cài đặt), rồi kiểm tra bằng `mercury --version`. Chạy `mercury` trong một kho git. Đọc [docs/INSTALL.md](../INSTALL.md), [docs/INSTALL-WINDOWS-FROM-SOURCE.md](../INSTALL-WINDOWS-FROM-SOURCE.md) và [AGENTS.md](../../AGENTS.md) để biết về `mercury update`, xác minh bản phát hành, yêu cầu hệ thống và build từ mã nguồn.
 

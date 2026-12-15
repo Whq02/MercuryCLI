@@ -94,7 +94,7 @@ const cfg = {
     { requireAwait: true, awaitText: '↑↓', awaitPattern: BOOT_FACE_READY, minTick: 3, awaitSettleTicks: 2, data: '\r' },
     { requireAwait: true, minTick: 10, awaitText: '? for shortcuts', data: 'stream the plan\r' },
   ],
-  readyText: ['re-arm it instantly'],
+  readyText: ['re-arm it instantly', '? for shortcuts'],
   stableTicks: 6,
   total: 300,
   cols: 120,
@@ -141,7 +141,7 @@ check(
 )
 check(
   'N2 the turn settled — no wedged interrupt lift',
-  !/esc to interrupt|esc interrupt/i.test(gridText),
+  res.status === 0 && gridText.includes('? for shortcuts') && !/esc to interrupt|esc interrupt/i.test(gridText),
   gridText.split('\n').slice(-6).join('\n'),
 )
 

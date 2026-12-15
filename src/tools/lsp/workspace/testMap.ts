@@ -1,7 +1,7 @@
 import { lstat } from 'node:fs/promises'
-import { join, relative, resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 import picomatch from 'picomatch'
-import { toPosixSeparators } from '../../../platform/host-os/paths.js'
+import { relativeKey } from '../../../platform/host-os/paths.js'
 import { MERCURY_PROJECT_DIR } from '../../../platform/settings/projectConfig.js'
 import { inside, readWorkspaceText, workspaceFiles, type ReadScope } from './files.js'
 import { family } from './graph.js'
@@ -90,7 +90,7 @@ export async function declaredTests(root: string, changed: readonly string[], sc
   } catch {
     return only('is not {"schema": 1, "areas": [{"sources": [...], "tests": [...]}]}, so it declares no test')
   }
-  const local = new Map(changed.filter(path => inside(root, path) && (!scope.allow || scope.allow(path))).map(path => [path, toPosixSeparators(relative(root, path))]))
+  const local = new Map(changed.filter(path => inside(root, path) && (!scope.allow || scope.allow(path))).map(path => [path, relativeKey(root, path)]))
   const faults: string[] = []
   const notes: Notes = { refused: [], long: false }
   const files = new Map<string, string[]>()
@@ -117,7 +117,7 @@ export async function declaredTests(root: string, changed: readonly string[], sc
     if (!tests.length) faults.push(`the area for ${reason} lists no test`)
     for (const test of tests) {
       scope.signal?.throwIfAborted()
-      walked ??= (await workspaceFiles(root, () => true, scope, [])).map(path => [path, toPosixSeparators(relative(root, path))])
+      walked ??= (await workspaceFiles(root, () => true, scope, [])).map(path => [path, relativeKey(root, path)])
       const found = walked.filter(([, name]) => test.matches(name)).map(([path]) => path)
       const entry: Named = { pattern: test.pattern, wide: test.wide || !found.includes(resolve(root, test.pattern)), reason, files: [], hidden: 0, packaged: 0 }
       for (const path of found) {

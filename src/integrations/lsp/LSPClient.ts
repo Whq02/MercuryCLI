@@ -261,6 +261,18 @@ async function startClient(
   }
 }
 
+async function workerExited(proc: ChildProcess): Promise<boolean> {
+  if (proc.exitCode !== null || proc.signalCode !== null) return true
+  const ended = Promise.withResolvers<boolean>()
+  const onExit = (): void => ended.resolve(true)
+  proc.once('exit', onExit)
+  try {
+    return await withDeadline(ended.promise, DEFAULT_GRACEFUL_TIMEOUT_MS, () => false)
+  } finally {
+    proc.off('exit', onExit)
+  }
+}
+
 async function stopClient(
   state: LspClientState,
   options?: StopOptions,
@@ -326,6 +338,8 @@ async function stopClient(
           const second = await endProcessTreeSurvivors(proc.pid, survivors, 'SIGKILL')
           survivors = second.survivors
         }
+        if (await workerExited(proc)) survivors = survivors.filter(pid => pid !== proc.pid)
+        else if (!survivors.includes(proc.pid)) survivors.push(proc.pid)
       }
 
       const killed = wasLive && wasEndedByProcessTreeKill(proc.signalCode, firstEnded, proc.exitCode)

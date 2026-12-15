@@ -18,8 +18,8 @@ window is open here.
 Mercury includes the phone app. You do not need to download it separately
 or point Mercury at a folder. Updating Mercury updates the app too.
 
-The door listens on this computer at port 4126; `”phone”: { “port”: … }` in
-your user settings moves it.
+The door listens on port 4126. To use a different port, set `phone.port` in
+your user settings.
 
 ## The phone in the side rail
 
@@ -86,7 +86,7 @@ To switch back to the included app, remove `phone.app` from the profiles
 that use the custom folder, then type `/phone on` again.
 
 The first time, before anything is turned on, a card asks you. It says what
-turning it on does, and that the name of this computer's Tailscale address
+turning it on does, and that the name of this computer’s Tailscale address
 (it ends in `.ts.net`) will be listed in public certificate records, as the
 name of every https address is. Press `y` or Enter to turn it on, `n` or Esc
 to leave everything off. The card is not shown again once you have said yes.
@@ -97,7 +97,7 @@ If a chat the phone holds still has work running and no window is open on
 its project, Mercury stops the work and names the chat. It keeps what the
 chat has done.
 
-If Tailscale can't take down Mercury's address right away, the door is closed
+If Tailscale can’t take down Mercury’s address right away, the door is closed
 on this computer. Mercury tells you what remains. You can type `/phone off`
 again, or let the daemon finish the request the next time it starts.
 
@@ -105,12 +105,12 @@ If you moved your Mercury home, `/phone on` can reuse a private address that
 still points to this door. If the port is free, `/phone off` takes down that
 old address and says so. If another program answers there, Mercury tells you
 it left the address alone. `/phone off` leaves unrelated services alone and
-never tells you to stop them. If one of them now holds the phone's old
+never tells you to stop them. If one of them now holds the phone’s old
 address, Mercury says where that address points and that it left it alone.
 
 **`/phone pair`** gives you a new pairing code and opens the set-up page again
 or prints its link. The previous code stops working. If Tailscale is
-unavailable, type `/phone on` to see what's missing. If the door is off,
+unavailable, type `/phone on` to see what’s missing. If the door is off,
 type `/phone on` first.
 
 **`/phone unpair`** lists the paired phones by their Tailscale names.
@@ -124,17 +124,17 @@ model.
 
 ## More than one profile
 
-This computer has one phone's door, shared by every Mercury profile on it.
+This computer has one phone’s door, shared by every Mercury profile on it.
 `/phone on`, `/phone off`, `/phone pair` and `/phone unpair` typed in a window
 of any profile act on that one door, and a phone paired once stays paired
 whichever profile you are in.
 
 On the phone, each profile is listed by name with its own chats. You can
 start a chat, send a line or answer a question in one profile while another
-profile keeps the door open. The chat's title, last line and unread count
+profile keeps the door open. The chat’s title, last line and unread count
 stay the same whichever profile serves the door.
 
-When you start a chat or send it a line, its own profile's daemon holds it
+When you start a chat or send it a line, its own profile’s daemon holds it
 for the phone while it works. Even with no window open on the project,
 requests for approval wait for you on the phone. Turning the door off or
 unpairing the last phone releases those chats. Without a window on the
@@ -146,22 +146,22 @@ Your phone reconnects with no new code, and its chats read as they did before.
 
 **Unread** on the phone counts the replies that arrived in a chat after the
 last line one of your phones was shown there. Listing your chats, or clearing
-a card on the phone's home screen, does not mark anything read.
+a card on the phone’s home screen, does not mark anything read.
 
-If the door is kept by another profile's daemon, `/phone` names that profile:
+If the door is kept by another profile’s daemon, `/phone` names that profile:
 
 > The phone’s door is open on this computer, kept by profile 2’s Mercury daemon: type /phone in a moment to see where it stands.
 
-If a profile's daemon is still running the version before this one, `/phone`
+If a profile’s daemon is still running the version before this one, `/phone`
 says so. Type `/daemon restart` in a window of that profile to move it to
 this version. A door that daemon keeps moves with it, and your phone stays
 paired.
 
-If you type `/phone off` and another profile's daemon does not close the
+If you type `/phone off` and another profile’s daemon does not close the
 door, Mercury names the profile and tells you to type `/daemon restart` in a
 window of it.
 
-If a profile's daemon is not running, the phone still lists its chats but
+If a profile’s daemon is not running, the phone still lists its chats but
 cannot start one or deliver a line. The phone names the profile. Open
 Mercury in that profile and send the line again.
 
@@ -210,8 +210,8 @@ provider.
 
 Open a chat on the computer you want to use. Tap **Add photos** and choose
 your pictures. Check the previews, remove any you do not want, and tap
-**Send**. You can add a message or send just the photos. Only the selected
-computer receives them.
+**Send**. You can add a message or send just the photos. The selected computer
+receives them and may send them to the chat’s model provider.
 
 The phone accepts JPEG, PNG and WebP. It turns each picture upright, removes
 camera details such as its location, and makes it smaller if needed. The

@@ -60,6 +60,10 @@ export function toPosixSeparators(filePath: string, platform: NodeJS.Platform = 
   return platform === 'win32' ? filePath.replace(/\\/g, '/') : filePath
 }
 
+export function relativeKey(root: string, path: string): string {
+  return toPosixSeparators(hostPath.relative(root, path))
+}
+
 export function standsInside(folder: string, path: string): boolean {
   const climb = hostPath.relative(folder, path)
   return climb !== '' && climb !== '..' && !climb.startsWith(`..${hostPath.sep}`) && !hostPath.isAbsolute(climb)

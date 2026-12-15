@@ -287,7 +287,7 @@ jobs:
           @'
           import { spawnSync } from 'node:child_process'
           import { createHash } from 'node:crypto'
-          import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+          import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
           import { basename, join } from 'node:path'
           import { pathToFileURL } from 'node:url'
           const [root, archive, dest, scratch] = process.argv.slice(2)
@@ -304,7 +304,7 @@ jobs:
           const checked = checkLauncher(binary, target)
           const manifest = JSON.parse(readFileSync(join(payload, 'manifest.json'), 'utf8'))
           const member = manifest.releaseLayout.members.find(m => m.path === 'mercury.exe')
-          check(`${target}: the archive carries the native PE, CMD and PowerShell launchers`, checked.bytes > 512 && existsSync(join(payload, 'mercury.cmd')) && existsSync(join(payload, 'mercury.ps1')))
+          check(`${target}: the archive carries native, CMD and PowerShell launchers without shadowing mercury.exe`, checked.bytes > 512 && existsSync(join(payload, 'mercury.cmd')) && existsSync(join(payload, 'mercury-launch.ps1')) && !readdirSync(payload).some(name => name.toLowerCase() === 'mercury.ps1'))
           check(`${target}: the archive manifest binds the executable`, member.role === 'launcher' && member.sha256 === checked.sha256 && member.bytes === checked.bytes)
           const verify = spawnSync('node', [join(root, 'scripts/release/verifyArchive.mjs'), '--archive', archive, '--expect', basename(archive).includes('-unsigned.') ? 'unsigned' : 'signed'], { encoding: 'utf8', timeout: 300_000 })
           check(`${target}: verifyArchive accepts the packaged archive`, verify.status === 0)

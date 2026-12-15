@@ -62,7 +62,7 @@ npm install -g mercury-tech-cli                    # npm; `bun install -g mercur
 mise use -g npm:mercury-tech-cli                   # mise, through the npm package
 ```
 
-Pour exécuter une archive Windows sans l'installer, extrayez-la et lancez `mercury\mercury.exe` depuis PowerShell ou l'Invite de commandes. L'archive contient aussi `mercury.cmd` et `mercury.ps1`.
+Pour exécuter une archive Windows sans l'installer, extrayez-la et lancez `mercury\mercury.exe` depuis PowerShell ou l'Invite de commandes. L'archive contient aussi `mercury.cmd` et `mercury-launch.ps1`.
 
 Les adresses d'installation tiennent un décompte approximatif des requêtes de script par source et par jour UTC (elles ne comptent pas les installations terminées). Le compteur ne conserve ni adresse IP, ni chaîne user-agent, ni cookie. Ouvrez un nouveau terminal (ou exécutez la ligne `export PATH=…` affichée par l'installateur shell), puis vérifiez l'installation avec `mercury --version`. Lancez `mercury` dans un dépôt. Consultez [docs/INSTALL.md](../INSTALL.md), [docs/INSTALL-WINDOWS-FROM-SOURCE.md](../INSTALL-WINDOWS-FROM-SOURCE.md) et [AGENTS.md](../../AGENTS.md) pour `mercury update`, la vérification des releases, les prérequis et la compilation depuis les sources.
 

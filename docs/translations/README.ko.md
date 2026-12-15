@@ -62,7 +62,7 @@ npm install -g mercury-tech-cli                    # npm; `bun install -g mercur
 mise use -g npm:mercury-tech-cli                   # mise, through the npm package
 ```
 
-Windows 아카이브를 설치하지 않고 실행하려면 압축을 푼 뒤 PowerShell이나 명령 프롬프트에서 `mercury\mercury.exe`를 실행합니다. 아카이브에는 `mercury.cmd`와 `mercury.ps1`도 들어 있습니다.
+Windows 아카이브를 설치하지 않고 실행하려면 압축을 푼 뒤 PowerShell이나 명령 프롬프트에서 `mercury\mercury.exe`를 실행합니다. 아카이브에는 `mercury.cmd`와 `mercury-launch.ps1`도 들어 있습니다.
 
 설치 URL은 출처별, UTC 날짜별로 스크립트 요청 횟수를 대략적으로 집계합니다(완료된 설치 수는 집계하지 않습니다). 카운터는 IP 주소, user-agent 문자열, 쿠키를 저장하지 않습니다. 새 터미널을 연 뒤(또는 셸 설치 프로그램이 출력한 `export PATH=…` 줄을 실행한 뒤) `mercury --version`으로 확인합니다. 저장소에서 `mercury`를 실행합니다. `mercury update`, 릴리스 검증, 요구 사항, 소스에서 빌드하는 방법은 [docs/INSTALL.md](../INSTALL.md), [docs/INSTALL-WINDOWS-FROM-SOURCE.md](../INSTALL-WINDOWS-FROM-SOURCE.md), [AGENTS.md](../../AGENTS.md)를 참조합니다.
 

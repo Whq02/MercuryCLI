@@ -345,7 +345,7 @@ async function keybindingLeg(): Promise<void> {
           ...bootSends,
           { data: '\x18', afterPrevTicks: 4 },
           { data: 'e', afterPrevTicks: 2 },
-          { data: '', afterPrevTicks: 8, mark: 'after-bad' },
+          { data: '', atTick: 999, awaitText: 'Unknown command: /effortr', requireAwait: true, minTick: 1, mark: 'after-bad' },
           { data: '\x18', afterPrevTicks: 2 },
           { data: 'b', afterPrevTicks: 2 },
           { data: '', atTick: 999, awaitText: 'PROMPTS', requireAwait: true, minTick: 3, awaitSettleTicks: 4, mark: 'workbench' },

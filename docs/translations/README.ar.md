@@ -68,7 +68,7 @@ mise use -g npm:mercury-tech-cli                   # mise, through the npm packa
 
 </div>
 
-لتشغيل أرشيف Windows دون تثبيته، فكّ ضغطه وشغّل `mercury\mercury.exe` من PowerShell أو Command Prompt. ويضم الأرشيف أيضًا `mercury.cmd` و `mercury.ps1`.
+لتشغيل أرشيف Windows دون تثبيته، فكّ ضغطه وشغّل `mercury\mercury.exe` من PowerShell أو Command Prompt. ويضم الأرشيف أيضًا `mercury.cmd` و `mercury-launch.ps1`.
 
 تحتفظ عناوين التثبيت بعدد تقريبي لطلبات السكربتات حسب المصدر واليوم بتوقيت UTC (ولا تُحتسب عمليات التثبيت المكتملة). ولا يحتفظ العدّاد بأي عنوان IP أو سلسلة user-agent أو ملف تعريف ارتباط (cookie). افتح طرفية جديدة (أو شغّل سطر `export PATH=…` الذي يطبعه مثبّت shell)، وتحقق من التثبيت عبر `mercury --version`. شغّل `mercury` داخل مستودع. راجع [docs/INSTALL.md](../INSTALL.md) و [docs/INSTALL-WINDOWS-FROM-SOURCE.md](../INSTALL-WINDOWS-FROM-SOURCE.md) و [AGENTS.md](../../AGENTS.md) للاطلاع على `mercury update` والتحقق من الإصدارات والمتطلبات والبناء من المصدر.
 

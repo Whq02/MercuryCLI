@@ -62,7 +62,7 @@ npm install -g mercury-tech-cli                    # npm; `bun install -g mercur
 mise use -g npm:mercury-tech-cli                   # mise, through the npm package
 ```
 
-若不想安裝 Windows 壓縮檔而直接執行，解壓縮後在 PowerShell 或命令提示字元中執行 `mercury\mercury.exe` 即可。壓縮檔內也包含 `mercury.cmd` 與 `mercury.ps1`。
+若不想安裝 Windows 壓縮檔而直接執行，解壓縮後在 PowerShell 或命令提示字元中執行 `mercury\mercury.exe` 即可。壓縮檔內也包含 `mercury.cmd` 與 `mercury-launch.ps1`。
 
 安裝網址會依來源與 UTC 日期記錄指令碼請求的大致次數（不計算已完成的安裝）。計數器不會保留任何 IP 位址、User-Agent 字串或 Cookie。開啟新的終端機（或執行 shell 安裝程式印出的 `export PATH=…` 一行），執行 `mercury --version` 確認安裝。在儲存庫中執行 `mercury`。關於 `mercury update`、發行版本驗證、環境需求與從原始碼建置，請閱讀 [docs/INSTALL.md](../INSTALL.md)、[docs/INSTALL-WINDOWS-FROM-SOURCE.md](../INSTALL-WINDOWS-FROM-SOURCE.md) 與 [AGENTS.md](../../AGENTS.md)。
 

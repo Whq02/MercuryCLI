@@ -1,5 +1,6 @@
-import { basename, dirname, join, relative, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { z } from 'zod/v4'
+import { relativeKey } from '../../../platform/host-os/paths.js'
 import { inside, readWorkspaceText, type ReadScope } from './files.js'
 import { unit, type Unit } from './manifests.js'
 
@@ -45,7 +46,7 @@ export async function cmakeTargets(root: string, files: Set<string>, scope: Read
     try {
       targets.push(...await codemodel(file, root, files, scope))
     } catch (error) {
-      gaps.push(`${relative(root, file)}: ${error instanceof Error ? error.message : 'could not read CMake replies'}`)
+      gaps.push(`${relativeKey(root, file)}: ${error instanceof Error ? error.message : 'could not read CMake replies'}`)
     }
   }
   const links: string[][] = []
@@ -72,7 +73,7 @@ export async function cmakeTargets(root: string, files: Set<string>, scope: Read
         }
       }
     } catch {
-      gaps.push(`could not read ${relative(root, file)}`)
+      gaps.push(`could not read ${relativeKey(root, file)}`)
     }
   }
   if (literal.size) gaps.push('only literal CMake targets and links were visible without a File API codemodel')

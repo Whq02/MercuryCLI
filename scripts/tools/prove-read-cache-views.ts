@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { normalize } from 'node:path'
 import { cloneFileStateCache, createFileStateCacheWithSizeLimit, type FileState, type FileStateCache } from '../../src/platform/files/fileStateCache.ts'
 
 const WHERE = 'set, shown and shownEntries in src/platform/files/fileStateCache.ts: the model view records what the model was shown, and a read through forProgram stands in front of it only for the same version of the file'
@@ -21,7 +22,9 @@ function random(seed: number): () => number {
 type Read = Pick<FileState, 'content' | 'timestamp' | 'offset' | 'limit'>
 type Window = { offset: number; limit: number } | null
 
-const PATHS = ['/w/a.ts', '/w/b.ts', '/w/c.ts']
+const PATHS = ['/w/a.ts', '/w/b.ts', '/w/c.ts'].map(file => normalize(file))
+const firstFile = PATHS[0]!
+const secondFile = PATHS[1]!
 const WINDOWS: Window[] = [null, null, { offset: 1, limit: 2 }, { offset: 3, limit: 4 }]
 const LINES = 8
 const spell = (read: Read | undefined): string => (read === undefined ? 'none' : JSON.stringify([read.content, read.timestamp, read.offset ?? null, read.limit ?? null]))
@@ -125,23 +128,23 @@ check('the orders reach the cases that matter: an entry only a cell read, and a 
 {
   const cache = createFileStateCacheWithSizeLimit(4)
   const cellView = cache.forProgram()
-  const whole = readOf('/w/a.ts', 1, null)
-  cache.set('/w/a.ts', { ...whole })
-  cellView.set('/w/a.ts', { ...readOf('/w/a.ts', 1, { offset: 1, limit: 2 }) })
-  check('the model reads a file and a cell then reads two lines of the same version: the model is still shown the whole file, and the entry is the cell\'s two lines', spell(cache.shown('/w/a.ts')) === spell(whole) && cache.get('/w/a.ts')?.limit === 2, `${spell(cache.shown('/w/a.ts'))} | ${spell(cache.get('/w/a.ts'))}`)
-  cellView.set('/w/a.ts', { ...readOf('/w/a.ts', 2, null) })
-  check('the file changes and the cell reads the new version: nothing stands as shown to the model, so no change of it is told for the cell\'s sake', cache.shown('/w/a.ts') === undefined && cache.shownEntries().length === 0 && cache.get('/w/a.ts')?.timestamp === 2000, `${spell(cache.shown('/w/a.ts'))} | ${spell(cache.get('/w/a.ts'))}`)
-  cellView.set('/w/b.ts', { ...readOf('/w/b.ts', 1, null) })
-  cache.set('/w/b.ts', { ...readOf('/w/b.ts', 1, null) })
-  cellView.set('/w/b.ts', { ...readOf('/w/b.ts', 1, null) })
-  check('a cell reads a file, the model reads it, and the cell reads the same version again: the model is still shown it', spell(cache.shown('/w/b.ts')) === spell(readOf('/w/b.ts', 1, null)), spell(cache.shown('/w/b.ts')))
+  const whole = readOf(firstFile, 1, null)
+  cache.set(firstFile, { ...whole })
+  cellView.set(firstFile, { ...readOf(firstFile, 1, { offset: 1, limit: 2 }) })
+  check('the model reads a file and a cell then reads two lines of the same version: the model is still shown the whole file, and the entry is the cell\'s two lines', spell(cache.shown(firstFile)) === spell(whole) && cache.get(firstFile)?.limit === 2, `${spell(cache.shown(firstFile))} | ${spell(cache.get(firstFile))}`)
+  cellView.set(firstFile, { ...readOf(firstFile, 2, null) })
+  check('the file changes and the cell reads the new version: nothing stands as shown to the model, so no change of it is told for the cell\'s sake', cache.shown(firstFile) === undefined && cache.shownEntries().length === 0 && cache.get(firstFile)?.timestamp === 2000, `${spell(cache.shown(firstFile))} | ${spell(cache.get(firstFile))}`)
+  cellView.set(secondFile, { ...readOf(secondFile, 1, null) })
+  cache.set(secondFile, { ...readOf(secondFile, 1, null) })
+  cellView.set(secondFile, { ...readOf(secondFile, 1, null) })
+  check('a cell reads a file, the model reads it, and the cell reads the same version again: the model is still shown it', spell(cache.shown(secondFile)) === spell(readOf(secondFile, 1, null)), spell(cache.shown(secondFile)))
   const big = 'x'.repeat(1024)
   const small = createFileStateCacheWithSizeLimit(8, 4096)
-  small.set('/w/a.ts', { content: big, timestamp: 1000, offset: 0, limit: undefined })
-  small.forProgram().set('/w/a.ts', { content: big.slice(1), timestamp: 1000, offset: 2, limit: 1 })
+  small.set(firstFile, { content: big, timestamp: 1000, offset: 0, limit: undefined })
+  small.forProgram().set(firstFile, { content: big.slice(1), timestamp: 1000, offset: 2, limit: 1 })
   check('what the model was shown counts toward the cache\'s size while a cell\'s read stands in front of it', small.calculatedSize === 2047, `${small.calculatedSize} bytes held`)
-  small.set('/w/b.ts', { content: big, timestamp: 1000, offset: 0, limit: undefined })
-  small.forProgram().set('/w/b.ts', { content: big, timestamp: 1000, offset: 0, limit: undefined })
+  small.set(secondFile, { content: big, timestamp: 1000, offset: 0, limit: undefined })
+  small.forProgram().set(secondFile, { content: big, timestamp: 1000, offset: 0, limit: undefined })
   check('…and a cell\'s read equal to what the model was shown is held once', small.calculatedSize === 2047 + 1024, `${small.calculatedSize} bytes held`)
 }
 

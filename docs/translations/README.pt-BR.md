@@ -62,7 +62,7 @@ npm install -g mercury-tech-cli                    # npm; `bun install -g mercur
 mise use -g npm:mercury-tech-cli                   # mise, through the npm package
 ```
 
-Para executar um pacote compactado do Windows sem instalá-lo, extraia-o e execute `mercury\mercury.exe` no PowerShell ou no Prompt de Comando. O pacote também contém `mercury.cmd` e `mercury.ps1`.
+Para executar um pacote compactado do Windows sem instalá-lo, extraia-o e execute `mercury\mercury.exe` no PowerShell ou no Prompt de Comando. O pacote também contém `mercury.cmd` e `mercury-launch.ps1`.
 
 Os endereços de instalação mantêm uma contagem aproximada de requisições de script por origem e por dia UTC (não contam instalações concluídas). O contador não guarda endereço IP, string de user-agent nem cookie. Abra um terminal novo (ou execute a linha `export PATH=…` exibida pelo instalador de shell) e verifique a instalação com `mercury --version`. Execute `mercury` em um repositório. Leia [docs/INSTALL.md](../INSTALL.md), [docs/INSTALL-WINDOWS-FROM-SOURCE.md](../INSTALL-WINDOWS-FROM-SOURCE.md) e [AGENTS.md](../../AGENTS.md) para ver `mercury update`, verificação de releases, requisitos e compilação a partir do código-fonte.
 

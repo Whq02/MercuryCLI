@@ -3,7 +3,7 @@
 The release route on Windows is one line in PowerShell 7 (`irm … | iex` in the
 README's Install section) and needs Git and nothing else. To run an extracted
 release archive without installing it, use `mercury\mercury.exe` in PowerShell
-or Command Prompt; `mercury.cmd` and `mercury.ps1` are beside it.
+or Command Prompt; `mercury.cmd` and `mercury-launch.ps1` are beside it.
 
 This page is the other route: building Mercury from source on
 a Windows machine, for an agent (or a person) with a terminal and no release
@@ -420,10 +420,10 @@ argument (a prompt, `--continue`, a verb) goes straight to its destination.
 
 ### A prompt from a script
 
-PowerShell resolves `mercury` through `mercury.ps1`, beside `mercury.cmd`
-and the Git Bash entry in `%LOCALAPPDATA%\Mercury\bin`. It passes the
-command line straight to the Node runtime, so `%NAME%`, line breaks and
-other characters arrive intact. A source build started as
+PowerShell normally resolves `mercury` to `mercury.exe` in
+`%LOCALAPPDATA%\Mercury\bin`. If Windows cannot start that program, the
+installer puts `mercury.ps1` there instead. Both pass arguments to the
+Node runtime so `%NAME%`, line breaks and other characters arrive intact. A source build started as
 `node dist\mercury.mjs run "<prompt>"` uses the same argument handling.
 
 ```powershell
