@@ -8,7 +8,7 @@ import { REACH_PATH } from '../wire/reach.ts'
 import { readJson } from '../wire/shape.ts'
 import { rememberedDoors } from './machines.ts'
 import { loginDigest, serveReach, tailscaleRunning } from './reach.ts'
-import { heardAt, tellUnpaired, unpairAsked, unpairedNodes, type Vouch, vouchAsked, vouchOf } from './siblingPairing.ts'
+import { tellUnpaired, unpairAsked, unpairedNodes, type Vouch, vouchAsked, vouchOf } from './siblingPairing.ts'
 import { type SiblingDoor, siblingDoors } from './siblings.ts'
 import { phoneFile } from './state.ts'
 import { subscription } from './webPush.ts'
@@ -46,6 +46,8 @@ export function pairedPhonesIn(folder: string): readonly PairedPhone[] {
   return listed(phonesIn(folder).get())
 }
 
+const noEarlierThan = (at: string | undefined, by = 0): string => new Date(Math.max(Date.now(), (Date.parse(at ?? '') || 0) + by)).toISOString()
+
 function withoutNode(saved: ReturnType<typeof phonesIn>, node: string, at: string): readonly Phone[] {
   const gone = saved.get().filter(phone => phone.node?.id === node && !(Date.parse(phone.pairedAt) > Date.parse(at)))
   if (gone.length > 0) saved.set(saved.get().filter(phone => !gone.includes(phone)))
@@ -70,7 +72,7 @@ export async function unpairIn(folder: string, device: string, port = 443): Prom
   if (!found) return { removed: false }
   saved.set(saved.get().filter(phone => phone !== found))
   if (!found.node || found.login === null) return { removed: true }
-  const at = new Date().toISOString()
+  const at = noEarlierThan(found.pairedAt)
   withoutNode(saved, found.node.id, unpairedNodes(folder).mark(found.node.id, at))
   return { removed: true, ...await tellSiblings(folder, port, found.login, found.node.id, at) }
 }
@@ -200,7 +202,7 @@ export function pairPhones(door: Door, port = 443) {
     const requested = read.value.device
     const paired = saved.get().some(phone => phone.device === requested) ? randomUUID() as DeviceId : requested
     const secret = randomBytes(32).toString('base64url')
-    saved.set([...saved.get(), { device: paired, ...who, pairedAt: new Date().toISOString(), digest: hash(secret).toString('hex') }])
+    saved.set([...saved.get(), { device: paired, ...who, pairedAt: noEarlierThan(who.node && unpaired.at(who.node.id), 1), digest: hash(secret).toString('hex') }])
     opening = usedBy(attempt, paired)
     door.paired(saved.get().length)
     return { status: 204, headers: { 'Set-Cookie': `${cookieName(asked.via)}=${secret}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict${asked.via === 'serve' ? '; Secure' : ''}` } }
@@ -236,7 +238,7 @@ export function pairPhones(door: Door, port = 443) {
   const unpairNode = (node: string, at: string): void => left(withoutNode(saved, node, unpaired.mark(node, at)))
 
   function heardUnpaired(node: string, vouch: Vouch | null): void {
-    if (vouch?.device === null && vouch.unpaired !== null) unpairNode(node, heardAt(vouch.unpaired))
+    if (vouch?.device === null && vouch.unpaired !== null) unpairNode(node, vouch.unpaired)
   }
 
   function standing(node: string, vouch: Vouch | null): Standing | null {
@@ -244,7 +246,7 @@ export function pairPhones(door: Door, port = 443) {
     const read = device.safeParse(vouch.device)
     const since = unpaired.at(node)
     if (!read.success || (since !== undefined && !(Date.parse(vouch.pairedAt) > Date.parse(since)))) return null
-    return { device: read.data, pairedAt: heardAt(vouch.pairedAt) }
+    return { device: read.data, pairedAt: vouch.pairedAt }
   }
 
   const asking = new Map<string, Promise<Standing | null>>()
@@ -329,7 +331,7 @@ export function pairPhones(door: Door, port = 443) {
     const read = sent(unpairAsked, body)
     if (!read) return { status: 400 }
     const { node } = read
-    if (saved.get().some(phone => phone.node?.id === node) || (await siblingDoors(port, from.login)).some(peer => nodeOf(peer.id) === node)) unpairNode(node, heardAt(read.at))
+    if (saved.get().some(phone => phone.node?.id === node) || (await siblingDoors(port, from.login)).some(peer => nodeOf(peer.id) === node)) unpairNode(node, read.at)
     return { status: 204 }
   })
 
@@ -349,7 +351,7 @@ export function pairPhones(door: Door, port = 443) {
     saved.set(saved.get().filter(phone => phone !== found))
     left([found])
     if (!found.node || found.login === null) return { removed: true }
-    const at = new Date().toISOString()
+    const at = noEarlierThan(found.pairedAt)
     unpairNode(found.node.id, at)
     return { removed: true, ...await tellSiblings(door.folder, port, found.login, found.node.id, at) }
   })

@@ -5,10 +5,11 @@ import type { SiblingDoor } from './siblings.ts'
 import { phoneFile } from './state.ts'
 
 const ANSWERS_WITHIN_MS = 2500
+const CLOCKS_AGREE_WITHIN_MS = 24 * 60 * 60_000
 
 const node = z.string().regex(/^[a-f0-9]{64}$/)
-const instant = z.string().refine(value => !Number.isNaN(Date.parse(value)))
-const unpairings = z.array(z.object({ node, at: instant }))
+const unpairings = z.array(z.object({ node, at: z.string().refine(value => !Number.isNaN(Date.parse(value))) }))
+const instant = z.string().refine(value => Date.parse(value) <= Date.now() + CLOCKS_AGREE_WITHIN_MS)
 const vouch = z.union([
   z.object({ device: z.null(), unpaired: instant.nullable() }),
   z.object({ device: z.string(), pairedAt: instant }),
@@ -17,8 +18,6 @@ const vouch = z.union([
 export const vouchAsked = z.strictObject({ node })
 export const unpairAsked = z.strictObject({ node, at: instant })
 export type Vouch = z.infer<typeof vouch>
-
-export const heardAt = (at: string): string => new Date(Math.min(Date.parse(at), Date.now())).toISOString()
 
 export function unpairedNodes(folder: string) {
   const saved = phoneFile(folder, 'unpaired.json', value => unpairings.parse(value), [])
