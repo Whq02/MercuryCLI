@@ -8,10 +8,6 @@ import { getErrnoCode } from '../errors/errors.js'
 import { safeParseJSON } from '../storage/json.js'
 import { passedOver } from '../errors/passedOver.js'
 
-type LifecycleLane = 'mechanical-debris' | 'semantic-state' | 'daemon-reconciliation'
-type LifecycleKind = 'semantic' | 'cache' | 'lock' | 'claim' | 'temp' | 'log'
-type LifecycleAction = 'remove' | 'compact' | 'rotate' | 'retain' | 'reference'
-
 interface LifecycleBudget {
   deadlineMs: number
   removalsLeft: number
@@ -37,16 +33,8 @@ interface LifecyclePassReceipt {
 
 interface LifecycleClassDecl {
   id: string
-  lane: LifecycleLane
-  owner: string
   root: string
-  kind: LifecycleKind
-  liveReference: string
-  terminal: string
-  retention: string
-  debrisPatterns?: string[]
-  action: LifecycleAction
-  collect?: (budget: LifecycleBudget) => Promise<LifecycleClassReceipt>
+  collect: (budget: LifecycleBudget) => Promise<LifecycleClassReceipt>
 }
 
 
@@ -442,299 +430,15 @@ async function collectPrivateCopies(budget: LifecycleBudget): Promise<LifecycleC
 
 
 const LIFECYCLE_MANIFEST: readonly LifecycleClassDecl[] = [
-  {
-    id: 'crew-obligations',
-    lane: 'semantic-state',
-    owner: 'src/crew/crewmates/obligations.ts',
-    root: '<crew>/obligations-<project>.json',
-    kind: 'semantic',
-    liveReference:
-      "status 'open' — one durable row per unresolved human question (idempotent by ref; per-obligation storage, never per-event: the conversation ring evicts, obligations do not)",
-    terminal:
-      "status answered/resolved/withdrawn/superseded — exactly-once settlement (the first mutation wins; race losers stay on the bounded attempt ledger)",
-    retention:
-      'open rows are never dropped; settled rows retain bounded (200, oldest-settled-first) as the answer/receipt history; one bounded JSON per project',
-    action: 'retain',
-  },
-  {
-    id: 'concourse-draft',
-    lane: 'semantic-state',
-    owner: 'src/screen/concourse-model/concourseSnapshot.ts',
-    root: '<config-home>/concourse-draft.json',
-    kind: 'semantic',
-    liveReference:
-      "the concourse's own view state — the new-session strip draft (survives navigation/resize/restart; cleared ONLY by the positive dispatch receipt), the per-session composer drafts and carets, the held and queued dispatch identities, and the parkedCleared marks: the double-x on a PARKED row hides that chat from the board — a view preference, never session truth (the transcript stays; the boot face and /sessions still offer it)",
-    terminal:
-      'the draft clears on the positive concourseDispatch receipt (one bounded string, 4000 chars); a parkedCleared mark stands until the bound sheds it (a chat that runs again paints live regardless)',
-    retention: 'ONE bounded JSON (write-through): the draft string, ≤24 session drafts, ≤256 parkedCleared marks — oldest shed at write',
-    action: 'retain',
-  },
-  {
-    id: 'concourse-worker-records',
-    lane: 'semantic-state',
-    owner: 'src/daemon/concourse-workers/store.ts',
-    root: '<daemon>/concourse-workers.json',
-    kind: 'semantic',
-    liveReference:
-      'endedAt undefined AND (its roster short is live OR its pid is alive), OR parkedAt set (the operator CLOSED the chat: no runner by intent, the record and transcript stay as a resumable parked row) — reconcileConcourseWorkers converges the rest at daemon boot and never re-states a parked record',
-    terminal: 'endedAt set (release, kill, or crash reconciliation — exactly once)',
-    retention:
-      'terminal records stay as the resumable-session index (re-admission rides --resume); the file is one bounded JSON keyed by the five worker slots',
-    action: 'retain',
-  },
-  {
-    id: 'concourse-dispatch-ledger',
-    lane: 'semantic-state',
-    owner: 'src/daemon/concourse-workers/concourseDispatch.ts',
-    root: '<daemon>/concourse-dispatches.json',
-    kind: 'semantic',
-    liveReference:
-      'a nonterminal row (queued/starting/working) — the idempotency reservation a replayed clientMessageId re-answers',
-    terminal: 'row state terminal per the lifecycle table (failed refusals keep their reason)',
-    retention:
-      'rows are digest-only receipts (never prompt content) keyed by clientMessageId; bounded by dispatch volume, compaction joins the cleanup lifecycle',
-    action: 'retain',
-  },
-  {
-    id: 'launch-milestones',
-    lane: 'semantic-state',
-    owner: 'src/platform/substrate/launchMilestones.ts',
-    root: '<config-home>/launch-milestones.json',
-    kind: 'semantic',
-    liveReference: "the LAST boot's spine (entry → route-ready → first-frame → input-live) — /health's false-exit-0 read ()",
-    terminal: 'evicted past the 48-row FIFO (≈8 boots retained)',
-    retention: 'bounded FIFO inside one JSON — self-compacting; a local record only, never a boot dependency',
-    action: 'retain',
-  },
-  {
-    id: 'invocation-capability-record',
-    lane: 'semantic-state',
-    owner: 'src/platform/substrate/invocationRecord.ts',
-    root: '<config-home>/invocation-record.json',
-    kind: 'semantic',
-    liveReference: 'the newest typed invocation rows (shell family, TTY triple, terminal; redaction-safe basenames only) /health reads',
-    terminal: 'evicted past the 10-row ring',
-    retention: 'bounded ring inside one JSON — self-compacting; a local record only',
-    action: 'retain',
-  },
-  {
-    id: 'concourse-collision-evidence',
-    lane: 'semantic-state',
-    owner: 'src/daemon/concourse-workers/collisions.ts',
-    root: '<daemon>/concourse-collisions.json',
-    kind: 'semantic',
-    liveReference:
-      'the newest rows inside the FIFO cap — typed observed-collision and authored-retention facts the peek scope line reads',
-    terminal: 'evicted past the 100-row FIFO cap (newest retained)',
-    retention: 'bounded FIFO (cap 100) inside one JSON file — self-compacting by construction',
-    action: 'retain',
-  },
-  {
-    id: 'concourse-worker-worktrees',
-    lane: 'semantic-state',
-    owner: 'src/daemon/concourse-workers/concourseWorktrees.ts',
-    root: '<daemon>/worktrees/<workerId>',
-    kind: 'semantic',
-    liveReference:
-      "its worker record is live (endedAt undefined) — the worker's cwd for a worktree-isolated claim",
-    terminal:
-      'the worker settled (release or crash reconcile) — reaped under the DIRT LAW: clean/runtime-only removed + pruned; AUTHORED work retained with a typed evidence row, never destroyed',
-    retention:
-      'authored-dirt worktrees persist deliberately for the operator; the retention is itself the recorded evidence',
-    action: 'retain',
-  },
-  {
-    id: 'lock-sidecar-temps',
-    lane: 'mechanical-debris',
-    owner: 'src/platform/substrate/pidLock.ts',
-    root: '<lock homes>/*.{claim,restamp,reap}-<pid>-<hex8>',
-    kind: 'temp',
-    liveReference: 'the embedded writer pid is alive (its finally-unlink owns the temp)',
-    terminal: 'the embedded writer pid is dead',
-    retention: 'immediate once dead-owned',
-    debrisPatterns: ['*.claim-<pid>-*', '*.restamp-<pid>-*', '*.reap-<pid>-*'],
-    action: 'remove',
-    collect: collectLockSidecars,
-  },
-  {
-    id: 'shell-snapshots',
-    lane: 'mechanical-debris',
-    owner: 'src/platform/shell/bash/shellSnapshot.ts',
-    root: '<config>/shell-snapshots/snapshot-<shell>-<ts>-<id>.sh',
-    kind: 'cache',
-    liveReference: 'mtime within the 30-day window (live sessions source their own fresh bake)',
-    terminal: 'mtime past 30 days',
-    retention: '30 days (no collector existed before — the class accumulated forever)',
-    action: 'remove',
-    collect: collectShellSnapshots,
-  },
-  {
-    id: 'compile-cache-retired-nodes',
-    lane: 'mechanical-debris',
-    owner: 'src/boot/entrypoints/cli.tsx (NODE_COMPILE_CACHE) · src/platform/substrate/stateLifecycle.ts',
-    root: '<config>/compile-cache/v<node>-<arch>-<hash>-<uid>/ (no -<uid> on Windows)',
-    kind: 'cache',
-    liveReference: 'the Node version running this process, or one an installed build carries (versions/*/manifest.json and runtime/builds/*/manifest.json, runtime.version)',
-    terminal: 'a Node version no installed build carries',
-    retention: 'removed whole once no installed build carries the version; folders that do not spell a Node version are left alone',
-    action: 'remove',
-    collect: collectRetiredCompileCaches,
-  },
-  {
-    id: 'bundled-extension-folders',
-    lane: 'mechanical-debris',
-    owner: 'src/integrations/extensions/bundled/index.ts (materialise) · src/platform/substrate/stateLifecycle.ts',
-    root: '<config>/extensions/bundled/<name>/<version>-<digest>/',
-    kind: 'cache',
-    liveReference: 'the version is this build or one an installed build carries (versions/* and runtime/builds/* manifests); a .stage-<uuid> folder younger than a day',
-    terminal: 'a version no installed build carries; a stage folder a day old',
-    retention: 'removed whole; the current build re-materialises its own folder on demand',
-    action: 'remove',
-    collect: collectBundledExtensionFolders,
-  },
-  {
-    id: 'task-lists',
-    lane: 'semantic-state',
-    owner: 'src/engine/task-framework/tasks.ts',
-    root: '<config>/tasks/<listId>/',
-    kind: 'semantic',
-    liveReference: 'any write within 30 days (stale in_progress rows read as history, never mutated)',
-    terminal: 'quiet past retention',
-    retention: '30 days quiet, then collected whole',
-    action: 'remove',
-    collect: collectTaskLists,
-  },
-  {
-    id: 'crew-skeletons',
-    lane: 'semantic-state',
-    owner: 'src/crew/crewmates/identity.ts',
-    root: '<config>/crew/**/ (empty dirs only)',
-    kind: 'semantic',
-    liveReference: 'dir non-empty, or younger than 7 days',
-    terminal: 'empty past the skeleton window (rmdir refuses non-empty by construction)',
-    retention: '7 days for empty skeletons; records untouched',
-    action: 'remove',
-    collect: collectCrewSkeletons,
-  },
-  {
-    id: 'session-scratchpads',
-    lane: 'semantic-state',
-    owner: 'src/platform/files/scratchpad.ts · src/daemon/control/scratchpadRetention.ts',
-    root: '<temp root>/<project>/<session>/scratchpad/ · <temp root>/scratchpad-owners/<digest>.json',
-    kind: 'temp',
-    liveReference:
-      "a recorded owner of this config home is running (the owner record's pid under its recorded start time, or the session's worker record), or an entry in the scratchpad was written within records.retentionDays",
-    terminal:
-      'every recorded owner is gone and no entry in it was written within records.retentionDays; a scratchpad with no readable owner, of another config home, or too large to read whole within the pass is never collected here',
-    retention:
-      "swept at the session's own exit and at the worker record's settle; the scratchpad of a closed, stopped or killed session goes at the retention cutoff (default 30 days after its last write), or on `mercury health --fix`",
-    action: 'remove',
-    collect: collectIdleScratchpads,
-  },
-  {
-    id: 'private-copies',
-    lane: 'semantic-state',
-    owner: 'src/tools/read/readJson.ts · src/platform/remote-files/bridge.ts',
-    root: '<temp root>/json-queries/read-<pid>-<id>/ · <temp root>/remote-files/copy-<pid>-<id>/',
-    kind: 'temp',
-    liveReference: 'the process whose id the folder name carries is running',
-    terminal: 'that process is gone; a folder whose name does not carry a process id in that form, and anything else in the two folders, is never collected here',
-    retention: 'removed by the call that made it when the call ends, on success, failure and cancel; the folder a killed process left goes at the next cleanup cycle',
-    action: 'remove',
-    collect: collectPrivateCopies,
-  },
-  {
-    id: 'review-artifacts',
-    lane: 'semantic-state',
-    owner: 'src/sessions/artifact-reviews/reviewStore.ts',
-    root: '<config>/review-artifacts/<ra-id>/journal.jsonl',
-    kind: 'semantic',
-    liveReference: 'append-only journal — every version stays byte-identical forever',
-    terminal: 'never (prune-exempt BY DECLARATION)',
-    retention:
-      'pinned; creation policy is the gate — ordinary headless completion mints none, interactive/explicit review mints exactly one',
-    action: 'retain',
-  },
-  {
-    id: 'session-transcripts-and-blobs',
-    lane: 'semantic-state',
-    owner: 'src/sessions/transcripts/retentionSweep.ts',
-    root: '<config>/projects/** · errors · mcp-logs · plans · file-history · session-env · debug · images · pastes · worktrees',
-    kind: 'semantic',
-    liveReference: 'a session transcript (.jsonl) is never auto-deleted; blobs: mtime within records.retentionDays (default 30) or referenced by a live transcript',
-    terminal: 'a blob past the cutoff and unreferenced; a transcript only by the operator\'s own act',
-    retention: 'transcripts kept for good; blobs and recordings by records.retentionDays (operator-set), swept by the legacy cleanup families',
-    action: 'reference',
-  },
-  {
-    id: 'append-ledgers',
-    lane: 'semantic-state',
-    owner: 'src/sessions/promptHistory.ts · src/platform/observability/invocationTrace.ts · src/platform/cache-clock/cacheClock.ts',
-    root: '<config>/history.jsonl · mercury-trace.jsonl · projects/<key>/cache-clock/',
-    kind: 'log',
-    liveReference: 'the flush-death owners buffer + rotate/compact',
-    terminal: 'owner-compacted',
-    retention: 'owner-declared (rotation/compaction lanes)',
-    action: 'reference',
-  },
-  {
-    id: 'durable-publish-temps',
-    lane: 'mechanical-debris',
-    owner: 'src/platform/substrate/durablePublish.ts',
-    root: '<any store>/<name>.<durable temp pattern>',
-    kind: 'temp',
-    liveReference: 'younger than the recovery age gate',
-    terminal: 'orphaned past the age gate',
-    retention: 'swept by recoveryOrchestrator (DR-09/10: the .head.json.*.tmp trace lives HERE, not with the lock fix)',
-    action: 'reference',
-  },
-  {
-    id: 'daemon-records',
-    lane: 'daemon-reconciliation',
-    owner: 'src/daemon/control/reconcileRecords.ts',
-    root: '<daemon dir>/daemon.json · daemon.lock · control.key',
-    kind: 'lock',
-    liveReference: 'daemon pid alive (conservative on PID reuse — G13)',
-    terminal: 'confirmed-dead daemon',
-    retention: 'reconciled at boot with one receipt; logs rotate bounded',
-    action: 'reference',
-  },
-  {
-    id: 'crash-reports',
-    lane: 'semantic-state',
-    owner: 'src/platform/logs/crashReport.ts',
-    root: '<config>/crashes/crash-<ts>-<origin>.json',
-    kind: 'log',
-    liveReference: 'among the newest 20',
-    terminal: 'older than the newest 20',
-    retention: 'bounded history (KEEP=20, writer-side; prune failures logged — H-17)',
-    action: 'rotate',
-  },
-  {
-    id: 'installed-bundles',
-    lane: 'semantic-state',
-    owner: 'src/platform/update-channel/installLayout.ts',
-    root: '<install>/versions/<version>/ · current.txt · previous.txt',
-    kind: 'semantic',
-    liveReference: 'named by current.txt or previous.txt (rollback target)',
-    terminal: 'unreferenced by both pointers',
-    retention: 'update-verb owned (H-12: version dirs are semantic state with a DECLARED keep policy, never ambient debris)',
-    action: 'reference',
-  },
-  {
-    id: 'operator-identity-key',
-    lane: 'semantic-state',
-    owner: 'src/platform/substrate/identity/operatorKey.ts',
-    root: '<config-home>/identity/operator.json',
-    kind: 'semantic',
-    liveReference:
-      'always — the operator IS this key: the principal id derives from its public half, and every owner compare and signed authorship resolves through it',
-    terminal:
-      'never while the home lives — deleting it mints a NEW identity that owns none of the old one\'s records',
-    retention: 'one 0600 file, born once (exclusive create), never rotated, never collected',
-    action: 'retain',
-  },
-] as const
+  { id: 'lock-sidecar-temps', root: '<lock homes>/*.{claim,restamp,reap}-<pid>-<hex8>', collect: collectLockSidecars },
+  { id: 'shell-snapshots', root: '<config>/shell-snapshots/snapshot-<shell>-<ts>-<id>.sh', collect: collectShellSnapshots },
+  { id: 'compile-cache-retired-nodes', root: '<config>/compile-cache/v<node>-<arch>-<hash>-<uid>/ (no -<uid> on Windows)', collect: collectRetiredCompileCaches },
+  { id: 'bundled-extension-folders', root: '<config>/extensions/bundled/<name>/<version>-<digest>/', collect: collectBundledExtensionFolders },
+  { id: 'task-lists', root: '<config>/tasks/<listId>/', collect: collectTaskLists },
+  { id: 'crew-skeletons', root: '<config>/crew/**/ (empty dirs only)', collect: collectCrewSkeletons },
+  { id: 'session-scratchpads', root: '<temp root>/<project>/<session>/scratchpad/ · <temp root>/scratchpad-owners/<digest>.json', collect: collectIdleScratchpads },
+  { id: 'private-copies', root: '<temp root>/json-queries/read-<pid>-<id>/ · <temp root>/remote-files/copy-<pid>-<id>/', collect: collectPrivateCopies },
+]
 
 
 interface LifecycleCursor {
@@ -787,7 +491,7 @@ export async function runLifecyclePass(opts?: { budgetMs?: number }): Promise<Li
     removalsLeft: DEFAULT_MAX_REMOVALS,
     now: Date.now,
   }
-  const collectible = LIFECYCLE_MANIFEST.filter(c => c.collect)
+  const collectible = LIFECYCLE_MANIFEST
   const cursor = await readCursor()
   if (cursor.classIndex >= collectible.length) {
     cursor.classIndex = 0
@@ -802,7 +506,7 @@ export async function runLifecyclePass(opts?: { budgetMs?: number }): Promise<Li
     const decl = collectible[i]!
     let receipt: LifecycleClassReceipt
     try {
-      receipt = await decl.collect!(budget)
+      receipt = await decl.collect(budget)
     } catch (e) {
       receipt = emptyReceipt(decl.id)
       receipt.failures.push({ path: decl.root, code: getErrnoCode(e) ?? 'EUNCAUGHT' })
