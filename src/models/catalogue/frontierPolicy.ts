@@ -16,7 +16,6 @@ import {
   getDefaultHaikuModel,
   getDefaultOpusModel,
   getDefaultSonnetModel,
-  isOpus1mMergeEnabled,
   normalizeModelStringForAPI,
 } from '../facts/modelNames.js'
 
@@ -174,7 +173,7 @@ export function gatherFrontierFacts(): FrontierFacts {
   const fableEnvPin = !!flagEnv('MERCURY_DEFAULT_FABLE_MODEL')
   const head = getDefaultFableModel()
   const fableId = fableEnvPin || allowlist === undefined ? head : (newestPermittedGeneration('fable', head) ?? head)
-  const opusFallback = getDefaultOpusModel() + (isOpus1mMergeEnabled() && !isDefaultOpusNatively1M() ? '[1m]' : '')
+  const opusFallback = getDefaultOpusModel()
   return {
     fableEnvPin,
     fableId,

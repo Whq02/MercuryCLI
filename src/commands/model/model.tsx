@@ -30,7 +30,6 @@ import { validateModel } from '../../models/roads/validateModel.js'
 import { checkOpus1mAccess, checkSonnet1mAccess } from '../../models/facts/check1mAccess.js'
 import {
   getDefaultEngineModel,
-  isOpus1mMergeEnabled,
   parseUserSpecifiedModel,
   renderDefaultModelLabel,
   renderDefaultModelSetting,
@@ -250,7 +249,7 @@ function ModelDirectSet({
             onDone(`${typed} isn't available: your organization restricts model selection.`, { display: 'system' })
             return
           }
-          const opusLocked = lowerTyped.includes('opus') && lowerTyped.includes('[1m]') && !checkOpus1mAccess() && !isOpus1mMergeEnabled()
+          const opusLocked = lowerTyped.includes('opus') && lowerTyped.includes('[1m]') && !checkOpus1mAccess()
           const sonnetLocked = (lowerTyped.includes('sonnet[1m]') || lowerTyped.includes('sonnet-4-6[1m]')) && !checkSonnet1mAccess()
           if (opusLocked || sonnetLocked) {
             onDone(`The 1M-context ${renderModelName(target)} model isn't available for this account. Run /model to pick a different model.`, { display: 'system' })

@@ -1,5 +1,4 @@
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
-import { resolveInternalModel } from './internalModels.js'
 import {
   ALL_MODEL_CONFIGS,
   DECLARED_GENERATION_STEMS,
@@ -62,13 +61,10 @@ function canonicalName(id: string): string {
 
 export function getCanonicalName(name: string): string {
   const model = normalizeModelStringForAPI(name)
-  return canonicalName(resolveOverriddenModel(resolveInternalModel(model) ?? model))
+  return canonicalName(resolveOverriddenModel(model))
 }
 
 export function firstPartyNameToCanonical(name: string): string {
   return canonicalName(normalizeModelStringForAPI(name))
 }
 
-export function isOpus1mMergeEnabled(): boolean {
-  return false
-}
