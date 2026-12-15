@@ -9,14 +9,9 @@ import { RESULT_SCHEMA_SOURCES, resultSchemas } from './result-schemas.ts'
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '0.0.0' }
 process.env.MERCURY_CONFIG_DIR ??= mkdtempSync(join(tmpdir(), 'sdk-generate-'))
 
-const argv = process.argv.slice(2)
-const argValue = (name: string): string | undefined => {
-  const at = argv.indexOf(name)
-  return at >= 0 ? argv[at + 1] : undefined
-}
-const ROOT = resolve(argValue('--root') ?? resolve(import.meta.dirname, '..', '..'))
-const OUT_DIR = resolve(argValue('--out') ?? join(ROOT, 'sdk', 'src'))
-const PY_OUT = resolve(argValue('--python-out') ?? (argValue('--out') ? join(OUT_DIR, 'python') : join(ROOT, 'sdk-py', 'src', 'mercury_cli_sdk')))
+const ROOT = resolve(import.meta.dirname, '..', '..')
+const OUT_DIR = join(ROOT, 'sdk', 'src')
+const PY_OUT = join(ROOT, 'sdk-py', 'src', 'mercury_cli_sdk')
 const WIRE = 'src/daemon/runner-wire/methods.ts'
 const SESSION_VERBS = 'src/daemon/runner-wire/sessionVerbs.ts'
 const ERRORS = 'src/daemon/runner-wire/errors.ts'
@@ -481,19 +476,17 @@ const outputs: Array<[string, string]> = [
   [join(OUT_DIR, 'rows.ts'), rows.join('\n')],
   [join(OUT_DIR, 'door.ts'), door.join('\n')],
 ]
-if (!argValue('--out') && !argValue('--python-out')) {
-  const table = ['| Row | Required fields |', '| --- | --- |', ...[...rowSchemas].map(([type, name]) => `| \`${type}\` | ${(named.get(name)!.schema.required as string[]).map(key => `\`${key}\``).join(', ')} |`)].join('\n')
-  for (const [language, dir] of ['sdk', 'sdk-py'].entries()) {
-    const path = join(ROOT, dir, 'README.md')
-    const floors = ['| Asked of the runner | Needs Mercury | `session.supports` | On an older Mercury |', '| --- | --- | --- | --- |', ...FLOORS.map(entry => `| ${entry.asked[language]} | ${entry.floor} | \`${language === 0 ? entry.feature : snake(entry.feature)}\` | ${entry.older} |`)].join('\n')
-    let readme = readFileSync(path, 'utf8')
-    for (const [name, body] of [['vocabulary', table], ['floors', floors]] as const) {
-      const section = new RegExp(`<!-- ${name}:start -->[\\s\\S]*?<!-- ${name}:end -->`)
-      if (!section.test(readme)) fail(`${dir}/README.md has no "<!-- ${name}:start -->" and "<!-- ${name}:end -->" lines for the generated ${name} table to stand between; put the two lines where the table belongs`)
-      readme = readme.replace(section, () => `<!-- ${name}:start -->\n${body}\n<!-- ${name}:end -->`)
-    }
-    outputs.push([path, readme])
+const table = ['| Row | Required fields |', '| --- | --- |', ...[...rowSchemas].map(([type, name]) => `| \`${type}\` | ${(named.get(name)!.schema.required as string[]).map(key => `\`${key}\``).join(', ')} |`)].join('\n')
+for (const [language, dir] of ['sdk', 'sdk-py'].entries()) {
+  const path = join(ROOT, dir, 'README.md')
+  const floors = ['| Asked of the runner | Needs Mercury | `session.supports` | On an older Mercury |', '| --- | --- | --- | --- |', ...FLOORS.map(entry => `| ${entry.asked[language]} | ${entry.floor} | \`${language === 0 ? entry.feature : snake(entry.feature)}\` | ${entry.older} |`)].join('\n')
+  let readme = readFileSync(path, 'utf8')
+  for (const [name, body] of [['vocabulary', table], ['floors', floors]] as const) {
+    const section = new RegExp(`<!-- ${name}:start -->[\\s\\S]*?<!-- ${name}:end -->`)
+    if (!section.test(readme)) fail(`${dir}/README.md has no "<!-- ${name}:start -->" and "<!-- ${name}:end -->" lines for the generated ${name} table to stand between; put the two lines where the table belongs`)
+    readme = readme.replace(section, () => `<!-- ${name}:start -->\n${body}\n<!-- ${name}:end -->`)
   }
+  outputs.push([path, readme])
 }
 for (const [path, content] of outputs) {
   mkdirSync(dirname(path), { recursive: true })
