@@ -507,9 +507,6 @@ export function geminiPlanRosterKinWords(kin: GeminiPlanRosterKin): string {
   return parts.length === 0 ? '' : ` · ${parts.join(' · ')}`
 }
 
-const EMPTY_LIVE_IDS: ReadonlySet<string> = new Set<string>()
-const liveIdSets = new WeakMap<GeminiCatalogueSnapshot, ReadonlySet<string>>()
-
 export function geminiCredentialRefusedReason(account: Pick<GeminiAccountRef, 'kind' | 'keySource'>, status: number | undefined, said?: string): string {
   const http = status === undefined ? '' : ` (HTTP ${status}${said ? `: ${said}` : ''})`
   if (account.kind === 'plan') return `the Google sign-in was refused by Google's Code Assist endpoint${http} · /logins signs in with Google again`
