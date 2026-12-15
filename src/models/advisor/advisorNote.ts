@@ -2,17 +2,15 @@ import type { Message, UserMessage } from '../../engine/message-shapes/message.j
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { isAdvisorOrigin, type AdvisorOrigin } from '../../engine/message-shapes/noticeRows.js'
 import { isCommandEcho } from '../../engine/message-shapes/operatorTurns.js'
-import { callAdvisorOnceMore, liveAdvisorCall, type AdvisorCall } from './advisorCall.js'
+import { callAdvisorOnceMore } from './advisorCall.js'
 import type { AdvisorQuiet } from './advisorQuiet.js'
 import { ADVISOR_INCOMPLETE_EVIDENCE_RULE, advisorTranscriptTail, clipAdvisorText, serializeAdvisorInput } from './advisorProjection.js'
 import {
   advisorClockStart,
-  advisorDefaultClock,
   appendAdvisorRow,
   maybeFoldAdvisorContext,
   type AdvisorContext,
   type AdvisorRow,
-  type AdvisorSummarizer,
 } from './advisorContext.js'
 import {
   ADVISOR_MINUTES_FLOOR,
@@ -174,29 +172,9 @@ export interface AdvisorNote {
 
 export interface AdvisorRoad {
   seat?: AdvisorSeat
-  chat?: boolean
-  call?: AdvisorCall
-  summarize?: AdvisorSummarizer
   settings?: AdvisorSettings
-  model?: string
-  window?: number
-  dir?: string
-  persist?: boolean
   signal?: AbortSignal
   onQuiet?: (quiet: AdvisorQuiet) => void
-  now?: () => number
-}
-
-export function advisorClock(road: Pick<AdvisorRoad, 'now'>): () => number {
-  return road.now ?? advisorDefaultClock()
-}
-
-export function advisorContextOptions(road: Pick<AdvisorRoad, 'dir' | 'persist' | 'now'>): { dir?: string; persist?: boolean; now: () => number } {
-  return {
-    ...(road.dir !== undefined ? { dir: road.dir } : {}),
-    ...(road.persist !== undefined ? { persist: road.persist } : {}),
-    now: advisorClock(road),
-  }
 }
 
 export async function composeAdvisorNote(
@@ -205,43 +183,35 @@ export async function composeAdvisorNote(
   road: AdvisorRoad = {},
 ): Promise<AdvisorNote | null> {
   const settings = road.settings ?? readAdvisorSettings()
-  if (advisorSeatRefusal(road.seat ?? 'main', settings, road.chat) !== undefined) return null
-  const now = advisorClock(road)
-  let model = road.model
-  if (model === undefined) {
-    const resolved = resolveAdvisorModel()
-    if (resolved.origin === 'unset') {
-      logForDebugging(`advisor: no advisor model pinned — ${resolved.hint}; no note for ${context.agentId}`)
-      return null
-    }
-    model = resolved.model
+  if (advisorSeatRefusal(road.seat ?? 'main', settings) !== undefined) return null
+  const resolved = resolveAdvisorModel()
+  if (resolved.origin === 'unset') {
+    logForDebugging(`advisor: no advisor model pinned — ${resolved.hint}; no note for ${context.agentId}`)
+    return null
   }
+  const model = resolved.model
   const digest = renderAgentDigest(messages, context.cursor)
   if (digest.count === 0) {
     logForDebugging(`advisor: nothing new for ${context.agentId} since the last note`)
     return null
   }
-  context.lookedAt = now()
-  const reply = await callAdvisorOnceMore(road.call ?? liveAdvisorCall, {
+  context.lookedAt = Date.now()
+  const reply = await callAdvisorOnceMore({
     model,
     system: ADVISOR_SYSTEM_PROMPT,
     prompt: composeNotePrompt(renderAdvisorMemory(context.rows), digest.text),
-    ...(road.model === undefined ? { effort: advisorDispatchEffort(model) } : {}),
+    effort: advisorDispatchEffort(model),
     ...(road.signal !== undefined ? { signal: road.signal } : {}),
   })
   if (!reply.ok) {
-    road.onQuiet?.({ origin: { kind: 'advisor', model, minutes: settings.minutes, at: new Date(now()).toISOString() }, reason: reply.reason, empty: reply.empty === true })
+    road.onQuiet?.({ origin: { kind: 'advisor', model, minutes: settings.minutes, at: new Date(Date.now()).toISOString() }, reason: reply.reason, empty: reply.empty === true })
     return null
   }
-  const at = new Date(now()).toISOString()
+  const at = new Date(Date.now()).toISOString()
   await appendAdvisorRow(context, { kind: 'digest', at, text: digest.text, cursor: digest.cursor })
   const text = clampNoteLines(reply.text)
   await appendAdvisorRow(context, { kind: 'note', at, text, model })
-  await maybeFoldAdvisorContext(context, {
-    model,
-    ...(road.window !== undefined ? { window: road.window } : {}),
-    ...(road.summarize !== undefined ? { summarize: road.summarize } : {}),
-  })
+  await maybeFoldAdvisorContext(context, model)
   if (text.trim().toLowerCase() === ADVISOR_CARRY_ON) return null
   return { text, origin: { kind: 'advisor', model, minutes: settings.minutes, at } }
 }

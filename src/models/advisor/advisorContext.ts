@@ -21,7 +21,7 @@ export interface AdvisorContext {
   agentId: string
   cursor: string | undefined
   rows: AdvisorRow[]
-  path: string | null
+  path: string
   openedAt: number
   lookedAt?: number
 }
@@ -37,19 +37,13 @@ const FOLD_TRANSCRIPT_MAX_CHARS = 60_000
 
 const contexts = new Map<string, AdvisorContext>()
 
-let defaultClock: () => number = Date.now
-
-export function advisorDefaultClock(): () => number {
-  return defaultClock
-}
-
 function advisorContextDir(): string {
   const projectDir = getSessionProjectDir() ?? getProjectDir(getOriginalCwd())
   return join(projectDir, getSessionId(), ADVISOR_CONTEXT_DIR)
 }
 
-function advisorContextPath(agentId: string, dir: string = advisorContextDir()): string {
-  return join(dir, `${agentId}.jsonl`)
+function advisorContextPath(agentId: string): string {
+  return join(advisorContextDir(), `${agentId}.jsonl`)
 }
 
 function isRow(value: unknown): value is AdvisorRow {
@@ -102,23 +96,17 @@ function lastCursor(rows: readonly AdvisorRow[]): string | undefined {
   return undefined
 }
 
-export async function loadAdvisorContext(
-  agentId: string,
-  opts: { dir?: string; persist?: boolean; now?: () => number } = {},
-): Promise<AdvisorContext> {
+export async function loadAdvisorContext(agentId: string): Promise<AdvisorContext> {
   const known = contexts.get(agentId)
   if (known !== undefined) return known
-  const persist = opts.persist ?? true
-  const path = persist ? advisorContextPath(agentId, opts.dir) : null
-  let rows: AdvisorRow[] = []
-  if (path !== null) {
-    try {
-      rows = parseAdvisorContextLines(agentId, await readFile(path, 'utf8'))
-    } catch {
-      rows = []
-    }
+  const path = advisorContextPath(agentId)
+  let rows: AdvisorRow[]
+  try {
+    rows = parseAdvisorContextLines(agentId, await readFile(path, 'utf8'))
+  } catch {
+    rows = []
   }
-  const context: AdvisorContext = { agentId, cursor: lastCursor(rows), rows, path, openedAt: (opts.now ?? defaultClock)() }
+  const context: AdvisorContext = { agentId, cursor: lastCursor(rows), rows, path, openedAt: Date.now() }
   contexts.set(agentId, context)
   return context
 }
@@ -138,7 +126,6 @@ export function advisorClockStart(context: Pick<AdvisorContext, 'rows' | 'opened
 }
 
 async function appendFoldMarker(context: AdvisorContext, marker: AdvisorRow): Promise<void> {
-  if (context.path === null) return
   try {
     await appendFile(context.path, rowLine(marker), 'utf8')
   } catch (error) {
@@ -150,7 +137,6 @@ export async function appendAdvisorRow(context: AdvisorContext, row: AdvisorRow)
   const fresh = context.rows.length === 0
   context.rows.push(row)
   if (row.cursor !== undefined) context.cursor = row.cursor
-  if (context.path === null) return
   try {
     await mkdir(dirname(context.path), { recursive: true })
     await appendFile(context.path, (fresh ? headLine(context.agentId) : '') + rowLine(row), 'utf8')
@@ -219,8 +205,6 @@ function advisorFoldSummaryPrompt(): string {
   ].join('\n')
 }
 
-export type AdvisorSummarizer = (args: { systemPrompt: string; transcript: string; modelId: string }) => Promise<string>
-
 export interface AdvisorFoldResult {
   compacted: number
   refused?: string
@@ -228,18 +212,17 @@ export interface AdvisorFoldResult {
 
 async function foldAdvisorContext(
   context: AdvisorContext,
-  opts: { model: string; keep?: number; summarize?: AdvisorSummarizer },
+  model: string,
 ): Promise<AdvisorFoldResult> {
-  const keep = opts.keep ?? ADVISOR_FOLD_KEEP
+  const keep = ADVISOR_FOLD_KEEP
   if (context.rows.length <= keep) return { compacted: 0 }
   const fold = context.rows.slice(0, context.rows.length - keep)
   const tail = context.rows.slice(context.rows.length - keep)
-  const summarize =
-    opts.summarize ?? (await import('./advisorSummarizer.js')).liveAdvisorSummarizer
+  const { liveAdvisorSummarizer } = await import('./advisorSummarizer.js')
   let summary: string
   try {
     summary = clipAdvisorText(
-      (await summarize({ systemPrompt: advisorFoldSummaryPrompt(), transcript: renderAdvisorFoldTranscript(fold), modelId: opts.model })).trim(),
+      (await liveAdvisorSummarizer({ systemPrompt: advisorFoldSummaryPrompt(), transcript: renderAdvisorFoldTranscript(fold), modelId: model })).trim(),
       ADVISOR_SUMMARY_MAX_CHARS,
     )
     if (summary.length === 0) return { compacted: 0, refused: 'the summarizer returned no text — nothing was folded' }
@@ -260,12 +243,12 @@ async function foldAdvisorContext(
 
 export async function maybeFoldAdvisorContext(
   context: AdvisorContext,
-  opts: { model: string; window?: number; keep?: number; summarize?: AdvisorSummarizer },
+  model: string,
 ): Promise<AdvisorFoldResult & { tokens: number; window: number }> {
-  const window = opts.window ?? (await advisorWindowOf(opts.model))
+  const window = await advisorWindowOf(model)
   const tokens = advisorGaugeTokens(context)
   if (!advisorShouldFold(tokens, window)) return { compacted: 0, tokens, window }
-  const result = await foldAdvisorContext(context, opts)
+  const result = await foldAdvisorContext(context, model)
   if (result.refused !== undefined) logForDebugging(`advisor: ${context.agentId} memory fold refused — ${result.refused}`)
   return { ...result, tokens, window }
 }

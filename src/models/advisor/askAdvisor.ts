@@ -1,11 +1,9 @@
 import type { Message } from '../../engine/message-shapes/message.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
-import { callAdvisorOnceMore, liveAdvisorCall } from './advisorCall.js'
+import { callAdvisorOnceMore } from './advisorCall.js'
 import { appendAdvisorRow, loadAdvisorContext, maybeFoldAdvisorContext } from './advisorContext.js'
 import {
   ADVISOR_SYSTEM_PROMPT,
-  advisorClock,
-  advisorContextOptions,
   clampNoteLines,
   renderAdvisorMemory,
   renderAgentDigest,
@@ -44,40 +42,33 @@ export async function askAdvisor(
   road: AdvisorRoad = {},
 ): Promise<AskAdvisorResult> {
   const settings = road.settings ?? readAdvisorSettings()
-  const refusal = advisorSeatRefusal(road.seat ?? 'main', settings, road.chat)
+  const refusal = advisorSeatRefusal(road.seat ?? 'main', settings)
   if (refusal !== undefined) return { ok: false, reason: refusal }
   const trimmed = question.trim()
   if (trimmed === '') return { ok: false, reason: 'the question is empty' }
-  let model = road.model
-  if (model === undefined) {
-    const resolved = resolveAdvisorModel()
-    if (resolved.origin === 'unset') {
-      logForDebugging(`advisor: no advisor model pinned — ${resolved.hint}; the ask from ${agentId} is unanswered`)
-      return { ok: false, reason: `no advisor model is pinned — ${resolved.hint}` }
-    }
-    model = resolved.model
+  const resolved = resolveAdvisorModel()
+  if (resolved.origin === 'unset') {
+    logForDebugging(`advisor: no advisor model pinned — ${resolved.hint}; the ask from ${agentId} is unanswered`)
+    return { ok: false, reason: `no advisor model is pinned — ${resolved.hint}` }
   }
-  const context = await loadAdvisorContext(agentId, advisorContextOptions(road))
+  const model = resolved.model
+  const context = await loadAdvisorContext(agentId)
   const digest = renderAgentDigest(messages, context.cursor)
-  const reply = await callAdvisorOnceMore(road.call ?? liveAdvisorCall, {
+  const reply = await callAdvisorOnceMore({
     model,
     system: ADVISOR_SYSTEM_PROMPT,
     prompt: composeAskPrompt(renderAdvisorMemory(context.rows), digest.text, trimmed),
-    ...(road.model === undefined ? { effort: advisorDispatchEffort(model) } : {}),
+    effort: advisorDispatchEffort(model),
     ...(road.signal !== undefined ? { signal: road.signal } : {}),
   })
   if (!reply.ok) return { ok: false, reason: reply.reason }
-  const at = new Date(advisorClock(road)()).toISOString()
+  const at = new Date().toISOString()
   if (digest.count > 0) {
     await appendAdvisorRow(context, { kind: 'digest', at, text: digest.text, cursor: digest.cursor })
   }
   await appendAdvisorRow(context, { kind: 'question', at, text: trimmed })
   const text = clampNoteLines(reply.text)
   await appendAdvisorRow(context, { kind: 'reply', at, text, model })
-  await maybeFoldAdvisorContext(context, {
-    model,
-    ...(road.window !== undefined ? { window: road.window } : {}),
-    ...(road.summarize !== undefined ? { summarize: road.summarize } : {}),
-  })
+  await maybeFoldAdvisorContext(context, model)
   return { ok: true, reply: text, model }
 }

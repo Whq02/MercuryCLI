@@ -1,7 +1,7 @@
 import type { Message } from '../../engine/message-shapes/message.js'
 import type { QueuedCommand } from '../../screen/composer/input-core/textInput.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
-import { advisorClock, advisorContextOptions, advisorNoteDue, composeAdvisorNote, type AdvisorNote, type AdvisorRoad } from './advisorNote.js'
+import { advisorNoteDue, composeAdvisorNote, type AdvisorNote, type AdvisorRoad } from './advisorNote.js'
 import { loadAdvisorContext } from './advisorContext.js'
 import { advisorSeatRefusal, readAdvisorSettings } from './advisorSettings.js'
 
@@ -22,10 +22,10 @@ async function advisorRound(
   deliver: (note: AdvisorNote) => void,
   road: AdvisorRoad = {},
 ): Promise<AdvisorRoundVerdict> {
-  const settings = road.settings ?? readAdvisorSettings()
-  if (advisorSeatRefusal(road.seat ?? 'main', settings, road.chat) !== undefined) return 'off'
-  const context = await loadAdvisorContext(agentId, advisorContextOptions(road))
-  if (!advisorNoteDue(context, settings.minutes, advisorClock(road)())) return 'waiting'
+  const settings = readAdvisorSettings()
+  if (advisorSeatRefusal(road.seat ?? 'main', settings) !== undefined) return 'off'
+  const context = await loadAdvisorContext(agentId)
+  if (!advisorNoteDue(context, settings.minutes, Date.now())) return 'waiting'
   if (inFlight.has(agentId)) {
     logForDebugging(`advisor: a note for ${agentId} is still being written — this boundary's note is skipped`)
     return 'busy'

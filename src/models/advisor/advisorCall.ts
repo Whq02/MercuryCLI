@@ -12,8 +12,6 @@ export interface AdvisorCallArgs {
 
 export type AdvisorReply = { ok: true; text: string } | { ok: false; reason: string; empty?: true }
 
-export type AdvisorCall = (args: AdvisorCallArgs) => Promise<AdvisorReply>
-
 const ADVISOR_EMPTY_REASON = 'the advisor answered with no text'
 export const ADVISOR_EMPTY_TWICE_REASON = 'the advisor answered with no text twice'
 
@@ -21,11 +19,11 @@ function advisorReplyIsEmpty(reply: AdvisorReply): boolean {
   return reply.ok ? reply.text.trim() === '' : reply.empty === true
 }
 
-export async function callAdvisorOnceMore(call: AdvisorCall, args: AdvisorCallArgs): Promise<AdvisorReply> {
-  const first = await call(args)
+export async function callAdvisorOnceMore(args: AdvisorCallArgs): Promise<AdvisorReply> {
+  const first = await liveAdvisorCall(args)
   if (!advisorReplyIsEmpty(first) || args.signal?.aborted === true) return first
   logForDebugging(`advisor: ${args.model} answered with no text — asking once more`)
-  const second = await call(args)
+  const second = await liveAdvisorCall(args)
   if (!advisorReplyIsEmpty(second)) return second
   logForDebugging(`advisor: ${args.model} answered with no text twice`)
   return { ok: false, reason: ADVISOR_EMPTY_TWICE_REASON, empty: true }
@@ -39,7 +37,7 @@ function textOf(content: unknown): string {
     .join('')
 }
 
-export const liveAdvisorCall: AdvisorCall = async args => {
+async function liveAdvisorCall(args: AdvisorCallArgs): Promise<AdvisorReply> {
   const [{ routedCallModelSettled }, { asSystemPrompt }, { createUserMessage }, { getEmptyToolPermissionContext }] =
     await Promise.all([
       import('../roads/callModelRouter.js'),

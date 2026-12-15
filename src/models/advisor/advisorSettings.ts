@@ -60,11 +60,10 @@ export function advisorEnabled(): boolean {
 export function advisorSeatRefusal(
   seat: AdvisorSeat,
   settings: AdvisorSettings = readAdvisorSettings(),
-  chat: boolean = advisorChatSwitch(),
 ): string | undefined {
   if (seat === 'crewmate') return ADVISOR_CREWMATE_REFUSAL
   if (!settings.enabled) return ADVISOR_SETTINGS_OFF_REFUSAL
-  if (!chat) return ADVISOR_CHAT_OFF_REFUSAL
+  if (!advisorChatSwitch()) return ADVISOR_CHAT_OFF_REFUSAL
   return undefined
 }
 
