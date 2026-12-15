@@ -30,4 +30,4 @@ Sign-in and account choice belong to `/logins` and `/accounts`. Start from the s
 - Use one recovery budget per reply, starting at its first failure (`src/engine/requests/recoveryBudget.ts`). `src/models/roads/streamFaultPolicy.ts` owns each road's policy: a transient cut before headers retries on every road. After HTTP 200, Melious and Devin never resend a cut stream. On other roads a cut before visible text climbs the retry ladder (1 s to 5 min); keep and continue a reply cut after visible text (`src/engine/loop/turn/noToolReply.ts`, limits in `src/engine/loop/turn/judgements.ts`): stop after 8 continuations, 2 consecutive attempts without progress or an exhausted budget.
 - Keep `allowH2: false` in `src/platform/network/proxy.ts` and `src/platform/network/mtls.ts`.
 
-Reproduce on the base, then verify with the built CLI in a scratch home; a live model call needs the operator's explicit authorisation. Report observed outcomes and unverified limits.
+A live model call needs the operator's explicit authorisation.

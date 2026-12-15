@@ -1,6 +1,6 @@
 ---
 name: mcp-smithy
-description: Use when building an MCP server for a Mercury session and proving its tool contract. Not for configuring an existing server.
+description: Use when building an MCP server for a Mercury session and defining its tool contract. Not for configuring an existing server.
 argument-hint: "<purpose> [stdio|http] [python]"
 ---
 # MCP smithy
@@ -18,11 +18,11 @@ argument-hint: "<purpose> [stdio|http] [python]"
 - Streamable HTTP: enforce auth and `Origin` validation; validate `Host` as hardening.
 - Tool annotations never grant permissions; never return credentials in tool output.
 
-## Contract proof
+## Tool responses
 
-Test with the SDK client (`tools/list` + real calls), covering malformed input, handler failure, cancellation, and partial results as relevant. Validate `structuredContent` against `outputSchema`, separate `isError` from protocol or transport faults, and reserve raw framing probes for transport debugging.
+Match `structuredContent` to `outputSchema`, separate `isError` from protocol or transport faults.
 
-If tools appear after a call, advertise `tools.listChanged`, send `notifications/tools/list_changed` when the list changes, and check that the client can list and call the new tool without reconnecting.
+If tools appear after a call, advertise `tools.listChanged`, send `notifications/tools/list_changed` when the list changes.
 
 ## Session registration (only when asked)
 
