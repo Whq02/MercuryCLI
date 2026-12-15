@@ -150,8 +150,6 @@ class ChangeSetDriftBeforeRename extends Error {
   }
 }
 
-let beforeRenameHookForProofs: ((path: string) => Promise<void> | void) | null = null
-
 class ChangeSetCompensationIncomplete extends Error {
   constructor(
     readonly diverged: string[],
@@ -448,7 +446,6 @@ export async function runTextChangeSetCommit(req: CommitRequest): Promise<Commit
           target: t.canonicalPath,
           run: async () => {
             const kind = t.kind ?? 'write'
-            if (beforeRenameHookForProofs !== null) await beforeRenameHookForProofs(t.canonicalPath)
             if (kind === 'create') {
               const staged = payloadTargets[i]!
               try {
