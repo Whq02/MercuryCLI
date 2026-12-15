@@ -13,7 +13,7 @@ import type { EngineServeRequest, EngineServeRole, EngineServed, HelperModelSize
 import { LOCAL_MODEL_PREFIX, dedicatedHelperModelId, localModelIdOf, localRecordFor, localServerName } from './localCatalogue.js'
 import { cachedLocalModels, getCachedLocalDiscovery, localModelName, refreshLocalDiscovery, type LocalModelRecord } from './localDiscovery.js'
 import { ENGINE_WORDS, LLAMACPP_RELEASE } from '../../local-engine/server/identity.js'
-import { ENGINE_BACKEND_WORDS, ENGINE_CHECKPOINTS, QWEN_2B_GGUF, type EngineCheckpoint } from '../../local-engine/server/models.js'
+import { ENGINE_BACKEND_WORDS, ENGINE_CHECKPOINTS, engineCheckpointOf, QWEN_2B_GGUF, type EngineCheckpoint } from '../../local-engine/server/models.js'
 import { passedOver, passedOverAs } from '../../../platform/errors/passedOver.js'
 import { isOneOf } from '../../../platform/primitives/isOneOf.js'
 import { isENOENT } from '../../../platform/errors/errors.js'
@@ -32,7 +32,7 @@ const HELPER_4B_WINDOW = 32768
 const HELPER_2B_PROMPT_CACHE_GIB = 1
 const HELPER_4B_PATTERN = /qwen3[._-]?5[-_]4b/i
 const HELPER_SERVICE_NAME = 'mercury-helper'
-const HELPER_4B_CHECKPOINT: EngineCheckpoint = ENGINE_CHECKPOINTS.find(point => point.shortName === 'qwen3.5-4b') ?? QWEN_2B_GGUF
+const HELPER_4B_CHECKPOINT = engineCheckpointOf('qwen3.5-4b')!
 
 export const HELPER_JOB_WORDS = {
   titles: 'titles and summaries',
