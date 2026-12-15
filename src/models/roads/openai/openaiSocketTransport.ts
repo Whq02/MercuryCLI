@@ -57,18 +57,18 @@ type HeldSocket = {
   idleTimer: ReturnType<typeof setTimeout> | null
 }
 
-type RoadLedger = { faults: number; restUntilMs: number; opened: number; fellBack: number; chained: number; replayedWhole: number }
+type SocketFailures = { faults: number; restUntilMs: number }
 
 const held = new Map<string, HeldSocket>()
-const ledgers = new Map<string, RoadLedger>()
+const failuresByRoad = new Map<string, SocketFailures>()
 
-function ledgerOf(key: string): RoadLedger {
-  let ledger = ledgers.get(key)
-  if (ledger === undefined) {
-    ledger = { faults: 0, restUntilMs: 0, opened: 0, fellBack: 0, chained: 0, replayedWhole: 0 }
-    ledgers.set(key, ledger)
+function failuresFor(key: string): SocketFailures {
+  let failures = failuresByRoad.get(key)
+  if (failures === undefined) {
+    failures = { faults: 0, restUntilMs: 0 }
+    failuresByRoad.set(key, failures)
   }
-  return ledger
+  return failures
 }
 
 function socketRoadKey(baseUrl: string, headers: Record<string, string>, owner: string): string {
@@ -222,8 +222,8 @@ function socketCreateFrame(request: OpenaiResponsesRequest, previousResponseId: 
 export async function* streamOpenaiResponsesOverSocket(options: OpenaiSocketOptions): AsyncGenerator<OpenaiStreamEvent, SocketRoadOutcome> {
   noteRequestHeaders(new Headers(options.headers))
   const key = socketRoadKey(options.baseUrl, options.headers, options.owner)
-  const ledger = ledgerOf(key)
-  if (ledger.restUntilMs > Date.now()) return { kind: 'fell-back', why: `the socket road rests after ${SOCKET_FAULTS_BEFORE_REST} faults in a row` }
+  const failures = failuresFor(key)
+  if (failures.restUntilMs > Date.now()) return { kind: 'fell-back', why: `the socket road rests after ${SOCKET_FAULTS_BEFORE_REST} faults in a row` }
   const url = responsesSocketUrl(options.baseUrl)
 
   let entry = held.get(key)
@@ -234,11 +234,9 @@ export async function* streamOpenaiResponsesOverSocket(options: OpenaiSocketOpti
   if (entry === undefined) {
     try {
       entry = await connectHeld(key, url, options.headers)
-      ledger.opened += 1
     } catch (error) {
-      ledger.faults += 1
-      if (ledger.faults >= SOCKET_FAULTS_BEFORE_REST) ledger.restUntilMs = Date.now() + SOCKET_REST_MS
-      ledger.fellBack += 1
+      failures.faults += 1
+      if (failures.faults >= SOCKET_FAULTS_BEFORE_REST) failures.restUntilMs = Date.now() + SOCKET_REST_MS
       return { kind: 'fell-back', why: `connect: ${error instanceof Error ? error.message : String(error)}` }
     }
   }
@@ -296,7 +294,6 @@ export async function* streamOpenaiResponsesOverSocket(options: OpenaiSocketOpti
         const cancelled = options.signal?.aborted === true
         dropHeld(socket)
         if (!outputStarted && !cancelled && !(error instanceof StreamIdleTimeoutError)) {
-          ledger.fellBack += 1
           return { kind: 'fell-back', why: 'the socket faulted before the response began' }
         }
         yield fault({
@@ -330,9 +327,8 @@ export async function* streamOpenaiResponsesOverSocket(options: OpenaiSocketOpti
           return { kind: 'served' }
         }
         if (!outputStarted) {
-          ledger.faults += 1
-          if (ledger.faults >= SOCKET_FAULTS_BEFORE_REST) ledger.restUntilMs = Date.now() + SOCKET_REST_MS
-          ledger.fellBack += 1
+          failures.faults += 1
+          if (failures.faults >= SOCKET_FAULTS_BEFORE_REST) failures.restUntilMs = Date.now() + SOCKET_REST_MS
           const why = frame.kind === 'close' ? `the socket closed before the response began (${frame.code ?? 'no code'}${frame.code === SOCKET_MESSAGE_TOO_LARGE_CLOSE ? ', message too large' : ''})` : `socket error before the response began: ${frame.message}`
           return { kind: 'fell-back', why }
         }
@@ -365,21 +361,18 @@ export async function* streamOpenaiResponsesOverSocket(options: OpenaiSocketOpti
           chainedFromCache = false
           socket.heldInput = null
           socket.lastResponseId = undefined
-          ledger.replayedWhole += 1
           logForDebugging('[openai-socket] the held response left the connection cache; the whole input is sent again on the same socket')
           send(undefined, options.request.input)
           continue
         }
         dropHeld(socket)
-        ledger.faults += 1
-        if (ledger.faults >= SOCKET_FAULTS_BEFORE_REST) ledger.restUntilMs = Date.now() + SOCKET_REST_MS
-        ledger.fellBack += 1
+        failures.faults += 1
+        if (failures.faults >= SOCKET_FAULTS_BEFORE_REST) failures.restUntilMs = Date.now() + SOCKET_REST_MS
         return { kind: 'fell-back', why: `the socket answered an error before the response began (${String(inner.code ?? record.status ?? 'no code')})` }
       }
       if (!outputStarted && record.type !== 'error') {
         outputStarted = true
-        ledger.faults = 0
-        if (chainedFromCache) ledger.chained += 1
+        failures.faults = 0
       }
       for (const event of fold.fold(parsed)) {
         yield event
