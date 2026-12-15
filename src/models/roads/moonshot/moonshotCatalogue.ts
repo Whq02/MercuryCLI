@@ -59,10 +59,9 @@ export function decodeMoonshotModel(raw: unknown): MoonshotLiveModel | undefined
 export async function fetchMoonshotLiveModels(opts: {
   baseUrl: string
   key: string
-  fetchImpl?: typeof fetch
 }): Promise<{ models: MoonshotLiveModel[]; fetchedAtMs: number }> {
-  const fetchImpl = opts.fetchImpl ?? getApiFetch()
-  const proxyOptions = opts.fetchImpl ? {} : getProxyFetchOptions()
+  const fetchImpl = getApiFetch()
+  const proxyOptions = getProxyFetchOptions()
   let response: Response
   try {
     response = await fetchWithProviderDeadline(fetchImpl, 'moonshot', CATALOGUE_FETCH_TIMEOUT_MS, `${opts.baseUrl.replace(/\/+$/, '')}/models`, {
@@ -120,17 +119,18 @@ const NO_IDS: ReadonlySet<string> = new Set()
 const liveIdSets = new WeakMap<MoonshotCatalogueSnapshot, ReadonlySet<string>>()
 let identityMemo: { epoch: number; spellings: string; identity: string } | null = null
 
-function memoisedIdentity(env: NodeJS.ProcessEnv): string {
+function memoisedIdentity(): string {
+  const env = hostEnv()
   const epoch = signInLedgerEpoch()
   const spellings = `${env.MOONSHOT_API_KEY ?? ''}\u0000${flagEnv('MERCURY_MOONSHOT_API_BASE', env) ?? ''}\u0000${flagEnv('MERCURY_MOONSHOT_CODING_BASE', env) ?? ''}`
-  if (env === hostEnv() && identityMemo !== null && identityMemo.epoch === epoch && identityMemo.spellings === spellings) return identityMemo.identity
+  if (identityMemo !== null && identityMemo.epoch === epoch && identityMemo.spellings === spellings) return identityMemo.identity
   const identity = catalogueIdentity(env)
-  if (env === hostEnv()) identityMemo = { epoch, spellings, identity }
+  identityMemo = { epoch, spellings, identity }
   return identity
 }
 
-export function cachedLiveIds(env: NodeJS.ProcessEnv = hostEnv()): ReadonlySet<string> {
-  const identity = memoisedIdentity(env)
+export function cachedLiveIds(): ReadonlySet<string> {
+  const identity = memoisedIdentity()
   if (identity === 'none') return NO_IDS
   const snapshot = catalogueCache.get(identity)
   if (snapshot === undefined || snapshot.fetchedAtMs === 0) return NO_IDS
@@ -141,8 +141,8 @@ export function cachedLiveIds(env: NodeJS.ProcessEnv = hostEnv()): ReadonlySet<s
   return ids
 }
 
-function moonshotListedModel(model: string, env: NodeJS.ProcessEnv): MoonshotLiveModel | undefined {
-  const identity = memoisedIdentity(env)
+function moonshotListedModel(model: string): MoonshotLiveModel | undefined {
+  const identity = memoisedIdentity()
   if (identity === 'none') return undefined
   const snapshot = catalogueCache.get(identity)
   if (snapshot === undefined || snapshot.fetchedAtMs === 0) return undefined
@@ -156,8 +156,8 @@ function moonshotListedModel(model: string, env: NodeJS.ProcessEnv): MoonshotLiv
   return undefined
 }
 
-export function moonshotLiveDynamicToolSupport(model: string, env: NodeJS.ProcessEnv = hostEnv()): boolean | undefined {
-  return moonshotListedModel(model, env)?.supportsDynamicTools
+export function moonshotLiveDynamicToolSupport(model: string): boolean | undefined {
+  return moonshotListedModel(model)?.supportsDynamicTools
 }
 
 function listedWindow(model: MoonshotLiveModel): number | undefined {
@@ -166,39 +166,33 @@ function listedWindow(model: MoonshotLiveModel): number | undefined {
 }
 
 export function moonshotLiveContextWindow(model: string): number | undefined {
-  const row = moonshotListedModel(model, hostEnv())
+  const row = moonshotListedModel(model)
   return row && listedWindow(row)
 }
 
 bindKimiDynamicToolSupport(model => moonshotLiveDynamicToolSupport(model))
 
-export function refreshMoonshotCatalogue(opts?: {
-  force?: boolean
-  fetchImpl?: typeof fetch
-  env?: NodeJS.ProcessEnv
-  now?: () => number
-}): Promise<MoonshotCatalogueSnapshot | null> {
-  const env = opts?.env ?? hostEnv()
-  const now = opts?.now ?? Date.now
+export function refreshMoonshotCatalogue(opts?: { force?: boolean }): Promise<MoonshotCatalogueSnapshot | null> {
+  const env = hostEnv()
   const account = resolveMoonshotAccount(env)
   const identity = catalogueIdentity(env)
   const cached = account ? catalogueCache.get(identity) ?? null : null
   if (!account || !catalogueTrafficVerdict('moonshot', env).allowed) return Promise.resolve(cached)
   const anchor = cached?.lastAttemptAtMs ?? cached?.fetchedAtMs ?? 0
-  if (!opts?.force && cached && now() - anchor < MOONSHOT_CATALOGUE_TTL_MS) return Promise.resolve(cached)
+  if (!opts?.force && cached && Date.now() - anchor < MOONSHOT_CATALOGUE_TTL_MS) return Promise.resolve(cached)
   const existing = catalogueInFlight.get(identity)
   if (existing) return existing
   const work = (async (): Promise<MoonshotCatalogueSnapshot | null> => {
     let destination = identity
     let source: MoonshotDispatchSource = account.kind === 'kimi-oauth' ? 'kimi-oauth' : account.keySource
     try {
-      const credential = await resolveMoonshotDispatchCredential({ env, ...(opts?.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}) })
+      const credential = await resolveMoonshotDispatchCredential()
       if (!credential) throw new Error('Moonshot account could not produce a model-list credential')
       const baseUrl = credential.requestUrl.replace(/\/chat\/completions$/, '')
       source = credential.source
       destination = source === 'kimi-oauth' ? catalogueIdentity(env) : `${source}:${credentialFingerprint(credential.apiKey)}:${baseUrl}`
-      const result = await fetchMoonshotLiveModels({ baseUrl, key: credential.apiKey, ...(opts?.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}) })
-      const snapshot: MoonshotCatalogueSnapshot = { source, models: result.models, fetchedAtMs: now() }
+      const result = await fetchMoonshotLiveModels({ baseUrl, key: credential.apiKey })
+      const snapshot: MoonshotCatalogueSnapshot = { source, models: result.models, fetchedAtMs: Date.now() }
       catalogueCache.set(destination, snapshot)
       return snapshot
     } catch (error) {
@@ -207,7 +201,7 @@ export function refreshMoonshotCatalogue(opts?: {
         source,
         models: previous?.models ?? [],
         fetchedAtMs: previous?.fetchedAtMs ?? 0,
-        lastAttemptAtMs: now(),
+        lastAttemptAtMs: Date.now(),
         lastError: error instanceof Error ? error.message : String(error),
       }
       catalogueCache.set(destination, snapshot)
@@ -221,12 +215,12 @@ export function refreshMoonshotCatalogue(opts?: {
   return work
 }
 
-export function kickMoonshotCatalogue(opts?: { env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch }): boolean {
-  const env = opts?.env ?? hostEnv()
+export function kickMoonshotCatalogue(): boolean {
+  const env = hostEnv()
   if (!catalogueTrafficVerdict('moonshot', env).allowed) return false
   const snapshot = getCachedMoonshotCatalogue(env)
   if (snapshot && snapshot.fetchedAtMs > 0) return false
-  void refreshMoonshotCatalogue(opts).catch(passedOverAs(null))
+  void refreshMoonshotCatalogue().catch(passedOverAs(null))
   return true
 }
 
@@ -276,7 +270,8 @@ function baseAliasLeads(rows: MoonshotCatalogueRow[]): MoonshotCatalogueRow[] {
   return ordered
 }
 
-export function moonshotCatalogueRows(env: NodeJS.ProcessEnv = hostEnv()): { rows: MoonshotCatalogueRow[]; source: MoonshotCatalogueSource } {
+export function moonshotCatalogueRows(): { rows: MoonshotCatalogueRow[]; source: MoonshotCatalogueSource } {
+  const env = hostEnv()
   if (resolveMoonshotAccount(env) === undefined) {
     return {
       rows: KIMI_DISPLAY_PINS.map(pin => ({ id: pin.id, displayName: pin.displayName, observedAt: pin.observedAt, ...(pin.contextWindow !== undefined ? { contextWindow: pin.contextWindow } : {}), listedLive: false })),
@@ -287,7 +282,7 @@ export function moonshotCatalogueRows(env: NodeJS.ProcessEnv = hostEnv()): { row
   if (!snapshot || snapshot.fetchedAtMs === 0) return { rows: [], source: unreadSource(snapshot, env) }
   const taken = new Set<string>()
   const rows: MoonshotCatalogueRow[] = []
-  const served = moonshotServedModels(env)
+  const served = moonshotServedModels()
   for (const model of snapshot.models.toSorted((a, b) => (b.created ?? 0) - (a.created ?? 0))) {
     const id = model.id.trim().toLowerCase()
     if (id === '' || taken.has(id)) continue
@@ -312,8 +307,8 @@ export function moonshotCatalogueRows(env: NodeJS.ProcessEnv = hostEnv()): { row
   return { rows: ranked, source: { kind: 'live', count: rows.length, fetchedAtMs: snapshot.fetchedAtMs } }
 }
 
-export function moonshotCatalogueSourceWords(env: NodeJS.ProcessEnv = hostEnv()): string | undefined {
-  const { source } = moonshotCatalogueRows(env)
+export function moonshotCatalogueSourceWords(): string | undefined {
+  const { source } = moonshotCatalogueRows()
   return source.kind === 'live' ? `${source.count} ${source.count === 1 ? 'model' : 'models'} live` : undefined
 }
 

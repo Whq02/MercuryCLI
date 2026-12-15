@@ -77,11 +77,11 @@ export function kimiCodingBase(region: KimiRegion, env: NodeJS.ProcessEnv = host
     '',
   )
 }
-function kimiCodingChatCompletionsUrl(region: KimiRegion, env: NodeJS.ProcessEnv = hostEnv()): string {
-  return `${kimiCodingBase(region, env)}/chat/completions`
+function kimiCodingChatCompletionsUrl(region: KimiRegion): string {
+  return `${kimiCodingBase(region)}/chat/completions`
 }
-export function kimiUsagesUrl(region: KimiRegion, env: NodeJS.ProcessEnv = hostEnv()): string {
-  return `${kimiCodingBase(region, env)}/usages`
+export function kimiUsagesUrl(region: KimiRegion): string {
+  return `${kimiCodingBase(region)}/usages`
 }
 
 
@@ -210,8 +210,8 @@ function accessTokenRefreshMarginMs(tokens: MoonshotStoredTokens): number {
   return Math.min(REFRESH_MARGIN_MS, Math.max(MIN_REFRESH_MARGIN_MS, Math.floor((expiresAt - issuedAt) / 3)))
 }
 
-function moonshotAccountIdentity(env: NodeJS.ProcessEnv = hostEnv()): string | undefined {
-  const envKey = env.MOONSHOT_API_KEY?.trim()
+function moonshotAccountIdentity(): string | undefined {
+  const envKey = hostEnv().MOONSHOT_API_KEY?.trim()
   if (envKey) return credentialFingerprint(envKey)
   const tokens = moonshotStoredTokens()
   if (tokens) return tokenIdentity(tokens)
@@ -236,15 +236,15 @@ function withServedModelsMoved(file: MoonshotAuthFile, from: string, to: string)
   return withServedModelTable(file, table)
 }
 
-export function moonshotServedModels(env: NodeJS.ProcessEnv = hostEnv()): MoonshotServedModelRecord[] {
-  const identity = moonshotAccountIdentity(env)
+export function moonshotServedModels(): MoonshotServedModelRecord[] {
+  const identity = moonshotAccountIdentity()
   if (identity === undefined) return []
   return servedModelTableOf(readAuthFile())[identity] ?? []
 }
 
-export function moonshotAliasesServing(served: string, env: NodeJS.ProcessEnv = hostEnv()): string[] {
+export function moonshotAliasesServing(served: string): string[] {
   const wanted = served.trim().toLowerCase()
-  return moonshotServedModels(env)
+  return moonshotServedModels()
     .filter(record => record.served === wanted)
     .map(record => record.requested)
 }
@@ -252,19 +252,19 @@ export function moonshotAliasesServing(served: string, env: NodeJS.ProcessEnv = 
 export function recordMoonshotServedModel(
   requested: string,
   served: string,
-  io?: { env?: NodeJS.ProcessEnv; now?: () => number; identity?: string },
+  opts?: { identity?: string },
 ): boolean {
   const asked = requested.trim().toLowerCase()
   const answered = served.trim().toLowerCase()
   if (asked === '' || answered === '') return false
-  const identity = io?.identity ?? moonshotAccountIdentity(io?.env ?? hostEnv())
+  const identity = opts?.identity ?? moonshotAccountIdentity()
   if (identity === undefined || identity === '' || identity === 'none') return false
   try {
     const current = servedModelTableOf(readAuthFile())[identity] ?? []
     const previous = current.find(record => record.requested === asked)
     if (asked === answered ? previous === undefined : previous?.served === answered) return false
     const rows = current.filter(record => record.requested !== asked)
-    if (asked !== answered) rows.push({ requested: asked, served: answered, observedAtMs: (io?.now ?? Date.now)() })
+    if (asked !== answered) rows.push({ requested: asked, served: answered, observedAtMs: Date.now() })
     while (rows.length > SERVED_MODELS_PER_ACCOUNT) rows.shift()
     publishAuthFile(file => {
       const table = servedModelTableOf(file)
@@ -356,28 +356,12 @@ export type MoonshotDevicePollResult =
   | { state: 'denied'; code: string; description?: string }
   | { state: 'unreachable'; message: string }
 
-export interface MoonshotOauthIo {
-  fetchImpl?: typeof fetch
-  env?: NodeJS.ProcessEnv
-  now?: () => number
-  region?: KimiRegion
-}
-
-function oauthFetch(io?: MoonshotOauthIo): typeof fetch {
-  return io?.fetchImpl ?? getApiFetch()
-}
-
-function ioRegion(io?: MoonshotOauthIo): KimiRegion {
-  return io?.region ?? moonshotLoginRegion()
-}
-
 async function postForm(
   url: string,
   form: Record<string, string>,
-  io?: MoonshotOauthIo,
 ): Promise<{ status: number; body: Record<string, unknown> }> {
-  const fetchImpl = oauthFetch(io)
-  const proxyOptions = io?.fetchImpl ? {} : getProxyFetchOptions()
+  const fetchImpl = getApiFetch()
+  const proxyOptions = getProxyFetchOptions()
   const response = await fetchWithProviderDeadline(fetchImpl, 'moonshot', LOGIN_EXCHANGE_TIMEOUT_MS, url, {
     method: 'POST',
     headers: {
@@ -398,13 +382,12 @@ async function postForm(
   return { status: response.status, body }
 }
 
-export async function startMoonshotDeviceAuth(io?: MoonshotOauthIo): Promise<MoonshotDeviceAuthStart> {
-  const env = io?.env ?? hostEnv()
-  const region = ioRegion(io)
+export async function startMoonshotDeviceAuth(opts?: { region?: KimiRegion }): Promise<MoonshotDeviceAuthStart> {
+  const env = hostEnv()
+  const region = opts?.region ?? moonshotLoginRegion()
   const { status, body } = await postForm(
     `${moonshotOauthBase(region, env)}${MOONSHOT_DEVICE_AUTH_PATH}`,
     { client_id: moonshotOauthClientId(env) },
-    io,
   )
   const deviceCode = typeof body.device_code === 'string' ? body.device_code : undefined
   const userCode = typeof body.user_code === 'string' ? body.user_code : undefined
@@ -418,7 +401,7 @@ export async function startMoonshotDeviceAuth(io?: MoonshotOauthIo): Promise<Moo
     if (value === undefined) continue
     if (typeof value !== 'string' || !URL.canParse(value) || !/^https?:$/.test(new URL(value).protocol)) throw new Error('Kimi returned an invalid verification URL; retry from /logins moonshot.')
   }
-  const now = io?.now?.() ?? Date.now()
+  const now = Date.now()
   const expiresIn = typeof body.expires_in === 'number' ? body.expires_in : 300
   return {
     deviceCode,
@@ -433,10 +416,10 @@ export async function startMoonshotDeviceAuth(io?: MoonshotOauthIo): Promise<Moo
   }
 }
 
-function tokensFromBody(body: Record<string, unknown>, io?: MoonshotOauthIo): MoonshotStoredTokens | undefined {
+function tokensFromBody(body: Record<string, unknown>): MoonshotStoredTokens | undefined {
   const accessToken = typeof body.access_token === 'string' ? body.access_token : undefined
   if (!accessToken) return undefined
-  const now = io?.now?.() ?? Date.now()
+  const now = Date.now()
   return {
     accessToken,
     ...(typeof body.refresh_token === 'string' && body.refresh_token.trim() ? { refreshToken: body.refresh_token } : {}),
@@ -447,23 +430,19 @@ function tokensFromBody(body: Record<string, unknown>, io?: MoonshotOauthIo): Mo
   }
 }
 
-export async function pollMoonshotDeviceToken(
-  start: Pick<MoonshotDeviceAuthStart, 'deviceCode' | 'region'>,
-  io?: MoonshotOauthIo,
-): Promise<MoonshotDevicePollResult> {
-  const env = io?.env ?? hostEnv()
+export async function pollMoonshotDeviceToken(start: Pick<MoonshotDeviceAuthStart, 'deviceCode' | 'region'>): Promise<MoonshotDevicePollResult> {
+  const env = hostEnv()
   let posted: { status: number; body: Record<string, unknown> }
   try {
     posted = await postForm(
       `${moonshotOauthBase(start.region, env)}${MOONSHOT_TOKEN_PATH}`,
       { client_id: moonshotOauthClientId(env), device_code: start.deviceCode, grant_type: DEVICE_GRANT },
-      io,
     )
   } catch (error) {
     return { state: 'unreachable', message: error instanceof Error ? error.message : String(error) }
   }
   const { status, body } = posted
-  const tokens = tokensFromBody(body, io)
+  const tokens = tokensFromBody(body)
   if (status === 200 && tokens) return { state: 'authorized', tokens }
   const error = typeof body.error === 'string' ? body.error : `http-${status}`
   if (error === 'authorization_pending') return { state: 'pending' }
@@ -484,9 +463,9 @@ function kimiAccessFresh(tokens: MoonshotStoredTokens, now: number): boolean {
   return expiresAt === undefined || expiresAt - now >= accessTokenRefreshMarginMs(tokens)
 }
 
-export async function refreshMoonshotTokens(io?: MoonshotOauthIo, force = true): Promise<MoonshotStoredTokens | undefined> {
-  const env = io?.env ?? hostEnv()
-  const region = ioRegion(io)
+export async function refreshMoonshotTokens(force = true): Promise<MoonshotStoredTokens | undefined> {
+  const env = hostEnv()
+  const region = moonshotLoginRegion()
   const answer = await refreshKimiSignIn({
     path: authFilePath(),
     exchangeDeadlineMs: LOGIN_EXCHANGE_TIMEOUT_MS,
@@ -497,7 +476,7 @@ export async function refreshMoonshotTokens(io?: MoonshotOauthIo, force = true):
     },
     write: pair =>
       writeAuthFile(file => (pair.refreshToken ? withServedModelsMoved(withTokens(file, pair, region), tokenIdentity(file.tokens ?? pair), tokenIdentity(pair)) : { ...file, tokens: pair })),
-    fresh: pair => kimiAccessFresh(pair, io?.now?.() ?? Date.now()),
+    fresh: pair => kimiAccessFresh(pair, Date.now()),
     exchange: async old => {
       const result = await postForm(
         `${moonshotOauthBase(region, env)}${MOONSHOT_TOKEN_PATH}`,
@@ -506,9 +485,8 @@ export async function refreshMoonshotTokens(io?: MoonshotOauthIo, force = true):
           refresh_token: old.refreshToken,
           grant_type: 'refresh_token',
         },
-        io,
       )
-      const tokens = tokensFromBody(result.body, io)
+      const tokens = tokensFromBody(result.body)
       if (result.status === 200 && tokens) return { state: 'refreshed', pair: { ...tokens, refreshToken: tokens.refreshToken ?? old.refreshToken } }
       const answered = new Error(`Kimi answered the sign-in refresh with HTTP ${result.status}`)
       if (result.status === 400 || result.status === 401) return { state: 'dead', error: answered }
@@ -542,9 +520,7 @@ export type MoonshotAccountRef =
       keySource: 'env' | 'stored'
     }
 
-export function resolveMoonshotApiKey(
-  env: Record<string, string | undefined> = hostEnv(),
-): { key: string; source: 'env' | 'stored' } | undefined {
+export function resolveMoonshotApiKey(env: Record<string, string | undefined> = hostEnv()): { key: string; source: 'env' | 'stored' } | undefined {
   const envKey = env.MOONSHOT_API_KEY?.trim()
   if (envKey) return { key: envKey, source: 'env' }
   const fromCommand = resolveProviderKeyCommand('moonshot')
@@ -553,9 +529,7 @@ export function resolveMoonshotApiKey(
   return stored ? { key: stored, source: 'stored' } : undefined
 }
 
-export function resolveMoonshotAccount(
-  env: NodeJS.ProcessEnv = hostEnv(),
-): MoonshotAccountRef | undefined {
+export function resolveMoonshotAccount(env: NodeJS.ProcessEnv = hostEnv()): MoonshotAccountRef | undefined {
   const envKey = env.MOONSHOT_API_KEY?.trim()
   if (envKey) return { kind: 'api-key', label: 'MOONSHOT_API_KEY (env)', keySource: 'env' }
   if (moonshotStoredTokens()) {
@@ -575,8 +549,8 @@ export function resolveMoonshotAccount(
 
 export type MoonshotDispatchSource = 'env' | 'kimi-oauth' | 'stored'
 
-export function moonshotDispatchSource(env: NodeJS.ProcessEnv = hostEnv()): MoonshotDispatchSource | undefined {
-  const account = resolveMoonshotAccount(env)
+export function moonshotDispatchSource(): MoonshotDispatchSource | undefined {
+  const account = resolveMoonshotAccount()
   if (!account) return undefined
   return account.kind === 'kimi-oauth' ? 'kimi-oauth' : account.keySource
 }
@@ -589,20 +563,18 @@ export interface MoonshotDispatchCredential {
   note?: string
 }
 
-export async function resolveMoonshotDispatchCredential(
-  io?: MoonshotOauthIo,
-): Promise<MoonshotDispatchCredential | undefined> {
-  const env = io?.env ?? hostEnv()
+export async function resolveMoonshotDispatchCredential(): Promise<MoonshotDispatchCredential | undefined> {
+  const env = hostEnv()
   const envKey = env.MOONSHOT_API_KEY?.trim()
   if (envKey) return { apiKey: envKey, requestUrl: moonshotChatCompletionsUrl(env), source: 'env', accountIdentity: credentialFingerprint(envKey) }
-  const now = io?.now?.() ?? Date.now()
+  const now = Date.now()
   const oauth = moonshotStoredTokens(now)
   if (oauth) {
-    const region = ioRegion(io)
-    const requestUrl = kimiCodingChatCompletionsUrl(region, env)
+    const region = moonshotLoginRegion()
+    const requestUrl = kimiCodingChatCompletionsUrl(region)
     const signedIn = (tokens: MoonshotStoredTokens): MoonshotDispatchCredential => ({ apiKey: tokens.accessToken, requestUrl, source: 'kimi-oauth', accountIdentity: tokenIdentity(tokens) })
     if (!oauth.refreshToken) return signedIn(oauth)
-    const fresh = await refreshMoonshotTokens(io, false)
+    const fresh = await refreshMoonshotTokens(false)
     if (fresh) return signedIn(fresh)
     const remaining = moonshotStoredTokens(now)
     if (remaining) return remaining.accessTokenExpiresAtMs === undefined || remaining.accessTokenExpiresAtMs > now ? signedIn(remaining) : undefined

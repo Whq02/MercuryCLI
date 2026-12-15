@@ -10,7 +10,6 @@ import {
   writeMoonshotTokens,
   type KimiRegion,
   type MoonshotDeviceAuthStart,
-  type MoonshotOauthIo,
 } from './moonshotAccounts.js'
 import { recordSignIn } from '../../sign-in/account-ledger/signInLedger.js'
 import { sleep } from '../../../platform/async/sleep.js'
@@ -18,7 +17,6 @@ import {
   fetchKimiManagedUsage,
   fetchMoonshotBalance,
   type KimiManagedUsage,
-  type MoonshotUsageIo,
 } from './moonshotUsageState.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
@@ -30,7 +28,6 @@ type KimiDeviceLoginEvent =
 
 export interface KimiDeviceLoginArgs {
   region: KimiRegion
-  io?: MoonshotOauthIo & MoonshotUsageIo
   cancelled?: () => boolean
   onEvent?: (event: KimiDeviceLoginEvent) => void
 }
@@ -68,10 +65,9 @@ function kimiUsageReceiptLine(usage: KimiManagedUsage): string {
 }
 
 export async function runKimiDeviceLogin(args: KimiDeviceLoginArgs): Promise<KimiDeviceLoginOutcome> {
-  const { region, io, onEvent } = args
+  const { region, onEvent } = args
   const cancelled = args.cancelled ?? (() => false)
-  const env = io?.env ?? hostEnv()
-  const now = (): number => io?.now?.() ?? Date.now()
+  const env = hostEnv()
   onEvent?.({ phase: 'starting' })
   try {
     writeMoonshotRegion(region)
@@ -80,7 +76,7 @@ export async function runKimiDeviceLogin(args: KimiDeviceLoginArgs): Promise<Kim
   }
   let start: MoonshotDeviceAuthStart
   try {
-    start = await startMoonshotDeviceAuth({ ...io, region })
+    start = await startMoonshotDeviceAuth({ region })
   } catch (error) {
     return {
       ok: false,
@@ -94,7 +90,7 @@ export async function runKimiDeviceLogin(args: KimiDeviceLoginArgs): Promise<Kim
   onEvent?.({ phase: 'waiting', start, polls })
   while (true) {
     if (cancelled()) return { ok: false, code: 'cancelled', receipt: 'Kimi sign-in cancelled — nothing stored.' }
-    if (now() >= start.expiresAtMs) {
+    if (Date.now() >= start.expiresAtMs) {
       return {
         ok: false,
         code: 'expired',
@@ -104,7 +100,7 @@ export async function runKimiDeviceLogin(args: KimiDeviceLoginArgs): Promise<Kim
     await sleep(intervalSec * 1000)
     if (cancelled()) return { ok: false, code: 'cancelled', receipt: 'Kimi sign-in cancelled — nothing stored.' }
     polls += 1
-    const result = await pollMoonshotDeviceToken(start, { ...io, region })
+    const result = await pollMoonshotDeviceToken(start)
     if (result.state === 'unreachable') {
       note = `the Kimi host did not answer (${result.message}) — still trying until the code expires`
       onEvent?.({ phase: 'waiting', start, polls, note })
@@ -158,7 +154,7 @@ export async function runKimiDeviceLogin(args: KimiDeviceLoginArgs): Promise<Kim
         receipt: KIMI_SETTLED_AFTER_CANCEL_RECEIPT,
       }
     }
-    const probe = await fetchKimiManagedUsage(result.tokens.accessToken, region, io)
+    const probe = await fetchKimiManagedUsage(result.tokens.accessToken, region)
     const usage = probe.state === 'confirmed' ? probe.usage : null
     if (cancelled()) {
       return { ok: true, settledAfterCancel: true, region, usage, receipt: KIMI_SETTLED_AFTER_CANCEL_RECEIPT }
@@ -187,12 +183,9 @@ export interface MoonshotKeyLoginOutcome {
   receipt: string
 }
 
-export async function storeMoonshotApiKeyLogin(
-  key: string,
-  io?: MoonshotUsageIo,
-): Promise<MoonshotKeyLoginOutcome> {
-  const env = io?.env ?? hostEnv()
-  const probe = await fetchMoonshotBalance(key, io)
+export async function storeMoonshotApiKeyLogin(key: string): Promise<MoonshotKeyLoginOutcome> {
+  const env = hostEnv()
+  const probe = await fetchMoonshotBalance(key)
   if (probe.state === 'refused') {
     return {
       ok: false,

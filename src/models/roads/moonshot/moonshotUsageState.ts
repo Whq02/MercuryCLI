@@ -12,28 +12,13 @@ import {
   resolveMoonshotApiKey,
   resolveMoonshotDispatchCredential,
   type KimiRegion,
-  type MoonshotOauthIo,
 } from './moonshotAccounts.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { nextMicrotask } from '../../../platform/async/timers.js'
 
-export interface MoonshotUsageIo {
-  fetchImpl?: typeof fetch
-  env?: NodeJS.ProcessEnv
-  now?: () => number
-  force?: boolean
-}
 
-function usageFetch(io?: MoonshotUsageIo): { fetchImpl: typeof fetch; proxyOptions: Record<string, unknown> } {
-  return {
-    fetchImpl: io?.fetchImpl ?? getApiFetch(),
-    proxyOptions: io?.fetchImpl ? {} : (getProxyFetchOptions() as Record<string, unknown>),
-  }
-}
-
-
-function moonshotBalanceUrl(env: NodeJS.ProcessEnv = hostEnv()): string {
-  return `${moonshotApiBase(env)}/users/me/balance`
+function moonshotBalanceUrl(): string {
+  return `${moonshotApiBase()}/users/me/balance`
 }
 
 export interface MoonshotObservedBalance {
@@ -46,19 +31,19 @@ export interface MoonshotObservedBalance {
 let observed: MoonshotObservedBalance | null = null
 let observedIdentity = 'none'
 
-function activeKeyIdentity(env: NodeJS.ProcessEnv = hostEnv()): string {
-  return credentialFingerprint(resolveMoonshotApiKey(env)?.key)
+function activeKeyIdentity(): string {
+  return credentialFingerprint(resolveMoonshotApiKey()?.key)
 }
 
-function dropStaleBalance(env: NodeJS.ProcessEnv = hostEnv()): void {
-  if (observedIdentity !== activeKeyIdentity(env)) {
+function dropStaleBalance(): void {
+  if (observedIdentity !== activeKeyIdentity()) {
     observed = null
     observedIdentity = 'none'
   }
 }
 
-export function moonshotObservedBalance(env: NodeJS.ProcessEnv = hostEnv()): MoonshotObservedBalance | null {
-  dropStaleBalance(env)
+export function moonshotObservedBalance(): MoonshotObservedBalance | null {
+  dropStaleBalance()
   return observed
 }
 
@@ -90,11 +75,11 @@ export type MoonshotKeyProbe =
 
 const PROBE_TIMEOUT_MS = 10_000
 
-export async function fetchMoonshotBalance(key: string, io?: MoonshotUsageIo): Promise<MoonshotKeyProbe> {
-  const env = io?.env ?? hostEnv()
-  const { fetchImpl, proxyOptions } = usageFetch(io)
+export async function fetchMoonshotBalance(key: string): Promise<MoonshotKeyProbe> {
+  const fetchImpl = getApiFetch()
+  const proxyOptions = getProxyFetchOptions()
   try {
-    const response = await fetchWithProviderDeadline(fetchImpl, 'moonshot', PROBE_TIMEOUT_MS, moonshotBalanceUrl(env), {
+    const response = await fetchWithProviderDeadline(fetchImpl, 'moonshot', PROBE_TIMEOUT_MS, moonshotBalanceUrl(), {
       method: 'GET',
       headers: {
         accept: 'application/json',
@@ -104,7 +89,7 @@ export async function fetchMoonshotBalance(key: string, io?: MoonshotUsageIo): P
       ...proxyOptions,
     } as RequestInit)
     if (!response.ok) return { state: 'refused', status: response.status }
-    const decoded = decodeMoonshotBalance(await response.json(), io?.now?.() ?? Date.now())
+    const decoded = decodeMoonshotBalance(await response.json(), Date.now())
     if (!decoded) return { state: 'refused', status: response.status }
     observed = decoded
     observedIdentity = credentialFingerprint(key)
@@ -117,11 +102,11 @@ export async function fetchMoonshotBalance(key: string, io?: MoonshotUsageIo): P
 const REFRESH_TTL_MS = USAGE_POLL_TTL_MS
 let inFlight: Promise<MoonshotObservedBalance | null> | null = null
 
-export function refreshMoonshotBalance(io?: MoonshotUsageIo): Promise<MoonshotObservedBalance | null> {
-  const now = io?.now?.() ?? Date.now()
-  const env = io?.env ?? hostEnv()
-  dropStaleBalance(env)
-  if (!io?.force && observed !== null && now - observed.observedAtMs < REFRESH_TTL_MS) {
+export function refreshMoonshotBalance(opts?: { force?: boolean }): Promise<MoonshotObservedBalance | null> {
+  const now = Date.now()
+  const env = hostEnv()
+  dropStaleBalance()
+  if (!opts?.force && observed !== null && now - observed.observedAtMs < REFRESH_TTL_MS) {
     return Promise.resolve(observed)
   }
   if (inFlight) return inFlight
@@ -130,7 +115,7 @@ export function refreshMoonshotBalance(io?: MoonshotUsageIo): Promise<MoonshotOb
     try {
       const key = resolveMoonshotApiKey(env)
       if (!key) return observed
-      await fetchMoonshotBalance(key.key, io)
+      await fetchMoonshotBalance(key.key)
       return observed
     } finally {
       inFlight = null
@@ -343,10 +328,9 @@ export type KimiUsageProbe =
 export async function fetchKimiManagedUsage(
   accessToken: string,
   region: KimiRegion,
-  io?: MoonshotUsageIo,
 ): Promise<KimiUsageProbe> {
-  const env = io?.env ?? hostEnv()
-  const { fetchImpl, proxyOptions } = usageFetch(io)
+  const fetchImpl = getApiFetch()
+  const proxyOptions = getProxyFetchOptions()
   dropStaleManaged()
   const identity = activeSignInIdentity()
   const fail = (message: string): void => {
@@ -356,7 +340,7 @@ export async function fetchKimiManagedUsage(
     noteUsageRecordChanged()
   }
   try {
-    const response = await fetchWithProviderDeadline(fetchImpl, 'moonshot', PROBE_TIMEOUT_MS, kimiUsagesUrl(region, env), {
+    const response = await fetchWithProviderDeadline(fetchImpl, 'moonshot', PROBE_TIMEOUT_MS, kimiUsagesUrl(region), {
       method: 'GET',
       headers: {
         accept: 'application/json',
@@ -369,7 +353,7 @@ export async function fetchKimiManagedUsage(
       fail(`Kimi /usages returned HTTP ${response.status}`)
       return { state: 'refused', status: response.status }
     }
-    const decoded = decodeKimiManagedUsage(await response.json(), io?.now?.() ?? Date.now())
+    const decoded = decodeKimiManagedUsage(await response.json(), Date.now())
     if (!decoded) {
       fail('Kimi /usages payload undecodable')
       return { state: 'refused', status: response.status }
@@ -390,20 +374,20 @@ export async function fetchKimiManagedUsage(
 
 let managedInFlight: Promise<KimiManagedUsage | null> | null = null
 
-export function refreshKimiManagedUsage(io?: MoonshotUsageIo & MoonshotOauthIo): Promise<KimiManagedUsage | null> {
-  const now = io?.now?.() ?? Date.now()
+export function refreshKimiManagedUsage(opts?: { force?: boolean }): Promise<KimiManagedUsage | null> {
+  const now = Date.now()
   dropStaleManaged()
-  if (!io?.force && observedManaged !== null && now - observedManaged.observedAtMs < REFRESH_TTL_MS) {
+  if (!opts?.force && observedManaged !== null && now - observedManaged.observedAtMs < REFRESH_TTL_MS) {
     return Promise.resolve(observedManaged)
   }
   if (managedInFlight) return managedInFlight
   const work = (async (): Promise<KimiManagedUsage | null> => {
     await nextMicrotask()
     try {
-      const credential = await resolveMoonshotDispatchCredential(io)
+      const credential = await resolveMoonshotDispatchCredential()
       if (credential?.source !== 'kimi-oauth') return observedManaged
-      const region = io?.region ?? moonshotLoginRegion()
-      await fetchKimiManagedUsage(credential.apiKey, region, io)
+      const region = moonshotLoginRegion()
+      await fetchKimiManagedUsage(credential.apiKey, region)
       return observedManaged
     } catch (error) {
       const identity = activeSignInIdentity()
