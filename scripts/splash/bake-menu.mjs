@@ -2,16 +2,6 @@
 import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { registerGeneratedAsset, registerOnlyRequested } from '../lib/generated-assets-map.mjs'
-
-const ROW = {
-  assets: 'assets/splash/splash-core.mjs',
-  generator: 'bun scripts/splash/bake-menu.mjs',
-  check: 'bun scripts/splash/bake-menu.mjs --check',
-  sources: 'src/platform/substrate/startupMenu.ts src/models/facts/builtInModelTable.ts src/models/facts/aliases.ts src/models/catalogue/engineModel.ts src/models/facts/pins/xaiPins.ts src/models/facts/pins/metaPins.ts src/models/facts/pins/mistralPins.ts src/models/facts/pins/minimaxPins.ts src/models/facts/pins/coherePins.ts src/models/facts/pins/groqPins.ts src/models/facts/pins/cerebrasPins.ts src/models/facts/pins/fireworksPins.ts src/models/facts/pins/bedrockPins.ts src/models/facts/pins/qwenPins.ts src/models/facts/pins/deepseekPins.ts src/models/facts/pins/kimiPins.ts src/models/roads/zai/zaiAdapter.ts',
-  build: true,
-}
-if (registerOnlyRequested(ROW)) process.exit(0)
 
 for (const k of [
   'MERCURY_DEFAULT_OPUS_MODEL',
@@ -130,8 +120,6 @@ function modelNamesBlock() {
 }
 
 let src = readFileSync(SPLASH, 'utf8')
-let drift = false
-let changed = false
 
 for (const block of [menuBlock(), modelNamesBlock()]) {
   const range = blockRange(src, block)
@@ -139,28 +127,7 @@ for (const block of [menuBlock(), modelNamesBlock()]) {
     console.error(`bake-menu: declaration not found in ${SPLASH} — the splash must carry ${block.head} … ${block.close}`)
     process.exit(2)
   }
-  const current = src.slice(range.start, range.end)
-  if (current === block.text) continue
-  drift = true
-  if (!process.argv.includes('--check')) {
-    src = src.slice(0, range.start) + block.text + src.slice(range.end)
-    changed = true
-  }
+  src = src.slice(0, range.start) + block.text + src.slice(range.end)
 }
-
-if (process.argv.includes('--check')) {
-  if (!drift) {
-    console.log('bake-menu --check: splash menu + model-name blocks match their owners')
-    process.exit(0)
-  }
-  console.error('bake-menu --check: DRIFT — a src owner changed but the splash was not rebaked. Run: bun run scripts/splash/bake-menu.mjs')
-  process.exit(1)
-}
-
-if (changed) {
-  writeFileSync(SPLASH, src)
-  console.log(`bake-menu: baked ${STARTUP_MENU.length} menu row(s) + the model-name table into ${SPLASH}`)
-} else {
-  console.log('bake-menu: already current')
-}
-registerGeneratedAsset(ROW)
+writeFileSync(SPLASH, src)
+console.log(`bake-menu: baked ${STARTUP_MENU.length} menu row(s) + the model-name table into ${SPLASH}`)

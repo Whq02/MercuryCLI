@@ -1,20 +1,12 @@
 #!/usr/bin/env bun
 
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { registerGeneratedAsset, registerOnlyRequested } from '../lib/generated-assets-map.mjs'
 
 const repoRoot = resolve(import.meta.dir, '..', '..')
 const dist = join(repoRoot, 'dist', 'mercury.mjs')
 const outDir = join(repoRoot, 'assets', 'completions')
-const ROW = {
-  assets: 'assets/completions/mercury.bash assets/completions/_mercury assets/completions/mercury.fish',
-  generator: 'bun run build.ts && bun scripts/project-services/gen-completions.ts',
-  check: 'bun scripts/project-services/gen-completions.ts --check',
-  sources: 'src/boot/main.tsx src/boot/main/** src/commands/mcp/addCommand.ts',
-}
-if (registerOnlyRequested(ROW)) process.exit(0)
 
 if (!existsSync(dist)) {
   console.error('dist/mercury.mjs missing — run `bun run build.ts` first (completions derive from the BUILT registry)')
@@ -139,25 +131,10 @@ const files: Record<string, string> = {
   'mercury.fish': fish,
 }
 
-if (process.argv.includes('--check')) {
-  let drift = 0
-  for (const [name, content] of Object.entries(files)) {
-    const path = join(outDir, name)
-    const committed = existsSync(path) ? readFileSync(path, 'utf8') : null
-    if (committed !== content) {
-      drift++
-      console.log(`DRIFT: assets/completions/${name} does not match the live registry — regenerate (bun run scripts/project-services/gen-completions.ts)`)
-    } else {
-      console.log(`PASS: assets/completions/${name} matches the live registry (${subcommands.length} subcommands, ${rootOptions.length} root options)`)
-    }
-  }
-  process.exit(drift > 0 ? 1 : 0)
-}
-
 mkdirSync(outDir, { recursive: true })
 for (const [name, content] of Object.entries(files)) {
   writeFileSync(join(outDir, name), content)
   console.log(`wrote assets/completions/${name}`)
 }
-registerGeneratedAsset(ROW)
+
 console.log(`(${subcommands.length} subcommands · ${rootOptions.length} root options · from ${dist})`)

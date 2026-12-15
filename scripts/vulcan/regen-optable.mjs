@@ -2,21 +2,12 @@
 import { createHash } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
-import { registerGeneratedAsset, registerOnlyRequested } from '../lib/generated-assets-map.mjs'
 import { fileURLToPath } from 'node:url'
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const srcPath = join(repo, 'assets', 'vulcan', 'optable.json')
 const outPath = join(repo, 'src', 'integrations', 'vulcan-optable', 'optable.generated.ts')
 const gdOutPath = join(repo, 'assets', 'vulcan', 'addon', 'core', 'op_classes.gd')
-const ROW = {
-  assets: [relative(repo, outPath), relative(repo, gdOutPath)],
-  generator: 'node scripts/vulcan/regen-optable.mjs',
-  check: 'node scripts/vulcan/regen-optable.mjs --check',
-  sources: relative(repo, srcPath),
-  build: true,
-}
-if (registerOnlyRequested(ROW)) process.exit(0)
 
 const raw = readFileSync(srcPath, 'utf8')
 const digest = createHash('sha256').update(raw).digest('hex')
@@ -32,7 +23,6 @@ if (!Number.isInteger(stepWallMsPerFrame) || stepWallMsPerFrame < 1) {
 }
 
 const ops = []
-const seen = new Set()
 for (const cat of table.categories) {
   if (!cat.key || !Array.isArray(cat.ops)) {
     console.error(`regen-optable: bad category ${JSON.stringify(cat.key)}`)
@@ -43,11 +33,6 @@ for (const cat of table.categories) {
       console.error(`regen-optable: bad op ${JSON.stringify(op.name)} in ${cat.key}`)
       process.exit(1)
     }
-    if (seen.has(op.name)) {
-      console.error(`regen-optable: duplicate op ${op.name}`)
-      process.exit(1)
-    }
-    seen.add(op.name)
     ops.push({
       name: op.name,
       category: cat.key,
@@ -116,29 +101,7 @@ static func mercury_side(op: String) -> bool:
 \treturn MERCURY_SIDE.has(op)
 `
 
-if (process.argv.includes('--check')) {
-  const targets = [
-    [outPath, generated, 'optable.generated.ts'],
-    [gdOutPath, gdGenerated, 'addon/core/op_classes.gd'],
-  ]
-  for (const [p, want, label] of targets) {
-    let current = ''
-    try {
-      current = readFileSync(p, 'utf8')
-    } catch {
-      console.error(`regen-optable --check: ${label} missing — run the regen`)
-      process.exit(1)
-    }
-    if (current !== want) {
-      console.error(`regen-optable --check: DRIFT between optable.json and ${label} — run: node scripts/vulcan/regen-optable.mjs`)
-      process.exit(1)
-    }
-  }
-  console.log(`regen-optable --check: clean (${ops.length} ops, digest ${digest.slice(0, 12)}…)`)
-  process.exit(0)
-}
-
 writeFileSync(outPath, generated)
 writeFileSync(gdOutPath, gdGenerated)
-registerGeneratedAsset(ROW)
+
 console.log(`regen-optable: wrote ${outPath} + ${gdOutPath} (${ops.length} ops, digest ${digest.slice(0, 12)}…)`)

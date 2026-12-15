@@ -1,7 +1,6 @@
 #!/usr/bin/env bun
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { registerGeneratedAsset, registerOnlyRequested } from '../lib/generated-assets-map.mjs'
 import { CURRENT_NOTICE_SLOTS } from '../../src/platform/product/legalNotice.js'
 import { LLAMACPP_RELEASE, LLAMACPP_RELEASE_ASSETS, type LlamaReleaseAsset } from '../../src/models/local-engine/server/identity.ts'
 import { NATIVE_LAUNCHERS } from '../release/payloadContract.mjs'
@@ -11,12 +10,6 @@ import { inlinedCodeClause, sourceAttributionLines } from './sourceAttributions.
 
 const ROOT = join(import.meta.dir, '..', '..')
 const OUT = resolve(ROOT, process.env.MERCURY_BUILD_OUTDIR ?? 'dist')
-const ROW = {
-  assets: 'THIRD_PARTY_NOTICES.md',
-  generator: 'bun run build.ts && bun scripts/distribution/generate-third-party-notices.ts',
-  sources: 'package.json bun.lock vendor/*.lock.json vendor/rust-std-licences/*.txt scripts/vendor/patches/*.patch scripts/vendor/rustStd.ts scripts/distribution/sourceAttributions.ts scripts/release/payloadContract.mjs src/models/local-engine/server/identity.ts',
-}
-if (registerOnlyRequested(ROW)) process.exit(0)
 
 type Row = { name: string; version: string; license: string; homepage?: string }
 
@@ -371,7 +364,6 @@ if (outFlag !== -1 && !outPath) throw new Error('--out requires a file path')
 const destination = outPath ?? join(ROOT, 'THIRD_PARTY_NOTICES.md')
 writeFileSync(destination, lines.join('\n'))
 if (outPath === undefined) {
-  registerGeneratedAsset(ROW)
   console.log(
     `THIRD_PARTY_NOTICES.md written — ${rows.length} bundled packages across ${byLicense.size} licence identifiers + vendor payloads + source attributions`,
   )
