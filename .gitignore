@@ -5,7 +5,6 @@ dist/
 .render/
 
 .mercury/*
-.tmp-lsp-proof-*/
 
 /MERCURY.local.md
 
@@ -31,19 +30,7 @@ native/**/target/
 vendor/platform-packages
 release-out/
 
-ci-gate-out/
-ci-verdict.json
 __pycache__/
-winreg-artifacts/
 
 *.pem
 
-scripts/orphans/.out/
-scripts/substrate/.out/
-scripts/tool-economy/.out/
-scripts/reliability/.out/
-docs/FLAG-REGISTRY.md
-docs/REACHABILITY-MANIFEST.json
-docs/REACHABILITY-MAP.md
-scripts/render-continuity/receipts/.last/
-docs/CAPABILITY-GRADUATION-MATRIX.md
