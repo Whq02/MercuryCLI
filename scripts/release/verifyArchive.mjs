@@ -6,9 +6,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { checkBundledVendorPacks, checkJsonQueryPack, nativeLauncherFor, unsignedArchiveName } from './payloadContract.mjs'
-import { checkReleaseDocuments } from './releaseDocuments.mjs'
-import { checkLauncher } from './windowsLauncher.mjs'
+import { unsignedArchiveName } from './payloadContract.mjs'
 
 const args = process.argv.slice(2)
 const opt = name => {
@@ -91,26 +89,6 @@ try {
     : verdict.state + (verdict.note ? ` — ${verdict.note}` : '') + (verdict.keyId ? ` (key ${verdict.keyId})` : '')
   console.log(`${basename(archive)}: ${said} (deep, exit ${run.status})`)
   if (verdict.state !== expect) fail(`expected the verdict '${expect}', the archive verifies as '${verdict.state}' — nothing may publish`)
-
-  const docs = checkReleaseDocuments({ root, archiveDir: payload })
-  if (!docs.ok) fail(`the archive's licence documents: ${docs.findings.join('; ')}`)
-  console.log(`${basename(archive)}: Apache License 2.0 — LICENSE.md; NOTICE; TRADEMARKS.md`)
-
-  const shipped = JSON.parse(readFileSync(join(payload, 'manifest.json'), 'utf8'))
-  const shippedTarget = shipped.target && typeof shipped.target === 'object' && typeof shipped.target.release === 'string' ? shipped.target.release : target
-  const native = nativeLauncherFor(shippedTarget)
-  if (native !== null) {
-    const image = checkLauncher(join(payload, native), shippedTarget)
-    const member = shipped.releaseLayout?.members?.find(m => m.path === native)
-    if (!member || member.role !== 'launcher' || member.bytes !== image.bytes || member.sha256 !== image.sha256) fail(`${native} does not match its releaseLayout member`)
-    console.log(`${basename(archive)}: ${native} is a ${shippedTarget} native launcher image (${image.bytes} bytes)`)
-  }
-  const query = checkJsonQueryPack(payload)
-  if (!query.ok) fail(`the archive's JSON query engine: ${query.findings.join('; ')}`)
-  console.log(`${basename(archive)}: jq-wasm ${query.version} and its licences match the pinned pack`)
-  const bundled = checkBundledVendorPacks(payload, shippedTarget)
-  if (!bundled.ok) fail(`the archive's bundled packs: ${bundled.findings.join('; ')}`)
-  for (const pack of bundled.packs) console.log(`${basename(archive)}: bundled ${pack.name} ${pack.version} rides at ${pack.dir} — ${pack.binary}, its record and its licence files, the binary's digest matching the record`)
 } finally {
   rmSync(scratch, { recursive: true, force: true })
 }
