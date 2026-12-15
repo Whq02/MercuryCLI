@@ -3,7 +3,8 @@ import { win32 } from 'node:path'
 
 type DirectoryIdentity = { canonical: string; key: string; exists: boolean }
 
-export function directoryIdentityKey(canonical: string, file: { dev: bigint; ino: bigint } | null, platform: string = process.platform): string {
+export function directoryIdentityKey(canonical: string, file: { dev: bigint; ino: bigint } | null): string {
+  const platform: string = process.platform
   if (file !== null && file.ino !== 0n) return `file:${file.dev}:${file.ino}`
   let path = canonical.normalize('NFC')
   if (platform === 'win32') {

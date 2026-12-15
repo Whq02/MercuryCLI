@@ -57,7 +57,8 @@ function effortPopupRows(model: string): EffortPopupRow[] {
   return [{ value: EFFORT_POPUP_AUTO, word: EFFORT_POPUP_AUTO, description: `The model's own default — currently ${getDisplayedEffortLabel(model, undefined)}` }, ...tiers]
 }
 
-function effortPopupEnvLine(env: NodeJS.ProcessEnv = hostEnv()): string | null {
+function effortPopupEnvLine(): string | null {
+  const env: NodeJS.ProcessEnv = hostEnv()
   const view = describeEffortEnvOverride(env)
   if (view.state !== 'level' && view.state !== 'deferred') return null
   return `${EFFORT_POPUP_ENV_VAR}=${view.raw} controls this session`

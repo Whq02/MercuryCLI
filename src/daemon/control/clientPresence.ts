@@ -37,12 +37,13 @@ export function clientPresenceLooksAgain(now: number = Date.now()): void {
   lookAgainIn(waitingToKnow.length > 0 ? CLIENT_PRESENCE_BEAT_MS : null)
 }
 
-export function whenClientPresenceIsKnown(judged: (now: number) => boolean, now: number = Date.now()): void {
+export function whenClientPresenceIsKnown(judged: (now: number) => boolean): void {
   waitingToKnow.push(judged)
-  clientPresenceLooksAgain(now)
+  clientPresenceLooksAgain(Date.now())
 }
 
-export function noteClientPresence(pid: number, kind: ClientPresenceKind, now: number = Date.now()): void {
+export function noteClientPresence(pid: number, kind: ClientPresenceKind): void {
+  const now: number = Date.now()
   if (!Number.isInteger(pid) || pid <= 0) return
   rows.set(pid, { pid, kind, seenAt: now })
   if (everNoted) return
@@ -50,10 +51,10 @@ export function noteClientPresence(pid: number, kind: ClientPresenceKind, now: n
   clientPresenceLooksAgain(now)
 }
 
-function liveClients(now: number = Date.now(), alive: (pid: number) => boolean = isProcessAlive): ClientPresenceRow[] {
+function liveClients(now: number): ClientPresenceRow[] {
   const live: ClientPresenceRow[] = []
   for (const row of [...rows.values()]) {
-    if (now - row.seenAt > CLIENT_PRESENCE_STALE_MS || !alive(row.pid)) {
+    if (now - row.seenAt > CLIENT_PRESENCE_STALE_MS || !isProcessAlive(row.pid)) {
       rows.delete(row.pid)
       continue
     }
@@ -62,8 +63,8 @@ function liveClients(now: number = Date.now(), alive: (pid: number) => boolean =
   return live
 }
 
-export function clientPresenceVerdict(now: number = Date.now(), alive: (pid: number) => boolean = isProcessAlive): ClientPresenceVerdict {
-  if (liveClients(now, alive).length > 0) return 'attached'
+export function clientPresenceVerdict(now: number = Date.now()): ClientPresenceVerdict {
+  if (liveClients(now).length > 0) return 'attached'
   if (!everNoted && now - tableSince < CLIENT_PRESENCE_STALE_MS) return 'unknown'
   return 'absent'
 }

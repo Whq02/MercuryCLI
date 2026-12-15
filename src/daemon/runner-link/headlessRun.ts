@@ -23,7 +23,8 @@ function sweptRoleSpellings(): string[] {
   return [...LIVE_ROLE_ENV_VARS.flatMap(flagSpellings), ...RETIRED_SEAT_ENV_VARS]
 }
 
-export function scrubDaemonRoleEnv(env: NodeJS.ProcessEnv = hostEnv()): string[] {
+export function scrubDaemonRoleEnv(): string[] {
+  const env: NodeJS.ProcessEnv = hostEnv()
   const removed: string[] = []
   for (const v of sweptRoleSpellings()) {
     if (env[v] !== undefined) {

@@ -344,14 +344,16 @@ const OWNER_WATCH_GRACE_CHECKS = 2
 const OWNER_IDENTITY_FLOOR_MS = 60_000
 const OWNER_PROBE_BACKOFF_FACTOR = 4
 
-export function parseOwnerPid(env: NodeJS.ProcessEnv = hostEnv()): number | null {
+export function parseOwnerPid(): number | null {
+  const env: NodeJS.ProcessEnv = hostEnv()
   const raw = flagEnv(OWNER_PID_ENV, env)?.trim()
   if (!raw) return null
   const pid = Number(raw)
   return Number.isInteger(pid) && pid > 0 ? pid : null
 }
 
-export function parseOwnerFd(env: NodeJS.ProcessEnv = hostEnv()): number | null {
+export function parseOwnerFd(): number | null {
+  const env: NodeJS.ProcessEnv = hostEnv()
   const raw = flagEnv(OWNER_FD_ENV, env)?.trim()
   if (!raw) return null
   const fd = Number(raw)

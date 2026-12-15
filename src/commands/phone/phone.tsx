@@ -114,7 +114,8 @@ export function lackWords(lack: PhoneReachLackV1, shown: boolean): string {
   }
 }
 
-export function codeWords(setUp: string, now: number = Date.now()): string {
+export function codeWords(setUp: string): string {
+  const now: number = Date.now()
   const opening = new URLSearchParams(new URL(setUp).hash.slice(1))
   const code = opening.get('pair') ?? ''
   const expires = Date.parse(opening.get('expires') ?? '')

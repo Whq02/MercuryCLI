@@ -47,7 +47,8 @@ export function spawnSwitchOnFromValue(value: string | null | undefined): boolea
   return value !== '0'
 }
 
-function bornSpawnSwitch(kind: SpawnSwitchKind, env: NodeJS.ProcessEnv = hostEnv()): SpawnSwitchState {
+function bornSpawnSwitch(kind: SpawnSwitchKind): SpawnSwitchState {
+  const env: NodeJS.ProcessEnv = hostEnv()
   const row = SPAWN_SWITCH_ENV[kind]
   const value = flagSpellings(row)
     .map(spelling => env[spelling])
