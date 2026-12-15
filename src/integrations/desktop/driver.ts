@@ -191,12 +191,10 @@ export interface DesktopTypeOptions {
   gapMs?: number
 }
 
-export type DesktopKeyReading = number | { idleMs: number; keyAt: number } | { operatorIdleMs: number }
 export interface DesktopDriver {
   describe(): DesktopDriverFacts
   permissions(): Promise<DesktopAnswer<DesktopPermissions>>
   permissionsNow?(): DesktopAnswer<DesktopPermissions>
-  keyboardIdleMs?(): Promise<DesktopKeyReading | null>
   requestPermissions(): Promise<DesktopAnswer<DesktopPermissions>>
   displays(): Promise<DesktopAnswer<DesktopDisplays>>
   capture(display: number, signal: AbortSignal): Promise<DesktopAnswer<DesktopCapture>>
