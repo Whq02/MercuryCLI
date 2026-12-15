@@ -170,7 +170,7 @@ export function submitFormOf({ form, setFormNote, setForm, setFormPrompt, setFor
       deriveAccount: m => deriveScheduleAccountForModel(m),
       signOutsOf: choiceSignOuts,
       preflight: (account, nextFireMs) =>
-        scheduleAccountVerdict({ account, nextFireMs, nowMs: Date.now(), live: readLiveAccountFacts(account) }),
+        scheduleAccountVerdict({ account, nextFireMs, live: readLiveAccountFacts(account) }),
     },
   );
   if (!res.ok) {

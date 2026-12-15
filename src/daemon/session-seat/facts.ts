@@ -170,7 +170,7 @@ function seatScheduleDeps(): import('../saturn/saturn.js').ScheduleOpDepsV1 {
     deriveAccount: deriveScheduleAccountForModel,
     signOutsOf: choiceSignOuts,
     preflight: (account, nextFireMs) =>
-      scheduleAccountVerdict({ account, nextFireMs, nowMs: Date.now(), live: readLiveAccountFacts(account) }),
+      scheduleAccountVerdict({ account, nextFireMs, live: readLiveAccountFacts(account) }),
   }
 }
 

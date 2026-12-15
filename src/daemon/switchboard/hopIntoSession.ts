@@ -372,7 +372,6 @@ async function paintReactivationScheduleWarn(sessionId: string): Promise<void> {
       const verdict = scheduleAccountVerdict({
         account: s.account,
         nextFireMs: saturnNextFireMs(s.when, now),
-        nowMs: now,
         live: readLiveAccountFacts(s.account),
       })
       if (verdict.state !== 'ready' && (worst === null || rank[verdict.state] > rank[worst.state])) worst = verdict

@@ -258,7 +258,7 @@ export function addBoxSchedule(
       if (file.schedules.length >= SATURN_SCHEDULE_CAP) {
         return { ok: false, reason: `schedule refused — the box already holds ${SATURN_SCHEDULE_CAP} schedules` }
       }
-      const id = mintUnusedId(deps.mintId ?? (() => randomUUID().slice(0, 8)), file.schedules)
+      const id = mintUnusedId(() => randomUUID().slice(0, 8), file.schedules)
       if (id === null) return { ok: false, reason: 'schedule refused — could not mint an unused id' }
       const schedule: SaturnScheduleV1 = {
         schema: 1,

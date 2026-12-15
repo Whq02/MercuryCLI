@@ -270,7 +270,6 @@ export interface ScheduleOpDepsV1 {
   deriveAccount: (modelKey: string) => { ok: true; account: ScheduleAccountV1 } | { ok: false; reason: string }
   signOutsOf?: (modelKey: string) => number | undefined
   preflight?: (account: ScheduleAccountV1, nextFireMs: number | null) => ScheduleAccountVerdictV1
-  mintId?: () => string
 }
 
 export function mintUnusedId(mint: () => string, standing: ReadonlyArray<{ id: string }>): string | null {
@@ -327,7 +326,7 @@ export function applyConcourseScheduleOp(
           out = { outcome: 'refused', detail: `schedule refused — ${derived.reason}` }
           return
         }
-        const id = mintUnusedId(deps.mintId ?? (() => randomUUID().slice(0, 8)), standing)
+        const id = mintUnusedId(() => randomUUID().slice(0, 8), standing)
         if (id === null) {
           out = { outcome: 'refused', detail: 'schedule refused — could not mint an unused id' }
           return

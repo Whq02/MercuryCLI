@@ -6,7 +6,6 @@ import { credentialStoreUnread } from '../../platform/secure-storage/index.js'
 import { getAuthConfigHomeDir } from '../../platform/environment/envUtils.js'
 import { readScopeIdentity, scopeIdentityFile } from '../../models/sign-in/account-ledger/scopeScan.js'
 import { LOCAL_UNREACHABLE_REMEDY } from '../../models/roads/local/localAccounts.js'
-import type { AnthropicWindowFactV1, LaneWindowFactV1, OpenaiWindowFactV1 } from '../../engine/connector/types.js'
 import type { ScheduleAccountV1, ScheduleAccountVerdictV1 } from './saturn.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { errorMessage } from '../../platform/errors/errors.js'
@@ -25,12 +24,6 @@ interface AnthropicOauthDetailV1 {
   identity?: string
   knownExpiresAt: number | null
   refreshable: boolean
-}
-
-export interface SaturnAccountReads {
-  familyOf?: (modelKey: string) => string
-  presenceOf?: (family: string, modelKey?: string) => FamilyCredentialPresenceV1
-  anthropicDetail?: () => AnthropicOauthDetailV1 | null
 }
 
 function productionPresenceOf(family: string, modelKey?: string): FamilyCredentialPresenceV1 {
@@ -124,17 +117,12 @@ function localUnreachableRefusal(): string {
   return `unreachable:local — ${LOCAL_UNREACHABLE_REMEDY}`
 }
 
-export function deriveScheduleAccountForModel(
-  modelKey: string,
-  reads: SaturnAccountReads = {},
-): ScheduleAccountDerivation {
-  const familyOf = reads.familyOf ?? ((key: string) => declaredRouteOf(key) ?? '')
-  const family = familyOf(modelKey)
+export function deriveScheduleAccountForModel(modelKey: string): ScheduleAccountDerivation {
+  const family = declaredRouteOf(modelKey) ?? ''
   if (typeof family !== 'string' || family.length === 0) {
     return { ok: false, reason: `unknown-family: no provider family answers for '${modelKey}'` }
   }
-  const presenceOf = reads.presenceOf ?? productionPresenceOf
-  const presence = presenceOf(family, modelKey)
+  const presence = productionPresenceOf(family, modelKey)
   const scope = family === 'openai-compat' ? { modelKey } : {}
   if (!presence.credentialed || presence.kind === 'none') {
     if (family === 'local') return { ok: false, reason: localUnreachableRefusal(), code: 'unreachable' }
@@ -151,7 +139,7 @@ export function deriveScheduleAccountForModel(
     return { ok: true, account: { family, source: 'keyless', ...scope } }
   }
   if (family === 'anthropic' && presence.kind === 'oauth') {
-    const detail = (reads.anthropicDetail ?? productionAnthropicDetail)()
+    const detail = productionAnthropicDetail()
     if (detail === null) {
       return { ok: true, account: { family, source: 'oauth' } }
     }
@@ -176,21 +164,16 @@ export interface LiveAccountFactsV1 {
   stranded: boolean
   expiresAt: number | null
   refreshable: boolean
-  rateLimitedUntil?: number
 }
 
 export function scheduleAccountVerdict(args: {
   account: Pick<ScheduleAccountV1, 'source'>
   nextFireMs: number | null
-  nowMs: number
   live: LiveAccountFactsV1
 }): ScheduleAccountVerdictV1 {
-  const { account, nextFireMs, nowMs, live } = args
+  const { account, nextFireMs, live } = args
   if (!live.credentialed) return account.source === 'keyless' ? { state: 'unreachable' } : { state: 'signed-out' }
   if (live.stranded && account.source !== 'keyless') return { state: 'expired' }
-  if (live.rateLimitedUntil !== undefined && live.rateLimitedUntil > nowMs) {
-    return { state: 'rate-limited', retryAt: live.rateLimitedUntil }
-  }
   if (
     account.source === 'oauth' &&
     !live.refreshable &&
@@ -203,63 +186,33 @@ export function scheduleAccountVerdict(args: {
   return { state: 'ready' }
 }
 
-export interface LiveFactsReads {
-  presenceOf?: (family: string, modelKey?: string) => FamilyCredentialPresenceV1
-  strandedNow?: () => boolean
-  anthropicDetail?: () => AnthropicOauthDetailV1 | null
-  rateLimitedUntilOf?: (family: string) => number | undefined
-}
-
 export function readLiveAccountFacts(
   account: Pick<ScheduleAccountV1, 'family' | 'source' | 'modelKey'>,
-  reads: LiveFactsReads = {},
 ): LiveAccountFactsV1 {
-  const presence = (reads.presenceOf ?? productionPresenceOf)(account.family, account.modelKey)
+  const presence = productionPresenceOf(account.family, account.modelKey)
   const stranded =
     account.family === 'anthropic' && account.source === 'oauth'
-      ? (reads.strandedNow ??
-          ((): boolean => {
-            try {
-              return isAnthropicOAuthSignInExpired()
-            } catch (error) {
-              passedOver(error)
-              return false
-            }
-          }))()
+      ? ((): boolean => {
+          try {
+            return isAnthropicOAuthSignInExpired()
+          } catch (error) {
+            passedOver(error)
+            return false
+          }
+        })()
       : false
   const detail =
     account.family === 'anthropic' && account.source === 'oauth'
-      ? (reads.anthropicDetail ?? productionAnthropicDetail)()
+      ? productionAnthropicDetail()
       : null
-  const rateLimitedUntil = reads.rateLimitedUntilOf?.(account.family)
   return {
     credentialed: presence.credentialed && presence.kind !== 'none',
     stranded,
     expiresAt: detail?.knownExpiresAt ?? null,
     refreshable: detail?.refreshable ?? false,
-    ...(rateLimitedUntil !== undefined ? { rateLimitedUntil } : {}),
   }
 }
 
-type SessionWindowFactsV1 = {
-  usage?: {
-    anthropicWindow?: AnthropicWindowFactV1
-    openaiWindow?: OpenaiWindowFactV1
-    geminiWindow?: LaneWindowFactV1
-    openrouterWindow?: LaneWindowFactV1
-    huggingfaceWindow?: LaneWindowFactV1
-  }
-} | null
-
-export interface SessionFireReads extends LiveFactsReads {
-  factsOf?: (sessionId: string) => SessionWindowFactsV1
-  now?: () => number
-}
-
-export function liveFactsForSessionFire(
-  account: Pick<ScheduleAccountV1, 'family' | 'source' | 'modelKey'>,
-  sessionId: string | undefined,
-  reads: SessionFireReads = {},
-): LiveAccountFactsV1 {
-  return readLiveAccountFacts(account, reads)
+export function liveFactsForSessionFire(account: Pick<ScheduleAccountV1, 'family' | 'source' | 'modelKey'>): LiveAccountFactsV1 {
+  return readLiveAccountFacts(account)
 }

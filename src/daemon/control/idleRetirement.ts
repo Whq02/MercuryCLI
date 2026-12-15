@@ -159,21 +159,20 @@ interface RetiredSession {
 
 export function sweepIdleEmptyConcourseSessions(
   roster: { kill(short: string): boolean } | undefined,
-  opts: { dir?: string; nowMs?: number; thresholdMs?: number; newbornGraceMs?: number } = {},
 ): RetiredSession[] {
-  const thresholdMs = opts.thresholdMs ?? concourseIdleRetireMs()
+  const thresholdMs = concourseIdleRetireMs()
   if (!(thresholdMs > 0)) return []
-  const nowMs = opts.nowMs ?? Date.now()
-  const newbornGraceMs = opts.newbornGraceMs ?? concourseNewbornGraceMs()
+  const nowMs = Date.now()
+  const newbornGraceMs = concourseNewbornGraceMs()
   const retired: RetiredSession[] = []
-  for (const rec of Object.values(readSessionWorkers(opts.dir))) {
+  for (const rec of Object.values(readSessionWorkers())) {
     if (rec.endedAt !== undefined || rec.stoppedAt !== undefined || rec.parkedAt !== undefined) continue
     const alive = rec.pid !== undefined && isProcessAlive(rec.pid)
     const decision = decideIdleRetirement({
       rec,
       alive,
       hasConversation: alive ? transcriptHasConversation(rec) : false,
-      hasPendingWork: alive ? sessionHasPendingWork(rec.sessionId, opts.dir) : false,
+      hasPendingWork: alive ? sessionHasPendingWork(rec.sessionId) : false,
       nowMs,
       thresholdMs,
       newbornGraceMs,
@@ -187,7 +186,7 @@ export function sweepIdleEmptyConcourseSessions(
       rec.sessionId,
       `daemon: retired — empty and idle for ${formatLimit(decision.idleMs)}`,
       roster,
-      opts.dir,
+      undefined,
       { reason: 'idle-empty', idleMs: decision.idleMs, thresholdMs, at: nowMs },
     )
     if (outcome.outcome !== 'applied') continue

@@ -347,7 +347,7 @@ function livePreflightOf(modelKey: string, nextFireMs: number | null): SaturnFor
     const live = readLiveAccountFacts(derivation.account);
     return {
       derivation,
-      verdict: scheduleAccountVerdict({ account: derivation.account, nextFireMs, nowMs: Date.now(), live }),
+      verdict: scheduleAccountVerdict({ account: derivation.account, nextFireMs, live }),
     };
   } catch (e) {
     return { derivation: { ok: false, reason: e instanceof Error ? e.message : String(e) }, verdict: null };

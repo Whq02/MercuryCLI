@@ -72,7 +72,6 @@ export type EnsureDaemonOutcome =
   | { readonly ok: false; readonly failure: DaemonStartFailure; readonly reason: string }
 
 export interface EnsureDaemonOptions {
-  sleep?: Pause
   limitMs?: number
   allowRetry?: boolean
   onWait?: (status: DaemonStartWaitStatus) => void
@@ -472,7 +471,7 @@ export async function ensureOwnedDaemon(options: EnsureDaemonOptions = {}): Prom
 }
 
 async function ensureOwnedDaemonInner(options: EnsureDaemonOptions, reentered: boolean): Promise<EnsureDaemonOutcome> {
-  const pause = options.sleep ?? sleep
+  const pause = sleep
   const limitMs = options.limitMs ?? DAEMON_START_LIMIT_MS
   const onWait = options.onWait
   void import('../control/ownedDaemon.js')

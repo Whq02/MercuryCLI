@@ -24,7 +24,7 @@ export function armSaturn(state: DaemonRunState, { concourseDispatchHandler, war
       },
       liveFacts: (account, sessionId) => {
         refreshSignInReads()
-        return liveFactsForSessionFire(account, sessionId)
+        return liveFactsForSessionFire(account)
       },
       deriveAccount: modelKey => {
         refreshSignInReads()

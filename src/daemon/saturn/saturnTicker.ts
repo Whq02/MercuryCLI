@@ -349,7 +349,7 @@ async function tickSaturnOnce(ports: SaturnTickerPortsV1): Promise<SaturnTickRep
         }
         continue
       }
-      const verdict = scheduleAccountVerdict({ account: fireAccount, nextFireMs: dueAt, nowMs: now, live: ports.liveFacts(fireAccount, sessionId) })
+      const verdict = scheduleAccountVerdict({ account: fireAccount, nextFireMs: dueAt, live: ports.liveFacts(fireAccount, sessionId) })
       const holdState =
         verdict.state === 'signed-out' || verdict.state === 'unreachable' || verdict.state === 'expired' || verdict.state === 'rate-limited'
           ? verdict.state
@@ -464,7 +464,7 @@ async function tickSaturnOnce(ports: SaturnTickerPortsV1): Promise<SaturnTickRep
         holdBoxMismatch(schedule, dueAt, now, boxAccount, report, ports)
         continue
       }
-      const verdict = scheduleAccountVerdict({ account: boxAccount, nextFireMs: dueAt, nowMs: now, live: ports.liveFacts(boxAccount) })
+      const verdict = scheduleAccountVerdict({ account: boxAccount, nextFireMs: dueAt, live: ports.liveFacts(boxAccount) })
       const holdState =
         verdict.state === 'signed-out' || verdict.state === 'unreachable' || verdict.state === 'expired' || verdict.state === 'rate-limited'
           ? verdict.state
@@ -531,7 +531,7 @@ function releasableSessionHoldsOf(heldList: HeldFireV1[], scheduleList: SaturnSc
     if (schedule === undefined) continue
     const resolvedHold = resolveFireTimeAccount(ports, schedule, rec.modelKey)
     if (resolvedHold.kind === 'no-credential') continue
-    const verdict = scheduleAccountVerdict({ account: resolvedHold.account, nextFireMs: now, nowMs: now, live: ports.liveFacts(resolvedHold.account, sessionId) })
+    const verdict = scheduleAccountVerdict({ account: resolvedHold.account, nextFireMs: now, live: ports.liveFacts(resolvedHold.account, sessionId) })
     if (verdict.state !== 'ready') continue
     if (h.reason === 'account-mismatch') {
       if (resolvedHold.identityMismatch !== true) {
@@ -641,7 +641,7 @@ function releasableBoxHoldsOf(box: ReturnType<typeof readBoxSchedules>, now: num
     if (schedule === undefined) continue
     const resolvedHold = resolveFireTimeAccount(ports, schedule, undefined)
     if (resolvedHold.kind === 'no-credential') continue
-    const verdict = scheduleAccountVerdict({ account: resolvedHold.account, nextFireMs: now, nowMs: now, live: ports.liveFacts(resolvedHold.account) })
+    const verdict = scheduleAccountVerdict({ account: resolvedHold.account, nextFireMs: now, live: ports.liveFacts(resolvedHold.account) })
     if (verdict.state !== 'ready') continue
     if (h.reason === 'account-mismatch') {
       if (resolvedHold.identityMismatch !== true) {

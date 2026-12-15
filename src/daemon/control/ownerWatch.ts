@@ -439,13 +439,6 @@ interface OwnerWatchPortsV1 {
   baselineToken: string | null
   onOrphan: (why: OwnerGoneWhy) => void
   log: (line: string) => void
-  alive?: (pid: number) => boolean
-  probeToken?: (pid: number) => Promise<string | null>
-  now?: () => number
-  intervalMs?: number
-  identityFloorMs?: number
-  graceChecks?: number
-  schedule?: boolean
 }
 
 interface OwnerWatchFactsV1 {
@@ -467,12 +460,12 @@ export interface OwnerWatchHandleV1 {
 }
 
 export function startOwnerWatch(ports: OwnerWatchPortsV1): OwnerWatchHandleV1 {
-  const alive = ports.alive ?? isProcessAlive
-  const probeToken = ports.probeToken ?? getProcessStartTokenAsync
-  const now = ports.now ?? Date.now
-  const intervalMs = ports.intervalMs ?? OWNER_WATCH_INTERVAL_MS
-  const floorMs = ports.identityFloorMs ?? OWNER_IDENTITY_FLOOR_MS
-  const graceChecks = ports.graceChecks ?? OWNER_WATCH_GRACE_CHECKS
+  const alive = isProcessAlive
+  const probeToken = getProcessStartTokenAsync
+  const now = Date.now
+  const intervalMs = OWNER_WATCH_INTERVAL_MS
+  const floorMs = OWNER_IDENTITY_FLOOR_MS
+  const graceChecks = OWNER_WATCH_GRACE_CHECKS
   const identityCheckable = ports.baselineToken !== null && ports.baselineToken !== ''
   const facts: OwnerWatchFactsV1 = {
     deadStreak: 0,
@@ -565,12 +558,10 @@ export function startOwnerWatch(ports: OwnerWatchPortsV1): OwnerWatchHandleV1 {
       ports.onOrphan(why)
     }
   }
-  if (ports.schedule !== false) {
-    timer = startInterval(() => {
-      void beat()
-    }, intervalMs)
-    timer.unref?.()
-  }
+  timer = startInterval(() => {
+    void beat()
+  }, intervalMs)
+  timer.unref?.()
   return {
     beat,
     ownerPipeClosed: () => {

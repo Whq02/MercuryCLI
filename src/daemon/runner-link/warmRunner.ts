@@ -469,12 +469,11 @@ export function retireWarmRunnersWhere(left: (workspaceId: string) => boolean, r
   }
 }
 
-export function sweepIdleWarmRunners(deps: WarmRunnerDeps, opts: { nowMs?: number; thresholdMs?: number } = {}): number {
-  const thresholdMs = opts.thresholdMs ?? WARM_RUNNER_IDLE_RETIRE_MS
-  if (!(thresholdMs > 0)) return 0
+export function sweepIdleWarmRunners(deps: WarmRunnerDeps): number {
+  const thresholdMs = WARM_RUNNER_IDLE_RETIRE_MS
   const roster = deps.roster()
   if (!roster) return 0
-  const nowMs = opts.nowMs ?? Date.now()
+  const nowMs = Date.now()
   let retired = 0
   for (const entry of livePoolEntries(roster)) {
     const idleMs = nowMs - Math.max(entry.spawnedAt, entry.lastKeptAt)
