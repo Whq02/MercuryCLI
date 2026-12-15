@@ -666,8 +666,8 @@ export function recordThinkingDropLedger(
   outcome: DropOutcome,
   model: string,
   notice: string | null = null,
-  sessionId: string = getSessionId(),
 ): void {
+  const sessionId = getSessionId()
   if (outcome.kind === 'none') return
   try {
     const previous = readThinkingDropLedger()
@@ -723,8 +723,8 @@ export function recordPrefixRewriteLedger(
   path: string,
   model: string,
   notice: string | null = null,
-  sessionId: string = getSessionId(),
 ): void {
+  const sessionId = getSessionId()
   try {
     const previous = readThinkingDropLedger()
     writeThinkingDropLedger({
@@ -819,7 +819,7 @@ function sessionClause(ledger: ThinkingDropLedger, sessionId: string): string {
   return parts.length === 0 ? '' : ` · ${parts.join(' · ')}`
 }
 
-export function preservedThinkingHealth(ledger: ThinkingDropLedger | null, sessionId: string = getSessionId(), nowMs: number = Date.now()): {
+export function preservedThinkingHealth(ledger: ThinkingDropLedger | null): {
   status: 'ok' | 'info' | 'warn'
   evidence: string
   detail?: string
@@ -828,8 +828,9 @@ export function preservedThinkingHealth(ledger: ThinkingDropLedger | null, sessi
   if (ledger === null) {
     return { status: 'ok', evidence: 'no dropped thinking block recorded on this machine (input_transformations empty on every response seen)' }
   }
+  const sessionId = getSessionId()
   const fresh = preservedThinkingFreshHealth(ledger, sessionId)
-  if (fresh.status !== 'warn' || thinkingDropIsRecent(ledger, nowMs, sessionId)) return fresh
+  if (fresh.status !== 'warn' || thinkingDropIsRecent(ledger, Date.now(), sessionId)) return fresh
   return {
     ...fresh,
     status: 'info',

@@ -47,14 +47,14 @@ const DEFAULT_LIMITS: AnthropicLimits = {
   isUsingOverage: false,
 }
 
-export function anthropicWindowClosed(limits: Pick<AnthropicLimits, 'status' | 'isUsingOverage' | 'resetsAt'>, nowMs: number = Date.now()): boolean {
+export function anthropicWindowClosed(limits: Pick<AnthropicLimits, 'status' | 'isUsingOverage' | 'resetsAt'>): boolean {
   if (limits.status !== 'rejected' || limits.isUsingOverage) return false
   const resetsAtMs = statedResetMs(limits.resetsAt)
-  return resetsAtMs === undefined || resetsAtMs > nowMs
+  return resetsAtMs === undefined || resetsAtMs > Date.now()
 }
 
-export function laneQuotaStatus(limits: Pick<AnthropicLimits, 'status' | 'isUsingOverage' | 'resetsAt'>, nowMs: number = Date.now()): QuotaStatus {
-  return limits.status === 'rejected' && !anthropicWindowClosed(limits, nowMs) ? 'allowed' : limits.status
+export function laneQuotaStatus(limits: Pick<AnthropicLimits, 'status' | 'isUsingOverage' | 'resetsAt'>): QuotaStatus {
+  return limits.status === 'rejected' && !anthropicWindowClosed(limits) ? 'allowed' : limits.status
 }
 
 export let currentLimits: AnthropicLimits = { ...DEFAULT_LIMITS }
@@ -381,8 +381,8 @@ export function foldUtilizationFromEndpoint(
     spend?: unknown
   } & Partial<Record<WeeklyPoolClaim, { utilization: number | null; resets_at: string | null } | null>>,
   issuedEpoch?: number,
-  observedAtMs: number = Date.now(),
 ): void {
+  const observedAtMs = Date.now()
   if (issuedEpoch !== undefined && issuedEpoch !== usageCredentialEpoch) return
   if (!u || typeof u !== 'object' || Array.isArray(u) || !Number.isFinite(observedAtMs)) return
   if (endpointExtraUsage !== null && observedAtMs <= endpointExtraUsage.observedAtMs) return

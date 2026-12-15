@@ -12,7 +12,6 @@ export type AnthropicClientOptions = {
   apiKey?: string | null
   authToken?: string | null
   subscriptionAuth?: boolean
-  baseURL?: string
   timeout?: number
   maxRetries?: number
   defaultHeaders?: Record<string, string | null | undefined>
@@ -99,7 +98,7 @@ export class AnthropicClient {
   constructor(private readonly options: AnthropicClientOptions = {}) {
     this.apiKey = options.apiKey === undefined ? hostEnv().ANTHROPIC_API_KEY ?? null : options.apiKey
     this.authToken = options.authToken === undefined ? hostEnv().ANTHROPIC_AUTH_TOKEN ?? null : options.authToken
-    this.baseURL = options.baseURL ?? hostEnv().ANTHROPIC_BASE_URL ?? 'https://api.anthropic.com'
+    this.baseURL = hostEnv().ANTHROPIC_BASE_URL ?? 'https://api.anthropic.com'
     this.timeout = options.timeout ?? 600_000
     this.maxRetries = options.maxRetries ?? 2
     this.messages = new Messages(this, false)

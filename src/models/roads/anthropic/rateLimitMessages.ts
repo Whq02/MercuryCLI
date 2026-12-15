@@ -188,23 +188,14 @@ function getUpsellMessage(params: UpsellMessageParams): string | null {
 }
 
 interface WallRemedyReads {
-  slotAppendix?: () => string
-  upsellEligible?: () => boolean
-  laneTarget?: () => { route: string; name: string } | null
   carryWords?: () => string | undefined
 }
 
 export function composeAnthropicWallRemedies(reads?: WallRemedyReads): string {
   const slotRemedy = ((): string | null => {
     try {
-      const appendix = (
-        reads?.slotAppendix ??
-        ((): string => {
-          const { slotWallAppendix } =
-            require('../slotSwitch.js') as typeof import('../slotSwitch.js')
-          return slotWallAppendix('anthropic')
-        })
-      )().trim()
+      const { slotWallAppendix } = require('../slotSwitch.js') as typeof import('../slotSwitch.js')
+      const appendix = slotWallAppendix('anthropic').trim()
       return appendix === '' ? null : appendix
     } catch (error) {
       passedOver(error)
@@ -213,20 +204,14 @@ export function composeAnthropicWallRemedies(reads?: WallRemedyReads): string {
   })()
   const upsell = ((): string | null => {
     try {
-      const eligible = (
-        reads?.upsellEligible ??
-        ((): boolean => {
-          const { isClaudeAISubscriber } = require('../../sign-in/credentials/auth.js') as typeof import('../../sign-in/credentials/auth.js')
-          return isClaudeAISubscriber()
-        })
-      )()
-      return getUpsellMessage({ shouldShowUpsell: eligible })
+      const { isClaudeAISubscriber } = require('../../sign-in/credentials/auth.js') as typeof import('../../sign-in/credentials/auth.js')
+      return getUpsellMessage({ shouldShowUpsell: isClaudeAISubscriber() })
     } catch (error) {
       passedOver(error)
       return null
     }
   })()
-  const laneRemedy = crossFamilyLaneRemedy('anthropic', reads?.laneTarget)
+  const laneRemedy = crossFamilyLaneRemedy('anthropic')
   const carry = ((): string | null => {
     try {
       const words = reads?.carryWords?.()
@@ -240,24 +225,16 @@ export function composeAnthropicWallRemedies(reads?: WallRemedyReads): string {
   return lines.length === 0 ? '' : `\n${lines.join('\n')}`
 }
 
-export function crossFamilyLaneRemedy(
-  home: string,
-  laneTarget?: () => { route: string; name: string } | null,
-): string | null {
+export function crossFamilyLaneRemedy(home: string): string | null {
   try {
-    const pick = (
-      laneTarget ??
-      ((): { route: string; name: string } | null => {
-        const { liveCapFailoverTarget } = require('../capFailover.js') as typeof import('../capFailover.js')
-        const { providerDisplayName } = require('../routeLaw.js') as typeof import('../routeLaw.js')
-        const target = liveCapFailoverTarget(home)
-        return target === null ? null : { route: target.route, name: providerDisplayName(target.route) }
-      })
-    )()
-    if (pick === null) return null
-    return pick.route === 'local'
-      ? `The ${pick.name} lane is usable now — /model moves there (your own server; no API billing, not this window).`
-      : `The ${pick.name} lane is usable now — /model moves there (bills under your ${pick.name} account, not this window).`
+    const { liveCapFailoverTarget } = require('../capFailover.js') as typeof import('../capFailover.js')
+    const { providerDisplayName } = require('../routeLaw.js') as typeof import('../routeLaw.js')
+    const target = liveCapFailoverTarget(home)
+    if (target === null) return null
+    const name = providerDisplayName(target.route)
+    return target.route === 'local'
+      ? `The ${name} lane is usable now — /model moves there (your own server; no API billing, not this window).`
+      : `The ${name} lane is usable now — /model moves there (bills under your ${name} account, not this window).`
   } catch (error) {
     passedOver(error)
     return null

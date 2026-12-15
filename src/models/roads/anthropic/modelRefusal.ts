@@ -280,7 +280,8 @@ export function modelRefusalHealthStatus(refusal: Pick<ModelRefusal, 'kind' | 's
   return nowMs - refusal.seenAtMs <= MODEL_REFUSAL_NOTICE_MS ? 'warn' : 'info'
 }
 
-export function forgetModelRefusals(home = getAuthConfigHomeDir()): number {
+export function forgetModelRefusals(): number {
+  const home = getAuthConfigHomeDir()
   let removed = 0
   for (const file of readModelRefusals(home)) if (removeModelRefusalFile(file.path)) removed++
   modelRefusalCache = null

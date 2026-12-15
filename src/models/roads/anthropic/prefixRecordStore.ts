@@ -19,12 +19,12 @@ function sessionSegment(sessionId: string): string {
   return sessionId.replace(/[^A-Za-z0-9_.:-]+/g, '-') || 'session'
 }
 
-function sessionRecordsRoot(home: string = getMercuryHome()): string {
-  return join(home, 'sessions')
+function sessionRecordsRoot(): string {
+  return join(getMercuryHome(), 'sessions')
 }
 
-export function prefixLedgerPath(sessionId: string = String(getSessionId()), home: string = getMercuryHome()): string {
-  return join(sessionRecordsRoot(home), sessionSegment(sessionId), PREFIX_LEDGER_FILE)
+export function prefixLedgerPath(sessionId: string = String(getSessionId())): string {
+  return join(sessionRecordsRoot(), sessionSegment(sessionId), PREFIX_LEDGER_FILE)
 }
 
 export function prefixRecordRetentionDays(): number {
@@ -70,8 +70,8 @@ function removePrefixRecordIn(folder: string): PrefixRecordRemoval {
   return removal
 }
 
-export function removePrefixRecord(sessionId: string, home: string = getMercuryHome()): PrefixRecordRemoval {
-  return removePrefixRecordIn(join(sessionRecordsRoot(home), sessionSegment(sessionId)))
+export function removePrefixRecord(sessionId: string): PrefixRecordRemoval {
+  return removePrefixRecordIn(join(sessionRecordsRoot(), sessionSegment(sessionId)))
 }
 
 function recordTranscriptStamp(path: string): string | null {
@@ -91,9 +91,7 @@ function recordTranscriptStamp(path: string): string | null {
 }
 
 export interface PrefixRecordSweepOptions {
-  home?: string
   liveSessionIds?: Iterable<string>
-  now?: number
 }
 
 export interface PrefixRecordSweepReceipt {
@@ -105,7 +103,7 @@ export interface PrefixRecordSweepReceipt {
 }
 
 export async function sweepPrefixRecords(options: PrefixRecordSweepOptions = {}): Promise<PrefixRecordSweepReceipt> {
-  const root = sessionRecordsRoot(options.home ?? getMercuryHome())
+  const root = sessionRecordsRoot()
   const receipt: PrefixRecordSweepReceipt = { seen: 0, kept: 0, live: 0, expired: [], orphaned: [] }
   let entries: Dirent[]
   try {
@@ -129,7 +127,7 @@ export async function sweepPrefixRecords(options: PrefixRecordSweepOptions = {})
       if (!isMissing(error)) unreadRegistry ??= `${join(root, entry.name)}: ${error instanceof SyntaxError ? 'it is not valid JSON' : String(error)}`
     }
   }
-  const now = options.now ?? Date.now()
+  const now = Date.now()
   const retentionDays = prefixRecordRetentionDays()
   const retentionMs = retentionDays * DAY_MS
   for (const entry of entries) {

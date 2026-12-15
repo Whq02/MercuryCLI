@@ -215,9 +215,9 @@ function usageReaderRecordPath(configHome: string = getMercuryHome()): string {
   return join(configHome, RECORD_FILE)
 }
 
-function readUsageReaderRecord(configHome: string = getMercuryHome()): UsageReaderEpisodeRecord | undefined {
+function readUsageReaderRecord(): UsageReaderEpisodeRecord | undefined {
   try {
-    const path = usageReaderRecordPath(configHome)
+    const path = usageReaderRecordPath()
     if (!existsSync(path)) return undefined
     const parsed = JSON.parse(readFileSync(path, 'utf8')) as Partial<UsageReaderRecordFile>
     return parsed.families?.anthropic
@@ -241,8 +241,8 @@ function writeUsageReaderRecord(record: UsageReaderEpisodeRecord): void {
   }
 }
 
-export function usageReaderRecordWords(configHome?: string): string | undefined {
-  const record = readUsageReaderRecord(configHome)
+export function usageReaderRecordWords(): string | undefined {
+  const record = readUsageReaderRecord()
   if (record === undefined) return undefined
   const clock = (ms: number): string => {
     const d = new Date(ms)
