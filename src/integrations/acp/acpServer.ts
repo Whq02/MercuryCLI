@@ -1,23 +1,19 @@
 
 import { Readable, Writable } from 'node:stream'
 import { agent, ndJsonStream } from '@agentclientprotocol/sdk'
-import { makeAcpServerState, type AcpServerOptions } from './server/state.js'
+import { makeAcpServerState } from './server/state.js'
 import { sessionRequests } from './server/sessionRequests.js'
 import { mercuryRequests } from './server/mercuryRequests.js'
 import { registerBootDoors } from '../../boot/doors/registerDoors.js'
 
-export async function runAcpServer(opts: AcpServerOptions = {}): Promise<void> {
+export async function runAcpServer(): Promise<void> {
   registerBootDoors()
-  const server = makeAcpServerState(opts)
+  const server = makeAcpServerState()
   const { sessions } = server
-  const app = mercuryRequests(sessionRequests(agent({ name: 'mercury' }), server, opts))
+  const app = mercuryRequests(sessionRequests(agent({ name: 'mercury' }), server))
 
-  const input = Writable.toWeb(
-    (opts.output ?? process.stdout) as NodeJS.WriteStream,
-  ) as WritableStream<Uint8Array>
-  const output = Readable.toWeb(
-    (opts.input ?? process.stdin) as NodeJS.ReadStream,
-  ) as ReadableStream<Uint8Array>
+  const input = Writable.toWeb(process.stdout) as WritableStream<Uint8Array>
+  const output = Readable.toWeb(process.stdin) as ReadableStream<Uint8Array>
   const connection = app.connect(ndJsonStream(input, output))
   await connection.closed
   server.transportClosed = true

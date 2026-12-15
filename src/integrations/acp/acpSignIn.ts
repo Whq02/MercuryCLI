@@ -34,7 +34,7 @@ interface DeviceCodeStart {
   verificationUriComplete?: string
 }
 
-export interface AcpSignInRoads {
+interface AcpSignInRoads {
   claude: (io: { showUrl: (url: string) => boolean; signal: AbortSignal }) => Promise<void>
   device: (family: AcpDeviceFamily, io: { onCode: (start: DeviceCodeStart) => void; cancelled: () => boolean }) => Promise<{ ok: boolean; receipt: string }>
 }
@@ -159,8 +159,8 @@ function urlElicitation(client: AgentContext, requestId: string | number | null,
 export async function acpAuthenticate(
   ctx: { params: { methodId: string }; requestId: string | number | null; signal: AbortSignal; client: AgentContext },
   facts: AcpClientAuthFacts,
-  roads: AcpSignInRoads = ACP_SIGN_IN_ROADS,
 ): Promise<void> {
+  const roads = ACP_SIGN_IN_ROADS
   const methodId = ctx.params.methodId
   const ids = acpAuthMethodIds(facts)
   if (methodId === ACP_TERMINAL_METHOD_ID && facts.terminalAuth) {

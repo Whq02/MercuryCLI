@@ -1,6 +1,6 @@
 import type { MercuryChildSession, ModelOffer, TurnEndDetail } from '../childSession.js'
 import { selfScriptPath } from '../../../daemon/control/daemonBuild.js'
-import type { AcpClientAuthFacts, AcpSignInRoads } from '../acpSignIn.js'
+import type { AcpClientAuthFacts } from '../acpSignIn.js'
 import type { EditorContextWire } from './editorContext.js'
 import type { configOptionsFor, modesFor } from './modes.js'
 
@@ -21,13 +21,6 @@ export interface AcpSessionState {
   costTotalUsd: number
 }
 
-export interface AcpServerOptions {
-  entry?: { node: string; script: string }
-  input?: NodeJS.ReadableStream
-  output?: NodeJS.WritableStream
-  signIn?: AcpSignInRoads
-}
-
 export interface AcpServerState {
   readonly sessions: Map<string, AcpSessionState>
   transportClosed: boolean
@@ -46,7 +39,7 @@ export interface AcpServerState {
   }>>
 }
 
-export function makeAcpServerState(opts: AcpServerOptions): AcpServerState {
+export function makeAcpServerState(): AcpServerState {
   return {
     sessions: new Map<string, AcpSessionState>(),
     transportClosed: false,
@@ -58,7 +51,7 @@ export function makeAcpServerState(opts: AcpServerOptions): AcpServerState {
     clientTerminal: false,
     authFacts: { terminalAuth: false, urlElicitation: false },
     runnerModels: { known: false },
-    entry: opts.entry ?? { node: process.execPath, script: selfScriptPath() },
+    entry: { node: process.execPath, script: selfScriptPath() },
     pendingLoads: new Map(),
   }
 }

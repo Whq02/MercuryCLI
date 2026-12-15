@@ -153,22 +153,22 @@ async function finishCapture(reason: 'key' | 'bound'): Promise<void> {
 type VoiceToggleOutcome = { kind: 'started' | 'stopping' | 'busy' | 'refused'; text: string }
 type VoiceRoad = 'hold' | 'command'
 
-export async function toggleVoiceCapture(opts: { env?: NodeJS.ProcessEnv } = {}): Promise<VoiceToggleOutcome> {
+export async function toggleVoiceCapture(): Promise<VoiceToggleOutcome> {
   if (snapshot.phase === 'recording' && active !== null) {
-    stopVoiceCapture(opts)
+    stopVoiceCapture()
     return { kind: 'stopping', text: TRANSCRIBING_FOOTER }
   }
-  return startVoiceCapture({ ...opts, road: 'command' })
+  return startVoiceCapture({ road: 'command' })
 }
 
-export function stopVoiceCapture(_opts: { env?: NodeJS.ProcessEnv } = {}): boolean {
+export function stopVoiceCapture(): boolean {
   if (snapshot.phase !== 'recording' || active === null) return false
   void finishCapture('key')
   return true
 }
 
-export async function startVoiceCapture(opts: { env?: NodeJS.ProcessEnv; road?: VoiceRoad } = {}): Promise<VoiceToggleOutcome> {
-  const env = opts.env ?? hostEnv()
+export async function startVoiceCapture(opts: { road?: VoiceRoad } = {}): Promise<VoiceToggleOutcome> {
+  const env = hostEnv()
   const refuse = (text: string): VoiceToggleOutcome => { receipt(text, 'error'); return { kind: 'refused', text } }
   if (snapshot.phase === 'transcribing') {
     receipt(BUSY_RECEIPT, 'info')

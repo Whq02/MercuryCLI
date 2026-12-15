@@ -17,10 +17,10 @@ import { stopReasonOf } from './toolWire.js'
 import { editorContextOf, editorContextResource } from './editorContext.js'
 import { sessionLineOf, replayUpdatesOf } from './replay.js'
 import { acpPromptToComposerDocument, composerDocumentBlocks } from './prompt.js'
-import type { AcpServerOptions, AcpServerState, AcpSessionState } from './state.js'
+import type { AcpServerState, AcpSessionState } from './state.js'
 import { attachSession } from './attach.js'
 
-export function sessionRequests(app: AgentApp, server: AcpServerState, opts: AcpServerOptions): AgentApp {
+export function sessionRequests(app: AgentApp, server: AcpServerState): AgentApp {
   const { sessions, pendingLoads } = server
   const requireSignIn = async (): Promise<void> => {
     if (await acpSignInRequired()) throw acpAuthRequiredError(server.authFacts)
@@ -58,7 +58,7 @@ export function sessionRequests(app: AgentApp, server: AcpServerState, opts: Acp
       }
     })
     .onRequest('authenticate', async ctx => {
-      await acpAuthenticate(ctx, server.authFacts, opts.signIn)
+      await acpAuthenticate(ctx, server.authFacts)
       return {}
     })
     .onRequest('session/new', async ctx => {
