@@ -12,8 +12,6 @@ import type { EngineGpu } from './server/models.js'
 import { engineVerdicts } from './server/serve.js'
 
 export type EngineIo = MachineIo & {
-  env?: NodeJS.ProcessEnv
-  home?: string
   signal?: AbortSignal
   onAsk?: (asked: string) => void
 }
@@ -30,15 +28,15 @@ export function engineCommand(entry: string): { command: string; args: string[] 
 
 export const ENGINE_COMMAND_WORDS = `mercury ${ENGINE_FLAG}`
 
-function keptEngineVerdicts(io: Pick<EngineIo, 'env' | 'home'>, llama: Pick<EngineLlamaFacts, 'gpu' | 'build' | 'binary' | 'commit'>): EngineVerdicts | undefined {
+function keptEngineVerdicts(llama: Pick<EngineLlamaFacts, 'gpu' | 'build' | 'binary' | 'commit'>): EngineVerdicts | undefined {
   if (llama.binary === undefined || llama.gpu === undefined) return undefined
-  const kept = engineVerdicts({ root: hfCacheRoot(io.env ?? hostEnv(), io.home), configHome: getMercuryHome(), llama: { binary: llama.binary, ...(llama.build !== undefined ? { build: llama.build } : {}), ...(llama.commit !== undefined ? { commit: llama.commit } : {}) }, deviceBytes: llama.gpu.usableBytes })
+  const kept = engineVerdicts({ root: hfCacheRoot(), configHome: getMercuryHome(), llama: { binary: llama.binary, ...(llama.build !== undefined ? { build: llama.build } : {}), ...(llama.commit !== undefined ? { commit: llama.commit } : {}) }, deviceBytes: llama.gpu.usableBytes })
   return (point, window, name = point.shortName) => seat => kept.said(point, { name, window, promptCacheGib: point.promptCacheGib }, seat)
 }
 
-export function engineMachineOf(io: MachineIo & Pick<EngineIo, 'env' | 'home'>, llama: Pick<EngineLlamaFacts, 'gpu' | 'build' | 'binary' | 'commit'>): EngineMachine {
+export function engineMachineOf(io: MachineIo, llama: Pick<EngineLlamaFacts, 'gpu' | 'build' | 'binary' | 'commit'>): EngineMachine {
   const build = Number(llama.build)
-  const verdicts = keptEngineVerdicts(io, llama)
+  const verdicts = keptEngineVerdicts(llama)
   return { ...readEngineMachine({ ...io, ...(llama.gpu !== undefined ? { gpu: llama.gpu } : {}), ...(Number.isInteger(build) ? { llamaBuild: build } : {}) }), ...(verdicts !== undefined ? { verdicts } : {}) }
 }
 
@@ -62,7 +60,7 @@ async function systemEngineGpu(): Promise<EngineGpu | undefined> {
 
 export async function findLocalEngine(io: EngineIo = {}): Promise<LocalEngine> {
   const { readLlamaFacts } = await import('./server/main.js')
-  const llama = await readLlamaFacts({ ...(io.env !== undefined ? { env: io.env } : {}), ...(io.home !== undefined ? { home: io.home } : {}), ...(io.platform !== undefined ? { platform: io.platform } : {}), ...(io.signal !== undefined ? { signal: io.signal } : {}), ...(io.onAsk !== undefined ? { onAsk: io.onAsk } : {}) })
+  const llama = await readLlamaFacts({ ...(io.signal !== undefined ? { signal: io.signal } : {}), ...(io.onAsk !== undefined ? { onAsk: io.onAsk } : {}) })
   const readsSystem = llama.gpu === undefined && !llama.found && !io.signal?.aborted
   if (readsSystem) io.onAsk?.("the system's own list of this machine's graphics")
   const gpu = llama.gpu ?? (readsSystem ? await systemEngineGpu() : undefined)

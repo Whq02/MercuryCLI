@@ -9,9 +9,6 @@ import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { machineJsonText } from '../../../platform/text/machineJson.js'
 
 type EngineServerIo = {
-  env?: NodeJS.ProcessEnv
-  home?: string
-  platform?: NodeJS.Platform
   signal?: AbortSignal
   onAsk?: (asked: string) => void
 }
@@ -21,10 +18,10 @@ const USAGE = 'usage: mercury --local-engine --version | models [--json] | pull 
 export type EngineLlamaFacts = { found: boolean; binary?: string; pinned?: boolean; refused?: string; refusals?: readonly LlamaRefusal[]; gpu?: EngineGpu; runtime: string; release: typeof LLAMACPP_RELEASE } & LlamaServerVersion
 
 export async function readLlamaFacts(io: EngineServerIo = {}): Promise<EngineLlamaFacts> {
-  const env = io.env ?? hostEnv()
-  const home = io.home ?? homedir()
-  const runtime = llamaRuntimeBin(home, io.platform ?? process.platform, env)
-  const resolved = await resolveLlamaServer({ env, home, needs: ENGINE_LINE_NEEDS, ...(io.platform !== undefined ? { platform: io.platform } : {}), ...(io.signal !== undefined ? { signal: io.signal } : {}), ...(io.onAsk !== undefined ? { onAsk: io.onAsk } : {}) })
+  const env = hostEnv()
+  const home = homedir()
+  const runtime = llamaRuntimeBin(home, process.platform, env)
+  const resolved = await resolveLlamaServer({ env, home, needs: ENGINE_LINE_NEEDS, ...(io.signal !== undefined ? { signal: io.signal } : {}), ...(io.onAsk !== undefined ? { onAsk: io.onAsk } : {}) })
   return { ...resolved, runtime, release: LLAMACPP_RELEASE }
 }
 

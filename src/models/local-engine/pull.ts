@@ -1,6 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { closeSync, mkdirSync, openSync, readdirSync, statSync } from 'node:fs'
-import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { getMercuryHome } from '../../platform/environment/envUtils.js'
 import { subprocessEnv } from '../../platform/processes/subprocessEnv.js'
@@ -59,14 +58,14 @@ export function stopEnginePull(repo: string): boolean {
 export async function pullCheckpoint(repo: string, onProgress: (progress: EnginePullProgress) => void, io: PullIo = {}): Promise<void> {
   const point = engineCheckpointOf(repo)
   if (point === undefined) throw new EnginePullError(`Mercury's engine has no checkpoint named ${repo}`, repo, false)
-  const root = hfCacheRoot(io.env ?? hostEnv(), io.home ?? homedir())
+  const root = hfCacheRoot()
   const logDir = join(getMercuryHome(), 'local-engine')
   mkdirSync(logDir, { recursive: true })
   const logFd = openSync(join(logDir, `pull-${cacheDirOfRepo(point.repo)}.log`), 'a')
   const { command, args } = engineCommand(engineEntry())
   let child: ChildProcess
   try {
-    child = spawn(command, [...args, 'pull', point.repo], { env: { ...(io.env === undefined ? subprocessEnv() : io.env) }, stdio: ['ignore', logFd, logFd], windowsHide: true })
+    child = spawn(command, [...args, 'pull', point.repo], { env: subprocessEnv(), stdio: ['ignore', logFd, logFd], windowsHide: true })
   } finally {
     closeSync(logFd)
   }

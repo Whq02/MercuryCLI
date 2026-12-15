@@ -42,7 +42,7 @@ function rowOfCheckpoint(point: EngineCheckpoint, machine: EngineMachine, disk: 
 }
 
 export function readEngineInventory(io: InventoryIo = {}): EngineModelRow[] {
-  const root = hfCacheRoot(io.env ?? hostEnv(), io.home ?? homedir())
+  const root = hfCacheRoot()
   const machine = io.machine ?? readEngineMachine(io)
   const served = io.served ?? servedByEngine()
   const rows = ENGINE_CHECKPOINTS.map(point => rowOfCheckpoint(point, machine, ggufOnDisk(root, point.gguf), served.find(row => row.repo.toLowerCase() === point.repo.toLowerCase()), rememberedEngineWindow(point.repo)))
