@@ -56,28 +56,28 @@ function llamaFlagsOf(help: string): Set<string> {
 
 const read = new Map<string, LlamaEngine>()
 
-async function readLlamaEngine(path: string, where: LlamaEngine['where'], seam: SetupIo & { serverArgs?: string[] } = {}, retry = 'look again'): Promise<LlamaEngine | undefined> {
+async function readLlamaEngine(path: string, where: LlamaEngine['where'], seam: SetupIo = {}, retry = 'look again'): Promise<LlamaEngine | undefined> {
   const io = resolveSetupIo(seam)
   let stamp = ''
   try {
     stamp = String(statSync(path).mtimeMs)
   } catch (error) {
     if (!isENOENT(error)) throw error
-    if (!seam.serverArgs) return undefined
+    return undefined
   }
-  const key = path + '\0' + stamp + '\0' + (seam.serverArgs ?? []).join('\0')
+  const key = path + '\0' + stamp + '\0'
   const known = read.get(key)
   if (known !== undefined) return { ...known, where }
-  const version = await io.exec(path, [...(seam.serverArgs ?? []), '--version'], { timeoutMs: 15_000 })
+  const version = await io.exec(path, ['--version'], { timeoutMs: 15_000 })
   const said = llamaBuildOf(version.stdout + '\n' + version.stderr)
   if (said.build === undefined && said.commit === undefined) {
     const loader = version.stderr.trim().split('\n')[0]!
     const unstartable = llamaServerStartsOutcome({ code: version.rc, ...(loader !== '' ? { failed: loader } : {}) }, io.platform, retry)
     return unstartable === undefined ? undefined : { path, where, flags: new Set(), unstartable }
   }
-  const help = await io.exec(path, [...(seam.serverArgs ?? []), '--help'], { timeoutMs: 15_000 })
+  const help = await io.exec(path, ['--help'], { timeoutMs: 15_000 })
   const flags = llamaFlagsOf(help.stdout + '\n' + help.stderr)
-  const devices = hostOsFamily(io.platform) !== 'darwin' && flags.has(LLAMA_DEVICES_FLAG) ? await io.exec(path, [...(seam.serverArgs ?? []), LLAMA_DEVICES_FLAG], { timeoutMs: 15_000 }) : undefined
+  const devices = hostOsFamily(io.platform) !== 'darwin' && flags.has(LLAMA_DEVICES_FLAG) ? await io.exec(path, [LLAMA_DEVICES_FLAG], { timeoutMs: 15_000 }) : undefined
   const card = devices !== undefined ? llamaGpuOf(devices.stdout + '\n' + devices.stderr) : undefined
   const engine: LlamaEngine = { path, where, ...said, flags, ...(card !== undefined ? { card } : {}) }
   read.set(key, engine)
@@ -95,8 +95,7 @@ export async function nameLlamaServer(path: string, seam: SetupIo = {}): Promise
   return engine
 }
 
-export async function llamaServerPaths(seam: SetupIo & { serverCommand?: string } = {}): Promise<{ path: string; where: LlamaEngine['where'] }[]> {
-  if (seam.serverCommand) return [{ path: seam.serverCommand, where: 'named' }]
+export async function llamaServerPaths(seam: SetupIo = {}): Promise<{ path: string; where: LlamaEngine['where'] }[]> {
   const io = resolveSetupIo(seam)
   const found: { path: string; where: LlamaEngine['where'] }[] = []
   const add = (path: string | undefined, where: LlamaEngine['where']): void => { if (path !== undefined && !found.some(row => row.path === path)) found.push({ path, where }) }
@@ -111,7 +110,7 @@ export async function llamaServerPaths(seam: SetupIo & { serverCommand?: string 
   return found
 }
 
-export async function llamaEngineCandidates(seam: SetupIo & { serverCommand?: string; serverArgs?: string[] } = {}): Promise<LlamaEngine[]> {
+export async function llamaEngineCandidates(seam: SetupIo = {}): Promise<LlamaEngine[]> {
   const found: LlamaEngine[] = []
   for (const { path, where } of await llamaServerPaths(seam)) {
     const engine = await readLlamaEngine(path, where, seam)

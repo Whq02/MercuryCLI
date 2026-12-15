@@ -41,10 +41,10 @@ export async function sizeGgufModel(model: GgufModel, folder: string, engine: Ll
   const kept = readLlamaProjections(file)
   const one = gate(GGUF_ASKS_AT_ONCE)
   const ask = async (line: GgufLine | 'today'): Promise<LlamaProjection | undefined> => {
-    const args = ggufServerArgs(model, directory, 0, engine.flags, line, seam.serverArgs)
+    const args = ggufServerArgs(model, directory, 0, engine.flags, line)
     const key = llamaProjectionKey(engine, deviceBytes, files, args)
     if (key === undefined || kept[key] !== undefined || from === 'kept') return key === undefined ? undefined : kept[key]
-    const projection = await one(() => askLlamaProjection(engine.path, args, { ...(seam.signal !== undefined ? { signal: seam.signal } : {}), ...(seam.projectionWaitMs !== undefined ? { waitMs: seam.projectionWaitMs } : {}) }))
+    const projection = await one(() => askLlamaProjection(engine.path, args, { ...(seam.signal !== undefined ? { signal: seam.signal } : {}) }))
     if (projection !== undefined) {
       kept[key] = projection
       keepLlamaProjection(file, key, projection)

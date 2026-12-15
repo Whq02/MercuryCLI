@@ -50,7 +50,6 @@ export interface ResolvedSetupIo {
   exec: (file: string, args: string[], opts?: ExecOptions) => Promise<ExecResult>
   totalMemoryBytes: number
   parallelSlots?: number
-  cacheType?: string
   readTruth: () => Promise<LocalServerTruth>
   writeWindow: (root: string, tag: string, window: number) => void
   focusedConnector: () => SessionModelDoor
@@ -152,39 +151,33 @@ function defaultParallelSlots(): number | undefined {
 
 export function resolveSetupIo(io: SetupIo = {}): ResolvedSetupIo {
   const env = io.env ?? hostEnv()
-  const platform = io.platform ?? process.platform
-  const exists = io.exists ?? ((path: string) => existsSync(path))
-  const home = io.home ?? homedir()
-  const fetchImpl = io.fetchImpl ?? localFetch
-  const timeoutMs = io.timeoutMs ?? SETUP_READ_TIMEOUT_MS
-  const totalMemoryBytes = io.totalMemoryBytes ?? totalmem()
-  const parallelSlots = io.parallelSlots ?? defaultParallelSlots()
+  const platform = process.platform
+  const parallelSlots = defaultParallelSlots()
   return {
     env,
     platform,
-    home,
-    configHome: io.configHome ?? getMercuryHome(),
-    now: io.now ?? Date.now,
-    sleep: io.sleep ?? defaultSleep,
+    home: homedir(),
+    configHome: getMercuryHome(),
+    now: Date.now,
+    sleep: defaultSleep,
     ...(io.signal !== undefined ? { signal: io.signal } : {}),
-    fetchImpl,
-    timeoutMs,
-    startWaitMs: io.startWaitMs ?? SETUP_START_WAIT_MS,
-    installWaitMs: io.installWaitMs ?? SETUP_INSTALL_WAIT_MS,
-    pullIdleMs: io.pullIdleMs ?? SETUP_PULL_IDLE_MS,
-    which: io.which ?? (async name => whichOnPath(name, env, platform, io.exists ?? executable)),
-    exists,
-    realpath: io.realpath ?? defaultRealpath,
-    exec: io.exec ?? defaultExec,
-    totalMemoryBytes,
+    fetchImpl: localFetch,
+    timeoutMs: SETUP_READ_TIMEOUT_MS,
+    startWaitMs: SETUP_START_WAIT_MS,
+    installWaitMs: SETUP_INSTALL_WAIT_MS,
+    pullIdleMs: SETUP_PULL_IDLE_MS,
+    which: async name => whichOnPath(name, env, platform, executable),
+    exists: (path: string) => existsSync(path),
+    realpath: defaultRealpath,
+    exec: defaultExec,
+    totalMemoryBytes: totalmem(),
     ...(parallelSlots !== undefined ? { parallelSlots } : {}),
-    ...(io.cacheType !== undefined ? { cacheType: io.cacheType } : {}),
-    readTruth: io.readTruth ?? (() => readLocalMachineTruth({ env, platform, home, fetchImpl, timeoutMs, totalMemoryBytes }, 'ollama')),
-    writeWindow: io.writeWindow ?? ((root, tag, window) => writeLocalWindowSetting({ id: tag, server: 'ollama', baseUrl: `${root}/v1` }, window)),
-    focusedConnector: io.focusedConnector ?? (() => getFocusedSessionConnector()),
-    currentModel: io.currentModel ?? defaultCurrentModel,
+    readTruth: () => readLocalMachineTruth({ env }, 'ollama'),
+    writeWindow: (root, tag, window) => writeLocalWindowSetting({ id: tag, server: 'ollama', baseUrl: `${root}/v1` }, window),
+    focusedConnector: () => getFocusedSessionConnector(),
+    currentModel: defaultCurrentModel,
     ...(io.setAppState !== undefined ? { setAppState: io.setAppState } : {}),
-    persist: io.persist ?? (setting => persistModelChoice(setting)),
+    persist: setting => persistModelChoice(setting),
   }
 }
 

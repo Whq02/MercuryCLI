@@ -62,11 +62,11 @@ function serverRowWords(sizeBytes: number | undefined, trainedMax: number | unde
   return parts.join(' · ')
 }
 
-function pullCandidateRows(truth: LocalServerTruth, listed: ReadonlySet<string>, slots?: number, cacheType?: string, candidates: readonly SetupPullCandidate[] = SETUP_PULL_CANDIDATES): SetupModelRow[] {
+function pullCandidateRows(truth: LocalServerTruth, listed: ReadonlySet<string>, slots?: number, candidates: readonly SetupPullCandidate[] = SETUP_PULL_CANDIDATES): SetupModelRow[] {
   const rows: SetupModelRow[] = []
   for (const candidate of candidates) {
     if (listed.has(candidate.tag)) continue
-    const fit = cappedLocalWindowFit(fitLocalWindowOn(truth, { name: candidate.tag, weightsBytes: candidate.sizeBytes, geometry: candidate.geometry, trainedMax: candidate.trainedMax }, slots, cacheType))
+    const fit = cappedLocalWindowFit(fitLocalWindowOn(truth, { name: candidate.tag, weightsBytes: candidate.sizeBytes, geometry: candidate.geometry, trainedMax: candidate.trainedMax }, slots))
     const summary = { window: fit.window, fits: fit.fits }
     rows.push({ tag: candidate.tag, on: 'pull', words: pullRowWords(candidate, summary), sizeBytes: candidate.sizeBytes, trainedMax: candidate.trainedMax, fit: summary })
   }
@@ -119,7 +119,7 @@ export async function readModelChoice(root: string, label: string, seam: SetupIo
   const current = io.currentModel() ?? undefined
   const currentTag = currentWireTag(current)
   const nothingLocal = currentTag === undefined
-  const rows = markRows([...serverRows, ...pullCandidateRows(truth, names, io.parallelSlots, io.cacheType)], currentTag)
+  const rows = markRows([...serverRows, ...pullCandidateRows(truth, names, io.parallelSlots)], currentTag)
   return {
     rows,
     ...(current !== undefined ? { current } : {}),

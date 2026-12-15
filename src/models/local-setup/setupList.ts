@@ -58,7 +58,7 @@ export async function readSetupMachine(seam: GgufSetupIo = {}): Promise<SetupMac
   const engines = await llamaEngineCandidates(seam)
   const ollama = await findOllamaInstall(seam)
   const first = engines.find(engine => engine.unstartable === undefined)
-  const fetches = first === undefined && (seam.release ?? (await pickLlamaRelease({ platform }))).asset !== undefined
+  const fetches = first === undefined && (await pickLlamaRelease({ platform })).asset !== undefined
   const engineWords = first === undefined ? 'no llama.cpp' : llamaEngineName(first)
   const line = [place(platform), gibWords(totalMemoryBytes), `${gibWords((llamaDevice(machine, first) ?? machine).limitBytes)} for models`, `${gibWords(available)} free now`, engineWords, ollama.found === 'none' ? 'Ollama not installed' : 'Ollama installed'].join(' · ')
   return { line, machine, freeBytes: available, engines, fetches, ollama: ollama.found !== 'none' }
@@ -136,7 +136,7 @@ export async function readSetupBank(setup: SetupMachine, seam: GgufSetupIo = {})
 
 async function pinnedSuggestions(setup: SetupMachine, seam: GgufSetupIo): Promise<{ models: GgufModel[]; said?: string }> {
   const io = resolveSetupIo(seam)
-  const options = ggufHubOptions(seam.hubBase, io.signal)
+  const options = ggufHubOptions(io.signal)
   const models: GgufModel[] = []
   let said: string | undefined
   const sized = (repo: string, revision: string, recipe: HostRecipe): Promise<GgufModel> => hubGgufModel(repo, revision, recipe, { ...options, ...sizing(io) })
@@ -176,7 +176,7 @@ export async function readSetupHub(setup: SetupMachine, seam: GgufSetupIo = {}):
 
 export async function searchSetupHub(query: string, setup: SetupMachine, seam: GgufSetupIo = {}): Promise<SetupGroupRead> {
   const io = resolveSetupIo(seam)
-  const options = ggufHubOptions(seam.hubBase, io.signal)
+  const options = ggufHubOptions(io.signal)
   const text = query.trim()
   const searched: SetupRow = { ...searchRow, foundBy: text }
   if (/^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._-]*$/.test(text)) {

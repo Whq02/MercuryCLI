@@ -19,9 +19,8 @@ import type { SetupIo } from './setupTypes.js'
 export const GGUF_IDLE_SECONDS = 900
 const GGUF_SAMPLING_FLAGS: ReadonlyArray<readonly [string, string]> = [['temp', '--temp'], ['top_p', '--top-p'], ['top_k', '--top-k'], ['min_p', '--min-p']]
 const ggufDraftArgs = (depth: number = GGUF_DRAFT.depth): string[] => ['--spec-draft-n-max', String(depth), '--spec-draft-type-k', GGUF_DRAFT.cache, '--spec-draft-type-v', GGUF_DRAFT.cache, '--spec-draft-n-ubatch', String(GGUF_DRAFT.ubatch)]
-export interface GgufServerIo extends SetupIo { cwd?: string; port?: number; owner?: OwnerKey; serverCommand?: string; serverArgs?: string[]; engine?: LlamaEngine; projectionWaitMs?: number }
+export interface GgufServerIo extends SetupIo { port?: number; owner?: OwnerKey; engine?: LlamaEngine }
 export async function findLlamaServer(seam: GgufServerIo = {}): Promise<string | undefined> {
-  if (seam.serverCommand) return seam.serverCommand
   return (await llamaServerPaths(seam))[0]?.path
 }
 async function engineOf(seam: GgufServerIo): Promise<{ command: string; flags: ReadonlySet<string>; discreteCard: boolean }> {
@@ -39,7 +38,7 @@ function ggufSamplingArgs(model: GgufModel, flags: ReadonlySet<string>): string[
     return typeof value === 'number' && Number.isFinite(value) && flags.has(flag) ? [flag, flagNumber(value)] : []
   })
 }
-export function ggufServerArgs(model: GgufModel, directory: string, port: number, flags: ReadonlySet<string>, line: GgufLine | 'today', serverArgs: readonly string[] = [], cacheRamMib: number = PROMPT_CACHE_MAX_MIB): string[] {
+export function ggufServerArgs(model: GgufModel, directory: string, port: number, flags: ReadonlySet<string>, line: GgufLine | 'today', cacheRamMib: number = PROMPT_CACHE_MAX_MIB): string[] {
   const today = line === 'today'
   const window = today ? model.fit!.window : line.window
   const cache = today ? model.fit!.cacheType : line.cache
@@ -48,7 +47,6 @@ export function ggufServerArgs(model: GgufModel, directory: string, port: number
   const draft = drafted || (today && ggufCarriesDraftHead(model))
   const lazy = !today && ggufLazyOnCpu(model.headers ?? [], flags)
   return [
-    ...serverArgs,
     '--model', join(directory, model.recipe.weightFile!),
     ...(model.recipe.mmproj ? ['--mmproj', join(directory, model.recipe.mmproj), ...(!today && line.projector === 'cpu' ? ['--no-mmproj-offload'] : [])] : []),
     '--alias', ggufModelName(model.recipe), '--host', '127.0.0.1', '--port', String(port), '--jinja',
@@ -75,11 +73,11 @@ export async function ggufServerPlan(model: GgufModel, folder: string, seam: Ggu
   const freeRoom = discreteCard ? freeBytes : freeBytes - plan.takesBytes
   const hardwareRoom = limitBytes === undefined ? freeRoom : discreteCard ? limitBytes : limitBytes - plan.needBytes
   const promptCacheMib = sizedPromptCacheMib(Math.min(freeRoom, hardwareRoom))
-  const project = seam.cwd ?? getCwd()
+  const project = getCwd()
   return {
     name: 'local-gguf',
     command,
-    args: ggufServerArgs(model, model.folder ?? bankModelPath(folder, model.recipe), port, flags, choice.kind === 'today' ? 'today' : choice.option, seam.serverArgs, promptCacheMib),
+    args: ggufServerArgs(model, model.folder ?? bankModelPath(folder, model.recipe), port, flags, choice.kind === 'today' ? 'today' : choice.option, promptCacheMib),
     cwd: servicesDir(project),
     project,
     lifecycle: 'project',
@@ -120,7 +118,7 @@ export async function startGgufServer(model: GgufModel, spec: ServiceSpec, seam:
     forgetGgufServer(root)
   }
   try {
-    const deadline = io.now() + (seam.startWaitMs ?? 10 * 60_000)
+    const deadline = io.now() + 10 * 60_000
     for (;;) {
       io.signal?.throwIfAborted()
       const ready = await waitForReady(project, spec.name, 500)

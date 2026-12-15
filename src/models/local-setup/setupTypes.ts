@@ -1,6 +1,5 @@
 import type { LocalServerKind } from '../roads/local/localDiscovery.js'
 import type { ModelTransitionReceipt } from '../catalogue/modelTransition.js'
-import type { LocalServerTruth } from '../local-server/localServerTruth.js'
 import { type LocalWindowFit } from '../local-server/localWindowFit.js'
 import type { KvGeometry } from '../local-server/localServerMemory.js'
 
@@ -94,30 +93,8 @@ export interface SessionModelDoor {
 
 export interface SetupIo {
   env?: NodeJS.ProcessEnv
-  platform?: NodeJS.Platform
-  home?: string
-  configHome?: string
-  now?: () => number
-  sleep?: (ms: number) => Promise<void>
   signal?: AbortSignal
-  fetchImpl?: typeof fetch
-  timeoutMs?: number
-  startWaitMs?: number
-  installWaitMs?: number
-  pullIdleMs?: number
-  which?: (name: string) => Promise<string | undefined>
-  exists?: (path: string) => boolean
-  realpath?: (path: string) => string | undefined
-  exec?: (file: string, args: string[], opts?: ExecOptions) => Promise<ExecResult>
-  totalMemoryBytes?: number
-  parallelSlots?: number
-  cacheType?: string
-  readTruth?: () => Promise<LocalServerTruth>
-  writeWindow?: (root: string, tag: string, window: number) => void
-  focusedConnector?: () => SessionModelDoor
-  currentModel?: () => string | null | undefined
   setAppState?: SessionModelSetter
-  persist?: (setting: string) => { sentence: string }
 }
 
 export interface DetectedServer {

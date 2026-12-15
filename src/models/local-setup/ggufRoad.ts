@@ -4,13 +4,12 @@ import { flagPair } from '../../platform/substrate/flagRegistry.js'
 import { bankFolder, bankFree, bankModelPath, bankState, bytesWords, shortFolder, verifyBank } from '../hosting/bank.js'
 import { pullIntoBank } from '../hosting/bankPull.js'
 import { huggingFaceTokenRead, huggingFaceTokenUnreadNote, type HfFile } from '../hosting/hfRecipes.js'
-import type { HostRunner } from '../hosting/ssh.js'
 import type { HostRecipe } from '../hosting/recipes.js'
-import { LLAMACPP_RELEASE, type LlamaGlibcShort, type LlamaReleasePick } from '../local-engine/server/identity.js'
+import { LLAMACPP_RELEASE, type LlamaGlibcShort } from '../local-engine/server/identity.js'
 import { llamaGlibcWords, pickLlamaRelease } from '../local-engine/server/llama.js'
 import type { LocalServerKind } from '../roads/local/localDiscovery.js'
 import { gibWords, tokensWords } from '../local-server/localServerMemory.js'
-import { GGUF_CACHE_WORDS, ggufCacheWords, ggufOptionWords, ggufRoomWords, readGgufMachine, type GgufMachine } from './ggufFit.js'
+import { GGUF_CACHE_WORDS, ggufCacheWords, ggufOptionWords, ggufRoomWords, readGgufMachine } from './ggufFit.js'
 import { adoptGgufOnDisk, GGUF_FOUND_WORDS, ggufOnDisk, type FoundGguf } from './ggufFound.js'
 import { bankGgufModel, folderGgufModel, ggufCarriesDraftHead, ggufChoices, ggufHubOptions, ggufLargestFirst, ggufModelName, ggufPlanOf, ggufRowName, ggufTooLargeWords, localGgufHeaders, withProjector, type GgufChoice, type GgufModel } from './ggufModels.js'
 import { sizeGgufModel, stubGgufModel } from './ggufSizing.js'
@@ -40,7 +39,7 @@ export type GgufPick =
   | { kind: 'found'; found: FoundGguf }
   | { kind: 'hub'; repo: string; revision: string; model: GgufModel; projectors: HfFile[] }
   | { kind: 'server'; root: string; server: LocalServerKind; wireId: string; label: string; window?: number }
-export interface GgufSetupIo extends GgufServerIo { hubBase?: string; bankRunner?: HostRunner; machine?: GgufMachine; release?: LlamaReleasePick }
+export type GgufSetupIo = GgufServerIo
 
 const SETUP_ASK_KEEPS = '↵ keeps it'
 const SETUP_PULL_VALUE = 'pull'
@@ -146,7 +145,7 @@ export async function* runGgufChecklist(pick: GgufPick, ask: SetupAskFn, seam: G
     let engine = choice.known?.engine
     let verdict = choice.known?.verdict.words
     while (engine === undefined) {
-      const { asset, short } = seam.release ?? (await pickLlamaRelease({ platform: io.platform }))
+      const { asset, short } = await pickLlamaRelease({ platform: io.platform })
       const judged = [...choice.refused, ...choice.unchecked].map(row => `${row.verdict.words} (${row.engine.path})`)
       const words = [said, ...judged].filter(Boolean).join(' · ') || 'no llama.cpp on this machine'
       const pinLoads = llamaPinLoads(headers)
@@ -199,7 +198,7 @@ export async function* runGgufChecklist(pick: GgufPick, ask: SetupAskFn, seam: G
     const serverSeam: GgufServerIo = { ...seam, signal, engine }
     current = 'model'
     if (pick.kind === 'hub' && !bankState(recipe, folder).banked && ggufOnDisk(recipe, folder) === undefined) {
-      const stub = await stubGgufModel({ ...pick.model, recipe }, pick.repo, pick.revision, ggufHubOptions(seam.hubBase, signal), serverSeam)
+      const stub = await stubGgufModel({ ...pick.model, recipe }, pick.repo, pick.revision, ggufHubOptions(signal), serverSeam)
       const sized = stub === undefined ? pick.model : await sizeGgufModel(stub.model, folder, engine, device.limitBytes, serverSeam).finally(stub.clear)
       signal.throwIfAborted()
       if (ggufChoices(sized).length === 0) {
@@ -230,7 +229,7 @@ export async function* runGgufChecklist(pick: GgufPick, ask: SetupAskFn, seam: G
           yield line('model', 'running', `pulling ${size} into ${shortFolder(folder)}`)
           const tokenRead = huggingFaceTokenRead()
           try {
-            yield* streamed<ChecklistEvent, unknown>(emit => pullIntoBank(recipe, folder, { signal, ...(tokenRead.state === 'ok' ? { token: tokenRead.token } : {}), ...(seam.bankRunner !== undefined ? { runner: seam.bankRunner } : {}), hashProgress: said => emit(line('model', 'running', said)), progress: said => emit(line('model', 'running', said)) }))
+            yield* streamed<ChecklistEvent, unknown>(emit => pullIntoBank(recipe, folder, { signal, ...(tokenRead.state === 'ok' ? { token: tokenRead.token } : {}), hashProgress: said => emit(line('model', 'running', said)), progress: said => emit(line('model', 'running', said)) }))
           } catch (error) {
             if (tokenRead.state === 'unread' && !signal.aborted) throw new Error((error instanceof Error ? error.message : String(error)) + ' · ' + huggingFaceTokenUnreadNote(tokenRead.error))
             throw error

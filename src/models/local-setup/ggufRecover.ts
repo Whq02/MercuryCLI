@@ -6,7 +6,6 @@ import { GGUF_GPU_MEMORY_LOG } from './ggufFault.js'
 import { resolveSetupIo } from './setupIo.js'
 import type { SetupIo } from './setupTypes.js'
 
-interface GgufRestartIo extends SetupIo { readyWaitMs?: number }
 type GgufRestart = { ok: true; gpuMemory: boolean } | { ok: false; gpuMemory: boolean; words: string }
 
 export function startedServiceOf(root: string): { cwd: string; name: string } | undefined {
@@ -20,7 +19,7 @@ export async function ggufGpuMemorySaid(root: string): Promise<boolean> {
   return !('error' in logs) && logs.lines.some(line => GGUF_GPU_MEMORY_LOG.test(line))
 }
 
-export async function restartGgufServer(root: string, seam: GgufRestartIo = {}): Promise<GgufRestart> {
+export async function restartGgufServer(root: string, seam: SetupIo = {}): Promise<GgufRestart> {
   const io = resolveSetupIo(seam)
   const service = startedServiceOf(root)
   const gpuMemory = await ggufGpuMemorySaid(root)
@@ -32,7 +31,7 @@ export async function restartGgufServer(root: string, seam: GgufRestartIo = {}):
   const afterStop = (words: string): GgufRestart => ({ ok: false, gpuMemory, words: `Mercury stopped the server it started at ${root} to start it again: ${words}` })
   const started = await startService({ spec, sessionId: getSessionId() })
   if ('error' in started) return afterStop(started.error)
-  const deadline = io.now() + (seam.readyWaitMs ?? 10 * 60_000)
+  const deadline = io.now() + 10 * 60_000
   while (io.now() < deadline) {
     if (io.signal?.aborted) return { ok: true, gpuMemory }
     const state = await waitForReady(service.cwd, service.name, 500)

@@ -28,11 +28,6 @@ const SYSTEMD_OLLAMA_UNITS = ['/etc/systemd/system/ollama.service', '/lib/system
 
 export interface LocalServerIo {
   env?: NodeJS.ProcessEnv
-  fetchImpl?: typeof fetch
-  timeoutMs?: number
-  platform?: NodeJS.Platform
-  home?: string
-  totalMemoryBytes?: number
 }
 
 interface LoadedModelTruth {
@@ -188,14 +183,14 @@ export function localUid(): number | undefined {
   }
 }
 
-export function resolveLocalServerIo(io: LocalServerIo): Required<LocalServerIo> {
+export function resolveLocalServerIo(io: LocalServerIo) {
   return {
     env: io.env ?? hostEnv(),
-    fetchImpl: io.fetchImpl ?? localFetch,
-    timeoutMs: io.timeoutMs ?? LOCAL_SERVER_READ_TIMEOUT_MS,
-    platform: io.platform ?? process.platform,
-    home: io.home ?? homedir(),
-    totalMemoryBytes: io.totalMemoryBytes ?? totalmem(),
+    fetchImpl: localFetch,
+    timeoutMs: LOCAL_SERVER_READ_TIMEOUT_MS,
+    platform: process.platform,
+    home: homedir(),
+    totalMemoryBytes: totalmem(),
   }
 }
 

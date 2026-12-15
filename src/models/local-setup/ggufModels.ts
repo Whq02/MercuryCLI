@@ -50,8 +50,8 @@ export const ggufLargestFirst = (model: GgufModel): boolean => model.header?.arc
 export const ggufSizeWords = (recipe: HostRecipe): string => bytesWords(recipe.weightsGb * 1e9)
 export const ggufTooLargeWords = (recipe: HostRecipe, limitBytes: number): string | undefined => (recipe.weightsGb * 1e9 > limitBytes ? `does not fit · needs ${gibWords(recipe.weightsGb * 1e9)} of ${gibWords(limitBytes)}` : undefined)
 
-export function ggufHubOptions(hubBase: string | undefined, signal: AbortSignal | undefined): HfHubOptions {
-  const base = hubBase ?? huggingFaceHubBase()
+export function ggufHubOptions(signal: AbortSignal | undefined): HfHubOptions {
+  const base = huggingFaceHubBase()
   const token = huggingFaceTokenRead()
   return { ...(base !== undefined ? { base } : {}), ...(signal !== undefined ? { signal } : {}), ...(token.state === 'ok' ? { token: token.token } : {}) }
 }

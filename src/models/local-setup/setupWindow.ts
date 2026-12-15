@@ -18,7 +18,7 @@ export async function chooseWindow(root: string, tag: string, seam: SetupIo = {}
   const arch = str(info['general.architecture'])
   const trainedMax = (arch ? num(info[`${arch}.context_length`]) : undefined) ?? listed.trainedContext
   const truth = await io.readTruth()
-  const fit = fitLocalWindowOn(truth, { name: tag, weightsBytes: listed.sizeBytes, geometry, ...(trainedMax !== undefined ? { trainedMax } : {}) }, io.parallelSlots, io.cacheType)
+  const fit = fitLocalWindowOn(truth, { name: tag, weightsBytes: listed.sizeBytes, geometry, ...(trainedMax !== undefined ? { trainedMax } : {}) }, io.parallelSlots)
   const choice: WindowChoice = { ...cappedLocalWindowFit(fit), tag }
   io.writeWindow(root, tag, choice.window)
   return choice
