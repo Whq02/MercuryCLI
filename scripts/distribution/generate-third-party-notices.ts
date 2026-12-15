@@ -258,7 +258,7 @@ lines.push('## Preserved NOTICE files (Apache-2.0 §4(d))')
 lines.push('')
 if (preservedNotices.length === 0) {
   lines.push(
-    'The sweep read the root of every bundled package listed above for a `NOTICE`, `NOTICE.txt` or `NOTICE.md` file and found **none**: those packages publish a licence file and no NOTICE. A NOTICE file a bundled package brings is reproduced here verbatim on regeneration, and `scripts/distribution/prove-distribution-notices.ts` fails the gate when this section differs from the NOTICE files the bundled packages hold.',
+    'The sweep read the root of every bundled package listed above for a `NOTICE`, `NOTICE.txt` or `NOTICE.md` file and found **none**: those packages publish a licence file and no NOTICE. A NOTICE file a bundled package brings is reproduced here verbatim on regeneration.',
   )
 } else {
   lines.push(
