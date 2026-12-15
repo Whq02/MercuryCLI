@@ -4,10 +4,8 @@ import type { Message } from '../../engine/message-shapes/message.js'
 import type { PermissionDecision } from '../../permissions/rules/permissions.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { runForkedAgent, type CacheSafeParams, type ForkedAgentParams } from '../../crew/agents/forkedAgent.js'
-import { EMPTY_USAGE, type NonNullableUsage } from '../../engine/request-parts/emptyUsage.js'
 import { outageIsRefusal } from '../../engine/requests/reconnectLadder.js'
 import { recoveryNoticeFacts } from '../../engine/requests/recoveryBudget.js'
-import { accumulateUsage } from '../../models/roads/anthropic/cacheAndUsage.js'
 import { createUserMessage } from '../../engine/message-shapes/factories.js'
 import { handoffReask, measureNovelty, noveltyRecord } from './handoffNovelty.js'
 import { stampToday } from './entryPage.js'
@@ -64,22 +62,17 @@ export function noteGivenLine(sessionId: string): string | null {
   return note === null ? null : `Started from the note the last session left, written ${stampToday(note.at)} (${inThousands(note.text.length)} characters).`
 }
 
-export type AskRunner = (params: ForkedAgentParams) => Promise<{ messages: Message[]; terminal?: { reason: string }; totalUsage?: NonNullableUsage }>
-
 export async function askForHandoff(input: {
   cacheSafeParams: CacheSafeParams
   sessionId?: string
   signal?: AbortSignal
   localExit?: boolean
-  budgetMs?: number
   canUseTool?: CanUseToolFn
-  run?: AskRunner
-  onUsage?: (usage: NonNullableUsage) => void
 }): Promise<{ text: string; stored: boolean; reasked: boolean; overCap?: boolean } | null> {
   const sessionId = input.sessionId ?? String(getSessionId())
   if (!lineageJoined()) return null
   const abortController = new AbortController()
-  const budget = startTimeout(() => abortController.abort(new Error('the handoff ask ran past its budget')), input.budgetMs ?? HANDOFF_ASK_BUDGET_MS)
+  const budget = startTimeout(() => abortController.abort(new Error('the handoff ask ran past its budget')), HANDOFF_ASK_BUDGET_MS)
   const onParentAbort = (): void => abortController.abort(input.signal?.reason)
   if (input.signal?.aborted) onParentAbort()
   else input.signal?.addEventListener('abort', onParentAbort, { once: true })
@@ -101,7 +94,6 @@ export async function askForHandoff(input: {
     if (outage !== undefined && outageIsRefusal(outage.code)) abortController.abort(new Error("nothing listens at the model's address"))
   }
   try {
-    const run: AskRunner = input.run ?? runForkedAgent
     const askMessage: Message = { ...createUserMessage({ content: ask.text, isMeta: true }), replyEffort: 'low' }
     const params = (promptMessages: Message[]): ForkedAgentParams =>
       ({
@@ -117,15 +109,12 @@ export async function askForHandoff(input: {
         skipTranscript: true,
         skipCacheWrite: true,
       }) as ForkedAgentParams
-    const result = await run(params([askMessage]))
-    let usage = result.totalUsage ?? EMPTY_USAGE
+    const result = await runForkedAgent(params([askMessage]))
     if (result.terminal?.reason !== 'completed' || abortController.signal.aborted) {
-      input.onUsage?.(usage)
       return null
     }
     const first = assistantText(result.messages)
     if (first.trim() === '' || !lineageJoined()) {
-      input.onUsage?.(usage)
       return null
     }
     let text = first
@@ -135,15 +124,13 @@ export async function askForHandoff(input: {
     if (measure.reask && answer !== null) {
       reasked = true
       try {
-        const again = await run(params([askMessage, answer, { ...createUserMessage({ content: handoffReask(measure), isMeta: true }), replyEffort: 'low' }]))
-        usage = accumulateUsage(usage, again.totalUsage ?? EMPTY_USAGE)
+        const again = await runForkedAgent(params([askMessage, answer, { ...createUserMessage({ content: handoffReask(measure), isMeta: true }), replyEffort: 'low' }]))
         const second = again.terminal?.reason === 'completed' && !abortController.signal.aborted ? assistantText(again.messages) : ''
         if (second.trim() !== '') text = second
       } catch (error) {
         logForDebugging(`handoff re-ask failed for ${sessionId}; the first note stands: ${error instanceof Error ? error.message : String(error)}`)
       }
     }
-    input.onUsage?.(usage)
     if (text.length > HANDOFF_TEXT_CAP) {
       logForDebugging(`handoff note for ${sessionId} not stored: ${text.length} characters over the ${HANDOFF_TEXT_CAP} cap`)
       return { text, stored: false, reasked, overCap: true }
