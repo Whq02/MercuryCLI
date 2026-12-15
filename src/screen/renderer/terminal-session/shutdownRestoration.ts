@@ -156,10 +156,9 @@ let resumeHintPrinted = false
 export function resumeHintArgument(
   title: string | null | undefined,
   sessionId: string,
-  platform: NodeJS.Platform = process.platform,
 ): string {
   if (!title) return sessionId
-  return quoteResumeTitleForShell(title, platform)
+  return quoteResumeTitleForShell(title, process.platform)
 }
 
 export function printResumeHint(): void {

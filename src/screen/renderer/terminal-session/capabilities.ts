@@ -28,7 +28,8 @@ function sniffSynchronizedOutput(): boolean {
   return namedTerm || Boolean(hostMarker) || parseInt(env.VTE_VERSION ?? '', 10) >= 6800
 }
 
-export function isExtendedCsiSafe(env: Record<string, string | undefined> = hostEnv()): boolean {
+export function isExtendedCsiSafe(): boolean {
+  const env = hostEnv()
   const version = Number.parseInt(env.VTE_VERSION ?? '', 10)
   return !Number.isFinite(version) || version >= 5300
 }
@@ -100,13 +101,11 @@ export function upgradeExtendedKeysSupport(): void {
   for (const listener of [...extendedKeysListeners]) listener()
 }
 
-export function isProgressReportingAvailable(
-  env: Record<string, string | undefined> = hostEnv(),
-  tty: boolean = process.stdout.isTTY,
-): boolean {
+export function isProgressReportingAvailable(): boolean {
+  const env = hostEnv()
   const setting = getInitialSettings().activity?.progress
   if (setting !== undefined) return setting
-  if (!tty) return false
+  if (!process.stdout.isTTY) return false
   if (env.WT_SESSION || env.ConEmuANSI || env.ConEmuPID || env.ConEmuTask) return true
   const version = coerce(env.TERM_PROGRAM_VERSION)?.version
   if (version === undefined) return false
@@ -163,11 +162,8 @@ export function supportsHyperlinks(options?: SupportsHyperlinksOptions): boolean
 
 const CURSOR_HOME_WINDOWS = csi(0, 'f')
 
-export function isModernWindowsTerminal(
-  env: Record<string, string | undefined> = hostEnv(),
-  platform: string = process.platform,
-): boolean {
-  return isModernWindowsTerminalHost(env, platform)
+export function isModernWindowsTerminal(): boolean {
+  return isModernWindowsTerminalHost(hostEnv(), process.platform)
 }
 
 export function getClearTerminalSequence(): string {
