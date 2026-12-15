@@ -228,7 +228,7 @@ async function buildBundles() {
     const driveCases = (p: string): string[] => (/^[A-Za-z]:/.test(p) ? [p[0]!.toUpperCase() + p.slice(1), p[0]!.toLowerCase() + p.slice(1)] : [p]);
     return [forward, backward, escaped].flatMap(driveCases).filter((p, i, a) => a.indexOf(p) === i);
   };
-  const neutralOf = (name: string, raw: string): string => {
+  const neutralOf = (raw: string): string => {
     let neutral = raw;
     for (const dir of vendorDirsToErase) {
       for (const spelling of spellingsOf(`${dir}/`)) neutral = neutral.split(spelling).join(NEUTRAL_VENDOR);
@@ -242,13 +242,13 @@ async function buildBundles() {
     [BUNDLE_FILES.sessionJob, sessionJobResult],
     [BUNDLE_FILES.engine, engineResult],
   ] as const) {
-    const settledOne = settledCliSource(name, neutralOf(name, await builtOne.outputs[0]!.text()));
+    const settledOne = settledCliSource(name, neutralOf(await builtOne.outputs[0]!.text()));
     writeFileSync(resolve(OUT, name), settledOne);
   }
   {
     const written: CliFile[] = [];
     for (const output of result.outputs) written.push({ name: output.path.replace(/^.*[\\/]/, ''), text: await output.text() });
-    const built = bindingsThroughOneExport(written, entryUrlBanner(BUNDLE_FILES.cli)).map(({ name, text }) => ({ name, text: settledCliSource(name, neutralOf(name, text)) }));
+    const built = bindingsThroughOneExport(written, entryUrlBanner(BUNDLE_FILES.cli)).map(({ name, text }) => ({ name, text: settledCliSource(name, neutralOf(text)) }));
     const { chunkSetDigest, withChunkSetLine } = await import('./src/platform/update-channel/artifactVerify.ts');
     const settled = nameChunksByContent(built, BUNDLE_FILES.cli);
     cliLoadedAtStart = staticallyLoadedWith(settled, BUNDLE_FILES.cli);
@@ -280,7 +280,7 @@ async function buildBundles() {
     for (const log of verifier.logs) console.error(log);
     process.exit(1);
   }
-  const verifierText = settledCliSource(BUNDLE_FILES.verifier, neutralOf(BUNDLE_FILES.verifier, await verifier.outputs[0]!.text()));
+  const verifierText = settledCliSource(BUNDLE_FILES.verifier, neutralOf(await verifier.outputs[0]!.text()));
   const path = resolve(OUT, BUNDLE_FILES.verifier);
   const stamped = stampNoticeOnSource(verifierText, MACRO_VERSION);
   writeFileSync(path, stamped);
