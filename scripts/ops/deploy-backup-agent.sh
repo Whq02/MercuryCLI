@@ -7,7 +7,7 @@ LABEL="com.mercury.workspace-backup"
 MERCURY_HOME="$(mercury_resolve_home)"
 script_dst="$MERCURY_HOME/bin/workspace-backup.sh"
 log_dst="$MERCURY_HOME/backups/workspace/launchd.log"
-agents_dir="${MERCURY_LAUNCH_AGENTS_DIR:-$HOME/Library/LaunchAgents}"
+agents_dir="$HOME/Library/LaunchAgents"
 plist_dst="$agents_dir/$LABEL.plist"
 
 render_plist() {

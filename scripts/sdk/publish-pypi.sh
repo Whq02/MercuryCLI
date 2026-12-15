@@ -2,7 +2,7 @@
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
-package="${MERCURY_SDK_PYTHON_PACKAGE:-$root/sdk-py}"
+package="$root/sdk-py"
 push=false
 case "${1:-}" in '') ;; --push) push=true ;; *) echo 'usage: publish-pypi.sh [--push]' >&2; exit 2;; esac
 [ "$#" -le 1 ] || exit 2
