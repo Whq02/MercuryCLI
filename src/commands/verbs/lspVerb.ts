@@ -84,11 +84,12 @@ function rosterLine(): string {
   return `Known servers: ${SERVER_CATALOGUE.map(entry => entry.id).join(', ')}`
 }
 
-function lspListLines(cwd: string = getOriginalCwd(), platform: string = process.platform): string[] {
+function lspListLines(): string[] {
+  const cwd = getOriginalCwd()
   const rows = SERVER_CATALOGUE.map(entry => ({ entry, probe: probeCatalogueEntry(entry, cwd) }))
   const width = Math.max(...rows.map(row => row.entry.id.length))
   const lines = rows.map(({ entry, probe }) => {
-    const state = probe.binaryPath ? `installed  ${probe.binaryPath}${probe.binarySource === 'project-local' ? ' (project-local)' : ''}` : `absent     ${remedyFor(entry, platform)}`
+    const state = probe.binaryPath ? `installed  ${probe.binaryPath}${probe.binarySource === 'project-local' ? ' (project-local)' : ''}` : `absent     ${remedyFor(entry, process.platform)}`
     return `${entry.id.padEnd(width)}  ${state}  [${entry.languages.join(', ')}]`
   })
   const installed = rows.filter(row => row.probe.binaryPath).length
@@ -97,7 +98,7 @@ function lspListLines(cwd: string = getOriginalCwd(), platform: string = process
 }
 
 export async function lspListCli(): Promise<number> {
-  for (const line of lspListLines(getOriginalCwd(), process.platform)) io.out(line)
+  for (const line of lspListLines()) io.out(line)
   return 0
 }
 

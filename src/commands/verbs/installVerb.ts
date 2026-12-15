@@ -23,7 +23,8 @@ const progressToStderr: Progress = (state, detail) => {
 const emitJson = (value: unknown): never => cliOk(machineJsonText(value, 1))
 const failJson = (value: unknown): never => cliJsonError(machineJsonText(value, 1))
 
-function describePathOutcome(path: PathEntryOutcome, isWindows: boolean, home: string = homedir(), repeat = false): string {
+function describePathOutcome(path: PathEntryOutcome, isWindows: boolean, repeat = false): string {
+  const home = homedir()
   const targets = (list: string[]): string => list.map(t => describePathTarget(t, home)).join(' and ')
   const openNew = isWindows ? 'open a new terminal' : `open a new terminal, or run: ${path.line}`
   let line: string
@@ -143,7 +144,7 @@ export async function installVerb(options: InstallCliOptions = {}): Promise<neve
         lines.push(`stable command NOT written: ${result.shim.note}`)
         break
     }
-    lines.push(describePathOutcome(result.path, roots.isWindows, homedir(), !result.changed))
+    lines.push(describePathOutcome(result.path, roots.isWindows, !result.changed))
     lines.push('your settings and sessions live in your Mercury home; this install changed neither')
     lines.push('next: `mercury update` keeps this install current (no GitHub sign-in needed)')
     return cliOk(lines.join('\n'))
