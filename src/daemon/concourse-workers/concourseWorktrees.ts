@@ -369,10 +369,9 @@ type WorktreeReapOutcome =
 export function reapWorkerWorktree(
   workspaceId: string,
   runnerId: string,
-  dir?: string,
   opts?: { branchName?: string; path?: string },
 ): WorktreeReapOutcome {
-  const path = opts?.path ?? workerWorktreePath(runnerId, dir)
+  const path = opts?.path ?? workerWorktreePath(runnerId)
   if (!existsSync(path)) {
     git(workspaceId, 'worktree', 'prune')
     return { outcome: 'noop' }

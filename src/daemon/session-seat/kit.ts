@@ -16,24 +16,23 @@ export function setSessionKitDial(
   edit: SessionKitEditV1,
   by: string,
   roster: SeatRosterPort,
-  dir?: string,
 ): SeatVerbOutcome {
-  const rec = liveRecordBySession(sessionId, dir)
+  const rec = liveRecordBySession(sessionId)
   if (!rec) return { outcome: 'refused', detail: 'unknown-session: no live worker record owns this session' }
   if (seatBusy(rec.runnerId, roster)) {
     updateConcourseWorkers(workers => {
       const w = workers[rec.runnerId]
       if (w && w.endedAt === undefined) w.pendingKitEdits = [...(w.pendingKitEdits ?? []), { edit, by }]
-    }, dir)
+    })
     console.error(`[daemon] seat ${SESSION_VERBS.setKit.daemon.action} parked (the session is mid-turn): ${rec.runnerId}`)
-    publishSeatFacts(rec.runnerId, dir, roster)
+    publishSeatFacts(rec.runnerId, roster)
     return { outcome: 'queued', detail: KIT_DIAL_QUEUED_DETAIL }
   }
-  const out = applyConcourseKitOp(sessionId, edit, by, dir)
+  const out = applyConcourseKitOp(sessionId, edit, by)
   if (out.outcome !== 'applied') return out
-  const forwarded = forwardSessionKit(rec.runnerId, roster, dir)
-  publishSeatFacts(rec.runnerId, dir, roster)
-  requestSessionFacts(rec.runnerId, roster, { immediate: true }, dir)
+  const forwarded = forwardSessionKit(rec.runnerId, roster)
+  publishSeatFacts(rec.runnerId, roster)
+  requestSessionFacts(rec.runnerId, roster, { immediate: true })
   return forwarded
     ? { outcome: 'applied', ...(out.detail !== undefined ? { detail: out.detail } : {}) }
     : {
@@ -42,13 +41,13 @@ export function setSessionKitDial(
       }
 }
 
-function forwardSessionKit(short: string, roster: SeatRosterPort, dir?: string): boolean {
-  const rec = liveRecordByShort(short, dir)
+function forwardSessionKit(short: string, roster: SeatRosterPort): boolean {
+  const rec = liveRecordByShort(short)
   if (!rec || rec.kit === undefined) return false
   const door = roster.door(short)
   if (door === undefined || door.closed) return false
   door.request(SESSION_VERBS.setKit.runner.name, { kit: sessionKitToWire(rec.kit) }).then(
-    () => requestSessionFacts(short, roster, { immediate: true }, dir),
+    () => requestSessionFacts(short, roster, { immediate: true }),
     (error: unknown) => {
       if (!(error instanceof PeerClosed)) logForDebugging(`[daemon] seat ${SESSION_VERBS.setKit.daemon.action} for ${short}: ${error instanceof Error ? error.message : String(error)}`)
     },
@@ -56,16 +55,16 @@ function forwardSessionKit(short: string, roster: SeatRosterPort, dir?: string):
   return true
 }
 
-export function drainPendingKitDials(short: string, roster: SeatRosterPort, dir?: string): void {
-  const rec = liveRecordByShort(short, dir)
+export function drainPendingKitDials(short: string, roster: SeatRosterPort): void {
+  const rec = liveRecordByShort(short)
   if (!rec) return
   const parked = rec.pendingKitEdits ?? []
   if (parked.length === 0) return
   updateConcourseWorkers(workers => {
     const w = workers[short]
     if (w && w.endedAt === undefined) delete w.pendingKitEdits
-  }, dir)
+  })
   console.error(`[daemon] seat ${SESSION_VERBS.setKit.daemon.action} applying ${parked.length} parked dial${parked.length === 1 ? '' : 's'} at the turn's end: ${short}`)
-  for (const entry of parked) applyConcourseKitOp(rec.sessionId, entry.edit, entry.by, dir)
-  forwardSessionKit(short, roster, dir)
+  for (const entry of parked) applyConcourseKitOp(rec.sessionId, entry.edit, entry.by)
+  forwardSessionKit(short, roster)
 }

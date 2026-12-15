@@ -96,7 +96,7 @@ const NO_CLIENT_ATTACHED_CAUSE = 'no operator client is attached to the switchbo
 
 type OperatorClientPresence = 'attached' | 'absent' | 'unknown'
 
-function operatorClientPresence(dir?: string, now: number = Date.now()): OperatorClientPresence {
+function operatorClientPresence(now: number = Date.now()): OperatorClientPresence {
   const beat = clientPresenceVerdict(now)
   if (beat === 'attached') return 'attached'
   let record: { ownerPid?: unknown } | null
@@ -108,7 +108,7 @@ function operatorClientPresence(dir?: string, now: number = Date.now()): Operato
   }
   if (record === null || typeof record !== 'object') return 'unknown'
   if (typeof record.ownerPid === 'number' && isProcessAlive(record.ownerPid)) return 'attached'
-  if (nextLiveCockpitOwner(null, dir) !== undefined) return 'attached'
+  if (nextLiveCockpitOwner(null) !== undefined) return 'attached'
   return beat
 }
 
@@ -185,7 +185,7 @@ function rememberRetired(requestId: string, cause: string): void {
   }
 }
 
-export function retireWorkerAsks(short: string, cause: string, dir?: string): string[] {
+export function retireWorkerAsks(short: string, cause: string): string[] {
   const retiredIds: string[] = []
   const sessions = new Map<string, SessionAskSettlementV1[]>()
   const leftOf = (sessionId: string): SessionAskSettlementV1[] => {
@@ -210,7 +210,7 @@ export function retireWorkerAsks(short: string, cause: string, dir?: string): st
     leftOf(ask.sessionId)
     ask.resolve({ outcome: 'no-screen', reason: CLOUD_SEAT_NO_SCREEN_REFUSAL })
   }
-  for (const [sessionId, left] of sessions) publishAsksFor(sessionId, dir, left)
+  for (const [sessionId, left] of sessions) publishAsksFor(sessionId, left)
   return retiredIds
 }
 
@@ -232,25 +232,25 @@ export function sessionsWithNamedAsks(): Set<string> {
   return sessions
 }
 
-export function withdrawAsksNoRunnerHolds(heldByAnEarlierDaemon: (sessionId: string) => boolean, dir?: string): string[] {
+export function withdrawAsksNoRunnerHolds(heldByAnEarlierDaemon: (sessionId: string) => boolean): string[] {
   const named: string[] = []
   let names: string[]
   try {
-    names = readdirSync(sessionAsksDir(dir))
+    names = readdirSync(sessionAsksDir())
   } catch (error) {
     passedOver(error)
     return named
   }
   for (const name of names) {
-    const shown = readSessionAsks(name.replace(/\.json$/, ''), dir)
+    const shown = readSessionAsks(name.replace(/\.json$/, ''))
     if (shown === null || shown.asks.length + (shown.cloudSeatAsks?.length ?? 0) === 0 || heldByAnEarlierDaemon(shown.sessionId)) continue
     if (shown.asks.some(ask => ask.named)) named.push(shown.sessionId)
-    publishAsksFor(shown.sessionId, dir)
+    publishAsksFor(shown.sessionId)
   }
   return named
 }
 
-function publishAsksFor(sessionId: string, dir?: string, left: readonly SessionAskSettlementV1[] = []): void {
+function publishAsksFor(sessionId: string, left: readonly SessionAskSettlementV1[] = []): void {
   if (sessionId.startsWith('folder:')) return
   const asks: SessionAskProjectionV1[] = []
   for (const [requestId, a] of pending) {
@@ -289,13 +289,13 @@ function publishAsksFor(sessionId: string, dir?: string, left: readonly SessionA
       },
     })
   }
-  const settled = [...(readSessionAsks(sessionId, dir)?.settled ?? []), ...left].slice(-SETTLEMENTS_KEPT)
+  const settled = [...(readSessionAsks(sessionId)?.settled ?? []), ...left].slice(-SETTLEMENTS_KEPT)
   try {
-    publishSessionAsks({ schema: 1, sessionId, asks, ...(cloudSeatAsks.length > 0 ? { cloudSeatAsks } : {}), ...(settled.length > 0 ? { settled } : {}) }, dir)
+    publishSessionAsks({ schema: 1, sessionId, asks, ...(cloudSeatAsks.length > 0 ? { cloudSeatAsks } : {}), ...(settled.length > 0 ? { settled } : {}) })
   } catch (err) {
     logForDebugging(`[daemon] session asks publish failed for ${sessionId}: ${err}`)
   }
-  noteSessionAsking(sessionId, asks.length > 0 || cloudSeatAsks.length > 0, readSessionWorkers(dir))
+  noteSessionAsking(sessionId, asks.length > 0 || cloudSeatAsks.length > 0, readSessionWorkers())
 }
 
 interface SeatAskAnswerV1 {
@@ -313,7 +313,7 @@ function settleUnanswered(
 ): void {
   pending.delete(requestId)
   ask.deadline?.cancel()
-  publishAsksFor(ask.sessionId, undefined, [{ requestId, how: 'expired', at: Date.now() }])
+  publishAsksFor(ask.sessionId, [{ requestId, how: 'expired', at: Date.now() }])
   ask.settle?.({ outcome: 'deny', message: expiredAskDenialMessage(ask.toolName, limitMs, cause), by: cause === 'expired' ? ASK_LEFT_BY_TIMEOUT : ASK_LEFT_BY_NOBODY })
   const waited = ask.askedAt !== undefined ? formatLimit(Date.now() - ask.askedAt) : 'an unknown time'
   console.error(`[daemon] permission ask ${requestId} (${ask.toolName} for ${ask.workerId}) ${cause} after ${waited} — the runner was told`)
@@ -343,9 +343,9 @@ function denyUnattended(
   return { outcome: 'deny', message: unattendedAskDenialMessage(toolName), by: ASK_LEFT_BY_NOBODY }
 }
 
-function judgeAsksHeldUnknown(verdict: OperatorClientPresence, dir?: string): boolean {
+function judgeAsksHeldUnknown(verdict: OperatorClientPresence): boolean {
   if (verdict === 'unknown') return false
-  const workers = readSessionWorkers(dir)
+  const workers = readSessionWorkers()
   const sessions = new Map<string, SessionAskSettlementV1[]>()
   const leftOf = (sessionId: string): SessionAskSettlementV1[] => {
     const left = sessions.get(sessionId) ?? []
@@ -373,7 +373,7 @@ function judgeAsksHeldUnknown(verdict: OperatorClientPresence, dir?: string): bo
     leftOf(ask.sessionId)
     ask.resolve({ outcome: 'no-screen', reason: CLOUD_SEAT_NO_SCREEN_REFUSAL })
   }
-  for (const [sessionId, left] of sessions) publishAsksFor(sessionId, dir, left)
+  for (const [sessionId, left] of sessions) publishAsksFor(sessionId, left)
   return true
 }
 
@@ -384,14 +384,13 @@ const answered = (answer: PermissionAnswer): HeldAsk => ({ answer: Promise.resol
 export function holdWorkerAsk(
   short: string,
   params: PermissionRequestParams,
-  dir?: string,
 ): HeldAsk {
   const toolName = params.tool_name
   if (!short.startsWith('concourse-w')) {
     console.error(`[daemon] permission ask (${toolName} for ${short}) denied at once — ${NO_SEAT_OWNER_CAUSE}`)
     return answered({ outcome: 'deny', message: UNANSWERED_ASK_REJECT_MESSAGE(toolName, NO_SEAT_OWNER_CAUSE), by: ASK_LEFT_BY_NOBODY })
   }
-  const rec = readSessionWorkers(dir)[short]
+  const rec = readSessionWorkers()[short]
   if (!rec || rec.endedAt !== undefined) {
     return answered({ outcome: 'deny', message: UNANSWERED_ASK_REJECT_MESSAGE(toolName, 'the session this seat served has ended'), by: ASK_LEFT_BY_NOBODY })
   }
@@ -402,7 +401,7 @@ export function holdWorkerAsk(
     return answered({ outcome: 'deny', message: UNANSWERED_ASK_REJECT_MESSAGE(toolName, cause), by: ASK_LEFT_BY_NOBODY })
   }
   const requestId = named ?? randomUUID()
-  const stood = heldByThePhone(rec) ? 'held' : operatorClientPresence(dir)
+  const stood = heldByThePhone(rec) ? 'held' : operatorClientPresence()
   if (stood === 'absent') return answered(denyUnattended(requestId, short, rec, toolName))
   if (pending.size >= MAX_PENDING) {
     for (const [oldestId, oldest] of pending) {
@@ -441,7 +440,7 @@ export function holdWorkerAsk(
     ask.settle = resolve
   })
   pending.set(requestId, ask)
-  publishAsksFor(rec.sessionId, dir)
+  publishAsksFor(rec.sessionId)
   if (ask.agentId !== undefined) {
     ask.deadline = armInactivityDeadline({
       seam: `permission ask ${requestId} (${toolName} for ${short})`,
@@ -467,8 +466,8 @@ export function holdWorkerAsk(
       logForDebugging(`[daemon] permission-ask obligation write failed: ${err}`)
       return undefined
     })
-  if (stood === 'unknown') whenClientPresenceIsKnown(now => judgeAsksHeldUnknown(operatorClientPresence(dir, now), dir))
-  return { answer, withdraw: cause => onWorkerAskWithdrawn(requestId, dir, cause) }
+  if (stood === 'unknown') whenClientPresenceIsKnown(now => judgeAsksHeldUnknown(operatorClientPresence(now)))
+  return { answer, withdraw: cause => onWorkerAskWithdrawn(requestId, cause) }
 }
 
 export function mintGitInitAsk(folder: string): { requestId: string } | { refused: GitInitRefusal } {
@@ -545,13 +544,13 @@ function settleGitOffer(requestId: string, outcome: { kind: 'withdrawn' | 'answe
   })
 }
 
-function onWorkerAskWithdrawn(requestId: string, dir?: string, cause?: string): void {
+function onWorkerAskWithdrawn(requestId: string, cause?: string): void {
   const ask = pending.get(requestId)
   if (!ask || ask.local !== undefined) return
   pending.delete(requestId)
   ask.deadline?.cancel()
   const expired = cause !== undefined && isAskExpiredCause(cause)
-  publishAsksFor(ask.sessionId, dir, [{ requestId, how: expired ? 'expired' : 'withdrawn', at: Date.now() }])
+  publishAsksFor(ask.sessionId, [{ requestId, how: expired ? 'expired' : 'withdrawn', at: Date.now() }])
   if (expired) {
     const waited = ask.askedAt !== undefined ? formatLimit(Date.now() - ask.askedAt) : 'an unknown time'
     console.error(`[daemon] permission ask ${requestId} (${ask.toolName} for ${ask.workerId}) ${cause} (after ${waited}) — the runner refused it`)
@@ -646,7 +645,7 @@ export function answerPermissionAsk(
       ? { outcome: 'allow', ...(updatedInput !== undefined ? { input: updatedInput } : {}), ...(updatedPermissions !== undefined ? { rules: updatedPermissions } : {}), by }
       : { outcome: 'deny', message: denial, ...(answer?.interrupt === true ? { stop: true } : {}), by },
   )
-  publishAsksFor(ask.sessionId, undefined, [{ requestId, how: 'answered', at: Date.now(), by, allow, ...(feedback ? { message: feedback } : {}) }])
+  publishAsksFor(ask.sessionId, [{ requestId, how: 'answered', at: Date.now(), by, allow, ...(feedback ? { message: feedback } : {}) }])
   void settleAskObligation(ask, { kind: 'answered', by })
   return {
     outcome: 'applied',
@@ -658,12 +657,11 @@ export function holdCloudSeatAsk(
   short: string,
   params: CloudSeatAskParams,
   signal: AbortSignal,
-  dir?: string,
 ): Promise<CloudSeatAskResult> {
-  const worker = readSessionWorkers(dir)[short]
+  const worker = readSessionWorkers()[short]
   const sessionId = worker?.sessionId
   if (!sessionId) return Promise.resolve({ outcome: 'no-screen', reason: CLOUD_SEAT_NO_SCREEN_REFUSAL })
-  const stood = operatorClientPresence(dir)
+  const stood = operatorClientPresence()
   if (stood === 'absent') {
     return Promise.resolve({ outcome: 'no-screen', reason: CLOUD_SEAT_NO_SCREEN_REFUSAL })
   }
@@ -677,7 +675,7 @@ export function holdCloudSeatAsk(
   return new Promise<CloudSeatAskResult>(resolve => {
     const onAbort = (): void => {
       if (!pendingCloudSeat.delete(requestId)) return
-      publishAsksFor(sessionId, dir)
+      publishAsksFor(sessionId)
       resolve({ outcome: 'declined', reason: 'Cloud crewmate launch was cancelled before confirmation.' })
     }
     signal.addEventListener('abort', onAbort, { once: true })
@@ -690,8 +688,8 @@ export function holdCloudSeatAsk(
       cleanup: () => signal.removeEventListener('abort', onAbort),
       ...(stood === 'unknown' ? { heldUnknown: true as const } : {}),
     })
-    publishAsksFor(sessionId, dir)
-    if (stood === 'unknown') whenClientPresenceIsKnown(now => judgeAsksHeldUnknown(operatorClientPresence(dir, now), dir))
+    publishAsksFor(sessionId)
+    if (stood === 'unknown') whenClientPresenceIsKnown(now => judgeAsksHeldUnknown(operatorClientPresence(now)))
   })
 }
 
@@ -700,7 +698,6 @@ export function answerCloudSeatAsk(
   allow: boolean,
   by: string,
   sessionId?: string,
-  dir?: string,
 ): { outcome: 'applied' | 'noop' | 'refused'; detail?: string } {
   const ask = pendingCloudSeat.get(requestId)
   if (ask === undefined) {
@@ -711,7 +708,7 @@ export function answerCloudSeatAsk(
   }
   pendingCloudSeat.delete(requestId)
   ask.cleanup()
-  publishAsksFor(ask.sessionId, dir)
+  publishAsksFor(ask.sessionId)
   ask.resolve(
     allow
       ? { outcome: 'approved' }

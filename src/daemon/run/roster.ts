@@ -33,12 +33,12 @@ export function makeDaemonRoster(state: DaemonRunState): TaskRoster {
     },
     onChildReady: short => {
       if (!short.startsWith('concourse-w') || state.roster === null) return
-      publishSeatFacts(short, undefined, state.roster)
+      publishSeatFacts(short, state.roster)
       requestSessionFacts(short, state.roster, { immediate: true })
     },
     onChildCrashed: short => {
       if (!short.startsWith('concourse-w') || state.roster === null) return
-      publishSeatFacts(short, undefined, state.roster)
+      publishSeatFacts(short, state.roster)
     },
     onDegraded: (reason, short) => {
       console.error(`[daemon] ${GLYPH.warn} DAEMON DEGRADED — ${reason}`)

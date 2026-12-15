@@ -9,26 +9,25 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 export function markConcourseWorkerActivity(
   runnerId: string,
   input: { turnActive: boolean; work?: readonly WorkRowV1[]; waitingOnAgents?: number; lastTurnAt?: number },
-  dir?: string,
 ): void {
-  const current = readSessionWorkers(dir)[runnerId]
+  const current = readSessionWorkers()[runnerId]
   if (!current || current.endedAt !== undefined) return
   const activity = sessionActivityOf(input.turnActive, input.work, input.waitingOnAgents ?? 0, input.lastTurnAt ?? current.activity?.lastTurnAt ?? null)
   const prior = current.activity
   if (prior && prior.state === activity.state && prior.subagents === activity.subagents && prior.description === activity.description) {
     if (prior.lastTurnAt === activity.lastTurnAt) return
-    if (prior.state === 'working' && activity.lastTurnAt !== null) return noteWorkingTime(current, activity.lastTurnAt, dir)
+    if (prior.state === 'working' && activity.lastTurnAt !== null) return noteWorkingTime(current, activity.lastTurnAt)
   }
   try {
     updateConcourseWorkers(workers => {
       const rec = workers[runnerId]
       if (!rec || rec.endedAt !== undefined) return
       rec.activity = { ...activity, lastTurnAt: input.lastTurnAt ?? rec.activity?.lastTurnAt ?? null }
-    }, dir)
+    })
   } catch (error) { passedOver(error) }
 }
 
-export function markConcourseWorkerDelivery(runnerId: string, dir?: string): void {
+export function markConcourseWorkerDelivery(runnerId: string): void {
   try {
     updateConcourseWorkers(workers => {
       const rec = workers[runnerId]
@@ -38,13 +37,13 @@ export function markConcourseWorkerDelivery(runnerId: string, dir?: string): voi
         delete rec.crash
         delete rec.parkRefused
       }
-    }, dir)
+    })
   } catch (err) {
     console.error(`[daemon] ${runnerId}: the delivery was not stamped on its session record: ${errorMessage(err)}`)
   }
 }
 
-export function markConcourseWorkerTurnSettled(runnerId: string, dir?: string): void {
+export function markConcourseWorkerTurnSettled(runnerId: string): void {
   try {
     updateConcourseWorkers(workers => {
       const rec = workers[runnerId]
@@ -53,7 +52,7 @@ export function markConcourseWorkerTurnSettled(runnerId: string, dir?: string): 
         const count = rec.activity?.subagents ?? 0
         rec.activity = sessionActivityOf(false, undefined, count, rec.lastTurnSettledAt)
       }
-    }, dir)
+    })
   } catch (err) {
     console.error(`[daemon] ${runnerId}: the settled turn was not stamped on its session record, it reads as working until a later turn settles: ${errorMessage(err)}`)
   }
@@ -62,7 +61,6 @@ export function markConcourseWorkerTurnSettled(runnerId: string, dir?: string): 
 export function markConcourseWorkerCrash(
   runnerId: string,
   crash: { reason: string; respawning: boolean },
-  dir?: string,
 ): void {
   try {
     updateConcourseWorkers(workers => {
@@ -71,7 +69,7 @@ export function markConcourseWorkerCrash(
         rec.crash = { at: Date.now(), reason: crash.reason, respawning: crash.respawning }
         delete rec.restartReason
       }
-    }, dir)
+    })
   } catch (err) {
     console.error(`[daemon] ${runnerId}: the crash was not stamped on its session record, the board does not show it: ${errorMessage(err)}`)
   }
@@ -94,7 +92,7 @@ export function buildTreeFields(): { buildTree?: string } {
   return tree !== null ? { buildTree: tree } : {}
 }
 
-export function markConcourseWorkerRespawn(runnerId: string, pid: number, dir?: string, startInstant?: string | null): void {
+export function markConcourseWorkerRespawn(runnerId: string, pid: number, startInstant?: string | null): void {
   const fields = pidFieldsOf(pid, startInstant)
   try {
     updateConcourseWorkers(workers => {
@@ -105,9 +103,9 @@ export function markConcourseWorkerRespawn(runnerId: string, pid: number, dir?: 
         else delete rec.procStart
         rec.lastLiveAt = Date.now()
       }
-    }, dir)
+    })
   } catch (err) {
-    rememberUnstampedRunnerPid(runnerId, fields, dir)
+    rememberUnstampedRunnerPid(runnerId, fields)
     console.error(`[daemon] ${runnerId}: the respawned runner's pid ${pid} was not stamped on its session record, which still names the dead pid: ${errorMessage(err)}`)
   }
 }

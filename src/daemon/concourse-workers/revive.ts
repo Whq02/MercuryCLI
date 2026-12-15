@@ -50,7 +50,6 @@ export function attachYieldConcourseSession(
   sessionId: string,
   by: string,
   roster: { kill(short: string): boolean } | undefined,
-  dir?: string,
 ): ConcourseAttachOutcome {
   let out: ConcourseAttachOutcome = { outcome: 'refused', reason: 'unknown-session' }
   updateConcourseWorkers(workers => {
@@ -110,7 +109,7 @@ export function attachYieldConcourseSession(
     rec.lastLiveAt = Date.now()
     migrateTranscriptHomeToLaw(rec)
     out = { outcome: 'applied', runnerId: rec.runnerId }
-  }, dir)
+  })
   return out
 }
 
@@ -136,11 +135,10 @@ export function detachRespawnConcourseSession(
         ): { ok: boolean; pid?: number; error?: string }
       }
     | undefined,
-  dir?: string,
   opts?: { mintedAtMs?: number },
 ): ConcourseDetachOutcome {
   void by
-  const rec = Object.values(readSessionWorkers(dir)).find(
+  const rec = Object.values(readSessionWorkers()).find(
     r => r.sessionId === sessionId && r.endedAt === undefined,
   )
   if (!rec) return { outcome: 'refused', reason: 'unknown-session' }
@@ -186,7 +184,7 @@ export function detachRespawnConcourseSession(
         delete w.attachRequestedAt
         delete w.attachRequestedBy
       }
-    }, dir)
+    })
     return {
       outcome: 'refused',
       reason: 'respawn-failed',
@@ -208,7 +206,7 @@ export function detachRespawnConcourseSession(
         w.pid = reg.pid
         delete w.procStart
       }
-    }, dir)
+    })
   } catch (error) {
     roster.kill(rec.runnerId)
     return { outcome: 'refused', reason: 'respawn-failed', detail: error instanceof Error ? error.message : String(error) }
@@ -269,11 +267,11 @@ type RevivedSpawn =
   | { kind: 'settled'; outcome: ConcourseReviveOutcome }
   | { kind: 'spawned'; applied: ConcourseReviveOutcome; stamp: (workers: Record<string, ConcourseWorkerRecordV1>) => void; unsaved: (error: unknown) => ConcourseReviveOutcome }
 
-export function reviveConcourseWorker(sessionId: string, by: string, roster: ReviveRoster | undefined, opts?: ReviveOptions, dir?: string): ConcourseReviveOutcome {
-  const revived = spawnRevivedRunner(sessionId, by, roster, opts, dir)
+export function reviveConcourseWorker(sessionId: string, by: string, roster: ReviveRoster | undefined, opts?: ReviveOptions): ConcourseReviveOutcome {
+  const revived = spawnRevivedRunner(sessionId, by, roster, opts)
   if (revived.kind === 'settled') return revived.outcome
   try {
-    updateConcourseWorkers(revived.stamp, dir)
+    updateConcourseWorkers(revived.stamp)
   } catch (error) {
     return revived.unsaved(error)
   }
@@ -291,7 +289,7 @@ export async function reviveConcourseWorkerRidingOut(sessionId: string, by: stri
   return revived.applied
 }
 
-function spawnRevivedRunner(sessionId: string, by: string, roster: ReviveRoster | undefined, opts: ReviveOptions | undefined, dir: string | undefined): RevivedSpawn {
+function spawnRevivedRunner(sessionId: string, by: string, roster: ReviveRoster | undefined, opts: ReviveOptions | undefined, dir?: string): RevivedSpawn {
   const settled = (outcome: ConcourseReviveOutcome): RevivedSpawn => ({ kind: 'settled', outcome })
   const rec = Object.values(readSessionWorkers(dir)).find(
     r => r.sessionId === sessionId && r.endedAt === undefined,

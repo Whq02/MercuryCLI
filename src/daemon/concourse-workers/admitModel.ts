@@ -14,8 +14,8 @@ import { readSessionWorkers } from './store.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { describeSignInRead } from '../session-seat/signInView.js'
 
-export function resumeModelKeyOf(sessionId: string, workspaceDir: string, dir?: string): string | undefined {
-  return resumeModelChoiceOf(sessionId, workspaceDir, dir)?.modelKey
+export function resumeModelKeyOf(sessionId: string, workspaceDir: string): string | undefined {
+  return resumeModelChoiceOf(sessionId, workspaceDir)?.modelKey
 }
 
 export function resumeModelChoiceOf(sessionId: string, workspaceDir: string, dir?: string): { modelKey: string; signOuts?: number } | undefined {

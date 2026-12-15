@@ -51,10 +51,10 @@ function seatFoldOf(row: SeatRow, startedAtMs: number): FoldStatusV1 | null {
 
 const foldStartedAt = new Map<string, number>()
 
-export function onSeatRow(short: string, row: SeatRow, roster: SeatRosterPort, dir?: string): void {
+export function onSeatRow(short: string, row: SeatRow, roster: SeatRosterPort): void {
   const seatFor = (): SeatState => {
     const seat = seatOf(short)
-    if (seat.sessionId === null) seat.sessionId = liveRecordByShort(short, dir)?.sessionId ?? null
+    if (seat.sessionId === null) seat.sessionId = liveRecordByShort(short)?.sessionId ?? null
     return seat
   }
   const tagged = typeof row.parent_call_id === 'string'
@@ -64,49 +64,49 @@ export function onSeatRow(short: string, row: SeatRow, roster: SeatRosterPort, d
     case 'reasoning_delta':
     case 'tool_input_delta':
     case 'retracted':
-      onSeatPartialRow(seatFor(), row, dir)
+      onSeatPartialRow(seatFor(), row)
       return
     case 'tool_start':
-      onSeatToolStart(seatFor(), row, dir)
+      onSeatToolStart(seatFor(), row)
       return
     case 'tool_result':
-      onSeatToolResult(seatFor(), row, dir)
+      onSeatToolResult(seatFor(), row)
       return
     case 'tool_update':
-      onSeatToolUpdate(seatFor(), row, dir)
+      onSeatToolUpdate(seatFor(), row)
       return
     case 'task':
     case 'mission_updated':
     case 'samples_updated':
     case 'notice':
-      requestSessionFacts(short, roster, undefined, dir)
+      requestSessionFacts(short, roster, undefined)
       return
     case 'session':
     case 'mode':
-      requestSessionFacts(short, roster, { immediate: true }, dir)
+      requestSessionFacts(short, roster, { immediate: true })
       return
     case 'wait': {
       const seat = seatFor()
       const next = seatWaitOf(row)
-      noteSeatEvent(seat, dir)
+      noteSeatEvent(seat)
       const stampMoved = stampFirstByte(seat, next)
       if (stampMoved || JSON.stringify(seat.wait) !== JSON.stringify(next)) {
         seat.wait = next
-        publishTailNow(seat, dir)
+        publishTailNow(seat)
       }
       return
     }
     case 'heartbeat':
     case 'command_output':
     case 'rate_limit':
-      noteSeatEvent(seatFor(), dir)
+      noteSeatEvent(seatFor())
       return
     case 'turn':
     case 'compaction': {
       const seat = seatFor()
       if (row.type === 'turn' && row.state !== 'waiting') {
-        noteSeatEvent(seat, dir)
-        if (row.state === 'started') onSeatTurnStarted(seat, dir)
+        noteSeatEvent(seat)
+        if (row.state === 'started') onSeatTurnStarted(seat)
         return
       }
       let fold: FoldStatusV1 | null = seat.fold
@@ -122,41 +122,41 @@ export function onSeatRow(short: string, row: SeatRow, roster: SeatRosterPort, d
       }
       const next = foldLive ? ('compacting' as const) : waiting > 0 ? ('waiting-on-agents' as const) : null
       const count = next === 'waiting-on-agents' ? waiting : 0
-      noteSeatEvent(seat, dir)
+      noteSeatEvent(seat)
       const foldMoved = JSON.stringify(seat.fold) !== JSON.stringify(fold)
       if (seat.stateWord !== next || seat.waitingOnAgents !== count || foldMoved) {
         seat.stateWord = next
         seat.waitingOnAgents = count
         seat.fold = fold
-        publishTailNow(seat, dir)
-        publishActivity(short, roster, dir)
+        publishTailNow(seat)
+        publishActivity(short, roster)
       }
-      if (row.type === 'compaction' && row.state === 'ended') requestSessionFacts(short, roster, undefined, dir)
+      if (row.type === 'compaction' && row.state === 'ended') requestSessionFacts(short, roster, undefined)
       return
     }
     case 'step': {
       const seat = seatFor()
       if (tagged) {
-        noteSeatEvent(seat, dir)
-        requestSessionFacts(short, roster, undefined, dir)
+        noteSeatEvent(seat)
+        requestSessionFacts(short, roster, undefined)
         return
       }
-      onSeatStepRow(seat, row, dir)
-      requestSessionFacts(short, roster, undefined, dir)
+      onSeatStepRow(seat, row)
+      requestSessionFacts(short, roster, undefined)
       return
     }
     case 'text':
     case 'reasoning':
     case 'tool_call': {
       const seat = seatFor()
-      noteSeatEvent(seat, dir)
+      noteSeatEvent(seat)
       if (tagged) {
-        requestSessionFacts(short, roster, undefined, dir)
+        requestSessionFacts(short, roster, undefined)
         return
       }
-      if (row.type === 'text') onSeatTextRow(seat, row, dir)
-      publishActivity(short, roster, dir, Date.now())
-      requestSessionFacts(short, roster, undefined, dir)
+      if (row.type === 'text') onSeatTextRow(seat, row)
+      publishActivity(short, roster, Date.now())
+      requestSessionFacts(short, roster, undefined)
       return
     }
     case 'outcome': {
@@ -176,12 +176,12 @@ export function onSeatRow(short: string, row: SeatRow, roster: SeatRosterPort, d
       seat.fold = null
       seat.wait = null
       foldStartedAt.delete(short)
-      noteSeatEvent(seat, dir)
+      noteSeatEvent(seat)
       seat.streamBlock = null
       seat.blockSinceMs = null
-      setSeatTail(seat, null, dir)
-      clearSeatProgress(seat, dir)
-      markConcourseWorkerActivity(short, { turnActive: false, work: seat.lastAnswer?.work, lastTurnAt: Date.now() }, dir)
+      setSeatTail(seat, null)
+      clearSeatProgress(seat)
+      markConcourseWorkerActivity(short, { turnActive: false, work: seat.lastAnswer?.work, lastTurnAt: Date.now() })
       return
     }
     default:

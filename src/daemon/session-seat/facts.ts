@@ -61,8 +61,8 @@ export function onSeatFactsPublished(heard: FactsListener): () => void {
   return () => void publishedHeard.delete(heard)
 }
 
-export function publishSeatFacts(short: string, dir?: string, roster?: SeatRosterPort): void {
-  const rec = liveRecordByShort(short, dir)
+export function publishSeatFacts(short: string, roster?: SeatRosterPort): void {
+  const rec = liveRecordByShort(short)
   if (!rec) return
   const seat = seatOf(short)
   const answer = seat.lastAnswer ?? skeletonAnswer(rec)
@@ -97,8 +97,8 @@ export function publishSeatFacts(short: string, dir?: string, roster?: SeatRoste
   }
   seat.lastBusy = facts.busy
   try {
-    publishActivity(short, roster, dir)
-    publishSessionFacts(facts, dir)
+    publishActivity(short, roster)
+    publishSessionFacts(facts)
     for (const heard of publishedHeard) heard(facts)
   } catch (e) {
     logForDebugging(`[daemon] session facts publish failed for ${short}: ${e}`)
@@ -109,7 +109,6 @@ export function requestSessionFacts(
   short: string,
   roster: SeatRosterPort,
   opts?: { immediate?: boolean },
-  dir?: string,
 ): void {
   const seat = seatOf(short)
   const fire = (): void => {
@@ -120,7 +119,7 @@ export function requestSessionFacts(
     door.request(SESSION_VERBS.sessionFacts.runner.name, {}).then(
       result => {
         if (seats.get(short) !== seat || seat.generation !== generation) return
-        onFactsAnswer(short, result, roster, dir)
+        onFactsAnswer(short, result, roster)
       },
       (error: unknown) => {
         if (!(error instanceof PeerClosed)) logForDebugging(`[daemon] facts for ${short}: ${error instanceof Error ? error.message : String(error)}`)
@@ -143,7 +142,7 @@ export function requestSessionFacts(
 
 const WORK_POLL_MS = 1000
 
-function armWorkPoll(short: string, roster: SeatRosterPort, dir?: string): void {
+function armWorkPoll(short: string, roster: SeatRosterPort): void {
   const seat = seats.get(short)
   if (seat === undefined) return
   const live = (seat.lastAnswer?.work ?? []).some(workRowRuns) || seat.lastAnswer?.mcp.some(server => server.type === 'pending')
@@ -158,8 +157,8 @@ function armWorkPoll(short: string, roster: SeatRosterPort, dir?: string): void 
   const t = startTimeout(() => {
     seat.workPoll = null
     if (seats.get(short) === undefined) return
-    requestSessionFacts(short, roster, { immediate: true }, dir)
-    armWorkPoll(short, roster, dir)
+    requestSessionFacts(short, roster, { immediate: true })
+    armWorkPoll(short, roster)
   }, WORK_POLL_MS)
   t.unref?.()
   seat.workPoll = t
@@ -174,8 +173,8 @@ function seatScheduleDeps(): import('../saturn/saturn.js').ScheduleOpDepsV1 {
   }
 }
 
-export function pushScheduleRoster(short: string, roster: SeatRosterPort, dir?: string): boolean {
-  const rec = liveRecordByShort(short, dir)
+export function pushScheduleRoster(short: string, roster: SeatRosterPort): boolean {
+  const rec = liveRecordByShort(short)
   if (!rec) return false
   const door = roster.door(short)
   if (door === undefined || door.closed) return false
@@ -185,32 +184,31 @@ export function pushScheduleRoster(short: string, roster: SeatRosterPort, dir?: 
   return true
 }
 
-export function pushScheduleRosterForSession(sessionId: string, roster: SeatRosterPort, dir?: string): boolean {
-  const rec = liveRecordBySession(sessionId, dir)
+export function pushScheduleRosterForSession(sessionId: string, roster: SeatRosterPort): boolean {
+  const rec = liveRecordBySession(sessionId)
   if (!rec) return false
-  const pushed = pushScheduleRoster(rec.runnerId, roster, dir)
-  if (pushed) requestSessionFacts(rec.runnerId, roster, { immediate: true }, dir)
+  const pushed = pushScheduleRoster(rec.runnerId, roster)
+  if (pushed) requestSessionFacts(rec.runnerId, roster, { immediate: true })
   return pushed
 }
 
-function onFactsAnswer(short: string, result: unknown, roster: SeatRosterPort, dir?: string): void {
+function onFactsAnswer(short: string, result: unknown, roster: SeatRosterPort): void {
   const answer = sessionFactsFromWire(result)
   if (answer === null) return
   seatOf(short).lastAnswer = answer
-  maybeResolveSessionKit(short, answer, dir)
-  applySessionScheduleAnswer(short, answer, roster, dir)
-  publishSeatFacts(short, dir, roster)
-  armWorkPoll(short, roster, dir)
+  maybeResolveSessionKit(short, answer)
+  applySessionScheduleAnswer(short, answer, roster)
+  publishSeatFacts(short, roster)
+  armWorkPoll(short, roster)
 }
 
 export function answerSeatScheduleEdit(
   short: string,
   params: ParamsOf<typeof SESSION_VERBS.scheduleEdit.runner.name>,
   roster: SeatRosterPort,
-  dir?: string,
   deps = seatScheduleDeps(),
 ): ResultOf<typeof SESSION_VERBS.scheduleEdit.runner.name> {
-  const rec = liveRecordByShort(short, dir)
+  const rec = liveRecordByShort(short)
   if (!rec) return { outcome: 'refused', detail: 'unknown-session: no live worker record owns this session' }
   const raw = scheduleEditFromWire(params.edit)
   const op = (raw as { op?: unknown } | null)?.op
@@ -218,10 +216,10 @@ export function answerSeatScheduleEdit(
     return { outcome: 'refused', detail: 'schedule refused — op must be add|remove|pause|resume' }
   }
   refreshSignInReads()
-  const out = applyConcourseScheduleOp(rec.sessionId, raw as import('../saturn/saturn.js').ScheduleOpRequestV1, `model:${rec.sessionId}`, deps, dir)
+  const out = applyConcourseScheduleOp(rec.sessionId, raw as import('../saturn/saturn.js').ScheduleOpRequestV1, `model:${rec.sessionId}`, deps)
   logForDebugging(`[daemon] schedule edit (${op}) from ${short}: ${out.outcome}${out.detail !== undefined ? ` — ${out.detail}` : ''}`)
-  pushScheduleRoster(short, roster, dir)
-  requestSessionFacts(short, roster, { immediate: true }, dir)
+  pushScheduleRoster(short, roster)
+  requestSessionFacts(short, roster, { immediate: true })
   const preflight = out.preflight
   return {
     outcome: out.outcome,
@@ -243,23 +241,22 @@ export function applySeatScheduleControl(
   edit: import('../saturn/saturn.js').ScheduleOpRequestV1,
   by: string,
   roster: SeatRosterPort | null,
-  dir?: string,
   deps = seatScheduleDeps(),
 ): ReturnType<typeof applyConcourseScheduleOp> {
   refreshSignInReads()
-  const out = applyConcourseScheduleOp(sessionId, edit, by, deps, dir)
-  const rec = out.outcome === 'applied' && roster !== null ? liveRecordBySession(sessionId, dir) : undefined
+  const out = applyConcourseScheduleOp(sessionId, edit, by, deps)
+  const rec = out.outcome === 'applied' && roster !== null ? liveRecordBySession(sessionId) : undefined
   if (rec !== undefined && roster !== null) {
-    pushScheduleRoster(rec.runnerId, roster, dir)
-    requestSessionFacts(rec.runnerId, roster, { immediate: true }, dir)
+    pushScheduleRoster(rec.runnerId, roster)
+    requestSessionFacts(rec.runnerId, roster, { immediate: true })
   }
   return out
 }
 
-function applySessionScheduleAnswer(short: string, answer: SessionFactsAnswerV1, roster: SeatRosterPort, dir?: string): void {
+function applySessionScheduleAnswer(short: string, answer: SessionFactsAnswerV1, roster: SeatRosterPort): void {
   const edits = (answer as { pendingScheduleEdits?: unknown }).pendingScheduleEdits
   if (!Array.isArray(edits) || edits.length === 0) return
-  const rec = liveRecordByShort(short, dir)
+  const rec = liveRecordByShort(short)
   if (!rec) return
   const by = `model:${rec.sessionId}`
   const bounded = edits.slice(0, SATURN_EDIT_BURST_CAP)
@@ -272,17 +269,17 @@ function applySessionScheduleAnswer(short: string, answer: SessionFactsAnswerV1,
       logForDebugging(`[daemon] schedule edit from ${short} skipped — unknown op ${String(op)}`)
       continue
     }
-    const outcome = applyConcourseScheduleOp(rec.sessionId, raw as import('../saturn/saturn.js').ScheduleOpRequestV1, by, seatScheduleDeps(), dir)
+    const outcome = applyConcourseScheduleOp(rec.sessionId, raw as import('../saturn/saturn.js').ScheduleOpRequestV1, by, seatScheduleDeps())
     logForDebugging(`[daemon] schedule edit (${op}) from ${short}: ${outcome.outcome}${outcome.detail !== undefined ? ` — ${outcome.detail}` : ''}`)
   }
-  pushScheduleRoster(short, roster, dir)
-  requestSessionFacts(short, roster, { immediate: true }, dir)
+  pushScheduleRoster(short, roster)
+  requestSessionFacts(short, roster, { immediate: true })
 }
 
-function maybeResolveSessionKit(short: string, answer: SessionFactsAnswerV1, dir?: string): void {
+function maybeResolveSessionKit(short: string, answer: SessionFactsAnswerV1): void {
   const reported = answer.kit
   if (reported === undefined) return
-  const rec = liveRecordByShort(short, dir)
+  const rec = liveRecordByShort(short)
   if (!rec || rec.kit === undefined || rec.kit.resolved !== false) return
   const validated = validateSessionKit(reported)
   if (!validated.ok || validated.kit.resolved === false) {
@@ -294,7 +291,7 @@ function maybeResolveSessionKit(short: string, answer: SessionFactsAnswerV1, dir
       const w = workers[short]
       if (!w || w.endedAt !== undefined) return
       resolveSessionKitOnRecord(w, validated.kit)
-    }, dir)
+    })
   } catch (e) {
     logForDebugging(`[daemon] kit completion stamp failed for ${short}: ${e}`)
   }

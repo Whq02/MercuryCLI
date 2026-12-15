@@ -23,7 +23,6 @@ export type ConcoursePauseOutcome =
 export function pauseConcourseWorker(
   runnerId: string,
   by: string,
-  dir?: string,
 ): ConcoursePauseOutcome {
   let out: ConcoursePauseOutcome = { outcome: 'refused', reason: 'unknown-worker' }
   updateConcourseWorkers(workers => {
@@ -47,14 +46,13 @@ export function pauseConcourseWorker(
     rec.pausedAt = Date.now()
     rec.pausedBy = by
     out = { outcome: 'applied' }
-  }, dir)
+  })
   return out
 }
 
 export function resumeConcourseWorker(
   runnerId: string,
   by: string,
-  dir?: string,
 ): ConcoursePauseOutcome {
   void by
   let out: ConcoursePauseOutcome = { outcome: 'refused', reason: 'unknown-worker' }
@@ -82,16 +80,15 @@ export function resumeConcourseWorker(
     delete rec.attachRequestedBy
     rec.lastLiveAt = Date.now()
     out = { outcome: 'applied' }
-  }, dir)
+  })
   return out
 }
 
 function reapSettledWorktree(
   rec: ConcourseWorkerRecordV1,
-  dir?: string,
 ): { branchName?: string; committedAhead?: number; files: string[] } | undefined {
   if (rec.worktreePath === undefined) return undefined
-  const outcome = reapWorkerWorktree(rec.workspaceId, rec.runnerId, dir, {
+  const outcome = reapWorkerWorktree(rec.workspaceId, rec.runnerId, {
     path: rec.worktreePath,
     ...(rec.branchName !== undefined ? { branchName: rec.branchName } : {}),
   })
@@ -110,7 +107,6 @@ function reapSettledWorktree(
       files: outcome.files.slice(0, 20),
       ...(rec.branchName !== undefined ? { branchName: rec.branchName } : {}),
     },
-    dir,
   )
   return {
     ...(rec.branchName !== undefined ? { branchName: rec.branchName } : {}),
@@ -119,7 +115,7 @@ function reapSettledWorktree(
   }
 }
 
-export function settleConcourseWorker(runnerId: string, dir?: string): boolean {
+export function settleConcourseWorker(runnerId: string): boolean {
   let settled = false
   let endedSessionId: string | undefined
   let settledRec: ConcourseWorkerRecordV1 | undefined
@@ -134,7 +130,7 @@ export function settleConcourseWorker(runnerId: string, dir?: string): boolean {
       endedSessionId = rec.sessionId
       settledRec = rec
     }
-  }, dir)
+  })
   if (settled && settledRec !== undefined && settledRec.parkedAt === undefined && !isNewbornRecord(settledRec)) {
     try {
       writeSessionCloseReceipts(getProjectDir(settledRec.workspaceId), settledRec.sessionId, 'settle', settledRec.agentName)
@@ -142,10 +138,10 @@ export function settleConcourseWorker(runnerId: string, dir?: string): boolean {
       console.error(`[daemon] ${runnerId}: the settle close receipts of session ${settledRec.sessionId} were not written: ${errorMessage(err)}`)
     }
   }
-  if (settled && settledRec !== undefined) reapSettledWorktree(settledRec, dir)
+  if (settled && settledRec !== undefined) reapSettledWorktree(settledRec)
   if (settled && endedSessionId !== undefined) {
     try {
-      retireSeatProjections(endedSessionId, dir)
+      retireSeatProjections(endedSessionId)
     } catch (err) {
       console.error(`[daemon] ${runnerId}: the seat files (facts, asks, tail, progress) of ended session ${endedSessionId} were not all removed and stay stale: ${errorMessage(err)}`)
     }
@@ -169,7 +165,6 @@ export interface ConcourseReconcileReceipt {
 
 export function reconcileConcourseWorkers(
   rosterLiveShorts: ReadonlySet<string>,
-  dir?: string,
 ): ConcourseReconcileReceipt {
   const receipt: ConcourseReconcileReceipt = { settled: [], live: [], newbornsReleased: [], parked: [] }
   updateConcourseWorkers(workers => {
@@ -237,8 +232,8 @@ export function reconcileConcourseWorkers(
       if (acrossBuilds) rec.restartReason = 'ended'
       receipt.settled.push(rec.runnerId)
     }
-  }, dir)
-  for (const runnerId of receipt.newbornsReleased) settleConcourseWorker(runnerId, dir)
+  })
+  for (const runnerId of receipt.newbornsReleased) settleConcourseWorker(runnerId)
   if (receipt.newbornsReleased.length > 0) {
     logForDebugging(`[concourse] reconciled ${receipt.newbornsReleased.length} blank newborn(s) found dead as RELEASED (nothing to bring back): ${receipt.newbornsReleased.join(', ')}`)
   }
@@ -250,9 +245,8 @@ export function reconcileConcourseWorkers(
 
 export function listConcourseWorkers(
   rosterLiveShorts: ReadonlySet<string> | null,
-  dir?: string,
 ): ConcourseWorkerRecordV1[] {
-  const records = Object.values(readSessionWorkers(dir)).filter(r => r.endedAt === undefined)
+  const records = Object.values(readSessionWorkers()).filter(r => r.endedAt === undefined)
   if (rosterLiveShorts === null) return records
   return records.filter(r => rosterLiveShorts.has(r.runnerId))
 }

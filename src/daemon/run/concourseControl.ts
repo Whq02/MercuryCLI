@@ -113,7 +113,7 @@ export function makeConcourseControl(state: DaemonRunState, { concourseDispatchH
       return answered
     }
     if (action === SESSION_VERBS.parkAll.daemon.action) {
-      const all = parkAllConcourseSessions(by, roster ?? undefined, undefined, {
+      const all = parkAllConcourseSessions(by, roster ?? undefined, {
         reason: undefined,
         exceptFocusedByLiveTerminal: true,
       })
@@ -139,9 +139,9 @@ export function makeConcourseControl(state: DaemonRunState, { concourseDispatchH
       if (!parkingThisRunner(rec) && roster && rec.pid !== undefined && !isNewbornRecord(rec) && !turnInFlightOf(rec) && workerPidAlive(rec) && rec.attachedAt === undefined) {
         const retired = await retireConcourseSession(sessionId, by, roster, undefined, options)
         if (retired.outcome === 'parked') return { outcome: 'applied' as const, detail: `parked ${retired.runnerId}` }
-        return retired.fenced ? parkReply(rec.runnerId, undefined, 0) : { outcome: 'refused' as const, detail: `${retired.runnerId ?? rec.runnerId}: ${retired.reason}` }
+        return retired.fenced ? parkReply(rec.runnerId, 0) : { outcome: 'refused' as const, detail: `${retired.runnerId ?? rec.runnerId}: ${retired.reason}` }
       }
-      const out = parkConcourseSession(sessionId, by, roster ?? undefined, undefined, options)
+      const out = parkConcourseSession(sessionId, by, roster ?? undefined, options)
       if (out.outcome === 'refused') return { outcome: 'refused' as const, detail: out.detail ?? out.reason }
       if (out.outcome === 'noop' && out.reason === 'already-parked') return { outcome: 'noop' as const, detail: out.reason }
       if (out.outcome === 'draining') return { outcome: 'draining' as const, detail: `${out.runnerId} finishes its turn, then parks` }
@@ -174,7 +174,7 @@ export function makeConcourseControl(state: DaemonRunState, { concourseDispatchH
     if (action === SESSION_VERBS.setModel.daemon.action) {
       if (model === undefined || model === '') return { outcome: 'refused' as const, detail: `${SESSION_VERBS.setModel.daemon.action} requires model` }
       if (roster === null) return { outcome: 'refused' as const, detail: 'daemon roster not ready' }
-      const switched = await setSessionModel(sessionId, model, roster, undefined, words, replacedDefault)
+      const switched = await setSessionModel(sessionId, model, roster, words, replacedDefault)
       return { ...switched, ...(await settle({ outcome: switched.outcome, ...(switched.detail !== undefined ? { detail: switched.detail } : {}) })) }
     }
     if (action === SESSION_VERBS.setEffort.daemon.action) {
@@ -194,7 +194,7 @@ export function makeConcourseControl(state: DaemonRunState, { concourseDispatchH
       return roster !== null ? refreshSessionFacts(sessionId, roster) : { outcome: 'refused' as const, detail: 'daemon roster not ready' }
     }
     if (action === SESSION_VERBS.focus.daemon.action || action === SESSION_VERBS.blur.daemon.action) {
-      const out = action === SESSION_VERBS.focus.daemon.action ? focusConcourseSession(sessionId, by, undefined, terminalApplication) : blurConcourseSession(sessionId, by)
+      const out = action === SESSION_VERBS.focus.daemon.action ? focusConcourseSession(sessionId, by, terminalApplication) : blurConcourseSession(sessionId, by)
       if (out.outcome === 'applied') {
         const left = action === SESSION_VERBS.focus.daemon.action && out.cleared.length > 0 ? ` — seat left ${out.cleared.join(', ')}` : ''
         return { outcome: 'applied' as const, detail: `${action} ${out.runnerId}${left}` }
@@ -216,7 +216,7 @@ export function makeConcourseControl(state: DaemonRunState, { concourseDispatchH
     if (action === SESSION_VERBS.stopAgent.daemon.action || action === SESSION_VERBS.resumeAgent.daemon.action) {
       if (agentId === undefined || agentId === '') return { outcome: 'refused' as const, detail: `${action} requires agentId` }
       if (roster === null) return { outcome: 'refused' as const, detail: 'daemon roster not ready' }
-      return controlSessionCrewmate(sessionId, agentId, action, roster, undefined, note !== undefined ? { note } : undefined)
+      return controlSessionCrewmate(sessionId, agentId, action, roster, note !== undefined ? { note } : undefined)
     }
     if (action === SESSION_VERBS.withdrawSend.daemon.action) {
       if (clientMessageId === undefined || clientMessageId === '') return { outcome: 'refused' as const, detail: `${SESSION_VERBS.withdrawSend.daemon.action} requires clientMessageId` }
@@ -261,7 +261,7 @@ export function makeConcourseControl(state: DaemonRunState, { concourseDispatchH
         : { outcome: out.outcome, detail: out.runnerId }
     }
     if (action === SESSION_VERBS.detach.daemon.action) {
-      const out = detachRespawnConcourseSession(sessionId, by, roster ?? undefined, undefined, {
+      const out = detachRespawnConcourseSession(sessionId, by, roster ?? undefined, {
         ...(mintedAtMs !== undefined ? { mintedAtMs } : {}),
       })
       return out.outcome === 'applied'

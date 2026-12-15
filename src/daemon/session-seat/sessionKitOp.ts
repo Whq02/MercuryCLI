@@ -23,7 +23,7 @@ function describeEdit(edit: SessionKitEditV1): string {
   return words.join(' · ')
 }
 
-export function applyConcourseKitOp(sessionId: string, edit: SessionKitEditV1, by: string, dir?: string): KitOpOutcome {
+export function applyConcourseKitOp(sessionId: string, edit: SessionKitEditV1, by: string): KitOpOutcome {
   let out: KitOpOutcome = {
     outcome: 'refused',
     detail: 'unknown-session: no live worker record owns this session',
@@ -60,6 +60,6 @@ export function applyConcourseKitOp(sessionId: string, edit: SessionKitEditV1, b
     } catch (err) {
       logForDebugging(`[kit] dial receipt failed for ${rec.sessionId}: ${err}`)
     }
-  }, dir)
+  })
   return out
 }

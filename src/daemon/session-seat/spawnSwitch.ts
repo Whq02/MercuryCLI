@@ -12,40 +12,39 @@ export async function setSessionSpawnSwitch(
   toggle: { kind: SpawnSwitchKind; on: boolean },
   by: string,
   roster: SeatRosterPort,
-  dir?: string,
 ): Promise<SeatVerbOutcome> {
-  const rec = liveRecordBySession(sessionId, dir)
+  const rec = liveRecordBySession(sessionId)
   if (!rec) return { outcome: 'refused', detail: 'unknown-session: no live worker record owns this session' }
   const parkedForKind = (rec.pendingSpawnSwitches ?? []).filter(p => p.kind === toggle.kind)
   const parked = parkedForKind[parkedForKind.length - 1]
   const effectiveOn = parked !== undefined ? parked.on : spawnSwitchOfRecord(rec, toggle.kind).on
   if (effectiveOn === toggle.on) return { outcome: 'noop', detail: spawnSwitchToggleReceipt(toggle.kind, toggle.on, 'noop') }
   if (seatBusy(rec.runnerId, roster)) {
-    parkSpawnSwitch(rec, toggle, by, dir)
+    parkSpawnSwitch(rec, toggle, by)
     console.error(`[daemon] seat ${SESSION_VERBS.setSpawnSwitch.daemon.action} parked (the session is mid-turn): ${rec.runnerId} → ${toggle.kind} ${toggle.on ? 'on' : 'off'}`)
-    publishSeatFacts(rec.runnerId, dir, roster)
-    return forwardSpawnSwitchToBoundary(rec, toggle, by, roster, dir, { parked: true })
+    publishSeatFacts(rec.runnerId, roster)
+    return forwardSpawnSwitchToBoundary(rec, toggle, by, roster, { parked: true })
   }
-  return forwardSpawnSwitchToBoundary(rec, toggle, by, roster, dir, { parked: false })
+  return forwardSpawnSwitchToBoundary(rec, toggle, by, roster, { parked: false })
 }
 
-function parkSpawnSwitch(rec: ConcourseWorkerRecordV1, toggle: { kind: SpawnSwitchKind; on: boolean }, by: string, dir?: string): void {
+function parkSpawnSwitch(rec: ConcourseWorkerRecordV1, toggle: { kind: SpawnSwitchKind; on: boolean }, by: string): void {
   updateConcourseWorkers(workers => {
     const w = workers[rec.runnerId]
     if (w && w.endedAt === undefined) {
       w.pendingSpawnSwitches = [...(w.pendingSpawnSwitches ?? []).filter(p => p.kind !== toggle.kind), { kind: toggle.kind, on: toggle.on, by }]
     }
-  }, dir)
+  })
 }
 
-function unparkSpawnSwitch(rec: ConcourseWorkerRecordV1, kind: SpawnSwitchKind, dir?: string): void {
+function unparkSpawnSwitch(rec: ConcourseWorkerRecordV1, kind: SpawnSwitchKind): void {
   updateConcourseWorkers(workers => {
     const w = workers[rec.runnerId]
     if (!w || w.endedAt !== undefined) return
     const rest = (w.pendingSpawnSwitches ?? []).filter(p => p.kind !== kind)
     if (rest.length > 0) w.pendingSpawnSwitches = rest
     else delete w.pendingSpawnSwitches
-  }, dir)
+  })
 }
 
 export function dropHeldSpawnSwitch(seat: SeatState, kind: SpawnSwitchKind, requestId: number): void {
@@ -61,22 +60,21 @@ async function forwardSpawnSwitchToBoundary(
   toggle: { kind: SpawnSwitchKind; on: boolean },
   by: string,
   roster: SeatRosterPort,
-  dir: string | undefined,
   opts: { parked: boolean },
 ): Promise<SeatVerbOutcome> {
   const queued: SeatVerbOutcome = { outcome: 'queued', detail: spawnSwitchToggleReceipt(toggle.kind, toggle.on, 'queued') }
   const door = roster.door(rec.runnerId)
-  if (door === undefined || door.closed) return opts.parked ? queued : landSpawnSwitchOnRecord(rec, toggle, roster, dir, false)
+  if (door === undefined || door.closed) return opts.parked ? queued : landSpawnSwitchOnRecord(rec, toggle, roster, false)
   const sent = door.send(SESSION_VERBS.setSpawnSwitch.runner.name, { switch: toggle.kind, on: toggle.on }, { deadlineMs: SEAT_VERB_ANSWER_DEADLINE_MS })
   const seat = seatOf(rec.runnerId)
   seat.heldSpawnSwitches = { ...seat.heldSpawnSwitches, [toggle.kind]: { requestId: sent.id, on: toggle.on } }
   const asked = await sent.answer.then(result => ({ ok: true as const, result, id: sent.id }), (error: unknown) => ({ ok: false as const, failure: doorFailureOf(error, 'spawn-switch', SEAT_VERB_ANSWER_DEADLINE_MS), id: sent.id }))
-  if (runnerAnswered(asked)) requestSessionFacts(rec.runnerId, roster, { immediate: true }, dir)
+  if (runnerAnswered(asked)) requestSessionFacts(rec.runnerId, roster, { immediate: true })
   const word = seatVerbAnswerOf(asked)
   if ('at' in word && word.at === 'turn_end') {
     if (!opts.parked) {
-      parkSpawnSwitch(rec, toggle, by, dir)
-      publishSeatFacts(rec.runnerId, dir, roster)
+      parkSpawnSwitch(rec, toggle, by)
+      publishSeatFacts(rec.runnerId, roster)
     }
     logForDebugging(`[daemon] seat ${SESSION_VERBS.setSpawnSwitch.daemon.action} held by the runner for its turn boundary: ${rec.runnerId} → ${toggle.kind} ${toggle.on ? 'on' : 'off'}`)
     return queued
@@ -84,20 +82,19 @@ async function forwardSpawnSwitchToBoundary(
   dropHeldSpawnSwitch(seat, toggle.kind, sent.id)
   if ('refused' in word) {
     if (opts.parked) {
-      unparkSpawnSwitch(rec, toggle.kind, dir)
-      publishSeatFacts(rec.runnerId, dir, roster)
+      unparkSpawnSwitch(rec, toggle.kind)
+      publishSeatFacts(rec.runnerId, roster)
     }
     return { outcome: 'refused', detail: spawnSwitchToggleReceipt(toggle.kind, toggle.on, 'refused', word.refused) }
   }
   if ('silent' in word && opts.parked) return queued
-  return landSpawnSwitchOnRecord(rec, toggle, roster, dir, true)
+  return landSpawnSwitchOnRecord(rec, toggle, roster, true)
 }
 
 export function landSpawnSwitchOnRecord(
   rec: ConcourseWorkerRecordV1,
   toggle: { kind: SpawnSwitchKind; on: boolean },
   roster: SeatRosterPort,
-  dir: string | undefined,
   delivered: boolean,
 ): SeatVerbOutcome {
   updateConcourseWorkers(workers => {
@@ -107,10 +104,10 @@ export function landSpawnSwitchOnRecord(
     const rest = (w.pendingSpawnSwitches ?? []).filter(p => p.kind !== toggle.kind)
     if (rest.length > 0) w.pendingSpawnSwitches = rest
     else delete w.pendingSpawnSwitches
-  }, dir)
+  })
   console.error(`[daemon] seat ${SESSION_VERBS.setSpawnSwitch.daemon.action} applied: ${rec.runnerId} → ${toggle.kind} ${toggle.on ? 'on' : 'off'}${delivered ? '' : ' (no live runner door; the record holds it)'}`)
-  publishSeatFacts(rec.runnerId, dir, roster)
-  requestSessionFacts(rec.runnerId, roster, { immediate: true }, dir)
+  publishSeatFacts(rec.runnerId, roster)
+  requestSessionFacts(rec.runnerId, roster, { immediate: true })
   const receipt = spawnSwitchToggleReceipt(toggle.kind, toggle.on, 'applied')
   return delivered
     ? { outcome: 'applied', detail: receipt }
@@ -126,8 +123,8 @@ function forwardSpawnSwitch(short: string, toggle: { kind: SpawnSwitchKind; on: 
   return true
 }
 
-export function forwardRecordSpawnSwitches(short: string, roster: SeatRosterPort, dir?: string): void {
-  const rec = liveRecordByShort(short, dir)
+export function forwardRecordSpawnSwitches(short: string, roster: SeatRosterPort): void {
+  const rec = liveRecordByShort(short)
   if (!rec?.spawnSwitches) return
   for (const kind of SPAWN_SWITCH_KINDS) {
     const held = rec.spawnSwitches[kind]
@@ -135,15 +132,15 @@ export function forwardRecordSpawnSwitches(short: string, roster: SeatRosterPort
   }
 }
 
-export function drainPendingSpawnSwitches(short: string, roster: SeatRosterPort, dir?: string): void {
-  const rec = liveRecordByShort(short, dir)
+export function drainPendingSpawnSwitches(short: string, roster: SeatRosterPort): void {
+  const rec = liveRecordByShort(short)
   if (!rec) return
   const seat = seatOf(short)
   const parked = (rec.pendingSpawnSwitches ?? []).flatMap(p => (p.kind === 'subagents' && seat.heldSpawnSwitches[p.kind] === undefined ? [{ ...p, kind: p.kind }] : []))
   if (parked.length === 0) return
   console.error(`[daemon] seat ${SESSION_VERBS.setSpawnSwitch.daemon.action} applying ${parked.length} parked toggle${parked.length === 1 ? '' : 's'} at the turn's end: ${short}`)
   for (const entry of parked) {
-    const fresh = liveRecordByShort(short, dir)
-    if (fresh) void forwardSpawnSwitchToBoundary(fresh, { kind: entry.kind, on: entry.on }, entry.by, roster, dir, { parked: true })
+    const fresh = liveRecordByShort(short)
+    if (fresh) void forwardSpawnSwitchToBoundary(fresh, { kind: entry.kind, on: entry.on }, entry.by, roster, { parked: true })
   }
 }

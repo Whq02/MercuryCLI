@@ -11,7 +11,6 @@ export type ConcourseTagOutcome =
 export function grantConcourseWorkflows(
   sessionId: string,
   by: string,
-  dir?: string,
 ): ConcourseTagOutcome {
   let out: ConcourseTagOutcome = { outcome: 'refused', reason: 'unknown-session' }
   updateConcourseWorkers(workers => {
@@ -38,14 +37,13 @@ export function grantConcourseWorkflows(
     rec.workflowsGrantedBy = by
     rec.workflowsGrantedAt = Date.now()
     out = { outcome: 'applied' }
-  }, dir)
+  })
   return out
 }
 
 export function revokeConcourseWorkflows(
   sessionId: string,
   by: string,
-  dir?: string,
 ): ConcourseTagOutcome {
   void by
   let out: ConcourseTagOutcome = { outcome: 'refused', reason: 'unknown-session' }
@@ -62,7 +60,7 @@ export function revokeConcourseWorkflows(
     delete rec.workflowsGrantedBy
     delete rec.workflowsGrantedAt
     out = { outcome: 'applied' }
-  }, dir)
+  })
   return out
 }
 
@@ -71,9 +69,9 @@ export type ConcourseFocusOutcome =
   | { outcome: 'noop'; reason: 'already-focused' | 'not-focused' }
   | { outcome: 'refused'; reason: 'unknown-session' }
 
-export function nextLiveCockpitOwner(exceptPid: number | null, dir?: string): number | undefined {
+export function nextLiveCockpitOwner(exceptPid: number | null): number | undefined {
   let best: { pid: number; at: number } | undefined
-  for (const rec of Object.values(readSessionWorkers(dir))) {
+  for (const rec of Object.values(readSessionWorkers())) {
     if (rec.endedAt !== undefined || rec.parkedAt !== undefined) continue
     for (const [by, at] of [
       [rec.focusedBy, rec.focusedAt] as const,
@@ -123,7 +121,7 @@ export function handFocusBack(rec: ConcourseWorkerRecordV1): void {
   rec.terminalApplication = next.terminalApplication ?? null
 }
 
-export function focusConcourseSession(sessionId: string, by: string, dir?: string, terminalApplication?: { identity: string; name: string; windowId?: string | null; tty?: string | null } | null): ConcourseFocusOutcome {
+export function focusConcourseSession(sessionId: string, by: string, terminalApplication?: { identity: string; name: string; windowId?: string | null; tty?: string | null } | null): ConcourseFocusOutcome {
   let out: ConcourseFocusOutcome = { outcome: 'refused', reason: 'unknown-session' }
   updateConcourseWorkers(workers => {
     const rec = Object.values(workers).find(r => r.sessionId === sessionId && r.endedAt === undefined)
@@ -151,11 +149,11 @@ export function focusConcourseSession(sessionId: string, by: string, dir?: strin
     rec.focusedBy = by
     withdrawTerminalParkRequest(rec)
     out = { outcome: 'applied', runnerId: rec.runnerId, cleared }
-  }, dir)
+  })
   return out
 }
 
-export function blurConcourseSession(sessionId: string, by: string, dir?: string): ConcourseFocusOutcome {
+export function blurConcourseSession(sessionId: string, by: string): ConcourseFocusOutcome {
   let out: ConcourseFocusOutcome = { outcome: 'refused', reason: 'unknown-session' }
   updateConcourseWorkers(workers => {
     const rec = Object.values(workers).find(r => r.sessionId === sessionId && r.endedAt === undefined)
@@ -166,7 +164,7 @@ export function blurConcourseSession(sessionId: string, by: string, dir?: string
     }
     handFocusBack(rec)
     out = { outcome: 'applied', runnerId: rec.runnerId, cleared: [rec.runnerId] }
-  }, dir)
+  })
   return out
 }
 
@@ -175,7 +173,6 @@ export function setConcourseSessionTitle(
   rawTitle: string,
   by: string,
   source: 'operator' | 'minted',
-  dir?: string,
 ): { outcome: 'applied' | 'noop' | 'refused'; detail?: string } {
   void by
   const title = partiallySanitizeUnicode(rawTitle).replace(/\s+/g, ' ').trim().slice(0, 200)
@@ -201,6 +198,6 @@ export function setConcourseSessionTitle(
     rec.title = title
     rec.titleSource = source
     out = { outcome: 'applied' }
-  }, dir)
+  })
   return out
 }

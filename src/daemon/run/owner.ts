@@ -57,7 +57,7 @@ async function parkedWithin(shorts: readonly string[], ms: number): Promise<void
 
 function endWhatStillStands(shorts: readonly string[], by: string, roster: DaemonRunState['roster'], left: HolderThatLeft): void {
   for (const rec of stillToPark(shorts)) {
-    const ended = parkConcourseSession(rec.sessionId, by, roster ?? undefined, undefined, { afterTurn: false, reason: left.stopped })
+    const ended = parkConcourseSession(rec.sessionId, by, roster ?? undefined, { afterTurn: false, reason: left.stopped })
     console.error(`[daemon] ${rec.runnerId} did not end its turn when asked — ${ended.outcome === 'applied' ? 'its runner is ended and it parks' : ended.outcome}`)
   }
 }
@@ -101,7 +101,7 @@ async function stopWhatNoWindowHolds(state: DaemonRunState, by: string, letGo: L
   for (const rec of whatNoWindowHolds(letGo, gone)) {
     const said = saidOfItself.get(rec.runnerId)
     const work = said !== undefined && said.asOf === settlementOf(rec) ? said.work : sessionRunsWork(rec) ? 'runs' : 'unanswered'
-    const parked = parkConcourseSession(rec.sessionId, by, roster ?? undefined, undefined, work === 'nothing' ? undefined : { reason: left.stopped })
+    const parked = parkConcourseSession(rec.sessionId, by, roster ?? undefined, work === 'nothing' ? undefined : { reason: left.stopped })
     if (parked.outcome === 'applied' && work === 'runs') endedAtWork.push(rec)
     if (parked.outcome === 'applied' && work === 'unanswered') unanswered.push(rec)
     if (parked.outcome !== 'draining') continue
@@ -172,7 +172,7 @@ export async function thePhoneLetGo(state: DaemonRunState, needs: OwnerNeeds, wh
 
 export function windowLeaves(state: DaemonRunState, needs: OwnerNeeds, by: string): void {
   void aWindowWent(state, needs, stampedTerminalPid(by), 'window-left', by).then(() => {
-    if (!state.shuttingDown) parkAllConcourseSessions(by, state.roster ?? undefined, undefined, { exceptFocusedByLiveTerminal: true })
+    if (!state.shuttingDown) parkAllConcourseSessions(by, state.roster ?? undefined, { exceptFocusedByLiveTerminal: true })
   })
 }
 

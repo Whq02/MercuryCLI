@@ -258,8 +258,8 @@ export function sessionProgressDir(dir: string = daemonDir()): string {
   return join(dir, 'session-progress')
 }
 
-export function sessionProgressPath(sessionId: string, dir?: string): string {
-  return join(sessionProgressDir(dir), `${safeName(sessionId)}.json`)
+export function sessionProgressPath(sessionId: string): string {
+  return join(sessionProgressDir(), `${safeName(sessionId)}.json`)
 }
 
 
@@ -324,8 +324,8 @@ function isProgress(raw: unknown): raw is SessionProgressV1 {
   )
 }
 
-export function readSessionProgress(sessionId: string, dir?: string): SessionProgressV1 | null {
-  return readJson(sessionProgressPath(sessionId, dir), isProgress)
+export function readSessionProgress(sessionId: string): SessionProgressV1 | null {
+  return readJson(sessionProgressPath(sessionId), isProgress)
 }
 
 export function progressStarts(progress: SessionProgressV1 | null): ReadonlyMap<string, number> | null {
@@ -333,28 +333,28 @@ export function progressStarts(progress: SessionProgressV1 | null): ReadonlyMap<
 }
 
 
-export function publishSessionFacts(facts: SessionFactsV1, dir?: string): void {
-  if (!daemonHomeStands('the session facts', dir)) return
-  if (!ensureDirInDaemonHome('the session facts', sessionFactsDir(dir), dir)) return
-  publishTransientInDaemonHome('the session facts', sessionFactsPath(facts.sessionId, dir), `${JSON.stringify(facts)}\n`, dir)
+export function publishSessionFacts(facts: SessionFactsV1): void {
+  if (!daemonHomeStands('the session facts')) return
+  if (!ensureDirInDaemonHome('the session facts', sessionFactsDir())) return
+  publishTransientInDaemonHome('the session facts', sessionFactsPath(facts.sessionId), `${JSON.stringify(facts)}\n`)
 }
 
-export function publishSessionAsks(asks: SessionAsksV1, dir?: string): void {
-  if (!daemonHomeStands('the session asks', dir)) return
-  if (!ensureDirInDaemonHome('the session asks', sessionAsksDir(dir), dir)) return
-  publishTransientInDaemonHome('the session asks', sessionAsksPath(asks.sessionId, dir), `${JSON.stringify(asks)}\n`, dir)
+export function publishSessionAsks(asks: SessionAsksV1): void {
+  if (!daemonHomeStands('the session asks')) return
+  if (!ensureDirInDaemonHome('the session asks', sessionAsksDir())) return
+  publishTransientInDaemonHome('the session asks', sessionAsksPath(asks.sessionId), `${JSON.stringify(asks)}\n`)
 }
 
-export function publishSessionTail(tail: SessionTailV1, dir?: string): void {
-  if (!daemonHomeStands('the session tail', dir)) return
-  if (!ensureDirInDaemonHome('the session tail', sessionTailDir(dir), dir)) return
-  publishTransientInDaemonHome('the session tail', sessionTailPath(tail.sessionId, dir), `${JSON.stringify(tail)}\n`, dir)
+export function publishSessionTail(tail: SessionTailV1): void {
+  if (!daemonHomeStands('the session tail')) return
+  if (!ensureDirInDaemonHome('the session tail', sessionTailDir())) return
+  publishTransientInDaemonHome('the session tail', sessionTailPath(tail.sessionId), `${JSON.stringify(tail)}\n`)
 }
 
-export function publishSessionProgress(progress: SessionProgressV1, dir?: string): void {
-  if (!daemonHomeStands('the session progress', dir)) return
-  if (!ensureDirInDaemonHome('the session progress', sessionProgressDir(dir), dir)) return
-  publishTransientInDaemonHome('the session progress', sessionProgressPath(progress.sessionId, dir), `${JSON.stringify(progress)}\n`, dir)
+export function publishSessionProgress(progress: SessionProgressV1): void {
+  if (!daemonHomeStands('the session progress')) return
+  if (!ensureDirInDaemonHome('the session progress', sessionProgressDir())) return
+  publishTransientInDaemonHome('the session progress', sessionProgressPath(progress.sessionId), `${JSON.stringify(progress)}\n`)
 }
 
 export function resetSeatProjections(dir?: string): void {
@@ -367,8 +367,8 @@ export function resetSeatProjections(dir?: string): void {
   }
 }
 
-export function retireSeatProjections(sessionId: string, dir?: string): void {
-  for (const p of [sessionFactsPath(sessionId, dir), sessionAsksPath(sessionId, dir), sessionTailPath(sessionId, dir), sessionProgressPath(sessionId, dir)]) {
+export function retireSeatProjections(sessionId: string): void {
+  for (const p of [sessionFactsPath(sessionId), sessionAsksPath(sessionId), sessionTailPath(sessionId), sessionProgressPath(sessionId)]) {
     rmSync(p, { force: true })
   }
 }

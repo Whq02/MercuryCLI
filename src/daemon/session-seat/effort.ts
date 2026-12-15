@@ -6,24 +6,24 @@ import { publishSeatFacts, requestSessionFacts } from './facts.js'
 import { type SeatRosterPort, seatOf, liveRecordBySession, seatBusyForSwitch } from './state.js'
 import { NO_DOOR_DETAIL, SEAT_VERB_ANSWER_DEADLINE_MS, doorFailureOf, runnerAnswered, seatVerbAnswerOf, type SeatVerbOutcome } from './door.js'
 
-function parkEffort(rec: ConcourseWorkerRecordV1, effort: string, dir?: string): void {
+function parkEffort(rec: ConcourseWorkerRecordV1, effort: string): void {
   updateConcourseWorkers(workers => {
     const w = workers[rec.runnerId]
     if (w && w.endedAt === undefined) {
       if (w.effort === effort) delete w.pendingEffort
       else w.pendingEffort = effort
     }
-  }, dir)
+  })
 }
 
-function unparkEffort(rec: ConcourseWorkerRecordV1, dir?: string): void {
+function unparkEffort(rec: ConcourseWorkerRecordV1): void {
   updateConcourseWorkers(workers => {
     const w = workers[rec.runnerId]
     if (w && w.endedAt === undefined) delete w.pendingEffort
-  }, dir)
+  })
 }
 
-export function landEffort(rec: ConcourseWorkerRecordV1, effort: string, roster: SeatRosterPort, dir?: string): void {
+export function landEffort(rec: ConcourseWorkerRecordV1, effort: string, roster: SeatRosterPort): void {
   console.error(`[daemon] seat ${SESSION_VERBS.setEffort.daemon.action} applied: ${rec.runnerId} → ${effort}`)
   roster.patchSeatEffort(rec.runnerId, effort)
   updateConcourseWorkers(workers => {
@@ -32,12 +32,12 @@ export function landEffort(rec: ConcourseWorkerRecordV1, effort: string, roster:
       w.effort = effort
       delete w.pendingEffort
     }
-  }, dir)
-  publishSeatFacts(rec.runnerId, dir, roster)
-  requestSessionFacts(rec.runnerId, roster, { immediate: true }, dir)
+  })
+  publishSeatFacts(rec.runnerId, roster)
+  requestSessionFacts(rec.runnerId, roster, { immediate: true })
 }
 
-export async function forwardEffort(rec: ConcourseWorkerRecordV1, effort: string, roster: SeatRosterPort, dir: string | undefined, opts: { parked: boolean }): Promise<SeatVerbOutcome> {
+export async function forwardEffort(rec: ConcourseWorkerRecordV1, effort: string, roster: SeatRosterPort, opts: { parked: boolean }): Promise<SeatVerbOutcome> {
   const queued: SeatVerbOutcome = { outcome: 'queued', detail: `${effort} applies when this turn ends` }
   const door = roster.door(rec.runnerId)
   if (door === undefined || door.closed) return opts.parked ? queued : { outcome: 'refused', detail: NO_DOOR_DETAIL }
@@ -45,12 +45,12 @@ export async function forwardEffort(rec: ConcourseWorkerRecordV1, effort: string
   const seat = seatOf(rec.runnerId)
   seat.heldEffort = { requestId: sent.id, effort }
   const asked = await sent.answer.then(result => ({ ok: true as const, result, id: sent.id }), (error: unknown) => ({ ok: false as const, failure: doorFailureOf(error, SESSION_VERBS.setEffort.daemon.action, SEAT_VERB_ANSWER_DEADLINE_MS), id: sent.id }))
-  if (runnerAnswered(asked)) requestSessionFacts(rec.runnerId, roster, { immediate: true }, dir)
+  if (runnerAnswered(asked)) requestSessionFacts(rec.runnerId, roster, { immediate: true })
   const word = seatVerbAnswerOf(asked)
   if ('at' in word && word.at === 'turn_end') {
     if (!opts.parked) {
-      parkEffort(rec, effort, dir)
-      publishSeatFacts(rec.runnerId, dir, roster)
+      parkEffort(rec, effort)
+      publishSeatFacts(rec.runnerId, roster)
     }
     logForDebugging(`[daemon] seat ${SESSION_VERBS.setEffort.daemon.action} held by the runner for its turn boundary: ${rec.runnerId} → ${effort}`)
     return queued
@@ -58,30 +58,30 @@ export async function forwardEffort(rec: ConcourseWorkerRecordV1, effort: string
   if (seat.heldEffort !== null && seat.heldEffort.requestId === sent.id) seat.heldEffort = null
   if ('refused' in word) {
     if (opts.parked) {
-      unparkEffort(rec, dir)
-      publishSeatFacts(rec.runnerId, dir, roster)
+      unparkEffort(rec)
+      publishSeatFacts(rec.runnerId, roster)
     }
     return { outcome: 'refused', detail: word.refused }
   }
   if ('silent' in word && opts.parked) return queued
-  landEffort(rec, effort, roster, dir)
+  landEffort(rec, effort, roster)
   return { outcome: 'applied', detail: `${rec.runnerId} → ${effort}` }
 }
 
-export async function setSessionEffort(sessionId: string, effort: string, roster: SeatRosterPort, dir?: string): Promise<SeatVerbOutcome> {
+export async function setSessionEffort(sessionId: string, effort: string, roster: SeatRosterPort): Promise<SeatVerbOutcome> {
   const level = normalizeEffortLevelString(effort)
   if (level === undefined) {
     return { outcome: 'refused', detail: `unknown effort '${effort}' — the levels are ${EFFORT_LEVELS.join(' | ')}` }
   }
   effort = level
-  const rec = liveRecordBySession(sessionId, dir)
+  const rec = liveRecordBySession(sessionId)
   if (!rec) return { outcome: 'refused', detail: 'unknown-session: no live worker record owns this session' }
   if (rec.effort === effort && rec.pendingEffort === undefined) return { outcome: 'noop', detail: `already on ${effort}` }
   const parked = seatBusyForSwitch(rec.runnerId, roster)
   if (parked) {
-    parkEffort(rec, effort, dir)
+    parkEffort(rec, effort)
     console.error(`[daemon] seat ${SESSION_VERBS.setEffort.daemon.action} parked (the session is mid-turn): ${rec.runnerId} → ${effort}`)
-    publishSeatFacts(rec.runnerId, dir, roster)
+    publishSeatFacts(rec.runnerId, roster)
   }
-  return forwardEffort(rec, effort, roster, dir, { parked })
+  return forwardEffort(rec, effort, roster, { parked })
 }

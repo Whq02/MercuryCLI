@@ -106,7 +106,7 @@ function concourseDispatchesPath(dir: string = daemonDir()): string {
 
 const concourseDispatchesStore = defineStore<DispatchFileV1, [dir?: string]>({
   name: 'concourse-dispatches',
-  path: (dir?: string) => concourseDispatchesPath(dir),
+  path: () => concourseDispatchesPath(),
   schemaVersion: 1,
   decode: raw => {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
@@ -120,8 +120,8 @@ const concourseDispatchesStore = defineStore<DispatchFileV1, [dir?: string]>({
   onReadFailure: 'empty',
 })
 
-export function subscribeConcourseDispatches(cb: () => void, dir?: string): () => void {
-  return concourseDispatchesStore(dir).subscribe(() => cb(), { immediate: false })
+export function subscribeConcourseDispatches(cb: () => void): () => void {
+  return concourseDispatchesStore().subscribe(() => cb(), { immediate: false })
 }
 
 type ConcourseHoldReason =
@@ -236,13 +236,13 @@ async function publishDispatchesRidingOut(dispatches: Record<string, ConcourseDi
   await rideOutHeldFile(() => publishDispatches(dispatches, dir), isDurablePublishError)
 }
 
-function publishDispatchesOrHold(dispatches: Record<string, ConcourseDispatchRecordV1>, dir?: string): void {
+function publishDispatchesOrHold(dispatches: Record<string, ConcourseDispatchRecordV1>): void {
   try {
-    publishDispatches(dispatches, dir)
+    publishDispatches(dispatches)
   } catch (error) {
     if (!isDurablePublishError(error)) throw error
-    void orderDispatchWrite(concourseDispatchesPath(dir), () => rideOutHeldFile(() => publishDispatches(dispatches, dir), isDurablePublishError, { error })).catch(lost => {
-      console.error(`[daemon] ${concourseDispatchesPath(dir)}: a change to the dispatch ledger was held in memory and never saved: ${errorMessage(lost)}`)
+    void orderDispatchWrite(concourseDispatchesPath(), () => rideOutHeldFile(() => publishDispatches(dispatches), isDurablePublishError, { error })).catch(lost => {
+      console.error(`[daemon] ${concourseDispatchesPath()}: a change to the dispatch ledger was held in memory and never saved: ${errorMessage(lost)}`)
     })
   }
 }
@@ -338,9 +338,9 @@ export function withdrawConcourseDispatch(clientMessageId: string, dir?: string)
   }), isDurablePublishError)
 }
 
-export function failWorkingDispatchesForRunner(runnerId: string, reason: string, dir?: string): number {
-  return withDaemonStoreLock('the dispatch ledger', concourseDispatchesPath(dir), dir, () => {
-    const dispatches = dispatchDraft(dir)
+export function failWorkingDispatchesForRunner(runnerId: string, reason: string): number {
+  return withDaemonStoreLock('the dispatch ledger', concourseDispatchesPath(), undefined, () => {
+    const dispatches = dispatchDraft()
     let moved = 0
     for (const rec of Object.values(dispatches)) {
       if (rec.workerId !== runnerId || rec.heldReason !== undefined) continue
@@ -348,7 +348,7 @@ export function failWorkingDispatchesForRunner(runnerId: string, reason: string,
       advance(rec, 'failed', { reason })
       if (settledFailed(rec)) moved++
     }
-    if (moved > 0) publishDispatchesOrHold(dispatches, dir)
+    if (moved > 0) publishDispatchesOrHold(dispatches)
     return moved
   })
 }
@@ -358,12 +358,11 @@ function settledFailed(rec: ConcourseDispatchRecordV1): boolean {
 }
 
 export function reconcileWorkingDispatches(
-  dir?: string,
   workersRead: (d?: string) => Record<string, { endedAt?: number }> = readSessionWorkers,
 ): number {
-  return withDaemonStoreLock('the dispatch ledger', concourseDispatchesPath(dir), dir, () => {
-    const dispatches = dispatchDraft(dir)
-    const workers = workersRead(dir)
+  return withDaemonStoreLock('the dispatch ledger', concourseDispatchesPath(), undefined, () => {
+    const dispatches = dispatchDraft()
+    const workers = workersRead()
     let moved = 0
     for (const rec of Object.values(dispatches)) {
       if (rec.state !== 'working' || rec.workerId === undefined) continue
@@ -372,7 +371,7 @@ export function reconcileWorkingDispatches(
       advance(rec, 'failed', { reason: 'the worker ended without settling its dispatch — settled at boot reconcile' })
       if (settledFailed(rec)) moved++
     }
-    if (moved > 0) publishDispatchesOrHold(dispatches, dir)
+    if (moved > 0) publishDispatchesOrHold(dispatches)
     return moved
   })
 }
@@ -457,24 +456,24 @@ export function readConcourseControlOps(dir?: string): Record<string, ConcourseC
   return ops
 }
 
-function recordConcourseControlOp(rec: ConcourseControlOpRecordV1, dir?: string): void {
-  if (!daemonHomeStands('the control-op ledger', dir)) return
-  const path = concourseControlOpsPath(dir)
-  withDaemonStoreLock('the control-op ledger', path, dir, ({ homeGone, assertStillHeld }) => {
-    if (homeGone || !daemonHomeStands('the control-op ledger', dir)) return
-    const ops = readConcourseControlOps(dir)
+function recordConcourseControlOp(rec: ConcourseControlOpRecordV1): void {
+  if (!daemonHomeStands('the control-op ledger')) return
+  const path = concourseControlOpsPath()
+  withDaemonStoreLock('the control-op ledger', path, undefined, ({ homeGone, assertStillHeld }) => {
+    if (homeGone || !daemonHomeStands('the control-op ledger')) return
+    const ops = readConcourseControlOps()
     ops[rec.clientOpId] = rec
-    const live = new Set(Object.values(readSessionWorkers(dir)).flatMap(record => (record.endedAt === undefined ? [record.sessionId] : [])))
+    const live = new Set(Object.values(readSessionWorkers()).flatMap(record => (record.endedAt === undefined ? [record.sessionId] : [])))
     const switchedALiveSession = (op: ConcourseControlOpRecordV1): boolean => op.action === SESSION_VERBS.setModel.daemon.action && op.outcome !== 'refused' && live.has(op.sessionId)
     const stale = Object.values(ops).filter(op => !switchedALiveSession(op)).sort((a, b) => b.atMs - a.atMs).slice(CONTROL_OPS_KEPT)
     for (const s of stale) delete ops[s.clientOpId]
     assertStillHeld()
-    publishInDaemonHome('the control-op ledger', path, `${JSON.stringify({ version: 1, ops }, null, 1)}\n`, { dir })
+    publishInDaemonHome('the control-op ledger', path, `${JSON.stringify({ version: 1, ops }, null, 1)}\n`)
   })
 }
 
-export async function recordConcourseControlOpRidingOut(rec: ConcourseControlOpRecordV1, dir?: string): Promise<void> {
-  await rideOutHeldFile(() => recordConcourseControlOp(rec, dir), isDurablePublishError)
+export async function recordConcourseControlOpRidingOut(rec: ConcourseControlOpRecordV1): Promise<void> {
+  await rideOutHeldFile(() => recordConcourseControlOp(rec), isDurablePublishError)
 }
 
 function envelopeDigestOf(req: ConcourseDispatchRequest, version: 1 | 2 = 2): string {
@@ -621,7 +620,6 @@ type ConcoursePreflightResult = { ok: true } | { ok: false; refusals: ConcourseP
 
 export async function preflightConcourseDispatch(
   req: ConcourseAdmitRequest,
-  dir?: string,
 ): Promise<ConcoursePreflightResult> {
   const refusals: ConcoursePreflightRefusal[] = []
   let workspaceOk = false
@@ -671,7 +669,7 @@ export async function preflightConcourseDispatch(
         )
       }
     }
-    const live = Object.values(readSessionWorkers(dir)).filter(
+    const live = Object.values(readSessionWorkers()).filter(
       r =>
         r.endedAt === undefined &&
         ((r.pid !== undefined && isProcessAlive(r.pid)) || r.attachedAt !== undefined),
@@ -699,9 +697,9 @@ interface DefaultedLaunchPreviewV1 {
   mainHolderTitle?: string
 }
 
-export function previewDefaultedLaunch(workspaceDir: string, dir?: string): DefaultedLaunchPreviewV1 {
+export function previewDefaultedLaunch(workspaceDir: string): DefaultedLaunchPreviewV1 {
   const workspaceId = canonicalWorkspaceId(workspaceDir)
-  const live = Object.values(readSessionWorkers(dir)).filter(
+  const live = Object.values(readSessionWorkers()).filter(
     r =>
       r.endedAt === undefined &&
       ((r.pid !== undefined && isProcessAlive(r.pid)) || r.attachedAt !== undefined),
@@ -1279,10 +1277,9 @@ export function makeConcourseDispatchHandler(
 
 export function heldGitLaunchesFor(
   folder: string,
-  dir?: string,
 ): ReadonlyArray<{ clientMessageId: string; title?: string }> {
   const canonical = canonicalWorkspaceId(folder)
-  return Object.values(readConcourseDispatches(dir))
+  return Object.values(readConcourseDispatches())
     .filter(r => {
       const hold = normalizeHoldReason(r.heldReason)
       return (
@@ -1299,10 +1296,9 @@ export function heldGitLaunchesFor(
 export async function replayGitBlockedDispatches(
   folder: string,
   dispatch: (req: ConcourseDispatchRequest) => Promise<ConcourseDispatchResult>,
-  dir?: string,
 ): Promise<ReadonlyArray<{ clientMessageId: string; title?: string; ok: boolean; sessionId?: string; branchName?: string; error?: string }>> {
   const canonical = canonicalWorkspaceId(folder)
-  const dispatches = readConcourseDispatches(dir)
+  const dispatches = readConcourseDispatches()
   const held = Object.values(dispatches)
     .filter(r => {
       const hold = normalizeHoldReason(r.heldReason)
@@ -1374,9 +1370,9 @@ async function replayHeldRecord(
   }
 }
 
-function folderClaimHeld(folder: string, dir?: string): boolean {
+function folderClaimHeld(folder: string): boolean {
   const canonical = canonicalWorkspaceId(folder)
-  return Object.values(readSessionWorkers(dir)).some(
+  return Object.values(readSessionWorkers()).some(
     r =>
       r.endedAt === undefined &&
       r.parkedAt === undefined &&
@@ -1387,11 +1383,10 @@ function folderClaimHeld(folder: string, dir?: string): boolean {
 
 export function denyProceedLaunchesFor(
   folder: string,
-  dir?: string,
 ): ReadonlyArray<{ clientMessageId: string; title?: string }> {
-  if (folderClaimHeld(folder, dir)) return []
+  if (folderClaimHeld(folder)) return []
   const canonical = canonicalWorkspaceId(folder)
-  return Object.values(readConcourseDispatches(dir))
+  return Object.values(readConcourseDispatches())
     .filter(r => {
       const hold = normalizeHoldReason(r.heldReason)
       return (
@@ -1410,10 +1405,9 @@ export function denyProceedLaunchesFor(
 export async function replayDenyProceedDispatches(
   folder: string,
   dispatch: (req: ConcourseDispatchRequest) => Promise<ConcourseDispatchResult>,
-  dir?: string,
 ): Promise<ReadonlyArray<{ clientMessageId: string; title?: string; ok: boolean; sessionId?: string; branchName?: string; error?: string }>> {
-  const rows = denyProceedLaunchesFor(folder, dir)
-  const dispatches = readConcourseDispatches(dir)
+  const rows = denyProceedLaunchesFor(folder)
+  const dispatches = readConcourseDispatches()
   const out: Array<{ clientMessageId: string; title?: string; ok: boolean; sessionId?: string; branchName?: string; error?: string }> = []
   for (const row of rows) {
     const rec = dispatches[row.clientMessageId]

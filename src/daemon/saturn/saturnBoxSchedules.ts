@@ -219,7 +219,6 @@ export function addBoxSchedule(
   submission: SaturnScheduleSubmissionV1 | unknown,
   by: string,
   deps: ScheduleOpDepsV1,
-  dir?: string,
 ): BoxWriteOutcome {
   const validated = validateSaturnSubmission(submission)
   if (!validated.ok) return { ok: false, reason: `schedule refused — ${validated.reason}` }
@@ -240,18 +239,18 @@ export function addBoxSchedule(
   const retryInsert = (): void => {
     const target = minted.current
     if (target === null) return
-    withBoxLock(dir, () => {
-      const file = readBoxSchedules(dir, true)
+    withBoxLock(undefined, () => {
+      const file = readBoxSchedules(undefined, true)
       if (file.schedules.some(s => s.id === target.id)) return
       file.schedules = [...file.schedules, target]
-      publishBox(file, dir)
+      publishBox(file)
     })
   }
   try {
-    return withBoxLock(dir, () => {
+    return withBoxLock(undefined, () => {
       let file: SaturnBoxFileV1
       try {
-        file = readBoxSchedules(dir, true)
+        file = readBoxSchedules(undefined, true)
       } catch (error) {
         return { ok: false, reason: `schedule refused — ${error instanceof Error ? error.message : String(error)}` }
       }
@@ -277,21 +276,21 @@ export function addBoxSchedule(
       if (problem !== null) return { ok: false, reason: `schedule refused — ${problem}` }
       minted.current = schedule
       file.schedules = [...file.schedules, schedule]
-      publishBox(file, dir)
+      publishBox(file)
       return { ok: true, id }
     })
   } catch (error) {
     if (!isDurablePublishError(error) || minted.current === null) throw error
     const id = minted.current.id
     void rideOutHeldFile(retryInsert, isDurablePublishError, { error }).catch(lost => {
-      console.error(`[daemon] ${saturnBoxSchedulesPath(dir)}: a new box schedule (${id}) was held in memory and never saved: ${errorMessage(lost)}`)
+      console.error(`[daemon] ${saturnBoxSchedulesPath()}: a new box schedule (${id}) was held in memory and never saved: ${errorMessage(lost)}`)
     })
     return { ok: true, id }
   }
 }
 
-export function removeBoxSchedule(scheduleId: string, dir?: string): 'removed' | 'missing' {
-  return updateBoxOrHold(dir, file => {
+export function removeBoxSchedule(scheduleId: string): 'removed' | 'missing' {
+  return updateBoxOrHold(undefined, file => {
     if (!file.schedules.some(s => s.id === scheduleId) && !file.heldFires.some(h => h.scheduleId === scheduleId)) return { changed: false, value: 'missing' }
     file.schedules = file.schedules.filter(s => s.id !== scheduleId)
     file.heldFires = file.heldFires.filter(h => h.scheduleId !== scheduleId)
@@ -299,8 +298,8 @@ export function removeBoxSchedule(scheduleId: string, dir?: string): 'removed' |
   })
 }
 
-export function setBoxSchedulePaused(scheduleId: string, paused: boolean, dir?: string): 'applied' | 'noop' | 'missing' {
-  return updateBoxOrHold(dir, file => {
+export function setBoxSchedulePaused(scheduleId: string, paused: boolean): 'applied' | 'noop' | 'missing' {
+  return updateBoxOrHold(undefined, file => {
     const row = file.schedules.find(s => s.id === scheduleId)
     if (row === undefined) return { changed: false, value: 'missing' }
     if ((row.paused === true) === paused) return { changed: false, value: 'noop' }

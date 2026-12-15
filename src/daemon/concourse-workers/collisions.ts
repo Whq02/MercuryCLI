@@ -40,10 +40,10 @@ function rowsOfCollisionFile(text: string): CollisionEvidenceV1[] {
   return raw.rows
 }
 
-export function readCollisionEvidenceStrict(dir?: string): CollisionEvidenceV1[] {
+export function readCollisionEvidenceStrict(): CollisionEvidenceV1[] {
   let text: string
   try {
-    text = readFileSync(concourseCollisionsPath(dir), 'utf8')
+    text = readFileSync(concourseCollisionsPath(), 'utf8')
   } catch (error) {
     if (isENOENT(error)) return []
     throw error
@@ -55,9 +55,9 @@ export function readCollisionEvidenceStrict(dir?: string): CollisionEvidenceV1[]
   return raw.rows
 }
 
-export function readCollisionEvidence(dir?: string): CollisionEvidenceV1[] {
+export function readCollisionEvidence(): CollisionEvidenceV1[] {
   try {
-    return rowsOfCollisionFile(readFileSync(concourseCollisionsPath(dir), 'utf8'))
+    return rowsOfCollisionFile(readFileSync(concourseCollisionsPath(), 'utf8'))
   } catch (error) {
     passedOver(error)
     return []

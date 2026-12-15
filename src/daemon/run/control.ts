@@ -90,7 +90,7 @@ export function controlServerDeps(state: DaemonRunState, { roster, handover, han
     },
     sessionFileRestore: async req => {
       if (state.roster === null) return { outcome: 'refused' as const, mode: 'code' as const, refusal: 'no-channel' as const, detail: 'daemon roster not ready' }
-      return rewindSession(req.sessionId, { mode: 'code', userMessageId: req.userMessageId }, state.roster, undefined, { fileRestore: req })
+      return rewindSession(req.sessionId, { mode: 'code', userMessageId: req.userMessageId }, state.roster, { fileRestore: req })
     },
     sessionRewind: async req => {
       if (state.roster === null) {

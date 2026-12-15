@@ -6,28 +6,28 @@ import { forwardEffort, landEffort } from './effort.js'
 import { drainPendingKitDials } from './kit.js'
 import { drainPendingSpawnSwitches, dropHeldSpawnSwitch, landSpawnSwitchOnRecord } from './spawnSwitch.js'
 
-export function onSeatApplied(short: string, params: SessionAppliedParams, roster: SeatRosterPort, dir?: string): void {
-  onSeatVerbApplied(short, params, roster, dir)
-  requestSessionFacts(short, roster, { immediate: true }, dir)
+export function onSeatApplied(short: string, params: SessionAppliedParams, roster: SeatRosterPort): void {
+  onSeatVerbApplied(short, params, roster)
+  requestSessionFacts(short, roster, { immediate: true })
 }
 
-export function onSeatIdle(short: string, roster: SeatRosterPort, dir?: string): void {
-  const rec = liveRecordByShort(short, dir)
+export function onSeatIdle(short: string, roster: SeatRosterPort): void {
+  const rec = liveRecordByShort(short)
   if (!rec) return
   const seat = seatOf(short)
   const parkedModel = rec.pendingModelKey !== undefined && seat.heldModel === null ? rec.pendingModelKey : undefined
   const parkedEffort = rec.pendingEffort !== undefined && seat.heldEffort === null ? rec.pendingEffort : undefined
   console.error(`[daemon] seat idle edge: ${short}${parkedModel !== undefined ? ` — applying the parked model ${parkedModel}` : ''}${parkedEffort !== undefined ? ` — applying the parked effort ${parkedEffort}` : ''}`)
-  if (parkedModel !== undefined) void forwardModel(rec, parkedModel, roster, dir, { parked: true, settle: true })
-  if (parkedEffort !== undefined) void forwardEffort(rec, parkedEffort, roster, dir, { parked: true })
-  drainPendingKitDials(short, roster, dir)
-  drainPendingSpawnSwitches(short, roster, dir)
-  publishSeatFacts(short, dir, roster)
-  requestSessionFacts(short, roster, { immediate: true }, dir)
+  if (parkedModel !== undefined) void forwardModel(rec, parkedModel, roster, { parked: true, settle: true })
+  if (parkedEffort !== undefined) void forwardEffort(rec, parkedEffort, roster, { parked: true })
+  drainPendingKitDials(short, roster)
+  drainPendingSpawnSwitches(short, roster)
+  publishSeatFacts(short, roster)
+  requestSessionFacts(short, roster, { immediate: true })
 }
 
-function onSeatVerbApplied(short: string, frame: SessionAppliedParams, roster: SeatRosterPort, dir?: string): void {
-  const rec = liveRecordByShort(short, dir)
+function onSeatVerbApplied(short: string, frame: SessionAppliedParams, roster: SeatRosterPort): void {
+  const rec = liveRecordByShort(short)
   if (!rec) return
   const seat = seatOf(short)
   if (frame.verb === 'set_model') {
@@ -36,7 +36,7 @@ function onSeatVerbApplied(short: string, frame: SessionAppliedParams, roster: S
     if (model === undefined) return
     if (held !== null) seat.heldModel = null
     const served = frame.model !== undefined && frame.model !== '' ? frame.model : undefined
-    landModel(rec, model, roster, dir, rec.pendingModelKey === model, served)
+    landModel(rec, model, roster, rec.pendingModelKey === model, served)
     return
   }
   if (frame.verb === 'set_spawn_switch') {
@@ -47,12 +47,12 @@ function onSeatVerbApplied(short: string, frame: SessionAppliedParams, roster: S
     const known = heldToggle !== undefined ? heldToggle.requestId === frame.request_id : (rec.pendingSpawnSwitches ?? []).some(p => p.kind === kind && p.on === on)
     if (!known) return
     if (heldToggle !== undefined) dropHeldSpawnSwitch(seat, kind, heldToggle.requestId)
-    landSpawnSwitchOnRecord(rec, { kind, on }, roster, dir, true)
+    landSpawnSwitchOnRecord(rec, { kind, on }, roster, true)
     return
   }
   const held = seat.heldEffort !== null && seat.heldEffort.requestId === frame.request_id ? seat.heldEffort : null
   const effort = held !== null ? held.effort : frame.effort !== undefined && rec.pendingEffort === frame.effort ? frame.effort : undefined
   if (effort === undefined) return
   if (held !== null) seat.heldEffort = null
-  landEffort(rec, effort, roster, dir)
+  landEffort(rec, effort, roster)
 }

@@ -15,7 +15,6 @@ export function stopConcourseSession(
   sessionId: string,
   by: string,
   roster: { kill(short: string): boolean } | undefined,
-  dir?: string,
   retired?: ConcourseWorkerRecordV1['retired'],
 ): ConcourseStopOutcome {
   let out: ConcourseStopOutcome = { outcome: 'refused', reason: 'unknown-session' }
@@ -51,12 +50,12 @@ export function stopConcourseSession(
     roster?.kill(rec.runnerId)
     stampStopped(rec, by, retired)
     out = { outcome: 'applied', runnerId: rec.runnerId, acknowledged: true }
-  }, dir)
+  })
   return out
 }
 
-export function completeRequestedStop(runnerId: string, dir?: string): boolean {
-  const standing = readSessionWorkers(dir)[runnerId]
+export function completeRequestedStop(runnerId: string): boolean {
+  const standing = readSessionWorkers()[runnerId]
   if (!standing || standing.endedAt !== undefined || standing.stoppedAt !== undefined || standing.stopRequestedAt === undefined) return false
   let completed = false
   updateConcourseWorkers(workers => {
@@ -65,6 +64,6 @@ export function completeRequestedStop(runnerId: string, dir?: string): boolean {
     if (workerPidAlive(rec)) return
     stampStopped(rec, rec.stopRequestedBy ?? 'daemon', rec.stopRequestedRetired)
     completed = true
-  }, dir)
+  })
   return completed
 }

@@ -186,7 +186,6 @@ export function sweepIdleEmptyConcourseSessions(
       rec.sessionId,
       `daemon: retired — empty and idle for ${formatLimit(decision.idleMs)}`,
       roster,
-      undefined,
       { reason: 'idle-empty', idleMs: decision.idleMs, thresholdMs, at: nowMs },
     )
     if (outcome.outcome !== 'applied') continue

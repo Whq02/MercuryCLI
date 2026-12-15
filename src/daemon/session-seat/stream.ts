@@ -7,7 +7,7 @@ import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 
 const TAIL_PUBLISH_MS = 40
 
-export function publishTailNow(seat: SeatState, dir?: string): void {
+export function publishTailNow(seat: SeatState): void {
   if (seat.sessionId === null) return
   seat.tailDirty = false
   seat.livenessDirty = false
@@ -35,14 +35,13 @@ export function publishTailNow(seat: SeatState, dir?: string): void {
         ...(seat.streamBlock !== null ? { streamBlock: seat.streamBlock } : {}),
         ...(seat.blockSinceMs !== null ? { blockSinceMs: seat.blockSinceMs } : {}),
       },
-      dir,
     )
   } catch (e) {
     logForDebugging(`[daemon] session tail publish failed for ${seat.short}: ${e}`)
   }
 }
 
-export function setSeatTail(seat: SeatState, text: string | null, dir?: string): void {
+export function setSeatTail(seat: SeatState, text: string | null): void {
   seat.tail = text
   if (text !== null) seat.tailWithdrawn = null
   if (text === null) {
@@ -52,19 +51,19 @@ export function setSeatTail(seat: SeatState, text: string | null, dir?: string):
       stopTimeout(seat.tailTimer)
       seat.tailTimer = null
     }
-    publishTailNow(seat, dir)
+    publishTailNow(seat)
     return
   }
-  scheduleTailPublish(seat, dir)
+  scheduleTailPublish(seat)
 }
 
-function scheduleTailPublish(seat: SeatState, dir?: string): void {
+function scheduleTailPublish(seat: SeatState): void {
   seat.tailDirty = true
   if (seat.tailTimer !== null) return
-  publishTailNow(seat, dir)
+  publishTailNow(seat)
   const t = startTimeout(() => {
     seat.tailTimer = null
-    if (seat.tailDirty) publishTailNow(seat, dir)
+    if (seat.tailDirty) publishTailNow(seat)
   }, TAIL_PUBLISH_MS)
   t.unref?.()
   seat.tailTimer = t
@@ -72,13 +71,13 @@ function scheduleTailPublish(seat: SeatState, dir?: string): void {
 
 const LIVENESS_PUBLISH_MS = 1000
 
-export function noteSeatEvent(seat: SeatState, dir: string | undefined): void {
+export function noteSeatEvent(seat: SeatState): void {
   seat.lastEventAtMs = Date.now()
   seat.livenessDirty = true
   if (seat.livenessTimer !== null) return
   const t = startTimeout(() => {
     seat.livenessTimer = null
-    if (seat.livenessDirty) publishTailNow(seat, dir)
+    if (seat.livenessDirty) publishTailNow(seat)
   }, LIVENESS_PUBLISH_MS)
   t.unref?.()
   seat.livenessTimer = t
@@ -91,21 +90,21 @@ function seatBlockOf(of: unknown): SeatState['streamBlock'] {
   return null
 }
 
-export function onSeatPartialRow(seat: SeatState, row: SeatRow, dir?: string): void {
-  noteSeatEvent(seat, dir)
+export function onSeatPartialRow(seat: SeatState, row: SeatRow): void {
+  noteSeatEvent(seat)
   const messageId = typeof row.message_id === 'string' && row.message_id !== '' ? row.message_id : null
   if (row.type === 'retracted') {
     seat.tailWithdrawn = messageId ?? seat.tailMessageId
     seat.tailMessageId = null
     seat.streamBlock = null
     seat.blockSinceMs = null
-    if (seat.tail !== null) setSeatTail(seat, null, dir)
-    else publishTailNow(seat, dir)
+    if (seat.tail !== null) setSeatTail(seat, null)
+    else publishTailNow(seat)
     return
   }
   if (row.type === 'block_start') {
     if (messageId !== seat.tailMessageId) {
-      if (seat.tail !== null) setSeatTail(seat, null, dir)
+      if (seat.tail !== null) setSeatTail(seat, null)
       seat.tailMessageId = messageId
       if (seat.firstByteAtMs === null) seat.firstByteAtMs = Date.now()
       foldMessageOutputTokens(seat)
@@ -115,7 +114,7 @@ export function onSeatPartialRow(seat: SeatState, row: SeatRow, dir?: string): v
     seat.blockSinceMs = seat.streamBlock === null ? null : Date.now()
     if (seat.streamBlock === 'thinking') seat.turnThinkingBlocks += 1
     if (row.of === 'text') seat.tailPhase = textPhaseOf(row.phase)
-    publishTailNow(seat, dir)
+    publishTailNow(seat)
     return
   }
   if (row.type === 'text_delta' && typeof row.text === 'string') {
@@ -125,23 +124,23 @@ export function onSeatPartialRow(seat: SeatState, row: SeatRow, dir?: string): v
       seat.tailBlock = row.block
       seat.tailBlockAt = seat.tail?.length ?? 0
     }
-    setSeatTail(seat, (seat.tail ?? '') + row.text, dir)
+    setSeatTail(seat, (seat.tail ?? '') + row.text)
     return
   }
   if (row.type === 'reasoning_delta' && typeof row.text === 'string') {
     seat.turnChars += row.text.length
     seat.turnThinkingChars += row.text.length
-    scheduleTailPublish(seat, dir)
+    scheduleTailPublish(seat)
     return
   }
   if (row.type === 'tool_input_delta' && typeof row.json === 'string') {
     seat.turnChars += row.json.length
-    scheduleTailPublish(seat, dir)
+    scheduleTailPublish(seat)
   }
 }
 
-export function onSeatStepRow(seat: SeatState, row: SeatRow, dir?: string): void {
-  noteSeatEvent(seat, dir)
+export function onSeatStepRow(seat: SeatState, row: SeatRow): void {
+  noteSeatEvent(seat)
   const outputTokens = (row.usage as { output_tokens?: unknown } | undefined)?.output_tokens
   if (typeof outputTokens === 'number' && Number.isFinite(outputTokens) && outputTokens > 0) {
     seat.messageOutputTokens = Math.floor(outputTokens)
@@ -150,8 +149,8 @@ export function onSeatStepRow(seat: SeatState, row: SeatRow, dir?: string): void
   seat.streamBlock = null
   seat.blockSinceMs = null
   foldMessageOutputTokens(seat)
-  if (seat.tail !== null) setSeatTail(seat, null, dir)
-  else publishTailNow(seat, dir)
+  if (seat.tail !== null) setSeatTail(seat, null)
+  else publishTailNow(seat)
 }
 
 function textPhaseOf(raw: unknown): TextPhase | null {
@@ -172,32 +171,31 @@ export function stampFirstByte(seat: SeatState, next: RequestWaitV1 | null): boo
 
 const PROGRESS_PUBLISH_MS = 100
 
-function publishProgressNow(seat: SeatState, dir?: string): void {
+function publishProgressNow(seat: SeatState): void {
   if (seat.sessionId === null) return
   seat.progressDirty = false
   try {
     publishSessionProgress(
       { schema: 1, sessionId: seat.sessionId, atMs: Date.now(), tools: Object.fromEntries(seat.progress), started: Object.fromEntries(seat.started) },
-      dir,
     )
   } catch (e) {
     logForDebugging(`[daemon] session progress publish failed for ${seat.short}: ${e}`)
   }
 }
 
-function scheduleProgressPublish(seat: SeatState, dir?: string): void {
+function scheduleProgressPublish(seat: SeatState): void {
   seat.progressDirty = true
   if (seat.progressTimer !== null) return
-  publishProgressNow(seat, dir)
+  publishProgressNow(seat)
   const t = startTimeout(() => {
     seat.progressTimer = null
-    if (seat.progressDirty) publishProgressNow(seat, dir)
+    if (seat.progressDirty) publishProgressNow(seat)
   }, PROGRESS_PUBLISH_MS)
   t.unref?.()
   seat.progressTimer = t
 }
 
-export function clearSeatProgress(seat: SeatState, dir?: string): void {
+export function clearSeatProgress(seat: SeatState): void {
   if (seat.progress.size === 0 && seat.started.size === 0) return
   seat.progress.clear()
   seat.started.clear()
@@ -205,29 +203,29 @@ export function clearSeatProgress(seat: SeatState, dir?: string): void {
     stopTimeout(seat.progressTimer)
     seat.progressTimer = null
   }
-  publishProgressNow(seat, dir)
+  publishProgressNow(seat)
 }
 
-export function onSeatTurnStarted(seat: SeatState, dir?: string): void {
-  scheduleProgressPublish(seat, dir)
+export function onSeatTurnStarted(seat: SeatState): void {
+  scheduleProgressPublish(seat)
 }
 
-export function onSeatToolStart(seat: SeatState, row: SeatRow, dir?: string): void {
-  noteSeatEvent(seat, dir)
+export function onSeatToolStart(seat: SeatState, row: SeatRow): void {
+  noteSeatEvent(seat)
   if (typeof row.call_id !== 'string') return
   const at = typeof row.timestamp === 'string' ? Date.parse(row.timestamp) : Number.NaN
   seat.started.set(row.call_id, Number.isNaN(at) ? Date.now() : at)
-  scheduleProgressPublish(seat, dir)
+  scheduleProgressPublish(seat)
 }
 
-export function onSeatToolResult(seat: SeatState, row: SeatRow, dir?: string): void {
-  noteSeatEvent(seat, dir)
+export function onSeatToolResult(seat: SeatState, row: SeatRow): void {
+  noteSeatEvent(seat)
   if (typeof row.call_id !== 'string' || !seat.started.delete(row.call_id)) return
-  scheduleProgressPublish(seat, dir)
+  scheduleProgressPublish(seat)
 }
 
-export function onSeatToolUpdate(seat: SeatState, row: SeatRow, dir?: string): void {
-  noteSeatEvent(seat, dir)
+export function onSeatToolUpdate(seat: SeatState, row: SeatRow): void {
+  noteSeatEvent(seat)
   if (typeof row.call_id !== 'string' || typeof row.tick !== 'number' || typeof row.source !== 'string') return
   const key = typeof row.parent_call_id === 'string' ? row.parent_call_id : row.call_id
   const prior = seat.progress.get(key)
@@ -245,13 +243,13 @@ export function onSeatToolUpdate(seat: SeatState, row: SeatRow, dir?: string): v
     ...(typeof row.total === 'number' ? { mcpTotal: row.total } : {}),
     ...(typeof row.budget_ms === 'number' ? { budgetMs: row.budget_ms } : {}),
   })
-  scheduleProgressPublish(seat, dir)
+  scheduleProgressPublish(seat)
 }
 
-export function onSeatTextRow(seat: SeatState, row: SeatRow, dir?: string): void {
+export function onSeatTextRow(seat: SeatState, row: SeatRow): void {
   if (seat.streamedThisTurn) {
-    if (seat.tail !== null) setSeatTail(seat, null, dir)
-    else publishTailNow(seat, dir)
+    if (seat.tail !== null) setSeatTail(seat, null)
+    else publishTailNow(seat)
     return
   }
   const text = typeof row.text === 'string' ? row.text : ''
@@ -262,5 +260,5 @@ export function onSeatTextRow(seat: SeatState, row: SeatRow, dir?: string): void
   seat.tailBlock = typeof row.block === 'number' ? row.block : null
   seat.tailBlockAt = 0
   seat.turnChars += text.length
-  setSeatTail(seat, text, dir)
+  setSeatTail(seat, text)
 }

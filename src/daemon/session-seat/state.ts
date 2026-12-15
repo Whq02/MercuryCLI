@@ -90,13 +90,13 @@ export function seatOf(short: string): SeatState {
 
 export type SeatRow = LooseRow
 
-export function liveRecordByShort(short: string, dir?: string): ConcourseWorkerRecordV1 | undefined {
-  const rec = readSessionWorkers(dir)[short]
+export function liveRecordByShort(short: string): ConcourseWorkerRecordV1 | undefined {
+  const rec = readSessionWorkers()[short]
   return rec && rec.endedAt === undefined ? rec : undefined
 }
 
-export function liveRecordBySession(sessionId: string, dir?: string): ConcourseWorkerRecordV1 | undefined {
-  return Object.values(readSessionWorkers(dir)).find(r => r.sessionId === sessionId && r.endedAt === undefined)
+export function liveRecordBySession(sessionId: string): ConcourseWorkerRecordV1 | undefined {
+  return Object.values(readSessionWorkers()).find(r => r.sessionId === sessionId && r.endedAt === undefined)
 }
 
 export function seatTurnOpen(row: { outcome?: string; busy?: boolean; turnActive?: boolean } | undefined): boolean {
@@ -109,14 +109,14 @@ export function seatBusy(short: string, roster: SeatRosterPort): boolean {
   return seatTurnOpen(roster.list().find(j => j.short === short))
 }
 
-export function publishActivity(short: string, roster: SeatRosterPort | undefined, dir?: string, lastTurnAt?: number): void {
+export function publishActivity(short: string, roster: SeatRosterPort | undefined, lastTurnAt?: number): void {
   const seat = seatOf(short)
   markConcourseWorkerActivity(short, {
     turnActive: roster !== undefined ? seatBusy(short, roster) : seat.lastBusy,
     work: seat.lastAnswer?.work,
     waitingOnAgents: seat.waitingOnAgents,
     ...(lastTurnAt !== undefined ? { lastTurnAt } : {}),
-  }, dir)
+  })
 }
 
 function switchAppliesWhileAgentsHold(turnOpen: boolean, stateWord: SeatState['stateWord']): boolean {

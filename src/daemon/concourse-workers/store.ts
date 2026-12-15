@@ -124,7 +124,7 @@ function decodeConcourseDelta(raw: unknown): ConcourseDeltaStampV1 | null {
 
 const concourseDeltaStore = defineStore<ConcourseDeltaStampV1, [dir?: string]>({
   name: 'concourse-delta',
-  path: (dir?: string) => concourseDeltaPath(dir),
+  path: () => concourseDeltaPath(),
   schemaVersion: 1,
   decode: decodeConcourseDelta,
   empty: () => ({ version: 1, revision: 0, pid: 0, at: 0 }),
@@ -164,9 +164,9 @@ function writtenAt(path: string): bigint | null {
   }
 }
 
-function stampedRows(dir?: string): string | null {
+function stampedRows(): string | null {
   try {
-    const rows = decodeConcourseDelta(JSON.parse(readFileSync(concourseDeltaPath(dir), 'utf8')))?.rows
+    const rows = decodeConcourseDelta(JSON.parse(readFileSync(concourseDeltaPath(), 'utf8')))?.rows
     return typeof rows === 'string' ? rows : null
   } catch (error) {
     passedOver(error)
@@ -174,19 +174,19 @@ function stampedRows(dir?: string): string | null {
   }
 }
 
-export function readSessionRowsSnapshot(dir?: string): SessionWorkersSnapshot {
-  const path = concourseWorkersPath(dir)
-  const stampedAt = writtenAt(concourseDeltaPath(dir))
+export function readSessionRowsSnapshot(): SessionWorkersSnapshot {
+  const path = concourseWorkersPath()
+  const stampedAt = writtenAt(concourseDeltaPath())
   const recordsAt = writtenAt(path)
-  if (stampedAt === null || recordsAt === null || stampedAt < recordsAt) return readSessionWorkersSnapshot(dir)
+  if (stampedAt === null || recordsAt === null || stampedAt < recordsAt) return readSessionWorkersSnapshot()
   const held = workersSnapshotMemo.get(path)
   if (held?.rows !== undefined && held.stampedAt === stampedAt) return held.snapshot
-  const rows = stampedRows(dir)
+  const rows = stampedRows()
   if (rows !== null && held?.rows === rows) {
     held.stampedAt = stampedAt
     return held.snapshot
   }
-  const snapshot = readSessionWorkersSnapshot(dir)
+  const snapshot = readSessionWorkersSnapshot()
   const fresh = workersSnapshotMemo.get(path)
   if (rows !== null && fresh?.snapshot === snapshot) {
     fresh.rows = rows
@@ -232,9 +232,9 @@ function applyTimes(workers: ConcourseWorkerFileV1['workers'], times: Times): bo
   return changed
 }
 
-async function publishTimes(path: string, batch: Times, dir?: string): Promise<'done' | 'changed'> {
+async function publishTimes(path: string, batch: Times): Promise<'done' | 'changed'> {
   const before = statFingerprint(path)
-  if (before === null || before === 'absent' || !daemonHomeStands('the session records', dir)) return 'done'
+  if (before === null || before === 'absent' || !daemonHomeStands('the session records')) return 'done'
   const fresh = readMutableSessionWorkersFromDisk(path)
   if (fresh.kind !== 'known' || !applyTimes(fresh.workers, batch)) return 'done'
   const text = workersContents(fresh.workers)
@@ -242,9 +242,9 @@ async function publishTimes(path: string, batch: Times, dir?: string): Promise<'
   const records = await prepareDurablePublish(path, text, options)
   try {
     if (statFingerprint(path) !== before) return 'changed'
-    const stamp = await prepareDurablePublish(concourseDeltaPath(dir), deltaContents(fresh.workers), options).catch(passedOver)
+    const stamp = await prepareDurablePublish(concourseDeltaPath(), deltaContents(fresh.workers), options).catch(passedOver)
     try {
-      const current = withDaemonStoreLock('the session records', path, dir, ({ homeGone, assertStillHeld }) => {
+      const current = withDaemonStoreLock('the session records', path, undefined, ({ homeGone, assertStillHeld }) => {
         if (homeGone || statFingerprint(path) !== before) return false
         assertStillHeld()
         records.publish()
@@ -263,12 +263,12 @@ async function publishTimes(path: string, batch: Times, dir?: string): Promise<'
   }
 }
 
-async function writeActivityTimes(path: string, pending: Times, dir?: string): Promise<void> {
+async function writeActivityTimes(path: string, pending: Times): Promise<void> {
   try {
     while (pending.size > 0) {
       const batch = new Map(pending)
       try {
-        if (await publishTimes(path, batch, dir) === 'changed') continue
+        if (await publishTimes(path, batch) === 'changed') continue
       } catch (error) {
         passedOver(error)
       }
@@ -279,8 +279,8 @@ async function writeActivityTimes(path: string, pending: Times, dir?: string): P
   }
 }
 
-export function noteWorkingTime(runner: ConcourseWorkerRecordV1, at: number, dir?: string): void {
-  const path = concourseWorkersPath(dir)
+export function noteWorkingTime(runner: ConcourseWorkerRecordV1, at: number): void {
+  const path = concourseWorkersPath()
   const time = { runner, at }
   if (sessionRecordsInFlight?.path === path) {
     applyTime(sessionRecordsInFlight.workers[runner.runnerId], time)
@@ -289,7 +289,7 @@ export function noteWorkingTime(runner: ConcourseWorkerRecordV1, at: number, dir
   let write = activityWrites.get(path)
   if (!write) {
     const pending: Times = new Map()
-    write = { pending, landed: Promise.resolve().then(() => writeActivityTimes(path, pending, dir)) }
+    write = { pending, landed: Promise.resolve().then(() => writeActivityTimes(path, pending)) }
     activityWrites.set(path, write)
   }
   write.pending.set(runner.runnerId, time)
@@ -301,9 +301,9 @@ export async function drainActivityTimes(): Promise<void> {
 
 const unstampedRunnerPids = new Map<string, Map<string, { pid: number; procStart?: string }>>()
 
-export function rememberUnstampedRunnerPid(runnerId: string, fields: { pid?: number; procStart?: string }, dir?: string): void {
+export function rememberUnstampedRunnerPid(runnerId: string, fields: { pid?: number; procStart?: string }): void {
   if (fields.pid === undefined) return
-  const path = concourseWorkersPath(dir)
+  const path = concourseWorkersPath()
   const pending = unstampedRunnerPids.get(path) ?? new Map<string, { pid: number; procStart?: string }>()
   pending.set(runnerId, { pid: fields.pid, ...(fields.procStart !== undefined ? { procStart: fields.procStart } : {}) })
   unstampedRunnerPids.set(path, pending)
@@ -355,8 +355,8 @@ function sessionRecordsRefusal(path: string, why: string): Error {
   return new SessionRecordsUnread(`the session records at ${path} were not updated: the file is there and could not be read (${why}); nothing was written`, why)
 }
 
-export function unreadSessionRecordsRefusal(dir?: string): Error | null {
-  const path = concourseWorkersPath(dir)
+export function unreadSessionRecordsRefusal(): Error | null {
+  const path = concourseWorkersPath()
   const fresh = readMutableSessionWorkersFromDisk(path)
   return fresh.kind === 'unavailable' ? sessionRecordsRefusal(path, fresh.why) : null
 }

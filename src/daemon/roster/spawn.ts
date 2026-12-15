@@ -116,7 +116,7 @@ export class SpawnPart {
       if (!ll.spec.unclaimed) {
         void Promise.all([import('../concourse-workers/concourseWorkers.js'), startInstant])
           .then(([sup, startInstant]) => {
-            if (this.handles.get(short)?.entry.pid === livePid) sup.markConcourseWorkerRespawn(short, livePid, undefined, startInstant)
+            if (this.handles.get(short)?.entry.pid === livePid) sup.markConcourseWorkerRespawn(short, livePid, startInstant)
           })
           .catch(passedOver)
       }

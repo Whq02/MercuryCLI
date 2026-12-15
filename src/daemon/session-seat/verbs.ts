@@ -41,10 +41,9 @@ export async function rewindSession(
   sessionId: string,
   req: { mode: SessionRewindMode; userMessageId: string; dryRun?: boolean },
   roster: SeatRosterPort,
-  dir?: string,
   opts?: { fileRestore?: import('../control/protocol.js').SessionFileRestoreRequest },
 ): Promise<SessionRewindOutcomeV1> {
-  const rec = liveRecordBySession(sessionId, dir)
+  const rec = liveRecordBySession(sessionId)
   if (!rec) return refusedRewind(req.mode, 'unknown-session', 'no live worker record owns this session')
   if (seatBusy(rec.runnerId, roster)) {
     return refusedRewind(req.mode, 'turn-active', 'a turn is running in this session — press esc to stop it, then /rewind again')
@@ -58,7 +57,7 @@ export async function rewindSession(
         ...(fileRestore.action === 'restore' ? { action: 'restore', file_path: fileRestore.filePath } : { action: 'undo' }),
         ...(fileRestore.dryRun === true ? { dry_run: true } : {}),
       }, 'rewind', deadlineMs)
-  if (runnerAnswered(asked)) requestSessionFacts(rec.runnerId, roster, { immediate: true }, dir)
+  if (runnerAnswered(asked)) requestSessionFacts(rec.runnerId, roster, { immediate: true })
   if (asked.ok) {
     const outcome = rewindOutcomeFromWire(asked.result)
     return outcome ?? refusedRewind(req.mode, 'restore-failed', 'the runner answered the rewind with a receipt the seat cannot read')
@@ -91,10 +90,9 @@ async function runSeatVerb<K extends HostRequestVerbKey, Out extends SeatVerbOut
   sessionId: string,
   params: ParamsOf<RunnerMethodOf<K>>,
   roster: SeatRosterPort,
-  dir: string | undefined,
   policy: SeatVerbPolicy<K, Out>,
 ): Promise<Out | SeatVerbOutcome> {
-  const rec = liveRecordBySession(sessionId, dir)
+  const rec = liveRecordBySession(sessionId)
   if (!rec) return UNKNOWN_SESSION_REFUSAL
   const blocked = policy.validate?.(rec.runnerId)
   if (blocked !== undefined) return blocked
@@ -103,7 +101,7 @@ async function runSeatVerb<K extends HostRequestVerbKey, Out extends SeatVerbOut
   const deadlineMs = policy.deadlineMs ?? row.runner.deadlineMs ?? CREWMATE_VERB_ANSWER_DEADLINE_MS
   const asked = await askSeat<RunnerMethodOf<K>>(roster, rec.runnerId, row.runner.name as RunnerMethodOf<K>, params, label, deadlineMs)
   if (policy.refreshFacts !== 'none' && runnerAnswered(asked)) {
-    requestSessionFacts(rec.runnerId, roster, { immediate: true }, dir)
+    requestSessionFacts(rec.runnerId, roster, { immediate: true })
   }
   if (asked.ok) return policy.onAnswer(asked.result as ResultOf<RunnerMethodOf<K>>, rec.runnerId)
   if (policy.onFailure !== undefined) return policy.onFailure(asked.failure, asked.id)
@@ -115,11 +113,10 @@ export async function controlSessionCrewmate(
   agentId: string,
   verb: SessionCrewmateVerb,
   roster: SeatRosterPort,
-  dir?: string,
   opts?: { note?: string },
 ): Promise<SeatVerbOutcome> {
   const params = { agent_id: agentId, ...(opts?.note !== undefined ? { note: opts.note } : {}) }
-  return runSeatVerb(sessionId, params, roster, dir, {
+  return runSeatVerb(sessionId, params, roster, {
     verb: verb === SESSION_VERBS.stopAgent.daemon.action ? 'stopAgent' : 'resumeAgent',
     label: verb,
     deadlineMs: CREWMATE_VERB_ANSWER_DEADLINE_MS,
@@ -169,11 +166,10 @@ export async function forwardGenericSeatVerb(
   sessionId: string,
   action: string,
   roster: SeatRosterPort,
-  dir?: string,
 ): Promise<SeatVerbOutcome> {
   const entry = GENERIC_ZERO_ARG_SEAT_VERBS.get(action)
   if (entry === undefined) return { outcome: 'refused', detail: `unregistered session action: ${action}` }
-  return runSeatVerb(sessionId, {}, roster, dir, {
+  return runSeatVerb(sessionId, {}, roster, {
     verb: entry.key,
     label: entry.action,
     onAnswer: (result, runnerId) => {
@@ -188,9 +184,8 @@ export async function pauseSessionGate(
   sessionId: string,
   paused: boolean,
   roster: SeatRosterPort,
-  dir?: string,
 ): Promise<SeatVerbOutcome> {
-  return runSeatVerb(sessionId, { paused }, roster, dir, {
+  return runSeatVerb(sessionId, { paused }, roster, {
     verb: 'pauseGate',
     deadlineMs: CREWMATE_VERB_ANSWER_DEADLINE_MS,
     onAnswer: (result, runnerId) => {
@@ -205,9 +200,8 @@ export async function tellSessionCompanion(
   sessionId: string,
   companion: { took: number[] },
   roster: SeatRosterPort,
-  dir?: string,
 ): Promise<SeatVerbOutcome> {
-  return runSeatVerb(sessionId, companion, roster, dir, {
+  return runSeatVerb(sessionId, companion, roster, {
     verb: 'screenCompanion',
     deadlineMs: CREWMATE_VERB_ANSWER_DEADLINE_MS,
     refreshFacts: 'none',
@@ -220,10 +214,9 @@ export async function postSessionBoard(
   sessionId: string,
   post: BoardPostRequestV1,
   roster: SeatRosterPort,
-  dir?: string,
 ): Promise<SeatVerbOutcome> {
   const params = { client_op_id: post.clientOpId, channel: post.channel, ...(post.target === undefined ? {} : { target: post.target }), text: post.text }
-  return runSeatVerb(sessionId, params, roster, dir, {
+  return runSeatVerb(sessionId, params, roster, {
     verb: 'postBoard',
     deadlineMs: CREWMATE_VERB_ANSWER_DEADLINE_MS,
     refreshFacts: 'none',
@@ -256,9 +249,8 @@ export async function withdrawSessionSend(
   sessionId: string,
   clientMessageId: string,
   roster: SeatRosterPort,
-  dir?: string,
 ): Promise<SeatWithdrawOutcome> {
-  return runSeatVerb(sessionId, { id: clientMessageId }, roster, dir, {
+  return runSeatVerb(sessionId, { id: clientMessageId }, roster, {
     verb: 'withdrawSend',
     label: 'withdraw',
     deadlineMs: WITHDRAW_ANSWER_DEADLINE_MS,
@@ -290,9 +282,8 @@ export async function listSessionMcpTools(
   sessionId: string,
   name: string,
   roster: SeatRosterPort,
-  dir?: string,
 ): Promise<SeatVerbOutcome & { mcpTools?: McpToolsV1 }> {
-  return runSeatVerb(sessionId, { name }, roster, dir, {
+  return runSeatVerb(sessionId, { name }, roster, {
     verb: 'mcpTools',
     label: 'MCP tools list',
     deadlineMs: MCP_TOOLS_ANSWER_DEADLINE_MS,
@@ -308,9 +299,8 @@ export async function setSessionPermissionMode(
   sessionId: string,
   mode: string,
   roster: SeatRosterPort,
-  dir?: string,
 ): Promise<SeatVerbOutcome> {
-  return runSeatVerb(sessionId, { mode }, roster, dir, {
+  return runSeatVerb(sessionId, { mode }, roster, {
     verb: 'setPermissionMode',
     label: 'mode change',
     deadlineMs: PERMISSION_MODE_ANSWER_DEADLINE_MS,
@@ -323,9 +313,9 @@ export async function setSessionPermissionMode(
   })
 }
 
-export function refreshSessionFacts(sessionId: string, roster: SeatRosterPort, dir?: string): SeatVerbOutcome {
-  const rec = liveRecordBySession(sessionId, dir)
+export function refreshSessionFacts(sessionId: string, roster: SeatRosterPort): SeatVerbOutcome {
+  const rec = liveRecordBySession(sessionId)
   if (!rec) return UNKNOWN_SESSION_REFUSAL
-  requestSessionFacts(rec.runnerId, roster, { immediate: true }, dir)
+  requestSessionFacts(rec.runnerId, roster, { immediate: true })
   return { outcome: 'applied', detail: `facts requested from ${rec.runnerId}` }
 }

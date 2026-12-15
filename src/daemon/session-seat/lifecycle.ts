@@ -6,8 +6,8 @@ import { forwardRecordSpawnSwitches, drainPendingSpawnSwitches } from './spawnSw
 import { pushScheduleRoster, publishSeatFacts, requestSessionFacts } from './facts.js'
 import { stopTimeout } from '../../platform/async/timers.js'
 
-export function onSeatSpawned(short: string, roster: SeatRosterPort, dir?: string): void {
-  retireWorkerAsks(short, RUNNER_RESTARTED_ASK_CAUSE, dir)
+export function onSeatSpawned(short: string, roster: SeatRosterPort): void {
+  retireWorkerAsks(short, RUNNER_RESTARTED_ASK_CAUSE)
   const seat = seatOf(short)
   seat.lastAnswer = null
   seat.generation += 1
@@ -15,7 +15,7 @@ export function onSeatSpawned(short: string, roster: SeatRosterPort, dir?: strin
   seat.heldModel = null
   seat.heldEffort = null
   seat.heldSpawnSwitches = {}
-  seat.sessionId = liveRecordByShort(short, dir)?.sessionId ?? null
+  seat.sessionId = liveRecordByShort(short)?.sessionId ?? null
   seat.turnChars = 0
   seat.turnOutputTokens = null
   seat.messageOutputTokens = 0
@@ -39,12 +39,12 @@ export function onSeatSpawned(short: string, roster: SeatRosterPort, dir?: strin
     seat.livenessTimer = null
   }
   seat.livenessDirty = false
-  if (seat.tail !== null || hadWord || hadLiveness) setSeatTail(seat, null, dir)
-  clearSeatProgress(seat, dir)
-  drainPendingKitDials(short, roster, dir)
-  forwardRecordSpawnSwitches(short, roster, dir)
-  drainPendingSpawnSwitches(short, roster, dir)
-  pushScheduleRoster(short, roster, dir)
-  publishSeatFacts(short, dir, roster)
-  requestSessionFacts(short, roster, { immediate: true }, dir)
+  if (seat.tail !== null || hadWord || hadLiveness) setSeatTail(seat, null)
+  clearSeatProgress(seat)
+  drainPendingKitDials(short, roster)
+  forwardRecordSpawnSwitches(short, roster)
+  drainPendingSpawnSwitches(short, roster)
+  pushScheduleRoster(short, roster)
+  publishSeatFacts(short, roster)
+  requestSessionFacts(short, roster, { immediate: true })
 }
