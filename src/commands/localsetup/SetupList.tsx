@@ -5,7 +5,7 @@ import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 import { MercuryModelPicker, type ModelChoice } from '../model/picker/MercuryModelPicker.js'
 import type { PickerColumns, ProviderHeading } from '../../models/facts/modelPickerGroups.js'
 import type { GgufSetupIo } from '../../models/local-setup/ggufRoad.js'
-import { resolveSetupIo } from '../../models/local-setup/setupIo.js'
+import { currentSessionModel } from '../../models/local-setup/setupIo.js'
 import { readSetupAddresses, readSetupBank, readSetupHub, readSetupMachine, readSetupOllama, readSetupRunning, searchSetupHub, setupHubReading, SETUP_GROUP_NAMES, SETUP_READING_WORDS, SETUP_GROUPS, type SetupAct, type SetupGroup, type SetupGroupRead, type SetupMachine, type SetupRow } from '../../models/local-setup/setupList.js'
 
 const SETUP_LIST_WORDS = { search: 'type to search a model or a Hugging Face repository id', searching: 'searching Hugging Face…', open: 'serve', exit: 'esc keeps your model' }
@@ -79,7 +79,7 @@ export function SetupList({ io, width, rowBudget, onLegend, onLine, onPick, onCl
   }
   const rows = groups.flatMap(group => reads[group]?.rows ?? [])
   const headings = Object.fromEntries(groups.map(group => [group, setupHeadingOf(group, reads[group])]))
-  const current = resolveSetupIo(io).currentModel()
+  const current = currentSessionModel()
   const landing = rows.find(row => typeof current === 'string' && row.selects?.includes(current) === true)?.id ?? 'heading:' + groups[0]
   const select = (value: string): void => {
     const row = rows.find(known => known.id === value)

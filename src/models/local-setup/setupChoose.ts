@@ -3,10 +3,12 @@ import { cachedLocalModels, refreshLocalDiscovery, type LocalServerKind } from '
 import { decideLocalWindow, localWindowSettingOf } from '../roads/local/localWindow.js'
 import { settleModelSelection, type SettledSelection } from '../catalogue/modelTransition.js'
 import { gbWords, gibWords, tokensWords, type KvGeometry } from '../local-server/localServerMemory.js'
-import { parseOllamaTags, type LocalServerTruth } from '../local-server/localServerTruth.js'
+import { parseOllamaTags, readLocalMachineTruth, type LocalServerTruth } from '../local-server/localServerTruth.js'
 import { fitLocalWindowOn } from '../local-server/localWindowFit.js'
 import { cappedLocalWindowFit } from '../roads/local/localWindow.js'
-import { num, readJson, rec, resolveSetupIo, str, type ResolvedSetupIo } from './setupIo.js'
+import { currentSessionModel, num, readJson, rec, resolveSetupIo, str, type ResolvedSetupIo } from './setupIo.js'
+import { getFocusedSessionConnector } from '../../engine/connector/focusedConnector.js'
+import { persistModelChoice } from '../../commands/model/persistModelChoice.js'
 import { SETUP_CHOOSE_KEYS, SETUP_CURRENT_WORDS, SETUP_MODEL_LIBRARY, SETUP_MODEL_TAG, SETUP_SHOW_BOUND, type DetectedServer, type LocalSelection, type SessionModelDoor, type SessionModelSlice, type SessionSwitchReceipt, type SetupIo, type SetupModelChoice, type SetupModelRow, type SetupPullCandidate } from './setupTypes.js'
 
 const QWEN35_TRAINED_MAX = 262_144
@@ -103,7 +105,7 @@ export async function readModelChoice(root: string, label: string, seam: SetupIo
   const io = resolveSetupIo(seam)
   const tags = await readJson(io, `${root}/api/tags`)
   const listed = tags === undefined ? [] : parseOllamaTags(tags)
-  const truth = await io.readTruth()
+  const truth = await readLocalMachineTruth({ env: io.env }, 'ollama')
   const serverRows: SetupModelRow[] = []
   for (const model of listed.slice(0, SETUP_SHOW_BOUND)) {
     let trainedMax = model.trainedContext
@@ -116,7 +118,7 @@ export async function readModelChoice(root: string, label: string, seam: SetupIo
     serverRows.push({ tag: model.name, on: 'server', words: serverRowWords(model.sizeBytes, trainedMax), ...(model.sizeBytes !== undefined ? { sizeBytes: model.sizeBytes } : {}), ...(trainedMax !== undefined ? { trainedMax } : {}) })
   }
   const names = new Set(listed.map(m => m.name))
-  const current = io.currentModel() ?? undefined
+  const current = currentSessionModel()
   const currentTag = currentWireTag(current)
   const nothingLocal = currentTag === undefined
   const rows = markRows([...serverRows, ...pullCandidateRows(truth, names, io.parallelSlots)], currentTag)
@@ -137,10 +139,10 @@ export function setupModelIdOf(tag: string, server?: LocalServerKind): string {
 
 type SessionSwitch = Pick<LocalSelection, 'settled' | 'settledBy' | 'settledDetail'>
 
-async function switchSessionModel(model: string, io: Pick<ResolvedSetupIo, 'focusedConnector' | 'setAppState'>): Promise<SessionSwitch> {
+async function switchSessionModel(model: string, io: Pick<ResolvedSetupIo, 'setAppState'>): Promise<SessionSwitch> {
   let focused: SessionModelDoor | undefined
   try {
-    focused = io.focusedConnector()
+    focused = getFocusedSessionConnector()
   } catch (error) {
     return { settled: 'refused', settledBy: 'none', settledDetail: `no session door: ${error instanceof Error ? error.message : String(error)}` }
   }
@@ -170,7 +172,7 @@ export async function pickLocalModel(tag: string, seam: SetupIo & { root: string
   const record = cachedLocalModels().find(m => m.id === tag && m.server === seam.server && m.baseUrl === baseUrl)
   const model = localModelIdOf(record ?? { id: tag, server: seam.server, baseUrl })
   const switched = await switchSessionModel(model, io)
-  const saved = switched.settled === 'refused' ? '' : io.persist(model).sentence
+  const saved = switched.settled === 'refused' ? '' : persistModelChoice(model).sentence
   const window = record?.server === 'ollama' ? decideLocalWindow(record, 64, localWindowSettingOf(record)).window : record?.contextWindow?.tokens
   const ok = switched.settled !== 'refused'
   const words = ok ? [model, window !== undefined ? tokensWords(window) + ' window' : undefined, switched.settledDetail].filter(Boolean).join(' · ') : switched.settledDetail ?? model

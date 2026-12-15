@@ -3,7 +3,7 @@ import { LOCAL_MODEL_PREFIX, LOCAL_SERVER_NAMES } from '../roads/local/localCata
 import { chooseKeysLine, otherServerChoice, pickLocalModel, pullCandidateOf, readModelChoice, setupModelIdOf } from './setupChoose.js'
 import { detectLocalServers, ollamaRootOf, probeWords } from './setupDetect.js'
 import { findOllamaInstall, planInstall, runInstall, waitForInstall, windowsAppExe } from './setupInstall.js'
-import { resolveSetupIo, seconds, type ResolvedSetupIo } from './setupIo.js'
+import { currentSessionModel, resolveSetupIo, seconds, type ResolvedSetupIo } from './setupIo.js'
 import { modelListed, pullModel } from './setupPull.js'
 import { planStart, readOllamaVersion, startServer } from './setupStart.js'
 import { normalizedOsPlatform } from '../../platform/host-os/programs.js'
@@ -180,7 +180,7 @@ export async function* runSetupRoad(consent: SetupConsentFn, seam: SetupIo = {})
       const otherKind = server.kind
       let first = other.models[0]!
       if (other.models.length > 1) {
-        const choice = otherServerChoice(other, io.currentModel())
+        const choice = otherServerChoice(other, currentSessionModel())
         const step4 = plan('4', 'choose', 'Choose the model', choice.words, '', false, false, chooseKeysLine(choice.current), choice.rows)
         yield { type: 'step', plan: step4 }
         const c4 = await ask(step4)

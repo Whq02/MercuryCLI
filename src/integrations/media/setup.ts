@@ -3,7 +3,7 @@ import { existsSync, readFileSync, statfsSync, statSync } from 'node:fs'
 import { dirname, isAbsolute, join, relative } from 'node:path'
 import { createInterface } from 'node:readline'
 import { gbWords, gibWords } from '../../models/local-server/localServerMemory.js'
-import { resolveSetupIo } from '../../models/local-setup/setupIo.js'
+import { readLocalMachineTruth } from '../../models/local-server/localServerTruth.js'
 import { stripTerminalControls } from '../../platform/text/strings.js'
 import { subprocessEnv } from '../../platform/processes/subprocessEnv.js'
 import { mediaCheckpointFile, mediaCheckpointInstalled, mediaFileInstalled, mediaModelFiles, mediaModelJoined, mediaPartialBytes, readMediaCatalogue, type MediaCatalogue, type MediaModel } from './catalogue.js'
@@ -82,7 +82,7 @@ export async function readMediaSnapshot(): Promise<MediaSnapshot> {
   const [catalogue, config, truth] = await Promise.all([
     readMediaCatalogue(settings),
     mediaConfigModule(settings).then(module => module.readMediaConfig(root)),
-    resolveSetupIo().readTruth(),
+    readLocalMachineTruth({}, 'ollama'),
   ])
   const freeBytes = freeDisk(root)
   const runtime = mediaRuntimeChoice(catalogue, process.platform, process.arch, truth.machine.gpu, runtimeRecord(root))

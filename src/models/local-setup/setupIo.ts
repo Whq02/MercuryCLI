@@ -4,19 +4,15 @@ import { closeSync, existsSync, mkdirSync, openSync, realpathSync } from 'node:f
 import { homedir, totalmem } from 'node:os'
 import { dirname, join } from 'node:path'
 import { localFetch } from '../roads/local/localFetch.js'
-import { writeLocalWindowSetting } from '../roads/local/localWindow.js'
 import { readLocalServerSettings } from '../local-server/localServerKnobs.js'
-import { readLocalMachineTruth, type LocalServerTruth } from '../local-server/localServerTruth.js'
 import { executable } from '../local-engine/server/identity.js'
-import { persistModelChoice } from '../../commands/model/persistModelChoice.js'
 import { getEngineModel } from '../catalogue/engineModel.js'
-import { focusedSessionModelFacts, getFocusedSessionConnector } from '../../engine/connector/focusedConnector.js'
+import { focusedSessionModelFacts } from '../../engine/connector/focusedConnector.js'
 import {
   SETUP_EXEC_TIMEOUT_MS,
   SETUP_READ_TIMEOUT_MS,
   type ExecOptions,
   type ExecResult,
-  type SessionModelDoor,
   type SessionModelSetter,
   type SetupIo,
 } from './setupTypes.js'
@@ -39,15 +35,10 @@ export interface ResolvedSetupIo {
   exec: (file: string, args: string[], opts?: ExecOptions) => Promise<ExecResult>
   totalMemoryBytes: number
   parallelSlots?: number
-  readTruth: () => Promise<LocalServerTruth>
-  writeWindow: (root: string, tag: string, window: number) => void
-  focusedConnector: () => SessionModelDoor
-  currentModel: () => string | null | undefined
   setAppState?: SessionModelSetter
-  persist: (setting: string) => { sentence: string }
 }
 
-function defaultCurrentModel(): string | undefined {
+export function currentSessionModel(): string | undefined {
   try {
     return focusedSessionModelFacts()?.effective ?? getEngineModel()
   } catch (error) {
@@ -151,12 +142,7 @@ export function resolveSetupIo(io: SetupIo = {}): ResolvedSetupIo {
     exec: defaultExec,
     totalMemoryBytes: totalmem(),
     ...(parallelSlots !== undefined ? { parallelSlots } : {}),
-    readTruth: () => readLocalMachineTruth({ env }, 'ollama'),
-    writeWindow: (root, tag, window) => writeLocalWindowSetting({ id: tag, server: 'ollama', baseUrl: `${root}/v1` }, window),
-    focusedConnector: () => getFocusedSessionConnector(),
-    currentModel: defaultCurrentModel,
     ...(io.setAppState !== undefined ? { setAppState: io.setAppState } : {}),
-    persist: setting => persistModelChoice(setting),
   }
 }
 

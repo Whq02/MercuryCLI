@@ -1,7 +1,7 @@
 import { kvGeometryOf } from '../local-server/localServerMemory.js'
-import { parseOllamaTags } from '../local-server/localServerTruth.js'
+import { parseOllamaTags, readLocalMachineTruth } from '../local-server/localServerTruth.js'
 import { fitLocalWindowOn } from '../local-server/localWindowFit.js'
-import { cappedLocalWindowFit } from '../roads/local/localWindow.js'
+import { cappedLocalWindowFit, writeLocalWindowSetting } from '../roads/local/localWindow.js'
 import { num, readJson, rec, resolveSetupIo, str } from './setupIo.js'
 import type { SetupIo, WindowChoice } from './setupTypes.js'
 
@@ -17,9 +17,9 @@ export async function chooseWindow(root: string, tag: string, seam: SetupIo = {}
   if (!geometry) throw new Error(`the KV geometry of ${tag} could not be read from model_info`)
   const arch = str(info['general.architecture'])
   const trainedMax = (arch ? num(info[`${arch}.context_length`]) : undefined) ?? listed.trainedContext
-  const truth = await io.readTruth()
+  const truth = await readLocalMachineTruth({ env: io.env }, 'ollama')
   const fit = fitLocalWindowOn(truth, { name: tag, weightsBytes: listed.sizeBytes, geometry, ...(trainedMax !== undefined ? { trainedMax } : {}) }, io.parallelSlots)
   const choice: WindowChoice = { ...cappedLocalWindowFit(fit), tag }
-  io.writeWindow(root, tag, choice.window)
+  writeLocalWindowSetting({ id: tag, server: 'ollama', baseUrl: `${root}/v1` }, choice.window)
   return choice
 }
