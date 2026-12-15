@@ -24,7 +24,7 @@ function idePlaneFastCheck(): CheckSpec {
 
       const [py, debugpy, debugAuth] = await Promise.all([
         selectPythonInterpreterAsync(undefined, signal),
-        projectPythonDebuggerProvenanceAsync(undefined, signal),
+        projectPythonDebuggerProvenanceAsync(signal),
         darwinDebuggerAuthorisationHintAsync(signal),
       ])
       const pyright = probeBuiltinPyright()
