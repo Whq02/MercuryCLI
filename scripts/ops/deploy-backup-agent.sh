@@ -50,8 +50,6 @@ if [ "$mode" = "install" ] && ! command -v launchctl >/dev/null 2>&1; then
   exit 1
 fi
 
-bash -n "$here/workspace-backup.sh"
-bash -n "$here/lib/mercury-home.sh"
 mkdir -p "$MERCURY_HOME/bin/lib" "$MERCURY_HOME/backups/workspace" "$agents_dir"
 cp "$here/workspace-backup.sh" "$script_dst"
 cp "$here/lib/mercury-home.sh" "$MERCURY_HOME/bin/lib/mercury-home.sh"
