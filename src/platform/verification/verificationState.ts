@@ -8,7 +8,7 @@ import { gitExe, markGitTreeSuspect } from '../git/git.js'
 import { subprocessEnv } from '../processes/subprocessEnv.js'
 import { gitArgs, gitArgsAsync } from '../git/spawnArgs.js'
 import { logForDebugging } from '../logs/debugLog.js'
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, mkdtempSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, mkdtempSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { durableAtomicPublishSync } from '../substrate/durablePublish.js'
 import * as path from 'node:path'
@@ -840,15 +840,6 @@ export function workspaceVerifiable(cwd: string, owner?: OwnerKey): boolean {
     if (!verdict) {
       verdict = ['vitest.config.ts', 'vitest.config.js', 'jest.config.ts', 'jest.config.js', 'Makefile'].some(has)
     }
-    if (!verdict && has('scripts')) {
-      try {
-        verdict = readdirSync(path.join(cwd, 'scripts'), { withFileTypes: true }).some(
-          d => d.isDirectory() && existsSync(path.join(cwd, 'scripts', d.name, 'run-all.sh')),
-        )
-      } catch (error) {
-        passedOver(error)
-      }
-    }
   } catch {
     verdict = false
   }
@@ -1010,18 +1001,7 @@ function classifyVerifySegment(
     }
   }
   if (runsNothing(c)) return null
-  if (/scripts\/typecheck\/run-all\.sh|bun run typecheck\b/.test(c)) {
-    return { scope: 'typecheck', coverage: 'strict typecheck floor' }
-  }
-  const suite = c.match(/scripts\/([a-z0-9-]+)\/run-all\.sh/)
-  if (suite?.[1]) return { scope: 'suite', coverage: `scripts/${suite[1]} suite` }
-  const proof = c.match(/(prove-[a-z0-9-]+\.ts)/)
-  if (proof?.[1]) return { scope: 'proof', coverage: proof[1] }
-  if (/bun run verify:fast\b/.test(c)) {
-    return { scope: 'fast', coverage: 'verify:fast (slice rung)' }
-  }
-  if (/bun run verify\b/.test(c)) return { scope: 'full-gate', coverage: 'full gate (bun run verify)' }
-  if (/bun run artifact:smoke\b/.test(c)) return { scope: 'artifact-smoke', coverage: 'isolated artifact smoke' }
+  if (/bun run typecheck\b/.test(c)) return { scope: 'typecheck', coverage: 'typecheck' }
   if (/bun run build\.ts|bun run build\b/.test(c)) return { scope: 'build', coverage: 'real artifact build' }
   if (/\bbun\s+(run\s+)?test\b|\bvitest\b/.test(c)) return { scope: 'test', coverage: 'test run' }
   const npm = c.match(NPM_VERB_RE)
