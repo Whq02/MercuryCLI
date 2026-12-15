@@ -14,8 +14,8 @@ export function consentBodyBudget(termRows: number): number {
   return Math.max(CONSENT_BODY_MIN_ROWS, termRows - CONSENT_CHROME_ROWS)
 }
 
-export function consentContentWidth(columns: number, innerPaddingX = 1): number {
-  return Math.max(1, columns - CONSENT_CARD_CHROME_COLUMNS - innerPaddingX * 2)
+export function consentContentWidth(columns: number): number {
+  return Math.max(1, columns - CONSENT_CARD_CHROME_COLUMNS - 2)
 }
 
 function diffGutterDigits(hunks: readonly StructuredPatchHunk[]): number {

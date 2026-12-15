@@ -18,7 +18,6 @@ type Props = {
   subtitle?: React.ReactNode
   color?: keyof Theme
   titleColor?: keyof Theme
-  innerPaddingX?: number
   crewmate?: string
   titleRight?: React.ReactNode
   children: React.ReactNode
@@ -29,7 +28,6 @@ export function PermissionDialog({
   subtitle,
   color = 'warning',
   titleColor,
-  innerPaddingX = 1,
   crewmate,
   titleRight,
   children,
@@ -88,7 +86,7 @@ export function PermissionDialog({
           </Text>
         ) : null}
       </Box>
-      <Box flexDirection="column" paddingX={innerPaddingX}>
+      <Box flexDirection="column" paddingX={1}>
         {children}
       </Box>
     </Box>

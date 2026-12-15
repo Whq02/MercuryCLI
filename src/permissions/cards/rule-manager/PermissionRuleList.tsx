@@ -52,7 +52,6 @@ type SubDialog =
 
 type PermissionRuleListProps = {
   onExit: LocalJSXCommandOnDone
-  initialTab?: TabId
 }
 
 const BEHAVIOR_ADJECTIVE: Record<PermissionBehavior, string> = {
@@ -264,12 +263,11 @@ function RuleDetailDialog({
 
 export function PermissionRuleList({
   onExit,
-  initialTab = 'allow',
 }: PermissionRuleListProps): React.ReactNode {
   const toolPermissionContext = useAppState(s => s.toolPermissionContext)
   const setAppState = useSetAppState()
   const isTerminalFocused = useTerminalFocus()
-  const [activeTab, setActiveTab] = useState<TabId>(initialTab)
+  const [activeTab, setActiveTab] = useState<TabId>('allow')
   const [subDialog, setSubDialog] = useState<SubDialog | null>(null)
   const [searchMode, setSearchModeState] = useState(false)
   const searchModeRef = useRef(false)
@@ -452,7 +450,7 @@ export function PermissionRuleList({
         <Tabs
           title="Permissions:"
           color="permission"
-          defaultTab={initialTab}
+          defaultTab="allow"
           selectedTab={activeTab}
           onTabChange={(id: string) => {
             if (id === 'allow' || id === 'ask' || id === 'deny') {
