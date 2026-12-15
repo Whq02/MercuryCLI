@@ -105,8 +105,8 @@ export function libraryGrepPages(dir: string = mnemeLibraryDir()): GrepPage[] {
   return pages
 }
 
-export function grepLibrary(pattern: string, opts: { maxHits?: number; dir?: string; pages?: readonly GrepPage[] } = {}): MnemeGrepHit[] {
-  return grepPages(pattern, opts.pages ?? libraryGrepPages(opts.dir ?? mnemeLibraryDir()), hitLimit(opts.maxHits))
+export function grepLibrary(pattern: string, opts: { maxHits?: number; pages?: readonly GrepPage[] } = {}): MnemeGrepHit[] {
+  return grepPages(pattern, opts.pages ?? libraryGrepPages(mnemeLibraryDir()), hitLimit(opts.maxHits))
 }
 
 export const PENDING_SLUG = '(recent)'
@@ -139,9 +139,9 @@ interface MnemeReadResult {
 
 export function readDocLines(
   slug: string,
-  opts: { from?: number; to?: number; dir?: string; recent?: number } = {},
+  opts: { from?: number; to?: number; recent?: number } = {},
 ): MnemeReadResult | null {
-  const dir = opts.dir ?? mnemeLibraryDir()
+  const dir = mnemeLibraryDir()
   const p = join(dir, pageFileForSlug(slug))
   if (!existsSync(p)) return null
   const lines = readFileSync(p, 'utf8').split('\n')

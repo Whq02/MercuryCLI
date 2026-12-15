@@ -189,13 +189,12 @@ const CHECKS_MAX = 40
 
 function gatherWalkthroughInputs(args: {
   owner: OwnerKey
-  cwd?: string
   title?: string
   visualRefs?: string[]
   reviewDecisions?: string[]
   limitations?: string[]
 }): WalkthroughInputs {
-  const cwd = args.cwd ?? getCwd()
+  const cwd = getCwd()
   const run = getRunSnapshot(args.owner)
   const runFacts = run
 
@@ -275,7 +274,6 @@ export function createWalkthroughArtifact(args: {
   sessionId: string
   agentId?: string
   laneId?: string
-  cwd?: string
   title?: string
   visualRefs?: string[]
   reviewDecisions?: string[]
@@ -294,7 +292,7 @@ export function createWalkthroughArtifact(args: {
       ...(args.laneId !== undefined && { laneId: args.laneId }),
     },
     workspace: {
-      roots: [args.cwd ?? getCwd()],
+      roots: [getCwd()],
       ...(args.treeDigest !== undefined && { treeDigest: args.treeDigest }),
     },
     body: { kind: 'walkthrough', markdown, claims },

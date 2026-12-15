@@ -334,10 +334,10 @@ function composeStartPage(input: { task?: StartTask; dir: string; projectKey: st
   return { text: renderMemoryAtStart({ task: input.task, choice, pinnedCount: pinned.count, facts: consolidated, notes: notes.length, pending, state: input.state }), choice, status, state: input.state }
 }
 
-export async function composeMemoryAtStart(input: { task?: StartTask; projectKey: string; sessionId?: string; root: string; dir?: string }): Promise<string | null> {
+export async function composeMemoryAtStart(input: { task?: StartTask; projectKey: string; sessionId?: string; root: string }): Promise<string | null> {
   if (!mnemeEnabled()) return null
   try {
-    const dir = input.dir ?? mnemeLibraryDir()
+    const dir = mnemeLibraryDir()
     const now = new Date()
     const ledger = readLedger(input.projectKey)
     const previous = ledger.filter(entry => entry.sessionId !== input.sessionId)

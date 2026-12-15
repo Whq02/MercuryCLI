@@ -115,9 +115,9 @@ function wantsLedger(query: string): boolean {
 
 export function searchPointers(
   query: string,
-  opts: { dir?: string; limit?: number; sessions?: readonly LedgerEntry[] } = {},
+  opts: { limit?: number; sessions?: readonly LedgerEntry[] } = {},
 ): PointerResult {
-  const dir = opts.dir ?? mnemeLibraryDir()
+  const dir = mnemeLibraryDir()
   const limit = Math.min(Math.max(opts.limit ?? POINTER_DEFAULT_LIMIT, 1), POINTER_LIMIT)
   const sessions = opts.sessions ?? currentLedger()
   const recall = recallQuery(query, { limit, dir })

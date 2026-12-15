@@ -416,9 +416,9 @@ export function strikePendingRow(input: { ts: string; dir?: string; byUser?: boo
   }
 }
 
-export function pinPendingRow(input: { ts: string; dir?: string; byUser?: boolean }): PendingCorrectResult {
+export function pinPendingRow(input: { ts: string; byUser?: boolean }): PendingCorrectResult {
   if (!mnemeEnabled()) return { ok: false, code: 'off', message: 'memory is off (memory.enabled is false in settings).' }
-  const dir = input.dir ?? mnemeLibraryDir()
+  const dir = mnemeLibraryDir()
   const target = pendingRows(dir).find(row => row.ts === input.ts)
   if (target !== undefined && target.pin === true && target.asked === true) return { ok: true, struck: target, row: target }
   const struck = strikePendingRow({ ts: input.ts, dir, ...(input.byUser === undefined ? {} : { byUser: input.byUser }) })

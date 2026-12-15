@@ -103,7 +103,6 @@ export function retireFoldToMemory(input: {
   records: number
   aborted?: boolean
   agent?: string
-  dir?: string
   sessions?: readonly LedgerEntry[]
   wrote?: (id: string) => void
 }): FoldMemoryEnvelope {
@@ -124,7 +123,7 @@ export function retireFoldToMemory(input: {
   if (input.agent !== undefined) return { ...base, state: 'failed', reason: 'a crewmate fold writes no project memory; its run state stays in its own transcript' }
   if (input.aborted) return { ...base, state: 'failed', reason: 'the fold was cancelled before the memory write' }
   if (!memoryVerbsEnabled()) return { ...base, state: 'failed', reason: 'memory is off — nothing was stored' }
-  const dir = input.dir ?? mnemeLibraryDir()
+  const dir = mnemeLibraryDir()
   const retired = retiredFactFor(item.content, dir)
   if (retired !== null) {
     const held = {

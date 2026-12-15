@@ -230,9 +230,9 @@ function globalPinLines(dir: string): string[] {
   return lines
 }
 
-export function loadMemoryPrompt(opts: { verbs?: 'all' | 'read'; role?: 'main' | 'child'; dir?: string } = {}): string | null {
+export function loadMemoryPrompt(opts: { verbs?: 'all' | 'read'; role?: 'main' | 'child' } = {}): string | null {
   if (!mnemeEnabled()) return null
-  const dir = opts.dir ?? mnemeLibraryDir()
+  const dir = mnemeLibraryDir()
   const topics = listTopicDocs(dir)
   const archives = listArchiveDocs(dir)
   const page = renderFrontPage({ dir, topics, archives, pins: readPins(dir), usage: readUsage(dir), now: new Date(0), role: opts.role }).text

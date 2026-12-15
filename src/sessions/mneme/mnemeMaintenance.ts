@@ -190,11 +190,11 @@ let inflight: Promise<MnemeMaintenanceOutcome> | null = null
 
 export function runDueMaintenance(
   trigger: MnemeMaintenanceTrigger,
-  opts: { dir?: string; force?: boolean } = {},
+  opts: { force?: boolean } = {},
 ): Promise<MnemeMaintenanceOutcome> {
   if (!mnemeEnabled()) return Promise.resolve({ ran: false, trigger, reason: 'memory off' })
   if (inflight) return inflight
-  const dir = opts.dir ?? mnemeLibraryDir()
+  const dir = mnemeLibraryDir()
   const run = (async (): Promise<MnemeMaintenanceOutcome> => {
     try {
       const t0 = performance.now()
