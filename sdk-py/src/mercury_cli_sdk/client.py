@@ -293,9 +293,9 @@ def exit_of(child: asyncio.subprocess.Process, code: int, stderr: str) -> RunExi
 _USAGE_KEYS = ('input_tokens', 'cached_input_tokens', 'cache_write_input_tokens', 'output_tokens')
 
 
-def interrupted_outcome(rows: list[StreamRow], started_at: float) -> OutcomeRow:
+def interrupted_outcome(rows: list[StreamRow], started_at: float, now: float | None = None) -> OutcomeRow:
     """The outcome row of a turn the package interrupted when the child ended by the signal before writing its own."""
-    at = time.time()
+    at = time.time() if now is None else now
     opened = [row for row in rows if row['type'] == 'turn' and row.get('state') == 'started' and 'parent_call_id' not in row]
     turn = opened[-1] if opened else None
     steps = [row for row in rows if row['type'] == 'step' and 'parent_call_id' not in row and (turn is None or row.get('seq', 0) > turn.get('seq', 0))]
@@ -325,8 +325,9 @@ async def end_child(child: asyncio.subprocess.Process) -> int:
         return await child.wait()
 
 
-def child_env(env: dict[str, str] | None) -> dict[str, str] | None:
-    if env is None or not WINDOWS or any(key.upper() == 'SYSTEMROOT' for key in env): return env
+def child_env(env: dict[str, str] | None, platform: str | None = None) -> dict[str, str] | None:
+    win = WINDOWS if platform is None else platform == 'win32'
+    if env is None or not win or any(key.upper() == 'SYSTEMROOT' for key in env): return env
     root = os.environ.get('SystemRoot')
     return env if root is None else {**env, 'SystemRoot': root}
 
