@@ -6,12 +6,6 @@ fn main() {
     let arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap();
     let metal = os == "macos" && arch == "aarch64";
     let vulkan = env::var_os("CARGO_FEATURE_VULKAN").is_some();
-    if vulkan {
-        assert!(
-            os == "windows" && arch == "x86_64",
-            "the Vulkan pack targets Windows x64"
-        );
-    }
     let mut config = cmake::Config::new("engine");
     config
         .profile("Release")
