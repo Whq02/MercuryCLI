@@ -131,7 +131,7 @@ export async function learnZaiKeyPlan(key: string): Promise<ZaiPlanLearning> {
 
 async function listForDispatch(dispatch: ZaiDispatch, env: NodeJS.ProcessEnv): Promise<{ plan: ZaiKeyPlanWord; models: ZaiLiveModel[]; fetchedAtMs: number }> {
   if (dispatch.planSource !== 'assumed') {
-    const result = await fetchZaiLiveModels({ baseUrl: listBase(env, dispatch.plan), key: dispatch.key })
+    const result = await fetchZaiLiveModels({ baseUrl: zaiApiBase(env, dispatch.plan), key: dispatch.key })
     return { plan: dispatch.plan, models: result.models, fetchedAtMs: result.fetchedAtMs }
   }
   const learned = await learnZaiKeyPlan(dispatch.key)
@@ -151,15 +151,10 @@ export interface ZaiCatalogueSnapshot {
 const catalogueCache = new Map<string, ZaiCatalogueSnapshot>()
 const catalogueInFlight = new Map<string, Promise<ZaiCatalogueSnapshot | null>>()
 
-function listBase(env: NodeJS.ProcessEnv, plan: 'general' | 'coding'): string {
-  const { zaiApiBase } = require('./zaiClient.js') as typeof import('./zaiClient.js')
-  return zaiApiBase(env, plan)
-}
-
 function catalogueIdentity(env: NodeJS.ProcessEnv): string {
   const dispatch = resolveZaiDispatch(env)
   if (!dispatch) return 'none'
-  return `${dispatch.source}:${credentialFingerprint(dispatch.key)}:${listBase(env, dispatch.plan)}`
+  return `${dispatch.source}:${credentialFingerprint(dispatch.key)}:${zaiApiBase(env, dispatch.plan)}`
 }
 
 export function getCachedZaiCatalogue(env: NodeJS.ProcessEnv = hostEnv()): ZaiCatalogueSnapshot | null {
