@@ -49,10 +49,6 @@ export function keyLaneSlots(args: {
   return slots
 }
 
-export function looksLikeProofFixtureKey(value: string | undefined | null): boolean {
-  return typeof value === 'string' && value.startsWith('zz-SECRETBYTES-')
-}
-
 export function mistralSlots(reads: AccountSlotReads): AccountSlot[] {
   const envKey = reads.mistralEnvKey ? reads.mistralEnvKey() : hostEnv().MISTRAL_API_KEY?.trim() || undefined
   const storedKey = (reads.mistralStoredKey ?? readStoredMistralApiKey)()

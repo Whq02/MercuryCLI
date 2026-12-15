@@ -1,4 +1,4 @@
-import { looksLikeProofFixtureKey, label } from './keyLane.js'
+import { label } from './keyLane.js'
 import type { AccountSlotReads, AccountSlot } from './shapes.js'
 import { geminiAiPlanFacts, geminiExpiredSignIns, geminiOauthConnected, geminiPlanFacts, resolveGeminiAccount, geminiPlanLabel } from '../gemini/geminiAccounts.js'
 import { GEMINI_AI_PLAN_LABEL } from '../gemini/geminiAiPlan.js'
@@ -11,7 +11,6 @@ const GEMINI_SIGNIN_EXPIRED_NOTE = 'sign-in expired — /logins gemini signs in 
 function geminiStoredNote(storedKey: string, shadowed: boolean): string | undefined {
   const notes: string[] = []
   if (shadowed) notes.push('shadowed — an environment variable wins')
-  if (looksLikeProofFixtureKey(storedKey)) notes.push('a test key (zz-SECRE…), not a real Gemini API key — ⌫ removes it')
   return notes.length > 0 ? notes.join(' · ') : undefined
 }
 
