@@ -93,8 +93,6 @@ export default class ScreenInstance {
   displayCursor: CursorPoint | null = null
   wholeFrameDue: boolean = false
   resizeEraseDue: boolean = false
-  wholeFrameAt = Number.NEGATIVE_INFINITY
-  overwriteTimer: ReturnType<typeof setTimeout> | null = null
   readonly selection: SelectionState = createSelectionState()
   textGesture: { handler: TextGestureHandler; rect: CachedLayout } | null = null
   readonly selectionListeners: Set<() => void> = new Set()

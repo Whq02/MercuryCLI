@@ -12,10 +12,6 @@ import { ENTER_ALT_SCREEN, switchScrollInput } from '../../../platform/terminal/
 import { resetFramesForAltScreen, repaintMainScreen } from './frames.js'
 import { drainStdin } from './stdin.js'
 import type ScreenInstance from '../screenInstance.js'
-import { startTimeout } from '../../../platform/async/timers.js'
-
-
-const OVERWRITE_MIN_GAP_MS = 250
 
 const ALT_SCREEN_SESSION_OWNER = 'alt-screen-session'
 
@@ -232,20 +228,11 @@ export function repaintAltScreen(this: RepaintAltScreenReads): void {
 
 type OverwriteScreenReads = Pick<
   ScreenInstance,
-  | 'isUnmounted' | 'altScreenActive' | 'wholeFrameDue' | 'wholeFrameAt' | 'overwriteTimer' | 'scheduleRender' | 'overwriteScreen'
+  | 'isUnmounted' | 'altScreenActive' | 'wholeFrameDue' | 'scheduleRender' | 'overwriteScreen'
 >
 
 export function overwriteScreen(this: OverwriteScreenReads): void {
-  if (!this.altScreenActive || this.isUnmounted || this.overwriteTimer !== null) return
-  const wait = OVERWRITE_MIN_GAP_MS - (performance.now() - this.wholeFrameAt)
-  if (wait > 0) {
-    this.overwriteTimer = startTimeout(() => {
-      this.overwriteTimer = null
-      this.overwriteScreen()
-    }, wait)
-    this.overwriteTimer.unref?.()
-    return
-  }
+  if (!this.altScreenActive || this.isUnmounted) return
   this.wholeFrameDue = true
   this.scheduleRender()
 }

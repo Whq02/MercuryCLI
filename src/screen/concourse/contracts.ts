@@ -149,7 +149,6 @@ export interface ConcourseSnapshotV1 {
     modelOptions?: Array<{ modelId: string; displayName: string }>
     advancedAvailable?: boolean
     titleSeed?: string
-    preflight?: { ok: boolean; refusals: string[] }
     door?: { modelLabel: string; effortLevel: string }
   }
 }

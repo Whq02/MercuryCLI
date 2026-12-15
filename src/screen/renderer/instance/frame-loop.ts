@@ -31,7 +31,7 @@ type OnRenderReads = Pick<
   ScreenInstance,
   | 'options' | 'isTTY' | 'stylePool' | 'charPool' | 'hyperlinkPool' | 'frontFrame' | 'backFrame' | 'cachedColumns' | 'cachedRows' | 'parkPatch'
   | 'pendingAltEntry' | 'lastPoolReset' | 'rootNode' | 'renderer' | 'writer' | 'scheduler' | 'prevFrameContaminated' | 'layoutCounters' | 'currentTree' | 'isUnmounted'
-  | 'isPaused' | 'isRendering' | 'altScreenActive' | 'mouseTracking' | 'displayCursor' | 'wholeFrameDue' | 'resizeEraseDue' | 'wholeFrameAt'
+  | 'isPaused' | 'isRendering' | 'altScreenActive' | 'mouseTracking' | 'displayCursor' | 'wholeFrameDue' | 'resizeEraseDue'
   | 'fittingConsoleBuffer' | 'selection' | 'selectionListeners' | 'glassOverlay' | 'searchQuery'
   | 'searchPositions' | 'cursorDeclaration' | 'frameListeners' | 'resetPools' | 'calculateLayout'
   | 'onRender' | 'render'
@@ -61,7 +61,7 @@ type RenderFrameReads = Pick<
   ScreenInstance,
   | 'options' | 'isTTY' | 'stylePool' | 'charPool' | 'hyperlinkPool' | 'frontFrame' | 'backFrame' | 'cachedColumns' | 'cachedRows' | 'parkPatch'
   | 'pendingAltEntry' | 'lastPoolReset' | 'rootNode' | 'renderer' | 'writer' | 'scheduler' | 'prevFrameContaminated' | 'layoutCounters'
-  | 'altScreenActive' | 'displayCursor' | 'wholeFrameDue' | 'resizeEraseDue' | 'wholeFrameAt' | 'selection'
+  | 'altScreenActive' | 'displayCursor' | 'wholeFrameDue' | 'resizeEraseDue' | 'selection'
   | 'selectionListeners' | 'glassOverlay' | 'searchQuery' | 'searchPositions' | 'cursorDeclaration' | 'frameListeners' | 'resetPools'
   | 'onRender'
 >
@@ -135,11 +135,9 @@ function renderFrame(this: RenderFrameReads): void {
     }
   }
 
-
   const baseFrame: Frame = this.altScreenActive
     ? { ...this.frontFrame, cursor: HOME_CURSOR }
     : this.frontFrame
-
 
   const caret = resolveCursorTarget.call(this)
   const diffStart = performance.now()
@@ -149,7 +147,6 @@ function renderFrame(this: RenderFrameReads): void {
     : this.writer.render(baseFrame, frame, this.altScreenActive, regionScrollUsable, caret)
   if (whole) {
     this.wholeFrameDue = false
-    this.wholeFrameAt = performance.now()
   }
   const diffMs = performance.now() - diffStart
 

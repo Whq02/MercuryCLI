@@ -46,7 +46,6 @@ export type DOMElement = {
   isHidden?: boolean
   scroll?: ScrollState
   _eventHandlers?: Record<string, unknown>
-  debugOwnerChain?: string[]
   onRender?: () => void
   onComputeLayout?: () => void
   focusManager?: FocusManager
