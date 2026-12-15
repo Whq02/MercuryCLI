@@ -18,7 +18,7 @@ export const LiveNowCell = React.memo(function LiveNowCell({
   const t = useMercuryTokens()
   const live = row.state === 'working' || row.state === 'needs-you' || row.state === 'starting'
   const tiled = live && !brief
-  const { now, degraded } = useLiveTile(row.sessionId, row.workspaceDir, tiled)
+  const now = useLiveTile(row.sessionId, row.workspaceDir, tiled)
   const headlessLead = (trail: boolean): React.ReactNode =>
     row.kind === 'headless' ? <Text color={t.textSecondary}>headless{trail ? ' · ' : ''}</Text> : null
   const workflowsLead = (trail: boolean): React.ReactNode =>
@@ -62,7 +62,7 @@ export const LiveNowCell = React.memo(function LiveNowCell({
       </Text>
     )
   }
-  if (tiled && !degraded && now.kind !== 'still') {
+  if (now.kind !== 'still') {
     return (
       <Text wrap={now.kind === 'streaming' ? 'truncate-start' : 'truncate-end'}>
         {headlessLead(true)}
@@ -74,10 +74,9 @@ export const LiveNowCell = React.memo(function LiveNowCell({
   }
   return (
     <Text wrap="truncate-end">
-      {headlessLead(hasWorkflows || hasNextFire || (row.nowLabel ?? '') !== '' || (tiled && degraded))}
-      {workflowsLead(hasNextFire || (row.nowLabel ?? '') !== '' || (tiled && degraded))}
-      {nextFireLead((row.nowLabel ?? '') !== '' || (tiled && degraded))}
-      {tiled && degraded ? <Text color={t.textMuted}>· </Text> : null}
+      {headlessLead(hasWorkflows || hasNextFire || (row.nowLabel ?? '') !== '')}
+      {workflowsLead(hasNextFire || (row.nowLabel ?? '') !== '')}
+      {nextFireLead((row.nowLabel ?? '') !== '')}
       <Text color={t.textMuted}>{row.nowLabel ?? ''}</Text>
     </Text>
   )

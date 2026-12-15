@@ -2,8 +2,6 @@ import type { DOMElement } from '../dom.js'
 import { ClickEvent } from '../events/click-event.js'
 import type { EventHandlerProps } from '../events/event-handlers.js'
 import { committedRects, type RectIndex } from './rect-index.js'
-import { flagEnv } from '../../../platform/substrate/flagRegistry.js'
-import { passedOver } from '../../../platform/errors/passedOver.js'
 
 function* parentChain(node: DOMElement | null): Generator<DOMElement> {
   for (let current: DOMElement | undefined = node ?? undefined; current; current = current.parentNode) yield current
@@ -29,24 +27,6 @@ export function hitTest(
   return node
 }
 
-function recordClickHit(target: DOMElement | null, col: number, row: number, cellIsBlank: boolean, rects: RectIndex): void {
-  const dbg = flagEnv('MERCURY_CLICK_DEBUG')
-  if (!dbg) return
-  try {
-    const chain: string[] = []
-    for (const n of parentChain(target)) {
-      const r = rects.get(n)
-      chain.push(
-        `${n.nodeName}${n.attributes['tabIndex'] !== undefined ? '[tab]' : ''}${(n._eventHandlers as { onClick?: unknown } | undefined)?.onClick ? '[onClick]' : ''}${r ? `@${r.x},${r.y},${r.width}x${r.height}` : '@norect'}`,
-      )
-    }
-    ;(require('node:fs') as typeof import('node:fs')).appendFileSync(
-      dbg,
-      `click ${col},${row} blank=${cellIsBlank} target=${target ? 'hit' : 'MISS'} chain=${chain.join(' > ') || '(none)'}\n`,
-    )
-  } catch (error) { passedOver(error) }
-}
-
 export function dispatchClick(
   root: DOMElement,
   col: number,
@@ -55,7 +35,6 @@ export function dispatchClick(
   rects: RectIndex = committedRects,
 ): boolean {
   const target = hitTest(root, col, row, rects)
-  recordClickHit(target, col, row, cellIsBlank, rects)
   if (!target) return false
   if (root.focusManager) {
     for (const ancestor of parentChain(target)) {

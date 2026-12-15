@@ -1,7 +1,6 @@
-import { statSync, watch, type FSWatcher } from 'node:fs'
+import { watch, type FSWatcher } from 'node:fs'
 import { basename } from 'node:path'
 import { useCallback, useSyncExternalStore } from 'react'
-import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import {
   readSessionFacts,
   readSessionTail,
@@ -16,12 +15,10 @@ import { WORK_UNREPORTED_MARK, workChipLine, workCounts } from '../../engine/con
 import type { WorkRowV1 } from '../../engine/connector/types.js'
 import { MODEL_TURN_NOW_WORD, sanitizeLabel, tailActivity } from '../concourse-model/concourseSnapshot.js'
 import { LOADING_PHASE_WORD, READING_PHASE_WORD, RETRY_PHASE_WORD } from '../spinner/liveCounterWords.js'
-import { workerTranscriptPath } from '../concourse-model/workerTranscript.js'
 import { resolveWatchRoot } from '../../platform/processes/watchRoot.js'
 import { subscribeClock } from '../../platform/async/cadence.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
-import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 
 
 type LiveTileNow =
@@ -67,17 +64,7 @@ export function askTileCopy(title: string, question: string): string {
 }
 
 const TAIL_FRESH_MS = 10_000
-function gateTailFreshness(tail: LiveTileTail | null, nowMs: number): LiveTileTail | null {
-  if (tail === null || tail.text === null) return tail
-  return nowMs - tail.atMs < TAIL_FRESH_MS ? tail : { ...tail, text: null }
-}
-const DRAIN_COALESCE_MS = 80
 const HEARTBEAT_MS = 1000
-const TILE_BUDGET_MS_PER_S = 40
-const DEGRADE_WINDOWS = 2
-const RECOVER_PROBES = 2
-const PROBE_MS = 5000
-
 interface TileEntry {
   sessionId: string
   workspaceId: string
@@ -85,52 +72,19 @@ interface TileEntry {
   listeners: Set<() => void>
   now: LiveTileNow
   dirty: boolean
-  transcriptStamp: string
-  tailStamp: string
 }
-
-interface LiveTileStoreDeps {
-  tailDir: () => string
-  tailPath: (sessionId: string) => string
-  readTail: (sessionId: string) => LiveTileTail | null
-  activity: (rec: { sessionId: string; workspaceId: string }) => { label: string; kind?: 'tool' | 'text'; settled?: true } | null
-  transcriptPath: (rec: { sessionId: string; workspaceId: string }) => string
-  nowMs: () => number
-  forceDegrade: boolean
-  armMachinery: boolean
-}
-
-const defaultDeps = (): LiveTileStoreDeps => ({
-  tailDir: () => sessionTailDir(),
-  tailPath: (sessionId: string) => sessionTailPath(sessionId),
-  readTail: (sessionId: string) => readSessionTail(sessionId),
-  activity: rec => tailActivity(rec),
-  transcriptPath: rec => workerTranscriptPath(rec),
-  nowMs: () => Date.now(),
-  forceDegrade: flagEnv('MERCURY_TILES_FORCE_DEGRADE') === '1',
-  armMachinery: true,
-})
 
 class LiveTileStore {
-  private readonly deps: LiveTileStoreDeps
   private readonly entries = new Map<string, TileEntry>()
   private readonly byFile = new Map<string, TileEntry>()
   private watcher: FSWatcher | null = null
   private heartbeat: (() => void) | null = null
-  private drainTimer: ReturnType<typeof setTimeout> | null = null
 
-  private degraded: boolean
-  private readonly degradeListeners = new Set<() => void>()
-  private windowStartMs = 0
-  private windowCostMs = 0
-  private overStreak = 0
-  private underStreak = 0
-  private lastProbeMs = 0
-
-  constructor(deps: Partial<LiveTileStoreDeps> = {}) {
-    this.deps = { ...defaultDeps(), ...deps }
-    this.degraded = this.deps.forceDegrade
-  }
+  constructor(
+    private readonly dir: () => string,
+    private readonly path: (id: string) => string,
+    private readonly read: (entry: TileEntry) => LiveTileNow,
+  ) {}
 
   register(sessionId: string, workspaceId: string, onChange: () => void): () => void {
     let e = this.entries.get(sessionId)
@@ -138,12 +92,10 @@ class LiveTileStore {
       e = {
         sessionId,
         workspaceId,
-        tailFile: basename(this.deps.tailPath(sessionId)),
+        tailFile: basename(this.path(sessionId)),
         listeners: new Set(),
         now: STILL,
         dirty: true,
-        transcriptStamp: '',
-        tailStamp: '',
       }
       this.entries.set(sessionId, e)
       this.byFile.set(e.tailFile, e)
@@ -151,7 +103,7 @@ class LiveTileStore {
     e.workspaceId = workspaceId
     e.listeners.add(onChange)
     this.start()
-    this.scheduleDrain()
+    this.drain()
     return () => {
       const entry = this.entries.get(sessionId)
       if (!entry) return
@@ -165,28 +117,17 @@ class LiveTileStore {
   }
 
   readTile(sessionId: string): LiveTileNow {
-    if (this.degraded) return STILL
     return this.entries.get(sessionId)?.now ?? STILL
   }
 
-  isDegraded(): boolean {
-    return this.degraded
-  }
-
-  onDegradeChange(l: () => void): () => void {
-    this.degradeListeners.add(l)
-    return () => this.degradeListeners.delete(l)
-  }
-
   private start(): void {
-    if (!this.deps.armMachinery) return
     if (this.heartbeat !== null) return
     this.heartbeat = subscribeClock(HEARTBEAT_MS, () => {
       for (const e of this.entries.values()) e.dirty = true
       this.drain()
     })
     try {
-      const dir = this.deps.tailDir()
+      const dir = this.dir()
       const watcher = watch(resolveWatchRoot(dir), (_ev, filename) => {
         if (filename === undefined || filename === null) {
           for (const e of this.entries.values()) e.dirty = true
@@ -195,7 +136,7 @@ class LiveTileStore {
           if (e === undefined) return
           e.dirty = true
         }
-        this.scheduleDrain()
+        this.drain()
       })
       watcher.on('error', () => {
         try {
@@ -216,10 +157,6 @@ class LiveTileStore {
       this.heartbeat()
       this.heartbeat = null
     }
-    if (this.drainTimer !== null) {
-      stopTimeout(this.drainTimer)
-      this.drainTimer = null
-    }
     try {
       this.watcher?.close()
     } catch (error) {
@@ -228,71 +165,17 @@ class LiveTileStore {
     this.watcher = null
   }
 
-  private scheduleDrain(): void {
-    if (this.drainTimer !== null) return
-    const t = startTimeout(() => {
-      this.drainTimer = null
-      this.drain()
-    }, DRAIN_COALESCE_MS)
-    t.unref?.()
-    this.drainTimer = t
-  }
-
-  private derive(e: TileEntry, tail: LiveTileTail | null): LiveTileNow {
-    if (tail !== null && tail.text !== null && this.deps.nowMs() - tail.atMs < TAIL_FRESH_MS) {
-      const line = lastLineOf(tail.text)
-      if (line.length > 0) return { kind: 'streaming', line }
-    }
-    const phase = liveTilePhase(tail)
-    if (phase !== null) return { kind: 'phase', line: phase }
-    const act = this.deps.activity({ sessionId: e.sessionId, workspaceId: e.workspaceId })
-    if (act !== null && act.label.length > 0) {
-      if (act.kind === 'tool') return act.settled === true ? { kind: 'phase', line: MODEL_TURN_NOW_WORD } : { kind: 'tool', line: act.label }
-      return { kind: 'settled', line: act.label }
-    }
-    return STILL
-  }
-
-  private drain(probe = false): void {
-    const now = this.deps.nowMs()
-    if (this.degraded && !probe) {
-      if (this.deps.forceDegrade) return
-      if (now - this.lastProbeMs >= PROBE_MS) {
-        this.lastProbeMs = now
-        this.drain(true)
-      }
-      return
-    }
-    if (this.windowStartMs === 0) this.windowStartMs = now
-    let cost = 0
+  private drain(): void {
     for (const e of this.entries.values()) {
       if (!e.dirty) continue
       e.dirty = false
-      const t0 = this.deps.nowMs()
       let next: LiveTileNow
       try {
-        const tailRaw = gateTailFreshness(this.deps.readTail(e.sessionId), this.deps.nowMs())
-        const tailStamp = tailRaw === null ? 'none' : `${tailRaw.atMs}:${tailRaw.text === null ? 0 : tailRaw.text.length}`
-        let transcriptStamp = 'none'
-        try {
-          const st = statSync(this.deps.transcriptPath({ sessionId: e.sessionId, workspaceId: e.workspaceId }))
-          transcriptStamp = `${st.mtimeMs}:${st.size}`
-        } catch (error) {
-          passedOver(error)
-        }
-        if (tailStamp === e.tailStamp && transcriptStamp === e.transcriptStamp) {
-          cost += this.deps.nowMs() - t0
-          continue
-        }
-        e.tailStamp = tailStamp
-        e.transcriptStamp = transcriptStamp
-        next = this.derive(e, tailRaw)
+        next = this.read(e)
       } catch (err) {
         logForDebugging(`[concourse] live-tile derive failed for ${e.sessionId} (kept last): ${err}`)
-        cost += this.deps.nowMs() - t0
         continue
       }
-      cost += this.deps.nowMs() - t0
       if (!nowEquals(next, e.now)) {
         e.now = next
         for (const l of [...e.listeners]) {
@@ -304,68 +187,32 @@ class LiveTileStore {
         }
       }
     }
-    if (probe) {
-      if (cost < TILE_BUDGET_MS_PER_S / 2) {
-        this.underStreak += 1
-        if (this.underStreak >= RECOVER_PROBES) this.setDegraded(false)
-      } else {
-        this.underStreak = 0
-      }
-      return
-    }
-    this.windowCostMs += cost
-    if (now - this.windowStartMs >= 1000) {
-      if (this.windowCostMs > TILE_BUDGET_MS_PER_S) {
-        this.overStreak += 1
-        if (this.overStreak >= DEGRADE_WINDOWS) this.setDegraded(true)
-      } else {
-        this.overStreak = 0
-      }
-      this.windowStartMs = now
-      this.windowCostMs = 0
-    }
-  }
-
-  private setDegraded(v: boolean): void {
-    if (this.degraded === v) return
-    this.degraded = v
-    this.overStreak = 0
-    this.underStreak = 0
-    this.lastProbeMs = this.deps.nowMs()
-    for (const l of [...this.degradeListeners]) {
-      try {
-        l()
-      } catch (err) {
-        logForDebugging(`[concourse] live-tile degrade listener threw (ignored): ${err}`)
-      }
-    }
-    for (const e of this.entries.values()) {
-      for (const l of [...e.listeners]) {
-        try {
-          l()
-        } catch (error) {
-          passedOver(error)
-        }
-      }
-    }
-  }
-
-  _drainForTesting(): void {
-    for (const e of this.entries.values()) e.dirty = true
-    this.drain()
   }
 }
 
-const theStore = new LiveTileStore()
+function readLiveTile({ sessionId, workspaceId }: TileEntry): LiveTileNow {
+  const tail = readSessionTail(sessionId)
+  if (tail !== null && tail.text !== null && Date.now() - tail.atMs < TAIL_FRESH_MS) {
+    const line = lastLineOf(tail.text)
+    if (line.length > 0) return { kind: 'streaming', line }
+  }
+  const phase = liveTilePhase(tail)
+  if (phase !== null) return { kind: 'phase', line: phase }
+  const act = tailActivity({ sessionId, workspaceId })
+  if (act !== null && act.label.length > 0) {
+    if (act.kind === 'tool') return act.settled === true ? { kind: 'phase', line: MODEL_TURN_NOW_WORD } : { kind: 'tool', line: act.label }
+    return { kind: 'settled', line: act.label }
+  }
+  return STILL
+}
 
-const subscribeDegraded = (onStoreChange: () => void): (() => void) => theStore.onDegradeChange(onStoreChange)
-const readDegraded = (): boolean => theStore.isDegraded()
+const theStore = new LiveTileStore(sessionTailDir, sessionTailPath, readLiveTile)
 
 export function useLiveTile(
   sessionId: string,
   workspaceId: string | undefined,
   live: boolean,
-): { now: LiveTileNow; degraded: boolean } {
+): LiveTileNow {
   const active = live && workspaceId !== undefined && !sessionId.startsWith('dispatch:')
   const subscribeTile = useCallback(
     (onStoreChange: () => void): (() => void) =>
@@ -376,14 +223,7 @@ export function useLiveTile(
     (): LiveTileNow => (active ? theStore.readTile(sessionId) : STILL),
     [active, sessionId],
   )
-  const subscribeActiveDegraded = useCallback(
-    (onStoreChange: () => void): (() => void) =>
-      active ? theStore.onDegradeChange(onStoreChange) : noopUnsub,
-    [active],
-  )
-  const now = useSyncExternalStore(subscribeTile, readTile, readTile)
-  const degraded = useSyncExternalStore(subscribeActiveDegraded, readDegraded, readDegraded)
-  return { now, degraded }
+  return useSyncExternalStore(subscribeTile, readTile, readTile)
 }
 
 
@@ -394,25 +234,11 @@ function workChipTextOf(facts: { work?: readonly WorkRowV1[] } | null): string |
   return line === null ? null : `${line} running`
 }
 
-const CHIP_FRESH_MS = TAIL_FRESH_MS
-
-function workChipStoreDeps(nowMs: () => number = () => Date.now()): Partial<LiveTileStoreDeps> {
-  return {
-    tailDir: () => sessionFactsDir(),
-    tailPath: (sessionId: string) => sessionFactsPath(sessionId),
-    readTail: (sessionId: string) => {
-      const facts = readSessionFacts(sessionId)
-      if (facts === null) return null
-      const fresh = nowMs() - facts.atMs < CHIP_FRESH_MS
-      return { atMs: facts.atMs, text: fresh ? workChipTextOf(facts) : null }
-    },
-    activity: () => null,
-    transcriptPath: () => '',
-    nowMs,
-  }
-}
-
-const theChipStore = new LiveTileStore(workChipStoreDeps())
+const theChipStore = new LiveTileStore(sessionFactsDir, sessionFactsPath, ({ sessionId }) => {
+  const facts = readSessionFacts(sessionId)
+  const line = facts !== null && Date.now() - facts.atMs < TAIL_FRESH_MS ? workChipTextOf(facts) : null
+  return line === null ? STILL : { kind: 'streaming', line }
+})
 
 export function useWorkChip(sessionId: string, active: boolean): string | null {
   const on = active && sessionId !== '' && !sessionId.startsWith('dispatch:')
@@ -429,6 +255,3 @@ export function useWorkChip(sessionId: string, active: boolean): string | null {
   return useSyncExternalStore(subscribeChip, readChip, readChip)
 }
 
-export function useLiveTilesDegraded(): boolean {
-  return useSyncExternalStore(subscribeDegraded, readDegraded, readDegraded)
-}

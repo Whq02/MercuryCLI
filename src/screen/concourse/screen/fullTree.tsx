@@ -146,7 +146,7 @@ export function concourseFullTree({ snapshot, callbacks, degraded, controlNotes,
                 state={sel.state}
                 {...(sel.nowLabel !== undefined ? { nowLabel: sel.nowLabel } : {})}
                 {...(sel.nowLive === true ? { nowLive: true } : {})}
-                liveTailLine={peekLive.now.kind === 'streaming' ? peekLive.now.line : null}
+                liveTailLine={peekLive.kind === 'streaming' ? peekLive.line : null}
               />
             </Box>
           )

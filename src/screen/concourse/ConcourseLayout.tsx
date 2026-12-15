@@ -12,7 +12,6 @@ import { chatPresent, subscribeSurfaceRoute, surfaceRouteVersion } from '../rout
 import { landingInFlight } from '../../engine/connector/focusedConnector.js'
 import { listColumns } from './rowLine.js'
 import { useSyncExternalStore } from 'react'
-import { useLiveTilesDegraded } from './liveTiles.js'
 import { RAIL_MAX_ROWS } from './NeedsYouRail.js'
 import { ConcourseStatusRail } from './ConcourseStrips.js'
 import { type ConcourseProfile, NEW_SESSION_ROW_ID, type ConcourseRegion, type SwitchboardGeometry, type ConcourseLayoutWiring } from './layout/shared.js'
@@ -164,7 +163,6 @@ function boardHelpLegend({
   door,
   chat,
   splitOn,
-  tilesDegraded,
   interior,
 }: {
   region: ConcourseRegion
@@ -180,7 +178,6 @@ function boardHelpLegend({
   door: boolean
   chat: boolean
   splitOn: boolean
-  tilesDegraded: boolean
   interior: number
 }): string {
   const prio = (keys: string): number => legendPriorityOf(keys, { splitOn })
@@ -254,8 +251,6 @@ function boardHelpLegend({
       text: `${keyHintLabel(k.keys)} ${k.label}`,
       priority: paneTwinsDropped && !browseKeySet.has(k.keys) && prio(k.keys) <= 3 ? 0.9 : prio(k.keys),
     }))
-  if (tilesDegraded)
-    parts.unshift({ text: '· tiles show summaries — the machine is busy', priority: 5 })
   return shedToFit(parts, interior, ' · ')
     .map(p => p.text)
     .join(' · ')
@@ -337,7 +332,6 @@ export function ConcourseLayout({
     region,
     thirdPaneRows,
   )
-  const tilesDegraded = useLiveTilesDegraded()
   useSyncExternalStore(subscribeSurfaceRoute, surfaceRouteVersion, surfaceRouteVersion)
   const chat = chatPresent()
   const browseKeys = browseKeysFor({ chatPresent: chat, region })
@@ -495,7 +489,6 @@ export function ConcourseLayout({
                     door: door !== undefined,
                     chat,
                     splitOn,
-                    tilesDegraded,
                     interior,
                   })}
             </Text>
