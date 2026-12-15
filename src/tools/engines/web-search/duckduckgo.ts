@@ -3,14 +3,12 @@ import { fetchWithProviderDeadline } from '../../../models/roads/fetchDeadline.j
 import { DUCKDUCKGO_OFF_DOORS, DUCKDUCKGO_TERMS, duckduckgoScrapingEnabled } from './searchSetting.js'
 import { htmlToText, readAttribute } from './htmlText.js'
 import {
-  liveSearchClock,
   noteAnswered,
   noteRateLimited,
   serverSearchWaitMs,
   withSearchTurn,
   takeSearchNotice,
   secondsLeftLabel,
-  type SearchClock,
 } from './searchPacing.js'
 import {
   DEFAULT_MAX_RESULTS,
@@ -113,17 +111,16 @@ function parseDuckDuckGoLite(html: string): DuckDuckGoPage {
   return { kind: 'results', hits }
 }
 
-export interface KeylessSearchIo { fetchImpl?: typeof fetch; clock?: SearchClock; enabled?: boolean }
 type KeylessDoor = 'duckduckgo' | 'duckduckgo-lite'
 const DDG_RATE_POLICY = { intervalMs: 3000, coolDownWaitMs: 40_000, why: 'Read 2026-10-13: https://duckduckgo.com/terms and https://duckduckgo.com/acceptable-use — no blanket automation ban and no published API rate for these pages; on by default and off by the user\'s choice is Mercury policy (the owner\'s ruling 2026-10-14). Client courtesy: serial requests three seconds apart; refusal stops both hosts, Retry-After and exponential backoff are respected.' }
 
-async function attemptDoor(door: KeylessDoor, url: string, request: SearchRequest, io: KeylessSearchIo, clock: SearchClock): Promise<SearchOutcome> {
+async function attemptDoor(door: KeylessDoor, url: string, request: SearchRequest): Promise<SearchOutcome> {
   const form = new URLSearchParams({ q: operatorSearchQuery(request), kl: 'us-en' })
   if (door === 'duckduckgo') form.set('b', '')
   let response: Response
   try {
-    response = await fetchWithProviderDeadline(io.fetchImpl ?? getApiFetch(), 'DuckDuckGo', REQUEST_TIMEOUT_MS, url, {
-      ...(io.fetchImpl ? {} : getProxyFetchOptions()), method: 'POST', redirect: 'error',
+    response = await fetchWithProviderDeadline(getApiFetch(), 'DuckDuckGo', REQUEST_TIMEOUT_MS, url, {
+      ...getProxyFetchOptions(), method: 'POST', redirect: 'error',
       headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'text/html', 'accept-language': 'en-US,en;q=0.9', 'user-agent': searchUserAgent() },
       body: form.toString(), ...(request.signal ? { signal: request.signal } : {}),
     })
@@ -131,7 +128,7 @@ async function attemptDoor(door: KeylessDoor, url: string, request: SearchReques
     return searchFailure(request.signal?.aborted ? 'aborted' : 'network', door, request.signal?.aborted ? 'cancelled' : 'the request did not complete')
   }
   if ([202, 403, 429, 503].includes(response.status)) {
-    const delay = noteRateLimited('duckduckgo', clock, serverSearchWaitMs(response.headers, clock.now()))
+    const delay = noteRateLimited('duckduckgo', serverSearchWaitMs(response.headers, Date.now()))
     await response.body?.cancel()
     return searchFailure('rate-limited', door, `the site refused automated access; cooling down ${secondsLeftLabel(delay)}; no retry or host swap`)
   }
@@ -144,29 +141,28 @@ async function attemptDoor(door: KeylessDoor, url: string, request: SearchReques
   if (request.signal?.aborted) return searchFailure('aborted', door, 'cancelled')
   const page = door === 'duckduckgo' ? parseDuckDuckGoHtml(body) : parseDuckDuckGoLite(body)
   if (page.kind === 'challenge') {
-    const delay = noteRateLimited('duckduckgo', clock, serverSearchWaitMs(response.headers, clock.now()))
+    const delay = noteRateLimited('duckduckgo', serverSearchWaitMs(response.headers, Date.now()))
     return searchFailure('rate-limited', door, `the bot challenge page refused automated access; cooling down ${secondsLeftLabel(delay)}; no retry or host swap`)
   }
   if (page.kind === 'unrecognised') return searchFailure('parse-failed', door, page.reason)
   noteAnswered('duckduckgo')
   return { ok: true, via: door, tier: 'keyless', hits: normaliseHits(filterHitsByDomain(page.hits, request.allowedDomains, request.blockedDomains), request.maxResults ?? DEFAULT_MAX_RESULTS) }
 }
-export async function keylessSearch(request: SearchRequest, io: KeylessSearchIo = {}): Promise<SearchOutcome> {
+export async function keylessSearch(request: SearchRequest): Promise<SearchOutcome> {
   if (request.signal?.aborted) return searchFailure('aborted', 'duckduckgo', 'cancelled')
-  if (!(io.enabled ?? duckduckgoScrapingEnabled())) return searchFailure('no-backend', 'duckduckgo', `DuckDuckGo page scraping is off (${DUCKDUCKGO_OFF_DOORS})`)
-  const clock = io.clock ?? liveSearchClock
+  if (!duckduckgoScrapingEnabled()) return searchFailure('no-backend', 'duckduckgo', `DuckDuckGo page scraping is off (${DUCKDUCKGO_OFF_DOORS})`)
   const notes: string[] = []
-  let outcome = await withSearchTurn('duckduckgo', DDG_RATE_POLICY, clock, request.signal, async waitMs => {
+  let outcome = await withSearchTurn('duckduckgo', DDG_RATE_POLICY, request.signal, async waitMs => {
     if (request.signal?.aborted) return searchFailure('aborted', 'duckduckgo', 'cancelled')
     if (waitMs > 0) return searchFailure('rate-limited', 'duckduckgo', `cooling down ${secondsLeftLabel(waitMs)}; no request was made`)
-    return attemptDoor('duckduckgo', DDG_HTML_URL, request, io, clock)
+    return attemptDoor('duckduckgo', DDG_HTML_URL, request)
   })
   if (!outcome.ok && (outcome.kind === 'network' || outcome.kind === 'parse-failed')) {
     notes.push(failureLine(outcome))
-    outcome = await withSearchTurn('duckduckgo', DDG_RATE_POLICY, clock, request.signal, async waitMs => {
+    outcome = await withSearchTurn('duckduckgo', DDG_RATE_POLICY, request.signal, async waitMs => {
       if (request.signal?.aborted) return searchFailure('aborted', 'duckduckgo-lite', 'cancelled')
       if (waitMs > 0) return searchFailure('rate-limited', 'duckduckgo', `cooling down ${secondsLeftLabel(waitMs)}; no request was made`)
-      return attemptDoor('duckduckgo-lite', DDG_LITE_URL, request, io, clock)
+      return attemptDoor('duckduckgo-lite', DDG_LITE_URL, request)
     })
   }
   if (!outcome.ok && outcome.kind === 'aborted') return outcome

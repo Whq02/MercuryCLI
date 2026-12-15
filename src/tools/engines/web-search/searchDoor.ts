@@ -12,7 +12,7 @@ import { searxngSearch } from './searxng.js'
 import { configuredSearxngInstances } from './searxngInstances.js'
 import { DUCKDUCKGO_OFF_DOORS, DUCKDUCKGO_TERMS, duckduckgoScrapingEnabled } from './searchSetting.js'
 import { officialSearchIntent, SEARCH_SOURCE_POLICIES, type OfficialSearchSource } from './searchSources.js'
-import { cachedAnswerNote, coolDownRemainingMs, liveSearchClock, nextSearchGroupId, noteAnswered, noteRateLimited, rememberSearch, secondsLeftLabel, takeCachedSearch, takeKeyedDoorHint, type SearchClock } from './searchPacing.js'
+import { cachedAnswerNote, coolDownRemainingMs, nextSearchGroupId, noteAnswered, noteRateLimited, rememberSearch, secondsLeftLabel, takeCachedSearch, takeKeyedDoorHint } from './searchPacing.js'
 import { failureLine, KEYED_DOOR_COMMANDS, KEYED_DOOR_FREE_TIER, normaliseHits, searchBackendLabel, searchFailure, type SearchBackendId, type SearchFailure, type SearchHit, type SearchOutcome, type SearchRequest, type SearchTier } from './searchContract.js'
 import { resolveTavilyApiKey, tavilySearch } from './tavily.js'
 import { perplexitySearch } from './perplexity.js'
@@ -109,25 +109,14 @@ export interface WebSearchRun {
 export interface WebSearchRunIo {
   context: ToolUseContext
   onProgress?: SearchProgressSink
-  reads?: SearchDoorReads
-  backends?: {
-    native?: (family: NativeSearchFamily, request: SearchRequest) => Promise<SearchOutcome>
-    brave?: (request: SearchRequest) => Promise<SearchOutcome>
-    tavily?: (request: SearchRequest) => Promise<SearchOutcome>
-    perplexity?: (request: SearchRequest) => Promise<SearchOutcome>
-    official?: (source: OfficialSearchSource, words: string, request: SearchRequest) => Promise<SearchOutcome>
-    metasearch?: (request: SearchRequest) => Promise<SearchOutcome>
-    keyless?: (request: SearchRequest) => Promise<SearchOutcome>
-  }
-  clock?: SearchClock
 }
-async function openDoor(door: SearchDoor, request: SearchRequest, io: WebSearchRunIo, clock: SearchClock): Promise<SearchOutcome> {
+async function openDoor(door: SearchDoor, request: SearchRequest, io: WebSearchRunIo): Promise<SearchOutcome> {
   switch (door.kind) {
-    case 'native': return io.backends?.native ? io.backends.native(door.family, request) : nativeSearch(door.family, request, io)
-    case 'keyed': return door.backend === 'brave' ? (io.backends?.brave ?? braveSearch)(request) : door.backend === 'tavily' ? (io.backends?.tavily ?? tavilySearch)(request) : (io.backends?.perplexity ?? perplexitySearch)(request)
-    case 'official': return io.backends?.official ? io.backends.official(door.backend, door.words, request) : officialSearch(door.backend, door.words, request, { clock })
-    case 'metasearch': return io.backends?.metasearch ? io.backends.metasearch(request) : searxngSearch(request, { clock })
-    case 'keyless': return io.backends?.keyless ? io.backends.keyless(request) : keylessSearch(request, { clock })
+    case 'native': return nativeSearch(door.family, request, io)
+    case 'keyed': return door.backend === 'brave' ? braveSearch(request) : door.backend === 'tavily' ? tavilySearch(request) : perplexitySearch(request)
+    case 'official': return officialSearch(door.backend, door.words, request)
+    case 'metasearch': return searxngSearch(request)
+    case 'keyless': return keylessSearch(request)
   }
 }
 interface WalkFailureContext { nativeFamily?: NativeSearchFamily; emptyAnswers?: ReadonlySet<SearchFailure> }
@@ -144,14 +133,13 @@ function walkFailureLine(failures: readonly SearchFailure[], plan: SearchDoorPla
   return line
 }
 export async function performWebSearch(input: SearchRequest, io: WebSearchRunIo): Promise<WebSearchRun> {
-  const clock = io.clock ?? liveSearchClock
   const mainModel = (io.context.options.engineModel as string | undefined) || getEngineModel()
-  const plan = resolveSearchDoorPlan({ ...(io.reads ?? liveSearchDoorReads()), mainModel }, input.query)
+  const plan = resolveSearchDoorPlan({ ...liveSearchDoorReads(), mainModel }, input.query)
   const signal = input.signal ? AbortSignal.any([input.signal, io.context.abortController.signal]) : io.context.abortController.signal
   const request = { ...input, signal, cacheScope: JSON.stringify([mainModel, plan, configuredSearxngInstances().instances]) }
   if (signal.aborted) throw new AbortError()
   const report = (id: string, count: number): void => io.onProgress?.({ toolUseID: id, data: { type: 'search_results_received', resultCount: count, query: request.query } })
-  const cached = takeCachedSearch(request, clock.now())
+  const cached = takeCachedSearch(request, Date.now())
   if (cached) {
     const id = nextSearchGroupId(cached.via)
     report(id, cached.hits.length)
@@ -162,11 +150,11 @@ export async function performWebSearch(input: SearchRequest, io: WebSearchRunIo)
   for (const door of plan.doors) {
     if (signal.aborted) throw new AbortError()
     if (door.kind === 'keyed') {
-      const left = coolDownRemainingMs(door.backend, clock.now())
+      const left = coolDownRemainingMs(door.backend, Date.now())
       if (left > 0) { failures.push(searchFailure('rate-limited', door.backend, `wait ${secondsLeftLabel(left)}; no request made`)); continue }
     }
     let outcome: SearchOutcome
-    try { outcome = await openDoor(door, request, io, clock) } catch {
+    try { outcome = await openDoor(door, request, io) } catch {
       if (signal.aborted) throw new AbortError()
       failures.push(searchFailure('network', door.kind === 'native' ? nativeBackendIdFor(door.family) : door.kind === 'keyless' ? 'duckduckgo' : door.kind === 'metasearch' ? 'searxng' : door.backend, 'this source did not complete the search'))
       continue
@@ -175,7 +163,7 @@ export async function performWebSearch(input: SearchRequest, io: WebSearchRunIo)
     if (outcome.ok) {
       const hits = normaliseHits(outcome.hits, request.maxResults)
       const commentary = outcome.tier === 'native' || outcome.via === 'perplexity' ? (outcome.commentary ?? outcome.sequence?.filter((entry): entry is string => typeof entry === 'string') ?? []).map(entry => entry.trim()).filter(entry => entry !== '') : []
-      if (door.kind === 'keyed' && coolDownRemainingMs(door.backend, clock.now()) === 0) noteAnswered(door.backend)
+      if (door.kind === 'keyed' && coolDownRemainingMs(door.backend, Date.now()) === 0) noteAnswered(door.backend)
       if (!hits.length && !commentary.length) {
         const said = (outcome.notes ?? []).filter(note => door.kind !== 'official' || note !== SEARCH_SOURCE_POLICIES[door.backend].terms)
         const empty = searchFailure('no-backend', outcome.via, door.kind === 'official' && said.length ? said.join(' ') : `${said.join(' ')} ${searchBackendLabel(outcome.via)} found no matching links`.trim())
@@ -184,13 +172,13 @@ export async function performWebSearch(input: SearchRequest, io: WebSearchRunIo)
         continue
       }
       const queries = outcome.queries ?? [request.query]
-      if (outcome.via !== 'github') rememberSearch(request, { via: outcome.via, tier: outcome.tier, hits, queries, ...(commentary.length ? { commentary } : {}), notes: outcome.notes?.filter(note => note !== DUCKDUCKGO_TERMS) }, clock.now())
+      if (outcome.via !== 'github') rememberSearch(request, { via: outcome.via, tier: outcome.tier, hits, queries, ...(commentary.length ? { commentary } : {}), notes: outcome.notes?.filter(note => note !== DUCKDUCKGO_TERMS) }, Date.now())
       const id = nextSearchGroupId(outcome.via)
       report(id, hits.length)
       const hint = outcome.tier === 'keyless' && !plan.doors.some(d => d.kind === 'keyed') ? takeKeyedDoorHint() : undefined
       return { via: outcome.via, tier: outcome.tier, hits, sequence: [{ toolUseId: id, hits }, ...commentary], queries, notes: [...(outcome.notes ?? []), ...failures.map(failure => emptyAnswers.has(failure) ? emptyAnswerLine(failure, true) : failureLine(failure))], ...(hint ? { hint } : {}) }
     }
-    if (door.kind === 'keyed' && outcome.kind === 'rate-limited' && coolDownRemainingMs(door.backend, clock.now()) === 0) noteRateLimited(door.backend, clock)
+    if (door.kind === 'keyed' && outcome.kind === 'rate-limited' && coolDownRemainingMs(door.backend, Date.now()) === 0) noteRateLimited(door.backend)
     failures.push(outcome)
   }
   throw new Error(walkFailureLine(failures, plan, { emptyAnswers }))

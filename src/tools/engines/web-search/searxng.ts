@@ -2,8 +2,8 @@ import { getApiFetch, getProxyFetchOptions } from '../../../platform/network/pro
 import { fetchWithProviderDeadline } from '../../../models/roads/fetchDeadline.js'
 import { htmlToText } from './htmlText.js'
 import { filterHitsByDomain, normaliseHits, searchFailure, searchUserAgent, type SearchHit, type SearchOutcome, type SearchRequest } from './searchContract.js'
-import { coolDownRemainingMs, liveSearchClock, noteRateLimited, secondsLeftLabel, serverSearchWaitMs, withSearchTurn, type SearchClock } from './searchPacing.js'
-import { configuredSearxngInstances, SEARXNG_RATE_POLICY, type SearxngInstance } from './searxngInstances.js'
+import { coolDownRemainingMs, noteRateLimited, secondsLeftLabel, serverSearchWaitMs, withSearchTurn } from './searchPacing.js'
+import { configuredSearxngInstances, SEARXNG_RATE_POLICY } from './searxngInstances.js'
 
 const failed = new Map<string, string>()
 let cursor = 0
@@ -18,14 +18,13 @@ function decodeSearxng(body: unknown): SearchHit[] | undefined {
   }
   return hits
 }
-export async function searxngSearch(request: SearchRequest, io: { fetchImpl?: typeof fetch; clock?: SearchClock; instances?: readonly SearxngInstance[] } = {}): Promise<SearchOutcome> {
-  const clock = io.clock ?? liveSearchClock
-  const configured = io.instances ? { instances: io.instances } : configuredSearxngInstances()
+export async function searxngSearch(request: SearchRequest): Promise<SearchOutcome> {
+  const configured = configuredSearxngInstances()
   const instances = configured.instances
   if (request.signal?.aborted) return searchFailure('aborted', 'searxng', 'cancelled')
   if (configured.error) return searchFailure('no-backend', 'searxng', configured.error)
   if (!instances.length) return searchFailure('no-backend', 'searxng', 'no metasearch instance configured; MERCURY_SEARCH_SEARXNG_INSTANCES adds instances whose API-use policy you verified')
-  const wait = coolDownRemainingMs('searxng', clock.now())
+  const wait = coolDownRemainingMs('searxng', Date.now())
   if (wait > 0) return searchFailure('rate-limited', 'searxng', `wait ${secondsLeftLabel(wait)}; no instance was contacted`)
   const start = cursor++ % Math.max(1, instances.length)
   const notes: string[] = []
@@ -33,7 +32,7 @@ export async function searxngSearch(request: SearchRequest, io: { fetchImpl?: ty
     const instance = instances[(start + i) % instances.length]!
     if (!instance.apiAllowed) { notes.push(`${instance.url}: API-use policy not verified; not contacted`); continue }
     if (failed.has(instance.url)) { notes.push(`${instance.url}: ${failed.get(instance.url)}; skipped for this session`); continue }
-    const outcome = await withSearchTurn('searxng', SEARXNG_RATE_POLICY, clock, request.signal, async waitMs => {
+    const outcome = await withSearchTurn('searxng', SEARXNG_RATE_POLICY, request.signal, async waitMs => {
       if (request.signal?.aborted) return searchFailure('aborted', 'searxng', 'cancelled')
       if (waitMs > 0) return searchFailure('rate-limited', 'searxng', `wait ${secondsLeftLabel(waitMs)}; no instance was contacted`)
       if (failed.has(instance.url)) return searchFailure('network', 'searxng', 'instance already failed this session')
@@ -42,8 +41,8 @@ export async function searxngSearch(request: SearchRequest, io: { fetchImpl?: ty
       url.searchParams.set('format', 'json')
       let response: Response
       try {
-        response = await fetchWithProviderDeadline(io.fetchImpl ?? getApiFetch(), 'SearXNG', 12_000, url, {
-          ...(io.fetchImpl ? {} : getProxyFetchOptions()), redirect: 'error',
+        response = await fetchWithProviderDeadline(getApiFetch(), 'SearXNG', 12_000, url, {
+          ...getProxyFetchOptions(), redirect: 'error',
           headers: { accept: 'application/json', 'user-agent': searchUserAgent() }, ...(request.signal ? { signal: request.signal } : {}),
         })
       } catch {
@@ -52,7 +51,7 @@ export async function searxngSearch(request: SearchRequest, io: { fetchImpl?: ty
         return searchFailure('network', 'searxng', `${instance.url}: request did not complete`)
       }
       if ([403, 429, 503].includes(response.status)) {
-        const delay = noteRateLimited('searxng', clock, serverSearchWaitMs(response.headers, clock.now()))
+        const delay = noteRateLimited('searxng', serverSearchWaitMs(response.headers, Date.now()))
         failed.set(instance.url, 'refused automated API access')
         await response.body?.cancel()
         return searchFailure('rate-limited', 'searxng', `${instance.url} refused this request; wait ${secondsLeftLabel(delay)}; no other instance was tried to evade the refusal`)

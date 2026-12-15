@@ -2,7 +2,7 @@ import { flagEnv } from '../../../platform/substrate/flagRegistry.js'
 import { getApiFetch, getProxyFetchOptions } from '../../../platform/network/proxy.js'
 import { readStoredTavilyApiKey } from '../../../models/sign-in/account-ledger/providerSecrets.js'
 import { fetchWithProviderDeadline } from '../../../models/roads/fetchDeadline.js'
-import type { KeyedSearchIo, SearchKeySource } from './brave.js'
+import type { SearchKeySource } from './brave.js'
 import {
   DEFAULT_MAX_RESULTS,
   filterHitsByDomain,
@@ -66,28 +66,26 @@ function tavilyRequestBodyFor(request: SearchRequest): Record<string, unknown> {
   }
 }
 
-import { liveSearchClock, noteRateLimited, secondsLeftLabel, serverSearchWaitMs, withSearchTurn } from './searchPacing.js'
+import { noteRateLimited, secondsLeftLabel, serverSearchWaitMs, withSearchTurn } from './searchPacing.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
 const TAVILY_PACING = { intervalMs: 600, windowMs: 60_000, maxRequests: 100, why: 'https://docs.tavily.com/documentation/rate-limits — development keys 100/minute, production 1,000/minute; use the lower rate and honour Retry-After, never infer a wait from message wording.' }
 
-export async function tavilySearch(request: SearchRequest, io: KeyedSearchIo = {}): Promise<SearchOutcome> {
-  return withSearchTurn('tavily', TAVILY_PACING, io.clock ?? liveSearchClock, request.signal, async wait => {
+export async function tavilySearch(request: SearchRequest): Promise<SearchOutcome> {
+  return withSearchTurn('tavily', TAVILY_PACING, request.signal, async wait => {
     if (request.signal?.aborted) return searchFailure('aborted', 'tavily', 'cancelled')
     if (wait > 0) return searchFailure('rate-limited', 'tavily', `wait ${secondsLeftLabel(wait)}; no request made`)
-    return requestTavilySearch(request, io)
+    return requestTavilySearch(request)
   })
 }
 
-async function requestTavilySearch(request: SearchRequest, io: KeyedSearchIo): Promise<SearchOutcome> {
-  const key = resolveTavilyApiKey(io.env ?? hostEnv())
+async function requestTavilySearch(request: SearchRequest): Promise<SearchOutcome> {
+  const key = resolveTavilyApiKey(hostEnv())
   if (!key) return searchFailure('no-backend', 'tavily', 'no Tavily key (set TAVILY_API_KEY)')
-  const fetchImpl = io.fetchImpl ?? getApiFetch()
-  const proxyOptions = io.fetchImpl ? {} : getProxyFetchOptions()
   let response: Response
   try {
-    response = await fetchWithProviderDeadline(fetchImpl, 'Tavily', REQUEST_TIMEOUT_MS, tavilySearchUrl(), {
-      ...proxyOptions,
+    response = await fetchWithProviderDeadline(getApiFetch(), 'Tavily', REQUEST_TIMEOUT_MS, tavilySearchUrl(), {
+      ...getProxyFetchOptions(),
       method: 'POST',
       headers: {
         accept: 'application/json',
@@ -102,9 +100,8 @@ async function requestTavilySearch(request: SearchRequest, io: KeyedSearchIo): P
     if (request.signal?.aborted) return searchFailure('aborted', 'tavily', 'cancelled')
     return searchFailure('network', 'tavily', error instanceof Error ? error.message : String(error))
   }
-  const clock = io.clock ?? liveSearchClock
-  const wait = serverSearchWaitMs(response.headers, clock.now())
-  if (wait > 0 || [429, 432, 433].includes(response.status)) noteRateLimited('tavily', clock, wait)
+  const wait = serverSearchWaitMs(response.headers, Date.now())
+  if (wait > 0 || [429, 432, 433].includes(response.status)) noteRateLimited('tavily', wait)
   if (response.status === 401 || response.status === 403) {
     return searchFailure('key-refused', 'tavily', `HTTP ${response.status} — check the key at app.tavily.com and set TAVILY_API_KEY again`)
   }

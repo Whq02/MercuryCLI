@@ -3,7 +3,7 @@ import { getApiFetch, getProxyFetchOptions } from '../../../platform/network/pro
 import { fetchWithProviderDeadline } from '../../../models/roads/fetchDeadline.js'
 import { htmlToText } from './htmlText.js'
 import { DEFAULT_MAX_RESULTS, filterHitsByDomain, MAX_SNIPPET_CHARS, normaliseHits, searchBackendLabel, searchFailure, searchUserAgent, type SearchFailure, type SearchHit, type SearchOutcome, type SearchRequest } from './searchContract.js'
-import { cachedAnswerNote, liveSearchClock, noteAnswered, noteRateLimited, rememberSearch, reserveSearchAttempt, secondsLeftLabel, serverSearchWaitMs, takeCachedSearch, withSearchTurn, type SearchClock } from './searchPacing.js'
+import { cachedAnswerNote, noteAnswered, noteRateLimited, rememberSearch, reserveSearchAttempt, secondsLeftLabel, serverSearchWaitMs, takeCachedSearch, withSearchTurn } from './searchPacing.js'
 import { SEARCH_SOURCE_POLICIES, type OfficialSearchSource } from './searchSources.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
@@ -121,19 +121,13 @@ function attachExcerpts(source: ExcerptSource, hits: readonly SearchHit[], excer
   return { hits: out, fetched }
 }
 
-interface OfficialSearchIo {
-  fetchImpl?: typeof fetch
-  clock?: SearchClock
-  env?: Record<string, string | undefined>
-}
-
 type OfficialRead = { ok: true; body: Record<string, unknown>; delay: number } | SearchFailure
 
-async function readOfficial(source: OfficialSearchSource, url: URL, request: SearchRequest, io: OfficialSearchIo, clock: SearchClock, token: string | undefined): Promise<OfficialRead> {
+async function readOfficial(source: OfficialSearchSource, url: URL, request: SearchRequest, token: string | undefined): Promise<OfficialRead> {
   let response: Response
   try {
-    response = await fetchWithProviderDeadline(io.fetchImpl ?? getApiFetch(), searchBackendLabel(source), 15_000, url, {
-      ...(io.fetchImpl ? {} : getProxyFetchOptions()),
+    response = await fetchWithProviderDeadline(getApiFetch(), searchBackendLabel(source), 15_000, url, {
+      ...getProxyFetchOptions(),
       redirect: 'error',
       headers: { accept: 'application/json', 'user-agent': searchUserAgent(), ...(token ? { authorization: `Bearer ${token}`, 'x-github-api-version': '2022-11-28' } : {}) },
       ...(request.signal ? { signal: request.signal } : {}),
@@ -141,9 +135,9 @@ async function readOfficial(source: OfficialSearchSource, url: URL, request: Sea
   } catch {
     return searchFailure(request.signal?.aborted ? 'aborted' : 'network', source, request.signal?.aborted ? 'cancelled' : 'the request did not complete; try another source')
   }
-  const serverWait = serverSearchWaitMs(response.headers, clock.now())
+  const serverWait = serverSearchWaitMs(response.headers, Date.now())
   if (response.status === 429 || response.status === 403 || response.status === 503) {
-    const wait = noteRateLimited(source, clock, Math.max(serverWait, source === 'github' ? 60_000 : 0))
+    const wait = noteRateLimited(source, Math.max(serverWait, source === 'github' ? 60_000 : 0))
     await response.body?.cancel()
     return searchFailure('rate-limited', source, `the source refused this request; wait ${secondsLeftLabel(wait)} before trying it again`)
   }
@@ -169,39 +163,38 @@ async function readOfficial(source: OfficialSearchSource, url: URL, request: Sea
   const exhausted = source === 'stackexchange' && o.quota_remaining === 0
   const apiError = object(o.error)
   if ((source === 'wikipedia' && ['maxlag', 'ratelimited'].includes(text(apiError.code))) || o.error_id === 502) {
-    const wait = noteRateLimited(source, clock, Math.max(serverWait, backoff, exhausted ? 86_400_000 : 0))
+    const wait = noteRateLimited(source, Math.max(serverWait, backoff, exhausted ? 86_400_000 : 0))
     return searchFailure('rate-limited', source, `the source asked this client to wait ${secondsLeftLabel(wait)}; no retry was made`)
   }
   const delay = Math.max(backoff, serverWait, exhausted ? 86_400_000 : 0)
-  if (delay > 0) noteRateLimited(source, clock, delay)
+  if (delay > 0) noteRateLimited(source, delay)
   if (o.error_id !== undefined || o.error !== undefined) return searchFailure('provider-refused', source, 'the source refused this query; try another wording or another source')
   return { ok: true, body: o, delay }
 }
 
-export async function officialSearch(source: OfficialSearchSource, words: string, request: SearchRequest, io: OfficialSearchIo = {}): Promise<SearchOutcome> {
-  const clock = io.clock ?? liveSearchClock
-  const token = source === 'github' ? (io.env ?? hostEnv()).GH_TOKEN?.trim() : undefined
+export async function officialSearch(source: OfficialSearchSource, words: string, request: SearchRequest): Promise<SearchOutcome> {
+  const token = source === 'github' ? hostEnv().GH_TOKEN?.trim() : undefined
   if (request.signal?.aborted) return searchFailure('aborted', source, 'cancelled')
   if (source === 'github' && !token) return searchFailure('no-backend', source, GITHUB_TOKEN_ROAD)
   const scoped = { ...request, query: words, cacheScope: `official:${source}` }
-  const cached = source !== 'github' ? takeCachedSearch(scoped, clock.now()) : undefined
+  const cached = source !== 'github' ? takeCachedSearch(scoped, Date.now()) : undefined
   if (cached) return { ok: true, via: source, tier: 'keyless', hits: cached.hits, notes: [SEARCH_SOURCE_POLICIES[source].terms, cachedAnswerNote(searchBackendLabel(source))] }
   const legs: WikipediaLeg[] = source === 'wikipedia' ? ['phrase', 'words'] : ['words']
   let outcome: SearchOutcome = searchFailure('no-backend', source, 'no request was made')
   let fromCache = false
   for (const leg of legs) {
     let fellThrough = false
-    outcome = await withSearchTurn(source, SEARCH_SOURCE_POLICIES[source], clock, request.signal, async waitMs => {
+    outcome = await withSearchTurn(source, SEARCH_SOURCE_POLICIES[source], request.signal, async waitMs => {
       if (request.signal?.aborted) return searchFailure('aborted', source, 'cancelled')
       if (waitMs > 0) return searchFailure('rate-limited', source, `wait ${secondsLeftLabel(waitMs)} before trying this source again; no request made`)
-      const fresh = source !== 'github' ? takeCachedSearch(scoped, clock.now()) : undefined
+      const fresh = source !== 'github' ? takeCachedSearch(scoped, Date.now()) : undefined
       if (fresh) { fromCache = true; return { ok: true, via: source, tier: 'keyless', hits: fresh.hits, notes: [SEARCH_SOURCE_POLICIES[source].terms, cachedAnswerNote(searchBackendLabel(source))] } }
-      const duplicateWait = source === 'stackexchange' ? reserveSearchAttempt(source, words, clock.now(), 60_000) : 0
+      const duplicateWait = source === 'stackexchange' ? reserveSearchAttempt(source, words, Date.now(), 60_000) : 0
       if (duplicateWait > 0) return searchFailure('rate-limited', source, `the same query was just attempted; wait ${secondsLeftLabel(duplicateWait)} before requesting it again`)
-      const read = await readOfficial(source, officialSearchUrl(source, words, request.maxResults, leg), request, io, clock, token)
+      const read = await readOfficial(source, officialSearchUrl(source, words, request.maxResults, leg), request, token)
       if (!read.ok) return read
       if (source === 'pypi' && read.body.absent === true) {
-        rememberSearch(scoped, { via: source, tier: 'keyless', hits: [], queries: [words] }, clock.now())
+        rememberSearch(scoped, { via: source, tier: 'keyless', hits: [], queries: [words] }, Date.now())
         return { ok: true, via: source, tier: 'keyless', hits: [], notes: ['PyPI lists no project with that exact name.'] }
       }
       const decoded = decodeOfficialSearch(source, read.body)
@@ -210,7 +203,7 @@ export async function officialSearch(source: OfficialSearchSource, words: string
       const hits = normaliseHits(filterHitsByDomain(titled, request.allowedDomains, request.blockedDomains), request.maxResults)
       if (read.delay === 0) noteAnswered(source)
       fellThrough = leg === 'phrase' && decoded.length === 0
-      if (source !== 'github' && !fellThrough) rememberSearch(scoped, { via: source, tier: 'keyless', hits, queries: [words] }, clock.now())
+      if (source !== 'github' && !fellThrough) rememberSearch(scoped, { via: source, tier: 'keyless', hits, queries: [words] }, Date.now())
       const note = source !== 'wikipedia' ? [] : [titled.length === 0 ? wikipediaNothingNote(words) : wikipediaLegNote(leg, words)]
       return { ok: true, via: source, tier: source === 'github' ? 'keyed' : 'keyless', hits, notes: [SEARCH_SOURCE_POLICIES[source].terms, ...note] }
     })
@@ -219,10 +212,10 @@ export async function officialSearch(source: OfficialSearchSource, words: string
   if (!outcome.ok || fromCache || (source !== 'stackexchange' && source !== 'hackernews')) return outcome
   const ids = excerptIdsWanted(source, outcome.hits)
   if (ids.length === 0) return outcome
-  const fetched = await withSearchTurn(source, SEARCH_SOURCE_POLICIES[source], clock, request.signal, async (waitMs): Promise<Map<string, string> | SearchFailure> => {
+  const fetched = await withSearchTurn(source, SEARCH_SOURCE_POLICIES[source], request.signal, async (waitMs): Promise<Map<string, string> | SearchFailure> => {
     if (request.signal?.aborted) return searchFailure('aborted', source, 'cancelled')
     if (waitMs > 0) return searchFailure('rate-limited', source, `wait ${secondsLeftLabel(waitMs)} before asking this source again; no request made`)
-    const read = await readOfficial(source, excerptUrl(source, ids), request, io, clock, undefined)
+    const read = await readOfficial(source, excerptUrl(source, ids), request, undefined)
     if (!read.ok) return read
     const excerpts = decodeExcerpts(source, read.body)
     if (excerpts === undefined) return searchFailure('parse-failed', source, 'the documented item list was absent; no excerpt was guessed')
@@ -234,6 +227,6 @@ export async function officialSearch(source: OfficialSearchSource, words: string
     return { ...outcome, notes: [...(outcome.notes ?? []), `excerpts not fetched for ${ids.length} hits: ${fetched.message}`] }
   }
   const attached = attachExcerpts(source, outcome.hits, fetched)
-  rememberSearch(scoped, { via: source, tier: 'keyless', hits: attached.hits, queries: [words] }, clock.now())
+  rememberSearch(scoped, { via: source, tier: 'keyless', hits: attached.hits, queries: [words] }, Date.now())
   return { ...outcome, hits: attached.hits, notes: [...(outcome.notes ?? []), `excerpts fetched for ${attached.fetched} hits`] }
 }

@@ -1,5 +1,5 @@
 import { DEFAULT_MAX_RESULTS, filterHitsByDomain, normaliseHits, searchFailure, type SearchHit, type SearchOutcome, type SearchRequest } from './searchContract.js'
-import { liveSearchClock, noteRateLimited, secondsLeftLabel, serverSearchWaitMs, withSearchTurn, type SearchClock } from './searchPacing.js'
+import { noteRateLimited, secondsLeftLabel, serverSearchWaitMs, withSearchTurn } from './searchPacing.js'
 import { signInDoor } from '../../../models/sign-in/slot/words.js'
 
 interface PerplexityFeed {
@@ -7,11 +7,6 @@ interface PerplexityFeed {
   source: 'env' | 'stored'
   fetch: typeof fetch
   clean(words: string): string
-}
-
-export interface PerplexitySearchIo {
-  feed?: (signal: AbortSignal) => Promise<PerplexityFeed | undefined>
-  clock?: SearchClock
 }
 
 interface Snapshot {
@@ -114,7 +109,7 @@ function domainFilter(request: SearchRequest): string[] | undefined {
   return filter.length > 0 ? filter.slice(0, 200) : undefined
 }
 
-async function searchWithKey(request: SearchRequest, feed: PerplexityFeed, clock: SearchClock): Promise<SearchOutcome> {
+async function searchWithKey(request: SearchRequest, feed: PerplexityFeed): Promise<SearchOutcome> {
   const filter = domainFilter(request)
   let response: Response
   try {
@@ -128,8 +123,8 @@ async function searchWithKey(request: SearchRequest, feed: PerplexityFeed, clock
     if (request.signal?.aborted) return searchFailure('aborted', 'perplexity', 'cancelled')
     return searchFailure('network', 'perplexity', feed.clean(error instanceof Error ? error.message : String(error)))
   }
-  const wait = serverSearchWaitMs(response.headers, clock.now())
-  if (wait > 0 || response.status === 429) noteRateLimited('perplexity', clock, wait)
+  const wait = serverSearchWaitMs(response.headers, Date.now())
+  if (wait > 0 || response.status === 429) noteRateLimited('perplexity', wait)
   if (response.status === 401 || response.status === 403) return searchFailure('key-refused', 'perplexity', `HTTP ${response.status} — Perplexity refused PERPLEXITY_API_KEY; make a key in Perplexity's API Console and set it again`)
   if (response.status === 429) return searchFailure('rate-limited', 'perplexity', `HTTP 429 — Perplexity's Search API is past its rate`)
   if (response.status >= 500) return searchFailure('network', 'perplexity', `HTTP ${response.status}`)
@@ -149,7 +144,7 @@ async function searchWithKey(request: SearchRequest, feed: PerplexityFeed, clock
   return { ok: true, via: 'perplexity', tier: 'keyed', hits: normaliseHits(filterHitsByDomain(hits, request.allowedDomains, request.blockedDomains), request.maxResults ?? DEFAULT_MAX_RESULTS) }
 }
 
-async function askSignedIn(request: SearchRequest, feed: PerplexityFeed, clock: SearchClock): Promise<SearchOutcome> {
+async function askSignedIn(request: SearchRequest, feed: PerplexityFeed): Promise<SearchOutcome> {
   const filter = domainFilter(request)
   const query = request.query.trim()
   const init = (): RequestInit => ({
@@ -210,8 +205,8 @@ async function askSignedIn(request: SearchRequest, feed: PerplexityFeed, clock: 
     if (request.signal?.aborted) return searchFailure('aborted', 'perplexity', 'cancelled')
     return searchFailure('network', 'perplexity', feed.clean(error instanceof Error ? error.message : String(error)))
   }
-  const wait = serverSearchWaitMs(response.headers, clock.now())
-  if (wait > 0 || response.status === 429) noteRateLimited('perplexity', clock, wait)
+  const wait = serverSearchWaitMs(response.headers, Date.now())
+  if (wait > 0 || response.status === 429) noteRateLimited('perplexity', wait)
   if (response.status === 401 || response.status === 403) return searchFailure('key-refused', 'perplexity', `HTTP ${response.status} — Perplexity refused the stored sign-in; ${signInDoor('perplexity')} signs in again`)
   if (response.status === 429) return searchFailure('rate-limited', 'perplexity', 'HTTP 429 — Perplexity asked for a pause')
   if (response.status >= 500) return searchFailure('network', 'perplexity', `HTTP ${response.status}`)
@@ -244,13 +239,12 @@ async function liveFeed(signal: AbortSignal): Promise<PerplexityFeed | undefined
   return signInFeed('perplexity', signal)
 }
 
-export async function perplexitySearch(request: SearchRequest, io: PerplexitySearchIo = {}): Promise<SearchOutcome> {
-  const clock = io.clock ?? liveSearchClock
-  return withSearchTurn('perplexity', PACING, clock, request.signal, async wait => {
+export async function perplexitySearch(request: SearchRequest): Promise<SearchOutcome> {
+  return withSearchTurn('perplexity', PACING, request.signal, async wait => {
     if (request.signal?.aborted) return searchFailure('aborted', 'perplexity', 'cancelled')
     if (wait > 0) return searchFailure('rate-limited', 'perplexity', `wait ${secondsLeftLabel(wait)}; no request made`)
-    const feed = await (io.feed ?? liveFeed)(request.signal ?? new AbortController().signal)
+    const feed = await liveFeed(request.signal ?? new AbortController().signal)
     if (feed === undefined) return searchFailure('no-backend', 'perplexity', `not signed in to Perplexity (${signInDoor('perplexity')}, or set PERPLEXITY_API_KEY)`)
-    return feed.source === 'env' ? searchWithKey(request, feed, clock) : askSignedIn(request, feed, clock)
+    return feed.source === 'env' ? searchWithKey(request, feed) : askSignedIn(request, feed)
   })
 }

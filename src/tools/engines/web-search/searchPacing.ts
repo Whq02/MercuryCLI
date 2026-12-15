@@ -3,18 +3,6 @@ import { KEYED_DOOR_REMEDY, type SearchBackendId, type SearchHit, type SearchReq
 
 type PacedDoor = SearchBackendId | `searxng:${string}` | 'jina-reader'
 
-export interface SearchClock {
-  now(): number
-  random(): number
-  sleep(ms: number, signal?: AbortSignal): Promise<void>
-}
-
-export const liveSearchClock: SearchClock = {
-  now: () => Date.now(),
-  random: () => Math.random(),
-  sleep: (ms, signal) => sleep(ms, signal),
-}
-
 const COOL_DOWN_BASE_MS = 30_000
 const COOL_DOWN_CAP_MS = 10 * 60_000
 const COOL_DOWN_JITTER = 0.25
@@ -31,10 +19,10 @@ interface CoolDown {
 
 const coolDowns = new Map<PacedDoor, CoolDown>()
 
-export function coolDownWindowMs(refusals: number, random: () => number): number {
+function coolDownWindowMs(refusals: number): number {
   const streak = Math.max(1, refusals)
   const nominal = Math.min(COOL_DOWN_CAP_MS, COOL_DOWN_BASE_MS * 2 ** (streak - 1))
-  const jitter = 1 + (random() * 2 - 1) * COOL_DOWN_JITTER
+  const jitter = 1 + (Math.random() * 2 - 1) * COOL_DOWN_JITTER
   return Math.round(nominal * jitter)
 }
 
@@ -44,11 +32,11 @@ export function coolDownRemainingMs(door: PacedDoor, now: number): number {
   return Math.max(0, entry.until - now)
 }
 
-export function noteRateLimited(door: PacedDoor, clock: Pick<SearchClock, 'now' | 'random'>, minimumMs = 0): number {
-  const now = clock.now()
+export function noteRateLimited(door: PacedDoor, minimumMs = 0): number {
+  const now = Date.now()
   const prior = coolDowns.get(door)
   const refusals = prior && now - prior.lastRefusalAt <= STREAK_DECAY_MS ? prior.refusals + 1 : 1
-  const window = Math.max(coolDownWindowMs(refusals, clock.random), minimumMs, (prior?.until ?? 0) - now)
+  const window = Math.max(coolDownWindowMs(refusals), minimumMs, (prior?.until ?? 0) - now)
   coolDowns.set(door, { until: now + window, refusals, lastRefusalAt: now })
   return window
 }
@@ -145,7 +133,7 @@ const turns = new Map<PacedDoor, Promise<void>>()
 const requestTimes = new Map<PacedDoor, number[]>()
 const nextRequestAt = new Map<PacedDoor, number>()
 
-export async function withSearchTurn<T>(door: PacedDoor, policy: SearchRatePolicy, clock: SearchClock, signal: AbortSignal | undefined, run: (waitMs: number) => Promise<T>): Promise<T> {
+export async function withSearchTurn<T>(door: PacedDoor, policy: SearchRatePolicy, signal: AbortSignal | undefined, run: (waitMs: number) => Promise<T>): Promise<T> {
   const prior = turns.get(door) ?? Promise.resolve()
   let release!: () => void
   const next = new Promise<void>(resolve => { release = resolve })
@@ -165,19 +153,19 @@ export async function withSearchTurn<T>(door: PacedDoor, policy: SearchRatePolic
     return run(0)
   }
   try {
-    let checkedAt = clock.now()
+    let checkedAt = Date.now()
     const waitLimit = checkedAt + (policy.coolDownWaitMs ?? 0)
     let waitMs = coolDownRemainingMs(door, checkedAt)
     while (!signal?.aborted && waitMs > 0 && checkedAt + waitMs <= waitLimit) {
-      await clock.sleep(waitMs, signal)
-      checkedAt = clock.now()
+      await sleep(waitMs, signal)
+      checkedAt = Date.now()
       waitMs = coolDownRemainingMs(door, checkedAt)
     }
     if (signal?.aborted || waitMs > 0) return await run(waitMs)
-    await clock.sleep(Math.max(0, (nextRequestAt.get(door) ?? 0) - clock.now()), signal)
-    waitMs = coolDownRemainingMs(door, clock.now())
+    await sleep(Math.max(0, (nextRequestAt.get(door) ?? 0) - Date.now()), signal)
+    waitMs = coolDownRemainingMs(door, Date.now())
     if (signal?.aborted || waitMs > 0) return await run(waitMs)
-    const now = clock.now()
+    const now = Date.now()
     if (policy.maxRequests && policy.windowMs) {
       const times = (requestTimes.get(door) ?? []).filter(at => now - at < policy.windowMs!)
       requestTimes.set(door, times)

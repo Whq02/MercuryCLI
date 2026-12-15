@@ -3,7 +3,7 @@ import { getApiFetch, getProxyFetchOptions } from '../../../platform/network/pro
 import { readStoredBraveSearchApiKey } from '../../../models/sign-in/account-ledger/providerSecrets.js'
 import { fetchWithProviderDeadline } from '../../../models/roads/fetchDeadline.js'
 import { htmlToText } from './htmlText.js'
-import { liveSearchClock, noteRateLimited, secondsLeftLabel, serverSearchWaitMs, withSearchTurn, type SearchClock } from './searchPacing.js'
+import { noteRateLimited, secondsLeftLabel, serverSearchWaitMs, withSearchTurn } from './searchPacing.js'
 import {
   DEFAULT_MAX_RESULTS,
   filterHitsByDomain,
@@ -62,27 +62,19 @@ function decodeBraveWebSearch(body: unknown): BraveDecode {
   return { kind: 'results', hits }
 }
 
-export interface KeyedSearchIo {
-  fetchImpl?: typeof fetch
-  env?: Record<string, string | undefined>
-  clock?: SearchClock
-}
-
 const BRAVE_PACING = { intervalMs: 1000, why: 'https://api-dashboard.search.brave.com/documentation/guides/rate-limiting — plan-specific one-second sliding windows and parallel quota headers. Client courtesy: one request/second; exhausted-window resets are seconds, not timestamps.' }
 
-export async function braveSearch(request: SearchRequest, io: KeyedSearchIo = {}): Promise<SearchOutcome> {
-  return withSearchTurn('brave', BRAVE_PACING, io.clock ?? liveSearchClock, request.signal, async wait => {
+export async function braveSearch(request: SearchRequest): Promise<SearchOutcome> {
+  return withSearchTurn('brave', BRAVE_PACING, request.signal, async wait => {
     if (request.signal?.aborted) return searchFailure('aborted', 'brave', 'cancelled')
     if (wait > 0) return searchFailure('rate-limited', 'brave', `wait ${secondsLeftLabel(wait)}; no request made`)
-    return requestBraveSearch(request, io)
+    return requestBraveSearch(request)
   })
 }
 
-async function requestBraveSearch(request: SearchRequest, io: KeyedSearchIo): Promise<SearchOutcome> {
-  const key = resolveBraveSearchApiKey(io.env ?? hostEnv())
+async function requestBraveSearch(request: SearchRequest): Promise<SearchOutcome> {
+  const key = resolveBraveSearchApiKey(hostEnv())
   if (!key) return searchFailure('no-backend', 'brave', 'no Brave Search key (set BRAVE_API_KEY)')
-  const fetchImpl = io.fetchImpl ?? getApiFetch()
-  const proxyOptions = io.fetchImpl ? {} : getProxyFetchOptions()
   const url = new URL(braveSearchUrl())
   url.searchParams.set('q', operatorSearchQuery(request))
   url.searchParams.set('count', String(Math.min(BRAVE_MAX_COUNT, Math.max(1, request.maxResults ?? DEFAULT_MAX_RESULTS))))
@@ -90,8 +82,8 @@ async function requestBraveSearch(request: SearchRequest, io: KeyedSearchIo): Pr
   url.searchParams.set('safesearch', 'moderate')
   let response: Response
   try {
-    response = await fetchWithProviderDeadline(fetchImpl, 'Brave Search', REQUEST_TIMEOUT_MS, url, {
-      ...proxyOptions,
+    response = await fetchWithProviderDeadline(getApiFetch(), 'Brave Search', REQUEST_TIMEOUT_MS, url, {
+      ...getProxyFetchOptions(),
       method: 'GET',
       headers: {
         accept: 'application/json',
@@ -105,12 +97,11 @@ async function requestBraveSearch(request: SearchRequest, io: KeyedSearchIo): Pr
     if (request.signal?.aborted) return searchFailure('aborted', 'brave', 'cancelled')
     return searchFailure('network', 'brave', error instanceof Error ? error.message : String(error))
   }
-  const clock = io.clock ?? liveSearchClock
   const remaining = (response.headers.get('x-ratelimit-remaining') ?? '').split(',').map(s => s.trim())
   const resets = (response.headers.get('x-ratelimit-reset') ?? '').split(',').map(Number)
   const resetWait = Math.max(0, ...remaining.map((left, i) => left === '0' && Number.isFinite(resets[i]) ? Math.max(0, resets[i]! * 1000) : 0))
-  const wait = Math.max(resetWait, serverSearchWaitMs(new Headers({ 'retry-after': response.headers.get('retry-after') ?? '0' }), clock.now()))
-  if (wait > 0 || response.status === 429) noteRateLimited('brave', clock, wait)
+  const wait = Math.max(resetWait, serverSearchWaitMs(new Headers({ 'retry-after': response.headers.get('retry-after') ?? '0' }), Date.now()))
+  if (wait > 0 || response.status === 429) noteRateLimited('brave', wait)
   if (response.status === 401 || response.status === 403) {
     return searchFailure('key-refused', 'brave', `HTTP ${response.status} — check the key at api-dashboard.search.brave.com and set BRAVE_API_KEY again`)
   }
