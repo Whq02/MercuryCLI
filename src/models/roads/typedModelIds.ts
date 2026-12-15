@@ -150,16 +150,16 @@ function anthropicTypedIds(): string[] {
   ]
 }
 
-function anthropicListSource(env: NodeJS.ProcessEnv): ModelListSource {
+function anthropicListSource(): ModelListSource {
   const { anthropicCatalogueDoorStates, anthropicLiveUnion } =
     require('./anthropic/anthropicCatalogue.js') as typeof import('./anthropic/anthropicCatalogue.js')
-  const doors = anthropicCatalogueDoorStates(env)
+  const doors = anthropicCatalogueDoorStates()
   if (doors.length === 0) return { kind: 'no-credential' }
   const ready = doors.filter((door): door is Extract<AnthropicDoorState, { state: 'ready' }> => door.state === 'ready')
   if (ready.length > 0) {
     return {
       kind: 'list',
-      ids: anthropicLiveUnion(env).map(row => row.id),
+      ids: anthropicLiveUnion().map(row => row.id),
       fetchedAtMs: Math.max(...ready.map(door => door.fetchedAtMs)),
     }
   }
@@ -170,11 +170,11 @@ function anthropicListSource(env: NodeJS.ProcessEnv): ModelListSource {
   return { kind: 'unread' }
 }
 
-function anthropicFact(name: string, env: NodeJS.ProcessEnv): ModelListFact {
+function anthropicFact(name: string): ModelListFact {
   return guarded('anthropic', name, anthropicTypedIds, () => {
     const { anthropicCredentialPresence } = require('./providerUsage.js') as typeof import('./providerUsage.js')
     const presence = anthropicCredentialPresence()
-    const list = anthropicListSource(env)
+    const list = anthropicListSource()
     return {
       family: 'anthropic',
       name,
@@ -397,11 +397,12 @@ function qwenFact(name: string, env: NodeJS.ProcessEnv): ModelListFact {
   })
 }
 
-export function readModelListFacts(env: NodeJS.ProcessEnv = hostEnv()): ModelListFact[] {
+export function readModelListFacts(): ModelListFact[] {
+  const env = hostEnv()
   const { providerDisplayName } = require('./routeLaw.js') as typeof import('./routeLaw.js')
   const name = (family: ModelListFamily): string => providerDisplayName(family)
   return [
-    anthropicFact(name('anthropic'), env),
+    anthropicFact(name('anthropic')),
     openaiFact(name('openai'), env),
     zaiFact(name('zai'), env),
     moonshotFact(name('moonshot'), env),

@@ -59,7 +59,6 @@ async function sendGatewayProbe(
   try {
     const client = await getAnthropicClient({
       maxRetries: 0,
-      fetchOverride: options.fetchOverride,
       source: options.querySource,
     })
     await client.beta.messages.create(

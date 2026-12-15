@@ -20,7 +20,6 @@ import {
 } from '../../../../engine/requests/withRetry.js'
 import type { HeldBusyRetryWait } from '../../busyRetry.js'
 import { nonstreamingFallbackCeilingMs, patienceSeconds } from '../../patience.js'
-import type { Options } from '../streamCore.js'
 import { isAnthropicSignInRoad } from '../signInRoad.js'
 import type { RequestGate } from '../../requestGate.js'
 import type { TurnWaitClock } from '../../streamFaultPolicy.js'
@@ -31,7 +30,6 @@ export function getNonstreamingFallbackTimeoutMs(): number {
 export async function* executeNonStreamingRequest(
   clientOptions: {
     model: string
-    fetchOverride?: Options['fetchOverride']
     source: string
   },
   retryOptions: {
@@ -55,7 +53,6 @@ export async function* executeNonStreamingRequest(
     () =>
       getAnthropicClient({
         maxRetries: 0,
-        fetchOverride: clientOptions.fetchOverride,
         source: clientOptions.source,
       }),
     async (client, attempt, retryContext) => {

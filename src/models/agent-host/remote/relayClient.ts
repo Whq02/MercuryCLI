@@ -23,7 +23,6 @@ async function relayCallOf(params: CallModelRequest): Promise<RelayCall> {
     getToolPermissionContext,
     agents,
     mcpTools,
-    fetchOverride: _fetchOverride,
     addNotification: _addNotification,
     fallbackModel: _fallbackModel,
     waitClock: _waitClock,

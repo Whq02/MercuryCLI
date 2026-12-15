@@ -97,10 +97,9 @@ class AnthropicCatalogueHttpError extends Error {
 async function fetchAnthropicLiveModels(opts: {
   baseUrl: string
   headers: Record<string, string>
-  fetchImpl?: typeof fetch
 }): Promise<{ models: AnthropicLiveModel[]; fetchedAtMs: number }> {
-  const fetchImpl = opts.fetchImpl ?? getApiFetch()
-  const proxyOptions = opts.fetchImpl ? {} : getProxyFetchOptions({ forAnthropicAPI: true })
+  const apiFetch = getApiFetch()
+  const proxyOptions = getProxyFetchOptions({ forAnthropicAPI: true })
   const base = opts.baseUrl.replace(/\/+$/, '')
   const models: AnthropicLiveModel[] = []
   let after: string | undefined
@@ -109,7 +108,7 @@ async function fetchAnthropicLiveModels(opts: {
     if (after !== undefined) params.set('after_id', after)
     let response: Response
     try {
-      response = await fetchWithProviderDeadline(fetchImpl, 'anthropic', CATALOGUE_FETCH_TIMEOUT_MS, `${base}/v1/models?${params.toString()}`, {
+      response = await fetchWithProviderDeadline(apiFetch, 'anthropic', CATALOGUE_FETCH_TIMEOUT_MS, `${base}/v1/models?${params.toString()}`, {
         method: 'GET',
         headers: {
           accept: 'application/json',
@@ -184,13 +183,13 @@ function bearerDoor(env: NodeJS.ProcessEnv): AnthropicDoorCredential | undefined
   }
 }
 
-export function anthropicDoors(env: NodeJS.ProcessEnv = hostEnv()): AnthropicDoorCredential[] {
+export function anthropicDoors(): AnthropicDoorCredential[] {
   const doors: AnthropicDoorCredential[] = []
   const subscription = subscriptionDoor()
   if (subscription) doors.push(subscription)
   const apiKey = apiKeyDoor()
   if (apiKey) doors.push(apiKey)
-  const bearer = bearerDoor(env)
+  const bearer = bearerDoor(hostEnv())
   if (bearer) doors.push(bearer)
   return doors
 }
@@ -214,8 +213,9 @@ function doorIdentity(credential: AnthropicDoorCredential, env: NodeJS.ProcessEn
 const catalogueCache = new Map<string, AnthropicDoorSnapshot>()
 const catalogueInFlight = new Map<string, Promise<AnthropicDoorSnapshot>>()
 
-export function getCachedAnthropicDoorCatalogue(door: AnthropicDoor, env: NodeJS.ProcessEnv = hostEnv()): AnthropicDoorSnapshot | null {
-  const credential = anthropicDoors(env).find(candidate => candidate.door === door)
+export function getCachedAnthropicDoorCatalogue(door: AnthropicDoor): AnthropicDoorSnapshot | null {
+  const env = hostEnv()
+  const credential = anthropicDoors().find(candidate => candidate.door === door)
   if (!credential) return null
   return catalogueCache.get(doorIdentity(credential, env)) ?? null
 }
@@ -231,12 +231,12 @@ function sameRows(a: AnthropicLiveModel[], b: AnthropicLiveModel[]): boolean {
 
 function refreshDoor(
   credential: AnthropicDoorCredential,
-  opts: { force?: boolean; fetchImpl?: typeof fetch; env: NodeJS.ProcessEnv; now: () => number },
+  opts: { force?: boolean; env: NodeJS.ProcessEnv },
 ): Promise<AnthropicDoorSnapshot> {
   const identity = doorIdentity(credential, opts.env)
   const cached = catalogueCache.get(identity) ?? null
   const anchor = cached?.lastAttemptAtMs ?? cached?.fetchedAtMs ?? 0
-  if (!opts.force && cached && opts.now() - anchor < ANTHROPIC_CATALOGUE_TTL_MS) return Promise.resolve(cached)
+  if (!opts.force && cached && Date.now() - anchor < ANTHROPIC_CATALOGUE_TTL_MS) return Promise.resolve(cached)
   const existing = catalogueInFlight.get(identity)
   if (existing) return existing
   const work = (async (): Promise<AnthropicDoorSnapshot> => {
@@ -245,7 +245,7 @@ function refreshDoor(
       label: credential.label,
       models: cached?.models ?? [],
       fetchedAtMs: cached?.fetchedAtMs ?? 0,
-      lastAttemptAtMs: opts.now(),
+      lastAttemptAtMs: Date.now(),
       lastError: error instanceof Error ? error.message : String(error),
       ...(error instanceof AnthropicCatalogueHttpError ? { lastStatus: error.status } : {}),
     })
@@ -258,14 +258,13 @@ function refreshDoor(
       const result = await fetchAnthropicLiveModels({
         baseUrl: listBase(opts.env),
         headers: credential.headers,
-        ...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
       })
       const snapshot: AnthropicDoorSnapshot = {
         door: credential.door,
         label: credential.label,
         models: result.models,
-        fetchedAtMs: opts.now(),
-        lastAttemptAtMs: opts.now(),
+        fetchedAtMs: Date.now(),
+        lastAttemptAtMs: Date.now(),
       }
       catalogueCache.set(identity, snapshot)
       return snapshot
@@ -288,13 +287,9 @@ function refreshDoor(
 export function refreshAnthropicCatalogue(opts?: {
   door?: AnthropicDoor
   force?: boolean
-  fetchImpl?: typeof fetch
-  env?: NodeJS.ProcessEnv
-  now?: () => number
 }): Promise<AnthropicDoorSnapshot[]> {
-  const env = opts?.env ?? hostEnv()
-  const now = opts?.now ?? Date.now
-  const doors = anthropicDoors(env).filter(credential => opts?.door === undefined || credential.door === opts.door)
+  const env = hostEnv()
+  const doors = anthropicDoors().filter(credential => opts?.door === undefined || credential.door === opts.door)
   if (doors.length === 0) return Promise.resolve([])
   if (!catalogueTrafficVerdict('anthropic', env).allowed) {
     return Promise.resolve(doors.map(credential => catalogueCache.get(doorIdentity(credential, env))).filter((snapshot): snapshot is AnthropicDoorSnapshot => snapshot !== undefined))
@@ -303,27 +298,26 @@ export function refreshAnthropicCatalogue(opts?: {
     doors.map(credential =>
       refreshDoor(credential, {
         env,
-        now,
         ...(opts?.force !== undefined ? { force: opts.force } : {}),
-        ...(opts?.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
       }),
     ),
   )
 }
 
-export function kickAnthropicCatalogue(opts?: { env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch }): boolean {
-  const env = opts?.env ?? hostEnv()
+export function kickAnthropicCatalogue(): boolean {
+  const env = hostEnv()
   if (!catalogueTrafficVerdict('anthropic', env).allowed) return false
-  const pending = anthropicDoors(env).filter(credential => nothingUsable(catalogueCache.get(doorIdentity(credential, env)) ?? null))
+  const pending = anthropicDoors().filter(credential => nothingUsable(catalogueCache.get(doorIdentity(credential, env)) ?? null))
   if (pending.length === 0) return false
   for (const credential of pending) {
-    void refreshAnthropicCatalogue({ env, door: credential.door, ...(opts?.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}) }).catch((error) => { passedOver(error); return [] })
+    void refreshAnthropicCatalogue({ door: credential.door }).catch((error) => { passedOver(error); return [] })
   }
   return true
 }
 
-export function anthropicCatalogueDoorStates(env: NodeJS.ProcessEnv = hostEnv()): AnthropicDoorState[] {
-  return anthropicDoors(env).map((credential): AnthropicDoorState => {
+export function anthropicCatalogueDoorStates(): AnthropicDoorState[] {
+  const env = hostEnv()
+  return anthropicDoors().map((credential): AnthropicDoorState => {
     const snapshot = catalogueCache.get(doorIdentity(credential, env)) ?? null
     if (snapshot === null) return { door: credential.door, label: credential.label, state: 'pending' }
     if (snapshot.models.length > 0 || (snapshot.fetchedAtMs > 0 && snapshot.lastError === undefined)) {
@@ -350,9 +344,10 @@ export function anthropicCatalogueDoorStates(env: NodeJS.ProcessEnv = hostEnv())
   })
 }
 
-export function anthropicLiveUnion(env: NodeJS.ProcessEnv = hostEnv()): AnthropicLiveRow[] {
+export function anthropicLiveUnion(): AnthropicLiveRow[] {
   const rows = new Map<string, AnthropicLiveRow>()
-  for (const credential of anthropicDoors(env)) {
+  const env = hostEnv()
+  for (const credential of anthropicDoors()) {
     const snapshot = catalogueCache.get(doorIdentity(credential, env))
     if (snapshot === undefined || snapshot.models.length === 0) continue
     for (const model of snapshot.models) {
@@ -373,7 +368,7 @@ export function anthropicLiveUnion(env: NodeJS.ProcessEnv = hostEnv()): Anthropi
   return [...rows.values()]
 }
 
-export function anthropicListedModel(id: string, env: NodeJS.ProcessEnv = hostEnv()): AnthropicLiveRow | undefined {
+export function anthropicListedModel(id: string): AnthropicLiveRow | undefined {
   const key = id.trim().replace(/\[[^\]]*\]/g, '').toLowerCase()
-  return anthropicLiveUnion(env).find(row => row.id.toLowerCase() === key)
+  return anthropicLiveUnion().find(row => row.id.toLowerCase() === key)
 }

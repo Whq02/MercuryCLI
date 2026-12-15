@@ -33,16 +33,16 @@ function anthropicCatalogueVerdict(
 
 export async function anthropicCatalogueRefusal(
   model: string,
-  opts?: { signal?: AbortSignal; env?: NodeJS.ProcessEnv },
+  opts?: { signal?: AbortSignal },
 ): Promise<string | null> {
-  const env = opts?.env ?? hostEnv()
+  const env = hostEnv()
   if (env.ANTHROPIC_BASE_URL?.trim() || opts?.signal?.aborted === true) return null
   try {
     const { anthropicCredentialPresence } = require('./providerUsage.js') as typeof import('./providerUsage.js')
     const door = activeAnthropicDoor(anthropicCredentialPresence().credentialLabel)
     if (door === null) return null
     const catalogue = require('./anthropic/anthropicCatalogue.js') as typeof import('./anthropic/anthropicCatalogue.js')
-    const cached = catalogue.getCachedAnthropicDoorCatalogue(door, env)
+    const cached = catalogue.getCachedAnthropicDoorCatalogue(door)
     const { normalizeModelStringForAPI } = require('../catalogue/engineModel.js') as typeof import('../catalogue/engineModel.js')
     return anthropicCatalogueVerdict(normalizeModelStringForAPI(model), model, cached)
   } catch (error) {

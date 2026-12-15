@@ -68,7 +68,6 @@ export function streamPassRetries(
     () =>
       getAnthropicClient({
         maxRetries: 0,
-        fetchOverride: options.fetchOverride,
         source: options.querySource,
       }),
     async (client, attempt, retryContext) => {

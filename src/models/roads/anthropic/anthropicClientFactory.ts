@@ -34,7 +34,6 @@ type GetClientOptions = {
   apiKey?: string
   workspaceId?: string
   maxRetries: number
-  fetchOverride?: typeof globalThis.fetch
   source?: string
 }
 
@@ -60,11 +59,8 @@ function parseProviderHeaders(raw: string | undefined): Record<string, string> {
   return parsed
 }
 
-function buildWrappedFetch(
-  fetchOverride: typeof globalThis.fetch | undefined,
-  source: string | undefined,
-): typeof globalThis.fetch {
-  const baseFetch = fetchOverride ?? wrapFetchWithWireDump(getApiFetch(), source)
+function buildWrappedFetch(source: string | undefined): typeof globalThis.fetch {
+  const baseFetch = wrapFetchWithWireDump(getApiFetch(), source)
   return async (input, init) => {
     const headers = new Headers(init?.headers)
     const rawUrl =
@@ -195,7 +191,7 @@ export async function getAnthropicClient(options: GetClientOptions): Promise<Ant
     maxRetries: options.maxRetries,
     timeout,
     dangerouslyAllowBrowser: true,
-    fetch: buildWrappedFetch(options.fetchOverride, options.source),
+    fetch: buildWrappedFetch(options.source),
     fetchOptions: getProxyFetchOptions({ forAnthropicAPI: true }),
     apiKey,
     authToken,

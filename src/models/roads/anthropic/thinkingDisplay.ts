@@ -37,11 +37,6 @@ export function resolveThinkingDisplaySetting(raw: string | undefined): Thinking
   return { display: 'summarized', explicit: false }
 }
 
-interface ThinkingDisplayReads {
-  firstParty?: () => boolean
-  env?: string | undefined
-}
-
 function summaryRoute(): string {
   return `${hostEnv().ANTHROPIC_BASE_URL ?? ''} ${isClaudeAISubscriber() ? 'subscription' : 'key'}`
 }
@@ -51,10 +46,9 @@ export function applyThinkingDisplay<T extends { type: string }>(
   thinking: T | undefined,
   betas: string[],
   summaries: boolean,
-  reads?: ThinkingDisplayReads,
 ): T | (T & ThinkingDisplayField) | undefined {
   if (thinking === undefined || thinking.type === 'disabled') return thinking
-  const raw = reads !== undefined && 'env' in reads ? reads.env : flagEnv('MERCURY_THINKING_DISPLAY')
+  const raw = flagEnv('MERCURY_THINKING_DISPLAY')
   const setting = resolveThinkingDisplaySetting(raw)
   if (setting.display === null) return thinking
   if (setting.display === 'updates') {
@@ -65,7 +59,7 @@ export function applyThinkingDisplay<T extends { type: string }>(
     return { ...thinking, display: 'updates' }
   }
   if (!summaries || !modelThinkingDisplayDefaultsOmitted(model)) return thinking
-  if (!setting.explicit && !(reads?.firstParty ?? isFirstPartyAnthropicBaseUrl)()) return thinking
+  if (!setting.explicit && !isFirstPartyAnthropicBaseUrl()) return thinking
   if (refusedRoutes.has(summaryRoute())) return thinking
   return { ...thinking, display: 'summarized' }
 }

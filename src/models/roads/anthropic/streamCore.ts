@@ -1,5 +1,4 @@
 import { flagEnv } from '../../../platform/substrate/flagRegistry.js'
-import type { AnthropicClientOptions as ClientOptions } from './anthropicClient.js'
 import { APIConnectionError, APIError, APIUserAbortError } from '../../../engine/request-parts/sdkErrors.js'
 import type {
   AnthropicMessageParams as BetaMessageStreamParams,
@@ -98,7 +97,6 @@ export type Options = {
   outputAllowance?: number
   requestGate?: RequestGate
   temperatureOverride?: number
-  fetchOverride?: ClientOptions['fetch']
   enablePromptCaching?: boolean
   skipCacheWrite?: boolean
   outputFormat?: JsonOutputFormat
@@ -692,7 +690,6 @@ async function* runStreamPass(
       const fallbackResult = yield* executeNonStreamingRequest(
         {
           model: ctx.options.model,
-          fetchOverride: ctx.options.fetchOverride,
           source: ctx.options.querySource,
         },
         {
@@ -781,7 +778,6 @@ async function* callCore(
         const fallbackResult = yield* executeNonStreamingRequest(
           {
             model: options.model,
-            fetchOverride: options.fetchOverride,
             source: options.querySource,
           },
           {
