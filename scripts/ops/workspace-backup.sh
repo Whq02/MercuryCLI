@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -uo pipefail
 
-REPO="${MERCURY_REPO:-$HOME/Developer/mercury}"
+REPO="$HOME/Developer/mercury"
 . "$(cd "$(dirname "$0")" && pwd)/lib/mercury-home.sh"
 MERCURY_HOME="$(mercury_resolve_home)"
 DEST_ROOT="$MERCURY_HOME/backups/workspace"
-KEEP="${MERCURY_BACKUP_KEEP:-7}"
+KEEP=7
 STAMP="$(date -u +%Y-%m-%dT%H%M%SZ)"
 DEST="$DEST_ROOT/$STAMP"
 
