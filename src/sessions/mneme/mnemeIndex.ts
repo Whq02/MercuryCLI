@@ -49,7 +49,6 @@ interface LoadedEngine {
 
 let engine: LoadedEngine | null = null
 let idleTimer: ReturnType<typeof setTimeout> | null = null
-let idleUnloadMs = EMBED_IDLE_UNLOAD_MS
 const building = new Map<string, Promise<RebuildOutcome>>()
 let fileCache: { path: string; stamp: string; file: EmbeddingIndexFile | null } | null = null
 
@@ -75,7 +74,7 @@ function touchEngine(): void {
     idleTimer = null
     if (building.size === 0) unloadEmbedIndexEngine()
     else touchEngine()
-  }, idleUnloadMs)
+  }, EMBED_IDLE_UNLOAD_MS)
   idleTimer.unref?.()
 }
 

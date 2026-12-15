@@ -41,13 +41,12 @@ type SessionNotesFoldConfig = {
   maxTokensToPreserve: number
 }
 
-const DEFAULT_SESSION_NOTES_FOLD_CONFIG: SessionNotesFoldConfig = {
+const SESSION_NOTES_FOLD: SessionNotesFoldConfig = {
   minTokensToPreserve: 10_000,
   minTextBlockMessages: 5,
   maxTokensToPreserve: 40_000,
 }
 
-let config: SessionNotesFoldConfig = { ...DEFAULT_SESSION_NOTES_FOLD_CONFIG }
 export function shouldUseSessionNotesFold(): boolean {
   return isEnvTruthy(flagEnv('MERCURY_SM_COMPACT'))
 }
@@ -144,8 +143,8 @@ function calculateMessagesToKeepIndex(messages: Message[], lastSummarizedIndex: 
 
   while (
     startIndex > minIndex &&
-    tokens < config.maxTokensToPreserve &&
-    !(tokens >= config.minTokensToPreserve && textMessages >= config.minTextBlockMessages)
+    tokens < SESSION_NOTES_FOLD.maxTokensToPreserve &&
+    !(tokens >= SESSION_NOTES_FOLD.minTokensToPreserve && textMessages >= SESSION_NOTES_FOLD.minTextBlockMessages)
   ) {
     startIndex--
     const message = messages[startIndex]!
