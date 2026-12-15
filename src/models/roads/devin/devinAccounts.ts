@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto'
 import { createServer, type Server } from 'node:http'
-import { flagEnv } from '../../../platform/substrate/flagRegistry.js'
 import { createSignInResultSlot, type SignInResultSlot, type SignInVerdict } from '../../../platform/network/signInResultSlot.js'
 import { signInPageLook } from '../../../screen/widgets/signInPageLook.js'
 import { fetchWithProviderDeadline } from '../fetchDeadline.js'
@@ -17,32 +16,12 @@ import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
 const DEVIN_SIGN_IN_PAGE = 'https://app.devin.ai/auth/cli/continue'
 const DEVIN_API_BASE = 'https://api.devin.ai'
-const DEVIN_SERVER_BASE = 'https://server.codeium.com'
+export const DEVIN_SERVER_BASE = 'https://server.codeium.com'
 const DEVIN_CALLBACK_PATH = '/callback'
 const DEVIN_SESSION_TOKEN_PREFIX = 'devin-session-token$'
 export const DEVIN_ENV_KEY = 'WINDSURF_API_KEY'
 export const DEVIN_SIGN_IN_EXPIRED_WORDS = 'sign-in expired — /logins devin signs in again'
 const LOGIN_EXCHANGE_TIMEOUT_MS = 15_000
-const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(['127.0.0.1', '[::1]', 'localhost'])
-
-function loopbackSeam(name: 'MERCURY_DEVIN_AUTH_BASE' | 'MERCURY_DEVIN_API_BASE' | 'MERCURY_DEVIN_SERVER_BASE', env: NodeJS.ProcessEnv): string | undefined {
-  const value = flagEnv(name, env)?.trim()
-  if (!value || !URL.canParse(value)) return undefined
-  const address = new URL(value)
-  return (address.protocol === 'http:' || address.protocol === 'https:') && LOOPBACK_HOSTS.has(address.hostname) ? address.href : undefined
-}
-
-function devinSignInPage(env: NodeJS.ProcessEnv): string {
-  return loopbackSeam('MERCURY_DEVIN_AUTH_BASE', env) ?? DEVIN_SIGN_IN_PAGE
-}
-
-function devinApiBase(env: NodeJS.ProcessEnv): string {
-  return (loopbackSeam('MERCURY_DEVIN_API_BASE', env) ?? DEVIN_API_BASE).replace(/\/+$/, '')
-}
-
-export function devinServerBase(env: NodeJS.ProcessEnv = hostEnv()): string {
-  return (loopbackSeam('MERCURY_DEVIN_SERVER_BASE', env) ?? DEVIN_SERVER_BASE).replace(/\/+$/, '')
-}
 
 const AUTH_FILE_NAME = '.devin-auth.json'
 
@@ -110,8 +89,8 @@ export interface DevinAccountRef {
 
 const DEVIN_SIGN_IN_LABEL = 'Devin sign-in'
 
-export function resolveDevinAccount(env: NodeJS.ProcessEnv = hostEnv()): DevinAccountRef | undefined {
-  const credential = resolveDevinCredential(env)
+export function resolveDevinAccount(): DevinAccountRef | undefined {
+  const credential = resolveDevinCredential()
   if (!credential) return undefined
   if (credential.source === 'sign-in') return { provider: 'devin', kind: 'sign-in', label: DEVIN_SIGN_IN_LABEL, source: 'sign-in' }
   return {
@@ -130,7 +109,7 @@ export interface DevinConnectHandles {
   boundLoopbackPort(): number | undefined
 }
 
-function buildDevinAuthorizeUrl(env: NodeJS.ProcessEnv, challenge: string, state: string, callbackPort?: number): string {
+function buildDevinAuthorizeUrl(challenge: string, state: string, callbackPort?: number): string {
   const params = new URLSearchParams({
     ...(callbackPort !== undefined ? { redirect_uri: `http://127.0.0.1:${callbackPort}${DEVIN_CALLBACK_PATH}` } : {}),
     state,
@@ -139,14 +118,14 @@ function buildDevinAuthorizeUrl(env: NodeJS.ProcessEnv, challenge: string, state
     code_challenge_method: 'S256',
     cli_pkce_marker: '1',
   })
-  return `${devinSignInPage(env)}?${params.toString()}`
+  return `${DEVIN_SIGN_IN_PAGE}?${params.toString()}`
 }
 
-async function exchangeDevinCode(code: string, verifier: string, fetchImpl: typeof fetch, env: NodeJS.ProcessEnv): Promise<string> {
-  const url = `${devinApiBase(env)}/auth/cli/token`
+async function exchangeDevinCode(code: string, verifier: string): Promise<string> {
+  const url = `${DEVIN_API_BASE}/auth/cli/token`
   let response: Response
   try {
-    response = await fetchWithProviderDeadline(fetchImpl, 'devin', LOGIN_EXCHANGE_TIMEOUT_MS, url, {
+    response = await fetchWithProviderDeadline(getApiFetch(), 'devin', LOGIN_EXCHANGE_TIMEOUT_MS, url, {
       method: 'POST',
       headers: { 'content-type': 'application/json', accept: 'application/json', 'user-agent': getProductUserAgent() },
       body: JSON.stringify({ code, code_verifier: verifier }),
@@ -165,21 +144,16 @@ async function exchangeDevinCode(code: string, verifier: string, fetchImpl: type
 }
 
 export function beginDevinConnect(opts?: {
-  fetchImpl?: typeof fetch
-  env?: NodeJS.ProcessEnv
   mode?: 'browser' | 'headless'
-  skipBrowserOpen?: boolean
   onListenerIssue?: (message: string) => void
   onAuthorizeUrl?: (authorizeUrl: string) => void
   onSettledAfterCancel?: (ref: DevinAccountRef) => void
 }): DevinConnectHandles {
-  const env = opts?.env ?? hostEnv()
   const mode = opts?.mode ?? 'browser'
   const verifier = generateCodeVerifier()
   const challenge = generateCodeChallenge(verifier)
   const state = randomUUID()
   let authorizeUrl = ''
-  const fetchImpl = opts?.fetchImpl ?? getApiFetch()
 
   let settle!: (ref: DevinAccountRef) => void
   let fail!: (error: Error) => void
@@ -206,7 +180,7 @@ export function beginDevinConnect(opts?: {
   const signIn = async (code: string): Promise<void> => {
     exchangeInFlight = true
     try {
-      const token = await exchangeDevinCode(code, verifier, fetchImpl, env)
+      const token = await exchangeDevinCode(code, verifier)
       writeAuthFile({ token, signedInAtMs: Date.now() })
       recordSignIn('devin', 'subscription')
       const ref: DevinAccountRef = { provider: 'devin', kind: 'sign-in', label: DEVIN_SIGN_IN_LABEL, source: 'sign-in' }
@@ -260,9 +234,9 @@ export function beginDevinConnect(opts?: {
   }
 
   const openAt = (callbackPort?: number): void => {
-    authorizeUrl = buildDevinAuthorizeUrl(env, challenge, state, callbackPort)
+    authorizeUrl = buildDevinAuthorizeUrl(challenge, state, callbackPort)
     opts?.onAuthorizeUrl?.(authorizeUrl)
-    if (!opts?.skipBrowserOpen) void openBrowser(authorizeUrl)
+    void openBrowser(authorizeUrl)
   }
 
   if (mode === 'browser') {

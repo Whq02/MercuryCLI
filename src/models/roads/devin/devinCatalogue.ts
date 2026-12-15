@@ -2,7 +2,7 @@ import { credentialFingerprint } from '../../sign-in/account-ledger/credentialId
 import { bumpCatalogueEpoch } from '../catalogueEpoch.js'
 import { catalogueTrafficVerdict } from '../catalogueGate.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
-import { devinServerBase, markDevinSignInExpired, resolveDevinCredential, type DevinCredentialSource } from './devinAccounts.js'
+import { DEVIN_SERVER_BASE, markDevinSignInExpired, resolveDevinCredential, type DevinCredentialSource } from './devinAccounts.js'
 import { DevinUnaryError, devinUnaryCall } from './devinClient.js'
 import { decodeDevinModelConfigs, decodeDevinUserStatus, type DevinModelConfig, type DevinUserStatus } from './devinCodec.js'
 import { devinQualifiedId, devinWireId } from '../../facts/pins/devinPins.js'
@@ -18,11 +18,11 @@ function refusalWords(error: unknown): string {
   return refusedCredential(error) ? `Devin refused the credential (${error instanceof Error ? error.message : String(error)})` : `Devin's model list could not be read: ${error instanceof Error ? error.message : String(error)}`
 }
 
-export async function fetchDevinModels(opts: { base: string; token: string; fetchImpl?: typeof fetch }): Promise<DevinModelConfig[]> {
+export async function fetchDevinModels(opts: { base: string; token: string }): Promise<DevinModelConfig[]> {
   return decodeDevinModelConfigs(await devinUnaryCall({ ...opts, path: MODEL_CONFIGS_PATH, identity: 'catalogue' }))
 }
 
-async function fetchDevinUserStatus(opts: { base: string; token: string; fetchImpl?: typeof fetch }): Promise<DevinUserStatus> {
+async function fetchDevinUserStatus(opts: { base: string; token: string }): Promise<DevinUserStatus> {
   return decodeDevinUserStatus(await devinUnaryCall({ ...opts, path: USER_STATUS_PATH, identity: 'cli' }))
 }
 
@@ -41,7 +41,7 @@ const inFlight = new Map<string, Promise<DevinCatalogueSnapshot | null>>()
 
 export function devinCatalogueIdentity(env: NodeJS.ProcessEnv = hostEnv()): string | undefined {
   const credential = resolveDevinCredential(env)
-  return credential ? `${credential.source}:${credentialFingerprint(credential.token)}:${devinServerBase(env)}` : undefined
+  return credential ? `${credential.source}:${credentialFingerprint(credential.token)}:${DEVIN_SERVER_BASE}` : undefined
 }
 
 export function getCachedDevinCatalogue(env: NodeJS.ProcessEnv = hostEnv()): DevinCatalogueSnapshot | null {
@@ -54,24 +54,22 @@ export function devinListedModel(snapshot: DevinCatalogueSnapshot | null, id: st
   return snapshot?.models.find(row => row.uid.toLowerCase() === wanted)
 }
 
-export function refreshDevinCatalogue(opts?: { force?: boolean; fetchImpl?: typeof fetch; env?: NodeJS.ProcessEnv; now?: () => number }): Promise<DevinCatalogueSnapshot | null> {
-  const env = opts?.env ?? hostEnv()
-  const now = opts?.now ?? Date.now
-  const credential = resolveDevinCredential(env)
-  const identity = devinCatalogueIdentity(env)
+export function refreshDevinCatalogue(opts?: { force?: boolean }): Promise<DevinCatalogueSnapshot | null> {
+  const credential = resolveDevinCredential()
+  const identity = devinCatalogueIdentity()
   if (!credential || identity === undefined) return Promise.resolve(null)
   const cached = cache.get(identity) ?? null
-  if (!catalogueTrafficVerdict('devin', env).allowed) return Promise.resolve(cached)
+  if (!catalogueTrafficVerdict('devin', hostEnv()).allowed) return Promise.resolve(cached)
   const anchor = cached?.lastAttemptAtMs ?? cached?.fetchedAtMs ?? 0
-  if (!opts?.force && cached && now() - anchor < 300_000) return Promise.resolve(cached)
+  if (!opts?.force && cached && Date.now() - anchor < 300_000) return Promise.resolve(cached)
   const running = inFlight.get(identity)
   if (running) return running
-  const call = { base: devinServerBase(env), token: credential.token, ...(opts?.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}) }
+  const call = { base: DEVIN_SERVER_BASE, token: credential.token }
   const work = (async (): Promise<DevinCatalogueSnapshot | null> => {
     try {
       const [models, status] = await Promise.allSettled([fetchDevinModels(call), fetchDevinUserStatus(call)])
       if (models.status === 'rejected') throw models.reason
-      const snapshot: DevinCatalogueSnapshot = { source: credential.source, models: models.value, ...(status.status === 'fulfilled' ? { status: status.value } : {}), fetchedAtMs: now() }
+      const snapshot: DevinCatalogueSnapshot = { source: credential.source, models: models.value, ...(status.status === 'fulfilled' ? { status: status.value } : {}), fetchedAtMs: Date.now() }
       cache.set(identity, snapshot)
       return snapshot
     } catch (error) {
@@ -80,7 +78,7 @@ export function refreshDevinCatalogue(opts?: { force?: boolean; fetchImpl?: type
       if (refused && credential.source === 'sign-in') markDevinSignInExpired(credential.token, lastError)
       const snapshot: DevinCatalogueSnapshot = {
         source: credential.source, models: refused ? [] : cached?.models ?? [], fetchedAtMs: refused ? 0 : cached?.fetchedAtMs ?? 0,
-        ...(!refused && cached?.status ? { status: cached.status } : {}), lastAttemptAtMs: now(), lastError, ...(refused ? { credentialRefused: true as const } : {}),
+        ...(!refused && cached?.status ? { status: cached.status } : {}), lastAttemptAtMs: Date.now(), lastError, ...(refused ? { credentialRefused: true as const } : {}),
       }
       cache.set(identity, snapshot)
       return snapshot

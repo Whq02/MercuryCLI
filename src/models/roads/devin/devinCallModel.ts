@@ -8,7 +8,7 @@ import { compatChatCallModel, type CompatLaneProfile } from '../openaicompat/com
 import type { LaneExtrasArgs } from '../openaicompat/compatWire.js'
 import { configuredProviderKeyCommand, providerKeyCommandFailure, recoverProviderKeyCommand } from '../providerKeyCommand.js'
 import { getSessionId } from '../../../boot/process-state/processState.js'
-import { DEVIN_ENV_KEY, DEVIN_SIGN_IN_EXPIRED_WORDS, devinServerBase, markDevinSignInExpired, readDevinSignIn, resolveDevinAccount, resolveDevinCredential } from './devinAccounts.js'
+import { DEVIN_ENV_KEY, DEVIN_SIGN_IN_EXPIRED_WORDS, DEVIN_SERVER_BASE, markDevinSignInExpired, readDevinSignIn, resolveDevinAccount, resolveDevinCredential } from './devinAccounts.js'
 import { devinListedModel, getCachedDevinCatalogue } from './devinCatalogue.js'
 import { devinWireId } from '../../facts/pins/devinPins.js'
 import { devinChatUrl, devinRefusesCredential, streamDevinChat } from './devinClient.js'
@@ -42,7 +42,7 @@ const devinLaneProfile: CompatLaneProfile = {
   },
   authRemedy: DEVIN_AUTH_REMEDY,
   billingRemedy: 'the Devin plan has no quota left for this model — check the plan at app.devin.ai, then retry; /model picks another model meanwhile.',
-  requestUrl: () => devinChatUrl(devinServerBase()),
+  requestUrl: () => devinChatUrl(DEVIN_SERVER_BASE),
   wireModelId: devinWireId,
   omitsToolChoice: true,
   buildExtras: buildDevinExtras,

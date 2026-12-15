@@ -86,13 +86,12 @@ export class DevinUnaryError extends Error {
   }
 }
 
-export async function devinUnaryCall(opts: { base: string; path: string; token: string; identity: 'cli' | 'catalogue'; fetchImpl?: typeof fetch; signal?: AbortSignal }): Promise<Buffer> {
-  const response = await fetchWithProviderDeadline(opts.fetchImpl ?? getApiFetch(), 'devin', UNARY_TIMEOUT_MS, `${opts.base}${opts.path}`, {
+export async function devinUnaryCall(opts: { base: string; path: string; token: string; identity: 'cli' | 'catalogue' }): Promise<Buffer> {
+  const response = await fetchWithProviderDeadline(getApiFetch(), 'devin', UNARY_TIMEOUT_MS, `${opts.base}${opts.path}`, {
     method: 'POST',
     headers: { ...devinHeaders(opts.token, 'application/proto'), accept: '*/*' },
     body: devinUnaryRequest(opts.token, opts.identity),
-    ...(opts.signal ? { signal: opts.signal } : {}),
-    ...(opts.fetchImpl ? {} : getProxyFetchOptions()),
+    ...getProxyFetchOptions(),
   } as RequestInit)
   if (!response.ok) throw new DevinUnaryError(response.status, connectUnaryError(await response.text()))
   const body = Buffer.from(await response.arrayBuffer())

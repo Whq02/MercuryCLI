@@ -2,7 +2,7 @@ import { errorMessageWithCause } from '../../../platform/errors/errors.js'
 import { writeStoredDevinApiKey } from '../../sign-in/account-ledger/providerSecrets.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { passedOverAs } from '../../../platform/errors/passedOver.js'
-import { DEVIN_ENV_KEY, devinServerBase, type DevinAccountRef } from './devinAccounts.js'
+import { DEVIN_ENV_KEY, DEVIN_SERVER_BASE, type DevinAccountRef } from './devinAccounts.js'
 import { fetchDevinModels, refreshDevinCatalogue } from './devinCatalogue.js'
 import { DevinUnaryError } from './devinClient.js'
 
@@ -12,14 +12,14 @@ interface DevinKeyLoginOutcome {
   receipt: string
 }
 
-export async function storeDevinApiKeyLogin(key: string, io?: { fetchImpl?: typeof fetch; env?: NodeJS.ProcessEnv }): Promise<DevinKeyLoginOutcome> {
+export async function storeDevinApiKeyLogin(key: string): Promise<DevinKeyLoginOutcome> {
   key = key.trim()
   if (!key) return { ok: false, stored: false, receipt: 'Paste a non-empty Devin API key.' }
-  const env = io?.env ?? hostEnv()
+  const env = hostEnv()
   const safe = (message: string): string => message.split(key).join('[redacted]')
   let note: string
   try {
-    const models = await fetchDevinModels({ base: devinServerBase(env), token: key, ...(io?.fetchImpl ? { fetchImpl: io.fetchImpl } : {}) })
+    const models = await fetchDevinModels({ base: DEVIN_SERVER_BASE, token: key })
     note = `${models.length} ${models.length === 1 ? 'model' : 'models'} listed`
   } catch (error) {
     if (error instanceof DevinUnaryError && error.refusesCredential) {
@@ -36,12 +36,8 @@ export async function storeDevinApiKeyLogin(key: string, io?: { fetchImpl?: type
   return { ok: true, stored: true, receipt: `Devin API key stored (auth-scoped, mode 600) · ${note}. Turns draw the Devin plan behind the key.${shadow}` }
 }
 
-export async function finishDevinConnect(
-  ref: DevinAccountRef,
-  io?: { refreshCatalogue?: () => Promise<{ models: readonly unknown[]; lastError?: string; credentialRefused?: true } | null> },
-): Promise<{ ok: boolean; receipt: string }> {
-  const refresh = io?.refreshCatalogue ?? (() => refreshDevinCatalogue({ force: true }).catch(passedOverAs(null)))
-  const snapshot = await refresh()
+export async function finishDevinConnect(ref: DevinAccountRef): Promise<{ ok: boolean; receipt: string }> {
+  const snapshot = await refreshDevinCatalogue({ force: true }).catch(passedOverAs(null))
   if (snapshot?.credentialRefused) return { ok: false, receipt: `Devin signed you in, then its model list answered: ${snapshot.lastError}. No Devin model runs on this sign-in; /logins devin signs in again, /accounts removes it.` }
   const catalogueNote = snapshot?.lastError
     ? ` · model list: unavailable (${snapshot.lastError})`
