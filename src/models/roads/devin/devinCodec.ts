@@ -37,7 +37,7 @@ function devinMetadata(token: string, identity: 'cli' | 'catalogue'): Buffer {
     protoString(2, version),
     protoString(3, devinWireCredential(token)),
     protoString(4, 'en'),
-    protoString(5, hostOsFamily(process.platform)),
+    protoString(5, hostOsFamily()),
     protoString(7, version),
     protoString(12, DEVIN_CLIENT),
     cli ? protoString(28, DEVIN_CLIENT) : protoPackedVarints(30, DEVIN_CATALOGUE_DISPLAYS),
