@@ -3,7 +3,6 @@ import { extname, join } from 'node:path'
 import { formatTimeLimit } from '../../platform/text/format.js'
 
 import type { LSPServerInstance, LspStartFailure } from './LSPServerInstance.js'
-import { lspLedgerNow } from './failureLedger.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
 const LANGUAGE_LABELS: Record<string, string> = {
@@ -141,18 +140,3 @@ export function unclaimedCause(extension: string, cwd: string): { cause: string;
 }
 
 export const LSP_ONE_LINE_MAX = 160
-
-export function retryTimeWords(retryAt: number, now = lspLedgerNow()): string {
-  const date = new Date(retryAt)
-  const time = [date.getHours(), date.getMinutes(), date.getSeconds()].map(value => String(value).padStart(2, '0')).join(':')
-  return `${time} (in ${Math.max(0, Math.ceil((retryAt - now) / 1000))} s)`
-}
-
-export function lspStartFailureWords(error: LspStartFailure, title: string, remedy: string, attempted: string): string {
-  if (missingRustAnalyzerComponent(error.lspCause)) return attempted
-  const when = retryTimeWords(error.retryAt ?? lspLedgerNow())
-  if (error.refused) {
-    return `Not tried: ${title} did not start ${error.attempts} time${error.attempts === 1 ? '' : 's'} in a row — ${error.lspCause}. It will be started again on the first call after ${when}, or at once after the operator runs /extensions reload.${remedy ? ` What helps: ${remedy}.` : ''}`
-  }
-  return `${attempted} It will be started again on the first call after ${when}.`
-}

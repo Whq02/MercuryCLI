@@ -65,7 +65,7 @@ async function forEachClaimantOf(
       `LSP ${operation} failed for ${path}: ${err instanceof Error ? err.message : String(err)}`,
     )
     if (isLspStartFailure(err)) {
-      Object.assign(wrapped, { server: err.server, attempts: err.attempts, lspCause: err.lspCause, retryAt: err.retryAt, ...(err.refused === true ? { refused: true } : {}) })
+      Object.assign(wrapped, { server: err.server, attempts: err.attempts, lspCause: err.lspCause })
       wrapped.name = err.name
     }
     logError(wrapped)

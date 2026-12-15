@@ -1,6 +1,6 @@
 import { resolve } from 'node:path'
 import type { ServerCapabilities } from 'vscode-languageserver-protocol'
-import { lspStartFailureWords, remedyForLanguageServer, serverTitle, startFailureCause, unclaimedCause } from '../../../integrations/lsp/failureWords.js'
+import { remedyForLanguageServer, serverTitle, startFailureCause, unclaimedCause } from '../../../integrations/lsp/failureWords.js'
 import { isLspStartFailure, type LSPServerInstance, type LspStartFailure } from '../../../integrations/lsp/LSPServerInstance.js'
 import type { LSPServerManager } from '../../../integrations/lsp/LSPServerManager.js'
 import { type LspRangeLike } from '../../../integrations/lsp/workspaceEditApply.js'
@@ -52,11 +52,9 @@ export type PullDiagnosticsOutcome =
 function claimantFailureWords(failure: ClaimantFailure, path: string, cwd: string): { what: string; remedy: string } {
   const title = serverTitle(failure.server, path)
   const remedy = remedyForLanguageServer(failure.server, path, failure.cause, cwd)
-  const what = failure.startFailure
-    ? lspStartFailureWords(failure.startFailure, title, '', `${title} did not start: ${failure.cause}.`).replace(/\.$/, '')
-    : failure.stage === 'start'
-      ? `${title} did not start: ${failure.cause}`
-      : `${title} did not answer textDocument/diagnostic: ${failure.cause}`
+  const what = failure.stage === 'start' || failure.startFailure
+    ? `${title} did not start: ${failure.cause}`
+    : `${title} did not answer textDocument/diagnostic: ${failure.cause}`
   return { what, remedy }
 }
 

@@ -1,7 +1,6 @@
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { isBareMode } from '../../platform/environment/envUtils.js'
 import { logError } from '../../platform/logs/errorLog.js'
-import { resetLspFailureLedger } from './failureLedger.js'
 import { createLSPServerManager, type LSPServerManager, type LSPShutdownResult } from './LSPServerManager.js'
 import { registerLSPNotificationHandlers } from './publishedDiagnostics.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
@@ -81,7 +80,6 @@ export function reinitializeLspServerManager(): Promise<LSPShutdownResult | unde
   instance = undefined
   initState = 'pending'
   initError = undefined
-  resetLspFailureLedger()
   restartPromise = (async () => {
     await initializing
     const stopped = await old?.shutdown()
@@ -121,7 +119,6 @@ export async function shutdownLspServerManager(): Promise<void> {
     logError(err)
     logForDebugging(`LSP manager shutdown failed: ${String(err)}`)
   }
-  resetLspFailureLedger()
 }
 
 export async function releaseLspDocumentsForContext(reason: string): Promise<number> {

@@ -7,13 +7,12 @@ import type { Tool, ToolCall, ToolChecks, ToolEffect, ToolUseContext } from '../
 import { getInitializationStatus, getLspServerManager, waitForInitialization } from '../../integrations/lsp/serverManagerLifecycle.js'
 import { claimDiagnosticsLook } from '../../integrations/lsp/LSPDiagnosticRegistry.js'
 import { ownerFromToolUseContext } from '../../engine/run-owner/resolveOwner.js'
-import { clearLspCall, LSP_TRIES_BEFORE_REFUSAL, lspCallKey, lspCallRefusal, lspCallSituation, lspLedgerNow, lspRefusalWindowMs, recordLspServerFault } from '../../integrations/lsp/failureLedger.js'
-import { lspStartFailureWords, remedyForLanguageServer, retryTimeWords, serverTitle, unclaimedCause } from '../../integrations/lsp/failureWords.js'
+import { remedyForLanguageServer, serverTitle, unclaimedCause } from '../../integrations/lsp/failureWords.js'
 import { LSP_FIRST_CALL_START_WAIT_MS, startedWithin, workspaceSymbolServer } from '../../integrations/lsp/firstCallServer.js'
 import { isLspStartFailure, type LSPServerInstance } from '../../integrations/lsp/LSPServerInstance.js'
 import { mercuryLspEnabled } from '../../integrations/lsp/mercuryLsp.js'
 import { mercuryLspServersInvalidNote } from '../../integrations/lsp/builtinServers.js'
-import { runWithLspAbortSignal, lspRequestFaultCount } from '../../integrations/lsp/lspAbort.js'
+import { runWithLspAbortSignal } from '../../integrations/lsp/lspAbort.js'
 import { getCwd } from '../../platform/files/cwd.js'
 import { execFileNoThrow } from '../../platform/processes/execFileNoThrow.js'
 import { logError } from '../../platform/logs/errorLog.js'
@@ -36,7 +35,6 @@ import { lspWrites } from '../kit/meta/lsp.js'
 import { mercuryLspWriteOpsEnabled } from '../../integrations/lsp/mercuryLsp.js'
 import { readArgumentError } from './schemas.js'
 import { readArguments } from './schemas.js'
-import { relative } from 'node:path'
 
 const MAX_ANALYZABLE_FILE_BYTES = 10_000_000
 const WORKSPACE_SYMBOL_DEFAULT_LIMIT = 50
@@ -87,14 +85,7 @@ function documentSymbolCounts(result: unknown[]): { resultCount: number; fileCou
 
 async function runLspToolCall(name: LspToolName, input: LspInput, tool: Tool, context: ToolUseContext, messageId: UUID | undefined, requestWritePermission?: (path: string) => Promise<boolean>): Promise<Settled> {
   if (getInitializationStatus().status === 'pending') await waitForInitialization()
-  const situation = await lspCallSituation(callTargets(input), getLspServerManager())
-  const key = lspCallKey(name === 'LspRead' ? input.operation ?? '' : name, input)
-  const refused = lspCallRefusal(key, situation)
   const operation = lspEngineOperation(name, input)
-  if (refused) {
-    const result = refusalWords(name, input, refused)
-    return { data: { operation: name === 'LspRead' ? input.operation! : operation, result, filePath: input.filePath ?? '', outcome: 'failed' }, effect: makeEffect(operation, 'failed', result, Date.now(), { details: { refused: true } }) }
-  }
   const engineInput: Input = { ...input, operation }
   if (name === 'LspFormat' && operation === 'formatRange') {
     const text = await readFile(expandPath(input.filePath!), 'utf8')
@@ -103,18 +94,7 @@ async function runLspToolCall(name: LspToolName, input: LspInput, tool: Tool, co
   }
   const settled = await runLspOperation(engineInput, tool, context, messageId, requestWritePermission)
   if (name === 'LspRead') settled.data.operation = input.operation!
-  if (context.abortController.signal.aborted) return settled
-  if (settled.effect.outcome !== 'failed') {
-    clearLspCall(key)
-    return settled
-  }
-  if (!lspRequestFaultCount() || settled.effect.details?.applyRefusal) return settled
-  const summary = settled.effect.evidence || (settled.data.result.split('\n')[0] ?? '')
-  const count = recordLspServerFault(key, summary, situation)
-  const note = count >= LSP_TRIES_BEFORE_REFUSAL
-    ? ` This call has now failed ${count} times in a row with nothing it depends on changed; it will not be sent again until ${refusalSubject(input)}, or before ${retryTimeWords(lspLedgerNow() + lspRefusalWindowMs(count))}.`
-    : count > 1 ? ' This call has now failed the same way 2 times in a row with nothing it depends on changed.' : ''
-  return { data: { ...settled.data, result: settled.data.result + note }, effect: { ...settled.effect, details: { ...settled.effect.details, tries: count } } }
+  return settled
 }
 
 type WorkspaceSymbolResponse =
@@ -269,7 +249,7 @@ function formatStartFailure(
   const title = server ? serverTitle(server, targetPath) : `the language server ${err.server}`
   const remedy = server ? remedyForLanguageServer(server, targetPath, err.lspCause, cwd) : ''
   const attempted = `The ${operation} operation was not run: ${title} did not start — ${err.lspCause}.${remedy ? ` What helps: ${remedy}.` : ''}`
-  const result = lspStartFailureWords(err, title, remedy, attempted)
+  const result = attempted
   return {
     data: { operation, result, filePath, outcome: 'failed' },
     effect: makeEffect(operation, 'failed', result, startedAt),
@@ -696,18 +676,6 @@ function callTargets(input: LspInput): string[] {
   return [...new Set([input.filePath, ...(input.paths ?? []), input.targetPath, input.newPath].filter((path): path is string => !!path).map(path => expandPath(path)))]
 }
 
-function refusalSubject(input: LspInput): string {
-  const paths = callTargets(input).map(path => relative(getCwd(), path) || path)
-  if (!paths.length) return 'a language server restarts'
-  return `${paths.slice(0, 3).join(', ')}${paths.length > 3 ? ` and ${paths.length - 3} more` : ''} changes or a language server restarts`
-}
-
-function refusalWords(name: LspToolName, input: LspInput, refused: { count: number; summary: string; retryAt: number }): string {
-  const what = name === 'LspRead' ? input.operation : name
-  const meanwhile = name === 'LspRead' ? 'answer it with Read or Grep, or fix the cause above.' : 'make the change with Edit, or fix the cause above.'
-  return `Not tried: this ${what} call failed ${refused.count} times in a row with nothing it depends on changed (last: ${refused.summary}). It will be sent again once ${refusalSubject(input)}, or after ${retryTimeWords(refused.retryAt)}. Until then, ${meanwhile}`
-}
-
 async function validateInput(name: LspToolName, input: LspInput) {
   const refuse = (message: string, errorCode = 3) => ({ result: false as const, message, errorCode })
   for (const path of [input.filePath, ...(input.paths ?? []), input.targetPath, input.newPath]) {
@@ -741,10 +709,7 @@ async function validateInput(name: LspToolName, input: LspInput) {
       }
     }
   }
-  const key = lspCallKey(name === 'LspRead' ? input.operation ?? '' : name, input)
-  const situation = await lspCallSituation(callTargets(input), getLspServerManager())
-  const refused = lspCallRefusal(key, situation)
-  return refused ? refuse(refusalWords(name, input, refused)) : { result: true as const }
+  return { result: true as const }
 }
 
 function scopedLspInput(name: LspToolName, input: LspInput): LspInput {

@@ -2,7 +2,7 @@ import { CancellationTokenSource } from 'vscode-jsonrpc'
 
 import { sleep } from '../../../platform/async/sleep.js'
 import { formatTimeLimit } from '../../../platform/text/format.js'
-import { currentLspAbortSignal, noteLspRequestFault } from '../lspAbort.js'
+import { currentLspAbortSignal } from '../lspAbort.js'
 import type { ScopedLspServerConfig } from '../types.js'
 import type { LspServerRecord } from './record.js'
 import { startTimeout, stopTimeout } from '../../../platform/async/timers.js'
@@ -44,7 +44,6 @@ interface RequestNeeds {
 export function sendRequestOf(server: LspServerRecord, { name, config, isHealthy, touchActivity }: RequestNeeds) {
   async function sendRequest<T>(method: string, params: unknown): Promise<T> {
     if (!isHealthy() || server.client === null) {
-      noteLspRequestFault()
       throw new Error(
         `LSP server ${name} is not healthy (state: ${server.state}${server.lastError ? `, last error: ${server.lastError.message}` : ''})`,
       )
@@ -57,10 +56,7 @@ export function sendRequestOf(server: LspServerRecord, { name, config, isHealthy
     let lastFailure: unknown
     for (let attempt = 0; attempt <= TRANSIENT_RETRIES; attempt++) {
       const remaining = deadlineAt - Date.now()
-      if (remaining <= 0) {
-        noteLspRequestFault()
-        throw timedOutRequest(method, name, budgetMs)
-      }
+      if (remaining <= 0) throw timedOutRequest(method, name, budgetMs)
       const source = new CancellationTokenSource()
       let timer: ReturnType<typeof setTimeout> | undefined
       let onAbort: (() => void) | undefined
@@ -78,10 +74,7 @@ export function sendRequestOf(server: LspServerRecord, { name, config, isHealthy
         })
       } catch (err) {
         lastFailure = err
-        if (isLspRequestSettlement(err)) {
-          if (err instanceof Error && err.name !== 'AbortError') noteLspRequestFault()
-          throw err
-        }
+        if (isLspRequestSettlement(err)) throw err
         if (isContentModified(err) && attempt < TRANSIENT_RETRIES) {
           const backoff = Math.min(TRANSIENT_BASE_DELAY_MS * 2 ** attempt, Math.max(0, deadlineAt - Date.now()))
           await sleep(backoff)
@@ -94,7 +87,6 @@ export function sendRequestOf(server: LspServerRecord, { name, config, isHealthy
         source.dispose()
       }
     }
-    noteLspRequestFault()
     throw new Error(
       `LSP request ${method} to server ${name} failed: ${lastFailure instanceof Error ? lastFailure.message : String(lastFailure)}`,
     )

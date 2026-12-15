@@ -13,7 +13,6 @@ export interface LspServerRecord {
   inFlightStart: Promise<void> | null
   stops: number
   initFailures: number
-  lastInitFailureAt: number
   missingComponentCall: object | undefined
   idleTimer: NodeJS.Timeout | null
   lastActivityAt: number

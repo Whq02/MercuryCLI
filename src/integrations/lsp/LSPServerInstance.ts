@@ -7,7 +7,6 @@ import { languageServerEnv } from '../../platform/processes/subprocessEnv.js'
 import type { ExecutionState } from '../../engine/execution-plane/execution.js'
 import { projectExternalState } from '../../engine/execution-plane/externalProjection.js'
 import { processMainOwner } from '../../engine/run-owner/resolveOwner.js'
-import { lspLedgerNow } from './failureLedger.js'
 import { missingRustAnalyzerComponent, startFailureCause } from './failureWords.js'
 import type { LSPClient, LSPStopResult } from './LSPClient.js'
 import { currentLspAbortSignal, currentLspCall } from './lspAbort.js'
@@ -45,7 +44,7 @@ export type LSPServerInstance = {
 
 const DEFAULT_MAX_RESTARTS = 3
 
-export type LspStartFailure = Error & { server: string; attempts: number; lspCause: string; refused?: boolean; retryAt?: number }
+export type LspStartFailure = Error & { server: string; attempts: number; lspCause: string }
 
 function startFailure(server: string, attempts: number, cause: unknown): LspStartFailure {
   const lspCause = startFailureCause(server, cause)
@@ -65,8 +64,6 @@ function stoppedWhileStarting(server: string): Error {
   return new Error(`LSP server ${server} was stopped before it finished starting`)
 }
 
-const INIT_BACKOFF_BASE_MS = 15_000
-const INIT_BACKOFF_MAX_MS = 5 * 60_000
 
 
 function planeState(state: LspServerState): ExecutionState {
@@ -89,10 +86,6 @@ function projectState(name: string, state: LspServerState, error?: Error): void 
 }
 
 
-function initBackoffMs(failures: number): number {
-  return Math.min(INIT_BACKOFF_BASE_MS * 2 ** Math.max(0, failures - 1), INIT_BACKOFF_MAX_MS)
-}
-
 function waitWithCallerAbort(flight: Promise<void>): Promise<void> {
   const signal = currentLspAbortSignal()
   if (signal === undefined) return flight
@@ -110,14 +103,6 @@ function assertStartAllowed(name: string, config: ScopedLspServerConfig, server:
     const call = currentLspCall()
     if (call !== undefined && server.missingComponentCall === call) {
       throw lastFailure
-    }
-  } else if (server.initFailures > 0) {
-    const retryAt = server.lastInitFailureAt + initBackoffMs(server.initFailures)
-    if (lspLedgerNow() < retryAt) {
-      const refused = startFailure(name, server.initFailures, server.lastError)
-      refused.refused = true
-      refused.retryAt = retryAt
-      throw refused
     }
   }
 
@@ -152,7 +137,6 @@ export function createLSPServerInstance(name: string, config: ScopedLspServerCon
     inFlightStart: null,
     stops: 0,
     initFailures: 0,
-    lastInitFailureAt: 0,
     missingComponentCall: undefined,
     idleTimer: null,
     lastActivityAt: 0,
@@ -270,7 +254,6 @@ export function createLSPServerInstance(name: string, config: ScopedLspServerCon
           server.startTime = Date.now()
           server.lastActivityAt = server.startTime
           server.initFailures = 0
-          server.lastInitFailureAt = 0
           server.crashRecoveries = 0
           server.missingComponentCall = undefined
           server.generation++
@@ -287,13 +270,10 @@ export function createLSPServerInstance(name: string, config: ScopedLspServerCon
           }
           if (cutShort) throw stoppedWhileStarting(name)
           server.initFailures++
-          server.lastInitFailureAt = lspLedgerNow()
           const wrapped = startFailure(name, server.initFailures, err)
           if (missingRustAnalyzerComponent(wrapped.lspCause)) {
             server.missingComponentCall = currentLspCall()
             server.crashRecoveries = 0
-          } else {
-            wrapped.retryAt = server.lastInitFailureAt + initBackoffMs(server.initFailures)
           }
           server.lastError = wrapped
           setState('error')
@@ -344,7 +324,6 @@ export function createLSPServerInstance(name: string, config: ScopedLspServerCon
 
   async function restart(): Promise<LSPStopResult | undefined> {
     server.initFailures = 0
-    server.lastInitFailureAt = 0
     server.missingComponentCall = undefined
     let stopResult: LSPStopResult | undefined
     try {
