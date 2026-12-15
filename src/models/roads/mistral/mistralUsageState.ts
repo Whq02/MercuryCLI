@@ -13,9 +13,6 @@ export const MISTRAL_ADMIN_KEY_HINT = 'usage is read with an Admin API key (Ente
 export const MISTRAL_ADMIN_KEY_PAGE = 'Optional Admin API key from admin.mistral.ai (Enterprise plans) unlocks the organisation usage meter and spend limit.'
 
 export interface MistralUsageIo {
-  fetchImpl?: typeof fetch
-  env?: NodeJS.ProcessEnv
-  now?: () => number
   force?: boolean
   reason?: 'open' | 'operator' | 'sign-in'
 }
@@ -122,22 +119,22 @@ class UsageReadError extends Error {
   constructor(readonly failure: MistralUsageFailure) { super('Mistral usage read failed') }
 }
 
-async function readJson(url: string, key: string, endpoint: MistralUsageFailure['endpoint'], io: MistralUsageIo | undefined, now: number): Promise<unknown> {
-  const fetchImpl = io?.fetchImpl ?? getApiFetch()
+async function readJson(url: string, key: string, endpoint: MistralUsageFailure['endpoint'], now: number): Promise<unknown> {
+  const fetchImpl = getApiFetch()
   const response = await fetchWithProviderDeadline(fetchImpl, 'mistral', 10_000, url, {
     method: 'GET', redirect: 'error',
     headers: { accept: 'application/json', 'user-agent': getUserAgent(), ...mistralKeyHeaders(key) },
-    ...(io?.fetchImpl ? {} : getProxyFetchOptions()),
+    ...getProxyFetchOptions(),
   } as RequestInit)
   if (!response.ok) throw new UsageReadError({ kind: response.status === 401 || response.status === 403 ? 'refused' : 'unreachable', endpoint, atMs: now, status: response.status })
   try { return await response.json() } catch { throw new UsageReadError({ kind: 'invalid', endpoint, atMs: now }) }
 }
 
-export async function fetchMistralIdentity(apiKey: string, io?: MistralUsageIo): Promise<MistralIdentityProbe> {
+export async function fetchMistralIdentity(apiKey: string, io?: { env?: NodeJS.ProcessEnv }): Promise<MistralIdentityProbe> {
   const env = io?.env ?? hostEnv()
-  const now = io?.now?.() ?? Date.now()
+  const now = Date.now()
   try {
-    const identity = decodeMistralIdentity(await readJson(`${mistralApiBase(env)}/users/me`, apiKey, 'identity', io, now))
+    const identity = decodeMistralIdentity(await readJson(`${mistralApiBase(env)}/users/me`, apiKey, 'identity', now))
     if (!identity) throw new UsageReadError({ kind: 'invalid', endpoint: 'identity', atMs: now })
     return { state: 'confirmed', identity }
   } catch (error) {
@@ -145,16 +142,16 @@ export async function fetchMistralIdentity(apiKey: string, io?: MistralUsageIo):
   }
 }
 
-export async function fetchMistralLimits(adminKey: string, io?: MistralUsageIo): Promise<MistralLimitsProbe> {
-  const env = io?.env ?? hostEnv()
-  const now = io?.now?.() ?? Date.now()
+export async function fetchMistralLimits(adminKey: string): Promise<MistralLimitsProbe> {
+  const env = hostEnv()
+  const now = Date.now()
   try {
     const base = `${mistralApiBase(env)}/admin`
-    const limits = decodeMistralSpendLimit(await readJson(`${base}/spend-limit`, adminKey, 'admin', io, now), io?.now?.() ?? Date.now())
+    const limits = decodeMistralSpendLimit(await readJson(`${base}/spend-limit`, adminKey, 'admin', now), Date.now())
     if (!limits) throw new UsageReadError({ kind: 'invalid', endpoint: 'admin', atMs: now })
     let requestsPerSecond: number | undefined
     try {
-      requestsPerSecond = decodeMistralRateLimit(await readJson(`${base}/rate-limit`, adminKey, 'admin', io, now))
+      requestsPerSecond = decodeMistralRateLimit(await readJson(`${base}/rate-limit`, adminKey, 'admin', now))
     } catch {
       requestsPerSecond = undefined
     }
@@ -191,24 +188,24 @@ function syncIdentity(env: NodeJS.ProcessEnv): string {
   return next
 }
 
-export function mistralObservedUsage(env: NodeJS.ProcessEnv = hostEnv()): { identity: MistralIdentity | null; limits: MistralObservedLimits | null; failure: MistralUsageFailure | null } {
-  syncIdentity(env)
+export function mistralObservedUsage(): { identity: MistralIdentity | null; limits: MistralObservedLimits | null; failure: MistralUsageFailure | null } {
+  syncIdentity(hostEnv())
   return { identity: observedIdentity, limits: observedLimits, failure }
 }
 
-export function mistralObservedIdentityWords(env: NodeJS.ProcessEnv = hostEnv()): string | undefined {
-  syncIdentity(env)
+export function mistralObservedIdentityWords(): string | undefined {
+  syncIdentity(hostEnv())
   return observedIdentity?.email ?? observedIdentity?.name
 }
 
 export function refreshMistralUsage(io?: MistralUsageIo): Promise<MistralObservedLimits | null> {
-  const env = io?.env ?? hostEnv()
+  const env = hostEnv()
   const id = syncIdentity(env)
   const apiKey = resolveMistralApiKey(env)?.key
   if (!apiKey) return Promise.resolve(null)
   const adminKey = resolveMistralAdminApiKey(env)?.key
   if (inFlight?.identity === id) return inFlight.work
-  const now = io?.now?.() ?? Date.now()
+  const now = Date.now()
   if (!io?.force && io?.reason !== 'operator' && lastAttempt !== undefined && now - lastAttempt < USAGE_POLL_TTL_MS) return Promise.resolve(observedLimits)
   const epoch = generation
   lastAttempt = now
@@ -216,8 +213,8 @@ export function refreshMistralUsage(io?: MistralUsageIo): Promise<MistralObserve
     await nextMicrotask()
     try {
       const [who, limits] = await Promise.all([
-        fetchMistralIdentity(apiKey, io),
-        adminKey ? fetchMistralLimits(adminKey, io) : Promise.resolve<MistralLimitsProbe | null>(null),
+        fetchMistralIdentity(apiKey),
+        adminKey ? fetchMistralLimits(adminKey) : Promise.resolve<MistralLimitsProbe | null>(null),
       ])
       if (epoch !== generation || activeIdentity(env) !== id) return null
       if (who.state === 'confirmed') observedIdentity = who.identity

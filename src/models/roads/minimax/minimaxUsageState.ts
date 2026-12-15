@@ -45,19 +45,19 @@ interface MinimaxPlanObservation {
 let observation: MinimaxPlanObservation = { usage: null, plan: 'unknown', failure: null }
 let observedIdentity = 'none'
 
-function activeIdentity(env: NodeJS.ProcessEnv = hostEnv()): string {
-  return credentialFingerprint(resolveMinimaxApiKey(env)?.key)
+function activeIdentity(): string {
+  return credentialFingerprint(resolveMinimaxApiKey()?.key)
 }
 
-function dropIfStale(env: NodeJS.ProcessEnv = hostEnv()): void {
-  if (observedIdentity !== activeIdentity(env)) {
+function dropIfStale(): void {
+  if (observedIdentity !== activeIdentity()) {
     observation = { usage: null, plan: 'unknown', failure: null }
     observedIdentity = 'none'
   }
 }
 
-export function minimaxObservedPlanUsage(env: NodeJS.ProcessEnv = hostEnv()): MinimaxPlanObservation {
-  dropIfStale(env)
+export function minimaxObservedPlanUsage(): MinimaxPlanObservation {
+  dropIfStale()
   return observation
 }
 
@@ -121,13 +121,10 @@ function decodeMinimaxPlanUsage(body: unknown, nowMs: number): MinimaxPlanUsage 
 
 const PROBE_TIMEOUT_MS = 10_000
 
-export async function fetchMinimaxPlanUsage(
-  key: string,
-  io?: { fetchImpl?: typeof fetch; env?: NodeJS.ProcessEnv; now?: () => number },
-): Promise<MinimaxPlanProbe> {
-  const fetchImpl = io?.fetchImpl ?? getApiFetch()
-  const proxyOptions = io?.fetchImpl ? {} : getProxyFetchOptions()
-  const nowMs = io?.now?.() ?? Date.now()
+export async function fetchMinimaxPlanUsage(key: string, io?: { env?: NodeJS.ProcessEnv }): Promise<MinimaxPlanProbe> {
+  const fetchImpl = getApiFetch()
+  const proxyOptions = getProxyFetchOptions()
+  const nowMs = Date.now()
   let probe: MinimaxPlanProbe
   try {
     const response = await fetchWithProviderDeadline(fetchImpl, 'minimax', PROBE_TIMEOUT_MS, minimaxPlanRemainsUrl(io?.env ?? hostEnv()), {
@@ -193,17 +190,12 @@ export function minimaxPlanWindowLine(window: MinimaxPlanWindow): string {
 let inFlight: Promise<MinimaxPlanObservation> | null = null
 let lastAttemptAtMs = 0
 
-export function refreshMinimaxPlanUsage(io?: {
-  fetchImpl?: typeof fetch
-  env?: NodeJS.ProcessEnv
-  now?: () => number
-  force?: boolean
-}): Promise<MinimaxPlanObservation> {
-  const now = io?.now?.() ?? Date.now()
-  const env = io?.env ?? hostEnv()
-  dropIfStale(env)
+export function refreshMinimaxPlanUsage(opts?: { force?: boolean }): Promise<MinimaxPlanObservation> {
+  const now = Date.now()
+  const env = hostEnv()
+  dropIfStale()
   const fresh = observation.usage !== null ? now - observation.usage.observedAtMs < USAGE_POLL_TTL_MS : observation.plan === 'none' && now - lastAttemptAtMs < USAGE_POLL_TTL_MS
-  if (!io?.force && fresh) return Promise.resolve(observation)
+  if (!opts?.force && fresh) return Promise.resolve(observation)
   if (inFlight) return inFlight
   const work = (async (): Promise<MinimaxPlanObservation> => {
     await nextMicrotask()
@@ -211,7 +203,7 @@ export function refreshMinimaxPlanUsage(io?: {
       const key = resolveMinimaxApiKey(env)
       if (!key) return observation
       lastAttemptAtMs = now
-      await fetchMinimaxPlanUsage(key.key, io)
+      await fetchMinimaxPlanUsage(key.key)
       return observation
     } finally {
       inFlight = null

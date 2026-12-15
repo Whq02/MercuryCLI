@@ -14,14 +14,14 @@ interface MinimaxKeyLoginOutcome {
 
 const MINIMAX_KEY_RECEIPT_TAIL = 'Text models only; an M Plan API key draws its 5-hour and weekly windows, a pay-as-you-go key draws the Open Platform balance.'
 
-export async function storeMinimaxApiKeyLogin(key: string, io?: { fetchImpl?: typeof fetch; env?: NodeJS.ProcessEnv; now?: () => number }): Promise<MinimaxKeyLoginOutcome> {
+export async function storeMinimaxApiKeyLogin(key: string): Promise<MinimaxKeyLoginOutcome> {
   key = key.trim()
   if (!key) return { ok: false, stored: false, receipt: 'Paste a non-empty MiniMax API key.' }
-  const env = io?.env ?? hostEnv()
+  const env = hostEnv()
   const safe = (message: string): string => message.split(key).join('[redacted]')
   let note: string
   try {
-    const result = await fetchMinimaxLiveModels({ baseUrl: minimaxApiBase(env), key, ...(io?.fetchImpl ? { fetchImpl: io.fetchImpl } : {}) })
+    const result = await fetchMinimaxLiveModels({ baseUrl: minimaxApiBase(env), key })
     note = `${result.models.length} text ${result.models.length === 1 ? 'model' : 'models'} listed`
   } catch (error) {
     if (error instanceof MinimaxCatalogueHttpError && (error.status === 401 || error.status === 403)) {
@@ -29,7 +29,7 @@ export async function storeMinimaxApiKeyLogin(key: string, io?: { fetchImpl?: ty
     }
     note = `UNVERIFIED — the model list could not confirm the key (${safe(errorMessageWithCause(error))})`
   }
-  const probe = await fetchMinimaxPlanUsage(key, { env, ...(io?.fetchImpl ? { fetchImpl: io.fetchImpl } : {}), ...(io?.now ? { now: io.now } : {}) })
+  const probe = await fetchMinimaxPlanUsage(key, { env })
   switch (probe.state) {
     case 'confirmed':
       note += ` · M Plan · ${probe.usage.windows.map(minimaxPlanWindowLine).join(' · ')}`

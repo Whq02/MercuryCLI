@@ -3,7 +3,7 @@ import { recordSignIn } from '../../sign-in/account-ledger/signInLedger.js'
 import { writeStoredMistralAdminApiKey, writeStoredMistralApiKey } from '../../sign-in/account-ledger/providerSecrets.js'
 import { mistralApiBase, mistralEnvKey } from './mistralAccounts.js'
 import { fetchMistralLiveModels, MistralCatalogueHttpError } from './mistralCatalogue.js'
-import { fetchMistralIdentity, fetchMistralLimits, mistralUsageFailureWords, type MistralUsageIo } from './mistralUsageState.js'
+import { fetchMistralIdentity, fetchMistralLimits, mistralUsageFailureWords } from './mistralUsageState.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
 export interface MistralKeyLoginOutcome {
@@ -12,17 +12,16 @@ export interface MistralKeyLoginOutcome {
   receipt: string
 }
 
-export async function storeMistralApiKeyLogin(key: string, io?: { fetchImpl?: typeof fetch; env?: NodeJS.ProcessEnv }): Promise<MistralKeyLoginOutcome> {
+export async function storeMistralApiKeyLogin(key: string): Promise<MistralKeyLoginOutcome> {
   key = key.trim()
   if (!key) return { ok: false, stored: false, receipt: 'Paste a non-empty Mistral API key.' }
-  const env = io?.env ?? hostEnv()
+  const env = hostEnv()
   const safe = (message: string): string => message.split(key).join('[redacted]')
-  const usageIo: MistralUsageIo = { env, ...(io?.fetchImpl ? { fetchImpl: io.fetchImpl } : {}) }
   let note: string
   try {
-    const result = await fetchMistralLiveModels({ baseUrl: mistralApiBase(env), key, ...(io?.fetchImpl ? { fetchImpl: io.fetchImpl } : {}) })
+    const result = await fetchMistralLiveModels({ baseUrl: mistralApiBase(env), key })
     note = `${result.models.length} chat ${result.models.length === 1 ? 'model' : 'models'} listed`
-    const who = await fetchMistralIdentity(key, usageIo)
+    const who = await fetchMistralIdentity(key, { env })
     if (who.state === 'confirmed') {
       const account = who.identity.email ?? who.identity.name
       const scope = [who.identity.organization, who.identity.workspace].filter(Boolean).join(' / ')
@@ -45,12 +44,12 @@ export async function storeMistralApiKeyLogin(key: string, io?: { fetchImpl?: ty
   return { ok: true, stored: true, receipt: `Mistral API key stored (auth-scoped, mode 600) · ${note}. Requests draw on the plan's included monthly usage, then pay-as-you-go when it is switched on.${shadow}` }
 }
 
-export async function storeMistralAdminKeyLogin(key: string, io?: { fetchImpl?: typeof fetch; env?: NodeJS.ProcessEnv }): Promise<MistralKeyLoginOutcome> {
+export async function storeMistralAdminKeyLogin(key: string): Promise<MistralKeyLoginOutcome> {
   key = key.trim()
   if (!key) return { ok: false, stored: false, receipt: 'Paste a non-empty Mistral Admin API key.' }
-  const env = io?.env ?? hostEnv()
+  const env = hostEnv()
   const safe = (message: string): string => message.split(key).join('[redacted]')
-  const probe = await fetchMistralLimits(key, { env, ...(io?.fetchImpl ? { fetchImpl: io.fetchImpl } : {}) })
+  const probe = await fetchMistralLimits(key)
   if (probe.state === 'failed' && probe.failure.kind === 'refused') {
     return { ok: false, stored: false, receipt: `${mistralUsageFailureWords(probe.failure)} — nothing stored.` }
   }
