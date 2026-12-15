@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 import json, os, re, subprocess, sys, struct, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
-from capture_refusal import capture_refusals, emit_refusals
+from capture_refusal import capture_refusals, capture_replies_visible, emit_refusals
 
 if sys.platform == "win32":
     import ctypes
@@ -422,7 +422,7 @@ while True:
             sent += 1
     if (ready_texts or stable_need) and sent >= len(sends) and resized >= len(resizes):
         text = grid_text()
-        if ready_texts and ready_at is None and all(s in text for s in ready_texts):
+        if ready_texts and ready_at is None and capture_replies_visible(cfg, text, ready_texts):
             ready_at = tick
         if stable_need and tick > last_stable_eval_tick:
             last_stable_eval_tick = tick

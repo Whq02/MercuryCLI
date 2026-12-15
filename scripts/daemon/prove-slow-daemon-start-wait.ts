@@ -127,9 +127,11 @@ async function runCapture(opts: {
   total: number
   sends: Array<Record<string, unknown>>
   readyText: string | string[]
+  readyPeer?: string
   budgetMs: number
 }): Promise<{ code: number | null; text: string; capture: CaptureOutput; frame: (label?: string) => string }> {
-  const output = join(opts.dir, `${opts.name}-capture.json`)
+  const captureOf = (name: string) => join(opts.dir, `${name}-capture.json`)
+  const output = captureOf(opts.name)
   const config = join(opts.dir, `${opts.name}-config.json`)
   writeFileSync(
     config,
@@ -142,6 +144,7 @@ async function runCapture(opts: {
       total: opts.total,
       sends: opts.sends,
       readyText: opts.readyText,
+      readyPeer: opts.readyPeer === undefined ? undefined : captureOf(opts.readyPeer),
     }),
   )
   const ran = await new Promise<{ code: number | null; text: string }>(done => {
@@ -282,8 +285,8 @@ try {
         { afterPrevTicks: 3, data: '\r', mark: 'sent' },
       ]
       const [c1, c2] = await Promise.all([
-        runCapture({ name: 'c1', dir: legDir, cwd: work, env, total: 250, budgetMs: 75_000, sends: clientSends, readyText: 'PAIR_SESSION_OK' }),
-        runCapture({ name: 'c2', dir: legDir, cwd: work, env, total: 250, budgetMs: 75_000, sends: clientSends, readyText: 'PAIR_SESSION_OK' }),
+        runCapture({ name: 'c1', readyPeer: 'c2', dir: legDir, cwd: work, env, total: 250, budgetMs: 75_000, sends: clientSends, readyText: 'PAIR_SESSION_OK' }),
+        runCapture({ name: 'c2', readyPeer: 'c1', dir: legDir, cwd: work, env, total: 250, budgetMs: 75_000, sends: clientSends, readyText: 'PAIR_SESSION_OK' }),
       ])
       const spawns = readSpawnEvents(spawnLog)
       const entered = spawns.filter(e => e.event === 'entered')

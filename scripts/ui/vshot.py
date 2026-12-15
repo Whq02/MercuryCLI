@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 import json, os, re, sys, select, pty, fcntl, termios, struct, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
-from capture_refusal import capture_refusals, emit_refusals
+from capture_refusal import capture_refusals, capture_replies_visible, emit_refusals
 
 EMULATOR_MISSING_EXIT = 78
 
@@ -383,7 +383,6 @@ def _on_signal(signum, frame):
 for _s in (_signal.SIGTERM, _signal.SIGINT, _signal.SIGHUP):
     _signal.signal(_s, _on_signal)
 ready_texts = cfg.get("readyText")
-ready_file = cfg.get("readyFile")
 if isinstance(ready_texts, str):
     ready_texts = [ready_texts]
 ready_settle = _scaled(int(cfg.get("readySettleTicks", 2)))
@@ -650,7 +649,7 @@ else:
                 sent += 1
         if (ready_texts or stable_need) and sent >= len(sends) and resized >= len(resizes):
             text = grid_text()
-            if ready_texts and ready_at is None and all(s in text for s in ready_texts) and (not ready_file or os.path.isfile(ready_file)):
+            if ready_texts and ready_at is None and capture_replies_visible(cfg, text, ready_texts):
                 ready_at = tick
             if stable_need and tick > last_stable_eval_tick:
                 last_stable_eval_tick = tick

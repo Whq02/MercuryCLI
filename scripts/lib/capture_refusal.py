@@ -1,4 +1,21 @@
+import os
 import sys
+
+
+def capture_replies_visible(cfg, text, ready_texts):
+    if not all(item in text for item in ready_texts):
+        return False
+    ready_file = cfg.get("readyFile")
+    if ready_file and not os.path.isfile(ready_file):
+        return False
+    peer = cfg.get("readyPeer")
+    if not peer:
+        return True
+    marker = cfg["out"] + ".ready"
+    if not os.path.isfile(marker):
+        with open(marker, "x", encoding="ascii"):
+            pass
+    return os.path.isfile(peer + ".ready")
 
 
 def capture_refusals(driver, ready_texts, ready_at, total, ended_at_tick,

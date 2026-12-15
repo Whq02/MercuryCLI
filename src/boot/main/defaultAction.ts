@@ -18,7 +18,7 @@ import { failCli, typedString, writeErr, type RootOptions } from './cli.js'
 import { readBriefFile, refuseCodeModeOutsideItsModes, readRunFormats, refuseMissingTmux, refuseModeAndBriefClashes, refuseResumeClashes, refuseSchemaFlag, refuseSessionIdClash, refuseTerminalMismatch } from './bootFlags.js'
 import { agentsWithCliDefs, mainThreadAgentOf, resolvePermissions, thinkingConfigOf } from './sessionChoices.js'
 import { noStdinChunks, readStdinChunks, readStdinWithPeek, refuseEmptyRunPrompt, refuseSwallowedPrompt } from './runPrompt.js'
-import { loadRunLaunch } from '../../daemon/runner/runLaunchDoor.js'
+import { launchRun } from '../../daemon/runner/runLaunchDoor.js'
 import { resolveMcpConfigs } from './mcpConfigs.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { liftAgySuspensionAtStart } from '../../integrations/antigravity/agyFailures.js'
@@ -166,8 +166,7 @@ export async function defaultAction(inputPromptArg: string | undefined, opts: Ro
 
   refuseEmptyRunPrompt(opts, prompt, runMode, inputFormat)
 
-  const configs = resolveMcpConfigs(opts, isNonInteractiveSession ? 'runner' : 'window')
-  const mcp = configs.target === 'runner' ? { ...configs, launchRun: await loadRunLaunch() } : configs
+  const mcp = resolveMcpConfigs(opts, isNonInteractiveSession ? 'runner' : 'window')
 
   if (flagEnv('MERCURY_ENTRYPOINT') !== 'local-agent') {
     initBundledSkills()
@@ -238,7 +237,7 @@ export async function defaultAction(inputPromptArg: string | undefined, opts: Ro
     })
     return
   }
-  await mcp.launchRun({
+  await launchRun({
     opts,
     commands,
     prompt,

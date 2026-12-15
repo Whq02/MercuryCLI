@@ -27,8 +27,9 @@ let client: Awaited<ReturnType<typeof gitClient>> | undefined
 try {
   for (const name of names) world.put(name, 'base\n')
   putLatin('base')
-  chmodSync(join(world.root, 'mode.sh'), 0o755)
+  world.git(['config', 'core.filemode', 'false'])
   world.git(['add', '--', ...names])
+  world.git(['update-index', '--chmod=+x', '--', 'mode.sh'])
   world.git(['commit', '--quiet', '-m', 'base'])
   world.git(['switch', '--quiet', '-c', 'other'])
   for (const name of names) world.put(name, 'theirs\n')
@@ -53,8 +54,9 @@ try {
     'same.txt': `<<<<<<< HEAD\nTitle\n=======\nours\n=======\ntheirs\n>>>>>>> branch\ngap\n${block('a', 'b')}`,
   }
   for (const [name, text] of Object.entries(initial)) world.put(name, text)
-  world.git(['config', 'core.filemode', 'false'])
+
   chmodSync(join(world.root, 'mode.sh'), 0o644)
+  check('the unmerged executable has mode 100755 at all three index stages', world.git(['ls-files', '--unmerged', '--', 'mode.sh']).trim().split('\n').filter(row => row.startsWith('100755 ')).length === 3)
   const initialIndex = readFileSync(join(world.root, '.git/index'))
   client = await gitClient(world)
   const git = (args: Record<string, unknown>) => client!.call('Git', args)
