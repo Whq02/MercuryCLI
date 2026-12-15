@@ -143,11 +143,11 @@ function dialogRoadFrom(run: SetupRoadRunner): LocalSetupRoad {
     })()
 }
 
-type LocalSetupRoadIo = { setAppState?: SessionModelSetter | undefined; repo?: string; seam?: GgufSetupIo }
+type LocalSetupRoadIo = { setAppState?: SessionModelSetter | undefined; repo?: string }
 
 function localSetupRoadOf(io: LocalSetupRoadIo): LocalSetupRoad {
   const setAppState = io.setAppState
-  return dialogRoadFrom((consent, signal) => runSetupRoad(consent, { ...io.seam, ...(setAppState === undefined ? {} : { setAppState }), ...(signal !== undefined ? { signal } : {}) }))
+  return dialogRoadFrom((consent, signal) => runSetupRoad(consent, { ...(setAppState === undefined ? {} : { setAppState }), ...(signal !== undefined ? { signal } : {}) }))
 }
 
 type Phase = { kind: 'list' } | { kind: 'checklist'; pick: GgufPick; title: string } | { kind: 'ollama' } | { kind: 'input'; act: 'folder' | 'address'; said: string }
@@ -161,7 +161,7 @@ function LocalSetupPopupBody({ geometry, road, io }: { geometry: SettingsPopupGe
   const frame = useSettingsPopupFrame()
   const screenSetter = useSetAppStateMaybe()
   const setAppState = io?.setAppState ?? screenSetter ?? undefined
-  const seam = React.useMemo<GgufSetupIo>(() => ({ ...io?.seam, ...(setAppState !== undefined ? { setAppState } : {}) }), [io?.seam, setAppState])
+  const setupIo = React.useMemo<GgufSetupIo>(() => (setAppState !== undefined ? { setAppState } : {}), [setAppState])
   const [phase, setPhase] = React.useState<Phase>(road !== undefined ? { kind: 'ollama' } : { kind: 'list' })
   const [listKey, setListKey] = React.useState(0)
   const ollamaRoad = React.useMemo(() => road ?? localSetupRoadOf({ ...io, ...(setAppState !== undefined ? { setAppState } : {}) }), [road, io, setAppState])
@@ -178,7 +178,7 @@ function LocalSetupPopupBody({ geometry, road, io }: { geometry: SettingsPopupGe
     else if (act.kind === 'none') frame.setLine(act.words)
   }
   if (phase.kind === 'checklist') {
-    const checklistRoad: ChecklistRoad = (ask, signal) => runGgufChecklist(phase.pick, ask, { ...seam, signal })
+    const checklistRoad: ChecklistRoad = (ask, signal) => runGgufChecklist(phase.pick, ask, { ...setupIo, signal })
     return <SetupChecklist key={phase.title} road={checklistRoad} title={phase.title} width={geometry.inner} rowBudget={geometry.rowBudget} onLine={frame.setLine} onHint={frame.setHint} onBack={back} onClose={frame.close} />
   }
   if (phase.kind === 'ollama') return <LocalSetupDialog road={ollamaRoad} width={geometry.inner} rowBudget={geometry.rowBudget} onLine={frame.setLine} onHint={frame.setHint} onOwnsEscape={frame.setOwnsEscape} onClose={frame.close} />
@@ -186,7 +186,7 @@ function LocalSetupPopupBody({ geometry, road, io }: { geometry: SettingsPopupGe
     const submit = async (text: string): Promise<string | undefined> => {
       try {
         if (phase.act === 'folder') rememberBankFolder(text)
-        else frame.setLine(await connectSetupAddress(text, seam))
+        else frame.setLine(await connectSetupAddress(text, setupIo))
         back()
         return undefined
       } catch (error) {
@@ -195,7 +195,7 @@ function LocalSetupPopupBody({ geometry, road, io }: { geometry: SettingsPopupGe
     }
     return <SetupInput said={phase.said} placeholder={phase.act === 'folder' ? SETUP_FOLDER_PLACEHOLDER : SETUP_ADDRESS_PLACEHOLDER} width={geometry.inner} onHint={frame.setHint} onSubmit={submit} onBack={back} />
   }
-  return <SetupList key={listKey} io={seam} width={geometry.inner} rowBudget={geometry.rowBudget} onLegend={frame.setHint} onLine={frame.setLine} onPick={pick} onClose={() => frame.close()} {...(io?.repo !== undefined ? { query: io.repo } : {})} />
+  return <SetupList key={listKey} io={setupIo} width={geometry.inner} rowBudget={geometry.rowBudget} onLegend={frame.setHint} onLine={frame.setLine} onPick={pick} onClose={() => frame.close()} {...(io?.repo !== undefined ? { query: io.repo } : {})} />
 }
 
 function localSetupPopupRequest(road?: LocalSetupRoad, io: LocalSetupRoadIo = {}): SettingsPopupRequest {
