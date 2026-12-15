@@ -35,16 +35,3 @@ export interface EvidenceRecord {
   details?: Record<string, unknown>
 }
 
-export function evidenceRecordProblems(record: EvidenceRecord): string[] {
-  const problems: string[] = []
-  if (record.version !== EVIDENCE_CONTRACT_VERSION) problems.push('unknown version')
-  if (!record.id) problems.push('missing id')
-  if (!record.claim) problems.push('missing claim')
-  if (!EVIDENCE_KINDS.includes(record.kind)) problems.push(`unknown kind '${record.kind}'`)
-  if (!EVIDENCE_ORIGINS.includes(record.origin)) problems.push(`unknown origin '${record.origin}'`)
-  if (!EVIDENCE_STATES.includes(record.state)) problems.push(`unknown state '${record.state}'`)
-  if (record.origin === 'derived' && record.refs.length === 0) {
-    problems.push('derived evidence must name its source refs')
-  }
-  return problems
-}

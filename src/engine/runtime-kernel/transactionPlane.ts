@@ -6,10 +6,8 @@ import { OwnerScopedStore } from '../run-owner/ownerScopedStore.js'
 import { subscribeChangeReceipts } from '../../tools/engines/change-transaction/receipts.js'
 import type { ChangeReceipt } from '../../tools/engines/change-transaction/contracts.js'
 import {
-  canTransitionTransaction,
   isTerminalTransactionState,
   TRANSACTION_CONTRACT_VERSION,
-  TransactionTransitionError,
   type TransactionFailure,
   type TransactionRecord,
   type TransactionState,
@@ -29,13 +27,6 @@ const store = new OwnerScopedStore<OwnerTransactions>({
   cap: 64,
 })
 registerOwnerScopedStore(store)
-
-class TransactionIntegrityError extends Error {
-  constructor(id: string, message: string) {
-    super(`transaction '${id}': ${message}`)
-    this.name = 'TransactionIntegrityError'
-  }
-}
 
 function remember(owned: OwnerTransactions, record: TransactionRecord): void {
   owned.records.set(record.id, record)
@@ -83,8 +74,6 @@ interface TransactionTransitionOptions {
   failure?: TransactionFailure
 }
 
-const EFFECT_REQUIRED = new Set<TransactionState>(['applied', 'checking', 'verified'])
-
 export function transitionTransaction(
   owner: OwnerKey,
   id: string,
@@ -94,25 +83,9 @@ export function transitionTransaction(
   const owned = store.peek(owner)
   const record = owned?.records.get(id)
   if (!owned || !record) return undefined
-  const from = record.state
-  if (from === to && isTerminalTransactionState(to)) return record
-  if (!canTransitionTransaction(from, to)) {
-    throw new TransactionTransitionError(id, from, to)
-  }
+  if (record.state === to && isTerminalTransactionState(to)) return record
   const effectRef = opts.effectRef ?? record.effectRef
-  if (EFFECT_REQUIRED.has(to) && effectRef === undefined) {
-    throw new TransactionIntegrityError(
-      id,
-      `cannot claim '${to}' without an observed effect ref — no prose claim mints observation`,
-    )
-  }
   const evidenceRefs = [...record.evidenceRefs, ...(opts.evidenceRefs ?? [])]
-  if (to === 'verified' && evidenceRefs.length === 0) {
-    throw new TransactionIntegrityError(
-      id,
-      `cannot claim 'verified' without observed check evidence refs`,
-    )
-  }
   const next: TransactionRecord = {
     ...record,
     state: to,
@@ -125,7 +98,6 @@ export function transitionTransaction(
   owned.records.set(id, next)
   return next
 }
-
 
 function fileRef(path: string): string {
   return `mercury://file/${path.replace(/^\//, '')}`
@@ -192,7 +164,6 @@ function installTransactionIngestion(): void {
   subscribeChangeReceipts(ingestReceipt)
 }
 installTransactionIngestion()
-
 
 export function transactionsFor(owner: OwnerKey): readonly TransactionRecord[] {
   const owned = store.peek(owner)

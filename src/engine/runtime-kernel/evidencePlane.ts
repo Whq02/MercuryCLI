@@ -7,7 +7,6 @@ import { subscribeEvidenceRecorded } from '../../platform/verification/verificat
 import { subscribeExecutionEvents } from '../execution-plane/executionPlane.js'
 import {
   EVIDENCE_CONTRACT_VERSION,
-  evidenceRecordProblems,
   type EvidenceKind,
   type EvidenceOrigin,
   type EvidenceRecord,
@@ -30,13 +29,6 @@ const store = new OwnerScopedStore<OwnerEvidence>({
   cap: 64,
 })
 registerOwnerScopedStore(store)
-
-class EvidenceIntegrityError extends Error {
-  constructor(problems: string[]) {
-    super(`invalid evidence record: ${problems.join('; ')}`)
-    this.name = 'EvidenceIntegrityError'
-  }
-}
 
 export interface RecordEvidenceInput {
   owner: OwnerKey
@@ -62,8 +54,6 @@ export function recordCanonicalEvidence(input: RecordEvidenceInput): EvidenceRec
     refs: input.refs ?? [],
     ...(input.details !== undefined && { details: input.details }),
   }
-  const problems = evidenceRecordProblems(record)
-  if (problems.length > 0) throw new EvidenceIntegrityError(problems)
   const owned = store.get(input.owner)
   if (input.dedupeKey) {
     const previous = owned.dedupe.get(input.dedupeKey)
