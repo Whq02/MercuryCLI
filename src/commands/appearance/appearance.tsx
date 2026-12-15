@@ -68,9 +68,6 @@ function AppearanceCenter({ onDone }: Props): React.ReactNode {
           <ThemePicker
             onThemeSelect={applyTheme}
             onCancel={close}
-            skipExitHandling={true}
-            hideEscToCancel={true}
-            hideTitle={true}
           />
         </Box>
         <Box flexDirection="column">

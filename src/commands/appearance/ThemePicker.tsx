@@ -33,12 +33,6 @@ import {
 
 type ThemePickerProps = {
   onThemeSelect: (theme: ThemeSetting) => void
-  showIntroText?: boolean
-  helpText?: string
-  showHelpTextBelow?: boolean
-  hideEscToCancel?: boolean
-  hideTitle?: boolean
-  skipExitHandling?: boolean
   onCancel?: () => void
 }
 
@@ -82,12 +76,6 @@ function toThemeSetting(value: string): ThemeSetting {
 
 export function ThemePicker({
   onThemeSelect,
-  showIntroText = false,
-  helpText,
-  showHelpTextBelow = false,
-  hideEscToCancel = false,
-  hideTitle = false,
-  skipExitHandling = false,
   onCancel,
 }: ThemePickerProps): React.ReactNode {
   useRegisterKeybindingContext('ThemePicker')
@@ -99,7 +87,7 @@ export function ThemePicker({
   const setAppState = useSetAppState()
   const { columns } = useTerminalSize()
   const app = useApp()
-  const exitState = useExitChord({ onExit: skipExitHandling ? noop : undefined })
+  const exitState = useExitChord({ onExit: noop })
 
   const cancelPreviewRef = useRef(cancelPreview)
   cancelPreviewRef.current = cancelPreview
@@ -170,10 +158,6 @@ export function ThemePicker({
     }
   }
 
-  const hasHelpText = helpText !== undefined && helpText !== ''
-  const showHelpAbove = hasHelpText && !showHelpTextBelow
-  const showHelpBelow = hasHelpText && showHelpTextBelow
-
   const handleFocus = (value: string): void => {
     setPreviewTheme(toThemeSetting(value))
   }
@@ -195,15 +179,7 @@ export function ThemePicker({
 
   const content = (
     <Box flexDirection="column">
-      {showIntroText ? (
-        <Text>Welcome — pick how the terminal should look.</Text>
-      ) : !hideTitle ? (
-        <Text bold color="permission">
-          Theme
-        </Text>
-      ) : null}
       <Text bold>The Mercury appearance:</Text>
-      {showHelpAbove && <Text dimColor>{helpText}</Text>}
       <Select
         options={THEME_OPTIONS}
         defaultValue={initial}
@@ -213,11 +189,6 @@ export function ThemePicker({
         onChange={handleSelect}
         onCancel={handleCancel}
       />
-      {showHelpBelow && !showIntroText && (
-        <Box paddingLeft={3}>
-          <Text dimColor>{helpText}</Text>
-        </Box>
-      )}
       <Box ref={previewRef} flexDirection="column">
         <Divider char="┄" color="subtle" width={previewWidth} />
         <StructuredDiff
@@ -234,10 +205,6 @@ export function ThemePicker({
     </Box>
   )
 
-  if (showIntroText) {
-    return content
-  }
-
   return (
     <Box flexDirection="column">
       {content}
@@ -248,7 +215,6 @@ export function ThemePicker({
           <Text dimColor>
             <Byline>
               <Text dimColor>↑↓ move · ↵ select</Text>
-              {!hideEscToCancel && <Text dimColor>esc to cancel</Text>}
             </Byline>
           </Text>
         )}
