@@ -1506,12 +1506,6 @@ export interface UninstallReport {
   preservedConfigHome: string
 }
 
-export interface UninstallDeps {
-  runningFrom?: string
-  removeAfterExit?: (paths: string[], onceEmpty: string[], held: string[]) => boolean
-  commands?: readonly string[]
-}
-
 const LAYOUT_FILES = new Set(['current.txt', 'previous.txt', 'last-install.json', 'last-update.json', NATIVE_COMMAND_RECORD])
 const LAYOUT_RESIDUE = /^(?:\.update\.lock|\.download-\d+|\.staging-.+-\d+|\.replaced-.+-\d+|(?:(?:current|previous)\.txt|native-command\.json)\.tmp\.\d+)$/
 
@@ -1613,7 +1607,7 @@ function win32LayoutFolders(roots: LayoutRoots): string[] {
   return basename(above) === WIN32_LAYOUT_FOLDER ? [roots.binDir, above] : [roots.binDir]
 }
 
-export function uninstallLayout(roots: LayoutRoots, deps: UninstallDeps = {}): UninstallReport {
+export function uninstallLayout(roots: LayoutRoots, commands: readonly string[] = []): UninstallReport {
   if (roots.isWindows) for (const path of shimSetPathsOf(roots)) sweepLeftovers(path)
   const ownSet: string[] = []
   const preservedForeign: string[] = []
@@ -1629,7 +1623,7 @@ export function uninstallLayout(roots: LayoutRoots, deps: UninstallDeps = {}): U
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
     }
   }
-  ownSet.push(...(deps.commands ?? []))
+  ownSet.push(...commands)
   const layout = existsSync(roots.versionsDir) ? layoutMembers(roots.versionsDir) : null
   const ownMembers = layout !== null && layout.marked ? layout.members : []
   const preservedConfigHome = getMercuryHome()
@@ -1648,10 +1642,9 @@ export function uninstallLayout(roots: LayoutRoots, deps: UninstallDeps = {}): U
   }
   const held = asides.map(row => row.aside)
   const pending = [...ownSet, ...ownMembers.map(member => join(roots.versionsDir, member))]
-  const removeAfterExit = deps.removeAfterExit ?? removeAfterExitOnWindows
   const onceEmpty = [roots.versionsDir, ...win32LayoutFolders(roots)]
-  const inUse = roots.isWindows && liesInside(roots.versionsDir, deps.runningFrom ?? runningPayloadDir(), true)
-  if (inUse && pending.length + held.length > 0 && removeAfterExit(pending, onceEmpty, held)) {
+  const inUse = roots.isWindows && liesInside(roots.versionsDir, runningPayloadDir(), true)
+  if (inUse && pending.length + held.length > 0 && removeAfterExitOnWindows(pending, onceEmpty, held)) {
     return { removedVersionsDir: false, removedVersionMembers: [], leftVersionMembers: [], preservedVersionsDir: layout !== null && dirMembers(roots.versionsDir).length > ownMembers.length, removedShim: false, removedSetMembers, leftSetMembers, afterExit: pending, setAside: asides.map(row => ({ ...row, watched: true })), preservedForeign, preservedConfigHome }
   }
   for (const path of ownSet) {
@@ -1687,7 +1680,7 @@ export function uninstallLayout(roots: LayoutRoots, deps: UninstallDeps = {}): U
       passedOver(error)
     }
   }
-  const watched = !inUse && held.length > 0 && removeAfterExit([], onceEmpty, held)
+  const watched = !inUse && held.length > 0 && removeAfterExitOnWindows([], onceEmpty, held)
   for (const folder of win32LayoutFolders(roots)) {
     try {
       rmdirSync(folder)

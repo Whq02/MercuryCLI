@@ -74,7 +74,7 @@ function recordOf(plain: string): SealedOpen {
   return { ok: true, data: parsed as Record<string, unknown> }
 }
 
-export function createKeyCustody(protector: SystemProtector, now: () => number = Date.now): KeyCustody {
+export function createKeyCustody(protector: SystemProtector): KeyCustody {
   const held = new Map<string, Buffer>()
   const refused = new Map<string, Refusal>()
   const unwrapping = new Map<string, Promise<KeyAnswer>>()
@@ -82,12 +82,12 @@ export function createKeyCustody(protector: SystemProtector, now: () => number =
   let noNewKey: Refusal | null = null
 
   function refusal(why: string, final: boolean, asynchronous: boolean): Refusal {
-    return { why, until: final ? null : now() + UNANSWERED_HOLD_MS, asynchronous }
+    return { why, until: final ? null : Date.now() + UNANSWERED_HOLD_MS, asynchronous }
   }
 
   function stands(no: Refusal, synchronous: boolean): boolean {
     if (no.until === null) return true
-    return now() < no.until && !(synchronous && no.asynchronous)
+    return Date.now() < no.until && !(synchronous && no.asynchronous)
   }
 
   function known(token: string, synchronous: boolean): KeyAnswer | null {

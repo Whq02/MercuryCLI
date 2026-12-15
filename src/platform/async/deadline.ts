@@ -215,11 +215,11 @@ export function declaredWaitEnd(sinceMs: number, declaredMs: number, capMs: numb
   return sinceMs + Math.max(0, Math.min(declaredMs, capMs))
 }
 
-export function holdDeadlineUntil(deadline: Pick<InactivityDeadline, 'touch'>, untilMs: number, stepMs: number, now: () => number = Date.now): { cancel(): void } {
+export function holdDeadlineUntil(deadline: Pick<InactivityDeadline, 'touch'>, untilMs: number, stepMs: number): { cancel(): void } {
   let timer: ReturnType<typeof setTimeout> | null = null
   const step = (): void => {
     deadline.touch()
-    const left = untilMs - now()
+    const left = untilMs - Date.now()
     if (left <= 0) {
       timer = null
       return

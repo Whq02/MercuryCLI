@@ -23,7 +23,7 @@ interface PinnedDownload {
 export async function downloadPinnedFile(
   row: PinnedFile,
   dir: string,
-  opts: { fetchImpl?: typeof fetch; deadlineMs?: number; onProgress?: (receivedBytes: number, totalBytes: number) => void; force?: boolean } = {},
+  opts: { deadlineMs?: number; onProgress?: (receivedBytes: number, totalBytes: number) => void; force?: boolean } = {},
 ): Promise<PinnedDownload> {
   const started = Date.now()
   const path = join(dir, row.file)
@@ -36,14 +36,13 @@ export async function downloadPinnedFile(
   mkdirSync(dir, { recursive: true })
   const part = `${path}.part`
   rmSync(part, { force: true })
-  const fetchImpl = opts.fetchImpl ?? fetch
   const controller = new AbortController()
   const deadline = startTimeout(() => controller.abort(), opts.deadlineMs ?? PINNED_DOWNLOAD_DEADLINE_MS)
   deadline.unref?.()
   try {
     let res: Response
     try {
-      res = await fetchImpl(row.url, { signal: controller.signal, redirect: 'follow' })
+      res = await fetch(row.url, { signal: controller.signal, redirect: 'follow' })
     } catch (error) {
       throw new Error(controller.signal.aborted ? `the download of ${row.file} passed its deadline` : `the download of ${row.file} could not start: ${error instanceof Error ? error.message : String(error)}`)
     }

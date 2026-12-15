@@ -88,7 +88,7 @@ export async function installVerb(options: InstallCliOptions = {}): Promise<neve
     const listed = listProfiles()
     const profiles = listed.ok ? listed.profiles : []
     const commands = profileCommands(roots, profiles)
-    const report = uninstallLayout(roots, { commands })
+    const report = uninstallLayout(roots, commands)
     const path: PathRemovalOutcome = report.preservedForeign.length > 0 ? { state: 'absent', dir: roots.binDir } : removeBinDirFromPath(roots, pathEntryIo())
     const left = report.leftVersionMembers.length > 0 || report.leftSetMembers.length > 0 || report.setAside.some(row => !row.watched)
     const note = listed.ok ? null : `the profile commands were left as found — ${listed.reason}`
