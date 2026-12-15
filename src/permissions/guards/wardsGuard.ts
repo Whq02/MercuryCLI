@@ -246,10 +246,6 @@ export function forgetWardFirings(sessionId: string): void {
 
 const wardsEngagedSessions = new Set<string>()
 
-export function resetWardsEngagedSessionsForTest(): void {
-  wardsEngagedSessions.clear()
-}
-
 export function registerWardsGuard(
   setAppState: SetAppState,
   sessionId: string,

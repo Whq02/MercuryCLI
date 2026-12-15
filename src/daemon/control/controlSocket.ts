@@ -298,10 +298,8 @@ export function clearControlKeyMemo(): void {
 }
 async function controlKeyForStamp(): Promise<string | null> {
   if (controlKeyMemo !== null) {
-    controlSocketCensus.keyMemoHits++
     return controlKeyMemo
   }
-  controlSocketCensus.keyReads++
   const key = await readControlKey()
   if (key !== null) controlKeyMemo = key
   return key
@@ -310,16 +308,12 @@ let lastUnreachableAt = 0
 export function daemonLastUnreachableAt(): number {
   return lastUnreachableAt
 }
-export const controlSocketCensus = { keyReads: 0, keyMemoHits: 0, eauthRetries: 0, waitsExtended: 0, waitsEndedDead: 0, waitsEndedIdle: 0 }
 
-let boxReadingForTesting: { load1: number; cores: number } | null = null
 
-export function setBoxReadingForTesting(reading: { load1: number; cores: number } | null): void {
-  boxReadingForTesting = reading
-}
-
-export function answerCeilingMs(timeoutMs: number, box: { load1: number; cores: number } = boxReadingForTesting ?? { load1: loadavg()[0] ?? 0, cores: availableCores() }): number {
-  const perCore = box.cores > 0 && Number.isFinite(box.load1) ? box.load1 / box.cores : 0
+function answerCeilingMs(timeoutMs: number): number {
+  const load1 = loadavg()[0] ?? 0
+  const cores = availableCores()
+  const perCore = cores > 0 && Number.isFinite(load1) ? load1 / cores : 0
   return Math.round(timeoutMs * Math.max(1, perCore))
 }
 
@@ -396,10 +390,6 @@ export function negotiatedDaemonProto(): { proto: number; version: string | null
   return negotiated === null ? null : { ...negotiated }
 }
 
-export function forgetDaemonProtoForTesting(): void {
-  negotiated = null
-}
-
 function protoToStamp(): number {
   if (negotiated === null) return MERCURY_DAEMON_PROTO
   return Math.max(MIN_PROTO, Math.min(MERCURY_DAEMON_PROTO, negotiated.proto))
@@ -444,7 +434,6 @@ export async function daemonControlRpc(
     clearControlKeyMemo()
     const fresh = await controlKeyForStamp()
     if (fresh !== null && fresh !== stale) {
-      controlSocketCensus.eauthRetries++
       outbound.auth = fresh
       reply = await rpcOnce(sessionOpWireFrame(outbound), timeoutMs, door)
       if (!reply.ok && reply.code === 'ENOCONN') lastUnreachableAt = Date.now()
@@ -556,17 +545,14 @@ function rpcOnce(outbound: DaemonRpcRequest & { proto?: number; auth?: string },
         void daemonServes(timeoutMs, opts.path).then(pong => {
           if (settled) return
           if (!pong.serves) {
-            controlSocketCensus.waitsEndedDead++
             expired()
             return
           }
           if (pong.working !== null) {
             if (pong.working === 0) {
-              controlSocketCensus.waitsEndedIdle++
               expired()
               return
             }
-            controlSocketCensus.waitsExtended++
             arm(timeoutMs)
             return
           }
@@ -575,7 +561,6 @@ function rpcOnce(outbound: DaemonRpcRequest & { proto?: number; auth?: string },
             expired()
             return
           }
-          controlSocketCensus.waitsExtended++
           arm(Math.min(timeoutMs, left))
         })
       }, ms)

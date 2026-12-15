@@ -377,13 +377,6 @@ export function subscribeDaemonHandshake(cb: () => void): () => void {
   }
 }
 
-export function resetDaemonHandshakeForTesting(): void {
-  last = null
-  subscribers.clear()
-  clientMemo = null
-  lastHealAsk = null
-  healAskInFlight = null
-}
 
 
 export async function handshakeDaemon(
@@ -528,12 +521,6 @@ export async function healDaemonVersion(
 let healAskInFlight: { pid: number | null; answer: Promise<{ state: HealState; live: number; detail?: string }> } | null = null
 const handoverAsked = new Map<number, number>()
 let handoverInFlight: number | null = null
-
-export function resetHandoverAsksForTesting(): void {
-  handoverAsked.clear()
-  handoverInFlight = null
-  healAskInFlight = null
-}
 
 export function handoverInFlightFor(pid: number | null): boolean {
   return pid !== null && handoverInFlight === pid
