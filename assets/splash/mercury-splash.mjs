@@ -765,6 +765,22 @@ function writeScreenReceipt(screen) {
   } catch { }
 }
 
+function stampBootAttempt() {
+  try {
+    const p = join(CONFIG_HOME, 'boot-attempts.json')
+    let attempts = []
+    try {
+      const o = JSON.parse(readFileSync(p, 'utf8'))
+      if (o && o.version === 1 && Array.isArray(o.attempts)) {
+        attempts = o.attempts.filter(t => typeof t === 'number')
+      }
+    } catch { }
+    attempts.push(Date.now())
+    if (attempts.length > 20) attempts = attempts.slice(-20)
+    writeFileSync(p, JSON.stringify({ version: 1, attempts }) + '\n')
+  } catch { }
+}
+
 let cardSel = 0
 let continueTargetTried
 let lockupCardShown = false
@@ -1185,6 +1201,7 @@ function restoreAndBrand() {
     )
     screenAtExit = 'held'
     writeScreenReceipt('held')
+    stampBootAttempt()
   } else {
     if (OSC11_GROUND) out.write('\x1b]111\x07')
     out.write('\x1b[?1007l')
@@ -1192,6 +1209,7 @@ function restoreAndBrand() {
     out.write('\x1b[?25h')
     screenAtExit = 'restored'
     writeScreenReceipt('restored')
+    if (!cancelled) stampBootAttempt()
   }
   if (!(CINEMATIC && !cancelled && Number.isInteger(TELL_FD) && TELL_FD >= 3)) {
     try { process.stdin.setRawMode(false) } catch { }
