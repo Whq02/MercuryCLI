@@ -4,7 +4,7 @@ export type LaneLimitWindow = { state: 'limited'; resetsAtMs: number; observedAt
 
 export type LaneWindowFact = { resetsAtMs: number; observedAtMs: number }
 
-export interface LaneWindowReads {
+interface LaneWindowReads {
   credentialed: () => boolean
   window: () => LaneLimitWindow
 }
@@ -46,11 +46,12 @@ export function isLaneWindowFamily(family: string | null | undefined): family is
   return typeof family === 'string' && Object.prototype.hasOwnProperty.call(LIVE_READS, family)
 }
 
-export function activeLaneWindow(family: LaneWindowFamily, reads: LaneWindowReads = LIVE_READS[family]()): LaneLimitWindow {
+export function activeLaneWindow(family: LaneWindowFamily): LaneLimitWindow {
+  const reads = LIVE_READS[family]()
   return reads.credentialed() ? reads.window() : { state: 'clear' }
 }
 
-export function laneWindowFact(family: LaneWindowFamily, reads: LaneWindowReads = LIVE_READS[family]()): LaneWindowFact | undefined {
-  const window = activeLaneWindow(family, reads)
+export function laneWindowFact(family: LaneWindowFamily): LaneWindowFact | undefined {
+  const window = activeLaneWindow(family)
   return window.state === 'limited' ? { resetsAtMs: window.resetsAtMs, observedAtMs: window.observedAtMs } : undefined
 }

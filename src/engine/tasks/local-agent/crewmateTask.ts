@@ -397,7 +397,7 @@ export function usageWindowPauseOf(messages: readonly Message[], model: string |
   const window = ((): { resetsAtMs?: number; windowName?: string } => {
     if (last.error !== 'rate_limit') return {}
     try {
-      return observedFamilyWindow(family, undefined, { model: model ?? null })
+      return observedFamilyWindow(family, { model: model ?? null })
     } catch (error) {
       passedOver(error)
       return {}

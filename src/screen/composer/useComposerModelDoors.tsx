@@ -266,7 +266,7 @@ export function useComposerModelDoors({
       noteCapReturn()
       return
     }
-    const window = observedFamilyWindow(homeFamily, undefined, {
+    const window = observedFamilyWindow(homeFamily, {
       model: onFailoverLane ? (noted?.homeModel ?? null) : effective,
     })
     noteCapWindowObserved(homeFamily, window.state)

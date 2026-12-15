@@ -240,19 +240,18 @@ interface FamilyWindowFact {
 }
 
 interface FamilyWindowReads {
-  now?: () => number
-  anthropic?: () => {
+  anthropic: () => {
     status: CapQuota
     observed: boolean
     resetsAtMs?: number
     windowName?: string
     usedPct?: number
   }
-  anthropicWindows?: () => UsageWindowView[]
-  anthropicPools?: () => UsageWindowView[]
-  openaiActiveSource?: () => 'chatgpt-subscription' | 'api-key' | undefined
-  openaiWall?: (source: 'chatgpt-subscription' | 'api-key') => { resetsAtMs: number; stated?: true } | null
-  openaiBands?: () => Array<{
+  anthropicWindows: () => UsageWindowView[]
+  anthropicPools: () => UsageWindowView[]
+  openaiActiveSource: () => 'chatgpt-subscription' | 'api-key' | undefined
+  openaiWall: (source: 'chatgpt-subscription' | 'api-key') => { resetsAtMs: number; stated?: true } | null
+  openaiBands: () => Array<{
     usedPct: number
     resetsAtMs?: number
     windowName: string
@@ -261,16 +260,15 @@ interface FamilyWindowReads {
     source?: UsageWindowView['source']
     freshForMs?: number
   }>
-  percentageWindows?: (family: 'moonshot' | 'openrouter') => UsageWindowView[]
-  openrouterWall?: () => { resetsAtMs: number } | null
-  geminiWall?: () => { resetsAtMs: number } | null
-  huggingfaceWall?: () => { resetsAtMs: number } | null
-  laneBilling?: (family: string) => { state: 'credit-exhausted' | 'clear' }
+  percentageWindows: (family: 'moonshot' | 'openrouter') => UsageWindowView[]
+  openrouterWall: () => { resetsAtMs: number } | null
+  geminiWall: () => { resetsAtMs: number } | null
+  huggingfaceWall: () => { resetsAtMs: number } | null
+  laneBilling: (family: string) => { state: 'credit-exhausted' | 'clear' }
 }
 
-function liveFamilyWindowReads(): Required<FamilyWindowReads> {
+function liveFamilyWindowReads(): FamilyWindowReads {
   return {
-    now: Date.now,
     anthropicWindows: () => {
       const { anthropicWindowViews } =
         require('./providerUsage.js') as typeof import('./providerUsage.js')
@@ -375,7 +373,7 @@ function providerStatedWindowResetMs(model: string | null | undefined, nowMs: nu
   const { providerFamilyOfSetting } = require('../catalogue/modelTransition.js') as typeof import('../catalogue/modelTransition.js')
   const family = providerFamilyOfSetting(model ?? null)
   if (family === 'anthropic') {
-    const fact = observedFamilyWindow(family, undefined, { model: model ?? null })
+    const fact = observedFamilyWindow(family, { model: model ?? null })
     return fact.state === 'rejected' ? fact.resetsAtMs : undefined
   }
   if (family === 'openai') {
@@ -391,10 +389,10 @@ function providerStatedWindowResetMs(model: string | null | undefined, nowMs: nu
   return undefined
 }
 
-export function providerStatedWindowSpent(model: string | null | undefined, untilMs: number, nowMs: number = Date.now()): boolean {
+export function providerStatedWindowSpent(model: string | null | undefined, untilMs: number): boolean {
   try {
-    const resetMs = providerStatedWindowResetMs(model, nowMs)
-    return resetMs !== undefined && resetMs > nowMs && untilMs + 5_000 >= resetMs
+    const resetMs = providerStatedWindowResetMs(model, Date.now())
+    return resetMs !== undefined && resetMs > Date.now() && untilMs + 5_000 >= resetMs
   } catch (error) {
     passedOver(error)
     return false
@@ -403,13 +401,12 @@ export function providerStatedWindowSpent(model: string | null | undefined, unti
 
 export function observedFamilyWindow(
   family: string,
-  reads?: FamilyWindowReads,
   opts?: { model?: string | null },
 ): FamilyWindowFact {
-  const r: Required<FamilyWindowReads> = { ...liveFamilyWindowReads(), ...stripUndefined(reads) }
+  const r = liveFamilyWindowReads()
   const unknown: FamilyWindowFact = { family, state: 'unknown', basis: 'none' }
   try {
-    const now = r.now()
+    const now = Date.now()
     if (family === 'anthropic') {
       const a = r.anthropic()
       const binding = bindingWindowOfSeat(opts?.model, r.anthropicWindows, r.anthropicPools, now)
@@ -509,7 +506,7 @@ export function observedFamilyWindow(
 
 function billingOrUnknown(
   family: string,
-  r: Required<FamilyWindowReads>,
+  r: FamilyWindowReads,
   unknown: FamilyWindowFact,
 ): FamilyWindowFact {
   const billing = r.laneBilling(family)
@@ -517,16 +514,6 @@ function billingOrUnknown(
     ? { family, state: 'rejected', basis: 'observed', windowName: 'credits' }
     : unknown
 }
-
-function stripUndefined<T extends object>(reads: T | undefined): Partial<T> {
-  const out: Partial<T> = {}
-  if (reads === undefined) return out
-  for (const [key, value] of Object.entries(reads)) {
-    if (value !== undefined) (out as Record<string, unknown>)[key] = value
-  }
-  return out
-}
-
 
 interface CapFailoverCandidate {
   route: string
@@ -717,7 +704,7 @@ export function liveCapFailoverCandidates(home: string | null): CapFailoverCandi
     resolveProviderUsability(),
     targetOf,
     family => ledger[family]?.at,
-    (route, model) => observedFamilyWindow(route, undefined, { model }),
+    (route, model) => observedFamilyWindow(route, { model }),
     rostered ? isModelAllowed : undefined,
   )
 }

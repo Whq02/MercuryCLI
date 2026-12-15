@@ -9,9 +9,8 @@ const observed = new Map<CallModelRoute, { observedAtMs: number; detail: string;
 export function recordLaneBillingRefusal(
   lane: CallModelRoute,
   refusal: { detail: string; remedy: string },
-  now: () => number = Date.now,
 ): void {
-  observed.set(lane, { observedAtMs: now(), detail: refusal.detail, remedy: refusal.remedy })
+  observed.set(lane, { observedAtMs: Date.now(), detail: refusal.detail, remedy: refusal.remedy })
 }
 
 export function recordLaneTurnSettled(lane: CallModelRoute): void {

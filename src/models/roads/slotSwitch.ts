@@ -19,23 +19,9 @@ export interface SlotSeatView {
   envPinned?: string
 }
 
-export interface SlotSwitchReads {
-  anthropicSubscriptionStored?: () => boolean
-  anthropicManagedKeyPresent?: () => boolean
-  anthropicSubscriberSeat?: () => boolean
-  anthropicEnvCredential?: () => string | undefined
-  anthropicSubscriptionLabel?: () => string
-  anthropicWall?: () => { walled: boolean; resetsAtMs?: number }
-  anthropicDepartedWall?: () => { kind: SlotKind; resetsAtMs: number } | null
-  openaiSubscription?: () => { label: string } | undefined
-  openaiKey?: () => { source: 'env' | 'stored' } | undefined
-  openaiActiveKind?: () => ('chatgpt-subscription' | 'api-key') | undefined
-  openaiWallOf?: (kind: 'chatgpt-subscription' | 'api-key') => OpenaiLimitWindow
-}
-
 let departedAnthropicWall: { kind: SlotKind; resetsAtMs: number } | null = null
 
-function liveReads(): Required<SlotSwitchReads> {
+function liveReads() {
   return {
     anthropicSubscriptionStored: () => {
       const { getClaudeAIOAuthTokens } = require('../sign-in/credentials/auth.js') as typeof import('../sign-in/credentials/auth.js')
@@ -106,7 +92,7 @@ function liveReads(): Required<SlotSwitchReads> {
       const { resolveOpenaiAccount } = require('./openai/openaiAccounts.js') as typeof import('./openai/openaiAccounts.js')
       return resolveOpenaiAccount()?.kind
     },
-    openaiWallOf: kind => {
+    openaiWallOf: (kind: 'chatgpt-subscription' | 'api-key') => {
       const { openaiLimitWindow } = require('./openai/openaiLimitState.js') as typeof import('./openai/openaiLimitState.js')
       return openaiLimitWindow(kind)
     },
@@ -116,8 +102,8 @@ function liveReads(): Required<SlotSwitchReads> {
 const asSlotKind = (kind: 'chatgpt-subscription' | 'api-key'): SlotKind =>
   kind === 'api-key' ? 'api-key' : 'subscription'
 
-export function slotSeatView(family: SwitchableFamily, reads?: SlotSwitchReads): SlotSeatView {
-  const r = { ...liveReads(), ...(reads ?? {}) }
+export function slotSeatView(family: SwitchableFamily): SlotSeatView {
+  const r = liveReads()
   if (family === 'openai') {
     const subscription = r.openaiSubscription()
     const key = r.openaiKey()
@@ -210,22 +196,13 @@ export function slotSeatView(family: SwitchableFamily, reads?: SlotSwitchReads):
   return view
 }
 
-export interface SlotSwitchWrites {
-  writeOpenaiPreference?: (kind: 'chatgpt-subscription' | 'api-key') => void
-  writeAnthropicPreference?: (kind: 'api-key' | null) => void
-  resetAnthropicLimits?: () => void
-  resetWalletEntries?: () => void
-  clearAuthHeaderCaches?: () => void
-  noteAnthropicDepartedWall?: (wall: { kind: SlotKind; resetsAtMs: number } | null) => void
-}
-
-function liveWrites(): Required<SlotSwitchWrites> {
+function liveWrites() {
   return {
-    writeOpenaiPreference: kind => {
+    writeOpenaiPreference: (kind: 'api-key' | 'chatgpt-subscription') => {
       const { writePreferredOpenaiSource } = require('./openai/openaiAccounts.js') as typeof import('./openai/openaiAccounts.js')
       writePreferredOpenaiSource(kind)
     },
-    writeAnthropicPreference: kind => {
+    writeAnthropicPreference: (kind: 'api-key' | null) => {
       const { writeAnthropicPreferredSource } = require('../sign-in/credentials/auth.js') as typeof import('../sign-in/credentials/auth.js')
       writeAnthropicPreferredSource(kind)
     },
@@ -243,24 +220,17 @@ function liveWrites(): Required<SlotSwitchWrites> {
       clearBetasCaches()
       clearToolSchemaCache()
     },
-    noteAnthropicDepartedWall: wall => {
+    noteAnthropicDepartedWall: (wall: { kind: SlotKind; resetsAtMs: number } | null) => {
       departedAnthropicWall = wall
     },
   }
 }
 
-export function slotWallAppendix(
-  family: SwitchableFamily,
-  opts?: { reads?: SlotSwitchReads; posture?: 'off' | 'offer' | 'auto' },
-): string {
-  const view = slotSeatView(family, opts?.reads)
+export function slotWallAppendix(family: SwitchableFamily): string {
+  const view = slotSeatView(family)
   if (view.other === undefined) return ''
-  const posture =
-    opts?.posture ??
-    ((): 'off' | 'offer' | 'auto' => {
-      const { resolveCapPosture } = require('./capFailover.js') as typeof import('./capFailover.js')
-      return resolveCapPosture()
-    })()
+  const { resolveCapPosture } = require('./capFailover.js') as typeof import('./capFailover.js')
+  const posture = resolveCapPosture()
   if (view.other.walled) {
     return ` The other ${familyDisplayName(family)} slot (${view.other.label}) has its OWN window reached${
       view.other.resetsAtMs !== undefined ? ` (resets ${new Date(view.other.resetsAtMs).toLocaleTimeString()})` : ''
@@ -281,11 +251,11 @@ export type SlotSwitchOutcome =
 
 export function switchActiveSlot(
   family: SwitchableFamily,
-  opts?: { to?: SlotKind; reads?: SlotSwitchReads; writes?: SlotSwitchWrites },
+  opts?: { to?: SlotKind },
 ): SlotSwitchOutcome {
-  const view = slotSeatView(family, opts?.reads)
-  const writes = { ...liveWrites(), ...(opts?.writes ?? {}) }
-  const r = { ...liveReads(), ...(opts?.reads ?? {}) }
+  const view = slotSeatView(family)
+  const writes = liveWrites()
+  const r = liveReads()
   if (view.envPinned !== undefined) {
     return {
       switched: false,
