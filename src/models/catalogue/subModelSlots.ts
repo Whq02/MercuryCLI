@@ -17,17 +17,14 @@ import {
 } from '../roads/routeLaw.js'
 import {
   providerFamilyPresences,
-  type ProviderFamilyPresence,
 } from '../roads/providerUsage.js'
 import {
   buildProviderSnapshot,
-  type ProviderSnapshot,
 } from '../roads/modelRegistry.js'
 import {
   getModelOptions,
   isProviderActionRow,
   stripContext1m,
-  type ModelOption,
 } from './modelOptions.js'
 import { parseUserSpecifiedModel } from './engineModel.js'
 
@@ -168,25 +165,16 @@ export function subModelConnectHome(route: CallModelRoute | string): {
   }
 }
 
-export interface SubModelRegistryReads {
-  options?: () => ModelOption[]
-  presences?: () => ProviderFamilyPresence[]
-  providers?: () => ProviderSnapshot['providers']
-}
-
-export function composeSubModelRegistry(reads: SubModelRegistryReads = {}): SubModelRegistry {
-  const providers = (reads.providers ?? (() => buildProviderSnapshot().providers))()
-  const presences = (reads.presences ?? (() => providerFamilyPresences(providers)))()
+export function composeSubModelRegistry(): SubModelRegistry {
+  const providers = buildProviderSnapshot().providers
+  const presences = providerFamilyPresences(providers)
   const presenceOf = new Map(presences.map(presence => [presence.id as string, presence]))
   const credentialed = (route: CallModelRoute | 'unrecognised'): boolean =>
     presenceOf.get(route)?.credentialed ?? false
 
   const entries: SubModelEntry[] = []
   const seen = new Set<string>()
-  const options = (
-    reads.options ??
-    (() => getModelOptions({ anthropicCredentialed: () => credentialed('anthropic') }))
-  )()
+  const options = getModelOptions({ anthropicCredentialed: () => credentialed('anthropic') })
   for (const option of options) {
     const value = option.value
     if (!value || value.startsWith('__')) continue
@@ -281,7 +269,6 @@ export type SubModelSetResult =
 export function setSubModel(
   container: SubModelContainer,
   modelId: string | null,
-  reads: SubModelRegistryReads = {},
 ): SubModelSetResult {
   const envVar = subModelEnvVar(container)
   const envRaw = flagEnv(envVar)
@@ -307,7 +294,7 @@ export function setSubModel(
     }
   }
   const wanted = canonicalSubModelId(modelId)
-  const registry = composeSubModelRegistry(reads)
+  const registry = composeSubModelRegistry()
   let entry = registry.entries.find(
     candidate => candidate.kind === 'model' && candidate.modelId === wanted,
   )

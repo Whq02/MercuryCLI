@@ -71,7 +71,6 @@ export const ANTHROPIC_CONNECT_OPTION_VALUE = '__mercury_anthropic_connect__'
 
 export interface ModelOptionReads {
   anthropicCredentialed?: () => boolean
-  anthropicLiveRows?: () => readonly AnthropicLiveRow[]
 }
 
 function liveAnthropicCredentialed(): boolean {
@@ -695,119 +694,94 @@ export function keyLaneListState(provider: 'zai' | 'moonshot' | 'deepseek' | 'xa
   return source.kind === 'live' ? { kind: 'live', count: source.count } : { kind: 'pin' }
 }
 
-interface KeyLaneReads {
-  zaiKeyPresent(): boolean
-  moonshotCredentialPresent(): boolean
-  deepseekKeyPresent(): boolean
-  xaiKeyPresent?(): boolean
-  metaKeyPresent?(): boolean
-  mistralKeyPresent?(): boolean
-  zenKeyPresent?(): boolean
-  minimaxKeyPresent?(): boolean
-  togetherKeyPresent?(): boolean
-  cohereKeyPresent?(): boolean
-  groqKeyPresent?(): boolean
-  meliousKeyPresent?(): boolean
-  orcarouterKeyPresent?(): boolean
-  cerebrasKeyPresent?(): boolean
-  fireworksKeyPresent?(): boolean
-  qwenKeyPresent?(): boolean
-  devinKeyPresent?(): boolean
-  bedrockKeyPresent?(): boolean
-  compat(): { label: string; models: string[]; keyPresent: boolean } | undefined
-  namedCompat?(): ModelOption[]
-}
-
-function liveKeyLaneReads(): KeyLaneReads {
-  return {
-    zaiKeyPresent: () => {
-      const { resolveZaiApiKey } =
-        require('../roads/providerDiscovery.js') as typeof import('../roads/providerDiscovery.js')
-      return resolveZaiApiKey() !== undefined
-    },
-    moonshotCredentialPresent: () => {
-      const { resolveMoonshotAccount } =
-        require('../roads/moonshot/moonshotAccounts.js') as typeof import('../roads/moonshot/moonshotAccounts.js')
-      return resolveMoonshotAccount() !== undefined
-    },
-    xaiKeyPresent: () => {
-      const { resolveXaiCredentialSnapshot } = require('../roads/xai/xaiAccounts.js') as typeof import('../roads/xai/xaiAccounts.js')
-      return resolveXaiCredentialSnapshot() !== undefined
-    },
-    metaKeyPresent: () => {
-      const { resolveMetaApiKey } = require('../roads/meta/metaAccounts.js') as typeof import('../roads/meta/metaAccounts.js')
-      return resolveMetaApiKey() !== undefined
-    },
-    mistralKeyPresent: () => {
-      const { resolveMistralApiKey } = require('../roads/mistral/mistralAccounts.js') as typeof import('../roads/mistral/mistralAccounts.js')
-      return resolveMistralApiKey() !== undefined
-    },
-    zenKeyPresent: () => {
-      const { resolveZenApiKey } = require('../roads/zen/zenAccounts.js') as typeof import('../roads/zen/zenAccounts.js')
-      return resolveZenApiKey() !== undefined
-    },
-    minimaxKeyPresent: () => {
-      const { resolveMinimaxApiKey } = require('../roads/minimax/minimaxAccounts.js') as typeof import('../roads/minimax/minimaxAccounts.js')
-      return resolveMinimaxApiKey() !== undefined
-    },
-    togetherKeyPresent: () => {
-      const { resolveTogetherApiKey } = require('../roads/together/togetherAccounts.js') as typeof import('../roads/together/togetherAccounts.js')
-      return resolveTogetherApiKey() !== undefined
-    },
-    cohereKeyPresent: () => {
-      const { resolveCohereApiKey } = require('../roads/cohere/cohereAccounts.js') as typeof import('../roads/cohere/cohereAccounts.js')
-      return resolveCohereApiKey() !== undefined
-    },
-    groqKeyPresent: () => {
-      const { resolveGroqApiKey } = require('../roads/groq/groqAccounts.js') as typeof import('../roads/groq/groqAccounts.js')
-      return resolveGroqApiKey() !== undefined
-    },
-    meliousKeyPresent: () => {
-      const { resolveMeliousApiKey } = require('../roads/melious/meliousAccounts.js') as typeof import('../roads/melious/meliousAccounts.js')
-      return resolveMeliousApiKey() !== undefined
-    },
-    orcarouterKeyPresent: () => {
-      const { resolveOrcarouterApiKey } = require('../roads/orcarouter/orcarouterAccounts.js') as typeof import('../roads/orcarouter/orcarouterAccounts.js')
-      return resolveOrcarouterApiKey() !== undefined
-    },
-    cerebrasKeyPresent: () => {
-      const { resolveCerebrasApiKey } = require('../roads/cerebras/cerebrasAccounts.js') as typeof import('../roads/cerebras/cerebrasAccounts.js')
-      return resolveCerebrasApiKey() !== undefined
-    },
-    fireworksKeyPresent: () => {
-      const { resolveFireworksApiKey } = require('../roads/fireworks/fireworksAccounts.js') as typeof import('../roads/fireworks/fireworksAccounts.js')
-      return resolveFireworksApiKey() !== undefined
-    },
-    devinKeyPresent: () => {
-      const { resolveDevinCredential } = require('../roads/devin/devinAccounts.js') as typeof import('../roads/devin/devinAccounts.js')
-      return resolveDevinCredential() !== undefined
-    },
-    bedrockKeyPresent: () => {
-      const { resolveBedrockApiKey } = require('../roads/bedrock/bedrockAccounts.js') as typeof import('../roads/bedrock/bedrockAccounts.js')
-      return resolveBedrockApiKey() !== undefined
-    },
-    qwenKeyPresent: () => {
-      const { resolveQwenCredentialSnapshot } = require('../roads/qwen/qwenAccounts.js') as typeof import('../roads/qwen/qwenAccounts.js')
-      return resolveQwenCredentialSnapshot() !== undefined
-    },
-    deepseekKeyPresent: () => {
-      const { resolveDeepseekApiKey } =
-        require('../roads/deepseek/deepseekAccounts.js') as typeof import('../roads/deepseek/deepseekAccounts.js')
-      return resolveDeepseekApiKey() !== undefined
-    },
-    namedCompat: () => (require('../roads/openaicompat/compatCatalogue.js') as typeof import('../roads/openaicompat/compatCatalogue.js')).namedCompatModelOptions(),
-    compat: () => {
-      const { resolveCompatSlotConfig, resolveCompatApiKey } =
-        require('../roads/openaicompat/compatAccounts.js') as typeof import('../roads/openaicompat/compatAccounts.js')
-      const config = resolveCompatSlotConfig()
-      if (!config) return undefined
-      return {
-        label: config.label,
-        models: config.models,
-        keyPresent: resolveCompatApiKey() !== undefined,
-      }
-    },
-  }
+const keyLane = {
+  zaiKeyPresent: () => {
+    const { resolveZaiApiKey } =
+      require('../roads/providerDiscovery.js') as typeof import('../roads/providerDiscovery.js')
+    return resolveZaiApiKey() !== undefined
+  },
+  moonshotCredentialPresent: () => {
+    const { resolveMoonshotAccount } =
+      require('../roads/moonshot/moonshotAccounts.js') as typeof import('../roads/moonshot/moonshotAccounts.js')
+    return resolveMoonshotAccount() !== undefined
+  },
+  xaiKeyPresent: () => {
+    const { resolveXaiCredentialSnapshot } = require('../roads/xai/xaiAccounts.js') as typeof import('../roads/xai/xaiAccounts.js')
+    return resolveXaiCredentialSnapshot() !== undefined
+  },
+  metaKeyPresent: () => {
+    const { resolveMetaApiKey } = require('../roads/meta/metaAccounts.js') as typeof import('../roads/meta/metaAccounts.js')
+    return resolveMetaApiKey() !== undefined
+  },
+  mistralKeyPresent: () => {
+    const { resolveMistralApiKey } = require('../roads/mistral/mistralAccounts.js') as typeof import('../roads/mistral/mistralAccounts.js')
+    return resolveMistralApiKey() !== undefined
+  },
+  zenKeyPresent: () => {
+    const { resolveZenApiKey } = require('../roads/zen/zenAccounts.js') as typeof import('../roads/zen/zenAccounts.js')
+    return resolveZenApiKey() !== undefined
+  },
+  minimaxKeyPresent: () => {
+    const { resolveMinimaxApiKey } = require('../roads/minimax/minimaxAccounts.js') as typeof import('../roads/minimax/minimaxAccounts.js')
+    return resolveMinimaxApiKey() !== undefined
+  },
+  togetherKeyPresent: () => {
+    const { resolveTogetherApiKey } = require('../roads/together/togetherAccounts.js') as typeof import('../roads/together/togetherAccounts.js')
+    return resolveTogetherApiKey() !== undefined
+  },
+  cohereKeyPresent: () => {
+    const { resolveCohereApiKey } = require('../roads/cohere/cohereAccounts.js') as typeof import('../roads/cohere/cohereAccounts.js')
+    return resolveCohereApiKey() !== undefined
+  },
+  groqKeyPresent: () => {
+    const { resolveGroqApiKey } = require('../roads/groq/groqAccounts.js') as typeof import('../roads/groq/groqAccounts.js')
+    return resolveGroqApiKey() !== undefined
+  },
+  meliousKeyPresent: () => {
+    const { resolveMeliousApiKey } = require('../roads/melious/meliousAccounts.js') as typeof import('../roads/melious/meliousAccounts.js')
+    return resolveMeliousApiKey() !== undefined
+  },
+  orcarouterKeyPresent: () => {
+    const { resolveOrcarouterApiKey } = require('../roads/orcarouter/orcarouterAccounts.js') as typeof import('../roads/orcarouter/orcarouterAccounts.js')
+    return resolveOrcarouterApiKey() !== undefined
+  },
+  cerebrasKeyPresent: () => {
+    const { resolveCerebrasApiKey } = require('../roads/cerebras/cerebrasAccounts.js') as typeof import('../roads/cerebras/cerebrasAccounts.js')
+    return resolveCerebrasApiKey() !== undefined
+  },
+  fireworksKeyPresent: () => {
+    const { resolveFireworksApiKey } = require('../roads/fireworks/fireworksAccounts.js') as typeof import('../roads/fireworks/fireworksAccounts.js')
+    return resolveFireworksApiKey() !== undefined
+  },
+  devinKeyPresent: () => {
+    const { resolveDevinCredential } = require('../roads/devin/devinAccounts.js') as typeof import('../roads/devin/devinAccounts.js')
+    return resolveDevinCredential() !== undefined
+  },
+  bedrockKeyPresent: () => {
+    const { resolveBedrockApiKey } = require('../roads/bedrock/bedrockAccounts.js') as typeof import('../roads/bedrock/bedrockAccounts.js')
+    return resolveBedrockApiKey() !== undefined
+  },
+  qwenKeyPresent: () => {
+    const { resolveQwenCredentialSnapshot } = require('../roads/qwen/qwenAccounts.js') as typeof import('../roads/qwen/qwenAccounts.js')
+    return resolveQwenCredentialSnapshot() !== undefined
+  },
+  deepseekKeyPresent: () => {
+    const { resolveDeepseekApiKey } =
+      require('../roads/deepseek/deepseekAccounts.js') as typeof import('../roads/deepseek/deepseekAccounts.js')
+    return resolveDeepseekApiKey() !== undefined
+  },
+  namedCompat: () => (require('../roads/openaicompat/compatCatalogue.js') as typeof import('../roads/openaicompat/compatCatalogue.js')).namedCompatModelOptions(),
+  compat: () => {
+    const { resolveCompatSlotConfig, resolveCompatApiKey } =
+      require('../roads/openaicompat/compatAccounts.js') as typeof import('../roads/openaicompat/compatAccounts.js')
+    const config = resolveCompatSlotConfig()
+    if (!config) return undefined
+    return {
+      label: config.label,
+      models: config.models,
+      keyPresent: resolveCompatApiKey() !== undefined,
+    }
+  },
 }
 
 export function keyLanePins(provider: 'zai' | 'moonshot' | 'deepseek' | 'xai' | 'meta' | 'mistral' | 'zen' | 'minimax' | 'together' | 'cohere' | 'groq' | 'orcarouter' | 'melious' | 'cerebras' | 'fireworks' | 'qwen' | 'devin' | 'bedrock'): KeyLanePin[] {
@@ -983,7 +957,7 @@ function keyLaneGroupRows(args: {
   ]
 }
 
-export function keyLaneProviderRows(reads: KeyLaneReads = liveKeyLaneReads()): ModelOption[] {
+export function keyLaneProviderRows(): ModelOption[] {
   const out: ModelOption[] = []
   out.push(
     ...keyLaneGroupRows({
@@ -991,7 +965,7 @@ export function keyLaneProviderRows(reads: KeyLaneReads = liveKeyLaneReads()): M
       providerName: 'Z.AI',
       connectValue: keyConnectValue('zai'),
       connectHint: '↵ opens /logins zai (Z.AI API key: general or GLM Coding Plan; or set ZAI_API_KEY)',
-      keyPresent: reads.zaiKeyPresent(),
+      keyPresent: keyLane.zaiKeyPresent(),
       pins: keyLanePins('zai'),
       listState: keyLaneListState('zai'),
     }),
@@ -1003,7 +977,7 @@ export function keyLaneProviderRows(reads: KeyLaneReads = liveKeyLaneReads()): M
       connectValue: keyConnectValue('moonshot'),
       connectHint: '↵ opens /logins moonshot (Kimi device-code sign-in, or a Moonshot API key) — MOONSHOT_API_KEY works too',
       connectLabel: 'sign in with Kimi or attach a key',
-      keyPresent: reads.moonshotCredentialPresent(),
+      keyPresent: keyLane.moonshotCredentialPresent(),
       pins: keyLanePins('moonshot'),
       listState: keyLaneListState('moonshot'),
     }),
@@ -1014,13 +988,13 @@ export function keyLaneProviderRows(reads: KeyLaneReads = liveKeyLaneReads()): M
       providerName: 'DeepSeek',
       connectValue: keyConnectValue('deepseek'),
       connectHint: '↵ opens /logins deepseek (a DeepSeek API key) — DEEPSEEK_API_KEY works too',
-      keyPresent: reads.deepseekKeyPresent(),
+      keyPresent: keyLane.deepseekKeyPresent(),
       pins: keyLanePins('deepseek'),
     }),
   )
   const xaiRows = keyLanePins('xai')
   const xaiState = keyLaneListState('xai')
-  const xaiCredentialed = reads.xaiKeyPresent?.() ?? false
+  const xaiCredentialed = keyLane.xaiKeyPresent()
   if (xaiCredentialed && xaiRows.length === 0 && xaiState.kind === 'live') {
     out.push({
       value: keyConnectValue('xai'), label: 'xAI — no chat models listed', group: XAI_MODEL_GROUP,
@@ -1036,7 +1010,7 @@ export function keyLaneProviderRows(reads: KeyLaneReads = liveKeyLaneReads()): M
   }
   const metaRows = keyLanePins('meta')
   const metaState = keyLaneListState('meta')
-  const metaCredentialed = reads.metaKeyPresent?.() ?? false
+  const metaCredentialed = keyLane.metaKeyPresent()
   if (metaCredentialed && metaRows.length === 0 && metaState.kind === 'live') {
     out.push({ value: keyConnectValue('meta'), label: 'Meta — no Muse Spark models listed', group: META_MODEL_GROUP,
       description: "the account's live list serves no supported chat model — /logins meta checks the key",
@@ -1048,7 +1022,7 @@ export function keyLaneProviderRows(reads: KeyLaneReads = liveKeyLaneReads()): M
   }
   const mistralRows = keyLanePins('mistral')
   const mistralState = keyLaneListState('mistral')
-  const mistralCredentialed = reads.mistralKeyPresent?.() ?? false
+  const mistralCredentialed = keyLane.mistralKeyPresent()
   if (mistralCredentialed && mistralRows.length === 0 && mistralState.kind === 'live') {
     out.push({ value: keyConnectValue('mistral'), label: 'Mistral — no chat models listed', group: MISTRAL_MODEL_GROUP,
       description: "the account's live list serves no supported chat model — /logins mistral checks the key",
@@ -1060,7 +1034,7 @@ export function keyLaneProviderRows(reads: KeyLaneReads = liveKeyLaneReads()): M
   }
   const zenRows = keyLanePins('zen')
   const zenState = keyLaneListState('zen')
-  const zenCredentialed = reads.zenKeyPresent?.() ?? false
+  const zenCredentialed = keyLane.zenKeyPresent()
   if (zenCredentialed && zenRows.length === 0 && zenState.kind === 'live') {
     out.push({ value: keyConnectValue('zen'), label: 'OpenCode Zen — no models listed', group: ZEN_MODEL_GROUP,
       description: "the gateway's live list serves no model this road lists — /logins zen checks the key",
@@ -1071,9 +1045,9 @@ export function keyLaneProviderRows(reads: KeyLaneReads = liveKeyLaneReads()): M
       keyPresent: zenCredentialed, pins: zenRows, listState: zenState, engineWords: 'the OpenCode Zen gateway' }))
   }
   for (const lane of [
-    { provider: 'minimax' as const, group: MINIMAX_MODEL_GROUP, name: 'MiniMax', credentialed: reads.minimaxKeyPresent?.() ?? false, hint: 'opens /logins minimax (a MiniMax API key or M Plan API key) — MINIMAX_API_KEY works too', empty: "the account's live list serves no text model — /logins minimax checks the key", engine: 'the native chat-completions engine' },
-    { provider: 'together' as const, group: TOGETHER_MODEL_GROUP, name: 'Together AI', credentialed: reads.togetherKeyPresent?.() ?? false, hint: 'opens /logins together (a Together AI API key) — TOGETHER_API_KEY works too', empty: "the gateway's live list serves no chat model — /logins together checks the key", engine: 'the Together AI gateway' },
-    { provider: 'cohere' as const, group: COHERE_MODEL_GROUP, name: 'Cohere', credentialed: reads.cohereKeyPresent?.() ?? false, hint: 'opens /logins cohere (a Cohere API key) — COHERE_API_KEY works too', empty: "the account's live list serves no chat model — /logins cohere checks the key", engine: 'the native chat-completions engine' },
+    { provider: 'minimax' as const, group: MINIMAX_MODEL_GROUP, name: 'MiniMax', credentialed: keyLane.minimaxKeyPresent(), hint: 'opens /logins minimax (a MiniMax API key or M Plan API key) — MINIMAX_API_KEY works too', empty: "the account's live list serves no text model — /logins minimax checks the key", engine: 'the native chat-completions engine' },
+    { provider: 'together' as const, group: TOGETHER_MODEL_GROUP, name: 'Together AI', credentialed: keyLane.togetherKeyPresent(), hint: 'opens /logins together (a Together AI API key) — TOGETHER_API_KEY works too', empty: "the gateway's live list serves no chat model — /logins together checks the key", engine: 'the Together AI gateway' },
+    { provider: 'cohere' as const, group: COHERE_MODEL_GROUP, name: 'Cohere', credentialed: keyLane.cohereKeyPresent(), hint: 'opens /logins cohere (a Cohere API key) — COHERE_API_KEY works too', empty: "the account's live list serves no chat model — /logins cohere checks the key", engine: 'the native chat-completions engine' },
   ]) {
     const rows = keyLanePins(lane.provider)
     const state = keyLaneListState(lane.provider)
@@ -1086,7 +1060,7 @@ export function keyLaneProviderRows(reads: KeyLaneReads = liveKeyLaneReads()): M
   }
   const groqRows = keyLanePins('groq')
   const groqState = keyLaneListState('groq')
-  const groqCredentialed = reads.groqKeyPresent?.() ?? false
+  const groqCredentialed = keyLane.groqKeyPresent()
   if (groqCredentialed && groqRows.length === 0 && groqState.kind === 'live') {
     out.push({ value: keyConnectValue('groq'), label: 'Groq — no models listed', group: GROQ_MODEL_GROUP, description: 'the live list serves no text model — /logins groq checks the key', descriptionForModel: 'The Groq account returned an empty text model list; no Groq model is selectable.' })
   } else {
@@ -1094,7 +1068,7 @@ export function keyLaneProviderRows(reads: KeyLaneReads = liveKeyLaneReads()): M
   }
   const meliousRows = keyLanePins('melious')
   const meliousState = keyLaneListState('melious')
-  const meliousCredentialed = reads.meliousKeyPresent?.() ?? false
+  const meliousCredentialed = keyLane.meliousKeyPresent()
   if (meliousCredentialed && meliousRows.length === 0 && meliousState.kind === 'live') {
     out.push({ value: keyConnectValue('melious'), label: 'Melious AI — no models listed', group: MELIOUS_MODEL_GROUP, description: '/logins melious checks the key' })
   } else {
@@ -1102,7 +1076,7 @@ export function keyLaneProviderRows(reads: KeyLaneReads = liveKeyLaneReads()): M
   }
   const orcarouterRows = keyLanePins('orcarouter')
   const orcarouterState = keyLaneListState('orcarouter')
-  const orcarouterCredentialed = reads.orcarouterKeyPresent?.() ?? false
+  const orcarouterCredentialed = keyLane.orcarouterKeyPresent()
   if (orcarouterCredentialed && orcarouterRows.length === 0 && orcarouterState.kind === 'live') {
     out.push({ value: keyConnectValue('orcarouter'), label: 'OrcaRouter — no models listed', group: ORCAROUTER_MODEL_GROUP, description: 'the live list serves no text model — /logins orcarouter checks the key', descriptionForModel: 'The OrcaRouter account returned an empty text model list; no OrcaRouter model is selectable.' })
   } else {
@@ -1110,7 +1084,7 @@ export function keyLaneProviderRows(reads: KeyLaneReads = liveKeyLaneReads()): M
   }
   const cerebrasRows = keyLanePins('cerebras')
   const cerebrasState = keyLaneListState('cerebras')
-  const cerebrasCredentialed = reads.cerebrasKeyPresent?.() ?? false
+  const cerebrasCredentialed = keyLane.cerebrasKeyPresent()
   if (cerebrasCredentialed && cerebrasRows.length === 0 && cerebrasState.kind === 'live') {
     out.push({ value: keyConnectValue('cerebras'), label: 'Cerebras — no models listed', group: CEREBRAS_MODEL_GROUP, description: 'the live list serves no text model — /logins cerebras checks the key', descriptionForModel: 'The Cerebras account returned an empty text model list; no Cerebras model is selectable.' })
   } else {
@@ -1118,7 +1092,7 @@ export function keyLaneProviderRows(reads: KeyLaneReads = liveKeyLaneReads()): M
   }
   const fireworksRows = keyLanePins('fireworks')
   const fireworksState = keyLaneListState('fireworks')
-  const fireworksCredentialed = reads.fireworksKeyPresent?.() ?? false
+  const fireworksCredentialed = keyLane.fireworksKeyPresent()
   if (fireworksCredentialed && fireworksRows.length === 0 && fireworksState.kind === 'live') {
     out.push({ value: keyConnectValue('fireworks'), label: 'Fireworks — no models listed', group: FIREWORKS_MODEL_GROUP, description: 'the live list serves no text model — /logins fireworks checks the key', descriptionForModel: 'The Fireworks account returned an empty text model list; no Fireworks model is selectable.' })
   } else {
@@ -1126,7 +1100,7 @@ export function keyLaneProviderRows(reads: KeyLaneReads = liveKeyLaneReads()): M
   }
   const qwenRows = keyLanePins('qwen')
   const qwenState = keyLaneListState('qwen')
-  const qwenCredentialed = reads.qwenKeyPresent?.() ?? false
+  const qwenCredentialed = keyLane.qwenKeyPresent()
   const { qwenBoundConsole, qwenConsoleWords } = require('../roads/qwen/qwenAccounts.js') as typeof import('../roads/qwen/qwenAccounts.js')
   const qwenConsole = qwenConsoleWords(qwenBoundConsole())
   if (qwenCredentialed && qwenRows.length === 0 && qwenState.kind === 'live') {
@@ -1136,15 +1110,15 @@ export function keyLaneProviderRows(reads: KeyLaneReads = liveKeyLaneReads()): M
   }
   const devinRows = keyLanePins('devin')
   const devinState = keyLaneListState('devin')
-  const devinCredentialed = reads.devinKeyPresent?.() ?? false
+  const devinCredentialed = keyLane.devinKeyPresent()
   if (devinCredentialed && devinRows.length === 0 && devinState.kind === 'live') {
     out.push({ value: keyConnectValue('devin'), label: 'Devin — no models listed', group: DEVIN_MODEL_GROUP, description: 'the live list serves no model — /logins devin signs in again', descriptionForModel: 'The Devin account returned an empty model list; no Devin model is selectable.' })
   } else {
     out.push(...keyLaneGroupRows({ group: DEVIN_MODEL_GROUP, providerName: 'Devin', connectValue: keyConnectValue('devin'), connectHint: 'opens /logins devin (WINDSURF_API_KEY works too)', connectLabel: 'sign in', keyPresent: devinCredentialed, pins: devinRows, listState: devinState, engineWords: "Devin's own model server" }))
   }
-  out.push(...keyLaneGroupRows({ group: BEDROCK_MODEL_GROUP, providerName: 'Amazon Bedrock', connectValue: keyConnectValue('bedrock'), connectHint: 'opens /logins bedrock (AWS_BEARER_TOKEN_BEDROCK works too)', keyPresent: reads.bedrockKeyPresent?.() ?? false, pins: keyLanePins('bedrock'), listState: keyLaneListState('bedrock'), engineWords: "Amazon Bedrock's chat completions endpoint" }))
-  const compat = reads.compat()
-  const namedCompat = reads.namedCompat?.() ?? []
+  out.push(...keyLaneGroupRows({ group: BEDROCK_MODEL_GROUP, providerName: 'Amazon Bedrock', connectValue: keyConnectValue('bedrock'), connectHint: 'opens /logins bedrock (AWS_BEARER_TOKEN_BEDROCK works too)', keyPresent: keyLane.bedrockKeyPresent(), pins: keyLanePins('bedrock'), listState: keyLaneListState('bedrock'), engineWords: "Amazon Bedrock's chat completions endpoint" }))
+  const compat = keyLane.compat()
+  const namedCompat = keyLane.namedCompat()
   if (namedCompat.length > 0) out.push(...namedCompat)
   else if (compat === undefined) {
     out.push({
@@ -1192,7 +1166,7 @@ export function getModelOptions(reads: ModelOptionReads = {}): ModelOption[] {
     })
   }
 
-  options = withRefusalWords(mergeAnthropicLiveRows(options, (reads.anthropicLiveRows ?? liveAnthropicRows)()))
+  options = withRefusalWords(mergeAnthropicLiveRows(options, liveAnthropicRows()))
 
   for (const gpt of getQualifiedGptOptions()) {
     pushIfAbsent(options, gpt)

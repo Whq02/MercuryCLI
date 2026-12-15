@@ -4,7 +4,6 @@ import {
   getModelOptions,
   isProviderActionRow,
   stripContext1m,
-  type ModelOption,
 } from './modelOptions.js'
 
 const INHERIT = 'inherit'
@@ -18,9 +17,8 @@ export type AgentModelPickerRow = {
   unavailable?: string
 }
 
-export function getAgentModelPickerRows(
-  catalogue: ModelOption[] = getModelOptions(),
-): AgentModelPickerRow[] {
+export function getAgentModelPickerRows(): AgentModelPickerRow[] {
+  const catalogue = getModelOptions()
   const rows: AgentModelPickerRow[] = [
     {
       value: INHERIT,
@@ -48,10 +46,8 @@ export function getAgentModelPickerRows(
   return rows
 }
 
-export function agentModelAvailabilityNote(
-  model: string | undefined,
-  rows: AgentModelPickerRow[] = getAgentModelPickerRows(),
-): string | null {
+export function agentModelAvailabilityNote(model: string | undefined): string | null {
+  const rows = getAgentModelPickerRows()
   if (model === undefined || model === INHERIT) return null
   const id = parseUserSpecifiedModel(model)
   const row =

@@ -24,10 +24,8 @@ function rowTarget(value: string): string {
   return normalizeModelStringForAPI(parseUserSpecifiedModelRaw(normalizeModelStringForAPI(value)))
 }
 
-export function resolveCatalogueSpelling(
-  bare: string,
-  catalogue: ModelOption[] = getModelOptions(),
-): string | null {
+export function resolveCatalogueSpelling(bare: string): string | null {
+  const catalogue = getModelOptions()
   const want = foldModelSpelling(normalizeModelStringForAPI(bare))
   if (want.length === 0) return null
   const hits = new Set<string>()
@@ -44,10 +42,8 @@ export function resolveCatalogueSpelling(
   return [...hits][0]!
 }
 
-export function catalogueSpellingExamples(
-  limit = 3,
-  catalogue: ModelOption[] = getModelOptions(),
-): string[] {
+export function catalogueSpellingExamples(limit = 3): string[] {
+  const catalogue = getModelOptions()
   const out: string[] = []
   const seen = new Set<string>()
   for (const row of foldableRows(catalogue)) {
