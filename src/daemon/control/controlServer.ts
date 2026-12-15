@@ -176,6 +176,7 @@ export interface ControlServerDeps {
     by: string
     reason?: string
     paused?: boolean
+    companion?: { took: number[] }
     boardPost?: BoardPostRequestV1
     hard?: boolean
     turnId?: string
@@ -458,6 +459,7 @@ const BASE_ADVERTISED_CONTROL_ROWS = [
   SESSION_VERBS.withdrawSend,
   SESSION_VERBS.backgroundShell,
   SESSION_VERBS.pauseGate,
+  SESSION_VERBS.screenCompanion,
   SESSION_VERBS.sendNow,
   SESSION_VERBS.postBoard,
 ] as const
@@ -1164,6 +1166,13 @@ function readSessionControl(deps: ControlServerDeps, sock: net.Socket, raw: Cont
     }
     boardPost = { clientOpId: p.clientOpId, channel, ...(typeof p.target === 'string' ? { target: p.target.slice(0, 200) } : {}), text: p.text }
   }
+  let companion: { took: number[] } | undefined
+  if (action === SESSION_VERBS.screenCompanion.daemon.action) {
+    const c = raw.companion && typeof raw.companion === 'object' && !Array.isArray(raw.companion) ? (raw.companion as Record<string, unknown>) : undefined
+    const took = c?.took
+    if (!Array.isArray(took) || took.length < 1 || took.length > 64 || !took.every(at => typeof at === 'number' && Number.isFinite(at))) return answer(sock, { ok: false, code: 'EUNKNOWN', error: 'screen-companion requires { companion: { took: [1 to 64 times] } }' })
+    companion = { took: took as number[] }
+  }
   let spawnSwitch: { kind: 'subagents' | 'workflows'; on: boolean } | undefined
   if (raw.spawnSwitch !== undefined) {
     const rawSwitch =
@@ -1245,10 +1254,10 @@ function readSessionControl(deps: ControlServerDeps, sock: net.Socket, raw: Cont
       terminalApplication = { identity: candidate.identity, name: candidate.name, ...(candidate.windowId !== undefined ? { windowId: candidate.windowId as string | null } : {}), ...(candidate.tty !== undefined ? { tty: candidate.tty as string | null } : {}) }
     } else return answer(sock, { ok: false, code: 'EUNKNOWN', error: 'terminalApplication requires nonempty identity and name strings' })
   }
-  return { action, sessionId, by, boardPost, spawnSwitch, answerPayload, mcpAction, mcpServer, kitEdit, scheduleEdit, terminalApplication } as const
+  return { action, sessionId, by, boardPost, companion, spawnSwitch, answerPayload, mcpAction, mcpServer, kitEdit, scheduleEdit, terminalApplication } as const
 }
 
-async function answerSessionControl(deps: DepsWith<'concourseControl'>, sock: net.Socket, raw: ControlRequestRaw, requestedOp: string | undefined, { action, sessionId, by, boardPost, spawnSwitch, answerPayload, mcpAction, mcpServer, kitEdit, scheduleEdit, terminalApplication }: Exclude<ReturnType<typeof readSessionControl>, void>): Promise<void> {
+async function answerSessionControl(deps: DepsWith<'concourseControl'>, sock: net.Socket, raw: ControlRequestRaw, requestedOp: string | undefined, { action, sessionId, by, boardPost, companion, spawnSwitch, answerPayload, mcpAction, mcpServer, kitEdit, scheduleEdit, terminalApplication }: Exclude<ReturnType<typeof readSessionControl>, void>): Promise<void> {
   const r = await deps.concourseControl({
     action,
     sessionId,
@@ -1279,6 +1288,7 @@ async function answerSessionControl(deps: DepsWith<'concourseControl'>, sock: ne
     ...(typeof raw.clientMessageId === 'string' && raw.clientMessageId ? { clientMessageId: raw.clientMessageId.slice(0, 128) } : {}),
     ...(typeof raw.paused === 'boolean' ? { paused: raw.paused } : {}),
     ...(boardPost !== undefined ? { boardPost } : {}),
+    ...(companion !== undefined ? { companion } : {}),
   })
   return answer(sock, { ok: true, op: echoAliasedOp(requestedOp, SESSION_VERBS.sessionControl.daemon), ...pickDefined(r, CONTROL_WIRE_KEYS) })
 }

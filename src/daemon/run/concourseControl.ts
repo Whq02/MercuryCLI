@@ -11,7 +11,7 @@ import { answerCloudSeatAsk, answerPermissionAsk } from '../session-seat/permiss
 import type { TaskRoster } from '../roster/roster.js'
 import { dropSaturnSelfWakes, type SaturnSelfWakeDropWhy } from '../saturn/saturn.js'
 import { SESSION_VERBS } from '../runner-wire/sessionVerbs.js'
-import { controlSessionCrewmate, applySeatScheduleControl, onSeatSpawned, pushScheduleRosterForSession, refreshSessionFacts, setSessionEffort, setSessionKitDial, actOnSessionMcp, listSessionMcpTools, setSessionModel, setSessionPermissionMode, setSessionSpawnSwitch, withdrawSessionSend, isGenericSeatVerb, forwardGenericSeatVerb, pauseSessionGate, postSessionBoard} from '../session-seat/sessionSeat.js'
+import { controlSessionCrewmate, applySeatScheduleControl, onSeatSpawned, pushScheduleRosterForSession, refreshSessionFacts, setSessionEffort, setSessionKitDial, actOnSessionMcp, listSessionMcpTools, setSessionModel, setSessionPermissionMode, setSessionSpawnSwitch, withdrawSessionSend, isGenericSeatVerb, forwardGenericSeatVerb, pauseSessionGate, postSessionBoard, tellSessionCompanion} from '../session-seat/sessionSeat.js'
 import { windowLeaves } from './owner.js'
 import type { DaemonRunState } from './state.js'
 import { passedOver, passedOverAs } from '../../platform/errors/passedOver.js'
@@ -39,7 +39,7 @@ function dropSelfWakesAtFlip(sessionId: string, by: string, why: SaturnSelfWakeD
 }
 
 export function makeConcourseControl(state: DaemonRunState, { concourseDispatchHandler, requestShutdown }: ConcourseControlNeeds): ConcourseControlDoor {
-  return async ({ action, sessionId, by, reason, hard, turnId, requestId, allow, answer, model, words, replacedDefault, effort, mode, kitEdit, mcpAction, mcpServer, scheduleEdit, spawnSwitch, terminalApplication, clientOpId, mintedAtMs, title, titleSource, agentId, note, clientMessageId, paused, boardPost }) => {
+  return async ({ action, sessionId, by, reason, hard, turnId, requestId, allow, answer, model, words, replacedDefault, effort, mode, kitEdit, mcpAction, mcpServer, scheduleEdit, spawnSwitch, terminalApplication, clientOpId, mintedAtMs, title, titleSource, agentId, note, clientMessageId, paused, companion, boardPost }) => {
     const roster = state.roster
     if (clientOpId !== undefined) {
       const prior = readConcourseControlOps()[clientOpId]
@@ -231,6 +231,11 @@ export function makeConcourseControl(state: DaemonRunState, { concourseDispatchH
       if (boardPost === undefined) return { outcome: 'refused' as const, detail: `${SESSION_VERBS.postBoard.daemon.action} requires { boardPost: { clientOpId, channel, target?, text } }` }
       if (roster === null) return { outcome: 'refused' as const, detail: 'daemon roster not ready' }
       return postSessionBoard(sessionId, boardPost, roster)
+    }
+    if (action === SESSION_VERBS.screenCompanion.daemon.action) {
+      if (companion === undefined) return { outcome: 'refused' as const, detail: `${SESSION_VERBS.screenCompanion.daemon.action} requires companion` }
+      if (roster === null) return { outcome: 'refused' as const, detail: 'daemon roster not ready' }
+      return tellSessionCompanion(sessionId, companion, roster)
     }
     if (action === SESSION_VERBS.pauseGate.daemon.action) {
       if (typeof paused !== 'boolean') return { outcome: 'refused' as const, detail: `${SESSION_VERBS.pauseGate.daemon.action} requires paused` }

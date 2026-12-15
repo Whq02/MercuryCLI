@@ -15,6 +15,7 @@ import type { DesktopCompanionLaunch, DesktopDriver, DesktopPoint } from './driv
 export const COMPANION_GRACE_MS = 3000
 export const COMPANION_END_MS = 1000
 export const COMPANION_RECEIPTS = 2
+const KEYS_PER_CALL = 64
 const NOT_STARTED = 'Computer Pilot could not start this time. It starts again the next time Mercury uses your screen.'
 
 export interface CompanionScreen {
@@ -93,6 +94,8 @@ export class CompanionHost {
   private held = false
   private lines: CompanionLine[] = []
   private work: DesktopPoint | null = null
+  private keys: number[] = []
+  private keysInFlight = false
   private readonly unregister: () => void
   private readonly unwatch: () => void
 
@@ -229,7 +232,7 @@ export class CompanionHost {
       case 'probe':
         return this.probe(live, frame.protected)
       case 'took':
-        return
+        return this.took(frame.at)
       case 'invalidated':
         this.end(null)
         return
@@ -260,6 +263,20 @@ export class CompanionHost {
       this.told({ type: 'avoid', x: this.work.x, y: this.work.y })
       void this.follow(live, this.work)
     }
+  }
+
+  private took(at: number): void {
+    this.keys.push(at)
+    if (!this.keysInFlight) void this.sendKeys()
+  }
+
+  private async sendKeys(): Promise<void> {
+    this.keysInFlight = true
+    while (this.keys.length > 0) {
+      const took = this.keys.splice(0, KEYS_PER_CALL)
+      await this.needs.session.screenCompanion(took).catch(passedOver)
+    }
+    this.keysInFlight = false
   }
 
   private send(live: Live, id: number, text: string): void {

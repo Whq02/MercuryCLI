@@ -201,6 +201,20 @@ export async function pauseSessionGate(
   })
 }
 
+export async function tellSessionCompanion(
+  sessionId: string,
+  companion: { took: number[] },
+  roster: SeatRosterPort,
+  dir?: string,
+): Promise<SeatVerbOutcome> {
+  return runSeatVerb(sessionId, companion, roster, dir, {
+    verb: 'screenCompanion',
+    deadlineMs: CREWMATE_VERB_ANSWER_DEADLINE_MS,
+    refreshFacts: 'none',
+    onAnswer: () => ({ outcome: 'applied' }),
+    olderDetail: "this session's runner predates the screen's companion · /daemon restart, then reopen the session",
+  })
+}
 
 export async function postSessionBoard(
   sessionId: string,

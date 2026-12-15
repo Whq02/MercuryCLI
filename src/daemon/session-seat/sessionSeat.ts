@@ -1,7 +1,7 @@
 export type { SeatRosterPort } from './state.js'
 export { relayToLongLivedRunners } from './door.js'
 export { publishSeatFacts, requestSessionFacts, pushScheduleRosterForSession, answerSeatScheduleEdit, applySeatScheduleControl } from './facts.js'
-export { rewindSession, controlSessionCrewmate, isGenericSeatVerb, forwardGenericSeatVerb, pauseSessionGate, postSessionBoard, quiesceSessionRunner, withdrawSessionSend, actOnSessionMcp, listSessionMcpTools, setSessionPermissionMode, refreshSessionFacts } from './verbs.js'
+export { rewindSession, controlSessionCrewmate, isGenericSeatVerb, forwardGenericSeatVerb, pauseSessionGate, tellSessionCompanion, postSessionBoard, quiesceSessionRunner, withdrawSessionSend, actOnSessionMcp, listSessionMcpTools, setSessionPermissionMode, refreshSessionFacts } from './verbs.js'
 export { setSessionKitDial } from './kit.js'
 export { setSessionSpawnSwitch } from './spawnSwitch.js'
 export { onSeatSpawned } from './lifecycle.js'
