@@ -124,13 +124,13 @@ async function installModalCli(runner: HostRunner, python: { path: string; versi
     throw new Error('Installing Modal’s tool with ' + python.path + ' (Python ' + python.version + ') failed: ' + lastLine(messageOf(error)) + ' · nothing was left behind. Check the connection and choose Modal again.')
   }
 }
-export async function modalSetup(signal: AbortSignal, runner: HostRunner = hostRunner): Promise<HostVendorSetup | undefined> {
+export async function modalSetup(signal: AbortSignal): Promise<HostVendorSetup | undefined> {
   if (installed()) return undefined
-  const python = await usablePython(runner, signal)
+  const python = await usablePython(hostRunner, signal)
   if (!python) throw new Error(WORDS.noPython)
   return {
     words: 'Modal’s own tool, modal ' + MODAL_CLI_VERSION + ' with the ' + (MODAL_CLI_PINS.length - 1) + ' packages it needs, each pinned (about 60 MB), goes into ' + venvDirectory() + ', made with Python ' + python.version + ' at ' + python.path + ' and pip from PyPI. Mercury runs it for every Modal step; nothing else on this computer changes.',
-    run: (runSignal, mark) => installModalCli(runner, python, mark, runSignal),
+    run: (runSignal, mark) => installModalCli(hostRunner, python, mark, runSignal),
   }
 }
 

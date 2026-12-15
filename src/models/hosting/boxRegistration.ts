@@ -18,11 +18,11 @@ function boxTunnelScript(box: HostBox, record: BoxServiceRecord, local: HostBox)
   const args = ['-N', '-o', 'ExitOnForwardFailure=yes', '-o', 'ServerAliveInterval=30', '-o', 'ServerAliveCountMax=3', '-L', '127.0.0.1:' + record.localPort + ':127.0.0.1:' + record.port, ...sshArguments(box.target)]
   return local.os === 'windows' ? "$ErrorActionPreference='Stop'\n& ssh.exe " + args.map(arg => psQuote(arg.replaceAll('"', '\\"'))).join(' ') + '\nexit $LASTEXITCODE\n' : 'exec ssh ' + args.map(shQuote).join(' ') + '\n'
 }
-export async function registerBoxServer(box: HostBox, runner: HostRunner = hostRunner, signal: AbortSignal = new AbortController().signal, tunnelHome?: HostBox): Promise<string> {
+export async function registerBoxServer(box: HostBox, runner: HostRunner = hostRunner, signal: AbortSignal = new AbortController().signal): Promise<string> {
   const record = readBoxService(box.name)
   if (!record || record.state !== 'running') throw new Error('Start the computer’s engine before registering it.')
   if (box.target) {
-    const local = tunnelHome ?? boxTunnelHome(box)
+    const local = boxTunnelHome(box)
     if (!record.localPort) record.localPort = await new Promise<number>((resolve, reject) => { const server = createServer(); server.once('error', reject); server.listen(0, '127.0.0.1', () => { const port = (server.address() as { port: number }).port; server.close(() => resolve(port)) }) })
     writeBoxService(record)
     await installBoxService(local, boxTunnelScript(box, record, local), runner, signal)
@@ -41,9 +41,9 @@ export async function registerBoxServer(box: HostBox, runner: HostRunner = hostR
   record.baseUrl = baseUrl; writeBoxService(record)
   return model
 }
-export async function stopBoxTunnel(box: HostBox, runner: HostRunner = hostRunner, signal: AbortSignal = new AbortController().signal, uninstall = false, tunnelHome?: HostBox): Promise<void> {
+export async function stopBoxTunnel(box: HostBox, runner: HostRunner = hostRunner, signal: AbortSignal = new AbortController().signal, uninstall = false): Promise<void> {
   if (!box.target || !readBoxService(box.name)?.localPort) return
-  const local = tunnelHome ?? boxTunnelHome(box)
+  const local = boxTunnelHome(box)
   await controlBoxService(local, uninstall ? 'uninstall' : 'stop', runner, signal)
   if (await boxServiceRunning(local, runner, signal)) throw new Error('The tunnel service is still running.')
 }

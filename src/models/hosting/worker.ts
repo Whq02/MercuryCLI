@@ -104,18 +104,18 @@ function watchedSourceFor(source: WeightsSource | undefined, hit: HostVendorId, 
   return { source }
 }
 
-export async function runHostJob(id: string, generation: string, options: { runner?: HostRunner; pauseMs?: number; timeoutMs?: number; engineGraceMs?: number; signal?: AbortSignal; keepAlive?: boolean } = {}): Promise<void> {
+export async function runHostJob(id: string, generation: string): Promise<void> {
   const initial = readHostRecord(id)
   if (!initial || initial.generation !== generation || !['queued', 'starting'].includes(initial.jobState ?? '')) return
   const controller = new AbortController()
-  const signal = options.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal
-  const runner = options.runner ?? hostRunner
-  const pause = options.pauseMs ?? 5000
-  const timeout = options.timeoutMs ?? (hostSetupTimeout(hostRecipeOfRecord(initial)) + (['vast', 'lambda', 'hyperstack', 'verda', 'digitalocean'].includes(initial.vendor ?? '') ? bankUploadBudget(hostRecipeOfRecord(initial)) : 0))
+  const signal = controller.signal
+  const runner = hostRunner
+  const pause = 5000
+  const timeout = (hostSetupTimeout(hostRecipeOfRecord(initial)) + (['vast', 'lambda', 'hyperstack', 'verda', 'digitalocean'].includes(initial.vendor ?? '') ? bankUploadBudget(hostRecipeOfRecord(initial)) : 0))
   const vendor = initial.vendor ?? 'runpod'
   const secrets: string[] = []
   const run: HostJobRun = { key: undefined, keyRefusal: undefined }
-  const ports: HostJobPorts = { id, generation, initial, options, controller, signal, runner, pause, vendor, secrets }
+  const ports: HostJobPorts = { id, generation, initial, controller, signal, runner, pause, vendor, secrets }
   const tools = hostJobTools(run, ports)
   const { huggingfaceKey, clean, mark, log } = tools
   run.key = vendor === 'huggingface' ? await huggingfaceKey() : vendorKey(vendor)
@@ -172,8 +172,8 @@ export async function runHostJob(id: string, generation: string, options: { runn
       for (const name of vendors) { const vendorApiKey = name === 'huggingface' ? await huggingfaceKey() : vendorKey(name); if (vendorApiKey) clients.set(name, vendorClient(name === vendor ? initial : name, { key: vendorApiKey })) }
       if (!clients.size) throw new Error('The saved ' + vendors.map(vendorLabel).join(', ') + ' key is unavailable.')
       const runpod = clients.get('runpod') && runpodOnly(clients.get('runpod')!, 'Fast-load weights disks')
-      const pollMs = options.pauseMs ?? initial.pollIntervalMs ?? 5000
-      const watchWindowMs = options.timeoutMs ?? initial.pollWindowMs ?? 12 * 3600_000
+      const pollMs = initial.pollIntervalMs ?? 5000
+      const watchWindowMs = initial.pollWindowMs ?? 12 * 3600_000
       const deadline = (initial.jobStartedAt ?? Date.now()) + watchWindowMs
       const maxPrice = initial.maxPrice ?? initial.price
       const model = watchModel(initial)
@@ -324,7 +324,7 @@ export async function runHostJob(id: string, generation: string, options: { runn
     }
     mark(recipe.engine === 'llamacpp' ? 'checking engine' : 'installing')
     await startHostEngine(target, recipe, runner, signal, docker, !vm, undefined, keptWeights, undefined, engineCache)
-    await waitHostEngine(target, recipe, runner, signal, pause, timeout, log, options.engineGraceMs)
+    await waitHostEngine(target, recipe, runner, signal, pause, timeout, log)
     loadedWeights = keptWeights ?? (recipe.weightsGb || recipe.engine === 'llamacpp' ? '/workspace/mercury-host/' + recipe.id + '/weights' : undefined)
     }
     }
@@ -423,7 +423,6 @@ function startHostRemoteLogTail(id: string, generation: string, cluster: boolean
   )
 }
 
-type HostJobOptions = NonNullable<Parameters<typeof runHostJob>[2]>
 interface HostJobRun {
   key: string | undefined
   keyRefusal: string | undefined
@@ -432,7 +431,6 @@ interface HostJobPorts {
   id: string
   generation: string
   initial: HostRecord
-  options: HostJobOptions
   controller: AbortController
   signal: AbortSignal
   runner: HostRunner
@@ -495,7 +493,7 @@ function hostBankFailed({ id, generation, initial }: HostJobPorts, { log }: Host
     removeHostRecord(id)
   }
 }
-async function hostWatchRound(watch: HostWatchRun, { id, generation, options, signal, runner, vendor }: HostJobPorts, { clean, log }: HostJobTools, { recipe, clients, runpod, pollMs, maxPrice, model, rest }: HostWatchPorts, current: HostRecord): Promise<boolean> {
+async function hostWatchRound(watch: HostWatchRun, { id, generation, signal, runner, vendor }: HostJobPorts, { clean, log }: HostJobTools, { recipe, clients, runpod, pollMs, maxPrice, model, rest }: HostWatchPorts, current: HostRecord): Promise<boolean> {
   let offer: HostOffer | undefined
   let hit: HostVendorId = 'runpod'
   let volume: KeptVolume | undefined
@@ -618,7 +616,7 @@ async function hostWatchRound(watch: HostWatchRun, { id, generation, options, si
   hostNotice(setupRecord, 'rented', rentedWords)
   removeHostRecord(id)
   if (!reconcileRecord(hostDirectory(), 'host-' + id.toLowerCase())) {
-    await runHostJob(setupRecord.id, setupRecord.generation!, options)
+    await runHostJob(setupRecord.id, setupRecord.generation!)
   }
   return true
 }
@@ -632,7 +630,7 @@ function hostWatchFailed(watch: HostWatchRun, { id, generation }: HostJobPorts, 
     hostNotice(failedRecord, 'failed', failedRecord.name + ' · ' + words)
   }
 }
-async function hostJobServe(run: HostJobRun, { id, initial, options, signal, runner, pause, vendor }: HostJobPorts, { endpointKey, clean, mark, log }: HostJobTools, { api, recipe, endpointBase, loadedWeights, port, target, setupSignal }: HostServePorts): Promise<void> {
+async function hostJobServe(run: HostJobRun, { id, initial, signal, runner, pause, vendor }: HostJobPorts, { endpointKey, clean, mark, log }: HostJobTools, { api, recipe, endpointBase, loadedWeights, port, target, setupSignal }: HostServePorts): Promise<void> {
   let provider = initial.provider ?? ('pod-' + id.toLowerCase().replaceAll('_', '-')).slice(0, 32)
   const result = await runLlmHost(async question => {
     switch (question.step) {
@@ -660,7 +658,7 @@ async function hostJobServe(run: HostJobRun, { id, initial, options, signal, run
   const switched = await switchRentingSession(record, result.model)
   hostNotice(record, 'ready', hostReadyWords(recipe.label, result.model, record, switched))
   if (switched && modelBefore && modelBefore !== result.model && !record.sessionModelBefore) patchHostRecord(id, { sessionModelBefore: modelBefore, sessionModel: result.model })
-  if (options.keepAlive !== false && HOST_VENDOR_INFO[vendor].sleepsAfterMinutes === undefined) {
+  if (HOST_VENDOR_INFO[vendor].sleepsAfterMinutes === undefined) {
     const reconnects = 5
     const reconnect = async (why: string): Promise<void> => {
       if (api.capabilities.managed || !target || port === undefined) throw new Error('The ' + vendorResourceWord(vendor) + ' no longer answers: ' + why)

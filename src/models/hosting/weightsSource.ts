@@ -33,7 +33,6 @@ export interface WeightsSourceContext {
   volume?: KeptVolume
   volumeReason?: string
   token?: string
-  hubBase?: string
   remembered?: string
 }
 interface WeightsSourceChoice { value: WeightsSourceKind; label: string; source?: WeightsSource; reason?: string }
@@ -94,13 +93,13 @@ function weightsSourceChoices(context: WeightsSourceContext): WeightsSourceChoic
     : { value: 'volume', source: { kind: 'volume', volumeId: context.volume.id }, label: 'Kept volume · ' + weightsSourceWords({ kind: 'volume', volumeId: context.volume.id }, recipe, context.volume) }
   return [huggingface, privateRepo, bank, volume]
 }
-async function readPrivateRepo(context: Pick<WeightsSourceContext, 'recipe' | 'token' | 'hubBase'>, repo: string, signal: AbortSignal): Promise<{ ok: true; source: WeightsSource & { kind: 'private-repo' } } | { ok: false; words: string }> {
+async function readPrivateRepo(context: Pick<WeightsSourceContext, 'recipe' | 'token'>, repo: string, signal: AbortSignal): Promise<{ ok: true; source: WeightsSource & { kind: 'private-repo' } } | { ok: false; words: string }> {
   if (!REPO_PATTERN.test(repo)) return { ok: false, words: 'Give the repository as namespace/name.' }
   const tokenRead = context.token ? { state: 'ok' as const, token: context.token } : huggingFaceTokenRead()
   if (tokenRead.state === 'unread') return { ok: false, words: huggingFaceTokenUnreadWords(tokenRead.error) }
   if (tokenRead.state !== 'ok') return { ok: false, words: 'No Hugging Face sign-in · /logins huggingface' }
   const token = tokenRead.token
-  const read = await fetchHuggingFaceRepo(repo, { token, base: context.hubBase ?? huggingFaceHubBase(), signal })
+  const read = await fetchHuggingFaceRepo(repo, { token, base: huggingFaceHubBase(), signal })
   if (!read.ok) return { ok: false, words: repo + ' · ' + read.words }
   const needed = neededFiles(context.recipe)
   const listed = new Map(read.files.map(file => [file.path, file]))

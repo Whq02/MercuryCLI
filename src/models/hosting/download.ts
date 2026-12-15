@@ -2,18 +2,18 @@ import type { HostRecipe } from './recipes.js'
 import { gigabytes } from './volumes.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
-export interface DownloadWatchOptions { deadlineSeconds?: number; stallSeconds?: number; stallBytes?: number; stallPollSeconds?: number; netDevPath?: string }
+export interface DownloadWatchOptions { deadlineSeconds?: number }
 const keptStall = { seconds: 600, bytes: 1e9, pollSeconds: 30 }
 export const keptStallWords = 'under ' + keptStall.bytes / 1e9 + ' GB in ' + keptStall.seconds / 60 + ' min'
 export const keptDownloadMinutes = (recipe: HostRecipe): number => 30 + Math.ceil(recipe.weightsGb / 6)
 export const keptRunMs = (recipe: HostRecipe): number => (90 + Math.ceil(recipe.weightsGb / 4)) * 60_000
 
 export function downloadWatchScript(expectedBytes: number, options: DownloadWatchOptions = {}): string {
-  return `stall_seconds = ${options.stallSeconds ?? keptStall.seconds}
-stall_bytes = ${options.stallBytes ?? keptStall.bytes}
-stall_poll = ${options.stallPollSeconds ?? keptStall.pollSeconds}
+  return `stall_seconds = ${keptStall.seconds}
+stall_bytes = ${keptStall.bytes}
+stall_poll = ${keptStall.pollSeconds}
 deadline_seconds = ${options.deadlineSeconds ?? 0}
-net_dev = ${JSON.stringify(options.netDevPath ?? '/proc/net/dev')}
+net_dev = '/proc/net/dev'
 def disk_bytes():
     apparent = allocated = 0
     for base, _, names in os.walk(root):

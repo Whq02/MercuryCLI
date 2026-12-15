@@ -346,7 +346,7 @@ export async function engineDeathAfterReady(target: SshTarget, recipe: HostRecip
   if (!log.includes('MERCURY_ENGINE_EXITED')) return
   return engineDeathAfterReadyWords(log)
 }
-export async function waitHostEngine(target: SshTarget, recipe: HostRecipe, runner: HostRunner, signal: AbortSignal, pauseMs = 5000, timeoutMs = 90 * 60_000, onLog: (text: string) => void = () => {}, progressGraceMs = ENGINE_PROGRESS_GRACE_MS): Promise<void> {
+export async function waitHostEngine(target: SshTarget, recipe: HostRecipe, runner: HostRunner, signal: AbortSignal, pauseMs = 5000, timeoutMs = 90 * 60_000, onLog: (text: string) => void = () => {}): Promise<void> {
   const started = Date.now()
   let last = ''
   let previous: string[] = []
@@ -357,7 +357,7 @@ export async function waitHostEngine(target: SshTarget, recipe: HostRecipe, runn
   const notReady = (): Error => new Error('Engine not ready. The engine printed nothing new for ' + minutes(Date.now() - progressedAt) + ' after its ' + minutes(timeoutMs) + ' setup budget; it may still be loading on the machine. Last engine lines: ' + last)
   await pollUntil(
     async () => {
-      if (!(Date.now() - started < timeoutMs || progressed && Date.now() - progressedAt < progressGraceMs)) throw notReady()
+      if (!(Date.now() - started < timeoutMs || progressed && Date.now() - progressedAt < ENGINE_PROGRESS_GRACE_MS)) throw notReady()
       const log = await runner.run('ssh', [...sshArguments(target), enginePollCommand(dir)], signal)
       const rows = log.trimEnd().split('\n')
       let overlap = Math.min(previous.length, rows.length)
@@ -368,7 +368,7 @@ export async function waitHostEngine(target: SshTarget, recipe: HostRecipe, runn
       if (failed) throw failed
       try { await runner.run('ssh', [...sshArguments(target), 'curl -fsS --max-time 10 http://127.0.0.1:30000/health && curl -fsS --max-time 10 http://127.0.0.1:30000/v1/models'], signal); return true } catch (error) { last = String(error) }
       last = log || last
-      if (!(Date.now() - started < timeoutMs || progressed && Date.now() - progressedAt < progressGraceMs)) throw notReady()
+      if (!(Date.now() - started < timeoutMs || progressed && Date.now() - progressedAt < ENGINE_PROGRESS_GRACE_MS)) throw notReady()
     },
     pauseMs,
     Infinity,
