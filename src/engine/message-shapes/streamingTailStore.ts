@@ -1,6 +1,5 @@
 
 import type { TextPhase } from './wire.js'
-import { fluxCount, fluxMark } from '../../integrations/media-flux/fluxProbe.js'
 import { registerFlushProbe } from '../../screen/renderer/root/flush-registry.js'
 import { startTimeout, stopTimeout, type TimerHandle } from '../../platform/async/timers.js'
 
@@ -64,8 +63,6 @@ export function createStreamingTailStore(
     if (published === fresh) return
     published = fresh
     if (disposed) return
-    fluxCount('tail-publish')
-    fluxMark('tail:publish')
     for (const cb of listeners) cb()
   }
 
@@ -102,7 +99,6 @@ export function createStreamingTailStore(
         publishNow()
         return
       }
-      fluxCount('tail-coalesced')
       if (timer === null) {
         timer = setTimer(publishNow, Math.max(1, intervalMs - sincePublish))
       }

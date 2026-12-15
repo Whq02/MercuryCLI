@@ -61,7 +61,5 @@ export async function startDispatch(
       writeSync(1, refusedOutcomeLine([`mercury run stopped before the turn (${signal})`], 'interrupt', 'interrupted'))
     })
   }
-  const { fluxProbeEnabled } = await import('../../integrations/media-flux/fluxProbe.js')
-  fluxProbeEnabled()
   return { stampFlagEnv, profileCheckpoint, multiplexedWorktree, opensASession, playsBeside, settledSplash }
 }

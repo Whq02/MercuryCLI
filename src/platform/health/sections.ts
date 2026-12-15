@@ -11,7 +11,6 @@ import { durabilityChecks } from './sections/durability.js'
 import { nativeOwnershipChecks } from './sections/native-ownership.js'
 import { profileChecks } from './sections/profile.js'
 import { codingLoopFastChecks } from './sections/coding-loop-fast.js'
-import { fluxChecks } from './sections/flux.js'
 import { toolCapabilityFastChecks } from './sections/tool-capability-fast.js'
 
 const sections: HealthSectionRows[] = [
@@ -27,7 +26,6 @@ const sections: HealthSectionRows[] = [
   { id: 'native-ownership', title: 'TERMINAL RUNTIME', checks: nativeOwnershipChecks },
   { id: 'profile', title: 'PROFILE', checks: profileChecks },
   { id: 'coding-loop-fast', title: 'CODING LOOP', checks: codingLoopFastChecks },
-  { id: 'flux', title: 'TERMINAL FLUIDITY', checks: fluxChecks },
   { id: 'tool-capability-fast', title: 'TOOL CAPABILITY', checks: toolCapabilityFastChecks },
 ]
 

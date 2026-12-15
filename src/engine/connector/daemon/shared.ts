@@ -1,6 +1,5 @@
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import type { PastedContent } from '../../../platform/config/schema.js'
-import { fluxMark } from '../../../integrations/media-flux/fluxProbe.js'
 import type { SendReceiptV1 } from '../types.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 
@@ -24,7 +23,6 @@ export const ECHO_RETIRE_MS = 10 * 60_000
 export const REFUSED_EMPTY: SendReceiptV1 = Object.freeze<SendReceiptV1>({ state: 'refused', detail: 'nothing to send' })
 
 export function emitAll(listeners: Listeners, what: string): void {
-  fluxMark(`emit:${what}`)
   for (const l of [...listeners]) {
     try {
       l()
