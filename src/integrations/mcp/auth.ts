@@ -724,7 +724,7 @@ export async function performMCPOAuthFlow(
   serverConfig: McpServerConfig,
   onAuthorizationUrl: (url: string) => void,
   abortSignal?: AbortSignal,
-  opts?: { skipBrowserOpen?: boolean; onWaitingForCallback?: (submit: (pastedUrl: string) => void) => void },
+  opts?: { skipBrowserOpen?: boolean },
 ): Promise<void> {
   const config = serverConfig as RemoteServerConfig
   const serverUrl = config.url ?? ''
@@ -852,39 +852,6 @@ export async function performMCPOAuthFlow(
       reject(new Error('Authentication timed out'))
     }), FLOW_TIMEOUT_MS)
     timeout.unref()
-
-    opts?.onWaitingForCallback?.((pasted: string) => {
-      let parsed: URL
-      try {
-        parsed = new URL(pasted)
-      } catch (error) {
-        passedOver(error)
-        return
-      }
-      const error = parsed.searchParams.get('error')
-      if (error) {
-        settle(() => {
-          cleanup()
-          reject(new Error(`OAuth error: ${error}`))
-        })
-        return
-      }
-      const received = parsed.searchParams.get('code')
-      if (!received) return
-      if (parsed.searchParams.get('state') !== expectedState) {
-        settle(() => {
-          cleanup()
-          reject(new Error('OAuth state mismatch on pasted callback'))
-        })
-        return
-      }
-      const iss = parsed.searchParams.get('iss') ?? undefined
-      settle(() => {
-        cleanup()
-        codeObtained = true
-        resolve({ code: received, ...(iss === undefined ? {} : { iss }) })
-      })
-    })
 
     void (async () => {
       try {
