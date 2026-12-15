@@ -4,8 +4,7 @@ The Python half of Mercury's Blender bridge. This directory ships as
 SOURCE inside the Mercury tree (`assets/blender/bridge/`), is baked into
 the build by `scripts/blender-bridge/regen-bridge.mjs`, and is materialized
 into the Blender user addon home by the
-Mercury tool's `op:"blender_bridge_install"`. It never runs inside
-Mercury's own test pool — runs-in-Blender is the written Mac drill.
+Mercury tool's `op:"blender_bridge_install"`.
 
 ## What it is
 
