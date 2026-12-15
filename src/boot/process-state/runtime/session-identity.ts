@@ -6,7 +6,6 @@ import { passedOver } from 'src/platform/errors/passedOver.js'
 import { createSignal } from 'src/platform/async/signal.js'
 
 function startFolder(): string {
-  if (typeof process === 'undefined' || typeof cwd !== 'function' || typeof realpathSync !== 'function') return ''
   const folder = cwd()
   try {
     return realpathSync(folder).normalize('NFC')
