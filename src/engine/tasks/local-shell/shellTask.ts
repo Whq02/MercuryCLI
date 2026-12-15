@@ -23,7 +23,6 @@ import { abortSpeculation } from '../../../screen/prompt-suggestion/speculation.
 import { processOwnerForLane } from '../../run-owner/resolveOwner.js'
 import { recordTaskLaunch, settleTaskLaunch } from '../taskLaunchLedger.js'
 import { recordTaskOutcome, shellOutcomeState } from '../taskOutcomeEnvelope.js'
-import { backgroundCrewmateTask, isCrewmateTask } from '../local-agent/crewmateTask.js'
 import { getCwd } from '../../../platform/files/cwd.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { logError } from '../../../platform/logs/errorLog.js'
@@ -665,54 +664,6 @@ export function markTaskNotified(taskId: string, setAppState: SetAppState): void
   )
 }
 
-function backgroundRegisteredTask(
-  taskId: string,
-  getAppState: () => AppState,
-  setAppState: SetAppState,
-): boolean {
-  const task = getAppState().tasks?.[taskId]
-  if (!task || !isLocalShellTask(task)) return false
-  if (task.isBackgrounded) return false
-  if (task.status !== 'running') return false
-  const shellCommand = task.shellCommand
-  if (!shellCommand) return false
-  if (!shellCommand.background(taskId)) return false
-
-  updateTaskState<LocalShellTaskState>(taskId, setAppState, current => ({
-    ...current,
-    isBackgrounded: true,
-  }))
-
-  const cancelWatchdog =
-    task.kind === 'monitor'
-      ? undefined
-      : armStallWatchdog({
-          taskId,
-          description: task.description,
-          toolUseId: task.toolUseId,
-          agentId: task.agentId,
-        })
-  void recordTaskLaunch(getSessionId(), {
-    taskId,
-    kind: task.kind === 'monitor' ? 'monitor' : 'shell',
-    toolUseId: task.toolUseId ?? '',
-    description: task.description ?? '',
-    command: task.command ?? '',
-    persistent: false,
-    outputPath: getTaskOutputPath(taskId),
-    pid: typeof shellCommand.pid === 'number' ? shellCommand.pid : null,
-    armedAt: task.startTime,
-  })
-  void settleShellTask({
-    taskId,
-    shellCommand,
-    setAppState,
-    cancelWatchdog,
-    runCleanupAfterUpdate: true,
-  })
-  return true
-}
-
 export function backgroundExistingForegroundTask(
   taskId: string,
   shellCommand: ShellCommand,
@@ -753,20 +704,6 @@ export function backgroundExistingForegroundTask(
     runCleanupAfterUpdate: true,
   })
   return true
-}
-
-export function backgroundAll(getAppState: () => AppState, setAppState: SetAppState): void {
-  const tasks = Object.values(getAppState().tasks ?? {})
-  for (const task of tasks) {
-    if (isLocalShellTask(task) && !task.isBackgrounded && task.status === 'running') {
-      backgroundRegisteredTask(task.id, getAppState, setAppState)
-    }
-  }
-  for (const task of tasks) {
-    if (isCrewmateTask(task) && !task.isBackgrounded && task.status === 'running') {
-      backgroundCrewmateTask(task.id, getAppState, setAppState)
-    }
-  }
 }
 
 

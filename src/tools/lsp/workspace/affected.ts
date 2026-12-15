@@ -1,14 +1,13 @@
-import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path'
+import { basename, dirname, extname, join, relative, resolve } from 'node:path'
 import { relativeKey } from '../../../platform/host-os/paths.js'
 import { controlCharacterPathRefusal } from '../../../platform/files/path.js'
-import type { ToolUseContext } from '../../kit/tool.js'
 import { collection, type TestRun } from './collection.js'
 import { inside, readWorkspaceText, type ReadScope } from './files.js'
-import { dependants, family, readGraph, type Graph } from './graph.js'
+import { dependants, family, type Graph } from './graph.js'
 import { importReach } from './imports.js'
 import type { Unit } from './manifests.js'
 import { cargoTestTargets, goTags } from './targets.js'
-import { DECLARED_CHECKS, TEST_MAP, declaredTests, type DeclaredTests } from './testMap.js'
+import { DECLARED_CHECKS, TEST_MAP, type DeclaredTests } from './testMap.js'
 
 export type TestCommand = { cwd: string; argv: string[] }
 type TestFile = { dir: string; path: string; framework?: string }
@@ -243,31 +242,3 @@ export async function selectAffected(graph: Graph, changed: string[], uses: stri
   return { packages: [...new Set([...affected].map(item => item.name))].sort(), tests: suggestions.map(test => test.path).sort(), suggestions, selections, commands: [...commands.values()], limitations: [...new Set(limitations)] }
 }
 
-export async function affectedByFiles(root: string, changedFiles: readonly string[], scope: ReadScope = {}, paired: readonly string[] = [], map?: DeclaredTests): Promise<Affected> {
-  scope.signal?.throwIfAborted()
-  const dir = resolve(root)
-  const files = [...new Set(changedFiles.map(file => resolve(dir, file)))].filter(file => inside(dir, file) && (!scope.allow || scope.allow(file)))
-  if (!files.length) return { packages: [], tests: [], suggestions: [], selections: [], commands: [], limitations: ['no readable changed files'] }
-  const graph = await readGraph(dir, [...files, ...map?.files.keys() ?? []], scope)
-  const selected = await selectAffected(graph, files, [], scope, new Set(paired.map(file => resolve(dir, file))), map)
-  scope.signal?.throwIfAborted()
-  return selected
-}
-
-export async function foldSelections(root: string, shared: readonly string[], paired: readonly string[], scope: ReadScope, honoured?: (root: string) => boolean | Promise<boolean>): Promise<TestFile[]> {
-  const named = shared.filter(file => !isAbsolute(file) && !controlCharacterPathRefusal(file))
-  if (!named.length) return []
-  const dir = resolve(root)
-  const map = await declaredTests(dir, named.map(file => resolve(dir, file)), scope, honoured)
-  const files = named.filter(file => {
-    const kind = family(file)
-    return kind === 'node' || kind === 'python' || map.sources.has(resolve(dir, file))
-  })
-  if (!files.length) return []
-  return (await affectedByFiles(root, files, scope, paired, map)).selections
-}
-
-export async function foldTests(context: ToolUseContext, root: string, shared: readonly string[], paired: readonly string[]): Promise<TestFile[]> {
-  const { scopeFor } = await import('./scope.js')
-  return foldSelections(root, shared, paired, scopeFor(context, []))
-}

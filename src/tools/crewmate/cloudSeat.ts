@@ -102,10 +102,6 @@ export function cloudRunnersMode(): CloudRunnerMode {
   return getSettingsForSource('userSettings')?.cloudRunners?.mode ?? CLOUD_RUNNER_MODE_DEFAULT
 }
 
-export function cloudRunnersEnabled(): boolean {
-  return cloudRunnersMode() !== 'off'
-}
-
 function missingAutoSetting(name: string): Error {
   return new Error(`Cloud crewmates start without asking only inside limits you set, and ${name} is not set, so nothing was started. Set it in your user settings, or use mercury cloud mode ask.`)
 }
