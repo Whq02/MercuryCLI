@@ -6,10 +6,6 @@ const MAX_TRACKED_WARNING_KEYS = 1000
 const warningCounts = new Map<string, number>()
 let registeredListener: ((warning: Error) => void) | null = null
 
-function isDevelopmentMode(): boolean {
-  return process.env.NODE_ENV === 'development'
-}
-
 const INTERNAL_WARNING_PATTERNS: RegExp[] = [
   /MaxListenersExceededWarning.*AbortSignal/,
   /MaxListenersExceededWarning.*EventTarget/,
@@ -32,7 +28,7 @@ function handleWarning(warning: Error): void {
 
 export function initializeWarningHandler(): void {
   if (registeredListener !== null && process.listeners('warning').includes(registeredListener)) return
-  if (!isDevelopmentMode()) process.removeAllListeners('warning')
+  process.removeAllListeners('warning')
   process.on('warning', handleWarning)
   registeredListener = handleWarning
 }
