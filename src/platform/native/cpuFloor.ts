@@ -60,27 +60,21 @@ const FLOOR_ERROR_MARK = 'MERCURY_NATIVE_FLOOR_ERROR '
 const ILLEGAL_INSTRUCTION_STATUS = 0xc000001d
 const CPU_FLOOR_HELPER_TIMEOUT_MS = 10_000
 
-interface CpuFloorHelperOptions {
-  exe?: string
-  timeoutMs?: number
-}
-
 interface HelperEnd {
   status: number | null
   signal: string | null
   stderr: string
 }
 
-function helperFaulted(end: HelperEnd, parent: { platform: string; bun: boolean } = { platform: process.platform, bun: process.versions.bun !== undefined }): boolean {
+function helperFaulted(end: HelperEnd): boolean {
   if (end.signal === 'SIGILL') return true
   if (end.status === ILLEGAL_INSTRUCTION_STATUS || end.status === ILLEGAL_INSTRUCTION_STATUS - 2 ** 32) return true
-  if (parent.bun && parent.platform === 'win32' && end.status === ILLEGAL_INSTRUCTION_STATUS % 256) return true
+  if (process.versions.bun !== undefined && process.platform === 'win32' && end.status === ILLEGAL_INSTRUCTION_STATUS % 256) return true
   return end.signal !== null && /illegal instruction/i.test(end.stderr)
 }
 
-function probeCpuFloorByLoad(file: string, pack: NativePack, opts: CpuFloorHelperOptions = {}): CpuFloorProbe {
-  const exe = opts.exe ?? process.execPath
-  const timeout = opts.timeoutMs ?? CPU_FLOOR_HELPER_TIMEOUT_MS
+function probeCpuFloorByLoad(file: string, pack: NativePack): CpuFloorProbe {
+  const timeout = CPU_FLOOR_HELPER_TIMEOUT_MS
   const say = (mark: string, expr: string): string => `process.stdout.write(${JSON.stringify(mark)} + ${expr} + "\\n")`
   const firstLine = 'String(e && e.message || e).split("\\n")[0]'
   const script = [
@@ -91,7 +85,7 @@ function probeCpuFloorByLoad(file: string, pack: NativePack, opts: CpuFloorHelpe
   ].join('; ')
   let res: ReturnType<typeof spawnSync>
   try {
-    res = spawnSync(exe, ['-e', script], { encoding: 'utf8', timeout, windowsHide: true, env: subprocessEnv() })
+    res = spawnSync(process.execPath, ['-e', script], { encoding: 'utf8', timeout, windowsHide: true, env: subprocessEnv() })
   } catch (error) {
     return { state: 'unknown', via: 'helper', note: `the helper process could not start: ${error instanceof Error ? error.message : String(error)}` }
   }
@@ -138,22 +132,16 @@ interface CpuFloorQuestion {
   file?: string | null
   pack?: NativePack
   ask?: () => CpuFloorAnswer
-  arch?: string
-  platform?: string
-  helper?: CpuFloorHelperOptions
 }
 
 const probes = new Map<string, CpuFloorProbe>()
-let seededProbe: CpuFloorProbe | null = null
 
 export function probeCpuFloor(opts: CpuFloorQuestion = {}): CpuFloorProbe {
-  if (seededProbe !== null) return seededProbe
-  const arch = opts.arch ?? process.arch
-  const platform = opts.platform ?? process.platform
+  const arch = process.arch
+  const platform = process.platform
   const file = opts.file ?? null
-  const live = arch === process.arch && platform === process.platform && opts.helper === undefined
   const key = `${opts.ask === undefined ? 'helper' : 'library'} ${file ?? ''}`
-  const known = live ? probes.get(key) : undefined
+  const known = probes.get(key)
   if (known !== undefined) return known
   let probe: CpuFloorProbe
   if (arch !== 'x64') probe = { state: 'met', via: 'architecture' }
@@ -165,11 +153,11 @@ export function probeCpuFloor(opts: CpuFloorQuestion = {}): CpuFloorProbe {
     } else if (opts.ask !== undefined) {
       probe = askLibrary(opts.ask)
     } else if (file !== null && opts.pack !== undefined) {
-      probe = probeCpuFloorByLoad(file, opts.pack, opts.helper ?? {})
+      probe = probeCpuFloorByLoad(file, opts.pack)
     } else {
       probe = { state: 'unknown', via: 'flags', note: platform === 'win32' ? 'Windows keeps no instruction-set list and no pack was given to load' : `${platform} reported no instruction-set flags and no pack was given to load` }
     }
   }
-  if (live) probes.set(key, probe)
+  probes.set(key, probe)
   return probe
 }

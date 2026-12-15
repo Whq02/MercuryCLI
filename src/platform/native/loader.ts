@@ -37,16 +37,14 @@ function askFloor(file: string, pack: NativePack): CpuFloorAnswer {
   return namespace.cpuFloor()
 }
 
-type Host = { arch?: string; platform?: string }
-
-function floorOf(pack: 'embed' | 'whisper', resolved: Resolved, host: Host = {}): CpuFloorProbe {
-  if (resolved.packs.includes('whisper')) return probeCpuFloor({ ...host, file: resolved.file, pack })
-  return probeCpuFloor({ ...host, file: resolved.file, ask: () => askFloor(resolved.file, pack) })
+function floorOf(pack: 'embed' | 'whisper', resolved: Resolved): CpuFloorProbe {
+  if (resolved.packs.includes('whisper')) return probeCpuFloor({ file: resolved.file, pack })
+  return probeCpuFloor({ file: resolved.file, ask: () => askFloor(resolved.file, pack) })
 }
 
-export function nativeCpuFloor(pack: 'embed' | 'whisper', host: Host = {}): CpuFloorProbe {
+export function nativeCpuFloor(pack: 'embed' | 'whisper'): CpuFloorProbe {
   const resolution = resolveNativePack(pack)
-  return resolution.state === 'ok' ? floorOf(pack, resolution, host) : probeCpuFloor(host)
+  return resolution.state === 'ok' ? floorOf(pack, resolution) : probeCpuFloor()
 }
 
 function loadRemedy(pack: NativePack, message: string): string {
