@@ -62,7 +62,6 @@ interface Lock {
 }
 
 const argv = process.argv.slice(2)
-const checkOnly = argv.includes('--check')
 const force = argv.includes('--force')
 const all = argv.includes('--all')
 const native = argv.includes('--native')
@@ -459,28 +458,6 @@ async function buildOne(lock: Lock, platform: BashPackPlatform): Promise<void> {
 async function main(): Promise<void> {
   const lock = readLock()
   const platforms = selectPlatforms(lock)
-  if (checkOnly) {
-    let stale = 0
-    for (const platform of platforms) {
-      const invalid = packInvalidReason(lock, platform)
-      if (invalid === null) {
-        const checked = checkBashPackDir(packDirFor(platform), { platform })
-        const builderNote =
-          checked.state === 'ok' && checked.manifest.source === 'gnu-tarball'
-            ? `builder: ${checked.manifest.builder ?? checked.manifest.toolchain}`
-            : 'builder: unknown'
-        console.log(`build-bash --check: OK — ${BASH_PACK_NAME} ${lock.version} ${platform} pack valid against the lock's digests (the tarball and ${lock.patches.length} patches by sha256, the flags, the binary's own sha256; ${builderNote}); no signature is checked: the key in the lock is a note of what the pins were verified with by hand on ${lock.pinsVerifiedWith.on}`)
-      } else {
-        stale++
-        console.error(`build-bash --check: STALE — ${platform}: ${invalid}`)
-      }
-    }
-    if (stale > 0) {
-      console.error('  remedy: bun run scripts/vendor/build-bash.ts (downloads the pinned tarball and patches, verifies each sha256, builds and installs the pack)')
-      process.exit(2)
-    }
-    process.exit(0)
-  }
   for (const platform of platforms) {
     const invalid = packInvalidReason(lock, platform, { requireDocker: !native })
     if (invalid === null && !force) {

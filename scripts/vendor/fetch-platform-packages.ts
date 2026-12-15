@@ -24,7 +24,6 @@ interface CacheManifest {
 }
 
 const argv = process.argv.slice(2)
-const checkOnly = argv.includes('--check')
 const force = argv.includes('--force')
 
 function fail(msg: string): never {
@@ -133,25 +132,6 @@ async function main(): Promise<void> {
   })
   const cacheDir = platformPackagesCacheDir(ROOT, platform, arch)
   const manifest = readCacheManifest(cacheDir)
-
-  if (checkOnly) {
-    let stale = 0
-    for (const pkg of locked) {
-      const inModules = resolvePlatformPackage(ROOT, platform, arch, pkg.name)?.source === 'node_modules'
-      const invalid = inModules ? null : cacheInvalidReason(cacheDir, manifest, pkg)
-      if (invalid === null) {
-        console.log(`fetch-platform-packages --check: OK — ${pkg.name}@${pkg.version} (${inModules ? 'node_modules carries it' : `vendor cache valid for ${target}`})`)
-      } else {
-        stale++
-        console.error(`fetch-platform-packages --check: STALE — ${pkg.name} for ${target}: ${invalid}`)
-      }
-    }
-    if (stale > 0) {
-      console.error(`  remedy: bun run scripts/vendor/fetch-platform-packages.ts --target ${target} (downloads the lock-pinned tarballs, verifies their integrity, installs them under vendor/platform-packages)`)
-      process.exit(2)
-    }
-    process.exit(0)
-  }
 
   const records: Record<string, PackageRecord> = { ...(manifest?.target === target ? manifest.packages : {}) }
   let prepared = 0

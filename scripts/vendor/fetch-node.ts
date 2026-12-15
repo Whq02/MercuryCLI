@@ -72,7 +72,6 @@ interface VendorManifest {
 }
 
 const argv = process.argv.slice(2)
-const checkOnly = argv.includes('--check')
 const force = argv.includes('--force')
 const all = argv.includes('--all')
 
@@ -417,24 +416,6 @@ async function secureLibrary(carried: CarriedLibrary): Promise<Uint8Array> {
 async function main(): Promise<void> {
   const lock = readLock()
   const platforms = selectPlatforms()
-
-  if (checkOnly) {
-    let stale = 0
-    for (const platform of platforms) {
-      const invalid = cacheInvalidReason(lock, platform)
-      if (invalid === null) {
-        console.log(`fetch-node --check: OK — node ${lock.version} ${platform} cache valid against the lock`)
-      } else {
-        stale++
-        console.error(`fetch-node --check: STALE — ${platform}: ${invalid}`)
-      }
-    }
-    if (stale > 0) {
-      console.error('  remedy: bun run scripts/vendor/fetch-node.ts (downloads the pinned archive, verifies sha256, installs the runtime binary + licence)')
-      process.exit(2)
-    }
-    process.exit(0)
-  }
 
   for (const platform of platforms) {
     const invalid = cacheInvalidReason(lock, platform)

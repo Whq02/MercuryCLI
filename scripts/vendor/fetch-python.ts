@@ -51,7 +51,6 @@ interface VendorManifest {
 }
 
 const argv = process.argv.slice(2)
-const checkOnly = argv.includes('--check')
 const force = argv.includes('--force')
 const all = argv.includes('--all')
 
@@ -272,24 +271,6 @@ async function secureArchive(lock: Lock, platform: PythonPackPlatform): Promise<
 async function main(): Promise<void> {
   const lock = readLock()
   const platforms = selectPlatforms()
-
-  if (checkOnly) {
-    let stale = 0
-    for (const platform of platforms) {
-      const invalid = cacheInvalidReason(lock, platform)
-      if (invalid === null) {
-        console.log(`fetch-python --check: OK — python ${lock.version} ${platform} cache valid against the lock`)
-      } else {
-        stale++
-        console.error(`fetch-python --check: STALE — ${platform}: ${invalid}`)
-      }
-    }
-    if (stale > 0) {
-      console.error('  remedy: bun run scripts/vendor/fetch-python.ts (downloads the pinned archive, verifies sha256, installs the interpreter, its standard library and the licence files)')
-      process.exit(2)
-    }
-    process.exit(0)
-  }
 
   for (const platform of platforms) {
     const invalid = cacheInvalidReason(lock, platform)

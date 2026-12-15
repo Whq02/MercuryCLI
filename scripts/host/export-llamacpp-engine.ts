@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { LLAMACPP_ENGINE_IMAGE, LLAMACPP_ENGINE_SHA } from '../../src/models/hosting/recipes.ts'
-import { LLAMACPP_RELEASE } from '../../src/models/local-engine/server/identity.ts'
 
 const root = resolve(import.meta.dirname, '../..')
 const ASSET = 'assets/host/llamacpp-engine.json'

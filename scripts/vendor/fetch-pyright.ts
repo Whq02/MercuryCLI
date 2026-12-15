@@ -39,7 +39,6 @@ interface VendorManifest {
   treeDigest: string
 }
 
-const checkOnly = process.argv.includes('--check')
 const force = process.argv.includes('--force')
 
 function fail(msg: string): never {
@@ -138,16 +137,6 @@ function extractTarball(lock: Lock, tarballPath: string): void {
 async function main(): Promise<void> {
   const lock = readLock()
   const invalid = cacheInvalidReason(lock)
-
-  if (checkOnly) {
-    if (invalid === null) {
-      console.log(`fetch-pyright --check: OK — pyright ${lock.version} cache valid against the lock`)
-      process.exit(0)
-    }
-    console.error(`fetch-pyright --check: STALE — ${invalid}`)
-    console.error('  remedy: bun run scripts/vendor/fetch-pyright.ts (downloads the pinned tarball, verifies sha512, extracts)')
-    process.exit(2)
-  }
 
   if (invalid === null && !force) {
     console.log(`fetch-pyright: cache already valid for pyright ${lock.version} — nothing to do (--force re-fetches)`)

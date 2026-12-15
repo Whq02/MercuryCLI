@@ -50,7 +50,6 @@ interface Lock {
 }
 
 const argv = process.argv.slice(2)
-const checkOnly = argv.includes('--check')
 const force = argv.includes('--force')
 const all = argv.includes('--all')
 
@@ -220,24 +219,6 @@ async function secureArchive(lock: Lock, platform: BrushPackPlatform): Promise<s
 async function main(): Promise<void> {
   const lock = readLock()
   const platforms = selectPlatforms(lock)
-
-  if (checkOnly) {
-    let stale = 0
-    for (const platform of platforms) {
-      const invalid = cacheInvalidReason(lock, platform)
-      if (invalid === null) {
-        console.log(`fetch-brush --check: OK — ${BRUSH_PACK_NAME} ${lock.version} ${platform} pack valid against the lock`)
-      } else {
-        stale++
-        console.error(`fetch-brush --check: STALE — ${platform}: ${invalid}`)
-      }
-    }
-    if (stale > 0) {
-      console.error('  remedy: bun run scripts/vendor/fetch-brush.ts (downloads the pinned archive, verifies sha256, installs the binary + licence files)')
-      process.exit(2)
-    }
-    process.exit(0)
-  }
 
   for (const platform of platforms) {
     const invalid = cacheInvalidReason(lock, platform)

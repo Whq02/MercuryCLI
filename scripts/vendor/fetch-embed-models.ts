@@ -17,7 +17,6 @@ const ROOT = resolve(import.meta.dir, '..', '..')
 const CACHE_DIR = join(ROOT, 'vendor', 'embed-models')
 
 const argv = process.argv.slice(2)
-const checkOnly = argv.includes('--check')
 const force = argv.includes('--force')
 const all = argv.includes('--all')
 const defaultOnly = argv.includes('--default')
@@ -58,22 +57,6 @@ function cacheInvalidReason(row: EmbedModelRow): string | null {
 
 async function main(): Promise<void> {
   const rows = selectRows()
-  if (checkOnly) {
-    let stale = 0
-    for (const row of rows) {
-      const invalid = cacheInvalidReason(row)
-      if (invalid === null) console.log(`fetch-embed-models --check: OK — ${row.name} (${mbWords(row.bytes)}) cache valid against the lock`)
-      else {
-        stale++
-        console.error(`fetch-embed-models --check: STALE — ${row.name}: ${invalid}`)
-      }
-    }
-    if (stale > 0) {
-      console.error('  remedy: bun run scripts/vendor/fetch-embed-models.ts (downloads the pinned files, verifies sha256)')
-      process.exit(2)
-    }
-    process.exit(0)
-  }
   for (const row of rows) {
     const invalid = cacheInvalidReason(row)
     if (invalid === null && !force) {

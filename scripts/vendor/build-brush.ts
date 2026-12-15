@@ -47,7 +47,6 @@ interface Lock {
 const isBuildEntry = (p: LockBuildEntry | LockFetchEntry): p is LockBuildEntry => p.kind === 'build'
 
 const argv = process.argv.slice(2)
-const checkOnly = argv.includes('--check')
 const force = argv.includes('--force')
 
 function fail(msg: string): never {
@@ -282,16 +281,6 @@ async function main(): Promise<void> {
         `this command builds only the platforms the lock marks kind build (${builds.join(', ') || 'none'}).`,
     )
     process.exit(0)
-  }
-  if (checkOnly) {
-    const invalid = packInvalidReason(lock, entry, OUT_DIR, PLATFORM)
-    if (invalid === null) {
-      console.log(`build-brush --check: OK — ${BRUSH_PACK_NAME} ${lock.version} ${PLATFORM} pack valid against the lock's build entry`)
-      process.exit(0)
-    }
-    console.error(`build-brush --check: STALE — ${PLATFORM}: ${invalid}`)
-    console.error(`  remedy: ${RERUN} (cargo install --locked, then the pack install)`)
-    process.exit(2)
   }
   const invalid = packInvalidReason(lock, entry, OUT_DIR, PLATFORM)
   if (invalid === null && !force) {

@@ -44,7 +44,6 @@ interface VendorManifest {
   treeDigest: string
 }
 
-const checkOnly = process.argv.includes('--check')
 const force = process.argv.includes('--force')
 
 function fail(msg: string): never {
@@ -287,16 +286,6 @@ function prepackForTheBuild(lock: Lock): void {
 async function main(): Promise<void> {
   const lock = readLock()
   const invalid = cacheInvalidReason(lock)
-
-  if (checkOnly) {
-    if (invalid === null) {
-      console.log(`fetch-grammars --check: OK — ${lock.name} ${lock.version} cache valid against the lock`)
-      process.exit(0)
-    }
-    console.error(`fetch-grammars --check: STALE — ${invalid}`)
-    console.error('  remedy: bun run scripts/vendor/fetch-grammars.ts (downloads the pinned tarball, verifies sha512 + per-file sha256, installs)')
-    process.exit(2)
-  }
 
   if (invalid === null && !force) {
     console.log(`fetch-grammars: cache already valid for ${lock.name} ${lock.version} (--force re-fetches)`)

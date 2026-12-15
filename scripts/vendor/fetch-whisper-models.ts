@@ -17,7 +17,6 @@ const ROOT = resolve(import.meta.dir, '..', '..')
 const CACHE_DIR = join(ROOT, 'vendor', 'whisper-models')
 
 const argv = process.argv.slice(2)
-const checkOnly = argv.includes('--check')
 const force = argv.includes('--force')
 const all = argv.includes('--all')
 
@@ -56,22 +55,6 @@ function cacheInvalidReason(row: WhisperModelRow): string | null {
 
 async function main(): Promise<void> {
   const rows = selectRows()
-  if (checkOnly) {
-    let stale = 0
-    for (const row of rows) {
-      const invalid = cacheInvalidReason(row)
-      if (invalid === null) console.log(`fetch-whisper-models --check: OK — ${row.name} (${mbWords(row.bytes)}) cache valid against the lock`)
-      else {
-        stale++
-        console.error(`fetch-whisper-models --check: STALE — ${row.name}: ${invalid}`)
-      }
-    }
-    if (stale > 0) {
-      console.error('  remedy: bun run scripts/vendor/fetch-whisper-models.ts (downloads the pinned files, verifies sha256)')
-      process.exit(2)
-    }
-    process.exit(0)
-  }
   for (const row of rows) {
     const invalid = cacheInvalidReason(row)
     if (invalid === null && !force) {

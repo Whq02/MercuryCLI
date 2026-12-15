@@ -24,7 +24,6 @@ const valueOf = (flag: string): string | null => {
   const at = argv.indexOf(flag)
   return at === -1 ? null : (argv[at + 1] ?? '')
 }
-const checkOnly = argv.includes('--check')
 const force = argv.includes('--force')
 const all = argv.includes('--all')
 const offline = argv.includes('--offline')
@@ -116,23 +115,6 @@ async function main(): Promise<void> {
   }
   const platforms = selectPlatforms(lock)
   const packDirFor = (platform: string): string => join(PACK_ROOT, platform)
-
-  if (checkOnly) {
-    let stale = 0
-    for (const platform of platforms) {
-      const fault = bashWinPackFault(packDirFor(platform), lock, platform)
-      if (fault === null) console.log(`fetch-bash-win --check: OK — ${BASH_PACK_NAME} ${lock.msys2.bashVersion} ${platform} pack valid against the lock`)
-      else {
-        stale++
-        console.error(`fetch-bash-win --check: STALE — ${platform}: ${fault}`)
-      }
-    }
-    if (stale > 0) {
-      console.error('  remedy: bun run scripts/vendor/fetch-bash-win.ts --all (downloads the pinned MSYS2 packages, verifies each size and sha256, lays the pack out)')
-      process.exit(2)
-    }
-    process.exit(0)
-  }
 
   const wanted = platforms.filter(platform => {
     if (force) return true

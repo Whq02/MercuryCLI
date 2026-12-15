@@ -43,7 +43,6 @@ interface VendorManifest {
   leftOut?: { debugSymbols: { files: number; bytes: number } }
 }
 
-const checkOnly = process.argv.includes('--check')
 const force = process.argv.includes('--force')
 
 function fail(msg: string): never {
@@ -193,16 +192,6 @@ function extractWheel(lock: Lock, wheelPath: string): void {
 async function main(): Promise<void> {
   const lock = readLock()
   const invalid = cacheInvalidReason(lock)
-
-  if (checkOnly) {
-    if (invalid === null) {
-      console.log(`fetch-debugpy --check: OK — debugpy ${lock.version} cache valid against the lock`)
-      process.exit(0)
-    }
-    console.error(`fetch-debugpy --check: STALE — ${invalid}`)
-    console.error(`  remedy: bun run scripts/vendor/fetch-debugpy.ts (downloads the pinned wheel, verifies sha256, extracts)`)
-    process.exit(2)
-  }
 
   if (invalid === null && !force) {
     console.log(`fetch-debugpy: cache already valid for debugpy ${lock.version} — nothing to do (--force re-fetches)`)
