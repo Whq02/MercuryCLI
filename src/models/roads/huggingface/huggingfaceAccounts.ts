@@ -34,20 +34,20 @@ const WHOAMI_TIMEOUT_MS = 10_000
 export function huggingfaceHubBase(env: NodeJS.ProcessEnv = hostEnv()): string {
   return (flagEnv('MERCURY_HUGGINGFACE_HUB_BASE', env)?.trim() || HF_HUB_BASE_URL).replace(/\/+$/, '')
 }
-export function huggingfaceRouterBase(env: NodeJS.ProcessEnv = hostEnv()): string {
-  return (flagEnv('MERCURY_HUGGINGFACE_API_BASE', env)?.trim() || HF_ROUTER_BASE_URL).replace(/\/+$/, '')
+export function huggingfaceRouterBase(): string {
+  return (flagEnv('MERCURY_HUGGINGFACE_API_BASE')?.trim() || HF_ROUTER_BASE_URL).replace(/\/+$/, '')
 }
-export function huggingfaceChatCompletionsUrl(env: NodeJS.ProcessEnv = hostEnv()): string {
-  return `${huggingfaceRouterBase(env)}/chat/completions`
+export function huggingfaceChatCompletionsUrl(): string {
+  return `${huggingfaceRouterBase()}/chat/completions`
 }
-export function huggingfaceModelsUrl(env: NodeJS.ProcessEnv = hostEnv()): string {
-  return `${huggingfaceRouterBase(env)}/models`
+export function huggingfaceModelsUrl(): string {
+  return `${huggingfaceRouterBase()}/models`
 }
 export function huggingfaceOauthClientIdPin(env: NodeJS.ProcessEnv = hostEnv()): string | undefined {
   return flagEnv('MERCURY_HUGGINGFACE_OAUTH_CLIENT_ID', env)?.trim() || undefined
 }
-export function huggingfaceBillTo(env: NodeJS.ProcessEnv = hostEnv()): string | undefined {
-  return flagEnv('MERCURY_HUGGINGFACE_BILL_TO', env)?.trim() || undefined
+export function huggingfaceBillTo(): string | undefined {
+  return flagEnv('MERCURY_HUGGINGFACE_BILL_TO')?.trim() || undefined
 }
 
 
@@ -178,24 +178,16 @@ export function huggingfaceStoredTokenIdentity(key: string | undefined): Hugging
   return stored.keyTail === huggingfaceKeyTail(key) ? stored : undefined
 }
 
-
 export interface HuggingfaceOauthIo {
-  fetchImpl?: typeof fetch
   env?: NodeJS.ProcessEnv
-  now?: () => number
-}
-
-function oauthFetch(io?: HuggingfaceOauthIo): typeof fetch {
-  return io?.fetchImpl ?? getApiFetch()
 }
 
 async function postForm(
   url: string,
   form: Record<string, string>,
-  io?: HuggingfaceOauthIo,
 ): Promise<{ status: number; body: Record<string, unknown> }> {
-  const fetchImpl = oauthFetch(io)
-  const proxyOptions = io?.fetchImpl ? {} : getProxyFetchOptions()
+  const fetchImpl = getApiFetch()
+  const proxyOptions = getProxyFetchOptions()
   const response = await fetchWithProviderDeadline(fetchImpl, 'huggingface', LOGIN_EXCHANGE_TIMEOUT_MS, url, {
     method: 'POST',
     headers: {
@@ -222,11 +214,10 @@ function huggingfaceRegisteredClientId(env: NodeJS.ProcessEnv = hostEnv()): stri
   return stored.hubBase === huggingfaceHubBase(env) ? stored.clientId : undefined
 }
 
-async function registerHuggingfaceOauthClient(io?: HuggingfaceOauthIo): Promise<string> {
-  const env = io?.env ?? hostEnv()
-  const url = `${huggingfaceHubBase(env)}${HF_OAUTH_REGISTER_PATH}`
-  const fetchImpl = oauthFetch(io)
-  const proxyOptions = io?.fetchImpl ? {} : getProxyFetchOptions()
+async function registerHuggingfaceOauthClient(): Promise<string> {
+  const url = `${huggingfaceHubBase()}${HF_OAUTH_REGISTER_PATH}`
+  const fetchImpl = getApiFetch()
+  const proxyOptions = getProxyFetchOptions()
   let response: Response
   try {
     response = await fetchWithProviderDeadline(fetchImpl, 'huggingface', LOGIN_EXCHANGE_TIMEOUT_MS, url, {
@@ -261,26 +252,25 @@ async function registerHuggingfaceOauthClient(io?: HuggingfaceOauthIo): Promise<
   }
   writeAuthFile(file => ({
     ...file,
-    ...(file.tokens && !file.tokens.clientId && file.registeredClient?.hubBase === huggingfaceHubBase(env)
+    ...(file.tokens && !file.tokens.clientId && file.registeredClient?.hubBase === huggingfaceHubBase()
       ? { tokens: { ...file.tokens, clientId: file.registeredClient.clientId } }
       : {}),
     registeredClient: {
       clientId,
-      hubBase: huggingfaceHubBase(env),
-      issuedAtMs: io?.now?.() ?? Date.now(),
+      hubBase: huggingfaceHubBase(),
+      issuedAtMs: Date.now(),
       scope: HF_OAUTH_SCOPE,
     },
   }))
   return clientId
 }
 
-async function resolveHuggingfaceOauthClientId(io?: HuggingfaceOauthIo): Promise<string> {
-  const env = io?.env ?? hostEnv()
-  const pinned = huggingfaceOauthClientIdPin(env)
+async function resolveHuggingfaceOauthClientId(): Promise<string> {
+  const pinned = huggingfaceOauthClientIdPin()
   if (pinned) return pinned
-  const stored = huggingfaceRegisteredClientId(env)
+  const stored = huggingfaceRegisteredClientId()
   if (stored && readAuthFile()?.registeredClient?.scope === HF_OAUTH_SCOPE) return stored
-  return registerHuggingfaceOauthClient(io)
+  return registerHuggingfaceOauthClient()
 }
 
 
@@ -301,13 +291,11 @@ export type HuggingfaceDevicePollResult =
   | { state: 'denied'; code: string; description?: string }
   | { state: 'unreachable'; message: string }
 
-export async function startHuggingfaceDeviceAuth(io?: HuggingfaceOauthIo): Promise<HuggingfaceDeviceAuthStart> {
-  const env = io?.env ?? hostEnv()
-  const clientId = await resolveHuggingfaceOauthClientId(io)
+export async function startHuggingfaceDeviceAuth(): Promise<HuggingfaceDeviceAuthStart> {
+  const clientId = await resolveHuggingfaceOauthClientId()
   const { status, body } = await postForm(
-    `${huggingfaceHubBase(env)}${HF_OAUTH_DEVICE_PATH}`,
+    `${huggingfaceHubBase()}${HF_OAUTH_DEVICE_PATH}`,
     { client_id: clientId, scope: HF_OAUTH_SCOPE },
-    io,
   )
   const deviceCode = typeof body.device_code === 'string' ? body.device_code : undefined
   const userCode = typeof body.user_code === 'string' ? body.user_code : undefined
@@ -316,7 +304,7 @@ export async function startHuggingfaceDeviceAuth(io?: HuggingfaceOauthIo): Promi
     const detail = typeof body.error === 'string' ? ` — ${body.error}` : ''
     throw new Error(`Hugging Face device authorization refused (HTTP ${status}${detail})`)
   }
-  const now = io?.now?.() ?? Date.now()
+  const now = Date.now()
   const expiresIn = typeof body.expires_in === 'number' ? body.expires_in : 300
   return {
     deviceCode,
@@ -331,10 +319,10 @@ export async function startHuggingfaceDeviceAuth(io?: HuggingfaceOauthIo): Promi
   }
 }
 
-function tokensFromBody(body: Record<string, unknown>, io?: HuggingfaceOauthIo): HuggingfaceStoredTokens | undefined {
+function tokensFromBody(body: Record<string, unknown>): HuggingfaceStoredTokens | undefined {
   const accessToken = typeof body.access_token === 'string' ? body.access_token : undefined
   if (!accessToken) return undefined
-  const now = io?.now?.() ?? Date.now()
+  const now = Date.now()
   return {
     accessToken,
     ...(typeof body.refresh_token === 'string' && body.refresh_token.trim() ? { refreshToken: body.refresh_token } : {}),
@@ -345,21 +333,18 @@ function tokensFromBody(body: Record<string, unknown>, io?: HuggingfaceOauthIo):
 
 export async function pollHuggingfaceDeviceToken(
   start: Pick<HuggingfaceDeviceAuthStart, 'deviceCode' | 'clientId'>,
-  io?: HuggingfaceOauthIo,
 ): Promise<HuggingfaceDevicePollResult> {
-  const env = io?.env ?? hostEnv()
   let posted: { status: number; body: Record<string, unknown> }
   try {
     posted = await postForm(
-      `${huggingfaceHubBase(env)}${HF_OAUTH_TOKEN_PATH}`,
+      `${huggingfaceHubBase()}${HF_OAUTH_TOKEN_PATH}`,
       { grant_type: DEVICE_GRANT, device_code: start.deviceCode, client_id: start.clientId },
-      io,
     )
   } catch (error) {
     return { state: 'unreachable', message: error instanceof Error ? error.message : String(error) }
   }
   const { status, body } = posted
-  const tokens = tokensFromBody(body, io)
+  const tokens = tokensFromBody(body)
   if (status === 200 && tokens) return { state: 'authorized', tokens: { ...tokens, clientId: start.clientId } }
   const error = typeof body.error === 'string' ? body.error : `http-${status}`
   if (error === 'authorization_pending') return { state: 'pending' }
@@ -375,9 +360,9 @@ type RefreshableHuggingfaceTokens = HuggingfaceStoredTokens & { refreshToken: st
 
 const refreshHuggingfaceSignIn = lockedRefresh<RefreshableHuggingfaceTokens>()
 
-function huggingfaceAccessFresh(tokens: HuggingfaceStoredTokens, now: number): boolean {
+function huggingfaceAccessFresh(tokens: HuggingfaceStoredTokens): boolean {
   const expiresAt = tokens.accessTokenExpiresAtMs
-  return expiresAt === undefined || expiresAt - now >= REFRESH_MARGIN_MS
+  return expiresAt === undefined || expiresAt - Date.now() >= REFRESH_MARGIN_MS
 }
 
 export async function refreshHuggingfaceTokens(io?: HuggingfaceOauthIo, force = true): Promise<HuggingfaceStoredTokens | undefined> {
@@ -391,16 +376,15 @@ export async function refreshHuggingfaceTokens(io?: HuggingfaceOauthIo, force = 
       return row?.refreshToken === undefined ? undefined : { ...row, refreshToken: row.refreshToken }
     },
     write: pair => writeAuthFile(file => ({ ...file, tokens: pair, ...(pair.refreshToken ? { lastRefreshMs: Date.now() } : {}) })),
-    fresh: pair => huggingfaceAccessFresh(pair, io?.now?.() ?? Date.now()),
+    fresh: huggingfaceAccessFresh,
     exchange: async old => {
       const clientId = old.clientId ?? huggingfaceOauthClientIdPin(env) ?? huggingfaceRegisteredClientId(env)
       if (!clientId) throw new Error('the Hugging Face sign-in names no OAuth client to refresh with')
       const result = await postForm(
         `${huggingfaceHubBase(env)}${HF_OAUTH_TOKEN_PATH}`,
         { grant_type: 'refresh_token', refresh_token: old.refreshToken, client_id: clientId },
-        io,
       )
-      const tokens = tokensFromBody(result.body, io)
+      const tokens = tokensFromBody(result.body)
       if (result.status === 200 && tokens) {
         return { state: 'refreshed', pair: { ...tokens, clientId, refreshToken: tokens.refreshToken ?? old.refreshToken, scope: tokens.scope ?? old.scope } }
       }
@@ -431,17 +415,15 @@ export type HuggingfaceIdentityProbe =
 
 export async function fetchHuggingfaceIdentity(
   token: string,
-  io?: HuggingfaceOauthIo,
 ): Promise<HuggingfaceIdentityProbe> {
-  const env = io?.env ?? hostEnv()
-  const fetchImpl = oauthFetch(io)
-  const proxyOptions = io?.fetchImpl ? {} : getProxyFetchOptions()
+  const fetchImpl = getApiFetch()
+  const proxyOptions = getProxyFetchOptions()
   try {
     const response = await fetchWithProviderDeadline(
       fetchImpl,
       'huggingface',
       WHOAMI_TIMEOUT_MS,
-      `${huggingfaceHubBase(env)}${HF_WHOAMI_PATH}`,
+      `${huggingfaceHubBase()}${HF_WHOAMI_PATH}`,
       {
         method: 'GET',
         headers: { authorization: `Bearer ${token}`, accept: 'application/json', 'user-agent': getUserAgent() },
@@ -457,7 +439,7 @@ export async function fetchHuggingfaceIdentity(
       identity: {
         username,
         ...(typeof body.fullname === 'string' && body.fullname.trim() ? { fullName: body.fullname.trim() } : {}),
-        observedAtMs: io?.now?.() ?? Date.now(),
+        observedAtMs: Date.now(),
       },
     }
   } catch (error) {
@@ -521,7 +503,7 @@ export async function resolveHuggingfaceDispatchCredential(
   const env = io?.env ?? hostEnv()
   const envKey = env.HF_TOKEN?.trim()
   if (envKey) return { apiKey: envKey }
-  const now = io?.now?.() ?? Date.now()
+  const now = Date.now()
   const oauth = huggingfaceStoredTokens(now)
   if (oauth) {
     if (!oauth.refreshToken) return { apiKey: oauth.accessToken }

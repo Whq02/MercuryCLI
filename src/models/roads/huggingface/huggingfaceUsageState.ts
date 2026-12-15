@@ -10,10 +10,8 @@ import {
   huggingfaceStoredTokens,
   resolveHuggingfaceApiKey,
   resolveHuggingfaceDispatchCredential,
-  type HuggingfaceOauthIo,
 } from './huggingfaceAccounts.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
-import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { nextMicrotask } from '../../../platform/async/timers.js'
 
 export const HUGGINGFACE_USAGE_ABSENCE_NOTE =
@@ -42,7 +40,6 @@ function parseRateLimitHeader(value: string | null): { remaining: number; resetS
 export function recordHuggingfaceRateHeaders(
   headers: Headers | undefined,
   status?: number,
-  now: () => number = Date.now,
 ): void {
   if (!headers || typeof headers.get !== 'function') return
   try {
@@ -50,35 +47,35 @@ export function recordHuggingfaceRateHeaders(
     if (rate) {
       observedRate = {
         remaining: rate.remaining,
-        ...(rate.resetSec !== undefined ? { resetsAtMs: now() + rate.resetSec * 1000 } : {}),
-        observedAtMs: now(),
+        ...(rate.resetSec !== undefined ? { resetsAtMs: Date.now() + rate.resetSec * 1000 } : {}),
+        observedAtMs: Date.now(),
       }
     }
     const retryAfter = Number(headers.get('retry-after') ?? '')
     if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      observedLimit = { resetsAtMs: now() + retryAfter * 1000, observedAtMs: now(), ...(rate ? { remaining: rate.remaining } : {}) }
+      observedLimit = { resetsAtMs: Date.now() + retryAfter * 1000, observedAtMs: Date.now(), ...(rate ? { remaining: rate.remaining } : {}) }
       return
     }
     if (rate && rate.remaining === 0 && rate.resetSec !== undefined) {
-      observedLimit = { resetsAtMs: now() + rate.resetSec * 1000, observedAtMs: now(), remaining: 0 }
+      observedLimit = { resetsAtMs: Date.now() + rate.resetSec * 1000, observedAtMs: Date.now(), remaining: 0 }
       return
     }
     const reset = Number(headers.get('x-ratelimit-reset') ?? '')
     if (Number.isFinite(reset) && reset > 0 && (status === 429 || rate?.remaining === 0)) {
-      if (reset > 1e12) observedLimit = { resetsAtMs: reset, observedAtMs: now() }
-      else if (reset > 1e9) observedLimit = { resetsAtMs: reset * 1000, observedAtMs: now() }
+      if (reset > 1e12) observedLimit = { resetsAtMs: reset, observedAtMs: Date.now() }
+      else if (reset > 1e9) observedLimit = { resetsAtMs: reset * 1000, observedAtMs: Date.now() }
       return
     }
     if (status === 429) {
-      observedLimit = { resetsAtMs: now() + 30_000, observedAtMs: now() }
+      observedLimit = { resetsAtMs: Date.now() + 30_000, observedAtMs: Date.now() }
     }
   } catch (error) {
     passedOver(error)
   }
 }
 
-export function huggingfaceLimitWindow(now: () => number = Date.now): HuggingfaceLimitWindow {
-  if (observedLimit === null || observedLimit.resetsAtMs <= now()) return { state: 'clear' }
+export function huggingfaceLimitWindow(): HuggingfaceLimitWindow {
+  if (observedLimit === null || observedLimit.resetsAtMs <= Date.now()) return { state: 'clear' }
   return {
     state: 'limited',
     resetsAtMs: observedLimit.resetsAtMs,
@@ -111,9 +108,9 @@ export type HuggingfaceBillingState =
 
 let observedBilling: { observedAtMs: number } | null = null
 
-export function recordHuggingfaceBillingStatus(status: number | undefined, now: () => number = Date.now): void {
+export function recordHuggingfaceBillingStatus(status: number | undefined): void {
   if (status === undefined) return
-  if (status === 402) observedBilling = { observedAtMs: now() }
+  if (status === 402) observedBilling = { observedAtMs: Date.now() }
   else if (status >= 200 && status < 300) observedBilling = null
 }
 
@@ -123,7 +120,7 @@ export function huggingfaceBillingState(): HuggingfaceBillingState {
     : { state: 'credit-exhausted', observedAtMs: observedBilling.observedAtMs }
 }
 
-export interface HuggingfaceUsageIo extends HuggingfaceOauthIo {
+export interface HuggingfaceUsageIo {
   force?: boolean
 }
 
@@ -148,8 +145,8 @@ type HuggingfaceAccountFactsProbe =
   | { state: 'refused'; status: number }
   | { state: 'unreachable'; message: string }
 
-function huggingfaceWhoamiUrl(env: NodeJS.ProcessEnv = hostEnv()): string {
-  return `${huggingfaceHubBase(env)}/api/whoami-v2`
+function huggingfaceWhoamiUrl(): string {
+  return `${huggingfaceHubBase()}/api/whoami-v2`
 }
 
 const FACTS_PROBE_TIMEOUT_MS = 10_000
@@ -160,8 +157,8 @@ let observedFactsIdentity = 'none'
 let lastFactsFailure: HuggingfaceAccountFactsFailure | null = null
 let factsInFlight: Promise<HuggingfaceAccountFacts | null> | null = null
 
-function activeCredentialIdentity(env: NodeJS.ProcessEnv = hostEnv()): string {
-  const key = resolveHuggingfaceApiKey(env)
+function activeCredentialIdentity(): string {
+  const key = resolveHuggingfaceApiKey()
   if (!key) return 'none'
   if (key.source === 'oauth') {
     const tokens = huggingfaceStoredTokens()
@@ -170,8 +167,8 @@ function activeCredentialIdentity(env: NodeJS.ProcessEnv = hostEnv()): string {
   return credentialFingerprint(key.key)
 }
 
-function dropStaleFacts(env: NodeJS.ProcessEnv = hostEnv()): void {
-  if (observedFactsIdentity !== activeCredentialIdentity(env)) {
+function dropStaleFacts(): void {
+  if (observedFactsIdentity !== activeCredentialIdentity()) {
     observedFacts = null
     observedFactsIdentity = 'none'
     lastFactsFailure = null
@@ -193,13 +190,13 @@ function decodeHuggingfaceAccountFacts(body: unknown, nowMs: number): Huggingfac
   }
 }
 
-export function huggingfaceObservedAccountFacts(env: NodeJS.ProcessEnv = hostEnv()): HuggingfaceAccountFacts | null {
-  dropStaleFacts(env)
+export function huggingfaceObservedAccountFacts(): HuggingfaceAccountFacts | null {
+  dropStaleFacts()
   return observedFacts
 }
 
-export function huggingfaceAccountFactsFailure(env: NodeJS.ProcessEnv = hostEnv()): HuggingfaceAccountFactsFailure | null {
-  dropStaleFacts(env)
+export function huggingfaceAccountFactsFailure(): HuggingfaceAccountFactsFailure | null {
+  dropStaleFacts()
   return lastFactsFailure
 }
 
@@ -208,18 +205,17 @@ export function huggingfaceAccountFactsFailureWords(failure: HuggingfaceAccountF
   return `no plan read (the Hub refused the token · HTTP ${failure.status ?? '?'})`
 }
 
-async function fetchHuggingfaceAccountFacts(token: string, io?: HuggingfaceUsageIo): Promise<HuggingfaceAccountFactsProbe> {
-  const env = io?.env ?? hostEnv()
-  const now = io?.now?.() ?? Date.now()
-  const fetchImpl = io?.fetchImpl ?? getApiFetch()
-  const proxyOptions = io?.fetchImpl ? {} : (getProxyFetchOptions() as Record<string, unknown>)
+async function fetchHuggingfaceAccountFacts(token: string): Promise<HuggingfaceAccountFactsProbe> {
+  const now = Date.now()
+  const fetchImpl = getApiFetch()
+  const proxyOptions = (getProxyFetchOptions() as Record<string, unknown>)
   try {
-    const response = await fetchWithProviderDeadline(fetchImpl, 'huggingface', FACTS_PROBE_TIMEOUT_MS, huggingfaceWhoamiUrl(env), {
+    const response = await fetchWithProviderDeadline(fetchImpl, 'huggingface', FACTS_PROBE_TIMEOUT_MS, huggingfaceWhoamiUrl(), {
       method: 'GET',
       headers: { authorization: `Bearer ${token}`, accept: 'application/json', 'user-agent': getUserAgent() },
       ...proxyOptions,
     } as RequestInit)
-    observedFactsIdentity = activeCredentialIdentity(env)
+    observedFactsIdentity = activeCredentialIdentity()
     if (!response.ok) {
       lastFactsFailure = { kind: 'refused', atMs: now, status: response.status }
       return { state: 'refused', status: response.status }
@@ -235,16 +231,15 @@ async function fetchHuggingfaceAccountFacts(token: string, io?: HuggingfaceUsage
     return { state: 'confirmed', facts: decoded }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    observedFactsIdentity = activeCredentialIdentity(env)
+    observedFactsIdentity = activeCredentialIdentity()
     lastFactsFailure = { kind: 'unreachable', atMs: now, message }
     return { state: 'unreachable', message }
   }
 }
 
 export function refreshHuggingfaceAccountFacts(io?: HuggingfaceUsageIo): Promise<HuggingfaceAccountFacts | null> {
-  const now = io?.now?.() ?? Date.now()
-  const env = io?.env ?? hostEnv()
-  dropStaleFacts(env)
+  const now = Date.now()
+  dropStaleFacts()
   if (!io?.force) {
     if (observedFacts !== null && now - observedFacts.observedAtMs < FACTS_REFRESH_TTL_MS) return Promise.resolve(observedFacts)
     if (lastFactsFailure !== null && now - lastFactsFailure.atMs < FACTS_REFRESH_TTL_MS) return Promise.resolve(observedFacts)
@@ -253,9 +248,9 @@ export function refreshHuggingfaceAccountFacts(io?: HuggingfaceUsageIo): Promise
   const work = (async (): Promise<HuggingfaceAccountFacts | null> => {
     await nextMicrotask()
     try {
-      const credential = await resolveHuggingfaceDispatchCredential(io)
+      const credential = await resolveHuggingfaceDispatchCredential()
       if (!credential) return observedFacts
-      await fetchHuggingfaceAccountFacts(credential.apiKey, io)
+      await fetchHuggingfaceAccountFacts(credential.apiKey)
       return observedFacts
     } catch {
       return observedFacts

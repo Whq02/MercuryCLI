@@ -11,7 +11,6 @@ import {
   writeHuggingfaceTokens,
   type HuggingfaceDeviceAuthStart,
   type HuggingfaceIdentity,
-  type HuggingfaceOauthIo,
 } from './huggingfaceAccounts.js'
 import { refreshHuggingfaceCatalogue } from './huggingfaceCatalogue.js'
 import { passedOverAs } from '../../../platform/errors/passedOver.js'
@@ -22,10 +21,8 @@ type HuggingfaceDeviceLoginEvent =
   | { phase: 'finishing' }
 
 export interface HuggingfaceDeviceLoginArgs {
-  io?: HuggingfaceOauthIo
   cancelled?: () => boolean
   onEvent?: (event: HuggingfaceDeviceLoginEvent) => void
-  refreshCatalogue?: () => Promise<{ models: unknown[]; lastError?: string } | null>
 }
 
 export type HuggingfaceDeviceLoginOutcome =
@@ -60,14 +57,12 @@ function catalogueNoteOf(snapshot: { models: unknown[]; lastError?: string } | n
 export async function runHuggingfaceDeviceLogin(
   args: HuggingfaceDeviceLoginArgs = {},
 ): Promise<HuggingfaceDeviceLoginOutcome> {
-  const { io, onEvent } = args
+  const { onEvent } = args
   const cancelled = args.cancelled ?? (() => false)
-  const refresh = args.refreshCatalogue ?? (() => refreshHuggingfaceCatalogue({ force: true }).catch(passedOverAs(null)))
-  const now = (): number => io?.now?.() ?? Date.now()
   onEvent?.({ phase: 'starting' })
   let start: HuggingfaceDeviceAuthStart
   try {
-    start = await startHuggingfaceDeviceAuth(io)
+    start = await startHuggingfaceDeviceAuth()
   } catch (error) {
     return {
       ok: false,
@@ -82,7 +77,7 @@ export async function runHuggingfaceDeviceLogin(
   while (true) {
     if (cancelled())
       return { ok: false, code: 'cancelled', receipt: 'Hugging Face sign-in cancelled — nothing stored.' }
-    if (now() >= start.expiresAtMs) {
+    if (Date.now() >= start.expiresAtMs) {
       return {
         ok: false,
         code: 'expired',
@@ -93,7 +88,7 @@ export async function runHuggingfaceDeviceLogin(
     if (cancelled())
       return { ok: false, code: 'cancelled', receipt: 'Hugging Face sign-in cancelled — nothing stored.' }
     polls += 1
-    const result = await pollHuggingfaceDeviceToken(start, io)
+    const result = await pollHuggingfaceDeviceToken(start)
     if (result.state === 'unreachable') {
       note = `the Hub did not answer (${result.message}) — still trying until the code expires`
       onEvent?.({ phase: 'waiting', start, polls, note })
@@ -149,7 +144,7 @@ export async function runHuggingfaceDeviceLogin(
         receipt: HUGGINGFACE_SETTLED_AFTER_CANCEL_RECEIPT,
       }
     }
-    const probe = await fetchHuggingfaceIdentity(result.tokens.accessToken, io)
+    const probe = await fetchHuggingfaceIdentity(result.tokens.accessToken)
     const identity = probe.state === 'confirmed' ? probe.identity : undefined
     try {
       writeHuggingfaceTokens(result.tokens, identity)
@@ -161,7 +156,7 @@ export async function runHuggingfaceDeviceLogin(
       }
     }
     recordSignIn('huggingface', 'oauth')
-    const snapshot = await refresh()
+    const snapshot = await refreshHuggingfaceCatalogue({ force: true }).catch(passedOverAs(null))
     if (cancelled()) {
       return {
         ok: true,
@@ -186,11 +181,8 @@ export interface HuggingfaceTokenLoginOutcome {
 
 export async function storeHuggingfaceTokenLogin(
   token: string,
-  io?: HuggingfaceOauthIo,
-  refreshCatalogue?: () => Promise<{ models: unknown[]; lastError?: string } | null>,
 ): Promise<HuggingfaceTokenLoginOutcome> {
-  const refresh = refreshCatalogue ?? (() => refreshHuggingfaceCatalogue({ force: true }).catch(passedOverAs(null)))
-  const probe = await fetchHuggingfaceIdentity(token, io)
+  const probe = await fetchHuggingfaceIdentity(token)
   if (probe.state === 'refused') {
     return {
       ok: false,
@@ -215,7 +207,7 @@ export async function storeHuggingfaceTokenLogin(
       receipt: `Could not store the token: ${String((error as Error).message ?? error)}`,
     }
   }
-  const snapshot = await refresh()
+  const snapshot = await refreshHuggingfaceCatalogue({ force: true }).catch(passedOverAs(null))
   const catalogueNote = snapshot?.lastError
     ? ` The live catalogue did not answer (${snapshot.lastError}) — the token is stored; /model retries readiness.`
     : snapshot && snapshot.models.length > 0

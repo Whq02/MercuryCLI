@@ -6,6 +6,7 @@ import { getUserAgent } from '../requestHeaders.js'
 import { getApiFetch, getProxyFetchOptions } from '../../../platform/network/proxy.js'
 import { credentialFingerprint } from '../../sign-in/account-ledger/credentialIdentity.js'
 import { bumpCatalogueEpoch } from '../catalogueEpoch.js'
+import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { catalogueTrafficVerdict, connectToBrowseReason } from '../catalogueGate.js'
 import { canonicalWireModelId } from '../routeLaw.js'
 import {
@@ -24,7 +25,6 @@ import {
   splitHuggingfaceSlug,
 } from '../../facts/pins/huggingfacePins.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
-import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
 
 const CATALOGUE_FETCH_TIMEOUT_MS = 15_000
@@ -120,13 +120,12 @@ function decodeHuggingfaceModel(raw: unknown): HuggingfaceLiveModel | undefined 
 }
 
 
-export async function fetchHuggingfaceLiveModels(opts: {
+async function fetchHuggingfaceLiveModels(opts: {
   url: string
   headers?: Record<string, string>
-  fetchImpl?: typeof fetch
 }): Promise<{ models: HuggingfaceLiveModel[]; fetchedAtMs: number }> {
-  const fetchImpl = opts.fetchImpl ?? getApiFetch()
-  const proxyOptions = opts.fetchImpl ? {} : getProxyFetchOptions()
+  const fetchImpl = getApiFetch()
+  const proxyOptions = getProxyFetchOptions()
   const response = await fetchWithProviderDeadline(fetchImpl, 'huggingface', CATALOGUE_FETCH_TIMEOUT_MS, opts.url, {
     method: 'GET',
     headers: { ...(opts.headers ?? {}), accept: 'application/json', 'user-agent': getUserAgent() },
@@ -181,28 +180,20 @@ export function getCachedHuggingfaceCatalogue(
   return catalogueCache.get(catalogueKey(env)) ?? catalogueCache.get('anonymous') ?? null
 }
 
-export function refreshHuggingfaceCatalogue(opts?: {
-  force?: boolean
-  fetchImpl?: typeof fetch
-  env?: NodeJS.ProcessEnv
-  now?: () => number
-}): Promise<HuggingfaceCatalogueSnapshot | null> {
-  const env = opts?.env ?? hostEnv()
-  const now = opts?.now ?? Date.now
-  const key = catalogueKey(env)
+export function refreshHuggingfaceCatalogue(opts?: { force?: boolean }): Promise<HuggingfaceCatalogueSnapshot | null> {
+  const key = catalogueKey(hostEnv())
   const cached = catalogueCache.get(key)
-  if (!catalogueTrafficVerdict('huggingface', env).allowed) return Promise.resolve(cached ?? null)
+  if (!catalogueTrafficVerdict('huggingface').allowed) return Promise.resolve(cached ?? null)
   const anchor = cached?.lastAttemptAtMs ?? cached?.fetchedAtMs ?? 0
-  if (!opts?.force && cached && now() - anchor < CATALOGUE_TTL_MS) return Promise.resolve(cached)
+  if (!opts?.force && cached && Date.now() - anchor < CATALOGUE_TTL_MS) return Promise.resolve(cached)
   const existing = catalogueInFlight.get(key)
   if (existing) return existing
   const work = (async (): Promise<HuggingfaceCatalogueSnapshot | null> => {
     try {
-      const credential = resolveHuggingfaceApiKey(env)
+      const credential = resolveHuggingfaceApiKey()
       const result = await fetchHuggingfaceLiveModels({
-        url: huggingfaceModelsUrl(env),
+        url: huggingfaceModelsUrl(),
         ...(credential ? { headers: { authorization: `Bearer ${credential.key}` } } : {}),
-        ...(opts?.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
       })
       const snapshot: HuggingfaceCatalogueSnapshot = { key, models: result.models, fetchedAtMs: result.fetchedAtMs }
       storeSnapshot(key, snapshot)
@@ -212,7 +203,7 @@ export function refreshHuggingfaceCatalogue(opts?: {
         key,
         models: cached?.models ?? [],
         fetchedAtMs: cached?.fetchedAtMs ?? 0,
-        lastAttemptAtMs: now(),
+        lastAttemptAtMs: Date.now(),
         lastError: error instanceof Error ? error.message : String(error),
       }
       storeSnapshot(key, snapshot)
@@ -232,9 +223,8 @@ export function refreshHuggingfaceCatalogue(opts?: {
 
 export function huggingfaceLiveModel(
   wireSlug: string,
-  env: NodeJS.ProcessEnv = hostEnv(),
 ): HuggingfaceLiveModel | undefined {
-  const snapshot = getCachedHuggingfaceCatalogue(env)
+  const snapshot = getCachedHuggingfaceCatalogue()
   if (!snapshot) return undefined
   const { hubId } = splitHuggingfaceSlug(wireSlug)
   const lower = hubId.toLowerCase()
@@ -254,9 +244,8 @@ function reachableProviders(model: HuggingfaceLiveModel, suffix: string | undefi
 
 export function huggingfaceLiveContextWindow(
   wireSlug: string,
-  env: NodeJS.ProcessEnv = hostEnv(),
 ): number | undefined {
-  const model = huggingfaceLiveModel(wireSlug, env)
+  const model = huggingfaceLiveModel(wireSlug)
   if (!model) return undefined
   const { suffix } = splitHuggingfaceSlug(wireSlug)
   return smallestWindow(reachableProviders(model, suffix))
@@ -270,9 +259,8 @@ function smallestWindow(providers: readonly HuggingfaceLiveProvider[]): number |
 
 export function huggingfaceLiveSupportsTools(
   wireSlug: string,
-  env: NodeJS.ProcessEnv = hostEnv(),
 ): boolean | undefined {
-  const model = huggingfaceLiveModel(wireSlug, env)
+  const model = huggingfaceLiveModel(wireSlug)
   if (!model) return undefined
   const { suffix } = splitHuggingfaceSlug(wireSlug)
   const stated = reachableProviders(model, suffix)
@@ -284,11 +272,10 @@ export function huggingfaceLiveSupportsTools(
 
 export function huggingfaceContextWindowFor(
   model: string,
-  env: NodeJS.ProcessEnv = hostEnv(),
 ): { window: number; source: 'live-current' | 'static-pin' } | undefined {
   if (!isHuggingfaceModelId(model)) return undefined
   const slug = model.trim().slice(HUGGINGFACE_MODEL_PREFIX.length)
-  const live = huggingfaceLiveContextWindow(slug, env)
+  const live = huggingfaceLiveContextWindow(slug)
   if (live !== undefined) return { window: live, source: 'live-current' }
   const pin = huggingfaceDisplayPin(slug)
   return pin?.contextWindow !== undefined ? { window: pin.contextWindow, source: 'static-pin' } : undefined
@@ -314,8 +301,8 @@ export type HuggingfaceAvailability =
       catalogueNote?: string
     }
 
-export function getHuggingfaceAvailability(env: NodeJS.ProcessEnv = hostEnv()): HuggingfaceAvailability {
-  const account = resolveHuggingfaceAccount(env)
+export function getHuggingfaceAvailability(): HuggingfaceAvailability {
+  const account = resolveHuggingfaceAccount()
   if (!account) {
     return {
       state: 'disabled',
@@ -324,9 +311,9 @@ export function getHuggingfaceAvailability(env: NodeJS.ProcessEnv = hostEnv()): 
       liveIds: [],
     }
   }
-  const snapshot = getCachedHuggingfaceCatalogue(env)
+  const snapshot = getCachedHuggingfaceCatalogue()
   if (catalogueState(snapshot) === 'empty') return { state: 'disabled', why: 'no-models', reason: EMPTY_CATALOGUE, liveIds: [] }
-  const verdict = catalogueTrafficVerdict('huggingface', env)
+  const verdict = catalogueTrafficVerdict('huggingface')
   if (!verdict.allowed) {
     return {
       state: 'ready',
@@ -338,10 +325,10 @@ export function getHuggingfaceAvailability(env: NodeJS.ProcessEnv = hostEnv()): 
       catalogueNote: verdict.reason,
     }
   }
-  if (!snapshot) void refreshHuggingfaceCatalogue({ env }).catch(passedOver)
+  if (!snapshot) void refreshHuggingfaceCatalogue().catch(passedOver)
   const liveIds = snapshot?.models.map(m => m.id) ?? []
   if (snapshot && snapshot.models.length === 0 && snapshot.lastError && /refused the credential/.test(snapshot.lastError)) {
-    void refreshHuggingfaceCatalogue({ env }).catch(passedOver)
+    void refreshHuggingfaceCatalogue().catch(passedOver)
     return {
       state: 'disabled',
       why: 'auth-invalid',
@@ -395,15 +382,15 @@ function huggingfaceCatalogueRows(models: HuggingfaceLiveModel[], source: string
   return rows
 }
 
-export function getHuggingfaceFullModelOptions(env: NodeJS.ProcessEnv = hostEnv()): ModelOption[] {
-  const availability = getHuggingfaceAvailability(env)
+export function getHuggingfaceFullModelOptions(): ModelOption[] {
+  const availability = getHuggingfaceAvailability()
   if (availability.state !== 'ready') return []
-  const models = getCachedHuggingfaceCatalogue(env)?.models ?? []
+  const models = getCachedHuggingfaceCatalogue()?.models ?? []
   return huggingfaceCatalogueRows(models, availability.source, models.length)
 }
 
-export function getHuggingfaceModelOptions(env: NodeJS.ProcessEnv = hostEnv()): ModelOption[] {
-  const availability = getHuggingfaceAvailability(env)
+export function getHuggingfaceModelOptions(): ModelOption[] {
+  const availability = getHuggingfaceAvailability()
   const rows: ModelOption[] = []
   if (availability.state === 'disabled') {
     if (availability.why === 'no-models') return [{
@@ -421,7 +408,7 @@ export function getHuggingfaceModelOptions(env: NodeJS.ProcessEnv = hostEnv()): 
       },
     ]
   }
-  const snapshot = getCachedHuggingfaceCatalogue(env)
+  const snapshot = getCachedHuggingfaceCatalogue()
   const models = snapshot?.models ?? []
   if (models.length > 0) {
     rows.push(...huggingfaceCatalogueRows(models, availability.source, PICKER_ROW_BOUND))
@@ -437,7 +424,7 @@ export function getHuggingfaceModelOptions(env: NodeJS.ProcessEnv = hostEnv()): 
     }
     return rows
   }
-  const verdict = catalogueTrafficVerdict('huggingface', env)
+  const verdict = catalogueTrafficVerdict('huggingface')
   const trafficOff = !verdict.allowed && verdict.why === 'traffic-off'
   rows.push({
     value: HUGGINGFACE_CONNECT_OPTION_VALUE,
