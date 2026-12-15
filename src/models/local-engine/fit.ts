@@ -1,7 +1,7 @@
-import { localMachineFrom } from '../local-fit/index.js'
+import { localMachineFrom, localStartShort } from '../local-fit/index.js'
 import { localWindowRungs } from '../local-server/localWindowFit.js'
 import type { EngineFit, EngineLadderRung } from './contracts.js'
-import { ENGINE_AGENT_FLOOR, GIB, onCard, placeEngine, type EngineCheckpoint, type EngineGpu, type EngineSeat } from './server/models.js'
+import { ENGINE_AGENT_FLOOR, GIB, engineStartNeed, placeEngine, type EngineCheckpoint, type EngineGpu, type EngineSeat } from './server/models.js'
 import type { LlamaProjection } from './server/projection.js'
 
 export type EngineVerdicts = (point: EngineCheckpoint, window: number, name?: string) => (seat: EngineSeat) => LlamaProjection | undefined
@@ -63,7 +63,7 @@ export function engineLimits(machine: Pick<EngineMachine, 'usableBytes' | 'gpu' 
 }
 
 function engineStartTight(placed: ReturnType<typeof placeEngine>, freeBytes: number): boolean {
-  return freeBytes < placed.baseMemoryBytes && !(placed.fits && onCard(placed.backend) && placed.placement !== 'gpu-cpu')
+  return localStartShort(engineStartNeed(placed), freeBytes)
 }
 
 function fitEngine(point: EngineCheckpoint, window: number, machine: EngineMachine): EngineFit {

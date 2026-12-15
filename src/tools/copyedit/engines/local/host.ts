@@ -14,7 +14,8 @@ import { copyeditFaults, copyeditKeepNames, copyeditPutBack, type CopyeditFault 
 import type { CopyeditEngine, CopyeditEngineRow, CopyeditReply, CopyeditSample } from '../../engine.js'
 import { proseParts } from '../../prose.js'
 import { copyeditFilePath, copyeditFileRefusal, locateCopyeditFile } from './files.js'
-import { COPYEDIT_WINDOW, copyeditFit, readCopyeditMachine } from './fit.js'
+import { COPYEDIT_WINDOW, copyeditFit, copyeditShortWords, copyeditStartNeed, readCopyeditMachine } from './fit.js'
+import { localStartShort, readAvailableRamBytes } from '../../../../models/local-fit/index.js'
 
 type Refusal = { sentence: string }
 type Served = { port: number; agent: Agent; spec: ServiceSpec }
@@ -171,6 +172,10 @@ export function localCopyeditEngine(row: CopyeditEngineRow): CopyeditEngine {
     if (command === undefined) return { sentence: 'Copyedit runs its local engines on llama.cpp and none is installed: install it (macOS: brew install llama.cpp; Windows: winget install llama.cpp), then run Copyedit again.' }
     const cwd = getCwd()
     await stopOrphanedCopyeditEngines(cwd)
+    const freeBytes = await readAvailableRamBytes()
+    if (localStartShort(copyeditStartNeed(fit), freeBytes)) {
+      return { sentence: `${row.label} ${copyeditShortWords(fit.neededBytes, freeBytes)} — close other apps and run Copyedit again, or use /paraphrase, which sends the text to Scribbr's site (enable paraphrase in /extensions).` }
+    }
     signal.throwIfAborted()
     const port = await freePort()
     const file = copyeditFilePath(row, place.folder)

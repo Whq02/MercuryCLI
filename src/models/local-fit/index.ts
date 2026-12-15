@@ -11,4 +11,4 @@ export {
   type LocalMachine,
   type LocalMachineIo,
 } from './machine.js'
-export { evaluateLocalFit, freeMemoryGapWords, type LocalFitLoad, type LocalPlacement } from './evaluate.js'
+export { START_REFUSED_WORDS, evaluateLocalFit, freeMemoryGapWords, localStartRefusal, localStartShort, type LocalFitLoad, type LocalPlacement, type LocalStartNeed } from './evaluate.js'

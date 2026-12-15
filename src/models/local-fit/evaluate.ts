@@ -115,6 +115,18 @@ export function freeMemoryGapWords(needBytes: number, freeBytes: number): string
   return `free ${gibWords(Math.max(0, needBytes - freeBytes))} more`
 }
 
+export const START_REFUSED_WORDS = 'the start is refused until that much is free'
+
+export type LocalStartNeed = { needBytes: number; onDiscreteCard: boolean }
+
+export function localStartShort(need: LocalStartNeed, freeBytes: number): boolean {
+  return !need.onDiscreteCard && freeBytes < need.needBytes
+}
+
+export function localStartRefusal(need: LocalStartNeed, freeBytes: number): string {
+  return `${gibWords(need.needBytes)} needed · ${gibWords(freeBytes)} free on ${process.platform === 'darwin' ? 'this Mac' : 'this machine'} · ${freeMemoryGapWords(need.needBytes, freeBytes)} · ${START_REFUSED_WORDS}`
+}
+
 function formatFitWords(result: Omit<LocalFitResult, 'figure' | 'words'>, name?: string): { figure: string; words: string } {
   const figure = gibWords(result.totalMemoryBytes)
   const prefix = name ? `${name} ` : ''

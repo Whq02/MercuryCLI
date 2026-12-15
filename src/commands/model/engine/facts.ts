@@ -1,7 +1,7 @@
 import { statfsSync } from 'node:fs'
 import { bytesWords } from '../../../models/hosting/bank.js'
 import { gibWords, tokensWords } from '../../../models/local-server/localServerMemory.js'
-import { readAvailableRamBytes } from '../../../models/local-fit/index.js'
+import { freeMemoryGapWords, readAvailableRamBytes } from '../../../models/local-fit/index.js'
 import { localServerName } from '../../../models/roads/local/localCatalogue.js'
 import { cachedLocalModels, type LocalModelRecord } from '../../../models/roads/local/localDiscovery.js'
 import { isLoopbackUrl } from '../../../models/roads/privacyLevel.js'
@@ -25,6 +25,7 @@ export type EngineRoadAct =
   | { kind: 'pulling'; percent?: number; words: string }
   | { kind: 'starting'; name: string; port: number; seconds: number }
   | { kind: 'refused'; window: number; refusal: EngineRefusal }
+  | { kind: 'tight'; window: number; needBytes: number; freeBytes: number; offers: readonly string[]; holds?: number }
 
 export type EngineFacts = {
   platform: NodeJS.Platform
@@ -132,7 +133,13 @@ export function pullActOf(bytes: number, totalBytes: number | undefined, pace: P
 }
 
 
+const holdsWords = (window: number | undefined): string[] => (window !== undefined ? [`${tokensWords(window)} starts with what is free`] : [])
+
 const machineWords = (platform: NodeJS.Platform): string => (platform === 'darwin' ? 'this Mac' : 'this machine')
+
+function tightWords(act: { needBytes: number; freeBytes: number; offers: readonly string[]; holds?: number }, platform: NodeJS.Platform): string {
+  return [`${gibWords(act.needBytes)} needed · ${gibWords(act.freeBytes)} free on ${machineWords(platform)} · ${freeMemoryGapWords(act.needBytes, act.freeBytes)}`, ...holdsWords(act.holds), ...act.offers].join(' · ')
+}
 
 function refusedStripWords(refusal: EngineRefusal, row: EngineModelRow, window: number, usableGib: number): string {
   if (refusal.cacheGibAt !== undefined && refusal.leftGib !== undefined) return `${tokensWords(window)} takes ${refusal.cacheGibAt.toFixed(1)} GiB of cache · ${refusal.leftGib.toFixed(2)} GiB left`
@@ -156,6 +163,8 @@ function rowActOf(act: EngineRoadAct | undefined, row: EngineModelRow, facts: En
       const window = act.refusal.nextWindow ?? act.window
       return { phase: 'refused', line: act.refusal.line, window, ...(window !== act.window ? { asked: act.window } : {}), strip: refusedStripWords(act.refusal, row, window, facts.machine.usableBytes / 1024 ** 3) }
     }
+    case 'tight':
+      return { phase: 'refused', line: tightWords(act, facts.platform), window: act.holds ?? act.window, ...(act.holds !== undefined ? { asked: act.window } : {}) }
     case 'installing':
       return undefined
   }
@@ -165,7 +174,7 @@ export function enginePickerFactsOf(facts: EngineFacts): EnginePickerFacts {
   const acts: Record<string, EngineRowAct> = {}
   for (const row of facts.rows) {
     const landed = facts.acts[row.repo]
-    const act = rowActOf(row.outside === true && landed?.kind === 'refused' ? undefined : landed, row, facts)
+    const act = rowActOf(row.outside === true && (landed?.kind === 'tight' || landed?.kind === 'refused') ? undefined : landed, row, facts)
     if (act !== undefined) acts[row.repo] = act
   }
   const installing = facts.acts.install
@@ -201,4 +210,5 @@ export const FEED = {
   portBusy: (port: number): string => `▲ ${ENGINE_WORDS} could not listen on ${servedAddress(port)} · /model takes the next free port`,
   exited: (name: string, port: number): string => `▲ ${ENGINE_WORDS} exited · ${name} on ${servedAddress(port)} · /model starts it again`,
   pullFailed: (label: string, line: string): string => `▲ ${ENGINE_WORDS} could not pull ${label} · ${line} · /model tries again`,
+  tight: (need: number, free: number, offers: readonly string[], holds?: number): string => [`▲ ${ENGINE_WORDS} needs ${gibWords(need)} · ${gibWords(free)} free`, ...holdsWords(holds), ...offers].join(' · '),
 } as const

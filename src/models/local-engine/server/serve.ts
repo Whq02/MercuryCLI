@@ -12,9 +12,9 @@ import { getProcessStartTokenAsync } from '../../../daemon/control/ownerWatch.js
 import { subprocessEnv } from '../../../platform/processes/subprocessEnv.js'
 import { ENGINE_CHILD_PREFIX, ENGINE_FLAG, ENGINE_OWNER, ENGINE_PROMPT_CACHE_GIB, ENGINE_SERVED_BY, ENGINE_SPEAKER, ENGINE_VERSION, cpuModelWords, engineChildPidFile, llamaCppWords, llamaSeparatesToolTemplate } from './identity.js'
 import { llamaNoFetchWords, pickLlamaRelease, resolveLlamaServer, type LlamaNeed, type LlamaServerVersion } from './llama.js'
-import { ENGINE_ADMISSION_SHARE, ENGINE_BACKEND_WORDS, ENGINE_CHECKPOINTS, GIB, engineCheckpointOf, engineDrafterOf, placeEngine, type EngineBackend, type EngineCheckpoint, type EngineDraft, type EngineGpu, type EngineKv, type EnginePlacement, type EngineSeat } from './models.js'
+import { ENGINE_ADMISSION_SHARE, ENGINE_BACKEND_WORDS, ENGINE_CHECKPOINTS, GIB, engineCheckpointOf, engineDrafterOf, engineStartNeed, placeEngine, type EngineBackend, type EngineCheckpoint, type EngineDraft, type EngineGpu, type EngineKv, type EnginePlacement, type EngineSeat } from './models.js'
 import { askLlamaProjection, keepLlamaProjection, llamaProjectionKey, llamaProjectionNeeds, llamaProjectionRefuses, llamaProjectionsFile, readLlamaProjections, type LlamaProjection } from './projection.js'
-import { readAvailableRamBytes, type LocalPlacement } from '../../local-fit/index.js'
+import { localStartRefusal, localStartShort, readAvailableRamBytes, type LocalPlacement } from '../../local-fit/index.js'
 import { pollUntil } from '../../../platform/async/deadline.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { isENOENT } from '../../../platform/errors/errors.js'
@@ -721,6 +721,8 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
     return seat
   }
   const fit = await seated().catch(unlisten)
+  const startNeed = engineStartNeed({ ...fit, fits: true })
+  if (localStartShort(startNeed, availableRamBytes)) unlisten(refusal(localStartRefusal(startNeed, availableRamBytes)))
   const launchLine: EngineLine = { ...line, promptCacheGib: fit.promptCacheGib }
   const llama: LlamaServerVersion = { ...(resolved.version !== undefined ? { version: resolved.version } : {}), ...(resolved.build !== undefined ? { build: resolved.build } : {}), ...(resolved.commit !== undefined ? { commit: resolved.commit } : {}) }
   const device = fit.backend === 'cpu' ? cpuModelWords() : gpu?.name

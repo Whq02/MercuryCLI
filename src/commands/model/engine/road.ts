@@ -144,6 +144,11 @@ async function serveEngineRow(row: EngineModelRow, window: number, io: RoadIo): 
         else warn(FEED.refused(name, window, refusal))
         return
       }
+      if (error instanceof EngineStartError && error.tight !== null) {
+        setAct(key, { kind: 'tight', window, needBytes: error.tight.needBytes, freeBytes: error.tight.freeBytes, offers: error.tight.offers, ...(error.tight.window !== undefined ? { holds: error.tight.window } : {}) })
+        warn(FEED.tight(error.tight.needBytes, error.tight.freeBytes, error.tight.offers, error.tight.window))
+        return
+      }
       setAct(key, undefined)
       setNotice(error instanceof Error ? error.message : String(error))
       return

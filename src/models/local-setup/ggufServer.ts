@@ -4,7 +4,7 @@ import { getSessionId } from '../../boot/process-state/processState.js'
 import { getCwd } from '../../platform/files/cwd.js'
 import { bankModelPath } from '../hosting/bank.js'
 import { ENGINE_ADMISSION_SHARE } from '../local-engine/server/models.js'
-import { PROMPT_CACHE_MAX_MIB, readAvailableRamBytes, sizedPromptCacheMib } from '../local-fit/index.js'
+import { PROMPT_CACHE_MAX_MIB, localStartRefusal, localStartShort, readAvailableRamBytes, sizedPromptCacheMib, type LocalStartNeed } from '../local-fit/index.js'
 import { servicesDir, startService, stopService, waitForReady } from '../../tools/engines/project-services/serviceManager.js'
 import { projectOfService, type ServiceSpec } from '../../tools/engines/project-services/contracts.js'
 import { probeLlamaCpp } from '../roads/local/localDiscovery.js'
@@ -64,7 +64,8 @@ export function ggufServerArgs(model: GgufModel, directory: string, port: number
     ...(!asBefore && flags.has('--sleep-idle-seconds') ? ['--sleep-idle-seconds', String(GGUF_IDLE_SECONDS)] : []),
   ]
 }
-export async function ggufServerPlan(model: GgufModel, folder: string, seam: GgufServerIo, choice: GgufChoice | undefined = ggufDefaultChoice(model)): Promise<ServiceSpec> {
+interface GgufServerStart { spec: ServiceSpec; startNeed: LocalStartNeed }
+export async function ggufServerPlan(model: GgufModel, folder: string, seam: GgufServerIo, choice: GgufChoice | undefined = ggufDefaultChoice(model)): Promise<GgufServerStart> {
   const plan = ggufPlanOf(model, choice)
   if (choice === undefined || plan === undefined || !plan.fits) throw new Error(model.error ?? 'This model does not fit. Choose another file or free memory.')
   const port = seam.port ?? 8080
@@ -72,20 +73,25 @@ export async function ggufServerPlan(model: GgufModel, folder: string, seam: Ggu
   const { command, flags, discreteCard } = await engineOf(seam)
   const limitBytes = discreteCard ? Math.round(totalmem() * ENGINE_ADMISSION_SHARE) : (model.derived?.limitBytes ?? model.fit?.usableBytes)
   const freeBytes = await readAvailableRamBytes()
+  const startNeed: LocalStartNeed = { needBytes: plan.takesBytes, onDiscreteCard: discreteCard }
+  if (localStartShort(startNeed, freeBytes)) throw new Error(localStartRefusal(startNeed, freeBytes))
   const freeRoom = discreteCard ? freeBytes : freeBytes - plan.takesBytes
   const hardwareRoom = limitBytes === undefined ? freeRoom : discreteCard ? limitBytes : limitBytes - plan.needBytes
   const promptCacheMib = sizedPromptCacheMib(Math.min(freeRoom, hardwareRoom))
   const project = getCwd()
   return {
-    name: 'local-gguf',
-    command,
-    args: ggufServerArgs(model, model.folder ?? bankModelPath(folder, model.recipe), port, flags, choice.kind === 'today' ? 'today' : choice.option, promptCacheMib),
-    cwd: servicesDir(project),
-    project,
-    lifecycle: 'project',
-    readiness: [{ kind: 'http', url: 'http://127.0.0.1:' + port + '/health' }],
-    readinessMode: 'all',
-    restart: 'never',
+    startNeed,
+    spec: {
+      name: 'local-gguf',
+      command,
+      args: ggufServerArgs(model, model.folder ?? bankModelPath(folder, model.recipe), port, flags, choice.kind === 'today' ? 'today' : choice.option, promptCacheMib),
+      cwd: servicesDir(project),
+      project,
+      lifecycle: 'project',
+      readiness: [{ kind: 'http', url: 'http://127.0.0.1:' + port + '/health' }],
+      readinessMode: 'all',
+      restart: 'never',
+    },
   }
 }
 async function requireFreePort(port: number): Promise<void> {
@@ -102,7 +108,7 @@ export async function stopGgufServer(root: string): Promise<void> {
   if ('error' in stopped) throw new Error('Stop ' + service.name + ' with Service: ' + stopped.error)
   forgetGgufServer(root)
 }
-export async function startGgufServer(model: GgufModel, spec: ServiceSpec, seam: GgufServerIo, choice: GgufChoice | undefined = ggufDefaultChoice(model)): Promise<{ root: string; stop: () => Promise<void> }> {
+export async function startGgufServer(model: GgufModel, { spec, startNeed }: GgufServerStart, seam: GgufServerIo, choice: GgufChoice | undefined = ggufDefaultChoice(model)): Promise<{ root: string; stop: () => Promise<void> }> {
   const io = resolveSetupIo(seam)
   io.signal?.throwIfAborted()
   const plan = ggufPlanOf(model, choice)
@@ -131,7 +137,7 @@ export async function startGgufServer(model: GgufModel, spec: ServiceSpec, seam:
     const server = await probeLlamaCpp(root, { fetchImpl: localFetch, signal: io.signal })
     const served = server?.models.find(row => row.id === ggufModelName(model.recipe))
     if (served?.contextWindow?.source !== 'served' || served.contextWindow.tokens !== plan.window) throw new Error('llama-server did not serve the selected model and context.')
-    rememberGgufServer(root, { cwd: project, name: spec.name })
+    rememberGgufServer(root, { cwd: project, name: spec.name, startNeed })
     return { root, stop }
   } catch (error) { await stop(); throw error }
 }

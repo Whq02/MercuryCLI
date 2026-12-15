@@ -434,9 +434,9 @@ async function start4b(): Promise<void> {
   const { ggufServerPlan, startGgufServer } = await import('../../local-setup/ggufServer.js')
   const model = await bankGgufModel(recipe, folder, localMachineFrom({}).ramBytes, process.platform)
   const port = await freePort()
-  const plan = await ggufServerPlan(model, folder, { port })
+  const { spec: plan, startNeed } = await ggufServerPlan(model, folder, { port })
   const spec: ServiceSpec = { ...plan, name: HELPER_SERVICE_NAME, lifecycle: 'session' }
-  const started = await startGgufServer(model, spec, { port, owner: processMainOwner() })
+  const started = await startGgufServer(model, { spec, startNeed }, { port, owner: processMainOwner() })
   const pid = (await import('../../../tools/engines/project-services/serviceManager.js')).readRecord(projectOfService(spec), HELPER_SERVICE_NAME)?.pid
   helperProcess = { size: '4b', port, modelId: `${LOCAL_MODEL_PREFIX}${ggufModelName(model.recipe)}`, ...(typeof pid === 'number' ? { pid } : {}), stop: started.stop }
 }

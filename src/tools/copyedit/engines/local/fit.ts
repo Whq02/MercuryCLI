@@ -1,4 +1,5 @@
 import {
+  START_REFUSED_WORDS,
   evaluateLocalFit,
   freeMemoryGapWords,
   readLocalMachineHardware,
@@ -6,6 +7,7 @@ import {
   type LocalGpuState,
   type LocalMachine,
   type LocalPlacement,
+  type LocalStartNeed,
 } from '../../../../models/local-fit/index.js'
 import { readLlamaFacts } from '../../../../models/local-engine/server/main.js'
 import { gibWords } from '../../../../models/local-server/localServerMemory.js'
@@ -94,8 +96,12 @@ export function copyeditFit(row: CopyeditEngineRow, machine: CopyeditMachine): C
   return { fits, onCpu, placement, ...(res.fitTargetMib !== undefined ? { fitTargetMib: res.fitTargetMib } : {}), neededBytes, promptCacheMib: res.promptCacheMib, sentence }
 }
 
+export function copyeditStartNeed(fit: Pick<CopyeditFit, 'neededBytes'>): LocalStartNeed {
+  return { needBytes: fit.neededBytes, onDiscreteCard: false }
+}
+
 export function copyeditShortWords(neededBytes: number, freeBytes: number): string {
-  return `needs ${gibWords(neededBytes)} free and ${gibWords(freeBytes)} is free right now (${freeMemoryGapWords(neededBytes, freeBytes)})`
+  return `needs ${gibWords(neededBytes)} free and ${gibWords(freeBytes)} is free right now (${freeMemoryGapWords(neededBytes, freeBytes)}): ${START_REFUSED_WORDS}`
 }
 
 export function bestCopyeditFit(rows: readonly CopyeditEngineRow[], machine: CopyeditMachine): string | undefined {
