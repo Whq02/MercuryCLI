@@ -386,7 +386,7 @@ async function teardownEndpoints(
 }
 
 export const connectToServer = memoize(
-  async (name: string, serverRef: ScopedMcpServerConfig, _stats?: unknown): Promise<MCPServerConnection> => {
+  async (name: string, serverRef: ScopedMcpServerConfig): Promise<MCPServerConnection> => {
     const type = serverRef.type ?? 'stdio'
     const config = serverRef as RemoteConfig
     if (type === 'stdio') {
