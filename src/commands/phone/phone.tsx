@@ -152,7 +152,7 @@ async function standing(): Promise<string> {
   const door = reply.ok && !older ? reply.door : undefined
   const where: string[] = []
   if (door?.state === 'open' && door.reach !== undefined) {
-    where.push(`The phone’s door is on: Tailscale publishes ${door.reach}${door.answered ? ', and Mercury answered there' : ''}.`)
+    where.push(`The phone’s door is on: Tailscale publishes ${door.reach}.`)
   } else if (door?.state === 'open' && door.unreachable !== undefined) {
     where.push(STANDS_UNREACHED, lackWords(door.unreachable, false))
   } else if (reply.ok && reply.door.state === 'open') {
@@ -189,9 +189,7 @@ async function turnedOn(agreed: boolean): Promise<string | typeof ASK_FIRST> {
   const appTaken = door.appTakenAt === null ? [] : [`It serves the phone app as it was at ${new Date(door.appTakenAt).toLocaleTimeString()}; type /phone on again after you rebuild the app.`]
   if (lack !== undefined) return [STANDS_UNREACHED, said, ...appTaken].join('\n')
   return [
-    door.answered
-      ? `Your phone can reach Mercury now at ${door.reach}, a private address that only devices signed in to your Tailscale can open.`
-      : `Tailscale published ${door.reach}. Mercury has not answered there yet. The first time can take a minute. Type /phone to check again.`,
+    `Your phone can reach Mercury now at ${door.reach}, a private address that only devices signed in to your Tailscale can open.`,
     ...(typeof reply.result === 'string' ? [reply.result] : []),
     ...(door.setUp === undefined ? [] : [await setUpWords(door.setUp, 'The set-up page is open in your browser: follow it on your phone to pair it.')]),
     ...appTaken,

@@ -1,6 +1,4 @@
 import { createHash } from 'node:crypto'
-import { get } from 'node:https'
-import { isIP } from 'node:net'
 import { join } from 'node:path'
 import { z } from 'zod'
 import { startTimeout, stopTimeout } from '../../../platform/async/timers.js'
@@ -10,40 +8,14 @@ import { execFileNoThrowWithCwd } from '../../../platform/processes/execFileNoTh
 import { resolveExecutable } from '../../../platform/processes/which.js'
 import { PHONE_GLANCE_MS, PHONE_IDLE_MS, type PhoneGlance } from '../glance.ts'
 import { DOOR_HOST, listensAt } from '../place.ts'
-import { type Door, type Forwarder, OPEN_ON_PHONE } from '../seam.ts'
+import { type Door, type Forwarder } from '../seam.ts'
 import { phoneFile } from './state.ts'
 
 type Handler = 'web' | 'tcp'
 type Self = { address: string; login: string; addresses: readonly string[]; id?: string }
-type Serve = Self & { kind: Handler; answer?: true | Promise<boolean> }
+type Serve = Self & { kind: Handler }
 export type TailscaleLack = 'app' | 'running' | 'sign-in' | 'approval' | 'names'
-type Status = { state: 'off' | 'on' | 'busy' | 'unavailable' | 'consent' | 'lacking' | 'lost'; address?: string; answered?: boolean; reason?: string; consent?: string; lacks?: TailscaleLack }
-
-const ANSWER_WITHIN_MS = 4000
-
-async function answersAt({ address, addresses }: Self, closing: AbortSignal): Promise<boolean> {
-  const hostname = addresses.find(ip => isIP(ip) !== 0)
-  if (!hostname) return false
-  const url = new URL(address)
-  const signal = AbortSignal.any([closing, AbortSignal.timeout(ANSWER_WITHIN_MS)])
-  try {
-    return await new Promise<boolean>((done, reject) => {
-      get({ hostname, port: Number(url.port || 443), servername: url.hostname, headers: { Host: url.host }, agent: false, signal }, response => {
-        const expected = `${OPEN_ON_PHONE}\n`
-        let body = ''
-        response.on('error', reject)
-        response.setEncoding('utf8').on('data', text => {
-          body += text
-          if (!expected.startsWith(body)) response.destroy()
-        })
-        response.once('close', () => done(response.complete && response.statusCode === 403 && body === expected))
-      }).once('error', reject)
-    })
-  } catch (error) {
-    passedOver(error)
-    return false
-  }
-}
+type Status = { state: 'off' | 'on' | 'busy' | 'unavailable' | 'consent' | 'lacking' | 'lost'; address?: string; reason?: string; consent?: string; lacks?: TailscaleLack }
 
 function reachAtGlance(status: Status): PhoneGlance['reach'] {
   if (status.state === 'on') return 'ready'
@@ -273,7 +245,6 @@ export function serveReach(door: Door, disconnected: () => void, port: number) {
   })
   let owner = saved.get()?.login
   let enabled = saved.get() !== null
-  const closing = new AbortController()
   let ended = false
   let idle: ReturnType<typeof startTimeout> | undefined
   let last: PhoneGlance | undefined
@@ -314,7 +285,6 @@ export function serveReach(door: Door, disconnected: () => void, port: number) {
           return left === 'web' ? webRemains() : { state: 'busy', reason: 'The address changed. Type /phone on again.' }
         }
       }
-      if (active) delete active.answer
       transport = 'tcp'
       const result = await run(serveCommand('tcp', address, local, 'publish'), 5000)
       const published = await mapping(address, local)
@@ -374,37 +344,17 @@ export function serveReach(door: Door, disconnected: () => void, port: number) {
     return result
   }
 
-  const checked = async (action: 'on' | 'look'): Promise<Status> => {
-    const status = await request(action)
-    const publication = active
-    if (ended || status.state !== 'on' || !publication || publication.kind !== 'tcp') return status
-    if (publication.answer === true) return { ...status, answered: true }
-    if (!publication.answer) {
-      const checking = answersAt(publication, closing.signal)
-      publication.answer = checking
-      void checking.then(answered => {
-        if (publication.answer !== checking) return
-        if (answered) publication.answer = true
-        else delete publication.answer
-      })
-    }
-    if (action === 'look') return { ...status, answered: false }
-    const answered = await publication.answer
-    if (publication !== active) return { state: 'unavailable', reason: TAILSCALE_UNREAD }
-    return { ...status, answered }
-  }
-
   let reading: Promise<void> | undefined
   const glance = async (): Promise<PhoneGlance | undefined> => {
     await queue
     if (last === undefined || Date.now() < last.at || Date.now() - last.at >= PHONE_GLANCE_MS) {
-      reading ??= checked('look').then(() => { reading = undefined })
+      reading ??= request('look').then(() => { reading = undefined })
       await reading
     }
-    return last?.reach === 'ready' ? { ...last, answered: active?.answer === true } : last
+    return last
   }
-  door.operatorAct('serve-on', () => checked('on'))
-  door.operatorAct('serve-look', () => checked('look'))
+  door.operatorAct('serve-on', () => request('on'))
+  door.operatorAct('serve-look', () => request('look'))
   door.operatorAct('serve-glance', glance)
   door.operatorAct('serve-off', () => request('off'))
   door.onApproach(async host => {
@@ -414,7 +364,6 @@ export function serveReach(door: Door, disconnected: () => void, port: number) {
   })
   door.onEnd(async why => {
     ended = true
-    closing.abort()
     if (idle) stopTimeout(idle)
     await queue
     switchTo(null)
