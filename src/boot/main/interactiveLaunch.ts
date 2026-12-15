@@ -4,7 +4,6 @@ import { armBackgroundDiscovery, registerBackgroundNode } from '../launchGraph.j
 import { launchChat } from '../chatLauncher.js'
 import { clearBootAttempts } from '../../platform/substrate/bootBeacon.js'
 import { addBootNote } from '../../platform/substrate/bootNotes.js'
-import { recordInvocation } from '../../platform/substrate/invocationRecord.js'
 import { markExplicitBootJourney, retractExplicitBootJourney } from '../../platform/substrate/splashHandover.js'
 import { getCwd } from '../../platform/files/cwd.js'
 import { getTools } from '../../tools/kit/toolList.js'
@@ -175,11 +174,6 @@ export async function interactiveLaunch(args: InteractiveLaunchArgs): Promise<vo
   armProvisionalSessionReconcile()
   registerBackgroundNode('startup-records', async () => {
     await flushDeferredGlobalConfigSaves()
-    try {
-      recordInvocation()
-    } catch (error) {
-      passedOver(error)
-    }
     try {
       const hostRoot = join(getMercuryHome(), 'host')
       const hasJson = (dir: string) => existsSync(dir) && readdirSync(dir).some(file => file.endsWith('.json'))

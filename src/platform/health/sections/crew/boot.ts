@@ -27,23 +27,6 @@ export function bootBeaconCheck(): CheckSpec {
   }
 }
 
-export function invocationRecordCheck(): CheckSpec {
-  return {
-    id: 'invocation-record',
-    label: 'Invocation record',
-    run: async () => {
-      const { readInvocationRecords } = await import('../../../substrate/invocationRecord.js')
-      const rows = readInvocationRecords()
-      const last = rows[rows.length - 1]
-      if (!last) return { status: 'off', evidence: 'no invocation recorded yet' }
-      return {
-        status: 'ok',
-        evidence: `${last.platform} · ${last.shellHint} · tty in/out/err ${last.stdinTTY ? 'y' : 'n'}/${last.stdoutTTY ? 'y' : 'n'}/${last.stderrTTY ? 'y' : 'n'}${last.termProgram ? ` · ${last.termProgram}` : ''} (${rows.length} recorded)`,
-      }
-    },
-  }
-}
-
 export function invocationTraceCheck(): CheckSpec {
   return {
     id: 'invocation-trace',
