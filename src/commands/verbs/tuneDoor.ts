@@ -9,7 +9,6 @@ import { publishAtomicSync } from '../../platform/substrate/fileStore.js'
 import { acquirePidLockWithRetry } from '../../platform/substrate/pidLock.js'
 
 const pointerSchema = z.strictObject({ root: z.string(), repository: z.string() })
-interface TuneDoorDeps { home?: string; execute?: typeof execute }
 function execute(command: string, args: string[], cwd: string, inherit: boolean): Promise<number> {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { cwd, env: subprocessEnv(), stdio: inherit ? 'inherit' : ['ignore', process.stderr, process.stderr], windowsHide: true })
@@ -26,9 +25,9 @@ function repositoryUrl(value: string): string {
   if (!['https:', 'ssh:'].includes(url.protocol) || url.password || url.search || url.hash || url.protocol === 'https:' && url.username) throw new Error('Use an HTTPS or SSH repository URL without credentials')
   return value
 }
-export async function tuneDoor(args: string[], deps: TuneDoorDeps = {}): Promise<number> {
-  const home = deps.home ?? join(getMercuryHome(), 'extensions', 'programs', 'mercury-tune')
-  const run = deps.execute ?? execute
+export async function tuneDoor(args: string[]): Promise<number> {
+  const home = join(getMercuryHome(), 'extensions', 'programs', 'mercury-tune')
+  const run = execute
   let repository: string | undefined, update = false
   const forwarded = [...args]
   while (forwarded[0] === '--repository' || forwarded[0] === '--update') {

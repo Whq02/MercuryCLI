@@ -31,7 +31,7 @@ export const DAEMON_USAGE = [
   '              installed (the deployed build)',
 ].join('\n')
 
-const defaultIsDir = (p: string): boolean => {
+const isDir = (p: string): boolean => {
   try {
     return statSync(p).isDirectory()
   } catch (error) {
@@ -50,7 +50,7 @@ export function isScreenHealAsk(by: string): boolean {
   return SCREEN_HEAL_ASK.test(by)
 }
 
-function looksLikeDirectoryArg(word: string, isDir: (p: string) => boolean = defaultIsDir): boolean {
+function looksLikeDirectoryArg(word: string): boolean {
   if (word.startsWith('-')) return false
   if (isAbsolute(word) || /^[A-Za-z]:[\\/]/.test(word)) return true
   if (word.includes('/') || word.includes('\\')) return true
@@ -59,7 +59,7 @@ function looksLikeDirectoryArg(word: string, isDir: (p: string) => boolean = def
 
 const HELP_WORDS = new Set(['help', '--help', '-h'])
 
-export function parseDaemonVerb(args: readonly string[], isDir: (p: string) => boolean = defaultIsDir): DaemonVerb {
+export function parseDaemonVerb(args: readonly string[]): DaemonVerb {
   const first = args[0]
   if (first === undefined) return { kind: 'run', args: [] }
   const second = args[1]
@@ -78,7 +78,7 @@ export function parseDaemonVerb(args: readonly string[], isDir: (p: string) => b
     case '-h':
       return { kind: 'help' }
     default:
-      return looksLikeDirectoryArg(first, isDir) ? { kind: 'run', args: [...args] } : { kind: 'unknown', word: first }
+      return looksLikeDirectoryArg(first) ? { kind: 'run', args: [...args] } : { kind: 'unknown', word: first }
   }
 }
 
