@@ -57,20 +57,6 @@ function mergeFoldedMessages<T extends { uuid: string }>(
   return [...kept.values()]
 }
 
-function openInitialWorkerTranscript(
-  path: string,
-  openFn: typeof import('../concourse-model/workerTranscript.js').openWorkerTranscript,
-):
-  | { ok: true; result: import('../concourse-model/workerTranscript.js').TranscriptReadResult }
-  | { ok: false; error: string } {
-  try {
-    return { ok: true, result: openFn(path) }
-  } catch (error) {
-    logForDebugging(`[concourse] worker transcript unreadable (${path}): ${error}`)
-    return { ok: false, error: errorMessage(error) }
-  }
-}
-
 export function useWorkerTranscriptFold(
   sessionId: string,
   workspaceId: string,
@@ -113,23 +99,26 @@ export function useWorkerTranscriptFold(
             const kept = mergeFoldedMessages(rewound ? [] : current?.messages ?? [], messages(), RECORD_CAP, () => { shed++ })
             if (changed) pending = { messages: kept, shed }
           }
-          const opened = openInitialWorkerTranscript(path, p => cursorRef === null
-            ? wt.openWorkerTranscript(p, receive, RECORD_CAP)
-            : wt.readAfterCursor(cursorRef, receive, RECORD_CAP))
-          if (!opened.ok) {
-            setReadError(opened.error)
+          let opened
+          try {
+            opened = cursorRef === null
+              ? wt.openWorkerTranscript(path, receive, RECORD_CAP)
+              : wt.readAfterCursor(cursorRef, receive, RECORD_CAP)
+          } catch (error) {
+            logForDebugging(`[concourse] worker transcript unreadable (${path}): ${error}`)
+            setReadError(errorMessage(error))
             if (cursorRef === null) setFold(prev => prev ?? { messages: [], shed: 0 })
             return
           }
           if (cursorRef === null && pending === null) pending = { messages: [], shed: 0 }
           liftSeq = seq
-          cursorRef = opened.result.cursor
+          cursorRef = opened.cursor
           setReadError(null)
           if (pending !== null) {
             current = pending
             setFold(pending)
           }
-          if (opened.result.malformed > 0) setMalformed(prev => prev + opened.result.malformed)
+          if (opened.malformed > 0) setMalformed(prev => prev + opened.malformed)
         }
         const arm = (): boolean => {
           try {

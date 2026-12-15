@@ -8,7 +8,6 @@ import { dispatchSeedInputs, readConcourseSeedOverrides, writeConcourseDraft } f
 import type { ConcourseSnapshotV1, ControlNoteState } from '../contracts.js';
 import { concourseWaitCopy } from '../contracts.js';
 import { thisMercuryCommand } from '../../../platform/update-channel/installPath.js';
-import { startTimeout } from '../../../platform/async/timers.js';
 
 export function useConcourseDraftDispatch({
   snapshotRef,
@@ -150,9 +149,7 @@ export function useConcourseDraftDispatch({
           noteResident('held', 'the daemon was unreachable')
           noteControl('strip:composer', { state: 'failed', reason: 'the daemon was unreachable', next: '↵ retries' })
         } finally {
-          startTimeout(() => {
-            submitInFlight.current = false
-          }, 500)
+          submitInFlight.current = false
           refresh()
         }
       })()

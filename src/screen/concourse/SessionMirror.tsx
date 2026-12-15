@@ -54,10 +54,9 @@ function planReceiptSection(
 function readMirrorReceipts(
   workspaceId: string,
   sessionId: string,
-  readReceipts: typeof readSessionReceipts = readSessionReceipts,
 ): { entries: SessionReceiptEntry[]; error: string | null } {
   try {
-    return { entries: readReceipts(getProjectDir(workspaceId), sessionId).slice().reverse(), error: null }
+    return { entries: readSessionReceipts(getProjectDir(workspaceId), sessionId).slice().reverse(), error: null }
   } catch (error) {
     logForDebugging(`[concourse] session receipts unreadable (${sessionId}): ${error}`)
     return { entries: [], error: errorMessage(error) }

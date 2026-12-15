@@ -15,25 +15,6 @@ import { useClaim } from '../../effects/effects.js'
 import { scanOf, type Reader } from './scan.js'
 
 const HISTORY_SCAN_DEBOUNCE_MS = 33
-const liveScanTimers = new Set<ReturnType<typeof setTimeout>>()
-function armHistoryScanTimer(
-  run: () => void,
-  delayMs: number,
-): ReturnType<typeof setTimeout> {
-  const timer = startTimeout(() => {
-    liveScanTimers.delete(timer)
-    run()
-  }, delayMs)
-  liveScanTimers.add(timer)
-  return timer
-}
-function disarmHistoryScanTimer(
-  timer: ReturnType<typeof setTimeout> | null,
-): void {
-  if (timer === null) return
-  stopTimeout(timer)
-  liveScanTimers.delete(timer)
-}
 
 function findHistoryMatchSync(
   corpus: HistoryCorpus,
@@ -140,7 +121,7 @@ export function useHistorySearch(
   }, [])
 
   const cancelDebounce = useCallback(() => {
-    disarmHistoryScanTimer(debounceTimerRef.current)
+    if (debounceTimerRef.current !== null) stopTimeout(debounceTimerRef.current)
     debounceTimerRef.current = null
   }, [])
 
@@ -265,7 +246,7 @@ export function useHistorySearch(
       return
     }
     cancelDebounce()
-    debounceTimerRef.current = armHistoryScanTimer(() => {
+    debounceTimerRef.current = startTimeout(() => {
       debounceTimerRef.current = null
       runScan(queryRef.current, false)
     }, HISTORY_SCAN_DEBOUNCE_MS)

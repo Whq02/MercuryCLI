@@ -35,14 +35,8 @@ export const INITIAL_STATE: KeyParseState = {
   pasteBuffer: '',
 }
 
-let burstCrHostOverride: boolean | null = null
-
-function burstCrIsLineBreak(
-  platform: string = process.platform,
-  env: Record<string, string | undefined> = hostEnv(),
-): boolean {
-  if (burstCrHostOverride !== null) return burstCrHostOverride
-  return isLegacyWindowsConsole(env, platform)
+function burstCrIsLineBreak(): boolean {
+  return isLegacyWindowsConsole(hostEnv(), process.platform)
 }
 
 function splitTextRuns(text: string): string[] {
