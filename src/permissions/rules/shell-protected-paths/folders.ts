@@ -1,7 +1,6 @@
 import { accessSync, constants, readdirSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { posix } from 'node:path'
-import { flagEnv } from '../../../platform/substrate/flagRegistry.js'
 import { getMercuryHome } from '../../../platform/environment/envUtils.js'
 import { type ReadCommand, type ShellRead, UNREAD_PART, absolutePath, layersOf, moveOf, oldFolderReturn, printedBy, wordKnown, wordsAsWritten } from '../decision/commandAnalysis.js'
 import { placedUnder } from '../runtimeProtection.js'
@@ -66,7 +65,7 @@ function foldersOnDisk(pattern: string): string[] {
     }
     if (next.length > FOLDER_CAP) {
       if (mercury === undefined) {
-        mercury = [...mercuryHomes(), ...protectedPathForms(flagEnv('MERCURY_DAEMON_DIR') || getMercuryHome())]
+        mercury = [...mercuryHomes(), ...protectedPathForms(getMercuryHome())]
         home = [hostEnv().HOME, hostEnv().USERPROFILE, homedir()].filter((path): path is string => !!path).flatMap(path => protectedPathForms(path))
       }
       const ways = mercury

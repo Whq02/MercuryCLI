@@ -1,8 +1,6 @@
 import type { FileCheckpointsFact, ResultOf } from '../runner-wire/methods.js'
 import type { SESSION_VERBS } from '../runner-wire/sessionVerbs.js'
 import { fileHistoryEnabled, fileCheckpointSource } from '../../tools/engines/change-transaction/fileHistory.js'
-import { flagEnv } from '../../platform/substrate/flagRegistry.js'
-import { sleep } from '../../platform/async/sleep.js'
 import { anthropicWindowFact, anthropicObservedUsage } from '../../models/roads/anthropic/anthropicLimits.js'
 import { openaiWindowFact } from '../../models/roads/openai/openaiWindowFact.js'
 import { laneWindowFact } from '../../models/roads/laneWindowFact.js'
@@ -63,12 +61,6 @@ export async function answerSessionFacts(ports: RunnerPorts): Promise<ResultOf<t
   const { checkBuildBehind, getAppState, live, liveMcp, mcpSignIns, messages, missionGuard } = ports
   if (live.claimSettling !== null) await live.claimSettling
   void checkBuildBehind()
-  if (!live.sessionFactsHoldSpent) {
-    live.sessionFactsHoldSpent = true
-    const holdMs = Number.parseInt(flagEnv('MERCURY_SESSION_FACTS_HOLD_MS') ?? '', 10)
-    if (Number.isFinite(holdMs) && holdMs > 0) live.sessionFactsHold = sleep(holdMs)
-  }
-  if (live.sessionFactsHold !== null) await live.sessionFactsHold
   const state = getAppState()
   const anthropicWindow = anthropicWindowFact()
   const anthropicObserved = anthropicObservedUsage()

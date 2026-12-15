@@ -25,7 +25,6 @@ import { isShuttingDown, gracefulShutdown } from '../../platform/processes/grace
 import { EMPTY_USAGE } from '../../engine/request-parts/emptyUsage.js'
 import { errorMessage } from '../../platform/errors/errors.js'
 import { getInMemoryErrors, withoutStackFrames } from '../../platform/logs/errorLog.js'
-import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { sessionLaneWall } from '../../tools/monitor/laneWall.js'
 import { startIdleNudge, MAIN_THREAD_AGENT, crewmateRecipientState, nudgeWords } from '../../sessions/notices/idleNudge.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
@@ -132,7 +131,7 @@ export function runnerDriverPorts(ports: RunnerPorts): TurnDriverPorts {
     shutdown: code => void gracefulShutdown(code),
     clock: { sleep: (ms, signal) => sleep(ms, signal) },
     queuedMainThread: () => getCommandQueue().filter(isMainThreadCommand),
-    settleWindowMs: Math.max(SETTLE_WINDOW_MS, Number.parseInt(flagEnv('MERCURY_SETTLE_WINDOW_MS') ?? '', 10) || 0),
+    settleWindowMs: SETTLE_WINDOW_MS,
     completionOwed: () => getRunningTasks(getAppState()).length > 0 || endNoticeOwed(),
     wall: () => sessionLaneWall(),
   }

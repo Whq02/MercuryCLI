@@ -1,12 +1,9 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { getMercuryHome } from '../../platform/environment/envUtils.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
 export function daemonDir(): string {
-  const override = flagEnv('MERCURY_DAEMON_DIR')
-  if (override && override.trim() !== '') return override
   return join(getMercuryHome(), 'daemon')
 }
 

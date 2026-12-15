@@ -175,8 +175,6 @@ export async function claimSession(params: ParamsOf<typeof SESSION_VERBS.claim.r
         await persistBootModelRefusal(recordedModelRefusal)
       }
       settleClearBirth()
-      live.sessionFactsHoldSpent = false
-      live.sessionFactsHold = null
       releaseQueueUntilClaimed?.()
       logForDebugging(`[session-runner] claimed: session ${sid}${claimedModel !== undefined ? ` on ${claimedModel}` : ''} — ready ${Date.now() - boundAt}ms after the claim`)
       if (heldNoticeWaits()) driver.kick()

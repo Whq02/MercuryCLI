@@ -1,4 +1,3 @@
-import { flagEnv } from '../../../platform/substrate/flagRegistry.js'
 import { getMercuryHome } from '../../../platform/environment/envUtils.js'
 import { type CommandReading, type Layer, type ReadCommand, UNREAD_PART, layersOf } from '../decision/commandAnalysis.js'
 import { namesMercuryProcess, runtimeProcessRefusal, runtimeWritePath } from '../runtimeProtection.js'
@@ -132,7 +131,7 @@ async function namedSelfProtectionReason(command: string, powershell: boolean, c
 }
 
 async function selfProtectionFromRead(read: CommandReading, cwd: string, changing: (path: string, hit: string) => string): Promise<string | null> {
-  const homes = [...mercuryHomes(), ...protectedPathForms(flagEnv('MERCURY_DAEMON_DIR') || getMercuryHome())]
+  const homes = [...mercuryHomes(), ...protectedPathForms(getMercuryHome())]
   const feedsKill = (at: number, simple: ReadCommand): boolean =>
     read.commands.some(
       other =>

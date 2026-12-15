@@ -73,8 +73,6 @@ type RunnerState = {
   contentReplacementState: ContentReplacementState
   mcpInitialized: boolean
   claimSettling: Promise<void> | null
-  sessionFactsHoldSpent: boolean
-  sessionFactsHold: Promise<void> | null
   runnerRestartReason: string | undefined
   recoveredCommandIds: string[]
   activeModel: string | undefined
@@ -125,8 +123,6 @@ export function createRunnerState(): RunnerState {
     contentReplacementState: createContentReplacementState(),
     mcpInitialized: false,
     claimSettling: null,
-    sessionFactsHoldSpent: false,
-    sessionFactsHold: null,
     runnerRestartReason: undefined,
     recoveredCommandIds: [],
     activeModel: undefined,

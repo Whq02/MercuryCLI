@@ -35,7 +35,7 @@ export function configHomeCheck(): CheckSpec {
         problems.push(`global config ${globalFile} lives OUTSIDE the resolved home — config identity split`)
       }
       const dDir = daemonDir()
-      if (!flagEnv('MERCURY_DAEMON_DIR') && !dDir.startsWith(home)) {
+      if (!dDir.startsWith(home)) {
         problems.push(`daemon dir ${dDir} outside the resolved home — daemon-plane split`)
       }
       if (!crashReportDir().startsWith(home)) {
@@ -45,10 +45,7 @@ export function configHomeCheck(): CheckSpec {
         return { status: 'fail', evidence: problems.join(' · '), fix: 'The config home resolved two ways — report this with `mercury health --json`.' }
       }
       const slotNote = authHome !== home ? ` · auth scope slotted → ${authHome}` : ''
-      const daemonNote = flagEnv('MERCURY_DAEMON_DIR')
-        ? ` · daemon plane OVERRIDDEN → ${dDir} (MERCURY_DAEMON_DIR)`
-        : ' · global config + daemon plane inside the home'
-      return { status: 'ok', evidence: `${home} via ${source} · keychain …${svc.slice(-12)}${slotNote}${daemonNote}` }
+      return { status: 'ok', evidence: `${home} via ${source} · keychain …${svc.slice(-12)}${slotNote} · global config + daemon plane inside the home` }
     },
   }
 }
