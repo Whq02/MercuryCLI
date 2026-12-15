@@ -1,5 +1,5 @@
 import { API_BILLING_TIER, CARRY_UNSTATED, CREDITS_UNREPORTED, laneCredentialedLive } from './shared.js'
-import type { ActiveSourceUsage, ActiveUsageReads, ProviderSessionSpend } from '../providerUsage.js'
+import type { ActiveSourceUsage, ProviderSessionSpend } from '../providerUsage.js'
 import { providerSessionSpend } from './spend.js'
 import { usageStaleAfterMs } from '../usageFreshness.js'
 
@@ -30,12 +30,12 @@ export function metaMuseCodeUsage(spend: ProviderSessionSpend = providerSessionS
   }
 }
 
-export function metaUsageView(provider: 'meta', spend: ProviderSessionSpend, reads: ActiveUsageReads | undefined): ActiveSourceUsage {
-  const credentialed = reads?.laneCredentialed?.(provider) ?? laneCredentialedLive(provider)
+export function metaUsageView(provider: 'meta', spend: ProviderSessionSpend): ActiveSourceUsage {
+  const credentialed = laneCredentialedLive(provider)
   if (!credentialed) return { provider, sourceKind: 'none', label: 'Meta usage', shape: 'none', windows: [], pools: [], spend, whyNot: 'not connected — /logins meta adds a key' }
   const state = require('../meta/metaUsageState.js') as typeof import('../meta/metaUsageState.js')
   const { resolveMetaAccount } = require('../meta/metaAccounts.js') as typeof import('../meta/metaAccounts.js')
-  const account = reads?.laneCredentialed ? undefined : resolveMetaAccount()
+  const account = resolveMetaAccount()
   if (account?.kind === 'muse-code') {
     const subscription = metaMuseCodeUsage(spend)
     if (subscription !== undefined) return subscription

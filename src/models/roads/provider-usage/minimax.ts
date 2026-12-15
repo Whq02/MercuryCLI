@@ -1,5 +1,5 @@
 import { API_BILLING_TIER, laneCredentialedLive } from './shared.js'
-import type { ActiveSourceUsage, ActiveUsageReads, MinimaxPlanObservationView, ProviderSessionSpend, UsageWindowView } from '../providerUsage.js'
+import type { ActiveSourceUsage, MinimaxPlanObservationView, ProviderSessionSpend, UsageWindowView } from '../providerUsage.js'
 import { usageStaleAfterMs } from '../usageFreshness.js'
 
 export function minimaxPlanWindowViews(observation: MinimaxPlanObservationView): UsageWindowView[] {
@@ -22,11 +22,11 @@ function liveMinimaxPlanUsage(): MinimaxPlanObservationView {
   return minimaxObservedPlanUsage()
 }
 
-export function minimaxUsageView(provider: 'minimax', spend: ProviderSessionSpend, reads: ActiveUsageReads | undefined): ActiveSourceUsage {
-  const credentialed = reads?.laneCredentialed?.(provider) ?? laneCredentialedLive(provider)
+export function minimaxUsageView(provider: 'minimax', spend: ProviderSessionSpend): ActiveSourceUsage {
+  const credentialed = laneCredentialedLive(provider)
   if (!credentialed) return { provider, sourceKind: 'none', label: 'MiniMax usage', shape: 'none', windows: [], pools: [], spend, whyNot: 'not connected — /logins minimax adds a key' }
   const { MINIMAX_BALANCE_NOTE, MINIMAX_PLAN_ABSENT_NOTE, minimaxPlanFailureWords } = require('../minimax/minimaxUsageState.js') as typeof import('../minimax/minimaxUsageState.js')
-  const observation = (reads?.minimaxPlanUsage ?? liveMinimaxPlanUsage)()
+  const observation = liveMinimaxPlanUsage()
   const windows = minimaxPlanWindowViews(observation)
   const note = observation.failure ? minimaxPlanFailureWords(observation.failure) : undefined
   const absence = observation.plan === 'none' ? `${MINIMAX_PLAN_ABSENT_NOTE}; ${MINIMAX_BALANCE_NOTE}` : MINIMAX_BALANCE_NOTE

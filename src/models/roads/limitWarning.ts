@@ -21,10 +21,6 @@ interface ProviderLimitWarningFacts {
   resetsAtSeconds?: number
 }
 
-export interface LimitWarningReads extends ActiveUsageReads {
-  anthropicLimits?: () => AnthropicLimits
-}
-
 export function usageWarningNoticeText(text: string, pct: number): string {
   if (pct === 0) return `Usage limit near — ${text}. The provider stops this session when the window is used up. Finish the step in hand, commit what is done, and write down where the work stands before the stop; start nothing that cannot be saved in time.`
   const fact = `Usage limit near — ${text}. The provider stops this session only when the window is used up.`
@@ -66,7 +62,7 @@ function anthropicWarning(limits: AnthropicLimits): ProviderLimitWarningFacts | 
 
 export function providerLimitWarningFacts(opts?: {
   model?: string
-  reads?: LimitWarningReads
+  reads?: ActiveUsageReads
 }): ProviderLimitWarningFacts | null {
   const reads = opts?.reads
   let view: ReturnType<typeof activeSourceUsage>
@@ -113,7 +109,7 @@ export function providerLimitWarningFacts(opts?: {
 
 export function providerLimitWarning(opts?: {
   model?: string
-  reads?: LimitWarningReads
+  reads?: ActiveUsageReads
 }): ProviderLimitWarningView | null {
   return providerLimitWarningFacts(opts)?.view ?? null
 }

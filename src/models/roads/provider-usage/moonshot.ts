@@ -1,5 +1,5 @@
 import { API_BILLING_TIER, CARRY_NOTHING_TAIL, polledBalanceCredits, usageWindowLabel } from './shared.js'
-import type { ActiveSourceUsage, ActiveUsageReads, KimiManagedUsageView, KimiUsageWindowView, MoonshotObservedBalanceView, ProviderSessionSpend, UsageCarryView, UsageCreditsView, UsageWindowView } from '../providerUsage.js'
+import type { ActiveSourceUsage, KimiManagedUsageView, KimiUsageWindowView, MoonshotObservedBalanceView, ProviderSessionSpend, UsageCarryView, UsageCreditsView, UsageWindowView } from '../providerUsage.js'
 import { NO_WINDOWS_STATED, usageStaleAfterMs } from '../usageFreshness.js'
 
 function liveMoonshotBalance(): MoonshotObservedBalanceView | null {
@@ -71,14 +71,14 @@ function kimiExtraUsageCarry(usage: KimiManagedUsageView | null, error?: string)
   return { state: 'carries', display: `on Extra Usage · ${amount} left`, compact: `on Extra Usage ${amount}`, ...stamp }
 }
 
-export function moonshotUsageView(provider: 'moonshot', spend: ProviderSessionSpend, reads: ActiveUsageReads | undefined): ActiveSourceUsage {
-  const account = reads?.moonshotAccount ? reads.moonshotAccount() : liveMoonshotAccount()
+export function moonshotUsageView(provider: 'moonshot', spend: ProviderSessionSpend): ActiveSourceUsage {
+  const account = liveMoonshotAccount()
   if (!account) {
     return { provider, sourceKind: 'none', label: 'Moonshot usage', shape: 'none', windows: [], pools: [], spend, whyNot: 'not connected — /logins moonshot adds Kimi or a key' }
   }
   if (account.kind === 'kimi-oauth') {
-    const managed = reads?.kimiManagedUsage ? reads.kimiManagedUsage() : liveKimiManagedUsage()
-    const error = reads?.kimiManagedError ? reads.kimiManagedError() : reads?.kimiManagedUsage ? undefined : (require('../moonshot/moonshotUsageState.js') as typeof import('../moonshot/moonshotUsageState.js')).kimiManagedUsageError()
+    const managed = liveKimiManagedUsage()
+    const error = (require('../moonshot/moonshotUsageState.js') as typeof import('../moonshot/moonshotUsageState.js')).kimiManagedUsageError()
     const windows = kimiManagedWindowViews(managed)
     return {
       provider,
@@ -95,7 +95,7 @@ export function moonshotUsageView(provider: 'moonshot', spend: ProviderSessionSp
       tier: 'Kimi sign-in',
     }
   }
-  const record = reads?.moonshotBalance?.() ?? liveMoonshotBalance()
+  const record = liveMoonshotBalance()
   const balance = record
     ? { display: `USD ${record.availableBalance}`, observedAtMs: record.observedAtMs }
     : undefined

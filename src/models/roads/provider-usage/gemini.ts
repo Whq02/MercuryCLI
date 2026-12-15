@@ -1,5 +1,5 @@
 import { API_BILLING_TIER, CREDITS_UNREPORTED } from './shared.js'
-import type { ActiveSourceUsage, ActiveUsageReads, ProviderSessionSpend, UsageFigureView } from '../providerUsage.js'
+import type { ActiveSourceUsage, ProviderSessionSpend, UsageFigureView } from '../providerUsage.js'
 import { GEMINI_AI_PLAN_USAGE_ABSENCE_NOTE, GEMINI_PLAN_USAGE_ABSENCE_NOTE, GEMINI_USAGE_ABSENCE_NOTE, geminiLimitWindow } from '../gemini/geminiUsageState.js'
 import { geminiPlanFacts, resolveGeminiAccount } from '../gemini/geminiAccounts.js'
 import { GEMINI_AI_PLAN_LABEL } from '../gemini/geminiAiPlan.js'
@@ -33,8 +33,8 @@ export function geminiPlanUsageFigures(plan: NonNullable<ReturnType<typeof gemin
   return figures
 }
 
-export function geminiUsageView(provider: 'gemini', spend: ProviderSessionSpend, reads: ActiveUsageReads | undefined): ActiveSourceUsage {
-  const account = reads?.geminiAccount ? reads.geminiAccount() : resolveGeminiAccount()
+export function geminiUsageView(provider: 'gemini', spend: ProviderSessionSpend): ActiveSourceUsage {
+  const account = resolveGeminiAccount()
   if (!account) {
     return { provider, sourceKind: 'none', label: 'Gemini usage', shape: 'none', windows: [], pools: [], spend, whyNot: 'not connected — /logins adds Gemini' }
   }
@@ -62,7 +62,7 @@ export function geminiUsageView(provider: 'gemini', spend: ProviderSessionSpend,
       tier: GEMINI_AI_PLAN_LABEL,
     }
   }
-  const limitedWindow = (reads?.geminiLimited ?? geminiLimitWindow)()
+  const limitedWindow = geminiLimitWindow()
   const plan = account.kind === 'plan' ? geminiPlanFacts() : undefined
   const planFigures = plan ? geminiPlanUsageFigures(plan) : []
   const planNote = plan ? geminiPlanQuotaReadNote(getCachedGeminiCatalogue('plan')) : undefined

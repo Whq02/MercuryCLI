@@ -1,14 +1,14 @@
 import { API_BILLING_TIER, laneCredentialedLive, polledBalanceCredits } from './shared.js'
-import type { ActiveSourceUsage, ActiveUsageReads, ProviderSessionSpend, UsageFigureView } from '../providerUsage.js'
+import type { ActiveSourceUsage, ProviderSessionSpend, UsageFigureView } from '../providerUsage.js'
 import { usageStaleAfterMs } from '../usageFreshness.js'
 
-export function mistralUsageView(provider: 'mistral', spend: ProviderSessionSpend, reads: ActiveUsageReads | undefined): ActiveSourceUsage {
-  const credentialed = reads?.laneCredentialed?.(provider) ?? laneCredentialedLive(provider)
+export function mistralUsageView(provider: 'mistral', spend: ProviderSessionSpend): ActiveSourceUsage {
+  const credentialed = laneCredentialedLive(provider)
   if (!credentialed) return { provider, sourceKind: 'none', label: 'Mistral usage', shape: 'none', windows: [], pools: [], spend, whyNot: 'not connected — /logins mistral adds a key' }
   const state = require('../mistral/mistralUsageState.js') as typeof import('../mistral/mistralUsageState.js')
   const { resolveMistralAdminApiKey } = require('../mistral/mistralAccounts.js') as typeof import('../mistral/mistralAccounts.js')
-  const admin = reads?.mistralAdminKeyPresent?.() ?? resolveMistralAdminApiKey() !== undefined
-  const observed = (reads?.mistralObserved ?? state.mistralObservedUsage)()
+  const admin = resolveMistralAdminApiKey() !== undefined
+  const observed = state.mistralObservedUsage()
   const account = observed.identity?.email ?? observed.identity?.name
   const scope = [observed.identity?.organization, observed.identity?.workspace].filter((part): part is string => typeof part === 'string' && part !== '').join(' / ')
   const figures: UsageFigureView[] = []

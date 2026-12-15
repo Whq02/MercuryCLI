@@ -1,5 +1,5 @@
 import { API_BILLING_TIER, CARRY_NOTHING_TAIL, CARRY_UNSTATED_COMPACT, laneCredentialedLive, polledBalanceCredits, usageWindowLabel } from './shared.js'
-import type { ActiveSourceUsage, ActiveUsageReads, ProviderSessionSpend, UsageCarryView, UsageCreditsView, UsageFigureView, UsageWindowView } from '../providerUsage.js'
+import type { ActiveSourceUsage, ProviderSessionSpend, UsageCarryView, UsageCreditsView, UsageFigureView, UsageWindowView } from '../providerUsage.js'
 import { XAI_MANAGEMENT_KEY_HINT, type XaiSubscriptionCredits, xaiObservedSubscriptionCredits, xaiObservedUsage, xaiUsageFailureWords } from '../xai/xaiUsageState.js'
 import { resolveXaiManagementApiKey } from '../xai/xaiAccounts.js'
 import { usageStaleAfterMs } from '../usageFreshness.js'
@@ -43,12 +43,12 @@ export function xaiPurchasedCreditsCarry(pool: XaiSubscriptionCredits | null, fa
   return { state: 'carries', display: `on purchased credits · ${amount} left`, compact: `on purchased credits ${amount}`, ...stamp }
 }
 
-export function xaiUsageView(provider: 'xai', spend: ProviderSessionSpend, reads: ActiveUsageReads | undefined): ActiveSourceUsage {
-  const credentialed = reads?.laneCredentialed?.(provider) ?? laneCredentialedLive(provider)
+export function xaiUsageView(provider: 'xai', spend: ProviderSessionSpend): ActiveSourceUsage {
+  const credentialed = laneCredentialedLive(provider)
   if (!credentialed) return { provider, sourceKind: 'none', label: 'xAI usage', shape: 'none', windows: [], pools: [], spend, whyNot: 'not connected — /logins xai adds a key' }
   const { resolveXaiAccount } = require('../xai/xaiAccounts.js') as typeof import('../xai/xaiAccounts.js')
-  if ((reads?.xaiAccount ?? resolveXaiAccount)()?.kind === 'grok-subscription') {
-    const { credits: pool, failure: poolFailure } = (reads?.xaiSubscriptionCredits ?? xaiObservedSubscriptionCredits)()
+  if (resolveXaiAccount()?.kind === 'grok-subscription') {
+    const { credits: pool, failure: poolFailure } = xaiObservedSubscriptionCredits()
     const windows = xaiSubscriptionWindowViews(pool)
     const note = poolFailure ? xaiUsageFailureWords(poolFailure) : undefined
     return {
@@ -59,13 +59,13 @@ export function xaiUsageView(provider: 'xai', spend: ProviderSessionSpend, reads
       ...(note ? { readerNote: note, readerNoteCompact: note } : {}),
     }
   }
-  const management = reads?.xaiManagementKeyPresent?.() ?? resolveXaiManagementApiKey() !== undefined
+  const management = resolveXaiManagementApiKey() !== undefined
   if (!management) return {
     provider, sourceKind: 'api-key', label: 'API usage', shape: 'api-spend', windows: [], pools: [], spend, tier: API_BILLING_TIER,
     credits: { state: 'unreported', reason: 'not read — a management key unlocks the team balance', compact: 'needs management key' },
     absence: XAI_MANAGEMENT_KEY_HINT,
   }
-  const { usage, failure } = (reads?.xaiObserved ?? xaiObservedUsage)()
+  const { usage, failure } = xaiObservedUsage()
   const stamp = { source: 'endpoint' as const, observedAtMs: usage?.observedAtMs, freshForMs: usageStaleAfterMs() }
   const balance = usage ? { display: `USD ${usage.prepaidBalanceUsd.toFixed(2)} prepaid`, observedAtMs: usage.observedAtMs } : undefined
   const figures: UsageFigureView[] = []

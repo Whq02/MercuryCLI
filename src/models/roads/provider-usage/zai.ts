@@ -1,5 +1,5 @@
 import { API_BILLING_TIER, CREDITS_UNREPORTED, planWord, usageWindowLabel } from './shared.js'
-import type { ActiveSourceUsage, ActiveUsageReads, ProviderSessionSpend, UsageFigureView, UsageWindowView, ZaiObservedQuotaView, ZaiQuotaFailureView } from '../providerUsage.js'
+import type { ActiveSourceUsage, ProviderSessionSpend, UsageFigureView, UsageWindowView, ZaiObservedQuotaView, ZaiQuotaFailureView } from '../providerUsage.js'
 import { resolveZaiDispatch } from '../providerDiscovery.js'
 import { usageStaleAfterMs } from '../usageFreshness.js'
 
@@ -59,17 +59,17 @@ const ZAI_GENERAL_KEY_ABSENCE_NOTE =
 
 const ZAI_NO_PLAN_NOTE = 'usage: not on a coding plan'
 
-export function zaiUsageView(provider: 'zai', spend: ProviderSessionSpend, reads: ActiveUsageReads | undefined): ActiveSourceUsage {
-  const account = reads?.zaiAccount ? reads.zaiAccount() : zaiAccountFacts()
-  const keyPresent = reads?.zaiKeyPresent?.() ?? account !== undefined
+export function zaiUsageView(provider: 'zai', spend: ProviderSessionSpend): ActiveSourceUsage {
+  const account = zaiAccountFacts()
+  const keyPresent = account !== undefined
   if (!keyPresent) {
     return { provider, sourceKind: 'none', label: 'Z.AI usage', shape: 'none', windows: [], pools: [], spend, whyNot: 'not connected — /logins zai adds a key' }
   }
   if (account?.plan !== 'coding') {
     return { provider, sourceKind: 'api-key', label: 'Z.AI usage', shape: 'api-spend', windows: [], pools: [], spend, tier: API_BILLING_TIER, absence: ZAI_GENERAL_KEY_ABSENCE_NOTE, credits: CREDITS_UNREPORTED }
   }
-  const quota = reads?.zaiQuota ? reads.zaiQuota() : liveZaiQuota()
-  const failure = reads?.zaiQuotaFailure ? reads.zaiQuotaFailure() : liveZaiQuotaFailure()
+  const quota = liveZaiQuota()
+  const failure = liveZaiQuotaFailure()
   const { isZaiNoPlanFailure, zaiQuotaFailureWords } = require('../zai/zaiUsageState.js') as typeof import('../zai/zaiUsageState.js')
   if (quota === null && failure !== null && isZaiNoPlanFailure(failure)) {
     return { provider, sourceKind: 'api-key', label: 'Z.AI usage', shape: 'api-spend', windows: [], pools: [], spend, tier: API_BILLING_TIER, absence: ZAI_NO_PLAN_NOTE, credits: CREDITS_UNREPORTED }

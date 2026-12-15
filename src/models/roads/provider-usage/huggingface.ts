@@ -1,5 +1,5 @@
 import { API_BILLING_TIER, CREDITS_UNREPORTED } from './shared.js'
-import type { ActiveSourceUsage, ActiveUsageReads, ProviderSessionSpend, UsageFigureView } from '../providerUsage.js'
+import type { ActiveSourceUsage, ProviderSessionSpend, UsageFigureView } from '../providerUsage.js'
 import { HUGGINGFACE_USAGE_ABSENCE_NOTE, type HuggingfaceAccountFacts, huggingfaceAccountFactsFailure, huggingfaceAccountFactsFailureWords, huggingfaceLimitWindow, huggingfaceObservedAccountFacts, huggingfaceObservedRate } from '../huggingface/huggingfaceUsageState.js'
 import { resolveHuggingfaceAccount } from '../huggingface/huggingfaceAccounts.js'
 import { usageStaleAfterMs } from '../usageFreshness.js'
@@ -28,15 +28,15 @@ function huggingfaceTier(kind: 'oauth' | 'api-key', facts: HuggingfaceAccountFac
   return 'Hugging Face sign-in'
 }
 
-export function huggingfaceUsageView(provider: 'huggingface', spend: ProviderSessionSpend, reads: ActiveUsageReads | undefined): ActiveSourceUsage {
-  const account = reads?.huggingfaceAccount ? reads.huggingfaceAccount() : resolveHuggingfaceAccount()
+export function huggingfaceUsageView(provider: 'huggingface', spend: ProviderSessionSpend): ActiveSourceUsage {
+  const account = resolveHuggingfaceAccount()
   if (!account) {
     return { provider, sourceKind: 'none', label: 'Hugging Face usage', shape: 'none', windows: [], pools: [], spend, whyNot: 'not connected — /logins adds Hugging Face' }
   }
-  const limitedWindow = (reads?.huggingfaceLimited ?? huggingfaceLimitWindow)()
-  const rate = reads?.huggingfaceRate ? reads.huggingfaceRate() : huggingfaceObservedRate()
-  const facts = reads?.huggingfaceAccountFacts ? reads.huggingfaceAccountFacts() : huggingfaceObservedAccountFacts()
-  const factsFailure = reads?.huggingfaceAccountFactsFailure ? reads.huggingfaceAccountFactsFailure() : huggingfaceAccountFactsFailure()
+  const limitedWindow = huggingfaceLimitWindow()
+  const rate = huggingfaceObservedRate()
+  const facts = huggingfaceObservedAccountFacts()
+  const factsFailure = huggingfaceAccountFactsFailure()
   const figures: UsageFigureView[] = [
     ...(rate
       ? [

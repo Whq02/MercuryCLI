@@ -1,11 +1,11 @@
 import { API_BILLING_TIER } from './shared.js'
-import type { ActiveSourceUsage, ActiveUsageReads, ProviderSessionSpend, UsageCreditsView, UsageFigureView, UsageWindowView } from '../providerUsage.js'
+import type { ActiveSourceUsage, ProviderSessionSpend, UsageCreditsView, UsageFigureView, UsageWindowView } from '../providerUsage.js'
 import { type OpenrouterKeyUsage, openrouterLimitWindow, openrouterLowBalanceNote, openrouterObservedKeyUsage } from '../openrouter/openrouterUsageState.js'
 import { readMintedOpenrouterKey, resolveOpenrouterApiKey } from '../openrouter/openrouterAccounts.js'
 import { usageStaleAfterMs } from '../usageFreshness.js'
 
-export function openrouterObservedWindowViews(reads?: ActiveUsageReads): UsageWindowView[] {
-  const observed = (reads?.openrouterObserved ?? openrouterObservedKeyUsage)()
+export function openrouterObservedWindowViews(): UsageWindowView[] {
+  const observed = openrouterObservedKeyUsage()
   const usage = observed.usage
   if (!usage) return []
   const { limit, limitRemaining } = usage
@@ -101,8 +101,8 @@ function openrouterFigures(usage: OpenrouterKeyUsage | null): UsageFigureView[] 
   return figures
 }
 
-export function openrouterUsageView(provider: 'openrouter', spend: ProviderSessionSpend, reads: ActiveUsageReads | undefined): ActiveSourceUsage {
-  const keyPresent = reads?.openrouterKeyPresent?.() ?? resolveOpenrouterApiKey() !== undefined
+export function openrouterUsageView(provider: 'openrouter', spend: ProviderSessionSpend): ActiveSourceUsage {
+  const keyPresent = resolveOpenrouterApiKey() !== undefined
   if (!keyPresent) {
     const refused = readMintedOpenrouterKey()?.expiredMessage !== undefined
     return {
@@ -111,8 +111,8 @@ export function openrouterUsageView(provider: 'openrouter', spend: ProviderSessi
       ...(refused ? { readerNote: 'OAuth-minted key refused — no usable key', readerNoteCompact: 'OAuth-minted key refused — no usable key' } : {}),
     }
   }
-  const limitedWindow = (reads?.openrouterLimited ?? openrouterLimitWindow)()
-  const observed = (reads?.openrouterObserved ?? openrouterObservedKeyUsage)()
+  const limitedWindow = openrouterLimitWindow()
+  const observed = openrouterObservedKeyUsage()
   const figures = openrouterFigures(observed.usage)
   const source = observed.errorSource ?? resolveOpenrouterApiKey()?.source
   const slot = source === 'oauth' ? 'OAuth-minted key' : source === 'env' ? 'API key (env)' : 'API key (stored)'
@@ -122,7 +122,7 @@ export function openrouterUsageView(provider: 'openrouter', spend: ProviderSessi
     sourceKind: 'api-key',
     label: 'API usage',
     shape: 'api-spend',
-    windows: openrouterObservedWindowViews(reads),
+    windows: openrouterObservedWindowViews(),
     pools: [],
     credits: openrouterCredits(observed),
     spend,

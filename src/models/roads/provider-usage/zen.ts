@@ -1,5 +1,5 @@
 import { API_BILLING_TIER, laneCredentialedLive } from './shared.js'
-import type { ActiveSourceUsage, ActiveUsageReads, ProviderSessionSpend, UsageWindowView, ZenGoObservationView } from '../providerUsage.js'
+import type { ActiveSourceUsage, ProviderSessionSpend, UsageWindowView, ZenGoObservationView } from '../providerUsage.js'
 import { usageStaleAfterMs } from '../usageFreshness.js'
 
 const ZEN_GO_WINDOW_KEYS: Record<'5 hour' | 'weekly' | 'monthly', string> = { '5 hour': '5h', weekly: 'wk', monthly: 'mo' }
@@ -23,11 +23,11 @@ function liveZenGoUsage(): ZenGoObservationView {
   return zenObservedGoUsage()
 }
 
-export function zenUsageView(provider: 'zen', spend: ProviderSessionSpend, reads: ActiveUsageReads | undefined): ActiveSourceUsage {
-  const credentialed = reads?.laneCredentialed?.(provider) ?? laneCredentialedLive(provider)
+export function zenUsageView(provider: 'zen', spend: ProviderSessionSpend): ActiveSourceUsage {
+  const credentialed = laneCredentialedLive(provider)
   if (!credentialed) return { provider, sourceKind: 'none', label: 'OpenCode Zen usage', shape: 'none', windows: [], pools: [], spend, whyNot: 'not connected — /logins zen adds a key' }
   const { ZEN_BALANCE_NOTE, ZEN_GO_ABSENT_NOTE, zenGoFailureWords } = require('../zen/zenUsageState.js') as typeof import('../zen/zenUsageState.js')
-  const observation = (reads?.zenGoUsage ?? liveZenGoUsage)()
+  const observation = liveZenGoUsage()
   const windows = zenGoWindowViews(observation)
   const note = observation.failure ? zenGoFailureWords(observation.failure) : undefined
   const absence = observation.plan === 'none' ? `${ZEN_GO_ABSENT_NOTE}; ${ZEN_BALANCE_NOTE}` : ZEN_BALANCE_NOTE

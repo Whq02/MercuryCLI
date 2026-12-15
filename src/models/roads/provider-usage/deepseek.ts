@@ -1,5 +1,5 @@
 import { API_BILLING_TIER, CREDITS_UNREPORTED, laneCredentialedLive, polledBalanceCredits } from './shared.js'
-import type { ActiveSourceUsage, ActiveUsageReads, DeepseekObservedBalanceView, ProviderSessionSpend } from '../providerUsage.js'
+import type { ActiveSourceUsage, DeepseekObservedBalanceView, ProviderSessionSpend } from '../providerUsage.js'
 
 function liveDeepseekBalance(): DeepseekObservedBalanceView | null {
   const { deepseekObservedBalance } =
@@ -10,8 +10,8 @@ function liveDeepseekBalance(): DeepseekObservedBalanceView | null {
 const COMPAT_USAGE_ABSENCE_NOTE =
   "a custom endpoint publishes no usage Mercury reads — the endpoint's own dashboard is the view"
 
-export function deepseekUsageView(provider: 'deepseek' | 'openai-compat', spend: ProviderSessionSpend, reads: ActiveUsageReads | undefined): ActiveSourceUsage {
-  const credentialed = reads?.laneCredentialed?.(provider) ?? laneCredentialedLive(provider)
+export function deepseekUsageView(provider: 'deepseek' | 'openai-compat', spend: ProviderSessionSpend): ActiveSourceUsage {
+  const credentialed = laneCredentialedLive(provider)
   const uncredentialedLabel = provider === 'deepseek' ? 'DeepSeek usage' : 'Endpoint usage'
   if (!credentialed) {
     const whyNot =
@@ -20,7 +20,7 @@ export function deepseekUsageView(provider: 'deepseek' | 'openai-compat', spend:
         : 'not configured — set MERCURY_COMPAT_BASE_URL'
     return { provider, sourceKind: 'none', label: uncredentialedLabel, shape: 'none', windows: [], pools: [], spend, whyNot }
   }
-  const record = provider === 'deepseek' ? (reads?.deepseekBalance?.() ?? liveDeepseekBalance()) : null
+  const record = provider === 'deepseek' ? (liveDeepseekBalance()) : null
   const primary = record?.balances[0]
   const balance =
     record && primary

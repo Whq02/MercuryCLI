@@ -1,15 +1,15 @@
 import { API_BILLING_TIER, laneCredentialedLive, polledBalanceCredits } from './shared.js'
-import type { ActiveSourceUsage, ActiveUsageReads, ProviderSessionSpend, UsageFigureView } from '../providerUsage.js'
+import type { ActiveSourceUsage, ProviderSessionSpend, UsageFigureView } from '../providerUsage.js'
 import { usageStaleAfterMs } from '../usageFreshness.js'
 
-export function nousUsageView(provider: 'nous', spend: ProviderSessionSpend, reads: ActiveUsageReads | undefined): ActiveSourceUsage {
-  const credentialed = reads?.laneCredentialed?.(provider) ?? laneCredentialedLive(provider)
+export function nousUsageView(provider: 'nous', spend: ProviderSessionSpend): ActiveSourceUsage {
+  const credentialed = laneCredentialedLive(provider)
   if (!credentialed) return { provider, sourceKind: 'none', label: 'Nous Portal usage', shape: 'none', windows: [], pools: [], spend, whyNot: 'not connected — /logins nous adds a key' }
   const nousState = require('../nous/nousUsageState.js') as typeof import('../nous/nousUsageState.js')
   const { resolveNousAccount } = require('../nous/nousAccounts.js') as typeof import('../nous/nousAccounts.js')
-  const signedIn = (reads?.nousSignedIn ?? (() => resolveNousAccount()?.kind === 'signin'))()
-  const account = (reads?.nousAccount ?? nousState.nousObservedAccount)()
-  const failed = (reads?.nousAccountFailure ?? nousState.nousAccountFailure)()
+  const signedIn = resolveNousAccount()?.kind === 'signin'
+  const account = nousState.nousObservedAccount()
+  const failed = nousState.nousAccountFailure()
   const usable = account?.paidAccess?.totalUsableCredits ?? account?.subscription?.creditsRemaining
   const balance = account && usable !== undefined ? { display: `USD ${usable.toFixed(2)} usable credits`, observedAtMs: account.observedAtMs } : undefined
   const stamp = { source: 'endpoint' as const, observedAtMs: account?.observedAtMs, freshForMs: usageStaleAfterMs() }

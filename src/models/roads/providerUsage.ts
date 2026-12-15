@@ -27,7 +27,6 @@ import {
   type AnthropicExtraUsageRecord,
   type AnthropicMoney,
   type AnthropicLimits,
-  type AnthropicWindowFact,
   type RateLimitType,
   type WeeklyPoolClaim,
 } from './anthropic/anthropicLimits.js'
@@ -60,30 +59,20 @@ import {
   type OpenaiObservedUsage,
 } from './openai/openaiLimitState.js'
 import { openaiSubscriptionUsage, openaiUsageReaderState } from './openai/openaiUsageState.js'
-import type { OpenrouterKeySource } from './openrouter/openrouterAccounts.js'
 import {
   refreshOpenrouterKeyUsage,
-  type OpenrouterKeyUsage,
-  type OpenrouterLimitWindow,
 } from './openrouter/openrouterUsageState.js'
-import type { GeminiAccountRef } from './gemini/geminiAccounts.js'
-import type { GeminiLimitWindow } from './gemini/geminiUsageState.js'
 export { geminiLaneModelsByLastUse, geminiPlanQuotaFoldWords, geminiPlanQuotaView, type GeminiPlanQuotaView } from './gemini/geminiPlanQuota.js'
 import {
   resolveHuggingfaceAccount,
-  type HuggingfaceAccountRef,
 } from './huggingface/huggingfaceAccounts.js'
 import {
   refreshHuggingfaceAccountFacts,
-  type HuggingfaceAccountFacts,
-  type HuggingfaceAccountFactsFailure,
-  type HuggingfaceLimitWindow,
 } from './huggingface/huggingfaceUsageState.js'
-import type { LocalAccountRef } from './local/localAccounts.js'
 import { refreshLocalDiscovery } from './local/localDiscovery.js'
 import { focusedSessionRows, spendForRoute } from './provider-usage/spend.js'
 export { ADVISOR_WORK_WORD, advisorSessionSpend, advisorUsageLine, providerSessionSpend, SCHEDULED_WORK_WORD, scheduledSessionSpend, scheduledUsageLine, sessionSpendByModel } from './provider-usage/spend.js'
-import { refreshXaiSubscriptionCredits, refreshXaiUsage, xaiObservedSubscriptionCredits, xaiObservedUsage } from './xai/xaiUsageState.js'
+import { refreshXaiSubscriptionCredits, refreshXaiUsage } from './xai/xaiUsageState.js'
 import { deepseekUsageView } from './provider-usage/deepseek.js'
 import { geminiUsageView } from './provider-usage/gemini.js'
 export { geminiPlanUsageFigures } from './provider-usage/gemini.js'
@@ -474,50 +463,9 @@ export interface ActiveSourceUsage {
 }
 
 export interface ActiveUsageReads {
-  route?: (model: string) => ProviderFamilyId
-  activeEntry?: (provider: UsageProvider) => WalletEntry | undefined
-  anySignedIn?: () => boolean
-  anthropicWindows?: () => { fiveHour: QuotaWindow; sevenDay: QuotaWindow }
-  anthropicPoolWindows?: () => UsageWindowView[]
-  anthropicExtraUsage?: () => AnthropicExtraUsageRecord | null
   anthropicLimits?: () => AnthropicLimits
-  anthropicWindow?: () => AnthropicWindowFact | undefined
   openaiObserved?: () => OpenaiObservedUsage
-  openaiLimited?: () => OpenaiLimitWindow
-  zaiKeyPresent?: () => boolean
-  zaiAccount?: () => { plan: 'general' | 'coding'; source: 'env' | 'stored' } | undefined
-  zaiQuota?: () => ZaiObservedQuotaView | null
-  zaiQuotaFailure?: () => ZaiQuotaFailureView | null
-  openrouterKeyPresent?: () => boolean
-  openrouterObserved?: () => { usage: OpenrouterKeyUsage | null; lastError?: string; errorSource?: OpenrouterKeySource }
-  openrouterLimited?: () => OpenrouterLimitWindow
-  geminiAccount?: () => GeminiAccountRef | undefined
-  geminiLimited?: () => GeminiLimitWindow
-  huggingfaceAccount?: () => HuggingfaceAccountRef | undefined
-  huggingfaceLimited?: () => HuggingfaceLimitWindow
-  huggingfaceRate?: () => { remaining: number; resetsAtMs?: number; observedAtMs: number } | null
-  huggingfaceAccountFacts?: () => HuggingfaceAccountFacts | null
-  huggingfaceAccountFactsFailure?: () => HuggingfaceAccountFactsFailure | null
-  localAccount?: () => LocalAccountRef | undefined
-  laneCredentialed?: (provider: ProviderFamilyId) => boolean
-  deepseekBalance?: () => DeepseekObservedBalanceView | null
-  xaiAccount?: () => { kind: 'grok-subscription' | 'api-key' } | undefined
-  xaiManagementKeyPresent?: () => boolean
-  xaiObserved?: typeof xaiObservedUsage
-  xaiSubscriptionCredits?: typeof xaiObservedSubscriptionCredits
-  mistralAdminKeyPresent?: () => boolean
-  mistralObserved?: () => { identity: { email?: string; name?: string; organization?: string; workspace?: string } | null; limits: import('./mistral/mistralUsageState.js').MistralObservedLimits | null; failure: import('./mistral/mistralUsageState.js').MistralUsageFailure | null }
-  moonshotAccount?: () => { kind: 'kimi-oauth' | 'api-key' } | undefined
-  moonshotBalance?: () => MoonshotObservedBalanceView | null
-  kimiManagedUsage?: () => KimiManagedUsageView | null
-  kimiManagedError?: () => string | undefined
   spend?: (route: ProviderFamilyId) => ProviderSessionSpend
-  anthropicPlan?: () => string | null
-  nousAccount?: () => NousObservedAccountView | null
-  nousAccountFailure?: () => NousAccountFailureView | null
-  nousSignedIn?: () => boolean
-  zenGoUsage?: () => ZenGoObservationView
-  minimaxPlanUsage?: () => MinimaxPlanObservationView
 }
 
 export interface NousObservedAccountView {
@@ -756,8 +704,8 @@ export interface ZaiQuotaFailureView {
   message?: string
 }
 
-export function anthropicWindowViews(reads?: ActiveUsageReads): UsageWindowView[] {
-  const { fiveHour, sevenDay } = (reads?.anthropicWindows ?? quotaWindows)()
+export function anthropicWindowViews(): UsageWindowView[] {
+  const { fiveHour, sevenDay } = quotaWindows()
   const view = (w: QuotaWindow): UsageWindowView => ({
     key: w.key,
     label: w.key,
@@ -776,8 +724,7 @@ const POOL_LABELS: Record<WeeklyPoolClaim, string> = {
   seven_day_sonnet: 'Sonnet',
 }
 
-export function anthropicPoolWindowViews(reads?: ActiveUsageReads): UsageWindowView[] {
-  if (reads?.anthropicPoolWindows) return reads.anthropicPoolWindows()
+export function anthropicPoolWindowViews(): UsageWindowView[] {
   const raw = getRawUtilization()
   const views: UsageWindowView[] = []
   for (const claim of WEEKLY_POOL_CLAIMS) {
@@ -813,8 +760,8 @@ function moneyWords(m: AnthropicMoney): string {
   return `${m.currency} ${moneyFigure(m)}`
 }
 
-export function anthropicExtraUsageCredits(reads?: ActiveUsageReads): UsageCreditsView {
-  const record = (reads?.anthropicExtraUsage ?? getEndpointExtraUsage)()
+export function anthropicExtraUsageCredits(): UsageCreditsView {
+  const record = getEndpointExtraUsage()
   if (record === null) return { state: 'unreported', reason: EXTRA_USAGE_NOT_READ_WORDS, compact: 'not read yet' }
   const stamp = { source: record.source, observedAtMs: record.observedAtMs, freshForMs: usageStaleAfterMs() }
   if (!record.stated) return { state: 'unreported', reason: EXTRA_USAGE_UNSTATED_WORDS, compact: 'not stated', ...stamp }
@@ -847,8 +794,8 @@ function extraUsageDisabledWords(reason: string | undefined): string {
 }
 
 export function anthropicExtraUsageCarry(reads?: ActiveUsageReads): UsageCarryView {
-  const record = (reads?.anthropicExtraUsage ?? getEndpointExtraUsage)()
-  const limits = (reads === undefined ? currentLimits : undefined)
+  const record = getEndpointExtraUsage()
+  const limits = reads?.anthropicLimits?.() ?? (reads === undefined ? currentLimits : undefined)
   const stamp = record !== null ? { source: record.source, observedAtMs: record.observedAtMs, freshForMs: usageStaleAfterMs() } : {}
   if (record !== null && record.stated && record.enabled && record.limitReached === true) {
     return { state: 'nothing', display: `extra usage limit reached — ${CARRY_NOTHING_TAIL}`, compact: 'extra usage limit reached', ...stamp }
@@ -872,8 +819,9 @@ export function anthropicExtraUsageCarry(reads?: ActiveUsageReads): UsageCarryVi
   return { state: 'carries', display: `on extra usage · ${figure.display}`, compact: `on extra usage ${figure.compact}`, ...stamp }
 }
 
-export function anthropicLimitedWindow(reads?: ActiveUsageReads, now: number = Date.now()): NonNullable<ActiveSourceUsage['limited']> | undefined {
-  const fact = (reads?.anthropicWindow ?? anthropicWindowFact)()
+export function anthropicLimitedWindow(): NonNullable<ActiveSourceUsage['limited']> | undefined {
+  const now = Date.now()
+  const fact = anthropicWindowFact()
   const until = anthropicWindowClosedUntil(fact, now)
   if (until === undefined) return undefined
   const claim = fact?.claim
@@ -926,8 +874,8 @@ export function bindingWindowOf(
   return { window: worst, windowName: usageWindowWord(worst) }
 }
 
-export function bindingWindowFor(model: string, reads?: ActiveUsageReads): UsageBindingView | undefined {
-  return activeSourceUsage({ model, ...(reads !== undefined ? { reads } : {}) }).binding
+export function bindingWindowFor(model: string): UsageBindingView | undefined {
+  return activeSourceUsage({ model }).binding
 }
 
 export function usageResetWords(resetsAtMs: number | undefined, now: number = Date.now()): string | undefined {
@@ -1040,8 +988,8 @@ export function usageViewIsStale(view: Pick<UsageWindowView, 'source' | 'observe
   return usageFreshness(view, now).state === 'stale'
 }
 
-export function openaiObservedWindowViews(reads?: ActiveUsageReads): UsageWindowView[] {
-  return openaiWindowViews(reads)
+export function openaiObservedWindowViews(): UsageWindowView[] {
+  return openaiWindowViews()
 }
 
 export function openaiSubscriptionCredits(reads?: ActiveUsageReads): UsageCreditsView {
@@ -1065,8 +1013,8 @@ function openaiBalanceWords(balance: string): { display: string; compact: string
 
 export const OPENAI_CREDITS_NOT_READ_WORDS = 'credits not read yet — /usage samples the usage endpoint'
 
-export function openaiCreditsCarry(reads?: ActiveUsageReads): UsageCarryView {
-  const credits = (reads?.openaiObserved ?? openaiSubscriptionUsage)().credits
+export function openaiCreditsCarry(): UsageCarryView {
+  const credits = openaiSubscriptionUsage().credits
   if (credits === undefined) return { state: 'unstated', display: OPENAI_CREDITS_NOT_READ_WORDS, compact: 'credits not read yet' }
   const source = credits.source ?? 'headers'
   const stamp = { source, observedAtMs: credits.observedAtMs, freshForMs: usageFreshHorizonMs(source) }
@@ -1077,8 +1025,8 @@ export function openaiCreditsCarry(reads?: ActiveUsageReads): UsageCarryView {
   return { state: 'carries', display: `on credits · ${balance.display} left`, compact: `on credits ${balance.compact}`, ...stamp }
 }
 
-function openaiWindowViews(reads?: ActiveUsageReads): UsageWindowView[] {
-  const observed = (reads?.openaiObserved ?? openaiSubscriptionUsage)()
+function openaiWindowViews(): UsageWindowView[] {
+  const observed = openaiSubscriptionUsage()
   const bands = [observed.primary, observed.secondary].filter(
     (b): b is NonNullable<typeof b> => b !== undefined && b.usedPct !== undefined,
   )
@@ -1144,12 +1092,8 @@ let otherUsagesCache: {
 
 export function windowSourceUsages(opts?: {
   model?: string
-  reads?: ActiveUsageReads
 }): { primary: ActiveSourceUsage; others: ActiveSourceUsage[] } {
   const primary = activeSourceUsage(opts)
-  if (opts?.reads !== undefined) {
-    return { primary, others: deriveOtherWindowUsages(primary.provider, opts.reads) }
-  }
   const now = Date.now()
   const epoch = getUsageCredentialEpoch()
   const record = getUsageRecordVersion()
@@ -1162,19 +1106,18 @@ export function windowSourceUsages(opts?: {
   ) {
     return { primary, others: otherUsagesCache.value }
   }
-  const value = deriveOtherWindowUsages(primary.provider, undefined)
+  const value = deriveOtherWindowUsages(primary.provider)
   otherUsagesCache = { primary: primary.provider, atMs: now, epoch, record, value }
   return { primary, others: value }
 }
 
 function deriveOtherWindowUsages(
   primary: ProviderFamilyId | 'unrecognised',
-  reads: ActiveUsageReads | undefined,
 ): ActiveSourceUsage[] {
   const others: ActiveSourceUsage[] = []
   for (const provider of ALL_FAMILIES) {
     if (provider === primary) continue
-    const u = usageForProvider(provider, reads)
+    const u = usageForProvider(provider)
     if ([...u.windows, ...u.pools].some(w => w.state === 'live')) others.push(u)
   }
   return others
@@ -1195,7 +1138,7 @@ function deriveActiveSourceUsage(opts?: {
 }): ActiveSourceUsage {
   const reads = opts?.reads
   const model = opts?.model ?? getEngineModel()
-  const provider = (reads?.route ?? ((m: string) => declaredRouteOf(m) ?? 'unrecognised'))(model)
+  const provider = declaredRouteOf(model) ?? 'unrecognised'
   const rental = reads === undefined && provider === 'openai-compat' ? hostRentalUsage(model) : undefined
   const view = { ...usageForProvider(provider, reads), ...(rental ? { rental } : {}) }
   const binding = bindingWindowOf(view, model)
@@ -1217,61 +1160,61 @@ function deriveUsageForProvider(
 ): ActiveSourceUsage {
   const spend = provider === 'unrecognised' ? spendForRoute(provider) : (reads?.spend ?? spendForRoute)(provider)
 
-  if (provider === 'zai') return zaiUsageView(provider, spend, reads)
+  if (provider === 'zai') return zaiUsageView(provider, spend)
 
-  if (provider === 'openrouter') return openrouterUsageView(provider, spend, reads)
+  if (provider === 'openrouter') return openrouterUsageView(provider, spend)
 
-  if (provider === 'gemini') return geminiUsageView(provider, spend, reads)
+  if (provider === 'gemini') return geminiUsageView(provider, spend)
 
-  if (provider === 'huggingface') return huggingfaceUsageView(provider, spend, reads)
+  if (provider === 'huggingface') return huggingfaceUsageView(provider, spend)
 
-  if (provider === 'local') return localUsageView(provider, spend, reads)
+  if (provider === 'local') return localUsageView(provider, spend)
 
-  if (provider === 'moonshot') return moonshotUsageView(provider, spend, reads)
+  if (provider === 'moonshot') return moonshotUsageView(provider, spend)
 
-  if (provider === 'xai') return xaiUsageView(provider, spend, reads)
-  if (provider === 'meta') return metaUsageView(provider, spend, reads)
-  if (provider === 'mistral') return mistralUsageView(provider, spend, reads)
-  if (provider === 'nous') return nousUsageView(provider, spend, reads)
-  if (provider === 'zen') return zenUsageView(provider, spend, reads)
-  if (provider === 'minimax') return minimaxUsageView(provider, spend, reads)
-  if (provider === 'together' || provider === 'cohere') return togetherUsageView(provider, spend, reads)
+  if (provider === 'xai') return xaiUsageView(provider, spend)
+  if (provider === 'meta') return metaUsageView(provider, spend)
+  if (provider === 'mistral') return mistralUsageView(provider, spend)
+  if (provider === 'nous') return nousUsageView(provider, spend)
+  if (provider === 'zen') return zenUsageView(provider, spend)
+  if (provider === 'minimax') return minimaxUsageView(provider, spend)
+  if (provider === 'together' || provider === 'cohere') return togetherUsageView(provider, spend)
   if (provider === 'groq') {
     const { groqUsageView } = require('./groq/groqUsageState.js') as typeof import('./groq/groqUsageState.js')
-    return groqUsageView(spend, reads?.laneCredentialed?.(provider))
+    return groqUsageView(spend)
   }
   if (provider === 'melious') {
     const { meliousUsageView } = require('./melious/meliousUsageState.js') as typeof import('./melious/meliousUsageState.js')
-    return meliousUsageView(spend, reads?.laneCredentialed?.(provider))
+    return meliousUsageView(spend)
   }
   if (provider === 'orcarouter') {
     const { orcarouterUsageView } = require('./orcarouter/orcarouterUsageState.js') as typeof import('./orcarouter/orcarouterUsageState.js')
-    return orcarouterUsageView(spend, reads?.laneCredentialed?.(provider))
+    return orcarouterUsageView(spend)
   }
   if (provider === 'cerebras') {
     const { cerebrasUsageView } = require('./cerebras/cerebrasUsageState.js') as typeof import('./cerebras/cerebrasUsageState.js')
-    return cerebrasUsageView(spend, reads?.laneCredentialed?.(provider))
+    return cerebrasUsageView(spend)
   }
   if (provider === 'fireworks') {
     const { fireworksUsageView } = require('./fireworks/fireworksUsageState.js') as typeof import('./fireworks/fireworksUsageState.js')
-    return fireworksUsageView(spend, reads?.laneCredentialed?.(provider))
+    return fireworksUsageView(spend)
   }
   if (provider === 'qwen') {
     const { qwenUsageView } = require('./qwen/qwenUsageState.js') as typeof import('./qwen/qwenUsageState.js')
-    return qwenUsageView(spend, reads?.laneCredentialed?.(provider))
+    return qwenUsageView(spend)
   }
   if (provider === 'devin') {
     const { devinUsageView } = require('./devin/devinUsageState.js') as typeof import('./devin/devinUsageState.js')
-    return devinUsageView(spend, reads?.laneCredentialed?.(provider))
+    return devinUsageView(spend)
   }
   if (provider === 'bedrock') {
     const { bedrockUsageView } = require('./bedrock/bedrockUsageState.js') as typeof import('./bedrock/bedrockUsageState.js')
-    return bedrockUsageView(spend, reads?.laneCredentialed?.(provider))
+    return bedrockUsageView(spend)
   }
-  if (provider === 'deepseek' || provider === 'openai-compat') return deepseekUsageView(provider, spend, reads)
+  if (provider === 'deepseek' || provider === 'openai-compat') return deepseekUsageView(provider, spend)
 
   if (provider === 'unrecognised') {
-    const signedIn = (reads?.anySignedIn ?? anyProviderSignedIn)()
+    const signedIn = anyProviderSignedIn()
     return {
       provider,
       sourceKind: 'none',
@@ -1283,7 +1226,7 @@ function deriveUsageForProvider(
       whyNot: signedIn ? 'no provider family declares the session model — /model picks a listed row' : 'not signed in — /logins signs in',
     }
   }
-  const entry = (reads?.activeEntry ?? activeWalletEntry)(provider)
+  const entry = activeWalletEntry(provider)
   if (entry === undefined) {
     const title = providerDisplayName(provider)
     const whyNot = `not connected — /logins connects ${title}`
@@ -1304,11 +1247,11 @@ function deriveUsageForProvider(
     }
   }
   if (provider === 'anthropic') {
-    const plan = (reads?.anthropicPlan ?? getSubscriptionType)()
+    const plan = getSubscriptionType()
     const reader = reads === undefined ? liveAnthropicReaderWords() : {}
-    const limited = anthropicLimitedWindow(reads)
-    const windows = anthropicWindowViews(reads)
-    const pools = anthropicPoolWindowViews(reads)
+    const limited = anthropicLimitedWindow()
+    const windows = anthropicWindowViews()
+    const pools = anthropicPoolWindowViews()
     return {
       provider,
       sourceKind: 'subscription-oauth',
@@ -1316,7 +1259,7 @@ function deriveUsageForProvider(
       shape: 'subscription-windows',
       windows, pools,
       ...(windows.length === 0 && pools.length === 0 && anthropicWindowsRead() ? { absence: NO_WINDOWS_STATED } : {}),
-      credits: anthropicExtraUsageCredits(reads),
+      credits: anthropicExtraUsageCredits(),
       carry: anthropicExtraUsageCarry(reads),
       spend,
       ...(limited !== undefined ? { limited } : {}),
@@ -1327,19 +1270,19 @@ function deriveUsageForProvider(
       ...(reader.wait === true ? { readerWait: true } : {}),
     }
   }
-  const limitedWindow = (reads?.openaiLimited ?? (() => openaiLimitWindow('chatgpt-subscription')))()
+  const limitedWindow = openaiLimitWindow('chatgpt-subscription')
   const openaiPlan = entry.identity?.plan
-  const windows = openaiWindowViews(reads)
+  const windows = openaiWindowViews()
   return {
     provider,
     sourceKind: 'subscription-oauth',
     label: 'OpenAI usage',
     shape: 'subscription-windows',
     windows,
-    ...(windows.length === 0 && openaiWindowsRead((reads?.openaiObserved ?? openaiSubscriptionUsage)()) ? { absence: NO_WINDOWS_STATED } : {}),
+    ...(windows.length === 0 && openaiWindowsRead(openaiSubscriptionUsage()) ? { absence: NO_WINDOWS_STATED } : {}),
     pools: [],
     credits: openaiSubscriptionCredits(reads),
-    carry: openaiCreditsCarry(reads),
+    carry: openaiCreditsCarry(),
     ...(reads === undefined ? openaiUsageReaderState() : {}),
     spend,
     tier: openaiPlan ? `ChatGPT ${planWord(openaiPlan)}` : 'ChatGPT subscription',
