@@ -121,10 +121,6 @@ export function huggingfaceBillingState(): HuggingfaceBillingState {
     : { state: 'credit-exhausted', observedAtMs: observedBilling.observedAtMs }
 }
 
-export interface HuggingfaceUsageIo {
-  force?: boolean
-}
-
 export interface HuggingfaceAccountFacts {
   observedAtMs: number
   accountType: string
@@ -239,7 +235,7 @@ async function fetchHuggingfaceAccountFacts(token: string): Promise<HuggingfaceA
   }
 }
 
-export function refreshHuggingfaceAccountFacts(io?: HuggingfaceUsageIo): Promise<HuggingfaceAccountFacts | null> {
+export function refreshHuggingfaceAccountFacts(io?: { force?: boolean }): Promise<HuggingfaceAccountFacts | null> {
   const now = Date.now()
   dropStaleFacts()
   if (!io?.force) {

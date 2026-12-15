@@ -1009,7 +1009,6 @@ function runGoogleLoopbackConnect(road: GoogleLoopbackRoad, opts: GeminiConnectO
 
 export function beginGeminiBrowserConnect(opts?: GeminiConnectOptions): GeminiConnectHandles {
   const env = hostEnv()
-  const requestedPort = GEMINI_REDIRECT_PORT
   const client = geminiOauthClientConfig(env)
   const verifier = generateCodeVerifier()
   const challenge = generateCodeChallenge(verifier)
@@ -1055,7 +1054,7 @@ export function beginGeminiBrowserConnect(opts?: GeminiConnectOptions): GeminiCo
 
   return runGoogleLoopbackConnect(
     {
-      requestedPort,
+      requestedPort: GEMINI_REDIRECT_PORT,
       callbackPath: '/oauth2/callback',
       authorizeUrl,
       state,
@@ -1109,7 +1108,6 @@ async function readGoogleAccountEmail(accessToken: string, fetchImpl: typeof fet
 
 export function beginGeminiPlanBrowserConnect(opts?: GeminiConnectOptions): GeminiConnectHandles {
   const env = hostEnv()
-  const requestedPort = GEMINI_PLAN_REDIRECT_PORT
   const verifier = generateCodeVerifier()
   const challenge = generateCodeChallenge(verifier)
   const state = generateState()
@@ -1153,7 +1151,7 @@ export function beginGeminiPlanBrowserConnect(opts?: GeminiConnectOptions): Gemi
 
   return runGoogleLoopbackConnect(
     {
-      requestedPort,
+      requestedPort: GEMINI_PLAN_REDIRECT_PORT,
       callbackPath: GEMINI_PLAN_REDIRECT_PATH,
       authorizeUrl,
       state,

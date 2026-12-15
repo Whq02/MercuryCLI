@@ -178,7 +178,7 @@ export function huggingfaceStoredTokenIdentity(key: string | undefined): Hugging
   return stored.keyTail === huggingfaceKeyTail(key) ? stored : undefined
 }
 
-export interface HuggingfaceOauthIo {
+interface HuggingfaceOauthIo {
   env?: NodeJS.ProcessEnv
 }
 

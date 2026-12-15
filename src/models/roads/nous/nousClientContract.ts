@@ -145,7 +145,7 @@ export function presentedNousClient(): NousClientPresented {
   return { clientId: NOUS_PORTAL_CLIENT_ID, scope: NOUS_PORTAL_SIGNIN_SCOPE, release: NOUS_CLIENT_CONTRACT_RELEASE, source: 'constant', asOf: NOUS_CLIENT_CONTRACT_AS_OF }
 }
 
-export function nousClientSourceBase(env: NodeJS.ProcessEnv = hostEnv()): string {
+function nousClientSourceBase(env: NodeJS.ProcessEnv = hostEnv()): string {
   const pinned = (env === hostEnv() ? flagEnv('MERCURY_NOUS_CLIENT_SOURCE_BASE') : flagEnv('MERCURY_NOUS_CLIENT_SOURCE_BASE', env))?.trim()
   return pinned && /^https?:\/\//i.test(pinned) ? pinned.replace(/\/+$/, '') : NOUS_CLIENT_SOURCE_DEFAULT_BASE
 }
