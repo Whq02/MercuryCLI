@@ -340,10 +340,10 @@ const hfVenvPowershellSteps = (own: string, venv: string): string[] => {
     'if (-not $made) { if ($failed.Count -gt 0) { throw ("The Hugging Face downloader needs a Python that can make a virtual environment, and -m venv failed with every Python on PATH: " + ($failed -join " ")) }; throw "The Hugging Face downloader needs Python to make its environment, and none was found on PATH (python, python3 or py)" }',
   ]
 }
-export function bankDownloadScript(recipe: HostRecipe, path: string, windows = hostScriptDialect() === 'powershell'): string {
+export function bankDownloadScript(recipe: HostRecipe, path: string): string {
   const plan = bankDownloadPlan(recipe)
   const home = homeDirectory()
-  if (windows) {
+  if (hostScriptDialect() === 'powershell') {
     const own = join(home, '.local', 'share', 'mercury-host')
     const venv = join(own, 'hf')
     const args = hfDownloadArgs({ model: recipe.model, revision: plan.revision, include: plan.include, localDir: path }).map(ps).join(' ')
