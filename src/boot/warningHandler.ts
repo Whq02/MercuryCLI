@@ -1,23 +1,13 @@
 import { logForDebugging } from '../platform/logs/debugLog.js'
 import { passedOver } from '../platform/errors/passedOver.js'
-import { toPosixSeparators } from '../platform/host-os/paths.js'
 
 const MAX_TRACKED_WARNING_KEYS = 1000
 
 const warningCounts = new Map<string, number>()
 let registeredListener: ((warning: Error) => void) | null = null
 
-const BUILD_DIRECTORY_SEGMENTS = ['/build-ant/', '/build-external/', '/build-external-native/', '/build-ant-native/']
-
 function isDevelopmentMode(): boolean {
-  if (process.env.NODE_ENV === 'development') return true
-  const candidates = [process.argv[1], process.execPath || process.argv[0]]
-  for (const candidate of candidates) {
-    if (!candidate) continue
-    const normalized = toPosixSeparators(candidate)
-    if (BUILD_DIRECTORY_SEGMENTS.some(segment => normalized.includes(segment))) return true
-  }
-  return false
+  return process.env.NODE_ENV === 'development'
 }
 
 const INTERNAL_WARNING_PATTERNS: RegExp[] = [
@@ -34,12 +24,7 @@ function handleWarning(warning: Error): void {
     }
     const combined = `${warning.name} ${warning.message}`
     const isInternal = INTERNAL_WARNING_PATTERNS.some(pattern => pattern.test(combined))
-    {
-      logForDebugging(
-        `${isInternal ? '[internal warning]' : '[warning]'} ${warning.name}: ${warning.message}`,
-        { level: 'warn' },
-      )
-    }
+    logForDebugging(`${isInternal ? '[internal warning]' : '[warning]'} ${warning.name}: ${warning.message}`, { level: 'warn' })
   } catch (error) {
     passedOver(error)
   }
