@@ -4,6 +4,7 @@ dist/
 .DS_Store
 
 .mercury/*
+!.mercury/settings.json
 
 /MERCURY.local.md
 
