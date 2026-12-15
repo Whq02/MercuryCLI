@@ -29,20 +29,13 @@ import { validatePath } from './validate.js'
 import readmeTemplateText from '../../../docs/templates/extension-source-README.md'
 import { machineJsonText } from '../../platform/text/machineJson.js'
 
-type CliIo = {
-  out: (line: string) => void
-  err: (line: string) => void
-  interactive: boolean
-  ask?: (question: string) => Promise<boolean>
-}
-
 type CliResult = { exit: number }
 
-const defaultIo: CliIo = {
-  out: line => process.stdout.write(line + '\n'),
-  err: line => process.stderr.write(line + '\n'),
+const io = {
+  out: (line: string) => process.stdout.write(line + '\n'),
+  err: (line: string) => process.stderr.write(line + '\n'),
   interactive: Boolean(process.stdin.isTTY && process.stdout.isTTY),
-  ask: async question => {
+  ask: async (question: string): Promise<boolean> => {
     const rl = createInterface({ input: process.stdin, output: process.stdout })
     const answer = await new Promise<string>(resolveAnswer => rl.question(`${question} [y/N] `, resolveAnswer))
     rl.close()
@@ -173,7 +166,6 @@ function pad(text: string, width: number): string {
 
 
 export async function listVerb(options: { json?: boolean; source?: string }): Promise<CliResult> {
-  const io = defaultIo
   if (options.source) {
     const rows = sourceRows().find(r => r.label === options.source)
     if (!rows) {
@@ -203,7 +195,6 @@ export async function listVerb(options: { json?: boolean; source?: string }): Pr
 }
 
 export async function sourcesVerb(options: { json?: boolean }): Promise<CliResult> {
-  const io = defaultIo
   const rows = sourceRows()
   if (options.json) {
     io.out(machineJsonText({ sources: rows }, 2))
@@ -221,7 +212,6 @@ export async function sourcesVerb(options: { json?: boolean }): Promise<CliResul
 }
 
 export async function addVerb(text: string, options: { label?: string; json?: boolean }): Promise<CliResult> {
-  const io = defaultIo
   const outcome = await addSource(text, { label: options.label, progress: line => io.err(line) })
   if (!outcome.ok) {
     io.err(`add failed at ${outcome.step}: ${outcome.reason}`)
@@ -238,7 +228,6 @@ export async function addVerb(text: string, options: { label?: string; json?: bo
 }
 
 export async function removeVerb(label: string, options: { andExtensions?: boolean; yes?: boolean }): Promise<CliResult> {
-  const io = defaultIo
   const sources = sourcesOrEmpty()
   if (!sources[label]) {
     io.err(`no source named ${label}`)
@@ -264,7 +253,6 @@ export async function removeVerb(label: string, options: { andExtensions?: boole
 }
 
 export async function checkVerb(label: string | undefined, options: { json?: boolean }): Promise<CliResult> {
-  const io = defaultIo
   const labels = label ? [label] : Object.keys(sourcesOrEmpty())
   if (labels.length === 0) {
     io.out('no sources to check')
@@ -303,10 +291,10 @@ function cardFor(root: string, label: string, kind: 'install' | 'update' | 'proj
   return approvalCardLines({ manifest: manifest.manifest, root, kind, from: { label, where }, optionSet: key => isOptionSet(id, manifest.manifest.needs?.options, key) })
 }
 
-async function consent(io: CliIo, card: string[], yes: boolean | undefined): Promise<boolean> {
+async function consent(card: string[], yes: boolean | undefined): Promise<boolean> {
   for (const line of card) io.out(line)
   if (yes) return true
-  if (!io.interactive || !io.ask) {
+  if (!io.interactive) {
     io.err('no terminal to ask on — re-run with --yes to approve from a script')
     return false
   }
@@ -314,7 +302,6 @@ async function consent(io: CliIo, card: string[], yes: boolean | undefined): Pro
 }
 
 export async function installVerb(target: string, options: { yes?: boolean; project?: boolean }): Promise<CliResult> {
-  const io = defaultIo
   const { name, label: givenLabel } = parseTarget(target)
   let label = givenLabel
   if (!label) {
@@ -340,7 +327,7 @@ export async function installVerb(target: string, options: { yes?: boolean; proj
     io.err(`${installed.id}: the copy's manifest is unreadable`)
     return { exit: 1 }
   }
-  const ok = await consent(io, card, options.yes)
+  const ok = await consent(card, options.yes)
   if (!ok) {
     io.out(`${installed.id} ${installed.record.version} installed, off — mercury extensions trust ${installed.id} --yes approves`)
     return { exit: options.yes ? 0 : 1 }
@@ -355,7 +342,6 @@ export async function installVerb(target: string, options: { yes?: boolean; proj
 }
 
 export async function approveVerb(target: string, options: { yes?: boolean; project?: boolean }): Promise<CliResult> {
-  const io = defaultIo
   const set = computeActiveSet()
   publishActiveSet(null)
   const entry = findEntry(set.roster.entries, target)
@@ -384,7 +370,7 @@ export async function approveVerb(target: string, options: { yes?: boolean; proj
         previous: previous.status === 'ok' ? { manifest: previous.manifest, root: entry.root, version: entry.version } : null,
         optionSet: key => isOptionSet(entry.id, next.manifest.needs?.options, key),
       })
-      const ok = await consent(io, card, options.yes)
+      const ok = await consent(card, options.yes)
       if (!ok) {
         discardUpdate(entry.id)
         io.out(`${entry.id} stays at ${entry.version}; the fetched ${pending.version} was removed`)
@@ -405,7 +391,7 @@ export async function approveVerb(target: string, options: { yes?: boolean; proj
     io.err(`${entry.id}: manifest unreadable`)
     return { exit: 1 }
   }
-  const ok = await consent(io, card, options.yes)
+  const ok = await consent(card, options.yes)
   if (!ok) return { exit: 1 }
   const approved = approve(entry.id, { scope: options.project ? 'project' : 'everywhere', root: entry.root })
   if (!approved.ok) {
@@ -417,7 +403,6 @@ export async function approveVerb(target: string, options: { yes?: boolean; proj
 }
 
 export async function enableVerb(id: string, options: { project?: boolean }): Promise<CliResult> {
-  const io = defaultIo
   const outcome = setSwitch(id, true, options.project ? 'project' : 'everywhere', 'shell')
   if (!outcome.ok) {
     io.err(outcome.reason)
@@ -430,7 +415,6 @@ export async function enableVerb(id: string, options: { project?: boolean }): Pr
 }
 
 export async function disableVerb(id: string, options: { project?: boolean }): Promise<CliResult> {
-  const io = defaultIo
   const outcome = setSwitch(id, false, options.project ? 'project' : 'everywhere')
   if (!outcome.ok) {
     io.err(outcome.reason)
@@ -441,7 +425,6 @@ export async function disableVerb(id: string, options: { project?: boolean }): P
 }
 
 export async function updateVerb(target: string | undefined, options: { all?: boolean; yes?: boolean; previous?: boolean }): Promise<CliResult> {
-  const io = defaultIo
   if (options.previous) {
     if (!target) {
       io.err('--previous needs an id')
@@ -489,7 +472,7 @@ export async function updateVerb(target: string | undefined, options: { all?: bo
       io.out(`${id}: ${outcome.from} → ${outcome.to} needs approval — mercury extensions trust ${id} --yes`)
       continue
     }
-    const ok = await consent(io, card, options.yes)
+    const ok = await consent(card, options.yes)
     if (!ok) {
       discardUpdate(id)
       io.out(`${id} stays at ${outcome.from}; the fetched ${outcome.to} was removed`)
@@ -508,14 +491,13 @@ export async function updateVerb(target: string | undefined, options: { all?: bo
 }
 
 export async function uninstallVerb(id: string, options: { keepData?: boolean; yes?: boolean }): Promise<CliResult> {
-  const io = defaultIo
   const preview = uninstallPreview(id)
   if (!preview) {
     io.err(`${id} is not installed`)
     return { exit: 1 }
   }
   io.out(`uninstall ${id} ${preview.version} (${preview.label})${preview.dataBytes > 0 ? ` · data ${formatBytes(preview.dataBytes)} ${options.keepData ? 'kept' : 'deleted'}` : ''}`)
-  if (!options.yes && io.interactive && io.ask) {
+  if (!options.yes && io.interactive) {
     const ok = await io.ask('uninstall?')
     if (!ok) return { exit: 1 }
   }
@@ -530,7 +512,6 @@ export async function uninstallVerb(id: string, options: { keepData?: boolean; y
 }
 
 export async function blockVerb(entry: string): Promise<CliResult> {
-  const io = defaultIo
   const outcome = block(entry)
   if (!outcome.ok) {
     io.err(outcome.error)
@@ -541,7 +522,6 @@ export async function blockVerb(entry: string): Promise<CliResult> {
 }
 
 export async function unblockVerb(entry: string): Promise<CliResult> {
-  const io = defaultIo
   const outcome = unblock(entry)
   if (!outcome.ok) {
     io.err(outcome.error)
@@ -552,7 +532,6 @@ export async function unblockVerb(entry: string): Promise<CliResult> {
 }
 
 export async function validateVerb(path: string, options: { json?: boolean }): Promise<CliResult> {
-  const io = defaultIo
   const report = validatePath(resolve(path))
   if (options.json) {
     io.out(machineJsonText(report, 2))
@@ -581,7 +560,6 @@ function fillReadmeTemplate(values: { name: string; url: string; extensions: str
 }
 
 export async function initVerb(name: string, options: { source?: boolean; dir?: string }): Promise<CliResult> {
-  const io = defaultIo
   if (!NAME_PATTERN.test(name)) {
     io.err(`"${name}" — lowercase letters, digits and hyphens, 1–40 characters`)
     return { exit: 1 }
