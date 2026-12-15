@@ -225,7 +225,7 @@ let helperStarting: Promise<void> | undefined
 
 function helperFailureFile(): string {
   const serve = require('../../local-engine/serve.js') as typeof import('../../local-engine/serve.js')
-  return serve.helperFailureFile(serveIo)
+  return serve.helperFailureFile()
 }
 
 function readHelperFailure(size: HelperModelSize): string | undefined {
@@ -330,7 +330,7 @@ export async function readHelperHealth(): Promise<{ status: 'ok' | 'warn' | 'inf
 export const ENGINE_HEALTH_LABEL = ENGINE_WORDS
 const ENGINE_HEALTH_WAIT_MS = 8_000
 
-type EngineHealthIo = Pick<ServeIo, 'env' | 'home' | 'platform' | 'servedFile' | 'helperFile' | 'signal'> & { arch?: string; drivers?: () => Promise<GraphicsDrivers>; glibc?: () => Promise<string | undefined>; served?: readonly EngineServed[]; fetchImpl?: typeof fetch }
+type EngineHealthIo = Pick<ServeIo, 'env' | 'home' | 'platform' | 'signal'> & { arch?: string; drivers?: () => Promise<GraphicsDrivers>; glibc?: () => Promise<string | undefined>; served?: readonly EngineServed[]; fetchImpl?: typeof fetch }
 
 type RunningEngineHealth = { backend?: keyof typeof ENGINE_BACKEND_WORDS; device?: string; words?: string }
 
@@ -355,7 +355,7 @@ async function readRunningEngineHealth(port: number, io: Pick<EngineHealthIo, 's
 
 export async function readEngineHealth(io: EngineHealthIo = serveIo ?? {}): Promise<{ status: 'ok' | 'warn' | 'info'; evidence: string; fix?: string }> {
   const { servedByEngine } = await import('../../local-engine/serve.js')
-  const served = io.served ?? [...servedByEngine(io), ...servedByEngine({ ...io, role: HELPER_ROLE })]
+  const served = io.served ?? [...servedByEngine(), ...servedByEngine({ ...io, role: HELPER_ROLE })]
   if (served.length > 0) {
     const live = await Promise.all(served.map(row => readRunningEngineHealth(row.port, io)))
     const wordsList = [...new Set(live.map(info => info?.words).filter((w): w is string => w !== undefined))]

@@ -34,22 +34,13 @@ type EngineServedRecord = EngineServed & { project: string; busy?: { port: numbe
 type EnginePortPick = { port: number; busy?: { port: number } }
 
 export type ServeIo = EngineIo & {
-  cwd?: string
-  sessionId?: string
   owner?: OwnerKey
   role?: EngineServeRole
-  startWaitMs?: number
   signal?: AbortSignal
   onLoading?: (seconds: number) => void
   onPort?: (pick: EnginePortPick) => void
-  machine?: EngineMachine
   rememberPort?: (port: number) => void
-  rememberWindow?: (repo: string, window: number) => void
   forgetPort?: (port: number) => void
-  servedFile?: string
-  helperFile?: string
-  serviceEnv?: Record<string, string>
-  sleep?: (ms: number) => Promise<void>
 }
 
 export class EngineStartError extends Error {
@@ -58,7 +49,7 @@ export class EngineStartError extends Error {
   }
 }
 
-type RoleIo = Pick<ServeIo, 'role' | 'servedFile' | 'helperFile'>
+type RoleIo = Pick<ServeIo, 'role'>
 
 function roleOf(io: RoleIo): EngineServeRole {
   return io.role ?? 'session'
@@ -69,13 +60,13 @@ function otherRole(role: EngineServeRole): EngineServeRole {
 }
 
 function recordFile(io: RoleIo = {}): string {
-  const served = io.servedFile ?? join(getMercuryHome(), 'local-engine', ENGINE_RECORD_FILES.session)
+  const served = join(getMercuryHome(), 'local-engine', ENGINE_RECORD_FILES.session)
   if (roleOf(io) === 'session') return served
-  return io.helperFile ?? join(dirname(served), ENGINE_RECORD_FILES.helper)
+  return join(dirname(served), ENGINE_RECORD_FILES.helper)
 }
 
-export function helperFailureFile(io: Pick<RoleIo, 'servedFile' | 'helperFile'> = {}): string {
-  return join(dirname(recordFile({ ...io, role: 'helper' })), 'helper-failure.json')
+export function helperFailureFile(): string {
+  return join(dirname(recordFile({ role: 'helper' })), 'helper-failure.json')
 }
 
 function readServedRecordStrict(io: RoleIo = {}): EngineServedRecord | null {
@@ -133,9 +124,9 @@ function servedEngineRecordStrict(io: RoleIo = {}): (EngineServedRecord & { serv
   return { ...record, service }
 }
 
-export function engineServiceOf(root: string, io: Pick<RoleIo, 'servedFile' | 'helperFile'> = {}): { cwd: string; name: string } | undefined {
+export function engineServiceOf(root: string): { cwd: string; name: string } | undefined {
   for (const role of ['session', 'helper'] as const) {
-    const record = servedEngineRecord({ ...io, role })
+    const record = servedEngineRecord({ role })
     if (record !== null && LIVE_STATES.includes(record.service.state) && root === `http://${ENGINE_HOST}:${record.port}`) {
       return { cwd: record.project, name: ENGINE_SERVICES[role] }
     }
@@ -143,9 +134,9 @@ export function engineServiceOf(root: string, io: Pick<RoleIo, 'servedFile' | 'h
   return undefined
 }
 
-export function engineDied(root: string, pid: number, io: Pick<RoleIo, 'servedFile' | 'helperFile'> = {}): boolean {
+export function engineDied(root: string, pid: number): boolean {
   for (const role of ['session', 'helper'] as const) {
-    const record = servedEngineRecord({ ...io, role })
+    const record = servedEngineRecord({ role })
     if (record === null || record.pid !== pid || root !== `http://${ENGINE_HOST}:${record.port}`) continue
     return !record.service.explicitStop && (record.service.state === 'failed' || record.service.state === 'stopped')
   }
@@ -213,7 +204,7 @@ async function pickEnginePort(preferred: number, free: (port: number) => Promise
   throw new EngineStartError(`no free port from ${preferred} on`, null)
 }
 
-function engineServiceSpec(entry: string, point: ServePoint, window: number, port: number, project: string, name?: string, extraEnv: Record<string, string> = {}, role: EngineServeRole = 'session', held: readonly string[] = []): ServiceSpec {
+function engineServiceSpec(entry: string, point: ServePoint, window: number, port: number, project: string, name?: string, role: EngineServeRole = 'session', held: readonly string[] = []): ServiceSpec {
   const { command, args } = engineCommand(entry)
   return {
     name: ENGINE_SERVICES[role],
@@ -221,7 +212,7 @@ function engineServiceSpec(entry: string, point: ServePoint, window: number, por
     args: [...args, ...serveArgs(point, window, port, name, held), '--drain-seconds', String(ENGINE_DRAIN_SECONDS)],
     cwd: servicesDir(project),
     project,
-    env: extraEnv,
+    env: {},
     readiness: [{ kind: 'http', url: `http://${ENGINE_HOST}:${port}/health` }],
     readinessMode: 'all',
     restart: 'never',
@@ -257,11 +248,10 @@ export async function startEngine(request: EngineServeRequest, io: ServeIo = {})
   if (checkpoint === undefined) throw new EngineStartError(`Mercury's engine has no checkpoint named ${request.repo}`, null)
   const point = { ...checkpoint, ...(request.promptCacheGib !== undefined ? { promptCacheGib: request.promptCacheGib } : {}) }
   const name = request.name ?? point.shortName
-  const cwd = io.cwd ?? getCwd()
-  const sessionId = io.sessionId ?? getSessionId()
-  const pause = io.sleep ?? sleep
-  const llama = io.machine === undefined ? (await findLocalEngine(io)).llamacpp : undefined
-  const machine = io.machine ?? engineMachineOf(io, llama!)
+  const cwd = getCwd()
+  const sessionId = getSessionId()
+  const llama = (await findLocalEngine(io)).llamacpp
+  const machine = engineMachineOf(io, llama)
   const line = { point, window: request.window, name }
   let existing: ReturnType<typeof servedEngineRecordStrict>
   try {
@@ -296,14 +286,14 @@ export async function startEngine(request: EngineServeRequest, io: ServeIo = {})
   const preferred = request.port ?? rememberedEnginePort(scoped) ?? ENGINE_DEFAULT_PORT
   const held = [...(alone.fits && alone.backend !== 'cpu' && !(placed.fits && placed.backend !== 'cpu') ? ['--backend', 'cpu'] : []), ...(placed.fits && placed.kv !== alone.kv ? ['--kv-cache', placed.kv] : [])]
   const begun = Date.now()
-  const deadline = begun + (io.startWaitMs ?? ENGINE_LOAD_WAIT_MS)
+  const deadline = begun + ENGINE_LOAD_WAIT_MS
   const lost: number[] = []
   let pick: EnginePortPick
   let record: EngineServedRecord
   for (;;) {
     pick = await pickEnginePort(preferred, portFree, lost)
     io.onPort?.(pick)
-    const spec = engineServiceSpec(entry, servedPoint, request.window, pick.port, cwd, name, io.serviceEnv ?? {}, role, held)
+    const spec = engineServiceSpec(entry, servedPoint, request.window, pick.port, cwd, name, role, held)
     const started = await startService({ spec, sessionId, ...(io.owner !== undefined ? { owner: io.owner } : {}) })
     if ('error' in started) throw new EngineStartError(started.error, null)
     record = {
@@ -342,7 +332,7 @@ export async function startEngine(request: EngineServeRequest, io: ServeIo = {})
         await stopEngine(name, scoped)
         throw new EngineStartError('the model did not finish loading', null)
       }
-      await pause(0)
+      await sleep(0)
     }
     if (!outbid) break
     lost.push(pick.port)
@@ -358,7 +348,7 @@ export async function startEngine(request: EngineServeRequest, io: ServeIo = {})
   }
   if (role === 'session') {
     try {
-      ;(io.rememberWindow ?? rememberEngineWindow)(point.repo, request.window)
+      rememberEngineWindow(point.repo, request.window)
     } catch (error) {
       passedOver(error)
       const detail = `the window ${request.window} for ${point.repo} could not be remembered (${errorMessage(error)}) — the next start offers the earlier window`
@@ -378,7 +368,7 @@ export async function startEngine(request: EngineServeRequest, io: ServeIo = {})
   return { ...served, pid: readRecord(cwd, service)?.pid ?? record.pid, warnings }
 }
 
-export async function stopEngine(name: string, io: Pick<ServeIo, 'role' | 'servedFile' | 'helperFile' | 'forgetPort'> = {}): Promise<{ warnings: readonly string[]; readError?: string }> {
+export async function stopEngine(name: string, io: Pick<ServeIo, 'role' | 'forgetPort'> = {}): Promise<{ warnings: readonly string[]; readError?: string }> {
   let record: EngineServedRecord | null
   try {
     record = readServedRecordStrict(io)
