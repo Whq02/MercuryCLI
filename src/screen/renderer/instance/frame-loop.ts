@@ -17,7 +17,7 @@ import { applyOverlayPass } from '../root/overlay-pass.js'
 import { syncOutputSupportedNow, regionScrollTrustedNow } from '../terminal-session/capabilities.js'
 import { writeDiffToTerminal } from '../terminal-session/frameDelivery.js'
 import { ERASE_SCREEN } from '../../../platform/terminal/csi.js'
-import { liveSize } from './frames.js'
+import { liveSize, resetFramesForAltScreen } from './frames.js'
 import { resizeScreen } from './resize.js'
 import type ScreenInstance from '../screenInstance.js'
 import { startMicrotask } from '../../../platform/async/timers.js'
@@ -34,7 +34,7 @@ type OnRenderReads = Pick<
   | 'isPaused' | 'isRendering' | 'altScreenActive' | 'mouseTracking' | 'displayCursor' | 'wholeFrameDue' | 'resizeEraseDue'
   | 'fittingConsoleBuffer' | 'selection' | 'selectionListeners' | 'glassOverlay' | 'searchQuery'
   | 'searchPositions' | 'cursorDeclaration' | 'frameListeners' | 'resetPools' | 'calculateLayout'
-  | 'onRender' | 'render'
+  | 'onRender' | 'render' | 'lastRenderTime'
 >
 
 export function onRender(this: OnRenderReads): void {
@@ -63,13 +63,21 @@ type RenderFrameReads = Pick<
   | 'pendingAltEntry' | 'lastPoolReset' | 'rootNode' | 'renderer' | 'writer' | 'scheduler' | 'prevFrameContaminated' | 'layoutCounters'
   | 'altScreenActive' | 'displayCursor' | 'wholeFrameDue' | 'resizeEraseDue' | 'selection'
   | 'selectionListeners' | 'glassOverlay' | 'searchQuery' | 'searchPositions' | 'cursorDeclaration' | 'frameListeners' | 'resetPools'
-  | 'onRender'
+  | 'onRender' | 'lastRenderTime'
 >
 
 function renderFrame(this: RenderFrameReads): void {
   const frameStart = performance.now()
   this.scheduler.onRenderEntry()
   flushInteractionTime()
+
+  const now = Date.now()
+  if (this.altScreenActive && this.lastRenderTime !== null && now - this.lastRenderTime > 30_000) {
+    resetFramesForAltScreen.call(this)
+    this.wholeFrameDue = true
+    this.prevFrameContaminated = true
+  }
+  this.lastRenderTime = now
 
   const { columns, rows } = liveSize.call(this)
   const wasContaminated = this.prevFrameContaminated

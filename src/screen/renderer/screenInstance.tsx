@@ -81,6 +81,7 @@ export default class ScreenInstance {
   isUnmounted: boolean = false
   isPaused: boolean = false
   isRendering: boolean = false
+  lastRenderTime: number | null = null
   restoreConsole: (() => void) | null = null
   removeTtySubscriptions: (() => void) | null = null
   exitPromise: Promise<void> | null = null
