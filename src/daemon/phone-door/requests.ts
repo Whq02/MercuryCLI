@@ -7,7 +7,7 @@ import { errorMessage } from '../../platform/errors/errors.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import type { Admitted } from './fence.ts'
 import { APP_PAGE } from './record.ts'
-import { type Admission, type Answer, type Asked, type Forwarder, type Gate, OPEN_ON_PHONE, type Route, type Via } from './seam.ts'
+import { type Admission, type Answer, type Asked, type Forwarder, type Gate, OPEN_ON_PHONE, type PhoneIdentity, type Route, type Via } from './seam.ts'
 import { PAIRING_PATH, type Pairing } from './wire/pairing.ts'
 
 export const DOOR_PATH = '/door'
@@ -56,7 +56,7 @@ export type Requests = {
   onApproach(look: (host: string) => Promise<void>): void
   ownOrigin(origin: string, admits?: (peer: Forwarder) => boolean): () => void
   serve(request: IncomingMessage, response: ServerResponse, admitted: Admitted): void
-  admitUpgrade(request: IncomingMessage, socket: Duplex, admitted: Admitted): Promise<Extract<Admission, { admit: true }> | null>
+  admitUpgrade(request: IncomingMessage, socket: Duplex, admitted: Admitted): Promise<PhoneIdentity | null>
 }
 
 function one(request: IncomingMessage, name: string): string | null {
@@ -70,22 +70,39 @@ function isNavigation(request: IncomingMessage): boolean {
   return request.headersDistinct.accept?.some(value => value.split(',').some(item => item.split(';', 1)[0]?.trim().toLowerCase() === 'text/html')) ?? false
 }
 
-function askedOf(request: IncomingMessage, via: Via, path: string, admitted: Admitted): Asked {
+function askedOf(request: IncomingMessage, via: Via, serving: string, admitted: Admitted): Asked {
+  const origin = one(request, 'origin')
+  const cookies = origin === serving || (request.headersDistinct.origin === undefined && (request.method === 'GET' || request.method === 'HEAD'))
+  const header = (name: string) => {
+    const key = name.toLowerCase()
+    if (key === 'cookie' && !cookies) return null
+    return one(request, key)
+  }
   return {
     via,
     ...(typeof admitted.forwarder === 'object' ? { device: admitted.forwarder } : {}),
     method: request.method ?? 'GET',
-    path,
+    path: new URL(request.url ?? '/', serving).pathname,
     host: one(request, 'host') ?? '',
-    origin: one(request, 'origin'),
-    header: name => one(request, name.toLowerCase()),
+    origin,
+    header,
     cookie: name => {
-      const sent = one(request, 'cookie')
+      const sent = header('cookie')
       if (sent === null) return null
       const found = sent.split(';').flatMap(pair => (pair.trim().startsWith(`${name}=`) ? [pair.trim().slice(name.length + 1)] : []))
       return found.length === 1 ? found[0]! : null
     },
   }
+}
+
+function namedPeer(asked: Asked): boolean {
+  return asked.via === 'serve' && asked.device !== undefined && asked.device.login !== null
+}
+
+function siblingSocket(asked: Asked): boolean {
+  if (!namedPeer(asked) || asked.method !== 'GET' || asked.header('upgrade')?.toLowerCase() !== 'websocket' || asked.origin === null) return false
+  const page = URL.parse(asked.origin)
+  return page?.protocol === 'https:' && page.origin === asked.origin
 }
 
 type Part = { readonly start: number; readonly end: number } | 'whole' | 'unmet'
@@ -148,19 +165,18 @@ export function doorRequests(needs: RequestsNeeds): Requests {
     if (peer === undefined && host !== null && host !== localHost && [...origins.keys()].some(origin => new URL(origin).host === host)) return unnamed
     return elsewhere
   }
-  const roadOf = async (request: IncomingMessage, admitted: Admitted): Promise<Via | null> => {
-    if (admitted.forwarder === 'self') return null
+  const wrongPage = 'Open the phone app from one of your Mercury computers.'
+  const roadOf = async (request: IncomingMessage, admitted: Admitted): Promise<{ asked: Asked; own: boolean } | { refused: string }> => {
     const host = one(request, 'host')
-    if (host === localHost) return origins.get(needs.localOrigin)?.(admitted.forwarder) ? 'local' : null
-    if (host !== null && request.method === 'GET') await approach?.(host)
-    return host !== null && [...origins].some(([origin, admits]) => new URL(origin).host === host && admits(admitted.forwarder)) ? 'serve' : null
-  }
-
-  const refusalOf = (asked: Asked, admitted: Admitted, reads: boolean): string | null => {
-    if (asked.via === 'local' && admitted.unnamed !== null) return admitted.unnamed
-    if (reads) return null
-    if (asked.origin !== null && origins.has(asked.origin) && new URL(asked.origin).host === asked.host) return null
-    return `The phone’s door takes this only from its own pages at ${needs.localOrigin}.`
+    const peer = admitted.forwarder
+    if (host === null || peer === 'self') return { refused: refusedRoad(peer, host) }
+    if (host !== localHost && (request.method === 'GET' || typeof peer === 'object')) await approach?.(host)
+    const serving = [...origins].find(([origin, admits]) => new URL(origin).host === host && admits(peer))?.[0]
+    if (!serving) return { refused: refusedRoad(peer, host) }
+    const via = serving === needs.localOrigin ? 'local' : 'serve'
+    if (via === 'local' && admitted.unnamed !== null) return { refused: admitted.unnamed }
+    const asked = askedOf(request, via, serving, admitted)
+    return { asked, own: asked.origin === serving }
   }
 
   const words = (response: ServerResponse, status: number, said: string, headers: Readonly<Record<string, string>> = {}): void => {
@@ -225,12 +241,15 @@ export function doorRequests(needs: RequestsNeeds): Requests {
 
   const answer = async (request: IncomingMessage, response: ServerResponse, admitted: Admitted): Promise<void> => {
     if (admitted.forwarder === 'retry') return tryAgain(request, response)
-    const via = await roadOf(request, admitted)
-    if (via === null) return words(response, 403, refusedRoad(admitted.forwarder, one(request, 'host')))
-    const asked = askedOf(request, via, new URL(request.url ?? '/', needs.localOrigin).pathname, admitted)
+    const road = await roadOf(request, admitted)
+    if ('refused' in road) return words(response, 403, road.refused)
+    const { asked, own } = road
     const reads = asked.method === 'GET' || asked.method === 'HEAD'
-    const refusal = refusalOf(asked, admitted, reads)
-    if (refusal !== null) return words(response, 403, refusal)
+    const noOrigin = request.headersDistinct.origin === undefined
+    if (asked.method === 'POST' && (asked.path === VOUCH_PATH || asked.path === UNPAIR_PATH)) {
+      if (!noOrigin || !namedPeer(asked)) return words(response, 403, wrongPage)
+      if (asked.header('content-type')?.split(';')[0]?.trim().toLowerCase() !== 'application/json') return words(response, 415, 'The phone’s door takes JSON here.')
+    } else if (!own && !(reads && noOrigin)) return words(response, 403, wrongPage)
     const route = routes.get(`${asked.method} ${asked.path}`)
     if (route !== undefined) {
       const body = reads ? '' : await bodyOf(request)
@@ -280,14 +299,16 @@ export function doorRequests(needs: RequestsNeeds): Requests {
           socket.end(headOf(503, { ...retryHeaders, 'Content-Length': 0 }))
           return null
         }
-        const via = await roadOf(request, admitted)
-        if (via === null) return refuse(403, refusedRoad(admitted.forwarder, one(request, 'host')))
-        const asked = askedOf(request, via, new URL(request.url ?? '/', needs.localOrigin).pathname, admitted)
-        const refusal = refusalOf(asked, admitted, false)
-        if (refusal !== null) return refuse(403, refusal)
+        const road = await roadOf(request, admitted)
+        if ('refused' in road) return refuse(403, road.refused)
+        const { asked, own } = road
         if (asked.path !== DOOR_PATH) return refuse(404, `The phone’s door has its socket at ${DOOR_PATH}.`)
+        if (!own && !siblingSocket(asked)) return refuse(403, wrongPage)
         const admission = await admit(asked)
-        if (admission.admit) return admission
+        if (admission.admit) {
+          if (!own && (admission.paired === null || admission.helloDevice === undefined)) return refuse(403, wrongPage)
+          return admission
+        }
         const body = admission.answer.json === undefined ? '' : JSON.stringify(admission.answer.json)
         socket.end(`${headOf(admission.answer.status, { ...(admission.answer.json === undefined ? {} : { 'Content-Type': 'application/json; charset=utf-8' }), ...admission.answer.headers, 'Content-Length': Buffer.byteLength(body) })}${body}`)
         return null
