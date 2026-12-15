@@ -11,16 +11,14 @@ import { publishAtomicSync } from '../../platform/substrate/fileStore.js'
 import { getTranscriptPath } from '../../sessions/transcripts/paths.js'
 import type { CopyeditEngine, CopyeditEngineRow, CopyeditReply } from './engine.js'
 import { readCopyeditMachine, type CopyeditMachine } from './engines/local/fit.js'
-import { localCopyeditEngine, type CopyeditHostIo } from './engines/local/host.js'
+import { localCopyeditEngine } from './engines/local/host.js'
 import { COPYEDIT_ROWS, copyeditRow } from './engines/table.js'
 import { copyeditVoiceOfUser } from './voice.js'
 
 const IDLE_MS = 10 * 60_000
 const GONE_SESSION_GRACE_MS = 24 * 60 * 60_000
 
-type CopyeditSeam = { rows?: readonly CopyeditEngineRow[]; host?: CopyeditHostIo; idleMs?: number }
 type CopyeditSession = {
-  seam: CopyeditSeam
   epoch: number
   held: { sessionId: string; engine: string | undefined } | undefined
   open: { id: string; epoch: number; engine: CopyeditEngine } | undefined
@@ -29,7 +27,7 @@ type CopyeditSession = {
   cleanup: boolean
 }
 
-const session: CopyeditSession = { seam: {}, epoch: 0, held: undefined, open: undefined, idle: undefined, queue: Promise.resolve(), cleanup: false }
+const session: CopyeditSession = { epoch: 0, held: undefined, open: undefined, idle: undefined, queue: Promise.resolve(), cleanup: false }
 
 const switchFile = (sessionId: string): string => join(getMercuryHome(), 'copyedit', 'sessions', sessionId + '.json')
 
@@ -69,11 +67,11 @@ function writeSwitch(engine: string | undefined): void {
 }
 
 export function copyeditRows(): readonly CopyeditEngineRow[] {
-  return session.seam.rows ?? COPYEDIT_ROWS
+  return COPYEDIT_ROWS
 }
 
 export async function copyeditMachine(): Promise<CopyeditMachine> {
-  return session.seam.host?.machine ?? readCopyeditMachine()
+  return readCopyeditMachine()
 }
 
 export function copyeditEngineOfSession(): string | undefined {
@@ -125,7 +123,7 @@ async function rewriteNow(text: string, signal: AbortSignal): Promise<CopyeditRe
     session.cleanup = true
     registerCleanup(closeCopyeditEngine)
   }
-  session.open ??= { id, epoch: session.epoch, engine: localCopyeditEngine(row, session.seam.host) }
+  session.open ??= { id, epoch: session.epoch, engine: localCopyeditEngine(row) }
   try {
     return await session.open.engine.rewrite({ text, signal, ...(voice !== undefined ? { voice: voice.pairs } : {}) })
   } catch (error) {
@@ -137,7 +135,7 @@ async function rewriteNow(text: string, signal: AbortSignal): Promise<CopyeditRe
     if (session.open !== undefined) {
       session.idle = startTimeout(() => {
         void inTurn(closeCopyeditEngine).catch(logError)
-      }, session.seam.idleMs ?? IDLE_MS)
+      }, IDLE_MS)
       session.idle.unref()
     }
   }

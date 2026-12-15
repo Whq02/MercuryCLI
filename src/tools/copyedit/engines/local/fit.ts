@@ -1,10 +1,8 @@
 import {
-  discreteGpuOf,
   evaluateLocalFit,
   freeMemoryGapWords,
   localMachineFrom,
   readLocalMachineHardware,
-  unifiedGpuOf,
   type LocalFitLoad,
   type LocalGpuState,
   type LocalMachine,
@@ -28,7 +26,7 @@ export interface CopyeditMachine {
   gpuEstimated?: boolean
   gpuContextAllowanceBytes?: number
   gpuState?: CopyeditGpuState
-  local?: LocalMachine
+  local: LocalMachine
 }
 
 export interface CopyeditFit {
@@ -39,22 +37,6 @@ export interface CopyeditFit {
   neededBytes: number
   promptCacheMib: number
   sentence: string
-}
-
-function toLocalMachine(machine: CopyeditMachine): LocalMachine {
-  if (machine.local !== undefined) return machine.local
-  const isUnified = machine.gpuBytes !== undefined && machine.gpuUsableBytes !== undefined && machine.gpuBytes === machine.gpuUsableBytes && machine.gpuUsableBytes === machine.usableBytes
-  const gpu =
-    machine.gpuBytes === undefined
-      ? undefined
-      : isUnified
-        ? unifiedGpuOf('Metal', machine.gpuBytes, 'Metal')
-        : discreteGpuOf('cuda', 'GPU', machine.gpuBytes, machine.gpuBytes, 'GPU', machine.gpuUsableBytes)
-  return localMachineFrom({
-    ramBytes: machine.ramBytes,
-    ...(machine.gpuState !== undefined ? { gpuState: machine.gpuState } : {}),
-    ...(gpu !== undefined ? { gpu } : {}),
-  })
 }
 
 function copyeditLoad(row: CopyeditEngineRow): LocalFitLoad {
@@ -94,13 +76,13 @@ export async function readCopyeditMachine(): Promise<CopyeditMachine> {
 }
 
 export function copyeditOnCpu(row: CopyeditEngineRow, machine: CopyeditMachine): boolean {
-  const local = toLocalMachine(machine)
+  const local = machine.local
   if (local.gpuState === 'unreadable' && local.gpu === undefined) return false
   return evaluateLocalFit(local, copyeditLoad(row)).backend === 'cpu'
 }
 
 export function copyeditFit(row: CopyeditEngineRow, machine: CopyeditMachine): CopyeditFit {
-  const local = toLocalMachine(machine)
+  const local = machine.local
   const res = evaluateLocalFit(local, copyeditLoad(row))
   const fits = res.verdict === 'fits' || res.verdict === 'close-apps'
   const onCpu = res.placement === 'cpu' && !(local.gpuState === 'unreadable' && local.gpu === undefined)
@@ -118,7 +100,7 @@ export function copyeditShortWords(neededBytes: number, freeBytes: number): stri
 }
 
 export function bestCopyeditFit(rows: readonly CopyeditEngineRow[], machine: CopyeditMachine): string | undefined {
-  const local = toLocalMachine(machine)
+  const local = machine.local
   if (local.gpu === undefined || local.gpuState !== 'present') return undefined
   const fitting = rows.filter(row => {
     const res = evaluateLocalFit(local, copyeditLoad(row))

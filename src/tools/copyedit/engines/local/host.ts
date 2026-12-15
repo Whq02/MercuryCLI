@@ -1,7 +1,7 @@
 import { Agent, request } from 'node:http'
 import { createServer } from 'node:net'
 import { getSessionId } from '../../../../boot/process-state/processState.js'
-import { findLlamaServer, type GgufServerIo } from '../../../../models/local-setup/ggufServer.js'
+import { findLlamaServer } from '../../../../models/local-setup/ggufServer.js'
 import { resolveSetupIo } from '../../../../models/local-setup/setupIo.js'
 import { sleep } from '../../../../platform/async/sleep.js'
 import { passedOver } from '../../../../platform/errors/passedOver.js'
@@ -14,12 +14,7 @@ import { copyeditFaults, copyeditKeepNames, copyeditPutBack, type CopyeditFault 
 import type { CopyeditEngine, CopyeditEngineRow, CopyeditReply, CopyeditSample } from '../../engine.js'
 import { proseParts } from '../../prose.js'
 import { copyeditFilePath, copyeditFileRefusal, locateCopyeditFile } from './files.js'
-import { COPYEDIT_WINDOW, copyeditFit, readCopyeditMachine, type CopyeditMachine } from './fit.js'
-
-export interface CopyeditHostIo extends GgufServerIo {
-  machine?: CopyeditMachine
-  bank?: string
-}
+import { COPYEDIT_WINDOW, copyeditFit, readCopyeditMachine } from './fit.js'
 
 type Refusal = { sentence: string }
 type Served = { port: number; agent: Agent; spec: ServiceSpec }
@@ -117,9 +112,9 @@ function servedFile(props: string): string | undefined {
   }
 }
 
-async function buildOf(command: string, io: CopyeditHostIo): Promise<{ version: string; build: number } | undefined> {
+async function buildOf(command: string): Promise<{ version: string; build: number } | undefined> {
   try {
-    const ran = await resolveSetupIo(io).exec(command, [...(io.serverArgs ?? []), '--version'], { timeoutMs: 5000 })
+    const ran = await resolveSetupIo().exec(command, ['--version'], { timeoutMs: 5000 })
     const found = /version:\s*(\S+)\s*\(build (\d+)/.exec(ran.stdout + '\n' + ran.stderr)
     return found === null ? undefined : { version: found[1]!, build: Number(found[2]) }
   } catch (error) {
@@ -147,7 +142,7 @@ export async function stopOrphanedCopyeditEngines(cwd: string = getCwd()): Promi
   }
 }
 
-export function localCopyeditEngine(row: CopyeditEngineRow, io: CopyeditHostIo = {}): CopyeditEngine {
+export function localCopyeditEngine(row: CopyeditEngineRow): CopyeditEngine {
   let served: Served | undefined
   let spawned: { spec: ServiceSpec; agent: Agent } | undefined
 
@@ -166,18 +161,18 @@ export function localCopyeditEngine(row: CopyeditEngineRow, io: CopyeditHostIo =
       if (recordAlive(served.spec)) return served
       await stop()
     }
-    const machine = io.machine ?? (await readCopyeditMachine())
+    const machine = await readCopyeditMachine()
     const fit = copyeditFit(row, machine)
     if (!fit.fits) return { sentence: fit.sentence }
-    const place = locateCopyeditFile(row, io.bank)
+    const place = locateCopyeditFile(row)
     const refusal = copyeditFileRefusal(row, place)
     if (refusal !== undefined) return { sentence: refusal }
-    const command = await findLlamaServer(io)
+    const command = await findLlamaServer()
     if (command === undefined) return { sentence: 'Copyedit runs its local engines on llama.cpp and none is installed: install it (macOS: brew install llama.cpp; Windows: winget install llama.cpp), then run Copyedit again.' }
-    const cwd = io.cwd ?? getCwd()
+    const cwd = getCwd()
     await stopOrphanedCopyeditEngines(cwd)
     signal.throwIfAborted()
-    const port = io.port ?? (await freePort())
+    const port = await freePort()
     const file = copyeditFilePath(row, place.folder)
     const offloadArgs =
       fit.placement === 'cpu'
@@ -188,7 +183,7 @@ export function localCopyeditEngine(row: CopyeditEngineRow, io: CopyeditHostIo =
     const spec: ServiceSpec = {
       name: SERVICE_PREFIX + String(getSessionId()).slice(0, 8).toLowerCase(),
       command: process.execPath,
-      args: ['-e', KEEPER, '--', KEEPER_MARK, String(process.pid), command, ...(io.serverArgs ?? []), '-m', file, '-c', String(COPYEDIT_WINDOW), '-np', '1', ...offloadArgs, '--cache-ram', String(fit.promptCacheMib), '--host', '127.0.0.1', '--port', String(port)],
+      args: ['-e', KEEPER, '--', KEEPER_MARK, String(process.pid), command, '-m', file, '-c', String(COPYEDIT_WINDOW), '-np', '1', ...offloadArgs, '--cache-ram', String(fit.promptCacheMib), '--host', '127.0.0.1', '--port', String(port)],
       cwd,
       lifecycle: 'session',
       readiness: [{ kind: 'tcp', port }],
@@ -196,7 +191,7 @@ export function localCopyeditEngine(row: CopyeditEngineRow, io: CopyeditHostIo =
       restart: 'never',
     }
     if (readRecord(spec.cwd, spec.name) !== null) await stopService(spec.cwd, spec.name)
-    const started = await startService({ spec, sessionId: getSessionId(), ...(io.owner !== undefined ? { owner: io.owner } : {}) })
+    const started = await startService({ spec, sessionId: getSessionId() })
     if ('error' in started) return { sentence: `llama-server did not start (${started.error.replace(/[.\s]+$/, '')}): run Copyedit again.` }
     const agent = new Agent({ keepAlive: true, maxSockets: 1 })
     spawned = { spec, agent }
@@ -209,21 +204,20 @@ export function localCopyeditEngine(row: CopyeditEngineRow, io: CopyeditHostIo =
         return undefined
       }
     }
-    const now = resolveSetupIo(io).now
-    const deadline = now() + (io.startWaitMs ?? START_WAIT_MS)
+    const deadline = Date.now() + START_WAIT_MS
     try {
       for (;;) {
         signal.throwIfAborted()
         const ready = await waitForReady(spec.cwd, spec.name, 500)
         const gone = !ready.record || ['failed', 'stopped'].includes(ready.record.state)
         if (!gone && ready.ready && (await answers('/health'))?.status === 200) break
-        if (!gone && now() < deadline) {
+        if (!gone && Date.now() < deadline) {
           if (ready.ready) await sleep(250, signal)
           continue
         }
         const log = started.record.logFile
         await stop()
-        const found = gone && row.needsBuild !== undefined ? await buildOf(command, io) : undefined
+        const found = gone && row.needsBuild !== undefined ? await buildOf(command) : undefined
         if (found !== undefined && row.needsBuild !== undefined && found.build >= UPSTREAM_BUILD_FLOOR && found.build < row.needsBuild) {
           return { sentence: `This llama.cpp is ${found.version} (build ${found.build}) and ${row.label} needs build ${row.needsBuild} or newer: update llama.cpp (macOS: brew upgrade llama.cpp; Windows: winget upgrade llama.cpp), then run Copyedit again.` }
         }

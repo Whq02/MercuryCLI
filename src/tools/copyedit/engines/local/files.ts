@@ -7,7 +7,6 @@ import { parseBankSums } from '../../../../models/hosting/boxBank.js'
 import { HOST_RECIPES, type HostRecipe } from '../../../../models/hosting/recipes.js'
 import { hostRecipeSchema } from '../../../../models/hosting/recipesFile.js'
 import { volumeModel } from '../../../../models/hosting/volumes.js'
-import type { HostRunner } from '../../../../models/hosting/ssh.js'
 import { errorMessage, isENOENT } from '../../../../platform/errors/errors.js'
 import { passedOver } from '../../../../platform/errors/passedOver.js'
 import { userHomeDir } from '../../../../platform/host-os/files.js'
@@ -26,11 +25,7 @@ export interface CopyeditFilePlace {
 
 interface CopyeditInstallOptions {
   signal: AbortSignal
-  bank?: string
-  rows?: readonly CopyeditEngineRow[]
-  runner?: HostRunner
   progress?: (words: string) => void
-  free?: (folder: string) => number | undefined
 }
 
 function copyeditBank(): string {
@@ -124,10 +119,10 @@ function copyeditFileState(row: CopyeditEngineRow, folder: string): CopyeditFile
   }
 }
 
-export function locateCopyeditFile(row: CopyeditEngineRow, bank?: string): CopyeditFilePlace {
-  const target = bank ?? copyeditBank()
+export function locateCopyeditFile(row: CopyeditEngineRow): CopyeditFilePlace {
+  const target = copyeditBank()
   let present: string | undefined
-  for (const folder of bank !== undefined ? [bank] : new Set([target, ...bankCandidates()])) {
+  for (const folder of new Set([target, ...bankCandidates()])) {
     let state: CopyeditFileState
     try {
       state = copyeditFileState(row, folder)
@@ -149,9 +144,9 @@ export function copyeditFileRefusal(row: CopyeditEngineRow, place: CopyeditFileP
 }
 
 export async function installCopyeditFile(row: CopyeditEngineRow, options: CopyeditInstallOptions): Promise<void> {
-  const bank = options.bank ?? copyeditBank()
-  for (const each of options.rows ?? COPYEDIT_ROWS) removeStaleParts(partsOf(each, bankModelPath(bank, hostRecipeOf(each))))
-  const place = locateCopyeditFile(row, options.bank)
+  const bank = copyeditBank()
+  for (const each of COPYEDIT_ROWS) removeStaleParts(partsOf(each, bankModelPath(bank, hostRecipeOf(each))))
+  const place = locateCopyeditFile(row)
   if (place.state === 'ready') return
   const recipe = hostRecipeOf(row)
   if (place.state === 'unchecked') {
@@ -168,14 +163,13 @@ export async function installCopyeditFile(row: CopyeditEngineRow, options: Copye
     return
   }
   const folder = bankModelPath(place.folder, recipe)
-  const free = (options.free ?? freeBytesFor)(place.folder)
+  const free = freeBytesFor(place.folder)
   if (free !== undefined && free < row.bytes) throw new Error(`${row.label} is ${bytesWords(row.bytes)} and ${place.folder} has ${bytesWords(free)} free: free some space, then pick the engine again.`)
   const mark = options.progress
   try {
     await pullIntoBank(recipe, place.folder, {
       signal: options.signal,
       env: { HF_HUB_DISABLE_IMPLICIT_TOKEN: '1' },
-      ...(options.runner !== undefined ? { runner: options.runner } : {}),
       ...(mark !== undefined ? { progress: () => mark(`downloading ${bytesWords(partsOf(row, folder).reduce((sum, part) => sum + bytesAt(part), 0) + bytesAt(copyeditFilePath(row, place.folder)))} of ${bytesWords(row.bytes)}`), hashProgress: mark } : {}),
     })
   } catch (error) {
