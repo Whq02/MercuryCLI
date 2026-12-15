@@ -4,7 +4,6 @@ import { fetchWithProviderDeadline } from '../fetchDeadline.js'
 import { USAGE_POLL_TTL_MS } from '../usageFreshness.js'
 import { openaiSourceIdentity, openaiSubscriptionRef, resolveOpenaiRequestAuth } from './openaiAccounts.js'
 import { noteOpenaiSourceIdentity, openaiObservedUsage, openaiSubscriptionRevision, recordOpenaiUsageResponse } from './openaiLimitState.js'
-import { nextMicrotask } from '../../../platform/async/timers.js'
 
 let revision = -1
 let nextReadAtMs = 0
@@ -42,9 +41,7 @@ export function refreshOpenaiUsage(opts?: {
   if (inFlight) return inFlight
   if (!opts?.force && opts?.reason !== 'operator' && Date.now() < nextReadAtMs) return Promise.resolve()
   let generation = revision
-  let work!: Promise<void>
-  work = (async () => {
-    await nextMicrotask()
+  async function readUsage(): Promise<void> {
     try {
       const auth = await resolveOpenaiRequestAuth({ sourceKind: 'chatgpt-subscription' })
       if (openaiSubscriptionRevision() !== generation) return
@@ -92,7 +89,8 @@ export function refreshOpenaiUsage(opts?: {
     } finally {
       if (inFlight === work) inFlight = undefined
     }
-  })()
+  }
+  const work = readUsage()
   inFlight = work
   return work
 }

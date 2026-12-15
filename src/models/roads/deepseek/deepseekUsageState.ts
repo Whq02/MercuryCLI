@@ -5,7 +5,6 @@ import { fetchWithProviderDeadline } from '../fetchDeadline.js'
 import { USAGE_POLL_TTL_MS } from '../usageFreshness.js'
 import { resolveDeepseekApiKey } from './deepseekAccounts.js'
 import { deepseekBalanceUrl } from './deepseekAccounts.js'
-import { nextMicrotask } from '../../../platform/async/timers.js'
 
 interface DeepseekBalanceInfo {
   currency: string
@@ -107,17 +106,12 @@ export function refreshDeepseekBalance(opts?: { force?: boolean }): Promise<Deep
     return Promise.resolve(observed)
   }
   if (inFlight) return inFlight
-  const work = (async (): Promise<DeepseekObservedBalance | null> => {
-    await nextMicrotask()
-    try {
-      const key = resolveDeepseekApiKey()
-      if (!key) return observed
-      await fetchDeepseekBalance(key.key)
-      return observed
-    } finally {
-      inFlight = null
-    }
-  })()
-  inFlight = work
-  return work
+  inFlight = (async () => {
+    const key = resolveDeepseekApiKey()
+    if (key) await fetchDeepseekBalance(key.key)
+    return observed
+  })().finally(() => {
+    inFlight = null
+  })
+  return inFlight
 }
