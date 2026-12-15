@@ -1,7 +1,6 @@
 import { formatSecondsShort } from '../../platform/text/format.js'
 import { execFile, spawn } from 'node:child_process'
 import { closeSync, mkdirSync, openSync, realpathSync } from 'node:fs'
-import { homedir, totalmem } from 'node:os'
 import { dirname, join } from 'node:path'
 import { localFetch } from '../roads/local/localFetch.js'
 import { readLocalServerSettings } from '../local-server/localServerKnobs.js'
@@ -24,13 +23,7 @@ import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 
 export interface ResolvedSetupIo {
   env: NodeJS.ProcessEnv
-  platform: NodeJS.Platform
-  home: string
   signal?: AbortSignal
-  fetchImpl: typeof fetch
-  timeoutMs: number
-  totalMemoryBytes: number
-  parallelSlots?: number
   setAppState?: SessionModelSetter
 }
 
@@ -112,7 +105,7 @@ export function runSetupCommand(file: string, args: string[], opts: ExecOptions 
   })
 }
 
-function defaultParallelSlots(): number | undefined {
+export function parallelSlotsSetting(): number | undefined {
   try {
     return readLocalServerSettings().parallelSlots
   } catch (error) {
@@ -122,31 +115,22 @@ function defaultParallelSlots(): number | undefined {
 }
 
 export function resolveSetupIo(io: SetupIo = {}): ResolvedSetupIo {
-  const env = io.env ?? hostEnv()
-  const platform = process.platform
-  const parallelSlots = defaultParallelSlots()
   return {
-    env,
-    platform,
-    home: homedir(),
+    env: io.env ?? hostEnv(),
     ...(io.signal !== undefined ? { signal: io.signal } : {}),
-    fetchImpl: localFetch,
-    timeoutMs: SETUP_READ_TIMEOUT_MS,
-    totalMemoryBytes: totalmem(),
-    ...(parallelSlots !== undefined ? { parallelSlots } : {}),
     ...(io.setAppState !== undefined ? { setAppState: io.setAppState } : {}),
   }
 }
 
 export async function readJson(io: ResolvedSetupIo, url: string, body?: unknown): Promise<unknown | undefined> {
   const controller = new AbortController()
-  const timer = startTimeout(() => controller.abort(), io.timeoutMs)
+  const timer = startTimeout(() => controller.abort(), SETUP_READ_TIMEOUT_MS)
   timer.unref?.()
   const onOuterAbort = () => controller.abort()
   io.signal?.addEventListener('abort', onOuterAbort, { once: true })
   try {
     io.signal?.throwIfAborted()
-    const response = await io.fetchImpl(url, {
+    const response = await localFetch(url, {
       method: body === undefined ? 'GET' : 'POST',
       headers: { accept: 'application/json', ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),

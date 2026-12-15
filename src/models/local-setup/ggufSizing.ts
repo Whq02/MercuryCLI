@@ -72,7 +72,7 @@ export async function stubGgufModel(model: GgufModel, repo: string, revision: st
   const holed = async (path: string, head: Uint8Array, bytes: number): Promise<boolean> => {
     mkdirSync(dirname(path), { recursive: true })
     writeFileSync(path, head)
-    if (hostOsFamily(io.platform) === 'windows' && (await runSetupCommand('fsutil', ['sparse', 'setflag', path], { timeoutMs: 5000 })).rc !== 0) return false
+    if (hostOsFamily(process.platform) === 'windows' && (await runSetupCommand('fsutil', ['sparse', 'setflag', path], { timeoutMs: 5000 })).rc !== 0) return false
     truncateSync(path, Math.max(bytes, head.length))
     return statSync(path).blocks * 512 <= head.length + HOLE_SLACK_BYTES
   }

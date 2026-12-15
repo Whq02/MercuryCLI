@@ -4,6 +4,7 @@ import { readJson, rec, resolveSetupIo, str } from './setupIo.js'
 import { SETUP_PULL_IDLE_MS, type PullProgress, type PullResult, type SetupIo } from './setupTypes.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
+import { localFetch } from '../roads/local/localFetch.js'
 
 export async function modelListed(root: string, tag: string, seam: SetupIo = {}): Promise<boolean> {
   const io = resolveSetupIo(seam)
@@ -58,7 +59,7 @@ export async function pullModel(root: string, tag: string, onProgress: (p: PullP
     let response: Response
     try {
       io.signal?.throwIfAborted()
-      response = await io.fetchImpl(`${root}/api/pull`, {
+      response = await localFetch(`${root}/api/pull`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', accept: 'application/x-ndjson' },
         body: JSON.stringify({ model: tag, stream: true }),

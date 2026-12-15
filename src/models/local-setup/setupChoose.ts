@@ -6,10 +6,11 @@ import { gbWords, gibWords, tokensWords, type KvGeometry } from '../local-server
 import { parseOllamaTags, readLocalMachineTruth, type LocalServerTruth } from '../local-server/localServerTruth.js'
 import { fitLocalWindowOn } from '../local-server/localWindowFit.js'
 import { cappedLocalWindowFit } from '../roads/local/localWindow.js'
-import { currentSessionModel, num, readJson, rec, resolveSetupIo, str, type ResolvedSetupIo } from './setupIo.js'
+import { parallelSlotsSetting, currentSessionModel, num, readJson, rec, resolveSetupIo, str, type ResolvedSetupIo } from './setupIo.js'
 import { getFocusedSessionConnector } from '../../engine/connector/focusedConnector.js'
 import { persistModelChoice } from '../../commands/model/persistModelChoice.js'
-import { SETUP_CHOOSE_KEYS, SETUP_CURRENT_WORDS, SETUP_MODEL_LIBRARY, SETUP_MODEL_TAG, SETUP_SHOW_BOUND, type DetectedServer, type LocalSelection, type SessionModelDoor, type SessionModelSlice, type SessionSwitchReceipt, type SetupIo, type SetupModelChoice, type SetupModelRow, type SetupPullCandidate } from './setupTypes.js'
+import { SETUP_READ_TIMEOUT_MS, SETUP_CHOOSE_KEYS, SETUP_CURRENT_WORDS, SETUP_MODEL_LIBRARY, SETUP_MODEL_TAG, SETUP_SHOW_BOUND, type DetectedServer, type LocalSelection, type SessionModelDoor, type SessionModelSlice, type SessionSwitchReceipt, type SetupIo, type SetupModelChoice, type SetupModelRow, type SetupPullCandidate } from './setupTypes.js'
+import { localFetch } from '../roads/local/localFetch.js'
 
 const QWEN35_TRAINED_MAX = 262_144
 
@@ -121,7 +122,7 @@ export async function readModelChoice(root: string, label: string, seam: SetupIo
   const current = currentSessionModel()
   const currentTag = currentWireTag(current)
   const nothingLocal = currentTag === undefined
-  const rows = markRows([...serverRows, ...pullCandidateRows(truth, names, io.parallelSlots)], currentTag)
+  const rows = markRows([...serverRows, ...pullCandidateRows(truth, names, parallelSlotsSetting())], currentTag)
   return {
     rows,
     ...(current !== undefined ? { current } : {}),
@@ -167,7 +168,7 @@ async function switchSessionModel(model: string, io: Pick<ResolvedSetupIo, 'setA
 
 export async function pickLocalModel(tag: string, seam: SetupIo & { root: string; server: LocalServerKind }): Promise<LocalSelection> {
   const io = resolveSetupIo(seam)
-  await refreshLocalDiscovery({ force: true, env: io.env, fetchImpl: io.fetchImpl, timeoutMs: io.timeoutMs, ...(io.signal !== undefined ? { signal: io.signal } : {}) })
+  await refreshLocalDiscovery({ force: true, env: io.env, fetchImpl: localFetch, timeoutMs: SETUP_READ_TIMEOUT_MS, ...(io.signal !== undefined ? { signal: io.signal } : {}) })
   const baseUrl = seam.root.replace(/\/+$/, '') + '/v1'
   const record = cachedLocalModels().find(m => m.id === tag && m.server === seam.server && m.baseUrl === baseUrl)
   const model = localModelIdOf(record ?? { id: tag, server: seam.server, baseUrl })

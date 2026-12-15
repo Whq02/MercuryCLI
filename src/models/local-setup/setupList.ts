@@ -21,6 +21,8 @@ import { pickLlamaRelease } from '../local-engine/server/llama.js'
 import { llamaDevice, llamaEngineCandidates, llamaEngineFor, llamaEngineName, llamaPinLoads, llamaSizeLimit, type LlamaEngine } from './llamaEngine.js'
 import { findOllamaInstall } from './setupInstall.js'
 import { resolveSetupIo } from './setupIo.js'
+import { totalmem, homedir } from 'node:os'
+import { localFetch } from '../roads/local/localFetch.js'
 
 export type SetupGroup = 'running' | 'bank' | 'hub' | 'ollama' | 'address'
 export const SETUP_GROUPS: readonly SetupGroup[] = ['running', 'bank', 'hub', 'ollama', 'address']
@@ -52,7 +54,8 @@ const sum = (rows: readonly { recipe: HostRecipe }[]): number => rows.reduce((to
 
 export async function readSetupMachine(seam: GgufSetupIo = {}): Promise<SetupMachine> {
   const io = resolveSetupIo(seam)
-  const { platform, totalMemoryBytes } = io
+  const platform = process.platform
+  const totalMemoryBytes = totalmem()
   const available = await readAvailableRamBytes()
   const machine = await readGgufMachine()
   const engines = await llamaEngineCandidates(seam)
@@ -64,7 +67,7 @@ export async function readSetupMachine(seam: GgufSetupIo = {}): Promise<SetupMac
   return { line, machine, freeBytes: available, engines, fetches, ollama: ollama.found !== 'none' }
 }
 
-const sizing = (io: { totalMemoryBytes: number; platform: NodeJS.Platform }): GgufSizing => ({ machineBytes: io.totalMemoryBytes, platform: io.platform })
+const sizing = (): GgufSizing => ({ machineBytes: totalmem(), platform: process.platform })
 
 function ggufRow(id: string, group: SetupGroup, model: GgufModel, act: SetupAct, enter: string, setup: SetupMachine): SetupRow | undefined {
   if (ggufDraftHeadOnly(model.headers ?? [])) return undefined
@@ -85,7 +88,7 @@ const failedModel = (recipe: HostRecipe, error: unknown): GgufModel => {
 
 export async function readSetupRunning(seam: GgufSetupIo = {}): Promise<SetupGroupRead> {
   const io = resolveSetupIo(seam)
-  const snapshot = await refreshLocalDiscovery({ force: true, env: io.env, fetchImpl: io.fetchImpl, ...(io.signal !== undefined ? { signal: io.signal } : {}) })
+  const snapshot = await refreshLocalDiscovery({ force: true, env: io.env, fetchImpl: localFetch, ...(io.signal !== undefined ? { signal: io.signal } : {}) })
   const rows: SetupRow[] = []
   for (const server of snapshot.servers) {
     const mine = ggufServiceOf(server.root) !== undefined
@@ -104,10 +107,10 @@ export async function readSetupBank(setup: SetupMachine, seam: GgufSetupIo = {})
   const io = resolveSetupIo(seam)
   const folder = bankFolder()
   const folderRow: SetupRow = { id: 'bank:folder', group: 'bank', name: SETUP_FOLDER_WORDS, size: '', state: '', ctx: '', enter: 'choose', dim: false, tag: `${SETUP_FOLDER_WORDS}: the Bank /llmhost uses moves with it`, action: true, act: { kind: 'folder' } }
-  if (folder === undefined) return { heading: { group: 'bank', status: `no Bank folder · ${join(io.home, 'mercury-model-bank')} is made on the first pull` }, rows: [folderRow] }
+  if (folder === undefined) return { heading: { group: 'bank', status: `no Bank folder · ${join(homedir(), 'mercury-model-bank')} is made on the first pull` }, rows: [folderRow] }
   const sized = async (recipe: HostRecipe, directory: string): Promise<GgufModel> => {
     try {
-      const model = await folderGgufModel(recipe, directory, sizing(io), io.signal)
+      const model = await folderGgufModel(recipe, directory, sizing(), io.signal)
       const engine = llamaEngineFor(setup.engines, model.headers ?? []).known?.engine
       return engine === undefined ? model : await sizeGgufModel(model, folder, engine, llamaDevice(setup.machine, engine).limitBytes, seam, 'kept', engine.card === undefined ? setup.freeBytes : undefined)
     } catch (error) {
@@ -139,7 +142,7 @@ async function pinnedSuggestions(setup: SetupMachine, seam: GgufSetupIo): Promis
   const options = ggufHubOptions(io.signal)
   const models: GgufModel[] = []
   let said: string | undefined
-  const sized = (repo: string, revision: string, recipe: HostRecipe): Promise<GgufModel> => hubGgufModel(repo, revision, recipe, { ...options, ...sizing(io) })
+  const sized = (repo: string, revision: string, recipe: HostRecipe): Promise<GgufModel> => hubGgufModel(repo, revision, recipe, { ...options, ...sizing() })
   for (const recipe of HOST_RECIPES.filter(row => row.engine === 'llamacpp' && row.weightFile !== undefined && row.weightManifest !== undefined && row.weightsGb * 1e9 < setup.machine.limitBytes)) models.push(await sized(recipe.model, recipe.weightManifest!.revision, recipe))
   for (const pin of BOX_RECIPES.filter(row => row.engine === 'llamacpp' && row.files !== undefined && row.downloadGb * 1e9 < setup.machine.limitBytes)) {
     const tree = await fetchHuggingFaceRepo(pin.model, options)
@@ -148,7 +151,7 @@ async function pinnedSuggestions(setup: SetupMachine, seam: GgufSetupIo): Promis
       continue
     }
     const files = tree.files.filter(file => pin.files!.includes(file.path) && (pin.hashes?.[file.path] === undefined || pin.hashes[file.path] === file.sha256))
-    if (files.length === pin.files!.length) models.push(await sized(pin.model, tree.revision, ggufLocalRecipe(pin.model, tree.revision, pin.label.split(' ').at(-1)!, files, io.totalMemoryBytes)))
+    if (files.length === pin.files!.length) models.push(await sized(pin.model, tree.revision, ggufLocalRecipe(pin.model, tree.revision, pin.label.split(' ').at(-1)!, files, totalmem())))
   }
   for (const model of models) if (model.header === undefined && model.error !== undefined) said ??= model.error
   return { models, ...(said !== undefined ? { said } : {}) }
@@ -181,7 +184,7 @@ export async function searchSetupHub(query: string, setup: SetupMachine, seam: G
   const searched: SetupRow = { ...searchRow, foundBy: text }
   if (/^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._-]*$/.test(text)) {
     try {
-      const listing = await listGgufModels(text, { ...options, ...sizing(io) })
+      const listing = await listGgufModels(text, { ...options, ...sizing() })
       const rows = listing.models.flatMap(model => ggufRow(`hub:${model.recipe.id}`, 'hub', model, { kind: 'gguf', pick: { kind: 'hub', repo: text, revision: listing.revision, model, projectors: listing.projectors } }, 'pull', setup) ?? []).map(row => ({ ...row, foundBy: text }))
       return { heading: { group: 'hub', status: `${text} · ${rows.length} GGUF file${rows.length === 1 ? '' : 's'}` }, rows }
     } catch (error) {
@@ -199,7 +202,7 @@ export async function readSetupOllama(setup: SetupMachine, seam: GgufSetupIo = {
   const io = resolveSetupIo(seam)
   const measured = `fits measured against ${gibWords(setup.machine.limitBytes)}, ${setup.machine.source}`
   if (!setup.ollama) return { heading: { group: 'ollama', status: 'not installed — ↵ installs it', act: { value: 'ollama', words: 'installs it' } }, rows: [] }
-  const server = (await refreshLocalDiscovery({ env: io.env, fetchImpl: io.fetchImpl })).servers.find(row => row.kind === 'ollama')
+  const server = (await refreshLocalDiscovery({ env: io.env, fetchImpl: localFetch })).servers.find(row => row.kind === 'ollama')
   const rows = (server?.models ?? []).map((model): SetupRow => ({ selects: sessionIds(model.id, 'ollama'), id: `ollama:${model.id}`, group: 'ollama', name: model.id, size: model.weightsBytes !== undefined ? bytesWords(model.weightsBytes) : '', state: 'on the server', ctx: model.contextWindow !== undefined ? `${ggufWindowWords(model.contextWindow.tokens)} ctx` : '', enter: 'set up', dim: false, tag: `${model.id} · on the server · ${measured}`, act: { kind: 'ollama' } }))
   const status = server === undefined ? `installed, not serving — ↵ starts it · ${measured}` : `${server.version ?? ''} on ${hostOf(server.root)} · ${rows.length} model${rows.length === 1 ? '' : 's'} · ${measured}`.trim()
   return { heading: { group: 'ollama', status, act: { value: 'ollama', words: server === undefined ? 'starts it' : 'sets one up' } }, rows }
@@ -208,7 +211,7 @@ export async function readSetupOllama(setup: SetupMachine, seam: GgufSetupIo = {
 export async function readSetupAddresses(seam: GgufSetupIo = {}): Promise<SetupGroupRead> {
   const io = resolveSetupIo(seam)
   const typed = rememberedServers().filter(row => row.typed === true)
-  const snapshot = await refreshLocalDiscovery({ env: io.env, fetchImpl: io.fetchImpl })
+  const snapshot = await refreshLocalDiscovery({ env: io.env, fetchImpl: localFetch })
   const rows = typed.map((row): SetupRow => {
     const server = snapshot.servers.find(known => known.root === row.root)
     const answers = server !== undefined
@@ -223,7 +226,7 @@ const ADDRESS_KINDS: readonly LocalServerKind[] = ['ollama', 'llamacpp', 'lmstud
 export async function connectSetupAddress(text: string, seam: GgufSetupIo = {}): Promise<string> {
   const io = resolveSetupIo(seam)
   const root = text.trim().replace(/\/+$/, '').replace(/\/v1$/, '')
-  const snapshot = await discoverLocalServers({ env: { ...io.env, ...flagPair('MERCURY_LOCAL_PROBE_TARGETS', ADDRESS_KINDS.map(kind => `${kind}=${root}`).join(',')) }, fetchImpl: io.fetchImpl, ...(io.signal !== undefined ? { signal: io.signal } : {}) })
+  const snapshot = await discoverLocalServers({ env: { ...io.env, ...flagPair('MERCURY_LOCAL_PROBE_TARGETS', ADDRESS_KINDS.map(kind => `${kind}=${root}`).join(',')) }, fetchImpl: localFetch, ...(io.signal !== undefined ? { signal: io.signal } : {}) })
   const answered = snapshot.servers.filter(row => row.root === root)
   const server = answered.find(row => row.models.length > 0) ?? answered[0]
   if (server === undefined) throw new Error(`Nothing answered at ${root}: check the address and that its server is up, then type it again.`)

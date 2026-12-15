@@ -21,6 +21,7 @@ import { resolveSetupIo } from './setupIo.js'
 import { pickLocalModel } from './setupChoose.js'
 import { streamed } from './setupRoad.js'
 import { SETUP_STOP, type LocalSelection } from './setupTypes.js'
+import { totalmem, homedir } from 'node:os'
 
 export type SetupLine = 'model' | 'engine' | 'window' | 'start' | 'pick'
 export const SETUP_LINES: readonly SetupLine[] = ['model', 'engine', 'window', 'start', 'pick']
@@ -108,7 +109,7 @@ export async function* runGgufChecklist(pick: GgufPick, ask: SetupAskFn, seam: G
       return
     }
     for (const at of SETUP_LINES) yield line(at, 'waiting', waiting[at])
-    const folder = bankFolder() ?? join(io.home, 'mercury-model-bank')
+    const folder = bankFolder() ?? join(homedir(), 'mercury-model-bank')
     const machine = await readGgufMachine()
     let recipe: HostRecipe = pick.kind === 'bank' ? pick.recipe : pick.kind === 'found' ? pick.found.recipe : pick.model.recipe
     if (pick.kind === 'hub' && pick.projectors.length > 1) {
@@ -209,7 +210,7 @@ export async function* runGgufChecklist(pick: GgufPick, ask: SetupAskFn, seam: G
     }
     let model: GgufModel
     if (pick.kind === 'found') {
-      model = await folderGgufModel(recipe, pick.found.directory, { machineBytes: io.totalMemoryBytes, platform: io.platform }, signal)
+      model = await folderGgufModel(recipe, pick.found.directory, { machineBytes: totalmem(), platform: process.platform }, signal)
       yield line('model', 'done', `${bytesWords(recipe.weightsGb * 1e9)} on this drive · ${GGUF_FOUND_WORDS}`)
     } else {
       const size = bytesWords(recipe.weightsGb * 1e9)
@@ -240,7 +241,7 @@ export async function* runGgufChecklist(pick: GgufPick, ask: SetupAskFn, seam: G
         yield line('model', 'running', "checking the files against the Bank's SHA256SUMS")
         yield* streamed<ChecklistEvent, unknown>(emit => verifyBank(recipe, folder, signal, said => emit(line('model', 'running', said))))
       }
-      model = await bankGgufModel(recipe, folder, io.totalMemoryBytes, io.platform, signal)
+      model = await bankGgufModel(recipe, folder, totalmem(), process.platform, signal)
       yield line('model', 'done', words)
     }
     current = 'window'

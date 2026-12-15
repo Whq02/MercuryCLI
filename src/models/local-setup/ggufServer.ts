@@ -15,6 +15,8 @@ import { forgetGgufServer, ggufServiceOf, rememberGgufServer } from './ggufServe
 import { llamaEngineCandidates, llamaServerPaths, type LlamaEngine } from './llamaEngine.js'
 import { resolveSetupIo } from './setupIo.js'
 import type { SetupIo } from './setupTypes.js'
+import { localFetch } from '../roads/local/localFetch.js'
+import { totalmem } from 'node:os'
 
 export const GGUF_IDLE_SECONDS = 900
 const GGUF_SAMPLING_FLAGS: ReadonlyArray<readonly [string, string]> = [['temp', '--temp'], ['top_p', '--top-p'], ['top_k', '--top-k'], ['min_p', '--min-p']]
@@ -68,7 +70,7 @@ export async function ggufServerPlan(model: GgufModel, folder: string, seam: Ggu
   const port = seam.port ?? 8080
   if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Choose a port from 1024 to 65535.')
   const { command, flags, discreteCard } = await engineOf(seam)
-  const limitBytes = discreteCard ? Math.round(resolveSetupIo(seam).totalMemoryBytes * ENGINE_ADMISSION_SHARE) : (model.derived?.limitBytes ?? model.fit?.usableBytes)
+  const limitBytes = discreteCard ? Math.round(totalmem() * ENGINE_ADMISSION_SHARE) : (model.derived?.limitBytes ?? model.fit?.usableBytes)
   const freeBytes = await readAvailableRamBytes()
   const freeRoom = discreteCard ? freeBytes : freeBytes - plan.takesBytes
   const hardwareRoom = limitBytes === undefined ? freeRoom : discreteCard ? limitBytes : limitBytes - plan.needBytes
@@ -126,7 +128,7 @@ export async function startGgufServer(model: GgufModel, spec: ServiceSpec, seam:
       if (!ready.record || ['failed', 'stopped'].includes(ready.record.state)) throw new Error('llama-server exited. Open Service logs for ' + spec.name + '.')
       if (Date.now() >= deadline) throw new Error('llama-server has not loaded the model. Open Service logs for ' + spec.name + '.')
     }
-    const server = await probeLlamaCpp(root, { fetchImpl: io.fetchImpl, signal: io.signal })
+    const server = await probeLlamaCpp(root, { fetchImpl: localFetch, signal: io.signal })
     const served = server?.models.find(row => row.id === ggufModelName(model.recipe))
     if (served?.contextWindow?.source !== 'served' || served.contextWindow.tokens !== plan.window) throw new Error('llama-server did not serve the selected model and context.')
     rememberGgufServer(root, { cwd: project, name: spec.name })

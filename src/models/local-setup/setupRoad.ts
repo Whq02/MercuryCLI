@@ -34,6 +34,7 @@ import {
   SETUP_INSTALL_WAIT_MS,
 } from './setupTypes.js'
 import { chooseWindow } from './setupWindow.js'
+import { totalmem, homedir } from 'node:os'
 
 const ORDER: readonly SetupStepLabel[] = ['1', '2', '2b', '3', '4', '4b', '5', '6']
 
@@ -72,9 +73,9 @@ function platformOf(platform: NodeJS.Platform): SetupPlatform {
 }
 
 async function findLine(io: ResolvedSetupIo): Promise<string> {
-  const brew = io.platform === 'darwin' || io.platform === 'linux' ? whichOnPath('brew', io.env) : undefined
+  const brew = process.platform === 'darwin' || process.platform === 'linux' ? whichOnPath('brew', io.env) : undefined
   const brewWords = brew ? ` · ${brew} list --formula ollama` : ''
-  return ollamaProbeCommandWords(io.platform, ollamaFixedPlaces(io.home, io.platform), brewWords, windowsAppExe(io.env))
+  return ollamaProbeCommandWords(process.platform, ollamaFixedPlaces(homedir(), process.platform), brewWords, windowsAppExe(io.env))
 }
 
 export async function* streamed<T, R>(run: (emit: (item: T) => void) => Promise<R>): AsyncGenerator<T, R, void> {
@@ -241,7 +242,7 @@ export async function* runSetupRoad(consent: SetupConsentFn, seam: SetupIo = {})
       yield result(step2, 'ran', found.words, found)
     }
     if (found === undefined || found.found === 'none') {
-      const install: InstallPlan = await planInstall(platformOf(io.platform), seam)
+      const install: InstallPlan = await planInstall(platformOf(process.platform), seam)
       const step2b = plan('2b', 'install', 'Install Ollama', `${found?.words ?? 'ollama not looked for'} · ${install.says.join(' · ')}`, install.command, install.needsSudo)
       yield { type: 'step', plan: step2b }
       const c2b = await ask(step2b)
@@ -334,7 +335,7 @@ export async function* runSetupRoad(consent: SetupConsentFn, seam: SetupIo = {})
     }
   }
 
-  const step5 = plan('5', 'window', "Set the window from this machine's memory", `${tag} at ${root} · this box has ${(io.totalMemoryBytes / 1024 ** 3).toFixed(1)} GiB · the largest of 32k · 64k · 128k whose projected load (weights + the KV cache at the server's cache type and slots) fits the memory usable for models (the server's own gpu memory line when it states one), never above the trained maximum; 256k only when you pin it — the same rule auto uses at every send`, `GET ${root}/api/tags · POST ${root}/api/show {"model":${JSON.stringify(tag)}} → localModelWindows in the config home, under ${tag} at ${root} (nothing is written to the server's environment)`)
+  const step5 = plan('5', 'window', "Set the window from this machine's memory", `${tag} at ${root} · this box has ${(totalmem() / 1024 ** 3).toFixed(1)} GiB · the largest of 32k · 64k · 128k whose projected load (weights + the KV cache at the server's cache type and slots) fits the memory usable for models (the server's own gpu memory line when it states one), never above the trained maximum; 256k only when you pin it — the same rule auto uses at every send`, `GET ${root}/api/tags · POST ${root}/api/show {"model":${JSON.stringify(tag)}} → localModelWindows in the config home, under ${tag} at ${root} (nothing is written to the server's environment)`)
   yield { type: 'step', plan: step5 }
   const c5 = await ask(step5)
   if (c5 === 'stop') {

@@ -3,6 +3,7 @@ import { realpathOf, resolveSetupIo, runSetupCommand, seconds, shellArgv, whichO
 import { sleep } from '../../platform/async/sleep.js'
 import { SETUP_EXEC_TIMEOUT_MS, SETUP_INSTALL_POLL_MS, SETUP_INSTALL_WAIT_MS, type ExecResult, type InstallPlan, type InstallVia, type OllamaInstallFound, type SetupIo, type SetupPlatform } from './setupTypes.js'
 import { ollamaFixedPlaces, ollamaWindowsExeCandidate } from '../../platform/host-os/vendors.js'
+import { homedir } from 'node:os'
 
 type InstallDoc = { platform: SetupPlatform; via: InstallVia; url: string; excerpt: string; command: string }
 
@@ -56,7 +57,7 @@ async function brewListing(io: ResolvedSetupIo): Promise<string | undefined> {
 
 function classifyPathHit(io: ResolvedSetupIo, where: string): OllamaInstallFound['found'] {
   const real = realpathOf(where) ?? where
-  if (io.platform === 'darwin' && /\/Ollama\.app\//.test(real)) return 'app'
+  if (process.platform === 'darwin' && /\/Ollama\.app\//.test(real)) return 'app'
   if (/\/Cellar\/ollama\//.test(real) || /^\/opt\/homebrew\//.test(real) || /^\/usr\/local\/Cellar\//.test(real) || /^\/home\/linuxbrew\//.test(real)) return 'brew'
   return 'path'
 }
@@ -73,8 +74,8 @@ export async function findOllamaInstall(seam: SetupIo = {}): Promise<OllamaInsta
     const app = form === 'app' && real ? real.replace(/\/Contents\/Resources\/ollama.*$/, '') : undefined
     return done(form, app ?? onPath, `found ollama on PATH at ${onPath}${form === 'app' ? ` (the app ${app})` : form === 'brew' ? ' (Homebrew)' : ''}`)
   }
-  const places = ollamaFixedPlaces(io.home, io.platform)
-  if (io.platform === 'darwin') {
+  const places = ollamaFixedPlaces(homedir(), process.platform)
+  if (process.platform === 'darwin') {
     for (const app of places.apps) {
       looked.push(app)
       if (existsSync(app)) return done('app', app, `found the app at ${app}`)
@@ -83,7 +84,7 @@ export async function findOllamaInstall(seam: SetupIo = {}): Promise<OllamaInsta
     const brewBin = await brewListing(io)
     if (brewBin) return done('brew', brewBin, `found the Homebrew formula (brew list --formula ollama): ${brewBin}`)
   }
-  if (io.platform === 'linux') {
+  if (process.platform === 'linux') {
     looked.push('systemctl status ollama')
     const systemctl = whichOnPath('systemctl', io.env)
     if (systemctl) {
@@ -98,7 +99,7 @@ export async function findOllamaInstall(seam: SetupIo = {}): Promise<OllamaInsta
     const brewBin = await brewListing(io)
     if (brewBin) return done('brew', brewBin, `found the Homebrew formula (brew list --formula ollama): ${brewBin}`)
   }
-  const exe = ollamaWindowsExeCandidate(windowsAppExe(io.env), io.platform)
+  const exe = ollamaWindowsExeCandidate(windowsAppExe(io.env), process.platform)
   if (exe !== null) {
     looked.push(exe)
     if (existsSync(exe)) return done('windows', exe, `found ${exe}`)
@@ -130,7 +131,7 @@ export async function planInstall(platform: SetupPlatform, seam: SetupIo = {}): 
       command: d.command,
       says: ['downloads the app image to ~/Downloads and opens it; drag Ollama to Applications when the window shows', `the docs: ${d.excerpt}`],
       needsSudo: false,
-      waitsFor: ollamaFixedPlaces(io.home, platform).apps[0]!,
+      waitsFor: ollamaFixedPlaces(homedir(), platform).apps[0]!,
       source: { url: d.url, excerpt: d.excerpt },
     }
   }
@@ -160,7 +161,7 @@ export async function planInstall(platform: SetupPlatform, seam: SetupIo = {}): 
 
 export async function runInstall(plan: InstallPlan, seam: SetupIo = {}): Promise<ExecResult> {
   const io = resolveSetupIo(seam)
-  const argv = shellArgv(io.platform, plan.command)
+  const argv = shellArgv(process.platform, plan.command)
   return runSetupCommand(argv[0]!, argv.slice(1), { timeoutMs: SETUP_EXEC_TIMEOUT_MS })
 }
 

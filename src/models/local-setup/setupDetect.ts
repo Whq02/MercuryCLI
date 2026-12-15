@@ -3,6 +3,8 @@ import { LOCAL_SERVER_NAMES } from '../roads/local/localCatalogue.js'
 import { resolveSetupIo } from './setupIo.js'
 import type { DetectedServer, SetupIo } from './setupTypes.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
+import { SETUP_READ_TIMEOUT_MS } from './setupTypes.js'
+import { localFetch } from '../roads/local/localFetch.js'
 
 export function ollamaRootOf(env: NodeJS.ProcessEnv = hostEnv()): string | undefined {
   const targets = localProbeTargets(env)
@@ -52,7 +54,7 @@ export async function detectLocalServers(seam: SetupIo = {}): Promise<DetectedSe
   if (probed.length === 0) {
     return { kind: 'none', models: [], root: '', label: 'none', probed, words: 'no server probed: MERCURY_LOCAL_PROBE_TARGETS=none turns probing off' }
   }
-  const snapshot = await refreshLocalDiscovery({ force: true, env: io.env, fetchImpl: io.fetchImpl, timeoutMs: io.timeoutMs, ...(io.signal !== undefined ? { signal: io.signal } : {}) })
+  const snapshot = await refreshLocalDiscovery({ force: true, env: io.env, fetchImpl: localFetch, timeoutMs: SETUP_READ_TIMEOUT_MS, ...(io.signal !== undefined ? { signal: io.signal } : {}) })
   const servers = snapshot.servers
   const ollama = servers.find(s => s.kind === 'ollama')
   const others = servers.filter(s => s.kind !== 'ollama' && s.models.length > 0)
