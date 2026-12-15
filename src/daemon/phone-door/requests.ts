@@ -189,7 +189,7 @@ export function doorRequests(needs: RequestsNeeds): Requests {
   const file = async (request: IncomingMessage, response: ServerResponse, path: string): Promise<void> => {
     const doorsOwn = path === DOOR_PATH || path.startsWith(DOORS_OWN_PATHS)
     if (doorsOwn) return words(response, 404, 'The phone’s door has nothing at this path.')
-    const found = (await builtFile(path)) ?? (isNavigation(request) ? await builtFile(APP_PAGE) : null)
+    const found = (await builtFile(path)) ?? (isNavigation(request) ? await builtFile('/') : null)
     if (found === null) return words(response, 404, 'This file is not in the phone app. Reload the app to get the current files.')
     const { tag } = found
     const headers = { ...EVERY_ANSWER, 'Content-Type': FILE_TYPES[extname(found.path).toLowerCase()] ?? 'application/octet-stream', 'Cache-Control': 'no-cache', 'Accept-Ranges': 'bytes', ETag: tag }

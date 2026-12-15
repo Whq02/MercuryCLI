@@ -157,9 +157,9 @@ function moveCopy(from: string, to: string): void {
   renameSync(from, to)
 }
 
-export function recoverApp(folder: string): boolean {
+export function recoverApp(folder: string, source: 'recorded' | 'interrupted' = 'recorded'): boolean {
   const served = servedAppIn(folder)
-  if (existsSync(served)) return !missingPage(served)
+  if (existsSync(served)) return source === 'recorded' && !missingPage(served)
   for (const candidate of [`${served}.leaving`, `${served}.taking`]) {
     if (missingPage(candidate)) continue
     moveCopy(candidate, served)

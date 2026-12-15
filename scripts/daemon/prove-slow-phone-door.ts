@@ -1163,6 +1163,29 @@ try {
       await stopGateDaemon(cold)
       idlers.splice(idlers.findIndex(held => held.home === cold.home), 1)
     }
+    {
+      const name = 'unowned-copy'
+      const at = join(scratch, name)
+      const source = join(at, 'new-build')
+      const dir = join(at, 'home', 'phone-door')
+      writePhoneApp(join(dir, 'app'), '<title>stale unowned copy</title>')
+      writePhoneApp(source, '<title>requested custom build</title>')
+      const port = await freePort()
+      const child = await idler(name, { phone: { port, app: source } }, {}, [], true, { id: randomUUID(), on: true, agreedAt: new Date().toISOString(), app: null, appTakenAt: null })
+      try {
+        const host = '127.0.0.1:' + port
+        const listening = await untilAsync(() => listens(port), WAIT_MS, 50)
+        const before = listening ? await asked(port, host) : undefined
+        check('a new setting cannot revive a leftover copy at startup', before?.status === 200 && before.body.includes('<title>Mercury</title>') && !before.body.includes('stale unowned copy'), before?.body.slice(0, 160))
+        const answer = typed('on', at)
+        const after = await asked(port, host)
+        check('an explicit phone on takes the new build, not the leftover copy', after.status === 200 && after.body.includes('requested custom build'), answer)
+      } finally {
+        await stopGateDaemon(child)
+        const index = idlers.findIndex(held => held.home === child.home)
+        if (index >= 0) idlers.splice(index, 1)
+      }
+    }
     for (const copy of ['leaving', 'taking'] as const) {
       const at = join(scratch, `interrupted-${copy}`)
       const source = join(at, 'build')
@@ -1742,6 +1765,10 @@ try {
 
   console.log('§1 /phone’s verb: closed until it is opened, and it says what it lacks')
   check('a daemon that was never asked has its door closed, and nothing listens on the port', (await door('state')).door?.state === 'closed' && !(await listens(port)))
+  const chatLink = '/m/mac/p/4/f/4.folder/c/4.4a013f0b-747f-4b6d-9033-265db0bbd036'
+  const navigate = ['Sec-Fetch-Mode: navigate']
+  const script = ['Sec-Fetch-Mode: no-cors', 'Sec-Fetch-Dest: script', 'Accept: text/html']
+  const reload = (path: string, headers: string[]) => asked(port, new URL(origin).host, path, headers)
   const stock = await door('open')
   check('with no phone.app a fresh installation opens the bundled phone and its setup page', stock.ok === true && stock.door?.state === 'open' && stock.door.appTakenAt === null && !!stock.door.setUp, JSON.stringify(stock))
   if (stock.door?.state === 'open') {
@@ -1749,10 +1776,21 @@ try {
     const pages = await Promise.all(['/', '/install.html'].map(async path => (await getPage(path)).text()))
     const assets = new Set(pages.flatMap(page => [...page.matchAll(/(?:src|href)="(\/[^"?#]+)"/g)].map(row => row[1]!)))
     check('the two production pages use distinct entry scripts', pages[0]!.includes('<title>Mercury</title>') && pages[1]!.includes('<title>Mercury on your phone</title>') && [...assets].some(name => name.startsWith('/assets/app-') && name.endsWith('.js')) && [...assets].some(name => name.startsWith('/assets/install-') && name.endsWith('.js')), pages.map(page => page.slice(0, 120)).join(' '))
+    const restored = await reload(chatLink, [...navigate, 'Sec-Fetch-Dest: document'])
+    check('reloading a chat serves the same bundled page as opening the app', restored.status === 200 && restored.body === pages[0], String(restored.status))
+    check('the bundled app never supplies its page for a missing script or a wire path', (await reload('/assets/gone.js', script)).status === 404 && (await reload(chatLink, script)).status === 404 && (await reload('/phone/nothing', navigate)).status === 404)
+    const clientScripts: string[] = []
     for (const path of assets) {
       const response = await getPage(path)
-      check('the bundled app serves ' + path, response.status === 200 && (await response.arrayBuffer()).byteLength > 0 && !response.headers.get('content-type')?.includes('text/html'), String(response.status))
+      const body = await response.arrayBuffer()
+      check('the bundled app serves ' + path, response.status === 200 && body.byteLength > 0 && !response.headers.get('content-type')?.includes('text/html'), String(response.status))
+      if (path.endsWith('.js')) clientScripts.push(new TextDecoder().decode(body))
     }
+    const client = clientScripts.join(' ')
+    check('the phone app served by default supports adding photos and dictating messages', ['Add photos', 'Dictate', 'getUserMedia', 'transcribe', 'media_type'].every(word => client.includes(word)))
+    const processor = client.match(/take[.]worklet-[a-zA-Z0-9_-]+[.]js/)?.[0]
+    const worklet = processor ? await getPage('/assets/' + processor) : undefined
+    check('dictation loads its audio processor from the bundled app', worklet?.status === 200 && (await worklet.text()).includes('registerProcessor'), processor)
     const manifest = await getPage('/manifest.webmanifest')
     const tag = manifest.headers.get('etag')
     const contents = await manifest.text()
@@ -1761,6 +1799,25 @@ try {
     check('the bundled app supports revalidation and byte ranges', !!tag && cached.status === 304 && range.status === 206 && await range.text() === contents.slice(0, 10), String(cached.status) + ' ' + range.status)
     check('development pages are not part of the shipped app', (await getPage('/bench.html')).status === 404 && (await getPage('/address.html')).status === 404)
   }
+  const override = join(scratch, 'own-phone-app')
+  writePhoneApp(override, '<!doctype html><title>custom phone</title>')
+  settings(override)
+  const custom = await door('open')
+  check('a custom folder takes precedence when configured', custom.door?.state === 'open' && (await get('/')).bytes.toString().includes('<title>custom phone</title>'), JSON.stringify(custom))
+  settings(undefined)
+  const builtIn = await door('open')
+  check('removing the override returns to the bundled app even with an intact previous copy', builtIn.door?.state === 'open' && builtIn.door.appTakenAt === null && (await get('/')).bytes.toString().includes('<title>Mercury</title>'), JSON.stringify(builtIn))
+  settings(override)
+  await door('open')
+  removeScratch(override)
+  const noFolder = await door('open')
+  check('a missing explicitly configured folder is reported, not silently replaced', noFolder.ok === false && !!noFolder.error?.includes('index.html'), JSON.stringify(noFolder))
+  settings(undefined)
+  const recoveredStock = await door('open')
+  check('a removed setting no longer depends on a deleted custom folder', recoveredStock.door?.state === 'open' && recoveredStock.door.appTakenAt === null && (await get('/install.html')).bytes.toString().includes('<title>Mercury on your phone</title>'), JSON.stringify(recoveredStock))
+  await door('close')
+  const reopenedStock = await door('open')
+  check('reopening cannot revive a retired custom copy', reopenedStock.door?.state === 'open' && (await get('/')).bytes.toString().includes('<title>Mercury</title>'), JSON.stringify(reopenedStock))
   await door('close')
   settings(app)
   for (const [folder, words] of [[work, FIRST_LINE], [notes, SECOND_LINE]] as const) {
@@ -1794,10 +1851,6 @@ try {
   console.log('§3 the app’s files and the list')
   const page = await get('/')
   check('the door serves the app’s page', page.status === 200 && page.type.startsWith('text/html') && page.bytes.toString() === '<!doctype html><title>first build</title>', JSON.stringify({ ...page, bytes: page.bytes.toString() }))
-  const chatLink = '/m/mac/p/4/f/4.folder/c/4.4a013f0b-747f-4b6d-9033-265db0bbd036'
-  const navigate = ['Sec-Fetch-Mode: navigate']
-  const script = ['Sec-Fetch-Mode: no-cors', 'Sec-Fetch-Dest: script', 'Accept: text/html']
-  const reload = (path: string, headers: string[]) => asked(port, new URL(origin).host, path, headers)
   const shellKnock = await reload('/', ['User-Agent: phone-shell'])
   check('a shell with only its user agent gets the index file at the root', shellKnock.status === 200 && shellKnock.body.includes('first build'))
   for (const path of ['/m/mac', '/m/mac/chats', '/m/mac/chats/new', '/m/mac/p/4', '/m/mac/p/4/new', chatLink, `${chatLink}/session`, '/a/future.route', '/assets/gone.js']) {

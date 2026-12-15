@@ -1,6 +1,7 @@
 import { catalogFirstChat } from '../../screen/boot-face/bootCardFacts.js'
 import { randomUUID } from '../../platform/primitives/crypto.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
+import { resetSettingsCache } from '../../platform/settings/settingsCache.js'
 import { emitFocusedSessionConnectorChanged, getFocusedSessionConnector, subscribeFocusedSessionConnector, withLanding } from '../../engine/connector/focusedConnector.js'
 import { armLandingWords, birthFallbackModel, birthModelOf, bootBirthFacts, passedOverDefaultReceipt, carriedConsentOf, carriedKitOf, carriedTypedModeOf, screenBirthModel, settleLandingWords, takeBootTitle, takeWornPresetKit } from './bootBirthFacts.js'
 import { hopIntoBoardSession, paintAdmissionNote } from './hopIntoSession.js'
@@ -136,6 +137,7 @@ function birthModelForSignedInFamily(resolved: string | undefined, screenRoad: b
 }
 
 async function birth(req: BirthRequest): Promise<BirthOutcome> {
+  if (req.vacatingSessionId !== undefined) resetSettingsCache()
   const facts = bootBirthFacts()
   if (facts.model === null && (req.model ?? null) === null) {
     const { readComputedDefaultCatalogue } = await import('../../models/catalogue/computedDefault.js')

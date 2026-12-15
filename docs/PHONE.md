@@ -82,6 +82,8 @@ stays open. Mercury keeps the pairings and the chats the phone holds.
 If you build your own phone app, you can set `phone.app` in your user settings
 to the folder containing `index.html` and `install.html`. Type `/phone on` again
 after a rebuild. Mercury checks the folder before replacing the served copy.
+To switch back to the included app, remove `phone.app` from the profiles
+that use the custom folder, then type `/phone on` again.
 
 The first time, before anything is turned on, a card asks you. It says what
 turning it on does, and that the name of this computer's Tailscale address

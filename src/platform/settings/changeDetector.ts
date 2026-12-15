@@ -218,6 +218,7 @@ async function initialize(): Promise<void> {
     ignored,
   })
 
+  watcher.once('ready', resetSettingsCache)
   watcher.on('change', handleChange)
   watcher.on('add', handleChange)
   watcher.on('unlink', handleUnlink)

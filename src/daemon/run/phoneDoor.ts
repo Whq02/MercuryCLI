@@ -30,7 +30,7 @@ import { type HoldSeen, phoneHolds } from '../phone-door/hold.ts'
 import type { KeeperEpoch } from '../phone-door/keeperDispatch.js'
 import { type PortKeeper, stillOpenWords, whoKeepsThePort } from '../phone-door/keeper.ts'
 import { keepLoginsOfThisHome, loginsOf } from '../phone-door/logins.ts'
-import { doorPortOf, listensAt, phoneSettings } from '../phone-door/place.ts'
+import { doorPortOf, listensAt, phoneSettings, selectedPhoneApp } from '../phone-door/place.ts'
 import { agreedOn, type DoorHost, type DoorRecord, doorRecordPath, familyDoorFolder, familyDoorLock, familyRevs, familyWithoutThisHome, type HeldDoorLock, notOnTheListWords, OPENING_ELSEWHERE, readDoorRecord, recoverApp, servedAppIn, takeApp, underFamilyDoorLock, writeDoorRecord } from '../phone-door/record.ts'
 import type { ChatName, DoorEnd, PhoneLine, PhoneStart, ServedProfile } from '../phone-door/seam.ts'
 import { aimedAt, atMostAtOnce } from '../phone-door/turns.ts'
@@ -303,7 +303,7 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
 
   const servesThePlane = (): boolean => state.planeServedByOther === null && !state.shuttingDown && !ended
   const openAt = (opened: PhoneDoor): Extract<PhoneDoorStateV1, { state: 'open' }> => ({ state: 'open', address: opened.localOrigin, appTakenAt: readDoorRecord(folder)?.appTakenAt ?? null })
-  const standing = (): PhoneDoorStateV1 => (door === null ? { state: 'closed' } : openAt(door))
+  const standing = (): PhoneDoorStateV1 => door !== null ? openAt(door) : { state: 'closed', ...(unopenedWhy ? { unopenedWhy } : {}) }
 
   const daemonOfItsHome = (host: DoorHost): boolean => {
     try {
@@ -399,8 +399,9 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
   const unopenedBecause = async (record: DoorRecord, held: HeldDoorLock): Promise<Unopened | null> => {
     const port = doorPortOf(record)
     try {
-      const recovered = recoverApp(folder)
-      if (!recovered && (record.app !== null || record.appTakenAt !== null)) return { why: 'The custom phone app is incomplete. Type /phone on to copy it again.', portTaken: false }
+      const custom = record.app !== null || record.appTakenAt !== null
+      const recovered = custom ? recoverApp(folder) : !!phoneSettings().app?.trim() && recoverApp(folder, 'interrupted')
+      if (custom && !recovered) return { why: 'The custom phone app is incomplete. Restore it or remove phone.app from your user settings, then type /phone on.', portTaken: false }
       appDir = recovered ? servedAppIn(folder) : null
       if (door !== null) return null
       door = await openPhoneDoor({ port, get appDir() { return appDir }, folder, id: record.id, revs: familyRevs(held), judge, profiles: served, parts: [chatPart, awayPart, voicePart], logins: loginsOf, phoneLine, phoneStart, paired: phonesPaired, lost, onLook: () => void resettle() })
@@ -620,12 +621,13 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
     const stood = door !== null || (before?.on === true && before.agreedAt !== null)
     const settings = phoneSettings()
     const known = readDoorRecord(folder)
-    const from = (app ?? known?.app ?? settings.app ?? '').trim()
+    const from = selectedPhoneApp(app, settings.app, known?.app)
     const toPort = port ?? known?.port ?? settings.port ?? null
     let record: DoorRecord
     try {
-      if (from === '') {
-        record = writeDoorRecord(held, { port: toPort, app: null, appTakenAt: null })
+      if (from === null) {
+        const legacy = known?.app === null && known.appTakenAt !== null && recoverApp(folder)
+        record = writeDoorRecord(held, { port: toPort, app: null, appTakenAt: legacy ? known.appTakenAt : null })
       } else {
         const took = takeApp(folder, expandPath(from, homedir()))
         if ('unfit' in took) return { refused: took.unfit }

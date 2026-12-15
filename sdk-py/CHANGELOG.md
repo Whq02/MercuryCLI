@@ -2,6 +2,13 @@
 
 `mercury-cli-sdk` for Python, newest release first. The package is versioned separately from Mercury CLI; each entry names the Mercury it was built and tested with.
 
+## 0.4.1
+
+Built and tested with Mercury 1.1.8.
+
+- The published 0.4.0 notes incorrectly said that reporting key times with `session/screen_companion` prevents typing in a host’s message bar from pausing Computer actions. On macOS and Windows, that typing can still pause an action. The request reports timestamps, not the keys themselves. Mercury’s built-in Computer Pilot handles its bar’s keys before this check.
+- Updated the help for `code_mode`. With Mercury 1.1.8, `/codemode` can switch Code mode between turns, and a resumed chat keeps the last choice. The SDK wire format is unchanged.
+
 ## 0.4.0
 
 Built and tested with Mercury 1.1.7.

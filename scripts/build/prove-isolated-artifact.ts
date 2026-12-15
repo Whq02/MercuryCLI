@@ -57,6 +57,10 @@ if (!nodeBin) {
 }
 const cleanEnv: Record<string, string> = {
   HOME: isoHome,
+  USERPROFILE: isoHome,
+  APPDATA: join(isoHome, 'AppData', 'Roaming'),
+  LOCALAPPDATA: join(isoHome, 'AppData', 'Local'),
+  MERCURY_CONFIG_DIR: join(isoHome, '.mercury'),
   PATH: searchPath('/usr/bin', '/bin', dirname(nodeBin)),
   TERM: 'dumb',
   MERCURY_LOCAL_PROBE_TARGETS: 'none',

@@ -155,7 +155,6 @@ async function road(name: 'keyless' | 'refused' | 'unchanged' | 'flagged' | 'han
       check('unchanged: with the mode changed to Flow by shift+tab, /codemode says code mode is on', chosen, `${frame('codemode')} — runCodeModeCommand in src/commands/codemode/codemode.ts`)
     }
     if (name !== 'unchanged') writeFileSync(settings, JSON.stringify(name === 'refused' ? { engine: { model: 'opus55' }, compatProvider: {} } : { compatProvider: {} }))
-    await wait(2000)
     const logBefore = text(join(daemonDir, 'daemon.log')).length
     pty.send('/clear'); await wait(400); pty.send('\r')
     assert(await until(() => workers().some(r => r.sessionId !== old.sessionId && r.bornBlankAt)), 'no fresh chat after /clear')

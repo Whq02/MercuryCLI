@@ -162,7 +162,7 @@ async function standing(): Promise<string> {
     const port = doorPortOf(readDoorRecord(folder))
     const keeper = await whoKeepsThePort(port)
     const remedy = keeper.by === 'nobody' ? 'wait a moment, then type /phone on if it has not opened.' : `port ${port} is in use. Wait a moment; if it stays in use, free the port or change phone.port in your user settings, then type /phone on.`
-    where.push(keptWords(keeper, port) ?? `The phone’s door is on, but Mercury’s daemon could not open it: ${remedy}`)
+    where.push(keptWords(keeper, port) ?? `The phone’s door is on, but Mercury’s daemon could not open it: ${keeper.by === 'nobody' && door.unopenedWhy ? door.unopenedWhy : remedy}`)
   } else if (on && !reply.ok && !older) {
     where.push('The phone’s door is on, but Mercury’s daemon is not running, so no phone can reach it now; it opens again when the daemon starts.')
   } else {
