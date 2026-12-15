@@ -18,11 +18,10 @@ import { logError } from '../../platform/logs/errorLog.js'
 const INPUT_WRAP_COLUMNS = 80
 
 function runSelectImagePaste(io: {
-  read?: typeof getImageFromClipboard
   onImagePaste?: SelectInputOptionProps['onImagePaste']
   onError: (sentence: string | null) => void
 }): Promise<void> {
-  return (io.read ?? getImageFromClipboard)()
+  return getImageFromClipboard()
     .then(image => {
       io.onError(null)
       if (image) {

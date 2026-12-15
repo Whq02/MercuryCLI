@@ -94,7 +94,6 @@ export function loginsFlowPaneOf(flow: OpenFlowState, model: ReturnType<typeof u
           kind: 'anthropic' as const,
           snap: {
             flow: model.flow,
-            pastePromptUp: model.pastePromptUp,
             noCodeYet: model.noCodeYet,
             browserOpened: model.browserOpened,
             copied: model.copied,

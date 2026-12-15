@@ -293,7 +293,7 @@ export function BootLoginsScreen({ onClose, onSignedIn, family, fullScene, facts
           }
         : {}),
     });
-  }, [facts, search.filter, search.filterFocus, columns, list.selectedIndex, list.note, mainModel, flow, pickList.selectedIndex, model.flow, model.pastePromptUp, model.copied, model.copyNote, model.shadowWarning, model.accountLabel, draft, wordGlow?.peakCell, wordGlow?.gainLevel, agyFacts]);
+  }, [facts, search.filter, search.filterFocus, columns, list.selectedIndex, list.note, mainModel, flow, pickList.selectedIndex, model.flow, model.copied, model.copyNote, model.shadowWarning, model.accountLabel, draft, wordGlow?.peakCell, wordGlow?.gainLevel, agyFacts]);
 
   const composition = useBootComposition(core, columns, rows, menuM);
   const addressRows = useMemo(

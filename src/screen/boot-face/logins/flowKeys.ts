@@ -271,13 +271,13 @@ export function anthropicFlowKeys(ctx: LoginsFlowContext, input: string, key: Ke
       model.retry();
       return;
     }
-    if (snap.name === 'waiting' && model.pastePromptUp) {
+    if (snap.name === 'waiting') {
       if (!model.submitCode(draftRef.current)) setDraft('');
       return;
     }
     return;
   }
-  if (input === 'c' && !key.ctrl && !key.meta && snap.name === 'waiting' && model.pastePromptUp && draftRef.current === '') {
+  if (input === 'c' && !key.ctrl && !key.meta && snap.name === 'waiting' && draftRef.current === '') {
     copyAnthropicAddress(ctx);
     return;
   }
@@ -286,7 +286,7 @@ export function anthropicFlowKeys(ctx: LoginsFlowContext, input: string, key: Ke
     return;
   }
   if (key.ctrl || key.meta || key.tab || key.upArrow || key.downArrow || key.leftArrow || key.rightArrow) return;
-  if (snap.name === 'waiting' && model.pastePromptUp && input.length > 0 && !/[\x00-\x1f\x7f]/.test(input)) {
+  if (snap.name === 'waiting' && input.length > 0 && !/[\x00-\x1f\x7f]/.test(input)) {
     setDraft(d => d + input);
   }
 }

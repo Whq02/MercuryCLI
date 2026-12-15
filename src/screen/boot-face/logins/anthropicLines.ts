@@ -39,17 +39,12 @@ export function anthropicFlowPaneLines(snap: AnthropicLoginSnapshot, draftLen: n
     case 'waiting': {
       const headline = waitingHeadline(snap);
       const lines: string[] = headline.warns ? wrapPlain(headline.words, width) : ['A browser window has been opened —', 'finish signing in there.'];
-      if (snap.pastePromptUp) {
-        lines.push('Browser did not open? Use this URL:');
-        lines.push(...wrapHard(flow.url, width));
-        lines.push(snap.copied ? 'copied to clipboard' : snap.copyNote ?? 'c copies the URL');
-        lines.push('Paste code here if prompted:');
-        lines.push(maskedDraftLine(draftLen));
-        lines.push('esc cancels the wait');
-      } else {
-        lines.push('', 'the paste fallback appears in a moment');
-        lines.push('', 'esc cancels the wait');
-      }
+      lines.push('Browser did not open? Use this URL:');
+      lines.push(...wrapHard(flow.url, width));
+      lines.push(snap.copied ? 'copied to clipboard' : snap.copyNote ?? 'c copies the URL');
+      lines.push('Paste code here if prompted:');
+      lines.push(maskedDraftLine(draftLen));
+      lines.push('esc cancels the wait');
       return lines;
     }
     case 'success': {
@@ -70,14 +65,12 @@ export function anthropicFlowPaneLines(snap: AnthropicLoginSnapshot, draftLen: n
       lines.push(flow.retry !== undefined ? '↵ retries · esc closes' : 'esc closes');
       return lines;
     }
-    case 'about-to-retry':
-      return ['Retrying…'];
   }
 }
 
 export function anthropicFlowLegendOf(snap: AnthropicLoginSnapshot, draftLen: number): string {
   const flow = snap.flow;
-  if (flow.name === 'waiting' && snap.pastePromptUp) {
+  if (flow.name === 'waiting') {
     return draftLen > 0 ? '↵ submit code · esc cancel' : '↵ submit code · c copy url · esc cancel';
   }
   if (flow.name === 'success') return '↵ done';

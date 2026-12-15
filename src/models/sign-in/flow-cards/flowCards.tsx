@@ -164,7 +164,6 @@ export function waitingCard({
   model,
   columns,
   tokens,
-  pastePromptUp,
   copied,
   copyNote,
   code,
@@ -179,7 +178,6 @@ export function waitingCard({
   model: ReturnType<typeof useAnthropicLoginModel>
   columns: number
   tokens: MercuryThemeTokens
-  pastePromptUp: boolean
   copied: boolean
   copyNote: string | null
   code: string
@@ -200,36 +198,34 @@ export function waitingCard({
           {headline.words}
         </Text>
       )}
-      {pastePromptUp ? (
-        <Box flexDirection="column" gap={compact ? 0 : 1}>
-          {compact ? (
-            <Text dimColor wrap={copyNote === null ? 'truncate-end' : 'wrap'}>{state.url}</Text>
-          ) : (
-            <Text dimColor wrap="wrap">
-              Browser did not open? Use this URL:{'\n'}
-              {state.url}
-            </Text>
-          )}
-          {copied || copyNote !== null ? (
-            <SignInCopyLine said={{ copied, copyNote }} />
-          ) : compact ? null : (
-            <Text dimColor>press c to copy the URL</Text>
-          )}
-          <Box>
-            <Text>{promptLabel}</Text>
-            <TextInput
-              value={code}
-              onChange={setCode}
-              onSubmit={submitCode}
-              mask="*"
-              columns={inputColumns}
-              cursorOffset={codeCursor}
-              onChangeCursorOffset={setCodeCursor}
-            />
-          </Box>
-          {compact ? <Text dimColor>c copies the URL · esc cancels</Text> : null}
+      <Box flexDirection="column" gap={compact ? 0 : 1}>
+        {compact ? (
+          <Text dimColor wrap={copyNote === null ? 'truncate-end' : 'wrap'}>{state.url}</Text>
+        ) : (
+          <Text dimColor wrap="wrap">
+            Browser did not open? Use this URL:{'\n'}
+            {state.url}
+          </Text>
+        )}
+        {copied || copyNote !== null ? (
+          <SignInCopyLine said={{ copied, copyNote }} />
+        ) : compact ? null : (
+          <Text dimColor>press c to copy the URL</Text>
+        )}
+        <Box>
+          <Text>{promptLabel}</Text>
+          <TextInput
+            value={code}
+            onChange={setCode}
+            onSubmit={submitCode}
+            mask="*"
+            columns={inputColumns}
+            cursorOffset={codeCursor}
+            onChangeCursorOffset={setCodeCursor}
+          />
         </Box>
-      ) : null}
+        {compact ? <Text dimColor>c copies the URL · esc cancels</Text> : null}
+      </Box>
     </Box>,
   )
 }

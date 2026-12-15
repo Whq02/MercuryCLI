@@ -95,13 +95,11 @@ export function SignInFlow({
   }, [hasSkip])
 
   const setupToken = mode === 'setup-token'
-  const model = useAnthropicLoginModel(
-    {
-      ...(mode !== undefined ? { mode } : {}),
-      onDone,
-    },
-    { notify: addNotification },
-  )
+  const model = useAnthropicLoginModel({
+    ...(mode !== undefined ? { mode } : {}),
+    onDone,
+    onSignedIn: () => addNotification({ key: 'login-success', text: 'Signed in', priority: 'immediate', timeoutMs: 4000 }),
+  })
 
   const [leg, setLeg] = useState<EngineLeg | null>(null)
   const [adding, setAdding] = useState(false)
@@ -194,7 +192,6 @@ export function SignInFlow({
       accountFamily === null &&
       leg === null &&
       model.flow.name === 'waiting' &&
-      model.pastePromptUp &&
       codeRef.current === '' &&
       input === 'c' &&
       !key.ctrl &&
@@ -305,7 +302,7 @@ export function SignInFlow({
     case 'waiting':
       return waitingCard({
         state: model.flow, frame, compact, model, columns, tokens,
-        pastePromptUp: model.pastePromptUp, copied: model.copied, copyNote: model.copyNote ?? null,
+        copied: model.copied, copyNote: model.copyNote ?? null,
         code, setCode, submitCode, codeCursor, setCodeCursor,
       })
     case 'success':
@@ -315,7 +312,5 @@ export function SignInFlow({
       })
     case 'error':
       return errorCard({ state: model.flow, frame, compact, model, tokens, setCode, setCodeCursor })
-    case 'about-to-retry':
-      return frame(<Text dimColor>Retrying…</Text>)
   }
 }

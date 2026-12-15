@@ -18,18 +18,16 @@ import { loginShadowWarning } from '../../../models/sign-in/credentials/auth.js'
 import { saveOAuthTokensIfNeeded, validateForceLoginOrg } from '../../../models/sign-in/lifecycle/oauthLifecycle.js'
 import type { AccountInfo } from '../../../platform/settings/config.js'
 import { getInitialSettings } from '../../../platform/settings/settings.js'
-import { recordSignIn as recordSignInLedger, type SignInKind } from '../../../models/sign-in/account-ledger/signInLedger.js'
-import { readSignInCopy, signInCopySaid, type SignInCopy } from '../../../models/sign-in/signInCopy.js'
+import { recordSignIn as recordSignInLedger } from '../../../models/sign-in/account-ledger/signInLedger.js'
+import { readSignInCopy, signInCopySaid } from '../../../models/sign-in/signInCopy.js'
 import { logError } from '../../../platform/logs/errorLog.js'
 import { getAuthScope } from '../../../platform/environment/envUtils.js'
-import { afterMicrotask, startTimeout, stopTimeout, type TimerHandle } from '../../../platform/async/timers.js'
+import { startTimeout, stopTimeout, type TimerHandle } from '../../../platform/async/timers.js'
 
 
 const ONE_YEAR_SECONDS = 365 * 24 * 60 * 60
-const PASTE_PROMPT_DELAY_MS = 3000
 const NO_CODE_DELAY_MS = 30_000
 const COPY_ACK_MS = 2000
-const RETRY_DELAY_MS = 1000
 const TOKEN_FINISH_MS = 500
 
 const BROWSER_OPENED_WORDS = 'A browser window has been opened — finish signing in there.'
@@ -42,11 +40,9 @@ export type AnthropicFlowState =
   | { name: 'waiting'; url: string }
   | { name: 'success'; token?: string; warning?: string }
   | { name: 'error'; message: string; retry?: AnthropicFlowState }
-  | { name: 'about-to-retry'; target: AnthropicFlowState }
 
 export interface AnthropicLoginSnapshot {
   flow: AnthropicFlowState
-  pastePromptUp: boolean
   noCodeYet: boolean
   browserOpened: boolean | null
   copied: boolean
@@ -92,67 +88,6 @@ function exchangeFailureMessage(error: unknown): string {
   )
 }
 
-const LOGIN_SUCCESS_NOTICE = {
-  key: 'login-success',
-  text: 'Signed in',
-  priority: 'immediate',
-  timeoutMs: 4000,
-} as const
-
-interface AnthropicOAuthServiceLike {
-  startOAuthFlow(
-    urlCallback: (url: string, manualUrl?: string) => void,
-    options: {
-      inferenceOnly?: boolean
-      expiresIn?: number
-      orgUUID?: string
-      onBrowserOpen?: (opened: boolean) => void
-      settle?: (tokens: OAuthTokens) => Promise<{ stored: boolean }>
-    },
-  ): Promise<OAuthTokens>
-  handleManualAuthCodeInput(input: { authorizationCode: string; state: string }): void
-  cleanup(): void
-}
-
-export interface AnthropicLoginDeps {
-  createService: () => AnthropicOAuthServiceLike
-  saveTokens: (tokens: OAuthTokens) => { success: boolean; stored: boolean; warning?: string }
-  usesClaudeAiAuth: (scopes: string[]) => boolean
-  validateOrg: () => Promise<unknown>
-  storeAccount: (account: AccountInfo) => void
-  awaitDaemonRestart?: () => Promise<string | null>
-  fetchRoles?: typeof fetchAndStoreUserRoles
-  shadowWarning: () => string | null
-  recordSignIn: (kind: SignInKind) => void
-  settings: () => { credentials?: { organisation?: string | null } }
-  notify?: (notice: typeof LOGIN_SUCCESS_NOTICE) => void
-  clipboard: (text: string) => Promise<SignInCopy>
-  writeStdout: (sequence: string) => void
-  log: (error: unknown) => void
-  setTimer: (fn: () => void, ms: number) => TimerHandle
-  clearTimer: (handle: TimerHandle) => void
-}
-
-function liveDeps(): AnthropicLoginDeps {
-  return {
-    createService: () => new OAuthService(),
-    saveTokens: tokens => saveOAuthTokensIfNeeded(tokens),
-    usesClaudeAiAuth: scopes => shouldUseClaudeAIAuth(scopes),
-    validateOrg: () => validateForceLoginOrg(),
-    storeAccount: account => storeOAuthAccountInfo(account),
-    awaitDaemonRestart: () => awaitStoredOAuthDaemonRestart(),
-    fetchRoles: fetchAndStoreUserRoles,
-    shadowWarning: () => loginShadowWarning(),
-    recordSignIn: kind => recordSignInLedger('anthropic', kind),
-    settings: () => getInitialSettings(),
-    clipboard: text => readSignInCopy(text),
-    writeStdout: sequence => process.stdout.write(sequence),
-    log: error => logError(error),
-    setTimer: (fn, ms) => startTimeout(fn, ms),
-    clearTimer: handle => stopTimeout(handle),
-  }
-}
-
 interface Saved {
   saveWarning: string | undefined
   landed: AccountInfo | undefined
@@ -162,6 +97,7 @@ interface Saved {
 export interface AnthropicLoginMachineOptions {
   mode?: 'login' | 'setup-token'
   onDone: () => void
+  onSignedIn?: () => void
 }
 
 interface AnthropicLoginMachine {
@@ -178,33 +114,30 @@ interface AnthropicLoginMachine {
 function createAnthropicLoginMachine(
   options: AnthropicLoginMachineOptions,
   onChange: (snapshot: AnthropicLoginSnapshot) => void,
-  injected?: Partial<AnthropicLoginDeps>,
 ): AnthropicLoginMachine {
-  const deps: AnthropicLoginDeps = { ...liveDeps(), ...injected }
   const setupToken = options.mode === 'setup-token'
-  const forcedOrg = deps.settings().credentials?.organisation ?? null
+  const forcedOrg = getInitialSettings().credentials?.organisation ?? null
 
   let flow: AnthropicFlowState = setupToken ? { name: 'ready' } : { name: 'idle' }
-  let pastePromptUp = false
   let noCodeYet = false
   let browserOpened: boolean | null = null
   let copied = false
   let copyNote: string | null = null
   let shadowWarning: string | null = null
   let accountLabel: string | null = null
-  let service: AnthropicOAuthServiceLike | null = null
+  let service: OAuthService | null = null
   let started = false
   let disposed = false
   let generation = 0
   let rolesRequest: AbortController | null = null
   const timers = new Set<TimerHandle>()
 
-  const snapshot = (): AnthropicLoginSnapshot => ({ flow, pastePromptUp, noCodeYet, browserOpened, copied, copyNote, shadowWarning, accountLabel })
+  const snapshot = (): AnthropicLoginSnapshot => ({ flow, noCodeYet, browserOpened, copied, copyNote, shadowWarning, accountLabel })
   const publish = (): void => {
     if (!disposed) onChange(snapshot())
   }
   const arm = (fn: () => void, ms: number): void => {
-    const handle = deps.setTimer(() => {
+    const handle = startTimeout(() => {
       timers.delete(handle)
       if (!disposed) fn()
     }, ms)
@@ -219,24 +152,17 @@ function createAnthropicLoginMachine(
     publish()
     if (next.name === 'ready' && !started) {
       started = true
-      arm(() => startFlow(), 0)
-    }
-    if (next.name === 'about-to-retry') {
-      const target = next.target
-      arm(() => {
-        if (target.name === 'ready') started = false
-        setFlow(target)
-      }, RETRY_DELAY_MS)
+      startFlow()
     }
   }
 
   const save = async (tokens: OAuthTokens, gen: number): Promise<Saved> => {
-    if (!deps.usesClaudeAiAuth(tokens.scopes)) {
+    if (!shouldUseClaudeAIAuth(tokens.scopes)) {
       throw new Error(
         'This token does not include the Claude subscription scope (user:inference). Sign in with a Claude subscription, or store an Anthropic API key in /logins.',
       )
     }
-    const saved = deps.saveTokens(tokens)
+    const saved = saveOAuthTokensIfNeeded(tokens)
     if (!saved.success) {
       throw new Error(saved.warning ?? 'the credential could not be saved to secure storage')
     }
@@ -244,19 +170,18 @@ function createAnthropicLoginMachine(
     let accountWarning: string | undefined
     if (landed !== undefined) {
       try {
-        deps.storeAccount(landed)
+        storeOAuthAccountInfo(landed)
       } catch (error) {
         accountWarning = `signed in, but the account could not be recorded (${errorMessage(error)}) — the credentials are saved`
       }
     }
-    const fetchRoles = deps.fetchRoles
-    if (landed !== undefined && fetchRoles !== undefined && tokens.scopes.includes(PROFILE_SCOPE)) {
+    if (landed !== undefined && tokens.scopes.includes(PROFILE_SCOPE)) {
       rolesRequest?.abort()
       const request = new AbortController()
       rolesRequest = request
       const origin = { account: landed, authScope: getAuthScope(), isCurrent: () => !disposed && gen === generation, signal: request.signal }
-      void afterMicrotask(() => origin.isCurrent() && !request.signal.aborted ? fetchRoles(tokens.accessToken, origin) : undefined)
-        .catch(error => deps.log(error))
+      void fetchAndStoreUserRoles(tokens.accessToken, origin)
+        .catch(error => logError(error))
         .finally(() => { if (rolesRequest === request) rolesRequest = null })
     }
     const saveWarning = [saved.warning, accountWarning].filter((item): item is string => item !== undefined).join('\n') || undefined
@@ -274,7 +199,7 @@ function createAnthropicLoginMachine(
     try {
       const { saveWarning, landed } = await (saving ?? save(tokens, gen))
       if (forcedOrg) {
-        const validation = await deps.validateOrg()
+        const validation = await validateForceLoginOrg()
         if (validation && (validation as { valid?: boolean }).valid === false) {
           throw new Error(
             (validation as { reason?: string }).reason ??
@@ -284,17 +209,17 @@ function createAnthropicLoginMachine(
       }
       if (disposed || gen !== generation) return
       const daemonRestartError =
-        landed !== undefined && deps.awaitDaemonRestart !== undefined
-          ? await deps.awaitDaemonRestart()
+        landed !== undefined
+          ? await awaitStoredOAuthDaemonRestart()
           : null
       if (disposed || gen !== generation) return
       const daemonWarning =
         daemonRestartError !== null ? daemonRestartFailedNotice(daemonRestartError) : undefined
       const warning =
         [saveWarning, daemonWarning].filter((item): item is string => item !== undefined).join('\n') || undefined
-      deps.recordSignIn('oauth')
-      deps.notify?.(LOGIN_SUCCESS_NOTICE)
-      shadowWarning = deps.shadowWarning()
+      recordSignInLedger('anthropic', 'oauth')
+      options.onSignedIn?.()
+      shadowWarning = loginShadowWarning()
       accountLabel = landed?.emailAddress ?? null
       setFlow({ name: 'success', ...(warning !== undefined ? { warning } : {}) })
     } catch (error) {
@@ -305,7 +230,7 @@ function createAnthropicLoginMachine(
 
   const startFlow = (): void => {
     const gen = generation
-    const created = deps.createService()
+    const created = new OAuthService()
     service = created
     noCodeYet = false
     browserOpened = null
@@ -315,12 +240,6 @@ function createAnthropicLoginMachine(
         (autoUrl, manualUrl) => {
           if (gen !== generation) return
           setFlow({ name: 'waiting', url: manualUrl || autoUrl })
-          pastePromptUp = false
-          publish()
-          arm(() => {
-            pastePromptUp = true
-            publish()
-          }, PASTE_PROMPT_DELAY_MS)
           arm(() => {
             if (gen !== generation || flow.name !== 'waiting') return
             noCodeYet = true
@@ -354,7 +273,7 @@ function createAnthropicLoginMachine(
           setFlow({ name: 'error', message: String((error as Error).message ?? error), retry: { name: 'ready' } })
           return
         }
-        deps.log(error)
+        logError(error)
         setFlow({
           name: 'error',
           message: exchangeFailureMessage(error),
@@ -368,7 +287,7 @@ function createAnthropicLoginMachine(
     wake(): void {
       if (flow.name === 'ready' && !started) {
         started = true
-        arm(() => startFlow(), 0)
+        startFlow()
       }
     },
     start(): void {
@@ -387,12 +306,13 @@ function createAnthropicLoginMachine(
     },
     retry(): void {
       if (flow.name !== 'error' || flow.retry === undefined) return
-      setFlow({ name: 'about-to-retry', target: flow.retry })
+      if (flow.retry.name === 'ready') started = false
+      setFlow(flow.retry)
     },
     copyUrl(): void {
       if (flow.name !== 'waiting') return
-      void deps.clipboard(flow.url).then(copy => {
-        if (copy.sequence) deps.writeStdout(copy.sequence)
+      void readSignInCopy(flow.url).then(copy => {
+        if (copy.sequence) process.stdout.write(copy.sequence)
         ;({ copied, copyNote } = signInCopySaid(copy.answer, 'URL'))
         publish()
         if (!copied) return
@@ -406,13 +326,12 @@ function createAnthropicLoginMachine(
       generation += 1
       rolesRequest?.abort()
       rolesRequest = null
-      for (const handle of timers) deps.clearTimer(handle)
+      for (const handle of timers) stopTimeout(handle)
       timers.clear()
       service?.cleanup()
       service = null
       started = false
       flow = { name: 'idle' }
-      pastePromptUp = false
       noCodeYet = false
       browserOpened = null
       copied = false
@@ -426,7 +345,7 @@ function createAnthropicLoginMachine(
       generation += 1
       rolesRequest?.abort()
       rolesRequest = null
-      for (const handle of timers) deps.clearTimer(handle)
+      for (const handle of timers) stopTimeout(handle)
       timers.clear()
       service?.cleanup()
     },
@@ -435,7 +354,6 @@ function createAnthropicLoginMachine(
 
 export function useAnthropicLoginModel(
   options: AnthropicLoginMachineOptions,
-  deps?: Partial<AnthropicLoginDeps>,
 ): AnthropicLoginSnapshot & {
   start: () => void
   submitCode: (raw: string) => boolean
@@ -452,9 +370,9 @@ export function useAnthropicLoginModel(
       {
         ...(options.mode !== undefined ? { mode: options.mode } : {}),
         onDone: () => optionsRef.current.onDone(),
+        onSignedIn: () => optionsRef.current.onSignedIn?.(),
       },
       next => setSnap(next),
-      deps,
     )
   }
   useClaim(() => {

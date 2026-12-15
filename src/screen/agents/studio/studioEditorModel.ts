@@ -34,7 +34,6 @@ import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { logError } from '../../../platform/logs/errorLog.js'
 import { AMBER, CRIMSON, SECOND, TEAL } from '../../theme/mercuryPalette.js'
 import { truncateToWidth } from '../../theme/glyphs.js'
-import type { generateAgent } from '../generateAgent.js'
 import { startTimeout, stopTimeout, type TimerHandle } from '../../../platform/async/timers.js'
 
 
@@ -331,41 +330,6 @@ export interface StudioEditorSnapshot {
   textCursor: number
 }
 
-type DraftListResult = ReturnType<typeof listAgentDraftsWithError>
-
-interface StudioEditorDeps {
-  readFile: (path: string) => string
-  saveDocument: typeof saveAgentDocument
-  saveDraft: typeof saveAgentDraft
-  listDrafts: () => DraftListResult['drafts'] | DraftListResult
-  discardDraft: (path: string) => ReturnType<typeof discardAgentDraft> | void
-  generate: typeof generateAgent
-  setTimer: (fn: () => void, ms: number) => TimerHandle
-  clearTimer: (handle: TimerHandle) => void
-}
-
-function unpackDraftList(result: ReturnType<StudioEditorDeps['listDrafts']>): DraftListResult {
-  return Array.isArray(result) ? { drafts: result } : result
-}
-
-function discardDraftError(result: ReturnType<StudioEditorDeps['discardDraft']>): string | null {
-  return result !== undefined && result.ok === false ? result.error : null
-}
-
-function liveDeps(): StudioEditorDeps {
-  return {
-    readFile: path => readFileSync(path, 'utf-8'),
-    saveDocument: saveAgentDocument,
-    saveDraft: saveAgentDraft,
-    listDrafts: listAgentDraftsWithError,
-    discardDraft: discardAgentDraft,
-    generate: async (prompt, model, existingIdentifiers, signal) =>
-      (await import('../generateAgent.js')).generateAgent(prompt, model, existingIdentifiers, signal),
-    setTimer: (fn, ms) => startTimeout(fn, ms),
-    clearTimer: handle => stopTimeout(handle),
-  }
-}
-
 interface StudioEditorOptions {
   mode: 'create' | 'edit'
   base?: StudioDraftBase
@@ -427,7 +391,6 @@ interface StudioEditorState {
 
 interface StudioEditorPorts {
   options: StudioEditorOptions
-  deps: StudioEditorDeps
   mode: 'create' | 'edit'
   base: StudioDraftBase | undefined
   cwd: string
@@ -439,11 +402,9 @@ type StudioEditorCore = ReturnType<typeof studioEditorCore>
 export function createStudioEditorMachine(
   options: StudioEditorOptions,
   onChange: (snapshot: StudioEditorSnapshot) => void,
-  injected?: Partial<StudioEditorDeps>,
 ): StudioEditorMachine {
-  const deps: StudioEditorDeps = { ...liveDeps(), ...injected }
   const { mode, base, cwd } = options
-  const ports: StudioEditorPorts = { options, deps, mode, base, cwd, onChange }
+  const ports: StudioEditorPorts = { options, mode, base, cwd, onChange }
   const state = studioEditorState(ports)
   const core = studioEditorCore(state, ports)
   return {
@@ -452,16 +413,16 @@ export function createStudioEditorMachine(
     ...studioFieldMethods(state, ports, core),
     ...studioGuidedMethods(state, ports, core),
     ...studioSaveMethods(state, ports, core),
-    ...studioLifetimeMethods(state, ports, core),
+    ...studioLifetimeMethods(state, core),
   }
 }
 
-function studioEditorState({ deps, mode, base }: StudioEditorPorts): StudioEditorState {
+function studioEditorState({ mode, base }: StudioEditorPorts): StudioEditorState {
   let baseReadError: string | undefined
   const doc: AgentDocument = (() => {
     if (base) {
       try {
-        return decodeAgentDocument(deps.readFile(base.identity.filePath), base.identity.filePath)
+        return decodeAgentDocument(readFileSync(base.identity.filePath, 'utf-8'), base.identity.filePath)
       } catch (error) {
         logError(error)
         baseReadError = errorMessage(error)
@@ -470,7 +431,7 @@ function studioEditorState({ deps, mode, base }: StudioEditorPorts): StudioEdito
     }
     return freshStudioDocument()
   })()
-  const draftList = unpackDraftList(deps.listDrafts())
+  const draftList = listAgentDraftsWithError()
   const match = draftList.drafts.find(d =>
     base
       ? d.draft.baseIdentity?.filePath === base.identity.filePath
@@ -503,7 +464,7 @@ function studioEditorState({ deps, mode, base }: StudioEditorPorts): StudioEdito
   }
 }
 
-function studioEditorCore(state: StudioEditorState, { deps, base, cwd, onChange }: StudioEditorPorts) {
+function studioEditorCore(state: StudioEditorState, { base, cwd, onChange }: StudioEditorPorts) {
   const emit = (): void => {
     if (!state.disposed) onChange(snapshot())
   }
@@ -523,28 +484,27 @@ function studioEditorCore(state: StudioEditorState, { deps, base, cwd, onChange 
   }
 
   const armAutosave = (): void => {
-    if (state.autosaveTimer !== null) deps.clearTimer(state.autosaveTimer)
-    state.autosaveTimer = deps.setTimer(() => {
+    if (state.autosaveTimer !== null) stopTimeout(state.autosaveTimer)
+    state.autosaveTimer = startTimeout(() => {
       state.autosaveTimer = null
-      void deps
-        .saveDraft({
-          ...(base ? { baseIdentity: base.identity } : { newTarget: { scope: state.scope, cwd } }),
-          raw: state.doc.raw,
-        })
-        .catch(e => {
-          if (state.disposed) return
-          logForDebugging(`studioEditor: draft not saved: ${errorMessage(e)}`, { level: 'error' })
-          state.note = {
-            text: 'draft not saved — save the agent to keep these edits',
-            tone: AMBER,
-          }
-          emit()
-        })
+      void saveAgentDraft({
+        ...(base ? { baseIdentity: base.identity } : { newTarget: { scope: state.scope, cwd } }),
+        raw: state.doc.raw,
+      })
+      .catch(e => {
+        if (state.disposed) return
+        logForDebugging(`studioEditor: draft not saved: ${errorMessage(e)}`, { level: 'error' })
+        state.note = {
+          text: 'draft not saved — save the agent to keep these edits',
+          tone: AMBER,
+        }
+        emit()
+      })
     }, STUDIO_AUTOSAVE_DEBOUNCE_MS)
   }
 
   const discardDraftFile = (): string | null => {
-    const { drafts, error } = unpackDraftList(deps.listDrafts())
+    const { drafts, error } = listAgentDraftsWithError()
     if (error !== undefined) {
       const text = `saved drafts could not be read (${error})`
       state.note = { text, tone: AMBER }
@@ -556,8 +516,9 @@ function studioEditorCore(state: StudioEditorState, { deps, base, cwd, onChange 
         ? d.draft.baseIdentity?.filePath === base.identity.filePath
         : d.draft.baseIdentity === undefined
       if (matches) {
-        const err = discardDraftError(deps.discardDraft(d.path))
-        if (err !== null) {
+        const result = discardAgentDraft(d.path)
+        if (!result.ok) {
+          const err = result.error
           failedText = `the draft at ${d.path} could not be removed (${err}) — it will be offered again`
           state.note = { text: failedText, tone: AMBER }
         }
@@ -823,7 +784,7 @@ function copySpecField<K extends keyof AgentSpecFields>(
 
 function studioSaveMethods(
   state: StudioEditorState,
-  { options, deps, mode, base, cwd }: StudioEditorPorts,
+  { options, mode, base, cwd }: StudioEditorPorts,
   { emit, discardDraftFile, adoptDoc }: StudioEditorCore,
 ): Pick<StudioEditorMachine, 'save' | 'mergeOntoTheirs' | 'clearConflict' | 'acceptRecover' | 'declineRecover'> {
   return {
@@ -843,7 +804,7 @@ function studioSaveMethods(
       state.busy = true
       emit()
       try {
-        const receipt = await deps.saveDocument(
+        const receipt = await saveAgentDocument(
           base
             ? {
                 kind: 'existing',
@@ -925,8 +886,9 @@ function studioSaveMethods(
 
     declineRecover() {
       if (!state.recoverOffer) return
-      const err = discardDraftError(deps.discardDraft(state.recoverOffer.path))
-      if (err !== null) {
+      const result = discardAgentDraft(state.recoverOffer.path)
+      if (!result.ok) {
+        const err = result.error
         state.note = {
           text: `the draft at ${state.recoverOffer.path} could not be removed (${err}) — it will be offered again`,
           tone: AMBER,
@@ -940,7 +902,6 @@ function studioSaveMethods(
 
 function studioLifetimeMethods(
   state: StudioEditorState,
-  { deps }: StudioEditorPorts,
   { emit }: StudioEditorCore,
 ): Pick<StudioEditorMachine, 'abortGeneration' | 'dispose'> {
   return {
@@ -954,7 +915,7 @@ function studioLifetimeMethods(
 
     dispose() {
       state.disposed = true
-      if (state.autosaveTimer !== null) deps.clearTimer(state.autosaveTimer)
+      if (state.autosaveTimer !== null) stopTimeout(state.autosaveTimer)
       state.autosaveTimer = null
       state.generationAbort?.abort()
       state.generationAbort = null
@@ -964,7 +925,7 @@ function studioLifetimeMethods(
 
 async function runStudioGeneration(
   state: StudioEditorState,
-  { options, deps }: StudioEditorPorts,
+  { options }: StudioEditorPorts,
   { emit, adoptDoc }: StudioEditorCore,
   prompt: string,
 ): Promise<void> {
@@ -975,7 +936,7 @@ async function runStudioGeneration(
   const controller = new AbortController()
   state.generationAbort = controller
   try {
-    const generated = await deps.generate(
+    const generated = await (await import('../generateAgent.js')).generateAgent(
       prompt,
       options.getParentModel(),
       options.getExistingAgents().map(a => a.agentType),
