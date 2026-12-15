@@ -45,7 +45,7 @@ export interface ProviderUsability {
   signInExpired?: boolean
 }
 
-export interface ProviderUsabilityReads {
+interface ProviderUsabilityReads {
   anthropicApiKey: () => string | null
   anthropicSubscriber: () => boolean
   anthropicBearerToken?: () => boolean
@@ -341,13 +341,9 @@ function liveProviderUsabilityReads(opts?: ProviderUsabilityReadOptions): Provid
 }
 
 export function resolveProviderUsability(
-  reads?: ProviderUsabilityReads,
   opts?: ProviderUsabilityReadOptions,
 ): Record<ProviderId, ProviderUsability> {
-  return resolveProviderUsabilityFrom(reads ?? liveProviderUsabilityReads(opts))
-}
-
-function resolveProviderUsabilityFrom(reads: ProviderUsabilityReads): Record<ProviderId, ProviderUsability> {
+  const reads = liveProviderUsabilityReads(opts)
   const subscriber = reads.anthropicSubscriber()
   const key = reads.anthropicApiKey()
   const bearer = reads.anthropicBearerToken?.() ?? false
@@ -567,9 +563,8 @@ function resolveProviderUsabilityFrom(reads: ProviderUsabilityReads): Record<Pro
   }
 }
 
-export function nonAnthropicBootNotice(
-  map: Record<ProviderId, ProviderUsability> = resolveProviderUsability(),
-): string | null {
+export function nonAnthropicBootNotice(): string | null {
+  const map = resolveProviderUsability()
   if (map.anthropic.credential !== 'none') return null
   const usable = (Object.values(map) as ProviderUsability[])
     .filter(lane => lane.provider !== 'anthropic' && lane.usable)
@@ -584,7 +579,6 @@ export function nonAnthropicBootNotice(
 
 export function usabilityForRoute(
   route: ProviderId | 'unrecognised',
-  reads?: ProviderUsabilityReads,
 ): ProviderUsability {
   if (route === 'unrecognised') {
     return {
@@ -595,14 +589,14 @@ export function usabilityForRoute(
       blockers: ['no provider family declares the target id — /model picks a listed row'],
     }
   }
-  return resolveProviderUsability(reads)[route]
+  return resolveProviderUsability()[route]
 }
 
 export function delegationDispatchBlocker(
   route: ProviderId,
-  map: Record<ProviderId, ProviderUsability> = resolveProviderUsability(),
   _model?: string,
 ): string | null {
+  const map = resolveProviderUsability()
   const lane = map[route]
   const signInExpired = route === 'anthropic' && lane.signInExpired === true
   if (!signInExpired) return null

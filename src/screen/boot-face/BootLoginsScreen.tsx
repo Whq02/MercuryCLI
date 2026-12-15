@@ -81,7 +81,7 @@ export function BootLoginsScreen({ onClose, onSignedIn, family, fullScene }: Boo
     setFactsTick(n => n + 1);
   };
   useLoad(() => {
-    resolveProviderUsability(undefined, { fetchCatalogues: true });
+    resolveProviderUsability({ fetchCatalogues: true });
   }, []);
 
   const setAppStateMaybe = useSetAppStateMaybe();

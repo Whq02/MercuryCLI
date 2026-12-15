@@ -552,7 +552,6 @@ async function preflightCrewmateRun(params: RunCrewmateParams): Promise<{
     }
     const dispatchBlocker = delegationDispatchBlocker(
       routeVerdict.route,
-      undefined,
       resolvedAgentModel,
     )
     if (dispatchBlocker !== null) {
