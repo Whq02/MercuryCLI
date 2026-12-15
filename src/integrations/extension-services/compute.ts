@@ -37,16 +37,14 @@ function owned(id: string, owner: string): HostRecord {
   return record
 }
 export async function externalCompute(request: ComputeRequest, signal: AbortSignal): Promise<unknown> {
-  const now = Date.now
-  const client = vendorClient
   const quotes = join(hostDirectory(), 'external-quotes')
   if (request.op === 'host.quote') {
-    const offer = await client(request.vendor).watchOffer(request.recipe, Number.MAX_SAFE_INTEGER, signal)
+    const offer = await vendorClient(request.vendor).watchOffer(request.recipe, Number.MAX_SAFE_INTEGER, signal)
     if (!offer) return { quote: null }
     if (!Number.isFinite(offer.price) || offer.price <= 0 || offer.recipe.id !== request.recipe.id) throw new Error('Invalid rental quote')
     const quote = randomUUID()
     mkdirSync(quotes, { recursive: true, mode: 0o700 })
-    save(join(quotes, quote + '.json'), { vendor: request.vendor, offer, expires: now() + 5 * 60_000, state: 'quoted' } satisfies Quote)
+    save(join(quotes, quote + '.json'), { vendor: request.vendor, offer, expires: Date.now() + 5 * 60_000, state: 'quoted' } satisfies Quote)
     return { quote, offer, storage: vendorStorage(request.vendor), keyNotice: vendorKeyNotice(request.vendor) }
   }
   if (request.op === 'host.rent') {
@@ -57,12 +55,12 @@ export async function externalCompute(request: ComputeRequest, signal: AbortSign
       if (quote.owner && quote.owner !== request.owner) throw new Error('Rental quote belongs to another external job')
       if (quote.connection) return quote.connection
       if (quote.state !== 'quoted') throw new Error('Rental placement is uncertain; inspect the account before another rental')
-      if (now() > quote.expires) throw new Error('Rental quote expired; request a new quote')
+      if (Date.now() > quote.expires) throw new Error('Rental quote expired; request a new quote')
       const key = await ensureHostKey(hostRunner, signal)
       signal.throwIfAborted()
       quote.owner = request.owner; quote.state = 'creating'; save(path, quote)
-      const pod = await client(quote.vendor).create(quote.offer, key.publicKey, request.owner)
-      const record: HostRecord = { id: pod.id, name: pod.name, vendor: quote.vendor, recipe: quote.offer.recipe.id, recipeRow: quote.offer.recipe, price: pod.cost, startedAt: pod.startedAt ?? pod.createdAt, status: pod.status, sshKey: key.path, workspace: process.cwd(), externalJob: request.owner, generation: request.owner, jobState: 'running', advancedAt: now() }
+      const pod = await vendorClient(quote.vendor).create(quote.offer, key.publicKey, request.owner)
+      const record: HostRecord = { id: pod.id, name: pod.name, vendor: quote.vendor, recipe: quote.offer.recipe.id, recipeRow: quote.offer.recipe, price: pod.cost, startedAt: pod.startedAt ?? pod.createdAt, status: pod.status, sshKey: key.path, workspace: process.cwd(), externalJob: request.owner, generation: request.owner, jobState: 'running', advancedAt: Date.now() }
       writeHostRecord(record)
       quote.connection = { pod, key: key.path }; quote.state = 'rented'; save(path, quote)
       return quote.connection
@@ -70,13 +68,13 @@ export async function externalCompute(request: ComputeRequest, signal: AbortSign
   }
   const record = owned(request.id, request.owner)
   if (request.op === 'host.get') {
-    const pod = await client(record.vendor as 'runpod' | 'vast').get(record.id, signal)
+    const pod = await vendorClient(record.vendor as 'runpod' | 'vast').get(record.id, signal)
     const ssh = pod.ssh?.direct
     patchHostRecord(record.id, { status: pod.status, ...(ssh ? { target: { host: ssh.host, port: ssh.port, user: ssh.username, key: record.sshKey } } : {}) })
     return { pod, key: record.sshKey }
   }
   const { error, ...patch } = request.patch
-  const updated = patchHostRecord(record.id, { ...patch, ...(error === undefined ? {} : { error: error ?? undefined }), advancedAt: now() })!
+  const updated = patchHostRecord(record.id, { ...patch, ...(error === undefined ? {} : { error: error ?? undefined }), advancedAt: Date.now() })!
   if (request.notice) hostNotice(updated, request.notice.id, request.notice.text)
   return { id: record.id, updated: true }
 }
