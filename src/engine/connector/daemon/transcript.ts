@@ -19,9 +19,6 @@ const IDLE_TRANSCRIPT_FLOOR_MS = 2000
 
 interface TranscriptNeeds {
   transcriptPath: string
-  armWatcherByHand(): boolean
-  armTimerByHand(): boolean
-  tickByHand(pass: () => Promise<void>): Promise<void> | undefined
   record(): { readonly sessionId: string; readonly home: string }
   attached(): boolean
   turnInFlight(): boolean
@@ -132,12 +129,10 @@ export class TranscriptPart {
   }
 
   armTranscriptWatcher(): void {
-    if (this.needs.armWatcherByHand()) return
     this.feed.armWatcher()
   }
 
   armTranscriptTimer(): void {
-    if (this.needs.armTimerByHand()) return
     if (!this.needs.attached()) return
     this.feed.armTimer()
   }
@@ -171,7 +166,7 @@ export class TranscriptPart {
       try {
         do {
           this.tickDirty = false
-          await (this.needs.tickByHand(() => this.tickOnce()) ?? this.tickOnce())
+          await this.tickOnce()
         } while (this.tickDirty && this.needs.attached())
       } finally {
         this.tickInFlight = null

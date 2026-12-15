@@ -165,14 +165,6 @@ function seatVerb(action: 'focus' | 'blur', sessionId: string): void {
     .catch(e => logForDebugging(`[engine-connector] ${action} ${sessionId} threw: ${e}`))
 }
 
-interface ConnectorHands {
-  rpc?(req: Record<string, unknown>, timeoutMs: number): Promise<Record<string, unknown>>
-  tickOnce?(pass: () => Promise<void>): Promise<void>
-  armTranscriptWatcher?(): void
-  armTranscriptTimer?(): void
-  factsRead?(read: () => void): void
-}
-
 async function carrierRpc(req: Record<string, unknown>, timeoutMs: number): Promise<Record<string, unknown>> {
   const { daemonControlRpc } = await import('../../daemon/control/controlSocket.js')
   return (await daemonControlRpc(req as never, { timeoutMs })) as Record<string, unknown>
@@ -495,7 +487,6 @@ abstract class ConnectorHandOffs {
 interface ConnectorHandOffs extends EmptyDetailControlMethods {}
 
 abstract class ConnectorOwnWork extends ConnectorHandOffs {
-  protected abstract readonly hands: ConnectorHands
   protected abstract readonly carrierPart: CarrierPart
   protected abstract readonly factsFeed: ProjectionFeed
   protected abstract readonly asksFeed: ProjectionFeed
@@ -633,7 +624,7 @@ abstract class ConnectorOwnWork extends ConnectorHandOffs {
   }
 
   protected rpc(req: Record<string, unknown>, timeoutMs = RPC_TIMEOUT_MS): Promise<Record<string, unknown>> {
-    return this.hands.rpc === undefined ? carrierRpc(req, timeoutMs) : this.hands.rpc(req, timeoutMs)
+    return carrierRpc(req, timeoutMs)
   }
 
   protected chainRpc(req: Record<string, unknown>): Promise<Record<string, unknown>> {
@@ -822,21 +813,10 @@ export class DaemonSessionConnector extends ConnectorOwnWork implements EngineCo
   protected attached = false
   protected verbChain: Promise<unknown> = Promise.resolve()
 
-  constructor(readonly record: DaemonSessionRecordV1, protected readonly hands: ConnectorHands = {}) {
+  constructor(readonly record: DaemonSessionRecordV1) {
     super()
     this.transcriptPart = new TranscriptPart({
       transcriptPath: join(record.home, `${record.sessionId}.jsonl`),
-      armWatcherByHand: () => {
-        if (this.hands.armTranscriptWatcher === undefined) return false
-        this.hands.armTranscriptWatcher()
-        return true
-      },
-      armTimerByHand: () => {
-        if (this.hands.armTranscriptTimer === undefined) return false
-        this.hands.armTranscriptTimer()
-        return true
-      },
-      tickByHand: pass => (this.hands.tickOnce === undefined ? undefined : this.hands.tickOnce(pass)),
       record: () => this.record,
       attached: () => this.attached,
       turnInFlight: () => this.turnInFlight,
@@ -881,7 +861,6 @@ export class DaemonSessionConnector extends ConnectorOwnWork implements EngineCo
     this.workPart.refreshWork()
     const idleFloor = (): number => (this.turnInFlight ? HEARTBEAT_MS : IDLE_PROJECTION_FLOOR_MS)
     const factsRead = (): void => this.readFacts()
-    this.hands.factsRead?.(factsRead)
     this.factsFeed = new ProjectionFeed(sessionFactsDir(), sessionFactsPath(record.sessionId), factsRead, idleFloor)
     this.asksFeed = new ProjectionFeed(sessionAsksDir(), sessionAsksPath(record.sessionId), () => this.readAsks(), idleFloor)
     this.tailFeed = new ProjectionFeed(sessionTailDir(), sessionTailPath(record.sessionId), () => this.readTail(), idleFloor)
