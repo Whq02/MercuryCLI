@@ -45,7 +45,6 @@ async function gitOutcome(args: string[]): Promise<{ stdout: string; code: numbe
 
 export const getGitStatus: ReturnType<typeof memoizeByCwd<Promise<string | null>>> = memoizeByCwd(
   async (): Promise<string | null> => {
-    if (process.env.NODE_ENV === 'test') return null
     try {
       const isGit = await getIsGit()
       if (!isGit) {

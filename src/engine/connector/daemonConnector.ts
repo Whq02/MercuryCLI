@@ -564,16 +564,6 @@ abstract class ConnectorOwnWork extends ConnectorHandOffs {
     this.progressFeed.rearm()
   }
 
-  feedCadencesForProofs(): { transcript: number; facts: number; asks: number; tail: number; progress: number } {
-    return {
-      transcript: this.transcriptPart.heartbeatMs(),
-      facts: this.factsFeed.heartbeatMs(),
-      asks: this.asksFeed.heartbeatMs(),
-      tail: this.tailFeed.heartbeatMs(),
-      progress: this.progressFeed.heartbeatMs(),
-    }
-  }
-
   isAttached(): boolean {
     return this.attached
   }

@@ -16,8 +16,6 @@ export function contentBlocksOf(content: unknown): (ContentBlock | ContentBlockP
   return storedBlocksOf(content)
 }
 
-let _normalizePassesForProof = 0
-
 type RowsByLatch = { chained?: NormalizedMessage[]; unchained?: NormalizedMessage[] }
 
 const ROWS_OF_PARENT = new WeakMap<Message, RowsByLatch>()
@@ -48,7 +46,6 @@ export function normalizeMessages(messages: UserMessage[]): NormalizedUserMessag
 export function normalizeMessages(messages: (AssistantMessage | UserMessage)[]): (NormalizedAssistantMessage | NormalizedUserMessage)[]
 export function normalizeMessages(messages: Message[]): NormalizedMessage[]
 export function normalizeMessages(messages: Message[]): NormalizedMessage[] {
-  _normalizePassesForProof++
   let latched = false
   return messages.flatMap(message => {
     if (message.type === 'assistant') {

@@ -36,7 +36,6 @@ function transcriptReaderEnabled(): boolean {
   return flagEnabled('MERCURY_TRANSCRIPT_READER')
 }
 
-
 export type TranscriptLoadDegradation = {
   path: string
   malformed: number
@@ -410,7 +409,6 @@ async function coldRead(path: string, policy: TranscriptReadPolicy): Promise<{ s
   return { state, read: { kind: 'cold', accounting, refusal: state.refusal } }
 }
 
-
 const rowOfSource = new WeakMap<TranscriptMessage, SerializedMessage>()
 const rowTokens = new WeakMap<object, string>()
 let rowSeq = 0
@@ -643,14 +641,3 @@ export function computeResumeLeaves(messages: Map<UUID, TranscriptMessage>): Set
   return transcriptRows(messages).resumeLeaves()
 }
 
-export function _resetTranscriptReaderForTesting(): void {
-  states.clear()
-  retained.clear()
-  recent.length = 0
-  inflight.clear()
-  transcriptReaderCensus.coldReads = 0
-  transcriptReaderCensus.growthReads = 0
-  transcriptReaderCensus.resets = 0
-  transcriptReaderCensus.bytesRead = 0
-  transcriptReaderCensus.chainDerivations = 0
-}

@@ -231,14 +231,12 @@ function judgeByClaim(evidence: GoalEvidence): GoalVerdict {
   return { kind: 'not yet', confidence: 1, reason: evidence.claimDefect ?? 'the turn ended without the completion line', road: 'claim' }
 }
 
-let helperForTesting: GoalJudge | null | undefined
-
 export async function judgeGoal(
   goal: GoalStatement,
   evidence: GoalEvidence,
   io: { judge?: GoalJudge | null; signal?: AbortSignal } = {},
 ): Promise<GoalVerdict> {
-  const helper = io.judge !== undefined ? io.judge : helperForTesting !== undefined ? helperForTesting : judgeWithModel
+  const helper = io.judge !== undefined ? io.judge : judgeWithModel
   let answered: GoalVerdict | null = null
   if (helper !== null) {
     try {

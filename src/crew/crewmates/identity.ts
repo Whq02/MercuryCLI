@@ -1,7 +1,5 @@
 
 import { createHash } from 'node:crypto'
-import { mkdtempSync, realpathSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { defineStore } from '../../platform/substrate/fileStore.js'
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
@@ -498,7 +496,6 @@ export function displayLabelsOf(agents: readonly AgentIdentityV1[]): Map<CrewAge
   return out
 }
 
-
 export async function migrateLegacyIdentities(opts?: {
   dir?: string
 }): Promise<IdentityMigrationReceiptV1> {
@@ -535,7 +532,6 @@ export async function readIdentityMigrationReceipt(opts?: {
   const state = await crewIdentityStore(opts?.dir).read()
   return state.migration ?? null
 }
-
 
 let bootPromise: Promise<void> | null = null
 
@@ -615,36 +611,3 @@ export function subscribeCrewIdentity(cb: () => void, opts?: { dir?: string }): 
   return crewIdentityStore(opts?.dir).subscribe(() => cb(), { immediate: false })
 }
 
-export async function __identityLawsForProof(): Promise<{
-  renamePreservesId: boolean
-  sameNameDistinct: boolean
-  reconnectNoDuplicate: boolean
-  displayNeverRoutes: boolean
-}> {
-  const dir = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), 'crew-lawprobe-')))
-  const a = await ensureAgentIdentity({
-    displayName: 'Atlas',
-    binding: { bindingKind: 'adapter', bindingId: 'probe-seat-1', adapterKind: 'opencode' },
-    dir,
-  })
-  const renamed = await renameAgent(a.agentId, 'Atlas Prime', { dir })
-  const b = await ensureAgentIdentity({
-    displayName: 'Atlas',
-    binding: { bindingKind: 'adapter', bindingId: 'probe-seat-2', adapterKind: 'codex' },
-    dir,
-  })
-  const reconnect = await ensureAgentIdentity({
-    displayName: 'Atlas Prime',
-    binding: { bindingKind: 'adapter', bindingId: 'probe-seat-1', adapterKind: 'opencode' },
-    dir,
-  })
-  const byBinding = await resolveAgent('adapter:probe-seat-1', { dir })
-  const byBareName = await resolveAgent('Atlas', { dir })
-  const byNameShapedBinding = await resolveAgent('native:Atlas', { dir })
-  return {
-    renamePreservesId: renamed !== null && renamed.agentId === a.agentId,
-    sameNameDistinct: b.agentId !== a.agentId,
-    reconnectNoDuplicate: reconnect.agentId === a.agentId,
-    displayNeverRoutes: byBinding === a.agentId && byBareName === null && byNameShapedBinding === null,
-  }
-}

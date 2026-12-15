@@ -222,7 +222,3 @@ export async function getProjectSnapshotAsync(
   return build
 }
 
-export function _resetProjectIntelForTesting(): void {
-  cache.clearAllForShutdown()
-  buildInFlight.clear()
-}

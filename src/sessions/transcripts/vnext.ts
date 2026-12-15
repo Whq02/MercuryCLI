@@ -11,16 +11,10 @@ import { jsonStringify } from '../../platform/logs/slowOperations.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { setStoreHealth, transcriptStoreHealth } from './writer/storeHealth.js'
 
-
 type FileState = { nextValue: number; headerPending: boolean; unterminatedTail: boolean; standingAsks?: Set<string> }
 
 const fileStates = new Map<string, FileState>()
 const reportedReadFailures = new Set<string>()
-
-export function resetTranscriptFormatCacheForTesting(): void {
-  fileStates.clear()
-  reportedReadFailures.clear()
-}
 
 function recoverTailOrdinalFloor(fd: number, size: number): number {
   for (const bytes of transcriptLinesInReverse('', 0, size, fd)) {

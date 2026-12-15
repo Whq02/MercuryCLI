@@ -19,7 +19,6 @@ export {
   recordSidechainTranscript,
   recordTranscript,
   registerCrewmateTranscriptDestination,
-  resetProjectForTesting,
   resetSessionFilePointer,
 } from './writer.js'
 

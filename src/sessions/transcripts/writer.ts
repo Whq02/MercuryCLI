@@ -44,7 +44,6 @@ import { notifyStorageFile, subscribeStorageFile } from './fileWatch.js'
 import {
   encodeTranscriptLine,
   resumeStandingAsks,
-  resetTranscriptFormatCacheForTesting,
 } from './vnext.js'
 import { ChainPart } from './writer/chainLinks.js'
 import { FilesPart } from './writer/files.js'
@@ -151,12 +150,6 @@ export function getProject(): Project {
 
 export function peekProject(): Project | null {
   return project
-}
-
-export function resetProjectForTesting(): void {
-  resetTranscriptFormatCacheForTesting()
-  reportedCrewmateReadFailures.clear()
-  project = null
 }
 
 let transcriptMessagesVisited = 0
@@ -446,11 +439,6 @@ class Project {
         },
       })
     }
-  }
-
-  _resetFlushState(): void {
-    this.settlePart.resetSettled()
-    this.queuePart._resetFlushState()
   }
 
   resetSessionFile(): void {

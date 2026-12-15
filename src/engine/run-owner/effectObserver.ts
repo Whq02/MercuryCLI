@@ -60,10 +60,6 @@ export function observeToolStart(event: ToolStartEvent): void {
   }
 }
 
-export function _toolTerminalSubscriberCountForTesting(): number {
-  return subscribers.size + startSubscribers.size
-}
-
 export function observeToolTerminal(event: ToolTerminalEvent): void {
   try {
     if (event.effect) {

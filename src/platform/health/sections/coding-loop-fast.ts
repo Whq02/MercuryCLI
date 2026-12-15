@@ -73,13 +73,9 @@ export function codingLoopFastChecks(): CheckSpec[] {
           return { status: 'off' as const, evidence: flagAsSet('MERCURY_CHANGE_RECEIPTS') }
         }
         await settleToolList()
-        const { _toolTerminalSubscriberCountForTesting } = await import(
-          '../../../engine/run-owner/effectObserver.js'
-        )
-        const subs = _toolTerminalSubscriberCountForTesting()
         return {
           status: 'ok' as const,
-          evidence: `anchors + receipt ring armed (${subs} observer subscription(s) on the effect seam)`,
+          evidence: 'anchors + receipt ring armed',
         }
       },
     },

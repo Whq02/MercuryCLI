@@ -20,18 +20,6 @@ export class QueuePart {
   private readonly MAX_CHUNK_BYTES: number = 104_857_600
   private fileWriteChain: Promise<unknown> = Promise.resolve()
 
-  _resetFlushState(): void {
-    this.pendingWriteCount = 0
-    this.flushResolvers = []
-    this.writeQueues.clear()
-    if (this.flushTimer !== null) {
-      stopTimeout(this.flushTimer)
-      this.flushTimer = null
-    }
-    this.activeDrain = null
-    this.fileWriteChain = Promise.resolve()
-  }
-
   private settleFlushWaiters(): void {
     const waiters = this.flushResolvers.splice(0)
     for (const resolve of waiters) resolve()

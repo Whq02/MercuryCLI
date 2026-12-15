@@ -78,7 +78,6 @@ const crewmateLifetimes = new Map<string, LaneLifetime>()
 let closing = false
 let hooksInstalled = false
 let sessionRevision = 0
-let writeWaitForTests: number | null = null
 
 export function leaseHolderEndedHere(root: string, holder: LeaseHolder): boolean {
   return ended.has(holderKey(root, holder)) || crewmateLifetimes.get(crewmateKey(holder))?.ended === true
@@ -165,7 +164,7 @@ function began(db: LeaseDatabase): boolean {
 }
 
 async function written<T>(db: LeaseDatabase, file: string, change: () => T, sealed?: Sealed<T>): Promise<T> {
-  const waitMs = writeWaitForTests ?? STORE_WRITE_WAIT_MS
+  const waitMs = STORE_WRITE_WAIT_MS
   const until = Date.now() + waitMs
   db.exec(`PRAGMA busy_timeout = ${STORE_WRITE_STEP_MS}`)
   try {

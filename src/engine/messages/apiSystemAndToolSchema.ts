@@ -132,7 +132,6 @@ export function prependUserContext(
   messages: Message[],
   context: Record<string, string>,
 ): Message[] {
-  if (process.env.NODE_ENV === 'test') return messages
   const body = userContextReminderBody(context)
   if (body === null) return messages
   return [createUserMessage({ content: body, isMeta: true }), ...messages]
