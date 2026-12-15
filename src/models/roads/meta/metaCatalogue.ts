@@ -25,7 +25,7 @@ export class MetaCatalogueHttpError extends Error {
   }
 }
 
-export async function fetchMetaLiveModels(opts: { baseUrl: string; key: string; fetchImpl?: typeof fetch }): Promise<{ models: MetaLiveModel[]; fetchedAtMs: number }> {
+export async function fetchMetaLiveModels(opts: { baseUrl: string; key: string }): Promise<{ models: MetaLiveModel[]; fetchedAtMs: number }> {
   const parsed = await fetchRoadModelsBody('meta', MetaCatalogueHttpError, opts) as Record<string, unknown>
   if (!Array.isArray(parsed?.data)) throw new Error('Meta models endpoint returned no data array')
   const seen = new Set<string>()
@@ -49,12 +49,12 @@ const road = compatRoadCatalogue({
 export const getCachedMetaCatalogue = road.getCached
 export const refreshMetaCatalogue = road.refresh
 export const cachedLiveIds = road.liveIds
-export function kickMetaCatalogue(opts?: { env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch }): boolean {
-  const env = opts?.env ?? hostEnv()
+export function kickMetaCatalogue(): boolean {
+  const env = hostEnv()
   if (!catalogueTrafficVerdict('meta', env).allowed) return false
   const snapshot = getCachedMetaCatalogue(env)
   if (snapshot && !snapshot.lastError) return false
-  void refreshMetaCatalogue(opts).catch(passedOverAs(null))
+  void refreshMetaCatalogue().catch(passedOverAs(null))
   return true
 }
 
@@ -67,8 +67,8 @@ export interface MetaCatalogueRow {
 }
 export type MetaCatalogueSource = { kind: 'live'; count: number; fetchedAtMs: number } | { kind: 'unread' }
 
-export function metaCatalogueRows(env: NodeJS.ProcessEnv = hostEnv()): { rows: MetaCatalogueRow[]; source: MetaCatalogueSource } {
-  const snapshot = getCachedMetaCatalogue(env)
+export function metaCatalogueRows(): { rows: MetaCatalogueRow[]; source: MetaCatalogueSource } {
+  const snapshot = getCachedMetaCatalogue()
   if (!snapshot?.fetchedAtMs) return { rows: [], source: { kind: 'unread' } }
   const rows = snapshot.models.map(model => {
     const pin = metaDisplayPin(model.id)
@@ -79,6 +79,6 @@ export function metaCatalogueRows(env: NodeJS.ProcessEnv = hostEnv()): { rows: M
   return { rows, source: { kind: 'live', count: rows.length, fetchedAtMs: snapshot.fetchedAtMs } }
 }
 
-export function newestMetaModel(env: NodeJS.ProcessEnv = hostEnv()): string | undefined {
-  return metaCatalogueRows(env).rows.find(row => !isMetaContributorModel(row.id))?.id
+export function newestMetaModel(): string | undefined {
+  return metaCatalogueRows().rows.find(row => !isMetaContributorModel(row.id))?.id
 }

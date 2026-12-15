@@ -52,25 +52,25 @@ export function metaApiBase(env: NodeJS.ProcessEnv = hostEnv()): string {
   return (flagEnv('MERCURY_META_API_BASE', env)?.trim() || 'https://api.meta.ai/v1').replace(/\/+$/, '')
 }
 
-export function metaChatCompletionsUrl(env: NodeJS.ProcessEnv = hostEnv()): string {
-  return `${metaApiBase(env)}/chat/completions`
+export function metaChatCompletionsUrl(): string {
+  return `${metaApiBase()}/chat/completions`
 }
 
-export function metaAuthBase(env: NodeJS.ProcessEnv = hostEnv()): string {
-  const override = flagEnv('MERCURY_META_API_BASE', env)?.trim()
+export function metaAuthBase(): string {
+  const override = flagEnv('MERCURY_META_API_BASE')?.trim()
   return (override ? override.replace(/\/+$/, '').replace(/\/v1$/, '') : 'https://auth.meta.com').replace(/\/+$/, '')
 }
 
-function metaDeviceAuthUrl(env: NodeJS.ProcessEnv = hostEnv()): string {
-  return `${metaAuthBase(env)}/oidc/device/authorization/`
+function metaDeviceAuthUrl(): string {
+  return `${metaAuthBase()}/oidc/device/authorization/`
 }
 
-function metaDeviceTokenUrl(env: NodeJS.ProcessEnv = hostEnv()): string {
-  return `${metaAuthBase(env)}/oidc/device/token/`
+function metaDeviceTokenUrl(): string {
+  return `${metaAuthBase()}/oidc/device/token/`
 }
 
-export function metaMuseCodeKeyUrl(env: NodeJS.ProcessEnv = hostEnv()): string {
-  const override = flagEnv('MERCURY_META_API_BASE', env)?.trim()
+export function metaMuseCodeKeyUrl(): string {
+  const override = flagEnv('MERCURY_META_API_BASE')?.trim()
   const host = (override ? override.replace(/\/+$/, '').replace(/\/v1$/, '') : 'https://api.meta.ai').replace(/\/+$/, '')
   return `${host}/muse-code/key`
 }
@@ -210,9 +210,7 @@ export function metaEnvKey(env: NodeJS.ProcessEnv = hostEnv()): { key: string; n
   return undefined
 }
 
-export function resolveMetaRawApiKey(
-  env: NodeJS.ProcessEnv = hostEnv(),
-): { key: string; source: 'env' | 'stored'; envName?: 'MODEL_API_KEY' | 'META_API_KEY' } | undefined {
+export function resolveMetaRawApiKey(env: NodeJS.ProcessEnv = hostEnv()): { key: string; source: 'env' | 'stored'; envName?: 'MODEL_API_KEY' | 'META_API_KEY' } | undefined {
   const key = metaEnvKey(env)
   if (key) return { key: key.key, source: 'env', envName: key.name }
   const fromCommand = resolveProviderKeyCommand('meta')
@@ -256,9 +254,7 @@ export function resolveMetaAccount(env: NodeJS.ProcessEnv = hostEnv()): MetaAcco
   return museRef ?? keyRef
 }
 
-export function resolveMetaApiKey(
-  env: NodeJS.ProcessEnv = hostEnv(),
-): { key: string; source: 'env' | 'stored' | 'muse-code' } | undefined {
+export function resolveMetaApiKey(env: NodeJS.ProcessEnv = hostEnv()): { key: string; source: 'env' | 'stored' | 'muse-code' } | undefined {
   const account = resolveMetaAccount(env)
   if (!account) return undefined
   if (account.kind === 'muse-code') {
@@ -285,19 +281,12 @@ export type MetaDevicePollResult =
   | { state: 'denied'; code: string; description?: string }
   | { state: 'unreachable'; message: string }
 
-export interface MetaOauthIo {
-  fetchImpl?: typeof fetch
-  env?: NodeJS.ProcessEnv
-  now?: () => number
-}
-
 async function postMetaOidcForm(
   url: string,
   form: Record<string, string>,
-  io?: MetaOauthIo,
 ): Promise<{ status: number; body: Record<string, unknown> }> {
-  const fetchImpl = io?.fetchImpl ?? getApiFetch()
-  const proxyOptions = io?.fetchImpl ? {} : getProxyFetchOptions()
+  const fetchImpl = getApiFetch()
+  const proxyOptions = getProxyFetchOptions()
   const response = await fetchWithProviderDeadline(fetchImpl, 'meta', META_EXCHANGE_TIMEOUT_MS, url, {
     method: 'POST',
     headers: {
@@ -319,12 +308,10 @@ async function postMetaOidcForm(
   return { status: response.status, body }
 }
 
-export async function startMetaDeviceAuth(io?: MetaOauthIo): Promise<MetaDeviceAuthStart> {
-  const env = io?.env ?? hostEnv()
+export async function startMetaDeviceAuth(): Promise<MetaDeviceAuthStart> {
   const { status, body } = await postMetaOidcForm(
-    metaDeviceAuthUrl(env),
+    metaDeviceAuthUrl(),
     { client_id: MUSE_CODE_OAUTH_CLIENT_ID },
-    io,
   )
   const deviceCode = typeof body.device_code === 'string' ? body.device_code.trim() : ''
   const userCode = typeof body.user_code === 'string' ? body.user_code.trim() : ''
@@ -333,7 +320,7 @@ export async function startMetaDeviceAuth(io?: MetaOauthIo): Promise<MetaDeviceA
     const detail = typeof body.error === 'string' ? ` — ${body.error}` : ''
     throw new Error(`Meta device authorization refused (HTTP ${status}${detail})`)
   }
-  const now = io?.now?.() ?? Date.now()
+  const now = Date.now()
   const expiresIn = typeof body.expires_in === 'number' && body.expires_in > 0 ? body.expires_in : 300
   const intervalSec = typeof body.interval === 'number' && body.interval > 0 ? body.interval : META_DEFAULT_INTERVAL_SEC
   const complete = typeof body.verification_uri_complete === 'string' ? body.verification_uri_complete.trim() : ''
@@ -347,21 +334,16 @@ export async function startMetaDeviceAuth(io?: MetaOauthIo): Promise<MetaDeviceA
   }
 }
 
-export async function pollMetaDeviceToken(
-  start: Pick<MetaDeviceAuthStart, 'deviceCode'>,
-  io?: MetaOauthIo,
-): Promise<MetaDevicePollResult> {
-  const env = io?.env ?? hostEnv()
+export async function pollMetaDeviceToken(start: Pick<MetaDeviceAuthStart, 'deviceCode'>): Promise<MetaDevicePollResult> {
   let posted: { status: number; body: Record<string, unknown> }
   try {
     posted = await postMetaOidcForm(
-      metaDeviceTokenUrl(env),
+      metaDeviceTokenUrl(),
       {
         client_id: MUSE_CODE_OAUTH_CLIENT_ID,
         device_code: start.deviceCode,
         grant_type: META_DEVICE_GRANT,
       },
-      io,
     )
   } catch (error) {
     return { state: 'unreachable', message: error instanceof Error ? error.message : String(error) }
@@ -403,15 +385,14 @@ function scrubToken(text: string, token: string): string {
 
 export async function requestMuseCodeKey(
   accessToken: string,
-  io?: MetaOauthIo & { onboard?: boolean },
+  io?: { now?: () => number; onboard?: boolean },
 ): Promise<MuseCodeKeyExchangeResult> {
-  const env = io?.env ?? hostEnv()
-  const fetchImpl = io?.fetchImpl ?? getApiFetch()
-  const proxyOptions = io?.fetchImpl ? {} : getProxyFetchOptions()
+  const fetchImpl = getApiFetch()
+  const proxyOptions = getProxyFetchOptions()
   const now = io?.now?.() ?? Date.now()
   let response: Response
   try {
-    response = await fetchWithProviderDeadline(fetchImpl, 'meta', META_EXCHANGE_TIMEOUT_MS, metaMuseCodeKeyUrl(env), {
+    response = await fetchWithProviderDeadline(fetchImpl, 'meta', META_EXCHANGE_TIMEOUT_MS, metaMuseCodeKeyUrl(), {
       method: 'POST',
       redirect: 'error',
       headers: {

@@ -17,7 +17,6 @@ import {
   writePreferredMetaSource,
   type MetaDeviceAuthStart,
   type MetaMuseCodeGrant,
-  type MetaOauthIo,
   type MetaSourceKind,
   type MetaSubsUsageRecord,
 } from './metaAccounts.js'
@@ -53,28 +52,22 @@ export function metaConnectRowAction(facts: MetaConnectFacts, value: MetaConnect
   return facts.keySource !== undefined && facts.active !== 'api-key' ? 'activate' : 'enter'
 }
 
-export function metaMuseCodeTierWordsWithAge(
-  facts: Pick<MetaConnectFacts, 'museCodeTier' | 'museCodeReadAtMs'>,
-  now: number = Date.now(),
-): string {
+export function metaMuseCodeTierWordsWithAge(facts: Pick<MetaConnectFacts, 'museCodeTier' | 'museCodeReadAtMs'>): string {
   const tier = facts.museCodeTier ?? 'Muse Code'
   return facts.museCodeReadAtMs !== undefined && facts.museCodeReadAtMs > 0
-    ? `${tier}, read ${formatAge(now - facts.museCodeReadAtMs)}`
+    ? `${tier}, read ${formatAge(Date.now() - facts.museCodeReadAtMs)}`
     : tier
 }
 
-function metaMuseCodeRowLabel(facts: MetaConnectFacts, now: number = Date.now()): string {
+function metaMuseCodeRowLabel(facts: MetaConnectFacts): string {
   if (!facts.museCodeConnected) return META_MUSE_CODE_ROW
-  const tier = metaMuseCodeTierWordsWithAge(facts, now)
+  const tier = metaMuseCodeTierWordsWithAge(facts)
   return metaConnectRowAction(facts, 'device') === 'activate'
     ? `Sign in with Meta — connected (${tier}), not active · ↵ makes it active`
     : `Sign in with Meta — connected (${tier}) · ↵ signs in again`
 }
 
-export function metaConnectRows(
-  facts: MetaConnectFacts,
-  now: number = Date.now(),
-): Array<{ label: string; value: MetaConnectRowValue }> {
+export function metaConnectRows(facts: MetaConnectFacts): Array<{ label: string; value: MetaConnectRowValue }> {
   const envName = facts.keyEnvName ?? 'MODEL_API_KEY'
   const keyRow =
     facts.keySource === undefined
@@ -87,7 +80,7 @@ export function metaConnectRows(
           ? 'API key — connected (stored locally) · ↵ pastes a replacement'
           : `API key — connected (${envName} in the environment) · ↵ pastes a stored one`
   return [
-    { label: metaMuseCodeRowLabel(facts, now), value: 'device' },
+    { label: metaMuseCodeRowLabel(facts), value: 'device' },
     { label: keyRow, value: 'key' },
   ]
 }
@@ -136,10 +129,7 @@ function otherSourceTail(active: MetaSourceKind, env: NodeJS.ProcessEnv = hostEn
   return ''
 }
 
-export function activateMetaSource(
-  kind: MetaSourceKind,
-  env: NodeJS.ProcessEnv = hostEnv(),
-): { ok: boolean; receipt: string } {
+export function activateMetaSource(kind: MetaSourceKind): { ok: boolean; receipt: string } {
   try {
     writePreferredMetaSource(kind)
   } catch (error) {
@@ -149,7 +139,7 @@ export function activateMetaSource(
   const named = kind === 'api-key' ? 'the API key' : 'the Muse Code sign-in'
   return {
     ok: true,
-    receipt: `Meta: ${named} is now the active source — ${metaSourceRides(kind)}.${otherSourceTail(kind, env)}`,
+    receipt: `Meta: ${named} is now the active source — ${metaSourceRides(kind)}.${otherSourceTail(kind)}`,
   }
 }
 
@@ -167,7 +157,6 @@ export type MetaDeviceLoginEvent =
   | { phase: 'finishing' }
 
 export interface MetaDeviceLoginArgs {
-  io?: MetaOauthIo
   cancelled?: () => boolean
   onEvent?: (event: MetaDeviceLoginEvent) => void
 }
@@ -200,14 +189,13 @@ function metaMuseCodeUsageReceiptLine(usage?: MetaSubsUsageRecord): string | und
 }
 
 export async function runMetaDeviceLogin(args: MetaDeviceLoginArgs = {}): Promise<MetaDeviceLoginOutcome> {
-  const { io, onEvent } = args
+  const { onEvent } = args
   const cancelled = args.cancelled ?? (() => false)
-  const env = io?.env ?? hostEnv()
-  const now = (): number => io?.now?.() ?? Date.now()
+  const env = hostEnv()
   onEvent?.({ phase: 'starting' })
   let start: MetaDeviceAuthStart
   try {
-    start = await startMetaDeviceAuth(io)
+    start = await startMetaDeviceAuth()
   } catch (error) {
     return {
       ok: false,
@@ -221,7 +209,7 @@ export async function runMetaDeviceLogin(args: MetaDeviceLoginArgs = {}): Promis
   onEvent?.({ phase: 'waiting', start, polls })
   while (true) {
     if (cancelled()) return { ok: false, code: 'cancelled', receipt: 'Meta sign-in cancelled — nothing stored.' }
-    if (now() >= start.expiresAtMs) {
+    if (Date.now() >= start.expiresAtMs) {
       return {
         ok: false,
         code: 'expired',
@@ -231,7 +219,7 @@ export async function runMetaDeviceLogin(args: MetaDeviceLoginArgs = {}): Promis
     await sleep(intervalSec * 1000)
     if (cancelled()) return { ok: false, code: 'cancelled', receipt: 'Meta sign-in cancelled — nothing stored.' }
     polls += 1
-    const result = await pollMetaDeviceToken(start, io)
+    const result = await pollMetaDeviceToken(start)
     if (result.state === 'unreachable') {
       note = `the Meta authorization host did not answer (${result.message}) — still trying until the code expires`
       onEvent?.({ phase: 'waiting', start, polls, note })
@@ -266,7 +254,7 @@ export async function runMetaDeviceLogin(args: MetaDeviceLoginArgs = {}): Promis
     }
     onEvent?.({ phase: 'finishing' })
     const approvedAfterCancel = cancelled()
-    const mint = await requestMuseCodeKey(result.accessToken, { ...io, onboard: true })
+    const mint = await requestMuseCodeKey(result.accessToken, { onboard: true })
     if (mint.state === 'unreachable') {
       return {
         ok: false,
@@ -357,14 +345,14 @@ export interface MetaKeyLoginOutcome {
   receipt: string
 }
 
-export async function storeMetaApiKeyLogin(key: string, io?: { fetchImpl?: typeof fetch; env?: NodeJS.ProcessEnv }): Promise<MetaKeyLoginOutcome> {
+export async function storeMetaApiKeyLogin(key: string): Promise<MetaKeyLoginOutcome> {
   key = key.trim()
   if (!key) return { ok: false, stored: false, receipt: 'Paste a non-empty Meta Model API key.' }
-  const env = io?.env ?? hostEnv()
+  const env = hostEnv()
   const safe = (message: string): string => message.split(key).join('[redacted]')
   let note: string
   try {
-    const result = await fetchMetaLiveModels({ baseUrl: metaApiBase(env), key, ...(io?.fetchImpl ? { fetchImpl: io.fetchImpl } : {}) })
+    const result = await fetchMetaLiveModels({ baseUrl: metaApiBase(env), key })
     note = `${result.models.length} Muse Spark ${result.models.length === 1 ? 'model' : 'models'} listed`
   } catch (error) {
     if (error instanceof MetaCatalogueHttpError && (error.status === 401 || error.status === 403)) {

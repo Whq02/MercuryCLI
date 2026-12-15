@@ -113,21 +113,18 @@ export function metaMuseCodeFailureWords(failure: MetaMuseCodeUsageFailure): str
   return 'Meta key endpoint could not be reached for usage read — retry /usage'
 }
 
-export function refreshMetaMuseCodeUsage(io?: {
-  fetchImpl?: typeof fetch
-  env?: NodeJS.ProcessEnv
-  now?: () => number
+export function refreshMetaMuseCodeUsage(opts?: {
   force?: boolean
   reason?: 'open' | 'operator' | 'sign-in'
 }): Promise<{ usage: MetaMuseCodeUsageView | null; failure: MetaMuseCodeUsageFailure | null }> {
-  const env = io?.env ?? hostEnv()
-  const now = io?.now?.() ?? Date.now()
+  const env = hostEnv()
+  const now = Date.now()
   if (resolveMetaAccount(env)?.kind !== 'muse-code') {
     return Promise.resolve(metaObservedMuseCodeUsage())
   }
   const grant = readMetaMuseCodeGrant()
   if (!grant) return Promise.resolve({ usage: null, failure: null })
-  const force = io?.force === true || io?.reason === 'operator' || io?.reason === 'sign-in'
+  const force = opts?.force === true || opts?.reason === 'operator' || opts?.reason === 'sign-in'
   const lastReadAt = Math.max(grant.observedAtMs, lastAttemptAtMs)
   if (!force && lastReadAt > 0 && now - lastReadAt < USAGE_POLL_TTL_MS) {
     return Promise.resolve(metaObservedMuseCodeUsage())
@@ -138,8 +135,6 @@ export function refreshMetaMuseCodeUsage(io?: {
       lastAttemptAtMs = now
       const identity = currentGrantIdentity()
       const res = await requestMuseCodeKey(grant.accessToken, {
-        ...(io?.fetchImpl ? { fetchImpl: io.fetchImpl } : {}),
-        env,
         now: () => now,
         onboard: false,
       })
