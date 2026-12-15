@@ -612,10 +612,6 @@ export function getGeminiAvailability(): GeminiAvailability {
 export const GEMINI_MODEL_GROUP = 'Mercury — Gemini models'
 export const GEMINI_CONNECT_OPTION_VALUE = '__mercury_gemini_connect__'
 
-export function geminiDispatchReady(): boolean {
-  return declaredRouteOf('gemini-2.5-pro') === 'gemini'
-}
-
 export function geminiRowLabels(models: ReadonlyArray<Pick<GeminiLiveModel, 'id' | 'displayName'>>): (model: Pick<GeminiLiveModel, 'id' | 'displayName'>) => string {
   const idsByName = new Map<string, Set<string>>()
   for (const model of models) {
@@ -656,8 +652,6 @@ export function getGeminiModelOptions(): ModelOption[] {
       },
     ]
   }
-  const wireReady = geminiDispatchReady()
-  const pendingReason = 'dispatch wire pending — the provider-wire fold routes Gemini turns'
   const snapshot = getCachedGeminiCatalogue(availability.sourceKind)
   const generateModels = geminiGenerateModels(snapshot)
   const disabledModels = geminiDisabledRosterModels(snapshot)
@@ -680,7 +674,7 @@ export function getGeminiModelOptions(): ModelOption[] {
       description: '',
       descriptionForModel: availability.sourceKind === 'ai-plan' ? `${model.displayName ?? model.id} (${model.id}) — one of the four models the connected ${availability.source} serves through Google's per-user quota; each model has a daily limit of its own.` : availability.sourceKind === 'plan' ? `${model.displayName ?? model.id} (${model.id}) — on the roster Google serves the connected ${availability.source}${model.id.startsWith(GEMINI_PLAN_ROSTER_PREFIX) ? `; Google's own id for it is ${model.id.slice(GEMINI_PLAN_ROSTER_PREFIX.length)}, served through the Google sign-in's Code Assist endpoint, never the vendor's own lane` : ''}.` : `${model.displayName ?? model.id} (${model.id}) — live-listed generateContent model on the connected ${availability.source}.`,
       group: GEMINI_MODEL_GROUP,
-      ...(wireReady && routed ? {} : { unavailable: routed ? pendingReason : unroutableReason }),
+      ...(routed ? {} : { unavailable: unroutableReason }),
       ...(model.inputTokenLimit !== undefined ? { statedContextWindow: model.inputTokenLimit } : {}),
     }
   }), ...disabledRows]
