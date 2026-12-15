@@ -40,14 +40,14 @@ export function parseLocalWindowSetting(raw: unknown): LocalWindowSetting | unde
   return undefined
 }
 
-export function localWindowSettingOf(record: LocalEndpointRecord, config: { localModelWindows?: Record<string, unknown> } = getGlobalConfig()): LocalWindowSetting | undefined {
-  return parseLocalWindowSetting(storedLocalSetting(config.localModelWindows, record))
+export function localWindowSettingOf(record: LocalEndpointRecord): LocalWindowSetting | undefined {
+  return parseLocalWindowSetting(storedLocalSetting(getGlobalConfig().localModelWindows, record))
 }
 
 const LOCAL_BATCH_DEFAULT = 2048
 
-export function localBatchSettingOf(record: LocalEndpointRecord, config: { localModelBatch?: Record<string, unknown> } = getGlobalConfig()): number | undefined {
-  const raw = storedLocalSetting(config.localModelBatch, record)
+export function localBatchSettingOf(record: LocalEndpointRecord): number | undefined {
+  const raw = storedLocalSetting(getGlobalConfig().localModelBatch, record)
   return typeof raw === 'number' && Number.isFinite(raw) && raw >= 32 ? Math.floor(raw) : undefined
 }
 
@@ -150,8 +150,8 @@ function unreadMachineDecision(record: LocalWindowUnreadRecord, estTokens: numbe
   return doubledDecision(record, estTokens, `${why}; no trained max stated${served !== undefined ? ` and the served ${fmt(served)} is under the request` : ' and no served window'}; ${UNREAD_MACHINE}`)
 }
 
-export function localWindowModelfileAutoWords(record: LocalWindowUnreadRecord, truth: LocalServerTruth | null = localWindowTruth()): string | undefined {
-  const auto = chooseLocalWindow(record, 0, undefined, truth)
+export function localWindowModelfileAutoWords(record: LocalWindowUnreadRecord): string | undefined {
+  const auto = chooseLocalWindow(record, 0, undefined)
   return auto.reason === 'set' ? `${MODELFILE_RULE}, never raised; trained max or a number of yours replaces it` : undefined
 }
 
@@ -300,7 +300,8 @@ function statedLocalWindow(record: Pick<LocalModelRecord, 'contextWindow'>): Loc
   return { tokens: stated.tokens, source: stated.source, reason: stated.source === 'served' ? 'srv' : undefined, sourceWords: localContextSourceWords(stated.source) }
 }
 
-export function localPlannedWindow(record: LocalWindowDecisionRecord, setting: LocalWindowSetting | undefined = localWindowSettingOf(record), truth: LocalServerTruth | null = localWindowTruth()): LocalPlannedWindow | undefined {
+export function localPlannedWindow(record: LocalWindowDecisionRecord): LocalPlannedWindow | undefined {
+  const setting = localWindowSettingOf(record)
   const application = localWindowApplication(record)
   if (application !== 'request' && application !== 'load') return statedLocalWindow(record)
   const hold = heldLocalWindow(record)
@@ -311,7 +312,7 @@ export function localPlannedWindow(record: LocalWindowDecisionRecord, setting: L
     return { tokens: hold.window, source: 'held', reason: hold.reason, sourceWords: localWindowSourceWords(hold) }
   }
   if (setting === 'server') return statedLocalWindow(record)
-  const choice = chooseLocalWindow(record, 0, setting, truth)
+  const choice = chooseLocalWindow(record, 0, setting)
   if (choice.window === undefined) return statedLocalWindow(record)
   if (setting === undefined && (choice.reason === 'req' || choice.reason === 'srv')) return undefined
   return { tokens: choice.window, source: setting === undefined ? 'auto' : 'setting', reason: choice.reason, sourceWords: localWindowSourceWords({ reason: choice.reason, setting }) }
@@ -373,7 +374,8 @@ export function localWindowRoomWords(record: LocalWindowFitRecord, setting: Loca
 
 export type LocalWindowWordsRecord = Pick<LocalModelRecord, 'id' | 'server' | 'baseUrl' | 'modelMaxContext' | 'modelfileContext' | 'contextWindow' | 'servedBytes' | 'weightsBytes' | 'geometry' | 'loaded' | 'instanceId'>
 
-export function localWindowValueWords(record: LocalWindowWordsRecord, setting: LocalWindowSetting | undefined = localWindowSettingOf(record), truth: LocalServerTruth | null = localWindowTruth()): string {
+export function localWindowValueWords(record: LocalWindowWordsRecord, setting: LocalWindowSetting | undefined = localWindowSettingOf(record)): string {
+  const truth = localWindowTruth()
   const application = localWindowApplication(record)
   const served = record.contextWindow?.source === 'served' ? ` · served ${fmt(record.contextWindow.tokens)}${lmStudioInstanceIsAnothers(record) ? ' by an instance Mercury did not load, used as it is' : ''}` : ''
   if (application === 'server-start') {
@@ -422,10 +424,10 @@ function localWindowRungOf(setting: LocalWindowSetting | undefined): LocalWindow
   return setting
 }
 
-export function localWindowChoiceLine(record: LocalWindowWordsRecord, opts: { wide: boolean; typing?: string; setting?: LocalWindowSetting | undefined; truth?: LocalServerTruth | null }): string {
+export function localWindowChoiceLine(record: LocalWindowWordsRecord, opts: { wide: boolean; typing?: string }): string {
   if (opts.typing !== undefined) return `window · type the tokens (49152 or 48k) · ↵ sets · esc cancels · ${opts.typing}▍`
-  const setting = opts.setting !== undefined ? opts.setting : localWindowSettingOf(record)
-  const truth = opts.truth !== undefined ? opts.truth : localWindowTruth()
+  const setting = localWindowSettingOf(record)
+  const truth = localWindowTruth()
   const rung = localWindowRungOf(setting)
   const hold = heldLocalWindow(record)
   const application = localWindowApplication(record)

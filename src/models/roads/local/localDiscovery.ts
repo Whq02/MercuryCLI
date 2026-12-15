@@ -76,9 +76,7 @@ export interface LocalDiscoverySnapshot {
 export interface LocalDiscoveryIo {
   env?: NodeJS.ProcessEnv
   fetchImpl?: typeof fetch
-  now?: () => number
   timeoutMs?: number
-  loadTimeoutMs?: number
   signal?: AbortSignal
 }
 
@@ -581,7 +579,7 @@ export async function discoverLocalServers(io: LocalDiscoveryIo = {}): Promise<L
     return probeLlamaCpp('http://127.0.0.1:9931', io)
   }).map(probe => probe.catch(passedOverAs(undefined))))
   const servers = results.filter((s): s is LocalServerRecord => s !== undefined)
-  return { servers, probedAtMs: io.now?.() ?? Date.now(), targetCount }
+  return { servers, probedAtMs: Date.now(), targetCount }
 }
 
 
@@ -595,10 +593,9 @@ export function getCachedLocalDiscovery(): LocalDiscoverySnapshot | null {
 }
 
 export function refreshLocalDiscovery(opts?: LocalDiscoveryIo & { force?: boolean; facts?: Pick<LocalModelRecord, 'id' | 'baseUrl'> }): Promise<LocalDiscoverySnapshot> {
-  const now = opts?.now ?? Date.now
   const wanted = opts?.facts !== undefined && !factsWanted.has(factsKey(opts.facts)) ? opts.facts : undefined
   if (wanted !== undefined) factsWanted.add(factsKey(wanted))
-  if (!opts?.force && cached && now() - cached.probedAtMs < LOCAL_DISCOVERY_TTL_MS) return Promise.resolve(cached)
+  if (!opts?.force && cached && Date.now() - cached.probedAtMs < LOCAL_DISCOVERY_TTL_MS) return Promise.resolve(cached)
   if (inFlight) return wanted !== undefined ? inFlight.then(() => refreshLocalDiscovery(opts), () => refreshLocalDiscovery(opts)) : inFlight
   const { force: _force, facts: _facts, ...io } = opts ?? {}
   inFlight = (async (): Promise<LocalDiscoverySnapshot> => {
@@ -677,7 +674,7 @@ function ollamaLoadBody(id: string, load?: Pick<ServedWindowLoad, 'numCtx' | 'nu
 async function loadOllama(root: string, id: string, io: LocalDiscoveryIo, load?: ServedWindowLoad): Promise<OllamaServed | undefined> {
   const resident = ollamaServedMap(await probeJson(`${root}/api/ps`, io)).get(id)
   if (resident !== undefined || load?.probeOnly === true) return resident
-  await probeJson(`${root}/api/generate`, io, { method: 'POST', timeoutMs: io.loadTimeoutMs ?? LOCAL_LOAD_TIMEOUT_MS, body: ollamaLoadBody(id, load) })
+  await probeJson(`${root}/api/generate`, io, { method: 'POST', timeoutMs: LOCAL_LOAD_TIMEOUT_MS, body: ollamaLoadBody(id, load) })
   return ollamaServedMap(await probeJson(`${root}/api/ps`, io)).get(id)
 }
 
@@ -717,7 +714,7 @@ function lmStudioLoadRefusal(id: string, numCtx: number | undefined, answer: LmS
 type LmStudioLoad = { answer: LmStudioAnswer; after: LmStudioInstance[] | undefined; fresh?: { instanceId: string; tokens: number } }
 
 async function loadLmStudioInstance(root: string, id: string, numCtx: number | undefined, io: LocalDiscoveryIo, known: readonly LmStudioInstance[]): Promise<LmStudioLoad> {
-  const answer = await askJson(`${root}/api/v1/models/load`, io, { method: 'POST', timeoutMs: io.loadTimeoutMs ?? LOCAL_LOAD_TIMEOUT_MS, body: { model: id, ...(numCtx !== undefined ? { context_length: numCtx } : {}) } })
+  const answer = await askJson(`${root}/api/v1/models/load`, io, { method: 'POST', timeoutMs: LOCAL_LOAD_TIMEOUT_MS, body: { model: id, ...(numCtx !== undefined ? { context_length: numCtx } : {}) } })
   const after = await readLmStudioInstances(root, id, io)
   const instanceId = answer?.ok === true ? str(rec(answer.body)?.instance_id) : undefined
   const tokens = instanceId === undefined || known.some(instance => instance.id === instanceId) ? undefined : after?.find(instance => instance.id === instanceId)?.tokens
@@ -778,7 +775,7 @@ export async function ensureLmStudioWindow(record: LocalModelRecord, io: LocalDi
     if (lmStudioSettling.get(key) === queued) lmStudioSettling.delete(key)
   })
   if (settled.served === null) noteNotServed(record)
-  else if (settled.served !== undefined) noteServedWindow(record, settled.served, io.now?.() ?? Date.now())
+  else if (settled.served !== undefined) noteServedWindow(record, settled.served, Date.now())
   return { ...(settled.refused !== undefined ? { refused: settled.refused } : {}), ...(settled.note !== undefined ? { note: settled.note } : {}) }
 }
 
@@ -838,7 +835,7 @@ function noteNotServed(record: LocalModelRecord): void {
 }
 
 export async function ensureServedWindow(record: LocalModelRecord, io: LocalDiscoveryIo = {}, load?: ServedWindowLoad): Promise<LocalModelRecord> {
-  const now = io.now?.() ?? Date.now()
+  const now = Date.now()
   const current = servedWindowIsCurrent(record, now)
   if (current && (load?.numCtx === undefined || record.contextWindow?.tokens === load.numCtx)) return record
   const served = await readServed(record, io, load)
@@ -849,7 +846,7 @@ export async function ensureServedWindow(record: LocalModelRecord, io: LocalDisc
 }
 
 export async function confirmServedWindow(record: LocalModelRecord, io: LocalDiscoveryIo = {}): Promise<number | undefined> {
-  const now = io.now?.() ?? Date.now()
+  const now = Date.now()
   const served = await readServed(record, io, { probeOnly: true })
   if (served === null) noteNotServed(record)
   else if (served !== undefined) noteServedWindow(record, served, now)

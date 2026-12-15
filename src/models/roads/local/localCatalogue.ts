@@ -98,11 +98,13 @@ function localIdsWords(records: readonly LocalModelRecord[], all: readonly Local
   return `${ids.slice(0, LOCAL_DISCOVERED_SHOWN).join(', ')}${rest > 0 ? ` and ${rest} more` : ''}`
 }
 
-export function localDiscoveredWords(all: readonly LocalModelRecord[] = cachedLocalModels()): string | undefined {
+export function localDiscoveredWords(): string | undefined {
+  const all = cachedLocalModels()
   return all.length === 0 ? undefined : `discovered: ${localIdsWords(all, all)}`
 }
 
-export function localSharedNameWords(name: string, all: readonly LocalModelRecord[] = cachedLocalModels()): string | undefined {
+export function localSharedNameWords(name: string): string | undefined {
+  const all = cachedLocalModels()
   const sharing = localModelsNamed(name, all)
   return sharing.length > 1 ? `${sharing.length} local models carry this name — the full path selects one (${localIdsWords(sharing, all)})` : undefined
 }
