@@ -55,11 +55,12 @@ function pythonVersionTuple(version: string): [number, number] | null {
   return [Number(match[1]), Number(match[2])]
 }
 
-function pythonCandidates(cwd: string, env: NodeJS.ProcessEnv = hostEnv(), platform: NodeJS.Platform = process.platform): string[] {
+function pythonCandidates(cwd: string): string[] {
+  const platform = process.platform
   const candidates: string[] = []
   const explicit = evalPythonOverride()
   if (explicit) candidates.push(explicit)
-  const venv = env.VIRTUAL_ENV?.trim()
+  const venv = hostEnv().VIRTUAL_ENV?.trim()
   if (venv) {
     const bin = venvPythonPath(venv, platform)
     if (existsSync(bin)) candidates.push(bin)
@@ -89,14 +90,14 @@ function joinSearch(search: Search, current: EvalLanguageAvailability, signal?: 
   return { current, ready }
 }
 
-export function evalInterpreterDiscovery(probeVersion = runProbe, candidates = pythonCandidates) {
+function evalInterpreterDiscovery() {
   const recent = new Map<EvalLanguage, { key: string; at: number; row: EvalLanguageAvailability }>()
   const running = new Map<string, Search>()
 
   async function resolve(language: EvalLanguage, paths: string[], signal?: AbortSignal): Promise<EvalLanguageAvailability> {
     let whyNot = 'no python3 found on PATH'
     for (const path of paths) {
-      const answer = await probeVersion(path, ['--version'], signal)
+      const answer = await runProbe(path, ['--version'], signal)
       if (signal?.aborted) return { language, available: false, probing: true, whyNot: 'aborted' }
       if (!answer.ok) {
         whyNot = language === 'py' ? `${path}: ${answer.whyNot}` : `no node binary reachable (host: ${process.execPath}; PATH probe failed: ${answer.whyNot})`
@@ -118,7 +119,7 @@ export function evalInterpreterDiscovery(probeVersion = runProbe, candidates = p
     if (language === 'js' && /node/i.test(basename(process.execPath))) {
       return { current: { language, available: true, interpreterPath: process.execPath, version: process.version } }
     }
-    const paths = language === 'py' ? [...new Set(candidates(cwd))] : ['node']
+    const paths = language === 'py' ? [...new Set(pythonCandidates(cwd))] : ['node']
     const key = JSON.stringify([language, cwd, process.cwd(), hostEnv().PATH, paths])
     const last = recent.get(language)
     if (last?.key === key && Date.now() - last.at < PROBE_TTL_MS) return { current: last.row }

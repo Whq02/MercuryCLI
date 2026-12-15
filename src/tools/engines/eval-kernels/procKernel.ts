@@ -36,8 +36,8 @@ interface LoopbackProtocol {
   port: number
 }
 
-export function kernelTransportFor(language: 'py' | 'js', platform: NodeJS.Platform = process.platform): KernelTransport {
-  return language === 'py' && platform === 'win32' ? 'loopback' : 'fd'
+export function kernelTransportFor(language: 'py' | 'js'): KernelTransport {
+  return language === 'py' && process.platform === 'win32' ? 'loopback' : 'fd'
 }
 
 function openLoopbackProtocol(): Promise<LoopbackProtocol> {

@@ -3,18 +3,18 @@ import { dirname, join, sep } from 'node:path'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { ensureDriveRootSeparator, toPosixSeparators } from '../../platform/host-os/paths.js'
 
-export function normalizeGlobPattern(pattern: string, platform: NodeJS.Platform = process.platform): string {
-  return toPosixSeparators(pattern, platform)
+export function normalizeGlobPattern(pattern: string): string {
+  return toPosixSeparators(pattern, process.platform)
 }
 
-export function splitGrepGlobField(field: string, platform: NodeJS.Platform = process.platform): string[] {
+export function splitGrepGlobField(field: string): string[] {
   const values: string[] = []
   for (const token of field.split(/\s+/).filter(Boolean)) {
     if (token.includes('{') && token.includes('}')) {
-      values.push(normalizeGlobPattern(token, platform))
+      values.push(normalizeGlobPattern(token))
     } else {
       for (const piece of token.split(',').filter(Boolean)) {
-        values.push(normalizeGlobPattern(piece, platform))
+        values.push(normalizeGlobPattern(piece))
       }
     }
   }

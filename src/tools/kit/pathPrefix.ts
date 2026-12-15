@@ -1,10 +1,8 @@
 import { foldPathCase } from '../../platform/host-os/paths.js'
 
-const foldFor = (platform: NodeJS.Platform) => (s: string): string =>
-  foldPathCase(s.replace(/\\/g, '/'), platform)
+const fold = (s: string): string => foldPathCase(s.replace(/\\/g, '/'), process.platform)
 
-export function isPathInside(filePath: string, dir: string, platform: NodeJS.Platform = process.platform): boolean {
-  const fold = foldFor(platform)
+export function isPathInside(filePath: string, dir: string): boolean {
   const f = fold(filePath)
   const d = fold(dir)
   return f === d || f.startsWith(`${d}/`)

@@ -14,9 +14,9 @@ function isDeniedKernelEnvName(name: string): boolean {
   return SECRET_SUFFIX.test(name)
 }
 
-export function buildKernelEnv(base: NodeJS.ProcessEnv = hostEnv()): Record<string, string> {
+export function buildKernelEnv(): Record<string, string> {
   const out: Record<string, string> = {}
-  for (const [name, value] of Object.entries(base)) {
+  for (const [name, value] of Object.entries(hostEnv())) {
     if (value === undefined) continue
     if (isDeniedKernelEnvName(name)) continue
     out[name] = value

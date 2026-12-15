@@ -24,7 +24,6 @@ const DEFAULT_BODY_CAP = 9
 export function classifyToolError(
   text: string,
   cap: number = DEFAULT_BODY_CAP,
-  platform: NodeJS.Platform = process.platform,
 ): ClassifiedToolError {
   let stackFrameCount = 0
   const nonFrame: string[] = []
@@ -38,6 +37,6 @@ export function classifyToolError(
   while (body.length > 0 && (body[0] as string).trim() === '') body.shift()
   while (body.length > 0 && (body[body.length - 1] as string).trim() === '') body.pop()
   const bodyLines = body.slice(0, Math.max(0, cap))
-  const hint = hintsFor(platform).find(([re]) => re.test(text))?.[1]
+  const hint = hintsFor(process.platform).find(([re]) => re.test(text))?.[1]
   return { firstLine, bodyLines, stackFrameCount, hint }
 }

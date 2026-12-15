@@ -124,10 +124,10 @@ function sameKeyChord(a: KeyChord, b: KeyChord): boolean {
   return a.modifiers.every(modifier => b.modifiers.includes(modifier))
 }
 
-export function appSwitchChord(platform: string = process.platform): KeyChord {
-  return platform === 'darwin' ? { key: 'tab', modifiers: ['super'] } : { key: 'tab', modifiers: ['alt'] }
+export function appSwitchChord(): KeyChord {
+  return process.platform === 'darwin' ? { key: 'tab', modifiers: ['super'] } : { key: 'tab', modifiers: ['alt'] }
 }
 
-export function isAppSwitchChord(chord: KeyChord, platform: string = process.platform): boolean {
-  return sameKeyChord(chord, appSwitchChord(platform))
+export function isAppSwitchChord(chord: KeyChord): boolean {
+  return sameKeyChord(chord, appSwitchChord())
 }

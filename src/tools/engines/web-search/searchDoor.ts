@@ -18,7 +18,6 @@ import { resolveTavilyApiKey, tavilySearch } from './tavily.js'
 import { perplexitySearch } from './perplexity.js'
 import { signInFeedStands } from '../../../models/sign-in/slot/feed.js'
 import { signInDoor } from '../../../models/sign-in/slot/words.js'
-import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { isOneOf } from '../../../platform/primitives/isOneOf.js'
 
 type SearchDoor =
@@ -75,13 +74,13 @@ export function resolveSearchDoorPlan(reads: SearchDoorReads, query = ''): Searc
   if (!reads.keylessAllowed) closed.push(`DuckDuckGo page scraping is off (${DUCKDUCKGO_OFF_DOORS})`)
   return { doors, closed, override: parsed }
 }
-export function liveSearchDoorReads(env: Record<string, string | undefined> = hostEnv()): SearchDoorReads {
-  const brave = resolveBraveSearchApiKey(env), tavily = resolveTavilyApiKey(env), perplexity = signInFeedStands('perplexity')
+export function liveSearchDoorReads(): SearchDoorReads {
+  const brave = resolveBraveSearchApiKey(), tavily = resolveTavilyApiKey(), perplexity = signInFeedStands('perplexity')
   return {
     ...(brave ? { braveKey: brave.source } : {}), ...(tavily ? { tavilyKey: tavily.source } : {}), ...(perplexity ? { perplexity } : {}),
     ...(flagEnv('MERCURY_SEARCH_BACKEND') !== undefined ? { backendOverride: flagEnv('MERCURY_SEARCH_BACKEND') } : {}),
     keylessAllowed: duckduckgoScrapingEnabled(),
-    metasearchInstances: configuredSearxngInstances(flagEnv('MERCURY_SEARCH_SEARXNG_INSTANCES', env) ?? '').instances.length,
+    metasearchInstances: configuredSearxngInstances(flagEnv('MERCURY_SEARCH_SEARXNG_INSTANCES') ?? '').instances.length,
   }
 }
 function searchDoorLabel(door: SearchDoor): string {
@@ -96,10 +95,10 @@ function searchDoorLabel(door: SearchDoor): string {
 export function describeSearchDoorPlan(plan: SearchDoorPlan): string {
   return `${plan.doors.length ? plan.doors.map(searchDoorLabel).join(' → ') : 'no source selected for this query'}${plan.override === 'auto' ? '' : ` [MERCURY_SEARCH_BACKEND=${plan.override}]`}${plan.closed.length ? ` · not in the walk: ${plan.closed.join('; ')}` : ''}`
 }
-export function searchDoorFact(mainModel: string, env: Record<string, string | undefined> = hostEnv()): string {
-  const configured = configuredSearxngInstances(flagEnv('MERCURY_SEARCH_SEARXNG_INSTANCES', env) ?? '')
+export function searchDoorFact(mainModel: string): string {
+  const configured = configuredSearxngInstances(flagEnv('MERCURY_SEARCH_SEARXNG_INSTANCES') ?? '')
   const metasearch = configured.error ? ` · ${configured.error}` : configured.instances.length ? ` · ${configured.instances.length} metasearch instance(s) configured` : ''
-  return `WebSearch: ${describeSearchDoorPlan(resolveSearchDoorPlan({ ...liveSearchDoorReads(env), mainModel }))} · official APIs selected by query shape${metasearch}`
+  return `WebSearch: ${describeSearchDoorPlan(resolveSearchDoorPlan({ ...liveSearchDoorReads(), mainModel }))} · official APIs selected by query shape${metasearch}`
 }
 export interface WebSearchRun {
   via: SearchBackendId; tier: SearchTier; hits: SearchHit[]

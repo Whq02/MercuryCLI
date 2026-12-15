@@ -9,7 +9,9 @@ const machines = new Set(['386', 'amd64', 'arm', 'arm64', 'loong64', 'mips', 'mi
 const unixes = new Set(['aix', 'android', 'darwin', 'dragonfly', 'freebsd', 'hurd', 'illumos', 'ios', 'linux', 'netbsd', 'openbsd', 'solaris'])
 const names: Record<string, string> = { win32: 'windows', sunos: 'solaris', x64: 'amd64', ia32: '386', mipsel: 'mipsle' }
 
-export function goTags(file: string, text: string, system = names[process.platform] ?? process.platform, machine = names[process.arch] ?? process.arch): string[] | undefined {
+export function goTags(file: string, text: string): string[] | undefined {
+  const system = names[process.platform] ?? process.platform
+  const machine = names[process.arch] ?? process.arch
   const parts = basename(file, '.go').replace(/_test$/, '').split('_').slice(1)
   const last = parts.at(-1) ?? ''
   const before = parts.at(-2) ?? ''
