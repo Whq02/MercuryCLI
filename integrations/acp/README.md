@@ -81,7 +81,3 @@ the turn goes on. `session/prompt` answers when the turn ends.
 | _mercury/workbench (incl. the versioned attention + relationship wire) · _mercury/artifacts · _mercury/artifact · _mercury/crew · _mercury/run | yes (extension methods — the VS Code bridge's read surface) |
 | fs/terminal client capabilities (`fs.readTextFile` · `fs.writeTextFile` · `terminal`) | read at `initialize` and passed to the runner; forwards `fs/read_text_file`, `fs/write_text_file`, and `terminal/create` · `output` · `wait_for_exit` · `kill` · `release` to editors that advertise them (otherwise Mercury executes locally) |
 | available_commands_update (slash commands) | not implemented |
-
-Conformance: `scripts/editor-bridge/prove-acp-server.ts` (deterministic fixture
-model, zero paid calls) drives the server end to end;
-`scripts/editor-bridge/prove-acp-tool-wire.ts` pins the pure wire shapes.

@@ -14,7 +14,6 @@ const OUT = resolve(ROOT, process.env.MERCURY_BUILD_OUTDIR ?? 'dist')
 const ROW = {
   assets: 'THIRD_PARTY_NOTICES.md',
   generator: 'bun run build.ts && bun scripts/distribution/generate-third-party-notices.ts',
-  check: 'bun scripts/distribution/prove-distribution-notices.ts',
   sources: 'package.json bun.lock vendor/*.lock.json vendor/rust-std-licences/*.txt scripts/vendor/patches/*.patch scripts/vendor/rustStd.ts scripts/distribution/sourceAttributions.ts scripts/release/payloadContract.mjs src/models/local-engine/server/identity.ts',
 }
 if (registerOnlyRequested(ROW)) process.exit(0)

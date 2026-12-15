@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 set -uo pipefail
-. "$(dirname "$0")/../lib/suite-env.sh" || exit 78; suite_env_guard "$0"
 cd "$(dirname "$0")/../.." || exit 1
 
 TSC="node_modules/@typescript/native/bin/tsc"
@@ -14,7 +13,7 @@ fi
 bun scripts/lint/comments.ts || exit 1
 
 raw=$(mktemp) || { printf 'typecheck: cannot create temporary diagnostic file\n' >&2; exit 1; }
-trap 'rm -f "$raw"; suite_home_cleanup' EXIT
+trap 'rm -f "$raw"' EXIT
 
 ts_ver=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' node_modules/@typescript/native/package.json | head -n 1)
 check() {

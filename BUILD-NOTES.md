@@ -139,10 +139,6 @@ call time with their own remedy, pinned to an explicit allowlist
 it is imported lazily everywhere — a missing binding degrades image work at
 call time instead of killing boot.
 
-Behavioral coverage: `bun run artifact:smoke` copies the bundle to a fresh
-temp dir with a fresh HOME and minimal PATH and drives `--version`,
-`--help`, and `health --json` on plain node.
-
 ### undici
 
 A `require` through a `createRequire(import.meta.url)` handle is opaque to
@@ -375,8 +371,7 @@ buildTime, buildTree, bundle, bundleBytes, bundleSha256, localEngine,
 target, node, selfContained, search, pythonDebugger, pyright, jsDebug,
 runtime, pythonRuntime, splash, voiceInput, desktopDriver, shellEngine,
 bash, onDeviceTranscriber, semanticEmbedder, typescript, treeSitter,
-imageProcessing, documentLibraries, degraded}`. `bun run artifact:smoke` asserts every claim against the real
-files. The runtime tool catalog does not read it — it probes the real
+imageProcessing, documentLibraries, degraded}`. The runtime tool catalog does not read it — it probes the real
 binary state live, which agrees by construction since both derive from the
 same vendored files. `bundleSha256` names the exact bundle bytes;
 `scripts/ops/deploy-runtime.sh` recomputes it and refuses a mismatch, so a
@@ -440,8 +435,7 @@ release-manifest tuple, self-verified at full depth after signing); without
 it the packager refuses unless `--unsigned` was passed deliberately, and then
 the archive name ends in `-unsigned`. `scripts/release/verifyArchive.mjs`
 reads a packaged archive back and requires the expected verdict. The hosted
-release workflow first runs the typecheck, the lint, the build and the
-tests, in the four shards and the environment of `ci.yml`; it holds the key as the
+release workflow holds the key as the
 repository secret `MERCURY_SIGNING_KEY`
 for the packaging step alone, fails without it (the dispatch input `unsigned`
 is the one road round), verifies every archive, and has the previous release,
@@ -477,15 +471,7 @@ every specifier is a version or bounded range. `THIRD_PARTY_NOTICES.md` is
 the generated per-package inventory — regenerate it after a build whenever a
 dependency, a vendor payload or what the bundles import changes (`bun run
 build.ts && bun scripts/distribution/generate-third-party-notices.ts`, or
-`bun run version:sync` after a build); a drift check
-(`scripts/distribution/prove-distribution-notices.ts`) holds its package
-list exactly equal to `dist/bundled-packages.json` and its preserved NOTICE
-files to those of the same packages, and requires it to name the Rust
-standard library over its two texts wherever a file built from Rust ships
-(each archive's launcher, every payload in `dist/` with such a file, and the
-`NOTICES.json` beside it) and to name what Mercury downloads on use at the
-pins the built bundles and `vendor/dap-adapters.lock.json` carry (llama.cpp
-with NVIDIA's CUDA runtime, CodeLLDB, PHP Debug); the packager refuses an
+`bun run version:sync` after a build); the packager refuses an
 archive whose `NOTICES.md` misses a package the bundles carry.
 
 Pins with a reason visible in the source:

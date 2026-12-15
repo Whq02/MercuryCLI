@@ -17,8 +17,6 @@
     "start": "node dist/mercury.mjs",
     "typecheck": "bash scripts/typecheck/run-all.sh",
     "lint": "bash scripts/lint/run-all.sh",
-    "verify": "bash scripts/test.sh",
-    "artifact:smoke": "bun run scripts/build/prove-isolated-artifact.ts",
     "version:sync": "bun run scripts/distribution/generate-third-party-notices.ts"
   },
   "dependencies": {

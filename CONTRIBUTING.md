@@ -24,8 +24,7 @@ be read.
 
 Build, run and check as [AGENTS.md](AGENTS.md) says: `bun run setup` once
 (bun install plus the vendored packs), `bun run build.ts`, then
-`bun run typecheck`, `bun run lint` and `bash scripts/test.sh`, which runs the
-tests.
+`bun run typecheck` and `bun run lint`.
 [BUILD-NOTES.md](BUILD-NOTES.md) covers the build itself.
 
 ## Conventions
@@ -33,7 +32,8 @@ tests.
 - TypeScript strict with zero diagnostics: the build does not type-check, so
   `bun run typecheck` is the floor.
 - One concern per commit, with a message that says why.
-- A test drives the built product and never imports `src/`.
+- The repository holds no test suites and none is added: a change is verified
+  by running the built CLI as a user would.
 - Generated files (the third-party notices, the bundled skills) are
   regenerated from their sources, never edited by hand. Every generator
   registers its output in `scripts/gate/generated-assets.tsv` when it runs

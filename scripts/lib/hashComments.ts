@@ -52,25 +52,13 @@ export const PLAIN_EXTENSIONS = [
 export const PLAIN_NAMES = ['LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES', 'COPYING.RUNTIME', '.node-version', 'media-memory']
 const IGNORE_NAMES = ['.gitignore', '.gitattributes', '.dockerignore', '.npmignore']
 const KIND_BY_EXTENSION = new Map<string, HashKind>(HASH_KINDS.flatMap(([kind, extensions]) => extensions.map((extension): [string, HashKind] => [extension, kind])))
-const RUNNER = /^scripts\/[^/]+\/run-all\.sh$/
 const HASH_STYLE: HashKind[] = ['shell', 'fish', 'python', 'yaml', 'gdscript', 'powershell', 'toml', 'sed', 'nix', 'ignore', 'dockerfile']
 
 export const HASH_KEEP_RULES: KeepRule[] = [
   { name: 'shebang', reader: 'the kernel', kinds: ['shell', 'fish', 'python', 'sed'], test: (c, at) => !at.embedded && at.pos === 0 && /^#!\s*\/\S+( \S+)*$/.test(c) },
   {
-    name: 'gate header',
-    reader: 'scripts/lib/suite-env.sh suite_env_guard',
-    kinds: ['shell'],
-    test: (c, at) =>
-      !at.embedded &&
-      at.column === 0 &&
-      RUNNER.test(at.path) &&
-      !/^[^#\n]/m.test(at.text.slice(0, at.pos)) &&
-      /^# gate-env:( MERCURY_[A-Z0-9_]+)+$/.test(c),
-  },
-  {
     name: 'action pin',
-    reader: 'scripts/node-runtime/prove-workflow-toolchain.ts countPinned',
+    reader: 'the person who moves the pin',
     kinds: ['yaml'],
     test: (c, at) => !at.embedded && /\buses: [\w.-]+\/[\w./-]+@[0-9a-f]{40} $/.test(at.before) && /^# (v\d+(\.\d+){0,2}|stable)$/.test(c),
   },
@@ -82,7 +70,7 @@ export const HASH_KEEP_RULES: KeepRule[] = [
   },
   {
     name: 'generated marker',
-    reader: "the product's generated-file ward (GENERATED_MARKER), and scripts/health/prove-deployed-assets.ts for the block the launcher embeds",
+    reader: "the product's generated-file ward (GENERATED_MARKER)",
     kinds: HASH_STYLE,
     test: (c, at) => !at.embedded && /^# (generated|composed|managed) by (bun run |bun |node |bash |sh |python3? )?([A-Za-z0-9_.-]+\/)*[A-Za-z0-9_.-]+\.(ts|tsx|mts|mjs|cjs|js|sh|py)( — do not hand-edit)?$/.test(c),
   },

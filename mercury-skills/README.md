@@ -35,4 +35,4 @@ A full run also removes the generated modules of a skill whose folder is gone; m
 
 The other bundled skills, including `loop`, `schedule`, `keybindings-help` and `mercury-docs`, are written directly in `src/integrations/skills/bundled/`. The build packs `README.md` and the tracked `docs/*.md` pages for `mercury-docs`. Edit the pages and rebuild; the skill generator does not copy them.
 
-When a skill with references runs, Mercury writes them under its temporary directory to `bundled-skills/<version>-<nonce>/<skill>` and names that folder as the skill's base directory. After a build, `bun scripts/prompt/prove-shipped-skills.ts` checks what `provider-apis` and `mercury-docs` ship.
+When a skill with references runs, Mercury writes them under its temporary directory to `bundled-skills/<version>-<nonce>/<skill>` and names that folder as the skill's base directory.

@@ -1,12 +1,9 @@
 import { spawnSync } from 'node:child_process'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
 const REPO = resolve(import.meta.dirname, '..', '..')
 const OXLINT_BIN = join(REPO, 'node_modules', '.bin', 'oxlint')
-export const CONFIG_PATH = join(import.meta.dirname, 'oxlint.json')
-const suite = process.env.MERCURY_SUITE_TMPDIR
-const sourceReport = suite && join(suite, 'oxlint-src.json')
+const CONFIG_PATH = join(import.meta.dirname, 'oxlint.json')
 
 type OxlintDiag = {
   code?: string
@@ -18,7 +15,7 @@ type OxlintDiag = {
 
 type OxlintRun = { status: number; diagnostics: OxlintDiag[]; files: number; ms: number }
 
-export function runOxlint(configPath: string, targets: string[]): OxlintRun {
+function runOxlint(configPath: string, targets: string[]): OxlintRun {
   const t0 = performance.now()
   const r = spawnSync(
     OXLINT_BIN,
@@ -40,14 +37,8 @@ export function runOxlint(configPath: string, targets: string[]): OxlintRun {
   return { status: r.status ?? 1, diagnostics: parsed.diagnostics, files: parsed.number_of_files, ms }
 }
 
-export function sourceLint(): OxlintRun {
-  if (sourceReport && existsSync(sourceReport)) return JSON.parse(readFileSync(sourceReport, 'utf8'))
-  return runOxlint(CONFIG_PATH, ['src'])
-}
-
 if (import.meta.main) {
   const result = runOxlint(CONFIG_PATH, ['src'])
-  if (sourceReport) writeFileSync(sourceReport, JSON.stringify(result), { flag: 'wx' })
   for (const d of result.diagnostics) {
     const span = d.labels?.[0]?.span
     const location = span ? `:${span.line}:${span.column}` : ''
