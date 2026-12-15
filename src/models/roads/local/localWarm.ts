@@ -47,28 +47,6 @@ interface LocalWarmKnobs {
   numBatch: number
 }
 
-interface LocalWarmTouch {
-  model: string
-  keepAlive: string
-  numCtx?: number
-  numBatch: number
-  atMs: number
-}
-
-interface LocalWarmFacts {
-  armed: boolean
-  clock: string | null
-  inFlight: string | null
-  warmed: string[]
-  served: string[]
-  cancelled: number
-  failed: number
-  skipped: number
-  touches: number
-  lastTouch: LocalWarmTouch | null
-  lastWarm: { model: string; promptTokens: number; usage: CompatUsage | null; elapsedMs: number } | null
-}
-
 export type LocalWarmContextProvider = () => Promise<CacheSafeParams> | CacheSafeParams
 
 interface InFlightWarm {
@@ -85,17 +63,10 @@ interface WarmState {
   liveWaits: number
   inFlight: InFlightWarm | null
   sent: Map<string, LocalWarmKnobs>
-  warmed: Set<string>
   served: Set<string>
   recent: { key: string; at: number } | null
-  cancelled: number
-  failed: number
-  skipped: number
   clock: { key: string; timer: ReturnType<typeof setInterval> } | null
   ticking: boolean
-  touches: number
-  lastTouch: LocalWarmTouch | null
-  lastWarm: LocalWarmFacts['lastWarm']
 }
 
 const state: WarmState = {
@@ -106,17 +77,10 @@ const state: WarmState = {
   liveWaits: 0,
   inFlight: null,
   sent: new Map(),
-  warmed: new Set(),
   served: new Set(),
   recent: null,
-  cancelled: 0,
-  failed: 0,
-  skipped: 0,
   clock: null,
   ticking: false,
-  touches: 0,
-  lastTouch: null,
-  lastWarm: null,
 }
 
 function keyOf(record: Pick<LocalModelRecord, 'id' | 'server'>): string {
@@ -241,7 +205,6 @@ function cancelInFlight(reason: string): void {
   const flight = state.inFlight
   if (flight === null) return
   state.inFlight = null
-  state.cancelled += 1
   logForDebugging(`[local-warm] warm of ${flight.wireModel} cancelled: ${reason}`)
   flight.controller.abort()
 }
@@ -283,7 +246,6 @@ async function warm(record: LocalModelRecord, model: string): Promise<void> {
     const body = await composeLocalWarm(record, model, context, state.served.has(key))
     if (controller.signal.aborted) return
     if ('skipped' in body) {
-      state.skipped += 1
       logForDebugging(`[local-warm] warm of ${record.id} skipped: ${body.skipped}`)
       return
     }
@@ -311,19 +273,15 @@ async function warm(record: LocalModelRecord, model: string): Promise<void> {
     const elapsedMs = Date.now() - startedAt
     if (controller.signal.aborted || fault?.kind === 'cancelled') return
     if (fault !== undefined && !finished) {
-      state.failed += 1
       logForDebugging(`[local-warm] warm of ${record.id} failed after ${Math.round(elapsedMs / 1000)}s: ${fault.code}: ${fault.message}`)
       return
     }
     state.sent.set(key, { ...(body.knobs.numCtx !== undefined ? { numCtx: body.knobs.numCtx } : {}), numBatch: body.knobs.numBatch ?? chooseLocalBatch(localBatchSettingOf(record), undefined) })
-    state.warmed.add(key)
     state.recent = { key, at: Date.now() }
-    state.lastWarm = { model: record.id, promptTokens, usage, elapsedMs }
     logForDebugging(`[local-warm] warm of ${record.id} settled in ${Math.round(elapsedMs / 1000)}s: prompt_eval_count=${String(usage?.inputTokens)} cached=${String(usage?.cachedInputTokens)}`)
     await confirmServedWindow(record, { signal: controller.signal }).catch(passedOverAs(undefined))
   } catch (error) {
     if (controller.signal.aborted) return
-    state.failed += 1
     logForDebugging(`[local-warm] warm of ${record.id} failed: ${error instanceof Error ? error.message : String(error)}`)
   } finally {
     stopTimeout(ceiling)
@@ -404,8 +362,6 @@ async function tick(): Promise<void> {
       logForDebugging(`[local-warm] keep-alive touch of ${record.id} got no answer`)
       return
     }
-    state.touches += 1
-    state.lastTouch = { model: record.id, keepAlive: LOCAL_KEEP_ALIVE_HOLD, ...(knobs.numCtx !== undefined ? { numCtx: knobs.numCtx } : {}), numBatch: knobs.numBatch, atMs: Date.now() }
     logForDebugging(`[local-warm] keep-alive touch: ${record.id} keep_alive=${LOCAL_KEEP_ALIVE_HOLD} num_ctx=${String(knobs.numCtx)} num_batch=${knobs.numBatch} (was expiring in ${Math.round(verdict.remainingMs / 1000)}s)`)
   } catch (error) {
     logForDebugging(`[local-warm] keep-alive tick failed: ${error instanceof Error ? error.message : String(error)}`)
