@@ -13,7 +13,7 @@ export function profileChecks(): CheckSpec[] {
         const a = getMercuryAppearanceSnapshot()
         const tokens = resolveMercuryTokens(a.concreteTheme, a.accent)
         const missing = listUnresolvedTokenRoles(tokens)
-        const ground = oasisBgEnabled(Boolean(process.stdout.isTTY), a.concreteTheme)
+        const ground = oasisBgEnabled(a.concreteTheme)
           ? 'oasis ground painted'
           : isDarkThemeFamily(a.concreteTheme)
             ? 'ground off (env/TTY gate)'

@@ -12,7 +12,6 @@ import { controlNoteOf, type ControlNoteState } from './contracts.js'
 import {
   computeWheelStep,
   initWheelAccel,
-  readScrollSpeedBase,
   type WheelAccelState,
 } from '../scroll-keys/ScrollKeybindingHandler.js'
 import { truncateToWidth } from '../theme/glyphs.js'
@@ -220,7 +219,7 @@ export function SessionMirror({
           return
         }
         event.stopImmediatePropagation()
-        wheelAccel.current ??= initWheelAccel(isXtermJs(), readScrollSpeedBase())
+        wheelAccel.current ??= initWheelAccel(isXtermJs())
         const dir = key.wheelDown ? 1 : -1
         const step = event.wheelStep ? WHEEL_ROWS_PER_NOTCH : computeWheelStep(wheelAccel.current, dir, performance.now())
         if (step > 0) scrollRows(dir * step)

@@ -50,21 +50,14 @@ const CADENCE_MAX_GAP_MS = 400
 const SAME_BATCH_GAP_MS = 5
 const TRACKPAD_WINDOW_MS = 40
 
-export function readScrollSpeedBase(): number {
-  return 1
-}
-
-export function initWheelAccel(
-  xtermJs = false,
-  base: number = readScrollSpeedBase(),
-): WheelAccelState {
+export function initWheelAccel(xtermJs = false): WheelAccelState {
   return {
     time: 0,
-    mult: base,
+    mult: 1,
     dir: 0,
     xtermJs,
     frac: 0,
-    base,
+    base: 1,
     pendingFlip: 0,
     wheelMode: false,
     burstCount: 0,

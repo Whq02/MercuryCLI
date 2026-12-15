@@ -5,7 +5,7 @@ import { enterEditorBytes, exitEditorBytes, exitEditorRearmBytes, reenterAltByte
 import { termWrite } from '../terminalOut.js'
 import { noteModeAcquired, noteModeReleased } from '../root/terminalModeLedger.js'
 import { extendedKeysSupportedNow } from '../terminal-session/capabilities.js'
-import { terminalQuerierFor, terminalQuerySettleMs } from '../terminal-session/terminalQuerier.js'
+import { terminalQuerierFor } from '../terminal-session/terminalQuerier.js'
 import { streamTakesWrites } from '../terminal-session/frameDelivery.js'
 import { ERASE_SCREEN, CURSOR_HOME } from '../../../platform/terminal/csi.js'
 import { ENTER_ALT_SCREEN, switchScrollInput } from '../../../platform/terminal/dec.js'
@@ -61,7 +61,7 @@ export function setMouseTrackingEnabled(this: Pick<ScreenInstance, 'options' | '
 export async function awaitTerminalQueries(this: Pick<ScreenInstance, 'options'>): Promise<void> {
   const querier = terminalQuerierFor(this.options.stdout)
   if (querier === undefined || querier.settled()) return
-  await querier.whenSettled(terminalQuerySettleMs())
+  await querier.whenSettled()
 }
 
 function drainUnsettledQueries(this: Pick<ScreenInstance, 'options'>): void {

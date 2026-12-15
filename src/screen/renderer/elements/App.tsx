@@ -44,7 +44,7 @@ import {
   upgradeSyncOutputSupport,
 } from '../terminal-session/capabilities.js'
 import { getTerminalFocused, setTerminalFocused } from '../terminal-session/terminalFocusStore.js'
-import { decrqm, kittyKeyboard, oscColor, TerminalQuerier, terminalQuerySettleMs, xtversion } from '../terminal-session/terminalQuerier.js'
+import { decrqm, kittyKeyboard, oscColor, TerminalQuerier, xtversion } from '../terminal-session/terminalQuerier.js'
 import { resolveTerminalExperience } from '../terminal-session/terminalExperience.js'
 import { queueTerminalWidthProbe } from '../terminal-session/widthProbe.js'
 import { termWrite } from '../terminalOut.js'
@@ -388,7 +388,7 @@ export default class App extends PureComponent<Props, State> {
 
   private handleSuspend(): void {
     if (!this.isRawModeSupported) return
-    void this.querier.whenSettled(terminalQuerySettleMs()).then(() => this.stopForSuspend())
+    void this.querier.whenSettled().then(() => this.stopForSuspend())
   }
 
   private stopForSuspend(): void {

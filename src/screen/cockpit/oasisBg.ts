@@ -21,12 +21,9 @@ function concreteTheme(): ThemeName {
   }
 }
 
-export function oasisBgEnabled(
-  isTTY: boolean = Boolean(process.stdout.isTTY),
-  theme: ThemeName = concreteTheme(),
-): boolean {
+export function oasisBgEnabled(theme: ThemeName): boolean {
   if (!flagEnabled('MERCURY_OASIS_BG')) return false
-  if (!isTTY || shouldHonorNoColor()) return false
+  if (!process.stdout.isTTY || shouldHonorNoColor()) return false
   if (/^(dumb|linux)$/.test(hostEnv().TERM || '')) return false
   if (!isDarkThemeFamily(theme)) return false
   return true
@@ -106,7 +103,7 @@ export function syncOasisBgToTheme(
   theme: ThemeName,
 ): void {
   if (isDarkThemeFamily(theme)) {
-    if (!oasisBgEnabled(Boolean(process.stdout.isTTY), theme)) return
+    if (!oasisBgEnabled(theme)) return
     const spec = groundFamilyFor(theme).NIGHT
     if (!painted) {
       painted = true

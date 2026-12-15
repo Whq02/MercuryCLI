@@ -100,11 +100,11 @@ export class TerminalQuerier {
     return this.batches.some(batch => batch.sentinel !== null && batch.queries.some(query => query.stringReply))
   }
 
-  whenSettled(deadlineMs: number = terminalQuerySettleMs()): Promise<QuerySettleOutcome> {
+  whenSettled(): Promise<QuerySettleOutcome> {
     if (this.settled()) return Promise.resolve('settled')
     const oldest = this.batches.find(batch => batch.sentinel !== null)
     if (!oldest) return Promise.resolve('settled')
-    const remaining = deadlineMs - (Date.now() - oldest.flushedAt)
+    const remaining = terminalQuerySettleMs() - (Date.now() - oldest.flushedAt)
     if (remaining <= 0) return Promise.resolve('deadline')
     return new Promise<QuerySettleOutcome>(resolve => {
       const onSettled = (): void => {
