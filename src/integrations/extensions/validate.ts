@@ -1,7 +1,7 @@
 import { existsSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { entryDirectory, readSourceRoot } from './catalogue.js'
-import { resolveContributions, realProbes, type Probes } from './load/contributions.js'
+import { resolveContributions, realProbes } from './load/contributions.js'
 import { contributionsHash, extensionId, readManifest, shortHash } from './manifest.js'
 import { CATALOGUE_FILE, MANIFEST_FILE } from './paths.js'
 
@@ -14,7 +14,8 @@ type ValidationReport = {
   summary: string[]
 }
 
-function validateExtensionFolder(root: string, probes: Probes = realProbes({ optionSet: () => true })): ValidationReport {
+function validateExtensionFolder(root: string): ValidationReport {
+  const probes = realProbes({ optionSet: () => true })
   const report: ValidationReport = { kind: 'extension', path: root, ok: false, errors: [], warnings: [], summary: [] }
   const read = readManifest(root, { strict: true })
   if (read.status === 'missing') {
@@ -46,7 +47,7 @@ function validateExtensionFolder(root: string, probes: Probes = realProbes({ opt
   return report
 }
 
-function validateSourceFolder(root: string, probes?: Probes): ValidationReport {
+function validateSourceFolder(root: string): ValidationReport {
   const report: ValidationReport = { kind: 'source', path: root, ok: false, errors: [], warnings: [], summary: [] }
   const read = readSourceRoot(root, { strict: true })
   if (read.status === 'none') {
@@ -71,7 +72,7 @@ function validateSourceFolder(root: string, probes?: Probes): ValidationReport {
       report.errors.push(`extensions[${index}].path escapes the root`)
       return
     }
-    const inner = validateExtensionFolder(dir, probes)
+    const inner = validateExtensionFolder(dir)
     if (inner.errors.length > 0) {
       report.errors.push(...inner.errors.map(e => `${entry.name}: ${e}`))
       return

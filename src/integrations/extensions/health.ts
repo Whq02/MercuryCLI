@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs'
 import { MERCURY_VERSION } from '../../platform/product/product.js'
-import { resolveContributions, realProbes, type Probes, type Resolution } from './load/contributions.js'
+import { resolveContributions, realProbes, type Resolution } from './load/contributions.js'
 import { RESERVED_MODULE_REASON } from './manifest.js'
 import { isOptionSet } from './options.js'
 import { hashTree } from './tree.js'
@@ -52,7 +52,7 @@ function compareVersions(a: string, b: string): number {
 
 type HealthComputation = { health: Health; resolution: Resolution | null }
 
-export function computeHealth(entry: RosterEntry, facts: RuntimeFacts = {}, options: { probes?: Probes; skipTamperHash?: boolean } = {}): HealthComputation {
+export function computeHealth(entry: RosterEntry, facts: RuntimeFacts = {}): HealthComputation {
   const reasons: string[] = []
   const notes: string[] = []
   const broken = (reason: string): HealthComputation => ({ health: { outcome: 'broken', reasons: [reason], notes }, resolution: null })
@@ -66,14 +66,14 @@ export function computeHealth(entry: RosterEntry, facts: RuntimeFacts = {}, opti
   if (entry.record && entry.home === 'installed') {
     if (entry.record.version !== entry.manifest.version) return broken(`record says ${entry.record.version}, copy says ${entry.manifest.version}`)
     if (entry.record.name !== entry.manifest.name) return broken(`record says ${entry.record.name}, copy says ${entry.manifest.name}`)
-    if (!options.skipTamperHash && hashTree(entry.root) !== entry.record.contentHash) return broken('changed since install (the copy no longer matches the installed record)')
+    if (hashTree(entry.root) !== entry.record.contentHash) return broken('changed since install (the copy no longer matches the installed record)')
   }
   const floor = versionFloorUnmet(entry.manifest.mercury)
   if (floor) return broken(floor)
 
   const schema = entry.manifest.needs?.options
   const id = entry.id
-  const probes = options.probes ?? realProbes({ optionSet: key => isOptionSet(id, schema, key) })
+  const probes = realProbes({ optionSet: key => isOptionSet(id, schema, key) })
   const resolution = resolveContributions(entry.manifest, entry.root, entry.id, probes)
   reasons.push(...resolution.defects)
   notes.push(...resolution.notes)
