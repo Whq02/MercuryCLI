@@ -74,16 +74,15 @@ export function getCachedOpenaiCatalogue(
 
 export function refreshOpenaiCatalogue(
   sourceKind: OpenaiAccountSourceKind,
-  opts?: { force?: boolean; fetchImpl?: typeof fetch; env?: NodeJS.ProcessEnv; now?: () => number },
+  opts?: { force?: boolean },
 ): Promise<OpenaiCatalogueSnapshot | null> {
-  const now = opts?.now ?? Date.now
-  const identity = catalogueIdentity(sourceKind, opts?.env)
+  const identity = catalogueIdentity(sourceKind)
   const cached = catalogueCache.get(identity)
-  if (!catalogueTrafficVerdict('openai', opts?.env ?? hostEnv()).allowed) {
+  if (!catalogueTrafficVerdict('openai', hostEnv()).allowed) {
     return Promise.resolve(cached ?? null)
   }
   const anchor = cached?.lastAttemptAtMs ?? cached?.fetchedAtMs ?? 0
-  if (!opts?.force && cached && now() - anchor < OPENAI_CATALOGUE_TTL_MS) {
+  if (!opts?.force && cached && Date.now() - anchor < OPENAI_CATALOGUE_TTL_MS) {
     return Promise.resolve(cached)
   }
   const existing = catalogueInFlight.get(identity)
@@ -92,15 +91,13 @@ export function refreshOpenaiCatalogue(
     try {
       const auth = await resolveOpenaiRequestAuth({
         sourceKind,
-        ...(opts?.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
-        ...(opts?.env ? { env: opts.env } : {}),
       })
       if (!auth) {
         const snapshot: OpenaiCatalogueSnapshot = {
           sourceKind,
           models: cached?.models ?? [],
           fetchedAtMs: cached?.fetchedAtMs ?? 0,
-          lastAttemptAtMs: now(),
+          lastAttemptAtMs: Date.now(),
           lastError: 'account-source-unavailable',
         }
         storeSnapshot(identity, snapshot)
@@ -109,7 +106,6 @@ export function refreshOpenaiCatalogue(
       const result = await fetchOpenaiLiveModels({
         baseUrl: auth.baseUrl,
         headers: auth.headers,
-        ...(opts?.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
       })
       const snapshot: OpenaiCatalogueSnapshot = {
         sourceKind,
@@ -123,7 +119,7 @@ export function refreshOpenaiCatalogue(
         sourceKind,
         models: cached?.models ?? [],
         fetchedAtMs: cached?.fetchedAtMs ?? 0,
-        lastAttemptAtMs: now(),
+        lastAttemptAtMs: Date.now(),
         lastError: error instanceof Error ? error.message : String(error),
       }
       storeSnapshot(identity, snapshot)
@@ -145,10 +141,9 @@ export function refreshOpenaiCatalogue(
 
 export function primeOpenaiCatalogue(
   snapshot: { sourceKind: OpenaiAccountSourceKind; models: OpenaiLiveModel[]; fetchedAtMs: number },
-  env: NodeJS.ProcessEnv = hostEnv(),
 ): boolean {
   if (!Array.isArray(snapshot.models) || snapshot.models.length === 0 || !(snapshot.fetchedAtMs > 0)) return false
-  const identity = catalogueIdentity(snapshot.sourceKind, env)
+  const identity = catalogueIdentity(snapshot.sourceKind)
   const cached = catalogueCache.get(identity)
   if (cached && cached.fetchedAtMs >= snapshot.fetchedAtMs) return false
   storeSnapshot(identity, {
@@ -161,15 +156,15 @@ export function primeOpenaiCatalogue(
   return true
 }
 
-export function openaiCatalogueFact(env: NodeJS.ProcessEnv = hostEnv()): { sourceKind: OpenaiAccountSourceKind; models: OpenaiLiveModel[]; fetchedAtMs: number } | undefined {
-  const account = resolveOpenaiAccount(env)
+export function openaiCatalogueFact(): { sourceKind: OpenaiAccountSourceKind; models: OpenaiLiveModel[]; fetchedAtMs: number } | undefined {
+  const account = resolveOpenaiAccount()
   if (!account) return undefined
-  const snapshot = getCachedOpenaiCatalogue(account.kind, env)
+  const snapshot = getCachedOpenaiCatalogue(account.kind)
   if (snapshot === null || snapshot.models.length === 0 || !(snapshot.fetchedAtMs > 0)) return undefined
   return { sourceKind: snapshot.sourceKind, models: snapshot.models, fetchedAtMs: snapshot.fetchedAtMs }
 }
 
-export function adoptOpenaiCatalogueFact(fact: unknown, env: NodeJS.ProcessEnv = hostEnv()): boolean {
+export function adoptOpenaiCatalogueFact(fact: unknown, ): boolean {
   try {
     if (typeof fact !== 'object' || fact === null || Array.isArray(fact)) return false
     const f = fact as { sourceKind?: unknown; models?: unknown; fetchedAtMs?: unknown }
@@ -178,7 +173,7 @@ export function adoptOpenaiCatalogueFact(fact: unknown, env: NodeJS.ProcessEnv =
     if (typeof f.fetchedAtMs !== 'number' || !Number.isFinite(f.fetchedAtMs) || f.fetchedAtMs <= 0) return false
     const models = f.models.filter((m): m is OpenaiLiveModel => typeof m === 'object' && m !== null && typeof (m as { id?: unknown }).id === 'string' && Array.isArray((m as { supportedReasoningEfforts?: unknown }).supportedReasoningEfforts))
     if (models.length === 0) return false
-    return primeOpenaiCatalogue({ sourceKind: f.sourceKind, models, fetchedAtMs: f.fetchedAtMs }, env)
+    return primeOpenaiCatalogue({ sourceKind: f.sourceKind, models, fetchedAtMs: f.fetchedAtMs })
   } catch (error) {
     passedOver(error)
     return false
@@ -488,11 +483,11 @@ export function liveGptListedEffortWords(modelId: string): readonly string[] | u
 const EMPTY_LIVE_IDS: ReadonlySet<string> = new Set<string>()
 const liveIdSets = new WeakMap<OpenaiCatalogueSnapshot, ReadonlySet<string>>()
 
-export function cachedLiveIds(env: NodeJS.ProcessEnv = hostEnv()): ReadonlySet<string> {
+export function cachedLiveIds(): ReadonlySet<string> {
   if (catalogueCache.size === 0) return EMPTY_LIVE_IDS
-  const account = resolveOpenaiAccount(env)
+  const account = resolveOpenaiAccount()
   if (!account) return EMPTY_LIVE_IDS
-  const snapshot = getCachedOpenaiCatalogue(account.kind, env)
+  const snapshot = getCachedOpenaiCatalogue(account.kind)
   if (!snapshot || snapshot.fetchedAtMs === 0 || snapshot.models.length === 0) return EMPTY_LIVE_IDS
   let ids = liveIdSets.get(snapshot)
   if (ids === undefined) {
@@ -502,9 +497,9 @@ export function cachedLiveIds(env: NodeJS.ProcessEnv = hostEnv()): ReadonlySet<s
   return ids
 }
 
-export function forgetDepartedOpenaiCatalogues(env: NodeJS.ProcessEnv = hostEnv()): number {
+export function forgetDepartedOpenaiCatalogues(): number {
   const current = new Set<string>()
-  for (const kind of ['chatgpt-subscription', 'api-key'] as const) current.add(catalogueIdentity(kind, env))
+  for (const kind of ['chatgpt-subscription', 'api-key'] as const) current.add(catalogueIdentity(kind))
   let dropped = 0
   for (const identity of [...catalogueCache.keys()]) {
     if (current.has(identity)) continue
@@ -515,13 +510,13 @@ export function forgetDepartedOpenaiCatalogues(env: NodeJS.ProcessEnv = hostEnv(
   return dropped
 }
 
-export function readOpenaiAccountAgain(env: NodeJS.ProcessEnv = hostEnv()): { forgotten: OpenaiAccountSourceKind[]; dropped: number } {
+export function readOpenaiAccountAgain(): { forgotten: OpenaiAccountSourceKind[]; dropped: number } {
   const forgotten: OpenaiAccountSourceKind[] = []
   for (const kind of ['chatgpt-subscription', 'api-key'] as const) {
-    if (noteOpenaiSourceIdentity(kind, openaiSourceIdentity(kind, env))) forgotten.push(kind)
+    if (noteOpenaiSourceIdentity(kind, openaiSourceIdentity(kind))) forgotten.push(kind)
   }
-  const dropped = forgetDepartedOpenaiCatalogues(env)
-  const account = resolveOpenaiAccount(env)
-  if (account) void refreshOpenaiCatalogue(account.kind, { env }).catch(passedOver)
+  const dropped = forgetDepartedOpenaiCatalogues()
+  const account = resolveOpenaiAccount()
+  if (account) void refreshOpenaiCatalogue(account.kind).catch(passedOver)
   return { forgotten, dropped }
 }

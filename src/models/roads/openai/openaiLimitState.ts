@@ -45,9 +45,9 @@ export function recordOpenaiUsageLimit(
   noteObservedChanged()
 }
 
-export function openaiLimitWindow(source: OpenaiLimitSource, now: () => number = Date.now): OpenaiLimitWindow {
+export function openaiLimitWindow(source: OpenaiLimitSource): OpenaiLimitWindow {
   const observed = observedBySource[source]
-  if (observed === null || observed.resetsAtMs <= now()) return { state: 'clear' }
+  if (observed === null || observed.resetsAtMs <= Date.now()) return { state: 'clear' }
   return { state: 'limited', resetsAtMs: observed.resetsAtMs, observedAtMs: observed.observedAtMs }
 }
 
@@ -151,12 +151,11 @@ function finiteOrUndefined(raw: string | null): number | undefined {
 
 export function recordOpenaiRateHeaders(
   headers: Headers | undefined,
-  now: () => number = Date.now,
 ): void {
   if (!headers || typeof headers.get !== 'function') return
   try {
     const next: OpenaiObservedUsage = {}
-    const observedAtMs = now()
+    const observedAtMs = Date.now()
     for (const band of ['primary', 'secondary'] as const) {
       const raw = headers.get(`x-codex-${band}-used-percent`)
       if (raw === null) continue

@@ -3,35 +3,23 @@ import { openaiSourceIdentity, resolveOpenaiAccount } from './openaiAccounts.js'
 
 type OpenaiWindowFact = { source: OpenaiLimitSource; resetsAtMs: number; observedAtMs: number; state?: 'clear' }
 
-interface OpenaiWindowReads {
-  activeSource: () => OpenaiLimitSource | undefined
-  window: (source: OpenaiLimitSource) => OpenaiLimitWindow
-  observed?: (source: OpenaiLimitSource) => { resetsAtMs: number; observedAtMs: number } | null
+function activeSource(): OpenaiLimitSource | undefined {
+  const active = resolveOpenaiAccount()
+  if (active === undefined) return undefined
+  noteOpenaiSourceIdentity(active.kind, openaiSourceIdentity(active.kind))
+  return active.kind
 }
 
-function liveOpenaiWindowReads(): OpenaiWindowReads {
-  return {
-    activeSource: () => {
-      const active = resolveOpenaiAccount()
-      if (active === undefined) return undefined
-      noteOpenaiSourceIdentity(active.kind, openaiSourceIdentity(active.kind))
-      return active.kind
-    },
-    window: source => openaiLimitWindow(source),
-    observed: source => openaiObservedWall(source),
-  }
+export function activeOpenaiWindow(): OpenaiLimitWindow {
+  const source = activeSource()
+  return source === undefined ? { state: 'clear' } : openaiLimitWindow(source)
 }
 
-export function activeOpenaiWindow(reads: OpenaiWindowReads = liveOpenaiWindowReads()): OpenaiLimitWindow {
-  const source = reads.activeSource()
-  return source === undefined ? { state: 'clear' } : reads.window(source)
-}
-
-export function openaiWindowFact(reads: OpenaiWindowReads = liveOpenaiWindowReads()): OpenaiWindowFact | undefined {
-  const source = reads.activeSource()
+export function openaiWindowFact(): OpenaiWindowFact | undefined {
+  const source = activeSource()
   if (source === undefined) return undefined
-  const window = reads.window(source)
+  const window = openaiLimitWindow(source)
   if (window.state === 'limited') return { source, resetsAtMs: window.resetsAtMs, observedAtMs: window.observedAtMs }
-  const observed = reads.observed?.(source)
-  return observed === undefined || observed === null ? undefined : { source, ...observed, state: 'clear' }
+  const observed = openaiObservedWall(source)
+  return observed === null ? undefined : { source, ...observed, state: 'clear' }
 }

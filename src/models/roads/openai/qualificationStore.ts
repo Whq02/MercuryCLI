@@ -102,7 +102,6 @@ export function recordLiveQualification(i: {
   liveEffort?: string
   responseId?: string
   displayName?: string
-  now?: () => number
 }): StoredQualificationReceipt | undefined {
   const receipt: StoredQualificationReceipt = {
     modelId: i.modelId.toLowerCase(),
@@ -115,7 +114,7 @@ export function recordLiveQualification(i: {
     ...(i.liveEffort ? { liveEffort: i.liveEffort } : {}),
     ...(i.responseId ? { responseId: i.responseId } : {}),
     ...(i.displayName ? { displayName: i.displayName } : {}),
-    qualifiedAtMs: (i.now ?? Date.now)(),
+    qualifiedAtMs: Date.now(),
   }
   try {
     const file = readFile()
@@ -134,8 +133,8 @@ export function recordLiveQualification(i: {
 
 const WIRE_EFFORT_MEMORY_PROBE_MS = 24 * 60 * 60 * 1000
 
-export function describeWireEffortProbeWindow(ms: number = WIRE_EFFORT_MEMORY_PROBE_MS): string {
-  const hours = Math.round(ms / 3_600_000)
+export function describeWireEffortProbeWindow(): string {
+  const hours = Math.round(WIRE_EFFORT_MEMORY_PROBE_MS / 3_600_000)
   if (hours === 24) return 'a day'
   if (hours === 1) return 'an hour'
   if (hours > 1 && hours % 24 === 0) return `${hours / 24} days`
@@ -166,9 +165,9 @@ function isStoredWireEffortVocabulary(v: unknown): v is StoredWireEffortVocabula
   )
 }
 
-function readWireMemories(now: () => number): StoredWireEffortVocabulary[] {
+function readWireMemories(): StoredWireEffortVocabulary[] {
   const path = filePath()
-  if (wireMemoryCache !== null && wireMemoryCache.path === path && now() - wireMemoryCache.readAtMs < WIRE_MEMORY_READ_CACHE_MS) {
+  if (wireMemoryCache !== null && wireMemoryCache.path === path && Date.now() - wireMemoryCache.readAtMs < WIRE_MEMORY_READ_CACHE_MS) {
     return wireMemoryCache.entries
   }
   let raw: StoredWireEffortVocabulary[] | undefined
@@ -179,7 +178,7 @@ function readWireMemories(now: () => number): StoredWireEffortVocabulary[] {
     return []
   }
   const entries = Array.isArray(raw) ? raw.filter(isStoredWireEffortVocabulary) : []
-  wireMemoryCache = { path, readAtMs: now(), entries }
+  wireMemoryCache = { path, readAtMs: Date.now(), entries }
   return entries
 }
 
@@ -207,15 +206,13 @@ export function recordWireEffortRefusal(i: {
   sourceKind: OpenaiAccountSourceKind
   refused: string
   levels: readonly string[]
-  now?: () => number
 }): StoredWireEffortVocabulary | undefined {
-  const now = i.now ?? Date.now
   const entry: StoredWireEffortVocabulary = {
     modelId: i.modelId.toLowerCase(),
     sourceKind: i.sourceKind,
     levels: [...i.levels],
     refused: i.refused,
-    observedAtMs: now(),
+    observedAtMs: Date.now(),
   }
   return mutateWireMemories(entries => [
     ...entries.filter(e => memoryKey(e.modelId, e.sourceKind) !== memoryKey(entry.modelId, entry.sourceKind)),
@@ -228,12 +225,11 @@ export function recordWireEffortRefusal(i: {
 export function wireEffortVocabularyOf(
   modelId: string,
   sourceKind: OpenaiAccountSourceKind,
-  now: () => number = Date.now,
 ): StoredWireEffortVocabulary | undefined {
   const key = memoryKey(modelId, sourceKind)
-  const entry = readWireMemories(now).find(e => memoryKey(e.modelId, e.sourceKind) === key)
+  const entry = readWireMemories().find(e => memoryKey(e.modelId, e.sourceKind) === key)
   if (entry === undefined) return undefined
-  return now() - entry.observedAtMs < WIRE_EFFORT_MEMORY_PROBE_MS ? entry : undefined
+  return Date.now() - entry.observedAtMs < WIRE_EFFORT_MEMORY_PROBE_MS ? entry : undefined
 }
 
 export function noteWireEffortAccepted(i: { modelId: string; sourceKind: OpenaiAccountSourceKind; word: string }): boolean {

@@ -10,14 +10,7 @@ interface OpenaiKeyLoginOutcome {
   receipt: string
 }
 
-export async function storeOpenaiApiKeyLogin(
-  key: string,
-  io?: {
-    refreshCatalogue?: () => Promise<{ models: unknown[]; lastError?: string } | null>
-  },
-): Promise<OpenaiKeyLoginOutcome> {
-  const refresh =
-    io?.refreshCatalogue ?? (() => refreshOpenaiCatalogue('api-key', { force: true }).catch(passedOverAs(null)))
+export async function storeOpenaiApiKeyLogin(key: string): Promise<OpenaiKeyLoginOutcome> {
   try {
     writeStoredOpenaiApiKey(key)
   } catch (error) {
@@ -27,7 +20,7 @@ export async function storeOpenaiApiKeyLogin(
       receipt: `Could not store the key: ${String((error as Error).message ?? error)}`,
     }
   }
-  const snapshot = await refresh()
+  const snapshot = await refreshOpenaiCatalogue('api-key', { force: true }).catch(passedOverAs(null))
   const catalogueNote = snapshot?.lastError
     ? ` The live catalogue did not answer (${snapshot.lastError}) — the key is stored; /logins re-checks readiness.`
     : snapshot && snapshot.models.length > 0
@@ -40,14 +33,8 @@ export async function storeOpenaiApiKeyLogin(
   }
 }
 
-export async function finishOpenaiSubscriptionConnect(
-  ref: OpenaiAccountRef,
-  io?: { refreshCatalogue?: () => Promise<{ models: unknown[]; lastError?: string } | null> },
-): Promise<{ ok: true; receipt: string }> {
-  const refresh =
-    io?.refreshCatalogue ??
-    (() => refreshOpenaiCatalogue('chatgpt-subscription', { force: true }).catch(passedOverAs(null)))
-  const snapshot = await refresh()
+export async function finishOpenaiSubscriptionConnect(ref: OpenaiAccountRef): Promise<{ ok: true; receipt: string }> {
+  const snapshot = await refreshOpenaiCatalogue('chatgpt-subscription', { force: true }).catch(passedOverAs(null))
   const catalogueNote = snapshot?.lastError
     ? ` · catalogue: unavailable (${snapshot.lastError})`
     : snapshot && snapshot.models.length > 0
