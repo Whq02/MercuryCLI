@@ -4,7 +4,6 @@ import {
   styledCharsFromTokens,
   tokenize,
 } from '@alcalzone/ansi-tokenize'
-import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { getGraphemeSegmenter } from '../../platform/text/textSegments.js'
 import sliceAnsi from '../../platform/text/sliceAnsi.js'
 import { reorderBidi } from './bidi.js'
@@ -85,14 +84,6 @@ type Operation =
   | NoSelectOp
   | ShiftOp
   | ShiftRectOp
-
-export const lastComposeCounts = {
-  blit: 0,
-  write: 0,
-  fill: 0,
-  clearArea: 0,
-  ops: 0,
-}
 
 type Options = {
   width: number
@@ -284,7 +275,6 @@ export default class ComposeBuffer {
   }
 
   get(): Screen {
-    let clearArea = 0
     for (const op of this.operations) {
       if (op.type !== 'clear') continue
       const { region } = op
@@ -294,14 +284,10 @@ export default class ComposeBuffer {
       const y1 = Math.min(this.height, region.y + region.height)
       if (x1 > x0 && y1 > y0) {
         addDamage(this.screen, { x: x0, y: y0, width: x1 - x0, height: y1 - y0 })
-        clearArea += (x1 - x0) * (y1 - y0)
       }
     }
 
     const clips: Clip[] = []
-    let blitCells = 0
-    let writeCells = 0
-    let fillCells = 0
 
     for (const op of this.operations) {
       switch (op.type) {
@@ -335,7 +321,6 @@ export default class ComposeBuffer {
           if (active?.y2 !== undefined) y1 = Math.min(y1, active.y2)
           if (x1 > x0 && y1 > y0) {
             blitRegion(this.screen, op.src, x0, y0, x1, y1)
-            blitCells += (x1 - x0) * (y1 - y0)
           }
           break
         }
@@ -349,12 +334,11 @@ export default class ComposeBuffer {
           if (active?.y2 !== undefined) y1 = Math.min(y1, active.y2)
           if (x1 > x0 && y1 > y0) {
             fillRegion(this.screen, x0, y0, x1 - x0, y1 - y0, op.styleId)
-            fillCells += (x1 - x0) * (y1 - y0)
           }
           break
         }
         case 'write':
-          writeCells += this.applyWrite(op, clips[clips.length - 1])
+          this.applyWrite(op, clips[clips.length - 1])
           break
         case 'clear':
         case 'noSelect':
@@ -367,20 +351,6 @@ export default class ComposeBuffer {
       const { x, y, width, height } = op.region
       markNoSelectRegion(this.screen, x, y, width, height)
     }
-
-    const total = blitCells + writeCells
-    if (total > 1000 && writeCells > blitCells) {
-      const pct = ((writeCells / total) * 100).toFixed(1)
-      logForDebugging(
-        `High write ratio: blit=${blitCells}, write=${writeCells} (${pct}% writes), screen=${this.height}x${this.width}`,
-      )
-    }
-
-    lastComposeCounts.blit = blitCells
-    lastComposeCounts.write = writeCells
-    lastComposeCounts.fill = fillCells
-    lastComposeCounts.clearArea = clearArea
-    lastComposeCounts.ops = this.operations.length
 
     return this.screen
   }
@@ -402,7 +372,7 @@ export default class ComposeBuffer {
     return sliced
   }
 
-  private applyWrite(op: WriteOp, clip: Clip | undefined): number {
+  private applyWrite(op: WriteOp, clip: Clip | undefined): void {
     let { x, y } = op
     const { text, softWrap } = op
     let lines = text.split('\n')
@@ -414,14 +384,14 @@ export default class ComposeBuffer {
       const clipY = typeof clip.y1 === 'number' && typeof clip.y2 === 'number'
 
       if (clipX) {
-        if (clip.x1! >= clip.x2!) return 0
+        if (clip.x1! >= clip.x2!) return
         const width = widestLine(text)
-        if (x + width <= clip.x1! || x >= clip.x2!) return 0
+        if (x + width <= clip.x1! || x >= clip.x2!) return
       }
 
       if (clipY) {
-        if (clip.y1! >= clip.y2!) return 0
-        if (y + lines.length <= clip.y1! || y >= clip.y2!) return 0
+        if (clip.y1! >= clip.y2!) return
+        if (y + lines.length <= clip.y1! || y >= clip.y2!) return
       }
 
       if (clipX) {
@@ -441,7 +411,6 @@ export default class ComposeBuffer {
       }
     }
 
-    let written = 0
     for (let i = 0; i < lines.length; i++) {
       const row = y + i
       if (row >= this.height) break
@@ -454,13 +423,11 @@ export default class ComposeBuffer {
         x,
         row,
       )
-      written += endCol - x
       if (softWrap !== undefined && row >= 0) {
         this.screen.softWrap[row] = softWrap[softWrapOffset + i] ? prevLineEnd : 0
       }
       prevLineEnd = endCol
     }
-    return written
   }
 }
 

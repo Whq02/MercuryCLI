@@ -1,4 +1,3 @@
-import { appendFileSync } from 'node:fs'
 import { createContext } from 'react'
 import createReconciler, { type ReactContext } from 'react-reconciler'
 import {
@@ -27,7 +26,6 @@ import {
 import { EVENT_HANDLER_PROPS } from './events/event-handlers.js'
 import { Dispatcher } from './events/dispatcher.js'
 import applyStyles, { type Styles, type TextStyles } from './styles.js'
-import { passedOver } from '../../platform/errors/passedOver.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 
 export const dispatcher = new Dispatcher()
@@ -52,61 +50,6 @@ export function resetProfileCounters(): void {
   lastYogaMs = 0
   lastCommitMs = 0
 }
-
-export function isDebugRepaintsEnabled(): boolean {
-  return false
-}
-
-const COMMIT_LOG_PATH: string | undefined = undefined
-let lastCommitEndMs = 0
-let commitsThisSecond = 0
-let maxGapThisSecond = 0
-let secondWindowStart = 0
-let instanceCreations = 0
-
-function commitLog(line: string): void {
-  if (!COMMIT_LOG_PATH) return
-  try {
-    appendFileSync(COMMIT_LOG_PATH, `${new Date().toISOString()} ${line}\n`)
-  } catch (error) {
-    passedOver(error)
-  }
-}
-
-function noteCommit(reconcileMs: number): void {
-  if (!COMMIT_LOG_PATH) return
-  const now = performance.now()
-  const gap = lastCommitEndMs === 0 ? 0 : now - lastCommitEndMs
-  lastCommitEndMs = now
-  if (gap > 30 || reconcileMs > 20 || instanceCreations > 50) {
-    commitLog(
-      `commit gap=${gap.toFixed(1)}ms reconcile=${reconcileMs.toFixed(1)}ms creations=${instanceCreations}`,
-    )
-  }
-  commitsThisSecond++
-  if (gap > maxGapThisSecond) maxGapThisSecond = gap
-  if (now - secondWindowStart >= 1000) {
-    if (secondWindowStart !== 0) {
-      commitLog(
-        `second commits=${commitsThisSecond} maxGap=${maxGapThisSecond.toFixed(1)}ms`,
-      )
-    }
-    secondWindowStart = now
-    commitsThisSecond = 0
-    maxGapThisSecond = 0
-  }
-}
-
-export function noteSlowLayout(
-  ms: number,
-  counters: { visited: number; measured: number; cacheHits: number; live: number },
-): void {
-  if (!COMMIT_LOG_PATH || ms <= 20) return
-  commitLog(
-    `slow-layout ${ms.toFixed(1)}ms visited=${counters.visited} measured=${counters.measured} cacheHits=${counters.cacheHits} live=${counters.live}`,
-  )
-}
-
 
 type Props = Record<string, unknown>
 type HostContext = { isInsideText: boolean }
@@ -242,7 +185,6 @@ const reconciler = createReconciler<
     }
     const node = createNode(hostContext.isInsideText && originalType === 'ink-text' ? 'ink-virtual-text' : originalType)
     for (const [key, value] of Object.entries(newProps)) applyInitialProp(node, key, value)
-    instanceCreations++
     return node
   },
   createTextInstance(text, _root, hostContext) {
@@ -267,8 +209,6 @@ const reconciler = createReconciler<
       lastCommitMs = performance.now() - commitStartMark
       commitStartMark = 0
     }
-    noteCommit(lastCommitMs)
-    instanceCreations = 0
     container.onComputeLayout?.()
     container.onRender?.()
   },

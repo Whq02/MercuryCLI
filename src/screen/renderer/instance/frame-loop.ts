@@ -2,13 +2,13 @@ import { flushInteractionTime } from '../../../boot/process-state/processState.j
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { noteFrameWire, noteFrameCost } from '../../cockpit/motionGovernor.js'
 import type { CursorDeclaration } from '../elements/CursorDeclarationContext.js'
-import { findOwnerChainAtRow, type DOMElement } from '../dom.js'
+import { type DOMElement } from '../dom.js'
 import type { Frame, FlickerRecord } from '../frame.js'
 import { OverlayRecord } from '../geometry/selectionOverlay.js'
 import { unionRect } from '../layout/geometry.js'
 import { nodeCache } from '../node-cache.js'
 import { optimizePatches } from '../patch-stream.js'
-import reconciler, { isDebugRepaintsEnabled, getLastCommitMs, getLastYogaMs, resetProfileCounters } from '../reconciler.js'
+import reconciler, { getLastCommitMs, getLastYogaMs, resetProfileCounters } from '../reconciler.js'
 import type { RenderResult } from '../renderer.js'
 import { refreshConsoleSize } from '../root/console-size.js'
 import { planCursor, type CursorPoint } from '../root/cursor-park.js'
@@ -168,13 +168,6 @@ function renderFrame(this: RenderFrameReads): void {
       availableHeight: frame.viewport.height,
       reason: patch.reason,
     })
-    if (isDebugRepaintsEnabled() && patch.debug) {
-      const chain = findOwnerChainAtRow(this.rootNode, patch.debug.triggerY)
-      logForDebugging(
-        `Full reset (${patch.reason}) at row ${patch.debug.triggerY}: prev=${JSON.stringify(patch.debug.prevLine)} next=${JSON.stringify(patch.debug.nextLine)} owners=${chain.join(' > ')}`,
-        { level: 'warn' },
-      )
-    }
   }
 
   const optimizeStart = performance.now()

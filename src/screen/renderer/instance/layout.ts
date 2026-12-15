@@ -1,6 +1,6 @@
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { getCellLayoutCounters } from '../layout/cellLayout.js'
-import { recordLayoutMs, noteSlowLayout } from '../reconciler.js'
+import { recordLayoutMs } from '../reconciler.js'
 import type ScreenInstance from '../screenInstance.js'
 
 type CalculateLayoutReads = Pick<
@@ -26,7 +26,6 @@ export function calculateLayout(this: CalculateLayoutReads): void {
   const elapsed = performance.now() - started
   recordLayoutMs(elapsed)
   this.layoutCounters = getCellLayoutCounters()
-  noteSlowLayout(elapsed, this.layoutCounters)
 }
 
 export function layoutAfterCommit(this: Pick<ScreenInstance, 'isUnmounted' | 'layoutListeners' | 'calculateLayout'>): void {

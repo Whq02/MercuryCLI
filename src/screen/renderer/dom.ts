@@ -292,17 +292,3 @@ export function clearLayoutNodeReferences(node: DOMNode): void {
   for (const child of node.childNodes) clearLayoutNodeReferences(child)
 }
 
-function ownerChainAtRow(node: DOMElement, y: number, parentTop: number, found: string[]): string[] {
-  if (node.style.display === 'none' || !node.layoutNode) return found
-  const top = parentTop + node.layoutNode.getComputedTop()
-  let chain = found
-  if (node.debugOwnerChain && y >= top && y < top + node.layoutNode.getComputedHeight()) chain = node.debugOwnerChain
-  for (const child of node.childNodes) {
-    if (isElement(child)) chain = ownerChainAtRow(child, y, top, chain)
-  }
-  return chain
-}
-
-export function findOwnerChainAtRow(root: DOMElement, y: number): string[] {
-  return ownerChainAtRow(root, y, 0, [])
-}

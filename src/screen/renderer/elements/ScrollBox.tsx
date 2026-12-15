@@ -21,9 +21,6 @@ import { elevatedSurfaceOwnsNode } from '../recessLayer.js'
 import { ScreenInstanceContext } from './ScreenInstanceContext.js'
 import { startMicrotask } from '../../../platform/async/timers.js'
 
-function markUnstick(scroll: { stickyScroll?: boolean }): void {
-}
-
 type ScrollBoxProps = PropsWithChildren<
   Omit<Styles, 'textWrap' | 'overflow' | 'overflowX' | 'overflowY'> & {
     readonly ref?: React.Ref<ScrollBoxHandle>
@@ -119,7 +116,7 @@ const ScrollBox = forwardRef<ScrollBoxHandle, Omit<ScrollBoxProps, 'ref'>>(
           const node = outerRef.current
           if (!node) return
           const scroll = (node.scroll ??= {})
-          markUnstick(scroll)
+
           scroll.scrollTop = Math.max(0, Math.floor(y))
           scroll.stickyScroll = false
           if (restsAtTopRef.current) scroll.lastStableAtBottom = false
@@ -131,7 +128,7 @@ const ScrollBox = forwardRef<ScrollBoxHandle, Omit<ScrollBoxProps, 'ref'>>(
           const node = outerRef.current
           if (!node) return
           const scroll = (node.scroll ??= {})
-          markUnstick(scroll)
+
           scroll.stickyScroll = false
           scroll.pendingScrollDelta = 0
           scroll.scrollAnchor = { el, offset }
@@ -141,7 +138,7 @@ const ScrollBox = forwardRef<ScrollBoxHandle, Omit<ScrollBoxProps, 'ref'>>(
           const node = outerRef.current
           if (!node) return
           const scroll = (node.scroll ??= {})
-          markUnstick(scroll)
+
           scroll.stickyScroll = false
           scroll.scrollAnchor = undefined
           scroll.pendingScrollDelta = (scroll.pendingScrollDelta ?? 0) + Math.floor(dy)

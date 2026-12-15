@@ -166,7 +166,6 @@ export class StylePool implements Interning<AnsiCode[]> {
   private recessCfgKey = ''
   private recessOf = new Map<number, number>()
   private recessIds = new Set<number>()
-  private recessBudgetWarned = false
   private reclaimAt = STYLE_RECLAIM_FLOOR
   epoch = 0
 
@@ -294,13 +293,6 @@ export class StylePool implements Interning<AnsiCode[]> {
   withRecess(baseId: number): number {
     const cfg = this.recessCfg
     if (cfg === null || this.recessIds.has(baseId)) return baseId
-    if (this.styles.length >= 16000) {
-      if (!this.recessBudgetWarned) {
-        this.recessBudgetWarned = true
-        warn.once('style-pool near capacity — recess derivation degraded to identity')
-      }
-      return baseId
-    }
     return this.derive(this.recessOf, baseId, base => this.recessed(base, cfg))
   }
 }
