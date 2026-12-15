@@ -25,7 +25,6 @@ import {
   type Progress,
 } from 'src/platform/update-channel/updateService.js'
 import { describeChannelRoad } from 'src/platform/update-channel/channelTransport.js'
-import { consumeSkippedGhCmdNotice } from 'src/platform/update-channel/ghRelease.js'
 import { updateReinstallCommand } from 'src/platform/update-channel/updateRemedy.js'
 import { formatBootResidueWarning, readBootAttemptResidue } from 'src/platform/substrate/bootBeacon.js'
 import { machineJsonText } from 'src/platform/text/machineJson.js'
@@ -248,8 +247,6 @@ export async function update(options: UpdateCliOptions = {}): Promise<never> {
 
   if (options.status) {
     const status = await channelStatus(roots)
-    const ghWarning = consumeSkippedGhCmdNotice()
-    if (ghWarning && !options.json) console.error(ghWarning)
     const pointerDamaged = status.installedPointer === 'unreadable'
     if (options.json) {
       return pointerDamaged
@@ -308,8 +305,6 @@ export async function update(options: UpdateCliOptions = {}): Promise<never> {
 
   if (options.check) {
     const check = await checkForUpdate(roots, progress)
-    const ghWarning = consumeSkippedGhCmdNotice()
-    if (ghWarning && !options.json) console.error(ghWarning)
     if (options.json) {
       const ok = check.state === 'update-available' || check.state === 'current' || check.state === 'no-releases'
       const record = shellAtStart === null ? { mode: 'check', ...check, provenance: provenanceRecord } : { mode: 'check', ...check, provenance: provenanceRecord, commandOnPath: shellAtStart }
@@ -356,8 +351,6 @@ export async function update(options: UpdateCliOptions = {}): Promise<never> {
     return cliError(`update refused: ${sourceCheckoutReason}\n  ${sourceCheckoutRemedy}\nthe active installation was not changed`)
   }
   const result = await performUpdate(roots, progress, { allowUnsigned: options.allowUnsigned })
-  const ghWarning = consumeSkippedGhCmdNotice()
-  if (ghWarning && !options.json) console.error(ghWarning)
   const installCurrent = result.state === 'updated' || (result.state === 'no-update' && result.check.state === 'current')
   if (installCurrent) {
     await reconcileManagedCommands(roots)

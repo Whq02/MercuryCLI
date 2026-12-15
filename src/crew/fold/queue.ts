@@ -5,7 +5,7 @@ import { errorMessage, getErrnoCode } from '../../platform/errors/errors.js'
 import { passedOver, passedOverAs } from '../../platform/errors/passedOver.js'
 import { readWorktreeTarget } from '../../platform/git/worktree/baseline.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
-import { faultPoint, renameWithWin32Retry } from '../../platform/substrate/fileStore.js'
+import { renameWithWin32Retry } from '../../platform/substrate/fileStore.js'
 import { observedMergeVerdict } from '../payloads/observed.js'
 import { foldQueueStands } from './atStart.js'
 import { chainBehind, waitingBehind, type Link } from './batch.js'
@@ -100,7 +100,6 @@ function step(run: Run, name: FoldStep, patch: Partial<FoldRecord> = {}): void {
   Object.assign(run.record, patch)
   run.at = name
   run.store.journal(run.lane.seq, name, run.record)
-  faultPoint(name, `${run.record.repository}#${run.record.laneId}`)
   if (asked && recordsWhatIsMade) stopWhenAsked(run.ports.signal)
 }
 
@@ -813,7 +812,6 @@ export async function foldLane(request: FoldRequest, ports: FoldPorts = {}): Pro
     try {
       let behindLeader: FoldVerdict | null = null
       const verdict = await settled(run, async () => {
-        faultPoint('fold-enqueue', `${record.repository}#${record.laneId}`)
         const early = !store.unsettled().some(lane => lane.seq < run.lane.seq && lane.record.request.worktreePath === record.request.worktreePath)
         const refusal = early ? await prepare(run) : null
         if (refusal !== null) return refusal

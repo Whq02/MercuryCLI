@@ -7,7 +7,6 @@ import { flagEnv } from '../../../platform/substrate/flagRegistry.js'
 import {
   durableAtomicPublish,
   durableTempName,
-  faultPoint,
   renameWithWin32Retry,
 } from '../../../platform/substrate/durablePublish.js'
 import { heldFileRetryDelayMs } from '../../../platform/host-os/files.js'
@@ -338,7 +337,6 @@ export async function runTextChangeSetCommit(req: CommitRequest): Promise<Commit
       else writeUnderLease([target], write)
     }
 
-    faultPoint('changeset-before-bundle', bundleRoot)
     const bundleDir = join(bundleRoot, req.planDigest.slice(0, 16))
     const payloadTargets: PayloadTarget[] = []
     for (let i = 0; i < targets.length; i++) {
@@ -363,7 +361,6 @@ export async function runTextChangeSetCommit(req: CommitRequest): Promise<Commit
       const t = targets[i]!
       const kind = t.kind ?? 'write'
       if (kind === 'delete') {
-        faultPoint('changeset-after-stage', t.canonicalPath)
         continue
       }
       if (kind === 'create') {
@@ -385,7 +382,6 @@ export async function runTextChangeSetCommit(req: CommitRequest): Promise<Commit
         await fh.close()
       }
       payloadTargets[i]!.tmp = tmp
-      faultPoint('changeset-after-stage', t.canonicalPath)
     }
     if (req.signal?.aborted) {
       return { kind: 'cancelled' }
@@ -403,10 +399,8 @@ export async function runTextChangeSetCommit(req: CommitRequest): Promise<Commit
       join(bundleDir, 'manifest.json'),
       JSON.stringify({ ...payload, ownerKey: ownerKeyStr, createdAt: new Date().toISOString() }, null, 2),
     )
-    faultPoint('changeset-before-journal', journalDir)
 
     const compensate = async (): Promise<void> => {
-      faultPoint('changeset-before-compensate', journalDir)
       const diverged: string[] = []
       const unrestored: Array<{ path: string; reason: string }> = []
       for (const t of [...targets].reverse()) {
@@ -417,7 +411,6 @@ export async function runTextChangeSetCommit(req: CommitRequest): Promise<Commit
           const state = classifyDiskState(kind, cur, t.originalDigest, t.plannedDigest)
           if (state === 'original') continue
           if (state === 'planned') {
-            faultPoint('changeset-during-compensate', t.canonicalPath)
             if (kind === 'create') {
               if (published.get(t.canonicalPath) !== entryIdentity(t.canonicalPath)) {
                 diverged.push(t.canonicalPath)
@@ -455,7 +448,6 @@ export async function runTextChangeSetCommit(req: CommitRequest): Promise<Commit
           target: t.canonicalPath,
           run: async () => {
             const kind = t.kind ?? 'write'
-            faultPoint('changeset-before-rename', t.canonicalPath)
             if (beforeRenameHookForProofs !== null) await beforeRenameHookForProofs(t.canonicalPath)
             if (kind === 'create') {
               const staged = payloadTargets[i]!
@@ -498,7 +490,6 @@ export async function runTextChangeSetCommit(req: CommitRequest): Promise<Commit
             const diverged: string[] = []
             const landed: string[] = []
             for (const t of targets) {
-              faultPoint('changeset-during-reread', t.canonicalPath)
               const re = await readOrNull(t.canonicalPath)
               const state = classifyDiskState(t.kind ?? 'write', re, t.originalDigest, t.plannedDigest)
               if (state === 'planned' && (t.kind !== 'create' || published.get(t.canonicalPath) === entryIdentity(t.canonicalPath))) landed.push(t.canonicalPath)
@@ -649,7 +640,6 @@ async function reconcileFromPayload(p: TextChangeSetPayload): Promise<ReconcileV
     const t = p.targets[i]!
     const kind = t.kind ?? 'write'
     if (kind === 'create') {
-      faultPoint('changeset-during-compensate', t.path)
       await unlinkIfPresent(t.path)
       if ((await readOrNull(t.path)) !== null) {
         return { kind: 'unresolved', note: `compensation of created ${t.path} did not verify (still present)` }
@@ -668,7 +658,6 @@ async function reconcileFromPayload(p: TextChangeSetPayload): Promise<ReconcileV
     if (sha256Hex(orig) !== t.originalDigest) {
       return { kind: 'unresolved', note: `bundle entry for ${t.path} does not verify — retained for inspection` }
     }
-    faultPoint('changeset-during-compensate', t.path)
     await atomicRestoreBytes(t.path, orig, t.mode)
     const re = await readFile(t.path)
     if (sha256Hex(re) !== t.originalDigest) {
@@ -714,7 +703,6 @@ export async function recoverChangeSetJournal(
       continue
     }
     try {
-      faultPoint('changeset-recover-op', journalOperationPath(journalDir, op.operationId))
       const verdict = await reconcileFromPayload(payload)
       if (verdict.kind === 'roll-forward') {
         await republishJournalOperation(journalDir, {

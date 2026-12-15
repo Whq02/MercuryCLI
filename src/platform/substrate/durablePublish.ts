@@ -186,7 +186,6 @@ export async function renameWithWin32Retry(
 ): Promise<{ attempts: number }> {
   for (let attempt = 1; ; attempt++) {
     try {
-      faultPoint('rename', to)
       await doRename(from, to)
       return { attempts: attempt }
     } catch (e) {
@@ -205,7 +204,6 @@ export function renameWithWin32RetrySync(
 ): { attempts: number } {
   for (let attempt = 1; ; attempt++) {
     try {
-      faultPoint('rename', to)
       doRename(from, to)
       return { attempts: attempt }
     } catch (e) {
@@ -219,34 +217,6 @@ export function renameWithWin32RetrySync(
 
 export function fsyncEnabled(): boolean {
   return flagEnv('MERCURY_DURABLE_FSYNC') !== '0'
-}
-
-const faultHitCounts = new Map<string, number>()
-
-export function faultPoint(phase: PublishFailurePhase | string, path: string): void {
-  const spec = flagEnv('MERCURY_FAULT_INJECT')
-  if (!spec) return
-  for (const part of spec.split(';')) {
-    const m = part.trim().match(/^([a-z-]+)(?:@(.+?))?:(throw|kill|[a-z]{3,10})(?:#(\d+))?$/)
-    if (!m) continue
-    if (m[1] !== phase) continue
-    if (m[2] && !path.includes(m[2])) continue
-    if (m[4]) {
-      const key = `${spec}::${part.trim()}`
-      const used = faultHitCounts.get(key) ?? 0
-      if (used >= Number(m[4])) continue
-      faultHitCounts.set(key, used + 1)
-    }
-    if (m[3] === 'kill') {
-      process.kill(process.pid, 'SIGKILL')
-    }
-    if (m[3] === 'throw') {
-      throw new Error(`injected fault at ${phase}`)
-    }
-    const err = new Error(`injected ${m[3]!.toUpperCase()} at ${phase}`) as NodeJS.ErrnoException
-    err.code = m[3]!.toUpperCase()
-    throw err
-  }
 }
 
 const sweptDirs = new Set<string>()
@@ -298,13 +268,10 @@ async function writeFlushedTemp(
   let fh: Awaited<ReturnType<typeof open>> | null = null
   let phase: PublishFailurePhase = 'create-temp'
   try {
-    faultPoint('create-temp', path)
     fh = await openPublishTemp(tmp, opts?.mode ?? 0o666)
     phase = 'write'
-    faultPoint('write', path)
     await fh.writeFile(contents)
     phase = 'flush-file'
-    faultPoint('flush-file', path)
     if (fsyncEnabled()) await fh.sync()
     await fh.close()
     return tmp
@@ -337,7 +304,6 @@ export async function durableAtomicPublish(
     for (;;) {
       renameAttempts++
       try {
-        faultPoint('rename', path)
         await rename(tmp, path)
         break
       } catch (e) {
@@ -351,7 +317,6 @@ export async function durableAtomicPublish(
   }
   if (fsyncEnabled()) {
     try {
-      faultPoint('flush-dir', path)
       const dh = await open(dir, 'r')
       try {
         await dh.sync()
@@ -415,17 +380,14 @@ export function durableAtomicPublishSync(
   let fd: number | null = null
   let phase: PublishFailurePhase = 'create-temp'
   try {
-    faultPoint('create-temp', path)
     fd = openPublishTempSync(tmp, opts?.mode ?? 0o666)
     phase = 'write'
-    faultPoint('write', path)
     const pieces = typeof contents === 'string' ? [Buffer.from(contents, 'utf8')] : contents instanceof Uint8Array ? [contents] : contents
     for (const buf of pieces) {
       let off = 0
       while (off < buf.length) off += writeSync(fd, buf, off, buf.length - off)
     }
     phase = 'flush-file'
-    faultPoint('flush-file', path)
     if (fsyncEnabled()) fsyncSync(fd)
     closeSync(fd)
   } catch (e) {
@@ -450,7 +412,6 @@ function finishSync(path: string, tmp: string, startedAt: number, opts?: Durable
     for (;;) {
       renameAttempts++
       try {
-        faultPoint('rename', path)
         renameSync(tmp, path)
         break
       } catch (e) {
@@ -464,7 +425,6 @@ function finishSync(path: string, tmp: string, startedAt: number, opts?: Durable
   }
   if (fsyncEnabled()) {
     try {
-      faultPoint('flush-dir', path)
       const dfd = openSync(dirname(path), 'r')
       try {
         fsyncSync(dfd)

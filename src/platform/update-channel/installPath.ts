@@ -2,7 +2,6 @@ import { execFileSync } from 'node:child_process'
 import { appendFileSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
-import { flagEnv } from '../substrate/flagRegistry.js'
 import { subprocessEnv } from '../processes/subprocessEnv.js'
 import { whichSync, resolveExecutable } from '../processes/which.js'
 import { stripExtendedLengthPrefix } from '../files/windowsPaths.js'
@@ -558,33 +557,7 @@ function writeUserPathRegistry(powershell: (() => string | null) | undefined, ex
   if (first !== 'WRITTEN') throw new Error(first || 'the registry write printed nothing')
 }
 
-function readUserPathFile(file: string): UserPathRead {
-  let raw: string
-  try {
-    raw = readFileSync(file, 'utf8')
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code === 'ENOENT' ? { state: 'absent' } : { state: 'failed', note: errorText(e) }
-  }
-  try {
-    const parsed = JSON.parse(raw) as { kind?: unknown; value?: unknown }
-    if (typeof parsed.value !== 'string' || (parsed.kind !== 'ExpandString' && parsed.kind !== 'String')) {
-      return { state: 'failed', note: `${file} is not a {kind, value} record` }
-    }
-    return { state: 'ok', value: parsed.value, kind: parsed.kind }
-  } catch (e) {
-    return { state: 'failed', note: errorText(e) }
-  }
-}
-
-function writeUserPathFile(file: string, expected: string, value: string, kind: UserPathKind): void {
-  if (value.trim() === '') throw new Error('refusing to write an empty PATH')
-  const current = readUserPathFile(file)
-  if (current.state !== 'ok' || current.value !== expected) throw new Error('the user PATH changed since it was read; nothing was written')
-  writeFileSync(file, `${JSON.stringify({ kind, value }, null, 1)}\n`)
-}
-
 export function realPathEntryIo(opts: { powershell?: () => string | null } = {}): PathEntryIo {
-  const storeFile = flagEnv('MERCURY_USER_PATH_FILE')
   let lastZshDotDirError: string | null = null
   return {
     env: hostEnv(),
@@ -624,8 +597,7 @@ export function realPathEntryIo(opts: { powershell?: () => string | null } = {})
       }
     },
     zshDotDirError: () => lastZshDotDirError,
-    readUserPath: () => (storeFile ? readUserPathFile(storeFile) : readUserPathRegistry(opts.powershell)),
-    writeUserPath: (expected, value, kind) =>
-      storeFile ? writeUserPathFile(storeFile, expected, value, kind) : writeUserPathRegistry(opts.powershell, expected, value, kind),
+    readUserPath: () => readUserPathRegistry(opts.powershell),
+    writeUserPath: (expected, value, kind) => writeUserPathRegistry(opts.powershell, expected, value, kind),
   }
 }

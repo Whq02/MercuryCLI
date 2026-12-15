@@ -19,7 +19,7 @@ import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, normalize, parse, relative, resolve, sep } from 'node:path'
 
 import { isRemotePath } from '../remote-file-target/target.js'
-import { faultPoint, isTransientWin32FsCode, renameWithWin32RetrySync, WIN32_RENAME_RETRY_DELAYS_MS } from '../substrate/durablePublish.js'
+import { isTransientWin32FsCode, renameWithWin32RetrySync, WIN32_RENAME_RETRY_DELAYS_MS } from '../substrate/durablePublish.js'
 import { getCwd } from './cwd.js'
 import { logForDebugging } from '../logs/debugLog.js'
 import { errorMessage, isENOENT, getErrnoCode } from '../errors/errors.js'
@@ -354,7 +354,6 @@ function guardedDirectWriteSync(target: string, content: string | Buffer, encodi
     const bytes = typeof content === 'string' ? Buffer.from(content, encoding) : content
     let offset = 0
     while (offset < bytes.length) offset += writeSync(fd, bytes, offset, bytes.length - offset, offset)
-    faultPoint('direct-write', target)
     ftruncateSync(fd, bytes.length)
     fsyncSync(fd)
   } catch (err) {
@@ -430,7 +429,6 @@ function atomicWrite(
     let phase: AtomicWritePhase = 'temp-write'
     try {
       logForDebugging(`atomic write: writing ${temp}`)
-      faultPoint('temp-write', target)
       writeFileSync(temp, content, { encoding, flag: 'wx', mode: currentMode ?? options?.mode, flush: true })
       if (currentMode !== undefined) chmodSync(temp, currentMode)
       phase = 'rename'

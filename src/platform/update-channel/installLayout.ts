@@ -156,32 +156,9 @@ export function pathEntryEquals(entry: string, target: string, isWindows: boolea
 }
 
 
-const faultCounts = new Map<string, number>()
-
-function injectFault(point: string): boolean {
-  const spec = flagEnv('MERCURY_UPDATE_FAULT')
-  if (!spec) return false
-  for (const entry of spec.split(',')) {
-    const [name, countRaw] = entry.split(':')
-    if (name !== point) continue
-    const budget = countRaw ? Number(countRaw) : Number.POSITIVE_INFINITY
-    const key = `${spec}::${point}`
-    const used = faultCounts.get(key) ?? 0
-    if (used >= budget) return false
-    faultCounts.set(key, used + 1)
-    return true
-  }
-  return false
-}
-
-function renameWithRetry(from: string, to: string, faultPoint: string, isWindows: boolean): void {
+function renameWithRetry(from: string, to: string, isWindows: boolean): void {
   for (let attempt = 0; ; attempt++) {
     try {
-      if (injectFault(faultPoint)) {
-        const err = new Error(`injected ${faultPoint} failure`) as NodeJS.ErrnoException
-        err.code = 'EPERM'
-        throw err
-      }
       renameSync(from, to)
       return
     } catch (e) {
@@ -193,14 +170,9 @@ function renameWithRetry(from: string, to: string, faultPoint: string, isWindows
   }
 }
 
-function removeWithRetry(path: string, faultPoint: string, isWindows: boolean): void {
+function removeWithRetry(path: string, isWindows: boolean): void {
   for (let attempt = 0; ; attempt++) {
     try {
-      if (injectFault(faultPoint)) {
-        const err = new Error(`injected ${faultPoint} failure`) as NodeJS.ErrnoException
-        err.code = 'EPERM'
-        throw err
-      }
       rmSync(path, { recursive: true, force: true })
       return
     } catch (e) {
@@ -231,11 +203,6 @@ function pointerValueOf(raw: string): string {
 function readPointerState(path: string): PointerState {
   let raw: string
   try {
-    if (injectFault('pointer-read')) {
-      const err = new Error('injected pointer-read failure') as NodeJS.ErrnoException
-      err.code = 'EACCES'
-      throw err
-    }
     raw = readFileSync(path, 'utf8')
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === 'ENOENT') return { state: 'absent' }
@@ -267,33 +234,20 @@ export class PointerHeldError extends Error {
   }
 }
 
-function pointerStep(faultPoint: string, act: () => void): void {
-  if (injectFault(faultPoint)) {
-    const err = new Error(`injected ${faultPoint} failure`) as NodeJS.ErrnoException
-    err.code = 'EPERM'
-    throw err
-  }
-  act()
-}
-
 function writePointerFile(path: string, value: string, isWindows: boolean): void {
-  const pointerName = path.endsWith('current.txt') ? 'current' : 'previous'
-  if (injectFault(`pointer-write-${pointerName}`)) {
-    throw new Error(`injected pointer-write-${pointerName} failure`)
-  }
   const tmp = `${path}.tmp.${process.pid}`
   const line = value + '\n'
   try {
     writeFileSync(tmp, line)
     for (let round = 0; ; round++) {
       try {
-        pointerStep(`pointer-rename-${pointerName}`, () => renameSync(tmp, path))
+        renameSync(tmp, path)
         return
       } catch (renameErr) {
         if (!isWindows || !isHeldFileErrnoCode((renameErr as NodeJS.ErrnoException).code)) throw renameErr
       }
       try {
-        pointerStep(`pointer-overwrite-${pointerName}`, () => writeFileSync(path, line))
+        writeFileSync(path, line)
         return
       } catch (overwriteErr) {
         const code = (overwriteErr as NodeJS.ErrnoException).code
@@ -475,7 +429,7 @@ export function sweepUpdaterResidue(roots: LayoutRoots): SweepReport {
       }
     }
     try {
-      removeWithRetry(full, 'sweep-rm', roots.isWindows)
+      removeWithRetry(full, roots.isWindows)
     } catch (sweepErr) {
       if (!roots.isWindows) throw sweepErr
       continue
@@ -568,7 +522,7 @@ export function installPayload(roots: LayoutRoots, payloadDir: string, version: 
     onStage?.()
     let shared: Set<string> | null = null
     if (roots.isWindows) cpSync(payloadDir, staging, { recursive: true })
-    else shared = stageThroughBlobStore(payloadDir, staging, blobStoreDir(), (['clone', 'link'] as const).filter(road => !injectFault(`blob-${road}`)))
+    else shared = stageThroughBlobStore(payloadDir, staging, blobStoreDir(), ['clone', 'link'])
     const check = validatePayloadDir(staging)
     if (check.state !== 'ok') {
       rmSync(staging, { recursive: true, force: true })
@@ -584,10 +538,10 @@ export function installPayload(roots: LayoutRoots, payloadDir: string, version: 
     if (existsSync(versionDir)) {
       displaced = join(roots.versionsDir, `.replaced-${version}-${process.pid}`)
       rmSync(displaced, { recursive: true, force: true })
-      renameWithRetry(versionDir, displaced, 'displace-rename', roots.isWindows)
+      renameWithRetry(versionDir, displaced, roots.isWindows)
     }
     try {
-      renameWithRetry(staging, versionDir, 'promote-rename', roots.isWindows)
+      renameWithRetry(staging, versionDir, roots.isWindows)
     } catch (promoteErr) {
       rmSync(staging, { recursive: true, force: true })
       const promoteNote = promoteErr instanceof Error ? promoteErr.message.slice(0, 200) : String(promoteErr)
@@ -595,9 +549,6 @@ export function installPayload(roots: LayoutRoots, payloadDir: string, version: 
       let restored = false
       if (displaced && !existsSync(versionDir)) {
         try {
-          if (injectFault('restore-rename')) {
-            throw new Error('injected restore-rename failure')
-          }
           renameSync(displaced, versionDir)
           restored = true
         } catch (restoreErr) {
@@ -619,7 +570,7 @@ export function installPayload(roots: LayoutRoots, payloadDir: string, version: 
     }
     if (displaced) {
       try {
-        removeWithRetry(displaced, 'displaced-rm', roots.isWindows)
+        removeWithRetry(displaced, roots.isWindows)
       } catch (displacedErr) {
         if (!roots.isWindows) throw displacedErr
       }
@@ -709,7 +660,7 @@ export function pruneSupersededVersions(roots: LayoutRoots, live: string | reado
     }
     try {
       removeInstalledBytecode(dir)
-      removeWithRetry(dir, 'prune-rm', roots.isWindows)
+      removeWithRetry(dir, roots.isWindows)
       report.removed.push(version)
     } catch {
       report.left.push(version)
@@ -974,7 +925,7 @@ function writeOneShim(path: string, desired: string, executable: boolean, isWind
   writeFileSync(tmp, desired)
   if (executable) chmodSync(tmp, 0o755)
   try {
-    renameWithRetry(tmp, path, 'shim-rename', isWindows)
+    renameWithRetry(tmp, path, isWindows)
   } catch (error) {
     if (!isWindows || existing === null || !isHeldFileErrnoCode((error as NodeJS.ErrnoException).code)) throw error
     replaceHeldCommand(tmp, path)
@@ -1153,7 +1104,7 @@ function writeNativeRecord(roots: LayoutRoots, record: NativeCommandRecord): voi
   const tmp = `${path}.tmp.${process.pid}`
   writeFileSync(tmp, `${JSON.stringify(record, null, 2)}\n`)
   try {
-    renameWithRetry(tmp, path, 'native-record-rename', roots.isWindows)
+    renameWithRetry(tmp, path, roots.isWindows)
   } catch (error) {
     rmSync(tmp, { force: true })
     throw error
@@ -1289,7 +1240,7 @@ function takeOutNativeCommand(path: string): void {
 
 function dropTrial(file: string, isWindows: boolean): void {
   try {
-    removeWithRetry(file, 'native-trial-rm', isWindows)
+    removeWithRetry(file, isWindows)
   } catch (error) {
     passedOver(error)
   }
@@ -1347,7 +1298,7 @@ function commitNativeCommand(roots: LayoutRoots, trial: NativeTrial | null): Shi
 
 function placeNativeCommand(file: string, path: string, standing: Buffer | null, isWindows: boolean): ShimOutcome {
   try {
-    renameWithRetry(file, path, 'native-rename', isWindows)
+    renameWithRetry(file, path, isWindows)
   } catch (error) {
     if (standing === null || !isHeldFileErrnoCode((error as NodeJS.ErrnoException).code)) throw error
     replaceHeldCommand(file, path)
@@ -1361,7 +1312,7 @@ function retirePowershellEntry(roots: LayoutRoots, path: string, opts: ShimWrite
     if (existing === null) return { state: 'absent', path }
     if (!isManagedCommand(existing)) return { state: 'refused-foreign', path, note: `${path} is not Mercury's and is left as found` }
     opts.beforeRetire?.()
-    removeWithRetry(path, 'shim-retire', roots.isWindows)
+    removeWithRetry(path, roots.isWindows)
     return { state: 'removed', path }
   } catch (error) {
     return { state: 'refused-foreign', path, note: errorMessage(error) }
@@ -1705,7 +1656,7 @@ export function uninstallLayout(roots: LayoutRoots, deps: UninstallDeps = {}): U
   }
   for (const path of ownSet) {
     try {
-      removeWithRetry(path, 'uninstall-rm', roots.isWindows)
+      removeWithRetry(path, roots.isWindows)
       removedSetMembers.push(path)
     } catch {
       leftSetMembers.push(path)
@@ -1718,7 +1669,7 @@ export function uninstallLayout(roots: LayoutRoots, deps: UninstallDeps = {}): U
   if (layout !== null) {
     for (const member of ownMembers) {
       try {
-        removeWithRetry(join(roots.versionsDir, member), 'uninstall-rm', roots.isWindows)
+        removeWithRetry(join(roots.versionsDir, member), roots.isWindows)
         removedVersionMembers.push(member)
       } catch {
         leftVersionMembers.push(member)
@@ -1728,7 +1679,7 @@ export function uninstallLayout(roots: LayoutRoots, deps: UninstallDeps = {}): U
     preservedVersionsDir = true
     try {
       if (dirMembers(roots.versionsDir).length === 0) {
-        removeWithRetry(roots.versionsDir, 'uninstall-rm', roots.isWindows)
+        removeWithRetry(roots.versionsDir, roots.isWindows)
         removedVersionsDir = true
         preservedVersionsDir = false
       }

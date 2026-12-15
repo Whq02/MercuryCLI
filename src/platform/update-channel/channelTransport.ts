@@ -5,7 +5,6 @@ import { pipeline } from 'node:stream/promises'
 import type { ReadableStream as WebReadableStream } from 'node:stream/web'
 import { flagEnv } from '../substrate/flagRegistry.js'
 import { armInactivityDeadline, isDeadlineExceeded, type InactivityDeadline } from '../async/deadline.js'
-import { isLoopbackUrl, isProofShapeRun, proofShapeReason } from '../../models/roads/privacyLevel.js'
 import { getApiFetch, getProxyFetchOptions } from '../network/proxy.js'
 import { comparePrivateVersions, projectReleases, rateLimitResetMinutes, releaseByItsTag, resolveChannelRepo, type ChannelRelease, type PrivateVersion } from './channelCore.js'
 import { downloadReleaseAssets, ghRepoAccess, ghSignIn, listReleases as ghListReleases, type DownloadResult } from './ghRelease.js'
@@ -148,12 +147,7 @@ interface AnonymousGet {
   redirect: 'follow' | 'manual'
 }
 
-function anonymousRoadFenced(url: string): boolean {
-  return isProofShapeRun() && !isLoopbackUrl(url)
-}
-
 async function anonymousGet(url: string, opts: AnonymousGet): Promise<{ response: Response; deadline: InactivityDeadline }> {
-  if (anonymousRoadFenced(url)) throw new Error(`${proofShapeReason()}; pin MERCURY_UPDATE_API_BASE_URL to a loopback fixture for a proof of the anonymous road`)
   const controller = new AbortController()
   const deadline = armInactivityDeadline({
     seam: opts.seam,

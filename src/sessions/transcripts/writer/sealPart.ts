@@ -7,7 +7,7 @@ import { sleep } from '../../../platform/async/sleep.js'
 import { asRecordId } from '../../fabric/ids.js'
 import { entryToRecord, recordToEntry } from '../../fabric/entryCodec.js'
 import type { MercuryRecord } from '../../fabric/record.js'
-import { faultPoint, fsyncEnabled, publishAtomicSync } from '../../../platform/substrate/fileStore.js'
+import { fsyncEnabled, publishAtomicSync } from '../../../platform/substrate/fileStore.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { foldWorkerRecord } from '../mirrorRecord.js'
 import { keptLine, sideNote, virtualNote } from '../rowGraph.js'
@@ -213,7 +213,6 @@ export async function sealHistoryPart(file: string, line: string, boundary: Merc
     if (current.ino !== before.ino || current.dev !== before.dev || current.size !== before.size || current.mtimeMs !== before.mtimeMs) throw new Error(`History changed while sealing ${file}`)
     const header = entryToRecord({ type: 'mercury-transcript-header', fileVersion: 1, format: 'mercury-records' }, { sessionId: boundary.sessionId, nextOrdinal: () => boundary.creationOrdinal, observedAt: boundary.occurredAt, source: boundary.source })
     const marker = JSON.stringify({ annotations: { historyPart: 1, before: end, carry: carrySize, boundary: boundary.recordId }, ...header }) + '\n'
-    faultPoint('seal-part', file)
     archive(file, part)
     publishAtomicSync(`${part}.index`, fileContents(staging), { mode: 0o600 })
     rmSync(staging)

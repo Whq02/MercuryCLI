@@ -7,7 +7,7 @@ import { logForDebugging } from '../logs/debugLog.js'
 import { recordRefusedDurableFile } from './storeRecovery.js'
 import { getErrnoCode } from '../errors/errors.js'
 import * as lockfile from '../storage/lockfile.js'
-import { durableAtomicPublish, faultPoint } from './durablePublish.js'
+import { durableAtomicPublish } from './durablePublish.js'
 import { passedOver } from '../errors/passedOver.js'
 import { pidAlive } from '../processes/pidAlive.js'
 
@@ -318,7 +318,6 @@ async function runJournaledOperationInner<R>(
     markOperationLiveInProcess(op.operationId)
     try {
       await publishOp(journalDir, op)
-      faultPoint('journal-after-prepare', opPath(journalDir, op.operationId))
     } catch (e) {
       clearOperationLiveInProcess(op.operationId)
       throw e
@@ -332,7 +331,6 @@ async function runJournaledOperationInner<R>(
     op = { ...op, state: 'applying' }
     await publishOp(journalDir, op)
     for (const stepSpec of spec.steps) {
-      faultPoint('journal-before-step', `${opPath(journalDir, op.operationId)}#${stepSpec.id}`)
       const res = await stepSpec.run()
       op = {
         ...op,
@@ -343,11 +341,9 @@ async function runJournaledOperationInner<R>(
         ),
       }
       await publishOp(journalDir, op)
-      faultPoint('journal-after-step', `${opPath(journalDir, op.operationId)}#${stepSpec.id}`)
     }
     const result = spec.result?.()
     op = { ...op, state: 'committed', ...(result !== undefined ? { result } : {}) }
-    faultPoint('journal-before-commit', opPath(journalDir, op.operationId))
     await publishOp(journalDir, op)
     void compactJournalDir(journalDir).catch(passedOver)
     return { outcome: 'committed', operationId: op.operationId, result, replayed: false }
@@ -426,7 +422,6 @@ export async function recoverJournalDir(
       continue
     }
     try {
-      faultPoint('journal-recover-op', opPath(dir, op.operationId))
       if (op.state === 'compensating') {
         if (handler.compensate) await handler.compensate(op)
         await transition(dir, op, 'aborted')

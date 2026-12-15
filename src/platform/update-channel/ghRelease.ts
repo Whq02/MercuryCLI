@@ -1,10 +1,8 @@
 import { formatTimeLimit } from '../text/format.js'
 import { execFile, type ChildProcess } from 'node:child_process'
 import { registerCleanup } from '../processes/cleanupRegistry.js'
-import { isProofShapeRun, proofShapeReason } from '../../models/roads/privacyLevel.js'
 import { subprocessEnv } from '../processes/subprocessEnv.js'
 import { projectReleases, type ChannelRelease } from './channelCore.js'
-import { flagEnv } from '../substrate/flagRegistry.js'
 import { passedOver } from '../errors/passedOver.js'
 
 const GH_TIMEOUT_MS = 120_000
@@ -12,7 +10,6 @@ const DOWNLOAD_TIMEOUT_MS = 15 * 60_000
 const MAX_GH_BYTES = 20 * 1024 * 1024
 const GH_DEADLINE_EXIT = 124
 const GH_SPAWN_FAILED_EXIT = 127
-const GH_FENCED_PREFIX = 'the GitHub CLI is not consulted: '
 
 const GH_DEADLINE_HOLDER = [
   "const { spawn } = require('node:child_process')",
@@ -31,13 +28,8 @@ const GH_DEADLINE_HOLDER = [
   "process.on('SIGINT', () => end(130))",
 ].join('\n')
 
-function ghDeadlineMs(requested: number): number {
-  const pinned = Number(flagEnv('MERCURY_GH_TIMEOUT_MS') ?? '')
-  return Number.isFinite(pinned) && pinned > 0 ? Math.round(pinned) : requested
-}
-
-function ghSpawnArgv(transport: string[], args: string[], deadlineMs: number): string[] {
-  return [process.execPath, '-e', GH_DEADLINE_HOLDER, String(deadlineMs), ...transport, ...args]
+function ghSpawnArgv(args: string[], deadlineMs: number): string[] {
+  return [process.execPath, '-e', GH_DEADLINE_HOLDER, String(deadlineMs), 'gh', ...args]
 }
 
 const inFlight = new Set<ChildProcess>()
@@ -64,49 +56,15 @@ type GhRepoAccess = { state: 'ok' } | { state: 'no-repo-access'; note: string; r
 
 type GhResult = { state: 'ok'; stdout: string } | { state: 'error'; enoent: boolean; stderr: string }
 
-let skippedGhCmdNotice: string | null = null
-
-export function consumeSkippedGhCmdNotice(): string | null {
-  const notice = skippedGhCmdNotice
-  skippedGhCmdNotice = null
-  return notice
-}
-
-function ghArgv(): string[] {
-  const pinned = flagEnv('MERCURY_GH_CMD')
-  if (pinned) {
-    try {
-      const parsed: unknown = JSON.parse(pinned)
-      if (Array.isArray(parsed) && parsed.length > 0 && parsed.every(x => typeof x === 'string')) {
-        skippedGhCmdNotice = null
-        return parsed as string[]
-      }
-      skippedGhCmdNotice = 'MERCURY_GH_CMD is not a JSON list of strings (expected a non-empty JSON array of strings), so it is not used and plain gh ran; fix or unset it.'
-    } catch (error) {
-      passedOver(error)
-      const msg = error instanceof Error ? error.message : String(error)
-      skippedGhCmdNotice = `MERCURY_GH_CMD is not a JSON list of strings (${msg}), so it is not used and plain gh ran; fix or unset it.`
-    }
-  } else {
-    skippedGhCmdNotice = null
-  }
-  return ['gh']
-}
-
 interface GhSpawnOptions {
   timeoutMs?: number
   cwd?: string
   maxBuffer?: number
 }
 
-function ghFenced(): boolean {
-  return isProofShapeRun() && flagEnv('MERCURY_GH_CMD') === undefined
-}
-
 export function gh(args: string[], opts: GhSpawnOptions = {}): Promise<GhResult> {
-  if (ghFenced()) return Promise.resolve({ state: 'error', enoent: true, stderr: `${GH_FENCED_PREFIX}${proofShapeReason()}; pin MERCURY_GH_CMD to a fixture transport for a proof of the gh road` })
-  const deadlineMs = ghDeadlineMs(opts.timeoutMs ?? GH_TIMEOUT_MS)
-  const argv = ghSpawnArgv(ghArgv(), args, deadlineMs)
+  const deadlineMs = opts.timeoutMs ?? GH_TIMEOUT_MS
+  const argv = ghSpawnArgv(args, deadlineMs)
   const maxBuffer = opts.maxBuffer ?? MAX_GH_BYTES
   armInFlightCleanup()
   return new Promise(resolve => {
@@ -133,11 +91,10 @@ export async function ghSignIn(): Promise<GhSignIn> {
   const auth = await gh(['auth', 'status'])
   if (auth.state === 'ok') return { state: 'ok' }
   if (auth.enoent) {
-    const fenced = auth.stderr.startsWith(GH_FENCED_PREFIX)
     return {
       state: 'gh-missing',
-      note: fenced ? auth.stderr : 'the GitHub CLI (gh) is not installed or not on PATH',
-      remedy: fenced ? 'unset MERCURY_LOCAL_PROBE_TARGETS outside a proof' : 'install it from https://cli.github.com and run `gh auth login`',
+      note: 'the GitHub CLI (gh) is not installed or not on PATH',
+      remedy: 'install it from https://cli.github.com and run `gh auth login`',
     }
   }
   return {
