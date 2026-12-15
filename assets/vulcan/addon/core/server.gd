@@ -397,8 +397,8 @@ func _poll_play_state(delta: float) -> void:
 		return
 	_was_playing = playing
 	emit_vulcan_event("play_started" if playing else "play_stopped", {})
-	if not playing and _runtime != null:
-		_drop(_runtime)
+	if not playing:
+		disconnect_runtime()
 
 func _send(conn: Conn, frame: Dictionary) -> void:
 	if conn == null or conn.peer == null:
@@ -413,6 +413,9 @@ func _send(conn: Conn, frame: Dictionary) -> void:
 		_drop(conn)
 		return
 	conn.peer.put_data(bytes)
+
+func disconnect_runtime() -> void:
+	_drop(_runtime)
 
 func _drop(conn: Conn) -> void:
 	if conn == null:

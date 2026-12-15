@@ -381,11 +381,7 @@ static func _playtest_run(args: Dictionary, ctx: MercuryVulcanContext) -> Dictio
 	if ctx.server.runtime_connected():
 		if ctx.editor.is_playing_scene():
 			return ctx.err("ALREADY_PLAYING", "a bridged play session is already live", "scene_stop first — playtest_run wants a fresh run for clean evidence")
-		var linger0 := Time.get_ticks_msec()
-		while ctx.server.runtime_connected() and Time.get_ticks_msec() - linger0 < 3000:
-			await tree.create_timer(0.1).timeout
-		if ctx.server.runtime_connected():
-			return ctx.err("ALREADY_PLAYING", "a runtime bridge is still connected though the editor reports no play session", "scene_stop, then retry — or restart the editor if this persists")
+		ctx.server.disconnect_runtime()
 	var duration := clampi(int(args.get("duration_ms", 5000)), 500, 30000)
 	var settle := clampi(int(args.get("settle_ms", 1500)), 0, 10000)
 	var attach_timeout := clampi(int(args.get("attach_timeout_ms", 45000)), 5000, 180000)
