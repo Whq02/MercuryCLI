@@ -62,7 +62,7 @@ export function engineLimits(machine: Pick<EngineMachine, 'usableBytes' | 'gpu' 
   }
 }
 
-export function engineStartTight(placed: ReturnType<typeof placeEngine>, freeBytes: number): boolean {
+function engineStartTight(placed: ReturnType<typeof placeEngine>, freeBytes: number): boolean {
   return freeBytes < placed.baseMemoryBytes && !(placed.fits && onCard(placed.backend) && placed.placement !== 'gpu-cpu')
 }
 

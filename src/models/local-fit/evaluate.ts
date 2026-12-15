@@ -22,7 +22,7 @@ export type LocalFitSource = 'projection' | 'measured' | 'estimate'
 export type LocalFitBackendPolicy = 'gpu-preferred' | 'gpu-only' | 'cpu-only'
 export type LocalPlacement = 'gpu' | 'gpu-cpu' | 'cpu'
 
-export const LOCAL_FIT_PARTIAL_MIN_SHARE = 0.5
+const LOCAL_FIT_PARTIAL_MIN_SHARE = 0.5
 const LOCAL_FIT_PARTIAL_MIN_VRAM_BYTES = 256 * MIB
 
 export type LocalFitKv = { geometry: KvGeometry } | { bytesPerToken: number }

@@ -17,7 +17,7 @@ export const LOCAL_FIT_CPU_SHARE = 0.7
 export const LOCAL_FIT_METAL_TARGET_BYTES = GIB
 export const LOCAL_FIT_EXTERNAL_MARGIN_BYTES = 512 * MIB
 export const LOCAL_FIT_CPU_RUNTIME_BYTES = 2 * GIB
-export const LOCAL_FIT_CONTEXT_ALLOWANCE_BYTES = 350 * MIB
+const LOCAL_FIT_CONTEXT_ALLOWANCE_BYTES = 350 * MIB
 
 export type LocalGpuBackend = 'metal' | 'cuda' | 'vulkan'
 export type LocalBackend = LocalGpuBackend | 'cpu'

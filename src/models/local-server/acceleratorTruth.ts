@@ -1,7 +1,7 @@
 import type { GraphicsDrivers } from '../local-engine/server/identity.js'
 import { runProbeOutput } from '../local-fit/index.js'
 
-export function runForOutput(file: string, args: string[]): Promise<string | undefined> {
+function runForOutput(file: string, args: string[]): Promise<string | undefined> {
   return runProbeOutput(file, args)
 }
 
