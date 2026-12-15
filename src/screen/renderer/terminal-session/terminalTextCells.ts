@@ -9,9 +9,8 @@ const DEFAULT_TEXT_CELL_PROFILE: TextCellProfile = { joinerCells: 0, shapeRtl: f
 const EXPLICIT_BIDI_PROFILE: TextCellProfile = { joinerCells: 0, shapeRtl: true, explicitBidi: true }
 const ITERM_EXPLICIT_BIDI_SINCE = '3.7.6'
 
-export function terminalTextCells(
-  env: Record<string, string | undefined> = hostEnv(),
-): TextCellProfile {
+export function terminalTextCells(): TextCellProfile {
+  const env = hostEnv()
   if (env.TERM_PROGRAM === 'iTerm.app') {
     const version = coerce(env.TERM_PROGRAM_VERSION)
     return version !== null && gte(version, ITERM_EXPLICIT_BIDI_SINCE) ? EXPLICIT_BIDI_PROFILE : DEFAULT_TEXT_CELL_PROFILE

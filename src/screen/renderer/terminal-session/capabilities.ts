@@ -141,16 +141,9 @@ const ADDITIONAL_HYPERLINK_TERMINALS = [
   'iTerm2',
 ]
 
-type EnvLike = Record<string, string | undefined>
-type SupportsHyperlinksOptions = {
-  env?: EnvLike
-  stdoutSupported?: boolean
-}
-
-export function supportsHyperlinks(options?: SupportsHyperlinksOptions): boolean {
-  const stdoutSupported = options?.stdoutSupported ?? supportsHyperlinksLib.stdout
-  if (stdoutSupported) return true
-  const env = options?.env ?? hostEnv()
+export function supportsHyperlinks(): boolean {
+  if (supportsHyperlinksLib.stdout) return true
+  const env = hostEnv()
   const termProgram = env['TERM_PROGRAM']
   if (termProgram && ADDITIONAL_HYPERLINK_TERMINALS.includes(termProgram)) return true
   const lcTerminal = env['LC_TERMINAL']

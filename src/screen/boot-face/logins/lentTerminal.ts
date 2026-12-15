@@ -3,13 +3,11 @@ import { drainStdin, returnPressedWhileLent } from '../../renderer/instance/stdi
 import { CURSOR_HOME, ERASE_SCREEN } from '../../../platform/terminal/csi.js'
 import instances from '../../renderer/instances.js'
 
-type LentStreams = { stdin?: NodeJS.ReadStream; stdout?: NodeJS.WriteStream }
-
 const RETURN_TO_MERCURY_WORDS = 'Press Enter to return to Mercury…'
 
-export async function showSignInAddressLine(address: string, streams: LentStreams = {}): Promise<boolean> {
-  const stdin = streams.stdin ?? process.stdin
-  const stdout = streams.stdout ?? process.stdout
+export async function showSignInAddressLine(address: string): Promise<boolean> {
+  const stdin = process.stdin
+  const stdout = process.stdout
   const instance = instances.get(stdout)
   if (!stdin.isTTY || !stdout.isTTY || instance === undefined) return false
 

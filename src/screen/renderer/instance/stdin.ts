@@ -15,7 +15,7 @@ function rawModeOn(stdin: NodeJS.ReadStream): boolean {
   return (stdin as { isRaw?: boolean }).isRaw === true
 }
 
-export function drainStdin(stdin: NodeJS.ReadStream = process.stdin): void {
+export function drainStdin(stdin: NodeJS.ReadStream): void {
   if (!stdin.isTTY) return
   try {
     while (stdin.read() !== null) {}
