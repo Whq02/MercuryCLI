@@ -13,7 +13,9 @@ const VT_MODE_FLOORS = { bun: '>=1.2.23', node: '>=22.17.0 <23.0.0 || >=24.2.0' 
 
 type HostChords = { modeCycle: string; imagePaste: string; copyRows: Record<string, BoundIn<'Scroll'>> }
 
-function hostChords(platform: NodeJS.Platform, versions: NodeJS.ProcessVersions): HostChords {
+function hostChords(): HostChords {
+  const platform = process.platform
+  const versions = process.versions
   const windows = platform === 'win32'
   const consoleHasVtMode = (): boolean => (versions.bun ? satisfies(versions.bun, VT_MODE_FLOORS.bun) : satisfies(versions.node, VT_MODE_FLOORS.node))
   return {
@@ -23,7 +25,7 @@ function hostChords(platform: NodeJS.Platform, versions: NodeJS.ProcessVersions)
   }
 }
 
-const HOST = hostChords(process.platform, process.versions)
+const HOST = hostChords()
 
 const SELECT_LIST_KEYS = {
   wheel: { wheelup: 'select:previous', wheeldown: 'select:next' },

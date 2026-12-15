@@ -11,15 +11,14 @@ import { csi } from '../../platform/terminal/csi.js'
 
 export type ColorType = 'foreground' | 'background'
 
-export function shouldHonorNoColor(
-  env: Record<string, string | undefined> = hostEnv(),
-): boolean {
+export function shouldHonorNoColor(): boolean {
+  const env = hostEnv()
   const noColor = env.NO_COLOR
   const forceColor = env.FORCE_COLOR
   return Boolean(noColor) && (forceColor === undefined || !['', '1', '2', '3', 'true'].includes(forceColor))
 }
 
-export const MERCURY_HONORS_NO_COLOR = shouldHonorNoColor(hostEnv())
+export const MERCURY_HONORS_NO_COLOR = shouldHonorNoColor()
 
 function honorNoColor(): boolean {
   if (MERCURY_HONORS_NO_COLOR) {
@@ -31,11 +30,12 @@ function honorNoColor(): boolean {
 export const CHALK_DISABLED_FOR_NO_COLOR = honorNoColor()
 if (hostEnv().FORCE_COLOR !== undefined && !['', '1', '2', '3', 'true'].includes(hostEnv().FORCE_COLOR!)) chalk.level = 0
 
-function unknownTermTakesColor(env: Record<string, string | undefined>): boolean {
-  if (shouldHonorNoColor(env) || env.FORCE_COLOR !== undefined || env.CI !== undefined) return false
+function unknownTermTakesColor(): boolean {
+  const env = hostEnv()
+  if (shouldHonorNoColor() || env.FORCE_COLOR !== undefined || env.CI !== undefined) return false
   return Boolean(env.TERM) && env.TERM !== 'dumb'
 }
-if (chalk.level === 0 && process.stdout.isTTY && unknownTermTakesColor(hostEnv())) chalk.level = 1
+if (chalk.level === 0 && process.stdout.isTTY && unknownTermTakesColor()) chalk.level = 1
 
 export function truecolorFingerprint(
   env: Record<string, string | undefined> = hostEnv(),
@@ -104,8 +104,9 @@ export function truecolorEcho(setting: string): boolean {
   return /(?:^|;)48[:;]2[:;](?:\d*[:;])?1[:;]2[:;]3(?:;|m|$)/.test(setting)
 }
 
-export function truecolorAskable(env: Record<string, string | undefined> = hostEnv()): boolean {
-  if (chalk.level >= 3 || shouldHonorNoColor(env) || env.FORCE_COLOR !== undefined) return false
+export function truecolorAskable(): boolean {
+  const env = hostEnv()
+  if (chalk.level >= 3 || shouldHonorNoColor() || env.FORCE_COLOR !== undefined) return false
   if (env.TMUX || env.STY || env.TERM_PROGRAM === 'Apple_Terminal' || readTruecolorFlag() !== undefined) return false
   const term = env.TERM
   return term !== undefined && term !== 'dumb' && term !== 'linux' && !term.startsWith('screen')
