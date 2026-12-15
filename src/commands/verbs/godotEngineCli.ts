@@ -56,7 +56,7 @@ function godotCliUsage(cliName: string): string {
     `  ${cliName} godot frames diff <a.png> <b.png> [--threshold <0..255>]`,
     `  ${cliName} godot frames stats <frame.png> [--max-lag <n>] [--grid <columns>x<rows>]`,
     `  ${cliName} godot frames contact-sheet <id>`,
-    'Each verb prints its record as JSON; run exits 0 on allPass, check on no diagnostics or proof drift, cancel and result on success, 2 on a usage or project error.',
+    'Each verb prints its record as JSON; run exits 0 on allPass, check on no diagnostics or failed probes, cancel and result on success, 2 on a usage or project error.',
   ].join('\n')
 }
 

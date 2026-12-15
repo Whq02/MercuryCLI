@@ -17,7 +17,6 @@ export const EARLY_DOC_RELEASES = `## 1.0.0-beta.16
 - Fixed a background command's completion reaching the agent only at the end of its turn: it is offered at the next tool boundary
 - Fixed a new chat refusing to start when the saved default model's family had no credential: the chat starts on the newest signed-in family with one warning naming the way back, and /model in that chat saves a new default
 - Changed the Gemini model picker's refusal to name the source it tried and the HTTP status, with the remedy on its own line
-- Fixed a test fixture key reaching a real credential store: a login write is refused when the config home is the operator's, and a stored key of the fixture's shape is named as a test key with the command to remove it
 - Fixed a Mercury window opened during the previous daemon's shutdown waiting thirty seconds and then refusing to start a chat: the new window starts its own daemon as soon as the old one has left
 - Changed a typed message and a background completion waiting together at the end of a turn: the message starts the next turn and the completion is read inside it
 - Fixed a confirmed failover losing its note when the model landed: the landing publishes the switched model, so the note and the strip's mark stay
@@ -133,7 +132,7 @@ export const PRE_DOC_RELEASES = `## 1.0.0-beta.12
 - Fixed a task notification redrawn under every new message until it aged out, and a boot that waited on a tool probe
 - Added a ledger of unread notices: an idle agent that missed a completion is nudged after three minutes, and its crew row shows the count
 - Added refactors through the language service: rename, move a declaration, and code actions by kind, each previewed as data before it is applied
-- Added Godot captures, frame statistics and settled profiles as engine jobs, a bridge per Godot instance, a runtime query surface, file leases without a team, a proof-drift check, and the engine's own profiler over the debugger protocol
+- Added Godot captures, frame statistics and settled profiles as engine jobs, a bridge per Godot instance, a runtime query surface, file leases without a team, and the engine's own profiler over the debugger protocol
 - Changed the catalog to withhold a tool whose machine dependency is absent, with a doctor row naming why
 - Changed the words a message sent mid-turn arrives with, and its row now carries the time it was sent
 - Added the box's state and the session's scratchpad to what the model is told
@@ -179,7 +178,7 @@ export const PRE_DOC_RELEASES = `## 1.0.0-beta.12
 - Changed the sign-in list to open on the right row
 - Changed /model to list real models only, in the order OpenAI, Anthropic, OpenRouter, then the rest
 - Removed three environment variables that had no effect: MERCURY_IDLE_THRESHOLD_MINUTES, MERCURY_IDLE_TOKEN_THRESHOLD and MERCURY_AGENT_ID
-- Changed commands run from a session to see your own environment, not Mercury's internal stamps; the proof suites refuse to start under such stamps
+- Changed commands run from a session to see your own environment, not Mercury's internal stamps
 - Added append and section modes to the Edit tool, and Eval cells that keep their state and report every nested call when something fails
 - Added a write scope for sibling worktrees through --add-dir, a reviewer agent that works on a frozen copy of a commit, and a held state for a message sent during a compaction
 - Fixed a GPT reply cut off after a tool call breaking every later request of the session, and automatic compaction retrying a summary the provider had refused; the refusal is now reported once with the way out
