@@ -15,7 +15,7 @@ import {
 import { type TsModule, type LspPosition, offsetAt, fromUri } from './sidecar/lsp.js'
 import { type Project, SidecarState } from './sidecar/state.js'
 import { type DiagnosticsDesk, openDiagnosticsDesk } from './sidecar/diagnostics.js'
-import { type WorkspaceCompiler, openCompilerDoor, resolveWorkspaceCompiler } from './sidecar/workspaceCompiler.js'
+import { openCompilerDoor, resolveWorkspaceCompiler } from './sidecar/workspaceCompiler.js'
 import { definitionRequest, implementationRequest, typeDefinitionRequest, referencesRequest, hoverRequest, documentSymbolRequest, workspaceSymbolRequest, projectUseInput, type ProjectUseInput, type ProjectUseReport } from './sidecar/requests/navigation.js'
 import { prepareCallHierarchyRequest, incomingCallsRequest, outgoingCallsRequest } from './sidecar/requests/callHierarchy.js'
 import { formattingRequest, rangeFormattingRequest } from './sidecar/requests/formatting.js'
@@ -44,8 +44,6 @@ export function loadTypescript(tsPath: string): TsModule {
 }
 
 interface SidecarOptions {
-  typescriptPath?: string
-  workspaceCompiler?: WorkspaceCompiler
   readProjects?: (input: ProjectUseInput, signal: AbortSignal) => Promise<ProjectUseReport[]>
   log?: (line: string) => void
 }
@@ -133,7 +131,6 @@ export function runTsLspSidecar(
                 : (p.rootPath ?? process.cwd()),
           )
           const tsPath =
-            opts.typescriptPath ??
             p.initializationOptions?.typescriptPath ??
             resolveWorkspaceTypescript(root)
           if (!tsPath) {
@@ -150,7 +147,7 @@ export function runTsLspSidecar(
           desk?.stop()
           state = st
           log(`initialized: typescript@${ts.version} root=${root}`)
-          const compiler = opts.workspaceCompiler ?? resolveWorkspaceCompiler(root)
+          const compiler = resolveWorkspaceCompiler(root)
           const door = compiler?.command !== undefined ? openCompilerDoor({ ...compiler, command: compiler.command }, root, st, log) : undefined
           if (door) st.settled = file => door.settled(file)
           else if (compiler) log(`the workspace's typescript@${compiler.version} has no executable for ${process.platform}-${process.arch}; typescript@${ts.version} answers its diagnostics`)

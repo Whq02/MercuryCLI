@@ -95,7 +95,7 @@ function migrateBrowserSecret(ref: string, entry: unknown, service: string, file
   }
 }
 
-export function resolveBrowserSecret(ref: string, opts?: { fileDir?: string; origin?: string }): BrowserSecretResolution {
+export function resolveBrowserSecret(ref: string, opts?: { origin?: string }): BrowserSecretResolution {
   if (!BROWSER_SECRET_REF_GRAMMAR.test(ref)) {
     return {
       state: 'refused',
@@ -104,7 +104,7 @@ export function resolveBrowserSecret(ref: string, opts?: { fileDir?: string; ori
   }
   const fromEnv = hostEnv()[`${BROWSER_SECRET_ENV_PREFIX}${ref}`]
   if (typeof fromEnv === 'string' && fromEnv !== '') return { state: 'ok', value: fromEnv, source: 'env' }
-  const dir = opts?.fileDir ?? getMercuryHome()
+  const dir = getMercuryHome()
   const file = path.join(dir, BROWSER_SECRETS_FILENAME)
   const roads = `set ${BROWSER_SECRET_ENV_PREFIX}${ref}, or add "${ref}" to ${file} (owner-only file mode)`
   const note = `secret ${ref} is not registered — ${roads}`

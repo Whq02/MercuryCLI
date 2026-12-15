@@ -10,11 +10,3 @@ export async function runWebLspSidecarEntry(): Promise<never> {
   })
   process.exit(code)
 }
-
-const directArg = (process.argv[1] ?? '').replaceAll('\\', '/')
-if (
-  directArg.endsWith('web-sidecar/entry.ts') ||
-  directArg.endsWith('web-sidecar/entry.js')
-) {
-  void runWebLspSidecarEntry()
-}

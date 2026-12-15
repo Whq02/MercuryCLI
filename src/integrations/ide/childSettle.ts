@@ -10,8 +10,6 @@ const KILL_SETTLE_MS = 2_000
 interface ChildSettleOptions {
   timeoutMs: number
   signal?: AbortSignal
-  closeDrainMs?: number
-  killSettleMs?: number
 }
 
 interface ChildSettlement {
@@ -23,8 +21,6 @@ interface ChildSettlement {
 }
 
 export function settleChildRun(child: ChildProcess, opts: ChildSettleOptions): Promise<ChildSettlement> {
-  const closeDrainMs = opts.closeDrainMs ?? CLOSE_DRAIN_MS
-  const killSettleMs = opts.killSettleMs ?? KILL_SETTLE_MS
   return new Promise<ChildSettlement>(resolve => {
     let settled = false
     let exited: { code: number | null; signal: NodeJS.Signals | null } | null = null
@@ -47,7 +43,7 @@ export function settleChildRun(child: ChildProcess, opts: ChildSettleOptions): P
       settle({ code: exited?.code ?? null, signal: exited?.signal ?? null })
     const forceEnd = (): void => {
       void endProcessTree(child, 'SIGKILL')
-      arm(settleFromExit, killSettleMs)
+      arm(settleFromExit, KILL_SETTLE_MS)
     }
     function onAbort(): void {
       if (settled) return
@@ -57,7 +53,7 @@ export function settleChildRun(child: ChildProcess, opts: ChildSettleOptions): P
 
     child.on('exit', (code, signal) => {
       exited = { code, signal }
-      arm(settleFromExit, closeDrainMs)
+      arm(settleFromExit, CLOSE_DRAIN_MS)
     })
     child.on('close', (code, signal) => {
       exited = exited ?? { code, signal }
