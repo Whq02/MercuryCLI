@@ -617,7 +617,6 @@ const STDOUT_DRAIN_POLL_MS = 10
 function waitForStdoutEvent(
   stdout: DrainableStdout,
   pressure: PressureState | undefined,
-  pollMs: number,
 ): Promise<void> {
   const remove = stdout.off?.bind(stdout) ?? stdout.removeListener?.bind(stdout)
   const canListen = typeof stdout.on === 'function' && remove !== undefined
@@ -643,14 +642,13 @@ function waitForStdoutEvent(
       for (const event of events) stdout.on!(event, wake)
     }
   })
-  return withDeadline(eventWake, pollMs, () => {
+  return withDeadline(eventWake, STDOUT_DRAIN_POLL_MS, () => {
     cleanup()
   })
 }
 
 async function drainPipedStdoutForExit(): Promise<{ drained: boolean; remainingBytes: number }> {
   const stdout: DrainableStdout = process.stdout
-  const pollMs: number = STDOUT_DRAIN_POLL_MS
   if (stdout.isTTY) return { drained: true, remainingBytes: 0 }
   const pressure = stdoutPressure.get(stdout)
   const readerGone = (): boolean => pressure?.readerGone === true
@@ -661,10 +659,10 @@ async function drainPipedStdoutForExit(): Promise<{ drained: boolean; remainingB
   if (waiting()) {
     if (canWaitEvent) {
       while (waiting()) {
-        await waitForStdoutEvent(stdout, pressure, pollMs)
+        await waitForStdoutEvent(stdout, pressure)
       }
     } else {
-      await pollUntil(() => (waiting() ? undefined : true), pollMs, Infinity, () => true)
+      await pollUntil(() => (waiting() ? undefined : true), STDOUT_DRAIN_POLL_MS, Infinity, () => true)
     }
   }
   const remainingBytes = stdout.writableLength
