@@ -213,6 +213,3 @@ export function readLiveAccountFacts(
   }
 }
 
-export function liveFactsForSessionFire(account: Pick<ScheduleAccountV1, 'family' | 'source' | 'modelKey'>): LiveAccountFactsV1 {
-  return readLiveAccountFacts(account)
-}

@@ -1,7 +1,7 @@
 import type { makeConcourseDispatchHandler } from '../concourse-workers/concourseDispatch.js'
 import { makeConcourseAdmitHandler, readSessionWorkers } from '../concourse-workers/concourseWorkers.js'
 import { isProcessAlive } from '../control/ownerWatch.js'
-import { deriveScheduleAccountForModel, liveFactsForSessionFire } from '../saturn/saturnAccount.js'
+import { deriveScheduleAccountForModel, readLiveAccountFacts } from '../saturn/saturnAccount.js'
 import { makeSaturnBirthPort } from '../saturn/saturnBirth.js'
 import { startSaturnTicker } from '../saturn/saturnTicker.js'
 import { onSeatSpawned, pushScheduleRosterForSession } from '../session-seat/sessionSeat.js'
@@ -24,7 +24,7 @@ export function armSaturn(state: DaemonRunState, { concourseDispatchHandler, war
       },
       liveFacts: account => {
         refreshSignInReads()
-        return liveFactsForSessionFire(account)
+        return readLiveAccountFacts(account)
       },
       deriveAccount: modelKey => {
         refreshSignInReads()
