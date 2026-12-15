@@ -178,7 +178,7 @@ export async function reactivateConcourseSession(
           restampSessionKit(next, kit, kitSource, args.by)
           stampSpawnPosture(next, { permissionMode: claimPosture, ...(args.permissionModeTyped === true ? { permissionModeTyped: true as const } : {}), ...(args.bypassConsent === true ? { bypassConsent: true as const } : {}), kind })
           workers[short] = next
-        }, undefined)
+        })
       } catch (error) {
         roster.kill?.(short)
         return recordsTakeNoWrite(error)
@@ -215,7 +215,7 @@ export async function reactivateConcourseSession(
         else delete w.keyless
         if (isolationDrift) w.isolation = claimIsolation
         if (runnerArgvDrift && args.runnerArgv !== undefined) w.runnerArgv = [...args.runnerArgv]
-      }, undefined)
+      })
     } catch (error) {
       return recordsTakeNoWrite(error)
     }
@@ -253,7 +253,7 @@ export async function reactivateConcourseSession(
         if (!w || w.endedAt !== undefined) return
         restampSessionKit(w, kit, kitSource, args.by)
         if (args.atRest === true) stampTakenBackAtRest(w)
-      }, undefined)
+      })
     } catch (error) {
       console.error(`[daemon] ${rec.runnerId}: the kit of the reactivated session was not stamped on its session record: ${error instanceof Error ? error.message : String(error)}`)
     }

@@ -137,7 +137,7 @@ export function makeConcourseControl(state: DaemonRunState, { concourseDispatchH
     if (action === SESSION_VERBS.park.daemon.action) {
       const options = reason === ARCHIVE_REASON ? { reason } : undefined
       if (!parkingThisRunner(rec) && roster && rec.pid !== undefined && !isNewbornRecord(rec) && !turnInFlightOf(rec) && workerPidAlive(rec) && rec.attachedAt === undefined) {
-        const retired = await retireConcourseSession(sessionId, by, roster, undefined, options)
+        const retired = await retireConcourseSession(sessionId, by, roster, options)
         if (retired.outcome === 'parked') return { outcome: 'applied' as const, detail: `parked ${retired.runnerId}` }
         return retired.fenced ? parkReply(rec.runnerId, 0) : { outcome: 'refused' as const, detail: `${retired.runnerId ?? rec.runnerId}: ${retired.reason}` }
       }

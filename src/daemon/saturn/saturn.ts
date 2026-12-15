@@ -294,7 +294,6 @@ export function applyConcourseScheduleOp(
   req: ScheduleOpRequestV1,
   by: string,
   deps: ScheduleOpDepsV1,
-  dir?: string,
 ): ScheduleOpOutcome {
   let out: ScheduleOpOutcome = {
     outcome: 'refused',
@@ -425,7 +424,7 @@ export function applyConcourseScheduleOp(
         return
       }
     }
-  }, dir)
+  })
   return out
 }
 
@@ -467,7 +466,6 @@ export function markSaturnFired(
   sessionId: string,
   scheduleId: string,
   firedAt: number,
-  dir?: string,
 ): 'marked' | 'spent' | 'missing' {
   let out: 'marked' | 'spent' | 'missing' = 'missing'
   updateConcourseWorkers(workers => {
@@ -484,7 +482,7 @@ export function markSaturnFired(
     }
     schedule.lastFiredAt = firedAt
     out = 'marked'
-  }, dir)
+  })
   return out
 }
 

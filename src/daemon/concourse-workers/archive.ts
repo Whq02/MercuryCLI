@@ -36,7 +36,7 @@ export async function archiveIdleSession(rec: ConcourseWorkerRecordV1, by: strin
     return saved?.sessionId === rec.sessionId && saved.parkedAt !== undefined && saved.parkReason === ARCHIVE_REASON ? applied : unavailable
   }
   if (!roster || !workerPidAlive(rec)) return unavailable
-  const result = await retireConcourseSession(rec.sessionId, by, roster, undefined, { reason: ARCHIVE_REASON })
+  const result = await retireConcourseSession(rec.sessionId, by, roster, { reason: ARCHIVE_REASON })
   if (result.outcome !== 'parked') return busy
   const saved = readSessionWorkers()[rec.runnerId]
   return saved?.sessionId === rec.sessionId && saved.parkedAt !== undefined && saved.parkReason === ARCHIVE_REASON ? applied : unavailable

@@ -62,7 +62,7 @@ export async function warmSeatAnswer({ req, deps, workspaceId, spareDefault, eff
         ...(req.bypassConsent === true ? { bypassConsent: true as const } : {}),
         kind,
       }
-    }, undefined)
+    })
   } catch (error) {
     deps.roster()?.kill?.(runnerId)
     return { ok: false, code: 'not-ready', error: `no session was started: ${error instanceof Error ? error.message : String(error)}` }

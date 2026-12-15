@@ -28,8 +28,8 @@ interface SaturnBoxFileV1 {
   heldFires: HeldFireV1[]
 }
 
-export function saturnBoxSchedulesPath(dir: string = daemonDir()): string {
-  return join(dir, 'saturn-box-schedules.json')
+export function saturnBoxSchedulesPath(): string {
+  return join(daemonDir(), 'saturn-box-schedules.json')
 }
 
 function boxScheduleProblem(raw: unknown): string | null {
@@ -68,9 +68,9 @@ function boxHeldFireProblem(raw: unknown): string | null {
   return null
 }
 
-export function readBoxSchedules(dir?: string, forWrite = false): SaturnBoxFileV1 {
+export function readBoxSchedules(forWrite = false): SaturnBoxFileV1 {
   try {
-    const raw = JSON.parse(readFileSync(saturnBoxSchedulesPath(dir), 'utf8')) as Partial<SaturnBoxFileV1>
+    const raw = JSON.parse(readFileSync(saturnBoxSchedulesPath(), 'utf8')) as Partial<SaturnBoxFileV1>
     if (raw?.version !== 1) return { version: 1, schedules: [], heldFires: [] }
     const schedules: SaturnScheduleV1[] = []
     for (const row of Array.isArray(raw.schedules) ? raw.schedules : []) {
@@ -99,13 +99,13 @@ const BOX_LOCK_WAIT_MS = 500
 const BOX_LOCK_STALE_MS = 10_000
 const BOX_LOCK_POLL_MS = 10
 
-function saturnBoxLockPath(dir?: string): string {
-  return `${saturnBoxSchedulesPath(dir)}.lock`
+function saturnBoxLockPath(): string {
+  return `${saturnBoxSchedulesPath()}.lock`
 }
 
 
-function withBoxLock<T>(dir: string | undefined, body: () => T): T {
-  const lock = saturnBoxLockPath(dir)
+function withBoxLock<T>(body: () => T): T {
+  const lock = saturnBoxLockPath()
   const deadline = Date.now() + BOX_LOCK_WAIT_MS
   for (;;) {
     try {
@@ -114,7 +114,7 @@ function withBoxLock<T>(dir: string | undefined, body: () => T): T {
     } catch (e) {
       const code = (e as NodeJS.ErrnoException).code
       if (code === 'ENOENT') {
-        if (!ensureDirInDaemonHome('the box lock', dirname(lock), dir)) return body()
+        if (!ensureDirInDaemonHome('the box lock', dirname(lock))) return body()
         continue
       }
       if (code !== 'EEXIST') throw e
@@ -151,24 +151,23 @@ function withBoxLock<T>(dir: string | undefined, body: () => T): T {
   }
 }
 
-function publishBox(file: SaturnBoxFileV1, dir?: string): void {
-  if (!daemonHomeStands('the box schedules', dir)) return
-  publishInDaemonHome('the box schedules', saturnBoxSchedulesPath(dir), JSON.stringify(file, null, 2), { dir })
+function publishBox(file: SaturnBoxFileV1): void {
+  if (!daemonHomeStands('the box schedules')) return
+  publishInDaemonHome('the box schedules', saturnBoxSchedulesPath(), JSON.stringify(file, null, 2), { })
 }
 
 const isDurablePublishError = (error: unknown): boolean => error instanceof DurablePublishError
 
 function updateBoxOrHold<T>(
-  dir: string | undefined,
   mutate: (file: SaturnBoxFileV1) => { changed: boolean; value: T },
 ): T {
   const pending: { current: { has: true; value: T } | { has: false } } = { current: { has: false } }
   const attempt = (): T =>
-    withBoxLock(dir, () => {
-      const file = readBoxSchedules(dir, true)
+    withBoxLock(() => {
+      const file = readBoxSchedules(true)
       const res = mutate(file)
       pending.current = { has: true, value: res.value }
-      if (res.changed) publishBox(file, dir)
+      if (res.changed) publishBox(file)
       return res.value
     })
   try {
@@ -177,14 +176,14 @@ function updateBoxOrHold<T>(
     if (!isDurablePublishError(error) || !pending.current.has) throw error
     const value = pending.current.value
     void rideOutHeldFile(attempt, isDurablePublishError, { error }).catch(lost => {
-      console.error(`[daemon] ${saturnBoxSchedulesPath(dir)}: a change to the box schedules was held in memory and never saved: ${errorMessage(lost)}`)
+      console.error(`[daemon] ${saturnBoxSchedulesPath()}: a change to the box schedules was held in memory and never saved: ${errorMessage(lost)}`)
     })
     return value
   }
 }
 
-export function markBoxScheduleFired(scheduleId: string, firedAt: number, dir?: string): 'marked' | 'missing' {
-  return updateBoxOrHold(dir, file => {
+export function markBoxScheduleFired(scheduleId: string, firedAt: number): 'marked' | 'missing' {
+  return updateBoxOrHold(file => {
     const row = file.schedules.find(s => s.id === scheduleId)
     if (!row) return { changed: false, value: 'missing' }
     row.lastFiredAt = firedAt
@@ -193,7 +192,7 @@ export function markBoxScheduleFired(scheduleId: string, firedAt: number, dir?: 
 }
 
 export function spendBoxOneShot(scheduleId: string): 'spent' | 'kept' | 'missing' {
-  return updateBoxOrHold(undefined, file => {
+  return updateBoxOrHold(file => {
     const row = file.schedules.find(s => s.id === scheduleId)
     if (!row) return { changed: false, value: 'missing' }
     if (row.when.kind !== 'at') return { changed: false, value: 'kept' }
@@ -203,7 +202,7 @@ export function spendBoxOneShot(scheduleId: string): 'spent' | 'kept' | 'missing
 }
 
 export function holdBoxFire(held: HeldFireV1, requireSchedule = false): 'held' | 'already-held' | 'cap' | 'missing' {
-  return updateBoxOrHold(undefined, file => {
+  return updateBoxOrHold(file => {
     if (requireSchedule && !file.schedules.some(s => s.id === held.scheduleId)) return { changed: false, value: 'missing' }
     if (file.heldFires.some(h => h.scheduleId === held.scheduleId && h.dueAt === held.dueAt)) return { changed: false, value: 'already-held' }
     if (file.heldFires.length >= SATURN_HELD_CAP) return { changed: false, value: 'cap' }
@@ -239,18 +238,18 @@ export function addBoxSchedule(
   const retryInsert = (): void => {
     const target = minted.current
     if (target === null) return
-    withBoxLock(undefined, () => {
-      const file = readBoxSchedules(undefined, true)
+    withBoxLock(() => {
+      const file = readBoxSchedules(true)
       if (file.schedules.some(s => s.id === target.id)) return
       file.schedules = [...file.schedules, target]
       publishBox(file)
     })
   }
   try {
-    return withBoxLock(undefined, () => {
+    return withBoxLock(() => {
       let file: SaturnBoxFileV1
       try {
-        file = readBoxSchedules(undefined, true)
+        file = readBoxSchedules(true)
       } catch (error) {
         return { ok: false, reason: `schedule refused — ${error instanceof Error ? error.message : String(error)}` }
       }
@@ -290,7 +289,7 @@ export function addBoxSchedule(
 }
 
 export function removeBoxSchedule(scheduleId: string): 'removed' | 'missing' {
-  return updateBoxOrHold(undefined, file => {
+  return updateBoxOrHold(file => {
     if (!file.schedules.some(s => s.id === scheduleId) && !file.heldFires.some(h => h.scheduleId === scheduleId)) return { changed: false, value: 'missing' }
     file.schedules = file.schedules.filter(s => s.id !== scheduleId)
     file.heldFires = file.heldFires.filter(h => h.scheduleId !== scheduleId)
@@ -299,7 +298,7 @@ export function removeBoxSchedule(scheduleId: string): 'removed' | 'missing' {
 }
 
 export function setBoxSchedulePaused(scheduleId: string, paused: boolean): 'applied' | 'noop' | 'missing' {
-  return updateBoxOrHold(undefined, file => {
+  return updateBoxOrHold(file => {
     const row = file.schedules.find(s => s.id === scheduleId)
     if (row === undefined) return { changed: false, value: 'missing' }
     if ((row.paused === true) === paused) return { changed: false, value: 'noop' }
@@ -310,7 +309,7 @@ export function setBoxSchedulePaused(scheduleId: string, paused: boolean): 'appl
 }
 
 export function refreshBoxScheduleAccount(scheduleId: string, account: SaturnScheduleV1['account']): void {
-  updateBoxOrHold(undefined, file => {
+  updateBoxOrHold(file => {
     const row = file.schedules.find(s => s.id === scheduleId)
     if (row === undefined) return { changed: false, value: undefined }
     row.account = account
@@ -321,7 +320,7 @@ export function refreshBoxScheduleAccount(scheduleId: string, account: SaturnSch
 export function takeBoxHeldFires(keys: Array<{ scheduleId: string; dueAt: number }>): HeldFireV1[] {
   if (keys.length === 0) return []
   const wanted = new Set(keys.map(k => `${k.scheduleId}@${k.dueAt}`))
-  return updateBoxOrHold(undefined, file => {
+  return updateBoxOrHold(file => {
     const taken: HeldFireV1[] = []
     const keep: HeldFireV1[] = []
     for (const h of file.heldFires) {

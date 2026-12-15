@@ -197,7 +197,7 @@ async function tickSaturnOnce(ports: SaturnTickerPortsV1): Promise<SaturnTickRep
   const now = Date.now()
   const windowMs = saturnCatchupWindowMs()
   const records = ports.records()
-  const box = readBoxSchedules(undefined)
+  const box = readBoxSchedules()
   const local = (key: string | undefined): boolean => key !== undefined && declaredRouteOf(key) === 'local'
   if (box.schedules.some(schedule => local(schedule.modelKey)) || records.some(rec =>
     Array.isArray(rec.schedules) && rec.schedules.filter(saturnScheduleRowUsable).some(schedule =>
@@ -246,7 +246,7 @@ async function tickSaturnOnce(ports: SaturnTickerPortsV1): Promise<SaturnTickRep
             if (outcome.ok) {
               delivered = true
               report.replayed++
-              markSaturnFired(sessionId, h.scheduleId, now, undefined)
+              markSaturnFired(sessionId, h.scheduleId, now)
               rowSaturnTickReceipt(rec, by, 'schedule-fire', `fired late — held since ${new Date(h.heldAt).toISOString()} (${h.reason})${reasonClause(heldSchedule)}`, {
                 outcome: 'fired-late',
                 scheduleId: h.scheduleId,
@@ -289,7 +289,7 @@ async function tickSaturnOnce(ports: SaturnTickerPortsV1): Promise<SaturnTickRep
       }
 
       if (lateMs > windowMs) {
-        const marked = markSaturnFired(sessionId, schedule.id, now, undefined)
+        const marked = markSaturnFired(sessionId, schedule.id, now)
         report.missed++
         rowSaturnTickReceipt(rec, by, 'schedule-fire', `missed — ~${Math.round(lateMs / 60000)}m late, beyond the ${Math.round(windowMs / 60000)}m catch-up window; not fired${marked === 'spent' ? ' (one-shot spent)' : ' (re-armed forward)'}`, {
           outcome: 'missed-expired',
@@ -393,7 +393,7 @@ async function tickSaturnOnce(ports: SaturnTickerPortsV1): Promise<SaturnTickRep
         continue
       }
 
-      const marked = markSaturnFired(sessionId, schedule.id, now, undefined)
+      const marked = markSaturnFired(sessionId, schedule.id, now)
       if (marked === 'missing') continue
       const effect = await replayEnvelope(ports, rec, envelopeOf(schedule, dueAt), parked, by, now, { schedule })
       settleSessionFire({ report, rec, ports, sessionId, schedule, by, dueAt, now, lateMs, resolved, fireAccount, marked, effect })
@@ -413,7 +413,7 @@ async function tickSaturnOnce(ports: SaturnTickerPortsV1): Promise<SaturnTickRep
           continue
         }
         const by = `saturn:box:${h.scheduleId}`
-        markBoxScheduleFired(h.scheduleId, now, undefined)
+        markBoxScheduleFired(h.scheduleId, now)
         let landed: { ok: boolean; sessionId?: string; detail?: string }
         try {
           landed = await ports.birth(h.envelope.birth, { scheduleId: h.scheduleId, dueAt: h.dueAt, by, owner: 'box' })
@@ -440,7 +440,7 @@ async function tickSaturnOnce(ports: SaturnTickerPortsV1): Promise<SaturnTickRep
         continue
       }
       if (lateMs > windowMs) {
-        markBoxScheduleFired(schedule.id, now, undefined)
+        markBoxScheduleFired(schedule.id, now)
         const spent = spendBoxOneShot(schedule.id)
         report.missed++
         logForDebugging(`[saturn] box schedule ${schedule.id} missed — ~${Math.round(lateMs / 60000)}m late, beyond the ${Math.round(windowMs / 60000)}m window; not fired${spent === 'spent' ? ' (one-shot spent)' : ' (re-armed forward)'}`)
@@ -477,7 +477,7 @@ async function tickSaturnOnce(ports: SaturnTickerPortsV1): Promise<SaturnTickRep
         continue
       }
       if (schedule.action.kind !== 'birth') continue
-      const marked = markBoxScheduleFired(schedule.id, now, undefined)
+      const marked = markBoxScheduleFired(schedule.id, now)
       if (marked === 'missing') continue
       const landed = await ports.birth(schedule.action.birth, { scheduleId: schedule.id, dueAt, by, owner: 'box' })
       settleBoxFire({ report, ports, schedule, dueAt, now, resolvedBox, boxAccount, marked, landed })

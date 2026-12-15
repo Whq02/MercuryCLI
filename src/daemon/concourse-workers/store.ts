@@ -444,9 +444,8 @@ const isHeldRecordsFile = (error: unknown): boolean => isDurablePublishError(err
 
 export async function updateConcourseWorkersRidingOut(
   mutate: (workers: Record<string, ConcourseWorkerRecordV1>) => void,
-  dir?: string,
 ): Promise<void> {
-  await rideOutHeldFile(() => updateConcourseWorkers(mutate, dir), isHeldRecordsFile)
+  await rideOutHeldFile(() => updateConcourseWorkers(mutate), isHeldRecordsFile)
 }
 
 export async function unwrittenSessionRecordsRefusalRidingOut(): Promise<Error | null> {
@@ -463,14 +462,13 @@ export async function unwrittenSessionRecordsRefusalRidingOut(): Promise<Error |
 
 export function updateConcourseWorkersOrHold(
   mutate: (workers: Record<string, ConcourseWorkerRecordV1>) => void,
-  dir?: string,
 ): void {
   try {
-    updateConcourseWorkers(mutate, dir)
+    updateConcourseWorkers(mutate)
   } catch (error) {
     if (!isDurablePublishError(error)) throw error
-    void rideOutHeldFile(() => updateConcourseWorkers(mutate, dir), isDurablePublishError, { error }).catch(lost => {
-      console.error(`[daemon] ${concourseWorkersPath(dir)}: a change to the session records was held in memory and never saved, so the records keep what they said before it: ${errorMessage(lost)}`)
+    void rideOutHeldFile(() => updateConcourseWorkers(mutate), isDurablePublishError, { error }).catch(lost => {
+      console.error(`[daemon] ${concourseWorkersPath()}: a change to the session records was held in memory and never saved, so the records keep what they said before it: ${errorMessage(lost)}`)
     })
   }
 }

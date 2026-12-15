@@ -80,11 +80,11 @@ export function parkConcourseSession(
   return out
 }
 
-function clearParkIntent(runnerId: string, token: string, dir?: string): void {
+function clearParkIntent(runnerId: string, token: string): void {
   updateConcourseWorkersOrHold(workers => {
     const w = workers[runnerId]
     if (w?.parkIntent?.token === token) delete w.parkIntent
-  }, dir)
+  })
 }
 
 export function holderLeftWordsOf(sessionId: string, pid: number): string | undefined {
@@ -158,16 +158,15 @@ export async function retireConcourseSession(
   sessionId: string,
   by: string,
   roster: { kill(short: string): boolean; door(short: string): RunnerDoor | undefined; has(short: string): { alive: boolean; present: boolean }; expectExit?(short: string, expected: boolean): boolean; onExit?(short: string, listener: () => void): () => void },
-  dir?: string,
   opts?: { reason?: string; requestStands?: true },
 ): Promise<ConcourseRetireOutcome> {
   const { quiesceSessionRunner } = await import('../session-seat/sessionSeat.js')
   if (opts?.requestStands !== true) {
-    const asked = Object.values(readSessionWorkers(dir)).find(r => r.sessionId === sessionId && r.endedAt === undefined)
+    const asked = Object.values(readSessionWorkers()).find(r => r.sessionId === sessionId && r.endedAt === undefined)
     const requested = asked === undefined ? undefined : requestedRetirements.get(asked.runnerId)
     if (asked !== undefined && requested !== undefined && (await requested)) return { outcome: 'parked', runnerId: asked.runnerId }
   }
-  const rec = Object.values(readSessionWorkers(dir)).find(r => r.sessionId === sessionId && r.endedAt === undefined)
+  const rec = Object.values(readSessionWorkers()).find(r => r.sessionId === sessionId && r.endedAt === undefined)
   if (!rec) return { outcome: 'refused', reason: 'unknown-session', fenced: false }
   const runnerId = rec.runnerId
   const standing = retirementFences.get(runnerId)
@@ -175,7 +174,7 @@ export async function retireConcourseSession(
     const result = await standing.demand()
     return result.outcome === 'parked' ? { outcome: 'parked', runnerId } : { outcome: 'refused', runnerId, reason: result.reason, fenced: result.fenced }
   }
-  const current = (): ConcourseWorkerRecordV1 | undefined => readSessionWorkers(dir)[runnerId]
+  const current = (): ConcourseWorkerRecordV1 | undefined => readSessionWorkers()[runnerId]
   const requestedAt = rec.parkRequestedAt
   let intentSaved = false
   const fence = new RetirementFence({
@@ -195,11 +194,11 @@ export async function retireConcourseSession(
         if (!w) throw new Error('the record vanished before the intent landed')
         if (w.pid !== rec.pid || w.parkIntent !== undefined) throw new Error('the runner or its park intent changed under the retirement')
         intendPark(w, token, by, opts?.reason)
-      }, dir)
+      })
       intentSaved = true
     },
     clearIntent: token => {
-      if (intentSaved) clearParkIntent(runnerId, token, dir)
+      if (intentSaved) clearParkIntent(runnerId, token)
     },
     expectExit: expected => {
       roster.expectExit?.(runnerId, expected)
@@ -247,7 +246,7 @@ export async function retireConcourseSession(
         if (!w || w.parkIntent?.token !== token) throw new Error('the park intent changed under the retirement')
         stampParked(w, w.parkIntent.by, w.parkIntent.reason)
         parked = w
-      }, dir)
+      })
     },
   })
   retirementFences.set(runnerId, fence)
@@ -259,7 +258,7 @@ export async function retireConcourseSession(
         updateConcourseWorkers(workers => {
           const w = workers[runnerId]
           if (w && w.parkedAt === undefined) w.parkRefused = { reason: result.reason, at: Date.now(), by }
-        }, dir)
+        })
       } catch (error) {
         if (!(error instanceof DurablePublishError)) throw error
         logForDebugging(`[concourse] ${runnerId}: the refused park (${result.reason}) was not stamped on its record: ${error.message}`, { level: 'warn' })
@@ -335,7 +334,7 @@ async function retireForRequest(
   const rec = readSessionWorkers()[runnerId]
   if (!rec || rec.endedAt !== undefined || rec.parkedAt !== undefined || rec.parkRequestedAt === undefined) return false
   if (stopOutranksPark(rec) || rec.parkIntent !== undefined || retirementFences.has(runnerId) || turnInFlightOf(rec) || !workerPidAlive(rec)) return false
-  const retired = await retireConcourseSession(rec.sessionId, rec.parkRequestedBy ?? 'daemon', roster, undefined, {
+  const retired = await retireConcourseSession(rec.sessionId, rec.parkRequestedBy ?? 'daemon', roster, {
     ...(rec.parkRequestedReason !== undefined ? { reason: rec.parkRequestedReason } : {}),
     requestStands: true,
   })
