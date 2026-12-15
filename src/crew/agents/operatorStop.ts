@@ -20,8 +20,6 @@ type OperatorStopContext = {
 }
 
 type OperatorStopOptions = {
-  settleMs?: number
-  sleep?: (ms: number) => Promise<void>
   reason?: string
 }
 
@@ -43,8 +41,6 @@ export async function stopCrewmateByOperator(
   context: OperatorStopContext,
   options: OperatorStopOptions = {},
 ): Promise<OperatorStopReceipt> {
-  const settleMs = options.settleMs ?? CREWMATE_STOP_SETTLE_MS
-  const pause = options.sleep ?? sleep
   const task = context.getAppState().tasks?.[taskId]
   if (task === undefined) return { outcome: 'refused', reason: await taskNotFoundWords(taskId) }
   const name = nameOf(task)
@@ -59,13 +55,13 @@ export async function stopCrewmateByOperator(
     if (isCrewmateTask(signalled) && signalled.status === 'running' && signalled.abortController !== undefined && !signalled.abortController.signal.aborted) {
       return { outcome: 'refused', reason: `the stop did not reach ${name} — its controller stands unaborted` }
     }
-    const until = Date.now() + settleMs
+    const until = Date.now() + CREWMATE_STOP_SETTLE_MS
     for (;;) {
       const now = context.getAppState().tasks?.[taskId]
       if (now === undefined) return { outcome: 'applied', kind: 'agent', status: 'gone' }
       if (now.status !== 'running') return { outcome: 'applied', kind: 'agent', status: now.status }
-      if (Date.now() >= until) return { outcome: 'refused', reason: unsettledWords(name, settleMs) }
-      await pause(SETTLE_TICK_MS)
+      if (Date.now() >= until) return { outcome: 'refused', reason: unsettledWords(name, CREWMATE_STOP_SETTLE_MS) }
+      await sleep(SETTLE_TICK_MS)
     }
   }
   try {
