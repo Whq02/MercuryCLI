@@ -89,7 +89,7 @@ function lspListLines(): string[] {
   const rows = SERVER_CATALOGUE.map(entry => ({ entry, probe: probeCatalogueEntry(entry, cwd) }))
   const width = Math.max(...rows.map(row => row.entry.id.length))
   const lines = rows.map(({ entry, probe }) => {
-    const state = probe.binaryPath ? `installed  ${probe.binaryPath}${probe.binarySource === 'project-local' ? ' (project-local)' : ''}` : `absent     ${remedyFor(entry, process.platform)}`
+    const state = probe.binaryPath ? `installed  ${probe.binaryPath}${probe.binarySource === 'project-local' ? ' (project-local)' : ''}` : `absent     ${remedyFor(entry)}`
     return `${entry.id.padEnd(width)}  ${state}  [${entry.languages.join(', ')}]`
   })
   const installed = rows.filter(row => row.probe.binaryPath).length
@@ -114,7 +114,7 @@ export async function lspInstallCli(server: string, options: { yes: boolean }): 
     io.out(`${entry.label} is already installed: ${present.binaryPath}${present.binarySource === 'project-local' ? ' (project-local)' : ''} — nothing to run`)
     return 0
   }
-  const remedy = remedyFor(entry, process.platform)
+  const remedy = remedyFor(entry)
   const command = installCommandOf(remedy)
   if (command.kind === 'words') {
     io.err(`${entry.label} has no install command to run: ${command.words}`)

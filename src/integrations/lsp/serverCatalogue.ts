@@ -22,8 +22,8 @@ interface CatalogueEntry {
   remedyWin32?: string
 }
 
-export function remedyFor(entry: Pick<CatalogueEntry, 'remedy' | 'remedyWin32'>, platform: string = process.platform): string {
-  return selectPlatformRemedy(entry.remedy, entry.remedyWin32, platform)
+export function remedyFor(entry: Pick<CatalogueEntry, 'remedy' | 'remedyWin32'>): string {
+  return selectPlatformRemedy(entry.remedy, entry.remedyWin32, process.platform)
 }
 
 export const SERVER_CATALOGUE: CatalogueEntry[] = [
