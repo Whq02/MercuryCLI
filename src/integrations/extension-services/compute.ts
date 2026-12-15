@@ -9,7 +9,6 @@ import { hostNotice } from '../../models/hosting/notices.js'
 import { hostRecipeSchema } from '../../models/hosting/recipesFile.js'
 import { ensureHostKey, hostRunner } from '../../models/hosting/ssh.js'
 import { vendorClient, vendorStorage, vendorKeyNotice } from '../../models/hosting/vendors/client.js'
-import type { HostVendor } from '../../models/hosting/vendors/vendor.js'
 import type { HostOffer, HostPod } from '../../models/hosting/runpod.js'
 
 const id = z.string().regex(/^[a-zA-Z0-9_-]+$/)
@@ -31,20 +30,15 @@ export const computeRequests = [
 ] as const
 type ComputeRequest = z.infer<(typeof computeRequests)[number]>
 interface Quote { vendor: 'runpod' | 'vast'; offer: HostOffer; expires: number; state: 'quoted' | 'creating' | 'rented'; owner?: string; connection?: { pod: HostPod; key: string } }
-export interface ComputeDeps {
-  client?: (vendor: 'runpod' | 'vast') => HostVendor
-  key?: (signal: AbortSignal) => Promise<{ path: string; publicKey: string }>
-  now?: () => number
-}
 const save = (path: string, value: unknown): void => { publishAtomicSync(path, JSON.stringify(value) + '\n', { mode: 0o600 }) }
 function owned(id: string, owner: string): HostRecord {
   const record = readHostRecord(id)
   if (!record || record.externalJob !== owner) throw new Error('External job does not own this machine')
   return record
 }
-export async function externalCompute(request: ComputeRequest, signal: AbortSignal, deps: ComputeDeps = {}): Promise<unknown> {
-  const now = deps.now ?? Date.now
-  const client = deps.client ?? vendorClient
+export async function externalCompute(request: ComputeRequest, signal: AbortSignal): Promise<unknown> {
+  const now = Date.now
+  const client = vendorClient
   const quotes = join(hostDirectory(), 'external-quotes')
   if (request.op === 'host.quote') {
     const offer = await client(request.vendor).watchOffer(request.recipe, Number.MAX_SAFE_INTEGER, signal)
@@ -64,7 +58,7 @@ export async function externalCompute(request: ComputeRequest, signal: AbortSign
       if (quote.connection) return quote.connection
       if (quote.state !== 'quoted') throw new Error('Rental placement is uncertain; inspect the account before another rental')
       if (now() > quote.expires) throw new Error('Rental quote expired; request a new quote')
-      const key = await (deps.key ?? (signal => ensureHostKey(hostRunner, signal)))(signal)
+      const key = await ensureHostKey(hostRunner, signal)
       signal.throwIfAborted()
       quote.owner = request.owner; quote.state = 'creating'; save(path, quote)
       const pod = await client(quote.vendor).create(quote.offer, key.publicKey, request.owner)

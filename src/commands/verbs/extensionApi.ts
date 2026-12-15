@@ -1,5 +1,5 @@
 import { z } from 'zod/v4'
-import { computeRequests, externalCompute, type ComputeDeps } from '../../integrations/extension-services/compute.js'
+import { computeRequests, externalCompute } from '../../integrations/extension-services/compute.js'
 import { bankRequests, externalBank } from '../../integrations/extension-services/bank.js'
 import { stripBOM } from '../../platform/storage/jsonRead.js'
 import { machineJsonText } from '../../platform/text/machineJson.js'
@@ -11,7 +11,7 @@ const extensionRequest = z.discriminatedUnion('op', [
   ...computeRequests,
   ...bankRequests,
 ])
-async function extensionApi(input: unknown, signal: AbortSignal, compute: ComputeDeps = {}): Promise<unknown> {
+async function extensionApi(input: unknown, signal: AbortSignal): Promise<unknown> {
   const request = extensionRequest.parse(input)
   if (request.op === 'context') {
     const [{ getProjectDir }, { getAllBaseTools }, { zodToJsonSchema }, { HOST_RECIPES, LLAMACPP_ENGINE_SHA }] = await Promise.all([import('../../sessions/transcripts/sessionStoragePortable.js'), import('../../tools/kit/toolList.js'), import('../../platform/primitives/zodToJsonSchema.js'), import('../../models/hosting/recipes.js')])
@@ -26,7 +26,7 @@ async function extensionApi(input: unknown, signal: AbortSignal, compute: Comput
   }
   if (request.op === 'complete') return (await import('../../integrations/extension-services/complete.js')).completeExternal({ ...request, signal })
   if (request.op === 'bank.plan' || request.op === 'bank.register') return externalBank(request, signal)
-  return externalCompute(request, signal, compute)
+  return externalCompute(request, signal)
 }
 export async function extensionApiCli(options: { json?: boolean }): Promise<number> {
   const controller = new AbortController()

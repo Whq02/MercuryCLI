@@ -17,11 +17,6 @@ export interface GodotProcess {
   project?: string
 }
 
-interface CensusRunner {
-  exec(file: string, args: string[]): Promise<{ code: number; stdout: string }>
-  readExeLink?(pid: number): string | undefined
-}
-
 const TABLE_TIMEOUT_MS = 8_000
 
 export function censusPlatform(platform: NodeJS.Platform = process.platform): CensusPlatform {
@@ -117,17 +112,16 @@ function parseDarwinCensus(commTable: string, argsTable: string): GodotProcess[]
   return out
 }
 
-function parseLinuxCensus(
-  argsTable: string,
-  readExeLink: (pid: number) => string | undefined = pid => {
-    try {
-      return readlinkSync(`/proc/${pid}/exe`)
-    } catch (error) {
-      passedOver(error)
-      return undefined
-    }
-  },
-): GodotProcess[] {
+function readExeLink(pid: number): string | undefined {
+  try {
+    return readlinkSync(`/proc/${pid}/exe`)
+  } catch (error) {
+    passedOver(error)
+    return undefined
+  }
+}
+
+function parseLinuxCensus(argsTable: string): GodotProcess[] {
   const out: GodotProcess[] = []
   for (const line of argsTable.split('\n')) {
     const m = /^\s*(\d+)\s+(\S+)\s*(.*?)\s*$/.exec(line)
@@ -167,24 +161,13 @@ function parseWin32Census(table: string): GodotProcess[] {
 }
 
 
-const defaultRunner: CensusRunner = {
-  async exec(file, args) {
-    const r = await execFileNoThrow(file, args, { useCwd: false, timeout: TABLE_TIMEOUT_MS })
-    return { code: r.code, stdout: r.stdout }
-  },
-}
-
-export async function runningGodotProcesses(opts?: {
-  platform?: CensusPlatform
-  runner?: CensusRunner
-}): Promise<GodotProcess[]> {
-  const platform = opts?.platform ?? censusPlatform()
-  const runner = opts?.runner ?? defaultRunner
+export async function runningGodotProcesses(): Promise<GodotProcess[]> {
+  const platform = censusPlatform()
   const commands = censusCommands(platform)
   try {
     const outputs: string[] = []
     for (const c of commands) {
-      const r = await runner.exec(c.file, c.args)
+      const r = await execFileNoThrow(c.file, c.args, { useCwd: false, timeout: TABLE_TIMEOUT_MS })
       if (r.code !== 0) return []
       outputs.push(r.stdout)
     }
@@ -192,7 +175,7 @@ export async function runningGodotProcesses(opts?: {
       case 'darwin':
         return parseDarwinCensus(outputs[0] ?? '', outputs[1] ?? '')
       case 'linux':
-        return parseLinuxCensus(outputs[0] ?? '', runner.readExeLink)
+        return parseLinuxCensus(outputs[0] ?? '')
       case 'win32':
         return parseWin32Census(outputs[0] ?? '')
     }
@@ -202,10 +185,8 @@ export async function runningGodotProcesses(opts?: {
   }
 }
 
-export async function strictGodotCensus(opts?: {
-  platform?: CensusPlatform
-}): Promise<GodotProcess[]> {
-  const platform = opts?.platform ?? censusPlatform()
+export async function strictGodotCensus(): Promise<GodotProcess[]> {
+  const platform = censusPlatform()
   const commands = censusCommands(platform)
   const outputs: string[] = []
   for (const c of commands) {

@@ -162,11 +162,8 @@ function findGodotInRoot(root: string, platform: CensusPlatform, fs: RootWalkFs 
 }
 
 interface ResolveGodotOptions {
-  platform?: CensusPlatform
-  env?: NodeJS.ProcessEnv
   census?: GodotProcess[]
   projectRoot?: string
-  fs?: RootWalkFs
 }
 
 let lastExecutableReceipt: ExecutableReceipt | null = null
@@ -197,11 +194,11 @@ export async function resolveGodotExecutable(opts: ResolveGodotOptions = {}): Pr
 }
 
 async function resolveGodotExecutableNow(opts: ResolveGodotOptions): Promise<ExecutableReceipt> {
-  const platform = opts.platform ?? censusPlatform()
-  const env = opts.env ?? hostEnv()
-  const fs = opts.fs ?? realRootWalkFs
+  const platform = censusPlatform()
+  const env = hostEnv()
+  const fs = realRootWalkFs
   const probed = godotWellKnownRoots(platform, env)
-  const pinned = pinnedGodotExecutable(opts.env === undefined ? flagEnv('MERCURY_GODOT_EXECUTABLE') : flagEnv('MERCURY_GODOT_EXECUTABLE', env), fs, probed)
+  const pinned = pinnedGodotExecutable(flagEnv('MERCURY_GODOT_EXECUTABLE'), fs, probed)
   if (pinned !== null) return pinned
   let census: GodotProcess[] = []
   let censusError: string | undefined
@@ -209,7 +206,7 @@ async function resolveGodotExecutableNow(opts: ResolveGodotOptions): Promise<Exe
     census = opts.census
   } else {
     try {
-      census = await strictGodotCensus({ platform })
+      census = await strictGodotCensus()
     } catch (error) {
       passedOver(error)
       censusError = `the running Godot processes could not be listed (${error instanceof Error ? error.message : String(error)})`
