@@ -167,8 +167,8 @@ function keyCredentialSource(bearer: string): WireCredentialSource | null {
 
 export type ApiKeySource = 'ANTHROPIC_API_KEY' | 'credentials.keyCommand' | '/logins managed key' | 'none'
 
-function isCiOrTest(): boolean {
-  return isEnvTruthy(hostEnv().CI) || process.env.NODE_ENV === 'test'
+function isCi(): boolean {
+  return isEnvTruthy(hostEnv().CI)
 }
 
 export function getAnthropicApiKeyWithSource(opts?: {
@@ -191,7 +191,7 @@ export function getAnthropicApiKeyWithSource(opts?: {
     return { key: hostEnv().ANTHROPIC_API_KEY!, source: 'ANTHROPIC_API_KEY' }
   }
 
-  if (isCiOrTest()) {
+  if (isCi()) {
     const fromFd = getApiKeyFromFileDescriptor()
     if (fromFd !== null) return { key: fromFd, source: 'ANTHROPIC_API_KEY' }
     const keyVar = hostEnv().ANTHROPIC_API_KEY
