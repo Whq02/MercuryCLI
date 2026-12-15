@@ -31,6 +31,9 @@ Build, run and check as [AGENTS.md](AGENTS.md) says: `bun run setup` once
 
 - TypeScript strict with zero diagnostics: the build does not type-check, so
   `bun run typecheck` is the floor.
+- No tests, fakes, stand-ins, self-checks or gates: the repository holds none
+  and none is added. A change is verified by running the built CLI as a user
+  would.
 - One concern per commit, with a message that says why.
 - Generated files (the third-party notices, the bundled skills) are
   regenerated from their sources, never edited by hand.
