@@ -88,7 +88,6 @@ export declare namespace desktop {
     buttons: Array<string>
     keys: Array<string>
   }
-  export function keyboardIdleMs(): number | null
   export function keyDown(key: string): void
   export function keyTap(key: string, modifiers: Array<string>): void
   export function keyUp(key: string): void
