@@ -14,7 +14,6 @@ import { reAppendSessionMetadata } from '../../sessions/transcripts/sessionListi
 import { recordContentReplacement } from '../../sessions/transcripts/writer.js'
 import { extractDiscoveredToolNames } from '../messages/toolSearch.js'
 import type { OverflowSignal } from '../requests/overflowSignal.js'
-import { notifyFold } from '../requests/promptCacheBreakDetection.js'
 import { APIUserAbortError } from '../request-parts/sdkErrors.js'
 import { releaseLspDocumentsForContext } from '../../integrations/lsp/serverManagerLifecycle.js'
 import { advanceContextEpoch, getContextEpoch } from '../run/contextEpochs.js'
@@ -53,8 +52,6 @@ export { withFoldStatus } from './fold/foldStatusAndRestore.js'
 export { estimateFixedRequestTokens } from './fold/summariserFit.js'
 export { isRefold, manualFoldHasNothingToFold, nothingToFoldReason, projectManualFold } from './fold/projection.js'
 export { foldSizes } from './fold/foldMeasure.js'
-
-void notifyFold
 
 function toFoldUsage(usage: ApiUsage | undefined): NonNullableUsage | undefined {
   if (!usage) return undefined

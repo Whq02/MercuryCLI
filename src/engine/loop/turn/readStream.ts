@@ -126,7 +126,6 @@ function* classifyDroppedThinking(run: RunCtx, iter: IterationState, emit: Event
 }
 
 async function* settleReply(run: RunCtx, iter: IterationState, emit: EventMint, settling: ReplySettling, message: AssistantMessage, yieldMessage: AssistantMessage): AsyncGenerator<RunEvent> {
-  const { toolUseContext } = iter
   if (message !== yieldMessage) settling.projectedReplies.set(message, yieldMessage)
   settling.settleGauge(message)
   const waited = message.busyRecovery

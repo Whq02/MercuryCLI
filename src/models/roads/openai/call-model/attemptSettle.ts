@@ -3,9 +3,6 @@ import type {
   AssistantMessage,
 } from '../../../../engine/message-shapes/message.js'
 import { EMPTY_USAGE } from '../../../../engine/request-parts/emptyUsage.js'
-import {
-  checkResponseForCacheBreak,
-} from '../../../../engine/requests/promptCacheBreakDetection.js'
 import { addToTotalSessionCost } from '../../../usage/sessionCost.js'
 import { calculateUSDCost } from '../../../usage/modelCost.js'
 import { estimateFaultedRequestUsage } from '../../faultUsageEstimate.js'
@@ -111,7 +108,7 @@ export function settleAttemptUsage(
   requestStartedAtMs: number,
   typedEnd: StreamEndV1 | null,
 ) {
-  const { request, options, modelId } = ctx
+  const { request, modelId } = ctx
   const { usageSeen, responseId, refusalStreamed, finish, fault, settledOnFault, accepted, refused, answered } = facts
   const mappedFinish = refusalStreamed || finish?.refusalText ? 'refusal' : FINISH_TO_STOP[finish?.reason ?? 'completed'] ?? 'end_turn'
   const stopReason =
@@ -126,17 +123,6 @@ export function settleAttemptUsage(
       calculateUSDCost(modelId, finalUsage),
       finalUsage,
       modelId,
-    )
-  }
-  if (usageSeen) {
-    void checkResponseForCacheBreak(
-      options.querySource,
-      finalUsage.cache_read_input_tokens,
-      finalUsage.cache_creation_input_tokens ?? 0,
-      ctx.messages,
-      options.agentId,
-      responseId ?? null,
-      options.ownerKey,
     )
   }
   const lastMessage = minted.at(-1)

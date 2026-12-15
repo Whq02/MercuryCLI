@@ -18,7 +18,6 @@ import { updateTaskState } from '../task-framework/taskRegistry.js'
 import type { CrewmateTaskState } from '../tasks/local-agent/crewmateTask.js'
 import { setLastSummarizedMessageId } from '../../sessions/session-memory/extractionState.js'
 import type { OverflowSignal } from '../requests/overflowSignal.js'
-import { notifyFold } from '../requests/promptCacheBreakDetection.js'
 import { usabilityForRoute } from '../../models/roads/providerUsability.js'
 import { namedOnlyFamilies } from '../../models/roads/providerUsage.js'
 import { declaredRouteOf } from '../../models/roads/routeLaw.js'
@@ -50,8 +49,6 @@ import { calculateTokenWarningState, getAutoFoldThreshold, getAutoFoldThresholdW
 import { workingWindow, type WindowHolder } from './windowHold.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
-
-void notifyFold
 
 
 const MAX_CONSECUTIVE_FAILURES = 3

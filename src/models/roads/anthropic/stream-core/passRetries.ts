@@ -17,7 +17,6 @@ import { anthropicLimitVerdict } from '../anthropicLimits.js'
 import { refreshProviderUsage } from '../../providerUsage.js'
 import { CLIENT_REQUEST_ID_HEADER, getAnthropicClient } from '../anthropicClientFactory.js'
 import { isAnthropicSignInRoad } from '../signInRoad.js'
-import { recordPromptState } from '../../../../engine/requests/promptCacheBreakDetection.js'
 import { withRetry } from '../../../../engine/requests/withRetry.js'
 import type { HeldBusyRetryWait } from '../../busyRetry.js'
 import {
@@ -89,22 +88,6 @@ export function streamPassRetries(
         const params = paramsFromContext(retryContext, plain, summaries)
         const flagged = carriesStrictTool(params.tools)
         captureModelRequest(params)
-        recordPromptState({
-          system: Array.isArray(params.system)
-            ? params.system
-            : typeof params.system === 'string'
-              ? [{ text: params.system }]
-              : [],
-          toolSchemas: params.tools ?? [],
-          querySource: options.querySource,
-          model: options.model,
-          agentId: options.agentId,
-          ownerKey: options.ownerKey,
-          betas: params.betas ?? [],
-          effortValue: params.output_config?.effort ?? undefined,
-          lane: 'anthropic',
-          callReference: options.callReference,
-        })
         call.maxOutputTokens = params.max_tokens
 
         const promptTokens = estimateRequestTokens(

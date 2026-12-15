@@ -23,7 +23,6 @@ import {
 } from '../anthropicLimits.js'
 import { malformedStreamFrameText } from '../../../../engine/requests/apiErrorRows.js'
 import { EMPTY_USAGE } from '../../../../engine/requests/apiCallLogging.js'
-import { checkResponseForCacheBreak } from '../../../../engine/requests/promptCacheBreakDetection.js'
 import { updateUsage, usageBeyond } from '../cacheAndUsage.js'
 import {
   createStreamActivityRelay,
@@ -175,15 +174,6 @@ export function settleMessageDelta(call: CallState, part: Extract<BetaRawMessage
   if (charged === null) addToTotalSessionCost(cost, call.usage, model)
   else addToTotalSessionCost(Math.max(0, cost - calculateUSDCost(model, charged)), usageBeyond(call.usage, charged), model, { basis: 'same-attempt' })
   call.ledgerSettled = true
-  void checkResponseForCacheBreak(
-    options.querySource,
-    call.usage.cache_read_input_tokens,
-    call.usage.cache_creation_input_tokens,
-    messages,
-    options.agentId,
-    call.clientRequestId ?? null,
-    options.ownerKey,
-  )
 }
 
 export function noteWatchdogCleanExit(pass: StreamPass): void {

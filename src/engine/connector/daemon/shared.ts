@@ -1,7 +1,6 @@
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import type { PastedContent } from '../../../platform/config/schema.js'
 import type { SendReceiptV1 } from '../types.js'
-import { passedOver } from '../../../platform/errors/passedOver.js'
 
 export type Listeners = Set<() => void>
 

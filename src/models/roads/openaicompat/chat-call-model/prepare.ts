@@ -16,10 +16,6 @@ import type {
 import { API_ERROR_MESSAGE_PREFIX } from '../../../../engine/requests/apiErrorRows.js'
 import { estimateRequestTokens } from '../../streamIdleBudget.js'
 import { fitOutputTokensForRequest, outputFitWords } from '../../../../engine/requests/outputFit.js'
-import {
-  recordPromptState,
-  type CacheLane,
-} from '../../../../engine/requests/promptCacheBreakDetection.js'
 import type { Options } from '../../anthropic/streamCore.js'
 import {
   assistantMessageToMessageParam,
@@ -315,7 +311,7 @@ export function openCompatTurn(
   fitted: FittedCompatTurn,
 ): PreparedCompatTurn | { refusal: AssistantMessage } {
   const { messages, options } = turnParams
-  const { credential, plan, apiTools, callableTools, toolDeclarations, systemText, sessionSystemText, volatileSystemText, discipline, wireModel, cacheDomainKey, imagesSupported, leadingNotes, deferral, effortView, effortValue, effortTruth, thinkingEnabled, toolsInPrompt, fittedImages } = fitted
+  const { credential, plan, apiTools, callableTools, toolDeclarations, systemText, sessionSystemText, volatileSystemText, wireModel, cacheDomainKey, imagesSupported, leadingNotes, deferral, effortView, effortValue, effortTruth, thinkingEnabled, toolsInPrompt, fittedImages } = fitted
   const latestTurnSystem: ZaiWireMessage[] = volatileSystemText === '' ? [] : [{ role: 'user', content: wrapInSystemReminder(volatileSystemText) }]
   const wireMessagesForBridge =
     fittedImages.firstEdited === -1 || profile.keepsReasoningThroughEdits?.(wireModel) === true
@@ -418,17 +414,5 @@ export function openCompatTurn(
     }
   }
 
-  recordPromptState({
-    system: [{ text: systemText }],
-    toolSchemas: apiTools,
-    querySource: options.querySource,
-    model: modelId,
-    agentId: options.agentId,
-    ownerKey: options.ownerKey,
-    ...(effortValue ? { effortValue } : {}),
-    lane: profile.lane satisfies CacheLane,
-    callReference: options.callReference,
-    ...discipline?.wirePrompt(request, deferral),
-  })
   return { credential, plan, callableTools, wireModel, imagesSupported, deferral, leadingNotes, toolsInPrompt, mappedMessages, preparedMessages, makeRequestExtra, request, effortOnWire, withEffort }
 }

@@ -15,9 +15,6 @@ import { openTurnRetries } from '../../../../engine/requests/withRetry.js'
 import { openTurnWaitClock } from '../../streamFaultPolicy.js'
 import type { OpenaiFault, OpenaiResponsesRequest } from '../openaiWire.js'
 import { responsesNamedToolChoice, settleToolChoice } from '../../toolRules.js'
-import {
-  recordPromptState,
-} from '../../../../engine/requests/promptCacheBreakDetection.js'
 import type { Options } from '../../anthropic/streamCore.js'
 import { toolToAPISchema } from '../../../../engine/messages/apiSystemAndToolSchema.js'
 import { withToolReferenceTurnBoundary } from '../../../../engine/messages/apiView.js'
@@ -224,17 +221,6 @@ export function openOpenaiTurn(opening: TurnOpening, prepared: PreparedOpenaiTur
   }), OPENAI_IMAGE_LIMITS).request
   const request = buildRequest(profile.wireEffort)
 
-  recordPromptState({
-    system: [{ text: systemText().developer ?? request.instructions ?? '' }],
-    toolSchemas: apiTools,
-    querySource: options.querySource,
-    model: modelId,
-    agentId: options.agentId,
-    ownerKey: options.ownerKey,
-    effortValue: profile.wireEffort,
-    lane: 'openai',
-    callReference: options.callReference,
-  })
 
   const turnStartedAtMs = Date.now()
   return {

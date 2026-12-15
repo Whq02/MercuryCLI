@@ -29,10 +29,6 @@ import { getPublicModelDisplayName } from '../../catalogue/engineModel.js'
 import { classifyOverflowFault, type OverflowSignal } from '../../../engine/requests/overflowSignal.js'
 import { fitOutputTokensForRequest, outputFitWords } from '../../../engine/requests/outputFit.js'
 import { EMPTY_USAGE } from '../../../engine/request-parts/emptyUsage.js'
-import {
-  checkResponseForCacheBreak,
-  recordPromptState,
-} from '../../../engine/requests/promptCacheBreakDetection.js'
 import type { Options } from '../anthropic/streamCore.js'
 import { toolToAPISchema } from '../../../engine/messages/apiSystemAndToolSchema.js'
 import {
@@ -279,17 +275,6 @@ export async function* zaiCallModel(params: CallModelParams): CallModelStream {
   const effortOnWire: EffortStampV1 = effortStampOf(effortTruth.requested, zaiEffortWireFact(request, effortTruth.supportsEffort))
   const withEffort = (message: AssistantMessage): AssistantMessage => ({ ...message, effort: effortOnWire })
 
-  recordPromptState({
-    system: [{ text: systemText }],
-    toolSchemas: apiTools,
-    querySource: options.querySource,
-    model: modelId,
-    agentId: options.agentId,
-    ownerKey: options.ownerKey,
-    ...(effortValue ? { effortValue } : {}),
-    lane: 'zai',
-    callReference: options.callReference,
-  })
 
   const turnStartedAtMs = Date.now()
   let attemptStartedAtMs = turnStartedAtMs
@@ -862,17 +847,6 @@ function settleZaiUsage(
       calculateUSDCost(modelId, finalUsage),
       finalUsage,
       modelId,
-    )
-  }
-  if (usageSeen) {
-    void checkResponseForCacheBreak(
-      options.querySource,
-      finalUsage.cache_read_input_tokens,
-      finalUsage.cache_creation_input_tokens ?? 0,
-      ctx.messages,
-      options.agentId,
-      null,
-      options.ownerKey,
     )
   }
   const lastMessage = minted.at(-1)

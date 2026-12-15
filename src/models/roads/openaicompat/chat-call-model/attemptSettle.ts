@@ -1,8 +1,5 @@
 import { EMPTY_USAGE, usageCount } from '../../../../engine/request-parts/emptyUsage.js'
 import {
-  checkResponseForCacheBreak,
-} from '../../../../engine/requests/promptCacheBreakDetection.js'
-import {
   type CompatCompletedToolCall,
   type CompatFault,
   type CompatFinishReason,
@@ -125,23 +122,11 @@ type CompatUsageFacts = {
 }
 
 export function settleCompatUsage(ctx: CompatAttemptCtx, settleUsage: (faultCode?: string) => typeof EMPTY_USAGE, facts: CompatUsageFacts) {
-  const { options } = ctx
-  const { finish, fault, usageSeen, accepted, answered } = facts
+  const { finish, fault, accepted, answered } = facts
   const mappedFinish = FINISH_TO_STOP[finish?.reason ?? 'stop'] ?? 'end_turn'
   const stopReason =
     accepted.length > 0 || answered.size > 0 ? 'tool_use' : mappedFinish === 'tool_use' ? 'end_turn' : mappedFinish
   const finalUsage = settleUsage(fault?.code)
-  if (usageSeen) {
-    void checkResponseForCacheBreak(
-      options.querySource,
-      finalUsage.cache_read_input_tokens,
-      finalUsage.cache_creation_input_tokens ?? 0,
-      ctx.messages,
-      options.agentId,
-      null,
-      options.ownerKey,
-    )
-  }
   const cutFinish = finish !== undefined && finish.reason !== 'stop' && finish.reason !== 'tool_calls' ? (finish.rawReason ?? finish.reason) : undefined
   return { stopReason, finalUsage, cutFinish } as const
 }
