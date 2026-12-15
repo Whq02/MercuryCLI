@@ -137,11 +137,11 @@ your Tailscale account are asked or answered. A device that none of them
 paired still needs a code.
 
 `/phone unpair <name>` on one computer unpairs the phone on all of them and
-names the computers that did. A computer that could not be reached is named
-too. It drops the phone when the phone next connects to it while a computer
-that unpaired it is on. Type `/phone unpair` on that computer as well to be
-sure. Pairing the phone again with a code on one computer brings it back on
-all of them.
+names the computers that did. A computer it could not reach is named too, if
+this computer has listed it before. That computer drops the phone when the
+phone next connects to it while a computer that unpaired it is on. Type
+`/phone unpair` on it as well to be sure. Pairing the phone again with a
+code on one computer brings it back on all of them.
 
 ## More than one profile
 

@@ -5,7 +5,6 @@ import type { SiblingDoor } from './siblings.ts'
 import { phoneFile } from './state.ts'
 
 const ANSWERS_WITHIN_MS = 2500
-const UNPAIRINGS_KEPT = 64
 
 const node = z.string().regex(/^[a-f0-9]{64}$/)
 const instant = z.string().refine(value => !Number.isNaN(Date.parse(value)))
@@ -18,7 +17,6 @@ const vouch = z.union([
 export const vouchAsked = z.strictObject({ node })
 export const unpairAsked = z.strictObject({ node, at: instant })
 export type Vouch = z.infer<typeof vouch>
-export type Vouched = Extract<Vouch, { pairedAt: string }>
 
 export const heardAt = (at: string): string => new Date(Math.min(Date.parse(at), Date.now())).toISOString()
 
@@ -30,7 +28,7 @@ export function unpairedNodes(folder: string) {
     mark(id: string, when: string): string {
       const known = at(id)
       if (known !== undefined && Date.parse(known) >= Date.parse(when)) return known
-      saved.set([...saved.get().filter(row => row.node !== id), { node: id, at: when }].slice(-UNPAIRINGS_KEPT))
+      saved.set([...saved.get().filter(row => row.node !== id), { node: id, at: when }])
       return when
     },
   }

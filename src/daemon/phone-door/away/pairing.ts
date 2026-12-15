@@ -321,11 +321,13 @@ export function pairPhones(door: Door, port = 443) {
     return { status: 200, json: (known ? { device: known.device, pairedAt: known.pairedAt } : { device: null, unpaired: unpaired.at(read.node) ?? null }) satisfies Vouch }
   })
 
-  door.route('POST', UNPAIR_PATH, (asked, body) => {
-    if (!sibling(asked)) return refused
+  door.route('POST', UNPAIR_PATH, async (asked, body) => {
+    const from = sibling(asked)
+    if (!from) return refused
     const read = sent(unpairAsked, body)
     if (!read) return { status: 400 }
-    unpairNode(read.node, heardAt(read.at))
+    const { node } = read
+    if (saved.get().some(phone => phone.node?.id === node) || (await siblingDoors(port, from.login)).some(peer => nodeOf(peer.id) === node)) unpairNode(node, heardAt(read.at))
     return { status: 204 }
   })
 
