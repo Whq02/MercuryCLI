@@ -71,10 +71,9 @@ export function decodeDeepseekModel(raw: unknown): DeepseekLiveModel | undefined
 export async function fetchDeepseekLiveModels(opts: {
   baseUrl: string
   key: string
-  fetchImpl?: typeof fetch
 }): Promise<{ models: DeepseekLiveModel[]; fetchedAtMs: number }> {
-  const fetchImpl = opts.fetchImpl ?? getApiFetch()
-  const proxyOptions = opts.fetchImpl ? {} : getProxyFetchOptions()
+  const fetchImpl = getApiFetch()
+  const proxyOptions = getProxyFetchOptions()
   let response: Response
   try {
     response = await fetchWithProviderDeadline(fetchImpl, 'deepseek', CATALOGUE_FETCH_TIMEOUT_MS, `${opts.baseUrl}/models`, {
@@ -129,9 +128,9 @@ export function getCachedDeepseekCatalogue(env: NodeJS.ProcessEnv = hostEnv()): 
   return catalogueCache.get(catalogueIdentity(env)) ?? null
 }
 
-export function deepseekLiveModel(id: string, env: NodeJS.ProcessEnv = hostEnv()): DeepseekLiveModel | undefined {
+export function deepseekLiveModel(id: string): DeepseekLiveModel | undefined {
   const current = deepseekCurrentModelId(id.trim().toLowerCase())
-  return getCachedDeepseekCatalogue(env)?.models.find(model => deepseekCurrentModelId(model.id.trim().toLowerCase()) === current)
+  return getCachedDeepseekCatalogue()?.models.find(model => deepseekCurrentModelId(model.id.trim().toLowerCase()) === current)
 }
 
 export function deepseekModelFacts(id: string): DeepseekLiveModel | undefined {
@@ -142,9 +141,9 @@ export function deepseekModelFacts(id: string): DeepseekLiveModel | undefined {
 const EMPTY_LIVE_IDS: ReadonlySet<string> = new Set<string>()
 const liveIdSets = new WeakMap<DeepseekCatalogueSnapshot, ReadonlySet<string>>()
 
-export function cachedLiveIds(env: NodeJS.ProcessEnv = hostEnv()): ReadonlySet<string> {
+export function cachedLiveIds(): ReadonlySet<string> {
   if (catalogueCache.size === 0) return EMPTY_LIVE_IDS
-  const snapshot = getCachedDeepseekCatalogue(env)
+  const snapshot = getCachedDeepseekCatalogue()
   if (!snapshot || snapshot.fetchedAtMs === 0 || snapshot.models.length === 0) return EMPTY_LIVE_IDS
   let ids = liveIdSets.get(snapshot)
   if (ids === undefined) {
@@ -158,14 +157,8 @@ function nothingUsable(snapshot: DeepseekCatalogueSnapshot | null): boolean {
   return snapshot === null || (snapshot.models.length === 0 && snapshot.lastError !== undefined)
 }
 
-export function refreshDeepseekCatalogue(opts?: {
-  force?: boolean
-  fetchImpl?: typeof fetch
-  env?: NodeJS.ProcessEnv
-  now?: () => number
-}): Promise<DeepseekCatalogueSnapshot | null> {
-  const env = opts?.env ?? hostEnv()
-  const now = opts?.now ?? Date.now
+export function refreshDeepseekCatalogue(opts?: { force?: boolean }): Promise<DeepseekCatalogueSnapshot | null> {
+  const env = hostEnv()
   const key = resolveDeepseekApiKey(env)
   const identity = catalogueIdentity(env)
   const cached = key ? (catalogueCache.get(identity) ?? null) : null
@@ -173,7 +166,7 @@ export function refreshDeepseekCatalogue(opts?: {
     return Promise.resolve(cached)
   }
   const anchor = cached?.lastAttemptAtMs ?? cached?.fetchedAtMs ?? 0
-  if (!opts?.force && cached && now() - anchor < DEEPSEEK_CATALOGUE_TTL_MS) return Promise.resolve(cached)
+  if (!opts?.force && cached && Date.now() - anchor < DEEPSEEK_CATALOGUE_TTL_MS) return Promise.resolve(cached)
   const existing = catalogueInFlight.get(identity)
   if (existing) return existing
   const work = (async (): Promise<DeepseekCatalogueSnapshot | null> => {
@@ -181,9 +174,8 @@ export function refreshDeepseekCatalogue(opts?: {
       const result = await fetchDeepseekLiveModels({
         baseUrl: deepseekApiBase(env),
         key: key.key,
-        ...(opts?.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
       })
-      const snapshot: DeepseekCatalogueSnapshot = { keySource: key.source, models: result.models, fetchedAtMs: now() }
+      const snapshot: DeepseekCatalogueSnapshot = { keySource: key.source, models: result.models, fetchedAtMs: Date.now() }
       catalogueCache.set(identity, snapshot)
       return snapshot
     } catch (error) {
@@ -191,7 +183,7 @@ export function refreshDeepseekCatalogue(opts?: {
         keySource: key.source,
         models: cached?.models ?? [],
         fetchedAtMs: cached?.fetchedAtMs ?? 0,
-        lastAttemptAtMs: now(),
+        lastAttemptAtMs: Date.now(),
         lastError: error instanceof Error ? error.message : String(error),
       }
       catalogueCache.set(identity, snapshot)
@@ -205,11 +197,10 @@ export function refreshDeepseekCatalogue(opts?: {
   return work
 }
 
-export function kickDeepseekCatalogue(opts?: { env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch }): boolean {
-  const env = opts?.env ?? hostEnv()
-  if (!catalogueTrafficVerdict('deepseek', env).allowed) return false
-  if (!nothingUsable(getCachedDeepseekCatalogue(env))) return false
-  void refreshDeepseekCatalogue({ env, ...(opts?.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}) }).catch(passedOverAs(null))
+export function kickDeepseekCatalogue(): boolean {
+  if (!catalogueTrafficVerdict('deepseek', hostEnv()).allowed) return false
+  if (!nothingUsable(getCachedDeepseekCatalogue())) return false
+  void refreshDeepseekCatalogue().catch(passedOverAs(null))
   return true
 }
 
@@ -239,11 +230,11 @@ function dateOf(ms: number): string {
   return new Date(ms).toISOString().slice(0, 10)
 }
 
-export function deepseekCatalogueRows(env: NodeJS.ProcessEnv = hostEnv()): {
+export function deepseekCatalogueRows(): {
   rows: DeepseekCatalogueRow[]
   source: DeepseekCatalogueSource
 } {
-  const snapshot = getCachedDeepseekCatalogue(env)
+  const snapshot = getCachedDeepseekCatalogue()
   const state = catalogueState(snapshot)
   if (!snapshot || state === 'pins' || state === 'unread') {
     return {
@@ -253,7 +244,7 @@ export function deepseekCatalogueRows(env: NodeJS.ProcessEnv = hostEnv()): {
   }
   const listed = new Set(snapshot.models.map(m => deepseekCurrentModelId(m.id.trim().toLowerCase())))
   const rows: DeepseekCatalogueRow[] = DEEPSEEK_DISPLAY_PINS.filter(pin => listed.has(pin.id)).map(pin => {
-    const live = deepseekLiveModel(pin.id, env)!
+    const live = deepseekLiveModel(pin.id)!
     const hasFacts = live.displayName !== undefined || live.contextWindow !== undefined || live.outputMax !== undefined || live.images !== undefined
     return { ...pinRow(pin, true), ...live, id: pin.id, observedAt: hasFacts ? dateOf(snapshot.fetchedAtMs) : pin.observedAt }
   })
@@ -267,8 +258,8 @@ export function deepseekCatalogueRows(env: NodeJS.ProcessEnv = hostEnv()): {
   return { rows, source: { kind: 'live', count: rows.length, fetchedAtMs: snapshot.fetchedAtMs } }
 }
 
-export function deepseekCatalogueSourceWords(env: NodeJS.ProcessEnv = hostEnv()): string | undefined {
-  const { source } = deepseekCatalogueRows(env)
+export function deepseekCatalogueSourceWords(): string | undefined {
+  const { source } = deepseekCatalogueRows()
   if (source.kind !== 'live') return undefined
   return `${source.count} ${source.count === 1 ? 'model' : 'models'} live`
 }

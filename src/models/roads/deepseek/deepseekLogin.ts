@@ -9,12 +9,9 @@ export interface DeepseekKeyLoginOutcome {
   receipt: string
 }
 
-export async function storeDeepseekApiKeyLogin(
-  key: string,
-  io?: { fetchImpl?: typeof fetch; env?: NodeJS.ProcessEnv; now?: () => number },
-): Promise<DeepseekKeyLoginOutcome> {
-  const env = io?.env ?? hostEnv()
-  const probe = await fetchDeepseekBalance(key, io)
+export async function storeDeepseekApiKeyLogin(key: string): Promise<DeepseekKeyLoginOutcome> {
+  const env = hostEnv()
+  const probe = await fetchDeepseekBalance(key)
   if (probe.state === 'refused') {
     return {
       ok: false,

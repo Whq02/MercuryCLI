@@ -5,7 +5,6 @@ import { fetchWithProviderDeadline } from '../fetchDeadline.js'
 import { USAGE_POLL_TTL_MS } from '../usageFreshness.js'
 import { resolveDeepseekApiKey } from './deepseekAccounts.js'
 import { deepseekBalanceUrl } from './deepseekAccounts.js'
-import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { nextMicrotask } from '../../../platform/async/timers.js'
 
 interface DeepseekBalanceInfo {
@@ -24,19 +23,19 @@ interface DeepseekObservedBalance {
 let observed: DeepseekObservedBalance | null = null
 let observedIdentity = 'none'
 
-function activeIdentity(env: NodeJS.ProcessEnv = hostEnv()): string {
-  return credentialFingerprint(resolveDeepseekApiKey(env)?.key)
+function activeIdentity(): string {
+  return credentialFingerprint(resolveDeepseekApiKey()?.key)
 }
 
-function dropIfStale(env: NodeJS.ProcessEnv = hostEnv()): void {
-  if (observedIdentity !== activeIdentity(env)) {
+function dropIfStale(): void {
+  if (observedIdentity !== activeIdentity()) {
     observed = null
     observedIdentity = 'none'
   }
 }
 
-export function deepseekObservedBalance(env: NodeJS.ProcessEnv = hostEnv()): DeepseekObservedBalance | null {
-  dropIfStale(env)
+export function deepseekObservedBalance(): DeepseekObservedBalance | null {
+  dropIfStale()
   return observed
 }
 
@@ -74,14 +73,11 @@ type DeepseekKeyProbe =
 
 const PROBE_TIMEOUT_MS = 10_000
 
-export async function fetchDeepseekBalance(
-  key: string,
-  io?: { fetchImpl?: typeof fetch; env?: NodeJS.ProcessEnv; now?: () => number },
-): Promise<DeepseekKeyProbe> {
-  const fetchImpl = io?.fetchImpl ?? getApiFetch()
-  const proxyOptions = io?.fetchImpl ? {} : getProxyFetchOptions()
+export async function fetchDeepseekBalance(key: string): Promise<DeepseekKeyProbe> {
+  const fetchImpl = getApiFetch()
+  const proxyOptions = getProxyFetchOptions()
   try {
-    const response = await fetchWithProviderDeadline(fetchImpl, 'deepseek', PROBE_TIMEOUT_MS, deepseekBalanceUrl(io?.env ?? hostEnv()), {
+    const response = await fetchWithProviderDeadline(fetchImpl, 'deepseek', PROBE_TIMEOUT_MS, deepseekBalanceUrl(), {
       method: 'GET',
       headers: {
         accept: 'application/json',
@@ -91,7 +87,7 @@ export async function fetchDeepseekBalance(
       ...(proxyOptions as Record<string, unknown>),
     } as RequestInit)
     if (!response.ok) return { state: 'refused', status: response.status }
-    const decoded = decodeDeepseekBalance(await response.json(), io?.now?.() ?? Date.now())
+    const decoded = decodeDeepseekBalance(await response.json(), Date.now())
     if (!decoded) return { state: 'refused', status: response.status }
     observed = decoded
     observedIdentity = credentialFingerprint(key)
@@ -104,25 +100,19 @@ export async function fetchDeepseekBalance(
 const REFRESH_TTL_MS = USAGE_POLL_TTL_MS
 let inFlight: Promise<DeepseekObservedBalance | null> | null = null
 
-export function refreshDeepseekBalance(io?: {
-  fetchImpl?: typeof fetch
-  env?: NodeJS.ProcessEnv
-  now?: () => number
-  force?: boolean
-}): Promise<DeepseekObservedBalance | null> {
-  const now = io?.now?.() ?? Date.now()
-  const env = io?.env ?? hostEnv()
-  dropIfStale(env)
-  if (!io?.force && observed !== null && now - observed.observedAtMs < REFRESH_TTL_MS) {
+export function refreshDeepseekBalance(opts?: { force?: boolean }): Promise<DeepseekObservedBalance | null> {
+  const now = Date.now()
+  dropIfStale()
+  if (!opts?.force && observed !== null && now - observed.observedAtMs < REFRESH_TTL_MS) {
     return Promise.resolve(observed)
   }
   if (inFlight) return inFlight
   const work = (async (): Promise<DeepseekObservedBalance | null> => {
     await nextMicrotask()
     try {
-      const key = resolveDeepseekApiKey(env)
+      const key = resolveDeepseekApiKey()
       if (!key) return observed
-      await fetchDeepseekBalance(key.key, io)
+      await fetchDeepseekBalance(key.key)
       return observed
     } finally {
       inFlight = null

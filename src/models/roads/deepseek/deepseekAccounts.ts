@@ -8,11 +8,11 @@ const DEEPSEEK_API_BASE_URL = 'https://api.deepseek.com'
 export function deepseekApiBase(env: NodeJS.ProcessEnv = hostEnv()): string {
   return flagEnv('MERCURY_DEEPSEEK_API_BASE', env)?.trim() || DEEPSEEK_API_BASE_URL
 }
-export function deepseekChatCompletionsUrl(env: NodeJS.ProcessEnv = hostEnv()): string {
-  return `${deepseekApiBase(env)}/chat/completions`
+export function deepseekChatCompletionsUrl(): string {
+  return `${deepseekApiBase()}/chat/completions`
 }
-export function deepseekBalanceUrl(env: NodeJS.ProcessEnv = hostEnv()): string {
-  return `${deepseekApiBase(env)}/user/balance`
+export function deepseekBalanceUrl(): string {
+  return `${deepseekApiBase()}/user/balance`
 }
 
 export function resolveDeepseekApiKey(
