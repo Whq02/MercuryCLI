@@ -466,7 +466,7 @@ class CloudCiPresentation implements CloudSessionPresentation {
   private readonly linkLost = new Set<string>()
   private reconnectStarted?: number
   private lastReconnectWords = ''
-  constructor(rest: string[], out: CloudStream = process.stdout, private readonly tell: (words: string) => void = words => process.stderr.write(words + '\n'), private readonly now: () => number = Date.now, replay?: ReplaySeed, private readonly attachMode = false) {
+  constructor(rest: string[], out: CloudStream = process.stdout, private readonly tell: (words: string) => void = words => process.stderr.write(words + '\n'), replay?: ReplaySeed, private readonly attachMode = false) {
     this.replayed = replay !== undefined
     this.terminal = new CloudTerminal(out, !this.replayed)
     const split = rest.indexOf('--')
@@ -477,11 +477,11 @@ class CloudCiPresentation implements CloudSessionPresentation {
   }
 
   seedAttach(seed: ReplaySeed): void {
-    this.target = seed.target; this.vendor = seed.vendor; this.id = seed.id; this.expires = seed.expires; this.rate = seed.rate; this.started = this.lastOutput = this.now()
+    this.target = seed.target; this.vendor = seed.vendor; this.id = seed.id; this.expires = seed.expires; this.rate = seed.rate; this.started = this.lastOutput = Date.now()
   }
 
   private emitDetached(expiresAt: string): void {
-    const elapsed = formatDuration(Math.max(0, this.now() - (this.reconnectStarted ?? this.started)))
+    const elapsed = formatDuration(Math.max(0, Date.now() - (this.reconnectStarted ?? this.started)))
     this.terminal.line(join([this.target, `gave up reaching the machine after ${elapsed}`, this.lastReconnectWords]))
     this.terminal.line(this.vendor === 'modal'
       ? `${this.target} · if the sandbox still runs it bills ${money(this.rate ?? modalComputeRate)}/hr until Modal stops it, by ${clock(expiresAt)} at the latest`
@@ -492,7 +492,7 @@ class CloudCiPresentation implements CloudSessionPresentation {
   }
 
   private readonly status = (width: number): string => {
-    const now = this.now(), runMs = Math.max(0, now - this.started)
+    const now = Date.now(), runMs = Math.max(0, now - this.started)
     const lost = this.linkLost.size > 0
     const step = lost ? 'reconnecting…' : this.step
     const wait = step.endsWith('…')
@@ -512,7 +512,7 @@ class CloudCiPresentation implements CloudSessionPresentation {
   }
 
   private phase(step: string, ctrl = this.defaultCtrl()): void {
-    this.step = step; this.ctrl = ctrl; this.phaseStarted = this.now()
+    this.step = step; this.ctrl = ctrl; this.phaseStarted = Date.now()
     this.terminal.wait(this.status)
   }
 
@@ -576,7 +576,7 @@ class CloudCiPresentation implements CloudSessionPresentation {
         ? `Rent a Vast.ai machine at ${money(rate)}/hr, its network billed by the GB (watched to ${chargeMoney(maxNet)}), and run ${this.command}?`
         : `Rent a Vast.ai machine at ${money(rate)}/hr and run ${this.command}?`
       if (ask && !await ask(q)) return false
-      this.started = this.lastOutput = this.now()
+      this.started = this.lastOutput = Date.now()
       this.phase('renting a Vast.ai machine…', 'Ctrl+C destroys it')
       return true
     }
@@ -596,7 +596,7 @@ class CloudCiPresentation implements CloudSessionPresentation {
     ]
     this.tell(card.join('\n'))
     if (ask && !await ask(modal ? `Rent a Modal sandbox (at most ${cap.most} of compute) and run ${this.command}?` : `Run ${this.command} on ${this.target}?`)) return false
-    this.started = this.lastOutput = this.now()
+    this.started = this.lastOutput = Date.now()
     this.phase(modal ? 'renting a sandbox…' : 'connecting…', modal ? 'Ctrl+C ends it' : 'Ctrl+C stops · nothing has started')
     return true
   }
@@ -644,17 +644,17 @@ class CloudCiPresentation implements CloudSessionPresentation {
         break
       }
       case 'attached':
-        this.attached = true; this.startedAny = true; this.lastOutput = this.now()
+        this.attached = true; this.startedAny = true; this.lastOutput = Date.now()
         this.parts = r.shards; this.ended = r.completed; this.passed = r.passed; this.active = r.running
         say(`following runner ${this.id} again`)
         this.phase(this.parts > 1 ? `following ${this.parts} parts…` : 'following the run…', 'Ctrl+C stops following, the run goes on'); break
       case 'log': case 'build':
-        this.lastOutput = this.now(); this.log(r.shard ?? -1, r.text); this.terminal.refresh(this.status); break
+        this.lastOutput = Date.now(); this.log(r.shard ?? -1, r.text); this.terminal.refresh(this.status); break
       case 'setup-start':
-        this.log(-1, '', true); this.startedAny = true; this.lastOutput = this.now()
+        this.log(-1, '', true); this.startedAny = true; this.lastOutput = Date.now()
         this.phase('running setup…', this.attachMode ? 'Ctrl+C stops following, the run goes on' : this.defaultCtrl()); break
       case 'setup':
-        this.lastOutput = this.now(); this.log(-2, r.text); this.terminal.refresh(this.status); break
+        this.lastOutput = Date.now(); this.log(-2, r.text); this.terminal.refresh(this.status); break
       case 'setup-verdict':
         this.log(-2, '', true)
         if (r.code !== 0) this.setupFailed = true
@@ -662,7 +662,7 @@ class CloudCiPresentation implements CloudSessionPresentation {
         if (r.code !== 0) this.phase(this.vendor === 'modal' ? 'ending the sandbox…' : this.vendor === 'vast' ? 'destroying the machine…' : 'removing Mercury’s folder…', '')
         break
       case 'start':
-        this.log(-1, '', true); this.startedAny = true; this.active++; this.lastOutput = this.now()
+        this.log(-1, '', true); this.startedAny = true; this.active++; this.lastOutput = Date.now()
         if (this.parts > 1) say(`part ${r.shard + 1} of ${this.parts} started`)
         this.phase(this.parts === 1 ? `running ${this.command || 'command'}` : `running ${this.active} of ${this.parts} parts`, this.attachMode ? 'Ctrl+C stops following, the run goes on' : this.defaultCtrl(this.parts > 1)); break
       case 'verdict':
@@ -674,14 +674,14 @@ class CloudCiPresentation implements CloudSessionPresentation {
       case 'reconnecting':
         this.lastReconnectWords = inline(r.words)
         if (this.linkLost.size === 0) {
-          this.reconnectStarted = this.now()
+          this.reconnectStarted = Date.now()
           say(`connection lost${this.lastReconnectWords ? ` (${this.lastReconnectWords})` : ''} · reconnecting · the run goes on there`)
         }
         this.linkLost.add(String(r.shard ?? r.step ?? ''))
         this.terminal.wait(this.status); break
       case 'reconnected':
         if (this.linkLost.delete(String(r.shard ?? r.step ?? '')) && this.linkLost.size === 0) {
-          say(`reconnected after ${formatDuration(Math.max(0, this.now() - (this.reconnectStarted ?? this.now())))}`)
+          say(`reconnected after ${formatDuration(Math.max(0, Date.now() - (this.reconnectStarted ?? Date.now())))}`)
           this.reconnectStarted = undefined; this.lastReconnectWords = ''
         }
         this.terminal.wait(this.status); break
@@ -818,7 +818,7 @@ class CloudAgentPresentation implements CloudSessionPresentation {
   private readonly seenCommits = new Set<string>()
   private finish?: Extract<AgentRow, { type: 'finished' }>
   private readonly replayed: boolean
-  constructor(rest: string[], out: CloudStream = process.stdout, private readonly tell: (words: string) => void = words => process.stderr.write(words + '\n'), private readonly now: () => number = Date.now, replay?: ReplaySeed, private readonly attachMode = false) {
+  constructor(rest: string[], out: CloudStream = process.stdout, private readonly tell: (words: string) => void = words => process.stderr.write(words + '\n'), replay?: ReplaySeed, private readonly attachMode = false) {
     this.replayed = replay !== undefined
     this.terminal = new CloudTerminal(out, !this.replayed)
     const split = rest.indexOf('--')
@@ -833,7 +833,7 @@ class CloudAgentPresentation implements CloudSessionPresentation {
     this.target = seed.target; this.vendor = seed.vendor; this.id = seed.id; this.expires = seed.expires; this.rate = seed.rate
     if (budgetUsd !== undefined) this.budgetUsd = budgetUsd
     this.ref = `refs/mercury/cloud/${seed.id}/head`
-    this.started = this.lastRow = this.now()
+    this.started = this.lastRow = Date.now()
   }
 
   private defaultCtrl(): string {
@@ -843,7 +843,7 @@ class CloudAgentPresentation implements CloudSessionPresentation {
   }
 
   private readonly status = (width: number): string => {
-    const now = this.now()
+    const now = Date.now()
     if (this.reconnectStarted !== undefined) {
       const lost = formatDuration(Math.max(0, now - this.reconnectStarted))
       const waitS = Math.max(0, Math.ceil(((this.nextTryAt ?? now) - now) / 1000))
@@ -890,7 +890,7 @@ class CloudAgentPresentation implements CloudSessionPresentation {
   }
 
   private phase(step: string, ctrl = this.defaultCtrl()): void {
-    this.step = step; this.ctrl = ctrl; this.phaseStarted = this.now()
+    this.step = step; this.ctrl = ctrl; this.phaseStarted = Date.now()
     this.terminal.wait(this.status)
   }
 
@@ -956,7 +956,7 @@ class CloudAgentPresentation implements CloudSessionPresentation {
         ? `Rent a Vast.ai machine at ${money(rate)}/hr, its network billed by the GB (watched to ${chargeMoney(maxNet)}), and start the agent, with up to ${budget} of model calls?`
         : `Rent a Vast.ai machine at ${money(rate)}/hr and start the agent, with up to ${budget} of model calls?`
       if (ask && !await ask(q)) return false
-      this.started = this.lastRow = this.now()
+      this.started = this.lastRow = Date.now()
       this.phase('renting a Vast.ai machine…', 'Ctrl+C destroys it')
       return true
     }
@@ -982,7 +982,7 @@ class CloudAgentPresentation implements CloudSessionPresentation {
     ]
     this.tell(card.join('\n'))
     if (ask && !await ask(modal ? `Rent a Modal sandbox (at most ${cap.most} of compute) and start the agent, with up to ${budget} of model calls?` : `Start the agent on ${this.target}, with up to ${budget} of model calls?`)) return false
-    this.started = this.lastRow = this.now()
+    this.started = this.lastRow = Date.now()
     this.phase(modal ? 'renting a sandbox…' : 'connecting…', modal ? 'Ctrl+C ends it' : 'Ctrl+C stops · nothing has started')
     return true
   }
@@ -993,7 +993,7 @@ class CloudAgentPresentation implements CloudSessionPresentation {
 
   private reconnectedIfNeeded(): void {
     if (this.reconnectStarted === undefined) return
-    const down = formatDuration(Math.max(0, this.now() - this.reconnectStarted))
+    const down = formatDuration(Math.max(0, Date.now() - this.reconnectStarted))
     this.reconnectStarted = undefined
     this.nextTryAt = undefined
     this.terminal.line(`${this.target} · connected again after ${down}`)
@@ -1011,12 +1011,12 @@ class CloudAgentPresentation implements CloudSessionPresentation {
       const gist = toolGist(tool, row.input)
       if (typeof row.call_id === 'string') this.callTools.set(row.call_id, tool)
       this.doing = gist ? `${tool} · ${gist}` : tool
-      this.toolStarted = this.now()
+      this.toolStarted = Date.now()
       if (tool !== 'CrewBoard') this.terminal.line(truncateToWidth(join([this.target, tool, gist]), this.terminal.width()))
       this.terminal.refresh(this.status); return
     }
     if (kind === 'tool_update') {
-      if (typeof row.elapsed_s === 'number' && Number.isFinite(row.elapsed_s)) this.toolStarted = this.now() - row.elapsed_s * 1000
+      if (typeof row.elapsed_s === 'number' && Number.isFinite(row.elapsed_s)) this.toolStarted = Date.now() - row.elapsed_s * 1000
       this.terminal.refresh(this.status); return
     }
     if (kind === 'tool_result') {
@@ -1077,23 +1077,23 @@ class CloudAgentPresentation implements CloudSessionPresentation {
         say(`agent started · ${r.models.join(', ')} · ${exactMoney(r.modelBudgetUsd)} or ${r.maxCalls} calls`)
         this.step = undefined
         this.doing = 'waiting for the model'
-        this.lastRow = this.now()
+        this.lastRow = Date.now()
         this.ctrl = this.defaultCtrl()
         this.terminal.wait(this.status); break
       case 'agent':
-        this.lastRow = this.now()
+        this.lastRow = Date.now()
         this.reconnectedIfNeeded()
         if (r.row && typeof r.row === 'object') this.nested(r.row)
         else if (typeof r.text === 'string' && inline(r.text)) this.terminal.line(truncateToWidth(`${this.target} · ${inline(r.text)}`, this.terminal.width()))
         break
       case 'board': {
-        this.lastRow = this.now()
+        this.lastRow = Date.now()
         const head = join([this.target, 'on the agent’s own board, not yours', r.kind ? inline(r.kind) : '', r.about ? inline(r.about) : ''])
         this.terminal.line(`${head}: ${inline(r.text)}`)
         this.terminal.refresh(this.status); break
       }
       case 'commits':
-        this.lastRow = this.now()
+        this.lastRow = Date.now()
         this.reconnectedIfNeeded()
         if (r.failed) say(`could not fetch its commits · ${inline(r.failed)} · tried again when it ends`)
         else if (r.ref && r.head && r.commits !== undefined) {
@@ -1140,21 +1140,21 @@ class CloudAgentPresentation implements CloudSessionPresentation {
         }
         this.terminal.refresh(this.status); break
       case 'reconnecting':
-        this.lastRow = this.now()
+        this.lastRow = Date.now()
         this.lastReconnectWords = r.words ? inline(r.words) : ''
         if (this.reconnectStarted === undefined) {
-          this.reconnectStarted = this.now()
+          this.reconnectStarted = Date.now()
           this.terminal.line(join([this.target, 'connection lost', this.lastReconnectWords]))
         }
-        this.nextTryAt = this.now() + r.waitMs
+        this.nextTryAt = Date.now() + r.waitMs
         this.terminal.wait(this.status); break
       case 'model':
         this.calls = r.calls; this.spentUsd = r.spentUsd; this.budgetUsd = r.budgetUsd; break
       case 'model-wait':
-        this.lastRow = this.now()
+        this.lastRow = Date.now()
         this.reconnectedIfNeeded()
         if (r.waiting > 0) {
-          this.modelWait = { waiting: r.waiting, spentUsd: r.spentUsd, heldUsd: r.heldUsd, budgetUsd: r.budgetUsd, since: this.modelWait?.since ?? this.now() }
+          this.modelWait = { waiting: r.waiting, spentUsd: r.spentUsd, heldUsd: r.heldUsd, budgetUsd: r.budgetUsd, since: this.modelWait?.since ?? Date.now() }
           this.terminal.wait(this.status)
         } else {
           this.modelWait = undefined
@@ -1162,7 +1162,7 @@ class CloudAgentPresentation implements CloudSessionPresentation {
         }
         break
       case 'returned': {
-        this.lastRow = this.now()
+        this.lastRow = Date.now()
         this.reconnectedIfNeeded()
         if (r.commits > 0 && r.ref) { this.commits = r.commits; this.ref = r.ref }
         const result = r.commits > 0 && r.ref ? `${countWord(r.commits, 'commit')} at ${r.ref}` : 'it made no commit'
@@ -1176,7 +1176,7 @@ class CloudAgentPresentation implements CloudSessionPresentation {
         say(`following runner ${this.id} again · ${countWord(r.calls, 'model call')}, ~${money(r.spentUsd)} so far`)
         this.step = undefined
         this.doing = 'waiting for the model'
-        this.lastRow = this.now()
+        this.lastRow = Date.now()
         this.ctrl = 'Ctrl+C stops following, the agent goes on'
         this.terminal.wait(this.status); break
       case 'detached': {
@@ -1204,7 +1204,7 @@ class CloudAgentPresentation implements CloudSessionPresentation {
   }
 
   private emitDetached(words: string, expiresAt: string): void {
-    const elapsed = formatDuration(Math.max(0, this.now() - (this.reconnectStarted ?? this.started)))
+    const elapsed = formatDuration(Math.max(0, Date.now() - (this.reconnectStarted ?? this.started)))
     const fromWords = words.match(/\(([^)]+)\)\./)?.[1]
     const cause = inline(this.lastReconnectWords || fromWords || '')
     this.terminal.line(join([this.target, `gave up reaching the machine after ${elapsed}`, cause, this.spendWords()]))
@@ -1286,10 +1286,10 @@ class CloudAgentPresentation implements CloudSessionPresentation {
 class CloudAttachPresentation implements CloudSessionPresentation {
   private readonly inner: CloudAgentPresentation | CloudCiPresentation
 
-  constructor(rest: string[], out: CloudStream = process.stdout, tell?: (words: string) => void, now?: () => number) {
+  constructor(rest: string[], out: CloudStream = process.stdout, tell?: (words: string) => void) {
     const id = rest[0]
     const ci = id !== undefined && hasCloudCiRecord(id)
-    const seen = ci ? new CloudCiPresentation([], out, tell, now, undefined, true) : new CloudAgentPresentation([], out, tell, now, undefined, true)
+    const seen = ci ? new CloudCiPresentation([], out, tell, undefined, true) : new CloudAgentPresentation([], out, tell, undefined, true)
     this.inner = seen
     if (id === undefined || !/^run-[0-9a-f-]{36}$/.test(id)) return
     try {
@@ -1307,7 +1307,7 @@ class CloudAttachPresentation implements CloudSessionPresentation {
 class CloudLsPresentation implements CloudSessionPresentation {
   private readonly terminal: CloudTerminal
 
-  constructor(out: CloudStream = process.stdout, private readonly now: () => number = Date.now) {
+  constructor(out: CloudStream = process.stdout) {
     this.terminal = new CloudTerminal(out, false)
   }
 
@@ -1324,7 +1324,7 @@ class CloudLsPresentation implements CloudSessionPresentation {
       this.terminal.line('No runners yet. Start one: mercury cloud ci --target box:NAME -- COMMAND')
       return
     }
-    const now = this.now()
+    const now = Date.now()
     const boxes = listBoxes()
     const running: AnyRunnerRecord[] = []
     const toClear: AnyRunnerRecord[] = []
@@ -1431,7 +1431,7 @@ class CloudLogPresentation implements CloudSessionPresentation {
   private running = false
   private inner?: CloudCiPresentation | CloudAgentPresentation
 
-  constructor(private readonly out: CloudStream = process.stdout, private readonly now: () => number = Date.now) {
+  constructor(private readonly out: CloudStream = process.stdout) {
     this.terminal = new CloudTerminal(out, false)
   }
 
@@ -1451,8 +1451,8 @@ class CloudLogPresentation implements CloudSessionPresentation {
       rate: record.vendor === 'box' ? undefined : record.pricePerHour,
     }
     this.inner = what === 'agent'
-      ? new CloudAgentPresentation([], this.out, () => {}, this.now, seed)
-      : new CloudCiPresentation([], this.out, () => {}, this.now, seed)
+      ? new CloudAgentPresentation([], this.out, () => {}, seed)
+      : new CloudCiPresentation([], this.out, () => {}, seed)
   }
   readonly write = (line: string): void => {
     const trimmed = line.trimEnd()
@@ -1493,7 +1493,7 @@ class CloudLogPresentation implements CloudSessionPresentation {
 class CloudDownPresentation implements CloudSessionPresentation {
   private readonly terminal: CloudTerminal
 
-  constructor(out: CloudStream = process.stdout, private readonly now: () => number = Date.now) {
+  constructor(out: CloudStream = process.stdout) {
     this.terminal = new CloudTerminal(out)
   }
 
@@ -1516,9 +1516,9 @@ class CloudDownPresentation implements CloudSessionPresentation {
     const target = resolveTarget(record, listBoxes())
     const vendor = record.vendor
     const rate = vendor === 'box' ? undefined : record.pricePerHour
-    const started = this.now()
+    const started = Date.now()
     const waitWord = vendor === 'vast' ? 'destroying the machine…' : 'stopping the runner…'
-    this.terminal.wait(width => fitStatus(`${target} · `, waitWord, ` ${formatDuration(Math.max(0, this.now() - started))}`, [], width))
+    this.terminal.wait(width => fitStatus(`${target} · `, waitWord, ` ${formatDuration(Math.max(0, Date.now() - started))}`, [], width))
     try {
       await release()
       forget()
@@ -1605,13 +1605,13 @@ class CloudUnknownPresentation implements CloudSessionPresentation {
   close(): void {}
 }
 
-export function createCloudSession(action: string | undefined, rest: string[], out: CloudStream = process.stdout, tell?: (words: string) => void, now?: () => number): CloudSessionPresentation | undefined {
-  if (action === 'ci') return new CloudCiPresentation(rest, out, tell, now)
-  if (action === 'agent') return new CloudAgentPresentation(rest, out, tell, now)
-  if (action === 'attach') return new CloudAttachPresentation(rest, out, tell, now)
-  if (action === 'ls') return new CloudLsPresentation(out, now)
-  if (action === 'logs') return new CloudLogPresentation(out, now)
-  if (action === 'down') return new CloudDownPresentation(out, now)
+export function createCloudSession(action: string | undefined, rest: string[], out: CloudStream = process.stdout, tell?: (words: string) => void): CloudSessionPresentation | undefined {
+  if (action === 'ci') return new CloudCiPresentation(rest, out, tell)
+  if (action === 'agent') return new CloudAgentPresentation(rest, out, tell)
+  if (action === 'attach') return new CloudAttachPresentation(rest, out, tell)
+  if (action === 'ls') return new CloudLsPresentation(out)
+  if (action === 'logs') return new CloudLogPresentation(out)
+  if (action === 'down') return new CloudDownPresentation(out)
   if (action === 'mode') return new CloudModePresentation(rest, out)
   if (action === 'profile') return undefined
   if (action && action !== '--help' && action !== '-h') return new CloudUnknownPresentation(action, out)
