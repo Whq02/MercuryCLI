@@ -13,7 +13,6 @@ export type ReadFileRangeResult = {
   readBytes: number
   mtimeMs: number
   endsWithNewline: boolean
-  truncatedByBytes?: boolean
 }
 
 function formatFileTooLargeMessage(
@@ -56,8 +55,6 @@ export class FileTooLargeError extends Error {
 
 const FAST_PATH_MAX_BYTES = 10 * 1024 * 1024
 const STREAM_BUFFER_SIZE = 512 * 1024
-
-type RangeOptions = { truncateOnByteLimit?: boolean }
 
 export function stripBom(text: string): string {
   return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text
@@ -117,50 +114,11 @@ function fastPath(
   }
 }
 
-function fastPathTruncated(
-  text: string,
-  offset: number,
-  maxLines: number | undefined,
-  maxBytes: number,
-  mtimeMs: number,
-  totalBytes: number,
-): ReadFileRangeResult {
-  const lines = stripBom(text).split('\n')
-  const totalLines = lines.length
-  const end = maxLines === undefined ? totalLines : Math.min(offset + maxLines, totalLines)
-  const selected: string[] = []
-  let readBytes = 0
-  let truncatedByBytes = false
-  for (let i = offset; i < end; i++) {
-    const line = normalizeLine(lines[i]!)
-    const lineBytes = Buffer.byteLength(line, 'utf8')
-    const sepBytes = selected.length > 0 ? 1 : 0
-    if (readBytes + sepBytes + lineBytes > maxBytes) {
-      truncatedByBytes = true
-      break
-    }
-    selected.push(line)
-    readBytes += sepBytes + lineBytes
-  }
-  const content = selected.join('\n')
-  return {
-    content,
-    lineCount: selected.length,
-    totalLines,
-    totalBytes,
-    readBytes,
-    mtimeMs,
-    endsWithNewline: text.endsWith('\n'),
-    ...(truncatedByBytes ? { truncatedByBytes: true } : {}),
-  }
-}
-
 async function streamPath(
   handle: FileHandle,
   startOffset: number,
   maxLines: number | undefined,
   maxBytes: number | undefined,
-  truncate: boolean,
   mtimeMs: number,
   statSize: number,
   signal?: AbortSignal,
@@ -168,8 +126,6 @@ async function streamPath(
   const endLine = maxLines === undefined ? Infinity : startOffset + maxLines
   const buffer = Buffer.allocUnsafe(STREAM_BUFFER_SIZE)
   const selected: string[] = []
-  let readBytes = 0
-  let truncatedByBytes = false
   let streamedBytes = 0
   let currentLineIndex = 0
   let pending = ''
@@ -177,22 +133,6 @@ async function streamPath(
   let bomHandled = false
   let decoder: StringDecoder | null = null
   let position = 0
-
-  const acceptLine = (rawLine: string): void => {
-    const line = normalizeLine(rawLine)
-    if (truncate && maxBytes !== undefined) {
-      const lineBytes = Buffer.byteLength(line, 'utf8')
-      const sepBytes = selected.length > 0 ? 1 : 0
-      if (readBytes + sepBytes + lineBytes > maxBytes) {
-        truncatedByBytes = true
-        return
-      }
-      selected.push(line)
-      readBytes += sepBytes + lineBytes
-      return
-    }
-    selected.push(line)
-  }
 
   const processChunk = (rawText: string): void => {
     let text = rawText
@@ -202,7 +142,7 @@ async function streamPath(
     }
     if (text.length === 0) return
     streamedBytes += Buffer.byteLength(text, 'utf8')
-    if (!truncate && maxBytes !== undefined && streamedBytes > maxBytes) {
+    if (maxBytes !== undefined && streamedBytes > maxBytes) {
       throw new FileTooLargeError(Math.max(statSize, streamedBytes), maxBytes)
     }
     endsWithNewline = text.charCodeAt(text.length - 1) === 10
@@ -210,10 +150,10 @@ async function streamPath(
     while (true) {
       const nl = text.indexOf('\n', pos)
       if (nl === -1) break
-      if (currentLineIndex >= startOffset && currentLineIndex < endLine && !truncatedByBytes) {
+      if (currentLineIndex >= startOffset && currentLineIndex < endLine) {
         const piece = pending.length > 0 ? pending + text.slice(pos, nl) : text.slice(pos, nl)
         pending = ''
-        acceptLine(piece)
+        selected.push(normalizeLine(piece))
       } else {
         pending = ''
       }
@@ -221,7 +161,7 @@ async function streamPath(
       pos = nl + 1
     }
     if (pos < text.length) {
-      if (currentLineIndex >= startOffset && currentLineIndex < endLine && !truncatedByBytes) {
+      if (currentLineIndex >= startOffset && currentLineIndex < endLine) {
         pending += text.slice(pos)
       }
     }
@@ -248,8 +188,8 @@ async function streamPath(
     processChunk(decoder.end())
   }
 
-  if (currentLineIndex >= startOffset && currentLineIndex < endLine && !truncatedByBytes) {
-    acceptLine(pending)
+  if (currentLineIndex >= startOffset && currentLineIndex < endLine) {
+    selected.push(normalizeLine(pending))
   }
   const totalLines = currentLineIndex + 1
   const content = selected.join('\n')
@@ -258,10 +198,9 @@ async function streamPath(
     lineCount: selected.length,
     totalLines,
     totalBytes: streamedBytes,
-    readBytes: truncate && maxBytes !== undefined ? readBytes : Buffer.byteLength(content, 'utf8'),
+    readBytes: Buffer.byteLength(content, 'utf8'),
     mtimeMs,
     endsWithNewline,
-    ...(truncatedByBytes ? { truncatedByBytes: true } : {}),
   }
 }
 
@@ -271,12 +210,10 @@ export async function readFileInRange(
   maxLines?: number,
   maxBytes?: number,
   signal?: AbortSignal,
-  options?: RangeOptions,
 ): Promise<ReadFileRangeResult> {
   throwIfAborted(signal)
   const startOffset = Math.max(0, offset ?? 0)
   const limit = maxLines === undefined ? undefined : Math.max(0, maxLines)
-  const truncate = options?.truncateOnByteLimit === true
 
   const initialStats = await stat(filePath)
   throwIfAborted(signal)
@@ -290,7 +227,7 @@ export async function readFileInRange(
     if (stats.isDirectory()) {
       throw makeEisdirError(filePath)
     }
-    if (!truncate && maxBytes !== undefined && stats.size > maxBytes) {
+    if (maxBytes !== undefined && stats.size > maxBytes) {
       throw new FileTooLargeError(stats.size, maxBytes)
     }
     if (stats.size < FAST_PATH_MAX_BYTES) {
@@ -303,12 +240,9 @@ export async function readFileInRange(
       }
       throwIfAborted(signal)
       const text = decodeWhole(buffer)
-      if (truncate && maxBytes !== undefined) {
-        return fastPathTruncated(text, startOffset, limit, maxBytes, stats.mtimeMs, stats.size)
-      }
       return fastPath(text, startOffset, limit, stats.mtimeMs, stats.size)
     }
-    return await streamPath(handle, startOffset, limit, maxBytes, truncate, stats.mtimeMs, stats.size, signal)
+    return await streamPath(handle, startOffset, limit, maxBytes, stats.mtimeMs, stats.size, signal)
   } finally {
     await handle.close().catch(passedOverAs(undefined))
   }

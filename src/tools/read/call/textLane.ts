@@ -130,7 +130,7 @@ export async function readTextLane(
   const widest = input.lossless ? Infinity : MAX_DISPLAY_LINE_CHARS
   const rows = shown.content.split('\n').slice(0, shown.count)
   const coveredWholeFile =
-    outlineBody === null && overCap === undefined && !range.truncatedByBytes &&
+    outlineBody === null && overCap === undefined &&
     lineOffset === 0 && shown.count >= totalLines && rows.every(row => row.length <= widest)
   const readContent = coveredWholeFile && range.endsWithNewline ? `${shown.content}\n` : range.content
   const existingState = context.readFileState.get(keyPath)
