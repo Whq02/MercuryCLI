@@ -5,13 +5,12 @@ import { dirname, extname, join, relative } from 'node:path'
 
 const ROOT = join(import.meta.dirname, '..', '..')
 
-type Layout = { sourceRoot: string; dest: string }
-const DEFAULT_LAYOUT: Layout = {
+const layout = {
   sourceRoot: join(ROOT, 'mercury-skills'),
   dest: join(ROOT, 'src', 'integrations', 'skills', 'bundled'),
 }
 
-export const GENERATED_MARKER = "export const GENERATED_BY = 'scripts/skills/gen-bundled.ts'"
+const GENERATED_MARKER = "export const GENERATED_BY = 'scripts/skills/gen-bundled.ts'"
 
 type DirEntry = { name: string; isDirectory(): boolean; isFile(): boolean }
 const listDir = (dir: string) => readdirSync(dir, { withFileTypes: true })
@@ -24,7 +23,7 @@ function isSkillName(name: string): boolean {
   return /^[a-z0-9][a-z0-9_-]*$/.test(name)
 }
 
-function hasSource(name: string, layout: Layout): boolean {
+function hasSource(name: string): boolean {
   return existsSync(join(layout.sourceRoot, name, 'SKILL.md'))
 }
 
@@ -63,28 +62,28 @@ function ident(relPath: string, seen: Set<string>): string {
   return id
 }
 
-export function isGeneratedModule(path: string): boolean {
+function isGeneratedModule(path: string): boolean {
   if (!existsSync(path)) return false
   return (readFileSync(path, 'utf8').split('\n', 1)[0] ?? '') === GENERATED_MARKER
 }
 
-export function discoverSkills(layout: Layout = DEFAULT_LAYOUT): { names: string[]; invalid: string[] } {
+function discoverSkills(): { names: string[]; invalid: string[] } {
   const names: string[] = []
   const invalid: string[] = []
   if (!existsSync(layout.sourceRoot)) return { names, invalid }
   for (const e of readdirSync(layout.sourceRoot, { withFileTypes: true })) {
-    if (!e.isDirectory() || !hasSource(e.name, layout)) continue
+    if (!e.isDirectory() || !hasSource(e.name)) continue
     ;(isSkillName(e.name) ? names : invalid).push(e.name)
   }
   return { names: names.sort(), invalid: invalid.sort() }
 }
 
-export function retiredSkills(layout: Layout = DEFAULT_LAYOUT): string[] {
+function retiredSkills(): string[] {
   const out = new Set<string>()
   if (!existsSync(layout.dest)) return []
   for (const file of readdirSync(layout.dest)) {
     const name = /^(.+?)(?:Content)?\.ts$/.exec(file)?.[1]
-    if (name === undefined || !isSkillName(name) || hasSource(name, layout)) continue
+    if (name === undefined || !isSkillName(name) || hasSource(name)) continue
     if (isGeneratedModule(join(layout.dest, file))) out.add(name)
   }
   return [...out].sort()
@@ -98,10 +97,10 @@ type Rendered = {
   refs: string[]
 }
 
-export function renderSkill(name: string, layout: Layout = DEFAULT_LAYOUT): Rendered {
+function renderSkill(name: string): Rendered {
   if (!isSkillName(name)) throw new Error(`invalid skill name ${JSON.stringify(name)} (lowercase letters, digits, - and _ only)`)
   const srcDir = join(layout.sourceRoot, name)
-  if (!hasSource(name, layout)) throw new Error(`${name}: no SKILL.md under ${layout.sourceRoot}`)
+  if (!hasSource(name)) throw new Error(`${name}: no SKILL.md under ${layout.sourceRoot}`)
 
   const mirror: Rendered['mirror'] = []
   const refImports: string[] = []
@@ -183,7 +182,7 @@ export function renderSkill(name: string, layout: Layout = DEFAULT_LAYOUT): Rend
   }
 }
 
-function writeSkill(rendered: Rendered, layout: Layout = DEFAULT_LAYOUT): void {
+function writeSkill(rendered: Rendered): void {
   for (const file of [`${rendered.name}Content.ts`, `${rendered.name}.ts`]) {
     const p = join(layout.dest, file)
     if (existsSync(p) && !isGeneratedModule(p)) {
@@ -202,7 +201,7 @@ function writeSkill(rendered: Rendered, layout: Layout = DEFAULT_LAYOUT): void {
   writeFileSync(join(layout.dest, `${rendered.name}.ts`), rendered.registerTs)
 }
 
-export function pruneSkill(name: string, layout: Layout = DEFAULT_LAYOUT): { removed: string[]; kept: string[] } {
+function pruneSkill(name: string): { removed: string[]; kept: string[] } {
   if (!isSkillName(name)) throw new Error(`invalid skill name ${JSON.stringify(name)}`)
   const removed: string[] = []
   const kept: string[] = []
@@ -229,11 +228,10 @@ export function pruneSkill(name: string, layout: Layout = DEFAULT_LAYOUT): { rem
 }
 
 function runCli(requested: string[]): number {
-  const layout = DEFAULT_LAYOUT
   const bad = requested.filter(n => !isSkillName(n))
   for (const n of bad) console.log(`  ! invalid skill name ${JSON.stringify(n)} — lowercase letters, digits, - and _ only`)
   if (bad.length) return 1
-  const discovered = discoverSkills(layout)
+  const discovered = discoverSkills()
   if (!requested.length && discovered.names.length === 0) {
     console.log(`  ! no skill under ${layout.sourceRoot} — refusing a full run (it would prune every generated skill)`)
     return 1
@@ -242,13 +240,13 @@ function runCli(requested: string[]): number {
   let failed = discovered.invalid.length
 
   const names = requested.length ? requested : discovered.names
-  const toPrune = requested.length ? requested.filter(n => !hasSource(n, layout)) : retiredSkills(layout)
-  console.log(`Generating ${names.filter(n => hasSource(n, layout)).length} bundled skill(s)…`)
+  const toPrune = requested.length ? requested.filter(n => !hasSource(n)) : retiredSkills()
+  console.log(`Generating ${names.filter(n => hasSource(n)).length} bundled skill(s)…`)
   for (const name of names) {
-    if (!hasSource(name, layout)) continue
+    if (!hasSource(name)) continue
     try {
-      const r = renderSkill(name, layout)
-      writeSkill(r, layout)
+      const r = renderSkill(name)
+      writeSkill(r)
       console.log(`  ✓ ${name}  (${r.refs.length} ref file(s))`)
     } catch (error) {
       failed++
@@ -256,7 +254,7 @@ function runCli(requested: string[]): number {
     }
   }
   for (const name of toPrune) {
-    const { removed, kept } = pruneSkill(name, layout)
+    const { removed, kept } = pruneSkill(name)
     if (removed.length) {
       console.log(`  - ${name}: retired — removed ${removed.join(', ')}`)
     }
@@ -269,6 +267,5 @@ function runCli(requested: string[]): number {
 
   return failed === 0 ? 0 : 1
 }
-
 
 if (import.meta.main) process.exit(runCli(process.argv.slice(2)))
