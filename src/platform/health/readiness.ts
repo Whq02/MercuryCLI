@@ -301,13 +301,8 @@ function mcpRow(
   switch (connection.type) {
     case 'connected':
       return { ...base, state: 'ready', detail: `connected in this process${injected}${oauthTail}` }
-    case 'pending': {
-      const attempt =
-        connection.reconnectAttempt !== undefined
-          ? ` (attempt ${connection.reconnectAttempt}${connection.maxReconnectAttempts !== undefined ? `/${connection.maxReconnectAttempts}` : ''})`
-          : ''
-      return { ...base, state: 'starting', detail: `connect in flight${attempt}${injected}${oauthTail}` }
-    }
+    case 'pending':
+      return { ...base, state: 'starting', detail: `connect in flight${injected}${oauthTail}` }
     case 'needs-auth':
       return {
         ...base,

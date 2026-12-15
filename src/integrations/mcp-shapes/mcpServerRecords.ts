@@ -125,10 +125,7 @@ type ConnectionFacts = {
     error?: string
   }
   'needs-auth': Record<never, never>
-  pending: {
-    reconnectAttempt?: number
-    maxReconnectAttempts?: number
-  }
+  pending: Record<never, never>
   disabled: Record<never, never>
 }
 type Connection<State extends keyof ConnectionFacts> = ServerIdentity & { type: State } & ConnectionFacts[State]

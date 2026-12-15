@@ -93,15 +93,8 @@ function rowFor(
   switch (connection.type) {
     case 'connected':
       return { name, state: 'ready', detail: 'connected in this process', source, connection }
-    case 'pending': {
-      const attempt =
-        connection.reconnectAttempt !== undefined
-          ? ` (attempt ${connection.reconnectAttempt}${
-              connection.maxReconnectAttempts !== undefined ? `/${connection.maxReconnectAttempts}` : ''
-            })`
-          : ''
-      return { name, state: 'starting', detail: `connect in flight${attempt}`, source, connection }
-    }
+    case 'pending':
+      return { name, state: 'starting', detail: 'connect in flight', source, connection }
     case 'needs-auth':
       return { name, state: 'needs-auth', detail: 'server requires authentication', source, connection }
     case 'failed': {
