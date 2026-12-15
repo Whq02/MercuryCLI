@@ -98,7 +98,6 @@ import { TaskGetTool } from '../task-get/TaskGetTool.js'
 import { TaskListTool } from '../task-list/TaskListTool.js'
 import { TaskStopTool } from '../task-stop/TaskStopTool.js'
 import { TaskUpdateTool } from '../task-update/TaskUpdateTool.js'
-import { TestingPermissionTool } from '../testing-permission/TestingPermissionTool.js'
 import { TestTool } from '../test/TestTool.js'
 import { ToolSearchTool } from '../tool-search/ToolSearchTool.js'
 import { TransactionTool } from '../transaction/TransactionTool.js'
@@ -158,7 +157,6 @@ function baseToolRows(): BaseToolRow[] {
     [() => memoryVerbsEnabled(), () => [RetainTool, RecallTool, ReflectTool, CorrectTool]],
     [() => journalEnabled(), () => [JournalTool]],
     [() => isPowerShellToolEnabled(), () => [PowerShellTool]],
-    [() => process.env.NODE_ENV === 'test', () => [TestingPermissionTool]],
     [true, () => [ListMcpResourcesTool, ReadMcpResourceTool]],
     [() => isToolSearchEnabledOptimistic(), () => [ToolSearchTool]],
     [true, () => [DocumentTool]],

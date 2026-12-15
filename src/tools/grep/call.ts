@@ -728,22 +728,17 @@ export const grepCall: (
       },
     }
   }
-  let sorted: string[]
-  if (process.env.NODE_ENV === 'test') {
-    sorted = [...lines].sort()
-  } else {
-    const withTimes = await mapWithConcurrency(lines, discoveryPoolWidth(), async file => {
-      try {
-        const info = await stat(file)
-        return { file, mtimeMs: info.mtimeMs }
-      } catch (error) {
-        passedOver(error)
-        return { file, mtimeMs: 0 }
-      }
-    })
-    withTimes.sort((a, b) => (b.mtimeMs - a.mtimeMs) || (a.file < b.file ? -1 : a.file > b.file ? 1 : 0))
-    sorted = withTimes.map(entry => entry.file)
-  }
+  const withTimes = await mapWithConcurrency(lines, discoveryPoolWidth(), async file => {
+    try {
+      const info = await stat(file)
+      return { file, mtimeMs: info.mtimeMs }
+    } catch (error) {
+      passedOver(error)
+      return { file, mtimeMs: 0 }
+    }
+  })
+  withTimes.sort((a, b) => (b.mtimeMs - a.mtimeMs) || (a.file < b.file ? -1 : a.file > b.file ? 1 : 0))
+  const sorted = withTimes.map(entry => entry.file)
   const page = paginate(sorted, input.head_limit, input.offset)
   const filenames = page.items.map(file => toRelativePath(file))
   return {

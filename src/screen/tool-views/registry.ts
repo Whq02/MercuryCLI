@@ -62,7 +62,6 @@ import { taskListToolView } from './taskList.js'
 import { taskStopToolView } from './taskStop.js'
 import { taskUpdateToolView } from './taskUpdate.js'
 import { testToolView } from './test.js'
-import { testingPermissionToolView } from './testingPermission.js'
 import { toolSearchToolView } from './toolSearch.js'
 import { transactionToolView } from './transaction.js'
 import { unityToolView } from './unity.js'
@@ -136,7 +135,6 @@ const REGISTERED_VIEWS: readonly ToolView[] = [
   checkpointToolView,
   rewindToolView,
   sleepToolView,
-  testingPermissionToolView,
   structuredOutputToolView,
   videoToolView,
   apolloReviewToolView,
