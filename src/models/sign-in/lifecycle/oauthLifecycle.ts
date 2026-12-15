@@ -93,7 +93,7 @@ function credentialsFilePath(): string {
 let lastCredentialsMtimeMs: number | null = null
 
 export function invalidateOnDiskChange(): void {
-  if (process.env.NODE_ENV !== 'test') readGlobalConfigAgain()
+  readGlobalConfigAgain()
   try {
     const mtime = statSync(credentialsFilePath()).mtimeMs
     if (lastCredentialsMtimeMs === null || mtime !== lastCredentialsMtimeMs) {

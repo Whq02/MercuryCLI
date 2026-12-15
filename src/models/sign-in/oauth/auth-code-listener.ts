@@ -20,7 +20,7 @@ export class AuthCodeListener {
     this.callbackPath = callbackPath
   }
 
-  start(port: number = 0): Promise<number> {
+  start(): Promise<number> {
     return new Promise<number>((resolvePromise, rejectPromise) => {
       const answers = createSignInResultSlot({
         roadKind: 'sign-in',
@@ -59,10 +59,10 @@ export class AuthCodeListener {
         this.close()
         reject?.(error)
       })
-      server.listen(port, 'localhost', () => {
+      server.listen(0, 'localhost', () => {
         this.answers = answers
         const address = server.address()
-        this.port = typeof address === 'object' && address !== null ? address.port : port
+        this.port = typeof address === 'object' && address !== null ? address.port : 0
         resolvePromise(this.port)
       })
     })

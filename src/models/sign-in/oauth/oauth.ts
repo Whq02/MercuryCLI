@@ -1,5 +1,4 @@
 import { flagEnv } from '../../../platform/substrate/flagRegistry.js'
-import { passedOver } from '../../../platform/errors/passedOver.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
 type OauthConfig = {
@@ -71,36 +70,8 @@ export const INFERENCE_SCOPE = 'user:inference'
 export const PROFILE_SCOPE = 'user:profile'
 export const OAUTH_BETA_HEADER = 'oauth-2025-04-20'
 
-function isLoopbackOauthOrigin(url: string): boolean {
-  try {
-    const parsed = new URL(url)
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false
-    const host = parsed.hostname.replace(/^\[|\]$/g, '')
-    return host === '127.0.0.1' || host === '::1' || host === 'localhost'
-  } catch (error) {
-    passedOver(error)
-    return false
-  }
-}
-
-function pinnedOauthBase(): string | undefined {
-  const raw = flagEnv('MERCURY_ANTHROPIC_OAUTH_BASE')
-  if (!raw) return undefined
-  const base = raw.endsWith('/') ? raw.slice(0, -1) : raw
-  return isLoopbackOauthOrigin(base) ? base : undefined
-}
-
 export function getOauthConfig(): OauthConfig {
   const config: OauthConfig = { ...PRODUCTION_CONFIG }
-  const base = pinnedOauthBase()
-  if (base !== undefined) {
-    config.BASE_API_URL = base
-    config.SUBSCRIPTION_AUTHORIZE_URL = `${base}/oauth/authorize`
-    config.SUBSCRIPTION_ORIGIN = base
-    config.TOKEN_URL = `${base}/v1/oauth/token`
-    config.ROLES_URL = `${base}/api/oauth/claude_cli/roles`
-    config.MANUAL_REDIRECT_URL = `${base}/oauth/code/callback`
-  }
   const clientIdOverride = flagEnv('MERCURY_OAUTH_CLIENT_ID')
   if (clientIdOverride) {
     config.CLIENT_ID = clientIdOverride
