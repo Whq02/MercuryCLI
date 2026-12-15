@@ -133,7 +133,6 @@ export async function getAttachments(
             processAgentMentions(input, toolUseContext.options.agentDefinitions?.activeAgents ?? []),
           { inputScoped: true },
         ),
-        ...pulseFixtureUserInputProducers(maybe),
       ]
       inputResults = await Promise.all(inputProducers)
     }
@@ -243,7 +242,6 @@ export async function getAttachments(
       maybe('critical_system_reminder', () =>
         getCriticalSystemReminderAttachment(toolUseContext, history),
       ),
-      ...pulseFixtureProducers(attachmentAbortController.signal, maybe),
     ]
 
     if (isMain) {
@@ -347,74 +345,6 @@ function makeMaybe(deadlineAt: number, owner?: OwnerKey): MaybeFn {
       return []
     }
   }
-}
-
-function pulseFixtureProducers(
-  signal: AbortSignal,
-  maybe: MaybeFn,
-): Array<Promise<Attachment[]>> {
-  const spec = flagEnv('MERCURY_PULSE_FIXTURE')
-  if (!spec) return []
-  const producers: Array<Promise<Attachment[]>> = []
-  for (const entry of spec.split(',')) {
-    const [key, msRaw] = entry.split('=')
-    const ms = Number(msRaw)
-    if (!Number.isFinite(ms) || ms <= 0) continue
-    if (key === 'slow-producer') {
-      producers.push(
-        maybe(
-          'pulse_fixture_slow',
-          () =>
-            new Promise<Attachment[]>(resolve => {
-              const t = startTimeout(() => resolve([]), ms)
-              signal.addEventListener(
-                'abort',
-                () => {
-                  stopTimeout(t)
-                  resolve([])
-                },
-                { once: true },
-              )
-            }),
-        ),
-      )
-    } else if (key === 'stuck-producer') {
-      producers.push(
-        maybe(
-          'pulse_fixture_stuck',
-          () =>
-            new Promise<Attachment[]>(resolve => {
-              startTimeout(() => resolve([]), ms)
-            }),
-        ),
-      )
-    }
-  }
-  return producers
-}
-
-function pulseFixtureUserInputProducers(maybe: MaybeFn): Array<Promise<Attachment[]>> {
-  const spec = flagEnv('MERCURY_PULSE_FIXTURE')
-  if (!spec) return []
-  const producers: Array<Promise<Attachment[]>> = []
-  for (const entry of spec.split(',')) {
-    const [key, msRaw] = entry.split('=')
-    const ms = Number(msRaw)
-    if (!Number.isFinite(ms) || ms <= 0) continue
-    if (key === 'stuck-user-input-producer') {
-      producers.push(
-        maybe(
-          'pulse_fixture_stuck_user_input',
-          () =>
-            new Promise<Attachment[]>(resolve => {
-              startTimeout(() => resolve([]), ms)
-            }),
-          { inputScoped: true },
-        ),
-      )
-    }
-  }
-  return producers
 }
 
 export async function* getAttachmentMessages(

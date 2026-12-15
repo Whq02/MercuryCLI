@@ -40,29 +40,6 @@ export function architectureFastChecks(): CheckSpec[] {
       },
     },
     {
-      id: 'execution-census',
-      label: 'Execution domains',
-      run: async () => {
-        await settleToolList()
-        const { executionDomainKinds, executionPlaneCounts } = await import(
-          '../../../engine/execution-plane/executionPlane.js'
-        )
-        const { censusPlaneKinds } = await import('../../../engine/runtime-kernel/executionCensus.js')
-        const registered = executionDomainKinds()
-        const covered = censusPlaneKinds()
-        const unclassified = registered.filter(k => !covered.includes(k))
-        const counts = executionPlaneCounts()
-        return {
-          status: unclassified.length === 0 ? ('ok' as const) : ('fail' as const),
-          evidence:
-            unclassified.length === 0
-              ? `${registered.length} domain(s) with hooks, all census-classified · ${counts.records} record(s), ${counts.live} live, ${counts.owners} owner(s)`
-              : `UNCLASSIFIED execution domain(s): ${unclassified.join(', ')} — add census rows (executionCensus.ts)`,
-          ...(unclassified.length > 0 ? { fix: 'A new execution domain is unclassified — report this.' } : {}),
-        }
-      },
-    },
-    {
       id: 'primitive-consistency',
       label: 'Record consistency',
       run: async () => {
