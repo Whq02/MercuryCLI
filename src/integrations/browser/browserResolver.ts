@@ -231,18 +231,10 @@ interface BrowserUnavailable {
   remedies: string[]
 }
 
-export interface BrowserResolverReads {
-  pin?: () => string | undefined
-  exists?: (file: string) => boolean
-  managed?: () => ManagedBrowser[]
-  installed?: () => InstalledBrowser[]
-  cacheDir?: () => string
-}
-
-export function resolveBrowser(reads?: BrowserResolverReads): BrowserResolution | BrowserUnavailable {
-  const pin = (reads?.pin ?? (() => flagEnv('MERCURY_BROWSER_PATH')))()
+export function resolveBrowser(): BrowserResolution | BrowserUnavailable {
+  const pin = flagEnv('MERCURY_BROWSER_PATH')
   if (pin && pin !== '') {
-    if ((reads?.exists ?? existsSync)(pin)) {
+    if (existsSync(pin)) {
       return { state: 'ok', source: 'operator-pin', family: 'chrome', label: `operator pin`, executablePath: pin }
     }
     return {
@@ -252,7 +244,7 @@ export function resolveBrowser(reads?: BrowserResolverReads): BrowserResolution 
       remedies: ['fix or unset MERCURY_BROWSER_PATH'],
     }
   }
-  const managed = (reads?.managed ?? listManagedBrowsers)()
+  const managed = listManagedBrowsers()
   if (managed.length > 0) {
     const newest = managed[0]!
     return {
@@ -274,14 +266,14 @@ export function resolveBrowser(reads?: BrowserResolverReads): BrowserResolution 
   }
 }
 
-export function describeBrowserReadiness(reads?: BrowserResolverReads): { ready: boolean; line: string; detail: string; fix?: string } {
-  const resolution = resolveBrowser(reads)
-  const installed = (reads?.installed ?? detectInstalledBrowsers)()
+export function describeBrowserReadiness(): { ready: boolean; line: string; detail: string; fix?: string } {
+  const resolution = resolveBrowser()
+  const installed = detectInstalledBrowsers()
   const discovery = installed.map(b => `${b.label} (${b.executablePath}) — ${INSTALLED_NOT_DRIVEN}`).join('\n')
   if (resolution.state === 'ok') {
     const line = resolution.source === 'operator-pin'
       ? `operator pin ${resolution.executablePath}`
-      : `drives Chrome for Testing ${resolution.buildId} (managed cache ${(reads?.cacheDir ?? browserCacheDir)()})`
+      : `drives Chrome for Testing ${resolution.buildId} (managed cache ${browserCacheDir()})`
     return { ready: true, line, detail: [`executable: ${resolution.executablePath}`, discovery].filter(Boolean).join('\n') }
   }
   const pinned = resolution.source === 'operator-pin'
