@@ -184,13 +184,6 @@ interface EngineJobsSnapshot {
   manifest: { file: string; found: boolean; suites: string[]; problems: string[] }
 }
 
-interface EngineServiceOptions {
-  workers?: number
-  executable?: string | null
-  census?: () => Promise<GodotProcess[]>
-  now?: () => number
-}
-
 type EngineQueryRoad =
   | { kind: 'debugger'; job: EngineJob; profile: GodotDebuggerProfile }
   | { kind: 'bridge'; job: EngineJob; instance: string }
@@ -306,9 +299,6 @@ export class EngineJobService {
   readonly busyWorkers = new Set<number>()
   readonly heartbeats = new Map<string, () => void>()
   readonly debuggers = new Map<string, GodotDebuggerProfile>()
-  private readonly census: () => Promise<GodotProcess[]>
-  readonly strictCensus: () => Promise<GodotProcess[]>
-  private readonly executableOption: string | null
   private executableCache: { resolved: string; note: string } | null = null
   seq = 0
   private swept: EngineOrphanSweep[] = []
@@ -316,27 +306,19 @@ export class EngineJobService {
   private staleTreesRemoved: string[] = []
   readonly ready: Promise<void>
 
-  constructor(projectRoot: string, opts: EngineServiceOptions = {}) {
+  constructor(projectRoot: string) {
     this.projectRoot = path.resolve(projectRoot)
-    if (opts.workers !== undefined && Number.isInteger(opts.workers) && opts.workers >= 1) {
-      this.workers = Math.min(ENGINE_WORKERS_MAX, opts.workers)
-      this.workersSource = 'option'
-    } else {
-      const w = engineWorkerCount()
-      this.workers = w.count
-      this.workersSource = w.source === 'flag' ? ENGINE_WORKERS_FLAG : 'cores'
-    }
-    this.census = opts.census ?? (() => runningGodotProcesses())
-    this.strictCensus = opts.census ?? strictGodotCensus
-    this.executableOption = opts.executable ?? null
+    const w = engineWorkerCount()
+    this.workers = w.count
+    this.workersSource = w.source === 'flag' ? ENGINE_WORKERS_FLAG : 'cores'
     this.ready = this.startup()
   }
 
-  static for(projectRoot: string, opts: EngineServiceOptions = {}): EngineJobService {
+  static for(projectRoot: string): EngineJobService {
     const key = path.resolve(projectRoot)
     let service = SERVICES.get(key)
     if (!service) {
-      service = new EngineJobService(key, opts)
+      service = new EngineJobService(key)
       SERVICES.set(key, service)
     }
     return service
@@ -353,7 +335,7 @@ export class EngineJobService {
   private async startup(): Promise<void> {
     let processes: GodotProcess[]
     try {
-      processes = await this.strictCensus()
+      processes = await strictGodotCensus()
       this.swept = await sweepEngineOrphans(this.projectRoot, processes)
     } catch (e) {
       this.swept = []
@@ -374,7 +356,7 @@ export class EngineJobService {
 
   async executable(): Promise<{ resolved: string; note: string } | { error: string }> {
     if (this.executableCache) return this.executableCache
-    const fromManifest = this.manifest().executable ?? this.executableOption
+    const fromManifest = this.manifest().executable
     if (fromManifest) {
       this.executableCache = { resolved: fromManifest, note: 'named by the manifest' }
       return this.executableCache
@@ -382,7 +364,7 @@ export class EngineJobService {
     let census: GodotProcess[] = []
     let censusError: string | null = null
     try {
-      census = await this.census()
+      census = await runningGodotProcesses()
     } catch (error) {
       censusError = error instanceof Error ? error.message : String(error)
     }
@@ -456,7 +438,7 @@ export class EngineJobService {
   async displayHolder(): Promise<string | null> {
     let processes: GodotProcess[] = []
     try {
-      processes = await this.census()
+      processes = await runningGodotProcesses()
     } catch (error) {
       logError(new Error(`whether another Godot holds the display could not be read (${error instanceof Error ? error.message : String(error)}), so the native run goes on`, { cause: error }))
       return null
@@ -1034,7 +1016,7 @@ async function otherEngineWorkersOf(this: EngineJobService, job?: EngineJob): Pr
     workers.add(`pid ${engine.pid} ${engine.label}`)
   }
   try {
-    for (const engine of await this.strictCensus()) {
+    for (const engine of await strictGodotCensus()) {
       if (job && (engine.pid === ownPid || (engine.project !== undefined && path.resolve(engine.project) === path.resolve(job.treePath)))) continue
       workers.add(describeGodotProcess(engine))
     }
