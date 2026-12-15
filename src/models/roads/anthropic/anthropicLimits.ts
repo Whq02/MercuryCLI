@@ -134,8 +134,8 @@ let observedOwner: string | null = null
 
 const OWNER_CACHE_MS = 2_000
 let ownerCache: { owner: string; atMs: number; epoch: number } | null = null
-function currentAnthropicOwner(now: () => number = Date.now): string {
-  const at = now()
+function currentAnthropicOwner(): string {
+  const at = Date.now()
   if (ownerCache !== null && ownerCache.epoch === usageCredentialEpoch && at - ownerCache.atMs < OWNER_CACHE_MS) {
     return ownerCache.owner
   }

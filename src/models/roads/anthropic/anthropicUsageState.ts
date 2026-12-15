@@ -335,9 +335,8 @@ function dropIfAccountMoved(): boolean {
   return true
 }
 
-export function refreshAnthropicUsage(opts?: { reason?: 'open' | 'operator' | 'sign-in'; now?: () => number }): Promise<AnthropicUsageReadStatus> {
+export function refreshAnthropicUsage(opts?: { reason?: 'open' | 'operator' | 'sign-in' }): Promise<AnthropicUsageReadStatus> {
   const reason = opts?.reason ?? 'open'
-  const now = opts?.now ?? Date.now
   if (reason === 'sign-in') {
     dropIfAccountMoved()
     forgetAnthropicUsageRead()
@@ -350,7 +349,7 @@ export function refreshAnthropicUsage(opts?: { reason?: 'open' | 'operator' | 's
     subscriber = false
   }
   if (!subscriber) return Promise.resolve(anthropicUsageReadStatus())
-  const at = now()
+  const at = Date.now()
   if (reason === 'operator') {
     if (isServerWait(failure) && retryAtMs !== undefined && at < retryAtMs) {
       const heldFor = at - failure!.atMs
@@ -390,20 +389,20 @@ export function refreshAnthropicUsage(opts?: { reason?: 'open' | 'operator' | 's
             kind: 'token',
             host,
             detail: refresh === 'refused' ? 'sign-in expired — the refresh grant was refused' : 'sign-in token expired — the refresh grant did not answer',
-            atMs: now(),
+            atMs: Date.now(),
             refresh,
           },
-          now(),
+          Date.now(),
         )
       } else {
         trace('ok')
         logForDebugging(`[usage] read #${request} payload shape · ${usagePayloadShapeWords(answer)}`)
-        noteAnswer(now())
+        noteAnswer(Date.now())
       }
     } catch (error) {
-      const failed = classify(error, host, now())
+      const failed = classify(error, host, Date.now())
       trace(`${failed.detail}${failed.retryAfterMs !== undefined ? ` · retry-after ${Math.round(failed.retryAfterMs / 1000)} s` : ''}`)
-      if (issued === generation) noteFailure(failed, now())
+      if (issued === generation) noteFailure(failed, Date.now())
     } finally {
       if (issued === generation) inFlight = null
       noteUsageRecordChanged()
